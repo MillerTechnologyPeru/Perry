@@ -377,11 +377,24 @@ open class NSTextStorage: NSObject {
     /// range and delta in their -processEditing): the edited range and
     /// change in length, the flags holding the edited mask in their low
     /// byte, and side data.
+    ///
+    /// A 32-bit Mac app's subclass has its own instance variables at fixed
+    /// offsets after Mac OS X 10.5's, which held the layout managers too and
+    /// end at 28 (0x1c); Bean keeps its word count at 0x20, where the 64-bit
+    /// layout's flags would be.
     override public class var objCInstanceVariables: [ObjCInstanceVariable] {
+        #if _pointerBitWidth(_32)
+        [ObjCInstanceVariable("_editedRange", size: 8, alignment: 2, types: "{_NSRange=II}"),
+         ObjCInstanceVariable("_editedDelta", size: 4, alignment: 2, types: "i"),
+         ObjCInstanceVariable("_flags", size: 4, alignment: 2, types: "I"),
+         ObjCInstanceVariable("_layoutManagers", size: 4, alignment: 2, types: "@"),
+         ObjCInstanceVariable("_sideData", size: 4, alignment: 2, types: "@")]
+        #else
         [ObjCInstanceVariable("_editedRange", size: 16, alignment: 3, types: "{_NSRange=QQ}"),
          ObjCInstanceVariable("_editedDelta", size: 8, alignment: 3, types: "q"),
          ObjCInstanceVariable("_flags", size: 4, alignment: 2, types: "I"),
          ObjCInstanceVariable("_sideData", types: "@")]
+        #endif
     }
 
     private static let offsets: (range: Int, delta: Int, flags: Int) = (
