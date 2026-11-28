@@ -139,6 +139,8 @@ PERRY_SETTING(SCENEKIT_NO_OVERLAY, flag, "UIKit", detail, "don't show SceneKit v
 PERRY_SETTING(APPKIT_DISPLAY, bool01, "AppKit", detail, "0: open no windows, even with a display")
 PERRY_SETTING(APPKIT_APPEARANCE, string, "AppKit", detail, "light or dark, in place of the desktop's")
 PERRY_SETTING(APPKIT_GLOBAL_MENU, bool01, "AppKit", detail, "0 serves no menus to the desktop's menu bar, so windows keep their own")
+PERRY_SETTING(APPKIT_DOCK_TILE, bool01, "AppKit", detail, "0 disables desktop dock tile updates")
+PERRY_SETTING(APPKIT_STATUS_ITEMS, bool01, "AppKit", detail, "0 hides status items from the desktop")
 PERRY_SETTING(APPKIT_MENUBAR, string, "AppKit", detail, "off: leave the main menu out of windows")
 PERRY_SETTING(APPKIT_QUIET_ALERTS, flag, "AppKit", detail, "only log alerts with no choice to make, so the app runs on")
 PERRY_SETTING(APPKIT_OPEN, list, "AppKit", detail, "files to open at launch, in place of an untitled document")
@@ -152,6 +154,7 @@ PERRY_SETTING(QUICKTIME_TRACE, flag, "AppKit", detail, "QuickTime calls")
 PERRY_SETTING(BOM_TRACE, flag, "AppKit", detail, "each BOMCopierCopyWithOptions and its result")
 
 // MARK: Graphics
+PERRY_SETTING(OPENGL_SNAPSHOT, path, "Graphics", detail, "periodically write the OpenGL back buffer here as a PPM")
 PERRY_SETTING(ANIMATION_TRACE, flag, "Graphics", detail, "each animation that stops, and whether its delegate hears")
 PERRY_SETTING(QUARTZ_DISPLAY_TRACE, flag, "Graphics", detail, "why layers redraw")
 PERRY_SETTING(METAL_TRACE, flag, "Graphics", detail, "Metal layers made, and drawables asked for and presented")
@@ -194,6 +197,7 @@ PERRY_SETTING(HID_TRACE, flag, "Input", detail, "IOKit's HID gamepads")
 PERRY_SETTING(IOKIT_TRACE, flag, "Input", detail, "what a program asks the IOKit registry")
 
 // MARK: Services
+PERRY_SETTING(USER_NOTIFICATIONS_DESKTOP, bool01, "Services", detail, "0 disables desktop notifications")
 PERRY_SETTING(LOCATION, list, "Services", detail, "latitude,longitude: where the device is")
 PERRY_SETTING(MAPLIBRE, path, "Services", detail, "the MapLibre library to load, libPerryMapLibre.so by default")
 PERRY_SETTING(MAP_STYLE, string, "Services", detail, "the map style URL, OpenFreeMap's Liberty by default")
