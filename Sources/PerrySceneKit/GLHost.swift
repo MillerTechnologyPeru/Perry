@@ -30,12 +30,12 @@ enum GLHost {
 
     /// A renderer's context.
     final class Context {
-        /// An iOS app's, retained.
-        fileprivate let eagl: UnsafeMutableRawPointer?
+        /// An iOS app's, which the wrapper holds a reference to.
+        fileprivate let eagl: NSObject?
         /// A Mac app's.
         fileprivate let egl: UnsafeMutableRawPointer?
 
-        fileprivate init(eagl: UnsafeMutableRawPointer?, egl: UnsafeMutableRawPointer?) { (self.eagl, self.egl) = (eagl, egl) }
+        fileprivate init(eagl: NSObject?, egl: UnsafeMutableRawPointer?) { (self.eagl, self.egl) = (eagl, egl) }
     }
 
     /// What was current on the thread before a renderer's context, to make
@@ -59,7 +59,7 @@ enum GLHost {
             return Context(eagl: nil, egl: context)
         }
         guard ObjCRuntime.registeredClassPair("EAGLContext") != nil, let made = EAGLContextObject.make(api: 2) else { return nil }
-        return Context(eagl: made.objcObject, egl: nil)
+        return Context(eagl: made, egl: nil)
     }
 
     /// Makes `context` the thread's current one; nil leaves it with none.
@@ -67,7 +67,7 @@ enum GLHost {
     static func makeCurrent(_ context: Context?) -> Bool {
         if isMacApp { return EGL.makeCurrent(context?.egl) }
         guard ObjCRuntime.registeredClassPair("EAGLContext") != nil else { return false }
-        return EAGLContextObject.sendSetCurrent(context?.eagl.map { NSObject($0) })
+        return EAGLContextObject.sendSetCurrent(context?.eagl)
     }
 
     static func saveCurrent() -> Saved {
@@ -95,7 +95,7 @@ enum GLHost {
         if uiKitShow == nil {
             uiKitShow = lookup?(uiKit, "_perry_uikit_show_renderbuffer").map { unsafeBitCast($0, to: Show.self) }
         }
-        _ = uiKitShow?(renderbuffer, context.eagl, layer.objcObject, opaque)
+        _ = uiKitShow?(renderbuffer, context.eagl?.objcObject, layer.objcObject, opaque)
     }
 }
 
