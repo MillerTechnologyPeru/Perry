@@ -290,7 +290,7 @@ extension SCNView {
     private func cameraMatrices() -> (view: Matrix, projection: Matrix)? {
         guard let scene = scn.scene else { return nil }
         let camera = scn.pointOfView ?? SCNRenderer.findCamera(in: scene.rootNode())
-        let size = state.bounds.size
+        let size = bounds().size
         guard size.width > 0, size.height > 0 else { return nil }
         let projection = SCNRenderer.projection(camera?.node.camera?.camera, aspect: Float(size.width / size.height))
         return (SCNMath.inverse(camera?.world ?? SCNMath.identity), projection)
@@ -306,17 +306,21 @@ extension SCNView {
         let z = m[2] * point.x + m[6] * point.y + m[10] * point.z + m[14]
         let w = m[3] * point.x + m[7] * point.y + m[11] * point.z + m[15]
         guard abs(w) > 1e-9 else { return point }
-        let size = state.bounds.size
-        return SCNVector3(x: Float(size.width) * (x / w + 1) / 2, y: Float(size.height) * (1 - y / w) / 2, z: (z / w + 1) / 2)
+        let size = bounds().size
+        // A Mac app's view's y axis points up, an iOS app's down.
+        let up = Platform.isMac ? y / w : -y / w
+        return SCNVector3(x: Float(size.width) * (x / w + 1) / 2, y: Float(size.height) * (1 + up) / 2, z: (z / w + 1) / 2)
     }
 
     /// A point of the view's (z 0 near, 1 far) in the scene.
     @ObjCMethod("unprojectPoint:")
     func unprojectPoint(_ point: SCNVector3) -> SCNVector3 {
         guard let (view, projection) = cameraMatrices() else { return point }
-        let size = state.bounds.size
+        let size = bounds().size
         let inverse = SCNMath.inverse(SCNMath.multiply(projection, view))
-        let x = 2 * point.x / Float(size.width) - 1, y = 1 - 2 * point.y / Float(size.height), z = 2 * point.z - 1
+        // A Mac app's view's y axis points up, an iOS app's down.
+        let fromTop = 2 * point.y / Float(size.height)
+        let x = 2 * point.x / Float(size.width) - 1, y = Platform.isMac ? fromTop - 1 : 1 - fromTop, z = 2 * point.z - 1
         let wx = inverse[0] * x + inverse[4] * y + inverse[8] * z + inverse[12]
         let wy = inverse[1] * x + inverse[5] * y + inverse[9] * z + inverse[13]
         let wz = inverse[2] * x + inverse[6] * y + inverse[10] * z + inverse[14]
@@ -337,7 +341,7 @@ extension SCNView {
 
     /// SCNRenderingAPI: OpenGL ES 2.
     @ObjCMethod("renderingAPI") func renderingAPI() -> Int { 2 }
-    @ObjCMethod("currentViewport") func currentViewport() -> CGRect { state.bounds }
+    @ObjCMethod("currentViewport") func currentViewport() -> CGRect { bounds() }
     @ObjCMethod("currentRenderCommandEncoder") func currentRenderCommandEncoder() -> NSObject? { nil }
     @ObjCMethod("audioEngine") func audioEngine() -> NSObject? { nil }
     @ObjCMethod("audioListener") func audioListener() -> SCNNode? { SCNExtras.views[objcObject].objects["audioListener"]?.unsafeCast(to: SCNNode.self) }

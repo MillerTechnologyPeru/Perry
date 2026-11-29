@@ -249,7 +249,7 @@ enum Snapshot {
             tree += " \"\(text.prefix(40))\"" + (label.label.attributedText != nil ? " attributed" : "")
             // Kept until its components are read: an attributed text's color may live only as long as this.
             let color = label.textColor()
-            if let c = withExtendedLifetime(color, { SKRenderer.components(color.objcObject) }) {
+            if let c = withExtendedLifetime(color, { colorComponents(color.sendCGColor()) }) {
                 tree += " color (\((c.0 * 100).rounded() / 100), \((c.1 * 100).rounded() / 100), \((c.2 * 100).rounded() / 100), \((c.3 * 100).rounded() / 100))"
             }
             tree += " font \(label.font.state.name) \(label.font.state.pointSize)"
@@ -377,4 +377,15 @@ enum GeometryObservers {
 
 extension NSObject {
     @ObjCMethod("_geometryChanged:forAncestor:") func sendGeometryChanged(_ change: UnsafeRawPointer?, forAncestor ancestor: NSObject?)
+}
+
+/// A CGColor's red, green, blue and alpha, for the view tree; nil for a
+/// colour of another model.
+private func colorComponents(_ color: CGRef?) -> (Double, Double, Double, Double)? {
+    guard let color, let values = CG.colorGetComponents(color) else { return nil }
+    switch CG.colorGetNumberOfComponents(color) {
+    case 2: return (Double(values[0]), Double(values[0]), Double(values[0]), Double(values[1]))
+    case 4...: return (Double(values[0]), Double(values[1]), Double(values[2]), Double(values[3]))
+    default: return nil
+    }
 }

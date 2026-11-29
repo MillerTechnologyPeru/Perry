@@ -131,9 +131,9 @@ PERRY_SETTING(UIKIT_IMAGE_TRACE, flag, "UIKit", detail, "images and data assets 
 PERRY_SETTING(UIKIT_GL_TRACE, flag, "UIKit", detail, "OpenGL ES presents: the first few and every 300th")
 PERRY_SETTING(UIKIT_SYMBOL_TRACE, flag, "UIKit", detail, "say once which SF Symbol an app asked for has no drawing")
 PERRY_SETTING(DESKTOP_ENTRY, bool01, "UIKit", detail, "0: don't install a desktop entry and icon for the app")
-PERRY_SETTING(SPRITEKIT_TRACE, flag, "UIKit", detail, "SpriteKit actions given, blocks run and scenes shown")
-PERRY_SETTING(SCENEKIT_TRACE, flag, "UIKit", detail, "SceneKit animations, textures and frames")
-PERRY_SETTING(SCENEKIT_NO_OVERLAY, flag, "UIKit", detail, "don't show SceneKit views' SpriteKit overlays")
+PERRY_SETTING(SPRITEKIT_TRACE, flag, "Graphics", detail, "SpriteKit actions given, blocks run and scenes shown")
+PERRY_SETTING(SCENEKIT_TRACE, flag, "Graphics", detail, "SceneKit animations, textures and frames")
+PERRY_SETTING(SCENEKIT_NO_OVERLAY, flag, "Graphics", detail, "don't show SceneKit views' SpriteKit overlays")
 
 // MARK: AppKit
 PERRY_SETTING(APPKIT_DISPLAY, bool01, "AppKit", detail, "0: open no windows, even with a display")

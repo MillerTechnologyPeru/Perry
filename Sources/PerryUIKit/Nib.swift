@@ -870,6 +870,7 @@ extension NSData {
 
 extension NSBundle {
     @ObjCMethod("bundlePath") func bundlePath() -> String
+    @ObjCMethod("resourcePath") func resourcePath() -> String?
 
     /// Where the bundle's nibs, storyboards and fonts are: the bundle
     /// itself for an iOS app, Contents/Resources for a Mac one, a Mac

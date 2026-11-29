@@ -91,7 +91,7 @@ enum SKGL {
 
 /// One view's drawing: its context, renderbuffer, program and textures.
 final class SKRenderer {
-    private let context: EAGLContext
+    private let context: GLHost.Context
     private var framebuffer: GLuint = 0, color: GLuint = 0
     private var size = (width: 0, height: 0)
     private var program: GLuint = 0
@@ -109,13 +109,13 @@ final class SKRenderer {
     private var batch: (texture: GLuint, nearest: Bool)?
 
     init?() {
-        guard SKGL.load(), let made = EAGLContext.objCClass.object.allocated().unsafeCast(to: EAGLContext.self).initialize(api: 2)
+        guard SKGL.load(), let made = GLHost.makeContext()
         else { return nil }
         context = made
     }
 
     deinit {
-        guard EAGLContexts.setCurrent(context) else { return }
+        guard GLHost.makeCurrent(context) else { return }
         for (image, entry) in textures {
             var name = entry.texture
             GLES.deleteTextures?(1, &name)
@@ -125,7 +125,7 @@ final class SKRenderer {
         if buffer != 0 { SKGL.deleteBuffers(1, &buffer) }
         if color != 0 { GLES.deleteRenderbuffers(1, &color) }
         if framebuffer != 0 { GLES.deleteFramebuffers(1, &framebuffer) }
-        _ = EAGLContexts.setCurrent(nil)
+        GLHost.makeCurrent(nil)
     }
 
     // MARK: Setting up
@@ -240,8 +240,8 @@ final class SKRenderer {
     /// Draws the scene's frame at `width` by `height` pixels, the view's
     /// points times `scale`, and shows it in `layer`.
     func draw(_ scene: SKScene, in view: SKView, scale: CGFloat, layer: CALayer, opaque: Bool, background drawsBackground: Bool = true) {
-        render(scene, bounds: view.state.bounds.size, scale: scale, opaque: opaque, background: drawsBackground) { _, _ in
-            if Renderbuffers.show(color, context: context.state.context, layer: layer, opaque: opaque) { Display.markDirty() }
+        render(scene, bounds: view.bounds().size, scale: scale, opaque: opaque, background: drawsBackground) { width, height in
+            GLHost.show(color, width: width, height: height, context: context, layer: layer, opaque: opaque)
         }
     }
 
@@ -265,9 +265,9 @@ final class SKRenderer {
                         then finish: (Int, Int) -> Void) {
         let width = Int((bounds.width * scale).rounded()), height = Int((bounds.height * scale).rounded())
         guard width > 0, height > 0 else { return }
-        let previous = EAGLContexts.current?.object
-        guard EAGLContexts.setCurrent(context) else { return }
-        defer { _ = EAGLContexts.setCurrent(previous) }
+        let previous = GLHost.saveCurrent()
+        guard GLHost.makeCurrent(context) else { return }
+        defer { GLHost.restore(previous) }
         guard prepare(width: width, height: height) else { return }
         frame += 1
 

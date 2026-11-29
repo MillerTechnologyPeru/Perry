@@ -790,6 +790,20 @@ open class EAGLContext: NSObject {
     func presentRenderbuffer(_ target: UInt, afterMinimumDuration duration: Double) -> Bool { presentRenderbuffer(target) }
 }
 
+/// SceneKit's and SpriteKit's provider shows its renderers' frames in an iOS
+/// app through this: `renderbuffer` of `context`, an EAGLContext current on
+/// this thread, in `layer`, a CALayer, as a presented renderbuffer is shown.
+@c(_perry_uikit_show_renderbuffer)
+public func perryUIKitShowRenderbuffer(_ renderbuffer: UInt32, _ context: UnsafeMutableRawPointer?, _ layer: UnsafeMutableRawPointer?,
+                                       _ opaque: Bool) -> Bool {
+    guard let context, let layer else { return false }
+    let eagl = NSObject(context).unsafeCast(to: EAGLContext.self)
+    guard Renderbuffers.show(renderbuffer, context: eagl.state.context, layer: NSObject(layer).unsafeCast(to: CALayer.self), opaque: opaque)
+    else { return false }
+    Display.markDirty()
+    return true
+}
+
 enum Renderbuffers {
     /// Where frames are read back, kept from one to the next.
     nonisolated(unsafe) private static var buffer: (pointer: UnsafeMutableRawPointer, bytes: Int)?

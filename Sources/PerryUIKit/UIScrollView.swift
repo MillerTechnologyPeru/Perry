@@ -587,7 +587,7 @@ open class UITapGestureRecognizer: UIGestureRecognizer {
     override func touchesEnded(_ touches: NSObject?, with event: NSObject?) {
         guard state.state == 0 else { return }
         guard state.touchesRequired <= 1 else { return state.state = 5 }
-        let now = SKSupport.now()
+        let now = Clock.now
         let count = now - state.taps.time <= 0.4 ? state.taps.count + 1 : 1
         guard count >= state.tapsRequired else {
             state.taps = (count, now)
@@ -631,7 +631,7 @@ open class UISwipeGestureRecognizer: UIGestureRecognizer {
 
     @ObjCMethod("touchesBegan:withEvent:")
     override func touchesBegan(_ touches: NSObject?, with event: NSObject?) {
-        state.swipeStart = Touches.current.map { ($0.location(in: nil), SKSupport.now()) }
+        state.swipeStart = Touches.current.map { ($0.location(in: nil), Clock.now) }
     }
 
     @ObjCMethod("touchesMoved:withEvent:")
@@ -640,7 +640,7 @@ open class UISwipeGestureRecognizer: UIGestureRecognizer {
         let dx = point.x - start.point.x, dy = point.y - start.point.y
         guard max(abs(dx), abs(dy)) >= 40 else { return }
         let way: UInt = abs(dx) >= abs(dy) ? (dx > 0 ? 1 : 2) : (dy < 0 ? 4 : 8)
-        if state.swipeDirection & way != 0, SKSupport.now() - start.time <= 0.5 {
+        if state.swipeDirection & way != 0, Clock.now - start.time <= 0.5 {
             sendSetState(3)
         } else {
             state.state = 5
@@ -655,4 +655,20 @@ open class UISwipeGestureRecognizer: UIGestureRecognizer {
 open class UIPinchGestureRecognizer: UIGestureRecognizer {
     @ObjCMethod("scale") func scale() -> CGFloat { 1 }
     @ObjCMethod("setScale:") func setScale(_ scale: CGFloat) {}
+}
+
+// MARK: - A rotation gesture
+
+/// Two fingers turning: there is one pointer here, so it never begins.
+@ObjCClass("UIRotationGestureRecognizer")
+open class UIRotationGestureRecognizer: UIGestureRecognizer {
+    @ObjCMethod("rotation") func rotation() -> CGFloat { 0 }
+    @ObjCMethod("setRotation:") func setRotation(_ rotation: CGFloat) {}
+    @ObjCMethod("velocity") func velocity() -> CGFloat { 0 }
+}
+
+@ObjCCategory("UIPanGestureRecognizerScrollTypes")
+extension UIPanGestureRecognizer {
+    @ObjCMethod("allowedScrollTypesMask") func allowedScrollTypesMask() -> Int { 0 }
+    @ObjCMethod("setAllowedScrollTypesMask:") func setAllowedScrollTypesMask(_ mask: Int) {}
 }

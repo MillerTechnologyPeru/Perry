@@ -246,19 +246,3 @@ extension SCNGeometry {
     @ObjCMethod("levelsOfDetail") func levelsOfDetail() -> NSObject? { SCNKept.geometries[objcObject].lists["levels"].map { NSMutableArray.of($0) } }
     @ObjCMethod("setLevelsOfDetail:") func setLevelsOfDetail(_ levels: NSArray?) { SCNKept.geometries[objcObject].lists["levels"] = levels?.elements }
 }
-
-// MARK: - A rotation gesture
-
-/// Two fingers turning: there is one pointer here, so it never begins.
-@ObjCClass("UIRotationGestureRecognizer")
-open class UIRotationGestureRecognizer: UIGestureRecognizer {
-    @ObjCMethod("rotation") func rotation() -> CGFloat { 0 }
-    @ObjCMethod("setRotation:") func setRotation(_ rotation: CGFloat) {}
-    @ObjCMethod("velocity") func velocity() -> CGFloat { 0 }
-}
-
-@ObjCCategory("UIPanGestureRecognizerScrollTypes")
-extension UIPanGestureRecognizer {
-    @ObjCMethod("allowedScrollTypesMask") func allowedScrollTypesMask() -> Int { 0 }
-    @ObjCMethod("setAllowedScrollTypesMask:") func setAllowedScrollTypesMask(_ mask: Int) {}
-}
