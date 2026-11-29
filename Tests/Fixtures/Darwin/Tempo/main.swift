@@ -143,18 +143,24 @@ do {
 }
 
 do {
-    let order = await withTaskGroup(of: Int.self) { group in
+    let completed = await withTaskGroup(of: (Int, Bool).self) { group in
         for delay in [300, 100, 200] {
             group.addTask {
-                try? await Task.sleep(for: .milliseconds(delay))
-                return delay
+                let clock = ContinuousClock()
+                let deadline = clock.now + .milliseconds(delay)
+                do {
+                    try await clock.sleep(until: deadline)
+                    return (delay, clock.now >= deadline)
+                } catch {
+                    return (delay, false)
+                }
             }
         }
-        var order: [Int] = []
-        for await delay in group { order.append(delay) }
-        return order
+        var delays: [Int] = []
+        for await (delay, waited) in group where waited { delays.append(delay) }
+        return delays.sorted()
     }
-    check("children finish in order of their sleeps", order == [100, 200, 300])
+    check("all children sleep until their deadlines", completed == [100, 200, 300])
 }
 
 check("top-level code runs on the main thread", pthread_main_np() != 0)

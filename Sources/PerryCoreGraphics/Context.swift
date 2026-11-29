@@ -77,9 +77,9 @@ final class ContextState: @unchecked Sendable {
     /// Runs a painting operation, with the memory and the canvas in step.
     func paint(_ body: (Canvas) -> Void) {
         if direct {
-            canvas.context.markDirty()
+            canvas.markDirty()
             body(canvas)
-            canvas.context.flush()
+            canvas.flush()
             return
         }
         load()
@@ -278,7 +278,7 @@ public func CGBitmapContextCreateWithData(_ data: UnsafeMutableRawPointer?, _ wi
 @c(_CGBitmapContextCreateImage)
 public func CGBitmapContextCreateImage(_ context: Ref?) -> Ref? {
     guard let state = Contexts.state(context) else { return nil }
-    state.canvas.context.flush()
+    state.canvas.flush()
     let bytes = Array(UnsafeRawBufferPointer(start: state.data, count: state.bytesPerRow * state.height))
     let provider = DataProviders.make(bytes)
     defer { ObjCRuntime.release(provider) }
@@ -289,8 +289,8 @@ public func CGBitmapContextCreateImage(_ context: Ref?) -> Ref? {
 
 @c(_CGContextRetain) public func CGContextRetain(_ context: Ref?) -> Ref? { ObjCRuntime.retain(context) }
 @c(_CGContextRelease) public func CGContextRelease(_ context: Ref?) { ObjCRuntime.release(context) }
-@c(_CGContextFlush) public func CGContextFlush(_ context: Ref?) { Contexts.canvas(context)?.context.flush() }
-@c(_CGContextSynchronize) public func CGContextSynchronize(_ context: Ref?) { Contexts.canvas(context)?.context.flush() }
+@c(_CGContextFlush) public func CGContextFlush(_ context: Ref?) { Contexts.canvas(context)?.flush() }
+@c(_CGContextSynchronize) public func CGContextSynchronize(_ context: Ref?) { Contexts.canvas(context)?.flush() }
 
 // MARK: Graphics state
 

@@ -1,5 +1,4 @@
 import Cairo
-import Foundation
 import SilicaCairo
 
 // Drawing through Silica's Cairo renderer. A Canvas is a Cairo image
@@ -22,7 +21,10 @@ final class Canvas {
     let width: Int
     let height: Int
     let surface: Cairo.Surface.Image
-    let context: CairoContext
+    private let renderer: CairoRenderer
+    private let context: GraphicsContext
+    private var fontSize = 0.0
+    private var savedFontSizes: [Double] = []
 
     /// A canvas drawing into `memory` itself, which must be ARGB32
     /// (`opaque`: RGB24) with the given row length; or into its own memory.
@@ -34,7 +36,8 @@ final class Canvas {
             } else {
                 surface = try Cairo.Surface.Image(format: .argb32, width: width, height: height)
             }
-            context = try CairoContext(surface: surface, size: CGSize(width: width, height: height), flipped: false)
+            renderer = try CairoRenderer(surface: surface, size: Size(width: Double(width), height: Double(height)))
+            context = GraphicsContext(renderer, origin: .bottomLeft)
         } catch {
             return nil
         }
@@ -43,23 +46,33 @@ final class Canvas {
         context.shouldAntialias = true
     }
 
+    func flush() { renderer.flush() }
+    func markDirty() { renderer.markDirty() }
+
     /// The surface's pixels: premultiplied 0xAARRGGBB words in the machine's
     /// byte order.
     func withPixels<T>(_ body: (UnsafeMutablePointer<UInt8>, Int) -> T) -> T? {
-        context.flush()
+        flush()
         let stride = surface.stride
         let result = surface.withUnsafeMutableBytes { body($0, stride) }
-        context.markDirty()
+        markDirty()
         return result
     }
 
     // MARK: State
 
-    func save() { try? context.save() }
-    func restore() { try? context.restore() }
+    func save() {
+        savedFontSizes.append(fontSize)
+        context.saveGState()
+    }
+    func restore() {
+        guard let size = savedFontSizes.popLast() else { return }
+        context.restoreGState()
+        fontSize = size
+    }
 
-    func setFill(_ r: Double, _ g: Double, _ b: Double, _ a: Double) { context.fillColor = CGColor(red: r, green: g, blue: b, alpha: a) }
-    func setStroke(_ r: Double, _ g: Double, _ b: Double, _ a: Double) { context.strokeColor = CGColor(red: r, green: g, blue: b, alpha: a) }
+    func setFill(_ r: Double, _ g: Double, _ b: Double, _ a: Double) { context.fillColor = Color(red: r, green: g, blue: b, alpha: a) }
+    func setStroke(_ r: Double, _ g: Double, _ b: Double, _ a: Double) { context.strokeColor = Color(red: r, green: g, blue: b, alpha: a) }
     var fill: (Double, Double, Double, Double) { let c = context.fillColor; return (c.red, c.green, c.blue, c.alpha) }
 
     var alpha: Double {
@@ -78,68 +91,58 @@ final class Canvas {
     func setLineJoin(_ join: Int32) { context.lineJoin = join == 1 ? .round : join == 2 ? .bevel : .miter }
     func setMiterLimit(_ limit: Double) { context.miterLimit = limit }
     func setLineDash(phase: Double, lengths: [Double]) {
-        // Foundation's CGFloat: this module's own is Double.
-        let dashes: [Foundation.CGFloat] = lengths.map { Foundation.CGFloat($0) }
-        context.lineDash = (phase: Foundation.CGFloat(phase), lengths: dashes)
+        context.setLineDash(phase: phase, lengths: lengths)
     }
-    func setFlatness(_ flatness: Double) { context.tolerance = max(0.01, flatness) }
+    func setFlatness(_ flatness: Double) { renderer.context.tolerance = max(0.01, flatness) }
     func setAntialias(_ on: Bool) { context.shouldAntialias = on }
-    func setBlendMode(_ mode: Int32) { context.blendMode = mode }
+    func setBlendMode(_ mode: Int32) { context.blendMode = UInt8(exactly: mode).flatMap(BlendMode.init(rawValue:)) ?? .normal }
 
     func setShadow(dx: Double, dy: Double, blur: Double, color: (Double, Double, Double, Double)) {
-        context.setShadow(offset: CGSize(width: dx, height: dy), radius: blur,
-                          color: CGColor(red: color.0, green: color.1, blue: color.2, alpha: color.3))
+        context.setShadow(offset: Size(width: dx, height: dy), blur: blur,
+                          color: Color(red: color.0, green: color.1, blue: color.2, alpha: color.3))
     }
 
     // MARK: Transforms
 
-    /// The base transform: user space has y up, the surface y down.
-    private var base: Silica.CGAffineTransform { Silica.CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: Double(height)) }
-
-    /// The user-space transform, as CGContextGetCTM gives it (without the
-    /// flip the bitmap's memory needs).
+    /// The user-space transform, without the flip the bitmap's memory needs.
     var ctm: (a: Double, b: Double, c: Double, d: Double, tx: Double, ty: Double) {
-        let m = context.matrix, b = base
-        // m = user × base, and base is its own inverse.
-        let a = m.a * b.a + m.b * b.c, bb = m.a * b.b + m.b * b.d
-        let c = m.c * b.a + m.d * b.c, d = m.c * b.b + m.d * b.d
-        let tx = m.tx * b.a + m.ty * b.c + b.tx, ty = m.tx * b.b + m.ty * b.d + b.ty
-        return (a, bb, c, d, tx, ty)
+        let m = context.ctm
+        return (m.a, m.b, m.c, m.d, m.tx, m.ty)
     }
 
     func concat(_ a: Double, _ b: Double, _ c: Double, _ d: Double, _ tx: Double, _ ty: Double) {
-        context.concatenate(Silica.CGAffineTransform(a: a, b: b, c: c, d: d, tx: tx, ty: ty))
+        context.concatenate(Silica.AffineTransform(a: a, b: b, c: c, d: d, tx: tx, ty: ty))
     }
 
     func translate(_ x: Double, _ y: Double) { context.translateBy(x: x, y: y) }
     func scale(_ x: Double, _ y: Double) { context.scaleBy(x: x, y: y) }
-    func rotate(_ angle: Double) { context.rotateBy(angle) }
+    func rotate(_ angle: Double) { context.rotate(by: angle) }
 
     // MARK: Paths
 
     func beginPath() { context.beginPath() }
     func closePath() { context.closePath() }
-    func move(_ x: Double, _ y: Double) { context.move(to: CGPoint(x: x, y: y)) }
-    func line(_ x: Double, _ y: Double) { context.addLine(to: CGPoint(x: x, y: y)) }
+    func move(_ x: Double, _ y: Double) { context.move(to: Point(x: x, y: y)) }
+    func line(_ x: Double, _ y: Double) { context.addLine(to: Point(x: x, y: y)) }
 
     func curve(_ c1x: Double, _ c1y: Double, _ c2x: Double, _ c2y: Double, _ x: Double, _ y: Double) {
-        context.addCurve(to: CGPoint(x: x, y: y), control1: CGPoint(x: c1x, y: c1y), control2: CGPoint(x: c2x, y: c2y))
+        context.addCurve(to: Point(x: x, y: y), control1: Point(x: c1x, y: c1y), control2: Point(x: c2x, y: c2y))
     }
 
     func quad(_ cx: Double, _ cy: Double, _ x: Double, _ y: Double) {
-        context.addQuadCurve(to: CGPoint(x: x, y: y), control: CGPoint(x: cx, y: cy))
+        context.addQuadCurve(to: Point(x: x, y: y), control: Point(x: cx, y: cy))
     }
 
     func arc(_ x: Double, _ y: Double, radius: Double, start: Double, end: Double, clockwise: Bool) {
-        context.addArc(center: CGPoint(x: x, y: y), radius: radius, startAngle: start, endAngle: end, clockwise: clockwise)
+        context.addArc(center: Point(x: x, y: y), radius: radius, startAngle: start, endAngle: end, clockwise: clockwise)
     }
 
     func arc(tangent1 x1: Double, _ y1: Double, tangent2 x2: Double, _ y2: Double, radius: Double) {
-        context.addArc(tangent1End: CGPoint(x: x1, y: y1), tangent2End: CGPoint(x: x2, y: y2), radius: radius)
+        context.addArc(tangent1End: Point(x: x1, y: y1), tangent2End: Point(x: x2, y: y2), radius: radius)
     }
 
-    func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double) { context.addRect(CGRect(x: x, y: y, width: w, height: h)) }
-    func ellipse(_ x: Double, _ y: Double, _ w: Double, _ h: Double) { context.addEllipse(in: CGRect(x: x, y: y, width: w, height: h)) }
+    func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double) { context.addRect(Rect(x: x, y: y, width: w, height: h)) }
+    func ellipse(_ x: Double, _ y: Double, _ w: Double, _ h: Double) { context.addEllipse(in: Rect(x: x, y: y, width: w, height: h)) }
 
     func add(_ commands: [PathCommand]) {
         for command in commands {
@@ -158,45 +161,38 @@ final class Canvas {
     var currentPoint: (Double, Double)? { context.currentPoint.map { ($0.x, $0.y) } }
 
     var pathBounds: (Double, Double, Double, Double) {
-        let r = context.pathBoundingBox
+        let r = context.boundingBoxOfPath
         return (r.origin.x, r.origin.y, r.size.width, r.size.height)
     }
 
-    func pathContains(_ x: Double, _ y: Double, evenOdd: Bool) -> Bool { context.pathContains(CGPoint(x: x, y: y), evenOdd: evenOdd) }
+    func pathContains(_ x: Double, _ y: Double, evenOdd: Bool) -> Bool { context.pathContains(Point(x: x, y: y), using: evenOdd ? .evenOdd : .winding) }
 
     // MARK: Painting
 
-    func fillPath(evenOdd: Bool) { context.fillPath(evenOdd: evenOdd, preserve: false) }
+    func fillPath(evenOdd: Bool) { context.fillPath(using: evenOdd ? .evenOdd : .winding) }
 
-    func strokePath() {
-        context.strokePath()
-        context.beginPath()
-    }
+    func strokePath() { context.strokePath() }
 
     /// CGPathDrawingMode: fill 0, even-odd fill 1, stroke 2, fill and stroke 3, even-odd fill and stroke 4.
     func drawPath(_ mode: Int32) {
-        switch mode {
-        case 0, 1: fillPath(evenOdd: mode == 1)
-        case 2: strokePath()
-        default:
-            context.fillPath(evenOdd: mode == 4, preserve: true)
-            strokePath()
-        }
+        context.drawPath(using: UInt8(exactly: mode).flatMap(DrawingMode.init(rawValue:)) ?? .fillStroke)
     }
 
-    func clip(evenOdd: Bool) {
-        context.clip(evenOdd: evenOdd)
-        context.beginPath()
-    }
+    func clip(evenOdd: Bool) { context.clip(using: evenOdd ? .evenOdd : .winding) }
 
-    func clear(_ x: Double, _ y: Double, _ w: Double, _ h: Double) { context.clear(rect: CGRect(x: x, y: y, width: w, height: h)) }
+    func clear(_ x: Double, _ y: Double, _ w: Double, _ h: Double) {
+        context.clear(Rect(x: x, y: y, width: w, height: h))
+    }
 
     /// Premultiplied RGBA, rows from the top, upright in the rect.
     /// Draws an image through its Cairo surface, made the first time the
     /// image is drawn and kept with it.
     func draw(_ image: ImageState, _ x: Double, _ y: Double, _ w: Double, _ h: Double) {
         guard let surface = Canvas.surface(for: image) else { return }
-        context.draw(surface: surface, width: image.width, height: image.height, in: CGRect(x: x, y: y, width: w, height: h))
+        let rect = Rect(x: x, y: y, width: w, height: h)
+        withUprightSurface(in: rect) {
+            renderer.draw(surface: surface, width: image.width, height: image.height, in: rect)
+        }
     }
 
     /// The image's pixels as an ARGB32 surface.
@@ -271,61 +267,101 @@ final class Canvas {
             }
         }
         mask.markDirty()
-        context.beginMask(mask, width: bitmap.width, height: bitmap.height, in: CGRect(x: x, y: y, width: w, height: h))
+        let rect = Rect(x: x, y: y, width: w, height: h)
+        withUprightSurface(in: rect) {
+            renderer.clip(toMask: mask, width: bitmap.width, height: bitmap.height, in: rect)
+        }
+    }
+
+    /// Cairo reads rows from the top, while this context's user space has y up.
+    private func withUprightSurface(in rect: Rect, _ body: () -> Void) {
+        let matrix = renderer.context.matrix
+        renderer.concatenate(.init(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: rect.minY + rect.maxY))
+        defer { renderer.context.matrix = matrix }
+        body()
+    }
+
+    private func gradient(_ stops: [(Double, (Double, Double, Double, Double))]) -> Gradient {
+        Gradient(stops: stops.map { location, rgba in
+            .init(color: Color(red: rgba.0, green: rgba.1, blue: rgba.2, alpha: rgba.3), location: location)
+        })
     }
 
     func linearGradient(_ stops: [(Double, (Double, Double, Double, Double))], from: (Double, Double), to: (Double, Double), extend: Bool) {
-        context.drawLinearGradient(stops: stops.map { ($0.0, CGColor(red: $0.1.0, green: $0.1.1, blue: $0.1.2, alpha: $0.1.3)) },
-                                   start: CGPoint(x: from.0, y: from.1), end: CGPoint(x: to.0, y: to.1), extend: extend)
+        context.drawLinearGradient(gradient(stops), start: Point(x: from.0, y: from.1), end: Point(x: to.0, y: to.1),
+                                   options: extend ? [.drawsBeforeStartLocation, .drawsAfterEndLocation] : [])
     }
 
     func radialGradient(_ stops: [(Double, (Double, Double, Double, Double))], from: (Double, Double), radius r1: Double,
                         to: (Double, Double), radius r2: Double, extend: Bool) {
-        context.drawRadialGradient(stops: stops.map { ($0.0, CGColor(red: $0.1.0, green: $0.1.1, blue: $0.1.2, alpha: $0.1.3)) },
-                                   startCenter: CGPoint(x: from.0, y: from.1), startRadius: r1,
-                                   endCenter: CGPoint(x: to.0, y: to.1), endRadius: r2, extend: extend)
+        context.drawRadialGradient(gradient(stops), startCenter: Point(x: from.0, y: from.1), startRadius: r1,
+                                   endCenter: Point(x: to.0, y: to.1), endRadius: r2,
+                                   options: extend ? [.drawsBeforeStartLocation, .drawsAfterEndLocation] : [])
     }
 
-    func beginLayer() { context.beginTransparencyLayer(in: nil, auxiliaryInfo: nil) }
-    func endLayer() { context.endTransparencyLayer() }
+    func beginLayer() {
+        savedFontSizes.append(fontSize)
+        context.beginTransparencyLayer()
+    }
+
+    func endLayer() {
+        guard let size = savedFontSizes.popLast() else { return }
+        context.endTransparencyLayer()
+        fontSize = size
+    }
 
     // MARK: Text
 
     /// A font by its PostScript or family name, through FontConfig.
     func selectFont(_ name: String, size: Double) -> Bool {
-        guard let font = Silica.CGFont(name: name) ?? Silica.CGFont(name: "Helvetica") else { return false }
-        context.setFont(font)
-        context.fontSize = size
+        guard let font = CairoFontHandle(named: name) ?? CairoFontHandle(named: "Helvetica") else { return false }
+        fontSize = size
+        setFont(font)
         return true
     }
 
-    func setFontSize(_ size: Double) { context.fontSize = size }
+    func setFontSize(_ size: Double) {
+        fontSize = size
+        context.setFontSize(size)
+    }
     func setCharacterSpacing(_ spacing: Double) { context.characterSpacing = spacing }
 
     var textPosition: (Double, Double) {
         get { (context.textPosition.x, context.textPosition.y) }
-        set { context.textPosition = CGPoint(x: newValue.0, y: newValue.1) }
+        set { context.textPosition = Point(x: newValue.0, y: newValue.1) }
     }
 
     func setTextMatrix(_ a: Double, _ b: Double, _ c: Double, _ d: Double, _ tx: Double, _ ty: Double) {
-        context.textMatrix = Silica.CGAffineTransform(a: a, b: b, c: c, d: d, tx: tx, ty: ty)
+        context.textMatrix = Silica.AffineTransform(a: a, b: b, c: c, d: d, tx: tx, ty: ty)
     }
 
     /// CGTextDrawingMode: fill 0, stroke 1, fill and stroke 2, invisible 3,
     /// and the same four adding to the clip. Invisible text only advances
     /// the text position.
-    func setTextDrawingMode(_ mode: Int32) { context.textDrawingMode = Silica.CGTextDrawingMode(rawValue: mode) ?? .fill }
+    func setTextDrawingMode(_ mode: Int32) { context.textDrawingMode = UInt8(exactly: mode).flatMap(TextDrawingMode.init(rawValue:)) ?? .fill }
 
-    func showText(_ text: String) { context.show(text: text) }
+    func showText(_ text: String) {
+        guard let font = context.font, font.size > 0 else { return }
+        let layout = font.layout(text, characterSpacing: context.characterSpacing)
+        for run in layout.runs {
+            context.setFont(run.font)
+            context.showGlyphs(run.glyphs, at: run.positions)
+        }
+        context.setFont(font)
+        context.textPosition = Point(x: layout.width, y: 0).applying(context.textMatrix)
+    }
 
     /// A CGFont's font, for glyphs shown by index.
-    func setFont(_ font: Silica.CGFont) { context.setFont(font) }
+    func setFont(_ font: CairoFontHandle) { context.setFont(Font(face: font, size: fontSize)) }
 
     /// Glyphs by index from the text position, each after the last's advance.
-    func showGlyphs(_ glyphs: [UInt16]) { context.show(glyphs: glyphs) }
+    func showGlyphs(_ glyphs: [UInt16]) {
+        guard fontSize > 0 else { return }
+        context.showGlyphs(glyphs)
+    }
 
     /// Glyphs by index, each at its own position in text space.
     func showGlyphs(_ glyphs: [UInt16], at positions: [(Double, Double)]) {
-        context.show(glyphs: zip(glyphs, positions).map { (glyph: $0, position: CGPoint(x: $1.0, y: $1.1)) })
+        context.showGlyphs(glyphs, at: positions.map { Point(x: $0.0, y: $0.1) })
     }
 }

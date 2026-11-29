@@ -866,6 +866,14 @@ extension UIView {
 
     /// A frame of the page's, as the layer's contents.
     func showWebFrame(_ web: WebViewState, _ bytes: UnsafeRawPointer, width: Int, height: Int, stride: Int) {
+        guard let page = web.page else { return }
+        let scale = Double(page.scale)
+        let pixelWidth = Double(page.size.width) * scale
+        let pixelHeight = Double(page.size.height) * scale
+        // WPE can publish frames from before a resize or a scale change.
+        // Snapshots need a frame at the view's current size and scale.
+        guard (floor(pixelWidth)...ceil(pixelWidth)).contains(Double(width)),
+              (floor(pixelHeight)...ceil(pixelHeight)).contains(Double(height)) else { return }
         guard let space = CG.colorSpaceCreateDeviceRGB() else { return }
         defer { CG.release(space) }
         // Wayland's ARGB8888: premultiplied, first byte blue.
@@ -878,7 +886,7 @@ extension UIView {
         guard let image = CG.bitmapContextCreateImage(context).map(Owned.init) else { return }
         web.frameImage = image
         state.layer.setContents(NSObject(image.object))
-        state.layer.setContentsScale(CGFloat(web.page?.scale ?? 1))
+        state.layer.setContentsScale(CGFloat(scale))
         Display.markDirty()
         if web.loadFinished {
             web.frameCurrent = true
@@ -935,7 +943,12 @@ enum WebViews {
             guard let page = web.page else { continue }
             let view = UIView(objcObject: object, ownership: .retain)
             let size = pageSize(for: view.state.bounds.size)
-            page.resize(width: UInt32(size.width), height: UInt32(size.height), scale: Float(Screen.scale))
+            let dimensions = (width: UInt32(size.width), height: UInt32(size.height))
+            let scale = Float(Screen.scale)
+            if dimensions != page.size || scale != page.scale {
+                web.frameCurrent = false
+                page.resize(width: dimensions.width, height: dimensions.height, scale: scale)
+            }
             page.setOnScreen(isOnScreen(object))
         }
     }

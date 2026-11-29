@@ -5,7 +5,6 @@ import CFreeType
 import Cairo
 import Glibc
 import PerryObjCInterop
-import Silica
 import SilicaCairo
 
 // CGFont: a font face, by name through FontConfig or from a font file's
@@ -14,7 +13,7 @@ import SilicaCairo
 // and its tables, and draw its glyphs by index.
 
 final class FontState {
-    let font: Silica.CGFont
+    let font: CairoFontHandle
     /// The file a font made from data was written to, removed with it
     /// unless the font was registered.
     let file: String?
@@ -22,7 +21,7 @@ final class FontState {
     /// stays, for FontConfig to find by name.
     var registered = false
 
-    init(font: Silica.CGFont, file: String? = nil) {
+    init(font: CairoFontHandle, file: String? = nil) {
         self.font = font
         self.file = file
     }
@@ -126,7 +125,7 @@ public func perryCGFontRegister(_ font: Ref?) -> Bool {
 /// A font by its PostScript or full name; nil when there is none by it.
 @c(_CGFontCreateWithFontName)
 public func CGFontCreateWithFontName(_ name: Ref?) -> Ref? {
-    guard let name, let font = Silica.CGFont(name: String(objCArgument: name)) else { return nil }
+    guard let name, let font = CairoFontHandle(named: String(objCArgument: name)) else { return nil }
     return Fonts.make(FontState(font: font))
 }
 
@@ -142,7 +141,7 @@ public func CGFontCreateWithDataProvider(_ provider: Ref?) -> Ref? {
     let path = String(cString: template)
     let written = bytes.withUnsafeBytes { write(file, $0.baseAddress, $0.count) }
     close(file)
-    guard written == bytes.count, let font = Silica.CGFont(file: path) else {
+    guard written == bytes.count, let font = CairoFontHandle(file: path) else {
         unlink(path)
         return nil
     }
