@@ -10,7 +10,7 @@ and Darwin ARM64 executables compiled with the macOS SDK.
 | Native logind idle inhibitor | Appeared while held and disappeared after release |
 | HardwareKit Linux tests, including private D-Bus and real logind | 48 passed |
 | AppKit initialization and IOKit identity lookup | Passed |
-| SwiftUI Text construction | Overlay built and Text metadata resolved; blocked by Darwin Swift runtime libc++ dependency |
+| SwiftUI Text construction | Overlay built; latest strict Linux run stops at OSLogEntry (see provider refresh below) |
 | Electron startup (OpenMTP ARM64) | Blocked during binding: unresolved `_freopen` in libSystem; several framework providers unavailable |
 
 Electron's dependency report also lists missing IOKit APIs including
@@ -169,3 +169,31 @@ count, not a count of distinct missing APIs. Workgroup support is the next
 strict blocker; the report also includes UIKit/CoreGraphics and other framework
 symbols. The original dependency fixes and C++ execution probes pass, but the
 full SwiftUI smoke test still does not pass.
+
+## Dispatch and Metal provider refresh
+
+On 2026-11-29, the isolated Linux review package rebuilt `Perrydispatch` and
+`PerryMetal` from the macOS checkout at `906090799bd`. Workgroup support was
+already present in PerryDispatch; deploying the rebuilt provider resolved the
+14 remaining libSystem imports, including `OS_os_workgroup`. The strict probe
+then stopped at `MTLIOCreateCompressionContext`. Rebuilding PerryMetal and
+CPerryMetal resolved that import and `MTLSharedEventListener`.
+
+The next strict failure is:
+
+```text
+perry: error: .../libswiftOSLog.dylib: unresolved symbol _OBJC_CLASS_$_OSLogEntry from /System/Library/Frameworks/OSLog.framework/OSLog
+```
+
+The strict run exits 127. Report-only loading now lists 138 unresolved import
+entries, down from 154; this remains a mixed provider set, not a full build of
+current Perry. The independent `ulock` and `libcxx_compat` probes both still
+pass under the same loader and library paths. This checks symbol resolution
+and those probes, not workgroup scheduling, Metal rendering, or compression
+compatibility: CPerryMetal's existing compressor writes a Perry-specific pack
+format rather than Apple's format.
+
+VM logs are `~/hardwarekit-phase1/dispatch-provider-build.log`,
+`metal-provider-build.log`, `swiftui-metal-smoke.log`, and
+`swiftui-metal-report.log`. Next work starts with the missing OSLog class and
+the remaining framework imports; SwiftUI Text construction is not yet passing.
