@@ -227,9 +227,9 @@ open class NSSliderCell: NSActionCell {
         }
         let diameter = knobDiameter
         let knobRect = CGRect(x: knob.x - diameter / 2, y: knob.y - diameter / 2, width: diameter, height: diameter)
-        let path = CG.roundedRect(knobRect, radius: diameter / 2)
-        CG.fill(path, highlighted ? NSColor(white: 0.9, alpha: 1) : NSColor(white: 1, alpha: 1), in: context)
-        CG.stroke(path, NSColor(white: 0, alpha: enabled ? 0.35 : 0.2), width: 1, in: context)
+        // Filling and stroking each release the path they are given.
+        CG.fill(CG.roundedRect(knobRect, radius: diameter / 2), highlighted ? NSColor(white: 0.9, alpha: 1) : NSColor(white: 1, alpha: 1), in: context)
+        CG.stroke(CG.roundedRect(knobRect, radius: diameter / 2), NSColor(white: 0, alpha: enabled ? 0.35 : 0.2), width: 1, in: context)
     }
 }
 
