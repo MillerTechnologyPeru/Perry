@@ -176,10 +176,43 @@ static void archives(void) {
          [unarchiver containsValueForKey:@"answer"], [unarchiver containsValueForKey:@"missing"]]);
 }
 
+// An archive with a class this process doesn't have, as PyObjC writes its
+// strings: the object is decoded as the first class in its hierarchy that
+// is here, NSString.
+static void foreignClasses(void) {
+    NSString *xml = @"<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+        "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">"
+        "<plist version=\"1.0\"><dict>"
+        "<key>$archiver</key><string>NSKeyedArchiver</string><key>$version</key><integer>100000</integer>"
+        "<key>$top</key><dict><key>root</key><dict><key>CF$UID</key><integer>1</integer></dict></dict>"
+        "<key>$objects</key><array>"
+        "<string>$null</string>"
+        "<dict><key>NS.keys</key><array><dict><key>CF$UID</key><integer>2</integer></dict></array>"
+        "<key>NS.objects</key><array><dict><key>CF$UID</key><integer>3</integer></dict></array>"
+        "<key>$class</key><dict><key>CF$UID</key><integer>5</integer></dict></dict>"
+        "<string>author</string>"
+        "<dict><key>pytype</key><integer>1</integer><key>NS.string</key><string>mosky</string>"
+        "<key>$class</key><dict><key>CF$UID</key><integer>4</integer></dict></dict>"
+        "<dict><key>$classname</key><string>OC_PythonString</string>"
+        "<key>$classes</key><array><string>OC_PythonString</string><string>NSString</string><string>NSObject</string></array>"
+        "<key>$classhints</key><array><string>NSString</string></array></dict>"
+        "<dict><key>$classname</key><string>NSMutableDictionary</string>"
+        "<key>$classes</key><array><string>NSMutableDictionary</string><string>NSDictionary</string><string>NSObject</string></array></dict>"
+        "</array></dict></plist>";
+    NSData *archive = [xml dataUsingEncoding:NSUTF8StringEncoding];
+    NSKeyedUnarchiver *unarchiver = [[NSKeyedUnarchiver alloc] initForReadingFromData:archive error:NULL];
+    unarchiver.requiresSecureCoding = NO;
+    NSDictionary *root = [unarchiver decodeObjectForKey:NSKeyedArchiveRootObjectKey];
+    id author = root[@"author"];
+    say([NSString stringWithFormat:@"foreign class: %@ string %d, error %@", author,
+         [author isKindOfClass:NSString.class], unarchiver.error]);
+}
+
 int main(int argc, char *argv[]) {
     @autoreleasepool {
         propertyLists();
         archives();
+        foreignClasses();
     }
     return 0;
 }
