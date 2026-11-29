@@ -63,6 +63,11 @@ final class HIDValue: NSObject {
     var integer = 0
     /// When it was read, in mach_absolute_time's units.
     var timestamp: UInt64 = 0
+    /// The value's bytes, little-endian, made when first asked for.
+    var bytes: UnsafeMutablePointer<UInt8>?
+    var byteCount = 0
+
+    deinit { bytes?.deallocate() }
 
     static func make(_ element: HIDElement, _ integer: Int) -> HIDValue {
         let value = HIDValue()
@@ -259,4 +264,19 @@ public func IOHIDValueCreateWithIntegerValue(_ allocator: UnsafeRawPointer?, _ e
     let value = HIDValue.make(element, integer)
     value.timestamp = timestamp
     return value.objCOwnedReturnValue()
+}
+
+/// const uint8_t *IOHIDValueGetBytePtr(IOHIDValueRef): the integer's bytes,
+/// little-endian, as many as IOHIDValueGetLength says; kept by the value.
+@c(_IOHIDValueGetBytePtr)
+public func IOHIDValueGetBytePtr(_ value: UnsafeRawPointer?) -> UnsafeRawPointer? {
+    guard let value = valueObject(value) else { return nil }
+    if value.bytes == nil {
+        let count = max(IOHIDValueGetLength(value.objcObject), 1)
+        let bytes = UnsafeMutablePointer<UInt8>.allocate(capacity: count)
+        for index in 0..<count { bytes[index] = UInt8(truncatingIfNeeded: value.integer >> (8 * min(index, 7))) }
+        value.bytes = bytes
+        value.byteCount = count
+    }
+    return UnsafeRawPointer(value.bytes)
 }
