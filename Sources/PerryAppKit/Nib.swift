@@ -193,6 +193,13 @@ enum KeyedNib {
             guard at >= 0, size > 0, at + size <= bytes.count else { return nil }
             return bytes[at..<at + size].reduce(0) { $0 << 8 | Int($1) }
         }
+        /// An integer's, real number's or date's bytes: as many as 64 bits,
+        /// more than an Int holds on 32-bit.
+        func wide(_ at: Int, _ size: Int) -> UInt64? {
+            guard at >= 0, size > 0, at + size <= bytes.count else { return nil }
+            // A 16-byte integer's low 8 bytes are its value.
+            return bytes[at + max(size - 8, 0)..<at + size].reduce(0) { $0 << 8 | UInt64($1) }
+        }
         let trailer = bytes.count - 32
         let offsetSize = Int(bytes[trailer + 6]), referenceSize = Int(bytes[trailer + 7])
         guard let count = big(trailer + 8, 8), let top = big(trailer + 16, 8), let table = big(trailer + 24, 8),
@@ -223,11 +230,12 @@ enum KeyedNib {
             switch kind {
             case 0x0: value = marker == 0x08 ? .bool(false) : marker == 0x09 ? .bool(true) : .null
             case 0x1:
-                guard let raw = big(position, 1 << low) else { return nil }
-                value = .integer(Int64(truncatingIfNeeded: raw))
+                guard let raw = wide(position, 1 << low) else { return nil }
+                // Integers of fewer than 8 bytes are unsigned.
+                value = .integer(low >= 3 ? Int64(bitPattern: raw) : Int64(raw))
             case 0x2, 0x3:
-                guard let raw = big(position, 1 << low) else { return nil }
-                value = .real(low == 2 ? Double(Float(bitPattern: UInt32(truncatingIfNeeded: raw))) : Double(bitPattern: UInt64(bitPattern: Int64(raw))))
+                guard let raw = wide(position, 1 << low) else { return nil }
+                value = .real(low == 2 ? Double(Float(bitPattern: UInt32(truncatingIfNeeded: raw))) : Double(bitPattern: raw))
             case 0x4:
                 guard let size = length(), position + size <= trailer else { return nil }
                 value = .data(Array(bytes[position..<position + size]))
