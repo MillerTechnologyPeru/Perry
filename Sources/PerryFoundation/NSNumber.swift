@@ -120,7 +120,9 @@ enum Numbers {
         case constantFloatClass:
             return NumberStorage(.double(Double(object.load(fromByteOffset: DarwinLayout.floatingNumberValue, as: Float.self))))
         case booleanClass:
-            return NumberStorage(.bool(object.load(fromByteOffset: 8, as: UInt64.self) != 0))
+            // The value follows the isa: at 4 on 32-bit, whose ABIs align a
+            // uint64_t in a structure to 4, and at 8 on 64-bit.
+            return NumberStorage(.bool(object.loadUnaligned(fromByteOffset: MemoryLayout<UnsafeRawPointer>.size, as: UInt64.self) != 0))
         default:
             return Storage.get(object, as: NumberStorage.self) ?? NumberStorage(.signed(0))
         }
@@ -439,7 +441,8 @@ final class NSKeptNumber: NSNumber {
     }
 }
 
-/// kCFBooleanTrue and kCFBooleanFalse: { isa, uint64 value }.
+/// kCFBooleanTrue and kCFBooleanFalse: { isa, uint64 value }, the value at
+/// 4 on 32-bit and 8 on 64-bit.
 @ObjCClass("__NSCFBoolean")
 final class NSCFBoolean: NSNumber {
     /// Set-up after the class is defined.
