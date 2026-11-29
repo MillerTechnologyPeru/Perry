@@ -9,9 +9,20 @@ import PerryObjCInterop
 
 indirect enum SKActionDef {
     case move(CGPoint, by: Bool)
+    /// To one of x and y, the other left as it is.
+    case moveAxis(x: CGFloat?, y: CGFloat?)
     case rotate(CGFloat, by: Bool)
     case scale(x: CGFloat, y: CGFloat, by: Bool)
+    case scaleAxis(x: CGFloat?, y: CGFloat?)
+    /// A scale that makes a sprite this size.
+    case scaleToSize(CGSize)
+    /// A sprite's width and height, to or by; nil leaves one as it is.
+    case resize(width: CGFloat?, height: CGFloat?, by: Bool)
     case fade(CGFloat, by: Bool)
+    /// A sprite's colour (nil keeps its own) and how much it is blended.
+    case colorize(NSObject?, blend: CGFloat)
+    /// The node's speed.
+    case speed(CGFloat, by: Bool)
     case hide(Bool)
     case wait
     case sequence([SKAction])
@@ -21,8 +32,12 @@ indirect enum SKActionDef {
     case remove
     case block(ObjCBlock)
     case custom(ObjCBlock)
-    /// A sprite's texture, each of the textures in turn; `resize` gives the sprite each one's size.
-    case animate([SKTexture], resize: Bool)
+    /// A sprite's texture, each of the textures in turn; `resize` gives the sprite each one's size, and `restore`
+    /// gives it back the texture it had once they have been shown.
+    case animate([SKTexture], resize: Bool, restore: Bool)
+    case setTexture(SKTexture?, resize: Bool)
+    /// A sound file's, which takes as long as it plays when the action waits for it; nothing plays it yet.
+    case sound(String, wait: Bool)
     case nothing
 }
 
@@ -31,7 +46,12 @@ final class SKActionState: ObjectState {
     var duration = 0.0
     /// SKActionTimingMode: linear 0, ease in 1, ease out 2, ease in ease out 3.
     var timing = 0
+    /// How an archived action moves through its time: its archive's timing mode, which SpriteKit reports as
+    /// linear once it is read.
+    var curve: Int?
     var speed: CGFloat = 1
+    /// A wait's: how much longer or shorter than its duration, at most, a run of it may be (in all).
+    var range = 0.0
 }
 
 @ObjCClass("SKAction")
@@ -45,14 +65,34 @@ open class SKAction: NSObject {
         ObjCRuntime.superDealloc(objcObject, definedOn: SKAction.objCClass.pointer)
     }
 
-    static func make(_ def: SKActionDef, duration: Double = 0) -> SKAction {
+    static func make(_ def: SKActionDef, duration: Double? = nil) -> SKAction {
         let made = SKAction.objCClass.object.allocated().unsafeCast(to: SKAction.self)
         made.action.def = def
-        made.action.duration = max(duration, 0)
+        made.action.duration = max(duration ?? SKAction.duration(of: def), 0)
         return made
     }
 
+    /// The time a sequence, group or repeat takes, from its actions': none for one that repeats forever.
+    static func duration(of def: SKActionDef) -> Double {
+        switch def {
+        case .sequence(let actions): return actions.reduce(0) { $0 + $1.action.duration }
+        case .group(let actions): return actions.map { $0.action.duration }.max() ?? 0
+        case .repeatCount(let inner, let count): return inner.action.duration * Double(max(count, 0))
+        default: return 0
+        }
+    }
+
     @ObjCMethod("init") func initialize() -> Self { self }
+
+    /// The same action again: its definition, whose actions are shared (an action does not change once made),
+    /// its time and how it takes it.
+    @ObjCMethod("copyWithZone:")
+    func copy(zone: UnsafeMutableRawPointer?) -> SKAction {
+        let from = action
+        let made = SKAction.make(from.def, duration: from.duration)
+        (made.action.timing, made.action.curve, made.action.speed, made.action.range) = (from.timing, from.curve, from.speed, from.range)
+        return made
+    }
 
     @ObjCClassMethod("animateWithTextures:timePerFrame:")
     static func animate(_ cls: ObjCClass, textures: NSArray, timePerFrame: Double) -> SKAction {
@@ -61,7 +101,54 @@ open class SKAction: NSObject {
     @ObjCClassMethod("animateWithTextures:timePerFrame:resize:restore:")
     static func animate(_ cls: ObjCClass, textures: NSArray, timePerFrame: Double, resize: Bool, restore: Bool) -> SKAction {
         let list = textures.elements.filter { $0.is(SKTexture.self) }.map { $0.unsafeCast(to: SKTexture.self) }
-        return make(.animate(list, resize: resize), duration: timePerFrame * Double(list.count))
+        return make(.animate(list, resize: resize, restore: restore), duration: timePerFrame * Double(list.count))
+    }
+    @ObjCClassMethod("setTexture:")
+    static func setTexture(_ cls: ObjCClass, texture: SKTexture?) -> SKAction { make(.setTexture(texture, resize: false)) }
+    @ObjCClassMethod("setTexture:resize:")
+    static func setTexture(_ cls: ObjCClass, texture: SKTexture?, resize: Bool) -> SKAction { make(.setTexture(texture, resize: resize)) }
+
+    @ObjCClassMethod("moveBy:duration:")
+    static func move(_ cls: ObjCClass, by delta: CGPoint, duration: Double) -> SKAction { make(.move(delta, by: true), duration: duration) }
+    @ObjCClassMethod("moveToX:duration:")
+    static func move(_ cls: ObjCClass, toX x: CGFloat, duration: Double) -> SKAction { make(.moveAxis(x: x, y: nil), duration: duration) }
+    @ObjCClassMethod("moveToY:duration:")
+    static func move(_ cls: ObjCClass, toY y: CGFloat, duration: Double) -> SKAction { make(.moveAxis(x: nil, y: y), duration: duration) }
+    @ObjCClassMethod("scaleXTo:duration:")
+    static func scale(_ cls: ObjCClass, xTo x: CGFloat, duration: Double) -> SKAction { make(.scaleAxis(x: x, y: nil), duration: duration) }
+    @ObjCClassMethod("scaleYTo:duration:")
+    static func scale(_ cls: ObjCClass, yTo y: CGFloat, duration: Double) -> SKAction { make(.scaleAxis(x: nil, y: y), duration: duration) }
+    @ObjCClassMethod("scaleToSize:duration:")
+    static func scale(_ cls: ObjCClass, toSize size: CGSize, duration: Double) -> SKAction { make(.scaleToSize(size), duration: duration) }
+    @ObjCClassMethod("resizeToWidth:height:duration:")
+    static func resize(_ cls: ObjCClass, toWidth width: CGFloat, height: CGFloat, duration: Double) -> SKAction {
+        make(.resize(width: width, height: height, by: false), duration: duration)
+    }
+    @ObjCClassMethod("resizeToWidth:duration:")
+    static func resize(_ cls: ObjCClass, toWidth width: CGFloat, duration: Double) -> SKAction { make(.resize(width: width, height: nil, by: false), duration: duration) }
+    @ObjCClassMethod("resizeToHeight:duration:")
+    static func resize(_ cls: ObjCClass, toHeight height: CGFloat, duration: Double) -> SKAction {
+        make(.resize(width: nil, height: height, by: false), duration: duration)
+    }
+    @ObjCClassMethod("resizeByWidth:height:duration:")
+    static func resize(_ cls: ObjCClass, byWidth width: CGFloat, height: CGFloat, duration: Double) -> SKAction {
+        make(.resize(width: width, height: height, by: true), duration: duration)
+    }
+    @ObjCClassMethod("colorizeWithColor:colorBlendFactor:duration:")
+    static func colorize(_ cls: ObjCClass, color: NSObject?, colorBlendFactor blend: CGFloat, duration: Double) -> SKAction {
+        make(.colorize(color, blend: blend), duration: duration)
+    }
+    @ObjCClassMethod("colorizeWithColorBlendFactor:duration:")
+    static func colorize(_ cls: ObjCClass, colorBlendFactor blend: CGFloat, duration: Double) -> SKAction { make(.colorize(nil, blend: blend), duration: duration) }
+    @ObjCClassMethod("speedTo:duration:")
+    static func speed(_ cls: ObjCClass, to speed: CGFloat, duration: Double) -> SKAction { make(.speed(speed, by: false), duration: duration) }
+    @ObjCClassMethod("speedBy:duration:")
+    static func speed(_ cls: ObjCClass, by speed: CGFloat, duration: Double) -> SKAction { make(.speed(speed, by: true), duration: duration) }
+    @ObjCClassMethod("waitForDuration:withRange:")
+    static func wait(_ cls: ObjCClass, duration: Double, withRange range: Double) -> SKAction {
+        let made = make(.wait, duration: duration)
+        made.action.range = max(range, 0)
+        return made
     }
 
     @ObjCClassMethod("moveTo:duration:")
@@ -109,9 +196,13 @@ open class SKAction: NSObject {
     @ObjCClassMethod("repeatActionForever:")
     static func repeatForever(_ cls: ObjCClass, action: SKAction) -> SKAction { make(.forever(action)) }
     @ObjCClassMethod("removeFromParent") static func removeFromParent(_ cls: ObjCClass) -> SKAction { make(.remove) }
-    /// A sound file's action: it takes no time and plays nothing yet.
+    /// A sound file's action: as long as the sound when it waits for it (a WAV file's length is known), and
+    /// nothing plays it yet.
     @ObjCClassMethod("playSoundFileNamed:waitForCompletion:")
-    static func playSound(_ cls: ObjCClass, fileNamed name: String?, waitForCompletion wait: Bool) -> SKAction { make(.nothing) }
+    static func playSound(_ cls: ObjCClass, fileNamed name: String?, waitForCompletion wait: Bool) -> SKAction {
+        guard let name else { return make(.nothing) }
+        return make(.sound(name, wait: wait), duration: wait ? SKActions.soundLength(name) : 0)
+    }
     @ObjCClassMethod("runBlock:") static func run(_ cls: ObjCClass, block: ObjCBlock) -> SKAction { make(.block(block)) }
     @ObjCClassMethod("customActionWithDuration:actionBlock:")
     static func custom(_ cls: ObjCClass, duration: Double, actionBlock: ObjCBlock) -> SKAction { make(.custom(actionBlock), duration: duration) }
@@ -129,6 +220,9 @@ open class SKAction: NSObject {
         let def: SKActionDef
         switch state.def {
         case .move(let p, true): def = .move(CGPoint(x: -p.x, y: -p.y), by: true)
+        case .resize(let width, let height, true): def = .resize(width: width.map { -$0 }, height: height.map { -$0 }, by: true)
+        case .speed(let delta, true): def = .speed(-delta, by: true)
+        case .animate(let textures, let resize, let restore): def = .animate(textures.reversed(), resize: resize, restore: restore)
         case .rotate(let a, true): def = .rotate(-a, by: true)
         case .scale(let x, let y, true): def = .scale(x: 1 / x, y: 1 / y, by: true)
         case .fade(let a, true): def = .fade(-a, by: true)
@@ -143,7 +237,9 @@ open class SKAction: NSObject {
         }
         let made = SKAction.make(def, duration: state.duration)
         made.action.timing = state.timing
+        made.action.curve = state.curve
         made.action.speed = state.speed
+        made.action.range = state.range
         return made
     }
 }
@@ -168,6 +264,11 @@ final class SKRunner {
     private var lastProgress: CGFloat = 0
     private var started = false
     private var start = (position: CGPoint.zero, rotation: CGFloat(0), scaleX: CGFloat(1), scaleY: CGFloat(1), alpha: CGFloat(1))
+    private var startSize = CGSize.zero, startBlend: CGFloat = 0, startSpeed: CGFloat = 1
+    private var startColor: (Double, Double, Double, Double)?
+    private var startTexture: SKTexture?
+    /// A wait's length this run, its range taken.
+    private var length = 0.0
     private var children: [SKRunner] = []
     private var index = 0
     private var finishedChildren: [Double?] = []
@@ -192,6 +293,11 @@ final class SKRunner {
             node.removeFromParent()
             return dt
         case .nothing: return dt
+        case .setTexture(let texture, let resize):
+            node.node.texture = texture
+            if resize, let texture { node.node.size = texture.state.size }
+            return dt
+        case .sound(_, false): return dt
         case .block(let block):
             typealias Invoke = @convention(c) (UnsafeMutableRawPointer) -> Void
             SKActions.trace("\(node.describedByObject()) runs a block")
@@ -219,7 +325,8 @@ final class SKRunner {
             return allDone ? leftover : nil
         case .repeatCount(let inner, let count): return runRepeat(node, dt, inner, count: count)
         case .forever(let inner): return runRepeat(node, dt, inner, count: nil)
-        case .move, .rotate, .scale, .fade, .wait, .custom, .animate: return runInterval(node, dt)
+        case .move, .moveAxis, .rotate, .scale, .scaleAxis, .scaleToSize, .resize, .fade, .colorize, .speed, .wait, .custom, .animate, .sound:
+            return runInterval(node, dt)
         }
     }
 
@@ -243,22 +350,29 @@ final class SKRunner {
             started = true
             let n = node.node
             start = (n.position, n.zRotation, n.xScale, n.yScale, n.alpha)
+            (startSize, startBlend, startSpeed, startTexture) = (n.size, n.colorBlendFactor, n.speed, n.texture)
+            startColor = n.color.flatMap { SKRenderer.components($0) }
+            length = max(state.duration + (state.range > 0 ? Double.random(in: -state.range / 2...state.range / 2) : 0), 0)
         }
+        let duration = length
         var step = dt
-        if state.duration > 0 {
-            step = min(dt, state.duration - elapsed)
+        if duration > 0 {
+            step = min(dt, duration - elapsed)
             elapsed += step
         }
-        let linear = state.duration > 0 ? CGFloat(elapsed / state.duration) : 1
+        let linear = duration > 0 ? CGFloat(elapsed / duration) : 1
         let p: CGFloat
-        switch state.timing {
+        switch state.curve ?? state.timing {
         case 1: p = linear * linear
         case 2: p = 1 - (1 - linear) * (1 - linear)
         case 3: p = linear * linear * (3 - 2 * linear)
         default: p = linear
         }
         apply(node, p, elapsed: elapsed)
-        if state.duration <= 0 || elapsed >= state.duration { return dt - step }
+        if duration <= 0 || elapsed >= duration {
+            if case .animate(_, _, true) = state.def, node.is(SKSpriteNode.self) { node.node.texture = startTexture }
+            return dt - step
+        }
         return nil
     }
 
@@ -270,6 +384,30 @@ final class SKRunner {
         case .move(let v, let by):
             n.position = by ? CGPoint(x: n.position.x + v.x * step, y: n.position.y + v.y * step)
                 : CGPoint(x: start.position.x + (v.x - start.position.x) * p, y: start.position.y + (v.y - start.position.y) * p)
+        case .moveAxis(let x, let y):
+            if let x { n.position.x = start.position.x + (x - start.position.x) * p }
+            if let y { n.position.y = start.position.y + (y - start.position.y) * p }
+        case .scaleAxis(let x, let y):
+            if let x { n.xScale = start.scaleX + (x - start.scaleX) * p }
+            if let y { n.yScale = start.scaleY + (y - start.scaleY) * p }
+        case .scaleToSize(let size):
+            // From the sprite's unscaled size (a node's frame's for others).
+            guard startSize.width > 0, startSize.height > 0 else { break }
+            n.xScale = start.scaleX + (size.width / startSize.width - start.scaleX) * p
+            n.yScale = start.scaleY + (size.height / startSize.height - start.scaleY) * p
+        case .resize(let width, let height, let by):
+            if let width { n.size.width = by ? n.size.width + width * step : startSize.width + (width - startSize.width) * p }
+            if let height { n.size.height = by ? n.size.height + height * step : startSize.height + (height - startSize.height) * p }
+        case .colorize(let color, let blend):
+            n.colorBlendFactor = startBlend + (blend - startBlend) * p
+            if let color, let to = SKRenderer.components(color.objcObject) {
+                let from = startColor ?? (1, 1, 1, 1), f = Double(p)
+                let mixed = Platform.color(red: CGFloat(from.0 + (to.0 - from.0) * f), green: CGFloat(from.1 + (to.1 - from.1) * f),
+                                           blue: CGFloat(from.2 + (to.2 - from.2) * f), alpha: CGFloat(from.3 + (to.3 - from.3) * f))
+                SKSupport.replace(&n.color, with: mixed?.objcObject)
+            }
+        case .speed(let value, let by):
+            n.speed = by ? n.speed + value * step : startSpeed + (value - startSpeed) * p
         case .rotate(let angle, let by):
             n.zRotation = by ? n.zRotation + angle * step : start.rotation + (angle - start.rotation) * p
         case .scale(let x, let y, let by):
@@ -285,7 +423,7 @@ final class SKRunner {
         case .custom(let block):
             typealias Invoke = @convention(c) (UnsafeMutableRawPointer, UnsafeMutableRawPointer?, CGFloat) -> Void
             block.function(as: Invoke.self)(block.object, node.objcObject, CGFloat(elapsed))
-        case .animate(let textures, let resize):
+        case .animate(let textures, let resize, _):
             guard !textures.isEmpty, node.is(SKSpriteNode.self) else { break }
             let texture = textures[min(Int(p * CGFloat(textures.count)), textures.count - 1)]
             if n.texture !== texture {
@@ -302,6 +440,22 @@ enum SKActions {
     /// written to standard error.
     nonisolated(unsafe) static let tracing = getenv("PERRY_SPRITEKIT_TRACE") != nil
 
+    /// A WAV file's length in seconds, by its header: its data's size over its bytes a second. 0 for another kind
+    /// of file, or one not in the main bundle.
+    static func soundLength(_ name: String) -> Double {
+        guard let path = SKArchives.path(named: name, type: "wav"), let bytes = SCNFile.read(path), bytes.count > 12,
+              bytes[0..<4].elementsEqual("RIFF".utf8), bytes[8..<12].elementsEqual("WAVE".utf8) else { return 0 }
+        func word(_ at: Int) -> Int { (0..<4).reduce(0) { $0 | Int(bytes[at + $1]) << (8 * $1) } }
+        var at = 12, rate = 0
+        while at + 8 <= bytes.count {
+            let id = String(decoding: bytes[at..<at + 4], as: UTF8.self), size = word(at + 4)
+            if id == "fmt ", at + 16 <= bytes.count { rate = word(at + 16) }
+            if id == "data" { return rate > 0 ? Double(size) / Double(rate) : 0 }
+            at += 8 + size + (size & 1)
+        }
+        return 0
+    }
+
     static func trace(_ message: @autoclosure () -> String) {
         guard tracing else { return }
         let line = "perry: SpriteKit: \(message())\n"
@@ -316,9 +470,14 @@ enum SKActions {
         case .group(let actions): return "group [\(list(actions))]"
         case .repeatCount(let inner, let count): return "repeat \(count) (\(describe(inner)))"
         case .forever(let inner): return "forever (\(describe(inner)))"
-        case .move: return "move \(state.duration)s"
+        case .move, .moveAxis: return "move \(state.duration)s"
         case .rotate: return "rotate \(state.duration)s"
-        case .scale: return "scale \(state.duration)s"
+        case .scale, .scaleAxis, .scaleToSize: return "scale \(state.duration)s"
+        case .resize: return "resize \(state.duration)s"
+        case .colorize: return "colorize \(state.duration)s"
+        case .speed: return "speed \(state.duration)s"
+        case .setTexture: return "set texture"
+        case .sound(let name, _): return "sound \(name)"
         case .fade: return "fade \(state.duration)s"
         case .wait: return "wait \(state.duration)s"
         case .hide: return "hide"

@@ -190,6 +190,8 @@ final class SKNodeState: ObjectState {
     var speed: CGFloat = 1
     var userInteractionEnabled = false
     var name: String?
+    /// An app's dictionary of its own, retained.
+    var userData: NSObject?
     /// The parent, which retains this node; not retained.
     var parent: UnsafeMutableRawPointer?
     var children: [NSObject] = []
@@ -201,6 +203,8 @@ final class SKNodeState: ObjectState {
     var color: UnsafeMutableRawPointer?
     var colorBlendFactor: CGFloat = 0
     var blendMode = 0
+    /// The part of its texture that stretches, in its unit square.
+    var centerRect = CGRect(x: 0, y: 0, width: 1, height: 1)
 
     var running: [SKRunning] = []
 
@@ -269,7 +273,10 @@ open class SKNode: NSObject {
     @ObjCClassMethod("node") static func make(_ cls: ObjCClass) -> SKNode { cls.object.allocated().unsafeCast(to: SKNode.self) }
 
     @ObjCMethod("init") func initialize() -> Self { self }
-    @ObjCMethod("initWithCoder:") func initialize(coder: NSObject) -> Self { self }
+    @ObjCMethod("initWithCoder:") func initialize(coder: NSObject) -> Self {
+        decodeNode(coder)
+        return self
+    }
 
     @ObjCMethod("position") func position() -> CGPoint { node.position }
     @ObjCMethod("setPosition:") func setPosition(_ position: CGPoint) { node.position = position }
@@ -294,8 +301,8 @@ open class SKNode: NSObject {
     @ObjCMethod("setUserInteractionEnabled:") func setUserInteractionEnabled(_ enabled: Bool) { node.userInteractionEnabled = enabled }
     @ObjCMethod("name") func name() -> String? { node.name }
     @ObjCMethod("setName:") func setName(_ name: String?) { node.name = name }
-    @ObjCMethod("userData") func userData() -> NSObject? { nil }
-    @ObjCMethod("setUserData:") func setUserData(_ data: NSObject?) {}
+    @ObjCMethod("userData") func userData() -> NSObject? { node.userData }
+    @ObjCMethod("setUserData:") func setUserData(_ data: NSObject?) { node.userData = data }
     /// A copy of the node, with copies of its children, of its own class; its actions and its body are not copied.
     @ObjCMethod("copyWithZone:")
     func copy(zone: UnsafeMutableRawPointer?) -> SKNode {
@@ -314,6 +321,8 @@ open class SKNode: NSObject {
         SKSupport.replace(&to.strokeColor, with: from.strokeColor)
         SKSupport.replace(&to.backgroundColor, with: from.backgroundColor)
         if let path = from.path { to.path = ObjCRuntime.retain(path) }
+        if let emitter = SKEmitterNode.emitterStates.existing(objcObject) { SKEmitterNode.emitterStates[made.objcObject].copy(from: emitter) }
+        if let map = SKTileMapNode.mapStates.existing(objcObject) { SKTileMapNode.mapStates[made.objcObject].copy(from: map) }
         for child in from.children {
             let copied = child.unsafeCast(to: SKNode.self).copy(zone: zone)
             copied.node.parent = made.objcObject
@@ -597,6 +606,8 @@ open class SKSpriteNode: SKNode {
     @ObjCMethod("setColorBlendFactor:") func setColorBlendFactor(_ factor: CGFloat) { node.colorBlendFactor = factor }
     @ObjCMethod("blendMode") func blendMode() -> Int { node.blendMode }
     @ObjCMethod("setBlendMode:") func setBlendMode(_ mode: Int) { node.blendMode = mode }
+    @ObjCMethod("centerRect") func centerRect() -> CGRect { node.centerRect }
+    @ObjCMethod("setCenterRect:") func setCenterRect(_ rect: CGRect) { node.centerRect = rect }
 }
 
 // MARK: - SKLabelNode

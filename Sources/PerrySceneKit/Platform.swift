@@ -83,12 +83,8 @@ enum Platform {
         return CGFloat(CG.imageGetWidth(picture)) / points
     }
 
-    /// The object of an -init sent to `alloc`'s result: the wrapper holds a
-    /// reference of its own, so alloc's is given up.
-    private static func owned(_ object: NSObject?) -> NSObject? {
-        if let object { ObjCRuntime.release(object.objcObject) }
-        return object
-    }
+    /// The object of an -init sent to `alloc`'s result, whose reference the wrapper took over.
+    private static func owned(_ object: NSObject?) -> NSObject? { object }
 
     // MARK: The screen
 

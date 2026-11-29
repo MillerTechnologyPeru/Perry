@@ -21,6 +21,8 @@ final class SKPhysicsBodyState: ObjectState {
     enum Shape {
         case circle(radius: CGFloat, center: CGPoint)
         case box(size: CGSize, center: CGPoint)
+        /// A convex polygon's corners, which collides as its bounds.
+        case polygon([CGPoint])
         case edges([(CGPoint, CGPoint)])
     }
     var shape = Shape.circle(radius: 0, center: CGPoint(x: 0, y: 0))
@@ -29,8 +31,12 @@ final class SKPhysicsBodyState: ObjectState {
     var angularVelocity: CGFloat = 0
     var mass: CGFloat = 1, friction: CGFloat = 0.2, restitution: CGFloat = 0.2, linearDamping: CGFloat = 0.1, angularDamping: CGFloat = 0.1
     var categoryBitMask: UInt32 = 0xFFFF_FFFF, collisionBitMask: UInt32 = 0xFFFF_FFFF, contactTestBitMask: UInt32 = 0, fieldBitMask: UInt32 = 0xFFFF_FFFF
+    /// Whether it has come to rest, or been told it has.
+    var resting = false
     /// The node the body is on; not retained.
     var node: UnsafeMutableRawPointer?
+    /// The joints it is in, which its world retains; not retained.
+    var joints: [UnsafeMutableRawPointer] = []
 
     var isEdges: Bool {
         if case .edges = shape { return true }
@@ -41,8 +47,38 @@ final class SKPhysicsBodyState: ObjectState {
         switch shape {
         case .circle(let radius, _): return CGFloat.pi * radius * radius
         case .box(let size, _): return size.width * size.height
+        case .polygon(let points): return abs(Self.signedArea(points))
         case .edges: return 0
         }
+    }
+
+    /// The centre of its mass, from its node's origin.
+    var centroid: CGPoint {
+        switch shape {
+        case .circle(_, let center), .box(_, let center): return center
+        case .polygon(let points):
+            let twice = Self.signedArea(points) * 2
+            guard abs(twice) > 0, !points.isEmpty else { return .zero }
+            var x: CGFloat = 0, y: CGFloat = 0
+            for (i, a) in points.enumerated() {
+                let b = points[(i + 1) % points.count], cross = a.x * b.y - b.x * a.y
+                x += (a.x + b.x) * cross
+                y += (a.y + b.y) * cross
+            }
+            return CGPoint(x: x / (3 * twice), y: y / (3 * twice))
+        case .edges: return .zero
+        }
+    }
+
+    /// The shoelace's area, positive counterclockwise.
+    static func signedArea(_ points: [CGPoint]) -> CGFloat {
+        guard points.count > 2 else { return 0 }
+        var sum: CGFloat = 0
+        for (i, a) in points.enumerated() {
+            let b = points[(i + 1) % points.count]
+            sum += a.x * b.y - b.x * a.y
+        }
+        return sum / 2
     }
 }
 
@@ -90,11 +126,12 @@ open class SKPhysicsBody: NSObject {
     static func body(_ cls: ObjCClass, texture: SKTexture?, alphaThreshold: Float, size: CGSize) -> SKPhysicsBody {
         make(cls, .box(size: size, center: CGPoint(x: 0, y: 0)))
     }
-    /// A polygon's body is its bounds.
+    /// A polygon's body: its first subpath's corners.
     @ObjCClassMethod("bodyWithPolygonFromPath:")
     static func body(_ cls: ObjCClass, polygonFromPath path: UnsafeMutableRawPointer?) -> SKPhysicsBody {
-        let box = path.map { CG.pathGetBoundingBox($0) } ?? .zero
-        return make(cls, .box(size: box.size, center: CGPoint(x: box.midX, y: box.midY)))
+        var points = path.map { SKRenderer.polygons(of: $0) }?.first { $0.points.count > 2 }?.points ?? []
+        if points.count > 1, points.first == points.last { points.removeLast() }
+        return make(cls, .polygon(points))
     }
     @ObjCClassMethod("bodyWithEdgeLoopFromRect:")
     static func body(_ cls: ObjCClass, edgeLoopFromRect rect: CGRect) -> SKPhysicsBody {
@@ -125,8 +162,12 @@ open class SKPhysicsBody: NSObject {
     @ObjCMethod("setPinned:") func setPinned(_ pinned: Bool) { body.pinned = pinned }
     @ObjCMethod("usesPreciseCollisionDetection") func usesPreciseCollisionDetection() -> Bool { body.precise }
     @ObjCMethod("setUsesPreciseCollisionDetection:") func setUsesPreciseCollisionDetection(_ precise: Bool) { body.precise = precise }
-    @ObjCMethod("isResting") func isResting() -> Bool { abs(body.velocity.x) < 1 && abs(body.velocity.y) < 1 }
-    @ObjCMethod("setResting:") func setResting(_ resting: Bool) { if resting { body.velocity = CGPoint(x: 0, y: 0); body.angularVelocity = 0 } }
+    @ObjCMethod("isResting") func isResting() -> Bool { body.resting }
+    @ObjCMethod("setResting:")
+    func setResting(_ resting: Bool) {
+        body.resting = resting
+        if resting { body.velocity = CGPoint(x: 0, y: 0); body.angularVelocity = 0 }
+    }
     @ObjCMethod("velocity") func velocity() -> CGPoint { body.velocity }
     @ObjCMethod("setVelocity:") func setVelocity(_ velocity: CGPoint) { body.velocity = velocity }
     @ObjCMethod("angularVelocity") func angularVelocity() -> CGFloat { body.angularVelocity }
@@ -153,7 +194,7 @@ open class SKPhysicsBody: NSObject {
     @ObjCMethod("fieldBitMask") func fieldBitMask() -> UInt32 { body.fieldBitMask }
     @ObjCMethod("setFieldBitMask:") func setFieldBitMask(_ mask: UInt32) { body.fieldBitMask = mask }
     @ObjCMethod("node") func node() -> SKNode? { body.node.map { SKNode(objcObject: $0, ownership: .retain) } }
-    @ObjCMethod("joints") func joints() -> NSObject { NSMutableArray.of([]) }
+    @ObjCMethod("joints") func joints() -> NSObject { NSMutableArray.of(body.joints.map { NSObject($0) }) }
     @ObjCMethod("allContactedBodies") func allContactedBodies() -> NSObject {
         guard let world = node()?.scene()?.node.physicsWorld else { return NSMutableArray.of([]) }
         return NSMutableArray.of(world.world.touching.values.compactMap { pair in
@@ -206,6 +247,9 @@ open class SKPhysicsContact: NSObject {
 final class SKPhysicsJointState: ObjectState {
     var a: SKPhysicsBody?, b: SKPhysicsBody?
     var anchor = CGPoint(x: 0, y: 0)
+    /// A pin's: whether its angle is limited, and to what, and the torque that resists its turning.
+    var limits = false
+    var lowerAngle: CGFloat = 0, upperAngle: CGFloat = 0, frictionTorque: CGFloat = 0
 }
 
 /// Joints are kept, and hold nothing.
@@ -265,9 +309,27 @@ open class SKPhysicsWorld: NSObject {
     @ObjCMethod("setSpeed:") func setSpeed(_ speed: CGFloat) { world.speed = speed }
     @ObjCMethod("contactDelegate") func contactDelegate() -> NSObject? { world.contactDelegate.map { NSObject($0) } }
     @ObjCMethod("setContactDelegate:") func setContactDelegate(_ delegate: NSObject?) { world.contactDelegate = delegate?.objcObject }
-    @ObjCMethod("addJoint:") func addJoint(_ joint: NSObject) { world.joints.append(joint) }
-    @ObjCMethod("removeJoint:") func removeJoint(_ joint: NSObject) { world.joints.removeAll { $0.objcObject == joint.objcObject } }
-    @ObjCMethod("removeAllJoints") func removeAllJoints() { world.joints = [] }
+    /// A joint joins its bodies here, which list it among theirs.
+    @ObjCMethod("addJoint:")
+    func addJoint(_ joint: NSObject) {
+        guard !world.joints.contains(where: { $0.objcObject == joint.objcObject }) else { return }
+        world.joints.append(joint)
+        guard joint.is(SKPhysicsJoint.self) else { return }
+        let state = joint.unsafeCast(to: SKPhysicsJoint.self).joint
+        for body in [state.a, state.b].compactMap({ $0 }) where !body.body.joints.contains(joint.objcObject) {
+            body.body.joints.append(joint.objcObject)
+        }
+    }
+
+    @ObjCMethod("removeJoint:")
+    func removeJoint(_ joint: NSObject) {
+        world.joints.removeAll { $0.objcObject == joint.objcObject }
+        guard joint.is(SKPhysicsJoint.self) else { return }
+        let state = joint.unsafeCast(to: SKPhysicsJoint.self).joint
+        for body in [state.a, state.b].compactMap({ $0 }) { body.body.joints.removeAll { $0 == joint.objcObject } }
+    }
+
+    @ObjCMethod("removeAllJoints") func removeAllJoints() { for joint in world.joints { removeJoint(joint) } }
 }
 
 extension NSObject {
@@ -322,6 +384,11 @@ enum SKPhysics {
             let corners = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)].map { matrix.apply(V(x: center.x + CGFloat($0.0) * size.width, y: center.y + CGFloat($0.1) * size.height)) }
             let xs = corners.map(\.x), ys = corners.map(\.y)
             bounds = CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+            form = .box(center: V(x: bounds.midX, y: bounds.midY), half: V(x: bounds.width / 2, y: bounds.height / 2))
+        case .polygon(let points):
+            let corners = points.map { matrix.apply($0) }
+            let xs = corners.map(\.x), ys = corners.map(\.y)
+            bounds = corners.isEmpty ? .zero : CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
             form = .box(center: V(x: bounds.midX, y: bounds.midY), half: V(x: bounds.width / 2, y: bounds.height / 2))
         case .edges(let segments):
             let placed = segments.map { (matrix.apply($0.0), matrix.apply($0.1)) }
