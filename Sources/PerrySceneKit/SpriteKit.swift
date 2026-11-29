@@ -85,15 +85,18 @@ final class SKTextureState: ObjectState {
     /// by default, with its origin at the bottom left as SpriteKit's is.
     var image: CGRef?
     var rect = CGRect(x: 0, y: 0, width: 1, height: 1)
+    /// An atlas's: the picture is turned a quarter clockwise in its page.
+    var rotated = false
     var filtering = 1   // SKTextureFilteringMode: nearest 0, linear 1
     /// The picture's pixels to a point: an image's scale (a @3x picture's 3).
     var scale: CGFloat = 1
     deinit { if let image { CG.release(image) } }
 
-    /// The size in points.
+    /// The size in points: a turned picture's across is its height in its page.
     var size: CGSize {
         guard let image else { return .zero }
-        return CGSize(width: CGFloat(CG.imageGetWidth(image)) * rect.width / scale, height: CGFloat(CG.imageGetHeight(image)) * rect.height / scale)
+        let width = CGFloat(CG.imageGetWidth(image)) * rect.width / scale, height = CGFloat(CG.imageGetHeight(image)) * rect.height / scale
+        return rotated ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
     }
 }
 
@@ -1053,6 +1056,7 @@ open class SKView: PlatformView {
         SKActions.advance(scene, elapsed)
         scene.skSendDidEvaluateActions()
         SKPhysics.step(scene, elapsed)
+        SKParticles.advance(scene, elapsed)
         scene.skSendDidSimulatePhysics()
         scene.skSendDidFinishUpdate()
         if sk.renderer == nil { sk.renderer = SKRenderer() }

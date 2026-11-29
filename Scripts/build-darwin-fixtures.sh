@@ -203,7 +203,7 @@ for src in Tests/Fixtures/Darwin/*/; do
         for resource in "$src"/*; do
             case "$resource" in
                 *.m|*.metal|*/Info.plist|*/dependencies|*.xcdatamodeld|*/Entitlements.plist|*/no-reference) ;;
-                *) cp "$resource" "$app/" ;;
+                *) cp -R "$resource" "$app/" ;;
             esac
         done
     fi
@@ -293,7 +293,7 @@ for src in Tests/Fixtures/Darwin/*/; do
     for resource in "$src"/*; do
         case "$resource" in
             *.m|*.metal|*/Info.plist|*/dependencies|*.xcdatamodeld|*/Entitlements.plist|*/no-reference) ;;
-            *) cp "$resource" "$macos/Resources/" ;;
+            *) cp -R "$resource" "$macos/Resources/" ;;
         esac
     done
 

@@ -1,4 +1,5 @@
-// SpriteKit's archives, as Xcode's scene editor saves them (.sks): scenes and their nodes, sprites, labels, cameras,
+// SpriteKit's archives, as Xcode's scene editor saves them (.sks), and a texture atlas as Xcode compiles one: scenes
+// and their nodes, sprites, labels, cameras,
 // emitters and tile maps; physics bodies, the physics world and its joints; the actions nodes run, by key and not; an
 // action library; reference nodes; and a custom scene class, whose -initWithCoder: runs. Each is read with
 // +nodeWithFileNamed: (or +actionNamed:) and printed through SpriteKit's public API.
@@ -258,6 +259,13 @@ int main(void) {
         SKAction *chime = [SKAction actionNamed:@"Chime"];
         say([NSString stringWithFormat:@"  Chime %@", chime ? number(chime.duration) : @"none"]);
         say([NSString stringWithFormat:@"  Missing %@", [SKAction actionNamed:@"Missing"] ? @"something" : @"none"]);
+        // A texture atlas Xcode compiled: its pages' parts, by name.
+        say(@"Sprites.atlasc");
+        SKTextureAtlas *atlas = [SKTextureAtlas atlasNamed:@"Sprites"];
+        for (NSString *name in [atlas.textureNames sortedArrayUsingSelector:@selector(compare:)])
+            say([NSString stringWithFormat:@"  %@ %@", name, texture([atlas textureNamed:name])]);
+        say([NSString stringWithFormat:@"  wide.png %@", texture([atlas textureNamed:@"wide.png"])]);
+
         say(@"Missing.sks");
         say([NSString stringWithFormat:@"  %@", [SKNode nodeWithFileNamed:@"Missing"] ? @"something" : @"nothing"]);
     }

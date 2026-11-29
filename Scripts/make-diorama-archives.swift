@@ -66,6 +66,26 @@ func writeSound(_ name: String) throws {
 
 try writeSound("beep.wav")
 
+/// A texture atlas of the pictures, compiled by Xcode's TextureAtlas tool as Xcode compiles a .atlas folder.
+func writeAtlas(_ name: String, pictures: [String]) throws {
+    let source = FileManager.default.temporaryDirectory.appendingPathComponent("\(name).atlas")
+    try? FileManager.default.removeItem(at: source)
+    try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+    for picture in pictures {
+        try FileManager.default.copyItem(at: directory.appendingPathComponent(picture + ".png"), to: source.appendingPathComponent(picture + ".png"))
+    }
+    let compiled = directory.appendingPathComponent("\(name).atlasc")
+    try? FileManager.default.removeItem(at: compiled)
+    let tool = Process()
+    tool.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+    tool.arguments = ["TextureAtlas", source.path, directory.path]
+    try tool.run()
+    tool.waitUntilExit()
+    guard tool.terminationStatus == 0 else { fatalError("TextureAtlas failed") }
+}
+
+try writeAtlas("Sprites", pictures: ["wide", "spark", "grass", "water"])
+
 // MARK: Archives
 
 /// A custom scene and sprite, which the fixture defines under these names.

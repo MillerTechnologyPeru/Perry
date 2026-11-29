@@ -51,6 +51,8 @@ final class SKEmitterState: ObjectState {
     var target: SKNode?
     /// The particles' colours, alphas, scales and colour blends over their lives, by property.
     var sequences: [String: SKKeyframeSequence] = [:]
+    /// Its particles, once it has any (SpriteKitParticles.swift).
+    var system: SKParticleSystem?
     deinit { ObjCRuntime.release(color) }
 
     /// Another emitter's settings.
@@ -72,7 +74,7 @@ open class SKEmitterNode: SKNode {
         super.dealloc()
     }
 
-    private func number(_ key: String, _ fallback: CGFloat = 0) -> CGFloat { emitter.numbers[key] ?? fallback }
+    private func number(_ key: String, _ fallback: CGFloat = 0) -> CGFloat { emitter.number(key, fallback) }
 
     @ObjCMethod("particleBirthRate") func particleBirthRate() -> CGFloat { number("birthRate") }
     @ObjCMethod("setParticleBirthRate:") func setParticleBirthRate(_ value: CGFloat) { emitter.numbers["birthRate"] = value }
@@ -176,8 +178,19 @@ open class SKEmitterNode: SKNode {
         }
         return self
     }
-    @ObjCMethod("resetSimulation") func resetSimulation() {}
-    @ObjCMethod("advanceSimulationTime:") func advanceSimulationTime(_ time: Double) {}
+    /// Its particles gone, and its count to emit begun again.
+    @ObjCMethod("resetSimulation") func resetSimulation() { emitter.system = nil }
+
+    /// Its particles as they would be `time` seconds on, in sixtieths of a second.
+    @ObjCMethod("advanceSimulationTime:")
+    func advanceSimulationTime(_ time: Double) {
+        var left = max(time, 0)
+        while left > 0 {
+            let dt = min(left, 1.0 / 60)
+            step(dt)
+            left -= dt
+        }
+    }
 }
 
 // MARK: - Shaders
