@@ -278,6 +278,26 @@ __attribute__((constructor)) static void init_pointer_conversion(void) {
     register_printf_specifier('p', darwin_pointer, darwin_pointer_arguments);
 }
 
+// The va_list forms with a locale: the C locale's formatting, whatever
+// locale is given, as the variadic ones below.
+int darwin_vsnprintf_l(char *buf, size_t size, void *locale, const char *fmt, darwin_va_list ap) DARWIN_SYMBOL(vsnprintf_l);
+int darwin_vsnprintf_l(char *buf, size_t size, void *locale, const char *fmt, darwin_va_list ap) {
+    (void)locale;
+    return darwin_vsnprintf(buf, size, fmt, ap);
+}
+
+int darwin_vsprintf_l(char *buf, void *locale, const char *fmt, darwin_va_list ap) DARWIN_SYMBOL(vsprintf_l);
+int darwin_vsprintf_l(char *buf, void *locale, const char *fmt, darwin_va_list ap) {
+    (void)locale;
+    return darwin_vsprintf(buf, fmt, ap);
+}
+
+int darwin_vasprintf_l(char **out, void *locale, const char *fmt, darwin_va_list ap) DARWIN_SYMBOL(vasprintf_l);
+int darwin_vasprintf_l(char **out, void *locale, const char *fmt, darwin_va_list ap) {
+    (void)locale;
+    return darwin_vasprintf(out, fmt, ap);
+}
+
 // snprintf_l's body: the C locale's formatting, whatever locale is given.
 int perry_vsnprintf_l(char *buf, size_t size, void *locale, const char *fmt, va_list arguments) {
     (void)locale;
