@@ -23,6 +23,13 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
     guard CG.load(symbol) else { fatal("SceneKit needs libPerryCoreGraphics, which is missing or incomplete") }
     GLHost.isMacApp = isMacApp(info.main_header)
     GLHost.lookup = symbol
+    // SpriteKit and SceneKit link UIKit (AppKit on a Mac), whose responders and views their nodes and views
+    // subclass: an app that links only them has it too, loaded before their classes are defined.
+    if info.version >= 3, let load = info.load_library {
+        let framework = GLHost.isMacApp ? "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit"
+            : "/System/Library/Frameworks/UIKit.framework/UIKit"
+        if ObjCRuntime.registeredClassPair(GLHost.isMacApp ? "NSView" : "UIView") == nil { _ = framework.withCString { load($0) } }
+    }
     return true
 }
 
