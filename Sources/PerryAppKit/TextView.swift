@@ -377,11 +377,24 @@ open class NSTextStorage: NSObject {
     /// range and delta in their -processEditing): the edited range and
     /// change in length, the flags holding the edited mask in their low
     /// byte, and side data.
+    ///
+    /// A 32-bit Mac app's subclass has its own instance variables at fixed
+    /// offsets after Mac OS X 10.5's, which held the layout managers too and
+    /// end at 28 (0x1c); Bean keeps its word count at 0x20, where the 64-bit
+    /// layout's flags would be.
     override public class var objCInstanceVariables: [ObjCInstanceVariable] {
+        #if _pointerBitWidth(_32)
+        [ObjCInstanceVariable("_editedRange", size: 8, alignment: 2, types: "{_NSRange=II}"),
+         ObjCInstanceVariable("_editedDelta", size: 4, alignment: 2, types: "i"),
+         ObjCInstanceVariable("_flags", size: 4, alignment: 2, types: "I"),
+         ObjCInstanceVariable("_layoutManagers", size: 4, alignment: 2, types: "@"),
+         ObjCInstanceVariable("_sideData", size: 4, alignment: 2, types: "@")]
+        #else
         [ObjCInstanceVariable("_editedRange", size: 16, alignment: 3, types: "{_NSRange=QQ}"),
          ObjCInstanceVariable("_editedDelta", size: 8, alignment: 3, types: "q"),
          ObjCInstanceVariable("_flags", size: 4, alignment: 2, types: "I"),
          ObjCInstanceVariable("_sideData", types: "@")]
+        #endif
     }
 
     private static let offsets: (range: Int, delta: Int, flags: Int) = (
@@ -414,7 +427,14 @@ open class NSTextStorage: NSObject {
     @ObjCMethod("endEditing")
     func endEditing() {
         editing = max(0, editing - 1)
-        if editing == 0 { Send.void(objcObject, "processEditing") }
+        if editing == 0, editedMask != 0 { processEdits() }
+    }
+
+    /// -processEditing, after which the edits are done with, as on Darwin:
+    /// the next batch starts its own range.
+    private func processEdits() {
+        Send.void(objcObject, "processEditing")
+        editedMask = 0
     }
     /// A file read into the storage itself, not the attributed string its
     /// other messages go to: a subclass keeping its own text (Xcode's) gets
@@ -429,10 +449,27 @@ open class NSTextStorage: NSObject {
         AttributedStringReading.read(into: objcObject, from: url, options: options, documentAttributes: documentAttributes)
     }
 
+    /// The edit's range in the new text, as Darwin keeps it: `range` was
+    /// in the old text, so its length grows by `delta` (deleting all of a
+    /// text leaves {0, 0}). Edits between -beginEditing and -endEditing
+    /// accumulate, their ranges and changes in length merged.
     @ObjCMethod("edited:range:changeInLength:")
     func edited(_ mask: UInt, range: NSRange, changeInLength delta: Int) {
-        (editedMask, editedRange, changeInLength) = (mask, range, delta)
-        if editing == 0 { Send.void(objcObject, "processEditing") }
+        let location = Int(range.location), length = max(0, Int(range.length) + delta)
+        if editing > 0, editedMask != 0 {
+            // The earlier range, moved by this change where it lies after it.
+            var start = Int(editedRange.location), end = start + Int(editedRange.length)
+            if start > location + Int(range.length) { start += delta }
+            if end > location + Int(range.length) { end += delta } else if end > location { end = max(end, location + length) }
+            start = min(start, location)
+            end = max(end, location + length)
+            editedRange = NSRange(location: UInt(max(0, start)), length: UInt(max(0, end - max(0, start))))
+            editedMask |= mask
+            changeInLength += delta
+        } else {
+            (editedMask, editedRange, changeInLength) = (mask, NSRange(location: UInt(location), length: UInt(length)), delta)
+        }
+        if editing == 0 { processEdits() }
     }
     @ObjCMethod("processEditing") func processEditing() { edited() }
     @ObjCMethod("editedMask") func storageEditedMask() -> UInt { editedMask }
