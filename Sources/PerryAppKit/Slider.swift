@@ -1,3 +1,5 @@
+import CPerryGeometry
+import Glibc
 import PerryObjCInterop
 
 /// NSSliderCell: a value between a minimum and a maximum, drawn as a knob
