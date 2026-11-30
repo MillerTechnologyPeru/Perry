@@ -4,7 +4,7 @@ import PerryObjCInterop
 // Mac apps' alone: armv7 runs only iOS apps, so it has none of this.
 #if !arch(arm)
 // HIServices' Process Manager, which ApplicationServices re-exports and the
-// loader maps here on Intel: the program is the only process there is, and
+// loader maps here on every Mac architecture: the program is the only process there is, and
 // the front one. Its serial number is { 0, pid }; kCurrentProcess ({ 0, 2 })
 // names it too. Apps link these weakly, as Apple deprecated them, and call
 // them without checking.
@@ -98,6 +98,11 @@ public func SetFrontProcess(_ psn: UnsafeRawPointer?) -> Int16 { Processes.isOwn
 /// program is a foreground app already.
 @c(_TransformProcessType)
 public func TransformProcessType(_ psn: UnsafeRawPointer?, _ type: UInt32) -> Int32 { Processes.isOwn(psn) ? 0 : Int32(procNotFound) }
+
+/// OSStatus SetApplicationIsDaemon(Boolean): whether the app shows in the
+/// Dock; there is no Dock to leave here.
+@c(_SetApplicationIsDaemon)
+public func SetApplicationIsDaemon(_ isDaemon: UInt8) -> Int32 { 0 }
 
 /// OSErr GetProcessInformation(const ProcessSerialNumber *, ProcessInfoRec *):
 /// the record (2-byte packed): processInfoLength at 0, processName (a Str31
