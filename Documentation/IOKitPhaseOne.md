@@ -271,3 +271,21 @@ docker run --rm -v "$PWD:/perry" -w /perry \
     -e PERRY_SWIFT_RUNTIME=/perry/.build/perry-swift-runtime \
     perry-dev .build/linux/debug/perry --strict .build/iokit-fixtures/iokit_phase1
 ```
+
+## SwiftUI startup
+
+On the framework-coverage track the SwiftUI probe (`iokit_swiftui`) now runs
+strictly: report-only loading lists no unresolved import entries, and the
+strict run prints `SwiftUI Text created with IOKit identity: Text`. The last
+22 entries were Darwin Swift runtime symbols:
+
+| Entries | Now |
+| --- | --- |
+| 20 of Foundation's `Date.ComponentsFormatStyle` | Implemented in Perry's swift-foundation (`perry` branch), over ICU's time unit formatter, and pinned in `Scripts/build-foundation.sh` |
+| `NSDecimal.advanced(by:)` | Beside `NSDecimal`'s other Swift members in `Darwin/Foundation`, with `distance(to:)` |
+| `URLResourceValues.contentType` (UniformTypeIdentifiers overlay) | The content type key's value, which Perry's Foundation now gives |
+
+The `Hourglass` Swift fixture checks all three against macOS: each style,
+field set and locale, `timeDuration`, the sign, archiving and the discrete
+inputs, a stepped decimal, and files' content types. Electron's startup is
+still to come.
