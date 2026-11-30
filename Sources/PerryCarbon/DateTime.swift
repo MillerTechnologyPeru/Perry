@@ -1,4 +1,4 @@
-import GraphiteBase
+import GraphiteCore
 
 // The Date and Time Utilities and the Mac's clocks, over Graphite's MacDate
 // and SystemClock: seconds since 1904 in local time, and ticks and
