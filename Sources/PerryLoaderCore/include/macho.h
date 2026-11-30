@@ -37,6 +37,7 @@
 #define MH_DYLIB                0x6
 #define MH_BUNDLE               0x8
 
+#define MH_PREBOUND             0x10
 #define MH_TWOLEVEL             0x80
 #define MH_PIE                  0x200000
 
@@ -316,6 +317,7 @@ struct nlist_64 {
 #define N_ARM_THUMB_DEF         0x0008  // n_desc: the symbol is Thumb code
 
 #define N_UNDF                  0x0
+#define N_PBUD                  0xc
 #define N_WEAK_REF              0x0040  // n_desc: the import may be missing
 // n_desc's high byte of an undefined symbol: its library's ordinal.
 #define GET_LIBRARY_ORDINAL(n_desc) (((n_desc) >> 8) & 0xff)
