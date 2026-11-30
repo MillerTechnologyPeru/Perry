@@ -29,6 +29,7 @@
 #if defined(__powerpc__) && !defined(__powerpc64__)
 
 #include "image.h"
+#include "perry_cache.h"
 #include "log.h"
 
 #include <dlfcn.h>
@@ -150,7 +151,7 @@ static uint32_t *make_stub(void *function) {
     code[n++] = 0x618c0000u | (target & 0xffff);    // ori r12, r12, function@l
     code[n++] = 0x7d8903a6u;                        // mtctr r12
     code[n++] = 0x4e800420u;                        // bctr
-    __builtin___clear_cache((char *)code, (char *)(code + n));
+    perry_clear_cache(code, code + n);
     return code;
 }
 
