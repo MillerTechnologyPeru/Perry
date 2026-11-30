@@ -37,4 +37,22 @@ reports:
     level: 4
     source: body
     notes: Shows its theme and syntax highlighting, and typed text reaches the live preview.
+  - pr: 474
+    date: 2026-11-30
+    perry: "848884f8"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.7.3"
+    hardware: HP Notebook
+    os: Debian 12
+    env:
+      - "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1"
+    level: 4
+    source: body
+    notes: Opens a Markdown file, colours the syntax of text as it is typed, renders it in the live preview and saves it. The update prompt's app icon is blank.
 ---
+
+In a container without user namespaces, WebKitGTK can't start its sandbox
+and the preview's web process aborts the app, so it runs there with
+`WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1`, as `Scripts/docker-test.sh`
+sets it.
