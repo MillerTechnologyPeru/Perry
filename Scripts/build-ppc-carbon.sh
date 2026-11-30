@@ -9,8 +9,19 @@
 # that take a structure by value (a Point, a Rect) do not match yet: Darwin
 # passes one in its words and Linux through a pointer (Documentation/
 # powerpc.md); those that take words and pointers, most of them, do.
+#
+# With PPC_PROFILE, a swift-linux PowerPC output tree with its Swift
+# toolchain, it is PerryCarbon's Swift over Graphite and CPerryCarbon's C,
+# as SwiftPM builds them for x86_64 (Scripts/build-ppc-swiftpm.sh). Without
+# one, as in CI, it is CPerryCarbon's C alone, which keeps a C copy of each
+# export PerryCarbon's Swift has.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
+if [ -n "${PPC_PROFILE:-}" ]; then
+    "$root/Scripts/build-ppc-swiftpm.sh" PerryCarbon
+    echo "$root/.build/ppc/bin/libPerryCarbon.so"
+    exit 0
+fi
 cc=${PPC_CC:?set PPC_CC to a powerpc-linux-gnu cross compiler}
 out=$root/.build/ppc
 mkdir -p "$out/bin" "$out/obj"
