@@ -49,10 +49,4 @@ enum DarwinLayout {
     static let contextInfo = word
     static let contextRetain = 2 * word
     static let contextRelease = 3 * word
-
-    /// mach_header's size, before the load commands: 28 bytes, or 32 for
-    /// mach_header_64.
-    static func machHeaderSize(_ header: UnsafeRawPointer) -> Int {
-        header.load(as: UInt32.self) == 0xfeed_facf ? 32 : 28
-    }
 }
