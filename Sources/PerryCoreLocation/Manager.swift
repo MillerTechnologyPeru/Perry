@@ -141,6 +141,9 @@ enum Locating {
     nonisolated(unsafe) private static var started = false
     /// The newest location.
     nonisolated(unsafe) static var latest: CLLocation?
+    /// What else hears of each new location, on the main queue: monitors
+    /// and live updaters (Monitoring.swift), by key.
+    nonisolated(unsafe) static var observers: [Int: (CLLocation) -> Void] = [:]
 
     /// Starts GeoClue's client for the app, once allowed; a client GeoClue
     /// refuses takes the authorization back.
@@ -171,6 +174,7 @@ enum Locating {
             course: fix.heading ?? -1, speed: fix.speed ?? -1, timestamp: nil)
         latest = location
         for manager in Managers.all { manager.deliverIfWanted(location) }
+        for observer in observers.values { observer(location) }
     }
 }
 

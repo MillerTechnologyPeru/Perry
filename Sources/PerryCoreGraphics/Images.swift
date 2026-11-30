@@ -261,6 +261,10 @@ enum ColorSpaceNames {
     static let kCGColorSpaceLinearDisplayP3 = "kCGColorSpaceLinearDisplayP3"
     static let kCGColorSpaceExtendedLinearDisplayP3 = "kCGColorSpaceExtendedLinearDisplayP3"
     static let kCGColorSpaceITUR_2100_PQ = "kCGColorSpaceITUR_2100_PQ"
+    static let kCGColorSpaceITUR_2100_HLG = "kCGColorSpaceITUR_2100_HLG"
+    static let kCGColorSpaceITUR_2020_HLG = "kCGColorSpaceITUR_2020_HLG"
+    static let kCGColorSpaceITUR_709_HLG = "kCGColorSpaceITUR_709_HLG"
+    static let kCGColorSpaceDisplayP3_HLG = "kCGColorSpaceDisplayP3_HLG"
     static let kCGColorSpaceGenericRGB = "kCGColorSpaceGenericRGB"
     static let kCGColorSpaceGenericRGBLinear = "kCGColorSpaceGenericRGBLinear"
     static let kCGColorSpaceGenericGray = "kCGColorSpaceGenericGray"
@@ -316,6 +320,13 @@ public func CGColorSpaceGetNumberOfComponents(_ space: Ref?) -> Int { ColorSpace
 public func CGColorSpaceUsesITUR_2100TF(_ space: Ref?) -> Bool {
     guard let name = ColorSpaces.state(space)?.name else { return false }
     return name.contains("2100_PQ") || name.contains("2100_HLG")
+}
+
+/// Whether the space uses the hybrid log-gamma transfer function, as the
+/// spaces named for HLG do.
+@c(_CGColorSpaceIsHLGBased)
+public func CGColorSpaceIsHLGBased(_ space: Ref?) -> Bool {
+    ColorSpaces.state(space)?.name?.contains("HLG") ?? false
 }
 
 @c(_CGColorSpaceCopyName)
@@ -796,6 +807,16 @@ public func CGImageCreateWithImageInRect(_ image: Ref?, _ rect: CGRect) -> Ref? 
 
 @c(_CGImageGetWidth) public func CGImageGetWidth(_ image: Ref?) -> Int { Images.state(image)?.width ?? 0 }
 @c(_CGImageGetHeight) public func CGImageGetHeight(_ image: Ref?) -> Int { Images.state(image)?.height ?? 0 }
+/// bool CGImageGetHeadroom(CGImageRef, float *headroom): the image's content
+/// headroom, the brightest it is relative to SDR white. Images here are
+/// decoded and drawn as SDR, whose headroom is 1, as Darwin answers for them.
+@c(_CGImageGetHeadroom)
+public func CGImageGetHeadroom(_ image: Ref?, _ headroom: UnsafeMutablePointer<Float>?) -> Bool {
+    guard image != nil else { return false }
+    headroom?.pointee = 1
+    return true
+}
+
 @c(_CGImageGetBitsPerComponent) public func CGImageGetBitsPerComponent(_ image: Ref?) -> Int { Images.state(image)?.format.bitsPerComponent ?? 0 }
 @c(_CGImageGetBitsPerPixel) public func CGImageGetBitsPerPixel(_ image: Ref?) -> Int { Images.state(image)?.format.bitsPerPixel ?? 0 }
 @c(_CGImageGetBytesPerRow) public func CGImageGetBytesPerRow(_ image: Ref?) -> Int { Images.state(image)?.bytesPerRow ?? 0 }

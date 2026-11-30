@@ -373,6 +373,10 @@ extension NSDecimal {
     public static func * (lhs: NSDecimal, rhs: NSDecimal) -> NSDecimal { (Decimal(lhs) * Decimal(rhs))._c }
     public static func / (lhs: NSDecimal, rhs: NSDecimal) -> NSDecimal { (Decimal(lhs) / Decimal(rhs))._c }
 
+    // Strideable's, as SwiftUI steps a decimal by them.
+    public func distance(to other: NSDecimal) -> NSDecimal { Decimal(self).distance(to: Decimal(other))._c }
+    public func advanced(by n: NSDecimal) -> NSDecimal { Decimal(self).advanced(by: Decimal(n))._c }
+
     public init?(string: __shared String, locale: __shared Locale? = nil) {
         guard let value = Decimal(string: string, locale: locale) else { return nil }
         self = value._c

@@ -526,6 +526,12 @@ public final class NSDateFormatter: NSFormatter {
         storage.update { $0.format = DateFormatterStorage.pattern(fromTemplate: template, locale: storage.localeID) }
     }
 
+    /// The format's fields and literal text (DatePatterns).
+    @ObjCClassMethod("_componentsFromFormatString:")
+    static func componentsFromFormatString(_ format: String?) -> ObjCObject {
+        ObjCObject(objCOwned: DatePatterns.componentsArray(format ?? ""))
+    }
+
     @ObjCClassMethod("dateFormatFromTemplate:options:locale:")
     static func dateFormat(fromTemplate template: String, options: UInt, locale: ObjCObject?) -> String? {
         DateFormatterStorage.pattern(fromTemplate: template, locale: Locales.locale(locale?.id).identifier)

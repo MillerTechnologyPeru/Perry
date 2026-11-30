@@ -178,3 +178,16 @@ extension URL {
         self = appendingPathExtension(for: contentType)
     }
 }
+
+@available(macOS 11.0, macCatalyst 14.0, iOS 14.0, watchOS 7.0, tvOS 14.0, *)
+extension URLResourceValues {
+    /// The resource's type: the content type key's value, or the type of
+    /// the type identifier key's when only that one was read.
+    public var contentType: UTType? {
+        if let reference = allValues[.contentTypeKey] as? UTTypeReference {
+            return UTType(reference: reference)
+        }
+        guard let identifier = allValues[.typeIdentifierKey] as? String else { return nil }
+        return UTType(identifier) ?? UTType(importedAs: identifier)
+    }
+}

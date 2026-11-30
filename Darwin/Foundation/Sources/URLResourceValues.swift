@@ -181,6 +181,13 @@ extension URL {
         "html": "public.html", "zip": "public.zip-archive", "swiftmodule": "public.data",
     ]
 
+    /// The Objective-C UTType of an identifier, the content type key's value
+    /// as on Darwin: UniformTypeIdentifiers', found when it is loaded.
+    fileprivate static func contentType(_ identifier: String) -> AnyObject? {
+        guard let type = NSClassFromString("UTType") else { return nil }
+        return (type as AnyObject).perform(NSSelectorFromString("typeWithIdentifier:"), with: identifier)?.takeUnretainedValue()
+    }
+
     private func noSuchFile() -> CocoaError {
         CocoaError(.fileReadNoSuchFile, userInfo: [NSURLErrorKey: self, NSFilePathErrorKey: path])
     }
@@ -241,11 +248,17 @@ extension URL {
             case .isVolumeKey: values[key] = path == "/"
             case .localizedNameKey: values[key] = lastPathComponent
             case .linkCountKey: values[key] = Int(info.st_nlink)
-            case .typeIdentifierKey:
+            case .typeIdentifierKey, .contentTypeKey:
                 let ext = pathExtension.lowercased()
-                if isLink { values[key] = "public.symlink" }
-                else if type == S_IFDIR { values[key] = URL.packageExtensions.contains(ext) ? "com.apple.package" : "public.folder" }
-                else { values[key] = URL.typeIdentifiers[ext] ?? "public.data" }
+                let identifier: String
+                if isLink { identifier = "public.symlink" }
+                else if type == S_IFDIR { identifier = URL.packageExtensions.contains(ext) ? "com.apple.package" : "public.folder" }
+                else { identifier = URL.typeIdentifiers[ext] ?? "public.data" }
+                if key == .typeIdentifierKey {
+                    values[key] = identifier
+                } else if let type = URL.contentType(identifier) {
+                    values[key] = type
+                }
             case .attributeModificationDateKey: values[key] = date(info.st_ctimespec)
             case .fileContentIdentifierKey: values[key] = Int64(bitPattern: UInt64(info.st_ino))
             case .fileResourceIdentifierKey: values[key] = NSNumber(value: UInt64(info.st_ino))

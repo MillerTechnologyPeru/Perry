@@ -79,7 +79,9 @@ enum MainProgram {
 
 /// UIKit's numeric and structure constants, which the loader asks for
 /// while binding images, before the provider starts.
-func providerSymbol(_ name: String) -> UnsafeMutableRawPointer? { Constants.values[name] ?? GLES.symbol(name) }
+func providerSymbol(_ name: String) -> UnsafeMutableRawPointer? {
+    Constants.values[name] ?? UpdateSequence.constants[name] ?? GLES.symbol(name)
+}
 
 enum Constants {
     /// Storage for each constant, made once.
@@ -95,6 +97,12 @@ enum Constants {
             "_UITableViewAutomaticDimension": value(CGFloat(-1)),
             "_UIViewNoIntrinsicMetric": value(CGFloat(-1)),
             "_UIEdgeInsetsZero": value(UIEdgeInsets.zero),
+            // Four CGFloats, as UIEdgeInsets (top, leading, bottom, trailing).
+            "_NSDirectionalEdgeInsetsZero": value(UIEdgeInsets.zero),
+            // A sheet's detent value when the detent is inactive: CGFLOAT_MAX.
+            "_UISheetPresentationControllerDetentInactive": value(CGFloat.greatestFiniteMagnitude),
+            // A display corner radius trait no display has set.
+            "__UITraitCollectionDisplayCornerRadiusUnspecified": value(CGFloat(-1)),
             "_UIOffsetZero": value(CGSize.zero),
             "_UIWindowLevelNormal": value(CGFloat(0)),
             "_UIWindowLevelStatusBar": value(CGFloat(1000)),

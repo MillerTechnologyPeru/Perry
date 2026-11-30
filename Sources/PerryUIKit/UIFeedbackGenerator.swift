@@ -35,3 +35,17 @@ open class UISelectionFeedbackGenerator: UIFeedbackGenerator {
     @ObjCMethod("selectionChanged") func selectionChanged() {}
     @ObjCMethod("selectionChangedAtLocation:") func selectionChanged(at location: CGPoint) {}
 }
+
+/// Feedback for drawing: alignment to a guide and a completed path, at a
+/// location in its view or coordinate space.
+@ObjCClass("UICanvasFeedbackGenerator")
+open class UICanvasFeedbackGenerator: UIFeedbackGenerator {
+    @ObjCMethod("initWithView:") func initialize(view: UIView?) -> Self { self }
+    @ObjCMethod("initWithCoordinateSpace:") func initialize(coordinateSpace: NSObject?) -> Self { self }
+    @ObjCMethod("initWithConfiguration:") func initialize(configuration: NSObject?) -> Self { self }
+    @ObjCMethod("initWithConfiguration:view:") func initialize(configuration: NSObject?, view: UIView?) -> Self { self }
+    @ObjCMethod("initWithConfiguration:coordinateSpace:")
+    func initialize(configuration: NSObject?, coordinateSpace: NSObject?) -> Self { self }
+    @ObjCMethod("alignmentOccurredAtLocation:") func alignmentOccurred(at location: CGPoint) {}
+    @ObjCMethod("pathCompletedAtLocation:") func pathCompleted(at location: CGPoint) {}
+}
