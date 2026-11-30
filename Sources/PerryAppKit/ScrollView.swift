@@ -521,6 +521,10 @@ open class NSClipView: NSView {
         superview?.as(NSScrollView.self)?.reflectScrolledClipView(self)
     }
 
+    /// Zoomed: the bounds show more or less of the document, which they
+    /// stay within, and the scrollers show how much.
+    override func boundsScaleChanged() { documentFrameChanged() }
+
     @ObjCMethod("setFrameSize:")
     override func setFrameSize(_ size: CGSize) {
         super.setFrameSize(size)
