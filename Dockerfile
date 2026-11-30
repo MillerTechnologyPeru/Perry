@@ -189,4 +189,10 @@ RUN curl -fsSLo /tmp/m2v.tar.gz https://github.com/MillerTechnologyPeru/metal2vu
  && mkdir -p /usr/share/doc/metal2vulkan && cp /tmp/m2v/LICENSE* /usr/share/doc/metal2vulkan/ \
  && cd / && rm -rf /tmp/m2v /tmp/m2v.tar.gz /root/.cargo /root/.rustup
 
+# CUPS's client library, for libcups's API, which its provider opens at run
+# time.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libcups2t64 \
+ && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /perry
