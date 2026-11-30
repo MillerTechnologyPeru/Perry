@@ -74,14 +74,20 @@ static void redirect(const char *container, const char *name, const char *variab
 // from the start, as it is in a Mac's home, where apps make their own
 // folder in it without making it first. PERRY_DOCUMENTS, PERRY_LIBRARY, PERRY_CACHES,
 // PERRY_PREFERENCES and PERRY_TMP put those directories elsewhere.
-static void enter_container(const perry_bundle *bundle) {
+static void container_path(const perry_bundle *bundle, char *path, size_t size) {
     const char *container = getenv("PERRY_CONTAINER");
-    char path[PATH_MAX];
-    if (!container) {
+    if (container) {
+        snprintf(path, size, "%s", container);
+    } else {
         const char *home = getenv("HOME");
-        snprintf(path, sizeof(path), "%s/.perry/Containers/%s", home ? home : "/tmp", bundle->identifier);
-        container = path;
+        snprintf(path, size, "%s/.perry/Containers/%s", home ? home : "/tmp", bundle->identifier);
     }
+}
+
+static void enter_container(const perry_bundle *bundle) {
+    char path[PATH_MAX];
+    container_path(bundle, path, sizeof(path));
+    const char *container = path;
     make_directories(container);
     redirect(container, "Documents", "PERRY_DOCUMENTS");
     redirect(container, "Library", "PERRY_LIBRARY");
@@ -310,6 +316,13 @@ int main(int argc, char **argv) {
     loader.report = report;
     loader.strict = strict;
     loader.bundle_path = has_bundle ? bundle.path : NULL;
+    // The container is the app's root too: a library at an absolute path
+    // the host lacks is looked for in it.
+    char root[PATH_MAX];
+    if (has_bundle && bundle.identifier) {
+        container_path(&bundle, root, sizeof(root));
+        loader.root = root;
+    }
 
     perry_image *image = perry_load_executable(&loader, executable);
 
