@@ -363,7 +363,8 @@ static const struct {
 // a framework that links only Cocoa, as Sparkle does, binds NSLog and
 // CoreFoundation's functions and constant strings' class to Cocoa.
 static void reexport_for_install_name(perry_provider *provider, const char *install_name) {
-#if defined(__i386__) || defined(__x86_64__) || defined(__powerpc__)
+    // Mac apps' umbrellas, on every Mac architecture: Apple silicon's too.
+#if defined(__i386__) || defined(__x86_64__) || defined(__powerpc__) || defined(__aarch64__)
     bool application_services = strstr(install_name, "/ApplicationServices.framework/") != NULL;
     bool core_services = strstr(install_name, "/CoreServices.framework/") != NULL;
     bool carbon = strstr(install_name, "/Carbon.framework/") != NULL;
@@ -482,7 +483,8 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
         snprintf(out, out_size, "System");
         return true;
     }
-#if defined(__i386__) || defined(__x86_64__) || defined(__powerpc__)
+// A Mac app's ApplicationServices, on every Mac architecture.
+#if defined(__i386__) || defined(__x86_64__) || defined(__powerpc__) || defined(__aarch64__)
     if (strstr(install_name, "/ApplicationServices.framework/")) {
         snprintf(out, out_size, "CoreGraphics");
         return true;
