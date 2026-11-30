@@ -478,6 +478,37 @@ extension NSAttributedString {
     }
 }
 
+@ObjCCategory("NSAttributedStringKitAdditions")
+extension NSAttributedString {
+    /// A copy of the attributes of the character at `index`; none past the end,
+    /// where AppKit raises (an editor asks of the empty text it starts with).
+    private func attributesCopy(at index: UInt) -> NSMutableDictionary {
+        let result = NSMutableDictionary.empty()
+        guard index < UInt(max(0, Send.integer(objcObject, "length"))) else { return result }
+        typealias AttributesAt = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UInt, UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
+        let attributes = unsafeBitCast(ObjCRuntime.msgSend, to: AttributesAt.self)(objcObject, ObjCRuntime.selector("attributesAtIndex:effectiveRange:"),
+                                                                                    index, nil)
+        Send.void(result.objcObject, "addEntriesFromDictionary:", attributes)
+        return result
+    }
+
+    /// The character attributes at the range's start: all but the paragraph's.
+    @ObjCMethod("fontAttributesInRange:")
+    func fontAttributes(in range: NSRange) -> NSObject {
+        let attributes = attributesCopy(at: range.location)
+        Send.void(attributes.objcObject, "removeObjectForKey:", "NSParagraphStyle".objCArgument())
+        return attributes
+    }
+
+    /// The paragraph attributes at the range's start: its paragraph style.
+    @ObjCMethod("rulerAttributesInRange:")
+    func rulerAttributes(in range: NSRange) -> NSObject {
+        let result = NSMutableDictionary.empty()
+        if let style = attributesCopy(at: range.location).object(forKey: "NSParagraphStyle") { result.set(style, forKey: "NSParagraphStyle") }
+        return result
+    }
+}
+
 // MARK: - NSParagraphStyle
 
 @ObjCClass("NSParagraphStyle")
