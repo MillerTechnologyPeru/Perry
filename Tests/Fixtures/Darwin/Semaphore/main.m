@@ -411,7 +411,14 @@ static void webSockets(NSURLSession *session, Recorder *recorder) {
         P(@"pong: %@", err(error));
         dispatch_semaphore_signal(ponged);
     }];
-    await(ponged);
+    // macOS on an Intel runner has been seen to give no pong for this long,
+    // calling the handler only once the task is cancelled: a run like that
+    // fails, for the reference to be recorded again, rather than recording
+    // the pong's line after the next one.
+    if (dispatch_semaphore_wait(ponged, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)) != 0) {
+        fprintf(stderr, "no pong in 10 seconds\n");
+        exit(1);
+    }
     P(@"ws response %ld protocol=%@ state=%ld", (long)((NSHTTPURLResponse *)task.response).statusCode,
       [(NSHTTPURLResponse *)task.response valueForHTTPHeaderField:@"Sec-WebSocket-Protocol"], (long)task.state);
     [task cancelWithCloseCode:NSURLSessionWebSocketCloseCodeNormalClosure reason:[@"bye" dataUsingEncoding:NSUTF8StringEncoding]];
@@ -479,9 +486,13 @@ static void streams(NSURLSession *session, Recorder *recorder) {
     P(@"stream state=%ld response=%@", (long)task.state, task.response);
     [task resume];
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    // The write is waited for before the read: the server's answer can be
+    // read before the write's handler is called, whose order isn't promised.
     [task writeData:[@"ping\n" dataUsingEncoding:NSUTF8StringEncoding] timeout:5 completionHandler:^(NSError *error) {
         P(@"wrote: %@", err(error));
+        dispatch_semaphore_signal(done);
     }];
+    await(done);
     [task readDataOfMinLength:9 maxLength:64 timeout:5 completionHandler:^(NSData *data, BOOL atEOF, NSError *error) {
         P(@"read '%@' eof=%d error=%@", [text(data) stringByReplacingOccurrencesOfString:@"\n" withString:@"\\n"], atEOF, err(error));
         dispatch_semaphore_signal(done);
