@@ -44,6 +44,62 @@ private extension UnsafeMutableRawPointer {
 }
 
 extension Runtime {
+    /// Each built class's old structure, whose superclass super sends read.
+    nonisolated(unsafe) private static var legacyStructures: [ClassPointer: UnsafeMutableRawPointer] = [:]
+
+    /// +poseAsClass:, which only the old ABI has: `imposter`, a subclass of
+    /// `original` that adds no instance variables, takes its place. Its
+    /// methods become `original`'s own, so that the code, subclasses and
+    /// objects that already hold `original` get them, and `original`'s own
+    /// move to a copy, "_%Name", that becomes `imposter`'s superclass, where
+    /// its super sends find them.
+    static func pose(_ imposter: ClassPointer, as original: ClassPointer) {
+        lock.withLock {
+            guard imposter != original, let imposterInfo = info(imposter), let originalInfo = info(original),
+                  let imposterMeta = imposterInfo.partner, let originalMeta = originalInfo.partner else { return }
+            // A second pose, as a subclass's +initialize repeats its
+            // superclass's, finds the copy above the imposter: done already.
+            let copyName = "_%" + String(cString: originalInfo.name)
+            if let superInfo = imposterInfo.superInfo, String(cString: superInfo.name) == copyName { return }
+            // By name: a Swift class the image's class inherits from may be
+            // realized again by the time it poses.
+            var ancestor = imposterInfo.superInfo
+            while let cls = ancestor, strcmp(cls.name, originalInfo.name) != 0 { ancestor = cls.superInfo }
+            guard ancestor != nil else {
+                let chain = sequence(first: imposter, next: { $0.pointee.superclass }).map { cls in
+                    "\(info(cls).map { String(cString: $0.name) } ?? "?") \(cls)"
+                }
+                objcWarning("\(String(cString: imposterInfo.name)) cannot pose as \(String(cString: originalInfo.name)) \(original), which it does not inherit from: \(chain.joined(separator: ", "))")
+                return
+            }
+            let copy = allocateClassPair(superclass: original.pointee.superclass,
+                                         name: permanentCString(copyName), extraBytes: 0)
+            guard let copyInfo = info(copy), let copyMeta = copyInfo.partner else { return }
+            copyInfo.instanceSize = originalInfo.instanceSize
+            func put(_ methods: [SEL: UnsafeMutablePointer<perry_method>], in target: ClassInfo) {
+                for (selector, method) in methods where !(target.isMeta && selector == Sel.load) {
+                    if let existing = target.methods[selector] {
+                        existing.pointee.imp = method.pointee.imp
+                        existing.pointee.types = method.pointee.types
+                    } else {
+                        let entry = UnsafeMutablePointer<perry_method>.allocate(capacity: 1)
+                        entry.initialize(to: perry_method(name: selector, types: method.pointee.types, imp: method.pointee.imp))
+                        target.methods[selector] = entry
+                    }
+                }
+            }
+            put(originalInfo.methods, in: copyInfo)
+            put(originalMeta.methods, in: copyMeta)
+            registerClassPair(copy)
+            put(imposterInfo.methods, in: originalInfo)
+            put(imposterMeta.methods, in: originalMeta)
+            _ = setSuperclass(imposter, copy)
+            legacyStructures[imposter]?.setWord(OldClass.superclass, UnsafeRawPointer(copy))
+            legacyStructures[imposter.pointee.isa!]?.setWord(OldClass.superclass, UnsafeRawPointer(copy.pointee.isa))
+            flushCaches()
+        }
+    }
+
     /// Registers the image's old-ABI metadata, with the runtime lock held.
     static func mapLegacyMetadata(_ image: MachOImage, classNames: inout [UnsafePointer<CChar>],
                                   loadClasses: inout [ClassInfo],
@@ -114,6 +170,8 @@ extension Runtime {
             // Super sends read these.
             cls.old.setWord(OldClass.superclass, UnsafeRawPointer(cls.cls.pointee.superclass))
             cls.oldMeta.setWord(OldClass.superclass, UnsafeRawPointer(cls.meta.pointee.superclass))
+            legacyStructures[cls.cls] = cls.old
+            legacyStructures[cls.meta] = cls.oldMeta
         }
         for cls in linked {
             guard let info = Runtime.info(cls.cls) else { continue }
