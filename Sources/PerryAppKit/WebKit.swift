@@ -1259,7 +1259,8 @@ open class WebFrameView: NSView {
     @ObjCMethod("setAllowsScrolling:") func setAllowsScrolling(_ value: Bool) {}
 }
 
-/// A web view's settings: kept where they are read, otherwise accepted.
+/// A web view's settings: kept where they are read, otherwise accepted. They
+/// change nothing yet, since WPE's settings are made with the page.
 @ObjCClass("WebPreferences")
 open class WebPreferences: NSObject {
     var identifier: String?
@@ -1267,8 +1268,24 @@ open class WebPreferences: NSObject {
     var javaScriptEnabled = true
     var defaultFontSize = 16
     var defaultFixedFontSize = 13
+    var tabsToLinks = false
+    var javaEnabled = false
+    var plugInsEnabled = false
+    var standardFontFamily = "Times"
+    var fixedFontFamily = "Courier"
+    var userStyleSheetEnabled = false
+    var userStyleSheetLocation: NSObject?
 
     nonisolated(unsafe) static let standard = WebPreferences()
+    /// Web views with the same preferences identifier share one.
+    nonisolated(unsafe) static var byIdentifier: [String: WebPreferences] = [:]
+
+    static func preferences(identifier: String) -> WebPreferences {
+        if let preferences = byIdentifier[identifier] { return preferences }
+        let preferences = WebPreferences(identifier: identifier)
+        byIdentifier[identifier] = preferences
+        return preferences
+    }
 
     @ObjCMethod("init") public required override init() { super.init() }
     @ObjCMethod("initWithCoder:") public required init(coder: NSObject?) { super.init() }
@@ -1288,21 +1305,29 @@ open class WebPreferences: NSObject {
     @ObjCMethod("setDefaultFontSize:") func setDefaultFontSize(_ value: Int) { defaultFontSize = value }
     @ObjCMethod("defaultFixedFontSize") func preferencesDefaultFixedFontSize() -> Int { defaultFixedFontSize }
     @ObjCMethod("setDefaultFixedFontSize:") func setDefaultFixedFontSize(_ value: Int) { defaultFixedFontSize = value }
-    @ObjCMethod("setJavaEnabled:") func setJavaEnabled(_ value: Bool) {}
-    @ObjCMethod("setPlugInsEnabled:") func setPlugInsEnabled(_ value: Bool) {}
+    @ObjCMethod("tabsToLinks") func preferencesTabsToLinks() -> Bool { tabsToLinks }
+    @ObjCMethod("setTabsToLinks:") func setTabsToLinks(_ value: Bool) { tabsToLinks = value }
+    @ObjCMethod("isJavaEnabled") func isJavaEnabled() -> Bool { javaEnabled }
+    @ObjCMethod("setJavaEnabled:") func setJavaEnabled(_ value: Bool) { javaEnabled = value }
+    @ObjCMethod("arePlugInsEnabled") func arePlugInsEnabled() -> Bool { plugInsEnabled }
+    @ObjCMethod("setPlugInsEnabled:") func setPlugInsEnabled(_ value: Bool) { plugInsEnabled = value }
     @ObjCMethod("setJavaScriptCanOpenWindowsAutomatically:") func setJavaScriptCanOpenWindowsAutomatically(_ value: Bool) {}
     @ObjCMethod("setLoadsImagesAutomatically:") func setLoadsImagesAutomatically(_ value: Bool) {}
     @ObjCMethod("setAllowsAnimatedImages:") func setAllowsAnimatedImages(_ value: Bool) {}
-    @ObjCMethod("setStandardFontFamily:") func setStandardFontFamily(_ value: String?) {}
-    @ObjCMethod("setFixedFontFamily:") func setFixedFontFamily(_ value: String?) {}
+    @ObjCMethod("standardFontFamily") func preferencesStandardFontFamily() -> String { standardFontFamily }
+    @ObjCMethod("setStandardFontFamily:") func setStandardFontFamily(_ value: String?) { standardFontFamily = value ?? "" }
+    @ObjCMethod("fixedFontFamily") func preferencesFixedFontFamily() -> String { fixedFontFamily }
+    @ObjCMethod("setFixedFontFamily:") func setFixedFontFamily(_ value: String?) { fixedFontFamily = value ?? "" }
     @ObjCMethod("setSansSerifFontFamily:") func setSansSerifFontFamily(_ value: String?) {}
     @ObjCMethod("setSerifFontFamily:") func setSerifFontFamily(_ value: String?) {}
     @ObjCMethod("setUsesPageCache:") func setUsesPageCache(_ value: Bool) {}
     @ObjCMethod("setCacheModel:") func setCacheModel(_ value: Int) {}
     @ObjCMethod("setPrivateBrowsingEnabled:") func setPrivateBrowsingEnabled(_ value: Bool) {}
     @ObjCMethod("setShouldPrintBackgrounds:") func setShouldPrintBackgrounds(_ value: Bool) {}
-    @ObjCMethod("setUserStyleSheetEnabled:") func setUserStyleSheetEnabled(_ value: Bool) {}
-    @ObjCMethod("setUserStyleSheetLocation:") func setUserStyleSheetLocation(_ value: NSObject?) {}
+    @ObjCMethod("userStyleSheetEnabled") func isUserStyleSheetEnabled() -> Bool { userStyleSheetEnabled }
+    @ObjCMethod("setUserStyleSheetEnabled:") func setUserStyleSheetEnabled(_ value: Bool) { userStyleSheetEnabled = value }
+    @ObjCMethod("userStyleSheetLocation") func preferencesUserStyleSheetLocation() -> NSObject? { userStyleSheetLocation }
+    @ObjCMethod("setUserStyleSheetLocation:") func setUserStyleSheetLocation(_ value: NSObject?) { userStyleSheetLocation = value }
     @ObjCMethod("setMinimumFontSize:") func setMinimumFontSize(_ value: Int) {}
     @ObjCMethod("setMinimumLogicalFontSize:") func setMinimumLogicalFontSize(_ value: Int) {}
 }
@@ -1459,6 +1484,12 @@ open class WebView: NSView {
     @ObjCMethod("setDrawsBackground:") func setDrawsBackground(_ draws: Bool) { drawsBackground = draws }
     @ObjCMethod("preferences") func webPreferences() -> NSObject? { preferences }
     @ObjCMethod("setPreferences:") func setPreferences(_ preferences: NSObject?) { self.preferences = preferences }
+    @ObjCMethod("preferencesIdentifier") func webPreferencesIdentifier() -> String? {
+        preferences?.as(WebPreferences.self)?.identifier
+    }
+    @ObjCMethod("setPreferencesIdentifier:") func setPreferencesIdentifier(_ identifier: String?) {
+        preferences = identifier.map { WebPreferences.preferences(identifier: $0) }
+    }
     @ObjCMethod("groupName") func webGroupName() -> String? { groupName }
     @ObjCMethod("setGroupName:") func setGroupName(_ name: String?) { groupName = name }
     @ObjCMethod("setMaintainsBackForwardList:") func setMaintainsBackForwardList(_ value: Bool) {}
