@@ -15,8 +15,8 @@
 # arm64 is iOS's set: those overlays for arm64-apple-ios18.0, without the
 # modules the iPhoneOS SDK lacks or has no Swift library of (AppKit,
 # CreateML, XCTest, IOKit, OpenCL, SafariServices) and with iOS's own
-# (AssetsLibrary, CallKit, CarPlay, DataDetection, HomeKit, MediaPlayer,
-# OSLog), UIKit's, WebKit, the Swift frameworks with
+# (AssetsLibrary, CallKit, CarPlay, DataDetection, HomeKit, MediaPlayer),
+# UIKit's, WebKit, the Swift frameworks with
 # DeveloperToolsSupport first, Accessibility, Combine, MarketplaceKit,
 # Foundation, SwiftUI (optimized) and the SwiftUI cross-import overlays,
 # which build against SwiftUI's modules.
@@ -91,12 +91,12 @@ catalyst() { step "$1 (Mac Catalyst)" env PERRY_OVERLAY_PLATFORM=macosx PERRY_OV
 # Swift library of IOKit, OpenCL or SafariServices.
 overlays=(AVFoundation Accelerate CloudKit Compression Contacts CoreAudio CoreData CoreFoundation CoreGraphics
           CoreImage CoreLocation CoreMedia CoreText CryptoTokenKit Darwin Dispatch GLKit GameplayKit Intents
-          MapKit Metal MetalKit ModelIO NaturalLanguage Network ObjectiveC Photos QuartzCore
+          MapKit Metal MetalKit ModelIO NaturalLanguage Network ObjectiveC OSLog Photos QuartzCore
           SceneKit SpriteKit UniformTypeIdentifiers Vision XPC os simd)
 mac_overlays=(AppKit CreateML XCTest IOKit OpenCL SafariServices)
 # Those for iOS alone, whose libraries the iOS Simulator's runtime has and
 # macOS's doesn't.
-ios_overlays=(AssetsLibrary CallKit CarPlay DataDetection HomeKit MediaPlayer OSLog)
+ios_overlays=(AssetsLibrary CallKit CarPlay DataDetection HomeKit MediaPlayer)
 # The names newer SDKs split Darwin's library into, all of whose symbols
 # Perry's Darwin defines.
 darwin_parts=(_DarwinFoundation1 _DarwinFoundation2 _DarwinFoundation3 _errno _math _signal _stdio _time sys_time unistd)

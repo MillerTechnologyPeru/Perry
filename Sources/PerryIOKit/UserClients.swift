@@ -23,6 +23,12 @@ public func IOServiceOpen(_ service: UInt32, _ task: UInt32, _ type: UInt32, _ c
     return IOReturn.unsupported
 }
 
+/// kern_return_t IOServiceAuthorize(io_service_t, uint32_t options): asks
+/// the user to let this process open the service's user client, which no
+/// service has here.
+@c(_IOServiceAuthorize)
+public func IOServiceAuthorize(_ service: UInt32, _ options: UInt32) -> Int32 { IOReturn.unsupported }
+
 /// No connection is ever open, so no call can be made on one.
 @c(_IOConnectCallMethod)
 public func IOConnectCallMethod(_ connection: UInt32, _ selector: UInt32,

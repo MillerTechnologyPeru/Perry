@@ -6,6 +6,11 @@
 #include <unistd.h>
 #include <assert.h>
 int main(void) {
+    assert(IOKitWaitQuiet(kIOMainPortDefault, NULL) == KERN_SUCCESS);
+    io_registry_entry_t root = IORegistryGetRootEntry(kIOMainPortDefault), child = 0;
+    assert(root && IORegistryEntryGetChildEntry(root, kIOServicePlane, &child) == KERN_SUCCESS && child);
+    puts("registry quiet, root has a child");
+    IOObjectRelease(child); IOObjectRelease(root);
     io_service_t platform = IOServiceGetMatchingService(0, IOServiceMatching("IOPlatformExpertDevice"));
     assert(platform);
     CFTypeRef uuid = IORegistryEntryCreateCFProperty(platform, CFSTR("IOPlatformUUID"), 0, 0);
@@ -17,7 +22,9 @@ int main(void) {
     printf("model=%s\n", CFDataGetBytePtr(model)); CFRelease(model);
     io_service_t net = IOServiceGetMatchingService(0, IOBSDNameMatching(0, 0, "en0"));
     assert(net);
-    CFDataRef mac = IORegistryEntryCreateCFProperty(net, CFSTR("IOMACAddress"), 0, 0);
+    // The address is the controller's, the interface's parent on Darwin.
+    CFDataRef mac = IORegistryEntrySearchCFProperty(net, kIOServicePlane, CFSTR("IOMACAddress"), 0,
+                                                    kIORegistryIterateRecursively | kIORegistryIterateParents);
     assert(mac && CFDataGetLength(mac) == 6);
     const UInt8 *b = CFDataGetBytePtr(mac);
     printf("en0 MAC=%02x:%02x:%02x:%02x:%02x:%02x\n",b[0],b[1],b[2],b[3],b[4],b[5]); CFRelease(mac);
