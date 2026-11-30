@@ -38,6 +38,24 @@ public final class NSPipe: NSObject {
 }
 
 enum Tasks {
+    /// Whether the file at `path` is a Mach-O program, thin or fat.
+    static func isMachO(_ path: String) -> Bool {
+        let descriptor = open(path, O_RDONLY | O_CLOEXEC)
+        guard descriptor >= 0 else { return false }
+        defer { close(descriptor) }
+        var magic: UInt32 = 0
+        guard read(descriptor, &magic, 4) == 4 else { return false }
+        return [0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe, 0xcafebabe, 0xbebafeca].contains(magic)
+    }
+
+    /// Perry's own path, which runs this program.
+    static func loaderPath() -> String? {
+        var buffer = [CChar](repeating: 0, count: 4096)
+        let length = readlink("/proc/self/exe", &buffer, buffer.count - 1)
+        guard length > 0 else { return nil }
+        return String(cString: buffer)
+    }
+
     /// The descriptor a standard stream setting stands for: a file handle's,
     /// or a pipe's end (reading for input, writing for output).
     static func descriptor(_ object: id?, input: Bool) -> Int32? {
@@ -153,8 +171,15 @@ open class NSTask: NSObject {
     func launch(error: UnsafeMutablePointer<id?>?) -> Bool { spawn(error: error) }
 
     private func spawn(error: UnsafeMutablePointer<id?>?) -> Bool {
-        guard !running, let launchPath else { return false }
-        let arguments = [launchPath] + Tasks.strings(self.arguments)
+        guard !running, let path = launchPath else { return false }
+        // A Mac program runs under Perry, as this one does (Chess's engine,
+        // a Mach-O in its bundle): perry <path> <arguments>.
+        var launchPath = path
+        var arguments = [path] + Tasks.strings(self.arguments)
+        if Tasks.isMachO(path), let loader = Tasks.loaderPath() {
+            launchPath = loader
+            arguments.insert(loader, at: 0)
+        }
         let environment = Tasks.environment(self.environment)
 
         var actions = posix_spawn_file_actions_t()
@@ -178,6 +203,7 @@ open class NSTask: NSObject {
             return posix_spawn(&child, launchPath, &actions, nil, argv, environ)
         }
         guard result == 0 else {
+            TaskTrace.log("couldn't launch \(path): \(String(cString: strerror(result)))")
             error?.pointee = Errors.autoreleased(domain: Strings.autoreleased("NSPOSIXErrorDomain"), code: Int(result),
                                                    description: String(cString: strerror(result)))
             return false
@@ -187,7 +213,7 @@ open class NSTask: NSObject {
         Tasks.closeChildEnd(standardError, input: false)
         pid = child
         running = true
-        TaskTrace.log("launched \(launchPath) as \(child)")
+        TaskTrace.log("launched \(arguments.joined(separator: " ")) as \(child)")
         _ = ObjC.retain(objcObject)
         let waiter = Waiter(pid: child) { code, reason in
             RunLoops.mainLoop.perform(work: { self.ended(status: code, reason: reason) })
