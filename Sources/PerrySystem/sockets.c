@@ -10,6 +10,8 @@
 #include "PerrySystem.h"
 
 #include <arpa/inet.h>
+#include <dlfcn.h>
+#include <stdatomic.h>
 #include <errno.h>
 #include <ifaddrs.h>
 #include <net/if.h>
@@ -18,8 +20,10 @@
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <sys/select.h>
+#include <sys/sendfile.h>
 #include <sys/time.h>
 #include <sys/uio.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -589,6 +593,238 @@ int darwin_select(int count, fd_set *read, fd_set *write, fd_set *error, struct 
     int result = select(count, read, write, error, &linux_timeout);
     timeout->tv_sec = linux_timeout.tv_sec;
     timeout->tv_usec = (int32_t)linux_timeout.tv_usec;
+    return result;
+}
+
+// select with Darwin's extended semantics (sets larger than FD_SETSIZE),
+// which glibc's select has too.
+int darwin_select_extsn(int count, fd_set *read, fd_set *write, fd_set *error, struct darwin_timeval *timeout)
+    __asm__("_select$DARWIN_EXTSN") __attribute__((visibility("default"), used));
+int darwin_select_extsn(int count, fd_set *read, fd_set *write, fd_set *error, struct darwin_timeval *timeout) {
+    return darwin_select(count, read, write, error, timeout);
+}
+
+// MARK: - Network numbers
+
+/// A network number with its prefix length, "10.1/16" or "fe80::/10", into
+/// `size` bytes: the number of bits, or -1. glibc's libresolv parses IPv4's
+/// (looked up when first asked, so libSystem doesn't need libresolv); IPv6's
+/// is parsed as Darwin's libc parses it, with BIND's rules: no more than 128
+/// bits, no leading zeros in them, and a "::" must stand for at least one
+/// group within the prefix's (so "fe80::1/10" is refused). ENOENT for a
+/// malformed number, EMSGSIZE for too small a buffer.
+typedef int (*inet_net_pton_function)(int family, const char *text, void *out, size_t size);
+static inet_net_pton_function resolv_inet_net_pton(void) {
+    static _Atomic(inet_net_pton_function) found;
+    inet_net_pton_function function = atomic_load(&found);
+    if (!function) {
+        void *resolv = dlopen("libresolv.so.2", RTLD_NOW | RTLD_LOCAL);
+        function = resolv ? (inet_net_pton_function)dlsym(resolv, "inet_net_pton") : NULL;
+        atomic_store(&found, function);
+    }
+    return function;
+}
+
+/// A prefix length, 0 to 128 without leading zeros: 1, or 0 for none.
+static int net_bits(const char *text, int *bits) {
+    int value = 0, digits = 0;
+    for (; *text; text++) {
+        if (*text < '0' || *text > '9')
+            return 0;
+        if (digits++ != 0 && value == 0)
+            return 0;
+        value = value * 10 + (*text - '0');
+        if (value > 128)
+            return 0;
+    }
+    if (!digits)
+        return 0;
+    *bits = value;
+    return 1;
+}
+
+/// An IPv4 address ending an IPv6 one, with an optional prefix length.
+static int net_v4_tail(const char *text, unsigned char *out, int *bits) {
+    unsigned char *start = out;
+    int value = 0, digits = 0;
+    for (char c; (c = *text++);) {
+        if (c >= '0' && c <= '9') {
+            if (digits++ != 0 && value == 0)
+                return 0;
+            value = value * 10 + (c - '0');
+            if (value > 255)
+                return 0;
+        } else if (c == '.' || c == '/') {
+            if (out - start > 3)
+                return 0;
+            *out++ = (unsigned char)value;
+            if (c == '/')
+                return net_bits(text, bits);
+            value = 0, digits = 0;
+        } else {
+            return 0;
+        }
+    }
+    if (!digits || out - start > 3)
+        return 0;
+    *out++ = (unsigned char)value;
+    return 1;
+}
+
+static int net_v6(const char *text, unsigned char *out, size_t size) {
+    unsigned char parsed[16] = {0}, *at = parsed, *end = parsed + 16, *gap = NULL;
+    const char *token = text;
+    unsigned value = 0;
+    int digits = 0, saw_digit = 0, bits = -1, v4 = 0;
+    if (*text == ':' && *++text != ':')
+        goto malformed;
+    token = text;
+    for (char c; (c = *text++);) {
+        const char *hex = strchr("0123456789abcdef", c >= 'A' && c <= 'F' ? c + 32 : c);
+        if (c && hex) {
+            value = value << 4 | (unsigned)(hex - "0123456789abcdef");
+            if (++digits > 4)
+                goto malformed;
+            saw_digit = 1;
+            continue;
+        }
+        if (c == ':') {
+            token = text;
+            if (!saw_digit) {
+                if (gap)
+                    goto malformed;
+                gap = at;
+                continue;
+            }
+            if (*text == 0 || at + 2 > end)
+                goto malformed;
+            *at++ = (unsigned char)(value >> 8), *at++ = (unsigned char)value;
+            saw_digit = 0, digits = 0, value = 0;
+            continue;
+        }
+        if (c == '.' && at + 4 <= end && net_v4_tail(token, at, &bits) > 0) {
+            at += 4, saw_digit = 0, v4 = 1;
+            break;
+        }
+        if (c == '/' && net_bits(text, &bits) > 0)
+            break;
+        goto malformed;
+    }
+    if (saw_digit) {
+        if (at + 2 > end)
+            goto malformed;
+        *at++ = (unsigned char)(value >> 8), *at++ = (unsigned char)value;
+    }
+    if (bits == -1)
+        bits = 128;
+    int words = (bits + 15) / 16;
+    if (words < 2)
+        words = 2;
+    if (v4)
+        words = 8;
+    end = parsed + 2 * words;
+    if (gap) {
+        long moved = at - gap;
+        if (at == end)
+            goto malformed;
+        for (long i = 1; i <= moved; i++) {
+            end[-i] = gap[moved - i];
+            gap[moved - i] = 0;
+        }
+        at = end;
+    }
+    if (at != end)
+        goto malformed;
+    size_t bytes = ((size_t)bits + 7) / 8;
+    if (bytes > size) {
+        errno = EMSGSIZE;
+        return -1;
+    }
+    memcpy(out, parsed, bytes);
+    return bits;
+malformed:
+    errno = ENOENT;
+    return -1;
+}
+
+int darwin_inet_net_pton(int family, const char *text, void *out, size_t size) DARWIN_SYMBOL(inet_net_pton);
+int darwin_inet_net_pton(int family, const char *text, void *out, size_t size) {
+    if (family == DARWIN_AF_INET6)
+        return net_v6(text, out, size);
+    inet_net_pton_function parse = resolv_inet_net_pton();
+    if (!parse) {
+        errno = EAFNOSUPPORT;
+        return -1;
+    }
+    return parse(family_to_linux(family), text, out, size);
+}
+
+// MARK: - sendfile
+
+/// Darwin's sf_hdtr: data sent before and after the file's.
+struct darwin_sf_hdtr {
+    struct iovec *headers;
+    int header_count;
+    struct iovec *trailers;
+    int trailer_count;
+};
+
+/// Writes all of an array of buffers to a socket, adding what was sent to
+/// `sent`; 0, or -1 with errno set.
+static int send_all(int socket, struct iovec *buffers, int count, off_t *sent) {
+    for (int i = 0; i < count; i++) {
+        const char *bytes = buffers[i].iov_base;
+        size_t left = buffers[i].iov_len;
+        while (left) {
+            ssize_t written = write(socket, bytes, left);
+            if (written < 0) {
+                if (errno == EINTR)
+                    continue;
+                return -1;
+            }
+            bytes += written, left -= (size_t)written, *sent += written;
+        }
+    }
+    return 0;
+}
+
+/// A file's bytes from `offset` to a socket, between the headers and
+/// trailers given, which are sent whole. `*length` is how many bytes to
+/// send, headers included (0: the headers and the file to its end), and
+/// becomes how many were sent, headers and trailers included, also on
+/// failure.
+int darwin_sendfile(int fd, int socket, off_t offset, off_t *length, struct darwin_sf_hdtr *hdtr, int flags)
+    DARWIN_SYMBOL(sendfile);
+int darwin_sendfile(int fd, int socket, off_t offset, off_t *length, struct darwin_sf_hdtr *hdtr, int flags) {
+    (void)flags;
+    off_t asked = length ? *length : 0;
+    off_t header_bytes = 0;
+    for (int i = 0; hdtr && i < hdtr->header_count; i++)
+        header_bytes += (off_t)hdtr->headers[i].iov_len;
+    bool to_end = asked == 0;
+    off_t wanted = to_end ? 0 : asked > header_bytes ? asked - header_bytes : 0;
+    off_t sent = 0;
+    int result = 0;
+    if (hdtr && send_all(socket, hdtr->headers, hdtr->header_count, &sent) != 0)
+        result = -1;
+    off_t from_file = 0;
+    while (result == 0 && (to_end || from_file < wanted)) {
+        size_t chunk = to_end ? (size_t)1 << 30 : (size_t)(wanted - from_file);
+        ssize_t moved = sendfile(socket, fd, &offset, chunk);
+        if (moved < 0) {
+            if (errno == EINTR)
+                continue;
+            result = -1;
+        } else if (moved == 0) {
+            break;      // the file's end
+        } else {
+            from_file += moved, sent += moved;
+        }
+    }
+    if (result == 0 && hdtr && send_all(socket, hdtr->trailers, hdtr->trailer_count, &sent) != 0)
+        result = -1;
+    if (length)
+        *length = sent;
     return result;
 }
 
