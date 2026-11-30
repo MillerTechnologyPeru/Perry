@@ -439,7 +439,8 @@ static uintptr_t classic_symbol_value(perry_loader *loader, perry_image *image, 
     const nlist_t *symbol = &table->symbols[index];
     const char *name = symbol->n_strx < table->strings_size ? table->strings + symbol->n_strx : "";
     *name_out = name;
-    if ((symbol->n_type & N_TYPE) == N_UNDF) {
+    // A prebound image's imports are N_PBUD, with the address they had.
+    if ((symbol->n_type & N_TYPE) == N_UNDF || (symbol->n_type & N_TYPE) == N_PBUD) {
         int ordinal = GET_LIBRARY_ORDINAL((uint16_t)symbol->n_desc);
         // 0xfe and 0xff are the dynamic lookup and the executable.
         if (ordinal >= 0xfe)
@@ -582,8 +583,13 @@ static void apply_symbol_table(perry_loader *loader, perry_image *image) {
         slot_t *slot = (slot_t *)(relocation_base + relocation->r_address);
         const char *name;
         uintptr_t value = classic_symbol_value(loader, image, &table, relocation->r_symbolnum, &name);
+        // A prebound image holds the symbol's address when it was prebound,
+        // which is the symbol's n_value, plus the addend.
+        slot_t addend = *slot;
+        if (image->header->flags & MH_PREBOUND)
+            addend -= (slot_t)table.symbols[relocation->r_symbolnum].n_value;
         // A missing weak import stays NULL, whatever the addend.
-        write_bind(loader, slot, value ? value + *slot : 0, name);
+        write_bind(loader, slot, value ? value + addend : 0, name);
     }
 }
 #endif

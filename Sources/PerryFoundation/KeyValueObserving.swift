@@ -80,6 +80,9 @@ enum KeyValueObserving {
     nonisolated(unsafe) static var byOriginal: [Class: Class] = [:]
     nonisolated(unsafe) static var observances: [id: [Observance]] = [:]
     nonisolated(unsafe) static var pending: [Pending] = []
+    /// The keys +setKeys:triggerChangeNotificationsForDependentKey: gave a
+    /// class's dependent keys, by class and dependent key.
+    nonisolated(unsafe) static var dependents: [UnsafeMutableRawPointer: [String: [String]]] = [:]
     /// The registrations -setSharedObservers: made, by object: the next
     /// snapshot set replaces them.
     nonisolated(unsafe) static var shared: [id: [Observance]] = [:]
@@ -464,14 +467,30 @@ extension NSObject {
         return ObjC.sendBool(cls.pointer, selector, nil)
     }
 
-    /// +keyPathsForValuesAffecting<Key> if the class has it; otherwise none.
+    /// +keyPathsForValuesAffecting<Key> if the class has it; otherwise the
+    /// keys +setKeys:triggerChangeNotificationsForDependentKey: gave the key
+    /// in the class or its ancestors, if any.
     @ObjCClassMethod("keyPathsForValuesAffectingValueForKey:")
     static func keyPathsForValuesAffectingValue(_ cls: ObjCClass, forKey key: String) -> UnsafeMutableRawPointer? {
         let selector = ObjC.selector("keyPathsForValuesAffecting" + key.prefix(1).uppercased() + key.dropFirst())
         guard ObjC.sendBool(cls.pointer, ObjC.selector("respondsToSelector:"), UnsafeMutableRawPointer(mutating: selector)) else {
-            return Sets.autoreleased([])
+            var keys: [String] = []
+            var ancestor: ObjCClass? = cls
+            while let current = ancestor {
+                keys += KeyValueObserving.locked { KeyValueObserving.dependents[current.pointer]?[key] } ?? []
+                ancestor = current.superclass
+            }
+            return Sets.autoreleased(keys.map(Strings.autoreleased))
         }
         return ObjC.send(cls.pointer, selector)
+    }
+
+    /// The deprecated way to name a key's dependents, before
+    /// +keyPathsForValuesAffectingValueForKey: (NetNewsWire 3 uses it).
+    @ObjCClassMethod("setKeys:triggerChangeNotificationsForDependentKey:")
+    static func setKeys(_ cls: ObjCClass, _ keys: ObjCObject?, triggerChangeNotificationsForDependentKey key: String) {
+        let triggers = Arrays.elements(keys?.objcObject).compactMap(Strings.value(of:))
+        KeyValueObserving.locked { KeyValueObserving.dependents[cls.pointer, default: [:]][key] = triggers }
     }
 }
 

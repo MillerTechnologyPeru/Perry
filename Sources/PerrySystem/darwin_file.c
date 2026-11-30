@@ -47,6 +47,8 @@ typedef struct darwin_file {
 
 #if defined(__x86_64__) || defined(__aarch64__)
 _Static_assert(sizeof(darwin_file) == 152, "Darwin's FILE is 152 bytes");
+#else
+_Static_assert(sizeof(darwin_file) == 88, "Darwin's FILE is 88 bytes");
 #endif
 
 enum { DARWIN_SEOF = 0x0020, DARWIN_SERR = 0x0040 };
@@ -84,15 +86,24 @@ static void sync_flags(FILE *stream) {
 
 // MARK: - Standard streams
 
-// Darwin declares `extern FILE *__stdinp` and friends.
+// Darwin declares `extern FILE *__stdinp` and friends, which point into
+// __sF, the three streams themselves, which programs built before Mac OS X
+// 10.5 name instead (stdout is &__sF[1]).
+darwin_file darwin_sF[3] DARWIN_SYMBOL(__sF);
 FILE *darwin_stdinp DARWIN_SYMBOL(__stdinp);
 FILE *darwin_stdoutp DARWIN_SYMBOL(__stdoutp);
 FILE *darwin_stderrp DARWIN_SYMBOL(__stderrp);
 
 __attribute__((constructor)) static void init_streams(void) {
-    darwin_stdinp = (FILE *)wrap(stdin);
-    darwin_stdoutp = (FILE *)wrap(stdout);
-    darwin_stderrp = (FILE *)wrap(stderr);
+    FILE *streams[3] = { stdin, stdout, stderr };
+    for (int i = 0; i < 3; i++) {
+        darwin_sF[i].cookie = streams[i];
+        darwin_sF[i].close = marker;
+        darwin_sF[i].file = (short)i;
+    }
+    darwin_stdinp = (FILE *)&darwin_sF[0];
+    darwin_stdoutp = (FILE *)&darwin_sF[1];
+    darwin_stderrp = (FILE *)&darwin_sF[2];
 }
 
 // MARK: - The macros' slow paths

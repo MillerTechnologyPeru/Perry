@@ -500,6 +500,10 @@ open class NSView: NSResponder {
         Windows.layersChanged()
     }
 
+    /// As -removeFromSuperview: the window is drawn whole anyway.
+    @ObjCMethod("removeFromSuperviewWithoutNeedingDisplay")
+    func removeFromSuperviewWithoutNeedingDisplay() { Send.void(objcObject, "removeFromSuperview") }
+
     @ObjCMethod("removeFromSuperview")
     func removeFromSuperview() {
         guard superviewObject != nil else { return }

@@ -28,6 +28,13 @@ cross compiler, the sysroot and the Swift SDK:
     swift build --build-system native --destination toolchain.json \
         --scratch-path .build/ppc-pm -c release --product PerrySystem
 
+With `PPC_PROFILE`, a swift-linux PowerPC output tree such as the iBook G4's
+(`/mnt/br/profiles/image/apple-ibook-g4`), `Scripts/build-ppc-carbon.sh`
+builds Carbon's provider with `Scripts/build-ppc-swiftpm.sh`: PerryCarbon's
+Swift over Graphite with CPerryCarbon's C, as on x86_64 and i386. Without it,
+as in CI, which has no ppc Swift, it builds CPerryCarbon's C alone, which
+keeps a C copy of each export the Swift has.
+
 Under qemu-user, with the target's libraries at `$TARGET`:
 
     PERRY_LIBRARY_PATH=.build/ppc-pm/powerpc-unknown-linux-gnu/release \

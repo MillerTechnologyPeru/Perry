@@ -1,4 +1,4 @@
-import GraphiteBase
+import GraphiteCore
 import GraphiteTasks
 import PerryObjCInterop
 import Synchronization

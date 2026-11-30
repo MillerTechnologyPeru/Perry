@@ -1,7 +1,7 @@
 #if canImport(Glibc)
 import Glibc
 #endif
-import GraphiteBase
+import GraphiteCore
 import GraphiteFiles
 import GraphiteResources
 

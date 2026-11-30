@@ -41,6 +41,12 @@ public enum RootClasses {
         // its own initializer had set anything.
         let initialize: @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?) -> UnsafeMutableRawPointer? = { receiver, _ in receiver }
         methods.addMethod("init", types: "@16@0:8", implementation: unsafeBitCast(initialize, to: UnsafeRawPointer.self), isClassMethod: false)
+        #if arch(i386) || arch(powerpc)
+        let pose: @convention(c) (ClassPointer?, UnsafeRawPointer?, ClassPointer?) -> Void = { imposter, _, original in
+            if let imposter, let original { Runtime.pose(imposter, as: original) }
+        }
+        methods.addMethod("poseAsClass:", types: "v12@0:4#8", implementation: unsafeBitCast(pose, to: UnsafeRawPointer.self), isClassMethod: true)
+        #endif
         Objects.defaultRetain = Runtime.findMethod(object, Sel.retain)?.pointee.imp
         Objects.defaultRelease = Runtime.findMethod(object, Sel.release)?.pointee.imp
         Objects.defaultAutorelease = Runtime.findMethod(object, Sel.autorelease)?.pointee.imp

@@ -14,6 +14,7 @@ typedef signed char BOOL;
 + (id)alloc;
 + (Class)class;
 + (Class)superclass;
++ (void)poseAsClass:(Class)cls;
 - (id)init;
 - (void)release;
 - (BOOL)isKindOfClass:(Class)cls;
@@ -78,6 +79,16 @@ typedef struct { double a, b, c; } Large;
 - (Large)large { Large l = [super large]; l.c = 4; return l; }
 @end
 
+// Poses as Base at the end: its methods become Base's, and its super sends
+// reach Base's own.
+@interface Poser : Base
+@end
+
+@implementation Poser
++ (int)classValue { return [super classValue] + 5; }
+- (int)number { return [super number] * 2; }
+@end
+
 @interface Base (Added)
 - (int)added;
 @end
@@ -137,6 +148,14 @@ int main(void) {
     printf("nil %d %.1f %lld\n", [none number], [none half], [none wide]);
     printf("caught %d %d %d\n", caught_kind([[Thrown alloc] init]), caught_kind([[OtherThrown alloc] init]),
            caught_kind([[NSObject alloc] init]));
+    Base *before = [[Base alloc] initWithFirst:3];
+    [Poser poseAsClass:[Base class]];
+    // A second time changes nothing, as a subclass's +initialize repeating
+    // its superclass's would.
+    [Poser poseAsClass:[Base class]];
+    Base *after = [[Base alloc] initWithFirst:3];
+    printf("pose %d %d %d %d %d %d\n", [before number], [after number], [Base classValue], [d number],
+           [Derived classValue], [after added]);
     [d release];
     return 0;
 }

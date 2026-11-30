@@ -24,6 +24,7 @@ _ATSUSetRunStyle
 _ATSUSetTextPointerLocation
 _AcquireIconRef
 _ActivateControl
+_ActivateTSMDocument
 _ActivateWindow
 _ActiveNonFloatingWindow
 _AddDurationToAbsolute
@@ -87,10 +88,12 @@ _DMGetIndexedDisplayModeFromList
 _DMGetNextScreenDevice
 _DMNewDisplayModeList
 _DeactivateControl
+_DeactivateTSMDocument
 _DecrementAtomic
 _DeleteMenu
 _DeleteMenuItem
 _DeleteMenuItems
+_DeleteTSMDocument
 _DetachResource
 _DirCreate
 _DisableControl
@@ -182,6 +185,7 @@ _FillRect
 _FindFolder
 _FindWindow
 _Fix2Long
+_FixTSMDocument
 _FlushEventQueue
 _FlushEvents
 _ForeColor
@@ -362,6 +366,8 @@ _IsMenuItemEnabled
 _IsValidWindowPtr
 _IsWindowContainedInGroup
 _IsWindowVisible
+_KLGetCurrentKeyboardLayout
+_KLGetKeyboardLayoutProperty
 _KeyTranslate
 _KillPicture
 _LSCanURLAcceptURL
@@ -415,6 +421,7 @@ _NewNavEventUPP
 _NewPalette
 _NewRgn
 _NewSndCallBackUPP
+_NewTSMDocument
 _NewTimerUPP
 _NewWindow
 _NoteAlert
@@ -560,6 +567,7 @@ _UniqueID
 _UnlockPixels
 _UnregisterEventHotKey
 _UpdateResFile
+_UseInputWindow
 _UseResFile
 _ValidWindowRect
 _WaitNextEvent

@@ -60,8 +60,9 @@ struct NibArchive {
     var keyed = false
 
     init?(_ bytes: [UInt8]) {
-        // An older nib is a keyed archive, a binary property list.
-        if bytes.starts(with: Array("bplist00".utf8)) {
+        // An older nib is a keyed archive, a binary property list, or an
+        // XML one as Interface Builder 2 and 3 could save them.
+        if bytes.starts(with: Array("bplist00".utf8)) || KeyedNib.isXML(bytes) {
             guard let objects = KeyedNib.objects(bytes) else { return nil }
             self.objects = objects
             keyed = true
@@ -267,9 +268,137 @@ enum KeyedNib {
         return object(top, depth: 0)
     }
 
+    /// Whether the bytes are an XML property list.
+    static func isXML(_ bytes: [UInt8]) -> Bool {
+        let start = bytes.prefix(64).drop { $0 == 0x20 || $0 == 0x09 || $0 == 0x0a || $0 == 0x0d || $0 == 0xef || $0 == 0xbb || $0 == 0xbf }
+        return start.starts(with: Array("<?xml".utf8)) || start.starts(with: Array("<plist".utf8))
+            || start.starts(with: Array("<!DOCTYPE plist".utf8))
+    }
+
+    /// An XML property list's top object. A dictionary of only CF$UID is
+    /// the keyed archive's reference, a UID in the binary form.
+    static func parseXML(_ bytes: [UInt8]) -> Plist? {
+        var position = 0
+        func isSpace(_ byte: UInt8) -> Bool { byte == 0x20 || byte == 0x09 || byte == 0x0a || byte == 0x0d }
+        func starts(_ text: String) -> Bool { bytes[position...].starts(with: Array(text.utf8)) }
+        func skip(past text: String) -> Bool {
+            let needle = Array(text.utf8)
+            while position + needle.count <= bytes.count {
+                if bytes[position..<position + needle.count].elementsEqual(needle) {
+                    position += needle.count
+                    return true
+                }
+                position += 1
+            }
+            return false
+        }
+        /// The next element's tag, past declarations and comments: its name,
+        /// "/name" for an end tag, and whether it is empty (<true/>).
+        func tag() -> (name: String, empty: Bool)? {
+            while true {
+                while position < bytes.count, isSpace(bytes[position]) { position += 1 }
+                guard position < bytes.count, bytes[position] == UInt8(ascii: "<") else { return nil }
+                if starts("<?") { guard skip(past: "?>") else { return nil }; continue }
+                if starts("<!--") { guard skip(past: "-->") else { return nil }; continue }
+                if starts("<!") { guard skip(past: ">") else { return nil }; continue }
+                guard let end = bytes[position...].firstIndex(of: UInt8(ascii: ">")) else { return nil }
+                var inner = bytes[(position + 1)..<end]
+                position = end + 1
+                let empty = inner.last == UInt8(ascii: "/")
+                if empty { inner = inner.dropLast() }
+                return (String(decoding: inner.prefix { !isSpace($0) }, as: UTF8.self), empty)
+            }
+        }
+        /// An element's text, its entities replaced, and its end tag.
+        func text(_ open: (name: String, empty: Bool)) -> String? {
+            if open.empty { return "" }
+            let start = position
+            while position < bytes.count, bytes[position] != UInt8(ascii: "<") { position += 1 }
+            let raw = String(decoding: bytes[start..<position], as: UTF8.self)
+            guard tag()?.name == "/" + open.name else { return nil }
+            guard raw.contains("&") else { return raw }
+            var result = "", rest = Substring(raw)
+            while let amp = rest.firstIndex(of: "&") {
+                result += rest[..<amp]
+                guard let semicolon = rest[amp...].firstIndex(of: ";") else { break }
+                let entity = rest[rest.index(after: amp)..<semicolon]
+                switch entity {
+                case "lt": result += "<"
+                case "gt": result += ">"
+                case "amp": result += "&"
+                case "quot": result += "\""
+                case "apos": result += "'"
+                default:
+                    let code = entity.hasPrefix("#x") ? UInt32(entity.dropFirst(2), radix: 16)
+                        : entity.hasPrefix("#") ? UInt32(entity.dropFirst()) : nil
+                    if let code, let scalar = Unicode.Scalar(code) { result.unicodeScalars.append(scalar) }
+                }
+                rest = rest[rest.index(after: semicolon)...]
+            }
+            return result + rest
+        }
+        func base64(_ text: String) -> [UInt8] {
+            var bits = 0, count = 0, out: [UInt8] = []
+            for byte in text.utf8 {
+                let sextet: Int
+                switch byte {
+                case UInt8(ascii: "A")...UInt8(ascii: "Z"): sextet = Int(byte) - 65
+                case UInt8(ascii: "a")...UInt8(ascii: "z"): sextet = Int(byte) - 71
+                case UInt8(ascii: "0")...UInt8(ascii: "9"): sextet = Int(byte) + 4
+                case UInt8(ascii: "+"): sextet = 62
+                case UInt8(ascii: "/"): sextet = 63
+                default: continue
+                }
+                bits = bits << 6 | sextet
+                count += 6
+                if count >= 8 {
+                    count -= 8
+                    out.append(UInt8(truncatingIfNeeded: bits >> count))
+                }
+            }
+            return out
+        }
+        func value(_ open: (name: String, empty: Bool), depth: Int) -> Plist? {
+            guard depth < 256 else { return nil }
+            switch open.name {
+            case "true", "false":
+                if !open.empty { guard tag()?.name == "/" + open.name else { return nil } }
+                return .bool(open.name == "true")
+            case "string": return text(open).map { .string($0) }
+            case "integer":
+                guard let digits = text(open)?.filter({ !$0.isWhitespace }) else { return nil }
+                return Int64(digits).map { .integer($0) } ?? UInt64(digits).map { .integer(Int64(bitPattern: $0)) }
+            case "real": return text(open).flatMap { Double($0.filter { !$0.isWhitespace }) }.map { .real($0) }
+            case "data": return text(open).map { .data(base64($0)) }
+            case "date": return text(open).map { .string($0) }
+            case "array":
+                var items: [Plist] = []
+                if open.empty { return .array(items) }
+                while let next = tag(), next.name != "/array" {
+                    guard let item = value(next, depth: depth + 1) else { return nil }
+                    items.append(item)
+                }
+                return .array(items)
+            case "dict":
+                var dictionary: [String: Plist] = [:]
+                if open.empty { return .dictionary(dictionary) }
+                while let next = tag(), next.name != "/dict" {
+                    guard next.name == "key", let key = text(next), let valueTag = tag(),
+                          let item = value(valueTag, depth: depth + 1) else { return nil }
+                    dictionary[key] = item
+                }
+                if dictionary.count == 1, case .integer(let uid)? = dictionary["CF$UID"] { return .uid(Int(uid)) }
+                return .dictionary(dictionary)
+            default: return nil
+            }
+        }
+        guard let plist = tag(), plist.name == "plist", let top = tag() else { return nil }
+        return value(top, depth: 0)
+    }
+
     /// The archive's objects as a nib's; nil if it is not a keyed archive.
     static func objects(_ bytes: [UInt8]) -> [NibArchive.Object]? {
-        guard case .dictionary(let root)? = parse(bytes), case .array(let archived)? = root["$objects"],
+        guard case .dictionary(let root)? = isXML(bytes) ? parseXML(bytes) : parse(bytes), case .array(let archived)? = root["$objects"],
               case .dictionary(let top)? = root["$top"] else { return nil }
         typealias Entry = (key: String, value: NibArchive.Value)
         var values: [Entry] = []

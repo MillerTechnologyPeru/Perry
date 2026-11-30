@@ -325,6 +325,7 @@ bool perry_exports_lookup(perry_loader *loader, perry_image *image, const char *
 #define QUARTZCORE "/System/Library/Frameworks/QuartzCore.framework/QuartzCore"
 #define MAPKIT "/System/Library/Frameworks/MapKit.framework/MapKit"
 #define COREFOUNDATION "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
+#define FOUNDATION "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation"
 #define APPKIT "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit"
 #define CORESERVICES "/System/Library/Frameworks/CoreServices.framework/CoreServices"
 #define APPLICATIONSERVICES "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices"
@@ -357,12 +358,16 @@ static const struct {
 // to Carbon, and programs linked against older SDKs QuickTime's image
 // compression. The other way round, the File Manager's parameter-block
 // calls (CarbonCore's) and QuickDraw's are the Carbon provider's here, which
-// older programs bind to CoreServices and ApplicationServices.
+// older programs bind to CoreServices and ApplicationServices. Cocoa, which
+// is AppKit's provider, re-exports Foundation's, as Darwin's umbrella does:
+// a framework that links only Cocoa, as Sparkle does, binds NSLog and
+// CoreFoundation's functions and constant strings' class to Cocoa.
 static void reexport_for_install_name(perry_provider *provider, const char *install_name) {
 #if defined(__i386__) || defined(__x86_64__) || defined(__powerpc__)
     bool application_services = strstr(install_name, "/ApplicationServices.framework/") != NULL;
     bool core_services = strstr(install_name, "/CoreServices.framework/") != NULL;
     bool carbon = strstr(install_name, "/Carbon.framework/") != NULL;
+    bool cocoa = strstr(install_name, "/Cocoa.framework/") != NULL;
     size_t count = sizeof(provider->reexports) / sizeof(provider->reexports[0]);
     // Another install name of the library, which copied this one's, has
     // only the library's own.
@@ -371,7 +376,8 @@ static void reexport_for_install_name(perry_provider *provider, const char *inst
                                        strcmp(provider->reexports[i], CORESERVICES) == 0 ||
                                        strcmp(provider->reexports[i], APPLICATIONSERVICES) == 0 ||
                                        strcmp(provider->reexports[i], CARBON) == 0 ||
-                                       strcmp(provider->reexports[i], QUICKTIME) == 0))
+                                       strcmp(provider->reexports[i], QUICKTIME) == 0 ||
+                                       strcmp(provider->reexports[i], FOUNDATION) == 0))
             provider->reexports[i] = NULL;
     const char *added[4] = {NULL, NULL, NULL, NULL};
     if (application_services) {
@@ -379,6 +385,7 @@ static void reexport_for_install_name(perry_provider *provider, const char *inst
         added[1] = CARBON;
     }
     if (core_services) added[0] = CARBON;
+    if (cocoa) added[0] = FOUNDATION;
     if (carbon) {
         added[0] = APPKIT;
         added[1] = CORESERVICES;

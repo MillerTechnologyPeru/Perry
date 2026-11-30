@@ -1,4 +1,4 @@
-import GraphiteBase
+import GraphiteCore
 
 // The Script Manager's answers for one Roman script, English and the
 // United States: Graphite's ScriptManager.
