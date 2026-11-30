@@ -274,7 +274,10 @@ final class UnarchiverStorage {
         }
         let names = classNames(archived)
         guard permitted(names) else { return nil }
-        if let builtIn = foundationObject(names, archived) {
+        // Classes this process doesn't have are passed over for the first
+        // in the hierarchy it does, as Darwin does: PyObjC's archives name
+        // OC_PythonString, an NSString.
+        if let builtIn = foundationObject(Array(names.drop { resolve($0) == nil }), archived) {
             let result = delegated(ObjC.retain(builtIn)!)
             decoded[index] = result
             return result

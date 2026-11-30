@@ -179,11 +179,16 @@ open class NSSavePanel: NSPanel {
         guard let app = App.shared else { return 0 }
         modalResponse = nil
         present(over: window) { [self] response in modalResponse = response }
-        let mode = Constants.NSModalPanelRunLoopMode.objCArgument()
-        let future = NSDate.distantFuture()
+        // Held for the whole loop, as NSApplication's -runModalForWindow: does.
+        let mode = ObjCRuntime.retain(Constants.NSModalPanelRunLoopMode.objCArgument())
+        let future = ObjCRuntime.retain(NSDate.distantFuture().objcObject)
+        defer {
+            ObjCRuntime.release(mode)
+            ObjCRuntime.release(future)
+        }
         while modalResponse == nil {
             ObjCRuntime.autoreleasepool {
-                if let event = Send.nextEvent(app.objcObject, mask: UInt64.max, until: future.objcObject, mode: mode, dequeue: true) {
+                if let event = Send.nextEvent(app.objcObject, mask: UInt64.max, until: future, mode: mode, dequeue: true) {
                     Send.void(app.objcObject, "sendEvent:", event)
                 }
             }

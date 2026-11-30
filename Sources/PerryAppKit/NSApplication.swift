@@ -506,11 +506,19 @@ open class NSApplication: NSResponder {
         modalWindow = window
         modalResponse = -1001     // NSModalResponseAbort until stopped
         Send.void(window.objcObject, "makeKeyAndOrderFront:", nil)
-        let mode = Constants.NSModalPanelRunLoopMode.objCArgument()
-        let future = NSDate.distantFuture()
+        // The mode and date are held for the whole loop: they are
+        // autoreleased, and the run loop's turns inside it can outlive the
+        // pool they were made in (MacDown's Sparkle prompt crashed on them
+        // once events came while it was up).
+        let mode = ObjCRuntime.retain(Constants.NSModalPanelRunLoopMode.objCArgument())
+        let future = ObjCRuntime.retain(NSDate.distantFuture().objcObject)
+        defer {
+            ObjCRuntime.release(mode)
+            ObjCRuntime.release(future)
+        }
         while modalWindow === window {
             ObjCRuntime.autoreleasepool {
-                if let event = Send.nextEvent(objcObject, mask: UInt64.max, until: future.objcObject, mode: mode, dequeue: true) {
+                if let event = Send.nextEvent(objcObject, mask: UInt64.max, until: future, mode: mode, dequeue: true) {
                     Send.void(objcObject, "sendEvent:", event)
                 }
             }
