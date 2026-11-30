@@ -143,6 +143,7 @@ PASSTHROUGH _flock, flock
 PASSTHROUGH _fork, fork
 PASSTHROUGH _vfork, fork
 PASSTHROUGH _getdomainname, getdomainname
+PASSTHROUGH _getdtablesize, getdtablesize
 PASSTHROUGH _getegid, getegid
 PASSTHROUGH _geteuid, geteuid
 PASSTHROUGH _getgid, getgid
