@@ -1,6 +1,6 @@
 import Glibc
-import GraphiteBase
-import GraphiteAppleEvents
+import GraphiteCore
+import GraphiteAutomation
 import PerryObjCInterop
 
 // Mac apps' alone: armv7 runs only iOS apps.
@@ -111,10 +111,10 @@ enum AE {
     /// An item as Graphite's descriptor.
     static func descriptor(_ item: AEItem) -> Descriptor {
         Descriptor(
-            type: GraphiteBase.FourCharCode(rawValue: item.type),
+            type: GraphiteCore.FourCharCode(rawValue: item.type),
             bytes: item.value.bytes,
-            items: item.value.items.map { Descriptor.Item(keyword: GraphiteBase.FourCharCode(rawValue: $0.keyword), descriptor: descriptor($0)) },
-            attributes: item.value.attributes.map { Descriptor.Item(keyword: GraphiteBase.FourCharCode(rawValue: $0.keyword), descriptor: descriptor($0)) },
+            items: item.value.items.map { Descriptor.Item(keyword: GraphiteCore.FourCharCode(rawValue: $0.keyword), descriptor: descriptor($0)) },
+            attributes: item.value.attributes.map { Descriptor.Item(keyword: GraphiteCore.FourCharCode(rawValue: $0.keyword), descriptor: descriptor($0)) },
             isKeyed: item.value.keyed
         )
     }
@@ -130,18 +130,18 @@ enum AE {
     }
 
     static func text(_ type: UInt32, _ bytes: [UInt8]) -> String? {
-        Coercion.text(Descriptor(type: GraphiteBase.FourCharCode(rawValue: type), bytes: bytes))
+        Coercion.text(Descriptor(type: GraphiteCore.FourCharCode(rawValue: type), bytes: bytes))
     }
 
     static func textBytes(_ text: String, as type: UInt32) -> [UInt8]? {
-        Coercion.textBytes(text, as: GraphiteBase.FourCharCode(rawValue: type))
+        Coercion.textBytes(text, as: GraphiteCore.FourCharCode(rawValue: type))
     }
 
     /// The item as `to`: itself for the same type or typeWildCard, else the
     /// Apple Event Manager's standard coercions between text, numbers,
     /// booleans, four-character codes, lists and records.
     static func coerce(_ item: AEItem, to: UInt32) -> AEItem? {
-        Coercion.standard(descriptor(item), to: GraphiteBase.FourCharCode(rawValue: to)).map { self.item(from: $0, keyword: item.keyword) }
+        Coercion.standard(descriptor(item), to: GraphiteCore.FourCharCode(rawValue: to)).map { self.item(from: $0, keyword: item.keyword) }
     }
 
     // MARK: Handlers
