@@ -1129,3 +1129,8 @@ enum Clipping {
         return sdk < 0x000A_0A00   // 10.10
     }()
 }
+
+/// NSSetFocusRingStyle: how the next drawing makes a focus ring. Views
+/// draw no focus rings here, so there is no style to keep.
+@c(_NSSetFocusRingStyle)
+public func NSSetFocusRingStyle(_ placement: UInt) {}
