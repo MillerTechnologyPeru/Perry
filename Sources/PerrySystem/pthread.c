@@ -1008,6 +1008,14 @@ int darwin_pthread_attr_setschedpolicy(pthread_attr_t *attributes, int policy) {
     return policy >= 1 && policy <= 4 ? 0 : 22;
 }
 
+// Darwin's threads contend system-wide: PTHREAD_SCOPE_SYSTEM (1) is the
+// one scope taken, PTHREAD_SCOPE_PROCESS (2) unsupported.
+int darwin_pthread_attr_setscope(pthread_attr_t *attributes, int scope) DARWIN_SYMBOL(pthread_attr_setscope);
+int darwin_pthread_attr_setscope(pthread_attr_t *attributes, int scope) {
+    (void)attributes;
+    return scope == 1 ? 0 : scope == 2 ? 45 : 22;   // ENOTSUP, EINVAL
+}
+
 int darwin_pthread_attr_setinheritsched(pthread_attr_t *attributes, int inherit) DARWIN_SYMBOL(pthread_attr_setinheritsched);
 int darwin_pthread_attr_setinheritsched(pthread_attr_t *attributes, int inherit) {
     (void)attributes;
