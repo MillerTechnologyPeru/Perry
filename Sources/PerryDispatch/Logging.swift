@@ -141,13 +141,33 @@ enum Logging {
         return String(cString: utf8.assumingMemoryBound(to: CChar.self))
     }
 
+    /// One part of a message as OSLogMessageComponent gives it: the format
+    /// text before a placeholder, the placeholder and its argument's value.
+    /// The text after the last placeholder, even none, is a last component
+    /// with no placeholder, as Darwin's are. Categories are OSLogMessageComponentArgumentCategory's:
+    /// undefined 0, double 2, int64 3, string 4, uint64 5.
+    struct Component {
+        var substring: String
+        var placeholder = ""
+        var category = 0
+        var integer: Int64 = 0
+        var double = 0.0
+        var string: String?
+    }
+
     /// The message: the format with each conversion filled from the
     /// arguments in order. %{public}, %{private} and the like only qualify
     /// a conversion; %{BOOL}d, %{bool}d and %{errno}d change how it reads.
     static func message(_ format: UnsafePointer<CChar>?, _ arguments: [Argument]) -> String {
-        guard let format else { return "" }
+        compose(format, arguments).text
+    }
+
+    /// The message and its components.
+    static func compose(_ format: UnsafePointer<CChar>?, _ arguments: [Argument]) -> (text: String, components: [Component]) {
+        guard let format else { return ("", []) }
         let characters = Array(String(cString: format).unicodeScalars)
-        var output = ""
+        var output = "", literal = ""
+        var components: [Component] = []
         var queue = arguments[...]
         var index = 0
         func take() -> Argument? { queue.popFirst() }
@@ -155,13 +175,16 @@ enum Logging {
             let character = characters[index]
             guard character == "%" else {
                 output.unicodeScalars.append(character)
+                literal.unicodeScalars.append(character)
                 index += 1
                 continue
             }
+            let start = index
             index += 1
             guard index < characters.count else { break }
             if characters[index] == "%" {
                 output += "%"
+                literal += "%"
                 index += 1
                 continue
             }
@@ -207,26 +230,39 @@ enum Logging {
             let argument = take()
             let names = annotation.split(separator: ",").map { String($0).trimmingCharacters(in: " ") }
             let spec = "%" + flags + width + (precision.map { "." + $0 } ?? "")
+            var placeholder = ""
+            placeholder.unicodeScalars.append(contentsOf: characters[start..<index])
+            var component = Component(substring: literal, placeholder: placeholder)
+            literal = ""
+            var piece = ""
             switch conversion {
             case "@":
-                output += describe(argument?.pointer)
+                piece = describe(argument?.pointer)
+                component.category = 4
             case "s":
                 let text = argument?.pointer.map { String(cString: $0.assumingMemoryBound(to: CChar.self)) } ?? "(null)"
-                output += precision.flatMap(Int.init).map { String(text.prefix($0)) } ?? text
+                piece = precision.flatMap(Int.init).map { String(text.prefix($0)) } ?? text
+                component.category = 4
             case "p":
-                output += "0x" + String(UInt(bitPattern: Int(argument?.integer ?? 0)), radix: 16)
+                piece = "0x" + String(UInt(bitPattern: Int(argument?.integer ?? 0)), radix: 16)
+                component.category = 5
+                component.integer = argument?.integer ?? 0
             case "d", "i", "u", "x", "X", "o", "c":
                 let value = argument?.integer ?? 0
-                if names.contains("BOOL") { output += value != 0 ? "YES" : "NO"; continue }
-                if names.contains("bool") { output += value != 0 ? "true" : "false"; continue }
-                if names.contains("errno") || names.contains("darwin.errno") {
-                    output += "[\(value): " + String(cString: strerror(Int32(truncatingIfNeeded: value))) + "]"
-                    continue
+                component.category = "dic".unicodeScalars.contains(conversion) ? 3 : 5
+                component.integer = value
+                if names.contains("BOOL") {
+                    piece = value != 0 ? "YES" : "NO"
+                } else if names.contains("bool") {
+                    piece = value != 0 ? "true" : "false"
+                } else if names.contains("errno") || names.contains("darwin.errno") {
+                    piece = "[\(value): " + String(cString: strerror(Int32(truncatingIfNeeded: value))) + "]"
+                } else {
+                    var buffer = [CChar](repeating: 0, count: 128)
+                    let full = conversion == "c" ? spec + "c" : spec + "ll" + String(conversion)
+                    _ = perry_format_integer(&buffer, 128, full, value)
+                    piece = String(cString: buffer)
                 }
-                var buffer = [CChar](repeating: 0, count: 128)
-                let full = conversion == "c" ? spec + "c" : spec + "ll" + String(conversion)
-                _ = perry_format_integer(&buffer, 128, full, value)
-                output += String(cString: buffer)
             case "f", "F", "e", "E", "g", "G", "a", "A":
                 var value = 0.0
                 if let bytes = argument?.bytes, bytes.count == 8 {
@@ -236,16 +272,24 @@ enum Logging {
                 }
                 var buffer = [CChar](repeating: 0, count: 512)
                 _ = perry_format_double(&buffer, 512, spec + String(conversion), value)
-                output += String(cString: buffer)
+                piece = String(cString: buffer)
+                component.category = 2
+                component.double = value
             default:
-                output.unicodeScalars.append(conversion)
+                piece.unicodeScalars.append(conversion)
             }
+            if component.category == 4 { component.string = piece }
+            output += piece
+            components.append(component)
         }
-        return output
+        components.append(Component(substring: literal))
+        return (output, components)
     }
 
-    /// Writes the message to standard error, as NSLog writes its lines.
-    static func emit(_ log: Object?, _ type: UInt8, _ text: String) {
+    /// Writes the message to standard error, as NSLog writes its lines, and
+    /// keeps it for the process's log store.
+    static func emit(_ log: Object?, _ type: UInt8, _ text: String, format: UnsafePointer<CChar>? = nil,
+                     components: [Component]? = nil) {
         guard isEnabled(log, type) else { return }
         var now = timespec()
         clock_gettime(CLOCK_REALTIME, &now)
@@ -267,10 +311,93 @@ enum Logging {
         case fault: level = " <Fault>"
         default: level = ""
         }
+        let thread = perry_dispatch_thread_id()
         let line = "\(String(cString: stamp)).\(String(repeating: "0", count: max(0, 6 - micros.count)) + micros) "
-            + "\(name)[\(getpid()):\(perry_dispatch_thread_id())]\(level)\(scope) \(text)\n"
+            + "\(name)[\(getpid()):\(thread)]\(level)\(scope) \(text)\n"
         line.withCString { _ = write(2, $0, strlen($0)) }
+        let formatString = format.map { String(cString: $0) } ?? text
+        Records.add(Record(time: Double(now.tv_sec) + Double(now.tv_nsec) / 1e9, type: type,
+                           subsystem: state(log)?.subsystem ?? "", category: state(log)?.category ?? "",
+                           format: formatString, message: text, thread: UInt64(max(0, thread)),
+                           components: components ?? [Component(substring: text)]))
     }
+}
+
+// MARK: - The process's log store
+
+/// A message as OSLogEntryLog gives it.
+struct Record {
+    let time: Double
+    let type: UInt8
+    let subsystem: String
+    let category: String
+    let format: String
+    let message: String
+    let thread: UInt64
+    let components: [Logging.Component]
+}
+
+/// The messages this process has logged, the latest `limit` of them, which
+/// OSLogStore's current process scope reads (libPerryOSLog, through the
+/// functions below). Each has a sequence number counting from zero.
+enum Records {
+    static let limit = 10_000
+    nonisolated(unsafe) static var kept: [Record] = []
+    /// The sequence number of kept[0].
+    nonisolated(unsafe) static var first = 0
+
+    static func add(_ record: Record) {
+        Logging.lock.withLock {
+            kept.append(record)
+            if kept.count > limit {
+                kept.removeFirst(kept.count - limit)
+                first += 1
+            }
+        }
+    }
+
+    static func record(_ sequence: Int) -> Record? {
+        Logging.lock.withLock {
+            let index = sequence - first
+            return kept.indices.contains(index) ? kept[index] : nil
+        }
+    }
+}
+
+/// The sequence numbers of the messages kept: the first, and one past the
+/// last.
+@c(perry_os_log_records)
+public func perry_os_log_records(_ first: UnsafeMutablePointer<Int>?, _ end: UnsafeMutablePointer<Int>?) {
+    Logging.lock.withLock {
+        first?.pointee = Records.first
+        end?.pointee = Records.first + Records.kept.count
+    }
+}
+
+public typealias RecordVisitor = @convention(c) (UnsafeMutableRawPointer?, Double, UInt8, UnsafePointer<CChar>,
+                                                 UnsafePointer<CChar>, UnsafePointer<CChar>, UnsafePointer<CChar>,
+                                                 UInt64, Int) -> Void
+public typealias ComponentVisitor = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<CChar>, UnsafePointer<CChar>,
+                                                    Int, Int64, Double, UnsafePointer<CChar>?) -> Void
+
+/// Calls `visit` with a kept message: its time (seconds since 1970), its
+/// os_log_type_t, subsystem, category, format, text, thread and number of
+/// components; then `component` with each component. False when the
+/// message is no longer kept.
+@c(perry_os_log_record)
+public func perry_os_log_record(_ sequence: Int, _ context: UnsafeMutableRawPointer?, _ visit: RecordVisitor,
+                                _ component: ComponentVisitor) -> Bool {
+    guard let record = Records.record(sequence) else { return false }
+    visit(context, record.time, record.type, record.subsystem, record.category, record.format, record.message,
+          record.thread, record.components.count)
+    for part in record.components {
+        if let string = part.string {
+            string.withCString { component(context, part.substring, part.placeholder, part.category, part.integer, part.double, $0) }
+        } else {
+            component(context, part.substring, part.placeholder, part.category, part.integer, part.double, nil)
+        }
+    }
+    return true
 }
 
 extension String {
@@ -301,7 +428,8 @@ public func os_log_type_enabled(_ log: Object?, _ type: UInt8) -> Bool { Logging
 public func _os_log_impl(_ dso: UnsafeRawPointer?, _ log: Object?, _ type: UInt8, _ format: UnsafePointer<CChar>?,
                          _ buffer: UnsafePointer<UInt8>?, _ size: UInt32) {
     guard Logging.isEnabled(log, type) else { return }
-    Logging.emit(log, type, Logging.message(format, Logging.arguments(buffer, size)))
+    let (text, components) = Logging.compose(format, Logging.arguments(buffer, size))
+    Logging.emit(log, type, text, format: format, components: components)
 }
 
 @c(__os_log_debug_impl)
@@ -347,17 +475,29 @@ public func _os_log_pack_fill(_ pack: UnsafeMutableRawPointer?, _ size: Int, _ s
     return pack + packHeaderSize
 }
 
-private func packMessage(_ pack: UnsafeMutableRawPointer) -> String {
+private func packMessage(_ pack: UnsafeMutableRawPointer) -> String { packComposition(pack).text }
+
+/// The pack's format, message and components.
+private func packComposition(_ pack: UnsafeMutableRawPointer)
+    -> (format: UnsafePointer<CChar>?, text: String, components: [Logging.Component]) {
     let size = pack.load(as: UInt64.self)
     let format = pack.load(fromByteOffset: 40, as: UnsafePointer<CChar>?.self)
     let buffer = UnsafePointer<UInt8>((pack + packHeaderSize).assumingMemoryBound(to: UInt8.self))
-    return Logging.message(format, Logging.arguments(buffer, UInt32(truncatingIfNeeded: size)))
+    let (text, components) = Logging.compose(format, Logging.arguments(buffer, UInt32(truncatingIfNeeded: size)))
+    return (format, text, components)
+}
+
+/// Writes and keeps a pack's message.
+private func emitPack(_ pack: UnsafeMutableRawPointer, _ log: Object?, _ type: UInt8) -> String {
+    let (format, text, components) = packComposition(pack)
+    Logging.emit(log, type, text, format: format, components: components)
+    return text
 }
 
 @c(_os_log_pack_send)
 public func os_log_pack_send(_ pack: UnsafeMutableRawPointer?, _ log: Object?, _ type: UInt8) {
     guard let pack, Logging.isEnabled(log, type) else { return }
-    Logging.emit(log, type, packMessage(pack))
+    _ = emitPack(pack, log, type)
 }
 
 /// Sends the pack and returns its message, which the caller frees.
@@ -365,8 +505,7 @@ public func os_log_pack_send(_ pack: UnsafeMutableRawPointer?, _ log: Object?, _
 public func os_log_pack_send_and_compose(_ pack: UnsafeMutableRawPointer?, _ log: Object?, _ type: UInt8,
                                          _ buffer: UnsafeMutablePointer<CChar>?, _ size: Int) -> UnsafeMutablePointer<CChar>? {
     guard let pack else { return nil }
-    let message = packMessage(pack)
-    if Logging.isEnabled(log, type) { Logging.emit(log, type, message) }
+    let message = Logging.isEnabled(log, type) ? emitPack(pack, log, type) : packMessage(pack)
     if let buffer, size > 0 {
         _ = message.withCString { strncpy(buffer, $0, size - 1) }
         buffer[size - 1] = 0
@@ -393,7 +532,7 @@ public func _os_log_pack_compose(_ pack: UnsafeMutableRawPointer?, _ log: Object
 @c(__os_log_internal)
 public func _os_log_internal(_ dso: UnsafeRawPointer?, _ log: Object?, _ type: UInt8, _ format: UnsafePointer<CChar>?) {
     guard let format else { return }
-    Logging.emit(log, type, String(cString: format))
+    Logging.emit(log, type, String(cString: format), format: format)
 }
 
 // MARK: - Signposts
