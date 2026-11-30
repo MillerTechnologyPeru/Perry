@@ -3,6 +3,7 @@
 // 3.0) the symbol table's indirect symbols and relocations.
 
 #include "image.h"
+#include "perry_cache.h"
 #include "leb128.h"
 #include "log.h"
 
@@ -621,7 +622,7 @@ static uint32_t *commpage_island(perry_loader *loader, perry_image *image) {
     island[1] = 0x618c0000u | (target & 0xffff);    // ori r12, r12, objc_msgSend@l
     island[2] = 0x7d8903a6u;                        // mtctr r12
     island[3] = 0x4e800420u;                        // bctr
-    __builtin___clear_cache((char *)island, (char *)(island + 4));
+    perry_clear_cache(island, island + 4);
     mprotect(island, 0x1000, PROT_READ | PROT_EXEC);
     return island;
 }
