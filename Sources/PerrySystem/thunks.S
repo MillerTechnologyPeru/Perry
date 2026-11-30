@@ -217,6 +217,8 @@ PASSTHROUGH _chmod, chmod
 PASSTHROUGH _fchmod, fchmod
 PASSTHROUGH _chown, chown
 PASSTHROUGH _fchown, fchown
+PASSTHROUGH _lchown, lchown
+PASSTHROUGH _mincore, mincore
 PASSTHROUGH _chdir, chdir
 PASSTHROUGH _fchdir, fchdir
 PASSTHROUGH _getcwd, getcwd
@@ -290,6 +292,7 @@ PASSTHROUGH _memcmp, memcmp
 PASSTHROUGH _memchr, memchr
 PASSTHROUGH _strcasestr, strcasestr
 PASSTHROUGH _writev, writev
+PASSTHROUGH _readv, readv
 PASSTHROUGH _drand48, drand48
 PASSTHROUGH _srand48, srand48
 PASSTHROUGH _lrand48, lrand48
@@ -366,6 +369,7 @@ PASSTHROUGH _stpcpy, stpcpy
 PASSTHROUGH _strlcat, strlcat
 PASSTHROUGH _strlcpy, strlcpy
 PASSTHROUGH _strftime, strftime
+PASSTHROUGH _wcsftime, wcsftime
 PASSTHROUGH _localtime_r, localtime_r
 PASSTHROUGH _modf, modf
 PASSTHROUGH _logb, logb
@@ -399,6 +403,13 @@ PASSTHROUGH _alarm, alarm
 PASSTHROUGH _getdtablesize, getdtablesize
 PASSTHROUGH _setuid, setuid
 PASSTHROUGH _setgid, setgid
+PASSTHROUGH _seteuid, seteuid
+PASSTHROUGH _setegid, setegid
+PASSTHROUGH _setsid, setsid
+PASSTHROUGH _initgroups, initgroups
+PASSTHROUGH _getpriority, getpriority
+PASSTHROUGH _setpriority, setpriority
+PASSTHROUGH _tcdrain, tcdrain
 PASSTHROUGH _waitpid, waitpid
 PASSTHROUGH _setpgid, setpgid
 PASSTHROUGH _getloadavg, getloadavg
