@@ -5,7 +5,7 @@ import PerryObjCInterop
 // Mac apps' alone: armv7 runs only iOS apps, so it has none of this.
 #if !arch(arm)
 // HIServices' HIShape, which ApplicationServices re-exports and the loader
-// maps here on Intel; Carbon's provider re-exports ApplicationServices, so a
+// maps here on every Mac architecture; Carbon's provider re-exports ApplicationServices, so a
 // program that binds it to Carbon finds it too. A shape is a region, as
 // QuickDraw's were: bands of rows from the top down (y grows downwards, as
 // in an HIView), each band a run of rows with the same spans across. Rows
