@@ -678,6 +678,11 @@ public func NSApplicationMainSwift(_ argc: Int32, _ argv: UnsafeMutablePointer<U
 @c(_NSBeep)
 public func NSBeep() {}
 
+/// NSPerformService: no application here offers services, so none is
+/// performed (NO, as macOS answers for a service it doesn't have).
+@c(_NSPerformService)
+public func NSPerformService(_ itemName: UnsafeMutableRawPointer?, _ pasteboard: UnsafeMutableRawPointer?) -> Bool { false }
+
 /// NSDisableScreenUpdates and NSEnableScreenUpdates: windows draw to the
 /// screen as each frame is done, so there are no updates to hold back.
 @c(_NSDisableScreenUpdates)
