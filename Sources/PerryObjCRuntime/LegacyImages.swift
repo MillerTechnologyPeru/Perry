@@ -271,8 +271,10 @@ extension Runtime {
             let old = section.baseAddress! + offset
             guard let name = old.cString(OldProtocol.name) else { continue }
             // The first word is the extension, if there is one:
-            // { size, optional instance methods, optional class methods, properties }
-            let ext = old.word(OldProtocol.isa)
+            // { size, optional instance methods, optional class methods, properties }.
+            // Compilers before Mac OS X 10.5's put the protocol version
+            // there instead (2, in Xcode 2's frameworks), which is no address.
+            let ext = old.word(OldProtocol.isa).flatMap { UInt(bitPattern: $0) < 0x1000 ? nil : $0 }
             let protocols = protocolList(old.word(OldProtocol.protocols))
             let instanceMethods = methodDescriptions(old.word(OldProtocol.instanceMethods))
             let classMethods = methodDescriptions(old.word(OldProtocol.classMethods))

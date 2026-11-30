@@ -475,15 +475,20 @@ static void apply_symbol_table(perry_loader *loader, perry_image *image) {
         perry_fatal("%s: the symbol table is not in a mapped segment", image->path);
 
     // r_address is from the first segment, __PAGEZERO in an executable; on
-    // x86_64 from the first segment that can be written.
+    // x86_64, and in an image with split segments (a system framework of
+    // Mac OS X 10.4 and before, its __DATA far from its __TEXT), from the
+    // first segment that can be written, as dyld has it.
     uint64_t first = image->segment_count ? image->segments[0].vmaddr : 0;
 #if defined(__x86_64__)
-    for (uint32_t s = 0; s < image->segment_count; s++)
+    bool from_writable = true;
+#else
+    bool from_writable = (image->header->flags & 0x20) != 0;    // MH_SPLIT_SEGS
+#endif
+    for (uint32_t s = 0; from_writable && s < image->segment_count; s++)
         if (image->segments[s].initprot & PROT_WRITE) {
             first = image->segments[s].vmaddr;
             break;
         }
-#endif
     uint8_t *relocation_base = perry_image_vmaddr(image, first);
 
     // Local relocations first: the lazy pointers have them too, for the
@@ -547,7 +552,8 @@ static void apply_symbol_table(perry_loader *loader, perry_image *image) {
             slot_t *slots = perry_image_vmaddr(image, section->addr);
             uint32_t count = (uint32_t)(section->size / sizeof(slot_t));
             if (!indirect || section->reserved1 + count > dst->nindirectsyms)
-                perry_fatal("%s: %.16s has no indirect symbols", image->path, section->sectname);
+                perry_fatal("%s: %.16s has no indirect symbols (entries %u to %u of %u)", image->path, section->sectname,
+                            section->reserved1, section->reserved1 + count, dst->nindirectsyms);
             for (uint32_t n = 0; n < count; n++) {
                 uint32_t index = indirect[section->reserved1 + n];
                 if (index & INDIRECT_SYMBOL_ABS)
