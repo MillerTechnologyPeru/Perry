@@ -62,6 +62,24 @@ reports:
     screenshots:
       - url: https://github.com/user-attachments/assets/07ca2a7c-35ea-445c-be66-070a874b399e
         caption: The PowerPC slice's document window in its true colors, beside a sway terminal
+  - pr: 473
+    date: 2026-11-30
+    perry: "ce8baee7"
+    platform: macos
+    cpu: i386
+    app_version: "2.4.5"
+    hardware: Dell OptiPlex 7020
+    os: Debian 13
+    resolution: "791x699"
+    env:
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_OBJC_UNRECOGNIZED=continue"
+    level: 3
+    source: body
+    notes: Draws its page as a white sheet, counts words and characters in the status bar, and zooms with its slider, the field beside it reading "123%". The Preferences window's toolbar switches between its panes, and with View's horizontal scroll bar on, a new document scrolls sideways when zoomed past the window.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/9a55aab1-f889-42b7-bcbd-7bf05376d855
+        caption: A document at 220%, its text on a white page, scrolled with the horizontal scroller
 ---
 
 A small i386 Cocoa word processor, nib-based on AppKit with some Carbon.
@@ -89,3 +107,17 @@ is those bytes only on a little-endian one. When the window grows,
 the page and its margins stay at their first size and the vertical
 scroller sits partway down. The status bar shows "Words: (null)" and
 "Chars: (null)", and a stray number beside the line count.
+
+Under `perry32` on Debian the i386 slice now draws a white page, where it
+was teal because `kCFBooleanFalse` read as true and turned on Bean's
+alternate colors. The zoom field reads "123%" now that a Mac OS X 10.0
+number format takes its percent sign literally, and the slider beside it,
+once a stand-in that drew its value as text, is a real NSSlider. Zooming
+scales the page through the view's bounds rather than its frame, and a
+nib's 64-bit numbers are no longer cut to 32 bits, which had left the
+slider's minimum NaN. In Preferences (at the bottom of the Edit menu, where
+Perry moves it), the toolbar's buttons switch panes now that a toolbar item
+gives back the very identifier object Bean compares by pointer. With
+"Horizontal scroll bar" checked, new documents keep their horizontal
+scroller and scroll sideways when zoomed. Bean's preferences are kept in
+`~/.perry/Containers/com.SevenYearsDreaming.Bean/`.
