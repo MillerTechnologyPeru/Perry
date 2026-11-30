@@ -21,7 +21,8 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
         fatal("SceneKit needs libPerryobjc and libPerrySystem, which are missing or incomplete")
     }
     guard CG.load(symbol) else { fatal("SceneKit needs libPerryCoreGraphics, which is missing or incomplete") }
-    GLHost.isMacApp = isMacApp(info.main_header)
+    // PLATFORM_MACOS.
+    GLHost.isMacApp = info.version >= 4 && info.main_platform == 1
     GLHost.lookup = symbol
     // SpriteKit and SceneKit link UIKit (AppKit on a Mac), whose responders and views their nodes and views
     // subclass: an app that links only them has it too, loaded before their classes are defined.
@@ -68,23 +69,4 @@ private func fatal(_ message: String) -> Never {
     let line = "perry: SceneKit: *** \(message)\n"
     line.withCString { _ = write(2, $0, strlen($0)) }
     exit(1)
-}
-
-/// Whether the main program was built for macOS: its LC_BUILD_VERSION's
-/// platform, or an older Mac program's LC_VERSION_MIN_MACOSX.
-private func isMacApp(_ header: UnsafeRawPointer?) -> Bool {
-    guard let header else { return false }
-    let magic = header.load(as: UInt32.self)
-    guard magic == 0xFEED_FACF || magic == 0xFEED_FACE else { return false }
-    let count = header.load(fromByteOffset: 16, as: UInt32.self)
-    var command = header + (magic == 0xFEED_FACF ? 32 : 28)
-    for _ in 0..<count {
-        let cmd = command.load(as: UInt32.self), size = command.load(fromByteOffset: 4, as: UInt32.self)
-        if cmd == 0x32 { return command.load(fromByteOffset: 8, as: UInt32.self) == 1 }   // LC_BUILD_VERSION, PLATFORM_MACOS
-        if cmd == 0x24 { return true }      // LC_VERSION_MIN_MACOSX
-        if cmd == 0x25 { return false }     // LC_VERSION_MIN_IPHONEOS
-        guard size >= 8 else { return false }
-        command += Int(size)
-    }
-    return false
 }
