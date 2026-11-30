@@ -330,9 +330,10 @@ let package = Package(
             name: "PerryUniformTypeIdentifiers",
             dependencies: [
                 "CPerryUniformTypeIdentifiers", "PerryInterface", "PerryObjCInterop",
-                .product(name: "GraphiteBase", package: "Graphite"),
+                .product(name: "GraphiteCore", package: "Graphite"),
+                .product(name: "GraphiteEvents", package: "Graphite"),
                 .product(name: "GraphiteFiles", package: "Graphite"),
-                .product(name: "GraphiteAppleEvents", package: "Graphite"),
+                .product(name: "GraphiteAutomation", package: "Graphite"),
             ],
             plugins: ["PerryProviderPlugin"]
         ),
@@ -350,10 +351,11 @@ let package = Package(
             name: "PerryCarbon",
             dependencies: [
                 "CPerryCarbon", "PerryObjCInterop",
-                .product(name: "GraphiteBase", package: "Graphite"),
+                .product(name: "GraphiteCore", package: "Graphite"),
                 .product(name: "GraphiteTasks", package: "Graphite"),
                 .product(name: "GraphiteFiles", package: "Graphite"),
                 .product(name: "GraphiteResources", package: "Graphite"),
+                .product(name: "GraphiteEvents", package: "Graphite"),
             ],
             exclude: ["exports.txt"]
         ),
