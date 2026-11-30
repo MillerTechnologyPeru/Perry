@@ -50,6 +50,9 @@ reports:
     level: 4
     source: body
     notes: Opens a Markdown file, colours the syntax of text as it is typed, renders it in the live preview and saves it. The update prompt's app icon is blank.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/12db6c61-98f1-46a3-8788-9860966eecc4
+        caption: Typed Markdown, highlighted and previewed
 ---
 
 In a container without user namespaces, WebKitGTK can't start its sandbox
