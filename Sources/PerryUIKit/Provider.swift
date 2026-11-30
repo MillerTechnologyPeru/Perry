@@ -16,7 +16,7 @@ private let libobjc = "/usr/lib/libobjc.A.dylib"
 /// API and checks Foundation is running.
 func providerWillStart(_ info: perry_startup_info) -> Bool {
     guard info.version >= 2, let lookup = info.lookup_symbol else { return false }
-    MainProgram.platform = mainPlatform(info.main_header)
+    MainProgram.platform = info.version >= 4 && info.main_platform != 0 ? info.main_platform : nil
     #if arch(x86_64)
     AppTextAlignment.intelMac = MainProgram.isMac
     #endif
@@ -62,7 +62,7 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
 
 /// The app's main executable.
 enum MainProgram {
-    /// Its LC_BUILD_VERSION platform, when it has one.
+    /// Its platform, the loader's reading of its load commands, when it has one.
     nonisolated(unsafe) static var platform: UInt32?
     /// A Mac program: a macOS one (PLATFORM_MACOS, 1) or a Mac Catalyst one
     /// (PLATFORM_MACCATALYST, 6).
@@ -75,21 +75,6 @@ enum MainProgram {
         let families = NSBundle.main().infoObject(forKey: "UIDeviceFamily")?.as(NSArray.self)?.elements.map { $0.sendIntegerValue() } ?? []
         return families.contains(6) ? 5 : 1
     }()
-}
-
-/// The main executable's platform, from its LC_BUILD_VERSION: PLATFORM_MACOS
-/// 1, PLATFORM_MACCATALYST 6.
-private func mainPlatform(_ header: UnsafeRawPointer?) -> UInt32? {
-    guard let header, header.load(as: UInt32.self) == 0xFEED_FACF else { return nil }
-    let count = header.load(fromByteOffset: 16, as: UInt32.self)
-    var command = header + 32    // mach_header_64
-    for _ in 0..<count {
-        let cmd = command.load(as: UInt32.self), size = command.load(fromByteOffset: 4, as: UInt32.self)
-        if cmd == 0x32 { return command.load(fromByteOffset: 8, as: UInt32.self) }   // LC_BUILD_VERSION
-        guard size >= 8 else { return nil }
-        command += Int(size)
-    }
-    return nil
 }
 
 /// UIKit's numeric and structure constants, which the loader asks for
