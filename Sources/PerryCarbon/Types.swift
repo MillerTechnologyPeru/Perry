@@ -1,9 +1,9 @@
-import GraphiteBase
+import GraphiteCore
 
 // Carbon's C types are the names in this target: a Point or Rect in an
 // export's signature is QuickDraw's C structure, as Darwin lays it out
 // (@DarwinC passes them by value as Darwin's ppc words), and Graphite's are
-// spelled GraphiteBase.Point and GraphiteBase.Rect.
+// spelled GraphiteCore.Point and GraphiteCore.Rect.
 
 public typealias Point = CPerryCarbon.Point
 public typealias Rect = CPerryCarbon.Rect
