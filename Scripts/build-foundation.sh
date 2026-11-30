@@ -43,7 +43,7 @@ fetch() { # directory url commit
 }
 packages=$work/packages
 fetch "$packages/swift-foundation" \
-    https://github.com/MillerTechnologyPeru/swift-foundation.git 83a9a7a7f6ce5aa3e253c9fa720df0f12f95b871
+    https://github.com/MillerTechnologyPeru/swift-foundation.git 21daf2bbc529ae418d677a59018df0b2f0c78c96
 fetch "$packages/swift-collections" \
     https://github.com/apple/swift-collections.git c11818f3cae0780656baa430b49e7f163f08dffd
 fetch "$packages/swift-foundation-icu" \
