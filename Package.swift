@@ -50,6 +50,8 @@ let package = Package(
         .library(name: "Perryxar", type: .dynamic, targets: ["PerryXar"]),
         // libcurl, Linux's, opened at run time.
         .library(name: "Perrycurl", type: .dynamic, targets: ["PerryCurl"]),
+        // libcups 2, Linux's, opened at run time.
+        .library(name: "Perrycups", type: .dynamic, targets: ["PerryCUPS"]),
         .library(name: "Perryexpat", type: .dynamic, targets: ["PerryExpat"]),
         .library(name: "Perrysqlite3", type: .dynamic, targets: ["PerrySQLite3"]),
         .library(name: "Perryiconv", type: .dynamic, targets: ["PerryIconv"]),
@@ -279,6 +281,7 @@ let package = Package(
         .target(name: "PerryXar", dependencies: ["CPerryWrapped"]),
         // libcurl, Linux's, opened at run time.
         .target(name: "PerryCurl", dependencies: ["CPerryWrapped"]),
+        .target(name: "PerryCUPS", dependencies: ["CPerryWrapped"]),
         .target(name: "PerryExpat", dependencies: ["CPerryWrapped"], linkerSettings: [.linkedLibrary("expat")]),
         // SQLite 3.54, built in the Docker image as libperry-sqlite3.
         .target(name: "PerrySQLite3", dependencies: ["CPerryWrapped"], linkerSettings: [.linkedLibrary("perry-sqlite3")]),
