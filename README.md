@@ -42,7 +42,7 @@ Providers are named by convention: `UIKit.framework/UIKit` maps to
 | UIKit | Views, controls, Auto Layout, storyboards and nibs, table and collection views (compositional layouts, diffable data sources), navigation, search, text, scroll physics, touch, keyboard and game pad input | QuartzCore compositor on SDL3 |
 | AppKit | Windows, menus, nibs (keyed, NIBArchive and typedstream), documents, bindings, tables and outlines, toolbars, text views, Auto Layout; Carbon, QuickTime and AGL for pre-Cocoa games | The same compositor on SDL3 |
 | Graphics | CoreGraphics, CoreText, CoreImage, ImageIO, QuartzCore, asset catalogs, SF Symbols | Silica over Cairo, FreeType, Fontconfig, libpng, libjpeg-turbo, giflib, libwebp, libheif |
-| GPU | OpenGL ES 1, 2 and 3, desktop OpenGL, GLKit; Metal and MetalKit; SceneKit, SpriteKit and GameplayKit, in iOS and Mac apps; OpenCL | The host's GL drivers; Vulkan through metal2vulkan |
+| GPU | OpenGL ES 1, 2 and 3, desktop OpenGL, GLKit; Metal and MetalKit; SceneKit, SpriteKit and GameplayKit, in iOS and Mac apps; OpenCL | The host's GL drivers; Vulkan through metal2vulkan; Box2D for SpriteKit's physics |
 | Media | AVFoundation, AVKit, AudioToolbox, CoreAudio, OpenAL, MediaPlayer, VideoToolbox, CoreMedia, CoreVideo | GStreamer, OpenAL Soft |
 | Web | `WKWebView`, `SFSafariViewController`, `ASWebAuthenticationSession`; JavaScriptCore | WPE WebKit, WebKitGTK's JavaScriptCore |
 | Data | Core Data, SQLite, libxml2, zlib, bzip2, Expat, xar, iconv | CoreModel, and Linux's builds of the same libraries behind ABI thunks |
