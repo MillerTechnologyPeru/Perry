@@ -923,6 +923,7 @@ Boolean carbon_ConvertEventRefToEventRecord(EventRef event, EventRecord *record)
     return 0;
 }
 
+#ifndef PERRY_CARBON_SWIFT  // PerryCarbon's Swift exports these
 /// A key's character in the US keyboard layout, from its code and
 /// modifiers ('KCHR' resources aren't kept).
 uint32_t carbon_KeyTranslate(const void *table, uint16_t keycode, uint32_t *state) CARBON_SYMBOL(KeyTranslate);
@@ -937,6 +938,72 @@ uint32_t carbon_KeyTranslate(const void *table, uint16_t keycode, uint32_t *stat
     if (code == 53) character = 27;    // escape
     return (uint8_t)character;
 }
+
+// MARK: - Keyboard layouts
+
+// The Keyboard Layout API of HIToolbox before Text Input Sources: one
+// layout, the U.S. one. Its 'uchr' data is the marker UCKeyTranslate reads
+// as that layout, and its 'KCHR' data any table, which KeyTranslate ignores.
+enum { kKLKCHRData = 0, kKLuchrData = 1, kKLIdentifier = 2, kKLGroupIdentifier = 6, kKLKind = 7, kKLLanguageCode = 9 };
+enum { kKLKCHRuchrKind = 0 };
+static const char us_layout[] = "PerryUS";
+
+OSStatus carbon_KLGetCurrentKeyboardLayout(const void **layout) CARBON_SYMBOL(KLGetCurrentKeyboardLayout);
+OSStatus carbon_KLGetCurrentKeyboardLayout(const void **layout) {
+    if (!layout) return paramErr;
+    *layout = us_layout;
+    return noErr;
+}
+
+/// Numbers come back as the pointer's value, as Carbon's do.
+OSStatus carbon_KLGetKeyboardLayoutProperty(const void *layout, uint32_t tag, const void **value) CARBON_SYMBOL(KLGetKeyboardLayoutProperty);
+OSStatus carbon_KLGetKeyboardLayoutProperty(const void *layout, uint32_t tag, const void **value) {
+    if (layout != us_layout || !value) return paramErr;
+    switch (tag) {
+    case kKLKCHRData:
+    case kKLuchrData: *value = us_layout; return noErr;
+    case kKLIdentifier: *value = (const void *)0; return noErr;     // U.S.
+    case kKLGroupIdentifier: *value = (const void *)0; return noErr; // Roman
+    case kKLKind: *value = (const void *)(intptr_t)kKLKCHRuchrKind; return noErr;
+    case kKLLanguageCode: *value = (const void *)0; return noErr;    // English
+    default: return paramErr;
+    }
+}
+
+// MARK: - Text Services Manager
+
+// Documents that input methods type into. Keys come as key events, typed
+// with the U.S. layout: there are no input methods, so a document is only
+// a token, and activating or fixing one does nothing.
+OSErr carbon_NewTSMDocument(int16_t count, const uint32_t *interfaces, void **document, intptr_t refcon) CARBON_SYMBOL(NewTSMDocument);
+OSErr carbon_NewTSMDocument(int16_t count, const uint32_t *interfaces, void **document, intptr_t refcon) {
+    (void)count; (void)interfaces; (void)refcon;
+    if (!document) return paramErr;
+    *document = calloc(1, 1);
+    return noErr;
+}
+
+OSErr carbon_DeleteTSMDocument(void *document) CARBON_SYMBOL(DeleteTSMDocument);
+OSErr carbon_DeleteTSMDocument(void *document) {
+    free(document);
+    return noErr;
+}
+
+OSErr carbon_ActivateTSMDocument(void *document) CARBON_SYMBOL(ActivateTSMDocument);
+OSErr carbon_ActivateTSMDocument(void *document) { return document ? noErr : paramErr; }
+
+OSErr carbon_DeactivateTSMDocument(void *document) CARBON_SYMBOL(DeactivateTSMDocument);
+OSErr carbon_DeactivateTSMDocument(void *document) { return document ? noErr : paramErr; }
+
+OSErr carbon_FixTSMDocument(void *document) CARBON_SYMBOL(FixTSMDocument);
+OSErr carbon_FixTSMDocument(void *document) { return document ? noErr : paramErr; }
+
+OSErr carbon_UseInputWindow(void *document, Boolean useWindow) CARBON_SYMBOL(UseInputWindow);
+OSErr carbon_UseInputWindow(void *document, Boolean useWindow) {
+    (void)document; (void)useWindow;
+    return noErr;
+}
+#endif  // PERRY_CARBON_SWIFT
 
 // MARK: - Hot keys
 
