@@ -111,6 +111,7 @@ typedef struct perry_loader {
     uint32_t library_dir_count;
 
     const char *bundle_path;    // .app bundle, when launched from one
+    const char *root;           // the app's container, its root for absolute paths the host lacks
 
     char *swift_runtime_dir;    // Darwin's Swift runtime libraries (/usr/lib/swift), from PERRY_SWIFT_RUNTIME
 
