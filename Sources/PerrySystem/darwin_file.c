@@ -135,6 +135,9 @@ FILE *darwin_fopen_extsn(const char *path, const char *mode) { return darwin_fop
 FILE *darwin_fdopen(int fd, const char *mode) DARWIN_SYMBOL(fdopen);
 FILE *darwin_fdopen(int fd, const char *mode) { return (FILE *)wrap(fdopen(fd, mode)); }
 
+FILE *darwin_fdopen_extsn(int fd, const char *mode) __asm__("_fdopen$DARWIN_EXTSN");
+FILE *darwin_fdopen_extsn(int fd, const char *mode) { return darwin_fdopen(fd, mode); }
+
 // The same stream, now on the file at `path` (or `path` NULL: in a new mode).
 FILE *darwin_freopen(const char *path, const char *mode, FILE *stream) DARWIN_SYMBOL(freopen);
 FILE *darwin_freopen(const char *path, const char *mode, FILE *stream) {

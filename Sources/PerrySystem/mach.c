@@ -83,6 +83,19 @@ kern_return_t darwin_task_for_pid(mach_port_t task, int pid, mach_port_t *target
     return KERN_SUCCESS;
 }
 
+// The task's own port, as mach_task_self_ holds it.
+mach_port_t darwin_task_self_trap(void) DARWIN_SYMBOL(task_self_trap);
+mach_port_t darwin_task_self_trap(void) { return TASK_PORT; }
+
+// The process a task port is: this one's is the only task here.
+kern_return_t darwin_pid_for_task(mach_port_t task, int *pid) DARWIN_SYMBOL(pid_for_task);
+kern_return_t darwin_pid_for_task(mach_port_t task, int *pid) {
+    if (task != TASK_PORT || !pid)
+        return KERN_FAILURE;
+    *pid = getpid();
+    return KERN_SUCCESS;
+}
+
 // MARK: - Memory
 
 kern_return_t darwin_vm_allocate(mach_port_t task, uintptr_t *address, size_t size, int flags) DARWIN_SYMBOL(vm_allocate);
@@ -428,6 +441,15 @@ kern_return_t darwin_mach_vm_region(mach_port_t task, uintptr_t *address, size_t
 kern_return_t darwin_mach_vm_region(mach_port_t task, uintptr_t *address, size_t *size, int flavor, int *info,
                                     uint32_t *count, mach_port_t *object_name) {
     return darwin_vm_region_64(task, address, size, flavor, info, count, object_name);
+}
+
+// mach_vm_region_recurse: vm_region_recurse_64, whose addresses and sizes
+// are 64 bits here too.
+kern_return_t darwin_mach_vm_region_recurse(mach_port_t task, uintptr_t *address, size_t *size, uint32_t *depth, int *info,
+                                            uint32_t *count) DARWIN_SYMBOL(mach_vm_region_recurse);
+kern_return_t darwin_mach_vm_region_recurse(mach_port_t task, uintptr_t *address, size_t *size, uint32_t *depth, int *info,
+                                            uint32_t *count) {
+    return darwin_vm_region_recurse_64(task, address, size, depth, info, count);
 }
 
 void darwin_sys_icache_invalidate(void *start, size_t length) DARWIN_SYMBOL(sys_icache_invalidate);
@@ -905,6 +927,26 @@ kern_return_t darwin_thread_policy_set(mach_port_t thread, int flavor, const int
     return KERN_SUCCESS;
 }
 
+// A thread's scheduling policy, which is the host's: each flavor's default.
+// THREAD_EXTENDED_POLICY (1) timeshares, THREAD_TIME_CONSTRAINT_POLICY (2)
+// has no constraint, THREAD_PRECEDENCE_POLICY (3) importance 0, and
+// THREAD_AFFINITY_POLICY (4) no affinity tag.
+kern_return_t darwin_thread_policy_get(mach_port_t thread, int flavor, int32_t *policy, uint32_t *count, int32_t *get_default)
+    DARWIN_SYMBOL(thread_policy_get);
+kern_return_t darwin_thread_policy_get(mach_port_t thread, int flavor, int32_t *policy, uint32_t *count, int32_t *get_default) {
+    (void)thread;
+    uint32_t words = flavor == 2 ? 4 : (flavor >= 1 && flavor <= 4) ? 1 : 0;
+    if (!words || !policy || !count || *count < words)
+        return KERN_INVALID_ARGUMENT;
+    memset(policy, 0, words * sizeof(int32_t));
+    if (flavor == 1)
+        policy[0] = 1;  // timeshare
+    *count = words;
+    if (get_default)
+        *get_default = 1;
+    return KERN_SUCCESS;
+}
+
 kern_return_t darwin_thread_abort(mach_port_t port) DARWIN_SYMBOL(thread_abort);
 kern_return_t darwin_thread_abort(mach_port_t port) { (void)port; return KERN_SUCCESS; }
 
@@ -1239,6 +1281,14 @@ int darwin_proc_pid_rusage(int pid, int flavor, void *buffer) {
 // TASK_CATEGORY_POLICY (1): the task's role, which Perry's one task has as
 // the foreground application (1) that crash reporters ask for. Other
 // flavors, which a task's scheduling policy has, are not kept.
+// A task's policy (its role, its QoS clamps): a hint, as the host schedules.
+kern_return_t darwin_task_policy_set(mach_port_t task, int flavor, const int32_t *policy, uint32_t count)
+    DARWIN_SYMBOL(task_policy_set);
+kern_return_t darwin_task_policy_set(mach_port_t task, int flavor, const int32_t *policy, uint32_t count) {
+    (void)flavor, (void)policy, (void)count;
+    return task == TASK_PORT ? KERN_SUCCESS : KERN_INVALID_ARGUMENT;
+}
+
 kern_return_t darwin_task_policy_get(mach_port_t task, int flavor, int32_t *policy, uint32_t *count, int32_t *get_default)
     DARWIN_SYMBOL(task_policy_get);
 kern_return_t darwin_task_policy_get(mach_port_t task, int flavor, int32_t *policy, uint32_t *count, int32_t *get_default) {
@@ -1502,6 +1552,51 @@ kern_return_t darwin_host_info(mach_port_t host, int flavor, int32_t *info, uint
     return KERN_SUCCESS;
 }
 
+/// The host's processors, one record each in new pages the caller
+/// deallocates: PROCESSOR_BASIC_INFO (1), five words of type, subtype,
+/// running, slot and master; PROCESSOR_CPU_LOAD_INFO (2), four tick counts
+/// (user, system, idle, nice) from /proc/stat.
+kern_return_t darwin_host_processor_info(mach_port_t host, int flavor, uint32_t *processor_count, int32_t **info,
+                                         uint32_t *info_count) DARWIN_SYMBOL(host_processor_info);
+kern_return_t darwin_host_processor_info(mach_port_t host, int flavor, uint32_t *processor_count, int32_t **info,
+                                         uint32_t *info_count) {
+    (void)host;
+    uint32_t words = flavor == 1 ? 5 : flavor == 2 ? 4 : 0;
+    if (!words || !processor_count || !info || !info_count)
+        return KERN_INVALID_ARGUMENT;
+    long configured = sysconf(_SC_NPROCESSORS_CONF);
+    uint32_t cpus = configured > 0 ? (uint32_t)configured : 1;
+    uintptr_t pages = 0;
+    kern_return_t result = darwin_vm_allocate(TASK_PORT, &pages, cpus * words * sizeof(int32_t), 1);
+    if (result != KERN_SUCCESS)
+        return result;
+    int32_t *records = (int32_t *)pages;
+    if (flavor == 1) {
+        for (uint32_t i = 0; i < cpus; i++) {
+            int32_t *r = records + i * 5;
+            r[0] = PERRY_CPU_TYPE, r[1] = PERRY_CPU_SUBTYPE, r[2] = 1, r[3] = (int32_t)i, r[4] = i == 0;
+        }
+    } else {
+        FILE *stat = fopen("/proc/stat", "r");
+        char line[512];
+        while (stat && fgets(line, sizeof(line), stat)) {
+            unsigned cpu;
+            unsigned long long user, nice, system, idle;
+            if (sscanf(line, "cpu%u %llu %llu %llu %llu", &cpu, &user, &nice, &system, &idle) == 5 && cpu < cpus) {
+                int32_t *r = records + cpu * 4;
+                r[0] = (int32_t)(uint32_t)user, r[1] = (int32_t)(uint32_t)system;
+                r[2] = (int32_t)(uint32_t)idle, r[3] = (int32_t)(uint32_t)nice;
+            }
+        }
+        if (stat)
+            fclose(stat);
+    }
+    *processor_count = cpus;
+    *info = records;
+    *info_count = cpus * words;
+    return KERN_SUCCESS;
+}
+
 // Exception ports: there are none, and none can be set. Crash reporters
 // that find so fall back to signal handlers.
 kern_return_t darwin_task_get_exception_ports(mach_port_t task, uint32_t mask, uint32_t *masks, uint32_t *count,
@@ -1560,6 +1655,8 @@ struct port {
     mach_port_t member_of;
     uint32_t limit;
     uint32_t count, head;
+    /// The sequence number of the message at the head: how many were taken.
+    uint32_t sequence;
     struct port_message queue[PORT_QUEUE_MAX];
 };
 
@@ -1747,6 +1844,7 @@ int darwin_mach_msg(void *message, int option, uint32_t send_size, uint32_t rece
             free(next->bytes);
             source->head = (source->head + 1) % PORT_QUEUE_MAX;
             source->count--;
+            source->sequence++;
             pthread_cond_broadcast(&ports_changed);
         }
         pthread_mutex_unlock(&ports_lock);
@@ -1759,6 +1857,7 @@ int darwin_mach_msg(void *message, int option, uint32_t send_size, uint32_t rece
     free(next->bytes);
     source->head = (source->head + 1) % PORT_QUEUE_MAX;
     source->count--;
+    source->sequence++;
     pthread_cond_broadcast(&ports_changed);
     pthread_mutex_unlock(&ports_lock);
     return 0;
@@ -1783,6 +1882,120 @@ kern_return_t darwin_mach_port_move_member(mach_port_t task, mach_port_t member,
     pthread_cond_broadcast(&ports_changed);
     pthread_mutex_unlock(&ports_lock);
     return result;
+}
+
+// A port into a set, and out of it. A port is in one set at most here;
+// KERN_NOT_IN_SET (12) for one that isn't in the set named.
+kern_return_t darwin_mach_port_insert_member(mach_port_t task, mach_port_t member, mach_port_t set)
+    DARWIN_SYMBOL(mach_port_insert_member);
+kern_return_t darwin_mach_port_insert_member(mach_port_t task, mach_port_t member, mach_port_t set) {
+    return set ? darwin_mach_port_move_member(task, member, set) : 17;
+}
+
+kern_return_t darwin_mach_port_extract_member(mach_port_t task, mach_port_t member, mach_port_t set)
+    DARWIN_SYMBOL(mach_port_extract_member);
+kern_return_t darwin_mach_port_extract_member(mach_port_t task, mach_port_t member, mach_port_t set) {
+    (void)task;
+    pthread_mutex_lock(&ports_lock);
+    struct port *port = find_port(member);
+    kern_return_t result = KERN_SUCCESS;
+    if (!port || !find_port(set))
+        result = 15;
+    else if (port->member_of != set)
+        result = 12;
+    else
+        port->member_of = 0;
+    pthread_mutex_unlock(&ports_lock);
+    return result;
+}
+
+// A right taken out of this task: ports aren't sent elsewhere, so the right
+// is the port's name, as the disposition makes it (a send right of
+// MOVE_SEND, COPY_SEND and MAKE_SEND; a send-once right of MOVE_SEND_ONCE
+// and MAKE_SEND_ONCE; the receive right of MOVE_RECEIVE).
+kern_return_t darwin_mach_port_extract_right(mach_port_t task, mach_port_t name, uint32_t disposition,
+                                             mach_port_t *right, uint32_t *right_type)
+    DARWIN_SYMBOL(mach_port_extract_right);
+kern_return_t darwin_mach_port_extract_right(mach_port_t task, mach_port_t name, uint32_t disposition,
+                                             mach_port_t *right, uint32_t *right_type) {
+    (void)task;
+    uint32_t type = disposition == 16 ? 16 : (disposition == 17 || disposition == 19 || disposition == 20) ? 17
+                  : (disposition == 18 || disposition == 21) ? 18 : 0;
+    if (!type || !right || !right_type)
+        return KERN_INVALID_ARGUMENT;
+    if (!is_port(name))
+        return 15;
+    *right = name;
+    *right_type = type;
+    return KERN_SUCCESS;
+}
+
+// A message queued on a port, without taking it: the one with the sequence
+// number asked for (0: the first), its size with a trailer's, id and
+// sequence number, and a
+// trailer in the format asked for (MACH_RCV_TRAILER_ELEMENTS: none 0,
+// sequence number 1, sender 2, audit 3, context 4, more 5 to 7), naming
+// this process, the only sender here. KERN_FAILURE for no such message,
+// KERN_INVALID_VALUE (18) for no room for the trailer.
+kern_return_t darwin_mach_port_peek(mach_port_t task, mach_port_t name, uint32_t trailer_type, uint32_t *sequence,
+                                    uint32_t *size, int32_t *message_id, void *trailer, uint32_t *trailer_size)
+    DARWIN_SYMBOL(mach_port_peek);
+kern_return_t darwin_mach_port_peek(mach_port_t task, mach_port_t name, uint32_t trailer_type, uint32_t *sequence,
+                                    uint32_t *size, int32_t *message_id, void *trailer, uint32_t *trailer_size) {
+    (void)task;
+    static const uint32_t trailer_sizes[8] = { 8, 12, 20, 52, 60, 68, 68, 68 };
+    uint32_t needed = trailer_sizes[(trailer_type >> 24) & 7];
+    if (!sequence || !size || !message_id || !trailer || !trailer_size || *trailer_size < needed ||
+        ((trailer_type >> 28) & 0xf) != 0)  // MACH_MSG_TRAILER_FORMAT_0
+        return 18;
+    pthread_mutex_lock(&ports_lock);
+    struct port *port = find_port(name);
+    kern_return_t result = !port ? 15 : KERN_SUCCESS;
+    uint32_t offset = 0;
+    if (port && *sequence != 0) {
+        if (*sequence >= port->sequence && *sequence - port->sequence < port->count)
+            offset = *sequence - port->sequence;
+        else
+            result = KERN_FAILURE;
+    }
+    if (port && port->count == 0)
+        result = KERN_FAILURE;
+    if (result == KERN_SUCCESS) {
+        struct port_message *message = &port->queue[(port->head + offset) % PORT_QUEUE_MAX];
+        const uint32_t *header = (const uint32_t *)message->bytes;
+        *sequence = port->sequence + offset;
+        // The size with the minimum trailer, and the trailer's own size
+        // field that minimum's, the message's stored trailer, as XNU's are;
+        // the elements asked for follow it.
+        *size = message->size + 8;
+        *message_id = message->size >= 24 ? (int32_t)header[5] : 0;
+        uint32_t words[17] = {
+            0, 8, *sequence,                                            // type, size, sequence number
+            (uint32_t)getuid(), (uint32_t)getgid(),                     // sender
+            (uint32_t)getuid(), (uint32_t)geteuid(), (uint32_t)getegid(), (uint32_t)getuid(), (uint32_t)getgid(),
+            (uint32_t)getpid(), 0, 0,                                   // audit token: auid, ids, pid, asid, version
+        };
+        memcpy(trailer, words, needed < sizeof(words) ? needed : sizeof(words));
+        if (needed > sizeof(words))
+            memset((char *)trailer + sizeof(words), 0, needed - sizeof(words));
+        *trailer_size = needed;
+    }
+    pthread_mutex_unlock(&ports_lock);
+    return result;
+}
+
+// mach_msg's send and receive alone, sized by the message's header and
+// received on its local port, with no timeout.
+int darwin_mach_msg_send(void *message) DARWIN_SYMBOL(mach_msg_send);
+int darwin_mach_msg_send(void *message) {
+    const uint32_t *header = message;
+    return darwin_mach_msg(message, 1, header ? header[1] : 0, 0, 0, 0, 0);
+}
+
+int darwin_mach_msg_receive(void *message) DARWIN_SYMBOL(mach_msg_receive);
+int darwin_mach_msg_receive(void *message) {
+    const uint32_t *header = message;
+    return darwin_mach_msg(message, 2, 0, header ? header[1] : 0, header ? header[3] : 0, 0, 0);
 }
 
 // A notification when a port's last send right goes (MACH_NOTIFY_NO_SENDERS):
@@ -1954,6 +2167,7 @@ const uint8_t darwin_NDR_record[8] DARWIN_SYMBOL(NDR_record) = { 0, 0, 0, 0, 1, 
 // arm64 iOS's pages are 16 KB, armv7's 4 KB.
 uintptr_t darwin_vm_page_size DARWIN_SYMBOL(vm_page_size) = PERRY_PAGE_SIZE;
 uintptr_t darwin_vm_page_mask DARWIN_SYMBOL(vm_page_mask) = PERRY_PAGE_SIZE - 1;
+int darwin_vm_page_shift DARWIN_SYMBOL(vm_page_shift) = PERRY_PAGE_SIZE == 16384 ? 14 : 12;
 // The kernel's own pages, which a program reads to turn host_statistics64's
 // page counts into bytes: the same size here.
 uintptr_t darwin_vm_kernel_page_size DARWIN_SYMBOL(vm_kernel_page_size) = PERRY_PAGE_SIZE;
@@ -1983,6 +2197,26 @@ kern_return_t darwin_mach_vm_read_overwrite(mach_port_t task, uintptr_t address,
 kern_return_t darwin_mach_vm_read_overwrite(mach_port_t task, uintptr_t address, uintptr_t size, uintptr_t data,
                                             uintptr_t *out_size) {
     return darwin_vm_read_overwrite(task, address, size, data, out_size);
+}
+
+// A copy of memory, in new pages the caller deallocates.
+kern_return_t darwin_mach_vm_read(mach_port_t task, uintptr_t address, uintptr_t size, uintptr_t *data, uint32_t *count)
+    DARWIN_SYMBOL(mach_vm_read);
+kern_return_t darwin_mach_vm_read(mach_port_t task, uintptr_t address, uintptr_t size, uintptr_t *data, uint32_t *count) {
+    if (!data || !count || size > UINT32_MAX)
+        return KERN_INVALID_ARGUMENT;
+    uintptr_t copy = 0;
+    kern_return_t result = darwin_vm_allocate(task, &copy, size ? size : 1, 1);   // VM_FLAGS_ANYWHERE
+    if (result != KERN_SUCCESS)
+        return result;
+    uintptr_t copied = 0;
+    if (size && (result = darwin_vm_read_overwrite(task, address, size, copy, &copied)) != KERN_SUCCESS) {
+        darwin_vm_deallocate(task, copy, size);
+        return result;
+    }
+    *data = copy;
+    *count = (uint32_t)size;
+    return KERN_SUCCESS;
 }
 
 // The pthread for a thread port; only the calling thread's is known.

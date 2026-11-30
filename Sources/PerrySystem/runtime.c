@@ -9,6 +9,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/random.h>
+#include <errno.h>
+#include <limits.h>
+#include <unistd.h>
 
 // MARK: - Program variables
 
@@ -67,6 +70,31 @@ int darwin_NSGetExecutablePath(char *buf, uint32_t *size) {
     }
     memcpy(buf, path, needed);
     return 0;
+}
+
+/// A process's executable: this one's the Darwin program it runs, as
+/// _NSGetExecutablePath has it, another's its executable's link in /proc.
+/// The path's length, or 0 with errno set.
+int darwin_proc_pidpath(int pid, char *buffer, uint32_t size) DARWIN_SYMBOL(proc_pidpath);
+int darwin_proc_pidpath(int pid, char *buffer, uint32_t size) {
+    char path[PATH_MAX];
+    if (pid == getpid() && program_executable_path) {
+        snprintf(path, sizeof(path), "%s", program_executable_path);
+    } else {
+        char link[64];
+        snprintf(link, sizeof(link), "/proc/%d/exe", pid);
+        ssize_t length = readlink(link, path, sizeof(path) - 1);
+        if (length < 0)
+            return 0;
+        path[length] = 0;
+    }
+    size_t length = strlen(path);
+    if (!buffer || length + 1 > size) {
+        errno = ENOMEM;
+        return 0;
+    }
+    memcpy(buffer, path, length + 1);
+    return (int)length;
 }
 
 // MARK: - Stack protector

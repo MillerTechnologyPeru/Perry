@@ -340,3 +340,66 @@ int darwin_kevent(int kq, const struct darwin_kevent *changes, int change_count,
     pthread_mutex_unlock(&q->lock);
     return count;
 }
+
+// MARK: - kevent64
+
+/// Darwin's kevent64_s: kevent's fields at 64 bits, and two words of
+/// extensions, which no filter here uses.
+struct darwin_kevent64 {
+    uint64_t ident;
+    int16_t filter;
+    uint16_t flags;
+    uint32_t fflags;
+    int64_t data;
+    uint64_t udata;
+    uint64_t ext[2];
+};
+
+enum { KEVENT_FLAG_IMMEDIATE = 0x1, KEVENT_FLAG_ERROR_EVENTS = 0x2 };
+
+/// kevent over kevent64_s records. KEVENT_FLAG_IMMEDIATE waits for nothing;
+/// KEVENT_FLAG_ERROR_EVENTS applies the changes only, and returns the ones
+/// that failed (each change asks for a receipt, which leaves ready events
+/// where they are).
+int darwin_kevent64(int kq, const struct darwin_kevent64 *changes, int change_count, struct darwin_kevent64 *events,
+                    int event_count, unsigned flags, const struct darwin_timespec *timeout) DARWIN_SYMBOL(kevent64);
+int darwin_kevent64(int kq, const struct darwin_kevent64 *changes, int change_count, struct darwin_kevent64 *events,
+                    int event_count, unsigned flags, const struct darwin_timespec *timeout) {
+    if (change_count < 0 || event_count < 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    bool errors_only = flags & KEVENT_FLAG_ERROR_EVENTS;
+    struct darwin_kevent *converted = calloc((size_t)change_count + 1, sizeof(*converted));
+    int out_capacity = errors_only ? change_count : event_count;
+    struct darwin_kevent *results = calloc((size_t)out_capacity + 1, sizeof(*results));
+    if (!converted || !results) {
+        free(converted), free(results);
+        errno = ENOMEM;
+        return -1;
+    }
+    for (int i = 0; i < change_count; i++) {
+        converted[i] = (struct darwin_kevent){
+            .ident = (uintptr_t)changes[i].ident, .filter = changes[i].filter, .flags = changes[i].flags,
+            .fflags = changes[i].fflags, .data = (intptr_t)changes[i].data, .udata = (void *)(uintptr_t)changes[i].udata,
+        };
+        if (errors_only)
+            converted[i].flags |= EV_RECEIPT_;
+    }
+    struct darwin_timespec immediately = { 0, 0 };
+    const struct darwin_timespec *wait = (flags & KEVENT_FLAG_IMMEDIATE) || errors_only ? &immediately : timeout;
+    int count = darwin_kevent(kq, converted, change_count, results, out_capacity, wait);
+    int written = 0;
+    for (int i = 0; i < count && written < event_count; i++) {
+        if (errors_only && results[i].data == 0)
+            continue;   // a change that succeeded
+        events[written++] = (struct darwin_kevent64){
+            .ident = results[i].ident, .filter = results[i].filter, .flags = results[i].flags,
+            .fflags = results[i].fflags, .data = results[i].data, .udata = (uint64_t)(uintptr_t)results[i].udata,
+        };
+    }
+    int saved = errno;
+    free(converted), free(results);
+    errno = saved;
+    return count < 0 ? -1 : written;
+}

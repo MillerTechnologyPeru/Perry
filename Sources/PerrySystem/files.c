@@ -1259,6 +1259,17 @@ int darwin_futimes(int fd, const struct darwin_file_timeval times[2]) {
     return futimes(fd, converted);
 }
 
+/// A file's access and modification times, or a symbolic link's own.
+int darwin_lutimes(const char *path, const struct darwin_file_timeval times[2]) DARWIN_SYMBOL(lutimes);
+int darwin_lutimes(const char *path, const struct darwin_file_timeval times[2]) {
+    if (!times) return lutimes(path, NULL);
+    struct timeval converted[2] = {
+        { .tv_sec = times[0].tv_sec, .tv_usec = times[0].tv_usec },
+        { .tv_sec = times[1].tv_sec, .tv_usec = times[1].tv_usec },
+    };
+    return lutimes(path, converted);
+}
+
 // Setting attributes by list: Finder info, flags and creation dates, which
 // Linux files don't keep. The file must exist; then nothing changes.
 int darwin_setattrlist(const char *path, void *list, void *buffer, size_t size, unsigned options) DARWIN_SYMBOL(setattrlist);
