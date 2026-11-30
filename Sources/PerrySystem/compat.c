@@ -768,6 +768,71 @@ int darwin_openpty(int *master, int *slave, char *name, const void *attributes, 
     return openpty(master, slave, name, NULL, size);
 }
 
+/// Darwin's termios: its flags and speeds are unsigned longs, its speeds the
+/// baud rates themselves (B9600 is 9600), after 20 control characters.
+struct darwin_termios {
+    unsigned long c_iflag, c_oflag, c_cflag, c_lflag;
+    unsigned char c_cc[20];
+    unsigned long c_ispeed, c_ospeed;
+};
+
+unsigned long darwin_cfgetispeed(const struct darwin_termios *t) DARWIN_SYMBOL(cfgetispeed);
+unsigned long darwin_cfgetispeed(const struct darwin_termios *t) { return t->c_ispeed; }
+unsigned long darwin_cfgetospeed(const struct darwin_termios *t) DARWIN_SYMBOL(cfgetospeed);
+unsigned long darwin_cfgetospeed(const struct darwin_termios *t) { return t->c_ospeed; }
+int darwin_cfsetispeed(struct darwin_termios *t, unsigned long speed) DARWIN_SYMBOL(cfsetispeed);
+int darwin_cfsetispeed(struct darwin_termios *t, unsigned long speed) { t->c_ispeed = speed; return 0; }
+int darwin_cfsetospeed(struct darwin_termios *t, unsigned long speed) DARWIN_SYMBOL(cfsetospeed);
+int darwin_cfsetospeed(struct darwin_termios *t, unsigned long speed) { t->c_ospeed = speed; return 0; }
+
+/// Raw mode, with Darwin's flags: no input processing, no output
+/// processing, no echo, canonical mode or signals, eight-bit characters,
+/// and reads that return each byte.
+void darwin_cfmakeraw(struct darwin_termios *t) DARWIN_SYMBOL(cfmakeraw);
+void darwin_cfmakeraw(struct darwin_termios *t) {
+    // IMAXBEL IXOFF INPCK BRKINT PARMRK ISTRIP INLCR IGNCR ICRNL IXON IGNPAR
+    t->c_iflag &= ~(0x2000UL | 0x400 | 0x10 | 0x2 | 0x8 | 0x20 | 0x40 | 0x80 | 0x100 | 0x200 | 0x4);
+    t->c_iflag |= 0x1;                                      // IGNBRK
+    t->c_oflag &= ~0x1UL;                                   // OPOST
+    // ECHO ECHOE ECHOK ECHONL ICANON ISIG IEXTEN NOFLSH TOSTOP PENDIN
+    t->c_lflag &= ~(0x8UL | 0x2 | 0x4 | 0x10 | 0x100 | 0x80 | 0x400 | 0x80000000UL | 0x400000 | 0x20000000);
+    t->c_cflag &= ~(0x300UL | 0x1000);                      // CSIZE PARENB
+    t->c_cflag |= 0x300 | 0x800;                            // CS8 CREAD
+    t->c_cc[16] = 1;                                        // VMIN
+    t->c_cc[17] = 0;                                        // VTIME
+}
+
+/// Discards a terminal's queued input or output: Darwin numbers the
+/// queues 1 (TCIFLUSH), 2 (TCOFLUSH) and 3 (TCIOFLUSH), Linux from 0.
+int darwin_tcflush(int fd, int queue) DARWIN_SYMBOL(tcflush);
+int darwin_tcflush(int fd, int queue) {
+    if (queue < 1 || queue > 3) {
+        errno = EINVAL;
+        return -1;
+    }
+    return tcflush(fd, queue - 1);
+}
+
+/// A terminal's name into the caller's buffer; the error is returned, in
+/// Darwin's numbers.
+int darwin_ttyname_r(int fd, char *buffer, size_t size) DARWIN_SYMBOL(ttyname_r);
+int darwin_ttyname_r(int fd, char *buffer, size_t size) {
+    return perry_darwin_errno_from_linux(ttyname_r(fd, buffer, size));
+}
+
+// MARK: - Groups
+
+/// The process's supplementary groups: Darwin's count is an int, glibc's a
+/// size_t, so a negative one is refused rather than widened.
+int darwin_setgroups(int count, const gid_t *groups) DARWIN_SYMBOL(setgroups);
+int darwin_setgroups(int count, const gid_t *groups) {
+    if (count < 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    return setgroups((size_t)count, groups);
+}
+
 // MARK: - Strings
 
 // dirname_r: the directory part of a path, as dirname gives it, into the
@@ -1771,6 +1836,27 @@ uint32_t darwin_notify_get_state(int token, uint64_t *state) {
 uint32_t darwin_notify_post(const char *name) DARWIN_SYMBOL(notify_post);
 uint32_t darwin_notify_post(const char *name) { (void)name; return 0; }
 
+/// A token whose notifications would be written to a descriptor: a pipe's
+/// read end, or with NOTIFY_REUSE (1) the descriptor given. None is posted,
+/// so it never becomes readable; the write end stays open, as an end of
+/// file would read as one.
+uint32_t darwin_notify_register_file_descriptor(const char *name, int *notify_fd, int flags, int *token)
+    DARWIN_SYMBOL(notify_register_file_descriptor);
+uint32_t darwin_notify_register_file_descriptor(const char *name, int *notify_fd, int flags, int *token) {
+    (void)name;
+    if (!notify_fd)
+        return 1; // NOTIFY_STATUS_INVALID_REQUEST
+    if (!(flags & 1)) {
+        int ends[2];
+        if (pipe2(ends, O_CLOEXEC) != 0)
+            return 1000000; // NOTIFY_STATUS_FAILED
+        *notify_fd = ends[0];
+    }
+    if (token)
+        *token = atomic_fetch_add(&notify_tokens, 1) + 1;
+    return 0;
+}
+
 // MARK: - Extended attributes
 
 // Darwin's take a position and options (XATTR_NOFOLLOW 1); Linux keeps an
@@ -2289,18 +2375,137 @@ int darwin_fnmatch(const char *pattern, const char *string, int flags) {
     if (flags & 2) linux_flags |= FNM_PATHNAME;
     return fnmatch(pattern, string, linux_flags);
 }
+#endif
 
-// launchd and its bootstrap namespace, which crash reporters ask for their
-// services: no service is ever registered here.
+// MARK: - Bootstrap
+
+// launchd's bootstrap namespace, without launchd: this process's own. A
+// service a program checks in (Chromium's rendezvous with its helpers) is a
+// port of this process's, which looking its name up here finds; another
+// process's services aren't found, nor are launchd's (crash reporters ask
+// for theirs).
 unsigned darwin_bootstrap_port DARWIN_SYMBOL(bootstrap_port) = 0;
+
+enum { BOOTSTRAP_NAME_IN_USE = 1101, BOOTSTRAP_UNKNOWN_SERVICE = 1102, BOOTSTRAP_MAX_SERVICES = 64 };
+
+int darwin_mach_port_allocate_for_bootstrap(unsigned task, int right, unsigned *name) __asm__("_mach_port_allocate");
+
+static pthread_mutex_t bootstrap_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct { char name[128]; unsigned port; } bootstrap_services[BOOTSTRAP_MAX_SERVICES];
+static int bootstrap_service_count;
+
+/// A service's port by name, or 0; with the lock held.
+static unsigned bootstrap_find(const char *name) {
+    for (int i = 0; i < bootstrap_service_count; i++)
+        if (strcmp(bootstrap_services[i].name, name) == 0)
+            return bootstrap_services[i].port;
+    return 0;
+}
 
 int darwin_bootstrap_look_up(unsigned port, const char *name, unsigned *service) DARWIN_SYMBOL(bootstrap_look_up);
 int darwin_bootstrap_look_up(unsigned port, const char *name, unsigned *service) {
-    (void)port; (void)name;
-    if (service) *service = 0;
-    return 1102; // BOOTSTRAP_UNKNOWN_SERVICE
+    (void)port;
+    pthread_mutex_lock(&bootstrap_lock);
+    unsigned found = name ? bootstrap_find(name) : 0;
+    pthread_mutex_unlock(&bootstrap_lock);
+    if (service) *service = found;
+    return found ? 0 : BOOTSTRAP_UNKNOWN_SERVICE;
 }
 
+/// Checks a service in: a new port, with its receive right, under the
+/// name, which another check-in of it is refused.
+int darwin_bootstrap_check_in(unsigned port, const char *name, unsigned *service) DARWIN_SYMBOL(bootstrap_check_in);
+int darwin_bootstrap_check_in(unsigned port, const char *name, unsigned *service) {
+    (void)port;
+    if (!name || strlen(name) >= sizeof(bootstrap_services[0].name))
+        return BOOTSTRAP_UNKNOWN_SERVICE;
+    pthread_mutex_lock(&bootstrap_lock);
+    int result = 0;
+    unsigned made = 0;
+    if (bootstrap_find(name))
+        result = BOOTSTRAP_NAME_IN_USE;
+    else if (bootstrap_service_count == BOOTSTRAP_MAX_SERVICES)
+        result = 9; // KERN_NO_SPACE
+    else if ((result = darwin_mach_port_allocate_for_bootstrap(0, 1, &made)) == 0) {  // MACH_PORT_RIGHT_RECEIVE
+        snprintf(bootstrap_services[bootstrap_service_count].name, sizeof(bootstrap_services[0].name), "%s", name);
+        bootstrap_services[bootstrap_service_count++].port = made;
+    }
+    pthread_mutex_unlock(&bootstrap_lock);
+    if (service) *service = result == 0 ? made : 0;
+    return result;
+}
+
+/// A bootstrap or Mach error's message, as launchd's library words them.
+const char *darwin_bootstrap_strerror(int error) DARWIN_SYMBOL(bootstrap_strerror);
+const char *darwin_bootstrap_strerror(int error) {
+    switch (error) {
+    case 0: return "Success";
+    case 1100: return "Permission denied";
+    case 1101: return "Service name already exists";
+    case 1102: return "Unknown service name";
+    case 1103: return "Service not active";
+    case 1104: return "Bad service type";
+    case 1105: return "Service is not privileged";
+    case 1106: return "No memory";
+    case 1107: return "Out of resources";
+    default: return "(os/kern) unknown error code";
+    }
+}
+
+// MARK: - Fileports
+
+// A descriptor as a port, to send in a message: here a port of this
+// process's, standing for a duplicate of the descriptor, which a descriptor
+// made from it duplicates again. Ports aren't sent to other processes here,
+// so neither are descriptors.
+enum { FILEPORTS_MAX = 256 };
+static struct { unsigned port; int fd; } fileports[FILEPORTS_MAX];
+static pthread_mutex_t fileports_lock = PTHREAD_MUTEX_INITIALIZER;
+
+int darwin_fileport_makeport(int fd, unsigned *port) DARWIN_SYMBOL(fileport_makeport);
+int darwin_fileport_makeport(int fd, unsigned *port) {
+    int copy = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+    if (copy < 0)
+        return -1;
+    unsigned made = 0;
+    if (darwin_mach_port_allocate_for_bootstrap(0, 1, &made) != 0) {
+        close(copy);
+        errno = ENOMEM;
+        return -1;
+    }
+    pthread_mutex_lock(&fileports_lock);
+    int slot = -1;
+    for (int i = 0; i < FILEPORTS_MAX && slot < 0; i++)
+        if (!fileports[i].port)
+            slot = i;
+    if (slot >= 0)
+        fileports[slot].port = made, fileports[slot].fd = copy;
+    pthread_mutex_unlock(&fileports_lock);
+    if (slot < 0) {
+        close(copy);
+        errno = EMFILE;
+        return -1;
+    }
+    *port = made;
+    return 0;
+}
+
+int darwin_fileport_makefd(unsigned port) DARWIN_SYMBOL(fileport_makefd);
+int darwin_fileport_makefd(unsigned port) {
+    int fd = -1;
+    pthread_mutex_lock(&fileports_lock);
+    for (int i = 0; i < FILEPORTS_MAX; i++)
+        if (port && fileports[i].port == port)
+            fd = fileports[i].fd;
+    pthread_mutex_unlock(&fileports_lock);
+    if (fd < 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    return fcntl(fd, F_DUPFD_CLOEXEC, 0);
+}
+
+#if defined(__i386__)
 void *darwin_launch_data_alloc(int type) DARWIN_SYMBOL(launch_data_alloc);
 void *darwin_launch_data_alloc(int type) { (void)type; return NULL; }
 void *darwin_launch_data_new_string(const char *value) DARWIN_SYMBOL(launch_data_new_string);
@@ -2312,6 +2517,17 @@ void darwin_launch_data_free(void *data) { (void)data; }
 void *darwin_launch_msg(void *message) DARWIN_SYMBOL(launch_msg);
 void *darwin_launch_msg(void *message) { (void)message; return NULL; }
 #endif
+
+// MARK: - Sandbox
+
+/// Whether the sandbox would refuse a process an operation (or, with none
+/// named, whether the process is sandboxed): no process is here. The
+/// arguments after the filter type are the filter's, unread.
+int darwin_sandbox_check(int pid, const char *operation, int type, ...) DARWIN_SYMBOL(sandbox_check);
+int darwin_sandbox_check(int pid, const char *operation, int type, ...) {
+    (void)pid, (void)operation, (void)type;
+    return 0;
+}
 
 // MARK: - Sandbox extensions
 
