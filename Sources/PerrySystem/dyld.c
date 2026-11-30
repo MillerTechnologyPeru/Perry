@@ -85,6 +85,14 @@ const char *darwin_dyld_get_image_name(uint32_t index) {
     return path;
 }
 
+/// Every symbol of the image holding `address`, bound now: images are bound
+/// whole when they are mapped. Unity's player calls it at startup.
+bool darwin_dyld_bind_fully_image_containing_address(const void *address) DARWIN_SYMBOL(_dyld_bind_fully_image_containing_address);
+bool darwin_dyld_bind_fully_image_containing_address(const void *address) {
+    (void)address;
+    return true;
+}
+
 void darwin_dyld_register_func_for_add_image(image_callback callback) DARWIN_SYMBOL(_dyld_register_func_for_add_image);
 void darwin_dyld_register_func_for_add_image(image_callback callback) {
     pthread_mutex_lock(&lock);
