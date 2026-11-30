@@ -31,6 +31,7 @@
 #if defined(__powerpc__) && !defined(__powerpc64__)
 
 #include "image.h"
+#include "perry_cache.h"
 #include "log.h"
 
 #include <dlfcn.h>
@@ -509,7 +510,7 @@ void *perry_ppc_darwin_entry(void *function, const char *types) {
     code[n++] = 0x618c0000u | (trampoline & 0xffff);    // ori r12, r12, trampoline@l
     code[n++] = 0x7d8903a6u;                            // mtctr r12
     code[n++] = 0x4e800420u;                            // bctr
-    __builtin___clear_cache((char *)code, (char *)(code + n));
+    perry_clear_cache(code, code + n);
     perry_trace(PERRY_TRACE_BIND, "ABI stub %p for %p (%s)", (void *)code, function, types);
     return code;
 }
@@ -560,7 +561,7 @@ void *perry_ppc_callable_stub(void *function) {
         code[3] = 0x618c0000u | (through & 0xffff);     // ori r12, r12, perry_ppc_darwin_from_linux@l
         code[4] = 0x7d8903a6u;                          // mtctr r12
         code[5] = 0x4e800420u;                          // bctr
-        __builtin___clear_cache((char *)code, (char *)(code + 6));
+        perry_clear_cache(code, code + 6);
         callables[slot].function = function;
         callables[slot].stub = code;
         callables_count++;
