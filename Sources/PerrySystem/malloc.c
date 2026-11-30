@@ -339,6 +339,20 @@ darwin_malloc_zone *darwin_malloc_default_zone(void) { return &default_zone; }
 darwin_malloc_zone *darwin_malloc_default_purgeable_zone(void) DARWIN_SYMBOL(malloc_default_purgeable_zone);
 darwin_malloc_zone *darwin_malloc_default_purgeable_zone(void) { return &default_zone; }
 
+/// A task's zones, as addresses: this process's, whose one zone is the
+/// default (the purgeable zone is it too). The reader, for another task's
+/// memory, isn't needed.
+int darwin_malloc_get_all_zones(unsigned task, void *reader, uintptr_t **addresses, unsigned *count)
+    DARWIN_SYMBOL(malloc_get_all_zones);
+int darwin_malloc_get_all_zones(unsigned task, void *reader, uintptr_t **addresses, unsigned *count) {
+    (void)task, (void)reader;
+    static uintptr_t zones[1];
+    zones[0] = (uintptr_t)&default_zone;
+    if (addresses) *addresses = zones;
+    if (count) *count = 1;
+    return 0;
+}
+
 darwin_malloc_zone *darwin_malloc_create_zone(size_t start_size, unsigned flags) DARWIN_SYMBOL(malloc_create_zone);
 darwin_malloc_zone *darwin_malloc_create_zone(size_t start_size, unsigned flags) {
     (void)start_size; (void)flags;
