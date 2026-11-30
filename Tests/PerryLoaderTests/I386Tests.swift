@@ -45,7 +45,7 @@ struct I386Tests {
         ])
     }
 
-    @Test("The old Objective-C ABI: classes by name, fixed ivars, calling conventions and setjmp exceptions",
+    @Test("The old Objective-C ABI: classes by name, fixed ivars, calling conventions, setjmp exceptions and posing",
           .enabled(if: FileManager.default.fileExists(atPath: I386.fixture("legacy_runtime").path)))
     func legacyRuntime() throws {
         let result = try run(I386.perry32, [I386.fixture("legacy_runtime").path], environment: I386.environment)
@@ -65,6 +65,7 @@ struct I386Tests {
             "protocol 1 0",
             "nil 0 0.0 0",
             "caught 110 12 1010",
+            "pose 6 6 15 116 16 4",
         ])
     }
 
