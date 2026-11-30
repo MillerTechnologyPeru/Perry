@@ -197,3 +197,76 @@ VM logs are `~/hardwarekit-phase1/dispatch-provider-build.log`,
 `metal-provider-build.log`, `swiftui-metal-smoke.log`, and
 `swiftui-metal-report.log`. Next work starts with the missing OSLog class and
 the remaining framework imports; SwiftUI Text construction is not yet passing.
+
+## Current master rerun and OSLog
+
+On 2026-11-30 every Perry product was built from master in the `perry-dev`
+image (Docker on Apple silicon, Debian 13 ARM64, Swift 6.4) instead of the
+VM's mixed provider set. The Darwin Swift runtime is CI's `perry-swift-runtime`
+artifact, with the Darwin `libc++.1.dylib` from `Scripts/build-libcxx.sh`
+added; both are on `PERRY_LIBRARY_PATH`. The HardwareKit tests ran on the VM.
+
+| Check | Result |
+| --- | --- |
+| HardwareKit tests on macOS | 47 + 3 passed |
+| HardwareKit Linux tests, private D-Bus and real logind (VM) | 46 + 4 passed |
+| Strict Darwin IOKit ABI fixture | Passed: quiet registry, root child, UUID, model, en0 MAC, power snapshot, assertion |
+| Same fixture natively on macOS | Passed |
+| AppKit initialization and IOKit identity lookup | Passed |
+| `ulock` and `libcxx_compat` probes | Passed |
+| OSLog store fixture (`Journal`) | Output matches macOS's |
+| SwiftUI Text construction | Blocked at `_OBJC_CLASS_$_NSAdaptiveImageGlyph` (UIKit); 65 unresolved import entries, down from 138 |
+| Electron startup (OpenMTP ARM64) | Past `_freopen`; blocked at `_vm_page_shift` (libSystem); 702 unresolved import entries, down from 1,210 |
+| `system_profiler` | Blocked at `_OBJC_CLASS_$_SPDocument` (private SPSupport framework) |
+
+Changes made for this run:
+
+- **OSLog.framework provider (`PerryOSLog`).** `OSLogStore` with the current
+  process scope enumerates what the process logged through `os_log` and
+  `Logger`, in order, from a position and through a predicate, as
+  `OSLogEntryLog` with level, subsystem, category, format string and message
+  components. libdispatch's provider keeps the latest 10,000 messages it
+  writes and exports `perry_os_log_records` and `perry_os_log_record` for it.
+  The system scope, the local store and `.logarchive` URLs fail with
+  `NSFeatureUnsupportedError`; data arguments (`%P`) are not decoded; the
+  sender is the process, since the logging image isn't recorded. On macOS the
+  reverse option did not reverse the current process's entries, so the
+  fixture leaves it out; here it reverses, as the header documents.
+- **IOKit.** `IORegistryEntrySearchCFProperty` searches parents
+  (`kIORegistryIterateParents`) or descendants (`kIORegistryIterateRecursively`)
+  as Darwin does, instead of falling back to the platform device: on Darwin a
+  network interface's `IOMACAddress` is its controller's, and the fixture now
+  reads it that way, so it also passes natively. Added `IORegistryEntryGetChildEntry`,
+  `IOKitWaitQuiet` (the registry is never busy) and `IOServiceAuthorize`
+  (unsupported, as there are no user clients). Electron imports 77 IOKit
+  symbols; all now bind except four SystemConfiguration functions its
+  binary attributes to IOKit.
+- **HardwareKit network ports.** Only Ethernet-like interfaces become
+  `IOEthernetInterface`/`IO80211Interface` (not `bonding_masters` or GRE, SIT
+  and ERSPAN tunnels), numbered hardware first, then virtual interfaces with
+  an address, then zero-address ones. In a container `en0` had been the
+  `erspan0` fallback tunnel, with no MAC.
+
+What remains for the startup milestone is general framework coverage, not
+IOKit: SwiftUI's 65 entries are UIKit classes and private SwiftUI SPI
+(`_UIUpdateSequence*`, `_UIHitTestContext`, `CATransactionCompletionItem`),
+Foundation's `Date.ComponentsFormatStyle`, CoreLocation's `CLMonitor` family,
+five CoreGraphics and five CoreFoundation date-format functions, CoreServices'
+`LSApplicationWorkspace`, CoreText's adaptive image glyphs and two
+Accessibility classes. Electron's 702 are led by AppKit (100),
+ApplicationServices (70), CUPS (60), Security (54), CoreText (54), libSystem
+(50), CoreGraphics (47) and IOSurface (37). Battery, UPS and thermal mappings
+still have fixture coverage only; neither the VM nor the container exposes
+them.
+
+Reproduce with the image Perry's CI uses:
+
+```sh
+docker run --rm -v "$PWD:/perry" perry-dev swift build --scratch-path .build/linux
+gh run download <run> -n perry-swift-runtime   # unpack into .build/
+sh Scripts/build-iokit-fixtures.sh
+docker run --rm -v "$PWD:/perry" -w /perry \
+    -e PERRY_LIBRARY_PATH=/perry/.build/linux/debug:/perry/.build/perry-swift-runtime \
+    -e PERRY_SWIFT_RUNTIME=/perry/.build/perry-swift-runtime \
+    perry-dev .build/linux/debug/perry --strict .build/iokit-fixtures/iokit_phase1
+```
