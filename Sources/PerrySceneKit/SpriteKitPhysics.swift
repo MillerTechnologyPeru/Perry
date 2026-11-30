@@ -2,20 +2,16 @@ import CPerryGeometry
 import Glibc
 import PerryObjCInterop
 
-// SpriteKit's physics, simply. A body is a circle, a box that stays upright
-// (a rectangle, a polygon's or a texture's bounds) or a run of edges; each
-// frame the dynamic ones fall, move by their velocities, and are pushed out
-// of whatever their collision masks say they hit, bouncing by their
-// restitution and slowed along the surface by their friction. Two bodies
-// that touch, one of them dynamic, with a contact test mask that takes the
-// other's category, are a contact: the world's delegate hears it begin and
-// end. Speeds are points a second; a body's mass is its area over 150
-// points squared, as SpriteKit's metre is 150 points, so an impulse changes
-// the speed by itself over the mass.
+// SpriteKit's physics: bodies, contacts, joints and the world, as SpriteKit's
+// API has them, simulated by Box2D (SpriteKitBox2D.swift). A body is a circle,
+// a rectangle, a convex polygon or a run of edges. Lengths are points and
+// speeds points a second; SpriteKit's metre is 150 points, so a body's mass is
+// its density times its area in square metres, forces are newtons and
+// impulses newton-seconds. Two bodies that touch, with a contact test mask
+// that takes the other's category, are a contact: the world's delegate hears
+// it begin and end.
 //
-// Not done: turning by collisions (a body spins only as it is told to),
-// boxes turned with their nodes, joints (kept, not held), fields, and
-// sleeping.
+// Not done: fields.
 
 final class SKPhysicsBodyState: ObjectState {
     enum Shape {
@@ -28,7 +24,7 @@ final class SKPhysicsBodyState: ObjectState {
     var shape = Shape.circle(radius: 0, center: CGPoint(x: 0, y: 0))
     var dynamic = true, affectedByGravity = true, allowsRotation = true, pinned = false, precise = false
     var velocity = CGPoint(x: 0, y: 0), force = CGPoint(x: 0, y: 0)
-    var angularVelocity: CGFloat = 0
+    var angularVelocity: CGFloat = 0, torque: CGFloat = 0
     var mass: CGFloat = 1, friction: CGFloat = 0.2, restitution: CGFloat = 0.2, linearDamping: CGFloat = 0.1, angularDamping: CGFloat = 0.1
     var categoryBitMask: UInt32 = 0xFFFF_FFFF, collisionBitMask: UInt32 = 0xFFFF_FFFF, contactTestBitMask: UInt32 = 0, fieldBitMask: UInt32 = 0xFFFF_FFFF
     /// Whether it has come to rest, or been told it has.
@@ -202,20 +198,31 @@ open class SKPhysicsBody: NSObject {
         })
     }
 
+    /// Newton-seconds: the body's speed changes by the impulse over its mass, in metres of 150 points.
     @ObjCMethod("applyImpulse:")
     func applyImpulse(_ impulse: CGPoint) {
-        body.velocity = CGPoint(x: body.velocity.x + impulse.x / body.mass, y: body.velocity.y + impulse.y / body.mass)
+        if SKBox2D.apply(self, impulse: impulse, at: nil) { return }
+        body.velocity = CGPoint(x: body.velocity.x + impulse.x / body.mass * 150, y: body.velocity.y + impulse.y / body.mass * 150)
     }
-    @ObjCMethod("applyImpulse:atPoint:") func applyImpulse(_ impulse: CGPoint, at point: CGPoint) { applyImpulse(impulse) }
+    @ObjCMethod("applyImpulse:atPoint:") func applyImpulse(_ impulse: CGPoint, at point: CGPoint) {
+        if SKBox2D.apply(self, impulse: impulse, at: point) { return }
+        applyImpulse(impulse)
+    }
+    /// Newtons, through the next step.
     @ObjCMethod("applyForce:") func applyForce(_ force: CGPoint) { body.force = CGPoint(x: body.force.x + force.x, y: body.force.y + force.y) }
-    @ObjCMethod("applyForce:atPoint:") func applyForce(_ force: CGPoint, at point: CGPoint) { applyForce(force) }
-    /// A turn's impulse, over the body's mass and what its area spreads it by.
+    @ObjCMethod("applyForce:atPoint:") func applyForce(_ force: CGPoint, at point: CGPoint) {
+        if SKBox2D.apply(self, force: force, at: point) { return }
+        applyForce(force)
+    }
     @ObjCMethod("applyAngularImpulse:")
     func applyAngularImpulse(_ impulse: CGFloat) {
-        let moment = max(body.mass * body.area / 22500 / 2, 0.000001)
+        if SKBox2D.apply(self, angularImpulse: impulse) { return }
+        // A disc's moment of inertia, of the body's mass and area, before Box2D has the body.
+        let moment = max(body.mass * body.area / 22500 / (2 * .pi), 0.000001)
         body.angularVelocity += impulse / moment
     }
-    @ObjCMethod("applyTorque:") func applyTorque(_ torque: CGFloat) { applyAngularImpulse(torque / 60) }
+    /// Newton-metres, through the next step.
+    @ObjCMethod("applyTorque:") func applyTorque(_ torque: CGFloat) { body.torque += torque }
 }
 
 // MARK: - Contacts and joints
@@ -245,11 +252,22 @@ open class SKPhysicsContact: NSObject {
 }
 
 final class SKPhysicsJointState: ObjectState {
+    enum Kind { case pin, fixed, sliding, spring, limit }
+    var kind = Kind.pin
     var a: SKPhysicsBody?, b: SKPhysicsBody?
-    var anchor = CGPoint(x: 0, y: 0)
-    /// A pin's: whether its angle is limited, and to what, and the torque that resists its turning.
+    /// Where it joins them, in the scene: a spring's and a limit's at each end.
+    var anchor = CGPoint(x: 0, y: 0), anchorB = CGPoint(x: 0, y: 0)
+    /// A pin's: whether its angle is limited, and to what, the torque that resists its turning and the speed it
+    /// turns at.
     var limits = false
-    var lowerAngle: CGFloat = 0, upperAngle: CGFloat = 0, frictionTorque: CGFloat = 0
+    var lowerAngle: CGFloat = 0, upperAngle: CGFloat = 0, frictionTorque: CGFloat = 0, rotationSpeed: CGFloat = 0
+    /// A sliding joint's: the way it slides, and how far either way when limited.
+    var axis = CGPoint(x: 1, y: 0)
+    var lowerDistance: CGFloat = 0, upperDistance: CGFloat = 0
+    /// A spring's: its damping and frequency.
+    var damping: CGFloat = 0, frequency: CGFloat = 0
+    /// A limit's: how far apart its ends may be.
+    var maxLength: CGFloat = 0
 }
 
 /// Joints are kept, and hold nothing.
@@ -270,14 +288,93 @@ open class SKPhysicsJoint: NSObject {
     @ObjCMethod("setBodyB:") func setBodyB(_ body: SKPhysicsBody?) { joint.b = body }
 }
 
+extension SKPhysicsJoint {
+    static func make(_ cls: ObjCClass, _ kind: SKPhysicsJointState.Kind, _ a: SKPhysicsBody?, _ b: SKPhysicsBody?, _ anchor: CGPoint,
+                     _ anchorB: CGPoint? = nil) -> SKPhysicsJoint {
+        let made = cls.object.allocated().unsafeCast(to: SKPhysicsJoint.self)
+        let state = made.joint
+        (state.kind, state.a, state.b, state.anchor, state.anchorB) = (kind, a, b, anchor, anchorB ?? anchor)
+        return made
+    }
+
+    /// What the joint pulls its second body by, and turns it by, in its last step.
+    @ObjCMethod("reactionForce") func reactionForce() -> CGPoint { SKBox2D.reaction(of: self).force }
+    @ObjCMethod("reactionTorque") func reactionTorque() -> CGFloat { SKBox2D.reaction(of: self).torque }
+}
+
+/// Two bodies turning about a point of both.
 @ObjCClass("SKPhysicsJointPin")
 open class SKPhysicsJointPin: SKPhysicsJoint {
     @ObjCClassMethod("jointWithBodyA:bodyB:anchor:")
-    static func joint(_ cls: ObjCClass, bodyA: SKPhysicsBody?, bodyB: SKPhysicsBody?, anchor: CGPoint) -> SKPhysicsJointPin {
-        let made = cls.object.allocated().unsafeCast(to: SKPhysicsJointPin.self)
-        (made.joint.a, made.joint.b, made.joint.anchor) = (bodyA, bodyB, anchor)
+    static func joint(_ cls: ObjCClass, bodyA: SKPhysicsBody?, bodyB: SKPhysicsBody?, anchor: CGPoint) -> SKPhysicsJoint {
+        make(cls, .pin, bodyA, bodyB, anchor)
+    }
+
+    @ObjCMethod("shouldEnableLimits") func shouldEnableLimits() -> Bool { joint.limits }
+    @ObjCMethod("setShouldEnableLimits:") func setShouldEnableLimits(_ enable: Bool) { joint.limits = enable }
+    @ObjCMethod("lowerAngleLimit") func lowerAngleLimit() -> CGFloat { joint.lowerAngle }
+    @ObjCMethod("setLowerAngleLimit:") func setLowerAngleLimit(_ angle: CGFloat) { joint.lowerAngle = angle }
+    @ObjCMethod("upperAngleLimit") func upperAngleLimit() -> CGFloat { joint.upperAngle }
+    @ObjCMethod("setUpperAngleLimit:") func setUpperAngleLimit(_ angle: CGFloat) { joint.upperAngle = angle }
+    @ObjCMethod("frictionTorque") func frictionTorque() -> CGFloat { joint.frictionTorque }
+    @ObjCMethod("setFrictionTorque:") func setFrictionTorque(_ torque: CGFloat) { joint.frictionTorque = torque }
+    @ObjCMethod("rotationSpeed") func rotationSpeed() -> CGFloat { joint.rotationSpeed }
+    @ObjCMethod("setRotationSpeed:") func setRotationSpeed(_ speed: CGFloat) { joint.rotationSpeed = speed }
+}
+
+/// Two bodies held as they are.
+@ObjCClass("SKPhysicsJointFixed")
+open class SKPhysicsJointFixed: SKPhysicsJoint {
+    @ObjCClassMethod("jointWithBodyA:bodyB:anchor:")
+    static func joint(_ cls: ObjCClass, bodyA: SKPhysicsBody?, bodyB: SKPhysicsBody?, anchor: CGPoint) -> SKPhysicsJoint {
+        make(cls, .fixed, bodyA, bodyB, anchor)
+    }
+}
+
+/// Two bodies that slide along a line, and do not turn.
+@ObjCClass("SKPhysicsJointSliding")
+open class SKPhysicsJointSliding: SKPhysicsJoint {
+    @ObjCClassMethod("jointWithBodyA:bodyB:anchor:axis:")
+    static func joint(_ cls: ObjCClass, bodyA: SKPhysicsBody?, bodyB: SKPhysicsBody?, anchor: CGPoint, axis: CGPoint) -> SKPhysicsJoint {
+        let made = make(cls, .sliding, bodyA, bodyB, anchor)
+        made.joint.axis = axis
         return made
     }
+
+    @ObjCMethod("shouldEnableLimits") func shouldEnableLimits() -> Bool { joint.limits }
+    @ObjCMethod("setShouldEnableLimits:") func setShouldEnableLimits(_ enable: Bool) { joint.limits = enable }
+    @ObjCMethod("lowerDistanceLimit") func lowerDistanceLimit() -> CGFloat { joint.lowerDistance }
+    @ObjCMethod("setLowerDistanceLimit:") func setLowerDistanceLimit(_ distance: CGFloat) { joint.lowerDistance = distance }
+    @ObjCMethod("upperDistanceLimit") func upperDistanceLimit() -> CGFloat { joint.upperDistance }
+    @ObjCMethod("setUpperDistanceLimit:") func setUpperDistanceLimit(_ distance: CGFloat) { joint.upperDistance = distance }
+}
+
+/// Two bodies a spring holds apart at the distance their anchors were.
+@ObjCClass("SKPhysicsJointSpring")
+open class SKPhysicsJointSpring: SKPhysicsJoint {
+    @ObjCClassMethod("jointWithBodyA:bodyB:anchorA:anchorB:")
+    static func joint(_ cls: ObjCClass, bodyA: SKPhysicsBody?, bodyB: SKPhysicsBody?, anchorA: CGPoint, anchorB: CGPoint) -> SKPhysicsJoint {
+        make(cls, .spring, bodyA, bodyB, anchorA, anchorB)
+    }
+
+    @ObjCMethod("damping") func damping() -> CGFloat { joint.damping }
+    @ObjCMethod("setDamping:") func setDamping(_ damping: CGFloat) { joint.damping = damping }
+    @ObjCMethod("frequency") func frequency() -> CGFloat { joint.frequency }
+    @ObjCMethod("setFrequency:") func setFrequency(_ frequency: CGFloat) { joint.frequency = frequency }
+}
+
+/// Two bodies no further apart than a rope between their anchors lets them be.
+@ObjCClass("SKPhysicsJointLimit")
+open class SKPhysicsJointLimit: SKPhysicsJoint {
+    @ObjCClassMethod("jointWithBodyA:bodyB:anchorA:anchorB:")
+    static func joint(_ cls: ObjCClass, bodyA: SKPhysicsBody?, bodyB: SKPhysicsBody?, anchorA: CGPoint, anchorB: CGPoint) -> SKPhysicsJoint {
+        let made = make(cls, .limit, bodyA, bodyB, anchorA, anchorB)
+        made.joint.maxLength = ((anchorB.x - anchorA.x) * (anchorB.x - anchorA.x) + (anchorB.y - anchorA.y) * (anchorB.y - anchorA.y)).squareRoot()
+        return made
+    }
+
+    @ObjCMethod("maxLength") func maxLength() -> CGFloat { joint.maxLength }
+    @ObjCMethod("setMaxLength:") func setMaxLength(_ length: CGFloat) { joint.maxLength = length }
 }
 
 // MARK: - The world
@@ -290,6 +387,8 @@ final class SKPhysicsWorldState: ObjectState {
     var joints: [NSObject] = []
     /// The pairs of bodies touching, by the two bodies' addresses.
     var touching: [String: (a: SKPhysicsBody, b: SKPhysicsBody)] = [:]
+    /// Box2D's world, made at the first step (SpriteKitBox2D.swift).
+    var box2D: SKBox2DWorld?
 }
 
 @ObjCClass("SKPhysicsWorld")
@@ -335,234 +434,4 @@ open class SKPhysicsWorld: NSObject {
 extension NSObject {
     @ObjCMethod("didBeginContact:") func skSendDidBeginContact(_ contact: SKPhysicsContact)
     @ObjCMethod("didEndContact:") func skSendDidEndContact(_ contact: SKPhysicsContact)
-}
-
-enum SKPhysics {
-    typealias V = CGPoint
-
-    /// A body where it is in its scene.
-    private struct Placed {
-        enum Form {
-            case circle(center: V, radius: CGFloat)
-            case box(center: V, half: V)
-            case edges([(V, V)])
-        }
-        var object: SKPhysicsBody
-        var state: SKPhysicsBodyState
-        var node: SKNode
-        var form: Form
-        var bounds: CGRect
-
-        /// How far the body reaches from its centre along a direction, for a circle or a box.
-        func reach(_ n: V) -> CGFloat {
-            switch form {
-            case .circle(_, let radius): return radius
-            case .box(_, let half): return half.x * abs(n.x) + half.y * abs(n.y)
-            case .edges: return 0
-            }
-        }
-
-        var center: V {
-            switch form {
-            case .circle(let center, _), .box(let center, _): return center
-            case .edges: return V(x: bounds.midX, y: bounds.midY)
-            }
-        }
-    }
-
-    private static func place(_ object: SKPhysicsBody, on node: SKNode) -> Placed {
-        let state = object.body
-        let matrix = node.toScene()
-        let form: Placed.Form
-        var bounds: CGRect
-        switch state.shape {
-        case .circle(let radius, let center):
-            let c = matrix.apply(center), r = radius * (matrix.a * matrix.a + matrix.b * matrix.b).squareRoot()
-            form = .circle(center: c, radius: r)
-            bounds = CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)
-        case .box(let size, let center):
-            let corners = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)].map { matrix.apply(V(x: center.x + CGFloat($0.0) * size.width, y: center.y + CGFloat($0.1) * size.height)) }
-            let xs = corners.map(\.x), ys = corners.map(\.y)
-            bounds = CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
-            form = .box(center: V(x: bounds.midX, y: bounds.midY), half: V(x: bounds.width / 2, y: bounds.height / 2))
-        case .polygon(let points):
-            let corners = points.map { matrix.apply($0) }
-            let xs = corners.map(\.x), ys = corners.map(\.y)
-            bounds = corners.isEmpty ? .zero : CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
-            form = .box(center: V(x: bounds.midX, y: bounds.midY), half: V(x: bounds.width / 2, y: bounds.height / 2))
-        case .edges(let segments):
-            let placed = segments.map { (matrix.apply($0.0), matrix.apply($0.1)) }
-            let xs = placed.flatMap { [$0.0.x, $0.1.x] }, ys = placed.flatMap { [$0.0.y, $0.1.y] }
-            bounds = xs.isEmpty ? .zero : CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
-            form = .edges(placed)
-        }
-        return Placed(object: object, state: state, node: node, form: form, bounds: bounds)
-    }
-
-    private static func collect(_ node: SKNode, into list: inout [Placed]) {
-        if let body = node.node.physicsBody { list.append(place(body, on: node)) }
-        for child in node.node.children { collect(child.unsafeCast(to: SKNode.self), into: &list) }
-    }
-
-    /// Where `a` (a circle or a box) is into `b`: the way out of it for `a`, how deep, and where they touch.
-    private static func hit(_ a: Placed, _ b: Placed) -> (normal: V, depth: CGFloat, point: V)? {
-        let slack: CGFloat = 0.5
-        guard a.bounds.maxX + slack >= b.bounds.minX, a.bounds.minX - slack <= b.bounds.maxX,
-              a.bounds.maxY + slack >= b.bounds.minY, a.bounds.minY - slack <= b.bounds.maxY else { return nil }
-        let ca = a.center
-        switch (a.form, b.form) {
-        case (.edges, _): return nil
-        case (_, .edges(let segments)):
-            var best: (normal: V, depth: CGFloat, point: V)?
-            for (p, q) in segments {
-                let d = V(x: q.x - p.x, y: q.y - p.y), length2 = d.x * d.x + d.y * d.y
-                let t = length2 > 0 ? min(max(((ca.x - p.x) * d.x + (ca.y - p.y) * d.y) / length2, 0), 1) : 0
-                let closest = V(x: p.x + d.x * t, y: p.y + d.y * t)
-                var n = V(x: ca.x - closest.x, y: ca.y - closest.y)
-                let distance = (n.x * n.x + n.y * n.y).squareRoot()
-                n = distance > 0.0001 ? V(x: n.x / distance, y: n.y / distance) : V(x: 0, y: 1)
-                let depth = a.reach(n) - distance
-                if depth > -slack, depth > (best?.depth ?? -.infinity) { best = (n, depth, closest) }
-            }
-            return best
-        case (.circle(_, let ra), .circle(let cb, let rb)):
-            var n = V(x: ca.x - cb.x, y: ca.y - cb.y)
-            let distance = (n.x * n.x + n.y * n.y).squareRoot()
-            n = distance > 0.0001 ? V(x: n.x / distance, y: n.y / distance) : V(x: 0, y: 1)
-            let depth = ra + rb - distance
-            return depth > -slack ? (n, depth, V(x: cb.x + n.x * rb, y: cb.y + n.y * rb)) : nil
-        case (.circle(_, let radius), .box(let cb, let half)):
-            let closest = V(x: min(max(ca.x, cb.x - half.x), cb.x + half.x), y: min(max(ca.y, cb.y - half.y), cb.y + half.y))
-            var n = V(x: ca.x - closest.x, y: ca.y - closest.y)
-            let distance = (n.x * n.x + n.y * n.y).squareRoot()
-            if distance > 0.0001 {
-                n = V(x: n.x / distance, y: n.y / distance)
-                let depth = radius - distance
-                return depth > -slack ? (n, depth, closest) : nil
-            }
-            // The centre is inside the box: out by the nearest side.
-            let dx = half.x - abs(ca.x - cb.x), dy = half.y - abs(ca.y - cb.y)
-            return dx < dy ? (V(x: ca.x < cb.x ? -1 : 1, y: 0), dx + radius, ca) : (V(x: 0, y: ca.y < cb.y ? -1 : 1), dy + radius, ca)
-        case (.box, .circle):
-            guard let other = hit(b, a) else { return nil }
-            return (V(x: -other.normal.x, y: -other.normal.y), other.depth, other.point)
-        case (.box(_, let ha), .box(let cb, let hb)):
-            let dx = ha.x + hb.x - abs(ca.x - cb.x), dy = ha.y + hb.y - abs(ca.y - cb.y)
-            guard dx > -slack, dy > -slack else { return nil }
-            let point = V(x: (max(ca.x - ha.x, cb.x - hb.x) + min(ca.x + ha.x, cb.x + hb.x)) / 2, y: (max(ca.y - ha.y, cb.y - hb.y) + min(ca.y + ha.y, cb.y + hb.y)) / 2)
-            return dx < dy ? (V(x: ca.x < cb.x ? -1 : 1, y: 0), dx, point) : (V(x: 0, y: ca.y < cb.y ? -1 : 1), dy, point)
-        }
-    }
-
-    /// Moves a body's node by a distance in the scene.
-    private static func move(_ node: SKNode, by delta: V) {
-        var local = delta
-        if let parent = node.parent(), !parent.is(SKScene.self) {
-            let m = parent.toScene().inverted
-            local = V(x: m.a * delta.x + m.c * delta.y, y: m.b * delta.x + m.d * delta.y)
-        }
-        node.node.position = V(x: node.node.position.x + local.x, y: node.node.position.y + local.y)
-    }
-
-    static func step(_ scene: SKScene, _ elapsed: Double) {
-        guard elapsed > 0 else { return }
-        var bodies: [Placed] = []
-        collect(scene, into: &bodies)
-        guard !bodies.isEmpty else {
-            scene.node.physicsWorld?.world.touching = [:]
-            return
-        }
-        let world = scene.physicsWorld().world
-        let steps = 2
-        let h = CGFloat(elapsed) * world.speed / CGFloat(steps)
-        guard h > 0 else { return }
-        let gravity = V(x: world.gravity.x * 150, y: world.gravity.y * 150)
-        var touching: [String: (a: SKPhysicsBody, b: SKPhysicsBody, point: V, normal: V, impulse: CGFloat)] = [:]
-
-        for _ in 0..<steps {
-            for index in bodies.indices where bodies[index].state.dynamic && !bodies[index].state.pinned {
-                let state = bodies[index].state
-                var v = state.velocity
-                if state.affectedByGravity { v = V(x: v.x + gravity.x * h, y: v.y + gravity.y * h) }
-                v = V(x: v.x + state.force.x / state.mass * h, y: v.y + state.force.y / state.mass * h)
-                let damping = max(1 - state.linearDamping * h, 0)
-                v = V(x: v.x * damping, y: v.y * damping)
-                state.velocity = v
-                move(bodies[index].node, by: V(x: v.x * h, y: v.y * h))
-                if state.allowsRotation, state.angularVelocity != 0 {
-                    bodies[index].node.node.zRotation += state.angularVelocity * h
-                    state.angularVelocity *= max(1 - state.angularDamping * h, 0)
-                }
-                bodies[index] = place(bodies[index].object, on: bodies[index].node)
-            }
-            for i in bodies.indices {
-                for j in bodies.indices where j > i {
-                    let (sa, sb) = (bodies[i].state, bodies[j].state)
-                    guard sa.dynamic || sb.dynamic else { continue }
-                    let collides = (sa.collisionBitMask & sb.categoryBitMask) != 0 || (sb.collisionBitMask & sa.categoryBitMask) != 0
-                    let tests = (sa.contactTestBitMask & sb.categoryBitMask) != 0 || (sb.contactTestBitMask & sa.categoryBitMask) != 0
-                    guard collides || tests else { continue }
-                    // The first of the two is a circle or a box; `normal` is its way out of the other.
-                    let swapped = sa.isEdges
-                    let (first, second) = swapped ? (j, i) : (i, j)
-                    guard let found = hit(bodies[first], bodies[second]) else { continue }
-                    var impulse: CGFloat = 0
-                    if found.depth > 0 {
-                        let (fs, ss) = (bodies[first].state, bodies[second].state)
-                        // Who gives way: a dynamic body whose mask takes the other's category.
-                        let firstMoves = fs.dynamic && !fs.pinned && (fs.collisionBitMask & ss.categoryBitMask) != 0
-                        let secondMoves = ss.dynamic && !ss.pinned && (ss.collisionBitMask & fs.categoryBitMask) != 0
-                        if firstMoves || secondMoves {
-                            let n = found.normal
-                            let wa: CGFloat = firstMoves ? 1 / fs.mass : 0, wb: CGFloat = secondMoves ? 1 / ss.mass : 0
-                            let share = wa / (wa + wb)
-                            if firstMoves { move(bodies[first].node, by: V(x: n.x * found.depth * share, y: n.y * found.depth * share)) }
-                            if secondMoves { move(bodies[second].node, by: V(x: -n.x * found.depth * (1 - share), y: -n.y * found.depth * (1 - share))) }
-                            let relative = V(x: fs.velocity.x - ss.velocity.x, y: fs.velocity.y - ss.velocity.y)
-                            let along = relative.x * n.x + relative.y * n.y
-                            if along < 0 {
-                                // A slow touch does not bounce.
-                                let bounce = -along > 60 ? max(fs.restitution, ss.restitution) : 0
-                                let j = -(1 + bounce) * along / (wa + wb)
-                                impulse = j
-                                let t = V(x: -n.y, y: n.x)
-                                let slide = relative.x * t.x + relative.y * t.y
-                                let grip = min(abs(slide), (fs.friction * ss.friction).squareRoot() * abs(along)) * (slide < 0 ? 1 : -1) / (wa + wb)
-                                if firstMoves { fs.velocity = V(x: fs.velocity.x + (n.x * j + t.x * grip) * wa, y: fs.velocity.y + (n.y * j + t.y * grip) * wa) }
-                                if secondMoves { ss.velocity = V(x: ss.velocity.x - (n.x * j + t.x * grip) * wb, y: ss.velocity.y - (n.y * j + t.y * grip) * wb) }
-                            }
-                            if firstMoves { bodies[first] = place(bodies[first].object, on: bodies[first].node) }
-                            if secondMoves { bodies[second] = place(bodies[second].object, on: bodies[second].node) }
-                        }
-                    }
-                    if tests {
-                        let key = "\(UInt(bitPattern: bodies[i].object.objcObject)):\(UInt(bitPattern: bodies[j].object.objcObject))"
-                        touching[key] = (bodies[i].object, bodies[j].object, found.point, found.normal, max(impulse, touching[key]?.impulse ?? 0))
-                    }
-                }
-            }
-        }
-        for body in bodies { body.state.force = V(x: 0, y: 0) }
-
-        // What began and what ended, told once the bodies are where they are: the delegate may take nodes away.
-        let before = world.touching
-        world.touching = touching.mapValues { ($0.a, $0.b) }
-        guard let delegate = world.contactDelegate.map({ NSObject($0) }) else { return }
-        func contact(_ a: SKPhysicsBody, _ b: SKPhysicsBody, _ point: V, _ normal: V, _ impulse: CGFloat) -> SKPhysicsContact {
-            let made = SKPhysicsContact.objCClass.object.allocated().unsafeCast(to: SKPhysicsContact.self)
-            let state = made.contact
-            (state.a, state.b, state.point, state.normal, state.impulse) = (a, b, point, normal, impulse)
-            return made
-        }
-        if delegate.responds(to: "didBeginContact:") {
-            for (key, pair) in touching where before[key] == nil {
-                delegate.skSendDidBeginContact(contact(pair.a, pair.b, pair.point, pair.normal, pair.impulse))
-            }
-        }
-        if delegate.responds(to: "didEndContact:") {
-            for (key, pair) in before where touching[key] == nil {
-                delegate.skSendDidEndContact(contact(pair.a, pair.b, V(x: 0, y: 0), V(x: 0, y: 0), 0))
-            }
-        }
-    }
 }
