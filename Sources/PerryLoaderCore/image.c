@@ -1435,6 +1435,9 @@ static void start_providers(perry_loader *loader, perry_image *image) {
             .lookup_symbol = lookup_symbol,
             .load_library = load_library,
             .lookup_symbol_after = lookup_symbol_after,
+            .main_platform = image->platform,
+            .main_minos = image->minos,
+            .main_sdk = image->sdk,
         };
     }
     // A provider that loads another as it starts (QuartzCore loads

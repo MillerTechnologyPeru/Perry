@@ -17,7 +17,8 @@ import PerryObjCInterop
 func providerWillStart(_ info: perry_startup_info) -> Bool {
     guard info.version >= 2, let lookup = info.lookup_symbol else { return false }
     MapKitShared.load { library, name in library.withCString { library in name.withCString { lookup(library, $0) } } }
-    if MapKitShared.isMacApp(info.main_header) {
+    // PLATFORM_MACOS.
+    if info.version >= 4, info.main_platform == 1 {
         for name in ["MKMapView", "MKAnnotationView", "MKPinAnnotationView", "MKMarkerAnnotationView"] {
             ObjCRuntime.privateClassNames[name] = "PerryMapKitUIKit" + name
         }

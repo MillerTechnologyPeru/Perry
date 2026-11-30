@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define PERRY_STARTUP_INFO_VERSION 3
+#define PERRY_STARTUP_INFO_VERSION 4
 
 typedef struct perry_startup_info {
     uint32_t version;
@@ -39,6 +39,17 @@ typedef struct perry_startup_info {
     // the Mach-O images loaded after the one `caller` is in, then in the
     // providers. NULL if missing.
     void *(*lookup_symbol_after)(const void *caller, const char *name);
+
+    // Version 4.
+    // The main executable's platform (PLATFORM_MACOS 1, PLATFORM_IOS 2,
+    // PLATFORM_MACCATALYST 6…), from its LC_BUILD_VERSION, else its
+    // LC_VERSION_MIN_MACOSX or LC_VERSION_MIN_IPHONEOS; 0 when it names
+    // none. Then the least system it runs on and the SDK it was built with,
+    // xxxx.yy.zz in nibbles, as the load command has them (an old linker's
+    // SDK is 0).
+    uint32_t main_platform;
+    uint32_t main_minos;
+    uint32_t main_sdk;
 } perry_startup_info;
 
 // Providers may export this function. The loader calls it after mapping and

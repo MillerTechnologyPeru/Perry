@@ -26,7 +26,7 @@ enum Process {
         if let header = info.main_header {
             // MH_MAGIC_64: a 64-bit program.
             let is64Bit = UnsafeRawPointer(header).load(as: UInt32.self) == 0xfeed_facf
-            sdkVersion = buildSDK(header) ?? (is64Bit ? legacyMac64Version : legacyMacVersion)
+            sdkVersion = buildSDK(info) ?? (is64Bit ? legacyMac64Version : legacyMacVersion)
         }
         // PERRY_OS_VERSION ("13.7", "10.6.8") is the version to be, in
         // place of the one the app was built for.
@@ -50,30 +50,15 @@ enum Process {
     /// older ones in 64 bits to fall back on.
     static let legacyMac64Version = NSOperatingSystemVersion(majorVersion: 10, minorVersion: 6, patchVersion: 8)
 
-    /// The SDK the program was built with: LC_BUILD_VERSION's, or
-    /// LC_VERSION_MIN_MACOSX's or LC_VERSION_MIN_IPHONEOS's (xxxx.yy.zz in
-    /// nibbles); nil for a program that names none.
-    private static func buildSDK(_ header: UnsafeRawPointer) -> NSOperatingSystemVersion? {
-        func version(_ sdk: UInt32) -> NSOperatingSystemVersion {
-            NSOperatingSystemVersion(majorVersion: Int(sdk >> 16), minorVersion: Int((sdk >> 8) & 0xff), patchVersion: Int(sdk & 0xff))
-        }
-        let count = Int(header.load(fromByteOffset: 16, as: UInt32.self))
-        var command = header + DarwinLayout.machHeaderSize(header)
-        for _ in 0..<count {
-            switch command.load(as: UInt32.self) {
-            case 0x32:                              // LC_BUILD_VERSION
-                return version(command.load(fromByteOffset: 16, as: UInt32.self))
-            case 0x24, 0x25:                        // LC_VERSION_MIN_MACOSX, LC_VERSION_MIN_IPHONEOS
-                let sdk = command.load(fromByteOffset: 12, as: UInt32.self)
-                // An SDK of 0 is a linker's that didn't name it: the
-                // minimum version stands for it.
-                return version(sdk != 0 ? sdk : command.load(fromByteOffset: 8, as: UInt32.self))
-            default:
-                break
-            }
-            command += Int(command.load(fromByteOffset: 4, as: UInt32.self))
-        }
-        return nil
+    /// The SDK the program was built with, as the loader read it from its
+    /// LC_BUILD_VERSION or LC_VERSION_MIN_* (xxxx.yy.zz in nibbles); nil for
+    /// a program that names none.
+    private static func buildSDK(_ info: perry_startup_info) -> NSOperatingSystemVersion? {
+        guard info.version >= 4, info.main_platform != 0 else { return nil }
+        // An SDK of 0 is a linker's that didn't name it: the minimum version
+        // stands for it.
+        let sdk = info.main_sdk != 0 ? info.main_sdk : info.main_minos
+        return NSOperatingSystemVersion(majorVersion: Int(sdk >> 16), minorVersion: Int((sdk >> 8) & 0xff), patchVersion: Int(sdk & 0xff))
     }
 
     /// Mac OS X's build of the version, for SystemVersion.plist.

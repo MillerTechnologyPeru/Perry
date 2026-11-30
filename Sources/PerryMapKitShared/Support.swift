@@ -24,21 +24,6 @@ public enum MapKitShared {
         line.withCString { _ = write(2, $0, strlen($0)) }
         abort()
     }
-
-    /// Whether the main executable is a macOS program: its LC_BUILD_VERSION's
-    /// platform is PLATFORM_MACOS.
-    public static func isMacApp(_ header: UnsafeRawPointer?) -> Bool {
-        guard let header, header.load(as: UInt32.self) == 0xFEED_FACF else { return false }
-        let count = header.load(fromByteOffset: 16, as: UInt32.self)
-        var command = header + 32    // mach_header_64
-        for _ in 0..<count {
-            let cmd = command.load(as: UInt32.self), size = command.load(fromByteOffset: 4, as: UInt32.self)
-            if cmd == 0x32 { return command.load(fromByteOffset: 8, as: UInt32.self) == 1 }   // LC_BUILD_VERSION, PLATFORM_MACOS
-            guard size >= 8 else { return false }
-            command += Int(size)
-        }
-        return false
-    }
 }
 
 /// libdispatch: delegate messages that follow a change run on the main
