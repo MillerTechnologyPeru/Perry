@@ -35,6 +35,7 @@
 // freed: a removed one is kept for reuse.
 
 #include "CPerryObjC.h"
+#include "perry_cache.h"
 
 #include <pthread.h>
 #include <stdbool.h>
@@ -188,7 +189,7 @@ void *perry_objc_trampoline_create(void *block) {
     code[8] = TRAMPOLINE_BCTR;
 #endif
     memcpy(&code[TRAMPOLINE_BLOCK_WORD], &block, sizeof(block));
-    __builtin___clear_cache((char *)code, (char *)code + TRAMPOLINE_SIZE);
+    perry_clear_cache(code, (char *)code + TRAMPOLINE_SIZE);
     make_executable((uint8_t *)code);
     pthread_mutex_unlock(&lock);
     return code;
