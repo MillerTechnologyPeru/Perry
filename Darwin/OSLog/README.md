@@ -5,7 +5,9 @@ SDK's `OSLog.swiftinterface`: `OSLogStore.getEntries(with:at:matching:)`,
 a store's entries as a Swift sequence over its Objective-C enumerator, and
 `OSLogMessageComponent.Argument`, a message argument's value by its
 category. It replaces the iOS Simulator's `libswiftOSLog.dylib`, which a
-runtime directory for iOS apps used to take.
+runtime directory for iOS apps used to take, and macOS's, which Mac apps
+that read their log import; `Scripts/build-swift-overlays.sh` builds it
+for both.
 
     Scripts/build-overlay.sh OSLog <runtime directory>
 
