@@ -9,6 +9,7 @@
 
 #define _GNU_SOURCE
 #include "image.h"
+#include "perry_cache.h"
 #include "log.h"
 
 #include <errno.h>
@@ -91,7 +92,7 @@ static void make_once(perry_image *image, const char *name, uint32_t *function) 
     t[early] = 0x35000000u | (uint32_t)(((n - early) & 0x7ffff) << 5) | 17;  // cbnz w17, ret
     t[n++] = 0xd65f03c0u;                                  // ret
     t[Flag] = 0;
-    __builtin___clear_cache((char *)t, (char *)(t + 64));
+    perry_clear_cache(t, t + 64);
 
     uintptr_t page = (uintptr_t)function & ~(uintptr_t)0xfff;
     if (mprotect((void *)page, 8192, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
@@ -102,7 +103,7 @@ static void make_once(perry_image *image, const char *name, uint32_t *function) 
     function[0] = 0x58000050u;                             // ldr x16, #8
     function[1] = 0xd61f0200u;                             // br x16
     memcpy(&function[2], &entry, 8);
-    __builtin___clear_cache((char *)function, (char *)(function + 4));
+    perry_clear_cache(function, function + 4);
     mprotect((void *)page, 8192, PROT_READ | PROT_EXEC);
     perry_trace(PERRY_TRACE_LOAD, "%s runs once (%s)", name,
                 strrchr(image->path, '/') ? strrchr(image->path, '/') + 1 : image->path);
