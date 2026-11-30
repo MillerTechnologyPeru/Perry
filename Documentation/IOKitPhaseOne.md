@@ -247,8 +247,9 @@ Changes made for this run:
   an address, then zero-address ones. In a container `en0` had been the
   `erspan0` fallback tunnel, with no MAC.
 
-What remains for the startup milestone is general framework coverage, not
-IOKit: SwiftUI's 65 entries are UIKit classes and private SwiftUI SPI
+Phase 1 is complete with this run. The plan's application-startup milestone
+(SwiftUI, Electron) now belongs to a separate framework-coverage track, as
+what it waits on is general framework coverage, not IOKit: SwiftUI's 65 entries are UIKit classes and private SwiftUI SPI
 (`_UIUpdateSequence*`, `_UIHitTestContext`, `CATransactionCompletionItem`),
 Foundation's `Date.ComponentsFormatStyle`, CoreLocation's `CLMonitor` family,
 five CoreGraphics and five CoreFoundation date-format functions, CoreServices'
