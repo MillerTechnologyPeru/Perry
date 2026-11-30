@@ -64,6 +64,7 @@ enum CG {
     nonisolated(unsafe) static var pathAddEllipseInRect: (@convention(c) (Ref, Transform, CGRect) -> Void)!
     nonisolated(unsafe) static var pathAddRoundedRect: (@convention(c) (Ref, Transform, CGRect, CGFloat, CGFloat) -> Void)!
     nonisolated(unsafe) static var pathAddArc: (@convention(c) (Ref, Transform, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, Bool) -> Void)!
+    nonisolated(unsafe) static var pathAddArcToPoint: (@convention(c) (Ref, Transform, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat) -> Void)!
     nonisolated(unsafe) static var pathAddPath: (@convention(c) (Ref, Transform, Ref) -> Void)!
     nonisolated(unsafe) static var pathIsEmpty: (@convention(c) (Ref) -> Bool)!
     nonisolated(unsafe) static var pathGetCurrentPoint: (@convention(c) (Ref) -> CGPoint)!
@@ -147,6 +148,7 @@ enum CG {
         pathAddEllipseInRect = bind("CGPathAddEllipseInRect")
         pathAddRoundedRect = bind("CGPathAddRoundedRect")
         pathAddArc = bind("CGPathAddArc")
+        pathAddArcToPoint = bind("CGPathAddArcToPoint")
         pathAddPath = bind("CGPathAddPath")
         pathIsEmpty = bind("CGPathIsEmpty")
         pathGetCurrentPoint = bind("CGPathGetCurrentPoint")
