@@ -1,5 +1,5 @@
 import Glibc
-import GraphiteBase
+import GraphiteCore
 import GraphiteFiles
 
 // Mac apps' alone: armv7 runs only iOS apps, so it has none of this.
