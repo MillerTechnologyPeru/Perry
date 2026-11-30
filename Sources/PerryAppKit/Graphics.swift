@@ -807,6 +807,9 @@ open class NSImage: NSObject {
     var data: NSObject?
     var template = false
     var representations: [NSObject] = []
+    /// A bitmap of an image with no representations, for those that ask for
+    /// its best one.
+    var bitmapRepresentation: NSObject?
     /// The decoded bitmap: retained; nil until it is first drawn.
     var cgImage: CGRef?
     private var decoded = false
@@ -1085,6 +1088,20 @@ open class NSImage: NSObject {
         // An image of no file or drawing shows its representation.
         if cgImage == nil, data == nil, path == nil, drawing == nil, drawingHandler == nil { decoded = false }
     }
+    /// The representation to draw with: the image's first, else a bitmap of
+    /// what it decodes to.
+    @ObjCMethod("bestRepresentationForDevice:")
+    func bestRepresentation(forDevice description: NSObject?) -> NSObject? {
+        if let first = representations.first { return first }
+        if let bitmapRepresentation { return bitmapRepresentation }
+        guard let image = bitmap() else { return nil }
+        bitmapRepresentation = NSBitmapImageRep(cgImage: image)
+        return bitmapRepresentation
+    }
+    @ObjCMethod("bestRepresentationForRect:context:hints:")
+    func bestRepresentation(for rect: CGRect, context: NSObject?, hints: NSObject?) -> NSObject? {
+        bestRepresentation(forDevice: nil)
+    }
     @ObjCMethod("removeRepresentation:") func removeRepresentation(_ representation: NSObject?) { representations.removeAll { $0 === representation } }
     @ObjCMethod("CGImageForProposedRect:context:hints:")
     func cgImage(forProposedRect rect: UnsafeMutablePointer<CGRect>?, context: NSObject?, hints: NSObject?) -> UnsafeMutableRawPointer? { bitmap() }
@@ -1361,6 +1378,12 @@ open class NSBezierPath: NSObject {
     @ObjCMethod("appendBezierPathWithArcWithCenter:radius:startAngle:endAngle:clockwise:")
     func appendArc(center: CGPoint, radius: CGFloat, startAngle: CGFloat, endAngle: CGFloat, clockwise: Bool) {
         if let path { CG.pathAddArc(path, nil, center.x, center.y, radius, startAngle * .pi / 180, endAngle * .pi / 180, clockwise) }
+    }
+    /// An arc of `radius` tangent to the lines from the current point to
+    /// `point1` and from `point1` to `point2`, as CGPathAddArcToPoint draws.
+    @ObjCMethod("appendBezierPathWithArcFromPoint:toPoint:radius:")
+    func appendArc(from point1: CGPoint, to point2: CGPoint, radius: CGFloat) {
+        if let path { CG.pathAddArcToPoint(path, nil, point1.x, point1.y, point2.x, point2.y, radius) }
     }
     @ObjCMethod("appendBezierPathWithArcWithCenter:radius:startAngle:endAngle:")
     func appendArc(center: CGPoint, radius: CGFloat, startAngle: CGFloat, endAngle: CGFloat) {
