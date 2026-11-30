@@ -293,11 +293,33 @@ public func IORegistryEntryCreateCFProperty(_ entry: Handle, _ key: UnsafeMutabl
     return ObjCRuntime.retain(value.objcObject)
 }
 
+/// CFTypeRef IORegistryEntrySearchCFProperty(io_registry_entry_t, const
+/// io_name_t plane, CFStringRef key, CFAllocatorRef, IOOptionBits): the
+/// entry's property; with kIORegistryIterateRecursively (1), else the first
+/// of its parents' up to the root, with kIORegistryIterateParents (2), or
+/// of its descendants', depth first, as Darwin searches. A network
+/// interface's MAC address is its controller's, its parent's, on Darwin.
 @c(_IORegistryEntrySearchCFProperty)
 public func IORegistryEntrySearchCFProperty(_ entry: Handle, _ plane: UnsafePointer<CChar>?, _ key: UnsafeMutableRawPointer?,
                                             _ allocator: UnsafeRawPointer?, _ options: UInt32) -> UnsafeMutableRawPointer? {
-    IORegistryEntryCreateCFProperty(entry, key, allocator, options)
-        ?? IORegistryEntryCreateCFProperty(Registry.platformHandle, key, allocator, options)
+    if let value = IORegistryEntryCreateCFProperty(entry, key, allocator, options) { return value }
+    guard options & 1 != 0 else { return nil }
+    var seen: Set<Handle> = [entry]
+    if options & 2 != 0 {
+        var next = Registry.entry(entry)?.parent
+        while let parent = next, seen.insert(parent).inserted {
+            if let value = IORegistryEntryCreateCFProperty(parent, key, allocator, options) { return value }
+            next = Registry.entry(parent)?.parent
+        }
+        return nil
+    }
+    var pending = Array(Registry.children(of: entry).reversed())
+    while let child = pending.popLast() {
+        guard seen.insert(child).inserted else { continue }
+        if let value = IORegistryEntryCreateCFProperty(child, key, allocator, options) { return value }
+        pending += Registry.children(of: child).reversed()
+    }
+    return nil
 }
 
 @c(_IORegistryEntryCreateCFProperties)
@@ -319,6 +341,27 @@ public func IORegistryEntryGetParentEntry(_ entry: Handle, _ plane: UnsafePointe
     parent?.pointee = found
     return IOReturn.success
 }
+
+/// kern_return_t IORegistryEntryGetChildEntry(io_registry_entry_t, const
+/// io_name_t plane, io_registry_entry_t *): the entry's first child, as
+/// Darwin gives the first in its plane.
+@c(_IORegistryEntryGetChildEntry)
+public func IORegistryEntryGetChildEntry(_ entry: Handle, _ plane: UnsafePointer<CChar>?, _ child: UnsafeMutablePointer<Handle>?) -> Int32 {
+    guard Registry.entry(entry) != nil else { return IOReturn.badArgument }
+    guard let found = Registry.children(of: entry).first else {
+        Trace.log("child of \(String(entry, radix: 16)): none")
+        return IOReturn.noDevice
+    }
+    Trace.log("child of \(String(entry, radix: 16)): \(String(found, radix: 16))")
+    child?.pointee = found
+    return IOReturn.success
+}
+
+/// kern_return_t IOKitWaitQuiet(mach_port_t, mach_timespec_t *): the
+/// registry is never busy here, since the hardware backend has finished
+/// matching by the time the provider starts, and changes since apply at once.
+@c(_IOKitWaitQuiet)
+public func IOKitWaitQuiet(_ mainPort: UInt32, _ waitTime: UnsafeRawPointer?) -> Int32 { IOReturn.success }
 
 @c(_IORegistryEntryGetChildIterator)
 public func IORegistryEntryGetChildIterator(_ entry: Handle, _ plane: UnsafePointer<CChar>?, _ iterator: UnsafeMutablePointer<Handle>?) -> Int32 {
