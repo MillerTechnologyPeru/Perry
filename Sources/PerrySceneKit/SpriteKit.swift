@@ -85,15 +85,18 @@ final class SKTextureState: ObjectState {
     /// by default, with its origin at the bottom left as SpriteKit's is.
     var image: CGRef?
     var rect = CGRect(x: 0, y: 0, width: 1, height: 1)
+    /// An atlas's: the picture is turned a quarter clockwise in its page.
+    var rotated = false
     var filtering = 1   // SKTextureFilteringMode: nearest 0, linear 1
     /// The picture's pixels to a point: an image's scale (a @3x picture's 3).
     var scale: CGFloat = 1
     deinit { if let image { CG.release(image) } }
 
-    /// The size in points.
+    /// The size in points: a turned picture's across is its height in its page.
     var size: CGSize {
         guard let image else { return .zero }
-        return CGSize(width: CGFloat(CG.imageGetWidth(image)) * rect.width / scale, height: CGFloat(CG.imageGetHeight(image)) * rect.height / scale)
+        let width = CGFloat(CG.imageGetWidth(image)) * rect.width / scale, height = CGFloat(CG.imageGetHeight(image)) * rect.height / scale
+        return rotated ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
     }
 }
 
@@ -115,9 +118,12 @@ open class SKTexture: NSObject {
     }
 
     @ObjCClassMethod("textureWithImage:")
-    static func texture(_ cls: ObjCClass, image: UIImage?) -> SKTexture {
-        let texture = make(cls, image: image?.state.cgImage)
-        if let scale = image?.state.scale, scale > 0 { texture.state.scale = scale }
+    static func texture(_ cls: ObjCClass, image: NSObject?) -> SKTexture {
+        let texture = make(cls, image: Platform.cgImage(image))
+        if image != nil {
+            let scale = Platform.scale(image)
+            if scale > 0 { texture.state.scale = scale }
+        }
         return texture
     }
 
@@ -126,11 +132,11 @@ open class SKTexture: NSObject {
 
     @ObjCClassMethod("textureWithImageNamed:")
     static func texture(_ cls: ObjCClass, imageNamed name: String) -> SKTexture {
-        let image = ObjCClass(named: "UIImage").object.skImageNamed(name)
-        let texture = make(cls, image: image?.skCGImage())
+        let image = Platform.image(named: name)
+        let texture = make(cls, image: Platform.cgImage(image))
         // A texture is as large as its image is in points.
-        if let image, image.is(UIImage.self) {
-            let scale = image.unsafeCast(to: UIImage.self).state.scale
+        if let image, Platform.isImage(image) {
+            let scale = Platform.scale(image)
             if scale > 0 { texture.state.scale = scale }
         }
         return texture
@@ -150,8 +156,8 @@ open class SKTexture: NSObject {
     }
 
     @ObjCMethod("initWithImage:")
-    func initialize(image: UIImage?) -> Self {
-        state.image = image?.state.cgImage.flatMap { ObjCRuntime.retain($0) }
+    func initialize(image: NSObject?) -> Self {
+        state.image = Platform.cgImage(image).flatMap { ObjCRuntime.retain($0) }
         return self
     }
 
@@ -187,6 +193,8 @@ final class SKNodeState: ObjectState {
     var speed: CGFloat = 1
     var userInteractionEnabled = false
     var name: String?
+    /// An app's dictionary of its own, retained.
+    var userData: NSObject?
     /// The parent, which retains this node; not retained.
     var parent: UnsafeMutableRawPointer?
     var children: [NSObject] = []
@@ -198,6 +206,8 @@ final class SKNodeState: ObjectState {
     var color: UnsafeMutableRawPointer?
     var colorBlendFactor: CGFloat = 0
     var blendMode = 0
+    /// The part of its texture that stretches, in its unit square.
+    var centerRect = CGRect(x: 0, y: 0, width: 1, height: 1)
 
     var running: [SKRunning] = []
 
@@ -248,8 +258,11 @@ final class SKNodeState: ObjectState {
     }
 }
 
+/// A UIResponder in an iOS app, an NSResponder in a Mac app.
 @ObjCClass("SKNode")
-open class SKNode: UIResponder {
+open class SKNode: NSObject {
+    open override class var objCSuperclassName: String? { Platform.responderClassName }
+
     static let nodeStates = StateTable<SKNodeState>()
     var node: SKNodeState { SKNode.nodeStates[objcObject] }
 
@@ -263,7 +276,10 @@ open class SKNode: UIResponder {
     @ObjCClassMethod("node") static func make(_ cls: ObjCClass) -> SKNode { cls.object.allocated().unsafeCast(to: SKNode.self) }
 
     @ObjCMethod("init") func initialize() -> Self { self }
-    @ObjCMethod("initWithCoder:") func initialize(coder: NSObject) -> Self { self }
+    @ObjCMethod("initWithCoder:") func initialize(coder: NSObject) -> Self {
+        decodeNode(coder)
+        return self
+    }
 
     @ObjCMethod("position") func position() -> CGPoint { node.position }
     @ObjCMethod("setPosition:") func setPosition(_ position: CGPoint) { node.position = position }
@@ -288,8 +304,8 @@ open class SKNode: UIResponder {
     @ObjCMethod("setUserInteractionEnabled:") func setUserInteractionEnabled(_ enabled: Bool) { node.userInteractionEnabled = enabled }
     @ObjCMethod("name") func name() -> String? { node.name }
     @ObjCMethod("setName:") func setName(_ name: String?) { node.name = name }
-    @ObjCMethod("userData") func userData() -> NSObject? { nil }
-    @ObjCMethod("setUserData:") func setUserData(_ data: NSObject?) {}
+    @ObjCMethod("userData") func userData() -> NSObject? { node.userData }
+    @ObjCMethod("setUserData:") func setUserData(_ data: NSObject?) { node.userData = data }
     /// A copy of the node, with copies of its children, of its own class; its actions and its body are not copied.
     @ObjCMethod("copyWithZone:")
     func copy(zone: UnsafeMutableRawPointer?) -> SKNode {
@@ -308,6 +324,8 @@ open class SKNode: UIResponder {
         SKSupport.replace(&to.strokeColor, with: from.strokeColor)
         SKSupport.replace(&to.backgroundColor, with: from.backgroundColor)
         if let path = from.path { to.path = ObjCRuntime.retain(path) }
+        if let emitter = SKEmitterNode.emitterStates.existing(objcObject) { SKEmitterNode.emitterStates[made.objcObject].copy(from: emitter) }
+        if let map = SKTileMapNode.mapStates.existing(objcObject) { SKTileMapNode.mapStates[made.objcObject].copy(from: map) }
         for child in from.children {
             let copied = child.unsafeCast(to: SKNode.self).copy(zone: zone)
             copied.node.parent = made.objcObject
@@ -323,7 +341,7 @@ open class SKNode: UIResponder {
     @ObjCMethod("touchesCancelled:withEvent:") func touchesCancelled(_ touches: NSObject, with event: NSObject?) {
         parent()?.sendTouchesCancelled(touches, with: event)
     }
-    @ObjCMethod("nextResponder") override func nextResponder() -> NSObject? { parent() }
+    @ObjCMethod("nextResponder") func nextResponder() -> NSObject? { parent() }
 
     @ObjCMethod("physicsBody") func physicsBody() -> SKPhysicsBody? { node.physicsBody }
     @ObjCMethod("setPhysicsBody:") func setPhysicsBody(_ body: SKPhysicsBody?) {
@@ -537,7 +555,7 @@ open class SKSpriteNode: SKNode {
     // Every way of making a sprite goes through initWithTexture:color:size:, sent so that a subclass's own
     // (where a Swift subclass sets its properties up) runs, as SpriteKit's do.
     private static func make(_ cls: ObjCClass, texture: SKTexture?, size: CGSize?, color: NSObject? = nil) -> SKSpriteNode {
-        cls.object.allocated().skSendInit(texture: texture, color: color ?? UIColor.gray(1, 1), size: size ?? texture?.state.size ?? .zero)
+        cls.object.allocated().skSendInit(texture: texture, color: color ?? Platform.color(white: 1), size: size ?? texture?.state.size ?? .zero)
             .unsafeCast(to: SKSpriteNode.self)
     }
 
@@ -553,15 +571,15 @@ open class SKSpriteNode: SKNode {
     static func sprite(_ cls: ObjCClass, color: NSObject?, size: CGSize) -> SKSpriteNode { make(cls, texture: nil, size: size, color: color) }
 
     @ObjCMethod("init") override func initialize() -> Self {
-        _ = skSendInit(texture: nil, color: UIColor.gray(1, 1), size: .zero)
+        _ = skSendInit(texture: nil, color: Platform.color(white: 1), size: .zero)
         return self
     }
     @ObjCMethod("initWithTexture:") func initialize(texture: SKTexture?) -> Self {
-        _ = skSendInit(texture: texture, color: UIColor.gray(1, 1), size: texture?.state.size ?? .zero)
+        _ = skSendInit(texture: texture, color: Platform.color(white: 1), size: texture?.state.size ?? .zero)
         return self
     }
     @ObjCMethod("initWithTexture:size:") func initialize(texture: SKTexture?, size: CGSize) -> Self {
-        _ = skSendInit(texture: texture, color: UIColor.gray(1, 1), size: size)
+        _ = skSendInit(texture: texture, color: Platform.color(white: 1), size: size)
         return self
     }
     /// The designated initializer.
@@ -571,7 +589,7 @@ open class SKSpriteNode: SKNode {
     }
     @ObjCMethod("initWithImageNamed:") func initialize(imageNamed name: String) -> Self {
         let texture = SKTexture.texture(SKTexture.objCClass, imageNamed: name)
-        _ = skSendInit(texture: texture, color: UIColor.gray(1, 1), size: texture.state.size)
+        _ = skSendInit(texture: texture, color: Platform.color(white: 1), size: texture.state.size)
         return self
     }
     @ObjCMethod("initWithColor:size:") func initialize(color: NSObject?, size: CGSize) -> Self {
@@ -591,6 +609,8 @@ open class SKSpriteNode: SKNode {
     @ObjCMethod("setColorBlendFactor:") func setColorBlendFactor(_ factor: CGFloat) { node.colorBlendFactor = factor }
     @ObjCMethod("blendMode") func blendMode() -> Int { node.blendMode }
     @ObjCMethod("setBlendMode:") func setBlendMode(_ mode: Int) { node.blendMode = mode }
+    @ObjCMethod("centerRect") func centerRect() -> CGRect { node.centerRect }
+    @ObjCMethod("setCenterRect:") func setCenterRect(_ rect: CGRect) { node.centerRect = rect }
 }
 
 // MARK: - SKLabelNode
@@ -625,13 +645,13 @@ open class SKLabelNode: SKNode {
             state.size = .zero
             return
         }
-        let font = UIFont.make(name: state.fontName ?? "Helvetica", size: state.fontSize)
-        let size = Text.size(text, font: font)
-        let scale = max(Screen.scale, 1)
+        let font = Platform.font(named: state.fontName ?? "Helvetica", size: state.fontSize)
+        let size = Platform.size(of: text, font: font)
+        let scale = max(Platform.screenScale, 1)
         guard size.width > 0, size.height > 0, let context = CG.makeContext(size: size, scale: scale, opaque: false) else { return }
         defer { CG.release(context) }
-        let color = state.fontColor.map { UIColor(objcObject: $0, ownership: .retain) } ?? UIColor.gray(1)
-        Graphics.drawing(in: context) { Text.draw(text, at: .zero, font: font, color: color) }
+        let color = state.fontColor.map { NSObject($0) } ?? Platform.color(white: 1)
+        Platform.draw(text, font: font, color: color, in: context)
         guard let picture = CG.bitmapContextCreateImage(context) else { return }
         state.texture = SKTexture.make(SKTexture.objCClass, image: picture)
         CG.release(picture)
@@ -778,7 +798,7 @@ open class SKScene: SKNode {
         SKSupport.replace(&node.backgroundColor, with: color?.objcObject)
     }
     @ObjCMethod("view") func view() -> SKView? {
-        node.view.map { UIView.wrap($0).unsafeCast(to: SKView.self) }
+        node.view.map { NSObject($0).unsafeCast(to: SKView.self) }
     }
     // The steps of a frame, empty for a scene to override.
     @ObjCMethod("update:") func update(_ time: Double) {}
@@ -836,14 +856,14 @@ open class SKScene: SKNode {
 
     @ObjCMethod("convertPointFromView:")
     func convertPoint(fromView point: CGPoint) -> CGPoint {
-        guard let view = node.view.map({ UIView.wrap($0).unsafeCast(to: SKView.self) }) else { return point }
-        return sceneToView(bounds: view.state.bounds.size).inverted.apply(point)
+        guard let view = node.view.map({ NSObject($0).unsafeCast(to: SKView.self) }) else { return point }
+        return sceneToView(bounds: view.bounds().size).inverted.apply(point)
     }
 
     @ObjCMethod("convertPointToView:")
     func convertPoint(toView point: CGPoint) -> CGPoint {
-        guard let view = node.view.map({ UIView.wrap($0).unsafeCast(to: SKView.self) }) else { return point }
-        return sceneToView(bounds: view.state.bounds.size).apply(point)
+        guard let view = node.view.map({ NSObject($0).unsafeCast(to: SKView.self) }) else { return point }
+        return sceneToView(bounds: view.bounds().size).apply(point)
     }
 }
 
@@ -866,32 +886,33 @@ final class SKViewState: ObjectState {
     var touchTarget: SKNode?
 }
 
+/// A UIView in an iOS app, an NSView in a Mac app.
 @ObjCClass("SKView")
-open class SKView: UIView {
+open class SKView: PlatformView {
+    open override class var objCSuperclassName: String? { Platform.viewClassName }
+
     static let skStates = StateTable<SKViewState>()
     var sk: SKViewState { SKView.skStates[objcObject] }
 
     @ObjCMethod("initWithFrame:")
-    override func initialize(frame: CGRect) -> Self {
-        _ = super.initialize(frame: frame)
-        state.geometry.masksToBounds = true
-        state.geometry.backgroundColor = SKSupport.blackColor
+    func initialize(frame: CGRect) -> Self {
+        Super.initialize(objcObject, frame: frame, definedOn: SKView.objCClass)
+        configureForScene()
         return self
     }
 
     @ObjCMethod("initWithCoder:")
-    override func initialize(coder: NSObject) -> Self {
-        _ = super.initialize(coder: coder)
-        state.geometry.masksToBounds = true
-        state.geometry.backgroundColor = SKSupport.blackColor
+    func initialize(coder: NSObject) -> Self {
+        Super.initialize(objcObject, coder: coder, definedOn: SKView.objCClass)
+        configureForScene()
         return self
     }
 
     @ObjCMethod("dealloc")
-    override func dealloc() {
+    func dealloc() {
         Frames.remove(sk)
         SKView.skStates.remove(objcObject)
-        super.dealloc()
+        ObjCRuntime.superDealloc(objcObject, definedOn: SKView.objCClass.pointer)
     }
 
     @ObjCMethod("scene") func scene() -> SKScene? { sk.scene }
@@ -938,7 +959,8 @@ open class SKView: UIView {
             return
         }
         scene.node.view = objcObject
-        if scene.node.scaleMode == 3, scene.node.sceneSize != state.bounds.size { scene.skSendSetSize(state.bounds.size) }
+        let size = bounds().size
+        if scene.node.scaleMode == 3, scene.node.sceneSize != size { scene.skSendSetSize(size) }
         scene.skSendDidMove(to: self)
         restartFrames()
     }
@@ -959,9 +981,15 @@ open class SKView: UIView {
     /// The node a touch is for: the one on top under it that takes touches and is shown, else the scene.
     private func touchTarget(_ touches: NSObject) -> SKNode? {
         guard let scene = sk.scene else { return nil }
-        guard let touch = touches.skAnyObject(), touch.is(UITouch.self) else { return scene }
-        let state = touch.unsafeCast(to: UITouch.self).state
-        let point = scene.convertPoint(fromView: convert(state.location, from: state.window))
+        guard let touch = touches.skAnyObject(), touch.responds(to: "locationInView:") else { return scene }
+        return target(at: touch.platformLocation(in: self))
+    }
+
+    /// The node a touch or a click at `viewPoint` is for: the one on top
+    /// there that takes them and is shown, else the scene.
+    func target(at viewPoint: CGPoint) -> SKNode? {
+        guard let scene = sk.scene else { return nil }
+        let point = scene.convertPoint(fromView: viewPoint)
         func shown(_ node: SKNode) -> Bool {
             var current: SKNode? = node
             while let checked = current {
@@ -1006,7 +1034,7 @@ open class SKView: UIView {
         sk.running = true
         let object = objcObject
         Frames.add(sk, framesPerSecond: sk.framesPerSecond) { _ in
-            UIView.wrap(object).unsafeCast(to: SKView.self).runFrame()
+            NSObject(object).unsafeCast(to: SKView.self).runFrame()
         }
     }
 
@@ -1019,7 +1047,8 @@ open class SKView: UIView {
     /// One frame: the scene's steps, then its drawing.
     func runFrame() {
         guard let scene = sk.scene, !sk.paused, !scene.node.paused else { return }
-        if scene.node.scaleMode == 3, scene.node.sceneSize != state.bounds.size { scene.skSendSetSize(state.bounds.size) }
+        let size = bounds().size
+        if scene.node.scaleMode == 3, scene.node.sceneSize != size { scene.skSendSetSize(size) }
         let now = SKSupport.now()
         let elapsed = sk.lastFrame == 0 ? 0 : min(max(now - sk.lastFrame, 0), 0.1)
         sk.lastFrame = now
@@ -1027,28 +1056,110 @@ open class SKView: UIView {
         SKActions.advance(scene, elapsed)
         scene.skSendDidEvaluateActions()
         SKPhysics.step(scene, elapsed)
+        SKParticles.advance(scene, elapsed)
         scene.skSendDidSimulatePhysics()
         scene.skSendDidFinishUpdate()
         if sk.renderer == nil { sk.renderer = SKRenderer() }
-        sk.renderer?.draw(scene, in: self, scale: state.geometry.contentsScale, layer: state.layer, opaque: !sk.allowsTransparency, background: !sk.isOverlay)
+        guard let layer = sceneLayer else { return }
+        sk.renderer?.draw(scene, in: self, scale: sceneScale, layer: layer, opaque: !sk.allowsTransparency, background: !sk.isOverlay)
     }
 }
 
-// MARK: - Touches in nodes
+// MARK: - A Mac app's SKView
 
-@ObjCCategory("SKNodeTouchLocation")
-extension UITouch {
+/// What a Mac app's SKView does that an NSView doesn't: it is flipped, as
+/// the scene's conversions put the view's top first; it takes the keyboard;
+/// a click goes to the node on top under it that takes them, as a touch
+/// does, until the button is let go; and keys, the mouse's moves and the
+/// scroll wheel go to the scene. Added to the class in a Mac app.
+@ObjCCategory("SKViewAppKit", addedAtStartup: false)
+extension SKView {
+    @ObjCMethod("isFlipped") func appKitIsFlipped() -> Bool { true }
+    @ObjCMethod("acceptsFirstResponder") func appKitAcceptsFirstResponder() -> Bool { true }
+
+    private func clickBegan(_ selector: String, _ event: NSObject?) {
+        let point = event.map { platformConvert($0.platformLocationInWindow(), from: nil) } ?? .zero
+        sk.touchTarget = target(at: point)
+        forward(selector, event, to: sk.touchTarget)
+    }
+
+    private func clickEnded(_ selector: String, _ event: NSObject?) {
+        let target = sk.touchTarget ?? sk.scene
+        sk.touchTarget = nil
+        forward(selector, event, to: target)
+    }
+
+    /// Sends the event's message to `node`, or passes it up the responder
+    /// chain without a scene.
+    private func forward(_ selector: String, _ event: NSObject?, to node: SKNode?) {
+        guard let node else {
+            Super.send(objcObject, selector, event, definedOn: SKView.objCClass)
+            return
+        }
+        node.sendEvent(selector, event)
+    }
+
+    @ObjCMethod("mouseDown:") func appKitMouseDown(_ event: NSObject?) { clickBegan("mouseDown:", event) }
+    @ObjCMethod("mouseDragged:") func appKitMouseDragged(_ event: NSObject?) { forward("mouseDragged:", event, to: sk.touchTarget ?? sk.scene) }
+    @ObjCMethod("mouseUp:") func appKitMouseUp(_ event: NSObject?) { clickEnded("mouseUp:", event) }
+    @ObjCMethod("rightMouseDown:") func appKitRightMouseDown(_ event: NSObject?) { clickBegan("rightMouseDown:", event) }
+    @ObjCMethod("rightMouseDragged:") func appKitRightMouseDragged(_ event: NSObject?) {
+        forward("rightMouseDragged:", event, to: sk.touchTarget ?? sk.scene)
+    }
+    @ObjCMethod("rightMouseUp:") func appKitRightMouseUp(_ event: NSObject?) { clickEnded("rightMouseUp:", event) }
+    @ObjCMethod("otherMouseDown:") func appKitOtherMouseDown(_ event: NSObject?) { clickBegan("otherMouseDown:", event) }
+    @ObjCMethod("otherMouseDragged:") func appKitOtherMouseDragged(_ event: NSObject?) {
+        forward("otherMouseDragged:", event, to: sk.touchTarget ?? sk.scene)
+    }
+    @ObjCMethod("otherMouseUp:") func appKitOtherMouseUp(_ event: NSObject?) { clickEnded("otherMouseUp:", event) }
+    @ObjCMethod("mouseMoved:") func appKitMouseMoved(_ event: NSObject?) { forward("mouseMoved:", event, to: sk.scene) }
+    @ObjCMethod("scrollWheel:") func appKitScrollWheel(_ event: NSObject?) { forward("scrollWheel:", event, to: sk.scene) }
+    @ObjCMethod("keyDown:") func appKitKeyDown(_ event: NSObject?) { forward("keyDown:", event, to: sk.scene) }
+    @ObjCMethod("keyUp:") func appKitKeyUp(_ event: NSObject?) { forward("keyUp:", event, to: sk.scene) }
+    @ObjCMethod("flagsChanged:") func appKitFlagsChanged(_ event: NSObject?) { forward("flagsChanged:", event, to: sk.scene) }
+}
+
+extension NSObject {
+    /// Sends an NSResponder event message, such as -mouseDown:, so overrides
+    /// run.
+    func sendEvent(_ selector: String, _ event: NSObject?) {
+        typealias Send = @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?, UnsafeMutableRawPointer?) -> Void
+        unsafeBitCast(ObjCRuntime.msgSend, to: Send.self)(objcObject, ObjCRuntime.selector(selector), event?.objcObject)
+    }
+}
+
+// MARK: - Touches and clicks in nodes
+
+/// A node's point for a point of its scene's view.
+private func nodeLocation(_ inView: CGPoint, in node: SKNode) -> CGPoint {
+    guard let scene = node.scene() else { return inView }
+    let inScene = scene.convertPoint(fromView: inView)
+    return node.objcObject == scene.objcObject ? inScene : node.convertPoint(inScene, from: scene)
+}
+
+/// UITouch's, in an iOS app.
+@ObjCCategory("SKNodeTouchLocation", addedAtStartup: false)
+extension NSObject {
     @ObjCMethod("locationInNode:")
-    func location(in node: SKNode) -> CGPoint { sceneLocation(state.location, in: node) }
+    func touchLocation(in node: SKNode) -> CGPoint {
+        guard let view = node.scene()?.view() else { return platformLocation(in: nil) }
+        return nodeLocation(platformLocation(in: view), in: node)
+    }
 
     @ObjCMethod("previousLocationInNode:")
-    func previousLocation(in node: SKNode) -> CGPoint { sceneLocation(state.previous, in: node) }
+    func previousTouchLocation(in node: SKNode) -> CGPoint {
+        guard let view = node.scene()?.view() else { return platformPreviousLocation(in: nil) }
+        return nodeLocation(platformPreviousLocation(in: view), in: node)
+    }
+}
 
-    /// A window point as the node's: through the view's scene.
-    private func sceneLocation(_ window: CGPoint, in node: SKNode) -> CGPoint {
-        guard let scene = node.scene(), let view = scene.view() else { return window }
-        let inView = view.convert(window, from: state.window)
-        let inScene = scene.convertPoint(fromView: inView)
-        return node.objcObject == scene.objcObject ? inScene : node.convertPoint(inScene, from: scene)
+/// NSEvent's, in a Mac app.
+@ObjCCategory("SKNodeEventLocation", addedAtStartup: false)
+extension NSObject {
+    @ObjCMethod("locationInNode:")
+    func eventLocation(in node: SKNode) -> CGPoint {
+        let window = platformLocationInWindow()
+        guard let view = node.scene()?.view() else { return window }
+        return nodeLocation(view.platformConvert(window, from: nil), in: node)
     }
 }

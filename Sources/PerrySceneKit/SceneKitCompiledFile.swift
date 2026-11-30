@@ -338,7 +338,7 @@ private final class SCNCompiledBuilder {
             path = found
         }
         if let known = SCNFile.images[path] { return known }
-        guard let image = UIImage.image(UIImage.objCClass, contentsOfFile: path) else { skip("picture \(relative)"); return nil }
+        guard let image = Platform.image(contentsOfFile: path) else { skip("picture \(relative)"); return nil }
         SCNFile.images[path] = image
         return image
     }
@@ -362,7 +362,7 @@ private final class SCNCompiledBuilder {
         let parts = list(value).compactMap { number($0) }
         guard parts.count >= 3 else { return nil }
         if unlessBlack, parts[0] == 0, parts[1] == 0, parts[2] == 0 { return nil }
-        return UIColor.rgb(CGFloat(parts[0]), CGFloat(parts[1]), CGFloat(parts[2]), CGFloat(parts.count > 3 ? parts[3] : 1))
+        return Platform.rgb(CGFloat(parts[0]), CGFloat(parts[1]), CGFloat(parts[2]), CGFloat(parts.count > 3 ? parts[3] : 1))
     }
 
     // MARK: Skins

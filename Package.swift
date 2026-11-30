@@ -119,6 +119,8 @@ let package = Package(
         .library(name: "PerryQuartzCore", type: .dynamic, targets: ["PerryQuartzCore"]),
         // UIKit.
         .library(name: "PerryUIKit", type: .dynamic, targets: ["PerryUIKit"]),
+        // SceneKit, SpriteKit and GameplayKit, for iOS and Mac apps.
+        .library(name: "PerrySceneKit", type: .dynamic, targets: ["PerrySceneKit"]),
         // AppKit, for macOS apps.
         .library(name: "PerryAppKit", type: .dynamic, targets: ["PerryAppKit"]),
         // Metal, on Vulkan.
@@ -600,6 +602,16 @@ let package = Package(
             name: "PerryUIKit",
             dependencies: ["CPerryGeometry", "CPerryOpenGL", "PerryAssetCatalog", "PerryInterface", "PerryLayoutSolver", "PerryObjCInterop",
                            "PerryScrollPhysics", .product(name: "SDL3Swift", package: "SDL"), .product(name: "WPEWebKit", package: "WebKit")],
+            plugins: ["PerryProviderPlugin"]
+        ),
+        // SceneKit, SpriteKit and GameplayKit: one provider, as SceneKit draws
+        // SpriteKit's scenes as overlays and materials. Its nodes are
+        // UIResponders in an iOS app and NSResponders in a Mac app, and its
+        // views UIViews or NSViews. It draws with OpenGL ES: UIKit's contexts
+        // in an iOS app, an EGL context of its own in a Mac app.
+        .target(
+            name: "PerrySceneKit",
+            dependencies: ["CPerryGeometry", "PerryInterface", "PerryObjCInterop"],
             plugins: ["PerryProviderPlugin"]
         ),
         // The desktop's appearance for AppKit: light or dark, accent and

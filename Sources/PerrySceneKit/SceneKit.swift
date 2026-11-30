@@ -72,7 +72,7 @@ open class SCNMaterialProperty: NSObject {
 
     /// The picture a string or a file's URL names: a path, from the main bundle when it isn't a whole one, or
     /// an image's name.
-    static func picture(named contents: NSObject) -> UIImage? {
+    static func picture(named contents: NSObject) -> NSObject? {
         let name: String
         if contents.responds(to: "UTF8String") {
             name = contents.scnSendDescription()
@@ -84,7 +84,7 @@ open class SCNMaterialProperty: NSObject {
         var path = name
         if !name.hasPrefix("/"), let base = NSBundle.main().resourcePath() { path = "\(base)/\(name)" }
         if let known = SCNFile.images[path] { return known }
-        let found = access(path, R_OK) == 0 ? UIImage.image(UIImage.objCClass, contentsOfFile: path) : UIImage.image(UIImage.objCClass, named: name)
+        let found = access(path, R_OK) == 0 ? Platform.image(contentsOfFile: path) : Platform.image(named: name)
         if let found { SCNFile.images[path] = found }
         return found
     }
@@ -223,7 +223,7 @@ extension SKSupport {
     nonisolated(unsafe) static var whiteColorObject: UnsafeMutableRawPointer?
     nonisolated(unsafe) static var blackColorObject: UnsafeMutableRawPointer?
 
-    /// A UIColor of white or black, kept for default material contents.
+    /// A UIColor or NSColor of white or black, kept for default material contents.
     static var whiteObject: UnsafeMutableRawPointer? {
         if whiteColorObject == nil { whiteColorObject = uiColor(white: 1) }
         return whiteColorObject
@@ -236,8 +236,8 @@ extension SKSupport {
 
     private static func uiColor(white: CGFloat) -> UnsafeMutableRawPointer? {
         // The wrapper owns the colour until it is retained here.
-        let color = UIColor.gray(white)
-        return withExtendedLifetime(color) { ObjCRuntime.retain(color.objcObject) }
+        let color = Platform.color(white: white)
+        return withExtendedLifetime(color) { color.flatMap { ObjCRuntime.retain($0.objcObject) } }
     }
 }
 
@@ -888,45 +888,46 @@ final class SCNViewState: ObjectState {
     var overlayView: SKView?
     /// The view's drawing, made at its first frame.
     var renderer: SCNRenderer?
+    /// A Mac app's view's colour, retained: an iOS app's is UIView's.
+    var backgroundColor: UnsafeMutableRawPointer?
+    deinit { ObjCRuntime.release(backgroundColor) }
 }
 
+/// A UIView in an iOS app, an NSView in a Mac app.
 @ObjCClass("SCNView")
-open class SCNView: UIView {
+open class SCNView: PlatformView {
+    open override class var objCSuperclassName: String? { Platform.viewClassName }
+
     static let scnStates = StateTable<SCNViewState>()
     var scn: SCNViewState { SCNView.scnStates[objcObject] }
 
     @ObjCMethod("initWithFrame:")
-    override func initialize(frame: CGRect) -> Self {
-        _ = super.initialize(frame: frame)
-        configure()
+    func initialize(frame: CGRect) -> Self {
+        Super.initialize(objcObject, frame: frame, definedOn: SCNView.objCClass)
+        configureForScene()
         return self
     }
 
     @ObjCMethod("initWithFrame:options:")
     func initialize(frame: CGRect, options: NSObject?) -> Self {
-        _ = super.initialize(frame: frame)
-        configure()
+        Super.initialize(objcObject, frame: frame, definedOn: SCNView.objCClass)
+        configureForScene()
         return self
     }
 
     @ObjCMethod("initWithCoder:")
-    override func initialize(coder: NSObject) -> Self {
-        _ = super.initialize(coder: coder)
-        configure()
+    func initialize(coder: NSObject) -> Self {
+        Super.initialize(objcObject, coder: coder, definedOn: SCNView.objCClass)
+        configureForScene()
         return self
     }
 
-    private func configure() {
-        state.geometry.masksToBounds = true
-        state.geometry.backgroundColor = SKSupport.blackColor
-    }
-
     @ObjCMethod("dealloc")
-    override func dealloc() {
+    func dealloc() {
         Frames.remove(scn)
         SCNView.scnStates.remove(objcObject)
         SCNExtras.views.remove(objcObject)
-        super.dealloc()
+        ObjCRuntime.superDealloc(objcObject, definedOn: SCNView.objCClass.pointer)
     }
 
     @ObjCMethod("scene") func scene() -> SCNScene? { scn.scene }
@@ -967,10 +968,10 @@ open class SCNView: UIView {
             return
         }
         if scn.overlayView == nil {
-            let overlay = SKView.objCClass.object.allocated().unsafeCast(to: SKView.self).initialize(frame: state.bounds)
+            let overlay = SKView.objCClass.object.allocated().unsafeCast(to: SKView.self).initialize(frame: bounds())
             overlay.sk.allowsTransparency = true
             overlay.sk.isOverlay = true
-            overlay.state.geometry.backgroundColor = nil
+            overlay.layer()?.setBackgroundColor(nil)
             scn.overlayView = overlay
             addSubview(overlay)
         }
@@ -986,7 +987,7 @@ open class SCNView: UIView {
         scn.running = true
         let object = objcObject
         Frames.add(scn, framesPerSecond: scn.framesPerSecond) { _ in
-            UIView.wrap(object).unsafeCast(to: SCNView.self).runFrame()
+            NSObject(object).unsafeCast(to: SCNView.self).runFrame()
         }
     }
 
@@ -1026,13 +1027,29 @@ open class SCNView: UIView {
         if let delegate, delegate.responds(to: "renderer:willRenderScene:atTime:") {
             delegate.scnSendRenderer(self, willRenderScene: scene, atTime: time)
         }
-        if let overlay = scn.overlayView, overlay.state.bounds.size != state.bounds.size { overlay.setFrame(state.bounds) }
+        let bounds = bounds()
+        if let overlay = scn.overlayView, overlay.bounds().size != bounds.size { overlay.setFrame(bounds) }
         if scn.renderer == nil { scn.renderer = SCNRenderer() }
         scn.renderer?.time = Float(now - (scn.start ?? now))
-        scn.renderer?.draw(scene, pointOfView: scn.pointOfView, in: self, scale: state.geometry.contentsScale, layer: state.layer,
-                           defaultLighting: scn.autoenablesDefaultLighting)
+        if let layer = sceneLayer {
+            scn.renderer?.draw(scene, pointOfView: scn.pointOfView, in: self, scale: sceneScale, layer: layer,
+                               defaultLighting: scn.autoenablesDefaultLighting)
+        }
         if let delegate, delegate.responds(to: "renderer:didRenderScene:atTime:") {
             delegate.scnSendRenderer(self, didRenderScene: scene, atTime: time)
         }
+    }
+}
+
+/// What a Mac app's SCNView has that an NSView doesn't: a background colour,
+/// which is UIView's in an iOS app. Added to the class in a Mac app.
+@ObjCCategory("SCNViewAppKit", addedAtStartup: false)
+extension SCNView {
+    @ObjCMethod("backgroundColor") func appKitBackgroundColor() -> NSObject? { scn.backgroundColor.map { NSObject($0) } }
+
+    @ObjCMethod("setBackgroundColor:")
+    func setAppKitBackgroundColor(_ color: NSObject?) {
+        SKSupport.replace(&scn.backgroundColor, with: color?.objcObject)
+        layer()?.setBackgroundColor(color.flatMap { $0.responds(to: "CGColor") ? $0.skCGColor() : nil } ?? SKSupport.blackColor)
     }
 }

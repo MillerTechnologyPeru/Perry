@@ -21,7 +21,7 @@ enum SCNFile {
     /// The parsed archives by path: apps load a scene's file again for each
     /// copy of what is in it.
     nonisolated(unsafe) private static var archives: [String: SCNArchive] = [:]
-    nonisolated(unsafe) static var images: [String: UIImage] = [:]
+    nonisolated(unsafe) static var images: [String: NSObject] = [:]
 
     /// The scene in the main bundle at `name`, in `directory` if given.
     static func scene(named name: String, inDirectory directory: String?) -> SCNScene? {
@@ -85,7 +85,7 @@ enum SCNFile {
     }
 
     /// An OpenEXR picture as an 8-bit one: its values clamped and taken to the display's gamma.
-    static func exrImage(atPath path: String) -> UIImage? {
+    static func exrImage(atPath path: String) -> NSObject? {
         guard let bytes = read(path), let decoded = OpenEXR.decode(bytes) else { return nil }
         let (width, height, rgba) = decoded
         if getenv("PERRY_SCENEKIT_TRACE") != nil {
@@ -99,19 +99,19 @@ enum SCNFile {
         }
         guard let space = CG.colorSpaceCreateDeviceRGB() else { return nil }
         defer { CG.release(space) }
-        return pixels.withUnsafeMutableBytes { buffer -> UIImage? in
+        return pixels.withUnsafeMutableBytes { buffer -> NSObject? in
             guard let context = CG.bitmapContextCreate(buffer.baseAddress, width, height, 8, width * 4, space, 1 | 0x4000) else { return nil }
             defer { CG.release(context) }
             guard let picture = CG.bitmapContextCreateImage(context) else { return nil }
             defer { CG.release(picture) }
-            return UIImage.make(UIImage.objCClass, cgImage: picture, scale: 1)
+            return Platform.image(cgImage: picture, scale: 1)
         }
     }
 
     /// A sky as the six faces of a cube side by side (as the renderer's sky box reads them): blue above, paler
     /// toward the horizon, and the ground's colour below. It stands in for Model I/O's sky, whose numbers for the
     /// sun and the air are not read.
-    static func skyImage(ground: (Float, Float, Float)?, albedo: Float) -> UIImage? {
+    static func skyImage(ground: (Float, Float, Float)?, albedo: Float) -> NSObject? {
         let key = "sky:\(ground.map { "\($0.0),\($0.1),\($0.2)" } ?? "-"):\(albedo)"
         if let known = images[key] { return known }
         let size = 64
@@ -143,12 +143,12 @@ enum SCNFile {
         }
         guard let space = CG.colorSpaceCreateDeviceRGB() else { return nil }
         defer { CG.release(space) }
-        let made = pixels.withUnsafeMutableBytes { buffer -> UIImage? in
+        let made = pixels.withUnsafeMutableBytes { buffer -> NSObject? in
             guard let context = CG.bitmapContextCreate(buffer.baseAddress, size * 6, size, 8, size * 6 * 4, space, 1 | 0x4000) else { return nil }
             defer { CG.release(context) }
             guard let picture = CG.bitmapContextCreateImage(context) else { return nil }
             defer { CG.release(picture) }
-            return UIImage.make(UIImage.objCClass, cgImage: picture, scale: 1)
+            return Platform.image(cgImage: picture, scale: 1)
         }
         if let made { images[key] = made }
         return made
@@ -579,9 +579,9 @@ final class SCNSceneBuilder {
         state.spotOuter = CGFloat(archive.double(described["spotOuterAngle"]) ?? 45)
         // The colour is four floats; a pre-iOS 10 file's is an NSColor.
         let components = archive.floats(described["scncolor"])
-        let color = components.count >= 3 ? UIColor.rgb(CGFloat(components[0]), CGFloat(components[1]), CGFloat(components[2]), 1)
-            : UIColor.gray(1)
-        withExtendedLifetime(color) { SKSupport.replace(&state.color, with: color.objcObject) }
+        let color = components.count >= 3 ? Platform.rgb(CGFloat(components[0]), CGFloat(components[1]), CGFloat(components[2]), 1)
+            : Platform.color(white: 1)
+        SKSupport.replace(&state.color, with: color?.objcObject)
         return made
     }
 
@@ -649,14 +649,14 @@ final class SCNSceneBuilder {
                     if let image = SCNFile.exrImage(atPath: path) { SCNFile.images[path] = image; return image }
                     continue
                 }
-                if let image = UIImage.image(UIImage.objCClass, contentsOfFile: path) {
+                if let image = Platform.image(contentsOfFile: path) {
                     SCNFile.images[path] = image
                     return image
                 }
             }
         }
         guard let rgba = archive.color(described["color"]) else { return nil }
-        return UIColor.rgb(CGFloat(rgba.0), CGFloat(rgba.1), CGFloat(rgba.2), CGFloat(rgba.3))
+        return Platform.rgb(CGFloat(rgba.0), CGFloat(rgba.1), CGFloat(rgba.2), CGFloat(rgba.3))
     }
 
     // MARK: Geometry

@@ -446,9 +446,7 @@ static void link_provider(perry_loader *loader, perry_provider *provider, const 
 //   …/Network.framework/Network, /usr/lib/libnetwork.dylib -> Network
 //   …/OpenGLES.framework/OpenGLES, …/GLKit.framework/GLKit -> UIKit
 //   …/MetalKit.framework/MetalKit                       -> UIKit
-//   …/SpriteKit.framework/SpriteKit                     -> UIKit
-//   …/SceneKit.framework/SceneKit                       -> UIKit
-//   …/GameplayKit.framework/GameplayKit                 -> UIKit
+//   …/SceneKit.framework, …/SpriteKit.framework, …/GameplayKit.framework -> SceneKit
 //   /usr/lib/libAccessibility.dylib, …/Accessibility.framework/Accessibility -> UIKit
 //   …/Social.framework, …/SafariServices.framework, …/CoreText.framework  -> UIKit
 //   …/AVKit.framework                                    -> UIKit
@@ -554,18 +552,23 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
         snprintf(out, out_size, "QuartzCore");
         return true;
     }
+    // SceneKit, SpriteKit and GameplayKit are one provider, an iOS app's
+    // and a Mac app's alike: SceneKit draws SpriteKit's scenes, and
+    // GameplayKit's components hold their nodes.
+    if (strstr(install_name, "/SceneKit.framework/") || strstr(install_name, "/SpriteKit.framework/") ||
+        strstr(install_name, "/GameplayKit.framework/")) {
+        snprintf(out, out_size, "SceneKit");
+        return true;
+    }
     // UIKit keeps OpenGL ES's contexts and GLKit's views built on them,
-    // MetalKit's views over QuartzCore's Metal layers, SpriteKit's scenes
-    // drawn by its layers, SceneKit's scenes,
+    // MetalKit's views over QuartzCore's Metal layers,
     // answers libAccessibility's and Accessibility's questions about
     // accessibility settings, and stands in for Social's and Safari's view
     // controllers, AuthenticationServices' web sign-in sessions, CoreText's
     // text attributes, AVKit's player view controller and MessageUI's
     // compose view controllers.
     if (strstr(install_name, "/OpenGLES.framework/") || strstr(install_name, "/GLKit.framework/") ||
-        strstr(install_name, "/MetalKit.framework/") || strstr(install_name, "/SpriteKit.framework/") ||
-        strstr(install_name, "/SceneKit.framework/") || strstr(install_name, "/GameplayKit.framework/") ||
-        strstr(install_name, "/WebKit.framework/") || strcmp(install_name, "/usr/lib/libAccessibility.dylib") == 0 ||
+        strstr(install_name, "/MetalKit.framework/") || strstr(install_name, "/WebKit.framework/") || strcmp(install_name, "/usr/lib/libAccessibility.dylib") == 0 ||
         strstr(install_name, "/Accessibility.framework/") || strstr(install_name, "/Social.framework/") ||
         strstr(install_name, "/SafariServices.framework/") || strstr(install_name, "/AuthenticationServices.framework/") ||
         strstr(install_name, "/CoreText.framework/") ||

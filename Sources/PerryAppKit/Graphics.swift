@@ -44,7 +44,9 @@ open class NSColor: NSObject {
     /// NSColor's keyed archive: NSColorSpace 1 and 2 are RGB ("NSRGB": "r g
     /// b a"), 3 and 4 gray ("NSWhite": "w a"), 5 a CMYK or custom space's
     /// components, 6 a catalog color by name, with its value under
-    /// "NSColor"; 10 and 11 a component list ("NSComponents").
+    /// "NSColor"; 10 and 11 a component list ("NSComponents"). A colour of a
+    /// space of its own (NSCustomColorSpace, sRGB as Xcode picks colours)
+    /// has its components too, which are read before its converted RGB.
     @ObjCMethod("initWithCoder:")
     public required init(coder: NSObject?) {
         super.init()
@@ -58,7 +60,8 @@ open class NSColor: NSObject {
             guard let bytes = decoded.bytes(key) else { return [] }
             return String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self).split(separator: " ").compactMap { Double($0) }.map { CGFloat($0) }
         }
-        switch decoded.integer("NSColorSpace") {
+        let components = numbers("NSComponents")
+        switch components.count >= 2 ? 10 : decoded.integer("NSColorSpace") {
         case 1, 2:
             let v = numbers("NSRGB")
             if v.count >= 3 { (red, green, blue, alpha) = (v[0], v[1], v[2], v.count > 3 ? v[3] : 1) }
@@ -75,7 +78,7 @@ open class NSColor: NSObject {
                 (red, green, blue, alpha) = (fallback.red, fallback.green, fallback.blue, fallback.alpha)
             }
         default:
-            let v = numbers("NSComponents")
+            let v = components
             if v.count >= 4 { (red, green, blue, alpha) = (v[0], v[1], v[2], v[3]) } else if v.count >= 2 {
                 (red, green, blue, alpha) = (v[0], v[0], v[0], v[1])
             } else if let fallback = numbers("NSRGB").first {

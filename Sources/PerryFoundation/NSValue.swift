@@ -223,6 +223,99 @@ public class NSValue: NSObject {
         return value(cls, bytes: &range, objCType: NSRange.objCTypeEncoding)
     }
 
+    // MARK: Keyed archives
+
+    @ObjCClassMethod("supportsSecureCoding") static func supportsSecureCoding() -> Bool { true }
+
+    /// A keyed archive's value, as Foundation archives the geometry: a point
+    /// (NS.special 1), size (2) or rectangle (3) as its string form under
+    /// NS.pointval, NS.sizeval or NS.rectval, or a range (4) as
+    /// NS.rangeval.location and .length. A value of another kind archives
+    /// nothing a keyed archive can read back, and is empty.
+    @ObjCMethod("initWithCoder:")
+    func initialize(coder: ObjCObject) -> Self {
+        typealias DecodeInteger = @convention(c) (id, SEL, id?) -> Int
+        let integer = { (key: String) in
+            unsafeBitCast(ObjC.msgSend, to: DecodeInteger.self)(coder.id, ObjC.selector("decodeIntegerForKey:"), Strings.autoreleased(key))
+        }
+        /// The numbers in a value's string form, in order: "{{x, y}, {w, h}}".
+        func numbers(_ key: String, _ count: Int) -> [Double] {
+            let text = ObjC.send(coder.id, ObjC.selector("decodeObjectForKey:"), Strings.autoreleased(key)).flatMap { Strings.value(of: $0) } ?? ""
+            var values: [Double] = [], current = ""
+            for character in text + "," {
+                if character.isNumber || "+-.eE".contains(character) {
+                    current.append(character)
+                } else if !current.isEmpty {
+                    values.append(Double(current) ?? 0)
+                    current = ""
+                }
+            }
+            return values + Array(repeating: 0, count: max(count - values.count, 0))
+        }
+        func store<T>(_ value: T, _ type: String) {
+            var value = value
+            withUnsafeBytes(of: &value) { Storage.set(objcObject, ValueStorage(bytes: Array($0), type: type)) }
+        }
+        switch integer("NS.special") {
+        case 1:
+            let p = numbers("NS.pointval", 2)
+            store(CGPoint(x: .init(p[0]), y: .init(p[1])), Self.pointType)
+        case 2:
+            let s = numbers("NS.sizeval", 2)
+            store(CGSize(width: .init(s[0]), height: .init(s[1])), Self.sizeType)
+        case 3:
+            let r = numbers("NS.rectval", 4)
+            store(CGRect(origin: CGPoint(x: .init(r[0]), y: .init(r[1])), size: CGSize(width: .init(r[2]), height: .init(r[3]))), Self.rectType)
+        case 4:
+            store(NSRange(location: UInt(max(integer("NS.rangeval.location"), 0)), length: UInt(max(integer("NS.rangeval.length"), 0))), NSRange.objCTypeEncoding)
+        default:
+            Storage.set(objcObject, ValueStorage(bytes: [], type: ""))
+        }
+        return self
+    }
+
+    @ObjCMethod("encodeWithCoder:")
+    func encode(coder: ObjCObject) {
+        guard let storage else { return }
+        typealias EncodeInteger = @convention(c) (id, SEL, Int, id?) -> Void
+        typealias EncodeObject = @convention(c) (id, SEL, id?, id?) -> Void
+        let encodeInteger = { (value: Int, key: String) in
+            unsafeBitCast(ObjC.msgSend, to: EncodeInteger.self)(coder.id, ObjC.selector("encodeInteger:forKey:"), value, Strings.autoreleased(key))
+        }
+        let encodeString = { (value: String, key: String) in
+            unsafeBitCast(ObjC.msgSend, to: EncodeObject.self)(coder.id, ObjC.selector("encodeObject:forKey:"), Strings.autoreleased(value),
+                                                              Strings.autoreleased(key))
+        }
+        func text(_ value: Double) -> String {
+            let number = value
+            return number == number.rounded() && abs(number) < 1e15 ? String(Int64(number)) : String(number)
+        }
+        switch storage.type {
+        case Self.pointType:
+            let p = Values.load(objcObject, CGPoint(x: 0, y: 0))
+            encodeInteger(1, "NS.special")
+            encodeString("{\(text(Double(p.x))), \(text(Double(p.y)))}", "NS.pointval")
+        case Self.sizeType:
+            let s = Values.load(objcObject, CGSize(width: 0, height: 0))
+            encodeInteger(2, "NS.special")
+            encodeString("{\(text(Double(s.width))), \(text(Double(s.height)))}", "NS.sizeval")
+        case Self.rectType:
+            let r = Values.load(objcObject, CGRect(origin: CGPoint(x: 0, y: 0), size: CGSize(width: 0, height: 0)))
+            encodeInteger(3, "NS.special")
+            encodeString("{{\(text(Double(r.origin.x))), \(text(Double(r.origin.y)))}, {\(text(Double(r.size.width))), \(text(Double(r.size.height)))}}", "NS.rectval")
+        case NSRange.objCTypeEncoding:
+            let range = Values.load(objcObject, NSRange(location: 0, length: 0))
+            encodeInteger(4, "NS.special")
+            encodeInteger(Int(range.location), "NS.rangeval.location")
+            encodeInteger(Int(range.length), "NS.rangeval.length")
+        default:
+            break
+        }
+    }
+
+    /// The geometry's type encodings, as the values' methods make them.
+    private static let pointType = "{CGPoint=dd}", sizeType = "{CGSize=dd}", rectType = "{CGRect={CGPoint=dd}{CGSize=dd}}"
+
     @ObjCMethod("dealloc")
     func dealloc() {
         Storage.set(objcObject, nil)

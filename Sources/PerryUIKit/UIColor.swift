@@ -256,6 +256,38 @@ open class UIColor: NSObject {
                 return self
             }
         }
+        // An NSColor's archive, as a Mac writes one (SpriteKit's .sks files,
+        // which SpriteKit reads as UIColors): NSColorSpace 1 and 2 are RGB
+        // ("NSRGB": "r g b a"), 3 and 4 gray ("NSWhite": "w a"), 10 and 11 a
+        // component list ("NSComponents"), as AppKit's NSColor reads them. A
+        // colour of a space of its own (NSCustomColorSpace, sRGB as Xcode
+        // picks colours) has its components too, and its RGB converted.
+        if decoded.has("NSColorSpace") {
+            func numbers(_ key: String) -> [CGFloat] {
+                guard let data = decoded.object(key)?.as(NSData.self) else { return [] }
+                return String(decoding: data.byteArray.prefix { $0 != 0 }, as: UTF8.self).split(separator: " ")
+                    .compactMap { Double($0) }.map { CGFloat($0) }
+            }
+            let components = numbers("NSComponents")
+            switch components.count >= 2 ? 10 : decoded.integer("NSColorSpace") {
+            case 1, 2:
+                let v = numbers("NSRGB")
+                if v.count >= 3 { state.set(red: v[0], green: v[1], blue: v[2], alpha: v.count > 3 ? v[3] : 1) }
+            case 3, 4:
+                let v = numbers("NSWhite")
+                if let white = v.first { state.set(white: white, alpha: v.count > 1 ? v[1] : 1) }
+            default:
+                let v = components
+                if v.count >= 4 {
+                    state.set(red: v[0], green: v[1], blue: v[2], alpha: v[3])
+                } else if v.count >= 2 {
+                    state.set(white: v[0], alpha: v[1])
+                } else if let white = numbers("NSRGB").first {
+                    state.set(white: white, alpha: 1)
+                }
+            }
+            return self
+        }
         let alpha: CGFloat = decoded.has("UIAlpha") ? decoded.double("UIAlpha") : 1
         if decoded.integer("UIColorComponentCount") == 2 || (decoded.has("UIWhite") && !decoded.has("UIRed")) {
             state.set(white: decoded.double("UIWhite"), alpha: alpha)

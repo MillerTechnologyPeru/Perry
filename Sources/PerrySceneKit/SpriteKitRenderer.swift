@@ -91,7 +91,7 @@ enum SKGL {
 
 /// One view's drawing: its context, renderbuffer, program and textures.
 final class SKRenderer {
-    private let context: EAGLContext
+    private let context: GLHost.Context
     private var framebuffer: GLuint = 0, color: GLuint = 0
     private var size = (width: 0, height: 0)
     private var program: GLuint = 0
@@ -106,16 +106,20 @@ final class SKRenderer {
     private var frame = 0
     /// x, y in clip space, u, v, then premultiplied red, green, blue, alpha.
     private var vertices: [Float] = []
-    private var batch: (texture: GLuint, nearest: Bool)?
+    private var batch: (texture: GLuint, nearest: Bool, blend: Int)?
+    /// The blend mode of what is drawn next (SKBlendMode).
+    private var blending = 0
+    /// The scene's points to clip space, for particles that live in their target's.
+    private var sceneToClip = CGAffineTransform.identity
 
     init?() {
-        guard SKGL.load(), let made = EAGLContext.objCClass.object.allocated().unsafeCast(to: EAGLContext.self).initialize(api: 2)
+        guard SKGL.load(), let made = GLHost.makeContext()
         else { return nil }
         context = made
     }
 
     deinit {
-        guard EAGLContexts.setCurrent(context) else { return }
+        guard GLHost.makeCurrent(context) else { return }
         for (image, entry) in textures {
             var name = entry.texture
             GLES.deleteTextures?(1, &name)
@@ -125,7 +129,7 @@ final class SKRenderer {
         if buffer != 0 { SKGL.deleteBuffers(1, &buffer) }
         if color != 0 { GLES.deleteRenderbuffers(1, &color) }
         if framebuffer != 0 { GLES.deleteFramebuffers(1, &framebuffer) }
-        _ = EAGLContexts.setCurrent(nil)
+        GLHost.makeCurrent(nil)
     }
 
     // MARK: Setting up
@@ -240,8 +244,8 @@ final class SKRenderer {
     /// Draws the scene's frame at `width` by `height` pixels, the view's
     /// points times `scale`, and shows it in `layer`.
     func draw(_ scene: SKScene, in view: SKView, scale: CGFloat, layer: CALayer, opaque: Bool, background drawsBackground: Bool = true) {
-        render(scene, bounds: view.state.bounds.size, scale: scale, opaque: opaque, background: drawsBackground) { _, _ in
-            if Renderbuffers.show(color, context: context.state.context, layer: layer, opaque: opaque) { Display.markDirty() }
+        render(scene, bounds: view.bounds().size, scale: scale, opaque: opaque, background: drawsBackground) { width, height in
+            GLHost.show(color, width: width, height: height, context: context, layer: layer, opaque: opaque)
         }
     }
 
@@ -265,9 +269,9 @@ final class SKRenderer {
                         then finish: (Int, Int) -> Void) {
         let width = Int((bounds.width * scale).rounded()), height = Int((bounds.height * scale).rounded())
         guard width > 0, height > 0 else { return }
-        let previous = EAGLContexts.current?.object
-        guard EAGLContexts.setCurrent(context) else { return }
-        defer { _ = EAGLContexts.setCurrent(previous) }
+        let previous = GLHost.saveCurrent()
+        guard GLHost.makeCurrent(context) else { return }
+        defer { GLHost.restore(previous) }
         guard prepare(width: width, height: height) else { return }
         frame += 1
 
@@ -302,17 +306,26 @@ final class SKRenderer {
         }
 
         var visible: [(node: SKNode, matrix: CGAffineTransform, alpha: CGFloat, z: CGFloat)] = []
+        self.sceneToClip = sceneToClip
         collect(scene, parent: sceneToClip, alpha: 1, z: 0, isScene: true, into: &visible)
         let ordered = visible.enumerated().sorted { ($0.element.z, $0.offset) < ($1.element.z, $1.offset) }.map(\.element)
         for item in ordered {
             let state = item.node.node
             if item.node.is(SKShapeNode.self) {
+                blending = 0
                 drawShape(state, matrix: item.matrix, alpha: item.alpha, pixelsPerPoint: scale)
+            } else if item.node.is(SKEmitterNode.self) {
+                drawParticles(item.node.unsafeCast(to: SKEmitterNode.self), matrix: item.matrix, alpha: item.alpha)
+            } else if item.node.is(SKTileMapNode.self) {
+                drawTiles(item.node.unsafeCast(to: SKTileMapNode.self), matrix: item.matrix, alpha: item.alpha)
             } else {
+                blending = state.blendMode
                 drawSprite(state, matrix: item.matrix, alpha: item.alpha)
             }
         }
         flush()
+        blending = 0
+        SKGL.blendFunc(SKGL.one, SKGL.oneMinusSourceAlpha)
         evictTextures()
         finish(width, height)
     }
@@ -324,7 +337,10 @@ final class SKRenderer {
         let matrix = isScene ? parent : SKSupport.rotationScale(state).concatenating(parent)
         let alpha = alpha * (isScene ? 1 : state.alpha)
         let z = z + (isScene ? 0 : state.zPosition)
-        if node.is(SKSpriteNode.self) || node.is(SKShapeNode.self) || node.is(SKLabelNode.self) { list.append((node, matrix, alpha, z)) }
+        if node.is(SKSpriteNode.self) || node.is(SKShapeNode.self) || node.is(SKLabelNode.self) || node.is(SKEmitterNode.self)
+            || node.is(SKTileMapNode.self) {
+            list.append((node, matrix, alpha, z))
+        }
         for child in state.children {
             collect(child.unsafeCast(to: SKNode.self), parent: matrix, alpha: alpha, z: z, isScene: false, into: &list)
         }
@@ -344,7 +360,7 @@ final class SKRenderer {
             let mix = (1 + (tint.0 - 1) * factor, 1 + (tint.1 - 1) * factor, 1 + (tint.2 - 1) * factor)
             let a = Double(alpha)
             quad(rect, matrix: matrix, texture: name, nearest: texture.state.filtering == 0, coordinates: coordinates,
-                 color: (Float(mix.0 * a), Float(mix.1 * a), Float(mix.2 * a), Float(a)), flipped: true)
+                 color: (Float(mix.0 * a), Float(mix.1 * a), Float(mix.2 * a), Float(a)), flipped: true, rotated: texture.state.rotated)
         } else {
             quad(rect, matrix: matrix, texture: white, nearest: false, coordinates: CGRect(x: 0, y: 0, width: 1, height: 1),
                  color: SKRenderer.premultiplied(tint, alpha: Double(alpha)))
@@ -386,9 +402,64 @@ final class SKRenderer {
         }
     }
 
-    /// A rectangle in a node's points, through `matrix` to clip space.
+    // MARK: Particles and tiles
+
+    /// An emitter's particles: each a square of its size (its texture's without one) at its scale and rotation,
+    /// its colour blended into its texture by its colour blend, at its alpha; in its target's coordinates when
+    /// the emitter has one.
+    private func drawParticles(_ emitter: SKEmitterNode, matrix: CGAffineTransform, alpha: CGFloat) {
+        guard let system = emitter.emitter.system, !system.particles.isEmpty else { return }
+        blending = emitter.particleBlendMode()
+        let place = emitter.emitter.target.map { $0.toScene().concatenating(sceneToClip) } ?? matrix
+        let size = emitter.particleDrawSize
+        let texture = emitter.emitter.texture
+        let name = texture.flatMap { $0.state.image }.flatMap { self.texture(for: $0) } ?? white
+        let part = texture?.state.rect ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+        let coordinates = CGRect(x: part.minX, y: 1 - part.maxY, width: part.width, height: part.height)
+        for p in system.particles.sorted(by: { $0.z < $1.z }) {
+            let look = emitter.appearance(of: p)
+            let a = Double(min(max(look.alpha * alpha, 0), 1)) * look.color.3
+            guard a > 0, look.scale > 0 else { continue }
+            let w = size.width * look.scale, h = size.height * look.scale
+            let cosine = CGFloat(cos(Double(p.rotation))), sine = CGFloat(sin(Double(p.rotation)))
+            let local = CGAffineTransform(a: cosine, b: sine, c: -sine, d: cosine, tx: p.position.x, ty: p.position.y).concatenating(place)
+            let factor = texture == nil ? 1 : Double(min(max(look.blend, 0), 1))
+            let mix = (1 + (look.color.0 - 1) * factor, 1 + (look.color.1 - 1) * factor, 1 + (look.color.2 - 1) * factor)
+            quad(CGRect(x: -w / 2, y: -h / 2, width: w, height: h), matrix: local, texture: name, nearest: texture?.state.filtering == 0,
+                 coordinates: coordinates, color: (Float(mix.0 * a), Float(mix.1 * a), Float(mix.2 * a), Float(a)), flipped: texture != nil,
+                 rotated: texture?.state.rotated ?? false)
+        }
+    }
+
+    /// A tile map's cells: each its definition's texture now (an animated one's of the time), the map's colour
+    /// blended in by its colour blend.
+    private func drawTiles(_ map: SKTileMapNode, matrix: CGAffineTransform, alpha: CGFloat) {
+        let state = map.map
+        guard state.columns > 0, state.rows > 0, state.cells.count == state.columns * state.rows else { return }
+        blending = state.blendMode
+        let tint = SKRenderer.components(state.color) ?? (1, 1, 1, 1)
+        let factor = Double(min(max(state.colorBlendFactor, 0), 1))
+        let mix = (1 + (tint.0 - 1) * factor, 1 + (tint.1 - 1) * factor, 1 + (tint.2 - 1) * factor)
+        let a = Double(alpha)
+        let size = map.mapSize(), now = SKSupport.now()
+        for (index, cell) in state.cells.enumerated() {
+            guard let definition = cell?.definition, let texture = definition.texture(at: now), let image = texture.state.image,
+                  let name = self.texture(for: image) else { continue }
+            let column = index % state.columns, row = index / state.columns
+            let rect = CGRect(x: CGFloat(column) * state.tileSize.width - state.anchor.x * size.width,
+                              y: CGFloat(row) * state.tileSize.height - state.anchor.y * size.height,
+                              width: state.tileSize.width, height: state.tileSize.height)
+            let part = texture.state.rect
+            quad(rect, matrix: matrix, texture: name, nearest: texture.state.filtering == 0,
+                 coordinates: CGRect(x: part.minX, y: 1 - part.maxY, width: part.width, height: part.height),
+                 color: (Float(mix.0 * a), Float(mix.1 * a), Float(mix.2 * a), Float(a)), flipped: true, rotated: texture.state.rotated)
+        }
+    }
+
+    /// A rectangle in a node's points, through `matrix` to clip space. A picture turned in its atlas is turned
+    /// back.
     private func quad(_ rect: CGRect, matrix: CGAffineTransform, texture: GLuint, nearest: Bool, coordinates: CGRect,
-                      color: (Float, Float, Float, Float), flipped: Bool = false) {
+                      color: (Float, Float, Float, Float), flipped: Bool = false, rotated: Bool = false) {
         use(texture: texture, nearest: nearest)
         // Bottom left, bottom right, top right, top left; the picture's top
         // row is at the rectangle's top.
@@ -396,7 +467,9 @@ final class SKRenderer {
                        CGPoint(x: rect.maxX, y: rect.maxY), CGPoint(x: rect.minX, y: rect.maxY)].map { matrix.apply($0) }
         let u0 = Float(coordinates.minX), u1 = Float(coordinates.maxX)
         let top = Float(coordinates.minY), bottom = Float(coordinates.maxY)
-        let uv: [(Float, Float)] = flipped ? [(u0, bottom), (u1, bottom), (u1, top), (u0, top)] : [(u0, top), (u1, top), (u1, bottom), (u0, bottom)]
+        var uv: [(Float, Float)] = flipped ? [(u0, bottom), (u1, bottom), (u1, top), (u0, top)] : [(u0, top), (u1, top), (u1, bottom), (u0, bottom)]
+        // A quarter turned clockwise in its page: the rectangle's bottom left is the region's top left.
+        if rotated { uv = [uv[3], uv[0], uv[1], uv[2]] }
         for index in [0, 1, 2, 0, 2, 3] {
             vertices += [Float(corners[index].x), Float(corners[index].y), uv[index].0, uv[index].1, color.0, color.1, color.2, color.3]
         }
@@ -409,9 +482,9 @@ final class SKRenderer {
 
     /// Starts a new batch when the texture or its filtering changes.
     private func use(texture: GLuint, nearest: Bool) {
-        if let batch, batch.texture == texture, batch.nearest == nearest { return }
+        if let batch, batch.texture == texture, batch.nearest == nearest, batch.blend == blending { return }
         flush()
-        batch = (texture, nearest)
+        batch = (texture, nearest, blending)
     }
 
     private func flush() {
@@ -420,6 +493,16 @@ final class SKRenderer {
             return
         }
         GLES.bindTexture?(SKGL.texture2D, batch.texture)
+        // SKBlendMode, of premultiplied colours: alpha 0, add 1, subtract 2 (as alpha), multiply 3, multiply by
+        // two 4, screen 5, replace 6.
+        switch batch.blend {
+        case 1: SKGL.blendFunc(SKGL.one, SKGL.one)
+        case 3: SKGL.blendFunc(0x0306, SKGL.oneMinusSourceAlpha)
+        case 4: SKGL.blendFunc(0x0306, 0x0300)
+        case 5: SKGL.blendFunc(SKGL.one, 0x0301)
+        case 6: SKGL.blendFunc(SKGL.one, 0)
+        default: SKGL.blendFunc(SKGL.one, SKGL.oneMinusSourceAlpha)
+        }
         let filter = batch.nearest ? SKGL.nearest : SKGL.linear
         GLES.texParameteri?(SKGL.texture2D, SKGL.minFilter, filter)
         GLES.texParameteri?(SKGL.texture2D, SKGL.magFilter, filter)

@@ -756,8 +756,12 @@ public class NSKeyedUnarchiver: NSCoder {
         return ObjC.send(data, ObjC.selector("bytes")).map { UnsafeRawPointer($0) }
     }
 
+    /// A key's number: kept in the object, or an NSNumber it refers to, as
+    /// archives share numbers (SpriteKit's do).
     private func number(_ key: String) -> (Int64, Double)? {
-        switch storage?.field(key) {
+        var field = storage?.field(key)
+        if case .uid(let index)? = field, let objects = storage?.objects, index > 0, index < objects.count { field = objects[index] }
+        switch field {
         case .integer(let value)?: return (value, Double(value))
         case .real(let value)?: return (Int64(value), value)
         case .bool(let value)?: return (value ? 1 : 0, value ? 1 : 0)

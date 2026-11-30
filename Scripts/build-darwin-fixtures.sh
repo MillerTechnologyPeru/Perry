@@ -157,6 +157,7 @@ for src in Tests/Fixtures/Darwin/*/; do
     grep -q '<OpenGLES/' $sources && frameworks="$frameworks -framework OpenGLES -DGLES_SILENCE_DEPRECATION"
     grep -q '<GLKit/' $sources && frameworks="$frameworks -framework GLKit -framework OpenGLES -DGLES_SILENCE_DEPRECATION"
     grep -q '<WebKit/' $sources && frameworks="$frameworks -framework WebKit"
+    grep -q '<SpriteKit/' $sources && frameworks="$frameworks -framework SpriteKit"
 
     # A fixture with an Entitlements.plist is recorded on the iOS Simulator,
     # and on x86_64 so is one that uses OpenGL ES, which Mac Catalyst
@@ -202,7 +203,7 @@ for src in Tests/Fixtures/Darwin/*/; do
         for resource in "$src"/*; do
             case "$resource" in
                 *.m|*.metal|*/Info.plist|*/dependencies|*.xcdatamodeld|*/Entitlements.plist|*/no-reference) ;;
-                *) cp "$resource" "$app/" ;;
+                *) cp -R "$resource" "$app/" ;;
             esac
         done
     fi
@@ -292,7 +293,7 @@ for src in Tests/Fixtures/Darwin/*/; do
     for resource in "$src"/*; do
         case "$resource" in
             *.m|*.metal|*/Info.plist|*/dependencies|*.xcdatamodeld|*/Entitlements.plist|*/no-reference) ;;
-            *) cp "$resource" "$macos/Resources/" ;;
+            *) cp -R "$resource" "$macos/Resources/" ;;
         esac
     done
 

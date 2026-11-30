@@ -6,9 +6,8 @@ import PerryObjCInterop
 // (SKScene's sceneToView reads it). The rest are kept, for what an app sets
 // to be what it reads back, and so that their children are drawn where they
 // are: a crop node shows its children whole, with no mask; an emitter emits
-// nothing; a shader's source is not compiled; a tile map has no tiles.
-// Nodes are not read from .sks files: one made from a file's name is nil,
-// but for an emitter, which is an empty one.
+// nothing; a shader's source is not compiled. Nodes are read from .sks
+// files by SpriteKitArchives.swift.
 
 @ObjCClass("SKCameraNode")
 open class SKCameraNode: SKNode {
@@ -50,7 +49,18 @@ final class SKEmitterState: ObjectState {
     var texture: SKTexture?
     var color: UnsafeMutableRawPointer?
     var target: SKNode?
+    /// The particles' colours, alphas, scales and colour blends over their lives, by property.
+    var sequences: [String: SKKeyframeSequence] = [:]
+    /// Its particles, once it has any (SpriteKitParticles.swift).
+    var system: SKParticleSystem?
     deinit { ObjCRuntime.release(color) }
+
+    /// Another emitter's settings.
+    func copy(from other: SKEmitterState) {
+        (numbers, texture, target, sequences) = (other.numbers, other.texture, other.target,
+                                                  other.sequences.mapValues { $0.copy(zone: nil) })
+        SKSupport.replace(&color, with: other.color)
+    }
 }
 
 @ObjCClass("SKEmitterNode")
@@ -64,7 +74,7 @@ open class SKEmitterNode: SKNode {
         super.dealloc()
     }
 
-    private func number(_ key: String, _ fallback: CGFloat = 0) -> CGFloat { emitter.numbers[key] ?? fallback }
+    private func number(_ key: String, _ fallback: CGFloat = 0) -> CGFloat { emitter.number(key, fallback) }
 
     @ObjCMethod("particleBirthRate") func particleBirthRate() -> CGFloat { number("birthRate") }
     @ObjCMethod("setParticleBirthRate:") func setParticleBirthRate(_ value: CGFloat) { emitter.numbers["birthRate"] = value }
@@ -108,21 +118,79 @@ open class SKEmitterNode: SKNode {
     @ObjCMethod("setParticleBlendMode:") func setParticleBlendMode(_ mode: Int) { emitter.numbers["blendMode"] = CGFloat(mode) }
     @ObjCMethod("targetNode") func targetNode() -> SKNode? { emitter.target }
     @ObjCMethod("setTargetNode:") func setTargetNode(_ target: SKNode?) { emitter.target = target }
-    @ObjCMethod("resetSimulation") func resetSimulation() {}
-    @ObjCMethod("advanceSimulationTime:") func advanceSimulationTime(_ time: Double) {}
-}
-
-@ObjCCategory("SKNodeFiles")
-extension SKNode {
-    /// A node from an .sks file. The files are not read: an emitter is an empty one, anything else is none.
-    @ObjCClassMethod("nodeWithFileNamed:")
-    static func node(_ cls: ObjCClass, fileNamed name: String) -> SKNode? {
-        guard cls.pointer == SKEmitterNode.objCClass.pointer else { return nil }
-        return cls.object.allocated().unsafeCast(to: SKNode.self)
+    @ObjCMethod("particlePosition") func particlePosition() -> CGPoint { CGPoint(x: number("positionX"), y: number("positionY")) }
+    @ObjCMethod("setParticlePosition:") func setParticlePosition(_ point: CGPoint) { emitter.numbers["positionX"] = point.x; emitter.numbers["positionY"] = point.y }
+    @ObjCMethod("xAcceleration") func xAcceleration() -> CGFloat { number("accelerationX") }
+    @ObjCMethod("setXAcceleration:") func setXAcceleration(_ value: CGFloat) { emitter.numbers["accelerationX"] = value }
+    @ObjCMethod("yAcceleration") func yAcceleration() -> CGFloat { number("accelerationY") }
+    @ObjCMethod("setYAcceleration:") func setYAcceleration(_ value: CGFloat) { emitter.numbers["accelerationY"] = value }
+    @ObjCMethod("particleRotation") func particleRotation() -> CGFloat { number("rotation") }
+    @ObjCMethod("setParticleRotation:") func setParticleRotation(_ value: CGFloat) { emitter.numbers["rotation"] = value }
+    @ObjCMethod("particleRotationRange") func particleRotationRange() -> CGFloat { number("rotationRange") }
+    @ObjCMethod("setParticleRotationRange:") func setParticleRotationRange(_ value: CGFloat) { emitter.numbers["rotationRange"] = value }
+    @ObjCMethod("particleRotationSpeed") func particleRotationSpeed() -> CGFloat { number("rotationSpeed") }
+    @ObjCMethod("setParticleRotationSpeed:") func setParticleRotationSpeed(_ value: CGFloat) { emitter.numbers["rotationSpeed"] = value }
+    @ObjCMethod("particleAlphaRange") func particleAlphaRange() -> CGFloat { number("alphaRange") }
+    @ObjCMethod("setParticleAlphaRange:") func setParticleAlphaRange(_ value: CGFloat) { emitter.numbers["alphaRange"] = value }
+    @ObjCMethod("particleColorBlendFactorRange") func particleColorBlendFactorRange() -> CGFloat { number("colorBlendFactorRange") }
+    @ObjCMethod("setParticleColorBlendFactorRange:") func setParticleColorBlendFactorRange(_ value: CGFloat) { emitter.numbers["colorBlendFactorRange"] = value }
+    @ObjCMethod("particleColorBlendFactorSpeed") func particleColorBlendFactorSpeed() -> CGFloat { number("colorBlendFactorSpeed") }
+    @ObjCMethod("setParticleColorBlendFactorSpeed:") func setParticleColorBlendFactorSpeed(_ value: CGFloat) { emitter.numbers["colorBlendFactorSpeed"] = value }
+    @ObjCMethod("particleColorSequence") func particleColorSequence() -> SKKeyframeSequence? { emitter.sequences["color"] }
+    @ObjCMethod("setParticleColorSequence:") func setParticleColorSequence(_ sequence: SKKeyframeSequence?) { emitter.sequences["color"] = sequence }
+    @ObjCMethod("particleAlphaSequence") func particleAlphaSequence() -> SKKeyframeSequence? { emitter.sequences["alpha"] }
+    @ObjCMethod("setParticleAlphaSequence:") func setParticleAlphaSequence(_ sequence: SKKeyframeSequence?) { emitter.sequences["alpha"] = sequence }
+    @ObjCMethod("particleScaleSequence") func particleScaleSequence() -> SKKeyframeSequence? { emitter.sequences["scale"] }
+    @ObjCMethod("setParticleScaleSequence:") func setParticleScaleSequence(_ sequence: SKKeyframeSequence?) { emitter.sequences["scale"] = sequence }
+    @ObjCMethod("particleColorBlendFactorSequence") func particleColorBlendFactorSequence() -> SKKeyframeSequence? { emitter.sequences["colorBlendFactor"] }
+    @ObjCMethod("setParticleColorBlendFactorSequence:") func setParticleColorBlendFactorSequence(_ sequence: SKKeyframeSequence?) {
+        emitter.sequences["colorBlendFactor"] = sequence
     }
 
-    @ObjCMethod("initWithFileNamed:")
-    func initialize(fileNamed name: String) -> Self? { self.is(SKEmitterNode.self) ? self : nil }
+    /// An emitter as the particle editor saves one: its node's, and each particle property under its own key.
+    @ObjCMethod("initWithCoder:")
+    func initializeEmitter(coder: NSObject) -> Self {
+        decodeNode(coder)
+        let c = SKCoder(coder)
+        let numbers: [(String, String, CGFloat)] = [
+            ("_birthrate", "birthRate", 0), ("_numParticlesToEmit", "count", 0), ("_lifetime", "lifetime", 1),
+            ("_lifetimeVariance", "lifetimeRange", 0), ("_emissionAngle", "emissionAngle", 0),
+            ("_emissionAngleVariance", "emissionAngleRange", 0), ("_startSpeed", "speed", 0), ("_startSpeedVariance", "speedRange", 0),
+            ("_startRotation", "rotation", 0), ("_startRotationVariance", "rotationRange", 0), ("_rotationSpeed", "rotationSpeed", 0),
+            ("_startScale", "scale", 1), ("_startScaleVariance", "scaleRange", 0), ("_scaleSpeed", "scaleSpeed", 0),
+            ("_startOpacity", "alpha", 1), ("_startOpacityVariance", "alphaRange", 0), ("_opacitySpeed", "alphaSpeed", 0),
+            ("_startZPosition", "zPosition", 0), ("_startColorMix", "colorBlendFactor", 0),
+            ("_startColorBlendVariance", "colorBlendFactorRange", 0), ("_colorBlendSpeed", "colorBlendFactorSpeed", 0),
+            ("_particleBlendMode", "blendMode", 0),
+        ]
+        for (key, name, fallback) in numbers { emitter.numbers[name] = c.number(key, fallback) }
+        setParticlePosition(c.point("_startPosition"))
+        setParticlePositionRange(c.point("_startPositionVariance"))
+        let acceleration = c.point("_acceleration")
+        (emitter.numbers["accelerationX"], emitter.numbers["accelerationY"]) = (acceleration.x, acceleration.y)
+        setParticleSize(c.size("_startSize"))
+        if let color = c.color("_startColor") { setParticleColor(color) }
+        if let texture = c.object("_particleTexture"), texture.is(SKTexture.self) { emitter.texture = texture.unsafeCast(to: SKTexture.self) }
+        if let target = c.object("_target"), target.is(SKNode.self) { emitter.target = target.unsafeCast(to: SKNode.self) }
+        for (key, name) in [("_particleColorSequence", "color"), ("_particleAlphaSequence", "alpha"), ("_particleScaleSequence", "scale"),
+                            ("_particleColorBlendFactorSequence", "colorBlendFactor")] {
+            if let sequence = c.object(key), sequence.is(SKKeyframeSequence.self) { emitter.sequences[name] = sequence.unsafeCast(to: SKKeyframeSequence.self) }
+        }
+        return self
+    }
+    /// Its particles gone, and its count to emit begun again.
+    @ObjCMethod("resetSimulation") func resetSimulation() { emitter.system = nil }
+
+    /// Its particles as they would be `time` seconds on, in sixtieths of a second.
+    @ObjCMethod("advanceSimulationTime:")
+    func advanceSimulationTime(_ time: Double) {
+        var left = max(time, 0)
+        while left > 0 {
+            let dt = min(left, 1.0 / 60)
+            step(dt)
+            left -= dt
+        }
+    }
 }
 
 // MARK: - Shaders
@@ -245,45 +313,4 @@ open class SKUniform: NSObject {
     @ObjCMethod("setFloatValue:") func setFloatValue(_ value: Float) { uniform.value = value }
     @ObjCMethod("textureValue") func textureValue() -> SKTexture? { uniform.texture }
     @ObjCMethod("setTextureValue:") func setTextureValue(_ texture: SKTexture?) { uniform.texture = texture }
-}
-
-// MARK: - Tile maps
-
-final class SKTileMapState: ObjectState {
-    var columns = 0, rows = 0
-    var tileSize = CGSize.zero
-}
-
-@ObjCClass("SKTileMapNode")
-open class SKTileMapNode: SKNode {
-    static let mapStates = StateTable<SKTileMapState>()
-    var map: SKTileMapState { SKTileMapNode.mapStates[objcObject] }
-
-    @ObjCMethod("dealloc")
-    override func dealloc() {
-        SKTileMapNode.mapStates.remove(objcObject)
-        super.dealloc()
-    }
-
-    @ObjCMethod("numberOfColumns") func numberOfColumns() -> Int { map.columns }
-    @ObjCMethod("setNumberOfColumns:") func setNumberOfColumns(_ count: Int) { map.columns = count }
-    @ObjCMethod("numberOfRows") func numberOfRows() -> Int { map.rows }
-    @ObjCMethod("setNumberOfRows:") func setNumberOfRows(_ count: Int) { map.rows = count }
-    @ObjCMethod("tileSize") func tileSize() -> CGSize { map.tileSize }
-    @ObjCMethod("setTileSize:") func setTileSize(_ size: CGSize) { map.tileSize = size }
-    @ObjCMethod("mapSize") func mapSize() -> CGSize {
-        CGSize(width: CGFloat(map.columns) * map.tileSize.width, height: CGFloat(map.rows) * map.tileSize.height)
-    }
-    @ObjCMethod("tileDefinitionAtColumn:row:") func tileDefinition(atColumn column: Int, row: Int) -> NSObject? { nil }
-    @ObjCMethod("tileGroupAtColumn:row:") func tileGroup(atColumn column: Int, row: Int) -> NSObject? { nil }
-    @ObjCMethod("centerOfTileAtColumn:row:") func centerOfTile(atColumn column: Int, row: Int) -> CGPoint {
-        let size = mapSize()
-        return CGPoint(x: (CGFloat(column) + 0.5) * map.tileSize.width - size.width / 2, y: (CGFloat(row) + 0.5) * map.tileSize.height - size.height / 2)
-    }
-    @ObjCMethod("tileColumnIndexFromPosition:") func tileColumnIndex(fromPosition position: CGPoint) -> Int {
-        map.tileSize.width > 0 ? Int(((position.x + mapSize().width / 2) / map.tileSize.width).rounded(.down)) : 0
-    }
-    @ObjCMethod("tileRowIndexFromPosition:") func tileRowIndex(fromPosition position: CGPoint) -> Int {
-        map.tileSize.height > 0 ? Int(((position.y + mapSize().height / 2) / map.tileSize.height).rounded(.down)) : 0
-    }
 }

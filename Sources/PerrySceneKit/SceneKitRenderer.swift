@@ -53,7 +53,7 @@ enum SCNGL {
 
 /// One view's drawing: its context, renderbuffers, program and meshes.
 final class SCNRenderer {
-    private let context: EAGLContext
+    private let context: GLHost.Context
     private var framebuffer: GLuint = 0, color: GLuint = 0, depth: GLuint = 0
     private var size = (width: 0, height: 0)
     private var program: GLuint = 0
@@ -83,13 +83,13 @@ final class SCNRenderer {
     private var skyProgram: GLuint = 0
 
     init?() {
-        guard SCNGL.load(), let made = EAGLContext.objCClass.object.allocated().unsafeCast(to: EAGLContext.self).initialize(api: 2)
+        guard SCNGL.load(), let made = GLHost.makeContext()
         else { return nil }
         context = made
     }
 
     deinit {
-        guard EAGLContexts.setCurrent(context) else { return }
+        guard GLHost.makeCurrent(context) else { return }
         for entry in buffers.values {
             var name = entry.buffer
             SKGL.deleteBuffers(1, &name)
@@ -110,7 +110,7 @@ final class SCNRenderer {
         if depth != 0 { GLES.deleteRenderbuffers(1, &depth) }
         if color != 0 { GLES.deleteRenderbuffers(1, &color) }
         if framebuffer != 0 { GLES.deleteFramebuffers(1, &framebuffer) }
-        _ = EAGLContexts.setCurrent(nil)
+        GLHost.makeCurrent(nil)
     }
 
     // MARK: Setting up
@@ -355,12 +355,12 @@ final class SCNRenderer {
     /// Draws the scene's frame, seen from `pointOfView` or the scene's first
     /// camera, and shows it in `layer`.
     func draw(_ scene: SCNScene, pointOfView: SCNNode?, in view: SCNView, scale: CGFloat, layer: CALayer, defaultLighting: Bool) {
-        let bounds = view.state.bounds.size
+        let bounds = view.bounds().size
         let width = Int((bounds.width * scale).rounded()), height = Int((bounds.height * scale).rounded())
         guard width > 0, height > 0 else { return }
-        let previous = EAGLContexts.current?.object
-        guard EAGLContexts.setCurrent(context) else { return }
-        defer { _ = EAGLContexts.setCurrent(previous) }
+        let previous = GLHost.saveCurrent()
+        guard GLHost.makeCurrent(context) else { return }
+        defer { GLHost.restore(previous) }
         guard prepare(width: width, height: height) else { return }
         frame += 1
 
@@ -425,7 +425,7 @@ final class SCNRenderer {
         evictBuffers()
         evictTextures()
 
-        if Renderbuffers.show(color, context: context.state.context, layer: layer, opaque: true) { Display.markDirty() }
+        GLHost.show(color, width: width, height: height, context: context, layer: layer, opaque: true)
     }
 
     /// A cube map's six faces in a row (+x, -x, +y, -y, +z, -z), drawn as the sky: each pixel looks along its ray from the camera.
@@ -562,7 +562,7 @@ final class SCNRenderer {
 
     private func backgroundColor(of scene: SCNScene, in view: SCNView) -> (Float, Float, Float) {
         if let contents = scene.scene.background?.property.contents, let rgb = SCNRenderer.rgb(of: contents) { return rgb }
-        if let color = view.state.geometry.backgroundColor, let values = CG.colorGetComponents(color) {
+        if let color = view.sceneBackgroundColor, let values = CG.colorGetComponents(color) {
             switch CG.colorGetNumberOfComponents(color) {
             case 2: return (Float(values[0]), Float(values[0]), Float(values[0]))
             case 4...: return (Float(values[0]), Float(values[1]), Float(values[2]))
