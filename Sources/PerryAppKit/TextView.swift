@@ -124,6 +124,15 @@ open class NSTextStorage: NSObject {
     private func sendSetAttributes(_ attributes: UnsafeMutableRawPointer?, _ range: NSRange) {
         unsafeBitCast(ObjCRuntime.msgSend, to: SendObjectRange.self)(objcObject, ObjCRuntime.selector("setAttributes:range:"), attributes, range)
     }
+    /// The storage's own text changed over `range` (in the old text), told
+    /// through -edited:range:changeInLength: as AppKit's storage tells it:
+    /// between -beginEditing and -endEditing it is kept for -endEditing to
+    /// process (a highlighter colouring text in one batch has it drawn).
+    private func noteEdit(_ mask: UInt, _ range: NSRange, _ delta: Int = 0) {
+        typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UInt, NSRange, Int) -> Void
+        unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(objcObject, ObjCRuntime.selector("edited:range:changeInLength:"), mask, range, delta)
+    }
+    private static let editedAttributes: UInt = 1, editedCharacters: UInt = 2
 
     /// A new attributed string (+1) of `range` of the text, made of the
     /// primitives.
@@ -179,7 +188,7 @@ open class NSTextStorage: NSObject {
     func setAttributes(_ attributes: NSObject?, range: NSRange) {
         unsafeBitCast(ObjCRuntime.msgSend, to: SendObjectRange.self)(contents.objcObject, ObjCRuntime.selector("setAttributes:range:"),
                                                                      attributes?.objcObject, range)
-        edited()
+        noteEdit(Self.editedAttributes, range)
     }
 
     @ObjCMethod("attribute:atIndex:effectiveRange:")
@@ -208,6 +217,7 @@ open class NSTextStorage: NSObject {
         guard !keepsOwnText else {
             unsafeBitCast(ObjCRuntime.msgSend, to: SendObjectObjectRange.self)(contents.objcObject, ObjCRuntime.selector("addAttribute:value:range:"),
                                                                                name?.objcObject, value?.objcObject, range)
+            noteEdit(Self.editedAttributes, range)
             return
         }
         guard let name, let value else { return }
@@ -219,6 +229,7 @@ open class NSTextStorage: NSObject {
         guard !keepsOwnText else {
             unsafeBitCast(ObjCRuntime.msgSend, to: SendObjectRange.self)(contents.objcObject, ObjCRuntime.selector("addAttributes:range:"),
                                                                          attributes?.objcObject, range)
+            noteEdit(Self.editedAttributes, range)
             return
         }
         guard let attributes else { return }
@@ -230,6 +241,7 @@ open class NSTextStorage: NSObject {
         guard !keepsOwnText else {
             unsafeBitCast(ObjCRuntime.msgSend, to: SendObjectRange.self)(contents.objcObject, ObjCRuntime.selector("removeAttribute:range:"),
                                                                          name?.objcObject, range)
+            noteEdit(Self.editedAttributes, range)
             return
         }
         guard let name else { return }
@@ -481,8 +493,9 @@ open class NSTextStorage: NSObject {
             replaceText(in: NSRange(location: 0, length: UInt(textLength)), withAttributed: value?.objcObject)
             return
         }
+        let old = textLength
         Send.void(contents.objcObject, "setAttributedString:", value?.objcObject)
-        edited()
+        noteEdit(Self.editedAttributes | Self.editedCharacters, NSRange(location: 0, length: UInt(old)), textLength - old)
     }
     @ObjCMethod("appendAttributedString:")
     func appendAttributedString(_ value: NSObject?) {
@@ -490,15 +503,16 @@ open class NSTextStorage: NSObject {
             replaceText(in: NSRange(location: UInt(textLength), length: 0), withAttributed: value?.objcObject)
             return
         }
+        let old = textLength
         Send.void(contents.objcObject, "appendAttributedString:", value?.objcObject)
-        edited()
+        noteEdit(Self.editedAttributes | Self.editedCharacters, NSRange(location: UInt(old), length: 0), textLength - old)
     }
     @ObjCMethod("replaceCharactersInRange:withString:")
     func replaceCharacters(in range: NSRange, with string: String?) {
         typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, NSRange, UnsafeMutableRawPointer?) -> Void
         unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(contents.objcObject, ObjCRuntime.selector("replaceCharactersInRange:withString:"), range,
                                                        (string ?? "").objCArgument())
-        edited()
+        noteEdit(Self.editedCharacters, range, (string ?? "").utf16.count - Int(range.length))
     }
     @ObjCMethod("replaceCharactersInRange:withAttributedString:")
     func replaceCharacters(in range: NSRange, withAttributedString string: NSObject?) {
@@ -507,9 +521,10 @@ open class NSTextStorage: NSObject {
             return
         }
         typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, NSRange, UnsafeMutableRawPointer?) -> Void
+        let old = textLength
         unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(contents.objcObject, ObjCRuntime.selector("replaceCharactersInRange:withAttributedString:"), range,
                                                        string?.objcObject)
-        edited()
+        noteEdit(Self.editedAttributes | Self.editedCharacters, range, textLength - old)
     }
     @ObjCMethod("deleteCharactersInRange:")
     func deleteCharacters(in range: NSRange) {
@@ -518,7 +533,7 @@ open class NSTextStorage: NSObject {
             return
         }
         unsafeBitCast(ObjCRuntime.msgSend, to: SendRange.self)(contents.objcObject, ObjCRuntime.selector("deleteCharactersInRange:"), range)
-        edited()
+        noteEdit(Self.editedCharacters, range, -Int(range.length))
     }
     @ObjCMethod("copyWithZone:")
     func copy(zone: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
@@ -1050,6 +1065,9 @@ open class NSTextView: NSText {
         typingAttributesObject?.as(NSDictionary.self)?.object(forKey: "NSFont")?.as(NSFont.self) ?? effectiveFont
     }
     @ObjCMethod("textStorage") func textStorage() -> NSTextStorage? { storage }
+    /// NSTextInputClient's whole text, which AppKit answers with the text
+    /// storage itself: MacDown's editor reads it as each key is typed.
+    @ObjCMethod("attributedString") func attributedString() -> NSTextStorage? { storage }
     @ObjCMethod("layoutManager") func layoutManager() -> NSLayoutManager? { manager }
     @ObjCMethod("textContainer") func textContainer() -> NSTextContainer? { container }
     @ObjCMethod("setTextContainer:")
