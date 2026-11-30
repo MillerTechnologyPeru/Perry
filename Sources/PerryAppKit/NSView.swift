@@ -20,6 +20,9 @@ import PerryObjCInterop
 open class NSView: NSResponder {
     var frame = CGRect.zero
     var boundsOrigin = CGPoint.zero
+    /// The frame's size over the bounds': a view whose bounds are half its
+    /// frame's size draws its contents, and its subviews, twice as large.
+    var boundsScale = CGSize(width: 1, height: 1)
     var draggedTypes: NSObject?
     var constraintsNeedUpdate = true
     var subviews: [NSView] = []
@@ -155,7 +158,17 @@ open class NSView: NSResponder {
 
     var superview: NSView? { superviewObject.map(NSView.wrap) }
     var window: NSWindow? { windowObject.map(NSWindow.wrap) }
-    var bounds: CGRect { CGRect(origin: boundsOrigin, size: frame.size) }
+    var bounds: CGRect {
+        CGRect(origin: boundsOrigin, size: CGSize(width: frame.width / boundsScale.width, height: frame.height / boundsScale.height))
+    }
+    /// The size in its layer's points of a unit of the view's frame: its
+    /// superviews' bounds scales.
+    var frameScale: CGSize { superview?.contentScale ?? CGSize(width: 1, height: 1) }
+    /// The size in its layer's points of a unit of the view's bounds.
+    var contentScale: CGSize {
+        let outer = frameScale
+        return CGSize(width: outer.width * boundsScale.width, height: outer.height * boundsScale.height)
+    }
     /// -isFlipped, as the view's class answers.
     var flipped: Bool { Send.bool(objcObject, "isFlipped") }
 
@@ -202,8 +215,8 @@ open class NSView: NSResponder {
 
     @ObjCMethod("setBounds:")
     func setBounds(_ bounds: CGRect) {
-        setBoundsOrigin(bounds.origin)
-        if bounds.size != frame.size { Send.void(objcObject, "setFrameSize:", size: bounds.size) }
+        Send.void(objcObject, "setBoundsOrigin:", point: bounds.origin)
+        Send.void(objcObject, "setBoundsSize:", size: bounds.size)
     }
     @ObjCMethod("setBoundsOrigin:")
     func setBoundsOrigin(_ origin: CGPoint) {
@@ -213,7 +226,41 @@ open class NSView: NSResponder {
         if draws && redrawsWhenScrolled { setNeedsDisplay(true) }
         if postsBoundsChangedNotifications { post(Constants.NSViewBoundsDidChangeNotification, object: self) }
     }
-    @ObjCMethod("setBoundsSize:") func setBoundsSize(_ size: CGSize) { Send.void(objcObject, "setFrameSize:", size: size) }
+    /// Scales the contents, keeping the frame: the bounds' size over the
+    /// frame's is the scale. A size of nothing, or a frame of nothing, has
+    /// no scale, and changes none.
+    @ObjCMethod("setBoundsSize:")
+    func setBoundsSize(_ size: CGSize) {
+        guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0, frame.width > 0, frame.height > 0 else { return }
+        setBoundsScale(CGSize(width: frame.width / size.width, height: frame.height / size.height))
+    }
+
+    @ObjCMethod("scaleUnitSquareToSize:")
+    func scaleUnitSquare(to size: CGSize) {
+        guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return }
+        setBoundsScale(CGSize(width: boundsScale.width * size.width, height: boundsScale.height * size.height))
+    }
+
+    private func setBoundsScale(_ scale: CGSize) {
+        guard scale != boundsScale else { return }
+        boundsScale = scale
+        boundsScaleChanged()
+        setNeedsDisplay(true)
+        for subview in subviews { subview.outerScaleChanged() }
+        if postsBoundsChangedNotifications { post(Constants.NSViewBoundsDidChangeNotification, object: self) }
+    }
+
+    /// The bounds' scale changed, and with it their size: for subclasses
+    /// that lay out within their bounds.
+    func boundsScaleChanged() {}
+
+    /// A superview's scale changed: the layer moves and resizes, and the
+    /// view and its subviews draw again at the new size.
+    func outerScaleChanged() {
+        updateLayerGeometry()
+        if draws { setNeedsDisplay(true) }
+        for subview in subviews { subview.outerScaleChanged() }
+    }
 
     private func postFrameChanged() {
         if postsFrameChangedNotifications { post(Constants.NSViewFrameDidChangeNotification, object: self) }
@@ -640,11 +687,15 @@ open class NSView: NSResponder {
         let wrapped = CALayer(objcObject: layer.objcObject, ownership: .retain)
         var rect = frame
         if let superview {
-            if !superview.flipped { rect.origin.y = superview.frame.height - frame.maxY }
-            // Scrolled by the superview's bounds origin: up a flipped view,
-            // down one whose y axis points up.
-            rect.origin.x -= superview.boundsOrigin.x
-            rect.origin.y += superview.flipped ? -superview.boundsOrigin.y : superview.boundsOrigin.y
+            // Scrolled by the superview's bounds origin, and scaled by its
+            // bounds' scale and its superviews': y from the top in a
+            // flipped superview, from the bottom in one whose y axis points
+            // up.
+            let scale = superview.contentScale, origin = superview.boundsOrigin
+            rect.origin.x = (frame.minX - origin.x) * scale.width
+            rect.origin.y = superview.flipped ? (frame.minY - origin.y) * scale.height
+                : superview.frame.height * superview.frameScale.height - (frame.maxY - origin.y) * scale.height
+            rect.size = CGSize(width: frame.width * scale.width, height: frame.height * scale.height)
         } else if windowObject != nil {
             rect.origin = .zero
         }
@@ -859,9 +910,11 @@ open class NSView: NSResponder {
         NSGraphicsContext.with(context, flipped: flipped) {
             // The layer's context has its origin at the top left.
             if !flipped {
-                CG.translateCTM(context, 0, frame.height)
+                CG.translateCTM(context, 0, frame.height * frameScale.height)
                 CG.scaleCTM(context, 1, -1)
             }
+            let scale = contentScale
+            if scale.width != 1 || scale.height != 1 { CG.scaleCTM(context, scale.width, scale.height) }
             CG.translateCTM(context, -boundsOrigin.x, -boundsOrigin.y)
             Send.void(objcObject, "viewWillDraw")
             let previous = NSView.focused
@@ -933,17 +986,17 @@ open class NSView: NSResponder {
     /// window's, for a view without one), and back.
     func toSuperview(_ point: CGPoint) -> CGPoint {
         let superFlipped = superview?.flipped ?? false
-        let x = frame.minX + point.x - boundsOrigin.x
-        let local = point.y - boundsOrigin.y
+        let x = frame.minX + (point.x - boundsOrigin.x) * boundsScale.width
+        let local = (point.y - boundsOrigin.y) * boundsScale.height
         let y = flipped != superFlipped ? frame.minY + frame.height - local : frame.minY + local
         return CGPoint(x: x, y: y)
     }
 
     func fromSuperview(_ point: CGPoint) -> CGPoint {
         let superFlipped = superview?.flipped ?? false
-        let x = point.x - frame.minX + boundsOrigin.x
+        let x = (point.x - frame.minX) / boundsScale.width + boundsOrigin.x
         let y = flipped != superFlipped ? frame.minY + frame.height - point.y : point.y - frame.minY
-        return CGPoint(x: x, y: y + boundsOrigin.y)
+        return CGPoint(x: x, y: y / boundsScale.height + boundsOrigin.y)
     }
 
     /// In the window's base coordinates.
@@ -981,8 +1034,11 @@ open class NSView: NSResponder {
     func convert(_ rect: CGRect, from view: NSView?) -> CGRect { convert(rect) { self.convert($0, from: view) } }
     @ObjCMethod("convertRect:toView:")
     func convert(_ rect: CGRect, to view: NSView?) -> CGRect { convert(rect) { self.convert($0, to: view) } }
-    @ObjCMethod("convertSize:fromView:") func convert(_ size: CGSize, from view: NSView?) -> CGSize { size }
-    @ObjCMethod("convertSize:toView:") func convert(_ size: CGSize, to view: NSView?) -> CGSize { size }
+    /// Sizes scale between views whose bounds are scaled.
+    @ObjCMethod("convertSize:fromView:")
+    func convert(_ size: CGSize, from view: NSView?) -> CGSize { convert(CGRect(origin: .zero, size: size), from: view).size }
+    @ObjCMethod("convertSize:toView:")
+    func convert(_ size: CGSize, to view: NSView?) -> CGSize { convert(CGRect(origin: .zero, size: size), to: view).size }
 
     var backingScale: CGFloat { window?.backingScaleFactor() ?? Screens.display.density }
     @ObjCMethod("convertRectToBacking:") func convertRectToBacking(_ rect: CGRect) -> CGRect { Backing.scale(rect, by: backingScale) }

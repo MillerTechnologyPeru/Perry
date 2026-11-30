@@ -695,7 +695,7 @@ open class NSLayoutManager: NSObject {
         NSLayoutManager.store(NSRange(location: UInt(fragment.range.lowerBound), length: UInt(fragment.range.count)), effectiveRange)
         var rect = toContainer(fragment.rect)
         rect.origin.x = 0
-        rect.size.width = view.frame.width - 2 * view.textContainerInset.width
+        rect.size.width = view.bounds.width - 2 * view.textContainerInset.width
         return rect
     }
 
@@ -1451,7 +1451,9 @@ open class NSTextView: NSText {
     func textChanged() {
         cachedFragments = nil
         if verticallyResizable {
-            let height = textSize(width: frame.width).height + 2 * textContainerInset.height
+            // The text's height in the bounds, which are scaled when zoomed,
+            // as the frame's.
+            let height = (textSize(width: bounds.width).height + 2 * textContainerInset.height) * boundsScale.height
             let clip = superview?.as(NSClipView.self)?.bounds.height ?? 0
             let target = min(maxSize.height, max(minSize.height, max(height, clip)))
             if abs(target - frame.height) > 0.5 { Send.void(objcObject, "setFrameSize:", size: CGSize(width: frame.width, height: target)) }
@@ -1467,13 +1469,16 @@ open class NSTextView: NSText {
         super.setFrameSize(size)
     }
 
+    /// Zoomed: the lines are as wide as the bounds now are.
+    override func boundsScaleChanged() { textChanged() }
+
     // MARK: Layout
 
     /// The text's lines, each with the characters it holds.
     var fragments: [Fragment] {
         if let cachedFragments { return cachedFragments }
         let padding = container?.lineFragmentPadding ?? 5
-        let width = max(1, frame.width - 2 * (textContainerInset.width + padding))
+        let width = max(1, bounds.width - 2 * (textContainerInset.width + padding))
         let (runs, style) = runs()
         let units = Array(string.utf16)
         let minimumHeight = Text.lineHeight(effectiveFont)

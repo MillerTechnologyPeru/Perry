@@ -974,12 +974,18 @@ public final class NSNumberFormatter: NSFormatter {
     func initialize(coder: ObjCObject) -> Self {
         let fields = ArchivedFields(coder: coder.id, fields: Self.archivedFields)
         let storage = storage
-        if let attributes = fields.object("NS.attributes"), ObjC.isKind(attributes, of: Dictionaries.dictionaryClass),
-           let style = ObjC.send(attributes, ObjC.selector("objectForKey:"), Strings.autoreleased("numberStyle")) {
-            storage.setStyle(ObjC.sendInt(style, ObjC.selector("integerValue"), nil))
+        var legacy = true
+        if let attributes = fields.object("NS.attributes"), ObjC.isKind(attributes, of: Dictionaries.dictionaryClass) {
+            if let style = ObjC.send(attributes, ObjC.selector("objectForKey:"), Strings.autoreleased("numberStyle")) {
+                storage.setStyle(ObjC.sendInt(style, ObjC.selector("integerValue"), nil))
+            }
+            if let behavior = ObjC.send(attributes, ObjC.selector("objectForKey:"), Strings.autoreleased("formatterBehavior")) {
+                legacy = ObjC.sendInt(behavior, ObjC.selector("integerValue"), nil) == 1000
+            }
         }
         if let positive = fields.string("NS.positiveformat"), !positive.isEmpty {
-            let negative = fields.string("NS.negativeformat") ?? ""
+            var positive = positive, negative = fields.string("NS.negativeformat") ?? ""
+            if legacy { (positive, negative) = (Self.legacyPattern(positive), Self.legacyPattern(negative)) }
             storage.pattern = negative.isEmpty || negative == positive ? positive : positive + ";" + negative
         }
         if let allows = fields.bool("NS.allowsfloats") { storage.allowsFloats = allows }
@@ -1414,6 +1420,22 @@ public final class NSNumberFormatter: NSFormatter {
     func setTextAttributesForNegativeInfinity(_ value: ObjCObject?) { setTextAttributes("NegativeInfinity", value) }
 
     // MARK: Legacy (Mac OS X 10.0) behavior
+
+    /// A Mac OS X 10.0 format as an ICU pattern. In 10.0 formats, "%" and
+    /// "‰" are written as they are, so "0%" writes 118 as "118%". In ICU
+    /// patterns they multiply by 100 and 1000, so they are quoted, as is
+    /// the quote mark.
+    static func legacyPattern(_ format: String) -> String {
+        var pattern = ""
+        for character in format {
+            switch character {
+            case "'": pattern += "''"
+            case "%", "‰": pattern += "'\(character)'"
+            default: pattern.append(character)
+            }
+        }
+        return pattern
+    }
 
     /// The grouping separator and whether it's used, by their 10.0 names.
     @ObjCMethod("thousandSeparator") func thousandSeparator() -> String { groupingSeparator() }

@@ -332,7 +332,9 @@ open class NSScrollView: NSView {
         func update(_ scroller: NSScroller?, has: Bool, visible length: CGFloat, whole total: CGFloat, offset: CGFloat) {
             guard let scroller else { return }
             let scrollable = total > length + 0.5
-            scroller.setHidden(!has || (!scrollable && autohidesScrollers) || !scrollable)
+            // One that doesn't autohide stays, an empty track, when there
+            // is nothing to scroll (its knob hides itself).
+            scroller.setHidden(!has || (!scrollable && autohidesScrollers))
             scroller.knobProportion = total > 0 ? min(1, length / total) : 1
             scroller.value = scrollable ? max(0, min(1, offset / (total - length))) : 0
             scroller.knobChanged()
@@ -520,6 +522,10 @@ open class NSClipView: NSView {
         if constrained.origin != boundsOrigin { Send.void(objcObject, "setBoundsOrigin:", point: constrained.origin) }
         superview?.as(NSScrollView.self)?.reflectScrolledClipView(self)
     }
+
+    /// Zoomed: the bounds show more or less of the document, which they
+    /// stay within, and the scrollers show how much.
+    override func boundsScaleChanged() { documentFrameChanged() }
 
     @ObjCMethod("setFrameSize:")
     override func setFrameSize(_ size: CGSize) {

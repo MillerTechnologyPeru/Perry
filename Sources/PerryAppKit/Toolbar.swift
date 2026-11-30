@@ -76,17 +76,22 @@ open class NSToolbar: NSObject {
         guard let delegateObject, Send.responds(delegateObject, "toolbarDefaultItemIdentifiers:") else { return }
         let identifiers = Send.object(delegateObject, "toolbarDefaultItemIdentifiers:", objcObject).map(NSObject.init)?.as(NSArray.self)?.elements ?? []
         for identifier in identifiers {
-            if let item = makeItem(identifier.stringValue) { items.append(item) }
+            if let item = makeItem(identifier.stringValue, object: identifier) { items.append(item) }
         }
     }
 
-    private func makeItem(_ identifier: String) -> NSToolbarItem? {
+    /// The item for an identifier. The delegate is handed the identifier
+    /// object it gave, if there is one, so the item it makes keeps that
+    /// very object: Bean's preferences tell its items apart by comparing
+    /// -itemIdentifier against its own string constants by pointer.
+    private func makeItem(_ identifier: String, object: NSObject? = nil) -> NSToolbarItem? {
         if let standard = NSToolbarItem.standard(identifier) { return standard }
         guard let delegateObject else { return identifiedItems[identifier] }
         typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer, UnsafeMutableRawPointer?, Bool) -> UnsafeMutableRawPointer?
         let made = unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(delegateObject, ObjCRuntime.selector("toolbar:itemForItemIdentifier:willBeInsertedIntoToolbar:"),
-                                                                 objcObject, identifier.objCArgument(), true)
+                                                                 objcObject, object?.objcObject ?? identifier.objCArgument(), true)
         let item = made.map(NSObject.init)?.as(NSToolbarItem.self) ?? identifiedItems[identifier]
+        if let item, let object, item.identifier == identifier, item.identifierObject == nil { item.identifierObject = object }
         item?.toolbarObject = objcObject
         return item
     }
@@ -177,6 +182,8 @@ open class NSToolbar: NSObject {
 @ObjCClass("NSToolbarItem")
 open class NSToolbarItem: NSObject {
     var identifier = ""
+    /// The object the identifier came as, given back by -itemIdentifier.
+    var identifierObject: NSObject?
     var label = ""
     var paletteLabel = ""
     var toolTip: String?
@@ -259,7 +266,8 @@ open class NSToolbarItem: NSObject {
     /// Where a tracking separator's divider is, in the toolbar view.
     func trackedDividerX(in view: ToolbarView) -> CGFloat? { nil }
 
-    @ObjCMethod("itemIdentifier") func itemIdentifier() -> String { identifier }
+    @ObjCMethod("itemIdentifier")
+    func itemIdentifier() -> NSObject { identifierObject ?? NSObject(objCReturnValue: identifier.objCArgument()) }
     @ObjCMethod("toolbar") func toolbar() -> NSToolbar? { toolbarObject.map { NSToolbar.objCInstance($0, ownership: .retain) } }
     @ObjCMethod("label") func itemLabel() -> String { label }
     @ObjCMethod("setLabel:") func setLabel(_ value: String?) { label = value ?? ""; changed() }
@@ -711,6 +719,14 @@ open class ToolbarView: NSView {
         let point = convert(event.locationInWindow, from: nil)
         guard let (item, _) = buttons.first(where: { $0.frame.contains(point) }), item === wasPressed, item.enabled,
               let action = item.action else { return }
+        // A selectable item, as the delegate lists them, becomes the
+        // selected one when clicked, as preference windows' panes do.
+        if let toolbar = item.toolbar(), let delegate = toolbar.delegateObject,
+           Send.responds(delegate, "toolbarSelectableItemIdentifiers:"),
+           let selectable = Send.object(delegate, "toolbarSelectableItemIdentifiers:", toolbar.objcObject).map(NSObject.init)?.as(NSArray.self)?.elements,
+           selectable.contains(where: { $0.stringValue == item.identifier }) {
+            toolbar.setSelectedItemIdentifier(item.identifier)
+        }
         _ = App.shared?.sendAction(action, to: item.target.map(NSObject.init), from: item)
     }
 }
