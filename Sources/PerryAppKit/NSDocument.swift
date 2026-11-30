@@ -448,10 +448,26 @@ enum Documents {
             guard let className = string("NSDocumentClass"), !className.isEmpty else { return nil }
             let extensions = (entry.object(forKeyObject: "CFBundleTypeExtensions".objCObject)?.as(NSArray.self)?.elements ?? []).map(\.stringValue)
             let package = entry.object(forKeyObject: "LSTypeIsPackage".objCObject).map { Send.bool($0.objcObject, "boolValue") } ?? false
-            return DocumentType(name: string("CFBundleTypeName") ?? "", extensions: extensions,
+            return DocumentType(name: pasteboardType(string("CFBundleTypeName") ?? ""), extensions: extensions,
                                 className: className, role: string("CFBundleTypeRole") ?? "", isPackage: package)
         }
     }()
+
+    /// A type named after a pasteboard type, as TextEdit names its RTF type
+    /// NSRTFPboardType, is that pasteboard type: before UTIs AppKit named
+    /// the type by the constant's value, which the program compares with.
+    static func pasteboardType(_ name: String) -> String {
+        switch name {
+        case "NSRTFPboardType": AppKitNames.NSRTFPboardType
+        case "NSRTFDPboardType": AppKitNames.NSRTFDPboardType
+        case "NSHTMLPboardType": AppKitNames.NSHTMLPboardType
+        case "NSPDFPboardType": AppKitNames.NSPDFPboardType
+        case "NSPICTPboardType": AppKitNames.NSPICTPboardType
+        case "NSTIFFPboardType": AppKitNames.NSTIFFPboardType
+        case "NSTabularTextPboardType": AppKitNames.NSTabularTextPboardType
+        default: name
+        }
+    }
 
     /// The names of the types a document class handles.
     static func types(className: String) -> NSObject {
@@ -780,8 +796,13 @@ open class NSDocumentController: NSObject {
             _ = Send.bool(delegate, "applicationOpenUntitledFile:", App.shared?.objcObject)
             return
         }
+        // Sent, for a subclass's override (TextEdit's, which marks the
+        // document transient, for a file opened later to replace).
+        typealias Open = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, Bool,
+                                         UnsafeMutablePointer<UnsafeMutableRawPointer?>) -> UnsafeMutableRawPointer?
         var error: UnsafeMutableRawPointer?
-        _ = controller.openUntitledDocument(display: true, error: &error)
+        _ = unsafeBitCast(ObjCRuntime.msgSend, to: Open.self)(controller.objcObject, ObjCRuntime.selector("openUntitledDocumentAndDisplay:error:"),
+                                                              true, &error)
     }
 }
 
