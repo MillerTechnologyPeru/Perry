@@ -1,4 +1,4 @@
-import GraphiteBase
+import GraphiteCore
 
 // Pascal strings: Str255s, a length byte and up to 255 MacRoman bytes,
 // through Graphite's PascalString.
