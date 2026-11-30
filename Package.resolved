@@ -1,5 +1,5 @@
 {
-  "originHash" : "9a87175c7a07eb5482054871ab4836802613dd681e8f8916dca80249920ee8c4",
+  "originHash" : "97f090c480781102e7199e3d28652ae5969974a96fd04b0f8ddabe3303de1182",
   "pins" : [
     {
       "identity" : "box2d",
@@ -70,7 +70,7 @@
       "location" : "https://github.com/PureSwift/Graphite.git",
       "state" : {
         "branch" : "master",
-        "revision" : "2de7838871ff34535987601e2fc82acf0ed267e4"
+        "revision" : "fd9fa59898fb2fa1a93d604bd6500d9eed765500"
       }
     },
     {
