@@ -202,7 +202,7 @@ enum DarwinFixtures {
     }
 
     /// Fixtures written in Swift, which run on Apple's Swift runtime.
-    static let swift = ["Journal", "Tempo"]
+    static let swift = ["Hourglass", "Journal", "Tempo"]
 
     /// The Swift runtime directory of this machine's architecture: the
     /// standard library Scripts/build-swift-runtime.sh builds, with Perry's
