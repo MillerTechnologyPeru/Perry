@@ -1002,6 +1002,60 @@ public func CGPathApplyWithBlock(_ path: Ref?, _ block: UnsafeMutableRawPointer?
     }
 }
 
+/// void CGPathApplyWithBlock2(CGPathRef, void (^)(const CGPathElement *,
+/// bool *stop)): as CGPathApplyWithBlock, until the block sets *stop.
+@c(_CGPathApplyWithBlock2)
+public func CGPathApplyWithBlock2(_ path: Ref?, _ block: UnsafeMutableRawPointer?) {
+    guard let block, let commands = Paths.state(path)?.commands else { return }
+    typealias Invoke = @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?, UnsafeMutablePointer<Bool>) -> Void
+    let invoke = unsafeBitCast(block.load(fromByteOffset: MemoryLayout<UnsafeRawPointer>.size + 8, as: UnsafeRawPointer.self),
+                               to: Invoke.self)
+    let points = UnsafeMutablePointer<CGPoint>.allocate(capacity: 3)
+    defer { points.deallocate() }
+    var stop = false
+    for command in commands {
+        var element = (type: Paths.element(command, points), padding: Int32(0), points: UnsafeMutableRawPointer(points))
+        withUnsafePointer(to: &element) { invoke(block, UnsafeRawPointer($0), &stop) }
+        if stop { break }
+    }
+}
+
+/// The number of elements CGPathApply gives.
+@c(_CGPathGetNumberOfElements)
+public func CGPathGetNumberOfElements(_ path: Ref?) -> Int { Paths.state(path)?.commands.count ?? 0 }
+
+/// The number of points in the path's elements: one to move or draw a line,
+/// two for a quadratic curve, three for a cubic one and none to close.
+@c(_CGPathGetNumberOfPoints)
+public func CGPathGetNumberOfPoints(_ path: Ref?) -> Int {
+    (Paths.state(path)?.commands ?? []).reduce(0) { count, command in
+        switch command {
+        case .move, .line: count + 1
+        case .quad: count + 2
+        case .curve: count + 3
+        case .close: count
+        }
+    }
+}
+
+extension Paths {
+    /// A command's CGPathElementType, with its points written to `points`.
+    static func element(_ command: PathCommand, _ points: UnsafeMutablePointer<CGPoint>) -> Int32 {
+        switch command {
+        case .move(let x, let y): points[0] = CGPoint(x: CGFloat(x), y: CGFloat(y)); return 0
+        case .line(let x, let y): points[0] = CGPoint(x: CGFloat(x), y: CGFloat(y)); return 1
+        case .quad(let a, let b, let x, let y):
+            (points[0], points[1]) = (CGPoint(x: CGFloat(a), y: CGFloat(b)), CGPoint(x: CGFloat(x), y: CGFloat(y)))
+            return 2
+        case .curve(let a, let b, let c, let d, let x, let y):
+            (points[0], points[1], points[2]) = (CGPoint(x: CGFloat(a), y: CGFloat(b)), CGPoint(x: CGFloat(c), y: CGFloat(d)),
+                                                 CGPoint(x: CGFloat(x), y: CGFloat(y)))
+            return 3
+        case .close: return 4
+        }
+    }
+}
+
 /// The block CGPathApplyWithBlock calls, for its C function; paths are
 /// applied on one thread at a time.
 enum PathBlock {
