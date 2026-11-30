@@ -4,7 +4,8 @@ import PerryObjCInterop
 // CATransaction: the settings changes to layers are animated with, nested
 // by -begin and -commit; outside them, an implicit transaction lasts the
 // run loop's turn. A transaction's completion block runs once the
-// animations added in it have finished, or when it ends if there are none.
+// animations added in it have finished, or when it ends if there are none,
+// and not before every completion item made during it is invalidated.
 
 @ObjCClass("CATransaction")
 open class CATransaction: NSObject {
@@ -13,7 +14,20 @@ open class CATransaction: NSObject {
         var completion: ObjCBlock?
         /// When the last animation added in it ends.
         var end: Double = 0
+        /// Which transaction it is, for its completion items.
+        var id = CATransaction.makeID()
+        /// Completion items made during it and not yet invalidated.
+        var holds = 0
     }
+
+    nonisolated(unsafe) private static var nextID = 0
+    static func makeID() -> Int {
+        nextID += 1
+        return nextID
+    }
+
+    /// Transactions that have ended and wait for their completion items.
+    nonisolated(unsafe) private static var held: [Int: Transaction] = [:]
 
     nonisolated(unsafe) static var stack: [Transaction] = []
     /// The run loop turn's transaction, outside any explicit one.
@@ -44,8 +58,13 @@ open class CATransaction: NSObject {
         }
     }
 
-    /// Runs the completion block when the transaction's animations end.
+    /// Runs the completion block when the transaction's animations end,
+    /// once its completion items are invalidated.
     private static func finish(_ transaction: Transaction) {
+        if transaction.holds > 0 {
+            held[transaction.id] = transaction
+            return
+        }
         guard let completion = transaction.completion else { return }
         let wait = transaction.end - Clock.now
         if wait > 0 { Dispatch.onMain(after: wait) { Blocks.call(completion) } } else { Dispatch.onMain { Blocks.call(completion) } }
@@ -59,6 +78,30 @@ open class CATransaction: NSObject {
     }
 
     @ObjCClassMethod("begin") static func begin() { stack.append(Transaction()) }
+
+    /// Holds the current transaction's completion: the id of the transaction.
+    static func holdCompletion() -> Int {
+        current.holds += 1
+        return current.id
+    }
+
+    /// Releases a hold on a transaction's completion, running it if the
+    /// transaction has ended and this was its last hold.
+    static func releaseCompletion(of id: Int) {
+        if let index = stack.lastIndex(where: { $0.id == id }) {
+            stack[index].holds -= 1
+        } else if implicit.id == id {
+            implicit.holds -= 1
+        } else if var transaction = held[id] {
+            transaction.holds -= 1
+            if transaction.holds > 0 {
+                held[id] = transaction
+            } else {
+                held[id] = nil
+                finish(transaction)
+            }
+        }
+    }
 
     @ObjCClassMethod("commit")
     static func commit() {
@@ -108,4 +151,30 @@ enum TransactionConstants {
     static let kCATransactionAnimationDuration = "animationDuration"
     static let kCATransactionAnimationTimingFunction = "animationTimingFunction"
     static let kCATransactionCompletionBlock = "completionBlock"
+}
+
+/// Core Animation's private hold on the current transaction's completion
+/// block, which SwiftUI takes while its own updates are outstanding: the
+/// block waits until every item made during the transaction is invalidated
+/// (or deallocated).
+@ObjCClass("CATransactionCompletionItem")
+open class CATransactionCompletionItem: NSObject {
+    var transaction: Int?
+
+    @ObjCMethod("init")
+    public required override init() {
+        super.init()
+        transaction = CATransaction.holdCompletion()
+    }
+
+    @ObjCClassMethod("completionItem") static func completionItem() -> CATransactionCompletionItem { CATransactionCompletionItem() }
+
+    @ObjCMethod("invalidate")
+    func invalidate() {
+        guard let transaction else { return }
+        self.transaction = nil
+        CATransaction.releaseCompletion(of: transaction)
+    }
+
+    deinit { invalidate() }
 }
