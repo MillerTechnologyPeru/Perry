@@ -1097,9 +1097,20 @@ static void load_dependencies(perry_loader *loader, perry_image *image) {
             continue;
         }
 
-        // Libraries shipped inside the app are loaded as Mach-O.
+        // Libraries shipped inside the app are loaded as Mach-O; one at an
+        // absolute path the host lacks may be in the app's container, which
+        // is its root: Xcode 2 links its private frameworks in
+        // /System/Library/PrivateFrameworks, where its installer put them.
         char *path = name[0] == '@' ? expand_install_name(loader, image, name)
                                     : (file_exists(name) ? strdup(name) : NULL);
+        if (!path && name[0] == '/' && loader->root) {
+            char rooted[PATH_MAX];
+            snprintf(rooted, sizeof(rooted), "%s%s", loader->root, name);
+            if (file_exists(rooted)) {
+                perry_trace(PERRY_TRACE_LOAD, "%s -> %s", name, rooted);
+                path = strdup(rooted);
+            }
+        }
         if (path) {
             dep->image = find_loaded(loader, path);
             if (!dep->image)
