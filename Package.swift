@@ -95,6 +95,7 @@ let package = Package(
         .library(name: "PerryDeviceCheck", type: .dynamic, targets: ["PerryDeviceCheck"]),
         .library(name: "PerryWatchConnectivity", type: .dynamic, targets: ["PerryWatchConnectivity"]),
         .library(name: "PerryMetricKit", type: .dynamic, targets: ["PerryMetricKit"]),
+        .library(name: "PerryOSLog", type: .dynamic, targets: ["PerryOSLog"]),
         .library(name: "PerryBackgroundTasks", type: .dynamic, targets: ["PerryBackgroundTasks"]),
         .library(name: "PerryLocalAuthentication", type: .dynamic, targets: ["PerryLocalAuthentication"]),
         .library(name: "PerryPushKit", type: .dynamic, targets: ["PerryPushKit"]),
@@ -484,6 +485,12 @@ let package = Package(
         // MetricKit's manager, with no metrics.
         .target(
             name: "PerryMetricKit",
+            dependencies: ["PerryInterface", "PerryObjCInterop"],
+            plugins: ["PerryProviderPlugin"]
+        ),
+        // OSLog's store of the messages the process has logged.
+        .target(
+            name: "PerryOSLog",
             dependencies: ["PerryInterface", "PerryObjCInterop"],
             plugins: ["PerryProviderPlugin"]
         ),
