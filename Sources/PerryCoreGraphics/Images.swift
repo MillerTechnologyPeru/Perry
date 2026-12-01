@@ -329,12 +329,25 @@ public func CGColorSpaceIsHLGBased(_ space: Ref?) -> Bool {
     ColorSpaces.state(space)?.name?.contains("HLG") ?? false
 }
 
+/// A space's name: the one it was made with, or a device space's name for
+/// it, as macOS names its device spaces.
+private func colorSpaceName(_ space: Ref?) -> String? {
+    guard let state = ColorSpaces.state(space) else { return nil }
+    if let name = state.name { return name }
+    switch state.model {
+    case 0: return "kCGColorSpaceDeviceGray"
+    case 1: return "kCGColorSpaceDeviceRGB"
+    case 2: return "kCGColorSpaceDeviceCMYK"
+    default: return nil
+    }
+}
+
 @c(_CGColorSpaceCopyName)
-public func CGColorSpaceCopyName(_ space: Ref?) -> Ref? { ColorSpaces.state(space)?.name.flatMap { $0.objCOwnedReturnValue() } }
+public func CGColorSpaceCopyName(_ space: Ref?) -> Ref? { colorSpaceName(space).flatMap { $0.objCOwnedReturnValue() } }
 
 @c(_CGColorSpaceGetName)
 public func CGColorSpaceGetName(_ space: Ref?) -> Ref? {
-    ColorSpaces.state(space)?.name.map { ConstantStrings.make($0) }
+    colorSpaceName(space).map { ConstantStrings.make($0) }
 }
 
 @c(_CGColorSpaceRetain) public func CGColorSpaceRetain(_ space: Ref?) -> Ref? { ObjCRuntime.retain(space) }
