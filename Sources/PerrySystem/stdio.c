@@ -241,9 +241,20 @@ int darwin_vsnprintf_chk(char *buf, size_t maxlen, int flag, size_t slen, const 
 
 // MARK: - Errors
 
+// Darwin's words for a number it has no error of: "Undefined error: 0" for
+// 0 and "Unknown error: N" for the rest, in a buffer of the thread's own,
+// as Darwin's strerror writes them. Its errors are glibc's, by the Linux
+// error each translates to.
 char *darwin_strerror(int darwin_errno) DARWIN_SYMBOL(strerror);
 char *darwin_strerror(int darwin_errno) {
-    return strerror(perry_linux_errno_from_darwin(darwin_errno));
+    static _Thread_local char unknown[48];
+    int linux_errno = perry_linux_errno_from_darwin(darwin_errno);
+    // Unknown numbers translate to EINVAL, as Darwin's EINVAL (22) does.
+    if (darwin_errno == 0 || (linux_errno == EINVAL && darwin_errno != 22)) {
+        snprintf(unknown, sizeof unknown, "%s error: %d", darwin_errno == 0 ? "Undefined" : "Unknown", darwin_errno);
+        return unknown;
+    }
+    return strerror(linux_errno);
 }
 
 void darwin_perror(const char *prefix) DARWIN_SYMBOL(perror);
