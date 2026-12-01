@@ -233,6 +233,12 @@ open class NSSplitView: NSView {
     @ObjCMethod("dividerStyle") func splitDividerStyle() -> Int { dividerStyle }
     @ObjCMethod("setDividerStyle:") func setDividerStyle(_ value: Int) { dividerStyle = value; adjustSubviews() }
     @ObjCMethod("dividerThickness") func dividerThickness() -> CGFloat { dividerStyle == 1 ? 9 : dividerStyle == 3 ? 10 : 1 }
+    /// The thickness the panes are laid out and the dividers drawn with:
+    /// sent, so a subclass's -dividerThickness counts.
+    var sentDividerThickness: CGFloat {
+        typealias Thickness = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer) -> CGFloat
+        return unsafeBitCast(ObjCRuntime.msgSend, to: Thickness.self)(objcObject, ObjCRuntime.selector("dividerThickness"))
+    }
     @ObjCMethod("dividerColor") func dividerColor() -> NSColor { NSColor.separatorColor() }
     @ObjCMethod("autosaveName") func splitAutosaveName() -> String? { autosaveName }
     @ObjCMethod("setAutosaveName:") func setAutosaveName(_ name: String?) { autosaveName = name }
@@ -275,7 +281,7 @@ open class NSSplitView: NSView {
     func maxPossiblePosition(ofDividerAt index: Int) -> CGFloat {
         let panes = self.panes.filter { !$0.hidden }
         guard index >= 0, index + 1 < panes.count else { return vertical ? bounds.width : bounds.height }
-        return (vertical ? panes[index + 1].frame.maxX : panes[index + 1].frame.maxY) - dividerThickness()
+        return (vertical ? panes[index + 1].frame.maxX : panes[index + 1].frame.maxY) - sentDividerThickness
     }
 
     /// The delegate's -splitView:shouldAdjustSizeOfSubview:, YES without one.
@@ -299,7 +305,7 @@ open class NSSplitView: NSView {
     func adjustSubviews() {
         let panes = self.panes.filter { !$0.hidden }
         guard !panes.isEmpty else { return }
-        let thickness = dividerThickness()
+        let thickness = sentDividerThickness
         let total = vertical ? bounds.width : bounds.height
         // Laid out once there is room: squeezed into nothing, the panes'
         // own subviews would lose their layout.
@@ -376,7 +382,7 @@ open class NSSplitView: NSView {
         let first = panes[index], second = panes[index + 1]
         let start = vertical ? first.frame.minX : first.frame.minY
         let end = vertical ? second.frame.maxX : second.frame.maxY
-        let thickness = dividerThickness()
+        let thickness = sentDividerThickness
         let (firstLimits, secondLimits) = (limits(of: first), limits(of: second))
         let lowest = max(start + firstLimits.minimum, end - thickness - secondLimits.maximum)
         let highest = min(start + firstLimits.maximum, end - thickness - secondLimits.minimum)
@@ -417,7 +423,7 @@ open class NSSplitView: NSView {
     /// The dividers' rectangles.
     var dividers: [CGRect] {
         let panes = self.panes.filter { !$0.hidden }
-        let thickness = dividerThickness()
+        let thickness = sentDividerThickness
         return panes.dropLast().map { pane in
             vertical ? CGRect(x: pane.frame.maxX, y: 0, width: thickness, height: bounds.height)
                 : CGRect(x: 0, y: pane.frame.maxY, width: bounds.width, height: thickness)
