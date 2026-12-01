@@ -566,8 +566,18 @@ public final class NSURL: NSObject {
         }
     }
 
-    /// There are no URL handles.
-    @ObjCMethod("URLHandleUsingCache:") func urlHandle(usingCache: Bool) -> UnsafeMutableRawPointer? { nil }
+    /// A handle of the class NSURLHandle picks for the URL: the cached one
+    /// when there is one and the cache may be used, else a new one.
+    @ObjCMethod("URLHandleUsingCache:")
+    func urlHandle(usingCache: Bool) -> UnsafeMutableRawPointer? {
+        guard let base = URLHandles.handleClass,
+              let cls = ObjC.send(UnsafeMutableRawPointer(base), ObjC.selector("URLHandleClassForURL:"), objcObject) else { return nil }
+        if usingCache, let cached = ObjC.send(cls, ObjC.selector("cachedHandleForURL:"), objcObject) { return cached }
+        typealias Initialize = @convention(c) (id?, SEL, id?, Bool) -> id?
+        let handle = unsafeBitCast(ObjC.msgSend, to: Initialize.self)(ObjC.send(cls, ObjC.selector("alloc")),
+                                                                      ObjC.selector("initWithURL:cached:"), objcObject, usingCache)
+        return ObjC.autorelease(handle)
+    }
     @ObjCMethod("propertyForKey:") func property(forKey key: ObjCObject?) -> UnsafeMutableRawPointer? { nil }
     @ObjCMethod("setProperty:forKey:") func setProperty(_ value: ObjCObject?, forKey key: ObjCObject?) -> Bool { false }
 
