@@ -1007,6 +1007,8 @@ open class NSButtonCell: NSActionCell {
     @ObjCMethod("setBezelColor:") func setBezelColor(_ value: NSColor?) { bezelColor = value; changed() }
     @ObjCMethod("setHighlightsBy:") func setHighlightsBy(_ value: Int) {}
     @ObjCMethod("setShowsStateBy:") func setShowsStateBy(_ value: Int) {}
+    /// Before 10.5: how a square button's bezel shades; it is drawn flat.
+    @ObjCMethod("setGradientType:") func setGradientType(_ value: UInt) {}
     @ObjCMethod("setPeriodicDelay:interval:") func setPeriodicDelay(_ delay: Float, interval: Float) {}
     @ObjCMethod("setImageDimsWhenDisabled:") func setImageDimsWhenDisabled(_ value: Bool) {}
 
