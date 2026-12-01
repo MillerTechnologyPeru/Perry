@@ -16,10 +16,12 @@ import PerryObjCInterop
 
 /// NSIndexSet, as tables take and give their selections.
 enum IndexSets {
+    /// A set of the indexes; negative ones (row -1, none) are left out, as
+    /// an index set can't hold them.
     static func make(_ indexes: [Int]) -> NSObject {
         let set = NSObject(Send.object(Classes.named("NSMutableIndexSet")?.pointer, "indexSet")!)
         typealias Add = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UInt) -> Void
-        for index in indexes { unsafeBitCast(ObjCRuntime.msgSend, to: Add.self)(set.objcObject, ObjCRuntime.selector("addIndex:"), UInt(index)) }
+        for index in indexes where index >= 0 { unsafeBitCast(ObjCRuntime.msgSend, to: Add.self)(set.objcObject, ObjCRuntime.selector("addIndex:"), UInt(index)) }
         return set
     }
 
