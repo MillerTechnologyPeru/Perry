@@ -24,8 +24,11 @@ macros=${PERRY_OBJC_MACROS:-$root/.build/macros/PerryObjCMacros}
 # register, which Linux's preserves across calls, so Perry's code never keeps
 # a value in it across a call into Darwin code.
 clang_flags="--target=armv7-linux-gnueabihf --sysroot=$sdk -march=armv7-a -mfloat-abi=hard -fPIC -O1 -g -D_GNU_SOURCE -ffixed-r9"
+# CPerryObjC's C sees PerryInterface's headers, as SwiftPM's dependency
+# gives them (perry_cache.h).
 for name in msgsend_arm.S trampolines.c data.c exceptions_arm.c; do
-    "$llvm/clang" $clang_flags -I"$root/Sources/CPerryObjC/include" -c "$root/Sources/CPerryObjC/$name" \
+    "$llvm/clang" $clang_flags -I"$root/Sources/CPerryObjC/include" -I"$root/Sources/PerryInterface/include" \
+        -c "$root/Sources/CPerryObjC/$name" \
         -o "$out/obj/cobjc-$name.o"
 done
 # PerryInterface's C, which PerryObjC calls (perry_print_frames).
