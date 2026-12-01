@@ -105,6 +105,35 @@ open class NSBitmapImageRep: NSImageRep {
     @ObjCMethod("initWithCGImage:")
     public required init(cgImage: UnsafeMutableRawPointer?) {
         super.init()
+        draw(cgImage)
+    }
+
+    /// The data's first image, decoded by Image I/O; no pixels when it
+    /// can't be.
+    @ObjCMethod("initWithData:")
+    public required init(data: NSObject?) {
+        super.init()
+        let image = NSBitmapImageRep.decode(data)
+        defer { image.map(CG.release) }
+        draw(image)
+    }
+
+    /// A new rep of the data's first image, or nil when it can't be decoded.
+    @ObjCClassMethod("imageRepWithData:")
+    static func imageRep(data: NSObject?) -> NSBitmapImageRep? {
+        guard let image = decode(data) else { return nil }
+        defer { CG.release(image) }
+        return NSBitmapImageRep(cgImage: image)
+    }
+
+    /// The data's first image, +1.
+    static func decode(_ data: NSObject?) -> UnsafeMutableRawPointer? {
+        guard CG.ready, let data, let source = CG.imageSourceCreateWithData(data.objcObject, nil) else { return nil }
+        defer { CG.release(source) }
+        return CG.imageSourceCreateImageAtIndex(source, 0, nil)
+    }
+
+    private func draw(_ cgImage: UnsafeMutableRawPointer?) {
         let width = cgImage.map { CG.ready ? CG.imageGetWidth($0) : 0 } ?? 0
         let height = cgImage.map { CG.ready ? CG.imageGetHeight($0) : 0 } ?? 0
         setUp(planes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
