@@ -266,11 +266,12 @@ enum Describe {
         String(repeating: " ", count: level * 4)
     }
 
-    /// Strings print bare when they are a plain word, otherwise quoted
-    /// with escapes; `always` quotes plain words too.
+    /// Strings print bare when they are a plain word, of ASCII letters and
+    /// digits only, otherwise quoted with escapes, as macOS quotes "a_b",
+    /// "$a" and ".a"; `always` quotes plain words too.
     static func quoted(_ string: String, always: Bool = false) -> String {
         let plain = !always && !string.isEmpty && string.unicodeScalars.allSatisfy {
-            $0.isASCII && ($0.properties.isAlphabetic || ("0"..."9").contains(Character($0)) || "_$.".unicodeScalars.contains($0))
+            $0.isASCII && ($0.properties.isAlphabetic || ("0"..."9").contains(Character($0)))
         }
         if plain { return string }
         var escaped = "\""
