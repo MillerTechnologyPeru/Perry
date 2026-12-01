@@ -106,9 +106,12 @@ public macro DarwinC(_ name: String) =
 
 /// An instance method. With a body, the function implements the selector;
 /// without one, calling it sends the message. The function's arguments are
-/// the selector's.
+/// the selector's. The implementation holds a reference to the receiver
+/// while it runs, unless it `borrowsReceiver`, as retain and release do:
+/// for a method an object's own -release calls, so that releasing that
+/// reference doesn't call it again.
 @attached(body)
-public macro ObjCMethod(_ selector: String, types: String? = nil) =
+public macro ObjCMethod(_ selector: String, types: String? = nil, borrowsReceiver: Bool = false) =
     #externalMacro(module: "PerryObjCMacros", type: "ObjCMethodMacro")
 
 /// A class method: a static or class function. With a body it implements
