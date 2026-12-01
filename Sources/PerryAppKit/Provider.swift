@@ -567,6 +567,7 @@ enum Classes {
 class NSArray: NSObject {
     @ObjCMethod("count") func count() -> UInt
     @ObjCMethod("objectAtIndex:") func object(at index: UInt) -> NSObject
+    @ObjCMethod("objectEnumerator") func objectEnumerator() -> NSObject
 
     var elements: [NSObject] { (0..<count()).map { object(at: $0) } }
 }

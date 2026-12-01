@@ -715,6 +715,9 @@ open class NSTableView: NSControl {
     // MARK: Selection
 
     @ObjCMethod("selectedRowIndexes") func selectedRowIndexes() -> NSObject { IndexSets.make(selection.sorted()) }
+    /// Before 10.3: the selected rows' indexes, as NSNumbers.
+    @ObjCMethod("selectedRowEnumerator")
+    func selectedRowEnumerator() -> NSObject { NSMutableArray.of(selection.sorted().map { NSNumber.make(integer: $0) }).objectEnumerator() }
     @ObjCMethod("selectedRow") func selectedRow() -> Int { selection.last ?? -1 }
     @ObjCMethod("numberOfSelectedRows") func numberOfSelectedRows() -> Int { selection.count }
     @ObjCMethod("isRowSelected:") func isRowSelected(_ row: Int) -> Bool { selection.contains(row) }
@@ -852,6 +855,9 @@ open class NSTableView: NSControl {
     @ObjCMethod("setGridColor:") func setGridColor(_ color: NSColor?) { gridColor = color ?? NSColor.gridColor(); setNeedsDisplay(true) }
     @ObjCMethod("gridStyleMask") func tableGridStyleMask() -> UInt { gridStyleMask }
     @ObjCMethod("setGridStyleMask:") func setGridStyleMask(_ value: UInt) { gridStyleMask = value; setNeedsDisplay(true) }
+    /// Before 10.3: both of the grid's lines, or neither.
+    @ObjCMethod("drawsGrid") func tableDrawsGrid() -> Bool { gridStyleMask != 0 }
+    @ObjCMethod("setDrawsGrid:") func setDrawsGrid(_ value: Bool) { setGridStyleMask(value ? 3 : 0) }
     @ObjCMethod("usesAlternatingRowBackgroundColors") func tableUsesAlternatingRowBackgroundColors() -> Bool { usesAlternatingRowBackgroundColors }
     @ObjCMethod("setUsesAlternatingRowBackgroundColors:") func setUsesAlternatingRowBackgroundColors(_ value: Bool) { usesAlternatingRowBackgroundColors = value; setNeedsDisplay(true) }
     @ObjCMethod("autosaveName") func tableAutosaveName() -> String? { autosaveName }
