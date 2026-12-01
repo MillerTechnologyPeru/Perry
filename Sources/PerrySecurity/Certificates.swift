@@ -17,11 +17,24 @@ import X509
 final class CertificateState {
     let der: Data
     let certificate: Certificate
+    /// The DER bytes at an address that lasts as the certificate does, for
+    /// SecCertificateGetData; copied when first asked for.
+    private var stableBytes: UnsafeMutableRawBufferPointer?
 
     init?(der: Data) {
         guard let certificate = try? Certificate(derEncoded: Array(der)) else { return nil }
         self.der = der
         self.certificate = certificate
+    }
+
+    deinit { stableBytes?.deallocate() }
+
+    var bytes: UnsafeMutableRawBufferPointer {
+        if let stableBytes { return stableBytes }
+        let copy = UnsafeMutableRawBufferPointer.allocate(byteCount: max(der.count, 1), alignment: 1)
+        copy.copyBytes(from: der)
+        stableBytes = copy
+        return copy
     }
 
     /// The subject's values for an attribute type, by its dotted OID.
@@ -167,8 +180,10 @@ public func SecCertificateCopyPublicKey(_ certificate: UnsafeMutableRawPointer?)
 final class PolicyState {
     let oid: String
     let ssl: Bool
-    let server: Bool
-    let hostname: String?
+    /// The side and the server's name, which SecPolicySetValue's SSL
+    /// options can change.
+    var server: Bool
+    var hostname: String?
 
     init(oid: String, ssl: Bool, server: Bool, hostname: String?) {
         self.oid = oid
@@ -257,6 +272,9 @@ final class TrustState {
     var result: UInt32 = 0
     var status: Int32 = 0
     var chain: [UnsafeMutableRawPointer] = []
+    /// SecTrustGetResult's evidence, which lasts until the next result or
+    /// the trust goes (LegacyTrust.swift).
+    var evidence: UnsafeMutableRawPointer?
 
     init(certificates: [UnsafeMutableRawPointer], policies: [PolicyState]) {
         self.certificates = certificates
@@ -266,6 +284,7 @@ final class TrustState {
 
     deinit {
         (certificates + (anchors ?? []) + chain).forEach { ObjCRuntime.release($0) }
+        free(evidence)
     }
 
     func setAnchors(_ list: [UnsafeMutableRawPointer]?) {
