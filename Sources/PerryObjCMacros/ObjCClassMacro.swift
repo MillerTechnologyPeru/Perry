@@ -108,6 +108,8 @@ enum SelectorFamily {
 struct ObjCMethodDeclaration {
     let selector: String
     let explicitTypes: String?
+    /// The implementation doesn't retain the receiver (borrowsReceiver: true).
+    let borrowsReceiver: Bool
     let isClassMethod: Bool
     let name: String
     let parameters: [FunctionParameterSyntax]
@@ -167,6 +169,8 @@ struct ObjCMethodDeclaration {
         self.selector = selector
         explicitTypes = arguments.dropFirst().first { $0.label?.text == "types" }
             .flatMap { $0.expression.as(StringLiteralExprSyntax.self)?.representedLiteralValue }
+        borrowsReceiver = arguments.dropFirst().first { $0.label?.text == "borrowsReceiver" }?
+            .expression.as(BooleanLiteralExprSyntax.self)?.literal.tokenKind == .keyword(.true)
 
         let signature: FunctionSignatureSyntax
         let modifiers: DeclModifierListSyntax
@@ -445,12 +449,13 @@ public struct ObjCClassMacro: MemberMacro {
             target = typeName
         } else {
             // init methods consume the receiver; retain, release and dealloc
-            // must not retain it; everything else holds a reference.
+            // must not retain it, nor methods that borrow it; everything else
+            // holds a reference.
             let ownership: String
             switch method.family {
             case .initializer: ownership = ".adopt"
             case .memoryManagement: ownership = ".borrow"
-            default: ownership = ".retain"
+            default: ownership = method.borrowsReceiver ? ".borrow" : ".retain"
             }
             body.append("let this = \(typeName).objCInstance(receiver!, ownership: \(ownership))")
             target = "this"
