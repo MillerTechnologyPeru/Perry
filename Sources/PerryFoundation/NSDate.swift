@@ -139,7 +139,7 @@ public class NSDate: NSObject {
     @ObjCMethod("init") func initialize() -> Self { setDate(.now) }
 
     @ObjCMethod("initWithString:")
-    func initialize(string: String?) -> UnsafeMutableRawPointer? {
+    func initialize(dateString string: String?) -> UnsafeMutableRawPointer? {
         guard let string, let date = CalendarDates.parse(string, format: CalendarDates.defaultFormat, zone: TimeZones.current) else { return nil }
         _ = setDate(date)
         return ObjC.retain(objcObject)
