@@ -1241,6 +1241,35 @@ open class WebFrame: NSObject {
     @ObjCMethod("frameView") func frameView() -> WebFrameView { view?.frameView ?? WebFrameView() }
 }
 
+/// A frame's loaded document. Frames have none here, as pages load in
+/// another process; the class is for apps' subclasses, and for those that
+/// pose as it.
+@ObjCClass("WebDataSource")
+open class WebDataSource: NSObject {
+    var initialRequest: NSObject?
+
+    @ObjCMethod("init") public required override init() { super.init() }
+    @ObjCMethod("initWithRequest:")
+    public required init(request: NSObject?) {
+        super.init()
+        initialRequest = request
+    }
+
+    @ObjCMethod("initialRequest") func dataSourceInitialRequest() -> NSObject? { initialRequest }
+    @ObjCMethod("request") func dataSourceRequest() -> NSObject? { initialRequest }
+    @ObjCMethod("response") func response() -> NSObject? { nil }
+    @ObjCMethod("data") func data() -> NSObject? { nil }
+    @ObjCMethod("webFrame") func webFrame() -> NSObject? { nil }
+    @ObjCMethod("representation") func representation() -> NSObject? { nil }
+    @ObjCMethod("webArchive") func webArchive() -> NSObject? { nil }
+    @ObjCMethod("mainResource") func mainResource() -> NSObject? { nil }
+    @ObjCMethod("subresources") func subresources() -> NSObject { NSMutableArray.of([NSObject]()) }
+    @ObjCMethod("pageTitle") func pageTitle() -> String? { nil }
+    @ObjCMethod("textEncodingName") func textEncodingName() -> String? { nil }
+    @ObjCMethod("unreachableURL") func unreachableURL() -> NSObject? { nil }
+    @ObjCMethod("isLoading") func isLoading() -> Bool { false }
+}
+
 /// What holds a frame's document. The page scrolls itself, in its own
 /// process, so its document view is in no scroll view.
 @ObjCClass("WebFrameView")
@@ -1314,6 +1343,7 @@ open class WebPreferences: NSObject {
     @ObjCMethod("setJavaScriptCanOpenWindowsAutomatically:") func setJavaScriptCanOpenWindowsAutomatically(_ value: Bool) {}
     @ObjCMethod("setLoadsImagesAutomatically:") func setLoadsImagesAutomatically(_ value: Bool) {}
     @ObjCMethod("setAllowsAnimatedImages:") func setAllowsAnimatedImages(_ value: Bool) {}
+    @ObjCMethod("setAllowsAnimatedImageLooping:") func setAllowsAnimatedImageLooping(_ value: Bool) {}
     @ObjCMethod("standardFontFamily") func preferencesStandardFontFamily() -> String { standardFontFamily }
     @ObjCMethod("setStandardFontFamily:") func setStandardFontFamily(_ value: String?) { standardFontFamily = value ?? "" }
     @ObjCMethod("fixedFontFamily") func preferencesFixedFontFamily() -> String { fixedFontFamily }
