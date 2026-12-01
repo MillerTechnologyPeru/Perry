@@ -765,6 +765,14 @@ public func CTFontDescriptorCopyAttribute(_ descriptor: UnsafeMutableRawPointer?
     return ObjCRuntime.retain(value.objcObject)
 }
 
+/// The attributes the descriptor was made with, +1: their dictionary
+/// itself, as on macOS; an empty one for a descriptor made without any.
+@c(_CTFontDescriptorCopyAttributes)
+public func CTFontDescriptorCopyAttributes(_ descriptor: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    guard let descriptor = CTFontDescriptor.descriptor(descriptor) else { return nil }
+    return ObjCRuntime.retain((descriptor.attributes ?? NSMutableDictionary.empty()).objcObject)
+}
+
 /// The font the descriptor names, at `size` (0 for the descriptor's, else
 /// 12); the matrix isn't kept, as CTFontCreateWithName's isn't.
 @DarwinC("_CTFontCreateWithFontDescriptor")
