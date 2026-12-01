@@ -103,6 +103,9 @@ public func VTPixelTransferSessionCreate(_ allocator: Reference, _ session: Resu
     return Status.couldNotCreateInstance
 }
 
+@c(_VTPixelTransferSessionInvalidate)
+public func VTPixelTransferSessionInvalidate(_ session: Reference) {}
+
 @c(_VTPixelTransferSessionTransferImage)
 public func VTPixelTransferSessionTransferImage(_ session: Reference, _ source: Reference, _ destination: Reference) -> Int32 {
     Status.invalidSession
@@ -124,4 +127,11 @@ public func VTSessionSetProperties(_ session: Reference, _ properties: Reference
 public func VTSessionCopyProperty(_ session: Reference, _ key: Reference, _ allocator: Reference, _ value: Result) -> Int32 {
     value?.pointee = nil
     return Status.propertyNotSupported
+}
+
+/// There is no session to ask: kVTParameterErr, the dictionary left as it
+/// was, as Darwin answers for a NULL session.
+@c(_VTSessionCopySupportedPropertyDictionary)
+public func VTSessionCopySupportedPropertyDictionary(_ session: Reference, _ supportedPropertyDictionary: Result) -> Int32 {
+    Status.parameter
 }
