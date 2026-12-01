@@ -5,7 +5,8 @@ import SilicaCairo
 // surface (ARGB32: premultiplied 0xAARRGGBB words in the machine's byte
 // order, so B, G, R, A in memory on x86 and ARM, and A, R, G, B on ppc)
 // with Silica's context on it, origin at the bottom left as
-// in a CoreGraphics bitmap context. This file speaks only in numbers, so
+// in a CoreGraphics bitmap context; or a PDF surface's pages, which a PDF
+// context draws on. This file speaks only in numbers, so
 // CoreGraphics' C types and Silica's never meet: Context.swift converts.
 
 /// A path, as CGPath objects keep it and contexts take it.
@@ -20,7 +21,7 @@ enum PathCommand: Equatable {
 final class Canvas {
     let width: Int
     let height: Int
-    let surface: Cairo.Surface.Image
+    let surface: Cairo.Surface
     private let renderer: CairoRenderer
     private let context: GraphicsContext
     private var fontSize = 0.0
@@ -46,12 +47,28 @@ final class Canvas {
         context.shouldAntialias = true
     }
 
+    /// A canvas drawing on a surface of no pixels of its own (a PDF
+    /// surface's page), of the given size in points.
+    init?(surface: Cairo.Surface, width: Int, height: Int) {
+        do {
+            self.surface = surface
+            renderer = try CairoRenderer(surface: surface, size: Size(width: Double(width), height: Double(height)))
+            context = GraphicsContext(renderer, origin: .bottomLeft)
+        } catch {
+            return nil
+        }
+        self.width = width
+        self.height = height
+        context.shouldAntialias = true
+    }
+
     func flush() { renderer.flush() }
     func markDirty() { renderer.markDirty() }
 
     /// The surface's pixels: premultiplied 0xAARRGGBB words in the machine's
     /// byte order.
     func withPixels<T>(_ body: (UnsafeMutablePointer<UInt8>, Int) -> T) -> T? {
+        guard let surface = surface as? Cairo.Surface.Image else { return nil }
         flush()
         let stride = surface.stride
         let result = surface.withUnsafeMutableBytes { body($0, stride) }
