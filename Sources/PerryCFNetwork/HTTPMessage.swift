@@ -8,10 +8,8 @@ import PerryObjCInterop
 // parsed from bytes as they arrive (CFHTTPMessageAppendBytes, as a server
 // reads a request), and serialized as HTTP/1.1.
 //
-// HTTP read streams (CFReadStreamCreateForHTTPRequest) don't send their
-// requests yet: each is a stream that fails as it opens, as one does
-// without a network, telling its client, and apps report the request as
-// failed.
+// HTTP read streams (CFReadStreamCreateForHTTPRequest) load a message's
+// request through a session: HTTPStream.swift.
 
 /// A message's state.
 final class HTTPMessage {
@@ -204,14 +202,6 @@ enum HTTPMessages {
         string.flatMap { ObjCRuntime.retain(NSObject.string($0).objcObject) }
     }
 
-    /// Said once for each function.
-    nonisolated(unsafe) private static var said: Set<String> = []
-    static func unsupported(_ function: String) {
-        guard said.insert(function).inserted else { return }
-        let line = "perry: CFNetwork: \(function) don't send requests yet; they fail as with no network\n"
-        _ = line.withCString { write(2, $0, strlen($0)) }
-    }
-
     static func string(_ object: UnsafeMutableRawPointer?) -> String? {
         object.map { NSObject($0) }.flatMap { $0.isString ? $0.stringValue : nil }
     }
@@ -382,19 +372,14 @@ public func CFHTTPMessageAddAuthentication(_ request: UnsafeMutableRawPointer?, 
 
 @c(_CFReadStreamCreateForHTTPRequest)
 public func CFReadStreamCreateForHTTPRequest(_ allocator: UnsafeRawPointer?, _ request: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
-    typealias Create = @convention(c) () -> UnsafeMutableRawPointer?
-    HTTPMessages.unsupported("HTTP read streams")
-    guard request != nil, let lookup = providerSymbolLookup,
-          let create = "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation".withCString({ library in
-              "_perry_CFReadStreamCreateUnreachable".withCString { lookup(library, $0) }
-          }) else { return nil }
-    return unsafeBitCast(create, to: Create.self)()
+    HTTPStreams.stream(for: request)
 }
 
+/// The body is read from `body` as the request goes out.
 @c(_CFReadStreamCreateForStreamedHTTPRequest)
 public func CFReadStreamCreateForStreamedHTTPRequest(_ allocator: UnsafeRawPointer?, _ request: UnsafeMutableRawPointer?,
                                                      _ body: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
-    return CFReadStreamCreateForHTTPRequest(allocator, request)
+    HTTPStreams.stream(for: request, body: body)
 }
 
 // MARK: - Constants
