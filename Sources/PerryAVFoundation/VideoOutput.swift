@@ -18,6 +18,14 @@ import PerryObjCInterop
 
 // MARK: - Pixel buffers
 
+/// A plane of a planar buffer: its memory, of rows bytesPerRow apart.
+struct PixelBufferPlane {
+    var bytes: UnsafeMutableRawPointer?
+    var width = 0
+    var height = 0
+    var bytesPerRow = 0
+}
+
 final class PixelBufferState {
     var width = 0
     var height = 0
@@ -29,10 +37,31 @@ final class PixelBufferState {
     var bytesPerRow = 0
     /// Hands the program's memory back, in place of keeping it.
     var release: (() -> Void)?
+    /// A planar buffer's planes; a buffer that isn't planar has none, its
+    /// pixels being at bytes.
+    var planes: [PixelBufferPlane] = []
+    /// The IOSurface whose memory the buffer is (CVPixelBufferCreateWithIOSurface).
+    var surface: UnsafeMutableRawPointer?
+    /// The pool the buffer was made from, which counts it while it lasts.
+    var pool: PixelBufferPoolState?
+    let attachments = BufferAttachments()
 
-    var rowBytes: Int { bytesPerRow > 0 ? bytesPerRow : width * 4 }
+    /// A planar buffer's description of its planes is bytes; it is rows of
+    /// the height, as Darwin divides it.
+    var rowBytes: Int {
+        guard planes.isEmpty else { return height > 0 ? count / height : 0 }
+        return bytesPerRow > 0 ? bytesPerRow : width * 4
+    }
+
+    /// The plane's, for a planar buffer; a buffer that isn't planar is its
+    /// own plane 0.
+    func plane(_ index: Int) -> PixelBufferPlane? {
+        guard !planes.isEmpty else { return index == 0 ? PixelBufferPlane(bytes: bytes, width: width, height: height, bytesPerRow: rowBytes) : nil }
+        return planes.indices.contains(index) ? planes[index] : nil
+    }
 
     deinit {
+        pool?.returned()
         if let release {
             release()
         } else if let bytes {
@@ -120,33 +149,28 @@ public func CVPixelBufferCreate(_ allocator: UnsafeRawPointer?, _ width: Int, _ 
 @c(_CVPixelBufferGetBaseAddress) public func CVPixelBufferGetBaseAddress(_ buffer: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
     PixelBuffer.states[buffer]?.bytes
 }
-// A buffer is one plane: asked for a plane's, it gives its own.
+// A planar buffer's planes are its own; a buffer that isn't planar is its
+// own plane 0, and has no others.
 @c(_CVPixelBufferGetWidthOfPlane) public func CVPixelBufferGetWidthOfPlane(_ buffer: UnsafeMutableRawPointer?, _ plane: Int) -> Int {
-    PixelBuffer.states[buffer]?.width ?? 0
+    PixelBuffer.states[buffer]?.plane(plane)?.width ?? 0
 }
 @c(_CVPixelBufferGetHeightOfPlane) public func CVPixelBufferGetHeightOfPlane(_ buffer: UnsafeMutableRawPointer?, _ plane: Int) -> Int {
-    PixelBuffer.states[buffer]?.height ?? 0
+    PixelBuffer.states[buffer]?.plane(plane)?.height ?? 0
 }
 @c(_CVPixelBufferGetBytesPerRowOfPlane) public func CVPixelBufferGetBytesPerRowOfPlane(_ buffer: UnsafeMutableRawPointer?, _ plane: Int) -> Int {
-    PixelBuffer.states[buffer]?.rowBytes ?? 0
+    PixelBuffer.states[buffer]?.plane(plane)?.bytesPerRow ?? 0
 }
 @c(_CVPixelBufferGetBaseAddressOfPlane)
 public func CVPixelBufferGetBaseAddressOfPlane(_ buffer: UnsafeMutableRawPointer?, _ plane: Int) -> UnsafeMutableRawPointer? {
-    plane == 0 ? PixelBuffer.states[buffer]?.bytes : nil
+    PixelBuffer.states[buffer]?.plane(plane)?.bytes
 }
 
-// Buffers keep no attachments.
-@c(_CVBufferGetAttachment)
-public func CVBufferGetAttachment(_ buffer: UnsafeMutableRawPointer?, _ key: UnsafeRawPointer?, _ mode: UnsafeMutablePointer<UInt32>?) -> UnsafeMutableRawPointer? {
-    nil
+@c(_CVPixelBufferIsPlanar) public func CVPixelBufferIsPlanar(_ buffer: UnsafeMutableRawPointer?) -> UInt8 {
+    PixelBuffer.states[buffer]?.planes.isEmpty == false ? 1 : 0
 }
-@c(_CVBufferGetAttachments)
-public func CVBufferGetAttachments(_ buffer: UnsafeMutableRawPointer?, _ mode: UInt32) -> UnsafeMutableRawPointer? { nil }
-@c(_CVBufferSetAttachments)
-public func CVBufferSetAttachments(_ buffer: UnsafeMutableRawPointer?, _ attachments: UnsafeRawPointer?, _ mode: UInt32) {}
-
-@c(_CVPixelBufferIsPlanar) public func CVPixelBufferIsPlanar(_ buffer: UnsafeMutableRawPointer?) -> UInt8 { 0 }
-@c(_CVPixelBufferGetPlaneCount) public func CVPixelBufferGetPlaneCount(_ buffer: UnsafeMutableRawPointer?) -> Int { 0 }
+@c(_CVPixelBufferGetPlaneCount) public func CVPixelBufferGetPlaneCount(_ buffer: UnsafeMutableRawPointer?) -> Int {
+    PixelBuffer.states[buffer]?.planes.count ?? 0
+}
 /// The memory is the buffer's own, there whether locked or not.
 @c(_CVPixelBufferLockBaseAddress) public func CVPixelBufferLockBaseAddress(_ buffer: UnsafeMutableRawPointer?, _ flags: UInt64) -> Int32 {
     PixelBuffer.states[buffer] == nil ? cvInvalidArgument : cvSuccess
@@ -154,7 +178,9 @@ public func CVBufferSetAttachments(_ buffer: UnsafeMutableRawPointer?, _ attachm
 @c(_CVPixelBufferUnlockBaseAddress) public func CVPixelBufferUnlockBaseAddress(_ buffer: UnsafeMutableRawPointer?, _ flags: UInt64) -> Int32 {
     PixelBuffer.states[buffer] == nil ? cvInvalidArgument : cvSuccess
 }
-@c(_CVPixelBufferGetIOSurface) public func CVPixelBufferGetIOSurface(_ buffer: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? { nil }
+@c(_CVPixelBufferGetIOSurface) public func CVPixelBufferGetIOSurface(_ buffer: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    PixelBuffer.states[buffer]?.surface
+}
 
 @c(_CVPixelBufferRetain) public func CVPixelBufferRetain(_ buffer: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
     if let buffer { _ = ObjCRuntime.retain(buffer) }
@@ -336,14 +362,30 @@ public func CVOpenGLESTextureCacheCreateTextureFromImage(_ allocator: UnsafeRawP
 
 // MARK: - Pixel buffer pools
 
-final class PixelBufferPoolState {
+final class PixelBufferPoolState: @unchecked Sendable {
     var width = 0
     var height = 0
     var format: UInt32 = PixelBuffer.bgra
+    private let lock = Lock()
+    /// The pool's buffers that are still in use.
+    private var outstanding = 0
+
+    /// One more buffer, unless there are already the threshold's.
+    func take(threshold: Int?) -> Bool {
+        lock.withLock {
+            if let threshold, outstanding >= threshold { return false }
+            outstanding += 1
+            return true
+        }
+    }
+
+    func returned() { lock.withLock { outstanding -= 1 } }
 }
 
 /// A pool of pixel buffers of one size and format. It keeps none itself:
-/// buffers' memory is kept to be used again wherever they are made.
+/// buffers' memory is kept to be used again wherever they are made. It
+/// counts its buffers while they last, which the allocation threshold a
+/// buffer is asked for with limits.
 @ObjCClass("__PerryCVPixelBufferPool")
 open class PixelBufferPool: NSObject {
     static let states = StateTable<PixelBufferPoolState>()
@@ -388,8 +430,37 @@ public func CVPixelBufferPoolCreatePixelBuffer(_ allocator: UnsafeRawPointer?, _
                                                _ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
     guard let out else { return cvInvalidArgument }
     out.pointee = nil
+    return CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(allocator, pool, nil, out)
+}
+
+/// kCVReturnWouldExceedAllocationThreshold.
+private let cvWouldExceedAllocationThreshold: Int32 = -6689
+
+/// A buffer of the pool's, unless kCVPixelBufferPoolAllocationThresholdKey
+/// gives a number of buffers the pool already has in use.
+@c(_CVPixelBufferPoolCreatePixelBufferWithAuxAttributes)
+public func CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(_ allocator: UnsafeRawPointer?, _ pool: UnsafeMutableRawPointer?,
+                                                                _ auxAttributes: UnsafeMutableRawPointer?,
+                                                                _ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
+    guard let out else { return cvInvalidArgument }
+    out.pointee = nil
     guard let state = PixelBufferPool.states[pool] else { return cvInvalidArgument }
-    return CVPixelBufferCreate(allocator, state.width, state.height, state.format, nil, out)
+    let threshold = auxAttributes.flatMap { NSObject($0).sendPixelBufferAttribute(forKey: "BufferPoolAllocationThreshold")?.sendPixelBufferInteger() }
+    guard state.take(threshold: threshold) else { return cvWouldExceedAllocationThreshold }
+    let result = CVPixelBufferCreate(allocator, state.width, state.height, state.format, nil, out)
+    if let buffer = out.pointee, let made = PixelBuffer.states[buffer] {
+        made.pool = state
+    } else {
+        state.returned()
+    }
+    return result
+}
+
+@ObjCConstants
+enum PixelBufferPoolConstants {
+    static let kCVPixelBufferPoolMinimumBufferCountKey = "MinimumBufferCount"
+    static let kCVPixelBufferPoolMaximumBufferAgeKey = "MaximumBufferAge"
+    static let kCVPixelBufferPoolAllocationThresholdKey = "BufferPoolAllocationThreshold"
 }
 
 @c(_CVPixelBufferPoolFlush) public func CVPixelBufferPoolFlush(_ pool: UnsafeMutableRawPointer?, _ options: UInt64) {}
