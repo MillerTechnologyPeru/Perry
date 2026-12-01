@@ -755,11 +755,13 @@ public func CTFontDescriptorCreateWithNameAndSize(_ name: UnsafeMutableRawPointe
     return CTFontDescriptor.make(attributes.objcObject).objCOwnedReturnValue()
 }
 
-/// One of the attributes the descriptor was made with, +1.
+/// One of the attributes the descriptor was made with, +1; else, as on
+/// macOS, the font of its name's family, face, display name, traits or file.
 @c(_CTFontDescriptorCopyAttribute)
 public func CTFontDescriptorCopyAttribute(_ descriptor: UnsafeMutableRawPointer?, _ attribute: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
-    guard let descriptor = CTFontDescriptor.descriptor(descriptor), let attribute,
-          let value = descriptor.attributes?.object(forKey: String(objCArgument: attribute)) else { return nil }
+    guard let descriptor = CTFontDescriptor.descriptor(descriptor), let attribute else { return nil }
+    let key = String(objCArgument: attribute)
+    guard let value = descriptor.attributes?.object(forKey: key) ?? CTFonts.derivedAttribute(descriptor, key) else { return nil }
     return ObjCRuntime.retain(value.objcObject)
 }
 
