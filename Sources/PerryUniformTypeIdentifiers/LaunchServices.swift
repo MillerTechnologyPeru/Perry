@@ -49,6 +49,26 @@ public func LSCopyApplicationURLsForURL(_ url: UnsafeMutableRawPointer?, _ roles
 @c(_LSCopyAllHandlersForURLScheme)
 public func LSCopyAllHandlersForURLScheme(_ scheme: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? { nil }
 
+/// The bundle identifiers apps set as schemes' handlers, by lowercased
+/// scheme, for this process alone.
+nonisolated(unsafe) private var schemeHandlers: [String: String] = [:]
+
+/// OSStatus LSSetDefaultHandlerForURLScheme(CFStringRef scheme, CFStringRef bundleID).
+@c(_LSSetDefaultHandlerForURLScheme)
+public func LSSetDefaultHandlerForURLScheme(_ scheme: UnsafeMutableRawPointer?, _ bundleIdentifier: UnsafeMutableRawPointer?) -> Int32 {
+    guard let scheme, let bundleIdentifier else { return -50 }
+    schemeHandlers[String(objCArgument: scheme).lowercased()] = String(objCArgument: bundleIdentifier)
+    return 0
+}
+
+/// CFStringRef LSCopyDefaultHandlerForURLScheme(CFStringRef scheme): the
+/// handler set for it, or NULL.
+@c(_LSCopyDefaultHandlerForURLScheme)
+public func LSCopyDefaultHandlerForURLScheme(_ scheme: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    guard let scheme, let handler = schemeHandlers[String(objCArgument: scheme).lowercased()] else { return nil }
+    return NSObject.string(handler).objCOwnedReturnValue()
+}
+
 @c(_LSCopyAllRoleHandlersForContentType)
 public func LSCopyAllRoleHandlersForContentType(_ type: UnsafeMutableRawPointer?, _ roles: UInt32) -> UnsafeMutableRawPointer? { nil }
 
