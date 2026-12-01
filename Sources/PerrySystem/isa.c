@@ -24,6 +24,7 @@
 // runs is done here, in the handler, as an atomic exchange.
 
 #include "PerrySystem.h"
+#include "perry_cache.h"
 
 #include <stdint.h>
 #include <string.h>
@@ -221,7 +222,7 @@ static int write_code(uint32_t *at, uint32_t word) {
         return 0;
     __atomic_store_n(at, word, __ATOMIC_SEQ_CST);
     mprotect((void *)start, (size_t)page, PROT_READ | PROT_EXEC);
-    __builtin___clear_cache((char *)at, (char *)(at + 1));
+    perry_clear_cache(at, at + 1);
     return 1;
 }
 
@@ -258,7 +259,7 @@ int perry_isa_rewrite(void *raw_context) {
         if (island) {
             memcpy(island, code, (size_t)words * 4);
             island[words] = branch(&island[words], pc + 1);
-            __builtin___clear_cache((char *)island, (char *)(island + words + 1));
+            perry_clear_cache(island, island + words + 1);
             handled = write_code(pc, branch(pc, island));
         }
     }

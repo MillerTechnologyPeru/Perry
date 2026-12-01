@@ -196,7 +196,7 @@ let package = Package(
             linkerSettings: [.linkedLibrary("m"), .linkedLibrary("gcc_s")]
         ),
         // Objective-C runtime: Apple's metadata layouts and objc_msgSend.
-        .target(name: "CPerryObjC"),
+        .target(name: "CPerryObjC", dependencies: ["PerryInterface"]),
         // Objective-C runtime engine.
         .target(
             name: "PerryObjCRuntime",
@@ -585,7 +585,7 @@ let package = Package(
         .target(name: "CPerryMotion"),
         // Entry points for programs' OpenGL ES calls, which give the calling
         // thread its context.
-        .target(name: "CPerryOpenGL"),
+        .target(name: "CPerryOpenGL", dependencies: ["PerryInterface"]),
         // CoreGraphics: exported constants, and geometry in Swift.
         .target(name: "CPerryCoreGraphics", dependencies: ["CPerryGeometry"]),
         // ImageIO's codecs over Linux's image libraries.

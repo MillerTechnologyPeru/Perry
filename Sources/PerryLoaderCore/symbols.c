@@ -2,6 +2,7 @@
 
 #define _GNU_SOURCE
 #include "image.h"
+#include "perry_cache.h"
 #include "leb128.h"
 #include "log.h"
 #include "perry_interface.h"
@@ -1019,7 +1020,7 @@ void *perry_unresolved_stub(const char *library, const char *name) {
     code[4] = (uint32_t)(uintptr_t)strdup(description);
     code[5] = (uint32_t)(uintptr_t)&perry_unimplemented;
 #endif
-    __builtin___clear_cache((char *)code, (char *)code + STUB_SIZE);
+    perry_clear_cache(code, (char *)code + STUB_SIZE);
     if (!current_page.writable_exec)
         mprotect(current_page.base, current_page.size, PROT_READ | PROT_EXEC);
 
@@ -1076,7 +1077,7 @@ void *perry_aligned_entry(void *function, const char *name) {
     code[1] = 0xe59ff000;   // ldr pc, [pc]       (perry_align_call, at +12)
     code[2] = (uint32_t)(uintptr_t)function;
     code[3] = (uint32_t)(uintptr_t)&perry_align_call;
-    __builtin___clear_cache((char *)code, (char *)code + ENTRY_WORDS * 4);
+    perry_clear_cache(code, (char *)code + ENTRY_WORDS * 4);
     *slot = code;
     return code;
 }

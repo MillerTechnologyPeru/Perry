@@ -393,6 +393,9 @@ open class NSWindow: NSResponder {
     @ObjCMethod("screen") func screen() -> NSScreen? { NSScreen.mainScreen() }
     @ObjCMethod("deepestScreen") func deepestScreen() -> NSScreen? { NSScreen.mainScreen() }
     @ObjCMethod("backingScaleFactor") func backingScaleFactor() -> CGFloat { backingScale }
+    /// Mac OS X 10.4 to 10.6's resolution independence, which no release
+    /// turned on: points are pixels. Chess scales its OpenGL viewport by it.
+    @ObjCMethod("userSpaceScaleFactor") func userSpaceScaleFactor() -> CGFloat { 1 }
     @ObjCMethod("windowNumber") func windowWindowNumber() -> Int { windowNumber }
     @ObjCMethod("deviceDescription") func deviceDescription() -> NSObject { NSScreen.mainScreen()?.deviceDescription() ?? NSMutableDictionary.empty() }
 

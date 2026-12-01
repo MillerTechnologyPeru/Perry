@@ -9,6 +9,7 @@
 
 #define _GNU_SOURCE
 #include "PerrySystem.h"
+#include "perry_cache.h"
 #include "PerryContext.h"
 #include "MachO.h"
 
@@ -153,7 +154,7 @@ kern_return_t darwin_vm_remap(mach_port_t target, uintptr_t *address, size_t siz
         return KERN_FAILURE;
     }
     if (protection & PROT_EXEC)
-        __builtin___clear_cache((char *)memory, (char *)memory + size);
+        perry_clear_cache(memory, (char *)memory + size);
     *address = (uintptr_t)memory;
     // VM_PROT_READ 1, VM_PROT_WRITE 2, VM_PROT_EXECUTE 4, as Linux's.
     if (current)
@@ -454,7 +455,7 @@ kern_return_t darwin_mach_vm_region_recurse(mach_port_t task, uintptr_t *address
 
 void darwin_sys_icache_invalidate(void *start, size_t length) DARWIN_SYMBOL(sys_icache_invalidate);
 void darwin_sys_icache_invalidate(void *start, size_t length) {
-    __builtin___clear_cache((char *)start, (char *)start + length);
+    perry_clear_cache(start, (char *)start + length);
 }
 
 // MARK: - Clocks

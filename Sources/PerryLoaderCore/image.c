@@ -2,6 +2,7 @@
 
 #define _GNU_SOURCE
 #include "image.h"
+#include "perry_cache.h"
 #include "log.h"
 #include "perry_interface.h"
 
@@ -715,7 +716,7 @@ static void protect_image(perry_image *image) {
         if (prot & PROT_EXEC)
             use_linux_thread_pointer(image, seg);
         if (prot & PROT_EXEC)
-            __builtin___clear_cache((char *)addr, (char *)addr + seg->vmsize);
+            perry_clear_cache(addr, (char *)addr + seg->vmsize);
         if (mprotect(addr, size, prot) != 0)
             perry_fatal("%s: mprotect of %s failed: %s", image->path, seg->name, strerror(errno));
     }

@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "CPerryOpenGL.h"
+#include "perry_cache.h"
 
 #include <pthread.h>
 #include <stdint.h>
@@ -128,7 +129,7 @@ void *perry_gl_entry(void *function) {
 #endif
     memcpy(entry, code, sizeof(code));
     memcpy(entry + sizeof(code), literals, sizeof(literals));
-    __builtin___clear_cache((char *)entry, (char *)entry + ENTRY_SIZE);
+    perry_clear_cache(entry, (char *)entry + ENTRY_SIZE);
     pthread_mutex_unlock(&lock);
     return entry;
 }
