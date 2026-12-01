@@ -6,13 +6,39 @@ import PerryObjCInterop
 // to check here, so the app's code (SecCode, SecStaticCode) is valid for
 // any requirement (SecRequirement), as an untampered signed app is. Its
 // signing information is what the app's embedded provisioning profile
-// says: its team identifier and bundle identifier.
+// says: its team identifier and bundle identifier. A requirement keeps its
+// compiled form (CodeRequirements.swift): the data it was made with, or its
+// text's, compiled.
 
 @ObjCClass("__SecCode")
 final class SecCodeObject: NSObject {}
 
 @ObjCClass("__SecRequirement")
-final class SecRequirementObject: NSObject {}
+final class SecRequirementObject: NSObject {
+    /// Each requirement's compiled form; none for text the compiler here
+    /// doesn't cover.
+    static let data = StateTable<RequirementData>()
+
+    @ObjCMethod("dealloc")
+    func dealloc() {
+        SecRequirementObject.data.remove(objcObject)
+        ObjCRuntime.superDealloc(objcObject, definedOn: SecRequirementObject.objCClass.pointer)
+    }
+}
+
+final class RequirementData {
+    let bytes: [UInt8]?
+    init(_ bytes: [UInt8]?) { self.bytes = bytes }
+}
+
+/// A requirement of the compiled form.
+private func requirement(_ bytes: [UInt8]?, _ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
+    guard let out else { return errSecParam }
+    let object = SecRequirementObject.objCClass.ownedInstance()
+    SecRequirementObject.data.set(object, RequirementData(bytes))
+    out.pointee = object
+    return errSecSuccess
+}
 
 /// errSecSuccess, errSecParam.
 private let errSecSuccess: Int32 = 0
@@ -50,8 +76,8 @@ public func SecCodeCopyGuestWithAttributes(_ host: UnsafeMutableRawPointer?, _ a
 @c(_SecRequirementCreateWithString)
 public func SecRequirementCreateWithString(_ text: UnsafeMutableRawPointer?, _ flags: UInt32,
                                            _ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
-    guard text != nil else { return errSecParam }
-    return give(SecRequirementObject.objCClass, out)
+    guard let text else { return errSecParam }
+    return requirement(RequirementCompiler.compile(String(objCArgument: text)), out)
 }
 
 @c(_SecRequirementCreateWithStringAndErrors)
@@ -65,8 +91,8 @@ public func SecRequirementCreateWithStringAndErrors(_ text: UnsafeMutableRawPoin
 @c(_SecRequirementCreateWithData)
 public func SecRequirementCreateWithData(_ data: UnsafeMutableRawPointer?, _ flags: UInt32,
                                          _ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
-    guard data != nil else { return errSecParam }
-    return give(SecRequirementObject.objCClass, out)
+    guard let data else { return errSecParam }
+    return requirement(Array(NSData(data).data), out)
 }
 
 /// The code's designated requirement, which Sparkle reads to check that an
@@ -75,7 +101,8 @@ public func SecRequirementCreateWithData(_ data: UnsafeMutableRawPointer?, _ fla
 public func SecCodeCopyDesignatedRequirement(_ code: UnsafeMutableRawPointer?, _ flags: UInt32,
                                              _ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
     guard code != nil else { return errSecParam }
-    return give(SecRequirementObject.objCClass, out)
+    let designated = NSBundle.main().bundleIdentifier().map { "identifier \"\($0)\"" } ?? "always"
+    return requirement(RequirementCompiler.compile(designated), out)
 }
 
 @c(_SecCodeCheckValidity)
