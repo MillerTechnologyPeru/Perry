@@ -317,26 +317,30 @@ public final class NSThread: NSObject {
     func threadDictionary() -> UnsafeMutableRawPointer? { storage?.threadDictionary }
 }
 
-/// NSObject's thread performs, which Foundation adds.
+/// NSObject's thread performs, which Foundation adds. Those for another
+/// thread borrow their receiver: the request retains it until it runs, and
+/// an object's -release may perform itself on the main thread from another
+/// one (NetNewsWire 3's RSHTTPDownloader), which holding the receiver
+/// would call again on releasing it, without end.
 @ObjCCategory("ThreadPerforms")
 extension NSObject {
-    @ObjCMethod("performSelectorOnMainThread:withObject:waitUntilDone:")
+    @ObjCMethod("performSelectorOnMainThread:withObject:waitUntilDone:", borrowsReceiver: true)
     func performOnMain(_ selector: ObjCSelector, with argument: ObjCObject?, waitUntilDone wait: Bool) {
         Threads.performOnMain(objcObject, selector.pointer.assumingMemoryBound(to: CChar.self), argument?.id, wait: wait)
     }
 
-    @ObjCMethod("performSelectorOnMainThread:withObject:waitUntilDone:modes:")
+    @ObjCMethod("performSelectorOnMainThread:withObject:waitUntilDone:modes:", borrowsReceiver: true)
     func performOnMain(_ selector: ObjCSelector, with argument: ObjCObject?, waitUntilDone wait: Bool, modes: ObjCObject?) {
         performOnMain(selector, with: argument, waitUntilDone: wait)
     }
 
-    @ObjCMethod("performSelector:onThread:withObject:waitUntilDone:")
+    @ObjCMethod("performSelector:onThread:withObject:waitUntilDone:", borrowsReceiver: true)
     func perform(_ selector: ObjCSelector, on thread: ObjCObject, with argument: ObjCObject?, waitUntilDone wait: Bool) {
         Threads.perform(objcObject, selector.pointer.assumingMemoryBound(to: CChar.self), argument?.id, on: thread.id,
                         wait: wait)
     }
 
-    @ObjCMethod("performSelector:onThread:withObject:waitUntilDone:modes:")
+    @ObjCMethod("performSelector:onThread:withObject:waitUntilDone:modes:", borrowsReceiver: true)
     func perform(_ selector: ObjCSelector, on thread: ObjCObject, with argument: ObjCObject?, waitUntilDone wait: Bool,
                  modes: ObjCObject?) {
         perform(selector, on: thread, with: argument, waitUntilDone: wait)

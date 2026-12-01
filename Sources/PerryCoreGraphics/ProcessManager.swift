@@ -153,6 +153,37 @@ public func CopyProcessName(_ psn: UnsafeRawPointer?, _ name: UnsafeMutablePoint
     return Int32(noErr)
 }
 
+/// CFDictionaryRef ProcessInformationCopyDictionary(const ProcessSerialNumber *,
+/// UInt32 infoToReturn): the keys Darwin's gives for an app, from its
+/// bundle, for every request; NULL for another process. The caller
+/// releases it.
+@c(_ProcessInformationCopyDictionary)
+public func ProcessInformationCopyDictionary(_ psn: UnsafeRawPointer?, _ infoToReturn: UInt32) -> UnsafeMutableRawPointer? {
+    guard Processes.isOwn(psn) else { return nil }
+    let executable = programExecutablePath ?? ""
+    let leaf = String(executable.split(separator: "/").last ?? "")
+    var entries: [(String, NSObject)] = [
+        ("PSN", NSNumber.make(int64: Int64(Processes.own.0) << 32 | Int64(Processes.own.1))),
+        ("pid", NSNumber.make(int64: Int64(getpid()))),
+        ("ParentPSN", NSNumber.make(int64: 0)),
+        ("Flavor", NSNumber.make(int64: 3)),   // a Cocoa app
+        ("Attributes", NSNumber.make(int64: 0)),
+        ("FileType", NSObject.string("APPL")),
+        ("FileCreator", NSObject.string(Processes.infoString("CFBundleSignature") ?? "????")),
+        ("LSBackgroundOnly", NSNumber.make(bool: false)),
+        ("LSUIElement", NSNumber.make(bool: false)),
+        ("IsHiddenAttr", NSNumber.make(bool: false)),
+        ("IsCheckedInAttr", NSNumber.make(bool: true)),
+        ("RequiresCarbon", NSNumber.make(bool: false)),
+        ("LSUIPresentationMode", NSNumber.make(int64: 0)),
+        ("CFBundleExecutable", NSObject.string(executable)),
+        ("CFBundleName", NSObject.string(Processes.infoString("CFBundleName").flatMap { $0.isEmpty ? nil : $0 } ?? leaf)),
+    ]
+    if let bundle = programBundlePath { entries.append(("BundlePath", NSObject.string(bundle))) }
+    if let identifier = Processes.infoString("CFBundleIdentifier") { entries.append(("CFBundleIdentifier", NSObject.string(identifier))) }
+    return ObjCRuntime.retain(NSMutableDictionary.of(entries).objcObject)
+}
+
 /// OSStatus GetProcessBundleLocation(const ProcessSerialNumber *, FSRef *):
 /// the app's bundle, as CoreServices' provider makes FSRefs.
 @c(_GetProcessBundleLocation)

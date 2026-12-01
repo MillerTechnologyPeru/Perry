@@ -1062,6 +1062,23 @@ open class NSView: NSResponder {
         return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 
+    // MARK: Context menus
+
+    /// The view's menu, as -menu gives it (subclasses may override it).
+    @ObjCMethod("menuForEvent:")
+    func menu(for event: NSObject?) -> NSObject? { Send.object(objcObject, "menu").map(NSObject.init) }
+
+    /// A right click shows the menu -menuForEvent: gives; with none, the
+    /// click goes on up the responder chain.
+    @ObjCMethod("rightMouseDown:")
+    override func rightMouseDown(_ event: NSObject?) {
+        guard let menu = Send.object(objcObject, "menuForEvent:", event?.objcObject).flatMap({ NSObject($0).as(NSMenu.self) }) else {
+            super.rightMouseDown(event)
+            return
+        }
+        NSMenu.popUpContextMenu(menu, with: event?.as(NSEvent.self), for: self)
+    }
+
     // MARK: Tracking areas and cursor rectangles
 
     // Nil does nothing, as AppKit's: views remove the area they haven't

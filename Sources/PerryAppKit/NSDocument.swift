@@ -530,7 +530,10 @@ open class NSDocumentController: NSObject {
 
     // MARK: Types
 
-    @ObjCMethod("defaultType") func defaultType() -> String? { Documents.declared.first { $0.role != "Viewer" }?.name ?? Documents.declared.first?.name }
+    /// The first type the app can edit, which untitled documents are of;
+    /// none when it only views (NetNewsWire 3's styles), so it opens no
+    /// untitled document at launch, as AppKit's.
+    @ObjCMethod("defaultType") func defaultType() -> String? { Documents.declared.first { $0.role != "Viewer" && $0.role != "None" }?.name }
     @ObjCMethod("documentClassNames") func documentClassNames() -> NSObject { NSMutableArray.of(Documents.declared.map { $0.className.objCObject }) }
     @ObjCMethod("displayNameForType:") func displayName(forType type: String?) -> String? { type }
     @ObjCMethod("documentClassForType:") func documentClass(forType type: String?) -> ObjCClass? {
@@ -541,7 +544,7 @@ open class NSDocumentController: NSObject {
     func type(forContentsOf url: NSObject?, error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> String? {
         let ext = url?.unsafeCast(to: DocumentURL.self).pathExtension()?.lowercased() ?? ""
         if let match = Documents.declared.first(where: { $0.extensions.contains { $0.lowercased() == ext } }) { return match.name }
-        if let any = defaultType() { return any }
+        if let any = defaultType() ?? Documents.declared.first?.name { return any }
         // NSFileReadUnknownError.
         error?.pointee = DocumentError.make(domain: "NSCocoaErrorDomain", code: 256, userInfo: nil).objcObject
         return nil

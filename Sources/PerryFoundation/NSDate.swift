@@ -119,6 +119,14 @@ public class NSDate: NSObject {
         Dates.wrapped(Date(timeIntervalSinceReferenceDate: seconds), cls: cls)
     }
 
+    /// A string in the international format, as -description gives it
+    /// ("2001-03-24 10:45:32 +0600"); nil for one it doesn't read.
+    @ObjCClassMethod("dateWithString:")
+    static func date(_ cls: ObjCClass, string: String?) -> NSDate? {
+        guard let string, let date = CalendarDates.parse(string, format: CalendarDates.defaultFormat, zone: TimeZones.current) else { return nil }
+        return Dates.wrapped(date, cls: cls)
+    }
+
     @ObjCClassMethod("distantFuture")
     static func distantFuture(_ cls: ObjCClass) -> NSDate { Dates.wrapped(.distantFuture, cls: cls) }
 
@@ -129,6 +137,13 @@ public class NSDate: NSObject {
     static func timeIntervalSinceReferenceDate() -> Double { Date.now.timeIntervalSinceReferenceDate }
 
     @ObjCMethod("init") func initialize() -> Self { setDate(.now) }
+
+    @ObjCMethod("initWithString:")
+    func initialize(dateString string: String?) -> UnsafeMutableRawPointer? {
+        guard let string, let date = CalendarDates.parse(string, format: CalendarDates.defaultFormat, zone: TimeZones.current) else { return nil }
+        _ = setDate(date)
+        return ObjC.retain(objcObject)
+    }
 
     @ObjCMethod("initWithTimeIntervalSinceNow:")
     func initialize(sinceNow seconds: Double) -> Self { setDate(Date(timeIntervalSinceNow: seconds)) }
