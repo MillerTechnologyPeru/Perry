@@ -209,6 +209,10 @@ public func CGColorSpaceCopyICCData(_ space: Ref?) -> Ref? {
     return NSData.of(profile).objCOwnedReturnValue()
 }
 
+/// The older name of CGColorSpaceCopyICCData.
+@c(_CGColorSpaceCopyICCProfile)
+public func CGColorSpaceCopyICCProfile(_ space: Ref?) -> Ref? { CGColorSpaceCopyICCData(space) }
+
 /// An indexed space: lastIndex + 1 colors, each the base's components as
 /// bytes. At most 256 colors, of a base that isn't itself indexed or a
 /// pattern.
