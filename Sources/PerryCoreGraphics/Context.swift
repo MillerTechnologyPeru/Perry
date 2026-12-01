@@ -1308,7 +1308,7 @@ final class ShadingState: @unchecked Sendable {
         stops = CGFunctionObject.states[function].map { function in
             (0...samples).map { index -> (Double, (Double, Double, Double, Double)) in
                 let t = Double(index) / Double(samples)
-                let out = function(CGFloat(t)).map(Double.init)
+                let out = function(CGFloat(t)).map { Double($0) }
                 let value = { (i: Int) in i < out.count ? out[i] : 1 }
                 // The space's components, then alpha when the function gives it.
                 let alpha = out.count > components ? out[components] : 1
