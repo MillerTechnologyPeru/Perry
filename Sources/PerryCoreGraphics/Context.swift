@@ -20,7 +20,10 @@ final class ContextState: @unchecked Sendable {
     let space: Ref
     let data: UnsafeMutableRawPointer
     let ownsData: Bool
-    let canvas: Canvas
+    /// The canvas drawn on: a PDF context's page's, a new one each page.
+    var canvas: Canvas
+    /// A PDF context's document (PDFContext.swift); nil for a bitmap context.
+    let pdf: PDFWriter?
     /// Whether the canvas draws into `data` itself.
     let direct: Bool
     /// The layouts whose rows are converted a word at a time.
@@ -52,6 +55,7 @@ final class ContextState: @unchecked Sendable {
         self.data = data
         self.ownsData = ownsData
         self.canvas = canvas
+        pdf = nil
         direct = cairoLayout
         // Bytes in the order named (kCGBitmapByteOrderDefault or 32Big).
         let natural = format.byteOrder == 0 || format.byteOrder == 0x4000
@@ -66,7 +70,24 @@ final class ContextState: @unchecked Sendable {
         }
     }
 
+    /// A PDF context: the writer's pages are its canvases. It has no
+    /// memory of its own.
+    init(pdf writer: PDFWriter, canvas: Canvas, space: Ref) {
+        width = canvas.width
+        height = canvas.height
+        bytesPerRow = 0
+        format = PixelFormat(bitsPerComponent: 8, bitsPerPixel: 32, colorComponents: 3, bitmapInfo: 2)
+        self.space = ObjCRuntime.retain(space)!
+        data = malloc(1)!
+        ownsData = true
+        self.canvas = canvas
+        pdf = writer
+        direct = true
+        layout = .other
+    }
+
     deinit {
+        pdf?.close()
         onRelease?()
         ObjCRuntime.release(space)
         if ownsData { free(data) }
@@ -76,6 +97,11 @@ final class ContextState: @unchecked Sendable {
 
     /// Runs a painting operation, with the memory and the canvas in step.
     func paint(_ body: (Canvas) -> Void) {
+        // A PDF context draws on its pages alone.
+        if let pdf {
+            if pdf.pageOpen { body(canvas) }
+            return
+        }
         if direct {
             canvas.markDirty()
             body(canvas)
@@ -210,6 +236,9 @@ public final class CGContextObject: NSObject {
 enum Contexts {
     static func state(_ context: Ref?) -> ContextState? { CGContextObject.states[context] }
 
+    /// A bitmap context's state; nil for a PDF context, which has no bitmap.
+    static func bitmap(_ context: Ref?) -> ContextState? { state(context).flatMap { $0.pdf == nil ? $0 : nil } }
+
     /// The canvas, for state changes that need no painting.
     static func canvas(_ context: Ref?) -> Canvas? { state(context)?.canvas }
 
@@ -260,24 +289,24 @@ public func CGBitmapContextCreateWithData(_ data: UnsafeMutableRawPointer?, _ wi
     CGBitmapContextCreate(data, width, height, bitsPerComponent, bytesPerRow, space, bitmapInfo)
 }
 
-@c(_CGBitmapContextGetData) public func CGBitmapContextGetData(_ context: Ref?) -> UnsafeMutableRawPointer? { Contexts.state(context)?.data }
-@c(_CGBitmapContextGetWidth) public func CGBitmapContextGetWidth(_ context: Ref?) -> Int { Contexts.state(context)?.width ?? 0 }
-@c(_CGBitmapContextGetHeight) public func CGBitmapContextGetHeight(_ context: Ref?) -> Int { Contexts.state(context)?.height ?? 0 }
-@c(_CGBitmapContextGetBytesPerRow) public func CGBitmapContextGetBytesPerRow(_ context: Ref?) -> Int { Contexts.state(context)?.bytesPerRow ?? 0 }
-@c(_CGBitmapContextGetBitsPerComponent) public func CGBitmapContextGetBitsPerComponent(_ context: Ref?) -> Int { Contexts.state(context)?.format.bitsPerComponent ?? 0 }
-@c(_CGBitmapContextGetBitsPerPixel) public func CGBitmapContextGetBitsPerPixel(_ context: Ref?) -> Int { Contexts.state(context)?.format.bitsPerPixel ?? 0 }
+@c(_CGBitmapContextGetData) public func CGBitmapContextGetData(_ context: Ref?) -> UnsafeMutableRawPointer? { Contexts.bitmap(context)?.data }
+@c(_CGBitmapContextGetWidth) public func CGBitmapContextGetWidth(_ context: Ref?) -> Int { Contexts.bitmap(context)?.width ?? 0 }
+@c(_CGBitmapContextGetHeight) public func CGBitmapContextGetHeight(_ context: Ref?) -> Int { Contexts.bitmap(context)?.height ?? 0 }
+@c(_CGBitmapContextGetBytesPerRow) public func CGBitmapContextGetBytesPerRow(_ context: Ref?) -> Int { Contexts.bitmap(context)?.bytesPerRow ?? 0 }
+@c(_CGBitmapContextGetBitsPerComponent) public func CGBitmapContextGetBitsPerComponent(_ context: Ref?) -> Int { Contexts.bitmap(context)?.format.bitsPerComponent ?? 0 }
+@c(_CGBitmapContextGetBitsPerPixel) public func CGBitmapContextGetBitsPerPixel(_ context: Ref?) -> Int { Contexts.bitmap(context)?.format.bitsPerPixel ?? 0 }
 /// None for a context of alpha alone.
 @c(_CGBitmapContextGetColorSpace) public func CGBitmapContextGetColorSpace(_ context: Ref?) -> Ref? {
-    guard let state = Contexts.state(context), state.format.alphaInfo != 7 else { return nil }
+    guard let state = Contexts.bitmap(context), state.format.alphaInfo != 7 else { return nil }
     return state.space
 }
-@c(_CGBitmapContextGetAlphaInfo) public func CGBitmapContextGetAlphaInfo(_ context: Ref?) -> UInt32 { Contexts.state(context)?.format.alphaInfo ?? 0 }
-@c(_CGBitmapContextGetBitmapInfo) public func CGBitmapContextGetBitmapInfo(_ context: Ref?) -> UInt32 { Contexts.state(context)?.format.bitmapInfo ?? 0 }
+@c(_CGBitmapContextGetAlphaInfo) public func CGBitmapContextGetAlphaInfo(_ context: Ref?) -> UInt32 { Contexts.bitmap(context)?.format.alphaInfo ?? 0 }
+@c(_CGBitmapContextGetBitmapInfo) public func CGBitmapContextGetBitmapInfo(_ context: Ref?) -> UInt32 { Contexts.bitmap(context)?.format.bitmapInfo ?? 0 }
 
 /// A copy of the contents, in the context's format.
 @c(_CGBitmapContextCreateImage)
 public func CGBitmapContextCreateImage(_ context: Ref?) -> Ref? {
-    guard let state = Contexts.state(context) else { return nil }
+    guard let state = Contexts.bitmap(context) else { return nil }
     state.canvas.flush()
     let bytes = Array(UnsafeRawBufferPointer(start: state.data, count: state.bytesPerRow * state.height))
     let provider = DataProviders.make(bytes)
@@ -398,6 +427,76 @@ public func CGContextConcatCTM(_ context: Ref?, _ t: CGAffineTransform) { Contex
 public func CGContextGetCTM(_ context: Ref?) -> CGAffineTransform {
     guard let m = Contexts.canvas(context)?.ctm else { return CGAffineTransform(a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0) }
     return CGAffineTransform(a: CGFloat(m.a), b: CGFloat(m.b), c: CGFloat(m.c), d: CGFloat(m.d), tx: CGFloat(m.tx), ty: CGFloat(m.ty))
+}
+
+// MARK: User and device space
+
+/// User space to device space: the CTM, then a bitmap context's rows from
+/// the top, as its pixels are, which a PDF context's points aren't.
+@DarwinC("_CGContextGetUserSpaceToDeviceSpaceTransform")
+public func CGContextGetUserSpaceToDeviceSpaceTransform(_ context: Ref?) -> CGAffineTransform {
+    guard let state = Contexts.state(context) else { return CGAffineTransform(a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0) }
+    let m = CGContextGetCTM(context)
+    guard state.pdf == nil else { return m }
+    let height = CGFloat(state.height)
+    return CGAffineTransform(a: m.a, b: -m.b, c: m.c, d: -m.d, tx: m.tx, ty: height - m.ty)
+}
+
+private func apply(_ t: CGAffineTransform, _ x: CGFloat, _ y: CGFloat) -> CGPoint {
+    CGPoint(x: t.a * x + t.c * y + t.tx, y: t.b * x + t.d * y + t.ty)
+}
+
+private func inverted(_ t: CGAffineTransform) -> CGAffineTransform {
+    let determinant = t.a * t.d - t.b * t.c
+    guard determinant != 0 else { return t }
+    let (a, b, c, d) = (t.d / determinant, -t.b / determinant, -t.c / determinant, t.a / determinant)
+    return CGAffineTransform(a: a, b: b, c: c, d: d, tx: -(a * t.tx + c * t.ty), ty: -(b * t.tx + d * t.ty))
+}
+
+/// The rectangle that bounds the transformed corners.
+private func bounds(_ t: CGAffineTransform, _ rect: CGRect) -> CGRect {
+    let (x, y, w, h) = (rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
+    let corners = [apply(t, x, y), apply(t, x + w, y), apply(t, x, y + h), apply(t, x + w, y + h)]
+    let minX = corners.map(\.x).min()!, maxX = corners.map(\.x).max()!
+    let minY = corners.map(\.y).min()!, maxY = corners.map(\.y).max()!
+    return CGRect(origin: CGPoint(x: minX, y: minY), size: CGSize(width: maxX - minX, height: maxY - minY))
+}
+
+/// The transform there is for a context; none (the point as it is) without one.
+private func deviceTransform(_ context: Ref?) -> CGAffineTransform? {
+    Contexts.state(context) == nil ? nil : CGContextGetUserSpaceToDeviceSpaceTransform(context)
+}
+
+@DarwinC("_CGContextConvertPointToDeviceSpace")
+public func CGContextConvertPointToDeviceSpace(_ context: Ref?, _ point: CGPoint) -> CGPoint {
+    deviceTransform(context).map { apply($0, point.x, point.y) } ?? point
+}
+
+@DarwinC("_CGContextConvertPointToUserSpace")
+public func CGContextConvertPointToUserSpace(_ context: Ref?, _ point: CGPoint) -> CGPoint {
+    deviceTransform(context).map { apply(inverted($0), point.x, point.y) } ?? point
+}
+
+@DarwinC("_CGContextConvertSizeToDeviceSpace")
+public func CGContextConvertSizeToDeviceSpace(_ context: Ref?, _ size: CGSize) -> CGSize {
+    guard let t = deviceTransform(context) else { return size }
+    return CGSize(width: t.a * size.width + t.c * size.height, height: t.b * size.width + t.d * size.height)
+}
+
+@DarwinC("_CGContextConvertSizeToUserSpace")
+public func CGContextConvertSizeToUserSpace(_ context: Ref?, _ size: CGSize) -> CGSize {
+    guard let t = deviceTransform(context).map(inverted) else { return size }
+    return CGSize(width: t.a * size.width + t.c * size.height, height: t.b * size.width + t.d * size.height)
+}
+
+@DarwinC("_CGContextConvertRectToDeviceSpace")
+public func CGContextConvertRectToDeviceSpace(_ context: Ref?, _ rect: CGRect) -> CGRect {
+    deviceTransform(context).map { bounds($0, rect) } ?? rect
+}
+
+@DarwinC("_CGContextConvertRectToUserSpace")
+public func CGContextConvertRectToUserSpace(_ context: Ref?, _ rect: CGRect) -> CGRect {
+    deviceTransform(context).map { bounds(inverted($0), rect) } ?? rect
 }
 
 // MARK: Paths
