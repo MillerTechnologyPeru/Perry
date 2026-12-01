@@ -236,6 +236,36 @@ private func expect(_ source: String, expands expanded: String, diagnostics: [Di
             """)
     }
 
+    @Test("A method that borrows its receiver doesn't retain it")
+    func borrowedReceiver() {
+        expect("""
+            @ObjCClass("Shape")
+            class Shape: NSObject {
+                @ObjCMethod("redraw", borrowsReceiver: true)
+                func redraw() {}
+            }
+            """, expands: """
+            class Shape: NSObject {
+                func redraw() {}
+
+                override class var objCClassName: String {
+                    "Shape"
+                }
+
+                override class var objCSuperclassName: String? {
+                    NSObject.objCClassName
+                }
+
+                override class func registerObjCMethods(_ registrar: any ObjCMethodRegistrar) {
+                    registrar.addMethod("redraw", types: ObjCTypeEncoding.method(returning: nil, arguments: []), implementation: unsafeBitCast({ (receiver: UnsafeMutableRawPointer?, _: UnsafeRawPointer?) -> Void in
+                                let this = Shape.objCInstance(receiver!, ownership: .borrow);
+                                this.redraw()
+                            } as @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?) -> Void, to: UnsafeRawPointer.self), isClassMethod: false)
+                }
+            }
+            """)
+    }
+
     @Test("Functions without a body send their message, and are not registered")
     func calls() {
         expect("""
