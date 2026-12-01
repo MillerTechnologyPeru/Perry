@@ -111,6 +111,8 @@ let package = Package(
         .library(name: "PerryCoreLocation", type: .dynamic, targets: ["PerryCoreLocation"]),
         // CoreBluetooth, a central over BlueZ.
         .library(name: "PerryCoreBluetooth", type: .dynamic, targets: ["PerryCoreBluetooth"]),
+        // IOBluetooth, classic Bluetooth over BlueZ.
+        .library(name: "PerryIOBluetooth", type: .dynamic, targets: ["PerryIOBluetooth"]),
         // CoreWLAN, over NetworkManager's D-Bus API.
         .library(name: "PerryCoreWLAN", type: .dynamic, targets: ["PerryCoreWLAN"]),
         .library(name: "PerryMapKit", type: .dynamic, targets: ["PerryMapKit"]),
@@ -403,6 +405,17 @@ let package = Package(
             dependencies: [
                 "PerryInterface", "PerryObjCInterop",
                 .product(name: "DBus", package: "DBus"),
+            ],
+            plugins: ["PerryProviderPlugin"]
+        ),
+        // IOBluetooth: the host controller, devices and inquiries over
+        // PureSwift's BlueZ clients.
+        .target(
+            name: "PerryIOBluetooth",
+            dependencies: [
+                "PerryInterface", "PerryObjCInterop",
+                .product(name: "DBus", package: "DBus"),
+                .product(name: "BlueZ", package: "DBus"),
             ],
             plugins: ["PerryProviderPlugin"]
         ),
