@@ -722,6 +722,9 @@ open class NSFont: NSObject {
     @ObjCMethod("ascender") func ascender() -> CGFloat { (size * 0.95).rounded(.up) }
     @ObjCMethod("descender") func descender() -> CGFloat { -(size * 0.24).rounded(.up) }
     @ObjCMethod("leading") func leading() -> CGFloat { 0 }
+    /// Before 10.4: a line's height in the font, as NSLayoutManager's
+    /// -defaultLineHeightForFont: gives it.
+    @ObjCMethod("defaultLineHeightForFont") func defaultLineHeightForFont() -> CGFloat { Text.lineHeight(self) }
     @ObjCMethod("capHeight") func capHeight() -> CGFloat { size * 0.7 }
     @ObjCMethod("xHeight") func xHeight() -> CGFloat { size * 0.52 }
     @ObjCMethod("underlinePosition") func underlinePosition() -> CGFloat { -size * 0.1 }
