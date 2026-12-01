@@ -111,6 +111,8 @@ let package = Package(
         .library(name: "PerryCoreLocation", type: .dynamic, targets: ["PerryCoreLocation"]),
         // CoreBluetooth, a central over BlueZ.
         .library(name: "PerryCoreBluetooth", type: .dynamic, targets: ["PerryCoreBluetooth"]),
+        // CoreMIDI, over the ALSA sequencer.
+        .library(name: "PerryCoreMIDI", type: .dynamic, targets: ["PerryCoreMIDI"]),
         // IOBluetooth, classic Bluetooth over BlueZ.
         .library(name: "PerryIOBluetooth", type: .dynamic, targets: ["PerryIOBluetooth"]),
         // CoreWLAN, over NetworkManager's D-Bus API.
@@ -406,6 +408,13 @@ let package = Package(
                 "PerryInterface", "PerryObjCInterop",
                 .product(name: "DBus", package: "DBus"),
             ],
+            plugins: ["PerryProviderPlugin"]
+        ),
+        // CoreMIDI: clients, ports and the system's sources and destinations,
+        // over the ALSA sequencer, which libasound is opened for at run time.
+        .target(
+            name: "PerryCoreMIDI",
+            dependencies: ["PerryInterface", "PerryObjCInterop"],
             plugins: ["PerryProviderPlugin"]
         ),
         // IOBluetooth: the host controller, devices and inquiries over
