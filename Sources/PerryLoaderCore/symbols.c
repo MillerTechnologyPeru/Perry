@@ -479,8 +479,10 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
         return true;
     }
     // The compiler's runtime, whose arithmetic helpers armv6 code calls, is
-    // libSystem's provider's.
-    if (strncmp(install_name, "/usr/lib/libgcc_s.", 18) == 0) {
+    // libSystem's provider's. So is the math library, which programs built
+    // for Mac OS X 10.3 and earlier link as libmx, apart from libSystem.
+    if (strncmp(install_name, "/usr/lib/libgcc_s.", 18) == 0 || strncmp(install_name, "/usr/lib/libmx.", 15) == 0 ||
+        strncmp(install_name, "/usr/lib/libm.", 14) == 0) {
         snprintf(out, out_size, "System");
         return true;
     }
