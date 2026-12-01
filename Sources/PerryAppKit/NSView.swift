@@ -1071,6 +1071,21 @@ open class NSView: NSResponder {
     func removeTrackingArea(_ area: NSTrackingArea?) { if let area { trackingAreas.removeAll { $0 === area } } }
     @ObjCMethod("trackingAreas") func viewTrackingAreas() -> NSObject { NSMutableArray.of(trackingAreas) }
     @ObjCMethod("updateTrackingAreas") func updateTrackingAreas() {}
+
+    /// Before 10.5: an area whose owner hears the mouse enter and leave the
+    /// rectangle, with the user data in its events. Its tag is the area's
+    /// address.
+    @ObjCMethod("addTrackingRect:owner:userData:assumeInside:")
+    func addTrackingRect(_ rect: CGRect, owner: NSObject?, userData: UnsafeMutableRawPointer?, assumeInside: Bool) -> Int {
+        let area = NSTrackingArea(rect: rect, options: 0x01, owner: owner, userInfo: nil)
+        area.rectUserData = userData
+        area.inside = assumeInside
+        trackingAreas.append(area)
+        return area.tag
+    }
+
+    @ObjCMethod("removeTrackingRect:")
+    func removeTrackingRect(_ tag: Int) { trackingAreas.removeAll { $0.tag == tag } }
     @ObjCMethod("addCursorRect:cursor:") func addCursorRect(_ rect: CGRect, cursor: NSObject?) {}
     @ObjCMethod("removeCursorRect:cursor:") func removeCursorRect(_ rect: CGRect, cursor: NSObject?) {}
     @ObjCMethod("discardCursorRects") func discardCursorRects() {}
@@ -1092,6 +1107,10 @@ open class NSTrackingArea: NSObject {
     var userInfo: NSObject?
     /// Whether the mouse was in it at the last motion.
     var inside = false
+    /// The user data of a tracking rectangle, which its events give.
+    var rectUserData: UnsafeMutableRawPointer?
+    /// A tracking rectangle's tag: the area's address.
+    var tag: Int { Int(bitPattern: objcObject) }
 
     @ObjCMethod("init")
     public required override init() { super.init() }
