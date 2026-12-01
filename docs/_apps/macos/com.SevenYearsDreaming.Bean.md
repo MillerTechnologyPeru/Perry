@@ -80,6 +80,24 @@ reports:
     screenshots:
       - url: https://github.com/user-attachments/assets/9a55aab1-f889-42b7-bcbd-7bf05376d855
         caption: A document at 220%, its text on a white page, scrolled with the horizontal scroller
+  - pr: 482
+    date: 2026-11-30
+    perry: "95af8ff4"
+    platform: macos
+    cpu: i386
+    app_version: "2.4.5"
+    hardware: Dell OptiPlex 7020
+    os: Debian 13
+    resolution: "791x699"
+    env:
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_OBJC_UNRECOGNIZED=continue"
+    level: 3
+    source: screenshot
+    notes: Opens its untitled document and takes typing on its white page, the status bar counting words and characters as they are typed. A new document's view starts scrolled partway down its page rather than at the top.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/863363bd-2407-42b0-b93b-f4db6a2138bf
+        caption: Two lines typed on the page, with 22 words and 111 characters counted
 ---
 
 A small i386 Cocoa word processor, nib-based on AppKit with some Carbon.
