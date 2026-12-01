@@ -1234,3 +1234,134 @@ public func CGContextDrawRadialGradient(_ context: Ref?, _ gradient: Ref?, _ sta
                           radius: Double(endRadius), extend: options != 0)
     }
 }
+
+// MARK: - Functions and shadings
+
+/// A CGFunction: the program's evaluate callback, with its info, which
+/// the release callback gets when the function goes away.
+final class FunctionState: @unchecked Sendable {
+    typealias Evaluate = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<CGFloat>?, UnsafeMutablePointer<CGFloat>?) -> Void
+    typealias Release = @convention(c) (UnsafeMutableRawPointer?) -> Void
+    let info: UnsafeMutableRawPointer?
+    let outputs: Int
+    let evaluate: Evaluate
+    let release: Release?
+
+    init(info: UnsafeMutableRawPointer?, outputs: Int, evaluate: Evaluate, release: Release?) {
+        (self.info, self.outputs, self.evaluate, self.release) = (info, outputs, evaluate, release)
+    }
+
+    deinit { release?(info) }
+
+    /// The outputs for one input.
+    func callAsFunction(_ input: CGFloat) -> [CGFloat] {
+        var input = input
+        var output = [CGFloat](repeating: 0, count: max(outputs, 1))
+        output.withUnsafeMutableBufferPointer { out in withUnsafePointer(to: &input) { evaluate(info, $0, out.baseAddress) } }
+        return output
+    }
+}
+
+@ObjCClass("CGFunction")
+public final class CGFunctionObject: NSObject {
+    static let states = StateTable<FunctionState>()
+
+    @ObjCMethod("dealloc")
+    func dealloc() {
+        CGFunctionObject.states.remove(objcObject)
+        ObjCRuntime.superDealloc(objcObject, definedOn: CGFunctionObject.objCClass.pointer)
+    }
+}
+
+/// CGFunctionCallbacks: unsigned version, then evaluate(info, in, out) and
+/// releaseInfo(info). Shadings ask for one input; the outputs are the
+/// range's.
+@c(_CGFunctionCreate)
+public func CGFunctionCreate(_ info: UnsafeMutableRawPointer?, _ domainDimension: Int, _ domain: UnsafePointer<CGFloat>?,
+                             _ rangeDimension: Int, _ range: UnsafePointer<CGFloat>?, _ callbacks: UnsafeRawPointer?) -> Ref? {
+    let word = MemoryLayout<UnsafeRawPointer>.size
+    guard let callbacks, let evaluate = callbacks.load(fromByteOffset: word, as: UnsafeRawPointer?.self) else { return nil }
+    let release = callbacks.load(fromByteOffset: 2 * word, as: UnsafeRawPointer?.self).map { unsafeBitCast($0, to: FunctionState.Release.self) }
+    return makeObject(CGFunctionObject.objCClass, CGFunctionObject.states,
+                      FunctionState(info: info, outputs: rangeDimension, evaluate: unsafeBitCast(evaluate, to: FunctionState.Evaluate.self),
+                                    release: release))
+}
+
+@c(_CGFunctionRetain) public func CGFunctionRetain(_ function: Ref?) -> Ref? { ObjCRuntime.retain(function) }
+@c(_CGFunctionRelease) public func CGFunctionRelease(_ function: Ref?) { ObjCRuntime.release(function) }
+
+/// A CGShading: its function's colors from 0 to 1, sampled into a
+/// gradient's stops, and where it runs.
+final class ShadingState: @unchecked Sendable {
+    enum Geometry {
+        case axial(CGPoint, CGPoint)
+        case radial(CGPoint, CGFloat, CGPoint, CGFloat)
+    }
+
+    let stops: [(Double, (Double, Double, Double, Double))]
+    let geometry: Geometry
+    let extend: Bool
+
+    init(space: Ref?, function: Ref?, geometry: Geometry, extendStart: Bool, extendEnd: Bool) {
+        let components = ColorSpaces.state(space)?.components ?? 3
+        let samples = 64
+        stops = CGFunctionObject.states[function].map { function in
+            (0...samples).map { index -> (Double, (Double, Double, Double, Double)) in
+                let t = Double(index) / Double(samples)
+                let out = function(CGFloat(t)).map(Double.init)
+                let value = { (i: Int) in i < out.count ? out[i] : 1 }
+                // The space's components, then alpha when the function gives it.
+                let alpha = out.count > components ? out[components] : 1
+                return components < 3 ? (t, (value(0), value(0), value(0), alpha)) : (t, (value(0), value(1), value(2), alpha))
+            }
+        } ?? []
+        self.geometry = geometry
+        extend = extendStart || extendEnd
+    }
+}
+
+@ObjCClass("CGShading")
+public final class CGShadingObject: NSObject {
+    static let states = StateTable<ShadingState>()
+
+    @ObjCMethod("dealloc")
+    func dealloc() {
+        CGShadingObject.states.remove(objcObject)
+        ObjCRuntime.superDealloc(objcObject, definedOn: CGShadingObject.objCClass.pointer)
+    }
+}
+
+@DarwinC("_CGShadingCreateAxial")
+public func CGShadingCreateAxial(_ space: Ref?, _ start: CGPoint, _ end: CGPoint, _ function: Ref?,
+                                 _ extendStart: Bool, _ extendEnd: Bool) -> Ref? {
+    guard function != nil else { return nil }
+    return makeObject(CGShadingObject.objCClass, CGShadingObject.states,
+                      ShadingState(space: space, function: function, geometry: .axial(start, end), extendStart: extendStart, extendEnd: extendEnd))
+}
+
+@DarwinC("_CGShadingCreateRadial")
+public func CGShadingCreateRadial(_ space: Ref?, _ start: CGPoint, _ startRadius: CGFloat, _ end: CGPoint, _ endRadius: CGFloat,
+                                  _ function: Ref?, _ extendStart: Bool, _ extendEnd: Bool) -> Ref? {
+    guard function != nil else { return nil }
+    return makeObject(CGShadingObject.objCClass, CGShadingObject.states,
+                      ShadingState(space: space, function: function, geometry: .radial(start, startRadius, end, endRadius),
+                                   extendStart: extendStart, extendEnd: extendEnd))
+}
+
+@c(_CGShadingRetain) public func CGShadingRetain(_ shading: Ref?) -> Ref? { ObjCRuntime.retain(shading) }
+@c(_CGShadingRelease) public func CGShadingRelease(_ shading: Ref?) { ObjCRuntime.release(shading) }
+
+/// Fills the clip with the shading, as a gradient of its samples.
+@c(_CGContextDrawShading)
+public func CGContextDrawShading(_ context: Ref?, _ shading: Ref?) {
+    guard let state = CGShadingObject.states[shading], !state.stops.isEmpty else { return }
+    Contexts.paint(context) {
+        switch state.geometry {
+        case .axial(let start, let end):
+            $0.linearGradient(state.stops, from: (Double(start.x), Double(start.y)), to: (Double(end.x), Double(end.y)), extend: state.extend)
+        case .radial(let start, let startRadius, let end, let endRadius):
+            $0.radialGradient(state.stops, from: (Double(start.x), Double(start.y)), radius: Double(startRadius),
+                              to: (Double(end.x), Double(end.y)), radius: Double(endRadius), extend: state.extend)
+        }
+    }
+}
