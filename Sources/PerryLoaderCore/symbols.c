@@ -545,6 +545,11 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
         snprintf(out, out_size, "AppKit");
         return true;
     }
+    // SecurityInterface's certificate panels are AppKit panels.
+    if (strstr(install_name, "/SecurityInterface.framework/")) {
+        snprintf(out, out_size, "AppKit");
+        return true;
+    }
     // A Mac app's MapKit (a versioned framework) has map views that are
     // NSViews; its provider re-exports iOS apps' for the rest.
     if (strstr(install_name, "/MapKit.framework/Versions/")) {
