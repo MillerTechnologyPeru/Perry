@@ -219,9 +219,10 @@ open class NSEvent: NSObject {
     @ObjCMethod("data1") func eventData1() -> Int { data1 }
     @ObjCMethod("data2") func eventData2() -> Int { data2 }
     @ObjCMethod("eventNumber") func eventEventNumber() -> Int { eventNumber }
-    @ObjCMethod("trackingNumber") func trackingNumber() -> Int { 0 }
+    /// A tracking rectangle's tag, and the user data given with it.
+    @ObjCMethod("trackingNumber") func trackingNumber() -> Int { trackingArea?.as(NSTrackingArea.self)?.tag ?? 0 }
     @ObjCMethod("trackingArea") func eventTrackingArea() -> NSObject? { trackingArea }
-    @ObjCMethod("userData") func userData() -> UnsafeMutableRawPointer? { nil }
+    @ObjCMethod("userData") func userData() -> UnsafeMutableRawPointer? { trackingArea?.as(NSTrackingArea.self)?.rectUserData }
     @ObjCMethod("CGEvent") func cgEvent() -> UnsafeMutableRawPointer? { nil }
 
     /// An event for a Core Graphics event, with no window: its type and
