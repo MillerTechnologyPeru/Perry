@@ -483,6 +483,9 @@ open class NSApplication: NSResponder {
     // MARK: Windows
 
     @ObjCMethod("windows") func windows() -> NSObject { NSMutableArray.of(Windows.all) }
+    /// The app's Display PostScript context, which there has been none of
+    /// since 10.4: nil, as AppKit's gives.
+    @ObjCMethod("context") func applicationContext() -> NSObject? { nil }
     @ObjCMethod("keyWindow") func keyWindow() -> NSWindow? { Windows.key }
     @ObjCMethod("mainWindow") func mainWindow() -> NSWindow? { Windows.main }
     @ObjCMethod("windowWithWindowNumber:") func window(withWindowNumber number: Int) -> NSWindow? { Windows.numbered(number) }
