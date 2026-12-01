@@ -20,6 +20,8 @@ enum ZombieSwitches {
 
 @ObjCConstants
 enum MacSupportNames {
+    /// The sound a user notification is given to play the default one with.
+    static let NSUserNotificationDefaultSoundName = "DefaultSoundName"
     static let NSAppleEventManagerWillProcessFirstEventNotification = "NSAppleEventManagerWillProcessFirstEvent"
     /// Spotlight's name for the scope, as Darwin's value is.
     static let NSMetadataQueryUserHomeScope = "kMDQueryScopeHome"
@@ -36,6 +38,32 @@ public func NSFileTypeForHFSTypeCode(_ code: UInt32) -> UnsafeMutableRawPointer?
     var bytes = [UInt8(ascii: "'")] + characters + [UInt8(ascii: "'")]
     if let end = bytes.firstIndex(of: 0) { bytes.removeSubrange(end...) }
     return Strings.autoreleased(MacOSRoman.decode(bytes))
+}
+
+/// A file type string's HFS type code: only a code's four characters in
+/// single quotes ('TEXT') are one; anything else, a UTI or nil, is 0.
+@c(_NSHFSTypeCodeFromFileType)
+public func NSHFSTypeCodeFromFileType(_ fileType: UnsafeMutableRawPointer?) -> UInt32 {
+    guard let fileType else { return 0 }
+    let characters = Array(String(objCArgument: fileType).unicodeScalars)
+    guard characters.count == 6, characters.first == "'", characters.last == "'" else { return 0 }
+    var code: UInt32 = 0
+    for character in characters[1..<5] {
+        // Mac OS Roman's byte for the character.
+        guard let byte = (0...255).first(where: { MacOSRoman.decode([UInt8($0)]).unicodeScalars.first == character }) else { return 0 }
+        code = code << 8 | UInt32(byte)
+    }
+    return code
+}
+
+/// A file's HFS type as a file type string: Linux's files have none, so an
+/// existing file's is '' (as a Mac file without one), a missing one's nil.
+@c(_NSHFSTypeOfFile)
+public func NSHFSTypeOfFile(_ path: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    guard let path else { return nil }
+    var info = stat()
+    guard stat(String(objCArgument: path), &info) == 0 else { return nil }
+    return NSFileTypeForHFSTypeCode(0)
 }
 
 // MARK: - Script suites

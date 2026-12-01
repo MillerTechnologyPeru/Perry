@@ -206,6 +206,11 @@ open class NSUserNotification: NSObject {
 
     deinit { for value in values.values { ObjC.release(value) } }
 
+    /// An init, so a notification's object keeps this Swift object and the
+    /// values set on it.
+    @ObjCMethod("init")
+    public required override init() { super.init() }
+
     private func get(_ key: String) -> UnsafeMutableRawPointer? { values[key] }
     private func set(_ key: String, _ value: UnsafeMutableRawPointer?) {
         if let old = values[key] { ObjC.release(old) }
@@ -231,6 +236,105 @@ open class NSUserNotification: NSObject {
     @ObjCMethod("otherButtonTitle") func otherButtonTitle() -> UnsafeMutableRawPointer? { get("otherButtonTitle") }
     @ObjCMethod("setOtherButtonTitle:") func setOtherButtonTitle(_ value: UnsafeMutableRawPointer?) { set("otherButtonTitle", value) }
     @ObjCMethod("isPresented") func isPresented() -> Bool { false }
+
+    // Actions and replies (macOS 10.9 and 10.10): kept, as nothing is shown
+    // for a person to act on or reply to.
+    var hasReplyButton = false
+    @ObjCMethod("additionalActions") func additionalActions() -> UnsafeMutableRawPointer? { get("additionalActions") }
+    @ObjCMethod("setAdditionalActions:") func setAdditionalActions(_ value: UnsafeMutableRawPointer?) { set("additionalActions", value) }
+    @ObjCMethod("additionalActivationAction") func additionalActivationAction() -> UnsafeMutableRawPointer? { get("additionalActivationAction") }
+    @ObjCMethod("hasReplyButton") func replyButton() -> Bool { hasReplyButton }
+    @ObjCMethod("setHasReplyButton:") func setHasReplyButton(_ value: Bool) { hasReplyButton = value }
+    @ObjCMethod("responsePlaceholder") func responsePlaceholder() -> UnsafeMutableRawPointer? { get("responsePlaceholder") }
+    @ObjCMethod("setResponsePlaceholder:") func setResponsePlaceholder(_ value: UnsafeMutableRawPointer?) { set("responsePlaceholder", value) }
+    @ObjCMethod("response") func response() -> UnsafeMutableRawPointer? { get("response") }
+    /// NSUserNotificationActivationTypeNone (0): never activated.
+    @ObjCMethod("activationType") func activationType() -> Int { 0 }
+}
+
+/// An extra button a notification offers (macOS 10.10): an identifier and a
+/// title, compared by value and archived under Darwin's keys (NSIdentifier,
+/// NSTitle, NSEncodedVersion 1).
+@ObjCClass("NSUserNotificationAction")
+open class NSUserNotificationAction: NSObject {
+    var identifier: id?
+    var title: id?
+
+    deinit {
+        if let identifier { ObjC.release(identifier) }
+        if let title { ObjC.release(title) }
+    }
+
+    @ObjCMethod("init")
+    public required override init() { super.init() }
+
+    /// Copies of the strings given.
+    func set(identifier: id?, title: id?) {
+        self.identifier = identifier.flatMap { ObjC.send($0, ObjC.selector("copy")) }
+        self.title = title.flatMap { ObjC.send($0, ObjC.selector("copy")) }
+    }
+
+    @ObjCClassMethod("actionWithIdentifier:title:")
+    static func action(identifier: UnsafeMutableRawPointer?, title: UnsafeMutableRawPointer?) -> NSUserNotificationAction {
+        let action = NSUserNotificationAction()
+        action.set(identifier: identifier, title: title)
+        return action
+    }
+
+    @ObjCMethod("identifier") func actionIdentifier() -> UnsafeMutableRawPointer? { identifier }
+    @ObjCMethod("title") func actionTitle() -> UnsafeMutableRawPointer? { title }
+
+    @ObjCMethod("copyWithZone:")
+    func copy(zone: UnsafeMutableRawPointer?) -> NSUserNotificationAction {
+        let copy = NSUserNotificationAction()
+        copy.set(identifier: identifier, title: title)
+        return copy
+    }
+
+    private static func same(_ a: id?, _ b: id?) -> Bool {
+        guard let a, let b else { return a == nil && b == nil }
+        return ObjC.sendBool(a, ObjC.selector("isEqual:"), b)
+    }
+
+    @ObjCMethod("isEqual:")
+    func isEqual(_ other: UnsafeMutableRawPointer?) -> Bool {
+        guard let other, let that = ObjCPeers.peer(of: other) as? NSUserNotificationAction else { return false }
+        return Self.same(identifier, that.identifier) && Self.same(title, that.title)
+    }
+
+    @ObjCMethod("hash")
+    func actionHash() -> UInt {
+        let identifierHash = identifier.map { ObjC.sendUInt($0, ObjC.selector("hash")) } ?? 0
+        let titleHash = title.map { ObjC.sendUInt($0, ObjC.selector("hash")) } ?? 0
+        return identifierHash &* 31 &+ titleHash
+    }
+
+    @ObjCMethod("description")
+    func actionDescription() -> String {
+        let name = { (value: id?) in value.map { String(objCArgument: $0) } ?? "(null)" }
+        return "<NSUserNotificationAction:\(objcObject) title: \"\(name(title))\" identifier: \"\(name(identifier))\">"
+    }
+
+    @ObjCClassMethod("supportsSecureCoding") static func supportsSecureCoding() -> Bool { true }
+
+    @ObjCMethod("initWithCoder:")
+    public required init(coder: UnsafeMutableRawPointer?) {
+        super.init()
+        typealias Decode = @convention(c) (id?, SEL, id?, id?) -> id?
+        let string = "NSString".withCString { ObjC.getClass($0) }.map { UnsafeMutableRawPointer($0) }
+        let decode = { (key: String) in
+            unsafeBitCast(ObjC.msgSend, to: Decode.self)(coder, ObjC.selector("decodeObjectOfClass:forKey:"), string, Strings.autoreleased(key))
+        }
+        set(identifier: decode("NSIdentifier"), title: decode("NSTitle"))
+    }
+
+    @ObjCMethod("encodeWithCoder:")
+    func encode(coder: UnsafeMutableRawPointer?) {
+        typealias EncodeInteger = @convention(c) (id?, SEL, Int, id?) -> Void
+        _ = ObjC.send(coder, ObjC.selector("encodeObject:forKey:"), identifier, Strings.autoreleased("NSIdentifier"))
+        _ = ObjC.send(coder, ObjC.selector("encodeObject:forKey:"), title, Strings.autoreleased("NSTitle"))
+        unsafeBitCast(ObjC.msgSend, to: EncodeInteger.self)(coder, ObjC.selector("encodeInteger:forKey:"), 1, Strings.autoreleased("NSEncodedVersion"))
+    }
 }
 
 /// Notifications are delivered at once and shown nowhere; the delegate is
