@@ -211,6 +211,19 @@ public func perryCGFontGlyphForCharacter(_ font: Ref?, _ character: UInt32) -> U
     return UInt16(truncatingIfNeeded: state.scaled[UInt(character)])
 }
 
+/// The glyph of a PostScript glyph name ("A", "uni4E2D"), from the face's
+/// post or CFF names; 0 without one.
+@c(_CGFontGetGlyphWithGlyphName)
+public func CGFontGetGlyphWithGlyphName(_ font: Ref?, _ name: Ref?) -> UInt16 {
+    guard let state = Fonts.state(font), let name else { return 0 }
+    let glyphName = String(objCArgument: name)
+    return state.scaled.withUnsafePointer { scaledFont in
+        guard let face = cairo_ft_scaled_font_lock_face(scaledFont) else { return 0 }
+        defer { cairo_ft_scaled_font_unlock_face(scaledFont) }
+        return UInt16(truncatingIfNeeded: glyphName.withCString { FT_Get_Name_Index(face, $0) })
+    }
+}
+
 /// A glyph's outline, in the font's units times `scale`, y up, through the
 /// transform: CTFontCreatePathForGlyph. nil for a glyph without one.
 @c(_perry_cgfont_create_path_for_glyph)
