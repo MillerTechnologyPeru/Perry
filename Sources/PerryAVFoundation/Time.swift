@@ -270,10 +270,16 @@ final class FormatDescriptionState {
     var streamDescription: UnsafeMutableRawPointer?
     var channelLayout: UnsafeMutableRawPointer?
     var channelLayoutSize = 0
+    /// The extensions, an immutable dictionary; nil when there are none.
+    var extensions: NSObject?
+    /// An H.264 description's parameter sets, copies of those it was made from.
+    var parameterSets: [UnsafeMutableRawBufferPointer] = []
+    var nalUnitHeaderLength = 0
 
     deinit {
         streamDescription?.deallocate()
         channelLayout?.deallocate()
+        for set in parameterSets { set.deallocate() }
     }
 }
 
@@ -312,18 +318,23 @@ public func CMVideoFormatDescriptionGetDimensions(_ description: UnsafeMutableRa
     return CMVideoDimensions(width: Int32(state?.width ?? 0), height: Int32(state?.height ?? 0))
 }
 
-/// Pixels are square and nothing is cropped: the size as it is.
+/// The size, of the clean aperture if asked and there is one, its width
+/// scaled by the pixel aspect ratio if asked and there is one.
 @c(_CMVideoFormatDescriptionGetPresentationDimensions)
 public func CMVideoFormatDescriptionGetPresentationDimensions(_ description: UnsafeMutableRawPointer?, _ usePixelAspectRatio: UInt8,
                                                               _ useCleanAperture: UInt8) -> CGSize {
-    let state = FormatDescription.states[description]
-    return CGSize(width: .init(state?.width ?? 0), height: .init(state?.height ?? 0))
+    guard let state = FormatDescription.states[description] else { return CGSize(width: 0, height: 0) }
+    var (width, height) = (Double(state.width), Double(state.height))
+    if useCleanAperture != 0, let aperture = cleanAperture(state) { (width, height) = (aperture.width, aperture.height) }
+    if usePixelAspectRatio != 0, let ratio = pixelAspectRatio(state) { width = width * ratio.horizontal / ratio.vertical }
+    return CGSize(width: .init(width), height: .init(height))
 }
 
-/// No extensions are kept (the pixel depth, the color tags…).
+/// The extension's value (+0), of those the description was made with.
 @c(_CMFormatDescriptionGetExtension)
 public func CMFormatDescriptionGetExtension(_ description: UnsafeMutableRawPointer?, _ key: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
-    nil
+    guard let key else { return nil }
+    return FormatDescription.states[description]?.extensions?.sendAttachment(forKey: key)
 }
 
 /// Audio tracks are not described: a player's sound goes to the system's
@@ -403,11 +414,18 @@ public func CMTimeCopyDescription(_ allocator: UnsafeRawPointer?, _ time: CMTime
 // MARK: - Sample buffers
 
 final class SampleBufferState {
-    /// The format description and image buffer, retained.
+    /// The format description, image buffer and data buffer, retained.
     var format: UnsafeMutableRawPointer?
     var image: UnsafeMutableRawPointer?
+    var dataBuffer: UnsafeMutableRawPointer?
     var count = 0
     var timings: [CMSampleTimingInfo] = []
+    /// The samples' sizes: one stands for every sample.
+    var sizes: [Int] = []
+    let attachments = BufferAttachments()
+    /// A mutable dictionary for each sample's attachments, made when the
+    /// program first asks for them.
+    var sampleAttachments: NSObject?
     /// The audio set from an AudioBufferList, its buffers one after another.
     var data: [UInt8] = []
     var ready = false
@@ -415,12 +433,13 @@ final class SampleBufferState {
     deinit {
         if let format { ObjCRuntime.release(format) }
         if let image { ObjCRuntime.release(image) }
+        if let dataBuffer { ObjCRuntime.release(dataBuffer) }
     }
 }
 
 /// A CMSampleBuffer: an object, retained and released as any CoreFoundation
-/// one. It keeps its format, timing, image buffer and audio; it has no
-/// CMBlockBuffer of its own.
+/// one. It keeps its format, timing, sizes, image or data buffer and
+/// audio.
 @ObjCClass("__PerryCMSampleBuffer")
 open class SampleBuffer: NSObject {
     static let states = StateTable<SampleBufferState>()
@@ -450,7 +469,7 @@ private func timings(_ count: Int, _ array: UnsafePointer<CMSampleTimingInfo>?) 
 
 /// (allocator, data buffer, data ready, make-data-ready callback, its
 /// refcon, format description, samples, timing entries, timings, size
-/// entries, sizes, out). A data buffer given is not read.
+/// entries, sizes, out).
 @c(_CMSampleBufferCreate)
 public func CMSampleBufferCreate(_ allocator: UnsafeRawPointer?, _ dataBuffer: UnsafeRawPointer?, _ dataReady: UInt8,
                                  _ makeDataReady: UnsafeRawPointer?, _ refcon: UnsafeRawPointer?, _ format: UnsafeMutableRawPointer?,
@@ -459,7 +478,11 @@ public func CMSampleBufferCreate(_ allocator: UnsafeRawPointer?, _ dataBuffer: U
                                  _ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
     guard let out else { return -12730 }   // kCMSampleBufferError_RequiredParameterMissing
     out.pointee = SampleBuffer.make(format: format, image: nil, count: samples, timings: timings(timingCount, timingArray))
-    SampleBuffer.states[out.pointee]?.ready = dataReady != 0
+    if let state = SampleBuffer.states[out.pointee] {
+        state.ready = dataReady != 0
+        state.dataBuffer = dataBuffer.flatMap { ObjCRuntime.retain(UnsafeMutableRawPointer(mutating: $0)) }
+        if let sizes, sizeCount > 0 { state.sizes = Array(UnsafeBufferPointer(start: sizes, count: sizeCount)) }
+    }
     return 0
 }
 
@@ -472,7 +495,8 @@ public func CMSampleBufferCreateCopyWithNewTiming(_ allocator: UnsafeRawPointer?
     out.pointee = SampleBuffer.make(format: state.format, image: state.image, count: state.count,
                                     timings: timings(timingCount, timingArray))
     if let copy = SampleBuffer.states[out.pointee] {
-        (copy.data, copy.ready) = (state.data, state.ready)
+        (copy.data, copy.ready, copy.sizes) = (state.data, state.ready, state.sizes)
+        copy.dataBuffer = state.dataBuffer.flatMap { ObjCRuntime.retain($0) }
     }
     return 0
 }

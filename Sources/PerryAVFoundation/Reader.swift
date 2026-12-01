@@ -239,8 +239,11 @@ public func CMSampleBufferGetOutputPresentationTimeStamp(_ buffer: UnsafeMutable
     CMSampleBufferGetPresentationTimeStamp(buffer)
 }
 
-/// A sample buffer has no block buffer: a frame's pixels are its image buffer's.
-@c(_CMSampleBufferGetDataBuffer) public func CMSampleBufferGetDataBuffer(_ buffer: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? { nil }
+/// The block buffer a sample buffer was made with; a reader's frames have
+/// none, their pixels being their image buffer's.
+@c(_CMSampleBufferGetDataBuffer) public func CMSampleBufferGetDataBuffer(_ buffer: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    SampleBuffer.states[buffer]?.dataBuffer
+}
 
 /// No audio is read: kCMSampleBufferError_RequiredParameterMissing.
 @c(_CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer)
@@ -253,11 +256,13 @@ public func CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(_ buffer: Un
     return -12731
 }
 
-/// No extensions are kept.
+/// The extensions (+0) the description was made with; NULL when there are none.
 @c(_CMFormatDescriptionGetExtensions)
-public func CMFormatDescriptionGetExtensions(_ description: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? { nil }
+public func CMFormatDescriptionGetExtensions(_ description: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    FormatDescription.states[description]?.extensions?.objcObject
+}
 
-/// The type identifiers of pixel buffers, which CFGetTypeID gives for one, and of block buffers, of which there are none.
+/// The type identifiers of pixel buffers and block buffers, which CFGetTypeID gives for one.
 enum MediaTypeIDs {
     static let pixelBuffer: UInt = 0x4356_0001, blockBuffer: UInt = 0x434D_0001
 }
