@@ -113,6 +113,8 @@ let package = Package(
         .library(name: "PerryCoreBluetooth", type: .dynamic, targets: ["PerryCoreBluetooth"]),
         // CoreMIDI, over the ALSA sequencer.
         .library(name: "PerryCoreMIDI", type: .dynamic, targets: ["PerryCoreMIDI"]),
+        // MediaAccessibility, macOS's default caption appearance.
+        .library(name: "PerryMediaAccessibility", type: .dynamic, targets: ["PerryMediaAccessibility"]),
         // IOBluetooth, classic Bluetooth over BlueZ.
         .library(name: "PerryIOBluetooth", type: .dynamic, targets: ["PerryIOBluetooth"]),
         // CoreWLAN, over NetworkManager's D-Bus API.
@@ -414,6 +416,14 @@ let package = Package(
         // over the ALSA sequencer, which libasound is opened for at run time.
         .target(
             name: "PerryCoreMIDI",
+            dependencies: ["PerryInterface", "PerryObjCInterop"],
+            plugins: ["PerryProviderPlugin"]
+        ),
+        // MediaAccessibility: the caption appearance of a Mac whose captions
+        // were never restyled, with colors and fonts from CoreGraphics and
+        // CoreText.
+        .target(
+            name: "PerryMediaAccessibility",
             dependencies: ["PerryInterface", "PerryObjCInterop"],
             plugins: ["PerryProviderPlugin"]
         ),
