@@ -19,6 +19,7 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
         line.withCString { _ = write(2, $0, strlen($0)) }
         abort()
     }
+    DynamicStoreSources.lookup = lookup
     Errors.strerror = symbol(libSystem, "_strerror").map { unsafeBitCast($0, to: (@convention(c) (Int32) -> UnsafeMutablePointer<CChar>?).self) }
     return true
 }

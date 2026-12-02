@@ -95,8 +95,8 @@ enum Errors {
 @c(_SCErrorString)
 public func SCErrorString(_ status: Int32) -> UnsafePointer<CChar>? { Errors.string(status) }
 
-/// The status of the last call that failed: none here does.
-@c(_SCError) public func SCError() -> Int32 { 0 }
+/// The status of the last call on this thread that failed, 0 if it succeeded.
+@c(_SCError) public func SCError() -> Int32 { LastStatus.value }
 
 @ObjCConstants
 enum DynamicStoreKeys {

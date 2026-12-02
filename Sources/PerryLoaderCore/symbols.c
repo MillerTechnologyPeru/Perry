@@ -324,6 +324,7 @@ bool perry_exports_lookup(perry_loader *loader, perry_image *image, const char *
 #define LIBOBJC "/usr/lib/libobjc.A.dylib"
 #define LIBM "/usr/lib/libm.dylib"
 #define CFNETWORK "/System/Library/Frameworks/CFNetwork.framework/CFNetwork"
+#define SYSTEMCONFIGURATION "/System/Library/Frameworks/SystemConfiguration.framework/SystemConfiguration"
 #define QUARTZCORE "/System/Library/Frameworks/QuartzCore.framework/QuartzCore"
 #define MAPKIT "/System/Library/Frameworks/MapKit.framework/MapKit"
 #define COREFOUNDATION "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
@@ -432,6 +433,10 @@ static void link_provider(perry_loader *loader, perry_provider *provider, const 
         // nan to CoreServices, which re-exports the math library.
         provider->reexports[2] = LIBM;
     }
+    // IOKit re-exports SystemConfiguration's dynamic store, which its power
+    // source notifications are made with.
+    if (strcmp(short_name, "IOKit") == 0)
+        provider->reexports[0] = SYSTEMCONFIGURATION;
     // A Mac app's MapKit has its views from AppKit's MapKit provider and the
     // rest from iOS apps' MapKit provider.
     if (strcmp(short_name, "MapKitAppKit") == 0)
