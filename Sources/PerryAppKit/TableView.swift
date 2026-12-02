@@ -954,8 +954,9 @@ open class NSTableView: NSControl {
         let range = rows(in: rect)
         for row in Int(range.location)..<Int(range.location + range.length) where selection.contains(row) {
             CG.saveGState(context)
-            CG.setFillColorWithColor(context, (drawsEmphasized ? NSColor.selectedContentBackgroundColor()
-                : NSColor.unemphasizedSelectedContentBackgroundColor()).cgColorRef)
+            // Through CG.setFill, which keeps the color alive until the context has its components.
+            CG.setFill(context, drawsEmphasized ? NSColor.selectedContentBackgroundColor()
+                : NSColor.unemphasizedSelectedContentBackgroundColor())
             CG.fillRect(context, self.rect(ofRow: row))
             CG.restoreGState(context)
         }
