@@ -1,5 +1,5 @@
 {
-  "originHash" : "97f090c480781102e7199e3d28652ae5969974a96fd04b0f8ddabe3303de1182",
+  "originHash" : "d26909a52b2c8f600d1bab29819a63475c657a1714683d8ee32cdde369a6ff7d",
   "pins" : [
     {
       "identity" : "box2d",
@@ -119,12 +119,30 @@
       }
     },
     {
+      "identity" : "swift-argument-parser",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-argument-parser.git",
+      "state" : {
+        "revision" : "6a52f3251125d74daf04fcbd5e6f08a75d074382",
+        "version" : "1.8.2"
+      }
+    },
+    {
       "identity" : "swift-asn1",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-asn1.git",
       "state" : {
         "revision" : "97fd57437fc94cfa6b62f2b8f84c50f433534e17",
         "version" : "1.7.5"
+      }
+    },
+    {
+      "identity" : "swift-binary-parsing",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/PureSwift/swift-binary-parsing.git",
+      "state" : {
+        "branch" : "main",
+        "revision" : "18b7885d5c5e341dc4b7006a92a8de398d0cd7de"
       }
     },
     {
@@ -182,12 +200,38 @@
       }
     },
     {
+      "identity" : "swift-jpeg",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/PureSwift/swift-jpeg.git",
+      "state" : {
+        "revision" : "902863baa351bc20907c70d6fc076d6954d51edc"
+      }
+    },
+    {
       "identity" : "swift-log",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-log.git",
       "state" : {
         "revision" : "c7413d967b97aae67c46452bf7645bdb7b200e8e",
         "version" : "1.17.2"
+      }
+    },
+    {
+      "identity" : "swift-png",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/PureSwift/swift-png.git",
+      "state" : {
+        "branch" : "master",
+        "revision" : "59e66bbb751c0c9d192ea5cc267d7257926e4c11"
+      }
+    },
+    {
+      "identity" : "swift-scene",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/PureSwift/swift-scene.git",
+      "state" : {
+        "branch" : "master",
+        "revision" : "34662987070989eb6f138b88e8f61adfcc8a0e28"
       }
     },
     {
@@ -224,6 +268,15 @@
       "state" : {
         "revision" : "640e5755b5826f4437eaeedd366fd776737db62c",
         "version" : "1.9.0"
+      }
+    },
+    {
+      "identity" : "swift-zlib",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/PureSwift/swift-zlib.git",
+      "state" : {
+        "revision" : "a937e711592ad4c59675cca92e2b6dab5b1dc187",
+        "version" : "1.0.8"
       }
     },
     {
