@@ -476,6 +476,10 @@ bool carbon_apple_event_quit(void);
 // MARK: - The runtime
 
 extern id (*objc_send)(id, SEL, ...);
+/// The send for a method returning a structure: on 32-bit PowerPC every
+/// structure returns through memory, so the loader's stret send; elsewhere
+/// objc_send, as the structures sent for here return in registers.
+extern id (*objc_send_stret)(id, SEL, ...);
 extern SEL (*objc_selector)(const char *);
 extern id (*objc_class)(const char *);
 extern void *(*carbon_lookup)(const char *library, const char *name);
