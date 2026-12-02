@@ -534,6 +534,97 @@ static void assets(void) {
     say(@"removed: %lu objects", (unsigned long)asset.count);
 }
 
+// MARK: Transform stacks
+
+static NSString *times(NSArray<NSNumber *> *values) {
+    NSMutableArray *parts = [NSMutableArray array];
+    for (NSNumber *value in values) [parts addObject:[NSString stringWithFormat:@"%.4f", value.doubleValue]];
+    return [NSString stringWithFormat:@"[%@]", [parts componentsJoinedByString:@" "]];
+}
+
+static void describeStack(NSString *label, MDLTransformStack *stack) {
+    say(@"%@: %lu ops, key times %@, component %d", label, (unsigned long)stack.count, times(stack.keyTimes),
+        [stack conformsToProtocol:@protocol(MDLTransformComponent)]);
+    for (id<MDLTransformOp> op in stack.transformOps) {
+        NSObject *object = (NSObject *)op;
+        MDLAnimatedValue *value = [object valueForKey:@"animatedValue"];
+        say(@"  %@ %@%@: %@, op %d, at 0 %@", NSStringFromClass(object.class), op.name, op.IsInverseOp ? @" inverse" : @"",
+            NSStringFromClass(value.class), [object conformsToProtocol:@protocol(MDLTransformOp)], m4([op float4x4AtTime:0]));
+    }
+    for (NSNumber *time in @[@0, @0.5, @1, @2]) {
+        say(@"  at %@: %@", time, m4([stack float4x4AtTime:time.doubleValue]));
+    }
+    matrix_double4x4 wide = [stack double4x4AtTime:1];
+    say(@"  double at 1: column 3 (%.4f, %.4f, %.4f, %.4f)", wide.columns[3].x, wide.columns[3].y, wide.columns[3].z, wide.columns[3].w);
+    say(@"  matrix %@, local at 2 %@", m4(stack.matrix), m4([stack localTransformAtTime:2]));
+}
+
+static void transformStacks(void) {
+    say(@"== transform stacks");
+    MDLTransformStack *stack = [[MDLTransformStack alloc] init];
+    describeStack(@"empty", stack);
+
+    MDLTransformTranslateOp *translate = [stack addTranslateOp:@"move" inverse:NO];
+    [translate.animatedValue setFloat3:(vector_float3){1, 2, 3} atTime:0];
+    [translate.animatedValue setFloat3:(vector_float3){3, 2, 1} atTime:2];
+    MDLTransformRotateXOp *tilt = [stack addRotateXOp:@"tilt" inverse:NO];
+    [tilt.animatedValue setFloat:90 atTime:0];
+    MDLTransformRotateYOp *turn = [stack addRotateYOp:@"turn" inverse:NO];
+    [turn.animatedValue setFloat:0 atTime:0];
+    [turn.animatedValue setFloat:180 atTime:1];
+    MDLTransformRotateZOp *roll = [stack addRotateZOp:@"roll" inverse:YES];
+    [roll.animatedValue setDouble:45 atTime:0];
+    MDLTransformRotateOp *rotate = [stack addRotateOp:@"rotate" order:MDLTransformOpRotationOrderZYX inverse:NO];
+    [rotate.animatedValue setFloat3:(vector_float3){10, 20, 30} atTime:1];
+    MDLTransformScaleOp *scale = [stack addScaleOp:@"scale" inverse:YES];
+    [scale.animatedValue setFloat3:(vector_float3){2, 4, 8} atTime:0];
+    MDLTransformOrientOp *orient = [stack addOrientOp:@"orient" inverse:NO];
+    [orient.animatedValue setFloatQuaternion:simd_quaternion((float)M_PI_2, (vector_float3){0, 0, 1}) atTime:0];
+    MDLTransformMatrixOp *offset = [stack addMatrixOp:@"offset" inverse:NO];
+    matrix_float4x4 shift = matrix_identity_float4x4;
+    shift.columns[3] = (vector_float4){0, 0, -5, 1};
+    [offset.animatedValue setFloat4x4:shift atTime:0];
+    describeStack(@"stack", stack);
+
+    say(@"same ops: %d %d, same value: %d, missing: %@", stack.transformOps[0] == translate,
+        (NSObject *)stack.transformOps[4] == rotate, [stack animatedValueWithName:@"rotate"] == rotate.animatedValue,
+        [stack animatedValueWithName:@"nothing"] ? @"found" : @"nil");
+    say(@"value of tilt: %@ %d samples, roll precision %lu", num([tilt.animatedValue floatAtTime:0]),
+        (int)tilt.animatedValue.timeSampleCount, (unsigned long)roll.animatedValue.precision);
+
+    MDLTransformStack *copy = [stack copy];
+    [((MDLTransformTranslateOp *)copy.transformOps[0]).animatedValue setFloat3:(vector_float3){9, 9, 9} atTime:0];
+    say(@"copy: %lu ops, copy at 0 %@, original at 0 %@", (unsigned long)copy.count,
+        v3([((MDLTransformTranslateOp *)copy.transformOps[0]).animatedValue float3AtTime:0]),
+        v3([translate.animatedValue float3AtTime:0]));
+
+    MDLObject *holder = [[MDLObject alloc] init];
+    holder.name = @"holder";
+    MDLTransformStack *lift = [[MDLTransformStack alloc] init];
+    [[lift addTranslateOp:@"lift" inverse:NO].animatedValue setFloat3:(vector_float3){0, 10, 0} atTime:0];
+    holder.transform = lift;
+    MDLMesh *cube = [[MDLMesh alloc] initBoxWithExtent:(vector_float3){1, 1, 1} segments:(vector_uint3){1, 1, 1}
+                                         inwardNormals:NO geometryType:MDLGeometryTypeTriangles allocator:sharedAllocator()];
+    cube.name = @"cube";
+    [holder addChild:cube];
+    say(@"held: bounds %@, global %@", box([holder boundingBoxAtTime:0]),
+        m4([MDLTransform globalTransformWithObject:cube atTime:0]));
+
+    NSURL *usda = writeFile(@"arm.usda",
+        @"#usda 1.0\n(\n    defaultPrim = \"Arm\"\n    upAxis = \"Y\"\n    startTimeCode = 0\n    endTimeCode = 48\n)\n\n"
+        @"def Xform \"Arm\"\n{\n    double3 xformOp:translate.timeSamples = {\n        0: (0, 0, 0),\n        48: (4, 0, 0),\n    }\n"
+        @"    float3 xformOp:rotateXYZ = (0, 90, 0)\n    float3 xformOp:scale = (1, 2, 1)\n"
+        @"    uniform token[] xformOpOrder = [\"xformOp:translate\", \"xformOp:rotateXYZ\", \"xformOp:scale\"]\n\n"
+        @"    def Mesh \"Hand\"\n    {\n        int[] faceVertexCounts = [3]\n        int[] faceVertexIndices = [0, 1, 2]\n"
+        @"        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]\n    }\n}\n");
+    MDLAsset *asset = [[MDLAsset alloc] initWithURL:usda vertexDescriptor:nil bufferAllocator:sharedAllocator()
+                                   preserveTopology:NO error:nil];
+    MDLObject *arm = asset.count ? [asset objectAtIndex:0] : nil;
+    say(@"usd arm: transform %@, asset times %.4f..%.4f", arm.transform ? NSStringFromClass([(NSObject *)arm.transform class]) : @"none",
+        asset.startTime, asset.endTime);
+    if ([(NSObject *)arm.transform isKindOfClass:MDLTransformStack.class]) describeStack(@"usd stack", (MDLTransformStack *)arm.transform);
+}
+
 int main(void) {
     @autoreleasepool {
         vertexDescriptors();
@@ -543,6 +634,7 @@ int main(void) {
         submeshes();
         materials();
         transforms();
+        transformStacks();
         objects();
         assets();
         say(@"done");
