@@ -180,12 +180,17 @@ kern_return_t darwin_mach_vm_deallocate(mach_port_t task, uintptr_t address, siz
 // VM_FLAGS_OVERWRITE (0x4000) replaces what is there; KERN_NO_SPACE when it
 // isn't. The current protection is the mapping's (VM_PROT_* are PROT_*);
 // the maximum, inheritance, copy and the VM tag in the flags' top byte have
-// nothing to change here. No memory objects can be made
-// (mach_make_memory_entry_64 fails), so mapping one is KERN_INVALID_ARGUMENT.
+// nothing to change here. A memory object is a memory entry made by
+// mach_make_memory_entry_64, mapped from its offset, shared unless `copy`.
+static kern_return_t map_entry(uint64_t *address, uint64_t size, int flags, mach_port_t object, uint64_t offset, int copy,
+                               int protection);
+
 static kern_return_t map_anonymous(uint64_t *address, uint64_t size, uint64_t mask, int flags, mach_port_t object,
-                                   int protection) {
-    if (!address || size == 0 || object != 0 || size > SIZE_MAX)
+                                   uint64_t offset, int copy, int protection) {
+    if (!address || size == 0 || size > SIZE_MAX)
         return KERN_INVALID_ARGUMENT;
+    if (object != 0)
+        return map_entry(address, size, flags, object, offset, copy, protection);
     int linux_protection = protection & (PROT_READ | PROT_WRITE | PROT_EXEC);
     if (!(flags & 1)) {
         if (*address > UINTPTR_MAX - size)
@@ -236,8 +241,8 @@ kern_return_t darwin_mach_vm_map(mach_port_t task, uint64_t *address, uint64_t s
 kern_return_t darwin_mach_vm_map(mach_port_t task, uint64_t *address, uint64_t size, uint64_t mask, int flags,
                                  mach_port_t object, uint64_t offset, int copy, int current, int maximum,
                                  unsigned inheritance) {
-    (void)task, (void)offset, (void)copy, (void)maximum, (void)inheritance;
-    return map_anonymous(address, size, mask, flags, object, current);
+    (void)task, (void)maximum, (void)inheritance;
+    return map_anonymous(address, size, mask, flags, object, offset, copy, current);
 }
 
 // vm_map: the same with addresses, sizes and offsets of the task's word size.
@@ -246,11 +251,11 @@ kern_return_t darwin_vm_map(mach_port_t task, uintptr_t *address, uintptr_t size
     DARWIN_SYMBOL(vm_map);
 kern_return_t darwin_vm_map(mach_port_t task, uintptr_t *address, uintptr_t size, uintptr_t mask, int flags,
                             mach_port_t object, uintptr_t offset, int copy, int current, int maximum, unsigned inheritance) {
-    (void)task, (void)offset, (void)copy, (void)maximum, (void)inheritance;
+    (void)task, (void)maximum, (void)inheritance;
     if (!address)
         return KERN_INVALID_ARGUMENT;
     uint64_t where = *address;
-    kern_return_t result = map_anonymous(&where, size, mask, flags, object, current);
+    kern_return_t result = map_anonymous(&where, size, mask, flags, object, offset, copy, current);
     if (result == KERN_SUCCESS)
         *address = (uintptr_t)where;
     return result;
@@ -1628,8 +1633,6 @@ MACH_FAILS(exception_raise_state, mach_port_t port, int exception, void *code, u
            void *old_state, uint32_t old_count, void *new_state, uint32_t *new_count)
 MACH_FAILS(exception_raise_state_identity, mach_port_t port, mach_port_t thread, mach_port_t task, int exception,
            void *code, uint32_t count, int *flavor, void *old_state, uint32_t old_count, void *new_state, uint32_t *new_count)
-MACH_FAILS(mach_make_memory_entry_64, mach_port_t task, uint64_t *size, uint64_t offset, int permission,
-           mach_port_t *entry, mach_port_t parent)
 
 // No ports can be made: there is no Mach IPC.
 // Ports within the process: mach_port_allocate (or mach_port_construct)
@@ -1655,6 +1658,9 @@ struct port {
     bool set;
     mach_port_t member_of;
     uint32_t limit;
+    /// A memory entry (not a queue): the file that holds its memory, or -1.
+    int memory_fd;
+    uint64_t memory_size;
     uint32_t count, head;
     /// The sequence number of the message at the head: how many were taken.
     uint32_t sequence;
@@ -1699,11 +1705,93 @@ static kern_return_t make_port(uint32_t limit, bool set, mach_port_t *name) {
     struct port *port = &ports[index];
     // Names as Darwin's look: an index and a generation, never 0 or ~0.
     uint32_t generation = ((port->name & 0xff) + 4) & 0xfc;
-    *port = (struct port){ .name = ((index + 0x100) << 8) | generation | 3, .live = true, .set = set,
+    *port = (struct port){ .name = ((index + 0x100) << 8) | generation | 3, .live = true, .set = set, .memory_fd = -1,
                            .limit = limit ? (limit < PORT_QUEUE_MAX ? limit : PORT_QUEUE_MAX) : 5 };
     if (name)
         *name = port->name;
     pthread_mutex_unlock(&ports_lock);
+    return KERN_SUCCESS;
+}
+
+// Memory entries, the named memory objects Chromium's shared memory regions
+// are: the memory is a file (memfd) that mach_vm_map maps shared, so a
+// region and its mappings see the same pages. A new entry
+// (MAP_MEM_NAMED_CREATE, 0x20000) is zero memory of the size asked; else the
+// entry is of the task's memory at `offset`, which is replaced by a shared
+// mapping of a file holding what it held. Sizes are of whole pages. The
+// entry is in this process: nothing else can be sent it.
+kern_return_t darwin_mach_make_memory_entry_64(mach_port_t task, uint64_t *size, uint64_t offset, int permission,
+                                               mach_port_t *entry, mach_port_t parent)
+    DARWIN_SYMBOL(mach_make_memory_entry_64);
+kern_return_t darwin_mach_make_memory_entry_64(mach_port_t task, uint64_t *size, uint64_t offset, int permission,
+                                               mach_port_t *entry, mach_port_t parent) {
+    (void)task;
+    if (!size || !entry || parent != 0)
+        return KERN_INVALID_ARGUMENT;
+    uint64_t page = (uint64_t)sysconf(_SC_PAGESIZE);
+    uint64_t whole = (*size + page - 1) & ~(page - 1);
+    if (whole == 0)
+        return KERN_INVALID_ARGUMENT;
+    bool create = (permission & 0x20000) != 0;
+    int fd = (int)syscall(SYS_memfd_create, "perry-memory-entry", 1U /* MFD_CLOEXEC */);
+    if (fd < 0)
+        return KERN_RESOURCE_SHORTAGE;
+    if (ftruncate(fd, (off_t)whole) != 0) {
+        close(fd);
+        return KERN_RESOURCE_SHORTAGE;
+    }
+    if (!create) {
+        // The memory as it is, then in place the file's.
+        uint64_t start = offset & ~(page - 1);
+        whole = (offset + *size + page - 1 - start) & ~(page - 1);
+        if (ftruncate(fd, (off_t)whole) != 0 || pwrite(fd, (const void *)(uintptr_t)start, whole, 0) != (ssize_t)whole ||
+            mmap((void *)(uintptr_t)start, whole, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED) {
+            close(fd);
+            return KERN_INVALID_ADDRESS;
+        }
+    }
+    mach_port_t name;
+    kern_return_t made = make_port(0, false, &name);
+    if (made != KERN_SUCCESS) {
+        close(fd);
+        return made;
+    }
+    pthread_mutex_lock(&ports_lock);
+    struct port *port = find_port(name);
+    port->memory_fd = fd;
+    port->memory_size = whole;
+    pthread_mutex_unlock(&ports_lock);
+    *size = whole;
+    *entry = name;
+    return KERN_SUCCESS;
+}
+
+static kern_return_t map_entry(uint64_t *address, uint64_t size, int flags, mach_port_t object, uint64_t offset, int copy,
+                               int protection) {
+    pthread_mutex_lock(&ports_lock);
+    struct port *port = find_port(object);
+    int fd = port ? port->memory_fd : -1;
+    uint64_t available = port ? port->memory_size : 0;
+    pthread_mutex_unlock(&ports_lock);
+    if (fd < 0 || offset > available || size > available - offset)
+        return KERN_INVALID_ARGUMENT;
+    int linux_protection = protection & (PROT_READ | PROT_WRITE | PROT_EXEC);
+    int sharing = copy ? MAP_PRIVATE : MAP_SHARED;
+    void *memory;
+    if (flags & 1) {
+        memory = mmap(NULL, (size_t)size, linux_protection, sharing, fd, (off_t)offset);
+    } else {
+        void *hint = (void *)(uintptr_t)*address;
+        memory = mmap(hint, (size_t)size, linux_protection,
+                      sharing | ((flags & 0x4000) ? MAP_FIXED : MAP_FIXED_NOREPLACE), fd, (off_t)offset);
+        if (memory != MAP_FAILED && memory != hint) {
+            munmap(memory, (size_t)size);
+            return KERN_NO_SPACE;
+        }
+    }
+    if (memory == MAP_FAILED)
+        return errno == EEXIST ? KERN_NO_SPACE : KERN_RESOURCE_SHORTAGE;
+    *address = (uintptr_t)memory;
     return KERN_SUCCESS;
 }
 
@@ -1728,6 +1816,9 @@ static void destroy_port(mach_port_t name) {
         for (uint32_t i = 0; i < port->count; i++)
             free(port->queue[(port->head + i) % PORT_QUEUE_MAX].bytes);
         port->live = false;
+        if (port->memory_fd >= 0)
+            close(port->memory_fd);
+        port->memory_fd = -1;
         // A set's ports leave it; a port leaves its set.
         for (uint32_t i = 0; port->set && i < ports_made; i++)
             if (ports[i].member_of == name)
