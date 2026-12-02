@@ -45,6 +45,33 @@ struct darwin_sockaddr_in {
     char sin_zero[8];
 };
 
+/// Darwin's struct sockaddr_in6.
+struct darwin_sockaddr_in6 {
+    uint8_t sin6_len;
+    uint8_t sin6_family;
+    uint16_t sin6_port;
+    uint32_t sin6_flowinfo;
+    uint8_t sin6_addr[16];
+    uint32_t sin6_scope_id;
+};
+
+#define DARWIN_AF_INET6 30
+
+/// Darwin's union res_sockaddr_union: either, in 128 bytes.
+union darwin_res_sockaddr_union {
+    struct darwin_sockaddr_in sin;
+    struct darwin_sockaddr_in6 sin6;
+    char space[128];
+};
+
+/// The part of Darwin's struct __res_9_state_ext this keeps: every name
+/// server, IPv4 or IPv6, in the order they are tried. The sort list and
+/// suffixes after it stay zero.
+struct darwin_res_state_ext {
+    union darwin_res_sockaddr_union nsaddrs[DARWIN_MAXNS];
+    char rest[1024 - DARWIN_MAXNS * 128];
+};
+
 /// Darwin's struct __res_9_state.
 struct darwin_res_state {
     int retrans;
@@ -75,7 +102,7 @@ struct darwin_res_state {
             uint16_t nscount;
             uint16_t nstimes[DARWIN_MAXNS];
             int nssocks[DARWIN_MAXNS];
-            void *ext;
+            struct darwin_res_state_ext *ext;
         } _ext;
     } _u;
     unsigned char *_rnd;
@@ -92,6 +119,8 @@ _Static_assert(sizeof(struct darwin_res_state) == 552, "Darwin's res_state layou
 int darwin_res_ninit(struct darwin_res_state *state) DARWIN_SYMBOL(res_9_ninit);
 void darwin_res_ndestroy(struct darwin_res_state *state) DARWIN_SYMBOL(res_9_ndestroy);
 void darwin_res_nclose(struct darwin_res_state *state) DARWIN_SYMBOL(res_9_nclose);
+int darwin_res_getservers(struct darwin_res_state *state, union darwin_res_sockaddr_union *servers, int count)
+    DARWIN_SYMBOL(res_9_getservers);
 
 /// Fills `state` as Darwin's res_9_ninit does, from glibc's configuration;
 /// 0, or -1 when there is no state. A system with no configuration gets a
@@ -120,21 +149,38 @@ int darwin_res_ninit(struct darwin_res_state *state) {
     state->retry = linux_state.retry > 0 ? linux_state.retry : DARWIN_RES_DFLRETRY;
     state->ndots = linux_state.ndots < 15 ? linux_state.ndots : 15;
 
-    // The IPv4 name servers: glibc keeps IPv6 ones elsewhere, with an
-    // empty slot here.
+    // The name servers. An IPv4 one is in nsaddr_list, as on Darwin; an
+    // IPv6 one leaves its slot empty, as there. Each is also in the
+    // extension, which getservers reads, with the room for either.
+    state->_u._ext.ext = calloc(1, sizeof *state->_u._ext.ext);
     int count = 0;
     for (int i = 0; i < linux_state.nscount && i < MAXNS && count < DARWIN_MAXNS; i++) {
+        const struct sockaddr_in6 *server6 = linux_state._u._ext.nsaddrs[i];
         const struct sockaddr_in *server = &linux_state.nsaddr_list[i];
-        if (server->sin_family != AF_INET)
+        union darwin_res_sockaddr_union *entry = state->_u._ext.ext ? &state->_u._ext.ext->nsaddrs[count] : NULL;
+        if (server6) {
+            if (entry) {
+                entry->sin6.sin6_len = sizeof entry->sin6;
+                entry->sin6.sin6_family = DARWIN_AF_INET6;
+                entry->sin6.sin6_port = server6->sin6_port;
+                entry->sin6.sin6_flowinfo = server6->sin6_flowinfo;
+                memcpy(entry->sin6.sin6_addr, &server6->sin6_addr, sizeof entry->sin6.sin6_addr);
+                entry->sin6.sin6_scope_id = server6->sin6_scope_id;
+            }
+        } else if (server->sin_family == AF_INET) {
+            struct darwin_sockaddr_in *slot = &state->nsaddr_list[count];
+            slot->sin_len = sizeof *slot;
+            slot->sin_family = AF_INET;
+            slot->sin_port = server->sin_port;
+            slot->sin_addr = server->sin_addr.s_addr;
+            if (entry)
+                entry->sin = *slot;
+        } else {
             continue;
-        struct darwin_sockaddr_in *slot = &state->nsaddr_list[count++];
-        slot->sin_len = sizeof *slot;
-        slot->sin_family = AF_INET;
-        slot->sin_port = server->sin_port;
-        slot->sin_addr = server->sin_addr.s_addr;
+        }
+        count++;
     }
     state->nscount = count;
-    state->_u._ext.nscount = (uint16_t)count;
 
     // The search list, its names copied into defdname one after another.
     size_t used = 0;
@@ -161,5 +207,22 @@ void darwin_res_ndestroy(struct darwin_res_state *state) {
     if (!state)
         return;
     darwin_res_nclose(state);
+    free(state->_u._ext.ext);
+    state->_u._ext.ext = NULL;
     state->options &= ~DARWIN_RES_INIT;
+}
+
+/// Copies up to `count` of the state's name servers to `servers`, and
+/// returns how many it has.
+int darwin_res_getservers(struct darwin_res_state *state, union darwin_res_sockaddr_union *servers, int count) {
+    if (!state)
+        return 0;
+    for (int i = 0; servers && i < count && i < state->nscount && i < DARWIN_MAXNS; i++) {
+        memset(&servers[i], 0, sizeof servers[i]);
+        if (state->_u._ext.ext)
+            servers[i] = state->_u._ext.ext->nsaddrs[i];
+        else
+            servers[i].sin = state->nsaddr_list[i];
+    }
+    return state->nscount;
 }
