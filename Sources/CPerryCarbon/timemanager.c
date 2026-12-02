@@ -66,7 +66,7 @@ static void *run_tasks(void *unused) {
         free(due);
         // The task runs without the lock: it may prime itself again.
         pthread_mutex_unlock(&lock);
-        if (task->tmAddr) task->tmAddr(task);
+        if (task->tmAddr) CARBON_DARWIN(task->tmAddr)(task);
         pthread_mutex_lock(&lock);
     }
     return NULL;
@@ -107,7 +107,7 @@ void carbon_DisposeTimerUPP(TimerUPP procedure) { (void)procedure; }
 
 void carbon_InvokeTimerUPP(TMTask *task, TimerUPP procedure) CARBON_SYMBOL(InvokeTimerUPP);
 void carbon_InvokeTimerUPP(TMTask *task, TimerUPP procedure) {
-    if (procedure) procedure(task);
+    if (procedure) CARBON_DARWIN(procedure)(task);
 }
 
 /// Installing a task readies it; it runs once primed.
