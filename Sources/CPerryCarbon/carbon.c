@@ -3,13 +3,19 @@
 // Roman-script system, the Date and Time Utilities, Driver Services' clock
 // and atomic operations, Multiprocessing Services' memory and delays,
 // Pascal strings, UPPs (which on Mac OS X are the function pointers
-// themselves), the cursor and the menu bar.
+// themselves), the cursor and the menu bar, and the Power Manager's and
+// Open Transport's few calls games make.
 
 #include "PerryCarbon.h"
 #include "perry_interface.h"
 
+#include <arpa/inet.h>
 #include <ctype.h>
+#include <dlfcn.h>
+#include <ifaddrs.h>
 #include <math.h>
+#include <net/if.h>
+#include <netinet/in.h>
 #include <sched.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -19,6 +25,7 @@
 #include <unistd.h>
 
 id (*objc_send)(id, SEL, ...);
+id (*objc_send_stret)(id, SEL, ...);
 SEL (*objc_selector)(const char *);
 id (*objc_class)(const char *);
 void *(*carbon_lookup)(const char *library, const char *name);
@@ -29,6 +36,18 @@ void perry_provider_startup(const perry_startup_info *info) {
     carbon_lookup = info->lookup_symbol;
     const char *objc = "/usr/lib/libobjc.A.dylib";
     objc_send = (id (*)(id, SEL, ...))info->lookup_symbol(objc, "_objc_msgSend");
+    objc_send_stret = objc_send;
+#if defined(__powerpc__) && !defined(__powerpc64__)
+    // On 32-bit PowerPC, objc_msgSend takes Darwin's arguments, which
+    // differ from this code's where they're floating point or structures
+    // (an NSRect: four floats in f1-f4 there, a pointer to a copy here).
+    // The loader's send takes Linux's and moves them by the method's types,
+    // as the Swift providers' sends do.
+    void *linux_send = dlsym(NULL, "perry_ppc_send");
+    if (linux_send) objc_send = (id (*)(id, SEL, ...))linux_send;
+    void *linux_send_stret = dlsym(NULL, "perry_ppc_send_stret");
+    if (linux_send_stret) objc_send_stret = (id (*)(id, SEL, ...))linux_send_stret;
+#endif
     objc_selector = (SEL (*)(const char *))info->lookup_symbol(objc, "_sel_registerName");
     objc_class = (id (*)(const char *))info->lookup_symbol(objc, "_objc_getClass");
     // AppKit's provider, for the windows and events Carbon's are.
@@ -76,6 +95,86 @@ double carbon_now(void) {
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
     return (double)now.tv_sec + (double)now.tv_nsec / 1e9;
+}
+
+// MARK: - Power Manager
+
+/// Whether the system may sleep while the program runs, which games turn
+/// off; the system here has no sleep of its own to turn off.
+OSErr carbon_AutoSleepControl(Boolean enableSleep) CARBON_SYMBOL(AutoSleepControl);
+OSErr carbon_AutoSleepControl(Boolean enableSleep) {
+    (void)enableSleep;
+    return noErr;
+}
+
+// MARK: - Open Transport
+
+#pragma pack(push, 2)
+typedef struct {
+    uint32_t fAddress, fNetmask, fBroadcastAddr, fDefaultGatewayAddr, fDNSAddr;
+    uint16_t fVersion, fHWAddrLen;
+    uint8_t *fHWAddr;
+    char fDomainName[256];
+    uint32_t fIPSecondaryCount;
+    uint8_t fReserved[252];
+} InetInterfaceInfo;
+#pragma pack(pop)
+
+// The IPv4 address of /proc/net/route's default route for an interface, or
+// of /etc/resolv.conf's first name server: 0 when there is none.
+static uint32_t default_gateway(const char *interface) {
+    FILE *routes = fopen("/proc/net/route", "r");
+    if (!routes) return 0;
+    char line[256], name[64];
+    unsigned destination, gateway, flags;
+    uint32_t found = 0;
+    while (!found && fgets(line, sizeof line, routes))
+        if (sscanf(line, "%63s %x %x %x", name, &destination, &gateway, &flags) == 4 &&
+            destination == 0 && (flags & 2) && strcmp(name, interface) == 0)
+            found = gateway;   // as it is in memory: network order
+    fclose(routes);
+    return found;
+}
+
+static uint32_t name_server(void) {
+    FILE *resolv = fopen("/etc/resolv.conf", "r");
+    if (!resolv) return 0;
+    char line[256], address[64];
+    struct in_addr found = { 0 };
+    while (!found.s_addr && fgets(line, sizeof line, resolv))
+        if (sscanf(line, " nameserver %63s", address) == 1) inet_pton(AF_INET, address, &found);
+    fclose(resolv);
+    return found.s_addr;
+}
+
+/// An IPv4 interface's addresses: the index'th that is up and not the
+/// loopback, the first for kDefaultInetInterface (-1). Addresses are as
+/// InetHost keeps them, in network order.
+OSStatus carbon_OTInetGetInterfaceInfo(InetInterfaceInfo *info, int32_t index) CARBON_SYMBOL(OTInetGetInterfaceInfo);
+OSStatus carbon_OTInetGetInterfaceInfo(InetInterfaceInfo *info, int32_t index) {
+    enum { kOTNotFoundErr = -3201 };
+    if (!info) return paramErr;
+    struct ifaddrs *interfaces;
+    if (getifaddrs(&interfaces) != 0) return kOTNotFoundErr;
+    int32_t wanted = index < 0 ? 0 : index, seen = 0;
+    OSStatus status = kOTNotFoundErr;
+    for (struct ifaddrs *each = interfaces; each; each = each->ifa_next) {
+        if (!each->ifa_addr || each->ifa_addr->sa_family != AF_INET || !(each->ifa_flags & IFF_UP) ||
+            (each->ifa_flags & IFF_LOOPBACK) || seen++ != wanted)
+            continue;
+        memset(info, 0, sizeof *info);
+        info->fAddress = ((struct sockaddr_in *)each->ifa_addr)->sin_addr.s_addr;
+        if (each->ifa_netmask) info->fNetmask = ((struct sockaddr_in *)each->ifa_netmask)->sin_addr.s_addr;
+        if ((each->ifa_flags & IFF_BROADCAST) && each->ifa_broadaddr)
+            info->fBroadcastAddr = ((struct sockaddr_in *)each->ifa_broadaddr)->sin_addr.s_addr;
+        info->fDefaultGatewayAddr = default_gateway(each->ifa_name);
+        info->fDNSAddr = name_server();
+        info->fVersion = 3;   // kInetInterfaceInfoVersion
+        status = noErr;
+        break;
+    }
+    freeifaddrs(interfaces);
+    return status;
 }
 
 #ifndef PERRY_CARBON_SWIFT  // PerryCarbon's Swift exports these
@@ -149,6 +248,17 @@ static void date_from(int64_t mac, DateTimeRec *date) {
 void carbon_SecondsToDate(uint32_t seconds, DateTimeRec *date) CARBON_SYMBOL(SecondsToDate);
 void carbon_SecondsToDate(uint32_t seconds, DateTimeRec *date) {
     if (date) date_from(seconds, date);
+}
+
+/// The inverse of SecondsToDate, ignoring the day of the week.
+void carbon_DateToSeconds(const DateTimeRec *date, uint32_t *seconds) CARBON_SYMBOL(DateToSeconds);
+void carbon_DateToSeconds(const DateTimeRec *date, uint32_t *seconds) {
+    if (!date || !seconds) return;
+    struct tm parts = {
+        .tm_year = date->year - 1900, .tm_mon = date->month - 1, .tm_mday = date->day,
+        .tm_hour = date->hour, .tm_min = date->minute, .tm_sec = date->second,
+    };
+    *seconds = (uint32_t)((int64_t)timegm(&parts) + 2082844800LL);
 }
 
 /// Where the Mac is: its latitude and longitude, not known here, and its
