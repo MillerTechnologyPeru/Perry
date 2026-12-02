@@ -1,9 +1,10 @@
 // Model I/O without drawing: vertex descriptors, mesh buffers and their
 // allocator, the mesh generators and mesh operations, submeshes, materials,
 // transforms and animated values, objects, cameras and lights, textures and
-// the files asset resolvers find, and assets read from and written to OBJ,
-// PLY, STL and USD files. Numbers are printed to four places, so the output
-// is the same wherever the arithmetic agrees that far.
+// the files asset resolvers find, skeletons and joint animation, and assets
+// read from and written to OBJ, PLY, STL and USD files. Numbers are printed
+// to four places, so the output is the same wherever the arithmetic agrees
+// that far.
 
 #import <Foundation/Foundation.h>
 #import <ModelIO/ModelIO.h>
@@ -802,6 +803,191 @@ static void resolvers(void) {
     say(@"set resolver same %d", other.resolver == path);
 }
 
+// MARK: Skeletons and joint animation
+
+static NSString *describeMatrices(MDLMatrix4x4Array *array) {
+    NSMutableArray *parts = [NSMutableArray array];
+    matrix_float4x4 values[8];
+    NSUInteger count = [array getFloat4x4Array:values maxCount:8];
+    for (NSUInteger i = 0; i < count; i++) {
+        [parts addObject:[NSString stringWithFormat:@"diag %@ t %@", v4((vector_float4){values[i].columns[0].x, values[i].columns[1].y,
+                                                                                           values[i].columns[2].z, values[i].columns[3].w}),
+                          v4(values[i].columns[3])]];
+    }
+    return [NSString stringWithFormat:@"%lu elements, precision %lu, read %lu: %@", (unsigned long)array.elementCount,
+            (unsigned long)array.precision, (unsigned long)count, [parts componentsJoinedByString:@"; "]];
+}
+
+static NSString *float3s(MDLAnimatedVector3Array *array, NSTimeInterval time) {
+    vector_float3 values[8];
+    NSUInteger count = [array getFloat3Array:values maxCount:8 atTime:time];
+    NSMutableArray *parts = [NSMutableArray array];
+    for (NSUInteger i = 0; i < count; i++) [parts addObject:v3(values[i])];
+    return [parts componentsJoinedByString:@" "];
+}
+
+static NSString *quaternions(MDLAnimatedQuaternionArray *array, NSTimeInterval time) {
+    simd_quatf values[8];
+    NSUInteger count = [array getFloatQuaternionArray:values maxCount:8 atTime:time];
+    NSMutableArray *parts = [NSMutableArray array];
+    for (NSUInteger i = 0; i < count; i++) [parts addObject:v4(values[i].vector)];
+    return [parts componentsJoinedByString:@" "];
+}
+
+static NSString *describeAnimation(MDLPackedJointAnimation *animation) {
+    return [NSString stringWithFormat:@"%@ '%@' joints %@, counts %lu %lu %lu, samples %lu %lu %lu, precision %lu %lu %lu",
+            NSStringFromClass(animation.class), animation.name, [animation.jointPaths componentsJoinedByString:@","],
+            (unsigned long)animation.translations.elementCount, (unsigned long)animation.rotations.elementCount,
+            (unsigned long)animation.scales.elementCount, (unsigned long)animation.translations.timeSampleCount,
+            (unsigned long)animation.rotations.timeSampleCount, (unsigned long)animation.scales.timeSampleCount,
+            (unsigned long)animation.translations.precision, (unsigned long)animation.rotations.precision,
+            (unsigned long)animation.scales.precision];
+}
+
+static NSString *describeBind(MDLAnimationBindComponent *bind) {
+    matrix_double4x4 m = bind.geometryBindTransform;
+    return [NSString stringWithFormat:@"skeleton %@, animation %@, joints %@, bind diag %@ t %@", bind.skeleton ? bind.skeleton.name : @"nil",
+            bind.jointAnimation ? ((MDLObject *)bind.jointAnimation).name : @"nil",
+            bind.jointPaths ? [bind.jointPaths componentsJoinedByString:@","] : @"nil",
+            v4((vector_float4){(float)m.columns[0].x, (float)m.columns[1].y, (float)m.columns[2].z, (float)m.columns[3].w}),
+            v4((vector_float4){(float)m.columns[3].x, (float)m.columns[3].y, (float)m.columns[3].z, (float)m.columns[3].w})];
+}
+
+static void skeletons(void) {
+    say(@"== skeletons");
+    MDLMatrix4x4Array *array = [[MDLMatrix4x4Array alloc] initWithElementCount:2];
+    say(@"array new: %@", describeMatrices(array));
+    matrix_float4x4 two[2] = {matrix_identity_float4x4, matrix_identity_float4x4};
+    two[0].columns[3] = (vector_float4){1, 2, 3, 1};
+    two[1].columns[0].x = 2;
+    [array setFloat4x4Array:two count:2];
+    say(@"array float: %@", describeMatrices(array));
+    matrix_float4x4 one = matrix_identity_float4x4;
+    one.columns[3] = (vector_float4){9, 9, 9, 1};
+    [array setFloat4x4Array:&one count:1];
+    say(@"array short: %@", describeMatrices(array));
+    matrix_double4x4 doubles[2] = {matrix_identity_double4x4, matrix_identity_double4x4};
+    doubles[1].columns[3] = (vector_double4){0.5, 0.25, 0.125, 1};
+    [array setDouble4x4Array:doubles count:2];
+    matrix_double4x4 readDoubles[2];
+    NSUInteger readCount = [array getDouble4x4Array:readDoubles maxCount:2];
+    say(@"array double: %@, double read %lu t %@", describeMatrices(array), (unsigned long)readCount,
+        v4((vector_float4){(float)readDoubles[1].columns[3].x, (float)readDoubles[1].columns[3].y, (float)readDoubles[1].columns[3].z, 1}));
+    [array clear];
+    say(@"array cleared: %@", describeMatrices(array));
+
+    MDLSkeleton *skeleton = [[MDLSkeleton alloc] initWithName:@"skeleton" jointPaths:@[@"a", @"a/b", @"a/b/c"]];
+    say(@"skeleton: %@ '%@' path %@ joints %@, components %lu, transform %@", NSStringFromClass(skeleton.class), skeleton.name, skeleton.path,
+        [skeleton.jointPaths componentsJoinedByString:@","], (unsigned long)skeleton.components.count, skeleton.transform ? @"some" : @"none");
+    say(@"  bind %@", describeMatrices(skeleton.jointBindTransforms));
+    say(@"  rest %@", describeMatrices(skeleton.jointRestTransforms));
+    matrix_float4x4 three[3] = {matrix_identity_float4x4, matrix_identity_float4x4, matrix_identity_float4x4};
+    three[2].columns[3] = (vector_float4){0, 2, 0, 1};
+    [skeleton.jointBindTransforms setFloat4x4Array:three count:3];
+    say(@"  bind set %@, same object %d", describeMatrices(skeleton.jointBindTransforms),
+        skeleton.jointBindTransforms == skeleton.jointBindTransforms);
+    MDLSkeleton *skeletonCopy = [skeleton copy];
+    say(@"  copy '%@' joints %@, bind %@, same bind %d", skeletonCopy.name, [skeletonCopy.jointPaths componentsJoinedByString:@","],
+        describeMatrices(skeletonCopy.jointBindTransforms), skeletonCopy.jointBindTransforms == skeleton.jointBindTransforms);
+
+    MDLPackedJointAnimation *walk = [[MDLPackedJointAnimation alloc] initWithName:@"walk" jointPaths:@[@"a", @"a/b"]];
+    say(@"packed: %@, interpolation %lu", describeAnimation(walk), (unsigned long)walk.translations.interpolation);
+    say(@"  at 0: translations %@ rotations %@ scales %@", float3s(walk.translations, 0), quaternions(walk.rotations, 0), float3s(walk.scales, 0));
+    vector_float3 steps0[2] = {{0, 0, 0}, {0, 1, 0}}, steps1[2] = {{2, 0, 0}, {0, 3, 0}};
+    [walk.translations setFloat3Array:steps0 count:2 atTime:0];
+    [walk.translations setFloat3Array:steps1 count:2 atTime:1];
+    simd_quatf turns[2] = {simd_quaternion(0.0f, (vector_float3){0, 0, 1}), simd_quaternion((float)M_PI_2, (vector_float3){0, 0, 1})};
+    [walk.rotations setFloatQuaternionArray:turns count:2 atTime:0];
+    vector_double3 sizes[2] = {{1, 1, 1}, {2, 2, 2}};
+    [walk.scales setDouble3Array:sizes count:2 atTime:0];
+    say(@"  set: %@", describeAnimation(walk));
+    say(@"  at 0.5: translations %@ rotations %@ scales %@", float3s(walk.translations, 0.5), quaternions(walk.rotations, 0.5),
+        float3s(walk.scales, 0.5));
+    say(@"  same arrays %d %d %d", walk.translations == walk.translations, walk.rotations == walk.rotations, walk.scales == walk.scales);
+    MDLPackedJointAnimation *walkCopy = [walk copy];
+    say(@"  copy: %@, translations at 1 %@, same %d", describeAnimation(walkCopy), float3s(walkCopy.translations, 1),
+        walkCopy.translations == walk.translations);
+
+    MDLAnimationBindComponent *bind = [[MDLAnimationBindComponent alloc] init];
+    say(@"bind new: %@", describeBind(bind));
+    bind.skeleton = skeleton;
+    say(@"bind skeleton: %@", describeBind(bind));
+    bind.jointAnimation = walk;
+    bind.jointPaths = @[@"a/b"];
+    matrix_double4x4 offset = matrix_identity_double4x4;
+    offset.columns[3] = (vector_double4){0.1, 0.2, 0.3, 1};
+    bind.geometryBindTransform = offset;
+    say(@"bind set: %@, same skeleton %d, same animation %d", describeBind(bind), bind.skeleton == skeleton, bind.jointAnimation == walk);
+    MDLAnimationBindComponent *bindCopy = [bind copy];
+    say(@"bind copy: %@, same skeleton %d", describeBind(bindCopy), bindCopy.skeleton == skeleton);
+    MDLObject *holder = [[MDLObject alloc] init];
+    [holder setComponent:bind forProtocol:@protocol(MDLComponent)];
+    say(@"holder: components %lu, found %d", (unsigned long)holder.components.count,
+        [holder componentConformingToProtocol:@protocol(MDLComponent)] == bind);
+
+    NSURL *usda = writeFile(@"sculptor-skinned.usda",
+        @"#usda 1.0\n(\n    defaultPrim = \"Root\"\n    endTimeCode = 2\n    startTimeCode = 0\n    timeCodesPerSecond = 24\n    upAxis = \"Y\"\n)\n\n"
+        @"def SkelRoot \"Root\"\n{\n    def Skeleton \"Skel\" (\n        prepend apiSchemas = [\"SkelBindingAPI\"]\n    )\n    {\n"
+        @"        uniform token[] joints = [\"hip\", \"hip/knee\", \"hip/knee/ankle\"]\n"
+        @"        uniform matrix4d[] bindTransforms = [((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)), "
+        @"((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 1, 0, 1)), ((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 2, 0, 1))]\n"
+        @"        uniform matrix4d[] restTransforms = [((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)), "
+        @"((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 1, 0, 1)), ((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 1, 0, 1))]\n"
+        @"        rel skel:animationSource = </Root/Skel/Walk>\n\n"
+        @"        def SkelAnimation \"Walk\"\n        {\n            uniform token[] joints = [\"hip\", \"hip/knee\", \"hip/knee/ankle\"]\n"
+        @"            float3[] translations.timeSamples = {\n                0: [(0, 0, 0), (0, 1, 0), (0, 1, 0)],\n"
+        @"                2: [(1, 0, 0), (0, 1, 0), (0, 1, 0)],\n            }\n"
+        @"            quatf[] rotations.timeSamples = {\n                0: [(1, 0, 0, 0), (1, 0, 0, 0), (1, 0, 0, 0)],\n"
+        @"                2: [(1, 0, 0, 0), (0, 1, 0, 0), (0.70710677, 0, 0, 0.70710677)],\n            }\n"
+        @"            half3[] scales = [(1, 1, 1), (1, 1, 1), (2, 2, 2)]\n        }\n    }\n\n"
+        @"    def Mesh \"Leg\" (\n        prepend apiSchemas = [\"SkelBindingAPI\"]\n    )\n    {\n"
+        @"        int[] faceVertexCounts = [4, 4]\n        int[] faceVertexIndices = [0, 1, 3, 2, 2, 3, 5, 4]\n"
+        @"        point3f[] points = [(-0.5, 0, 0), (0.5, 0, 0), (-0.5, 1, 0), (0.5, 1, 0), (-0.5, 2, 0), (0.5, 2, 0)]\n"
+        @"        int[] primvars:skel:jointIndices = [0, 0, 0, 0, 0, 1, 0, 1, 1, 2, 1, 2] (\n            elementSize = 2\n"
+        @"            interpolation = \"vertex\"\n        )\n"
+        @"        float[] primvars:skel:jointWeights = [1, 0, 1, 0, 0.5, 0.5, 0.5, 0.5, 0.25, 0.75, 0.25, 0.75] (\n"
+        @"            elementSize = 2\n            interpolation = \"vertex\"\n        )\n"
+        @"        matrix4d primvars:skel:geomBindTransform = ((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0.5, 1))\n"
+        @"        rel skel:skeleton = </Root/Skel>\n    }\n}\n");
+    MDLAsset *asset = [[MDLAsset alloc] initWithURL:usda vertexDescriptor:nil bufferAllocator:sharedAllocator() preserveTopology:NO error:nil];
+    NSMutableArray<MDLObject *> *pending = [NSMutableArray array];
+    for (NSUInteger i = 0; i < asset.count; i++) [pending addObject:[asset objectAtIndex:i]];
+    while (pending.count) {
+        MDLObject *object = pending.firstObject;
+        [pending removeObjectAtIndex:0];
+        NSMutableArray *classes = [NSMutableArray array];
+        for (id component in object.components) [classes addObject:NSStringFromClass([component class])];
+        say(@"usd %@ %@: components %@", object.path, NSStringFromClass(object.class), [classes componentsJoinedByString:@","]);
+        if ([object isKindOfClass:MDLSkeleton.class]) {
+            MDLSkeleton *found = (MDLSkeleton *)object;
+            say(@"  joints %@", [found.jointPaths componentsJoinedByString:@","]);
+            say(@"  bind %@", describeMatrices(found.jointBindTransforms));
+            say(@"  rest %@", describeMatrices(found.jointRestTransforms));
+        }
+        for (id component in object.components) {
+            if ([component isKindOfClass:MDLAnimationBindComponent.class]) say(@"  %@", describeBind(component));
+        }
+        id<MDLComponent> generic = [object componentConformingToProtocol:@protocol(MDLComponent)];
+        if (generic) say(@"  as MDLComponent: %@", NSStringFromClass([(NSObject *)generic class]));
+        if ([object isKindOfClass:MDLMesh.class]) {
+            NSMutableArray *names = [NSMutableArray array];
+            for (MDLVertexAttribute *attribute in ((MDLMesh *)object).vertexDescriptor.attributes) {
+                if (attribute.format != MDLVertexFormatInvalid) [names addObject:[NSString stringWithFormat:@"%@ %lx", attribute.name, (unsigned long)attribute.format]];
+            }
+            say(@"  attributes %@", [names componentsJoinedByString:@", "]);
+        }
+        for (MDLObject *child in object.children.objects) [pending addObject:child];
+    }
+    say(@"usd animations %lu", (unsigned long)asset.animations.objects.count);
+    for (MDLObject *object in asset.animations.objects) {
+        if (![object isKindOfClass:MDLPackedJointAnimation.class]) { say(@"  %@", NSStringFromClass(object.class)); continue; }
+        MDLPackedJointAnimation *found = (MDLPackedJointAnimation *)object;
+        say(@"  %@", describeAnimation(found));
+        say(@"  at 1: translations %@ rotations %@ scales %@", float3s(found.translations, 1.0 / 24), quaternions(found.rotations, 1.0 / 24),
+            float3s(found.scales, 1.0 / 24));
+    }
+}
+
 int main(void) {
     @autoreleasepool {
         vertexDescriptors();
@@ -814,6 +1000,7 @@ int main(void) {
         transformStacks();
         textures();
         resolvers();
+        skeletons();
         objects();
         assets();
         say(@"done");
