@@ -32,7 +32,7 @@ extension Quaternion: OperationValue {}
 extension Matrix4x4: OperationValue {}
 
 /// The keys of an engine operation, read and written where the operation keeps them.
-struct OperationKeys<Value: OperationValue>: KeyStore {
+struct OperationKeys<Value: OperationValue>: SharedKeyStore {
     let operation: ModelTransformOp
     let width: Int
     let extract: (ModelTransformOp.Values) -> AnimatedValue<Value>?

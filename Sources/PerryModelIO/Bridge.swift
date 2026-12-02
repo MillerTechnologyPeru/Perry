@@ -196,6 +196,10 @@ extension MDLObject {
             let made = MDLCamera()
             made.camera = camera
             peer = made
+        case let skeleton as ModelSkeleton:
+            peer = MDLSkeleton.peer(of: skeleton)
+        case let animation as ModelPackedJointAnimation:
+            peer = MDLPackedJointAnimation.peer(of: animation)
         case let light as ModelLight:
             let made: MDLLight = light is AreaLight ? MDLAreaLight() : light is PhysicallyPlausibleLight ? MDLPhysicallyPlausibleLight() : MDLLight()
             made.light = light
@@ -211,6 +215,8 @@ extension MDLObject {
         case let peerTransform as PeerTransform: peer.setTransform(peerTransform.object)
         default: break
         }
+        // Model I/O sets a bind component for MDLComponent, after the transform.
+        if let bind = object.animationBind { peer.setComponent(MDLAnimationBindComponent.peer(of: bind), named: "MDLComponent") }
         for child in object.childList { peer.addChild(adopting(child)) }
         return peer
     }
