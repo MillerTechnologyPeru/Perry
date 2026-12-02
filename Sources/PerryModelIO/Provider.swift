@@ -3,11 +3,12 @@ import PerryInterface
 import PerryObjCInterop
 
 // libPerryModelIO: the provider for Model I/O. Its objects are peers: each
-// Model I/O object is a Swift object whose stored properties are its state.
-// Meshes keep their vertices and indices in NSData, through
-// MDLMeshBufferData, or in whatever buffers another allocator (MetalKit's)
-// hands out, which are read through their maps. Assets load and export
-// Wavefront OBJ files; other formats fail with an error.
+// Model I/O object is a Swift object that keeps the Objective-C objects an
+// app sees. SceneModel (swift-scene) does Model I/O's work: the peers hold its
+// transforms, cameras, lights, materials and animated values, and hand it
+// their meshes' buffers in place, whether NSData through MDLMeshBufferData or
+// whatever buffers another allocator (MetalKit's) hands out (Bridge.swift).
+// Assets load and export OBJ, PLY, STL and USD files through it.
 
 private let libobjc = "/usr/lib/libobjc.A.dylib"
 private let coreGraphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
