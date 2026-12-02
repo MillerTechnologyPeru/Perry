@@ -73,6 +73,13 @@ public func TISCreateInputSourceList(_ properties: UnsafeMutableRawPointer?, _ i
     ObjCRuntime.retain(NSMutableArray.of([TISInputSource.us]).objcObject)
 }
 
+/// CFArrayRef TISCreateASCIICapableInputSourceList(void): the sources that
+/// type ASCII, which is the U.S. layout alone (+1).
+@c(_TISCreateASCIICapableInputSourceList)
+public func TISCreateASCIICapableInputSourceList() -> UnsafeMutableRawPointer? {
+    ObjCRuntime.retain(NSMutableArray.of([TISInputSource.us]).objcObject)
+}
+
 /// A property of the source, not retained (the Get rule).
 @c(_TISGetInputSourceProperty)
 public func TISGetInputSourceProperty(_ source: UnsafeMutableRawPointer?, _ key: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
