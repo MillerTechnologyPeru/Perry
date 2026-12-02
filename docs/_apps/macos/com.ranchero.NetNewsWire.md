@@ -65,6 +65,21 @@ reports:
     screenshots:
       - url: https://github.com/user-attachments/assets/b6c57493-f8f5-4b8b-b36a-67e6034c511c
         caption: Daring Fireball selected, with its headlines
+  - pr: 533
+    date: 2026-12-02
+    perry: "83ac4491"
+    platform: macos
+    cpu: i386
+    app_version: "3.1.7"
+    hardware: HP Notebook
+    os: Debian 13
+    resolution: "781x658"
+    level: 3
+    source: body
+    notes: Launches and keeps running, downloading its feeds with their unread counts. A selected headline row now draws its blue highlight with the row's text over it, where it drew blank. The article pane is blank, and the Headlines table's header reads 0 news items.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/1271840c-8b20-4044-92bc-df8b87482464
+        caption: A headline selected in the Headlines table
 ---
 
 The i386 Cocoa NetNewsWire 3, run under `perry32` in the `perry-dev`
