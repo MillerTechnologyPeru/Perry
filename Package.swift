@@ -817,3 +817,33 @@ let package = Package(
         ),
     ]
 )
+
+// PERRY_SYSTEM_PACKAGES=1 builds against the Swift libraries a system image (Buildroot) installs as shared
+// libraries in the compiler's resource directory, rather than compiling a copy of each package into every
+// provider that uses it: the modules are found where the compiler finds its own, and the libraries are linked
+// by name. swift-syntax stays a package, as macros run on the machine doing the build; so do box2d, C that one
+// provider uses, and MistKit, which brings its own swift-crypto.
+if Context.environment["PERRY_SYSTEM_PACKAGES"] == "1" {
+    let packaged = Set(["swift-syntax", "box2d", "mistkit"] + (mistKit ? ["swift-crypto"] : []))
+    func identity(_ dependency: Package.Dependency) -> String? {
+        guard case .sourceControl(_, let location, _) = dependency.kind else { return nil }
+        var name = Substring(location.split(separator: "/").last ?? "")
+        if name.hasSuffix(".git") { name = name.dropLast(4) }
+        return name.lowercased()
+    }
+    package.dependencies.removeAll { dependency in
+        identity(dependency).map { !packaged.contains($0) } ?? false
+    }
+    for index in package.targets.indices {
+        var libraries: [LinkerSetting] = []
+        package.targets[index].dependencies.removeAll { dependency in
+            guard case .productItem(let name, let packageName?, _, _) = dependency,
+                  !packaged.contains(packageName.lowercased()) else { return false }
+            libraries.append(.linkedLibrary(name))
+            return true
+        }
+        if !libraries.isEmpty {
+            package.targets[index].linkerSettings = (package.targets[index].linkerSettings ?? []) + libraries
+        }
+    }
+}
