@@ -89,6 +89,16 @@ open class MDLAsset: NSObject {
         fileExtension.map(ModelAsset.canExport(fileExtension:)) ?? false
     }
 
+    /// Probes over the data source's region, on a grid of `density` to a unit of length, with no harmonics or cube maps,
+    /// as Model I/O leaves them.
+    @ObjCClassMethod("placeLightProbesWithDensity:heuristic:usingIrradianceDataSource:")
+    static func placeLightProbes(density: Float, heuristic: Int, usingIrradianceDataSource dataSource: NSObject?) -> NSObject {
+        guard let dataSource else { return NSArray.of([]) }
+        let probes = ModelAsset.placeLightProbes(density: density, heuristic: ProbePlacement(rawValue: heuristic) ?? .uniformGrid,
+                                                 dataSource: PeerIrradianceSource(dataSource))
+        return NSArray.of(probes.map(MDLObject.adopting))
+    }
+
     /// The engine's copy of the asset's objects, and the scene that maps them back to the peers.
     func engineAsset() -> (asset: ModelAsset, scene: EngineScene) {
         let asset = ModelAsset(bufferAllocator: PeerAllocator(allocatorObject))
