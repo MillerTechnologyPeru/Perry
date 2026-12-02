@@ -181,7 +181,7 @@ enum DarwinFixtures {
         [
             "Abacus", "Almanac", "Anvil", "Archivist", "Atlas", "Attic", "Babel", "Bedrock", "Caliper", "Cartographer", "Chronicle", "Cipher", "Clock", "Cobweb", "Cornerstone", "Courier", "Darkroom", "Easel",
             "Etiquette", "Foreman", "Forge", "Foundry", "Gatekeeper", "Gauge", "Glossary", "Gossamer", "Grafter", "Herald", "Inventory", "Itinerary", "Keyring", "Lantern", "Launchpad", "Ledger", "Lexicon",
-            "Logbook", "Menagerie", "Orchard", "Panorama", "Parsley", "Quill", "Quiver", "Relay", "Roster", "Satchel", "Scribe", "Scriptorium", "Scrivener", "Scroll", "Semaphore", "Sentinel", "Shelf",
+            "Logbook", "Menagerie", "Orchard", "Panorama", "Parsley", "Quill", "Quiver", "Relay", "Roster", "Satchel", "Scribe", "Scriptorium", "Scrivener", "Scroll", "Sculptor", "Semaphore", "Sentinel", "Shelf",
             "Sketchbook", "Sluice", "Stencil", "Sundial", "Tally", "Telegraph", "Tripwire", "Typecast", "Vault", "Viewport", "Whittle",
         ].filter {
             built($0) && FileManager.default.fileExists(atPath: reference($0).path) && unlikeDarwin[$0] == nil
