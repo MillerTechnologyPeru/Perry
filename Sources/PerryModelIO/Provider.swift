@@ -74,7 +74,8 @@ enum Runtime {
 func providerDidStart(_ info: perry_startup_info) {
     let protocols: [(name: String, adopts: [String], classes: [String])] = [
         ("MDLNamed", [], ["MDLObject", "MDLSubmesh", "MDLMaterial", "MDLMaterialProperty", "MDLScatteringFunction", "MDLTexture"]),
-        ("MDLComponent", [], []),
+        ("MDLComponent", [], ["MDLAnimationBindComponent"]),
+        ("MDLJointAnimation", [], ["MDLPackedJointAnimation"]),
         ("MDLTransformComponent", ["MDLComponent"], ["MDLTransform", "MDLTransformStack"]),
         ("MDLTransformOp", [], ["MDLTransformTranslateOp", "MDLTransformRotateXOp", "MDLTransformRotateYOp",
                                 "MDLTransformRotateZOp", "MDLTransformRotateOp", "MDLTransformScaleOp",
