@@ -115,6 +115,10 @@ let package = Package(
         .library(name: "PerryCoreMIDI", type: .dynamic, targets: ["PerryCoreMIDI"]),
         // ImageCaptureCore, cameras over libgphoto2.
         .library(name: "PerryImageCaptureCore", type: .dynamic, targets: ["PerryImageCaptureCore"]),
+        // Quartz, whose Quick Look panel is an AppKit panel.
+        .library(name: "PerryQuartz", type: .dynamic, targets: ["PerryQuartz"]),
+        // QuickLook, file thumbnails over ImageIO.
+        .library(name: "PerryQuickLook", type: .dynamic, targets: ["PerryQuickLook"]),
         // MediaAccessibility, macOS's default caption appearance.
         .library(name: "PerryMediaAccessibility", type: .dynamic, targets: ["PerryMediaAccessibility"]),
         // IOBluetooth, classic Bluetooth over BlueZ.
@@ -430,6 +434,18 @@ let package = Package(
         .target(
             name: "PerryImageCaptureCore",
             dependencies: ["CPerryGPhoto", "PerryInterface", "PerryObjCInterop"],
+            plugins: ["PerryProviderPlugin"]
+        ),
+        // Quartz: Quick Look's preview panel.
+        .target(
+            name: "PerryQuartz",
+            dependencies: ["CPerryGeometry", "PerryInterface", "PerryObjCInterop"],
+            plugins: ["PerryProviderPlugin"]
+        ),
+        // QuickLook: thumbnails of the files ImageIO reads.
+        .target(
+            name: "PerryQuickLook",
+            dependencies: ["CPerryGeometry", "PerryInterface", "PerryObjCInterop"],
             plugins: ["PerryProviderPlugin"]
         ),
         // MediaAccessibility: the caption appearance of a Mac whose captions

@@ -1416,6 +1416,10 @@ static int provider_layer(const perry_provider *provider) {
     if ((library && (strcmp(library, "libPerryMapKit.so") == 0 || strcmp(library, "libPerryMapKitAppKit.so") == 0)) ||
         strstr(name, "/MapKit.framework/"))
         return 6;
+    // Quartz's Quick Look panel is an AppKit panel.
+    if ((library && strcmp(library, "libPerryQuartz.so") == 0) || strstr(name, "/Quartz.framework/") ||
+        strstr(name, "/QuickLookUI.framework/"))
+        return 6;
     // SceneKit's and SpriteKit's nodes and views subclass UIKit's or
     // AppKit's responders and views.
     if ((library && strcmp(library, "libPerrySceneKit.so") == 0) || strstr(name, "/SceneKit.framework/") ||
