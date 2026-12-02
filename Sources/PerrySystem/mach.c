@@ -1808,7 +1808,9 @@ int darwin_mach_msg(void *message, int option, uint32_t send_size, uint32_t rece
         port->queue[(port->head + port->count) % PORT_QUEUE_MAX] = (struct port_message){ size, bytes };
         port->count++;
         pthread_cond_broadcast(&ports_changed);
+        mach_port_t member_of = port->member_of;
         pthread_mutex_unlock(&ports_lock);
+        perry_kqueue_port_changed(remote, member_of);
         if (!(option & 2))
             return 0;
     }
@@ -1852,8 +1854,15 @@ int darwin_mach_msg(void *message, int option, uint32_t send_size, uint32_t rece
         return 0x10004004;
     }
     memcpy(message, next->bytes, next->size);
+    // The header as the receiver sees it: its remote port is the sender's
+    // reply port, with the right it arrives as (a send right, or send-once),
+    // and its local port is the one the message came to, also from a set,
+    // as a send right.
+    uint32_t sent_bits = header[0], reply = header[3], reply_disposition = (sent_bits >> 8) & 0x1f;
+    uint32_t reply_bits = !reply ? 0 : (reply_disposition == 18 || reply_disposition == 21) ? 18 : reply_disposition == 16 ? 16 : 17;
+    header[0] = (sent_bits & 0x80000000u) | (0x11u << 8) | reply_bits;
     header[1] = next->size;
-    // The port it came to, also from a set.
+    header[2] = reply;
     header[3] = source->name;
     free(next->bytes);
     source->head = (source->head + 1) % PORT_QUEUE_MAX;
@@ -1861,6 +1870,43 @@ int darwin_mach_msg(void *message, int option, uint32_t send_size, uint32_t rece
     source->sequence++;
     pthread_cond_broadcast(&ports_changed);
     pthread_mutex_unlock(&ports_lock);
+    return 0;
+}
+
+// What kqueue's EVFILT_MACHPORT needs of ports. How many messages wait on a
+// port, or on the ports of a set; -1 if the name names neither.
+int perry_mach_port_pending(uint32_t name) {
+    pthread_mutex_lock(&ports_lock);
+    struct port *port = find_port(name);
+    int pending = -1;
+    if (port) {
+        pending = 0;
+        if (!port->set) {
+            pending = (int)port->count;
+        } else {
+            for (uint32_t i = 0; i < ports_made; i++)
+                if (ports[i].live && ports[i].member_of == name)
+                    pending += (int)ports[i].count;
+        }
+    }
+    pthread_mutex_unlock(&ports_lock);
+    return pending;
+}
+
+// Takes the next message into `buffer` without waiting, with the trailer of
+// a message received with no trailer elements asked for (type 0, size 8)
+// after it; `size` is both's. 0, or the receive's error: MACH_RCV_TIMED_OUT
+// for no message, MACH_RCV_TOO_LARGE if the buffer lacks room (the message
+// is dropped, as a receive without MACH_RCV_LARGE does).
+int perry_mach_port_take(uint32_t name, void *buffer, uint32_t capacity, uint32_t *size) {
+    *size = 0;
+    int result = darwin_mach_msg(buffer, 2 | 0x100, 0, capacity > 8 ? capacity - 8 : 0, name, 0, 0);
+    if (result != 0)
+        return result;
+    uint32_t received = ((uint32_t *)buffer)[1];
+    uint32_t trailer[2] = { 0, 8 };
+    memcpy((uint8_t *)buffer + received, trailer, sizeof trailer);
+    *size = received + 8;
     return 0;
 }
 
@@ -1882,6 +1928,8 @@ kern_return_t darwin_mach_port_move_member(mach_port_t task, mach_port_t member,
     // A receive waiting on the set may now have a message.
     pthread_cond_broadcast(&ports_changed);
     pthread_mutex_unlock(&ports_lock);
+    if (result == KERN_SUCCESS && after)
+        perry_kqueue_port_changed(member, after);
     return result;
 }
 
