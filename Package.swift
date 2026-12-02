@@ -115,6 +115,8 @@ let package = Package(
         .library(name: "PerryCoreMIDI", type: .dynamic, targets: ["PerryCoreMIDI"]),
         // ImageCaptureCore, cameras over libgphoto2.
         .library(name: "PerryImageCaptureCore", type: .dynamic, targets: ["PerryImageCaptureCore"]),
+        // OpenDirectory, over the system's users and groups.
+        .library(name: "PerryOpenDirectory", type: .dynamic, targets: ["PerryOpenDirectory"]),
         // Quartz, whose Quick Look panel is an AppKit panel.
         .library(name: "PerryQuartz", type: .dynamic, targets: ["PerryQuartz"]),
         // QuickLook, file thumbnails over ImageIO.
@@ -434,6 +436,12 @@ let package = Package(
         .target(
             name: "PerryImageCaptureCore",
             dependencies: ["CPerryGPhoto", "PerryInterface", "PerryObjCInterop"],
+            plugins: ["PerryProviderPlugin"]
+        ),
+        // OpenDirectory: users and groups from getpwent and getgrent.
+        .target(
+            name: "PerryOpenDirectory",
+            dependencies: ["PerryInterface", "PerryObjCInterop"],
             plugins: ["PerryProviderPlugin"]
         ),
         // Quartz: Quick Look's preview panel.
