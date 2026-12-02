@@ -71,6 +71,9 @@ open class MDLAsset: NSObject {
                                        resolver: PeerResolver(resolver()))
             loaded = asset
             for object in asset.objects { list.add(MDLObject.adopting(object)) }
+            let animations = MDLObjectContainer()
+            for animation in asset.animations.objects { animations.add(MDLObject.adopting(animation)) }
+            animationsObject = animations
             (startTimeValue, endTimeValue, frameIntervalValue) = (asset.startTime, asset.endTime, asset.frameInterval)
         } catch let failure {
             modelIOWarning("cannot load \(location.path): \(failure)")
@@ -91,6 +94,10 @@ open class MDLAsset: NSObject {
         let asset = ModelAsset(bufferAllocator: PeerAllocator(allocatorObject))
         let scene = EngineScene()
         for object in objects { asset.add(scene.object(for: object)) }
+        let animations = animationsObject.containerObjects().map { $0.unsafeCast(to: NSArray.self).elements } ?? []
+        for case let animation as MDLObject in animations.map({ ObjCPeers.peer(of: $0.objcObject) }) {
+            asset.animations.add(scene.object(for: animation))
+        }
         (asset.startTime, asset.endTime, asset.frameInterval) = (startTimeValue, endTimeValue, frameIntervalValue)
         return (asset, scene)
     }
