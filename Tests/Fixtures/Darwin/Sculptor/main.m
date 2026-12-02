@@ -1,0 +1,551 @@
+// Model I/O without drawing: vertex descriptors, mesh buffers and their
+// allocator, the mesh generators and mesh operations, submeshes, materials,
+// transforms and animated values, objects, cameras and lights, and assets
+// read from and written to OBJ, PLY, STL and USD files. Numbers are printed
+// to four places, so the output is the same wherever the arithmetic agrees
+// that far.
+
+#import <Foundation/Foundation.h>
+#import <ModelIO/ModelIO.h>
+#include <math.h>
+#include <stdio.h>
+
+static void say(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
+static void say(NSString *format, ...) {
+    va_list arguments;
+    va_start(arguments, format);
+    NSString *line = [[NSString alloc] initWithFormat:format arguments:arguments];
+    va_end(arguments);
+    printf("%s\n", line.UTF8String);
+    fflush(stdout);
+}
+
+static NSString *num(float value) {
+    if (isnan(value)) return @"nan";
+    if (fabsf(value) < 0.00005f) value = 0;
+    return [NSString stringWithFormat:@"%.4f", value];
+}
+
+static NSString *v2(vector_float2 v) { return [NSString stringWithFormat:@"(%@, %@)", num(v.x), num(v.y)]; }
+static NSString *v3(vector_float3 v) { return [NSString stringWithFormat:@"(%@, %@, %@)", num(v.x), num(v.y), num(v.z)]; }
+static NSString *v4(vector_float4 v) { return [NSString stringWithFormat:@"(%@, %@, %@, %@)", num(v.x), num(v.y), num(v.z), num(v.w)]; }
+
+// Sums to three places: a sum of many floats can land either side of a fourth-place rounding boundary.
+static NSString *total(float value) {
+    if (isnan(value)) return @"nan";
+    if (fabsf(value) < 0.0005f) value = 0;
+    return [NSString stringWithFormat:@"%.3f", value];
+}
+
+static NSString *t4(vector_float4 v) { return [NSString stringWithFormat:@"(%@, %@, %@, %@)", total(v.x), total(v.y), total(v.z), total(v.w)]; }
+
+static NSString *m4(matrix_float4x4 m) {
+    return [NSString stringWithFormat:@"[%@ %@ %@ %@]", v4(m.columns[0]), v4(m.columns[1]), v4(m.columns[2]), v4(m.columns[3])];
+}
+
+static NSString *box(MDLAxisAlignedBoundingBox b) { return [NSString stringWithFormat:@"%@..%@", v3(b.minBounds), v3(b.maxBounds)]; }
+
+// MARK: Meshes
+
+/// The components of vertex `index` of an attribute, as floats.
+static vector_float4 component(MDLVertexAttributeData *data, NSUInteger index) {
+    const uint8_t *start = (const uint8_t *)data.dataStart + index * data.stride;
+    vector_float4 value = {0, 0, 0, 1};
+    switch (data.format) {
+    case MDLVertexFormatFloat4: value.w = ((const float *)start)[3];
+    case MDLVertexFormatFloat3: value.z = ((const float *)start)[2];
+    case MDLVertexFormatFloat2: value.y = ((const float *)start)[1];
+    case MDLVertexFormatFloat: value.x = ((const float *)start)[0]; break;
+    default: break;
+    }
+    return value;
+}
+
+static void describeAttribute(MDLMesh *mesh, NSString *name) {
+    MDLVertexAttributeData *data = [mesh vertexAttributeDataForAttributeNamed:name];
+    if (!data) {
+        say(@"  %@: none", name);
+        return;
+    }
+    vector_float4 sum = 0, magnitude = 0;
+    for (NSUInteger index = 0; index < mesh.vertexCount; index++) {
+        vector_float4 value = component(data, index);
+        sum += value;
+        magnitude += vector_abs(value);
+    }
+    NSMutableArray *first = [NSMutableArray array];
+    for (NSUInteger index = 0; index < MIN(mesh.vertexCount, 3); index++) [first addObject:v4(component(data, index))];
+    say(@"  %@: format 0x%lx stride %lu, first %@, sum %@, |sum| %@", name, (unsigned long)data.format,
+        (unsigned long)data.stride, [first componentsJoinedByString:@" "], t4(sum), t4(magnitude));
+}
+
+static uint32_t indexAt(const void *indices, MDLIndexBitDepth depth, NSUInteger index) {
+    switch (depth) {
+    case MDLIndexBitDepthUInt8: return ((const uint8_t *)indices)[index];
+    case MDLIndexBitDepthUInt16: return ((const uint16_t *)indices)[index];
+    default: return ((const uint32_t *)indices)[index];
+    }
+}
+
+static void describeSubmesh(MDLSubmesh *submesh) {
+    MDLMeshBufferMap *map = [submesh.indexBuffer map];
+    unsigned long long sum = 0;
+    NSMutableArray *first = [NSMutableArray array];
+    for (NSUInteger index = 0; index < submesh.indexCount; index++) {
+        uint32_t value = indexAt(map.bytes, submesh.indexType, index);
+        sum += value;
+        if (index < 6) [first addObject:@(value)];
+    }
+    say(@"  submesh %@: %lu indices of %lu bits, geometry %ld, material %@, first %@, sum %llu",
+        submesh.name.length ? submesh.name : @"-", (unsigned long)submesh.indexCount, (unsigned long)submesh.indexType,
+        (long)submesh.geometryType, submesh.material ? submesh.material.name : @"none",
+        [first componentsJoinedByString:@" "], sum);
+}
+
+static void describeMesh(NSString *label, MDLMesh *mesh) {
+    say(@"%@: %lu vertices, %lu buffers, %lu submeshes, bounds %@", label, (unsigned long)mesh.vertexCount,
+        (unsigned long)mesh.vertexBuffers.count, (unsigned long)mesh.submeshes.count, box(mesh.boundingBox));
+    NSMutableArray *attributes = [NSMutableArray array];
+    for (MDLVertexAttribute *attribute in mesh.vertexDescriptor.attributes) {
+        if (attribute.format == MDLVertexFormatInvalid) continue;
+        [attributes addObject:[NSString stringWithFormat:@"%@ 0x%lx +%lu [%lu]", attribute.name, (unsigned long)attribute.format,
+                               (unsigned long)attribute.offset, (unsigned long)attribute.bufferIndex]];
+    }
+    NSMutableArray *strides = [NSMutableArray array];
+    for (MDLVertexBufferLayout *layout in mesh.vertexDescriptor.layouts) {
+        if (layout.stride) [strides addObject:@(layout.stride)];
+    }
+    say(@"  layout: %@; strides %@", [attributes componentsJoinedByString:@", "], [strides componentsJoinedByString:@" "]);
+    for (NSString *name in @[MDLVertexAttributePosition, MDLVertexAttributeNormal, MDLVertexAttributeTextureCoordinate,
+                             MDLVertexAttributeTangent, MDLVertexAttributeBitangent]) {
+        if ([mesh.vertexDescriptor attributeNamed:name]) describeAttribute(mesh, name);
+    }
+    for (MDLSubmesh *submesh in mesh.submeshes) describeSubmesh(submesh);
+}
+
+static void vertexDescriptors(void) {
+    say(@"== vertex descriptors");
+    MDLVertexDescriptor *descriptor = [[MDLVertexDescriptor alloc] init];
+    say(@"new: %lu attributes, %lu layouts, first format 0x%lx", (unsigned long)descriptor.attributes.count,
+        (unsigned long)descriptor.layouts.count, (unsigned long)descriptor.attributes[0].format);
+    descriptor.attributes[0].name = MDLVertexAttributePosition;
+    descriptor.attributes[0].format = MDLVertexFormatFloat3;
+    descriptor.attributes[1].name = MDLVertexAttributeNormal;
+    descriptor.attributes[1].format = MDLVertexFormatHalf4;
+    descriptor.attributes[2].name = MDLVertexAttributeTextureCoordinate;
+    descriptor.attributes[2].format = MDLVertexFormatUShort2Normalized;
+    descriptor.attributes[2].bufferIndex = 1;
+    descriptor.attributes[3].name = MDLVertexAttributeColor;
+    descriptor.attributes[3].format = MDLVertexFormatUChar4Normalized;
+    descriptor.attributes[3].bufferIndex = 1;
+    [descriptor setPackedOffsets];
+    [descriptor setPackedStrides];
+    for (NSUInteger index = 0; index < 4; index++) {
+        MDLVertexAttribute *attribute = descriptor.attributes[index];
+        say(@"packed %@: offset %lu buffer %lu", attribute.name, (unsigned long)attribute.offset, (unsigned long)attribute.bufferIndex);
+    }
+    say(@"strides %lu %lu %lu", (unsigned long)descriptor.layouts[0].stride, (unsigned long)descriptor.layouts[1].stride,
+        (unsigned long)descriptor.layouts[2].stride);
+
+    MDLVertexAttribute *weights = [[MDLVertexAttribute alloc] initWithName:MDLVertexAttributeJointWeights
+                                                                    format:MDLVertexFormatFloat4 offset:0 bufferIndex:2];
+    say(@"attribute: time %@, initialization %@", num((float)weights.time), v4(weights.initializationValue));
+    [descriptor addOrReplaceAttribute:weights];
+    say(@"added: %@ at %lu", [descriptor attributeNamed:MDLVertexAttributeJointWeights].name,
+        (unsigned long)[descriptor.attributes indexOfObject:weights]);
+    MDLVertexAttribute *color = [[MDLVertexAttribute alloc] initWithName:MDLVertexAttributeColor
+                                                                  format:MDLVertexFormatFloat4 offset:0 bufferIndex:3];
+    [descriptor addOrReplaceAttribute:color];
+    say(@"replaced color: format 0x%lx buffer %lu", (unsigned long)[descriptor attributeNamed:MDLVertexAttributeColor].format,
+        (unsigned long)[descriptor attributeNamed:MDLVertexAttributeColor].bufferIndex);
+    [descriptor removeAttributeNamed:MDLVertexAttributeNormal];
+    say(@"removed normal: %@, slot 1 format 0x%lx", [descriptor attributeNamed:MDLVertexAttributeNormal] ? @"still there" : @"gone",
+        (unsigned long)descriptor.attributes[1].format);
+
+    MDLVertexDescriptor *copy = [descriptor copy];
+    copy.attributes[0].offset = 99;
+    say(@"copy is separate: %lu %lu", (unsigned long)descriptor.attributes[0].offset, (unsigned long)copy.attributes[0].offset);
+    MDLVertexDescriptor *again = [[MDLVertexDescriptor alloc] initWithVertexDescriptor:descriptor];
+    say(@"initWithVertexDescriptor: position format 0x%lx", (unsigned long)[again attributeNamed:MDLVertexAttributePosition].format);
+    [descriptor reset];
+    say(@"reset: position %@, stride %lu", [descriptor attributeNamed:MDLVertexAttributePosition] ? @"kept" : @"gone",
+        (unsigned long)descriptor.layouts[0].stride);
+}
+
+static void buffers(void) {
+    say(@"== buffers");
+    MDLMeshBufferDataAllocator *allocator = [[MDLMeshBufferDataAllocator alloc] init];
+    id<MDLMeshBuffer> buffer = [allocator newBuffer:16 type:MDLMeshBufferTypeVertex];
+    say(@"new buffer: length %lu type %lu", (unsigned long)buffer.length, (unsigned long)buffer.type);
+    float values[2] = {1.5f, -2.25f};
+    [buffer fillData:[NSData dataWithBytes:values length:sizeof values] offset:4];
+    const float *floats = (const float *)[buffer map].bytes;
+    say(@"filled: %@ %@ %@ %@", num(floats[0]), num(floats[1]), num(floats[2]), num(floats[3]));
+    uint16_t indices[3] = {2, 1, 0};
+    MDLMeshBufferData *data = [[MDLMeshBufferData alloc] initWithType:MDLMeshBufferTypeIndex
+                                                                 data:[NSData dataWithBytes:indices length:sizeof indices]];
+    say(@"data buffer: length %lu type %lu data %lu", (unsigned long)data.length, (unsigned long)data.type, (unsigned long)data.data.length);
+    id<MDLMeshBufferZone> zone = [allocator newZone:256];
+    say(@"zone: capacity %lu", (unsigned long)zone.capacity);
+    id<MDLMeshBuffer> fromZone = [allocator newBufferFromZone:zone length:8 type:MDLMeshBufferTypeIndex];
+    say(@"from zone: length %lu, zone %@", (unsigned long)fromZone.length, fromZone.zone == zone ? @"same" : @"other");
+    id<MDLMeshBuffer> copy = [(id)buffer copy];
+    ((float *)[buffer map].bytes)[0] = 7;
+    say(@"copy is separate: %@", num(((const float *)[copy map].bytes)[0]));
+}
+
+static MDLMeshBufferDataAllocator *sharedAllocator(void) {
+    static MDLMeshBufferDataAllocator *allocator;
+    if (!allocator) allocator = [[MDLMeshBufferDataAllocator alloc] init];
+    return allocator;
+}
+
+static void generators(void) {
+    say(@"== generators");
+    MDLMeshBufferDataAllocator *a = sharedAllocator();
+    describeMesh(@"box", [[MDLMesh alloc] initBoxWithExtent:(vector_float3){2, 1, 0.5} segments:(vector_uint3){2, 1, 1}
+                                              inwardNormals:NO geometryType:MDLGeometryTypeTriangles allocator:a]);
+    describeMesh(@"inward box", [[MDLMesh alloc] initBoxWithExtent:(vector_float3){1, 1, 1} segments:(vector_uint3){1, 1, 1}
+                                                     inwardNormals:YES geometryType:MDLGeometryTypeTriangles allocator:a]);
+    describeMesh(@"box quads", [[MDLMesh alloc] initBoxWithExtent:(vector_float3){1, 1, 1} segments:(vector_uint3){1, 2, 1}
+                                                    inwardNormals:NO geometryType:MDLGeometryTypeQuads allocator:a]);
+    describeMesh(@"sphere", [[MDLMesh alloc] initSphereWithExtent:(vector_float3){1, 2, 1} segments:(vector_uint2){8, 6}
+                                                    inwardNormals:NO geometryType:MDLGeometryTypeTriangles allocator:a]);
+    describeMesh(@"hemisphere", [[MDLMesh alloc] initHemisphereWithExtent:(vector_float3){1, 1, 1} segments:(vector_uint2){6, 3}
+                                                            inwardNormals:NO cap:YES geometryType:MDLGeometryTypeTriangles allocator:a]);
+    describeMesh(@"cylinder", [[MDLMesh alloc] initCylinderWithExtent:(vector_float3){1, 2, 1} segments:(vector_uint2){6, 2}
+                                                        inwardNormals:NO topCap:YES bottomCap:YES geometryType:MDLGeometryTypeTriangles allocator:a]);
+    describeMesh(@"open cylinder", [[MDLMesh alloc] initCylinderWithExtent:(vector_float3){1, 1, 1} segments:(vector_uint2){5, 1}
+                                                             inwardNormals:NO topCap:NO bottomCap:NO geometryType:MDLGeometryTypeTriangles allocator:a]);
+    describeMesh(@"capsule", [[MDLMesh alloc] initCapsuleWithExtent:(vector_float3){1, 3, 1} cylinderSegments:(vector_uint2){6, 2}
+                                                  hemisphereSegments:3 inwardNormals:NO geometryType:MDLGeometryTypeTriangles allocator:a]);
+    describeMesh(@"cone", [[MDLMesh alloc] initConeWithExtent:(vector_float3){1, 2, 1} segments:(vector_uint2){6, 2}
+                                                inwardNormals:NO cap:YES geometryType:MDLGeometryTypeTriangles allocator:a]);
+    describeMesh(@"plane", [[MDLMesh alloc] initPlaneWithExtent:(vector_float3){2, 0, 1} segments:(vector_uint2){2, 3}
+                                                  geometryType:MDLGeometryTypeTriangles allocator:a]);
+    describeMesh(@"icosahedron", [[MDLMesh alloc] initIcosahedronWithExtent:(vector_float3){1, 1, 1} inwardNormals:NO
+                                                               geometryType:MDLGeometryTypeTriangles allocator:a]);
+}
+
+static void operations(void) {
+    say(@"== mesh operations");
+    MDLMeshBufferDataAllocator *a = sharedAllocator();
+    MDLMesh *box = [[MDLMesh alloc] initBoxWithExtent:(vector_float3){1, 1, 1} segments:(vector_uint3){1, 1, 1}
+                                        inwardNormals:NO geometryType:MDLGeometryTypeTriangles allocator:a];
+    [box removeAttributeNamed:MDLVertexAttributeNormal];
+    say(@"normal removed: %@", [box vertexAttributeDataForAttributeNamed:MDLVertexAttributeNormal] ? @"still there" : @"gone");
+    [box addNormalsWithAttributeNamed:MDLVertexAttributeNormal creaseThreshold:0];
+    describeAttribute(box, MDLVertexAttributeNormal);
+    [box addNormalsWithAttributeNamed:MDLVertexAttributeNormal creaseThreshold:1];
+    describeAttribute(box, MDLVertexAttributeNormal);
+
+    MDLMesh *plane = [[MDLMesh alloc] initPlaneWithExtent:(vector_float3){1, 0, 1} segments:(vector_uint2){2, 2}
+                                             geometryType:MDLGeometryTypeTriangles allocator:a];
+    [plane addTangentBasisForTextureCoordinateAttributeNamed:MDLVertexAttributeTextureCoordinate
+                                        normalAttributeNamed:MDLVertexAttributeNormal tangentAttributeNamed:MDLVertexAttributeTangent];
+    describeMesh(@"plane with tangents", plane);
+    MDLMesh *plane2 = [[MDLMesh alloc] initPlaneWithExtent:(vector_float3){1, 0, 1} segments:(vector_uint2){1, 1}
+                                              geometryType:MDLGeometryTypeTriangles allocator:a];
+    [plane2 addTangentBasisForTextureCoordinateAttributeNamed:MDLVertexAttributeTextureCoordinate
+                                        tangentAttributeNamed:MDLVertexAttributeTangent bitangentAttributeNamed:MDLVertexAttributeBitangent];
+    describeMesh(@"plane with tangents and bitangents", plane2);
+
+    [plane flipTextureCoordinatesInAttributeNamed:MDLVertexAttributeTextureCoordinate];
+    describeAttribute(plane, MDLVertexAttributeTextureCoordinate);
+
+    MDLMesh *cylinder = [[MDLMesh alloc] initCylinderWithExtent:(vector_float3){1, 1, 1} segments:(vector_uint2){4, 1}
+                                                  inwardNormals:NO topCap:YES bottomCap:NO geometryType:MDLGeometryTypeTriangles allocator:a];
+    [cylinder makeVerticesUniqueAndReturnError:nil];
+    describeMesh(@"unique cylinder", cylinder);
+
+    [box addAttributeWithName:MDLVertexAttributeColor format:MDLVertexFormatFloat4];
+    MDLVertexAttributeData *colors = [box vertexAttributeDataForAttributeNamed:MDLVertexAttributeColor];
+    say(@"added color: format 0x%lx, first %@", (unsigned long)colors.format, v4(component(colors, 0)));
+
+    for (NSUInteger levels = 1; levels <= 2; levels++) {
+        MDLMesh *quads = [[MDLMesh alloc] initBoxWithExtent:(vector_float3){1, 1, 1} segments:(vector_uint3){1, 1, 1}
+                                              inwardNormals:NO geometryType:MDLGeometryTypeQuads allocator:a];
+        MDLMesh *subdivided = [[MDLMesh alloc] initMeshBySubdividingMesh:quads submeshIndex:0 subdivisionLevels:levels allocator:a];
+        describeMesh([NSString stringWithFormat:@"box subdivided %lu", (unsigned long)levels], subdivided);
+    }
+}
+
+static void submeshes(void) {
+    say(@"== submeshes");
+    MDLMeshBufferDataAllocator *a = sharedAllocator();
+    float positions[] = {0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0};
+    uint16_t indices[] = {0, 1, 2, 0, 2, 3};
+    id<MDLMeshBuffer> vertices = [a newBufferWithData:[NSData dataWithBytes:positions length:sizeof positions] type:MDLMeshBufferTypeVertex];
+    id<MDLMeshBuffer> indexBuffer = [a newBufferWithData:[NSData dataWithBytes:indices length:sizeof indices] type:MDLMeshBufferTypeIndex];
+    MDLMaterial *material = [[MDLMaterial alloc] initWithName:@"red" scatteringFunction:[[MDLScatteringFunction alloc] init]];
+    MDLSubmesh *submesh = [[MDLSubmesh alloc] initWithName:@"square" indexBuffer:indexBuffer indexCount:6
+                                                 indexType:MDLIndexBitDepthUInt16 geometryType:MDLGeometryTypeTriangles material:material];
+    MDLVertexDescriptor *descriptor = [[MDLVertexDescriptor alloc] init];
+    descriptor.attributes[0].name = MDLVertexAttributePosition;
+    descriptor.attributes[0].format = MDLVertexFormatFloat3;
+    descriptor.layouts[0].stride = 12;
+    MDLMesh *mesh = [[MDLMesh alloc] initWithVertexBuffer:vertices vertexCount:4 descriptor:descriptor submeshes:@[submesh]];
+    describeMesh(@"square", mesh);
+    id<MDLMeshBuffer> wide = [submesh indexBufferAsIndexType:MDLIndexBitDepthUInt32];
+    const uint32_t *words = (const uint32_t *)[wide map].bytes;
+    say(@"as 32 bits: length %lu, %u %u %u", (unsigned long)wide.length, words[0], words[4], words[5]);
+    MDLSubmesh *copy = [[MDLSubmesh alloc] initWithMDLSubmesh:submesh indexType:MDLIndexBitDepthUInt32 geometryType:MDLGeometryTypeTriangles];
+    describeSubmesh(copy);
+    say(@"topology: %@", submesh.topology ? @"some" : @"none");
+}
+
+// MARK: Materials
+
+static NSString *property(MDLMaterialProperty *p) {
+    if (!p) return @"nil";
+    NSString *value;
+    switch (p.type) {
+    case MDLMaterialPropertyTypeFloat: value = num(p.floatValue); break;
+    case MDLMaterialPropertyTypeFloat2: value = v2(p.float2Value); break;
+    case MDLMaterialPropertyTypeFloat3: value = v3(p.float3Value); break;
+    case MDLMaterialPropertyTypeFloat4: value = v4(p.float4Value); break;
+    case MDLMaterialPropertyTypeString: value = p.stringValue; break;
+    case MDLMaterialPropertyTypeURL: value = p.URLValue.lastPathComponent; break;
+    case MDLMaterialPropertyTypeMatrix44: value = m4(p.matrix4x4); break;
+    default: value = @"-"; break;
+    }
+    return [NSString stringWithFormat:@"%@ semantic %lu type %lu %@", p.name, (unsigned long)p.semantic, (unsigned long)p.type, value];
+}
+
+static void materials(void) {
+    say(@"== materials");
+    MDLPhysicallyPlausibleScatteringFunction *function = [[MDLPhysicallyPlausibleScatteringFunction alloc] init];
+    say(@"version %ld", (long)function.version);
+    for (NSString *selector in @[@"baseColor", @"emission", @"specular", @"materialIndexOfRefraction", @"interfaceIndexOfRefraction",
+                                 @"normal", @"ambientOcclusion", @"ambientOcclusionScale", @"subsurface", @"metallic",
+                                 @"specularAmount", @"specularTint", @"roughness", @"anisotropic", @"anisotropicRotation",
+                                 @"sheen", @"sheenTint", @"clearcoat", @"clearcoatGloss"]) {
+        say(@"  %@: %@", selector, property([function valueForKey:selector]));
+    }
+    MDLMaterial *material = [[MDLMaterial alloc] initWithName:@"paint" scatteringFunction:function];
+    say(@"material %@: %lu properties, face %ld", material.name, (unsigned long)material.count, (long)material.materialFace);
+    say(@"by semantic: %@", property([material propertyWithSemantic:MDLMaterialSemanticRoughness]));
+    say(@"by name: %@", property([material propertyNamed:@"metallic"]));
+    [material setProperty:[[MDLMaterialProperty alloc] initWithName:@"glow" semantic:MDLMaterialSemanticUserDefined
+                                                             float3:(vector_float3){1, 0.5, 0.25}]];
+    [material setProperty:[[MDLMaterialProperty alloc] initWithName:@"roughness" semantic:MDLMaterialSemanticRoughness float:0.75]];
+    say(@"after set: %lu properties, roughness %@, glow %@", (unsigned long)material.count,
+        property([material propertyWithSemantic:MDLMaterialSemanticRoughness]), property(material[@"glow"]));
+    [material removeProperty:[material propertyNamed:@"glow"]];
+    say(@"after remove: %lu properties", (unsigned long)material.count);
+    MDLMaterial *derived = [[MDLMaterial alloc] initWithName:@"derived" scatteringFunction:[[MDLScatteringFunction alloc] init]];
+    derived.baseMaterial = material;
+    say(@"derived: %lu properties, base %@, metallic %@", (unsigned long)derived.count, derived.baseMaterial.name,
+        property([derived propertyNamed:@"metallic"]));
+    [derived removeAllProperties];
+    say(@"derived cleared: %lu, base %lu", (unsigned long)derived.count, (unsigned long)material.count);
+
+    MDLMaterialProperty *p = [[MDLMaterialProperty alloc] initWithName:@"tint" semantic:MDLMaterialSemanticBaseColor float4:(vector_float4){0.2, 0.4, 0.6, 1}];
+    say(@"%@", property(p));
+    p.floatValue = 0.5;
+    say(@"set float: %@", property(p));
+    p.stringValue = @"hello";
+    say(@"set string: %@", property(p));
+    p.URLValue = [NSURL fileURLWithPath:@"/tmp/stone.png"];
+    say(@"set URL: %@", property(p));
+    say(@"%@", property([[MDLMaterialProperty alloc] initWithName:@"m" semantic:MDLMaterialSemanticNone matrix4x4:matrix_identity_float4x4]));
+
+    MDLTextureSampler *sampler = [[MDLTextureSampler alloc] init];
+    say(@"sampler: texture %@, filter %@", sampler.texture ? @"some" : @"none", sampler.hardwareFilter ? @"some" : @"none");
+    MDLTextureFilter *filter = [[MDLTextureFilter alloc] init];
+    say(@"filter: wrap %lu %lu %lu, min %lu mag %lu mip %lu", (unsigned long)filter.sWrapMode, (unsigned long)filter.tWrapMode,
+        (unsigned long)filter.rWrapMode, (unsigned long)filter.minFilter, (unsigned long)filter.magFilter, (unsigned long)filter.mipFilter);
+}
+
+// MARK: Transforms and animated values
+
+static void transforms(void) {
+    say(@"== transforms");
+    MDLTransform *transform = [[MDLTransform alloc] init];
+    say(@"identity: %@", m4(transform.matrix));
+    [transform setTranslation:(vector_float3){1, 2, 3} forTime:0];
+    [transform setTranslation:(vector_float3){3, 2, 1} forTime:2];
+    [transform setRotation:(vector_float3){0, (float)M_PI_2, 0} forTime:0];
+    [transform setScale:(vector_float3){2, 2, 2} forTime:1];
+    NSMutableArray *times = [NSMutableArray array];
+    for (NSNumber *time in transform.keyTimes) [times addObject:num(time.floatValue)];
+    say(@"key times %@, from %@ to %@", [times componentsJoinedByString:@" "], num((float)transform.minimumTime), num((float)transform.maximumTime));
+    say(@"translation at 1: %@", v3([transform translationAtTime:1]));
+    say(@"scale at 0.5: %@", v3([transform scaleAtTime:0.5]));
+    say(@"at 1: %@", m4([transform localTransformAtTime:1]));
+    MDLTransform *fromMatrix = [[MDLTransform alloc] initWithMatrix:[transform localTransformAtTime:0]];
+    say(@"decomposed: translation %@ rotation %@ scale %@", v3(fromMatrix.translation), v3(fromMatrix.rotation), v3(fromMatrix.scale));
+    [fromMatrix setIdentity];
+    say(@"set identity: %@, keys %lu", v3(fromMatrix.translation), (unsigned long)fromMatrix.keyTimes.count);
+
+    say(@"== animated values");
+    MDLAnimatedScalar *scalar = [[MDLAnimatedScalar alloc] init];
+    [scalar setFloat:1 atTime:0];
+    [scalar setFloat:3 atTime:2];
+    [scalar setFloat:-1 atTime:4];
+    say(@"scalar: %lu samples, %@ %@ %@ %@ %@, interpolation %lu", (unsigned long)scalar.timeSampleCount, num([scalar floatAtTime:-1]),
+        num([scalar floatAtTime:1]), num([scalar floatAtTime:3]), num([scalar floatAtTime:5]), num((float)[scalar doubleAtTime:2]),
+        (unsigned long)scalar.interpolation);
+    scalar.interpolation = MDLAnimatedValueInterpolationConstant;
+    say(@"constant: %@ %@", num([scalar floatAtTime:1]), num([scalar floatAtTime:3.5]));
+    MDLAnimatedVector3 *vector = [[MDLAnimatedVector3 alloc] init];
+    [vector setFloat3:(vector_float3){0, 0, 0} atTime:0];
+    [vector setFloat3:(vector_float3){2, 4, 6} atTime:1];
+    say(@"vector3 at 0.25: %@", v3([vector float3AtTime:0.25]));
+    MDLAnimatedQuaternion *quaternion = [[MDLAnimatedQuaternion alloc] init];
+    [quaternion setFloatQuaternion:simd_quaternion(0.0f, (vector_float3){0, 1, 0}) atTime:0];
+    [quaternion setFloatQuaternion:simd_quaternion((float)M_PI_2, (vector_float3){0, 1, 0}) atTime:1];
+    say(@"quaternion at 0.5: %@", v4([quaternion floatQuaternionAtTime:0.5].vector));
+    MDLAnimatedMatrix4x4 *matrix = [[MDLAnimatedMatrix4x4 alloc] init];
+    [matrix setFloat4x4:matrix_identity_float4x4 atTime:0];
+    say(@"matrix: %lu samples, %@", (unsigned long)matrix.timeSampleCount, m4([matrix float4x4AtTime:3]));
+    [scalar clear];
+    say(@"cleared: %lu samples", (unsigned long)scalar.timeSampleCount);
+
+    MDLMatrix4x4Array *array = [[MDLMatrix4x4Array alloc] initWithElementCount:2];
+    matrix_float4x4 values[2] = {matrix_identity_float4x4, matrix_identity_float4x4};
+    values[1].columns[3] = (vector_float4){5, 6, 7, 1};
+    [array setFloat4x4Array:values count:2];
+    matrix_float4x4 read[2];
+    NSUInteger count = [array getFloat4x4Array:read maxCount:2];
+    say(@"matrix array: %lu elements, read %lu, second %@", (unsigned long)array.elementCount, (unsigned long)count, v4(read[1].columns[3]));
+}
+
+// MARK: Objects, cameras and lights
+
+static void objects(void) {
+    say(@"== objects");
+    MDLObject *root = [[MDLObject alloc] init];
+    root.name = @"root";
+    MDLObject *child = [[MDLObject alloc] init];
+    child.name = @"child";
+    [root addChild:child];
+    MDLMesh *leaf = [[MDLMesh alloc] initBoxWithExtent:(vector_float3){1, 1, 1} segments:(vector_uint3){1, 1, 1}
+                                         inwardNormals:NO geometryType:MDLGeometryTypeTriangles allocator:sharedAllocator()];
+    leaf.name = @"leaf";
+    leaf.transform = [[MDLTransform alloc] initWithMatrix:matrix_identity_float4x4];
+    [(MDLTransform *)leaf.transform setTranslation:(vector_float3){2, 0, 0} forTime:0];
+    [child addChild:leaf];
+    say(@"paths: %@ %@ %@", root.path, child.path, leaf.path);
+    say(@"lookup: %@ %@ %@, absolute %@, missing %@", [root objectAtPath:@"child/leaf"].name, [root objectAtPath:@"child"].name,
+        [child objectAtPath:@"leaf"].name, [root objectAtPath:@"/root/child"] ? @"found" : @"nil",
+        [root objectAtPath:@"child/nothing"] ? @"found" : @"nil");
+    MDLAsset *holder = [[MDLAsset alloc] init];
+    [holder addObject:root];
+    say(@"asset lookup: %@ %@ %@", [holder objectAtPath:@"/root/child/leaf"].name, [holder objectAtPath:@"/root"].name,
+        [holder objectAtPath:@"root/child"].name);
+    say(@"parent of leaf: %@, children of root: %lu", leaf.parent.name, (unsigned long)root.children.count);
+    say(@"bounds: root %@, leaf %@", box([root boundingBoxAtTime:0]), box([leaf boundingBoxAtTime:0]));
+    say(@"hidden %d", root.hidden);
+
+    say(@"== cameras");
+    MDLCamera *camera = [[MDLCamera alloc] init];
+    say(@"defaults: near %@ far %@ fov %@ aspect %@ projection %lu", num(camera.nearVisibilityDistance), num(camera.farVisibilityDistance),
+        num(camera.fieldOfView), num(camera.sensorAspect), (unsigned long)camera.projection);
+    say(@"projection: %@", m4(camera.projectionMatrix));
+    camera.fieldOfView = 90;
+    camera.sensorAspect = 2;
+    camera.nearVisibilityDistance = 1;
+    camera.farVisibilityDistance = 11;
+    say(@"set: %@", m4(camera.projectionMatrix));
+
+    say(@"== lights");
+    MDLLight *light = [[MDLLight alloc] init];
+    say(@"light type %lu", (unsigned long)light.lightType);
+    MDLPhysicallyPlausibleLight *plausible = [[MDLPhysicallyPlausibleLight alloc] init];
+    say(@"plausible: type %lu, lumens %@, inner %@ outer %@, attenuation %@..%@", (unsigned long)plausible.lightType,
+        num(plausible.lumens), num(plausible.innerConeAngle), num(plausible.outerConeAngle),
+        num(plausible.attenuationStartDistance), num(plausible.attenuationEndDistance));
+    MDLAreaLight *area = [[MDLAreaLight alloc] init];
+    say(@"area: type %lu, radius %@, aspect %@", (unsigned long)area.lightType, num(area.areaRadius), num(area.aspect));
+}
+
+// MARK: Assets
+
+static NSURL *writeFile(NSString *name, NSString *text) {
+    NSURL *url = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:name];
+    [text writeToURL:url atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    return url;
+}
+
+static void describeObject(MDLObject *object, NSString *indent) {
+    NSString *kind = [object isKindOfClass:MDLMesh.class] ? @"mesh" : [object isKindOfClass:MDLCamera.class] ? @"camera"
+                   : [object isKindOfClass:MDLLight.class] ? @"light" : @"object";
+    say(@"%@%@ %@", indent, kind, object.path);
+    if (object.transform) say(@"%@  transform %@", indent, m4(object.transform.matrix));
+    if ([object isKindOfClass:MDLMesh.class]) describeMesh([indent stringByAppendingString:@"  geometry"], (MDLMesh *)object);
+    for (MDLObject *child in object.children.objects) describeObject(child, [indent stringByAppendingString:@"  "]);
+}
+
+static void load(NSString *label, NSURL *url, BOOL preserveTopology) {
+    NSError *error = nil;
+    MDLAsset *asset = [[MDLAsset alloc] initWithURL:url vertexDescriptor:nil bufferAllocator:sharedAllocator()
+                                   preserveTopology:preserveTopology error:&error];
+    say(@"%@: %lu objects, bounds %@%@", label, (unsigned long)asset.count, box(asset.boundingBox), error ? @", error" : @"");
+    for (NSUInteger index = 0; index < asset.count; index++) describeObject([asset objectAtIndex:index], @"  ");
+}
+
+static void assets(void) {
+    say(@"== assets");
+    for (NSString *extension in @[@"obj", @"ply", @"stl", @"usd", @"usda", @"usdc", @"usdz", @"abc", @"fbx"]) {
+        say(@"%@: import %d export %d", extension, [MDLAsset canImportFileExtension:extension], [MDLAsset canExportFileExtension:extension]);
+    }
+    writeFile(@"sculptor.mtl", @"newmtl clay\nKd 0.8 0.5 0.3\nNs 10\nnewmtl glass\nKd 0.2 0.4 0.9\nd 0.5\n");
+    NSURL *obj = writeFile(@"sculptor.obj",
+        @"mtllib sculptor.mtl\n"
+        @"v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 0 0 1\nv 1 0 1\n"
+        @"vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\n"
+        @"vn 0 0 1\nvn 0 1 0\n"
+        @"g front\nusemtl clay\nf 1/1/1 2/2/1 3/3/1 4/4/1\n"
+        @"g floor\nusemtl glass\nf 1/1/2 2/2/2 6/3/2\nf 1/1/2 6/3/2 5/4/2\n");
+    load(@"obj", obj, NO);
+    load(@"obj with topology", obj, YES);
+    NSURL *ply = writeFile(@"sculptor.ply",
+        @"ply\nformat ascii 1.0\nelement vertex 4\nproperty float x\nproperty float y\nproperty float z\n"
+        @"element face 2\nproperty list uchar int vertex_indices\nend_header\n"
+        @"0 0 0\n2 0 0\n2 2 0\n0 2 0\n3 0 1 2\n3 0 2 3\n");
+    load(@"ply", ply, NO);
+    NSURL *stl = writeFile(@"sculptor.stl",
+        @"solid wedge\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\n"
+        @"facet normal 0 0 1\nouter loop\nvertex 1 0 0\nvertex 1 1 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid wedge\n");
+    load(@"stl", stl, NO);
+    NSURL *usda = writeFile(@"sculptor.usda",
+        @"#usda 1.0\n(\n    defaultPrim = \"World\"\n    upAxis = \"Y\"\n)\n\n"
+        @"def Xform \"World\"\n{\n    double3 xformOp:translate = (1, 2, 3)\n    uniform token[] xformOpOrder = [\"xformOp:translate\"]\n\n"
+        @"    def Mesh \"Tri\"\n    {\n        int[] faceVertexCounts = [3]\n        int[] faceVertexIndices = [0, 1, 2]\n"
+        @"        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]\n    }\n}\n");
+    load(@"usda", usda, NO);
+
+    MDLAsset *asset = [[MDLAsset alloc] initWithBufferAllocator:sharedAllocator()];
+    MDLMesh *mesh = [[MDLMesh alloc] initBoxWithExtent:(vector_float3){1, 1, 1} segments:(vector_uint3){1, 1, 1}
+                                         inwardNormals:NO geometryType:MDLGeometryTypeTriangles allocator:sharedAllocator()];
+    mesh.name = @"cube";
+    [asset addObject:mesh];
+    say(@"made asset: %lu objects, meshes %lu", (unsigned long)asset.count, (unsigned long)[asset childObjectsOfClass:MDLMesh.class].count);
+    NSURL *exported = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:@"sculptor-export.obj"];
+    NSError *error = nil;
+    BOOL saved = [asset exportAssetToURL:exported error:&error];
+    NSString *text = [NSString stringWithContentsOfURL:exported encoding:NSUTF8StringEncoding error:nil];
+    say(@"exported obj: %d, %lu lines", saved, (unsigned long)[text componentsSeparatedByString:@"\n"].count);
+    for (NSString *line in [text componentsSeparatedByString:@"\n"]) {
+        if (line.length && ![line hasPrefix:@"#"]) say(@"  %@", line);
+    }
+    [asset removeObject:mesh];
+    say(@"removed: %lu objects", (unsigned long)asset.count);
+}
+
+int main(void) {
+    @autoreleasepool {
+        vertexDescriptors();
+        buffers();
+        generators();
+        operations();
+        submeshes();
+        materials();
+        transforms();
+        objects();
+        assets();
+        say(@"done");
+    }
+    return 0;
+}
