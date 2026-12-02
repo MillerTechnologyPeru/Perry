@@ -35,6 +35,7 @@ _Alert
 _AppendMenu
 _AppendMenuItemText
 _AppendMenuItemTextWithCFString
+_AutoSleepControl
 _BackColor
 _BeginAppModalStateForWindow
 _BeginUpdate
@@ -87,6 +88,7 @@ _DMGetGDeviceByDisplayID
 _DMGetIndexedDisplayModeFromList
 _DMGetNextScreenDevice
 _DMNewDisplayModeList
+_DateToSeconds
 _DeactivateControl
 _DeactivateTSMDocument
 _DecrementAtomic
@@ -428,6 +430,7 @@ _NoteAlert
 _NumToString
 _OTAtomicAdd16
 _OTAtomicAdd32
+_OTInetGetInterfaceInfo
 _OffsetRect
 _OffsetRgn
 _PBDTGetAPPLSync

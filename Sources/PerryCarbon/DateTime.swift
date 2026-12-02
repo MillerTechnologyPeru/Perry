@@ -22,6 +22,16 @@ public func SecondsToDate(_ seconds: UInt32, _ date: UnsafeMutablePointer<DateTi
     store(MacDate(classicSeconds: seconds).parts, at: date)
 }
 
+/// void DateToSeconds(const DateTimeRec *d, unsigned long *secs): the
+/// inverse of SecondsToDate, ignoring the day of the week.
+@c(_DateToSeconds)
+public func DateToSeconds(_ date: UnsafePointer<DateTimeRec>?, _ seconds: UnsafeMutablePointer<UInt32>?) {
+    guard let date, let seconds else { return }
+    let record = date.pointee
+    seconds.pointee = MacDate(DateParts(year: record.year, month: record.month, day: record.day, hour: record.hour,
+                                        minute: record.minute, second: record.second)).classicSeconds
+}
+
 /// void GetTime(DateTimeRec *d): now, in local time.
 @c(_GetTime)
 public func GetTime(_ date: UnsafeMutablePointer<DateTimeRec>?) {

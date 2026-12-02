@@ -504,7 +504,7 @@ static id choice_button(id title, unsigned long type, bool small) {
 
 /// A pop-up button over a Carbon menu, whose items choose.
 /// A label's size for its text, on one line.
-static NSSize label_size(id field) { return ((NSSize (*)(id, SEL))objc_send)(SEND(field, "cell"), SELECTOR("cellSize")); }
+static NSSize label_size(id field) { return ((NSSize (*)(id, SEL))objc_send_stret)(SEND(field, "cell"), SELECTOR("cellSize")); }
 
 /// Fits a label to its control's bounds as Carbon's static text does: in
 /// bounds of more than a line's height its text wraps, and on one line it
