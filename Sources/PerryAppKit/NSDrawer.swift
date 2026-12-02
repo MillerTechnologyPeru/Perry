@@ -104,7 +104,7 @@ open class NSDrawer: NSResponder {
     private func notify(_ name: String, _ selector: String) {
         let notification = NSNotification.make(name: name, object: self)
         NSNotificationCenter.defaultCenter().post(notification)
-        Send.void(delegateObject, selector, notification.objcObject)
+        if Send.responds(delegateObject, selector) { Send.void(delegateObject, selector, notification.objcObject) }
     }
 
     /// The content view put over the parent's content, at the open edge.
