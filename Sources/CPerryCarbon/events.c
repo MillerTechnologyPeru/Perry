@@ -531,7 +531,7 @@ Boolean carbon_StillDown(void) { return (buttons & 1) != 0; }
 
 /// The mouse, in global coordinates: from the top left of the main screen.
 static Point global_mouse(void) {
-    NSPoint location = ((NSPoint (*)(id, SEL))objc_send)(CLASS("NSEvent"), SELECTOR("mouseLocation"));
+    NSPoint location = ((NSPoint (*)(id, SEL))objc_send_stret)(CLASS("NSEvent"), SELECTOR("mouseLocation"));
     int16_t height = (*carbon_main_device())->gdRect.bottom;
     return (Point){(int16_t)lround(height - location.y), (int16_t)lround(location.x)};
 }
