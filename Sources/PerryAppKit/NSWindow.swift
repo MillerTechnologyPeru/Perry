@@ -121,6 +121,9 @@ open class NSWindow: NSResponder {
     var contentViewControllerObject: NSViewController?
     var frameAutosaveName = ""
     var toolbar: NSToolbar?
+    /// The pill at the title bar's right that shows or hides the toolbar:
+    /// kept, as the window's chrome is drawn by the desktop.
+    var showsToolbarButton = true
     var dumpedViews = false
     /// The background color the root layer has.
     var drawnBackground: NSColor?
@@ -231,6 +234,9 @@ open class NSWindow: NSResponder {
         value?.windowObject = objcObject
         toolbarChanged()
     }
+
+    @ObjCMethod("showsToolbarButton") func windowShowsToolbarButton() -> Bool { showsToolbarButton }
+    @ObjCMethod("setShowsToolbarButton:") func setShowsToolbarButton(_ value: Bool) { showsToolbarButton = value }
 
     @ObjCMethod("toggleToolbarShown:")
     func toggleToolbarShown(_ sender: NSObject?) {
