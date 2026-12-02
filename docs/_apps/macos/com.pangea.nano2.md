@@ -26,6 +26,22 @@ reports:
         caption: The video mode dialog
       - url: https://github.com/user-attachments/assets/78208ba0-bb6c-4b56-becf-cf12c20d8708
         caption: The registration dialog, with its serial number field
+  - pr: 519
+    date: 2026-12-02
+    perry: "4bd2ba74"
+    platform: macos
+    cpu: ppc
+    app_version: "1.1"
+    hardware: Apple iBook G4 (PowerBook6,7)
+    os: Swift Linux
+    resolution: "1024x768"
+    graphics: OpenGL
+    level: 2
+    source: body
+    notes: Version 1.1's PowerPC slice, run from the iBook's Mac OS X partition, finds its keyboard as a HID device and shows its video mode dialog, drawn in full under wlmaker. Choosing Set saves its preferences, then its sound banks read as empty, since Linux's hfsplus doesn't expose resource forks, and it quits after a -39 alert. One run aborted with stack smashing before getting that far.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/d0e7cacb-0fdd-4f59-89f0-59698716f162
+        caption: The video mode dialog on the iBook G4
 ---
 
 Pangea's Carbon game, run as its i386 slice under `perry32`. Getting to its
@@ -41,3 +57,11 @@ need converting. Preferences aren't saved yet (`DirCreate` is missing), so
 both dialogs come back each launch. Starting the game ends with SDL unable to
 make a GLES window surface on X11; sound loading also calls `dtox80`,
 `HNoPurge` and `GetSoundHeaderOffset`, which are missing.
+
+On the iBook G4 the PowerPC slice of version 1.1 ran straight from the Mac
+OS X partition, mounted read-only with Linux's hfsplus. Its HID plug-in's
+UUIDs, made with `CFUUIDGetConstantUUIDWithBytes`' seventeen arguments, needed
+the loader to move the ones past r10, and Carbon's windows needed its
+Objective-C sends to take Linux's arguments (#519). The partition's resource
+forks can't be read through hfsplus, so its sound banks need copying with
+AppleDouble files to get further.
