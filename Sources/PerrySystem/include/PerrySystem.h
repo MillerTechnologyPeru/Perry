@@ -117,6 +117,12 @@ void perry_note_signal_stack(void *low, size_t size);
 // Darwin errno values (sys/errno.h). Values 1-34 match Linux except EAGAIN
 // and EDEADLK.
 int perry_darwin_errno_from_linux(int linux_errno);
+
+// Mach ports and kqueue (mach.c, kqueue.c): EVFILT_MACHPORT's view of a
+// port, and the notice that one has a message.
+int perry_mach_port_pending(uint32_t name);
+int perry_mach_port_take(uint32_t name, void *buffer, uint32_t capacity, uint32_t *size);
+void perry_kqueue_port_changed(uint32_t name, uint32_t set);
 int perry_linux_errno_from_darwin(int darwin_errno);
 
 // Darwin's __error(): the calling thread's Darwin-numbered errno.
