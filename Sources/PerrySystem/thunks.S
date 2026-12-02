@@ -405,6 +405,8 @@ PASSTHROUGH _setuid, setuid
 PASSTHROUGH _setgid, setgid
 PASSTHROUGH _seteuid, seteuid
 PASSTHROUGH _setegid, setegid
+PASSTHROUGH _setreuid, setreuid
+PASSTHROUGH _setregid, setregid
 PASSTHROUGH _setsid, setsid
 PASSTHROUGH _initgroups, initgroups
 PASSTHROUGH _getpriority, getpriority
