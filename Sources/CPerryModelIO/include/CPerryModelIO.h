@@ -14,6 +14,7 @@ typedef double perry_mdl_double2 __attribute__((ext_vector_type(2)));
 typedef unsigned int perry_mdl_uint2 __attribute__((ext_vector_type(2)));
 typedef unsigned int perry_mdl_uint3 __attribute__((ext_vector_type(3)));
 typedef int perry_mdl_int2 __attribute__((ext_vector_type(2)));
+typedef int perry_mdl_int4 __attribute__((ext_vector_type(4)));
 
 typedef struct PerryMDLFloat2 { perry_mdl_float2 v; } PerryMDLFloat2;
 typedef struct PerryMDLFloat3 { perry_mdl_float3 v; } PerryMDLFloat3;
@@ -28,6 +29,8 @@ typedef PerryMDLDouble4 PerryMDLDouble3;
 typedef struct PerryMDLUInt2 { perry_mdl_uint2 v; } PerryMDLUInt2;
 typedef struct PerryMDLUInt3 { perry_mdl_uint3 v; } PerryMDLUInt3;
 typedef struct PerryMDLInt2 { perry_mdl_int2 v; } PerryMDLInt2;
+/// MDLVoxelIndex.
+typedef struct PerryMDLInt4 { perry_mdl_int4 v; } PerryMDLInt4;
 
 /// matrix_float4x4 and matrix_double4x4: four columns.
 typedef struct PerryMDLFloat4x4 { perry_mdl_float4 c0, c1, c2, c3; } PerryMDLFloat4x4;
@@ -39,6 +42,12 @@ typedef struct PerryMDLBoundingBox {
     perry_mdl_float3 maxBounds;
     perry_mdl_float3 minBounds;
 } PerryMDLBoundingBox;
+
+/// MDLVoxelIndexExtent: the least index first.
+typedef struct PerryMDLVoxelIndexExtent {
+    perry_mdl_int4 minimumExtent;
+    perry_mdl_int4 maximumExtent;
+} PerryMDLVoxelIndexExtent;
 
 /// NSFastEnumerationState.
 typedef struct PerryMDLFastEnumerationState {
