@@ -5,6 +5,7 @@
 #include "CPerryFoundation.h"
 
 #include <malloc.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -254,9 +255,26 @@ const struct {
     (const void *)perry_foundation_cf_copy_description, (const void *)perry_foundation_cf_string_compare,
 };
 
-// The default allocators: CoreFoundation's allocator arguments are ignored,
-// so any non-null objects do.
-static long cf_allocator_objects[6][2];
+// The default allocators: CoreFoundation's allocator arguments are ignored
+// here, so any non-null objects do. A program may look inside one, though:
+// Chromium replaces the free function of the system default, malloc and
+// malloc zone allocators at startup (on macOS 12 and before), and finds
+// it where Darwin keeps it, in the malloc_zone_t that follows the object's
+// two header words: { reserved1, reserved2, size, malloc, calloc, valloc,
+// free, realloc }. Each holds the C library's function, which takes the
+// zone as its first argument and ignores it.
+static void *zone_malloc(void *zone, size_t size) { return malloc(size); }
+static void *zone_calloc(void *zone, size_t count, size_t size) { return calloc(count, size); }
+static void *zone_valloc(void *zone, size_t size) { return valloc(size); }
+static void zone_free(void *zone, void *pointer) { free(pointer); }
+static void *zone_realloc(void *zone, void *pointer, size_t size) { return realloc(pointer, size); }
+static size_t zone_size(void *zone, const void *pointer) { return pointer ? malloc_usable_size((void *)pointer) : 0; }
+
+#define CF_ZONE_ALLOCATOR \
+    { 0, 0, 0, 0, (long)zone_size, (long)zone_malloc, (long)zone_calloc, (long)zone_valloc, (long)zone_free, (long)zone_realloc, 0, 0 }
+static long cf_allocator_objects[6][12] = {
+    CF_ZONE_ALLOCATOR, CF_ZONE_ALLOCATOR, CF_ZONE_ALLOCATOR, CF_ZONE_ALLOCATOR, CF_ZONE_ALLOCATOR, CF_ZONE_ALLOCATOR,
+};
 const void *const cf_allocator_default DARWIN_SYMBOL("_kCFAllocatorDefault") = 0;
 const void *const cf_allocator_system_default DARWIN_SYMBOL("_kCFAllocatorSystemDefault") = &cf_allocator_objects[0];
 const void *const cf_allocator_malloc DARWIN_SYMBOL("_kCFAllocatorMalloc") = &cf_allocator_objects[1];
