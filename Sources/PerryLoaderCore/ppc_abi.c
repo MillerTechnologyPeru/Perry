@@ -494,7 +494,11 @@ void *perry_ppc_darwin_entry(void *function, const char *types) {
         perry_warn("cannot move the arguments of %s for Darwin's ppc ABI", types);
         return perry_ppc_thread_stub(function);
     }
-    if (all_words(&plan))
+    // Words in r3-r10 are where both ABIs have them; past r10, Darwin's are
+    // at their place in its parameter area and Linux's from 8(r1), so
+    // they're moved too. A structure result's pointer takes r3 on both.
+    uint32_t registers = is_structure(plan.result.kind) ? 7 : 8;
+    if (all_words(&plan) && plan.count <= registers)
         return perry_ppc_thread_stub(function);
     perry_ppc_plan *kept = malloc(sizeof(plan));
     *kept = plan;
