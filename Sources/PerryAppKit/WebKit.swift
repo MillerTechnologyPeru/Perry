@@ -1304,6 +1304,18 @@ open class WebPreferences: NSObject {
     var fixedFontFamily = "Courier"
     var userStyleSheetEnabled = false
     var userStyleSheetLocation: NSObject?
+    var minimumFontSize = 0
+    var minimumLogicalFontSize = 9
+    var javaScriptCanOpenWindowsAutomatically = false
+    var loadsImagesAutomatically = true
+    var allowsAnimatedImages = true
+    var allowsAnimatedImageLooping = true
+    var sansSerifFontFamily = "Helvetica"
+    var serifFontFamily = "Times"
+    var usesPageCache = true
+    var cacheModel = 0
+    var privateBrowsingEnabled = false
+    var shouldPrintBackgrounds = false
 
     nonisolated(unsafe) static let standard = WebPreferences()
     /// Web views with the same preferences identifier share one.
@@ -1340,26 +1352,38 @@ open class WebPreferences: NSObject {
     @ObjCMethod("setJavaEnabled:") func setJavaEnabled(_ value: Bool) { javaEnabled = value }
     @ObjCMethod("arePlugInsEnabled") func arePlugInsEnabled() -> Bool { plugInsEnabled }
     @ObjCMethod("setPlugInsEnabled:") func setPlugInsEnabled(_ value: Bool) { plugInsEnabled = value }
-    @ObjCMethod("setJavaScriptCanOpenWindowsAutomatically:") func setJavaScriptCanOpenWindowsAutomatically(_ value: Bool) {}
-    @ObjCMethod("setLoadsImagesAutomatically:") func setLoadsImagesAutomatically(_ value: Bool) {}
-    @ObjCMethod("setAllowsAnimatedImages:") func setAllowsAnimatedImages(_ value: Bool) {}
-    @ObjCMethod("setAllowsAnimatedImageLooping:") func setAllowsAnimatedImageLooping(_ value: Bool) {}
+    @ObjCMethod("javaScriptCanOpenWindowsAutomatically") func preferencesJavaScriptCanOpenWindowsAutomatically() -> Bool { javaScriptCanOpenWindowsAutomatically }
+    @ObjCMethod("setJavaScriptCanOpenWindowsAutomatically:") func setJavaScriptCanOpenWindowsAutomatically(_ value: Bool) { javaScriptCanOpenWindowsAutomatically = value }
+    @ObjCMethod("loadsImagesAutomatically") func preferencesLoadsImagesAutomatically() -> Bool { loadsImagesAutomatically }
+    @ObjCMethod("setLoadsImagesAutomatically:") func setLoadsImagesAutomatically(_ value: Bool) { loadsImagesAutomatically = value }
+    @ObjCMethod("allowsAnimatedImages") func preferencesAllowsAnimatedImages() -> Bool { allowsAnimatedImages }
+    @ObjCMethod("setAllowsAnimatedImages:") func setAllowsAnimatedImages(_ value: Bool) { allowsAnimatedImages = value }
+    @ObjCMethod("allowsAnimatedImageLooping") func preferencesAllowsAnimatedImageLooping() -> Bool { allowsAnimatedImageLooping }
+    @ObjCMethod("setAllowsAnimatedImageLooping:") func setAllowsAnimatedImageLooping(_ value: Bool) { allowsAnimatedImageLooping = value }
     @ObjCMethod("standardFontFamily") func preferencesStandardFontFamily() -> String { standardFontFamily }
     @ObjCMethod("setStandardFontFamily:") func setStandardFontFamily(_ value: String?) { standardFontFamily = value ?? "" }
     @ObjCMethod("fixedFontFamily") func preferencesFixedFontFamily() -> String { fixedFontFamily }
     @ObjCMethod("setFixedFontFamily:") func setFixedFontFamily(_ value: String?) { fixedFontFamily = value ?? "" }
-    @ObjCMethod("setSansSerifFontFamily:") func setSansSerifFontFamily(_ value: String?) {}
-    @ObjCMethod("setSerifFontFamily:") func setSerifFontFamily(_ value: String?) {}
-    @ObjCMethod("setUsesPageCache:") func setUsesPageCache(_ value: Bool) {}
-    @ObjCMethod("setCacheModel:") func setCacheModel(_ value: Int) {}
-    @ObjCMethod("setPrivateBrowsingEnabled:") func setPrivateBrowsingEnabled(_ value: Bool) {}
-    @ObjCMethod("setShouldPrintBackgrounds:") func setShouldPrintBackgrounds(_ value: Bool) {}
+    @ObjCMethod("sansSerifFontFamily") func preferencesSansSerifFontFamily() -> String { sansSerifFontFamily }
+    @ObjCMethod("setSansSerifFontFamily:") func setSansSerifFontFamily(_ value: String?) { sansSerifFontFamily = value ?? "" }
+    @ObjCMethod("serifFontFamily") func preferencesSerifFontFamily() -> String { serifFontFamily }
+    @ObjCMethod("setSerifFontFamily:") func setSerifFontFamily(_ value: String?) { serifFontFamily = value ?? "" }
+    @ObjCMethod("usesPageCache") func preferencesUsesPageCache() -> Bool { usesPageCache }
+    @ObjCMethod("setUsesPageCache:") func setUsesPageCache(_ value: Bool) { usesPageCache = value }
+    @ObjCMethod("cacheModel") func preferencesCacheModel() -> Int { cacheModel }
+    @ObjCMethod("setCacheModel:") func setCacheModel(_ value: Int) { cacheModel = value }
+    @ObjCMethod("privateBrowsingEnabled") func preferencesPrivateBrowsingEnabled() -> Bool { privateBrowsingEnabled }
+    @ObjCMethod("setPrivateBrowsingEnabled:") func setPrivateBrowsingEnabled(_ value: Bool) { privateBrowsingEnabled = value }
+    @ObjCMethod("shouldPrintBackgrounds") func preferencesShouldPrintBackgrounds() -> Bool { shouldPrintBackgrounds }
+    @ObjCMethod("setShouldPrintBackgrounds:") func setShouldPrintBackgrounds(_ value: Bool) { shouldPrintBackgrounds = value }
     @ObjCMethod("userStyleSheetEnabled") func isUserStyleSheetEnabled() -> Bool { userStyleSheetEnabled }
     @ObjCMethod("setUserStyleSheetEnabled:") func setUserStyleSheetEnabled(_ value: Bool) { userStyleSheetEnabled = value }
     @ObjCMethod("userStyleSheetLocation") func preferencesUserStyleSheetLocation() -> NSObject? { userStyleSheetLocation }
     @ObjCMethod("setUserStyleSheetLocation:") func setUserStyleSheetLocation(_ value: NSObject?) { userStyleSheetLocation = value }
-    @ObjCMethod("setMinimumFontSize:") func setMinimumFontSize(_ value: Int) {}
-    @ObjCMethod("setMinimumLogicalFontSize:") func setMinimumLogicalFontSize(_ value: Int) {}
+    @ObjCMethod("minimumFontSize") func preferencesMinimumFontSize() -> Int { minimumFontSize }
+    @ObjCMethod("setMinimumFontSize:") func setMinimumFontSize(_ value: Int) { minimumFontSize = value }
+    @ObjCMethod("minimumLogicalFontSize") func preferencesMinimumLogicalFontSize() -> Int { minimumLogicalFontSize }
+    @ObjCMethod("setMinimumLogicalFontSize:") func setMinimumLogicalFontSize(_ value: Int) { minimumLogicalFontSize = value }
 }
 
 /// The DOM's root class. Pages run in another process, so frames have no
