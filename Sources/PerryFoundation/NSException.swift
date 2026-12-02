@@ -3,7 +3,10 @@ import Glibc
 import PerryObjCInterop
 
 // NSException. Raising one goes to libobjc's objc_exception_throw, which
-// unwinds to the program's @catch for it. One nothing catches is reported
+// unwinds to the program's @catch for it, or to its NS_DURING handler:
+// NSHandler2's jmp_buf and its exception, next handler and two more words
+// are what libobjc keeps for an @try, so the two share a chain. One
+// nothing catches is reported
 // as Darwin reports it: Foundation calls the handler the program set with
 // NSSetUncaughtExceptionHandler, and the process ends.
 
@@ -84,12 +87,22 @@ enum Exceptions {
 
     typealias Throw = @convention(c) (id?) -> Void
     nonisolated(unsafe) static var throwException: Throw?
+    /// objc_exception_try_enter and objc_exception_try_exit.
+    typealias Try = @convention(c) (UnsafeMutableRawPointer?) -> Void
+    nonisolated(unsafe) static var tryEnter: Try?
+    nonisolated(unsafe) static var tryExit: Try?
+    /// objc_exception_extract: what a handler caught.
+    typealias Extract = @convention(c) (UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
+    nonisolated(unsafe) static var extract: Extract?
 
     /// Binds objc_exception_throw and installs the report with libobjc,
     /// through `lookup`.
     static func load(_ lookup: (String) -> UnsafeMutableRawPointer?) {
         typealias SetHandler = @convention(c) (Handler?) -> Handler?
         throwException = lookup("_objc_exception_throw").map { unsafeBitCast($0, to: Throw.self) }
+        tryEnter = lookup("_objc_exception_try_enter").map { unsafeBitCast($0, to: Try.self) }
+        tryExit = lookup("_objc_exception_try_exit").map { unsafeBitCast($0, to: Try.self) }
+        extract = lookup("_objc_exception_extract").map { unsafeBitCast($0, to: Extract.self) }
         guard let set = lookup("_objc_setUncaughtExceptionHandler") else { return }
         _ = unsafeBitCast(set, to: SetHandler.self)(uncaught)
     }
@@ -117,6 +130,19 @@ public func NSSetUncaughtExceptionHandler(_ handler: (@convention(c) (UnsafeMuta
 
 @c(_NSGetUncaughtExceptionHandler)
 public func NSGetUncaughtExceptionHandler() -> (@convention(c) (UnsafeMutableRawPointer?) -> Void)? { Exceptions.handler }
+
+/// NS_DURING's NSHandler2 joins the thread's handlers, and NS_HANDLER and
+/// NS_VALUERETURN take it off: a raise inside longjmps to it, with the
+/// exception in its _exception.
+@c(__NSAddHandler2)
+public func NSAddHandler2(_ handler: UnsafeMutableRawPointer?) { Exceptions.tryEnter?(handler) }
+
+@c(__NSRemoveHandler2)
+public func NSRemoveHandler2(_ handler: UnsafeMutableRawPointer?) { Exceptions.tryExit?(handler) }
+
+/// NS_HANDLER's localException: what the handler caught.
+@c(__NSExceptionObjectFromHandler2)
+public func NSExceptionObjectFromHandler2(_ handler: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? { Exceptions.extract?(handler) }
 
 /// +raise:format:, with the format's arguments as a Darwin va_list.
 @c
