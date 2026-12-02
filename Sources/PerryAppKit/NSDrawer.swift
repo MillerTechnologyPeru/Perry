@@ -131,17 +131,17 @@ open class NSDrawer: NSResponder {
         let along = max(0, (openEdge == 0 || openEdge == 2 ? bounds.height : bounds.width) - leadingOffset - trailingOffset)
         switch openEdge {
         case 0:
-            view.frame = CGRect(x: bounds.minX, y: bounds.minY + trailingOffset, width: min(width, bounds.width), height: along)
+            view.setFrame(CGRect(x: bounds.minX, y: bounds.minY + trailingOffset, width: min(width, bounds.width), height: along))
             view.autoresizingMask = 16 | 4
         case 1:
-            view.frame = CGRect(x: bounds.minX + leadingOffset, y: bounds.minY, width: along, height: min(height, bounds.height))
+            view.setFrame(CGRect(x: bounds.minX + leadingOffset, y: bounds.minY, width: along, height: min(height, bounds.height)))
             view.autoresizingMask = 2 | 32
         case 3:
-            view.frame = CGRect(x: bounds.minX + leadingOffset, y: bounds.maxY - min(height, bounds.height), width: along, height: min(height, bounds.height))
+            view.setFrame(CGRect(x: bounds.minX + leadingOffset, y: bounds.maxY - min(height, bounds.height), width: along, height: min(height, bounds.height)))
             view.autoresizingMask = 2 | 8
         default:
             let strip = min(width, bounds.width)
-            view.frame = CGRect(x: bounds.maxX - strip, y: bounds.minY + trailingOffset, width: strip, height: along)
+            view.setFrame(CGRect(x: bounds.maxX - strip, y: bounds.minY + trailingOffset, width: strip, height: along))
             view.autoresizingMask = 16 | 1
         }
     }

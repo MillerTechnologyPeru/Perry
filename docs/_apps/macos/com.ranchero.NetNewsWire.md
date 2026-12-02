@@ -35,6 +35,21 @@ reports:
     screenshots:
       - url: https://github.com/user-attachments/assets/3ad75c83-7623-4315-a502-efd43f0a5d51
         caption: The main window, with the subscriptions list and its unread counts
+  - pr: 522
+    date: 2026-12-02
+    perry: "acb5038a"
+    platform: macos
+    cpu: i386
+    app_version: "3.1.7"
+    hardware: HP Notebook
+    os: Debian 13
+    resolution: "781x658"
+    level: 3
+    source: body
+    notes: Launches and keeps running, downloading its feeds with their unread counts. Show Sites Drawer opens the sites list along the right edge of the window, with its Description box and the Open in Browser and Subscribe buttons. The article pane is blank, and the Headlines table's header reads 0 news items.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/24eea324-080a-495b-9fd7-8fad89dbe3e8
+        caption: The Sites Drawer open on the right of the main window
 ---
 
 The i386 Cocoa NetNewsWire 3, run under `perry32` in the `perry-dev`
@@ -48,5 +63,6 @@ default type.
 
 Feeds download over CFNetwork's HTTP read streams, which send their
 requests, follow redirects and deliver a body of any size, and the
-subscriptions list shows their unread counts. Articles stay blank in a
-container without WPE WebKit.
+subscriptions list shows their unread counts. The Sites Drawer opens over the window's edge, as Perry's windows have
+no attached windows. Articles stay blank in a container without WPE
+WebKit.
