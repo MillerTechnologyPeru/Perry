@@ -405,6 +405,28 @@ public func IORegistryEntryGetName(_ entry: Handle, _ name: UnsafeMutablePointer
     return IOReturn.success
 }
 
+/// kern_return_t IORegistryEntryGetPath(io_registry_entry_t, const io_name_t
+/// plane, io_string_t path): the plane's name, a colon, and the names of the
+/// entries from below the root down to this one, joined by slashes. The root
+/// is the plane and a slash.
+@c(_IORegistryEntryGetPath)
+public func IORegistryEntryGetPath(_ entry: Handle, _ plane: UnsafePointer<CChar>?, _ path: UnsafeMutablePointer<CChar>?) -> Int32 {
+    guard let path, Registry.entry(entry) != nil else { return IOReturn.badArgument }
+    var names: [String] = []
+    var next: Handle? = entry
+    var seen: Set<Handle> = []
+    while let handle = next, seen.insert(handle).inserted, let found = Registry.entry(handle) {
+        if found.parent != nil { names.append(found.name) }
+        next = found.parent
+    }
+    let planeName = plane.map { String(cString: $0) } ?? "IOService"
+    let full = planeName + ":/" + names.reversed().joined(separator: "/")
+    // io_string_t holds 512 bytes, the NUL among them.
+    _ = full.withCString { strncpy(path, $0, 511) }
+    path[511] = 0
+    return IOReturn.success
+}
+
 @c(_IORegistryEntryGetRegistryEntryID)
 public func IORegistryEntryGetRegistryEntryID(_ entry: Handle, _ id: UnsafeMutablePointer<UInt64>?) -> Int32 {
     guard Registry.entry(entry) != nil else { return IOReturn.badArgument }
