@@ -200,6 +200,16 @@ extension PerryMDLInt2: ObjCStructure {
     public static var objCTypeEncoding: String { "<2i>" }
 }
 
+extension PerryMDLInt4: ObjCStructure {
+    public typealias ObjCType = PerryMDLInt4
+    public static var objCTypeEncoding: String { "<4i>" }
+}
+
+extension PerryMDLVoxelIndexExtent: ObjCStructure {
+    public typealias ObjCType = PerryMDLVoxelIndexExtent
+    public static var objCTypeEncoding: String { "{?=<4i><4i>}" }
+}
+
 extension PerryMDLFloat4x4: ObjCStructure {
     public typealias ObjCType = PerryMDLFloat4x4
     public static var objCTypeEncoding: String { "{?=[4<4f>]}" }

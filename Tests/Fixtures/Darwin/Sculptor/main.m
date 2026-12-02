@@ -988,6 +988,213 @@ static void skeletons(void) {
     }
 }
 
+// MARK: Voxels, light probes and photometric lights
+
+static NSString *voxel(MDLVoxelIndex i) { return [NSString stringWithFormat:@"(%d %d %d %d)", i.x, i.y, i.z, i.w]; }
+
+static NSString *aabb(MDLAxisAlignedBoundingBox b) { return [NSString stringWithFormat:@"%@..%@", v3(b.minBounds), v3(b.maxBounds)]; }
+
+static int compareVoxels(const void *a, const void *b) {
+    const MDLVoxelIndex *x = a, *y = b;
+    for (int i = 2; i >= 0; i--) if (x[0][i] != y[0][i]) return x[0][i] < y[0][i] ? -1 : 1;
+    return x->w < y->w ? -1 : x->w > y->w;
+}
+
+/// Model I/O's indices in an order of its own, here by z, then y, then x, then shell.
+static NSData *sortedVoxels(NSData *data) {
+    NSMutableData *sorted = [data mutableCopy];
+    qsort(sorted.mutableBytes, sorted.length / sizeof(MDLVoxelIndex), sizeof(MDLVoxelIndex), compareVoxels);
+    return sorted;
+}
+
+static NSString *voxelList(NSData *data) {
+    if (!data) return @"nil";
+    data = sortedVoxels(data);
+    const MDLVoxelIndex *indices = data.bytes;
+    NSUInteger count = data.length / sizeof(MDLVoxelIndex);
+    long sum = 0;
+    for (NSUInteger i = 0; i < count; i++) sum = (sum * 31 + indices[i].x * 7 + indices[i].y * 11 + indices[i].z * 13 + indices[i].w * 17) % 1000003;
+    return [NSString stringWithFormat:@"%lu voxels, first %@, hash %ld", (unsigned long)count, count ? voxel(indices[0]) : @"-", sum];
+}
+
+static NSString *describeVoxels(MDLVoxelArray *voxels) {
+    MDLVoxelIndexExtent extent = voxels.voxelIndexExtent;
+    return [NSString stringWithFormat:@"count %lu, extent %@..%@, box %@, signed %d", (unsigned long)voxels.count,
+            voxel(extent.minimumExtent), voxel(extent.maximumExtent), aabb(voxels.boundingBox), voxels.isValidSignedShellField];
+}
+
+static NSString *describeVoxelMesh(MDLMesh *mesh) {
+    if (!mesh) return @"nil";
+    NSMutableArray *names = [NSMutableArray array];
+    for (MDLVertexAttribute *attribute in mesh.vertexDescriptor.attributes) {
+        if (attribute.format != MDLVertexFormatInvalid) {
+            [names addObject:[NSString stringWithFormat:@"%@ %lx %lu %lu", attribute.name, (unsigned long)attribute.format,
+                              (unsigned long)attribute.offset, (unsigned long)attribute.bufferIndex]];
+        }
+    }
+    MDLSubmesh *submesh = mesh.submeshes.firstObject;
+    return [NSString stringWithFormat:@"attributes %@; submesh %lu bits %lu geometry %ld, material %@", [names componentsJoinedByString:@", "],
+            (unsigned long)mesh.submeshes.count, (unsigned long)submesh.indexType, (long)submesh.geometryType, submesh.material.name];
+}
+
+static void voxels(void) {
+    say(@"== voxels");
+    MDLMesh *cube = [MDLMesh newBoxWithDimensions:(vector_float3){1, 1, 1} segments:(vector_uint3){1, 1, 1}
+                                     geometryType:MDLGeometryTypeTriangles inwardNormals:NO allocator:sharedAllocator()];
+    MDLAsset *asset = [[MDLAsset alloc] initWithBufferAllocator:sharedAllocator()];
+    [asset addObject:cube];
+    MDLVoxelArray *voxels = [[MDLVoxelArray alloc] initWithAsset:asset divisions:4 patchRadius:0];
+    say(@"box4: %@", describeVoxels(voxels));
+    say(@"  indices %@", voxelList(voxels.voxelIndices));
+    MDLVoxelIndexExtent corner = {{0, 0, 0, 0}, {1, 1, 1, 0}};
+    say(@"  within %@", voxelList([voxels voxelsWithinExtent:corner]));
+    MDLVoxelIndex first = ((const MDLVoxelIndex *)sortedVoxels(voxels.voxelIndices).bytes)[0];
+    say(@"  first at %@, box %@", v3([voxels spatialLocationOfIndex:first]), aabb([voxels voxelBoundingBoxAtIndex:first]));
+    say(@"  index of (0.1, 0.2, 0.3) %@, of (-0.5, -0.5, -0.5) %@", voxel([voxels indexOfSpatialLocation:(vector_float3){0.1, 0.2, 0.3}]),
+        voxel([voxels indexOfSpatialLocation:(vector_float3){-0.5, -0.5, -0.5}]));
+    say(@"  exists first %d, shell 3 %d, any shell %d, inside %d, any x %d", [voxels voxelExistsAtIndex:first allowAnyX:NO allowAnyY:NO allowAnyZ:NO allowAnyShell:NO],
+        [voxels voxelExistsAtIndex:(MDLVoxelIndex){first.x, first.y, first.z, 3} allowAnyX:NO allowAnyY:NO allowAnyZ:NO allowAnyShell:NO],
+        [voxels voxelExistsAtIndex:(MDLVoxelIndex){first.x, first.y, first.z, 3} allowAnyX:NO allowAnyY:NO allowAnyZ:NO allowAnyShell:YES],
+        [voxels voxelExistsAtIndex:(MDLVoxelIndex){0, 0, 0, 0} allowAnyX:NO allowAnyY:NO allowAnyZ:NO allowAnyShell:NO],
+        [voxels voxelExistsAtIndex:(MDLVoxelIndex){99, first.y, first.z, 0} allowAnyX:YES allowAnyY:NO allowAnyZ:NO allowAnyShell:NO]);
+    MDLMesh *surface = [voxels meshUsingAllocator:sharedAllocator()];
+    say(@"  mesh: vertices %lu, indices %lu, box %@", (unsigned long)surface.vertexCount, (unsigned long)surface.submeshes.firstObject.indexCount,
+        aabb(surface.boundingBox));
+    say(@"    %@", describeVoxelMesh(surface));
+    say(@"  coarse: %@", describeVoxelMesh([voxels coarseMesh]));
+    say(@"  thickness %@ %@", num(voxels.shellFieldInteriorThickness), num(voxels.shellFieldExteriorThickness));
+
+    MDLVoxelIndex picked[3] = {{0, 0, 0, 0}, {1, 0, 0, 0}, {2, 3, 1, 0}};
+    MDLVoxelArray *data = [[MDLVoxelArray alloc] initWithData:[NSData dataWithBytes:picked length:sizeof(picked)]
+                                                 boundingBox:(MDLAxisAlignedBoundingBox){.maxBounds = {1, 1, 1}, .minBounds = {0, 0, 0}} voxelExtent:0.5];
+    say(@"data: %@", describeVoxels(data));
+    say(@"  at %@, index %@", v3([data spatialLocationOfIndex:picked[2]]), voxel([data indexOfSpatialLocation:(vector_float3){0.6, 0.1, 0.1}]));
+    [data setVoxelAtIndex:(MDLVoxelIndex){5, 5, 5, 0}];
+    [data setVoxelAtIndex:(MDLVoxelIndex){0, 0, 0, 2}];
+    say(@"  set: %@, indices %@", describeVoxels(data), voxelList(data.voxelIndices));
+
+    MDLVoxelArray *other = [[MDLVoxelArray alloc] initWithData:[NSData dataWithBytes:picked length:sizeof(MDLVoxelIndex) * 2]
+                                                  boundingBox:(MDLAxisAlignedBoundingBox){.maxBounds = {1, 1, 1}, .minBounds = {0, 0, 0}} voxelExtent:0.5];
+    [other setVoxelAtIndex:(MDLVoxelIndex){7, 7, 7, 0}];
+    MDLVoxelArray *joined = [[MDLVoxelArray alloc] initWithData:data.voxelIndices boundingBox:(MDLAxisAlignedBoundingBox){.maxBounds = {1, 1, 1}, .minBounds = {0, 0, 0}} voxelExtent:0.5];
+    [joined unionWithVoxels:other];
+    say(@"union: %@", voxelList(joined.voxelIndices));
+    [joined intersectWithVoxels:data];
+    say(@"intersect: %@", voxelList(joined.voxelIndices));
+    [joined differenceWithVoxels:other];
+    say(@"difference: %@", voxelList(joined.voxelIndices));
+
+    MDLVoxelArray *added = [[MDLVoxelArray alloc] initWithData:[NSData data] boundingBox:(MDLAxisAlignedBoundingBox){.maxBounds = {1, 1, 1}, .minBounds = {0, 0, 0}} voxelExtent:1];
+    say(@"empty: %@", describeVoxels(added));
+    [added setVoxelsForMesh:cube divisions:4 patchRadius:0];
+    say(@"by mesh: %@", describeVoxels(added));
+    [voxels convertToSignedShellField];
+    // Model I/O also adds a shell inside and out of an array without shells, which SceneModel doesn't.
+    say(@"converted: signed %d", voxels.isValidSignedShellField);
+}
+
+@interface SculptorIrradianceSource : NSObject <MDLLightProbeIrradianceDataSource>
+@end
+
+@implementation SculptorIrradianceSource
+@synthesize boundingBox;
+- (instancetype)init {
+    if ((self = [super init])) boundingBox = (MDLAxisAlignedBoundingBox){.maxBounds = {1, 1, 0.5}, .minBounds = {-1, 0, 0}};
+    return self;
+}
+- (NSUInteger)sphericalHarmonicsLevel { return 2; }
+- (NSData *)sphericalHarmonicsCoefficientsAtPosition:(vector_float3)position {
+    float values[27] = {position.x};
+    return [NSData dataWithBytes:values length:sizeof(values)];
+}
+@end
+
+static MDLTexture *cubeMap(int side, void (^texel)(int face, int x, int y, uint8_t *rgba)) {
+    NSMutableData *data = [NSMutableData dataWithLength:side * side * 6 * 4];
+    uint8_t *bytes = data.mutableBytes;
+    for (int face = 0; face < 6; face++) for (int y = 0; y < side; y++) for (int x = 0; x < side; x++) {
+        texel(face, x, y, bytes + ((face * side + y) * side + x) * 4);
+    }
+    return [[MDLTexture alloc] initWithData:data topLeftOrigin:YES name:@"cube" dimensions:(vector_int2){side, side * 6} rowStride:side * 4
+                               channelCount:4 channelEncoding:MDLTextureChannelEncodingUInt8 isCube:YES];
+}
+
+static NSString *coefficients(NSData *data) {
+    if (!data) return @"nil";
+    const float *values = data.bytes;
+    NSMutableArray *parts = [NSMutableArray array];
+    for (NSUInteger i = 0; i < data.length / sizeof(float); i++) [parts addObject:total(values[i])];
+    return [NSString stringWithFormat:@"%lu: %@", (unsigned long)parts.count, [parts componentsJoinedByString:@" "]];
+}
+
+static void probes(void) {
+    say(@"== light probes");
+    MDLLightProbe *bare = [[MDLLightProbe alloc] initWithReflectiveTexture:nil irradianceTexture:nil];
+    say(@"bare: type %lu, level %lu, coefficients %@", (unsigned long)bare.lightType, (unsigned long)bare.sphericalHarmonicsLevel,
+        coefficients(bare.sphericalHarmonicsCoefficients));
+    [bare generateSphericalHarmonicsFromIrradiance:2];
+    say(@"  generated: level %lu, coefficients %@", (unsigned long)bare.sphericalHarmonicsLevel, coefficients(bare.sphericalHarmonicsCoefficients));
+    MDLTexture *constant = cubeMap(8, ^(int face, int x, int y, uint8_t *rgba) { rgba[0] = 255; rgba[1] = 128; rgba[2] = 64; rgba[3] = 255; });
+    for (NSUInteger level = 0; level <= 3; level++) {
+        MDLLightProbe *probe = [[MDLLightProbe alloc] initWithReflectiveTexture:nil irradianceTexture:constant];
+        [probe generateSphericalHarmonicsFromIrradiance:level];
+        say(@"constant %lu: level %lu, %@, same texture %d", (unsigned long)level, (unsigned long)probe.sphericalHarmonicsLevel,
+            coefficients(probe.sphericalHarmonicsCoefficients), probe.irradianceTexture == constant);
+    }
+    MDLLightProbe *lit = [[MDLLightProbe alloc] initWithReflectiveTexture:nil irradianceTexture:cubeMap(8, ^(int face, int x, int y, uint8_t *rgba) {
+        uint8_t value = face == 2 ? 255 : 0;
+        rgba[0] = value; rgba[1] = value; rgba[2] = value; rgba[3] = 255;
+    })];
+    [lit generateSphericalHarmonicsFromIrradiance:1];
+    say(@"top lit: %@", coefficients(lit.sphericalHarmonicsCoefficients));
+
+    MDLLightProbe *made = [MDLLightProbe lightProbeWithTextureSize:8 forLocation:[[MDLTransform alloc] init] lightsToConsider:@[]
+                                                objectsToConsider:@[] reflectiveCubemap:constant irradianceCubemap:nil];
+    const float *madeValues = made.sphericalHarmonicsCoefficients.bytes;
+    say(@"made: %@, type %lu, level %lu, %lu coefficients, red %.2f, same reflective %d", NSStringFromClass(made.class),
+        (unsigned long)made.lightType, (unsigned long)made.sphericalHarmonicsLevel,
+        (unsigned long)(made.sphericalHarmonicsCoefficients.length / sizeof(float)), madeValues ? madeValues[0] : 0.0f,
+        made.reflectiveTexture == constant);
+    say(@"  reflective %@", describeTexture(made.reflectiveTexture));
+    say(@"  irradiance %@", describeTexture(made.irradianceTexture));
+
+    NSArray<MDLLightProbe *> *placed = [MDLAsset placeLightProbesWithDensity:1 heuristic:MDLProbePlacementUniformGrid
+                                                  usingIrradianceDataSource:[[SculptorIrradianceSource alloc] init]];
+    NSMutableArray *positions = [NSMutableArray array];
+    for (MDLLightProbe *probe in placed) {
+        [positions addObject:v3(((MDLTransform *)probe.transform).translation)];
+    }
+    say(@"placed %lu: %@, level %lu", (unsigned long)placed.count, [positions componentsJoinedByString:@" "],
+        (unsigned long)placed.firstObject.sphericalHarmonicsLevel);
+
+    say(@"== photometric lights");
+    NSURL *ies = writeFile(@"sculptor-spot.ies", @"IESNA:LM-63-2002\n[TEST] sculptor\n[MANUFAC] none\nTILT=NONE\n1 1000 1 7 3 1 1 0 0 0\n1 1 50\n"
+                                                 @"0 10 20 30 40 60 90\n0 90 180\n1000 900 600 100 0 0 0\n1000 950 700 300 50 0 0\n"
+                                                 @"1000 900 600 100 0 0 0\n");
+    MDLPhotometricLight *spot = [[MDLPhotometricLight alloc] initWithIESProfile:ies];
+    say(@"spot: %@ type %lu, lumens %.0f, cone %@ %@, attenuation %@ %@", NSStringFromClass(spot.class), (unsigned long)spot.lightType,
+        spot.lumens, num(spot.innerConeAngle), num(spot.outerConeAngle), num(spot.attenuationStartDistance), num(spot.attenuationEndDistance));
+    // SceneModel's default 6500 K color is within a hundredth of Model I/O's; a color of its own is the same.
+    CGColorRef warm = CGColorCreateSRGB(1, 0.5, 0.25, 1);
+    spot.color = warm;
+    CGColorRelease(warm);
+    const CGFloat *set = CGColorGetComponents(spot.color);
+    say(@"  color %zu components %.2f %.2f %.2f %.2f", CGColorGetNumberOfComponents(spot.color), set[0], set[1], set[2], set[3]);
+    for (int i = 0; i < 3; i++) {
+        vector_float3 point = (vector_float3[]){{0, 0, -3}, {1, 0, -3}, {0, 0, 3}}[i];
+        CGColorRef irradiance = [spot irradianceAtPoint:point];
+        const CGFloat *c = CGColorGetComponents(irradiance);
+        say(@"  irradiance at %@: %zu components %.2f %.2f %.2f %.2f", v3(point), CGColorGetNumberOfComponents(irradiance), c[0], c[1], c[2], c[3]);
+    }
+    say(@"  cube map before %@", spot.lightCubeMap ? @"some" : @"none");
+    [spot generateCubemapFromLight:8];
+    say(@"  cube map %@", describeTexture(spot.lightCubeMap));
+    [spot generateSphericalHarmonicsFromLight:2];
+    say(@"  harmonics level %lu, %@", (unsigned long)spot.sphericalHarmonicsLevel, coefficients(spot.sphericalHarmonicsCoefficients));
+    say(@"  texture %@", describeTexture([spot generateTexture:16]));
+    say(@"missing: %@", [[MDLPhotometricLight alloc] initWithIESProfile:[NSURL fileURLWithPath:@"/nonexistent/missing.ies"]] ? @"some" : @"nil");
+}
+
 int main(void) {
     @autoreleasepool {
         vertexDescriptors();
@@ -1001,6 +1208,8 @@ int main(void) {
         textures();
         resolvers();
         skeletons();
+        voxels();
+        probes();
         objects();
         assets();
         say(@"done");
