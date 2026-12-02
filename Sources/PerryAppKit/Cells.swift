@@ -904,9 +904,7 @@ open class NSButtonCell: NSActionCell {
             buttonType = 6
         }
         if let color = decoded.object("NSBezelColor")?.as(NSColor.self) { bezelColor = color }
-        // A button of an image alone is an image cell, which a subclass that
-        // draws it (NetNewsWire 3's gray buttons) asks -type of.
-        type = image != nil && imagePosition == 1 ? 2 : 1
+        type = 1
         if decoded.has("NSButtonFlags") { archivedButtonFlags = (decoded.integer("NSButtonFlags"), decoded.integer("NSButtonFlags2")) }
         if decoded.has("NSPeriodicDelay") { archivedPeriodic = (decoded.integer("NSPeriodicDelay"), decoded.integer("NSPeriodicInterval")) }
         archivedNormalImage = normal
