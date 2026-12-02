@@ -880,18 +880,13 @@ open class NSTableView: NSControl {
     override func draw(_ rect: CGRect) {
         guard let context = NSGraphicsContext.currentCG else { return }
         Send.void(objcObject, "drawBackgroundInClipRect:", rect: rect)
-        // Cell-based rows: selection, then each column's cell.
+        // Cell-based rows: the selection, which a subclass draws its own way
+        // by overriding -highlightSelectionInClipRect:, then each column's cell.
         if !isViewBased, rowCount > 0 {
+            Send.void(objcObject, "highlightSelectionInClipRect:", rect: rect)
             let range = rows(in: rect)
             let rects = columnRects()
             for row in Int(range.location)..<Int(range.location + range.length) {
-                if selection.contains(row), selectionHighlightStyle != -1 {
-                    CG.saveGState(context)
-                    CG.setFillColorWithColor(context, (drawsEmphasized ? NSColor.selectedContentBackgroundColor()
-                        : NSColor.unemphasizedSelectedContentBackgroundColor()).cgColorRef)
-                    CG.fillRect(context, self.rect(ofRow: row))
-                    CG.restoreGState(context)
-                }
                 for (index, entry) in rects.enumerated() {
                     guard let cell = entry.column.cell(forRow: row) else { continue }
                     // Through -setObjectValue:, which a button cell takes as
@@ -952,7 +947,19 @@ open class NSTableView: NSControl {
         CG.restoreGState(context)
     }
 
-    @ObjCMethod("highlightSelectionInClipRect:") func highlightSelection(inClipRect rect: CGRect) {}
+    /// The selected cell-based rows' fill; view-based rows draw their own.
+    @ObjCMethod("highlightSelectionInClipRect:")
+    func highlightSelection(inClipRect rect: CGRect) {
+        guard !isViewBased, selectionHighlightStyle != -1, rowCount > 0, let context = NSGraphicsContext.currentCG else { return }
+        let range = rows(in: rect)
+        for row in Int(range.location)..<Int(range.location + range.length) where selection.contains(row) {
+            CG.saveGState(context)
+            CG.setFillColorWithColor(context, (drawsEmphasized ? NSColor.selectedContentBackgroundColor()
+                : NSColor.unemphasizedSelectedContentBackgroundColor()).cgColorRef)
+            CG.fillRect(context, self.rect(ofRow: row))
+            CG.restoreGState(context)
+        }
+    }
     @ObjCMethod("drawRow:clipRect:") func drawRow(_ row: Int, clipRect: CGRect) {}
 
     @ObjCMethod("viewDidMoveToWindow")
