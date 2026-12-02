@@ -307,6 +307,8 @@ final class EngineScene {
         object.name = peer.nameValue
         object.isHidden = peer.isHidden
         object.transform = peer.transform().map(engineTransform(of:))
+        object.animationBind = peer.component(named: "MDLComponent")
+            .flatMap { (ObjCPeers.peer(of: $0.objcObject) as? MDLAnimationBindComponent)?.engine }
         object.children = ModelObjectContainer()
         for child in peer.childObjects {
             guard let node = ObjCPeers.peer(of: child.objcObject) as? MDLObject else { continue }
