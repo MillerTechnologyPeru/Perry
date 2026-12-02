@@ -205,20 +205,11 @@ extension MDLObject {
         }
         peer.nameValue = object.name
         peer.isHidden = object.isHidden
-        if let transform = object.transform as? ModelTransform {
-            peer.setTransform(MDLTransform(transform))
-        } else if let component = object.transform {
-            // Perry has no MDLTransformStack yet: another component (a USD transform stack) becomes a transform
-            // keyed at its key times, which keeps its matrices and the object's bounds.
-            let transform = ModelTransform()
-            let times = component.keyTimes.filter { $0.isFinite && $0 != ModelTransform.staticTime }
-            if times.isEmpty {
-                transform.setLocalTransform(component.matrix)
-            } else {
-                for time in times { transform.setLocalTransform(component.localTransform(at: time), at: time) }
-            }
-            transform.resetsTransform = component.resetsTransform
-            peer.setTransform(MDLTransform(transform))
+        switch object.transform {
+        case let transform as ModelTransform: peer.setTransform(MDLTransform(transform))
+        case let stack as ModelTransformStack: peer.setTransform(MDLTransformStack(stack))
+        case let peerTransform as PeerTransform: peer.setTransform(peerTransform.object)
+        default: break
         }
         for child in object.childList { peer.addChild(adopting(child)) }
         return peer

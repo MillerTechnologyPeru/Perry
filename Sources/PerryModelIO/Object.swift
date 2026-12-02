@@ -306,9 +306,7 @@ final class EngineScene {
         peers[ObjectIdentifier(object)] = peer
         object.name = peer.nameValue
         object.isHidden = peer.isHidden
-        object.transform = peer.transform().map { transform -> any ModelTransformComponent in
-            (ObjCPeers.peer(of: transform.objcObject) as? MDLTransform)?.engine ?? PeerTransform(transform)
-        }
+        object.transform = peer.transform().map(engineTransform(of:))
         object.children = ModelObjectContainer()
         for child in peer.childObjects {
             guard let node = ObjCPeers.peer(of: child.objcObject) as? MDLObject else { continue }
@@ -382,10 +380,10 @@ open class MDLCamera: MDLObject {
 
     /// Runs an engine move of the camera on its current transform, and keeps the transform the engine leaves.
     func move(_ body: (ModelCamera) -> Void) {
-        let peerTransform = transform().flatMap { ObjCPeers.peer(of: $0.objcObject) as? MDLTransform }
-        camera.transform = peerTransform?.engine ?? transform().map(PeerTransform.init)
+        let current = transform()
+        camera.transform = current.map(engineTransform(of:))
         body(camera)
-        if peerTransform == nil, let made = camera.transform as? ModelTransform { setTransform(MDLTransform(made)) }
+        if current == nil, let made = camera.transform as? ModelTransform { setTransform(MDLTransform(made)) }
     }
 
     @ObjCMethod("lookAt:") func look(at target: PerryMDLFloat3) { move { $0.look(at: target.v) } }

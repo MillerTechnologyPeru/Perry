@@ -1,5 +1,5 @@
 {
-  "originHash" : "d26909a52b2c8f600d1bab29819a63475c657a1714683d8ee32cdde369a6ff7d",
+  "originHash" : "76e44ceecb7241b2d88f388a0241966e074c4ee164aa77fbc2f8a081efd19726",
   "pins" : [
     {
       "identity" : "box2d",
@@ -231,7 +231,7 @@
       "location" : "https://github.com/PureSwift/swift-scene.git",
       "state" : {
         "branch" : "master",
-        "revision" : "34662987070989eb6f138b88e8f61adfcc8a0e28"
+        "revision" : "a5a5d3cc80466219acc521df239da9517704d077"
       }
     },
     {
