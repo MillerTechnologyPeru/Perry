@@ -450,6 +450,7 @@ static void link_provider(perry_loader *loader, perry_provider *provider, const 
 // libPerry<Name>.so convention:
 //   /usr/lib/libSystem.B.dylib                           -> System
 //   /usr/lib/system/libsystem_c.dylib                    -> System
+//   /usr/lib/libbsm.0.dylib                              -> System
 //   /usr/lib/libc++.1.dylib, /usr/lib/libc++abi.dylib     -> CXX
 //   /usr/lib/libstdc++.6.dylib                           -> StdCXX
 //   /System/Library/Frameworks/UIKit.framework/UIKit     -> UIKit
@@ -507,6 +508,12 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
     // CoreAudio has the types AudioToolbox's functions take.
     if (strstr(install_name, "/CoreAudio.framework/") || strstr(install_name, "/AudioUnit.framework/")) {
         snprintf(out, out_size, "AudioToolbox");
+        return true;
+    }
+    // libbsm's audit token functions, which read the credentials XPC messages
+    // carry, are with XPC in libSystem's provider.
+    if (strcmp(install_name, "/usr/lib/libbsm.0.dylib") == 0) {
+        snprintf(out, out_size, "System");
         return true;
     }
     // libauto, the garbage collector of Mac OS X 10.5 to 10.7, has no
