@@ -113,6 +113,8 @@ let package = Package(
         .library(name: "PerryCoreBluetooth", type: .dynamic, targets: ["PerryCoreBluetooth"]),
         // CoreMIDI, over the ALSA sequencer.
         .library(name: "PerryCoreMIDI", type: .dynamic, targets: ["PerryCoreMIDI"]),
+        // ImageCaptureCore, cameras over libgphoto2.
+        .library(name: "PerryImageCaptureCore", type: .dynamic, targets: ["PerryImageCaptureCore"]),
         // MediaAccessibility, macOS's default caption appearance.
         .library(name: "PerryMediaAccessibility", type: .dynamic, targets: ["PerryMediaAccessibility"]),
         // IOBluetooth, classic Bluetooth over BlueZ.
@@ -417,6 +419,17 @@ let package = Package(
         .target(
             name: "PerryCoreMIDI",
             dependencies: ["PerryInterface", "PerryObjCInterop"],
+            plugins: ["PerryProviderPlugin"]
+        ),
+        // ImageCaptureCore: the cameras libgphoto2 detects, their sessions,
+        // folders and files. CPerryGPhoto opens libgphoto2 at run time.
+        .target(
+            name: "CPerryGPhoto",
+            linkerSettings: [.linkedLibrary("dl")]
+        ),
+        .target(
+            name: "PerryImageCaptureCore",
+            dependencies: ["CPerryGPhoto", "PerryInterface", "PerryObjCInterop"],
             plugins: ["PerryProviderPlugin"]
         ),
         // MediaAccessibility: the caption appearance of a Mac whose captions
