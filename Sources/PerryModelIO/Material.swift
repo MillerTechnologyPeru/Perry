@@ -77,6 +77,9 @@ open class MDLMaterialProperty: NSObject {
     /// The app's URL and sampler objects, returned as given.
     var urlObject: NSObject?
     var samplerObject: NSObject?
+    /// The engine sampler that stood for `samplerObject` when it was set: while the engine's is that one, the
+    /// property hands back the app's object.
+    var samplerEngine: ModelTextureSampler?
     /// The CGColor, +1, made from the engine's color when first asked for.
     var colorObject: UnsafeMutableRawPointer?
 
@@ -154,10 +157,9 @@ open class MDLMaterialProperty: NSObject {
 
     @ObjCMethod("initWithName:semantic:textureSampler:") public init(name: String?, semantic: UInt, textureSampler: NSObject?) {
         engine = ModelMaterialProperty(name: name ?? "", semantic: Self.semantic(semantic))
-        engine.textureSamplerValue = ModelTextureSampler()
-        samplerObject = textureSampler
         super.init()
         registered()
+        setTextureSampler(textureSampler ?? MDLTextureSampler())
     }
 
     @ObjCMethod("initWithName:semantic:color:") public init(name: String?, semantic: UInt, color: UnsafeMutableRawPointer?) {
@@ -176,7 +178,7 @@ open class MDLMaterialProperty: NSObject {
         guard let other else { return }
         engine.setProperties(other.engine)
         urlObject = other.urlObject
-        samplerObject = other.samplerObject
+        (samplerObject, samplerEngine) = (other.samplerObject, other.samplerEngine)
         setColorObject(nil)
     }
 
@@ -205,24 +207,22 @@ open class MDLMaterialProperty: NSObject {
         engine.urlValue = URLs.engine(value)
     }
 
-    /// The app's sampler, or one standing for a sampler the engine made (a bake's, a file's), with its filter. Perry
-    /// has no MDLTexture yet, so its texture is nil.
+    /// The sampler set, while the engine's is still the one that stands for it; else the peer of the engine's (a
+    /// bake's, a loaded image's).
     @ObjCMethod("textureSamplerValue") func textureSampler() -> NSObject? {
-        if samplerObject == nil, let made = engine.textureSamplerValue {
-            let sampler = MDLTextureSampler()
-            if let value = made.hardwareFilter {
-                let filter = MDLTextureFilter()
-                filter.value = value
-                sampler.filterObject = filter
-            }
-            if let transform = made.transform { sampler.transformObject = MDLTransform(transform) }
-            samplerObject = sampler
-        }
-        return samplerObject
+        guard let sampler = engine.textureSamplerValue else { return nil }
+        if let samplerObject, samplerEngine === sampler { return samplerObject }
+        let peer = MDLTextureSampler.peer(of: sampler)
+        (samplerObject, samplerEngine) = (peer, sampler)
+        return peer
     }
+
+    /// A Perry sampler is shared with the engine, so a texture set on it later shows; an app's own sampler object
+    /// stands behind an empty engine sampler.
     @ObjCMethod("setTextureSamplerValue:") func setTextureSampler(_ value: NSObject?) {
         samplerObject = value
-        engine.textureSamplerValue = value.map { _ in ModelTextureSampler() }
+        samplerEngine = value.map { (ObjCPeers.peer(of: $0.objcObject) as? MDLTextureSampler)?.engine ?? ModelTextureSampler() }
+        engine.textureSamplerValue = samplerEngine
     }
 
     @ObjCMethod("color") func color() -> UnsafeMutableRawPointer? {
@@ -252,14 +252,23 @@ open class MDLMaterialProperty: NSObject {
     @ObjCMethod("copyWithZone:") func copy(zone: UnsafeMutableRawPointer?) -> MDLMaterialProperty {
         let copy = MDLMaterialProperty.peer(of: engine.copy())
         copy.urlObject = urlObject
-        copy.samplerObject = samplerObject
+        (copy.samplerObject, copy.samplerEngine) = (samplerObject, samplerEngine)
         return copy
     }
 }
 
 @ObjCClass("MDLTextureFilter")
 open class MDLTextureFilter: NSObject {
-    var value = ModelTextureFilter()
+    /// The filter's values, which the samplers it is set on take whenever they change.
+    var value = ModelTextureFilter() {
+        didSet { owners = owners.filter { $0.sampler?.engine.hardwareFilter = value; return $0.sampler != nil } }
+    }
+    private final class Owner { weak var sampler: MDLTextureSampler?; init(_ sampler: MDLTextureSampler) { self.sampler = sampler } }
+    private var owners: [Owner] = []
+
+    func attach(_ sampler: MDLTextureSampler) {
+        owners = owners.filter { $0.sampler != nil && $0.sampler !== sampler } + [Owner(sampler)]
+    }
 
     @ObjCMethod("init") public required override init() { super.init() }
 
@@ -277,20 +286,67 @@ open class MDLTextureFilter: NSObject {
     @ObjCMethod("setMipFilter:") func setMipFilter(_ v: UInt) { value.mipFilter = ModelMipMapFilterMode(rawValue: v) ?? .linear }
 }
 
+/// A sampler: SceneModel's, which materials share, with the objects an app set on it. A Perry texture, filter or
+/// transform is the engine's too; an app's own texture object is kept, and the engine sees none.
 @ObjCClass("MDLTextureSampler")
 open class MDLTextureSampler: NSObject {
+    var engine = ModelTextureSampler()
     var textureObject: NSObject?
     var filterObject: NSObject?
     var transformObject: NSObject?
 
-    @ObjCMethod("init") public required override init() { super.init() }
+    nonisolated(unsafe) static let registry = PeerRegistry<MDLTextureSampler>()
 
-    @ObjCMethod("texture") func texture() -> NSObject? { textureObject }
-    @ObjCMethod("setTexture:") func setTexture(_ v: NSObject?) { textureObject = v }
-    @ObjCMethod("hardwareFilter") func hardwareFilter() -> NSObject? { filterObject }
-    @ObjCMethod("setHardwareFilter:") func setHardwareFilter(_ v: NSObject?) { filterObject = v }
-    @ObjCMethod("transform") func transform() -> NSObject? { transformObject }
-    @ObjCMethod("setTransform:") func setTransform(_ v: NSObject?) { transformObject = v }
+    static func peer(of engine: ModelTextureSampler) -> MDLTextureSampler {
+        registry.peer(of: engine, holds: \.engine) { MDLTextureSampler(engine) }
+    }
+
+    @ObjCMethod("init") public required override init() {
+        super.init()
+        Self.registry.register(self, for: engine)
+    }
+
+    init(_ engine: ModelTextureSampler) {
+        self.engine = engine
+        super.init()
+    }
+
+    @ObjCMethod("texture") func texture() -> NSObject? {
+        if let texture = engine.texture { return MDLTexture.peer(of: texture) }
+        return textureObject.flatMap { MDLTexture.engine(of: $0) == nil ? $0 : nil }
+    }
+
+    @ObjCMethod("setTexture:") func setTexture(_ v: NSObject?) {
+        textureObject = v
+        engine.texture = MDLTexture.engine(of: v)
+    }
+
+    @ObjCMethod("hardwareFilter") func hardwareFilter() -> NSObject? {
+        if filterObject == nil, let value = engine.hardwareFilter {
+            let filter = MDLTextureFilter()
+            filter.value = value
+            filter.attach(self)
+            filterObject = filter
+        }
+        return filterObject
+    }
+
+    @ObjCMethod("setHardwareFilter:") func setHardwareFilter(_ v: NSObject?) {
+        filterObject = v
+        let filter = v.flatMap { ObjCPeers.peer(of: $0.objcObject) as? MDLTextureFilter }
+        filter?.attach(self)
+        engine.hardwareFilter = v == nil ? nil : filter?.value ?? ModelTextureFilter()
+    }
+
+    @ObjCMethod("transform") func transform() -> NSObject? {
+        if transformObject == nil, let transform = engine.transform { transformObject = MDLTransform(transform) }
+        return transformObject
+    }
+
+    @ObjCMethod("setTransform:") func setTransform(_ v: NSObject?) {
+        transformObject = v
+        engine.transform = v.flatMap { (ObjCPeers.peer(of: $0.objcObject) as? MDLTransform)?.engine }
+    }
 }
 
 @ObjCClass("MDLScatteringFunction")
