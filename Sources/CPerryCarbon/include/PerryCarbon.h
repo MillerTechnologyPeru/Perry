@@ -492,6 +492,13 @@ extern void *(*carbon_lookup)(const char *library, const char *name);
 
 /// A function of another library: CoreFoundation's, AppKit's.
 void *carbon_function(const char *library, const char *name);
+/// What Carbon's code calls for a procedure an application gave it: on
+/// 32-bit PowerPC the loader's stub, which calls Darwin code from a frame
+/// laid out as a Darwin caller's (whose parameter area the procedure may
+/// store its arguments in) and keeps r2; Carbon's own functions, and every
+/// function elsewhere, as they are.
+void *carbon_darwin_function(void *function);
+#define CARBON_DARWIN(function) ((__typeof__(function))carbon_darwin_function((void *)(function)))
 #define COREFOUNDATION "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
 #define APPKIT "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit"
 #define CORESERVICES "/System/Library/Frameworks/CoreServices.framework/CoreServices"

@@ -125,7 +125,22 @@ enum HIDInterfaces {
         return UnsafeMutableRawPointer(slots)
     }
 
-    private static func function<F>(_ f: F) -> UnsafeRawPointer { unsafeBitCast(f, to: UnsafeRawPointer.self) }
+    private static func function<F>(_ f: F) -> UnsafeRawPointer {
+        let function = unsafeBitCast(f, to: UnsafeRawPointer.self)
+        #if arch(powerpc)
+        // Darwin code calls these straight from the table with its own r2,
+        // so each goes through the loader's stub, which sets Linux's thread
+        // pointer first. Their arguments are words, where both ABIs have them.
+        if let stub = threadStub, let entry = stub(UnsafeMutableRawPointer(mutating: function)) { return UnsafeRawPointer(entry) }
+        #endif
+        return function
+    }
+
+    #if arch(powerpc)
+    nonisolated(unsafe) private static let threadStub = dlsym(nil, "perry_ppc_thread_stub").map {
+        unsafeBitCast($0, to: (@convention(c) (UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?).self)
+    }
+    #endif
 
     /// IOCFPlugInInterface: IUnknown's, version 1 revision 0 in one word,
     /// then Probe, Start and Stop.

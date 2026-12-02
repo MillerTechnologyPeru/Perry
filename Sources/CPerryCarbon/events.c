@@ -286,7 +286,7 @@ OSStatus carbon_InstallEventHandler(carbon_target *target, EventHandlerProc proc
     if (!handler) return memFullErr;
     handler->magic = CARBON_HANDLER_MAGIC;
     handler->target = target;
-    handler->procedure = procedure;
+    handler->procedure = CARBON_DARWIN(procedure);
     handler->userData = userData;
     if (add_types(handler, count, types) != noErr) {
         free(handler);
@@ -425,7 +425,7 @@ OSStatus carbon_InstallEventLoopTimer(void *loop, double delay, double interval,
     timer->magic = CARBON_TIMER_MAGIC;
     timer->fire = carbon_now() + delay;
     timer->interval = interval;
-    timer->procedure = procedure;
+    timer->procedure = CARBON_DARWIN(procedure);
     timer->userData = userData;
     timer->next = timers;
     timers = timer;

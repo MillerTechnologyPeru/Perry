@@ -751,7 +751,8 @@ let package = Package(
             dependencies: ["CPerryAppKit", "CPerryGeometry", "PerryAssetCatalog", "PerryDesktopAppearance", "PerryDesktopDock", "PerryDesktopMenus", "PerryDesktopStatusItems", "PerryInterface",
                            "PerryLayoutSolver", "PerryObjCInterop", "PerryScrollPhysics", .product(name: "CacaoDBus", package: "Cacao"),
                            .product(name: "CacaoDBusMenu", package: "Cacao"), .product(name: "SDL3Swift", package: "SDL"),
-                           .product(name: "GraphiteCore", package: "Graphite"), .product(name: "GraphiteEvents", package: "Graphite")],
+                           .product(name: "GraphiteCore", package: "Graphite"), .product(name: "GraphiteEvents", package: "Graphite"),
+                           .product(name: "GraphiteSound", package: "Graphite")],
             plugins: ["PerryProviderPlugin"]
         ),
         // Metal's declarations of metal2vulkan's C ABI, and its loader:

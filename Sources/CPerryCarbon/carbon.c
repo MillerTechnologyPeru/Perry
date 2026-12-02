@@ -58,6 +58,15 @@ void *carbon_function(const char *library, const char *name) {
     return carbon_lookup ? carbon_lookup(library, name) : NULL;
 }
 
+void *carbon_darwin_function(void *function) {
+#if defined(__powerpc__) && !defined(__powerpc64__)
+    static void *(*callable)(void *);
+    if (!callable) callable = (void *(*)(void *))dlsym(RTLD_DEFAULT, "perry_ppc_linux_callable");
+    if (callable) return callable(function);
+#endif
+    return function;
+}
+
 void carbon_warn(const char *format, ...) {
     char line[1024];
     va_list arguments;
