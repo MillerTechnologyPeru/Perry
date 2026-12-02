@@ -532,6 +532,12 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
         snprintf(out, out_size, "IOKit");
         return true;
     }
+    // ServiceManagement's launchd jobs run beside Launch Services' other
+    // things in CoreServices' provider.
+    if (strstr(install_name, "/ServiceManagement.framework/")) {
+        snprintf(out, out_size, "UniformTypeIdentifiers");
+        return true;
+    }
     // PackageKit, the installer's private framework, which Mac apps read
     // packages and receipts with, is beside them.
     if (strstr(install_name, "/PackageKit.framework/")) {
