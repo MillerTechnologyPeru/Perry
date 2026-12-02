@@ -12,6 +12,8 @@ open class CATransaction: NSObject {
     struct Transaction {
         var values: [String: NSObject] = [:]
         var completion: ObjCBlock?
+        /// Blocks added with +addCommitHandler:forPhase:, and their phases.
+        var handlers: [(phase: Int, block: ObjCBlock)] = []
         /// When the last animation added in it ends.
         var end: Double = 0
         /// Which transaction it is, for its completion items.
@@ -61,6 +63,13 @@ open class CATransaction: NSObject {
     /// Runs the completion block when the transaction's animations end,
     /// once its completion items are invalidated.
     private static func finish(_ transaction: Transaction) {
+        // Commit handlers run as the transaction commits, by phase: before
+        // layout 0, after it 1, before the commit 2, after it 3.
+        for handler in transaction.handlers.enumerated().sorted(by: { ($0.element.phase, $0.offset) < ($1.element.phase, $1.offset) }) {
+            Blocks.call(handler.element.block)
+        }
+        var transaction = transaction
+        transaction.handlers = []
         if transaction.holds > 0 {
             held[transaction.id] = transaction
             return
@@ -109,6 +118,14 @@ open class CATransaction: NSObject {
         // An enclosing transaction waits for these animations too.
         if !stack.isEmpty { stack[stack.count - 1].end = max(stack[stack.count - 1].end, transaction.end) }
         finish(transaction)
+    }
+
+    /// Core Animation's private +addCommitHandler:forPhase:, which Chromium
+    /// uses to learn when its layers are committed.
+    @ObjCClassMethod("addCommitHandler:forPhase:")
+    static func addCommitHandler(_ block: ObjCBlock?, forPhase phase: Int) {
+        guard let block else { return }
+        current.handlers.append((phase, block))
     }
 
     @ObjCClassMethod("flush") static func flush() {}

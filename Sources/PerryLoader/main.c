@@ -338,18 +338,28 @@ int main(int argc, char **argv) {
 
     // The program sees its own path as argv[0], as it would under dyld.
     int app_argc = argc - i;
-    char **app_argv = calloc((size_t)app_argc + 1, sizeof(char *));
-    app_argv[0] = (char *)executable;
-    for (int k = 1; k < app_argc; k++)
-        app_argv[k] = argv[i + k];
-
     char *apple_exe = NULL;
     if (asprintf(&apple_exe, "executable_path=%s", executable) < 0)
         perry_fatal("out of memory");
-    char *apple[] = { apple_exe, NULL };
+
+    // argv, the environment and the apple strings in one block of
+    // NULL-ended vectors, as the kernel lays them out on the stack. A Go
+    // library's initializer finds the environment past argv's end.
+    size_t env_count = 0;
+    while (environ && environ[env_count])
+        env_count++;
+    char **app_argv = calloc((size_t)app_argc + 1 + env_count + 1 + 2, sizeof(char *));
+    app_argv[0] = (char *)executable;
+    for (int k = 1; k < app_argc; k++)
+        app_argv[k] = argv[i + k];
+    char **app_envp = app_argv + app_argc + 1;
+    for (size_t k = 0; k < env_count; k++)
+        app_envp[k] = environ[k];
+    char **apple = app_envp + env_count + 1;
+    apple[0] = apple_exe;
 
     perry_install_crash_reporter(&loader);
     perry_install_profiler(&loader);
-    perry_run_initializers(&loader, image, app_argc, app_argv, environ, apple);
-    perry_run_main(&loader, image, app_argc, app_argv, environ, apple);
+    perry_run_initializers(&loader, image, app_argc, app_argv, app_envp, apple);
+    perry_run_main(&loader, image, app_argc, app_argv, app_envp, apple);
 }
