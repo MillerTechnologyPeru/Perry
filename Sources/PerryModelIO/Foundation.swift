@@ -103,6 +103,12 @@ class NSURL: NSObject {
     @ObjCMethod("isFileURL") func isFileURL() -> Bool
 }
 
+@ObjCWrapper("NSBundle")
+class NSBundle: NSObject {
+    @ObjCClassMethod("mainBundle") static func main() -> NSBundle?
+    @ObjCMethod("URLForResource:withExtension:") func url(forResource name: String, withExtension ext: String?) -> NSObject?
+}
+
 @ObjCWrapper("NSDictionary")
 class NSDictionary: NSObject {
     @ObjCClassMethod("dictionaryWithObject:forKey:") static func make(object: NSObject, key: String) -> NSDictionary

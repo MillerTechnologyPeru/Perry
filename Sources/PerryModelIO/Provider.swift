@@ -8,7 +8,8 @@ import PerryObjCInterop
 // transforms, cameras, lights, materials and animated values, and hand it
 // their meshes' buffers in place, whether NSData through MDLMeshBufferData or
 // whatever buffers another allocator (MetalKit's) hands out (Bridge.swift).
-// Assets load and export OBJ, PLY, STL and USD files through it.
+// Assets load and export OBJ, PLY, STL and USD files through it, and textures
+// are made and read from image files.
 
 private let libobjc = "/usr/lib/libobjc.A.dylib"
 private let coreGraphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
@@ -72,7 +73,7 @@ enum Runtime {
 /// them. A protocol an image already declared is used as it is.
 func providerDidStart(_ info: perry_startup_info) {
     let protocols: [(name: String, adopts: [String], classes: [String])] = [
-        ("MDLNamed", [], ["MDLObject", "MDLSubmesh", "MDLMaterial", "MDLMaterialProperty", "MDLScatteringFunction"]),
+        ("MDLNamed", [], ["MDLObject", "MDLSubmesh", "MDLMaterial", "MDLMaterialProperty", "MDLScatteringFunction", "MDLTexture"]),
         ("MDLComponent", [], []),
         ("MDLTransformComponent", ["MDLComponent"], ["MDLTransform", "MDLTransformStack"]),
         ("MDLTransformOp", [], ["MDLTransformTranslateOp", "MDLTransformRotateXOp", "MDLTransformRotateYOp",
@@ -82,6 +83,7 @@ func providerDidStart(_ info: perry_startup_info) {
         ("MDLMeshBuffer", [], ["MDLMeshBufferData"]),
         ("MDLMeshBufferAllocator", [], ["MDLMeshBufferDataAllocator"]),
         ("MDLMeshBufferZone", [], ["MDLMeshBufferZoneDefault"]),
+        ("MDLAssetResolver", [], ["MDLRelativeAssetResolver", "MDLPathAssetResolver", "MDLBundleAssetResolver"]),
     ]
     for entry in protocols {
         if ObjCRuntime.protocolObject(entry.name) == nil {

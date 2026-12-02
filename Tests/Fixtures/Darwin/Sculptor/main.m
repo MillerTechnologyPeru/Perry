@@ -1,9 +1,9 @@
 // Model I/O without drawing: vertex descriptors, mesh buffers and their
 // allocator, the mesh generators and mesh operations, submeshes, materials,
-// transforms and animated values, objects, cameras and lights, and assets
-// read from and written to OBJ, PLY, STL and USD files. Numbers are printed
-// to four places, so the output is the same wherever the arithmetic agrees
-// that far.
+// transforms and animated values, objects, cameras and lights, textures and
+// the files asset resolvers find, and assets read from and written to OBJ,
+// PLY, STL and USD files. Numbers are printed to four places, so the output
+// is the same wherever the arithmetic agrees that far.
 
 #import <Foundation/Foundation.h>
 #import <ModelIO/ModelIO.h>
@@ -625,6 +625,183 @@ static void transformStacks(void) {
     if ([(NSObject *)arm.transform isKindOfClass:MDLTransformStack.class]) describeStack(@"usd stack", (MDLTransformStack *)arm.transform);
 }
 
+// MARK: Textures
+
+static NSString *bytesSummary(NSData *data) {
+    if (!data) return @"nil";
+    const uint8_t *bytes = data.bytes;
+    unsigned long sum = 0;
+    for (NSUInteger i = 0; i < data.length; i++) sum = (sum * 31 + bytes[i]) % 1000003;
+    NSMutableString *head = [NSMutableString string];
+    for (NSUInteger i = 0; i < MIN(data.length, (NSUInteger)8); i++) [head appendFormat:@"%02x", bytes[i]];
+    return [NSString stringWithFormat:@"%lu bytes %@ hash %lu", (unsigned long)data.length, head, sum];
+}
+
+static NSString *describeTexture(MDLTexture *texture) {
+    if (!texture) return @"nil";
+    return [NSString stringWithFormat:@"%@ '%@' %dx%d stride %ld channels %lu encoding %ld cube %d alpha %d",
+            NSStringFromClass(texture.class), texture.name, texture.dimensions.x, texture.dimensions.y, (long)texture.rowStride,
+            (unsigned long)texture.channelCount, (long)texture.channelEncoding, texture.isCube, texture.hasAlphaValues];
+}
+
+static NSString *describeImage(CGImageRef image) {
+    if (!image) return @"nil";
+    return [NSString stringWithFormat:@"%zux%zu bpc %zu bpp %zu row %zu info 0x%x", CGImageGetWidth(image), CGImageGetHeight(image),
+            CGImageGetBitsPerComponent(image), CGImageGetBitsPerPixel(image), CGImageGetBytesPerRow(image),
+            (unsigned)CGImageGetBitmapInfo(image)];
+}
+
+static NSData *rgba(int width, int height) {
+    NSMutableData *data = [NSMutableData dataWithLength:width * height * 4];
+    uint8_t *bytes = data.mutableBytes;
+    for (int i = 0; i < width * height; i++) {
+        bytes[i * 4] = (uint8_t)(i * 16);
+        bytes[i * 4 + 1] = (uint8_t)(255 - i * 8);
+        bytes[i * 4 + 2] = (uint8_t)(i * 5);
+        bytes[i * 4 + 3] = i == 5 ? 128 : 255;
+    }
+    return data;
+}
+
+static void textures(void) {
+    say(@"== textures");
+    MDLTexture *empty = [[MDLTexture alloc] init];
+    say(@"empty: %@, mips %lu, data %@, image %@", describeTexture(empty), (unsigned long)empty.mipLevelCount,
+        bytesSummary(empty.texelDataWithTopLeftOrigin), describeImage(empty.imageFromTexture));
+
+    MDLTexture *texture = [[MDLTexture alloc] initWithData:rgba(4, 4) topLeftOrigin:NO name:@"tile" dimensions:(vector_int2){4, 4}
+                                                 rowStride:16 channelCount:4 channelEncoding:MDLTextureChannelEncodingUInt8 isCube:NO];
+    say(@"data: %@, mips %lu", describeTexture(texture), (unsigned long)texture.mipLevelCount);
+    say(@"  top-left %@", bytesSummary(texture.texelDataWithTopLeftOrigin));
+    say(@"  bottom-left %@", bytesSummary(texture.texelDataWithBottomLeftOrigin));
+    say(@"  level 1 %@, mips %lu", bytesSummary([texture texelDataWithTopLeftOriginAtMipLevel:1 create:YES]),
+        (unsigned long)texture.mipLevelCount);
+    say(@"  level 2 bottom-left %@", bytesSummary([texture texelDataWithBottomLeftOriginAtMipLevel:2 create:YES]));
+    say(@"  image %@", describeImage(texture.imageFromTexture));
+    texture.name = @"renamed";
+    texture.hasAlphaValues = NO;
+    say(@"  set: %@", describeTexture(texture));
+
+    MDLTexture *rgb = [[MDLTexture alloc] initWithData:[NSMutableData dataWithLength:2 * 2 * 3] topLeftOrigin:YES name:@"rgb"
+                                            dimensions:(vector_int2){2, 2} rowStride:6 channelCount:3
+                                       channelEncoding:MDLTextureChannelEncodingUInt8 isCube:NO];
+    say(@"rgb: %@", describeTexture(rgb));
+
+    NSURL *png = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:@"sculptor-tile.png"];
+    say(@"write png %d", [texture writeToURL:png]);
+    MDLURLTexture *file = [[MDLURLTexture alloc] initWithURL:png name:@"file"];
+    say(@"url texture: %@ url %@", describeTexture(file), file.URL.lastPathComponent);
+    say(@"  top-left %@", bytesSummary(file.texelDataWithTopLeftOrigin));
+    MDLTexture *named = [MDLTexture textureNamed:png.path];
+    say(@"named: %@", describeTexture(named));
+    say(@"  top-left %@", bytesSummary(named.texelDataWithTopLeftOrigin));
+    say(@"named missing: %@", describeTexture([MDLTexture textureNamed:@"sculptor-missing.png"]));
+    MDLPathAssetResolver *pathResolver = [[MDLPathAssetResolver alloc] initWithPath:png.URLByDeletingLastPathComponent.path];
+    MDLTexture *resolved = [MDLTexture textureNamed:@"sculptor-tile.png" assetResolver:pathResolver];
+    say(@"resolved: %@", describeTexture(resolved));
+    say(@"  top-left %@", bytesSummary(resolved.texelDataWithTopLeftOrigin));
+
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGFloat redValues[] = {1, 0, 0, 1}, blueValues[] = {0, 0, 1, 0.5};
+    CGColorRef red = CGColorCreate(space, redValues), blue = CGColorCreate(space, blueValues);
+    MDLCheckerboardTexture *checker = [[MDLCheckerboardTexture alloc] initWithDivisions:2 name:@"checker" dimensions:(vector_int2){8, 8}
+                                                                           channelCount:4 channelEncoding:MDLTextureChannelEncodingUInt8
+                                                                                 color1:red color2:blue];
+    say(@"checkerboard: %@ divisions %@", describeTexture(checker), num(checker.divisions));
+    say(@"  top-left %@", bytesSummary(checker.texelDataWithTopLeftOrigin));
+    say(@"  image %@", describeImage(checker.imageFromTexture));
+    const CGFloat *c1 = CGColorGetComponents(checker.color1);
+    say(@"  color1 %@ %@ %@ %@", num(c1[0]), num(c1[1]), num(c1[2]), num(c1[3]));
+
+    say(@"gradient: %@", describeTexture([[MDLColorSwatchTexture alloc] initWithColorGradientFrom:red toColor:blue name:@"gradient"
+                                                                                 textureDimensions:(vector_int2){4, 16}]));
+    say(@"temperature: %@", describeTexture([[MDLColorSwatchTexture alloc] initWithColorTemperatureGradientFrom:2000 toColorTemperature:9000
+                                                                                                      name:nil textureDimensions:(vector_int2){1, 8}]));
+    CGColorRelease(red);
+    CGColorRelease(blue);
+    CGColorSpaceRelease(space);
+    say(@"scalar noise: %@", describeTexture([[MDLNoiseTexture alloc] initScalarNoiseWithSmoothness:0.5 name:@"scalar"
+        textureDimensions:(vector_int2){8, 8} channelCount:1 channelEncoding:MDLTextureChannelEncodingUInt8 grayscale:YES]));
+    say(@"vector noise: %@", describeTexture([[MDLNoiseTexture alloc] initVectorNoiseWithSmoothness:0.5 name:@"vector"
+        textureDimensions:(vector_int2){8, 8} channelEncoding:MDLTextureChannelEncodingUInt8]));
+    say(@"cellular noise: %@", describeTexture([[MDLNoiseTexture alloc] initCellularNoiseWithFrequency:0.25 name:@"cells"
+        textureDimensions:(vector_int2){8, 8} channelEncoding:MDLTextureChannelEncodingUInt8]));
+    MDLNormalMapTexture *normals = [[MDLNormalMapTexture alloc] initByGeneratingNormalMapWithTexture:checker name:@"normals"
+                                                                                         smoothness:0.5 contrast:1];
+    say(@"normal map: %@", describeTexture(normals));
+    MDLSkyCubeTexture *sky = [[MDLSkyCubeTexture alloc] initWithName:@"sky" channelEncoding:MDLTextureChannelEncodingUInt8
+        textureDimensions:(vector_int2){8, 8} turbidity:0.25 sunElevation:0.75 upperAtmosphereScattering:0.5 groundAlbedo:0.25];
+    say(@"sky: %@, data %lu bytes", describeTexture(sky), (unsigned long)sky.texelDataWithTopLeftOrigin.length);
+    say(@"  turbidity %@ elevation %@ azimuth %@ scattering %@ albedo %@ horizon %@ ground %@", num(sky.turbidity), num(sky.sunElevation),
+        num(sky.sunAzimuth), num(sky.upperAtmosphereScattering), num(sky.groundAlbedo), num(sky.horizonElevation),
+        sky.groundColor ? @"some" : @"none");
+    say(@"  gamma %@ exposure %@ brightness %@ contrast %@ saturation %@ compression %@", num(sky.gamma), num(sky.exposure),
+        num(sky.brightness), num(sky.contrast), num(sky.saturation), v2(sky.highDynamicRangeCompression));
+    MDLSkyCubeTexture *turned = [[MDLSkyCubeTexture alloc] initWithName:nil channelEncoding:MDLTextureChannelEncodingUInt8
+        textureDimensions:(vector_int2){4, 4} turbidity:0.5 sunElevation:0.5 sunAzimuth:1 upperAtmosphereScattering:0.5 groundAlbedo:0.5];
+    say(@"turned sky: %@ azimuth %@", describeTexture(turned), num(turned.sunAzimuth));
+
+    MDLTextureSampler *sampler = [[MDLTextureSampler alloc] init];
+    say(@"sampler: texture %@, filter %@, transform %@", sampler.texture ? @"some" : @"none", sampler.hardwareFilter ? @"some" : @"none",
+        sampler.transform ? @"some" : @"none");
+    MDLMaterialProperty *map = [[MDLMaterialProperty alloc] initWithName:@"map" semantic:MDLMaterialSemanticBaseColor textureSampler:sampler];
+    sampler.texture = texture;
+    sampler.hardwareFilter = [[MDLTextureFilter alloc] init];
+    say(@"map: type %lu, same sampler %d, texture %@, same texture %d, filter %@", (unsigned long)map.type,
+        map.textureSamplerValue == sampler, map.textureSamplerValue.texture.name, map.textureSamplerValue.texture == texture,
+        map.textureSamplerValue.hardwareFilter ? @"some" : @"none");
+    MDLMaterialProperty *later = [[MDLMaterialProperty alloc] initWithName:@"later" semantic:MDLMaterialSemanticBaseColor string:@"x.png"];
+    later.textureSamplerValue = sampler;
+    say(@"later: type %lu, same sampler %d, string %@", (unsigned long)later.type, later.textureSamplerValue == sampler, later.stringValue);
+}
+
+// MARK: Resolvers and loaded textures
+
+static NSString *resolution(id<MDLAssetResolver> resolver, NSString *name, NSString *directory) {
+    NSURL *url = [resolver resolveAssetNamed:name];
+    NSString *path = url.path;
+    if (path && [path hasPrefix:directory]) path = [@"$DIR" stringByAppendingString:[path substringFromIndex:directory.length]];
+    return [NSString stringWithFormat:@"'%@' can %d url %@", name, [resolver canResolveAssetNamed:name], url ? path : @"nil"];
+}
+
+static void resolvers(void) {
+    say(@"== resolvers");
+    MDLTexture *tile = [[MDLTexture alloc] initWithData:rgba(4, 4) topLeftOrigin:YES name:nil dimensions:(vector_int2){4, 4} rowStride:16
+                                           channelCount:4 channelEncoding:MDLTextureChannelEncodingUInt8 isCube:NO];
+    [tile writeToURL:[[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:@"sculptor-checker.png"]];
+    writeFile(@"sculptor-quad.mtl", @"newmtl skin\nKd 1 1 1\nmap_Kd sculptor-checker.png\nmap_Ks sculptor-missing.png\n");
+    NSURL *obj = writeFile(@"sculptor-quad.obj", @"mtllib sculptor-quad.mtl\nv 0 0 0\nv 1 0 0\nv 1 1 0\nvt 0 0\nvt 1 0\nvt 1 1\n"
+                                                 @"usemtl skin\nf 1/1 2/2 3/3\n");
+    NSString *directory = obj.URLByDeletingLastPathComponent.path;
+    MDLAsset *asset = [[MDLAsset alloc] initWithURL:obj vertexDescriptor:nil bufferAllocator:sharedAllocator() preserveTopology:NO error:nil];
+    say(@"asset resolver %@", NSStringFromClass([(NSObject *)asset.resolver class]));
+    MDLMesh *mesh = asset.count ? (MDLMesh *)[asset objectAtIndex:0] : nil;
+    MDLMaterial *material = mesh.submeshes.firstObject.material;
+    MDLMaterialProperty *diffuse = [material propertyWithSemantic:MDLMaterialSemanticBaseColor];
+    MDLMaterialProperty *specular = [material propertyWithSemantic:MDLMaterialSemanticSpecular];
+    say(@"before: diffuse type %lu %@ sampler %@, specular type %lu %@", (unsigned long)diffuse.type, diffuse.stringValue,
+        diffuse.textureSamplerValue.texture ? @"textured" : @"bare", (unsigned long)specular.type, specular.stringValue);
+    [asset loadTextures];
+    MDLTexture *loaded = diffuse.textureSamplerValue.texture;
+    say(@"after: diffuse type %lu %@, texture %@", (unsigned long)diffuse.type, diffuse.stringValue, describeTexture(loaded));
+    say(@"  top-left %@", bytesSummary(loaded.texelDataWithTopLeftOrigin));
+    say(@"  specular type %lu %@, texture %@", (unsigned long)specular.type, specular.stringValue,
+        specular.textureSamplerValue.texture ? @"some" : @"none");
+
+    MDLRelativeAssetResolver *relative = [[MDLRelativeAssetResolver alloc] initWithAsset:asset];
+    MDLRelativeAssetResolver *bare = [[MDLRelativeAssetResolver alloc] initWithAsset:[[MDLAsset alloc] init]];
+    MDLPathAssetResolver *path = [[MDLPathAssetResolver alloc] initWithPath:directory];
+    say(@"relative asset same %d, path %@", relative.asset == asset, [path.path isEqual:directory] ? @"$DIR" : path.path);
+    for (NSString *name in @[@"sculptor-checker.png", @"sculptor-missing.png", @"sub/x.png", @"/etc/hosts"]) {
+        say(@"  relative %@", resolution(relative, name, directory));
+        say(@"  bare %@", resolution(bare, name, directory));
+        say(@"  path %@", resolution(path, name, directory));
+    }
+    MDLAsset *other = [[MDLAsset alloc] init];
+    other.resolver = path;
+    say(@"set resolver same %d", other.resolver == path);
+}
+
 int main(void) {
     @autoreleasepool {
         vertexDescriptors();
@@ -635,6 +812,8 @@ int main(void) {
         materials();
         transforms();
         transformStacks();
+        textures();
+        resolvers();
         objects();
         assets();
         say(@"done");
