@@ -8,7 +8,9 @@ import struct FoundationEssentials.URL
 // MDLAsset: top-level objects, which SceneModel's ModelAsset loads from and
 // exports to OBJ, PLY, STL and USD files. A load adopts the engine's objects
 // as peers, their buffers made by the asset's allocator; an export, a
-// lookup or the bounds runs on an engine copy of the peers.
+// lookup or the bounds runs on an engine copy of the peers. The asset's
+// resolver finds the files it names: a material library, and the images
+// loadTextures reads.
 
 @ObjCClass("MDLAsset")
 open class MDLAsset: NSObject {
@@ -21,6 +23,10 @@ open class MDLAsset: NSObject {
     var endTimeValue: Double = 0
     var originalsObject: NSObject = MDLObjectContainer()
     var animationsObject: NSObject = MDLObjectContainer()
+    /// What finds the files the asset names; a relative resolver of the asset until one is set.
+    var resolverObject: NSObject?
+    /// The engine's asset a load made, which keeps the packages (USDZ archives) its textures come from.
+    var loaded: ModelAsset?
 
     @ObjCMethod("init") public required override init() { super.init() }
 
@@ -61,7 +67,9 @@ open class MDLAsset: NSObject {
         }
         do {
             let asset = try ModelAsset(url: location, vertexDescriptor: descriptorObject?.value,
-                                       bufferAllocator: PeerAllocator(allocatorObject), preserveTopology: preserveTopology)
+                                       bufferAllocator: PeerAllocator(allocatorObject), preserveTopology: preserveTopology,
+                                       resolver: PeerResolver(resolver()))
+            loaded = asset
             for object in asset.objects { list.add(MDLObject.adopting(object)) }
             (startTimeValue, endTimeValue, frameIntervalValue) = (asset.startTime, asset.endTime, asset.frameInterval)
         } catch let failure {
@@ -144,9 +152,29 @@ open class MDLAsset: NSObject {
     @ObjCMethod("setOriginals:") func setOriginals(_ v: NSObject?) { if let v { originalsObject = v } }
     @ObjCMethod("animations") func animations() -> NSObject { animationsObject }
     @ObjCMethod("setAnimations:") func setAnimations(_ v: NSObject?) { if let v { animationsObject = v } }
-    @ObjCMethod("resolver") func resolver() -> NSObject? { nil }
-    @ObjCMethod("setResolver:") func setResolver(_ v: NSObject?) {}
-    @ObjCMethod("loadTextures") func loadTextures() {}
+    @ObjCMethod("resolver") func resolver() -> NSObject {
+        if let resolverObject { return resolverObject }
+        let resolver = MDLRelativeAssetResolver()
+        resolver.assetPeer = self
+        resolverObject = resolver
+        return resolver
+    }
+
+    @ObjCMethod("setResolver:") func setResolver(_ v: NSObject?) { resolverObject = v }
+
+    /// The engine loads the images the materials name: first through the asset it loaded, whose packages hold a
+    /// USDZ file's images, then through the peers' objects, which takes the materials of objects added since. A
+    /// material's properties are the engine's, so what a load sets shows through their peers.
+    @ObjCMethod("loadTextures") func loadTextures() {
+        let resolver = PeerResolver(resolver())
+        if let loaded {
+            loaded.resolver = resolver
+            loaded.loadTextures()
+        }
+        let asset = engineAsset().asset
+        asset.resolver = resolver
+        asset.loadTextures()
+    }
 
     @ObjCMethod("addObject:") func add(_ object: NSObject?) { if let object { list.add(object) } }
     @ObjCMethod("removeObject:") func remove(_ object: NSObject?) { if let object { list.removeIdentical(object) } }
@@ -168,6 +196,7 @@ open class MDLAsset: NSObject {
         copy.list = NSMutableArray.with(list.elements)
         copy.url = url
         copy.descriptorObject = descriptorObject
+        (copy.resolverObject, copy.loaded) = (resolverObject, loaded)
         (copy.frameIntervalValue, copy.startTimeValue, copy.endTimeValue) = (frameIntervalValue, startTimeValue, endTimeValue)
         return copy
     }
