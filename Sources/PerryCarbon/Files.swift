@@ -1,11 +1,17 @@
 #if canImport(Glibc)
 import Glibc
 #endif
+import CPerryCarbon
 import GraphiteCore
 import GraphiteFiles
 import GraphiteTasks
 import PerryObjCInterop
 import Synchronization
+
+// Carbon's parameter blocks, apart from Graphite's of the same names.
+public typealias IOParam = CPerryCarbon.IOParam
+public typealias HVolumeParam = CPerryCarbon.HVolumeParam
+public typealias HIOParam = CPerryCarbon.HIOParam
 
 // Carbon's File Manager over Graphite's: FSSpecs, files opened by reference
 // number and read and written through it, as forks or the original way,
