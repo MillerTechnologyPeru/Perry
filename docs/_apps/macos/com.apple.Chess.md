@@ -25,6 +25,22 @@ reports:
     screenshots:
       - url: https://github.com/user-attachments/assets/e271dfa0-5bfa-4eb5-bd1d-38a9f3646f79
         caption: The new game's board, drawn with GLU
+  - pr: 507
+    date: 2026-12-01
+    perry: "23e4cdc0"
+    platform: macos
+    cpu: ppc
+    app_version: "2.4.1"
+    hardware: Apple iBook G4 (PowerBook6,7)
+    os: Swift Linux
+    resolution: "1024x768"
+    graphics: OpenGL
+    level: 3
+    source: body
+    notes: Chess's PowerPC slice draws its 3D board and pieces on the iBook's Radeon 9550 under wlmaker, with memory flat. Before the change GLU's quadrics read their slice and stack counts from the wrong registers, so Chess drew without end until it ran out of memory. Moves were not tried.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/9cf1d450-0a93-4b93-9923-1ff7b2fa26b9
+        caption: The new game's board on the iBook G4
 ---
 
 Copied from Mac OS X 10.5.8 (`/Applications/Chess.app`), whose source is
