@@ -550,6 +550,6 @@ enum Layout {
 extension Send {
     static func size(_ receiver: Object, _ selector: String) -> CGSize {
         typealias F = @convention(c) (Object, Selector) -> CGSize
-        return unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(receiver, ObjCRuntime.selector(selector))
+        return unsafeBitCast(ObjCRuntime.msgSend(returning: CGSize.self), to: F.self)(receiver, ObjCRuntime.selector(selector))
     }
 }

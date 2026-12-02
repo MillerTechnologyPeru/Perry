@@ -11,7 +11,10 @@ import PerryObjCInterop
 // or reports. Only the keyboard is a HID service in the registry.
 //
 // A REFIID, the CFUUIDBytes QueryInterface takes by value, is four words on
-// i386's stack and two registers on x86_64 and arm64.
+// i386's stack and two registers on x86_64 and arm64. On 32-bit PowerPC,
+// Darwin passes it as four words in r4-r7 and the out pointer in r8, which
+// is where Linux passes four word arguments and the pointer after them: as
+// two 64-bit halves, Linux would take them from aligned register pairs.
 
 enum HIDInterfaces {
     static let pluginInterfaceID: [UInt8] = uuid(0xC2, 0x44, 0xE8, 0x58, 0x10, 0x9C, 0x11, 0xD4, 0x91, 0xD4, 0x00, 0x50, 0xE4, 0xC6, 0x42, 0x6F)
@@ -66,7 +69,7 @@ enum HIDInterfaces {
 
     // MARK: Function tables
 
-    #if arch(i386)
+    #if arch(i386) || arch(powerpc)
     typealias QueryInterface = @convention(c) (UnsafeMutableRawPointer?, UInt32, UInt32, UInt32, UInt32,
                                                UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32
     private static let queryInterface: QueryInterface = { object, a, b, c, d, out in

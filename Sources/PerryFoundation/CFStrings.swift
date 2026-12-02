@@ -2,6 +2,7 @@ import CPerryFoundation
 import FoundationEssentials
 import Glibc
 import PerryObjCInterop
+import Synchronization
 
 // CFString over NSString and NSMutableString: creation from C strings,
 // bytes and formats, comparing and searching, mutation, and conversion
@@ -150,6 +151,31 @@ enum CFStrings {
 public func CFStringCreateWithCString(_ allocator: UnsafeRawPointer?, _ cString: UnsafePointer<CChar>?, _ encoding: UInt32) -> id? {
     guard let cString else { return nil }
     return CFStringEncodings.decode(UnsafeRawBufferPointer(start: cString, count: strlen(cString)), encoding).map(Strings.make)
+}
+
+/// CFSTR's strings in programs compiled without constant CFStrings, as
+/// CodeWarrior and older GCCs compile them: CFSTR("…") calls this with the
+/// text each time it runs, and gets the same string for the same text, kept
+/// for as long as the program runs.
+enum ConstantStrings {
+    static let made = Mutex<[String: UInt]>([:])
+}
+
+/// The string for CFSTR's text, UTF-8, or Mac OS Roman if it isn't UTF-8,
+/// as the system's 8-bit encoding is on a Mac.
+@c(___CFStringMakeConstantString)
+public func __CFStringMakeConstantString(_ cString: UnsafePointer<CChar>?) -> id? {
+    guard let cString else { return nil }
+    let bytes = UnsafeRawBufferPointer(start: cString, count: strlen(cString))
+    guard let text = CFStringEncodings.decode(bytes, CFStringEncodings.utf8)
+            ?? CFStringEncodings.decode(bytes, CFStringEncodings.macRoman) else { return nil }
+    let made = ConstantStrings.made.withLock { made -> UInt in
+        if let string = made[text] { return string }
+        let string = UInt(bitPattern: Strings.make(text))
+        made[text] = string
+        return string
+    }
+    return id(bitPattern: made)
 }
 
 /// A path's string from its file system representation: UTF-8 here.
