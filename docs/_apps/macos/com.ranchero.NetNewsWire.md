@@ -78,7 +78,7 @@ reports:
     source: body
     notes: Launches and keeps running, downloading its feeds with their unread counts. A selected headline row now draws its blue highlight with the row's text over it, where it drew blank. The article pane is blank, and the Headlines table's header reads 0 news items.
     screenshots:
-      - url: SCREENSHOT_URL
+      - url: https://github.com/user-attachments/assets/1271840c-8b20-4044-92bc-df8b87482464
         caption: A headline selected in the Headlines table
 ---
 
