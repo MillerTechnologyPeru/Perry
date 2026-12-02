@@ -1,7 +1,9 @@
 // kqueue and kevent over epoll. A kqueue is an epoll descriptor with a
 // table of what was registered on it: reading and writing descriptors
-// (EVFILT_READ, EVFILT_WRITE), timers (EVFILT_TIMER, a timerfd each) and
-// user events (EVFILT_USER, which an eventfd of the queue's wakes it for).
+// (EVFILT_READ, EVFILT_WRITE), timers (EVFILT_TIMER, a timerfd each), user
+// events (EVFILT_USER, which an eventfd of the queue's wakes it for) and
+// Mach ports (EVFILT_MACHPORT, which mach.c's ports tell the queues about
+// as messages arrive).
 // Events come back as Darwin's struct kevent, with EV_ADD, EV_DELETE,
 // EV_ENABLE, EV_DISABLE, EV_ONESHOT, EV_CLEAR, EV_DISPATCH and EV_RECEIPT
 // as Darwin treats them; other filters are refused with EINVAL.
@@ -21,6 +23,19 @@
 #include <time.h>
 #include <unistd.h>
 
+/// A change or an event, at kevent64's width: kevent's records are these
+/// without the two words of extension.
+struct kev {
+    uintptr_t ident;
+    int16_t filter;
+    uint16_t flags;
+    uint32_t fflags;
+    intptr_t data;
+    void *udata;
+    uint64_t ext[2];
+};
+
+/// Darwin's struct kevent.
 struct darwin_kevent {
     uintptr_t ident;
     int16_t filter;
@@ -33,7 +48,7 @@ struct darwin_kevent {
 struct darwin_timespec { long tv_sec; long tv_nsec; };
 
 enum {
-    EVFILT_READ_ = -1, EVFILT_WRITE_ = -2, EVFILT_TIMER_ = -7, EVFILT_USER_ = -10,
+    EVFILT_READ_ = -1, EVFILT_WRITE_ = -2, EVFILT_MACHPORT_ = -8, EVFILT_TIMER_ = -7, EVFILT_USER_ = -10,
     EV_ADD_ = 0x1, EV_DELETE_ = 0x2, EV_ENABLE_ = 0x4, EV_DISABLE_ = 0x8, EV_ONESHOT_ = 0x10,
     EV_CLEAR_ = 0x20, EV_RECEIPT_ = 0x40, EV_DISPATCH_ = 0x80, EV_ERROR_ = 0x4000, EV_EOF_ = 0x8000,
 };
@@ -43,6 +58,10 @@ enum {
     NOTE_TRIGGER_ = 0x01000000, NOTE_FFLAGSMASK_ = 0x00ffffff, NOTE_FFCTRLMASK_ = 0xc0000000,
     NOTE_FFAND_ = 0x40000000, NOTE_FFOR_ = 0x80000000, NOTE_FFCOPY_ = 0xc0000000,
 };
+
+/// MACH_RCV_MSG: a Mach port's event takes the message into the buffer the
+/// change gave; and the receive's result for no message.
+enum { MACH_RCV_MSG_ = 0x2, MACH_RCV_TIMED_OUT_ = 0x10004003 };
 
 /// What epoll's data says a ready descriptor is.
 enum { TAG_DESCRIPTOR = 1, TAG_TIMER = 2, TAG_WAKE = 3 };
@@ -54,6 +73,7 @@ typedef struct entry {
     uint32_t fflags;
     intptr_t data;
     void *udata;
+    uint64_t ext[2];        // a Mach port's receive buffer and its size
     bool enabled;
     bool triggered;         // a user event, until delivered
     int timer;              // a timer's timerfd, or -1
@@ -73,9 +93,14 @@ enum { MAX_QUEUES = 4096 };
 static queue *queues[MAX_QUEUES];
 static pthread_mutex_t queues_lock = PTHREAD_MUTEX_INITIALIZER;
 
+/// How many Mach port entries there are, so that sending a message looks at
+/// the queues only when one may be waiting for it.
+static int port_entries;
+
 static void free_queue(queue *q) {
     for (entry *e = q->entries, *next; e; e = next) {
         next = e->next;
+        if (e->filter == EVFILT_MACHPORT_) __atomic_fetch_sub(&port_entries, 1, __ATOMIC_RELAXED);
         if (e->timer >= 0) close(e->timer);
         free(e);
     }
@@ -154,9 +179,10 @@ static int arm_timer(entry *e) {
     return timerfd_settime(e->timer, flags, &spec, NULL);
 }
 
-static int apply_change(queue *q, const struct darwin_kevent *change) {
+static int apply_change(queue *q, const struct kev *change) {
     int16_t filter = change->filter;
-    if (filter != EVFILT_READ_ && filter != EVFILT_WRITE_ && filter != EVFILT_TIMER_ && filter != EVFILT_USER_)
+    if (filter != EVFILT_READ_ && filter != EVFILT_WRITE_ && filter != EVFILT_TIMER_ && filter != EVFILT_USER_ &&
+        filter != EVFILT_MACHPORT_)
         return EINVAL;
     entry *e = find(q, change->ident, filter);
     if (change->flags & EV_DELETE_) {
@@ -168,6 +194,7 @@ static int apply_change(queue *q, const struct darwin_kevent *change) {
             epoll_ctl(q->epoll, EPOLL_CTL_DEL, e->timer, NULL);
             close(e->timer);
         }
+        if (filter == EVFILT_MACHPORT_) __atomic_fetch_sub(&port_entries, 1, __ATOMIC_RELAXED);
         int fd = (int)e->ident;
         free(e);
         if (filter == EVFILT_READ_ || filter == EVFILT_WRITE_) update_descriptor(q, fd);
@@ -184,11 +211,14 @@ static int apply_change(queue *q, const struct darwin_kevent *change) {
         e->next = q->entries;
         q->entries = e;
         added = true;
+        if (filter == EVFILT_MACHPORT_) __atomic_fetch_add(&port_entries, 1, __ATOMIC_RELAXED);
     }
     if (change->flags & EV_ADD_) {
         e->flags = change->flags & (EV_ONESHOT_ | EV_CLEAR_ | EV_DISPATCH_);
         e->udata = change->udata;
         if (filter != EVFILT_USER_) { e->fflags = change->fflags; e->data = change->data; }
+        e->ext[0] = change->ext[0];
+        e->ext[1] = change->ext[1];
     }
     if (change->flags & EV_ENABLE_) e->enabled = true;
     if (change->flags & EV_DISABLE_) e->enabled = false;
@@ -197,7 +227,7 @@ static int apply_change(queue *q, const struct darwin_kevent *change) {
     case EVFILT_WRITE_:
         if (update_descriptor(q, (int)e->ident) != 0) {
             int error = errno;
-            if (added) apply_change(q, &(struct darwin_kevent){ .ident = e->ident, .filter = filter, .flags = EV_DELETE_ });
+            if (added) apply_change(q, &(struct kev){ .ident = e->ident, .filter = filter, .flags = EV_DELETE_ });
             return error;
         }
         return 0;
@@ -211,6 +241,20 @@ static int apply_change(queue *q, const struct darwin_kevent *change) {
         }
         if ((change->flags & (EV_ADD_ | EV_ENABLE_ | EV_DISABLE_)) && arm_timer(e) != 0) return errno;
         return 0;
+    case EVFILT_MACHPORT_: {
+        // A name that is no port or port set is no entry; one with messages
+        // waiting wakes the queue's waiters.
+        int pending = perry_mach_port_pending((uint32_t)e->ident);
+        if (pending < 0) {
+            apply_change(q, &(struct kev){ .ident = e->ident, .filter = filter, .flags = EV_DELETE_ });
+            return ENOENT;
+        }
+        if (pending > 0 && e->enabled) {
+            uint64_t one = 1;
+            (void)!write(q->wake, &one, sizeof(one));
+        }
+        return 0;
+    }
     case EVFILT_USER_: {
         uint32_t value = change->fflags & NOTE_FFLAGSMASK_;
         switch (change->fflags & NOTE_FFCTRLMASK_) {
@@ -235,7 +279,7 @@ static int apply_change(queue *q, const struct darwin_kevent *change) {
 static void delivered(queue *q, entry *e) {
     if (e->filter == EVFILT_USER_ && (e->flags & EV_CLEAR_)) e->triggered = false;
     if (e->flags & EV_ONESHOT_) {
-        apply_change(q, &(struct darwin_kevent){ .ident = e->ident, .filter = e->filter, .flags = EV_DELETE_ });
+        apply_change(q, &(struct kev){ .ident = e->ident, .filter = e->filter, .flags = EV_DELETE_ });
     } else if (e->flags & EV_DISPATCH_) {
         e->enabled = false;
         if (e->filter == EVFILT_READ_ || e->filter == EVFILT_WRITE_) update_descriptor(q, (int)e->ident);
@@ -243,26 +287,65 @@ static void delivered(queue *q, entry *e) {
     }
 }
 
-static void report(struct darwin_kevent *out, entry *e, uint16_t extra, intptr_t data) {
-    *out = (struct darwin_kevent){ .ident = e->ident, .filter = e->filter, .flags = (uint16_t)(e->flags | extra),
+static void report(struct kev *out, entry *e, uint16_t extra, intptr_t data) {
+    *out = (struct kev){ .ident = e->ident, .filter = e->filter, .flags = (uint16_t)(e->flags | extra),
                                    .fflags = e->filter == EVFILT_USER_ ? e->fflags : 0, .data = data, .udata = e->udata };
 }
 
-/// The user events triggered and enabled, as many as fit.
-static int collect_user(queue *q, struct darwin_kevent *events, int capacity, int count) {
+/// The user events triggered and enabled, and the Mach ports with messages
+/// waiting, as many as fit. A port's event is for as long as it has a
+/// message; with MACH_RCV_MSG and a buffer, it takes the message into the
+/// buffer, followed by the trailer, and tells its size and how the receive
+/// went. Otherwise the event's data is the port's name.
+static int collect_ready(queue *q, struct kev *events, int capacity, int count) {
     for (entry *e = q->entries, *next; e && count < capacity; e = next) {
         next = e->next;
-        if (e->filter != EVFILT_USER_ || !e->triggered || !e->enabled) continue;
-        report(&events[count++], e, 0, 0);
-        delivered(q, e);
+        if (!e->enabled) continue;
+        if (e->filter == EVFILT_USER_ && e->triggered) {
+            report(&events[count++], e, 0, 0);
+            delivered(q, e);
+        } else if (e->filter == EVFILT_MACHPORT_ && perry_mach_port_pending((uint32_t)e->ident) > 0) {
+            struct kev *out = &events[count];
+            report(out, e, EV_ADD_, (intptr_t)e->ident);
+            if ((e->fflags & MACH_RCV_MSG_) && e->ext[0]) {
+                uint32_t size = 0;
+                int result = perry_mach_port_take((uint32_t)e->ident, (void *)(uintptr_t)e->ext[0], (uint32_t)e->ext[1], &size);
+                if (result == (int)MACH_RCV_TIMED_OUT_) continue;   // taken by another thread
+                out->data = 0;
+                out->fflags = (uint32_t)result;
+                out->ext[0] = e->ext[0];
+                out->ext[1] = size;
+            }
+            count++;
+            delivered(q, e);
+        }
     }
     return count;
 }
 
-int darwin_kevent(int kq, const struct darwin_kevent *changes, int change_count, struct darwin_kevent *events,
-                  int event_count, const struct darwin_timespec *timeout) DARWIN_SYMBOL(kevent);
-int darwin_kevent(int kq, const struct darwin_kevent *changes, int change_count, struct darwin_kevent *events,
-                  int event_count, const struct darwin_timespec *timeout) {
+/// A message has arrived on a port (in a port set, if `set` is not 0): wakes
+/// the queues that watch either.
+void perry_kqueue_port_changed(uint32_t name, uint32_t set) {
+    if (__atomic_load_n(&port_entries, __ATOMIC_RELAXED) == 0) return;
+    pthread_mutex_lock(&queues_lock);
+    for (int i = 0; i < MAX_QUEUES; i++) {
+        queue *q = queues[i];
+        if (!q) continue;
+        pthread_mutex_lock(&q->lock);
+        for (entry *e = q->entries; e; e = e->next) {
+            if (e->filter == EVFILT_MACHPORT_ && e->enabled && (e->ident == name || (set && e->ident == set))) {
+                uint64_t one = 1;
+                (void)!write(q->wake, &one, sizeof(one));
+                break;
+            }
+        }
+        pthread_mutex_unlock(&q->lock);
+    }
+    pthread_mutex_unlock(&queues_lock);
+}
+
+static int kevent_core(int kq, const struct kev *changes, int change_count, struct kev *events, int event_count,
+                       const struct darwin_timespec *timeout) {
     pthread_mutex_lock(&queues_lock);
     queue *q = kq >= 0 && kq < MAX_QUEUES ? queues[kq] : NULL;
     pthread_mutex_unlock(&queues_lock);
@@ -277,7 +360,7 @@ int darwin_kevent(int kq, const struct darwin_kevent *changes, int change_count,
         if (error || (changes[i].flags & EV_RECEIPT_)) {
             if (count < event_count) {
                 events[count] = changes[i];
-                events[count].flags = EV_ERROR_;
+                events[count].flags = changes[i].flags | EV_ERROR_;
                 events[count].data = perry_darwin_errno_from_linux(error);
                 count++;
             } else if (error) {
@@ -291,7 +374,7 @@ int darwin_kevent(int kq, const struct darwin_kevent *changes, int change_count,
         pthread_mutex_unlock(&q->lock);
         return count;
     }
-    count = collect_user(q, events, event_count, count);
+    count = collect_ready(q, events, event_count, count);
     pthread_mutex_unlock(&q->lock);
 
     int wait = -1;
@@ -311,7 +394,7 @@ int darwin_kevent(int kq, const struct darwin_kevent *changes, int change_count,
         if (kind == TAG_WAKE) {
             uint64_t value;
             while (read(q->wake, &value, sizeof(value)) > 0) {}
-            count = collect_user(q, events, event_count, count);
+            count = collect_ready(q, events, event_count, count);
         } else if (kind == TAG_TIMER) {
             uint64_t expirations = 0;
             if (read(fd, &expirations, sizeof(expirations)) <= 0) continue;
@@ -341,11 +424,42 @@ int darwin_kevent(int kq, const struct darwin_kevent *changes, int change_count,
     return count;
 }
 
+/// kevent, over the same records without the extensions.
+int darwin_kevent(int kq, const struct darwin_kevent *changes, int change_count, struct darwin_kevent *events,
+                  int event_count, const struct darwin_timespec *timeout) DARWIN_SYMBOL(kevent);
+int darwin_kevent(int kq, const struct darwin_kevent *changes, int change_count, struct darwin_kevent *events,
+                  int event_count, const struct darwin_timespec *timeout) {
+    if (change_count < 0 || event_count < 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    struct kev *converted = calloc((size_t)change_count + 1, sizeof(*converted));
+    struct kev *results = calloc((size_t)event_count + 1, sizeof(*results));
+    if (!converted || !results) {
+        free(converted), free(results);
+        errno = ENOMEM;
+        return -1;
+    }
+    for (int i = 0; i < change_count; i++) {
+        converted[i] = (struct kev){ .ident = changes[i].ident, .filter = changes[i].filter, .flags = changes[i].flags,
+                                     .fflags = changes[i].fflags, .data = changes[i].data, .udata = changes[i].udata };
+    }
+    int count = kevent_core(kq, converted, change_count, results, event_count, timeout);
+    for (int i = 0; i < count && i < event_count; i++) {
+        events[i] = (struct darwin_kevent){ .ident = results[i].ident, .filter = results[i].filter, .flags = results[i].flags,
+                                            .fflags = results[i].fflags, .data = results[i].data, .udata = results[i].udata };
+    }
+    int saved = errno;
+    free(converted), free(results);
+    errno = saved;
+    return count;
+}
+
 // MARK: - kevent64
 
 /// Darwin's kevent64_s: kevent's fields at 64 bits, and two words of
-/// extensions, which no filter here uses.
-struct darwin_kevent64 {
+/// extensions, which a Mach port's event uses for its receive buffer.
+struct kev64 {
     uint64_t ident;
     int16_t filter;
     uint16_t flags;
@@ -361,41 +475,43 @@ enum { KEVENT_FLAG_IMMEDIATE = 0x1, KEVENT_FLAG_ERROR_EVENTS = 0x2 };
 /// KEVENT_FLAG_ERROR_EVENTS applies the changes only, and returns the ones
 /// that failed (each change asks for a receipt, which leaves ready events
 /// where they are).
-int darwin_kevent64(int kq, const struct darwin_kevent64 *changes, int change_count, struct darwin_kevent64 *events,
+int darwin_kevent64(int kq, const struct kev64 *changes, int change_count, struct kev64 *events,
                     int event_count, unsigned flags, const struct darwin_timespec *timeout) DARWIN_SYMBOL(kevent64);
-int darwin_kevent64(int kq, const struct darwin_kevent64 *changes, int change_count, struct darwin_kevent64 *events,
+int darwin_kevent64(int kq, const struct kev64 *changes, int change_count, struct kev64 *events,
                     int event_count, unsigned flags, const struct darwin_timespec *timeout) {
     if (change_count < 0 || event_count < 0) {
         errno = EINVAL;
         return -1;
     }
     bool errors_only = flags & KEVENT_FLAG_ERROR_EVENTS;
-    struct darwin_kevent *converted = calloc((size_t)change_count + 1, sizeof(*converted));
+    struct kev *converted = calloc((size_t)change_count + 1, sizeof(*converted));
     int out_capacity = errors_only ? change_count : event_count;
-    struct darwin_kevent *results = calloc((size_t)out_capacity + 1, sizeof(*results));
+    struct kev *results = calloc((size_t)out_capacity + 1, sizeof(*results));
     if (!converted || !results) {
         free(converted), free(results);
         errno = ENOMEM;
         return -1;
     }
     for (int i = 0; i < change_count; i++) {
-        converted[i] = (struct darwin_kevent){
+        converted[i] = (struct kev){
             .ident = (uintptr_t)changes[i].ident, .filter = changes[i].filter, .flags = changes[i].flags,
             .fflags = changes[i].fflags, .data = (intptr_t)changes[i].data, .udata = (void *)(uintptr_t)changes[i].udata,
+            .ext = { changes[i].ext[0], changes[i].ext[1] },
         };
         if (errors_only)
             converted[i].flags |= EV_RECEIPT_;
     }
     struct darwin_timespec immediately = { 0, 0 };
     const struct darwin_timespec *wait = (flags & KEVENT_FLAG_IMMEDIATE) || errors_only ? &immediately : timeout;
-    int count = darwin_kevent(kq, converted, change_count, results, out_capacity, wait);
+    int count = kevent_core(kq, converted, change_count, results, out_capacity, wait);
     int written = 0;
     for (int i = 0; i < count && written < event_count; i++) {
         if (errors_only && results[i].data == 0)
             continue;   // a change that succeeded
-        events[written++] = (struct darwin_kevent64){
+        events[written++] = (struct kev64){
             .ident = results[i].ident, .filter = results[i].filter, .flags = results[i].flags,
             .fflags = results[i].fflags, .data = results[i].data, .udata = (uint64_t)(uintptr_t)results[i].udata,
+            .ext = { results[i].ext[0], results[i].ext[1] },
         };
     }
     int saved = errno;
