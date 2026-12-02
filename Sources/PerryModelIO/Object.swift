@@ -1,10 +1,15 @@
 import CPerryModelIO
 import Glibc
 import PerryObjCInterop
+import SceneCore
+import SceneModel
 
 // MDLObject, the node of an asset's hierarchy, with its components (a
 // transform, a container of children), MDLObjectContainer, MDLTransform,
-// and the cameras and lights an asset may hold.
+// and the cameras and lights an asset may hold. The peers keep the graph an
+// app builds; SceneModel answers paths, lookups and bounds over an engine
+// copy of it (EngineScene), and its transforms, cameras and lights hold the
+// values.
 
 @ObjCClass("MDLObject")
 open class MDLObject: NSObject {
@@ -56,16 +61,25 @@ open class MDLObject: NSObject {
     @ObjCMethod("hidden") func hidden() -> Bool { isHidden }
     @ObjCMethod("setHidden:") func setHidden(_ hidden: Bool) { isHidden = hidden }
 
-    @ObjCMethod("path") func path() -> String { (parentObject?.path() ?? "") + "/" + nameValue }
+    /// The topmost object above this one.
+    var root: MDLObject {
+        var node = self
+        while let parent = node.parentObject { node = parent }
+        return node
+    }
 
+    /// The engine's path, from the top of the hierarchy, its names' spaces and slashes made underscores.
+    @ObjCMethod("path") func path() -> String {
+        let scene = EngineScene()
+        _ = scene.object(for: root)
+        return scene.object(for: self).path
+    }
+
+    /// The engine's lookup: a path relative to this object, names separated by slashes.
     @ObjCMethod("objectAtPath:") func object(atPath path: String?) -> MDLObject? {
         guard let path else { return nil }
-        var current: MDLObject? = self
-        for component in path.split(separator: "/") {
-            current = current?.childObjects.compactMap { ObjCPeers.peer(of: $0.objcObject) as? MDLObject }
-                .first { $0.nameValue == component }
-        }
-        return current === self ? nil : current
+        let scene = EngineScene()
+        return scene.object(for: self).object(atPath: path).flatMap { scene.peer(of: $0) }
     }
 
     @ObjCMethod("transform") func transform() -> NSObject? { component(named: "MDLTransformComponent") }
@@ -93,26 +107,14 @@ open class MDLObject: NSObject {
         (ObjCPeers.peer(of: child.objcObject) as? MDLObject)?.parentObject = self
     }
 
-    /// The local transform at `time`, identity without one.
-    func localMatrix(at time: Double) -> Matrix4 {
-        guard let transform = transform() else { return .identity }
-        if let own = ObjCPeers.peer(of: transform.objcObject) as? MDLTransform { return own.matrixValue }
-        return transform.sendMatrix().matrix
+    /// The engine's bounds of this object and its children, min 0 and max -1 when there is no geometry.
+    @ObjCMethod("boundingBoxAtTime:") func boundingBox(atTime time: Double) -> PerryMDLBoundingBox {
+        PerryMDLBoundingBox(EngineScene().object(for: self).boundingBox(at: time))
     }
 
-    /// The bounds of this object's own geometry, in its own space.
-    func ownBounds(at time: Double) -> PerryMDLBoundingBox { .empty }
-
-    /// The bounds of this object and its children, in its parent's space.
-    func bounds(at time: Double) -> PerryMDLBoundingBox {
-        var box = ownBounds(at: time)
-        for child in childObjects {
-            if let object = ObjCPeers.peer(of: child.objcObject) as? MDLObject { box.add(object.bounds(at: time)) }
-        }
-        return box.transformed(localMatrix(at: time))
-    }
-
-    @ObjCMethod("boundingBoxAtTime:") func boundingBox(atTime time: Double) -> PerryMDLBoundingBox { bounds(at: time).reported }
+    /// The engine object standing for this one in a scene, before its name, transform and children are set:
+    /// subclasses give their own.
+    func makeEngineObject() -> ModelObject { ModelObject() }
 
     @ObjCMethod("enumerateChildObjectsOfClass:root:usingBlock:stopPointer:")
     func enumerateChildObjects(of cls: ObjCClass?, root: NSObject?, block: ObjCBlock?, stop: UnsafeMutablePointer<Int8>?) {
@@ -162,178 +164,285 @@ open class MDLObjectContainer: NSObject {
 
 // MARK: - Transforms
 
+/// SceneModel's ModelTransform, which keys, interpolates, composes and decomposes.
 @ObjCClass("MDLTransform")
 open class MDLTransform: NSObject {
-    var translationValue = SIMD3<Float>(repeating: 0)
-    var rotationValue = SIMD3<Float>(repeating: 0)
-    var shearValue = SIMD3<Float>(repeating: 0)
-    var scaleValue = SIMD3<Float>(repeating: 1)
-    var resets = false
-    var times: Set<Double> = [0]
+    var engine = ModelTransform()
 
     @ObjCMethod("init") public required override init() { super.init() }
 
+    init(_ engine: ModelTransform) {
+        self.engine = engine
+        super.init()
+    }
 
     @ObjCMethod("initWithMatrix:") public init(matrix: PerryMDLFloat4x4) {
+        engine = ModelTransform(matrix: matrix.engine)
         super.init()
-        decompose(matrix.matrix)
     }
 
     @ObjCMethod("initWithMatrix:resetsTransform:") public init(matrix: PerryMDLFloat4x4, resetsTransform: Bool) {
+        engine = ModelTransform(matrix: matrix.engine, resetsTransform: resetsTransform)
         super.init()
-        decompose(matrix.matrix)
-        resets = resetsTransform
     }
 
     @ObjCMethod("initWithTransformComponent:") public init(transformComponent: NSObject?) {
+        if let transformComponent { engine = ModelTransform(matrix: transformComponent.sendMatrix().engine) }
         super.init()
-        if let transformComponent { decompose(transformComponent.sendMatrix().matrix) }
     }
 
     @ObjCMethod("initWithTransformComponent:resetsTransform:") public init(transformComponent: NSObject?, resetsTransform: Bool) {
+        engine = ModelTransform(matrix: transformComponent?.sendMatrix().engine ?? .identity, resetsTransform: resetsTransform)
         super.init()
-        if let transformComponent { decompose(transformComponent.sendMatrix().matrix) }
-        resets = resetsTransform
     }
 
-    /// Translation, then rotation about Z, Y and X, shear and scale.
-    var matrixValue: Matrix4 {
-        var shear = Matrix4.identity
-        (shear[0, 1], shear[0, 2], shear[1, 2]) = (shearValue.x, shearValue.y, shearValue.z)
-        return Matrix4.translation(translationValue) * rotationMatrix * shear * Matrix4.scale(scaleValue)
-    }
+    @ObjCMethod("setIdentity") func setIdentity() { engine.setIdentity() }
 
-    var rotationMatrix: Matrix4 {
-        Matrix4.rotation(z: rotationValue.z) * Matrix4.rotation(y: rotationValue.y) * Matrix4.rotation(x: rotationValue.x)
-    }
-
-    /// Splits a matrix into its translation, rotation, shear and scale.
-    func decompose(_ m: Matrix4) {
-        translationValue = SIMD3(m[0, 3], m[1, 3], m[2, 3])
-        let c0 = SIMD3(m[0, 0], m[1, 0], m[2, 0]), c1 = SIMD3(m[0, 1], m[1, 1], m[2, 1]), c2 = SIMD3(m[0, 2], m[1, 2], m[2, 2])
-        let sx = length(c0)
-        let q0 = sx > 0 ? c0 / sx : SIMD3(1, 0, 0)
-        let a = dot(q0, c1)
-        let c1p = c1 - a * q0
-        let sy = length(c1p)
-        let q1 = sy > 0 ? c1p / sy : SIMD3(0, 1, 0)
-        let b = dot(q0, c2), c = dot(q1, c2)
-        let c2p = c2 - b * q0 - c * q1
-        var sz = length(c2p)
-        var q2 = sz > 0 ? c2p / sz : cross(q0, q1)
-        if dot(cross(q0, q1), q2) < 0 {
-            sz = -sz
-            q2 = -q2
-        }
-        scaleValue = SIMD3(sx, sy, sz)
-        shearValue = SIMD3(sy != 0 ? a / sy : 0, sz != 0 ? b / sz : 0, sz != 0 ? c / sz : 0)
-        // R = Rz Ry Rx: its third row is (-sin y, cos y sin x, cos y cos x).
-        let ry = asinf(max(-1, min(1, -q0.z)))
-        let rx = atan2f(q1.z, q2.z)
-        let rz = atan2f(q0.y, q0.x)
-        rotationValue = SIMD3(rx, ry, rz)
-    }
-
-    @ObjCMethod("setIdentity") func setIdentity() {
-        translationValue = .zero
-        rotationValue = .zero
-        shearValue = .zero
-        scaleValue = SIMD3(repeating: 1)
-    }
-
-    @ObjCMethod("matrix") func matrix() -> PerryMDLFloat4x4 { PerryMDLFloat4x4(matrixValue) }
-    @ObjCMethod("setMatrix:") func setMatrix(_ matrix: PerryMDLFloat4x4) { decompose(matrix.matrix) }
-    @ObjCMethod("resetsTransform") func resetsTransform() -> Bool { resets }
-    @ObjCMethod("setResetsTransform:") func setResetsTransform(_ value: Bool) { resets = value }
-    @ObjCMethod("minimumTime") func minimumTime() -> Double { times.min() ?? 0 }
-    @ObjCMethod("maximumTime") func maximumTime() -> Double { times.max() ?? 0 }
-    @ObjCMethod("keyTimes") func keyTimes() -> NSObject { NSArray.of(times.sorted().map { NSNumber.make(double: $0) }) }
+    @ObjCMethod("matrix") func matrix() -> PerryMDLFloat4x4 { PerryMDLFloat4x4(engine.matrix) }
+    @ObjCMethod("setMatrix:") func setMatrix(_ matrix: PerryMDLFloat4x4) { engine.matrix = matrix.engine }
+    @ObjCMethod("resetsTransform") func resetsTransform() -> Bool { engine.resetsTransform }
+    @ObjCMethod("setResetsTransform:") func setResetsTransform(_ value: Bool) { engine.resetsTransform = value }
+    @ObjCMethod("minimumTime") func minimumTime() -> Double { engine.minimumTime }
+    @ObjCMethod("maximumTime") func maximumTime() -> Double { engine.maximumTime }
+    @ObjCMethod("keyTimes") func keyTimes() -> NSObject { NSArray.of(engine.keyTimes.map { NSNumber.make(double: $0) }) }
 
     @ObjCMethod("setLocalTransform:forTime:") func setLocalTransform(_ matrix: PerryMDLFloat4x4, forTime time: Double) {
-        times.insert(time)
-        decompose(matrix.matrix)
+        engine.setLocalTransform(matrix.engine, at: time)
     }
 
-    @ObjCMethod("setLocalTransform:") func setLocalTransform(_ matrix: PerryMDLFloat4x4) { decompose(matrix.matrix) }
-    @ObjCMethod("localTransformAtTime:") func localTransform(atTime time: Double) -> PerryMDLFloat4x4 { matrix() }
+    @ObjCMethod("setLocalTransform:") func setLocalTransform(_ matrix: PerryMDLFloat4x4) { engine.setLocalTransform(matrix.engine) }
+
+    @ObjCMethod("localTransformAtTime:") func localTransform(atTime time: Double) -> PerryMDLFloat4x4 {
+        PerryMDLFloat4x4(engine.localTransform(at: time))
+    }
 
     @ObjCClassMethod("globalTransformWithObject:atTime:")
     static func globalTransform(object: NSObject?, atTime time: Double) -> PerryMDLFloat4x4 {
-        var result = Matrix4.identity
-        var current = object.flatMap { ObjCPeers.peer(of: $0.objcObject) as? MDLObject }
-        while let node = current {
-            result = node.localMatrix(at: time) * result
-            if let transform = node.transform(), (ObjCPeers.peer(of: transform.objcObject) as? MDLTransform)?.resets ?? false { break }
-            current = node.parentObject
-        }
-        return PerryMDLFloat4x4(result)
+        guard let node = object.flatMap({ ObjCPeers.peer(of: $0.objcObject) as? MDLObject }) else { return PerryMDLFloat4x4(.identity) }
+        let scene = EngineScene()
+        _ = scene.object(for: node.root)
+        return PerryMDLFloat4x4(ModelTransform.globalTransform(of: scene.object(for: node), at: time))
     }
 
-    @ObjCMethod("translationAtTime:") func translation(atTime time: Double) -> PerryMDLFloat3 { PerryMDLFloat3(translationValue) }
-    @ObjCMethod("rotationAtTime:") func rotation(atTime time: Double) -> PerryMDLFloat3 { PerryMDLFloat3(rotationValue) }
-    @ObjCMethod("shearAtTime:") func shear(atTime time: Double) -> PerryMDLFloat3 { PerryMDLFloat3(shearValue) }
-    @ObjCMethod("scaleAtTime:") func scale(atTime time: Double) -> PerryMDLFloat3 { PerryMDLFloat3(scaleValue) }
-    @ObjCMethod("rotationMatrixAtTime:") func rotationMatrix(atTime time: Double) -> PerryMDLFloat4x4 { PerryMDLFloat4x4(rotationMatrix) }
+    @ObjCMethod("translationAtTime:") func translation(atTime time: Double) -> PerryMDLFloat3 { PerryMDLFloat3(engine.translation(at: time)) }
+    @ObjCMethod("rotationAtTime:") func rotation(atTime time: Double) -> PerryMDLFloat3 { PerryMDLFloat3(engine.rotation(at: time)) }
+    @ObjCMethod("shearAtTime:") func shear(atTime time: Double) -> PerryMDLFloat3 { PerryMDLFloat3(engine.shear(at: time)) }
+    @ObjCMethod("scaleAtTime:") func scale(atTime time: Double) -> PerryMDLFloat3 { PerryMDLFloat3(engine.scale(at: time)) }
+    @ObjCMethod("rotationMatrixAtTime:") func rotationMatrix(atTime time: Double) -> PerryMDLFloat4x4 {
+        PerryMDLFloat4x4(engine.rotationMatrix(at: time))
+    }
 
-    @ObjCMethod("setTranslation:forTime:") func setTranslation(_ v: PerryMDLFloat3, forTime time: Double) { times.insert(time); translationValue = v.v }
-    @ObjCMethod("setRotation:forTime:") func setRotation(_ v: PerryMDLFloat3, forTime time: Double) { times.insert(time); rotationValue = v.v }
-    @ObjCMethod("setShear:forTime:") func setShear(_ v: PerryMDLFloat3, forTime time: Double) { times.insert(time); shearValue = v.v }
-    @ObjCMethod("setScale:forTime:") func setScale(_ v: PerryMDLFloat3, forTime time: Double) { times.insert(time); scaleValue = v.v }
+    @ObjCMethod("setTranslation:forTime:") func setTranslation(_ v: PerryMDLFloat3, forTime time: Double) { engine.setTranslation(v.v, at: time) }
+    @ObjCMethod("setRotation:forTime:") func setRotation(_ v: PerryMDLFloat3, forTime time: Double) { engine.setRotation(v.v, at: time) }
+    @ObjCMethod("setShear:forTime:") func setShear(_ v: PerryMDLFloat3, forTime time: Double) { engine.setShear(v.v, at: time) }
+    @ObjCMethod("setScale:forTime:") func setScale(_ v: PerryMDLFloat3, forTime time: Double) { engine.setScale(v.v, at: time) }
 
-    @ObjCMethod("translation") func translation() -> PerryMDLFloat3 { PerryMDLFloat3(translationValue) }
-    @ObjCMethod("setTranslation:") func setTranslation(_ v: PerryMDLFloat3) { translationValue = v.v }
-    @ObjCMethod("rotation") func rotation() -> PerryMDLFloat3 { PerryMDLFloat3(rotationValue) }
-    @ObjCMethod("setRotation:") func setRotation(_ v: PerryMDLFloat3) { rotationValue = v.v }
-    @ObjCMethod("shear") func shear() -> PerryMDLFloat3 { PerryMDLFloat3(shearValue) }
-    @ObjCMethod("setShear:") func setShear(_ v: PerryMDLFloat3) { shearValue = v.v }
-    @ObjCMethod("scale") func scale() -> PerryMDLFloat3 { PerryMDLFloat3(scaleValue) }
-    @ObjCMethod("setScale:") func setScale(_ v: PerryMDLFloat3) { scaleValue = v.v }
+    @ObjCMethod("translation") func translation() -> PerryMDLFloat3 { PerryMDLFloat3(engine.translation) }
+    @ObjCMethod("setTranslation:") func setTranslation(_ v: PerryMDLFloat3) { engine.translation = v.v }
+    @ObjCMethod("rotation") func rotation() -> PerryMDLFloat3 { PerryMDLFloat3(engine.rotation) }
+    @ObjCMethod("setRotation:") func setRotation(_ v: PerryMDLFloat3) { engine.rotation = v.v }
+    @ObjCMethod("shear") func shear() -> PerryMDLFloat3 { PerryMDLFloat3(engine.shear) }
+    @ObjCMethod("setShear:") func setShear(_ v: PerryMDLFloat3) { engine.shear = v.v }
+    @ObjCMethod("scale") func scale() -> PerryMDLFloat3 { PerryMDLFloat3(engine.scale) }
+    @ObjCMethod("setScale:") func setScale(_ v: PerryMDLFloat3) { engine.scale = v.v }
 
+    /// A transform with the same keys.
     @ObjCMethod("copyWithZone:") func copy(zone: UnsafeMutableRawPointer?) -> MDLTransform {
-        let copy = MDLTransform()
-        (copy.translationValue, copy.rotationValue, copy.shearValue, copy.scaleValue) = (translationValue, rotationValue, shearValue, scaleValue)
-        copy.resets = resets
-        copy.times = times
-        return copy
+        let copy = ModelTransform()
+        func keys(_ channel: AnimatedValue<SIMD3<Float>>, _ set: (SIMD3<Float>, Double) -> Void) {
+            for (time, value) in zip(channel.times, channel.values) { set(value, time) }
+        }
+        keys(engine.translationValues, copy.setTranslation)
+        keys(engine.rotationValues, copy.setRotation)
+        keys(engine.shearValues, copy.setShear)
+        keys(engine.scaleValues, copy.setScale)
+        copy.resetsTransform = engine.resetsTransform
+        return MDLTransform(copy)
     }
+}
+
+/// An app's own transform component, as the engine's: its matrix, through messages.
+final class PeerTransform: ModelTransformComponent {
+    let object: NSObject
+
+    init(_ object: NSObject) { self.object = object }
+
+    var matrix: Matrix4x4 {
+        get { object.sendMatrix().engine }
+        set { object.sendSetMatrix(PerryMDLFloat4x4(newValue)) }
+    }
+
+    var resetsTransform: Bool {
+        get { object.sendResetsTransform() }
+        set {}
+    }
+
+    var minimumTime: Double { 0 }
+    var maximumTime: Double { 0 }
+    var keyTimes: [Double] { [] }
+    func localTransform(at time: Double) -> Matrix4x4 { matrix }
+    func setLocalTransform(_ transform: Matrix4x4, at time: Double) { matrix = transform }
+    func setLocalTransform(_ transform: Matrix4x4) { matrix = transform }
+}
+
+extension NSObject {
+    @ObjCMethod("setMatrix:") func sendSetMatrix(_ matrix: PerryMDLFloat4x4)
+}
+
+// MARK: - Scenes
+
+/// A transient engine tree of peers, for the work SceneModel does over a hierarchy: paths, lookups, bounds, global
+/// transforms, baking and export. Meshes read their buffers in place; cameras and lights are the engine objects their
+/// peers hold.
+final class EngineScene {
+    private var engines: [ObjectIdentifier: ModelObject] = [:]
+    private var peers: [ObjectIdentifier: MDLObject] = [:]
+
+    /// The engine object of `peer` and its subtree, made once per scene.
+    func object(for peer: MDLObject) -> ModelObject {
+        if let made = engines[ObjectIdentifier(peer)] { return made }
+        let object = peer.makeEngineObject()
+        engines[ObjectIdentifier(peer)] = object
+        peers[ObjectIdentifier(object)] = peer
+        object.name = peer.nameValue
+        object.isHidden = peer.isHidden
+        object.transform = peer.transform().map { transform -> any ModelTransformComponent in
+            (ObjCPeers.peer(of: transform.objcObject) as? MDLTransform)?.engine ?? PeerTransform(transform)
+        }
+        object.children = ModelObjectContainer()
+        for child in peer.childObjects {
+            guard let node = ObjCPeers.peer(of: child.objcObject) as? MDLObject else { continue }
+            object.addChild(self.object(for: node))
+        }
+        return object
+    }
+
+    func peer(of object: ModelObject) -> MDLObject? { peers[ObjectIdentifier(object)] }
 }
 
 // MARK: - Cameras and lights
 
-/// A camera an asset holds: its projection's values, kept as set.
+/// A camera: SceneModel's ModelCamera holds its values and projects.
 @ObjCClass("MDLCamera")
 open class MDLCamera: MDLObject {
-    var near: Float = 0.1
-    var far: Float = 1000
-    var fieldOfView: Float = 53.999996
-    var aspect: Float = 1
+    var camera = ModelCamera()
 
-    @ObjCMethod("nearVisibilityDistance") func nearVisibilityDistance() -> Float { near }
-    @ObjCMethod("setNearVisibilityDistance:") func setNearVisibilityDistance(_ v: Float) { near = v }
-    @ObjCMethod("farVisibilityDistance") func farVisibilityDistance() -> Float { far }
-    @ObjCMethod("setFarVisibilityDistance:") func setFarVisibilityDistance(_ v: Float) { far = v }
-    @ObjCMethod("fieldOfView") func fieldOfViewValue() -> Float { fieldOfView }
-    @ObjCMethod("setFieldOfView:") func setFieldOfView(_ v: Float) { fieldOfView = v }
-    @ObjCMethod("sensorAspect") func sensorAspect() -> Float { aspect }
-    @ObjCMethod("setSensorAspect:") func setSensorAspect(_ v: Float) { aspect = v }
+    override func makeEngineObject() -> ModelObject { camera }
 
-    /// A right-handed perspective projection.
-    @ObjCMethod("projectionMatrix") func projectionMatrix() -> PerryMDLFloat4x4 {
-        let y = 1 / tanf(fieldOfView * .pi / 360), x = y / aspect, z = far / (near - far)
-        var m = Matrix4([Float](repeating: 0, count: 16))
-        (m[0, 0], m[1, 1], m[2, 2], m[2, 3], m[3, 2]) = (x, y, z, z * near, -1)
-        return PerryMDLFloat4x4(m)
+    @ObjCMethod("projection") func projection() -> UInt { camera.projection.rawValue }
+    @ObjCMethod("setProjection:") func setProjection(_ v: UInt) { camera.projection = CameraProjection(rawValue: v) ?? .perspective }
+    @ObjCMethod("nearVisibilityDistance") func nearVisibilityDistance() -> Float { camera.nearVisibilityDistance }
+    @ObjCMethod("setNearVisibilityDistance:") func setNearVisibilityDistance(_ v: Float) { camera.nearVisibilityDistance = v }
+    @ObjCMethod("farVisibilityDistance") func farVisibilityDistance() -> Float { camera.farVisibilityDistance }
+    @ObjCMethod("setFarVisibilityDistance:") func setFarVisibilityDistance(_ v: Float) { camera.farVisibilityDistance = v }
+    @ObjCMethod("worldToMetersConversionScale") func worldToMetersConversionScale() -> Float { camera.worldToMetersConversionScale }
+    @ObjCMethod("setWorldToMetersConversionScale:") func setWorldToMetersConversionScale(_ v: Float) { camera.worldToMetersConversionScale = v }
+    @ObjCMethod("barrelDistortion") func barrelDistortion() -> Float { camera.barrelDistortion }
+    @ObjCMethod("setBarrelDistortion:") func setBarrelDistortion(_ v: Float) { camera.barrelDistortion = v }
+    @ObjCMethod("fisheyeDistortion") func fisheyeDistortion() -> Float { camera.fisheyeDistortion }
+    @ObjCMethod("setFisheyeDistortion:") func setFisheyeDistortion(_ v: Float) { camera.fisheyeDistortion = v }
+    @ObjCMethod("opticalVignetting") func opticalVignetting() -> Float { camera.opticalVignetting }
+    @ObjCMethod("setOpticalVignetting:") func setOpticalVignetting(_ v: Float) { camera.opticalVignetting = v }
+    @ObjCMethod("chromaticAberration") func chromaticAberration() -> Float { camera.chromaticAberration }
+    @ObjCMethod("setChromaticAberration:") func setChromaticAberration(_ v: Float) { camera.chromaticAberration = v }
+    @ObjCMethod("focalLength") func focalLength() -> Float { camera.focalLength }
+    @ObjCMethod("setFocalLength:") func setFocalLength(_ v: Float) { camera.focalLength = v }
+    @ObjCMethod("focusDistance") func focusDistance() -> Float { camera.focusDistance }
+    @ObjCMethod("setFocusDistance:") func setFocusDistance(_ v: Float) { camera.focusDistance = v }
+    @ObjCMethod("fieldOfView") func fieldOfViewValue() -> Float { camera.fieldOfView }
+    @ObjCMethod("setFieldOfView:") func setFieldOfView(_ v: Float) { camera.fieldOfView = v }
+    @ObjCMethod("fStop") func fStop() -> Float { camera.fStop }
+    @ObjCMethod("setFStop:") func setFStop(_ v: Float) { camera.fStop = v }
+    @ObjCMethod("apertureBladeCount") func apertureBladeCount() -> UInt { UInt(camera.apertureBladeCount) }
+    @ObjCMethod("setApertureBladeCount:") func setApertureBladeCount(_ v: UInt) { camera.apertureBladeCount = Int(v) }
+    @ObjCMethod("maximumCircleOfConfusion") func maximumCircleOfConfusion() -> Float { camera.maximumCircleOfConfusion }
+    @ObjCMethod("setMaximumCircleOfConfusion:") func setMaximumCircleOfConfusion(_ v: Float) { camera.maximumCircleOfConfusion = v }
+    @ObjCMethod("shutterOpenInterval") func shutterOpenInterval() -> Double { camera.shutterOpenInterval }
+    @ObjCMethod("setShutterOpenInterval:") func setShutterOpenInterval(_ v: Double) { camera.shutterOpenInterval = v }
+    @ObjCMethod("sensorVerticalAperture") func sensorVerticalAperture() -> Float { camera.sensorVerticalAperture }
+    @ObjCMethod("setSensorVerticalAperture:") func setSensorVerticalAperture(_ v: Float) { camera.sensorVerticalAperture = v }
+    @ObjCMethod("sensorAspect") func sensorAspect() -> Float { camera.sensorAspect }
+    @ObjCMethod("setSensorAspect:") func setSensorAspect(_ v: Float) { camera.sensorAspect = v }
+    @ObjCMethod("sensorEnlargement") func sensorEnlargement() -> PerryMDLFloat2 { PerryMDLFloat2(v: camera.sensorEnlargement) }
+    @ObjCMethod("setSensorEnlargement:") func setSensorEnlargement(_ v: PerryMDLFloat2) { camera.sensorEnlargement = v.v }
+    @ObjCMethod("sensorShift") func sensorShift() -> PerryMDLFloat2 { PerryMDLFloat2(v: camera.sensorShift) }
+    @ObjCMethod("setSensorShift:") func setSensorShift(_ v: PerryMDLFloat2) { camera.sensorShift = v.v }
+    @ObjCMethod("flash") func flash() -> PerryMDLFloat3 { PerryMDLFloat3(camera.flash) }
+    @ObjCMethod("setFlash:") func setFlash(_ v: PerryMDLFloat3) { camera.flash = v.v }
+    @ObjCMethod("exposureCompression") func exposureCompression() -> PerryMDLFloat2 { PerryMDLFloat2(v: camera.exposureCompression) }
+    @ObjCMethod("setExposureCompression:") func setExposureCompression(_ v: PerryMDLFloat2) { camera.exposureCompression = v.v }
+    @ObjCMethod("exposure") func exposure() -> PerryMDLFloat3 { PerryMDLFloat3(camera.exposure) }
+    @ObjCMethod("setExposure:") func setExposure(_ v: PerryMDLFloat3) { camera.exposure = v.v }
+
+    @ObjCMethod("projectionMatrix") func projectionMatrix() -> PerryMDLFloat4x4 { PerryMDLFloat4x4(camera.projectionMatrix) }
+
+    @ObjCMethod("rayTo:forViewPort:") func ray(to pixel: PerryMDLInt2, forViewPort viewport: PerryMDLInt2) -> PerryMDLFloat3 {
+        PerryMDLFloat3(camera.ray(to: pixel.v, viewport: viewport.v))
+    }
+
+    /// Runs an engine move of the camera on its current transform, and keeps the transform the engine leaves.
+    func move(_ body: (ModelCamera) -> Void) {
+        let peerTransform = transform().flatMap { ObjCPeers.peer(of: $0.objcObject) as? MDLTransform }
+        camera.transform = peerTransform?.engine ?? transform().map(PeerTransform.init)
+        body(camera)
+        if peerTransform == nil, let made = camera.transform as? ModelTransform { setTransform(MDLTransform(made)) }
+    }
+
+    @ObjCMethod("lookAt:") func look(at target: PerryMDLFloat3) { move { $0.look(at: target.v) } }
+    @ObjCMethod("lookAt:from:") func look(at target: PerryMDLFloat3, from position: PerryMDLFloat3) {
+        move { $0.look(at: target.v, from: position.v) }
+    }
+
+    @ObjCMethod("frameBoundingBox:setNearAndFar:") func frame(_ box: PerryMDLBoundingBox, setNearAndFar: Bool) {
+        move { $0.frameBoundingBox(box.engine, setNearAndFar: setNearAndFar) }
     }
 }
 
-/// A light an asset holds.
+/// A light: SceneModel's light of the peer's class holds its values.
 @ObjCClass("MDLLight")
 open class MDLLight: MDLObject {
-    var lightTypeValue: UInt = 0
+    lazy var light: ModelLight = makeLight()
 
-    @ObjCMethod("lightType") func lightType() -> UInt { lightTypeValue }
-    @ObjCMethod("setLightType:") func setLightType(_ v: UInt) { lightTypeValue = v }
+    func makeLight() -> ModelLight { ModelLight() }
+    override func makeEngineObject() -> ModelObject { light }
+
+    @ObjCMethod("lightType") func lightType() -> UInt { light.lightType.rawValue }
+    @ObjCMethod("setLightType:") func setLightType(_ v: UInt) { light.lightType = LightType(rawValue: v) ?? .unknown }
+    @ObjCMethod("colorSpace") func colorSpace() -> String { light.colorSpace }
+    @ObjCMethod("setColorSpace:") func setColorSpace(_ v: String?) { light.colorSpace = v ?? "" }
+
+    @ObjCMethod("irradianceAtPoint:") func irradiance(at point: PerryMDLFloat3) -> PerryMDLFloat4 {
+        PerryMDLFloat4(v: light.irradiance(at: point.v))
+    }
 }
 
-@ObjCClass("MDLPhysicallyPlausibleLight") open class MDLPhysicallyPlausibleLight: MDLLight {}
-@ObjCClass("MDLAreaLight") open class MDLAreaLight: MDLPhysicallyPlausibleLight {}
+@ObjCClass("MDLPhysicallyPlausibleLight")
+open class MDLPhysicallyPlausibleLight: MDLLight {
+    override func makeLight() -> ModelLight { PhysicallyPlausibleLight() }
+    var plausible: PhysicallyPlausibleLight { light as! PhysicallyPlausibleLight }
+
+    @ObjCMethod("setColorByTemperature:") func setColor(byTemperature kelvin: Float) { plausible.setColor(temperature: kelvin) }
+    @ObjCMethod("lumens") func lumens() -> Float { plausible.lumens }
+    @ObjCMethod("setLumens:") func setLumens(_ v: Float) { plausible.lumens = v }
+    @ObjCMethod("innerConeAngle") func innerConeAngle() -> Float { plausible.innerConeAngle }
+    @ObjCMethod("setInnerConeAngle:") func setInnerConeAngle(_ v: Float) { plausible.innerConeAngle = v }
+    @ObjCMethod("outerConeAngle") func outerConeAngle() -> Float { plausible.outerConeAngle }
+    @ObjCMethod("setOuterConeAngle:") func setOuterConeAngle(_ v: Float) { plausible.outerConeAngle = v }
+    @ObjCMethod("attenuationStartDistance") func attenuationStartDistance() -> Float { plausible.attenuationStartDistance }
+    @ObjCMethod("setAttenuationStartDistance:") func setAttenuationStartDistance(_ v: Float) { plausible.attenuationStartDistance = v }
+    @ObjCMethod("attenuationEndDistance") func attenuationEndDistance() -> Float { plausible.attenuationEndDistance }
+    @ObjCMethod("setAttenuationEndDistance:") func setAttenuationEndDistance(_ v: Float) { plausible.attenuationEndDistance = v }
+}
+
+@ObjCClass("MDLAreaLight")
+open class MDLAreaLight: MDLPhysicallyPlausibleLight {
+    override func makeLight() -> ModelLight { AreaLight() }
+    var area: AreaLight { light as! AreaLight }
+
+    @ObjCMethod("areaRadius") func areaRadius() -> Float { area.areaRadius }
+    @ObjCMethod("setAreaRadius:") func setAreaRadius(_ v: Float) { area.areaRadius = v }
+    @ObjCMethod("superEllipticPower") func superEllipticPower() -> PerryMDLFloat2 { PerryMDLFloat2(v: area.superEllipticPower) }
+    @ObjCMethod("setSuperEllipticPower:") func setSuperEllipticPower(_ v: PerryMDLFloat2) { area.superEllipticPower = v.v }
+    @ObjCMethod("aspect") func aspect() -> Float { area.aspect }
+    @ObjCMethod("setAspect:") func setAspect(_ v: Float) { area.aspect = v }
+}
