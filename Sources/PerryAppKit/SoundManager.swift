@@ -1,6 +1,7 @@
 import Glibc
 import PerryObjCInterop
 import CSDL3
+import GraphiteSound
 
 // Mac apps' alone: armv7 runs only iOS apps, so it has none of this.
 #if !arch(arm)
@@ -111,8 +112,13 @@ private struct Samples {
             let compressed = field(20, UInt8.self) == 0xFE
             let bits = Int(compressed ? field(62, UInt16.self) : field(48, UInt16.self))
             // An ExtSoundHeader's 16-bit samples are in the machine's byte
-            // order, an Intel Mac's little-endian; a CmpSoundHeader says.
+            // order, an Intel Mac's little-endian and a PowerPC Mac's
+            // big-endian; a CmpSoundHeader says.
+            #if _endian(big)
+            var format = bits == 16 ? Audio.s16be : Audio.u8
+            #else
             var format = bits == 16 ? Audio.s16le : Audio.u8
+            #endif
             if compressed {
                 guard field(56, Int16.self) == 0 || field(56, Int16.self) == -1 else { return nil }   // notCompressed, fixedCompression with no codec
                 switch field(40, UInt32.self) {
@@ -169,7 +175,7 @@ private final class Channel {
 
     var callback: Callback? {
         let address = memory.load(fromByteOffset: ChannelLayout.callBack, as: UInt.self)
-        return address == 0 ? nil : unsafeBitCast(address, to: Callback.self)
+        return address == 0 ? nil : darwinCallable(unsafeBitCast(address, to: Callback.self))
     }
 
     /// Bytes of the stream played so far: put in, less what's still queued.
@@ -454,6 +460,26 @@ public func SndChannelStatus(_ channel: UnsafeMutableRawPointer?, _ length: Int1
     if length > 12 { status.storeBytes(of: busy ? 1 : 0, toByteOffset: 12, as: UInt8.self) }
     if length > 14 { status.storeBytes(of: paused ? 1 : 0, toByteOffset: 14, as: UInt8.self) }
     return 0
+}
+
+/// OSErr GetSoundHeaderOffset(SndListHandle, long *offset): where a 'snd '
+/// resource's sampled sound header is, from its start (Graphite's), or
+/// badFormat.
+@c(_GetSoundHeaderOffset)
+public func GetSoundHeaderOffset(_ sound: UnsafeMutablePointer<UnsafeMutableRawPointer?>?, _ offset: UnsafeMutablePointer<Int>?) -> Int16 {
+    guard let sound, let bytes = sound.pointee, let offset, let size = SoundHandles.size?(sound) else { return -50 }   // paramErr
+    do {
+        offset.pointee = try SoundResource.headerOffset(in: UnsafeRawBufferPointer(start: bytes, count: max(size, 0)))
+        return 0
+    } catch {
+        return Int16(truncatingIfNeeded: error.code)
+    }
+}
+
+private enum SoundHandles {
+    typealias Size = @convention(c) (UnsafeMutableRawPointer?) -> Int
+    nonisolated(unsafe) static let size = Symbols.symbol("/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices",
+                                                         "_GetHandleSize").map { unsafeBitCast($0, to: Size.self) }
 }
 
 /// NumVersion SndSoundManagerVersion(void): 3.6.8, Mac OS X's.
