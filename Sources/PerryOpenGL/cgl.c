@@ -13,6 +13,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define OPENGL "/System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL"
+
 #define CGL_SYMBOL(name) __asm__("_" #name) __attribute__((visibility("default"), used))
 
 typedef int CGLError;
@@ -22,6 +24,7 @@ enum {
     kCGLBadProperty = 10001,
     kCGLBadRendererInfo = 10003,
     kCGLBadContext = 10004,
+    kCGLBadValue = 10008,
 };
 
 typedef void *id;
@@ -323,4 +326,97 @@ CGLError perry_CGLDescribeRenderer(void *info, int index, int property, int *val
     case 53: case 81: case 75: case 130: *value = 0; return kCGLNoError;
     default: *value = 0; return kCGLBadProperty;
     }
+}
+
+// MARK: - Errors, virtual screens and IOSurface textures
+
+/// const char *CGLErrorString(CGLError): what each code says, as macOS's
+/// words (10000 to 10017); "no such error code" for any other.
+const char *perry_CGLErrorString(CGLError error) CGL_SYMBOL(CGLErrorString);
+const char *perry_CGLErrorString(CGLError error) {
+    static const char *const messages[] = {
+        "invalid pixel format attribute", "invalid renderer property", "invalid pixel format", "invalid renderer info",
+        "invalid context", "invalid drawable", "invalid display", "invalid context state", "invalid numerical value",
+        "invalid share context", "invalid enumeration", "invalid offscreen drawable", "invalid fullscreen drawable",
+        "invalid window", "invalid address", "invalid code module", "invalid memory allocation", "invalid CoreGraphics connection",
+    };
+    if (error == kCGLNoError) return "no error";
+    if (error >= 10000 && error < 10000 + (int)(sizeof(messages) / sizeof(messages[0]))) return messages[error - 10000];
+    return "no such error code";
+}
+
+/// GLuint CGLGetContextRetainCount(CGLContextObj): its retain count, 0 for
+/// none. The context is the NSOpenGLContext, whose own reference is the one
+/// a Mac's NSOpenGLContext holds its CGL context by, and which a program that
+/// only holds the NSOpenGLContext doesn't count: one less than the object's.
+unsigned perry_CGLGetContextRetainCount(id context) CGL_SYMBOL(CGLGetContextRetainCount);
+unsigned perry_CGLGetContextRetainCount(id context) {
+    if (!context || !msg_send) return 0;
+    unsigned count = (unsigned)(uintptr_t)msg_send(context, SELECTOR("retainCount"));
+    return count > 1 ? count - 1 : count;
+}
+
+/// CGLError CGLGetVirtualScreen(CGLContextObj, GLint *screen): the context's
+/// virtual screen, 0, the one renderer's; kCGLBadContext for none.
+CGLError perry_CGLGetVirtualScreen(id context, int *screen) CGL_SYMBOL(CGLGetVirtualScreen);
+CGLError perry_CGLGetVirtualScreen(id context, int *screen) {
+    if (!context) return kCGLBadContext;
+    if (!screen) return kCGLBadValue;
+    *screen = (int)(intptr_t)(msg_send ? msg_send(context, SELECTOR("currentVirtualScreen")) : NULL);
+    return kCGLNoError;
+}
+
+/// CGLError CGLSetVirtualScreen(CGLContextObj, GLint screen): there is one,
+/// so any other is kCGLBadValue, as one past the renderers is on macOS.
+CGLError perry_CGLSetVirtualScreen(id context, int screen) CGL_SYMBOL(CGLSetVirtualScreen);
+CGLError perry_CGLSetVirtualScreen(id context, int screen) {
+    if (!context) return kCGLBadContext;
+    if (screen != 0) return kCGLBadValue;
+    if (msg_send) msg_send(context, SELECTOR("setCurrentVirtualScreen:"), 0);
+    return kCGLNoError;
+}
+
+#define IOSURFACE "/System/Library/Frameworks/IOSurface.framework/Versions/A/IOSurface"
+
+/// CGLError CGLTexImageIOSurface2D(CGLContextObj, GLenum target, GLenum
+/// internalFormat, GLsizei width, GLsizei height, GLenum format, GLenum type,
+/// IOSurfaceRef, GLuint plane): the texture bound to the rectangle target
+/// takes the surface's pixels, a copy of them as they are now (macOS shares
+/// the surface's memory, so later changes to it show). Anything else
+/// than the rectangle target, the first plane and a size that fits in the
+/// surface is kCGLBadValue, as on macOS; no context, kCGLBadContext.
+CGLError perry_CGLTexImageIOSurface2D(id context, unsigned target, unsigned internal_format, int width, int height, unsigned format,
+                                      unsigned type, void *surface, unsigned plane) CGL_SYMBOL(CGLTexImageIOSurface2D);
+CGLError perry_CGLTexImageIOSurface2D(id context, unsigned target, unsigned internal_format, int width, int height, unsigned format,
+                                      unsigned type, void *surface, unsigned plane) {
+    enum { GL_TEXTURE_RECTANGLE = 0x84F5, GL_UNPACK_ROW_LENGTH = 0x0CF2, GL_UNPACK_ALIGNMENT = 0x0CF5 };
+    if (!context) return kCGLBadContext;
+    if (!surface || target != GL_TEXTURE_RECTANGLE || plane != 0 || width <= 0 || height <= 0) return kCGLBadValue;
+    size_t (*get_width)(void *) = (size_t (*)(void *))perry_opengl_lookup(IOSURFACE, "_IOSurfaceGetWidth");
+    size_t (*get_height)(void *) = (size_t (*)(void *))perry_opengl_lookup(IOSURFACE, "_IOSurfaceGetHeight");
+    size_t (*get_row)(void *) = (size_t (*)(void *))perry_opengl_lookup(IOSURFACE, "_IOSurfaceGetBytesPerRow");
+    size_t (*get_element)(void *) = (size_t (*)(void *))perry_opengl_lookup(IOSURFACE, "_IOSurfaceGetBytesPerElement");
+    void *(*get_base)(void *) = (void *(*)(void *))perry_opengl_lookup(IOSURFACE, "_IOSurfaceGetBaseAddress");
+    int (*lock)(void *, unsigned, unsigned *) = (int (*)(void *, unsigned, unsigned *))perry_opengl_lookup(IOSURFACE, "_IOSurfaceLock");
+    int (*unlock)(void *, unsigned, unsigned *) = (int (*)(void *, unsigned, unsigned *))perry_opengl_lookup(IOSURFACE, "_IOSurfaceUnlock");
+    void (*tex_image)(unsigned, int, int, int, int, int, unsigned, unsigned, const void *) =
+        (void (*)(unsigned, int, int, int, int, int, unsigned, unsigned, const void *))perry_opengl_lookup(OPENGL, "_glTexImage2D");
+    void (*pixel_store)(unsigned, int) = (void (*)(unsigned, int))perry_opengl_lookup(OPENGL, "_glPixelStorei");
+    void (*get_integer)(unsigned, int *) = (void (*)(unsigned, int *))perry_opengl_lookup(OPENGL, "_glGetIntegerv");
+    if (!get_width || !get_height || !get_row || !get_element || !get_base || !lock || !unlock || !tex_image || !pixel_store || !get_integer)
+        return kCGLBadValue;
+    if ((size_t)width > get_width(surface) || (size_t)height > get_height(surface)) return kCGLBadValue;
+    const unsigned read_only = 1;                    // kIOSurfaceLockReadOnly
+    if (lock(surface, read_only, NULL) != 0) return kCGLBadValue;
+    size_t element = get_element(surface);
+    int row_length = 0, alignment = 4;
+    get_integer(GL_UNPACK_ROW_LENGTH, &row_length);
+    get_integer(GL_UNPACK_ALIGNMENT, &alignment);
+    pixel_store(GL_UNPACK_ROW_LENGTH, element ? (int)(get_row(surface) / element) : 0);
+    pixel_store(GL_UNPACK_ALIGNMENT, 1);
+    tex_image(target, 0, (int)internal_format, width, height, 0, format, type, get_base(surface));
+    pixel_store(GL_UNPACK_ROW_LENGTH, row_length);
+    pixel_store(GL_UNPACK_ALIGNMENT, alignment);
+    unlock(surface, read_only, NULL);
+    return kCGLNoError;
 }
