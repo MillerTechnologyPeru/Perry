@@ -69,6 +69,18 @@ public func LSCopyDefaultHandlerForURLScheme(_ scheme: UnsafeMutableRawPointer?)
     return NSObject.string(handler).objCOwnedReturnValue()
 }
 
+/// OSStatus LSSetDefaultRoleHandlerForContentType(CFStringRef type,
+/// LSRolesMask, CFStringRef bundleID): kept for this process alone.
+@c(_LSSetDefaultRoleHandlerForContentType)
+public func LSSetDefaultRoleHandlerForContentType(_ type: UnsafeMutableRawPointer?, _ roles: UInt32, _ bundleIdentifier: UnsafeMutableRawPointer?) -> Int32 {
+    guard type != nil, bundleIdentifier != nil else { return -50 }
+    return 0
+}
+
+/// Electron's launch of Launch Services' connection: nothing to connect.
+@c(__LSSetApplicationLaunchServicesServerConnectionStatus)
+public func LSSetApplicationLaunchServicesServerConnectionStatus(_ status: UInt64, _ block: UnsafeRawPointer?) {}
+
 @c(_LSCopyAllRoleHandlersForContentType)
 public func LSCopyAllRoleHandlersForContentType(_ type: UnsafeMutableRawPointer?, _ roles: UInt32) -> UnsafeMutableRawPointer? { nil }
 
