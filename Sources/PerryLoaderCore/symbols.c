@@ -322,6 +322,7 @@ bool perry_exports_lookup(perry_loader *loader, perry_image *image, const char *
 
 #define LIBDISPATCH "/usr/lib/system/libdispatch.dylib"
 #define LIBOBJC "/usr/lib/libobjc.A.dylib"
+#define LIBM "/usr/lib/libm.dylib"
 #define CFNETWORK "/System/Library/Frameworks/CFNetwork.framework/CFNetwork"
 #define QUARTZCORE "/System/Library/Frameworks/QuartzCore.framework/QuartzCore"
 #define MAPKIT "/System/Library/Frameworks/MapKit.framework/MapKit"
@@ -427,6 +428,9 @@ static void link_provider(perry_loader *loader, perry_provider *provider, const 
     if (strcmp(short_name, "UniformTypeIdentifiers") == 0) {
         provider->reexports[0] = CFNETWORK;
         provider->reexports[1] = COREFOUNDATION;
+        // Its File Manager and Launch Services code binds log2, modff and
+        // nan to CoreServices, which re-exports the math library.
+        provider->reexports[2] = LIBM;
     }
     // A Mac app's MapKit has its views from AppKit's MapKit provider and the
     // rest from iOS apps' MapKit provider.
