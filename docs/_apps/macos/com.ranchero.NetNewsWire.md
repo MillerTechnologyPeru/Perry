@@ -20,6 +20,21 @@ reports:
     screenshots:
       - url: https://github.com/user-attachments/assets/ff2977f7-17d9-478d-a7c6-eabb5456f75d
         caption: The main window, with its toolbar, Headlines table and article pane
+  - pr: 509
+    date: 2026-12-01
+    perry: "be2fe6e0"
+    platform: macos
+    cpu: i386
+    app_version: "3.1.7"
+    hardware: HP Notebook
+    os: Debian 13
+    resolution: "781x658"
+    level: 3
+    source: body
+    notes: Launches and keeps running, and downloads its feeds in full. The subscriptions list shows every feed with its unread count (159 in Latest News). The Headlines table stays empty until a feed is selected, and the article pane is blank.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/3ad75c83-7623-4315-a502-efd43f0a5d51
+        caption: The main window, with the subscriptions list and its unread counts
 ---
 
 The i386 Cocoa NetNewsWire 3, run under `perry32` in the `perry-dev`
@@ -31,7 +46,7 @@ out. It opened an empty style document (the Install Style panel) at launch
 until Perry stopped giving document types the app only views as the
 default type.
 
-The subscriptions list on the left doesn't appear; Perry doesn't connect a
-nib drawer's `parentWindow`, `contentView` or `delegate` outlets yet.
-Feeds can't download, since CFNetwork's HTTP read streams don't send
-requests yet, and articles stay blank in a container without WPE WebKit.
+Feeds download over CFNetwork's HTTP read streams, which send their
+requests, follow redirects and deliver a body of any size, and the
+subscriptions list shows their unread counts. Articles stay blank in a
+container without WPE WebKit.
