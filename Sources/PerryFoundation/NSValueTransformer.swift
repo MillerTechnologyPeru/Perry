@@ -100,7 +100,8 @@ final class _NSIsNotNilTransformer: NSValueTransformer {
     }
 }
 
-/// Data unarchived into the object it holds, and archived again.
+/// Data unarchived into the object it holds, and archived again, as a keyed
+/// archive.
 @ObjCClass("_NSKeyedUnarchiveFromDataTransformer")
 class _NSKeyedUnarchiveFromDataTransformer: NSValueTransformer {
     @ObjCMethod("transformedValue:")
@@ -116,8 +117,22 @@ class _NSKeyedUnarchiveFromDataTransformer: NSValueTransformer {
     }
 }
 
+/// The same with NSArchiver's sequential archives, as apps keep colors in
+/// their defaults.
 @ObjCClass("_NSUnarchiveFromDataTransformer")
-final class _NSUnarchiveFromDataTransformer: _NSKeyedUnarchiveFromDataTransformer {}
+final class _NSUnarchiveFromDataTransformer: NSValueTransformer {
+    @ObjCMethod("transformedValue:")
+    override func transformedValue(_ value: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+        guard let value, let unarchiver = "NSUnarchiver".withCString({ ObjC.getClass($0) }) else { return nil }
+        return ObjC.send(UnsafeMutableRawPointer(unarchiver), ObjC.selector("unarchiveObjectWithData:"), value)
+    }
+
+    @ObjCMethod("reverseTransformedValue:")
+    override func reverseTransformedValue(_ value: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+        guard let value, let archiver = "NSArchiver".withCString({ ObjC.getClass($0) }) else { return nil }
+        return ObjC.send(UnsafeMutableRawPointer(archiver), ObjC.selector("archivedDataWithRootObject:"), value)
+    }
+}
 
 /// Data securely unarchived into an object of one of the classes
 /// +allowedTopLevelClasses gives (subclasses name theirs), and archived
