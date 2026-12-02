@@ -134,4 +134,29 @@ public func LSSharedFileListItemCopyResolvedURL(_ item: UnsafeMutableRawPointer?
     error?.pointee = nil
     return SharedFileListItem.urls[item].flatMap { ObjCRuntime.retain($0.objcObject) }
 }
+
+/// CFArrayRef LSSharedFileListCopySnapshot(LSSharedFileListRef, UInt32 *seed):
+/// the items now in the list, each new (+1 in the array), and a seed that
+/// changes with the list's contents.
+@c(_LSSharedFileListCopySnapshot)
+public func LSSharedFileListCopySnapshot(_ list: UnsafeMutableRawPointer?, _ seed: UnsafeMutablePointer<UInt32>?) -> UnsafeMutableRawPointer? {
+    guard let state = SharedFileList.state(list) else {
+        seed?.pointee = 0
+        return nil
+    }
+    seed?.pointee = UInt32(truncatingIfNeeded: state.urls.count)
+    let array = NSMutableArray.empty()
+    for url in state.urls {
+        let item = SharedFileListItem.objCClass.ownedInstance()
+        SharedFileListItem.urls.set(item, url)
+        array.add(NSObject(item))
+        ObjCRuntime.release(item)
+    }
+    return ObjCRuntime.retain(array.objcObject)
+}
+
+/// CFTypeRef LSSharedFileListItemCopyProperty(LSSharedFileListItemRef,
+/// CFStringRef name): items here have no properties set, so NULL.
+@c(_LSSharedFileListItemCopyProperty)
+public func LSSharedFileListItemCopyProperty(_ item: UnsafeMutableRawPointer?, _ name: UnsafeRawPointer?) -> UnsafeMutableRawPointer? { nil }
 #endif
