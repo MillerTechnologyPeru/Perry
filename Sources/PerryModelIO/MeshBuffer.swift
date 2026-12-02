@@ -1,16 +1,13 @@
 import Glibc
 import PerryObjCInterop
+import SceneCore
+import SceneModel
 
 // Mesh buffers: MDLMeshBufferData, whose bytes are an NSMutableData, its
 // allocator and zone, and MDLMeshBufferMap. Meshes read and write any
 // object that is an MDLMeshBuffer (MetalKit's, over Metal buffers) through
-// its map, and make new buffers through their allocator.
-
-/// MDLMeshBufferType.
-enum BufferType {
-    static let vertex: UInt = 1
-    static let index: UInt = 2
-}
+// its map, and make new buffers through their allocator; Bridge.swift hands
+// them to SceneModel as its buffers.
 
 @ObjCClass("MDLMeshBufferMap")
 open class MDLMeshBufferMap: NSObject {
@@ -62,7 +59,7 @@ open class MDLMeshBufferZoneDefault: NSObject {
 
 @ObjCClass("MDLMeshBufferData")
 open class MDLMeshBufferData: NSObject {
-    var typeValue: UInt = BufferType.vertex
+    var typeValue: UInt = MeshBufferType.vertex.rawValue
     var storage: NSMutableData = NSMutableData.make(count: 0)
     var allocatorObject: NSObject?
     var zoneObject: NSObject?
@@ -166,13 +163,14 @@ open class MDLMeshBufferDataAllocator: NSObject {
 open class MDLMeshBufferAllocatorDefault: MDLMeshBufferDataAllocator {}
 
 /// The bytes of any mesh buffer, while `body` runs.
-func withBytes<Result>(of buffer: NSObject, _ body: (UnsafeMutableRawPointer?, Int) -> Result) -> Result {
+func withBytes<Result, Failure: Error>(of buffer: NSObject,
+                                       _ body: (UnsafeMutableRawPointer?, Int) throws(Failure) -> Result) throws(Failure) -> Result {
     if let data = ObjCPeers.peer(of: buffer.objcObject) as? MDLMeshBufferData {
-        return body(data.mutableBytes, data.count)
+        return try body(data.mutableBytes, data.count)
     }
     let map = buffer.sendMap()
-    let length = Int(buffer.sendLength())
-    return withExtendedLifetime(map) { body(map?.sendBytes(), length) }
+    defer { withExtendedLifetime(map) {} }
+    return try body(map?.sendBytes(), Int(buffer.sendLength()))
 }
 
 /// A copy of any mesh buffer's bytes.

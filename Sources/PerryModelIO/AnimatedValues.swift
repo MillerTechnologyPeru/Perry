@@ -1,12 +1,14 @@
 import CPerryModelIO
 import Glibc
 import PerryObjCInterop
+import SceneCore
+import SceneModel
 
 // Animated values: samples of a scalar, vector, quaternion or matrix (or an
-// array of them) at times, kept as doubles and interpolated between, and
-// MDLMatrix4x4Array. Their methods read and write C arrays of floats or
-// doubles laid out as simd lays them out: a vector_float3 takes 16 bytes,
-// a vector_double3 32.
+// array of them) at times, and MDLMatrix4x4Array. SceneModel's AnimatedValue
+// and AnimatedArray keep the keys and interpolate; the peers' methods read
+// and write C arrays of floats or doubles laid out as simd lays them out: a
+// vector_float3 takes 16 bytes, a vector_double3 32.
 
 /// How a kind of value lies in memory: its components and the bytes from
 /// one to the next, as floats and as doubles.
@@ -57,94 +59,169 @@ struct ValueShape {
     }
 }
 
-/// MDLDataPrecision.
-enum Precision {
-    static let undefined: UInt = 0, float: UInt = 1, double: UInt = 2
+// MARK: - Keys
+
+/// An engine value as the doubles its components are.
+protocol FlatValue: AnimatableValue {
+    init(doubles: ArraySlice<Double>)
+    var doubles: [Double] { get }
 }
+
+extension Double: FlatValue {
+    init(doubles: ArraySlice<Double>) { self = doubles.first ?? 0 }
+    var doubles: [Double] { [self] }
+}
+
+extension SIMD2: FlatValue where Scalar == Double {
+    init(doubles: ArraySlice<Double>) { self.init(Array(doubles.prefix(2))) }
+    var doubles: [Double] { [x, y] }
+}
+
+extension SIMD3: FlatValue where Scalar == Double {
+    init(doubles: ArraySlice<Double>) { self.init(Array(doubles.prefix(3))) }
+    var doubles: [Double] { [x, y, z] }
+}
+
+extension SIMD4: FlatValue where Scalar == Double {
+    init(doubles: ArraySlice<Double>) { self.init(Array(doubles.prefix(4))) }
+    var doubles: [Double] { [x, y, z, w] }
+}
+
+extension Quaternion: FlatValue {
+    init(doubles: ArraySlice<Double>) { self.init(vector: SIMD4(doubles.prefix(4).map(Float.init))) }
+    var doubles: [Double] { [Double(vector.x), Double(vector.y), Double(vector.z), Double(vector.w)] }
+}
+
+extension Matrix4x4: FlatValue {
+    init(doubles: ArraySlice<Double>) {
+        let m = Array(doubles.prefix(16)).map(Float.init)
+        self.init(SIMD4(m[0], m[1], m[2], m[3]), SIMD4(m[4], m[5], m[6], m[7]), SIMD4(m[8], m[9], m[10], m[11]), SIMD4(m[12], m[13], m[14], m[15]))
+    }
+    var doubles: [Double] {
+        [columns.0, columns.1, columns.2, columns.3].flatMap { [Double($0.x), Double($0.y), Double($0.z), Double($0.w)] }
+    }
+}
+
+/// The engine's keys of an animated value, read and written as doubles, one sample's worth at a time.
+protocol KeyStore {
+    var times: [Double] { get }
+    var interpolation: AnimatedValueInterpolation { get set }
+    var precision: DataPrecision { get set }
+    /// The doubles one sample has.
+    var width: Int { get }
+    var allValues: [Double] { get }
+    func values(at time: Double) -> [Double]
+    mutating func set(_ values: [Double], at time: Double)
+    mutating func reset(_ values: [Double], times: [Double])
+    mutating func clear()
+}
+
+struct Keys<Value: FlatValue>: KeyStore {
+    var value = AnimatedValue<Value>()
+    let width: Int
+
+    var times: [Double] { value.times }
+    var interpolation: AnimatedValueInterpolation { get { value.interpolation } set { value.interpolation = newValue } }
+    var precision: DataPrecision { get { value.precision } set { value.precision = newValue } }
+    var allValues: [Double] { value.values.flatMap(\.doubles) }
+    func values(at time: Double) -> [Double] { value.value(at: time).doubles }
+    mutating func set(_ values: [Double], at time: Double) { value.set(Value(doubles: values[...]), at: time) }
+
+    mutating func reset(_ values: [Double], times: [Double]) {
+        let samples = stride(from: 0, to: values.count - width + 1, by: width).map { Value(doubles: values[$0..<($0 + width)]) }
+        value.reset(values: samples, times: times)
+    }
+
+    mutating func clear() { value.clear() }
+}
+
+struct ArrayKeys<Element: FlatValue>: KeyStore {
+    var value: AnimatedArray<Element>
+    let components: Int
+
+    init(elementCount: Int, components: Int) {
+        value = AnimatedArray(elementCount: elementCount)
+        self.components = components
+    }
+
+    var width: Int { value.elementCount * components }
+    var times: [Double] { value.times }
+    var interpolation: AnimatedValueInterpolation { get { value.interpolation } set { value.interpolation = newValue } }
+    var precision: DataPrecision { get { value.precision } set { value.precision = newValue } }
+    var allValues: [Double] { value.values.flatMap { $0.flatMap(\.doubles) } }
+    func values(at time: Double) -> [Double] { value.value(at: time).flatMap(\.doubles) }
+
+    func elements(_ values: ArraySlice<Double>) -> [Element] {
+        stride(from: values.startIndex, to: values.endIndex - components + 1, by: components)
+            .map { Element(doubles: values[$0..<($0 + components)]) }
+    }
+
+    mutating func set(_ values: [Double], at time: Double) { value.set(elements(values[...]), at: time) }
+    mutating func reset(_ values: [Double], times: [Double]) { value.reset(elements: elements(values[...]), times: times) }
+    mutating func clear() { value.clear() }
+}
+
+// MARK: - Animated values
 
 @ObjCClass("MDLAnimatedValue")
 open class MDLAnimatedValue: NSObject {
-    /// Samples, in time order: each the flattened values at its time.
-    var samples: [(time: Double, values: [Double])] = []
-    var interpolationValue: UInt = 1
-    var precisionValue = Precision.undefined
-    /// The doubles one sample has.
-    var width: Int { 1 }
+    lazy var keys: any KeyStore = makeKeys()
+
+    /// The keys of the peer's kind of value.
+    func makeKeys() -> any KeyStore { Keys<Double>(width: 1) }
+
+    var width: Int { keys.width }
 
     @ObjCMethod("init") public required override init() { super.init() }
 
-    @ObjCMethod("isAnimated") func isAnimated() -> Bool { samples.count > 1 }
-    @ObjCMethod("precision") func precision() -> UInt { precisionValue }
-    @ObjCMethod("timeSampleCount") func timeSampleCount() -> UInt { UInt(samples.count) }
-    @ObjCMethod("minimumTime") func minimumTime() -> Double { samples.first?.time ?? 0 }
-    @ObjCMethod("maximumTime") func maximumTime() -> Double { samples.last?.time ?? 0 }
-    @ObjCMethod("interpolation") func interpolation() -> UInt { interpolationValue }
-    @ObjCMethod("setInterpolation:") func setInterpolation(_ v: UInt) { interpolationValue = v }
-    @ObjCMethod("keyTimes") func keyTimes() -> NSObject { NSArray.of(samples.map { NSNumber.make(double: $0.time) }) }
-    @ObjCMethod("clear") func clear() { samples = [] }
+    @ObjCMethod("isAnimated") func isAnimated() -> Bool { keys.times.count > 1 }
+    @ObjCMethod("precision") func precision() -> UInt { keys.precision.rawValue }
+    @ObjCMethod("timeSampleCount") func timeSampleCount() -> UInt { UInt(keys.times.count) }
+    @ObjCMethod("minimumTime") func minimumTime() -> Double { keys.times.first ?? 0 }
+    @ObjCMethod("maximumTime") func maximumTime() -> Double { keys.times.last ?? 0 }
+    @ObjCMethod("interpolation") func interpolation() -> UInt { keys.interpolation.rawValue }
+    @ObjCMethod("setInterpolation:") func setInterpolation(_ v: UInt) { keys.interpolation = AnimatedValueInterpolation(rawValue: v) ?? .linear }
+    @ObjCMethod("keyTimes") func keyTimes() -> NSObject { NSArray.of(keys.times.map { NSNumber.make(double: $0) }) }
+    @ObjCMethod("clear") func clear() { keys.clear() }
 
     @ObjCMethod("getTimes:maxCount:") func getTimes(_ times: UnsafeMutablePointer<Double>?, maxCount: UInt) -> UInt {
         guard let times else { return 0 }
-        let count = min(samples.count, Int(maxCount))
-        for i in 0..<count { times[i] = samples[i].time }
+        let all = keys.times
+        let count = min(all.count, Int(maxCount))
+        for i in 0..<count { times[i] = all[i] }
         return UInt(count)
     }
 
     @ObjCMethod("copyWithZone:") func copy(zone: UnsafeMutableRawPointer?) -> MDLAnimatedValue {
         let copy = type(of: self).init()
-        copy.samples = samples
-        copy.interpolationValue = interpolationValue
-        copy.precisionValue = precisionValue
-        copyExtra(to: copy)
+        (copy as? AnimatedArrayValue)?.elements = (self as? AnimatedArrayValue)?.elements ?? 0
+        copy.keys = keys
         return copy
     }
 
-    func copyExtra(to copy: MDLAnimatedValue) {}
+    /// The engine sets the precision with the first key; this says which setter it was.
+    func notePrecision(double: Bool) {
+        if keys.precision == .undefined { keys.precision = double ? .double : .float }
+    }
 
-    /// Sets the values at `time`, replacing a sample there.
     func set(_ values: [Double], at time: Double, double: Bool) {
-        precisionValue = double ? Precision.double : Precision.float
-        if let index = samples.firstIndex(where: { $0.time == time }) {
-            samples[index].values = values
-        } else {
-            let index = samples.firstIndex { $0.time > time } ?? samples.count
-            samples.insert((time, values), at: index)
-        }
+        notePrecision(double: double)
+        keys.set(values, at: time)
     }
 
-    /// Replaces every sample: `values` holds one sample per time.
     func reset(_ values: [Double], times: [Double], double: Bool) {
-        precisionValue = double ? Precision.double : Precision.float
-        samples = []
-        let width = width
-        for (i, time) in times.enumerated() where (i + 1) * width <= values.count {
-            set(Array(values[(i * width)..<((i + 1) * width)]), at: time, double: double)
-        }
+        notePrecision(double: double)
+        keys.reset(values, times: times)
     }
 
-    /// The values at `time`: the nearest sample's beyond the ends, between
-    /// samples the earlier one's or a blend, as the interpolation says.
-    func values(at time: Double) -> [Double] {
-        guard let first = samples.first, let last = samples.last else { return [Double](repeating: 0, count: width) }
-        if time <= first.time { return first.values }
-        if time >= last.time { return last.values }
-        let next = samples.firstIndex { $0.time > time }!
-        let (a, b) = (samples[next - 1], samples[next])
-        guard interpolationValue == 1 else { return a.values }
-        let t = (time - a.time) / (b.time - a.time)
-        return blend(a.values, b.values, t)
-    }
+    func values(at time: Double) -> [Double] { keys.values(at: time) }
 
-    func blend(_ a: [Double], _ b: [Double], _ t: Double) -> [Double] { zip(a, b).map { $0 + ($1 - $0) * t } }
-
-    /// Every sample's values, one after another.
-    var allValues: [Double] { samples.flatMap(\.values) }
+    var allValues: [Double] { keys.allValues }
 }
 
 /// An animated value of one kind, its values read and written as `shape`.
 open class AnimatedSingle: MDLAnimatedValue {
     class var shape: ValueShape { .scalar }
-    override var width: Int { Self.shape.components }
 
     func setValue(_ pointer: UnsafeRawPointer, at time: Double, double: Bool) {
         set(Self.shape.read(pointer, count: 1, double: double), at: time, double: double)
@@ -182,6 +259,7 @@ open class MDLAnimatedScalar: AnimatedSingle {
 @ObjCClass("MDLAnimatedVector2")
 open class MDLAnimatedVector2: AnimatedSingle {
     override class var shape: ValueShape { .vector2 }
+    override func makeKeys() -> any KeyStore { Keys<SIMD2<Double>>(width: 2) }
 
     @ObjCMethod("setFloat2:atTime:") func setFloat2(_ v: PerryMDLFloat2, atTime time: Double) { set([Double(v.v.x), Double(v.v.y)], at: time, double: false) }
     @ObjCMethod("setDouble2:atTime:") func setDouble2(_ v: PerryMDLDouble2, atTime time: Double) { set([v.v.x, v.v.y], at: time, double: true) }
@@ -208,7 +286,7 @@ enum DoubleVectors {
         #if arch(x86_64)
         perry_mdl_set_vector_getter { object, _, out, time in
             guard let object, let out, let value = ObjCPeers.peer(of: object) as? MDLAnimatedValue else { return }
-            let values = value.samples.isEmpty ? [Double](repeating: 0, count: value.width) : value.values(at: time)
+            let values = value.values(at: time)
             for i in 0..<4 { out[i] = i < values.count ? values[i] : 0 }
         }
         let implementation: @convention(c) () -> Void = lanes == 3 ? perry_mdl_double3_return : perry_mdl_double4_return
@@ -221,6 +299,7 @@ enum DoubleVectors {
 @ObjCClass("MDLAnimatedVector3")
 open class MDLAnimatedVector3: AnimatedSingle {
     override class var shape: ValueShape { .vector3 }
+    override func makeKeys() -> any KeyStore { Keys<SIMD3<Double>>(width: 3) }
 
     open override class func didDefineObjCClass(_ cls: ObjCClass) { DoubleVectors.install(cls, selector: "double3AtTime:", lanes: 3) }
 
@@ -247,6 +326,7 @@ open class MDLAnimatedVector3: AnimatedSingle {
 @ObjCClass("MDLAnimatedVector4")
 open class MDLAnimatedVector4: AnimatedSingle {
     override class var shape: ValueShape { .vector4 }
+    override func makeKeys() -> any KeyStore { Keys<SIMD4<Double>>(width: 4) }
 
     open override class func didDefineObjCClass(_ cls: ObjCClass) { DoubleVectors.install(cls, selector: "double4AtTime:", lanes: 4) }
 
@@ -270,30 +350,10 @@ open class MDLAnimatedVector4: AnimatedSingle {
     @ObjCMethod("getDouble4Array:maxCount:") func getDoubles(_ p: UnsafeMutableRawPointer?, maxCount: UInt) -> UInt { getValues(p, maxCount: maxCount, double: true) }
 }
 
-/// Spherical interpolation of quaternions (x, y, z, w), by the shorter way.
-func slerp(_ a: [Double], _ b: [Double], _ t: Double, offset: Int = 0) -> [Double] {
-    var q = Array(b[offset..<(offset + 4)])
-    let p = Array(a[offset..<(offset + 4)])
-    var cosine = zip(p, q).map(*).reduce(0, +)
-    if cosine < 0 {
-        q = q.map { -$0 }
-        cosine = -cosine
-    }
-    if cosine > 0.9995 {
-        let mixed = zip(p, q).map { $0 + ($1 - $0) * t }
-        let length = mixed.map { $0 * $0 }.reduce(0, +).squareRoot()
-        return mixed.map { $0 / length }
-    }
-    let angle = acos(cosine), s = sin(angle)
-    let wa = sin((1 - t) * angle) / s, wb = sin(t * angle) / s
-    return zip(p, q).map { $0 * wa + $1 * wb }
-}
-
 @ObjCClass("MDLAnimatedQuaternion")
 open class MDLAnimatedQuaternion: AnimatedSingle {
     override class var shape: ValueShape { .vector4 }
-
-    override func blend(_ a: [Double], _ b: [Double], _ t: Double) -> [Double] { slerp(a, b, t) }
+    override func makeKeys() -> any KeyStore { Keys<Quaternion>(width: 4) }
 
     @ObjCMethod("setFloatQuaternion:atTime:") func setFloatQuaternion(_ v: PerryMDLFloat4, atTime time: Double) {
         set([Double(v.v.x), Double(v.v.y), Double(v.v.z), Double(v.v.w)], at: time, double: false)
@@ -302,12 +362,10 @@ open class MDLAnimatedQuaternion: AnimatedSingle {
         set(v.values, at: time, double: true)
     }
     @ObjCMethod("floatQuaternionAtTime:") func floatQuaternion(atTime time: Double) -> PerryMDLFloat4 {
-        guard !samples.isEmpty else { return PerryMDLFloat4(v: SIMD4(0, 0, 0, 1)) }
         let v = values(at: time)
         return PerryMDLFloat4(v: SIMD4(Float(v[0]), Float(v[1]), Float(v[2]), Float(v[3])))
     }
     @ObjCMethod("doubleQuaternionAtTime:") func doubleQuaternion(atTime time: Double) -> PerryMDLDouble4 {
-        guard !samples.isEmpty else { return PerryMDLDouble4([0, 0, 0, 1]) }
         let v = values(at: time)
         return PerryMDLDouble4(v)
     }
@@ -324,20 +382,18 @@ open class MDLAnimatedQuaternion: AnimatedSingle {
 @ObjCClass("MDLAnimatedMatrix4x4")
 open class MDLAnimatedMatrix4x4: AnimatedSingle {
     override class var shape: ValueShape { .matrix }
+    override func makeKeys() -> any KeyStore { Keys<Matrix4x4>(width: 16) }
 
     @ObjCMethod("setFloat4x4:atTime:") func setFloat4x4(_ v: PerryMDLFloat4x4, atTime time: Double) {
-        set(v.matrix.c.map(Double.init), at: time, double: false)
+        set(v.engine.doubles, at: time, double: false)
     }
     @ObjCMethod("setDouble4x4:atTime:") func setDouble4x4(_ v: PerryMDLDouble4x4, atTime time: Double) {
         set(v.values, at: time, double: true)
     }
     @ObjCMethod("float4x4AtTime:") func float4x4(atTime time: Double) -> PerryMDLFloat4x4 {
-        guard !samples.isEmpty else { return PerryMDLFloat4x4(Matrix4.identity) }
-        return PerryMDLFloat4x4(Matrix4(values(at: time).map(Float.init)))
+        PerryMDLFloat4x4(Matrix4x4(doubles: values(at: time)[...]))
     }
-    @ObjCMethod("double4x4AtTime:") func double4x4(atTime time: Double) -> PerryMDLDouble4x4 {
-        PerryMDLDouble4x4(samples.isEmpty ? Matrix4.identity.c.map(Double.init) : values(at: time))
-    }
+    @ObjCMethod("double4x4AtTime:") func double4x4(atTime time: Double) -> PerryMDLDouble4x4 { PerryMDLDouble4x4(values(at: time)) }
     @ObjCMethod("resetWithFloat4x4Array:atTimes:count:")
     func reset(floats: UnsafeRawPointer?, times: UnsafePointer<Double>?, count: UInt) { resetValues(floats, times: times, count: count, double: false) }
     @ObjCMethod("resetWithDouble4x4Array:atTimes:count:")
@@ -349,13 +405,20 @@ open class MDLAnimatedMatrix4x4: AnimatedSingle {
 // MARK: - Arrays
 
 /// An animated array of `elementCount` values of one kind.
-open class AnimatedArray: MDLAnimatedValue {
+open class AnimatedArrayValue: MDLAnimatedValue {
     class var shape: ValueShape { .scalar }
     var elements = 0
-    override var width: Int { elements * Self.shape.components }
 
-    override func copyExtra(to copy: MDLAnimatedValue) { (copy as? AnimatedArray)?.elements = elements }
+    /// The engine's array keys for `elements` values.
+    func makeArrayKeys() -> any KeyStore { ArrayKeys<Double>(elementCount: elements, components: 1) }
+    override func makeKeys() -> any KeyStore { makeArrayKeys() }
 
+    func setUp(elementCount: UInt) {
+        elements = Int(elementCount)
+        keys = makeArrayKeys()
+    }
+
+    /// An array of fewer values is filled out with zeros; the engine ignores one of another length.
     func setArray(_ pointer: UnsafeRawPointer?, count: UInt, at time: Double, double: Bool) {
         var values = Self.shape.read(pointer, count: min(Int(count), elements), double: double)
         values += [Double](repeating: 0, count: max(width - values.count, 0))
@@ -377,10 +440,10 @@ open class AnimatedArray: MDLAnimatedValue {
 }
 
 @ObjCClass("MDLAnimatedScalarArray")
-open class MDLAnimatedScalarArray: AnimatedArray {
+open class MDLAnimatedScalarArray: AnimatedArrayValue {
     @ObjCMethod("initWithElementCount:") public init(elementCount: UInt) {
         super.init()
-        elements = Int(elementCount)
+        setUp(elementCount: elementCount)
     }
 
     public required init() { super.init() }
@@ -412,10 +475,10 @@ open class MDLAnimatedScalarArray: AnimatedArray {
 }
 
 @ObjCClass("MDLAnimatedVector3Array")
-open class MDLAnimatedVector3Array: AnimatedArray {
+open class MDLAnimatedVector3Array: AnimatedArrayValue {
     @ObjCMethod("initWithElementCount:") public init(elementCount: UInt) {
         super.init()
-        elements = Int(elementCount)
+        setUp(elementCount: elementCount)
     }
 
     public required init() { super.init() }
@@ -423,6 +486,7 @@ open class MDLAnimatedVector3Array: AnimatedArray {
     @ObjCMethod("elementCount") func elementCount() -> UInt { UInt(elements) }
 
     override class var shape: ValueShape { .vector3 }
+    override func makeArrayKeys() -> any KeyStore { ArrayKeys<SIMD3<Double>>(elementCount: elements, components: 3) }
 
     @ObjCMethod("setFloat3Array:count:atTime:") func setFloats(_ p: UnsafeRawPointer?, count: UInt, atTime time: Double) {
         setArray(p, count: count, at: time, double: false)
@@ -449,10 +513,10 @@ open class MDLAnimatedVector3Array: AnimatedArray {
 }
 
 @ObjCClass("MDLAnimatedQuaternionArray")
-open class MDLAnimatedQuaternionArray: AnimatedArray {
+open class MDLAnimatedQuaternionArray: AnimatedArrayValue {
     @ObjCMethod("initWithElementCount:") public init(elementCount: UInt) {
         super.init()
-        elements = Int(elementCount)
+        setUp(elementCount: elementCount)
     }
 
     public required init() { super.init() }
@@ -460,10 +524,7 @@ open class MDLAnimatedQuaternionArray: AnimatedArray {
     @ObjCMethod("elementCount") func elementCount() -> UInt { UInt(elements) }
 
     override class var shape: ValueShape { .vector4 }
-
-    override func blend(_ a: [Double], _ b: [Double], _ t: Double) -> [Double] {
-        stride(from: 0, to: a.count, by: 4).flatMap { slerp(a, b, t, offset: $0) }
-    }
+    override func makeArrayKeys() -> any KeyStore { ArrayKeys<Quaternion>(elementCount: elements, components: 4) }
 
     @ObjCMethod("setFloatQuaternionArray:count:atTime:") func setFloats(_ p: UnsafeRawPointer?, count: UInt, atTime time: Double) {
         setArray(p, count: count, at: time, double: false)
@@ -491,7 +552,7 @@ open class MDLAnimatedQuaternionArray: AnimatedArray {
 open class MDLMatrix4x4Array: NSObject {
     var elements = 0
     var values: [Double] = []
-    var precisionValue = Precision.undefined
+    var precisionValue = DataPrecision.undefined.rawValue
 
     @ObjCMethod("init") public required override init() { super.init() }
 
@@ -506,7 +567,7 @@ open class MDLMatrix4x4Array: NSObject {
     @ObjCMethod("clear") func clear() { values = [Double](repeating: 0, count: elements * 16) }
 
     func setValues(_ p: UnsafeRawPointer?, count: UInt, double: Bool) {
-        precisionValue = double ? Precision.double : Precision.float
+        precisionValue = (double ? DataPrecision.double : .float).rawValue
         var read = ValueShape.matrix.read(p, count: min(Int(count), elements), double: double)
         read += [Double](repeating: 0, count: max(elements * 16 - read.count, 0))
         values = read

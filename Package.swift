@@ -181,6 +181,9 @@ let package = Package(
         // NetworkManager.
         .package(url: "https://github.com/PureSwift/DBus.git", exact: "0.3.1"),
         .package(url: "https://github.com/PureSwift/swift-hardware.git", branch: "master"),
+        // swift-scene's SceneModel: Model I/O's engine, written Swift-first against Apple's recorded output, which
+        // Model I/O's provider is moving onto.
+        .package(url: "https://github.com/PureSwift/swift-scene.git", branch: "master"),
         // Sockets and their addresses, typed, for CFSocket.
         .package(url: "https://github.com/PureSwift/Socket.git", from: "0.7.0"),
         .package(url: "https://github.com/apple/swift-log.git", from: "1.4.0"),
@@ -764,10 +767,13 @@ let package = Package(
         .target(name: "CPerryModelIO"),
         // Model I/O: vertex descriptors, mesh buffers, meshes and their
         // generators, materials, transforms, animated values and assets,
-        // which load and export Wavefront OBJ files.
+        // which load and export Wavefront OBJ files. Its peers are moving onto
+        // SceneModel, family by family.
         .target(
             name: "PerryModelIO",
-            dependencies: ["CPerryModelIO", "PerryInterface", "PerryObjCInterop"],
+            dependencies: ["CPerryModelIO", "PerryInterface", "PerryObjCInterop",
+                           .product(name: "SceneCore", package: "swift-scene"),
+                           .product(name: "SceneModel", package: "swift-scene")],
             plugins: ["PerryProviderPlugin"]
         ),
         // Generates a provider's perry_provider_startup and perry_provider_symbol
