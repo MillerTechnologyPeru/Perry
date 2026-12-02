@@ -18,6 +18,22 @@ enum {
 
 #define GLU_EXPORT(name) __attribute__((visibility("default"), used)) __asm__("_" #name)
 
+// A function some of whose arguments come after a double, or past f8. On
+// 32-bit PowerPC, Darwin's caller leaves the general registers a double
+// would have taken unset and goes on in the next ones, where Linux's callee
+// doesn't look: there it is exported as perry_ppc_moved_<name>, with its
+// type encoding from perry_ppc_types_<name>, and the loader moves Darwin's
+// arguments to where Linux's ABI has them (ppc_abi.c). Elsewhere it is
+// exported as it is.
+#if defined(__powerpc__) && !defined(__powerpc64__)
+#define GLU_MOVED_EXPORT(name, types) \
+    __attribute__((visibility("default"), used)) __asm__("perry_ppc_moved_" #name); \
+    __attribute__((visibility("default"), used)) const char *perry_ppc_types_##name(void); \
+    const char *perry_ppc_types_##name(void) { return types; }
+#else
+#define GLU_MOVED_EXPORT(name, types) GLU_EXPORT(name);
+#endif
+
 // libGL's functions, looked up once each.
 #define GL_FUNCTION(type, name, arguments) \
     static type (*name##_function) arguments; \
@@ -63,7 +79,7 @@ static void cross(const double a[3], const double b[3], double out[3]) {
 }
 
 void perry_gluLookAt(double eyeX, double eyeY, double eyeZ, double centerX, double centerY, double centerZ,
-                     double upX, double upY, double upZ) GLU_EXPORT(gluLookAt);
+                     double upX, double upY, double upZ) GLU_MOVED_EXPORT(gluLookAt, "vddddddddd")
 void perry_gluLookAt(double eyeX, double eyeY, double eyeZ, double centerX, double centerY, double centerZ,
                      double upX, double upY, double upZ) {
     double forward[3] = {centerX - eyeX, centerY - eyeY, centerZ - eyeZ}, up[3] = {upX, upY, upZ}, side[3];
@@ -131,7 +147,7 @@ static int invert(const double m[16], double out[16]) {
 }
 
 int perry_gluProject(double objX, double objY, double objZ, const double *model, const double *projection,
-                     const int *viewport, double *winX, double *winY, double *winZ) GLU_EXPORT(gluProject);
+                     const int *viewport, double *winX, double *winY, double *winZ) GLU_MOVED_EXPORT(gluProject, "iddd^d^d^i^d^d^d")
 int perry_gluProject(double objX, double objY, double objZ, const double *model, const double *projection,
                      const int *viewport, double *winX, double *winY, double *winZ) {
     double in[4] = {objX, objY, objZ, 1}, eye[4], clip[4];
@@ -146,7 +162,7 @@ int perry_gluProject(double objX, double objY, double objZ, const double *model,
 }
 
 int perry_gluUnProject(double winX, double winY, double winZ, const double *model, const double *projection,
-                       const int *viewport, double *objX, double *objY, double *objZ) GLU_EXPORT(gluUnProject);
+                       const int *viewport, double *objX, double *objY, double *objZ) GLU_MOVED_EXPORT(gluUnProject, "iddd^d^d^i^d^d^d")
 int perry_gluUnProject(double winX, double winY, double winZ, const double *model, const double *projection,
                        const int *viewport, double *objX, double *objY, double *objZ) {
     double both[16], inverse[16];
@@ -208,7 +224,7 @@ static immediate gl_immediate(void) {
 }
 
 /// A cylinder (a cone if the radii differ) around z, from 0 to height.
-void perry_gluCylinder(quadric *q, double base, double top, double height, int slices, int stacks) GLU_EXPORT(gluCylinder);
+void perry_gluCylinder(quadric *q, double base, double top, double height, int slices, int stacks) GLU_MOVED_EXPORT(gluCylinder, "v^vdddii")
 void perry_gluCylinder(quadric *q, double base, double top, double height, int slices, int stacks) {
     immediate gl = gl_immediate();
     if (!q || !gl.begin || !gl.end || !gl.vertex || slices < 1 || stacks < 1) return;
@@ -238,7 +254,7 @@ void perry_gluCylinder(quadric *q, double base, double top, double height, int s
 /// Part of a disk in the z = 0 plane: from start degrees (0 at +y, clockwise
 /// toward +x) through sweep degrees, between the two radii.
 void perry_gluPartialDisk(quadric *q, double inner, double outer, int slices, int loops, double start, double sweep)
-    GLU_EXPORT(gluPartialDisk);
+    GLU_MOVED_EXPORT(gluPartialDisk, "v^vddiidd")
 void perry_gluPartialDisk(quadric *q, double inner, double outer, int slices, int loops, double start, double sweep) {
     immediate gl = gl_immediate();
     if (!q || !gl.begin || !gl.end || !gl.vertex || slices < 1 || loops < 1 || outer <= 0) return;
@@ -264,13 +280,13 @@ void perry_gluPartialDisk(quadric *q, double inner, double outer, int slices, in
     }
 }
 
-void perry_gluDisk(quadric *q, double inner, double outer, int slices, int loops) GLU_EXPORT(gluDisk);
+void perry_gluDisk(quadric *q, double inner, double outer, int slices, int loops) GLU_MOVED_EXPORT(gluDisk, "v^vddii")
 void perry_gluDisk(quadric *q, double inner, double outer, int slices, int loops) {
     perry_gluPartialDisk(q, inner, outer, slices, loops, 0, 360);
 }
 
 /// A sphere around the origin, in stacks from +z to -z.
-void perry_gluSphere(quadric *q, double radius, int slices, int stacks) GLU_EXPORT(gluSphere);
+void perry_gluSphere(quadric *q, double radius, int slices, int stacks) GLU_MOVED_EXPORT(gluSphere, "v^vdii")
 void perry_gluSphere(quadric *q, double radius, int slices, int stacks) {
     immediate gl = gl_immediate();
     if (!q || !gl.begin || !gl.end || !gl.vertex || slices < 1 || stacks < 1) return;
