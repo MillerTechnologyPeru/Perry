@@ -80,12 +80,14 @@ final class HTTPStreamState: @unchecked Sendable {
     func read(_ bytes: UnsafeMutablePointer<UInt8>?, _ length: Int, atEnd: UnsafeMutablePointer<UInt8>?,
               error: UnsafeMutableRawPointer?) -> Int {
         while true {
+            var more = false
             let result = lock.withLock { () -> Int? in
                 if !buffer.isEmpty, let bytes {
                     let count = min(length, buffer.count)
                     buffer.copyBytes(to: bytes, count: count)
                     buffer.removeFirst(count)
                     atEnd?.pointee = finished && buffer.isEmpty && failure == nil ? 1 : 0
+                    more = !buffer.isEmpty
                     return count
                 }
                 if let failure {
@@ -98,7 +100,11 @@ final class HTTPStreamState: @unchecked Sendable {
                 }
                 return nil
             }
-            if let result { return result }
+            if let result {
+                // A client reads once per event, so what is left asks for another.
+                if more { signal(StreamSignals.hasBytesAvailable) }
+                return result
+            }
             usleep(2000)
         }
     }
@@ -134,6 +140,8 @@ final class HTTPStreamEvents: SessionEvents, @unchecked Sendable {
 
     func task(_ task: Task, willRedirect response: Response, to request: Request,
               completion: @escaping @Sendable (Request?) -> Void) {
+        // The first request's Host is not the next one's.
+        request.setHeader(nil, for: "Host")
         completion(state.lock.withLock { state.shouldRedirect } ? request : nil)
     }
 
@@ -143,8 +151,12 @@ final class HTTPStreamEvents: SessionEvents, @unchecked Sendable {
 
     func task(_ task: Task, didCompleteWith error: Failure?) {
         guard let error, let object = Errors.object(error) else {
-            state.lock.withLock { state.finished = true }
-            state.signal(StreamSignals.endEncountered)
+            // What is still buffered is read first; the read that empties it ends the stream.
+            let drained = state.lock.withLock { () -> Bool in
+                state.finished = true
+                return state.buffer.isEmpty
+            }
+            state.signal(drained ? StreamSignals.endEncountered : StreamSignals.hasBytesAvailable)
             return
         }
         state.lock.withLock {
