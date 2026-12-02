@@ -1016,7 +1016,7 @@ public func perry_foundation_cf_uuid_constant_with_bytes(_ allocator: UnsafeRawP
     constantUUID(UUIDBytes.uuid(bytes))
 }
 #else
-@c(_CFUUIDGetConstantUUIDWithBytes)
+@DarwinC("_CFUUIDGetConstantUUIDWithBytes")
 public func CFUUIDGetConstantUUIDWithBytes(_ allocator: UnsafeRawPointer?, _ b0: UInt8, _ b1: UInt8, _ b2: UInt8, _ b3: UInt8,
                                            _ b4: UInt8, _ b5: UInt8, _ b6: UInt8, _ b7: UInt8, _ b8: UInt8, _ b9: UInt8,
                                            _ b10: UInt8, _ b11: UInt8, _ b12: UInt8, _ b13: UInt8, _ b14: UInt8, _ b15: UInt8) -> id? {
