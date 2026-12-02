@@ -50,6 +50,21 @@ reports:
     screenshots:
       - url: https://github.com/user-attachments/assets/24eea324-080a-495b-9fd7-8fad89dbe3e8
         caption: The Sites Drawer open on the right of the main window
+  - pr: 525
+    date: 2026-12-02
+    perry: "14a69250"
+    platform: macos
+    cpu: i386
+    app_version: "3.1.7"
+    hardware: HP Notebook
+    os: Debian 13
+    resolution: "781x658"
+    level: 3
+    source: body
+    notes: Launches and keeps running, downloading its feeds with their unread counts, and selecting a feed fills the Headlines table with its stories. The bottom-left button draws its image, where it drew a clipped title. The article pane is blank, and the Headlines table's header reads 0 news items.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/b6c57493-f8f5-4b8b-b36a-67e6034c511c
+        caption: Daring Fireball selected, with its headlines
 ---
 
 The i386 Cocoa NetNewsWire 3, run under `perry32` in the `perry-dev`
