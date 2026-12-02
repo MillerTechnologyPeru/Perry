@@ -116,6 +116,9 @@ protocol KeyStore {
     mutating func clear()
 }
 
+/// Keys that another engine object keeps (a transform operation's, a joint animation's), which a copy can't share.
+protocol SharedKeyStore: KeyStore {}
+
 struct Keys<Value: FlatValue>: KeyStore {
     var value = AnimatedValue<Value>()
     let width: Int
@@ -195,7 +198,15 @@ open class MDLAnimatedValue: NSObject {
     @ObjCMethod("copyWithZone:") func copy(zone: UnsafeMutableRawPointer?) -> MDLAnimatedValue {
         let copy = type(of: self).init()
         (copy as? AnimatedArrayValue)?.elements = (self as? AnimatedArrayValue)?.elements ?? 0
-        copy.keys = keys
+        if keys is SharedKeyStore {
+            // Keys another engine object keeps become the copy's own.
+            var own = copy.makeKeys()
+            own.reset(keys.allValues, times: keys.times)
+            (own.interpolation, own.precision) = (keys.interpolation, keys.precision)
+            copy.keys = own
+        } else {
+            copy.keys = keys
+        }
         return copy
     }
 
@@ -425,8 +436,10 @@ open class AnimatedArrayValue: MDLAnimatedValue {
         set(values, at: time, double: double)
     }
 
+    /// None before a key is set, as in Model I/O.
     func getArray(_ pointer: UnsafeMutableRawPointer?, maxCount: UInt, at time: Double, double: Bool) -> UInt {
-        UInt(Self.shape.write(values(at: time), to: pointer, maxCount: Int(maxCount), double: double))
+        guard !keys.times.isEmpty else { return 0 }
+        return UInt(Self.shape.write(values(at: time), to: pointer, maxCount: Int(maxCount), double: double))
     }
 
     func resetArrays(_ values: UnsafeRawPointer?, count: UInt, times: UnsafePointer<Double>?, timesCount: UInt, double: Bool) {
@@ -548,44 +561,70 @@ open class MDLAnimatedQuaternionArray: AnimatedArrayValue {
     @ObjCMethod("getDoubleQuaternionArray:maxCount:") func getAllDoubles(_ p: UnsafeMutableRawPointer?, maxCount: UInt) -> UInt { getAll(p, maxCount: maxCount, double: true) }
 }
 
+/// Matrices of SceneModel's `Matrix4x4Array`: the array's own, or a skeleton's, read and written where the skeleton
+/// keeps them. As in Model I/O, an array of another length than the element count is ignored, and an array with no
+/// values set reads back none.
 @ObjCClass("MDLMatrix4x4Array")
 open class MDLMatrix4x4Array: NSObject {
-    var elements = 0
-    var values: [Double] = []
-    var precisionValue = DataPrecision.undefined.rawValue
+    private var own = Matrix4x4Array(elementCount: 0)
+    private var shared: (get: () -> Matrix4x4Array, set: (Matrix4x4Array) -> Void)?
+
+    var array: Matrix4x4Array {
+        get { shared?.get() ?? own }
+        set { if let shared { shared.set(newValue) } else { own = newValue } }
+    }
 
     @ObjCMethod("init") public required override init() { super.init() }
 
     @ObjCMethod("initWithElementCount:") public init(elementCount: UInt) {
-        elements = Int(elementCount)
-        values = [Double](repeating: 0, count: elements * 16)
+        own = Matrix4x4Array(elementCount: Int(elementCount))
         super.init()
     }
 
-    @ObjCMethod("elementCount") func elementCount() -> UInt { UInt(elements) }
-    @ObjCMethod("precision") func precision() -> UInt { precisionValue }
-    @ObjCMethod("clear") func clear() { values = [Double](repeating: 0, count: elements * 16) }
-
-    func setValues(_ p: UnsafeRawPointer?, count: UInt, double: Bool) {
-        precisionValue = (double ? DataPrecision.double : .float).rawValue
-        var read = ValueShape.matrix.read(p, count: min(Int(count), elements), double: double)
-        read += [Double](repeating: 0, count: max(elements * 16 - read.count, 0))
-        values = read
+    /// An array over matrices another engine object keeps.
+    init(get: @escaping () -> Matrix4x4Array, set: @escaping (Matrix4x4Array) -> Void) {
+        shared = (get, set)
+        super.init()
     }
 
-    @ObjCMethod("setFloat4x4Array:count:") func setFloats(_ p: UnsafeRawPointer?, count: UInt) { setValues(p, count: count, double: false) }
-    @ObjCMethod("setDouble4x4Array:count:") func setDoubles(_ p: UnsafeRawPointer?, count: UInt) { setValues(p, count: count, double: true) }
+    @ObjCMethod("elementCount") func elementCount() -> UInt { UInt(array.elementCount) }
+    @ObjCMethod("precision") func precision() -> UInt { array.precision.rawValue }
+    @ObjCMethod("clear") func clear() { array.clear() }
+
+    /// The matrices in `count` sets of 16 numbers.
+    private func read(_ p: UnsafeRawPointer?, count: UInt, double: Bool) -> [[Double]]? {
+        guard Int(count) == array.elementCount else { return nil }
+        let values = ValueShape.matrix.read(p, count: Int(count), double: double)
+        return stride(from: 0, to: values.count - 15, by: 16).map { Array(values[$0..<($0 + 16)]) }
+    }
+
+    @ObjCMethod("setFloat4x4Array:count:") func setFloats(_ p: UnsafeRawPointer?, count: UInt) {
+        guard let matrices = read(p, count: count, double: false) else { return }
+        array.float4x4Array = matrices.map { Matrix4x4(doubles: $0[...]) }
+    }
+
+    @ObjCMethod("setDouble4x4Array:count:") func setDoubles(_ p: UnsafeRawPointer?, count: UInt) {
+        guard let matrices = read(p, count: count, double: true) else { return }
+        array.double4x4Array = matrices
+    }
+
+    private func write(_ p: UnsafeMutableRawPointer?, maxCount: UInt, double: Bool) -> UInt {
+        let array = array
+        guard array.precision != .undefined else { return 0 }
+        return UInt(ValueShape.matrix.write(array.elements, to: p, maxCount: Int(maxCount), double: double))
+    }
+
     @ObjCMethod("getFloat4x4Array:maxCount:") func getFloats(_ p: UnsafeMutableRawPointer?, maxCount: UInt) -> UInt {
-        UInt(ValueShape.matrix.write(values, to: p, maxCount: Int(maxCount), double: false))
+        write(p, maxCount: maxCount, double: false)
     }
+
     @ObjCMethod("getDouble4x4Array:maxCount:") func getDoubles(_ p: UnsafeMutableRawPointer?, maxCount: UInt) -> UInt {
-        UInt(ValueShape.matrix.write(values, to: p, maxCount: Int(maxCount), double: true))
+        write(p, maxCount: maxCount, double: true)
     }
 
     @ObjCMethod("copyWithZone:") func copy(zone: UnsafeMutableRawPointer?) -> MDLMatrix4x4Array {
-        let copy = MDLMatrix4x4Array(elementCount: UInt(elements))
-        copy.values = values
-        copy.precisionValue = precisionValue
+        let copy = MDLMatrix4x4Array()
+        copy.own = array
         return copy
     }
 }
