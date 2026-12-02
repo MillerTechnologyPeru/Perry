@@ -1,25 +1,34 @@
 import CPerryModelIO
 import Glibc
 import PerryObjCInterop
+import SceneCore
+import SceneModel
+import struct FoundationEssentials.URL
 
-// Materials: MDLMaterialProperty's values, MDLScatteringFunction and its
-// physically plausible kind, whose properties a material lists, the
-// texture sampler and filter, and MDLMaterial.
+// Materials: MDLMaterialProperty, MDLScatteringFunction and its physically
+// plausible kind, the texture sampler and filter, and MDLMaterial. Each peer
+// holds SceneModel's object, which keeps the values and Model I/O's rules
+// (what a function starts a material with, what setting a value does to the
+// type); a registry gives each engine object one peer, so an app gets the
+// same object back.
 
-/// MDLMaterialSemantic.
-enum Semantic {
-    static let baseColor: UInt = 0, subsurface: UInt = 1, metallic: UInt = 2, specular: UInt = 3, specularExponent: UInt = 4
-    static let specularTint: UInt = 5, roughness: UInt = 6, anisotropic: UInt = 7, anisotropicRotation: UInt = 8, sheen: UInt = 9
-    static let sheenTint: UInt = 10, clearcoat: UInt = 11, clearcoatGloss: UInt = 12, emission: UInt = 13, bump: UInt = 14
-    static let opacity: UInt = 15, interfaceIndexOfRefraction: UInt = 16, materialIndexOfRefraction: UInt = 17
-    static let objectSpaceNormal: UInt = 18, tangentSpaceNormal: UInt = 19, displacement: UInt = 20, displacementScale: UInt = 21
-    static let ambientOcclusion: UInt = 22, ambientOcclusionScale: UInt = 23, none: UInt = 0x8000, userDefined: UInt = 0x8001
-}
+/// The peer of each engine object, while the peer lives.
+final class PeerRegistry<Peer: AnyObject> {
+    private final class Entry { weak var peer: Peer?; init(_ peer: Peer) { self.peer = peer } }
+    private var entries: [ObjectIdentifier: Entry] = [:]
 
-/// MDLMaterialPropertyType.
-enum PropertyType {
-    static let none: UInt = 0, string: UInt = 1, url: UInt = 2, texture: UInt = 3, color: UInt = 4, float: UInt = 5
-    static let float2: UInt = 6, float3: UInt = 7, float4: UInt = 8, matrix44: UInt = 9, buffer: UInt = 10
+    /// The live peer of `engine`, else a new one from `make`, registered.
+    func peer<Engine: AnyObject>(of engine: Engine, holds: (Peer) -> Engine, make: () -> Peer) -> Peer {
+        if let peer = entries[ObjectIdentifier(engine)]?.peer, holds(peer) === engine { return peer }
+        let peer = make()
+        register(peer, for: engine)
+        return peer
+    }
+
+    func register<Engine: AnyObject>(_ peer: Peer, for engine: Engine) {
+        if entries.count > 4096 { entries = entries.filter { $0.value.peer != nil } }
+        entries[ObjectIdentifier(engine)] = Entry(peer)
+    }
 }
 
 /// CoreGraphics' colors, through its functions.
@@ -48,78 +57,115 @@ enum Colors {
     }
 }
 
+/// URLs between Foundation's objects and FoundationEssentials' values.
+enum URLs {
+    static func engine(_ object: NSObject?) -> URL? {
+        guard let url = object?.unsafeCast(to: NSURL.self) else { return nil }
+        if url.isFileURL(), let path = url.path() { return URL(fileURLWithPath: path) }
+        return url.absoluteString().flatMap { URL(string: $0) }
+    }
+
+    static func object(_ url: URL?) -> NSObject? {
+        guard let url else { return nil }
+        return url.isFileURL ? NSURL.file(path: url.path) : NSURL.make(string: url.absoluteString)
+    }
+}
+
 @ObjCClass("MDLMaterialProperty")
 open class MDLMaterialProperty: NSObject {
-    var semanticValue: UInt = 0
-    var typeValue: UInt = PropertyType.none
-    var nameValue = ""
-    var stringValue: String?
-    var urlValue: NSObject?
-    var samplerValue: NSObject?
-    var vector = SIMD4<Float>(repeating: 0)
-    var matrixValue = Matrix4.identity
-    var luminanceValue: Float = 0
-    /// The CGColor, +1, made from `vector` when first asked for.
+    var engine: ModelMaterialProperty = ModelMaterialProperty(name: "", semantic: .baseColor)
+    /// The app's URL and sampler objects, returned as given.
+    var urlObject: NSObject?
+    var samplerObject: NSObject?
+    /// The CGColor, +1, made from the engine's color when first asked for.
     var colorObject: UnsafeMutableRawPointer?
 
-    @ObjCMethod("init") public required override init() { super.init() }
+    nonisolated(unsafe) static let registry = PeerRegistry<MDLMaterialProperty>()
+
+    /// The one peer of an engine property.
+    static func peer(of engine: ModelMaterialProperty) -> MDLMaterialProperty {
+        registry.peer(of: engine, holds: \.engine) { MDLMaterialProperty(engine) }
+    }
+
+    @ObjCMethod("init") public required override init() {
+        super.init()
+        registered()
+    }
+
+    init(_ engine: ModelMaterialProperty) {
+        self.engine = engine
+        super.init()
+    }
+
+    /// A new property of `engine`, registered as its peer.
+    private func registered() { Self.registry.register(self, for: engine) }
+
+    static func semantic(_ value: UInt) -> MaterialSemantic { MaterialSemantic(rawValue: value) }
 
     @ObjCMethod("initWithName:semantic:") public init(name: String?, semantic: UInt) {
-        nameValue = name ?? ""
-        semanticValue = semantic
+        engine = ModelMaterialProperty(name: name ?? "", semantic: Self.semantic(semantic))
         super.init()
+        registered()
     }
 
     @ObjCMethod("initWithName:semantic:float:") public init(name: String?, semantic: UInt, float: Float) {
-        (nameValue, semanticValue, typeValue, vector) = (name ?? "", semantic, PropertyType.float, SIMD4(float, 0, 0, 0))
+        engine = ModelMaterialProperty(name: name ?? "", semantic: Self.semantic(semantic), float: float)
         super.init()
+        registered()
     }
 
     @ObjCMethod("initWithName:semantic:float2:") public init(name: String?, semantic: UInt, float2: PerryMDLFloat2) {
-        (nameValue, semanticValue, typeValue, vector) = (name ?? "", semantic, PropertyType.float2, SIMD4(float2.v.x, float2.v.y, 0, 0))
+        engine = ModelMaterialProperty(name: name ?? "", semantic: Self.semantic(semantic), float2: float2.v)
         super.init()
+        registered()
     }
 
     @ObjCMethod("initWithName:semantic:float3:") public init(name: String?, semantic: UInt, float3: PerryMDLFloat3) {
-        (nameValue, semanticValue, typeValue, vector) = (name ?? "", semantic, PropertyType.float3, SIMD4(float3.v.x, float3.v.y, float3.v.z, 0))
+        engine = ModelMaterialProperty(name: name ?? "", semantic: Self.semantic(semantic), float3: float3.v)
         super.init()
+        registered()
     }
 
     @ObjCMethod("initWithName:semantic:float4:") public init(name: String?, semantic: UInt, float4: PerryMDLFloat4) {
-        (nameValue, semanticValue, typeValue, vector) = (name ?? "", semantic, PropertyType.float4, float4.v)
+        engine = ModelMaterialProperty(name: name ?? "", semantic: Self.semantic(semantic), float4: float4.v)
         super.init()
+        registered()
     }
 
     @ObjCMethod("initWithName:semantic:matrix4x4:") public init(name: String?, semantic: UInt, matrix4x4: PerryMDLFloat4x4) {
-        (nameValue, semanticValue, typeValue, matrixValue) = (name ?? "", semantic, PropertyType.matrix44, matrix4x4.matrix)
+        engine = ModelMaterialProperty(name: name ?? "", semantic: Self.semantic(semantic), matrix: matrix4x4.engine)
         super.init()
+        registered()
     }
 
     @ObjCMethod("initWithName:semantic:URL:") public init(name: String?, semantic: UInt, url: NSObject?) {
-        (nameValue, semanticValue, typeValue, urlValue) = (name ?? "", semantic, PropertyType.url, url)
+        engine = ModelMaterialProperty(name: name ?? "", semantic: Self.semantic(semantic))
+        engine.urlValue = URLs.engine(url)
+        urlObject = url
         super.init()
+        registered()
     }
 
     @ObjCMethod("initWithName:semantic:string:") public init(name: String?, semantic: UInt, string: String?) {
-        (nameValue, semanticValue, typeValue, stringValue) = (name ?? "", semantic, PropertyType.string, string)
+        engine = ModelMaterialProperty(name: name ?? "", semantic: Self.semantic(semantic), string: string ?? "")
         super.init()
+        registered()
     }
 
     @ObjCMethod("initWithName:semantic:textureSampler:") public init(name: String?, semantic: UInt, textureSampler: NSObject?) {
-        (nameValue, semanticValue, typeValue, samplerValue) = (name ?? "", semantic, PropertyType.texture, textureSampler)
+        engine = ModelMaterialProperty(name: name ?? "", semantic: Self.semantic(semantic))
+        engine.textureSamplerValue = ModelTextureSampler()
+        samplerObject = textureSampler
         super.init()
+        registered()
     }
 
     @ObjCMethod("initWithName:semantic:color:") public init(name: String?, semantic: UInt, color: UnsafeMutableRawPointer?) {
-        (nameValue, semanticValue, typeValue) = (name ?? "", semantic, PropertyType.color)
+        let rgba = color.flatMap(Colors.components) ?? SIMD4(0, 0, 0, 1)
+        engine = ModelMaterialProperty(name: name ?? "", semantic: Self.semantic(semantic), color: rgba)
+        colorObject = color.flatMap { Colors.retainFunction?($0) }
         super.init()
-        setColor(color)
-    }
-
-    /// A color property of `rgba`.
-    init(name: String, semantic: UInt, rgba: SIMD4<Float>) {
-        (nameValue, semanticValue, typeValue, vector) = (name, semantic, PropertyType.color, rgba)
-        super.init()
+        registered()
     }
 
     deinit {
@@ -128,15 +174,9 @@ open class MDLMaterialProperty: NSObject {
 
     @ObjCMethod("setProperties:") func setProperties(_ other: MDLMaterialProperty?) {
         guard let other else { return }
-        semanticValue = other.semanticValue
-        typeValue = other.typeValue
-        nameValue = other.nameValue
-        stringValue = other.stringValue
-        urlValue = other.urlValue
-        samplerValue = other.samplerValue
-        vector = other.vector
-        matrixValue = other.matrixValue
-        luminanceValue = other.luminanceValue
+        engine.setProperties(other.engine)
+        urlObject = other.urlObject
+        samplerObject = other.samplerObject
         setColorObject(nil)
     }
 
@@ -145,92 +185,96 @@ open class MDLMaterialProperty: NSObject {
         colorObject = color
     }
 
-    @ObjCMethod("semantic") func semantic() -> UInt { semanticValue }
-    @ObjCMethod("setSemantic:") func setSemantic(_ value: UInt) { semanticValue = value }
-    @ObjCMethod("type") func type() -> UInt { typeValue }
-    @ObjCMethod("setType:") func setType(_ value: UInt) { typeValue = value }
-    @ObjCMethod("name") func name() -> String { nameValue }
-    @ObjCMethod("setName:") func setName(_ value: String?) { nameValue = value ?? "" }
+    /// No value and no name: what a scattering function has for the properties Model I/O leaves unset.
+    var isUnset: Bool { engine.type == .none && engine.name.isEmpty }
 
-    @ObjCMethod("stringValue") func string() -> String? { stringValue }
-    @ObjCMethod("setStringValue:") func setString(_ value: String?) { stringValue = value; typeValue = PropertyType.string }
+    @ObjCMethod("semantic") func semantic() -> UInt { engine.semantic.rawValue }
+    @ObjCMethod("setSemantic:") func setSemantic(_ value: UInt) { engine.semantic = Self.semantic(value) }
+    @ObjCMethod("type") func type() -> UInt { engine.type.rawValue }
+    @ObjCMethod("setType:") func setType(_ value: UInt) { engine.type = MaterialPropertyType(rawValue: value) ?? .none }
+    @ObjCMethod("name") func name() -> String { engine.name }
+    @ObjCMethod("setName:") func setName(_ value: String?) { engine.name = value ?? "" }
 
-    @ObjCMethod("URLValue") func url() -> NSObject? {
-        if urlValue == nil, typeValue == PropertyType.string, let stringValue, let base = baseURL {
-            return NSURL.file(path: base + "/" + stringValue)
-        }
-        return urlValue
+    @ObjCMethod("stringValue") func string() -> String? { engine.stringValue }
+    @ObjCMethod("setStringValue:") func setString(_ value: String?) { engine.stringValue = value }
+
+    @ObjCMethod("URLValue") func url() -> NSObject? { urlObject ?? URLs.object(engine.urlValue) }
+
+    @ObjCMethod("setURLValue:") func setURL(_ value: NSObject?) {
+        urlObject = value
+        engine.urlValue = URLs.engine(value)
     }
 
-    @ObjCMethod("setURLValue:") func setURL(_ value: NSObject?) { urlValue = value; typeValue = PropertyType.url }
-
-    /// The directory of the file the material came from, for its textures.
-    var baseURL: String?
-
-    @ObjCMethod("textureSamplerValue") func textureSampler() -> NSObject? { samplerValue }
-    @ObjCMethod("setTextureSamplerValue:") func setTextureSampler(_ value: NSObject?) { samplerValue = value; typeValue = PropertyType.texture }
+    /// The app's sampler, or one standing for a sampler the engine made (a bake's, a file's), with its filter. Perry
+    /// has no MDLTexture yet, so its texture is nil.
+    @ObjCMethod("textureSamplerValue") func textureSampler() -> NSObject? {
+        if samplerObject == nil, let made = engine.textureSamplerValue {
+            let sampler = MDLTextureSampler()
+            if let value = made.hardwareFilter {
+                let filter = MDLTextureFilter()
+                filter.value = value
+                sampler.filterObject = filter
+            }
+            if let transform = made.transform { sampler.transformObject = MDLTransform(transform) }
+            samplerObject = sampler
+        }
+        return samplerObject
+    }
+    @ObjCMethod("setTextureSamplerValue:") func setTextureSampler(_ value: NSObject?) {
+        samplerObject = value
+        engine.textureSamplerValue = value.map { _ in ModelTextureSampler() }
+    }
 
     @ObjCMethod("color") func color() -> UnsafeMutableRawPointer? {
-        guard typeValue == PropertyType.color else { return nil }
-        if colorObject == nil { colorObject = Colors.make(vector) }
+        guard let rgba = engine.color else { return nil }
+        if colorObject == nil { colorObject = Colors.make(rgba) }
         return colorObject
     }
 
     @ObjCMethod("setColor:") func setColor(_ color: UnsafeMutableRawPointer?) {
-        typeValue = PropertyType.color
-        guard let color else {
-            setColorObject(nil)
-            return
-        }
-        if let components = Colors.components(color) { vector = components }
-        setColorObject(Colors.retainFunction?(color))
+        engine.color = color.flatMap(Colors.components)
+        setColorObject(color.flatMap { Colors.retainFunction?($0) })
     }
 
-    /// The numeric values; a color's are its color's, not these.
-    var number: SIMD4<Float> { typeValue == PropertyType.color ? .zero : vector }
-
-    @ObjCMethod("floatValue") func floatValue() -> Float { number.x }
-    @ObjCMethod("setFloatValue:") func setFloatValue(_ v: Float) { vector = SIMD4(v, 0, 0, 0); typeValue = PropertyType.float }
-    @ObjCMethod("float2Value") func float2Value() -> PerryMDLFloat2 { PerryMDLFloat2(v: SIMD2(number.x, number.y)) }
-    @ObjCMethod("setFloat2Value:") func setFloat2Value(_ v: PerryMDLFloat2) { vector = SIMD4(v.v.x, v.v.y, 0, 0); typeValue = PropertyType.float2 }
-    @ObjCMethod("float3Value") func float3Value() -> PerryMDLFloat3 { PerryMDLFloat3(v: SIMD3(number.x, number.y, number.z)) }
-    @ObjCMethod("setFloat3Value:") func setFloat3Value(_ v: PerryMDLFloat3) { vector = SIMD4(v.v.x, v.v.y, v.v.z, 0); typeValue = PropertyType.float3 }
-    @ObjCMethod("float4Value") func float4Value() -> PerryMDLFloat4 { PerryMDLFloat4(v: number) }
-    @ObjCMethod("setFloat4Value:") func setFloat4Value(_ v: PerryMDLFloat4) { vector = v.v; typeValue = PropertyType.float4 }
-    @ObjCMethod("matrix4x4") func matrix4x4() -> PerryMDLFloat4x4 { PerryMDLFloat4x4(matrixValue) }
-    @ObjCMethod("setMatrix4x4:") func setMatrix4x4(_ v: PerryMDLFloat4x4) { matrixValue = v.matrix; typeValue = PropertyType.matrix44 }
-    @ObjCMethod("luminance") func luminance() -> Float { luminanceValue }
-    @ObjCMethod("setLuminance:") func setLuminance(_ v: Float) { luminanceValue = v }
+    @ObjCMethod("floatValue") func floatValue() -> Float { engine.floatValue }
+    @ObjCMethod("setFloatValue:") func setFloatValue(_ v: Float) { engine.floatValue = v }
+    @ObjCMethod("float2Value") func float2Value() -> PerryMDLFloat2 { PerryMDLFloat2(v: engine.float2Value) }
+    @ObjCMethod("setFloat2Value:") func setFloat2Value(_ v: PerryMDLFloat2) { engine.float2Value = v.v }
+    @ObjCMethod("float3Value") func float3Value() -> PerryMDLFloat3 { PerryMDLFloat3(engine.float3Value) }
+    @ObjCMethod("setFloat3Value:") func setFloat3Value(_ v: PerryMDLFloat3) { engine.float3Value = v.v }
+    @ObjCMethod("float4Value") func float4Value() -> PerryMDLFloat4 { PerryMDLFloat4(v: engine.float4Value) }
+    @ObjCMethod("setFloat4Value:") func setFloat4Value(_ v: PerryMDLFloat4) { engine.float4Value = v.v }
+    @ObjCMethod("matrix4x4") func matrix4x4() -> PerryMDLFloat4x4 { PerryMDLFloat4x4(engine.matrix4x4) }
+    @ObjCMethod("setMatrix4x4:") func setMatrix4x4(_ v: PerryMDLFloat4x4) { engine.matrix4x4 = v.engine }
+    @ObjCMethod("luminance") func luminance() -> Float { engine.luminance }
+    @ObjCMethod("setLuminance:") func setLuminance(_ v: Float) { engine.luminance = v }
 
     @ObjCMethod("copyWithZone:") func copy(zone: UnsafeMutableRawPointer?) -> MDLMaterialProperty {
-        let copy = MDLMaterialProperty(name: nameValue, semantic: semanticValue)
-        copy.setProperties(self)
-        copy.baseURL = baseURL
+        let copy = MDLMaterialProperty.peer(of: engine.copy())
+        copy.urlObject = urlObject
+        copy.samplerObject = samplerObject
         return copy
     }
-
-    /// The values as an OBJ material's: a color's or a float3's, or a float.
-    var rgb: SIMD3<Float> { SIMD3(vector.x, vector.y, vector.z) }
 }
 
 @ObjCClass("MDLTextureFilter")
 open class MDLTextureFilter: NSObject {
-    var modes: [UInt] = [0, 0, 0, 0, 0, 0]
+    var value = ModelTextureFilter()
 
     @ObjCMethod("init") public required override init() { super.init() }
 
-    @ObjCMethod("sWrapMode") func sWrapMode() -> UInt { modes[0] }
-    @ObjCMethod("setSWrapMode:") func setSWrapMode(_ v: UInt) { modes[0] = v }
-    @ObjCMethod("tWrapMode") func tWrapMode() -> UInt { modes[1] }
-    @ObjCMethod("setTWrapMode:") func setTWrapMode(_ v: UInt) { modes[1] = v }
-    @ObjCMethod("rWrapMode") func rWrapMode() -> UInt { modes[2] }
-    @ObjCMethod("setRWrapMode:") func setRWrapMode(_ v: UInt) { modes[2] = v }
-    @ObjCMethod("minFilter") func minFilter() -> UInt { modes[3] }
-    @ObjCMethod("setMinFilter:") func setMinFilter(_ v: UInt) { modes[3] = v }
-    @ObjCMethod("magFilter") func magFilter() -> UInt { modes[4] }
-    @ObjCMethod("setMagFilter:") func setMagFilter(_ v: UInt) { modes[4] = v }
-    @ObjCMethod("mipFilter") func mipFilter() -> UInt { modes[5] }
-    @ObjCMethod("setMipFilter:") func setMipFilter(_ v: UInt) { modes[5] = v }
+    @ObjCMethod("sWrapMode") func sWrapMode() -> UInt { value.sWrapMode.rawValue }
+    @ObjCMethod("setSWrapMode:") func setSWrapMode(_ v: UInt) { value.sWrapMode = ModelTextureWrapMode(rawValue: v) ?? .clamp }
+    @ObjCMethod("tWrapMode") func tWrapMode() -> UInt { value.tWrapMode.rawValue }
+    @ObjCMethod("setTWrapMode:") func setTWrapMode(_ v: UInt) { value.tWrapMode = ModelTextureWrapMode(rawValue: v) ?? .clamp }
+    @ObjCMethod("rWrapMode") func rWrapMode() -> UInt { value.rWrapMode.rawValue }
+    @ObjCMethod("setRWrapMode:") func setRWrapMode(_ v: UInt) { value.rWrapMode = ModelTextureWrapMode(rawValue: v) ?? .clamp }
+    @ObjCMethod("minFilter") func minFilter() -> UInt { value.minFilter.rawValue }
+    @ObjCMethod("setMinFilter:") func setMinFilter(_ v: UInt) { value.minFilter = ModelTextureFilterMode(rawValue: v) ?? .linear }
+    @ObjCMethod("magFilter") func magFilter() -> UInt { value.magFilter.rawValue }
+    @ObjCMethod("setMagFilter:") func setMagFilter(_ v: UInt) { value.magFilter = ModelTextureFilterMode(rawValue: v) ?? .linear }
+    @ObjCMethod("mipFilter") func mipFilter() -> UInt { value.mipFilter.rawValue }
+    @ObjCMethod("setMipFilter:") func setMipFilter(_ v: UInt) { value.mipFilter = ModelMipMapFilterMode(rawValue: v) ?? .linear }
 }
 
 @ObjCClass("MDLTextureSampler")
@@ -251,85 +295,80 @@ open class MDLTextureSampler: NSObject {
 
 @ObjCClass("MDLScatteringFunction")
 open class MDLScatteringFunction: NSObject {
-    var nameValue = ""
-    let baseColorProperty = MDLMaterialProperty(name: "baseColor", semantic: Semantic.baseColor, rgba: SIMD4(1, 1, 1, 1))
-    let emissionProperty = MDLMaterialProperty(name: "emission", semantic: Semantic.emission, rgba: SIMD4(0, 0, 0, 1))
-    let specularProperty = MDLMaterialProperty(name: "specular", semantic: Semantic.specular, float: 0)
-    let materialIORProperty = MDLMaterialProperty(name: "materialIndexOfRefraction", semantic: Semantic.materialIndexOfRefraction, float: 1)
-    let interfaceIORProperty = MDLMaterialProperty(name: "interfaceIndexOfRefraction", semantic: Semantic.interfaceIndexOfRefraction, float: 1)
-    let normalProperty = MDLMaterialProperty(name: "normal", semantic: Semantic.tangentSpaceNormal, float3: PerryMDLFloat3(SIMD3(0, 0, 1)))
-    let occlusionProperty = MDLMaterialProperty(name: "ambientOcclusion", semantic: Semantic.ambientOcclusion, float: 0)
-    let occlusionScaleProperty = MDLMaterialProperty(name: "ambientOcclusionScale", semantic: Semantic.ambientOcclusionScale, float: 1)
+    lazy var engine: ScatteringFunction = makeEngine()
+
+    func makeEngine() -> ScatteringFunction { ScatteringFunction() }
 
     @ObjCMethod("init") public required override init() { super.init() }
 
-    @ObjCMethod("name") func name() -> String { nameValue }
-    @ObjCMethod("setName:") func setName(_ v: String?) { nameValue = v ?? "" }
-    @ObjCMethod("baseColor") func baseColor() -> MDLMaterialProperty { baseColorProperty }
-    @ObjCMethod("emission") func emission() -> MDLMaterialProperty { emissionProperty }
-    @ObjCMethod("specular") func specular() -> MDLMaterialProperty { specularProperty }
-    @ObjCMethod("materialIndexOfRefraction") func materialIndexOfRefraction() -> MDLMaterialProperty { materialIORProperty }
-    @ObjCMethod("interfaceIndexOfRefraction") func interfaceIndexOfRefraction() -> MDLMaterialProperty { interfaceIORProperty }
-    @ObjCMethod("normal") func normal() -> MDLMaterialProperty { normalProperty }
-    @ObjCMethod("ambientOcclusion") func ambientOcclusion() -> MDLMaterialProperty { occlusionProperty }
-    @ObjCMethod("ambientOcclusionScale") func ambientOcclusionScale() -> MDLMaterialProperty { occlusionScaleProperty }
-
-    /// The properties a material of this function starts with.
-    var materialProperties: [MDLMaterialProperty] {
-        [baseColorProperty, emissionProperty, materialIORProperty, interfaceIORProperty, occlusionProperty, occlusionScaleProperty]
+    /// A function's property, nil for one Model I/O leaves unset.
+    func peer(_ property: ModelMaterialProperty) -> MDLMaterialProperty? {
+        let peer = MDLMaterialProperty.peer(of: property)
+        return peer.isUnset ? nil : peer
     }
+
+    @ObjCMethod("name") func name() -> String { engine.name }
+    @ObjCMethod("setName:") func setName(_ v: String?) { engine.name = v ?? "" }
+    @ObjCMethod("baseColor") func baseColor() -> MDLMaterialProperty? { peer(engine.baseColor) }
+    @ObjCMethod("emission") func emission() -> MDLMaterialProperty? { peer(engine.emission) }
+    @ObjCMethod("specular") func specular() -> MDLMaterialProperty? { peer(engine.specular) }
+    @ObjCMethod("materialIndexOfRefraction") func materialIndexOfRefraction() -> MDLMaterialProperty? { peer(engine.materialIndexOfRefraction) }
+    @ObjCMethod("interfaceIndexOfRefraction") func interfaceIndexOfRefraction() -> MDLMaterialProperty? { peer(engine.interfaceIndexOfRefraction) }
+    @ObjCMethod("normal") func normal() -> MDLMaterialProperty? { peer(engine.normal) }
+    @ObjCMethod("ambientOcclusion") func ambientOcclusion() -> MDLMaterialProperty? { peer(engine.ambientOcclusion) }
+    @ObjCMethod("ambientOcclusionScale") func ambientOcclusionScale() -> MDLMaterialProperty? { peer(engine.ambientOcclusionScale) }
 }
 
 @ObjCClass("MDLPhysicallyPlausibleScatteringFunction")
 open class MDLPhysicallyPlausibleScatteringFunction: MDLScatteringFunction {
-    let subsurfaceProperty = MDLMaterialProperty(name: "subsurface", semantic: Semantic.subsurface, float: 0)
-    let metallicProperty = MDLMaterialProperty(name: "metallic", semantic: Semantic.metallic, float: 0)
-    let specularAmountProperty = MDLMaterialProperty(name: "specular", semantic: Semantic.specular, float: 0)
-    let specularTintProperty = MDLMaterialProperty(name: "specularTint", semantic: Semantic.specularTint, float: 0)
-    let roughnessProperty = MDLMaterialProperty(name: "roughness", semantic: Semantic.roughness, float: 0.9)
-    let anisotropicProperty = MDLMaterialProperty(name: "anisotropic", semantic: Semantic.anisotropic, float: 0)
-    let anisotropicRotationProperty = MDLMaterialProperty(name: "anisotropicRotation", semantic: Semantic.anisotropicRotation, float: 0)
-    let sheenProperty = MDLMaterialProperty(name: "sheen", semantic: Semantic.sheen, float: 0.05)
-    let sheenTintProperty = MDLMaterialProperty(name: "sheenTint", semantic: Semantic.sheenTint, float: 0)
-    let clearcoatProperty = MDLMaterialProperty(name: "clearcoat", semantic: Semantic.clearcoat, float: 0)
-    let clearcoatGlossProperty = MDLMaterialProperty(name: "clearcoatGloss", semantic: Semantic.clearcoatGloss, float: 0)
+    override func makeEngine() -> ScatteringFunction { PhysicallyPlausibleScatteringFunction() }
+    var plausible: PhysicallyPlausibleScatteringFunction { engine as! PhysicallyPlausibleScatteringFunction }
 
-    @ObjCMethod("version") func version() -> Int { 1 }
-    @ObjCMethod("subsurface") func subsurface() -> MDLMaterialProperty { subsurfaceProperty }
-    @ObjCMethod("metallic") func metallic() -> MDLMaterialProperty { metallicProperty }
-    @ObjCMethod("specularAmount") func specularAmount() -> MDLMaterialProperty { specularAmountProperty }
-    @ObjCMethod("specularTint") func specularTint() -> MDLMaterialProperty { specularTintProperty }
-    @ObjCMethod("roughness") func roughness() -> MDLMaterialProperty { roughnessProperty }
-    @ObjCMethod("anisotropic") func anisotropic() -> MDLMaterialProperty { anisotropicProperty }
-    @ObjCMethod("anisotropicRotation") func anisotropicRotation() -> MDLMaterialProperty { anisotropicRotationProperty }
-    @ObjCMethod("sheen") func sheen() -> MDLMaterialProperty { sheenProperty }
-    @ObjCMethod("sheenTint") func sheenTint() -> MDLMaterialProperty { sheenTintProperty }
-    @ObjCMethod("clearcoat") func clearcoat() -> MDLMaterialProperty { clearcoatProperty }
-    @ObjCMethod("clearcoatGloss") func clearcoatGloss() -> MDLMaterialProperty { clearcoatGlossProperty }
-
-    override var materialProperties: [MDLMaterialProperty] {
-        [subsurfaceProperty, metallicProperty, specularAmountProperty, specularTintProperty, roughnessProperty, anisotropicRotationProperty,
-         sheenProperty, sheenTintProperty, clearcoatProperty, clearcoatGlossProperty] + super.materialProperties
-    }
+    @ObjCMethod("version") func version() -> Int { plausible.version }
+    @ObjCMethod("subsurface") func subsurface() -> MDLMaterialProperty? { peer(plausible.subsurface) }
+    @ObjCMethod("metallic") func metallic() -> MDLMaterialProperty? { peer(plausible.metallic) }
+    @ObjCMethod("specularAmount") func specularAmount() -> MDLMaterialProperty? { peer(plausible.specularAmount) }
+    @ObjCMethod("specularTint") func specularTint() -> MDLMaterialProperty? { peer(plausible.specularTint) }
+    @ObjCMethod("roughness") func roughness() -> MDLMaterialProperty? { peer(plausible.roughness) }
+    @ObjCMethod("anisotropic") func anisotropic() -> MDLMaterialProperty? { peer(plausible.anisotropic) }
+    @ObjCMethod("anisotropicRotation") func anisotropicRotation() -> MDLMaterialProperty? { peer(plausible.anisotropicRotation) }
+    @ObjCMethod("sheen") func sheen() -> MDLMaterialProperty? { peer(plausible.sheen) }
+    @ObjCMethod("sheenTint") func sheenTint() -> MDLMaterialProperty? { peer(plausible.sheenTint) }
+    @ObjCMethod("clearcoat") func clearcoat() -> MDLMaterialProperty? { peer(plausible.clearcoat) }
+    @ObjCMethod("clearcoatGloss") func clearcoatGloss() -> MDLMaterialProperty? { peer(plausible.clearcoatGloss) }
 }
 
 @ObjCClass("MDLMaterial")
 open class MDLMaterial: NSObject {
-    var nameValue = ""
-    var function: MDLScatteringFunction = MDLScatteringFunction()
+    var engine = ModelMaterial(name: "", scatteringFunction: ScatteringFunction())
+    var function = MDLScatteringFunction()
     var base: MDLMaterial?
-    var list: NSMutableArray = NSMutableArray.empty()
-    var face: UInt = 0
 
-    @ObjCMethod("init") public required override init() { super.init() }
+    nonisolated(unsafe) static let registry = PeerRegistry<MDLMaterial>()
+
+    /// The one peer of an engine material, its function's peer of the function's class.
+    static func peer(of engine: ModelMaterial) -> MDLMaterial {
+        registry.peer(of: engine, holds: \.engine) {
+            let function: MDLScatteringFunction = engine.scatteringFunction is PhysicallyPlausibleScatteringFunction
+                ? MDLPhysicallyPlausibleScatteringFunction() : MDLScatteringFunction()
+            function.engine = engine.scatteringFunction
+            let material = MDLMaterial()
+            (material.engine, material.function) = (engine, function)
+            material.base = engine.baseMaterial.map(peer(of:))
+            return material
+        }
+    }
+
+    @ObjCMethod("init") public required override init() {
+        super.init()
+        Self.registry.register(self, for: engine)
+    }
 
     @ObjCMethod("initWithName:scatteringFunction:") public init(name: String?, scatteringFunction: NSObject?) {
-        nameValue = name ?? ""
-        if let scatteringFunction, let own = ObjCPeers.peer(of: scatteringFunction.objcObject) as? MDLScatteringFunction {
-            function = own
-        }
+        if let own = scatteringFunction.flatMap({ ObjCPeers.peer(of: $0.objcObject) as? MDLScatteringFunction }) { function = own }
+        engine = ModelMaterial(name: name ?? "", scatteringFunction: function.engine)
         super.init()
-        list = NSMutableArray.with(function.materialProperties)
+        Self.registry.register(self, for: engine)
     }
 
     /// A physically plausible material, as the generators give meshes.
@@ -337,54 +376,48 @@ open class MDLMaterial: NSObject {
         self.init(name: name, scatteringFunction: MDLPhysicallyPlausibleScatteringFunction())
     }
 
-    var properties: [MDLMaterialProperty] { list.elements.compactMap { ObjCPeers.peer(of: $0.objcObject) as? MDLMaterialProperty } }
+    var properties: [MDLMaterialProperty] { engine.properties.map(MDLMaterialProperty.peer(of:)) }
 
     @ObjCMethod("setProperty:") func setProperty(_ property: NSObject?) {
-        guard let property else { return }
-        let name = (ObjCPeers.peer(of: property.objcObject) as? MDLMaterialProperty)?.nameValue
-        if let index = properties.firstIndex(where: { $0.nameValue == name }) {
-            list.replace(at: UInt(index), with: property)
-        } else {
-            list.add(property)
-        }
+        guard let property = property.flatMap({ ObjCPeers.peer(of: $0.objcObject) as? MDLMaterialProperty }) else { return }
+        engine.setProperty(property.engine)
     }
 
-    @ObjCMethod("removeProperty:") func removeProperty(_ property: NSObject?) { if let property { list.removeIdentical(property) } }
-    @ObjCMethod("removeAllProperties") func removeAllProperties() { list.removeAll() }
+    @ObjCMethod("removeProperty:") func removeProperty(_ property: NSObject?) {
+        guard let property = property.flatMap({ ObjCPeers.peer(of: $0.objcObject) as? MDLMaterialProperty }) else { return }
+        engine.removeProperty(property.engine)
+    }
+
+    @ObjCMethod("removeAllProperties") func removeAllProperties() { engine.removeAllProperties() }
 
     @ObjCMethod("propertyNamed:") func property(named name: String?) -> MDLMaterialProperty? {
-        properties.first { $0.nameValue == name } ?? base?.property(named: name)
+        name.flatMap { engine.property(named: $0) }.map(MDLMaterialProperty.peer(of:))
     }
 
     @ObjCMethod("propertyWithSemantic:") func property(withSemantic semantic: UInt) -> MDLMaterialProperty? {
-        properties.last { $0.semanticValue == semantic } ?? base?.property(withSemantic: semantic)
+        engine.property(with: MaterialSemantic(rawValue: semantic)).map(MDLMaterialProperty.peer(of:))
     }
 
     @ObjCMethod("scatteringFunction") func scatteringFunction() -> MDLScatteringFunction { function }
-    @ObjCMethod("name") func name() -> String { nameValue }
-    @ObjCMethod("setName:") func setName(_ v: String?) { nameValue = v ?? "" }
+    @ObjCMethod("name") func name() -> String { engine.name }
+    @ObjCMethod("setName:") func setName(_ v: String?) { engine.name = v ?? "" }
     @ObjCMethod("baseMaterial") func baseMaterial() -> MDLMaterial? { base }
-    @ObjCMethod("setBaseMaterial:") func setBaseMaterial(_ v: MDLMaterial?) { base = v }
-    @ObjCMethod("count") func count() -> UInt { list.count() }
-    @ObjCMethod("materialFace") func materialFace() -> UInt { face }
-    @ObjCMethod("setMaterialFace:") func setMaterialFace(_ v: UInt) { face = v }
+    @ObjCMethod("setBaseMaterial:") func setBaseMaterial(_ v: MDLMaterial?) {
+        base = v
+        engine.baseMaterial = v?.engine
+    }
+    @ObjCMethod("count") func count() -> UInt { UInt(engine.count) }
+    @ObjCMethod("materialFace") func materialFace() -> UInt { engine.materialFace.rawValue }
+    @ObjCMethod("setMaterialFace:") func setMaterialFace(_ v: UInt) { engine.materialFace = MaterialFace(rawValue: v) ?? .front }
 
-    @ObjCMethod("objectAtIndexedSubscript:") func object(atIndexedSubscript index: UInt) -> NSObject? {
-        index < list.count() ? list.object(at: index) : nil
+    @ObjCMethod("objectAtIndexedSubscript:") func object(atIndexedSubscript index: UInt) -> MDLMaterialProperty? {
+        engine[Int(index)].map(MDLMaterialProperty.peer(of:))
     }
 
     @ObjCMethod("objectForKeyedSubscript:") func object(forKeyedSubscript name: String?) -> MDLMaterialProperty? { property(named: name) }
 
     @ObjCMethod("countByEnumeratingWithState:objects:count:")
     func countByEnumerating(state: UnsafeMutableRawPointer?, objects: UnsafeMutableRawPointer?, count: UInt) -> UInt {
-        list.sendCountByEnumerating(state: state, objects: objects, count: count)
-    }
-
-    @ObjCMethod("copyWithZone:") func copy(zone: UnsafeMutableRawPointer?) -> MDLMaterial {
-        let copy = MDLMaterial(name: nameValue, scatteringFunction: function)
-        copy.list = NSMutableArray.with(list.elements)
-        copy.base = base
-        copy.face = face
-        return copy
+        NSArray.of(properties).sendCountByEnumerating(state: state, objects: objects, count: count)
     }
 }
