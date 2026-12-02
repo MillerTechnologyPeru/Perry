@@ -411,8 +411,23 @@ open class MDLLight: MDLObject {
     @ObjCMethod("colorSpace") func colorSpace() -> String { light.colorSpace }
     @ObjCMethod("setColorSpace:") func setColorSpace(_ v: String?) { light.colorSpace = v ?? "" }
 
-    @ObjCMethod("irradianceAtPoint:") func irradiance(at point: PerryMDLFloat3) -> PerryMDLFloat4 {
-        PerryMDLFloat4(v: light.irradiance(at: point.v))
+    /// CGColors handed out, +1 until the light goes, one for each color.
+    private var colors: [SIMD4<Float>: UnsafeMutableRawPointer] = [:]
+
+    deinit { colors.values.forEach { Colors.releaseFunction?($0) } }
+
+    /// The light arriving at the point, as an sRGB CGColor the light keeps.
+    @ObjCMethod("irradianceAtPoint:") func irradiance(at point: PerryMDLFloat3) -> UnsafeMutableRawPointer? {
+        let value = light.irradiance(at: point.v)
+        if let color = colors[value] { return color }
+        let color = Colors.make(value)
+        colors[value] = color
+        return color
+    }
+
+    /// The same; Model I/O gives the color space's components, which Perry gives in sRGB.
+    @ObjCMethod("irradianceAtPoint:colorSpace:") func irradiance(at point: PerryMDLFloat3, colorSpace: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+        irradiance(at: point)
     }
 }
 
@@ -421,7 +436,31 @@ open class MDLPhysicallyPlausibleLight: MDLLight {
     override func makeLight() -> ModelLight { PhysicallyPlausibleLight() }
     var plausible: PhysicallyPlausibleLight { light as! PhysicallyPlausibleLight }
 
-    @ObjCMethod("setColorByTemperature:") func setColor(byTemperature kelvin: Float) { plausible.setColor(temperature: kelvin) }
+    /// The color as a CGColor, made when first asked for and kept, +1, until the color changes or the light goes.
+    private var colorObject: UnsafeMutableRawPointer?
+
+    deinit { if let colorObject { Colors.releaseFunction?(colorObject) } }
+
+    @ObjCMethod("color") func color() -> UnsafeMutableRawPointer? {
+        if colorObject == nil { colorObject = Colors.make(plausible.color) }
+        return colorObject
+    }
+
+    @ObjCMethod("setColor:") func setColor(_ v: UnsafeMutableRawPointer?) {
+        guard let v, let rgba = Colors.components(v) else { return }
+        forgetColor()
+        plausible.color = rgba
+    }
+
+    private func forgetColor() {
+        if let colorObject { Colors.releaseFunction?(colorObject) }
+        colorObject = nil
+    }
+
+    @ObjCMethod("setColorByTemperature:") func setColor(byTemperature kelvin: Float) {
+        forgetColor()
+        plausible.setColor(temperature: kelvin)
+    }
     @ObjCMethod("lumens") func lumens() -> Float { plausible.lumens }
     @ObjCMethod("setLumens:") func setLumens(_ v: Float) { plausible.lumens = v }
     @ObjCMethod("innerConeAngle") func innerConeAngle() -> Float { plausible.innerConeAngle }
