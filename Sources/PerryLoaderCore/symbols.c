@@ -452,6 +452,7 @@ static void link_provider(perry_loader *loader, perry_provider *provider, const 
 //   /usr/lib/system/libdispatch.dylib                    -> dispatch
 //   …/MobileCoreServices.framework/MobileCoreServices     -> UniformTypeIdentifiers
 //   …/DiskArbitration.framework/DiskArbitration         -> UniformTypeIdentifiers
+//   …/ForceFeedback.framework/ForceFeedback             -> IOKit
 //   /System/Library/Frameworks/ImageIO.framework/ImageIO  -> CoreGraphics
 //   …/QuartzCore.framework/QuartzCore                     -> QuartzCore
 //   …/CoreImage.framework/CoreImage                       -> QuartzCore
@@ -523,6 +524,12 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
     // with UTType.
     if (strstr(install_name, "/MobileCoreServices.framework/") || strstr(install_name, "/CoreServices.framework/")) {
         snprintf(out, out_size, "UniformTypeIdentifiers");
+        return true;
+    }
+    // ForceFeedback's devices are IOKit's HID services, and none here has
+    // force feedback: its functions are IOKit's provider's.
+    if (strstr(install_name, "/ForceFeedback.framework/")) {
+        snprintf(out, out_size, "IOKit");
         return true;
     }
     // PackageKit, the installer's private framework, which Mac apps read
