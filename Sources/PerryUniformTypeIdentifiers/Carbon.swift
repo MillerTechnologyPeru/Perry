@@ -108,6 +108,9 @@ public func TempDisposeHandle(_ handle: UnsafeMutableRawPointer?, _ result: Unsa
 @c(_HLock) public func HLock(_ handle: UnsafeMutableRawPointer?) { lastMemoryError = handle == nil ? -109 : 0 }      // nilHandleErr
 @c(_HUnlock) public func HUnlock(_ handle: UnsafeMutableRawPointer?) { lastMemoryError = handle == nil ? -109 : 0 }
 @c(_HLockHi) public func HLockHi(_ handle: UnsafeMutableRawPointer?) { HLock(handle) }
+// Nothing is purged here, so whether a handle may be is the program's note.
+@c(_HPurge) public func HPurge(_ handle: UnsafeMutableRawPointer?) { lastMemoryError = handle == nil ? -109 : 0 }
+@c(_HNoPurge) public func HNoPurge(_ handle: UnsafeMutableRawPointer?) { lastMemoryError = handle == nil ? -109 : 0 }
 
 @c(_TempHLock)
 public func TempHLock(_ handle: UnsafeMutableRawPointer?, _ result: UnsafeMutablePointer<Int16>?) {
