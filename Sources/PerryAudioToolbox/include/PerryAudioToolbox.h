@@ -12,6 +12,9 @@
 //   channel count, and Apple's IMA4 to linear PCM.
 // - Audio queues: output queues, played through GStreamer, which decodes
 //   the compressed formats.
+//   Input queues record silence, as the machine has no input device.
+// - Audio formats: the packet sizes and kinds of the formats above, and the
+//   host clock's conversions (it counts nanoseconds).
 // - Audio units: RemoteIO, the multichannel mixer and the 3D mixer, mixed
 //   here and played through GStreamer.
 

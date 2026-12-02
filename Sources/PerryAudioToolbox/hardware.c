@@ -357,6 +357,13 @@ uint64_t darwin_AudioGetCurrentHostTime(void) {
 double darwin_AudioGetHostClockFrequency(void) DARWIN_SYMBOL(AudioGetHostClockFrequency);
 double darwin_AudioGetHostClockFrequency(void) { return 1e9; }
 
+/// The host clock counts nanoseconds, so converting is no change.
+uint64_t darwin_AudioConvertHostTimeToNanos(uint64_t host) DARWIN_SYMBOL(AudioConvertHostTimeToNanos);
+uint64_t darwin_AudioConvertHostTimeToNanos(uint64_t host) { return host; }
+
+uint64_t darwin_AudioConvertNanosToHostTime(uint64_t nanoseconds) DARWIN_SYMBOL(AudioConvertNanosToHostTime);
+uint64_t darwin_AudioConvertNanosToHostTime(uint64_t nanoseconds) { return nanoseconds; }
+
 // MARK: - I/O procs
 //
 // A program playing straight to the device registers I/O procs, which the

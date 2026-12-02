@@ -30,7 +30,11 @@ typedef struct AudioQueueBuffer {
 } AudioQueueBuffer;
 
 typedef void (*output_callback)(void *user, void *queue, AudioQueueBuffer *buffer);
+typedef void (*input_callback)(void *user, void *queue, AudioQueueBuffer *buffer, const AudioTimeStamp *time, uint32_t packets,
+                               const AudioStreamPacketDescription *descriptions);
 typedef void (*property_listener)(void *user, void *queue, uint32_t property);
+
+uint64_t darwin_AudioGetCurrentHostTime(void) DARWIN_SYMBOL(AudioGetCurrentHostTime);
 
 #define kAudioQueueProperty_IsRunning FOURCC('a', 'q', 'r', 'n')
 #define kAudioQueueProperty_MagicCookie FOURCC('a', 'q', 'm', 'c')
@@ -56,6 +60,9 @@ typedef struct queue {
     uint32_t magic;
     AudioStreamBasicDescription format;
     output_callback callback;
+    /// An input queue's: the same field holds either.
+    input_callback on_input;
+    bool input;
     void *user;
     uint8_t *cookie;
     uint32_t cookie_size;
@@ -117,9 +124,10 @@ static const char *decoder(uint32_t format) {
 }
 
 /// Builds the pipeline for the queue's format; false (and silent) if it
-/// can't be.
+/// can't be. An input queue has none.
 static bool build(queue *q) {
     if (q->pipeline) return true;
+    if (q->input) return false;
     const perry_gst *g = perry_gst_get();
     if (!g) { q->silent = true; return false; }
     const AudioStreamBasicDescription *f = &q->format;
@@ -243,6 +251,31 @@ static void play(queue *q, pending_buffer *p) {
     }
 }
 
+/// Fills an input queue's buffer with what there is to record, silence (the
+/// machine has no input device), taking as long as it would take to record
+/// it, and hands it to the app's callback.
+static void record(queue *q, pending_buffer *p) {
+    const AudioStreamBasicDescription *f = &q->format;
+    AudioQueueBuffer *b = p->buffer;
+    uint32_t unit = f->mBytesPerPacket ? f->mBytesPerPacket : (f->mBytesPerFrame ? f->mBytesPerFrame : 1);
+    uint32_t size = b->mAudioDataBytesCapacity / unit * unit;
+    memset(b->mAudioData, 0, size);
+    b->mAudioDataByteSize = size;
+    b->mPacketDescriptionCount = 0;
+    uint64_t frames = f->mFramesPerPacket && f->mBytesPerPacket ? (uint64_t)(size / f->mBytesPerPacket) * f->mFramesPerPacket
+                                                                 : (f->mBytesPerFrame ? size / f->mBytesPerFrame : 0);
+    struct timespec wait = { 0, (long)nanoseconds(frames, f->mSampleRate) };
+    while (wait.tv_nsec >= 1000000000) { wait.tv_sec++; wait.tv_nsec -= 1000000000; }
+    nanosleep(&wait, NULL);
+    AudioTimeStamp time = { 0 };
+    time.mSampleTime = (double)q->frames;
+    time.mHostTime = darwin_AudioGetCurrentHostTime();
+    time.mRateScalar = 1;
+    time.mFlags = kAudioTimeStampSampleTimeValid | kAudioTimeStampHostTimeValid;
+    q->frames += frames;
+    if (q->on_input) q->on_input(q->user, q, b, &time, f->mBytesPerPacket ? size / f->mBytesPerPacket : 0, NULL);
+}
+
 /// After a stop that lets queued audio finish: the end of the stream, and
 /// waiting for the pipeline to play it (or an immediate stop).
 static void play_out(queue *q) {
@@ -300,9 +333,13 @@ static void *run(void *argument) {
         memmove(q->pending, q->pending + 1, (q->count - 1) * sizeof *q->pending);
         q->count--;
         pthread_mutex_unlock(&q->lock);
-        play(q, &next);
-        free(next.copy);
-        if (q->callback) q->callback(q->user, q, next.buffer);
+        if (q->input) {
+            record(q, &next);
+        } else {
+            play(q, &next);
+            free(next.copy);
+            if (q->callback) q->callback(q->user, q, next.buffer);
+        }
         pthread_mutex_lock(&q->lock);
     }
     pthread_mutex_unlock(&q->lock);
@@ -325,10 +362,8 @@ static void attach_run_loop(queue *q, void *run_loop, bool attach) {
     (attach ? add : remove)(run_loop);
 }
 
-OSStatus darwin_AudioQueueNewOutput(const AudioStreamBasicDescription *format, output_callback callback, void *user,
-                                    void *run_loop, const void *mode, uint32_t flags, void **out) DARWIN_SYMBOL(AudioQueueNewOutput);
-OSStatus darwin_AudioQueueNewOutput(const AudioStreamBasicDescription *format, output_callback callback, void *user,
-                                    void *run_loop, const void *mode, uint32_t flags, void **out) {
+static OSStatus create(const AudioStreamBasicDescription *format, output_callback callback, input_callback on_input,
+                       void *user, void *run_loop, void **out) {
     if (!format || !out || format->mSampleRate <= 0 || !format->mChannelsPerFrame) return kAudio_ParamError;
     *out = NULL;
     queue *q = calloc(1, sizeof *q);
@@ -336,6 +371,8 @@ OSStatus darwin_AudioQueueNewOutput(const AudioStreamBasicDescription *format, o
     q->magic = QUEUE_MAGIC;
     q->format = *format;
     q->callback = callback;
+    q->on_input = on_input;
+    q->input = on_input != NULL;
     q->user = user;
     q->volume = 1.0;
     pthread_mutex_init(&q->lock, NULL);
@@ -351,6 +388,23 @@ OSStatus darwin_AudioQueueNewOutput(const AudioStreamBasicDescription *format, o
                       (unsigned)format->mSampleRate, format->mChannelsPerFrame);
     *out = q;
     return 0;
+}
+
+OSStatus darwin_AudioQueueNewOutput(const AudioStreamBasicDescription *format, output_callback callback, void *user,
+                                    void *run_loop, const void *mode, uint32_t flags, void **out) DARWIN_SYMBOL(AudioQueueNewOutput);
+OSStatus darwin_AudioQueueNewOutput(const AudioStreamBasicDescription *format, output_callback callback, void *user,
+                                    void *run_loop, const void *mode, uint32_t flags, void **out) {
+    return create(format, callback, NULL, user, run_loop, out);
+}
+
+/// There is no input device, so the queue records silence, at the pace it
+/// would record anything; its buffers come back full, with their times.
+OSStatus darwin_AudioQueueNewInput(const AudioStreamBasicDescription *format, input_callback callback, void *user, void *run_loop,
+                                   const void *mode, uint32_t flags, void **out) DARWIN_SYMBOL(AudioQueueNewInput);
+OSStatus darwin_AudioQueueNewInput(const AudioStreamBasicDescription *format, input_callback callback, void *user, void *run_loop,
+                                   const void *mode, uint32_t flags, void **out) {
+    if (!callback) return kAudio_ParamError;
+    return create(format, NULL, callback, user, run_loop, out);
 }
 
 OSStatus darwin_AudioQueueDispose(void *handle, uint8_t immediate) DARWIN_SYMBOL(AudioQueueDispose);
@@ -434,7 +488,7 @@ OSStatus darwin_AudioQueueEnqueueBuffer(void *handle, AudioQueueBuffer *buffer, 
                                         const AudioStreamPacketDescription *descriptions) {
     queue *q = valid(handle);
     if (!q || !buffer) return kAudioQueueErr_InvalidBuffer;
-    if (!buffer->mAudioDataByteSize) return kAudioQueueErr_BufferEmpty;
+    if (!buffer->mAudioDataByteSize && !q->input) return kAudioQueueErr_BufferEmpty;
     pending_buffer p = { buffer, 0, NULL };
     if (descriptions && count) {
         p.copy = malloc(count * sizeof *descriptions);
@@ -522,7 +576,8 @@ OSStatus darwin_AudioQueueStop(void *handle, uint8_t immediate) {
         pthread_mutex_unlock(&q->lock);
         return 0;
     }
-    if (!immediate) {
+    // An input queue has nothing recorded to finish.
+    if (!immediate && !q->input) {
         q->stopping = true;
         q->paused = false;
         pthread_cond_broadcast(&q->changed);
