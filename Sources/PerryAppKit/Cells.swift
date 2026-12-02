@@ -904,7 +904,9 @@ open class NSButtonCell: NSActionCell {
             buttonType = 6
         }
         if let color = decoded.object("NSBezelColor")?.as(NSColor.self) { bezelColor = color }
-        type = 1
+        // A button of an image alone is an image cell, which a subclass that
+        // draws it (NetNewsWire 3's gray buttons) asks -type of.
+        type = image != nil && imagePosition == 1 ? 2 : 1
         if decoded.has("NSButtonFlags") { archivedButtonFlags = (decoded.integer("NSButtonFlags"), decoded.integer("NSButtonFlags2")) }
         if decoded.has("NSPeriodicDelay") { archivedPeriodic = (decoded.integer("NSPeriodicDelay"), decoded.integer("NSPeriodicInterval")) }
         archivedNormalImage = normal
@@ -995,6 +997,11 @@ open class NSButtonCell: NSActionCell {
     }
     @ObjCMethod("bezelStyle") func cellBezelStyle() -> UInt { bezelStyle }
     @ObjCMethod("setBezelStyle:") func setBezelStyle(_ value: UInt) { bezelStyle = value; changed() }
+    /// A button with an image is an image cell, as AppKit's setting of the
+    /// image makes it (NetNewsWire 3's gray buttons draw their title or
+    /// their image by the type, and an image button of its nib has both).
+    /// Perry's own drawing reads the stored type, which a nib's flags say.
+    @ObjCMethod("type") override func cellType() -> Int { image != nil ? 2 : type }
     @ObjCMethod("imagePosition") func cellImagePosition() -> UInt { imagePosition }
     @ObjCMethod("setImagePosition:") func setImagePosition(_ value: UInt) { imagePosition = value; changed() }
     @ObjCMethod("imageScaling") func cellImageScaling() -> UInt { imageScaling }
