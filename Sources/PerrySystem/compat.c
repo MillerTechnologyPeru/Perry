@@ -210,6 +210,11 @@ size_t darwin_pthread_get_stacksize_np(pthread_t thread) {
         pthread_attr_getstack(&attributes, &bottom, &size);
         pthread_attr_destroy(&attributes);
     }
+    // With an unlimited RLIMIT_STACK glibc reports the main thread's stack as
+    // everything below it, terabytes, which callers pass to
+    // pthread_attr_setstacksize for new threads (Go's cgo does) and so fail to
+    // map. macOS's main thread stack is 8 MB.
+    if (size > ((size_t)1 << 30)) size = (size_t)8 << 20;
     return size;
 }
 
