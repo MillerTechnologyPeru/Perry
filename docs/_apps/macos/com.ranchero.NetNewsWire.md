@@ -80,6 +80,21 @@ reports:
     screenshots:
       - url: https://github.com/user-attachments/assets/1271840c-8b20-4044-92bc-df8b87482464
         caption: A headline selected in the Headlines table
+  - pr: 535
+    date: 2026-12-02
+    perry: "2a655202"
+    platform: macos
+    cpu: i386
+    app_version: "3.1.7"
+    hardware: HP Notebook
+    os: Debian 13
+    resolution: "781x658"
+    level: 3
+    source: body
+    notes: Launches and keeps running, downloading its feeds with their unread counts. Choosing Preferences now opens the Preferences window on its General pane, with its toolbar of panes, where it aborted. The other panes are not checked, and some labels of the General pane truncate. The article pane is blank, and the Headlines table's header reads 0 news items.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/33e71e63-fc94-46fe-b534-d6c0a9a719d5
+        caption: The Preferences window on its General pane
 ---
 
 The i386 Cocoa NetNewsWire 3, run under `perry32` in the `perry-dev`
