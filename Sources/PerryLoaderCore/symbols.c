@@ -451,6 +451,7 @@ static void link_provider(perry_loader *loader, perry_provider *provider, const 
 //   /System/Library/Frameworks/ImageIO.framework/ImageIO  -> CoreGraphics
 //   …/QuartzCore.framework/QuartzCore                     -> QuartzCore
 //   …/CoreImage.framework/CoreImage                       -> QuartzCore
+//   …/QuickLookUI.framework/QuickLookUI                   -> Quartz
 //   …/Metal.framework/Metal                               -> Metal, else QuartzCore
 //   …/Network.framework/Network, /usr/lib/libnetwork.dylib -> Network
 //   …/OpenGLES.framework/OpenGLES, …/GLKit.framework/GLKit -> UIKit
@@ -563,6 +564,12 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
     if (strstr(install_name, "/AuthenticationServices.framework/Versions/"))
         return false;
 #endif
+    // Quick Look's panel moved from Quartz to QuickLookUI, whose
+    // classes are the same provider's.
+    if (strstr(install_name, "/QuickLookUI.framework/")) {
+        snprintf(out, out_size, "Quartz");
+        return true;
+    }
     // Core Image is QuartzCore's, for Mac and iOS apps alike: Mac OS X kept
     // its classes in QuartzCore until 10.11.
     if (strstr(install_name, "/CoreImage.framework/")) {
