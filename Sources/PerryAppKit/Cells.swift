@@ -995,6 +995,11 @@ open class NSButtonCell: NSActionCell {
     }
     @ObjCMethod("bezelStyle") func cellBezelStyle() -> UInt { bezelStyle }
     @ObjCMethod("setBezelStyle:") func setBezelStyle(_ value: UInt) { bezelStyle = value; changed() }
+    /// A button with an image is an image cell, as AppKit's setting of the
+    /// image makes it (NetNewsWire 3's gray buttons draw their title or
+    /// their image by the type, and an image button of its nib has both).
+    /// Perry's own drawing reads the stored type, which a nib's flags say.
+    @ObjCMethod("type") override func cellType() -> Int { image != nil ? 2 : type }
     @ObjCMethod("imagePosition") func cellImagePosition() -> UInt { imagePosition }
     @ObjCMethod("setImagePosition:") func setImagePosition(_ value: UInt) { imagePosition = value; changed() }
     @ObjCMethod("imageScaling") func cellImageScaling() -> UInt { imageScaling }
