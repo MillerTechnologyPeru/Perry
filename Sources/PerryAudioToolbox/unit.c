@@ -564,14 +564,51 @@ static uint64_t monotonic(void) {
     return (uint64_t)now.tv_sec * 1000000000ull + (uint64_t)now.tv_nsec;
 }
 
+/// How far ahead of the clock the output thread renders, in seconds: room
+/// for the sink to take a whole cycle (PipeWire takes 90 ms at a time).
+#define OUTPUT_LEAD 0.15
+
+/// Waits until the audio rendered so far, `pushed` frames at `rate` since
+/// `*start`, is no more than OUTPUT_LEAD ahead of the clock. Further behind
+/// than a quarter second (the sink stalled, or the process was stopped),
+/// the clock starts again from here rather than being caught up in a burst.
+static void output_pace(uint64_t *start, uint64_t pushed, double rate) {
+    if (rate <= 0) return;
+    uint64_t now = monotonic();
+    double sounded = (double)(now - *start) / 1e9;
+    double ahead = (double)pushed / rate - sounded - OUTPUT_LEAD;
+    if (ahead < -0.25) {
+        double offset = (double)pushed / rate - OUTPUT_LEAD;
+        *start = offset >= 0 ? now - (uint64_t)(offset * 1e9) : now + (uint64_t)(-offset * 1e9);
+        return;
+    }
+    if (ahead <= 0) return;
+    struct timespec wait = { (time_t)ahead, (long)((ahead - (double)(time_t)ahead) * 1e9) };
+    nanosleep(&wait, NULL);
+}
+
 /// What the output thread hands GStreamer: the input bus's format, as
-/// interleaved floats.
+/// interleaved floats. It renders a slice at a time, as the hardware's
+/// cycle asks on iOS: past a lead of OUTPUT_LEAD, one slice per slice of
+/// time, not as fast as the sink takes them. The sink takes a cycle's
+/// worth at once, and rendering that in a burst ran engines that mix on
+/// their own thread into a ring (Unity's FMOD) dry, which clicked at the
+/// slices' joins. A sink slower than the clock still holds the thread at
+/// the push.
 static void *output_run(void *argument) {
     unit *u = argument;
     const perry_gst *g = perry_gst_get();
     uint32_t frames = u->max_frames < 512 ? u->max_frames : 512;
-    uint64_t pushed = 0, renders = 0;
+    uint64_t pushed = 0, renders = 0, start = 0;
     float loudest = 0;
+    // With PERRY_TRACE_AUDIO: renders more than half a slice late, and the
+    // longest gap between renders and render, since the last report.
+    uint64_t last_render = 0, longest_gap = 0, longest_render = 0;
+    unsigned late = 0;
+    // PERRY_AUDIO_DUMP=<file>: every rendered slice, as interleaved floats
+    // in the unit's format, before the sink.
+    const char *dump_path = getenv("PERRY_AUDIO_DUMP");
+    FILE *dump = dump_path && *dump_path ? fopen(dump_path, "wb") : NULL;
     AudioStreamBasicDescription built = canonical();
     for (;;) {
         pthread_mutex_lock(&u->lock);
@@ -581,8 +618,13 @@ static void *output_run(void *argument) {
         if (stop) break;
         if (!perry_pcm_supported(&format)) format = canonical();
         // The pipeline's caps are its first format's.
-        if (pushed == 0) built = format;
-        else if (format.mSampleRate != built.mSampleRate || format.mChannelsPerFrame != built.mChannelsPerFrame) format = built;
+        if (pushed == 0) {
+            built = format;
+            start = monotonic();
+        } else if (format.mSampleRate != built.mSampleRate || format.mChannelsPerFrame != built.mChannelsPerFrame) {
+            format = built;
+        }
+        output_pace(&start, pushed, format.mSampleRate);
         uint32_t channels = format.mChannelsPerFrame;
         size_t bytes = (size_t)frames * channels * sizeof(float);
         float *samples = calloc(1, bytes);
@@ -600,17 +642,29 @@ static void *output_run(void *argument) {
                 time.mRateScalar = 1;
                 time.mFlags = kAudioTimeStampSampleTimeValid | kAudioTimeStampHostTimeValid;
                 uint32_t flags = 0;
+                uint64_t began = time.mHostTime;
                 render(u, &flags, &time, frames, io.list);
+                uint64_t ended = monotonic();
                 u->sample_time += frames;
                 perry_pcm_read(&format, io.list, 0, frames, samples);
                 for (size_t i = 0; i < (size_t)frames * channels; i++) {
                     float magnitude = samples[i] < 0 ? -samples[i] : samples[i];
                     if (magnitude > loudest) loudest = magnitude;
                 }
+                // How evenly the renders come: a slice's time apart, past the lead.
+                double slice = (double)frames / format.mSampleRate * 1e9;
+                if (last_render && (double)(began - last_render) > slice * 1.5) late++;
+                if (last_render && began - last_render > longest_gap) longest_gap = began - last_render;
+                if (ended - began > longest_render) longest_render = ended - began;
+                last_render = began;
+                if (dump) fwrite(samples, sizeof(float), (size_t)frames * channels, dump);
                 if (++renders % 200 == 0) {
-                    perry_audio_trace("%s: %llu renders, peak %f (%u Hz, flags %#x)", u->component->name, (unsigned long long)renders, loudest,
-                                      (unsigned)format.mSampleRate, format.mFormatFlags);
+                    perry_audio_trace("%s: %llu renders, peak %f (%u Hz, flags %#x); %u late, longest gap %.1f ms, longest render %.1f ms",
+                                      u->component->name, (unsigned long long)renders, loudest, (unsigned)format.mSampleRate,
+                                      format.mFormatFlags, late, (double)longest_gap / 1e6, (double)longest_render / 1e6);
                     loudest = 0;
+                    late = 0;
+                    longest_gap = longest_render = 0;
                 }
                 release(&io);
             }
@@ -637,6 +691,7 @@ static void *output_run(void *argument) {
         }
         free(samples);
     }
+    if (dump) fclose(dump);
     return NULL;
 }
 

@@ -255,8 +255,7 @@ extension Runtime {
             guard let cls = category.pointee.cls, let info = Runtime.info(cls) else { continue }
             callLoad(info)
             if let imp = MethodList.find(Sel.load, in: category.pointee.class_methods) {
-                typealias Load = @convention(c) (ObjectPointer, SEL) -> Void
-                unsafeBitCast(imp, to: Load.self)(ObjectPointer(cls), Sel.load)
+                load(imp, ObjectPointer(cls))
             }
         }
     }
@@ -293,8 +292,19 @@ extension Runtime {
             return !info.loadCalled
         }
         guard first, let imp = MethodList.find(Sel.load, in: info.partner?.baseMethods) else { return }
+        load(imp, ObjectPointer(info.cls))
+    }
+
+    /// Calls a +load. On ppc through call_ppc.S, which sets r12 to the
+    /// method as Darwin's code built -mdynamic-no-pic expects (Xcode 2's
+    /// classes find their data from it) and keeps r2.
+    private static func load(_ imp: IMP, _ cls: ObjectPointer) {
+        #if arch(powerpc)
+        _ = perry_ppc_call_imp(UnsafeRawPointer(imp), UnsafeMutableRawPointer(cls), UnsafeRawPointer(Sel.load))
+        #else
         typealias Load = @convention(c) (ObjectPointer, SEL) -> Void
-        unsafeBitCast(imp, to: Load.self)(ObjectPointer(info.cls), Sel.load)
+        unsafeBitCast(imp, to: Load.self)(cls, Sel.load)
+        #endif
     }
 }
 

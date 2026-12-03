@@ -744,6 +744,12 @@ open class NSView: NSResponder {
     @ObjCMethod("displayRect:") func display(_ rect: CGRect) { setNeedsDisplay(true) }
     @ObjCMethod("displayIfNeededIgnoringOpacity") func displayIfNeededIgnoringOpacity() {}
     @ObjCMethod("drawRect:") func draw(_ rect: CGRect) {}
+    /// A key equivalent is any shown subview's, the first to take it.
+    @ObjCMethod("performKeyEquivalent:")
+    override func performKeyEquivalent(_ event: NSObject?) -> Bool {
+        guard !hidden else { return false }
+        return subviews.contains { Send.bool($0.objcObject, "performKeyEquivalent:", event?.objcObject) }
+    }
     @ObjCMethod("viewWillDraw") func viewWillDraw() {}
     /// Nothing is drawn outside -drawRect:, but the view locked is the one
     /// -[NSBitmapImageRep initWithFocusedViewRect:] reads.
