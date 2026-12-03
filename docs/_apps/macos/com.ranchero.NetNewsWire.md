@@ -125,6 +125,21 @@ reports:
     screenshots:
       - url: https://github.com/user-attachments/assets/4c77b218-2bb3-4ad1-b577-4d22325dd413
         caption: The General preferences, with their labels in full
+  - pr: 545
+    date: 2026-12-03
+    perry: "c7e8bec4"
+    platform: macos
+    cpu: i386
+    app_version: "3.1.7"
+    hardware: HP Notebook
+    os: Debian 13
+    resolution: "781x658"
+    level: 3
+    source: body
+    notes: Launches and keeps running, downloading its feeds. Selecting a headline shows the article, styled, below the Headlines table. The Info, About, Subscribe and New Smart List windows open. The favicon beside the feed name in an article is blank, and no page thumbnail has been seen drawn.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/458fb627-147f-4eb1-886e-2e6068b841d8
+        caption: A styled article under the Headlines table
 ---
 
 The i386 Cocoa NetNewsWire 3, run under `perry32` in the `perry-dev`
