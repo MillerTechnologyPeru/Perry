@@ -731,3 +731,21 @@ private extension String {
         return result
     }
 }
+
+// MARK: - Window lists
+
+/// The number of the app's windows on screen.
+@c(_NSCountWindows)
+public func NSCountWindows(_ count: UnsafeMutablePointer<Int>?) {
+    count?.pointee = Windows.all.filter(\.visible).count
+}
+
+/// The numbers of the app's windows on screen, front to back, as many as
+/// fit in `size`.
+@c(_NSWindowList)
+public func NSWindowList(_ size: Int, _ list: UnsafeMutablePointer<Int>?) {
+    guard let list else { return }
+    for (index, window) in Windows.all.reversed().filter(\.visible).prefix(max(size, 0)).enumerated() {
+        list[index] = window.windowNumber
+    }
+}
