@@ -7,8 +7,8 @@ import PerryObjCInterop
 // an NSInvocation with the arguments as they were sent, which the receiver's
 // -forwardInvocation: gets; what the invocation's return value is set to is
 // what the message answers. A receiver without a signature for the selector
-// (-methodSignatureForSelector:) doesn't recognize the message. arm64 and
-// x86_64: elsewhere such a message ends as unrecognized without this.
+// (-methodSignatureForSelector:) doesn't recognize the message. arm64,
+// x86_64 and ppc: elsewhere such a message ends as unrecognized without this.
 
 #if arch(x86_64)
 enum Forwarding {
@@ -214,6 +214,133 @@ public func perry_foundation_forward_invocation(_ general: UnsafePointer<UInt64>
     Forwarding.capture(storage, details, general: general, vector: vector, stack: stack)
     _ = ObjC.send(receiver, Forwarding.forwardInvocation, invocation)
     Forwarding.answer(storage, details, indirect: general[8], out: out)
+}
+#endif
+
+#if arch(powerpc)
+enum Forwarding {
+    nonisolated(unsafe) static let methodSignatureForSelector = ObjC.selector("methodSignatureForSelector:")
+    nonisolated(unsafe) static let forwardInvocation = ObjC.selector("forwardInvocation:")
+
+    /// The arguments as Darwin's ppc convention passed them: the words in
+    /// r3-r10 and then the caller's parameter area, which has a word for
+    /// each, those in registers too (`stack` is its first); floating point
+    /// in f1-f13, taking its words as well, and past f13 in them. A long long
+    /// takes two words, high first, and a structure its words as memory
+    /// has it, unless it holds just one float or double, which goes as that
+    /// does.
+    static func capture(_ storage: InvocationStorage, _ details: MethodSignatureStorage, indirect: Bool,
+                        general: UnsafePointer<UInt32>, floating: UnsafePointer<Double>, stack: UnsafeRawPointer) {
+        func word(_ index: Int) -> UInt32 {
+            index < 8 ? general[index] : stack.loadUnaligned(fromByteOffset: index * 4, as: UInt32.self)
+        }
+        var next = indirect ? 1 : 0, usedFloating = 0
+        for index in storage.arguments.indices {
+            let type = String(cString: details.parts[index + 1]), size = details.sizes[index + 1]
+            let words = (max(size, 1) + 3) / 4
+            defer { next += words }
+            guard size > 0 else { continue }
+            storage.arguments[index].withUnsafeMutableBytes { bytes in
+                let target = bytes.baseAddress!
+                let single = Structures.floatingMembers(type).flatMap { $0.1 == 1 ? $0.0 : nil }
+                    ?? (type.first == "d" || type.first == "f" ? type.first : nil)
+                if let single {
+                    let value: Double
+                    if usedFloating < 13 {
+                        value = floating[usedFloating]
+                        usedFloating += 1
+                    } else if single == "d" {
+                        value = Double(bitPattern: UInt64(word(next)) << 32 | UInt64(word(next + 1)))
+                    } else {
+                        value = Double(Float(bitPattern: word(next)))
+                    }
+                    if single == "d" { target.storeBytes(of: value, as: Double.self) } else { target.storeBytes(of: Float(value), as: Float.self) }
+                    return
+                }
+                switch size {
+                case 1: target.storeBytes(of: UInt8(truncatingIfNeeded: word(next)), as: UInt8.self)
+                case 2: target.storeBytes(of: UInt16(truncatingIfNeeded: word(next)), as: UInt16.self)
+                default:
+                    // Words as memory has them: a long long's high one first,
+                    // a structure's in order.
+                    for position in 0..<words {
+                        withUnsafeBytes(of: word(next + position).bigEndian) { value in
+                            let count = min(4, size - position * 4)
+                            (target + position * 4).copyMemory(from: value.baseAddress!, byteCount: count)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Puts the invocation's return value where the caller reads it: r3, or
+    /// r3 and r4 for a long long, f1 for floating point, or for a structure
+    /// the memory the caller named, whose address goes back in r3.
+    static func answer(_ storage: InvocationStorage, _ details: MethodSignatureStorage, indirect: UInt32?,
+                       out: UnsafeMutablePointer<UInt32>, floating: UnsafeMutablePointer<Double>) {
+        let size = details.sizes[0]
+        let type = String(cString: details.parts[0])
+        guard size > 0 else { return }
+        storage.withResult { result in
+            let base = result.baseAddress!
+            if let indirect {
+                UnsafeMutableRawPointer(bitPattern: UInt(indirect))?.copyMemory(from: base, byteCount: min(size, result.count))
+                out[0] = indirect
+            } else if type.first == "d" {
+                floating.pointee = base.load(as: Double.self)
+            } else if type.first == "f" {
+                floating.pointee = Double(base.load(as: Float.self))
+            } else if size == 8 {
+                out[0] = base.loadUnaligned(as: UInt32.self)
+                out[1] = base.loadUnaligned(fromByteOffset: 4, as: UInt32.self)
+            } else if size == 1 {
+                let byte = base.load(as: UInt8.self)
+                out[0] = type.first == "c" ? UInt32(bitPattern: Int32(Int8(bitPattern: byte))) : UInt32(byte)
+            } else if size == 2 {
+                let half = base.load(as: UInt16.self)
+                out[0] = type.first == "s" ? UInt32(bitPattern: Int32(Int16(bitPattern: half))) : UInt32(half)
+            } else {
+                out[0] = base.loadUnaligned(as: UInt32.self)
+            }
+        }
+    }
+
+    static func responds(_ receiver: id, _ selector: SEL) -> Bool {
+        ObjC.instanceMethod(ObjC.objectGetClass(receiver), selector) != nil
+    }
+}
+
+/// The forward handlers' work, called by perry_foundation_forward (and its
+/// _stret twin, `stret` set) in forward_ppc.S with r3-r10, f1-f13 and the
+/// caller's parameter area as the message was sent, and the words for r3
+/// and r4 and the double for f1 to return.
+@c(perry_foundation_forward_invocation)
+public func perry_foundation_forward_invocation(_ general: UnsafePointer<UInt32>, _ floating: UnsafePointer<Double>,
+                                                _ stack: UnsafeRawPointer, _ out: UnsafeMutablePointer<UInt32>,
+                                                _ floatingOut: UnsafeMutablePointer<Double>, _ stret: Int32) {
+    out[0] = 0
+    out[1] = 0
+    floatingOut.pointee = 0
+    let first = stret != 0 ? 1 : 0
+    if stret != 0 { out[0] = general[0] }
+    guard let receiver = id(bitPattern: UInt(general[first])), let selector = SEL(bitPattern: UInt(general[first + 1])) else { return }
+    guard selector != Forwarding.methodSignatureForSelector, selector != Forwarding.forwardInvocation,
+          Forwarding.responds(receiver, Forwarding.methodSignatureForSelector),
+          Forwarding.responds(receiver, Forwarding.forwardInvocation),
+          let signature = ObjC.send(receiver, Forwarding.methodSignatureForSelector, UnsafeMutableRawPointer(mutating: selector)),
+          let details = MethodSignatures.storage(signature), details.parts.count >= 3 else {
+        ObjC.notForwarded?(receiver, selector)
+        return
+    }
+    typealias Make = @convention(c) (id?, SEL, id?) -> id?
+    let make = unsafeBitCast(ObjC.msgSend, to: Make.self)
+    guard let invocation = make(UnsafeMutableRawPointer(Invocations.invocationClass),
+                                ObjC.selector("invocationWithMethodSignature:"), signature),
+          let storage = Invocations.storage(invocation) else { return }
+    Forwarding.capture(storage, details, indirect: stret != 0, general: general, floating: floating, stack: stack)
+    _ = ObjC.send(receiver, Forwarding.forwardInvocation, invocation)
+    Forwarding.answer(storage, details, indirect: stret != 0 ? general[0] : nil, out: out, floating: floatingOut)
 }
 #endif
 
