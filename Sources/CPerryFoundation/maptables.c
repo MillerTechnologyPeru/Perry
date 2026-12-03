@@ -14,6 +14,25 @@
 
 #define DARWIN_SYMBOL(name) __asm__(name) __attribute__((visibility("default"), used))
 
+// A function that takes its callbacks as structures, by value. On 32-bit
+// PowerPC, Darwin passes a structure in its words, in the registers and
+// parameter area, and Linux a pointer to a copy: there it is exported as
+// perry_ppc_moved_<name>, with its type encoding from perry_ppc_types_<name>,
+// and the loader moves Darwin's arguments to where Linux's ABI has them
+// (ppc_abi.c). Elsewhere it is exported as it is.
+#if defined(__powerpc__) && !defined(__powerpc64__)
+#define DARWIN_MOVED_SYMBOL(name, types) \
+    __attribute__((visibility("default"), used)) __asm__("perry_ppc_moved_" #name); \
+    __attribute__((visibility("default"), used)) const char *perry_ppc_types_##name(void); \
+    const char *perry_ppc_types_##name(void) { return types; }
+#else
+#define DARWIN_MOVED_SYMBOL(name, types) DARWIN_SYMBOL("_" #name);
+#endif
+
+#define MAP_KEYS "{_NSMapTableKeyCallBacks=^?^?^?^?^?^v}"
+#define MAP_VALUES "{_NSMapTableValueCallBacks=^?^?^?}"
+#define HASH_CALLBACKS "{_NSHashTableCallBacks=^?^?^?^?^?}"
+
 typedef void *id;
 
 // MARK: - Messages to objects
@@ -397,13 +416,14 @@ static id describe(table *t) {
 // MARK: - Map tables
 
 table *ns_create_map_table_with_zone(map_key_callbacks keys, map_value_callbacks values, uintptr_t capacity, void *zone)
-    DARWIN_SYMBOL("_NSCreateMapTableWithZone");
+    DARWIN_MOVED_SYMBOL(NSCreateMapTableWithZone, "^v" MAP_KEYS MAP_VALUES "I^v")
 table *ns_create_map_table_with_zone(map_key_callbacks keys, map_value_callbacks values, uintptr_t capacity, void *zone) {
     (void)zone;
     return make(&keys, &values, capacity, false);
 }
 
-table *ns_create_map_table(map_key_callbacks keys, map_value_callbacks values, uintptr_t capacity) DARWIN_SYMBOL("_NSCreateMapTable");
+table *ns_create_map_table(map_key_callbacks keys, map_value_callbacks values, uintptr_t capacity)
+    DARWIN_MOVED_SYMBOL(NSCreateMapTable, "^v" MAP_KEYS MAP_VALUES "I")
 table *ns_create_map_table(map_key_callbacks keys, map_value_callbacks values, uintptr_t capacity) {
     return make(&keys, &values, capacity, false);
 }
@@ -596,14 +616,16 @@ static map_key_callbacks keys_of(const hash_callbacks *callbacks) {
     return keys;
 }
 
-table *ns_create_hash_table_with_zone(hash_callbacks callbacks, uintptr_t capacity, void *zone) DARWIN_SYMBOL("_NSCreateHashTableWithZone");
+table *ns_create_hash_table_with_zone(hash_callbacks callbacks, uintptr_t capacity, void *zone)
+    DARWIN_MOVED_SYMBOL(NSCreateHashTableWithZone, "^v" HASH_CALLBACKS "I^v")
 table *ns_create_hash_table_with_zone(hash_callbacks callbacks, uintptr_t capacity, void *zone) {
     (void)zone;
     map_key_callbacks keys = keys_of(&callbacks);
     return make(&keys, NULL, capacity, true);
 }
 
-table *ns_create_hash_table(hash_callbacks callbacks, uintptr_t capacity) DARWIN_SYMBOL("_NSCreateHashTable");
+table *ns_create_hash_table(hash_callbacks callbacks, uintptr_t capacity)
+    DARWIN_MOVED_SYMBOL(NSCreateHashTable, "^v" HASH_CALLBACKS "I")
 table *ns_create_hash_table(hash_callbacks callbacks, uintptr_t capacity) {
     map_key_callbacks keys = keys_of(&callbacks);
     return make(&keys, NULL, capacity, true);

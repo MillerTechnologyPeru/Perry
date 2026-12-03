@@ -73,10 +73,11 @@ struct DarwinArguments {
         start = pointer
     }
 
-    /// The arguments from the `position`th, counted from 1.
+    /// The arguments from the `position`th, counted from 1, in slots of a
+    /// word: 8 bytes on arm64, 4 on the 32-bit architectures.
     func at(_ position: Int) -> DarwinArguments {
         var arguments = self
-        arguments.cursor = start + (max(position, 1) - 1) * 8
+        arguments.cursor = start + (max(position, 1) - 1) * MemoryLayout<UInt>.size
         return arguments
     }
 

@@ -361,6 +361,30 @@ open class NSEntityDescription: NSObject {
     @ObjCMethod("subentitiesByName")
     func subentitiesByName() -> NSObject { NSMutableDictionary.of(subentities.map { ($0.state.name, $0) }) }
 
+    /// Subentities are the model's entities whose superentity this is, so
+    /// setting them sets theirs.
+    @ObjCMethod("setSubentities:")
+    func setSubentities(_ entities: NSObject?) {
+        let list = entities?.unsafeCast(to: NSArray.self).elements.map { $0.unsafeCast(to: NSEntityDescription.self) } ?? []
+        for entity in subentities where !list.contains(where: { $0.objcObject == entity.objcObject }) {
+            entity.state.superentity = nil
+        }
+        for entity in list { entity.state.superentity = objcObject }
+    }
+
+    /// Core Data's own, which Xcode 3's plug-in model calls as it builds
+    /// entities from plug-ins' schemas.
+    @ObjCMethod("_addSubentity:")
+    func addSubentity(_ entity: NSEntityDescription?) { entity?.state.superentity = objcObject }
+
+    /// The entity at the top of this one's inheritance.
+    @ObjCMethod("_rootEntity")
+    func rootEntity() -> NSEntityDescription {
+        var root = self
+        while let next = root.superentity { root = next }
+        return root
+    }
+
     @ObjCMethod("properties") func properties() -> NSObject { NSMutableArray.of(allProperties) }
 
     @ObjCMethod("setProperties:")

@@ -1000,8 +1000,11 @@ open class NSWindow: NSResponder {
             // presents is seen. Its own come from SDL's defaults.
             // (The attributes' lock is held here already.)
             SDL_GL_ResetAttributes()
+            // OpenGL ES 2 unless SDL_RENDER_DRIVER names another (opengl,
+            // software), as SDL's own default does.
+            let driverName = getenv("SDL_RENDER_DRIVER").map { String(cString: $0) } ?? "opengles2"
             let made = try GLCurrent.preserving {
-                try SDLRenderer(window: window, driver: SDLRenderer.Driver(name: "opengles2") ?? .default)
+                try SDLRenderer(window: window, driver: SDLRenderer.Driver(name: driverName) ?? .default)
             }
             renderer = made
             Trace.log("window \(windowNumber) shown with SDL's \(made.name) renderer")

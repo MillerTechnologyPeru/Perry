@@ -3,7 +3,14 @@ import CPerryObjC
 /// Sends Objective-C messages from Swift through objc_msgSend, cast to the
 /// method's C signature.
 public enum Messages {
+    // On ppc through the loader's send, as NSObject's: Darwin's methods use
+    // r2, Linux's thread pointer, as a scratch register, and the loader's
+    // send sets it again when they return (PPCABI).
+    #if arch(powerpc)
+    nonisolated(unsafe) static let msgSend = PPCABI.send ?? perry_objc_msgSend_address()!
+    #else
     nonisolated(unsafe) static let msgSend = perry_objc_msgSend_address()!
+    #endif
 
     typealias Send0 = @convention(c) (ObjectPointer?, SEL) -> ObjectPointer?
     typealias Send1 = @convention(c) (ObjectPointer?, SEL, UnsafeRawPointer?) -> ObjectPointer?
