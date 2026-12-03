@@ -73,6 +73,8 @@ void perry_loader_init(perry_loader *loader) {
     }
 }
 
+static void release_segment_gaps(perry_image *image);
+
 // MARK: - Address helpers
 
 void *perry_image_vmaddr(const perry_image *image, uint64_t unslid) {
@@ -649,6 +651,8 @@ static perry_image *map_image(perry_loader *loader, const char *path, const mach
                     seg->initprot & 2 ? 'w' : '-', seg->initprot & 4 ? 'x' : '-');
     }
 
+    release_segment_gaps(image);
+
     image->base = perry_image_vmaddr(image, header_vmaddr);
     image->header = (const mach_header_t *)image->base;
     for (uint32_t i = 0; i < image->segment_count; i++)
@@ -659,6 +663,43 @@ static perry_image *map_image(perry_loader *loader, const char *path, const mach
     *loader->images_tail = image;
     loader->images_tail = &image->next;
     return image;
+}
+
+// Gives back the reservation between an image's segments where they are far
+// apart: Apple's split-segment frameworks (Mac OS X's own, and Xcode 2's
+// private ones) have their data 256 MB after their text. Reserved, each
+// such gap keeps other images and the islands a branch must reach out of
+// the space beside the text, and a handful of them fill a 32-bit process.
+static void release_segment_gaps(perry_image *image) {
+    enum { GAP_TO_RELEASE = 16 * 1024 * 1024 };
+    uintptr_t start = (uintptr_t)perry_image_vmaddr(image, image->vm_start);
+    uintptr_t limit = start + image->vm_size;
+    // From the lowest address up: the end of what is mapped so far, then
+    // the next segment above it.
+    uintptr_t covered = start;
+    for (;;) {
+        uintptr_t next = limit, next_end = limit;
+        for (uint32_t i = 0; i < image->segment_count; i++) {
+            const perry_segment *seg = &image->segments[i];
+            if (!seg->mapped)
+                continue;
+            uintptr_t a = (uintptr_t)perry_image_vmaddr(image, seg->vmaddr);
+            uintptr_t b = a + round_up(seg->vmsize, host_page_size);
+            if (a < covered && b > covered)
+                covered = b;
+            else if (a >= covered && a < next) {
+                next = a;
+                next_end = b;
+            }
+        }
+        if (next >= limit)
+            return;
+        if (next - covered >= GAP_TO_RELEASE) {
+            munmap((void *)covered, next - covered);
+            perry_trace(PERRY_TRACE_LOAD, "  released %p-%p between segments", (void *)covered, (void *)next);
+        }
+        covered = next_end;
+    }
 }
 
 // Darwin keeps a pointer to the thread's values, pthread_getspecific's, in
