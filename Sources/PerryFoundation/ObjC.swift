@@ -66,8 +66,18 @@ enum ObjC {
         func bind<T>(_ name: String, _ type: T.Type) -> T? {
             lookup(name).map { unsafeBitCast($0, to: T.self) }
         }
+        #if arch(powerpc)
+        // Through the loader's sends, as the runtime's own are: they move the
+        // arguments to Darwin's places by the method's types, and set r2,
+        // Linux's thread pointer, again after a Darwin method, which uses it
+        // as a scratch register.
+        msgSend = dlsym(nil, "perry_ppc_send").map(UnsafeRawPointer.init) ?? lookup("_objc_msgSend").map(UnsafeRawPointer.init)
+        msgSendSuper2 = dlsym(nil, "perry_ppc_send_super2").map(UnsafeRawPointer.init)
+            ?? lookup("_objc_msgSendSuper2").map(UnsafeRawPointer.init)
+        #else
         msgSend = lookup("_objc_msgSend").map(UnsafeRawPointer.init)
         msgSendSuper2 = lookup("_objc_msgSendSuper2").map(UnsafeRawPointer.init)
+        #endif
         retain = bind("_objc_retain", (@convention(c) (id?) -> id?).self)
         release = bind("_objc_release", (@convention(c) (id?) -> Void).self)
         autorelease = bind("_objc_autorelease", (@convention(c) (id?) -> id?).self)
@@ -106,12 +116,12 @@ enum ObjC {
             perry_foundation_set_exception_type_vtable(vtable + 2 * MemoryLayout<UnsafeRawPointer>.size)
         }
         notForwarded = bind("_perry_objc_not_forwarded", (@convention(c) (id?, SEL?) -> Void).self)
-        #if arch(arm64) || arch(x86_64)
+        #if arch(arm64) || arch(x86_64) || arch(powerpc)
         // Messages no method takes come to Foundation, for -forwardInvocation:.
         if notForwarded != nil,
            let install = bind("_objc_setForwardHandler", (@convention(c) (UnsafeRawPointer?, UnsafeRawPointer?) -> Void).self) {
             let handler = unsafeBitCast(perry_foundation_forward as @convention(c) () -> Void, to: UnsafeRawPointer.self)
-            #if arch(x86_64)
+            #if arch(x86_64) || arch(powerpc)
             let stret = unsafeBitCast(perry_foundation_forward_stret as @convention(c) () -> Void, to: UnsafeRawPointer.self)
             install(handler, stret)
             #else

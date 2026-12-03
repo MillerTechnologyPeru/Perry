@@ -87,6 +87,23 @@ enum Fonts {
         CGRect(origin: CGPoint(x: CGFloat(x), y: CGFloat(y)), size: CGSize(width: CGFloat(width), height: CGFloat(height)))
     }
 
+    /// The font FontConfig has for a name, matched once: text is drawn by
+    /// selecting its font by name each time (CGContextSelectFont), and a
+    /// match goes through every font FontConfig knows, which takes a G4 most
+    /// of a frame. nil when there is none by the name. A font added since
+    /// may match a name differently, so adding one empties this.
+    static func named(_ name: String) -> CairoFontHandle? {
+        if let known = lock.withLock({ handles[name] }) { return known }
+        let font = CairoFontHandle(named: name)
+        lock.withLock { handles[name] = .some(font) }
+        return font
+    }
+
+    static func forgetNames() { lock.withLock { handles.removeAll() } }
+
+    private static let lock = Lock()
+    nonisolated(unsafe) private static var handles: [String: CairoFontHandle?] = [:]
+
     /// Where fonts made from data are written for FreeType to open.
     static var directory: String {
         getenv("PERRY_TMP").map { String(cString: $0) } ?? "/tmp"
@@ -107,6 +124,11 @@ enum Fonts {
 
 @c(_CGFontGetTypeID) public func CGFontGetTypeID() -> UInt { TypeIDs.font }
 
+/// For the other libraries that add fonts to FontConfig's (Carbon's
+/// activation): names may match other fonts now.
+@c(perry_cgfont_forget_names)
+public func perryCGFontForgetNames() { Fonts.forgetNames() }
+
 /// Adds a font made from data to the fonts FontConfig chooses from, so text
 /// drawn in its name uses it: CTFontManagerRegisterGraphicsFont, which
 /// UIKit's CoreText calls this for. A font made from a name is already
@@ -118,6 +140,7 @@ public func perryCGFontRegister(_ font: Ref?) -> Bool {
     if !state.registered {
         state.registered = true
         _ = file.withCString { FcConfigAppFontAddFile(nil, $0) }
+        Fonts.forgetNames()
     }
     return true
 }
@@ -125,7 +148,7 @@ public func perryCGFontRegister(_ font: Ref?) -> Bool {
 /// A font by its PostScript or full name; nil when there is none by it.
 @c(_CGFontCreateWithFontName)
 public func CGFontCreateWithFontName(_ name: Ref?) -> Ref? {
-    guard let name, let font = CairoFontHandle(named: String(objCArgument: name)) else { return nil }
+    guard let name, let font = Fonts.named(String(objCArgument: name)) else { return nil }
     return Fonts.make(FontState(font: font))
 }
 

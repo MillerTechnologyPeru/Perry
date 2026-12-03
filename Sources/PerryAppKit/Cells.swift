@@ -179,8 +179,9 @@ open class NSCell: NSObject {
     }
 
     func changed() {
-        controlView?.setNeedsDisplay(true)
-        controlView?.superview?.setNeedsLayout(true)
+        guard let controlView = controlView, !controlView.drawingCells else { return }
+        controlView.setNeedsDisplay(true)
+        controlView.superview?.setNeedsLayout(true)
     }
 
     @ObjCMethod("objectValue") func cellObjectValue() -> NSObject? { objectValue }

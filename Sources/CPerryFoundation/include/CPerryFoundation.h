@@ -136,9 +136,9 @@ void perry_foundation_set_exception_type_vtable(const void *vtable);
 // the method would be, and is not for calling from C.
 void perry_foundation_forward(void);
 #endif
-#if defined(__x86_64__)
-// The same on x86_64, and its _stret twin for a message whose result goes
-// through memory.
+#if defined(__x86_64__) || (defined(__powerpc__) && !defined(__powerpc64__))
+// The same on x86_64 and ppc, and its _stret twin for a message whose result
+// goes through memory.
 void perry_foundation_forward(void);
 void perry_foundation_forward_stret(void);
 #endif

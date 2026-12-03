@@ -36,6 +36,9 @@ open class NSView: NSResponder {
     var autoresizingMask: UInt = 0
     var autoresizesSubviews = true
     var needsDisplay = false
+    /// While the view sets its cells' values to draw them (a table's rows),
+    /// when what a cell is given is what is being drawn, not a change.
+    var drawingCells = false
     var needsLayout = false {
         didSet { if needsLayout { Layout.changed(self) } }
     }
