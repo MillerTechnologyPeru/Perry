@@ -27,6 +27,20 @@ open class NSTextStorage: NSObject {
     @ObjCMethod("init")
     public required override init() { super.init() }
 
+    /// A subclass of NSMutableAttributedString and NSAttributedString, as
+    /// on a Mac, whose messages it forwards: Xcode's build log asserts that
+    /// the class it keeps its transcript in is one.
+    @ObjCClassMethod("isSubclassOfClass:")
+    static func isAttributedStringSubclass(_ cls: ObjCClass, of target: ObjCClass?) -> Bool {
+        guard let target else { return false }
+        var current: ObjCClass? = cls
+        while let c = current {
+            if c == target { return true }
+            current = c.superclass
+        }
+        return target == Classes.named("NSMutableAttributedString") || target == Classes.named("NSAttributedString")
+    }
+
     @ObjCMethod("initWithString:")
     public required init(string: String?) {
         super.init()
