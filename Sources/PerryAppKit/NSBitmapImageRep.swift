@@ -231,6 +231,11 @@ open class NSBitmapImageRep: NSImageRep {
         return CG.bitmapContextCreate(pixels, pixelsWide, pixelsHigh, 8, bytesPerRow, space, hasAlpha ? 1 : 5)
     }
 
+    /// The pixels as a file standing for a TIFF: a PNG, as ImageIO writes no
+    /// TIFF and images are read by their contents.
+    @ObjCMethod("TIFFRepresentation")
+    func tiffRepresentation() -> NSObject? { representation(using: 4, properties: nil) }
+
     /// The pixels as a file of an NSBitmapImageFileType that ImageIO writes:
     /// GIF 2, JPEG 3 or PNG 4 (not TIFF 0 or BMP 1), with JPEG's quality from
     /// NSImageCompressionFactor; nil for the others.
