@@ -2368,7 +2368,7 @@ void darwin_tzset(void) {
     darwin_daylight = daylight;
 }
 
-#if defined(__i386__)
+#if defined(__i386__) || (defined(__powerpc__) && !defined(__powerpc64__))
 #include <fnmatch.h>
 
 // Darwin's FNM_NOESCAPE and FNM_PATHNAME are the other way round from glibc's.
@@ -2380,6 +2380,14 @@ int darwin_fnmatch(const char *pattern, const char *string, int flags) {
     if (flags & 2) linux_flags |= FNM_PATHNAME;
     return fnmatch(pattern, string, linux_flags);
 }
+
+#if defined(__powerpc__)
+// Mac OS X 10.4's name, which ppc code built for it calls; thunks.S has
+// it on the 64-bit architectures.
+int darwin_fnmatch_1040(const char *pattern, const char *string, int flags) __asm__("_fnmatch")
+    __attribute__((visibility("default"), used));
+int darwin_fnmatch_1040(const char *pattern, const char *string, int flags) { return darwin_fnmatch(pattern, string, flags); }
+#endif
 #endif
 
 // MARK: - Bootstrap
