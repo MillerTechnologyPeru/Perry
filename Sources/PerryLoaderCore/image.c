@@ -867,6 +867,15 @@ static char *expand_install_name(perry_loader *loader, perry_image *image, const
             if (swift_runtime_file(loader, buf, mapped, sizeof(mapped)))
                 return strdup(mapped);
         }
+        // Frameworks of Xcode's toolchain that test bundles link by @rpath
+        // (Testing.framework), when no rpath has them: the copy built for
+        // Perry that the runtime given holds, as for a system framework.
+        if (strstr(name + 7, ".framework/")) {
+            snprintf(buf, sizeof(buf), "/System/Library/Frameworks/%s", name + 7);
+            char mapped[PATH_MAX];
+            if (swift_runtime_framework(loader, buf, mapped, sizeof(mapped)))
+                return strdup(mapped);
+        }
         return NULL;
     }
     return NULL;
