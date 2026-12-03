@@ -70,7 +70,7 @@
       "location" : "https://github.com/PureSwift/Graphite.git",
       "state" : {
         "branch" : "master",
-        "revision" : "3352908aff865027511ff5c6c9837b61322f04b4"
+        "revision" : "d19355293dc313243c1f036757280b21ed36121b"
       }
     },
     {
@@ -231,7 +231,7 @@
       "location" : "https://github.com/PureSwift/swift-scene.git",
       "state" : {
         "branch" : "master",
-        "revision" : "7c410550e988dbd7428a1e8e0da2952c3fa1d881"
+        "revision" : "13b5f4e56009002f13ec0452aa2d5f9254aaeaee"
       }
     },
     {
