@@ -46,27 +46,86 @@ open class AVAudioFormat: NSObject {
     @ObjCMethod("copyWithZone:") func copy(zone: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? { ObjCRuntime.retain(objcObject) }
 }
 
+extension NSObject {
+    // An AVAudioFormat's, asked of whatever the buffer was given.
+    @ObjCMethod("channelCount") func audioChannelCount() -> UInt32
+    @ObjCMethod("commonFormat") func audioCommonFormat() -> Int
+    @ObjCMethod("isInterleaved") func audioIsInterleaved() -> Bool
+}
+
 @ObjCClass("AVAudioPCMBuffer")
 open class AVAudioPCMBuffer: NSObject {
     var bufferFormat: NSObject?
     var capacity: UInt32 = 0
     var length: UInt32 = 0
+    /// The samples: one block per channel, or one block of all of them
+    /// when the format interleaves them, and the pointers to them that the
+    /// channel data accessors give; zeroed when made.
+    var samples: UnsafeMutableRawPointer?
+    var channelPointers: UnsafeMutablePointer<UnsafeMutableRawPointer?>?
+    var common = 1
+    var channels: UInt32 = 0
+    var interleaved = false
 
     @ObjCMethod("init") public required override init() { super.init() }
 
-    deinit { if let bufferFormat { ObjCRuntime.release(bufferFormat.objcObject) } }
+    deinit {
+        if let bufferFormat { ObjCRuntime.release(bufferFormat.objcObject) }
+        samples?.deallocate()
+        channelPointers?.deallocate()
+    }
 
     @ObjCMethod("initWithPCMFormat:frameCapacity:")
     public required init(pcmFormat: NSObject?, frameCapacity: UInt32) {
         super.init()
         bufferFormat = ObjCRuntime.retain(pcmFormat?.objcObject).map { NSObject($0) }
         capacity = frameCapacity
+        guard let pcmFormat else { return }
+        (common, channels, interleaved) = (pcmFormat.audioCommonFormat(), pcmFormat.audioChannelCount(), pcmFormat.audioIsInterleaved())
+        let sampleSize = [1: 4, 2: 8, 3: 2, 4: 4][common] ?? 4
+        let channelBytes = Int(frameCapacity) * sampleSize
+        let total = max(channelBytes * Int(channels), 1)
+        let block = UnsafeMutableRawPointer.allocate(byteCount: total, alignment: 16)
+        block.initializeMemory(as: UInt8.self, repeating: 0, count: total)
+        samples = block
+        let count = interleaved ? 1 : Int(channels)
+        let pointers = UnsafeMutablePointer<UnsafeMutableRawPointer?>.allocate(capacity: max(count, 1))
+        for channel in 0..<count { pointers[channel] = block + channel * channelBytes }
+        channelPointers = pointers
     }
 
     @ObjCMethod("format") func pcmFormat() -> NSObject? { bufferFormat }
     @ObjCMethod("frameCapacity") func frameCapacity() -> UInt32 { capacity }
     @ObjCMethod("frameLength") func frameLength() -> UInt32 { length }
     @ObjCMethod("setFrameLength:") func setFrameLength(_ length: UInt32) { self.length = min(length, capacity) }
+    @ObjCMethod("stride") func stride() -> UInt { interleaved ? UInt(channels) : 1 }
+    /// Each channel's samples, for the format's kind of sample alone, as on Darwin.
+    @ObjCMethod("floatChannelData") func floatChannelData() -> UnsafeMutableRawPointer? { common == 1 ? channelPointers.map { UnsafeMutableRawPointer($0) } : nil }
+    @ObjCMethod("int16ChannelData") func int16ChannelData() -> UnsafeMutableRawPointer? { common == 3 ? channelPointers.map { UnsafeMutableRawPointer($0) } : nil }
+    @ObjCMethod("int32ChannelData") func int32ChannelData() -> UnsafeMutableRawPointer? { common == 4 ? channelPointers.map { UnsafeMutableRawPointer($0) } : nil }
+}
+
+/// A sound file to read. Files are not decoded here: opening one fails, as
+/// it does on Darwin for a file it can't read, and an app does without it.
+@ObjCClass("AVAudioFile")
+open class AVAudioFile: NSObject {
+    @ObjCMethod("init") public required override init() { super.init() }
+
+    @ObjCMethod("initForReading:error:")
+    public init?(forReading url: NSObject?, error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) {
+        return nil
+    }
+
+    @ObjCMethod("initForReading:commonFormat:interleaved:error:")
+    public init?(forReading url: NSObject?, commonFormat: Int, interleaved: Bool, error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) {
+        return nil
+    }
+
+    @ObjCMethod("length") func fileLength() -> Int64 { 0 }
+    @ObjCMethod("processingFormat") func processingFormat() -> NSObject? { nil }
+    @ObjCMethod("fileFormat") func fileFormat() -> NSObject? { nil }
+    @ObjCMethod("readIntoBuffer:error:")
+    func read(into buffer: NSObject?, error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Bool { false }
 }
 
 @ObjCClass("AVAudioNode")
