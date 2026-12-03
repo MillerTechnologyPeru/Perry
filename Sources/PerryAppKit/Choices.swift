@@ -366,6 +366,8 @@ open class NSColorWell: NSControl {
     @ObjCMethod("activate:") func activate(_ exclusive: Bool) { active = true }
     @ObjCMethod("deactivate") func deactivate() { active = false }
     @ObjCMethod("objectValue") override func objectValue() -> NSObject? { color }
+    /// A "value" binding sets the color this way.
+    @ObjCMethod("setObjectValue:") override func setObjectValue(_ value: NSObject?) { setColor(value?.as(NSColor.self)) }
     @ObjCMethod("setColorWellStyle:") func setColorWellStyle(_ value: Int) {}
     @ObjCMethod("setSupportsAlpha:") func setSupportsAlpha(_ value: Bool) {}
 

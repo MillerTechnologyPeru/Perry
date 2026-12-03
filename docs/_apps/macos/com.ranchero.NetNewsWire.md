@@ -95,6 +95,21 @@ reports:
     screenshots:
       - url: https://github.com/user-attachments/assets/33e71e63-fc94-46fe-b534-d6c0a9a719d5
         caption: The Preferences window on its General pane
+  - pr: 536
+    date: 2026-12-02
+    perry: "a7cc0e4b"
+    platform: macos
+    cpu: i386
+    app_version: "3.1.7"
+    hardware: HP Notebook
+    os: Debian 13
+    resolution: "781x658"
+    level: 3
+    source: body
+    notes: Launches and keeps running, downloading its feeds with their unread counts. Every Preferences pane and inner tab opens, and the Colors pane's color wells show the app's colors, where all drew blue. Choosing a new color is not checked, and many Preferences labels truncate. The article pane is blank, and the Headlines table's header reads 0 news items.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/26757651-91c4-45ad-927b-b9f2dead4f4a
+        caption: The Colors preferences, with the app's colors in their wells
 ---
 
 The i386 Cocoa NetNewsWire 3, run under `perry32` in the `perry-dev`
