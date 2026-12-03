@@ -480,10 +480,10 @@ final class DisplayListCompositor {
             for row in 0..<height {
                 let source = (pixels + row * pitch).assumingMemoryBound(to: UInt32.self)
                 for column in 0..<width {
-                    // B, G, R, A bytes to R, G, B, A: red and blue exchanged.
-                    // The bytes are read as a little-endian word whatever the
-                    // machine's byte order (0xAARRGGBB), and written back so.
-                    let pixel = UInt32(littleEndian: source[column])
+                    // 0xAARRGGBB words in the machine's byte order (the
+                    // layers' format) to R, G, B, A bytes: red and blue
+                    // exchanged, written as a little-endian word.
+                    let pixel = source[column]
                     let swapped = (pixel & 0xff00_ff00) | ((pixel & 0x00ff_0000) >> 16) | ((pixel & 0x0000_00ff) << 16)
                     out[row * width + column] = swapped.littleEndian
                 }
