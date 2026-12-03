@@ -221,6 +221,12 @@ extension ModifiedContent where Modifier == AccessibilityAttachmentModifier {
 
     /// Communicates to the user what happens after performing the view's
     /// action.
+    nonisolated public func accessibilityHint(_ hintKey: LocalizedStringKey) -> ModifiedContent<Content, Modifier> {
+        self
+    }
+
+    /// Communicates to the user what happens after performing the view's
+    /// action.
     @_disfavoredOverload
     nonisolated public func accessibilityHint<S>(_ hint: S) -> ModifiedContent<Content, Modifier> where S: StringProtocol {
         self
