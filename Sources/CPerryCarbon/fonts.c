@@ -71,6 +71,11 @@ static void add_to_fontconfig(const char *path, bool directory) {
     }
     if (directory && add_dir) add_dir(NULL, (const unsigned char *)path);
     else if (!directory && add_file) add_file(NULL, (const unsigned char *)path);
+    // CoreGraphics keeps the font each name matched; one added may match
+    // a name now.
+    void *graphics = dlopen("libPerryCoreGraphics.so", RTLD_NOW | RTLD_NOLOAD);
+    void (*forget)(void) = graphics ? (void (*)(void))dlsym(graphics, "perry_cgfont_forget_names") : NULL;
+    if (forget) forget();
 }
 
 /// The file FontConfig would draw a family in, or false.
