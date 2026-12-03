@@ -138,40 +138,12 @@ jobs:
           path: perry-swift-stdlib-${{ matrix.target }}.tar.gz
           retention-days: 7
 
-  # Darwin's Swift runtime for Perry: the iOS Simulator runtime's libraries
-  # and Xcode's Swift 5.0 overlays. Scripts/swift-runtime.sh needs a
-  # simulator runtime from before iOS 27, which keeps its libraries as
-  # files; this runner has iOS 26's.
-  swift-runtime:
-    name: Swift runtime
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - name: Check out
-        uses: actions/checkout@v7
-
-      - name: List the simulator runtimes
-        run: xcrun simctl runtime list
-
-      - name: Assemble the runtime
-        run: Scripts/swift-runtime.sh .build/perry-swift-runtime
-
-      - name: Pack the runtime
-        run: tar -czf perry-swift-runtime-base.tar.gz -C .build perry-swift-runtime
-
-      - name: Upload the runtime
-        uses: actions/upload-artifact@v7
-        with:
-          name: perry-swift-runtime-base
-          path: perry-swift-runtime-base.tar.gz
-          retention-days: 7
-
   # Perry's Swift overlays and frameworks (Darwin/), written against the
-  # Xcode 27 SDKs: arm64 for iOS apps, built into the runtime above, and
+  # Xcode 27 SDKs: arm64 for iOS apps and
   # x86_64 for Mac and Mac Catalyst apps (Scripts/build-swift-overlays.sh).
   swift-overlays:
     name: Swift overlays ${{ matrix.arch }}
-    needs: [swift-runtime, swift-stdlib]
+    needs: swift-stdlib
     runs-on: xcode-27
     timeout-minutes: 90
     strategy:
@@ -203,25 +175,11 @@ jobs:
           key: perry-overlay-sources-${{ hashFiles('Scripts/build-foundation.sh', 'Scripts/build-swiftui.sh', 'Darwin/SwiftUI/*/Package.resolved') }}
           restore-keys: perry-overlay-sources-
 
-      - name: Download the runtime
-        if: matrix.arch == 'arm64'
-        uses: actions/download-artifact@v8
-        with:
-          name: perry-swift-runtime-base
-
-      - name: Unpack the runtime
-        if: matrix.arch == 'arm64'
-        run: |
-          mkdir -p .build
-          tar -xzf perry-swift-runtime-base.tar.gz -C .build
-          rm perry-swift-runtime-base.tar.gz
-
       - name: Download the standard library
         uses: actions/download-artifact@v8
         with:
           name: perry-swift-stdlib-${{ matrix.stdlib }}
 
-      # Over the base's libraries of the same names.
       - name: Unpack the standard library
         run: |
           mkdir -p .build/${{ matrix.runtime }}
@@ -231,13 +189,10 @@ jobs:
       - name: Build the overlays
         run: Scripts/build-swift-overlays.sh .build/${{ matrix.runtime }} ${{ matrix.arch }}
 
-      # The libraries not built from source here (the simulator's and
-      # Xcode's), in the job's summary. A report until none is left.
       - name: Check the runtime's provenance
-        run: Scripts/check-runtime-provenance.sh --report .build/${{ matrix.runtime }}
+        run: Scripts/check-runtime-provenance.sh .build/${{ matrix.runtime }}
 
-      # Everything built here, Armv8.0 only (the simulator's libraries are
-      # left out: the provenance report lists them).
+      # All arm64 libraries must use only Armv8.0 instructions.
       - name: Check the runtime's instructions
         if: matrix.arch == 'arm64'
         run: Scripts/check-armv8.sh .build/${{ matrix.runtime }}
