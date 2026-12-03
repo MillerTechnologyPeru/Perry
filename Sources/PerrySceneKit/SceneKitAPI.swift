@@ -73,6 +73,39 @@ extension SCNNode {
         return PerrySimdFloat3(v: length > 0 ? v / length : v)
     }
 
+    @ObjCMethod("simdScale") func simdScale() -> PerrySimdFloat3 { PerrySimdFloat3(node.scale.x, node.scale.y, node.scale.z) }
+    @ObjCMethod("setSimdScale:") func setSimdScale(_ scale: PerrySimdFloat3) {
+        node.scale = SCNVector3(x: scale.v.x, y: scale.v.y, z: scale.v.z)
+    }
+    @ObjCMethod("simdEulerAngles") func simdEulerAngles() -> PerrySimdFloat3 {
+        let e = eulerAngles()
+        return PerrySimdFloat3(e.x, e.y, e.z)
+    }
+    @ObjCMethod("setSimdEulerAngles:") func setSimdEulerAngles(_ angles: PerrySimdFloat3) {
+        setEulerAngles(SCNVector3(x: angles.v.x, y: angles.v.y, z: angles.v.z))
+    }
+    @ObjCMethod("simdOrientation") func simdOrientation() -> PerrySimdFloat4 {
+        PerrySimdFloat4(v: SIMD4(node.rotation.x, node.rotation.y, node.rotation.z, node.rotation.w))
+    }
+    @ObjCMethod("setSimdOrientation:") func setSimdOrientation(_ q: PerrySimdFloat4) {
+        node.rotation = SCNMath.normalized((q.v.x, q.v.y, q.v.z, q.v.w))
+    }
+    @ObjCMethod("simdLookAt:up:localFront:")
+    func simdLookAt(_ target: PerrySimdFloat3, up: PerrySimdFloat3, localFront: PerrySimdFloat3) {
+        lookAt(SCNVector3(x: target.v.x, y: target.v.y, z: target.v.z), up: SCNVector3(x: up.v.x, y: up.v.y, z: up.v.z),
+               localFront: SCNVector3(x: localFront.v.x, y: localFront.v.y, z: localFront.v.z))
+    }
+    @ObjCMethod("simdConvertVector:toNode:")
+    func simdConvertVector(_ vector: PerrySimdFloat3, to node: SCNNode?) -> PerrySimdFloat3 {
+        let v = convertVector(SCNVector3(x: vector.v.x, y: vector.v.y, z: vector.v.z), to: node)
+        return PerrySimdFloat3(v.x, v.y, v.z)
+    }
+    @ObjCMethod("simdConvertVector:fromNode:")
+    func simdConvertVector(_ vector: PerrySimdFloat3, from node: SCNNode?) -> PerrySimdFloat3 {
+        let v = convertVector(SCNVector3(x: vector.v.x, y: vector.v.y, z: vector.v.z), from: node)
+        return PerrySimdFloat3(v.x, v.y, v.z)
+    }
+
     @ObjCMethod("simdConvertPosition:toNode:")
     func simdConvertPosition(_ position: PerrySimdFloat3, to node: SCNNode?) -> PerrySimdFloat3 {
         let v = convertPosition(SCNVector3(x: position.v.x, y: position.v.y, z: position.v.z), to: node)
