@@ -172,8 +172,14 @@ enum CG {
         let width = Int((size.width * scale).rounded(.up)), height = Int((size.height * scale).rounded(.up))
         guard width > 0, height > 0, let space = colorSpaceCreateDeviceRGB() else { return nil }
         defer { release(space) }
-        // Premultiplied alpha first in 32-bit little-endian words.
-        guard let context = bitmapContextCreate(nil, width, height, 8, width * 4, space, 2 | 0x2000) else { return nil }
+        // Premultiplied alpha first in 32-bit words of the machine's byte
+        // order: Cairo's own, which CoreGraphics draws into directly.
+        #if _endian(little)
+        let byteOrder32Host: UInt32 = 0x2000
+        #else
+        let byteOrder32Host: UInt32 = 0x4000
+        #endif
+        guard let context = bitmapContextCreate(nil, width, height, 8, width * 4, space, 2 | byteOrder32Host) else { return nil }
         scaleCTM(context, scale, scale)
         return context
     }
