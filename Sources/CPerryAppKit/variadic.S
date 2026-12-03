@@ -102,9 +102,48 @@ perry_i386_appkit_pc_ebx:
     .size \name, . - \name
 .endm
 
+#elif defined(__powerpc__) && !defined(__powerpc64__) && defined(__ELF__)
+
+// Darwin's ppc convention: the caller reserves a word for each of r3-r10 at
+// 24(r1), before its stack arguments, so storing the registers there makes
+// the arguments one run of words, and a Darwin va_list is a pointer to the
+// first variadic one, passed after the five fixed arguments in r8. Swift is
+// reached through a word in .data.rel.ro rather than the PLT, whose stubs in
+// a shared object need r30, the caller's here, and returns to the caller.
+.macro ALERT_PANEL name, target
+    .pushsection .data.rel.ro, "aw"
+    .p2align 2
+.Lslot_\name:
+    .long \target
+    .popsection
+    .globl \name
+    .type \name, @function
+    .p2align 2
+\name:
+    stw %r3, 24(%r1)
+    stw %r4, 28(%r1)
+    stw %r5, 32(%r1)
+    stw %r6, 36(%r1)
+    stw %r7, 40(%r1)
+    stw %r8, 44(%r1)
+    stw %r9, 48(%r1)
+    stw %r10, 52(%r1)
+    addi %r8, %r1, 24 + 4 * 5               // the first variadic word
+    mflr %r0
+    bcl 20, 31, 1f
+1:  mflr %r12
+    mtlr %r0
+    addis %r12, %r12, (.Lslot_\name - 1b)@ha
+    lwz %r12, (.Lslot_\name - 1b)@l(%r12)
+    mtctr %r12
+    bctr
+    .size \name, . - \name
+.endm
+
 #endif
 
-#if (defined(__aarch64__) || defined(__x86_64__) || defined(__i386__)) && defined(__ELF__)
+#if (defined(__aarch64__) || defined(__x86_64__) || defined(__i386__) || \
+     (defined(__powerpc__) && !defined(__powerpc64__))) && defined(__ELF__)
 
     .text
 

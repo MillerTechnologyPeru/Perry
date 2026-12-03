@@ -246,6 +246,10 @@ const void *perry_objc_i386_unrecognized_stret_address(void);
 const void *perry_objc_msgSendSuper2_stret_address(void);
 #endif
 const void *perry_objc_msgForward_address(void);
+#if defined(__powerpc__) && !defined(__powerpc64__)
+/// Calls an IMP with self and _cmd, Darwin code or Linux code (call_ppc.S).
+void *perry_ppc_call_imp(const void *imp, void *self, const void *selector);
+#endif
 /// The forwarder for messages that return a structure through a pointer (armv7).
 const void *perry_objc_msgForward_stret_address(void);
 

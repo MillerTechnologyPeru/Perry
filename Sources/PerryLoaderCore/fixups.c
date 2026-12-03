@@ -7,6 +7,7 @@
 #include "leb128.h"
 #include "log.h"
 
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -618,16 +619,26 @@ static const struct {
 };
 enum { COMMPAGE_FUNCTIONS = sizeof(commpage_functions) / sizeof(commpage_functions[0]) };
 
-// An island of four instructions for each commpage function.
-static uint32_t *commpage_island(perry_loader *loader, perry_image *image) {
-    // Right after the image, or failing that anywhere in reach of it.
-    uintptr_t end = (uintptr_t)perry_image_vmaddr(image, image->vm_start) + image->vm_size;
+// An island of four instructions for each commpage function, for the
+// branches in `segment`.
+static uint32_t *commpage_island(perry_loader *loader, perry_image *image, const perry_segment *segment) {
+    // Right after the segment, or failing that anywhere in reach of it: not
+    // after the image, whose segments can be far apart (a split-segment
+    // system framework, Xcode 2's JavaKit, has its data 256 MB after its
+    // text).
+    uintptr_t start = (uintptr_t)perry_image_vmaddr(image, segment->vmaddr);
+    uintptr_t end = start + segment->vmsize;
     uint32_t *island = MAP_FAILED;
-    for (uintptr_t hint = end; island == MAP_FAILED && hint < end + BRANCH_REACH / 2; hint += 0x10000)
+    for (uintptr_t hint = end; island == MAP_FAILED && hint < end + BRANCH_REACH / 2; hint += 0x1000)
+        island = mmap((void *)hint, 0x1000, PROT_READ | PROT_WRITE | PROT_EXEC,
+                      MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    // Or before it, where Apple's frameworks, packed one after another,
+    // leave room.
+    for (uintptr_t hint = start - 0x1000; island == MAP_FAILED && hint > start - BRANCH_REACH / 2; hint -= 0x1000)
         island = mmap((void *)hint, 0x1000, PROT_READ | PROT_WRITE | PROT_EXEC,
                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
     if (island == MAP_FAILED)
-        perry_fatal("%s: no room near the image for the commpage's objc_msgSend", image->path);
+        perry_fatal("%s: no room near the image for the commpage's objc_msgSend (%s)", image->path, strerror(errno));
     for (uint32_t f = 0; f < COMMPAGE_FUNCTIONS; f++) {
         uint32_t *slot = island + 4 * f;
         perry_symbol function = perry_resolve(loader, image, BIND_SPECIAL_DYLIB_FLAT_LOOKUP, commpage_functions[f].name, false);
@@ -669,7 +680,7 @@ static void patch_commpage_branches(perry_loader *loader, perry_image *image) {
                 if (f == COMMPAGE_FUNCTIONS)
                     continue;
                 if (!island)
-                    island = commpage_island(loader, image);
+                    island = commpage_island(loader, image, segment);
                 intptr_t offset = (intptr_t)(island + 4 * f) - (intptr_t)&words[k];
                 if (offset < -(intptr_t)BRANCH_REACH || offset >= (intptr_t)BRANCH_REACH)
                     perry_fatal("%s: the commpage's %s is out of a branch's reach", image->path, commpage_functions[f].name + 1);
