@@ -114,7 +114,9 @@ LR_SAVE = 152
 // LOOKUP sel, label, slow, stret: \sel is the selector's register number.
 //
 // r11 = the class to search. Probes its cache for the selector in \sel and
-// jumps to the IMP with the arguments as the caller left them.
+// jumps to the IMP with the arguments as the caller left them, and the IMP
+// in r12 too: Darwin's ABI calls through ctr with the target in r12, and
+// code built -mdynamic-no-pic (Calculator's) finds its data from it.
 .macro LOOKUP selreg, label, slow, stret=0
     mtctr %r11
     lwz %r12, 8(%r11)               // class->cache
@@ -141,6 +143,7 @@ LR_SAVE = 152
     cmpwi %r0, 0
     beq .Lmiss_\label
     mtctr %r0
+    mr %r12, %r0                    // the IMP, as Darwin's msgSend leaves it
     bctr
 .Lmiss_\label:
     mfctr %r11                      // the class
@@ -152,6 +155,7 @@ LR_SAVE = 152
     mr %r5, %r11
     CALL_C \slow
     mtctr %r3
+    mr %r12, %r3
     RESTORE_ARGUMENTS
     bctr
 .endm
