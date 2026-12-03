@@ -1226,11 +1226,14 @@ open class NSWindow: NSResponder {
         }
     }
 
-    /// The window's own -mouseDown: and the like end the responder chain;
-    /// a Tab no view took moves the keyboard to the next key view (Shift-Tab
-    /// to the one before), as AppKit's window does.
+    /// The window's own -mouseDown: and the like end the responder chain.
+    /// A key no view took is a key equivalent of a view's, as AppKit's
+    /// window has it (a button's digit in Calculator, without Command); a
+    /// Tab otherwise moves the keyboard to the next key view (Shift-Tab to
+    /// the one before).
     @ObjCMethod("keyDown:")
     override func keyDown(_ eventObject: NSObject?) {
+        if let contentView, Send.bool(contentView.objcObject, "performKeyEquivalent:", eventObject?.objcObject) { return }
         guard let event = eventObject?.as(NSEvent.self),
               event.keyCode == 0x30 || event.charactersIgnoringModifiers == "\t" || event.charactersIgnoringModifiers == "\u{19}",
               event.modifierFlags & (ModifierFlags.command | ModifierFlags.option) == 0 else { return }
