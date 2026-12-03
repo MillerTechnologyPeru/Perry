@@ -331,7 +331,7 @@ final class Canvas {
 
     /// A font by its PostScript or family name, through FontConfig.
     func selectFont(_ name: String, size: Double) -> Bool {
-        guard let font = CairoFontHandle(named: name) ?? CairoFontHandle(named: "Helvetica") else { return false }
+        guard let font = Fonts.named(name) ?? Fonts.named("Helvetica") else { return false }
         fontSize = size
         setFont(font)
         return true
