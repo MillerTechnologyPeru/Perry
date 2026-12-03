@@ -751,8 +751,10 @@ open class NSView: NSResponder {
         return subviews.contains { Send.bool($0.objcObject, "performKeyEquivalent:", event?.objcObject) }
     }
     @ObjCMethod("viewWillDraw") func viewWillDraw() {}
-    @ObjCMethod("lockFocus") func lockFocus() {}
-    @ObjCMethod("unlockFocus") func unlockFocus() {}
+    /// Nothing is drawn outside -drawRect:, but the view locked is the one
+    /// -[NSBitmapImageRep initWithFocusedViewRect:] reads.
+    @ObjCMethod("lockFocus") func lockFocus() { NSView.focusLocks.append(objcObject) }
+    @ObjCMethod("unlockFocus") func unlockFocus() { _ = NSView.focusLocks.popLast() }
     @ObjCMethod("lockFocusIfCanDraw") func lockFocusIfCanDraw() -> Bool { false }
     @ObjCMethod("getRectsBeingDrawn:count:")
     func getRectsBeingDrawn(_ rects: UnsafeMutablePointer<UnsafePointer<CGRect>?>?, count: UnsafeMutablePointer<Int>?) {
@@ -977,6 +979,10 @@ open class NSView: NSResponder {
         CG.translateCTM(context, -(rect.minX - bounds.minX), -top)
         Send.void(layer.objcObject, "renderInContext:", context)
     }
+
+    /// The views between -lockFocus and -unlockFocus, innermost last. Not
+    /// retained.
+    nonisolated(unsafe) static var focusLocks: [UnsafeMutableRawPointer] = []
 
     /// The view drawing now, which +focusView answers. Not retained.
     nonisolated(unsafe) static var focused: UnsafeMutableRawPointer?

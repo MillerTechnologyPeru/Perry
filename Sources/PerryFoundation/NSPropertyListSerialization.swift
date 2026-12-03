@@ -882,7 +882,7 @@ enum Archivers {
         storage.uids[object] = index
         // Plain values sit in $objects as themselves.
         let plain: ArchiveValue?
-        if ObjC.isKind(object, of: Numbers.numberClass) {
+        if ObjC.isKind(object, of: Numbers.numberClass), !DecimalNumbers.isDecimalNumber(object) {
             plain = PropertyLists.value(object)
         } else if let text = Strings.value(of: object), !ObjC.isKind(object, of: MutableStrings.mutableClass) {
             plain = .string(text)
@@ -957,6 +957,16 @@ enum Archivers {
             return ["NSUUID", "NSObject"]
         }
         if object == Nulls.null { return ["NSNull", "NSObject"] }
+        if DecimalNumbers.isDecimalNumber(object) {
+            let decimal = DecimalNumbers.decimal(of: object)
+            storage.set("NS.exponent", .integer(Int64(decimal.exponent)))
+            storage.set("NS.length", .integer(Int64(decimal.length)))
+            storage.set("NS.negative", .bool(decimal.isNegative))
+            storage.set("NS.compact", .bool(decimal.isCompact))
+            storage.set("NS.mantissa.bo", .integer(1))
+            storage.set("NS.mantissa", .data(decimal.mantissa.flatMap { [UInt8(truncatingIfNeeded: $0), UInt8($0 >> 8)] }))
+            return ["NSDecimalNumberPlaceholder", "NSDecimalNumber", "NSNumber", "NSValue", "NSObject"]
+        }
         // An app's class encodes itself, named as it answers
         // -classForKeyedArchiver (a key-value observed object as its own class).
         let cls = ObjC.send(object, ObjC.selector("classForKeyedArchiver")).map { $0.assumingMemoryBound(to: perry_class_storage.self) }

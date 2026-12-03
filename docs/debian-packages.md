@@ -22,7 +22,7 @@ Libraries that providers link against, with their headers:
 | `libbz2-dev` | PerryBZ2 |
 | `libexpat1-dev` | PerryExpat |
 | `liblzma-dev`, `liblz4-dev`, `libbrotli-dev` | Compression |
-| `libssl-dev` | Security |
+| `libssl-dev` | Security, PerryCrypto |
 | `libpng-dev`, `libjpeg62-turbo-dev`, `libgif-dev`, `libwebp-dev`, `libheif-dev` | ImageIO codecs |
 | `libcairo2-dev`, `libfreetype-dev`, `libfontconfig-dev` | Core Graphics and Core Text (Silica, Cairo, FontConfig packages) |
 | `libopenblas-dev` | Accelerate (BLAS and LAPACK) |
@@ -82,6 +82,13 @@ sudo apt-get install --no-install-recommends \
     libopenal1 libssl3t64 openssl-provider-legacy libcurl4t64 libxar1 \
     avahi-daemon libavahi-compat-libdnssd1 libtiff6 libpoppler-glib8t64 libx11-6 \
     fonts-dejavu-core fonts-dejavu-extra
+```
+
+For 32-bit (i386) apps' web views under perry32, on x86_64 also add i386 and install the same three WPE packages for it, as the Dockerfile does:
+
+```sh
+sudo dpkg --add-architecture i386 && sudo apt-get update
+sudo apt-get install --no-install-recommends libwpewebkit-2.0-1:i386 libwpebackend-fdo-1.0-1:i386 libwayland-server0:i386
 ```
 
 `libtiff6`, `libpoppler-glib8t64` and `libx11-6` are not in the Dockerfile, so a container built from it may lack them.

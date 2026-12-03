@@ -27,6 +27,15 @@ private func integer(_ receiver: Object?) -> Int {
     return unsafeBitCast(ObjCRuntime.msgSend, to: Fn.self)(receiver, ObjCRuntime.selector("integerValue"))
 }
 
+/// Runs `body`, a binding's use of its key path, where a key the bound
+/// object lacks is reported rather than fatal.
+private func accessingKeys(_ body: () -> Void) {
+    let cls = Classes.named("NSObject")?.pointer
+    Send.void(cls, "_perryBeginBindingAccess")
+    defer { Send.void(cls, "_perryEndBindingAccess") }
+    body()
+}
+
 @ObjCClass("_PerryBinding")
 final class _PerryBinding: NSObject {
     /// Not retained: the receiver owns its bindings.
@@ -80,20 +89,20 @@ final class _PerryBinding: NSObject {
         pushing = true
         defer { pushing = false }
         let path = NSObject(objCReturnValue: keyPath.objCReturnValue())
-        Send.void(observed.objcObject, "setValue:forKeyPath:", value?.objcObject, path.objcObject)
+        accessingKeys { Send.void(observed.objcObject, "setValue:forKeyPath:", value?.objcObject, path.objcObject) }
     }
 
     func start() {
         guard let observed else { return }
         // NSKeyValueObservingOptionInitial | New.
         let path = NSObject(objCReturnValue: keyPath.objCReturnValue())
-        send(observed.objcObject, "addObserver:forKeyPath:options:context:", objcObject, path.objcObject, 5, nil)
+        accessingKeys { send(observed.objcObject, "addObserver:forKeyPath:options:context:", objcObject, path.objcObject, 5, nil) }
     }
 
     func stop() {
         guard let observed else { return }
         let path = NSObject(objCReturnValue: keyPath.objCReturnValue())
-        Send.void(observed.objcObject, "removeObserver:forKeyPath:", objcObject, path.objcObject)
+        accessingKeys { Send.void(observed.objcObject, "removeObserver:forKeyPath:", objcObject, path.objcObject) }
         self.observed = nil
     }
 
@@ -105,7 +114,8 @@ final class _PerryBinding: NSObject {
     /// The bound value, transformed as the options say, set in the receiver.
     func update() {
         guard let receiver, let observed, !pushing else { return }
-        var value = observed.sendValue(forKeyPath: keyPath)
+        var value: NSObject?
+        accessingKeys { value = observed.sendValue(forKeyPath: keyPath) }
         let options = self.options?.as(NSDictionary.self)
         if let name = options?.object(forKey: "NSValueTransformerName"),
            let transformerClass = Classes.named("NSValueTransformer"),

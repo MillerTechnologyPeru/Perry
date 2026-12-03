@@ -6,6 +6,11 @@ import PerryObjCInterop
 // methods' type encodings say; dictionaries by key, arrays element-wise.
 
 enum KeyValueCoding {
+    /// Positive while a Cocoa binding reads or writes its key path: a key
+    /// no accessor answers is then reported and is nil, where it otherwise
+    /// ends the program, as AppKit's binders catch the exception and log it.
+    nonisolated(unsafe) static var bindingAccesses = 0
+
     /// A method's type encoding with the offsets removed: "q@:" for a getter
     /// returning long long, "v@:q" for its setter.
     static func types(_ object: id, _ selector: SEL) -> [Character]? {
@@ -537,6 +542,9 @@ extension NSObject {
         return unsafeBitCast(ObjC.msgSend!, to: Validate.self)(objcObject, selector, value, error)
     }
 
+    @ObjCClassMethod("_perryBeginBindingAccess") static func beginBindingAccess() { KeyValueCoding.bindingAccesses += 1 }
+    @ObjCClassMethod("_perryEndBindingAccess") static func endBindingAccess() { KeyValueCoding.bindingAccesses -= 1 }
+
     /// What a key without accessors does: raise, as Foundation's, unless a
     /// class overrides these.
     @ObjCMethod("valueForUndefinedKey:")
@@ -545,11 +553,19 @@ extension NSObject {
         // reads a configuration this way catches. An exception cannot be
         // caught here, so it is nothing, as for a message to nil.
         if ObjC.className(objcObject) == "NSNull" { return nil }
+        if KeyValueCoding.bindingAccesses > 0 {
+            foundationWarning("Cocoa Bindings: Error accessing value for key \(key) of \(ObjC.className(objcObject))")
+            return nil
+        }
         foundationFatal("[<\(ObjC.className(objcObject)) \(objcObject)> valueForUndefinedKey:]: this class is not key value coding-compliant for the key \(key).")
     }
 
     @ObjCMethod("setValue:forUndefinedKey:")
     func setValue(_ value: ObjCObject?, forUndefinedKey key: String) {
+        if KeyValueCoding.bindingAccesses > 0 {
+            foundationWarning("Cocoa Bindings: Error setting value for key \(key) of \(ObjC.className(objcObject))")
+            return
+        }
         foundationFatal("[<\(ObjC.className(objcObject)) \(objcObject)> setValue:forUndefinedKey:]: this class is not key value coding-compliant for the key \(key).")
     }
 

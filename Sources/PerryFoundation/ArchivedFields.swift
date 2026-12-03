@@ -81,28 +81,37 @@ final class ArchivedFields {
 }
 
 /// What a decimal number is archived as: its exponent, length, sign and
-/// mantissa. Foundation's gives back an NSDecimalNumber; this one keeps
-/// the fields and archives them again, which is all a nib's number
-/// formatter needs of its minimum and maximum.
+/// mantissa. Decoding one gives an NSDecimalNumber, as on Darwin, which
+/// archives under this name again (a nib's text field value, or a number
+/// formatter's minimum and maximum).
 @ObjCClass("NSDecimalNumberPlaceholder")
 public final class NSDecimalNumberPlaceholder: NSObject {
-    override public class func didDefineObjCClass(_ cls: ObjCClass) {
-        NSObject.registerObjCCategoryStorageAllocated(cls)
-    }
-
-    private static let fields: [ArchivedFields.Field] = [
-        ("NS.exponent", .integer), ("NS.length", .integer), ("NS.negative", .bool), ("NS.compact", .bool), ("NS.mantissa.bo", .integer),
-        ("NS.mantissa", .bytes),
-    ]
-
+    /// The number, +1, in place of the placeholder, which is released.
     @ObjCMethod("initWithCoder:")
-    func initialize(coder: ObjCObject) -> Self {
-        Storage.set(objcObject, ArchivedFields(coder: coder.id, fields: Self.fields))
-        return self
-    }
-
-    @ObjCMethod("encodeWithCoder:")
-    func encode(coder: ObjCObject) {
-        Storage.get(objcObject, as: ArchivedFields.self)?.encode(coder: coder.id)
+    func initialize(coder: ObjCObject) -> UnsafeMutableRawPointer? {
+        func has(_ key: String) -> Bool { ObjC.sendBool(coder.id, ObjC.selector("containsValueForKey:"), Strings.autoreleased(key)) }
+        func integer(_ key: String) -> Int {
+            has(key) ? ObjC.sendInt(coder.id, ObjC.selector("decodeIntegerForKey:"), Strings.autoreleased(key)) : 0
+        }
+        func flag(_ key: String) -> Bool { has(key) && ObjC.sendBool(coder.id, ObjC.selector("decodeBoolForKey:"), Strings.autoreleased(key)) }
+        var value = PerryDecimal()
+        value.exponent = Int32(truncatingIfNeeded: integer("NS.exponent"))
+        value.length = UInt32(max(0, min(integer("NS.length"), PerryDecimal.maxSize)))
+        value.isNegative = flag("NS.negative")
+        value.isCompact = flag("NS.compact")
+        typealias Decode = @convention(c) (id?, SEL, id?, UnsafeMutablePointer<UInt>?) -> UnsafeRawPointer?
+        var length: UInt = 0
+        let decode = unsafeBitCast(ObjC.msgSend, to: Decode.self)
+        if has("NS.mantissa"), let start = decode(coder.id, ObjC.selector("decodeBytesForKey:returnedLength:"),
+                                                  Strings.autoreleased("NS.mantissa"), &length) {
+            let bytes = UnsafeRawBufferPointer(start: start, count: Int(length))
+            // NS_BigEndian is 2.
+            let big = integer("NS.mantissa.bo") == 2
+            for index in 0 ..< min(PerryDecimal.maxSize, bytes.count / 2) {
+                let (first, second) = (UInt16(bytes[index * 2]), UInt16(bytes[index * 2 + 1]))
+                value.mantissa[index] = big ? first << 8 | second : second << 8 | first
+            }
+        }
+        return DecimalNumbers.make(nil, value).flatMap { ObjC.retain($0) }
     }
 }

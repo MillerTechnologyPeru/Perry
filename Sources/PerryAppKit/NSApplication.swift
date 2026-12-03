@@ -585,7 +585,7 @@ open class NSApplication: NSResponder {
     @ObjCMethod("helpMenu") func appHelpMenu() -> NSObject? { helpMenu }
     @ObjCMethod("setHelpMenu:") func setHelpMenu(_ menu: NSObject?) { helpMenu = menu }
     @ObjCMethod("setAppleMenu:") func setAppleMenu(_ menu: NSObject?) {}
-    @ObjCMethod("applicationIconImage") func appApplicationIconImage() -> NSObject? { applicationIconImage }
+    @ObjCMethod("applicationIconImage") func appApplicationIconImage() -> NSObject? { applicationIconImage ?? NSImage.bundleIcon() }
     @ObjCMethod("setApplicationIconImage:") func setApplicationIconImage(_ image: NSObject?) { applicationIconImage = image }
     @ObjCMethod("dockTile") func dockTile() -> NSObject? { DockTile.tile }
     @ObjCMethod("appearance") func appAppearance() -> NSObject? { appearance }

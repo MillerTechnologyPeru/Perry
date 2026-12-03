@@ -293,7 +293,14 @@ open class NSWindow: NSResponder {
         let delta = toolbarStrip + menuStrip - appliedChrome
         if delta != 0 {
             appliedChrome += delta
+            // The content view doesn't grow with the window even for the
+            // moment: a delegate that lays it out in -windowDidResize: reads
+            // its height (NetNewsWire's Subscribe window).
+            let content = contentView
+            let mask = content?.autoresizingMask ?? 0
+            content?.autoresizingMask = 0
             place(CGRect(x: frame.minX, y: frame.minY - delta, width: frame.width, height: frame.height + delta))
+            content?.autoresizingMask = mask
         }
         let contentHeight = frame.height - appliedChrome
         contentView?.setFrame(CGRect(x: 0, y: 0, width: frame.width, height: contentHeight))

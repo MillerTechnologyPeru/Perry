@@ -1128,7 +1128,9 @@ open class NSButtonCell: NSActionCell {
             return
         }
         let on = showsState && state != 0
-        if bordered, bezelStyle == 11 {
+        if bordered, bezelStyle == 9 {
+            drawHelp(frame, context: context)
+        } else if bordered, bezelStyle == 11 {
             // A toolbar button (NSBezelStyleToolbar, once textured rounded):
             // its image or title alone, on a light fill while pressed or on.
             if highlighted || on {
@@ -1154,6 +1156,24 @@ open class NSButtonCell: NSActionCell {
             }
             drawContents(in: frame, light: false)
         }
+    }
+
+    /// A help button (NSBezelStyleHelpButton): a circle with a "?",
+    /// whatever its title.
+    private func drawHelp(_ frame: CGRect, context: CGRef) {
+        let side = min(frame.width, frame.height, 21) - 1
+        let circle = CGRect(x: (frame.midX - side / 2).rounded() + 0.5, y: (frame.midY - side / 2).rounded() + 0.5, width: side, height: side)
+        let dark = Appearances.currentIsDark
+        let fill = highlighted ? NSColor(white: dark ? 0.52 : 0.82, alpha: 1) : NSColor(white: dark ? 0.40 : 1, alpha: 1)
+        CG.fill(CG.roundedRect(circle, radius: side / 2), fill, in: context)
+        CG.stroke(CG.roundedRect(circle, radius: side / 2), NSColor(white: 0, alpha: 0.2), width: 0.5, in: context)
+        let font = NSFont.system(size: 13)
+        var style = TextStyle()
+        style.alignment = 1
+        style.maximumLines = 1
+        let lineHeight = Text.lineHeight(font)
+        Text.draw([TextRun(text: "?", font: font, color: displayColor(nil))],
+                  in: CGRect(x: circle.minX, y: circle.midY - lineHeight / 2, width: circle.width, height: lineHeight), style: style)
     }
 
     /// The title and image, side by side as the image position puts them.

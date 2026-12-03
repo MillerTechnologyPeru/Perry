@@ -17,8 +17,8 @@ docker build --platform "$platform" -t "$image" .
 # finds Linux's armhf libraries in the armv7 SDK, when it is installed.
 sdk=$(ls -d .toolchains/swift-*-armv7-sdk/*/debian-* 2>/dev/null | head -1)
 # i386's perry32 starts with the dynamic loader of the i386 sysroot
-# (Scripts/build-i386-sdk.sh), which matches its C library; the image has
-# none at /lib/ld-linux.so.2.
+# (Scripts/build-i386-sdk.sh), which matches its C library, in place of the
+# image's own at /lib/ld-linux.so.2.
 loader=.toolchains/i386-sdk/sysroot/usr/lib/i386-linux-gnu/ld-linux.so.2
 [ "$platform" = linux/amd64 ] && [ -e "$loader" ] || loader=
 # WebKit's web processes run without their bubblewrap sandbox, which can't

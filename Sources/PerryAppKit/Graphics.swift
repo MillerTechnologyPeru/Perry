@@ -656,7 +656,7 @@ open class NSFont: NSObject {
     /// drawn smaller, text fits the labels a Mac nib sized for it.
     var drawingSize: CGFloat {
         guard name.hasPrefix("LucidaGrande") || name.hasPrefix(".LucidaGrande"), CoreText.systemFamily == "DejaVu Sans" else { return size }
-        return size * (bold ? 0.87 : 0.94)
+        return size * (bold ? 0.86 : 0.94)
     }
 
     /// The font CoreGraphics draws for it: the system family (Inter or
@@ -1034,6 +1034,7 @@ open class NSImage: NSObject {
     static func image(named name: String?) -> NSImage? {
         guard let name else { return nil }
         if let image = named[name] { return image }
+        if name == "NSApplicationIcon", let icon = App.shared?.applicationIconImage?.as(NSImage.self) ?? bundleIcon() { return icon }
         let image = NSImage(size: .zero)
         image.load(named: name)
         if image.path == nil {
@@ -1054,6 +1055,25 @@ open class NSImage: NSObject {
         named[name] = image
         return image
     }
+
+    /// The app's icon file (CFBundleIconFile), 128 points as AppKit gives
+    /// NSImageNameApplicationIcon; nil when it has none Perry reads. Kept
+    /// apart from the named images, as the app may set another icon.
+    static func bundleIcon() -> NSImage? {
+        if let icon = ownIcon { return icon }
+        let bundle = NSBundle.main()
+        guard var file = Send.object(bundle.objcObject, "objectForInfoDictionaryKey:", "CFBundleIconFile".objCArgument())
+            .map(String.init(objCArgument:)), !file.isEmpty else { return nil }
+        if !file.lowercased().hasSuffix(".icns") { file += ".icns" }
+        let image = NSImage(contentsOfFile: bundle.bundlePath() + "/Contents/Resources/" + file)
+        image.decodeSize()
+        guard image.bitmap() != nil else { return nil }
+        image.name = "NSApplicationIcon"
+        image.size = CGSize(width: 128, height: 128)
+        ownIcon = image
+        return image
+    }
+    nonisolated(unsafe) private static var ownIcon: NSImage?
 
     /// The image itself: symbols are drawn as macOS rendered them at the
     /// system font's size, whatever the configuration.

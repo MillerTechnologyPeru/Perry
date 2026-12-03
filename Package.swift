@@ -53,6 +53,8 @@ let package = Package(
         // libcups 2, Linux's, opened at run time.
         .library(name: "Perrycups", type: .dynamic, targets: ["PerryCUPS"]),
         .library(name: "Perryexpat", type: .dynamic, targets: ["PerryExpat"]),
+        // libcrypto 0.9.7's MD5, over Linux's libcrypto.
+        .library(name: "Perrycrypto", type: .dynamic, targets: ["PerryCrypto"]),
         .library(name: "Perrysqlite3", type: .dynamic, targets: ["PerrySQLite3"]),
         .library(name: "Perryiconv", type: .dynamic, targets: ["PerryIconv"]),
         // libresolv: Darwin's resolver state, from glibc's configuration.
@@ -302,6 +304,7 @@ let package = Package(
         .target(name: "PerryCurl", dependencies: ["CPerryWrapped"]),
         .target(name: "PerryCUPS", dependencies: ["CPerryWrapped"]),
         .target(name: "PerryExpat", dependencies: ["CPerryWrapped"], linkerSettings: [.linkedLibrary("expat")]),
+        .target(name: "PerryCrypto", linkerSettings: [.linkedLibrary("crypto")]),
         // SQLite 3.54, built in the Docker image as libperry-sqlite3.
         .target(name: "PerrySQLite3", dependencies: ["CPerryWrapped"], linkerSettings: [.linkedLibrary("perry-sqlite3")]),
         .target(name: "PerryIconv"),

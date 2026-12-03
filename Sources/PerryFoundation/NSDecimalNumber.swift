@@ -40,6 +40,10 @@ enum DecimalNumbers {
     /// Each decimal number's value, by address.
     private static let values = Mutex<[UInt: DecimalNumberValue]>([:])
 
+    static func isDecimalNumber(_ object: id) -> Bool {
+        decimalNumberClass.map { ObjC.isKind(object, of: $0) } ?? false
+    }
+
     /// The NSDecimal of any NSNumber: a decimal number's own; an integer's
     /// exactly; a double's as Darwin's -decimalValue makes it.
     static func decimal(of object: id?) -> PerryDecimal {

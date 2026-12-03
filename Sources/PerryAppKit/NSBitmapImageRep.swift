@@ -101,6 +101,22 @@ open class NSBitmapImageRep: NSImageRep {
               colorSpaceName: colorSpaceName, bitmapFormat: 0, bytesPerRow: bytesPerRow, bitsPerPixel: bitsPerPixel)
     }
 
+    /// What `rect` of the view with focus locked shows, as its layers draw
+    /// it (NetNewsWire's page thumbnails); no pixels without one.
+    @ObjCMethod("initWithFocusedViewRect:")
+    public required init(focusedViewRect rect: CGRect) {
+        super.init()
+        guard let object = NSView.focusLocks.last ?? NSView.focused else { return }
+        let view = NSView.wrap(object)
+        let scale = view.backingScale
+        let width = Int((rect.width * scale).rounded(.up)), height = Int((rect.height * scale).rounded(.up))
+        guard width > 0, height > 0 else { return }
+        setUp(planes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+              isPlanar: false, colorSpaceName: "NSCalibratedRGBColorSpace", bitmapFormat: 0, bytesPerRow: width * 4, bitsPerPixel: 32)
+        size = rect.size
+        view.cacheDisplay(in: rect, to: self)
+    }
+
     /// The image's pixels, drawn into a buffer of 8-bit RGBA, premultiplied.
     @ObjCMethod("initWithCGImage:")
     public required init(cgImage: UnsafeMutableRawPointer?) {
@@ -214,6 +230,11 @@ open class NSBitmapImageRep: NSImageRep {
         defer { CG.release(space) }
         return CG.bitmapContextCreate(pixels, pixelsWide, pixelsHigh, 8, bytesPerRow, space, hasAlpha ? 1 : 5)
     }
+
+    /// The pixels as a file standing for a TIFF: a PNG, as ImageIO writes no
+    /// TIFF and images are read by their contents.
+    @ObjCMethod("TIFFRepresentation")
+    func tiffRepresentation() -> NSObject? { representation(using: 4, properties: nil) }
 
     /// The pixels as a file of an NSBitmapImageFileType that ImageIO writes:
     /// GIF 2, JPEG 3 or PNG 4 (not TIFF 0 or BMP 1), with JPEG's quality from
