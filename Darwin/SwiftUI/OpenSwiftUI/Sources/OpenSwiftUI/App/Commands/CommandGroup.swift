@@ -73,7 +73,9 @@ struct CommandGroup<Content>: Commands where Content: View {
             key: CommandsList.Key.self,
             value: Attribute(MakeList(commandGroup: content.value))
         )
-        _openSwiftUIUnimplementedFailure()
+        // The group's change is in the commands list for whoever builds
+        // menus from it; nothing else comes of it here.
+        return _CommandsOutputs(preferences: outputs)
     }
 
     private struct MakeList: Rule {
