@@ -724,6 +724,10 @@ open class NSView: NSResponder {
     @ObjCMethod("unregisterDraggedTypes") func unregisterDraggedTypes() { draggedTypes = nil }
     @ObjCMethod("registeredDraggedTypes") func registeredDraggedTypes() -> NSObject { draggedTypes ?? NSMutableArray.empty() }
 
+    /// AppKit's own from before setNeedsDisplay:, which Xcode 3's views
+    /// still call.
+    @ObjCMethod("setNeedsDisplay") func setNeedsDisplayWithoutArgument() { setNeedsDisplay(true) }
+
     @ObjCMethod("setNeedsDisplay:")
     func setNeedsDisplay(_ needs: Bool) {
         needsDisplay = needs
