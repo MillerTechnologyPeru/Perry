@@ -69,6 +69,13 @@ void perry_loader_init(perry_loader *loader) {
             add_library_dir(loader, exe);
             snprintf(dir, sizeof(dir), "%s/../lib/perry", exe);
             add_library_dir(loader, dir);
+            // An installation's own Swift runtime, for programs started
+            // without PERRY_SWIFT_RUNTIME (through binfmt_misc, a launcher
+            // or a service).
+            struct stat info;
+            snprintf(dir, sizeof(dir), "%s/swift-runtime", exe);
+            if (!loader->swift_runtime_dir && stat(dir, &info) == 0 && S_ISDIR(info.st_mode))
+                loader->swift_runtime_dir = strdup(dir);
         }
     }
 }
