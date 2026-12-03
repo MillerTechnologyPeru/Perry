@@ -651,6 +651,14 @@ open class NSFont: NSObject {
         NSFont(name: weight >= 0.3 ? ".AppleSystemUIFontBold" : ".AppleSystemUIFont", size: size > 0 ? size : 13)
     }
 
+    /// The size drawingName is drawn at. DejaVu Sans, standing in for Lucida
+    /// Grande, runs wider (about 3.5%, and 10% bold) with a taller x-height:
+    /// drawn smaller, text fits the labels a Mac nib sized for it.
+    var drawingSize: CGFloat {
+        guard name.hasPrefix("LucidaGrande") || name.hasPrefix(".LucidaGrande"), CoreText.systemFamily == "DejaVu Sans" else { return size }
+        return size * (bold ? 0.87 : 0.94)
+    }
+
     /// The font CoreGraphics draws for it: the system family (Inter or
     /// DejaVu Sans) or DejaVu Sans Mono for the system's fonts, which Linux
     /// doesn't have, and the font's own name otherwise.
