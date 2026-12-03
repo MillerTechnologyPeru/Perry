@@ -888,14 +888,13 @@ open class NSTableView: NSControl {
             let rects = columnRects()
             for row in Int(range.location)..<Int(range.location + range.length) {
                 for (index, entry) in rects.enumerated() {
-                    guard let cell = entry.column.cell(forRow: row) else { continue }
-                    // Through -setObjectValue:, which a button cell takes as
-                    // its state and subclasses (Xcode's) override.
-                    let value = objectValue(column: entry.column, row: row)
-                    typealias SetValue = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer?) -> Void
-                    unsafeBitCast(ObjCRuntime.msgSend, to: SetValue.self)(cell.objcObject, ObjCRuntime.selector("setObjectValue:"), value?.objcObject)
-                    cell.backgroundStyle = selection.contains(row) && drawsEmphasized ? 1 : 0
-                    willDisplay(cell: cell, column: entry.column, row: row)
+                    // Through -preparedCellAtColumn:row:, which subclasses
+                    // (Property List Editor's) override.
+                    typealias Prepared = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, Int, Int) -> UnsafeMutableRawPointer?
+                    guard let column = columns.firstIndex(where: { $0 === entry.column }),
+                          let cell = unsafeBitCast(ObjCRuntime.msgSend, to: Prepared.self)(
+                              objcObject, ObjCRuntime.selector("preparedCellAtColumn:row:"), column, row).flatMap({ NSObject($0).as(NSCell.self) })
+                    else { continue }
                     drawDisclosure(row: row, column: entry.column, context: context)
                     typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, CGRect, UnsafeMutableRawPointer?) -> Void
                     unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(cell.objcObject, ObjCRuntime.selector("drawWithFrame:inView:"),
@@ -905,6 +904,27 @@ open class NSTableView: NSControl {
         }
         Send.void(objcObject, "drawGridInClipRect:", rect: rect)
     }
+
+    /// The cell drawn at a column (of all of them) and row: the column's,
+    /// with the row's value, then the delegate's changes.
+    @ObjCMethod("preparedCellAtColumn:row:")
+    func preparedCell(atColumn index: Int, row: Int) -> NSCell? {
+        guard columns.indices.contains(index), let cell = columns[index].cell(forRow: row) else { return nil }
+        // Through -setObjectValue:, which a button cell takes as its state
+        // and subclasses (Xcode's) override.
+        let value = objectValue(column: columns[index], row: row)
+        typealias SetValue = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer?) -> Void
+        unsafeBitCast(ObjCRuntime.msgSend, to: SetValue.self)(cell.objcObject, ObjCRuntime.selector("setObjectValue:"), value?.objcObject)
+        cell.backgroundStyle = selection.contains(row) && drawsEmphasized ? 1 : 0
+        willDisplay(cell: cell, column: columns[index], row: row)
+        return cell
+    }
+
+    /// AppKit's own, which subclasses that override it call.
+    @ObjCMethod("_shouldHighlightRows") func shouldHighlightRows() -> Bool { selectionHighlightStyle != -1 }
+    /// AppKit's own: where a column is shown, among the columns as they
+    /// are arranged. Here they stay in their own order.
+    @ObjCMethod("_locationOfColumn:") func locationOfColumn(_ column: Int) -> Int { column }
 
     /// An outline's triangle, for cell-based rows.
     func drawDisclosure(row: Int, column: NSTableColumn, context: CGRef) {}
