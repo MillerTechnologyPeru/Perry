@@ -739,6 +739,79 @@ open class NSComboBoxCell: NSTextFieldCell {
     @ObjCMethod("initImageCell:")
     public required init(imageCell image: NSImage?) { super.init(imageCell: image) }
 
+    // NSComboBoxCell's own, for a cell a table column draws with (Property
+    // List Editor's), which has no combo box to set them through. Its data
+    // source is asked with the cell's selectors.
+    /// Not retained.
+    var dataSourceObject: UnsafeMutableRawPointer?
+    var usesDataSource = false
+    var completes = false
+    var visibleItems = 5
+    var buttonBordered = true
+    var hasVerticalScroller = true
+    var itemHeight: CGFloat = 16
+
+    @ObjCMethod("numberOfItems")
+    func numberOfItems() -> Int {
+        if usesDataSource, let dataSourceObject { return Send.integer(dataSourceObject, "numberOfItemsInComboBoxCell:", objcObject) }
+        return items.count
+    }
+    @ObjCMethod("itemObjectValueAtIndex:")
+    func itemObjectValue(at index: Int) -> NSObject? {
+        if usesDataSource, let dataSourceObject {
+            return Send.object(dataSourceObject, "comboBoxCell:objectValueForItemAtIndex:", objcObject, nil, index, skipSecond: true).map(NSObject.init)
+        }
+        return items.indices.contains(index) ? items[index] : nil
+    }
+    @ObjCMethod("objectValues") func objectValues() -> NSObject { NSMutableArray.of(items) }
+    @ObjCMethod("addItemWithObjectValue:") func addItem(withObjectValue value: NSObject?) { if let value { items.append(value) } }
+    @ObjCMethod("addItemsWithObjectValues:")
+    func addItems(withObjectValues values: NSObject?) { items += values?.as(NSArray.self)?.elements ?? [] }
+    @ObjCMethod("insertItemWithObjectValue:atIndex:")
+    func insertItem(withObjectValue value: NSObject?, at index: Int) {
+        if let value { items.insert(value, at: min(max(index, 0), items.count)) }
+    }
+    @ObjCMethod("removeItemWithObjectValue:")
+    func removeItem(withObjectValue value: NSObject?) { items.removeAll { $0.objcObject == value?.objcObject || $0.stringValue == value?.stringValue } }
+    @ObjCMethod("removeItemAtIndex:") func removeItem(at index: Int) { if items.indices.contains(index) { items.remove(at: index) } }
+    @ObjCMethod("removeAllItems") func removeAllItems() { items = [] }
+    @ObjCMethod("indexOfItemWithObjectValue:")
+    func indexOfItem(withObjectValue value: NSObject?) -> Int { items.firstIndex { $0.stringValue == value?.stringValue } ?? -1 }
+    @ObjCMethod("indexOfSelectedItem")
+    func indexOfSelectedItem() -> Int {
+        let current = cellObjectValue()?.stringValue
+        return (0..<numberOfItems()).first { itemObjectValue(at: $0)?.stringValue == current } ?? -1
+    }
+    @ObjCMethod("selectItemAtIndex:") func selectItem(at index: Int) { if let value = itemObjectValue(at: index) { setObjectValue(value) } }
+    @ObjCMethod("selectItemWithObjectValue:") func selectItem(withObjectValue value: NSObject?) { setObjectValue(value) }
+    @ObjCMethod("deselectItemAtIndex:") func deselectItem(at index: Int) {}
+    @ObjCMethod("objectValueOfSelectedItem") func objectValueOfSelectedItem() -> NSObject? { itemObjectValue(at: indexOfSelectedItem()) }
+    @ObjCMethod("usesDataSource") func cellUsesDataSource() -> Bool { usesDataSource }
+    @ObjCMethod("setUsesDataSource:") func setUsesDataSource(_ value: Bool) { usesDataSource = value }
+    @ObjCMethod("dataSource") func cellDataSource() -> NSObject? { dataSourceObject.map(NSObject.init) }
+    @ObjCMethod("setDataSource:") func setDataSource(_ value: NSObject?) { dataSourceObject = value?.objcObject }
+    @ObjCMethod("completes") func cellCompletes() -> Bool { completes }
+    @ObjCMethod("setCompletes:") func setCompletes(_ value: Bool) { completes = value }
+    @ObjCMethod("numberOfVisibleItems") func numberOfVisibleItems() -> Int { visibleItems }
+    @ObjCMethod("setNumberOfVisibleItems:") func setNumberOfVisibleItems(_ value: Int) { visibleItems = value }
+    @ObjCMethod("hasVerticalScroller") func cellHasVerticalScroller() -> Bool { hasVerticalScroller }
+    @ObjCMethod("setHasVerticalScroller:") func setHasVerticalScroller(_ value: Bool) { hasVerticalScroller = value }
+    @ObjCMethod("itemHeight") func cellItemHeight() -> CGFloat { itemHeight }
+    @ObjCMethod("setItemHeight:") func setItemHeight(_ value: CGFloat) { itemHeight = value }
+    @ObjCMethod("intercellSpacing") func intercellSpacing() -> CGSize { CGSize(width: 3, height: 2) }
+    @ObjCMethod("setIntercellSpacing:") func setIntercellSpacing(_ value: CGSize) {}
+    @ObjCMethod("isButtonBordered") func isButtonBordered() -> Bool { buttonBordered }
+    @ObjCMethod("setButtonBordered:") func setButtonBordered(_ value: Bool) { buttonBordered = value }
+    @ObjCMethod("reloadData") func reloadData() {}
+    @ObjCMethod("noteNumberOfItemsChanged") func noteNumberOfItemsChanged() {}
+    @ObjCMethod("scrollItemAtIndexToTop:") func scrollItemAtIndexToTop(_ index: Int) {}
+    @ObjCMethod("scrollItemAtIndexToVisible:") func scrollItemAtIndexToVisible(_ index: Int) {}
+    @ObjCMethod("completedString:")
+    func completedString(_ string: String?) -> String? {
+        guard let string, !string.isEmpty else { return nil }
+        return (0..<numberOfItems()).lazy.compactMap { self.itemObjectValue(at: $0)?.stringValue }.first { $0.hasPrefix(string) }
+    }
+
     @ObjCMethod("titleRectForBounds:")
     override func titleRect(forBounds rect: CGRect) -> CGRect {
         CGRect(x: rect.minX + 3, y: rect.minY + 3, width: max(0, rect.width - 26), height: max(0, rect.height - 6))
@@ -885,10 +958,16 @@ open class NSButtonCell: NSActionCell {
         bordered = flags & 0x80_0000 != 0
         transparent = flags & 0x8000 != 0
         bezelStyle = UInt(flags2 & 0x7 | (flags2 & 0x20) >> 2)
-        // The image position: NSImageOnly 1, left 2, right 3, below 4,
-        // above 5, overlaps 6.
-        if flags & 0x40_0000 != 0 {
-            imagePosition = flags & 0x8_0000 != 0 ? 1 : flags & 0x10_0000 != 0 ? 6 : flags & 0x20_0000 != 0 ? 3 : 2
+        // The image position (NSImageOnly 1, left 2, right 3, below 4,
+        // above 5, overlaps 6), from the flags' imageDoesOverlap (bit 22),
+        // isHorizontal (21), isBottomOrLeft (20) and isImageAndText (19):
+        // overlapping with no text is image only.
+        let overlaps = flags & 0x40_0000 != 0, horizontal = flags & 0x20_0000 != 0
+        let bottomOrLeft = flags & 0x10_0000 != 0, imageAndText = flags & 0x8_0000 != 0
+        if overlaps {
+            imagePosition = imageAndText ? 6 : 1
+        } else if imageAndText {
+            imagePosition = horizontal ? (bottomOrLeft ? 2 : 3) : (bottomOrLeft ? 4 : 5)
         }
         // A check box's or radio button's image source is the normal image,
         // or in archives from before Mac OS X 10.10 the alternate one.
@@ -1328,6 +1407,64 @@ open class NSPopUpButtonCell: NSButtonCell {
     @ObjCMethod("itemArray") func itemArray() -> NSObject { NSMutableArray.of(items) }
     @ObjCMethod("itemAtIndex:") func item(at index: Int) -> NSMenuItem? { items.indices.contains(index) ? items[index] : nil }
     @ObjCMethod("titleOfSelectedItem") func titleOfSelectedItem() -> String? { selectedItem?.title }
+
+    // The items by title, tag and object, and adding and removing them: a
+    // cell a table column draws with (Property List Editor's) has no button
+    // to do it through.
+    @ObjCMethod("itemTitles") func itemTitles() -> NSObject { NSMutableArray.of(items.compactMap { $0.title.objCArgument().map(NSObject.init) }) }
+    @ObjCMethod("itemTitleAtIndex:") func itemTitle(at index: Int) -> String { item(at: index)?.title ?? "" }
+    @ObjCMethod("itemWithTitle:") func item(withTitle title: String?) -> NSMenuItem? { items.first { $0.title == title } }
+    @ObjCMethod("lastItem") func lastItem() -> NSMenuItem? { items.last }
+    @ObjCMethod("indexOfItem:") func index(of item: NSMenuItem?) -> Int { items.firstIndex { $0 === item } ?? -1 }
+    @ObjCMethod("indexOfItemWithTitle:") func indexOfItem(withTitle title: String?) -> Int { items.firstIndex { $0.title == title } ?? -1 }
+    @ObjCMethod("indexOfItemWithTag:") func indexOfItem(withTag tag: Int) -> Int { items.firstIndex { $0.tag == tag } ?? -1 }
+    @ObjCMethod("indexOfItemWithRepresentedObject:")
+    func indexOfItem(withRepresentedObject object: NSObject?) -> Int { items.firstIndex { $0.representedObject?.objcObject == object?.objcObject } ?? -1 }
+    @ObjCMethod("selectItemWithTitle:") func selectItem(withTitle title: String?) { selectItem(at: indexOfItem(withTitle: title)) }
+    @ObjCMethod("selectItemWithTag:")
+    func selectItem(withTag tag: Int) -> Bool {
+        let index = indexOfItem(withTag: tag)
+        selectItem(at: index)
+        return index >= 0
+    }
+    @ObjCMethod("selectedTag") func cellSelectedTag() -> Int { selectedItem?.tag ?? -1 }
+    @ObjCMethod("synchronizeTitleAndSelectedItem") func synchronizeTitleAndSelectedItem() { changed() }
+
+    private var editableMenu: NSMenu {
+        if let menu { return menu }
+        let made = NSMenu(title: "")
+        menu = made
+        return made
+    }
+
+    @ObjCMethod("addItemWithTitle:")
+    func addItem(withTitle title: String?) {
+        _ = editableMenu.addItem(title: title, action: nil, keyEquivalent: "")
+        if selectedIndex == -1 { selectedIndex = 0 }
+        changed()
+    }
+    @ObjCMethod("addItemsWithTitles:")
+    func addItems(withTitles titles: NSObject?) { for title in titles?.as(NSArray.self)?.elements ?? [] { addItem(withTitle: title.stringValue) } }
+    @ObjCMethod("insertItemWithTitle:atIndex:")
+    func insertItem(withTitle title: String?, at index: Int) {
+        _ = editableMenu.insertItem(title: title, action: nil, keyEquivalent: "", at: index)
+        if selectedIndex == -1 { selectedIndex = 0 } else if index <= selectedIndex { selectedIndex += 1 }
+        changed()
+    }
+    @ObjCMethod("removeItemWithTitle:") func removeItem(withTitle title: String?) { removeItem(at: indexOfItem(withTitle: title)) }
+    @ObjCMethod("removeItemAtIndex:")
+    func removeItem(at index: Int) {
+        guard items.indices.contains(index) else { return }
+        menu?.removeItem(at: index)
+        if index < selectedIndex { selectedIndex -= 1 } else if index == selectedIndex { selectedIndex = items.isEmpty ? -1 : min(selectedIndex, items.count - 1) }
+        changed()
+    }
+    @ObjCMethod("removeAllItems")
+    func removeAllItems() {
+        menu?.removeAllItems()
+        selectedIndex = -1
+        changed()
+    }
     @ObjCMethod("objectValue") override func cellObjectValue() -> NSObject? { NSNumber.make(integer: selectedIndex) }
     @ObjCMethod("setObjectValue:")
     override func setObjectValue(_ value: NSObject?) { selectItem(at: value.map { Send.integer($0.objcObject, "integerValue") } ?? -1) }
