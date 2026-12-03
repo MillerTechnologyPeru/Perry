@@ -886,6 +886,10 @@ open class NSTableView: NSControl {
             Send.void(objcObject, "highlightSelectionInClipRect:", rect: rect)
             let range = rows(in: rect)
             let rects = columnRects()
+            // Each row's values go into the columns' cells as they are drawn,
+            // which isn't a change to show again.
+            drawingCells = true
+            defer { drawingCells = false }
             for row in Int(range.location)..<Int(range.location + range.length) {
                 for (index, entry) in rects.enumerated() {
                     // Through -preparedCellAtColumn:row:, which subclasses
