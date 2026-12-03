@@ -29,6 +29,8 @@ extension NSObject {
     /// Sent so that a scene which watches its size hears the view change it.
     @ObjCMethod("setSize:") func skSendSetSize(_ size: CGSize)
     @ObjCMethod("anyObject") func skAnyObject() -> NSObject?
+    /// An SKView delegate's: whether the view draws its scene this frame.
+    @ObjCMethod("view:shouldRenderAtTime:") func skShouldRender(_ view: SKView, atTime time: Double) -> Bool
     @ObjCMethod("initWithTexture:color:size:") func skSendInit(texture: SKTexture?, color: NSObject?, size: CGSize) -> NSObject
 }
 
@@ -884,6 +886,8 @@ final class SKViewState: ObjectState {
     var renderer: SKRenderer?
     /// The node the touch under way began on.
     var touchTarget: SKNode?
+    /// The view's delegate, held weakly as on Darwin.
+    let delegate = WeakObject()
 }
 
 /// A UIView in an iOS app, an NSView in a Mac app.
@@ -916,6 +920,8 @@ open class SKView: PlatformView {
     }
 
     @ObjCMethod("scene") func scene() -> SKScene? { sk.scene }
+    @ObjCMethod("delegate") func delegate() -> NSObject? { sk.delegate.object.map { NSObject($0) } }
+    @ObjCMethod("setDelegate:") func setDelegate(_ delegate: NSObject?) { sk.delegate.object = delegate?.objcObject }
     @ObjCMethod("ignoresSiblingOrder") func ignoresSiblingOrder() -> Bool { sk.ignoresSiblingOrder }
     @ObjCMethod("setIgnoresSiblingOrder:") func setIgnoresSiblingOrder(_ ignores: Bool) { sk.ignoresSiblingOrder = ignores }
     @ObjCMethod("showsFPS") func showsFPS() -> Bool { sk.showsFPS }
@@ -1059,6 +1065,11 @@ open class SKView: PlatformView {
         SKParticles.advance(scene, elapsed)
         scene.skSendDidSimulatePhysics()
         scene.skSendDidFinishUpdate()
+        // The delegate may skip drawing this frame; the scene's steps still run.
+        if let object = sk.delegate.object {
+            let delegate = NSObject(object)
+            if delegate.responds(to: "view:shouldRenderAtTime:"), !delegate.skShouldRender(self, atTime: now) { return }
+        }
         if sk.renderer == nil { sk.renderer = SKRenderer() }
         guard let layer = sceneLayer else { return }
         sk.renderer?.draw(scene, in: self, scale: sceneScale, layer: layer, opaque: !sk.allowsTransparency, background: !sk.isOverlay)

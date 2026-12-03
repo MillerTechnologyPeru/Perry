@@ -102,7 +102,7 @@ ios_overlays=(AssetsLibrary CallKit CarPlay DataDetection HomeKit MediaPlayer)
 darwin_parts=(_DarwinFoundation1 _DarwinFoundation2 _DarwinFoundation3 _errno _math _signal _stdio _time sys_time unistd)
 # Scripts/build-framework.sh's, after DeveloperToolsSupport, which SwiftUI
 # builds against.
-frameworks=(CoreTransferable ActivityKit AppIntents CryptoKit DeclaredAgeRange GroupActivities MusicKit StoreKit TabularData TipKit
+frameworks=(CoreTransferable Symbols ActivityKit AppIntents CryptoKit DeclaredAgeRange GroupActivities MusicKit StoreKit TabularData TipKit
             WeatherKit WidgetKit)
 
 # Leads Darwin's split names to libswiftDarwin.dylib.
@@ -135,6 +135,7 @@ if [ "$arch" = arm64 ]; then
     step _StoreKit_SwiftUI Scripts/build-storekit-swiftui.sh "$out"
     step _AuthenticationServices_SwiftUI Scripts/build-authenticationservices-swiftui.sh "$out"
     step _AVKit_SwiftUI Scripts/build-avkit-swiftui.sh "$out"
+    step _SpriteKit_SwiftUI Scripts/build-spritekit-swiftui.sh "$out"
 else
     for module in "${overlays[@]}" "${mac_overlays[@]}"; do
         macos "$module" Scripts/build-overlay.sh "$module" "$out"

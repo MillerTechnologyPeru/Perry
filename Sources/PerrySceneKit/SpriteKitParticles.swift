@@ -18,6 +18,8 @@ struct SKParticle {
     var scale: CGFloat = 1, scaleSpeed: CGFloat = 0
     var alpha: CGFloat = 1, alphaSpeed: CGFloat = 0
     var blend: CGFloat = 0, blendSpeed: CGFloat = 0
+    /// Red, green, blue and alpha added to the emitter's colour at birth, from its colour ranges.
+    var tint: (Double, Double, Double, Double) = (0, 0, 0, 0)
     var z: CGFloat = 0
     var age = 0.0, life = 1.0
 }
@@ -109,6 +111,8 @@ extension SKEmitterNode {
             p.alphaSpeed = state.number("alphaSpeed")
             p.blend = min(max(SKParticles.vary(state.number("colorBlendFactor"), state.number("colorBlendFactorRange")), 0), 1)
             p.blendSpeed = state.number("colorBlendFactorSpeed")
+            func offset(_ key: String) -> Double { Double(SKParticles.vary(0, state.number(key))) }
+            p.tint = (offset("colorRedRange"), offset("colorGreenRange"), offset("colorBlueRange"), offset("colorAlphaRange"))
             p.z = state.number("zPosition")
             guard p.life > 0 else { continue }
             system.particles.append(p)
@@ -119,7 +123,13 @@ extension SKEmitterNode {
     func appearance(of p: SKParticle) -> (color: (Double, Double, Double, Double), alpha: CGFloat, scale: CGFloat, blend: CGFloat) {
         let state = emitter
         let life = CGFloat(p.life > 0 ? p.age / p.life : 0)
-        let base = SKRenderer.components(state.color) ?? (1, 1, 1, 1)
+        var base = SKRenderer.components(state.color) ?? (1, 1, 1, 1)
+        // The colour's ranges set each particle apart at birth, and its speeds change them over its life.
+        func channel(_ value: Double, _ tint: Double, _ speed: String) -> Double {
+            min(max(value + tint + Double(state.number(speed)) * p.age, 0), 1)
+        }
+        base = (channel(base.0, p.tint.0, "colorRedSpeed"), channel(base.1, p.tint.1, "colorGreenSpeed"),
+                channel(base.2, p.tint.2, "colorBlueSpeed"), channel(base.3, p.tint.3, "colorAlphaSpeed"))
         let color = state.sequences["color"]?.sequence.color(at: life) ?? base
         let alpha = state.sequences["alpha"]?.sequence.number(at: life) ?? p.alpha
         let scale = state.sequences["scale"]?.sequence.number(at: life) ?? p.scale

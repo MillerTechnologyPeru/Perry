@@ -44,8 +44,8 @@ struct CommandOperation {
     ) {
         self.mutation = mutation
         self.placement = placement
-        self.resolver = { operation, resolved in
-            _openSwiftUIUnimplementedFailure()
-        }
+        // There is no main menu to build on iOS: a group's operation
+        // leaves the resolved commands as they were.
+        self.resolver = { _, _ in }
     }
 }

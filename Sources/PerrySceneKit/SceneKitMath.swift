@@ -185,6 +185,26 @@ enum SCNMath {
         return (SCNVector3(x: m[12], y: m[13], z: m[14]), normalized(quaternion(of: r)), SCNVector3(x: sx, y: sy, z: sz))
     }
 
+    /// Rows for columns.
+    static func transpose(_ m: Matrix) -> Matrix {
+        var r = m
+        for column in 0..<4 { for row in 0..<4 { r[column * 4 + row] = m[row * 4 + column] } }
+        return r
+    }
+
+    /// The upper left 3 by 3 with each column made a unit vector: a
+    /// transform's rotation without its scale.
+    static func unscaled(_ m: Matrix) -> Matrix {
+        var r = identity
+        for column in 0..<3 {
+            let x = m[column * 4], y = m[column * 4 + 1], z = m[column * 4 + 2]
+            let length = (x * x + y * y + z * z).squareRoot()
+            guard length > 0 else { continue }
+            r[column * 4] = x / length; r[column * 4 + 1] = y / length; r[column * 4 + 2] = z / length
+        }
+        return r
+    }
+
     static func inverse(_ m: Matrix) -> Matrix { GLKMath.invert4(m) ?? identity }
 
     /// The inverse transpose of the upper left 3 by 3, for normals.

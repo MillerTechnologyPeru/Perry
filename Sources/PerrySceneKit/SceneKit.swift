@@ -21,6 +21,7 @@ extension NSObject {
     @ObjCMethod("renderer:updateAtTime:") func scnSendRenderer(_ renderer: NSObject, updateAtTime time: Double)
     @ObjCMethod("renderer:didApplyAnimationsAtTime:") func scnSendRenderer(_ renderer: NSObject, didApplyAnimationsAtTime time: Double)
     @ObjCMethod("renderer:didSimulatePhysicsAtTime:") func scnSendRenderer(_ renderer: NSObject, didSimulatePhysicsAtTime time: Double)
+    @ObjCMethod("renderer:didApplyConstraintsAtTime:") func scnSendRenderer(_ renderer: NSObject, didApplyConstraintsAtTime time: Double)
     @ObjCMethod("renderer:willRenderScene:atTime:")
     func scnSendRenderer(_ renderer: NSObject, willRenderScene scene: NSObject, atTime time: Double)
     @ObjCMethod("renderer:didRenderScene:atTime:")
@@ -396,6 +397,9 @@ open class SCNBox: SCNGeometry {
     @ObjCMethod("setLength:") func setLength(_ length: CGFloat) { geometry.length = length; geometry.revision += 1 }
     @ObjCMethod("chamferRadius") func chamferRadius() -> CGFloat { 0 }
     @ObjCMethod("setChamferRadius:") func setChamferRadius(_ radius: CGFloat) {}
+    // The box is drawn without its chamfer, so it has no segments to count.
+    @ObjCMethod("chamferSegmentCount") func chamferSegmentCount() -> Int { 5 }
+    @ObjCMethod("setChamferSegmentCount:") func setChamferSegmentCount(_ count: Int) {}
 }
 
 @ObjCClass("SCNSphere")
@@ -751,6 +755,63 @@ open class SCNNode: NSObject {
         return SCNMath.transform(SCNMath.inverse(world), inScene)
     }
 
+    /// A direction of this node's space in another node's, or the scene's:
+    /// turned and scaled, not moved.
+    @ObjCMethod("convertVector:toNode:")
+    func convertVector(_ vector: SCNVector3, to node: SCNNode?) -> SCNVector3 {
+        var matrix = world
+        if let node { matrix = SCNMath.multiply(SCNMath.inverse(node.world), matrix) }
+        return SCNNode.direction(matrix, vector)
+    }
+
+    @ObjCMethod("convertVector:fromNode:")
+    func convertVector(_ vector: SCNVector3, from node: SCNNode?) -> SCNVector3 {
+        var matrix = SCNMath.inverse(world)
+        if let node { matrix = SCNMath.multiply(matrix, node.world) }
+        return SCNNode.direction(matrix, vector)
+    }
+
+    static func direction(_ m: Matrix, _ v: SCNVector3) -> SCNVector3 {
+        SCNVector3(x: m[0] * v.x + m[4] * v.y + m[8] * v.z, y: m[1] * v.x + m[5] * v.y + m[9] * v.z,
+                   z: m[2] * v.x + m[6] * v.y + m[10] * v.z)
+    }
+
+    /// Turns the node so that its local front points at a place in the
+    /// scene, with its local up (y) as near the world's up as it can be.
+    @ObjCMethod("lookAt:")
+    func lookAt(_ target: SCNVector3) {
+        lookAt(target, up: SCNVector3(x: 0, y: 1, z: 0), localFront: SCNVector3(x: 0, y: 0, z: -1))
+    }
+
+    @ObjCMethod("lookAt:up:localFront:")
+    func lookAt(_ target: SCNVector3, up: SCNVector3, localFront: SCNVector3) {
+        func sub(_ a: SCNVector3, _ b: SCNVector3) -> SCNVector3 { SCNVector3(x: a.x - b.x, y: a.y - b.y, z: a.z - b.z) }
+        func cross(_ a: SCNVector3, _ b: SCNVector3) -> SCNVector3 {
+            SCNVector3(x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x)
+        }
+        func unit(_ v: SCNVector3) -> SCNVector3? {
+            let length = (v.x * v.x + v.y * v.y + v.z * v.z).squareRoot()
+            return length > 1e-6 ? SCNVector3(x: v.x / length, y: v.y / length, z: v.z / length) : nil
+        }
+        // A basis from a front and an up: right, up, back (x, y, z).
+        func basis(front: SCNVector3, up: SCNVector3) -> Matrix? {
+            guard let f = unit(front), let r = unit(cross(f, up)), let u = unit(cross(r, f)) else { return nil }
+            return [r.x, r.y, r.z, 0, u.x, u.y, u.z, 0, -f.x, -f.y, -f.z, 0, 0, 0, 0, 1]
+        }
+        let w = world
+        let position = SCNVector3(x: w[12], y: w[13], z: w[14])
+        guard let wanted = basis(front: sub(target, position), up: up),
+              let local = basis(front: localFront, up: SCNVector3(x: 0, y: 1, z: 0)) else { return }
+        // The world rotation taking the local basis onto the wanted one.
+        let rotation = SCNMath.multiply(wanted, SCNMath.transpose(local))
+        var q = SCNMath.quaternion(of: rotation)
+        if let parent = node.parent.map({ SCNNode(objcObject: $0, ownership: .retain) }) {
+            let p = SCNMath.quaternion(of: SCNMath.unscaled(parent.world))
+            q = SCNMath.multiply((-p.x, -p.y, -p.z, p.w), q)
+        }
+        node.rotation = SCNMath.normalized(q)
+    }
+
     // MARK: Tree
 
     @ObjCMethod("parentNode") func parentNode() -> SCNNode? { node.parent.map { SCNNode(objcObject: $0, ownership: .retain) } }
@@ -816,6 +877,10 @@ final class SCNSceneState: ObjectState {
     var background: SCNMaterialProperty?
     /// A paused scene's actions, animations and physics wait.
     var paused = false
+    /// Fog: none while the end distance is 0. Its colour is retained; white when none was given.
+    var fogStartDistance: CGFloat = 0, fogEndDistance: CGFloat = 0, fogDensityExponent: CGFloat = 1
+    var fogColor: UnsafeMutableRawPointer?
+    deinit { ObjCRuntime.release(fogColor) }
 }
 
 @ObjCClass("SCNScene")
@@ -849,6 +914,23 @@ open class SCNScene: NSObject {
     @ObjCMethod("isPaused") func isPaused() -> Bool { scene.paused }
     @ObjCMethod("setPaused:") func setPaused(_ paused: Bool) { scene.paused = paused }
 
+    // MARK: Fog
+
+    @ObjCMethod("fogStartDistance") func fogStartDistance() -> CGFloat { scene.fogStartDistance }
+    @ObjCMethod("setFogStartDistance:") func setFogStartDistance(_ distance: CGFloat) { scene.fogStartDistance = distance }
+    @ObjCMethod("fogEndDistance") func fogEndDistance() -> CGFloat { scene.fogEndDistance }
+    @ObjCMethod("setFogEndDistance:") func setFogEndDistance(_ distance: CGFloat) { scene.fogEndDistance = distance }
+    @ObjCMethod("fogDensityExponent") func fogDensityExponent() -> CGFloat { scene.fogDensityExponent }
+    @ObjCMethod("setFogDensityExponent:") func setFogDensityExponent(_ exponent: CGFloat) { scene.fogDensityExponent = exponent }
+    @ObjCMethod("fogColor") func fogColor() -> NSObject? {
+        (scene.fogColor ?? SKSupport.whiteObject).map { NSObject($0) }
+    }
+    @ObjCMethod("setFogColor:") func setFogColor(_ color: NSObject?) {
+        let old = scene.fogColor
+        scene.fogColor = color.flatMap { ObjCRuntime.retain($0.objcObject) }
+        ObjCRuntime.release(old)
+    }
+
     @ObjCMethod("rootNode")
     func rootNode() -> SCNNode {
         if let root = scene.root { return root }
@@ -875,6 +957,8 @@ final class SCNViewState: ObjectState {
     var delegate: UnsafeMutableRawPointer?
     var autoenablesDefaultLighting = false
     var playing = false
+    /// The view draws every frame whatever this says.
+    var rendersContinuously = false
     var loops = true
     var showsStatistics = false
     var allowsCameraControl = false
@@ -944,6 +1028,8 @@ open class SCNView: PlatformView {
     @ObjCMethod("setAutoenablesDefaultLighting:") func setAutoenablesDefaultLighting(_ enables: Bool) { scn.autoenablesDefaultLighting = enables }
     @ObjCMethod("isPlaying") func isPlaying() -> Bool { scn.playing }
     @ObjCMethod("setPlaying:") func setPlaying(_ playing: Bool) { scn.playing = playing }
+    @ObjCMethod("rendersContinuously") func rendersContinuously() -> Bool { scn.rendersContinuously }
+    @ObjCMethod("setRendersContinuously:") func setRendersContinuously(_ renders: Bool) { scn.rendersContinuously = renders }
     @ObjCMethod("loops") func loops() -> Bool { scn.loops }
     @ObjCMethod("setLoops:") func setLoops(_ loops: Bool) { scn.loops = loops }
     @ObjCMethod("showsStatistics") func showsStatistics() -> Bool { scn.showsStatistics }
@@ -1024,6 +1110,7 @@ open class SCNView: PlatformView {
         let camera = scn.pointOfView?.world
         if !paused { SCNCollision.step(scene) }
         SCNConstraints.apply(scene.rootNode(), elapsed: elapsed, cameraPosition: camera.map { SCNVector3(x: $0[12], y: $0[13], z: $0[14]) })
+        send("renderer:didApplyConstraintsAtTime:") { $0.scnSendRenderer(self, didApplyConstraintsAtTime: time) }
         if let delegate, delegate.responds(to: "renderer:willRenderScene:atTime:") {
             delegate.scnSendRenderer(self, willRenderScene: scene, atTime: time)
         }

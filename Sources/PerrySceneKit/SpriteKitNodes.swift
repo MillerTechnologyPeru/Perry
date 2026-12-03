@@ -136,6 +136,22 @@ open class SKEmitterNode: SKNode {
     @ObjCMethod("setParticleColorBlendFactorRange:") func setParticleColorBlendFactorRange(_ value: CGFloat) { emitter.numbers["colorBlendFactorRange"] = value }
     @ObjCMethod("particleColorBlendFactorSpeed") func particleColorBlendFactorSpeed() -> CGFloat { number("colorBlendFactorSpeed") }
     @ObjCMethod("setParticleColorBlendFactorSpeed:") func setParticleColorBlendFactorSpeed(_ value: CGFloat) { emitter.numbers["colorBlendFactorSpeed"] = value }
+    @ObjCMethod("particleColorRedRange") func particleColorRedRange() -> CGFloat { number("colorRedRange") }
+    @ObjCMethod("setParticleColorRedRange:") func setParticleColorRedRange(_ value: CGFloat) { emitter.numbers["colorRedRange"] = value }
+    @ObjCMethod("particleColorRedSpeed") func particleColorRedSpeed() -> CGFloat { number("colorRedSpeed") }
+    @ObjCMethod("setParticleColorRedSpeed:") func setParticleColorRedSpeed(_ value: CGFloat) { emitter.numbers["colorRedSpeed"] = value }
+    @ObjCMethod("particleColorGreenRange") func particleColorGreenRange() -> CGFloat { number("colorGreenRange") }
+    @ObjCMethod("setParticleColorGreenRange:") func setParticleColorGreenRange(_ value: CGFloat) { emitter.numbers["colorGreenRange"] = value }
+    @ObjCMethod("particleColorGreenSpeed") func particleColorGreenSpeed() -> CGFloat { number("colorGreenSpeed") }
+    @ObjCMethod("setParticleColorGreenSpeed:") func setParticleColorGreenSpeed(_ value: CGFloat) { emitter.numbers["colorGreenSpeed"] = value }
+    @ObjCMethod("particleColorBlueRange") func particleColorBlueRange() -> CGFloat { number("colorBlueRange") }
+    @ObjCMethod("setParticleColorBlueRange:") func setParticleColorBlueRange(_ value: CGFloat) { emitter.numbers["colorBlueRange"] = value }
+    @ObjCMethod("particleColorBlueSpeed") func particleColorBlueSpeed() -> CGFloat { number("colorBlueSpeed") }
+    @ObjCMethod("setParticleColorBlueSpeed:") func setParticleColorBlueSpeed(_ value: CGFloat) { emitter.numbers["colorBlueSpeed"] = value }
+    @ObjCMethod("particleColorAlphaRange") func particleColorAlphaRange() -> CGFloat { number("colorAlphaRange") }
+    @ObjCMethod("setParticleColorAlphaRange:") func setParticleColorAlphaRange(_ value: CGFloat) { emitter.numbers["colorAlphaRange"] = value }
+    @ObjCMethod("particleColorAlphaSpeed") func particleColorAlphaSpeed() -> CGFloat { number("colorAlphaSpeed") }
+    @ObjCMethod("setParticleColorAlphaSpeed:") func setParticleColorAlphaSpeed(_ value: CGFloat) { emitter.numbers["colorAlphaSpeed"] = value }
     @ObjCMethod("particleColorSequence") func particleColorSequence() -> SKKeyframeSequence? { emitter.sequences["color"] }
     @ObjCMethod("setParticleColorSequence:") func setParticleColorSequence(_ sequence: SKKeyframeSequence?) { emitter.sequences["color"] = sequence }
     @ObjCMethod("particleAlphaSequence") func particleAlphaSequence() -> SKKeyframeSequence? { emitter.sequences["alpha"] }

@@ -1,5 +1,5 @@
 {
-  "originHash" : "76e44ceecb7241b2d88f388a0241966e074c4ee164aa77fbc2f8a081efd19726",
+  "originHash" : "67fd61f28d9634ab65b193ed585d1bb469f83c77fa08ac97ee733d575f3fd76e",
   "pins" : [
     {
       "identity" : "box2d",
@@ -16,7 +16,7 @@
       "location" : "https://github.com/PureSwift/Cacao.git",
       "state" : {
         "branch" : "develop",
-        "revision" : "7da44d09ff5d035f993d6e2b7b4c0af6aa65dda7"
+        "revision" : "7b32f7a3e289d3962af6ce11194edfa228ba02c6"
       }
     },
     {
@@ -42,8 +42,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/PureSwift/CoreModel-SQLite.git",
       "state" : {
-        "revision" : "b413e5d6df1581836eb2c11eb4a5e21e9d32c6b0",
-        "version" : "0.3.3"
+        "revision" : "e7d171ebd323e61e15c0a44fe4e9efb72e2698cd",
+        "version" : "0.3.4"
       }
     },
     {
@@ -60,8 +60,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/PureSwift/FontConfig.git",
       "state" : {
-        "revision" : "02b7b628cfff1406731dde5e912e020f0f6f00c1",
-        "version" : "2.0.0"
+        "branch" : "master",
+        "revision" : "4b3deb3f27813369721c4324de825c60f9f63f1d"
       }
     },
     {
@@ -70,7 +70,7 @@
       "location" : "https://github.com/PureSwift/Graphite.git",
       "state" : {
         "branch" : "master",
-        "revision" : "ff491ddba5a6bda5f44b995eb0c2e52778dac7fc"
+        "revision" : "3352908aff865027511ff5c6c9837b61322f04b4"
       }
     },
     {
@@ -88,7 +88,7 @@
       "location" : "https://github.com/PureSwift/SDL.git",
       "state" : {
         "branch" : "master",
-        "revision" : "9609062945011b3a0f1c04305322a493eb523e02"
+        "revision" : "b9dba266196e51fbbc1d7adabf541f465b18cd4c"
       }
     },
     {
@@ -97,7 +97,7 @@
       "location" : "https://github.com/PureSwift/Silica.git",
       "state" : {
         "branch" : "master",
-        "revision" : "b4d06c44327fd4672d68f17705ee53db3157389f"
+        "revision" : "a22a867255590a1b66e5006033ff6cdcf1b0324a"
       }
     },
     {
@@ -132,8 +132,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-asn1.git",
       "state" : {
-        "revision" : "97fd57437fc94cfa6b62f2b8f84c50f433534e17",
-        "version" : "1.7.5"
+        "revision" : "811e7af3a1829600a9bc34e03ff70d2e849c28c7",
+        "version" : "1.7.6"
       }
     },
     {
@@ -159,8 +159,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-collections",
       "state" : {
-        "revision" : "88754449ab766a739610b660e117762115fabc9c",
-        "version" : "1.7.6"
+        "revision" : "1fafba0208bc3daf47ecd707fc41d2f40c4337e7",
+        "version" : "1.7.7"
       }
     },
     {
@@ -177,8 +177,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/PureSwift/swift-freetype.git",
       "state" : {
-        "revision" : "971f6dc9f6041508f406cc3cff1f10edd7767e69",
-        "version" : "0.1.1"
+        "branch" : "master",
+        "revision" : "b4a2355aad92042f457057ce38d50108ea395939"
       }
     },
     {
@@ -187,7 +187,7 @@
       "location" : "https://github.com/PureSwift/swift-hardware.git",
       "state" : {
         "branch" : "master",
-        "revision" : "d2e1e437bcddf99b3f27eb2cdf5297ffdc6353d2"
+        "revision" : "dcafeacfaf8dae4c70ddba97b960ea708bc04ff8"
       }
     },
     {
@@ -231,7 +231,7 @@
       "location" : "https://github.com/PureSwift/swift-scene.git",
       "state" : {
         "branch" : "master",
-        "revision" : "88cc8c1da13f4cfa4f45a28e0d35a48cb438dc05"
+        "revision" : "7c410550e988dbd7428a1e8e0da2952c3fa1d881"
       }
     },
     {
@@ -285,7 +285,7 @@
       "location" : "https://github.com/PureSwift/WebKit.git",
       "state" : {
         "branch" : "master",
-        "revision" : "fad9df7c0d138617820c3c1181f6f20ddf88eca3"
+        "revision" : "5464f5c80f9ac079bfccb467101b7704bc780b9d"
       }
     }
   ],

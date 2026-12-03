@@ -65,6 +65,7 @@ final class SCNRenderer {
         var skyColor: Int32 = -1, groundColor: Int32 = -1, environment: Int32 = -1
         var lightMap: Int32 = -1, occlusionMap: Int32 = -1, maps: Int32 = -1
         var coordinateX: Int32 = -1, coordinateY: Int32 = -1
+        var cameraPosition: Int32 = -1, fog: Int32 = -1, fogColor: Int32 = -1
     }
     private var uniforms = Uniforms()
     /// Each geometry's vertices' buffer, by its identifier.
@@ -132,7 +133,8 @@ final class SCNRenderer {
                                 diffuseMap: uniform("diffuseMap"), emissionMap: uniform("emissionMap"),
                                 skyColor: uniform("skyColor"), groundColor: uniform("groundColor"), environment: uniform("environment"),
                                 lightMap: uniform("lightMap"), occlusionMap: uniform("occlusionMap"), maps: uniform("maps"),
-                                coordinateX: uniform("coordinateX"), coordinateY: uniform("coordinateY"))
+                                coordinateX: uniform("coordinateX"), coordinateY: uniform("coordinateY"),
+                                cameraPosition: uniform("cameraPosition"), fog: uniform("fog"), fogColor: uniform("fogColor"))
             white = makeTexture(pixels: [255, 255, 255, 255], width: 1, height: 1, mipmaps: false)
         }
         guard framebuffer == 0 || size != (width, height) else { return true }
@@ -193,6 +195,9 @@ final class SCNRenderer {
             uniform sampler2D lightMap;
             uniform sampler2D occlusionMap;
             uniform vec4 maps;
+            uniform vec3 cameraPosition;
+            uniform vec4 fog;
+            uniform vec3 fogColor;
             varying vec3 v_normal;
             varying vec3 v_position;
             varying vec2 v_coordinate;
@@ -214,6 +219,12 @@ final class SCNRenderer {
                 vec3 rgb = base.rgb * light + emission * texture2D(emissionMap, v_coordinate).rgb;
                 // A baked light map: the light that fell on the surface, as it was when it was made.
                 if (maps.x > 0.5) { rgb += base.rgb * texture2D(lightMap, maps.z > 0.5 ? v_coordinate2 : v_coordinate).rgb; }
+                // The scene's fog: none nearer than its start, all of it past its end, by distance from the camera.
+                // fog: x the start, y the end, z the exponent, w 1 when there is fog.
+                if (fog.w > 0.5) {
+                    float amount = clamp((distance(v_position, cameraPosition) - fog.x) / max(fog.y - fog.x, 0.0001), 0.0, 1.0);
+                    rgb = mix(rgb, fogColor, pow(amount, fog.z));
+                }
                 gl_FragColor = vec4(rgb * base.a, base.a);
             }
             """
@@ -390,6 +401,15 @@ final class SCNRenderer {
         SCNGL.uniform3f(uniforms.skyColor, 0.38, 0.46, 0.62)
         SCNGL.uniform3f(uniforms.groundColor, 0.30, 0.20, 0.13)
         SKGL.uniform1i(uniforms.emissionMap, 1)
+        SCNGL.uniform3f(uniforms.cameraPosition, cameraWorld[12], cameraWorld[13], cameraWorld[14])
+        let fog = scene.scene
+        if fog.fogEndDistance > 0 {
+            let color = SCNRenderer.rgb(of: fog.fogColor ?? SKSupport.whiteObject) ?? (1, 1, 1)
+            SCNGL.uniform4f(uniforms.fog, Float(fog.fogStartDistance), Float(fog.fogEndDistance), Float(max(fog.fogDensityExponent, 0.01)), 1)
+            SCNGL.uniform3f(uniforms.fogColor, color.0, color.1, color.2)
+        } else {
+            SCNGL.uniform4f(uniforms.fog, 0, 0, 1, 0)
+        }
 
         if let backgroundImage {
             if let image = NSObject(backgroundImage).skCGImage(), CG.imageGetWidth(image) == CG.imageGetHeight(image) * 6 {
