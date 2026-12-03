@@ -2,9 +2,8 @@
 # Builds all of Perry's Swift overlays and Swift frameworks with Xcode 27's
 # SDKs, one script after another in the order they need, into a Swift
 # runtime directory (PERRY_SWIFT_RUNTIME), on a Mac with Xcode. The standard
-# library (Scripts/build-swift-runtime.sh) is installed there apart; nothing here needs it, so the overlays can be
-# built into an empty directory and the standard library added before or
-# after.
+# library (Scripts/build-swift-runtime.sh) is built separately. Start with
+# an empty directory or one containing that source-built standard library.
 #
 # Both architectures get the overlays written from the SDKs' interfaces
 # (Darwin/<Module>/README.md), System from swift-system's sources
