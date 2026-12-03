@@ -1393,6 +1393,50 @@ open class DOMNode: NSObject {
     @ObjCMethod("init") public required override init() { super.init() }
 }
 
+/// The old WebView lets HTML an app loads itself import local style sheets
+/// whatever its base URL (NetNewsWire's articles are based at their feed's
+/// site), which WPE refuses a page from elsewhere: such an @import in the
+/// head is replaced by the file's own text. Only the head, which the app
+/// writes: what follows may be a feed's.
+enum LocalStyleSheets {
+    static func inlined(_ html: String) -> String {
+        guard let end = html.firstRange(of: "</head>") else { return html }
+        var head = html[..<end.lowerBound]
+        var result = ""
+        while let start = head.firstRange(of: "@import \"file://") {
+            let rest = head[start.upperBound...]
+            guard let close = rest.firstRange(of: "\";") else { break }
+            let path = decoded(rest[..<close.lowerBound])
+            guard path.hasSuffix(".css"), let bytes = Files.read(path) else {
+                result += head[..<close.upperBound]
+                head = head[close.upperBound...]
+                continue
+            }
+            let sheet = String(decoding: bytes, as: UTF8.self)
+            // A sheet that would end its <style> element is left out.
+            result += head[..<start.lowerBound]
+            if sheet.firstRange(of: "</") == nil { result += sheet }
+            head = head[close.upperBound...]
+        }
+        return result + head + html[end.lowerBound...]
+    }
+
+    /// A URL's path with its percent escapes taken out.
+    private static func decoded(_ path: Substring) -> String {
+        var bytes: [UInt8] = []
+        var rest = Array(path.utf8)[...]
+        while let byte = rest.popFirst() {
+            if byte == UInt8(ascii: "%"), rest.count >= 2, let value = UInt8(String(decoding: rest.prefix(2), as: UTF8.self), radix: 16) {
+                bytes.append(value)
+                rest = rest.dropFirst(2)
+            } else {
+                bytes.append(byte)
+            }
+        }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+}
+
 @ObjCClass("WebView")
 open class WebView: NSView {
     /// Not retained, as WebKit's.
@@ -1477,7 +1521,9 @@ open class WebView: NSView {
     }
 
     func loadHTML(_ html: String?, baseURL: UnsafeMutableRawPointer?) {
-        if !content.loadHTML(html, baseURL: baseURL) { WebView.failSoon(objcObject) }
+        let base = Calls.absoluteString(baseURL) ?? "about:blank"
+        let page = base.hasPrefix("file:") ? html : html.map(LocalStyleSheets.inlined)
+        if !content.loadHTML(page, baseURL: baseURL) { WebView.failSoon(objcObject) }
     }
 
     private static func failSoon(_ object: UnsafeMutableRawPointer) {
