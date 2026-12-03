@@ -190,6 +190,7 @@ perry_ppc_invoke_darwin:
     lwz %r8, 20(%r12)
     lwz %r9, 24(%r12)
     lwz %r10, 28(%r12)
+    mr %r12, %r11                   // the callee, which Darwin code may find its data from
     bctrl
     mr %r2, %r29
     stw %r3, 0(%r30)
@@ -235,6 +236,7 @@ perry_ppc_darwin_from_linux:
     stw %r9, 48(%r1)
     stw %r10, 52(%r1)
     mtctr %r11
+    mr %r12, %r11                   // the callee, as Darwin calls through ctr
     bctrl
     lwz %r2, W_R2(%r1)
     addi %r1, %r1, WFRAME
