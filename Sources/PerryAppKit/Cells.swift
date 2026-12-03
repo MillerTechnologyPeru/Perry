@@ -108,12 +108,8 @@ open class NSCell: NSObject {
             selectable = flags & 0x20_0000 != 0
             scrollable = flags & 0x10_0000 != 0
             continuous = flags & 0x8_0000 != 0
-            lineBreakMode = Int(flags >> 12 & 7)
-            usesSingleLineMode = flags & 0x200 != 0
-            truncatesLastVisibleLine = flags & 0x40 != 0
             showsFirstResponder = flags & 0x4 != 0
             focusRingType = UInt(flags & 3)
-            wraps = lineBreakMode <= 1 && !usesSingleLineMode
         }
         if decoded.has("NSCellFlags2") {
             let flags2 = UInt32(truncatingIfNeeded: decoded.integer("NSCellFlags2"))
@@ -122,6 +118,14 @@ open class NSCell: NSObject {
             refusesFirstResponder = flags2 & 0x200_0000 != 0
             alignment = Alignment.fromArchive(Int(flags2 >> 26 & 7))
             allowsEditingTextAttributes = flags2 & 0x4000_0000 != 0
+            lineBreakMode = Int(flags2 >> 9 & 7)
+            usesSingleLineMode = flags2 & 0x40 != 0
+            truncatesLastVisibleLine = flags2 & 0x100 != 0
+        }
+        if decoded.has("NSCellFlags") {
+            // A cell that doesn't wrap and names no line break mode clips.
+            if flags & 0x40 != 0, lineBreakMode == 0 { lineBreakMode = 2 }
+            wraps = lineBreakMode <= 1 && !usesSingleLineMode
         }
         if decoded.has("NSControlSize2") { controlSize = UInt(decoded.integer("NSControlSize2")) }
         let contents = decoded.object("NSContents")
@@ -144,10 +148,11 @@ open class NSCell: NSObject {
         func bit(_ value: Bool, _ mask: UInt32) -> UInt32 { value ? mask : 0 }
         var flags = bit(state != 0, 0x8000_0000) | bit(highlighted, 0x4000_0000) | bit(!enabled, 0x2000_0000) | bit(editable, 0x1000_0000)
         flags |= UInt32(type & 3) << 26 | bit(bordered, 0x80_0000) | bit(bezeled, 0x40_0000) | bit(selectable, 0x20_0000)
-        flags |= bit(scrollable, 0x10_0000) | bit(continuous, 0x8_0000) | UInt32(lineBreakMode & 7) << 12 | bit(usesSingleLineMode, 0x200)
-        flags |= bit(truncatesLastVisibleLine, 0x40) | bit(showsFirstResponder, 0x4) | UInt32(focusRingType & 3)
+        flags |= bit(scrollable, 0x10_0000) | bit(continuous, 0x8_0000) | bit(lineBreakMode > 1, 0x40)
+        flags |= bit(showsFirstResponder, 0x4) | UInt32(focusRingType & 3)
         var flags2 = bit(sendsActionOnEndEditing, 0x40_0000) | bit(allowsMixedState, 0x100_0000) | bit(refusesFirstResponder, 0x200_0000)
         flags2 |= UInt32(Alignment.fromArchive(alignment) & 7) << 26 | bit(allowsEditingTextAttributes, 0x4000_0000)
+        flags2 |= UInt32(lineBreakMode & 7) << 9 | bit(usesSingleLineMode, 0x40) | bit(truncatesLastVisibleLine, 0x100)
         encoder.integer(Int(flags), "NSCellFlags")
         encoder.integer(Int(flags2), "NSCellFlags2")
         if controlSize != 0 { encoder.integer(Int(controlSize), "NSControlSize2") }
