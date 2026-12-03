@@ -275,7 +275,7 @@ final class WebPage: @unchecked Sendable {
         let wrapped = "(() => { const v = (0, eval)(\(WebPage.quoted(script))); "
             + "return (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') ? [String(v)] : [] })()"
         content.evaluateJavaScript(wrapped) { outcome = $0 }
-        WPEEngine.dispatch(for: 60) { outcome != nil }
+        WebPage.keepingGLContext { WPEEngine.dispatch(for: 60) { outcome != nil } }
         guard case .success(let json)? = outcome, let json,
               let array = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String] else { return nil }
         return array.first
@@ -298,10 +298,22 @@ final class WebPage: @unchecked Sendable {
         scheduled = true
         after(time(0, 8_000_000), Updates.mainQueue, nil) { _ in
             WebPage.scheduled = false
-            WPEEngine.dispatch()
+            WebPage.keepingGLContext { WPEEngine.dispatch() }
             WebPage.tick?()
             if WPEEngine.pageCount > 0 { WebPage.schedule() }
         }
+    }
+
+    /// Runs `body`, a pass of GLib's context, and makes current again the
+    /// EGL context that was current before it. WebKit's side of a page,
+    /// which runs in GLib's context on the main thread, makes its own EGL
+    /// context current there, and an app drawing with OpenGL ES on the main
+    /// thread, which sets its context once, would draw into WebKit's: Flow
+    /// Free's frames went black once its banner ad's web view loaded.
+    static func keepingGLContext(_ body: () -> Void) {
+        let saved = EAGLContexts.save()
+        body()
+        saved?.restore()
     }
 
     /// Run after each pass of GLib's context: web views follow their sizes.
