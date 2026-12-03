@@ -45,8 +45,9 @@ public func CGLayerCreateWithContext(_ context: Ref?, _ size: CGSize, _ auxiliar
     let reference = Contexts.state(context).flatMap { ColorSpaces.state($0.space)?.model == 1 ? $0.space : nil }
     let space = reference.flatMap { ObjCRuntime.retain($0) } ?? CGColorSpaceCreateDeviceRGB()
     defer { ObjCRuntime.release(space) }
-    // kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little.
-    guard let bitmap = CGBitmapContextCreate(nil, width, height, 8, 0, space, 0x2002) else { return nil }
+    // kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Host: Cairo's
+    // own, drawn into directly.
+    guard let bitmap = CGBitmapContextCreate(nil, width, height, 8, 0, space, 2 | PixelFormat.byteOrder32Host) else { return nil }
     return makeObject(CGLayerObject.objCClass, CGLayerObject.states, LayerState(size: size, context: bitmap))
 }
 
