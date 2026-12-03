@@ -233,6 +233,21 @@ DARWIN_FLOAT_ABI double darwin_difftime(time_t end, time_t start) DARWIN_SYMBOL(
 DARWIN_FLOAT_ABI double darwin_difftime(time_t end, time_t start) { return difftime(end, start); }
 DARWIN_FLOAT_ABI double darwin_drand48(void) DARWIN_SYMBOL(drand48);
 DARWIN_FLOAT_ABI double darwin_drand48(void) { return drand48(); }
+#if defined(__powerpc__) && !defined(__powerpc64__)
+// The $LDBL128 forms, with Mac OS X 10.4's 128-bit long double: two doubles,
+// as glibc's on 32-bit PowerPC, returned in f1 and f2 by both. Darwin gives
+// a floating-point argument general registers too, four for a long double,
+// so modfl's pointer comes in r7 where Linux has it in r3.
+long double darwin_strtold(const char *s, char **end) DARWIN_SYMBOL(strtold);
+long double darwin_strtold(const char *s, char **end) { return strtold(s, end); }
+long double darwin_modfl(long double value, uint32_t s0, uint32_t s1, uint32_t s2, uint32_t s3, long double *integral)
+    DARWIN_SYMBOL(modfl);
+long double darwin_modfl(long double value, uint32_t s0, uint32_t s1, uint32_t s2, uint32_t s3, long double *integral) {
+    (void)s0, (void)s1, (void)s2, (void)s3;
+    return modfl(value, integral);
+}
+#endif
+
 // The old conversions of a double to its digits, in a buffer of the C
 // library's that the next call overwrites.
 #if defined(__powerpc__)

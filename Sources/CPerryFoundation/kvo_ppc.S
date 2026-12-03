@@ -76,6 +76,7 @@ perry_kvo_setter:
     bdnz 2b
     CALL_C .Lwill_slot              // self and _cmd are still in r3 and r4
     mtctr %r3                       // the setter it replaces
+    mr %r12, %r3                    // in r12 too, as Darwin calls through ctr
     lfd %f1, FPRS + 0(%r1)
     lfd %f2, FPRS + 8(%r1)
     lfd %f3, FPRS + 16(%r1)
