@@ -39,7 +39,7 @@ enum Text {
     /// The width of `text` in `font`, on one line.
     static func width(_ text: String, font: NSFont) -> CGFloat {
         guard !text.isEmpty else { return 0 }
-        let key = "\(font.drawingName)|\(font.size)|\(text)"
+        let key = "\(font.drawingName)|\(font.drawingSize)|\(text)"
         if let width = widths[key] { return width }
         let width = measure(text, font: font)
         if widths.count > 8192 { widths = [:] }
@@ -52,7 +52,7 @@ enum Text {
         guard let context = scratch else { return CGFloat(text.count) * font.size * 0.55 }
         CG.saveGState(context)
         defer { CG.restoreGState(context) }
-        font.drawingName.withCString { CG.selectFont(context, $0, font.size, 1) }
+        font.drawingName.withCString { CG.selectFont(context, $0, font.drawingSize, 1) }
         CG.setTextDrawingMode(context, 3) // invisible
         CG.setTextPosition(context, 0, 0)
         show(text, in: context)
@@ -266,7 +266,7 @@ enum Text {
         }
         let color = run.color ?? NSColor.textColor()
         CG.setFill(context, color)
-        run.font.drawingName.withCString { CG.selectFont(context, $0, run.font.size, 1) }
+        run.font.drawingName.withCString { CG.selectFont(context, $0, run.font.drawingSize, 1) }
         CG.setTextDrawingMode(context, 0)
         CG.setTextMatrix(context, CGAffineTransform(a: 1, b: 0, c: 0, d: flipped ? -1 : 1, tx: 0, ty: 0))
         CG.setTextPosition(context, point.x, point.y)
