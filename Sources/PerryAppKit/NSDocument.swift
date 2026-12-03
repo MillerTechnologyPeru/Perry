@@ -496,6 +496,8 @@ open class NSDocumentController: NSObject {
     var current: NSDocument?
     var recent: [NSObject] = []
     var createsUI = true
+    /// The Info.plist's document types, made at the first -_types.
+    private var typeEntries: NSObject?
 
     @ObjCMethod("init")
     public required override init() {
@@ -543,6 +545,18 @@ open class NSDocumentController: NSObject {
     /// none when it only views (NetNewsWire 3's styles), so it opens no
     /// untitled document at launch, as AppKit's.
     @ObjCMethod("defaultType") func defaultType() -> String? { Documents.declared.first { $0.role != "Viewer" && $0.role != "None" }?.name }
+    /// AppKit's private list of the app's document types: a dictionary of
+    /// each Info.plist CFBundleDocumentTypes entry's keys, mutable, as Xcode
+    /// 2's PBXDocumentController reads it and adds its plug-ins' types.
+    @ObjCMethod("_types") func privateTypes() -> NSObject {
+        if let typeEntries { return typeEntries }
+        let entries = NSBundle.main().infoObject(forKey: "CFBundleDocumentTypes")?.as(NSArray.self)?.elements ?? []
+        let made = NSMutableArray.of(entries.compactMap { entry in
+            Send.object(entry.objcObject, "mutableCopy").map { NSObject(objcObject: $0, ownership: .adopt) }
+        })
+        typeEntries = made
+        return made
+    }
     @ObjCMethod("documentClassNames") func documentClassNames() -> NSObject { NSMutableArray.of(Documents.declared.map { $0.className.objCObject }) }
     @ObjCMethod("displayNameForType:") func displayName(forType type: String?) -> String? { type }
     @ObjCMethod("documentClassForType:") func documentClass(forType type: String?) -> ObjCClass? {
