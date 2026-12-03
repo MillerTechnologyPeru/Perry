@@ -424,6 +424,15 @@ open class NSDocument: NSObject {
         unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(delegate.objcObject, selector.pointer, objcObject, true, contextInfo)
     }
 
+    /// Whether closing a window controller's window may go ahead, answered
+    /// as -canCloseDocumentWithDelegate:… answers (document:shouldClose:
+    /// contextInfo:).
+    @ObjCMethod("shouldCloseWindowController:delegate:shouldCloseSelector:contextInfo:")
+    func shouldClose(windowController: NSObject?, delegate: NSObject?, shouldCloseSelector: ObjCSelector?,
+                     contextInfo: UnsafeMutableRawPointer?) {
+        canClose(delegate: delegate, shouldCloseSelector: shouldCloseSelector, contextInfo: contextInfo)
+    }
+
     @ObjCMethod("close") func close() {
         guard !closed else { return }
         closed = true
