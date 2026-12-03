@@ -11,7 +11,7 @@
 #
 # Usage: Scripts/check-runtime-provenance.sh [--report] <runtime directory> [platform:version...]
 #   default targets: ios:18.0 macos:15.0 maccatalyst:18.0
-#   --report: list them and exit 0 (CI, until none is left)
+#   --report: list mismatches and exit 0 for inspection
 # Exits 1 when it lists any.
 set -eu
 report=0
