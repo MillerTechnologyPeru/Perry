@@ -123,6 +123,17 @@ nonisolated public struct CommandMenu<Content>: Commands where Content: View {
         self.content = content()
     }
 
+    /// Creates a command menu named by a localized string key.
+    nonisolated public init(_ nameKey: LocalizedStringKey, @ViewBuilder content: () -> Content) {
+        self.init(Text(nameKey), content: content)
+    }
+
+    /// Creates a command menu named by a string, not localized.
+    @_disfavoredOverload
+    nonisolated public init<S>(_ name: S, @ViewBuilder content: () -> Content) where S: StringProtocol {
+        self.init(Text(name), content: content)
+    }
+
     nonisolated public var body: some Commands {
         EmptyCommands()
     }
