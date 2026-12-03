@@ -169,8 +169,17 @@ enum CG {
     static func release(_ object: Ref) { ObjCRuntime.release(object) }
 
     /// The pixel format layers draw in, UIKit's: premultiplied alpha first in 32-bit
-    /// little-endian words (BGRA in memory), or no alpha when opaque.
-    static func bitmapInfo(opaque: Bool) -> UInt32 { (opaque ? 6 : 2) | 0x2000 }
+    /// words of the machine's byte order (BGRA in memory on a little-endian
+    /// machine), or no alpha when opaque. That is Cairo's own, which
+    /// CoreGraphics draws into directly; any other is converted pixel by
+    /// pixel at every drawing operation.
+    static func bitmapInfo(opaque: Bool) -> UInt32 { (opaque ? 6 : 2) | byteOrder32Host }
+
+    #if _endian(little)
+    static let byteOrder32Host: UInt32 = 0x2000
+    #else
+    static let byteOrder32Host: UInt32 = 0x4000
+    #endif
 
     /// A bitmap context for `size` points at `scale` pixels per point, in
     /// the layers' coordinates: the origin at the top left, y downwards.
