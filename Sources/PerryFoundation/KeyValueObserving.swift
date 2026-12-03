@@ -26,6 +26,16 @@ final class Observance {
     var owner: (object: id, observance: Observance)?
     /// The link on the next object along the key path.
     var link: (target: id, observance: Observance)?
+    /// Registered for a Cocoa binding: the reads observing it takes, such as
+    /// of the rest of its path on a new object, tolerate missing keys too.
+    private let forBinding = KeyValueCoding.bindingAccesses > 0
+
+    func reading<T>(_ body: () -> T) -> T {
+        guard forBinding else { return body() }
+        KeyValueCoding.bindingAccesses += 1
+        defer { KeyValueCoding.bindingAccesses -= 1 }
+        return body()
+    }
 
     var first: String { keyPath.split(separator: ".", maxSplits: 1).first.map(String.init) ?? keyPath }
     var rest: String? {
@@ -243,12 +253,14 @@ enum KeyValueObserving {
 
     /// Observes the rest of a key path on the object the first key leads to.
     static func hook(_ observance: Observance, _ object: id) {
-        guard let rest = observance.rest,
-              let target = ObjC.send(object, ObjC.selector("valueForKey:"), Strings.autoreleased(observance.first)) else { return }
-        let link = Observance(observer: nil, keyPath: rest, options: observance.options & ~optionInitial, context: nil)
-        link.owner = (object, observance)
-        observance.link = (target, link)
-        add(link, to: target)
+        guard let rest = observance.rest else { return }
+        observance.reading {
+            guard let target = ObjC.send(object, ObjC.selector("valueForKey:"), Strings.autoreleased(observance.first)) else { return }
+            let link = Observance(observer: nil, keyPath: rest, options: observance.options & ~optionInitial, context: nil)
+            link.owner = (object, observance)
+            observance.link = (target, link)
+            add(link, to: target)
+        }
     }
 
     static func unhook(_ observance: Observance) {
@@ -292,8 +304,8 @@ enum KeyValueObserving {
         for observance in affected {
             var old: id?
             if observance.options & optionOld != 0 {
-                if kind == setting || observance.keyPath != key { old = value(object, observance.keyPath) }
-                else if kind != insertion { old = elements(object, key, indexes) }
+                if kind == setting || observance.keyPath != key { old = observance.reading { value(object, observance.keyPath) } }
+                else if kind != insertion { old = observance.reading { elements(object, key, indexes) } }
             }
             if observance.options & optionPrior != 0 {
                 deliver(observance, object, change(kind: kind, new: nil, old: old, indexes: indexes, prior: true))
@@ -323,8 +335,8 @@ enum KeyValueObserving {
             if observance.first == key { hook(observance, object) }
             var new: id?
             if observance.options & optionNew != 0 {
-                if change.kind == setting || observance.keyPath != key { new = value(object, observance.keyPath) }
-                else if change.kind != removal { new = elements(object, key, change.indexes) }
+                if change.kind == setting || observance.keyPath != key { new = observance.reading { value(object, observance.keyPath) } }
+                else if change.kind != removal { new = observance.reading { elements(object, key, change.indexes) } }
             }
             let indexes = observance.keyPath == key ? change.indexes : nil
             deliver(observance, object, Self.change(kind: change.kind, new: new, old: old, indexes: indexes, prior: false))
