@@ -5,7 +5,8 @@ import PerryObjCInterop
 // stack, and the actions they register in turn on the redo stack.
 // Actions are a target and selector with an object, a block, or a message
 // sent to the manager after -prepareWithInvocationTarget:, which forwarding
-// hands it as an NSInvocation (arm64 and x86_64, where Foundation forwards).
+// hands it as an NSInvocation (arm64, x86_64 and ppc, where Foundation
+// forwards).
 
 /// One action: a message to send, an invocation to invoke, or a block to
 /// call with the target.
