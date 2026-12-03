@@ -1,5 +1,5 @@
-// What armv6 and armv7 programs take from the compiler's runtime
-// (libgcc_s) and, built with GCC, from libstdc++.
+// What armv6 and armv7 programs, and i386 and ppc ones, take from the
+// compiler's runtime (libgcc_s) and, built with GCC, from libstdc++.
 //
 // armv6 has no integer division, and code built for it calls libgcc's
 // routines for that and, compiled as Thumb (which cannot use VFP on armv6),
@@ -302,4 +302,41 @@ int perry_i386_popcountsi2(unsigned a) I386_LIBGCC(__popcountsi2);
 int perry_i386_popcountsi2(unsigned a) { return __builtin_popcount(a); }
 int perry_i386_paritysi2(unsigned a) I386_LIBGCC(__paritysi2);
 int perry_i386_paritysi2(unsigned a) { return __builtin_parity(a); }
+#endif
+
+#if defined(__powerpc__) && !defined(__powerpc64__)
+// Darwin's names for libgcc's 64-bit arithmetic, which GCC's ppc code calls:
+// 64-bit integers in r3:r4 and r5:r6 and a double in f1 on both systems.
+#define PPC_LIBGCC(name) __asm__("_" #name) __attribute__((visibility("default"), used))
+
+long long perry_ppc_divdi3(long long a, long long b) PPC_LIBGCC(__divdi3);
+long long perry_ppc_divdi3(long long a, long long b) { return a / b; }
+long long perry_ppc_moddi3(long long a, long long b) PPC_LIBGCC(__moddi3);
+long long perry_ppc_moddi3(long long a, long long b) { return a % b; }
+unsigned long long perry_ppc_udivdi3(unsigned long long a, unsigned long long b) PPC_LIBGCC(__udivdi3);
+unsigned long long perry_ppc_udivdi3(unsigned long long a, unsigned long long b) { return a / b; }
+unsigned long long perry_ppc_umoddi3(unsigned long long a, unsigned long long b) PPC_LIBGCC(__umoddi3);
+unsigned long long perry_ppc_umoddi3(unsigned long long a, unsigned long long b) { return a % b; }
+// 0, 1 or 2 as a is less than, equal to or greater than b.
+int perry_ppc_cmpdi2(long long a, long long b) PPC_LIBGCC(__cmpdi2);
+int perry_ppc_cmpdi2(long long a, long long b) { return a < b ? 0 : a > b ? 2 : 1; }
+int perry_ppc_ucmpdi2(unsigned long long a, unsigned long long b) PPC_LIBGCC(__ucmpdi2);
+int perry_ppc_ucmpdi2(unsigned long long a, unsigned long long b) { return a < b ? 0 : a > b ? 2 : 1; }
+
+long long perry_ppc_fixdfdi(double a) PPC_LIBGCC(__fixdfdi);
+long long perry_ppc_fixdfdi(double a) { return (long long)a; }
+long long perry_ppc_fixsfdi(float a) PPC_LIBGCC(__fixsfdi);
+long long perry_ppc_fixsfdi(float a) { return (long long)a; }
+unsigned long long perry_ppc_fixunsdfdi(double a) PPC_LIBGCC(__fixunsdfdi);
+unsigned long long perry_ppc_fixunsdfdi(double a) { return (unsigned long long)a; }
+unsigned long long perry_ppc_fixunssfdi(float a) PPC_LIBGCC(__fixunssfdi);
+unsigned long long perry_ppc_fixunssfdi(float a) { return (unsigned long long)a; }
+double perry_ppc_floatdidf(long long a) PPC_LIBGCC(__floatdidf);
+double perry_ppc_floatdidf(long long a) { return (double)a; }
+float perry_ppc_floatdisf(long long a) PPC_LIBGCC(__floatdisf);
+float perry_ppc_floatdisf(long long a) { return (float)a; }
+double perry_ppc_floatundidf(unsigned long long a) PPC_LIBGCC(__floatundidf);
+double perry_ppc_floatundidf(unsigned long long a) { return (double)a; }
+float perry_ppc_floatundisf(unsigned long long a) PPC_LIBGCC(__floatundisf);
+float perry_ppc_floatundisf(unsigned long long a) { return (float)a; }
 #endif
