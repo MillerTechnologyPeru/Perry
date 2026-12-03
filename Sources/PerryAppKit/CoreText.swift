@@ -69,7 +69,7 @@ enum CoreText {
                      in context: UnsafeMutableRawPointer) {
         guard count > 0, let face = face(font), let setContextFont, let setContextFontSize, let showGlyphsAtPositions else { return }
         setContextFont(context, face)
-        setContextFontSize(context, font.size)
+        setContextFontSize(context, font.drawingSize)
         var shown: [UInt16] = [], points: [CGPoint] = []
         shown.reserveCapacity(count)
         points.reserveCapacity(count)
@@ -114,7 +114,7 @@ enum CoreText {
     /// Points per font unit at the font's size.
     static func scale(_ font: NSFont, _ face: UnsafeMutableRawPointer) -> CGFloat {
         let units = CGFloat(unitsPerEm?(face) ?? 1000)
-        return font.size / (units > 0 ? units : 1000)
+        return font.drawingSize / (units > 0 ? units : 1000)
     }
 
     /// A face's metric in points, or nil without the face.
@@ -444,7 +444,7 @@ public func CTLineDraw(_ line: UnsafeMutableRawPointer?, _ context: UnsafeMutabl
         } else if let color = run.color {
             CG.setFill(context, color)
         }
-        run.font.drawingName.withCString { CG.selectFont(context, $0, run.font.size, 1) }
+        run.font.drawingName.withCString { CG.selectFont(context, $0, run.font.drawingSize, 1) }
         CG.setTextDrawingMode(context, 0)
         CG.setTextPosition(context, position.x, position.y)
         var utf8 = Array(run.text.utf8)
