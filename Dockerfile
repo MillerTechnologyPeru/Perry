@@ -163,9 +163,14 @@ RUN curl -fsSLo /tmp/cmark.tar.gz https://github.com/swiftlang/swift-cmark/archi
 # WPE WebKit, WebKit's port for embedding, which WKWebView and UIWebView
 # load at run time: its web and network processes, and WPEBackend-fdo,
 # which hands each frame the web process draws to the view in shared
-# memory.
-RUN apt-get update \
+# memory. On x86_64 also i386's, with its loader and helper processes, for
+# the web views of 32-bit apps under perry32.
+RUN if [ "$(dpkg --print-architecture)" = amd64 ]; then dpkg --add-architecture i386; fi \
+ && apt-get update \
  && apt-get install -y --no-install-recommends libwpewebkit-2.0-1 libwpebackend-fdo-1.0-1 libwayland-server0 \
+ && if [ "$(dpkg --print-architecture)" = amd64 ]; then \
+        apt-get install -y --no-install-recommends libwpewebkit-2.0-1:i386 libwpebackend-fdo-1.0-1:i386 libwayland-server0:i386; \
+    fi \
  && rm -rf /var/lib/apt/lists/*
 
 # Vulkan's loader and Mesa's Vulkan drivers (lavapipe on the CPU when a
