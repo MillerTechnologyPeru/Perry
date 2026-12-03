@@ -872,6 +872,34 @@ char *darwin_dirname_r(const char *path, char *buffer) {
     return buffer;
 }
 
+// basename_r: the last name of a path, as basename gives it, into the
+// caller's buffer of Darwin's PATH_MAX (1024) bytes (Swift Testing names its
+// source files with it). "." for an empty path, "/" for the root's.
+// ENAMETOOLONG for a result too long for the buffer.
+char *darwin_basename_r(const char *path, char *buffer) DARWIN_SYMBOL(basename_r);
+char *darwin_basename_r(const char *path, char *buffer) {
+    const char *result = ".";
+    size_t length = 1;
+    if (path && *path) {
+        const char *end = path + strlen(path) - 1;
+        // Past slashes at the end; the root keeps one.
+        while (end > path && *end == '/')
+            end--;
+        const char *start = end;
+        while (start > path && start[-1] != '/')
+            start--;
+        result = start;
+        length = (size_t)(end - start) + 1;
+    }
+    if (length >= 1024) {
+        errno = ENAMETOOLONG;
+        return NULL;
+    }
+    memcpy(buffer, result, length);
+    buffer[length] = '\0';
+    return buffer;
+}
+
 // The XSI form, returning an error number.
 int darwin_strerror_r(int error, char *buffer, size_t length) DARWIN_SYMBOL(strerror_r);
 int darwin_strerror_r(int error, char *buffer, size_t length) {
@@ -1645,6 +1673,26 @@ void darwin_backtrace_image_offsets(void *const *array, struct darwin_image_offs
     if (size > 0)
         memset(offsets, 0, (size_t)size * sizeof(*offsets));
 }
+
+// The return addresses of the calling thread, and of the async task it
+// runs if any (Swift Testing's backtraces of issues): the thread's, as
+// glibc's backtrace walks no task. No task ID is reported.
+int backtrace(void **array, int size);
+size_t darwin_backtrace_async(void **array, size_t length, uint32_t *task_id) DARWIN_SYMBOL(backtrace_async);
+size_t darwin_backtrace_async(void **array, size_t length, uint32_t *task_id) {
+    if (task_id)
+        *task_id = 0;
+    int count = backtrace(array, length > INT32_MAX ? INT32_MAX : (int)length);
+    return count > 0 ? (size_t)count : 0;
+}
+
+// Signal names by Darwin's numbers, without the SIG prefix, as BSD's
+// sys_signame has them (Swift Testing names a test's exit signal with it).
+const char *const darwin_sys_signame[32] DARWIN_SYMBOL(sys_signame) = {
+    "Signal 0", "hup", "int", "quit", "ill", "trap", "abrt", "emt", "fpe", "kill", "bus", "segv", "sys", "pipe",
+    "alrm", "term", "urg", "stop", "tstp", "cont", "chld", "ttin", "ttou", "io", "xcpu", "xfsz", "vtalrm",
+    "prof", "winch", "info", "usr1", "usr2",
+};
 
 // dyld's thread-local variable bootstrap, which descriptors are bound to
 // until the loader points them at its own (PerryLoaderCore's tlv.c).
