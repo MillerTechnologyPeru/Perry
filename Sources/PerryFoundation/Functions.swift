@@ -45,6 +45,16 @@ public func NSSelectorFromString(_ string: UnsafeMutableRawPointer?) -> UnsafeRa
     Strings.value(of: string).map { ObjCRuntime.selector($0) }
 }
 
+/// Foundation's private start of an exception's reason about a method,
+/// "*** -[NSArray objectAtIndex:]", which Xcode 2.5 formats its own with.
+@c(__NSMethodExceptionProem)
+public func NSMethodExceptionProem(_ object: UnsafeMutableRawPointer?, _ selector: UnsafeRawPointer?) -> UnsafeMutableRawPointer? {
+    let method = selector.map { String(cString: $0.assumingMemoryBound(to: CChar.self)) } ?? "(null)"
+    let isClass = object.map { ObjC.classIsMetaClass?(ObjC.objectGetClass?($0)) ?? false } ?? false
+    let name = object.map { ObjC.className($0) } ?? "(null)"
+    return Strings.autoreleased("*** \(isClass ? "+" : "-")[\(name) \(method)]")
+}
+
 @c(_NSStringFromClass)
 public func NSStringFromClass(_ cls: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
     guard let cls else { return nil }
