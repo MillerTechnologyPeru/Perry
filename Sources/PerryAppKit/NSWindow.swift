@@ -1010,8 +1010,19 @@ open class NSWindow: NSResponder {
             // OpenGL ES 2 unless SDL_RENDER_DRIVER names another (opengl,
             // software), as SDL's own default does.
             let driverName = getenv("SDL_RENDER_DRIVER").map { String(cString: $0) } ?? "opengles2"
-            let made = try GLCurrent.preserving {
-                try SDLRenderer(window: window, driver: SDLRenderer.Driver(name: driverName) ?? .default)
+            let made: SDLRenderer
+            do {
+                made = try GLCurrent.preserving {
+                    try SDLRenderer(window: window, driver: SDLRenderer.Driver(name: driverName) ?? .default)
+                }
+            } catch {
+                // A window without a renderer draws nothing, not even its
+                // background: SDL picks from the drivers it has instead, as
+                // on a system with OpenGL but no OpenGL ES library.
+                appKitWarning("SDL could not make its \(driverName) renderer (\(error)); trying SDL's default")
+                SDL_GL_ResetAttributes()
+                made = try GLCurrent.preserving { try SDLRenderer(window: window, driver: .default) }
+                appKitWarning("window \(windowNumber) draws with SDL's \(made.name) renderer in place of \(driverName)")
             }
             renderer = made
             Trace.log("window \(windowNumber) shown with SDL's \(made.name) renderer")
