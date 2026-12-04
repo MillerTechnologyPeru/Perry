@@ -86,6 +86,10 @@ open class NSMenu: NSObject {
     @ObjCMethod("indexOfItem:") func index(of item: NSMenuItem?) -> Int { items.firstIndex { $0 === item } ?? -1 }
     @ObjCMethod("indexOfItemWithTitle:") func indexOfItem(withTitle title: String?) -> Int { items.firstIndex { $0.title == title } ?? -1 }
     @ObjCMethod("indexOfItemWithTag:") func indexOfItem(withTag tag: Int) -> Int { items.firstIndex { $0.tag == tag } ?? -1 }
+    @ObjCMethod("indexOfItemWithTarget:andAction:")
+    func indexOfItem(withTarget target: UnsafeMutableRawPointer?, andAction action: ObjCSelector?) -> Int {
+        items.firstIndex { $0.target == target && (action == nil || $0.action == action) } ?? -1
+    }
 
     @ObjCMethod("addItem:") func addItem(_ item: NSMenuItem) { insertItem(item, at: items.count) }
 
@@ -187,6 +191,8 @@ open class NSMenu: NSObject {
     @ObjCMethod("minimumWidth") func menuMinimumWidth() -> CGFloat { minimumWidth }
     @ObjCClassMethod("setMenuBarVisible:") static func setMenuBarVisible(_ visible: Bool) {}
     @ObjCClassMethod("menuBarVisible") static func menuBarVisible() -> Bool { false }
+    /// The zone menus were allocated from: there are no zones here.
+    @ObjCClassMethod("menuZone") static func menuZone() -> UnsafeMutableRawPointer? { nil }
 }
 
 @ObjCClass("NSMenuItem")
