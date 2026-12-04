@@ -133,18 +133,28 @@ open class NSBox: NSView {
     /// each direction its mask doesn't already have the box resize it in.
     /// (Only by the change, so a size set again moves nothing.) Calculator's
     /// display box shrinks to one line around a content view with no mask.
+    /// A flexible margin doesn't move it: NetNewsWire 3's condition box
+    /// grows around a content view whose bottom margin is flexible.
     @ObjCMethod("setFrameSize:")
     override func setFrameSize(_ size: CGSize) {
         let old = frame.size
+        let before = contentView.flatMap { $0.superview === self ? $0.frame : nil }
         super.setFrameSize(size)
-        guard let contentView, contentView.superview === self else { return }
+        guard let contentView, let before else { return }
         let mask = autoresizesSubviews ? contentView.autoresizingMask : 0
         let change = CGSize(width: mask & 2 != 0 ? 0 : size.width - old.width,
                             height: mask & 16 != 0 ? 0 : size.height - old.height)
         guard change.width != 0 || change.height != 0 else { return }
-        let content = contentView.frame
-        Send.void(contentView.objcObject, "setFrameSize:",
-                  size: CGSize(width: max(0, content.width + change.width), height: max(0, content.height + change.height)))
+        var content = contentView.frame
+        if change.width != 0 {
+            content.origin.x = before.origin.x
+            content.size.width = max(0, before.width + change.width)
+        }
+        if change.height != 0 {
+            content.origin.y = before.origin.y
+            content.size.height = max(0, before.height + change.height)
+        }
+        Send.void(contentView.objcObject, "setFrame:", rect: content)
     }
 
     @ObjCMethod("drawRect:")
