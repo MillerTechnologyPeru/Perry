@@ -172,9 +172,11 @@ enum Signing {
                 bytes += buffer[0..<count]
             }
             let text = String(decoding: bytes, as: UTF8.self)
-            guard let key = text.range(of: "<key>TeamIdentifier</key>"),
-                  let open = text.range(of: "<string>", range: key.upperBound..<text.endIndex),
-                  let close = text.range(of: "</string>", range: open.upperBound..<text.endIndex) else { continue }
+            // The standard library's search: String.range(of:) is Foundation's, beyond
+            // FoundationEssentials.
+            guard let key = text.firstRange(of: "<key>TeamIdentifier</key>"),
+                  let open = text[key.upperBound...].firstRange(of: "<string>"),
+                  let close = text[open.upperBound...].firstRange(of: "</string>") else { continue }
             return String(text[open.upperBound..<close.lowerBound])
         }
         return nil
