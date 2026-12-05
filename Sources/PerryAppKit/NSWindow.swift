@@ -999,7 +999,18 @@ open class NSWindow: NSResponder {
             updateBackingScale()
             return
         }
-        do {
+        // Honor an explicit SDL driver preference before the usual fallback order.
+        let preferredDrivers = getenv("SDL_RENDER_DRIVER").map {
+            String(cString: $0).lowercased().split(separator: ",").map(String.init)
+        } ?? []
+        let driverNames = preferredDrivers + ["opengles2", "opengl", "software"].filter {
+            !preferredDrivers.contains($0)
+        }
+        for driverName in driverNames {
+            guard let driver = SDLRenderer.Driver(name: driverName) else {
+                appKitWarning("SDL renderer \(driverName) is unavailable")
+                continue
+            }
             // SDL's OpenGL attributes are everyone's, and a program's last
             // pixel format stays in them: a renderer made after a format
             // with one buffer (MacSoft's Halo asks for one to find out what
@@ -1007,27 +1018,19 @@ open class NSWindow: NSResponder {
             // presents is seen. Its own come from SDL's defaults.
             // (The attributes' lock is held here already.)
             SDL_GL_ResetAttributes()
-            // OpenGL ES 2 unless SDL_RENDER_DRIVER names another (opengl,
-            // software), as SDL's own default does.
-            let driverName = getenv("SDL_RENDER_DRIVER").map { String(cString: $0) } ?? "opengles2"
-            let made: SDLRenderer
             do {
-                made = try GLCurrent.preserving {
-                    try SDLRenderer(window: window, driver: SDLRenderer.Driver(name: driverName) ?? .default)
+                let made = try GLCurrent.preserving {
+                    try SDLRenderer(window: window, driver: driver)
                 }
+                renderer = made
+                if driverName != driverNames.first {
+                    appKitWarning("window \(windowNumber) draws with SDL's \(made.name) renderer after a fallback")
+                }
+                Trace.log("window \(windowNumber) shown with SDL's \(made.name) renderer")
+                break
             } catch {
-                // A window without a renderer draws nothing, not even its
-                // background: SDL picks from the drivers it has instead, as
-                // on a system with OpenGL but no OpenGL ES library.
-                appKitWarning("SDL could not make its \(driverName) renderer (\(error)); trying SDL's default")
-                SDL_GL_ResetAttributes()
-                made = try GLCurrent.preserving { try SDLRenderer(window: window, driver: .default) }
-                appKitWarning("window \(windowNumber) draws with SDL's \(made.name) renderer in place of \(driverName)")
+                appKitWarning("SDL could not make its \(driverName) renderer: \(error)")
             }
-            renderer = made
-            Trace.log("window \(windowNumber) shown with SDL's \(made.name) renderer")
-        } catch {
-            appKitWarning("SDL could not make a renderer: \(error)")
         }
         updateBackingScale()
         Windows.layersChanged()
