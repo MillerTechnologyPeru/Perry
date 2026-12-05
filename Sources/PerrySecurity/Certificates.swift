@@ -612,7 +612,7 @@ enum SystemAnchors {
             else if line.hasPrefix("-----END CERTIFICATE-----") {
                 if let text = body, let der = Data(base64Encoded: text) { result.append(der) }
                 body = nil
-            } else if body != nil { body! += line.trimmingCharacters(in: .whitespaces) }
+            } else if body != nil { body! += line.filter { !$0.isWhitespace } }
         }
         return result
     }
