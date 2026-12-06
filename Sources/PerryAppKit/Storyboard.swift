@@ -415,12 +415,15 @@ extension NSWindowController {
         loadingWindow = true
         defer { loadingWindow = false }
         Send.void(objcObject, "windowWillLoad")
-        if let document { Send.void(document.objcObject, "windowControllerWillLoadNib:", objcObject) }
+        // The document owns the nib loaded by NSDocument's default controller.
+        // A controller loading its own nib can forward these callbacks itself.
+        let nibDocument = document.flatMap { $0.objcObject == windowNibOwner ? $0 : nil }
+        if let nibDocument { Send.void(nibDocument.objcObject, "windowControllerWillLoadNib:", objcObject) }
         Send.void(objcObject, "loadWindow")
         windowNibLoaded = true
         if let window { window.windowControllerObject = objcObject }
         Send.void(objcObject, "windowDidLoad")
-        if let document { Send.void(document.objcObject, "windowControllerDidLoadNib:", objcObject) }
+        if let nibDocument { Send.void(nibDocument.objcObject, "windowControllerDidLoadNib:", objcObject) }
         if window == nil { appKitWarning("NSWindowController: nib \(name) has no window outlet") }
     }
 
