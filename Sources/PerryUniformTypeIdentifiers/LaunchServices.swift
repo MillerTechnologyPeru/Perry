@@ -107,13 +107,12 @@ public func LSOpenURLsWithRole(_ urls: UnsafeMutableRawPointer?, _ roles: UInt32
 }
 
 /// An item's path, its name's extension and whether it's a folder.
-private func itemFacts(_ url: UnsafeMutableRawPointer) -> (path: String, leaf: String, pathExtension: String, stat: stat?)? {
-    guard let path = DisplayNameURL(url).path() else { return nil }
+private func itemFacts(_ path: String) -> (leaf: String, pathExtension: String, stat: stat?) {
     let leaf = String(path.split(separator: "/").last ?? "/")
     let dot = leaf.lastIndex(of: ".").flatMap { $0 == leaf.startIndex ? nil : $0 }
     let pathExtension = dot.map { String(leaf[leaf.index(after: $0)...]) } ?? ""
     var info = stat()
-    return (path, leaf, pathExtension, lstat(path, &info) == 0 ? info : nil)
+    return (leaf, pathExtension, lstat(path, &info) == 0 ? info : nil)
 }
 
 /// OSStatus LSCopyItemInfoForURL(CFURLRef, LSRequestedInfo, LSItemInfoRecord *):
@@ -122,8 +121,28 @@ private func itemFacts(_ url: UnsafeMutableRawPointer) -> (path: String, leaf: S
 @c(_LSCopyItemInfoForURL)
 public func LSCopyItemInfoForURL(_ url: UnsafeMutableRawPointer?, _ requested: UInt32, _ record: UnsafeMutableRawPointer?) -> Int32 {
     guard let url, let record else { return -50 }
-    for offset in stride(from: 0, to: 20, by: 4) { record.storeBytes(of: UInt32(0), toByteOffset: offset, as: UInt32.self) }
-    guard let facts = itemFacts(url), let info = facts.stat else { return -43 }   // fnfErr
+    return copyItemInfo(at: DisplayNameURL(url).path(), requested: requested, into: record)
+}
+
+#if !arch(arm)
+@c(_LSCopyItemInfoForRef)
+public func LSCopyItemInfoForRef(_ ref: UnsafeRawPointer?, _ requested: UInt32, _ record: UnsafeMutableRawPointer?) -> Int32 {
+    guard let path = FileRefs.path(of: ref), let record else { return -50 }
+    return copyItemInfo(at: path, requested: requested, into: record)
+}
+#endif
+
+private func copyItemInfo(at path: String?, requested: UInt32, into record: UnsafeMutableRawPointer) -> Int32 {
+    #if arch(i386) || arch(powerpc)
+    // The 32-bit Mac record also has an icon name pointer and a kind ID.
+    let recordSize = 24
+    #else
+    let recordSize = 20
+    #endif
+    record.initializeMemory(as: UInt8.self, repeating: 0, count: recordSize)
+    guard let path else { return -43 }
+    let facts = itemFacts(path)
+    guard let info = facts.stat else { return -43 }   // fnfErr
     let mode = info.st_mode & 0o170000
     var flags: UInt32 = 0
     if requested & 0x7D != 0 {   // any of the flags
@@ -139,7 +158,7 @@ public func LSCopyItemInfoForURL(_ url: UnsafeMutableRawPointer?, _ requested: U
         }
         if mode == 0o120000 { flags |= 0x20 }   // kLSItemInfoIsSymlink
         if facts.leaf.hasPrefix(".") { flags |= 0x40 }   // kLSItemInfoIsInvisible
-        if facts.path == "/" { flags |= 0x1000 }   // kLSItemInfoIsVolume
+        if path == "/" { flags |= 0x1000 }   // kLSItemInfoIsVolume
     }
     record.storeBytes(of: flags, as: UInt32.self)
     if requested & 0x1 != 0, !facts.pathExtension.isEmpty {   // kLSRequestExtension
