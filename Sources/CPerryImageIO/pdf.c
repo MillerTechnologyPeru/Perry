@@ -65,6 +65,10 @@ static int load_poppler(void) {
 }
 
 int perry_pdf_decode(const uint8_t *data, size_t size, perry_decoded *out) {
+    return perry_pdf_decode_page(data, size, 0, out);
+}
+
+int perry_pdf_decode_page(const uint8_t *data, size_t size, int page_index, perry_decoded *out) {
     memset(out, 0, sizeof(*out));
     if (size > 0x7fffffff || !load_poppler()) return 0;
     // Poppler reads the bytes in place; they outlive the document.
@@ -74,7 +78,7 @@ int perry_pdf_decode(const uint8_t *data, size_t size, perry_decoded *out) {
         if (error) poppler.error_free(error);
         return 0;
     }
-    void *page = poppler.document_get_page(document, 0);
+    void *page = poppler.document_get_page(document, page_index);
     if (!page) {
         poppler.object_unref(document);
         return 0;
