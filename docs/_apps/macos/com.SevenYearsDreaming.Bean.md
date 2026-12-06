@@ -98,6 +98,19 @@ reports:
     screenshots:
       - url: https://github.com/user-attachments/assets/863363bd-2407-42b0-b93b-f4db6a2138bf
         caption: Two lines typed on the page, with 22 words and 111 characters counted
+  - pr: 552
+    date: 2026-12-06
+    perry: "1cc6fe05"
+    platform: macos
+    cpu: i386
+    app_version: "2.4.5"
+    hardware: Dell OptiPlex 7020
+    os: Debian 13
+    resolution: "1280x900"
+    graphics: OpenGL ES 2
+    level: 3
+    source: body
+    notes: Launches without the continue overrides, opens an untitled document, and updates the word and character counts as text is entered. The document still opens partway down the page.
 ---
 
 A small i386 Cocoa word processor, nib-based on AppKit with some Carbon.
@@ -139,3 +152,10 @@ gives back the very identifier object Bean compares by pointer. With
 "Horizontal scroll bar" checked, new documents keep their horizontal
 scroller and scroll sideways when zoomed. Bean's preferences are kept in
 `~/.perry/Containers/com.SevenYearsDreaming.Bean/`.
+
+The latest i386 test used `perry32` with a fresh container in an offline
+Xvfb session. After scrolling to the top, the page showed **Bean in Perry**
+and the status bar reported three words and 13 characters. The PowerPC
+slice of the same bundle awaits a separate test on the offline iBook.
+
+[Untitled document with typed text and live counts](https://raw.githubusercontent.com/MillerTechnologyPeru/Perry/443c91f0099fc892cf643135e78db4feb1b866eb/Screenshots/bean-i386/untitled-document.png)
