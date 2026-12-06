@@ -1046,7 +1046,10 @@ open class NSTextView: NSText {
     var selectedRange = NSRange(location: 0, length: 0)
     var insertionPointColor: NSColor?
     var allowsUndo = false
+    var allowsDocumentBackgroundColorChange = false
+    var importsGraphics = false
     var usesFindBar = false
+    var usesFindPanel = false
     /// Where a selection being extended started.
     var selectionAnchor = 0
     var typingAttributesObject: NSObject?
@@ -1447,11 +1450,18 @@ open class NSTextView: NSText {
     @ObjCMethod("isSelectable") func isSelectable() -> Bool { selectable }
     @ObjCMethod("setSelectable:") func setSelectable(_ value: Bool) { selectable = value }
     @ObjCMethod("isRichText") func isRichText() -> Bool { richText }
-    @ObjCMethod("setRichText:") func setRichText(_ value: Bool) { richText = value }
+    @ObjCMethod("setRichText:") func setRichText(_ value: Bool) {
+        richText = value
+        if !value { importsGraphics = false }
+    }
     @ObjCMethod("drawsBackground") func textDrawsBackground() -> Bool { drawsBackground }
     @ObjCMethod("setDrawsBackground:") func setDrawsBackground(_ value: Bool) { drawsBackground = value; setNeedsDisplay(true) }
     @ObjCMethod("backgroundColor") func textBackgroundColor() -> NSColor { backgroundColor }
     @ObjCMethod("setBackgroundColor:") func setBackgroundColor(_ value: NSColor?) { backgroundColor = value ?? backgroundColor; setNeedsDisplay(true) }
+    @ObjCMethod("allowsDocumentBackgroundColorChange")
+    func viewAllowsDocumentBackgroundColorChange() -> Bool { allowsDocumentBackgroundColorChange }
+    @ObjCMethod("setAllowsDocumentBackgroundColorChange:")
+    func setAllowsDocumentBackgroundColorChange(_ value: Bool) { allowsDocumentBackgroundColorChange = value }
     @ObjCMethod("textColor") func viewTextColor() -> NSColor? { textColor }
     @ObjCMethod("setTextColor:") func setTextColor(_ value: NSColor?) { textColor = value; setNeedsDisplay(true) }
     @ObjCMethod("font") func viewFont() -> NSFont? { font }
@@ -1480,10 +1490,22 @@ open class NSTextView: NSText {
     @ObjCMethod("allowsUndo") func viewAllowsUndo() -> Bool { allowsUndo }
     @ObjCMethod("setAllowsUndo:") func setAllowsUndo(_ value: Bool) { allowsUndo = value }
     @ObjCMethod("usesFindBar") func viewUsesFindBar() -> Bool { usesFindBar }
-    @ObjCMethod("setUsesFindBar:") func setUsesFindBar(_ value: Bool) { usesFindBar = value }
+    @ObjCMethod("setUsesFindBar:") func setUsesFindBar(_ value: Bool) {
+        usesFindBar = value
+        if value { usesFindPanel = false }
+    }
+    @ObjCMethod("usesFindPanel") func viewUsesFindPanel() -> Bool { usesFindPanel }
+    @ObjCMethod("setUsesFindPanel:") func setUsesFindPanel(_ value: Bool) {
+        usesFindPanel = value
+        if value { usesFindBar = false }
+    }
     @ObjCMethod("setUsesFontPanel:") func setUsesFontPanel(_ value: Bool) {}
     @ObjCMethod("setUsesRuler:") func setUsesRuler(_ value: Bool) {}
-    @ObjCMethod("setImportsGraphics:") func setImportsGraphics(_ value: Bool) {}
+    @ObjCMethod("importsGraphics") func viewImportsGraphics() -> Bool { importsGraphics }
+    @ObjCMethod("setImportsGraphics:") func setImportsGraphics(_ value: Bool) {
+        importsGraphics = value
+        if value { richText = true }
+    }
     @ObjCMethod("setAutomaticQuoteSubstitutionEnabled:") func setAutomaticQuoteSubstitutionEnabled(_ value: Bool) { switches["AutomaticQuoteSubstitution"] = value }
     @ObjCMethod("isAutomaticQuoteSubstitutionEnabled") func isAutomaticQuoteSubstitutionEnabled() -> Bool { switches["AutomaticQuoteSubstitution"] ?? false }
     @ObjCMethod("setAutomaticDashSubstitutionEnabled:") func setAutomaticDashSubstitutionEnabled(_ value: Bool) { switches["AutomaticDashSubstitution"] = value }
