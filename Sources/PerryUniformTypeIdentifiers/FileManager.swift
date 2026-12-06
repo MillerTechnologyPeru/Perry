@@ -66,12 +66,14 @@ enum FileRefs {
     /// tells no case apart: `path` itself if it is there, else the path
     /// whose components match its in any case, if there is one. A program
     /// written for HFS+ asks for "shaders/fx" where its folder is "Shaders".
-    static func inAnyCase(_ path: String) -> String? {
-        if exists(path) { return path }
+    static func inAnyCase(_ path: String, leafExists: (String) -> Bool = exists) -> String? {
+        if leafExists(path) { return path }
         var found = ""
-        for part in standardized(path).split(separator: "/") {
+        let parts = standardized(path).split(separator: "/")
+        for (index, part) in parts.enumerated() {
+            let itemExists = index == parts.count - 1 ? leafExists : exists
             let exact = found + "/" + part
-            if exists(exact) {
+            if itemExists(exact) {
                 found = exact
                 continue
             }
@@ -90,6 +92,7 @@ enum FileRefs {
             }
             guard let match else { return nil }
             found += "/" + match
+            guard itemExists(found) else { return nil }
         }
         return found.isEmpty ? "/" : found
     }
@@ -131,11 +134,22 @@ enum FileRefs {
 /// *isDirectory): fnfErr if nothing is there.
 @c(_FSPathMakeRef)
 public func FSPathMakeRef(_ path: UnsafePointer<CChar>?, _ ref: UnsafeMutableRawPointer?, _ isDirectory: UnsafeMutablePointer<UInt8>?) -> Int32 {
+    FSPathMakeRefWithOptions(path, 0, ref, isDirectory)
+}
+
+@c(_FSPathMakeRefWithOptions)
+public func FSPathMakeRefWithOptions(_ path: UnsafePointer<CChar>?, _ options: UInt32,
+                                     _ ref: UnsafeMutableRawPointer?, _ isDirectory: UnsafeMutablePointer<UInt8>?) -> Int32 {
     guard let path, let ref else { return Int32(paramErr) }
+    let doNotFollowLeafSymlink = options & 1 != 0
+    let fileStatus: (String, UnsafeMutablePointer<stat>) -> Int32 = doNotFollowLeafSymlink
+        ? { lstat($0, $1) } : { stat($0, $1) }
     let given = String(cString: path)
-    guard given.hasPrefix("/"), let string = FileRefs.inAnyCase(given) else { return Int32(fnfErr) }
+    var info = stat()
+    guard given.hasPrefix("/"), let string = FileRefs.inAnyCase(given, leafExists: { fileStatus($0, &info) == 0 }),
+          fileStatus(string, &info) == 0 else { return Int32(fnfErr) }
     FileRefs.store(string, in: ref)
-    isDirectory?.pointee = FileRefs.isDirectory(string) ? 1 : 0
+    isDirectory?.pointee = info.st_mode & S_IFMT == S_IFDIR ? 1 : 0
     return Int32(noErr)
 }
 
