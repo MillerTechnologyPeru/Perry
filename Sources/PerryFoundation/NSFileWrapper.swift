@@ -108,7 +108,18 @@ public class NSFileWrapper: NSObject {
 
     @ObjCMethod("initWithURL:options:error:")
     func initialize(url: UnsafeMutableRawPointer?, options: UInt, error: UnsafeMutablePointer<id?>?) -> Self? {
-        guard let url = URLs.url(url), let made = Self.read(path: FileManagers.path(url), url: url, error: error),
+        guard let url = URLs.url(url) else { return nil }
+        return initializeReading(url, error: error)
+    }
+
+    @ObjCMethod("initWithPath:")
+    func initialize(path: String?) -> Self? {
+        guard let path, !path.isEmpty else { return nil }
+        return initializeReading(URLs.fileURL(path, isDirectory: nil), error: nil)
+    }
+
+    private func initializeReading(_ url: URL, error: UnsafeMutablePointer<id?>?) -> Self? {
+        guard let made = Self.read(path: FileManagers.path(url), url: url, error: error),
               let source = Self.storage(of: made) else {
             return nil
         }
