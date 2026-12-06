@@ -52,11 +52,6 @@ reports:
     level: 2
     source: body
     notes: The registration and terminal setup dialogs render and can be dismissed. The process stays running. The editor needs AppKit tooltip and ATSUI text-layout APIs.
-    screenshots:
-      - url: https://raw.githubusercontent.com/MillerTechnologyPeru/Perry/e2c24e41c6c66328efa21c17bfcfdf1f8161330e/Screenshots/textmate-i386/registration.png
-        caption: Registration Request dialog
-      - url: https://raw.githubusercontent.com/MillerTechnologyPeru/Perry/e2c24e41c6c66328efa21c17bfcfdf1f8161330e/Screenshots/textmate-i386/terminal-setup.png
-        caption: Enhanced Terminal Usage dialog
 ---
 
 On x86_64 TextMate looks its home folder up with `getpwuid`, and retries
@@ -68,3 +63,5 @@ TextMate 1.5.10 ran with `perry32` in an offline Xvfb session using SDL's
 OpenGL ES 2 renderer. The test selected **Later** at registration and
 **Don't Create** at terminal setup. The same bundle also contains a PowerPC
 slice, which awaits testing on the offline iBook.
+
+[Registration Request dialog](https://raw.githubusercontent.com/MillerTechnologyPeru/Perry/e2c24e41c6c66328efa21c17bfcfdf1f8161330e/Screenshots/textmate-i386/registration.png) · [Enhanced Terminal Usage dialog](https://raw.githubusercontent.com/MillerTechnologyPeru/Perry/e2c24e41c6c66328efa21c17bfcfdf1f8161330e/Screenshots/textmate-i386/terminal-setup.png)
