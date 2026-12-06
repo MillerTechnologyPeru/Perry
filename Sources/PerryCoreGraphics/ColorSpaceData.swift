@@ -302,3 +302,11 @@ public func CGColorSpaceCreateWithPropertyList(_ propertyList: Ref?) -> Ref? {
     guard needed > 0, table.count >= needed else { return nil }
     return table.withUnsafeBufferPointer { CGColorSpaceCreateIndexed(base, Int(lastIndex), $0.baseAddress) }
 }
+
+/// Perry has no system ColorSync profile registry.
+@c(_CMGetDefaultProfileBySpace)
+public func CMGetDefaultProfileBySpace(_ space: UInt32, _ profile: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int16 {
+    guard let profile else { return -50 }
+    profile.pointee = nil
+    return -176 // cmProfileNotFound
+}
