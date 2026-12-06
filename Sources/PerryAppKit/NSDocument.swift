@@ -83,6 +83,7 @@ open class NSDocument: NSObject {
     var changeCount = 0
     var controllers: [NSWindowController] = []
     var undoManager: NSObject?
+    private var documentPrintInfo: NSObject?
     var draft = false
     var closed = false
 
@@ -172,8 +173,15 @@ open class NSDocument: NSObject {
     @ObjCMethod("setUndoManager:") func setUndoManager(_ manager: NSObject?) { undoManager = manager }
     @ObjCMethod("hasUndoManager") func hasUndoManager() -> Bool { true }
     @ObjCMethod("setHasUndoManager:") func setHasUndoManager(_ value: Bool) {}
-    @ObjCMethod("printInfo") func printInfo() -> NSObject? { nil }
-    @ObjCMethod("setPrintInfo:") func setPrintInfo(_ info: NSObject?) {}
+    @ObjCMethod("printInfo")
+    func printInfo() -> NSObject? {
+        if let documentPrintInfo { return documentPrintInfo }
+        let info = NSPrintInfo(dictionary: NSPrintInfo.sharedPrintInfo().dictionary())
+        documentPrintInfo = info
+        return info
+    }
+
+    @ObjCMethod("setPrintInfo:") func setPrintInfo(_ info: NSObject?) { documentPrintInfo = info }
 
     // MARK: Windows
 
