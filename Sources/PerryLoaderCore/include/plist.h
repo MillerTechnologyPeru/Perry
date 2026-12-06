@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// Property list reader for XML and binary (bplist00) formats.
+// Property list reader for XML, binary (bplist00), and OpenStep formats.
 
 typedef enum {
     PERRY_PLIST_STRING,
