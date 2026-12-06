@@ -8,7 +8,64 @@ import PerryObjCInterop
 // -forwardInvocation: gets; what the invocation's return value is set to is
 // what the message answers. A receiver without a signature for the selector
 // (-methodSignatureForSelector:) doesn't recognize the message. arm64,
-// x86_64 and ppc: elsewhere such a message ends as unrecognized without this.
+// x86 and ppc: elsewhere such a message ends as unrecognized without this.
+
+#if arch(i386)
+/// i386 passes the receiver, selector and every argument in four-byte stack
+/// slots. A stret call has the return buffer address before the receiver.
+@c(perry_foundation_forward_i386_invocation)
+public func forwardI386Invocation(_ stack: UnsafeRawPointer, _ result: UnsafeMutableRawPointer, _ stret: Int32) -> Int32 {
+    let indirect = stret != 0
+    let start = stack + (indirect ? 4 : 0)
+    let destination = indirect ? stack.load(as: UnsafeMutableRawPointer?.self) : nil
+    result.storeBytes(of: destination, as: UnsafeMutableRawPointer?.self)
+    result.storeBytes(of: UInt32(0), toByteOffset: 4, as: UInt32.self)
+    guard let receiver = start.load(as: id?.self), let selector = start.load(fromByteOffset: 4, as: SEL?.self) else { return 0 }
+
+    let signatureSelector = ObjC.selector("methodSignatureForSelector:")
+    let forwardSelector = ObjC.selector("forwardInvocation:")
+    let cls = ObjC.objectGetClass(receiver)
+    guard selector != signatureSelector, selector != forwardSelector,
+          ObjC.instanceMethod(cls, signatureSelector) != nil,
+          ObjC.instanceMethod(cls, forwardSelector) != nil,
+          let signature = ObjC.send(receiver, signatureSelector, UnsafeMutableRawPointer(mutating: selector)),
+          let details = MethodSignatures.storage(signature), details.parts.count >= 3 else {
+        ObjC.notForwarded?(receiver, selector)
+        return 0
+    }
+    guard let invocation = ObjC.send(UnsafeMutableRawPointer(Invocations.invocationClass),
+                                    ObjC.selector("invocationWithMethodSignature:"), signature),
+          let storage = Invocations.storage(invocation) else { return 0 }
+    var source = start
+    for index in storage.arguments.indices {
+        let size = details.sizes[index + 1]
+        storage.arguments[index].withUnsafeMutableBytes { bytes in
+            if size > 0 { bytes.baseAddress!.copyMemory(from: source, byteCount: size) }
+        }
+        source += (max(size, 1) + 3) & ~3
+    }
+    _ = ObjC.send(receiver, forwardSelector, invocation)
+    return storage.withResult { bytes in
+        let size = details.sizes[0]
+        guard size > 0, let base = bytes.baseAddress else { return 0 }
+        if indirect {
+            destination?.copyMemory(from: base, byteCount: min(size, bytes.count))
+        } else {
+            switch UnicodeScalar(UInt8(bitPattern: details.parts[0].pointee)) {
+            case "f":
+                result.storeBytes(of: Double(base.loadUnaligned(as: Float.self)), toByteOffset: 8, as: Double.self)
+                return 1
+            case "d":
+                result.storeBytes(of: base.loadUnaligned(as: Double.self), toByteOffset: 8, as: Double.self)
+                return 1
+            default:
+                result.copyMemory(from: base, byteCount: min(size, bytes.count, 8))
+            }
+        }
+        return 0
+    }
+}
+#endif
 
 #if arch(x86_64)
 enum Forwarding {
