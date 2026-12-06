@@ -134,9 +134,13 @@ final class _PerryBinding: NSObject {
                 assign(target, value)
             }
         case "hidden", "enabled", "editable", "selectable":
-            let on = value.map { Send.bool($0.objcObject, "boolValue") } ?? false
             let setter = "set" + name.prefix(1).uppercased() + name.dropFirst() + ":"
-            if target.responds(to: setter) { Send.void(receiver, setter, bool: on) }
+            guard target.responds(to: setter) else { return }
+            if let value, !value.responds(to: "boolValue") {
+                Trace.log("binding \(name) for \(keyPath) has a non-Boolean value; skipped")
+                return
+            }
+            Send.void(receiver, setter, bool: Send.bool(value?.objcObject, "boolValue"))
         case "title", "toolTip", "font", "textColor", "image", "contentArray", "content", "contentObject",
              "selectionIndexes", "sortDescriptors", "selectedIndex", "selectedTag", "selectedObject", "selectedValue":
             let setter = "set" + name.prefix(1).uppercased() + name.dropFirst() + ":"
