@@ -27,6 +27,8 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
     }
     Runtime.protocolName = symbol(libobjc, "_protocol_getName").map { unsafeBitCast($0, to: Runtime.ProtocolName.self) }
     Runtime.lookup = { library, name in symbol(library, name) }
+    // PLATFORM_MACOS.
+    Runtime.isMacApp = info.version >= 4 && info.main_platform == 1
     return true
 }
 
@@ -50,6 +52,7 @@ enum Runtime {
 
     nonisolated(unsafe) static var protocolName: ProtocolName?
     nonisolated(unsafe) static var lookup: ((String?, String) -> UnsafeMutableRawPointer?)?
+    nonisolated(unsafe) static var isMacApp = false
 
     /// A protocol's name.
     static func name(ofProtocol pointer: UnsafeMutableRawPointer?) -> String? {
