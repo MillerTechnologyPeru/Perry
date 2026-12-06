@@ -369,6 +369,25 @@ open class NSWindow: NSResponder {
     func setContentSize(_ size: CGSize) { place(CGRect(x: frame.minX, y: frame.maxY - size.height, width: size.width, height: size.height)) }
     @ObjCMethod("cascadeTopLeftFromPoint:") func cascadeTopLeft(from point: CGPoint) -> CGPoint { point }
 
+    @ObjCMethod("constrainFrameRect:toScreen:")
+    func constrainFrame(_ rect: CGRect, to screen: NSScreen?) -> CGRect {
+        let visible = screen?.visibleFrame() ?? Screens.flip(Screens.display.usable)
+        var constrained = rect
+        if styleMask & StyleMask.resizable != 0 {
+            constrained.size.height = min(rect.height, visible.height)
+        }
+        let top = min(max(rect.maxY, visible.minY + constrained.height), visible.maxY)
+        constrained.origin.y = top - constrained.height
+        return constrained
+    }
+
+    private func frameForScreen(_ rect: CGRect) -> CGRect {
+        guard styleMask & StyleMask.titled != 0, styleMask & StyleMask.fullScreen == 0 else { return rect }
+        typealias Constrain = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, CGRect, UnsafeMutableRawPointer?) -> CGRect
+        return unsafeBitCast(ObjCRuntime.msgSend(returning: CGRect.self), to: Constrain.self)(
+            objcObject, ObjCRuntime.selector("constrainFrameRect:toScreen:"), rect, NSScreen.mainScreen()?.objcObject)
+    }
+
     /// Centered a little above the middle of the screen, as AppKit puts it.
     @ObjCMethod("center")
     func center() {
@@ -378,8 +397,9 @@ open class NSWindow: NSResponder {
     }
 
     /// Moves and resizes the window, its SDL window and its content view.
-    func place(_ rect: CGRect) {
+    func place(_ proposed: CGRect) {
         let old = frame
+        let rect = sdlWindow != nil && proposed.size != old.size ? frameForScreen(proposed) : proposed
         frame = rect
         if let sdlWindow {
             if rect.size != old.size { sdlWindow.size = (Int(rect.width.rounded()), Int(rect.height.rounded())) }
@@ -494,6 +514,7 @@ open class NSWindow: NSResponder {
     }
     @ObjCMethod("hasShadow") func windowHasShadow() -> Bool { hasShadow }
     @ObjCMethod("setHasShadow:") func setHasShadow(_ value: Bool) { hasShadow = value }
+    @ObjCMethod("invalidateShadow") func invalidateShadow() { Windows.layersChanged() }
     @ObjCMethod("appearance") func windowAppearance() -> NSObject? { appearance }
     @ObjCMethod("setAppearance:") func setAppearance(_ appearance: NSObject?) { self.appearance = appearance }
     @ObjCMethod("effectiveAppearance") func effectiveAppearance() -> NSObject? { appearance ?? App.shared?.effectiveAppearance() ?? NSAppearance.system }
@@ -994,6 +1015,9 @@ open class NSWindow: NSResponder {
             appKitWarning("window \(windowNumber) has no usable size (\(frame.width)×\(frame.height)); making it 640×480")
             frame.size = CGSize(width: 640, height: 480)
         }
+        let previousSize = frame.size
+        frame = frameForScreen(frame)
+        if frame.size != previousSize { contentResized() }
         let window: SDLWindow
         do {
             window = try SDLWindow(title: name, width: Int(frame.width.rounded()), height: Int(frame.height.rounded()), options: flags)
