@@ -909,6 +909,10 @@ open class NSButtonCell: NSActionCell {
          ObjCInstanceVariable("_alternateImageOrKeyEquivalentFont", types: "@")]
     }
 
+    private var gradient: UInt = 0
+    @ObjCMethod("gradientType") func gradientType() -> UInt { gradient }
+    @ObjCMethod("setGradientType:") func setGradientType(_ value: UInt) { gradient = value }
+
     var alternateTitle = ""
     var alternateImage: NSImage?
     var keyEquivalentValue = ""
@@ -1098,7 +1102,6 @@ open class NSButtonCell: NSActionCell {
     @ObjCMethod("setHighlightsBy:") func setHighlightsBy(_ value: Int) {}
     @ObjCMethod("setShowsStateBy:") func setShowsStateBy(_ value: Int) {}
     /// Before 10.5: how a square button's bezel shades; it is drawn flat.
-    @ObjCMethod("setGradientType:") func setGradientType(_ value: UInt) {}
     @ObjCMethod("setPeriodicDelay:interval:") func setPeriodicDelay(_ delay: Float, interval: Float) {}
     @ObjCMethod("setImageDimsWhenDisabled:") func setImageDimsWhenDisabled(_ value: Bool) {}
 
