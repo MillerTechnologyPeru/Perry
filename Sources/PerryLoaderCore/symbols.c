@@ -389,7 +389,10 @@ static void reexport_for_install_name(perry_provider *provider, const char *inst
         added[1] = CARBON;
     }
     if (core_services) added[0] = CARBON;
-    if (cocoa) added[0] = FOUNDATION;
+    if (cocoa) {
+        added[0] = FOUNDATION;
+        added[1] = APPLICATIONSERVICES;
+    }
     if (carbon) {
         added[0] = APPKIT;
         added[1] = CORESERVICES;
