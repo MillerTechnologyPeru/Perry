@@ -53,7 +53,7 @@ extension Runtime {
     /// objects that already hold `original` get them, and `original`'s own
     /// move to a copy, "_%Name", that becomes `imposter`'s superclass, where
     /// its super sends find them.
-    static func pose(_ imposter: ClassPointer, as original: ClassPointer) {
+    public static func pose(_ imposter: ClassPointer, as original: ClassPointer) {
         lock.withLock {
             guard imposter != original, let imposterInfo = info(imposter), let originalInfo = info(original),
                   let imposterMeta = imposterInfo.partner, let originalMeta = originalInfo.partner else { return }
@@ -98,6 +98,23 @@ extension Runtime {
             legacyStructures[imposter.pointee.isa!]?.setWord(OldClass.superclass, UnsafeRawPointer(copy.pointee.isa))
             flushCaches()
         }
+    }
+
+    /// Legacy method lists have an unused link, a count and inline entries.
+    public static func addLegacyMethods(to cls: ClassPointer, list: UnsafeRawPointer) {
+        guard let info = info(cls) else { return }
+        let count = Int(list.load(fromByteOffset: Layout.word, as: UInt32.self))
+        let entries = (list + Layout.word + MemoryLayout<UInt32>.size).assumingMemoryBound(to: perry_method.self)
+        lock.withLock {
+            for index in 0..<count {
+                let entry = entries[index]
+                guard let name = entry.name else { continue }
+                // Old image code can pass a selector name before registration.
+                let selector = Selectors.register(name)
+                info.addMethod(selector, types: entry.types, imp: entry.imp, replacing: true)
+            }
+        }
+        flushCaches()
     }
 
     /// Registers the image's old-ABI metadata, with the runtime lock held.

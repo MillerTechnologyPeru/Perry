@@ -172,6 +172,18 @@ public class NSCFArray: NSArray {
     @ObjCMethod("addObject:")
     func cfAdd(_ value: UnsafeMutableRawPointer?) { CFArrayAppendValue(objcObject, UnsafeRawPointer(value)) }
 
+    @ObjCMethod("addObjectsFromArray:")
+    func cfAdd(objectsFrom other: NSArray?) {
+        for value in CFArrays.values(other?.objcObject) { CFArrayAppendValue(objcObject, value) }
+    }
+
+    @ObjCMethod("sortUsingFunction:context:")
+    func cfSort(function: UnsafeRawPointer?, context: UnsafeMutableRawPointer?) {
+        guard let function, let count = CFCollections.storage(objcObject)?.keys.count, count > 1 else { return }
+        let compare = unsafeBitCast(function, to: (@convention(c) (CFValue, CFValue, UnsafeMutableRawPointer?) -> Int).self)
+        CFArraySortValues(objcObject, CFRange(location: 0, length: count), compare, context)
+    }
+
     @ObjCMethod("insertObject:atIndex:")
     func cfInsert(_ value: UnsafeMutableRawPointer?, at index: UInt) {
         CFArrayInsertValueAtIndex(objcObject, Int(index), UnsafeRawPointer(value))
@@ -184,6 +196,14 @@ public class NSCFArray: NSArray {
 
     @ObjCMethod("removeObjectAtIndex:")
     func cfRemove(at index: UInt) { CFArrayRemoveValueAtIndex(objcObject, Int(index)) }
+
+    @ObjCMethod("removeObjectIdenticalTo:")
+    func cfRemove(identical value: UnsafeMutableRawPointer?) {
+        guard let value, let keys = CFCollections.storage(objcObject)?.keys else { return }
+        for index in keys.indices.reversed() where CFCollections.object(keys[index]) == value {
+            CFArrayRemoveValueAtIndex(objcObject, index)
+        }
+    }
 
     @ObjCMethod("removeLastObject")
     func cfRemoveLast() {

@@ -1123,6 +1123,36 @@ public func CGPathApplyWithBlock2(_ path: Ref?, _ block: UnsafeMutableRawPointer
 @c(_CGPathGetNumberOfElements)
 public func CGPathGetNumberOfElements(_ path: Ref?) -> Int { Paths.state(path)?.commands.count ?? 0 }
 
+/// Reads a path element for AppKit, representing quadratic curves as cubics.
+@c(_perryCGPathGetCubicElement)
+public func pathGetCubicElement(_ path: Ref?, _ index: Int, _ points: UnsafeMutablePointer<CGPoint>?) -> Int32 {
+    guard let commands = Paths.state(path)?.commands, commands.indices.contains(index) else { return -1 }
+    let command = commands[index]
+    return withUnsafeTemporaryAllocation(of: CGPoint.self, capacity: 3) { scratch in
+        let output = points ?? scratch.baseAddress!
+        if case let .quad(cx, cy, x, y) = command {
+            let (sx, sy) = PathState(Array(commands.prefix(index))).current ?? (0, 0)
+            return Paths.element(.curve(sx + (cx - sx) * 2 / 3, sy + (cy - sy) * 2 / 3,
+                                        x + (cx - x) * 2 / 3, y + (cy - y) * 2 / 3, x, y), output)
+        }
+        return Paths.element(command, output)
+    }
+}
+
+@c(_perryCGPathSetCubicElement)
+public func pathSetCubicElement(_ path: Ref?, _ index: Int, _ points: UnsafePointer<CGPoint>?) {
+    guard let state = Paths.state(path), state.commands.indices.contains(index), let points else { return }
+    if case .close = state.commands[index] { return }
+    let x = Double(points[0].x), y = Double(points[0].y)
+    switch state.commands[index] {
+    case .move: state.commands[index] = .move(x, y)
+    case .line: state.commands[index] = .line(x, y)
+    case .quad, .curve:
+        state.commands[index] = .curve(x, y, Double(points[1].x), Double(points[1].y), Double(points[2].x), Double(points[2].y))
+    case .close: break
+    }
+}
+
 /// The number of points in the path's elements: one to move or draw a line,
 /// two for a quadratic curve, three for a cubic one and none to close.
 @c(_CGPathGetNumberOfPoints)

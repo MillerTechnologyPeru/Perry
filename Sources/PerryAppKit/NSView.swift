@@ -229,6 +229,11 @@ open class NSView: NSResponder {
         if draws && redrawsWhenScrolled { setNeedsDisplay(true) }
         if postsBoundsChangedNotifications { post(Constants.NSViewBoundsDidChangeNotification, object: self) }
     }
+    @ObjCMethod("translateOriginToPoint:")
+    func translateOrigin(to point: CGPoint) {
+        setBoundsOrigin(CGPoint(x: boundsOrigin.x - point.x, y: boundsOrigin.y - point.y))
+    }
+
     /// Scales the contents, keeping the frame: the bounds' size over the
     /// frame's is the scale. A size of nothing, or a frame of nothing, has
     /// no scale, and changes none.
@@ -439,6 +444,17 @@ open class NSView: NSResponder {
     func setSubviews(_ views: NSObject?) {
         for subview in subviews { Send.void(subview.objcObject, "removeFromSuperview") }
         for object in views?.as(NSArray.self)?.elements ?? [] { Send.void(objcObject, "addSubview:", object.objcObject) }
+    }
+
+    @ObjCMethod("sortSubviewsUsingFunction:context:")
+    func sortSubviews(_ comparator: UnsafeRawPointer?, context: UnsafeMutableRawPointer?) {
+        guard let comparator else { return }
+        typealias Compare = @convention(c) (UnsafeMutableRawPointer, UnsafeMutableRawPointer, UnsafeMutableRawPointer?) -> Int
+        let compare = unsafeBitCast(comparator, to: Compare.self)
+        subviews.sort { compare($0.objcObject, $1.objcObject, context) < 0 }
+        let layers = NSMutableArray.of(subviews.compactMap(\.layer))
+        Send.void(layer?.objcObject, "setSublayers:", layers.objcObject)
+        setNeedsDisplay(true)
     }
 
     /// The subviews in the opposite order: Interface Builder turns a nib's

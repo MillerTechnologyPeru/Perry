@@ -13,6 +13,7 @@
 #include "PerrySystem.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -137,6 +138,72 @@ FILE *darwin_fdopen(int fd, const char *mode) { return (FILE *)wrap(fdopen(fd, m
 
 FILE *darwin_fdopen_extsn(int fd, const char *mode) __asm__("_fdopen$DARWIN_EXTSN");
 FILE *darwin_fdopen_extsn(int fd, const char *mode) { return darwin_fdopen(fd, mode); }
+
+typedef struct {
+    void *context;
+    int (*read)(void *, char *, int);
+    int (*write)(void *, const char *, int);
+    int64_t (*seek)(void *, int64_t, int);
+    int (*close)(void *);
+} darwin_file_cookie;
+
+static ssize_t cookie_read(void *opaque, char *buffer, size_t count) {
+    darwin_file_cookie *cookie = opaque;
+    return cookie->read(cookie->context, buffer, count > INT_MAX ? INT_MAX : (int)count);
+}
+
+static ssize_t cookie_write(void *opaque, const char *buffer, size_t count) {
+    darwin_file_cookie *cookie = opaque;
+    int written = cookie->write(cookie->context, buffer, count > INT_MAX ? INT_MAX : (int)count);
+    return written < 0 ? 0 : written;
+}
+
+static int cookie_seek(void *opaque, off64_t *offset, int whence) {
+    darwin_file_cookie *cookie = opaque;
+    int64_t position = cookie->seek(cookie->context, *offset, whence);
+    if (position < 0) return -1;
+    *offset = position;
+    return 0;
+}
+
+static int cookie_close(void *opaque) {
+    darwin_file_cookie *cookie = opaque;
+    int result = cookie->close ? cookie->close(cookie->context) : 0;
+    free(cookie);
+    return result;
+}
+
+FILE *darwin_funopen(const void *, int (*)(void *, char *, int), int (*)(void *, const char *, int),
+                     int64_t (*)(void *, int64_t, int), int (*)(void *)) DARWIN_SYMBOL(funopen);
+FILE *darwin_funopen(const void *context, int (*readfn)(void *, char *, int),
+                     int (*writefn)(void *, const char *, int), int64_t (*seekfn)(void *, int64_t, int),
+                     int (*closefn)(void *)) {
+    if (!readfn && !writefn) {
+        errno = EINVAL;
+        return NULL;
+    }
+    darwin_file_cookie *cookie = malloc(sizeof *cookie);
+    if (!cookie) return NULL;
+    *cookie = (darwin_file_cookie){ (void *)context, readfn, writefn, seekfn, closefn };
+    cookie_io_functions_t functions = {
+        .read = readfn ? cookie_read : NULL,
+        .write = writefn ? cookie_write : NULL,
+        .seek = seekfn ? cookie_seek : NULL,
+        .close = cookie_close,
+    };
+    FILE *real = fopencookie(cookie, readfn && writefn ? "r+" : readfn ? "r" : "w", functions);
+    if (!real) {
+        free(cookie);
+        return NULL;
+    }
+    darwin_file *file = wrap(real);
+    if (!file) {
+        cookie->close = NULL;
+        fclose(real);
+        errno = ENOMEM;
+    }
+    return (FILE *)file;
+}
 
 // The same stream, now on the file at `path` (or `path` NULL: in a new mode).
 FILE *darwin_freopen(const char *path, const char *mode, FILE *stream) DARWIN_SYMBOL(freopen);

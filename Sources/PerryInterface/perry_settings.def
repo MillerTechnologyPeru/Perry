@@ -179,6 +179,10 @@ PERRY_SETTING(METAL_DEBUG_NO_MIPS, flag, "Graphics", detail, "samplers read only
 // MARK: Media
 PERRY_SETTING(AVFOUNDATION_TRACE, flag, "Media", detail, "what AVFoundation's players do")
 PERRY_SETTING(TRACE_AUDIO, flag, "Media", detail, "AudioToolbox calls")
+PERRY_SETTING(AUDIO_DUMP, path, "Media", detail, "write rendered audio as interleaved 32-bit floats before the output sink")
+PERRY_SETTING(MIDI_TRACE, flag, "Media", detail, "what CoreMIDI asks of the sequencer")
+PERRY_SETTING(ICA_DISK, list, "Media", detail, "colon-separated directories that appear as cameras in Image Capture")
+PERRY_SETTING(ICA_TRACE, flag, "Media", detail, "what Image Capture asks of libgphoto2")
 PERRY_SETTING(TRACE_MEDIA, flag, "Media", detail, "what an app asks of its media players")
 
 // MARK: Input

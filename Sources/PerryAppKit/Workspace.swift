@@ -7,6 +7,14 @@ import SDL3Swift
 // sounds (silent), the running application, and the workspace, which
 // opens nothing here and says so.
 
+@c(_NSCreateFileContentsPboardType)
+public func NSCreateFileContentsPboardType(_ fileType: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    guard let fileType else { return nil }
+    let ext = Send.object(fileType, "pathExtension").map { String(objCArgument: $0) } ?? ""
+    let suffix = ext.isEmpty ? String(objCArgument: fileType) : ext
+    return ("NSTypedFileContentsPboardType:" + suffix).objCReturnValue()
+}
+
 @ObjCClass("NSPasteboard")
 open class NSPasteboard: NSObject {
     var changeCount = 0

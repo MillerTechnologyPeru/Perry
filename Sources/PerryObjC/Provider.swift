@@ -72,6 +72,16 @@ public func perry_provider_image_init(_ image: UnsafePointer<perry_image_info>?)
     Runtime.mapImage(header: header, slide: image.pointee.slide, path: image.pointee.path)
 }
 
+/// Legacy code can write an IMP through a method record and then request
+/// invalidation. The runtime also invalidates inherited cache entries.
+@c(__objc_flush_caches)
+public func objcFlushCaches(_ cls: UnsafeMutableRawPointer?) { Runtime.flushCaches() }
+
+/// Legacy callers asked libobjc to attach a class's pending categories.
+/// Perry attaches categories during image mapping, before +load and initializers.
+@c(__objc_resolve_categories_for_class)
+public func objcResolveCategoriesForClass(_ cls: UnsafeMutableRawPointer?) {}
+
 // MARK: - objc_msgSend's slow paths
 
 @c @implementation

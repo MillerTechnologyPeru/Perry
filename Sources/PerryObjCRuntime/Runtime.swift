@@ -242,7 +242,7 @@ public enum Runtime {
     /// have cached something are visited: while images load, which adds
     /// thousands of methods, no class has, and visiting every class for
     /// each method made loading cost methods times classes.
-    static func flushCaches() {
+    public static func flushCaches() {
         lock.withLock {
             for info in cachedClasses {
                 info.flushCache()

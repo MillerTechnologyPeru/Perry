@@ -573,6 +573,7 @@ open class NSLayoutManager: NSObject {
     /// Whether layout uses screen fonts' metrics: kept, since text is laid
     /// out with the printer fonts' here. On by default, as AppKit's.
     var usesScreenFonts = true
+    private var hyphenation: Float = 0
 
     @ObjCMethod("init")
     public required override init() { super.init() }
@@ -581,6 +582,9 @@ open class NSLayoutManager: NSObject {
     @ObjCMethod("setDefaultAttachmentScaling:") func setDefaultAttachmentScaling(_ scaling: Int) {
         defaultAttachmentScaling = scaling
     }
+    @ObjCMethod("hyphenationFactor") func hyphenationFactor() -> Float { hyphenation }
+    @ObjCMethod("setHyphenationFactor:") func setHyphenationFactor(_ factor: Float) { hyphenation = factor }
+
     @ObjCMethod("usesScreenFonts") func screenFonts() -> Bool { usesScreenFonts }
     @ObjCMethod("setUsesScreenFonts:") func setUsesScreenFonts(_ uses: Bool) { usesScreenFonts = uses }
 
@@ -659,8 +663,13 @@ open class NSLayoutManager: NSObject {
     @ObjCMethod("ensureLayoutForCharacterRange:") func ensureLayout(forCharacterRange range: NSRange) {}
     @ObjCMethod("usedRectForTextContainer:")
     func usedRect(for container: NSTextContainer?) -> CGRect {
-        guard let view = container?.textView else { return .zero }
-        return CGRect(origin: .zero, size: view.textSize(width: container?.size.width ?? view.bounds.width))
+        guard let container else { return .zero }
+        if let view = container.textView {
+            return CGRect(origin: .zero, size: view.textSize(width: container.size.width))
+        }
+        let fragments = detachedFragments(in: container)
+        return CGRect(x: 0, y: 0, width: fragments.map { $0.rect.maxX }.max() ?? 0,
+                      height: fragments.last?.rect.maxY ?? 0)
     }
     @ObjCMethod("numberOfGlyphs") func numberOfGlyphs() -> UInt { UInt(textStorage?.textLength ?? 0) }
     @ObjCMethod("setAllowsNonContiguousLayout:") func setAllowsNonContiguousLayout(_ value: Bool) {}
@@ -680,6 +689,39 @@ open class NSLayoutManager: NSObject {
 
     private static func store(_ range: NSRange, _ pointer: UnsafeMutableRawPointer?) {
         pointer?.storeBytes(of: range, as: NSRange.self)
+    }
+
+    /// A layout manager can measure text with a container and no text view.
+    private func detachedFragments(in container: NSTextContainer) -> [NSTextView.Fragment] {
+        guard let textStorage else { return [] }
+        let font = NSFont.system(size: 12)
+        let (runs, paragraph) = Text.runs(textStorage.keepsOwnText ? textStorage.contents : textStorage,
+                                        font: font, color: NSColor.textColor())
+        var style = TextStyle()
+        Text.style(paragraph, into: &style)
+        let padding = container.lineFragmentPadding
+        return NSTextView.makeFragments(runs: runs, style: style, text: textStorage.string,
+                                        width: max(1, container.size.width - 2 * padding),
+                                        origin: CGPoint(x: padding, y: 0), minimumHeight: Text.lineHeight(font))
+    }
+
+    private func layoutFragment(at index: UInt, effectiveRange: UnsafeMutableRawPointer?) -> CGRect {
+        guard let offset = Int(exactly: index) else { return .zero }
+        let fragment: NSTextView.Fragment?
+        if let view {
+            fragment = view.fragment(containing: offset)
+        } else if let container = containers.first {
+            fragment = detachedFragments(in: container).last { $0.range.contains(offset) }
+        } else {
+            fragment = nil
+        }
+        if let fragment, fragment.range.contains(offset) {
+            NSLayoutManager.store(NSRange(location: UInt(fragment.range.lowerBound), length: UInt(fragment.range.count)), effectiveRange)
+            return toContainer(fragment.rect)
+        }
+        let length: UInt = index < numberOfGlyphs() ? 1 : 0
+        NSLayoutManager.store(NSRange(location: index, length: length), effectiveRange)
+        return .zero
     }
 
     private func toContainer(_ rect: CGRect) -> CGRect {
@@ -711,6 +753,10 @@ open class NSLayoutManager: NSObject {
     }
 
     @ObjCMethod("characterIndexForGlyphAtIndex:") func characterIndex(forGlyphAt index: UInt) -> UInt { index }
+    // This layout maps UTF-16 units directly to glyph positions. It adds
+    // neither elastic spacing glyphs nor a separate bidi embedding level.
+    @ObjCMethod("intAttribute:forGlyphAtIndex:")
+    func glyphAttribute(_ attribute: Int, at index: UInt) -> Int { 0 }
     @ObjCMethod("glyphIndexForCharacterAtIndex:") func glyphIndex(forCharacterAt index: UInt) -> UInt { index }
 
     @ObjCMethod("boundingRectForGlyphRange:inTextContainer:")
@@ -720,19 +766,69 @@ open class NSLayoutManager: NSObject {
 
     @ObjCMethod("lineFragmentRectForGlyphAtIndex:effectiveRange:")
     func lineFragmentRect(forGlyphAt index: UInt, effectiveRange: UnsafeMutableRawPointer?) -> CGRect {
-        guard let view, let fragment = view.fragment(containing: Int(index)) else { return .zero }
-        NSLayoutManager.store(NSRange(location: UInt(fragment.range.lowerBound), length: UInt(fragment.range.count)), effectiveRange)
-        var rect = toContainer(fragment.rect)
+        var rect = layoutFragment(at: index, effectiveRange: effectiveRange)
+        guard rect.height > 0 else { return rect }
         rect.origin.x = 0
-        rect.size.width = view.bounds.width - 2 * view.textContainerInset.width
+        rect.size.width = view.map { $0.bounds.width - 2 * $0.textContainerInset.width } ?? containers.first?.size.width ?? 0
         return rect
     }
 
     @ObjCMethod("lineFragmentUsedRectForGlyphAtIndex:effectiveRange:")
     func lineFragmentUsedRect(forGlyphAt index: UInt, effectiveRange: UnsafeMutableRawPointer?) -> CGRect {
-        guard let view, let fragment = view.fragment(containing: Int(index)) else { return .zero }
-        NSLayoutManager.store(NSRange(location: UInt(fragment.range.lowerBound), length: UInt(fragment.range.count)), effectiveRange)
-        return toContainer(fragment.rect)
+        layoutFragment(at: index, effectiveRange: effectiveRange)
+    }
+
+    @ObjCMethod("locationForGlyphAtIndex:")
+    func location(forGlyphAt index: UInt) -> CGPoint {
+        var effective = NSRange(location: 0, length: 0)
+        _ = layoutFragment(at: index, effectiveRange: &effective)
+        guard effective.length > 0, let fragment = fragments(in: effective).first else { return .zero }
+        var units = Int(index - effective.location)
+        var x: CGFloat = 0
+        for piece in fragment.line.pieces where units > 0 {
+            let text = Array(piece.run.text.utf16)
+            if units < text.count {
+                x += Text.width(String(decoding: text.prefix(units), as: UTF16.self), font: piece.run.font)
+                break
+            }
+            x += piece.width
+            units -= text.count
+        }
+        return CGPoint(x: x, y: fragment.line.ascent)
+    }
+
+    private func fragments(in range: NSRange) -> [NSTextView.Fragment] {
+        let all = view?.fragments ?? containers.first.map(detachedFragments(in:)) ?? []
+        let upper = range.location.addingReportingOverflow(range.length)
+        let end = upper.overflow ? UInt.max : upper.partialValue
+        return all.filter { UInt($0.range.lowerBound) < end && UInt($0.range.upperBound) > range.location }
+    }
+
+    @ObjCMethod("drawBackgroundForGlyphRange:atPoint:")
+    func drawBackground(for range: NSRange, at point: CGPoint) {
+        guard let context = NSGraphicsContext.currentCG else { return }
+        for fragment in fragments(in: range) {
+            let rect = toContainer(fragment.rect)
+            var x = point.x + rect.minX
+            for piece in fragment.line.pieces {
+                if let color = piece.run.background {
+                    CG.setFill(context, color)
+                    CG.fillRect(context, CGRect(x: x, y: point.y + rect.minY, width: piece.width, height: rect.height))
+                }
+                x += piece.width
+            }
+        }
+    }
+
+    @ObjCMethod("drawGlyphsForGlyphRange:atPoint:")
+    func drawGlyphs(for range: NSRange, at point: CGPoint) {
+        for fragment in fragments(in: range) {
+            let rect = toContainer(fragment.rect)
+            var line = fragment.line
+            for index in line.pieces.indices { line.pieces[index].run.background = nil }
+            Text.draw([line], in: CGRect(x: point.x + rect.minX, y: point.y + rect.minY,
+                                         width: rect.width, height: rect.height))
+        }
     }
 
     /// The glyph under a point in the container (glyphs are characters here),
@@ -1203,6 +1299,11 @@ open class NSTextView: NSText {
         copyText(sender)
         deleteText(sender)
     }
+    @ObjCMethod("readablePasteboardTypes")
+    func readablePasteboardTypes() -> NSObject {
+        NSMutableArray.of([Constants.NSStringPboardType, "public.utf8-plain-text"].compactMap { $0.objCArgument().map(NSObject.init) })
+    }
+
     @ObjCMethod("paste:")
     func paste(_ sender: NSObject?) {
         guard let text = NSPasteboard.generalPasteboard().string(forType: Constants.NSPasteboardTypeString) else { return }
@@ -1512,16 +1613,24 @@ open class NSTextView: NSText {
         let padding = container?.lineFragmentPadding ?? 5
         let width = max(1, bounds.width - 2 * (textContainerInset.width + padding))
         let (runs, style) = runs()
-        let units = Array(string.utf16)
-        let minimumHeight = Text.lineHeight(effectiveFont)
+        let result = Self.makeFragments(runs: runs, style: style, text: string, width: width,
+                                        origin: CGPoint(x: textContainerInset.width + padding, y: textContainerInset.height),
+                                        minimumHeight: Text.lineHeight(effectiveFont))
+        cachedFragments = result
+        return result
+    }
+
+    static func makeFragments(runs: [TextRun], style: TextStyle, text: String, width: CGFloat,
+                              origin: CGPoint, minimumHeight: CGFloat) -> [Fragment] {
+        let units = Array(text.utf16)
         var made: [Fragment] = []
         var position = 0
-        var top = textContainerInset.height
+        var top = origin.y
         func add(_ line: Text.Line, upTo end: Int) {
             // A line is as tall as it's drawn; only one with no height of
             // its own (the empty last one) takes the view's font's.
             let height = line.height > 0 ? line.height : minimumHeight
-            made.append(Fragment(range: position..<end, rect: CGRect(x: textContainerInset.width + padding, y: top, width: line.width, height: height), line: line))
+            made.append(Fragment(range: position..<end, rect: CGRect(x: origin.x, y: top, width: line.width, height: height), line: line))
             top += height + style.lineSpacing
             position = end
         }
@@ -1533,7 +1642,6 @@ open class NSTextView: NSText {
         }
         // After a last newline there is one more, empty line, for the caret.
         if units.last == 10 { add(Text.Line(), upTo: units.count) }
-        cachedFragments = made
         return made
     }
 

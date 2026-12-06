@@ -505,6 +505,11 @@ public final class NSBackgroundActivityScheduler: NSObject {
 @ObjCClass("NSConnection")
 public final class NSConnection: NSObject {
     @ObjCClassMethod("defaultConnection") static func defaultConnection(_ cls: ObjCClass) -> UnsafeMutableRawPointer? { makeInstance(cls) }
+    @ObjCClassMethod("connectionWithReceivePort:sendPort:")
+    static func connection(_ cls: ObjCClass, receivePort: NSObject?, sendPort: NSObject?) -> UnsafeMutableRawPointer? {
+        makeInstance(cls)
+    }
+
     @ObjCClassMethod("connectionWithRegisteredName:host:")
     static func connection(registeredName: String?, host: String?) -> UnsafeMutableRawPointer? { nil }
     @ObjCClassMethod("rootProxyForConnectionWithRegisteredName:host:")

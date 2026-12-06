@@ -74,6 +74,11 @@ enum IndexSets {
 
     static func range(_ range: NSRange) -> Range<Int> { Int(range.location)..<Int(range.location + range.length) }
     static func nsRange(_ range: Range<Int>) -> NSRange { NSRange(location: UInt(range.lowerBound), length: UInt(range.count)) }
+    static func singleIndex(_ index: UInt) -> [Range<Int>] {
+        guard let index = Int(exactly: index), index < Int.max else { return [] }
+        return [index..<(index + 1)]
+    }
+
     static let notFoundIndex = UInt(Int.max)
 }
 
@@ -101,7 +106,7 @@ public class NSIndexSet: NSObject {
     @ObjCClassMethod("indexSet") static func empty(_ cls: ObjCClass) -> UnsafeMutableRawPointer? { IndexSets.make(cls.pointer, []) }
 
     @ObjCClassMethod("indexSetWithIndex:")
-    static func make(_ cls: ObjCClass, index: UInt) -> UnsafeMutableRawPointer? { IndexSets.make(cls.pointer, [Int(index)..<Int(index) + 1]) }
+    static func make(_ cls: ObjCClass, index: UInt) -> UnsafeMutableRawPointer? { IndexSets.make(cls.pointer, IndexSets.singleIndex(index)) }
 
     @ObjCClassMethod("indexSetWithIndexesInRange:")
     static func make(_ cls: ObjCClass, range: NSRange) -> UnsafeMutableRawPointer? { IndexSets.make(cls.pointer, [IndexSets.range(range)]) }
@@ -114,7 +119,7 @@ public class NSIndexSet: NSObject {
 
     @ObjCMethod("initWithIndex:")
     func initialize(index: UInt) -> Self {
-        Storage.set(objcObject, IndexSetStorage([Int(index)..<Int(index) + 1]))
+        Storage.set(objcObject, IndexSetStorage(IndexSets.singleIndex(index)))
         return self
     }
 

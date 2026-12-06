@@ -66,6 +66,9 @@ enum CG {
     nonisolated(unsafe) static var pathAddArc: (@convention(c) (Ref, Transform, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, Bool) -> Void)!
     nonisolated(unsafe) static var pathAddArcToPoint: (@convention(c) (Ref, Transform, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat) -> Void)!
     nonisolated(unsafe) static var pathAddPath: (@convention(c) (Ref, Transform, Ref) -> Void)!
+    nonisolated(unsafe) static var pathSetCubicElement: (@convention(c) (Ref, Int, UnsafePointer<CGPoint>) -> Void)?
+    nonisolated(unsafe) static var pathCubicElement: (@convention(c) (Ref, Int, UnsafeMutablePointer<CGPoint>?) -> Int32)?
+    nonisolated(unsafe) static var pathElementCount: (@convention(c) (Ref) -> Int)!
     nonisolated(unsafe) static var pathIsEmpty: (@convention(c) (Ref) -> Bool)!
     nonisolated(unsafe) static var pathGetCurrentPoint: (@convention(c) (Ref) -> CGPoint)!
     nonisolated(unsafe) static var pathGetBoundingBox: (@convention(c) (Ref) -> CGRect)!
@@ -73,6 +76,8 @@ enum CG {
 
     nonisolated(unsafe) static var imageGetWidth: (@convention(c) (Ref) -> Int)!
     nonisolated(unsafe) static var imageGetHeight: (@convention(c) (Ref) -> Int)!
+    nonisolated(unsafe) static var imageCrop: (@convention(c) (Ref, CGRect) -> Ref)!
+    nonisolated(unsafe) static var rectToDeviceSpace: (@convention(c) (Ref, CGRect) -> CGRect)!
     nonisolated(unsafe) static var imageSourceCreateWithData: (@convention(c) (Ref, Ref) -> Ref)!
     nonisolated(unsafe) static var imageSourceCreateImageAtIndex: (@convention(c) (Ref, Int, Ref) -> Ref)!
     nonisolated(unsafe) static var imageSourceCopyPropertiesAtIndex: (@convention(c) (Ref, Int, Ref) -> Ref)!
@@ -151,11 +156,20 @@ enum CG {
         pathAddArcToPoint = bind("CGPathAddArcToPoint")
         pathAddPath = bind("CGPathAddPath")
         pathIsEmpty = bind("CGPathIsEmpty")
+        pathElementCount = bind("CGPathGetNumberOfElements")
+        pathCubicElement = Symbols.symbol(coreGraphics, "_perryCGPathGetCubicElement").map {
+            unsafeBitCast($0, to: (@convention(c) (Ref, Int, UnsafeMutablePointer<CGPoint>?) -> Int32).self)
+        }
+        pathSetCubicElement = Symbols.symbol(coreGraphics, "_perryCGPathSetCubicElement").map {
+            unsafeBitCast($0, to: (@convention(c) (Ref, Int, UnsafePointer<CGPoint>) -> Void).self)
+        }
         pathGetCurrentPoint = bind("CGPathGetCurrentPoint")
         pathGetBoundingBox = bind("CGPathGetPathBoundingBox")
         pathContainsPoint = bind("CGPathContainsPoint")
         imageGetWidth = bind("CGImageGetWidth")
         imageGetHeight = bind("CGImageGetHeight")
+        imageCrop = bind("CGImageCreateWithImageInRect")
+        rectToDeviceSpace = bind("CGContextConvertRectToDeviceSpace")
         imageSourceCreateWithData = bind("CGImageSourceCreateWithData")
         imageSourceCreateImageAtIndex = bind("CGImageSourceCreateImageAtIndex")
         imageSourceCopyPropertiesAtIndex = bind("CGImageSourceCopyPropertiesAtIndex")

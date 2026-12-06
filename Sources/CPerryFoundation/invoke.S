@@ -228,3 +228,51 @@ perry_foundation_forward:
 #endif
 
 .section .note.GNU-stack, "", %progbits
+
+
+#if defined(__i386__) && defined(__ELF__)
+    .text
+    .hidden perry_foundation_forward_i386_invocation
+
+// The original arguments start at 8(%ebp). Swift writes eax:edx and an
+// optional x87 result to the last 16 bytes of the aligned local frame.
+.macro FORWARD_I386 name, stret
+    .globl \name
+    .hidden \name
+    .type \name, @function
+\name:
+    .cfi_startproc
+    pushl %ebp
+    .cfi_def_cfa_offset 8
+    .cfi_offset %ebp, -8
+    movl %esp, %ebp
+    .cfi_def_cfa_register %ebp
+    andl $-16, %esp
+    subl $32, %esp
+    leal 8(%ebp), %eax
+    movl %eax, 0(%esp)
+    leal 16(%esp), %eax
+    movl %eax, 4(%esp)
+    movl $\stret, 8(%esp)
+    call perry_foundation_forward_i386_invocation
+    testl %eax, %eax
+    jz 1f
+    fldl 24(%esp)
+1:
+    movl 16(%esp), %eax
+    movl 20(%esp), %edx
+    leave
+    .cfi_def_cfa %esp, 4
+    .cfi_restore %ebp
+.if \stret
+    ret $4
+.else
+    ret
+.endif
+    .cfi_endproc
+    .size \name, . - \name
+.endm
+
+FORWARD_I386 perry_foundation_forward, 0
+FORWARD_I386 perry_foundation_forward_stret, 1
+#endif

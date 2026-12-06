@@ -55,6 +55,10 @@ public func NSMethodExceptionProem(_ object: UnsafeMutableRawPointer?, _ selecto
     return Strings.autoreleased("*** \(isClass ? "+" : "-")[\(name) \(method)]")
 }
 
+/// Allocation event logging is disabled (NSDebugEnabled is false).
+@c(_NSRecordAllocationEvent)
+public func NSRecordAllocationEvent(_ event: Int32, _ object: UnsafeRawPointer?) {}
+
 @c(_NSStringFromClass)
 public func NSStringFromClass(_ cls: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
     guard let cls else { return nil }

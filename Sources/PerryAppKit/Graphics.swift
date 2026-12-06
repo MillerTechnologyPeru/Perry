@@ -389,6 +389,7 @@ open class NSColor: NSObject {
     @ObjCClassMethod("windowBackgroundColor") static func windowBackgroundColor() -> NSColor { system("windowBackgroundColor")! }
     @ObjCClassMethod("underPageBackgroundColor") static func underPageBackgroundColor() -> NSColor { system("underPageBackgroundColor")! }
     @ObjCClassMethod("controlColor") static func controlColor() -> NSColor { system("controlColor")! }
+    @ObjCClassMethod("knobColor") static func knobColor() -> NSColor { system("knobColor")! }
     @ObjCClassMethod("controlHighlightColor") static func controlHighlightColor() -> NSColor { system("controlHighlightColor")! }
     @ObjCClassMethod("controlLightHighlightColor") static func controlLightHighlightColor() -> NSColor { system("controlLightHighlightColor")! }
     @ObjCClassMethod("controlShadowColor") static func controlShadowColor() -> NSColor { system("controlShadowColor")! }
@@ -758,17 +759,24 @@ open class NSFont: NSObject {
 /// bold 2, unbold 4, unitalic 0x1000000.
 @ObjCClass("NSFontManager")
 open class NSFontManager: NSObject {
-    nonisolated(unsafe) static var shared: NSFontManager?
+    nonisolated(unsafe) private static var shared: NSFontManager?
+    nonisolated(unsafe) private static var factory: ObjCClass?
     /// The Font menu the app gave: kept to give back.
     var fontMenu: NSObject?
 
     @ObjCMethod("init")
     public required override init() { super.init() }
 
+    @ObjCClassMethod("setFontManagerFactory:")
+    static func setFontManagerFactory(_ cls: ObjCClass?) {
+        guard cls == nil || cls?.isSubclass(of: NSFontManager.objCClass) == true else { return }
+        factory = cls
+    }
+
     @ObjCClassMethod("sharedFontManager")
     static func sharedFontManager() -> NSFontManager {
         if let shared { return shared }
-        let manager = NSFontManager()
+        let manager = factory?.object.allocated().initialized().as(NSFontManager.self) ?? NSFontManager()
         shared = manager
         return manager
     }
@@ -817,6 +825,8 @@ open class NSImage: NSObject {
     var path: String?
     var data: NSObject?
     var template = false
+    private var dataRetained = false
+    private var cachedSeparately = false
     var representations: [NSObject] = []
     /// A bitmap of an image with no representations, for those that ask for
     /// its best one.
@@ -824,7 +834,9 @@ open class NSImage: NSObject {
     /// The decoded bitmap: retained; nil until it is first drawn.
     var cgImage: CGRef?
     private var decoded = false
+    private var cachedFromFocus = false
     var focusContext: CGRef?
+    private var focusRepresentation: NSCachedImageRep?
     var focusPrevious: NSGraphicsContext?
     var flippedImage = false
     /// Pixels a point in the decoded file, from its resolution.
@@ -856,6 +868,7 @@ open class NSImage: NSObject {
     public required init(referencingFile path: String?) {
         super.init()
         self.path = path
+        dataRetained = path != nil
         decodeSize()
     }
 
@@ -1111,7 +1124,20 @@ open class NSImage: NSObject {
     @ObjCMethod("cacheMode") func cacheMode() -> UInt { 0 }
     @ObjCMethod("setCacheMode:") func setCacheMode(_ mode: UInt) {}
     @ObjCMethod("isValid") func isValid() -> Bool { true }
-    @ObjCMethod("representations") func imageRepresentations() -> NSObject { NSMutableArray.of(representations) }
+    @ObjCMethod("representations")
+    func imageRepresentations() -> NSObject {
+        if !representations.isEmpty { return NSMutableArray.of(representations) }
+        if focusContext != nil {
+            if focusRepresentation == nil {
+                let rect = CGRect(origin: .zero, size: size)
+                let window = NSWindow(contentRect: rect, styleMask: 0, backing: 2, defer: true)
+                Windows.all.removeAll { $0 === window }
+                focusRepresentation = NSCachedImageRep(window: window, rect: rect)
+            }
+            return NSMutableArray.of(focusRepresentation.map { [$0] } ?? [])
+        }
+        return NSMutableArray.of(bestRepresentation(forDevice: nil).map { [$0] } ?? [])
+    }
     @ObjCMethod("addRepresentation:")
     func addRepresentation(_ representation: NSObject?) {
         guard let representation else { return }
@@ -1136,7 +1162,28 @@ open class NSImage: NSObject {
     @ObjCMethod("removeRepresentation:") func removeRepresentation(_ representation: NSObject?) { representations.removeAll { $0 === representation } }
     @ObjCMethod("CGImageForProposedRect:context:hints:")
     func cgImage(forProposedRect rect: UnsafeMutablePointer<CGRect>?, context: NSObject?, hints: NSObject?) -> UnsafeMutableRawPointer? { bitmap() }
-    @ObjCMethod("TIFFRepresentation") func tiffRepresentation() -> NSObject? { data }
+    // Perry keeps the original image data available for reconstruction.
+    @ObjCMethod("setDataRetained:") func setDataRetained(_ value: Bool) { dataRetained = value }
+    @ObjCMethod("isDataRetained") func isDataRetained() -> Bool { dataRetained }
+    @ObjCMethod("setCachedSeparately:") func setCachedSeparately(_ value: Bool) { cachedSeparately = value }
+    @ObjCMethod("isCachedSeparately") func isCachedSeparately() -> Bool { cachedSeparately }
+
+
+    @ObjCClassMethod("imageFileTypes")
+    static func imageFileTypes() -> NSObject {
+        NSMutableArray.of(["png", "jpg", "jpeg", "gif", "tif", "tiff", "pdf"].compactMap { $0.objCArgument().map(NSObject.init) })
+    }
+    @ObjCClassMethod("imagePasteboardTypes")
+    static func imagePasteboardTypes() -> NSObject {
+        NSMutableArray.of(["NeXT TIFF v4.0 pasteboard type", "Apple PDF pasteboard type", "public.png"].compactMap { $0.objCArgument().map(NSObject.init) })
+    }
+
+    @ObjCMethod("TIFFRepresentation")
+    func tiffRepresentation() -> NSObject? {
+        guard let image = bitmap() else { return nil }
+        if bitmapRepresentation == nil { bitmapRepresentation = NSBitmapImageRep(cgImage: image) }
+        return bitmapRepresentation?.as(NSBitmapImageRep.self)?.tiffRepresentation()
+    }
     /// Drawing into the image: a bitmap context at twice its size, with
     /// what the image showed already, current until -unlockFocus, which
     /// makes what was drawn the image's bitmap.
@@ -1157,9 +1204,12 @@ open class NSImage: NSObject {
         NSGraphicsContext.current = focusPrevious
         focusPrevious = nil
         focusContext = nil
+        focusRepresentation = nil
+        bitmapRepresentation = nil
         if let cgImage { CG.release(cgImage) }
         cgImage = CG.bitmapContextCreateImage(context)
         decoded = true
+        cachedFromFocus = cgImage != nil
         drawing = nil
         drawingHandler = nil
         CG.release(context)
@@ -1182,7 +1232,9 @@ open class NSImage: NSObject {
         if fraction < 1 { CG.setAlpha(context, fraction) }
         var target = rect
         let contextFlipped = NSGraphicsContext.current?.flipped == true
-        let upright = (contextFlipped && !respectFlipped) == flippedImage
+        // A focus lock already applied the image's coordinate system to its
+        // cached pixels. Use the flip flag only for images drawn from a rep.
+        let upright = (contextFlipped && !respectFlipped) == (flippedImage && !cachedFromFocus)
         // CoreGraphics draws an image upright in an unflipped context and
         // upside down in a flipped one.
         if contextFlipped == upright {
@@ -1241,15 +1293,39 @@ open class NSImage: NSObject {
     @ObjCMethod("setAccessibilityDescription:") func setAccessibilityDescription(_ text: String?) {}
 }
 
+private final class GraphicsContextStack {
+    var current: NSGraphicsContext?
+    var saved: [NSGraphicsContext?] = []
+
+    private static let key: pthread_key_t = {
+        var key: pthread_key_t = 0
+        precondition(pthread_key_create(&key) { pointer in
+            if let pointer { Unmanaged<GraphicsContextStack>.fromOpaque(pointer).release() }
+        } == 0)
+        return key
+    }()
+
+    static var thread: GraphicsContextStack {
+        if let pointer = pthread_getspecific(key) {
+            return Unmanaged<GraphicsContextStack>.fromOpaque(pointer).takeUnretainedValue()
+        }
+        let stack = GraphicsContextStack()
+        precondition(pthread_setspecific(key, Unmanaged.passRetained(stack).toOpaque()) == 0)
+        return stack
+    }
+}
+
 /// NSGraphicsContext: a CGContext views draw in, and whether its y axis
-/// points down. The current one is a stack, per thread as on Darwin (the
-/// main thread's here).
+/// points down. Each drawing thread has its own context and save stack.
 @ObjCClass("NSGraphicsContext")
 open class NSGraphicsContext: NSObject {
-    nonisolated(unsafe) static var current: NSGraphicsContext?
-    nonisolated(unsafe) static var saved: [NSGraphicsContext?] = []
+    static var current: NSGraphicsContext? {
+        get { GraphicsContextStack.thread.current }
+        set { GraphicsContextStack.thread.current = newValue }
+    }
     var cgContext: CGRef?
     var flipped = false
+    private var imagePatternPhase = CGPoint.zero
     var ciContext: NSObject?
 
     @ObjCMethod("init")
@@ -1291,12 +1367,12 @@ open class NSGraphicsContext: NSObject {
     @ObjCClassMethod("graphicsContextWithBitmapImageRep:") static func graphicsContext(bitmapImageRep: NSObject?) -> NSGraphicsContext? { nil }
     @ObjCClassMethod("saveGraphicsState")
     static func classSaveGraphicsState() {
-        saved.append(current)
+        GraphicsContextStack.thread.saved.append(current)
         current?.saveGraphicsState()
     }
     @ObjCClassMethod("restoreGraphicsState")
     static func classRestoreGraphicsState() {
-        guard let previous = saved.popLast() else { return }
+        guard let previous = GraphicsContextStack.thread.saved.popLast() else { return }
         current = previous
         current?.restoreGraphicsState()
     }
@@ -1326,7 +1402,8 @@ open class NSGraphicsContext: NSObject {
     @ObjCMethod("setShouldAntialias:") func setShouldAntialias(_ value: Bool) { if let cgContext { CG.setShouldAntialias(cgContext, value) } }
     @ObjCMethod("setCompositingOperation:") func setCompositingOperation(_ operation: UInt) {}
     @ObjCMethod("compositingOperation") func compositingOperation() -> UInt { 2 }
-    @ObjCMethod("setPatternPhase:") func setPatternPhase(_ phase: CGPoint) {}
+    @ObjCMethod("patternPhase") func patternPhase() -> CGPoint { imagePatternPhase }
+    @ObjCMethod("setPatternPhase:") func setPatternPhase(_ phase: CGPoint) { imagePatternPhase = phase }
 }
 
 /// NSBezierPath: a CGPath, and its line style.
@@ -1429,6 +1506,22 @@ open class NSBezierPath: NSObject {
         CG.release(path)
         self.path = moved
     }
+    @ObjCMethod("elementAtIndex:associatedPoints:")
+    func element(at index: Int, associatedPoints points: UnsafeMutablePointer<CGPoint>?) -> Int {
+        guard let path, let type = CG.pathCubicElement?(path, index, points) else { return -1 }
+        return Int(type >= 3 ? type - 1 : type)
+    }
+
+    @ObjCMethod("setAssociatedPoints:atIndex:")
+    func setAssociatedPoints(_ points: UnsafePointer<CGPoint>?, at index: Int) {
+        if let path, let points { CG.pathSetCubicElement?(path, index, points) }
+    }
+
+    @ObjCMethod("elementAtIndex:")
+    func element(at index: Int) -> Int { element(at: index, associatedPoints: nil) }
+
+    @ObjCMethod("elementCount")
+    func elementCount() -> Int { path.flatMap { CG.pathElementCount?($0) } ?? 0 }
     @ObjCMethod("isEmpty") func isEmpty() -> Bool { path.map { CG.pathIsEmpty($0) } ?? true }
     @ObjCMethod("currentPoint") func currentPoint() -> CGPoint { path.map { CG.pathGetCurrentPoint($0) } ?? .zero }
     @ObjCMethod("bounds") func bounds() -> CGRect { path.map { CG.pathGetBoundingBox($0) } ?? .zero }

@@ -721,13 +721,19 @@ public final class NSPropertyListSerialization: NSObject {
 
     @ObjCClassMethod("dataFromPropertyList:format:errorDescription:")
     static func data(from plist: ObjCObject?, format: UInt, errorDescription: UnsafeMutablePointer<id?>?) -> UnsafeMutableRawPointer? {
-        data(with: plist, format: format, options: 0, error: nil)
+        var error: id?
+        let result = data(with: plist, format: format, options: 0, error: &error)
+        errorDescription?.pointee = error.map { Strings.make(Errors.localizedDescription($0)) }
+        return result
     }
 
     @ObjCClassMethod("propertyListFromData:mutabilityOption:format:errorDescription:")
     static func propertyList(from data: ObjCObject?, mutability: UInt, format: UnsafeMutablePointer<UInt>?,
                              errorDescription: UnsafeMutablePointer<id?>?) -> UnsafeMutableRawPointer? {
-        propertyList(with: data, options: mutability, format: format, error: nil)
+        var error: id?
+        let result = propertyList(with: data, options: mutability, format: format, error: &error)
+        errorDescription?.pointee = error.map { Strings.make(Errors.localizedDescription($0)) }
+        return result
     }
 }
 
