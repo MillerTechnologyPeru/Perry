@@ -53,7 +53,7 @@ open class NSView: NSResponder {
     var postsBoundsChangedNotifications = true
     var identifier: String?
     var toolTip: String?
-    /// The view's shadow (an NSShadow): kept, not drawn, as NSShadow is.
+    /// The view's shadow, stored separately from the current graphics state.
     var shadow: NSObject?
     var appearance: NSObject?
     var nextKeyView: NSObject?

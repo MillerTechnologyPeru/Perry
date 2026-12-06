@@ -155,6 +155,7 @@ open class NSColorPanel: NSPanel {
     nonisolated(unsafe) private static var shared: NSColorPanel?
 
     var panelColor: NSColor = NSColor.whiteColor()
+    private var colorAccessoryView: NSView?
     var showsAlpha = false
     var continuous = true
     var mode = 0
@@ -189,7 +190,8 @@ open class NSColorPanel: NSPanel {
     @ObjCMethod("setMode:") func setMode(_ value: Int) { mode = value }
     @ObjCMethod("setTarget:") func setTarget(_ value: NSObject?) { colorTarget = value?.objcObject }
     @ObjCMethod("setAction:") func setAction(_ value: ObjCSelector?) { colorAction = value }
-    @ObjCMethod("setAccessoryView:") func setAccessoryView(_ value: NSView?) {}
+    @ObjCMethod("accessoryView") func accessoryView() -> NSView? { colorAccessoryView }
+    @ObjCMethod("setAccessoryView:") func setAccessoryView(_ value: NSView?) { colorAccessoryView = value }
     @ObjCMethod("attachColorList:") func attachColorList(_ list: NSObject?) {}
     @ObjCMethod("detachColorList:") func detachColorList(_ list: NSObject?) {}
 }

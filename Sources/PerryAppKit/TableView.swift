@@ -423,6 +423,17 @@ open class NSTableView: NSControl {
     @ObjCMethod("columnAtPoint:")
     func column(at point: CGPoint) -> Int { columnRects().firstIndex { point.x >= $0.x && point.x < $0.x + $0.width } ?? -1 }
 
+    @ObjCMethod("columnsInRect:")
+    func columns(in rect: CGRect) -> NSRange {
+        guard rect.width > 0 else { return NSRange(location: 0, length: 0) }
+        let rects = columnRects()
+        guard let first = rects.firstIndex(where: { $0.x + $0.width > rect.minX && $0.x < rect.maxX }),
+              let last = rects.lastIndex(where: { $0.x + $0.width > rect.minX && $0.x < rect.maxX }) else {
+            return NSRange(location: 0, length: 0)
+        }
+        return NSRange(location: UInt(first), length: UInt(last - first + 1))
+    }
+
     @ObjCMethod("rowsInRect:")
     func rows(in rect: CGRect) -> NSRange {
         let first = max(0, row(at: CGPoint(x: 0, y: max(0, rect.minY))))

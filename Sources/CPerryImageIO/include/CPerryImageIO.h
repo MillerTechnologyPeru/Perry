@@ -42,6 +42,7 @@ int perry_heif_decode(const uint8_t *data, size_t size, perry_decoded *out);
 int perry_tiff_decode(const uint8_t *data, size_t size, perry_decoded *out);
 /// A PDF's first page, rendered at 144 dpi; Poppler is loaded when first needed.
 int perry_pdf_decode(const uint8_t *data, size_t size, perry_decoded *out);
+int perry_pdf_decode_page(const uint8_t *data, size_t size, int page_index, perry_decoded *out);
 /// A Windows bitmap (BMP) file.
 int perry_bmp_decode(const uint8_t *data, size_t size, perry_decoded *out);
 /// A Windows icon or cursor (ICO, CUR): one frame for each image in it.

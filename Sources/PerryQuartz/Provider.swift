@@ -16,6 +16,9 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
     guard ObjCRuntime.load({ name in libobjc.withCString { library in name.withCString { lookup(library, $0) } } }) else {
         quartzFatal("Quartz needs libPerryobjc, which is missing or incomplete")
     }
+    let coreGraphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
+    if info.version >= 3 { _ = coreGraphics.withCString { info.load_library?($0) } }
+    PDFGraphics.lookup = { name in coreGraphics.withCString { library in name.withCString { lookup(library, $0) } } }
     return true
 }
 

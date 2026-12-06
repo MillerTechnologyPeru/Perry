@@ -251,6 +251,7 @@ _GetGWorld
 _GetGWorldDevice
 _GetGWorldPixMap
 _GetGlobalMouse
+_GetIconRef
 _GetIconRefFromFile
 _GetIconRefFromFileInfo
 _GetIndMenuItemWithCommandID
@@ -450,6 +451,7 @@ _PerryCarbonFullScreenPort
 _PerryCarbonPortView
 _PerryCarbonViewPort
 _PinRect
+_PlotIconRefInContext
 _PrimeTime
 _PtInRect
 _QDFlushPortBuffer

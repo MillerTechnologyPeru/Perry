@@ -28,6 +28,51 @@ static IconRef icon_from(void *pointer) {
     return icon && icon->magic == CARBON_ICON_MAGIC ? icon : NULL;
 }
 
+/// The Mac system icon catalog is not installed on Linux.
+OSErr carbon_GetIconRef(int16_t volume, OSType creator, OSType type, IconRef *icon) CARBON_SYMBOL(GetIconRef);
+OSErr carbon_GetIconRef(int16_t volume, OSType creator, OSType type, IconRef *icon) {
+    (void)volume;
+    (void)creator;
+    (void)type;
+    if (!icon) return paramErr;
+    *icon = NULL;
+    return noSuchIconErr;
+}
+
+#if __SIZEOF_POINTER__ == 4
+typedef float icon_coord;
+#else
+typedef double icon_coord;
+#endif
+typedef struct { icon_coord x, y, width, height; } icon_rect;
+
+OSErr carbon_PlotIconRefInContext(void *context, const icon_rect *rect, int16_t align, int16_t transform,
+                                 const void *label, uint32_t flags, IconRef icon) CARBON_SYMBOL(PlotIconRefInContext);
+OSErr carbon_PlotIconRefInContext(void *context, const icon_rect *rect, int16_t align, int16_t transform,
+                                 const void *label, uint32_t flags, IconRef icon) {
+    (void)align;
+    (void)transform;
+    (void)label;
+    (void)flags;
+    if (!(icon = icon_from(icon))) return invalidIconRefErr;
+    if (!context || !rect) return paramErr;
+    const char *graphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
+    void *(*source_from_data)(void *, void *) = carbon_function(graphics, "_CGImageSourceCreateWithData");
+    void *(*image_at_index)(void *, size_t, void *) = carbon_function(graphics, "_CGImageSourceCreateImageAtIndex");
+    void (*draw_image)(void *, icon_rect, void *) = carbon_function(graphics, "_CGContextDrawImage");
+    if (!source_from_data || !image_at_index || !draw_image) return unimpErr;
+    id data = ((id (*)(id, SEL, const void *, size_t))objc_send)(
+        CLASS("NSData"), SELECTOR("dataWithBytes:length:"), icon->bytes, icon->size);
+    void *source = data ? source_from_data(data, NULL) : NULL;
+    if (!source) return noSuchIconErr;
+    void *image = image_at_index(source, 0, NULL);
+    ((void (*)(id, SEL))objc_send)(source, SELECTOR("release"));
+    if (!image) return noSuchIconErr;
+    draw_image(context, *rect, image);
+    ((void (*)(id, SEL))objc_send)(image, SELECTOR("release"));
+    return noErr;
+}
+
 static bool read_whole(const char *path, uint8_t **bytes, size_t *size) {
     FILE *file = fopen(path, "rb");
     if (!file) return false;

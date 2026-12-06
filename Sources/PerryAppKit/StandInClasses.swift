@@ -5,10 +5,10 @@ import PerryObjCInterop
 // them: AppKit controls and controllers not written yet, one of AppKit's
 // private cells, and the views and controllers of frameworks there is no
 // provider for (AddressBook, Automator, DiscRecording, ImageKit, OSAKit,
-// PDFKit, Quartz Composer, QTKit). Xcode 4's Interface Builder looks up
+// Quartz Composer, QTKit). Xcode 4's Interface Builder looks up
 // every class it integrates when it starts, and stops at a missing one.
 // A stand-in does what its superclass does: a stepper is a control with a
-// value, a PDF view an empty view.
+// value.
 
 enum StandInClasses {
     /// Each class, after its superclass where that is a stand-in too.
@@ -37,8 +37,6 @@ enum StandInClasses {
         // OSAKit.
         ("OSAScriptController", "NSController"), ("OSAScriptView", "NSTextView"), ("OSASplitView", "NSSplitView"),
         ("OSADictionaryController", "NSObject"), ("OSADictionaryView", "NSView"), ("OSAImageTextCell", "NSTextFieldCell"),
-        // PDFKit.
-        ("PDFView", "NSView"), ("PDFThumbnailView", "NSView"),
         // Quartz Composer.
         ("QCView", "NSView"), ("QCPatchController", "NSObjectController"), ("QCCompositionParameterView", "NSView"),
         ("QCCompositionPickerView", "NSView"), ("QCPatchParametersView", "NSView"), ("QCPatchEditorView", "NSView"),

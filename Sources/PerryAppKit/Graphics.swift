@@ -1119,7 +1119,14 @@ open class NSImage: NSObject {
     @ObjCMethod("size") func imageSize() -> CGSize { size }
     @ObjCMethod("setSize:") func setSize(_ size: CGSize) { self.size = size }
     @ObjCMethod("name") func imageName() -> String? { name }
-    @ObjCMethod("setName:") func setName(_ name: String?) -> Bool { self.name = name; return true }
+    @ObjCMethod("setName:")
+    func setName(_ name: String?) -> Bool {
+        if let name, let existing = Self.named[name], existing !== self { return false }
+        if let previous = self.name, Self.named[previous] === self { Self.named.removeValue(forKey: previous) }
+        self.name = name
+        if let name { Self.named[name] = self }
+        return true
+    }
     @ObjCMethod("isTemplate") func isTemplate() -> Bool { template }
     @ObjCMethod("setTemplate:") func setTemplate(_ value: Bool) { template = value }
     /// How the image caches its representations: nothing is cached apart

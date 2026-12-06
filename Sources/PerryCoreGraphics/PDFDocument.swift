@@ -1,4 +1,5 @@
 import CPerryGeometry
+import CPerryImageIO
 import Glibc
 import PerryObjCInterop
 
@@ -8,8 +9,7 @@ import PerryObjCInterop
 // pages inherit their boxes and rotation from their parents. A page's
 // boxes are as macOS gives them: the crop box is the media box unless the
 // page has one, the bleed, trim and art boxes the crop box, each within
-// the media box; its rotation is a multiple of 90 from 0 to 270. There is
-// no PDF renderer here: a page is drawn as nothing.
+// the media box; its rotation is a multiple of 90 from 0 to 270.
 
 /// A PDF object.
 indirect enum PDFObject {
@@ -489,9 +489,29 @@ public func CGPDFPageGetRotationAngle(_ page: Ref?) -> Int32 {
     return Int32((quarter + 4) % 4 * 90)
 }
 
-/// There is no PDF renderer here: the page is drawn as nothing.
+/// A raster of the page's crop box at the PDF decoder's resolution, owned by the caller.
+@c(__perryCGPDFPageCreateImage)
+public func perryCGPDFPageCreateImage(_ page: Ref?) -> Ref? {
+    guard let state = CGPDFPageObject.states[page], let document = CGPDFDocumentObject.states[state.document] else { return nil }
+    var decoded = perry_decoded()
+    guard document.bytes.withUnsafeBufferPointer({
+        perry_pdf_decode_page($0.baseAddress, $0.count, Int32(state.number - 1), &decoded)
+    }) != 0 else { return nil }
+    defer { perry_decoded_free(&decoded) }
+    guard let frame = decoded.frames?.pointee, let bytes = frame.rgba else { return nil }
+    return Images.make(Bitmap(width: Int(frame.width), height: Int(frame.height), straight: bytes))
+}
+
 @c(_CGContextDrawPDFPage)
-public func CGContextDrawPDFPage(_ context: Ref?, _ page: Ref?) {}
+public func CGContextDrawPDFPage(_ context: Ref?, _ page: Ref?) {
+    guard let image = perryCGPDFPageCreateImage(page) else { return }
+    defer { ObjCRuntime.release(image) }
+    CGContextDrawImage(context, CGPDFPageGetBoxRect(page, 1), image)
+}
 
 @DarwinC("_CGContextDrawPDFDocument")
-public func CGContextDrawPDFDocument(_ context: Ref?, _ rect: CGRect, _ document: Ref?, _ page: Int32) {}
+public func CGContextDrawPDFDocument(_ context: Ref?, _ rect: CGRect, _ document: Ref?, _ page: Int32) {
+    guard let image = perryCGPDFPageCreateImage(CGPDFDocumentGetPage(document, Int(page))) else { return }
+    defer { ObjCRuntime.release(image) }
+    CGContextDrawImage(context, rect, image)
+}

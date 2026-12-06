@@ -54,11 +54,11 @@ public func DisposePtr(_ block: UnsafeMutableRawPointer?) {
 @c(_MemError) public func MemError() -> Int16 { lastMemoryError }
 
 /// A Handle: a pointer to a master pointer, the block's address, which the
-/// block's size follows. Blocks never move, so locking changes nothing;
-/// temporary memory is the same memory.
+/// block's size and classic lock and purge flags follow it.
 private struct MasterPointer {
     var block: UnsafeMutableRawPointer?
     var size: Int
+    var state: UInt8 = 0
 }
 
 private func newHandle(_ size: Int, clear: Bool) -> UnsafeMutablePointer<MasterPointer>? {
@@ -105,12 +105,29 @@ public func TempDisposeHandle(_ handle: UnsafeMutableRawPointer?, _ result: Unsa
     result?.pointee = 0
 }
 
-@c(_HLock) public func HLock(_ handle: UnsafeMutableRawPointer?) { lastMemoryError = handle == nil ? -109 : 0 }      // nilHandleErr
-@c(_HUnlock) public func HUnlock(_ handle: UnsafeMutableRawPointer?) { lastMemoryError = handle == nil ? -109 : 0 }
+private func updateHandleState(_ handle: UnsafeMutableRawPointer?, _ update: (UInt8) -> UInt8) {
+    guard let entry = master(handle) else { lastMemoryError = -109; return }
+    entry.pointee.state = update(entry.pointee.state)
+    lastMemoryError = 0
+}
+
+@c(_HGetState)
+public func HGetState(_ handle: UnsafeMutableRawPointer?) -> Int8 {
+    guard let entry = master(handle) else { lastMemoryError = -109; return 0 }
+    lastMemoryError = 0
+    return Int8(bitPattern: entry.pointee.state)
+}
+
+@c(_HSetState)
+public func HSetState(_ handle: UnsafeMutableRawPointer?, _ state: Int8) {
+    updateHandleState(handle) { _ in UInt8(bitPattern: state) }
+}
+
+@c(_HLock) public func HLock(_ handle: UnsafeMutableRawPointer?) { updateHandleState(handle) { $0 | 0x80 } }
+@c(_HUnlock) public func HUnlock(_ handle: UnsafeMutableRawPointer?) { updateHandleState(handle) { $0 & ~0x80 } }
 @c(_HLockHi) public func HLockHi(_ handle: UnsafeMutableRawPointer?) { HLock(handle) }
-// Nothing is purged here, so whether a handle may be is the program's note.
-@c(_HPurge) public func HPurge(_ handle: UnsafeMutableRawPointer?) { lastMemoryError = handle == nil ? -109 : 0 }
-@c(_HNoPurge) public func HNoPurge(_ handle: UnsafeMutableRawPointer?) { lastMemoryError = handle == nil ? -109 : 0 }
+@c(_HPurge) public func HPurge(_ handle: UnsafeMutableRawPointer?) { updateHandleState(handle) { $0 | 0x40 } }
+@c(_HNoPurge) public func HNoPurge(_ handle: UnsafeMutableRawPointer?) { updateHandleState(handle) { $0 & ~0x40 } }
 
 @c(_TempHLock)
 public func TempHLock(_ handle: UnsafeMutableRawPointer?, _ result: UnsafeMutablePointer<Int16>?) {
@@ -146,7 +163,8 @@ public func SetHandleSize(_ handle: UnsafeMutableRawPointer?, _ size: Int) {
         lastMemoryError = -108
         return
     }
-    handle.pointee = MasterPointer(block: block, size: size)
+    handle.pointee.block = block
+    handle.pointee.size = size
     lastMemoryError = 0
 }
 

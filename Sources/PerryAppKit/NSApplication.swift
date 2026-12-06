@@ -490,6 +490,10 @@ open class NSApplication: NSResponder {
     @ObjCMethod("mainWindow") func mainWindow() -> NSWindow? { Windows.main }
     @ObjCMethod("windowWithWindowNumber:") func window(withWindowNumber number: Int) -> NSWindow? { Windows.numbered(number) }
     @ObjCMethod("orderedWindows") func orderedWindows() -> NSObject { NSMutableArray.of(Windows.all.reversed()) }
+    @ObjCMethod("orderedDocuments") func orderedDocuments() -> NSObject {
+        let documents = NSDocumentController.shared().documents
+        return NSMutableArray.of(documents.reversed())
+    }
     @ObjCMethod("makeWindowsPerform:inOrder:")
     func makeWindowsPerform(_ selector: ObjCSelector?, inOrder: Bool) -> NSWindow? {
         guard let selector else { return nil }

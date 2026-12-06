@@ -619,12 +619,12 @@ open class NSMutableParagraphStyle: NSParagraphStyle {
     func setParagraphStyle(_ other: NSParagraphStyle?) { other?.copyValues(to: self) }
 }
 
-/// NSShadow: kept, not drawn.
+/// Applies the shadow to the current graphics state.
 @ObjCClass("NSShadow")
 open class NSShadow: NSObject {
     var offset = CGSize.zero
     var blurRadius: CGFloat = 0
-    var color: NSObject?
+    var color: NSObject? = NSColor(white: 0, alpha: 1.0 / 3)
 
     @ObjCMethod("init")
     public required override init() { super.init() }
@@ -638,5 +638,11 @@ open class NSShadow: NSObject {
     @ObjCMethod("setShadowBlurRadius:") func setShadowBlurRadius(_ value: CGFloat) { blurRadius = value }
     @ObjCMethod("shadowColor") func shadowColor() -> NSObject? { color }
     @ObjCMethod("setShadowColor:") func setShadowColor(_ value: NSObject?) { color = value }
-    @ObjCMethod("set") func set() {}
+    @ObjCMethod("set") func set() {
+        guard let context = NSGraphicsContext.currentCG else { return }
+        let shadowColor = color?.as(NSColor.self)
+        withExtendedLifetime(shadowColor) {
+            CG.setShadowWithColor(context, offset, max(0, blurRadius), shadowColor?.cgColorRef)
+        }
+    }
 }

@@ -29,6 +29,7 @@ enum CG {
     nonisolated(unsafe) static var getCTM: (@convention(c) (Ref) -> CGAffineTransform)!
     nonisolated(unsafe) static var setFillColorWithColor: (@convention(c) (Ref, Ref) -> Void)!
     nonisolated(unsafe) static var setStrokeColorWithColor: (@convention(c) (Ref, Ref) -> Void)!
+    nonisolated(unsafe) static var setShadowWithColor: (@convention(c) (Ref, CGSize, CGFloat, Ref) -> Void)!
     nonisolated(unsafe) static var setAlpha: (@convention(c) (Ref, CGFloat) -> Void)!
     nonisolated(unsafe) static var setLineWidth: (@convention(c) (Ref, CGFloat) -> Void)!
     nonisolated(unsafe) static var setLineCap: (@convention(c) (Ref, Int32) -> Void)!
@@ -120,6 +121,7 @@ enum CG {
         setFillColorWithColor = bind("CGContextSetFillColorWithColor")
         setStrokeColorWithColor = bind("CGContextSetStrokeColorWithColor")
         setAlpha = bind("CGContextSetAlpha")
+        setShadowWithColor = bind("CGContextSetShadowWithColor")
         setLineWidth = bind("CGContextSetLineWidth")
         setLineCap = bind("CGContextSetLineCap")
         setLineJoin = bind("CGContextSetLineJoin")
