@@ -495,17 +495,30 @@ enum CollectionOperators {
                 let order = ObjC.sendInt(value, compare, best)
                 return (name == "@max" ? order > 0 : order < 0) ? value : best
             }
+        case "@unionOfArrays", "@distinctUnionOfArrays":
+            var elements: [id] = []
+            for value in values {
+                guard ObjC.isKind(value, of: Arrays.arrayClass) else {
+                    Exceptions.raise(name: "NSInvalidArgumentException", reason: "\(name) requires arrays")
+                }
+                elements.append(contentsOf: Arrays.elements(value))
+            }
+            return Arrays.autoreleased(name == "@unionOfArrays" ? elements : distinct(elements))
         case "@unionOfObjects":
             return Arrays.autoreleased(values)
         case "@distinctUnionOfObjects":
-            var distinct: [id] = []
-            for value in values where !distinct.contains(where: { ObjC.sendBool($0, Selectors.isEqual, value) }) {
-                distinct.append(value)
-            }
-            return Arrays.autoreleased(distinct)
+            return Arrays.autoreleased(distinct(values))
         default:
             foundationFatal("[<\(ObjC.className(collection)) \(collection)> valueForKeyPath:]: this class does not implement the \(name.dropFirst()) operation.")
         }
+    }
+
+    private static func distinct(_ values: [id]) -> [id] {
+        var result: [id] = []
+        for value in values where !result.contains(where: { ObjC.sendBool($0, Selectors.isEqual, value) }) {
+            result.append(value)
+        }
+        return result
     }
 }
 
