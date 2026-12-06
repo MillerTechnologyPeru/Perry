@@ -1,3 +1,4 @@
+import Glibc
 import GraphiteCore
 import GraphiteTasks
 import PerryObjCInterop
@@ -41,6 +42,12 @@ private func word(_ pointer: UnsafeMutableRawPointer?) -> UInt {
 
 private func pointer(_ word: UInt) -> UnsafeMutableRawPointer? {
     UnsafeMutableRawPointer(bitPattern: word)
+}
+
+/// Logical processors available to Multiprocessing Services.
+@c(_MPProcessors)
+public func MPProcessors() -> UInt32 {
+    UInt32(clamping: max(1, sysconf(Int32(_SC_NPROCESSORS_ONLN))))
 }
 
 // MARK: - Queues
