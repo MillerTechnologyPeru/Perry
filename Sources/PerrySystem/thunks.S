@@ -458,8 +458,6 @@ PASSTHROUGH _gmtime, gmtime
 PASSTHROUGH _mktime, mktime
 PASSTHROUGH _remove, remove
 PASSTHROUGH _system, system
-PASSTHROUGH _isdigit, isdigit
-PASSTHROUGH _isspace, isspace
 PASSTHROUGH _fnmatch, fnmatch
 PASSTHROUGH _inet_aton, inet_aton
 PASSTHROUGH _gethostbyname, gethostbyname

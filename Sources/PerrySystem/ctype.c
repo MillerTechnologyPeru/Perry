@@ -74,5 +74,23 @@ int darwin_digittoint(int c) {
     return 0;
 }
 
-int darwin_isxdigit(int c) DARWIN_SYMBOL(isxdigit);
-int darwin_isxdigit(int c) { return (c >= 0 && c < 256) && (darwin_DefaultRuneLocale.runetype[c] & X) != 0; }
+// Older binaries call these functions directly. Use the same C locale table
+// as Darwin's inline functions.
+#define DARWIN_CTYPE(name, bits) \
+    int darwin_##name(int c) DARWIN_SYMBOL(name); \
+    int darwin_##name(int c) { return c >= 0 && c < 256 && (darwin_DefaultRuneLocale.runetype[c] & (bits)) != 0; }
+
+DARWIN_CTYPE(isalnum, A | D)
+DARWIN_CTYPE(isalpha, A)
+DARWIN_CTYPE(isblank, B)
+DARWIN_CTYPE(iscntrl, C)
+DARWIN_CTYPE(isdigit, D)
+DARWIN_CTYPE(isgraph, G)
+DARWIN_CTYPE(islower, L)
+DARWIN_CTYPE(isprint, R)
+DARWIN_CTYPE(ispunct, P)
+DARWIN_CTYPE(isspace, S)
+DARWIN_CTYPE(isupper, U)
+DARWIN_CTYPE(isxdigit, X)
+
+#undef DARWIN_CTYPE

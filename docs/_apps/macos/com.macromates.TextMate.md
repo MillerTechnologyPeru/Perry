@@ -39,9 +39,29 @@ reports:
     level: 4
     source: maintainer
     notes: The x86_64 build runs with no missing functions or selectors logged; its editor, gutter and status bar draw and it takes typing.
+  - pr: 551
+    date: 2026-12-06
+    perry: "4caa71fe"
+    platform: macos
+    cpu: i386
+    app_version: "1.5.10"
+    hardware: Dell OptiPlex 7020
+    os: Debian 13
+    resolution: "1280x900"
+    graphics: OpenGL ES 2
+    level: 2
+    source: body
+    notes: The registration and terminal setup dialogs render and can be dismissed. The process stays running. The editor needs AppKit tooltip and ATSUI text-layout APIs.
 ---
 
 On x86_64 TextMate looks its home folder up with `getpwuid`, and retries
 until it finds it, so it needs a user database entry for the user it runs
 as (a container may not have one). Its bundles are read from
 `~/Library/Application Support/TextMate/Managed`, here a copy of a Mac's.
+
+TextMate 1.5.10 ran with `perry32` in an offline Xvfb session using SDL's
+OpenGL ES 2 renderer. The test selected **Later** at registration and
+**Don't Create** at terminal setup. The same bundle also contains a PowerPC
+slice, which awaits testing on the offline iBook.
+
+[Registration Request dialog](https://raw.githubusercontent.com/MillerTechnologyPeru/Perry/e2c24e41c6c66328efa21c17bfcfdf1f8161330e/Screenshots/textmate-i386/registration.png) · [Enhanced Terminal Usage dialog](https://raw.githubusercontent.com/MillerTechnologyPeru/Perry/e2c24e41c6c66328efa21c17bfcfdf1f8161330e/Screenshots/textmate-i386/terminal-setup.png)

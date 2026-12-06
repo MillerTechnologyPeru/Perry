@@ -583,6 +583,216 @@ static perry_plist *parse_xml(const uint8_t *bytes, size_t length, const char **
     return root;
 }
 
+// MARK: - OpenStep plist
+
+typedef struct openstep {
+    const char *p;
+    const char *end;
+} openstep;
+
+static bool openstep_space(openstep *s) {
+    while (s->p < s->end) {
+        if (isspace((unsigned char)*s->p)) {
+            s->p++;
+        } else if (s->end - s->p >= 2 && memcmp(s->p, "//", 2) == 0) {
+            const char *newline = memchr(s->p, '\n', (size_t)(s->end - s->p));
+            s->p = newline ? newline + 1 : s->end;
+        } else if (s->end - s->p >= 2 && memcmp(s->p, "/*", 2) == 0) {
+            const char *close = memmem(s->p + 2, (size_t)(s->end - s->p - 2), "*/", 2);
+            if (!close)
+                return false;
+            s->p = close + 2;
+        } else {
+            break;
+        }
+    }
+    return true;
+}
+
+static bool openstep_take(openstep *s, char c) {
+    if (!openstep_space(s) || s->p == s->end || *s->p != c)
+        return false;
+    s->p++;
+    return true;
+}
+
+static int hex_digit(unsigned char c) {
+    if (c >= '0' && c <= '9')
+        return c - '0';
+    c = (unsigned char)tolower(c);
+    return c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+}
+
+static bool openstep_code_unit(openstep *s, uint32_t *value) {
+    if (s->end - s->p < 4)
+        return false;
+    *value = 0;
+    for (int i = 0; i < 4; i++) {
+        int digit = hex_digit((unsigned char)*s->p++);
+        if (digit < 0)
+            return false;
+        *value = *value * 16 + (uint32_t)digit;
+    }
+    return true;
+}
+
+static bool openstep_escape(openstep *s, uint32_t *value) {
+    if (s->p == s->end)
+        return false;
+    unsigned char c = (unsigned char)*s->p++;
+    const char *escapes = "abfnrtv";
+    const char *found = c ? strchr(escapes, c) : NULL;
+    if (found) {
+        *value = (unsigned char)"\a\b\f\n\r\t\v"[found - escapes];
+    } else if (c == 'U' || c == 'u') {
+        if (!openstep_code_unit(s, value))
+            return false;
+        // An escaped UTF-16 surrogate pair represents a single UTF-8 scalar.
+        if (*value >= 0xd800 && *value <= 0xdbff) {
+            uint32_t low;
+            if (s->end - s->p < 2 || s->p[0] != '\\' || (s->p[1] != 'U' && s->p[1] != 'u'))
+                return false;
+            s->p += 2;
+            if (!openstep_code_unit(s, &low) || low < 0xdc00 || low > 0xdfff)
+                return false;
+            *value = 0x10000 + ((*value - 0xd800) << 10) + low - 0xdc00;
+        } else if (*value >= 0xdc00 && *value <= 0xdfff) {
+            return false;
+        }
+    } else if (c >= '0' && c <= '7') {
+        *value = c - '0';
+        for (int i = 1; i < 3 && s->p < s->end && *s->p >= '0' && *s->p <= '7'; i++)
+            *value = *value * 8 + (uint32_t)(*s->p++ - '0');
+    } else {
+        *value = c;
+    }
+    return *value != 0;
+}
+
+static char *openstep_string(openstep *s) {
+    if (!openstep_space(s) || s->p == s->end)
+        return NULL;
+    if (*s->p != '"') {
+        const char *start = s->p;
+        while (s->p < s->end) {
+            unsigned char c = (unsigned char)*s->p;
+            if (!(isalnum(c) || c >= 0x80 || (c && strchr("_$+/:.-", c))))
+                break;
+            s->p++;
+        }
+        return start == s->p ? NULL : strndup(start, (size_t)(s->p - start));
+    }
+
+    s->p++;
+    char *text = NULL;
+    size_t length = 0, capacity = 0;
+    while (s->p < s->end) {
+        char c = *s->p++;
+        if (c == '"')
+            return text ? text : strdup("");
+        if (c == '\\') {
+            uint32_t value;
+            if (!openstep_escape(s, &value))
+                break;
+            append_utf8(&text, &length, &capacity, value);
+        } else if (c) {
+            append_byte(&text, &length, &capacity, c);
+        } else {
+            break;
+        }
+    }
+    free(text);
+    return NULL;
+}
+
+static perry_plist *openstep_value(openstep *s, int depth);
+
+static perry_plist *openstep_container(openstep *s, int depth, bool dict) {
+    perry_plist *node = new_node(dict ? PERRY_PLIST_DICT : PERRY_PLIST_ARRAY);
+    char close = dict ? '}' : ')';
+    while (!openstep_take(s, close)) {
+        char *key = dict ? openstep_string(s) : NULL;
+        perry_plist *value = (!dict || (key && openstep_take(s, '='))) ? openstep_value(s, depth + 1) : NULL;
+        if (!value || (dict && !openstep_take(s, ';'))) {
+            free(key);
+            perry_plist_free(value);
+            goto invalid;
+        }
+        container_append(node, key, value);
+        if (!dict && !openstep_take(s, ',')) {
+            if (openstep_take(s, close))
+                return node;
+            goto invalid;
+        }
+    }
+    return node;
+
+invalid:
+    perry_plist_free(node);
+    return NULL;
+}
+
+static perry_plist *openstep_data(openstep *s) {
+    char *bytes = NULL;
+    size_t length = 0, capacity = 0;
+    int high = -1;
+    while (s->p < s->end) {
+        unsigned char c = (unsigned char)*s->p++;
+        if (isspace(c))
+            continue;
+        if (c == '>' && high < 0) {
+            perry_plist *node = new_node(PERRY_PLIST_DATA);
+            node->data.bytes = (uint8_t *)bytes;
+            node->data.length = length;
+            return node;
+        }
+        int digit = hex_digit(c);
+        if (digit < 0)
+            break;
+        if (high < 0) {
+            high = digit;
+        } else {
+            append_byte(&bytes, &length, &capacity, (char)(high * 16 + digit));
+            high = -1;
+        }
+    }
+    free(bytes);
+    return NULL;
+}
+
+static perry_plist *openstep_value(openstep *s, int depth) {
+    if (depth > 64 || !openstep_space(s) || s->p == s->end)
+        return NULL;
+    char c = *s->p;
+    if (c == '{' || c == '(') {
+        s->p++;
+        return openstep_container(s, depth, c == '{');
+    }
+    if (c == '<') {
+        s->p++;
+        return openstep_data(s);
+    }
+    char *text = openstep_string(s);
+    if (!text)
+        return NULL;
+    perry_plist *node = new_node(PERRY_PLIST_STRING);
+    node->string = text;
+    return node;
+}
+
+static perry_plist *parse_openstep(const uint8_t *bytes, size_t length) {
+    if (length >= 3 && memcmp(bytes, "\xef\xbb\xbf", 3) == 0) {
+        bytes += 3;
+        length -= 3;
+    }
+    openstep s = { (const char *)bytes, (const char *)bytes + length };
+    perry_plist *root = openstep_value(&s, 0);
+    if (root && openstep_space(&s) && s.p == s.end)
+        return root;
+    perry_plist_free(root);
+    return NULL;
+}
+
 // MARK: - Entry points
 
 perry_plist *perry_plist_parse(const uint8_t *bytes, size_t length, const char **error) {
@@ -592,7 +802,13 @@ perry_plist *perry_plist_parse(const uint8_t *bytes, size_t length, const char *
     *error = NULL;
     if (length >= 8 && memcmp(bytes, "bplist00", 8) == 0)
         return parse_binary(bytes, length, error);
-    return parse_xml(bytes, length, error);
+    perry_plist *root = parse_xml(bytes, length, error);
+    if (!root && length) {
+        root = parse_openstep(bytes, length);
+        if (root)
+            *error = NULL;
+    }
+    return root;
 }
 
 perry_plist *perry_plist_load(const char *path, const char **error) {
