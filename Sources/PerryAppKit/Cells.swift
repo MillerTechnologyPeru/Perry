@@ -1652,6 +1652,7 @@ open class NSSegmentedCell: NSActionCell {
     @ObjCMethod("menuForSegment:") func menu(forSegment index: Int) -> NSObject? { checked(index) ? segments[index].menu : nil }
     @ObjCMethod("trackingMode") func cellTrackingMode() -> UInt { trackingMode }
     @ObjCMethod("setTrackingMode:") func setTrackingMode(_ value: UInt) { trackingMode = value }
+    @ObjCMethod("_isTextured") func isTextured() -> Bool { segmentStyle == 2 || segmentStyle == 4 || segmentStyle == 5 }
     @ObjCMethod("segmentStyle") func cellSegmentStyle() -> Int { segmentStyle }
     @ObjCMethod("setSegmentStyle:") func setSegmentStyle(_ value: Int) { segmentStyle = value }
     @ObjCMethod("setImageScaling:forSegment:") func setImageScaling(_ scaling: UInt, forSegment index: Int) {}
@@ -1674,7 +1675,9 @@ open class NSSegmentedCell: NSActionCell {
     override func draw(withFrame frame: CGRect, in view: NSView?) {
         guard let context = NSGraphicsContext.currentCG else { return }
         let bezel = CGRect(x: frame.minX + 1, y: frame.midY - min(frame.height, 22) / 2 + 0.5, width: frame.width - 2, height: min(frame.height, 22) - 1)
-        CG.fill(CG.roundedRect(bezel, radius: 5), NSColor.whiteColor(), in: context)
+        let textured = Send.bool(objcObject, "_isTextured") || (segmentStyle == 0 && view?.superview is ToolbarView)
+        let bezelColor = textured ? NSColor(white: 0.76, alpha: 1) : NSColor.whiteColor()
+        CG.fill(CG.roundedRect(bezel, radius: 5), bezelColor, in: context)
         CG.stroke(CG.roundedRect(bezel, radius: 5), NSColor(white: 0, alpha: 0.2), width: 0.5, in: context)
         let lineHeight = Text.lineHeight(effectiveFont)
         for (index, rect) in frames(in: bezel).enumerated() {
