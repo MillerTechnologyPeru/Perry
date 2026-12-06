@@ -234,6 +234,22 @@ open class NSMatrix: NSControl {
 
     // MARK: Selection
 
+    @ObjCMethod("setState:atRow:column:")
+    func setState(_ state: Int, atRow row: Int, column: Int) {
+        guard let index = index(row: row, column: column) else { return }
+        if mode == .radio {
+            if state != 0 {
+                select(index: index)
+            } else if selectedIndex == index {
+                guard allowsEmptySelection else { return }
+                select(index: nil)
+            }
+        }
+        let cell = cells[index]
+        cell.setState(state)
+        setNeedsDisplay(true)
+    }
+
     /// Selects the cell at `index`, or none for nil: in radio mode it alone
     /// is on; in highlight and list modes it alone is highlighted.
     func select(index: Int?) {
