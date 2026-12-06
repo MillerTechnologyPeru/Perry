@@ -19,6 +19,16 @@ struct Encoder {
     /// raise if given them.
     var isKeyed: Bool { coder.sendAllowsKeyedCoding() }
 
+    /// Whether to write the key `name`: not on an unkeyed coder, which
+    /// raises at one. A class that only writes keys then leaves its values
+    /// out of an NSArchiver's archive, where the program that archived it
+    /// would be sent an exception.
+    private func writes(_ name: String) -> Bool {
+        if isKeyed { return true }
+        Trace.log("encoder: \(coder.describedByObject() ?? "a coder") is unkeyed, leaving out \(name)")
+        return false
+    }
+
     /// An unkeyed coder's next value, of a one-type encoding ("c", "f").
     func value<T>(_ type: String, _ value: T) {
         var value = value
@@ -35,6 +45,7 @@ struct Encoder {
     func nextObject(_ value: NSObject?) { Send.void(coder.objcObject, "encodeObject:", value?.objcObject) }
 
     func object(_ value: NSObject?, _ name: String) {
+        guard writes(name) else { return }
         guard let value else { return }
         Send.void(coder.objcObject, "encodeObject:forKey:", value.objcObject, key(name))
     }
@@ -43,18 +54,22 @@ struct Encoder {
         object(NSObject(objCReturnValue: value.objCReturnValue()), name)
     }
     func integer(_ value: Int, _ name: String) {
+        guard writes(name) else { return }
         typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, Int64, UnsafeMutableRawPointer?) -> Void
         unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(coder.objcObject, ObjCRuntime.selector("encodeInt64:forKey:"), Int64(value), key(name))
     }
     func bool(_ value: Bool, _ name: String) {
+        guard writes(name) else { return }
         typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, Bool, UnsafeMutableRawPointer?) -> Void
         unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(coder.objcObject, ObjCRuntime.selector("encodeBool:forKey:"), value, key(name))
     }
     func double(_ value: Double, _ name: String) {
+        guard writes(name) else { return }
         typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, Double, UnsafeMutableRawPointer?) -> Void
         unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(coder.objcObject, ObjCRuntime.selector("encodeDouble:forKey:"), value, key(name))
     }
     func bytes(_ value: [UInt8], _ name: String) {
+        guard writes(name) else { return }
         typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeRawPointer?, Int, UnsafeMutableRawPointer?) -> Void
         value.withUnsafeBytes {
             unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(coder.objcObject, ObjCRuntime.selector("encodeBytes:length:forKey:"), $0.baseAddress,
@@ -62,10 +77,12 @@ struct Encoder {
         }
     }
     func rect(_ value: CGRect, _ name: String) {
+        guard writes(name) else { return }
         typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, CGRect, UnsafeMutableRawPointer?) -> Void
         unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(coder.objcObject, ObjCRuntime.selector("encodeRect:forKey:"), value, key(name))
     }
     func size(_ value: CGSize, _ name: String) {
+        guard writes(name) else { return }
         typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, CGSize, UnsafeMutableRawPointer?) -> Void
         unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(coder.objcObject, ObjCRuntime.selector("encodeSize:forKey:"), value, key(name))
     }
