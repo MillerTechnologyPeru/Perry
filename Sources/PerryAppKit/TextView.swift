@@ -1046,6 +1046,7 @@ open class NSTextView: NSText {
     var selectedRange = NSRange(location: 0, length: 0)
     var insertionPointColor: NSColor?
     var allowsUndo = false
+    var acceptsGlyphInfo = false
     var allowsDocumentBackgroundColorChange = false
     var importsGraphics = false
     var usesFindBar = false
@@ -1488,6 +1489,8 @@ open class NSTextView: NSText {
     @ObjCMethod("insertionPointColor") func viewInsertionPointColor() -> NSColor? { insertionPointColor }
     @ObjCMethod("setInsertionPointColor:") func setInsertionPointColor(_ value: NSColor?) { insertionPointColor = value }
     @ObjCMethod("allowsUndo") func viewAllowsUndo() -> Bool { allowsUndo }
+    @ObjCMethod("acceptsGlyphInfo") func viewAcceptsGlyphInfo() -> Bool { acceptsGlyphInfo }
+    @ObjCMethod("setAcceptsGlyphInfo:") func setAcceptsGlyphInfo(_ value: Bool) { acceptsGlyphInfo = value }
     @ObjCMethod("setAllowsUndo:") func setAllowsUndo(_ value: Bool) { allowsUndo = value }
     @ObjCMethod("usesFindBar") func viewUsesFindBar() -> Bool { usesFindBar }
     @ObjCMethod("setUsesFindBar:") func setUsesFindBar(_ value: Bool) {

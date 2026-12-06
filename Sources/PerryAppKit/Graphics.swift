@@ -679,6 +679,9 @@ open class NSFont: NSObject {
         return font
     }
 
+    @ObjCMethod("widthOfString:")
+    func width(of text: String?) -> CGFloat { Text.width(text ?? "", font: self) }
+
     @ObjCClassMethod("systemFontOfSize:") static func systemFont(ofSize size: CGFloat) -> NSFont { system(size: size) }
     @ObjCClassMethod("systemFontOfSize:weight:")
     static func systemFont(ofSize size: CGFloat, weight: CGFloat) -> NSFont { system(size: size, weight: weight) }
