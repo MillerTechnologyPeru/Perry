@@ -54,9 +54,12 @@ open class MDLLightProbe: MDLLight {
                                                irradianceCubemap: MDLTexture.engine(of: irradianceCubemap)) else { return nil }
         // Model I/O's probe keeps an unnamed copy of the reflective cube map, not the texture it was given.
         if let given = made.reflectiveTexture, let texels = given.texelDataWithTopLeftOrigin(), let encoding = given.channelEncoding {
-            made.reflectiveTexture = ModelTexture(data: texels, topLeftOrigin: true, name: "", dimensions: given.dimensions,
-                                                  rowStride: given.rowStride, channelCount: given.channelCount,
-                                                  channelEncoding: encoding, isCube: given.isCube)
+            let copy = ModelTexture(data: texels, topLeftOrigin: true, name: "", dimensions: given.dimensions,
+                                    rowStride: given.rowStride, channelCount: given.channelCount,
+                                    channelEncoding: encoding, isCube: given.isCube)
+            // On macOS the reflective RGBA copy has alpha even when its texels are opaque.
+            if Runtime.isMacApp && given.channelCount == 4 { copy.hasAlphaValues = true }
+            made.reflectiveTexture = copy
         }
         return MDLObject.adopting(made) as? MDLLightProbe
     }
