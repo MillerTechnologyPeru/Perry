@@ -349,13 +349,24 @@ open class NSUserDefaultsController: NSController {
 @ObjCClass("NSPrintInfo")
 open class NSPrintInfo: NSObject {
     nonisolated(unsafe) static var shared: NSPrintInfo?
-    var paperSize = CGSize(width: 612, height: 792)
-    var margins = NSEdgeInsets(top: 72, left: 72, bottom: 72, right: 72)
-    var orientation = 0
-    var horizontalPagination = 0
-    var verticalPagination = 0
-    var horizontallyCentered = true
-    var verticallyCentered = true
+    private var attributes = NSMutableDictionary.empty()
+
+    @ObjCMethod("initWithDictionary:")
+    public required init(dictionary: NSObject?) {
+        super.init()
+        if let copied = Send.object(dictionary?.objcObject, "mutableCopy") {
+            attributes = NSMutableDictionary(objcObject: copied, ownership: .adopt)
+        }
+    }
+
+    private func number(_ key: String, default fallback: Double) -> Double {
+        guard let object = attributes.object(forKey: key) else { return fallback }
+        return Send.double(object.objcObject, "doubleValue")
+    }
+
+    private func setNumber(_ key: String, _ value: Double) {
+        attributes.set(NSNumber.make(double: value), forKey: key)
+    }
 
     @ObjCMethod("init")
     public required override init() { super.init() }
@@ -369,29 +380,46 @@ open class NSPrintInfo: NSObject {
     }
     @ObjCClassMethod("setSharedPrintInfo:") static func setSharedPrintInfo(_ info: NSPrintInfo?) { shared = info }
 
-    @ObjCMethod("paperSize") func infoPaperSize() -> CGSize { paperSize }
-    @ObjCMethod("setPaperSize:") func setPaperSize(_ value: CGSize) { paperSize = value }
+    @ObjCMethod("paperSize")
+    func infoPaperSize() -> CGSize {
+        guard let value = attributes.object(forKey: "NSPaperSize") else { return CGSize(width: 612, height: 792) }
+        return Send.size(value.objcObject, "sizeValue")
+    }
+    @ObjCMethod("setPaperSize:") func setPaperSize(_ value: CGSize) {
+        attributes.set(NSValue.boxing(value), forKey: "NSPaperSize")
+    }
     @ObjCMethod("imageablePageBounds")
-    func imageablePageBounds() -> CGRect { CGRect(x: 18, y: 18, width: paperSize.width - 36, height: paperSize.height - 36) }
-    @ObjCMethod("topMargin") func topMargin() -> CGFloat { margins.top }
-    @ObjCMethod("setTopMargin:") func setTopMargin(_ value: CGFloat) { margins.top = value }
-    @ObjCMethod("bottomMargin") func bottomMargin() -> CGFloat { margins.bottom }
-    @ObjCMethod("setBottomMargin:") func setBottomMargin(_ value: CGFloat) { margins.bottom = value }
-    @ObjCMethod("leftMargin") func leftMargin() -> CGFloat { margins.left }
-    @ObjCMethod("setLeftMargin:") func setLeftMargin(_ value: CGFloat) { margins.left = value }
-    @ObjCMethod("rightMargin") func rightMargin() -> CGFloat { margins.right }
-    @ObjCMethod("setRightMargin:") func setRightMargin(_ value: CGFloat) { margins.right = value }
-    @ObjCMethod("orientation") func infoOrientation() -> Int { orientation }
-    @ObjCMethod("setOrientation:") func setOrientation(_ value: Int) { orientation = value }
-    @ObjCMethod("horizontalPagination") func infoHorizontalPagination() -> Int { horizontalPagination }
-    @ObjCMethod("setHorizontalPagination:") func setHorizontalPagination(_ value: Int) { horizontalPagination = value }
-    @ObjCMethod("verticalPagination") func infoVerticalPagination() -> Int { verticalPagination }
-    @ObjCMethod("setVerticalPagination:") func setVerticalPagination(_ value: Int) { verticalPagination = value }
-    @ObjCMethod("isHorizontallyCentered") func isHorizontallyCentered() -> Bool { horizontallyCentered }
-    @ObjCMethod("setHorizontallyCentered:") func setHorizontallyCentered(_ value: Bool) { horizontallyCentered = value }
-    @ObjCMethod("isVerticallyCentered") func isVerticallyCentered() -> Bool { verticallyCentered }
-    @ObjCMethod("setVerticallyCentered:") func setVerticallyCentered(_ value: Bool) { verticallyCentered = value }
-    @ObjCMethod("dictionary") func dictionary() -> NSObject { NSMutableDictionary.empty() }
+    func imageablePageBounds() -> CGRect {
+        let size = infoPaperSize()
+        return CGRect(x: 18, y: 18, width: size.width - 36, height: size.height - 36)
+    }
+    @ObjCMethod("topMargin") func topMargin() -> CGFloat { CGFloat(number("NSTopMargin", default: 72)) }
+    @ObjCMethod("setTopMargin:") func setTopMargin(_ value: CGFloat) { setNumber("NSTopMargin", Double(value)) }
+    @ObjCMethod("bottomMargin") func bottomMargin() -> CGFloat { CGFloat(number("NSBottomMargin", default: 72)) }
+    @ObjCMethod("setBottomMargin:") func setBottomMargin(_ value: CGFloat) { setNumber("NSBottomMargin", Double(value)) }
+    @ObjCMethod("leftMargin") func leftMargin() -> CGFloat { CGFloat(number("NSLeftMargin", default: 72)) }
+    @ObjCMethod("setLeftMargin:") func setLeftMargin(_ value: CGFloat) { setNumber("NSLeftMargin", Double(value)) }
+    @ObjCMethod("rightMargin") func rightMargin() -> CGFloat { CGFloat(number("NSRightMargin", default: 72)) }
+    @ObjCMethod("setRightMargin:") func setRightMargin(_ value: CGFloat) { setNumber("NSRightMargin", Double(value)) }
+    @ObjCMethod("orientation") func infoOrientation() -> Int { Send.integer(attributes.object(forKey: "NSOrientation")?.objcObject, "integerValue") }
+    @ObjCMethod("setOrientation:") func setOrientation(_ value: Int) { setNumber("NSOrientation", Double(value)) }
+    @ObjCMethod("horizontalPagination") func infoHorizontalPagination() -> Int {
+        Send.integer(attributes.object(forKey: "NSHorizontalPagination")?.objcObject, "integerValue")
+    }
+    @ObjCMethod("setHorizontalPagination:") func setHorizontalPagination(_ value: Int) { setNumber("NSHorizontalPagination", Double(value)) }
+    @ObjCMethod("verticalPagination") func infoVerticalPagination() -> Int {
+        Send.integer(attributes.object(forKey: "NSVerticalPagination")?.objcObject, "integerValue")
+    }
+    @ObjCMethod("setVerticalPagination:") func setVerticalPagination(_ value: Int) { setNumber("NSVerticalPagination", Double(value)) }
+    @ObjCMethod("isHorizontallyCentered") func isHorizontallyCentered() -> Bool { number("NSHorizontallyCentered", default: 1) != 0 }
+    @ObjCMethod("setHorizontallyCentered:") func setHorizontallyCentered(_ value: Bool) {
+        attributes.set(NSNumber.make(bool: value), forKey: "NSHorizontallyCentered")
+    }
+    @ObjCMethod("isVerticallyCentered") func isVerticallyCentered() -> Bool { number("NSVerticallyCentered", default: 1) != 0 }
+    @ObjCMethod("setVerticallyCentered:") func setVerticallyCentered(_ value: Bool) {
+        attributes.set(NSNumber.make(bool: value), forKey: "NSVerticallyCentered")
+    }
+    @ObjCMethod("dictionary") func dictionary() -> NSObject { attributes }
     @ObjCMethod("copyWithZone:") func copy(zone: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer { ObjCRuntime.retain(objcObject)! }
 
     // MARK: The Printing Manager's objects
@@ -417,9 +445,10 @@ open class NSPrintInfo: NSObject {
         guard let format = printingObject("PMPageFormat") else { return nil }
         typealias SetPaper = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, Double, Double, Double, Double, Double, Double) -> Void
         let bounds = imageablePageBounds()
+        let size = infoPaperSize()
         unsafeBitCast(ObjCRuntime.msgSend, to: SetPaper.self)(
             format.objcObject, ObjCRuntime.selector("_perrySetPaperWidth:height:imageableX:imageableY:imageableWidth:imageableHeight:"),
-            Double(paperSize.width), Double(paperSize.height), Double(bounds.origin.x), Double(bounds.origin.y),
+            Double(size.width), Double(size.height), Double(bounds.origin.x), Double(bounds.origin.y),
             Double(bounds.size.width), Double(bounds.size.height))
         return format.objcObject
     }
