@@ -1238,6 +1238,21 @@ open class NSTextView: NSText {
         textChanged()
     }
 
+    @ObjCMethod("replaceCharactersInRange:withRTF:")
+    func replaceCharacters(in range: NSRange, withRTF data: NSObject?) {
+        guard let data, let storage, let cls = Classes.named("NSAttributedString") else { return }
+        typealias Allocate = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer) -> UnsafeMutableRawPointer?
+        let allocate = unsafeBitCast(ObjCRuntime.msgSend, to: Allocate.self)
+        guard let allocated = allocate(cls.pointer, ObjCRuntime.selector("alloc")) else { return }
+        typealias Initialize = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer, UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
+        guard let attributed = unsafeBitCast(ObjCRuntime.msgSend, to: Initialize.self)(
+            allocated, ObjCRuntime.selector("initWithRTF:documentAttributes:"), data.objcObject, nil
+        ) else { return }
+        let string = NSObject(objcObject: attributed, ownership: .adopt)
+        storage.replaceCharacters(in: range, withAttributedString: string)
+        textChanged()
+    }
+
     @ObjCMethod("didChangeText")
     func didChangeText() {
         let notification = NSNotification.make(name: Constants.NSTextDidChangeNotification, object: self)
