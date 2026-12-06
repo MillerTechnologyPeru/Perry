@@ -2361,6 +2361,7 @@ int darwin_fesetenv(const darwin_fenv *environment) {
 #define CLASSIFIER(name, type, test) \
     DARWIN_FLOAT_ABI int darwin_##name(type value) DARWIN_SYMBOL(name); \
     int darwin_##name(type value) { return test(value) != 0; }
+CLASSIFIER(finite, double, __builtin_isfinite)
 CLASSIFIER(__isfinitef, float, __builtin_isfinite)
 CLASSIFIER(__isfinited, double, __builtin_isfinite)
 CLASSIFIER(__isfinitel, long double, __builtin_isfinite)
