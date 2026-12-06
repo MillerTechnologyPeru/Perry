@@ -101,11 +101,20 @@ open class NSBitmapImageRep: NSImageRep {
               colorSpaceName: colorSpaceName, bitmapFormat: 0, bytesPerRow: bytesPerRow, bitsPerPixel: bitsPerPixel)
     }
 
-    /// What `rect` of the view with focus locked shows, as its layers draw
-    /// it (NetNewsWire's page thumbnails); no pixels without one.
+    /// Captures what has already been drawn in the current bitmap context.
+    /// An image's focus lock can be nested inside a view's drawing.
     @ObjCMethod("initWithFocusedViewRect:")
     public required init(focusedViewRect rect: CGRect) {
         super.init()
+        guard rect.width > 0, rect.height > 0 else { return }
+        if let context = NSGraphicsContext.currentCG, CG.ready, let snapshot = CG.bitmapContextCreateImage(context) {
+            defer { CG.release(snapshot) }
+            guard let image = CG.imageCrop(snapshot, CG.rectToDeviceSpace(context, rect)) else { return }
+            defer { CG.release(image) }
+            draw(image)
+            size = rect.size
+            return
+        }
         guard let object = NSView.focusLocks.last ?? NSView.focused else { return }
         let view = NSView.wrap(object)
         let scale = view.backingScale
@@ -171,6 +180,13 @@ open class NSBitmapImageRep: NSImageRep {
         guard let context = CG.bitmapContextCreate(pixels, pixelsWide, pixelsHigh, 8, bytesPerRow, space, hasAlpha ? 1 : 5) else { return nil }
         defer { CG.release(context) }
         return CG.bitmapContextCreateImage(context).map { ObjCRuntime.autorelease($0)! }
+    }
+
+    @ObjCMethod("draw")
+    func draw() -> Bool {
+        guard let context = NSGraphicsContext.currentCG, let image = cgImage() else { return false }
+        CG.drawImage(context, CGRect(origin: .zero, size: size), image)
+        return true
     }
 
     private func setUp(planes: UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>?, pixelsWide: Int, pixelsHigh: Int,
