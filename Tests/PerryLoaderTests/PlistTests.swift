@@ -101,11 +101,41 @@ struct PlistTests {
         #expect(value(plist, "NoValues")?.pointee.type == PERRY_PLIST_DICT)
     }
 
+    @Test("OpenStep bundle metadata with comments and nested values")
+    func openStepBundle() throws {
+        let text = #"""
+        /* Legacy bundle metadata */
+        {
+            CFBundleExecutable = TextMate;
+            "CFBundleName" = "Caf\U00e9 \UD83C\UDF10";
+            NSAppleScriptEnabled = YES;
+            CFBundleURLTypes = ({ CFBundleURLSchemes = (txmt,); });
+            Icon = <00 ff>;
+        } // end of bundle
+        """#
+        let plist = try parse(Data(text.utf8))
+        defer { perry_plist_free(plist) }
+        #expect(string(plist, "CFBundleExecutable") == "TextMate")
+        #expect(string(plist, "CFBundleName") == "Café 🌐")
+        #expect(string(plist, "NSAppleScriptEnabled") == "YES")
+        let types = try #require(value(plist, "CFBundleURLTypes"))
+        let urls = try #require(types.pointee.container.values[0])
+        let schemes = try #require(value(urls, "CFBundleURLSchemes"))
+        #expect(schemes.pointee.container.count == 1)
+        #expect(String(cString: schemes.pointee.container.values[0]!.pointee.string) == "txmt")
+        let icon = try #require(value(plist, "Icon"))
+        #expect(icon.pointee.type == PERRY_PLIST_DATA)
+        #expect(Data(bytes: icon.pointee.data.bytes, count: icon.pointee.data.length) == Data([0, 255]))
+    }
+
     @Test("Malformed input is rejected", arguments: [
         "<plist><dict><key>A</key></dict></plist>",
         "<plist><dict><string>no key</string></dict></plist>",
         "<plist><array><string>unterminated</array></plist>",
         "bplist00",
+        "{ key = (value,);",
+        "{ key = <123>; }",
+        "{ key = value; } /* unterminated",
         "",
     ])
     func malformed(input: String) {
