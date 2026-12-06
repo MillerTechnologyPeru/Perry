@@ -778,6 +778,30 @@ public func class_copyPropertyList(_ cls: Class?, _ count: UnsafeMutablePointer<
     return array
 }
 
+#if arch(i386) || arch(powerpc)
+@c(_class_addMethods)
+public func class_addMethods(_ cls: Class?, _ methods: UnsafeRawPointer?) {
+    guard let cls, let methods else { return }
+    Runtime.addLegacyMethods(to: cls, list: methods)
+}
+
+@c(_class_poseAs)
+public func class_poseAs(_ imposter: Class?, _ original: Class?) -> Class? {
+    guard let imposter, let original else { return nil }
+    Runtime.pose(imposter, as: original)
+    return imposter
+}
+
+/// ObjC1 walks a class's method lists with a caller-owned, initially null cursor.
+@c(_class_nextMethodList)
+public func class_nextMethodList(_ cls: Class?, _ cursor: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> UnsafeMutableRawPointer? {
+    guard let cls, let cursor, cursor.pointee == nil,
+          let methods = Runtime.info(cls)?.legacyMethodList() else { return nil }
+    cursor.pointee = methods
+    return methods
+}
+#endif
+
 /// The class's own methods, in a malloc'd array the caller frees.
 @c(_class_copyMethodList)
 public func class_copyMethodList(_ cls: Class?, _ count: UnsafeMutablePointer<UInt32>?) -> UnsafeMutablePointer<UnsafeMutableRawPointer?>? {
