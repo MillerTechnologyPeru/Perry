@@ -32,6 +32,42 @@ public final class ClassInfo {
 
     /// The class's own methods, its categories' included.
     public var ownMethods: [UnsafeMutablePointer<perry_method>] { Runtime.lock.withLock { Array(methods.values) } }
+    #if arch(i386) || arch(powerpc)
+    private var legacyMethodSnapshot: UnsafeMutableRawPointer?
+
+    /// ObjC1 callers read a count and inline method records from the returned
+    /// list. Keep the last snapshot and preserve earlier lists for callers
+    /// that still hold their addresses.
+    public func legacyMethodList() -> UnsafeMutableRawPointer? {
+        Runtime.lock.withLock {
+            guard !methods.isEmpty else { return nil }
+            let recordsOffset = MemoryLayout<UnsafeRawPointer>.size + MemoryLayout<UInt32>.size
+            if let snapshot = legacyMethodSnapshot,
+               snapshot.load(fromByteOffset: MemoryLayout<UnsafeRawPointer>.size, as: UInt32.self) == methods.count {
+                let records = snapshot.advanced(by: recordsOffset).assumingMemoryBound(to: perry_method.self)
+                if (0..<methods.count).allSatisfy({ index in
+                    let record = records[index]
+                    guard let selector = record.name, let current = methods[selector]?.pointee else { return false }
+                    return current.types == record.types && current.imp == record.imp
+                }) {
+                    return snapshot
+                }
+            }
+            let snapshot = UnsafeMutableRawPointer.allocate(
+                byteCount: recordsOffset + methods.count * MemoryLayout<perry_method>.stride,
+                alignment: MemoryLayout<perry_method>.alignment)
+            snapshot.storeBytes(of: UnsafeRawPointer?.none, as: UnsafeRawPointer?.self)
+            snapshot.storeBytes(of: UInt32(methods.count), toByteOffset: MemoryLayout<UnsafeRawPointer>.size, as: UInt32.self)
+            let records = snapshot.advanced(by: recordsOffset).bindMemory(to: perry_method.self, capacity: methods.count)
+            for (index, method) in methods.values.enumerated() {
+                records.advanced(by: index).initialize(to: method.pointee)
+            }
+            legacyMethodSnapshot = snapshot
+            return snapshot
+        }
+    }
+    #endif
+
     /// Protocol lists adopted by the class and its categories.
     var protocolLists: [UnsafeRawPointer] = []
     /// Declared property lists of the class and its categories.
