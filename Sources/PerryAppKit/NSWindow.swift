@@ -73,6 +73,17 @@ open class NSWindow: NSResponder {
          ObjCInstanceVariable("_lastRightHit", types: "@")]
     }
 
+    private var draggedTypes: NSObject?
+
+    @ObjCMethod("registerForDraggedTypes:")
+    func registerForDraggedTypes(_ types: NSObject?) { draggedTypes = types }
+
+    @ObjCMethod("unregisterDraggedTypes")
+    func unregisterDraggedTypes() { draggedTypes = nil }
+
+    @ObjCMethod("registeredDraggedTypes")
+    func registeredDraggedTypes() -> NSObject { draggedTypes ?? NSMutableArray.empty() }
+
     /// The content rectangle, in screen coordinates.
     var frame = CGRect(x: 0, y: 0, width: 640, height: 480)
     var styleMask: UInt = StyleMask.titled
@@ -418,6 +429,10 @@ open class NSWindow: NSResponder {
     func convertPoint(fromScreen point: CGPoint) -> CGPoint { CGPoint(x: point.x - frame.minX, y: point.y - frame.minY) }
     @ObjCMethod("convertPointToScreen:")
     func convertPoint(toScreen point: CGPoint) -> CGPoint { CGPoint(x: point.x + frame.minX, y: point.y + frame.minY) }
+    @ObjCMethod("convertBaseToScreen:")
+    func convertBase(toScreen point: CGPoint) -> CGPoint { convertPoint(toScreen: point) }
+    @ObjCMethod("convertScreenToBase:")
+    func convertScreen(toBase point: CGPoint) -> CGPoint { convertPoint(fromScreen: point) }
     @ObjCMethod("convertRectFromScreen:")
     func convertRect(fromScreen rect: CGRect) -> CGRect { CGRect(origin: convertPoint(fromScreen: rect.origin), size: rect.size) }
     @ObjCMethod("convertRectToScreen:")
@@ -500,6 +515,14 @@ open class NSWindow: NSResponder {
     @ObjCMethod("setIgnoresMouseEvents:") func setIgnoresMouseEvents(_ value: Bool) { ignoresMouseEvents = value }
     @ObjCMethod("isExcludedFromWindowsMenu") func isExcludedFromWindowsMenu() -> Bool { excludedFromWindowsMenu }
     @ObjCMethod("setExcludedFromWindowsMenu:") func setExcludedFromWindowsMenu(_ value: Bool) { excludedFromWindowsMenu = value }
+    @ObjCClassMethod("standardWindowButton:forStyleMask:")
+    static func standardWindowButton(_ button: UInt, styleMask: UInt) -> NSButton? {
+        let titles = ["×", "−", "+", "≡", "▤", "⤢"]
+        guard button < titles.count else { return nil }
+        let control = NSButton(frame: CGRect(x: 0, y: 0, width: 16, height: 16))
+        Send.void(control.objcObject, "setTitle:", titles[Int(button)].objCArgument())
+        return control
+    }
     @ObjCMethod("standardWindowButton:") func standardWindowButton(_ button: UInt) -> NSObject? { nil }
     /// NSWindowOcclusionState: visible 2.
     @ObjCMethod("occlusionState") func occlusionState() -> UInt { visible && !miniaturized ? 2 : 0 }
@@ -1157,6 +1180,20 @@ open class NSWindow: NSResponder {
 
     /// Touch scrolling's state for this window.
     let touchScrolling = TouchScrolling()
+
+    @ObjCMethod("nextEventMatchingMask:")
+    func nextEvent(matching mask: UInt) -> NSEvent? {
+        nextEvent(matching: mask, until: NSDate.distantFuture(),
+                  inMode: NSObject.string(Constants.NSEventTrackingRunLoopMode), dequeue: true)
+    }
+
+    @ObjCMethod("nextEventMatchingMask:untilDate:inMode:dequeue:")
+    func nextEvent(matching mask: UInt, until date: NSObject?, inMode mode: NSObject?, dequeue: Bool) -> NSEvent? {
+        guard let app = App.shared else { return nil }
+        return Send.nextEvent(app.objcObject, mask: NSEvent.mask(fromWord: mask), until: date?.objcObject,
+                              mode: mode?.objcObject, dequeue: dequeue)
+            .map { NSEvent.objCInstance($0, ownership: .retain) }
+    }
 
     /// A mouse down to the view under it, which becomes the first
     /// responder if it takes it.
