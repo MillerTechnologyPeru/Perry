@@ -314,12 +314,43 @@ open class NSTreeController: NSArrayController {
     @ObjCMethod("selectedNodes") func selectedNodes() -> NSObject { selectedObjects() }
 }
 
-/// The shared user defaults controller: "values.<key>" are the defaults'.
+/// The controller's values use initial values only for keys absent from the
+/// underlying defaults. Writes go through to the defaults.
+@ObjCClass("_PerryUserDefaultsValues")
+final class _PerryUserDefaultsValues: NSObject {
+    weak var controller: NSUserDefaultsController?
+
+    @ObjCMethod("init")
+    required override init() { super.init() }
+
+    @ObjCMethod("valueForKey:")
+    func value(forKey key: String) -> NSObject? {
+        guard let controller else { return nil }
+        return Send.object(controller.defaults?.objcObject, "objectForKey:", key.objCArgument()).map(NSObject.init)
+            ?? controller.initialValues?.as(NSDictionary.self)?.object(forKey: key)
+    }
+
+    @ObjCMethod("setValue:forKey:")
+    func setValue(_ value: NSObject?, forKey key: String) {
+        guard let defaults = controller?.defaults else { return }
+        let argument = key.objCArgument()
+        Send.void(objcObject, "willChangeValueForKey:", argument)
+        defaults.sendSetValue(value, forKey: key)
+        Send.void(objcObject, "didChangeValueForKey:", argument)
+    }
+}
+
+/// The shared user defaults controller.
 @ObjCClass("NSUserDefaultsController")
 open class NSUserDefaultsController: NSController {
     nonisolated(unsafe) static var shared: NSUserDefaultsController?
     var initialValues: NSObject?
     var appliesImmediately = true
+    private lazy var valuesProxy: _PerryUserDefaultsValues = {
+        let proxy = _PerryUserDefaultsValues()
+        proxy.controller = self
+        return proxy
+    }()
 
     @ObjCClassMethod("sharedUserDefaultsController")
     static func sharedUserDefaultsController() -> NSUserDefaultsController {
@@ -332,8 +363,7 @@ open class NSUserDefaultsController: NSController {
     var defaults: NSObject? { Send.object(Classes.named("NSUserDefaults")?.pointer, "standardUserDefaults").map(NSObject.init) }
 
     @ObjCMethod("defaults") func controllerDefaults() -> NSObject? { defaults }
-    /// The defaults, for "values.<key>" key paths.
-    @ObjCMethod("values") func values() -> NSObject? { defaults }
+    @ObjCMethod("values") func values() -> NSObject { valuesProxy }
     @ObjCMethod("initialValues") func controllerInitialValues() -> NSObject? { initialValues }
     @ObjCMethod("setInitialValues:") func setInitialValues(_ value: NSObject?) { initialValues = value }
     @ObjCMethod("appliesImmediately") func controllerAppliesImmediately() -> Bool { appliesImmediately }
