@@ -349,6 +349,7 @@ static const struct {
     {"CoreGraphics", COREFOUNDATION},
     {"UIKit", QUARTZCORE},
     {"MapKitAppKit", MAPKIT},
+    {"Quartz", APPKIT},
 };
 
 // Re-exports a provider has for the install name it was found under, where
@@ -598,7 +599,7 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
 #endif
     // Quick Look's panel moved from Quartz to QuickLookUI, whose
     // classes are the same provider's.
-    if (strstr(install_name, "/QuickLookUI.framework/")) {
+    if (strstr(install_name, "/QuickLookUI.framework/") || strstr(install_name, "/PDFKit.framework/")) {
         snprintf(out, out_size, "Quartz");
         return true;
     }
