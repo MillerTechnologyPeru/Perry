@@ -110,7 +110,7 @@ public func SetApplicationIsDaemon(_ isDaemon: UInt8) -> Int32 { 0 }
 /// processSignature at 20, processMode at 24, processLocation at 28,
 /// processSize at 32, processFreeMem at 36, processLauncher at 40,
 /// processLaunchDate at 48 and processActiveTime at 52; then processAppSpec
-/// (an FSSpec, or on 64-bit an FSRef, the caller gives), left as it is.
+/// (an FSSpec, or on 64-bit an FSRef, the caller gives).
 @c(_GetProcessInformation)
 public func GetProcessInformation(_ psn: UnsafeRawPointer?, _ info: UnsafeMutableRawPointer?) -> Int16 {
     guard let info else { return paramErr }
@@ -136,6 +136,29 @@ public func GetProcessInformation(_ psn: UnsafeRawPointer?, _ info: UnsafeMutabl
     info.storeBytes(of: UInt32(0), toByteOffset: number + 20 + word, as: UInt32.self)
     info.storeBytes(of: UInt32(0), toByteOffset: number + 24 + word, as: UInt32.self)
     info.storeBytes(of: UInt64(0), toByteOffset: number + 28 + word, as: UInt64.self)
+    let appLocationOffset = number + 44 + word
+    let length = Int(truncatingIfNeeded: info.loadUnaligned(as: UInt32.self))
+    if length >= appLocationOffset + word,
+       let location = info.loadUnaligned(fromByteOffset: appLocationOffset, as: UnsafeMutableRawPointer?.self) {
+#if arch(i386) || arch(powerpc)
+        typealias CatalogInfo = @convention(c) (
+            UnsafeRawPointer?, UInt32, UnsafeMutableRawPointer?, UnsafeMutablePointer<UInt16>?,
+            UnsafeMutableRawPointer?, UnsafeMutableRawPointer?
+        ) -> Int16
+        guard let lookup = providerSymbolLookup,
+              let function = "/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices".withCString({ library in
+                  "_FSGetCatalogInfo".withCString { lookup(library, $0) }
+              }) else { return -43 }
+        return withUnsafeTemporaryAllocation(byteCount: 80, alignment: 4) { allocation in
+            let reference = allocation.baseAddress
+            let status = GetProcessBundleLocation(psn, reference)
+            guard status == 0 else { return Int16(truncatingIfNeeded: status) }
+            return unsafeBitCast(function, to: CatalogInfo.self)(reference, 0, nil, nil, location, nil)
+        }
+#else
+        return Int16(truncatingIfNeeded: GetProcessBundleLocation(psn, location))
+#endif
+    }
     return noErr
 }
 
