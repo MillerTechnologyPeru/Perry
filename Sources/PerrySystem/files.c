@@ -24,6 +24,7 @@
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
+#include <sys/syscall.h>
 #include <sys/sysmacros.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -1860,6 +1861,47 @@ static void entry_to_32(const struct dirent *entry, struct darwin_dirent32 *out)
     memcpy(out->d_name, entry->d_name, length);
     out->d_name[length] = 0;
     out->d_reclen = (uint16_t)((offsetof(struct darwin_dirent32, d_name) + length + 1 + 3) & ~3u);
+}
+
+int darwin_getdirentries(int fd, char *buffer, int size, long *base) DARWIN_SYMBOL(getdirentries);
+int darwin_getdirentries(int fd, char *buffer, int size, long *base) {
+    if (!buffer || size <= 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    off64_t start = lseek64(fd, 0, SEEK_CUR);
+    if (start < 0) return -1;
+
+    _Alignas(struct dirent64) char entries[4096];
+    long count = syscall(SYS_getdents64, fd, entries, sizeof entries);
+    if (count < 0) return -1;
+
+    int written = 0;
+    off64_t resume = start;
+    for (long offset = 0; offset < count;) {
+        const struct dirent64 *entry = (const void *)(entries + offset);
+        struct darwin_dirent32 converted = {0};
+        size_t length = strnlen(entry->d_name, sizeof converted.d_name - 1);
+        converted.d_ino = (uint32_t)entry->d_ino;
+        converted.d_namlen = (uint8_t)length;
+        converted.d_type = entry->d_type;
+        converted.d_reclen = (uint16_t)((offsetof(struct darwin_dirent32, d_name) + length + 4) & ~3u);
+        if (converted.d_reclen > size - written) {
+            if (lseek64(fd, resume, SEEK_SET) < 0) return -1;
+            if (written == 0) {
+                errno = EINVAL;
+                return -1;
+            }
+            break;
+        }
+        memcpy(converted.d_name, entry->d_name, length);
+        memcpy(buffer + written, &converted, converted.d_reclen);
+        written += converted.d_reclen;
+        resume = entry->d_off;
+        offset += entry->d_reclen;
+    }
+    if (base) *base = (long)start;
+    return written;
 }
 
 struct darwin_dirent32 *darwin_readdir32(darwin_dir *dir) DARWIN_SYMBOL(readdir);
