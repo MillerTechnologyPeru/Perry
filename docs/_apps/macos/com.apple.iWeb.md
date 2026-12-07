@@ -22,6 +22,22 @@ reports:
     screenshots:
       - url: https://github.com/user-attachments/assets/8a25102c-a290-422a-90ee-e6b792424ab9
         caption: Edited Welcome page after reopening
+  - pr: 580
+    date: 2026-12-07
+    perry: "19be34d8"
+    platform: macos
+    cpu: i386
+    app_version: "3.0"
+    hardware: Dell OptiPlex 7020
+    os: Debian 13
+    resolution: "1440x1000"
+    graphics: OpenGL ES 2
+    level: 4
+    source: body
+    notes: Saves an edited heading on a reopened site and publishes a one-page site to a local folder. Firefox renders the exported heading, photo, and Welcome navigation.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/64806fd1-a60d-4871-97a1-428f7334fbf7
+        caption: Published Welcome page in Firefox
 ---
 
 The test used iWeb 3.0 (build 300) from iLife ’09 in an offline Xvfb
@@ -30,3 +46,10 @@ Welcome heading in the nested page XML inside `Domain.sites2`. After a
 clean quit and relaunch, the heading and layout rendered again and the
 index and page archive checksums matched the saved copies. The PowerPC
 slice awaits a separate test.
+
+The follow-up test edited the Welcome heading after reopening the site,
+saved it again, and verified the new heading after relaunch. iWeb
+published the site with the native folder picker in an offline Xvfb
+session with the GTK portal disabled. The generated index redirected
+to Welcome, and Firefox displayed the edited heading, photo, and
+navigation. The test covered one page. FTP and MobileMe were untested.
