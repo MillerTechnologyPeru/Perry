@@ -37,6 +37,15 @@ public func PerryCAComposite(_ renderer: UnsafeMutableRawPointer?, _ scale: Doub
     return true
 }
 
+/// A window's renderer is about to be destroyed: what was kept for it is
+/// let go, before another renderer is made in its place.
+@c(_PerryCARendererGone)
+public func PerryCARendererGone(_ renderer: UnsafeMutableRawPointer?) {
+    guard let renderer else { return }
+    DisplayListCompositor.forget(renderer)
+    Compositor.forget(renderer)
+}
+
 /// What compositing needs besides the engine: which layers to display,
 /// the display's turn, and the frame rate, dump and present after it.
 enum Compositor {
@@ -48,6 +57,10 @@ enum Compositor {
         let renderer = SDLRenderer(unownedPointer: OpaquePointer(pointer))
         current = renderer
         return renderer
+    }
+
+    static func forget(_ pointer: UnsafeMutableRawPointer) {
+        if let current, current.unsafePointer == OpaquePointer(pointer) { self.current = nil }
     }
 
     /// Displays the visible layers that need it.

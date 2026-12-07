@@ -231,7 +231,8 @@ open class NSControl: NSView {
     @ObjCMethod("drawCell:") func drawCell(_ cell: NSObject?) { setNeedsDisplay(true) }
     @ObjCMethod("drawCellInside:") func drawCellInside(_ cell: NSObject?) { setNeedsDisplay(true) }
     @ObjCMethod("calcSize") func calcSize() {}
-    @ObjCMethod("sendActionOn:") func sendAction(on mask: UInt) -> Int { 0 }
+    /// The events the control sends its action for: its cell's.
+    @ObjCMethod("sendActionOn:") func sendAction(on mask: UInt) -> Int { cellObject?.sendAction(on: mask) ?? 0 }
 
     /// The value changed: drawn again, and laid out for its new size.
     func valueChanged() {

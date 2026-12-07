@@ -4,8 +4,9 @@ import PerryObjCInterop
 // NSPopover: a view controller's view shown beside a rectangle of another
 // view. Here it shows in a borderless window placed against the edge it
 // prefers, with no arrow and no animation; it closes when told to (or
-// when its delegate agrees to -performClose:), as an application-defined
-// popover does: a transient one doesn't close on a click outside it.
+// when its delegate agrees to -performClose:). A transient or semitransient
+// one also closes when its window stops being the key window, which is what
+// a click outside it does.
 
 @ObjCConstants
 enum PopoverNames {
@@ -88,8 +89,21 @@ open class NSPopover: NSResponder {
         shown.releasedWhenClosed = false
         shown.setContentViewController(controller)
         popoverWindow = shown
+        Self.showing.append(objcObject)
         shown.makeKeyAndOrderFront(nil)
         notify("popoverDidShow:", PopoverNames.NSPopoverDidShowNotification)
+    }
+
+    /// The popovers that are showing. Not retained.
+    nonisolated(unsafe) private static var showing: [UnsafeMutableRawPointer] = []
+
+    /// A window lost the keyboard to something that isn't the app's: the
+    /// popover it shows closes, unless it's application-defined.
+    static func windowLostFocus(_ window: NSWindow) {
+        for object in showing {
+            let popover = NSPopover.objCInstance(object, ownership: .retain)
+            if popover.popoverWindow === window, popover.behavior != 0 { popover.performClose(nil) }
+        }
     }
 
     /// Closes it, if its delegate (-popoverShouldClose:) agrees.
@@ -104,6 +118,7 @@ open class NSPopover: NSResponder {
         guard let shown = popoverWindow else { return }
         notify("popoverWillClose:", PopoverNames.NSPopoverWillCloseNotification)
         popoverWindow = nil
+        Self.showing.removeAll { $0 == objcObject }
         shown.close()
         notify("popoverDidClose:", PopoverNames.NSPopoverDidCloseNotification)
     }

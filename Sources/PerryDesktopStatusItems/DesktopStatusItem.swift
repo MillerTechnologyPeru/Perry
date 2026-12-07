@@ -1,5 +1,6 @@
 public import CacaoDBusMenu
 import DBus
+import Synchronization
 
 /// A Mac app's status item on the desktop, at the right of Cacao's menu bar
 /// and other desktops' panels.
@@ -125,9 +126,21 @@ public final class DesktopStatusItem: Sendable {
         let click: @Sendable (Click) -> Void = onClick ?? { click in
             if click.button == .primary { onActivate() }
         }
+        // Items reach the bar in the order they were made, each on a
+        // connection of its own: one starts once the one before it is in
+        // the bar, or has given up.
+        let (shown, show) = AsyncStream.makeStream(of: Void.self)
+        let turn = Task.detached { for await _ in shown { } }
+        let before = Self.lastShown.withLock { last in
+            let before = last
+            last = turn
+            return before
+        }
         let handlers = Handlers(click: click, menuClick: onMenuClick,
-                                menuAboutToShow: onMenuAboutToShow, served: waitUntilServed)
+                                menuAboutToShow: onMenuAboutToShow, served: waitUntilServed,
+                                shown: { show.finish() })
         Task.detached {
+            await before?.value
             await Self.run(stream, properties: properties, address: address, handlers: handlers)
         }
     }
@@ -173,7 +186,12 @@ public final class DesktopStatusItem: Sendable {
         let menuAboutToShow: @Sendable (Int32) async -> Void
         /// Waits until the requests made so far are done.
         let served: @Sendable () async -> Void
+        /// The item is in the bar, or won't be: the next one may start.
+        let shown: @Sendable () -> Void
     }
+
+    /// Ends once the item made last is in the bar.
+    private static let lastShown = Mutex<Task<Void, Never>?>(nil)
 
     /// The item's properties, read by the bar while they change.
     private actor State {
@@ -211,6 +229,7 @@ public final class DesktopStatusItem: Sendable {
                 connection = try await DBusConnection.connect(to: .session)
             }
         } catch {
+            handlers.shown()
             // Nothing is shown; barriers still pass.
             for await request in requests {
                 if case let .barrier(continuation) = request { continuation.resume() }
@@ -250,6 +269,7 @@ public final class DesktopStatusItem: Sendable {
             }
         }
         await register(on: connection)
+        handlers.shown()
 
         serving: for await request in requests {
             switch request {
@@ -304,6 +324,7 @@ public final class DesktopStatusItem: Sendable {
             handlers.click(click)
         }
         await client.show()
+        handlers.shown()
         serving: for await request in requests {
             switch request {
             case let .update(properties):

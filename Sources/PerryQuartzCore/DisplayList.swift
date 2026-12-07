@@ -45,13 +45,22 @@ extension Transform2D {
 }
 
 final class DisplayListCompositor {
-    nonisolated(unsafe) private static var current: DisplayListCompositor?
+    /// A compositor a renderer, each with the textures it made in that
+    /// renderer: an app with several windows draws each with its own.
+    nonisolated(unsafe) private static var compositors: [UnsafeMutableRawPointer: DisplayListCompositor] = [:]
 
     static func shared(_ renderer: UnsafeMutableRawPointer, scale: CGFloat) -> DisplayListCompositor {
-        if let current, current.renderer == renderer, current.scale == scale { return current }
+        if let known = compositors[renderer], known.scale == scale { return known }
         let compositor = DisplayListCompositor(renderer: renderer, scale: scale)
-        current = compositor
+        compositors[renderer] = compositor
         return compositor
+    }
+
+    /// A renderer is about to be destroyed: its compositor goes with it. The
+    /// next renderer can be made where this one was, and would otherwise be
+    /// taken for it, and drawn with textures that went with this one.
+    static func forget(_ renderer: UnsafeMutableRawPointer) {
+        compositors[renderer] = nil
     }
 
     /// The SDL_Renderer, which is UIKit's window's.

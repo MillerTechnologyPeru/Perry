@@ -49,6 +49,20 @@ enum StatusItems {
     /// points from its top left, and when.
     nonisolated(unsafe) static var lastClick: (frame: DesktopStatusItem.Click.Frame, time: Double)?
 
+    /// The window a press outside it last dismissed, and when.
+    nonisolated(unsafe) private static var lastDismissal: (window: UInt, time: Double)?
+
+    /// Whether a click on an item is the one whose press just closed the
+    /// item's window: the press dismisses the window, as a press anywhere
+    /// outside it does, and the app, told a click came, would open it
+    /// again. A window that stayed open is the app's to close.
+    static func clickClosedWindow() -> Bool {
+        guard let dismissal = lastDismissal, Clock.now - dismissal.time <= clickWindow else { return false }
+        lastDismissal = nil
+        let window = Windows.all.first { UInt(bitPattern: $0.objcObject) == dismissal.window }
+        return window.map { !$0.isVisible() } ?? true
+    }
+
     /// The compositor's status item windows, once asked for.
     nonisolated(unsafe) private static var windows: DesktopStatusItemWindows?
     nonisolated(unsafe) private static var askedCompositor = false
@@ -79,7 +93,16 @@ enum StatusItems {
         placed[window.objcObject] = windows.place(surface: surface, x: frame.x, y: frame.y, width: frame.width, height: frame.height) {
             // A click somewhere else: the window is no longer the key
             // window, which is when a Mac app closes such a window.
-            Windows.all.first { UInt(bitPattern: $0.objcObject) == key }?.sdlFocus(false)
+            lastDismissal = (key, Clock.now)
+            guard let window = Windows.all.first(where: { UInt(bitPattern: $0.objcObject) == key }) else { return }
+            if Windows.key === window {
+                window.sdlFocus(false)
+            } else {
+                // It never got the keyboard, as a window shown while the
+                // pointer is elsewhere may not: it hears it all the same.
+                Send.void(window.objcObject, "resignKeyWindow")
+                NSPopover.windowLostFocus(window)
+            }
         }
     }
 
@@ -347,6 +370,7 @@ open class NSStatusItem: NSObject {
     /// hears the mouse go down and up. A right click nothing asks for opens
     /// the item's menu.
     private func clicked(_ click: DesktopStatusItem.Click) {
+        if StatusItems.clickClosedWindow() { return }
         let frame = CGRect(x: CGFloat(click.frame.x), y: CGFloat(click.frame.y),
                            width: CGFloat(max(1, click.frame.width)), height: CGFloat(max(1, click.frame.height)))
         itemWindow.place(Screens.flip(frame))
@@ -372,8 +396,9 @@ open class NSStatusItem: NSObject {
             }
             return
         }
-        // NSEventMaskLeftMouseUp, unless the app says.
-        let mask = actionMask == 0 ? UInt(EventType.leftMouseUp.mask) : actionMask
+        // NSEventMaskLeftMouseUp, unless the app says: of the item, as
+        // before the button was the app's to reach, or of the button.
+        let mask = actionMask != 0 ? actionMask : button.cellObject?.actionEventMask ?? UInt(EventType.leftMouseUp.mask)
         guard let type = [down, up].first(where: { mask & UInt($0.mask) != 0 }) else {
             if click.button == .secondary, let servedMenu {
                 popUpMenu(servedMenu)

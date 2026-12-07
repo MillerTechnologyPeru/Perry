@@ -49,6 +49,9 @@ enum QuartzCore {
     nonisolated(unsafe) static var displayLayers: (@convention(c) (Roots, Int) -> Void)?
     nonisolated(unsafe) static var composite: (@convention(c) (UnsafeMutableRawPointer?, Double, Roots, Int) -> Bool)?
     nonisolated(unsafe) static var needsDisplay: (@convention(c) () -> Bool)?
+    /// Told before a window's renderer is destroyed. Absent from an older
+    /// QuartzCore.
+    nonisolated(unsafe) static var rendererGone: (@convention(c) (UnsafeMutableRawPointer?) -> Void)?
     nonisolated(unsafe) static var setChangeHandler: (@convention(c) ((@convention(c) () -> Void)?) -> Void)?
 
     static func load(_ lookup: (String) -> UnsafeMutableRawPointer?) -> Bool {
@@ -56,6 +59,7 @@ enum QuartzCore {
         displayLayers = bind("_PerryCADisplayLayers", (@convention(c) (Roots, Int) -> Void).self)
         composite = bind("_PerryCAComposite", (@convention(c) (UnsafeMutableRawPointer?, Double, Roots, Int) -> Bool).self)
         needsDisplay = bind("_PerryCANeedsDisplay", (@convention(c) () -> Bool).self)
+        rendererGone = bind("_PerryCARendererGone", (@convention(c) (UnsafeMutableRawPointer?) -> Void).self)
         setChangeHandler = bind("_PerryCASetChangeHandler", (@convention(c) ((@convention(c) () -> Void)?) -> Void).self)
         // A change to layers draws the windows again.
         setChangeHandler?({ Windows.layersChanged() })
