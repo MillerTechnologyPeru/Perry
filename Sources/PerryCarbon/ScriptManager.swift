@@ -20,3 +20,11 @@ public func GetScriptManagerVariable(_ selector: Int16) -> Int {
 public func IntlScript() -> Int16 {
     ScriptManager.systemScript
 }
+
+@c(_FillParseTable)
+public func FillParseTable(_ table: UnsafeMutablePointer<UInt8>?, _ script: Int16) -> UInt8 {
+    guard let table else { return 0 }
+    guard let bytes = ScriptManager.parseTable(for: script) else { return 0 }
+    table.update(from: bytes, count: bytes.count)
+    return 1
+}
