@@ -391,8 +391,13 @@ static void reexport_for_install_name(perry_provider *provider, const char *inst
         added[1] = CARBON;
     }
     if (core_services) added[0] = CARBON;
-    // Tiger-era AppKit clients also bind File Manager symbols here.
-    if (appkit) added[0] = CORESERVICES;
+    // Tiger-era AppKit clients also bind File Manager symbols here, and
+    // Jaguar-era ones Carbon's (InitCursor, BlockMoveData,
+    // GetProcessInformation), as Tony Hawk's Pro Skater 4 does.
+    if (appkit) {
+        added[0] = CORESERVICES;
+        added[1] = CARBON;
+    }
     if (cocoa) {
         added[0] = FOUNDATION;
         added[1] = APPLICATIONSERVICES;
