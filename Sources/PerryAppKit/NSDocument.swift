@@ -516,6 +516,10 @@ open class NSDocument: NSObject {
     @ObjCMethod("saveDocumentAs:") func saveDocumentAs(_ sender: NSObject?) {
         requestSavePanel(operation: 1, delegate: nil, selector: nil, context: nil)
     }
+
+    @ObjCMethod("saveDocumentTo:") func saveDocumentTo(_ sender: NSObject?) {
+        requestSavePanel(operation: 2, delegate: nil, selector: nil, context: nil)
+    }
     @ObjCMethod("saveToURL:ofType:forSaveOperation:completionHandler:")
     func save(to url: NSObject?, type: String?, operation: Int, completionHandler: ObjCBlock?) {
         var error: UnsafeMutableRawPointer?
