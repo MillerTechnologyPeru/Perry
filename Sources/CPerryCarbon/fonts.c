@@ -343,6 +343,17 @@ static bool cf_string(const void *string, char *out, size_t size) {
 
 // MARK: - Activating
 
+static OSStatus activate_font_file(const char *path, uint32_t *container) {
+    int index = font_from_file(path);
+    if (index < 0) return access(path, F_OK) == 0 ? paramErr : fnfErr;
+    pthread_mutex_lock(&fonts_lock);
+    *container = fonts[index].container;
+    pthread_mutex_unlock(&fonts_lock);
+    add_to_fontconfig(path, false);
+    CARBON_TRACE("font activated from %s, container %u", path, *container);
+    return noErr;
+}
+
 OSStatus carbon_ATSFontActivateFromFileSpecification(const void *spec, uint32_t context, uint32_t format,
                                                      void *reserved, uint32_t options, uint32_t *container)
     CARBON_SYMBOL(ATSFontActivateFromFileSpecification);
@@ -353,14 +364,22 @@ OSStatus carbon_ATSFontActivateFromFileSpecification(const void *spec, uint32_t 
     *container = kATSInvalidFontContainerRef;
     char path[PATH_MAX];
     if (!spec || !carbon_spec_path(spec, path, sizeof path)) return paramErr;
-    int index = font_from_file(path);
-    if (index < 0) return access(path, F_OK) == 0 ? paramErr : fnfErr;
-    pthread_mutex_lock(&fonts_lock);
-    *container = fonts[index].container;
-    pthread_mutex_unlock(&fonts_lock);
-    add_to_fontconfig(path, false);
-    CARBON_TRACE("font activated from %s, container %u", path, *container);
-    return noErr;
+    return activate_font_file(path, container);
+}
+
+OSStatus carbon_ATSFontActivateFromFileReference(const FSRef *ref, uint32_t context, uint32_t format,
+                                                void *reserved, uint32_t options, uint32_t *container)
+    CARBON_SYMBOL(ATSFontActivateFromFileReference);
+OSStatus carbon_ATSFontActivateFromFileReference(const FSRef *ref, uint32_t context, uint32_t format,
+                                                void *reserved, uint32_t options, uint32_t *container) {
+    (void)context; (void)format; (void)reserved; (void)options;
+    if (!container) return paramErr;
+    *container = kATSInvalidFontContainerRef;
+    OSStatus (*make_path)(const FSRef *, char *, uint32_t) = carbon_function(CORESERVICES, "_FSRefMakePath");
+    if (!ref || !make_path) return paramErr;
+    char path[PATH_MAX];
+    OSStatus status = make_path(ref, path, sizeof path);
+    return status == noErr ? activate_font_file(path, container) : status;
 }
 
 /// The name CoreGraphics uses to match an activated ATS face.
