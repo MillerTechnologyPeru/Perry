@@ -661,6 +661,15 @@ public func CGContextClearRect(_ context: Ref?, _ rect: CGRect) {
 @c(_CGContextClip) public func CGContextClip(_ context: Ref?) { Contexts.canvas(context)?.clip(evenOdd: false) }
 @c(_CGContextEOClip) public func CGContextEOClip(_ context: Ref?) { Contexts.canvas(context)?.clip(evenOdd: true) }
 
+@DarwinC("_CGContextGetClipBoundingBox")
+public func CGContextGetClipBoundingBox(_ context: Ref?) -> CGRect {
+    guard let canvas = Contexts.canvas(context) else { return CGRect(origin: CGPoint(x: 0, y: 0), size: CGSize(width: 0, height: 0)) }
+    let rect = canvas.clipBounds()
+    let origin = CGPoint(x: CGFloat(rect.x), y: CGFloat(rect.y))
+    let size = CGSize(width: CGFloat(rect.width), height: CGFloat(rect.height))
+    return CGRect(origin: origin, size: size)
+}
+
 @DarwinC("_CGContextClipToRect")
 public func CGContextClipToRect(_ context: Ref?, _ rect: CGRect) {
     guard let canvas = Contexts.canvas(context) else { return }
