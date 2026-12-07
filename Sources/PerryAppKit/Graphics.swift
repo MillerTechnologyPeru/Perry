@@ -962,6 +962,7 @@ open class NSImage: NSObject {
     var template = false
     private var dataRetained = false
     private var cachedSeparately = false
+    private var cacheDepthMatchesImageDepth = false
     var representations: [NSObject] = []
     /// A bitmap of an image with no representations, for those that ask for
     /// its best one.
@@ -1334,6 +1335,10 @@ open class NSImage: NSObject {
     @ObjCMethod("isDataRetained") func isDataRetained() -> Bool { dataRetained }
     @ObjCMethod("setCachedSeparately:") func setCachedSeparately(_ value: Bool) { cachedSeparately = value }
     @ObjCMethod("isCachedSeparately") func isCachedSeparately() -> Bool { cachedSeparately }
+    @ObjCMethod("setCacheDepthMatchesImageDepth:")
+    func setCacheDepthMatchesImageDepth(_ value: Bool) { cacheDepthMatchesImageDepth = value }
+    @ObjCMethod("cacheDepthMatchesImageDepth")
+    func getCacheDepthMatchesImageDepth() -> Bool { cacheDepthMatchesImageDepth }
 
 
     @ObjCClassMethod("imageFileTypes")

@@ -368,6 +368,37 @@ public func CMOpenProfile(_ profile: UnsafeMutablePointer<Ref?>?, _ location: Un
     return 0
 }
 
+@c(_CMCopyProfile)
+public func CMCopyProfile(_ target: UnsafeMutablePointer<Ref?>?, _ location: UnsafeRawPointer?, _ source: Ref?) -> Int32 {
+    guard let target else { return -50 }
+    target.pointee = nil
+    guard let state = ColorSpaces.state(source), let bytes = ICCProfiles.profile(for: state) else { return -176 }
+
+    // A null location or cmNoProfileBase requests a memory-only profile.
+    switch location?.loadUnaligned(as: Int16.self) ?? 0 {
+    case 0:
+        break
+    case 2: // cmHandleBasedProfile
+        typealias ResizeHandle = @convention(c) (Ref, Int) -> Void
+        typealias HandleSize = @convention(c) (Ref) -> Int
+        let coreServices = "/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices"
+        guard let handle = location?.loadUnaligned(fromByteOffset: 2, as: Ref?.self),
+              let resize = providerSymbolLookup?(coreServices, "_SetHandleSize"),
+              let size = providerSymbolLookup?(coreServices, "_GetHandleSize") else { return -50 }
+        unsafeBitCast(resize, to: ResizeHandle.self)(handle, bytes.count)
+        guard unsafeBitCast(size, to: HandleSize.self)(handle) == bytes.count,
+              let storage = handle.load(as: Ref?.self) else { return -108 }
+        bytes.withUnsafeBytes { buffer in
+            if let base = buffer.baseAddress { storage.copyMemory(from: base, byteCount: buffer.count) }
+        }
+    default:
+        return -50
+    }
+
+    target.pointee = ColorSpaces.make(ColorSpaceState(model: state.model, name: state.name, iccData: bytes))
+    return 0
+}
+
 @c(_CMCloseProfile)
 public func CMCloseProfile(_ profile: Ref?) -> Int32 {
     guard let profile else { return -50 }

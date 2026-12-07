@@ -769,6 +769,12 @@ void *carbon_GetPixBaseAddr(PixMapHandle pixmap) { return pixmap ? (*pixmap)->ba
 int32_t carbon_GetPixRowBytes(PixMapHandle pixmap) CARBON_SYMBOL(GetPixRowBytes);
 int32_t carbon_GetPixRowBytes(PixMapHandle pixmap) { return pixmap ? (int32_t)row_bytes(*pixmap) : 0; }
 
+Rect *carbon_GetPixBounds(PixMapHandle pixmap, Rect *bounds) CARBON_SYMBOL(GetPixBounds);
+Rect *carbon_GetPixBounds(PixMapHandle pixmap, Rect *bounds) {
+    if (bounds) *bounds = pixmap && *pixmap ? (*pixmap)->bounds : (Rect){0};
+    return bounds;
+}
+
 int16_t carbon_GetPixDepth(PixMapHandle pixmap) CARBON_SYMBOL(GetPixDepth);
 int16_t carbon_GetPixDepth(PixMapHandle pixmap) { return pixmap ? (*pixmap)->pixelSize : 0; }
 

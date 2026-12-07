@@ -205,6 +205,19 @@ public func PtrToXHand(_ bytes: UnsafeRawPointer?, _ handle: UnsafeMutableRawPoi
     return 0
 }
 
+/// Duplicates the handle, leaving the original allocated for its owner.
+@c(_HandToHand)
+public func HandToHand(_ handle: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int16 {
+    guard let handle, let source = master(handle.pointee) else {
+        lastMemoryError = -109
+        return lastMemoryError
+    }
+    var copy: UnsafeMutableRawPointer?
+    let result = PtrToHand(source.pointee.block, &copy, source.pointee.size)
+    if result == 0 { handle.pointee = copy }
+    return result
+}
+
 /// OSErr HandAndHand(Handle a, Handle b): appends a's bytes to b's.
 @c(_HandAndHand)
 public func HandAndHand(_ source: UnsafeMutableRawPointer?, _ destination: UnsafeMutableRawPointer?) -> Int16 {
