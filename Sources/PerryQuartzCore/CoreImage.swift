@@ -138,6 +138,56 @@ func byteOrder(of format: Int32) -> (Int, Int, Int, Int)? {
     }
 }
 
+/// Core Image's wider RGBA formats store premultiplied components in native byte order.
+private enum WideRGBA: Int64 {
+    case fixed16 = 27
+    case float32 = 34
+
+    var pixelBytes: Int { self == .fixed16 ? 8 : 16 }
+
+    func read(_ bytes: UnsafeRawPointer) -> RGBA {
+        switch self {
+        case .fixed16:
+            return RGBA(Float(bytes.loadUnaligned(as: UInt16.self)),
+                        Float(bytes.loadUnaligned(fromByteOffset: 2, as: UInt16.self)),
+                        Float(bytes.loadUnaligned(fromByteOffset: 4, as: UInt16.self)),
+                        Float(bytes.loadUnaligned(fromByteOffset: 6, as: UInt16.self))) / 65535
+        case .float32:
+            return RGBA(bytes.loadUnaligned(as: Float.self),
+                        bytes.loadUnaligned(fromByteOffset: 4, as: Float.self),
+                        bytes.loadUnaligned(fromByteOffset: 8, as: Float.self),
+                        bytes.loadUnaligned(fromByteOffset: 12, as: Float.self))
+        }
+    }
+
+    func write(_ pixels: Pixels, to data: UnsafeMutableRawPointer, rowBytes: Int) {
+        let width = pixels.rect.width
+        for y in 0..<pixels.rect.height {
+            for x in 0..<width {
+                let destination = data + y * rowBytes + x * pixelBytes
+                let rgba = pixels.data[y * width + x]
+                switch self {
+                case .fixed16:
+                    let converted = Bitmaps.simd_clamp(rgba) * 65535 + 0.5
+                    for channel in 0..<4 {
+                        var value = UInt16(converted[channel])
+                        withUnsafeBytes(of: &value) { buffer in
+                            (destination + channel * 2).copyMemory(from: buffer.baseAddress!, byteCount: 2)
+                        }
+                    }
+                case .float32:
+                    for channel in 0..<4 {
+                        var value = rgba[channel]
+                        withUnsafeBytes(of: &value) { buffer in
+                            (destination + channel * 4).copyMemory(from: buffer.baseAddress!, byteCount: 4)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 // MARK: - Foundation, as Core Image calls it
 
 @ObjCWrapper("NSDictionary")
@@ -479,13 +529,32 @@ open class CIImage: NSObject {
         return CoreImageMessages.object(ObjCRuntime.classObject("NSData"), "dataWithContentsOfURL:", url.objcObject)
     }
 
-    /// Pixels read from 8-bit bitmap data; nil for another format.
+    /// Samples from rows supplied by a CIImage bitmap initializer.
     static func node(bitmap data: NSObject?, bytesPerRow: Int, size: CGSize, format: Int32) -> ImageNode? {
+        guard size.width >= 1, size.height >= 1, size.width <= 8192, size.height <= 8192 else { return nil }
         let width = Int(size.width), height = Int(size.height)
-        guard let order = byteOrder(of: format), width > 0, height > 0, bytesPerRow >= width * 4 else { return nil }
+        let order = byteOrder(of: format)
+        let wide = WideRGBA(rawValue: Int64(format))
+        guard order != nil || wide != nil else { return nil }
+        let pixelBytes = wide?.pixelBytes ?? 4
+        let line = width * pixelBytes
+        guard bytesPerRow >= line else { return nil }
+        let (offset, overflow) = bytesPerRow.multipliedReportingOverflow(by: height - 1)
+        guard !overflow else { return nil }
         let pixels: Pixels? = CoreImageMessages.withBytes(of: data?.objcObject) { bytes, length in
-            guard length >= bytesPerRow * (height - 1) + width * 4 else { return nil }
-            return Bitmaps.read(bytes.assumingMemoryBound(to: UInt8.self), rowBytes: bytesPerRow, width: width, height: height, order: order)
+            guard length >= line, offset <= length - line else { return nil }
+            if let order {
+                return Bitmaps.read(bytes.assumingMemoryBound(to: UInt8.self), rowBytes: bytesPerRow,
+                                    width: width, height: height, order: order)
+            }
+            guard let wide else { return nil }
+            var pixels = Pixels(ImageRect(x: 0, y: 0, width: width, height: height))
+            for y in 0..<height {
+                for x in 0..<width {
+                    pixels.data[y * width + x] = wide.read(bytes + y * bytesPerRow + x * pixelBytes)
+                }
+            }
+            return pixels
         }
         return pixels.map(ImageNode.pixels)
     }
@@ -667,6 +736,7 @@ open class CIImage: NSObject {
 final class CIContextState {
     /// The CoreGraphics context drawn into; retained.
     var cgContext: RetainedCG?
+    var cglContext: CGLRef?
 }
 
 @ObjCClass("CIContext")
@@ -708,15 +778,20 @@ open class CIContext: NSObject {
     @ObjCClassMethod("contextWithCGContext:options:")
     static func context(_ cls: ObjCClass, cgContext: CGRef?, options: NSObject?) -> CIContext { make(cls, cgContext: cgContext) }
 
-    // Contexts of OpenGL, OpenGL ES and Metal render into bitmaps only.
     @ObjCClassMethod("contextWithCGLContext:pixelFormat:options:")
-    static func context(_ cls: ObjCClass, cglContext: UnsafeMutableRawPointer?, pixelFormat: UnsafeMutableRawPointer?, options: NSObject?)
-        -> CIContext { make(cls) }
+    static func context(_ cls: ObjCClass, cglContext: CGLRef?, pixelFormat: CGLRef?, options: NSObject?) -> CIContext {
+        let made = make(cls)
+        made.context.cglContext = cglContext
+        return made
+    }
 
     @ObjCClassMethod("contextWithCGLContext:pixelFormat:colorSpace:options:")
-    static func context(_ cls: ObjCClass, cglContext: UnsafeMutableRawPointer?, pixelFormat: UnsafeMutableRawPointer?,
-                        colorSpace: CGRef?, options: NSObject?) -> CIContext { make(cls) }
+    static func context(_ cls: ObjCClass, cglContext: CGLRef?, pixelFormat: CGLRef?,
+                        colorSpace: CGRef?, options: NSObject?) -> CIContext {
+        context(cls, cglContext: cglContext, pixelFormat: pixelFormat, options: options)
+    }
 
+    // Contexts of OpenGL ES and Metal render into bitmaps.
     @ObjCClassMethod("contextWithEAGLContext:") static func context(_ cls: ObjCClass, eaglContext: NSObject?) -> CIContext { make(cls) }
     @ObjCClassMethod("contextWithEAGLContext:options:")
     static func context(_ cls: ObjCClass, eaglContext: NSObject?, options: NSObject?) -> CIContext { make(cls) }
@@ -730,8 +805,38 @@ open class CIContext: NSObject {
 
     @ObjCMethod("drawImage:inRect:fromRect:")
     func draw(_ image: CIImage?, inRect rect: CGRect, fromRect source: CGRect) {
-        guard let image, let cgContext = context.cgContext else { return }
-        CIContext.draw(image.node, in: rect, from: source, context: cgContext.ref)
+        guard let image else { return }
+        if let cgContext = context.cgContext {
+            CIContext.draw(image.node, in: rect, from: source, context: cgContext.ref)
+        } else if let cglContext = context.cglContext,
+                  LayerOpenGL.cgl("_CGLGetCurrentContext", as: LayerOpenGL.Current.self)?() == cglContext {
+            drawInOpenGL(image.node, in: rect, from: source)
+        }
+    }
+
+    private func drawInOpenGL(_ node: ImageNode, in rect: CGRect, from source: CGRect) {
+        guard rect.width > 0, rect.height > 0, rect.width <= 8192, rect.height <= 8192,
+              rect.origin.x.isFinite, rect.origin.y.isFinite,
+              let position = LayerOpenGL.gl("glWindowPos2f", as: LayerOpenGL.PixelPosition.self),
+              let draw = LayerOpenGL.gl("glDrawPixels", as: LayerOpenGL.DrawPixels.self),
+              let space = CG.colorSpaceCreateDeviceRGB() else { return }
+        defer { CG.release(space) }
+        let width = Int(rect.width.rounded(.up)), height = Int(rect.height.rounded(.up))
+        guard let bitmap = CG.bitmapContextCreate(nil, width, height, 8, width * 4, space, CG.bitmapInfo(opaque: false))
+        else { return }
+        defer { CG.release(bitmap) }
+        CIContext.draw(node, in: CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)), from: source, context: bitmap)
+        guard let data = CG.bitmapContextGetData(bitmap) else { return }
+        let rowBytes = width * 4
+        var rows = [UInt8](repeating: 0, count: rowBytes * height)
+        rows.withUnsafeMutableBytes { bytes in
+            guard let base = bytes.baseAddress else { return }
+            for row in 0..<height {
+                (base + row * rowBytes).copyMemory(from: data + (height - row - 1) * rowBytes, byteCount: rowBytes)
+            }
+            position(Float(rect.minX), Float(rect.minY))
+            draw(Int32(width), Int32(height), 0x80E1, 0x1401, base) // BGRA, unsigned byte
+        }
     }
 
     @ObjCMethod("drawImage:atPoint:fromRect:")
@@ -764,10 +869,15 @@ open class CIContext: NSObject {
     /// The rectangle's pixels into the caller's memory, rows from the top.
     @ObjCMethod("render:toBitmap:rowBytes:bounds:format:colorSpace:")
     func render(_ image: CIImage?, toBitmap data: UnsafeMutableRawPointer?, rowBytes: Int, bounds: CGRect, format: Int32, colorSpace: CGRef?) {
-        guard let image, let data, let order = byteOrder(of: format) else { return }
+        guard let image, let data else { return }
         let region = ImageRect(covering: bounds)
-        guard !region.isEmpty, rowBytes >= region.width * 4 else { return }
-        Bitmaps.write(image.node.render(region), to: data.assumingMemoryBound(to: UInt8.self), rowBytes: rowBytes, order: order)
+        guard !region.isEmpty, region.width <= 8192, region.height <= 8192,
+              rowBytes <= Int.max / region.height else { return }
+        if let order = byteOrder(of: format), rowBytes >= region.width * 4 {
+            Bitmaps.write(image.node.render(region), to: data.assumingMemoryBound(to: UInt8.self), rowBytes: rowBytes, order: order)
+        } else if let wide = WideRGBA(rawValue: Int64(format)), rowBytes >= region.width * wide.pixelBytes {
+            wide.write(image.node.render(region), to: data, rowBytes: rowBytes)
+        }
     }
 
     @ObjCMethod("reclaimResources") func reclaimResources() {}
