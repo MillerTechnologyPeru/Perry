@@ -527,6 +527,9 @@ final class NibUnarchiving {
         let entry = archive.objects[index]
         stack.append(index)
         defer { stack.removeLast() }
+        if let cls = decoder.as(NSNibDecoder.self)?.substitution(for: entry.className) {
+            return instantiate(cls, at: index, decoder: decoder)
+        }
         func data(_ key: String) -> [UInt8]? {
             if case .data(let bytes) = value(key) { return bytes }
             return nil
@@ -932,6 +935,7 @@ extension NSObject {
 @ObjCClass("NSNibDecoder")
 open class NSNibDecoder: NSObject {
     var unarchiving: NibUnarchiving?
+    private var classSubstitutions: [String: ObjCClass] = [:]
 
     @ObjCMethod("init")
     public required override init() { super.init() }
@@ -941,6 +945,14 @@ open class NSNibDecoder: NSObject {
     @ObjCMethod("systemVersion") func systemVersion() -> UInt32 { 2000 }
     @ObjCMethod("error") func error() -> NSObject? { nil }
     @ObjCMethod("decodingFailurePolicy") func decodingFailurePolicy() -> Int { 0 }
+
+    @ObjCMethod("setClass:forClassName:")
+    func setClass(_ cls: ObjCClass?, forClassName name: String) {
+        classSubstitutions[name] = cls
+    }
+
+    @ObjCMethod("classForClassName:")
+    func substitution(for name: String) -> ObjCClass? { classSubstitutions[name] }
 
     @ObjCMethod("containsValueForKey:")
     func containsValue(forKey key: String) -> Bool {
