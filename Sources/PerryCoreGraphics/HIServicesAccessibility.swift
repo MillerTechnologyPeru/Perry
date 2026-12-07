@@ -28,6 +28,14 @@ enum HIServicesAccessibilityConstants {
 @c(_AXIsProcessTrustedWithOptions)
 public func AXIsProcessTrustedWithOptions(_ options: Ref?) -> UInt8 { 0 }
 
+/// Boolean AXIsProcessTrusted(void): no, as with options.
+@c(_AXIsProcessTrusted)
+public func AXIsProcessTrusted() -> UInt8 { 0 }
+
+/// Boolean AXAPIEnabled(void): no, there is no accessibility server.
+@c(_AXAPIEnabled)
+public func AXAPIEnabled() -> UInt8 { 0 }
+
 // MARK: Elements
 
 final class AXElementState: @unchecked Sendable {

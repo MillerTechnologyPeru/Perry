@@ -405,6 +405,15 @@ public func TECClearConverterContextInfo(_ converter: UnsafeMutableRawPointer?) 
     return 0
 }
 
+/// OSStatus TECSetBasicOptions(TECObjectRef, OptionBits). The flags macOS takes
+/// (ForceASCIIRange, NoHalfwidthChars and bits 16 and 17) change nothing here;
+/// any other is paramErr, and no converter kTECCorruptConverterErr.
+@c(_TECSetBasicOptions)
+public func TECSetBasicOptions(_ converter: UnsafeMutableRawPointer?, _ options: UInt32) -> Int32 {
+    guard converter != nil else { return -8748 }
+    return options & ~0x0003_0600 == 0 ? 0 : TECStatus.paramErr
+}
+
 /// OSStatus TECConvertText(TECObjectRef, ConstTextPtr, ByteCount, ByteCount *read,
 /// TextPtr, ByteCount, ByteCount *written). A multibyte character the input
 /// ends in the middle of is read and kept for the next call.
