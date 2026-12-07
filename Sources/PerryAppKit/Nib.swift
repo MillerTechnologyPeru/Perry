@@ -754,7 +754,7 @@ enum Nibs {
                 return
             }
             let destination = object("NSDestination")
-            Trace.log("nib: outlet \(label) of \(source.describedByObject() ?? "?") to \(destination?.describedByObject() ?? "nil")")
+            Trace.log("nib: outlet \(label) of \(source.objcObject) to \(destination.map { String(describing: $0.objcObject) } ?? "nil")")
             Outlets.set(source, label, destination)
         case "NSNibControlConnector":
             guard let label, let source = object("NSSource") else { return }
