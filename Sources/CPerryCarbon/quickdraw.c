@@ -406,6 +406,9 @@ CGrafPtr carbon_port_new(int width, int height, int depth, void *pixels, long ro
     port->background = (RGBColor){0xffff, 0xffff, 0xffff};
     port->clip = carbon_region_new(&(Rect){-32767, -32767, 32767, 32767});
     port->visible = carbon_region_new(&port->portRect);
+    port->penSize = (Point){1, 1};
+    port->penMode = 8;   // patCopy
+    memset(port->penPattern, 0xff, sizeof port->penPattern);
     port->textSize = 12;
     port->device = carbon_main_device();
     return port;
@@ -991,69 +994,6 @@ OSErr carbon_PlotCIconHandle(const Rect *rect, int16_t alignment, int16_t transf
 }
 
 /// Fills a rectangle of the current port, within its clip and bounds.
-static void fill(const Rect *rect, uint32_t color) {
-    CGrafPtr port = carbon_current_port();
-    PixMap *pixmap = *port->pixmap;
-    if (!pixmap->baseAddr) return;
-    Rect area;
-    if (!carbon_SectRect(rect, &pixmap->bounds, &area) || !carbon_SectRect(&area, &(*port->clip)->bounds, &area)) return;
-    for (int y = area.top; y < area.bottom; y++)
-        for (int x = area.left; x < area.right; x++)
-            write_pixel(pixmap, x, y, color);
-}
-
-void carbon_PaintRect(const Rect *rect) CARBON_SYMBOL(PaintRect);
-void carbon_PaintRect(const Rect *rect) { fill(rect, argb(carbon_current_port()->foreground)); }
-
-void carbon_EraseRect(const Rect *rect) CARBON_SYMBOL(EraseRect);
-void carbon_EraseRect(const Rect *rect) { fill(rect, argb(carbon_current_port()->background)); }
-
-/// Patterns are solid here: black's, or the background's for white.
-void carbon_FillRect(const Rect *rect, const uint8_t *pattern) CARBON_SYMBOL(FillRect);
-void carbon_FillRect(const Rect *rect, const uint8_t *pattern) {
-    fill(rect, pattern && pattern[0] == 0 ? argb(carbon_current_port()->background) : argb(carbon_current_port()->foreground));
-}
-
-void carbon_MoveTo(int16_t h, int16_t v) CARBON_SYMBOL(MoveTo);
-void carbon_MoveTo(int16_t h, int16_t v) { carbon_current_port()->pen = (Point){v, h}; }
-
-void carbon_Move(int16_t dh, int16_t dv) CARBON_SYMBOL(Move);
-void carbon_Move(int16_t dh, int16_t dv) {
-    Point *pen = &carbon_current_port()->pen;
-    pen->h += dh;
-    pen->v += dv;
-}
-
-void carbon_LineTo(int16_t h, int16_t v) CARBON_SYMBOL(LineTo);
-void carbon_LineTo(int16_t h, int16_t v) {
-    CGrafPtr port = carbon_current_port();
-    uint32_t color = argb(port->foreground);
-    int x = port->pen.h, y = port->pen.v;
-    int dx = abs(h - x), dy = -abs(v - y), sx = x < h ? 1 : -1, sy = y < v ? 1 : -1, error = dx + dy;
-    for (;;) {
-        Rect dot = {(int16_t)y, (int16_t)x, (int16_t)(y + 1), (int16_t)(x + 1)};
-        fill(&dot, color);
-        if (x == h && y == v) break;
-        int twice = 2 * error;
-        if (twice >= dy) { error += dy; x += sx; }
-        if (twice <= dx) { error += dx; y += sy; }
-    }
-    port->pen = (Point){v, h};
-}
-
-void carbon_GetPenState(PenState *state) CARBON_SYMBOL(GetPenState);
-void carbon_GetPenState(PenState *state) {
-    if (!state) return;
-    memset(state, 0, sizeof *state);
-    state->pnLoc = carbon_current_port()->pen;
-    state->pnSize = (Point){1, 1};
-    state->pnMode = 8;   // patCopy
-    memset(state->pnPat, 0xff, sizeof state->pnPat);
-}
-
-void carbon_SetPenState(const PenState *state) CARBON_SYMBOL(SetPenState);
-void carbon_SetPenState(const PenState *state) { if (state) carbon_current_port()->pen = state->pnLoc; }
-
 /// Copies a rectangle of one pixel map into another's, scaled to fit, as
 /// srcCopy does; other modes copy too.
 void carbon_CopyBits(const BitMap *source, const BitMap *destination, const Rect *from, const Rect *to, int16_t mode,

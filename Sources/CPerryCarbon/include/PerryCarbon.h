@@ -345,7 +345,9 @@ typedef struct carbon_port {
     PixMapHandle pixmap;
     Rect portRect;
     RGBColor foreground, background;
-    Point pen;
+    Point pen, penSize;
+    int16_t penMode, penVisibility;
+    uint8_t penPattern[8];
     RgnHandle clip, visible;
     int16_t textFont, textSize, textFace, textMode;
     GDHandle device;

@@ -171,7 +171,10 @@ _EndAppModalStateForWindow
 _EndUpdate
 _EqualPt
 _EqualRect
+_EraseArc
+_EraseOval
 _EraseRect
+_EraseRoundRect
 _EventAvail
 _FMActivateFonts
 _FMDeactivateFonts
@@ -222,8 +225,11 @@ _FSpOpenDF
 _FSpOpenRF
 _FSpOpenResFile
 _FSpRename
+_FillArc
+_FillOval
 _FillParseTable
 _FillRect
+_FillRoundRect
 _FindFolder
 _FindWindow
 _Fix2Long
@@ -233,6 +239,10 @@ _FlushEventQueue
 _FlushEvents
 _FontScript
 _ForeColor
+_FrameArc
+_FrameOval
+_FrameRect
+_FrameRoundRect
 _FreeMem
 _FrontNonFloatingWindow
 _FrontWindow
@@ -326,6 +336,7 @@ _GetNewPalette
 _GetNextDevice
 _GetNextEvent
 _GetNextWindow
+_GetPen
 _GetPenState
 _GetPictInfo
 _GetPicture
@@ -399,6 +410,7 @@ _HSetVol
 _HideControl
 _HideCursor
 _HideMenuBar
+_HidePen
 _HideWindow
 _HiliteMenu
 _HomeResFile
@@ -419,6 +431,10 @@ _IntlScript
 _InvalMenuBar
 _InvalWindowRect
 _InvalWindowRgn
+_InvertArc
+_InvertOval
+_InvertRect
+_InvertRoundRect
 _InvokeIOCompletionUPP
 _InvokeTimerUPP
 _IsMenuCommandEnabled
@@ -434,6 +450,7 @@ _LSCanURLAcceptURL
 _LSFindApplicationForInfo
 _LSGetApplicationForURL
 _LSOpenFSRef
+_Line
 _LineTo
 _LoadResource
 _LocalToGlobal
@@ -522,8 +539,15 @@ _PBHGetVolSync
 _PBHSetVolSync
 _PBReadAsync
 _PBReadSync
+_PaintArc
+_PaintOval
 _PaintRect
+_PaintRoundRect
 _ParamText
+_PenMode
+_PenNormal
+_PenPat
+_PenSize
 _PerryCarbonFullScreenPort
 _PerryCarbonPortView
 _PerryCarbonViewPort
@@ -640,6 +664,7 @@ _ShowControl
 _ShowCursor
 _ShowHide
 _ShowMenuBar
+_ShowPen
 _ShowWindow
 _SizeWindow
 _SlopeFromAngle
