@@ -320,6 +320,9 @@ open class NSMatrix: NSControl {
             pressedIndex = nil
             if mode == .track { cells[index].setHighlighted(false) }
             _ = sendAction(doubleAction, to: target.map(NSObject.init))
+        } else if cells[index].actionEventMask & (1 << 1) != 0 {
+            (selectedRow, selectedColumn) = (row, column)
+            _ = sendMatrixAction()
         }
     }
 
@@ -346,7 +349,7 @@ open class NSMatrix: NSControl {
         // A cell's own value binding (a radio button bound to a property)
         // takes the state the click gave it.
         BindingTable.pushValue(of: cells[index].objcObject)
-        _ = sendMatrixAction()
+        if cells[index].actionEventMask & (1 << 2) != 0 { _ = sendMatrixAction() }
     }
 
     /// The selected cell's action to its target, or the matrix's own.
