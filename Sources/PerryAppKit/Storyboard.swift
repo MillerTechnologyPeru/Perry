@@ -439,9 +439,12 @@ extension NSWindowController {
         }
         let objects = Nibs.instantiate(found.archive, owner: owner, bundlePath: found.directory)
         Nibs.kept += objects
-        // A nib owned by a document (or another object) names its window in
-        // that owner's outlet; the controller's window is the nib's.
-        if window == nil { window = objects.compactMap { $0.as(NSWindow.self) }.first }
+        // Without an explicit window outlet on the controller, prefer the
+        // nib's document window to auxiliary panels such as export sheets.
+        if window == nil {
+            let windows = objects.compactMap { $0.as(NSWindow.self) }
+            window = windows.first { $0.as(NSPanel.self) == nil } ?? windows.first
+        }
     }
 }
 
