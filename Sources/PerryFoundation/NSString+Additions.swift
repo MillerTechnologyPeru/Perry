@@ -1104,15 +1104,16 @@ extension NSString {
     }
 
     @ObjCMethod("compare:options:range:")
-    func compare(_ other: String, options: UInt, range: NSRange) -> Int {
+    func compare(_ other: String?, options: UInt, range: NSRange) -> Int {
         let part = substring(range: range)
+        let other = other ?? ""
         let a = options & 1 != 0 ? part.lowercased() : part, b = options & 1 != 0 ? other.lowercased() : other
         return options & 64 != 0 ? Strings.numericCompare(a, b) : Strings.compare(a, b)
     }
 
     /// The locale changes nothing: comparisons are not localized here.
     @ObjCMethod("compare:options:range:locale:")
-    func compare(_ other: String, options: UInt, range: NSRange, locale: ObjCObject?) -> Int {
+    func compare(_ other: String?, options: UInt, range: NSRange, locale: ObjCObject?) -> Int {
         compare(other, options: options, range: range)
     }
 
