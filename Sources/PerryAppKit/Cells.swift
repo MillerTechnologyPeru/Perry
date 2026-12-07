@@ -302,7 +302,9 @@ open class NSCell: NSObject {
     @ObjCMethod("allowsEditingTextAttributes") func cellAllowsEditingTextAttributes() -> Bool { allowsEditingTextAttributes }
     @ObjCMethod("setAllowsEditingTextAttributes:") func setAllowsEditingTextAttributes(_ value: Bool) { allowsEditingTextAttributes = value }
     @ObjCMethod("setImportsGraphics:") func setImportsGraphics(_ value: Bool) {}
-    @ObjCMethod("setAllowsUndo:") func setAllowsUndo(_ value: Bool) {}
+    private var allowsUndo = false
+    @ObjCMethod("allowsUndo") func cellAllowsUndo() -> Bool { allowsUndo }
+    @ObjCMethod("setAllowsUndo:") func setAllowsUndo(_ value: Bool) { allowsUndo = value }
     @ObjCMethod("setScrollable:withDefault:") func setScrollable(_ value: Bool, withDefault: Bool) { scrollable = value }
     @ObjCMethod("type") func cellType() -> Int { type }
     @ObjCMethod("setType:") func setType(_ value: Int) { type = value }
@@ -406,7 +408,15 @@ open class NSCell: NSObject {
     }
 
     @ObjCMethod("drawingRectForBounds:") func drawingRect(forBounds rect: CGRect) -> CGRect { titleRect(forBounds: rect) }
-    @ObjCMethod("imageRectForBounds:") func imageRect(forBounds rect: CGRect) -> CGRect { rect }
+    @ObjCMethod("imageRectForBounds:")
+    func imageRect(forBounds rect: CGRect) -> CGRect {
+        guard rect.width > 0, rect.height > 0,
+              let image = Send.object(objcObject, "image") else { return .zero }
+        let size = NSImage.objCInstance(image, ownership: .borrow).size
+        var fitted = ImageDrawing.fittedRect(for: size, in: rect)
+        if type != 2 { fitted.origin.x = rect.minX }
+        return fitted
+    }
 
     /// Text color on the cell's background: light text on an emphasized
     /// one, as in a selected table row, for the system's text colors.
@@ -472,13 +482,16 @@ open class NSCell: NSObject {
 /// centered.
 enum ImageDrawing {
     static func draw(_ image: NSImage, fitting frame: CGRect, scaleUp: Bool = false, tint: NSColor? = nil) {
-        let size = image.size
-        guard size.width > 0, size.height > 0 else { return }
+        let rect = fittedRect(for: image.size, in: frame, scaleUp: scaleUp)
+        if rect.width > 0, rect.height > 0 { image.draw(in: rect, tint: tint) }
+    }
+
+    static func fittedRect(for size: CGSize, in frame: CGRect, scaleUp: Bool = false) -> CGRect {
+        guard size.width > 0, size.height > 0 else { return .zero }
         var scale = min(frame.width / size.width, frame.height / size.height)
         if !scaleUp { scale = min(scale, 1) }
         let drawn = CGSize(width: size.width * scale, height: size.height * scale)
-        image.draw(in: CGRect(x: frame.midX - drawn.width / 2, y: frame.midY - drawn.height / 2, width: drawn.width, height: drawn.height),
-                   tint: tint)
+        return CGRect(x: frame.midX - drawn.width / 2, y: frame.midY - drawn.height / 2, width: drawn.width, height: drawn.height)
     }
 }
 
@@ -880,6 +893,12 @@ open class NSButtonImageSource: NSObject {
 
     @ObjCMethod("init")
     public required override init() { super.init() }
+
+    @ObjCMethod("_initWithName:propertyList:")
+    func initialize(name: String?, propertyList: NSObject?) -> Self {
+        self.name = name ?? ""
+        return self
+    }
 
     @ObjCMethod("initWithCoder:")
     public required init(coder: NSObject?) {
