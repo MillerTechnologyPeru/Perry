@@ -45,17 +45,14 @@ enum FileDialogs {
         let request = Unmanaged<Request>.fromOpaque(userdata).takeRetainedValue()
         var paths: [String]?
         if let list {
-            if list.pointee == nil {
-                paths = nil
-            } else {
-                var chosen: [String] = []
-                var index = 0
-                while let path = list[index] {
-                    chosen.append(String(cString: path))
-                    index += 1
-                }
-                paths = chosen
+            var chosen: [String] = []
+            var index = 0
+            while let path = list[index] {
+                // The Zenity backend can return an empty string on cancellation.
+                if path.pointee != 0 { chosen.append(String(cString: path)) }
+                index += 1
             }
+            paths = chosen.isEmpty ? nil : chosen
         } else {
             appKitWarning("file panel: \(String(cString: SDL_GetError()))")
         }

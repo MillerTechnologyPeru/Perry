@@ -51,7 +51,10 @@ enum {
     fnfErr = -43,
     kATSInvalidFontTableAccess = -985,
     kATSUInvalidStyleErr = -8800,
+    kATSUNotSetErr = -8801,
     kATSUInvalidTextLayoutErr = -8801,
+    kATSUInvalidAttributeTagErr = -8799,
+    kATSUInvalidAttributeSizeErr = -8798,
     kATSUInvalidFontErr = -8805,
     kATSUFontsMatched = -8793,
     kATSUFontsNotMatched = -8794,
@@ -705,8 +708,10 @@ typedef struct {
     uint32_t font;     // ATSUFontID: an FMFont
     uint32_t refcon;
     int32_t size;      // Fixed
+    int32_t imposed_width, after_shift;
     float red, green, blue, alpha;
     bool bold, italic;
+    bool has_imposed_width, has_after_shift;
 } atsu_style;
 
 #pragma pack(push, 2)
@@ -788,11 +793,11 @@ OSStatus carbon_ATSUDisposeStyle(void *pointer) {
 
 enum {
     kATSUQDBoldfaceTag = 256, kATSUQDItalicTag = 257, kATSUFontTag = 261, kATSUSizeTag = 262, kATSUColorTag = 263,
+    kATSUImposeWidthTag = 266, kATSUAfterWithStreamShiftTag = 268,
     kATSURGBAlphaColorTag = 288,
 };
 
-/// A style's attributes: its font, size, color, bold and italic; the
-/// others are taken and change nothing here.
+/// A style's font, appearance, and glyph spacing.
 OSStatus carbon_ATSUSetAttributes(void *pointer, size_t count, const uint32_t *tags, const size_t *sizes, void *const *values)
     CARBON_SYMBOL(ATSUSetAttributes);
 OSStatus carbon_ATSUSetAttributes(void *pointer, size_t count, const uint32_t *tags, const size_t *sizes, void *const *values) {
@@ -807,6 +812,16 @@ OSStatus carbon_ATSUSetAttributes(void *pointer, size_t count, const uint32_t *t
         case kATSUSizeTag: style->size = *(const int32_t *)value; break;
         case kATSUQDBoldfaceTag: style->bold = *(const uint8_t *)value != 0; break;
         case kATSUQDItalicTag: style->italic = *(const uint8_t *)value != 0; break;
+        case kATSUImposeWidthTag:
+            if (sizes[index] != sizeof style->imposed_width) return kATSUInvalidAttributeSizeErr;
+            memcpy(&style->imposed_width, value, sizeof style->imposed_width);
+            style->has_imposed_width = true;
+            break;
+        case kATSUAfterWithStreamShiftTag:
+            if (sizes[index] != sizeof style->after_shift) return kATSUInvalidAttributeSizeErr;
+            memcpy(&style->after_shift, value, sizeof style->after_shift);
+            style->has_after_shift = true;
+            break;
         case kATSUColorTag: {
             const RGBColor *color = value;
             style->red = color->red / 65535.0f;
@@ -825,9 +840,35 @@ OSStatus carbon_ATSUSetAttributes(void *pointer, size_t count, const uint32_t *t
         }
         default: break;
         }
-        (void)sizes;
     }
     return noErr;
+}
+
+OSStatus carbon_ATSUGetAttribute(void *pointer, uint32_t tag, uint32_t size, void *value, uint32_t *actual)
+    CARBON_SYMBOL(ATSUGetAttribute);
+OSStatus carbon_ATSUGetAttribute(void *pointer, uint32_t tag, uint32_t size, void *value, uint32_t *actual) {
+    if (actual) *actual = 0;
+    atsu_style *style = style_from(pointer);
+    if (!style) return kATSUInvalidStyleErr;
+    int32_t result;
+    bool is_set;
+    switch (tag) {
+    case kATSUImposeWidthTag:
+        result = style->imposed_width;
+        is_set = style->has_imposed_width;
+        break;
+    case kATSUAfterWithStreamShiftTag:
+        result = style->after_shift;
+        is_set = style->has_after_shift;
+        break;
+    default: return kATSUInvalidAttributeTagErr;
+    }
+    if (actual) *actual = sizeof result;
+    if (value) {
+        if (size < sizeof result) return kATSUInvalidAttributeSizeErr;
+        memcpy(value, &result, sizeof result);
+    }
+    return is_set ? noErr : kATSUNotSetErr;
 }
 
 OSStatus carbon_ATSUCreateTextLayout(void **out) CARBON_SYMBOL(ATSUCreateTextLayout);
@@ -1031,7 +1072,10 @@ static size_t lay_out(atsu_layout *layout, uint32_t start, uint32_t length, ATSL
             }
             position = next;
         } else if (FT_Load_Glyph(face, glyph, FT_LOAD_DEFAULT) == 0) {
-            position += (int64_t)face->glyph->advance.x * 1024;   // 26.6 to Fixed
+            int64_t advance = layout->style->has_imposed_width
+                ? layout->style->imposed_width : (int64_t)face->glyph->advance.x * 1024;
+            advance += layout->style->after_shift;
+            if (advance > 0) position += advance;
         }
         count++;
     }

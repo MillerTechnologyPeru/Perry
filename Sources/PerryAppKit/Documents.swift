@@ -19,7 +19,6 @@ extension NSDocument {
     @ObjCMethod("presentedItemURL") func presentedItemURL() -> NSObject? { Send.object(objcObject, "fileURL").map(NSObject.init) }
     @ObjCMethod("autosavedContentsFileURL") func autosavedContentsFileURL() -> NSObject? { nil }
     @ObjCMethod("isLocked") func isLocked() -> Bool { false }
-    @ObjCMethod("saveDocumentTo:") func saveDocumentTo(_ sender: NSObject?) { Send.void(objcObject, "saveDocumentAs:", sender?.objcObject) }
     @ObjCMethod("runPageLayout:") func runPageLayout(_ sender: NSObject?) {}
     @ObjCMethod("printDocument:") func printDocument(_ sender: NSObject?) {}
 }

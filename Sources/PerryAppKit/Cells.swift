@@ -922,6 +922,7 @@ open class NSButtonCell: NSActionCell {
     var keyEquivalentValue = ""
     var keyEquivalentModifierMask: UInt = 0
     var buttonType: UInt = 7
+    private var stateStyleMask: Int?
     var bezelStyle: UInt = 1
     var imagePosition: UInt = 0
     private var menuItem: NSMenuItem?
@@ -1042,7 +1043,7 @@ open class NSButtonCell: NSActionCell {
     }
 
     var isCheckLike: Bool { buttonType == 3 || buttonType == 4 }
-    var showsState: Bool { isCheckLike || buttonType == 1 || buttonType == 2 || buttonType == 6 }
+    var showsState: Bool { showsStateBy() != 0 }
 
     @ObjCMethod("title") override func cellTitle() -> String { title }
     @ObjCMethod("setTitle:")
@@ -1085,6 +1086,7 @@ open class NSButtonCell: NSActionCell {
     @ObjCMethod("setButtonType:")
     func setButtonType(_ value: UInt) {
         buttonType = value
+        stateStyleMask = nil
         changed()
     }
     @ObjCMethod("bezelStyle") func cellBezelStyle() -> UInt { bezelStyle }
@@ -1094,7 +1096,6 @@ open class NSButtonCell: NSActionCell {
     /// their image by the type, and an image button of its nib has both).
     /// Perry's own drawing reads the stored type, which a nib's flags say.
     @ObjCMethod("type") override func cellType() -> Int { image != nil ? 2 : type }
-    @ObjCMethod("setPosition:") func setPosition(_ position: UInt) { setImagePosition(position) }
     @ObjCMethod("menuItem") func cellMenuItem() -> NSMenuItem? { menuItem }
     @ObjCMethod("setMenuItem:") func setMenuItem(_ item: NSMenuItem?) { menuItem = item; changed() }
     @ObjCMethod("imagePosition") func cellImagePosition() -> UInt { imagePosition }
@@ -1108,7 +1109,18 @@ open class NSButtonCell: NSActionCell {
     @ObjCMethod("bezelColor") func cellBezelColor() -> NSColor? { bezelColor }
     @ObjCMethod("setBezelColor:") func setBezelColor(_ value: NSColor?) { bezelColor = value; changed() }
     @ObjCMethod("setHighlightsBy:") func setHighlightsBy(_ value: Int) {}
-    @ObjCMethod("setShowsStateBy:") func setShowsStateBy(_ value: Int) {}
+    @ObjCMethod("showsStateBy") func showsStateBy() -> Int {
+        if let stateStyleMask { return stateStyleMask }
+        switch buttonType {
+        case 1, 6: return 8  // NSChangeBackgroundCellMask
+        case 2, 3, 4: return 1  // NSContentsCellMask
+        default: return 0
+        }
+    }
+    @ObjCMethod("setShowsStateBy:") func setShowsStateBy(_ value: Int) {
+        stateStyleMask = value
+        changed()
+    }
     /// Before 10.5: how a square button's bezel shades; it is drawn flat.
     @ObjCMethod("setPeriodicDelay:interval:") func setPeriodicDelay(_ delay: Float, interval: Float) {}
     @ObjCMethod("setImageDimsWhenDisabled:") func setImageDimsWhenDisabled(_ value: Bool) {}
@@ -1116,6 +1128,7 @@ open class NSButtonCell: NSActionCell {
     override func copyValues(to copy: NSCell) {
         super.copyValues(to: copy)
         guard let copy = copy.as(NSButtonCell.self) else { return }
+        copy.stateStyleMask = stateStyleMask
         (copy.alternateTitle, copy.alternateImage, copy.buttonType, copy.bezelStyle, copy.imagePosition, copy.transparent) =
             (alternateTitle, alternateImage, buttonType, bezelStyle, imagePosition, transparent)
     }
@@ -1169,6 +1182,12 @@ open class NSButtonCell: NSActionCell {
         }
     }
 
+    @ObjCMethod("drawInteriorWithFrame:inView:")
+    override func drawInterior(withFrame frame: CGRect, in view: NSView?) {
+        guard !transparent, NSGraphicsContext.currentCG != nil else { return }
+        drawContents(in: frame, light: false)
+    }
+
     /// A help button (NSBezelStyleHelpButton): a circle with a "?",
     /// whatever its title.
     private func drawHelp(_ frame: CGRect, context: CGRef) {
@@ -1192,14 +1211,16 @@ open class NSButtonCell: NSActionCell {
         let shown = showsState && state != 0
         let picture = shown ? (alternateImage ?? image) : image
         let text = shown && !alternateTitle.isEmpty ? alternateTitle : title
+        if imagePosition == 1 || (text.isEmpty && picture != nil) {
+            if let picture {
+                ImageDrawing.draw(picture, fitting: frame, tint: light ? NSColor.whiteColor() : controlView?.as(NSControl.self)?.tintColor)
+            }
+            return
+        }
         let color = light ? NSColor.whiteColor() : displayColor(nil)
         var runs: [TextRun]
         if let attributedTitle, !shown { runs = Text.runs(attributedTitle, font: effectiveFont, color: color).runs } else {
             runs = [TextRun(text: text, font: effectiveFont, color: color)]
-        }
-        if imagePosition == 1 || text.isEmpty, let picture {
-            ImageDrawing.draw(picture, fitting: frame, tint: light ? NSColor.whiteColor() : controlView?.as(NSControl.self)?.tintColor)
-            return
         }
         var textFrame = frame
         if let picture, imagePosition == 2 || imagePosition == 3 {
