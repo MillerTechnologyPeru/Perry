@@ -310,7 +310,9 @@ enum KeyValueObserving {
             if observance.options & optionPrior != 0 {
                 deliver(observance, object, change(kind: kind, new: nil, old: old, indexes: indexes, prior: true))
             }
-            if observance.first == key { unhook(observance) }
+            // A dependency can change the object at the first component
+            // just as a direct change to that component can.
+            unhook(observance)
             entries.append((observance, ObjC.retain(old)))
         }
         let pendingChange = Pending(object: object, key: key, thread: pthread_self(), kind: kind,
@@ -332,7 +334,7 @@ enum KeyValueObserving {
         for (observance, old) in change.entries {
             // Removed since the will-change.
             guard locked({ observances[object]?.contains { $0 === observance } ?? false }) else { continue }
-            if observance.first == key { hook(observance, object) }
+            if observance.link == nil { hook(observance, object) }
             var new: id?
             if observance.options & optionNew != 0 {
                 if change.kind == setting || observance.keyPath != key { new = observance.reading { value(object, observance.keyPath) } }
