@@ -57,9 +57,15 @@ case $target in *-macabi)
 JSON
     spm_target=(--destination "$work/destination-$target.json")
     # The Mac's libAccessibility lacks iOS's hover text setting, which the
-    # loader binds where the library is loaded.
+    # loader binds where the library is loaded. AppKit's view classes, which
+    # NSHostingView and NSViewRepresentable name (AppKitViews.h), are
+    # bound in a Mac app the same way: AppKit can't be linked here.
+    appkit_classes=()
+    for class in NSResponder NSView NSViewController; do
+        appkit_classes+=(-Xlinker -U -Xlinker "_OBJC_CLASS_\$_$class" -Xlinker -U -Xlinker "_OBJC_METACLASS_\$_$class")
+    done
     catalyst=(-Fsystem "$frameworks" -I "$support/usr/lib/swift" -L "$support/usr/lib/swift" -L "$support/usr/lib"
-              -Xlinker -U -Xlinker __AXSHoverTextEnabled) ;;
+              -Xlinker -U -Xlinker __AXSHoverTextEnabled "${appkit_classes[@]}") ;;
 arm64-*)
     # Xcode's build system also passes target CPU flags to host macro tools.
     # The native build system keeps those compilations separate.
