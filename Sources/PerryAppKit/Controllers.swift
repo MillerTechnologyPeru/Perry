@@ -410,9 +410,30 @@ open class NSPrintInfo: NSObject {
     @ObjCMethod("initWithDictionary:")
     public required init(dictionary: NSObject?) {
         super.init()
+        setAttributes(dictionary)
+    }
+
+    @ObjCMethod("initWithCoder:")
+    public required init(coder: NSObject?) {
+        super.init()
+        let decoded = coder.map(Coder.init)
+        let dictionary = coder?.sendAllowsKeyedCoding() == true
+            ? decoded?.object("NSAttributes") : decoded?.nextObject()
+        setAttributes(dictionary)
+    }
+
+    private func setAttributes(_ dictionary: NSObject?) {
         if let copied = Send.object(dictionary?.objcObject, "mutableCopy") {
             attributes = NSMutableDictionary(objcObject: copied, ownership: .adopt)
         }
+    }
+
+    @ObjCMethod("encodeWithCoder:")
+    func encodePrintInfo(with coder: NSObject?) {
+        guard let coder else { return }
+        let encoder = Encoder(coder: coder)
+        if encoder.isKeyed { encoder.object(attributes, "NSAttributes") }
+        else { encoder.nextObject(attributes) }
     }
 
     private func number(_ key: String, default fallback: Double) -> Double {
