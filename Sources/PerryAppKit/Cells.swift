@@ -924,6 +924,7 @@ open class NSButtonCell: NSActionCell {
     var buttonType: UInt = 7
     var bezelStyle: UInt = 1
     var imagePosition: UInt = 0
+    private var menuItem: NSMenuItem?
     var imageScaling: UInt = 0
     var transparent = false
     var showsBorderOnlyWhileMouseInside = false
@@ -1093,6 +1094,9 @@ open class NSButtonCell: NSActionCell {
     /// their image by the type, and an image button of its nib has both).
     /// Perry's own drawing reads the stored type, which a nib's flags say.
     @ObjCMethod("type") override func cellType() -> Int { image != nil ? 2 : type }
+    @ObjCMethod("setPosition:") func setPosition(_ position: UInt) { setImagePosition(position) }
+    @ObjCMethod("menuItem") func cellMenuItem() -> NSMenuItem? { menuItem }
+    @ObjCMethod("setMenuItem:") func setMenuItem(_ item: NSMenuItem?) { menuItem = item; changed() }
     @ObjCMethod("imagePosition") func cellImagePosition() -> UInt { imagePosition }
     @ObjCMethod("setImagePosition:") func setImagePosition(_ value: UInt) { imagePosition = value; changed() }
     @ObjCMethod("imageScaling") func cellImageScaling() -> UInt { imageScaling }
@@ -1377,6 +1381,7 @@ open class NSPopUpButtonCell: NSButtonCell {
     /// first) item, or with usesItemFromMenu off, the one set.
     var usesItemFromMenu = true
     var shownItem: NSMenuItem?
+    private var altersStateOfSelectedItem = true
     var pullsDown = false
     var autoenablesItems = true
     var preferredEdge: UInt = 1
@@ -1434,7 +1439,16 @@ open class NSPopUpButtonCell: NSButtonCell {
     @ObjCMethod("setPreferredEdge:") func setPreferredEdge(_ value: UInt) { preferredEdge = value }
     @ObjCMethod("selectedItem") func cellSelectedItem() -> NSMenuItem? { selectedItem }
     @ObjCMethod("indexOfSelectedItem") func indexOfSelectedItem() -> Int { selectedIndex }
-    @ObjCMethod("selectItemAtIndex:") func selectItem(at index: Int) { selectedIndex = items.indices.contains(index) ? index : -1; changed() }
+    @ObjCMethod("altersStateOfSelectedItem") func altersSelectedItemState() -> Bool { altersStateOfSelectedItem }
+    @ObjCMethod("setAltersStateOfSelectedItem:")
+    func setAltersStateOfSelectedItem(_ altersState: Bool) { altersStateOfSelectedItem = altersState }
+    @ObjCMethod("selectItemAtIndex:")
+    func selectItem(at index: Int) {
+        if altersStateOfSelectedItem { selectedItem?.state = 0 }
+        selectedIndex = items.indices.contains(index) ? index : -1
+        if altersStateOfSelectedItem { selectedItem?.state = 1 }
+        changed()
+    }
     @ObjCMethod("selectItem:") func selectItem(_ item: NSMenuItem?) { selectItem(at: items.firstIndex { $0 === item } ?? -1) }
     @ObjCMethod("numberOfItems") func numberOfItems() -> Int { items.count }
     @ObjCMethod("itemArray") func itemArray() -> NSObject { NSMutableArray.of(items) }
@@ -1504,8 +1518,8 @@ open class NSPopUpButtonCell: NSButtonCell {
     @ObjCMethod("title") override func cellTitle() -> String { selectedItem?.title ?? "" }
     @ObjCMethod("usesItemFromMenu") func usesItemFromMenuValue() -> Bool { usesItemFromMenu }
     @ObjCMethod("setUsesItemFromMenu:") func setUsesItemFromMenu(_ value: Bool) { usesItemFromMenu = value; shownItemChanged() }
-    @ObjCMethod("menuItem") func cellMenuItem() -> NSMenuItem? { shownItem ?? displayedItem }
-    @ObjCMethod("setMenuItem:") func setMenuItem(_ item: NSMenuItem?) { shownItem = item; shownItemChanged() }
+    @ObjCMethod("menuItem") override func cellMenuItem() -> NSMenuItem? { shownItem ?? displayedItem }
+    @ObjCMethod("setMenuItem:") override func setMenuItem(_ item: NSMenuItem?) { shownItem = item; shownItemChanged() }
 
     /// The button's size follows the item it shows.
     func shownItemChanged() {
