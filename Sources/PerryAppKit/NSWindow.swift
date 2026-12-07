@@ -112,6 +112,7 @@ open class NSWindow: NSResponder {
     /// Not retained.
     var firstResponderObject: UnsafeMutableRawPointer?
     var initialFirstResponder: NSObject?
+    private var automaticallyRecalculatesKeyViewLoop = false
     var flushDisabled = 0
     var acceptsMouseMovedEvents = false
     var ignoresMouseEvents = false
@@ -567,7 +568,13 @@ open class NSWindow: NSResponder {
     @ObjCMethod("isRestorable") func isRestorable() -> Bool { false }
     @ObjCMethod("restorationClass") func windowRestorationClass() -> UnsafeMutableRawPointer? { restorationClass }
     @ObjCMethod("setRestorationClass:") func setRestorationClass(_ cls: UnsafeMutableRawPointer?) { restorationClass = cls }
-    /// There is no key view loop kept to recalculate.
+    @ObjCMethod("autorecalculatesKeyViewLoop")
+    func autorecalculatesKeyViewLoop() -> Bool { automaticallyRecalculatesKeyViewLoop }
+
+    @ObjCMethod("setAutorecalculatesKeyViewLoop:")
+    func setAutorecalculatesKeyViewLoop(_ value: Bool) { automaticallyRecalculatesKeyViewLoop = value }
+
+    /// Key traversal computes the key view loop from the current view tree.
     @ObjCMethod("recalculateKeyViewLoop") func recalculateKeyViewLoop() {}
     @ObjCMethod("tabbingMode") func tabbingModeValue() -> Int { tabbingMode }
     @ObjCMethod("setTabbingMode:") func setTabbingMode(_ mode: Int) { tabbingMode = mode }
@@ -783,7 +790,7 @@ open class NSWindow: NSResponder {
 
     @ObjCMethod("makeMainWindow")
     func makeMainWindow() {
-        guard Windows.main !== self else { return }
+        guard Windows.main !== self, Send.bool(objcObject, "canBecomeMainWindow") else { return }
         if let old = Windows.main { Send.void(old.objcObject, "resignMainWindow") }
         Windows.main = self
         Send.void(objcObject, "becomeMainWindow")
@@ -1460,6 +1467,9 @@ open class NSWindow: NSResponder {
 /// NSPanel: a window for auxiliary content.
 @ObjCClass("NSPanel")
 open class NSPanel: NSWindow {
+    @ObjCMethod("canBecomeMainWindow")
+    override func canBecomeMainWindow() -> Bool { false }
+
     @ObjCMethod("setFloatingPanel:") func setFloatingPanel(_ value: Bool) {}
     @ObjCMethod("setBecomesKeyOnlyIfNeeded:") func setBecomesKeyOnlyIfNeeded(_ value: Bool) {}
     @ObjCMethod("setWorksWhenModal:") func setWorksWhenModal(_ value: Bool) {}

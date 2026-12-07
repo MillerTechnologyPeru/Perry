@@ -38,6 +38,24 @@ reports:
     screenshots:
       - url: https://github.com/user-attachments/assets/64806fd1-a60d-4871-97a1-428f7334fbf7
         caption: Published Welcome page in Firefox
+  - pr: 584
+    date: 2026-12-07
+    perry: "9967db4a"
+    platform: macos
+    cpu: i386
+    app_version: "3.0"
+    hardware: Dell OptiPlex 7020
+    os: Debian 13
+    resolution: "1440x1000"
+    graphics: OpenGL ES 2
+    level: 4
+    source: body
+    notes: Publishes a two-page site and republishes after renaming the second page. Firefox follows both links, both edited headings and all six images survive, and the old URL returns 404.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/4df6a1f8-6b26-4bb2-928e-2a43605e0f93
+        caption: Republished Welcome page with the Gallery link in Firefox
+      - url: https://github.com/user-attachments/assets/681cec64-e39e-4fd3-bee1-a25301da521a
+        caption: Renamed Gallery page with the saved heading and photo in Firefox
 ---
 
 The test used iWeb 3.0 (build 300) from iLife ’09 in an offline Xvfb
@@ -53,3 +71,11 @@ published the site with the native folder picker in an offline Xvfb
 session with the GTK portal disabled. The generated index redirected
 to Welcome, and Firefox displayed the edited heading, photo, and
 navigation. The test covered one page. FTP and MobileMe were untested.
+
+The multipage test published two edited White-theme Welcome pages,
+quit iWeb, reopened the site, and renamed Welcome 2 to Gallery in
+the Page Inspector. After republishing to the same local folder,
+Firefox followed the navigation in both directions and displayed
+the edited headings. All three image files on each page matched the
+first export byte for byte. The site feed retained both page IDs and
+linked to Gallery, and the old URL returned HTTP 404.
