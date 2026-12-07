@@ -386,7 +386,8 @@ OSStatus carbon_SetWindowBounds(WindowRef window, uint16_t region, const Rect *b
 OSStatus carbon_GetWindowRegion(WindowRef window, uint16_t region, RgnHandle out) CARBON_SYMBOL(GetWindowRegion);
 OSStatus carbon_GetWindowRegion(WindowRef window, uint16_t region, RgnHandle out) {
     if (!(window = carbon_window_from(window)) || !out) return errInvalidWindowRef;
-    (*out)->bounds = region == kWindowUpdateRgn ? (Rect){0, 0, 0, 0} : region_bounds(window, region);
+    Rect bounds = region == kWindowUpdateRgn ? (Rect){0, 0, 0, 0} : region_bounds(window, region);
+    carbon_region_set(out, &bounds);
     return noErr;
 }
 
