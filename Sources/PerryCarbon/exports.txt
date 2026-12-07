@@ -83,7 +83,9 @@ _ConvertUTCToLocalDateTime
 _ConvertUTCToLocalTime
 _CopyBits
 _CopyCStringToPascal
+_CopyDeepMask
 _CopyEvent
+_CopyMask
 _CopyMenuItemTextAsCFString
 _CopyPascalStringToC
 _CopyRgn
@@ -623,6 +625,7 @@ _RunAppModalLoopForWindow
 _RunApplicationEventLoop
 _RunCurrentEventLoop
 _RunStandardAlert
+_ScrollRect
 _SecondsToDate
 _SectRect
 _SectRgn
