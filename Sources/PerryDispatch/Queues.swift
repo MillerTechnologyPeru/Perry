@@ -47,6 +47,9 @@ enum DrainPool {
     }
 
     static func run<Result>(_ body: () -> Result) -> Result {
+        // MainQueue.drain owns the main queue's pool. A worker pool left
+        // on the main thread could pop a caller's pool during a modal loop.
+        if perry_dispatch_is_main_thread() { return body() }
         perry_dispatch_hold_thread_state()
         let state = state()
         let start = now()
