@@ -377,6 +377,7 @@ let package = Package(
             dependencies: [
                 "CPerryCarbon", "PerryObjCInterop",
                 .product(name: "GraphiteCore", package: "Graphite"),
+                .product(name: "Graphite2D", package: "Graphite"),
                 .product(name: "GraphiteTasks", package: "Graphite"),
                 .product(name: "GraphiteFiles", package: "Graphite"),
                 .product(name: "GraphiteResources", package: "Graphite"),
