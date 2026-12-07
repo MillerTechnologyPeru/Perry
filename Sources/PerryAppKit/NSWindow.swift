@@ -999,6 +999,7 @@ open class NSWindow: NSResponder {
         // Shown when its alpha is raised.
         guard alphaValue > 0 else { return }
         if let sdlWindow {
+            StatusItems.windowShowing(self)
             if bordersWhileShown { _ = SDL_SetWindowBordered(sdlWindow.unsafePointer, true) }
             try? sdlWindow.show()
             if bordersWhileShown { Self.removeBorder(sdlWindow) }
@@ -1096,6 +1097,7 @@ open class NSWindow: NSResponder {
         sdlWindow = window
         sdlID = UInt32(window.id)
         DesktopMenus.windowMade(self)
+        StatusItems.windowShowing(self)
         // Once the renderer's made: making it can make the X window again,
         // which would be made without a border, and wait for a map.
         defer {
@@ -1174,6 +1176,7 @@ open class NSWindow: NSResponder {
         // current to destroy it.
         GLCurrent.preserving { renderer = nil }
         DesktopMenus.windowGoing(self)
+        StatusItems.windowGoing(self)
         sdlWindow = nil
         sdlID = 0
     }

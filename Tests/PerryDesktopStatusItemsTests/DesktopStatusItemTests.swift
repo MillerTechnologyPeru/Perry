@@ -154,10 +154,114 @@ struct DesktopStatusItemTests {
         new.hasMenu = true
         #expect(DesktopStatusItem.signals(from: old, to: new).map(\.name) == ["NewToolTip", "NewMenu"])
         new = old
+        new.image = .init(png: [1], argb: [255, 0, 0, 0], width: 1, height: 1)
+        #expect(DesktopStatusItem.signals(from: old, to: new).map(\.name) == ["NewIcon"])
+        new = old
         new.status = .passive
         let signals = DesktopStatusItem.signals(from: old, to: new)
         #expect(signals.map(\.name) == ["NewStatus"])
         #expect(signals.first?.arguments == [.string("Passive")])
+    }
+
+    @Test("A panel hears where the pointer was and which button, and reads the drawing as an icon",
+          .enabled(if: PrivateBus.available, "needs dbus-daemon"))
+    func clicksAndIcon() async throws {
+        let bus = try await PrivateBus.start()
+        defer { bus.stop() }
+        let log = Log()
+        let clicks = Clicks()
+        // Two pixels: an opaque red and a clear one.
+        let image = DesktopStatusItem.Properties.Image(png: [0x89, 0x50], argb: [255, 255, 0, 0, 0, 0, 0, 0], width: 2, height: 1, scale: 2)
+        let item = DesktopStatusItem(.init(id: "Probe", image: image), address: bus.address) {
+        } onClick: { click in
+            Task { await clicks.append(click) }
+        }
+        await item.waitUntilServed()
+        let watcher = try await watcher(on: bus.address, log: log)
+        #expect(await eventually { await log.registered.count == 1 })
+        let registered = try #require(await log.registered.first)
+        let service = try #require(DBusBusName(rawValue: String(registered.dropLast("/StatusNotifierItem".count))))
+        let bar = try await DBusConnection.connect(to: bus.address)
+
+        let read = try await properties(of: service, on: bar)
+        #expect(read["IconPixmap"] == DesktopStatusItem.iconPixmaps(image))
+        guard case let .array(pixmaps)? = read["IconPixmap"] else {
+            Issue.record("no pixmaps")
+            return
+        }
+        #expect(pixmaps.count == 1)
+
+        for (method, x) in [("Activate", Int32(100)), ("ContextMenu", 200), ("SecondaryActivate", 300)] {
+            _ = try await bar.callMethod(destination: service, path: Self.item, interface: Self.interface,
+                                         method: DBusMember(rawValue: method)!, arguments: [.int32(x), .int32(12)])
+        }
+        #expect(await eventually { await clicks.all.count == 3 })
+        let heard = await clicks.all
+        #expect(heard.map(\.button) == [.primary, .secondary, .middle])
+        // The item is taken to be around the pointer.
+        #expect(heard.map(\.frame.x) == [88, 188, 288])
+        #expect(heard.allSatisfy { $0.frame.y == 0 && $0.frame.width == 24 })
+
+        item.remove()
+        await bar.close()
+        await watcher.close()
+    }
+
+    @Test("With Cacao's menu bar, the item is one of its own: drawn by the app, clicked with where it is, its menu opened when asked",
+          .enabled(if: PrivateBus.available, "needs dbus-daemon"))
+    func menuBarItem() async throws {
+        let bus = try await PrivateBus.start()
+        defer { bus.stop() }
+        let bar = try await DBusConnection.connect(to: bus.address)
+        let host = MenuBarItemHost(connection: bar)
+        try await host.start()
+        let clicks = Clicks()
+        let image = DesktopStatusItem.Properties.Image(png: [0x89, 0x50, 0x4E, 0x47], argb: [], width: 44, height: 44, scale: 2, isTemplate: true)
+        let item = DesktopStatusItem(.init(id: "Probe", toolTip: "Probing", image: image), address: bus.address) {
+        } onClick: { click in
+            Task { await clicks.append(click) }
+        }
+        await item.waitUntilServed()
+
+        #expect(await eventually { await host.entries.count == 1 })
+        var entry = try #require(await host.entries.first)
+        #expect(entry.item == MenuBarItem(identifier: "Probe", toolTip: "Probing",
+                                          image: .init(png: [0x89, 0x50, 0x4E, 0x47], scale: 2, isTemplate: true)))
+
+        let click = MenuBarItemClick(button: .secondary, frame: .init(x: 1100, y: 0, width: 22, height: 28))
+        await host.click(entry.id, click)
+        #expect(await eventually { await clicks.all == [click] })
+
+        // A menu no click opens, until the app asks.
+        item.update(.init(id: "Probe", title: "Busy", hasMenu: true, opensMenu: false))
+        item.publish(.root([DBusMenuItem(id: 1, title: "Quit")]))
+        item.showMenu()
+        var requests = host.menuRequests.makeAsyncIterator()
+        #expect(await requests.next() == entry.id)
+        entry = try #require(await host.entries.first)
+        #expect(entry.item.title == "Busy")
+        #expect(entry.item.image == nil)
+        #expect(entry.item.menu == DBusObjectPath(rawValue: "/MenuBar")!)
+        #expect(entry.item.opensMenu == false)
+
+        // A hidden item, and one that's gone.
+        item.update(.init(id: "Probe", status: .passive))
+        #expect(await eventually { await host.entries.first?.item.isVisible == false })
+        item.remove()
+        #expect(await eventually { await host.entries.isEmpty })
+        await host.stop()
+        await bar.close()
+    }
+
+    @Test("An item with neither a title nor a drawing shows the app's name in Cacao's menu bar")
+    func menuBarItemTitle() {
+        #expect(DesktopStatusItem.menuBarItem(.init(id: "Probe")).title == "Probe")
+        #expect(DesktopStatusItem.menuBarItem(.init(id: "Probe", title: "12:00")).title == "12:00")
+        let image = DesktopStatusItem.Properties.Image(png: [1], argb: [], width: 1, height: 1)
+        #expect(DesktopStatusItem.menuBarItem(.init(id: "Probe", image: image)).title == "")
+        // A menu clicks open, and one they don't.
+        #expect(DesktopStatusItem.menuBarItem(.init(id: "Probe", hasMenu: true)).opensMenu)
+        #expect(DesktopStatusItem.menuBarItem(.init(id: "Probe", hasMenu: true, opensMenu: false)).opensMenu == false)
     }
 
     @Test("With no bus, nothing is shown")
@@ -167,6 +271,12 @@ struct DesktopStatusItemTests {
         item.publish(.root([]))
         item.remove()
     }
+}
+
+/// The clicks an item's app heard.
+private actor Clicks {
+    var all: [DesktopStatusItem.Click] = []
+    func append(_ click: DesktopStatusItem.Click) { all.append(click) }
 }
 
 /// The item, for its own handlers to publish with.

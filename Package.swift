@@ -737,11 +737,13 @@ let package = Package(
             name: "PerryDesktopNotifications",
             dependencies: [.product(name: "DBus", package: "DBus")]
         ),
-        // A Mac app's status items on the desktop, as StatusNotifierItems,
-        // with their menus served as dbusmenu's.
+        // A Mac app's status items on the desktop, as Cacao's menu bar's own
+        // or as StatusNotifierItems, with their menus served as dbusmenu's,
+        // and their windows placed under them by Cacao's compositor.
         .target(
             name: "PerryDesktopStatusItems",
-            dependencies: [.product(name: "CacaoDBusMenu", package: "Cacao"), .product(name: "DBus", package: "DBus")]
+            dependencies: [.product(name: "CacaoDBusMenu", package: "Cacao"), .product(name: "CacaoWayland", package: "Cacao"),
+                           .product(name: "DBus", package: "DBus")]
         ),
         // AppKit: variadic entry points.
         .target(name: "CPerryAppKit"),
