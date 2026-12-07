@@ -29,6 +29,10 @@ open class NSToolbar: NSObject {
     var selectedItemIdentifier: String?
     var centeredItemIdentifier: String?
     var showsBaselineSeparator = true
+    /// Private: the items before this one can't be moved. Kept only, as
+    /// Perry's toolbars aren't customized by dragging.
+    private var firstMoveableItemIndex = 0
+    @ObjCMethod("_setFirstMoveableItemIndex:") func setFirstMoveableItemIndex(_ index: Int) { firstMoveableItemIndex = index }
     /// Not retained.
     var windowObject: UnsafeMutableRawPointer?
     var loaded = false
