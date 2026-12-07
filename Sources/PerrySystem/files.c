@@ -1184,6 +1184,24 @@ int darwin_getmntinfo(struct darwin_statfs **out, int flags) {
     return count;
 }
 
+// getfsstat: the same list, how many there are with no buffer, else as many
+// as fit in the caller's buffer of `size` bytes, and how many were copied.
+int darwin_getfsstat(struct darwin_statfs *out, int size, int mode) INODE64_SYMBOL(getfsstat);
+int darwin_getfsstat(struct darwin_statfs *out, int size, int mode) {
+    (void)mode;
+    struct darwin_statfs volumes[1 + PERRY_MAX_DISCS];
+    int count = mounted(volumes);
+    if (!out) return count;
+    if (size < 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    int room = size / (int)sizeof(*out);
+    if (count > room) count = room;
+    memcpy(out, volumes, (size_t)count * sizeof(*out));
+    return count;
+}
+
 // getmntinfo_r_np: the same list in an array of the caller's, which it
 // frees. On failure, 0 and errno.
 int darwin_getmntinfo_r_np(struct darwin_statfs **out, int flags) INODE64_SYMBOL(getmntinfo_r_np);
