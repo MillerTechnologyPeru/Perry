@@ -224,6 +224,35 @@ open class UIWindow: UIView {
         if let scene = windowState.scene { return NSObject(scene) }
         return Application.shared
     }
+
+    // MARK: A pointer from AppKit
+
+    // A window UIKit doesn't show, whose layer an AppKit view shows
+    // (SwiftUI's NSHostingView in a Mac app), is sent that view's mouse as a
+    // touch, at a point in the window's coordinates: down, moved, then up.
+    // The window takes the touch while it is down, whichever is key.
+
+    @ObjCMethod("_perryPointerDownAt:")
+    func pointerDown(at point: CGPoint) {
+        Touches.pointerWindow = self
+        Touches.down(at: point)
+        Updates.schedule()
+    }
+
+    @ObjCMethod("_perryPointerMovedTo:")
+    func pointerMoved(to point: CGPoint) {
+        guard Touches.pointerWindow?.objcObject == objcObject else { return }
+        Touches.move(to: point)
+        Updates.schedule()
+    }
+
+    @ObjCMethod("_perryPointerUpAt:")
+    func pointerUp(at point: CGPoint) {
+        guard Touches.pointerWindow?.objcObject == objcObject else { return }
+        Touches.up(at: point)
+        Touches.pointerWindow = nil
+        Updates.schedule()
+    }
 }
 
 /// UIWindow's messages, sent so subclasses' overrides run.
