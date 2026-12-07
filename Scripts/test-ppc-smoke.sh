@@ -33,6 +33,8 @@ grep -q 'not a 32-bit Mach-O' "$work/out" || fail "perry refused an ELF file wit
 echo "perry refuses a file that is not Mach-O"
 
 for library in "$bin"/*.so; do
+    # CI builds no provider, as Carbon needs Swift: the glob then matches nothing.
+    [ -e "$library" ] || continue
     run "$sysroot/lib/ld.so.1" --list "$library" > "$work/out" 2>&1 || fail "$library: $(cat "$work/out")"
     if grep -q 'not found' "$work/out"; then fail "$library: $(grep 'not found' "$work/out")"; fi
     echo "$(basename "$library") resolves its libraries"
