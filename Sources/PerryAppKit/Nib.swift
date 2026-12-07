@@ -1,5 +1,6 @@
 import CPerryGeometry
 import Glibc
+import PerryAssetCatalog
 import PerryObjCInterop
 
 // Nibs: Interface Builder's compiled interfaces, in Apple's NIBArchive
@@ -1195,7 +1196,8 @@ open class NSNib: NSObject {
 @ObjCCategory("NSNibLoading")
 extension NSBundle {
     /// An image file among the bundle's resources, by name with or without
-    /// its extension, or nil.
+    /// its extension, else the image of that name in the bundle's asset
+    /// catalog, or nil.
     @ObjCMethod("imageForResource:")
     func image(forResource name: String?) -> NSImage? {
         guard let name, !name.isEmpty else { return nil }
@@ -1210,7 +1212,14 @@ extension NSBundle {
                 return image
             }
         }
-        return nil
+        // Things 3's frameworks keep their images in their own catalogs.
+        // An asset Perry can't draw (a vector symbol) is a blank image of
+        // the usual size, as AppKit's own are: there, as on a Mac.
+        guard let catalog = AppKitAssets.catalog(resources: resources), catalog.contains(named: name) else { return nil }
+        let image = NSImage(size: CGSize(width: 16, height: 16))
+        image.name = name
+        _ = image.load(asset: name, from: catalog)
+        return image
     }
 
     @ObjCMethod("loadNibNamed:owner:topLevelObjects:")
