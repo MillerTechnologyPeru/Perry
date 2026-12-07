@@ -253,8 +253,13 @@ enum Touches {
         var animation: Bool
     }
 
+    /// The window an AppKit view that shows one sends its pointer to
+    /// (SwiftUI's NSHostingView, through UIWindow's -_perryPointer…
+    /// methods), while that pointer is down.
+    nonisolated(unsafe) static var pointerWindow: UIWindow?
+
     private static var keyWindow: UIWindow? {
-        Windows.key.map { UIWindow(objcObject: $0, ownership: .retain) } ?? Windows.visible.last
+        pointerWindow ?? Windows.key.map { UIWindow(objcObject: $0, ownership: .retain) } ?? Windows.visible.last
     }
 
     static func down(at point: CGPoint) {
