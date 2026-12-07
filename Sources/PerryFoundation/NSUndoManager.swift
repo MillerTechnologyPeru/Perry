@@ -46,6 +46,7 @@ final class UndoAction {
 
 final class UndoGroup {
     var actions: [UndoAction] = []
+    var isClosing = false
     var name = ""
     /// -setActionIsDiscardable:'s mark.
     var discardable = false
@@ -94,7 +95,14 @@ open class NSUndoManager: NSObject {
 
     @ObjCMethod("endUndoGrouping")
     func endUndoGrouping() {
-        guard let group = open.popLast() else { return }
+        guard let group = open.last, !group.isClosing else { return }
+        if open.count == 1, !group.actions.isEmpty {
+            group.isClosing = true
+            post("NSUndoManagerWillCloseUndoGroupNotification")
+            group.isClosing = false
+        }
+        guard open.last === group else { return }
+        open.removeLast()
         if let outer = open.last {
             // Discardable only if everything in it is.
             outer.discardable = outer.actions.isEmpty ? group.discardable : outer.discardable && group.discardable
@@ -103,7 +111,6 @@ open class NSUndoManager: NSObject {
             for (key, value) in group.userInfo where outer.userInfo[key] == nil { outer.userInfo[key] = ObjC.retain(value) }
             return
         }
-        post("NSUndoManagerWillCloseUndoGroupNotification")
         guard !group.actions.isEmpty else { return }
         if undoing {
             redoStack.append(group)
@@ -147,7 +154,8 @@ open class NSUndoManager: NSObject {
     /// Closes the group opened for an event once the event is handled.
     @ObjCMethod("_perryEndEventGroup")
     func endEventGroup() {
-        if groupsByEvent { while !open.isEmpty { endUndoGrouping() } }
+        guard groupsByEvent else { return }
+        while let group = open.last, !group.isClosing { endUndoGrouping() }
     }
 
     private func register(_ action: UndoAction) {
@@ -230,8 +238,8 @@ open class NSUndoManager: NSObject {
 
     @ObjCMethod("undo")
     func undo() {
-        while open.count > 0 { endUndoGrouping() }
-        undoNestedGroup()
+        while let group = open.last, !group.isClosing { endUndoGrouping() }
+        if open.isEmpty { undoNestedGroup() }
     }
 
     @ObjCMethod("undoNestedGroup")
