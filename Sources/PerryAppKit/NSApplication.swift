@@ -115,6 +115,9 @@ open class NSApplication: NSResponder {
                                                windowNumber: window?.windowNumber ?? 0, context: nil, characters: characters,
                                                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode) else { continue }
             Send.void(objcObject, "sendEvent:", event.objcObject)
+            // As the run loop does after each event: Xcode's wizard enables
+            // its Finish button from -update, once the name has been typed.
+            Send.void(objcObject, "updateWindows")
         }
     }
 

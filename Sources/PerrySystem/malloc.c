@@ -383,25 +383,29 @@ darwin_malloc_zone *darwin_malloc_zone_from_ptr(const void *ptr) { return block_
 
 // MARK: - Allocating in a zone
 
+// Foundation's zones are NULL (NSDefaultMallocZone), which Mac programs hand
+// straight to these: the default zone.
+#define ZONE(zone) ((zone) ? (zone) : &default_zone)
+
 void *darwin_malloc_zone_malloc(darwin_malloc_zone *zone, size_t size) DARWIN_SYMBOL(malloc_zone_malloc);
-void *darwin_malloc_zone_malloc(darwin_malloc_zone *zone, size_t size) { return zone->malloc(zone, size); }
+void *darwin_malloc_zone_malloc(darwin_malloc_zone *zone, size_t size) { return ZONE(zone)->malloc(ZONE(zone), size); }
 
 void *darwin_malloc_zone_calloc(darwin_malloc_zone *zone, size_t count, size_t size) DARWIN_SYMBOL(malloc_zone_calloc);
-void *darwin_malloc_zone_calloc(darwin_malloc_zone *zone, size_t count, size_t size) { return zone->calloc(zone, count, size); }
+void *darwin_malloc_zone_calloc(darwin_malloc_zone *zone, size_t count, size_t size) { return ZONE(zone)->calloc(ZONE(zone), count, size); }
 
 void *darwin_malloc_zone_valloc(darwin_malloc_zone *zone, size_t size) DARWIN_SYMBOL(malloc_zone_valloc);
-void *darwin_malloc_zone_valloc(darwin_malloc_zone *zone, size_t size) { return zone->valloc(zone, size); }
+void *darwin_malloc_zone_valloc(darwin_malloc_zone *zone, size_t size) { return ZONE(zone)->valloc(ZONE(zone), size); }
 
 void *darwin_malloc_zone_realloc(darwin_malloc_zone *zone, void *ptr, size_t size) DARWIN_SYMBOL(malloc_zone_realloc);
-void *darwin_malloc_zone_realloc(darwin_malloc_zone *zone, void *ptr, size_t size) { return zone->realloc(zone, ptr, size); }
+void *darwin_malloc_zone_realloc(darwin_malloc_zone *zone, void *ptr, size_t size) { return ZONE(zone)->realloc(ZONE(zone), ptr, size); }
 
 void *darwin_malloc_zone_memalign(darwin_malloc_zone *zone, size_t alignment, size_t size) DARWIN_SYMBOL(malloc_zone_memalign);
 void *darwin_malloc_zone_memalign(darwin_malloc_zone *zone, size_t alignment, size_t size) {
-    return zone->memalign(zone, alignment, size);
+    return ZONE(zone)->memalign(ZONE(zone), alignment, size);
 }
 
 void darwin_malloc_zone_free(darwin_malloc_zone *zone, void *ptr) DARWIN_SYMBOL(malloc_zone_free);
-void darwin_malloc_zone_free(darwin_malloc_zone *zone, void *ptr) { zone->free(zone, ptr); }
+void darwin_malloc_zone_free(darwin_malloc_zone *zone, void *ptr) { ZONE(zone)->free(ZONE(zone), ptr); }
 
 /// malloc_statistics_t (malloc/malloc.h).
 typedef struct {

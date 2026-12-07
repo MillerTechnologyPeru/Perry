@@ -1009,11 +1009,15 @@ open class NSTableView: NSControl {
         for row in Int(range.location)..<Int(range.location + range.length) where selection.contains(row) {
             CG.saveGState(context)
             // Through CG.setFill, which keeps the color alive until the context has its components.
-            CG.setFill(context, drawsEmphasized ? NSColor.selectedContentBackgroundColor()
-                : NSColor.unemphasizedSelectedContentBackgroundColor())
+            CG.setFill(context, highlightColor(forCell: nil))
             CG.fillRect(context, self.rect(ofRow: row))
             CG.restoreGState(context)
         }
+    }
+    /// AppKit's own: the selected rows' color, which Xcode's outline views ask for.
+    @ObjCMethod("_highlightColorForCell:")
+    func highlightColor(forCell cell: NSObject?) -> NSColor {
+        drawsEmphasized ? NSColor.selectedContentBackgroundColor() : NSColor.unemphasizedSelectedContentBackgroundColor()
     }
     @ObjCMethod("drawRow:clipRect:") func drawRow(_ row: Int, clipRect: CGRect) {}
 
