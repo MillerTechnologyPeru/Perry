@@ -188,6 +188,24 @@ OSErr qt_EnterMovies(void) { return noErr; }
 void qt_ExitMovies(void) QT_SYMBOL(ExitMovies);
 void qt_ExitMovies(void) {}
 
+// Playback loads GStreamer when a movie is opened. Entering a thread
+// only records the caller's nested Movie Toolbox sessions.
+static _Thread_local unsigned movie_thread_sessions;
+
+OSErr qt_EnterMoviesOnThread(uint32_t flags) QT_SYMBOL(EnterMoviesOnThread);
+OSErr qt_EnterMoviesOnThread(uint32_t flags) {
+    (void)flags; // This provider does not use Component Manager thread modes.
+    movie_thread_sessions++;
+    return noErr;
+}
+
+OSErr qt_ExitMoviesOnThread(void) QT_SYMBOL(ExitMoviesOnThread);
+OSErr qt_ExitMoviesOnThread(void) {
+    if (!movie_thread_sessions) return paramErr;
+    movie_thread_sessions--;
+    return noErr;
+}
+
 OSErr qt_GetMoviesError(void) QT_SYMBOL(GetMoviesError);
 OSErr qt_GetMoviesError(void) { return noErr; }
 
