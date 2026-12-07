@@ -5,7 +5,57 @@
 //  Audited for 6.0.87
 //  Status: Complete
 
-import dyldPrivate
+#if canImport(Darwin)
+import Darwin
+#endif
+
+// MARK: - dyld
+
+// dyld's answers to which SDK and minimum OS the program was linked for,
+// found when first used. A version is 0xMMMMmmpp (major, minor, patch);
+// these are version sets, which dyld matches on every platform. Off Darwin
+// a program counts as linked for every SDK but the newest possible one and
+// deployed on every OS.
+
+typealias dyld_platform_t = UInt32
+
+/// A platform and a version on it, as dyld takes it: in one 64-bit word,
+/// the platform in the low half.
+struct dyld_build_version_t {
+    var platform: dyld_platform_t
+    var version: UInt32
+
+    var packed: UInt64 { UInt64(platform) | UInt64(version) << 32 }
+}
+
+#if canImport(Darwin)
+private enum Dyld {
+    typealias AtLeast = @convention(c) (UInt64) -> Bool
+
+    static let programSDKAtLeast = function("dyld_program_sdk_at_least")
+    static let programMinOSAtLeast = function("dyld_program_minos_at_least")
+
+    private static func function(_ name: String) -> AtLeast? {
+        dlsym(UnsafeMutableRawPointer(bitPattern: -2), name).map { unsafeBitCast($0, to: AtLeast.self) }
+    }
+}
+#endif
+
+/// Whether the program was linked with at least this SDK.
+func dyld_program_sdk_at_least(_ version: dyld_build_version_t) -> Bool {
+    #if canImport(Darwin)
+    if let atLeast = Dyld.programSDKAtLeast { return atLeast(version.packed) }
+    #endif
+    return version.version != .max
+}
+
+/// Whether the program's minimum OS is at least this version.
+func dyld_program_minos_at_least(_ version: dyld_build_version_t) -> Bool {
+    #if canImport(Darwin)
+    if let atLeast = Dyld.programMinOSAtLeast { return atLeast(version.packed) }
+    #endif
+    return true
+}
 
 /// Determines if the current SDK version is equal to or newer than the specified semantic version.
 ///
