@@ -3,7 +3,6 @@
 //  OpenSwiftUI_SPI
 
 #include "CoreFoundation_Private.h"
-#include "Shims/dyld/dyld_Private.h"
 
 bool _OpenSwiftUICFMZEnabled(void);
 
@@ -15,7 +14,11 @@ bool _CFMZEnabled(void) {
 
 bool _OpenSwiftUICFMZEnabled(void) {
     #if OPENSWIFTUI_TARGET_OS_OSX || OPENSWIFTUI_TARGET_OS_MACCATALYST
-    return dyld_get_active_platform() == DYLD_PLATFORM_MACCATALYST || dyld_get_active_platform() == DYLD_PLATFORM_IOS;
+    // dyld's platform for this process: 2 is iOS and 6 Mac Catalyst, as in
+    // Mach-O's LC_BUILD_VERSION.
+    extern uint32_t dyld_get_active_platform(void);
+    uint32_t platform = dyld_get_active_platform();
+    return platform == 6 || platform == 2;
     #else
     return false;
     #endif
