@@ -142,6 +142,18 @@ struct I386Tests {
         #expect(result.stdout.lines == ["launched content 200 100", "drew 200 100 in window 1"])
     }
 
+    /// What legacy_redraw.m prints with Apple's AppKit on macOS.
+    @Test("A view that marks itself while it draws is not drawn again",
+          .enabled(if: FileManager.default.fileExists(atPath: I386.fixture("legacy_redraw").path)))
+    func legacyRedraw() throws {
+        var environment = I386.environment
+        environment["SDL_VIDEODRIVER"] = "dummy"
+        environment["DISPLAY"] = ":99"
+        let result = try run(I386.perry32, [I386.fixture("legacy_redraw").path], environment: environment)
+        #expect(result.status == 0, "\(result.stderr)")
+        #expect(result.stdout.lines == ["drawn 1 1", "marked again 2 2"])
+    }
+
     /// What foundation_abi.m prints with Apple's Foundation on macOS.
     @Test("Foundation's variadic methods, KVC, KVO and floating point pass as on Darwin",
           .enabled(if: FileManager.default.fileExists(atPath: I386.fixture("foundation_abi").path)))
