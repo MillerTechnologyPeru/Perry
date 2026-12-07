@@ -277,9 +277,9 @@ enum Bundles {
         byPath.sorted { $0.key < $1.key }.first { storage($0.value)?.identifier == identifier }?.value
     }
 
-    /// The directories of the frameworks the loader has loaded Mach-O
-    /// images from, by dyld's image list.
-    static func loadedFrameworks() -> [String] {
+    /// The paths of the Mach-O images the loader has loaded, by dyld's
+    /// image list, each with its symbolic links and ".." resolved.
+    static func loadedImages() -> [String] {
         typealias Count = @convention(c) () -> UInt32
         typealias Name = @convention(c) (UInt32) -> UnsafePointer<CChar>?
         guard let system = dlopen("libPerrySystem.so", RTLD_NOW | RTLD_NOLOAD),
@@ -288,14 +288,23 @@ enum Bundles {
         }
         let count = unsafeBitCast(countSymbol, to: Count.self)()
         let name = unsafeBitCast(nameSymbol, to: Name.self)
-        var frameworks: [String] = []
+        var images: [String] = []
         for index in 0..<count {
-            // The image's own framework: its path resolved first, then cut at
-            // the last ".framework/" (Xcode loads XcodeEdit through
+            guard let named = name(index), let resolved = realpath(named, nil) else { continue }
+            images.append(String(cString: resolved))
+            free(resolved)
+        }
+        return images
+    }
+
+    /// The directories of the frameworks the loader has loaded Mach-O
+    /// images from, by dyld's image list.
+    static func loadedFrameworks() -> [String] {
+        var frameworks: [String] = []
+        for path in loadedImages() {
+            // The image's own framework, cut at the last ".framework/" of its
+            // resolved path (Xcode loads XcodeEdit through
             // DevToolsInterface.framework/Versions/A/../../../XcodeEdit.framework).
-            guard let named = name(index), let resolvedImage = realpath(named, nil) else { continue }
-            let path = String(cString: resolvedImage)
-            free(resolvedImage)
             guard let range = path.range(of: ".framework/", options: .backwards) else { continue }
             let framework = String(path[..<range.lowerBound]) + ".framework"
             if !frameworks.contains(framework) { frameworks.append(framework) }
@@ -502,11 +511,16 @@ public final class NSBundle: NSObject {
         URLs.wrapped(pathForAuxiliaryExecutable(name).map { URL(filePath: $0) })
     }
     @ObjCMethod("bundleIdentifier") func bundleIdentifier() -> String? { storage.identifier }
-    /// The main bundle is; another is once it has been loaded, which loading
-    /// again does no harm to when the program linked it.
+    /// The main bundle is; another is once it has been loaded, by -load or
+    /// by the loader with the program that links it, as an app's own
+    /// frameworks are (OmniBase finds the bundle of a framework's code
+    /// among the loaded ones).
     @ObjCMethod("isLoaded") func isLoaded() -> Bool {
         guard let path = storage.executablePath, BundleLoading.loadLibrary != nil else { return true }
-        return objcObject == Bundles.main || BundleLoading.loaded.contains(path)
+        if objcObject == Bundles.main || BundleLoading.loaded.contains(path) { return true }
+        guard let resolved = realpath(path, nil) else { return false }
+        defer { free(resolved) }
+        return Bundles.loadedImages().contains(String(cString: resolved))
     }
     /// A bundle's executable that isn't loaded yet, a framework the app
     /// opens while it runs, is loaded by the loader with what it links.
