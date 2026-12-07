@@ -176,16 +176,15 @@ open class NSSavePanel: NSPanel {
         guard let app = App.shared else { return 0 }
         modalResponse = nil
         present(over: window) { [self] response in modalResponse = response }
-        // Held for the whole loop, as NSApplication's -runModalForWindow: does.
+        // Hold the mode across the nested event loop's autorelease pools.
         let mode = ObjCRuntime.retain(Constants.NSModalPanelRunLoopMode.objCArgument())
-        let future = ObjCRuntime.retain(NSDate.distantFuture().objcObject)
-        defer {
-            ObjCRuntime.release(mode)
-            ObjCRuntime.release(future)
-        }
+        defer { ObjCRuntime.release(mode) }
         while modalResponse == nil {
             ObjCRuntime.autoreleasepool {
-                if let event = Send.nextEvent(app.objcObject, mask: UInt64.max, until: future, mode: mode, dequeue: true) {
+                // The desktop chooser's answer arrives on the main queue.
+                // Recheck it even if no window event accompanies the reply.
+                let deadline = NSDate.make(timeIntervalSinceReferenceDate: Clock.absolute + 0.05)
+                if let event = Send.nextEvent(app.objcObject, mask: UInt64.max, until: deadline.objcObject, mode: mode, dequeue: true) {
                     Send.void(app.objcObject, "sendEvent:", event)
                 }
             }
