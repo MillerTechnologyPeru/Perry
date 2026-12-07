@@ -73,6 +73,7 @@ _CheckMenuItem
 _ClearMenuBar
 _ClipRect
 _CloseResFile
+_CloseRgn
 _CompareAndSwap
 _ConvertEventRefToEventRecord
 _ConvertLocalTimeToUTC
@@ -124,6 +125,7 @@ _DeleteMenuItem
 _DeleteMenuItems
 _DeleteTSMDocument
 _DetachResource
+_DiffRgn
 _DirCreate
 _DisableControl
 _DisableMenuCommand
@@ -175,9 +177,11 @@ _EndAppModalStateForWindow
 _EndUpdate
 _EqualPt
 _EqualRect
+_EqualRgn
 _EraseArc
 _EraseOval
 _EraseRect
+_EraseRgn
 _EraseRoundRect
 _EventAvail
 _FMActivateFonts
@@ -233,6 +237,7 @@ _FillArc
 _FillOval
 _FillParseTable
 _FillRect
+_FillRgn
 _FillRoundRect
 _FindFolder
 _FindWindow
@@ -246,6 +251,7 @@ _ForeColor
 _FrameArc
 _FrameOval
 _FrameRect
+_FrameRgn
 _FrameRoundRect
 _FreeMem
 _FrontNonFloatingWindow
@@ -427,6 +433,7 @@ _InsTime
 _InsXTime
 _InsertMenu
 _InsetRect
+_InsetRgn
 _InstallEventHandler
 _InstallEventLoopTimer
 _InstallTimeTask
@@ -438,6 +445,7 @@ _InvalWindowRgn
 _InvertArc
 _InvertOval
 _InvertRect
+_InvertRgn
 _InvertRoundRect
 _InvokeIOCompletionUPP
 _InvokeTimerUPP
@@ -481,6 +489,7 @@ _MPWaitForEvent
 _MPWaitOnQueue
 _MPYield
 _MacCheckMenuItem
+_MapRgn
 _MenuEvent
 _MenuSelect
 _Microseconds
@@ -530,6 +539,7 @@ _OTAtomicAdd32
 _OTInetGetInterfaceInfo
 _OffsetRect
 _OffsetRgn
+_OpenRgn
 _PBDTGetAPPLSync
 _PBDTGetPath
 _PBGetCatInfoAsync
@@ -546,6 +556,7 @@ _PBReadSync
 _PaintArc
 _PaintOval
 _PaintRect
+_PaintRgn
 _PaintRoundRect
 _ParamText
 _PenMode
@@ -562,6 +573,7 @@ _PlotIconRefInContext
 _PortSize
 _PrimeTime
 _PtInRect
+_PtInRgn
 _PtToAngle
 _QDFlushPortBuffer
 _QDGetPictureBounds
@@ -580,6 +592,7 @@ _RGBForeColor
 _Random
 _ReadLocation
 _ReceiveNextEvent
+_RectInRgn
 _RectRgn
 _RegisterEventHotKey
 _ReleaseEvent
@@ -627,6 +640,7 @@ _SetDialogCancelItem
 _SetDialogDefaultItem
 _SetDialogItemText
 _SetEOF
+_SetEmptyRgn
 _SetEntryColor
 _SetEventLoopTimerNextFireTime
 _SetEventParameter
@@ -704,6 +718,7 @@ _UseResFile
 _ValidWindowRect
 _WaitNextEvent
 _WriteResource
+_XorRgn
 _c2pstrcpy
 _dec2num
 _dtox80
