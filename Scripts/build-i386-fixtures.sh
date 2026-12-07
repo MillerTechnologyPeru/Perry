@@ -63,7 +63,7 @@ open(sys.argv[2], 'w').write('\n'.join(lines) + '\n')
 PY
 # AppKit: the classes the fixtures use.
 mkdir -p "$root/.build/perry-fixtures/i386/AppKit"
-for class in NSView NSColor NSApplication NSWindow; do
+for class in NSView NSColor NSApplication NSWindow NSButton NSImage; do
     printf 'void c_%s(void) __asm__(".objc_class_name_%s"); void c_%s(void) {}\n' "$class" "$class" "$class"
 done > "$root/.build/perry-fixtures/i386/AppKit/stub.c"
 echo 'void NSRectFill(void) {}' >> "$root/.build/perry-fixtures/i386/AppKit/stub.c"
