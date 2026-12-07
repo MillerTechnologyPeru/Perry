@@ -232,6 +232,11 @@ void carbon_BlockMove(const void *source, void *destination, long size) {
 void carbon_BlockMoveData(const void *source, void *destination, long size) CARBON_SYMBOL(BlockMoveData);
 void carbon_BlockMoveData(const void *source, void *destination, long size) { carbon_BlockMove(source, destination, size); }
 
+void carbon_BlockZero(void *destination, long size) CARBON_SYMBOL(BlockZero);
+void carbon_BlockZero(void *destination, long size) {
+    if (destination && size > 0) memset(destination, 0, (size_t)size);
+}
+
 // MARK: - UPPs
 
 // A universal procedure pointer is the procedure itself.
@@ -622,4 +627,24 @@ OSStatus carbon_UCFindTextBreak(const uint32_t *locator, uint32_t type, uint32_t
     }
     *out = position <= 0 ? 0 : (uint32_t)position < length ? (uint32_t)position : length;
     return noErr;
+}
+
+
+// The legacy Image Capture Manager has no device service in this provider.
+// Return its communication error without producing an object or starting I/O.
+enum { kICACommunicationErr = -9900 };
+
+typedef void (*ICACompletion)(void *);
+
+OSErr carbon_ICAGetDeviceList(void *parameters, ICACompletion completion) CARBON_SYMBOL(ICAGetDeviceList);
+OSErr carbon_ICAGetDeviceList(void *parameters, ICACompletion completion) {
+    (void)completion;
+    return parameters ? kICACommunicationErr : paramErr;
+}
+
+OSErr carbon_ICARegisterEventNotification(void *parameters, ICACompletion completion)
+    CARBON_SYMBOL(ICARegisterEventNotification);
+OSErr carbon_ICARegisterEventNotification(void *parameters, ICACompletion completion) {
+    (void)completion;
+    return parameters ? kICACommunicationErr : paramErr;
 }
