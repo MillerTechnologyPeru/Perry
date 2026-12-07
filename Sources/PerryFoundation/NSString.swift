@@ -586,6 +586,9 @@ public class NSString: NSObject {
 /// String literals: { isa, flags, characters, length }, read in place.
 @ObjCClass("__NSCFConstantString")
 final class NSCFConstantString: NSString {
+    @ObjCMethod("classForCoder")
+    func classForCoder() -> UnsafeMutableRawPointer { NSString.objCClass.pointer }
+
     /// Set-up after the class is defined.
     override class func didDefineObjCClass(_ cls: ObjCClass) {
         NSObject.registerObjCCategoryImmortal(cls)
