@@ -62,14 +62,14 @@ static vector_float4 component(MDLVertexAttributeData *data, NSUInteger index) {
     return value;
 }
 
-static void describeAttribute(MDLMesh *mesh, NSString *name) {
+static void describeAttribute(MDLMesh *mesh, NSString *name, NSUInteger vertices) {
     MDLVertexAttributeData *data = [mesh vertexAttributeDataForAttributeNamed:name];
     if (!data) {
         say(@"  %@: none", name);
         return;
     }
     vector_float4 sum = 0, magnitude = 0;
-    for (NSUInteger index = 0; index < mesh.vertexCount; index++) {
+    for (NSUInteger index = 0; index < vertices; index++) {
         vector_float4 value = component(data, index);
         sum += value;
         magnitude += vector_abs(value);
@@ -103,7 +103,8 @@ static void describeSubmesh(MDLSubmesh *submesh) {
         [first componentsJoinedByString:@" "], sum);
 }
 
-static void describeMesh(NSString *label, MDLMesh *mesh) {
+// Sums the attributes of the first `vertices`, those Model I/O wrote.
+static void describeVertices(NSString *label, MDLMesh *mesh, NSUInteger vertices) {
     say(@"%@: %lu vertices, %lu buffers, %lu submeshes, bounds %@", label, (unsigned long)mesh.vertexCount,
         (unsigned long)mesh.vertexBuffers.count, (unsigned long)mesh.submeshes.count, box(mesh.boundingBox));
     NSMutableArray *attributes = [NSMutableArray array];
@@ -119,9 +120,13 @@ static void describeMesh(NSString *label, MDLMesh *mesh) {
     say(@"  layout: %@; strides %@", [attributes componentsJoinedByString:@", "], [strides componentsJoinedByString:@" "]);
     for (NSString *name in @[MDLVertexAttributePosition, MDLVertexAttributeNormal, MDLVertexAttributeTextureCoordinate,
                              MDLVertexAttributeTangent, MDLVertexAttributeBitangent]) {
-        if ([mesh.vertexDescriptor attributeNamed:name]) describeAttribute(mesh, name);
+        if ([mesh.vertexDescriptor attributeNamed:name]) describeAttribute(mesh, name, vertices);
     }
     for (MDLSubmesh *submesh in mesh.submeshes) describeSubmesh(submesh);
+}
+
+static void describeMesh(NSString *label, MDLMesh *mesh) {
+    describeVertices(label, mesh, mesh.vertexCount);
 }
 
 static void vertexDescriptors(void) {
@@ -210,8 +215,11 @@ static void generators(void) {
                                                      inwardNormals:YES geometryType:MDLGeometryTypeTriangles allocator:a]);
     describeMesh(@"box quads", [[MDLMesh alloc] initBoxWithExtent:(vector_float3){1, 1, 1} segments:(vector_uint3){1, 2, 1}
                                                     inwardNormals:NO geometryType:MDLGeometryTypeQuads allocator:a]);
-    describeMesh(@"sphere", [[MDLMesh alloc] initSphereWithExtent:(vector_float3){1, 2, 1} segments:(vector_uint2){8, 6}
-                                                    inwardNormals:NO geometryType:MDLGeometryTypeTriangles allocator:a]);
+    // A sphere has a row of 9 vertices past its last that Model I/O never
+    // writes and no triangle uses: they hold whatever the memory did.
+    MDLMesh *sphere = [[MDLMesh alloc] initSphereWithExtent:(vector_float3){1, 2, 1} segments:(vector_uint2){8, 6}
+                                              inwardNormals:NO geometryType:MDLGeometryTypeTriangles allocator:a];
+    describeVertices(@"sphere", sphere, sphere.vertexCount - 9);
     describeMesh(@"hemisphere", [[MDLMesh alloc] initHemisphereWithExtent:(vector_float3){1, 1, 1} segments:(vector_uint2){6, 3}
                                                             inwardNormals:NO cap:YES geometryType:MDLGeometryTypeTriangles allocator:a]);
     describeMesh(@"cylinder", [[MDLMesh alloc] initCylinderWithExtent:(vector_float3){1, 2, 1} segments:(vector_uint2){6, 2}
@@ -236,9 +244,9 @@ static void operations(void) {
     [box removeAttributeNamed:MDLVertexAttributeNormal];
     say(@"normal removed: %@", [box vertexAttributeDataForAttributeNamed:MDLVertexAttributeNormal] ? @"still there" : @"gone");
     [box addNormalsWithAttributeNamed:MDLVertexAttributeNormal creaseThreshold:0];
-    describeAttribute(box, MDLVertexAttributeNormal);
+    describeAttribute(box, MDLVertexAttributeNormal, box.vertexCount);
     [box addNormalsWithAttributeNamed:MDLVertexAttributeNormal creaseThreshold:1];
-    describeAttribute(box, MDLVertexAttributeNormal);
+    describeAttribute(box, MDLVertexAttributeNormal, box.vertexCount);
 
     MDLMesh *plane = [[MDLMesh alloc] initPlaneWithExtent:(vector_float3){1, 0, 1} segments:(vector_uint2){2, 2}
                                              geometryType:MDLGeometryTypeTriangles allocator:a];
@@ -252,7 +260,7 @@ static void operations(void) {
     describeMesh(@"plane with tangents and bitangents", plane2);
 
     [plane flipTextureCoordinatesInAttributeNamed:MDLVertexAttributeTextureCoordinate];
-    describeAttribute(plane, MDLVertexAttributeTextureCoordinate);
+    describeAttribute(plane, MDLVertexAttributeTextureCoordinate, plane.vertexCount);
 
     MDLMesh *cylinder = [[MDLMesh alloc] initCylinderWithExtent:(vector_float3){1, 1, 1} segments:(vector_uint2){4, 1}
                                                   inwardNormals:NO topCap:YES bottomCap:NO geometryType:MDLGeometryTypeTriangles allocator:a];
