@@ -1,8 +1,8 @@
 import Graphite2D
 import GraphiteCore
 
-// QuickDraw's pen, lines and shapes in the current port, over Graphite2D. The
-// port is CPerryCarbon's: each call makes a Graphite2D port from it, over the
+// QuickDraw's pen, lines and shapes in the current port, over Graphite2D, and
+// the regions OpenRgn records from them. The port is CPerryCarbon's: each call makes a Graphite2D port from it, over the
 // same pixels, and keeps what the call moved.
 
 // MARK: - The port
@@ -17,11 +17,8 @@ private func drawingPort() -> Graphite2D.Port? {
     let drawing = Graphite2D.Port(pixels: pixels)
     let record = port.pointee
     drawing.portRect = GraphiteCore.Rect(record.portRect)
-    // CPerryCarbon's regions are rectangles.
-    if let clip = record.clip?.pointee { drawing.clipRegion = Graphite2D.Region(rect: GraphiteCore.Rect(clip.pointee.bounds)) }
-    if let visible = record.visible?.pointee {
-        drawing.visibleRegion = Graphite2D.Region(rect: GraphiteCore.Rect(visible.pointee.bounds))
-    }
+    drawing.clipRegion = Regions.load(record.clip)
+    drawing.visibleRegion = Regions.load(record.visible)
     drawing.foreColor = Graphite2D.RGBColor(record.foreground)
     drawing.backColor = Graphite2D.RGBColor(record.background)
     drawing.pen.location = GraphiteCore.Point(v: record.pen.v, h: record.pen.h)
@@ -32,7 +29,30 @@ private func drawingPort() -> Graphite2D.Port? {
     return drawing
 }
 
-private extension GraphiteCore.Rect {
+/// What OpenRgn has gathered, kept on CPerryCarbon's port between calls.
+private final class Recording {
+    var value = RegionRecording()
+
+    static func of(_ port: CGrafPtr) -> Recording? {
+        port.pointee.recording.map { Unmanaged<Recording>.fromOpaque($0).takeUnretainedValue() }
+    }
+}
+
+@c @implementation
+public func carbon_region_recording_free(_ recording: UnsafeMutableRawPointer?) {
+    if let recording { Unmanaged<Recording>.fromOpaque(recording).release() }
+}
+
+/// Draws with the current port, adding to the region being recorded.
+private func withDrawingPort(_ body: (Graphite2D.Port) -> Void) {
+    guard let drawing = drawingPort() else { return }
+    let recording = Recording.of(carbon_current_port())
+    drawing.regionRecording = recording?.value
+    body(drawing)
+    if let recording, let value = drawing.regionRecording { recording.value = value }
+}
+
+extension GraphiteCore.Rect {
     init(_ rect: Rect) {
         self.init(top: rect.top, left: rect.left, bottom: rect.bottom, right: rect.right)
     }
@@ -51,8 +71,8 @@ private func pattern(at address: UnsafeRawPointer) -> Graphite2D.Pattern {
 
 private func draw(_ operation: ShapeOperation, _ rect: UnsafePointer<Rect>?,
                   _ shape: (Graphite2D.Port, ShapeOperation, GraphiteCore.Rect) -> Void) {
-    guard let rect, let port = drawingPort() else { return }
-    shape(port, operation, GraphiteCore.Rect(rect.pointee))
+    guard let rect else { return }
+    withDrawingPort { shape($0, operation, GraphiteCore.Rect(rect.pointee)) }
 }
 
 private func rectangle(_ operation: ShapeOperation, _ rect: UnsafePointer<Rect>?) {
@@ -86,7 +106,7 @@ public func Move(_ dh: Int16, _ dv: Int16) {
 
 @c(_LineTo)
 public func LineTo(_ h: Int16, _ v: Int16) {
-    drawingPort()?.line(to: GraphiteCore.Point(v: v, h: h))
+    withDrawingPort { $0.line(to: GraphiteCore.Point(v: v, h: h)) }
     carbon_current_port().pointee.pen = Point(v: v, h: h)
 }
 
@@ -247,4 +267,51 @@ public func InvertArc(_ rect: UnsafePointer<Rect>?, _ start: Int16, _ angle: Int
 public func FillArc(_ rect: UnsafePointer<Rect>?, _ start: Int16, _ angle: Int16, _ address: UnsafeRawPointer?) {
     guard let address else { return }
     arc(.fill(pattern(at: address)), rect, start, angle)
+}
+
+// MARK: - Regions
+
+private func regionShape(_ operation: ShapeOperation, _ region: RgnHandle?) {
+    guard region != nil else { return }
+    withDrawingPort { $0.perform(operation, region: Regions.load(region)) }
+}
+
+@c(_FrameRgn)
+public func FrameRgn(_ region: RgnHandle?) { regionShape(.frame, region) }
+
+@c(_PaintRgn)
+public func PaintRgn(_ region: RgnHandle?) { regionShape(.paint, region) }
+
+@c(_EraseRgn)
+public func EraseRgn(_ region: RgnHandle?) { regionShape(.erase, region) }
+
+@c(_InvertRgn)
+public func InvertRgn(_ region: RgnHandle?) { regionShape(.invert, region) }
+
+@c(_FillRgn)
+public func FillRgn(_ region: RgnHandle?, _ address: UnsafeRawPointer?) {
+    guard let address else { return }
+    regionShape(.fill(pattern(at: address)), region)
+}
+
+/// OpenRgn: records framed shapes and closed paths of lines, with the pen hidden.
+@c(_OpenRgn)
+public func OpenRgn() {
+    let port = carbon_current_port()!
+    if let recording = Recording.of(port) {
+        recording.value = RegionRecording()
+    } else {
+        port.pointee.recording = Unmanaged.passRetained(Recording()).toOpaque()
+        HidePen()
+    }
+}
+
+@c(_CloseRgn)
+public func CloseRgn(_ region: RgnHandle?) {
+    let port = carbon_current_port()!
+    guard let recording = Recording.of(port) else { return Regions.store(Graphite2D.Region(), in: region) }
+    Regions.store(recording.value.region, in: region)
+    carbon_region_recording_free(port.pointee.recording)
+    port.pointee.recording = nil
+    ShowPen()
 }
