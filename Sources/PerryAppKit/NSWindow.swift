@@ -47,7 +47,9 @@ enum Windows {
         lastDraw = now
         ObjCRuntime.autoreleasepool {
             GLCurrent.preserving {
-                for window in all where window.sdlWindow != nil && window.visible { window.draw() }
+                for window in all where window.sdlWindow != nil && window.visible && window.shouldDisplay {
+                    window.draw()
+                }
             }
             Snapshot.windowsDrew()
         }
@@ -102,6 +104,9 @@ open class NSWindow: NSResponder {
     var delegateObject: UnsafeMutableRawPointer?
     var contentView: NSView?
     var visible = false
+    private var autodisplay = true
+    private var displayRequested = false
+    var shouldDisplay: Bool { autodisplay || displayRequested }
     var windowNumber = 0
     var level = 0
     /// Not retained.
@@ -957,8 +962,23 @@ open class NSWindow: NSResponder {
 
     // MARK: Display
 
-    @ObjCMethod("display") func display() { Windows.layersChanged() }
-    @ObjCMethod("displayIfNeeded") func displayIfNeeded() { Windows.drawIfNeeded() }
+    @ObjCMethod("isAutodisplay") func isAutodisplay() -> Bool { autodisplay }
+    @ObjCMethod("setAutodisplay:")
+    func setAutodisplay(_ value: Bool) {
+        autodisplay = value
+        if value { Windows.layersChanged() }
+    }
+
+    @ObjCMethod("display")
+    func display() {
+        displayRequested = true
+        Windows.layersChanged()
+    }
+
+    @ObjCMethod("displayIfNeeded") func displayIfNeeded() {
+        if !autodisplay { display() }
+        Windows.drawIfNeeded()
+    }
     @ObjCMethod("setViewsNeedDisplay:") func setViewsNeedDisplay(_ value: Bool) { if value { Windows.layersChanged() } }
     @ObjCMethod("viewsNeedDisplay") func viewsNeedDisplay() -> Bool { false }
     /// After each event: the toolbar's items are validated, and the window
@@ -1159,6 +1179,7 @@ open class NSWindow: NSResponder {
 
     /// Composites the content view's layers into the window.
     func draw() {
+        displayRequested = false
         if let openGLView {
             openGLView.displayOpenGL()
             return
