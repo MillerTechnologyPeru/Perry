@@ -719,7 +719,10 @@ open class CALayer: NSObject {
     }
 
     @ObjCMethod("addSublayer:")
-    func addSublayer(_ layer: CALayer) { insert(layer, at: state.sublayers.count) }
+    func addSublayer(_ layer: CALayer?) {
+        guard let layer else { return }
+        insert(layer, at: state.sublayers.count)
+    }
 
     @ObjCMethod("insertSublayer:atIndex:")
     func insertSublayer(_ layer: CALayer, at index: UInt32) { insert(layer, at: Int(index)) }
