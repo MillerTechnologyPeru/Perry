@@ -21,10 +21,10 @@ public final class CompiledAssetCatalog {
         case element = 1, part = 2, appearance = 7, dimension1 = 8, dimension2 = 9, scale = 12, idiom = 15, identifier = 17
     }
 
-    /// A rendition's layout: an image with its pixels, a link into an
-    /// atlas, a packed atlas.
+    /// A rendition's layout: an image with its pixels, a PDF, a link into
+    /// an atlas, a packed atlas.
     enum Layout: UInt16 {
-        case image = 12, link = 1003, atlas = 1004
+        case vector = 9, image = 12, link = 1003, atlas = 1004
     }
 
     /// Decoded pixels: premultiplied BGRA rows.
@@ -191,6 +191,30 @@ public final class CompiledAssetCatalog {
         return nil
     }
 
+    /// The named image's PDF, for an asset kept as vectors: the appearance
+    /// asked for first, else the default one. A vector rendition's data is
+    /// 'DWAR', a version, the PDF's length, then the PDF. Assets whose
+    /// bitmaps Perry can't decode (CoreUI's deepmap2) often have one.
+    public func pdf(named name: String, dark: Bool) -> [UInt8]? {
+        guard let identifier = identifiers[name] else { return nil }
+        let candidates = renditions.indices.filter {
+            attribute(renditions[$0].key, .identifier) == identifier && attribute(renditions[$0].key, .idiom) <= 1
+        }
+        func isDark(_ index: Int) -> Bool { darkAppearance.map { attribute(renditions[index].key, .appearance) == $0 } ?? false }
+        for index in candidates.sorted(by: { (isDark($0) == dark ? 0 : 1) < (isDark($1) == dark ? 0 : 1) }) {
+            let csi = renditions[index].range
+            guard csi.count >= 184, Array(bytes[csi.lowerBound..<csi.lowerBound + 4]) == Array("ISTC".utf8),
+                  Layout(rawValue: le16(csi.lowerBound + 36)) == .vector else { continue }
+            let data = csi.lowerBound + 184 + le32(csi.lowerBound + 168)
+            guard data + 12 <= csi.upperBound, Array(bytes[data..<data + 4]) == Array("DWAR".utf8) else { continue }
+            let length = le32(data + 8)
+            guard length > 4, data + 12 + length <= csi.upperBound,
+                  Array(bytes[data + 12..<data + 16]) == Array("%PDF".utf8) else { continue }
+            return Array(bytes[data + 12..<data + 12 + length])
+        }
+        return nil
+    }
+
     /// Images Scripts/extract-assets.sh decoded on a Mac, for renditions
     /// whose compression Perry doesn't decode: the file at the scale
     /// nearest the screen's, the dark appearance's first when it is asked
@@ -267,7 +291,7 @@ public final class CompiledAssetCatalog {
             let decoded = bitmap(csi, data: list.upperBound..<csi.upperBound)
             if layout == .atlas { atlases[index] = decoded }
             return decoded
-        case nil: return nil
+        case .vector, nil: return nil
         }
     }
 

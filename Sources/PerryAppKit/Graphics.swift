@@ -1077,9 +1077,9 @@ open class NSImage: NSObject {
         size = CGSize(width: 16, height: 16)
     }
 
-    /// The named image of an asset catalog, if Perry decodes it or
-    /// Scripts/extract-assets.sh did; false, leaving the image as it was,
-    /// otherwise.
+    /// The named image of an asset catalog, if Perry decodes it, Scripts/
+    /// extract-assets.sh did, or it has a PDF; false, leaving the image as
+    /// it was, otherwise.
     func load(asset name: String, from catalog: CompiledAssetCatalog?) -> Bool {
         if let (image, imageSize) = AppKitAssets.image(named: name, in: catalog) {
             cgImage = image
@@ -1094,6 +1094,23 @@ open class NSImage: NSObject {
             size = CGSize(width: pixels.width / CGFloat(scale), height: pixels.height / CGFloat(scale))
             template = AppKitAssets.isTemplate(named: name, in: catalog)
             return true
+        }
+        // A PDF rendition, drawn as a loose PDF file is: at twice its
+        // size, which ImageIO's 144 dpi gives in points.
+        if let pdf = AppKitAssets.pdf(named: name, in: catalog) {
+            data = pdf.withUnsafeBytes { NSData.make(bytes: $0.baseAddress, length: UInt($0.count)) }
+            // Found, as +imageNamed: tells by a path; the data is drawn.
+            path = ""
+            decoded = false
+            size = .zero
+            decodeSize()
+            if size != .zero {
+                template = AppKitAssets.isTemplate(named: name, in: catalog)
+                return true
+            }
+            data = nil
+            path = nil
+            decoded = false
         }
         return false
     }

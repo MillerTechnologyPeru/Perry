@@ -65,5 +65,10 @@ enum AppKitAssets {
             .first { access($0.path, R_OK) == 0 }
     }
 
+    /// A named image kept as a PDF, which ImageIO renders.
+    static func pdf(named name: String, in catalog: CompiledAssetCatalog? = AppKitAssets.main) -> [UInt8]? {
+        catalog?.pdf(named: name, dark: Appearances.currentIsDark)
+    }
+
     static func isTemplate(named name: String, in catalog: CompiledAssetCatalog? = AppKitAssets.main) -> Bool { catalog?.isTemplate(named: name) ?? false }
 }
