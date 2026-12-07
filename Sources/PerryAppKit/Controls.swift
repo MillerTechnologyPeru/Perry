@@ -14,6 +14,8 @@ import SDL3Swift
 
 @ObjCClass("NSControl")
 open class NSControl: NSView {
+    nonisolated(unsafe) private static var customCellClasses: [ObjCClass: ObjCClass] = [:]
+
     /// Not retained.
     var target: UnsafeMutableRawPointer?
     var action: ObjCSelector?
@@ -93,8 +95,23 @@ open class NSControl: NSView {
     /// A control class's own settings for a cell it made.
     func cellDidAppear() {}
 
-    @ObjCClassMethod("cellClass") static func cellClass() -> ObjCClass? { Classes.named("NSActionCell") }
-    @ObjCClassMethod("setCellClass:") static func setCellClass(_ cls: ObjCClass?) {}
+    static func customCellClass(for control: ObjCClass, through base: ObjCClass) -> ObjCClass? {
+        var ancestor: ObjCClass? = control
+        while let cls = ancestor {
+            if let cell = customCellClasses[cls] { return cell }
+            if cls == base { break }
+            ancestor = cls.superclass
+        }
+        return nil
+    }
+
+    @ObjCClassMethod("cellClass") static func cellClass(_ control: ObjCClass) -> ObjCClass? {
+        customCellClass(for: control, through: NSControl.objCClass) ?? Classes.named("NSActionCell")
+    }
+
+    @ObjCClassMethod("setCellClass:") static func setCellClass(_ control: ObjCClass, _ cell: ObjCClass?) {
+        customCellClasses[control] = cell
+    }
 
     // MARK: Values, kept by the cell
 
@@ -304,7 +321,9 @@ open class NSButton: NSControl {
         return button
     }
 
-    @ObjCClassMethod("cellClass") static func buttonCellClass() -> ObjCClass? { NSButtonCell.objCClass }
+    @ObjCClassMethod("cellClass") static func buttonCellClass(_ control: ObjCClass) -> ObjCClass? {
+        customCellClass(for: control, through: NSButton.objCClass) ?? NSButtonCell.objCClass
+    }
 
     var title: String {
         get { buttonCell?.title ?? "" }
