@@ -150,6 +150,12 @@ func store(_ spec: FileSpec, in record: UnsafeMutablePointer<FSSpec>?) {
     }
 }
 
+/// Creates a spec in the same directory table that resolves Carbon specs.
+@c(perry_carbon_file_spec_for_path)
+public func carbonFileSpecForPath(_ path: UnsafePointer<CChar>, _ spec: UnsafeMutablePointer<FSSpec>) {
+    store(fileSystem.spec(forPath: String(cString: path)), in: spec)
+}
+
 /// The path an FSSpec names, whether or not the item is there.
 func path(of spec: UnsafePointer<FSSpec>?) -> String? {
     spec.flatMap { fileSystem.path(of: fileSpec($0)) }
