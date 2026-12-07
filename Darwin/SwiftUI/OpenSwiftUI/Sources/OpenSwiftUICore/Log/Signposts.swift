@@ -7,8 +7,10 @@
 //  ID: 34756F646CF7AC3DBE2A8E0B344C962F (SwiftUI)
 //  ID: 59349949219F590F26B6A55CEC9D59A2 (SwiftUICore)
 
-import kdebug_Private
 import OpenAttributeGraphShims
+#if canImport(Darwin)
+import Darwin
+#endif
 #if canImport(os)
 package import os.signpost
 #else
@@ -289,6 +291,54 @@ func os_signpost(
 #if canImport(Darwin)
 
 // MARK: - kdebug
+
+// libSystem's kernel trace calls, found when first used. A trace code is a
+// class in its top byte, a subclass in the next, a code in bits 2 to 15 and
+// a function (begin or end) in the lowest two.
+
+private enum KDebug {
+    static let trace = function("kdebug_trace", as: (@convention(c) (UInt32, UInt64, UInt64, UInt64, UInt64) -> Int32).self)
+    static let traceString = function("kdebug_trace_string", as: (@convention(c) (UInt32, UInt64, UnsafePointer<CChar>?) -> UInt64).self)
+    static let isEnabled = function("kdebug_is_enabled", as: (@convention(c) (UInt32) -> Bool).self)
+
+    private static func function<Function>(_ name: String, as type: Function.Type) -> Function? {
+        dlsym(UnsafeMutableRawPointer(bitPattern: -2), name).map { unsafeBitCast($0, to: type) }
+    }
+}
+
+/// Records an event with four arguments.
+@discardableResult
+private func kdebug_trace(_ code: UInt32, _ arg1: UInt64, _ arg2: UInt64, _ arg3: UInt64, _ arg4: UInt64) -> Int32 {
+    KDebug.trace?(code, arg1, arg2, arg3, arg4) ?? -1
+}
+
+/// Records a string and returns an ID for it, or replaces the string a
+/// nonzero ID names (and with a nil string, releases it).
+@discardableResult
+private func kdebug_trace_string(_ debugid: UInt32, _ stringID: UInt64, _ string: UnsafePointer<CChar>?) -> UInt64 {
+    KDebug.traceString?(debugid, stringID, string) ?? 0
+}
+
+/// Whether events with this code are being recorded.
+private func kdebug_is_enabled(_ code: UInt32) -> Bool {
+    KDebug.isEnabled?(code) ?? false
+}
+
+let KDBG_CLASS_MASK: UInt32 = 0xff00_0000
+let KDBG_CLASS_OFFSET: UInt32 = 24
+let KDBG_CLASS_MAX: UInt32 = 0xff
+let KDBG_SUBCLASS_MASK: Int32 = 0x00ff_0000
+let KDBG_SUBCLASS_OFFSET: UInt32 = 16
+let KDBG_SUBCLASS_MAX: UInt32 = 0xff
+let KDBG_CSC_MASK: UInt32 = 0xffff_0000
+let KDBG_CODE_MASK: Int32 = 0x0000_fffc
+let KDBG_CODE_OFFSET: UInt32 = 2
+let KDBG_CODE_MAX: UInt32 = 0x3fff
+let KDBG_FUNC_MASK: UInt32 = 0x3
+
+/// The class and subclass Instruments reads signposts from.
+let DBG_MISC: Int32 = 20
+let DBG_MISC_INSTRUMENTS: Int32 = 0x11
 
 private func withKDebugValues(_ code: UInt32, _ args: [(any CVarArg)?], closure: (([UInt64]) -> Void)) {
     let values = args.map { $0?.kdebugValue(code) }
