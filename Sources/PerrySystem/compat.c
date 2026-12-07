@@ -2709,11 +2709,6 @@ int darwin_toupper(int c) { return c >= -1 && c < 256 ? toupper(c) : c; }
 
 int darwin_tolower(int c) DARWIN_SYMBOL(tolower);
 int darwin_tolower(int c) { return c >= -1 && c < 256 ? tolower(c) : c; }
-int darwin_isalpha(int c) DARWIN_SYMBOL(isalpha);
-int darwin_isalpha(int c) { return c >= 0 && c < 256 && isalpha(c); }
-
-int darwin_isspace(int c) DARWIN_SYMBOL(isspace);
-int darwin_isspace(int c) { return c >= 0 && c < 256 && isspace(c); }
 
 int darwin_iswalnum(wint_t c) DARWIN_SYMBOL(iswalnum);
 int darwin_iswalnum(wint_t c) { return iswalnum(c) != 0; }
