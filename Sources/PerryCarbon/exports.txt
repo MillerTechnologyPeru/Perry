@@ -75,8 +75,10 @@ _ConvertLocalTimeToUTC
 _ConvertUTCToLocalDateTime
 _ConvertUTCToLocalTime
 _CopyBits
+_CopyCStringToPascal
 _CopyEvent
 _CopyMenuItemTextAsCFString
+_CopyPascalStringToC
 _CopyRgn
 _Count1Resources
 _Count1Types
