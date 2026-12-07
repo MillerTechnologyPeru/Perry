@@ -7,6 +7,7 @@
 
 #include "perry_interface.h"
 
+#include <arpa/inet.h>
 #include <dlfcn.h>
 #include <limits.h>
 #include <pthread.h>
@@ -16,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 
 #define QT_SYMBOL(name) __asm__("_" #name) __attribute__((visibility("default"), used))
@@ -27,7 +29,7 @@ typedef uint32_t OSType;
 typedef int32_t TimeValue;
 
 enum {
-    noErr = 0, paramErr = -50, memFullErr = -108, fnfErr = -43, invalidMovie = -2010, couldNotResolveDataRef = -2000,
+    noErr = 0, unimpErr = -4, paramErr = -50, memFullErr = -108, fnfErr = -43, invalidMovie = -2010, couldNotResolveDataRef = -2000,
     noCodecErr = -8961, cantFindHandler = -2003,
 };
 
@@ -209,17 +211,49 @@ OSErr qt_ExitMoviesOnThread(void) {
 OSErr qt_GetMoviesError(void) QT_SYMBOL(GetMoviesError);
 OSErr qt_GetMoviesError(void) { return noErr; }
 
+static bool path_from_file_spec(const FSSpec *spec, char path[PATH_MAX]) {
+    bool (*spec_path)(const FSSpec *, char *, size_t) =
+        (bool (*)(const FSSpec *, char *, size_t))carbon("carbon_spec_path");
+    if (spec_path) return spec && spec_path(spec, path, PATH_MAX);
+    OSErr (*make_ref)(const FSSpec *, void *) = (OSErr (*)(const FSSpec *, void *))carbon("_FSpMakeFSRef");
+    int32_t (*ref_path)(const void *, char *, uint32_t) = (int32_t (*)(const void *, char *, uint32_t))carbon("_FSRefMakePath");
+    uint8_t ref[80];
+    return spec && make_ref && ref_path && make_ref(spec, ref) == noErr &&
+        ref_path(ref, path, PATH_MAX) == noErr;
+}
+
+OSErr qt_QTNewAlias(const FSSpec *spec, void **alias, uint8_t minimal) QT_SYMBOL(QTNewAlias);
+OSErr qt_QTNewAlias(const FSSpec *spec, void **alias, uint8_t minimal) {
+    if (!spec || !alias) return paramErr;
+    *alias = NULL;
+    OSErr (*make_ref)(const FSSpec *, void *) = (OSErr (*)(const FSSpec *, void *))carbon("_FSpMakeFSRef");
+    OSErr (*make_minimal)(const void *, void **) = (OSErr (*)(const void *, void **))carbon("_FSNewAliasMinimal");
+    OSErr (*make_alias)(const void *, const void *, void **) =
+        (OSErr (*)(const void *, const void *, void **))carbon("_FSNewAlias");
+    uint8_t ref[80];
+    if (!make_ref || !make_minimal || !make_alias) return unimpErr;
+    OSErr result = make_ref(spec, ref);
+    if (result != noErr) return result;
+    return minimal ? make_minimal(ref, alias) : make_alias(NULL, ref, alias);
+}
+
+OSErr qt_QTNewGWorldFromPtr(void **world, uint32_t format, const Rect *bounds, void *table, void *device,
+                           uint32_t flags, void *pixels, long row_bytes) QT_SYMBOL(QTNewGWorldFromPtr);
+OSErr qt_QTNewGWorldFromPtr(void **world, uint32_t format, const Rect *bounds, void *table, void *device,
+                           uint32_t flags, void *pixels, long row_bytes) {
+    typedef OSErr (*Create)(void **, uint32_t, const Rect *, void *, void *, uint32_t, void *, int32_t);
+    Create create = (Create)carbon("_NewGWorldFromPtr");
+    if (row_bytes <= 0 || row_bytes > INT32_MAX) return paramErr;
+    return create ? create(world, format, bounds, table, device, flags, pixels, (int32_t)row_bytes) : unimpErr;
+}
+
 /// A movie file's reference number, from 1: the path it names.
 OSErr qt_OpenMovieFile(const FSSpec *spec, int16_t *reference, int8_t permission) QT_SYMBOL(OpenMovieFile);
 OSErr qt_OpenMovieFile(const FSSpec *spec, int16_t *reference, int8_t permission) {
     (void)permission;
     if (!spec || !reference) return paramErr;
-    // Carbon's: the FSSpec as an FSRef, the FSRef as a path.
-    OSErr (*make_ref)(const FSSpec *, void *) = (OSErr (*)(const FSSpec *, void *))carbon("_FSpMakeFSRef");
-    int32_t (*ref_path)(const void *, char *, uint32_t) = (int32_t (*)(const void *, char *, uint32_t))carbon("_FSRefMakePath");
-    uint8_t ref[80];
     char path[PATH_MAX];
-    if (!make_ref || !ref_path || make_ref(spec, ref) != noErr || ref_path(ref, path, sizeof path) != noErr) return fnfErr;
+    if (!path_from_file_spec(spec, path)) return fnfErr;
     for (int index = 1; index < MAX_MOVIE_FILES; index++)
         if (!movie_files[index]) {
             movie_files[index] = strdup(path);
@@ -539,17 +573,682 @@ void qt_UpdateMovie(qt_movie *movie) { if ((movie = movie_from(movie))) movie->f
 
 // MARK: - Graphics importers
 
-/// Image importers: none; programs that ask draw their pictures otherwise.
-OSErr qt_GetGraphicsImporterForDataRef(void *dataRef, OSType type, void **importer) QT_SYMBOL(GetGraphicsImporterForDataRef);
-OSErr qt_GetGraphicsImporterForDataRef(void *dataRef, OSType type, void **importer) {
-    (void)dataRef; (void)type;
-    if (importer) *importer = NULL;
-    return cantFindHandler;
+#define CORE_SERVICES "/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices"
+#define CORE_GRAPHICS "/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics"
+
+typedef struct {
+    uint32_t type, subtype, manufacturer, flags, flags_mask;
+} ComponentDescription;
+
+enum { graphics_importer = 0x67726970, graphics_exporter = 0x67726578, jpeg_codec = 0x4a504547, invalid_component = -3000 };
+
+static const ComponentDescription jpeg_importer_component = {
+    .type = graphics_importer,
+    .subtype = jpeg_codec,
+};
+
+enum { handle_data_ref = 0x686e646c, file_type_extension = 0x66747970 };
+static const ComponentDescription handle_data_handler = { .type = 0x6468616e, .subtype = handle_data_ref };
+
+typedef struct {
+    const uint8_t *const *handle;
+    OSType file_type;
+} HandleDataReference;
+
+static const ComponentDescription jpeg_exporter_component = {
+    .type = graphics_exporter,
+    .subtype = jpeg_codec,
+};
+
+typedef struct GraphicsInstance {
+    const ComponentDescription *component;
+    HandleDataReference reference;
+    char *output_path;
+    void **output_handle;
+    double quality;
+    void *image;
+    void *port;
+    Rect destination;
+    bool has_destination;
+    struct GraphicsInstance *next;
+} GraphicsInstance;
+
+static pthread_mutex_t graphics_instances_lock = PTHREAD_MUTEX_INITIALIZER;
+static GraphicsInstance *graphics_instances;
+
+static void *graphics(const char *name) { return lookup_symbol ? lookup_symbol(CORE_GRAPHICS, name) : NULL; }
+static void *foundation(const char *name) {
+    return lookup_symbol ? lookup_symbol("/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation", name) : NULL;
 }
 
-OSErr qt_GetGraphicsImporterForFile(const FSSpec *spec, void **importer) QT_SYMBOL(GetGraphicsImporterForFile);
-OSErr qt_GetGraphicsImporterForFile(const FSSpec *spec, void **importer) {
-    (void)spec;
-    if (importer) *importer = NULL;
-    return cantFindHandler;
+static void release_image(void *image) {
+    void (*release)(void *) = (void (*)(void *))graphics("_CGImageRelease");
+    if (image && release) release(image);
+}
+
+__attribute__((visibility("default")))
+void *perry_quicktime_find_graphics_component(const void *previous, const ComponentDescription *query) {
+    if (previous || !query || (query->subtype && query->subtype != jpeg_codec) ||
+        query->manufacturer || (query->flags & query->flags_mask)) return NULL;
+    if (query->type == graphics_importer) return (void *)&jpeg_importer_component;
+    if (query->type == graphics_exporter) return (void *)&jpeg_exporter_component;
+    return NULL;
+}
+
+__attribute__((visibility("default")))
+int32_t perry_quicktime_open_graphics_component(const void *component, void **instance) {
+    if (component != &jpeg_importer_component && component != &jpeg_exporter_component &&
+        component != &handle_data_handler) return invalid_component;
+    if (!instance) return paramErr;
+    *instance = NULL;
+    GraphicsInstance *importer = calloc(1, sizeof(*importer));
+    if (!importer) return memFullErr;
+    pthread_mutex_lock(&graphics_instances_lock);
+    importer->component = component;
+    importer->quality = 0.8;
+    importer->next = graphics_instances;
+    graphics_instances = importer;
+    pthread_mutex_unlock(&graphics_instances_lock);
+    *instance = importer;
+    return noErr;
+}
+
+__attribute__((visibility("default")))
+void *perry_quicktime_graphics_component(const void *instance) {
+    if (instance == &jpeg_importer_component || instance == &jpeg_exporter_component) return (void *)instance;
+    const ComponentDescription *component = NULL;
+    pthread_mutex_lock(&graphics_instances_lock);
+    for (GraphicsInstance *item = graphics_instances; item; item = item->next) {
+        if (item == instance) {
+            component = item->component;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&graphics_instances_lock);
+    return (void *)component;
+}
+
+__attribute__((visibility("default")))
+int32_t perry_quicktime_close_graphics_component(const void *instance) {
+    pthread_mutex_lock(&graphics_instances_lock);
+    GraphicsInstance **link = &graphics_instances;
+    while (*link && *link != instance) link = &(*link)->next;
+    GraphicsInstance *importer = *link;
+    if (importer) *link = importer->next;
+    pthread_mutex_unlock(&graphics_instances_lock);
+    if (!importer) return invalid_component;
+    release_image(importer->image);
+    free(importer->output_path);
+    free(importer);
+    return noErr;
+}
+
+static long handle_size(const void *handle) {
+    long (*size)(const void *) = lookup_symbol ?
+        (long (*)(const void *))lookup_symbol(CORE_SERVICES, "_GetHandleSize") : NULL;
+    return handle && size ? size(handle) : 0;
+}
+
+static bool jpeg_header(const uint8_t *bytes, size_t length) {
+    return bytes && length >= 3 && bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff;
+}
+
+static void *decode_provider(void *provider) {
+    void *(*create_source)(void *, void *) = (void *(*)(void *, void *))graphics("_CGImageSourceCreateWithDataProvider");
+    void *(*create_image)(void *, size_t, void *) = (void *(*)(void *, size_t, void *))graphics("_CGImageSourceCreateImageAtIndex");
+    void (*release)(void *) = (void (*)(void *))graphics("_CGDataProviderRelease");
+    void (*cf_release)(void *) = (void (*)(void *))foundation("_CFRelease");
+    if (!provider || !release) return NULL;
+    void *source = create_source && create_image && cf_release ? create_source(provider, NULL) : NULL;
+    void *image = source ? create_image(source, 0, NULL) : NULL;
+    if (source) cf_release(source);
+    release(provider);
+    return image;
+}
+
+static int32_t set_import_image(GraphicsInstance *importer, void *image) {
+    if (!image) return noCodecErr;
+    release_image(importer->image);
+    importer->image = image;
+    return noErr;
+}
+
+static int32_t import_file_at_path(GraphicsInstance *importer, const char *path) {
+    FILE *file = fopen(path, "rb");
+    if (!file) return fnfErr;
+    uint8_t signature[3];
+    size_t length = fread(signature, 1, sizeof signature, file);
+    fclose(file);
+    if (!jpeg_header(signature, length)) return cantFindHandler;
+    void *(*provider)(const char *) = (void *(*)(const char *))graphics("_CGDataProviderCreateWithFilename");
+    return set_import_image(importer, provider ? decode_provider(provider(path)) : NULL);
+}
+
+OSStatus qt_GraphicsImportSetDataFile(GraphicsInstance *importer, const FSSpec *spec) QT_SYMBOL(GraphicsImportSetDataFile);
+OSStatus qt_GraphicsImportSetDataFile(GraphicsInstance *importer, const FSSpec *spec) {
+    if (!importer || !spec) return paramErr;
+    char path[PATH_MAX];
+    if (!path_from_file_spec(spec, path)) return fnfErr;
+    return import_file_at_path(importer, path);
+}
+
+static int32_t import_alias(GraphicsInstance *importer, const void *alias) {
+    OSErr (*resolve)(const void *, const void *, void *, uint8_t *) =
+        (OSErr (*)(const void *, const void *, void *, uint8_t *))carbon("_FSResolveAlias");
+    OSStatus (*ref_path)(const void *, char *, uint32_t) =
+        (OSStatus (*)(const void *, char *, uint32_t))carbon("_FSRefMakePath");
+    uint8_t ref[80], changed;
+    char path[PATH_MAX];
+    if (!resolve || !ref_path || resolve(NULL, alias, ref, &changed) != noErr ||
+        ref_path(ref, path, sizeof path) != noErr) return fnfErr;
+    return import_file_at_path(importer, path);
+}
+
+OSErr qt_GetGraphicsImporterForFile(const FSSpec *spec, void **instance) QT_SYMBOL(GetGraphicsImporterForFile);
+OSErr qt_GetGraphicsImporterForFile(const FSSpec *spec, void **instance) {
+    if (!instance) return paramErr;
+    int32_t result = perry_quicktime_open_graphics_component(&jpeg_importer_component, instance);
+    if (result != noErr) return (OSErr)result;
+    result = qt_GraphicsImportSetDataFile(*instance, spec);
+    if (result != noErr) {
+        perry_quicktime_close_graphics_component(*instance);
+        *instance = NULL;
+    }
+    return (OSErr)result;
+}
+
+OSStatus qt_GraphicsImportSetDataHandle(GraphicsInstance *importer, const uint8_t *const *handle) QT_SYMBOL(GraphicsImportSetDataHandle);
+OSStatus qt_GraphicsImportSetDataHandle(GraphicsInstance *importer, const uint8_t *const *handle) {
+    if (!importer || !handle) return paramErr;
+    long length = handle_size(handle);
+    if (length <= 0 || !jpeg_header(*handle, (size_t)length)) return cantFindHandler;
+    typedef void *(*Provider)(void *, const void *, size_t, void (*)(void *, const void *, size_t));
+    Provider provider = (Provider)graphics("_CGDataProviderCreateWithData");
+    return set_import_image(importer, provider ? decode_provider(provider(NULL, *handle, (size_t)length, NULL)) : NULL);
+}
+
+// A Handle data reference owns the reference record, not the image bytes
+// named by it. The caller may dispose of the outer handle after opening it.
+OSErr qt_OpenADataHandler(const void *const *data, OSType type, const void *anchor, OSType anchor_type,
+                         void *time_base, long flags, void **handler) QT_SYMBOL(OpenADataHandler);
+OSErr qt_OpenADataHandler(const void *const *data, OSType type, const void *anchor, OSType anchor_type,
+                         void *time_base, long flags, void **handler) {
+    (void)anchor; (void)anchor_type; (void)time_base; (void)flags;
+    if (!handler) return paramErr;
+    *handler = NULL;
+    if (type != handle_data_ref) return cantFindHandler;
+    long length = handle_size(data);
+    if (length < (long)sizeof(void *) || !*data) return paramErr;
+    int32_t result = perry_quicktime_open_graphics_component(&handle_data_handler, handler);
+    if (result != noErr) return (OSErr)result;
+    GraphicsInstance *instance = *handler;
+    size_t length_to_copy = length >= (long)sizeof(instance->reference) ? sizeof(instance->reference) : sizeof(void *);
+    memcpy(&instance->reference, *data, length_to_copy);
+    return noErr;
+}
+
+OSStatus qt_DataHSetDataRefExtension(GraphicsInstance *handler, const void *const *extension, OSType type)
+    QT_SYMBOL(DataHSetDataRefExtension);
+OSStatus qt_DataHSetDataRefExtension(GraphicsInstance *handler, const void *const *extension, OSType type) {
+    if (!handler || handler->component != &handle_data_handler) return paramErr;
+    if (type != file_type_extension) return unimpErr;
+    if (handle_size(extension) != sizeof(OSType) || !*extension) return paramErr;
+    memcpy(&handler->reference.file_type, *extension, sizeof(OSType));
+    return noErr;
+}
+
+OSStatus qt_DataHGetDataRef(GraphicsInstance *handler, void ***result) QT_SYMBOL(DataHGetDataRef);
+OSStatus qt_DataHGetDataRef(GraphicsInstance *handler, void ***result) {
+    if (!result) return paramErr;
+    *result = NULL;
+    if (!handler || handler->component != &handle_data_handler) return paramErr;
+    void **(*make_handle)(size_t) = lookup_symbol ?
+        (void **(*)(size_t))lookup_symbol(CORE_SERVICES, "_NewHandle") : NULL;
+    void **handle = make_handle ? make_handle(sizeof(handler->reference)) : NULL;
+    if (!handle) return memFullErr;
+    memcpy(*handle, &handler->reference, sizeof(handler->reference));
+    *result = handle;
+    return noErr;
+}
+
+OSErr qt_GetGraphicsImporterForDataRef(const void *const *data, OSType type, void **instance)
+    QT_SYMBOL(GetGraphicsImporterForDataRef);
+OSErr qt_GetGraphicsImporterForDataRef(const void *const *data, OSType type, void **instance) {
+    if (!instance) return paramErr;
+    *instance = NULL;
+    if (!data || !*data || (type != handle_data_ref && type != 0x616c6973)) return cantFindHandler;
+    int32_t result = perry_quicktime_open_graphics_component(&jpeg_importer_component, instance);
+    if (result != noErr) return (OSErr)result;
+    if (type == handle_data_ref && handle_size(data) >= (long)sizeof(void *)) {
+        const uint8_t *const *handle;
+        memcpy(&handle, *data, sizeof handle);
+        result = qt_GraphicsImportSetDataHandle(*instance, handle);
+    } else if (type == 0x616c6973) { // 'alis'
+        result = import_alias(*instance, data);
+    } else {
+        result = paramErr;
+    }
+    if (result != noErr) {
+        perry_quicktime_close_graphics_component(*instance);
+        *instance = NULL;
+    }
+    return (OSErr)result;
+}
+
+OSStatus qt_GraphicsImportGetNaturalBounds(GraphicsInstance *importer, Rect *bounds) QT_SYMBOL(GraphicsImportGetNaturalBounds);
+OSStatus qt_GraphicsImportGetNaturalBounds(GraphicsInstance *importer, Rect *bounds) {
+    if (!importer || !importer->image || !bounds) return paramErr;
+    size_t (*width)(void *) = (size_t (*)(void *))graphics("_CGImageGetWidth");
+    size_t (*height)(void *) = (size_t (*)(void *))graphics("_CGImageGetHeight");
+    if (!width || !height) return noCodecErr;
+    size_t w = width(importer->image), h = height(importer->image);
+    if (!w || !h || w > INT16_MAX || h > INT16_MAX) return paramErr;
+    *bounds = (Rect){ .bottom = (int16_t)h, .right = (int16_t)w };
+    return noErr;
+}
+
+OSStatus qt_GraphicsImportSetBoundsRect(GraphicsInstance *importer, const Rect *bounds) QT_SYMBOL(GraphicsImportSetBoundsRect);
+OSStatus qt_GraphicsImportSetBoundsRect(GraphicsInstance *importer, const Rect *bounds) {
+    if (!importer) return paramErr;
+    importer->has_destination = bounds != NULL;
+    if (bounds) importer->destination = *bounds;
+    return noErr;
+}
+
+OSStatus qt_GraphicsImportSetGWorld(GraphicsInstance *importer, void *port, void *device) QT_SYMBOL(GraphicsImportSetGWorld);
+OSStatus qt_GraphicsImportSetGWorld(GraphicsInstance *importer, void *port, void *device) {
+    (void)device;
+    if (!importer) return paramErr;
+    importer->port = port;
+    return noErr;
+}
+
+OSStatus qt_GraphicsImportSetFlags(GraphicsInstance *importer, long flags) QT_SYMBOL(GraphicsImportSetFlags);
+OSStatus qt_GraphicsImportSetFlags(GraphicsInstance *importer, long flags) {
+    (void)flags;
+    return importer ? noErr : paramErr;
+}
+
+OSStatus qt_GraphicsImportSetQuality(GraphicsInstance *importer, uint32_t quality) QT_SYMBOL(GraphicsImportSetQuality);
+OSStatus qt_GraphicsImportSetQuality(GraphicsInstance *importer, uint32_t quality) {
+    (void)quality;
+    return importer ? noErr : paramErr;
+}
+
+OSStatus qt_GraphicsImportGetColorSyncProfile(GraphicsInstance *importer, void **profile) QT_SYMBOL(GraphicsImportGetColorSyncProfile);
+OSStatus qt_GraphicsImportGetColorSyncProfile(GraphicsInstance *importer, void **profile) {
+    if (!importer || !profile) return paramErr;
+    *profile = NULL;
+    return unimpErr; // Embedded profiles are not exposed by this importer.
+}
+
+// QuickTime callers allocate this destination before asking an importer to
+// append metadata. JPEG pixels can be decoded even when no metadata is available.
+typedef struct MovieUserDataItem {
+    struct MovieUserDataItem *next;
+    OSType type;
+    size_t length;
+    uint8_t bytes[];
+} MovieUserDataItem;
+
+typedef struct { MovieUserDataItem *first; } MovieUserData;
+
+static bool resize_handle(void **handle, size_t length) {
+    void (*resize)(void *, size_t) = lookup_symbol ?
+        (void (*)(void *, size_t))lookup_symbol(CORE_SERVICES, "_SetHandleSize") : NULL;
+    if (!resize || !handle || length > LONG_MAX) return false;
+    resize(handle, length);
+    return handle_size(handle) == (long)length;
+}
+
+OSErr qt_NewUserData(MovieUserData **result) QT_SYMBOL(NewUserData);
+OSErr qt_NewUserData(MovieUserData **result) {
+    if (!result) return paramErr;
+    *result = calloc(1, sizeof(**result));
+    return *result ? noErr : memFullErr;
+}
+
+OSErr qt_DisposeUserData(MovieUserData *data) QT_SYMBOL(DisposeUserData);
+OSErr qt_DisposeUserData(MovieUserData *data) {
+    if (!data) return paramErr;
+    while (data->first) {
+        MovieUserDataItem *item = data->first;
+        data->first = item->next;
+        free(item);
+    }
+    free(data);
+    return noErr;
+}
+
+static OSErr append_user_data(MovieUserData *data, OSType type, const void *bytes, size_t length) {
+    if (!data || !type || (length && !bytes)) return paramErr;
+    if (length > SIZE_MAX - sizeof(MovieUserDataItem)) return memFullErr;
+    MovieUserDataItem *item = malloc(sizeof(*item) + length);
+    if (!item) return memFullErr;
+    *item = (MovieUserDataItem){ .type = type, .length = length };
+    if (length) memcpy(item->bytes, bytes, length);
+    MovieUserDataItem **link = &data->first;
+    while (*link) link = &(*link)->next;
+    *link = item;
+    return noErr;
+}
+
+OSErr qt_AddUserData(MovieUserData *data, const void *const *handle, OSType type) QT_SYMBOL(AddUserData);
+OSErr qt_AddUserData(MovieUserData *data, const void *const *handle, OSType type) {
+    long length = handle_size(handle);
+    if (!handle || length < 0) return paramErr;
+    return append_user_data(data, type, *handle, (size_t)length);
+}
+
+long qt_GetNextUserDataType(const MovieUserData *data, OSType previous) QT_SYMBOL(GetNextUserDataType);
+long qt_GetNextUserDataType(const MovieUserData *data, OSType previous) {
+    OSType next = 0;
+    for (const MovieUserDataItem *item = data ? data->first : NULL; item; item = item->next) {
+        if (item->type > previous && (!next || item->type < next)) next = item->type;
+    }
+    return (long)next;
+}
+
+int16_t qt_CountUserDataType(const MovieUserData *data, OSType type) QT_SYMBOL(CountUserDataType);
+int16_t qt_CountUserDataType(const MovieUserData *data, OSType type) {
+    int16_t count = 0;
+    for (const MovieUserDataItem *item = data ? data->first : NULL; item && count < INT16_MAX; item = item->next) {
+        if (item->type == type) count++;
+    }
+    return count;
+}
+
+static MovieUserDataItem **user_data_item(MovieUserData *data, OSType type, long index) {
+    if (!data || index <= 0) return NULL;
+    for (MovieUserDataItem **link = &data->first; *link; link = &(*link)->next) {
+        if ((*link)->type == type && --index == 0) return link;
+    }
+    return NULL;
+}
+
+OSErr qt_GetUserData(MovieUserData *data, void **handle, OSType type, long index) QT_SYMBOL(GetUserData);
+OSErr qt_GetUserData(MovieUserData *data, void **handle, OSType type, long index) {
+    if (!handle) return paramErr;
+    MovieUserDataItem **link = user_data_item(data, type, index);
+    if (!link) return -2026; // userDataItemNotFound
+    const MovieUserDataItem *item = *link;
+    if (!resize_handle(handle, item->length)) return memFullErr;
+    if (item->length) memcpy(*handle, item->bytes, item->length);
+    return noErr;
+}
+
+OSErr qt_RemoveUserData(MovieUserData *data, OSType type, long index) QT_SYMBOL(RemoveUserData);
+OSErr qt_RemoveUserData(MovieUserData *data, OSType type, long index) {
+    MovieUserDataItem **link = user_data_item(data, type, index);
+    if (!link) return -2026;
+    MovieUserDataItem *item = *link;
+    *link = item->next;
+    free(item);
+    return noErr;
+}
+
+// UserData handles contain a sequence of big-endian QuickTime atoms.
+OSErr qt_PutUserDataIntoHandle(const MovieUserData *data, void **handle) QT_SYMBOL(PutUserDataIntoHandle);
+OSErr qt_PutUserDataIntoHandle(const MovieUserData *data, void **handle) {
+    if (!data || !handle) return paramErr;
+    size_t length = 0;
+    for (const MovieUserDataItem *item = data->first; item; item = item->next) {
+        if (item->length > UINT32_MAX - 8 || item->length + 8 > SIZE_MAX - length) return memFullErr;
+        length += item->length + 8;
+    }
+    if (!resize_handle(handle, length)) return memFullErr;
+    uint8_t *out = *handle;
+    for (const MovieUserDataItem *item = data->first; item; item = item->next) {
+        uint32_t header[] = {htonl((uint32_t)item->length + 8), htonl(item->type)};
+        memcpy(out, header, sizeof header);
+        memcpy(out + sizeof header, item->bytes, item->length);
+        out += sizeof header + item->length;
+    }
+    return noErr;
+}
+
+OSErr qt_NewUserDataFromHandle(const void *const *handle, MovieUserData **result) QT_SYMBOL(NewUserDataFromHandle);
+OSErr qt_NewUserDataFromHandle(const void *const *handle, MovieUserData **result) {
+    if (!result) return paramErr;
+    *result = NULL;
+    long length = handle_size(handle);
+    if (!handle || length < 0 || (length && !*handle)) return paramErr;
+    OSErr status = qt_NewUserData(result);
+    if (status != noErr) return status;
+    const uint8_t *bytes = *handle;
+    size_t remaining = (size_t)length;
+    while (remaining) {
+        uint32_t header[2];
+        if (remaining == 4 && !memcmp(bytes, "\0\0\0\0", 4)) break;
+        if (remaining < sizeof header) { status = paramErr; break; }
+        memcpy(header, bytes, sizeof header);
+        uint32_t size = ntohl(header[0]);
+        if (size < sizeof header || size > remaining) { status = paramErr; break; }
+        status = append_user_data(*result, ntohl(header[1]), bytes + sizeof header, size - sizeof header);
+        if (status != noErr) break;
+        bytes += size;
+        remaining -= size;
+    }
+    if (status != noErr) {
+        qt_DisposeUserData(*result);
+        *result = NULL;
+    }
+    return status;
+}
+
+OSStatus qt_GraphicsImportGetMetaData(GraphicsInstance *importer, MovieUserData *data) QT_SYMBOL(GraphicsImportGetMetaData);
+OSStatus qt_GraphicsImportGetMetaData(GraphicsInstance *importer, MovieUserData *data) {
+    return importer && data ? unimpErr : paramErr;
+}
+
+#if __SIZEOF_POINTER__ == 8
+typedef double QtCGFloat;
+#else
+typedef float QtCGFloat;
+#endif
+typedef struct { QtCGFloat x, y, width, height; } QtCGRect;
+
+static PixMap *world_pixels(void *port) {
+    PixMap **(*pixels)(void *) = (PixMap **(*)(void *))carbon("_GetGWorldPixMap");
+    PixMap **handle = port && pixels ? pixels(port) : NULL;
+    return handle ? *handle : NULL;
+}
+
+static void *world_bitmap(PixMap *map) {
+    if (!map || !map->baseAddr || map->pixelSize != 32) return NULL;
+    int width = map->bounds.right - map->bounds.left, height = map->bounds.bottom - map->bounds.top;
+    if (width <= 0 || height <= 0) return NULL;
+    void *(*color_space)(void) = (void *(*)(void))graphics("_CGColorSpaceCreateDeviceRGB");
+    void *(*context)(void *, size_t, size_t, size_t, size_t, void *, uint32_t) =
+        (void *(*)(void *, size_t, size_t, size_t, size_t, void *, uint32_t))graphics("_CGBitmapContextCreate");
+    void (*release_space)(void *) = (void (*)(void *))graphics("_CGColorSpaceRelease");
+    if (!color_space || !context || !release_space) return NULL;
+    void *space = color_space();
+    if (!space) return NULL;
+    // QuickDraw's 32-bit layout is xRGB, with rows from the top.
+    void *bitmap = context(map->baseAddr, (size_t)width, (size_t)height, 8, (uint16_t)map->rowBytes & 0x3fff,
+                           space, 6 | 0x4000);
+    release_space(space);
+    return bitmap;
+}
+
+OSStatus qt_GraphicsImportDraw(GraphicsInstance *importer) QT_SYMBOL(GraphicsImportDraw);
+OSStatus qt_GraphicsImportDraw(GraphicsInstance *importer) {
+    if (!importer || !importer->image) return paramErr;
+    void *port = importer->port;
+    if (!port) {
+        void (*get_port)(void **, void **) = (void (*)(void **, void **))carbon("_GetGWorld");
+        if (get_port) get_port(&port, NULL);
+    }
+    PixMap *map = world_pixels(port);
+    if (!map) return paramErr;
+    void (*draw)(void *, QtCGRect, void *) = (void (*)(void *, QtCGRect, void *))graphics("_CGContextDrawImage");
+    void (*release_context)(void *) = (void (*)(void *))graphics("_CGContextRelease");
+    if (!draw || !release_context) return noCodecErr;
+    Rect bounds = map->bounds, target;
+    if (importer->has_destination) target = importer->destination;
+    else if (qt_GraphicsImportGetNaturalBounds(importer, &target) != noErr) return paramErr;
+    if (target.right <= target.left || target.bottom <= target.top) return paramErr;
+    void *bitmap = world_bitmap(map);
+    if (!bitmap) return paramErr;
+    QtCGRect rect = {target.left - bounds.left, bounds.bottom - target.bottom,
+                     target.right - target.left, target.bottom - target.top};
+    draw(bitmap, rect, importer->image);
+    release_context(bitmap);
+    return noErr;
+}
+
+// MARK: - JPEG export
+
+OSStatus qt_GraphicsExportSetInputGWorld(GraphicsInstance *exporter, void *port) QT_SYMBOL(GraphicsExportSetInputGWorld);
+OSStatus qt_GraphicsExportSetInputGWorld(GraphicsInstance *exporter, void *port) {
+    if (!exporter || !port) return paramErr;
+    release_image(exporter->image);
+    exporter->image = NULL;
+    exporter->port = port;
+    return noErr;
+}
+
+OSStatus qt_GraphicsExportSetInputGraphicsImporter(GraphicsInstance *exporter, GraphicsInstance *importer)
+    QT_SYMBOL(GraphicsExportSetInputGraphicsImporter);
+OSStatus qt_GraphicsExportSetInputGraphicsImporter(GraphicsInstance *exporter, GraphicsInstance *importer) {
+    if (!exporter || !importer || !importer->image) return paramErr;
+    void *(*retain)(void *) = (void *(*)(void *))graphics("_CGImageRetain");
+    if (!retain) return unimpErr;
+    return set_import_image(exporter, retain(importer->image));
+}
+
+OSStatus qt_GraphicsExportSetOutputFile(GraphicsInstance *exporter, const FSSpec *spec) QT_SYMBOL(GraphicsExportSetOutputFile);
+OSStatus qt_GraphicsExportSetOutputFile(GraphicsInstance *exporter, const FSSpec *spec) {
+    if (!exporter || !spec) return paramErr;
+    char path[PATH_MAX];
+    if (!path_from_file_spec(spec, path)) return fnfErr;
+    char *copy = strdup(path);
+    if (!copy) return memFullErr;
+    free(exporter->output_path);
+    exporter->output_path = copy;
+    exporter->output_handle = NULL;
+    return noErr;
+}
+
+OSStatus qt_GraphicsExportSetOutputHandle(GraphicsInstance *exporter, void **handle) QT_SYMBOL(GraphicsExportSetOutputHandle);
+OSStatus qt_GraphicsExportSetOutputHandle(GraphicsInstance *exporter, void **handle) {
+    if (!exporter || !handle) return paramErr;
+    free(exporter->output_path);
+    exporter->output_path = NULL;
+    exporter->output_handle = handle;
+    return noErr;
+}
+
+OSStatus qt_GraphicsExportSetExifEnabled(GraphicsInstance *exporter, uint8_t enabled) QT_SYMBOL(GraphicsExportSetExifEnabled);
+OSStatus qt_GraphicsExportSetExifEnabled(GraphicsInstance *exporter, uint8_t enabled) {
+    if (!exporter) return paramErr;
+    return enabled ? unimpErr : noErr;
+}
+
+OSStatus qt_GraphicsExportSetMetaData(GraphicsInstance *exporter, const MovieUserData *data) QT_SYMBOL(GraphicsExportSetMetaData);
+OSStatus qt_GraphicsExportSetMetaData(GraphicsInstance *exporter, const MovieUserData *data) {
+    if (!exporter) return paramErr;
+    return data && data->first ? unimpErr : noErr;
+}
+
+OSStatus qt_GraphicsExportSetCompressionQuality(GraphicsInstance *exporter, uint32_t quality)
+    QT_SYMBOL(GraphicsExportSetCompressionQuality);
+OSStatus qt_GraphicsExportSetCompressionQuality(GraphicsInstance *exporter, uint32_t quality) {
+    if (!exporter) return paramErr;
+    exporter->quality = quality >= 1023 ? 1 : quality / 1023.0;
+    return noErr;
+}
+
+OSStatus qt_GraphicsExportSetTargetDataSize(GraphicsInstance *exporter, unsigned long length)
+    QT_SYMBOL(GraphicsExportSetTargetDataSize);
+OSStatus qt_GraphicsExportSetTargetDataSize(GraphicsInstance *exporter, unsigned long length) {
+    if (!exporter) return paramErr;
+    // The caller can choose a compression quality and retry its export.
+    return length ? (OSStatus)0x80008002u : noErr; // badComponentSelector
+}
+
+OSStatus qt_GraphicsExportSetThumbnailEnabled(GraphicsInstance *exporter, uint8_t enabled, long width, long height)
+    QT_SYMBOL(GraphicsExportSetThumbnailEnabled);
+OSStatus qt_GraphicsExportSetThumbnailEnabled(GraphicsInstance *exporter, uint8_t enabled, long width, long height) {
+    (void)enabled; (void)width; (void)height;
+    // The encoded JPEG is usable without an embedded thumbnail.
+    return exporter ? noErr : paramErr;
+}
+
+static bool write_jpeg(void *image, const GraphicsInstance *exporter, unsigned long *written) {
+    void *(*url)(void *, const char *, size_t, bool) =
+        (void *(*)(void *, const char *, size_t, bool))foundation("_CFURLCreateFromFileSystemRepresentation");
+    void *(*data_create)(void *, size_t) = (void *(*)(void *, size_t))foundation("_CFDataCreateMutable");
+    void *(*string)(void *, const char *, uint32_t) =
+        (void *(*)(void *, const char *, uint32_t))foundation("_CFStringCreateWithCString");
+    void *(*number)(void *, long, const void *) = (void *(*)(void *, long, const void *))foundation("_CFNumberCreate");
+    void *(*dictionary)(void *, const void **, const void **, long, const void *, const void *) =
+        (void *(*)(void *, const void **, const void **, long, const void *, const void *))foundation("_CFDictionaryCreate");
+    void (*release)(void *) = (void (*)(void *))foundation("_CFRelease");
+    void *(*destination)(void *, void *, size_t, void *) = (void *(*)(void *, void *, size_t, void *))
+        graphics(exporter->output_handle ? "_CGImageDestinationCreateWithData" : "_CGImageDestinationCreateWithURL");
+    void (*add_image)(void *, void *, void *) = (void (*)(void *, void *, void *))graphics("_CGImageDestinationAddImage");
+    bool (*finalize)(void *) = (bool (*)(void *))graphics("_CGImageDestinationFinalize");
+    if (!url || !data_create || !string || !number || !dictionary || !release || !destination || !add_image || !finalize) return false;
+    const char *path = exporter->output_path;
+    void *storage = exporter->output_handle ? data_create(NULL, 0) : url(NULL, path, strlen(path), false);
+    void *jpeg_type = string(NULL, "public.jpeg", 0x08000100);
+    void *output = storage && jpeg_type ? destination(storage, jpeg_type, 1, NULL) : NULL;
+    release(jpeg_type);
+    if (!output) {
+        release(storage);
+        return false;
+    }
+    const void *key = string(NULL, "kCGImageDestinationLossyCompressionQuality", 0x08000100);
+    float quality = (float)exporter->quality;
+    const void *value = number(NULL, 12, &quality); // kCFNumberFloatType
+    const void *key_callbacks = foundation("_kCFTypeDictionaryKeyCallBacks");
+    const void *value_callbacks = foundation("_kCFTypeDictionaryValueCallBacks");
+    void *options = key && value && key_callbacks && value_callbacks ?
+        dictionary(NULL, &key, &value, 1, key_callbacks, value_callbacks) : NULL;
+    add_image(output, image, options);
+    bool result = finalize(output);
+    release(options);
+    release((void *)value);
+    release((void *)key);
+    release(output);
+    if (result && exporter->output_handle) {
+        size_t (*length)(void *) = (size_t (*)(void *))foundation("_CFDataGetLength");
+        const void *(*bytes)(void *) = (const void *(*)(void *))foundation("_CFDataGetBytePtr");
+        size_t size = length ? length(storage) : 0;
+        const void *encoded = bytes ? bytes(storage) : NULL;
+        result = size && encoded && resize_handle(exporter->output_handle, size);
+        if (result) {
+            memcpy(*exporter->output_handle, encoded, size);
+            if (written) *written = size;
+        }
+    } else if (result && written) {
+        struct stat info;
+        result = stat(path, &info) == 0;
+        if (result) *written = (unsigned long)info.st_size;
+    }
+    release(storage);
+    return result;
+}
+
+OSStatus qt_GraphicsExportDoExport(GraphicsInstance *exporter, unsigned long *written) QT_SYMBOL(GraphicsExportDoExport);
+OSStatus qt_GraphicsExportDoExport(GraphicsInstance *exporter, unsigned long *written) {
+    if (written) *written = 0;
+    if (!exporter || (!exporter->output_path && !exporter->output_handle)) return paramErr;
+    void *image = exporter->image;
+    bool owns_image = image == NULL;
+    if (owns_image) {
+        void *(*snapshot)(void *) = (void *(*)(void *))graphics("_CGBitmapContextCreateImage");
+        void (*release_context)(void *) = (void (*)(void *))graphics("_CGContextRelease");
+        if (!snapshot || !release_context) return unimpErr;
+        void *bitmap = world_bitmap(world_pixels(exporter->port));
+        if (!bitmap) return paramErr;
+        image = snapshot(bitmap);
+        release_context(bitmap);
+    }
+    if (!image) return noCodecErr;
+    bool success = write_jpeg(image, exporter, written);
+    if (owns_image) release_image(image);
+    return success ? noErr : -36; // ioErr
 }

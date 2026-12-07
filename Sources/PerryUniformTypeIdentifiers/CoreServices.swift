@@ -450,9 +450,38 @@ private func audioFunction<T>(_ name: String, as type: T.Type) -> T? {
     return unsafeBitCast(symbol, to: type)
 }
 
+private func quickTimeFunction<T>(_ name: String, as type: T.Type) -> T? {
+    let quickTime = "/System/Library/Frameworks/QuickTime.framework/Versions/A/QuickTime"
+    guard let lookup = providerSymbolLookup,
+          let symbol = quickTime.withCString({ library in name.withCString { lookup(library, $0) } }) else { return nil }
+    return unsafeBitCast(symbol, to: type)
+}
+
+private func quickTimeGraphicsComponent(_ instance: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    typealias F = @convention(c) (UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
+    return quickTimeFunction("perry_quicktime_graphics_component", as: F.self)?(instance)
+}
+
+@c(_ResolveComponentAlias)
+public func ResolveComponentAlias(_ component: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    quickTimeGraphicsComponent(component)
+}
+
+@c(_GetComponentInfo)
+public func GetComponentInfo(_ component: UnsafeMutableRawPointer?, _ description: UnsafeMutableRawPointer?,
+                             _ name: UnsafeMutableRawPointer?, _ information: UnsafeMutableRawPointer?,
+                             _ icon: UnsafeMutableRawPointer?) -> Int16 {
+    guard let importer = quickTimeGraphicsComponent(component) else { return -3000 }
+    description?.copyMemory(from: importer, byteCount: 5 * MemoryLayout<UInt32>.size)
+    return 0
+}
+
 @c(_FindNextComponent)
 public func FindNextComponent(_ component: UnsafeMutableRawPointer?, _ description: UnsafeRawPointer?) -> UnsafeMutableRawPointer? {
     typealias F = @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?) -> UnsafeMutableRawPointer?
+    if let graphics = quickTimeFunction("perry_quicktime_find_graphics_component", as: F.self)?(component, description) {
+        return graphics
+    }
     return audioFunction("_AudioComponentFindNext", as: F.self)?(component, description)
 }
 
@@ -471,6 +500,9 @@ public func OpenADefaultComponent(_ type: UInt32, _ subtype: UInt32,
 @c(_OpenAComponent)
 public func OpenAComponent(_ component: UnsafeMutableRawPointer?, _ instance: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
     typealias F = @convention(c) (UnsafeMutableRawPointer?, UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32
+    if let importer = quickTimeGraphicsComponent(component) {
+        return quickTimeFunction("perry_quicktime_open_graphics_component", as: F.self)?(importer, instance) ?? -3000
+    }
     return audioFunction("_AudioComponentInstanceNew", as: F.self)?(component, instance) ?? -192
 }
 
@@ -483,6 +515,9 @@ public func OpenComponent(_ component: UnsafeMutableRawPointer?) -> UnsafeMutabl
 @c(_CloseComponent)
 public func CloseComponent(_ instance: UnsafeMutableRawPointer?) -> Int32 {
     typealias F = @convention(c) (UnsafeMutableRawPointer?) -> Int32
+    if let result = quickTimeFunction("perry_quicktime_close_graphics_component", as: F.self)?(instance), result != -3000 {
+        return result
+    }
     return audioFunction("_AudioComponentInstanceDispose", as: F.self)?(instance) ?? -192
 }
 
