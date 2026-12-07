@@ -34,6 +34,8 @@ indirect enum ExpressionNode {
     case block(BlockReference, [ExpressionNode])
     /// initWithExpressionType:'s bare expression of a type.
     case placeholder(UInt)
+    /// FIRST, LAST or SIZE, as a subscript's index: "items[LAST]".
+    case symbolic(String)
 
     /// NSExpressionType.
     var type: UInt {
@@ -50,6 +52,7 @@ indirect enum ExpressionNode {
         case .setOperation(let type, _, _): return type
         case .block: return 19
         case .placeholder(let type): return type
+        case .symbolic: return 11
         }
     }
 }
@@ -175,6 +178,9 @@ enum PredicateFormat {
             if name.hasPrefix("@send:"), arguments.count == 2 {
                 return expression(arguments[0]) + " " + String(name.dropFirst(6)) + " " + expression(arguments[1])
             }
+            if name == PredicateEvaluation.subscriptFunction, arguments.count == 2 {
+                return expression(arguments[0]) + "[" + expression(arguments[1]) + "]"
+            }
             return String(name.prefix { $0 != ":" }) + "(" + arguments.map(expression).joined(separator: ", ") + ")"
         case .anyKey:
             return "ANYKEY"
@@ -186,6 +192,8 @@ enum PredicateFormat {
                 + Describe.list(arguments.map(Predicates.expression), open: "(", close: ")", indent: 0) + ")"
         case .placeholder:
             return ""
+        case .symbolic(let name):
+            return name
         }
     }
 
@@ -552,7 +560,28 @@ struct PredicateParser {
         return left
     }
 
+    /// An operand and any subscripts after it: "versions['app']", "items[0]",
+    /// "items[LAST]". Each is Darwin's objectFrom:withIndex: function.
     private mutating func parseOperand() -> ExpressionNode {
+        var operand = parseUnsubscriptedOperand()
+        while isSymbol("[") {
+            advance()
+            let index: ExpressionNode
+            if case .word(let word) = current, ["FIRST", "LAST", "SIZE"].contains(word.uppercased()),
+               case .symbol("]") = tokens[min(position + 1, tokens.count - 1)] {
+                advance()
+                index = .symbolic(word.uppercased())
+            } else {
+                index = parseExpression()
+            }
+            guard isSymbol("]") else { fail("missing ]") }
+            advance()
+            operand = .function(PredicateEvaluation.subscriptFunction, [operand, index])
+        }
+        return operand
+    }
+
+    private mutating func parseUnsubscriptedOperand() -> ExpressionNode {
         let token = current
         advance()
         switch token {
@@ -741,8 +770,12 @@ enum PredicateEvaluation {
         case .constant(let value): return value?.objcObject
         case .evaluatedObject: return object
         case .aggregate(let elements): return Arrays.autoreleased(elements.compactMap { value($0, object) })
+        case .function(subscriptFunction, let arguments) where arguments.count == 2:
+            if case .symbolic(let name) = arguments[1] { return element(value(arguments[0], object), symbol: name) }
+            return element(value(arguments[0], object), index: value(arguments[1], object))
         case .function(let name, let arguments): return function(name, arguments.map { value($0, object) })
         case .variable(let name): return variables[name]
+        case .symbolic(let name): return Strings.autoreleased(name)
         case .conditional(let predicate, let whenTrue, let whenFalse):
             return value(evaluate(predicate, object) ? whenTrue : whenFalse, object)
         case .method(let operand, let name, let arguments):
@@ -780,6 +813,30 @@ enum PredicateEvaluation {
             let values = Arrays.autoreleased(arguments.map { value($0, object) ?? Nulls.null })
             typealias Invoke = @convention(c) (id, id?, id?, id?) -> id?
             return Blocks.invoke(reference.block, as: Invoke.self)(reference.block, object, values, context)
+        }
+    }
+
+    /// The function a subscript calls: "versions['app']".
+    static let subscriptFunction = "objectFrom:withIndex:"
+
+    /// A dictionary's value for a key, or a collection's member at an
+    /// index; nil out of range, where Darwin raises.
+    static func element(_ collection: id?, index: id?) -> id? {
+        guard let collection, let index else { return nil }
+        if ObjC.isKind(collection, of: Dictionaries.dictionaryClass) { return Dictionaries.value(collection, for: index) }
+        guard let items = elements(collection), ObjC.isKind(index, of: Numbers.numberClass) else { return nil }
+        typealias IntegerValue = @convention(c) (id?, SEL) -> Int
+        let position = unsafeBitCast(ObjC.msgSend, to: IntegerValue.self)(index, ObjC.selector("integerValue"))
+        return items.indices.contains(position) ? items[position] : nil
+    }
+
+    /// A collection's FIRST or LAST member, or its SIZE.
+    static func element(_ collection: id?, symbol: String) -> id? {
+        guard let items = elements(collection) else { return nil }
+        switch symbol {
+        case "FIRST": return items.first
+        case "LAST": return items.last
+        default: return Numbers.make(nil, .signed(Int64(items.count)))
         }
     }
 
@@ -1516,7 +1573,7 @@ struct PredicateValidation {
                 guard goesOn(answer, found) else { return false }
             }
             return true
-        case .constant, .evaluatedObject, .variable, .anyKey, .placeholder:
+        case .constant, .evaluatedObject, .variable, .anyKey, .placeholder, .symbolic:
             return true
         case .aggregate(let members), .function(_, let members), .block(_, let members):
             for member in members { if !visit(member) { return false } }
@@ -1598,7 +1655,7 @@ enum Substitution {
 
     static func expression(_ node: ExpressionNode, _ variables: id?, shadowed: Set<String>) -> ExpressionNode {
         switch node {
-        case .keyPath, .constant, .evaluatedObject, .anyKey, .placeholder: return node
+        case .keyPath, .constant, .evaluatedObject, .anyKey, .placeholder, .symbolic: return node
         case .setOperation(let type, let left, let right):
             return .setOperation(type, expression(left, variables, shadowed: shadowed), expression(right, variables, shadowed: shadowed))
         case .block(let reference, let arguments):
