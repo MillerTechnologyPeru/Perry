@@ -31,11 +31,15 @@ final class DataStorage {
         return (count + 16 + 16383) & ~16383
     }
 
+    /// The room past the length is zeroed, as CoreFoundation's buffers come
+    /// to be in practice: programs pass a data's bytes on as a C string
+    /// without a terminating NUL (Things' Syncrony, for its database path
+    /// from CFStringCreateExternalRepresentation) and rely on it.
     init(copying source: UnsafeRawPointer?, count: Int) {
         self.count = count
         capacity = count > 0 ? DataStorage.room(for: count) : 0
         freeWhenDone = true
-        bytes = count > 0 ? malloc(capacity) : nil
+        bytes = count > 0 ? calloc(1, capacity) : nil
         if let bytes, let source { memcpy(bytes, source, count) }
     }
 
@@ -46,7 +50,7 @@ final class DataStorage {
         count = 0
         self.capacity = DataStorage.room(for: capacity)
         freeWhenDone = true
-        bytes = malloc(self.capacity)
+        bytes = calloc(1, self.capacity)
     }
 
     init(adopting buffer: UnsafeMutableRawPointer?, count: Int, freeWhenDone: Bool) {
@@ -80,19 +84,20 @@ final class DataStorage {
         bytes.map { Data(bytes: $0, count: count) } ?? Data()
     }
 
-    /// Resizes, zero-filling new bytes. Moves borrowed bytes into a buffer
-    /// of its own first.
+    /// Resizes, zero-filling new bytes and the room past them. Moves
+    /// borrowed bytes into a buffer of its own first.
     func setCount(_ newCount: Int) {
         if newCount > capacity || !freeWhenDone {
             let newCapacity = max(DataStorage.room(for: newCount), freeWhenDone ? capacity * 2 : 0)
-            let grown = malloc(newCapacity)!
+            let grown = calloc(1, newCapacity)!
             if let bytes { memcpy(grown, bytes, min(count, newCount)) }
             if freeWhenDone { free(bytes) }
             bytes = grown
             capacity = newCapacity
         }
-        if newCount > count, let bytes {
-            memset(bytes + count, 0, newCount - count)
+        if newCount != count, let bytes {
+            let start = min(count, newCount)
+            memset(bytes + start, 0, min(max(count, newCount), capacity) - start)
         }
         count = newCount
     }
