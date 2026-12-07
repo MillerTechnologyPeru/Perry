@@ -663,6 +663,10 @@ open class NSColorSpace: NSObject {
 
 @ObjCClass("NSFont")
 open class NSFont: NSObject {
+    /// Font smoothing is controlled by the host font renderer.
+    @ObjCClassMethod("_updateAntialiasingThreshold")
+    static func updateAntialiasingThreshold() {}
+
     var name = ".AppleSystemUIFont"
     var size: CGFloat = 13
     var bold = false
