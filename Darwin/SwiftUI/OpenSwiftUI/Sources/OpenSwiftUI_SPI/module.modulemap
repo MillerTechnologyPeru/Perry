@@ -38,16 +38,6 @@ module OpenSwiftUICSymbols {
     export *
 }
 
-module dyldPrivate {
-    umbrella "Shims/dyld"
-    export *
-}
-
-module kdebug_Private {
-    umbrella "Shims/kdebug"
-    export *
-}
-
 module GraphicsServices_Private {
     umbrella "Shims/GraphicsServices"
     export *
