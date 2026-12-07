@@ -725,6 +725,15 @@ public func protocol_conformsToProtocol(_ proto: ProtocolPointer?, _ other: Prot
     return Protocols.conforms(proto, to: other)
 }
 
+/// Whether the two are the same protocol: each adopts the other, as Apple's
+/// runtime compares them.
+@c(_protocol_isEqual)
+public func protocol_isEqual(_ proto: ProtocolPointer?, _ other: ProtocolPointer?) -> Bool {
+    if proto == other { return true }
+    guard let proto, let other else { return false }
+    return Protocols.conforms(proto, to: other) && Protocols.conforms(other, to: proto)
+}
+
 /// A new protocol to fill in and register; nil if the name is taken.
 @c(_objc_allocateProtocol)
 public func objc_allocateProtocol(_ name: UnsafePointer<CChar>?) -> ProtocolPointer? {
@@ -744,6 +753,15 @@ public func protocol_addMethodDescription(_ proto: ProtocolPointer?, _ name: Uns
     guard let proto, let name else { return }
     Protocols.addMethod(Selectors.register(name), types: types, to: proto,
                         isRequired: isRequired, isInstanceMethod: isInstanceMethod)
+}
+
+@c(_protocol_addProperty)
+public func protocol_addProperty(_ proto: ProtocolPointer?, _ name: UnsafePointer<CChar>?,
+                                 _ attributes: UnsafePointer<perry_property_attribute>?, _ count: UInt32,
+                                 _ isRequired: Bool, _ isInstanceProperty: Bool) {
+    guard let proto, let name else { return }
+    Protocols.addProperty(name, attributes: attributeString(attributes, count), to: proto,
+                          isRequired: isRequired, isInstanceProperty: isInstanceProperty)
 }
 
 @c(_objc_registerProtocol)
@@ -885,14 +903,20 @@ public func property_copyAttributeList(_ property: UnsafeRawPointer?, _ count: U
 
 /// Adds a property declaration; false when the class already has one by
 /// that name.
+/// A property's attribute string, as property_getAttributes gives it, from
+/// the attributes class_addProperty and protocol_addProperty take.
+private func attributeString(_ attributes: UnsafePointer<perry_property_attribute>?, _ count: UInt32) -> String {
+    (0..<Int(count)).compactMap { index -> String? in
+        guard let attribute = attributes?[index], let key = attribute.name else { return nil }
+        return String(cString: key) + (attribute.value.map { String(cString: $0) } ?? "")
+    }.joined(separator: ",")
+}
+
 @c(_class_addProperty)
 public func class_addProperty(_ cls: Class?, _ name: UnsafePointer<CChar>?, _ attributes: UnsafePointer<perry_property_attribute>?,
                               _ count: UInt32) -> Bool {
     guard let cls, let name, let info = Runtime.info(cls), Properties.find(info, name) == nil else { return false }
-    let text = (0..<Int(count)).compactMap { index -> String? in
-        guard let attribute = attributes?[index], let key = attribute.name else { return nil }
-        return String(cString: key) + (attribute.value.map { String(cString: $0) } ?? "")
-    }.joined(separator: ",")
+    let text = attributeString(attributes, count)
     // A property list of one entry: entsize and count, then name and attributes.
     let list = malloc(8 + Layout.pair)!
     list.storeBytes(of: UInt32(Layout.pair), as: UInt32.self)

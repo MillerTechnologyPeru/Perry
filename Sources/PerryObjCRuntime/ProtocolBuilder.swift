@@ -11,6 +11,8 @@ extension Protocols {
         var adopted: [UnsafeMutablePointer<perry_protocol>] = []
         /// Method descriptions by list: required/optional, instance/class.
         var methods: [[(name: SEL, types: UnsafePointer<CChar>)]] = [[], [], [], []]
+        /// Required instance properties: name and attribute string.
+        var properties: [(name: UnsafePointer<CChar>, attributes: UnsafePointer<CChar>)] = []
     }
 
     nonisolated(unsafe) private static var drafts: [UnsafeMutablePointer<perry_protocol>: Draft] = [:]
@@ -42,6 +44,20 @@ extension Protocols {
         Runtime.lock.withLock { drafts[proto]?.methods[index].append((name, types)) }
     }
 
+    /// protocol_addProperty: only before the protocol is registered. As in
+    /// Apple's runtime, only required instance properties are kept; a
+    /// protocol_t has nowhere for the rest.
+    public static func addProperty(_ name: UnsafePointer<CChar>, attributes: String, to proto: UnsafeMutablePointer<perry_protocol>,
+                                   isRequired: Bool, isInstanceProperty: Bool) {
+        guard isRequired, isInstanceProperty else { return }
+        let entry = (name: UnsafePointer(strdup(name)!), attributes: UnsafePointer(strdup(attributes)!))
+        Runtime.lock.withLock {
+            guard let draft = drafts[proto],
+                  !draft.properties.contains(where: { strcmp($0.name, name) == 0 }) else { return }
+            draft.properties.append(entry)
+        }
+    }
+
     /// objc_registerProtocol: builds the protocol's lists and makes it
     /// findable by name.
     public static func register(_ proto: UnsafeMutablePointer<perry_protocol>) {
@@ -52,6 +68,7 @@ extension Protocols {
             proto.pointee.class_methods = methodList(draft.methods[1])
             proto.pointee.optional_instance_methods = methodList(draft.methods[2])
             proto.pointee.optional_class_methods = methodList(draft.methods[3])
+            proto.pointee.instance_properties = propertyList(draft.properties)
             let key = CStringKey(pointer: name)
             if Runtime.protocolsByName[key] == nil { Runtime.protocolsByName[key] = proto }
         }
@@ -71,6 +88,20 @@ extension Protocols {
         memory.storeBytes(of: UInt(protocols.count), as: UInt.self)
         for (index, proto) in protocols.enumerated() {
             memory.storeBytes(of: UnsafeRawPointer(proto), toByteOffset: Layout.protocolEntry(index), as: UnsafeRawPointer.self)
+        }
+        return UnsafeRawPointer(memory)
+    }
+
+    /// A property_list_t: entry size and count, then {name, attributes}.
+    private static func propertyList(_ properties: [(name: UnsafePointer<CChar>, attributes: UnsafePointer<CChar>)]) -> UnsafeRawPointer? {
+        guard !properties.isEmpty else { return nil }
+        let memory = UnsafeMutableRawPointer.allocate(byteCount: 8 + Layout.pair * properties.count, alignment: 8)
+        memory.storeBytes(of: UInt32(Layout.pair), as: UInt32.self)
+        memory.storeBytes(of: UInt32(properties.count), toByteOffset: 4, as: UInt32.self)
+        for (index, property) in properties.enumerated() {
+            let entry = 8 + Layout.pair * index
+            memory.storeBytes(of: property.name, toByteOffset: entry, as: UnsafePointer<CChar>.self)
+            memory.storeBytes(of: property.attributes, toByteOffset: entry + Layout.word, as: UnsafePointer<CChar>.self)
         }
         return UnsafeRawPointer(memory)
     }
