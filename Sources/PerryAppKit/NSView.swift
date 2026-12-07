@@ -1073,6 +1073,10 @@ open class NSView: NSResponder {
     func convert(_ rect: CGRect, from view: NSView?) -> CGRect { convert(rect) { self.convert($0, from: view) } }
     @ObjCMethod("convertRect:toView:")
     func convert(_ rect: CGRect, to view: NSView?) -> CGRect { convert(rect) { self.convert($0, to: view) } }
+
+    @ObjCMethod("convertRectFromBase:")
+    func convertRectFromBase(_ rect: CGRect) -> CGRect { convert(rect, from: nil) }
+
     /// Sizes scale between views whose bounds are scaled.
     @ObjCMethod("convertSize:fromView:")
     func convert(_ size: CGSize, from view: NSView?) -> CGSize { convert(CGRect(origin: .zero, size: size), from: view).size }
