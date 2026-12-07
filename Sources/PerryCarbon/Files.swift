@@ -901,6 +901,25 @@ private func disc(volume: Int16, index: Int) throws(MacError) -> Disc? {
     return Disc(index: number, name: String(cString: name), mount: String(cString: mount))
 }
 
+/// Writes the selected volume's pending file data and metadata to disk.
+@c(_FlushVol)
+public func FlushVol(_ volumeName: UnsafePointer<UInt8>?, _ volume: Int16) -> Int16 {
+    let mounted: Disc?
+    do { mounted = try disc(volume: volume, index: 0) }
+    catch { return error.osErr }
+    if let volumeName {
+        let expected = mounted?.name ?? fileSystem.volume.name
+        if name(volumeName).bytes != PascalString(bytes: expected.utf8).bytes { return MacError.noSuchVolume.osErr }
+    }
+    let path = mounted?.mount ?? fileSystem.volume.spacePath
+    let fd = open(path, O_RDONLY | O_CLOEXEC)
+    guard fd >= 0 else { return -36 } // ioErr
+    defer { _ = close(fd) }
+    typealias SyncVolume = @convention(c) (Int32) -> Int32
+    guard let function = dlsym(nil, "syncfs") else { return -4 } // unimpErr
+    return unsafeBitCast(function, to: SyncVolume.self)(fd) == 0 ? 0 : -36
+}
+
 /// OSErr PBHGetVInfoSync(HParmBlkPtr): a volume, by its number, its name or
 /// its index (from 1): the first, and the discs mounted after it. Its sizes
 /// are at most 2 GB, in blocks large enough for their counts to fit 16 bits,
