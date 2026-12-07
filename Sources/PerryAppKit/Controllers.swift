@@ -56,6 +56,8 @@ open class NSObjectController: NSController {
 
     @ObjCMethod("content") func controllerContent() -> NSObject? { content }
     @ObjCMethod("setContent:") func setContent(_ value: NSObject?) { content = value }
+    @ObjCMethod("setContentObject:")
+    func setContentObject(_ value: NSObject?) { Send.void(objcObject, "setContent:", value?.objcObject) }
     @ObjCMethod("selection") func selection() -> NSObject? { content }
     @ObjCMethod("selectedObjects") func selectedObjects() -> NSObject { NSMutableArray.of(content.map { [$0] } ?? []) }
     @ObjCMethod("objectClass") func objectClass() -> ObjCClass? { Classes.named(objectClassName) }
@@ -129,6 +131,9 @@ open class NSArrayController: NSObjectController {
         content = value
         rearrangeObjects()
     }
+
+    @ObjCMethod("setContentArray:")
+    func setContentArray(_ value: NSObject?) { Send.void(objcObject, "setContent:", value?.objcObject) }
 
     /// The content, filtered and sorted.
     @ObjCMethod("rearrangeObjects")
@@ -284,6 +289,14 @@ open class NSTreeController: NSArrayController {
     @ObjCMethod("setCountKeyPath:") func setCountKeyPath(_ value: String?) { countKeyPath = value }
     @ObjCMethod("leafKeyPath") func treeLeafKeyPath() -> String? { leafKeyPath }
     @ObjCMethod("setLeafKeyPath:") func setLeafKeyPath(_ value: String?) { leafKeyPath = value }
+
+    override var contentArray: [NSObject] {
+        guard let content, content.as(NSArray.self) == nil, let childrenKeyPath,
+              let children = content.sendValue(forKeyPath: childrenKeyPath)?.as(NSArray.self) else {
+            return super.contentArray
+        }
+        return children.elements
+    }
 
     /// Each selected index as a one-index path.
     @ObjCMethod("selectionIndexPaths")
