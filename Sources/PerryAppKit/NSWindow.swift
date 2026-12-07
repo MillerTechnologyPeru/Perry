@@ -1104,10 +1104,12 @@ open class NSWindow: NSResponder {
         sdlWindow = window
         sdlID = UInt32(window.id)
         DesktopMenus.windowMade(self)
-        StatusItems.windowShowing(self)
         // Once the renderer's made: making it can make the X window again,
-        // which would be made without a border, and wait for a map.
+        // which would be made without a border, and wait for a map. It can
+        // make the Wayland surface again too, and a status item's window is
+        // placed by its surface.
         defer {
+            StatusItems.windowShowing(self)
             bordersWhileShown = borderLater
             if borderLater && !hidden { Self.removeBorder(window) }
             if !hidden { enterDisplayMode() }
@@ -1181,6 +1183,7 @@ open class NSWindow: NSResponder {
     private func destroySDLWindowOnMain() {
         // The renderer goes before its window; SDL makes its context
         // current to destroy it.
+        if let renderer { QuartzCore.rendererGone?(UnsafeMutableRawPointer(renderer.unsafePointer)) }
         GLCurrent.preserving { renderer = nil }
         DesktopMenus.windowGoing(self)
         StatusItems.windowGoing(self)
@@ -1240,6 +1243,7 @@ open class NSWindow: NSResponder {
             App.shared?.activate(true)
         } else if Windows.key === self {
             Send.void(objcObject, "resignKeyWindow")
+            NSPopover.windowLostFocus(self)
             if Windows.all.allSatisfy({ Windows.key !== $0 }) { App.shared?.activate(false) }
         }
     }
