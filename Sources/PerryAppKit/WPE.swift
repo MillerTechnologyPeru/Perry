@@ -34,6 +34,7 @@ final class WPE: @unchecked Sendable {
     // WPE WebKit's API, and its JavaScriptCore's values.
     let webViewBackendNew: @convention(c) (Pointer, Pointer?, Pointer?) -> Pointer?
     let webViewNew: @convention(c) (Pointer) -> Pointer?
+    let webViewLoadBytes: @convention(c) (Pointer, Pointer, UnsafePointer<CChar>?, UnsafePointer<CChar>?, UnsafePointer<CChar>?) -> Void
     let webViewLoadHTML: @convention(c) (Pointer, UnsafePointer<CChar>, UnsafePointer<CChar>?) -> Void
     let webViewLoadURI: @convention(c) (Pointer, UnsafePointer<CChar>) -> Void
     let webViewGetTitle: @convention(c) (Pointer) -> UnsafePointer<CChar>?
@@ -169,6 +170,8 @@ final class WPE: @unchecked Sendable {
         shmBufferEndAccess = bind(wayland, "wl_shm_buffer_end_access", (@convention(c) (Pointer) -> Void).self)
         webViewBackendNew = bind(webkit, "webkit_web_view_backend_new", (@convention(c) (Pointer, Pointer?, Pointer?) -> Pointer?).self)
         webViewNew = bind(webkit, "webkit_web_view_new", (@convention(c) (Pointer) -> Pointer?).self)
+        webViewLoadBytes = bind(webkit, "webkit_web_view_load_bytes",
+                                (@convention(c) (Pointer, Pointer, UnsafePointer<CChar>?, UnsafePointer<CChar>?, UnsafePointer<CChar>?) -> Void).self)
         webViewLoadHTML = bind(webkit, "webkit_web_view_load_html",
                                (@convention(c) (Pointer, UnsafePointer<CChar>, UnsafePointer<CChar>?) -> Void).self)
         webViewLoadURI = bind(webkit, "webkit_web_view_load_uri", (@convention(c) (Pointer, UnsafePointer<CChar>) -> Void).self)
@@ -636,6 +639,14 @@ final class WebPage {
         extensionMessage = nil
         decideNavigationLater = nil
         schemeRequest = nil
+    }
+
+    @discardableResult
+    func loadBytes(_ data: UnsafeRawBufferPointer, mimeType: String, encoding: String, baseURI: String) -> Bool {
+        guard let bytes = wpe.bytesNew(data.baseAddress, data.count) else { return false }
+        defer { wpe.bytesUnref(bytes) }
+        wpe.webViewLoadBytes(view, bytes, mimeType, encoding, baseURI)
+        return true
     }
 
     func loadHTML(_ html: String, baseURI: String?) {
