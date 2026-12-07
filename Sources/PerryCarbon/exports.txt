@@ -451,6 +451,7 @@ _MPDeleteQueue
 _MPExit
 _MPFree
 _MPNotifyQueue
+_MPProcessors
 _MPSetEvent
 _MPSetQueueReserve
 _MPSetTaskWeight
