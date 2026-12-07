@@ -40,6 +40,8 @@ extension NSObject {
     func sendReadFromURL(_ url: NSObject?, _ type: String?, _ error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Bool
     @ObjCMethod("writeToURL:ofType:error:")
     func sendWriteToURL(_ url: NSObject?, _ type: String?, _ error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Bool
+    @ObjCMethod("groupingLevel") func sendUndoGroupingLevel() -> Int
+    @ObjCMethod("updateChangeCount:") func sendChangeCount(_ change: Int)
     @ObjCMethod("init") func sendInit() -> NSObject?
     @ObjCMethod("initWithType:error:")
     func sendInitWithType(_ type: String?, _ error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> NSObject?
@@ -167,21 +169,52 @@ open class NSDocument: NSObject {
     @ObjCMethod("hasUnautosavedChanges") func hasUnautosavedChanges() -> Bool { changeCount != 0 }
     @ObjCMethod("isDocumentEdited") func isDocumentEdited() -> Bool { changeCount != 0 }
     @ObjCMethod("updateChangeCount:") func updateChangeCount(_ change: Int) {
-        // NSChangeDone 0, NSChangeUndone 1, NSChangeCleared 2.
+        // NSChangeDone 0, NSChangeUndone 1, NSChangeCleared 2, NSChangeRedone 5.
         switch change {
-        case 0: changeCount += 1
+        case 0, 5: changeCount += 1
         case 1: changeCount = max(changeCount - 1, 0)
         case 2: changeCount = 0
         default: break
         }
     }
     @ObjCMethod("undoManager") func documentUndoManager() -> NSObject? {
-        if undoManager == nil {
-            undoManager = Send.object(Send.object(ObjCRuntime.classObject("NSUndoManager"), "alloc"), "init").map(NSObject.init)
+        if undoManager == nil,
+           let object = Send.object(Send.object(ObjCRuntime.classObject("NSUndoManager"), "alloc"), "init") {
+            setUndoManager(NSObject(objcObject: object, ownership: .adopt))
         }
         return undoManager
     }
-    @ObjCMethod("setUndoManager:") func setUndoManager(_ manager: NSObject?) { undoManager = manager }
+
+    private static let undoNotifications = [
+        ("NSUndoManagerWillCloseUndoGroupNotification", "_perryDocumentWillCloseUndoGroup:"),
+        ("NSUndoManagerDidUndoChangeNotification", "_perryDocumentDidUndo:"),
+        ("NSUndoManagerDidRedoChangeNotification", "_perryDocumentDidRedo:")
+    ]
+
+    @ObjCMethod("setUndoManager:") func setUndoManager(_ manager: NSObject?) {
+        guard undoManager?.objcObject != manager?.objcObject else { return }
+        let center = NSNotificationCenter.defaultCenter()
+        for (name, selector) in Self.undoNotifications {
+            if let undoManager { center.removeObserver(self, name: name, object: undoManager) }
+            if let manager { center.addObserver(self, selector: ObjCSelector(selector), name: name, object: manager) }
+        }
+        undoManager = manager
+    }
+
+    // Older document subclasses inspect the open group in updateChangeCount:.
+    @ObjCMethod("_perryDocumentWillCloseUndoGroup:")
+    func willCloseUndoGroup(_ notification: NSNotification) {
+        guard let manager = undoManager, manager.sendUndoGroupingLevel() == 1,
+              !Send.bool(manager.objcObject, "isUndoing"), !Send.bool(manager.objcObject, "isRedoing") else { return }
+        sendChangeCount(0)
+    }
+
+    @ObjCMethod("_perryDocumentDidUndo:")
+    func didUndo(_ notification: NSNotification) { sendChangeCount(1) }
+
+    @ObjCMethod("_perryDocumentDidRedo:")
+    func didRedo(_ notification: NSNotification) { sendChangeCount(5) }
+
     @ObjCMethod("hasUndoManager") func hasUndoManager() -> Bool { true }
     @ObjCMethod("setHasUndoManager:") func setHasUndoManager(_ value: Bool) {}
     @ObjCMethod("printInfo")
@@ -382,8 +415,7 @@ open class NSDocument: NSObject {
             Send.void(objcObject, "setFileURL:", url?.objcObject)
             Send.void(objcObject, "setFileType:", type?.objCArgument())
             // NSChangeCleared, sent so a subclass's runs.
-            typealias Change = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, Int) -> Void
-            unsafeBitCast(ObjCRuntime.msgSend, to: Change.self)(objcObject, ObjCRuntime.selector("updateChangeCount:"), 2)
+            sendChangeCount(2)
         }
         return true
     }
@@ -562,6 +594,7 @@ open class NSDocument: NSObject {
             controller.window.map { Send.void($0.objcObject, "close") }
         }
         controllers = []
+        setUndoManager(nil)
         NSDocumentController.shared().remove(self)
     }
 }

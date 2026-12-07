@@ -18,6 +18,10 @@ public func NSAccessibilityPostNotification(_ element: UnsafeMutableRawPointer?,
 public func NSAccessibilityPostNotificationWithUserInfo(_ element: UnsafeMutableRawPointer?, _ notification: UnsafeMutableRawPointer?,
                                                         _ userInfo: UnsafeMutableRawPointer?) {}
 
+/// AppKit does not assign accessibility element IDs.
+@c(_NSAccessibilityUnregisterUniqueIdForUIElement)
+public func NSAccessibilityUnregisterUniqueIdForUIElement(_ element: UnsafeMutableRawPointer?) {}
+
 /// The element itself: no element is ignored.
 @c(_NSAccessibilityUnignoredAncestor)
 public func NSAccessibilityUnignoredAncestor(_ element: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? { element }

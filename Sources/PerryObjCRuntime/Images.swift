@@ -16,6 +16,9 @@ struct MachOImage {
     private static let sectionAddress = 32
     private static let sectionBytes = Layout.is64 ? 40 : 36
 
+    /// The Mach-O header's file type, MH_EXECUTE.
+    var isExecutable: Bool { header.load(fromByteOffset: 12, as: UInt32.self) == 0x2 }
+
     /// A section's bytes, in the segment named exactly.
     func section(segment: String, name: String) -> UnsafeMutableRawBufferPointer? {
         let count = Int(header.load(fromByteOffset: 16, as: UInt32.self))
@@ -141,14 +144,17 @@ extension Runtime {
         var loadClasses: [ClassInfo] = []
         var loadCategories: [UnsafeMutablePointer<perry_category>] = []
 
-        // An image built for the garbage collector (its image info's flags
-        // say it supports or requires it) relies on it: objects are then
-        // kept (RetainCounts.keepsObjects).
+        // The executable can opt in to GC. A framework's optional GC
+        // support alone leaves the app's reference counting in use.
         if let info = image.section(segment: "__DATA", name: "__objc_imageinfo") ?? image.section(segment: "__OBJC", name: "__image_info"),
-           info.count >= 8, info.load(fromByteOffset: 4, as: UInt32.self) & 0x6 != 0 {
-            RetainCounts.keepsObjects = true
-            // One that requires it (Xcode 4) ran only with it on.
-            if info.load(fromByteOffset: 4, as: UInt32.self) & 0x4 != 0 { GarbageCollector.required = true }
+           info.count >= 8 {
+            let flags = info.load(fromByteOffset: 4, as: UInt32.self)
+            if flags & 0x4 != 0 {
+                GarbageCollector.required = true
+                RetainCounts.keepsObjects = true
+            } else if image.isExecutable && flags & 0x2 != 0 {
+                RetainCounts.keepsObjects = true
+            }
         }
 
         lock.withLock {

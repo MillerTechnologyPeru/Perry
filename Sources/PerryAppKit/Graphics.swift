@@ -489,6 +489,11 @@ open class NSColor: NSObject {
     @ObjCMethod("saturationComponent") func saturationComponent() -> CGFloat { HSB.hsb(red, green, blue).1 }
     @ObjCMethod("brightnessComponent") func brightnessComponent() -> CGFloat { HSB.hsb(red, green, blue).2 }
     @ObjCMethod("numberOfComponents") func numberOfComponents() -> Int { 4 }
+    @ObjCMethod("getComponents:")
+    func getComponents(_ components: UnsafeMutablePointer<CGFloat>?) {
+        guard let components else { return }
+        get(red: components, green: components + 1, blue: components + 2, alpha: components + 3)
+    }
     @ObjCMethod("getRed:green:blue:alpha:")
     func get(red: UnsafeMutablePointer<CGFloat>?, green: UnsafeMutablePointer<CGFloat>?, blue: UnsafeMutablePointer<CGFloat>?,
              alpha: UnsafeMutablePointer<CGFloat>?) {
@@ -769,6 +774,11 @@ open class NSFont: NSObject {
     @ObjCClassMethod("smallSystemFontSize") static func smallSystemFontSize() -> CGFloat { 11 }
     @ObjCClassMethod("labelFontSize") static func labelFontSize() -> CGFloat { 10 }
     @ObjCClassMethod("systemFontSizeForControlSize:") static func systemFontSize(forControlSize size: UInt) -> CGFloat { [13, 11, 9, 13][Int(min(size, 3))] }
+
+    @ObjCMethod("coveredCharacterSet")
+    func coveredCharacterSet() -> NSObject? {
+        CTFontCopyCharacterSet(objcObject).map { NSObject(objcObject: $0, ownership: .adopt) }
+    }
 
     @ObjCMethod("set")
     func setInCurrentContext() {

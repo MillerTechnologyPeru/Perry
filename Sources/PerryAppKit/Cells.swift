@@ -1478,6 +1478,15 @@ open class NSPopUpButtonCell: NSButtonCell {
         if altersStateOfSelectedItem { selectedItem?.state = 1 }
         changed()
     }
+    /// Archived pop-up items send this action to their cell.
+    @ObjCMethod("_popUpItemAction:")
+    func popUpItemAction(_ item: NSMenuItem?) {
+        guard let item, let index = items.firstIndex(where: { $0 === item }) else { return }
+        if !pullsDown, selectedIndex != index { selectItem(at: index) }
+        guard let button = controlView?.as(NSPopUpButton.self) else { return }
+        _ = button.sendAction(button.action, to: button.target.map(NSObject.init))
+    }
+
     @ObjCMethod("selectItem:") func selectItem(_ item: NSMenuItem?) { selectItem(at: items.firstIndex { $0 === item } ?? -1) }
     @ObjCMethod("numberOfItems") func numberOfItems() -> Int { items.count }
     @ObjCMethod("itemArray") func itemArray() -> NSObject { NSMutableArray.of(items) }

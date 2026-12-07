@@ -634,6 +634,10 @@ class NSNotification: NSObject {
 @ObjCWrapper("NSNotificationCenter")
 class NSNotificationCenter: NSObject {
     @ObjCClassMethod("defaultCenter") static func defaultCenter() -> NSNotificationCenter
+    @ObjCMethod("addObserver:selector:name:object:")
+    func addObserver(_ observer: NSObject, selector: ObjCSelector, name: String, object: NSObject)
+    @ObjCMethod("removeObserver:name:object:")
+    func removeObserver(_ observer: NSObject, name: String, object: NSObject)
     @ObjCMethod("postNotification:") func post(_ notification: NSNotification)
     @ObjCMethod("postNotificationName:object:") func post(name: String, object: NSObject?)
     @ObjCMethod("postNotificationName:object:userInfo:") func post(name: String, object: NSObject?, userInfo: NSObject?)
