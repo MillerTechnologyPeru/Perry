@@ -86,6 +86,14 @@ enum FileDialogs {
     }
 }
 
+extension NSObject {
+    @ObjCMethod("panel:userEnteredFilename:confirmed:")
+    fileprivate func enteredFilename(in panel: NSSavePanel, name: String, confirmed: Bool) -> String?
+
+    @ObjCMethod("panel:isValidFilename:")
+    fileprivate func acceptsFilename(in panel: NSSavePanel, path: String) -> Bool
+}
+
 @ObjCClass("NSSavePanel")
 open class NSSavePanel: NSPanel {
     var directoryPath: String?
@@ -153,6 +161,12 @@ open class NSSavePanel: NSPanel {
         return path + "." + required
     }
 
+    private func splitPath(_ path: String) -> (directory: String, name: String) {
+        guard let slash = path.lastIndex(of: "/") else { return (".", path) }
+        let directory = slash == path.startIndex ? "/" : String(path[..<slash])
+        return (directory, String(path[path.index(after: slash)...]))
+    }
+
     /// Asks the chooser, then answers `done` with NSModalResponseOK (1) or
     /// NSModalResponseCancel (0).
     func present(over window: NSWindow?, done: @escaping (Int) -> Void) {
@@ -161,12 +175,27 @@ open class NSSavePanel: NSPanel {
                 done(0)
                 return
             }
-            chosen = dialogKind == .save ? [savePath(paths[0])] : paths.map(package(of:))
-            if let first = chosen.first {
-                let parts = first.split(separator: "/", omittingEmptySubsequences: false)
-                directoryPath = parts.dropLast().joined(separator: "/")
-                if dialogKind == .save { nameFieldStringValue = String(parts.last ?? "") }
+            let delegate = windowDelegate()
+            let first = splitPath(paths[0])
+            let selection: [String]
+            if dialogKind == .save {
+                let name = delegate.flatMap {
+                    $0.responds(to: "panel:userEnteredFilename:confirmed:")
+                        ? $0.enteredFilename(in: self, name: first.name, confirmed: true) : nil
+                } ?? first.name
+                let separator = first.directory.hasSuffix("/") ? "" : "/"
+                selection = [savePath(first.directory + separator + name)]
+                nameFieldStringValue = splitPath(selection[0]).name
+            } else {
+                selection = paths.map(package(of:))
             }
+            directoryPath = splitPath(selection[0]).directory
+            if let delegate, delegate.responds(to: "panel:isValidFilename:"),
+               !selection.allSatisfy({ delegate.acceptsFilename(in: self, path: $0) }) {
+                present(over: window, done: done)
+                return
+            }
+            chosen = selection
             done(1)
         }
     }
