@@ -92,15 +92,15 @@ public final class NSAffineTransform: NSObject {
     }
 
     @ObjCMethod("init")
-    func initialize() -> UnsafeMutableRawPointer? {
+    func initialize() -> Self {
         matrix = AffineTransforms.identity
-        return objcObject
+        return self
     }
 
     @ObjCMethod("initWithTransform:")
-    func initialize(transform: ObjCObject?) -> UnsafeMutableRawPointer? {
+    func initialize(transform: ObjCObject?) -> Self {
         matrix = AffineTransforms.matrix(transform?.id)
-        return objcObject
+        return self
     }
 
     @ObjCMethod("copyWithZone:")
