@@ -8,7 +8,7 @@ import GraphiteCore
 // MARK: - The port
 
 /// The current port as Graphite2D's; nil if it has no pixels of 16 or 32 bits.
-private func drawingPort() -> Graphite2D.Port? {
+func drawingPort() -> Graphite2D.Port? {
     guard let port = carbon_current_port(), let pixmap = port.pointee.pixmap?.pointee, let base = pixmap.pointee.baseAddr,
           let format = PixelFormat(depth: Int(pixmap.pointee.pixelSize)), !format.isIndexed else { return nil }
     let bounds = GraphiteCore.Rect(pixmap.pointee.bounds)
@@ -58,7 +58,7 @@ extension GraphiteCore.Rect {
     }
 }
 
-private extension Graphite2D.RGBColor {
+extension Graphite2D.RGBColor {
     init(_ color: CPerryCarbon.RGBColor) {
         self.init(red: color.red, green: color.green, blue: color.blue)
     }
