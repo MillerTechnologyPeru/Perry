@@ -399,6 +399,26 @@ public func CMCopyProfile(_ target: UnsafeMutablePointer<Ref?>?, _ location: Uns
     return 0
 }
 
+@c(_CMGetProfileHeader)
+public func CMGetProfileHeader(_ profile: Ref?, _ header: UnsafeMutableRawPointer?) -> Int32 {
+    guard let header, let state = ColorSpaces.state(profile),
+          let bytes = ICCProfiles.profile(for: state), bytes.count >= 128 else { return -50 }
+    bytes.withUnsafeBytes { data in
+        guard let source = data.baseAddress else { return }
+        header.copyMemory(from: source, byteCount: 128)
+        // ICC files are big-endian. The ColorSync C structure exposes native integers.
+        for offset in Array(stride(from: 0, to: 24, by: 4)) + Array(stride(from: 36, to: 84, by: 4)) {
+            let value = UInt32(bigEndian: source.loadUnaligned(fromByteOffset: offset, as: UInt32.self))
+            header.storeBytes(of: value, toByteOffset: offset, as: UInt32.self)
+        }
+        for offset in stride(from: 24, to: 36, by: 2) {
+            let value = UInt16(bigEndian: source.loadUnaligned(fromByteOffset: offset, as: UInt16.self))
+            header.storeBytes(of: value, toByteOffset: offset, as: UInt16.self)
+        }
+    }
+    return 0
+}
+
 @c(_CMCloseProfile)
 public func CMCloseProfile(_ profile: Ref?) -> Int32 {
     guard let profile else { return -50 }

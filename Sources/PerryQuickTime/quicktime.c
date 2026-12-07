@@ -10,6 +10,7 @@
 #include <arpa/inet.h>
 #include <dlfcn.h>
 #include <limits.h>
+#include <math.h>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -48,6 +49,19 @@ typedef struct {
     OSType pixelFormat;
     void *pmTable, *pmExt;
 } PixMap;
+typedef struct {
+    int32_t size;
+    OSType codec;
+    int32_t reserved1;
+    int16_t reserved2, dataRefIndex, version, revision;
+    uint32_t vendor, temporalQuality, spatialQuality;
+    int16_t width, height;
+    int32_t hRes, vRes, dataSize;
+    int16_t frameCount;
+    uint8_t name[32];
+    int16_t depth, clutID;
+} ImageDescription;
+typedef struct { int32_t m[3][3]; } MatrixRecord;
 typedef struct {
     int64_t value;     // a CompTimeValue
     int32_t scale;
@@ -285,6 +299,7 @@ typedef struct qt_movie {
     bool playing, done, active, looping;
     float volume;
     int64_t duration;      // nanoseconds
+    TimeValue poster_time;
     void *frame;           // the last sample, drawn each task
     bool fresh;
 } qt_movie;
@@ -453,6 +468,16 @@ void qt_GoToEndOfMovie(qt_movie *movie) {
 TimeValue qt_GetMovieDuration(qt_movie *movie) QT_SYMBOL(GetMovieDuration);
 TimeValue qt_GetMovieDuration(qt_movie *movie) {
     return (movie = movie_from(movie)) ? (TimeValue)(movie->duration * TIME_SCALE / 1000000000) : 0;
+}
+
+TimeValue qt_GetMoviePosterTime(qt_movie *movie) QT_SYMBOL(GetMoviePosterTime);
+TimeValue qt_GetMoviePosterTime(qt_movie *movie) {
+    return (movie = movie_from(movie)) ? movie->poster_time : 0;
+}
+
+void qt_SetMoviePosterTime(qt_movie *movie, TimeValue time) QT_SYMBOL(SetMoviePosterTime);
+void qt_SetMoviePosterTime(qt_movie *movie, TimeValue time) {
+    if ((movie = movie_from(movie))) movie->poster_time = time;
 }
 
 TimeValue qt_GetMovieTimeScale(qt_movie *movie) QT_SYMBOL(GetMovieTimeScale);
@@ -631,7 +656,8 @@ typedef struct GraphicsInstance {
     void *image;
     void *port;
     Rect destination;
-    bool has_destination;
+    MatrixRecord matrix;
+    bool has_destination, has_matrix;
     struct GraphicsInstance *next;
 } GraphicsInstance;
 
@@ -914,8 +940,49 @@ OSStatus qt_GraphicsImportGetNaturalBounds(GraphicsInstance *importer, Rect *bou
 OSStatus qt_GraphicsImportSetBoundsRect(GraphicsInstance *importer, const Rect *bounds) QT_SYMBOL(GraphicsImportSetBoundsRect);
 OSStatus qt_GraphicsImportSetBoundsRect(GraphicsInstance *importer, const Rect *bounds) {
     if (!importer) return paramErr;
+    importer->has_matrix = false;
     importer->has_destination = bounds != NULL;
     if (bounds) importer->destination = *bounds;
+    return noErr;
+}
+
+OSStatus qt_GraphicsImportSetMatrix(GraphicsInstance *importer, const MatrixRecord *matrix)
+    QT_SYMBOL(GraphicsImportSetMatrix);
+OSStatus qt_GraphicsImportSetMatrix(GraphicsInstance *importer, const MatrixRecord *matrix) {
+    if (!importer || !matrix) return paramErr;
+    if (matrix->m[0][2] || matrix->m[1][2] || matrix->m[2][2] != (1 << 30)) return unimpErr;
+    importer->matrix = *matrix;
+    importer->has_matrix = true;
+    importer->has_destination = false;
+    return noErr;
+}
+
+OSStatus qt_GraphicsImportGetBoundsRect(GraphicsInstance *importer, Rect *bounds)
+    QT_SYMBOL(GraphicsImportGetBoundsRect);
+OSStatus qt_GraphicsImportGetBoundsRect(GraphicsInstance *importer, Rect *bounds) {
+    if (!importer || !bounds) return paramErr;
+    if (importer->has_destination) {
+        *bounds = importer->destination;
+        return noErr;
+    }
+    Rect natural;
+    OSStatus result = qt_GraphicsImportGetNaturalBounds(importer, &natural);
+    if (result != noErr) return result;
+    if (!importer->has_matrix) {
+        *bounds = natural;
+        return noErr;
+    }
+
+    const int32_t (*m)[3] = importer->matrix.m;
+    double tx = m[2][0] / 65536.0, ty = m[2][1] / 65536.0;
+    double ax = m[0][0] / 65536.0 * natural.right, bx = m[1][0] / 65536.0 * natural.bottom;
+    double ay = m[0][1] / 65536.0 * natural.right, by = m[1][1] / 65536.0 * natural.bottom;
+    double left = floor(tx + fmin(0, ax) + fmin(0, bx));
+    double right = ceil(tx + fmax(0, ax) + fmax(0, bx));
+    double top = floor(ty + fmin(0, ay) + fmin(0, by));
+    double bottom = ceil(ty + fmax(0, ay) + fmax(0, by));
+    if (left < INT16_MIN || top < INT16_MIN || right > INT16_MAX || bottom > INT16_MAX) return paramErr;
+    *bounds = (Rect){top, left, bottom, right};
     return noErr;
 }
 
@@ -1134,6 +1201,7 @@ typedef double QtCGFloat;
 typedef float QtCGFloat;
 #endif
 typedef struct { QtCGFloat x, y, width, height; } QtCGRect;
+typedef struct { QtCGFloat a, b, c, d, tx, ty; } QtCGAffineTransform;
 
 static PixMap *world_pixels(void *port) {
     PixMap **(*pixels)(void *) = (PixMap **(*)(void *))carbon("_GetGWorldPixMap");
@@ -1180,8 +1248,211 @@ OSStatus qt_GraphicsImportDraw(GraphicsInstance *importer) {
     if (!bitmap) return paramErr;
     QtCGRect rect = {target.left - bounds.left, bounds.bottom - target.bottom,
                      target.right - target.left, target.bottom - target.top};
+    if (importer->has_matrix) {
+        void (*concat)(void *, QtCGAffineTransform) =
+            (void (*)(void *, QtCGAffineTransform))graphics("_CGContextConcatCTM");
+        if (!concat) {
+            release_context(bitmap);
+            return unimpErr;
+        }
+        const int32_t (*m)[3] = importer->matrix.m;
+        double a = m[0][0] / 65536.0, b = m[0][1] / 65536.0;
+        double c = m[1][0] / 65536.0, d = m[1][1] / 65536.0;
+        double tx = m[2][0] / 65536.0, ty = m[2][1] / 65536.0;
+        // QuickDraw coordinates increase downward, in both the source and destination.
+        concat(bitmap, (QtCGAffineTransform){a, -b, -c, d,
+                    tx + c * rect.height - bounds.left, bounds.bottom - ty - d * rect.height});
+        rect.x = rect.y = 0;
+    }
     draw(bitmap, rect, importer->image);
     release_context(bitmap);
+    return noErr;
+}
+
+// MARK: - Uncompressed image sequences
+
+enum { raw_codec = 0x72617720, invalid_sequence = -8998 };
+
+static const MatrixRecord identity_matrix = {{
+    {65536, 0, 0}, {0, 65536, 0}, {0, 0, 1 << 30},
+}};
+
+void qt_SetIdentityMatrix(MatrixRecord *matrix) QT_SYMBOL(SetIdentityMatrix);
+void qt_SetIdentityMatrix(MatrixRecord *matrix) {
+    if (matrix) *matrix = identity_matrix;
+}
+
+static int32_t matrix_fixed(double value) {
+    return (int32_t)fmax(INT32_MIN, fmin(INT32_MAX, round(value)));
+}
+
+/// Apply an affine operation in the destination coordinate space.
+static void transform_matrix(MatrixRecord *matrix, double a, double b, double c, double d,
+                             double tx, double ty) {
+    if (!matrix) return;
+    for (int row = 0; row < 3; row++) {
+        double x = matrix->m[row][0], y = matrix->m[row][1];
+        double w = matrix->m[row][2] / 16384.0; // 2.30 to 16.16
+        matrix->m[row][0] = matrix_fixed(x * a + y * c + w * tx);
+        matrix->m[row][1] = matrix_fixed(x * b + y * d + w * ty);
+    }
+}
+
+void qt_TranslateMatrix(MatrixRecord *matrix, int32_t x, int32_t y) QT_SYMBOL(TranslateMatrix);
+void qt_TranslateMatrix(MatrixRecord *matrix, int32_t x, int32_t y) {
+    transform_matrix(matrix, 1, 0, 0, 1, x / 65536.0, y / 65536.0);
+}
+
+void qt_ScaleMatrix(MatrixRecord *matrix, int32_t x, int32_t y, int32_t center_x, int32_t center_y)
+    QT_SYMBOL(ScaleMatrix);
+void qt_ScaleMatrix(MatrixRecord *matrix, int32_t x, int32_t y, int32_t center_x, int32_t center_y) {
+    double sx = x / 65536.0, sy = y / 65536.0;
+    transform_matrix(matrix, sx, 0, 0, sy, (1 - sx) * center_x / 65536.0, (1 - sy) * center_y / 65536.0);
+}
+
+void qt_RotateMatrix(MatrixRecord *matrix, int32_t angle, int32_t center_x, int32_t center_y)
+    QT_SYMBOL(RotateMatrix);
+void qt_RotateMatrix(MatrixRecord *matrix, int32_t angle, int32_t center_x, int32_t center_y) {
+    double radians = angle / 65536.0 * (3.14159265358979323846 / 180);
+    double sin_angle = sin(radians), cos_angle = cos(radians);
+    double x = center_x / 65536.0, y = center_y / 65536.0;
+    transform_matrix(matrix, cos_angle, sin_angle, -sin_angle, cos_angle,
+                     x * (1 - cos_angle) + y * sin_angle, y * (1 - cos_angle) - x * sin_angle);
+}
+
+OSErr qt_MakeImageDescriptionForPixMap(PixMap **pixels, ImageDescription ***result)
+    QT_SYMBOL(MakeImageDescriptionForPixMap);
+OSErr qt_MakeImageDescriptionForPixMap(PixMap **pixels, ImageDescription ***result) {
+    if (!result) return paramErr;
+    *result = NULL;
+    PixMap *map = pixels ? *pixels : NULL;
+    if (!map) return paramErr;
+    int width = map->bounds.right - map->bounds.left, height = map->bounds.bottom - map->bounds.top;
+    if (width <= 0 || height <= 0 || width > INT16_MAX || height > INT16_MAX) return paramErr;
+    if (map->pixelSize != 32 || (map->pixelFormat && map->pixelFormat != 32)) return noCodecErr;
+    ImageDescription **(*new_handle)(size_t) = lookup_symbol ?
+        (ImageDescription **(*)(size_t))lookup_symbol(CORE_SERVICES, "_NewHandle") : NULL;
+    ImageDescription **handle = new_handle ? new_handle(sizeof(ImageDescription)) : NULL;
+    if (!handle) return memFullErr;
+    **handle = (ImageDescription){
+        .size = sizeof(ImageDescription), .codec = raw_codec,
+        .width = width, .height = height, .hRes = map->hRes, .vRes = map->vRes,
+        .dataSize = (map->rowBytes & 0x3fff) * height, .frameCount = 1,
+        .name = {3, 'R', 'a', 'w'}, .depth = 32, .clutID = -1,
+    };
+    *result = handle;
+    return noErr;
+}
+
+typedef struct ImageSequence {
+    struct ImageSequence *next;
+    uint32_t id;
+    void *port;
+    Rect source;
+    int source_width, source_height;
+    // Inverse affine transform, from destination to source pixel coordinates.
+    double a, b, c, d, tx, ty;
+} ImageSequence;
+
+static ImageSequence *sequences;
+static uint32_t next_sequence;
+static pthread_mutex_t sequences_lock = PTHREAD_MUTEX_INITIALIZER;
+
+OSErr qt_DecompressSequenceBeginS(uint32_t *id, ImageDescription **description, const void *data,
+                                 long size, void *port, void *device, const Rect *source,
+                                 const MatrixRecord *matrix, int16_t mode, void *mask, uint16_t flags,
+                                 uint32_t accuracy, void *codec) QT_SYMBOL(DecompressSequenceBeginS);
+OSErr qt_DecompressSequenceBeginS(uint32_t *id, ImageDescription **description, const void *data,
+                                 long size, void *port, void *device, const Rect *source,
+                                 const MatrixRecord *matrix, int16_t mode, void *mask, uint16_t flags,
+                                 uint32_t accuracy, void *codec) {
+    (void)data; (void)size; (void)device; (void)flags; (void)accuracy; (void)codec;
+    if (!id) return paramErr;
+    *id = 0;
+    const ImageDescription *desc = description ? *description : NULL;
+    if (!desc || desc->size < sizeof(*desc) || !port || desc->width <= 0 || desc->height <= 0)
+        return paramErr;
+    if (desc->codec != raw_codec || desc->depth != 32 || mask || (mode != 0 && mode != 64)) return noCodecErr;
+    matrix = matrix ? matrix : &identity_matrix;
+    if (matrix->m[0][2] || matrix->m[1][2] || matrix->m[2][2] != (1 << 30)) return noCodecErr;
+    double a = matrix->m[0][0] / 65536.0, b = matrix->m[0][1] / 65536.0;
+    double c = matrix->m[1][0] / 65536.0, d = matrix->m[1][1] / 65536.0;
+    double tx = matrix->m[2][0] / 65536.0, ty = matrix->m[2][1] / 65536.0;
+    double determinant = a * d - b * c;
+    if (!determinant) return paramErr;
+    Rect rect = source ? *source : (Rect){.bottom = desc->height, .right = desc->width};
+    if (rect.left < 0 || rect.top < 0 || rect.right > desc->width || rect.bottom > desc->height ||
+        rect.left >= rect.right || rect.top >= rect.bottom)
+        return paramErr;
+    ImageSequence *sequence = malloc(sizeof(*sequence));
+    if (!sequence) return memFullErr;
+    *sequence = (ImageSequence){
+        .port = port, .source = rect, .source_width = desc->width, .source_height = desc->height,
+        .a = d / determinant, .b = -b / determinant, .c = -c / determinant, .d = a / determinant,
+        .tx = (c * ty - d * tx) / determinant, .ty = (b * tx - a * ty) / determinant,
+    };
+    pthread_mutex_lock(&sequences_lock);
+    if (++next_sequence == 0) ++next_sequence;
+    sequence->id = *id = next_sequence;
+    sequence->next = sequences;
+    sequences = sequence;
+    pthread_mutex_unlock(&sequences_lock);
+    return noErr;
+}
+
+OSErr qt_DecompressSequenceFrameS(uint32_t id, const uint8_t *data, long size, uint16_t flags,
+                                  uint16_t *out_flags, void *completion) QT_SYMBOL(DecompressSequenceFrameS);
+OSErr qt_DecompressSequenceFrameS(uint32_t id, const uint8_t *data, long size, uint16_t flags,
+                                  uint16_t *out_flags, void *completion) {
+    (void)flags;
+    if (out_flags) *out_flags = 0;
+    if (!data || size <= 0) return paramErr;
+    if (completion) return unimpErr;
+    ImageSequence state;
+    pthread_mutex_lock(&sequences_lock);
+    const ImageSequence *item = sequences;
+    while (item && item->id != id) item = item->next;
+    if (!item) {
+        pthread_mutex_unlock(&sequences_lock);
+        return invalid_sequence;
+    }
+    state = *item;
+    pthread_mutex_unlock(&sequences_lock);
+    size_t source_stride = (size_t)size / state.source_height;
+    if (size % state.source_height || source_stride < (size_t)state.source_width * 4) return paramErr;
+    PixMap *map = world_pixels(state.port);
+    if (!map || !map->baseAddr || map->pixelSize != 32 || (map->pixelFormat && map->pixelFormat != 32))
+        return noCodecErr;
+    Rect bounds = map->bounds;
+    size_t stride = map->rowBytes & 0x3fff;
+    if (bounds.right <= bounds.left || bounds.bottom <= bounds.top ||
+        stride < (size_t)(bounds.right - bounds.left) * 4) return paramErr;
+    uint8_t *base = map->baseAddr;
+    if ((uintptr_t)base >= (uintptr_t)data && (uintptr_t)base - (uintptr_t)data < (size_t)size)
+        return paramErr;
+    Rect rect = state.source;
+    for (int y = bounds.top; y < bounds.bottom; y++) {
+        uint8_t *row = base + (y - bounds.top) * stride;
+        for (int x = bounds.left; x < bounds.right; x++, row += 4) {
+            double sx = (x + 0.5) * state.a + (y + 0.5) * state.c + state.tx;
+            double sy = (x + 0.5) * state.b + (y + 0.5) * state.d + state.ty;
+            if (sx >= rect.left && sy >= rect.top && sx < rect.right && sy < rect.bottom)
+                memcpy(row, data + (int)sy * source_stride + (int)sx * 4, 4);
+        }
+    }
+    return noErr;
+}
+
+OSErr qt_CDSequenceEnd(uint32_t id) QT_SYMBOL(CDSequenceEnd);
+OSErr qt_CDSequenceEnd(uint32_t id) {
+    pthread_mutex_lock(&sequences_lock);
+    ImageSequence **link = &sequences;
+    while (*link && (*link)->id != id) link = &(*link)->next;
+    ImageSequence *item = *link;
+    if (item) *link = item->next;
+    pthread_mutex_unlock(&sequences_lock);
+    if (!item) return invalid_sequence;
+    free(item);
     return noErr;
 }
 
@@ -1209,7 +1480,11 @@ OSStatus qt_GraphicsExportSetOutputFile(GraphicsInstance *exporter, const FSSpec
 OSStatus qt_GraphicsExportSetOutputFile(GraphicsInstance *exporter, const FSSpec *spec) {
     if (!exporter || !spec) return paramErr;
     char path[PATH_MAX];
-    if (!path_from_file_spec(spec, path)) return fnfErr;
+    if (!path_from_file_spec(spec, path)) {
+        if (tracing()) warn("could not resolve JPEG output file");
+        return fnfErr;
+    }
+    if (tracing()) warn("JPEG output file %s", path);
     char *copy = strdup(path);
     if (!copy) return memFullErr;
     free(exporter->output_path);
@@ -1330,12 +1605,17 @@ OSStatus qt_GraphicsExportDoExport(GraphicsInstance *exporter, unsigned long *wr
         void (*release_context)(void *) = (void (*)(void *))graphics("_CGContextRelease");
         if (!snapshot || !release_context) return unimpErr;
         void *bitmap = world_bitmap(world_pixels(exporter->port));
-        if (!bitmap) return paramErr;
+        if (!bitmap) {
+            if (tracing()) warn("JPEG export input has no 32-bit graphics world");
+            return paramErr;
+        }
         image = snapshot(bitmap);
         release_context(bitmap);
     }
     if (!image) return noCodecErr;
     bool success = write_jpeg(image, exporter, written);
+    if (tracing()) warn("JPEG export %s: %s", exporter->output_path ? exporter->output_path : "handle",
+                       success ? "complete" : "failed");
     if (owns_image) release_image(image);
     return success ? noErr : -36; // ioErr
 }

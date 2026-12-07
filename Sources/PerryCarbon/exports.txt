@@ -253,6 +253,7 @@ _Fix2SmallFract
 _FixTSMDocument
 _FlushEventQueue
 _FlushEvents
+_FlushVol
 _FontScript
 _ForeColor
 _FrameArc
