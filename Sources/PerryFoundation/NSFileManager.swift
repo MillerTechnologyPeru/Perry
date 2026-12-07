@@ -136,7 +136,7 @@ final class NSFileManager: NSObject {
     }
 
     @ObjCMethod("fileExistsAtPath:")
-    func exists(atPath path: String?) -> Bool { path.map { files.fileExists(atPath: $0) } ?? false }
+    func exists(atPath path: String?) -> Bool { path.map { files.fileExists(atPath: Tasks.program($0)) } ?? false }
 
     /// The name Finder shows: the last path component, without the
     /// extension of a bundle (.app and the like), whose extension Finder
@@ -168,14 +168,14 @@ final class NSFileManager: NSObject {
     @ObjCMethod("fileExistsAtPath:isDirectory:")
     func exists(atPath path: String?, isDirectory: UnsafeMutablePointer<Bool>?) -> Bool {
         guard let path else { return false }
-        guard let directory = FileManagers.isDirectory(path) else { return false }
+        guard let directory = FileManagers.isDirectory(Tasks.program(path)) else { return false }
         isDirectory?.pointee = directory
         return true
     }
 
     @ObjCMethod("isReadableFileAtPath:") func isReadable(_ path: String) -> Bool { access(path, R_OK) == 0 }
     @ObjCMethod("isWritableFileAtPath:") func isWritable(_ path: String) -> Bool { access(path, W_OK) == 0 }
-    @ObjCMethod("isExecutableFileAtPath:") func isExecutable(_ path: String) -> Bool { access(path, X_OK) == 0 }
+    @ObjCMethod("isExecutableFileAtPath:") func isExecutable(_ path: String) -> Bool { access(Tasks.program(path), X_OK) == 0 }
     @ObjCMethod("isDeletableFileAtPath:")
     func isDeletable(_ path: String) -> Bool { access(Paths.deletingLastComponent(path), W_OK) == 0 }
 
