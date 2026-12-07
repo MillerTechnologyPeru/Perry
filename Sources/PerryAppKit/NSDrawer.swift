@@ -25,6 +25,14 @@ open class NSDrawer: NSResponder {
 
     public required override init() { super.init() }
 
+    @ObjCMethod("initWithContentSize:preferredEdge:")
+    public required init(contentSize: CGSize, preferredEdge: Int) {
+        super.init()
+        self.contentSize = contentSize
+        self.preferredEdge = preferredEdge
+        openEdge = preferredEdge
+    }
+
     @ObjCMethod("initWithCoder:")
     public required init(coder: NSObject?) {
         super.init()

@@ -384,6 +384,19 @@ final class Canvas {
         context.showGlyphs(glyphs)
     }
 
+    func showGlyphs(_ glyphs: [UInt16], advancingBy advances: [(Double, Double)]) {
+        var position = Point(x: 0, y: 0)
+        var positions: [Point] = []
+        positions.reserveCapacity(glyphs.count)
+        for advance in advances {
+            positions.append(position)
+            position.x += advance.0
+            position.y += advance.1
+        }
+        context.showGlyphs(glyphs, at: positions)
+        context.textPosition = position.applying(context.textMatrix)
+    }
+
     /// Glyphs by index, each at its own position in text space.
     func showGlyphs(_ glyphs: [UInt16], at positions: [(Double, Double)]) {
         context.showGlyphs(glyphs, at: positions.map { Point(x: $0.0, y: $0.1) })

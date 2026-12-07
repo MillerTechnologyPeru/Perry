@@ -36,6 +36,7 @@ open class NSView: NSResponder {
     var autoresizingMask: UInt = 0
     var autoresizesSubviews = true
     var needsDisplay = false
+    private var drawsOwnDescendants = false
     /// While the view sets its cells' values to draw them (a table's rows),
     /// when what a cell is given is what is being drawn, not a change.
     var drawingCells = false
@@ -751,6 +752,7 @@ open class NSView: NSResponder {
     func setNeedsDisplay(_ needs: Bool) {
         needsDisplay = needs
         guard needs else { return }
+        if let ancestor = drawingAncestor { ancestor.setNeedsDisplay(true); return }
         if draws, let layer { CALayer(objcObject: layer.objcObject, ownership: .retain).setNeedsDisplay() }
         Windows.layersChanged()
     }
@@ -792,6 +794,9 @@ open class NSView: NSResponder {
             needsLayout = false
             Send.void(objcObject, "layout")
         }
+        // Some older views maintain their own layout and drawing caches
+        // through the informal -layoutIfNeeded hook.
+        if Send.responds(objcObject, "layoutIfNeeded") { Send.void(objcObject, "layoutIfNeeded") }
         for subview in subviews { subview.layoutSubtreeIfNeeded() }
     }
     /// Where a view adds the constraints it makes itself; subclasses call
@@ -934,15 +939,32 @@ open class NSView: NSResponder {
     /// Whether the view's class draws: overrides -drawRect:.
     var draws: Bool { Methods.overrides(objcObject, "drawRect:", of: NSView.objCClass.pointer) }
 
+    private var drawingAncestor: NSView? {
+        guard let parent = superview else { return nil }
+        return parent.drawingAncestor ?? (parent.drawsOwnDescendants ? parent : nil)
+    }
+
+    @ObjCMethod("_drawnByAncestor") func drawnByAncestor() -> Bool { drawingAncestor != nil }
+
+    @ObjCMethod("_setDrawsOwnDescendants:")
+    func setDrawsOwnDescendants(_ value: Bool) {
+        guard value != drawsOwnDescendants else { return }
+        drawsOwnDescendants = value
+        for view in allViews.dropFirst() where view.draws {
+            view.layer?.as(CALayer.self)?.setNeedsDisplay()
+        }
+        setNeedsDisplay(true)
+    }
+
     @ObjCMethod("_perryDrawsLayer:") func drawsLayer(_ layer: NSObject?) -> Bool { draws }
 
     /// Draws the view into its layer's context: in the view's bounds, y up
     /// unless the view is flipped.
     @ObjCMethod("drawLayer:inContext:")
     func draw(_ layer: NSObject?, in context: UnsafeMutableRawPointer?) {
-        guard let context else { return }
+        guard let context, !drawnByAncestor() else { return }
         let flipped = self.flipped
-        NSGraphicsContext.with(context, flipped: flipped) {
+        NSGraphicsContext.with(context, flipped: flipped, window: window) {
             // The layer's context has its origin at the top left.
             if !flipped {
                 CG.translateCTM(context, 0, frame.height * frameScale.height)

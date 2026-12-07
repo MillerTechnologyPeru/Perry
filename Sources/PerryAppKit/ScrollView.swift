@@ -255,6 +255,8 @@ open class NSScrollView: NSView {
 
     /// The header clip view on top, the clip view under it, inside the
     /// border; the scrollers over the clip view's edges.
+    @ObjCMethod("_fixHeaderAndCornerViews") func fixHeaderAndCornerViews() { tile() }
+
     @ObjCMethod("tile")
     func tile() {
         let inset: CGFloat = borderType == 0 ? 0 : 1

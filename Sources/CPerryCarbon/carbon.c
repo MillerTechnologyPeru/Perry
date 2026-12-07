@@ -992,3 +992,90 @@ void *carbon_CSCopyMachineName(void) {
     if (dot) *dot = 0;
     return SEND(carbon_string(name), "retain");
 }
+
+int32_t carbon_U64Compare(uint64_t left, uint64_t right) CARBON_SYMBOL(U64Compare);
+int32_t carbon_U64Compare(uint64_t left, uint64_t right) {
+    return (left > right) - (left < right);
+}
+
+// Unicode Utilities uses UTF-16 offsets, as do ICU's boundary iterators.
+enum {
+    uc_char = 1 << 0, uc_cluster = 1 << 2, uc_word = 1 << 4,
+    uc_line = 1 << 6, uc_paragraph = 1 << 8,
+    uc_leading = 1 << 0, uc_backwards = 1 << 1, uc_iterate = 1 << 2,
+    uc_missing_type = -25341,
+};
+
+OSStatus carbon_UCCreateTextBreakLocator(void *locale, uint32_t variant, uint32_t types, uint32_t **out)
+    CARBON_SYMBOL(UCCreateTextBreakLocator);
+OSStatus carbon_UCCreateTextBreakLocator(void *locale, uint32_t variant, uint32_t types, uint32_t **out) {
+    (void)locale;
+    (void)variant;
+    if (!out) return paramErr;
+    uint32_t *locator = malloc(sizeof *locator);
+    *out = locator;
+    if (!locator) return memFullErr;
+    *locator = types;
+    return noErr;
+}
+
+OSStatus carbon_UCDisposeTextBreakLocator(uint32_t **locator) CARBON_SYMBOL(UCDisposeTextBreakLocator);
+OSStatus carbon_UCDisposeTextBreakLocator(uint32_t **locator) {
+    if (!locator) return paramErr;
+    free(*locator);
+    *locator = NULL;
+    return noErr;
+}
+
+OSStatus carbon_UCFindTextBreak(const uint32_t *locator, uint32_t type, uint32_t options, const uint16_t *text,
+                               uint32_t length, uint32_t start, uint32_t *out) CARBON_SYMBOL(UCFindTextBreak);
+OSStatus carbon_UCFindTextBreak(const uint32_t *locator, uint32_t type, uint32_t options, const uint16_t *text,
+                               uint32_t length, uint32_t start, uint32_t *out) {
+    if (!out || start > length || length > INT32_MAX || (length && !text)) return paramErr;
+    if (type != uc_char && (!locator || !(*locator & type))) return uc_missing_type;
+    if (length == 0) { *out = 0; return noErr; }
+
+    bool backwards = (options & uc_backwards) != 0;
+    bool include_start = (options & uc_iterate) == 0 && ((options & uc_leading) != 0) == backwards;
+    int32_t position = (int32_t)start;
+    if (include_start) position += backwards ? 1 : -1;
+    if (type == uc_char || type == uc_paragraph) {
+        while (true) {
+            position += backwards ? -1 : 1;
+            if (position <= 0 || position >= (int32_t)length) break;
+            uint16_t previous = text[position - 1], next = text[position];
+            if (previous == '\r' && next == '\n') continue;
+            if (type == uc_char) {
+                if (previous < 0xd800 || previous >= 0xdc00 || next < 0xdc00 || next >= 0xe000) break;
+            } else if (previous == '\r' || previous == '\n' || previous == 0x2029) {
+                break;
+            }
+        }
+    } else {
+        int32_t kind;
+        switch (type) {
+        case uc_cluster: kind = 0; break; // UBRK_CHARACTER
+        case uc_word: kind = 1; break;    // UBRK_WORD
+        case uc_line: kind = 2; break;    // UBRK_LINE
+        default: return paramErr;
+        }
+        void *icu = dlopen("lib_FoundationICU.so", RTLD_LAZY | RTLD_LOCAL);
+        if (!icu) return unimpErr;
+        void *(*open_break)(int32_t, const char *, const uint16_t *, int32_t, int32_t *) = dlsym(icu, "swift_ubrk_open");
+        int32_t (*find_break)(void *, int32_t) = dlsym(icu, backwards ? "swift_ubrk_preceding" : "swift_ubrk_following");
+        void (*close_break)(void *) = dlsym(icu, "swift_ubrk_close");
+        if (!open_break || !find_break || !close_break) { dlclose(icu); return unimpErr; }
+
+        int32_t error = 0;
+        void *iterator = open_break(kind, NULL, text, (int32_t)length, &error);
+        if (iterator && error <= 0) {
+            position = find_break(iterator, position);
+            if (position < 0) position = backwards ? 0 : (int32_t)length;
+        }
+        if (iterator) close_break(iterator);
+        dlclose(icu);
+        if (!iterator || error > 0) return paramErr;
+    }
+    *out = position <= 0 ? 0 : (uint32_t)position < length ? (uint32_t)position : length;
+    return noErr;
+}

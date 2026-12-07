@@ -13,6 +13,7 @@ open class NSMenu: NSObject {
     var supermenu: UnsafeMutableRawPointer?
     var delegate: UnsafeMutableRawPointer?
     var autoenablesItems = true
+    private var menuChangedMessagesEnabled = true
     var font: NSFont?
     var minimumWidth: CGFloat = 0
 
@@ -92,6 +93,16 @@ open class NSMenu: NSObject {
         items.firstIndex { $0.target == target && (action == nil || $0.action == action) } ?? -1
     }
 
+    @ObjCMethod("setMenuChangedMessagesEnabled:")
+    func setMenuChangedMessagesEnabled(_ enabled: Bool) { menuChangedMessagesEnabled = enabled }
+
+    private func postItemNotification(_ name: String, at index: Int) {
+        guard menuChangedMessagesEnabled else { return }
+        let info = NSMutableDictionary.empty()
+        info.set(NSNumber.make(integer: index), forKey: "NSMenuItemIndex")
+        post(name, object: self, userInfo: info)
+    }
+
     @ObjCMethod("addItem:") func addItem(_ item: NSMenuItem) { insertItem(item, at: items.count) }
 
     /// Another menu of the class, with copies of the items: Xcode copies
@@ -114,8 +125,10 @@ open class NSMenu: NSObject {
 
     @ObjCMethod("insertItem:atIndex:")
     func insertItem(_ item: NSMenuItem, at index: Int) {
-        items.insert(item, at: max(0, min(index, items.count)))
+        let insertionIndex = max(0, min(index, items.count))
+        items.insert(item, at: insertionIndex)
         item.menu = objcObject
+        postItemNotification("NSMenuDidAddItemNotification", at: insertionIndex)
     }
 
     @ObjCMethod("addItemWithTitle:action:keyEquivalent:")
@@ -134,8 +147,10 @@ open class NSMenu: NSObject {
 
     @ObjCMethod("removeItem:")
     func removeItem(_ item: NSMenuItem?) {
-        items.removeAll { $0 === item }
+        guard let index = items.firstIndex(where: { $0 === item }) else { return }
+        items.remove(at: index)
         item?.menu = nil
+        postItemNotification("NSMenuDidRemoveItemNotification", at: index)
     }
     @ObjCMethod("removeItemAtIndex:")
     func removeItem(at index: Int) { if items.indices.contains(index) { removeItem(items[index]) } }

@@ -419,6 +419,15 @@ public func CGContextSetShadow(_ context: Ref?, _ offset: CGSize, _ blur: CGFloa
 @DarwinC("_CGContextConcatCTM")
 public func CGContextConcatCTM(_ context: Ref?, _ t: CGAffineTransform) { Contexts.canvas(context)?.concat(Double(t.a), Double(t.b), Double(t.c), Double(t.d), Double(t.tx), Double(t.ty)) }
 
+/// Replaces the user transform while retaining the renderer's device transform.
+@DarwinC("_CGContextSetCTM")
+public func CGContextSetCTM(_ context: Ref?, _ transform: CGAffineTransform) {
+    let current = CGContextGetCTM(context)
+    guard current.a * current.d != current.b * current.c else { return }
+    CGContextConcatCTM(context, inverted(current))
+    CGContextConcatCTM(context, transform)
+}
+
 @DarwinC("_CGContextTranslateCTM") public func CGContextTranslateCTM(_ context: Ref?, _ tx: CGFloat, _ ty: CGFloat) { Contexts.canvas(context)?.translate(Double(tx), Double(ty)) }
 @DarwinC("_CGContextScaleCTM") public func CGContextScaleCTM(_ context: Ref?, _ sx: CGFloat, _ sy: CGFloat) { Contexts.canvas(context)?.scale(Double(sx), Double(sy)) }
 @DarwinC("_CGContextRotateCTM") public func CGContextRotateCTM(_ context: Ref?, _ angle: CGFloat) { Contexts.canvas(context)?.rotate(Double(angle)) }

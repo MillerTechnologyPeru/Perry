@@ -688,6 +688,14 @@ public func CFCharacterSetGetPredefined(_ which: Int) -> id? {
     return ObjC.send(UnsafeMutableRawPointer(CharacterSets.setClass), ObjC.selector(name))
 }
 
+/// The legacy Unicode API uses the predefined character-set numbers for
+/// its public sets.
+@c(_CFUniCharIsMemberOf)
+public func CFUniCharIsMemberOf(_ character: UInt32, _ setNumber: UInt32) -> Bool {
+    guard setNumber <= 15, let set = CFCharacterSetGetPredefined(Int(setNumber)) else { return false }
+    return CFCharacterSetIsLongCharacterMember(set, character)
+}
+
 @c(_CFCharacterSetGetTypeID) public func CFCharacterSetGetTypeID() -> UInt { CFTypeIDs.characterSet }
 
 @c(_CFCharacterSetCreateWithCharactersInString)

@@ -382,6 +382,17 @@ public func CGContextShowGlyphsAtPoint(_ context: Ref?, _ x: CGFloat, _ y: CGFlo
     CGContextShowGlyphs(context, glyphs, count)
 }
 
+/// Draws glyphs using caller-provided advances and moves the text position
+/// to the end of the run.
+@c(_CGContextShowGlyphsWithAdvances)
+public func CGContextShowGlyphsWithAdvances(_ context: Ref?, _ glyphs: UnsafePointer<UInt16>?,
+                                           _ advances: UnsafePointer<CGSize>?, _ count: Int) {
+    guard let glyphs, let advances, count > 0 else { return }
+    let indexes = Array(UnsafeBufferPointer(start: glyphs, count: count))
+    let steps = (0..<count).map { (Double(advances[$0].width), Double(advances[$0].height)) }
+    Contexts.paint(context) { $0.showGlyphs(indexes, advancingBy: steps) }
+}
+
 /// Glyphs by index, each at its own position in text space.
 @c(_CGContextShowGlyphsAtPositions)
 public func CGContextShowGlyphsAtPositions(_ context: Ref?, _ glyphs: UnsafePointer<UInt16>?, _ positions: UnsafePointer<CGPoint>?, _ count: Int) {

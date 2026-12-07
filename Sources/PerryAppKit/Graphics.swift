@@ -734,6 +734,24 @@ open class NSFont: NSObject {
     @ObjCClassMethod("labelFontSize") static func labelFontSize() -> CGFloat { 10 }
     @ObjCClassMethod("systemFontSizeForControlSize:") static func systemFontSize(forControlSize size: UInt) -> CGFloat { [13, 11, 9, 13][Int(min(size, 3))] }
 
+    @ObjCMethod("set")
+    func setInCurrentContext() {
+        guard CG.ready, let graphics = NSGraphicsContext.current, let context = graphics.cgContext else { return }
+        let position = CG.getTextPosition(context)
+        CG.setTextMatrix(context, CGAffineTransform(a: 1, b: 0, c: 0, d: graphics.flipped ? -1 : 1,
+                                                    tx: position.x, ty: position.y))
+        // Glyph indices from ATSUI are specific to the face ATS matched.
+        var reference = atsFontID()
+        if reference != 0, let setFont = LegacyFontDrawing.setFont, let setSize = LegacyFontDrawing.setSize,
+           let font = withUnsafePointer(to: &reference, { LegacyFontDrawing.create?($0) }) {
+            defer { CG.release(font) }
+            setFont(context, font)
+            setSize(context, size)
+            return
+        }
+        drawingName.withCString { CG.selectFont(context, $0, drawingSize, 1) }
+    }
+
     @ObjCMethod("fontName") func fontName() -> String { name }
     /// The font for the screen and for printing: one font here, as there
     /// are no bitmap screen fonts. (Xcode's gutter draws its line numbers
@@ -747,6 +765,14 @@ open class NSFont: NSObject {
     @ObjCMethod("ascender") func ascender() -> CGFloat { (size * 0.95).rounded(.up) }
     @ObjCMethod("descender") func descender() -> CGFloat { -(size * 0.24).rounded(.up) }
     @ObjCMethod("leading") func leading() -> CGFloat { 0 }
+    @ObjCMethod("_leading") func legacyLeading() -> CGFloat { leading() }
+    @ObjCMethod("_atsFontID")
+    func atsFontID() -> UInt32 {
+        typealias FindFont = @convention(c) (UnsafeMutableRawPointer?, UInt32) -> UInt32
+        let library = "/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices"
+        guard let symbol = Symbols.symbol(library, "_ATSFontFindFromName") else { return 0 }
+        return unsafeBitCast(symbol, to: FindFont.self)(name.objCArgument(), 0)
+    }
     /// Before 10.4: a line's height in the font, as NSLayoutManager's
     /// -defaultLineHeightForFont: gives it.
     @ObjCMethod("defaultLineHeightForFont") func defaultLineHeightForFont() -> CGFloat { Text.lineHeight(self) }
@@ -756,6 +782,7 @@ open class NSFont: NSObject {
     @ObjCMethod("underlineThickness") func underlineThickness() -> CGFloat { max(1, size / 14) }
     @ObjCMethod("italicAngle") func italicAngle() -> CGFloat { italic ? -12 : 0 }
     @ObjCMethod("isFixedPitch") func isFixedPitch() -> Bool { drawingName.contains("Mono") }
+    @ObjCMethod("_isFakeFixedPitch") func isFakeFixedPitch() -> Bool { false }
     @ObjCMethod("boundingRectForFont")
     func boundingRectForFont() -> CGRect { CGRect(x: 0, y: descender(), width: size, height: ascender() - descender()) }
     @ObjCMethod("maximumAdvancement") func maximumAdvancement() -> CGSize { CGSize(width: size, height: 0) }
@@ -773,12 +800,25 @@ open class NSFont: NSObject {
 
 /// NSFontManager: converts fonts between traits. NSFontTraitMask: italic 1,
 /// bold 2, unbold 4, unitalic 0x1000000.
+private enum LegacyFontDrawing {
+    private static let library = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
+
+    nonisolated(unsafe) static let create = Symbols.symbol(library, "_CGFontCreateWithPlatformFont")
+        .map { unsafeBitCast($0, to: (@convention(c) (UnsafePointer<UInt32>?) -> CGRef?).self) }
+    nonisolated(unsafe) static let setFont = Symbols.symbol(library, "_CGContextSetFont")
+        .map { unsafeBitCast($0, to: (@convention(c) (CGRef?, CGRef?) -> Void).self) }
+    nonisolated(unsafe) static let setSize = Symbols.symbol(library, "perry_native_CGContextSetFontSize")
+        .map { unsafeBitCast($0, to: (@convention(c) (CGRef?, CGFloat) -> Void).self) }
+}
+
 @ObjCClass("NSFontManager")
 open class NSFontManager: NSObject {
     nonisolated(unsafe) private static var shared: NSFontManager?
     nonisolated(unsafe) private static var factory: ObjCClass?
     /// The Font menu the app gave: kept to give back.
     var fontMenu: NSObject?
+    private var selectedAttributes: NSObject?
+    private var multipleAttributes = false
 
     @ObjCMethod("init")
     public required override init() { super.init() }
@@ -835,6 +875,27 @@ open class NSFontManager: NSObject {
     }
     @ObjCMethod("availableFonts") func availableFonts() -> NSObject { NSMutableArray.of(["Helvetica", "Menlo-Regular"].compactMap { $0.objCArgument().map(NSObject.init) }) }
     @ObjCMethod("availableFontFamilies") func availableFontFamilies() -> NSObject { NSMutableArray.of(["Helvetica", "Menlo"].compactMap { $0.objCArgument().map(NSObject.init) }) }
+    @ObjCMethod("availableMembersOfFontFamily:")
+    func availableMembers(of family: String?) -> NSObject? {
+        guard let family, let fonts = availableFonts().as(NSArray.self) else { return nil }
+        let members: [NSObject] = fonts.elements.compactMap { name in
+            let fontName = String(objCArgument: name.objcObject)
+            let font = NSFont(name: fontName, size: 12)
+            guard font.familyName().lowercased() == family.lowercased() else { return nil }
+            let style = fontName.split(separator: "-", maxSplits: 1).dropFirst().first.map(String.init) ?? "Regular"
+            guard let styleObject = style.objCArgument() else { return nil }
+            return NSMutableArray.of([name, NSObject(styleObject), NSNumber.make(integer: weight(of: font)),
+                                      NSNumber.make(unsignedInt: UInt32(traits(of: font)))])
+        }
+        return members.isEmpty ? nil : NSMutableArray.of(members)
+    }
+
+    @ObjCMethod("selectedAttributes") func fontSelectionAttributes() -> NSObject? { selectedAttributes }
+    @ObjCMethod("setSelectedAttributes:isMultiple:")
+    func setSelectedAttributes(_ attributes: NSObject?, isMultiple: Bool) {
+        selectedAttributes = attributes
+        multipleAttributes = isMultiple
+    }
     @ObjCMethod("selectedFont") func selectedFont() -> NSFont? { nil }
     @ObjCMethod("setSelectedFont:isMultiple:") func setSelectedFont(_ font: NSObject?, isMultiple: Bool) {}
     @ObjCMethod("setTarget:") func setTarget(_ target: NSObject?) {}
@@ -1326,6 +1387,7 @@ open class NSImage: NSObject {
 private final class GraphicsContextStack {
     var current: NSGraphicsContext?
     var saved: [NSGraphicsContext?] = []
+    var windowContexts: [UnsafeMutableRawPointer: NSGraphicsContext] = [:]
 
     private static let key: pthread_key_t = {
         var key: pthread_key_t = 0
@@ -1357,6 +1419,8 @@ open class NSGraphicsContext: NSObject {
     var flipped = false
     private var imagePatternPhase = CGPoint.zero
     var ciContext: NSObject?
+    private var destination: NSWindow?
+    private var focusStack: NSObject?
 
     @ObjCMethod("init")
     public required override init() { super.init() }
@@ -1371,11 +1435,25 @@ open class NSGraphicsContext: NSObject {
 
     static var currentCG: CGRef? { current?.cgContext }
 
+    static func windowContext(for window: NSWindow) -> NSGraphicsContext? {
+        GraphicsContextStack.thread.windowContexts[window.objcObject]
+    }
+
+    static func setWindowContext(_ context: NSGraphicsContext?, for window: NSWindow) {
+        GraphicsContextStack.thread.windowContexts[window.objcObject] = context
+    }
+
     /// Runs `body` with a context current, then the previous one again.
-    static func with(_ context: CGRef, flipped: Bool, _ body: () -> Void) {
+    static func with(_ context: CGRef, flipped: Bool, window: NSWindow? = nil, _ body: () -> Void) {
         let previous = current
-        current = NSGraphicsContext(cgContext: context, flipped: flipped)
-        defer { current = previous }
+        let previousWindowContext = window.flatMap { windowContext(for: $0) }
+        let drawingContext = NSGraphicsContext(cgContext: context, flipped: flipped)
+        current = drawingContext
+        if let window { setWindowContext(drawingContext, for: window) }
+        defer {
+            current = previous
+            if let window { setWindowContext(previousWindowContext, for: window) }
+        }
         CG.saveGState(context)
         body()
         CG.restoreGState(context)
@@ -1383,8 +1461,23 @@ open class NSGraphicsContext: NSObject {
 
     @ObjCClassMethod("currentContext") static func currentContext() -> NSGraphicsContext? { current }
     @ObjCClassMethod("setCurrentContext:") static func setCurrentContext(_ context: NSGraphicsContext?) { current = context }
-    @ObjCClassMethod("currentContextDrawingToScreen") static func currentContextDrawingToScreen() -> Bool { true }
-    @ObjCClassMethod("graphicsContextWithWindow:") static func graphicsContext(with window: NSObject?) -> NSGraphicsContext? { NSGraphicsContext() }
+    @ObjCClassMethod("currentContextDrawingToScreen")
+    static func currentContextDrawingToScreen() -> Bool { current?.isDrawingToScreen() == true }
+    @ObjCClassMethod("graphicsContextWithWindow:")
+    static func graphicsContext(with window: NSObject?) -> NSGraphicsContext? {
+        guard let window = window?.as(NSWindow.self) else { return nil }
+        if let context = windowContext(for: window) { return context }
+        let context = NSGraphicsContext()
+        context.destination = window
+        return context
+    }
+
+    @ObjCMethod("attributes")
+    func attributes() -> NSObject {
+        let attributes = NSMutableDictionary.empty()
+        if let destination { attributes.set(destination, forKey: "NSGraphicsContextDestinationAttributeName") }
+        return attributes
+    }
     @ObjCClassMethod("graphicsContextWithCGContext:flipped:")
     static func graphicsContext(cgContext: UnsafeMutableRawPointer?, flipped: Bool) -> NSGraphicsContext? {
         NSGraphicsContext(cgContext: cgContext, flipped: flipped)
@@ -1425,7 +1518,11 @@ open class NSGraphicsContext: NSObject {
         return ciContext
     }
     @ObjCMethod("isFlipped") func isFlipped() -> Bool { flipped }
-    @ObjCMethod("isDrawingToScreen") func isDrawingToScreen() -> Bool { true }
+    // AppKit paints view backings and images into bitmap contexts. The
+    // window compositor presents the finished layers separately.
+    @ObjCMethod("isDrawingToScreen") func isDrawingToScreen() -> Bool { destination != nil }
+    @ObjCMethod("focusStack") func contextFocusStack() -> NSObject? { focusStack }
+    @ObjCMethod("setFocusStack:") func setContextFocusStack(_ stack: NSObject?) { focusStack = stack }
     @ObjCMethod("imageInterpolation") func imageInterpolation() -> UInt { 3 }
     @ObjCMethod("setImageInterpolation:") func setImageInterpolation(_ value: UInt) {}
     @ObjCMethod("shouldAntialias") func shouldAntialias() -> Bool { true }

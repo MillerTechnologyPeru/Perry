@@ -664,7 +664,9 @@ open class NSWindow: NSResponder {
     @ObjCMethod("setSharingType:") func setSharingType(_ type: UInt) {}
     @ObjCMethod("setColorSpace:") func setColorSpace(_ space: NSObject?) {}
     @ObjCMethod("colorSpace") func colorSpace() -> NSObject? { nil }
-    @ObjCMethod("setDocumentEdited:") func setDocumentEdited(_ value: Bool) {}
+    private var documentEdited = false
+    @ObjCMethod("isDocumentEdited") func isDocumentEdited() -> Bool { documentEdited }
+    @ObjCMethod("setDocumentEdited:") func setDocumentEdited(_ value: Bool) { documentEdited = value }
     @ObjCMethod("setDepthLimit:") func setDepthLimit(_ limit: Int32) {}
     @ObjCMethod("setDisplaysWhenScreenProfileChanges:") func setDisplaysWhenScreenProfileChanges(_ value: Bool) {}
     @ObjCMethod("invalidateCursorRectsForView:") func invalidateCursorRects(for view: NSObject?) {}
@@ -679,7 +681,13 @@ open class NSWindow: NSResponder {
     @ObjCMethod("childWindows") func childWindows() -> NSObject { NSMutableArray.empty() }
     @ObjCMethod("addChildWindow:ordered:") func addChildWindow(_ window: NSObject?, ordered: Int) {}
     @ObjCMethod("removeChildWindow:") func removeChildWindow(_ window: NSObject?) {}
-    @ObjCMethod("graphicsContext") func graphicsContext() -> NSObject? { nil }
+    @ObjCMethod("graphicsContext") func graphicsContext() -> NSObject? { threadContext() }
+    @ObjCMethod("_threadContext")
+    func threadContext() -> NSGraphicsContext? { NSGraphicsContext.windowContext(for: self) }
+    @ObjCMethod("_setWindowContextForCurrentThread:")
+    func setWindowContextForCurrentThread(_ context: NSGraphicsContext?) {
+        NSGraphicsContext.setWindowContext(context, for: self)
+    }
     @ObjCMethod("windowRef") func windowRef() -> UnsafeMutableRawPointer? { nil }
 
     /// A sheet is shown as a window of its own, over the top of this one;
@@ -714,6 +722,8 @@ open class NSWindow: NSResponder {
     /// Menu items whose action the window has: enabled, for subclasses
     /// that ask their superclass.
     @ObjCMethod("validateMenuItem:") func validateMenuItem(_ item: NSObject?) -> Bool { true }
+    @ObjCMethod("_hasMainAppearance") func hasMainAppearance() -> Bool { isMainWindow() }
+    @ObjCMethod("_hasKeyAppearance") func hasKeyAppearance() -> Bool { isKeyWindow() }
     @ObjCMethod("isMainWindow") func isMainWindow() -> Bool { Windows.main === self }
     @ObjCMethod("canBecomeKeyWindow") func canBecomeKeyWindow() -> Bool { true }
     @ObjCMethod("canBecomeMainWindow") func canBecomeMainWindow() -> Bool { styleMask & StyleMask.titled != 0 || true }
@@ -1521,6 +1531,7 @@ open class NSWindowController: NSResponder {
     @ObjCMethod("windowNibPath") func windowNibPath() -> String? { nil }
     @ObjCMethod("isWindowLoaded") func isWindowLoaded() -> Bool { window != nil || windowNibLoaded }
     @ObjCMethod("loadWindow") func loadWindow() { loadWindowNib() }
+    @ObjCMethod("setDocumentEdited:") func setDocumentEdited(_ edited: Bool) { window?.setDocumentEdited(edited) }
     @ObjCMethod("windowDidLoad") func windowDidLoad() {}
     @ObjCMethod("windowWillLoad") func windowWillLoad() {}
 
