@@ -147,6 +147,8 @@ typedef struct {
     int (*close)(void *);
 } darwin_file_cookie;
 
+static _Thread_local darwin_file_cookie *active_write;
+
 static ssize_t cookie_read(void *opaque, char *buffer, size_t count) {
     darwin_file_cookie *cookie = opaque;
     return cookie->read(cookie->context, buffer, count > INT_MAX ? INT_MAX : (int)count);
@@ -154,7 +156,10 @@ static ssize_t cookie_read(void *opaque, char *buffer, size_t count) {
 
 static ssize_t cookie_write(void *opaque, const char *buffer, size_t count) {
     darwin_file_cookie *cookie = opaque;
+    darwin_file_cookie *previous = active_write;
+    active_write = cookie;
     int written = cookie->write(cookie->context, buffer, count > INT_MAX ? INT_MAX : (int)count);
+    active_write = previous;
     return written < 0 ? 0 : written;
 }
 
@@ -201,6 +206,8 @@ FILE *darwin_funopen(const void *context, int (*readfn)(void *, char *, int),
         cookie->close = NULL;
         fclose(real);
         errno = ENOMEM;
+    } else {
+        file->extra = cookie;
     }
     return (FILE *)file;
 }
@@ -213,6 +220,7 @@ FILE *darwin_freopen(const char *path, const char *mode, FILE *stream) {
     darwin_file *file = (darwin_file *)stream;
     if (file && file->close == marker) {
         file->cookie = real;
+        file->extra = NULL;
         file->file = (short)fileno(real);
         sync_flags(stream);
         return stream;
@@ -245,12 +253,15 @@ int darwin_fclose(FILE *stream) {
         return EOF;
     }
     FILE *real = REAL(stream);
+    // A funopen callback can still refer to its Darwin stream while fclose
+    // flushes it. Keep the wrapper alive until those callbacks are done.
+    int result = fclose(real);
     // The standard streams' stand-ins stay, closed or not.
     if (real != stream && stream != darwin_stdinp && stream != darwin_stdoutp && stream != darwin_stderrp) {
         free(((darwin_file *)stream)->lb.base);
         free(stream);
     }
-    return fclose(real);
+    return result;
 }
 
 // MARK: - Reading and writing
@@ -319,7 +330,26 @@ STREAM_FUNCTION(off_t, ftello, (FILE *stream), ftello(REAL(stream)))
 STREAM_FUNCTION(int, feof, (FILE *stream), feof(REAL(stream)))
 STREAM_FUNCTION(int, ferror, (FILE *stream), ferror(REAL(stream)))
 STREAM_FUNCTION(int, fileno, (FILE *stream), fileno(REAL(stream)))
-STREAM_FUNCTION(int, setvbuf, (FILE *stream, char *buffer, int mode, size_t size), setvbuf(REAL(stream), buffer, mode, size))
+int darwin_setvbuf(FILE *stream, char *buffer, int mode, size_t size) DARWIN_SYMBOL(setvbuf);
+int darwin_setvbuf(FILE *stream, char *buffer, int mode, size_t size) {
+    FILE *real = REAL(stream);
+    darwin_file_cookie *cookie = real != stream ? ((darwin_file *)stream)->extra : NULL;
+    if (cookie) {
+        if (mode != _IOFBF && mode != _IOLBF && mode != _IONBF) {
+            errno = EINVAL;
+            return EOF;
+        }
+        // Darwin clears the pending bytes before calling the writer.
+        // glibc's setvbuf would flush those same bytes into it again.
+        if (cookie == active_write) return 0;
+        // A writer may hand the guest's buffer to another thread and
+        // replace it from its callback. Keep glibc's buffer independent.
+        buffer = NULL;
+    }
+    int result = setvbuf(real, buffer, mode, size);
+    sync_flags(stream);
+    return result;
+}
 
 // fflush(NULL) flushes every stream.
 int darwin_fflush(FILE *stream) DARWIN_SYMBOL(fflush);
@@ -332,10 +362,10 @@ void darwin_rewind(FILE *stream) DARWIN_SYMBOL(rewind);
 void darwin_rewind(FILE *stream) { rewind(REAL(stream)); sync_flags(stream); }
 
 void darwin_setbuf(FILE *stream, char *buffer) DARWIN_SYMBOL(setbuf);
-void darwin_setbuf(FILE *stream, char *buffer) { setbuf(REAL(stream), buffer); }
+void darwin_setbuf(FILE *stream, char *buffer) { darwin_setvbuf(stream, buffer, buffer ? _IOFBF : _IONBF, BUFSIZ); }
 
 void darwin_setlinebuf(FILE *stream) DARWIN_SYMBOL(setlinebuf);
-void darwin_setlinebuf(FILE *stream) { setlinebuf(REAL(stream)); }
+void darwin_setlinebuf(FILE *stream) { darwin_setvbuf(stream, NULL, _IOLBF, 0); }
 
 void darwin_flockfile(FILE *stream) DARWIN_SYMBOL(flockfile);
 void darwin_flockfile(FILE *stream) { flockfile(REAL(stream)); }
