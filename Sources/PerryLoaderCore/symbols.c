@@ -611,6 +611,17 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
         snprintf(out, out_size, "Quartz");
         return true;
     }
+    // The private vmutils' process list is Foundation's; OSAKit's and
+    // AppleScriptKit's classes are AppKit's. Xcode 2.5 and its plug-ins
+    // link all three.
+    if (strstr(install_name, "/vmutils.framework/")) {
+        snprintf(out, out_size, "Foundation");
+        return true;
+    }
+    if (strstr(install_name, "/OSAKit.framework/") || strstr(install_name, "/AppleScriptKit.framework/")) {
+        snprintf(out, out_size, "AppKit");
+        return true;
+    }
     // Core Image is QuartzCore's, for Mac and iOS apps alike: Mac OS X kept
     // its classes in QuartzCore until 10.11.
     if (strstr(install_name, "/CoreImage.framework/")) {
