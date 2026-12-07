@@ -35,6 +35,7 @@ _AddEventTypesToHandler
 _AddPt
 _AddResource
 _Alert
+_AngleFromSlope
 _AppendMenu
 _AppendMenuItemText
 _AppendMenuItemTextWithCFString
@@ -46,6 +47,7 @@ _BlockMove
 _BlockMoveData
 _BringToFront
 _Button
+_CMY2RGB
 _CSCopyMachineName
 _CTab2Palette
 _CTabChanged
@@ -212,6 +214,7 @@ _FillRect
 _FindFolder
 _FindWindow
 _Fix2Long
+_Fix2SmallFract
 _FixTSMDocument
 _FlushEventQueue
 _FlushEvents
@@ -377,6 +380,8 @@ _HIViewSetBoundsOrigin
 _HIViewSetFrame
 _HIViewSetNeedsDisplay
 _HIViewSetVisible
+_HSL2RGB
+_HSV2RGB
 _HSetVol
 _HideControl
 _HideCursor
@@ -515,6 +520,7 @@ _PlotIconRefInContext
 _PortSize
 _PrimeTime
 _PtInRect
+_PtToAngle
 _QDFlushPortBuffer
 _QDGetPictureBounds
 _QDRegisterNamedPixMapCursor
@@ -524,6 +530,9 @@ _QDUnregisterNamedPixMapCursor
 _QDUnregisterNamedPixMapCursur
 _QuitAppModalLoopForWindow
 _QuitApplicationEventLoop
+_RGB2CMY
+_RGB2HSL
+_RGB2HSV
 _RGBBackColor
 _RGBForeColor
 _Random
@@ -619,10 +628,13 @@ _ShowHide
 _ShowMenuBar
 _ShowWindow
 _SizeWindow
+_SlopeFromAngle
+_SmallFract2Fix
 _StandardAlert
 _StillDown
 _StopAlert
 _StringToNum
+_StuffHex
 _SubPt
 _SysBeep
 _TXNInitTextension
