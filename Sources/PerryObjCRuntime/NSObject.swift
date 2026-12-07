@@ -154,7 +154,9 @@ extension NSObject {
     // MARK: Identity
 
     @ObjCMethod("self") func this() -> UnsafeMutableRawPointer { objcObject }
-    @ObjCMethod("class") func cls() -> ObjCClass { objCClass }
+    // Introspection can run inside an override of -retain or -release.
+    // Borrow the receiver so wrapping it cannot reenter those methods.
+    @ObjCMethod("class", borrowsReceiver: true) func cls() -> ObjCClass { objCClass }
     @ObjCMethod("superclass") func superclass() -> ObjCClass? { objCClass.superclass }
     @ObjCMethod("zone") func zone() -> UnsafeMutableRawPointer? { nil }
     @ObjCMethod("hash") func hash() -> UInt { UInt(bitPattern: objcObject) }
@@ -242,7 +244,7 @@ extension NSObject {
 
     /// Whether the object's class is `target`: the class it answers -class
     /// with, so a key-value observed object is still a member of its own.
-    @ObjCMethod("isMemberOfClass:")
+    @ObjCMethod("isMemberOfClass:", borrowsReceiver: true)
     func isMember(of target: ObjCClass?) -> Bool {
         let answered: UnsafeMutableRawPointer? = Messages.send(objcObject, Sel.classSelector)
         return answered == target?.pointer
