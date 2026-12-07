@@ -338,6 +338,36 @@ static bool cf_string(const void *string, char *out, size_t size) {
 
 // MARK: - Activating
 
+OSStatus carbon_ATSFontActivateFromFileSpecification(const void *spec, uint32_t context, uint32_t format,
+                                                     void *reserved, uint32_t options, uint32_t *container)
+    CARBON_SYMBOL(ATSFontActivateFromFileSpecification);
+OSStatus carbon_ATSFontActivateFromFileSpecification(const void *spec, uint32_t context, uint32_t format,
+                                                     void *reserved, uint32_t options, uint32_t *container) {
+    (void)context; (void)format; (void)reserved; (void)options;
+    if (!container) return paramErr;
+    *container = kATSInvalidFontContainerRef;
+    char path[PATH_MAX];
+    if (!spec || !carbon_spec_path(spec, path, sizeof path)) return paramErr;
+    int index = font_from_file(path);
+    if (index < 0) return access(path, F_OK) == 0 ? paramErr : fnfErr;
+    pthread_mutex_lock(&fonts_lock);
+    *container = fonts[index].container;
+    pthread_mutex_unlock(&fonts_lock);
+    add_to_fontconfig(path, false);
+    CARBON_TRACE("font activated from %s, container %u", path, *container);
+    return noErr;
+}
+
+/// The name CoreGraphics uses to match an activated ATS face.
+bool perry_ats_font_postscript_name(uint32_t reference, char *name, size_t size) {
+    pthread_mutex_lock(&fonts_lock);
+    const font_entry *font = font_for(reference);
+    bool found = font && font->postscript[0] && strlen(font->postscript) < size;
+    if (found) strcpy(name, font->postscript);
+    pthread_mutex_unlock(&fonts_lock);
+    return found;
+}
+
 /// The files fonts from memory were written to for FontConfig, removed
 /// when the program ends.
 #define MAX_WRITTEN 64
@@ -664,6 +694,7 @@ void carbon_GetFontInfo(FontInfo *info) {
 typedef struct {
     uint32_t magic;
     uint32_t font;     // ATSUFontID: an FMFont
+    uint32_t refcon;
     int32_t size;      // Fixed
     float red, green, blue, alpha;
     bool bold, italic;
@@ -689,6 +720,23 @@ typedef struct {
 static atsu_style *style_from(void *pointer) {
     atsu_style *style = pointer;
     return style && style->magic == STYLE_MAGIC ? style : NULL;
+}
+
+OSStatus carbon_ATSUSetStyleRefCon(void *pointer, uint32_t refcon) CARBON_SYMBOL(ATSUSetStyleRefCon);
+OSStatus carbon_ATSUSetStyleRefCon(void *pointer, uint32_t refcon) {
+    atsu_style *style = style_from(pointer);
+    if (!style) return kATSUInvalidStyleErr;
+    style->refcon = refcon;
+    return noErr;
+}
+
+OSStatus carbon_ATSUGetStyleRefCon(void *pointer, uint32_t *refcon) CARBON_SYMBOL(ATSUGetStyleRefCon);
+OSStatus carbon_ATSUGetStyleRefCon(void *pointer, uint32_t *refcon) {
+    atsu_style *style = style_from(pointer);
+    if (!style) return kATSUInvalidStyleErr;
+    if (!refcon) return paramErr;
+    *refcon = style->refcon;
+    return noErr;
 }
 
 static atsu_layout *layout_from(void *pointer) {
@@ -802,6 +850,31 @@ OSStatus carbon_ATSUSetRunStyle(void *pointer, void *style, uint32_t offset, uin
     if (!layout) return kATSUInvalidTextLayoutErr;
     if (!style_from(style)) return kATSUInvalidStyleErr;
     layout->style = style;
+    return noErr;
+}
+
+OSStatus carbon_ATSUCreateTextLayoutWithTextPtr(const uint16_t *text, uint32_t offset, uint32_t length,
+                                              uint32_t total, uint32_t run_count, const uint32_t *run_lengths,
+                                              void *const *styles, void **out) CARBON_SYMBOL(ATSUCreateTextLayoutWithTextPtr);
+OSStatus carbon_ATSUCreateTextLayoutWithTextPtr(const uint16_t *text, uint32_t offset, uint32_t length,
+                                              uint32_t total, uint32_t run_count, const uint32_t *run_lengths,
+                                              void *const *styles, void **out) {
+    if (!out) return paramErr;
+    *out = NULL;
+    if (offset == UINT32_MAX) offset = 0;
+    if (offset > total || (total && !text) || (run_count && (!styles || !run_lengths))) return paramErr;
+    if (length == UINT32_MAX) length = total - offset;
+    if (length > total - offset) return paramErr;
+    void *layout;
+    OSStatus result = carbon_ATSUCreateTextLayout(&layout);
+    if (result != noErr) return result;
+    carbon_ATSUSetTextPointerLocation(layout, text, offset, length, total);
+    if (run_count) result = carbon_ATSUSetRunStyle(layout, styles[0], offset, run_lengths[0]);
+    if (result != noErr) {
+        carbon_ATSUDisposeTextLayout(layout);
+        return result;
+    }
+    *out = layout;
     return noErr;
 }
 

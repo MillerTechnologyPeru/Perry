@@ -284,6 +284,8 @@ enum ColorSpaceNames {
 
 @c(_CGColorSpaceGetTypeID) public func CGColorSpaceGetTypeID() -> UInt { TypeIDs.colorSpace }
 @c(_CGColorSpaceCreateDeviceRGB) public func CGColorSpaceCreateDeviceRGB() -> Ref { ColorSpaces.make(model: 1, name: nil) }
+
+@c(_CGColorSpaceCreateDisplayRGB) public func CGColorSpaceCreateDisplayRGB() -> Ref { CGColorSpaceCreateDeviceRGB() }
 @c(_CGColorSpaceCreateDeviceGray) public func CGColorSpaceCreateDeviceGray() -> Ref { ColorSpaces.make(model: 0, name: nil) }
 @c(_CGColorSpaceCreateDeviceCMYK) public func CGColorSpaceCreateDeviceCMYK() -> Ref { ColorSpaces.make(model: 2, name: nil) }
 

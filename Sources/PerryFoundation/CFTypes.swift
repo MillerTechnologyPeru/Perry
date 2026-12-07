@@ -888,7 +888,15 @@ public func CFPreferencesCopyAppValue(_ key: id?, _ application: id?) -> id? {
 
 @c(_CFPreferencesCopyValue)
 public func CFPreferencesCopyValue(_ key: id?, _ application: id?, _ user: id?, _ host: id?) -> id? {
-    CFPreferencesCopyAppValue(key, application)
+    if let domain = Strings.value(of: application),
+       domain != PreferenceConstants.kCFPreferencesCurrentApplication,
+       domain != PreferenceConstants.kCFPreferencesAnyApplication {
+        guard let key = Strings.value(of: key), !domain.isEmpty, !domain.contains("/") else { return nil }
+        let current = UserDefaults.storage(Preferences.defaults)
+        let storage = current?.suite == domain ? current : UserDefaultsStorage(suite: domain)
+        return ObjC.retain(storage?.ownValue(key)?.object())
+    }
+    return CFPreferencesCopyAppValue(key, application)
 }
 
 @c(_CFPreferencesSetAppValue)

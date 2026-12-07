@@ -266,6 +266,8 @@ static bool spec_path(const FSSpec *spec, char *path, size_t size) {
     return folder && join(folder, spec->name, path, size);
 }
 
+void perry_carbon_file_spec_for_path(const char *path, FSSpec *spec) { spec_for(path, spec); }
+
 /// An FSSpec's path, for Carbon's other parts (the Font Manager's).
 __attribute__((visibility("hidden"))) bool carbon_spec_path(const void *spec, char *path, size_t size) {
     return spec_path((const FSSpec *)spec, path, size);

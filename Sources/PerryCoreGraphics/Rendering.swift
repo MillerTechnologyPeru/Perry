@@ -1,4 +1,5 @@
 import Cairo
+import CCairo
 import SilicaCairo
 
 // Drawing through Silica's Cairo renderer. A Canvas is a Cairo image
@@ -64,6 +65,12 @@ final class Canvas {
 
     func flush() { renderer.flush() }
     func markDirty() { renderer.markDirty() }
+
+    func clipBounds() -> (x: Double, y: Double, width: Double, height: Double) {
+        var x1 = 0.0, y1 = 0.0, x2 = 0.0, y2 = 0.0
+        renderer.context.withUnsafePointer { cairo_clip_extents($0, &x1, &y1, &x2, &y2) }
+        return (x1, y1, x2 - x1, y2 - y1)
+    }
 
     /// The surface's pixels: premultiplied 0xAARRGGBB words in the machine's
     /// byte order.

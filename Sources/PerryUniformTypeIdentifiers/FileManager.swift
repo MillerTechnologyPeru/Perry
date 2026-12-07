@@ -469,12 +469,18 @@ public func FSGetCatalogInfo(_ ref: UnsafeRawPointer?, _ which: UInt32, _ catalo
     // FSSpec (2-byte packed, 70 bytes): the volume at 0, the folder's ID at
     // 2, and the name as a Pascal string of at most 63 MacRoman bytes at 6.
     if let spec {
-        let made = catalogFileSystem.spec(forPath: path)
-        spec.initializeMemory(as: UInt8.self, repeating: 0, count: 70)
-        spec.storeBytes(of: made.volume, as: Int16.self)
-        spec.storeBytes(of: made.parent.rawValue, toByteOffset: 2, as: UInt32.self)
-        spec.storeBytes(of: UInt8(made.name.count), toByteOffset: 6, as: UInt8.self)
-        for (index, byte) in made.name.bytes.enumerated() { spec.storeBytes(of: byte, toByteOffset: 7 + index, as: UInt8.self) }
+        typealias MakeSpec = @convention(c) (UnsafePointer<CChar>, UnsafeMutableRawPointer) -> Void
+        let carbon = "/System/Library/Frameworks/Carbon.framework/Carbon"
+        if let symbol = carbon.withCString({ providerSymbolLookup?($0, "perry_carbon_file_spec_for_path") }) {
+            path.withCString { unsafeBitCast(symbol, to: MakeSpec.self)($0, spec) }
+        } else {
+            let made = catalogFileSystem.spec(forPath: path)
+            spec.initializeMemory(as: UInt8.self, repeating: 0, count: 70)
+            spec.storeBytes(of: made.volume, as: Int16.self)
+            spec.storeBytes(of: made.parent.rawValue, toByteOffset: 2, as: UInt32.self)
+            spec.storeBytes(of: UInt8(made.name.count), toByteOffset: 6, as: UInt8.self)
+            for (index, byte) in made.name.bytes.enumerated() { spec.storeBytes(of: byte, toByteOffset: 7 + index, as: UInt8.self) }
+        }
     }
     return noErr
 }

@@ -367,6 +367,9 @@ open class NSWindow: NSResponder {
     func setFrameTopLeftPoint(_ point: CGPoint) { place(CGRect(x: point.x, y: point.y - frame.height, width: frame.width, height: frame.height)) }
     @ObjCMethod("setContentSize:")
     func setContentSize(_ size: CGSize) { place(CGRect(x: frame.minX, y: frame.maxY - size.height, width: size.width, height: size.height)) }
+
+    @ObjCMethod("postEvent:atStart:")
+    func postEvent(_ event: NSEvent?, atStart: Bool) { App.shared?.postEvent(event, atStart: atStart) }
     @ObjCMethod("cascadeTopLeftFromPoint:") func cascadeTopLeft(from point: CGPoint) -> CGPoint { point }
 
     @ObjCMethod("constrainFrameRect:toScreen:")
@@ -620,6 +623,40 @@ open class NSWindow: NSResponder {
     }
     @ObjCMethod("setTitleVisibility:") func setTitleVisibility(_ visibility: Int) {}
     @ObjCMethod("setTitlebarAppearsTransparent:") func setTitlebarAppearsTransparent(_ value: Bool) {}
+
+    private var contentBorderThicknessByEdge: [UInt: CGFloat] = [:]
+    private var manualContentBorderEdges: Set<UInt> = []
+    private var hiddenContentSeparatorEdges: Set<UInt> = []
+
+    @ObjCMethod("setContentBorderThickness:forEdge:")
+    func setContentBorderThickness(_ thickness: CGFloat, forEdge edge: UInt) {
+        contentBorderThicknessByEdge[edge] = max(0, thickness)
+    }
+
+    @ObjCMethod("contentBorderThicknessForEdge:")
+    func contentBorderThickness(forEdge edge: UInt) -> CGFloat { contentBorderThicknessByEdge[edge] ?? 0 }
+
+    @ObjCMethod("setAutorecalculatesContentBorderThickness:forEdge:")
+    func setAutorecalculatesContentBorderThickness(_ value: Bool, forEdge edge: UInt) {
+        if value { manualContentBorderEdges.remove(edge) } else { manualContentBorderEdges.insert(edge) }
+    }
+
+    @ObjCMethod("autorecalculatesContentBorderThicknessForEdge:")
+    func autorecalculatesContentBorderThickness(forEdge edge: UInt) -> Bool { !manualContentBorderEdges.contains(edge) }
+
+    @ObjCMethod("setShowsContentSeparator:forEdge:")
+    func setShowsContentSeparator(_ value: Bool, forEdge edge: UInt) {
+        if value { hiddenContentSeparatorEdges.remove(edge) } else { hiddenContentSeparatorEdges.insert(edge) }
+    }
+
+    @ObjCMethod("showsContentSeparatorForEdge:")
+    func showsContentSeparator(forEdge edge: UInt) -> Bool { !hiddenContentSeparatorEdges.contains(edge) }
+
+    @ObjCClassMethod("standardContentBorderThicknessForEdge:borderSize:styleMask:")
+    static func standardContentBorderThickness(forEdge edge: UInt, borderSize: CGFloat, styleMask: UInt) -> CGFloat {
+        max(0, borderSize)
+    }
+
     @ObjCMethod("setShowsResizeIndicator:") func setShowsResizeIndicator(_ value: Bool) {}
     @ObjCMethod("setPreservesContentDuringLiveResize:") func setPreservesContentDuringLiveResize(_ value: Bool) {}
     @ObjCMethod("inLiveResize") func inLiveResize() -> Bool { false }

@@ -10,6 +10,14 @@ import PerryObjCInterop
 
 @ObjCClass("NSColor")
 open class NSColor: NSObject {
+    nonisolated(unsafe) private static var ignoresImportedAlpha = false
+
+    @ObjCClassMethod("ignoresAlpha")
+    static func ignoresAlpha() -> Bool { ignoresImportedAlpha }
+
+    @ObjCClassMethod("setIgnoresAlpha:")
+    static func setIgnoresAlpha(_ value: Bool) { ignoresImportedAlpha = value }
+
     var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 1
     /// A system color's name: "System", "controlTextColor".
     var catalogName: String?
@@ -234,6 +242,11 @@ open class NSColor: NSObject {
     static func color(calibratedRed red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) -> NSColor { NSColor(red: red, green: green, blue: blue, alpha: alpha) }
     @ObjCClassMethod("colorWithDeviceRed:green:blue:alpha:")
     static func color(deviceRed red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) -> NSColor { NSColor(red: red, green: green, blue: blue, alpha: alpha) }
+    @ObjCClassMethod("colorWithDeviceCyan:magenta:yellow:black:alpha:")
+    static func color(deviceCyan cyan: CGFloat, magenta: CGFloat, yellow: CGFloat, black: CGFloat, alpha: CGFloat) -> NSColor {
+        let light = 1 - black
+        return NSColor(red: (1 - cyan) * light, green: (1 - magenta) * light, blue: (1 - yellow) * light, alpha: alpha)
+    }
     @ObjCClassMethod("colorWithDisplayP3Red:green:blue:alpha:")
     static func color(displayP3Red red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) -> NSColor { NSColor(red: red, green: green, blue: blue, alpha: alpha) }
     @ObjCClassMethod("colorWithWhite:alpha:")
@@ -782,6 +795,13 @@ open class NSFontManager: NSObject {
         let manager = factory?.object.allocated().initialized().as(NSFontManager.self) ?? NSFontManager()
         shared = manager
         return manager
+    }
+
+    @ObjCMethod("localizedNameForFamily:face:")
+    func localizedName(forFamily family: String?, face: String?) -> String? {
+        guard let family else { return face }
+        guard let face, !face.isEmpty, face != "Regular" else { return family }
+        return "\(family) \(face)"
     }
 
     @ObjCMethod("convertFont:toHaveTrait:")

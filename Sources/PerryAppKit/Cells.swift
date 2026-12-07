@@ -206,6 +206,10 @@ open class NSCell: NSObject {
         if let attributedValue { return attributedValue }
         let attributes = NSMutableDictionary.empty()
         if let font { attributes.set(font, forKey: "NSFont") }
+        let paragraph = NSParagraphStyle()
+        paragraph.alignment = alignment
+        paragraph.lineBreakMode = lineBreakMode
+        attributes.set(paragraph, forKey: "NSParagraphStyle")
         guard let cls = Classes.named("NSAttributedString"), let allocated = Send.object(cls.pointer, "alloc") else { return nil }
         typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
         let made = unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(allocated, ObjCRuntime.selector("initWithString:attributes:"),

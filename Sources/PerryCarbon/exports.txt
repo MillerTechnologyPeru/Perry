@@ -5,6 +5,7 @@
 # underscore, and the provider's entry point.
 _AEManagerInfo
 _AEProcessAppleEvent
+_ATSFontActivateFromFileSpecification
 _ATSFontActivateFromMemory
 _ATSFontFamilyApplyFunction
 _ATSFontFamilyFindFromName
@@ -15,15 +16,18 @@ _ATSFontGetTable
 _ATSFontNotificationSubscribe
 _ATSUCreateStyle
 _ATSUCreateTextLayout
+_ATSUCreateTextLayoutWithTextPtr
 _ATSUDirectGetLayoutDataArrayPtrFromTextLayout
 _ATSUDirectReleaseLayoutDataArrayPtr
 _ATSUDisposeStyle
 _ATSUDisposeTextLayout
 _ATSUDrawText
+_ATSUGetStyleRefCon
 _ATSUGlyphGetScreenMetrics
 _ATSUMeasureTextImage
 _ATSUSetAttributes
 _ATSUSetRunStyle
+_ATSUSetStyleRefCon
 _ATSUSetTextPointerLocation
 _AcquireIconRef
 _ActivateControl

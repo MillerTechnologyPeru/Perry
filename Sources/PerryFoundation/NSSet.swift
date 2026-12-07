@@ -110,6 +110,10 @@ enum Sets {
             return owned(members, cls: cls)
         }
         let add = ObjC.selector("addObject:")
+        guard KeyValueCoding.responds(made, add) else {
+            _ = initialize(made, members)
+            return NSSet(objCOwned: made)
+        }
         for member in members { _ = ObjC.send(made, add, member) }
         return NSSet(objCOwned: made)
     }

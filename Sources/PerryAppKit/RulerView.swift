@@ -10,6 +10,26 @@ import PerryObjCInterop
 /// markers' and the accessory view's.
 @ObjCClass("NSRulerView")
 open class NSRulerView: NSView {
+    private struct MeasurementUnit {
+        let abbreviation: String
+        let pointsPerUnit: CGFloat
+        let stepUpCycle: [Double]
+        let stepDownCycle: [Double]
+    }
+
+    nonisolated(unsafe) private static var registeredUnits: [String: MeasurementUnit] = [:]
+
+    @ObjCClassMethod("registerUnitWithName:abbreviation:unitToPointsConversionFactor:stepUpCycle:stepDownCycle:")
+    static func registerUnit(withName name: String?, abbreviation: String?, conversionFactor: CGFloat,
+                             stepUpCycle: NSObject?, stepDownCycle: NSObject?) {
+        guard let name, !name.isEmpty, let abbreviation, conversionFactor.isFinite, conversionFactor > 0 else { return }
+        func steps(_ array: NSObject?) -> [Double] {
+            array?.as(NSArray.self)?.elements.compactMap { $0.as(NSNumber.self)?.doubleValue() } ?? []
+        }
+        registeredUnits[name] = MeasurementUnit(abbreviation: abbreviation, pointsPerUnit: conversionFactor,
+                                                stepUpCycle: steps(stepUpCycle), stepDownCycle: steps(stepDownCycle))
+    }
+
     /// Not retained: the scroll view holds the ruler.
     var scrollViewObject: UnsafeMutableRawPointer?
     /// NSRulerOrientation: horizontal 0, vertical 1.

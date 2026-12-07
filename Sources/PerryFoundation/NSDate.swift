@@ -198,6 +198,9 @@ public class NSDate: NSObject {
         return date < other ? -1 : (date > other ? 1 : 0)
     }
 
+    @ObjCMethod("isGreaterThanOrEqualTo:")
+    func isGreaterThanOrEqual(to other: NSDate?) -> Bool { compare(other) >= 0 }
+
     @ObjCMethod("isEqualToDate:")
     func isEqual(toDate other: NSDate?) -> Bool { other?.date == date }
 

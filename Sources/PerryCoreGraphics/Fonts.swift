@@ -152,6 +152,19 @@ public func CGFontCreateWithFontName(_ name: Ref?) -> Ref? {
     return Fonts.make(FontState(font: font))
 }
 
+/// On Mac OS X the platform font is a pointer to an ATSFontRef.
+@c(_CGFontCreateWithPlatformFont)
+public func CGFontCreateWithPlatformFont(_ platformFont: UnsafePointer<UInt32>?) -> Ref? {
+    typealias FontName = @convention(c) (UInt32, UnsafeMutablePointer<CChar>, Int) -> Bool
+    let carbon = "/System/Library/Frameworks/Carbon.framework/Carbon"
+    guard let platformFont,
+          let symbol = carbon.withCString({ providerSymbolLookup?($0, "perry_ats_font_postscript_name") }) else { return nil }
+    var name = [CChar](repeating: 0, count: 256)
+    guard unsafeBitCast(symbol, to: FontName.self)(platformFont.pointee, &name, name.count),
+          let font = Fonts.named(String(cString: name)) else { return nil }
+    return Fonts.make(FontState(font: font))
+}
+
 /// A font from a font file's bytes (TrueType, OpenType), written out for
 /// FreeType to open; nil when they are not a font.
 @c(_CGFontCreateWithDataProvider)
@@ -232,6 +245,32 @@ public func CGFontGetGlyphAdvances(_ font: Ref?, _ glyphs: UnsafePointer<UInt16>
 public func perryCGFontGlyphForCharacter(_ font: Ref?, _ character: UInt32) -> UInt16 {
     guard let state = Fonts.state(font) else { return 0 }
     return UInt16(truncatingIfNeeded: state.scaled[UInt(character)])
+}
+
+@c(_CGFontGetGlyphsForUnichars)
+public func CGFontGetGlyphsForUnichars(_ font: Ref?, _ characters: UnsafePointer<UInt16>?,
+                                        _ glyphs: UnsafeMutablePointer<UInt16>?, _ count: Int) -> Bool {
+    guard let characters, let glyphs, count > 0 else { return false }
+    var allFound = true
+    var index = 0
+    while index < count {
+        var scalar = UInt32(characters[index])
+        let isPair = (0xD800..<0xDC00).contains(scalar) && index + 1 < count &&
+            (0xDC00..<0xE000).contains(characters[index + 1])
+        if isPair { scalar = 0x10000 + ((scalar - 0xD800) << 10) + (UInt32(characters[index + 1]) - 0xDC00) }
+        let glyph = perryCGFontGlyphForCharacter(font, scalar)
+        glyphs[index] = glyph
+        if glyph == 0 { allFound = false }
+        if isPair { glyphs[index + 1] = 0 }
+        index += isPair ? 2 : 1
+    }
+    return allFound
+}
+
+@c(_CGFontGetGlyphsForUnicodes)
+public func CGFontGetGlyphsForUnicodes(_ font: Ref?, _ characters: UnsafePointer<UInt16>?,
+                                        _ glyphs: UnsafeMutablePointer<UInt16>?, _ count: Int) -> Bool {
+    CGFontGetGlyphsForUnichars(font, characters, glyphs, count)
 }
 
 /// The glyph of a PostScript glyph name ("A", "uni4E2D"), from the face's

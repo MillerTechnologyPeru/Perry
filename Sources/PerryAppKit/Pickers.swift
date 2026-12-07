@@ -182,7 +182,7 @@ open class NSColorPanel: NSPanel {
         if let colorAction, let colorTarget { Send.void(colorTarget, colorAction.name, objcObject) }
     }
     @ObjCMethod("alpha") func alpha() -> CGFloat { panelColor.alpha }
-    @ObjCMethod("showsAlpha") func panelShowsAlpha() -> Bool { showsAlpha }
+    @ObjCMethod("showsAlpha") func panelShowsAlpha() -> Bool { showsAlpha && !NSColor.ignoresAlpha() }
     @ObjCMethod("setShowsAlpha:") func setShowsAlpha(_ value: Bool) { showsAlpha = value }
     @ObjCMethod("isContinuous") func isContinuous() -> Bool { continuous }
     @ObjCMethod("setContinuous:") func setContinuous(_ value: Bool) { continuous = value }

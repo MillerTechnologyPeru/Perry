@@ -15,6 +15,10 @@ private let attributesWithValues: Set<UInt32> = [7, 8, 11, 12, 13, 14, 55, 56, 7
 
 @ObjCClass("NSOpenGLPixelFormat")
 open class NSOpenGLPixelFormat: NSObject {
+    /// Perry's CGL entry points use the pixel format object as their handle.
+    @ObjCMethod("CGLPixelFormatObj")
+    func cglPixelFormatObject() -> UnsafeMutableRawPointer { objcObject }
+
     var attributes: [UInt32: UInt32] = [:]
 
     public required override init() { super.init() }

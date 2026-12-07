@@ -69,7 +69,9 @@ public class NSMutableString: NSString {
     override func copy() -> NSString { copy(zone: nil) }
 
     @ObjCMethod("appendString:")
-    func append(_ other: String) { storage.value += other }
+    func appendString(_ other: ObjCObject?) {
+        if let value = Strings.value(of: other?.id) { storage.value += value }
+    }
 
     @ObjCMethod("setString:")
     func set(string other: String) { storage.value = other }

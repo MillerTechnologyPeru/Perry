@@ -22,6 +22,7 @@ open class NSMenu: NSObject {
     /// The menu's items' font: the menu font unless one was set.
     @ObjCMethod("font") func menuFont() -> NSFont { font ?? NSFont.menuFont(ofSize: 0) }
     @ObjCMethod("setFont:") func setFont(_ value: NSFont?) { font = value }
+    @ObjCMethod("menuBarHeight") func menuBarHeight() -> CGFloat { MenuBarView.height }
 
     @ObjCMethod("initWithTitle:")
     public required init(title: String?) {
