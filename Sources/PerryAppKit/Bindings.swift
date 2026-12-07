@@ -141,6 +141,10 @@ final class _PerryBinding: NSObject {
                 return
             }
             Send.void(receiver, setter, bool: Send.bool(value?.objcObject, "boolValue"))
+        case "selectionIndex":
+            if target.responds(to: "setSelectionIndex:"), let value, value.responds(to: "integerValue") {
+                send(receiver, "setSelectionIndex:", int: integer(value.objcObject))
+            }
         case "title", "toolTip", "font", "textColor", "image", "contentArray", "content", "contentObject",
              "selectionIndexes", "sortDescriptors", "selectedIndex", "selectedTag", "selectedObject", "selectedValue":
             let setter = "set" + name.prefix(1).uppercased() + name.dropFirst() + ":"
