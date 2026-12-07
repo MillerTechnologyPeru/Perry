@@ -1099,7 +1099,8 @@ open class NSImage: NSObject {
         // size, which ImageIO's 144 dpi gives in points.
         if let pdf = AppKitAssets.pdf(named: name, in: catalog) {
             data = pdf.withUnsafeBytes { NSData.make(bytes: $0.baseAddress, length: UInt($0.count)) }
-            path = nil
+            // Found, as +imageNamed: tells by a path; the data is drawn.
+            path = ""
             decoded = false
             size = .zero
             decodeSize()
@@ -1108,6 +1109,7 @@ open class NSImage: NSObject {
                 return true
             }
             data = nil
+            path = nil
             decoded = false
         }
         return false
