@@ -36,6 +36,8 @@ open class NSView: NSResponder {
     var autoresizingMask: UInt = 0
     var autoresizesSubviews = true
     var needsDisplay = false
+    /// Whether the view's own -drawRect: is running.
+    private var drawingRect = false
     private var drawsOwnDescendants = false
     /// While the view sets its cells' values to draw them (a table's rows),
     /// when what a cell is given is what is being drawn, not a change.
@@ -750,6 +752,9 @@ open class NSView: NSResponder {
 
     @ObjCMethod("setNeedsDisplay:")
     func setNeedsDisplay(_ needs: Bool) {
+        // A view that marks itself while it draws is not drawn again, as on
+        // macOS: Xcode 2.5's toolbar buttons set a new image each time.
+        if needs, drawingRect { return }
         needsDisplay = needs
         guard needs else { return }
         if let ancestor = drawingAncestor { ancestor.setNeedsDisplay(true); return }
@@ -979,6 +984,9 @@ open class NSView: NSResponder {
             NSView.focused = objcObject
             defer { NSView.focused = previous }
             typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, CGRect) -> Void
+            let wasDrawing = drawingRect
+            drawingRect = true
+            defer { drawingRect = wasDrawing }
             unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(objcObject, ObjCRuntime.selector("drawRect:"), bounds)
         }
         needsDisplay = false
