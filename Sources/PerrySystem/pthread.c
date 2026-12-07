@@ -734,6 +734,19 @@ int darwin_pthread_attr_setstack(pthread_attr_t *attributes, void *stack, size_t
     return result(pthread_attr_setstack(attributes, stack, size));
 }
 
+// The guard below a thread's stack. Darwin rounds the size up to whole
+// pages when the thread is made, as glibc does, and answers with the size
+// given.
+int darwin_pthread_attr_setguardsize(pthread_attr_t *attributes, size_t size) DARWIN_SYMBOL(pthread_attr_setguardsize);
+int darwin_pthread_attr_setguardsize(pthread_attr_t *attributes, size_t size) {
+    return result(pthread_attr_setguardsize(attributes, size));
+}
+
+int darwin_pthread_attr_getguardsize(const pthread_attr_t *attributes, size_t *size) DARWIN_SYMBOL(pthread_attr_getguardsize);
+int darwin_pthread_attr_getguardsize(const pthread_attr_t *attributes, size_t *size) {
+    return result(pthread_attr_getguardsize(attributes, size));
+}
+
 int darwin_pthread_attr_getdetachstate(const pthread_attr_t *attributes, int *state) DARWIN_SYMBOL(pthread_attr_getdetachstate);
 int darwin_pthread_attr_getdetachstate(const pthread_attr_t *attributes, int *state) {
     int linux_state = 0;
