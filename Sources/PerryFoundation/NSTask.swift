@@ -48,6 +48,20 @@ enum Tasks {
         return [0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe, 0xcafebabe, 0xbebafeca].contains(magic)
     }
 
+    /// Where a system program a Mac app names is here. Darwin keeps some
+    /// in other directories than Linux does: Sloth runs /usr/sbin/lsof,
+    /// which Debian has in /usr/bin. A path in /bin, /sbin, /usr/bin or
+    /// /usr/sbin that isn't there is found by its name in the others; any
+    /// other path is itself.
+    static func program(_ path: String) -> String {
+        let directories = ["/usr/bin", "/usr/sbin", "/bin", "/sbin"]
+        guard access(path, F_OK) != 0, let slash = path.lastIndex(of: "/"),
+              directories.contains(String(path[..<slash])) else { return path }
+        let name = path[path.index(after: slash)...]
+        guard !name.isEmpty else { return path }
+        return directories.lazy.map { $0 + "/" + name }.first { access($0, X_OK) == 0 } ?? path
+    }
+
     /// Perry's own path, which runs this program.
     static func loaderPath() -> String? {
         var buffer = [CChar](repeating: 0, count: 4096)
@@ -171,7 +185,7 @@ open class NSTask: NSObject {
     func launch(error: UnsafeMutablePointer<id?>?) -> Bool { spawn(error: error) }
 
     private func spawn(error: UnsafeMutablePointer<id?>?) -> Bool {
-        guard !running, let path = launchPath else { return false }
+        guard !running, let path = launchPath.map(Tasks.program) else { return false }
         // A Mac program runs under Perry, as this one does (Chess's engine,
         // a Mach-O in its bundle): perry <path> <arguments>.
         var launchPath = path
