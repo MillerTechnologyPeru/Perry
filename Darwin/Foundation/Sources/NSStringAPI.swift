@@ -56,6 +56,29 @@ extension String {
     public static func localizedStringWithFormat(_ format: String, _ arguments: any CVarArg...) -> String {
         String(format: format, locale: Locale.current, arguments: arguments)
     }
+
+    // MARK: Encodings
+
+    /// The encodings NSString converts to and from, in its order.
+    public static var availableStringEncodings: [Encoding] {
+        var encodings: [Encoding] = []
+        var encoding = NSString.availableStringEncodings
+        while encoding.pointee != 0 {
+            encodings.append(Encoding(rawValue: encoding.pointee))
+            encoding += 1
+        }
+        return encodings
+    }
+
+    /// The encoding C strings are in when none is given.
+    public static var defaultCStringEncoding: Encoding {
+        Encoding(rawValue: NSString.defaultCStringEncoding)
+    }
+
+    /// The encoding's name, as the user's language says it.
+    public static func localizedName(of encoding: Encoding) -> String {
+        NSString.localizedName(of: encoding.rawValue)
+    }
 }
 
 @available(macOS 10.10, iOS 8.0, watchOS 2.0, tvOS 9.0, *)
