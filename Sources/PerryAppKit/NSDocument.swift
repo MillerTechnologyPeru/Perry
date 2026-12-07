@@ -393,6 +393,8 @@ open class NSDocument: NSObject {
     func fileAttributes(toFile path: String?, type: String?, operation: Int) -> NSObject? { nil }
 
     @ObjCMethod("prepareSavePanel:") func prepareSavePanel(_ panel: NSObject?) -> Bool { true }
+    @ObjCMethod("fileNameExtensionWasHiddenInLastRunSavePanel")
+    func fileNameExtensionWasHiddenInLastRunSavePanel() -> Bool { false }
 
     /// Saves to the file the document has; an untitled one has none and, with
     /// no file browser, stays unsaved.
@@ -499,6 +501,9 @@ extension String {
 
 @ObjCClass("NSDocumentController")
 open class NSDocumentController: NSObject {
+    @ObjCMethod("presentError:")
+    func presentError(_ error: NSObject?) -> Bool { App.shared?.presentError(error) ?? false }
+
     nonisolated(unsafe) static var sharedController: NSDocumentController?
     var documents: [NSDocument] = []
     var current: NSDocument?
