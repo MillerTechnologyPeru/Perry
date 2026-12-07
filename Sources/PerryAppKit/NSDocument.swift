@@ -133,10 +133,17 @@ open class NSDocument: NSObject {
     // MARK: Properties
 
     @ObjCMethod("fileURL") func documentFileURL() -> NSObject? { fileURL }
-    @ObjCMethod("setFileURL:") func setFileURL(_ url: NSObject?) { fileURL = url }
+    @ObjCMethod("setFileURL:")
+    func setFileURL(_ url: NSObject?) {
+        fileURL = url
+        synchronizeWindowTitles()
+    }
     /// The file as a path, as documents before Mac OS X 10.4 kept it.
     @ObjCMethod("fileName") func fileName() -> String? { fileURL?.unsafeCast(to: DocumentURL.self).path() }
-    @ObjCMethod("setFileName:") func setFileName(_ path: String?) { fileURL = path.flatMap { DocumentURL.make(path: $0) } }
+    @ObjCMethod("setFileName:")
+    func setFileName(_ path: String?) {
+        setFileURL(path.flatMap { DocumentURL.make(path: $0) })
+    }
     @ObjCMethod("fileType") func documentFileType() -> String? { fileType }
     @ObjCMethod("setFileType:") func setFileType(_ type: String?) { fileType = type }
     @ObjCMethod("fileModificationDate") func fileModificationDate() -> NSObject? { nil }
@@ -146,7 +153,11 @@ open class NSDocument: NSObject {
         if let name = (fileURL.map { $0.unsafeCast(to: DocumentURL.self) })?.lastPathComponent() { return name }
         return "Untitled"
     }
-    @ObjCMethod("setDisplayName:") func setDisplayName(_ name: String?) { customDisplayName = name }
+    @ObjCMethod("setDisplayName:")
+    func setDisplayName(_ name: String?) {
+        customDisplayName = name
+        synchronizeWindowTitles()
+    }
     @ObjCMethod("isDraft") func isDraft() -> Bool { draft }
     @ObjCMethod("setDraft:") func setDraft(_ value: Bool) { draft = value }
     @ObjCMethod("isInViewingMode") func isInViewingMode() -> Bool { false }
@@ -184,6 +195,12 @@ open class NSDocument: NSObject {
     @ObjCMethod("setPrintInfo:") func setPrintInfo(_ info: NSObject?) { documentPrintInfo = info }
 
     // MARK: Windows
+
+    private func synchronizeWindowTitles() {
+        for controller in controllers {
+            Send.void(controller.objcObject, "synchronizeWindowTitleWithDocumentName")
+        }
+    }
 
     @ObjCMethod("windowNibName") func windowNibName() -> String? { nil }
     @ObjCMethod("windowControllers") func windowControllers() -> NSObject { NSMutableArray.of(controllers.map { NSObject($0.objcObject) }) }
@@ -668,8 +685,20 @@ open class NSDocumentController: NSObject {
     }
     @ObjCMethod("typeForContentsOfURL:error:")
     func type(forContentsOf url: NSObject?, error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> String? {
-        let ext = url?.unsafeCast(to: DocumentURL.self).pathExtension()?.lowercased() ?? ""
-        if let match = Documents.declared.first(where: { $0.extensions.contains { $0.lowercased() == ext } }) { return match.name }
+        let documentURL = url?.unsafeCast(to: DocumentURL.self)
+        let ext = documentURL?.pathExtension()?.lowercased() ?? ""
+        let matches = Documents.declared.filter { $0.extensions.contains { $0.lowercased() == ext } }
+        if let first = matches.first {
+            // An app can use the same extension for a regular file and a package.
+            if matches.contains(where: { $0.isPackage != first.isPackage }), let path = documentURL?.path() {
+                var info = stat()
+                if stat(path, &info) == 0 {
+                    let directory = info.st_mode & S_IFMT == S_IFDIR
+                    if let match = matches.first(where: { $0.isPackage == directory }) { return match.name }
+                }
+            }
+            return first.name
+        }
         if let any = defaultType() ?? Documents.declared.first?.name { return any }
         // NSFileReadUnknownError.
         error?.pointee = DocumentError.make(domain: "NSCocoaErrorDomain", code: 256, userInfo: nil).objcObject
