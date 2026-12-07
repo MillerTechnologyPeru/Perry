@@ -615,6 +615,8 @@ open class NSWindow: NSResponder {
     @ObjCMethod("setFrameAutosaveName:") func setFrameAutosaveName(_ name: String?) -> Bool { frameAutosaveName = name ?? ""; return true }
     @ObjCMethod("frameAutosaveName") func windowFrameAutosaveName() -> String { frameAutosaveName }
     @ObjCMethod("setFrameUsingName:") func setFrameUsingName(_ name: NSObject?) -> Bool { false }
+    @ObjCMethod("setFrameUsingName:force:")
+    func setFrameUsingName(_ name: NSObject?, force: Bool) -> Bool { setFrameUsingName(name) }
     @ObjCMethod("saveFrameUsingName:") func saveFrameUsingName(_ name: NSObject?) {}
 
     /// The frame as AppKit saves it: the window's origin and size, then the
@@ -1259,6 +1261,25 @@ open class NSWindow: NSResponder {
     // MARK: First responder and events
 
     @ObjCMethod("firstResponder") func firstResponder() -> NSObject? { firstResponderObject.map(NSObject.init) }
+
+    private var sharedFieldEditor: NSTextView?
+
+    @ObjCMethod("fieldEditor:forObject:")
+    func fieldEditor(_ create: Bool, for object: NSObject?) -> NSTextView? {
+        if sharedFieldEditor == nil, create {
+            let editor = NSTextView(frame: .zero)
+            editor.fieldEditor = true
+            sharedFieldEditor = editor
+        }
+        return sharedFieldEditor
+    }
+
+    @ObjCMethod("endEditingFor:")
+    func endEditing(for object: NSObject?) {
+        if let editor = sharedFieldEditor, firstResponderObject == editor.objcObject {
+            _ = makeFirstResponder(nil)
+        }
+    }
     @ObjCMethod("initialFirstResponder") func windowInitialFirstResponder() -> NSObject? { initialFirstResponder }
     @ObjCMethod("setInitialFirstResponder:") func setInitialFirstResponder(_ responder: NSObject?) { initialFirstResponder = responder }
 
@@ -1467,6 +1488,8 @@ open class NSWindow: NSResponder {
 /// NSPanel: a window for auxiliary content.
 @ObjCClass("NSPanel")
 open class NSPanel: NSWindow {
+    @ObjCMethod("obscure") func obscure() { orderOut(nil) }
+
     @ObjCMethod("canBecomeMainWindow")
     override func canBecomeMainWindow() -> Bool { false }
 
