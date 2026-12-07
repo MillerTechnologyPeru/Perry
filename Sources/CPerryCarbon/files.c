@@ -537,6 +537,19 @@ OSErr carbon_PBReadSync(IOParam *block) {
     return block->ioResult = read_block(block);
 }
 
+typedef void (*IOCompletionUPP)(IOParam *);
+
+IOCompletionUPP carbon_NewIOCompletionUPP(IOCompletionUPP routine) CARBON_SYMBOL(NewIOCompletionUPP);
+IOCompletionUPP carbon_NewIOCompletionUPP(IOCompletionUPP routine) { return routine; }
+
+void carbon_DisposeIOCompletionUPP(IOCompletionUPP routine) CARBON_SYMBOL(DisposeIOCompletionUPP);
+void carbon_DisposeIOCompletionUPP(IOCompletionUPP routine) { (void)routine; }
+
+void carbon_InvokeIOCompletionUPP(IOParam *block, IOCompletionUPP routine) CARBON_SYMBOL(InvokeIOCompletionUPP);
+void carbon_InvokeIOCompletionUPP(IOParam *block, IOCompletionUPP routine) {
+    if (routine) routine(block);
+}
+
 // Asynchronous reads: in order, on a thread of their own, each block's
 // result set and then its completion routine called, as a Mac's are.
 static pthread_mutex_t reads_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -555,7 +568,7 @@ static void *run_reads(void *unused) {
         block->qLink = NULL;
         OSErr result = read_block(block);
         __atomic_store_n(&block->ioResult, result, __ATOMIC_SEQ_CST);
-        if (block->ioCompletion) block->ioCompletion(block);
+        carbon_InvokeIOCompletionUPP(block, block->ioCompletion);
     }
     return NULL;
 }
@@ -604,15 +617,20 @@ OSErr carbon_GetFPos(int16_t reference, int32_t *position) {
 
 // MARK: - Forks
 
-void carbon_FSGetDataForkName(HFSUniStr255 *name) CARBON_SYMBOL(FSGetDataForkName);
-void carbon_FSGetDataForkName(HFSUniStr255 *name) { if (name) name->length = 0; }
+OSErr carbon_FSGetDataForkName(HFSUniStr255 *name) CARBON_SYMBOL(FSGetDataForkName);
+OSErr carbon_FSGetDataForkName(HFSUniStr255 *name) {
+    if (!name) return paramErr;
+    name->length = 0;
+    return noErr;
+}
 
-void carbon_FSGetResourceForkName(HFSUniStr255 *name) CARBON_SYMBOL(FSGetResourceForkName);
-void carbon_FSGetResourceForkName(HFSUniStr255 *name) {
+OSErr carbon_FSGetResourceForkName(HFSUniStr255 *name) CARBON_SYMBOL(FSGetResourceForkName);
+OSErr carbon_FSGetResourceForkName(HFSUniStr255 *name) {
     static const char fork[] = "RESOURCE_FORK";
-    if (!name) return;
+    if (!name) return paramErr;
     name->length = sizeof fork - 1;
     for (size_t index = 0; index < sizeof fork - 1; index++) name->unicode[index] = (uint16_t)fork[index];
+    return noErr;
 }
 
 OSErr carbon_FSOpenFork(const FSRef *ref, size_t nameLength, const uint16_t *name, int8_t permission, int16_t *reference)
@@ -1249,3 +1267,59 @@ OSStatus carbon_LSOpenFSRef(const FSRef *ref, FSRef *launched) {
 }
 
 #endif  // PERRY_CARBON_SWIFT
+
+#pragma pack(push, 2)
+typedef struct {
+    void *queue_link;
+    int16_t queue_type, trap;
+    void *command, *completion;
+    volatile OSErr result;
+    const uint8_t *name_ptr;
+    int16_t volume, reserved1;
+    uint8_t reserved2, reserved3;
+    const FSRef *ref;
+    uint32_t which_info;
+    void *catalog_info;
+    unsigned long name_length;
+    const uint16_t *name;
+    int32_t directory;
+    FSSpec *spec;
+    FSRef *parent_ref, *new_ref;
+    uint32_t encoding_hint;
+    HFSUniStr255 *out_name;
+} CarbonFSRefParam;
+#pragma pack(pop)
+
+OSErr carbon_PBGetCatalogInfoSync(CarbonFSRefParam *block) CARBON_SYMBOL(PBGetCatalogInfoSync);
+OSErr carbon_PBGetCatalogInfoSync(CarbonFSRefParam *block) {
+    if (!block) return paramErr;
+    OSErr (*get_catalog)(const FSRef *, uint32_t, void *, HFSUniStr255 *, FSSpec *, FSRef *) =
+        carbon_function(CORESERVICES, "_FSGetCatalogInfo");
+    block->completion = NULL;
+    block->result = get_catalog ? get_catalog(block->ref, block->which_info, block->catalog_info, block->out_name,
+                                             block->spec, block->parent_ref) : unimpErr;
+    return block->result;
+}
+
+OSErr carbon_PBMakeFSRefSync(CarbonFSRefParam *block) CARBON_SYMBOL(PBMakeFSRefSync);
+OSErr carbon_PBMakeFSRefSync(CarbonFSRefParam *block) {
+    if (!block) return paramErr;
+    OSErr (*make_spec)(int16_t, int32_t, const uint8_t *, FSSpec *) = carbon_function(CORESERVICES, "_FSMakeFSSpec");
+    OSErr (*make_ref)(const FSSpec *, FSRef *) = carbon_function(CORESERVICES, "_FSpMakeFSRef");
+    block->completion = NULL;
+    FSSpec spec;
+    OSErr status = make_spec && make_ref
+        ? make_spec(block->volume, block->directory, block->name_ptr, &spec) : unimpErr;
+    if (status == noErr) status = make_ref(&spec, block->new_ref);
+    return block->result = status;
+}
+
+OSStatus carbon_FNNotify(const FSRef *ref, uint32_t message, uint32_t flags) CARBON_SYMBOL(FNNotify);
+OSStatus carbon_FNNotify(const FSRef *ref, uint32_t message, uint32_t flags) {
+    if (!ref || message != 1 || flags) return paramErr;
+    int32_t (*make_path)(const FSRef *, char *, uint32_t) = carbon_function(CORESERVICES, "_FSRefMakePath");
+    char path[PATH_MAX];
+    if (!make_path) return unimpErr;
+    // Linux file monitors receive the underlying directory changes.
+    return make_path(ref, path, sizeof path);
+}
