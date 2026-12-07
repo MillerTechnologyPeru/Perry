@@ -1,6 +1,7 @@
 import Glibc
 import GraphiteCore
 import GraphiteFiles
+import PerryObjCInterop
 
 // Mac apps' alone: armv7 runs only iOS apps, so it has none of this.
 #if !arch(arm)
@@ -497,4 +498,53 @@ public func FSGetHFSUniStrFromString(_ string: UnsafeMutableRawPointer?, _ name:
     for (index, unit) in units.enumerated() { name[1 + index] = unit }
     return 0
 }
+// CoreServices' legacy volume notification service has no separate daemon.
+@c(_RequestVolumeNotification)
+public func RequestVolumeNotification(_ callback: UnsafeRawPointer?, _ context: UnsafeMutableRawPointer?) -> Int32 {
+    -4  // unimpErr
+}
+
+private final class FileReservation {
+    let descriptor: Int32
+    init(_ descriptor: Int32) { self.descriptor = descriptor }
+    deinit { _ = close(descriptor) }
+}
+
+@ObjCClass("FSReservation")
+final class FSReservation: NSObject {
+    fileprivate static let reservations = StateTable<FileReservation>()
+
+    @ObjCMethod("dealloc")
+    func dealloc() {
+        Self.reservations.remove(objcObject)
+        ObjCRuntime.superDealloc(objcObject, definedOn: FSReservation.objCClass.pointer)
+    }
+}
+
+/// Keep the lock on the item itself, so renaming the directory does not
+/// allow another process to acquire the same reservation through a new path.
+@c(_FSReservationCreateWithPath)
+public func FSReservationCreateWithPath(_ allocator: UnsafeRawPointer?, _ path: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    guard let path else { return nil }
+    let string = NSObject(path)
+    guard string.isString else { return nil }
+    let descriptor = open(string.stringValue, O_RDONLY | O_CLOEXEC | O_NONBLOCK)
+    guard descriptor >= 0 else { return nil }
+    let object = FSReservation()
+    FSReservation.reservations.set(object.objcObject, FileReservation(descriptor))
+    return object.objCOwnedReturnValue()
+}
+
+@c(_FSReservationAcquire)
+public func FSReservationAcquire(_ reservation: UnsafeMutableRawPointer?, _ mode: Int32, _ options: UInt32,
+                                 _ callback: UnsafeRawPointer?, _ context: UnsafeMutableRawPointer?) -> Int32 {
+    guard let state = FSReservation.reservations[reservation], mode == 1 || mode == 2 else { return Int32(paramErr) }
+    let operation = mode == 2 ? LOCK_EX : LOCK_SH
+    while flock(state.descriptor, operation | LOCK_NB) != 0 {
+        if errno == EINTR { continue }
+        return errno == EWOULDBLOCK ? -47 : -36  // fBsyErr, ioErr
+    }
+    return 0
+}
+
 #endif
