@@ -501,3 +501,25 @@ public func UTTypeCopyDeclaration(_ identifier: UnsafeMutableRawPointer?) -> Uns
 
 @c(_UTTypeCopyDeclaringBundleURL)
 public func UTTypeCopyDeclaringBundleURL(_ identifier: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? { nil }
+
+// Mac apps' alone, over TextEncodingConverter.swift's encodings.
+#if !arch(arm)
+/// CFStringRef UTCreateStringForOSType(OSType): its four bytes as MacRoman,
+/// zeros included; an empty string for 0.
+@c(_UTCreateStringForOSType)
+public func UTCreateStringForOSType(_ type: UInt32) -> UnsafeMutableRawPointer? {
+    let bytes = type == 0 ? [] : [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: type >> $0) }
+    return owned(bytes.isEmpty ? "" : bytes.withUnsafeBytes { TextEncodings.decode($0, 0) })
+}
+
+/// OSType UTGetOSTypeFromString(CFStringRef): its first four characters as
+/// MacRoman, padded with zeros; 0 when one of them has no MacRoman byte.
+@c(_UTGetOSTypeFromString)
+public func UTGetOSTypeFromString(_ string: UnsafeMutableRawPointer?) -> UInt32 {
+    guard let string = text(string) else { return 0 }
+    var first = String.UnicodeScalarView()
+    first.append(contentsOf: string.unicodeScalars.prefix(4))
+    guard let bytes = TextEncodings.encode(String(first)[...], 0), bytes.count <= 4 else { return 0 }
+    return (0..<4).reduce(0) { $0 << 8 | UInt32($1 < bytes.count ? bytes[$1] : 0) }
+}
+#endif
