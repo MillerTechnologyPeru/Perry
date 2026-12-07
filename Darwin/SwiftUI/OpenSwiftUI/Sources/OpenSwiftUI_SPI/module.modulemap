@@ -53,6 +53,11 @@ module libAccessibilityPrivate {
     export *
 }
 
+module AppKitViews_Perry {
+    umbrella "Shims/AppKit"
+    export *
+}
+
 module UIFoundation_Private {
     umbrella "Shims/UIFoundation"
     export *
