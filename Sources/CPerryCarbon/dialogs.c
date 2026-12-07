@@ -427,3 +427,12 @@ int16_t carbon_NoteAlert(int16_t identifier, void *filter) { (void)filter; retur
 
 int16_t carbon_CautionAlert(int16_t identifier, void *filter) CARBON_SYMBOL(CautionAlert);
 int16_t carbon_CautionAlert(int16_t identifier, void *filter) { (void)filter; return run_alert(identifier, 0); }
+
+
+// On Mac OS X Navigation Services is provided by the framework and does
+// not require an explicit preload.
+OSErr carbon_NavLoad(void) CARBON_SYMBOL(NavLoad);
+OSErr carbon_NavLoad(void) { return noErr; }
+
+OSErr carbon_NavUnload(void) CARBON_SYMBOL(NavUnload);
+OSErr carbon_NavUnload(void) { return noErr; }
