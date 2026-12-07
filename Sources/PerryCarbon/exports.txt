@@ -358,6 +358,7 @@ _GetPenState
 _GetPictInfo
 _GetPicture
 _GetPixBaseAddr
+_GetPixBounds
 _GetPixDepth
 _GetPixRowBytes
 _GetPixelsState
