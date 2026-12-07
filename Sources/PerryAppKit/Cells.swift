@@ -1219,6 +1219,13 @@ open class NSButtonCell: NSActionCell {
         drawContents(in: frame, light: false)
     }
 
+    @ObjCMethod("drawTitle:withFrame:inView:")
+    func drawTitle(_ title: NSAttributedString?, withFrame frame: CGRect, in view: NSView?) -> CGRect {
+        guard let title else { return .zero }
+        let runs = Text.runs(title, font: effectiveFont, color: displayColor(nil)).runs
+        return drawButtonTitle(runs, in: frame)
+    }
+
     /// A help button (NSBezelStyleHelpButton): a circle with a "?",
     /// whatever its title.
     private func drawHelp(_ frame: CGRect, context: CGRef) {
@@ -1263,13 +1270,20 @@ open class NSButtonCell: NSActionCell {
             picture.draw(in: CGRect(x: imageX, y: frame.midY - size.height / 2, width: size.width, height: size.height))
             textFrame = CGRect(x: imagePosition == 2 ? start + size.width + 4 : start, y: frame.minY, width: textWidth + 1, height: frame.height)
         }
+        _ = drawButtonTitle(runs, in: textFrame)
+    }
+
+    private func drawButtonTitle(_ runs: [TextRun], in frame: CGRect) -> CGRect {
         let lineHeight = Text.lineHeight(effectiveFont)
         var style = TextStyle()
         style.alignment = alignment == 4 ? 1 : alignment
         style.maximumLines = 1
         style.lineBreakMode = 4
-        let top = (textFrame.height - lineHeight) / 2
-        Text.draw(runs, in: CGRect(x: textFrame.minX, y: textFrame.minY + top.rounded(.down), width: textFrame.width, height: lineHeight), style: style)
+        let top = (frame.height - lineHeight) / 2
+        let titleFrame = CGRect(x: frame.minX, y: frame.minY + top.rounded(.down),
+                                width: frame.width, height: lineHeight)
+        Text.draw(runs, in: titleFrame, style: style)
+        return titleFrame
     }
 
     /// A check box or radio button, and its title to the right.
