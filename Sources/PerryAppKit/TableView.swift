@@ -75,6 +75,8 @@ open class NSTableView: NSControl {
     var clickedColumn = -1
     var selection: [Int] = []
     var lastSelected = -1
+    var selectionPostingOff = 0
+    var selectionPostPending = false
     var nibs: [String: NSNib] = [:]
     var reusable: [String: [NSView]] = [:]
     var rowViews: [Int: NSTableRowView] = [:]
@@ -778,6 +780,23 @@ open class NSTableView: NSControl {
         selection = rows
         lastSelected = rows.last ?? -1
         refreshSelection()
+        guard selectionPostingOff == 0 else { selectionPostPending = true; return }
+        postSelectionChange()
+    }
+
+    /// AppKit's private pair that holds the selection notice back while a
+    /// client changes it in steps (Xcode's outline views call it), then
+    /// posts it once if the selection changed.
+    @ObjCMethod("_disableSelectionPosting") func disableSelectionPosting() { selectionPostingOff += 1 }
+    @ObjCMethod("_enableSelectionPostingAndPost")
+    func enableSelectionPostingAndPost() {
+        selectionPostingOff = max(0, selectionPostingOff - 1)
+        guard selectionPostingOff == 0, selectionPostPending else { return }
+        selectionPostPending = false
+        postSelectionChange()
+    }
+
+    func postSelectionChange() {
         let names = selectionDidChange
         let notification = NSNotification.make(name: names.notification, object: self)
         if Send.responds(delegateObject, names.selector) { Send.void(delegateObject, names.selector, notification.objcObject) }
