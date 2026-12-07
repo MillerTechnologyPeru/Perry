@@ -114,7 +114,10 @@ open class NSPopUpButton: NSButton {
         guard let chosen else { return }
         // An item of the button's own menu becomes a pop-up's selection; one
         // from a submenu only sends its action.
-        if !cell.pullsDown, let index = cell.items.firstIndex(where: { $0 === chosen }) { cell.selectItem(at: index) }
+        if !cell.pullsDown, let index = cell.items.firstIndex(where: { $0 === chosen }) {
+            cell.selectItem(at: index)
+            BindingTable.pushSelectedIndex(of: objcObject)
+        }
         setNeedsDisplay(true)
         perform(chosen)
     }
