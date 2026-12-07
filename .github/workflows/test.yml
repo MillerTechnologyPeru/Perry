@@ -281,16 +281,16 @@ jobs:
         run: Scripts/build-cctools.sh
 
       # Before Build: these run in the image as this user, and write
-      # .build before the build makes it root's. i386 has no Swift, so its
+      # .build before the build makes it root's. i386 has no Swift here (so no
+      # Carbon, which needs it), and its
       # fixtures are the C ones.
       - name: Build i386
         if: matrix.arch == 'x86_64'
         run: |
           Scripts/build-i386-sdk.sh --sysroot-only
-          for part in loader system carbon opengl quicktime audiotoolbox; do
+          for part in loader system opengl quicktime audiotoolbox; do
             Scripts/build-i386-$part.sh
           done
-          Scripts/check-carbon-exports.sh .build/i386/bin/libPerryCarbon.so
           Scripts/build-i386-fixtures.sh 10.6 hello.c system.c legacy_files.c legacy_start.c legacy_audio.c
 
       - name: Restore the armv7 SDK
@@ -453,9 +453,9 @@ jobs:
           name: benchmarks-arm64-release
           path: benchmarks.json
 
-  # PowerPC's loader, Carbon provider and sysroot with a cross gcc, and a
-  # smoke run under qemu-ppc. Its fixtures need Xcode 3.2.6, which CI
-  # can't have, and it has no Swift.
+  # PowerPC's loader and sysroot with a cross gcc, and a smoke run under
+  # qemu-ppc. Its fixtures need Xcode 3.2.6, which CI can't have, and it has
+  # no Swift, so no Carbon, which needs it.
   ppc:
     name: PowerPC
     runs-on: ubuntu-24.04
@@ -474,7 +474,5 @@ jobs:
           PPC_CC: powerpc-linux-gnu-gcc
         run: |
           Scripts/build-ppc-loader.sh
-          Scripts/build-ppc-carbon.sh
-          NM=powerpc-linux-gnu-nm Scripts/check-carbon-exports.sh .build/ppc/bin/libPerryCarbon.so
           Scripts/build-ppc-sysroot.sh
           Scripts/test-ppc-smoke.sh
