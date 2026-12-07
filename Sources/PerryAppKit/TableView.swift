@@ -944,6 +944,8 @@ open class NSTableView: NSControl {
     @ObjCMethod("preparedCellAtColumn:row:")
     func preparedCell(atColumn index: Int, row: Int) -> NSCell? {
         guard columns.indices.contains(index), let cell = columns[index].cell(forRow: row) else { return nil }
+        // Cell subclasses use their control view for row geometry while drawing.
+        cell.controlViewObject = objcObject
         // Through -setObjectValue:, which a button cell takes as its state
         // and subclasses (Xcode's) override.
         let value = objectValue(column: columns[index], row: row)
