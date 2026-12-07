@@ -172,6 +172,9 @@ void carbon_UnionRgn(RgnHandle a, RgnHandle b, RgnHandle out) {
 
 // MARK: - Pixel maps
 
+CTabHandle carbon_GetCTable(int16_t identifier) CARBON_SYMBOL(GetCTable);
+void carbon_DisposeCTable(CTabHandle table) CARBON_SYMBOL(DisposeCTable);
+
 static PixMapHandle pixmap_new(int width, int height, int depth, void *pixels, long rowBytes) {
     PixMapHandle handle = malloc(sizeof *handle);
     PixMap *pixmap = calloc(1, sizeof *pixmap);
@@ -191,6 +194,7 @@ static PixMapHandle pixmap_new(int width, int height, int depth, void *pixels, l
     pixmap->cmpCount = 3;
     pixmap->cmpSize = depth == 32 ? 8 : 5;
     pixmap->pixelFormat = depth == 32 ? 0x20 : 0x10;   // k32ARGBPixelFormat, k16BE555PixelFormat
+    pixmap->pmTable = carbon_GetCTable(8);
     *handle = pixmap;
     return handle;
 }
@@ -425,6 +429,7 @@ void carbon_port_resize(CGrafPtr port, int width, int height) {
 void carbon_port_free(CGrafPtr port) {
     if (!port) return;
     if (port->ownsPixels) free((*port->pixmap)->baseAddr);
+    carbon_DisposeCTable((*port->pixmap)->pmTable);
     free(*port->pixmap);
     free(port->pixmap);
     carbon_DisposeRgn(port->clip);
@@ -439,6 +444,9 @@ CGrafPtr carbon_current_port(void) {
     if (!current_port) current_port = carbon_port_new(1, 1, 32, NULL, 0);
     return current_port;
 }
+
+CGrafPtr carbon_GetQDGlobalsThePort(void) CARBON_SYMBOL(GetQDGlobalsThePort);
+CGrafPtr carbon_GetQDGlobalsThePort(void) { return carbon_current_port(); }
 
 static CGrafPtr port_from(void *pointer) {
     CGrafPtr port = pointer;
@@ -501,6 +509,67 @@ RgnHandle carbon_GetPortVisibleRegion(CGrafPtr port, RgnHandle region) CARBON_SY
 RgnHandle carbon_GetPortVisibleRegion(CGrafPtr port, RgnHandle region) {
     if ((port = port_from(port)) && region) **region = **port->visible;
     return region;
+}
+
+void carbon_SetPortVisibleRegion(CGrafPtr port, RgnHandle region) CARBON_SYMBOL(SetPortVisibleRegion);
+void carbon_SetPortVisibleRegion(CGrafPtr port, RgnHandle region) {
+    if ((port = port_from(port)) && region && *region) **port->visible = **region;
+}
+
+RgnHandle carbon_GetGrayRgn(void) CARBON_SYMBOL(GetGrayRgn);
+RgnHandle carbon_GetGrayRgn(void) {
+    static RgnHandle region;
+    Rect screen = (*carbon_main_device())->gdRect;
+    if (ui_menu_bar_visible()) screen.top += 22;
+    if (!region) region = carbon_region_new(&screen);
+    else (*region)->bounds = screen;
+    return region;
+}
+
+// Match Graphite's port geometry. PortSize leaves pixel storage alone.
+void carbon_PortSize(int16_t width, int16_t height) CARBON_SYMBOL(PortSize);
+void carbon_PortSize(int16_t width, int16_t height) {
+    CGrafPtr port = carbon_current_port();
+    port->portRect.right = port->portRect.left + width;
+    port->portRect.bottom = port->portRect.top + height;
+}
+
+void carbon_MovePortTo(int16_t left, int16_t top) CARBON_SYMBOL(MovePortTo);
+void carbon_MovePortTo(int16_t left, int16_t top) {
+    CGrafPtr port = carbon_current_port();
+    Rect *pixels = &(*port->pixmap)->bounds;
+    carbon_OffsetRect(pixels, port->portRect.left - left - pixels->left, port->portRect.top - top - pixels->top);
+}
+
+void carbon_SetOrigin(int16_t horizontal, int16_t vertical) CARBON_SYMBOL(SetOrigin);
+void carbon_SetOrigin(int16_t horizontal, int16_t vertical) {
+    CGrafPtr port = carbon_current_port();
+    int16_t dh = horizontal - port->portRect.left, dv = vertical - port->portRect.top;
+    carbon_OffsetRect(&port->portRect, dh, dv);
+    carbon_OffsetRect(&(*port->pixmap)->bounds, dh, dv);
+    carbon_OffsetRect(&(*port->visible)->bounds, dh, dv);
+}
+
+OSStatus carbon_CreateCGContextForPort(CGrafPtr port, void **context) CARBON_SYMBOL(CreateCGContextForPort);
+OSStatus carbon_CreateCGContextForPort(CGrafPtr port, void **context) {
+    if (!context) return paramErr;
+    *context = NULL;
+    if (!(port = port_from(port))) return paramErr;
+    PixMap *pixels = *port->pixmap;
+    int width = pixels->bounds.right - pixels->bounds.left, height = pixels->bounds.bottom - pixels->bounds.top;
+    if (width <= 0 || height <= 0 || !pixels->baseAddr) return paramErr;
+    if (pixels->pixelSize != 32) return unimpErr;
+    const char *graphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
+    void *(*color_space)(void) = carbon_function(graphics, "_CGColorSpaceCreateDeviceRGB");
+    void *(*bitmap)(void *, size_t, size_t, size_t, size_t, void *, uint32_t) =
+        carbon_function(graphics, "_CGBitmapContextCreate");
+    void (*release_space)(void *) = carbon_function(graphics, "_CGColorSpaceRelease");
+    if (!color_space || !bitmap || !release_space) return unimpErr;
+    void *space = color_space();
+    if (!space) return memFullErr;
+    *context = bitmap(pixels->baseAddr, width, height, 8, pixels->rowBytes & 0x3fff, space, 6 | (4u << 12));
+    release_space(space);
+    return *context ? noErr : memFullErr;
 }
 
 void carbon_GetClip(RgnHandle region) CARBON_SYMBOL(GetClip);
@@ -589,6 +658,7 @@ CTabHandle carbon_GetCTable(int16_t identifier) {
     if (identifier > 32 && identifier <= 40) count = 1 << (identifier - 32);
     CTabHandle handle = malloc(sizeof *handle);
     ColorTable *table = calloc(1, sizeof(ColorTable) + sizeof(ColorSpec) * (size_t)count);
+    if (!handle || !table) { free(handle); free(table); return NULL; }
     table->ctSize = (int16_t)(count - 1);
     for (int index = 0; index < count; index++) {
         uint16_t level = (uint16_t)(0xffff - index * (0xffff / (count > 1 ? count - 1 : 1)));
@@ -608,18 +678,63 @@ void carbon_DisposeCTable(CTabHandle table) {
 void carbon_CTabChanged(CTabHandle table) CARBON_SYMBOL(CTabChanged);
 void carbon_CTabChanged(CTabHandle table) { if (table && *table) (*table)->ctSeed++; }
 
-typedef struct { int16_t count; RGBColor colors[256]; } carbon_palette;
+typedef struct {
+    int16_t count;
+    struct {
+        RGBColor color;
+        int16_t usage, tolerance;
+    } entries[256];
+} carbon_palette;
+
+void carbon_CTab2Palette(CTabHandle table, carbon_palette **palette, int16_t usage, int16_t tolerance)
+    CARBON_SYMBOL(CTab2Palette);
+void carbon_CTab2Palette(CTabHandle table, carbon_palette **palette, int16_t usage, int16_t tolerance) {
+    if (!table || !*table || !palette || !*palette) return;
+    int count = (*table)->ctSize + 1;
+    if (count < 0 || count > 256) return;
+    (*palette)->count = (int16_t)count;
+    for (int index = 0; index < count; index++) {
+        (*palette)->entries[index].color = (*table)->ctTable[index].rgb;
+        (*palette)->entries[index].usage = usage;
+        (*palette)->entries[index].tolerance = tolerance;
+    }
+}
 
 void *carbon_NewPalette(int16_t count, CTabHandle table, int16_t usage, int16_t tolerance) CARBON_SYMBOL(NewPalette);
 void *carbon_NewPalette(int16_t count, CTabHandle table, int16_t usage, int16_t tolerance) {
-    (void)usage; (void)tolerance;
+    if (count < 0) return NULL;
     carbon_palette **handle = malloc(sizeof *handle);
     carbon_palette *palette = calloc(1, sizeof *palette);
+    if (!handle || !palette) { free(handle); free(palette); return NULL; }
     palette->count = count > 256 ? 256 : count;
-    for (int index = 0; table && index < palette->count && index <= (*table)->ctSize; index++)
-        palette->colors[index] = (*table)->ctTable[index].rgb;
+    for (int index = 0; index < palette->count; index++) {
+        if (table && *table && index <= (*table)->ctSize)
+            palette->entries[index].color = (*table)->ctTable[index].rgb;
+        palette->entries[index].usage = usage;
+        palette->entries[index].tolerance = tolerance;
+    }
     *handle = palette;
     return handle;
+}
+
+void *carbon_GetNewPalette(int16_t resource) CARBON_SYMBOL(GetNewPalette);
+void *carbon_GetNewPalette(int16_t resource) {
+    Handle (*get_resource)(uint32_t, int16_t) = carbon_function(CORESERVICES, "_GetResource");
+    long (*handle_size)(Handle) = carbon_function(CORESERVICES, "_GetHandleSize");
+    Handle handle = get_resource ? get_resource(0x706c7474, resource) : NULL; // 'pltt'
+    if (!handle || !*handle || !handle_size) return NULL;
+    const uint8_t *bytes = (const uint8_t *)*handle;
+    long length = handle_size(handle);
+    if (length < 16) return NULL;
+    unsigned count = (bytes[0] << 8) | bytes[1];
+    if (count > 256 || (long)(16 + count * 16) > length) return NULL;
+    carbon_palette **palette = carbon_NewPalette((int16_t)count, NULL, 0, 0);
+    if (!palette) return NULL;
+    for (unsigned index = 0; index < count; index++) {
+        const uint8_t *color = bytes + 16 + index * 16;
+        (*palette)->entries[index].color = (RGBColor){(color[0] << 8) | color[1], (color[2] << 8) | color[3], (color[4] << 8) | color[5]};
+    }
+    return palette;
 }
 
 void carbon_DisposePalette(carbon_palette **palette) CARBON_SYMBOL(DisposePalette);
@@ -631,7 +746,7 @@ void carbon_DisposePalette(carbon_palette **palette) {
 
 void carbon_SetEntryColor(carbon_palette **palette, int16_t entry, const RGBColor *color) CARBON_SYMBOL(SetEntryColor);
 void carbon_SetEntryColor(carbon_palette **palette, int16_t entry, const RGBColor *color) {
-    if (palette && color && entry >= 0 && entry < (*palette)->count) (*palette)->colors[entry] = *color;
+    if (palette && color && entry >= 0 && entry < (*palette)->count) (*palette)->entries[entry].color = *color;
 }
 
 void carbon_Index2Color(int32_t index, RGBColor *color) CARBON_SYMBOL(Index2Color);
@@ -696,6 +811,16 @@ PixMapHandle carbon_GetGWorldPixMap(CGrafPtr world) { return carbon_GetPortPixMa
 GDHandle carbon_GetGWorldDevice(CGrafPtr world) CARBON_SYMBOL(GetGWorldDevice);
 GDHandle carbon_GetGWorldDevice(CGrafPtr world) { return (world = port_from(world)) ? world->device : carbon_main_device(); }
 
+OSStatus carbon_LockPortBits(CGrafPtr port) CARBON_SYMBOL(LockPortBits);
+OSStatus carbon_LockPortBits(CGrafPtr port) { return port_from(port) ? noErr : paramErr; }
+
+OSStatus carbon_UnlockPortBits(CGrafPtr port) CARBON_SYMBOL(UnlockPortBits);
+OSStatus carbon_UnlockPortBits(CGrafPtr port) {
+    if (!port_from(port)) return paramErr;
+    carbon_port_flush(port);
+    return noErr;
+}
+
 Boolean carbon_LockPixels(PixMapHandle pixmap) CARBON_SYMBOL(LockPixels);
 Boolean carbon_LockPixels(PixMapHandle pixmap) { return pixmap != NULL; }
 
@@ -752,6 +877,117 @@ static void write_pixel(PixMap *pixmap, int x, int y, uint32_t argb) {
 
 static uint32_t argb(RGBColor color) {
     return 0xff000000u | (uint32_t)(color.red >> 8) << 16 | (uint32_t)(color.green >> 8) << 8 | (uint32_t)(color.blue >> 8);
+}
+
+#pragma pack(push, 2)
+typedef struct {
+    PixMap pixels;
+    BitMap mask, bitmap;
+    Handle icon_data;
+    uint8_t data[];
+} CarbonColorIcon;
+#pragma pack(pop)
+
+typedef CarbonColorIcon **ColorIconHandle;
+
+static uint16_t icon_word(const uint8_t *data) { return (uint16_t)(data[0] << 8 | data[1]); }
+
+static Rect icon_bounds(const uint8_t *data) {
+    return (Rect){icon_word(data), icon_word(data + 2), icon_word(data + 4), icon_word(data + 6)};
+}
+
+ColorIconHandle carbon_GetCIcon(int16_t identifier) CARBON_SYMBOL(GetCIcon);
+ColorIconHandle carbon_GetCIcon(int16_t identifier) {
+    Handle (*get_resource)(uint32_t, int16_t) = carbon_function(CORESERVICES, "_GetResource");
+    long (*handle_size)(Handle) = carbon_function(CORESERVICES, "_GetHandleSize");
+    Handle resource = get_resource ? get_resource(0x6369636e, identifier) : NULL; // 'cicn'
+    long length = resource && *resource && handle_size ? handle_size(resource) : 0;
+    if (length < 82) return NULL;
+    const uint8_t *bytes = (const uint8_t *)*resource;
+    Rect bounds = icon_bounds(bytes + 6);
+    int width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
+    unsigned depth = icon_word(bytes + 32);
+    if (width <= 0 || height <= 0 || width > 1024 || height > 1024) return NULL;
+    if (depth != 1 && depth != 2 && depth != 4 && depth != 8) return NULL;
+    unsigned row = icon_word(bytes + 4) & 0x3fff;
+    unsigned mask_row = icon_word(bytes + 54) & 0x3fff;
+    unsigned mono_row = icon_word(bytes + 68) & 0x3fff;
+    if (row * 8 < width * depth || mask_row * 8 < (unsigned)width || mono_row * 8 < (unsigned)width) return NULL;
+    size_t table_offset = 82 + (mask_row + mono_row) * height;
+    if (table_offset + 8 > (size_t)length) return NULL;
+    unsigned count = icon_word(bytes + table_offset + 6) + 1;
+    size_t pixel_offset = table_offset + 8 + count * 8;
+    if (count > 256 || pixel_offset + row * height > (size_t)length) return NULL;
+
+    ColorIconHandle handle = malloc(sizeof *handle);
+    CarbonColorIcon *icon = calloc(1, sizeof *icon + (size_t)length - 82);
+    CTabHandle table = malloc(sizeof *table);
+    ColorTable *colors = calloc(1, sizeof *colors + count * sizeof(ColorSpec));
+    if (!handle || !icon || !table || !colors) {
+        free(handle); free(icon); free(table); free(colors);
+        return NULL;
+    }
+    memcpy(icon->data, bytes + 82, (size_t)length - 82);
+    icon->mask = (BitMap){icon->data, (int16_t)mask_row, icon_bounds(bytes + 56)};
+    icon->bitmap = (BitMap){icon->data + mask_row * height, (int16_t)mono_row, icon_bounds(bytes + 70)};
+    icon->pixels = (PixMap){
+        .baseAddr = icon->data + pixel_offset - 82, .rowBytes = (int16_t)(row | 0x8000), .bounds = bounds,
+        .hRes = 72 << 16, .vRes = 72 << 16, .pixelSize = (int16_t)depth, .cmpCount = 1,
+        .cmpSize = (int16_t)depth, .pmTable = table
+    };
+    colors->ctSize = (int16_t)(count - 1);
+    for (unsigned index = 0; index < count; index++) {
+        const uint8_t *entry = bytes + table_offset + 8 + index * 8;
+        colors->ctTable[index] = (ColorSpec){icon_word(entry), {icon_word(entry + 2), icon_word(entry + 4), icon_word(entry + 6)}};
+    }
+    *table = colors;
+    icon->icon_data = (Handle)&icon->pixels.baseAddr;
+    *handle = icon;
+    return handle;
+}
+
+void carbon_DisposeCIcon(ColorIconHandle handle) CARBON_SYMBOL(DisposeCIcon);
+void carbon_DisposeCIcon(ColorIconHandle handle) {
+    if (!handle) return;
+    if (*handle) carbon_DisposeCTable((*handle)->pixels.pmTable);
+    free(*handle);
+    free(handle);
+}
+
+void carbon_PlotCIcon(const Rect *rect, ColorIconHandle handle) CARBON_SYMBOL(PlotCIcon);
+void carbon_PlotCIcon(const Rect *rect, ColorIconHandle handle) {
+    if (!rect || !handle || !*handle) return;
+    CGrafPtr port = carbon_current_port();
+    PixMap *target = *port->pixmap;
+    Rect area;
+    if (!target->baseAddr || !carbon_SectRect(rect, &target->bounds, &area)
+        || !carbon_SectRect(&area, &(*port->clip)->bounds, &area)) return;
+    CarbonColorIcon *icon = *handle;
+    PixMap *source = &icon->pixels;
+    ColorTable *colors = *source->pmTable;
+    const uint8_t *mask = icon->mask.baseAddr, *pixels = source->baseAddr;
+    int width = source->bounds.right - source->bounds.left, height = source->bounds.bottom - source->bounds.top;
+    int depth = source->pixelSize, stride = source->rowBytes & 0x3fff;
+    for (int y = area.top; y < area.bottom; y++) {
+        int source_y = (int)((int64_t)(y - rect->top) * height / (rect->bottom - rect->top));
+        for (int x = area.left; x < area.right; x++) {
+            int source_x = (int)((int64_t)(x - rect->left) * width / (rect->right - rect->left));
+            if (!(mask[source_y * icon->mask.rowBytes + source_x / 8] & (0x80 >> (source_x % 8)))) continue;
+            int bit = source_x * depth;
+            unsigned index = (pixels[source_y * stride + bit / 8] >> (8 - depth - bit % 8)) & ((1 << depth) - 1);
+            if (index <= (unsigned)colors->ctSize)
+                write_pixel(target, x, y, argb(colors->ctTable[index].rgb));
+        }
+    }
+}
+
+OSErr carbon_PlotCIconHandle(const Rect *rect, int16_t alignment, int16_t transform, ColorIconHandle handle)
+    CARBON_SYMBOL(PlotCIconHandle);
+OSErr carbon_PlotCIconHandle(const Rect *rect, int16_t alignment, int16_t transform, ColorIconHandle handle) {
+    if (!rect || !handle || !*handle) return paramErr;
+    if (alignment || transform) return unimpErr;
+    carbon_PlotCIcon(rect, handle);
+    return noErr;
 }
 
 /// Fills a rectangle of the current port, within its clip and bounds.
