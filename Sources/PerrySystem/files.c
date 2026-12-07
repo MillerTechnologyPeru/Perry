@@ -1713,6 +1713,25 @@ int darwin_copyfile(const char *from, const char *to, void *state, uint32_t flag
     return result;
 }
 
+// MARK: - The transitional names
+
+// The names from 10.5, with the layout of $INODE64. x86_64's libSystem has
+// them too, and Go's syscall package calls them there.
+int darwin_stat64(const char *path, struct darwin_stat *out) DARWIN_SYMBOL(stat64);
+int darwin_stat64(const char *path, struct darwin_stat *out) { return darwin_stat(path, out); }
+int darwin_lstat64(const char *path, struct darwin_stat *out) DARWIN_SYMBOL(lstat64);
+int darwin_lstat64(const char *path, struct darwin_stat *out) { return darwin_lstat(path, out); }
+int darwin_fstat64(int fd, struct darwin_stat *out) DARWIN_SYMBOL(fstat64);
+int darwin_fstat64(int fd, struct darwin_stat *out) { return darwin_fstat(fd, out); }
+int darwin_fstatat64(int directory, const char *path, struct darwin_stat *out, int flags) DARWIN_SYMBOL(fstatat64);
+int darwin_fstatat64(int directory, const char *path, struct darwin_stat *out, int flags) {
+    return darwin_fstatat(directory, path, out, flags);
+}
+int darwin_statfs64(const char *path, struct darwin_statfs *out) DARWIN_SYMBOL(statfs64);
+int darwin_statfs64(const char *path, struct darwin_statfs *out) { return darwin_statfs_path(path, out); }
+int darwin_fstatfs64(int fd, struct darwin_statfs *out) DARWIN_SYMBOL(fstatfs64);
+int darwin_fstatfs64(int fd, struct darwin_statfs *out) { return darwin_fstatfs(fd, out); }
+
 // MARK: - i386's and ppc's layouts from before 64-bit inodes
 
 #if defined(__i386__) || defined(__powerpc__)
@@ -1775,18 +1794,6 @@ int darwin_fstat32(int fd, struct darwin_stat32 *out) {
     struct darwin_stat info;
     return stat_to_32(darwin_fstat(fd, &info), &info, out);
 }
-
-// The transitional names, with the layout of $INODE64.
-int darwin_stat64(const char *path, struct darwin_stat *out) DARWIN_SYMBOL(stat64);
-int darwin_stat64(const char *path, struct darwin_stat *out) { return darwin_stat(path, out); }
-int darwin_lstat64(const char *path, struct darwin_stat *out) DARWIN_SYMBOL(lstat64);
-int darwin_lstat64(const char *path, struct darwin_stat *out) { return darwin_lstat(path, out); }
-int darwin_fstat64(int fd, struct darwin_stat *out) DARWIN_SYMBOL(fstat64);
-int darwin_fstat64(int fd, struct darwin_stat *out) { return darwin_fstat(fd, out); }
-int darwin_statfs64(const char *path, struct darwin_statfs *out) DARWIN_SYMBOL(statfs64);
-int darwin_statfs64(const char *path, struct darwin_statfs *out) { return darwin_statfs_path(path, out); }
-int darwin_fstatfs64(int fd, struct darwin_statfs *out) DARWIN_SYMBOL(fstatfs64);
-int darwin_fstatfs64(int fd, struct darwin_statfs *out) { return darwin_fstatfs(fd, out); }
 
 struct darwin_statfs32 {
     int16_t f_otype;
