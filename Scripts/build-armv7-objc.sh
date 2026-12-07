@@ -26,7 +26,7 @@ macros=${PERRY_OBJC_MACROS:-$root/.build/macros/PerryObjCMacros}
 clang_flags="--target=armv7-linux-gnueabihf --sysroot=$sdk -march=armv7-a -mfloat-abi=hard -fPIC -O1 -g -D_GNU_SOURCE -ffixed-r9"
 # CPerryObjC's C sees PerryInterface's headers, as SwiftPM's dependency
 # gives them (perry_cache.h).
-for name in msgsend_arm.S trampolines.c data.c exceptions_arm.c; do
+for name in msgsend_arm.S trampolines.c data.c exceptions_arm.c maptable.c; do
     "$llvm/clang" $clang_flags -I"$root/Sources/CPerryObjC/include" -I"$root/Sources/PerryInterface/include" \
         -c "$root/Sources/CPerryObjC/$name" \
         -o "$out/obj/cobjc-$name.o"
