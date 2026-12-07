@@ -1745,13 +1745,57 @@ static kern_return_t make_port(uint32_t limit, bool set, mach_port_t *name) {
     return KERN_SUCCESS;
 }
 
+// Maps the memory entry file `fd` over [start, start + length) in place of
+// what is there, each mapped part keeping its protection: an entry of code
+// (PLCrashReporter makes one of each image's Mach-O header, which shares a
+// page with its first functions) must stay executable. Each part is replaced
+// by one mmap, so no page is ever without its protection.
+static bool map_in_place(int fd, uintptr_t start, uintptr_t length) {
+    struct part { uintptr_t start, end; int protection; } *parts = NULL;
+    size_t count = 0, room = 0;
+    FILE *maps = fopen("/proc/self/maps", "r");
+    if (!maps)
+        return false;
+    char line[512];
+    bool ok = true;
+    while (ok && fgets(line, sizeof(line), maps)) {
+        unsigned long from, to;
+        char perms[5];
+        if (sscanf(line, "%lx-%lx %4s", &from, &to, perms) != 3 || to <= start || from >= start + length)
+            continue;
+        if (count == room) {
+            room = room ? room * 2 : 8;
+            struct part *grown = realloc(parts, room * sizeof(*parts));
+            if (!grown) {
+                ok = false;
+                break;
+            }
+            parts = grown;
+        }
+        parts[count++] = (struct part){
+            .start = from > start ? from : start,
+            .end = to < start + length ? to : start + length,
+            .protection = (perms[0] == 'r' ? PROT_READ : 0) | (perms[1] == 'w' ? PROT_WRITE : 0) |
+                          (perms[2] == 'x' ? PROT_EXEC : 0),
+        };
+    }
+    fclose(maps);
+    for (size_t i = 0; ok && i < count; i++) {
+        ok = mmap((void *)parts[i].start, parts[i].end - parts[i].start, parts[i].protection, MAP_SHARED | MAP_FIXED,
+                  fd, (off_t)(parts[i].start - start)) != MAP_FAILED;
+    }
+    free(parts);
+    return ok && count > 0;
+}
+
 // Memory entries, the named memory objects Chromium's shared memory regions
 // are: the memory is a file (memfd) that mach_vm_map maps shared, so a
 // region and its mappings see the same pages. A new entry
 // (MAP_MEM_NAMED_CREATE, 0x20000) is zero memory of the size asked; else the
 // entry is of the task's memory at `offset`, which is replaced by a shared
-// mapping of a file holding what it held. Sizes are of whole pages. The
-// entry is in this process: nothing else can be sent it.
+// mapping of a file holding what it held, with the protection it had. Sizes
+// are of whole pages. The entry is in this process: nothing else can be sent
+// it.
 kern_return_t darwin_mach_make_memory_entry_64(mach_port_t task, uint64_t *size, uint64_t offset, int permission,
                                                mach_port_t *entry, mach_port_t parent)
     DARWIN_SYMBOL(mach_make_memory_entry_64);
@@ -1777,7 +1821,7 @@ kern_return_t darwin_mach_make_memory_entry_64(mach_port_t task, uint64_t *size,
         uint64_t start = offset & ~(page - 1);
         whole = (offset + *size + page - 1 - start) & ~(page - 1);
         if (ftruncate(fd, (off_t)whole) != 0 || pwrite(fd, (const void *)(uintptr_t)start, whole, 0) != (ssize_t)whole ||
-            mmap((void *)(uintptr_t)start, whole, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED) {
+            !map_in_place(fd, (uintptr_t)start, (uintptr_t)whole)) {
             close(fd);
             return KERN_INVALID_ADDRESS;
         }
