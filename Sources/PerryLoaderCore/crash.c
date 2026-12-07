@@ -223,8 +223,16 @@ void perry_install_crash_reporter(perry_loader *loader) {
 #endif
     action.sa_flags = SA_SIGINFO | SA_ONSTACK;
     sigemptyset(&action.sa_mask);
+    // libSystem's provider owns SIGSEGV on x86_64, for threads' first reads
+    // through %gs, and falls back to this handler for any other fault.
+    int (*chain)(int, const struct sigaction *) = NULL;
+    for (uint32_t i = 0; i < loader->provider_count && !chain; i++)
+        if (loader->providers[i]->handle)
+            chain = (int (*)(int, const struct sigaction *))dlsym(loader->providers[i]->handle, "perry_signal_chain");
     int signals[] = { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP, SIGABRT };
     for (size_t i = 0; i < sizeof(signals) / sizeof(signals[0]); i++) {
+        if (chain && chain(signals[i], &action))
+            continue;
         // libSystem's provider owns SIGILL on cores that lack instructions
         // Apple silicon has, to rewrite them; a real one reaches the
         // default there.

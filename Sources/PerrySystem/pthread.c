@@ -22,6 +22,11 @@
 #include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
+#if defined(__x86_64__)
+#include <asm/prctl.h>
+#include <sys/mman.h>
+#include <ucontext.h>
+#endif
 
 enum {
     // The signatures Darwin's static initializers set.
@@ -807,8 +812,16 @@ static void (*const reserved_trampolines[RESERVED_KEYS])(void *) = {
     reserved_destructor_28, reserved_destructor_29,
 };
 
+#if defined(__x86_64__)
+static void make_thread_slots_key(void);
+#endif
+
 __attribute__((constructor(101)))
 static void reserve_keys(void) {
+#if defined(__x86_64__)
+    // Before the others, so that it is one of glibc's first keys too.
+    make_thread_slots_key();
+#endif
     for (int i = 0; i < RESERVED_KEYS; i++) {
         pthread_key_t key;
         if (pthread_key_create(&key, reserved_trampolines[i]) != 0)
@@ -938,14 +951,136 @@ int darwin_pthread_key_delete(unsigned long key) {
     return result(pthread_key_delete(key_to_linux(key)));
 }
 
+#if defined(__x86_64__)
+// MARK: - %gs
+
+// Darwin's x86_64 code finds its thread through %gs, as arm64's does through
+// TPIDRRO_EL0: %gs's base is the thread's array of slots, where slot 0 is
+// pthread_self() and a key's value is in the key's slot, and code reads them
+// directly:
+//     movq %gs:0x0, %rbx          (the thread, as a lock's owner)
+//     movq %gs:(key * 8), %rax    (_pthread_getspecific_direct)
+// Linux leaves %gs's base zero. So each thread that runs Darwin code gets
+// an array of its own: the main thread when libSystem is loaded, any other
+// the first time it reads through %gs, which faults
+// (perry_thread_pointer_fault, from process.c's SIGSEGV handler), and runs
+// again. glibc's pthread_t is laid out otherwise, so the keys' values there
+// are copies, which pthread_setspecific keeps: a value code stores through
+// %gs itself is not one pthread_getspecific sees.
+enum { THREAD_SLOTS = 512 };
+
+pthread_t darwin_pthread_self(void) DARWIN_SYMBOL(pthread_self);
+
+// The calling thread's slots, which it frees when it ends.
+static pthread_key_t thread_slots_key;
+static bool thread_slots_key_made;
+
+static void release_thread_slots(void *slots) {
+    syscall(SYS_arch_prctl, ARCH_SET_GS, 0UL);
+    munmap(slots, THREAD_SLOTS * sizeof(void *));
+}
+
+static void make_thread_slots_key(void) {
+    thread_slots_key_made = pthread_key_create(&thread_slots_key, release_thread_slots) == 0;
+}
+
+static void **thread_slots(void) {
+    return thread_slots_key_made ? pthread_getspecific(thread_slots_key) : NULL;
+}
+
+// Gives the calling thread its slots, with its keys' values. It may be
+// in a signal handler: nothing here allocates but mmap, and the key, one of
+// glibc's first, keeps its value in the thread itself.
+static void **give_thread_slots(void) {
+    if (!thread_slots_key_made)
+        return NULL;
+    void **slots = mmap(NULL, THREAD_SLOTS * sizeof(void *), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (slots == MAP_FAILED)
+        return NULL;
+    slots[0] = (void *)darwin_pthread_self();
+    for (int i = 0; i < RESERVED_KEYS; i++) {
+        unsigned long key = key_to_darwin(reserved_keys[i]);
+        if (reserved_state[i] == 2 && key < THREAD_SLOTS)
+            slots[key] = pthread_getspecific(reserved_keys[i]);
+    }
+    for (unsigned long key = FIXED_RANGE_START; key < FIXED_RANGE_END; key++)
+        if (atomic_load_explicit(&fixed_keys_made[key], memory_order_acquire))
+            slots[key] = pthread_getspecific(fixed_keys[key]);
+    if (syscall(SYS_arch_prctl, ARCH_SET_GS, (unsigned long)slots) != 0) {
+        munmap(slots, THREAD_SLOTS * sizeof(void *));
+        return NULL;
+    }
+    pthread_setspecific(thread_slots_key, slots);
+    return slots;
+}
+
+__attribute__((constructor(102)))
+static void give_main_thread_slots(void) {
+    give_thread_slots();
+}
+
+// Whether a fault was the calling thread's first read through %gs, which
+// it now has slots for, so that the instruction can run again. Such a read
+// is at the slot's offset from zero, by an instruction with the %gs prefix
+// (0x65) among its prefixes.
+int perry_thread_pointer_fault(void *raw_context, void *address) {
+    ucontext_t *context = raw_context;
+    const uint8_t *pc = (const uint8_t *)context->uc_mcontext.gregs[REG_RIP];
+    if ((uintptr_t)address >= 0x10000 || (const void *)pc == address || thread_slots())
+        return 0;
+    for (int i = 0; i < 15; i++) {
+        uint8_t byte = pc[i];
+        if (byte == 0x65)
+            return give_thread_slots() != NULL;
+        bool prefix = byte == 0x26 || byte == 0x2e || byte == 0x36 || byte == 0x3e || byte == 0x64 || byte == 0x66 ||
+                      byte == 0x67 || byte == 0xf0 || byte == 0xf2 || byte == 0xf3 || (byte & 0xf0) == 0x40;
+        if (!prefix)
+            return 0;
+    }
+    return 0;
+}
+#endif
+
+#if defined(__x86_64__)
+// Darwin's own libraries keep their values in slots below the keys
+// pthread_key_create gives, by number, and Go's runtime keeps its
+// goroutine in one of them, slot 6, which it sets with pthread_setspecific
+// and reads as %gs:0x30. Such a key has no glibc key: a number below
+// key_base, or between two of Perry's. Its value is only in the slots.
+static bool slot_only(unsigned long key) {
+    long relative = (long)key - key_base;
+    return key && key < THREAD_SLOTS && !is_fixed_number(key) && (relative < 0 || (relative & 1));
+}
+#endif
+
 void *darwin_pthread_getspecific(unsigned long key) DARWIN_SYMBOL(pthread_getspecific);
 void *darwin_pthread_getspecific(unsigned long key) {
+#if defined(__x86_64__)
+    if (slot_only(key)) {
+        void **slots = thread_slots();
+        return slots ? slots[key] : NULL;
+    }
+#endif
     return pthread_getspecific(key_to_linux_or_fixed(key));
 }
 
 int darwin_pthread_setspecific(unsigned long key, const void *value) DARWIN_SYMBOL(pthread_setspecific);
 int darwin_pthread_setspecific(unsigned long key, const void *value) {
+#if defined(__x86_64__)
+    void **slots = thread_slots();
+    if (slot_only(key)) {
+        if (!slots && !(slots = give_thread_slots()))
+            return result(ENOMEM);
+        slots[key] = (void *)value;
+        return 0;
+    }
+    int error = pthread_setspecific(key_to_linux_or_fixed(key), value);
+    if (!error && key && key < THREAD_SLOTS && slots)
+        slots[key] = (void *)value;
+    return result(error);
+#else
     return result(pthread_setspecific(key_to_linux_or_fixed(key), value));
+#endif
 }
 
 // Darwin names only the calling thread. Linux keeps 15 bytes of a name.

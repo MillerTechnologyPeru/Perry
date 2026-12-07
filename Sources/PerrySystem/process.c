@@ -297,6 +297,66 @@ __attribute__((constructor)) static void own_illegal_instruction(void) {
 }
 #endif
 
+// MARK: - The thread pointer
+
+#if defined(__x86_64__)
+// Perry owns SIGSEGV: a thread's first read through %gs gives it Darwin's
+// thread slots (pthread.c), and the instruction runs again; every other
+// fault goes to the app's handler, or to the handler behind Perry's (the
+// crash reporter's, given by perry_signal_chain), or the default.
+int perry_thread_pointer_fault(void *context, void *address);
+
+static struct sigaction previous_fault;
+static int fault_kept;
+
+static void segmentation_fault(int linux_signal, siginfo_t *info, void *raw_context) {
+    if (perry_thread_pointer_fault(raw_context, info->si_addr))
+        return;
+    void *app = handlers[SIGSEGV].handler;
+    if (!fault_kept && app && app != (void *)SIG_DFL && app != (void *)SIG_IGN) {
+        deliver(linux_signal, info, raw_context);
+        return;
+    }
+    if (previous_fault.sa_flags & SA_SIGINFO) {
+        previous_fault.sa_sigaction(linux_signal, info, raw_context);
+        return;
+    }
+    if (previous_fault.sa_handler != SIG_DFL && previous_fault.sa_handler != SIG_IGN) {
+        previous_fault.sa_handler(linux_signal);
+        return;
+    }
+    // The default: the instruction runs again, and the process ends.
+    signal(SIGSEGV, SIG_DFL);
+}
+
+__attribute__((constructor)) static void own_segmentation_fault(void) {
+    struct sigaction action;
+    memset(&action, 0, sizeof(action));
+    action.sa_sigaction = segmentation_fault;
+    action.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
+    sigemptyset(&action.sa_mask);
+    sigaction(SIGSEGV, &action, &previous_fault);
+}
+#endif
+
+// The crash reporter, installed after libSystem is loaded, hands its
+// handler here for a signal Perry owns, to be the one that signal falls
+// back to. Whether Perry's handler is still the signal's.
+__attribute__((visibility("default"))) int perry_signal_chain(int linux_signal, const struct sigaction *action);
+__attribute__((visibility("default"))) int perry_signal_chain(int linux_signal, const struct sigaction *action) {
+    struct sigaction current;
+    if (sigaction(linux_signal, NULL, &current) != 0 || !(current.sa_flags & SA_SIGINFO))
+        return 0;
+#if defined(__x86_64__)
+    if (linux_signal == SIGSEGV && current.sa_sigaction == segmentation_fault) {
+        previous_fault = *action;
+        return 1;
+    }
+#endif
+    (void)action;
+    return 0;
+}
+
 // The handlers for SIGEMT (7) and SIGINFO (29), which Linux has no signal
 // for. Nothing raises them there, so a handler is recorded and never called:
 // xz sets one for SIGINFO, to report its progress, and stops if that fails.
@@ -349,11 +409,22 @@ int darwin_sigaction_function(int signal, const darwin_sigaction *action, darwin
         if (linux_signal == SIGILL)
             illegal_kept = 1;
 #endif
+#if defined(__x86_64__)
+        if (linux_signal == SIGSEGV)
+            fault_kept = 1;
+#endif
         return 0;
     }
 #if defined(__aarch64__)
     // Perry's SIGILL handler stays, and calls the app's.
     if (linux_signal == SIGILL) {
+        handlers[linux_signal] = *action;
+        return 0;
+    }
+#endif
+#if defined(__x86_64__)
+    // Perry's SIGSEGV handler stays, and calls the app's.
+    if (linux_signal == SIGSEGV) {
         handlers[linux_signal] = *action;
         return 0;
     }
