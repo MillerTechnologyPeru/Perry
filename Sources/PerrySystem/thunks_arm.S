@@ -252,6 +252,7 @@ PASSTHROUGH _usleep, usleep
 PASSTHROUGH _utime, utime
 PASSTHROUGH _utimes, utimes
 PASSTHROUGH _waitpid, waitpid
+PASSTHROUGH _wait4, wait4
 PASSTHROUGH _wmemchr, wmemchr
 PASSTHROUGH _wmemcmp, wmemcmp
 PASSTHROUGH _wcslen, wcslen
