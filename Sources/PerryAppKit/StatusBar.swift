@@ -4,14 +4,21 @@ import Glibc
 import PerryDesktopMenus
 import PerryDesktopStatusItems
 import PerryObjCInterop
+import SDL3Swift
 
-// The system status bar's items on the desktop: each NSStatusItem is a
-// StatusNotifierItem at the right of the desktop's menu bar, which Cacao's
-// menu bar and other desktops' panels show. The item shows its button's
-// title and tool tip, and its menu, which a click opens; an item with no
-// menu sends its button's action when clicked, as on a Mac. Images aren't
-// shown yet: an item with no title shows the app's name. An item that isn't
-// visible is passive, which the bar hides.
+// The system status bar's items on the desktop: each NSStatusItem is at the
+// right of the desktop's menu bar, one of Cacao's menu bar's own status
+// items there and a StatusNotifierItem in other desktops' panels. The item
+// shows its button's image, or its custom view, as the app draws it, with
+// its title and tool tip, and its menu, which a click opens. A click on an
+// item with no menu, or one its -sendActionOn: asks for, is the app's: the
+// button's action is sent, or the custom view hears the mouse, with the
+// button's window where the item is on the screen, so what the app shows
+// against it opens under it. Cacao's compositor puts a window with no title
+// bar shown right after such a click under the item, and tells it when the
+// user clicks somewhere else, which it hears as losing the keyboard.
+// -popUpStatusItemMenu: opens a menu under the item in Cacao's menu bar. An
+// item that isn't visible is passive, which the bar hides.
 //
 // PERRY_APPKIT_STATUS_ITEMS=0 shows none.
 
@@ -24,6 +31,61 @@ enum StatusItems {
     /// The item a key names, while it's in the status bar.
     static func item(_ key: UInt) -> NSStatusItem? {
         NSStatusBar.system.items.first { UInt(bitPattern: $0.objcObject) == key }
+    }
+
+    /// A status bar's height, and an item's.
+    static let thickness: CGFloat = 22
+
+    /// The pixels per point items are drawn at: enough for any screen.
+    static let scale: CGFloat = 2
+
+    // MARK: Windows under items
+
+    /// How long after a click on an item a window that shows is taken to be
+    /// the item's.
+    static let clickWindow = 0.5
+
+    /// The last click on an item: where the item is on the screen, in
+    /// points from its top left, and when.
+    nonisolated(unsafe) static var lastClick: (frame: DesktopStatusItem.Click.Frame, time: Double)?
+
+    /// The compositor's status item windows, once asked for.
+    nonisolated(unsafe) private static var windows: DesktopStatusItemWindows?
+    nonisolated(unsafe) private static var askedCompositor = false
+
+    /// The windows placed under items, by window. Not retained.
+    nonisolated(unsafe) private static var placed: [UnsafeMutableRawPointer: DesktopStatusItemWindows.Window] = [:]
+
+    /// A window's SDL window was made, or is shown again: with no title bar
+    /// and right after a click on an item, it opens under the item, where
+    /// the compositor places such windows. On SDL's thread.
+    static func windowShowing(_ window: NSWindow) {
+        guard enabled, window.styleMask & StyleMask.titled == 0, let click = lastClick, Clock.now - click.time <= clickWindow,
+              let sdlWindow = window.sdlWindow else { return }
+        if !askedCompositor {
+            askedCompositor = true
+            if SDL.currentVideoDriver == "wayland", let display = SDL.globalProperties.pointer("SDL.video.wayland.wl_display") {
+                windows = DesktopStatusItemWindows(display: display)
+                Trace.log("compositor \(windows == nil ? "doesn't place" : "places") status items' windows")
+            }
+        }
+        let frame = click.frame
+        if let existing = placed[window.objcObject] {
+            existing.setAnchor(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
+            return
+        }
+        guard let windows, let surface = sdlWindow.properties.pointer("SDL.window.wayland.surface") else { return }
+        let key = UInt(bitPattern: window.objcObject)
+        placed[window.objcObject] = windows.place(surface: surface, x: frame.x, y: frame.y, width: frame.width, height: frame.height) {
+            // A click somewhere else: the window is no longer the key
+            // window, which is when a Mac app closes such a window.
+            Windows.all.first { UInt(bitPattern: $0.objcObject) == key }?.sdlFocus(false)
+        }
+    }
+
+    /// Before SDL destroys a window's surface.
+    static func windowGoing(_ window: NSWindow) {
+        placed.removeValue(forKey: window.objcObject)?.destroy()
     }
 }
 
@@ -54,7 +116,7 @@ open class NSStatusBar: NSObject {
         item.hide()
     }
 
-    @ObjCMethod("thickness") func thickness() -> CGFloat { 22 }
+    @ObjCMethod("thickness") func thickness() -> CGFloat { StatusItems.thickness }
     @ObjCMethod("isVertical") func isVertical() -> Bool { false }
 }
 
@@ -66,18 +128,32 @@ open class NSStatusItem: NSObject {
     var behavior: UInt = 0
     var autosaveName: String?
     var menu: NSMenu?
-    /// A custom view, before 10.10: not shown.
-    var customView: NSObject?
+    /// A menu -popUpStatusItemMenu: opened, served until another is.
+    var poppedMenu: NSMenu?
+    /// A custom view, before 10.10, drawn in place of the button.
+    var customView: NSView?
     var highlightMode = false
     var actionMask: UInt = 0
 
     /// The button the bar shows the item with.
     lazy var button: NSStatusBarButton = {
-        let button = NSStatusBarButton(frame: CGRect(x: 0, y: 0, width: 22, height: 22))
+        let button = NSStatusBarButton(frame: CGRect(x: 0, y: 0, width: StatusItems.thickness, height: StatusItems.thickness))
         // Untitled, as on a Mac, rather than a new button's "Button".
         button.title = ""
         button.statusItem = self
         return button
+    }()
+
+    /// The window the button or the custom view is in, as on a Mac, where
+    /// each item has a window in the menu bar: never shown, and kept where
+    /// the item is on the screen, so the app can place its own against it.
+    lazy var itemWindow: NSWindow = {
+        let display = Screens.flip(Screens.display.usable)
+        let size = CGSize(width: StatusItems.thickness, height: StatusItems.thickness)
+        let window = NSWindow(contentRect: CGRect(x: display.maxX - 2 * size.width, y: display.maxY, width: size.width, height: size.height),
+                              styleMask: 0, backing: 2, defer: true)
+        window.releasedWhenClosed = false
+        return window
     }()
 
     /// The item on the desktop, while it's shown.
@@ -98,7 +174,10 @@ open class NSStatusItem: NSObject {
         publishMenu()
     }
     @ObjCMethod("length") func itemLength() -> CGFloat { length }
-    @ObjCMethod("setLength:") func setLength(_ length: CGFloat) { self.length = length }
+    @ObjCMethod("setLength:") func setLength(_ length: CGFloat) {
+        self.length = length
+        changed()
+    }
     @ObjCMethod("isVisible") func isVisible() -> Bool { visible }
     @ObjCMethod("setVisible:") func setVisible(_ visible: Bool) {
         self.visible = visible
@@ -123,17 +202,97 @@ open class NSStatusItem: NSObject {
     @ObjCMethod("highlightMode") func itemHighlightMode() -> Bool { highlightMode }
     @ObjCMethod("setHighlightMode:") func setHighlightMode(_ mode: Bool) { highlightMode = mode }
     @ObjCMethod("view") func itemView() -> NSObject? { customView }
-    @ObjCMethod("setView:") func setView(_ view: NSObject?) { customView = view }
+    @ObjCMethod("setView:") func setView(_ view: NSObject?) {
+        customView = view?.as(NSView.self)
+        installContent()
+        changed()
+    }
     @ObjCMethod("sendActionOn:") func sendAction(on mask: UInt) -> Int { defer { actionMask = mask }; return Int(actionMask) }
-    /// The bar opens the menu itself, when the item is clicked.
-    @ObjCMethod("popUpStatusItemMenu:") func popUpMenu(_ menu: NSObject?) {}
+    /// Draws the item again: a custom view that changed what it shows.
+    @ObjCMethod("drawStatusBarBackgroundInRect:withHighlight:") func drawBackground(in rect: CGRect, highlight: Bool) {}
+    /// Opens a menu under the item, in the desktop's menu bar: one the item
+    /// doesn't open with every click, as from the action of a right click.
+    @ObjCMethod("popUpStatusItemMenu:") func popUpMenu(_ menu: NSObject?) {
+        guard let menu = menu?.as(NSMenu.self) else { return }
+        poppedMenu = menu
+        MenuTracking.prepare(menu)
+        changed()
+        publishMenu()
+        desktopItem?.showMenu()
+    }
 
     // MARK: On the desktop
 
+    /// The menu served: the item's own, or else the last one popped up.
+    private var servedMenu: NSMenu? { menu ?? poppedMenu }
+
     /// What the bar shows of the item.
     var properties: DesktopStatusItem.Properties {
-        DesktopStatusItem.Properties(id: DesktopMenus.appName, title: button.title, toolTip: button.toolTip ?? "",
-                                     status: visible ? .active : .passive, hasMenu: menu != nil)
+        DesktopStatusItem.Properties(id: DesktopMenus.appName, title: customView == nil ? button.title : "", toolTip: button.toolTip ?? "",
+                                     status: visible ? .active : .passive, hasMenu: servedMenu != nil,
+                                     opensMenu: menu != nil && customView == nil, image: drawing())
+    }
+
+    // MARK: Drawing
+
+    /// The button or the custom view is the item's window's content.
+    private func installContent() {
+        let content: NSView = customView ?? button
+        if itemWindow.contentView !== content { itemWindow.setContentView(content) }
+    }
+
+    /// The size the item's content is drawn at: a custom view's own, and
+    /// the button's image's, no taller than the bar; nil with neither.
+    private var drawingSize: CGSize? {
+        if let customView {
+            let size = customView.frame.size
+            return size.width >= 1 && size.height >= 1 ? size : nil
+        }
+        guard let image = button.image?.as(NSImage.self) else { return nil }
+        let size = Send.size(image.objcObject, "size")
+        guard size.width >= 1, size.height >= 1 else { return nil }
+        let fit = min(1, StatusItems.thickness / size.height)
+        return CGSize(width: (size.width * fit).rounded(.up), height: (size.height * fit).rounded(.up))
+    }
+
+    /// The custom view, or the button's image, as the app draws it: what
+    /// the bar shows, beside the title. A template image is one.
+    private func drawing() -> DesktopStatusItem.Properties.Image? {
+        guard CG.ready, let size = drawingSize else { return nil }
+        let scale = StatusItems.scale
+        let width = Int((size.width * scale).rounded(.up)), height = Int((size.height * scale).rounded(.up))
+        guard width > 0, height > 0, width <= 4096, height <= 512 else { return nil }
+        let rep = NSBitmapImageRep(planes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4,
+                                   hasAlpha: true, isPlanar: false, colorSpaceName: "NSCalibratedRGBColorSpace", bitmapFormat: 0,
+                                   bytesPerRow: width * 4, bitsPerPixel: 32)
+        rep.size = size
+        var isTemplate = false
+        if let customView {
+            customView.cacheDisplay(in: customView.bounds, to: rep)
+        } else {
+            guard let image = button.image?.as(NSImage.self), let bitmap = image.bitmap(), let context = rep.makeContext() else { return nil }
+            defer { CG.release(context) }
+            CG.drawImage(context, CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)), bitmap)
+            isTemplate = image.isTemplate()
+        }
+        guard let pixels = rep.bitmapData(), let data = rep.representation(using: 4, properties: nil),
+              let bytes = Send.object(data.objcObject, "bytes") else { return nil }
+        let length = Send.integer(data.objcObject, "length")
+        guard length > 0 else { return nil }
+        let png = [UInt8](UnsafeRawBufferPointer(start: bytes, count: length))
+        // The rep's pixels are red, green, blue and alpha, premultiplied; an
+        // icon's are alpha, red, green and blue, not.
+        let source = pixels.assumingMemoryBound(to: UInt8.self)
+        var argb = [UInt8](repeating: 0, count: width * height * 4)
+        for index in 0 ..< width * height {
+            let alpha = Int(source[index * 4 + 3])
+            argb[index * 4] = UInt8(alpha)
+            guard alpha > 0 else { continue }
+            for channel in 0 ..< 3 {
+                argb[index * 4 + 1 + channel] = UInt8(min(255, Int(source[index * 4 + channel]) * 255 / alpha))
+            }
+        }
+        return .init(png: png, argb: argb, width: width, height: height, scale: Double(scale), isTemplate: isTemplate)
     }
 
     /// Puts the item on the desktop's bar.
@@ -142,14 +301,16 @@ open class NSStatusItem: NSObject {
         let key = UInt(bitPattern: objcObject)
         let properties = properties
         shownProperties = properties
+        installContent()
         desktopItem = DesktopStatusItem(properties) {
-            Dispatch.onMain { StatusItems.item(key)?.activate() }
         } onMenuClick: { id in
             Dispatch.onMain { StatusItems.item(key)?.choose(id) }
         } onMenuAboutToShow: { id in
             _ = await DesktopMenuService.result(within: StatusItems.validationWait, scheduling: { work in Dispatch.onMain(work) }) {
                 StatusItems.item(key)?.validate(id)
             }
+        } onClick: { click in
+            Dispatch.onMain { StatusItems.item(key)?.clicked(click) }
         }
         publishMenu()
     }
@@ -173,16 +334,53 @@ open class NSStatusItem: NSObject {
     /// Reads the menu again and serves it if it changed.
     private func publishMenu() {
         guard let desktopItem else { return }
-        let root = menu.map { mapping.menu(forItems: DesktopMenus.entries(of: $0)) } ?? .root([])
+        let root = servedMenu.map { mapping.menu(forItems: DesktopMenus.entries(of: $0)) } ?? .root([])
         guard root != served else { return }
         served = root
         desktopItem.publish(root)
     }
 
-    /// The bar's click on an item without a menu: the button's action is
-    /// sent, as a click on it does on a Mac.
-    private func activate() {
-        guard menu == nil else { return }
+    /// The bar's click on the item, where it didn't open the menu: the
+    /// item's window is put where the item is, and then the click is the
+    /// button's, which sends its action for the events -sendActionOn: asks
+    /// for (a left click, unless it says), or the custom view's, which
+    /// hears the mouse go down and up. A right click nothing asks for opens
+    /// the item's menu.
+    private func clicked(_ click: DesktopStatusItem.Click) {
+        let frame = CGRect(x: CGFloat(click.frame.x), y: CGFloat(click.frame.y),
+                           width: CGFloat(max(1, click.frame.width)), height: CGFloat(max(1, click.frame.height)))
+        itemWindow.place(Screens.flip(frame))
+        let content: NSView = customView ?? button
+        Send.void(content.objcObject, "setFrame:", rect: CGRect(origin: .zero, size: frame.size))
+        StatusItems.lastClick = (click.frame, Clock.now)
+        let (down, up): (EventType, EventType) = switch click.button {
+        case .primary: (.leftMouseDown, .leftMouseUp)
+        case .secondary: (.rightMouseDown, .rightMouseUp)
+        case .middle: (.otherMouseDown, .otherMouseUp)
+        }
+        let location = CGPoint(x: frame.width / 2, y: frame.height / 2)
+        if let customView {
+            let selectors: (String, String) = switch click.button {
+            case .primary: ("mouseDown:", "mouseUp:")
+            case .secondary: ("rightMouseDown:", "rightMouseUp:")
+            case .middle: ("otherMouseDown:", "otherMouseUp:")
+            }
+            for (type, selector) in [(down, selectors.0), (up, selectors.1)] {
+                let event = NSEvent(type, window: itemWindow, location: location)
+                App.shared?.currentEvent = event
+                Send.void(customView.objcObject, selector, event.objcObject)
+            }
+            return
+        }
+        // NSEventMaskLeftMouseUp, unless the app says.
+        let mask = actionMask == 0 ? UInt(EventType.leftMouseUp.mask) : actionMask
+        guard let type = [down, up].first(where: { mask & UInt($0.mask) != 0 }) else {
+            if click.button == .secondary, let servedMenu {
+                popUpMenu(servedMenu)
+            }
+            return
+        }
+        App.shared?.currentEvent = NSEvent(type, window: itemWindow, location: location)
         button.clicked()
     }
 
@@ -200,7 +398,7 @@ open class NSStatusItem: NSObject {
     /// fills it and its items are validated, as before it opens on a Mac.
     private func validate(_ id: Int32) {
         if id == DBusMenuItem.rootID {
-            if let menu { MenuTracking.prepare(menu) }
+            if let servedMenu { MenuTracking.prepare(servedMenu) }
         } else if let submenu = item(withID: id)?.submenu {
             MenuTracking.prepare(submenu)
         }
@@ -209,7 +407,7 @@ open class NSStatusItem: NSObject {
 
     /// The menu's item an identifier was given to, if it's still there.
     private func item(withID id: Int32) -> NSMenuItem? {
-        guard let key = mapping.key(for: id), let menu else { return nil }
+        guard let key = mapping.key(for: id), let menu = servedMenu else { return nil }
         func find(_ menu: NSMenu, depth: Int) -> NSMenuItem? {
             guard depth < 16 else { return nil }
             for item in menu.items {
