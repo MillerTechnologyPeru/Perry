@@ -1282,8 +1282,10 @@ void perry_resolve_pending_ivar_offsets(perry_loader *loader) {
 /// domains, pasteboard types, accessibility roles and actions, bindings and
 /// their options, exception names, run loop modes) or by the families of
 /// string constants Apple names alike: user activity types, capture device
-/// types and session presets, authorization scopes and options, SceneKit's
-/// lighting models and light types, pasteboard types and image names.
+/// types and session presets, authorization scopes, options and operations
+/// (Microsoft Office reads ASAuthorizationOperationLogin while loading),
+/// SceneKit's lighting models and light types, pasteboard types and image
+/// names.
 /// The C frameworks' names without a k are functions, whatever they end
 /// with (CFLocaleCreateComponentsFromLocaleIdentifier, LSCopyItemAttribute):
 /// their constants are kCF…, kCG…, kLS… and the like, which any name
@@ -1306,6 +1308,7 @@ static void *string_constant(perry_loader *loader, const char *name) {
     }
     static const char *const families[] = { "_NSUserActivityType", "_AVCaptureDeviceType", "_AVCaptureSessionPreset",
                                             "_ASAuthorizationScope", "_ASAuthorizationPublicKeyCredential",
+                                            "_ASAuthorizationOperation",
                                             "_SCNLightingModel", "_SCNLightType", "_SCNPhysicsTest", "_SCNPhysicsShape",
                                             "_SCNHitTest", "_SCNShaderModifierEntryPoint", "_SCNSceneSource",
                                             "_AVMediaCharacteristic", "_AVMediaType", "_AVMetadata", "_AVPlayerWaiting",
