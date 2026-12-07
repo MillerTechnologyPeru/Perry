@@ -303,10 +303,60 @@ public func CGColorSpaceCreateWithPropertyList(_ propertyList: Ref?) -> Ref? {
     return table.withUnsafeBufferPointer { CGColorSpaceCreateIndexed(base, Int(lastIndex), $0.baseAddress) }
 }
 
-/// Perry has no system ColorSync profile registry.
+/// ColorSync defaults for the standard spaces with profiles supplied by
+/// Core Graphics.
 @c(_CMGetDefaultProfileBySpace)
-public func CMGetDefaultProfileBySpace(_ space: UInt32, _ profile: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int16 {
+public func CMGetDefaultProfileBySpace(_ space: UInt32, _ profile: UnsafeMutablePointer<Ref?>?) -> Int16 {
     guard let profile else { return -50 }
     profile.pointee = nil
-    return -176 // cmProfileNotFound
+    let state: ColorSpaceState
+    switch space {
+    case 0x73524742, 0x52474220: // 'sRGB', 'RGB '
+        state = ColorSpaceState(model: 1, name: "kCGColorSpaceSRGB")
+    case 0x47524159: // 'GRAY'
+        state = ColorSpaceState(model: 0, name: "kCGColorSpaceGenericGrayGamma2_2")
+    default: return -176 // cmProfileNotFound
+    }
+    guard let data = ICCProfiles.profile(for: state) else { return -176 }
+    profile.pointee = ColorSpaces.make(ColorSpaceState(model: state.model, name: state.name, iccData: data))
+    return 0
+}
+
+@c(_CGColorSpaceCreateWithPlatformColorSpace)
+public func CGColorSpaceCreateWithPlatformColorSpace(_ profile: Ref?) -> Ref? {
+    guard ColorSpaces.state(profile) != nil else { return nil }
+    return ObjCRuntime.retain(profile)
+}
+
+/// Legacy type distinguishes device and ICC-backed spaces within a model.
+@c(_CGColorSpaceGetType)
+public func CGColorSpaceGetType(_ space: Ref?) -> Int32 {
+    guard let state = ColorSpaces.state(space) else { return 0 }
+    if state.iccData != nil || (state.name != nil && ICCProfiles.profile(for: state) != nil) { return 6 }
+    return state.name == nil && (0...2).contains(state.model) ? 1 : 0
+}
+
+@c(_CMOpenProfile)
+public func CMOpenProfile(_ profile: UnsafeMutablePointer<Ref?>?, _ location: UnsafeRawPointer?) -> Int32 {
+    guard let profile else { return -50 }
+    profile.pointee = nil
+    // CMProfileLocation is packed to two bytes on 32-bit Darwin.
+    guard let location, location.loadUnaligned(as: Int16.self) == 6,
+          let buffer = location.loadUnaligned(fromByteOffset: 2, as: UnsafeRawPointer?.self) else { return -50 }
+    let length = location.loadUnaligned(fromByteOffset: 2 + MemoryLayout<UnsafeRawPointer>.size, as: UInt32.self)
+    guard let count = Int(exactly: length), count >= 132 else { return -176 }
+    // The ICC header gives the profile's length as a big-endian UInt32.
+    let declared = UInt32(bigEndian: buffer.loadUnaligned(as: UInt32.self))
+    guard let size = Int(exactly: declared), size >= 132, size <= count else { return -176 }
+    let bytes = Array(UnsafeRawBufferPointer(start: buffer, count: size))
+    guard let model = ICCProfiles.model(of: bytes) else { return -176 }
+    profile.pointee = ColorSpaces.make(ColorSpaceState(model: model, name: nil, iccData: bytes))
+    return 0
+}
+
+@c(_CMCloseProfile)
+public func CMCloseProfile(_ profile: Ref?) -> Int32 {
+    guard let profile else { return -50 }
+    ObjCRuntime.release(profile)
+    return 0
 }

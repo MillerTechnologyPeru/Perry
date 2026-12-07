@@ -3,6 +3,16 @@ import Glibc
 import PerryDesktopAppearance
 import PerryObjCInterop
 
+@c(_CopyThemeIdentifier)
+public func CopyThemeIdentifier(_ identifier: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
+    guard let identifier else { return -50 }
+    let theme = Appearances.desktop.controlTint == 6
+        ? "com.apple.theme.appearance.aqua.graphite"
+        : "com.apple.theme.appearance.aqua.blue"
+    identifier.pointee = theme.objCOwnedReturnValue()
+    return identifier.pointee == nil ? -108 : 0
+}
+
 // NSAppearance: Aqua or Dark Aqua, as the desktop prefers, followed live.
 // The system's is the freedesktop settings portal's org.freedesktop.appearance
 // keys, read over D-Bus with Cacao's portal client: color-scheme, the

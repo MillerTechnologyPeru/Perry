@@ -271,10 +271,11 @@ final class NSFileManager: NSObject {
     func subpaths(atPath path: String) -> NSArray? { subpaths(atPath: path, error: nil) }
 
     /// The directory's subpaths, as they are when it is made; none if it is
-    /// missing. -skipDescendants and the attributes aren't supported.
+    /// missing. Skipping descendants isn't supported.
     @ObjCMethod("enumeratorAtPath:")
     func enumerator(atPath path: String) -> ObjCObject {
-        NSDirectoryEnumerator.make(((try? files.subpathsOfDirectory(atPath: path)) ?? []).sorted().map { Strings.autoreleased($0) })
+        let paths = ((try? files.subpathsOfDirectory(atPath: path)) ?? []).sorted()
+        return NSDirectoryEnumerator.make(manager: self, root: path, paths: paths) { Strings.autoreleased($0) }
     }
 
     /// The directory's contents as URLs, as they are when it is made, by
@@ -290,7 +291,9 @@ final class NSFileManager: NSObject {
             : (try? files.subpathsOfDirectory(atPath: root)) ?? []
         let visible = options & 4 != 0 ? paths.filter { !$0.split(separator: "/").contains { $0.hasPrefix(".") } } : paths
         let base = root.hasSuffix("/") ? root : root + "/"
-        return NSDirectoryEnumerator.make(visible.sorted().compactMap { URLs.wrapped(URL(filePath: base + $0))?.objcObject })
+        return NSDirectoryEnumerator.make(manager: self, root: root, paths: visible.sorted()) {
+            URLs.wrapped(URL(filePath: base + $0))?.objcObject
+        }
     }
 
     // MARK: Changing

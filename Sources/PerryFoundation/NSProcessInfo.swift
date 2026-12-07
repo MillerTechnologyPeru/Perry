@@ -14,6 +14,7 @@ enum Process {
     nonisolated(unsafe) static var bundlePath: String?
     /// The main executable's Mach-O header, once the loader has mapped it.
     nonisolated(unsafe) static var mainHeader: UnsafeRawPointer?
+    nonisolated(unsafe) private static var buildSDKVersion: NSOperatingSystemVersion?
     /// The SDK the main executable was built with, from LC_BUILD_VERSION.
     nonisolated(unsafe) static var sdkVersion = NSOperatingSystemVersion(majorVersion: 18, minorVersion: 0, patchVersion: 0)
 
@@ -26,7 +27,8 @@ enum Process {
         if let header = info.main_header {
             // MH_MAGIC_64: a 64-bit program.
             let is64Bit = UnsafeRawPointer(header).load(as: UInt32.self) == 0xfeed_facf
-            sdkVersion = buildSDK(info) ?? (is64Bit ? legacyMac64Version : legacyMacVersion)
+            buildSDKVersion = buildSDK(info)
+            sdkVersion = buildSDKVersion ?? (is64Bit ? legacyMac64Version : legacyMacVersion)
         }
         // PERRY_OS_VERSION ("13.7", "10.6.8") is the version to be, in
         // place of the one the app was built for.
@@ -59,6 +61,37 @@ enum Process {
         // stands for it.
         let sdk = info.main_sdk != 0 ? info.main_sdk : info.main_minos
         return NSOperatingSystemVersion(majorVersion: Int(sdk >> 16), minorVersion: Int((sdk >> 8) & 0xff), patchVersion: Int(sdk & 0xff))
+    }
+
+    /// Before Mach-O build version commands, Core Foundation inferred the
+    /// SDK release from the linked libSystem's major version.
+    static func linkedOnOrAfterMacOS10(_ minorVersion: Int) -> Bool {
+        let libSystemReleases: [UInt32] = [50, 55, 56, 67, 73, 89, 112]
+        guard libSystemReleases.indices.contains(minorVersion) else { return false }
+        if let sdk = buildSDKVersion {
+            return sdk.majorVersion > 10 || (sdk.majorVersion == 10 && sdk.minorVersion >= minorVersion)
+        }
+        guard let header = mainHeader else { return false }
+        let headerSize = header.load(as: UInt32.self) == 0xfeed_facf ? 32 : 28
+        let commandBytes = Int(header.load(fromByteOffset: 20, as: UInt32.self))
+        var offset = 0
+        while offset <= commandBytes - 8 {
+            let command = header.advanced(by: headerSize + offset)
+            let kind = command.loadUnaligned(as: UInt32.self)
+            let size = Int(command.loadUnaligned(fromByteOffset: 4, as: UInt32.self))
+            guard size >= 8, size <= commandBytes - offset else { break }
+            if kind == 0xc, size >= 24 { // LC_LOAD_DYLIB
+                let nameOffset = Int(command.loadUnaligned(fromByteOffset: 8, as: UInt32.self))
+                if nameOffset >= 24, nameOffset < size {
+                    let name = UnsafeRawBufferPointer(start: command.advanced(by: nameOffset), count: size - nameOffset)
+                    if name.prefix(while: { $0 != 0 }).elementsEqual("/usr/lib/libSystem.B.dylib".utf8) {
+                        return (command.loadUnaligned(fromByteOffset: 16, as: UInt32.self) >> 16) >= libSystemReleases[minorVersion]
+                    }
+                }
+            }
+            offset += size
+        }
+        return false
     }
 
     /// Mac OS X's build of the version, for SystemVersion.plist.

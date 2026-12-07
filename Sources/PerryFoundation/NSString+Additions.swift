@@ -634,6 +634,11 @@ extension NSString {
     }
 
     @ObjCClassMethod("stringWithContentsOfFile:encoding:error:")
+    static func string(_ cls: ObjCClass, contentsOfFile path: String, encoding: UInt, error: UnsafeMutablePointer<id?>?) -> ObjCObject? {
+        string(contentsOfFile: path, encoding: encoding, error: error)
+            .map { ObjCObject(Strings.autoreleased($0, of: cls.pointer)) }
+    }
+
     static func string(contentsOfFile path: String, encoding: UInt, error: UnsafeMutablePointer<id?>?) -> String? {
         let decoded = (try? Data(contentsOf: URL(filePath: path))).flatMap { $0.withUnsafeBytes { StringEncoding.decode($0, encoding) } }
         if decoded == nil {
@@ -671,8 +676,9 @@ extension NSString {
     /// The forms from before Mac OS X 10.4, with no encoding: it is found
     /// as for usedEncoding.
     @ObjCClassMethod("stringWithContentsOfFile:")
-    static func string(contentsOfFile path: String?) -> String? {
+    static func string(_ cls: ObjCClass, contentsOfFile path: String?) -> ObjCObject? {
         path.flatMap { string(contentsOfFile: $0, usedEncoding: nil, error: nil) }
+            .map { ObjCObject(Strings.autoreleased($0, of: cls.pointer)) }
     }
 
     @ObjCMethod("initWithContentsOfFile:")
@@ -683,8 +689,9 @@ extension NSString {
     }
 
     @ObjCClassMethod("stringWithContentsOfFile:usedEncoding:error:")
-    static func string(contentsOfFile path: String?, used encoding: UnsafeMutablePointer<UInt>?, error: UnsafeMutablePointer<id?>?) -> String? {
+    static func string(_ cls: ObjCClass, contentsOfFile path: String?, used encoding: UnsafeMutablePointer<UInt>?, error: UnsafeMutablePointer<id?>?) -> ObjCObject? {
         path.flatMap { string(contentsOfFile: $0, usedEncoding: encoding, error: error) }
+            .map { ObjCObject(Strings.autoreleased($0, of: cls.pointer)) }
     }
 
     @ObjCMethod("initWithContentsOfFile:usedEncoding:error:")
@@ -695,6 +702,11 @@ extension NSString {
     }
 
     @ObjCClassMethod("stringWithContentsOfURL:usedEncoding:error:")
+    static func string(_ cls: ObjCClass, contentsOfURL url: NSURL?, used encoding: UnsafeMutablePointer<UInt>?, error: UnsafeMutablePointer<id?>?) -> ObjCObject? {
+        string(contentsOfURL: url, used: encoding, error: error)
+            .map { ObjCObject(Strings.autoreleased($0, of: cls.pointer)) }
+    }
+
     static func string(contentsOfURL url: NSURL?, used encoding: UnsafeMutablePointer<UInt>?, error: UnsafeMutablePointer<id?>?) -> String? {
         guard let url, url.url.isFileURL else {
             error?.pointee = Errors.autoreleased(domain: Errors.cocoaDomain, code: 260, description: "The file couldn’t be opened.")
@@ -718,6 +730,11 @@ extension NSString {
     }
 
     @ObjCClassMethod("stringWithContentsOfURL:encoding:error:")
+    static func string(_ cls: ObjCClass, contentsOfURL url: NSURL?, encoding: UInt, error: UnsafeMutablePointer<id?>?) -> ObjCObject? {
+        string(contentsOfURL: url, encoding: encoding, error: error)
+            .map { ObjCObject(Strings.autoreleased($0, of: cls.pointer)) }
+    }
+
     static func string(contentsOfURL url: NSURL?, encoding: UInt, error: UnsafeMutablePointer<id?>?) -> String? {
         let decoded = url.flatMap(NSData.contents).flatMap { $0.withUnsafeBytes { StringEncoding.decode($0, encoding) } }
         if decoded == nil {

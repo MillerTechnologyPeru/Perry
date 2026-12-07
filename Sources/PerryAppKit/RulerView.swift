@@ -98,6 +98,10 @@ open class NSRulerView: NSView {
 
     @ObjCMethod("originOffset") func rulerOriginOffset() -> CGFloat { originOffset }
     @ObjCMethod("setOriginOffset:") func setOriginOffset(_ value: CGFloat) { originOffset = value; setNeedsDisplay(true) }
+    @ObjCMethod("setPageRect:pageSpacing:allPagesSize:")
+    func setPageRect(_ page: CGRect, pageSpacing: CGFloat, allPagesSize: CGSize) {
+        setOriginOffset(orientation == 0 ? page.minX : page.minY)
+    }
     @ObjCMethod("measurementUnits") func rulerMeasurementUnits() -> String { measurementUnits }
     @ObjCMethod("setMeasurementUnits:") func setMeasurementUnits(_ value: String?) { measurementUnits = value ?? "Inches"; setNeedsDisplay(true) }
     @ObjCMethod("clientView") func clientView() -> NSView? { clientViewObject.map { NSView.objCInstance($0, ownership: .retain) } }

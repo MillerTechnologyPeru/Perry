@@ -206,6 +206,9 @@ public final class NSThread: NSObject {
 
     private var storage: ThreadStorage? { Threads.storage(objcObject) }
 
+    @ObjCMethod("runLoop")
+    func runLoop() -> UnsafeMutableRawPointer? { Threads.runLoop(of: objcObject)?.object }
+
     // MARK: Class methods
 
     @ObjCClassMethod("currentThread") static func current() -> UnsafeMutableRawPointer? { Threads.current }

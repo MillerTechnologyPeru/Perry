@@ -760,6 +760,7 @@ open class NSView: NSResponder {
     @ObjCMethod("display") func display() { setNeedsDisplay(true) }
     @ObjCMethod("displayIfNeeded") func displayIfNeeded() {}
     @ObjCMethod("displayRect:") func display(_ rect: CGRect) { setNeedsDisplay(true) }
+    @ObjCMethod("displayRectIgnoringOpacity:") func displayIgnoringOpacity(_ rect: CGRect) { display(rect) }
     @ObjCMethod("displayIfNeededIgnoringOpacity") func displayIfNeededIgnoringOpacity() {}
     @ObjCMethod("drawRect:") func draw(_ rect: CGRect) {}
     /// A key equivalent is any shown subview's, the first to take it.

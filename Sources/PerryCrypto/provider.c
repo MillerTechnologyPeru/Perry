@@ -1,5 +1,5 @@
 // libPerrycrypto: the provider for /usr/lib/libcrypto.0.9.7.dylib, for the
-// MD5 digests programs take with it. OpenSSL 0.9.7's digest context is a
+// MD5 and SHA-1 digests programs take with it. OpenSSL 0.9.7's EVP context is a
 // structure the program holds (digest, engine, flags, state), where Linux's
 // is opaque, so the functions keep a context of Linux's in it. The rest of
 // the library stays unresolved.
@@ -7,6 +7,7 @@
 #include "PerryCrypto.h"
 
 #include <openssl/evp.h>
+#include <openssl/sha.h>
 #include <string.h>
 
 typedef struct darwin_md_ctx {
@@ -43,6 +44,10 @@ void *perry_provider_symbol(const char *name) {
         {"_EVP_DigestInit", (void *)digest_init},
         {"_EVP_DigestUpdate", (void *)digest_update},
         {"_EVP_DigestFinal", (void *)digest_final},
+        // The low-level SHA context still uses the same caller-owned layout.
+        {"_SHA1_Init", (void *)SHA1_Init},
+        {"_SHA1_Update", (void *)SHA1_Update},
+        {"_SHA1_Final", (void *)SHA1_Final},
     };
     for (size_t i = 0; i < sizeof(functions) / sizeof(*functions); i++)
         if (strcmp(name, functions[i].name) == 0) return functions[i].function;

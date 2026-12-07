@@ -917,7 +917,7 @@ enum PredicateEvaluation {
     }
 
     /// LIKE: * matches any run of characters, ? any one.
-    private static func wildcard(_ text: [Character], _ pattern: [Character]) -> Bool {
+    static func wildcard(_ text: [Character], _ pattern: [Character]) -> Bool {
         guard let first = pattern.first else { return text.isEmpty }
         if first == "*" {
             for index in 0...text.count where wildcard(Array(text[index...]), Array(pattern.dropFirst())) { return true }

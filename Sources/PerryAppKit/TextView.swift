@@ -1450,12 +1450,6 @@ open class NSTextView: NSText {
     @ObjCMethod("insertBacktab:") func insertBacktab(_ s: NSObject?) {}
     @ObjCMethod("insertNewlineIgnoringFieldEditor:") func insertNewlineIgnoringFieldEditor(_ s: NSObject?) { typeText("\n") }
     @ObjCMethod("insertTabIgnoringFieldEditor:") func insertTabIgnoringFieldEditor(_ s: NSObject?) { typeText("\t") }
-    @ObjCMethod("doCommandBySelector:")
-    func doCommand(by selector: ObjCSelector?) {
-        guard let selector else { return }
-        typealias Run = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer?) -> Void
-        unsafeBitCast(ObjCRuntime.msgSend, to: Run.self)(objcObject, selector.pointer, objcObject)
-    }
     @ObjCMethod("hasMarkedText") func hasMarkedText() -> Bool { false }
     @ObjCMethod("markedRange") func markedRange() -> NSRange { NSRange(location: UInt(Int.max), length: 0) }
 

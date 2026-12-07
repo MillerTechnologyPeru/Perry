@@ -531,6 +531,12 @@ public class NSString: NSObject {
     @ObjCMethod("isEqualToString:")
     func isEqual(toString other: String?) -> Bool { other == value }
 
+    @ObjCMethod("isCaseInsensitiveLike:")
+    func isCaseInsensitiveLike(_ pattern: String?) -> Bool {
+        guard let pattern else { return false }
+        return PredicateEvaluation.wildcard(Array(value.lowercased()), Array(pattern.lowercased()))
+    }
+
     @ObjCMethod("hash")
     func hash() -> UInt { Strings.hash(value) }
 

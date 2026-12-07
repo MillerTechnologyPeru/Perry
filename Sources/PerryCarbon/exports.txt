@@ -16,6 +16,7 @@ _ATSFontGetTable
 _ATSFontNotificationSubscribe
 _ATSFontNotificationUnsubscribe
 _ATSUBreakLine
+_ATSUCountFontFeatureSelectors
 _ATSUCreateStyle
 _ATSUCreateTextLayout
 _ATSUCreateTextLayoutWithTextPtr
@@ -25,11 +26,13 @@ _ATSUDisposeStyle
 _ATSUDisposeTextLayout
 _ATSUDrawText
 _ATSUGetAttribute
+_ATSUGetFontFeatureSelectors
 _ATSUGetStyleRefCon
 _ATSUGlyphGetScreenMetrics
 _ATSUMatchFontsToText
 _ATSUMeasureTextImage
 _ATSUSetAttributes
+_ATSUSetFontFeatures
 _ATSUSetLayoutControls
 _ATSUSetLineControls
 _ATSUSetRunStyle

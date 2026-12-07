@@ -81,6 +81,12 @@ open class NSResponder: NSObject {
         }
     }
 
+    @ObjCMethod("doCommandBySelector:")
+    func doCommand(by selector: ObjCSelector?) {
+        guard let selector else { return }
+        if !tryToPerform(selector, with: self) { noResponder(for: selector) }
+    }
+
     /// Sends the action to the first responder along the chain that
     /// implements it.
     @ObjCMethod("tryToPerform:with:")

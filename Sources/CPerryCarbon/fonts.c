@@ -791,6 +791,39 @@ OSStatus carbon_ATSUDisposeStyle(void *pointer) {
     return noErr;
 }
 
+// The glyph layout engine currently emits individual glyphs, with no
+// selectable AAT substitutions such as ligatures.
+OSStatus carbon_ATSUCountFontFeatureSelectors(uint32_t font, uint16_t type, uint32_t *count)
+    CARBON_SYMBOL(ATSUCountFontFeatureSelectors);
+OSStatus carbon_ATSUCountFontFeatureSelectors(uint32_t font, uint16_t type, uint32_t *count) {
+    (void)type;
+    if (!count) return paramErr;
+    *count = 0;
+    return font_for(font) ? noErr : kATSUInvalidFontErr;
+}
+
+OSStatus carbon_ATSUGetFontFeatureSelectors(uint32_t font, uint16_t type, uint32_t maximum,
+                                           uint16_t *selectors, uint8_t *defaults, uint32_t *count, uint8_t *exclusive)
+    CARBON_SYMBOL(ATSUGetFontFeatureSelectors);
+OSStatus carbon_ATSUGetFontFeatureSelectors(uint32_t font, uint16_t type, uint32_t maximum,
+                                           uint16_t *selectors, uint8_t *defaults, uint32_t *count, uint8_t *exclusive) {
+    (void)maximum;
+    (void)selectors;
+    (void)defaults;
+    if (exclusive) *exclusive = 0;
+    uint32_t discarded;
+    return carbon_ATSUCountFontFeatureSelectors(font, type, count ? count : &discarded);
+}
+
+OSStatus carbon_ATSUSetFontFeatures(void *pointer, uint32_t count, const uint16_t *types, const uint16_t *selectors)
+    CARBON_SYMBOL(ATSUSetFontFeatures);
+OSStatus carbon_ATSUSetFontFeatures(void *pointer, uint32_t count, const uint16_t *types, const uint16_t *selectors) {
+    (void)types;
+    (void)selectors;
+    if (!style_from(pointer)) return kATSUInvalidStyleErr;
+    return count == 0 ? noErr : paramErr;
+}
+
 enum {
     kATSUQDBoldfaceTag = 256, kATSUQDItalicTag = 257, kATSUFontTag = 261, kATSUSizeTag = 262, kATSUColorTag = 263,
     kATSUImposeWidthTag = 266, kATSUAfterWithStreamShiftTag = 268,

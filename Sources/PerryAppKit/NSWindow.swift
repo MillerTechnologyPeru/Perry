@@ -199,6 +199,7 @@ open class NSWindow: NSResponder {
     // MARK: Content
 
     @ObjCMethod("contentView") func windowContentView() -> NSView? { contentView }
+    @ObjCMethod("_borderView") func borderView() -> NSView? { frameView }
 
     @ObjCMethod("setContentView:")
     func setContentView(_ view: NSView?) {

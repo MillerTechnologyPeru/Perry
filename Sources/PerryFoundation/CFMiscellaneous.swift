@@ -10,6 +10,11 @@ import PerryObjCInterop
 
 // MARK: - The user and the system
 
+@c(__CFExecutableLinkedOnOrAfter)
+public func _CFExecutableLinkedOnOrAfter(_ release: Int) -> UInt8 {
+    Process.linkedOnOrAfterMacOS10(release) ? 1 : 0
+}
+
 private enum UserAccounts {
     static func environment(_ name: String) -> String? { getenv(name).map { String(cString: $0) } }
 

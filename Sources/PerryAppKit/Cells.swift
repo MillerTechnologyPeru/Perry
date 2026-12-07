@@ -45,7 +45,15 @@ open class NSCell: NSObject {
     var bordered = false
     var bezeled = false
     var state = 0
+    var actionEventMask: UInt = 1 << 2
     var highlighted = false
+
+    @ObjCMethod("sendActionOn:")
+    func sendAction(on mask: UInt) -> Int {
+        let old = actionEventMask
+        actionEventMask = mask
+        return Int(bitPattern: old)
+    }
     var image: NSImage?
     var tag = 0
     var controlSize: UInt = 0
@@ -1695,6 +1703,11 @@ open class NSSegmentedCell: NSActionCell {
     @ObjCMethod("segmentStyle") func cellSegmentStyle() -> Int { segmentStyle }
     @ObjCMethod("setSegmentStyle:") func setSegmentStyle(_ value: Int) { segmentStyle = value }
     @ObjCMethod("setImageScaling:forSegment:") func setImageScaling(_ scaling: UInt, forSegment index: Int) {}
+
+    @ObjCMethod("_rectForSegment:inFrame:")
+    func rect(forSegment index: Int, in frame: CGRect) -> CGRect {
+        checked(index) ? frames(in: frame)[index] : .zero
+    }
 
     /// Each segment's frame in `frame`: its own width, or a share of what
     /// is left.

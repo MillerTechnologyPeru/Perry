@@ -228,6 +228,19 @@ open class NSColor: NSObject {
 
     @ObjCClassMethod("colorWithRed:green:blue:alpha:")
     static func color(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) -> NSColor { NSColor(red: red, green: green, blue: blue, alpha: alpha) }
+
+    @ObjCClassMethod("colorWithColorSpace:components:count:")
+    static func color(in space: NSColorSpace?, components: UnsafePointer<CGFloat>?, count: Int) -> NSColor? {
+        guard let space, let components, count == space.numberOfColorComponents() + 1 else { return nil }
+        switch space.model {
+        case 0: return NSColor(white: components[0], alpha: components[1])
+        case 1: return NSColor(red: components[0], green: components[1], blue: components[2], alpha: components[3])
+        case 2:
+            return color(deviceCyan: components[0], magenta: components[1], yellow: components[2],
+                         black: components[3], alpha: components[4])
+        default: return nil
+        }
+    }
     /// A Core Image color's components; Core Image is QuartzCore's.
     @ObjCClassMethod("colorWithCIColor:")
     static func color(ciColor: NSObject?) -> NSColor {
@@ -586,9 +599,26 @@ enum HSB {
 open class NSColorSpace: NSObject {
     var name = "sRGB IEC61966-2.1"
     var model = 1
+    private var profileSpace: CGRef?
 
     @ObjCMethod("init")
     public required override init() { super.init() }
+
+    @ObjCMethod("initWithColorSyncProfile:")
+    public init?(colorSyncProfile profile: UnsafeMutableRawPointer?) {
+        let framework = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
+        guard let profile, let symbol = Symbols.symbol(framework, "_CGColorSpaceGetModel") else { return nil }
+        typealias GetModel = @convention(c) (CGRef) -> Int32
+        let model = unsafeBitCast(symbol, to: GetModel.self)(profile)
+        guard model >= 0 else { return nil }
+        super.init()
+        self.model = Int(model)
+        name = "ICC color space"
+        profileSpace = profile
+        ObjCRuntime.retain(profile)
+    }
+
+    deinit { ObjCRuntime.release(profileSpace) }
 
     @ObjCMethod("initWithCoder:")
     public required init(coder: NSObject?) {
@@ -616,8 +646,14 @@ open class NSColorSpace: NSObject {
 
     @ObjCMethod("localizedName") func localizedName() -> String { name }
     @ObjCMethod("colorSpaceModel") func colorSpaceModel() -> Int { model }
-    @ObjCMethod("numberOfColorComponents") func numberOfColorComponents() -> Int { model == 0 ? 1 : 3 }
-    @ObjCMethod("CGColorSpace") func cgColorSpace() -> UnsafeMutableRawPointer? { nil }
+    @ObjCMethod("numberOfColorComponents") func numberOfColorComponents() -> Int {
+        switch model {
+        case 0: 1
+        case 2: 4
+        default: 3
+        }
+    }
+    @ObjCMethod("CGColorSpace") func cgColorSpace() -> UnsafeMutableRawPointer? { profileSpace }
 }
 
 @ObjCClass("NSFont")
@@ -1538,6 +1574,7 @@ open class NSGraphicsContext: NSObject {
 open class NSBezierPath: NSObject {
     var path: CGRef?
     var lineWidth: CGFloat = 1
+    var flatness: CGFloat = 0.6
     /// NSWindingRule: nonzero 0, even-odd 1.
     var windingRule = 0
     var lineCap: Int32 = 0
@@ -1663,7 +1700,24 @@ open class NSBezierPath: NSObject {
     @ObjCMethod("lineJoinStyle") func lineJoinStyle() -> Int { Int(lineJoin) }
     @ObjCMethod("setLineJoinStyle:") func setLineJoinStyle(_ style: Int) { lineJoin = Int32(style) }
     @ObjCMethod("setMiterLimit:") func setMiterLimit(_ limit: CGFloat) {}
-    @ObjCMethod("setFlatness:") func setFlatness(_ flatness: CGFloat) {}
+    @ObjCMethod("flatness") func pathFlatness() -> CGFloat { flatness }
+    @ObjCMethod("setFlatness:") func setFlatness(_ value: CGFloat) { flatness = value }
+
+    @ObjCMethod("bezierPathByFlatteningPath")
+    func flattened() -> NSBezierPath {
+        let result = NSBezierPath()
+        copyDrawingAttributes(to: result)
+        let framework = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
+        typealias Flatten = @convention(c) (CGRef, CGFloat) -> CGRef?
+        guard let path, let symbol = Symbols.symbol(framework, "_CGPathCreateCopyByFlattening"),
+              let flattened = unsafeBitCast(symbol, to: Flatten.self)(path, flatness) else {
+            result.append(self)
+            return result
+        }
+        if let empty = result.path { CG.release(empty) }
+        result.path = flattened
+        return result
+    }
     @ObjCMethod("setLineDash:count:phase:")
     func setLineDash(_ pattern: UnsafePointer<CGFloat>?, count: Int, phase: CGFloat) {
         dash = pattern.map { Array(UnsafeBufferPointer(start: $0, count: count)) } ?? []
@@ -1673,8 +1727,13 @@ open class NSBezierPath: NSObject {
     func copy(zone: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer {
         let copy = NSBezierPath()
         copy.append(self)
-        (copy.lineWidth, copy.windingRule, copy.lineCap, copy.lineJoin, copy.dash) = (lineWidth, windingRule, lineCap, lineJoin, dash)
+        copyDrawingAttributes(to: copy)
         return ObjCRuntime.retain(copy.objcObject)!
+    }
+
+    private func copyDrawingAttributes(to copy: NSBezierPath) {
+        (copy.lineWidth, copy.flatness, copy.windingRule) = (lineWidth, flatness, windingRule)
+        (copy.lineCap, copy.lineJoin, copy.dash, copy.dashPhase) = (lineCap, lineJoin, dash, dashPhase)
     }
 
     @ObjCMethod("fill")
