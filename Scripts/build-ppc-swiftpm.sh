@@ -15,7 +15,7 @@ profile=${PPC_PROFILE:-/mnt/br/profiles/image/apple-ibook-g4}
 shared=${PPC_SHARED:-/mnt/br/shared}
 output=/mnt/br/output/ppc
 sdk=$output/host/powerpc-swift-linux-gnu/sysroot
-bin=$output/build/host-swift-6.4.2/build/usr/bin
+bin=$output/build/host-swift-6.4.3/build/usr/bin
 mkdir -p .build/ppc/bin
 # The tree's own destination, as JSON (it has a trailing comma).
 sed -e 's/"-fPIC",$/"-fPIC"/' "$profile/host/usr/share/swift/toolchain.json" > .build/ppc/destination.json
@@ -30,7 +30,7 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$root:/perry" -w /pe
     --entrypoint sh "${PERRY_IMAGE:-perry-dev}" -c '
         bin=$1 configuration=$2 output=$3 shared=$4 extra=$5; shift 5
         if [ ! -e "$extra/lib/libperry-cmark-gfm.a" ]; then
-            cmark=$shared/build/host-swift-6.4.2/swift-source/cmark
+            cmark=$shared/build/host-swift-6.4.3/swift-source/cmark
             cmake -G Ninja -S "$cmark" -B /tmp/cmark-build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
                 -DBUILD_TESTING=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_SYSTEM_NAME=Linux \
                 -DCMAKE_SYSTEM_PROCESSOR=ppc -DCMAKE_C_COMPILER="$output/host/bin/powerpc-swift-linux-gnu-gcc" \

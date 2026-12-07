@@ -14,6 +14,8 @@ _ATSFontFindFromName
 _ATSFontGetHorizontalMetrics
 _ATSFontGetTable
 _ATSFontNotificationSubscribe
+_ATSFontNotificationUnsubscribe
+_ATSUBreakLine
 _ATSUCreateStyle
 _ATSUCreateTextLayout
 _ATSUCreateTextLayoutWithTextPtr
@@ -24,11 +26,16 @@ _ATSUDisposeTextLayout
 _ATSUDrawText
 _ATSUGetStyleRefCon
 _ATSUGlyphGetScreenMetrics
+_ATSUMatchFontsToText
 _ATSUMeasureTextImage
 _ATSUSetAttributes
+_ATSUSetLayoutControls
+_ATSUSetLineControls
 _ATSUSetRunStyle
 _ATSUSetStyleRefCon
+_ATSUSetTabArray
 _ATSUSetTextPointerLocation
+_ATSUSetTransientFontMatching
 _AcquireIconRef
 _ActivateControl
 _ActivateTSMDocument
@@ -648,6 +655,10 @@ _TextFont
 _TextMode
 _TextSize
 _TickCount
+_U64Compare
+_UCCreateTextBreakLocator
+_UCDisposeTextBreakLocator
+_UCFindTextBreak
 _UnionRect
 _UnionRgn
 _Unique1ID
