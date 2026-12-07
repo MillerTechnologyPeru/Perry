@@ -9,9 +9,8 @@ import PerryObjCInterop
 // subclass's readFromData:ofType:error: and dataOfType:error: (or the URL
 // forms), show in the windows controllers its makeWindowControllers makes
 // (by default one loading windowNibName with the document as owner), and
-// are untitled until saved. There is no file browser here (the panels answer
-// Cancel), so saving an untitled document, and Open..., do nothing; files
-// to open at launch come from PERRY_APPKIT_OPEN, paths joined by ":".
+// are untitled until saved. Save and Open use the desktop chooser. Paths
+// to open at launch come from PERRY_APPKIT_OPEN, joined by ":".
 
 @ObjCWrapper("NSData")
 class DocumentData: NSObject {
@@ -49,6 +48,7 @@ extension NSObject {
     @ObjCMethod("windowControllerDidLoadNib:") func sendWindowControllerDidLoadNib(_ controller: NSObject?)
     @ObjCMethod("windowControllerWillLoadNib:") func sendWindowControllerWillLoadNib(_ controller: NSObject?)
     @ObjCMethod("addWindowController:") func sendAddWindowController(_ controller: NSObject?)
+    @ObjCMethod("displayName") func sendDisplayName() -> String
     @ObjCMethod("windowNibName") func sendWindowNibName() -> String?
 
     // A document controller's steps, sent so a subclass's overrides run
@@ -287,6 +287,13 @@ open class NSDocument: NSObject {
     private typealias PathSaver = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, Int) -> Bool
     private typealias OriginalSaver = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer?, UnsafeMutableRawPointer?,
                                                       UnsafeMutableRawPointer?, Int) -> Bool
+    private typealias LegacyURLWriter = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer?,
+                                                         UnsafeMutableRawPointer?, Int) -> Bool
+    private typealias SavePanelRunner = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, Int, UnsafeMutableRawPointer?,
+                                                        UnsafeRawPointer?, UnsafeMutableRawPointer?) -> Void
+    private typealias SaveWithDelegate = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer?,
+                                                         UnsafeMutableRawPointer?, Int, UnsafeMutableRawPointer?,
+                                                         UnsafeRawPointer?, UnsafeMutableRawPointer?) -> Void
     private typealias URLSaver = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer?, UnsafeMutableRawPointer?,
                                                  Int, URLError) -> Bool
     private typealias OriginalURLSaver = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer?, UnsafeMutableRawPointer?,
@@ -324,6 +331,11 @@ open class NSDocument: NSObject {
                 objcObject, ObjCRuntime.selector("writeToFile:ofType:originalFile:saveOperation:"),
                 path.objCArgument(), type?.objCArgument(), self.path(original)?.objCArgument(), operation)
         }
+        if overrides("writeToURL:ofType:forSaveOperation:") {
+            return unsafeBitCast(ObjCRuntime.msgSend, to: LegacyURLWriter.self)(
+                objcObject, ObjCRuntime.selector("writeToURL:ofType:forSaveOperation:"),
+                url?.objcObject, type?.objCArgument(), operation)
+        }
         return self.sendWriteToURL(url, type, error)
     }
 
@@ -350,8 +362,8 @@ open class NSDocument: NSObject {
         }
         guard saved else { return false }
         if operation != 2 {
-            fileURL = url
-            fileType = type
+            Send.void(objcObject, "setFileURL:", url?.objcObject)
+            Send.void(objcObject, "setFileType:", type?.objCArgument())
             // NSChangeCleared, sent so a subclass's runs.
             typealias Change = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, Int) -> Void
             unsafeBitCast(ObjCRuntime.msgSend, to: Change.self)(objcObject, ObjCRuntime.selector("updateChangeCount:"), 2)
@@ -396,19 +408,97 @@ open class NSDocument: NSObject {
     @ObjCMethod("fileNameExtensionWasHiddenInLastRunSavePanel")
     func fileNameExtensionWasHiddenInLastRunSavePanel() -> Bool { false }
 
-    /// Saves to the file the document has; an untitled one has none and, with
-    /// no file browser, stays unsaved.
-    @ObjCMethod("saveDocument:") func saveDocument(_ sender: NSObject?) {
-        guard let url = fileURL else {
-            appKitWarning("NSDocument: \(displayName()) is untitled, and there is no file browser to name it")
+    @ObjCMethod("writableTypesForSaveOperation:")
+    func writableTypes(for operation: Int) -> NSObject {
+        Documents.types(className: type(of: self).objCClassName)
+    }
+
+    @ObjCMethod("fileNameExtensionForType:saveOperation:")
+    func fileNameExtension(for type: String?, operation: Int) -> String? {
+        Documents.declared.first { $0.name == type }?.extensions.first { !$0.isEmpty && $0 != "*" }
+    }
+
+    private func notifySave(_ delegate: NSObject?, selector: ObjCSelector?, saved: Bool, context: UnsafeMutableRawPointer?) {
+        guard let delegate, let selector else { return }
+        typealias DidSave = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer, Bool,
+                                           UnsafeMutableRawPointer?) -> Void
+        unsafeBitCast(ObjCRuntime.msgSend, to: DidSave.self)(delegate.objcObject, selector.pointer, objcObject, saved, context)
+    }
+
+    private func requestSave(to url: NSObject, type: String?, operation: Int, delegate: NSObject?,
+                             selector: ObjCSelector?, context: UnsafeMutableRawPointer?) {
+        unsafeBitCast(ObjCRuntime.msgSend, to: SaveWithDelegate.self)(
+            objcObject, ObjCRuntime.selector("saveToURL:ofType:forSaveOperation:delegate:didSaveSelector:contextInfo:"),
+            url.objcObject, type?.objCArgument(), operation, delegate?.objcObject, selector?.pointer, context)
+    }
+
+    private func requestSavePanel(operation: Int, delegate: NSObject?, selector: ObjCSelector?, context: UnsafeMutableRawPointer?) {
+        unsafeBitCast(ObjCRuntime.msgSend, to: SavePanelRunner.self)(
+            objcObject, ObjCRuntime.selector("runModalSavePanelForSaveOperation:delegate:didSaveSelector:contextInfo:"),
+            operation, delegate?.objcObject, selector?.pointer, context)
+    }
+
+    @ObjCMethod("runModalSavePanelForSaveOperation:delegate:didSaveSelector:contextInfo:")
+    func runSavePanel(for operation: Int, delegate: NSObject?, didSave selector: ObjCSelector?, context: UnsafeMutableRawPointer?) {
+        typealias WritableTypes = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, Int) -> UnsafeMutableRawPointer?
+        let types = unsafeBitCast(ObjCRuntime.msgSend, to: WritableTypes.self)(
+            objcObject, ObjCRuntime.selector("writableTypesForSaveOperation:"), operation)
+        let writable = types.flatMap { NSObject($0).as(NSArray.self) }?.elements.map(\.stringValue) ?? []
+        let currentType = fileType
+        let chosenType = currentType.flatMap { writable.contains($0) ? $0 : nil } ?? writable.first ?? currentType
+        let panel = NSSavePanel.savePanel()
+        panel.nameFieldStringValue = self.sendDisplayName()
+        if let extensionName = fileNameExtension(for: chosenType, operation: operation) {
+            panel.allowedFileTypes = [extensionName]
+        }
+        if let path = fileName(), let slash = path.lastIndex(of: "/") {
+            panel.directoryPath = String(path[..<slash])
+        }
+        guard Send.bool(objcObject, "prepareSavePanel:", panel.objcObject) else {
+            notifySave(delegate, selector: selector, saved: false, context: context)
             return
         }
-        var error: UnsafeMutableRawPointer?
-        let saved = unsafeBitCast(ObjCRuntime.msgSend, to: URLSaver.self)(
-            objcObject, ObjCRuntime.selector("saveToURL:ofType:forSaveOperation:error:"), url.objcObject, fileType?.objCArgument(), 0, &error)
-        if !saved { appKitWarning("NSDocument: \(displayName()) wasn't saved") }
+
+        panel.present(over: windowForSheet()) { response in
+            guard response == 1, let url = panel.url() else {
+                self.notifySave(delegate, selector: selector, saved: false, context: context)
+                return
+            }
+            self.requestSave(to: url, type: chosenType, operation: operation, delegate: delegate, selector: selector, context: context)
+        }
     }
-    @ObjCMethod("saveDocumentAs:") func saveDocumentAs(_ sender: NSObject?) { saveDocument(sender) }
+
+    @ObjCMethod("saveToURL:ofType:forSaveOperation:delegate:didSaveSelector:contextInfo:")
+    func save(to url: NSObject?, type: String?, operation: Int, delegate: NSObject?,
+              didSave selector: ObjCSelector?, context: UnsafeMutableRawPointer?) {
+        var error: UnsafeMutableRawPointer?
+        let saved = url.map {
+            unsafeBitCast(ObjCRuntime.msgSend, to: URLSaver.self)(
+                objcObject, ObjCRuntime.selector("saveToURL:ofType:forSaveOperation:error:"),
+                $0.objcObject, type?.objCArgument(), operation, &error)
+        } ?? false
+        if !saved, let error { _ = App.shared?.presentError(NSObject(error)) }
+        notifySave(delegate, selector: selector, saved: saved, context: context)
+    }
+
+    @ObjCMethod("saveDocumentWithDelegate:didSaveSelector:contextInfo:")
+    func saveDocument(delegate: NSObject?, didSave selector: ObjCSelector?, context: UnsafeMutableRawPointer?) {
+        if let fileURL, let fileType {
+            requestSave(to: fileURL, type: fileType, operation: 0, delegate: delegate, selector: selector, context: context)
+        } else {
+            requestSavePanel(operation: 1, delegate: delegate, selector: selector, context: context)
+        }
+    }
+
+    @ObjCMethod("saveDocument:") func saveDocument(_ sender: NSObject?) {
+        typealias Save = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer?,
+                                         UnsafeRawPointer?, UnsafeMutableRawPointer?) -> Void
+        unsafeBitCast(ObjCRuntime.msgSend, to: Save.self)(
+            objcObject, ObjCRuntime.selector("saveDocumentWithDelegate:didSaveSelector:contextInfo:"), nil, nil, nil)
+    }
+    @ObjCMethod("saveDocumentAs:") func saveDocumentAs(_ sender: NSObject?) {
+        requestSavePanel(operation: 1, delegate: nil, selector: nil, context: nil)
+    }
     @ObjCMethod("saveToURL:ofType:forSaveOperation:completionHandler:")
     func save(to url: NSObject?, type: String?, operation: Int, completionHandler: ObjCBlock?) {
         var error: UnsafeMutableRawPointer?
