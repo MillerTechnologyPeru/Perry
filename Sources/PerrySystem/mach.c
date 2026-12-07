@@ -27,6 +27,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <sys/uio.h>
 #include <sys/syscall.h>
 #include <time.h>
@@ -117,6 +118,37 @@ kern_return_t darwin_vm_deallocate(mach_port_t task, uintptr_t address, size_t s
     (void)task;
     if (size && munmap((void *)address, size) != 0)
         return KERN_INVALID_ADDRESS;
+    return KERN_SUCCESS;
+}
+
+// map_fd (<mach/mach_traps.h>), mmap before there was one: `size` bytes of
+// the file from `offset`, a private copy to read and write, at an address
+// it chooses (`find_space`) or at `*address`; zeros past the file's end.
+// vm_deallocate unmaps it. Xcode 2.5 reads source files to index with it.
+kern_return_t darwin_map_fd(int fd, uintptr_t offset, uintptr_t *address, int find_space, size_t size) DARWIN_SYMBOL(map_fd);
+kern_return_t darwin_map_fd(int fd, uintptr_t offset, uintptr_t *address, int find_space, size_t size) {
+    size_t page = (size_t)sysconf(_SC_PAGESIZE);
+    struct stat info;
+    if (!address || offset % page || (!find_space && *address % page) || fstat(fd, &info) != 0)
+        return KERN_INVALID_ARGUMENT;
+    if (!size) {
+        if (find_space) *address = 0;
+        return KERN_SUCCESS;
+    }
+    void *memory = find_space
+        ? perry_map_pages(size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0)
+        : mmap((void *)*address, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+    if (memory == MAP_FAILED)
+        return KERN_RESOURCE_SHORTAGE;
+    // The file over the zeros, as far as it goes: touching a page of a
+    // mapping that is wholly past the end of a file faults.
+    size_t length = info.st_size > (off_t)offset ? (size_t)(info.st_size - (off_t)offset) : 0;
+    if (length > size) length = size;
+    if (length && mmap(memory, length, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_FIXED, fd, (off_t)offset) == MAP_FAILED) {
+        munmap(memory, size);
+        return KERN_INVALID_ARGUMENT;
+    }
+    *address = (uintptr_t)memory;
     return KERN_SUCCESS;
 }
 
