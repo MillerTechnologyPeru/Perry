@@ -8,13 +8,22 @@ import PerryObjCInterop
 // names that are neither system colors nor loose image files.
 
 enum AppKitAssets {
-    nonisolated(unsafe) static let main: CompiledAssetCatalog? = {
+    nonisolated(unsafe) static let main: CompiledAssetCatalog? = catalog(resources: NSBundle.main().bundlePath() + "/Contents/Resources")
+
+    nonisolated(unsafe) private static var catalogs: [String: CompiledAssetCatalog?] = [:]
+
+    /// The compiled asset catalog among a bundle's resources, read once:
+    /// -[NSBundle imageForResource:] looks in a framework's own.
+    static func catalog(resources: String) -> CompiledAssetCatalog? {
+        if let catalog = catalogs[resources] { return catalog }
         if CompiledAssetCatalog.decode == nil {
             CompiledAssetCatalog.decode = Symbols.symbol("/usr/lib/libcompression.dylib", "_compression_decode_buffer")
                 .map { unsafeBitCast($0, to: CompiledAssetCatalog.Decode.self) }
         }
-        return CompiledAssetCatalog(path: NSBundle.main().bundlePath() + "/Contents/Resources/Assets.car")
-    }()
+        let catalog = CompiledAssetCatalog(path: resources + "/Assets.car")
+        catalogs[resources] = catalog
+        return catalog
+    }
 
     /// A named color, in the current appearance's variant.
     static func color(named name: String) -> NSColor? {
@@ -33,8 +42,8 @@ enum AppKitAssets {
 
     /// A named image's bitmap at the display's scale (see displayScale), and
     /// its size in points.
-    static func image(named name: String) -> (image: CGRef, size: CGSize)? {
-        guard CG.ready, let (pixels, scale) = main?.pixels(named: name, dark: Appearances.currentIsDark, screenScale: displayScale),
+    static func image(named name: String, in catalog: CompiledAssetCatalog? = AppKitAssets.main) -> (image: CGRef, size: CGSize)? {
+        guard CG.ready, let (pixels, scale) = catalog?.pixels(named: name, dark: Appearances.currentIsDark, screenScale: displayScale),
               let space = CG.colorSpaceCreateDeviceRGB() else { return nil }
         defer { CG.release(space) }
         var bytes = pixels.bytes
@@ -51,10 +60,10 @@ enum AppKitAssets {
 
     /// A PNG Scripts/extract-assets.sh decoded on a Mac for a rendition
     /// Perry can't decode (vector and deepmap ones), and its scale.
-    static func extractedImage(named name: String) -> (path: String, scale: Int)? {
-        main?.extractedImageFiles(named: name, dark: Appearances.currentIsDark, screenScale: displayScale)
+    static func extractedImage(named name: String, in catalog: CompiledAssetCatalog? = AppKitAssets.main) -> (path: String, scale: Int)? {
+        catalog?.extractedImageFiles(named: name, dark: Appearances.currentIsDark, screenScale: displayScale)
             .first { access($0.path, R_OK) == 0 }
     }
 
-    static func isTemplate(named name: String) -> Bool { main?.isTemplate(named: name) ?? false }
+    static func isTemplate(named name: String, in catalog: CompiledAssetCatalog? = AppKitAssets.main) -> Bool { catalog?.isTemplate(named: name) ?? false }
 }
