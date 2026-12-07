@@ -1,6 +1,6 @@
 #!/bin/sh
-# Checks the ppc loader and C providers that Scripts/build-ppc-loader.sh and
-# build-ppc-carbon.sh build, under qemu-ppc as a G4 (-cpu 7400), as CI runs
+# Checks the ppc loader that Scripts/build-ppc-loader.sh builds, and the
+# providers in .build/ppc/bin, under qemu-ppc as a G4 (-cpu 7400), as CI runs
 # them. ppc Mac programs are built with Xcode 3.2.6 (build-ppc-fixtures.sh),
 # which CI cannot fetch, so no program runs here: perry starts, reads its
 # options, and refuses a file that is not a ppc Mach-O, and every library in
