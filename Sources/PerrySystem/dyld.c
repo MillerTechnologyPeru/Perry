@@ -11,6 +11,7 @@
 #include "perry_interface.h"
 
 #include <dlfcn.h>
+#include <limits.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -571,3 +572,126 @@ const char *darwin_macho_arch_name_for_mach_header(const void *header) {
     const int32_t *words = header;
     return darwin_macho_arch_name_for_cpu_type(words[1], words[2]);
 }
+
+// The legacy module API, for clients that open a Mach-O library by path and
+// use its header as the handle for subsequent symbol lookup.
+static const void *image_at_path(const char *path) {
+    const void *header = NULL;
+    pthread_mutex_lock(&lock);
+    for (uint32_t i = 0; i < image_count; i++) {
+        if (strcmp(path, images[i].path) == 0) {
+            header = images[i].header;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&lock);
+    return header;
+}
+
+// An ELF compatibility provider has no Mach-O image to expose. The
+// deprecated API only needs its Mach-O header as an opaque symbol handle.
+struct provider_image {
+    struct provider_image *next;
+    char *path;
+    uint32_t header[8];
+};
+
+static struct provider_image *provider_images;
+
+static const void *provider_image_handle(const char *path, bool create) {
+    const uint32_t *main_header = create ? darwin_NSGetMachExecuteHeader() : NULL;
+    pthread_mutex_lock(&lock);
+    struct provider_image *entry = provider_images;
+    while (entry && strcmp(entry->path, path) != 0)
+        entry = entry->next;
+    if (!entry && main_header) {
+        entry = calloc(1, sizeof(*entry));
+        if (entry) {
+            entry->path = strdup(path);
+            if (!entry->path) {
+                free(entry);
+                entry = NULL;
+            } else {
+                memcpy(entry->header, main_header, 3 * sizeof(uint32_t));
+                entry->header[3] = 6;    // MH_DYLIB
+                entry->next = provider_images;
+                provider_images = entry;
+            }
+        }
+    }
+    pthread_mutex_unlock(&lock);
+    return entry ? entry->header : NULL;
+}
+
+const void *darwin_NSAddImage(const char *path, uint32_t options) DARWIN_SYMBOL(NSAddImage);
+const void *darwin_NSAddImage(const char *path, uint32_t options) {
+    const uint32_t return_on_error = 1, only_if_loaded = 4;
+    if (path && *path) {
+        const void *header = image_at_path(path);
+        bool provider = false;
+        if (!header) header = provider_image_handle(path, false);
+        if (!header) {
+            char *resolved = realpath(path, NULL);
+            if (resolved) header = image_at_path(resolved);
+            if (!header && !(options & only_if_loaded) && perry_system_load_library) {
+                const char *candidate = resolved ? resolved : path;
+                if (perry_system_load_library(candidate)) {
+                    header = image_at_path(candidate);
+                    provider = !header;
+                }
+            }
+            free(resolved);
+        }
+        // The app runs with its container in HOME. Absolute Darwin paths
+        // absent from the host can name libraries inside that container.
+        const char *root = getenv("HOME");
+        if (!header && root && *root && path[0] == '/') {
+            char candidate[PATH_MAX];
+            int length = snprintf(candidate, sizeof(candidate), "%s%s", root, path);
+            if (length > 0 && (size_t)length < sizeof(candidate)) {
+                char *resolved = realpath(candidate, NULL);
+                if (resolved) {
+                    header = image_at_path(resolved);
+                    if (!header && !(options & only_if_loaded) && perry_system_load_library &&
+                        perry_system_load_library(resolved))
+                        header = image_at_path(resolved);
+                    free(resolved);
+                }
+            }
+        }
+        if (header) return header;
+        if (provider) return provider_image_handle(path, true);
+    }
+    if (!(options & (return_on_error | only_if_loaded))) {
+        fprintf(stderr, "perry: NSAddImage: cannot load %s\n", path ? path : "(null)");
+        abort();
+    }
+    return NULL;
+}
+
+void *darwin_NSLookupSymbolInImage(const void *header, const char *name, uint32_t options)
+    DARWIN_SYMBOL(NSLookupSymbolInImage);
+void *darwin_NSLookupSymbolInImage(const void *header, const char *name, uint32_t options) {
+    const char *path = NULL;
+    if (header && name && perry_system_lookup) {
+        pthread_mutex_lock(&lock);
+        for (uint32_t i = 0; i < image_count; i++) {
+            if (images[i].header == header) {
+                path = images[i].path;
+                break;
+            }
+        }
+        for (struct provider_image *entry = provider_images; !path && entry; entry = entry->next)
+            if (entry->header == header) path = entry->path;
+        pthread_mutex_unlock(&lock);
+    }
+    void *symbol = path ? perry_system_lookup(path, name) : NULL;
+    if (!symbol && !(options & 4)) {
+        fprintf(stderr, "perry: NSLookupSymbolInImage: cannot find %s\n", name ? name : "(null)");
+        abort();
+    }
+    return symbol;
+}
+
+void *darwin_NSAddressOfSymbol(void *symbol) DARWIN_SYMBOL(NSAddressOfSymbol);
+void *darwin_NSAddressOfSymbol(void *symbol) { return symbol; }
