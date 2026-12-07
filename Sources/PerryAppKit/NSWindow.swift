@@ -1540,13 +1540,16 @@ open class NSWindowController: NSResponder {
 
     @ObjCMethod("window")
     func controllerWindow() -> NSWindow? {
+        let hadWindow = window != nil
         loadWindowIfNeeded()
+        if !hadWindow, window != nil { Send.void(objcObject, "synchronizeWindowTitleWithDocumentName") }
         return window
     }
     @ObjCMethod("setWindow:")
     func setWindow(_ window: NSWindow?) {
         self.window = window
         window?.windowControllerObject = objcObject
+        if window != nil { Send.void(objcObject, "synchronizeWindowTitleWithDocumentName") }
     }
     @ObjCMethod("windowNibName") func controllerWindowNibName() -> String? { windowNibName }
     @ObjCMethod("windowNibPath") func windowNibPath() -> String? { nil }
@@ -1563,11 +1566,20 @@ open class NSWindowController: NSResponder {
             window.setContentViewController(pending)
         }
         pendingContentViewController = nil
+        Send.void(objcObject, "synchronizeWindowTitleWithDocumentName")
         Send.void(window.objcObject, "makeKeyAndOrderFront:", sender?.objcObject)
     }
     @ObjCMethod("close") func close() { window.map { Send.void($0.objcObject, "close") } }
     @ObjCMethod("document") func controllerDocument() -> NSObject? { document }
-    @ObjCMethod("setDocument:") func setDocument(_ document: NSObject?) { self.document = document }
+    @ObjCMethod("setDocument:")
+    func setDocument(_ document: NSObject?) {
+        self.document = document
+        if document == nil {
+            window?.setRepresentedURL(nil)
+        } else if window != nil {
+            Send.void(objcObject, "synchronizeWindowTitleWithDocumentName")
+        }
+    }
     @ObjCMethod("owner") func owner() -> NSObject? { windowNibOwner.map(NSObject.init) ?? self }
     @ObjCMethod("storyboard") func controllerStoryboard() -> NSStoryboard? { storyboard }
     @ObjCMethod("setStoryboard:") func setStoryboard(_ value: NSStoryboard?) { storyboard = value }
@@ -1583,7 +1595,14 @@ open class NSWindowController: NSResponder {
     @ObjCMethod("setWindowFrameAutosaveName:") func setWindowFrameAutosaveName(_ name: String?) { windowFrameAutosaveName = name ?? "" }
     @ObjCMethod("shouldCloseDocument") func shouldCloseDocument() -> Bool { false }
     @ObjCMethod("setShouldCloseDocument:") func setShouldCloseDocument(_ value: Bool) {}
-    @ObjCMethod("synchronizeWindowTitleWithDocumentName") func synchronizeWindowTitleWithDocumentName() {}
+    @ObjCMethod("synchronizeWindowTitleWithDocumentName")
+    func synchronizeWindowTitleWithDocumentName() {
+        guard let window, let document = document?.as(NSDocument.self) else { return }
+        let name = document.sendDisplayName()
+        let title = Send.object(objcObject, "windowTitleForDocumentDisplayName:", name.objCArgument())
+        Send.void(window.objcObject, "setTitle:", title)
+        Send.void(window.objcObject, "setRepresentedURL:", Send.object(document.objcObject, "fileURL"))
+    }
     @ObjCMethod("windowTitleForDocumentDisplayName:") func windowTitle(forDocumentDisplayName name: String?) -> String? { name }
     @ObjCMethod("dismissController:") func dismissController(_ sender: NSObject?) { close() }
 }
