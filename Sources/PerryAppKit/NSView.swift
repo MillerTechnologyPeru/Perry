@@ -207,7 +207,7 @@ open class NSView: NSResponder {
         frame.size = size
         updateLayerGeometry()
         if draws { setNeedsDisplay(true) }
-        if autoresizesSubviews {
+        if autoresizesSubviews, !subviews.isEmpty {
             typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, CGSize) -> Void
             unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(objcObject, ObjCRuntime.selector("resizeSubviewsWithOldSize:"), old)
         }
@@ -349,6 +349,10 @@ open class NSView: NSResponder {
     @ObjCMethod("setIdentifier:") func setIdentifier(_ identifier: String?) { self.identifier = identifier }
     @ObjCMethod("toolTip") func viewToolTip() -> String? { toolTip }
     @ObjCMethod("setToolTip:") func setToolTip(_ toolTip: String?) { self.toolTip = toolTip }
+    @ObjCMethod("removeAllToolTips") func removeAllToolTips() { toolTip = nil }
+    // Per-rectangle tooltips have no tag when there is no tooltip service.
+    @ObjCMethod("addToolTipRect:owner:userData:")
+    func addToolTipRect(_ rect: CGRect, owner: NSObject?, userData: UnsafeMutableRawPointer?) -> Int { 0 }
     @ObjCMethod("shadow") func viewShadow() -> NSObject? { shadow }
     @ObjCMethod("setShadow:") func setShadow(_ shadow: NSObject?) { self.shadow = shadow }
     @ObjCMethod("appearance") func viewAppearance() -> NSObject? { appearance }
