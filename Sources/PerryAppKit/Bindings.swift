@@ -152,6 +152,8 @@ final class _PerryBinding: NSObject {
             let selector = name == "selectedIndex" ? "selectItemAtIndex:" : "selectItemWithTag:"
             if name == "selectedIndex" || name == "selectedTag", target.responds(to: selector) {
                 send(receiver, selector, int: value.map { integer($0.objcObject) } ?? -1)
+            } else if name == "selectedIndex", target.responds(to: "selectTabViewItemAtIndex:") {
+                send(receiver, "selectTabViewItemAtIndex:", int: value.map { integer($0.objcObject) } ?? -1)
             } else if target.responds(to: setter) {
                 Send.void(receiver, setter, value?.objcObject)
             } else {
@@ -209,6 +211,10 @@ enum BindingTable {
         if binding == nil, Send.responds(receiver, "cell"), let cell = Send.object(receiver, "cell") { binding = bindings[cell]?["value"] }
         guard let binding, !continuously || binding.updatesContinuously else { return }
         binding.push()
+    }
+
+    static func pushSelectedIndex(of receiver: UnsafeMutableRawPointer) {
+        bindings[receiver]?["selectedIndex"]?.push()
     }
 
     static func unbind(_ receiver: UnsafeMutableRawPointer, _ name: String) {
