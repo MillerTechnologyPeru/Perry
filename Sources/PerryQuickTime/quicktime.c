@@ -473,6 +473,23 @@ TimeValue qt_GetMovieTime(qt_movie *movie, TimeRecord *record) {
     return value;
 }
 
+void qt_ConvertTimeScale(TimeRecord *record, int32_t scale) QT_SYMBOL(ConvertTimeScale);
+void qt_ConvertTimeScale(TimeRecord *record, int32_t scale) {
+    if (!record || record->scale <= 0 || scale <= 0 || record->scale == scale) return;
+    int64_t quotient = record->value / record->scale;
+    int64_t remainder = (record->value % record->scale) * scale;
+    int64_t fraction = remainder / record->scale;
+    // QuickTime rounds away from zero when increasing precision.
+    if (scale > record->scale && remainder % record->scale) fraction += remainder < 0 ? -1 : 1;
+    int64_t value;
+    if (__builtin_mul_overflow(quotient, scale, &value) || __builtin_add_overflow(value, fraction, &value)) {
+        value = record->value < 0 ? INT64_MIN : INT64_MAX;
+    }
+    // A negative time smaller than one tick remains negative.
+    record->value = value == 0 && record->value < 0 ? -1 : value;
+    record->scale = scale;
+}
+
 void qt_SetMovieTimeValue(qt_movie *movie, TimeValue value) QT_SYMBOL(SetMovieTimeValue);
 void qt_SetMovieTimeValue(qt_movie *movie, TimeValue value) {
     if ((movie = movie_from(movie))) seek_to(movie, (int64_t)value * 1000000000 / TIME_SCALE);
@@ -580,11 +597,20 @@ typedef struct {
     uint32_t type, subtype, manufacturer, flags, flags_mask;
 } ComponentDescription;
 
-enum { graphics_importer = 0x67726970, graphics_exporter = 0x67726578, jpeg_codec = 0x4a504547, invalid_component = -3000 };
+enum {
+    graphics_importer = 0x67726970, graphics_exporter = 0x67726578,
+    jpeg_codec = 0x4a504547, png_codec = 0x504e4766, gif_codec = 0x47494666,
+    invalid_component = -3000,
+};
 
-static const ComponentDescription jpeg_importer_component = {
-    .type = graphics_importer,
-    .subtype = jpeg_codec,
+static const struct {
+    ComponentDescription component;
+    const char *image_type;
+} image_components[] = {
+    {{ .type = graphics_importer, .subtype = jpeg_codec }, "public.jpeg"},
+    {{ .type = graphics_importer, .subtype = png_codec }, "public.png"},
+    {{ .type = graphics_importer, .subtype = gif_codec }, "com.compuserve.gif"},
+    {{ .type = graphics_exporter, .subtype = jpeg_codec }, "public.jpeg"},
 };
 
 enum { handle_data_ref = 0x686e646c, file_type_extension = 0x66747970 };
@@ -595,14 +621,10 @@ typedef struct {
     OSType file_type;
 } HandleDataReference;
 
-static const ComponentDescription jpeg_exporter_component = {
-    .type = graphics_exporter,
-    .subtype = jpeg_codec,
-};
-
 typedef struct GraphicsInstance {
     const ComponentDescription *component;
     HandleDataReference reference;
+    uint16_t orientation;
     char *output_path;
     void **output_handle;
     double quality;
@@ -626,19 +648,29 @@ static void release_image(void *image) {
     if (image && release) release(image);
 }
 
+static bool registered_graphics_component(const void *component) {
+    for (size_t i = 0; i < sizeof image_components / sizeof image_components[0]; i++) {
+        if (component == &image_components[i].component) return true;
+    }
+    return false;
+}
+
 __attribute__((visibility("default")))
 void *perry_quicktime_find_graphics_component(const void *previous, const ComponentDescription *query) {
-    if (previous || !query || (query->subtype && query->subtype != jpeg_codec) ||
-        query->manufacturer || (query->flags & query->flags_mask)) return NULL;
-    if (query->type == graphics_importer) return (void *)&jpeg_importer_component;
-    if (query->type == graphics_exporter) return (void *)&jpeg_exporter_component;
+    if (!query || query->manufacturer || (query->flags & query->flags_mask)) return NULL;
+    bool after_previous = !previous;
+    for (size_t i = 0; i < sizeof image_components / sizeof image_components[0]; i++) {
+        const ComponentDescription *candidate = &image_components[i].component;
+        if (after_previous && candidate->type == query->type &&
+            (!query->subtype || candidate->subtype == query->subtype)) return (void *)candidate;
+        if (candidate == previous) after_previous = true;
+    }
     return NULL;
 }
 
 __attribute__((visibility("default")))
 int32_t perry_quicktime_open_graphics_component(const void *component, void **instance) {
-    if (component != &jpeg_importer_component && component != &jpeg_exporter_component &&
-        component != &handle_data_handler) return invalid_component;
+    if (!registered_graphics_component(component) && component != &handle_data_handler) return invalid_component;
     if (!instance) return paramErr;
     *instance = NULL;
     GraphicsInstance *importer = calloc(1, sizeof(*importer));
@@ -655,7 +687,7 @@ int32_t perry_quicktime_open_graphics_component(const void *component, void **in
 
 __attribute__((visibility("default")))
 void *perry_quicktime_graphics_component(const void *instance) {
-    if (instance == &jpeg_importer_component || instance == &jpeg_exporter_component) return (void *)instance;
+    if (registered_graphics_component(instance)) return (void *)instance;
     const ComponentDescription *component = NULL;
     pthread_mutex_lock(&graphics_instances_lock);
     for (GraphicsInstance *item = graphics_instances; item; item = item->next) {
@@ -689,23 +721,6 @@ static long handle_size(const void *handle) {
     return handle && size ? size(handle) : 0;
 }
 
-static bool jpeg_header(const uint8_t *bytes, size_t length) {
-    return bytes && length >= 3 && bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff;
-}
-
-static void *decode_provider(void *provider) {
-    void *(*create_source)(void *, void *) = (void *(*)(void *, void *))graphics("_CGImageSourceCreateWithDataProvider");
-    void *(*create_image)(void *, size_t, void *) = (void *(*)(void *, size_t, void *))graphics("_CGImageSourceCreateImageAtIndex");
-    void (*release)(void *) = (void (*)(void *))graphics("_CGDataProviderRelease");
-    void (*cf_release)(void *) = (void (*)(void *))foundation("_CFRelease");
-    if (!provider || !release) return NULL;
-    void *source = create_source && create_image && cf_release ? create_source(provider, NULL) : NULL;
-    void *image = source ? create_image(source, 0, NULL) : NULL;
-    if (source) cf_release(source);
-    release(provider);
-    return image;
-}
-
 static int32_t set_import_image(GraphicsInstance *importer, void *image) {
     if (!image) return noCodecErr;
     release_image(importer->image);
@@ -713,15 +728,75 @@ static int32_t set_import_image(GraphicsInstance *importer, void *image) {
     return noErr;
 }
 
-static int32_t import_file_at_path(GraphicsInstance *importer, const char *path) {
-    FILE *file = fopen(path, "rb");
-    if (!file) return fnfErr;
-    uint8_t signature[3];
-    size_t length = fread(signature, 1, sizeof signature, file);
-    fclose(file);
-    if (!jpeg_header(signature, length)) return cantFindHandler;
+static uint16_t source_orientation(void *source) {
+    void *(*properties)(void *, size_t, void *) =
+        (void *(*)(void *, size_t, void *))graphics("_CGImageSourceCopyPropertiesAtIndex");
+    void *(*string)(void *, const char *, uint32_t) =
+        (void *(*)(void *, const char *, uint32_t))foundation("_CFStringCreateWithCString");
+    const void *(*get_value)(const void *, const void *) =
+        (const void *(*)(const void *, const void *))foundation("_CFDictionaryGetValue");
+    bool (*get_number)(const void *, long, void *) =
+        (bool (*)(const void *, long, void *))foundation("_CFNumberGetValue");
+    void (*release)(void *) = (void (*)(void *))foundation("_CFRelease");
+    if (!properties || !string || !get_value || !get_number || !release) return 0;
+
+    void *values = properties(source, 0, NULL);
+    void *key = values ? string(NULL, "Orientation", 0x08000100) : NULL;
+    const void *number = key ? get_value(values, key) : NULL;
+    int32_t orientation = 0;
+    if (number && !get_number(number, 3, &orientation)) orientation = 0; // kCFNumberSInt32Type
+    if (key) release(key);
+    if (values) release(values);
+    return orientation >= 1 && orientation <= 8 ? (uint16_t)orientation : 0;
+}
+
+/// A caller can name an importer first or let the source select it.
+static int32_t import_provider(void *provider, GraphicsInstance *importer, void **instance) {
+    void *(*create_source)(void *, void *) = (void *(*)(void *, void *))graphics("_CGImageSourceCreateWithDataProvider");
+    void *(*create_image)(void *, size_t, void *) = (void *(*)(void *, size_t, void *))graphics("_CGImageSourceCreateImageAtIndex");
+    void *(*get_type)(void *) = (void *(*)(void *))graphics("_CGImageSourceGetType");
+    bool (*copy_type)(void *, char *, size_t, uint32_t) =
+        (bool (*)(void *, char *, size_t, uint32_t))foundation("_CFStringGetCString");
+    void (*release)(void *) = (void (*)(void *))graphics("_CGDataProviderRelease");
+    void (*cf_release)(void *) = (void (*)(void *))foundation("_CFRelease");
+    if (!provider || !release) return noCodecErr;
+    void *source = create_source && create_image && get_type && copy_type && cf_release ? create_source(provider, NULL) : NULL;
+    release(provider);
+    if (!source) return noCodecErr;
+
+    const ComponentDescription *component = NULL;
+    char image_type[64];
+    void *type = get_type(source);
+    if (type && copy_type(type, image_type, sizeof image_type, 0x08000100)) {
+        for (size_t i = 0; i < sizeof image_components / sizeof image_components[0]; i++) {
+            if (image_components[i].component.type == graphics_importer &&
+                strcmp(image_components[i].image_type, image_type) == 0) {
+                component = &image_components[i].component;
+                break;
+            }
+        }
+    }
+    void *image = component && (!importer || importer->component == component) ? create_image(source, 0, NULL) : NULL;
+    uint16_t orientation = image ? source_orientation(source) : 0;
+    cf_release(source);
+    if (!image) return component ? noCodecErr : cantFindHandler;
+
+    if (!importer) {
+        int32_t result = perry_quicktime_open_graphics_component(component, instance);
+        if (result != noErr) {
+            release_image(image);
+            return result;
+        }
+        importer = *instance;
+    }
+    importer->orientation = orientation;
+    return set_import_image(importer, image);
+}
+
+static int32_t import_file_at_path(const char *path, GraphicsInstance *importer, void **instance) {
     void *(*provider)(const char *) = (void *(*)(const char *))graphics("_CGDataProviderCreateWithFilename");
-    return set_import_image(importer, provider ? decode_provider(provider(path)) : NULL);
+    void *data = provider ? provider(path) : NULL;
+    return data ? import_provider(data, importer, instance) : fnfErr;
 }
 
 OSStatus qt_GraphicsImportSetDataFile(GraphicsInstance *importer, const FSSpec *spec) QT_SYMBOL(GraphicsImportSetDataFile);
@@ -729,10 +804,10 @@ OSStatus qt_GraphicsImportSetDataFile(GraphicsInstance *importer, const FSSpec *
     if (!importer || !spec) return paramErr;
     char path[PATH_MAX];
     if (!path_from_file_spec(spec, path)) return fnfErr;
-    return import_file_at_path(importer, path);
+    return import_file_at_path(path, importer, NULL);
 }
 
-static int32_t import_alias(GraphicsInstance *importer, const void *alias) {
+static int32_t import_alias(const void *alias, void **instance) {
     OSErr (*resolve)(const void *, const void *, void *, uint8_t *) =
         (OSErr (*)(const void *, const void *, void *, uint8_t *))carbon("_FSResolveAlias");
     OSStatus (*ref_path)(const void *, char *, uint32_t) =
@@ -741,30 +816,30 @@ static int32_t import_alias(GraphicsInstance *importer, const void *alias) {
     char path[PATH_MAX];
     if (!resolve || !ref_path || resolve(NULL, alias, ref, &changed) != noErr ||
         ref_path(ref, path, sizeof path) != noErr) return fnfErr;
-    return import_file_at_path(importer, path);
+    return import_file_at_path(path, NULL, instance);
 }
 
 OSErr qt_GetGraphicsImporterForFile(const FSSpec *spec, void **instance) QT_SYMBOL(GetGraphicsImporterForFile);
 OSErr qt_GetGraphicsImporterForFile(const FSSpec *spec, void **instance) {
     if (!instance) return paramErr;
-    int32_t result = perry_quicktime_open_graphics_component(&jpeg_importer_component, instance);
-    if (result != noErr) return (OSErr)result;
-    result = qt_GraphicsImportSetDataFile(*instance, spec);
-    if (result != noErr) {
-        perry_quicktime_close_graphics_component(*instance);
-        *instance = NULL;
-    }
-    return (OSErr)result;
+    *instance = NULL;
+    char path[PATH_MAX];
+    if (!path_from_file_spec(spec, path)) return fnfErr;
+    return (OSErr)import_file_at_path(path, NULL, instance);
+}
+
+static int32_t import_handle(const uint8_t *const *handle, GraphicsInstance *importer, void **instance) {
+    long length = handle_size(handle);
+    if (length <= 0 || !*handle) return cantFindHandler;
+    typedef void *(*Provider)(void *, const void *, size_t, void (*)(void *, const void *, size_t));
+    Provider provider = (Provider)graphics("_CGDataProviderCreateWithData");
+    return import_provider(provider ? provider(NULL, *handle, (size_t)length, NULL) : NULL, importer, instance);
 }
 
 OSStatus qt_GraphicsImportSetDataHandle(GraphicsInstance *importer, const uint8_t *const *handle) QT_SYMBOL(GraphicsImportSetDataHandle);
 OSStatus qt_GraphicsImportSetDataHandle(GraphicsInstance *importer, const uint8_t *const *handle) {
     if (!importer || !handle) return paramErr;
-    long length = handle_size(handle);
-    if (length <= 0 || !jpeg_header(*handle, (size_t)length)) return cantFindHandler;
-    typedef void *(*Provider)(void *, const void *, size_t, void (*)(void *, const void *, size_t));
-    Provider provider = (Provider)graphics("_CGDataProviderCreateWithData");
-    return set_import_image(importer, provider ? decode_provider(provider(NULL, *handle, (size_t)length, NULL)) : NULL);
+    return import_handle(handle, importer, NULL);
 }
 
 // A Handle data reference owns the reference record, not the image bytes
@@ -816,23 +891,12 @@ OSErr qt_GetGraphicsImporterForDataRef(const void *const *data, OSType type, voi
 OSErr qt_GetGraphicsImporterForDataRef(const void *const *data, OSType type, void **instance) {
     if (!instance) return paramErr;
     *instance = NULL;
-    if (!data || !*data || (type != handle_data_ref && type != 0x616c6973)) return cantFindHandler;
-    int32_t result = perry_quicktime_open_graphics_component(&jpeg_importer_component, instance);
-    if (result != noErr) return (OSErr)result;
-    if (type == handle_data_ref && handle_size(data) >= (long)sizeof(void *)) {
-        const uint8_t *const *handle;
-        memcpy(&handle, *data, sizeof handle);
-        result = qt_GraphicsImportSetDataHandle(*instance, handle);
-    } else if (type == 0x616c6973) { // 'alis'
-        result = import_alias(*instance, data);
-    } else {
-        result = paramErr;
-    }
-    if (result != noErr) {
-        perry_quicktime_close_graphics_component(*instance);
-        *instance = NULL;
-    }
-    return (OSErr)result;
+    if (!data || !*data) return cantFindHandler;
+    if (type == 0x616c6973) return (OSErr)import_alias(data, instance); // 'alis'
+    if (type != handle_data_ref || handle_size(data) < (long)sizeof(void *)) return cantFindHandler;
+    const uint8_t *const *handle;
+    memcpy(&handle, *data, sizeof handle);
+    return (OSErr)import_handle(handle, NULL, instance);
 }
 
 OSStatus qt_GraphicsImportGetNaturalBounds(GraphicsInstance *importer, Rect *bounds) QT_SYMBOL(GraphicsImportGetNaturalBounds);
@@ -920,17 +984,24 @@ OSErr qt_DisposeUserData(MovieUserData *data) {
     return noErr;
 }
 
-static OSErr append_user_data(MovieUserData *data, OSType type, const void *bytes, size_t length) {
-    if (!data || !type || (length && !bytes)) return paramErr;
+static OSErr write_user_data(MovieUserDataItem **link, OSType type, const void *bytes, size_t length) {
+    if (!type || (length && !bytes)) return paramErr;
     if (length > SIZE_MAX - sizeof(MovieUserDataItem)) return memFullErr;
+    MovieUserDataItem *previous = *link;
     MovieUserDataItem *item = malloc(sizeof(*item) + length);
     if (!item) return memFullErr;
-    *item = (MovieUserDataItem){ .type = type, .length = length };
+    *item = (MovieUserDataItem){ .next = previous ? previous->next : NULL, .type = type, .length = length };
     if (length) memcpy(item->bytes, bytes, length);
+    *link = item;
+    free(previous);
+    return noErr;
+}
+
+static OSErr append_user_data(MovieUserData *data, OSType type, const void *bytes, size_t length) {
+    if (!data) return paramErr;
     MovieUserDataItem **link = &data->first;
     while (*link) link = &(*link)->next;
-    *link = item;
-    return noErr;
+    return write_user_data(link, type, bytes, length);
 }
 
 OSErr qt_AddUserData(MovieUserData *data, const void *const *handle, OSType type) QT_SYMBOL(AddUserData);
@@ -964,6 +1035,19 @@ static MovieUserDataItem **user_data_item(MovieUserData *data, OSType type, long
         if ((*link)->type == type && --index == 0) return link;
     }
     return NULL;
+}
+
+OSErr qt_SetUserDataItem(MovieUserData *data, const void *bytes, long size, OSType type, long index)
+    QT_SYMBOL(SetUserDataItem);
+OSErr qt_SetUserDataItem(MovieUserData *data, const void *bytes, long size, OSType type, long index) {
+    if (!data || size < 0 || !type || index <= 0) return paramErr;
+    MovieUserDataItem **link = &data->first;
+    while (*link) {
+        if ((*link)->type == type && --index == 0) break;
+        link = &(*link)->next;
+    }
+    if (!*link && index != 1) return -2026;
+    return write_user_data(link, type, bytes, (size_t)size);
 }
 
 OSErr qt_GetUserData(MovieUserData *data, void **handle, OSType type, long index) QT_SYMBOL(GetUserData);
@@ -1038,7 +1122,10 @@ OSErr qt_NewUserDataFromHandle(const void *const *handle, MovieUserData **result
 
 OSStatus qt_GraphicsImportGetMetaData(GraphicsInstance *importer, MovieUserData *data) QT_SYMBOL(GraphicsImportGetMetaData);
 OSStatus qt_GraphicsImportGetMetaData(GraphicsInstance *importer, MovieUserData *data) {
-    return importer && data ? unimpErr : paramErr;
+    if (!importer || !data || !importer->image) return paramErr;
+    if (!importer->orientation) return noErr;
+    uint16_t orientation = htons(importer->orientation);
+    return append_user_data(data, 0x74690112, &orientation, sizeof orientation); // kQTTIFFUserDataOrientation
 }
 
 #if __SIZEOF_POINTER__ == 8
