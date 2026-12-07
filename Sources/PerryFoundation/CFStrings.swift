@@ -266,8 +266,12 @@ public func CFStringCreateMutableWithExternalCharactersNoCopy(_ allocator: Unsaf
 public func CFStringSetExternalCharactersNoCopy(_ string: id?, _ characters: UnsafeMutablePointer<UInt16>?, _ count: Int, _ capacity: Int) {
     let storage = MutableStrings.storage(string)
     storage.external = nil
-    storage.value = characters.map { CFStrings.string(UnsafeBufferPointer(start: $0, count: count)) } ?? ""
-    storage.external = characters.map { ExternalCharacters(characters: $0, capacity: max(capacity, count), count: count) }
+    guard let characters, count >= 0, capacity >= count else {
+        storage.value = ""
+        return
+    }
+    storage.value = CFStrings.string(UnsafeBufferPointer(start: characters, count: count))
+    storage.external = ExternalCharacters(characters: characters, capacity: capacity, count: count)
 }
 
 @c(_CFStringCreateMutableCopy)
