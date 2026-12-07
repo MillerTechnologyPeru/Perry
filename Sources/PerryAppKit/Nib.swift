@@ -1221,6 +1221,17 @@ extension NSBundle {
         return true
     }
 
+    @ObjCMethod("loadNibFile:externalNameTable:withZone:")
+    func loadNibFile(_ path: String?, externalNameTable table: NSObject?, withZone zone: UnsafeMutableRawPointer?) -> Bool {
+        guard let path, !path.isEmpty else { return false }
+        if !path.hasPrefix("/"), let nib = Nibs.find(path, bundle: self) {
+            let owner = table?.as(NSDictionary.self)?.object(forKey: "NSOwner")
+            Nibs.kept += Nibs.instantiate(nib.archive, owner: owner, bundlePath: nib.directory)
+            return true
+        }
+        return Self.loadNibFile(path, externalNameTable: table, withZone: zone)
+    }
+
     @ObjCClassMethod("loadNibFile:externalNameTable:withZone:")
     static func loadNibFile(_ path: String?, externalNameTable table: NSObject?, withZone zone: UnsafeMutableRawPointer?) -> Bool {
         guard let path, let bytes = Files.read(path) ?? Files.read(path + "/keyedobjects.nib") ?? Files.read(path + "/objects.nib"), let archive = NibArchive(bytes) else { return false }
