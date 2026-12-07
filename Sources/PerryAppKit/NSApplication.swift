@@ -402,9 +402,8 @@ open class NSApplication: NSResponder {
     }
 
     /// What an action with no target goes to, as AppKit finds it: along the
-    /// key window's responder chain from its first responder, then the key
-    /// window's delegate, then the same for the main window, then the
-    /// application and its delegate.
+    /// key window's responders, its window controller and document, then its
+    /// delegate. Next comes the main window, followed by the application.
     func receiver(forAction name: String) -> UnsafeMutableRawPointer? {
         var candidates: [UnsafeMutableRawPointer?] = []
         for window in [Windows.key, Windows.main].compactMap({ $0 }) {
@@ -416,6 +415,11 @@ open class NSApplication: NSResponder {
                 seen += 1
             }
             candidates.append(window.objcObject)
+            let controller = window.windowControllerObject
+            candidates.append(controller)
+            if Send.responds(controller, "document") {
+                candidates.append(Send.object(controller, "document"))
+            }
             candidates.append(window.delegateObject)
         }
         candidates.append(objcObject)
