@@ -5,11 +5,10 @@ import PerryObjCRuntime
 // Objective-C garbage collection's API, from Mac OS X 10.5 to 10.7, for
 // programs built to run with the collector (Xcode 3's, Interface Builder's).
 // There is no collector here: the collector is off, as objc_collectingEnabled
-// says, so code built for both modes manages memory by reference counts,
-// and the write barriers the compiler puts in stores of object pointers
-// are plain stores. As such code was only ever run with the collector, its
-// counts aren't balanced, so its objects are never freed
-// (RetainCounts.keepsObjects). Weak references don't zero.
+// normally says. The write barriers the compiler puts in stores of object
+// pointers are plain stores. Keep objects alive for executables built to
+// run with the collector, where reference counts may be unbalanced. Weak
+// references don't zero.
 //
 // A program one of whose images requires the collector (Xcode 4, whose
 // DVTKit asserts it) is told the collector is on, as Darwin runs only it
