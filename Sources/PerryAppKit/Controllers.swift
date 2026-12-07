@@ -57,6 +57,11 @@ open class NSObjectController: NSController {
     @ObjCMethod("setContent:") func setContent(_ value: NSObject?) { content = value }
     @ObjCMethod("setContentObject:")
     func setContentObject(_ value: NSObject?) { Send.void(objcObject, "setContent:", value?.objcObject) }
+    @ObjCClassMethod("keyPathsForValuesAffectingSelection")
+    static func selectionDependencies() -> NSObject? {
+        Send.object(ObjCRuntime.classObject("NSSet"), "setWithObject:", "content".objCArgument()).map(NSObject.init)
+    }
+
     @ObjCMethod("selection") func selection() -> NSObject? { content }
     @ObjCMethod("selectedObjects") func selectedObjects() -> NSObject { NSMutableArray.of(content.map { [$0] } ?? []) }
     @ObjCMethod("objectClass") func objectClass() -> ObjCClass? { Classes.named(objectClassName) }
