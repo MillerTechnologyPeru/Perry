@@ -708,6 +708,7 @@ open class NSProgressIndicator: NSView {
     /// Starts or stops the timer that animates it: it is drawn as it is.
     @ObjCMethod("_installHeartBeat:") func installHeartBeat(_ install: Bool) {}
 
+    var bezeled = true
     var indeterminate = true
     var minValue: Double = 0
     var maxValue: Double = 100
@@ -749,6 +750,8 @@ open class NSProgressIndicator: NSView {
     @ObjCMethod("controlSize") func progressControlSize() -> UInt { controlSize }
     @ObjCMethod("setControlSize:") func setControlSize(_ size: UInt) { controlSize = size }
     @ObjCMethod("setUsesThreadedAnimation:") func setUsesThreadedAnimation(_ value: Bool) {}
+    @ObjCMethod("isBezeled") func isBezeled() -> Bool { bezeled }
+    @ObjCMethod("setBezeled:") func setBezeled(_ value: Bool) { bezeled = value; setNeedsDisplay(true) }
     @ObjCMethod("isDisplayedWhenStopped") func isDisplayedWhenStopped() -> Bool { displayedWhenStopped }
     @ObjCMethod("setDisplayedWhenStopped:") func setDisplayedWhenStopped(_ value: Bool) { displayedWhenStopped = value; setNeedsDisplay(true) }
     @ObjCMethod("startAnimation:") func startAnimation(_ sender: NSObject?) { animating = true; setNeedsDisplay(true) }
@@ -773,7 +776,7 @@ open class NSProgressIndicator: NSView {
             return
         }
         let track = CGRect(x: bounds.minX, y: bounds.midY - 3, width: bounds.width, height: 6)
-        CG.fill(CG.roundedRect(track, radius: 3), NSColor(white: 0, alpha: 0.1), in: context)
+        if bezeled { CG.fill(CG.roundedRect(track, radius: 3), NSColor(white: 0, alpha: 0.1), in: context) }
         let fraction = indeterminate ? (animating ? 0.35 : 0) : max(0, min(1, (value - minValue) / max(maxValue - minValue, .ulpOfOne)))
         guard fraction > 0 else { return }
         CG.fill(CG.roundedRect(CGRect(x: track.minX, y: track.minY, width: track.width * CGFloat(fraction), height: track.height), radius: 3),

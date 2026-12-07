@@ -143,3 +143,41 @@ public func CGEventTapCreateForPid(_ pid: Int32, _ place: UInt32, _ options: UIn
 /// seen, so none are counted.
 @c(_CGEventSourceCounterForEventType)
 public func CGEventSourceCounterForEventType(_ stateID: Int32, _ eventType: UInt32) -> UInt32 { 0 }
+
+// Private style descriptors are versioned by Quartz. A null result lets
+// callers draw without the cosmetic effect when that style is unavailable.
+@c(_CGStyleCreateShadow) public func CGStyleCreateShadow(_ descriptor: UnsafeRawPointer?) -> Ref? { nil }
+
+private final class WindowRegion {
+    let rects: [CGRect]
+    init(_ rects: [CGRect]) { self.rects = rects }
+}
+
+@c(_CGSNewRegionWithRect)
+public func CGSNewRegionWithRect(_ rect: UnsafePointer<CGRect>?, _ result: UnsafeMutablePointer<Ref?>?) -> Int32 {
+    guard let result else { return 1001 }
+    result.pointee = nil
+    guard let rect else { return 1001 }
+    result.pointee = Unmanaged.passRetained(WindowRegion([rect.pointee])).toOpaque()
+    return 0
+}
+
+@c(_CGSUnionRegionWithRect)
+public func CGSUnionRegionWithRect(_ region: Ref?, _ rect: UnsafePointer<CGRect>?, _ result: UnsafeMutablePointer<Ref?>?) -> Int32 {
+    guard let result else { return 1001 }
+    result.pointee = nil
+    guard let region, let rect else { return 1001 }
+    let rects = Unmanaged<WindowRegion>.fromOpaque(region).takeUnretainedValue().rects
+    result.pointee = Unmanaged.passRetained(WindowRegion(rects + [rect.pointee])).toOpaque()
+    return 0
+}
+
+@c(_CGSReleaseRegion)
+public func CGSReleaseRegion(_ region: Ref?) -> Int32 {
+    guard let region else { return 1001 }
+    Unmanaged<WindowRegion>.fromOpaque(region).release()
+    return 0
+}
+
+@c(_CGSSetWindowOpaqueShape)
+public func CGSSetWindowOpaqueShape(_ connection: Int32, _ window: UInt32, _ region: Ref?) -> Int32 { 0 }

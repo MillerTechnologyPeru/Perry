@@ -123,6 +123,25 @@ final class BundleStorage {
         return lock
     }()
     private var tables: [String: [String: String]] = [:]
+    /// The Objective-C strings contributed by the bundle's loaded tables.
+    /// Readers may keep a table value while its bundle is still loaded.
+    private var localizedObjects: [String: id] = [:]
+
+    func localizedObject(_ text: String) -> id {
+        pthread_mutex_lock(tablesLock)
+        defer { pthread_mutex_unlock(tablesLock) }
+        if let cached = localizedObjects[text] { return cached }
+        let string = Strings.make(text)
+        localizedObjects[text] = string
+        return string
+    }
+
+    deinit {
+        localizedObjects.values.forEach { ObjC.release($0) }
+        pthread_mutex_destroy(tablesLock)
+        tablesLock.deallocate()
+    }
+
     /// The device-specific entries of .stringsdict files, by path.
     private var devices: [String: [String: String]] = [:]
 
@@ -780,30 +799,35 @@ public final class NSBundle: NSObject {
 
     /// The string in the localization of `localizations` the user prefers.
     @ObjCMethod("localizedStringForKey:value:table:localizations:")
-    func localizedString(forKey key: String?, value: String?, table: String?, localizations: NSArray?) -> String {
+    func localizedString(forKey key: ObjCObject?, value: ObjCObject?, table: String?, localizations: NSArray?) -> UnsafeMutableRawPointer? {
         let given = Arrays.elements(localizations?.objcObject).compactMap(Strings.value(of:))
         let chosen = Bundles.preferred(from: given, preferences: nil) ?? Bundles.developmentFallback(in: given) ?? given.first
         return localizedString(forKey: key, value: value, table: table, localization: chosen)
     }
 
-    /// The string for the key in the table's strings file, in the user's
-    /// language where the bundle has it; else `value`, or the key when
-    /// there is no value.
     @ObjCMethod("localizedStringForKey:value:table:")
-    func localizedString(forKey key: String?, value: String?, table: String?) -> String {
+    func localizedString(forKey key: ObjCObject?, value: ObjCObject?, table: String?) -> UnsafeMutableRawPointer? {
         localizedString(forKey: key, value: value, table: table, localization: nil)
     }
 
-    /// Without a key, the value (or an empty string), as Foundation answers.
     @ObjCMethod("localizedStringForKey:value:table:localization:")
-    func localizedString(forKey key: String?, value: String?, table: String?, localization: String?) -> String {
-        guard let key else { return value ?? "" }
+    func localizedString(forKey key: ObjCObject?, value: ObjCObject?, table: String?, localization: String?) -> UnsafeMutableRawPointer? {
+        guard let key, let text = Strings.value(of: key.id) else { return value?.id ?? Strings.autoreleased("") }
+        if let translation = localizedTranslation(forKey: text, table: table, localization: localization) {
+            return storage.localizedObject(translation)
+        }
+        if let value, let fallback = Strings.value(of: value.id), !fallback.isEmpty { return value.id }
+        return key.id
+    }
+
+    private func localizedTranslation(forKey key: String, table: String?, localization: String?) -> String? {
         let directories = storage.localizationDirectories(localization, available: storage.localizations,
                                                           development: developmentLocalization() ?? "en")
-        if let found = storage.localizedString(key, table: table, directories: directories) { return found }
-        BundleTrace.log("\(bundlePath()): no string \(key) in table \(table ?? "Localizable") of \(directories)")
-        guard let value, !value.isEmpty else { return key }
-        return value
+        let translation = storage.localizedString(key, table: table, directories: directories)
+        if translation == nil {
+            BundleTrace.log("\(bundlePath()): no string \(key) in table \(table ?? "Localizable") of \(directories)")
+        }
+        return translation
     }
 
     /// The localized string's inline Markdown, as Foundation reads strings
@@ -814,7 +838,8 @@ public final class NSBundle: NSObject {
     /// engine here the text stays as written.
     @ObjCMethod("localizedAttributedStringForKey:value:table:localization:")
     func localizedAttributedString(forKey key: String, value: String?, table: String?, localization: String?) -> id? {
-        let text = localizedString(forKey: key, value: value, table: table, localization: localization)
+        let fallback = value.flatMap { $0.isEmpty ? nil : $0 } ?? key
+        let text = localizedTranslation(forKey: key, table: table, localization: localization) ?? fallback
         let options = MarkdownOptionsStorage()
         options.interpretedSyntax = Markdown.Syntax.inlineOnlyPreservingWhitespace.rawValue
         options.allowsExtendedAttributes = true

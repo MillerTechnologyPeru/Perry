@@ -1885,6 +1885,25 @@ kern_return_t darwin_mach_port_construct(mach_port_t task, const uint32_t *optio
     return make_port(options ? options[1] : 0, false, name);
 }
 
+kern_return_t darwin_mach_port_set_attributes(mach_port_t task, mach_port_t name, int flavor,
+                                              const uint32_t *attributes, uint32_t count)
+    DARWIN_SYMBOL(mach_port_set_attributes);
+kern_return_t darwin_mach_port_set_attributes(mach_port_t task, mach_port_t name, int flavor,
+                                              const uint32_t *attributes, uint32_t count) {
+    (void)task;
+    if (flavor != 1 || !attributes || count != 1)    // MACH_PORT_LIMITS_INFO
+        return KERN_INVALID_ARGUMENT;
+    pthread_mutex_lock(&ports_lock);
+    struct port *port = find_port(name);
+    kern_return_t result = !port ? 15 : (port->set || port->memory_fd >= 0) ? 17 : KERN_SUCCESS;
+    if (result == KERN_SUCCESS) {
+        port->limit = attributes[0] < PORT_QUEUE_MAX ? attributes[0] : PORT_QUEUE_MAX;
+        pthread_cond_broadcast(&ports_changed);
+    }
+    pthread_mutex_unlock(&ports_lock);
+    return result;
+}
+
 static void destroy_port(mach_port_t name) {
     pthread_mutex_lock(&ports_lock);
     struct port *port = find_port(name);

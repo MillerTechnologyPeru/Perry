@@ -425,9 +425,9 @@ public final class NSArchiver: NSCoder {
     }
 
     @ObjCMethod("initForWritingWithMutableData:")
-    func initialize(forWritingWith data: ObjCObject?) -> UnsafeMutableRawPointer? {
+    func initialize(forWritingWith data: ObjCObject?) -> Self {
         Storage.set(objcObject, ArchiverTarget(state: ArchiverState(), data: data?.id))
-        return objcObject
+        return self
     }
 
     /// The archive so far.
@@ -956,13 +956,13 @@ public final class NSUnarchiver: NSCoder {
     static func classNameDecoded(forArchiveClassName name: String) -> String { Unarchivers.legacyClassNames[name] ?? name }
 
     @ObjCMethod("initForReadingWithData:")
-    func initialize(forReadingWith data: ObjCObject?) -> UnsafeMutableRawPointer? {
+    func initialize(forReadingWith data: ObjCObject?) -> Self? {
         guard let state = UnarchiverState(Array(DataObjects.data(data?.id))) else {
             ObjC.release(objcObject)
             return nil
         }
         Storage.set(objcObject, state)
-        return objcObject
+        return self
     }
 
     @ObjCMethod("decodeObject")

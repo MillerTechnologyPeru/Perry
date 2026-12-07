@@ -5,6 +5,7 @@
 # underscore, and the provider's entry point.
 _AEManagerInfo
 _AEProcessAppleEvent
+_ATSFontActivateFromFileReference
 _ATSFontActivateFromFileSpecification
 _ATSFontActivateFromMemory
 _ATSFontFamilyApplyFunction
@@ -60,6 +61,7 @@ _BeginAppModalStateForWindow
 _BeginUpdate
 _BlockMove
 _BlockMoveData
+_BlockZero
 _BringToFront
 _Button
 _CMY2RGB
@@ -85,6 +87,9 @@ _CopyEvent
 _CopyMenuItemTextAsCFString
 _CopyPascalStringToC
 _CopyRgn
+_CoreEndianFlipData
+_CoreEndianGetFlipper
+_CoreEndianInstallFlipper
 _Count1Resources
 _Count1Types
 _CountDITL
@@ -293,6 +298,8 @@ _GetCurrentEventLoop
 _GetCurrentEventQueue
 _GetCurrentEventTime
 _GetCurrentKeyModifiers
+_GetCurrentThread
+_GetThreadCurrentTaskRef
 _GetCursor
 _GetDateTime
 _GetDblTime
@@ -414,6 +421,8 @@ _HIViewSetBoundsOrigin
 _HIViewSetFrame
 _HIViewSetNeedsDisplay
 _HIViewSetVisible
+_ICAGetDeviceList
+_ICARegisterEventNotification
 _HSL2RGB
 _HSV2RGB
 _HSetVol
@@ -665,6 +674,7 @@ _SetPortWindowPort
 _SetQDGlobalsRandomSeed
 _SetRect
 _SetRectRgn
+_SetThreadScheduler
 _SetResAttrs
 _SetResInfo
 _SetResLoad

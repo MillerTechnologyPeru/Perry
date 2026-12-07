@@ -159,6 +159,16 @@ public func CGGetDisplaysWithPoint(_ point: CGPoint, _ capacity: UInt32, _ displ
     list(capacity, displays, count)
 }
 
+@DarwinC("_CGGetDisplaysWithRect")
+public func CGGetDisplaysWithRect(_ rect: CGRect, _ capacity: UInt32, _ displays: UnsafeMutablePointer<UInt32>?,
+                                  _ count: UnsafeMutablePointer<UInt32>?) -> Int32 {
+    guard CGRectIntersectsRect(CGRectStandardize(rect), Displays.bounds) else {
+        count?.pointee = 0
+        return success
+    }
+    return list(capacity, displays, count)
+}
+
 @c(_CGDisplayBounds) public func CGDisplayBounds(_ display: UInt32) -> CGRect { Displays.bounds }
 @c(_CGDisplayPixelsWide) public func CGDisplayPixelsWide(_ display: UInt32) -> Int { Int(Displays.bounds.size.width) }
 @c(_CGDisplayPixelsHigh) public func CGDisplayPixelsHigh(_ display: UInt32) -> Int { Int(Displays.bounds.size.height) }

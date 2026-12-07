@@ -405,6 +405,15 @@ public func DASessionUnscheduleFromRunLoop(_ session: UnsafeMutableRawPointer?, 
 @c(_DASessionSetDispatchQueue)
 public func DASessionSetDispatchQueue(_ session: UnsafeMutableRawPointer?, _ queue: UnsafeMutableRawPointer?) {}
 
+// There are no daemon-initiated unmount or eject requests to approve.
+@c(_DARegisterDiskUnmountApprovalCallback)
+public func DARegisterDiskUnmountApprovalCallback(_ session: UnsafeMutableRawPointer?, _ match: UnsafeRawPointer?,
+                                                    _ callback: UnsafeRawPointer?, _ context: UnsafeMutableRawPointer?) {}
+
+@c(_DARegisterDiskEjectApprovalCallback)
+public func DARegisterDiskEjectApprovalCallback(_ session: UnsafeMutableRawPointer?, _ match: UnsafeRawPointer?,
+                                                _ callback: UnsafeRawPointer?, _ context: UnsafeMutableRawPointer?) {}
+
 // MARK: - Disks
 
 @c(_DADiskGetTypeID) public func DADiskGetTypeID() -> UInt { diskTypeID }

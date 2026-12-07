@@ -113,3 +113,9 @@ enum Send {
         return uint(receiver, selector, argument)
     }
 }
+
+@ObjCCategory("NSComparisonMethods")
+extension NSObject {
+    @ObjCMethod("isNotEqualTo:")
+    func isNotEqualTo(_ other: NSObject?) -> Bool { !Send.bool(objcObject, "isEqual:", other?.objcObject) }
+}

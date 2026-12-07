@@ -13,7 +13,13 @@ enum ImageTypes {
     static let heic = "public.heic", heif = "public.heif", tiff = "public.tiff", pdf = "com.adobe.pdf"
     static let bmp = "com.microsoft.bmp", ico = "com.microsoft.ico", cur = "com.microsoft.cur"
     static let icns = "com.apple.icns"
-    static let readable = [jpeg, png, gif, heic, heif, webp, tiff, pdf, bmp, ico, cur, icns]
+    static let readableFormats: [(type: String, extensions: [String])] = [
+        (jpeg, ["jpg", "jpeg", "jpe"]), (png, ["png"]), (gif, ["gif"]),
+        (heic, ["heic"]), (heif, ["heif", "avif"]), (webp, ["webp"]),
+        (tiff, ["tiff", "tif"]), (pdf, ["pdf"]), (bmp, ["bmp"]),
+        (ico, ["ico"]), (cur, ["cur"]), (icns, ["icns"]),
+    ]
+    static let readable = readableFormats.map(\.type)
     static let writable = [jpeg, png, gif]
 
     /// The type the bytes start like.
@@ -302,6 +308,43 @@ enum Sources {
 
 @c(_CGImageSourceCopyTypeIdentifiers)
 public func CGImageSourceCopyTypeIdentifiers() -> Ref? { NSMutableArray.of(ImageTypes.readable.map(NSObject.string)).objCOwnedReturnValue() }
+
+/// Filename extensions ImageIO advertises for one supported type or for all types.
+@c(_CGImageSourceCopyTypeExtensions)
+public func CGImageSourceCopyTypeExtensions(_ type: Ref?) -> Ref? {
+    let identifier = type.map { String(objCArgument: $0) }
+    let extensions = ImageTypes.readableFormats.filter { identifier == nil || $0.type == identifier }.flatMap(\.extensions)
+    return NSMutableArray.of(extensions.map(NSObject.string)).objCOwnedReturnValue()
+}
+
+@c(_CGImageSourceGetTypeWithExtension)
+public func CGImageSourceGetTypeWithExtension(_ fileExtension: Ref?, _ hint: Ref?) -> Ref? {
+    guard let fileExtension else { return nil }
+    let name = String(objCArgument: fileExtension).lowercased()
+    let suffix = name.hasPrefix(".") ? String(name.dropFirst()) : name
+    let identifiers = ImageTypes.readableFormats.filter { $0.extensions.contains(suffix) }.map(\.type)
+    let preferred = hint.map { String(objCArgument: $0) }
+    return (preferred.flatMap { identifiers.contains($0) ? $0 : nil } ?? identifiers.first).map { ConstantStrings.make($0) }
+}
+
+@c(_CGImageSourceGetTypeWithData)
+public func CGImageSourceGetTypeWithData(_ data: Ref?, _ hint: Ref?) -> Ref? {
+    guard let data else { return nil }
+    return ImageTypes.sniff(NSData(objCArgument: data).array).map { ConstantStrings.make($0) }
+}
+
+@c(_CGImageSourceGetTypeWithDataProvider)
+public func CGImageSourceGetTypeWithDataProvider(_ provider: Ref?, _ hint: Ref?) -> Ref? {
+    guard let bytes = DataProviders.bytes(provider) else { return nil }
+    return ImageTypes.sniff(bytes).map { ConstantStrings.make($0) }
+}
+
+@c(_CGImageSourceGetTypeWithURL)
+public func CGImageSourceGetTypeWithURL(_ url: Ref?, _ hint: Ref?) -> Ref? {
+    guard let source = CGImageSourceCreateWithURL(url, nil) else { return nil }
+    defer { ObjCRuntime.release(source) }
+    return CGImageSourceGetType(source)
+}
 
 @c(_CGImageSourceCreateWithData)
 public func CGImageSourceCreateWithData(_ data: Ref?, _ options: Ref?) -> Ref? {

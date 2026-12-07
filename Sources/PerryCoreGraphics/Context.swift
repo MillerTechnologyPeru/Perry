@@ -380,7 +380,9 @@ public func CGContextSetStrokeColor(_ context: Ref?, _ components: UnsafePointer
     Contexts.canvas(context)?.setStroke(Double(components[0]), Double(components[1]), Double(components[2]), Double(components[3]))
 }
 
-@c(_CGContextSetFillColorSpace) public func CGContextSetFillColorSpace(_ context: Ref?, _ space: Ref?) {}
+@c(_CGContextSetFillColorSpace) public func CGContextSetFillColorSpace(_ context: Ref?, _ space: Ref?) {
+    Contexts.canvas(context)?.setFillColorSpace(ColorSpaces.state(space))
+}
 @c(_CGContextSetStrokeColorSpace) public func CGContextSetStrokeColorSpace(_ context: Ref?, _ space: Ref?) {}
 
 @DarwinC("_CGContextSetAlpha") public func CGContextSetAlpha(_ context: Ref?, _ alpha: CGFloat) { Contexts.canvas(context)?.alpha = Double(alpha) }
@@ -399,6 +401,21 @@ public func CGContextSetLineDash(_ context: Ref?, _ phase: CGFloat, _ lengths: U
 @c(_CGContextSetShouldAntialias) public func CGContextSetShouldAntialias(_ context: Ref?, _ value: Bool) { Contexts.canvas(context)?.setAntialias(value) }
 @c(_CGContextSetAllowsAntialiasing) public func CGContextSetAllowsAntialiasing(_ context: Ref?, _ value: Bool) {}
 @c(_CGContextSetBlendMode) public func CGContextSetBlendMode(_ context: Ref?, _ mode: Int32) { Contexts.canvas(context)?.setBlendMode(mode) }
+
+// The legacy composite operations have AppKit's ordering.
+private let compositeBlendModes: [Int32] = [16, 17, 0, 18, 19, 20, 21, 22, 23, 24, 25, 26, 0, 27]
+
+@c(_CGContextGetCompositeOperation)
+public func CGContextGetCompositeOperation(_ context: Ref?) -> Int32 {
+    let blend = Contexts.canvas(context)?.blendMode ?? 0
+    return Int32(compositeBlendModes.firstIndex(of: blend) ?? 2)
+}
+
+@c(_CGContextSetCompositeOperation)
+public func CGContextSetCompositeOperation(_ context: Ref?, _ operation: Int32) {
+    guard compositeBlendModes.indices.contains(Int(operation)) else { return }
+    CGContextSetBlendMode(context, compositeBlendModes[Int(operation)])
+}
 
 @c(_CGContextSetInterpolationQuality) public func CGContextSetInterpolationQuality(_ context: Ref?, _ quality: Int32) {}
 @c(_CGContextGetInterpolationQuality) public func CGContextGetInterpolationQuality(_ context: Ref?) -> Int32 { 0 }

@@ -600,6 +600,28 @@ open class NSApplication: NSResponder {
     }
     @ObjCMethod("windowsMenu") func appWindowsMenu() -> NSObject? { windowsMenu }
     @ObjCMethod("setWindowsMenu:") func setWindowsMenu(_ menu: NSObject?) { windowsMenu = menu }
+
+    @ObjCMethod("contextID")
+    func contextID() -> Int32 {
+        let name = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
+        typealias F = @convention(c) () -> Int32
+        guard let function = Symbols.symbol(name, "_CGSMainConnectionID") else { return 0 }
+        return unsafeBitCast(function, to: F.self)()
+    }
+
+    @ObjCMethod("changeWindowsItem:title:filename:")
+    func changeWindowsItem(_ window: NSWindow?, title: String?, filename: Bool) {
+        guard let window, let title, let menu = windowsMenu?.as(NSMenu.self) else { return }
+        let count = Send.integer(menu.objcObject, "numberOfItems")
+        typealias Item = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, Int) -> UnsafeMutableRawPointer?
+        let itemAt = unsafeBitCast(ObjCRuntime.msgSend, to: Item.self)
+        for index in 0..<count {
+            guard let item = itemAt(menu.objcObject, ObjCRuntime.selector("itemAtIndex:"), index),
+                  Send.object(item, "target") == window.objcObject else { continue }
+            let value = filename ? String(title.split(separator: "/").last ?? "") : title
+            Send.void(item, "setTitle:", value.objCArgument())
+        }
+    }
     @ObjCMethod("servicesMenu") func appServicesMenu() -> NSObject? { servicesMenu }
     @ObjCMethod("setServicesMenu:") func setServicesMenu(_ menu: NSObject?) { servicesMenu = menu }
     @ObjCMethod("helpMenu") func appHelpMenu() -> NSObject? { helpMenu }
@@ -705,6 +727,10 @@ public func NSBeep() {}
 /// performed (NO, as macOS answers for a service it doesn't have).
 @c(_NSPerformService)
 public func NSPerformService(_ itemName: UnsafeMutableRawPointer?, _ pasteboard: UnsafeMutableRawPointer?) -> Bool { false }
+
+/// There are no registered services to refresh.
+@c(_NSUpdateDynamicServices)
+public func NSUpdateDynamicServices() {}
 
 /// NSDisableScreenUpdates and NSEnableScreenUpdates: windows draw to the
 /// screen as each frame is done, so there are no updates to hold back.

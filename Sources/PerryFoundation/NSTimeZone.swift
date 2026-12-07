@@ -2,6 +2,7 @@ import CPerryFoundation
 import FoundationEssentials
 import FoundationInternationalization
 import PerryObjCInterop
+import Synchronization
 
 /// An NSTimeZone's zone: swift-foundation's TimeZone.
 final class TimeZoneStorage {
@@ -16,6 +17,21 @@ enum TimeZones {
     nonisolated(unsafe) static var zoneClass: Class!
     /// +setDefaultTimeZone:'s zone; the system's until set.
     nonisolated(unsafe) static var defaultZone: TimeZone?
+
+    // NS/CF callers may keep the shared system zone across autorelease
+    // pools. Keep each immutable system zone for the life of the process.
+    private static let systemZones = Mutex<[TimeZone: UInt]>([:])
+
+    static func systemZone() -> id {
+        let zone = TimeZone.current
+        return systemZones.withLock { cache in
+            if let existing = cache[zone] { return id(bitPattern: existing)! }
+            let object = Storage.allocate(UnsafeMutableRawPointer(zoneClass))!
+            Storage.set(object, TimeZoneStorage(zone))
+            cache[zone] = UInt(bitPattern: object)
+            return object
+        }
+    }
 
     static func zone(_ object: id?) -> TimeZone? {
         Storage.get(object, as: TimeZoneStorage.self)?.zone
@@ -105,7 +121,7 @@ public final class NSTimeZone: NSObject {
         TimeZones.initialize(objcObject, TimeZone(identifier: name))
     }
 
-    @ObjCClassMethod("systemTimeZone") static func system() -> UnsafeMutableRawPointer { TimeZones.autoreleased(.current) }
+    @ObjCClassMethod("systemTimeZone") static func system() -> UnsafeMutableRawPointer { TimeZones.systemZone() }
     @ObjCClassMethod("localTimeZone") static func local() -> UnsafeMutableRawPointer { TimeZones.autoreleased(TimeZones.current) }
     @ObjCClassMethod("defaultTimeZone") static func defaultZone() -> UnsafeMutableRawPointer { TimeZones.autoreleased(TimeZones.current) }
 

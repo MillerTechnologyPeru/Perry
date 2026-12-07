@@ -385,6 +385,11 @@ class NSString: NSObject {}
 
 @ObjCCategory("NSStringDrawing")
 extension NSString {
+    @ObjCMethod("_sizeWithSize:attributes:")
+    func size(within size: CGSize, attributes: NSObject?) -> CGSize {
+        boundingRect(with: size, options: usesLineFragmentOrigin, attributes: attributes).size
+    }
+
     @ObjCMethod("sizeWithAttributes:")
     func size(withAttributes attributes: NSObject?) -> CGSize {
         let (runs, style) = Text.runs(stringValue, attributes: attributes)
