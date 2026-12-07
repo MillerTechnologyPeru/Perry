@@ -210,10 +210,23 @@ open class NSApplication: NSResponder {
         }
     }
 
+    /// In the default and the modal panel modes, so that the next click or
+    /// text comes while a modal window or an assistant's loop is running
+    /// too, as it would from a person.
     private func scheduleScriptedClick(after delay: Double) {
-        typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer?, Double) -> Void
-        unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(objcObject, ObjCRuntime.selector("performSelector:withObject:afterDelay:"),
-                                                       ObjCRuntime.selector("_perryScriptedClick"), nil, delay)
+        typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer?, Double, UnsafeMutableRawPointer?) -> Void
+        let modes: [UnsafeMutableRawPointer?] = ["kCFRunLoopDefaultMode".objCArgument(), Constants.NSModalPanelRunLoopMode.objCArgument()]
+        typealias Make = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafePointer<UnsafeMutableRawPointer?>, UInt) -> UnsafeMutableRawPointer?
+        guard let arrayClass = Classes.named("NSArray"),
+              let array = unsafeBitCast(ObjCRuntime.msgSend, to: Make.self)(arrayClass.pointer, ObjCRuntime.selector("arrayWithObjects:count:"),
+                                                                            modes, UInt(modes.count)) else {
+            typealias Plain = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer?, Double) -> Void
+            unsafeBitCast(ObjCRuntime.msgSend, to: Plain.self)(objcObject, ObjCRuntime.selector("performSelector:withObject:afterDelay:"),
+                                                               ObjCRuntime.selector("_perryScriptedClick"), nil, delay)
+            return
+        }
+        unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(objcObject, ObjCRuntime.selector("performSelector:withObject:afterDelay:inModes:"),
+                                                       ObjCRuntime.selector("_perryScriptedClick"), nil, delay, array)
     }
 
     @ObjCMethod("run")
@@ -539,10 +552,6 @@ open class NSApplication: NSResponder {
     func beginSheet(_ sheet: NSWindow?, modalFor window: NSWindow?, modalDelegate: NSObject?, didEndSelector: ObjCSelector?,
                     contextInfo: UnsafeMutableRawPointer?) {
         guard let sheet else { return }
-        guard let window else {
-            Send.void(sheet.objcObject, "makeKeyAndOrderFront:", nil)
-            return
-        }
         Sheets.begin(sheet, on: window, ending: .delegate(modalDelegate?.objcObject, didEndSelector, contextInfo))
     }
 
