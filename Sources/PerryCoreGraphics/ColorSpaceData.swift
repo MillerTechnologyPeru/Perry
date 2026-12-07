@@ -322,6 +322,20 @@ public func CMGetDefaultProfileBySpace(_ space: UInt32, _ profile: UnsafeMutable
     return 0
 }
 
+@c(_CMGetSystemProfile)
+public func CMGetSystemProfile(_ profile: UnsafeMutablePointer<Ref?>?) -> Int32 {
+    Int32(CMGetDefaultProfileBySpace(0x73524742, profile))
+}
+
+@c(_CMGetProfileByAVID)
+public func CMGetProfileByAVID(_ display: UInt32, _ profile: UnsafeMutablePointer<Ref?>?) -> Int32 {
+    guard display == 1 else {
+        profile?.pointee = nil
+        return -176  // cmProfileNotFound
+    }
+    return CMGetSystemProfile(profile)
+}
+
 @c(_CGColorSpaceCreateWithPlatformColorSpace)
 public func CGColorSpaceCreateWithPlatformColorSpace(_ profile: Ref?) -> Ref? {
     guard ColorSpaces.state(profile) != nil else { return nil }
