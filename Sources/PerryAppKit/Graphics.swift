@@ -1658,7 +1658,9 @@ open class NSBezierPath: NSObject {
     @ObjCMethod("setLineWidth:") func setLineWidth(_ width: CGFloat) { lineWidth = width }
     @ObjCMethod("windingRule") func pathWindingRule() -> Int { windingRule }
     @ObjCMethod("setWindingRule:") func setWindingRule(_ rule: Int) { windingRule = rule }
+    @ObjCMethod("lineCapStyle") func lineCapStyle() -> Int { Int(lineCap) }
     @ObjCMethod("setLineCapStyle:") func setLineCapStyle(_ style: Int) { lineCap = Int32(style) }
+    @ObjCMethod("lineJoinStyle") func lineJoinStyle() -> Int { Int(lineJoin) }
     @ObjCMethod("setLineJoinStyle:") func setLineJoinStyle(_ style: Int) { lineJoin = Int32(style) }
     @ObjCMethod("setMiterLimit:") func setMiterLimit(_ limit: CGFloat) {}
     @ObjCMethod("setFlatness:") func setFlatness(_ flatness: CGFloat) {}

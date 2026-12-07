@@ -12,6 +12,8 @@ final class SetStorage {
         for member in members { ObjC.release(member) }
     }
 
+    func reserveCapacity(_ capacity: Int) { members.reserveCapacity(capacity) }
+
     /// The object's hash and the position of the member equal to it. The
     /// app's -hash and -isEqual: run here, before any change, with the
     /// index and the members copied (ObjectIndex).

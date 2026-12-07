@@ -1,5 +1,5 @@
 {
-  "originHash" : "67fd61f28d9634ab65b193ed585d1bb469f83c77fa08ac97ee733d575f3fd76e",
+  "originHash" : "6c99fc95fe236c73b7c7073d0c872c3df63a12608cd7345ab8ddb6bb885224df",
   "pins" : [
     {
       "identity" : "box2d",
@@ -16,7 +16,7 @@
       "location" : "https://github.com/PureSwift/Cacao.git",
       "state" : {
         "branch" : "develop",
-        "revision" : "7b32f7a3e289d3962af6ce11194edfa228ba02c6"
+        "revision" : "8189c3517d21e9efc9b6fd618e41c61eb4e7d78d"
       }
     },
     {
@@ -70,7 +70,7 @@
       "location" : "https://github.com/PureSwift/Graphite.git",
       "state" : {
         "branch" : "master",
-        "revision" : "7667a91739788dfb07c24d5c075b77da0211db89"
+        "revision" : "9f0a8c1770fc58bbabd09ba051f470f2907cda47"
       }
     },
     {
@@ -187,7 +187,7 @@
       "location" : "https://github.com/PureSwift/swift-hardware.git",
       "state" : {
         "branch" : "master",
-        "revision" : "dcafeacfaf8dae4c70ddba97b960ea708bc04ff8"
+        "revision" : "80f10f5dae3331366974fde1ff546540a18752aa"
       }
     },
     {
@@ -231,7 +231,7 @@
       "location" : "https://github.com/PureSwift/swift-scene.git",
       "state" : {
         "branch" : "master",
-        "revision" : "13b5f4e56009002f13ec0452aa2d5f9254aaeaee"
+        "revision" : "089cf1eeedfc9d3e492714f194309ce00348998d"
       }
     },
     {

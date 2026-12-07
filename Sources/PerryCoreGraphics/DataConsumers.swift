@@ -85,7 +85,10 @@ public func CGDataConsumerCreateWithCFData(_ data: Ref?) -> Ref? {
 @c(_CGDataConsumerCreateWithURL)
 public func CGDataConsumerCreateWithURL(_ url: Ref?) -> Ref? {
     guard let url, let path = NSObject(url).sendConsumerPath(), let file = fopen(path, "wb") else { return nil }
-    return DataConsumers.make(DataConsumerState(put: { bytes, count in fwrite(bytes, 1, count, file) }, release: { fclose(file) }))
+    return DataConsumers.make(DataConsumerState(put: { bytes, count in
+        let written = fwrite(bytes, 1, count, file)
+        return fflush(file) == 0 ? written : 0
+    }, release: { fclose(file) }))
 }
 
 @c(_CGDataConsumerRetain) public func CGDataConsumerRetain(_ consumer: Ref?) -> Ref? { ObjCRuntime.retain(consumer) }

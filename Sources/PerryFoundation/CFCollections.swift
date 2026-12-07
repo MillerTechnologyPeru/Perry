@@ -5,7 +5,7 @@ import PerryObjCInterop
 
 // CFArray, CFDictionary and CFSet. With CoreFoundation's own callbacks
 // (kCFTypeArrayCallBacks and the rest, recognised by their retain
-// function) a collection is the toll-free bridged NSArray, NSDictionary or
+// and comparison callbacks) a collection is the toll-free bridged NSArray, NSDictionary or
 // NSSet. With other callbacks, or none, it holds whatever pointers it is
 // given, retained, released and compared by those callbacks: an object of
 // __NSCFArray, __NSCFDictionary or __NSCFSet, which only the CF functions
@@ -35,9 +35,17 @@ struct CFCallbacks {
         if hashed { hash = pointer.load(fromByteOffset: DarwinLayout.callbackHash, as: Hash?.self) }
     }
 
-    /// CoreFoundation's own callbacks, for objects: the bridged classes.
-    static func isStandard(_ pointer: UnsafeRawPointer?) -> Bool {
-        guard let pointer, let retain = pointer.load(fromByteOffset: DarwinLayout.callbackRetain, as: UnsafeRawPointer?.self) else { return false }
+    /// Standard object callbacks. A caller can reuse CFRetain and CFRelease
+    /// while changing the collection to compare its objects by identity.
+    static func isStandard(_ pointer: UnsafeRawPointer?, hashed: Bool = false) -> Bool {
+        guard let pointer,
+              let retain = pointer.load(fromByteOffset: DarwinLayout.callbackRetain, as: UnsafeRawPointer?.self),
+              pointer.load(fromByteOffset: DarwinLayout.callbackRelease, as: UnsafeRawPointer?.self)
+                  == unsafeBitCast(perry_foundation_cf_release as Release, to: UnsafeRawPointer.self),
+              pointer.load(fromByteOffset: DarwinLayout.callbackEqual, as: UnsafeRawPointer?.self)
+                  == unsafeBitCast(perry_foundation_cf_equal as Equal, to: UnsafeRawPointer.self) else { return false }
+        if hashed, pointer.load(fromByteOffset: DarwinLayout.callbackHash, as: UnsafeRawPointer?.self)
+            != unsafeBitCast(perry_foundation_cf_hash as Hash, to: UnsafeRawPointer.self) { return false }
         return retain == unsafeBitCast(perry_foundation_cf_retain as Retain, to: UnsafeRawPointer.self)
             || retain == unsafeBitCast(perry_foundation_cf_copy_string as Retain, to: UnsafeRawPointer.self)
     }
@@ -638,7 +646,7 @@ public func CFDictionaryCreate(_ allocator: UnsafeRawPointer?, _ keys: UnsafePoi
 @c(_CFDictionaryCreateMutable)
 public func CFDictionaryCreateMutable(_ allocator: UnsafeRawPointer?, _ capacity: Int, _ keyCallbacks: UnsafeRawPointer?,
                                       _ valueCallbacks: UnsafeRawPointer?) -> id? {
-    if CFCallbacks.isStandard(keyCallbacks) && CFCallbacks.isStandard(valueCallbacks) {
+    if CFCallbacks.isStandard(keyCallbacks, hashed: true) && CFCallbacks.isStandard(valueCallbacks) {
         return Dictionaries.make([], cls: UnsafeMutableRawPointer(Dictionaries.mutableClass))
     }
     return CFCollections.make(CFCollections.dictionaryClass, CFCollectionStorage(
@@ -776,7 +784,7 @@ public func CFSetCreate(_ allocator: UnsafeRawPointer?, _ values: UnsafePointer<
 
 @c(_CFSetCreateMutable)
 public func CFSetCreateMutable(_ allocator: UnsafeRawPointer?, _ capacity: Int, _ callbacks: UnsafeRawPointer?) -> id? {
-    if CFCallbacks.isStandard(callbacks) { return Sets.make([], cls: UnsafeMutableRawPointer(Sets.mutableClass)) }
+    if CFCallbacks.isStandard(callbacks, hashed: true) { return Sets.make([], cls: UnsafeMutableRawPointer(Sets.mutableClass)) }
     return CFCollections.make(CFCollections.setClass, CFCollectionStorage(keyCallbacks: CFCallbacks(callbacks, hashed: true)))
 }
 
@@ -790,6 +798,17 @@ public func CFSetCreateCopy(_ allocator: UnsafeRawPointer?, _ set: id?) -> id? {
 public func CFSetCreateMutableCopy(_ allocator: UnsafeRawPointer?, _ capacity: Int, _ set: id?) -> id? {
     if let storage = CFCollections.storage(set) { return storage.copy(cls: CFCollections.setClass) }
     return ObjC.send(set, ObjC.selector("mutableCopy"))
+}
+
+/// Reserves room for a mutable set without changing its membership.
+@c(__CFSetSetCapacity)
+public func _CFSetSetCapacity(_ set: id?, _ capacity: Int) {
+    guard capacity > 0 else { return }
+    if let storage = CFCollections.storage(set) {
+        storage.keys.reserveCapacity(capacity)
+    } else {
+        Sets.storage(set)?.reserveCapacity(capacity)
+    }
 }
 
 @c(_CFSetGetCount) public func CFSetGetCount(_ set: id?) -> Int { CFSets.members(set).count }
