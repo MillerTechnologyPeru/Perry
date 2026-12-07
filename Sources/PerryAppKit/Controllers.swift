@@ -6,8 +6,7 @@ import PerryObjCInterop
 // filtered by its predicate) and selection, and the user defaults
 // controller the defaults, by key path "values.<key>". They keep these for
 // the app's code; views bound to them in nibs read their values once.
-// And printing: there are no printers, so print operations run without
-// one and say they didn't print.
+// Print operations can render views to a PDF file.
 
 @ObjCClass("NSController")
 open class NSController: NSObject {
@@ -501,10 +500,11 @@ open class NSPrintInfo: NSObject {
     @ObjCMethod("updateFromPMPrintSettings") func updateFromPMPrintSettings() {}
 }
 
-/// NSPrintOperation: there are no printers; running one answers that it
-/// didn't print.
+/// An operation that renders a view to a PDF for the save disposition.
 @ObjCClass("NSPrintOperation")
 open class NSPrintOperation: NSObject {
+    nonisolated(unsafe) private static var active: NSPrintOperation?
+    private var page = 0
     var view: NSView?
     var printInfo: NSPrintInfo = NSPrintInfo.sharedPrintInfo()
     var showsPrintPanel = true
@@ -538,10 +538,105 @@ open class NSPrintOperation: NSObject {
     @ObjCMethod("jobTitle") func operationJobTitle() -> String? { jobTitle }
     @ObjCMethod("setJobTitle:") func setJobTitle(_ value: String?) { jobTitle = value }
     @ObjCMethod("printPanel") func printPanel() -> NSObject? { nil }
+    @ObjCClassMethod("currentOperation")
+    static func currentOperation() -> NSPrintOperation? { active }
+
+    @ObjCMethod("currentPage") func currentPage() -> Int { page }
+
     @ObjCMethod("runOperation")
     func runOperation() -> Bool {
-        appKitWarning("NSPrintOperation: no printer here; nothing printed")
-        return false
+        let attributes = printInfo.dictionary().unsafeCast(to: NSMutableDictionary.self)
+        guard let disposition = attributes.object(forKey: DocumentConstants.NSPrintJobDisposition),
+              String(objCArgument: disposition.objcObject) == DocumentConstants.NSPrintSaveJob else {
+            appKitWarning("NSPrintOperation: no printer here; nothing printed")
+            return false
+        }
+        let url: DocumentURL?
+        if let savingURL = attributes.object(forKey: DocumentConstants.NSPrintJobSavingURL) {
+            url = savingURL.as(DocumentURL.self)
+        } else if let path = attributes.object(forKey: DocumentConstants.NSPrintSavePath) {
+            url = DocumentURL.make(path: String(objCArgument: path.objcObject))
+        } else {
+            url = nil
+        }
+        guard let view, let url else { return false }
+        return printPDF(view, to: url)
+    }
+
+    private func printPDF(_ view: NSView, to url: DocumentURL) -> Bool {
+        typealias Create = @convention(c) (CGRef, UnsafePointer<CGRect>, CGRef?) -> CGRef?
+        typealias Begin = @convention(c) (CGRef, UnsafePointer<CGRect>?) -> Void
+        typealias End = @convention(c) (CGRef) -> Void
+        let framework = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
+        guard CG.ready,
+              let create = Symbols.symbol(framework, "_CGPDFContextCreateWithURL"),
+              let begin = Symbols.symbol(framework, "_CGContextBeginPage"),
+              let end = Symbols.symbol(framework, "_CGContextEndPage"),
+              let close = Symbols.symbol(framework, "_CGPDFContextClose") else { return false }
+        let paper = printInfo.infoPaperSize()
+        guard paper.width.isFinite, paper.height.isFinite, paper.width > 0, paper.height > 0 else { return false }
+        var mediaBox = CGRect(origin: .zero, size: paper)
+        let previous = Self.active
+        Self.active = self
+        defer {
+            page = 0
+            Self.active = previous
+        }
+
+        let pages = pageRects(for: view)
+        guard !pages.isEmpty,
+              let context = unsafeBitCast(create, to: Create.self)(url.objcObject, &mediaBox, nil) else { return false }
+        let beginPage = unsafeBitCast(begin, to: Begin.self)
+        let endPage = unsafeBitCast(end, to: End.self)
+        for (number, rect) in pages {
+            page = number
+            beginPage(context, nil)
+            draw(view, rect: rect, on: paper, in: context)
+            endPage(context)
+        }
+        unsafeBitCast(close, to: End.self)(context)
+        CG.release(context)
+        guard let path = url.path(), let data = DocumentData.contents(ofFile: path) else { return false }
+        return Send.integer(data.objcObject, "length") > 0
+    }
+
+    private func pageRects(for view: NSView) -> [(Int, CGRect)] {
+        guard Send.responds(view.objcObject, "knowsPageRange:"),
+              Send.responds(view.objcObject, "rectForPage:") else { return [(1, view.bounds)] }
+        typealias PageRange = @convention(c) (CGRef, UnsafeRawPointer, UnsafeMutablePointer<NSRange>) -> Bool
+        typealias PageRect = @convention(c) (CGRef, UnsafeRawPointer, Int) -> CGRect
+        var range = NSRange(location: 0, length: 0)
+        guard unsafeBitCast(ObjCRuntime.msgSend, to: PageRange.self)(
+            view.objcObject, ObjCRuntime.selector("knowsPageRange:"), &range
+        ) else { return [(1, view.bounds)] }
+        let (end, overflow) = range.location.addingReportingOverflow(range.length)
+        guard range.location > 0, range.length > 0, !overflow, end <= UInt(Int.max) else { return [] }
+        let rectForPage = unsafeBitCast(ObjCRuntime.msgSend(returning: CGRect.self), to: PageRect.self)
+        let selector = ObjCRuntime.selector("rectForPage:")
+        return (Int(range.location)..<Int(end)).map { ($0, rectForPage(view.objcObject, selector, $0)) }
+    }
+
+    private func draw(_ view: NSView, rect: CGRect, on paper: CGSize, in context: CGRef) {
+        guard rect.width.isFinite, rect.height.isFinite, rect.width > 0, rect.height > 0 else { return }
+        let flipped = view.flipped
+        let scale = min(paper.width / rect.width, paper.height / rect.height)
+        NSGraphicsContext.with(context, flipped: flipped) {
+            CG.translateCTM(context, (paper.width - rect.width * scale) / 2,
+                            (paper.height - rect.height * scale) / 2)
+            CG.scaleCTM(context, scale, scale)
+            if flipped {
+                CG.translateCTM(context, 0, rect.height)
+                CG.scaleCTM(context, 1, -1)
+            }
+            CG.translateCTM(context, -rect.minX, -rect.minY)
+            CG.clipToRect(context, rect)
+            Send.void(view.objcObject, "viewWillDraw")
+            let previous = NSView.focused
+            NSView.focused = view.objcObject
+            defer { NSView.focused = previous }
+            typealias Draw = @convention(c) (CGRef, UnsafeRawPointer, CGRect) -> Void
+            unsafeBitCast(ObjCRuntime.msgSend, to: Draw.self)(view.objcObject, ObjCRuntime.selector("drawRect:"), rect)
+        }
     }
     @ObjCMethod("runOperationModalForWindow:delegate:didRunSelector:contextInfo:")
     func runOperationModal(for window: NSObject?, delegate: NSObject?, didRunSelector: ObjCSelector?, contextInfo: UnsafeMutableRawPointer?) {
