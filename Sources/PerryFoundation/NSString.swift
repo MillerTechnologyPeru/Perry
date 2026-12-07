@@ -11,12 +11,18 @@ import Synchronization
 /// units in place, and the string is what the buffer holds now: games
 /// lowercase a character by writing it into such a string's buffer and
 /// calling CFStringLowercase.
-struct ExternalCharacters {
-    var characters: UnsafeMutablePointer<UInt16>
-    var capacity: Int
+final class ExternalCharacters {
+    let characters: UnsafeMutablePointer<UInt16>
+    let capacity: Int
     var count: Int
 
-    mutating func copy(_ value: String) {
+    init(characters: UnsafeMutablePointer<UInt16>, capacity: Int, count: Int) {
+        self.characters = characters
+        self.capacity = capacity
+        self.count = count
+    }
+
+    func copy(_ value: String) {
         var written = 0
         for unit in value.utf16.prefix(capacity) {
             characters[written] = unit
