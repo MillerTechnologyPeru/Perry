@@ -1,5 +1,6 @@
 import CPerryGeometry
 import Glibc
+import PerryAssetCatalog
 import PerryObjCInterop
 
 // NSColor, NSFont, NSImage, NSGraphicsContext and NSBezierPath. Colors keep
@@ -1062,21 +1063,29 @@ open class NSImage: NSObject {
             return
         }
         // The app's asset catalog's.
-        if let (image, imageSize) = AppKitAssets.image(named: name) {
+        if load(asset: name, from: AppKitAssets.main) { return }
+        size = CGSize(width: 16, height: 16)
+    }
+
+    /// The named image of an asset catalog, if Perry decodes it or
+    /// Scripts/extract-assets.sh did; false, leaving the image as it was,
+    /// otherwise.
+    func load(asset name: String, from catalog: CompiledAssetCatalog?) -> Bool {
+        if let (image, imageSize) = AppKitAssets.image(named: name, in: catalog) {
             cgImage = image
             decoded = true
             size = imageSize
             path = ""
-            template = AppKitAssets.isTemplate(named: name)
-            return
+            template = AppKitAssets.isTemplate(named: name, in: catalog)
+            return true
         }
-        if let (file, scale) = AppKitAssets.extractedImage(named: name), let pixels = Self.pngSize(file) {
+        if let (file, scale) = AppKitAssets.extractedImage(named: name, in: catalog), let pixels = Self.pngSize(file) {
             path = file
             size = CGSize(width: pixels.width / CGFloat(scale), height: pixels.height / CGFloat(scale))
-            template = AppKitAssets.isTemplate(named: name)
-            return
+            template = AppKitAssets.isTemplate(named: name, in: catalog)
+            return true
         }
-        size = CGSize(width: 16, height: 16)
+        return false
     }
 
     /// A PNG's size in pixels, from its header, without decoding it.
