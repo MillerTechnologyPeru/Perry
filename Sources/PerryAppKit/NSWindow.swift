@@ -1590,7 +1590,8 @@ enum Sheets {
 
     struct Sheet {
         let sheet: NSWindow
-        let parent: NSWindow
+        /// Nil for a sheet given no window: it is up on its own.
+        let parent: NSWindow?
         let ending: Ending
     }
 
@@ -1599,9 +1600,13 @@ enum Sheets {
     static func attached(to window: NSWindow) -> NSWindow? { sheets.first { $0.parent === window }?.sheet }
     static func parent(of window: NSWindow) -> NSWindow? { sheets.first { $0.sheet === window }?.parent }
 
-    static func begin(_ sheet: NSWindow, on parent: NSWindow, ending: Ending) {
+    static func begin(_ sheet: NSWindow, on parent: NSWindow?, ending: Ending) {
         sheets.removeAll { $0.sheet === sheet }
         sheets.append(Sheet(sheet: sheet, parent: parent, ending: ending))
+        guard let parent else {
+            Send.void(sheet.objcObject, "makeKeyAndOrderFront:", nil)
+            return
+        }
         let size = sheet.frame.size
         sheet.place(CGRect(x: (parent.frame.midX - size.width / 2).rounded(), y: (parent.frame.maxY - 22 - size.height).rounded(),
                            width: size.width, height: size.height))
@@ -1617,14 +1622,14 @@ enum Sheets {
         switch ended.ending {
         case .handler(let handler):
             sheet.orderOut(nil)
-            Send.void(ended.parent.objcObject, "makeKeyAndOrderFront:", nil)
+            if let parent = ended.parent { Send.void(parent.objcObject, "makeKeyAndOrderFront:", nil) }
             if let handler { Blocks.call(handler, returnCode) }
         case .delegate(let delegate, let selector, let context):
             if let delegate, let selector {
                 typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer, Int, UnsafeMutableRawPointer?) -> Void
                 unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(delegate, selector.pointer, sheet.objcObject, returnCode, context)
             }
-            if !sheet.visible { Send.void(ended.parent.objcObject, "makeKeyAndOrderFront:", nil) }
+            if !sheet.visible { if let parent = ended.parent { Send.void(parent.objcObject, "makeKeyAndOrderFront:", nil) } }
         }
     }
 }
