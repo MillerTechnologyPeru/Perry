@@ -456,6 +456,18 @@ public func FindNextComponent(_ component: UnsafeMutableRawPointer?, _ descripti
     return audioFunction("_AudioComponentFindNext", as: F.self)?(component, description)
 }
 
+@c(_OpenADefaultComponent)
+public func OpenADefaultComponent(_ type: UInt32, _ subtype: UInt32,
+                                  _ instance: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int16 {
+    guard let instance else { return -50 }
+    instance.pointee = nil
+    var description = (type, subtype, UInt32(0), UInt32(0), UInt32(0))
+    guard let component = withUnsafePointer(to: &description, { FindNextComponent(nil, UnsafeRawPointer($0)) }) else {
+        return -3000  // invalidComponentID
+    }
+    return Int16(truncatingIfNeeded: OpenAComponent(component, instance))
+}
+
 @c(_OpenAComponent)
 public func OpenAComponent(_ component: UnsafeMutableRawPointer?, _ instance: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
     typealias F = @convention(c) (UnsafeMutableRawPointer?, UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32
