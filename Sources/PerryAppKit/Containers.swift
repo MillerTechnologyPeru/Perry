@@ -241,6 +241,7 @@ open class NSSplitView: NSView {
     @ObjCMethod("setVertical:") func setVertical(_ value: Bool) { vertical = value; adjustSubviews() }
     @ObjCMethod("dividerStyle") func splitDividerStyle() -> Int { dividerStyle }
     @ObjCMethod("setDividerStyle:") func setDividerStyle(_ value: Int) { dividerStyle = value; adjustSubviews() }
+    @ObjCMethod("setIsPaneSplitter:") func setIsPaneSplitter(_ value: Bool) { setDividerStyle(value ? 3 : 1) }
     @ObjCMethod("dividerThickness") func dividerThickness() -> CGFloat { dividerStyle == 1 ? 9 : dividerStyle == 3 ? 10 : 1 }
     /// The thickness the panes are laid out and the dividers drawn with:
     /// sent, so a subclass's -dividerThickness counts.
