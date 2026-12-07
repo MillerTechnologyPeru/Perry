@@ -327,13 +327,21 @@ typedef struct { NSPoint origin; NSSize size; } NSRect;
 
 // MARK: - Regions
 
-// A region is a rectangle here, or empty: what Carbon apps ask of them
-// (clips, update areas, window structures) needs nothing more.
+// A MacRegion: its size in bytes and its bounding box, followed, for a region
+// that isn't a rectangle, by its scanlines. PerryCarbon's Swift keeps them.
 typedef struct carbon_region {
-    Rect bounds;
+    uint16_t rgnSize;
+    Rect rgnBBox;
 } carbon_region, **RgnHandle;
 
 RgnHandle carbon_region_new(const Rect *bounds);
+void carbon_region_dispose(RgnHandle region);
+void carbon_region_recording_free(void *recording);
+void carbon_region_set(RgnHandle region, const Rect *bounds);
+void carbon_region_copy(RgnHandle source, RgnHandle destination);
+void carbon_region_offset(RgnHandle region, int16_t dh, int16_t dv);
+/// The rectangles a region is made of, for the caller to free.
+Rect *carbon_region_rects(RgnHandle region, int32_t *count);
 
 // MARK: - Ports
 
@@ -349,6 +357,7 @@ typedef struct carbon_port {
     int16_t penMode, penVisibility;
     uint8_t penPattern[8];
     RgnHandle clip, visible;
+    void *recording;   // what OpenRgn has gathered, PerryCarbon's Swift's
     int16_t textFont, textSize, textFace, textMode;
     GDHandle device;
     bool ownsPixels;
