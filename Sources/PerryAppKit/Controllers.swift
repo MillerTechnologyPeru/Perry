@@ -290,11 +290,20 @@ open class NSTreeController: NSArrayController {
     @ObjCMethod("setLeafKeyPath:") func setLeafKeyPath(_ value: String?) { leafKeyPath = value }
 
     override var contentArray: [NSObject] {
-        guard let content, content.as(NSArray.self) == nil, let childrenKeyPath,
+        guard let content, content.as(NSArray.self) == nil, let childrenKeyPath, Self.has(content, childrenKeyPath),
               let children = content.sendValue(forKeyPath: childrenKeyPath)?.as(NSArray.self) else {
             return super.contentArray
         }
         return children.elements
+    }
+
+    /// Whether the object has the key path's first key, by an accessor or an
+    /// instance variable, where key-value coding looks for it. A content
+    /// object without it is a node of its own, as Sloth's controller is when
+    /// its nib connects it before binding the content array.
+    static func has(_ object: NSObject, _ keyPath: String) -> Bool {
+        let key = String(keyPath.prefix { $0 != "." })
+        return object.responds(to: key) || Outlets.hasInstanceVariable(object, key) || Outlets.hasInstanceVariable(object, "_" + key)
     }
 
     /// Each selected index as a one-index path.
