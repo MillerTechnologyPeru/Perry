@@ -377,6 +377,18 @@ static void predicates(void) {
         subpredicates:@[[NSPredicate predicateWithValue:NO], [NSPredicate predicateWithFormat:@"a == 1"]]];
     [either allowEvaluation];
     say(@"initWithType:subpredicates: %@ type %lu %d", either, (unsigned long)either.compoundPredicateType, [either evaluateWithObject:@{@"a": @1}]);
+
+    // Subscripts: a dictionary by key, an array by index or FIRST, LAST, SIZE.
+    NSDictionary *versions = @{@"versions": @{@"com.example.app": @"4.1"}, @"items": @[@"a", @"b", @"c"]};
+    NSPredicate *keyed = [NSPredicate predicateWithFormat:@"versions[\"com.example.app\"] >= \"4.0\" OR versions[\"other\"] != nil"];
+    NSExpression *subscripted = ((NSComparisonPredicate *)((NSCompoundPredicate *)keyed).subpredicates[0]).leftExpression;
+    say(@"keyed subscript: %@ type %lu function %@ %d", keyed, (unsigned long)subscripted.expressionType, subscripted.function,
+        [keyed evaluateWithObject:versions]);
+    for (NSString *format in @[@"items[1] == 'b'", @"items[FIRST] == 'a'", @"items[LAST] == 'c'", @"items[SIZE] == 3", @"%K[%@] == '4.1'"]) {
+        NSPredicate *indexed = [format hasPrefix:@"%K"] ? [NSPredicate predicateWithFormat:format, @"versions", @"com.example.app"]
+                                                        : [NSPredicate predicateWithFormat:format];
+        say(@"subscript %@: %@ %d", format, indexed, [indexed evaluateWithObject:versions]);
+    }
 }
 
 static void expressions(void) {
