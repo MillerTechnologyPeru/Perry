@@ -108,8 +108,7 @@ open class NSTabView: NSView {
     var allowsTruncatedLabels = true
     var drawsBackground = true
     var controlSize: UInt = 0
-    /// Not retained.
-    var delegateObject: UnsafeMutableRawPointer?
+    private let delegateReference = WeakObject()
 
     static let tabHeight: CGFloat = 24
 
@@ -129,7 +128,7 @@ open class NSTabView: NSView {
         if decoded.has("NSTvFlags") { tabViewType = UInt(decoded.integer("NSTvFlags") & 7) }
         if decoded.has("NSAllowTruncatedLabels") { allowsTruncatedLabels = decoded.bool("NSAllowTruncatedLabels") }
         if decoded.has("NSDrawsBackground") { drawsBackground = decoded.bool("NSDrawsBackground") }
-        delegateObject = decoded.object("NSDelegate")?.objcObject
+        delegateReference.object = decoded.object("NSDelegate")?.objcObject
         // The views of the items not shown are not subviews.
         let chosen = decoded.object("NSSelectedTabViewItem")?.as(NSTabViewItem.self) ?? items.first
         for item in items where item !== chosen { item.view?.removeFromSuperview() }
@@ -218,6 +217,7 @@ open class NSTabView: NSView {
     // MARK: Selection
 
     func tell(_ selector: String, _ item: NSTabViewItem?) {
+        let delegateObject = delegateReference.object
         guard Send.responds(delegateObject, selector) else { return }
         if selector.hasSuffix("Items:") {
             Send.void(delegateObject, selector, objcObject)
@@ -229,6 +229,7 @@ open class NSTabView: NSView {
     @ObjCMethod("selectTabViewItem:")
     func selectTabViewItem(_ item: NSTabViewItem?) {
         guard let item, item !== selected, items.contains(where: { $0 === item }) else { return }
+        let delegateObject = delegateReference.object
         if Send.responds(delegateObject, "tabView:shouldSelectTabViewItem:") {
             typealias Should = @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer, UnsafeMutableRawPointer, UnsafeMutableRawPointer) -> Bool
             let should = unsafeBitCast(ObjCRuntime.msgSend, to: Should.self)
@@ -280,8 +281,8 @@ open class NSTabView: NSView {
     @ObjCMethod("setControlSize:") func setControlSize(_ value: UInt) { controlSize = value }
     @ObjCMethod("controlTint") func controlTint() -> UInt { 0 }
     @ObjCMethod("setControlTint:") func setControlTint(_ value: UInt) {}
-    @ObjCMethod("delegate") func tabDelegate() -> NSObject? { delegateObject.map(NSObject.init) }
-    @ObjCMethod("setDelegate:") func setDelegate(_ value: NSObject?) { delegateObject = value?.objcObject }
+    @ObjCMethod("delegate") func tabDelegate() -> NSObject? { delegateReference.object.map(NSObject.init) }
+    @ObjCMethod("setDelegate:") func setDelegate(_ value: NSObject?) { delegateReference.object = value?.objcObject }
 
     // MARK: Tabs
 
