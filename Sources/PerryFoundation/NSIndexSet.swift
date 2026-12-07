@@ -142,8 +142,45 @@ public class NSIndexSet: NSObject {
     /// location and length as unsigned LEB128 numbers.
     @ObjCClassMethod("supportsSecureCoding") static func supportsSecureCoding() -> Bool { true }
 
+    /// An unkeyed coder (NSArchiver's typed stream, which Transmission
+    /// archives its collapsed groups in) holds the range count, then each
+    /// range's location and length, as 64-bit integers.
+    private static func isKeyed(_ coder: id) -> Bool { ObjC.sendBool(coder, ObjC.selector("allowsKeyedCoding"), nil) }
+
+    private static func encodeUnkeyed(_ coder: id, _ values: [Int64]) {
+        typealias Encode = @convention(c) (id, SEL, UnsafePointer<CChar>, UnsafeRawPointer) -> Void
+        for var value in values {
+            "q".withCString { type in
+                withUnsafeBytes(of: &value) {
+                    unsafeBitCast(ObjC.msgSend, to: Encode.self)(coder, ObjC.selector("encodeValueOfObjCType:at:"), type, $0.baseAddress!)
+                }
+            }
+        }
+    }
+
+    private static func decodeUnkeyed(_ coder: id) -> Int64 {
+        typealias Decode = @convention(c) (id, SEL, UnsafePointer<CChar>, UnsafeMutableRawPointer) -> Void
+        var value: Int64 = 0
+        "q".withCString { type in
+            withUnsafeMutableBytes(of: &value) {
+                unsafeBitCast(ObjC.msgSend, to: Decode.self)(coder, ObjC.selector("decodeValueOfObjCType:at:"), type, $0.baseAddress!)
+            }
+        }
+        return value
+    }
+
     @ObjCMethod("initWithCoder:")
     func initialize(coder: ObjCObject) -> Self {
+        if !Self.isKeyed(coder.id) {
+            let count = Int(Self.decodeUnkeyed(coder.id))
+            var ranges: [Range<Int>] = []
+            for _ in 0..<max(0, count) {
+                let location = Int(Self.decodeUnkeyed(coder.id))
+                ranges.append(location..<location + Int(Self.decodeUnkeyed(coder.id)))
+            }
+            Storage.set(objcObject, IndexSetStorage(ranges))
+            return self
+        }
         typealias DecodeInteger = @convention(c) (id, SEL, id?) -> Int
         let integer = { (key: String) in
             unsafeBitCast(ObjC.msgSend, to: DecodeInteger.self)(coder.id, ObjC.selector("decodeIntegerForKey:"), Strings.autoreleased(key))
@@ -177,6 +214,11 @@ public class NSIndexSet: NSObject {
 
     @ObjCMethod("encodeWithCoder:")
     func encode(coder: ObjCObject) {
+        if !Self.isKeyed(coder.id) {
+            let ranges = storage.ranges
+            Self.encodeUnkeyed(coder.id, [Int64(ranges.count)] + ranges.flatMap { [Int64($0.lowerBound), Int64($0.count)] })
+            return
+        }
         typealias EncodeInteger = @convention(c) (id, SEL, Int, id?) -> Void
         let encode = { (value: Int, key: String) in
             unsafeBitCast(ObjC.msgSend, to: EncodeInteger.self)(coder.id, ObjC.selector("encodeInteger:forKey:"), value, Strings.autoreleased(key))
