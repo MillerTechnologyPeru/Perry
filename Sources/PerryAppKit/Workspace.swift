@@ -234,6 +234,35 @@ open class NSRunningApplication: NSObject {
 
 @ObjCClass("NSWorkspace")
 open class NSWorkspace: NSObject {
+    // The deprecated Finder invalidation call has no Finder cache to update.
+    @ObjCMethod("noteFileSystemChanged:") func noteFileSystemChanged(_ path: String?) {}
+
+    @ObjCMethod("mountedLocalVolumePaths")
+    func mountedLocalVolumePaths() -> NSObject { mountedVolumePaths(matching: "NSURLVolumeIsLocalKey") }
+
+    @ObjCMethod("mountedRemovableMedia")
+    func mountedRemovableMedia() -> NSObject { mountedVolumePaths(matching: "NSURLVolumeIsRemovableKey") }
+
+    private func mountedVolumePaths(matching key: String) -> NSObject {
+        let manager = Send.object(Classes.named("NSFileManager")?.pointer, "defaultManager")
+        typealias Volumes = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer?, UInt) -> UnsafeMutableRawPointer?
+        typealias Resource = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutablePointer<UnsafeMutableRawPointer?>,
+                                              UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> Bool
+        let list = unsafeBitCast(ObjCRuntime.msgSend, to: Volumes.self)
+        let read = unsafeBitCast(ObjCRuntime.msgSend, to: Resource.self)
+        guard let manager, let urls = list(manager, ObjCRuntime.selector("mountedVolumeURLsIncludingResourceValuesForKeys:options:"), nil, 0) else {
+            return NSMutableArray.empty()
+        }
+        let selector = ObjCRuntime.selector("getResourceValue:forKey:error:")
+        let paths = NSArray(urls).elements.compactMap { url -> NSObject? in
+            var value: UnsafeMutableRawPointer?
+            guard read(url.objcObject, selector, &value, key.objCArgument(), nil),
+                  Send.bool(value, "boolValue"), let path = Send.object(url.objcObject, "path") else { return nil }
+            return NSObject(path)
+        }
+        return NSMutableArray.of(paths)
+    }
+
     var notificationCenter: NSObject?
 
     nonisolated(unsafe) static var shared: NSWorkspace?
