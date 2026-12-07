@@ -24,6 +24,7 @@ _ATSUDirectReleaseLayoutDataArrayPtr
 _ATSUDisposeStyle
 _ATSUDisposeTextLayout
 _ATSUDrawText
+_ATSUGetAttribute
 _ATSUGetStyleRefCon
 _ATSUGlyphGetScreenMetrics
 _ATSUMatchFontsToText
