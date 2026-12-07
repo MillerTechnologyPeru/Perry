@@ -379,6 +379,23 @@ public func PBReadSync(_ block: UnsafeMutablePointer<IOParam>?) -> Int16 {
 /// A completion routine, as Darwin's code is called.
 private typealias IOCompletion = @convention(c) (UnsafeMutablePointer<IOParam>?) -> Void
 
+@c(_NewIOCompletionUPP)
+public func NewIOCompletionUPP(_ procedure: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    return UnsafeMutableRawPointer(bitPattern: IOCompletionUPP(address: UInt(bitPattern: procedure)).address)
+}
+
+@c(_DisposeIOCompletionUPP)
+public func DisposeIOCompletionUPP(_ procedure: UnsafeMutableRawPointer?) {}
+
+@c(_InvokeIOCompletionUPP)
+public func InvokeIOCompletionUPP(_ block: UnsafeMutablePointer<IOParam>?, _ procedure: UnsafeMutableRawPointer?) {
+    let completion = IOCompletionUPP(address: UInt(bitPattern: procedure))
+    completion.invoke(parameterBlock: UInt(bitPattern: block)) { routine, parameter in
+        let callback = darwinCallable(unsafeBitCast(routine, to: IOCompletion.self))
+        callback(UnsafeMutablePointer(bitPattern: parameter))
+    }
+}
+
 /// Asynchronous reads: in order, on a thread of their own, each block's
 /// result set and then its completion routine called, as a Mac's are.
 private enum AsynchronousReads {
@@ -391,9 +408,7 @@ private enum AsynchronousReads {
             block.pointee.ioResult = read(block)
             // The result, then the completion routine, which may look at it.
             atomicMemoryFence(ordering: .sequentiallyConsistent)
-            if let completion = block.pointee.ioCompletion {
-                darwinCallable(unsafeBitCast(completion, to: IOCompletion.self))(block)
-            }
+            InvokeIOCompletionUPP(block, block.pointee.ioCompletion.map { unsafeBitCast($0, to: UnsafeMutableRawPointer.self) })
         }
         return 0
     }
@@ -414,16 +429,20 @@ public func PBReadAsync(_ block: UnsafeMutablePointer<IOParam>?) -> Int16 {
 
 private let resourceForkName = "RESOURCE_FORK"
 
-/// void FSGetDataForkName(HFSUniStr255 *): an empty name.
+/// OSErr FSGetDataForkName(HFSUniStr255 *): an empty name.
 @c(_FSGetDataForkName)
-public func FSGetDataForkName(_ name: UnsafeMutablePointer<HFSUniStr255>?) {
-    name?.pointee.length = 0
+public func FSGetDataForkName(_ name: UnsafeMutablePointer<HFSUniStr255>?) -> Int16 {
+    guard let name else { return MacError.parameter.osErr }
+    name.pointee.length = 0
+    return 0
 }
 
-/// void FSGetResourceForkName(HFSUniStr255 *): "RESOURCE_FORK".
+/// OSErr FSGetResourceForkName(HFSUniStr255 *): "RESOURCE_FORK".
 @c(_FSGetResourceForkName)
-public func FSGetResourceForkName(_ name: UnsafeMutablePointer<HFSUniStr255>?) {
+public func FSGetResourceForkName(_ name: UnsafeMutablePointer<HFSUniStr255>?) -> Int16 {
+    guard let name else { return MacError.parameter.osErr }
     store(resourceForkName, in: name)
+    return 0
 }
 
 /// OSErr FSOpenFork(const FSRef *, UniCharCount forkNameLength, const

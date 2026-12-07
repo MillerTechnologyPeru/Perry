@@ -161,3 +161,48 @@ Rect *carbon_QDGetPictureBounds(Handle picture, Rect *bounds) {
     }
     return bounds;
 }
+
+#pragma pack(push, 2)
+typedef struct {
+    int16_t version;
+    int32_t unique_colors;
+    Handle palette;
+    CTabHandle color_table;
+    int32_t hres, vres;
+    int16_t depth;
+    Rect source;
+    int32_t text_count, line_count, rect_count, round_rect_count, oval_count, arc_count;
+    int32_t poly_count, region_count, bitmap_count, pixmap_count, comment_count, unique_comments;
+    Handle comments;
+    int32_t unique_fonts;
+    Handle fonts, font_names;
+    int32_t reserved[2];
+} CarbonPictInfo;
+#pragma pack(pop)
+
+OSErr carbon_GetPictInfo(Handle picture, CarbonPictInfo *info, int16_t verb, int16_t colors,
+                        int16_t pick_method, int16_t version) CARBON_SYMBOL(GetPictInfo);
+OSErr carbon_GetPictInfo(Handle picture, CarbonPictInfo *info, int16_t verb, int16_t colors,
+                        int16_t pick_method, int16_t version) {
+    (void)colors; (void)pick_method;
+    if (!picture || !*picture || !info || version != 0) return paramErr;
+    memset(info, 0, sizeof *info);
+    if (verb & (1 | 2 | 8)) return unimpErr;
+    long (*handle_size)(Handle) = carbon_function(CORESERVICES, "_GetHandleSize");
+    long size = handle_size ? handle_size(picture) : 0;
+    if (size < 10) return paramErr;
+    carbon_QDGetPictureBounds(picture, &info->source);
+    info->hres = info->vres = 72 << 16;
+    info->depth = 1;
+    const uint8_t *bytes = (const uint8_t *)*picture;
+    if (size >= 40 && be16(bytes + 10) == 0x0011 && be16(bytes + 14) == 0x0c00 && be16(bytes + 16) == 0xfffe) {
+        info->hres = (int32_t)be32(bytes + 20);
+        info->vres = (int32_t)be32(bytes + 24);
+    }
+    size_t length;
+    if (compressed_image(bytes, (size_t)size, &length)) {
+        info->depth = 32;
+        info->pixmap_count = 1;
+    }
+    return noErr;
+}

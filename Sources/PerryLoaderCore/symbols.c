@@ -373,6 +373,7 @@ static void reexport_for_install_name(perry_provider *provider, const char *inst
     bool core_services = strstr(install_name, "/CoreServices.framework/") != NULL;
     bool carbon = strstr(install_name, "/Carbon.framework/") != NULL;
     bool cocoa = strstr(install_name, "/Cocoa.framework/") != NULL;
+    bool appkit = strstr(install_name, "/AppKit.framework/") != NULL;
     size_t count = sizeof(provider->reexports) / sizeof(provider->reexports[0]);
     // Another install name of the library, which copied this one's, has
     // only the library's own.
@@ -390,6 +391,8 @@ static void reexport_for_install_name(perry_provider *provider, const char *inst
         added[1] = CARBON;
     }
     if (core_services) added[0] = CARBON;
+    // Tiger-era AppKit clients also bind File Manager symbols here.
+    if (appkit) added[0] = CORESERVICES;
     if (cocoa) {
         added[0] = FOUNDATION;
         added[1] = APPLICATIONSERVICES;

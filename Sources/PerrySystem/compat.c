@@ -900,6 +900,20 @@ char *darwin_basename_r(const char *path, char *buffer) {
     return buffer;
 }
 
+#if !defined(__aarch64__) && !defined(__x86_64__)
+char *darwin_dirname(const char *path) DARWIN_SYMBOL(dirname);
+char *darwin_dirname(const char *path) {
+    static _Thread_local char buffer[1024];
+    return darwin_dirname_r(path, buffer);
+}
+
+char *darwin_basename(const char *path) DARWIN_SYMBOL(basename);
+char *darwin_basename(const char *path) {
+    static _Thread_local char buffer[1024];
+    return darwin_basename_r(path, buffer);
+}
+#endif
+
 // The XSI form, returning an error number.
 int darwin_strerror_r(int error, char *buffer, size_t length) DARWIN_SYMBOL(strerror_r);
 int darwin_strerror_r(int error, char *buffer, size_t length) {
@@ -2695,6 +2709,29 @@ int darwin_toupper(int c) { return c >= -1 && c < 256 ? toupper(c) : c; }
 
 int darwin_tolower(int c) DARWIN_SYMBOL(tolower);
 int darwin_tolower(int c) { return c >= -1 && c < 256 ? tolower(c) : c; }
+int darwin_isalpha(int c) DARWIN_SYMBOL(isalpha);
+int darwin_isalpha(int c) { return c >= 0 && c < 256 && isalpha(c); }
+
+int darwin_isspace(int c) DARWIN_SYMBOL(isspace);
+int darwin_isspace(int c) { return c >= 0 && c < 256 && isspace(c); }
+
+int darwin_iswalnum(wint_t c) DARWIN_SYMBOL(iswalnum);
+int darwin_iswalnum(wint_t c) { return iswalnum(c) != 0; }
+
+int darwin_iswalpha(wint_t c) DARWIN_SYMBOL(iswalpha);
+int darwin_iswalpha(wint_t c) { return iswalpha(c) != 0; }
+
+int darwin_iswdigit(wint_t c) DARWIN_SYMBOL(iswdigit);
+int darwin_iswdigit(wint_t c) { return iswdigit(c) != 0; }
+
+int darwin_iswspace(wint_t c) DARWIN_SYMBOL(iswspace);
+int darwin_iswspace(wint_t c) { return iswspace(c) != 0; }
+
+wint_t darwin_towlower(wint_t c) DARWIN_SYMBOL(towlower);
+wint_t darwin_towlower(wint_t c) { return towlower(c); }
+
+wint_t darwin_towupper(wint_t c) DARWIN_SYMBOL(towupper);
+wint_t darwin_towupper(wint_t c) { return towupper(c); }
 
 char *darwin_rindex(const char *string, int c) DARWIN_SYMBOL(rindex);
 char *darwin_rindex(const char *string, int c) { return strrchr(string, c); }

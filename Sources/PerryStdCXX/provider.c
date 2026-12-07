@@ -12,10 +12,12 @@
 // unsigned int ("j"), both 32 bits: a name not found as it is is looked up again with
 // its "m" types as "j" ("__Znwm" is "_Znwj").
 
+#define _GNU_SOURCE
 #include "PerryStdCXX.h"
 #include "perry_wrapped.h"
 
 #include <ctype.h>
+#include <locale.h>
 #include <string.h>
 
 static perry_wrapped_library stdcxx = PERRY_WRAPPED_SONAME("libstdc++.so.6");
@@ -94,6 +96,7 @@ ACCESSORS(STRING, string)
 ACCESSORS(CONST_STRING, const_string)
 ACCESSORS(WSTRING, wstring)
 ACCESSORS(CONST_WSTRING, const_wstring)
+THUNK1(const_string_internal_end, CONST_STRING "7_M_iendEv")
 
 #define STRING_ITERATOR "N9__gnu_cxx17__normal_iteratorIPcSsEE"
 #define WSTRING_ITERATOR "N9__gnu_cxx17__normal_iteratorIPwS2_EE"
@@ -112,6 +115,7 @@ THUNK3(wstring_insert, WSTRING "6insertE" WSTRING_ITERATOR "w")
 static const struct { const char *name; void *thunk; } iterator_returns[] = {
     ENTRY(STRING, string), ENTRY(CONST_STRING, const_string),
     ENTRY(WSTRING, wstring), ENTRY(CONST_WSTRING, const_wstring),
+    { CONST_STRING "7_M_iendEv", const_string_internal_end },
     { STRING "5eraseE" STRING_ITERATOR, string_erase },
     { STRING "5eraseE" STRING_ITERATOR "S2_", string_erase_range },
     { STRING "6insertE" STRING_ITERATOR "c", string_insert },
@@ -119,11 +123,32 @@ static const struct { const char *name; void *thunk; } iterator_returns[] = {
     { WSTRING "5eraseE" WSTRING_ITERATOR "S6_", wstring_erase_range },
     { WSTRING "6insertE" WSTRING_ITERATOR "w", wstring_insert },
 };
+// Darwin's numeric facet passes a reference to its locale token. Linux
+// uses a glibc locale object. The facet has already normalized the digits
+// and decimal separator before it calls this conversion.
+static void convert_double(const char *text, double *value, int *state, const void *darwin_locale) {
+    (void)darwin_locale;
+    typedef void (*convert)(const char *, double *, int *, const locale_t *);
+    convert function = (convert)perry_wrapped_symbol(
+        &stdcxx, "__ZSt14__convert_to_vIdEvPKcRT_RSt12_Ios_IostateRKP15__locale_struct", NULL);
+    locale_t locale = newlocale(LC_NUMERIC_MASK, "C", NULL);
+    if (!function || !locale) {
+        *value = 0;
+        *state |= 4; // ios_base::failbit
+        if (locale) freelocale(locale);
+        return;
+    }
+    function(text, value, state, &locale);
+    freelocale(locale);
+}
+
 #endif
 
 __attribute__((visibility("default")))
 void *perry_provider_symbol(const char *name) {
 #if defined(__i386__)
+    if (name && strcmp(name, "__ZSt14__convert_to_vIdEvPKcRT_RSt12_Ios_IostateRKPi") == 0)
+        return convert_double;
     for (size_t i = 0; name && i < sizeof(iterator_returns) / sizeof(iterator_returns[0]); i++)
         if (strcmp(name, iterator_returns[i].name) == 0)
             return iterator_returns[i].thunk;

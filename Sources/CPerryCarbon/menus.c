@@ -225,6 +225,9 @@ void carbon_InsertMenu(MenuRef menu, int16_t before) {
 void carbon_DeleteMenu(int16_t identifier) CARBON_SYMBOL(DeleteMenu);
 void carbon_DeleteMenu(int16_t identifier) { (void)identifier; }
 
+int16_t carbon_GetMBarHeight(void) CARBON_SYMBOL(GetMBarHeight);
+int16_t carbon_GetMBarHeight(void) { return 22; }
+
 void carbon_DrawMenuBar(void) CARBON_SYMBOL(DrawMenuBar);
 void carbon_DrawMenuBar(void) {}
 

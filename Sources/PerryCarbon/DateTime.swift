@@ -63,11 +63,11 @@ public func ReadLocation(_ location: UnsafeMutableRawPointer?) {
     location.storeBytes(of: current.packedGMTDelta, toByteOffset: 8, as: Int32.self)
 }
 
-/// OSStatus ConvertUTCToLocalTime(const UTCDateTime *, LocalDateTime *):
+/// OSStatus ConvertUTCToLocalDateTime(const UTCDateTime *, LocalDateTime *):
 /// each a 48-bit count of seconds since 1904 (a UInt16 and a UInt32, packed
 /// to two bytes) and a fraction.
-@c(_ConvertUTCToLocalTime)
-public func ConvertUTCToLocalTime(_ utc: UnsafeRawPointer?, _ local: UnsafeMutableRawPointer?) -> Int32 {
+@c(_ConvertUTCToLocalDateTime)
+public func ConvertUTCToLocalDateTime(_ utc: UnsafeRawPointer?, _ local: UnsafeMutableRawPointer?) -> Int32 {
     guard let utc, let local else { return MacError.parameter.status }
     let seconds = Int64(utc.loadUnaligned(as: UInt16.self)) << 32 | Int64(utc.loadUnaligned(fromByteOffset: 2, as: UInt32.self))
     let fraction = utc.loadUnaligned(fromByteOffset: 6, as: UInt16.self)
@@ -75,6 +75,14 @@ public func ConvertUTCToLocalTime(_ utc: UnsafeRawPointer?, _ local: UnsafeMutab
     local.storeBytes(of: UInt16(truncatingIfNeeded: localSeconds >> 32), as: UInt16.self)
     local.storeBytes(of: UInt32(truncatingIfNeeded: localSeconds), toByteOffset: 2, as: UInt32.self)
     local.storeBytes(of: fraction, toByteOffset: 6, as: UInt16.self)
+    return 0
+}
+
+/// Convert a 32-bit count of UTC seconds since 1904 to local time.
+@c(_ConvertUTCToLocalTime)
+public func ConvertUTCToLocalTime(_ utc: UInt32, _ local: UnsafeMutablePointer<UInt32>?) -> Int32 {
+    guard let local else { return MacError.parameter.status }
+    local.pointee = UInt32(truncatingIfNeeded: MacDate(utcSeconds: Int64(utc)).seconds)
     return 0
 }
 

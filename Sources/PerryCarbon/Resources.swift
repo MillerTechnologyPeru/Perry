@@ -82,6 +82,18 @@ private struct ResourceState {
     }
 
     let chain = ResourceChain(fileSystem: fileSystem)
+    private var openedApplicationResources = false
+
+    mutating func openApplicationResources() {
+        guard !openedApplicationResources else { return }
+        openedApplicationResources = true
+        guard let bundle = carbon_bundle_path(), let executable = carbon_executable_path() else { return }
+        let path = String(cString: executable)
+        guard let name = path.split(separator: "/").last else { return }
+        let resourceFile = String(cString: bundle) + "/Contents/Resources/" + name + ".rsrc"
+        _ = try? chain.open(resourceFile, fork: .data, permission: .read)
+    }
+
     var error: Int16 = 0
     var given: [UInt: Given] = [:]
     var handles: [Key: UInt] = [:]
@@ -138,6 +150,7 @@ private final class ResourceManager: @unchecked Sendable {
     func withLock<T, E: Error>(_ body: (inout ResourceState) throws(E) -> T) throws(E) -> T {
         pthread_mutex_lock(mutex)
         defer { pthread_mutex_unlock(mutex) }
+        state.openApplicationResources()
         return try body(&state)
     }
 }

@@ -506,6 +506,46 @@ void carbon_GetFontName(int16_t family, unsigned char *name) {
     memcpy(name + 1, text, length);
 }
 
+OSStatus carbon_FMGetFontFamilyName(int16_t family, unsigned char *name) CARBON_SYMBOL(FMGetFontFamilyName);
+OSStatus carbon_FMGetFontFamilyName(int16_t family, unsigned char *name) {
+    if (!name) return paramErr;
+    carbon_GetFontName(family, name);
+    return name[0] ? noErr : kFMInvalidFontFamilyErr;
+}
+
+OSStatus carbon_FMGetFontFamilyTextEncoding(int16_t family, uint32_t *encoding) CARBON_SYMBOL(FMGetFontFamilyTextEncoding);
+OSStatus carbon_FMGetFontFamilyTextEncoding(int16_t family, uint32_t *encoding) {
+    if (!encoding) return paramErr;
+    if (family != 0 && !carbon_FMGetATSFontFamilyRefFromFontFamily(family)) return kFMInvalidFontFamilyErr;
+    *encoding = 0; // kTextEncodingMacRoman
+    return noErr;
+}
+
+OSStatus carbon_ATSFontFamilyApplyFunction(OSStatus (*callback)(uint32_t, void *), void *context)
+    CARBON_SYMBOL(ATSFontFamilyApplyFunction);
+OSStatus carbon_ATSFontFamilyApplyFunction(OSStatus (*callback)(uint32_t, void *), void *context) {
+    if (!callback) return paramErr;
+    for (int index = 0; index < font_count; index++) {
+        bool first = true;
+        for (int previous = 0; previous < index; previous++) {
+            if (!strcmp(fonts[previous].family, fonts[index].family)) { first = false; break; }
+        }
+        if (first) {
+            OSStatus result = callback(FAMILY_REF_BASE + (uint32_t)index, context);
+            if (result) return result;
+        }
+    }
+    return noErr;
+}
+
+OSStatus carbon_ATSFontNotificationSubscribe(void *callback, uint32_t options, void *context, void **subscription)
+    CARBON_SYMBOL(ATSFontNotificationSubscribe);
+OSStatus carbon_ATSFontNotificationSubscribe(void *callback, uint32_t options, void *context, void **subscription) {
+    (void)callback; (void)options; (void)context;
+    if (subscription) *subscription = NULL;
+    return unimpErr;
+}
+
 // MARK: - Metrics
 
 /// A font table: its size alone with no buffer, else as much of it from

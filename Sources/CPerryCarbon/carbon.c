@@ -12,6 +12,7 @@
 #include <arpa/inet.h>
 #include <ctype.h>
 #include <dlfcn.h>
+#include <errno.h>
 #include <ifaddrs.h>
 #include <math.h>
 #include <net/if.h>
@@ -226,8 +227,14 @@ int16_t carbon_IntlScript(void) CARBON_SYMBOL(IntlScript);
 int16_t carbon_IntlScript(void) { return 0; }
 #endif  // PERRY_CARBON_SWIFT
 
-#ifndef PERRY_CARBON_SWIFT  // PerryCarbon's Swift exports these
 // MARK: - Dates and times
+
+#pragma pack(push, 2)
+typedef struct { uint16_t highSeconds; uint32_t lowSeconds; uint16_t fraction; } UTCDateTime;
+typedef struct { uint16_t highSeconds; uint32_t lowSeconds; uint16_t fraction; } LocalDateTime;
+#pragma pack(pop)
+
+#ifndef PERRY_CARBON_SWIFT  // PerryCarbon's Swift exports these
 
 // Seconds since the start of 1904, in local time, as the Mac's clock counts.
 static uint32_t mac_seconds(time_t unix_time) {
@@ -408,23 +415,28 @@ void carbon_LongSecondsToDate(const int64_t *seconds, LongDateRec *date) {
     date->pm = parts.tm_hour >= 12;
 }
 
-#pragma pack(push, 2)
-typedef struct { uint16_t highSeconds; uint32_t lowSeconds; uint16_t fraction; } UTCDateTime;
-typedef struct { uint16_t highSeconds; uint32_t lowSeconds; uint16_t fraction; } LocalDateTime;
-#pragma pack(pop)
-
-OSStatus carbon_ConvertUTCToLocalTime(const UTCDateTime *utc, LocalDateTime *local) CARBON_SYMBOL(ConvertUTCToLocalTime);
-OSStatus carbon_ConvertUTCToLocalTime(const UTCDateTime *utc, LocalDateTime *local) {
+OSStatus carbon_ConvertUTCToLocalDateTime(const UTCDateTime *utc, LocalDateTime *local) CARBON_SYMBOL(ConvertUTCToLocalDateTime);
+OSStatus carbon_ConvertUTCToLocalDateTime(const UTCDateTime *utc, LocalDateTime *local) {
     if (!utc || !local) return paramErr;
     int64_t seconds = ((int64_t)utc->highSeconds << 32) | utc->lowSeconds;
     time_t unix_time = (time_t)(seconds - 2082844800LL);
     struct tm parts;
-    localtime_r(&unix_time, &parts);
+    if (!localtime_r(&unix_time, &parts)) return paramErr;
     seconds += parts.tm_gmtoff;
     local->highSeconds = (uint16_t)(seconds >> 32);
     local->lowSeconds = (uint32_t)seconds;
     local->fraction = utc->fraction;
     return noErr;
+}
+
+OSStatus carbon_ConvertUTCToLocalTime(uint32_t utc, uint32_t *local) CARBON_SYMBOL(ConvertUTCToLocalTime);
+OSStatus carbon_ConvertUTCToLocalTime(uint32_t utc, uint32_t *local) {
+    if (!local) return paramErr;
+    UTCDateTime source = {0, utc, 0};
+    LocalDateTime destination;
+    OSStatus status = carbon_ConvertUTCToLocalDateTime(&source, &destination);
+    if (status == noErr) *local = destination.lowSeconds;
+    return status;
 }
 
 /// Ticks, sixtieths of a second, since the system started.
@@ -447,6 +459,33 @@ void carbon_Microseconds(UnsignedWide *microseconds) {
     microseconds->lo = (int32_t)(uint32_t)now;
 }
 #endif  // PERRY_CARBON_SWIFT
+
+OSStatus carbon_ConvertLocalTimeToUTC(uint32_t local, uint32_t *utc) CARBON_SYMBOL(ConvertLocalTimeToUTC);
+OSStatus carbon_ConvertLocalTimeToUTC(uint32_t local, uint32_t *utc) {
+    if (!utc) return paramErr;
+    const int64_t seconds = (int64_t)local - 2082844800LL;
+    time_t wall = (time_t)seconds;
+    struct tm parts;
+    if ((int64_t)wall != seconds || !gmtime_r(&wall, &parts)) return paramErr;
+    parts.tm_isdst = -1;
+    errno = 0;
+    time_t absolute = mktime(&parts);
+    if (absolute == (time_t)-1 && errno) return paramErr;
+    *utc = (uint32_t)((int64_t)absolute + 2082844800LL);
+    return noErr;
+}
+
+OSStatus carbon_GetUTCDateTime(UTCDateTime *utc, uint32_t options) CARBON_SYMBOL(GetUTCDateTime);
+OSStatus carbon_GetUTCDateTime(UTCDateTime *utc, uint32_t options) {
+    if (!utc || options) return paramErr;
+    struct timespec now;
+    if (clock_gettime(CLOCK_REALTIME, &now) != 0) return -36; // ioErr
+    uint64_t seconds = (uint64_t)((int64_t)now.tv_sec + 2082844800LL);
+    utc->highSeconds = (uint16_t)(seconds >> 32);
+    utc->lowSeconds = (uint32_t)seconds;
+    utc->fraction = (uint16_t)((uint64_t)now.tv_nsec * 65536 / 1000000000);
+    return noErr;
+}
 
 #ifndef PERRY_CARBON_SWIFT  // PerryCarbon's Swift exports these
 // Durations: positive milliseconds, negative microseconds. AbsoluteTime
@@ -636,6 +675,12 @@ int32_t carbon_Fix2Long(int32_t value) { return (value + 0x8000) >> 16; }
 UPP(EventHandler)
 UPP(EventLoopTimer)
 UPP(AEEventHandler)
+UPP(AEIdle)
+UPP(AEFilter)
+UPP(OSLAccessor)
+UPP(OSLDisposeToken)
+UPP(OSLCount)
+UPP(OSLCompare)
 UPP(SndCallBack)
 UPP(DMDisplayModeListIterator)
 UPP(EventComparator)
@@ -643,6 +688,125 @@ UPP(ControlAction)
 UPP(ModalFilter)
 UPP(NavEvent)
 UPP(MovieProgress)
+UPP(WindowPaint)
+UPP(TXNScrollInfo)
+UPP(GrowZone)
+UPP(MenuDef)
+UPP(ListDef)
+
+static void *grow_zone;
+void carbon_SetGrowZone(void *routine) CARBON_SYMBOL(SetGrowZone);
+void carbon_SetGrowZone(void *routine) { grow_zone = routine; }
+void *carbon_GetGrowZone(void) CARBON_SYMBOL(GetGrowZone);
+void *carbon_GetGrowZone(void) { return grow_zone; }
+
+int16_t carbon_GetApplicationScript(void) CARBON_SYMBOL(GetApplicationScript);
+int16_t carbon_GetApplicationScript(void) { return 0; } // smRoman
+
+uint32_t carbon_GetApplicationTextEncoding(void) CARBON_SYMBOL(GetApplicationTextEncoding);
+uint32_t carbon_GetApplicationTextEncoding(void) { return 0; } // kTextEncodingMacRoman
+
+
+#ifndef PERRY_CARBON_SWIFT
+Boolean carbon_FillParseTable(uint8_t *table, int16_t script) CARBON_SYMBOL(FillParseTable);
+Boolean carbon_FillParseTable(uint8_t *table, int16_t script) {
+    if (!table || script != 0) return 0;
+    memset(table, 0, 256);
+    return 1;
+}
+#endif
+
+int32_t carbon_FreeMem(void) CARBON_SYMBOL(FreeMem);
+int32_t carbon_FreeMem(void) {
+    long pages = sysconf(_SC_AVPHYS_PAGES);
+    long page_size = sysconf(_SC_PAGESIZE);
+    if (pages <= 0 || page_size <= 0) return 0;
+    if (pages > INT32_MAX / page_size) return INT32_MAX;
+    return (int32_t)(pages * page_size);
+}
+
+int16_t carbon_GetSysFont(void) CARBON_SYMBOL(GetSysFont);
+int16_t carbon_GetSysFont(void) { return 0; }
+
+int16_t carbon_FontScript(void) CARBON_SYMBOL(FontScript);
+int16_t carbon_FontScript(void) { return 0; }
+
+OSErr carbon_AEManagerInfo(uint32_t keyword, long *result) CARBON_SYMBOL(AEManagerInfo);
+OSErr carbon_AEManagerInfo(uint32_t keyword, long *result) {
+    if (!result) return paramErr;
+    if (keyword == 0x76657273) { *result = 0x01108000; return noErr; } // 'vers'
+    if (keyword == 0x72656372) { *result = 0; return noErr; } // 'recr'
+    return -1701; // errAEDescNotFound
+}
+
+#pragma pack(push, 2)
+typedef struct {
+    uint32_t font_id;
+    int32_t point_size;
+    uint32_t encoding;
+    uint8_t style;
+} CarbonTXNPreferredFont;
+#pragma pack(pop)
+
+static struct {
+    CarbonTXNPreferredFont *fonts;
+    unsigned long count;
+    uint32_t options;
+} textension;
+
+void carbon_TXNTerminateTextension(void) CARBON_SYMBOL(TXNTerminateTextension);
+void carbon_TXNTerminateTextension(void) {
+    free(textension.fonts);
+    textension.fonts = NULL;
+    textension.count = 0;
+    textension.options = 0;
+}
+
+OSStatus carbon_TXNInitTextension(const CarbonTXNPreferredFont *fonts, unsigned long count, uint32_t options)
+    CARBON_SYMBOL(TXNInitTextension);
+OSStatus carbon_TXNInitTextension(const CarbonTXNPreferredFont *fonts, unsigned long count, uint32_t options) {
+    if ((count && !fonts) || count > SIZE_MAX / sizeof(*fonts)) return paramErr;
+    CarbonTXNPreferredFont *copy = NULL;
+    if (count) {
+        copy = malloc(count * sizeof(*fonts));
+        if (!copy) return memFullErr;
+        memcpy(copy, fonts, count * sizeof(*fonts));
+    }
+    carbon_TXNTerminateTextension();
+    textension.fonts = copy;
+    textension.count = count;
+    textension.options = options;
+    return noErr;
+}
+
+typedef struct {
+    uint32_t type;
+    void *procedure;
+} CarbonListDefinition;
+
+static CarbonListDefinition list_definitions[UINT16_MAX + 1];
+
+OSStatus carbon_RegisterListDefinition(int16_t resource, const CarbonListDefinition *definition)
+    CARBON_SYMBOL(RegisterListDefinition);
+OSStatus carbon_RegisterListDefinition(int16_t resource, const CarbonListDefinition *definition) {
+    if (!definition || !definition->procedure) return paramErr;
+    list_definitions[(uint16_t)resource] = *definition;
+    return noErr;
+}
+
+// Master pointers are allocated individually by the host memory manager.
+OSStatus carbon_MoreMasterPointers(uint32_t count) CARBON_SYMBOL(MoreMasterPointers);
+OSStatus carbon_MoreMasterPointers(uint32_t count) { (void)count; return noErr; }
+
+void carbon_DebugAssert(OSType component, uint32_t options, const char *assertion,
+    const char *label, const char *error, const char *file, long line, void *value) CARBON_SYMBOL(DebugAssert);
+void carbon_DebugAssert(OSType component, uint32_t options, const char *assertion,
+    const char *label, const char *error, const char *file, long line, void *value) {
+    (void)component;
+    (void)options;
+    fprintf(stderr, "perry: Carbon assertion at %s:%ld: %s %s %s (%p)\n", file ? file : "?", line,
+            assertion ? assertion : "", label ? label : "", error ? error : "", value);
+}
 
 // MARK: - Cursor and menu bar
 

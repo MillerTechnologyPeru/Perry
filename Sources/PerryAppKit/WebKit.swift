@@ -212,6 +212,13 @@ final class WebContent {
         return true
     }
 
+    func loadData(_ data: NSObject?, mimeType: String?, encoding: String?, baseURL: UnsafeMutableRawPointer?) -> Bool {
+        guard let bytes = data?.as(NSData.self), let page = ensurePage() else { return false }
+        return page.loadBytes(UnsafeRawBufferPointer(start: bytes.bytes(), count: Int(bytes.length())),
+                              mimeType: mimeType ?? "text/html", encoding: encoding ?? "UTF-8",
+                              baseURI: Calls.absoluteString(baseURL) ?? "about:blank")
+    }
+
     // MARK: Input
 
     /// A mouse event's point in the page: the view's, from the top left,
@@ -867,11 +874,7 @@ open class WKWebView: NSView {
 
     @ObjCMethod("loadData:MIMEType:characterEncodingName:baseURL:")
     func loadData(_ data: NSObject?, mimeType: String?, encoding: String?, baseURL: NSObject?) -> WKNavigation {
-        let html = Send.object(ObjCRuntime.classObject("NSString"), "alloc").flatMap {
-            Calls.object($0, "initWithData:encoding:", data?.objcObject, int: 4, nil)
-        }
-        defer { ObjCRuntime.release(html) }
-        return content.loadHTML(Calls.string(html), baseURL: baseURL?.objcObject) ? begin() : failing()
+        content.loadData(data, mimeType: mimeType, encoding: encoding, baseURL: baseURL?.objcObject) ? begin() : failing()
     }
 
     @ObjCMethod("customUserAgent") func webCustomUserAgent() -> String? { content.customUserAgent }
@@ -1229,6 +1232,10 @@ open class WebFrame: NSObject {
     @ObjCMethod("childFrames") func childFrames() -> NSObject { NSMutableArray.of([NSObject]()) }
     @ObjCMethod("loadRequest:") func loadRequest(_ request: NSObject?) { view?.load(request?.objcObject) }
     @ObjCMethod("loadHTMLString:baseURL:") func loadHTMLString(_ html: String?, baseURL: NSObject?) { view?.loadHTML(html, baseURL: baseURL?.objcObject) }
+    @ObjCMethod("loadData:MIMEType:textEncodingName:baseURL:")
+    func loadData(_ data: NSObject?, mimeType: String?, encoding: String?, baseURL: NSObject?) {
+        view?.loadData(data, mimeType: mimeType, encoding: encoding, baseURL: baseURL?.objcObject)
+    }
     @ObjCMethod("reload") func reload() { view?.content.page?.reload() }
     @ObjCMethod("stopLoading") func stopLoading() { view?.content.page?.stopLoading() }
     @ObjCMethod("windowObject") func windowObject() -> WebScriptObject? { view?.scriptObject }
@@ -1524,6 +1531,12 @@ open class WebView: NSView {
         let base = Calls.absoluteString(baseURL) ?? "about:blank"
         let page = base.hasPrefix("file:") ? html : html.map(LocalStyleSheets.inlined)
         if !content.loadHTML(page, baseURL: baseURL) { WebView.failSoon(objcObject) }
+    }
+
+    func loadData(_ data: NSObject?, mimeType: String?, encoding: String?, baseURL: UnsafeMutableRawPointer?) {
+        if !content.loadData(data, mimeType: mimeType, encoding: encoding, baseURL: baseURL) {
+            WebView.failSoon(objcObject)
+        }
     }
 
     private static func failSoon(_ object: UnsafeMutableRawPointer) {
