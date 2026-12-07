@@ -26,6 +26,20 @@ public func p2cstrcpy(_ c: UnsafeMutableRawPointer?, _ pascal: UnsafeRawPointer?
     bytes.withUnsafeBytes { c.copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
 }
 
+/// void CopyPascalStringToC(ConstStr255Param src, char *dst): p2cstrcpy with
+/// the source first.
+@c(_CopyPascalStringToC)
+public func CopyPascalStringToC(_ pascal: UnsafeRawPointer?, _ c: UnsafeMutableRawPointer?) {
+    p2cstrcpy(c, pascal)
+}
+
+/// void CopyCStringToPascal(const char *src, Str255 dst): c2pstrcpy with the
+/// source first.
+@c(_CopyCStringToPascal)
+public func CopyCStringToPascal(_ c: UnsafePointer<CChar>?, _ pascal: UnsafeMutableRawPointer?) {
+    c2pstrcpy(pascal, c)
+}
+
 /// short IdenticalString(ConstStr255Param, ConstStr255Param, Handle table):
 /// 0 when the two are the same but for case, as a Roman script compares.
 @c(_IdenticalString)
