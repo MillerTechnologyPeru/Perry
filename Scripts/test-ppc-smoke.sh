@@ -1,6 +1,6 @@
 #!/bin/sh
-# Checks the ppc loader and C providers that Scripts/build-ppc-loader.sh and
-# build-ppc-carbon.sh build, under qemu-ppc as a G4 (-cpu 7400), as CI runs
+# Checks the ppc loader that Scripts/build-ppc-loader.sh builds, and the
+# providers in .build/ppc/bin, under qemu-ppc as a G4 (-cpu 7400), as CI runs
 # them. ppc Mac programs are built with Xcode 3.2.6 (build-ppc-fixtures.sh),
 # which CI cannot fetch, so no program runs here: perry starts, reads its
 # options, and refuses a file that is not a ppc Mach-O, and every library in
@@ -33,6 +33,8 @@ grep -q 'not a 32-bit Mach-O' "$work/out" || fail "perry refused an ELF file wit
 echo "perry refuses a file that is not Mach-O"
 
 for library in "$bin"/*.so; do
+    # CI builds no provider, as Carbon needs Swift: the glob then matches nothing.
+    [ -e "$library" ] || continue
     run "$sysroot/lib/ld.so.1" --list "$library" > "$work/out" 2>&1 || fail "$library: $(cat "$work/out")"
     if grep -q 'not found' "$work/out"; then fail "$library: $(grep 'not found' "$work/out")"; fi
     echo "$(basename "$library") resolves its libraries"

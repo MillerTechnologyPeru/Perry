@@ -362,14 +362,11 @@ let package = Package(
             ],
             plugins: ["PerryProviderPlugin"]
         ),
-        // Carbon's provider. CPerryCarbon is its C, which Scripts/build-i386-carbon.sh and
-        // build-ppc-carbon.sh also build alone; PerryCarbon is the Swift its parts move to.
+        // Carbon's provider: PerryCarbon's Swift over Graphite, and CPerryCarbon, the parts still in C.
         .systemLibrary(name: "CPerryFreeType", pkgConfig: "freetype2"),
-        // PERRY_CARBON_SWIFT leaves out of CPerryCarbon the parts PerryCarbon exports.
         .target(
             name: "CPerryCarbon",
             dependencies: ["CPerryFreeType", "PerryInterface"],
-            cSettings: [.define("PERRY_CARBON_SWIFT")],
             linkerSettings: [.linkedLibrary("m"), .linkedLibrary("pthread")]
         ),
         .target(
