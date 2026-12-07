@@ -162,7 +162,9 @@ public final class CompiledAssetCatalog {
 
     // MARK: Images
 
-    // MARK: Images
+    /// Whether the catalog has an asset by that name, whether or not Perry
+    /// decodes its renditions.
+    public func contains(named name: String) -> Bool { identifiers[name] != nil }
 
     /// The named image's pixels: the rendition for the appearance asked
     /// for, else the default one; for the screen's scale, else the next
