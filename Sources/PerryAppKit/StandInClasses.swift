@@ -16,7 +16,6 @@ enum StandInClasses {
         // AppKit.
         ("NSColorScaleSliderCell", "NSSliderCell"),
         ("NSStepper", "NSControl"), ("NSStepperCell", "NSActionCell"),
-        ("NSLevelIndicator", "NSControl"), ("NSLevelIndicatorCell", "NSActionCell"),
         ("NSTokenField", "NSTextField"), ("NSTokenFieldCell", "NSTextFieldCell"),
         ("NSForm", "NSMatrix"), ("NSCollectionViewItem", "NSViewController"),
         ("NSRuleEditor", "NSControl"), ("NSPredicateEditor", "NSRuleEditor"), ("NSPredicateEditorRowTemplate", "NSObject"),
