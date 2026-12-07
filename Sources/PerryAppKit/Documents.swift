@@ -5,8 +5,11 @@ import PerryObjCInterop
 
 @ObjCConstants
 enum DocumentConstants {
-    static let NSPrintJobDisposition = "NSPrintJobDisposition"
+    static let NSPrintJobDisposition = "NSJobDisposition"
     static let NSPrintSaveJob = "NSPrintSaveJob"
+    static let NSPrintCancelJob = "NSPrintCancelJob"
+    static let NSPrintPaperSize = "NSPaperSize"
+    static let NSPrintSavePath = "NSSavePath"
     static let NSPrintJobSavingURL = "NSJobSavingURL"
     static let WebActionNavigationTypeKey = "WebActionNavigationTypeKey"
 }
