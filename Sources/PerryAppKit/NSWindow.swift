@@ -674,6 +674,11 @@ open class NSWindow: NSResponder {
 
     @ObjCMethod("setShowsResizeIndicator:") func setShowsResizeIndicator(_ value: Bool) {}
     @ObjCMethod("setPreservesContentDuringLiveResize:") func setPreservesContentDuringLiveResize(_ value: Bool) {}
+    private var toolTipsWhenInactive = false
+    @ObjCMethod("allowsToolTipsWhenApplicationIsInactive")
+    func allowsToolTipsWhenApplicationIsInactive() -> Bool { toolTipsWhenInactive }
+    @ObjCMethod("setAllowsToolTipsWhenApplicationIsInactive:")
+    func setAllowsToolTipsWhenApplicationIsInactive(_ value: Bool) { toolTipsWhenInactive = value }
     @ObjCMethod("inLiveResize") func inLiveResize() -> Bool { false }
     @ObjCMethod("setAnimationBehavior:") func setAnimationBehavior(_ behavior: Int) {}
     @ObjCMethod("setSharingType:") func setSharingType(_ type: UInt) {}

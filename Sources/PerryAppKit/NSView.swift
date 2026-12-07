@@ -38,6 +38,7 @@ open class NSView: NSResponder {
     var needsDisplay = false
     /// Whether the view's own -drawRect: is running.
     private var drawingRect = false
+    private var liveResizing = false
     private var drawsOwnDescendants = false
     /// While the view sets its cells' values to draw them (a table's rows),
     /// when what a cell is given is what is being drawn, not a change.
@@ -378,7 +379,25 @@ open class NSView: NSResponder {
     }
     @ObjCMethod("nextKeyView") func viewNextKeyView() -> NSObject? { nextKeyView }
     @ObjCMethod("setNextKeyView:") func setNextKeyView(_ view: NSObject?) { nextKeyView = view }
-    @ObjCMethod("inLiveResize") func inLiveResize() -> Bool { false }
+    @ObjCMethod("inLiveResize") func inLiveResize() -> Bool { liveResizing }
+    @ObjCMethod("viewWillStartLiveResize") func viewWillStartLiveResize() {}
+    @ObjCMethod("viewDidEndLiveResize") func viewDidEndLiveResize() {}
+
+    /// Private: a program that resizes views itself says so to a view and
+    /// all below it, each hearing it before its subviews do.
+    @ObjCMethod("_startLiveResizeAsTopLevel")
+    func startLiveResizeAsTopLevel() {
+        Send.void(objcObject, "viewWillStartLiveResize")
+        liveResizing = true
+        for subview in subviews { subview.startLiveResizeAsTopLevel() }
+    }
+
+    @ObjCMethod("_endLiveResizeAsTopLevel")
+    func endLiveResizeAsTopLevel() {
+        liveResizing = false
+        Send.void(objcObject, "viewDidEndLiveResize")
+        for subview in subviews { subview.endLiveResizeAsTopLevel() }
+    }
     @ObjCMethod("mouseDownCanMoveWindow") func mouseDownCanMoveWindow() -> Bool { false }
     @ObjCMethod("acceptsFirstMouse:") func acceptsFirstMouse(_ event: NSObject?) -> Bool { false }
     @ObjCMethod("needsPanelToBecomeKey") func needsPanelToBecomeKey() -> Bool { false }

@@ -22,6 +22,9 @@ public final class NSAutoreleasePool: NSObject {
 
     @ObjCClassMethod("addObject:") static func add(_ cls: ObjCClass, _ object: ObjCObject?) { _ = ObjC.autorelease(object?.id) }
 
+    /// Private. macOS answers 0 whatever the pool holds.
+    @ObjCClassMethod("topAutoreleasePoolCount") static func topCount(_ cls: ObjCClass) -> UInt { 0 }
+
     @ObjCMethod("init")
     func initialize() -> Self {
         Storage.set(objcObject, PoolStorage(ObjC.poolPush()))

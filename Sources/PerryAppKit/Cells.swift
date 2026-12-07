@@ -955,6 +955,10 @@ open class NSButtonCell: NSActionCell {
     private var menuItem: NSMenuItem?
     var imageScaling: UInt = 0
     var transparent = false
+    /// Private: what AppKit takes a themed switch's pictures from. Perry
+    /// draws its own, so it is only held.
+    private var imageSource: NSObject?
+    @ObjCMethod("_setButtonImageSource:") func setButtonImageSource(_ source: NSObject?) { imageSource = source }
     var showsBorderOnlyWhileMouseInside = false
     var bezelColor: NSColor?
     var attributedTitle: NSObject?

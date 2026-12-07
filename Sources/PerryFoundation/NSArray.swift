@@ -486,6 +486,13 @@ public class NSArray: NSObject {
         for element in elements { _ = ObjC.send(element, selector.pointer.assumingMemoryBound(to: CChar.self), argument?.id) }
     }
 
+    /// Private: what each element answers, leaving out nil.
+    @ObjCMethod("arrayByApplyingSelector:")
+    func applying(_ selector: ObjCSelector) -> NSArray {
+        let sel = selector.pointer.assumingMemoryBound(to: CChar.self)
+        return Arrays.owned(elements.compactMap { ObjC.send($0, sel) })
+    }
+
     @ObjCMethod("sortedArrayUsingSelector:")
     func sorted(using selector: ObjCSelector) -> NSArray {
         let sel = selector.pointer.assumingMemoryBound(to: CChar.self)
