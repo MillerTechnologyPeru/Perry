@@ -787,20 +787,7 @@ void carbon_SetPixelsState(PixMapHandle pixmap, uint32_t state) { (void)pixmap; 
 
 // MARK: - Pixels
 
-// A pixel as 8-bit ARGB, and back.
-static uint32_t read_pixel(const PixMap *pixmap, int x, int y) {
-    const uint8_t *row = (const uint8_t *)pixmap->baseAddr + (long)(y - pixmap->bounds.top) * row_bytes(pixmap);
-    int column = x - pixmap->bounds.left;
-    if (pixmap->pixelSize == 16) {
-        const uint8_t *pixel = row + column * 2;
-        uint16_t value = (uint16_t)(pixel[0] << 8 | pixel[1]);
-        uint32_t r = (value >> 10) & 31, g = (value >> 5) & 31, b = value & 31;
-        return 0xff000000u | (r << 3 | r >> 2) << 16 | (g << 3 | g >> 2) << 8 | (b << 3 | b >> 2);
-    }
-    const uint8_t *pixel = row + column * 4;
-    return (uint32_t)pixel[0] << 24 | (uint32_t)pixel[1] << 16 | (uint32_t)pixel[2] << 8 | pixel[3];
-}
-
+// A pixel from 8-bit ARGB, for color icons.
 static void write_pixel(PixMap *pixmap, int x, int y, uint32_t argb) {
     uint8_t *row = (uint8_t *)pixmap->baseAddr + (long)(y - pixmap->bounds.top) * row_bytes(pixmap);
     int column = x - pixmap->bounds.left;
@@ -936,45 +923,6 @@ OSErr carbon_PlotCIconHandle(const Rect *rect, int16_t alignment, int16_t transf
     if (alignment || transform) return unimpErr;
     carbon_PlotCIcon(rect, handle);
     return noErr;
-}
-
-/// Fills a rectangle of the current port, within its clip and bounds.
-/// Copies a rectangle of one pixel map into another's, scaled to fit, as
-/// srcCopy does; other modes copy too.
-void carbon_CopyBits(const BitMap *source, const BitMap *destination, const Rect *from, const Rect *to, int16_t mode,
-                     RgnHandle mask) CARBON_SYMBOL(CopyBits);
-void carbon_CopyBits(const BitMap *source, const BitMap *destination, const Rect *from, const Rect *to, int16_t mode,
-                     RgnHandle mask) {
-    (void)mode;
-    if (!source || !destination || !from || !to) return;
-    const PixMap *in = (const PixMap *)source;
-    PixMap *out = (PixMap *)destination;
-    if (!in->baseAddr || !out->baseAddr) return;
-    int fromWidth = from->right - from->left, fromHeight = from->bottom - from->top;
-    int toWidth = to->right - to->left, toHeight = to->bottom - to->top;
-    if (fromWidth <= 0 || fromHeight <= 0 || toWidth <= 0 || toHeight <= 0) return;
-    Rect area;
-    if (!carbon_SectRect(to, &out->bounds, &area)) return;
-    // The mask region's rectangles, or the whole area without one.
-    int32_t count = 1;
-    Rect *pieces = mask ? carbon_region_rects(mask, &count) : NULL;
-    for (int32_t i = 0; i < count; i++) {
-        Rect piece = area;
-        if (mask && !carbon_SectRect(&area, &pieces[i], &piece)) continue;
-        for (int y = piece.top; y < piece.bottom; y++) {
-            int sy = from->top + (y - to->top) * fromHeight / toHeight;
-            if (sy < in->bounds.top || sy >= in->bounds.bottom) continue;
-            for (int x = piece.left; x < piece.right; x++) {
-                int sx = from->left + (x - to->left) * fromWidth / toWidth;
-                if (sx < in->bounds.left || sx >= in->bounds.right) continue;
-                write_pixel(out, x, y, read_pixel(in, sx, sy));
-            }
-        }
-    }
-    free(pieces);
-    // A window's port shows what was copied into it.
-    CGrafPtr port = carbon_current_port();
-    if (port->window && *port->pixmap == out) carbon_port_flush(port);
 }
 
 // MARK: - Coordinates
