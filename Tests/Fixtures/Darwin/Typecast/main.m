@@ -82,6 +82,20 @@ int main(int argc, char *argv[]) {
              UTTypeEqual(kUTTypePNG, CFSTR("public.png")), kUTTypeImage, kUTTypeMovie, kUTTypePlainText, kUTTypeData]);
         CFStringRef dyn = UTTypeCreatePreferredIdentifierForTag(kUTTagClassFilenameExtension, CFSTR("perryxyz"), kUTTypeData);
         say([NSString stringWithFormat:@"c dynamic: %d %d", UTTypeIsDynamic(dyn), UTTypeIsDeclared(kUTTypePNG)]);
+#if TARGET_OS_OSX
+        NSString *created = CFBridgingRelease(UTCreateStringForOSType('TEXT'));
+        NSString *accented = CFBridgingRelease(UTCreateStringForOSType(0x8EA5D0FF));
+        say([NSString stringWithFormat:@"ostype strings: %@ %@ %lu %lu", created, accented,
+             [CFBridgingRelease(UTCreateStringForOSType(0)) length], [CFBridgingRelease(UTCreateStringForOSType('A')) length]]);
+        NSArray *strings = @[@"TEXT", @"PDF", @"TEXTS", @"", @"caf\u00e9", @"ab\u4e00d", @"abcd\u4e00"];
+        for (NSString *string in strings)
+            say([NSString stringWithFormat:@"ostype of %lu: %08x", string.length, (unsigned)UTGetOSTypeFromString((__bridge CFStringRef)string)]);
+        TECObjectRef converter = NULL;
+        TECCreateConverter(&converter, kTextEncodingMacRoman, CreateTextEncoding(kTextEncodingUnicodeDefault, 0, kUnicodeUTF8Format));
+        say([NSString stringWithFormat:@"tec options: %d %d %d %d", (int)TECSetBasicOptions(converter, 0),
+             (int)TECSetBasicOptions(converter, 0x00030600), (int)TECSetBasicOptions(converter, 1), (int)TECSetBasicOptions(NULL, 0)]);
+        TECDisposeConverter(converter);
+#endif
 #pragma clang diagnostic pop
     }
     return 0;
