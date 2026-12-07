@@ -293,6 +293,8 @@ PASSTHROUGH _memchr, memchr
 PASSTHROUGH _strcasestr, strcasestr
 PASSTHROUGH _writev, writev
 PASSTHROUGH _readv, readv
+PASSTHROUGH _preadv, preadv
+PASSTHROUGH _pwritev, pwritev
 PASSTHROUGH _drand48, drand48
 PASSTHROUGH _srand48, srand48
 PASSTHROUGH _lrand48, lrand48
