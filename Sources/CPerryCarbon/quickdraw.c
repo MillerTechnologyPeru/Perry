@@ -1,4 +1,4 @@
-// QuickDraw: rectangles, regions (a rectangle each, here), color ports and
+// QuickDraw: rectangles, color ports and
 // offscreen graphics worlds over memory of their own, the colors and pen
 // they draw with, the main graphics device, and CopyBits between pixel
 // maps. Pixels are QuickDraw's on Intel too: 32-bit ones are ARGB and
@@ -100,74 +100,6 @@ int32_t carbon_PinRect(const Rect *rect, Point point) {
     if (v < rect->top) v = rect->top;
     if (v >= rect->bottom) v = rect->bottom - 1;
     return ((int32_t)(uint16_t)v << 16) | (uint16_t)h;
-}
-
-// MARK: - Regions
-
-RgnHandle carbon_region_new(const Rect *bounds) {
-    carbon_region **handle = malloc(sizeof *handle);
-    carbon_region *region = calloc(1, sizeof *region);
-    if (!handle || !region) {
-        free(handle);
-        free(region);
-        return NULL;
-    }
-    if (bounds) region->bounds = *bounds;
-    *handle = region;
-    return handle;
-}
-
-RgnHandle carbon_NewRgn(void) CARBON_SYMBOL(NewRgn);
-RgnHandle carbon_NewRgn(void) { return carbon_region_new(NULL); }
-
-void carbon_DisposeRgn(RgnHandle region) CARBON_SYMBOL(DisposeRgn);
-void carbon_DisposeRgn(RgnHandle region) {
-    if (!region) return;
-    free(*region);
-    free(region);
-}
-
-void carbon_RectRgn(RgnHandle region, const Rect *rect) CARBON_SYMBOL(RectRgn);
-void carbon_RectRgn(RgnHandle region, const Rect *rect) {
-    if (region && rect) (*region)->bounds = carbon_EmptyRect(rect) ? (Rect){0, 0, 0, 0} : *rect;
-}
-
-void carbon_SetRectRgn(RgnHandle region, int16_t left, int16_t top, int16_t right, int16_t bottom) CARBON_SYMBOL(SetRectRgn);
-void carbon_SetRectRgn(RgnHandle region, int16_t left, int16_t top, int16_t right, int16_t bottom) {
-    Rect rect = {top, left, bottom, right};
-    carbon_RectRgn(region, &rect);
-}
-
-void carbon_CopyRgn(RgnHandle source, RgnHandle destination) CARBON_SYMBOL(CopyRgn);
-void carbon_CopyRgn(RgnHandle source, RgnHandle destination) {
-    if (source && destination) **destination = **source;
-}
-
-Boolean carbon_EmptyRgn(RgnHandle region) CARBON_SYMBOL(EmptyRgn);
-Boolean carbon_EmptyRgn(RgnHandle region) { return !region || carbon_EmptyRect(&(*region)->bounds); }
-
-Rect *carbon_GetRegionBounds(RgnHandle region, Rect *bounds) CARBON_SYMBOL(GetRegionBounds);
-Rect *carbon_GetRegionBounds(RgnHandle region, Rect *bounds) {
-    *bounds = region ? (*region)->bounds : (Rect){0, 0, 0, 0};
-    return bounds;
-}
-
-void carbon_OffsetRgn(RgnHandle region, int16_t dh, int16_t dv) CARBON_SYMBOL(OffsetRgn);
-void carbon_OffsetRgn(RgnHandle region, int16_t dh, int16_t dv) {
-    if (region) carbon_OffsetRect(&(*region)->bounds, dh, dv);
-}
-
-void carbon_SectRgn(RgnHandle a, RgnHandle b, RgnHandle out) CARBON_SYMBOL(SectRgn);
-void carbon_SectRgn(RgnHandle a, RgnHandle b, RgnHandle out) {
-    if (a && b && out) carbon_SectRect(&(*a)->bounds, &(*b)->bounds, &(*out)->bounds);
-}
-
-void carbon_UnionRgn(RgnHandle a, RgnHandle b, RgnHandle out) CARBON_SYMBOL(UnionRgn);
-void carbon_UnionRgn(RgnHandle a, RgnHandle b, RgnHandle out) {
-    if (!a || !b || !out) return;
-    if (carbon_EmptyRgn(a)) **out = **b;
-    else if (carbon_EmptyRgn(b)) **out = **a;
-    else carbon_UnionRect(&(*a)->bounds, &(*b)->bounds, &(*out)->bounds);
 }
 
 // MARK: - Pixel maps
@@ -426,7 +358,7 @@ void carbon_port_resize(CGrafPtr port, int width, int height) {
     pixmap->rowBytes = (int16_t)(0x8000 | (stride & 0x3fff));
     pixmap->bounds = (Rect){0, 0, (int16_t)height, (int16_t)width};
     port->portRect = pixmap->bounds;
-    (*port->visible)->bounds = port->portRect;
+    carbon_region_set(port->visible, &port->portRect);
 }
 
 void carbon_port_free(CGrafPtr port) {
@@ -435,8 +367,9 @@ void carbon_port_free(CGrafPtr port) {
     carbon_DisposeCTable((*port->pixmap)->pmTable);
     free(*port->pixmap);
     free(port->pixmap);
-    carbon_DisposeRgn(port->clip);
-    carbon_DisposeRgn(port->visible);
+    carbon_region_dispose(port->clip);
+    carbon_region_dispose(port->visible);
+    carbon_region_recording_free(port->recording);
     port->magic = 0;
     free(port);
 }
@@ -504,19 +437,19 @@ const BitMap *carbon_GetPortBitMapForCopyBits(CGrafPtr port) {
 
 RgnHandle carbon_GetPortClipRegion(CGrafPtr port, RgnHandle region) CARBON_SYMBOL(GetPortClipRegion);
 RgnHandle carbon_GetPortClipRegion(CGrafPtr port, RgnHandle region) {
-    if ((port = port_from(port)) && region) **region = **port->clip;
+    if ((port = port_from(port)) && region) carbon_region_copy(port->clip, region);
     return region;
 }
 
 RgnHandle carbon_GetPortVisibleRegion(CGrafPtr port, RgnHandle region) CARBON_SYMBOL(GetPortVisibleRegion);
 RgnHandle carbon_GetPortVisibleRegion(CGrafPtr port, RgnHandle region) {
-    if ((port = port_from(port)) && region) **region = **port->visible;
+    if ((port = port_from(port)) && region) carbon_region_copy(port->visible, region);
     return region;
 }
 
 void carbon_SetPortVisibleRegion(CGrafPtr port, RgnHandle region) CARBON_SYMBOL(SetPortVisibleRegion);
 void carbon_SetPortVisibleRegion(CGrafPtr port, RgnHandle region) {
-    if ((port = port_from(port)) && region && *region) **port->visible = **region;
+    if ((port = port_from(port)) && region && *region) carbon_region_copy(region, port->visible);
 }
 
 RgnHandle carbon_GetGrayRgn(void) CARBON_SYMBOL(GetGrayRgn);
@@ -525,7 +458,7 @@ RgnHandle carbon_GetGrayRgn(void) {
     Rect screen = (*carbon_main_device())->gdRect;
     if (ui_menu_bar_visible()) screen.top += 22;
     if (!region) region = carbon_region_new(&screen);
-    else (*region)->bounds = screen;
+    else carbon_region_set(region, &screen);
     return region;
 }
 
@@ -550,7 +483,7 @@ void carbon_SetOrigin(int16_t horizontal, int16_t vertical) {
     int16_t dh = horizontal - port->portRect.left, dv = vertical - port->portRect.top;
     carbon_OffsetRect(&port->portRect, dh, dv);
     carbon_OffsetRect(&(*port->pixmap)->bounds, dh, dv);
-    carbon_OffsetRect(&(*port->visible)->bounds, dh, dv);
+    carbon_region_offset(port->visible, dh, dv);
 }
 
 OSStatus carbon_CreateCGContextForPort(CGrafPtr port, void **context) CARBON_SYMBOL(CreateCGContextForPort);
@@ -576,13 +509,13 @@ OSStatus carbon_CreateCGContextForPort(CGrafPtr port, void **context) {
 }
 
 void carbon_GetClip(RgnHandle region) CARBON_SYMBOL(GetClip);
-void carbon_GetClip(RgnHandle region) { if (region) **region = **carbon_current_port()->clip; }
+void carbon_GetClip(RgnHandle region) { if (region) carbon_region_copy(carbon_current_port()->clip, region); }
 
 void carbon_SetClip(RgnHandle region) CARBON_SYMBOL(SetClip);
-void carbon_SetClip(RgnHandle region) { if (region) **carbon_current_port()->clip = **region; }
+void carbon_SetClip(RgnHandle region) { if (region) carbon_region_copy(region, carbon_current_port()->clip); }
 
 void carbon_ClipRect(const Rect *rect) CARBON_SYMBOL(ClipRect);
-void carbon_ClipRect(const Rect *rect) { if (rect) carbon_RectRgn(carbon_current_port()->clip, rect); }
+void carbon_ClipRect(const Rect *rect) { if (rect) carbon_region_set(carbon_current_port()->clip, rect); }
 
 int16_t carbon_GetPortTextFont(CGrafPtr port) CARBON_SYMBOL(GetPortTextFont);
 int16_t carbon_GetPortTextFont(CGrafPtr port) { return (port = port_from(port)) ? port->textFont : 0; }
@@ -963,25 +896,31 @@ void carbon_PlotCIcon(const Rect *rect, ColorIconHandle handle) {
     CGrafPtr port = carbon_current_port();
     PixMap *target = *port->pixmap;
     Rect area;
-    if (!target->baseAddr || !carbon_SectRect(rect, &target->bounds, &area)
-        || !carbon_SectRect(&area, &(*port->clip)->bounds, &area)) return;
+    if (!target->baseAddr || !carbon_SectRect(rect, &target->bounds, &area)) return;
     CarbonColorIcon *icon = *handle;
     PixMap *source = &icon->pixels;
     ColorTable *colors = *source->pmTable;
     const uint8_t *mask = icon->mask.baseAddr, *pixels = source->baseAddr;
     int width = source->bounds.right - source->bounds.left, height = source->bounds.bottom - source->bounds.top;
     int depth = source->pixelSize, stride = source->rowBytes & 0x3fff;
-    for (int y = area.top; y < area.bottom; y++) {
-        int source_y = (int)((int64_t)(y - rect->top) * height / (rect->bottom - rect->top));
-        for (int x = area.left; x < area.right; x++) {
-            int source_x = (int)((int64_t)(x - rect->left) * width / (rect->right - rect->left));
-            if (!(mask[source_y * icon->mask.rowBytes + source_x / 8] & (0x80 >> (source_x % 8)))) continue;
-            int bit = source_x * depth;
-            unsigned index = (pixels[source_y * stride + bit / 8] >> (8 - depth - bit % 8)) & ((1 << depth) - 1);
-            if (index <= (unsigned)colors->ctSize)
-                write_pixel(target, x, y, argb(colors->ctTable[index].rgb));
+    int32_t count = 0;
+    Rect *pieces = carbon_region_rects(port->clip, &count);
+    for (int32_t i = 0; i < count; i++) {
+        Rect piece;
+        if (!carbon_SectRect(&area, &pieces[i], &piece)) continue;
+        for (int y = piece.top; y < piece.bottom; y++) {
+            int source_y = (int)((int64_t)(y - rect->top) * height / (rect->bottom - rect->top));
+            for (int x = piece.left; x < piece.right; x++) {
+                int source_x = (int)((int64_t)(x - rect->left) * width / (rect->right - rect->left));
+                if (!(mask[source_y * icon->mask.rowBytes + source_x / 8] & (0x80 >> (source_x % 8)))) continue;
+                int bit = source_x * depth;
+                unsigned index = (pixels[source_y * stride + bit / 8] >> (8 - depth - bit % 8)) & ((1 << depth) - 1);
+                if (index <= (unsigned)colors->ctSize)
+                    write_pixel(target, x, y, argb(colors->ctTable[index].rgb));
+            }
         }
     }
+    free(pieces);
 }
 
 OSErr carbon_PlotCIconHandle(const Rect *rect, int16_t alignment, int16_t transform, ColorIconHandle handle)
@@ -1010,16 +949,23 @@ void carbon_CopyBits(const BitMap *source, const BitMap *destination, const Rect
     if (fromWidth <= 0 || fromHeight <= 0 || toWidth <= 0 || toHeight <= 0) return;
     Rect area;
     if (!carbon_SectRect(to, &out->bounds, &area)) return;
-    if (mask && !carbon_SectRect(&area, &(*mask)->bounds, &area)) return;
-    for (int y = area.top; y < area.bottom; y++) {
-        int sy = from->top + (y - to->top) * fromHeight / toHeight;
-        if (sy < in->bounds.top || sy >= in->bounds.bottom) continue;
-        for (int x = area.left; x < area.right; x++) {
-            int sx = from->left + (x - to->left) * fromWidth / toWidth;
-            if (sx < in->bounds.left || sx >= in->bounds.right) continue;
-            write_pixel(out, x, y, read_pixel(in, sx, sy));
+    // The mask region's rectangles, or the whole area without one.
+    int32_t count = 1;
+    Rect *pieces = mask ? carbon_region_rects(mask, &count) : NULL;
+    for (int32_t i = 0; i < count; i++) {
+        Rect piece = area;
+        if (mask && !carbon_SectRect(&area, &pieces[i], &piece)) continue;
+        for (int y = piece.top; y < piece.bottom; y++) {
+            int sy = from->top + (y - to->top) * fromHeight / toHeight;
+            if (sy < in->bounds.top || sy >= in->bounds.bottom) continue;
+            for (int x = piece.left; x < piece.right; x++) {
+                int sx = from->left + (x - to->left) * fromWidth / toWidth;
+                if (sx < in->bounds.left || sx >= in->bounds.right) continue;
+                write_pixel(out, x, y, read_pixel(in, sx, sy));
+            }
         }
     }
+    free(pieces);
     // A window's port shows what was copied into it.
     CGrafPtr port = carbon_current_port();
     if (port->window && *port->pixmap == out) carbon_port_flush(port);
