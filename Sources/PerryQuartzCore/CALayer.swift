@@ -310,8 +310,10 @@ open class CALayer: NSObject {
         let model = LayerState()
         (model.bounds, model.position, model.anchorPoint, model.transform3D) = (state.bounds, state.position, state.anchorPoint, state.transform3D)
         model.frame = frame
-        if model.position != state.position { setPosition(model.position) }
-        if model.bounds != state.bounds { setBounds(model.bounds) }
+        // Subclasses and key-value observers see the geometry setters made
+        // by a frame change, just as when they are called directly.
+        if model.position != state.position { sendSetPosition(model.position) }
+        if model.bounds != state.bounds { sendSetBounds(model.bounds) }
     }
 
     @ObjCMethod("transform") func transform() -> CATransform3D { state.transform3D }
@@ -1401,6 +1403,8 @@ final class Owned {
 
 /// CALayer's messages, sent so subclasses' overrides and delegates run.
 extension NSObject {
+    @ObjCMethod("setPosition:") func sendSetPosition(_ position: CGPoint)
+    @ObjCMethod("setBounds:") func sendSetBounds(_ bounds: CGRect)
     @ObjCMethod("layoutSublayers") func sendLayoutSublayers()
     @ObjCMethod("layoutSublayersOfLayer:") func sendLayoutSublayers(of layer: CALayer)
     @ObjCMethod("display") func sendDisplay()
