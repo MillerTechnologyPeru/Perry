@@ -158,15 +158,15 @@ public class NSValue: NSObject {
     /// Rectangles, points and sizes in values (AppKit's NSValue additions),
     /// as C functions, since this library's methods don't take them.
     private static func addGeometryMethods(_ cls: ObjCClass) {
-        let rectType = "{CGRect={CGPoint=dd}{CGSize=dd}}", pointType = "{CGPoint=dd}", sizeType = "{CGSize=dd}"
+        let word = MemoryLayout<UnsafeRawPointer>.size
         let rect: @convention(c) (id?, SEL, CGRect) -> id? = { cls, _, value in
-            withUnsafeBytes(of: value) { ObjC.autorelease(Values.make(cls!, bytes: $0.baseAddress, type: "{CGRect={CGPoint=dd}{CGSize=dd}}")) }
+            withUnsafeBytes(of: value) { ObjC.autorelease(Values.make(cls!, bytes: $0.baseAddress, type: NSValue.rectType)) }
         }
         let point: @convention(c) (id?, SEL, CGPoint) -> id? = { cls, _, value in
-            withUnsafeBytes(of: value) { ObjC.autorelease(Values.make(cls!, bytes: $0.baseAddress, type: "{CGPoint=dd}")) }
+            withUnsafeBytes(of: value) { ObjC.autorelease(Values.make(cls!, bytes: $0.baseAddress, type: NSValue.pointType)) }
         }
         let size: @convention(c) (id?, SEL, CGSize) -> id? = { cls, _, value in
-            withUnsafeBytes(of: value) { ObjC.autorelease(Values.make(cls!, bytes: $0.baseAddress, type: "{CGSize=dd}")) }
+            withUnsafeBytes(of: value) { ObjC.autorelease(Values.make(cls!, bytes: $0.baseAddress, type: NSValue.sizeType)) }
         }
         let rectValue: @convention(c) (id?, SEL) -> CGRect = { value, _ in Values.load(value, CGRect(origin: CGPoint(x: 0, y: 0), size: CGSize(width: 0, height: 0))) }
         let pointValue: @convention(c) (id?, SEL) -> CGPoint = { value, _ in Values.load(value, CGPoint(x: 0, y: 0)) }
@@ -174,12 +174,12 @@ public class NSValue: NSObject {
         func add(_ name: String, _ types: String, _ implementation: UnsafeRawPointer, _ isClassMethod: Bool) {
             cls.addMethod(name, types: types, implementation: implementation, isClassMethod: isClassMethod)
         }
-        add("valueWithRect:", "@48@0:8\(rectType)16", unsafeBitCast(rect, to: UnsafeRawPointer.self), true)
-        add("valueWithPoint:", "@32@0:8\(pointType)16", unsafeBitCast(point, to: UnsafeRawPointer.self), true)
-        add("valueWithSize:", "@32@0:8\(sizeType)16", unsafeBitCast(size, to: UnsafeRawPointer.self), true)
-        add("rectValue", "\(rectType)16@0:8", unsafeBitCast(rectValue, to: UnsafeRawPointer.self), false)
-        add("pointValue", "\(pointType)16@0:8", unsafeBitCast(pointValue, to: UnsafeRawPointer.self), false)
-        add("sizeValue", "\(sizeType)16@0:8", unsafeBitCast(sizeValue, to: UnsafeRawPointer.self), false)
+        add("valueWithRect:", "@\(word * 2 + MemoryLayout<CGRect>.size)@0:\(word)\(rectType)\(word * 2)", unsafeBitCast(rect, to: UnsafeRawPointer.self), true)
+        add("valueWithPoint:", "@\(word * 2 + MemoryLayout<CGPoint>.size)@0:\(word)\(pointType)\(word * 2)", unsafeBitCast(point, to: UnsafeRawPointer.self), true)
+        add("valueWithSize:", "@\(word * 2 + MemoryLayout<CGSize>.size)@0:\(word)\(sizeType)\(word * 2)", unsafeBitCast(size, to: UnsafeRawPointer.self), true)
+        add("rectValue", "\(rectType)\(word * 2)@0:\(word)", unsafeBitCast(rectValue, to: UnsafeRawPointer.self), false)
+        add("pointValue", "\(pointType)\(word * 2)@0:\(word)", unsafeBitCast(pointValue, to: UnsafeRawPointer.self), false)
+        add("sizeValue", "\(sizeType)\(word * 2)@0:\(word)", unsafeBitCast(sizeValue, to: UnsafeRawPointer.self), false)
     }
 
     private var storage: ValueStorage? { Values.storage(objcObject) }
@@ -314,7 +314,10 @@ public class NSValue: NSObject {
     }
 
     /// The geometry's type encodings, as the values' methods make them.
-    private static let pointType = "{CGPoint=dd}", sizeType = "{CGSize=dd}", rectType = "{CGRect={CGPoint=dd}{CGSize=dd}}"
+    private static let pointType = MemoryLayout<CGPoint>.size == 8 ? "{_NSPoint=ff}" : "{CGPoint=dd}"
+    private static let sizeType = MemoryLayout<CGPoint>.size == 8 ? "{_NSSize=ff}" : "{CGSize=dd}"
+    private static let rectType = MemoryLayout<CGPoint>.size == 8
+        ? "{_NSRect={_NSPoint=ff}{_NSSize=ff}}" : "{CGRect={CGPoint=dd}{CGSize=dd}}"
 
     @ObjCMethod("dealloc")
     func dealloc() {
