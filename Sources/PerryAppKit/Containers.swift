@@ -49,22 +49,11 @@ open class NSBox: NSView {
         transparent = decoded.bool("NSTransparent")
         contentView = decoded.object("NSContentView")?.as(NSView.self)
         if let contentView, contentView.superview !== self { addSubview(contentView) }
-        // The content view's frame is from AppKit's box, which isn't
-        // flipped: below a title it is at the bottom, not the top.
-        if let contentView, contentView.superview === self {
-            contentView.frame.origin.y = frame.height - contentView.frame.maxY
-        }
     }
 
-    /// A view's keys and the ones initWithCoder: reads. The content view,
-    /// archived as the box's subview, has its frame as AppKit's box (not
-    /// flipped) would while it is.
+    /// A view's keys and the ones initWithCoder: reads.
     @ObjCMethod("encodeWithCoder:")
     override func encode(with coder: NSObject?) {
-        let content = contentView.flatMap { $0.superview === self ? $0 : nil }
-        func flipContent() { content.map { $0.frame.origin.y = frame.height - $0.frame.maxY } }
-        flipContent()
-        defer { flipContent() }
         super.encode(with: coder)
         guard let coder else { return }
         let encoder = Encoder(coder: coder)
@@ -86,7 +75,6 @@ open class NSBox: NSView {
     var title: String { titleCell?.cellString ?? "" }
     var showsTitle: Bool { titlePosition != 0 && !title.isEmpty && boxType == 0 }
 
-    @ObjCMethod("isFlipped") override func isFlipped() -> Bool { true }
     @ObjCMethod("title") func boxTitle() -> String { title }
     @ObjCMethod("setTitle:")
     func setTitle(_ value: String?) {
@@ -160,16 +148,22 @@ open class NSBox: NSView {
     @ObjCMethod("drawRect:")
     override func draw(_ rect: CGRect) {
         guard !transparent, let context = NSGraphicsContext.currentCG else { return }
+        // Draw the decorations from the top while exposing ordinary Cocoa
+        // coordinates to views that callers add to the box.
+        CG.saveGState(context)
+        defer { CG.restoreGState(context) }
+        if !isFlipped() {
+            CG.translateCTM(context, 0, bounds.minY + bounds.maxY)
+            CG.scaleCTM(context, 1, -1)
+        }
         if boxType == 2 {
             // A separator: a line across its longer side.
-            CG.saveGState(context)
             CG.setFill(context, NSColor.separatorColor())
             if bounds.width >= bounds.height {
                 CG.fillRect(context, CGRect(x: 0, y: (bounds.height / 2).rounded(.down), width: bounds.width, height: 1))
             } else {
                 CG.fillRect(context, CGRect(x: (bounds.width / 2).rounded(.down), y: 0, width: 1, height: bounds.height))
             }
-            CG.restoreGState(context)
             return
         }
         let font = titleCell?.font ?? NSFont.system(size: 11)
