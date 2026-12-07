@@ -67,12 +67,12 @@ private func store(_ first: UInt16, _ second: UInt16, _ third: UInt16, at record
     record.storeBytes(of: third, toByteOffset: 4, as: UInt16.self)
 }
 
-private func rgb(_ record: UnsafeRawPointer) -> RGBColor {
+private func rgb(_ record: UnsafeRawPointer) -> Graphite2D.RGBColor {
     let (red, green, blue) = parts(record)
-    return RGBColor(red: red, green: green, blue: blue)
+    return Graphite2D.RGBColor(red: red, green: green, blue: blue)
 }
 
-private func store(_ color: RGBColor, at record: UnsafeMutableRawPointer) {
+private func store(_ color: Graphite2D.RGBColor, at record: UnsafeMutableRawPointer) {
     store(color.red, color.green, color.blue, at: record)
 }
 
@@ -89,7 +89,7 @@ public func RGB2CMY(_ from: UnsafeRawPointer?, _ to: UnsafeMutableRawPointer?) {
 public func CMY2RGB(_ from: UnsafeRawPointer?, _ to: UnsafeMutableRawPointer?) {
     guard let from, let to else { return }
     let (cyan, magenta, yellow) = parts(from)
-    store(RGBColor(CMYColor(cyan: cyan, magenta: magenta, yellow: yellow)), at: to)
+    store(Graphite2D.RGBColor(CMYColor(cyan: cyan, magenta: magenta, yellow: yellow)), at: to)
 }
 
 /// void RGB2HSL(const RGBColor *rColor, HSLColor *hColor).
@@ -105,7 +105,7 @@ public func RGB2HSL(_ from: UnsafeRawPointer?, _ to: UnsafeMutableRawPointer?) {
 public func HSL2RGB(_ from: UnsafeRawPointer?, _ to: UnsafeMutableRawPointer?) {
     guard let from, let to else { return }
     let (hue, saturation, lightness) = parts(from)
-    store(RGBColor(HSLColor(hue: hue, saturation: saturation, lightness: lightness)), at: to)
+    store(Graphite2D.RGBColor(HSLColor(hue: hue, saturation: saturation, lightness: lightness)), at: to)
 }
 
 /// void RGB2HSV(const RGBColor *rColor, HSVColor *hColor).
@@ -121,5 +121,5 @@ public func RGB2HSV(_ from: UnsafeRawPointer?, _ to: UnsafeMutableRawPointer?) {
 public func HSV2RGB(_ from: UnsafeRawPointer?, _ to: UnsafeMutableRawPointer?) {
     guard let from, let to else { return }
     let (hue, saturation, value) = parts(from)
-    store(RGBColor(HSVColor(hue: hue, saturation: saturation, value: value)), at: to)
+    store(Graphite2D.RGBColor(HSVColor(hue: hue, saturation: saturation, value: value)), at: to)
 }
