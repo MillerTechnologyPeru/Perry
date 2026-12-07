@@ -2737,6 +2737,95 @@ char *darwin_index(const char *string, int c) { return strchr(string, c); }
 pid_t darwin_wait(int *status) DARWIN_SYMBOL(wait);
 pid_t darwin_wait(int *status) { return waitpid(-1, status, 0); }
 
+// MARK: - File modes (BSD's setmode and getmode)
+
+// What setmode returns, for the caller to free: chmod's mode string, and
+// the umask, whose bits a clause naming no one leaves alone.
+typedef struct {
+    mode_t mask;
+    char text[];
+} darwin_mode_set;
+
+// A mode string applied to `mode`: octal digits, or clauses such as
+// "u+rwX,g-w,o=". False when it is neither.
+static bool apply_mode(const char *text, mode_t mask, mode_t *mode) {
+    if (*text >= '0' && *text <= '7') {
+        char *end;
+        unsigned long octal = strtoul(text, &end, 8);
+        if (*end || octal > 07777) return false;
+        *mode = (*mode & ~07777u) | (mode_t)octal;
+        return true;
+    }
+    mode_t result = *mode;
+    do {
+        mode_t who = 0;
+        for (; *text && strchr("ugoa", *text); text++)
+            who |= *text == 'u' ? 04700 : *text == 'g' ? 02070 : *text == 'o' ? 00007 : 07777;
+        mode_t affected = who ? who : 07777;
+        if (!*text || !strchr("+-=", *text)) return false;
+        while (*text && strchr("+-=", *text)) {
+            char operation = *text++;
+            mode_t bits = 0;
+            mode_t added = 0;
+            bool copied = false;
+            if (*text && strchr("ugo", *text)) {
+                // Another class's permissions, copied.
+                int shift = *text == 'u' ? 6 : *text == 'g' ? 3 : 0;
+                bits = ((result >> shift) & 7) * 0111;
+                copied = true;
+                text++;
+            } else {
+                for (; *text && strchr("rwxXst", *text); text++) {
+                    if (*text == 'r') bits |= 0444;
+                    else if (*text == 'w') bits |= 0222;
+                    else if (*text == 'x') bits |= 0111;
+                    // Execute for a directory, or a file someone may run,
+                    // added whatever the operator, as BSD does.
+                    else if (*text == 'X') added = S_ISDIR(*mode) || (*mode & 0111) ? 0111 : 0;
+                    else if (*text == 's') bits |= 06000;
+                    else bits |= 01000;
+                }
+            }
+            bits &= affected;
+            if (!who) bits &= ~mask;
+            if (operation == '+') result |= bits;
+            else if (operation == '-') result &= ~bits;
+            // A copy of permissions leaves the set-ID and sticky bits,
+            // and when it names no one, the umask's bits.
+            else result = (result & ~(!copied ? affected : who ? affected & 0777 : 0777 & ~mask)) | bits;
+            result |= added & affected & (who ? 07777u : ~(unsigned)mask);
+        }
+    } while (*text == ',' && *++text);
+    if (*text) return false;
+    *mode = result;
+    return true;
+}
+
+void *darwin_setmode(const char *text) DARWIN_SYMBOL(setmode);
+void *darwin_setmode(const char *text) {
+    mode_t mode = 0;
+    if (!text || !apply_mode(text, 0, &mode)) {
+        errno = EINVAL;
+        return NULL;
+    }
+    size_t length = strlen(text) + 1;
+    darwin_mode_set *set = malloc(sizeof *set + length);
+    if (!set) return NULL;
+    set->mask = umask(0);
+    umask(set->mask);
+    memcpy(set->text, text, length);
+    return set;
+}
+
+// Darwin's mode_t is 16 bits.
+uint16_t darwin_getmode(const void *opaque, uint16_t old) DARWIN_SYMBOL(getmode);
+uint16_t darwin_getmode(const void *opaque, uint16_t old) {
+    const darwin_mode_set *set = opaque;
+    mode_t mode = old;
+    apply_mode(set->text, set->mask, &mode);
+    return (uint16_t)mode;
+}
+
 // libgcc's population count, which Darwin's libSystem carries.
 int darwin_popcountdi2(int64_t value) DARWIN_SYMBOL(__popcountdi2);
 int darwin_popcountdi2(int64_t value) { return __builtin_popcountll((uint64_t)value); }
