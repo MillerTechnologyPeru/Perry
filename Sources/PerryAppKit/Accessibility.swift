@@ -113,7 +113,19 @@ extension NSObject {
     @ObjCMethod("accessibilityIsIgnored") func accessibilityIsIgnored() -> Bool { true }
     @ObjCMethod("accessibilityAttributeNames") func accessibilityAttributeNames() -> NSObject { NSMutableArray.empty() }
     @ObjCMethod("accessibilityActionNames") func accessibilityActionNames() -> NSObject { NSMutableArray.empty() }
-    @ObjCMethod("accessibilityAttributeValue:") func accessibilityAttributeValue(_ name: NSObject?) -> NSObject? { nil }
+    @ObjCMethod("accessibilityAttributeValue:")
+    func accessibilityAttributeValue(_ name: NSObject?) -> NSObject? {
+        guard let name else { return nil }
+        let attribute = String(objCArgument: name.objcObject)
+        return stored("override." + attribute)
+    }
+
+    @ObjCMethod("accessibilitySetOverrideValue:forAttribute:")
+    func accessibilitySetOverrideValue(_ value: NSObject?, forAttribute name: NSObject?) {
+        guard let name else { return }
+        let attribute = String(objCArgument: name.objcObject)
+        store("override." + attribute, value)
+    }
     @ObjCMethod("accessibilityPerformAction:") func accessibilityPerformAction(_ name: NSObject?) {}
     @ObjCMethod("accessibilityHitTest:") func accessibilityHitTest(_ point: CGPoint) -> NSObject? { self }
     @ObjCMethod("accessibilityFocusedUIElement") func accessibilityFocusedUIElement() -> NSObject? { self }
