@@ -350,6 +350,18 @@ extension String {
     }
 }
 
+// MARK: UndoManager
+
+@available(macOS 13, iOS 16, tvOS 16, watchOS 9, *)
+extension UndoManager {
+    /// Names the undo group's action with a localized string resource,
+    /// resolved now: what `setActionName(_:)` with a resource calls (macOS
+    /// 26, iOS 26). Nil clears the name.
+    public func _setActionNameLocalizedStringResource(_ resource: LocalizedStringResource?) {
+        setActionName(resource?.resolved() ?? "")
+    }
+}
+
 // MARK: AttributedString
 
 @available(macOS 12, iOS 15, tvOS 15, watchOS 8, *)
