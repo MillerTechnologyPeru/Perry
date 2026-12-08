@@ -657,6 +657,26 @@ public func CTFontDescriptorCreateCopyWithAttributes(_ descriptor: UnsafeMutable
     return CTFontDescriptor.make(merged.objcObject).objCOwnedReturnValue()
 }
 
+/// A copy (+1) of the descriptor with the axis set in its variation
+/// (NSCTFontVariationAttribute). Perry draws a face at its default
+/// instance, so the value is kept but doesn't change the glyphs.
+@DarwinC("_CTFontDescriptorCreateCopyWithVariation")
+public func CTFontDescriptorCreateCopyWithVariation(_ descriptor: UnsafeMutableRawPointer?, _ identifier: UnsafeMutableRawPointer?,
+                                                    _ value: CGFloat) -> UnsafeMutableRawPointer? {
+    let source = CTFontDescriptor.descriptor(descriptor)?.attributes
+    let merged = NSMutableDictionary.empty(), variation = NSMutableDictionary.empty()
+    if let source { _ = Send.object(merged.objcObject, "addEntriesFromDictionary:", source.objcObject) }
+    if let existing = source?.object(forKey: "NSCTFontVariationAttribute")?.as(NSDictionary.self) {
+        _ = Send.object(variation.objcObject, "addEntriesFromDictionary:", existing.objcObject)
+    }
+    if let identifier {
+        Send.void(variation.objcObject, "setObject:forKey:", NSNumber.make(double: Double(value)).objcObject,
+                  NSObject(objCArgument: identifier).objcObject)
+    }
+    merged.set(variation, forKey: "NSCTFontVariationAttribute")
+    return CTFontDescriptor.make(merged.objcObject).objCOwnedReturnValue()
+}
+
 /// The attribute (+1), which is English's.
 @c(_CTFontDescriptorCopyLocalizedAttribute)
 public func CTFontDescriptorCopyLocalizedAttribute(_ descriptor: UnsafeMutableRawPointer?, _ attribute: UnsafeMutableRawPointer?,
