@@ -143,7 +143,7 @@ final class DisplayListCompositor {
             let (state, _) = Presentation.presented(root)
             var toScreen = state.toSuperlayer(within: nil)
             if let turn = Compositor.displayTurn(screen: state.bounds.size) { toScreen = toScreen.concatenating(turn) }
-            build(root, toScreen: toScreen, alpha: 1, into: &items)
+            build(root, toScreen: toScreen, alpha: 1, inheritedGeometryFlipped: true, into: &items)
         }
         for (key, entry) in images where !entry.used { images[key] = nil }
         for (key, entry) in surfaces where !entry.used { surfaces[key] = nil }
@@ -166,15 +166,17 @@ final class DisplayListCompositor {
 
     /// A layer, then its sublayers, then its border; `toScreen` takes the
     /// layer's coordinates to the screen's, in points.
-    private func build(_ layer: CALayer, toScreen: CGAffineTransform, alpha: CGFloat, into items: inout [DisplayList.Item]) {
+    private func build(_ layer: CALayer, toScreen: CGAffineTransform, alpha: CGFloat,
+                       inheritedGeometryFlipped: Bool, into items: inout [DisplayList.Item]) {
         let (state, shape) = Presentation.presented(layer)
+        let flipped = state.viewSublayerGeometryFlipped ?? inheritedGeometryFlipped
         layer.state.rendered = true
         guard !state.hidden, state.opacity > 0 else { return }
         let alpha = alpha * CGFloat(state.opacity)
         let frame = toScreen.apply(state.bounds)
         // A shadow is under all of the layer.
         if state.shadowOpacity > 0, let color = state.shadowColor, Self.isUniform(toScreen) {
-            addShadow(of: layer, state: state, color: color, toScreen: toScreen, alpha: alpha, into: &items)
+            addShadow(of: layer, state: state, color: color, toScreen: toScreen, alpha: alpha, flipped: flipped, into: &items)
         }
         // A backdrop shows what is behind it, blurred, before its own fill.
         if layer.state.filters != nil, let backdrop = layer.as(CABackdropLayer.self) {
@@ -188,9 +190,9 @@ final class DisplayListCompositor {
         // A masked layer, or another clipping to rounded corners, and its
         // sublayers are one image, drawn again when anything changes.
         if !roundedClip, state.mask != nil || (state.masksToBounds && state.cornerRadius > 0) {
-            addNestedBackdrops(in: layer, state: state, toScreen: toScreen, alpha: alpha, into: &items)
-            if let entry = flattened(layer, state: state, shape: shape, toScreen: toScreen) {
-                let extent = state.mask != nil ? CALayer.maskedExtent(of: state) : state.bounds
+            addNestedBackdrops(in: state, toScreen: toScreen, alpha: alpha, flipped: flipped, into: &items)
+            if let entry = flattened(layer, state: state, shape: shape, toScreen: toScreen, flipped: flipped) {
+                let extent = state.mask != nil ? CALayer.maskedExtent(of: state, flipped: flipped) : state.bounds
                 add(entry, of: layer, part: .content, extent: extent, toScreen: toScreen, alpha: alpha, into: &items)
             }
             return
@@ -225,7 +227,8 @@ final class DisplayListCompositor {
         var inner: [DisplayList.Item] = []
         for sublayer in CALayer.orderedSublayers(of: state) {
             let presented = Presentation.state(of: sublayer)
-            build(sublayer, toScreen: presented.toSuperlayer(within: state).concatenating(toScreen), alpha: alpha, into: &inner)
+            build(sublayer, toScreen: presented.displayTransform(within: state, parentFlipped: flipped).concatenating(toScreen),
+                  alpha: alpha, inheritedGeometryFlipped: flipped, into: &inner)
         }
         if state.masksToBounds, !inner.isEmpty {
             // To the layer's box on the screen, in the shape of its corners.
@@ -371,11 +374,11 @@ final class DisplayListCompositor {
     /// is left out of the silhouette, so the backdrop doesn't blur its own
     /// shadow into itself.
     private func addShadow(of layer: CALayer, state: LayerState, color: CGRef, toScreen: CGAffineTransform, alpha: CGFloat,
-                           into items: inout [DisplayList.Item]) {
+                           flipped: Bool, into items: inout [DisplayList.Item]) {
         guard let tint = resolved(color, alpha: alpha * CGFloat(state.shadowOpacity)), tint.opacity > 0 else { return }
         var boxes: [(rect: Foundation.CGRect, radius: Double)] = []
         var overBackdrop = false
-        func collect(_ layer: CALayer, _ state: LayerState, _ toScreen: CGAffineTransform, depth: Int) {
+        func collect(_ layer: CALayer, _ state: LayerState, _ toScreen: CGAffineTransform, flipped: Bool, depth: Int) {
             let isBackdrop = layer.state.filters != nil && layer.as(CABackdropLayer.self) != nil
             let isFilled = state.backgroundColor.flatMap { resolved($0, alpha: 1) }.map { $0.opacity > 0.02 } ?? false
             if isBackdrop || isFilled {
@@ -387,10 +390,12 @@ final class DisplayListCompositor {
             for sublayer in CALayer.orderedSublayers(of: state) {
                 let presented = Presentation.state(of: sublayer)
                 guard !presented.hidden, presented.opacity > 0 else { continue }
-                collect(sublayer, presented, presented.toSuperlayer(within: state).concatenating(toScreen), depth: depth + 1)
+                let placement = presented.displayTransform(within: state, parentFlipped: flipped)
+                collect(sublayer, presented, placement.concatenating(toScreen),
+                        flipped: presented.viewSublayerGeometryFlipped ?? flipped, depth: depth + 1)
             }
         }
-        collect(layer, state, toScreen, depth: 0)
+        collect(layer, state, toScreen, flipped: flipped, depth: 0)
         guard var extent = boxes.first?.rect else { return }
         for box in boxes.dropFirst() { extent = extent.union(box.rect) }
         guard extent.width >= 1, extent.height >= 1, extent.minX.isFinite, extent.minY.isFinite, extent.width.isFinite,
@@ -425,23 +430,23 @@ final class DisplayListCompositor {
 
     /// The backdrops of the layers under one that is drawn flattened, drawn
     /// before it, within its rounded corners, as it is one image.
-    private func addNestedBackdrops(in layer: CALayer, state: LayerState, toScreen: CGAffineTransform, alpha: CGFloat,
-                                    into items: inout [DisplayList.Item]) {
+    private func addNestedBackdrops(in state: LayerState, toScreen: CGAffineTransform, alpha: CGFloat,
+                                    flipped: Bool, into items: inout [DisplayList.Item]) {
         let rounding: (radius: CGFloat, corners: UInt)? = state.masksToBounds && state.cornerRadius > 0 && toScreen.isAxisAligned
             ? (state.cornerRadius, state.maskedCorners) : nil
-        func descend(_ state: LayerState, toScreen: CGAffineTransform, alpha: CGFloat) {
+        func descend(_ state: LayerState, toScreen: CGAffineTransform, alpha: CGFloat, flipped: Bool) {
             for sublayer in CALayer.orderedSublayers(of: state) {
                 let presented = Presentation.state(of: sublayer)
                 guard !presented.hidden, presented.opacity > 0 else { continue }
-                let placed = presented.toSuperlayer(within: state).concatenating(toScreen)
+                let placed = presented.displayTransform(within: state, parentFlipped: flipped).concatenating(toScreen)
                 let faded = alpha * CGFloat(presented.opacity)
                 if sublayer.state.filters != nil, let backdrop = sublayer.as(CABackdropLayer.self) {
                     addBackdrop(backdrop, of: sublayer, state: presented, toScreen: placed, alpha: faded, rounding: rounding, into: &items)
                 }
-                descend(presented, toScreen: placed, alpha: faded)
+                descend(presented, toScreen: placed, alpha: faded, flipped: presented.viewSublayerGeometryFlipped ?? flipped)
             }
         }
-        descend(state, toScreen: toScreen, alpha: alpha)
+        descend(state, toScreen: toScreen, alpha: alpha, flipped: flipped)
     }
 
     // MARK: GL and Metal frames
@@ -563,11 +568,11 @@ final class DisplayListCompositor {
 
     /// A layer and its sublayers as one image, within its mask or its
     /// rounded corners.
-    private func flattened(_ layer: CALayer, state: LayerState, shape: ShapeLayerState?, toScreen: CGAffineTransform) -> Entry? {
+    private func flattened(_ layer: CALayer, state: LayerState, shape: ShapeLayerState?, toScreen: CGAffineTransform, flipped: Bool) -> Entry? {
         let key = Key(layer: layer.objcObject, part: .content)
         // What shows is the layer's bounds, or where its mask lets content
         // through when that reaches beyond them.
-        let extent = state.mask != nil ? CALayer.maskedExtent(of: state) : state.bounds
+        let extent = state.mask != nil ? CALayer.maskedExtent(of: state, flipped: flipped) : state.bounds
         // Nothing has changed since it was drawn, and nothing in it moves
         // without changing: what was drawn still shows.
         if let entry = images[key], let flattened = entry.flattened, flattened.size == extent.size,
@@ -588,7 +593,7 @@ final class DisplayListCompositor {
         // A masked layer's image is made at this size: its pixels are the
         // image's. Drawing it again would shrink
         // it by the fraction of a pixel its extent has past a whole one.
-        if state.mask != nil, let masked = CALayer.maskedImage(of: layer, state: state, shape: shape, scale: renderScale),
+        if state.mask != nil, let masked = CALayer.maskedImage(of: layer, state: state, shape: shape, flipped: flipped, scale: renderScale),
            CG.imageGetWidth(masked.object) == width, CG.imageGetHeight(masked.object) == height,
            let image = CG.withPixels(of: masked.object, { pixels, bytesPerRow -> ImageSource? in
                bytesPerRow >= width * 4 ? makeImage(width: width, height: height, pixels: pixels, pitch: bytesPerRow) : nil
@@ -600,11 +605,11 @@ final class DisplayListCompositor {
         guard let context = CG.makeContext(size: extent.size, scale: renderScale, opaque: false) else { return nil }
         defer { CG.release(context) }
         if state.mask != nil {
-            guard let image = CALayer.maskedImage(of: layer, state: state, shape: shape, scale: renderScale) else { return nil }
+            guard let image = CALayer.maskedImage(of: layer, state: state, shape: shape, flipped: flipped, scale: renderScale) else { return nil }
             CG.drawFlipped(image.object, in: CGRect(origin: .zero, size: extent.size), context: context)
         } else {
             CG.translateCTM(context, -state.bounds.minX, -state.bounds.minY)
-            CALayer.drawTree(of: layer, state: state, shape: shape, in: context)
+            CALayer.drawTree(of: layer, state: state, shape: shape, flipped: flipped, in: context)
         }
         guard let data = CG.bitmapContextGetData(context),
               let image = makeImage(width: width, height: height, pixels: data, pitch: width * 4) else { return nil }
