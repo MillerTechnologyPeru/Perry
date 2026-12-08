@@ -29,7 +29,7 @@ import OpenAttributeGraphShims
 @MainActor
 public protocol NSViewRepresentable: View where Body == Never {
     /// The type of view to present.
-    associatedtype NSViewType: NSView
+    associatedtype NSViewType: PerryNSView
 
     /// Creates the view object and configures its initial state.
     func makeNSView(context: Context) -> NSViewType
@@ -249,9 +249,9 @@ public struct NSViewRepresentableContext<View> where View: NSViewRepresentable {
 /// The UIKit view SwiftUI lays out in place of an AppKit view, which puts
 /// the AppKit view in the NSHostingView showing it, in its own frame there.
 final class AppKitViewHost: UIView {
-    let nsView: NSView
+    let nsView: PerryNSView
 
-    init(nsView: NSView) {
+    init(nsView: PerryNSView) {
         self.nsView = nsView
         super.init(frame: .zero)
         backgroundColor = .clear
