@@ -58,6 +58,9 @@ final class LayerState {
     /// kCAContentsFormatRGBA8Uint; the contents are drawn as RGBA whatever
     /// the format asked for.
     var contentsFormat = "RGBA8"
+    /// A view can set the direction of its layer's sublayer coordinates.
+    /// Standalone sublayers inherit the surrounding coordinate system.
+    var viewSublayerGeometryFlipped: Bool?
     var bounds = CGRect.zero
     var position = CGPoint.zero
     var anchorPoint = CGPoint(x: 0.5, y: 0.5)
@@ -199,6 +202,18 @@ final class LayerState {
         return result
     }
 
+    /// Expresses the model transform in the compositor's top-left coordinates.
+    /// Reflecting both sides maps the geometry while keeping layers' contents upright.
+    func displayTransform(within parent: LayerState, parentFlipped: Bool) -> CGAffineTransform {
+        let transform = toSuperlayer(within: parent)
+        guard !parentFlipped else { return transform }
+        return boundsFlip.concatenating(transform).concatenating(parent.boundsFlip)
+    }
+
+    private var boundsFlip: CGAffineTransform {
+        CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: bounds.minY + bounds.maxY)
+    }
+
     /// From this layer's coordinates to its superlayer's.
     var toSuperlayer: CGAffineTransform { toSuperlayer(within: superlayer.map(CALayer.state(of:))) }
 
@@ -211,6 +226,7 @@ final class LayerState {
     /// A copy to present, with the colors and backing retained again.
     func copy() -> LayerState {
         let copy = LayerState()
+        copy.viewSublayerGeometryFlipped = viewSublayerGeometryFlipped
         (copy.bounds, copy.position, copy.anchorPoint, copy.zPosition) = (bounds, position, anchorPoint, zPosition)
         (copy.transform3D, copy.sublayerTransform, copy.hidden, copy.opacity) = (transform3D, sublayerTransform, hidden, opacity)
         (copy.masksToBounds, copy.cornerRadius, copy.maskedCorners, copy.borderWidth) = (masksToBounds, cornerRadius, maskedCorners, borderWidth)
@@ -324,6 +340,16 @@ open class CALayer: NSObject {
     @ObjCMethod("sublayerTransform") func sublayerTransform() -> CATransform3D { state.sublayerTransform }
     @ObjCMethod("setSublayerTransform:")
     func setSublayerTransform(_ transform: CATransform3D) { change("sublayerTransform") { state.sublayerTransform = transform } }
+
+    @ObjCMethod("_perrySetViewSublayerGeometryFlipped:")
+    func setViewSublayerGeometryFlipped(_ flipped: Bool) {
+        changed { state.viewSublayerGeometryFlipped = flipped }
+    }
+
+    @ObjCMethod("_perryClearViewSublayerGeometry")
+    func clearViewSublayerGeometry() {
+        changed { state.viewSublayerGeometryFlipped = nil }
+    }
 
     // MARK: Appearance
 
@@ -978,7 +1004,7 @@ open class CALayer: NSObject {
     @ObjCMethod("renderInContext:")
     func render(in context: UnsafeMutableRawPointer?) {
         guard let context else { return }
-        CALayer.render(self, in: context, root: true)
+        CALayer.render(self, in: context)
     }
 }
 
@@ -988,18 +1014,19 @@ extension CALayer {
     /// Draws `layer` as it presents: its background, its content, its
     /// sublayers by zPosition, then its border, at its opacity and clipped
     /// when it masks to its bounds.
-    static func render(_ layer: CALayer, in context: CGRef, root: Bool = false, parent: LayerState? = nil) {
+    static func render(_ layer: CALayer, in context: CGRef, parent: LayerState? = nil, parentFlipped: Bool = true) {
         let (state, shape) = Presentation.presented(layer)
         layer.state.rendered = true
         guard !state.hidden, state.opacity > 0 else { return }
-        let toSuperlayer = state.toSuperlayer(within: parent)
+        let toSuperlayer = parent.map { state.displayTransform(within: $0, parentFlipped: parentFlipped) } ?? .identity
+        let flipped = state.viewSublayerGeometryFlipped ?? parentFlipped
         // A layer scaled to nothing (or to a number that is not one) shows
         // nothing, and cairo cannot start a group under a matrix with no
         // inverse.
-        if !root, !(abs(toSuperlayer.a * toSuperlayer.d - toSuperlayer.b * toSuperlayer.c) > 1e-9) { return }
+        if !(abs(toSuperlayer.a * toSuperlayer.d - toSuperlayer.b * toSuperlayer.c) > 1e-9) { return }
         CG.saveGState(context)
         defer { CG.restoreGState(context) }
-        if !root { CG.concatCTM(context, toSuperlayer) }
+        if parent != nil { CG.concatCTM(context, toSuperlayer) }
         // A blend mode applies where the layer's whole drawing composites.
         let blend = blendMode(named: state.compositingFilter)
         let group = state.opacity < 1 || blend != 0
@@ -1007,7 +1034,7 @@ extension CALayer {
         if group {
             // A group is as large as the clip: one for a layer much larger
             // than what it draws takes the time of its whole size.
-            if state.mask == nil, blendLeavesOutsideAlone(blend), let drawn = drawnExtent(of: layer, depth: 0) { grouped = drawn }
+            if state.mask == nil, blendLeavesOutsideAlone(blend), let drawn = drawnExtent(of: layer, parentFlipped: parentFlipped, depth: 0) { grouped = drawn }
             if state.mask == nil, blendLeavesOutsideAlone(blend), grouped == nil { return }
             CG.saveGState(context)
             if let grouped { CG.clipToRect(context, grouped) }
@@ -1016,10 +1043,10 @@ extension CALayer {
             CG.beginTransparencyLayer(context, nil)
             if blend != 0 { CG.setBlendMode(context, 0) }
         }
-        if let masked = maskedImage(of: layer, state: state, shape: shape) {
-            CG.drawFlipped(masked.object, in: maskedExtent(of: state), context: context)
+        if let masked = maskedImage(of: layer, state: state, shape: shape, flipped: flipped) {
+            CG.drawFlipped(masked.object, in: maskedExtent(of: state, flipped: flipped), context: context)
         } else {
-            drawTree(of: layer, state: state, shape: shape, in: context)
+            drawTree(of: layer, state: state, shape: shape, flipped: flipped, in: context)
         }
         if group {
             CG.endTransparencyLayer(context)
@@ -1038,7 +1065,7 @@ extension CALayer {
     /// its own coordinates; nil when nowhere. A shape is its path's box (and
     /// stroke), not its layer's bounds, which an animation made at 3840x2160
     /// gives a shape the size of a letter.
-    static func drawnExtent(of layer: CALayer, depth: Int) -> CGRect? {
+    static func drawnExtent(of layer: CALayer, parentFlipped: Bool, depth: Int) -> CGRect? {
         let (state, shape) = Presentation.presented(layer)
         guard !state.hidden, state.opacity > 0, depth < 24 else { return nil }
         var extent: CGRect?
@@ -1061,9 +1088,10 @@ extension CALayer {
             let pad = shape.strokeColor == nil ? 1 : shape.lineWidth * max(shape.miterLimit, 1) / 2 + 1
             add(CGRect(x: box.minX - pad, y: box.minY - pad, width: box.width + 2 * pad, height: box.height + 2 * pad))
         }
+        let flipped = state.viewSublayerGeometryFlipped ?? parentFlipped
         for sublayer in state.sublayers {
-            guard let inside = drawnExtent(of: sublayer, depth: depth + 1) else { continue }
-            add(Presentation.presented(sublayer).state.toSuperlayer(within: state).apply(inside))
+            guard let inside = drawnExtent(of: sublayer, parentFlipped: flipped, depth: depth + 1) else { continue }
+            add(Presentation.state(of: sublayer).displayTransform(within: state, parentFlipped: flipped).apply(inside))
         }
         if state.masksToBounds, let current = extent {
             let minX = max(current.minX, bounds.minX), minY = max(current.minY, bounds.minY)
@@ -1098,12 +1126,12 @@ extension CALayer {
     }
 
     /// The layer's own drawing and its sublayers', in its coordinates.
-    static func drawTree(of layer: CALayer, state: LayerState, shape: ShapeLayerState?, in context: CGRef) {
+    static func drawTree(of layer: CALayer, state: LayerState, shape: ShapeLayerState?, flipped: Bool = true, in context: CGRef) {
         drawBackground(of: state, in: context)
         CG.saveGState(context)
         if state.masksToBounds { clip(to: state, in: context) }
         drawContent(of: layer, state: state, shape: shape, in: context)
-        for sublayer in orderedSublayers(of: state) { render(sublayer, in: context, parent: state) }
+        for sublayer in orderedSublayers(of: state) { render(sublayer, in: context, parent: state, parentFlipped: flipped) }
         CG.restoreGState(context)
         drawBorder(of: state, in: context)
     }
@@ -1121,13 +1149,14 @@ extension CALayer {
     /// containers with bounds of a line of text around content laid out
     /// far below, by a mask layer of no size that has the shapes for
     /// sublayers.
-    static func maskedExtent(of state: LayerState) -> CGRect {
+    static func maskedExtent(of state: LayerState, flipped: Bool = true) -> CGRect {
         // Where the mask draws as it presents: an animation's matte has its
         // place and size from its animations alone, and its layers' own
         // values put it elsewhere.
         guard let mask = state.mask, !state.masksToBounds,
-              let inMask = drawnExtent(of: mask, depth: 0) ?? contentExtent(of: mask, depth: 0) else { return state.bounds }
-        let frame = Presentation.presented(mask).state.toSuperlayer(within: state).apply(inMask)
+              let inMask = drawnExtent(of: mask, parentFlipped: flipped, depth: 0)
+                  ?? contentExtent(of: mask, parentFlipped: flipped, depth: 0) else { return state.bounds }
+        let frame = Presentation.state(of: mask).displayTransform(within: state, parentFlipped: flipped).apply(inMask)
         let area = frame.width * frame.height
         guard frame.minX.isFinite, frame.minY.isFinite, frame.maxX.isFinite, frame.maxY.isFinite, frame.width > 0, frame.height > 0,
               area <= max(state.bounds.width * state.bounds.height * 4, 4_000_000) else { return state.bounds }
@@ -1135,13 +1164,14 @@ extension CALayer {
     }
 
     /// Where the layer and its sublayers have anything, in its coordinates.
-    private static func contentExtent(of layer: CALayer, depth: Int) -> CGRect? {
+    private static func contentExtent(of layer: CALayer, parentFlipped: Bool, depth: Int) -> CGRect? {
         let state = layer.state
         guard !state.hidden, state.opacity > 0, depth < 24 else { return nil }
         var extent: CGRect? = state.bounds.width > 0 && state.bounds.height > 0 ? state.bounds : nil
+        let flipped = state.viewSublayerGeometryFlipped ?? parentFlipped
         for sublayer in state.sublayers {
-            guard let inside = contentExtent(of: sublayer, depth: depth + 1) else { continue }
-            let rect = sublayer.state.toSuperlayer(within: state).apply(inside)
+            guard let inside = contentExtent(of: sublayer, parentFlipped: flipped, depth: depth + 1) else { continue }
+            let rect = sublayer.state.displayTransform(within: state, parentFlipped: flipped).apply(inside)
             guard rect.minX.isFinite, rect.minY.isFinite, rect.maxX.isFinite, rect.maxY.isFinite else { continue }
             if let current = extent {
                 let minX = min(current.minX, rect.minX), minY = min(current.minY, rect.minY)
@@ -1158,21 +1188,21 @@ extension CALayer {
         return extent
     }
 
-    static func maskedImage(of layer: CALayer, state: LayerState, shape: ShapeLayerState?, scale requested: CGFloat? = nil) -> Owned? {
+    static func maskedImage(of layer: CALayer, state: LayerState, shape: ShapeLayerState?, flipped: Bool = true, scale requested: CGFloat? = nil) -> Owned? {
         guard let mask = state.mask, state.bounds.width > 0, state.bounds.height > 0 else { return nil }
-        let extent = maskedExtent(of: state)
+        let extent = maskedExtent(of: state, flipped: flipped)
         let scale = requested ?? max(state.contentsScale, mask.state.contentsScale, 1)
         guard let content = CG.makeContext(size: extent.size, scale: scale, opaque: false) else { return nil }
         defer { CG.release(content) }
         CG.translateCTM(content, -extent.minX, -extent.minY)
-        drawTree(of: layer, state: state, shape: shape, in: content)
+        drawTree(of: layer, state: state, shape: shape, flipped: flipped, in: content)
         // kCGBlendModeDestinationIn: the content stays where the mask, drawn
         // as a group, is.
         CG.saveGState(content)
         CG.setBlendMode(content, 22)
         CG.beginTransparencyLayer(content, nil)
         CG.setBlendMode(content, 0)
-        render(mask, in: content, parent: state)
+        render(mask, in: content, parent: state, parentFlipped: flipped)
         CG.endTransparencyLayer(content)
         CG.restoreGState(content)
         return CG.bitmapContextCreateImage(content).map(Owned.init)

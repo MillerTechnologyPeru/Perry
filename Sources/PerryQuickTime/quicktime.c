@@ -957,19 +957,19 @@ OSStatus qt_GraphicsImportSetMatrix(GraphicsInstance *importer, const MatrixReco
     return noErr;
 }
 
-OSStatus qt_GraphicsImportGetBoundsRect(GraphicsInstance *importer, Rect *bounds)
-    QT_SYMBOL(GraphicsImportGetBoundsRect);
-OSStatus qt_GraphicsImportGetBoundsRect(GraphicsInstance *importer, Rect *bounds) {
-    if (!importer || !bounds) return paramErr;
+typedef struct { double left, top, right, bottom; } ImageExtent;
+
+static OSStatus graphics_import_extent(GraphicsInstance *importer, ImageExtent *extent) {
     if (importer->has_destination) {
-        *bounds = importer->destination;
+        Rect destination = importer->destination;
+        *extent = (ImageExtent){destination.left, destination.top, destination.right, destination.bottom};
         return noErr;
     }
     Rect natural;
     OSStatus result = qt_GraphicsImportGetNaturalBounds(importer, &natural);
     if (result != noErr) return result;
     if (!importer->has_matrix) {
-        *bounds = natural;
+        *extent = (ImageExtent){natural.left, natural.top, natural.right, natural.bottom};
         return noErr;
     }
 
@@ -977,10 +977,20 @@ OSStatus qt_GraphicsImportGetBoundsRect(GraphicsInstance *importer, Rect *bounds
     double tx = m[2][0] / 65536.0, ty = m[2][1] / 65536.0;
     double ax = m[0][0] / 65536.0 * natural.right, bx = m[1][0] / 65536.0 * natural.bottom;
     double ay = m[0][1] / 65536.0 * natural.right, by = m[1][1] / 65536.0 * natural.bottom;
-    double left = floor(tx + fmin(0, ax) + fmin(0, bx));
-    double right = ceil(tx + fmax(0, ax) + fmax(0, bx));
-    double top = floor(ty + fmin(0, ay) + fmin(0, by));
-    double bottom = ceil(ty + fmax(0, ay) + fmax(0, by));
+    *extent = (ImageExtent){tx + fmin(0, ax) + fmin(0, bx), ty + fmin(0, ay) + fmin(0, by),
+                            tx + fmax(0, ax) + fmax(0, bx), ty + fmax(0, ay) + fmax(0, by)};
+    return noErr;
+}
+
+OSStatus qt_GraphicsImportGetBoundsRect(GraphicsInstance *importer, Rect *bounds)
+    QT_SYMBOL(GraphicsImportGetBoundsRect);
+OSStatus qt_GraphicsImportGetBoundsRect(GraphicsInstance *importer, Rect *bounds) {
+    if (!importer || !bounds) return paramErr;
+    ImageExtent extent;
+    OSStatus result = graphics_import_extent(importer, &extent);
+    if (result != noErr) return result;
+    double left = floor(extent.left), top = floor(extent.top);
+    double right = ceil(extent.right), bottom = ceil(extent.bottom);
     if (left < INT16_MIN || top < INT16_MIN || right > INT16_MAX || bottom > INT16_MAX) return paramErr;
     *bounds = (Rect){top, left, bottom, right};
     return noErr;
@@ -1209,10 +1219,8 @@ static PixMap *world_pixels(void *port) {
     return handle ? *handle : NULL;
 }
 
-static void *world_bitmap(PixMap *map) {
-    if (!map || !map->baseAddr || map->pixelSize != 32) return NULL;
-    int width = map->bounds.right - map->bounds.left, height = map->bounds.bottom - map->bounds.top;
-    if (width <= 0 || height <= 0) return NULL;
+// QuickDraw's 32-bit layout is xRGB, with rows from the top.
+static void *rgb_bitmap(void *data, size_t width, size_t height, size_t stride) {
     void *(*color_space)(void) = (void *(*)(void))graphics("_CGColorSpaceCreateDeviceRGB");
     void *(*context)(void *, size_t, size_t, size_t, size_t, void *, uint32_t) =
         (void *(*)(void *, size_t, size_t, size_t, size_t, void *, uint32_t))graphics("_CGBitmapContextCreate");
@@ -1220,11 +1228,42 @@ static void *world_bitmap(PixMap *map) {
     if (!color_space || !context || !release_space) return NULL;
     void *space = color_space();
     if (!space) return NULL;
-    // QuickDraw's 32-bit layout is xRGB, with rows from the top.
-    void *bitmap = context(map->baseAddr, (size_t)width, (size_t)height, 8, (uint16_t)map->rowBytes & 0x3fff,
-                           space, 6 | 0x4000);
+    void *bitmap = context(data, width, height, 8, stride, space, 6 | 0x4000);
     release_space(space);
     return bitmap;
+}
+
+static void *world_bitmap(PixMap *map) {
+    if (!map || !map->baseAddr || map->pixelSize != 32) return NULL;
+    int width = map->bounds.right - map->bounds.left, height = map->bounds.bottom - map->bounds.top;
+    if (width <= 0 || height <= 0) return NULL;
+    return rgb_bitmap(map->baseAddr, (size_t)width, (size_t)height, (uint16_t)map->rowBytes & 0x3fff);
+}
+
+static OSStatus draw_import_image(GraphicsInstance *importer, void *bitmap, double left, double bottom) {
+    void (*draw)(void *, QtCGRect, void *) = (void (*)(void *, QtCGRect, void *))graphics("_CGContextDrawImage");
+    if (!draw) return noCodecErr;
+    Rect target;
+    if (importer->has_destination) target = importer->destination;
+    else if (qt_GraphicsImportGetNaturalBounds(importer, &target) != noErr) return paramErr;
+    if (target.right <= target.left || target.bottom <= target.top) return paramErr;
+    QtCGRect rect = {target.left - left, bottom - target.bottom,
+                     target.right - target.left, target.bottom - target.top};
+    if (importer->has_matrix) {
+        void (*concat)(void *, QtCGAffineTransform) =
+            (void (*)(void *, QtCGAffineTransform))graphics("_CGContextConcatCTM");
+        if (!concat) return unimpErr;
+        const int32_t (*m)[3] = importer->matrix.m;
+        double a = m[0][0] / 65536.0, b = m[0][1] / 65536.0;
+        double c = m[1][0] / 65536.0, d = m[1][1] / 65536.0;
+        double tx = m[2][0] / 65536.0, ty = m[2][1] / 65536.0;
+        // QuickDraw coordinates increase downward, in both the source and destination.
+        concat(bitmap, (QtCGAffineTransform){a, -b, -c, d,
+                    tx + c * rect.height - left, bottom - ty - d * rect.height});
+        rect.x = rect.y = 0;
+    }
+    draw(bitmap, rect, importer->image);
+    return noErr;
 }
 
 OSStatus qt_GraphicsImportDraw(GraphicsInstance *importer) QT_SYMBOL(GraphicsImportDraw);
@@ -1237,36 +1276,13 @@ OSStatus qt_GraphicsImportDraw(GraphicsInstance *importer) {
     }
     PixMap *map = world_pixels(port);
     if (!map) return paramErr;
-    void (*draw)(void *, QtCGRect, void *) = (void (*)(void *, QtCGRect, void *))graphics("_CGContextDrawImage");
     void (*release_context)(void *) = (void (*)(void *))graphics("_CGContextRelease");
-    if (!draw || !release_context) return noCodecErr;
-    Rect bounds = map->bounds, target;
-    if (importer->has_destination) target = importer->destination;
-    else if (qt_GraphicsImportGetNaturalBounds(importer, &target) != noErr) return paramErr;
-    if (target.right <= target.left || target.bottom <= target.top) return paramErr;
+    if (!release_context) return noCodecErr;
     void *bitmap = world_bitmap(map);
     if (!bitmap) return paramErr;
-    QtCGRect rect = {target.left - bounds.left, bounds.bottom - target.bottom,
-                     target.right - target.left, target.bottom - target.top};
-    if (importer->has_matrix) {
-        void (*concat)(void *, QtCGAffineTransform) =
-            (void (*)(void *, QtCGAffineTransform))graphics("_CGContextConcatCTM");
-        if (!concat) {
-            release_context(bitmap);
-            return unimpErr;
-        }
-        const int32_t (*m)[3] = importer->matrix.m;
-        double a = m[0][0] / 65536.0, b = m[0][1] / 65536.0;
-        double c = m[1][0] / 65536.0, d = m[1][1] / 65536.0;
-        double tx = m[2][0] / 65536.0, ty = m[2][1] / 65536.0;
-        // QuickDraw coordinates increase downward, in both the source and destination.
-        concat(bitmap, (QtCGAffineTransform){a, -b, -c, d,
-                    tx + c * rect.height - bounds.left, bounds.bottom - ty - d * rect.height});
-        rect.x = rect.y = 0;
-    }
-    draw(bitmap, rect, importer->image);
+    OSStatus result = draw_import_image(importer, bitmap, map->bounds.left, map->bounds.bottom);
     release_context(bitmap);
-    return noErr;
+    return result;
 }
 
 // MARK: - Uncompressed image sequences
@@ -1471,9 +1487,30 @@ OSStatus qt_GraphicsExportSetInputGraphicsImporter(GraphicsInstance *exporter, G
     QT_SYMBOL(GraphicsExportSetInputGraphicsImporter);
 OSStatus qt_GraphicsExportSetInputGraphicsImporter(GraphicsInstance *exporter, GraphicsInstance *importer) {
     if (!exporter || !importer || !importer->image) return paramErr;
-    void *(*retain)(void *) = (void *(*)(void *))graphics("_CGImageRetain");
-    if (!retain) return unimpErr;
-    return set_import_image(exporter, retain(importer->image));
+    if (!importer->has_matrix && !importer->has_destination) {
+        void *(*retain)(void *) = (void *(*)(void *))graphics("_CGImageRetain");
+        if (!retain) return unimpErr;
+        return set_import_image(exporter, retain(importer->image));
+    }
+
+    // Use the transformed span so a translated pixel grid adds no border.
+    ImageExtent extent;
+    OSStatus result = graphics_import_extent(importer, &extent);
+    if (result != noErr) return result;
+    double width = ceil(extent.right - extent.left), height = ceil(extent.bottom - extent.top);
+    if (width <= 0 || height <= 0 || width > UINT16_MAX || height > UINT16_MAX) return paramErr;
+    void *(*snapshot)(void *) = (void *(*)(void *))graphics("_CGBitmapContextCreateImage");
+    void (*release_context)(void *) = (void (*)(void *))graphics("_CGContextRelease");
+    if (!snapshot || !release_context) return unimpErr;
+    void *bitmap = rgb_bitmap(NULL, (size_t)width, (size_t)height, (size_t)width * 4);
+    if (!bitmap) return memFullErr;
+    result = draw_import_image(importer, bitmap, extent.left, extent.top + height);
+    void *image = result == noErr ? snapshot(bitmap) : NULL;
+    release_context(bitmap);
+    if (result != noErr) return result;
+    if (!image) return memFullErr;
+    TRACE("JPEG export rasterized importer to %.0fx%.0f", width, height);
+    return set_import_image(exporter, image);
 }
 
 OSStatus qt_GraphicsExportSetOutputFile(GraphicsInstance *exporter, const FSSpec *spec) QT_SYMBOL(GraphicsExportSetOutputFile);

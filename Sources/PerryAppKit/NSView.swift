@@ -7,9 +7,8 @@ import PerryObjCInterop
 // window is backed by a layer, made by -makeBackingLayer (a Metal view's
 // CAMetalLayer) when the view first needs one, and QuartzCore composites
 // the window's content view's layer tree. A layer's frame is its view's,
-// flipped into the superlayer's top-left coordinates for a superview that
-// isn't flipped. Changing a view's frame moves and resizes its layer and,
-// by their autoresizing masks, its subviews. A view whose class draws
+// expressed in its superlayer's coordinates. Changing a view's frame
+// moves and resizes its layer and autoresizes its subviews. A view whose class draws
 // (overrides -drawRect:) is its layer's delegate, and draws into the
 // layer's bitmap with an NSGraphicsContext current, in its own coordinates,
 // when it needs display. Views from nibs decode their frame, flags,
@@ -31,6 +30,7 @@ open class NSView: NSResponder {
     /// Not retained.
     var windowObject: UnsafeMutableRawPointer?
     var layer: NSObject?
+    private var hostsLayer = false
     var wantsLayer = false
     var hidden = false
     var autoresizingMask: UInt = 0
@@ -681,9 +681,14 @@ open class NSView: NSResponder {
     /// A layer-hosting view: the app's layer is the view's.
     @ObjCMethod("setLayer:")
     func setLayer(_ newLayer: NSObject?) {
-        if let old = layer { CALayer(objcObject: old.objcObject, ownership: .retain).removeFromSuperlayer() }
+        if let old = layer {
+            CALayer(objcObject: old.objcObject, ownership: .retain).removeFromSuperlayer()
+            Send.void(old.objcObject, "_perryClearViewSublayerGeometry")
+        }
         layer = newLayer
-        guard newLayer != nil else { return }
+        hostsLayer = newLayer != nil
+        guard let newLayer else { return }
+        Send.void(newLayer.objcObject, "_perrySetViewSublayerGeometryFlipped:", bool: flipped)
         updateLayerGeometry()
         if let superview { superview.ensureLayer(); attachLayer(to: superview) }
         for subview in subviews { subview.ensureLayer(); subview.attachLayer(to: self) }
@@ -709,6 +714,7 @@ open class NSView: NSResponder {
         guard let made = Send.object(objcObject, "makeBackingLayer") else { return }
         layer = NSObject(made)
         let wrapped = CALayer(objcObject: made, ownership: .retain)
+        Send.void(made, "_perrySetViewSublayerGeometryFlipped:", bool: true)
         if let window { wrapped.setContentsScale(window.backingScaleFactor()) }
         if hidden { wrapped.setHidden(true) }
         if Clipping.byDefault { wrapped.setMasksToBounds(true) }
@@ -734,20 +740,18 @@ open class NSView: NSResponder {
         updateLayerGeometry()
     }
 
-    /// The layer's frame, in its superlayer's top-left coordinates: the
+    /// The layer's frame, in its superlayer's coordinates. The
     /// window's content view's fills the window.
     func updateLayerGeometry() {
         guard let layer else { return }
         let wrapped = CALayer(objcObject: layer.objcObject, ownership: .retain)
         var rect = frame
         if let superview {
-            // Scrolled by the superview's bounds origin, and scaled by its
-            // bounds' scale and its superviews': y from the top in a
-            // flipped superview, from the bottom in one whose y axis points
-            // up.
+            // Backing layers use top-left coordinates. A hosted layer uses
+            // the superview's own coordinates to place its children.
             let scale = superview.contentScale, origin = superview.boundsOrigin
             rect.origin.x = (frame.minX - origin.x) * scale.width
-            rect.origin.y = superview.flipped ? (frame.minY - origin.y) * scale.height
+            rect.origin.y = (superview.hostsLayer || superview.flipped) ? (frame.minY - origin.y) * scale.height
                 : superview.frame.height * superview.frameScale.height - (frame.maxY - origin.y) * scale.height
             rect.size = CGSize(width: frame.width * scale.width, height: frame.height * scale.height)
         } else if windowObject != nil {
