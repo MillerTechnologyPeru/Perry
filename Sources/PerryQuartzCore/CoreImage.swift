@@ -733,10 +733,60 @@ open class CIImage: NSObject {
 
 // MARK: - CIContext
 
+/// Storage provided and owned by the caller of the legacy bitmap context.
+private struct CIContextBitmap {
+    let data: UnsafeMutableRawPointer
+    let rowBytes: Int
+    let bounds: ImageRect
+    let format: Int32
+    let pixelBytes: Int
+
+    init?(_ data: UnsafeMutableRawPointer?, rowBytes: Int, bounds: CGRect, format: Int32) {
+        guard let data else { return nil }
+        let coverage = ImageRect(covering: bounds)
+        guard !coverage.isEmpty, bounds.width <= 8192, bounds.height <= 8192 else { return nil }
+        // The legacy bounds can be fractional even though the backing
+        // allocation contains only whole rows and columns.
+        let region = ImageRect(x: coverage.x, y: coverage.y, width: Int(bounds.width), height: Int(bounds.height))
+        let pixelBytes = WideRGBA(rawValue: Int64(format))?.pixelBytes ?? (byteOrder(of: format) == nil ? 0 : 4)
+        guard pixelBytes > 0, !region.isEmpty,
+              rowBytes >= region.width * pixelBytes, rowBytes <= Int.max / region.height else { return nil }
+        self.data = data
+        self.rowBytes = rowBytes
+        self.bounds = region
+        self.format = format
+        self.pixelBytes = pixelBytes
+    }
+
+    func draw(_ node: ImageNode, in rect: CGRect, from source: CGRect) {
+        let target = bounds.intersection(ImageRect(covering: rect))
+        guard !target.isEmpty else { return }
+        let source = CoreImageGeometry.isEmpty(source) || CoreImageGeometry.isInfinite(source)
+            ? CIContext.pixels(of: node, in: source).cgRect : source
+        guard !CoreImageGeometry.isEmpty(source) else { return }
+        let scaleX = rect.width / source.width, scaleY = rect.height / source.height
+        let x = rect.minX - source.minX * scaleX, y = rect.minY - source.minY * scaleY
+        guard scaleX.isFinite, scaleY.isFinite, x.isFinite, y.isFinite else { return }
+        let transform = CGAffineTransform(a: scaleX, b: 0, c: 0, d: scaleY, tx: x, ty: y)
+        let start = data + (bounds.maxY - target.maxY) * rowBytes + (target.x - bounds.x) * pixelBytes
+        writeBitmap(node.cropped(to: source).transformed(transform).render(target), to: start,
+                    rowBytes: rowBytes, format: format)
+    }
+}
+
+private func writeBitmap(_ pixels: Pixels, to data: UnsafeMutableRawPointer, rowBytes: Int, format: Int32) {
+    if let order = byteOrder(of: format) {
+        Bitmaps.write(pixels, to: data.assumingMemoryBound(to: UInt8.self), rowBytes: rowBytes, order: order)
+    } else if let wide = WideRGBA(rawValue: Int64(format)) {
+        wide.write(pixels, to: data, rowBytes: rowBytes)
+    }
+}
+
 final class CIContextState {
     /// The CoreGraphics context drawn into; retained.
     var cgContext: RetainedCG?
     var cglContext: CGLRef?
+    fileprivate var bitmap: CIContextBitmap?
 }
 
 @ObjCClass("CIContext")
@@ -778,6 +828,12 @@ open class CIContext: NSObject {
     @ObjCClassMethod("contextWithCGContext:options:")
     static func context(_ cls: ObjCClass, cgContext: CGRef?, options: NSObject?) -> CIContext { make(cls, cgContext: cgContext) }
 
+    @ObjCClassMethod("contextWithBitmap:rowBytes:bounds:format:options:")
+    static func context(_ cls: ObjCClass, bitmap data: UnsafeMutableRawPointer?, rowBytes: Int, bounds: CGRect,
+                        format: Int32, options: NSObject?) -> CIContext {
+        make(cls).initialize(bitmap: data, rowBytes: rowBytes, bounds: bounds, format: format, options: options)
+    }
+
     @ObjCClassMethod("contextWithCGLContext:pixelFormat:options:")
     static func context(_ cls: ObjCClass, cglContext: CGLRef?, pixelFormat: CGLRef?, options: NSObject?) -> CIContext {
         let made = make(cls)
@@ -801,6 +857,13 @@ open class CIContext: NSObject {
 
     @ObjCMethod("initWithOptions:") func initialize(options: NSObject?) -> Self { self }
 
+    @ObjCMethod("initWithBitmap:rowBytes:bounds:format:options:")
+    func initialize(bitmap data: UnsafeMutableRawPointer?, rowBytes: Int, bounds: CGRect,
+                    format: Int32, options: NSObject?) -> Self {
+        context.bitmap = CIContextBitmap(data, rowBytes: rowBytes, bounds: bounds, format: format)
+        return self
+    }
+
     // MARK: Drawing
 
     @ObjCMethod("drawImage:inRect:fromRect:")
@@ -808,6 +871,8 @@ open class CIContext: NSObject {
         guard let image else { return }
         if let cgContext = context.cgContext {
             CIContext.draw(image.node, in: rect, from: source, context: cgContext.ref)
+        } else if let bitmap = context.bitmap {
+            bitmap.draw(image.node, in: rect, from: source)
         } else if let cglContext = context.cglContext,
                   LayerOpenGL.cgl("_CGLGetCurrentContext", as: LayerOpenGL.Current.self)?() == cglContext {
             drawInOpenGL(image.node, in: rect, from: source)
@@ -866,6 +931,12 @@ open class CIContext: NSObject {
 
     @ObjCMethod("createCGLayerWithSize:info:") func createCGLayer(size: CGSize, info: NSObject?) -> CGRef? { nil }
 
+    @ObjCMethod("render:")
+    func render(_ image: CIImage?) {
+        guard let image, let bitmap = context.bitmap else { return }
+        writeBitmap(image.node.render(bitmap.bounds), to: bitmap.data, rowBytes: bitmap.rowBytes, format: bitmap.format)
+    }
+
     /// The rectangle's pixels into the caller's memory, rows from the top.
     @ObjCMethod("render:toBitmap:rowBytes:bounds:format:colorSpace:")
     func render(_ image: CIImage?, toBitmap data: UnsafeMutableRawPointer?, rowBytes: Int, bounds: CGRect, format: Int32, colorSpace: CGRef?) {
@@ -873,11 +944,9 @@ open class CIContext: NSObject {
         let region = ImageRect(covering: bounds)
         guard !region.isEmpty, region.width <= 8192, region.height <= 8192,
               rowBytes <= Int.max / region.height else { return }
-        if let order = byteOrder(of: format), rowBytes >= region.width * 4 {
-            Bitmaps.write(image.node.render(region), to: data.assumingMemoryBound(to: UInt8.self), rowBytes: rowBytes, order: order)
-        } else if let wide = WideRGBA(rawValue: Int64(format)), rowBytes >= region.width * wide.pixelBytes {
-            wide.write(image.node.render(region), to: data, rowBytes: rowBytes)
-        }
+        let pixelBytes = WideRGBA(rawValue: Int64(format))?.pixelBytes ?? (byteOrder(of: format) == nil ? 0 : 4)
+        guard pixelBytes > 0, rowBytes >= region.width * pixelBytes else { return }
+        writeBitmap(image.node.render(region), to: data, rowBytes: rowBytes, format: format)
     }
 
     @ObjCMethod("reclaimResources") func reclaimResources() {}
@@ -886,6 +955,10 @@ open class CIContext: NSObject {
     @ObjCMethod("inputImageMaximumSize") func inputImageMaximumSize() -> CGSize { CGSize(width: 8192, height: 8192) }
     @ObjCMethod("outputImageMaximumSize") func outputImageMaximumSize() -> CGSize { CGSize(width: 8192, height: 8192) }
 }
+
+/// Older applications also allocate the bitmap context class directly.
+@ObjCClass("CIBitmapContext")
+open class CIBitmapContext: CIContext {}
 
 // MARK: - Kernels, samplers and plug-ins
 
