@@ -2,8 +2,9 @@ import Graphite2D
 import GraphiteCore
 
 // QuickDraw's pen, lines and shapes in the current port, over Graphite2D, and
-// the regions OpenRgn records from them. The port is CPerryCarbon's: each call makes a Graphite2D port from it, over the
-// same pixels, and keeps what the call moved.
+// what OpenRgn and OpenPoly record from them. The port is CPerryCarbon's: each
+// call makes a Graphite2D port from it, over the same pixels, and keeps what
+// the call moved.
 
 // MARK: - The port
 
@@ -29,12 +30,31 @@ func drawingPort() -> Graphite2D.Port? {
     return drawing
 }
 
-/// What OpenRgn has gathered, kept on CPerryCarbon's port between calls.
-private final class Recording {
-    var value = RegionRecording()
+/// What OpenRgn and OpenPoly have gathered, kept on CPerryCarbon's port
+/// between calls while either is open.
+final class Recording {
+    var region: RegionRecording?
+    var polygon: Graphite2D.Polygon?
+    /// The handle OpenPoly gave, which ClosePoly fills.
+    var handle: PolyHandle?
 
     static func of(_ port: CGrafPtr) -> Recording? {
         port.pointee.recording.map { Unmanaged<Recording>.fromOpaque($0).takeUnretainedValue() }
+    }
+
+    /// The port's recording, made if it has none.
+    static func open(_ port: CGrafPtr) -> Recording {
+        if let recording = of(port) { return recording }
+        let recording = Recording()
+        port.pointee.recording = Unmanaged.passRetained(recording).toOpaque()
+        return recording
+    }
+
+    /// Frees the port's recording once nothing is being recorded.
+    static func closeIfDone(_ port: CGrafPtr) {
+        guard let recording = of(port), recording.region == nil, recording.polygon == nil else { return }
+        carbon_region_recording_free(port.pointee.recording)
+        port.pointee.recording = nil
     }
 }
 
@@ -43,13 +63,15 @@ public func carbon_region_recording_free(_ recording: UnsafeMutableRawPointer?) 
     if let recording { Unmanaged<Recording>.fromOpaque(recording).release() }
 }
 
-/// Draws with the current port, adding to the region being recorded.
-private func withDrawingPort(_ body: (Graphite2D.Port) -> Void) {
+/// Draws with the current port, adding to what is being recorded.
+func withDrawingPort(_ body: (Graphite2D.Port) -> Void) {
     guard let drawing = drawingPort() else { return }
     let recording = Recording.of(carbon_current_port())
-    drawing.regionRecording = recording?.value
+    drawing.regionRecording = recording?.region
+    drawing.openPolygon = recording?.polygon
     body(drawing)
-    if let recording, let value = drawing.regionRecording { recording.value = value }
+    recording?.region = drawing.regionRecording
+    recording?.polygon = drawing.openPolygon
 }
 
 extension GraphiteCore.Rect {
@@ -65,7 +87,7 @@ extension Graphite2D.RGBColor {
 }
 
 /// The eight bytes at a Pattern's address.
-private func pattern(at address: UnsafeRawPointer) -> Graphite2D.Pattern {
+func pattern(at address: UnsafeRawPointer) -> Graphite2D.Pattern {
     Graphite2D.Pattern(UnsafeRawBufferPointer(start: address, count: 8))
 }
 
@@ -297,21 +319,19 @@ public func FillRgn(_ region: RgnHandle?, _ address: UnsafeRawPointer?) {
 /// OpenRgn: records framed shapes and closed paths of lines, with the pen hidden.
 @c(_OpenRgn)
 public func OpenRgn() {
-    let port = carbon_current_port()!
-    if let recording = Recording.of(port) {
-        recording.value = RegionRecording()
-    } else {
-        port.pointee.recording = Unmanaged.passRetained(Recording()).toOpaque()
-        HidePen()
-    }
+    let recording = Recording.open(carbon_current_port())
+    if recording.region == nil { HidePen() }
+    recording.region = RegionRecording()
 }
 
 @c(_CloseRgn)
 public func CloseRgn(_ region: RgnHandle?) {
     let port = carbon_current_port()!
-    guard let recording = Recording.of(port) else { return Regions.store(Graphite2D.Region(), in: region) }
-    Regions.store(recording.value.region, in: region)
-    carbon_region_recording_free(port.pointee.recording)
-    port.pointee.recording = nil
+    guard let recording = Recording.of(port), let recorded = recording.region else {
+        return Regions.store(Graphite2D.Region(), in: region)
+    }
+    Regions.store(recorded.region, in: region)
+    recording.region = nil
+    Recording.closeIfDone(port)
     ShowPen()
 }
