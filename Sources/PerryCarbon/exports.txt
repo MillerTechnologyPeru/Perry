@@ -74,6 +74,7 @@ _ChangedResource
 _CheckMenuItem
 _ClearMenuBar
 _ClipRect
+_ClosePoly
 _CloseResFile
 _CloseRgn
 _CompareAndSwap
@@ -187,6 +188,7 @@ _EqualRect
 _EqualRgn
 _EraseArc
 _EraseOval
+_ErasePoly
 _EraseRect
 _EraseRgn
 _EraseRoundRect
@@ -243,6 +245,7 @@ _FSpRename
 _FillArc
 _FillOval
 _FillParseTable
+_FillPoly
 _FillRect
 _FillRgn
 _FillRoundRect
@@ -258,6 +261,7 @@ _FontScript
 _ForeColor
 _FrameArc
 _FrameOval
+_FramePoly
 _FrameRect
 _FrameRgn
 _FrameRoundRect
@@ -457,6 +461,7 @@ _InvalWindowRect
 _InvalWindowRgn
 _InvertArc
 _InvertOval
+_InvertPoly
 _InvertRect
 _InvertRgn
 _InvertRoundRect
@@ -471,6 +476,7 @@ _KLGetCurrentKeyboardLayout
 _KLGetKeyboardLayoutProperty
 _KeyTranslate
 _KillPicture
+_KillPoly
 _LSCanURLAcceptURL
 _LSFindApplicationForInfo
 _LSGetApplicationForURL
@@ -502,6 +508,7 @@ _MPWaitForEvent
 _MPWaitOnQueue
 _MPYield
 _MacCheckMenuItem
+_MapPoly
 _MapRgn
 _MenuEvent
 _MenuSelect
@@ -550,8 +557,10 @@ _NumToString
 _OTAtomicAdd16
 _OTAtomicAdd32
 _OTInetGetInterfaceInfo
+_OffsetPoly
 _OffsetRect
 _OffsetRgn
+_OpenPoly
 _OpenRgn
 _PBDTGetAPPLSync
 _PBDTGetPath
@@ -568,6 +577,7 @@ _PBReadAsync
 _PBReadSync
 _PaintArc
 _PaintOval
+_PaintPoly
 _PaintRect
 _PaintRgn
 _PaintRoundRect
