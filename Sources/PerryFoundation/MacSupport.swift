@@ -354,8 +354,12 @@ open class NSUserNotificationAction: NSObject {
     }
 }
 
-/// Notifications are delivered at once and shown nowhere; the delegate is
-/// told they were.
+/// Notifications are delivered at once and shown on the desktop, through
+/// its notification server; the delegate is told they were delivered, and
+/// of the person's click on one, or on one of its buttons, with
+/// -userNotificationCenter:didActivateNotification: on the main queue. A
+/// notification is shown whether or not the app is in front, where a Mac
+/// first asks the delegate.
 @ObjCClass("NSUserNotificationCenter")
 public final class NSUserNotificationCenter: NSObject {
     nonisolated(unsafe) static var shared: id?
@@ -378,6 +382,7 @@ public final class NSUserNotificationCenter: NSObject {
     func deliver(_ notification: UnsafeMutableRawPointer?) {
         guard let notification else { return }
         Self.delivered.append(ObjC.retain(notification)!)
+        (ObjCPeers.peer(of: notification) as? NSUserNotification)?.presented = UserNotificationsDesktop.show(notification)
         let selector = ObjC.selector("userNotificationCenter:didDeliverNotification:")
         if let delegate = Self.delegate, ObjC.sendBool(delegate, ObjC.selector("respondsToSelector:"), UnsafeMutableRawPointer(mutating: selector)) {
             _ = ObjC.send(delegate, selector, objcObject, notification)
@@ -390,6 +395,7 @@ public final class NSUserNotificationCenter: NSObject {
     func removeDelivered(_ notification: UnsafeMutableRawPointer?) {
         Self.delivered.removeAll { candidate in
             guard candidate == notification else { return false }
+            UserNotificationsDesktop.remove(candidate)
             ObjC.release(candidate)
             return true
         }
@@ -398,6 +404,7 @@ public final class NSUserNotificationCenter: NSObject {
     @ObjCMethod("removeAllDeliveredNotifications")
     func removeAllDelivered() {
         for notification in Self.delivered {
+            UserNotificationsDesktop.remove(notification)
             ObjC.release(notification)
         }
         Self.delivered.removeAll()
