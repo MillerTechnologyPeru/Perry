@@ -82,6 +82,8 @@ open class NSApplication: NSResponder {
         // The desktop's appearance, and with it AppleInterfaceStyle, before
         // the delegate looks: the first window needs it anyway.
         _ = Appearances.desktop
+        // Before a window shows: a dock looks for the entry as it does.
+        DesktopEntryFile.write()
         notify("applicationWillFinishLaunching:", Constants.NSApplicationWillFinishLaunchingNotification)
         let info = NSMutableDictionary.empty()
         info.set(NSNumber.make(bool: true), forKey: Constants.NSApplicationLaunchIsDefaultLaunchKey)
@@ -307,6 +309,8 @@ open class NSApplication: NSResponder {
         if activationPending {
             activationPending = false
             activate(true)
+            // The delegate has set up by now: its dock menu, if it has one.
+            DockTile.refreshMenu()
         }
         var ranLoop = false
         while true {
