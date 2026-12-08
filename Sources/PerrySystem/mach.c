@@ -1891,7 +1891,9 @@ kern_return_t darwin_mach_port_set_attributes(mach_port_t task, mach_port_t name
 kern_return_t darwin_mach_port_set_attributes(mach_port_t task, mach_port_t name, int flavor,
                                               const uint32_t *attributes, uint32_t count) {
     (void)task;
-    if (flavor != 1 || !attributes || count != 1)    // MACH_PORT_LIMITS_INFO
+    // MACH_PORT_LIMITS_INFO, of at least MACH_PORT_LIMITS_INFO_COUNT (1)
+    // words: Darwin takes a larger count, as libxev's byte count (4) is.
+    if (flavor != 1 || !attributes || count < 1)
         return KERN_INVALID_ARGUMENT;
     pthread_mutex_lock(&ports_lock);
     struct port *port = find_port(name);
@@ -2264,6 +2266,15 @@ kern_return_t darwin_mach_port_mod_refs(mach_port_t task, mach_port_t name, int 
     // Giving up the receive right (MACH_PORT_RIGHT_RECEIVE 1) ends the port.
     if (right == 1 && delta < 0)
         destroy_port(name);
+    return KERN_SUCCESS;
+}
+
+// Every right the name has goes: a port made here ends, as its receive
+// right is its last. Other names (the task's, the thread's) are left.
+kern_return_t darwin_mach_port_destroy(mach_port_t task, mach_port_t name) DARWIN_SYMBOL(mach_port_destroy);
+kern_return_t darwin_mach_port_destroy(mach_port_t task, mach_port_t name) {
+    (void)task;
+    destroy_port(name);
     return KERN_SUCCESS;
 }
 
