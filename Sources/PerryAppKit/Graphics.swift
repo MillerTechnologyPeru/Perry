@@ -837,6 +837,15 @@ open class NSFont: NSObject {
     @ObjCMethod("boundingRectForFont")
     func boundingRectForFont() -> CGRect { CGRect(x: 0, y: descender(), width: size, height: ascender() - descender()) }
     @ObjCMethod("maximumAdvancement") func maximumAdvancement() -> CGSize { CGSize(width: size, height: 0) }
+    // A glyph here is its character's code: Xcode 2's editor asks the
+    // width of an "n".
+    @ObjCMethod("glyphIsEncoded:")
+    func glyphIsEncoded(_ glyph: UInt32) -> Bool { glyph >= 0x20 && Unicode.Scalar(glyph) != nil }
+    @ObjCMethod("advancementForGlyph:")
+    func advancement(forGlyph glyph: UInt32) -> CGSize {
+        guard let scalar = Unicode.Scalar(glyph) else { return .zero }
+        return CGSize(width: Text.width(String(Character(scalar)), font: self), height: 0)
+    }
     @ObjCMethod("fontWithSize:") func withSize(_ size: CGFloat) -> NSFont { with(size: size) }
     @ObjCMethod("fontDescriptor") func fontDescriptor() -> NSObject? { NSFontDescriptor.describing(self) }
     @ObjCMethod("copyWithZone:") func copy(zone: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer { ObjCRuntime.retain(objcObject)! }
