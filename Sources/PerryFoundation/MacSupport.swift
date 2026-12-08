@@ -229,16 +229,25 @@ open class NSUserNotification: NSObject {
     @ObjCMethod("setUserInfo:") func setUserInfo(_ value: UnsafeMutableRawPointer?) { set("userInfo", value) }
     @ObjCMethod("soundName") func soundName() -> UnsafeMutableRawPointer? { get("soundName") }
     @ObjCMethod("setSoundName:") func setSoundName(_ value: UnsafeMutableRawPointer?) { set("soundName", value) }
-    @ObjCMethod("hasActionButton") func hasActionButton() -> Bool { false }
-    @ObjCMethod("setHasActionButton:") func setHasActionButton(_ value: Bool) {}
+    /// Whether the notification offers its action button: yes unless the
+    /// app says no, as on a Mac. It is shown once the app has titled it.
+    var actionButton = true
+    @ObjCMethod("hasActionButton") func hasActionButton() -> Bool { actionButton }
+    @ObjCMethod("setHasActionButton:") func setHasActionButton(_ value: Bool) { actionButton = value }
     @ObjCMethod("actionButtonTitle") func actionButtonTitle() -> UnsafeMutableRawPointer? { get("actionButtonTitle") }
     @ObjCMethod("setActionButtonTitle:") func setActionButtonTitle(_ value: UnsafeMutableRawPointer?) { set("actionButtonTitle", value) }
     @ObjCMethod("otherButtonTitle") func otherButtonTitle() -> UnsafeMutableRawPointer? { get("otherButtonTitle") }
     @ObjCMethod("setOtherButtonTitle:") func setOtherButtonTitle(_ value: UnsafeMutableRawPointer?) { set("otherButtonTitle", value) }
-    @ObjCMethod("isPresented") func isPresented() -> Bool { false }
+    /// Whether the desktop was given the notification to show.
+    var presented = false
+    @ObjCMethod("isPresented") func isPresented() -> Bool { presented }
 
-    // Actions and replies (macOS 10.9 and 10.10): kept, as nothing is shown
-    // for a person to act on or reply to.
+    /// A value as a string, where it is one.
+    func string(_ key: String) -> String? { values[key].flatMap { Strings.value(of: $0) } }
+
+    // Actions and replies (macOS 10.9 and 10.10): the extra actions are the
+    // desktop's buttons; a reply is kept, as the desktop has no field for a
+    // person to write one in.
     var hasReplyButton = false
     @ObjCMethod("additionalActions") func additionalActions() -> UnsafeMutableRawPointer? { get("additionalActions") }
     @ObjCMethod("setAdditionalActions:") func setAdditionalActions(_ value: UnsafeMutableRawPointer?) { set("additionalActions", value) }
@@ -248,8 +257,16 @@ open class NSUserNotification: NSObject {
     @ObjCMethod("responsePlaceholder") func responsePlaceholder() -> UnsafeMutableRawPointer? { get("responsePlaceholder") }
     @ObjCMethod("setResponsePlaceholder:") func setResponsePlaceholder(_ value: UnsafeMutableRawPointer?) { set("responsePlaceholder", value) }
     @ObjCMethod("response") func response() -> UnsafeMutableRawPointer? { get("response") }
-    /// NSUserNotificationActivationTypeNone (0): never activated.
-    @ObjCMethod("activationType") func activationType() -> Int { 0 }
+    /// How the notification was last activated: none (0) until the person
+    /// clicks it (1), its action button (2) or one of its extra actions (4).
+    var activation = 0
+    @ObjCMethod("activationType") func activationType() -> Int { activation }
+
+    /// The person's click: how, and the extra action clicked, if one was.
+    func activate(_ type: Int, action: id? = nil) {
+        activation = type
+        set("additionalActivationAction", action)
+    }
 }
 
 /// An extra button a notification offers (macOS 10.10): an identifier and a
@@ -342,9 +359,11 @@ open class NSUserNotificationAction: NSObject {
 @ObjCClass("NSUserNotificationCenter")
 public final class NSUserNotificationCenter: NSObject {
     nonisolated(unsafe) static var shared: id?
+    // The one center's state, kept apart from its object: made without an
+    // init of its own, the object keeps no Swift object between messages.
     /// Not retained.
-    var delegate: id?
-    var delivered: [id] = []
+    nonisolated(unsafe) static var delegate: id?
+    nonisolated(unsafe) static var delivered: [id] = []
 
     @ObjCClassMethod("defaultUserNotificationCenter")
     static func defaultCenter(_ cls: ObjCClass) -> UnsafeMutableRawPointer? {
@@ -352,15 +371,15 @@ public final class NSUserNotificationCenter: NSObject {
         return shared
     }
 
-    @ObjCMethod("delegate") func delegateValue() -> UnsafeMutableRawPointer? { delegate }
-    @ObjCMethod("setDelegate:") func setDelegate(_ value: UnsafeMutableRawPointer?) { delegate = value }
+    @ObjCMethod("delegate") func delegateValue() -> UnsafeMutableRawPointer? { Self.delegate }
+    @ObjCMethod("setDelegate:") func setDelegate(_ value: UnsafeMutableRawPointer?) { Self.delegate = value }
 
     @ObjCMethod("deliverNotification:")
     func deliver(_ notification: UnsafeMutableRawPointer?) {
         guard let notification else { return }
-        delivered.append(ObjC.retain(notification)!)
+        Self.delivered.append(ObjC.retain(notification)!)
         let selector = ObjC.selector("userNotificationCenter:didDeliverNotification:")
-        if let delegate, ObjC.sendBool(delegate, ObjC.selector("respondsToSelector:"), UnsafeMutableRawPointer(mutating: selector)) {
+        if let delegate = Self.delegate, ObjC.sendBool(delegate, ObjC.selector("respondsToSelector:"), UnsafeMutableRawPointer(mutating: selector)) {
             _ = ObjC.send(delegate, selector, objcObject, notification)
         }
     }
@@ -369,7 +388,7 @@ public final class NSUserNotificationCenter: NSObject {
 
     @ObjCMethod("removeDeliveredNotification:")
     func removeDelivered(_ notification: UnsafeMutableRawPointer?) {
-        delivered.removeAll { candidate in
+        Self.delivered.removeAll { candidate in
             guard candidate == notification else { return false }
             ObjC.release(candidate)
             return true
@@ -378,11 +397,13 @@ public final class NSUserNotificationCenter: NSObject {
 
     @ObjCMethod("removeAllDeliveredNotifications")
     func removeAllDelivered() {
-        for notification in delivered { ObjC.release(notification) }
-        delivered.removeAll()
+        for notification in Self.delivered {
+            ObjC.release(notification)
+        }
+        Self.delivered.removeAll()
     }
 
-    @ObjCMethod("deliveredNotifications") func deliveredNotifications() -> UnsafeMutableRawPointer? { Arrays.autoreleased(delivered) }
+    @ObjCMethod("deliveredNotifications") func deliveredNotifications() -> UnsafeMutableRawPointer? { Arrays.autoreleased(Self.delivered) }
     @ObjCMethod("scheduledNotifications") func scheduledNotifications() -> UnsafeMutableRawPointer? { Arrays.autoreleased([]) }
 }
 
