@@ -71,6 +71,7 @@ _CTabChanged
 _CallNextEventHandler
 _CautionAlert
 _ChangedResource
+_CharWidth
 _CheckMenuItem
 _ClearMenuBar
 _ClipRect
@@ -172,9 +173,12 @@ _DisposeTimerUPP
 _DisposeWindow
 _DisposeWindowPaintUPP
 _Draw1Control
+_DrawChar
 _DrawGrowIcon
 _DrawMenuBar
 _DrawPicture
+_DrawString
+_DrawText
 _DurationToAbsolute
 _EmptyRect
 _EmptyRgn
@@ -510,6 +514,7 @@ _MPYield
 _MacCheckMenuItem
 _MapPoly
 _MapRgn
+_MeasureText
 _MenuEvent
 _MenuSelect
 _Microseconds
@@ -716,6 +721,7 @@ _StandardAlert
 _StillDown
 _StopAlert
 _StringToNum
+_StringWidth
 _StuffHex
 _SubPt
 _SysBeep
@@ -725,6 +731,7 @@ _TextFace
 _TextFont
 _TextMode
 _TextSize
+_TextWidth
 _TickCount
 _U64Compare
 _UCCreateTextBreakLocator
