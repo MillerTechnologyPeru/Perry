@@ -10,6 +10,12 @@
 //  NSHostingView, NSHostingController and NSViewRepresentable subclass or
 //  name these classes. The classes are AppKit's, found by name when SwiftUI
 //  is loaded into a Mac app.
+//
+//  The Mac Catalyst build still reads AppKit's own headers, which mark
+//  these classes unavailable there, so they are declared under Perry's
+//  names (PerryNSView...), with AppKit's names as their runtime names: they
+//  are AppKit's classes in the binary and in Swift's runtime type names,
+//  and distinct from AppKit's declarations to the compiler.
 
 #ifndef AppKitViews_h
 #define AppKitViews_h
@@ -26,7 +32,8 @@
 NS_HEADER_AUDIT_BEGIN(nullability, sendability)
 
 NS_SWIFT_UI_ACTOR
-@interface NSResponder : NSObject <NSCoding>
+__attribute__((objc_runtime_name("NSResponder")))
+@interface PerryNSResponder : NSObject <NSCoding>
 
 - (instancetype)init NS_DESIGNATED_INITIALIZER;
 - (nullable instancetype)initWithCoder:(NSCoder *)coder NS_DESIGNATED_INITIALIZER;
@@ -38,7 +45,8 @@ NS_SWIFT_UI_ACTOR
 @end
 
 NS_SWIFT_UI_ACTOR
-@interface NSView : NSResponder
+__attribute__((objc_runtime_name("NSView")))
+@interface PerryNSView : PerryNSResponder
 
 - (instancetype)initWithFrame:(CGRect)frameRect NS_DESIGNATED_INITIALIZER;
 - (nullable instancetype)initWithCoder:(NSCoder *)coder NS_DESIGNATED_INITIALIZER;
@@ -48,17 +56,17 @@ NS_SWIFT_UI_ACTOR
 @property (readonly, getter=isFlipped) BOOL flipped;
 @property (getter=isHidden) BOOL hidden;
 
-@property (nullable, readonly, unsafe_unretained) NSView *superview;
-@property (copy) NSArray<__kindof NSView *> *subviews;
+@property (nullable, readonly, unsafe_unretained) PerryNSView *superview;
+@property (copy) NSArray<__kindof PerryNSView *> *subviews;
 /// The view's NSWindow.
 @property (nullable, readonly, weak) NSObject *window;
-- (void)addSubview:(NSView *)view;
+- (void)addSubview:(PerryNSView *)view;
 - (void)removeFromSuperview;
-- (void)didAddSubview:(NSView *)subview;
+- (void)didAddSubview:(PerryNSView *)subview;
 - (void)viewDidMoveToWindow;
 
 - (void)setFrameSize:(CGSize)newSize;
-- (CGPoint)convertPoint:(CGPoint)point fromView:(nullable NSView *)view;
+- (CGPoint)convertPoint:(CGPoint)point fromView:(nullable PerryNSView *)view;
 
 @property BOOL wantsLayer;
 @property (nullable, strong) CALayer *layer;
@@ -76,12 +84,13 @@ NS_SWIFT_UI_ACTOR
 @end
 
 NS_SWIFT_UI_ACTOR
-@interface NSViewController : NSResponder
+__attribute__((objc_runtime_name("NSViewController")))
+@interface PerryNSViewController : PerryNSResponder
 
 - (instancetype)initWithNibName:(nullable NSString *)nibNameOrNil bundle:(nullable NSBundle *)nibBundleOrNil NS_DESIGNATED_INITIALIZER;
 - (nullable instancetype)initWithCoder:(NSCoder *)coder NS_DESIGNATED_INITIALIZER;
 
-@property (strong) NSView *view;
+@property (strong) PerryNSView *view;
 - (void)loadView;
 @property CGSize preferredContentSize;
 
