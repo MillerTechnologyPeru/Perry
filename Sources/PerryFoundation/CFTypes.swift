@@ -784,6 +784,10 @@ enum BundleKeys {
     static let kCFBundleDevelopmentRegionKey = "CFBundleDevelopmentRegion"
     static let kCFBundleNameKey = "CFBundleName"
     static let kCFBundleLocalizationsKey = "CFBundleLocalizations"
+    /// Private: a document type's name, as its Info.plist entry has it now
+    /// and as it had it before. Xcode 2 names its document types with them.
+    static let _kCFBundleTypeNameKey = "CFBundleTypeName"
+    static let _kCFBundleOldTypeNameKey = "NSName"
 }
 
 /// CFUserNotification's dictionary keys, and the system version's
