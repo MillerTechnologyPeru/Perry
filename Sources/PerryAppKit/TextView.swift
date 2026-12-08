@@ -1580,6 +1580,11 @@ open class NSTextView: NSText {
     @ObjCMethod("typingAttributes") func typingAttributes() -> NSObject { typingAttributesObject ?? NSMutableDictionary.empty() }
     @ObjCMethod("defaultParagraphStyle") func defaultParagraphStyle() -> NSObject? { defaultParagraphStyleObject }
     @ObjCMethod("setDefaultParagraphStyle:") func setDefaultParagraphStyle(_ value: NSObject?) { defaultParagraphStyleObject = value }
+    /// Private: as it saves, Xcode 2 has the data a text system's views
+    /// share stop coalescing undo. Undo isn't coalesced here, so the view
+    /// stands for that data.
+    @ObjCMethod("_sharedData") func sharedData() -> NSTextView { self }
+    @ObjCMethod("stopCoalescing") func stopCoalescing() {}
     @ObjCMethod("sizeToFit") func sizeToFit() { textChanged() }
     @ObjCMethod("isFlipped") override func isFlipped() -> Bool { true }
     @ObjCMethod("acceptsFirstResponder") override func acceptsFirstResponder() -> Bool { selectable || editable }
