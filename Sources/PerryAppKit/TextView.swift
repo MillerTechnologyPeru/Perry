@@ -495,7 +495,16 @@ open class NSTextStorage: NSObject {
         } else {
             (editedMask, editedRange, changeInLength) = (mask, NSRange(location: UInt(location), length: UInt(length)), delta)
         }
-        if editing == 0 { processEdits() }
+        guard editing == 0 else { return }
+        // Attributes changed by fixing them (a storage fixing lazily colours
+        // its text as it's read, as Xcode's does) are not an edit of their
+        // own: processing each lays the whole text out once for every change.
+        guard !(ensuringAttributes || fixingAttributes) || mask != Self.editedAttributes else {
+            editedMask = 0
+            for manager in layoutManagers { manager.attributesFixed() }
+            return
+        }
+        processEdits()
     }
     @ObjCMethod("processEditing") func processEditing() { edited() }
     @ObjCMethod("editedMask") func storageEditedMask() -> UInt { editedMask }
@@ -610,6 +619,10 @@ open class NSLayoutManager: NSObject {
         for container in containers { container.textView?.textChanged() }
     }
 
+    func attributesFixed() {
+        for container in containers { container.textView?.attributesFixed() }
+    }
+
     @ObjCMethod("textStorage") func managerTextStorage() -> NSTextStorage? { textStorage }
     @ObjCMethod("setTextStorage:") func setTextStorage(_ value: NSTextStorage?) { textStorage = value }
     /// Sent, so a storage subclass's -addLayoutManager: runs. A text view
@@ -677,6 +690,8 @@ open class NSLayoutManager: NSObject {
     @ObjCMethod("setShowsInvisibleCharacters:") func setShowsInvisibleCharacters(_ value: Bool) {}
     @ObjCMethod("setShowsControlCharacters:") func setShowsControlCharacters(_ value: Bool) {}
     @ObjCMethod("setUsesFontLeading:") func setUsesFontLeading(_ value: Bool) {}
+    /// The font text in `font` is shown in on screen, which is that font.
+    @ObjCMethod("substituteFontForFont:") func substituteFont(for font: NSFont?) -> NSFont? { font }
     @ObjCMethod("defaultLineHeightForFont:") func defaultLineHeight(for font: NSFont?) -> CGFloat { Text.lineHeight(font ?? NSFont.system(size: 12)) }
     @ObjCMethod("glyphRangeForTextContainer:") func glyphRange(for container: NSTextContainer?) -> NSRange { NSRange(location: 0, length: numberOfGlyphs()) }
 
@@ -1078,6 +1093,14 @@ open class NSTextView: NSText {
         setUpText(size: frame.size)
     }
 
+    private var heldForSuperview = false
+
+    override func attachedToSuperview() {
+        guard heldForSuperview else { return }
+        heldForSuperview = false
+        ObjCRuntime.release(objcObject)
+    }
+
     /// The container's layout manager is the view's, with a storage until
     /// the program gives it its own (Xcode's editor adds its document's
     /// storage to the layout manager it made the view with).
@@ -1089,6 +1112,11 @@ open class NSTextView: NSText {
             manager = textContainer.layoutManager
             storage = manager?.textStorage
             textContainer.textViewObject = objcObject
+            // On macOS the text system holds the view, and Xcode 2's editor
+            // releases it before putting it in a scroll view. Here the view
+            // holds the text system, so the hold lasts only until then.
+            _ = ObjCRuntime.retain(objcObject)
+            heldForSuperview = true
         }
         if let manager, storage == nil {
             let made = NSTextStorage()
@@ -1625,6 +1653,12 @@ open class NSTextView: NSText {
             let target = min(maxSize.height, max(minSize.height, max(height, clip)))
             if abs(target - frame.height) > 0.5 { Send.void(objcObject, "setFrameSize:", size: CGSize(width: frame.width, height: target)) }
         }
+        setNeedsDisplay(true)
+    }
+
+    /// Attributes were fixed: the lines are laid out again when next needed.
+    func attributesFixed() {
+        cachedFragments = nil
         setNeedsDisplay(true)
     }
 

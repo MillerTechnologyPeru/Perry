@@ -374,6 +374,27 @@ open class NSWorkspace: NSObject {
     }
 
     @ObjCMethod("openFile:") func openFile(_ path: String?) -> Bool { cannotOpen(path ?? "a file"); return false }
+    @ObjCMethod("openFile:withApplication:")
+    func openFile(_ path: String?, withApplication application: String?) -> Bool { openFile(path) }
+
+    /// Whether there is a file at `path`, the app that opens it and its
+    /// extension. Perry keeps no list of apps, so only an app's own is
+    /// known. As on macOS, the extension is given for a file that is not
+    /// there too, and a file with neither extension nor HFS type has the
+    /// type "''".
+    @ObjCMethod("getInfoForFile:application:type:")
+    func getInfo(forFile path: String?, application: UnsafeMutablePointer<UnsafeMutableRawPointer?>?,
+                 type: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Bool {
+        var info = stat()
+        let exists = path.map { stat($0, &info) == 0 } ?? false
+        let isFolder = exists && info.st_mode & S_IFMT == S_IFDIR
+        let name = path?.split(separator: "/").last.map(String.init) ?? ""
+        let dot = name.lastIndex(of: ".").flatMap { $0 == name.startIndex ? nil : $0 }
+        let pathExtension = dot.map { String(name[name.index(after: $0)...]) } ?? ""
+        application?.pointee = isFolder && pathExtension == "app" ? path?.objCArgument() : nil
+        type?.pointee = (pathExtension.isEmpty && exists && !isFolder ? "''" : pathExtension).objCArgument()
+        return exists
+    }
     @ObjCMethod("selectFile:inFileViewerRootedAtPath:")
     func selectFile(_ path: String?, inFileViewerRootedAtPath root: String?) -> Bool { cannotOpen(path ?? "a file viewer"); return false }
     @ObjCMethod("activateFileViewerSelectingURLs:") func activateFileViewer(selecting urls: NSObject?) { cannotOpen("a file viewer") }

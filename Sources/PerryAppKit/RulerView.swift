@@ -63,6 +63,9 @@ open class NSRulerView: NSView {
         scrollViewObject.map { NSScrollView.objCInstance($0, ownership: .retain) }
     }
     @ObjCMethod("setScrollView:") func setScrollView(_ view: NSScrollView?) { scrollViewObject = view?.objcObject }
+    /// Private: Xcode's editor gutter turns its markers' tool tips off and
+    /// on; a ruler has none here.
+    @ObjCMethod("setDisplaysTooltips:") func setDisplaysTooltips(_ value: Bool) {}
     @ObjCMethod("orientation") func rulerOrientation() -> UInt { orientation }
     @ObjCMethod("setOrientation:") func setOrientation(_ value: UInt) { orientation = value; thicknessChanged() }
     @ObjCMethod("ruleThickness") func rulerRuleThickness() -> CGFloat { ruleThickness }

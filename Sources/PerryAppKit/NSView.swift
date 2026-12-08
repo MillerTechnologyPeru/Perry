@@ -530,6 +530,7 @@ open class NSView: NSResponder {
         subviews.insert(view, at: min(index, subviews.count))
         view.superviewObject = objcObject
         view.linkResponder(to: objcObject)
+        view.attachedToSuperview()
         view.setWindowTree(windowObject)
         if windowObject != nil || layer != nil {
             ensureLayer()
@@ -544,6 +545,10 @@ open class NSView: NSResponder {
         needsLayout = true
         Windows.layersChanged()
     }
+
+    /// The view's superview holds it now, whatever else the view's class
+    /// does about -viewDidMoveToSuperview.
+    func attachedToSuperview() {}
 
     /// As -removeFromSuperview: the window is drawn whole anyway.
     @ObjCMethod("removeFromSuperviewWithoutNeedingDisplay")
