@@ -56,7 +56,7 @@ public struct NSHostingSizingOptions: OptionSet, Sendable {
 /// An AppKit view that hosts a SwiftUI view hierarchy.
 @MainActor
 @preconcurrency
-open class NSHostingView<Content>: NSView where Content: View {
+open class NSHostingView<Content>: PerryNSView where Content: View {
     /// The UIKit window the content is laid out and drawn in, never shown
     /// by UIKit, whose layer is this view's backmost sublayer.
     private let contentWindow: AppKitContentWindow
@@ -113,7 +113,7 @@ open class NSHostingView<Content>: NSView where Content: View {
         return layer
     }
 
-    open override func didAddSubview(_ subview: NSView) {
+    open override func didAddSubview(_ subview: PerryNSView) {
         super.didAddSubview(subview)
         keepContentBehindSubviews()
     }
@@ -185,7 +185,7 @@ open class NSHostingView<Content>: NSView where Content: View {
 /// An AppKit view controller that hosts a SwiftUI view hierarchy.
 @MainActor
 @preconcurrency
-open class NSHostingController<Content>: NSViewController where Content: View {
+open class NSHostingController<Content>: PerryNSViewController where Content: View {
     private let hostingView: NSHostingView<Content>
 
     /// The root view of the SwiftUI view hierarchy managed by this view
@@ -249,7 +249,7 @@ extension NSHostingView {
 /// SwiftUI's UIKit hosting view, which tells the AppKit view it is shown in
 /// when it needs laying out or its size changes.
 final class AppKitHostedView<Content>: _UIHostingView<Content> where Content: View {
-    weak var owner: NSView?
+    weak var owner: PerryNSView?
 
     required init(rootView: Content) {
         super.init(rootView: rootView)
@@ -273,7 +273,7 @@ final class AppKitHostedView<Content>: _UIHostingView<Content> where Content: Vi
 /// The UIKit window a hosting view's content is in, which knows the AppKit
 /// view showing it.
 final class AppKitContentWindow: UIWindow {
-    weak var owner: NSView?
+    weak var owner: PerryNSView?
 }
 
 /// What hosting views share: their content, and messages to AppKit and to
