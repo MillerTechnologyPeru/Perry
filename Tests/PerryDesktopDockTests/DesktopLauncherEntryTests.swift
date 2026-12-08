@@ -39,3 +39,26 @@ private func properties(_ state: DesktopLauncherEntry.State) -> [String: DBusMes
     #expect(properties(.init(progress: 1.5))["progress"] == .double(1))
     #expect(properties(.init(progress: 0.25))["progress"] == .double(0.25))
 }
+
+@Test func wordsOnTheBadgeGoBesideTheCount() {
+    // A count is the count alone; words go in the label, with no count.
+    let words = properties(.init(label: "New"))
+    #expect(words["x-badge-label"] == .string("New"))
+    #expect(words["count-visible"] == .boolean(false))
+    let count = properties(.init(count: 3, label: "New"))
+    #expect(count["x-badge-label"] == .string(""))
+    #expect(count["count-visible"] == .boolean(true))
+}
+
+@Test func quicklistNamesTheMenuWhileThereIsOne() {
+    func quicklist(hasMenu: Bool) -> DBusMessageArgument? {
+        let arguments = DesktopLauncherEntry.arguments(appURI: "application://com.example.Mail.desktop", state: .init(), hasMenu: hasMenu)
+        guard case let .dictionary(dictionary) = arguments[1] else { return nil }
+        for entry in dictionary {
+            if case .string("quicklist") = entry.key, case let .variant(variant) = entry.value { return variant.element }
+        }
+        return nil
+    }
+    #expect(quicklist(hasMenu: true) == .string("/com/canonical/unity/launcherentry/perry/menu"))
+    #expect(quicklist(hasMenu: false) == .string(""))
+}
