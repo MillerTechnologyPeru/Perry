@@ -235,24 +235,28 @@ public func CATransform3DIsIdentity(_ t: CATransform3D) -> Bool { t.rows == CATr
 @DarwinC("_CATransform3DEqualToTransform")
 public func CATransform3DEqualToTransform(_ a: CATransform3D, _ b: CATransform3D) -> Bool { a.rows == b.rows }
 @DarwinC("_CATransform3DMakeTranslation")
-public func CATransform3DMakeTranslation(_ x: Double, _ y: Double, _ z: Double) -> CATransform3D { .translation(x, y, z) }
+public func CATransform3DMakeTranslation(_ x: CGFloat, _ y: CGFloat, _ z: CGFloat) -> CATransform3D {
+    .translation(Double(x), Double(y), Double(z))
+}
 @DarwinC("_CATransform3DMakeScale")
-public func CATransform3DMakeScale(_ x: Double, _ y: Double, _ z: Double) -> CATransform3D { .scale(x, y, z) }
+public func CATransform3DMakeScale(_ x: CGFloat, _ y: CGFloat, _ z: CGFloat) -> CATransform3D {
+    .scale(Double(x), Double(y), Double(z))
+}
 @DarwinC("_CATransform3DMakeRotation")
-public func CATransform3DMakeRotation(_ angle: Double, _ x: Double, _ y: Double, _ z: Double) -> CATransform3D {
-    .rotation(angle, x, y, z)
+public func CATransform3DMakeRotation(_ angle: CGFloat, _ x: CGFloat, _ y: CGFloat, _ z: CGFloat) -> CATransform3D {
+    .rotation(Double(angle), Double(x), Double(y), Double(z))
 }
 @DarwinC("_CATransform3DTranslate")
-public func CATransform3DTranslate(_ t: CATransform3D, _ x: Double, _ y: Double, _ z: Double) -> CATransform3D {
-    CATransform3D.translation(x, y, z).concatenating(t)
+public func CATransform3DTranslate(_ t: CATransform3D, _ x: CGFloat, _ y: CGFloat, _ z: CGFloat) -> CATransform3D {
+    CATransform3DMakeTranslation(x, y, z).concatenating(t)
 }
 @DarwinC("_CATransform3DScale")
-public func CATransform3DScale(_ t: CATransform3D, _ x: Double, _ y: Double, _ z: Double) -> CATransform3D {
-    CATransform3D.scale(x, y, z).concatenating(t)
+public func CATransform3DScale(_ t: CATransform3D, _ x: CGFloat, _ y: CGFloat, _ z: CGFloat) -> CATransform3D {
+    CATransform3DMakeScale(x, y, z).concatenating(t)
 }
 @DarwinC("_CATransform3DRotate")
-public func CATransform3DRotate(_ t: CATransform3D, _ angle: Double, _ x: Double, _ y: Double, _ z: Double) -> CATransform3D {
-    CATransform3D.rotation(angle, x, y, z).concatenating(t)
+public func CATransform3DRotate(_ t: CATransform3D, _ angle: CGFloat, _ x: CGFloat, _ y: CGFloat, _ z: CGFloat) -> CATransform3D {
+    CATransform3DMakeRotation(angle, x, y, z).concatenating(t)
 }
 @DarwinC("_CATransform3DConcat")
 public func CATransform3DConcat(_ a: CATransform3D, _ b: CATransform3D) -> CATransform3D { a.concatenating(b) }
