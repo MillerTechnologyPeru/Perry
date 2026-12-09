@@ -179,7 +179,18 @@ open class NSTask: NSObject {
     @ObjCMethod("terminationReason") func terminationReason() -> Int { reason }
 
     @ObjCMethod("launch")
-    func launch() { _ = launch(error: nil) }
+    func launch() {
+        guard !running, !spawn(error: nil) else { return }
+        // Foundation raises here. A program that isn't on this system (a
+        // Mac's /bin/zsh, say) is one the app expects to run, so it ends
+        // as a shell's missing command does, and what waits for it goes on.
+        status = 127
+        _ = ObjC.retain(objcObject)
+        RunLoops.mainLoop.perform(work: {
+            self.finish(status: 127, reason: 1)
+            ObjC.release(self.objcObject)
+        })
+    }
 
     @ObjCMethod("launchAndReturnError:")
     func launch(error: UnsafeMutablePointer<id?>?) -> Bool { spawn(error: error) }
@@ -218,6 +229,11 @@ open class NSTask: NSObject {
         }
         guard result == 0 else {
             TaskTrace.log("couldn't launch \(path): \(String(cString: strerror(result)))")
+            // Nothing will write to a pipe the task was given, or read from
+            // one: with these ends still open, a read to the end never ends.
+            Tasks.closeChildEnd(standardInput, input: true)
+            Tasks.closeChildEnd(standardOutput, input: false)
+            Tasks.closeChildEnd(standardError, input: false)
             error?.pointee = Errors.autoreleased(domain: Strings.autoreleased("NSPOSIXErrorDomain"), code: Int(result),
                                                    description: String(cString: strerror(result)))
             return false

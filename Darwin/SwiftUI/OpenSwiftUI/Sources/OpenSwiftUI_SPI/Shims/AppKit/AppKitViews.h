@@ -96,6 +96,20 @@ __attribute__((objc_runtime_name("NSViewController")))
 
 @end
 
+/// AppKit's NSImage, for Image(nsImage:) and ImageRenderer's nsImage: made
+/// from a CGImage, and drawn as one. Swift mangles it by this name, so the
+/// build gives the members that take or return it AppKit's names too.
+__attribute__((objc_runtime_name("NSImage")))
+@interface PerryNSImage : NSObject
+
+- (instancetype)initWithCGImage:(CGImageRef)cgImage size:(CGSize)size;
+- (nullable CGImageRef)CGImageForProposedRect:(nullable CGRect *)proposedDestRect
+                                      context:(nullable id)referenceContext
+                                        hints:(nullable NSDictionary<NSString *, id> *)hints CF_RETURNS_NOT_RETAINED;
+@property (readonly) CGSize size;
+
+@end
+
 NS_HEADER_AUDIT_END(nullability, sendability)
 
 #endif /* TARGET_OS_MACCATALYST */

@@ -334,6 +334,8 @@ open class NSView: NSResponder {
         let x1 = min(bounds.maxX, mine.maxX), y1 = min(bounds.maxY, mine.maxY)
         return x1 > x0 && y1 > y0 ? CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0) : .zero
     }
+    /// Changes are made at once: there's no animation to go through.
+    @ObjCMethod("animator") func animator() -> NSView { self }
     @ObjCMethod("isHidden") func isHidden() -> Bool { hidden }
     @ObjCMethod("isHiddenOrHasHiddenAncestor") func isHiddenOrHasHiddenAncestor() -> Bool { hidden || (superview?.isHiddenOrHasHiddenAncestor() ?? false) }
 

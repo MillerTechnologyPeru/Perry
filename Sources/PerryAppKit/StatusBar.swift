@@ -33,6 +33,13 @@ enum StatusItems {
         NSStatusBar.system.items.first { UInt(bitPattern: $0.objcObject) == key }
     }
 
+    /// The item whose window a view is in: its button, the button's
+    /// superview or its custom view.
+    static func item(showing view: NSView?) -> NSStatusItem? {
+        guard let window = view?.window else { return nil }
+        return NSStatusBar.system.items.first { $0.itemWindow === window }
+    }
+
     /// A status bar's height, and an item's.
     static let thickness: CGFloat = 22
 
@@ -468,6 +475,16 @@ open class NSStatusBarButton: NSButton {
     @ObjCMethod("setToolTip:") override func setToolTip(_ toolTip: String?) {
         super.setToolTip(toolTip)
         statusItem?.changed()
+    }
+    /// A click on the button of an item with a menu opens the menu, as a
+    /// click on the item does: apps set the menu and click, to open it
+    /// from the button's action.
+    @ObjCMethod("performClick:") override func performClick(_ sender: NSObject?) {
+        if let statusItem, let menu = statusItem.itemMenu() {
+            statusItem.popUpMenu(menu)
+        } else {
+            super.performClick(sender)
+        }
     }
     @ObjCMethod("appearsDisabled") func buttonAppearsDisabled() -> Bool { appearsDisabled }
     @ObjCMethod("setAppearsDisabled:") func setAppearsDisabled(_ value: Bool) { appearsDisabled = value }
