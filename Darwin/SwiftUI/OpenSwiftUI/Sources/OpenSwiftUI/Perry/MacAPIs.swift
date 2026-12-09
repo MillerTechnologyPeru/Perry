@@ -77,6 +77,7 @@ extension Image {
 
 extension ImageRenderer {
     /// The rendered image as an NSImage, at its size in points.
+    @MainActor
     final public var nsImage: PerryNSImage? {
         guard let cgImage else { return nil }
         let size = CGSize(width: CGFloat(cgImage.width) / scale, height: CGFloat(cgImage.height) / scale)
