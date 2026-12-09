@@ -178,14 +178,14 @@ public func MacAnimatePalette(_ window: WindowRef?, _ table: CTabHandle?, _ sour
 /// void PmForeColor(short dstEntry), PmBackColor: the current port's window's palette entry as the color.
 @c(_PmForeColor)
 public func PmForeColor(_ index: Int16) {
-    guard var color = color(index) else { return }
-    carbon_RGBForeColor(&color)
+    guard let color = color(index) else { return }
+    carbon_current_port().pointee.foreground = color
 }
 
 @c(_PmBackColor)
 public func PmBackColor(_ index: Int16) {
-    guard var color = color(index) else { return }
-    carbon_RGBBackColor(&color)
+    guard let color = color(index) else { return }
+    carbon_current_port().pointee.background = color
 }
 
 private func color(_ index: Int16) -> CPerryCarbon.RGBColor? {
