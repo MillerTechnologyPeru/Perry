@@ -64,6 +64,9 @@ open class MTLTexture: NSObject, MTLTextureProtocol {
     var descriptor = perry_m2v_texture_descriptor()
     var label: String?
     var framebufferOnly = false
+    /// The IOSurface (retained) the texture was made over, and its plane.
+    var surface: UnsafeMutableRawPointer?
+    var surfacePlane = 0
 
     init(handle: perry_m2v_handle, device: MTLDevice, parent: MTLTexture? = nil) {
         self.handle = handle
@@ -75,6 +78,7 @@ open class MTLTexture: NSObject, MTLTextureProtocol {
 
     deinit {
         if let handle { M2V.api.texture_release(handle) }
+        if let surface { ObjCRuntime.release(surface) }
     }
 
     @ObjCMethod("device") func device() -> MTLDevice? { owner }
