@@ -102,7 +102,7 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e MIN="$min" -e FIXTURE
         libs=$out/libSystem/libSystem.dylib flags=""
         case $file in *.m) libs="$libs $out/libobjc/libobjc.dylib" flags="-fobjc-exceptions -fblocks" ;; esac
         grep -q -E "NSString|NSAutoreleasePool|NSInsetRect" Tests/Fixtures/$file && libs="$libs $out/Foundation/Foundation.dylib"
-        grep -q NSView Tests/Fixtures/$file && libs="$libs $out/AppKit/AppKit.dylib"
+        grep -qE "NSView|NSApplication|NSWindow" Tests/Fixtures/$file && libs="$libs $out/AppKit/AppKit.dylib"
         grep -q AudioDeviceAddIOProc Tests/Fixtures/$file && libs="$libs $out/CoreAudio/CoreAudio.dylib"
         clang -target i386-apple-macosx$MIN -fno-stack-protector $flags -c Tests/Fixtures/$file -o $out/$name.o -isystem Tests/Fixtures/include
         # legacy_start links as Mac programs do: at 0x1000, from crt1'"'"'s start.
