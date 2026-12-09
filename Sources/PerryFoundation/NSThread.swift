@@ -137,8 +137,8 @@ enum Threads {
 
     /// Runs `selector` on the main thread from its run loop, or at once when
     /// already there and waiting; with `wait`, blocks until it has run.
-    static func performOnMain(_ target: id, _ selector: SEL, _ argument: id?, wait: Bool) {
-        perform(target, selector, argument, on: main, wait: wait)
+    static func performOnMain(_ target: id, _ selector: SEL, _ argument: id?, wait: Bool, modes: id? = nil) {
+        perform(target, selector, argument, on: main, wait: wait, modes: modes)
     }
 
     /// The run loop of a thread, made for it if it has none yet; the thread
@@ -155,12 +155,13 @@ enum Threads {
     /// Runs `selector` on `thread` from its run loop, or at once when that
     /// is the calling thread and waiting; with `wait`, blocks until it has
     /// run.
-    static func perform(_ target: id, _ selector: SEL, _ argument: id?, on thread: id, wait: Bool) {
+    static func perform(_ target: id, _ selector: SEL, _ argument: id?, on thread: id, wait: Bool, modes: id? = nil) {
         if wait && thread == current {
             _ = ObjC.send(target, selector, argument)
             return
         }
-        guard let runLoop = runLoop(of: thread) else { return }
+        let modeNames = RunLoopModes.names(modes, fallback: RunLoopModes.kCFRunLoopCommonModes)
+        guard let runLoop = runLoop(of: thread), !modeNames.isEmpty else { return }
         var done = false
         let mutex = UnsafeMutablePointer<pthread_mutex_t>.allocate(capacity: 1)
         let condition = UnsafeMutablePointer<pthread_cond_t>.allocate(capacity: 1)
@@ -183,7 +184,7 @@ enum Threads {
             }
         }
         let timer = Timers.make(request)
-        Timers.add(timer, to: runLoop)
+        runLoop.add(timer, modes: modeNames)
         ObjC.release(timer)
         guard wait else { return }
         pthread_mutex_lock(mutex)
@@ -334,7 +335,8 @@ extension NSObject {
 
     @ObjCMethod("performSelectorOnMainThread:withObject:waitUntilDone:modes:", borrowsReceiver: true)
     func performOnMain(_ selector: ObjCSelector, with argument: ObjCObject?, waitUntilDone wait: Bool, modes: ObjCObject?) {
-        performOnMain(selector, with: argument, waitUntilDone: wait)
+        Threads.performOnMain(objcObject, selector.pointer.assumingMemoryBound(to: CChar.self),
+                              argument?.id, wait: wait, modes: modes?.id)
     }
 
     @ObjCMethod("performSelector:onThread:withObject:waitUntilDone:", borrowsReceiver: true)
@@ -346,7 +348,8 @@ extension NSObject {
     @ObjCMethod("performSelector:onThread:withObject:waitUntilDone:modes:", borrowsReceiver: true)
     func perform(_ selector: ObjCSelector, on thread: ObjCObject, with argument: ObjCObject?, waitUntilDone wait: Bool,
                  modes: ObjCObject?) {
-        perform(selector, on: thread, with: argument, waitUntilDone: wait)
+        Threads.perform(objcObject, selector.pointer.assumingMemoryBound(to: CChar.self), argument?.id,
+                        on: thread.id, wait: wait, modes: modes?.id)
     }
 
     @ObjCMethod("performSelectorInBackground:withObject:")
