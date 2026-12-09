@@ -1,14 +1,17 @@
 // kqueue and kevent over epoll. A kqueue is an epoll descriptor with a
 // table of what was registered on it: reading and writing descriptors
 // (EVFILT_READ, EVFILT_WRITE), timers (EVFILT_TIMER, a timerfd each), user
-// events (EVFILT_USER, which an eventfd of the queue's wakes it for) and
-// Mach ports (EVFILT_MACHPORT, which mach.c's ports tell the queues about
-// as messages arrive).
+// events (EVFILT_USER, which an eventfd of the queue's wakes it for), Mach
+// ports (EVFILT_MACHPORT, which mach.c's ports tell the queues about as
+// messages arrive) and processes' exits (EVFILT_PROC's NOTE_EXIT, a pidfd
+// each).
 // Events come back as Darwin's struct kevent, with EV_ADD, EV_DELETE,
 // EV_ENABLE, EV_DISABLE, EV_ONESHOT, EV_CLEAR, EV_DISPATCH and EV_RECEIPT
 // as Darwin treats them; other filters are refused with EINVAL.
 
 #include "PerrySystem.h"
+
+int perry_signal_to_linux(int signal);
 
 #include <errno.h>
 #include <pthread.h>
@@ -18,8 +21,15 @@
 #include <string.h>
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
+#include <signal.h>
 #include <sys/ioctl.h>
+#include <sys/syscall.h>
 #include <sys/timerfd.h>
+#include <sys/wait.h>
+
+#ifndef SYS_pidfd_open
+#define SYS_pidfd_open 434    // every architecture's, from Linux 5.3
+#endif
 #include <time.h>
 #include <unistd.h>
 
@@ -48,7 +58,7 @@ struct darwin_kevent {
 struct darwin_timespec { long tv_sec; long tv_nsec; };
 
 enum {
-    EVFILT_READ_ = -1, EVFILT_WRITE_ = -2, EVFILT_MACHPORT_ = -8, EVFILT_TIMER_ = -7, EVFILT_USER_ = -10,
+    EVFILT_READ_ = -1, EVFILT_WRITE_ = -2, EVFILT_PROC_ = -5, EVFILT_MACHPORT_ = -8, EVFILT_TIMER_ = -7, EVFILT_USER_ = -10,
     EV_ADD_ = 0x1, EV_DELETE_ = 0x2, EV_ENABLE_ = 0x4, EV_DISABLE_ = 0x8, EV_ONESHOT_ = 0x10,
     EV_CLEAR_ = 0x20, EV_RECEIPT_ = 0x40, EV_DISPATCH_ = 0x80, EV_ERROR_ = 0x4000, EV_EOF_ = 0x8000,
 };
@@ -57,6 +67,7 @@ enum {
     NOTE_SECONDS_ = 0x1, NOTE_USECONDS_ = 0x2, NOTE_NSECONDS_ = 0x4, NOTE_ABSOLUTE_ = 0x8,
     NOTE_TRIGGER_ = 0x01000000, NOTE_FFLAGSMASK_ = 0x00ffffff, NOTE_FFCTRLMASK_ = 0xc0000000,
     NOTE_FFAND_ = 0x40000000, NOTE_FFOR_ = 0x80000000, NOTE_FFCOPY_ = 0xc0000000,
+    NOTE_EXIT_ = 0x80000000, NOTE_EXITSTATUS_ = 0x04000000,
 };
 
 /// MACH_RCV_MSG: a Mach port's event takes the message into the buffer the
@@ -64,7 +75,7 @@ enum {
 enum { MACH_RCV_MSG_ = 0x2, MACH_RCV_TIMED_OUT_ = 0x10004003 };
 
 /// What epoll's data says a ready descriptor is.
-enum { TAG_DESCRIPTOR = 1, TAG_TIMER = 2, TAG_WAKE = 3 };
+enum { TAG_DESCRIPTOR = 1, TAG_TIMER = 2, TAG_WAKE = 3, TAG_PROCESS = 4 };
 
 typedef struct entry {
     uintptr_t ident;
@@ -76,7 +87,7 @@ typedef struct entry {
     uint64_t ext[2];        // a Mach port's receive buffer and its size
     bool enabled;
     bool triggered;         // a user event, until delivered
-    int timer;              // a timer's timerfd, or -1
+    int timer;              // a timer's timerfd, a process's pidfd, or -1
     struct entry *next;
 } entry;
 
@@ -182,7 +193,7 @@ static int arm_timer(entry *e) {
 static int apply_change(queue *q, const struct kev *change) {
     int16_t filter = change->filter;
     if (filter != EVFILT_READ_ && filter != EVFILT_WRITE_ && filter != EVFILT_TIMER_ && filter != EVFILT_USER_ &&
-        filter != EVFILT_MACHPORT_)
+        filter != EVFILT_MACHPORT_ && filter != EVFILT_PROC_)
         return EINVAL;
     entry *e = find(q, change->ident, filter);
     if (change->flags & EV_DELETE_) {
@@ -212,6 +223,17 @@ static int apply_change(queue *q, const struct kev *change) {
         q->entries = e;
         added = true;
         if (filter == EVFILT_MACHPORT_) __atomic_fetch_add(&port_entries, 1, __ATOMIC_RELAXED);
+        if (filter == EVFILT_PROC_) {
+            // Readable once the process has exited, even if it already has.
+            e->timer = (int)syscall(SYS_pidfd_open, (pid_t)change->ident, 0);
+            if (e->timer < 0) {
+                int error = errno == EINVAL ? ESRCH : errno;
+                apply_change(q, &(struct kev){ .ident = e->ident, .filter = filter, .flags = EV_DELETE_ });
+                return error;
+            }
+            struct epoll_event event = { .events = EPOLLIN, .data.u64 = tag(TAG_PROCESS, e->timer) };
+            epoll_ctl(q->epoll, EPOLL_CTL_ADD, e->timer, &event);
+        }
     }
     if (change->flags & EV_ADD_) {
         e->flags = change->flags & (EV_ONESHOT_ | EV_CLEAR_ | EV_DISPATCH_);
@@ -255,6 +277,9 @@ static int apply_change(queue *q, const struct kev *change) {
         }
         return 0;
     }
+    case EVFILT_PROC_:
+        // Only the exit is told: forks and execs (NOTE_FORK, NOTE_EXEC) aren't.
+        return 0;
     case EVFILT_USER_: {
         uint32_t value = change->fflags & NOTE_FFLAGSMASK_;
         switch (change->fflags & NOTE_FFCTRLMASK_) {
@@ -290,6 +315,25 @@ static void delivered(queue *q, entry *e) {
 static void report(struct kev *out, entry *e, uint16_t extra, intptr_t data) {
     *out = (struct kev){ .ident = e->ident, .filter = e->filter, .flags = (uint16_t)(e->flags | extra),
                                    .fflags = e->filter == EVFILT_USER_ ? e->fflags : 0, .data = data, .udata = e->udata };
+}
+
+/// An exited process's event: NOTE_EXIT, with EV_EOF and EV_ONESHOT as
+/// Darwin gives them, and with NOTE_EXITSTATUS the wait status in the data,
+/// read without reaping the process so the program's own wait still can.
+/// The status is laid out alike on both systems, but signals are numbered
+/// apart.
+static void process_exited(struct kev *out, entry *e, int pidfd) {
+    intptr_t status = 0;
+    siginfo_t info = { 0 };
+    if ((e->fflags & NOTE_EXITSTATUS_) && waitid((idtype_t)3, (id_t)pidfd, &info, WEXITED | WNOWAIT) == 0) {   // P_PIDFD
+        int signal = 0;
+        for (int darwin = 1; darwin <= 31 && info.si_code != CLD_EXITED; darwin++)
+            if (perry_signal_to_linux(darwin) == info.si_status) { signal = darwin; break; }
+        if (info.si_code == CLD_EXITED) status = (info.si_status & 0xff) << 8;
+        else status = signal | (info.si_code == CLD_DUMPED ? 0x80 : 0);
+    }
+    report(out, e, EV_EOF_ | EV_ONESHOT_, status);
+    out->fflags = NOTE_EXIT_ | (e->fflags & NOTE_EXITSTATUS_);
 }
 
 /// The user events triggered and enabled, and the Mach ports with messages
@@ -402,6 +446,14 @@ static int kevent_core(int kq, const struct kev *changes, int change_count, stru
                 if (e->filter != EVFILT_TIMER_ || e->timer != fd || !e->enabled) continue;
                 report(&events[count++], e, 0, (intptr_t)expirations);
                 delivered(q, e);
+                break;
+            }
+        } else if (kind == TAG_PROCESS) {
+            for (entry *e = q->entries; e; e = e->next) {
+                if (e->filter != EVFILT_PROC_ || e->timer != fd) continue;
+                if (e->enabled && (e->fflags & NOTE_EXIT_)) process_exited(&events[count++], e, fd);
+                // The process is gone: its entry goes, as Darwin's does.
+                apply_change(q, &(struct kev){ .ident = e->ident, .filter = EVFILT_PROC_, .flags = EV_DELETE_ });
                 break;
             }
         } else if (kind == TAG_DESCRIPTOR) {

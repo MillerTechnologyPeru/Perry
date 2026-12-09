@@ -747,22 +747,6 @@ unsigned long long darwin_strtoull_l(const char *s, char **end, int base, locale
 
 // MARK: - Terminals
 
-/// An app has no terminal: Darwin's termios differs from Linux's, and the
-/// standard streams are the launcher's log.
-int darwin_tcgetattr(int fd, void *attributes) DARWIN_SYMBOL(tcgetattr);
-int darwin_tcgetattr(int fd, void *attributes) {
-    (void)fd; (void)attributes;
-    errno = ENOTTY;
-    return -1;
-}
-
-int darwin_tcsetattr(int fd, int action, const void *attributes) DARWIN_SYMBOL(tcsetattr);
-int darwin_tcsetattr(int fd, int action, const void *attributes) {
-    (void)fd; (void)action; (void)attributes;
-    errno = ENOTTY;
-    return -1;
-}
-
 /// A pseudo-terminal pair (Xcode gives a program it runs one for its
 /// console). Its window size is laid out alike on both systems; Darwin's
 /// termios isn't, so the terminal keeps Linux's default settings.
@@ -806,6 +790,118 @@ void darwin_cfmakeraw(struct darwin_termios *t) {
     t->c_cc[16] = 1;                                        // VMIN
     t->c_cc[17] = 0;                                        // VTIME
 }
+
+/// A flag's bit in Darwin's termios and in Linux's.
+struct termios_flag { unsigned long darwin; tcflag_t host; };
+
+static const struct termios_flag termios_input_flags[] = {
+    { 0x1, IGNBRK }, { 0x2, BRKINT }, { 0x4, IGNPAR }, { 0x8, PARMRK }, { 0x10, INPCK },
+    { 0x20, ISTRIP }, { 0x40, INLCR }, { 0x80, IGNCR }, { 0x100, ICRNL }, { 0x200, IXON },
+    { 0x400, IXOFF }, { 0x800, IXANY }, { 0x2000, IMAXBEL }, { 0x4000, IUTF8 },
+};
+static const struct termios_flag termios_output_flags[] = {
+    { 0x1, OPOST }, { 0x2, ONLCR }, { 0x4, XTABS }, { 0x10, OCRNL }, { 0x20, ONOCR },
+    { 0x40, ONLRET }, { 0x80, OFILL }, { 0x20000, OFDEL },
+};
+static const struct termios_flag termios_control_flags[] = {
+    { 0x100, CS6 }, { 0x200, CS7 }, { 0x400, CSTOPB }, { 0x800, CREAD }, { 0x1000, PARENB },
+    { 0x2000, PARODD }, { 0x4000, HUPCL }, { 0x8000, CLOCAL }, { 0x30000, CRTSCTS },
+};
+static const struct termios_flag termios_local_flags[] = {
+    { 0x1, ECHOKE }, { 0x2, ECHOE }, { 0x4, ECHOK }, { 0x8, ECHO }, { 0x10, ECHONL },
+    { 0x20, ECHOPRT }, { 0x40, ECHOCTL }, { 0x80, ISIG }, { 0x100, ICANON }, { 0x400, IEXTEN },
+    { 0x800, EXTPROC }, { 0x400000, TOSTOP }, { 0x800000, FLUSHO }, { 0x20000000, PENDIN },
+    { 0x80000000UL, NOFLSH },
+};
+
+/// Darwin's control characters' indices and Linux's.
+static const struct { int darwin, host; } termios_characters[] = {
+    { 0, VEOF }, { 1, VEOL }, { 2, VEOL2 }, { 3, VERASE }, { 4, VWERASE }, { 5, VKILL },
+    { 6, VREPRINT }, { 8, VINTR }, { 9, VQUIT }, { 10, VSUSP }, { 12, VSTART }, { 13, VSTOP },
+    { 14, VLNEXT }, { 15, VDISCARD }, { 16, VMIN }, { 17, VTIME },
+};
+
+/// Darwin's speeds are the baud rates; Linux's are codes.
+static const struct { unsigned long baud; speed_t code; } termios_speeds[] = {
+    { 0, B0 }, { 50, B50 }, { 75, B75 }, { 110, B110 }, { 134, B134 }, { 150, B150 }, { 200, B200 },
+    { 300, B300 }, { 600, B600 }, { 1200, B1200 }, { 1800, B1800 }, { 2400, B2400 }, { 4800, B4800 },
+    { 9600, B9600 }, { 19200, B19200 }, { 38400, B38400 }, { 57600, B57600 }, { 115200, B115200 },
+    { 230400, B230400 },
+};
+
+#define COUNT(array) (sizeof(array) / sizeof((array)[0]))
+
+static unsigned long termios_to_darwin(tcflag_t flags, const struct termios_flag *table, size_t count) {
+    unsigned long result = 0;
+    for (size_t i = 0; i < count; i++)
+        if ((flags & table[i].host) == table[i].host && table[i].host)
+            result |= table[i].darwin;
+    return result;
+}
+
+static tcflag_t termios_to_linux(unsigned long flags, const struct termios_flag *table, size_t count) {
+    tcflag_t result = 0;
+    for (size_t i = 0; i < count; i++)
+        if ((flags & table[i].darwin) == table[i].darwin)
+            result |= table[i].host;
+    return result;
+}
+
+/// A terminal's settings, in Darwin's termios. A disabled control character
+/// is 0 on Linux and 0xff (_POSIX_VDISABLE) on Darwin.
+int darwin_tcgetattr(int fd, struct darwin_termios *t) DARWIN_SYMBOL(tcgetattr);
+int darwin_tcgetattr(int fd, struct darwin_termios *t) {
+    struct termios linux_t;
+    if (tcgetattr(fd, &linux_t) != 0)
+        return -1;
+    memset(t, 0, sizeof(*t));
+    t->c_iflag = termios_to_darwin(linux_t.c_iflag, termios_input_flags, COUNT(termios_input_flags));
+    t->c_oflag = termios_to_darwin(linux_t.c_oflag, termios_output_flags, COUNT(termios_output_flags));
+    t->c_cflag = termios_to_darwin(linux_t.c_cflag, termios_control_flags, COUNT(termios_control_flags));
+    t->c_lflag = termios_to_darwin(linux_t.c_lflag, termios_local_flags, COUNT(termios_local_flags));
+    memset(t->c_cc, 0xff, sizeof(t->c_cc));
+    for (size_t i = 0; i < COUNT(termios_characters); i++) {
+        cc_t value = linux_t.c_cc[termios_characters[i].host];
+        bool counted = termios_characters[i].darwin >= 16;    // VMIN and VTIME are numbers
+        t->c_cc[termios_characters[i].darwin] = (value == 0 && !counted) ? 0xff : value;
+    }
+    speed_t input = cfgetispeed(&linux_t), output = cfgetospeed(&linux_t);
+    for (size_t i = 0; i < COUNT(termios_speeds); i++) {
+        if (termios_speeds[i].code == input)
+            t->c_ispeed = termios_speeds[i].baud;
+        if (termios_speeds[i].code == output)
+            t->c_ospeed = termios_speeds[i].baud;
+    }
+    return 0;
+}
+
+/// Sets a terminal's settings from Darwin's termios: now (TCSANOW 0), after
+/// output drains (1) or after it drains and input is discarded (2), alike on
+/// both; TCSASOFT (0x10), which keeps the hardware settings, isn't kept.
+int darwin_tcsetattr(int fd, int action, const struct darwin_termios *t) DARWIN_SYMBOL(tcsetattr);
+int darwin_tcsetattr(int fd, int action, const struct darwin_termios *t) {
+    struct termios linux_t;
+    if (tcgetattr(fd, &linux_t) != 0)
+        return -1;
+    linux_t.c_iflag = termios_to_linux(t->c_iflag, termios_input_flags, COUNT(termios_input_flags));
+    linux_t.c_oflag = termios_to_linux(t->c_oflag, termios_output_flags, COUNT(termios_output_flags));
+    linux_t.c_cflag = termios_to_linux(t->c_cflag, termios_control_flags, COUNT(termios_control_flags));
+    linux_t.c_lflag = termios_to_linux(t->c_lflag, termios_local_flags, COUNT(termios_local_flags));
+    for (size_t i = 0; i < COUNT(termios_characters); i++) {
+        cc_t value = t->c_cc[termios_characters[i].darwin];
+        bool counted = termios_characters[i].darwin >= 16;
+        linux_t.c_cc[termios_characters[i].host] = (value == 0xff && !counted) ? 0 : value;
+    }
+    for (size_t i = 0; i < COUNT(termios_speeds); i++) {
+        if (termios_speeds[i].baud == t->c_ispeed)
+            cfsetispeed(&linux_t, termios_speeds[i].code);
+        if (termios_speeds[i].baud == t->c_ospeed)
+            cfsetospeed(&linux_t, termios_speeds[i].code);
+    }
+    return tcsetattr(fd, action & ~0x10, &linux_t);
+}
+
+#undef COUNT
 
 /// Discards a terminal's queued input or output: Darwin numbers the
 /// queues 1 (TCIFLUSH), 2 (TCOFLUSH) and 3 (TCIOFLUSH), Linux from 0.
@@ -1158,6 +1254,12 @@ int perry_ioctl(int fd, unsigned long request, va_list arguments) {
     case 0x20006602: linux_request = FIONCLEX; break;
     case 0x40087468: linux_request = TIOCGWINSZ; break;
     case 0x80087467: linux_request = TIOCSWINSZ; break;
+    case 0x40047477: linux_request = TIOCGPGRP; break;
+    case 0x80047476: linux_request = TIOCSPGRP; break;
+    case 0x20007471: return ioctl(fd, TIOCNOTTY);
+    // Darwin's takes no argument; Linux's 0 doesn't take the terminal from
+    // another session.
+    case 0x20007461: return ioctl(fd, TIOCSCTTY, 0);
     default:
         errno = ENOTTY;
         return -1;

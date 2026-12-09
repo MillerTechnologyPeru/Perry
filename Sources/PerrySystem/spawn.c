@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <fcntl.h>
+#include <pwd.h>
 #include <unistd.h>
 
 int perry_signal_to_linux(int signal);
@@ -307,10 +308,95 @@ int darwin_posix_spawnp(pid_t *pid, const char *file, void **actions, void **att
 
 extern char **environ;
 
+static int exec(const char *name, char *const argv[], char *const envp[], int search);
+
+/// An environment with HOME, SHELL, USER and LOGNAME the user's, as login
+/// sets them: after the rest of `envp` when `keep` (-p), else after TERM alone.
+static char **login_environment(char *const envp[], int keep, const struct passwd *user) {
+    size_t count = 0;
+    while (keep && envp && envp[count]) count++;
+    char **made = calloc(count + 7, sizeof *made);
+    if (!made) return NULL;
+    size_t used = 0;
+    static const char *const set[] = { "HOME=", "SHELL=", "USER=", "LOGNAME=" };
+    for (size_t i = 0; envp && envp[i]; i++) {
+        int replaced = 0;
+        for (size_t j = 0; j < 4; j++)
+            replaced |= strncmp(envp[i], set[j], strlen(set[j])) == 0;
+        if (!replaced && (keep || strncmp(envp[i], "TERM=", 5) == 0))
+            made[used++] = envp[i];
+    }
+    const char *values[] = { user->pw_dir, user->pw_shell, user->pw_name, user->pw_name };
+    for (size_t j = 0; j < 4; j++)
+        if (asprintf(&made[used], "%s%s", set[j], values[j] ? values[j] : "") >= 0) used++;
+    if (!keep) made[used++] = "PATH=/usr/bin:/bin:/usr/sbin:/sbin";
+    made[used] = NULL;
+    return made;
+}
+
+/// Darwin's `login -f [-lpq] [-h host] user [program [arguments]]`, for the
+/// user this process runs as, already authenticated: Terminal and Ghostty
+/// start shells so. Linux's login takes other options and authenticates
+/// again, so this execs the program, or the user's shell, itself. It's a
+/// login session (argv[0] begins with a hyphen, in the home directory)
+/// unless -l. Returns -1 with errno set, or 1 when it isn't such a call.
+static int exec_login(char *const argv[], char *const envp[]) {
+    int preauthenticated = 0, not_session = 0, keep = 0, index = 1;
+    for (; argv[index] && argv[index][0] == '-' && argv[index][1]; index++) {
+        if (strcmp(argv[index], "--") == 0) { index++; break; }
+        for (const char *flag = argv[index] + 1; *flag; flag++) {
+            switch (*flag) {
+            case 'f': preauthenticated = 1; break;
+            case 'l': not_session = 1; break;
+            case 'p': keep = 1; break;
+            case 'q': break;
+            case 'h':
+                if (!flag[1] && argv[index + 1]) index++;
+                flag += strlen(flag) - 1;
+                break;
+            default: return 1;
+            }
+        }
+    }
+    struct passwd *user = getpwuid(getuid());
+    if (!preauthenticated || !argv[index] || !user || strcmp(argv[index], user->pw_name) != 0)
+        return 1;
+    char *const *rest = argv + index + 1;
+    const char *program = rest[0] ? rest[0] : (user->pw_shell && *user->pw_shell ? user->pw_shell : "/bin/sh");
+    size_t count = 0;
+    while (rest[count]) count++;
+    char **arguments = calloc(count + 2, sizeof *arguments);
+    char **environment = login_environment(envp, keep, user);
+    if (!arguments || !environment) {
+        free(arguments);
+        free(environment);
+        errno = ENOMEM;
+        return -1;
+    }
+    for (size_t i = 1; i < count; i++) arguments[i] = rest[i];
+    const char *base = strrchr(program, '/');
+    base = base ? base + 1 : program;
+    char *dashed = NULL;
+    if (!not_session && asprintf(&dashed, "-%s", base) >= 0) arguments[0] = dashed;
+    else arguments[0] = (char *)base;
+    if (!not_session && user->pw_dir && chdir(user->pw_dir) != 0) (void)chdir("/");
+    exec(program, arguments, environment, 1);
+    int error = errno;
+    free(dashed);
+    free(arguments);
+    free(environment);
+    errno = error;
+    return -1;
+}
+
 // The exec family: a Mac program replaces this one with Perry running it
 // (Xcode's gcc driver runs the compiler for the architecture this way);
 // anything else, as the system execs it.
 static int exec(const char *name, char *const argv[], char *const envp[], int search) {
+    if (argv && argv[0] && name && strcmp(name, "/usr/bin/login") == 0) {
+        int status = exec_login(argv, envp);
+        if (status <= 0) return status;
+    }
     char *path = resolve(name, search);
     if (is_macho(path)) {
         char loader[4096];
