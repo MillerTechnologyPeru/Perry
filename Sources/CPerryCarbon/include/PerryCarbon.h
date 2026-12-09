@@ -110,6 +110,20 @@ typedef struct {
 } PixPat, *PixPatPtr, **PixPatHandle;
 
 typedef struct {
+    int16_t crsrType;
+    PixMapHandle crsrMap;
+    Handle crsrData;
+    Handle crsrXData;
+    int16_t crsrXValid;
+    Handle crsrXHandle;
+    uint16_t crsr1Data[16];
+    uint16_t crsrMask[16];
+    Point crsrHotSpot;
+    int32_t crsrXTable;
+    int32_t crsrID;
+} CCrsr, *CCrsrPtr, **CCrsrHandle;
+
+typedef struct {
     int16_t what;
     uint32_t message;
     uint32_t when;
@@ -380,12 +394,18 @@ typedef struct carbon_port {
     Point patternOrigin;
     uint8_t backPattern[8];
     PixPatHandle penPixPat, backPixPat, fillPixPat;
+    void *customXFerProc;
+    uint32_t customXFerFlags, customXFerRefCon;
 } carbon_port, *CGrafPtr;
 
 #define CARBON_PORT_MAGIC 0x50525450u   // 'PRTP'
 
 CTabHandle carbon_GetCTable(int16_t identifier);
 void carbon_DisposeCTable(CTabHandle table);
+void carbon_SetCursor(const void *cursor);
+const BitMap *carbon_GetPortBitMapForCopyBits(CGrafPtr port);
+OSStatus carbon_CreateCGContextForPort(CGrafPtr port, void **context);
+bool carbon_named_cursor_exists(const char *name);
 CGrafPtr carbon_port_new(int width, int height, int depth, void *pixels, long rowBytes);
 void carbon_port_resize(CGrafPtr port, int width, int height);
 void carbon_port_free(CGrafPtr port);
