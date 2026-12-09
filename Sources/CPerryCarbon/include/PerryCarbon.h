@@ -400,15 +400,14 @@ typedef struct carbon_port {
 
 #define CARBON_PORT_MAGIC 0x50525450u   // 'PRTP'
 
-CTabHandle carbon_GetCTable(int16_t identifier);
-void carbon_DisposeCTable(CTabHandle table);
-void carbon_RGBForeColor(const RGBColor *color);
-void carbon_RGBBackColor(const RGBColor *color);
 /// In Swift: plays a picture's opcodes into the current port, scaled to the rectangle.
 bool carbon_picture_play(const void *bytes, size_t length, const Rect *frame);
-void carbon_SetCursor(const void *cursor);
-const BitMap *carbon_GetPortBitMapForCopyBits(CGrafPtr port);
-OSStatus carbon_CreateCGContextForPort(CGrafPtr port, void **context);
+// The calls of the Carbon API by their C names, for Swift: their own names are the API's symbols.
+CTabHandle carbon_ctable_new(int16_t identifier);
+void carbon_ctable_dispose(CTabHandle table);
+const BitMap *carbon_port_copybits_bitmap(CGrafPtr port);
+OSStatus carbon_port_context(CGrafPtr port, void **context);
+void carbon_cursor_arrow(void);
 bool carbon_named_cursor_exists(const char *name);
 CGrafPtr carbon_port_new(int width, int height, int depth, void *pixels, long rowBytes);
 void carbon_port_resize(CGrafPtr port, int width, int height);
