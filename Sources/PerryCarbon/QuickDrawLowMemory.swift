@@ -96,13 +96,15 @@ public func LMSetTheGDevice(_ value: GDHandle?) { set("TheGDevice", UInt(bitPatt
 
 @c(_LMGetHiliteRGB)
 public func LMGetHiliteRGB(_ color: UnsafeMutablePointer<CPerryCarbon.RGBColor>?) {
-    let packed = get("HiliteRGB", 0xFFFF_FFFF_FFFF)
-    color?.pointee = CPerryCarbon.RGBColor(red: UInt16(truncatingIfNeeded: packed >> 32), green: UInt16(truncatingIfNeeded: packed >> 16),
-                                           blue: UInt16(truncatingIfNeeded: packed))
+    color?.pointee = CPerryCarbon.RGBColor(red: UInt16(truncatingIfNeeded: get("HiliteRed", 0xFFFF)),
+                                           green: UInt16(truncatingIfNeeded: get("HiliteGreen", 0xFFFF)),
+                                           blue: UInt16(truncatingIfNeeded: get("HiliteBlue", 0xFFFF)))
 }
 
 @c(_LMSetHiliteRGB)
 public func LMSetHiliteRGB(_ color: UnsafePointer<CPerryCarbon.RGBColor>?) {
     guard let color else { return }
-    set("HiliteRGB", UInt(color.pointee.red) << 32 | UInt(color.pointee.green) << 16 | UInt(color.pointee.blue))
+    set("HiliteRed", UInt(color.pointee.red))
+    set("HiliteGreen", UInt(color.pointee.green))
+    set("HiliteBlue", UInt(color.pointee.blue))
 }
