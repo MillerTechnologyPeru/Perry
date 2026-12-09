@@ -27,6 +27,12 @@ private func measure() -> Graphite2D.Port {
 
 /// Draws at the pen and moves it past, in a port with pixels to draw in or not.
 private func draw(_ bytes: UnsafeBufferPointer<UInt8>) {
+    if let recorder = PictureRecorder.current {
+        let at = carbon_current_port().pointee.pen
+        recorder.text(Array(bytes), at: at)
+        carbon_current_port().pointee.pen = Point(v: at.v, h: at.h &+ width(bytes))
+        return
+    }
     let port = takingText(drawingPort() ?? Graphite2D.Port(portRect: .zero))
     port.drawText(macRoman: bytes, fonts: fonts(port))
     carbon_current_port().pointee.pen = Point(v: port.pen.location.v, h: port.pen.location.h)
