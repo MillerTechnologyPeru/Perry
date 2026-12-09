@@ -424,6 +424,8 @@ static struct named_cursor *named_cursor(const char *name, bool make) {
     return make ? spare : NULL;
 }
 
+bool carbon_named_cursor_exists(const char *name) { return named_cursor(name, false) != NULL; }
+
 OSStatus carbon_QDRegisterNamedPixMapCursor(PixMapHandle pixels, PixMapHandle mask, Point hotSpot, const char *name)
     CARBON_SYMBOL(QDRegisterNamedPixMapCursor);
 OSStatus carbon_QDRegisterNamedPixMapCursor(PixMapHandle pixels, PixMapHandle mask, Point hotSpot, const char *name) {

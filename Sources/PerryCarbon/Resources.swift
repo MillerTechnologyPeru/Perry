@@ -16,7 +16,7 @@ import GraphiteResources
 // are big-endian, as programs on Intel Macs read them too.
 
 /// CoreServices' Memory Manager.
-private enum Handles {
+enum Handles {
 
     private typealias New = @convention(c) (Int) -> UnsafeMutableRawPointer?
     private typealias Dispose = @convention(c) (UnsafeMutableRawPointer?) -> Void

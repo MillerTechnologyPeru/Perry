@@ -930,3 +930,13 @@ OSErr carbon_PlotCIconHandle(const Rect *rect, int16_t alignment, int16_t transf
 
 void carbon_GlobalToLocal(Point *point) CARBON_SYMBOL(GlobalToLocal);
 void carbon_LocalToGlobal(Point *point) CARBON_SYMBOL(LocalToGlobal);
+
+// MARK: - Calls for Swift
+
+void carbon_SetCursor(const void *cursor) CARBON_SYMBOL(SetCursor);
+
+CTabHandle carbon_ctable_new(int16_t identifier) { return carbon_GetCTable(identifier); }
+void carbon_ctable_dispose(CTabHandle table) { carbon_DisposeCTable(table); }
+const BitMap *carbon_port_copybits_bitmap(CGrafPtr port) { return carbon_GetPortBitMapForCopyBits(port); }
+OSStatus carbon_port_context(CGrafPtr port, void **context) { return carbon_CreateCGContextForPort(port, context); }
+void carbon_cursor_arrow(void) { carbon_SetCursor(NULL); }

@@ -25,7 +25,10 @@ func drawingPort() -> Graphite2D.Port? {
     drawing.pen.location = GraphiteCore.Point(v: record.pen.v, h: record.pen.h)
     drawing.pen.size = GraphiteCore.Point(v: record.penSize.v, h: record.penSize.h)
     drawing.pen.mode = TransferMode(rawValue: record.penMode)
-    drawing.pen.pattern = withUnsafeBytes(of: record.penPattern) { Graphite2D.Pattern($0) }
+    drawing.pen.pattern = record.penPixPat != nil ? pattern(from: record.penPixPat)
+        : withUnsafeBytes(of: record.penPattern) { Graphite2D.Pattern($0) }
+    drawing.backPattern = record.backPixPat != nil ? pattern(from: record.backPixPat)
+        : withUnsafeBytes(of: record.backPattern) { Graphite2D.Pattern($0) }
     drawing.pen.visibility = record.penVisibility
     return drawing
 }
@@ -97,19 +100,23 @@ private func draw(_ operation: ShapeOperation, _ rect: UnsafePointer<Rect>?,
     withDrawingPort { shape($0, operation, GraphiteCore.Rect(rect.pointee)) }
 }
 
-private func rectangle(_ operation: ShapeOperation, _ rect: UnsafePointer<Rect>?) {
+func rectangle(_ operation: ShapeOperation, _ rect: UnsafePointer<Rect>?) {
+    if let rect, let recorder = PictureRecorder.current { return recorder.rectangle(operation, rect.pointee) }
     draw(operation, rect) { $0.perform($1, rect: $2) }
 }
 
-private func oval(_ operation: ShapeOperation, _ rect: UnsafePointer<Rect>?) {
+func oval(_ operation: ShapeOperation, _ rect: UnsafePointer<Rect>?) {
+    if let rect, let recorder = PictureRecorder.current { return recorder.oval(operation, rect.pointee) }
     draw(operation, rect) { $0.perform($1, oval: $2) }
 }
 
-private func roundRect(_ operation: ShapeOperation, _ rect: UnsafePointer<Rect>?, _ width: Int16, _ height: Int16) {
+func roundRect(_ operation: ShapeOperation, _ rect: UnsafePointer<Rect>?, _ width: Int16, _ height: Int16) {
+    if let rect, let recorder = PictureRecorder.current { return recorder.roundRect(operation, rect.pointee, width, height) }
     draw(operation, rect) { $0.perform($1, roundRect: $2, ovalWidth: width, ovalHeight: height) }
 }
 
-private func arc(_ operation: ShapeOperation, _ rect: UnsafePointer<Rect>?, _ start: Int16, _ angle: Int16) {
+func arc(_ operation: ShapeOperation, _ rect: UnsafePointer<Rect>?, _ start: Int16, _ angle: Int16) {
+    if let rect, let recorder = PictureRecorder.current { return recorder.arc(operation, rect.pointee, start, angle) }
     draw(operation, rect) { $0.perform($1, arc: $2, startAngle: start, arcAngle: angle) }
 }
 
@@ -128,6 +135,11 @@ public func Move(_ dh: Int16, _ dv: Int16) {
 
 @c(_LineTo)
 public func LineTo(_ h: Int16, _ v: Int16) {
+    if let recorder = PictureRecorder.current {
+        recorder.line(from: carbon_current_port().pointee.pen, to: Point(v: v, h: h))
+        carbon_current_port().pointee.pen = Point(v: v, h: h)
+        return
+    }
     withDrawingPort { $0.line(to: GraphiteCore.Point(v: v, h: h)) }
     carbon_current_port().pointee.pen = Point(v: v, h: h)
 }
@@ -156,6 +168,7 @@ public func PenMode(_ mode: Int16) {
 @c(_PenPat)
 public func PenPat(_ address: UnsafeRawPointer?) {
     guard let address else { return }
+    clearPixPat(\.penPixPat)
     withUnsafeMutableBytes(of: &carbon_current_port().pointee.penPattern) {
         $0.copyMemory(from: UnsafeRawBufferPointer(start: address, count: 8))
     }
@@ -166,6 +179,7 @@ public func PenNormal() {
     let port = carbon_current_port()!
     port.pointee.penSize = Point(v: 1, h: 1)
     port.pointee.penMode = TransferMode.patCopy.rawValue
+    clearPixPat(\.penPixPat)
     withUnsafeMutableBytes(of: &port.pointee.penPattern) { $0.initializeMemory(as: UInt8.self, repeating: 0xFF) }
 }
 
@@ -198,6 +212,7 @@ public func SetPenState(_ state: UnsafePointer<CPerryCarbon.PenState>?) {
     port.pointee.pen = state.pointee.pnLoc
     port.pointee.penSize = state.pointee.pnSize
     port.pointee.penMode = state.pointee.pnMode
+    clearPixPat(\.penPixPat)
     withUnsafeMutableBytes(of: &port.pointee.penPattern) { to in
         withUnsafeBytes(of: state.pointee.pnPat) { to.copyMemory(from: $0) }
     }
@@ -293,8 +308,9 @@ public func FillArc(_ rect: UnsafePointer<Rect>?, _ start: Int16, _ angle: Int16
 
 // MARK: - Regions
 
-private func regionShape(_ operation: ShapeOperation, _ region: RgnHandle?) {
+func regionShape(_ operation: ShapeOperation, _ region: RgnHandle?) {
     guard region != nil else { return }
+    if let recorder = PictureRecorder.current { return recorder.region(operation, Regions.load(region)) }
     withDrawingPort { $0.perform(operation, region: Regions.load(region)) }
 }
 

@@ -100,6 +100,30 @@ typedef struct {
 } GDevice, *GDPtr, **GDHandle;
 
 typedef struct {
+    int16_t patType;
+    PixMapHandle patMap;
+    Handle patData;
+    Handle patXData;
+    int16_t patXValid;
+    Handle patXMap;
+    uint8_t pat1Data[8];
+} PixPat, *PixPatPtr, **PixPatHandle;
+
+typedef struct {
+    int16_t crsrType;
+    PixMapHandle crsrMap;
+    Handle crsrData;
+    Handle crsrXData;
+    int16_t crsrXValid;
+    Handle crsrXHandle;
+    uint16_t crsr1Data[16];
+    uint16_t crsrMask[16];
+    Point crsrHotSpot;
+    int32_t crsrXTable;
+    int32_t crsrID;
+} CCrsr, *CCrsrPtr, **CCrsrHandle;
+
+typedef struct {
     int16_t what;
     uint32_t message;
     uint32_t when;
@@ -368,10 +392,23 @@ typedef struct carbon_port {
     void *grafProcs;
     void *picSaveHandle, *polySaveHandle, *regionSaveHandle;
     Point patternOrigin;
+    uint8_t backPattern[8];
+    PixPatHandle penPixPat, backPixPat, fillPixPat;
+    void *customXFerProc;
+    uint32_t customXFerFlags, customXFerRefCon;
 } carbon_port, *CGrafPtr;
 
 #define CARBON_PORT_MAGIC 0x50525450u   // 'PRTP'
 
+/// In Swift: plays a picture's opcodes into the current port, scaled to the rectangle.
+bool carbon_picture_play(const void *bytes, size_t length, const Rect *frame);
+// The calls of the Carbon API by their C names, for Swift: their own names are the API's symbols.
+CTabHandle carbon_ctable_new(int16_t identifier);
+void carbon_ctable_dispose(CTabHandle table);
+const BitMap *carbon_port_copybits_bitmap(CGrafPtr port);
+OSStatus carbon_port_context(CGrafPtr port, void **context);
+void carbon_cursor_arrow(void);
+bool carbon_named_cursor_exists(const char *name);
 CGrafPtr carbon_port_new(int width, int height, int depth, void *pixels, long rowBytes);
 void carbon_port_resize(CGrafPtr port, int width, int height);
 void carbon_port_free(CGrafPtr port);
