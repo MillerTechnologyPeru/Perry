@@ -164,7 +164,8 @@ let package = Package(
         // Silica: CoreGraphics' drawing model in Swift, and its Cairo renderer.
         .package(url: "https://github.com/PureSwift/Silica.git", branch: "master"),
         // Graphite: the Mac Toolbox in Swift, which Carbon's provider is moving onto.
-        .package(url: "https://github.com/PureSwift/Graphite.git", branch: "master"),
+        // Without its FreeType trait: Carbon's QuickDraw text is in the built-in font.
+        .package(url: "https://github.com/PureSwift/Graphite.git", branch: "master", traits: []),
         // Cairo and FontConfig, which Silica renders with, and CoreGraphics
         // and CoreText use directly.
         .package(url: "https://github.com/PureSwift/Cairo.git", from: "1.4.0"),
@@ -379,6 +380,7 @@ let package = Package(
                 .product(name: "GraphiteFiles", package: "Graphite"),
                 .product(name: "GraphiteResources", package: "Graphite"),
                 .product(name: "GraphiteEvents", package: "Graphite"),
+                .product(name: "GraphiteText", package: "Graphite"),
             ],
             exclude: ["exports.txt"]
         ),

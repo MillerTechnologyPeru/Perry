@@ -342,6 +342,7 @@ CGrafPtr carbon_port_new(int width, int height, int depth, void *pixels, long ro
     port->penMode = 8;   // patCopy
     memset(port->penPattern, 0xff, sizeof port->penPattern);
     port->textSize = 12;
+    port->textMode = 1;   // srcOr
     port->device = carbon_main_device();
     return port;
 }

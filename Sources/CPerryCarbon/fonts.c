@@ -681,42 +681,6 @@ OSStatus carbon_ATSFontGetHorizontalMetrics(uint32_t reference, uint32_t options
 #endif
 }
 
-/// The current port's font's ascent, descent, widest advance and leading,
-/// in pixels at its size: its own font if it is one here, else a sans
-/// serif one.
-void carbon_GetFontInfo(FontInfo *info) CARBON_SYMBOL(GetFontInfo);
-void carbon_GetFontInfo(FontInfo *info) {
-#if PERRY_CARBON_FREETYPE
-    if (!info) return;
-    CGrafPtr port = carbon_current_port();
-    int size = port && port->textSize > 0 ? port->textSize : 12;
-    int index = port ? port->textFont - FAMILY_NUMBER_BASE : -1;
-    if (index < 0 || index >= font_count) index = font_named("sans-serif");
-    FT_Face face = index >= 0 ? face_for(&fonts[index]) : NULL;
-    if (!face || !face->units_per_EM) {
-        info->ascent = (int16_t)(size * 3 / 4 + 1);
-        info->descent = (int16_t)(size / 4 + 1);
-        info->widMax = (int16_t)size;
-        info->leading = 0;
-        return;
-    }
-    double scale = (double)size / face->units_per_EM;
-    info->ascent = (int16_t)ceil(face->ascender * scale);
-    info->descent = (int16_t)ceil(-face->descender * scale);
-    info->widMax = (int16_t)ceil(face->max_advance_width * scale);
-    int leading = (int)ceil((face->height - face->ascender + face->descender) * scale);
-    info->leading = (int16_t)(leading > 0 ? leading : 0);
-#else
-    if (!info) return;
-    CGrafPtr port = carbon_current_port();
-    int size = port && port->textSize > 0 ? port->textSize : 12;
-    info->ascent = (int16_t)(size * 3 / 4 + 1);
-    info->descent = (int16_t)(size / 4 + 1);
-    info->widMax = (int16_t)size;
-    info->leading = 0;
-#endif
-}
-
 // MARK: - ATSUI styles and layouts
 
 #define STYLE_MAGIC 0x41545359u    // 'ATSY'
