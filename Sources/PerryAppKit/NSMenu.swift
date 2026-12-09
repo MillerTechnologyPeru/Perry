@@ -166,8 +166,14 @@ open class NSMenu: NSObject {
     func update() {
         guard autoenablesItems else { return }
         for item in items where !item.separator {
+            // An item that opens a submenu is enabled whatever its action
+            // (AppKit's own -submenuAction:, which nothing answers to).
+            if item.submenu != nil {
+                item.enabled = true
+                continue
+            }
             guard let action = item.action else {
-                item.enabled = item.submenu != nil
+                item.enabled = false
                 continue
             }
             let name = action.name
