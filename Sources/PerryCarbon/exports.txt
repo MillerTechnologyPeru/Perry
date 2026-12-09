@@ -1651,7 +1651,7 @@ _FillCRgn
 _FillCPoly
 _GetCPixel
 _SetCPixel
-_MacGetPixel
+_GetPixel
 _GetCTSeed
 _Color2Index
 _InvertColor
@@ -1796,9 +1796,9 @@ _GetEntryColor
 _GetEntryUsage
 _SetEntryUsage
 _Palette2CTab
-_MacResizePalette
+_ResizePalette
 _AnimateEntry
-_MacAnimatePalette
+_AnimatePalette
 _PmForeColor
 _PmBackColor
 _Entry2Index
