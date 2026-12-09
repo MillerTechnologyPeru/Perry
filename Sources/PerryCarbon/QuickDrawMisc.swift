@@ -73,7 +73,7 @@ public func StdLine(_ point: Point) { LineTo(point.h, point.v) }
 @c(_StdBits)
 public func StdBits(_ source: UnsafePointer<BitMap>?, _ sourceRect: UnsafePointer<Rect>?, _ destinationRect: UnsafePointer<Rect>?,
                     _ mode: Int16, _ mask: RgnHandle?) {
-    CopyBits(source, carbon_GetPortBitMapForCopyBits(carbon_current_port()), sourceRect, destinationRect, mode, mask)
+    CopyBits(source, carbon_port_copybits_bitmap(carbon_current_port()), sourceRect, destinationRect, mode, mask)
 }
 
 /// void StdComment(short kind, short dataSize, Handle dataHandle): comments
@@ -329,7 +329,7 @@ public func GetCCursor(_ id: Int16) -> CCrsrHandle? {
 /// void SetCCursor(CCrsrHandle cCrsr), AllocCursor: the pointer is the
 /// system's, as SetCursor leaves it.
 @c(_SetCCursor)
-public func SetCCursor(_ cursor: CCrsrHandle?) { carbon_SetCursor(nil) }
+public func SetCCursor(_ cursor: CCrsrHandle?) { carbon_cursor_arrow() }
 
 @c(_AllocCursor)
 public func AllocCursor() {}
@@ -469,7 +469,7 @@ private struct Box { var x, y, width, height: Scalar }
 /// OSStatus QDBeginCGContext(CGrafPtr inPort, CGContextRef *outContext).
 @c(_QDBeginCGContext)
 public func QDBeginCGContext(_ port: CGrafPtr?, _ context: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
-    carbon_CreateCGContextForPort(port, context)
+    carbon_port_context(port, context)
 }
 
 /// OSStatus QDEndCGContext(CGrafPtr inPort, CGContextRef *inoutContext): released, and what it drew shown.
