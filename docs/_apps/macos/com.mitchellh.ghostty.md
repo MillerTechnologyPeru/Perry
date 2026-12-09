@@ -6,6 +6,18 @@ kind: app
 developer: Mitchell Hashimoto
 tags: [Swift]
 reports:
+  - pr: 631
+    date: 2026-12-09
+    perry: "0c81d38a"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.4.0"
+    hardware: Dell OptiPlex 7020
+    os: Debian 13
+    graphics: Metal
+    level: 3
+    source: body
+    notes: Runs the user's shell at Perry's default macOS version. Typing, Backspace, history, Ctrl+C, colour output and full-screen programs such as top work.
   - pr: 629
     date: 2026-12-09
     perry: "9e29bc6e"
@@ -45,3 +57,9 @@ It first ran only with `PERRY_OS_VERSION=14.5`: when Perry reports macOS
 `pointerStyle`, `onExitCommand` and `Image(nsImage:)`, which Perry's
 SwiftUI lacked, and it crashed. Perry's SwiftUI has them since #626
 and #629, so it runs at Perry's default, macOS 26.
+
+Keys reach the shell through Ghostty's own key handling: typing,
+Backspace, Up for history and Ctrl+C work, and so does colour output.
+Ghostty's terminfo is in macOS's layout (`78/xterm-ghostty`), which
+Linux's ncurses can't read, so `tput` and `top` failed until Perry gave
+Linux programs a copy in Linux's layout (#631).
