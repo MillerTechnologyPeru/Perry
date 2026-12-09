@@ -85,6 +85,12 @@ public func SetQDGlobalsRandomSeed(_ seed: Int32) {
     random.withLock { $0.seed = UInt32(bitPattern: seed) }
 }
 
+/// long GetQDGlobalsRandomSeed(void).
+@c(_GetQDGlobalsRandomSeed)
+public func GetQDGlobalsRandomSeed() -> Int32 {
+    random.withLock { Int32(bitPattern: $0.seed) }
+}
+
 /// short Random(void).
 @c(_Random)
 public func Random() -> Int16 {
