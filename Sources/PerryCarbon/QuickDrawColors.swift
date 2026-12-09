@@ -40,8 +40,8 @@ public func SetCPixel(_ h: Int16, _ v: Int16, _ value: UnsafePointer<CPerryCarbo
 }
 
 /// Boolean MacGetPixel(short h, short v): whether the pixel is black.
-@c(_MacGetPixel)
-public func MacGetPixel(_ h: Int16, _ v: Int16) -> UInt8 {
+@c(_GetPixel)
+public func GetPixel(_ h: Int16, _ v: Int16) -> UInt8 {
     guard let pixel = currentPixels()?.color(at: GraphiteCore.Point(v: v, h: h)) else { return 0 }
     return pixel == .white ? 0 : 1
 }
