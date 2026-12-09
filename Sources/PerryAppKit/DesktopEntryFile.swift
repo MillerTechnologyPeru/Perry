@@ -13,10 +13,10 @@ import PerryObjCInterop
 // or the system's, is the app's own: nothing is written over it or beside
 // it. Perry's own is written again when the app has moved, or Perry has.
 //
-// PERRY_APPKIT_DESKTOP_ENTRY=0 writes nothing.
+// PERRY_DESKTOP_ENTRY=0 writes nothing, as it does for an iOS app.
 
 enum DesktopEntryFile {
-    static var enabled: Bool { getenv("PERRY_APPKIT_DESKTOP_ENTRY").map { String(cString: $0) != "0" } ?? true }
+    static var enabled: Bool { getenv("PERRY_DESKTOP_ENTRY").map { String(cString: $0) != "0" } ?? true }
 
     nonisolated(unsafe) private static var written = false
 
