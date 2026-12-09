@@ -14,13 +14,13 @@ private typealias Color = Graphite2D.RGBColor
 
 // MARK: - Handles of records
 
-private func makeHandle<T>(_ record: UnsafeMutablePointer<T>) -> UnsafeMutablePointer<UnsafeMutablePointer<T>?> {
+func makeHandle<T>(_ record: UnsafeMutablePointer<T>) -> UnsafeMutablePointer<UnsafeMutablePointer<T>?> {
     let handle = malloc(MemoryLayout<UnsafeMutablePointer<T>?>.size)!.assumingMemoryBound(to: UnsafeMutablePointer<T>?.self)
     handle.initialize(to: record)
     return handle
 }
 
-private func zeroed<T>(_ type: T.Type, extra: Int = 0) -> UnsafeMutablePointer<T>? {
+func zeroed<T>(_ type: T.Type, extra: Int = 0) -> UnsafeMutablePointer<T>? {
     guard let memory = calloc(1, MemoryLayout<T>.size + extra) else { return nil }
     return memory.assumingMemoryBound(to: T.self)
 }
@@ -218,8 +218,41 @@ public func MakeRGBPat(_ pattern: PixPatHandle?, _ color: UnsafePointer<CPerryCa
 
 // MARK: - Resources
 
-private func be16(_ bytes: [UInt8], _ at: Int) -> Int { at + 2 <= bytes.count ? Int(bytes[at]) << 8 | Int(bytes[at + 1]) : 0 }
-private func be32(_ bytes: [UInt8], _ at: Int) -> Int { be16(bytes, at) << 16 | be16(bytes, at + 2) }
+func be16(_ bytes: [UInt8], _ at: Int) -> Int { at + 2 <= bytes.count ? Int(bytes[at]) << 8 | Int(bytes[at + 1]) : 0 }
+func be32(_ bytes: [UInt8], _ at: Int) -> Int { be16(bytes, at) << 16 | be16(bytes, at + 2) }
+
+/// A pixel map and its pixels, from a resource's bytes: a PixMap record, its
+/// color table, and the data it points to.
+func readPixMap(_ bytes: [UInt8], mapAt: Int, dataAt: Int) -> (PixMapHandle, Handle?)? {
+    guard mapAt + 50 <= bytes.count, let map = NewPixMap(), let record = map.pointee else { return nil }
+    record.pointee.rowBytes = Int16(be16(bytes, mapAt + 4))
+    record.pointee.bounds = Rect(top: Int16(be16(bytes, mapAt + 6)), left: Int16(be16(bytes, mapAt + 8)),
+                                 bottom: Int16(be16(bytes, mapAt + 10)), right: Int16(be16(bytes, mapAt + 12)))
+    record.pointee.pixelSize = Int16(be16(bytes, mapAt + 32))
+    record.pointee.cmpCount = Int16(be16(bytes, mapAt + 34))
+    record.pointee.cmpSize = Int16(be16(bytes, mapAt + 36))
+    let tableAt = be32(bytes, mapAt + 42)
+    if tableAt + 8 <= bytes.count {
+        let count = be16(bytes, tableAt + 6) + 1
+        if tableAt + 8 + 8 * count <= bytes.count, let table = zeroed(CPerryCarbon.ColorTable.self, extra: 8 * count) {
+            table.pointee.ctSize = Int16(count - 1)
+            let base = UnsafeMutableRawPointer(table)
+            for entry in 0..<count {
+                let at = tableAt + 8 + 8 * entry
+                for part in 0..<4 { base.storeBytes(of: UInt16(be16(bytes, at + 2 * part)), toByteOffset: 8 + 8 * entry + 2 * part, as: UInt16.self) }
+            }
+            carbon_DisposeCTable(record.pointee.pmTable)
+            record.pointee.pmTable = makeHandle(table)
+        }
+    }
+    let height = Int(record.pointee.bounds.bottom) - Int(record.pointee.bounds.top)
+    let length = (Int(record.pointee.rowBytes) & 0x3fff) * height
+    var data: Handle?
+    if dataAt + length <= bytes.count {
+        data = Handles.make(Array(bytes[dataAt..<dataAt + length])).map { $0.assumingMemoryBound(to: UnsafeMutablePointer<CChar>?.self) }
+    }
+    return (map, data)
+}
 
 /// PixPatHandle GetPixPat(short patID): the 'ppat' resource, as a pattern of
 /// bits, of pixels or of one color.
@@ -232,33 +265,10 @@ public func GetPixPat(_ id: Int16) -> PixPatHandle? {
     withUnsafeMutableBytes(of: &record.pointee.pat1Data) { $0.copyBytes(from: bytes[20..<28]) }
     switch record.pointee.patType {
     case 1:
-        let mapAt = be32(bytes, 2), dataAt = be32(bytes, 6)
-        guard mapAt + 50 <= bytes.count, let map = record.pointee.patMap?.pointee else { break }
-        map.pointee.rowBytes = Int16(be16(bytes, mapAt + 4))
-        map.pointee.bounds = Rect(top: Int16(be16(bytes, mapAt + 6)), left: Int16(be16(bytes, mapAt + 8)),
-                                  bottom: Int16(be16(bytes, mapAt + 10)), right: Int16(be16(bytes, mapAt + 12)))
-        map.pointee.pixelSize = Int16(be16(bytes, mapAt + 32))
-        map.pointee.cmpCount = Int16(be16(bytes, mapAt + 34))
-        map.pointee.cmpSize = Int16(be16(bytes, mapAt + 36))
-        let tableAt = be32(bytes, mapAt + 42)
-        if tableAt + 8 <= bytes.count {
-            let count = be16(bytes, tableAt + 6) + 1
-            if tableAt + 8 + 8 * count <= bytes.count, let table = zeroed(CPerryCarbon.ColorTable.self, extra: 8 * count) {
-                table.pointee.ctSize = Int16(count - 1)
-                let base = UnsafeMutableRawPointer(table)
-                for entry in 0..<count {
-                    let at = tableAt + 8 + 8 * entry
-                    for part in 0..<4 { base.storeBytes(of: UInt16(be16(bytes, at + 2 * part)), toByteOffset: 8 + 8 * entry + 2 * part, as: UInt16.self) }
-                }
-                carbon_DisposeCTable(map.pointee.pmTable)
-                map.pointee.pmTable = makeHandle(table)
-            }
-        }
-        let height = Int(map.pointee.bounds.bottom) - Int(map.pointee.bounds.top)
-        let length = (Int(map.pointee.rowBytes) & 0x3fff) * height
-        if dataAt + length <= bytes.count {
-            record.pointee.patData = Handles.make(Array(bytes[dataAt..<dataAt + length]))
-                .map { $0.assumingMemoryBound(to: UnsafeMutablePointer<CChar>?.self) }
+        if let (map, data) = readPixMap(bytes, mapAt: be32(bytes, 2), dataAt: be32(bytes, 6)) {
+            DisposePixMap(record.pointee.patMap)
+            record.pointee.patMap = map
+            record.pointee.patData = data
         }
     case 2:
         let dataAt = be32(bytes, 6)
