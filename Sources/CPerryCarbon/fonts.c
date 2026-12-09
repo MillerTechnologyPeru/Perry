@@ -548,13 +548,38 @@ uint32_t carbon_FMGetFontFromATSFontRef(uint32_t font) { return font_for(font) ?
 uint32_t carbon_FMGetATSFontRefFromFont(uint32_t font) CARBON_SYMBOL(FMGetATSFontRefFromFont);
 uint32_t carbon_FMGetATSFontRefFromFont(uint32_t font) { return font_for(font) ? font : 0; }
 
+bool carbon_font_data(int16_t family, const uint8_t **data, size_t *length, int *face) {
+    int index = family - FAMILY_NUMBER_BASE;
+    pthread_mutex_lock(&fonts_lock);
+    bool found = index >= 0 && index < font_count;
+    if (found) {
+        *data = fonts[index].data;
+        *length = fonts[index].length;
+        *face = fonts[index].face;
+    }
+    pthread_mutex_unlock(&fonts_lock);
+    return found;
+}
+
+int16_t carbon_family_number(const char *name) {
+    int index = font_named(name);
+    // FontConfig answers any name with some font: only the one asked for counts.
+    if (index < 0 || (strcasecmp(fonts[index].family, name) && strcasecmp(fonts[index].full, name)
+                      && strcasecmp(fonts[index].postscript, name))) return 0;
+    return (int16_t)(FAMILY_NUMBER_BASE + index);
+}
+
 /// A QuickDraw font number's family name, as a Pascal string; the system
 /// font's for 0.
 void carbon_GetFontName(int16_t family, unsigned char *name) CARBON_SYMBOL(GetFontName);
 void carbon_GetFontName(int16_t family, unsigned char *name) {
     if (!name) return;
     int index = family - FAMILY_NUMBER_BASE;
-    const char *text = index >= 0 && index < font_count && fonts[index].family[0] ? fonts[index].family : family == 0 ? "Lucida Grande" : "";
+    const char *text = index >= 0 && index < font_count && fonts[index].family[0] ? fonts[index].family : family == 0 ? "Lucida Grande" : NULL;
+    if (!text) {
+        carbon_classic_font_name(family, name);
+        return;
+    }
     size_t length = strlen(text) > 255 ? 255 : strlen(text);
     name[0] = (unsigned char)length;
     memcpy(name + 1, text, length);
