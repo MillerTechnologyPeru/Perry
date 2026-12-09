@@ -142,6 +142,22 @@ struct I386Tests {
         #expect(result.stdout.lines == ["launched content 200 100", "drew 200 100 in window 1"])
     }
 
+    @Test("A deferred quit runs modal callbacks and completes on the main thread",
+          .enabled(if: FileManager.default.fileExists(atPath: I386.fixture("legacy_deferred_quit").path)))
+    func legacyDeferredQuit() throws {
+        var environment = I386.environment
+        environment["SDL_VIDEODRIVER"] = "dummy"
+        environment["DISPLAY"] = ":99"
+        let result = try run(I386.perry32, [I386.fixture("legacy_deferred_quit").path], environment: environment)
+        #expect(result.status == 0, "\(result.stderr)")
+        #expect(result.stdout.lines == [
+            "synchronous callback ran in the modal mode",
+            "deferred cancellation returned",
+            "synchronous callback ran in the modal mode",
+            "worker's approval terminated on the main thread",
+        ])
+    }
+
     /// What legacy_redraw.m prints with Apple's AppKit on macOS.
     @Test("A view that marks itself while it draws is not drawn again",
           .enabled(if: FileManager.default.fileExists(atPath: I386.fixture("legacy_redraw").path)))
