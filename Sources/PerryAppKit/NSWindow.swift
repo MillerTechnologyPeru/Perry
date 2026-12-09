@@ -736,6 +736,8 @@ open class NSWindow: NSResponder {
 
     // MARK: Ordering and key status
 
+    /// Changes are made at once: there's no animation to go through.
+    @ObjCMethod("animator") func animator() -> NSWindow { self }
     @ObjCMethod("isVisible") func isVisible() -> Bool { visible }
     @ObjCMethod("setIsVisible:") func setIsVisible(_ value: Bool) { value ? orderFront(nil) : orderOut(nil) }
     @ObjCMethod("isKeyWindow") func isKeyWindow() -> Bool { Windows.key === self }
