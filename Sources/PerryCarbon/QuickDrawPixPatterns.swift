@@ -59,7 +59,7 @@ public func NewPixMap() -> PixMapHandle? {
     record.pointee.pixelSize = 1
     record.pointee.cmpCount = 1
     record.pointee.cmpSize = 1
-    record.pointee.pmTable = carbon_GetCTable(1)
+    record.pointee.pmTable = carbon_ctable_new(1)
     return makeHandle(record)
 }
 
@@ -67,7 +67,7 @@ public func NewPixMap() -> PixMapHandle? {
 @c(_DisposePixMap)
 public func DisposePixMap(_ map: PixMapHandle?) {
     guard let map else { return }
-    carbon_DisposeCTable(map.pointee?.pointee.pmTable)
+    carbon_ctable_dispose(map.pointee?.pointee.pmTable)
     freeHandle(map)
 }
 
@@ -76,7 +76,7 @@ public func DisposePixMap(_ map: PixMapHandle?) {
 @c(_CopyPixMap)
 public func CopyPixMap(_ source: PixMapHandle?, _ destination: PixMapHandle?) {
     guard let source, let destination, let from = source.pointee, let to = destination.pointee else { return }
-    carbon_DisposeCTable(to.pointee.pmTable)
+    carbon_ctable_dispose(to.pointee.pmTable)
     to.pointee = from.pointee
     to.pointee.pmTable = copyColorTable(from.pointee.pmTable)
 }
@@ -241,7 +241,7 @@ func readPixMap(_ bytes: [UInt8], mapAt: Int, dataAt: Int) -> (PixMapHandle, Han
                 let at = tableAt + 8 + 8 * entry
                 for part in 0..<4 { base.storeBytes(of: UInt16(be16(bytes, at + 2 * part)), toByteOffset: 8 + 8 * entry + 2 * part, as: UInt16.self) }
             }
-            carbon_DisposeCTable(record.pointee.pmTable)
+            carbon_ctable_dispose(record.pointee.pmTable)
             record.pointee.pmTable = makeHandle(table)
         }
     }
