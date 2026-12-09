@@ -404,6 +404,8 @@ CTabHandle carbon_GetCTable(int16_t identifier);
 void carbon_DisposeCTable(CTabHandle table);
 void carbon_RGBForeColor(const RGBColor *color);
 void carbon_RGBBackColor(const RGBColor *color);
+/// In Swift: plays a picture's opcodes into the current port, scaled to the rectangle.
+bool carbon_picture_play(const void *bytes, size_t length, const Rect *frame);
 void carbon_SetCursor(const void *cursor);
 const BitMap *carbon_GetPortBitMapForCopyBits(CGrafPtr port);
 OSStatus carbon_CreateCGContextForPort(CGrafPtr port, void **context);
