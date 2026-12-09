@@ -437,12 +437,26 @@ enum RunLoop {
     /// kCFRunLoopDefaultMode's slot, read when the loop runs: Foundation
     /// fills it at its start.
     nonisolated(unsafe) static var defaultModeSlot: UnsafeMutableRawPointer?
+    private typealias Main = @convention(c) () -> UnsafeMutableRawPointer?
+    private typealias AddCommonMode = @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> Void
+    nonisolated(unsafe) private static var main: Main?
+    nonisolated(unsafe) private static var addCommonMode: AddCommonMode?
 
     static func load(_ lookup: (String) -> UnsafeMutableRawPointer?) -> Bool {
         guard let run = lookup("perry_native_CFRunLoopRunInMode") else { return false }
         runInMode = unsafeBitCast(run, to: RunInMode.self)
         defaultModeSlot = lookup("_kCFRunLoopDefaultMode")
+        main = lookup("_CFRunLoopGetMain").map { unsafeBitCast($0, to: Main.self) }
+        addCommonMode = lookup("_CFRunLoopAddCommonMode").map { unsafeBitCast($0, to: AddCommonMode.self) }
         return true
+    }
+
+    static func prepareApplicationModes() {
+        guard let loop = main?() else { return }
+        for name in [Constants.NSModalPanelRunLoopMode, Constants.NSEventTrackingRunLoopMode] {
+            let mode = NSObject.string(name)
+            addCommonMode?(loop, mode.objcObject)
+        }
     }
 
     /// kCFRunLoopRunFinished: nothing to run.
@@ -451,8 +465,9 @@ enum RunLoop {
     /// Runs the run loop for up to `seconds`, returning after one source;
     /// whether anything was there to run.
     @discardableResult
-    static func run(for seconds: Double) -> Bool {
-        runInMode(defaultModeSlot?.load(as: UnsafeMutableRawPointer?.self), max(seconds, 0), true) != finished
+    static func run(for seconds: Double, mode: NSObject? = nil) -> Bool {
+        let name = mode?.objcObject ?? defaultModeSlot?.load(as: UnsafeMutableRawPointer?.self)
+        return runInMode(name, max(seconds, 0), true) != finished
     }
 }
 

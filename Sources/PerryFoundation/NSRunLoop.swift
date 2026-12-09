@@ -3,7 +3,7 @@ import Glibc
 import PerryObjCInterop
 
 /// A thread's run loop. Perry's run loops have timers and, on the main
-/// thread, the main dispatch queue, and every mode runs every timer. The
+/// thread, the main dispatch queue. Timers run in the modes that scheduled them. The
 /// main run loop behaves as if it had an input source, as it always does in
 /// a Darwin app: it waits for work instead of finishing when it has no
 /// timers. A run loop sleeps in poll(), woken through an eventfd and, on
@@ -19,6 +19,7 @@ final class RunLoopState {
     /// The NSRunLoop object, which also serves as the CFRunLoopRef.
     private(set) var object: id!
     private var timers: [id] = []
+    private var timerModes: [id: Set<String>] = [:]
     /// Observers added, retained, and blocks to perform, copied.
     private var observers: [id] = []
     private var blocks: [id] = []
@@ -30,9 +31,9 @@ final class RunLoopState {
     private var stopRequested = false
     /// Whether the loop is asleep waiting for something to happen.
     private var waiting = false
-    /// Modes CFRunLoopAddCommonMode added, beyond the default mode: names
-    /// only, as every mode is the same run loop here.
+    /// Modes CFRunLoopAddCommonMode added, beyond the default mode.
     private var addedModes: [String] = []
+    private var runningMode = RunLoopModes.kCFRunLoopDefaultMode
     /// Foundation's own work at points of each pass, NSNotificationQueue's:
     /// called with beforeTimers at the start of each pass, exit, and
     /// beforeWaiting where the loop goes to sleep or, with a timer already
@@ -80,30 +81,49 @@ final class RunLoopState {
         return body()
     }
 
-    /// Adds a timer, retaining it until it is invalidated. Safe from any thread.
-    func add(_ timer: id) {
-        // Retained before the loop has it: the loop's thread may fire a
-        // timer and let it go as soon as it is listed.
+    /// Retains a timer once even when it is scheduled in several modes.
+    func add(_ timer: id, modes: [String] = [RunLoopModes.kCFRunLoopDefaultMode]) {
+        guard let storage = Timers.storage(timer), storage.isValid, !modes.isEmpty else { return }
         _ = ObjC.retain(timer)
         let added = locked {
-            guard !timers.contains(timer) else { return false }
+            if let current = timerModes[timer] {
+                timerModes[timer] = current.union(modes)
+                return false
+            }
             timers.append(timer)
+            timerModes[timer] = Set(modes)
+            if !storage.runLoops.contains(where: { $0 === self }) { storage.runLoops.append(self) }
             return true
         }
         if !added { ObjC.release(timer) }
         wakeUp()
     }
 
-    func remove(_ timer: id) {
+    /// Returns true when the run loop no longer owns this timer.
+    @discardableResult
+    func remove(_ timer: id, mode: String? = nil) -> Bool {
         let removed = locked {
             guard let index = timers.firstIndex(of: timer) else { return false }
+            if let mode, let remaining = timerModes[timer]?.subtracting([mode]), !remaining.isEmpty {
+                timerModes[timer] = remaining
+                return false
+            }
             timers.remove(at: index)
+            timerModes[timer] = nil
             return true
         }
         if removed { ObjC.release(timer) }
+        return removed
     }
 
-    var hasTimers: Bool { locked { !timers.isEmpty } }
+    private func matchesMode(_ timer: id, _ mode: String) -> Bool {
+        guard let modes = timerModes[timer] else { return false }
+        return modes.contains(mode) || (modes.contains(RunLoopModes.kCFRunLoopCommonModes)
+            && (mode == RunLoopModes.kCFRunLoopDefaultMode || addedModes.contains(mode)))
+    }
+
+    func contains(_ timer: id, mode: String) -> Bool { locked { matchesMode(timer, mode) } }
+    var mode: String { locked { runningMode } }
 
     func add(observer: id) {
         // Retained first, as a timer is.
@@ -189,7 +209,9 @@ final class RunLoopState {
         return any
     }
 
-    func snapshotTimers() -> [id] { locked { timers } }
+    func snapshotTimers(in mode: String? = nil) -> [id] {
+        locked { mode.map { mode in timers.filter { matchesMode($0, mode) } } ?? timers }
+    }
 
     func stop() {
         locked { stopRequested = true }
@@ -204,17 +226,24 @@ final class RunLoopState {
     /// With `waitWhenEmpty`, running out of timers waits for `limit` instead,
     /// as a Darwin run loop with an input source does; without it given,
     /// the main loop and one with an input source wait.
-    func run(until limit: Double, returnAfterSourceHandled: Bool = false, waitWhenEmpty: Bool? = nil) -> Result {
+    func run(until limit: Double, mode: String = RunLoopModes.kCFRunLoopDefaultMode,
+             returnAfterSourceHandled: Bool = false, waitWhenEmpty: Bool? = nil) -> Result {
+        let previousMode = locked {
+            let previous = runningMode
+            runningMode = mode
+            return previous
+        }
+        defer { locked { runningMode = previousMode } }
         notify(RunLoopActivity.entry)
-        let result = runPasses(until: limit, returnAfterSourceHandled: returnAfterSourceHandled, waitWhenEmpty: waitWhenEmpty)
+        let result = runPasses(until: limit, mode: mode, returnAfterSourceHandled: returnAfterSourceHandled, waitWhenEmpty: waitWhenEmpty)
         notify(RunLoopActivity.exit)
         return result
     }
 
-    private func runPasses(until limit: Double, returnAfterSourceHandled: Bool, waitWhenEmpty: Bool?) -> Result {
+    private func runPasses(until limit: Double, mode: String, returnAfterSourceHandled: Bool, waitWhenEmpty: Bool?) -> Result {
         while true {
             if runBlocks(), returnAfterSourceHandled {
-                fireDueTimers()
+                fireDueTimers(in: mode)
                 return .handledSource
             }
             notify(RunLoopActivity.beforeTimers)
@@ -223,7 +252,7 @@ final class RunLoopState {
                 if returnAfterSourceHandled {
                     // Timers come due while the main queue keeps it busy too,
                     // as on Darwin, where each wake-up fires the timers due.
-                    fireDueTimers()
+                    fireDueTimers(in: mode)
                     return .handledSource
                 }
             }
@@ -241,10 +270,11 @@ final class RunLoopState {
                 if !split.removed.isEmpty {
                     timers = split.kept
                     invalid = split.removed
+                    for timer in invalid { timerModes[timer] = nil }
                 }
                 // Retained while the loop looks at it: another thread may
                 // invalidate it, taking it from the loop.
-                let due = timers.min { Timers.fireDate($0) < Timers.fireDate($1) }
+                let due = timers.lazy.filter { self.matchesMode($0, mode) }.min { Timers.fireDate($0) < Timers.fireDate($1) }
                 if let due { _ = ObjC.retain(due) }
                 return (due, due.map(Timers.fireDate) ?? .infinity)
             }
@@ -278,17 +308,17 @@ final class RunLoopState {
     /// When the next timer fires, after firing those due now: nil when the
     /// loop has no timers and nothing to wait for, the distant future when
     /// it has no timers but waits (the main loop, one with an input source).
-    func limitDate() -> Double? {
-        fireDueTimers()
-        if let next = snapshotTimers().filter({ Timers.isValid($0) }).map(Timers.fireDate).min() { return next }
+    func limitDate(in mode: String) -> Double? {
+        fireDueTimers(in: mode)
+        if let next = snapshotTimers(in: mode).filter({ Timers.isValid($0) }).map(Timers.fireDate).min() { return next }
         return isMain || locked({ ports > 0 }) ? Dates.distantFuture : nil
     }
 
     /// Fires the timers due now, earliest first, each once.
-    private func fireDueTimers() {
+    private func fireDueTimers(in mode: String) {
         let now = absoluteTimeNow()
         let due: [id] = locked {
-            timers.filter { Timers.isValid($0) && Timers.fireDate($0) <= now }
+            timers.filter { matchesMode($0, mode) && Timers.isValid($0) && Timers.fireDate($0) <= now }
                 .sorted { Timers.fireDate($0) < Timers.fireDate($1) }
                 .map { timer -> id in _ = ObjC.retain(timer); return timer }
         }
@@ -390,6 +420,13 @@ enum RunLoopModes {
     static let NSRunLoopCommonModes = "kCFRunLoopCommonModes"
     static let kCFRunLoopDefaultMode = NSDefaultRunLoopMode
     static let kCFRunLoopCommonModes = NSRunLoopCommonModes
+
+    static func name(_ mode: id?) -> String { Strings.value(of: mode) ?? kCFRunLoopDefaultMode }
+
+    static func names(_ modes: id?, fallback: String = kCFRunLoopDefaultMode) -> [String] {
+        guard let modes else { return [fallback] }
+        return Arrays.elements(modes).compactMap { Strings.value(of: $0) }
+    }
 }
 
 /// NSRunLoop.
@@ -419,23 +456,23 @@ public final class NSRunLoop: NSObject {
     func cfRunLoop() -> UnsafeMutableRawPointer { objcObject }
 
     @ObjCMethod("currentMode")
-    func currentMode() -> UnsafeMutableRawPointer? { RunLoopModes.NSDefaultRunLoopModeObject }
+    func currentMode() -> UnsafeMutableRawPointer? { state.map { Strings.autoreleased($0.mode) } }
 
     /// The timer records the run loop, so invalidating it takes it out.
     @ObjCMethod("addTimer:forMode:")
     func add(_ timer: ObjCObject, forMode mode: ObjCObject?) {
-        if let state, Timers.isValid(timer.id) { Timers.add(timer.id, to: state) }
+        if let state, Timers.isValid(timer.id) { state.add(timer.id, modes: [RunLoopModes.name(mode?.id)]) }
     }
 
     /// Sends the selector to the target on the loop's next pass, as a
-    /// perform request (order and modes aside: the loop runs one mode here).
+    /// perform request. The requested order is currently ignored.
     @ObjCMethod("performSelector:target:argument:order:modes:")
     func perform(_ selector: ObjCSelector, target: ObjCObject?, argument: ObjCObject?, order: UInt, modes: ObjCObject?) {
         guard let state, let target else { return }
         let request = Timers.make(TimerStorage(fireDate: absoluteTimeNow(), interval: 0, repeats: false, target: target.id,
                                                selector: selector.pointer.assumingMemoryBound(to: CChar.self), userInfo: nil, block: nil,
                                                argument: argument?.id, isPerformRequest: true))
-        Timers.add(request, to: state)
+        state.add(request, modes: RunLoopModes.names(modes?.id))
         ObjC.release(request)
     }
 
@@ -485,13 +522,13 @@ public final class NSRunLoop: NSObject {
     /// `date`, as on Darwin. NO when there is nothing to run.
     @ObjCMethod("runMode:beforeDate:")
     func run(mode: ObjCObject?, before date: NSDate) -> Bool {
-        guard let state, state.hasTimers || state.servesMainQueue || state.ports > 0 else { return false }
-        _ = state.run(until: date.date.timeIntervalSinceReferenceDate, waitWhenEmpty: state.ports > 0)
+        let name = RunLoopModes.name(mode?.id)
+        guard let state, !state.snapshotTimers(in: name).isEmpty || state.servesMainQueue || state.ports > 0 else { return false }
+        _ = state.run(until: date.date.timeIntervalSinceReferenceDate, mode: name, waitWhenEmpty: state.ports > 0)
         return true
     }
 
-    /// One pass for input, until `date`: as a run in the mode, which is
-    /// the one mode run loops have here.
+    /// One pass for input in the specified mode, until `date`.
     @ObjCMethod("acceptInputForMode:beforeDate:")
     func acceptInput(forMode mode: ObjCObject?, before date: NSDate) { _ = run(mode: mode, before: date) }
 
@@ -500,7 +537,7 @@ public final class NSRunLoop: NSObject {
     /// that waits all the same (the main loop, one with a port).
     @ObjCMethod("limitDateForMode:")
     func limitDate(forMode mode: ObjCObject?) -> UnsafeMutableRawPointer? {
-        state?.limitDate().flatMap { Dates.autoreleased($0) }
+        state?.limitDate(in: RunLoopModes.name(mode?.id)).flatMap { Dates.autoreleased($0) }
     }
 
     /// A Distributed Objects server's set-up, which has nothing to do here.
@@ -539,7 +576,7 @@ public func CFRunLoopRunInMode(_ mode: UnsafeMutableRawPointer?, _ seconds: Doub
                                _ returnAfterSourceHandled: Bool) -> Int32 {
     // A loop with an input source waits for it, as on Darwin.
     let state = RunLoops.current
-    return state.run(until: absoluteTimeNow() + seconds, returnAfterSourceHandled: returnAfterSourceHandled,
+    return state.run(until: absoluteTimeNow() + seconds, mode: RunLoopModes.name(mode), returnAfterSourceHandled: returnAfterSourceHandled,
                      waitWhenEmpty: state.ports > 0 ? true : nil).rawValue
 }
 
@@ -556,28 +593,28 @@ public func perry_CFRunLoopRemoveInputSource(_ runLoop: UnsafeMutableRawPointer?
     RunLoops.state(runLoop)?.removeSource()
 }
 
-/// An NSTimer is a CFRunLoopTimer; every mode is the same run loop here.
+/// An NSTimer is a CFRunLoopTimer.
 @c(_CFRunLoopAddTimer)
 public func CFRunLoopAddTimer(_ runLoop: UnsafeMutableRawPointer?, _ timer: UnsafeMutableRawPointer?,
                               _ mode: UnsafeMutableRawPointer?) {
     guard let state = RunLoops.state(runLoop), let timer else { return }
-    Timers.add(timer, to: state)
+    state.add(timer, modes: [RunLoopModes.name(mode)])
 }
 
-/// When the run loop's next timer fires; 0 when it has none. Every mode is
-/// the same run loop here.
+/// When the mode's next timer fires, or zero when it has none.
 @DarwinC("_CFRunLoopGetNextTimerFireDate")
 public func CFRunLoopGetNextTimerFireDate(_ runLoop: UnsafeMutableRawPointer?, _ mode: UnsafeMutableRawPointer?) -> Double {
     guard let state = RunLoops.state(runLoop) else { return 0 }
-    return state.snapshotTimers().filter { Timers.isValid($0) }.map(Timers.fireDate).min() ?? 0
+    return state.snapshotTimers(in: RunLoopModes.name(mode)).filter { Timers.isValid($0) }.map(Timers.fireDate).min() ?? 0
 }
 
 @c(_CFRunLoopRemoveTimer)
 public func CFRunLoopRemoveTimer(_ runLoop: UnsafeMutableRawPointer?, _ timer: UnsafeMutableRawPointer?,
                                  _ mode: UnsafeMutableRawPointer?) {
     guard let state = RunLoops.state(runLoop), let timer else { return }
-    Timers.storage(timer)?.runLoops.removeAll { $0 === state }
-    state.remove(timer)
+    if state.remove(timer, mode: RunLoopModes.name(mode)) {
+        Timers.storage(timer)?.runLoops.removeAll { $0 === state }
+    }
 }
 
 // MARK: - CFRunLoopTimer
@@ -669,19 +706,17 @@ public func CFRunLoopTimerInvalidate(_ timer: UnsafeMutableRawPointer?) {
     Timers.invalidate(timer)
 }
 
-/// Every mode is the same run loop here.
 @c(_CFRunLoopContainsTimer)
 public func CFRunLoopContainsTimer(_ runLoop: UnsafeMutableRawPointer?, _ timer: UnsafeMutableRawPointer?,
                                    _ mode: UnsafeMutableRawPointer?) -> Bool {
-    guard let state = RunLoops.state(runLoop), let storage = Timers.storage(timer) else { return false }
-    return storage.isValid && storage.runLoops.contains { $0 === state }
+    guard let state = RunLoops.state(runLoop), let timer, let storage = Timers.storage(timer) else { return false }
+    return storage.isValid && state.contains(timer, mode: RunLoopModes.name(mode))
 }
 
-/// The mode the run loop is running in, +1: the default mode, the only
-/// one run loops here run in.
+/// The mode the run loop is running in, +1.
 @c(_CFRunLoopCopyCurrentMode)
 public func CFRunLoopCopyCurrentMode(_ loop: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
-    ObjC.retain(RunLoopModes.NSDefaultRunLoopModeObject)
+    RunLoops.state(loop).map { Strings.make($0.mode) }
 }
 
 /// The modes the run loop has, +1: the default mode, then the common modes
