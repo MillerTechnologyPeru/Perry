@@ -72,7 +72,9 @@ open class NSControl: NSView {
         if let action = decoded.string("NSControlAction") ?? decoded.string("NSAction") { self.action = ObjCSelector(action) }
         refusesFirstResponder = decoded.bool("NSControlRefusesFirstResponder")
         if let cell = cellObject {
-            tag = cell.tag
+            // The control's own tag is the one Interface Builder sets; the
+            // cell's stands in where the archive has none for the control.
+            tag = decoded.has("NSTag") ? decoded.integer("NSTag") : cell.tag
             if decoded.has("NSControlUsesSingleLineMode"), decoded.bool("NSControlUsesSingleLineMode") { cell.usesSingleLineMode = true }
         } else {
             tag = decoded.integer("NSTag")
