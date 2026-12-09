@@ -101,18 +101,22 @@ private func draw(_ operation: ShapeOperation, _ rect: UnsafePointer<Rect>?,
 }
 
 func rectangle(_ operation: ShapeOperation, _ rect: UnsafePointer<Rect>?) {
+    if let rect, let recorder = PictureRecorder.current { return recorder.rectangle(operation, rect.pointee) }
     draw(operation, rect) { $0.perform($1, rect: $2) }
 }
 
 func oval(_ operation: ShapeOperation, _ rect: UnsafePointer<Rect>?) {
+    if let rect, let recorder = PictureRecorder.current { return recorder.oval(operation, rect.pointee) }
     draw(operation, rect) { $0.perform($1, oval: $2) }
 }
 
 func roundRect(_ operation: ShapeOperation, _ rect: UnsafePointer<Rect>?, _ width: Int16, _ height: Int16) {
+    if let rect, let recorder = PictureRecorder.current { return recorder.roundRect(operation, rect.pointee, width, height) }
     draw(operation, rect) { $0.perform($1, roundRect: $2, ovalWidth: width, ovalHeight: height) }
 }
 
 func arc(_ operation: ShapeOperation, _ rect: UnsafePointer<Rect>?, _ start: Int16, _ angle: Int16) {
+    if let rect, let recorder = PictureRecorder.current { return recorder.arc(operation, rect.pointee, start, angle) }
     draw(operation, rect) { $0.perform($1, arc: $2, startAngle: start, arcAngle: angle) }
 }
 
@@ -131,6 +135,11 @@ public func Move(_ dh: Int16, _ dv: Int16) {
 
 @c(_LineTo)
 public func LineTo(_ h: Int16, _ v: Int16) {
+    if let recorder = PictureRecorder.current {
+        recorder.line(from: carbon_current_port().pointee.pen, to: Point(v: v, h: h))
+        carbon_current_port().pointee.pen = Point(v: v, h: h)
+        return
+    }
     withDrawingPort { $0.line(to: GraphiteCore.Point(v: v, h: h)) }
     carbon_current_port().pointee.pen = Point(v: v, h: h)
 }
@@ -301,6 +310,7 @@ public func FillArc(_ rect: UnsafePointer<Rect>?, _ start: Int16, _ angle: Int16
 
 func regionShape(_ operation: ShapeOperation, _ region: RgnHandle?) {
     guard region != nil else { return }
+    if let recorder = PictureRecorder.current { return recorder.region(operation, Regions.load(region)) }
     withDrawingPort { $0.perform(operation, region: Regions.load(region)) }
 }
 
