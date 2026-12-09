@@ -361,6 +361,13 @@ typedef struct carbon_port {
     int16_t textFont, textSize, textFace, textMode;
     GDHandle device;
     bool ownsPixels;
+    // What SetPort* calls keep for the port.
+    RGBColor opColor, hiliteColor;
+    int16_t chExtra, fracHPenLocation;
+    int32_t spExtra;
+    void *grafProcs;
+    void *picSaveHandle, *polySaveHandle, *regionSaveHandle;
+    Point patternOrigin;
 } carbon_port, *CGrafPtr;
 
 #define CARBON_PORT_MAGIC 0x50525450u   // 'PRTP'
