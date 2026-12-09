@@ -95,6 +95,8 @@ void carbon_DrawPicture(Handle picture, const Rect *frame) {
     size_t length = 0;
     const uint8_t *data = size > 10 ? compressed_image((const uint8_t *)*picture, (size_t)size, &length) : NULL;
     if (!data) {
+        // Shapes, lines, text and pixel maps, which Graphite plays.
+        if (size > 10 && carbon_picture_play(*picture, (size_t)size, frame)) return;
         CARBON_TRACE("DrawPicture: a picture with no compressed image, not drawn");
         return;
     }
