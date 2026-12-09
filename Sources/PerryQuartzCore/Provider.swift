@@ -24,6 +24,7 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
     }
     Methods.implementation = symbol(libobjc, "_class_getMethodImplementation").map { unsafeBitCast($0, to: Methods.Implementation.self) }
     LayerOpenGL.lookup = { symbol("/System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL", $0) }
+    SurfaceContents.lookup = { symbol("/System/Library/Frameworks/IOSurface.framework/Versions/A/IOSurface", $0) }
     DynamicProperties.load { symbol(libobjc, $0) }
     guard Methods.implementation != nil, CG.load(symbol) else {
         quartzFatal("QuartzCore needs libPerryCoreGraphics, which is missing or incomplete")
