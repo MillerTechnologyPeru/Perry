@@ -58,10 +58,11 @@ JSON
     spm_target=(--destination "$work/destination-$target.json")
     # The Mac's libAccessibility lacks iOS's hover text setting, which the
     # loader binds where the library is loaded. AppKit's view classes, which
-    # NSHostingView and NSViewRepresentable name (AppKitViews.h), are
-    # bound in a Mac app the same way: AppKit can't be linked here.
+    # NSHostingView and NSViewRepresentable name, and NSImage, which
+    # Image(nsImage:) takes (AppKitViews.h), are bound in a Mac app the same
+    # way: AppKit can't be linked here.
     appkit_classes=()
-    for class in NSResponder NSView NSViewController; do
+    for class in NSResponder NSView NSViewController NSImage; do
         appkit_classes+=(-Xlinker -U -Xlinker "_OBJC_CLASS_\$_$class" -Xlinker -U -Xlinker "_OBJC_METACLASS_\$_$class")
     done
     catalyst=(-Fsystem "$frameworks" -I "$support/usr/lib/swift" -L "$support/usr/lib/swift" -L "$support/usr/lib"
@@ -261,6 +262,16 @@ alias = demangled([b for _, b in pairs])
 for (a, b), x, y in zip(pairs, original, alias):
     if x.replace("(extension in SwiftUI):", "") == y:
         print(a, b)
+# Members that take or return NSImage, declared with PerryNSImage (its
+# runtime name is NSImage, but Swift mangles it by its own): each gets the
+# name Mac apps bind, where it demangles to the same declaration.
+appkit_names = ["_$s7SwiftUI5ImageV02nsC0ACSo7NSImageC_tcfC", "_$s7SwiftUI13ImageRendererC02nsC0So7NSImageCSgvg"]
+perry = [s for s in symbols if "PerryNSImage" in s]
+wanted = dict(zip(demangled(appkit_names), appkit_names))
+for symbol, name in zip(perry, demangled(perry)):
+    key = name.replace("(extension in SwiftUI):", "").replace("PerryNSImage", "NSImage")
+    if key in wanted and wanted[key] not in defined:
+        print(symbol, wanted[key])
 ' > "$aliases"
 link -Xlinker -alias_list -Xlinker "$aliases"
 # Also expose the versioned macOS path for loaders without framework-path fallback.
