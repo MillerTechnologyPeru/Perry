@@ -1,14 +1,24 @@
+import CacaoDBusMenu
 import CPerryGeometry
 import Glibc
 import PerryDesktopDock
+import PerryDesktopMenus
 import PerryObjCInterop
 
 // The app's tile in the desktop's dock: NSDockTile's badge as the count on
-// the app's icon, and NSApplication's requests for attention as its urgent
-// flag, sent as com.canonical.Unity.LauncherEntry updates for the app's
+// the app's icon, NSApplication's requests for attention as its urgent
+// flag, and the menu its delegate gives -applicationDockMenu: as the icon's
+// menu, sent as com.canonical.Unity.LauncherEntry updates for the app's
 // desktop entry, named by its app_id (its bundle identifier), which Cacao's
-// dock and KDE's read. A badge the dock can't show as a count, such as
-// "New", shows nothing yet.
+// dock and KDE's read. A badge that isn't a count, such as "New", is shown
+// by Cacao's dock alone.
+//
+// The delegate is asked for the menu once the app has launched, and again
+// each time the dock is about to open it, as on a Mac; choosing an item
+// sends its action as choosing it in the app does. A delegate may make the
+// menu anew each time it is asked, so an item is known to the dock by its
+// place in the menu, not by its object: an item chosen from the menu the
+// dock read before it asked is the one at that place in the newer menu.
 //
 // PERRY_APPKIT_DOCK_TILE=0 sends nothing.
 
@@ -31,6 +41,7 @@ enum DockTile {
 
     static func setBadge(_ label: String?) {
         state.count = count(forBadge: label)
+        state.label = state.count == nil ? label : nil
         send()
     }
 
@@ -49,11 +60,112 @@ enum DockTile {
     }
 
     private static func send() {
-        guard enabled, let appID = SDLSession.appID else { return }
+        started?.update(state)
+    }
+
+    /// The app's entry, made when there is first something to show.
+    private static var started: DesktopLauncherEntry? {
+        guard enabled, let appID = SDLSession.appID else { return nil }
         if entry == nil {
-            entry = DesktopLauncherEntry(appID: appID)
+            entry = DesktopLauncherEntry(appID: appID) { id in
+                Dispatch.onMain { DockTile.choose(id) }
+            } onMenuAboutToShow: { id in
+                _ = await DesktopMenuService.result(within: menuWait, scheduling: { work in Dispatch.onMain(work) }) {
+                    DockTile.aboutToShow(id)
+                }
+            }
         }
-        entry?.update(state)
+        return entry
+    }
+
+    // MARK: The dock menu
+
+    /// How long the dock's AboutToShow waits for the main thread.
+    static let menuWait = 1.0
+
+    nonisolated(unsafe) private static var mapping = DesktopMenuMapping(commandKey: DesktopMenus.commandKey)
+    /// The menu the delegate last gave.
+    nonisolated(unsafe) private static var menu: NSMenu?
+    /// The menu last served.
+    nonisolated(unsafe) private static var served: DBusMenuItem?
+
+    /// Asks the delegate for the dock menu, and serves it if it changed.
+    static func refreshMenu() {
+        guard enabled, let app = App.shared else { return }
+        if Send.responds(app.delegateObject, "applicationDockMenu:") {
+            menu = Send.object(app.delegateObject, "applicationDockMenu:", app.objcObject).flatMap { NSObject($0).as(NSMenu.self) }
+        } else {
+            menu = nil
+        }
+        if let menu { MenuTracking.prepare(menu) }
+        publishMenu()
+    }
+
+    private static func publishMenu() {
+        let root = menu.map { mapping.menu(forItems: entries(of: $0)) }
+        guard root != served else { return }
+        // No entry is made only to say there is no menu.
+        guard root != nil || entry != nil else { return }
+        served = root
+        started?.publish(menu: root)
+    }
+
+    /// The dock is about to open the menu, or one of its submenus.
+    private static func aboutToShow(_ id: Int32) {
+        if id == DBusMenuItem.rootID {
+            refreshMenu()
+        } else {
+            if let submenu = item(withID: id)?.submenu { MenuTracking.prepare(submenu) }
+            publishMenu()
+        }
+    }
+
+    /// The dock's click on one of the menu's items: its action is sent, if
+    /// it's still enabled once validated.
+    private static func choose(_ id: Int32) {
+        guard let item = item(withID: id), item.submenu == nil, !item.separator else { return }
+        if let owner = item.menu.map({ NSMenu.objCInstance($0, ownership: .retain) }) { MenuTracking.prepare(owner) }
+        guard item.enabled else { return }
+        MenuTracking.perform(item)
+        publishMenu()
+    }
+
+    /// How deep the menu is served, and how many of a menu's items: a
+    /// place is a byte for each menu on the way to the item.
+    private static let depthLimit = MemoryLayout<UInt>.size
+    private static let countLimit = 255
+
+    /// The key of the item at an index of the menu whose item has `parent`.
+    private static func key(_ index: Int, under parent: UInt) -> UInt { parent << 8 | UInt(index + 1) }
+
+    /// A menu's items as the desktop reads them, with their submenus, each
+    /// known by its place.
+    private static func entries(of menu: NSMenu, under parent: UInt = 0, depth: Int = 0) -> [DesktopMenuEntry] {
+        guard depth < depthLimit else { return [] }
+        return menu.items.prefix(countLimit).enumerated().map { index, item in
+            let key = key(index, under: parent)
+            return DesktopMenuEntry(key: key, title: item.title, isSeparator: item.separator,
+                                    isHidden: item.hidden, isEnabled: item.enabled, state: item.state, keyEquivalent: item.keyEquivalent,
+                                    keyEquivalentModifierMask: item.keyEquivalentModifierMask,
+                                    submenu: item.submenu.map { entries(of: $0, under: key, depth: depth + 1) },
+                                    submenuTitle: item.submenu?.title ?? "")
+        }
+    }
+
+    /// The item at the place an identifier was given to, if the menu still
+    /// has one there.
+    private static func item(withID id: Int32) -> NSMenuItem? {
+        guard let wanted = mapping.key(for: id), let menu else { return nil }
+        func find(_ menu: NSMenu, under parent: UInt, depth: Int) -> NSMenuItem? {
+            guard depth < depthLimit else { return nil }
+            for (index, item) in menu.items.prefix(countLimit).enumerated() {
+                let key = key(index, under: parent)
+                if key == wanted { return item }
+                if let submenu = item.submenu, let found = find(submenu, under: key, depth: depth + 1) { return found }
+            }
+            return nil
+        }
+        return find(menu, under: 0, depth: 0)
     }
 }
 

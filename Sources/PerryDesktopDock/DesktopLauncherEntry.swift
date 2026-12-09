@@ -1,10 +1,14 @@
+public import CacaoDBusMenu
 import DBus
 
-/// What a Mac app shows on its icon in the desktop's dock: a count, a
-/// progress bar, and a request for attention. Sent as
+/// What a Mac app shows on its icon in the desktop's dock: a count or a
+/// few words, a progress bar, a request for attention, and a menu. Sent as
 /// `com.canonical.Unity.LauncherEntry` updates, which docks such as Cacao's
 /// and KDE's read, for the app's desktop entry, named by its `app_id` (its
-/// bundle identifier).
+/// bundle identifier). The menu is a `com.canonical.dbusmenu` object on the
+/// same connection, which the update names as the entry's quicklist. Words
+/// on the badge go in a property of Perry's own, `x-badge-label`, which
+/// Cacao's dock shows and other docks pass over.
 ///
 /// Updates are sent in order from a task of their own on a session bus
 /// connection kept for as long as the app runs: a dock forgets an app's
@@ -15,13 +19,16 @@ public final class DesktopLauncherEntry: Sendable {
     public struct State: Equatable, Sendable {
         /// The count on the badge, or nil for none.
         public var count: Int64?
+        /// Words on the badge where it isn't a count, or nil for none.
+        public var label: String?
         /// From 0 to 1, or nil for no progress bar.
         public var progress: Double?
         /// Whether the app wants attention.
         public var urgent = false
 
-        public init(count: Int64? = nil, progress: Double? = nil, urgent: Bool = false) {
+        public init(count: Int64? = nil, label: String? = nil, progress: Double? = nil, urgent: Bool = false) {
             self.count = count
+            self.label = label
             self.progress = progress
             self.urgent = urgent
         }
@@ -30,17 +37,37 @@ public final class DesktopLauncherEntry: Sendable {
     /// The desktop entry's URI, as the interface names apps.
     public let appURI: String
 
-    private let updates: AsyncStream<State>.Continuation
+    enum Request: Sendable {
+        case state(State)
+        case menu(DBusMenuItem?)
+        /// Resumed once the requests before it are on the bus.
+        case barrier(CheckedContinuation<Void, Never>)
+    }
+
+    private let updates: AsyncStream<Request>.Continuation
 
     /// Starts sending updates for the app with an `app_id`, on the session
-    /// bus, or the bus at `address`.
-    public init(appID: String, address: String? = nil) {
+    /// bus, or the bus at `address`. The handlers run on tasks of their
+    /// own: `onMenuClick` with the item of the menu that was chosen, and
+    /// `onMenuAboutToShow` before the dock opens the menu, or a submenu by
+    /// its item, so the menu published by the time it returns is the one
+    /// shown.
+    public init(appID: String, address: String? = nil,
+                onMenuClick: @escaping @Sendable (Int32) -> Void = { _ in },
+                onMenuAboutToShow: @escaping @Sendable (Int32) async -> Void = { _ in }) {
         let appURI = "application://\(appID).desktop"
         self.appURI = appURI
-        let (stream, continuation) = AsyncStream.makeStream(of: State.self)
+        let (stream, continuation) = AsyncStream.makeStream(of: Request.self)
         updates = continuation
         Task.detached {
-            await Self.send(stream, appURI: appURI, address: address)
+            await Self.send(stream, appURI: appURI, address: address, onMenuClick: onMenuClick) { id in
+                await onMenuAboutToShow(id)
+                // The menu published meanwhile is served before the dock
+                // is answered, so it is the one the dock reads and shows.
+                await withCheckedContinuation { waiter in
+                    if case .terminated = continuation.yield(.barrier(waiter)) { waiter.resume() }
+                }
+            }
         }
     }
 
@@ -50,8 +77,16 @@ public final class DesktopLauncherEntry: Sendable {
 
     /// Shows a state on the app's icon.
     public func update(_ state: State) {
-        updates.yield(state)
+        updates.yield(.state(state))
     }
+
+    /// Serves the icon's menu, or takes it away with nil.
+    public func publish(menu: DBusMenuItem?) {
+        updates.yield(.menu(menu))
+    }
+
+    /// Where the menu is served, on the connection the updates come from.
+    static let menuPath = DBusObjectPath(rawValue: "/com/canonical/unity/launcherentry/perry/menu")!
 
     /// The signal, from an object path of the entry's own.
     static let updateSignal = DBusMessage.Signal(
@@ -61,9 +96,12 @@ public final class DesktopLauncherEntry: Sendable {
     )
 
     /// `Update`'s arguments: the URI, and every property, so a dock that
-    /// missed an update still has all of them.
-    static func arguments(appURI: String, state: State) -> [DBusMessageArgument] {
+    /// missed an update still has all of them. The quicklist is the menu's
+    /// path, or empty with no menu.
+    static func arguments(appURI: String, state: State, hasMenu: Bool = false) -> [DBusMessageArgument] {
         let properties: [(String, DBusMessageArgument)] = [
+            ("x-badge-label", .string(state.count == nil ? state.label ?? "" : "")),
+            ("quicklist", .string(hasMenu ? menuPath.rawValue : "")),
             ("count", .int64(state.count ?? 0)),
             ("count-visible", .boolean(state.count != nil)),
             ("progress", .double(min(max(state.progress ?? 0, 0), 1))),
@@ -79,7 +117,9 @@ public final class DesktopLauncherEntry: Sendable {
         ]
     }
 
-    private static func send(_ updates: AsyncStream<State>, appURI: String, address: String?) async {
+    private static func send(_ updates: AsyncStream<Request>, appURI: String, address: String?,
+                             onMenuClick: @escaping @Sendable (Int32) -> Void,
+                             onMenuAboutToShow: @escaping @Sendable (Int32) async -> Void) async {
         let connection: DBusConnection
         do {
             if let address {
@@ -88,11 +128,44 @@ public final class DesktopLauncherEntry: Sendable {
                 connection = try await DBusConnection.connect(to: .session)
             }
         } catch {
+            for await request in updates {
+                if case let .barrier(continuation) = request { continuation.resume() }
+            }
             return
         }
-        for await state in updates {
-            try? await connection.emit(updateSignal, arguments: arguments(appURI: appURI, state: state))
+        var state = State()
+        var exporter: DBusMenuExporter?
+        var hasMenu = false
+        for await request in updates {
+            switch request {
+            case let .state(newer):
+                state = newer
+            case let .menu(menu?):
+                if let exporter {
+                    await exporter.update(menu)
+                } else {
+                    let made = DBusMenuExporter(connection: connection, path: menuPath, menu: menu) { event in
+                        guard event.kind == .clicked else { return }
+                        onMenuClick(event.id)
+                    } onAboutToShow: { id in
+                        await onMenuAboutToShow(id)
+                    }
+                    await made.export()
+                    exporter = made
+                }
+                // Docks hear of the menu once: it changes where it is.
+                guard !hasMenu else { continue }
+                hasMenu = true
+            case .menu(nil):
+                guard hasMenu else { continue }
+                hasMenu = false
+            case let .barrier(continuation):
+                continuation.resume()
+                continue
+            }
+            try? await connection.emit(updateSignal, arguments: arguments(appURI: appURI, state: state, hasMenu: hasMenu))
         }
+        await exporter?.unexport()
         await connection.close()
     }
 }

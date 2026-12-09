@@ -269,7 +269,7 @@ let package = Package(
         .target(
             name: "PerryFoundation",
             dependencies: [
-                "CCmarkGFM", "CLibXML2", "CPerryFoundation", "CPerryGeometry", "PerryInterface", "PerryObjCInterop",
+                "CCmarkGFM", "CLibXML2", "CPerryFoundation", "CPerryGeometry", "PerryDesktopNotifications", "PerryInterface", "PerryObjCInterop",
                 .product(name: "Socket", package: "Socket"),
             ],
             plugins: ["PerryProviderPlugin"]
@@ -729,7 +729,7 @@ let package = Package(
         // requests for attention, sent as com.canonical.Unity.LauncherEntry.
         .target(
             name: "PerryDesktopDock",
-            dependencies: [.product(name: "DBus", package: "DBus")]
+            dependencies: [.product(name: "CacaoDBusMenu", package: "Cacao"), .product(name: "DBus", package: "DBus")]
         ),
         // A Mac app's notifications on the desktop, through its notification
         // server, org.freedesktop.Notifications.
@@ -808,7 +808,7 @@ let package = Package(
         ),
         .testTarget(
             name: "PerryDesktopDockTests",
-            dependencies: ["PerryDesktopDock", .product(name: "DBus", package: "DBus")]
+            dependencies: ["PerryDesktopDock", .product(name: "CacaoDBusMenu", package: "Cacao"), .product(name: "DBus", package: "DBus")]
         ),
         .testTarget(
             name: "PerryDesktopNotificationsTests",
