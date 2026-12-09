@@ -1847,3 +1847,7 @@ _DisposePictInfo
 _GetColor
 _PickColor
 _NPickColor
+_OpenPicture
+_OpenCPicture
+_ClosePicture
+_PicComment
