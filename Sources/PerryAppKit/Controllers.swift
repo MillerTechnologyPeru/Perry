@@ -359,6 +359,12 @@ final class _PerryUserDefaultsValues: NSObject {
     @ObjCMethod("setValue:forKey:")
     func setValue(_ value: NSObject?, forKey key: String) {
         guard let defaults = controller?.defaults else { return }
+        // A view bound both ways sets the value it was just given. With
+        // no change there's nothing to tell observers, and telling them
+        // would bring the same value back here without end.
+        let current = self.value(forKey: key)
+        if current?.objcObject == value?.objcObject { return }
+        if let current, let value, Send.bool(current.objcObject, "isEqual:", value.objcObject) { return }
         let argument = key.objCArgument()
         Send.void(objcObject, "willChangeValueForKey:", argument)
         defaults.sendSetValue(value, forKey: key)
