@@ -327,6 +327,7 @@ _GetEventKind
 _GetEventParameter
 _GetEventTime
 _GetFPos
+_GetFNum
 _GetFontInfo
 _GetFontName
 _GetForeColor

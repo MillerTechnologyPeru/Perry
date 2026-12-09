@@ -3,11 +3,8 @@ import GraphiteCore
 import GraphiteText
 
 // QuickDraw's text in the current port, over GraphiteText: DrawString, DrawText
-// and DrawChar at the pen, and their measures. Every font family draws in
-// Graphite's built-in system font, which has printable ASCII and draws other
-// characters as "?". Bytes are MacRoman.
-
-private let fonts = FontRegistry()
+// and DrawChar at the pen, and their measures. QuickDrawFonts.swift picks the
+// font. Bytes are MacRoman.
 
 /// `port` with the current port's text settings and pen.
 private func takingText(_ port: Graphite2D.Port) -> Graphite2D.Port {
@@ -18,6 +15,11 @@ private func takingText(_ port: Graphite2D.Port) -> Graphite2D.Port {
     return port
 }
 
+/// The registry the current port's font is drawn from.
+private func fonts(_ port: Graphite2D.Port) -> FontRegistry {
+    fontRegistry(family: port.text.font)
+}
+
 /// A port to measure with.
 private func measure() -> Graphite2D.Port {
     takingText(Graphite2D.Port(portRect: .zero))
@@ -26,12 +28,13 @@ private func measure() -> Graphite2D.Port {
 /// Draws at the pen and moves it past, in a port with pixels to draw in or not.
 private func draw(_ bytes: UnsafeBufferPointer<UInt8>) {
     let port = takingText(drawingPort() ?? Graphite2D.Port(portRect: .zero))
-    port.drawText(macRoman: bytes, fonts: fonts)
+    port.drawText(macRoman: bytes, fonts: fonts(port))
     carbon_current_port().pointee.pen = Point(v: port.pen.location.v, h: port.pen.location.h)
 }
 
 private func width(_ bytes: UnsafeBufferPointer<UInt8>) -> Int16 {
-    Int16(clamping: measure().textWidth(macRoman: bytes, fonts: fonts))
+    let port = measure()
+    return Int16(clamping: port.textWidth(macRoman: bytes, fonts: fonts(port)))
 }
 
 /// A Pascal string's characters.
@@ -88,7 +91,8 @@ public func CharWidth(_ character: Int16) -> Int16 {
 public func MeasureText(_ count: Int16, _ text: UnsafeRawPointer?, _ locations: UnsafeMutablePointer<Int16>?) {
     guard let text, let locations, count >= 0 else { return }
     let decoded = MacRoman.decode(characters(text, 0, count))
-    for (index, x) in measure().measureText(decoded.unicodeScalars, fonts: fonts).enumerated() {
+    let port = measure()
+    for (index, x) in port.measureText(decoded.unicodeScalars, fonts: fonts(port)).enumerated() {
         locations[index] = Int16(clamping: x)
     }
 }
@@ -96,6 +100,7 @@ public func MeasureText(_ count: Int16, _ text: UnsafeRawPointer?, _ locations: 
 @c(_GetFontInfo)
 public func GetFontInfo(_ info: UnsafeMutablePointer<FontInfo>?) {
     guard let info else { return }
-    let metrics = measure().fontInfo(fonts: fonts)
+    let port = measure()
+    let metrics = port.fontInfo(fonts: fonts(port))
     info.pointee = FontInfo(ascent: metrics.ascent, descent: metrics.descent, widMax: metrics.widMax, leading: metrics.leading)
 }
