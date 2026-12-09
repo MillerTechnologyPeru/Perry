@@ -137,8 +137,8 @@ public func Palette2CTab(_ palette: UnsafeMutableRawPointer?, _ table: CTabHandl
 }
 
 /// void MacResizePalette(PaletteHandle p, short size): new entries are black.
-@c(_MacResizePalette)
-public func MacResizePalette(_ palette: UnsafeMutableRawPointer?, _ size: Int16) {
+@c(_ResizePalette)
+public func ResizePalette(_ palette: UnsafeMutableRawPointer?, _ size: Int16) {
     guard let palette, let handle = PaletteHandle(bitPattern: UInt(bitPattern: palette)), let record = handle.pointee, size >= 0 else { return }
     let wanted = min(Int(size), 256)
     guard let grown = realloc(record, 2 + 10 * max(wanted, 1)) else { return }
@@ -164,8 +164,8 @@ public func AnimateEntry(_ window: WindowRef?, _ index: Int16, _ color: UnsafePo
 }
 
 /// void MacAnimatePalette(WindowRef dstWindow, CTabHandle srcCTab, short srcIndex, short dstEntry, short dstLength).
-@c(_MacAnimatePalette)
-public func MacAnimatePalette(_ window: WindowRef?, _ table: CTabHandle?, _ source: Int16, _ destination: Int16, _ length: Int16) {
+@c(_AnimatePalette)
+public func AnimatePalette(_ window: WindowRef?, _ table: CTabHandle?, _ source: Int16, _ destination: Int16, _ length: Int16) {
     guard let handle = palette(of: window), let record = table?.pointee else { return }
     for offset in 0...Int(max(0, length)) {
         let from = Int(source) + offset
