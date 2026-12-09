@@ -96,16 +96,8 @@ enum Timers {
     /// Schedules `storage` on the current run loop; returns it autoreleased.
     static func schedule(_ storage: TimerStorage) -> NSTimer {
         let timer = make(storage)
-        add(timer, to: RunLoops.current)
+        RunLoops.current.add(timer)
         return NSTimer(objCOwned: timer)
-    }
-
-    static func add(_ timer: id, to runLoop: RunLoopState) {
-        guard let storage = storage(timer), storage.isValid else { return }
-        if !storage.runLoops.contains(where: { $0 === runLoop }) {
-            storage.runLoops.append(runLoop)
-        }
-        runLoop.add(timer)
     }
 
     static func invalidate(_ timer: id) {
@@ -290,16 +282,16 @@ public final class NSTimer: NSObject {
 extension NSObject {
     @ObjCMethod("performSelector:withObject:afterDelay:")
     func perform(_ selector: ObjCSelector, with argument: ObjCObject?, afterDelay delay: Double) {
-        let request = Timers.make(TimerStorage(fireDate: absoluteTimeNow() + delay, interval: 0, repeats: false,
-                                               target: objcObject, selector: selector.pointer.assumingMemoryBound(to: CChar.self),
-                                               userInfo: nil, block: nil, argument: argument?.id, isPerformRequest: true))
-        Timers.add(request, to: RunLoops.current)
-        ObjC.release(request)
+        perform(selector, with: argument, afterDelay: delay, inModes: nil)
     }
 
     @ObjCMethod("performSelector:withObject:afterDelay:inModes:")
     func perform(_ selector: ObjCSelector, with argument: ObjCObject?, afterDelay delay: Double, inModes modes: ObjCObject?) {
-        perform(selector, with: argument, afterDelay: delay)
+        let request = Timers.make(TimerStorage(fireDate: absoluteTimeNow() + delay, interval: 0, repeats: false,
+                                               target: objcObject, selector: selector.pointer.assumingMemoryBound(to: CChar.self),
+                                               userInfo: nil, block: nil, argument: argument?.id, isPerformRequest: true))
+        RunLoops.current.add(request, modes: RunLoopModes.names(modes?.id))
+        ObjC.release(request)
     }
 
     @ObjCClassMethod("cancelPreviousPerformRequestsWithTarget:")
