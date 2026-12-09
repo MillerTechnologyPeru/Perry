@@ -166,7 +166,16 @@ open class NSControl: NSView {
     }
     @ObjCMethod("stringValue")
     func controlStringValue() -> String { cellObject.flatMap { Send.object($0.objcObject, "stringValue") }.map { String(objCArgument: $0) } ?? "" }
+    /// What isn't a string (a number out of the defaults, which AppKit
+    /// takes without complaint) is shown by its description.
     @ObjCMethod("setStringValue:")
+    func setStringValueObject(_ value: NSObject?) {
+        var string = value?.objcObject
+        if let object = string, !Send.bool(object, "isKindOfClass:", Classes.named("NSString")?.pointer) {
+            string = Send.object(object, "description")
+        }
+        setStringValue(string.map { String(objCArgument: $0) })
+    }
     func setStringValue(_ value: String?) {
         Send.void(cellObject?.objcObject, "setStringValue:", (value ?? "").objCArgument())
         valueChanged()

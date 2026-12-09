@@ -98,6 +98,8 @@ open class NSLayoutConstraint: NSObject {
     @ObjCMethod("secondAttribute") func constraintSecondAttribute() -> Int { secondAttribute }
     @ObjCMethod("relation") func constraintRelation() -> Int { relation }
     @ObjCMethod("multiplier") func constraintMultiplier() -> CGFloat { multiplier }
+    /// Changes are made at once: there's no animation to go through.
+    @ObjCMethod("animator") func animator() -> NSLayoutConstraint { self }
     @ObjCMethod("constant") func constraintConstant() -> CGFloat { constant }
     @ObjCMethod("setConstant:")
     func setConstant(_ value: CGFloat) {

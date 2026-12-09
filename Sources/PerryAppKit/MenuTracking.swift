@@ -182,6 +182,12 @@ enum MenuTracking {
     @discardableResult
     static func popUp(_ menu: NSMenu, positioning item: NSMenuItem?, at location: CGPoint, in view: NSView?, minimumWidth: CGFloat = 0,
                       font: NSFont? = nil, skipsFirstItem: Bool = false, performs: Bool = true) -> NSMenuItem? {
+        // A menu popped up against a status item's button is the item's:
+        // the desktop's menu bar opens it under the item.
+        if let item = StatusItems.item(showing: view) {
+            item.popUpMenu(menu)
+            return nil
+        }
         guard !tracking, let parent = view?.window ?? Windows.key, parent.sdlWindow != nil else { return nil }
         prepare(menu)
         let menuView = MenuView(frame: .zero)
