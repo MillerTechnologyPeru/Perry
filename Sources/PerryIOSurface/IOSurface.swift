@@ -290,6 +290,14 @@ public func IOSurfaceLock(_ surface: Ref?, _ options: UInt32, _ seed: UnsafeMuta
     return success
 }
 
+/// The seed, which each lock for writing changes: a reader that saw it can
+/// tell whether the surface has been written since.
+@c(_IOSurfaceGetSeed)
+public func IOSurfaceGetSeed(_ surface: Ref?) -> UInt32 {
+    guard let state = surfaces[surface] else { return 0 }
+    return state.lock.withLock { state.seed }
+}
+
 /// kIOReturnBadArgument for a surface that isn't locked.
 @c(_IOSurfaceUnlock)
 public func IOSurfaceUnlock(_ surface: Ref?, _ options: UInt32, _ seed: UnsafeMutablePointer<UInt32>?) -> Int32 {

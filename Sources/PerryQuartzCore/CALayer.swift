@@ -1358,8 +1358,18 @@ extension CALayer {
     }
 
     static func drawContents(_ contents: NSObject, of state: LayerState, in context: CGRef) {
+        // An IOSurface is drawn as an image of its pixels as they are now.
+        if let surfaceImage = SurfaceContents.image(of: contents) {
+            defer { CG.release(surfaceImage) }
+            drawContents(image: surfaceImage, of: state, in: context)
+            return
+        }
         let image = contents.responds(to: "CGImage") ? contents.sendCGImage() : contents.objcObject
         guard let image else { return }
+        drawContents(image: image, of: state, in: context)
+    }
+
+    private static func drawContents(image: CGRef, of state: LayerState, in context: CGRef) {
         let size = CGSize(width: CGFloat(CG.imageGetWidth(image)) / state.contentsScale,
                           height: CGFloat(CG.imageGetHeight(image)) / state.contentsScale)
         var rect = place(size, in: state.bounds, gravity: state.contentsGravity)

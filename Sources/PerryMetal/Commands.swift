@@ -139,6 +139,11 @@ open class MTLCommandBuffer: NSObject, MTLCommandBufferProtocol {
         }
         if let texture = descriptor.colors.slots.elements[0]?.texture { dumpPass(texture) }
         for texture in textures { keep(texture) }
+        // What the pass renders into a texture over an IOSurface goes to the
+        // surface once the work is done.
+        for case let texture? in descriptor.colors.slots.elements.values.map(\.texture) where texture.surface != nil {
+            onCompletion { texture.storeToSurface() }
+        }
         let (encoder, message) = M2V.call { M2V.api.command_buffer_render_command_encoder(handle, &pass, $0) }
         guard let encoder else {
             metalWarning("renderCommandEncoderWithDescriptor: \(message ?? "failed")")

@@ -422,13 +422,24 @@ extension MTLDevice {
     @ObjCMethod("newPipelineDataSetSerializerWithDescriptor:")
     func newPipelineDataSetSerializer(descriptor: NSObject?) -> NSObject? { nil }
 
-    // Shared textures, events by handle and IOSurfaces cross processes,
-    // which nothing here shares with.
+    // Shared textures and events by handle cross processes, which nothing
+    // here shares with.
     @ObjCMethod("newSharedTextureWithDescriptor:") func newSharedTexture(descriptor: NSObject?) -> NSObject? { nil }
     @ObjCMethod("newSharedTextureWithHandle:") func newSharedTexture(handle: NSObject?) -> NSObject? { nil }
     @ObjCMethod("newSharedEventWithHandle:") func newSharedEvent(handle: NSObject?) -> NSObject? { nil }
+
+    /// A texture over an IOSurface's plane (Ghostty draws its frames into
+    /// these, and shows the surfaces in layers): a texture of its own, which
+    /// starts with the surface's pixels, and whose pixels go back into the
+    /// surface when a command buffer that renders to it completes.
     @ObjCMethod("newTextureWithDescriptor:iosurface:plane:")
-    func newTexture(descriptor: NSObject?, iosurface: UnsafeMutableRawPointer?, plane: UInt) -> NSObject? { nil }
+    func newTexture(descriptor: NSObject?, iosurface: UnsafeMutableRawPointer?, plane: UInt) -> NSObject? {
+        guard let iosurface, let texture = newTexture(descriptor: descriptor?.as(MTLTextureDescriptor.self)) else { return nil }
+        texture.surface = ObjCRuntime.retain(iosurface)
+        texture.surfacePlane = Int(plane)
+        texture.loadFromSurface()
+        return texture
+    }
 }
 
 // MARK: - Command queues and buffers
