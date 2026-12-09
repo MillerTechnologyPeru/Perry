@@ -34,6 +34,7 @@ open class NSApplication: NSResponder {
     var queue: [NSEvent] = []
     var modalWindow: NSWindow?
     var modalResponse = 0
+    private var terminationPending = false
 
     /// AppKit's -init sets NSApp, so a subclass's own -init makes the one
     /// application too.
@@ -79,6 +80,7 @@ open class NSApplication: NSResponder {
         guard !launched else { return }
         launched = true
         Signals.install()
+        RunLoop.prepareApplicationModes()
         // The desktop's appearance, and with it AppleInterfaceStyle, before
         // the delegate looks: the first window needs it anyway.
         _ = Appearances.desktop
@@ -273,20 +275,38 @@ open class NSApplication: NSResponder {
         return false
     }
 
-    /// The delegate may cancel or delay; then the app ends.
+    /// A deferred reply uses the modal run loop while the delegate finishes.
     @ObjCMethod("terminate:")
     func terminate(_ sender: NSObject?) {
-        // NSTerminateCancel 0, NSTerminateNow 1, NSTerminateLater 2.
-        if let reply = Send.reply(delegateObject, "applicationShouldTerminate:", objcObject), reply != 1 {
-            if reply == 2 { Trace.log("termination delayed by the delegate") }
-            return
+        guard !terminationPending else { return }
+        terminationPending = true
+        switch Send.reply(delegateObject, "applicationShouldTerminate:", objcObject) {
+        case 0:
+            terminationPending = false
+        case 2:
+            let mode = NSObject.string(Constants.NSModalPanelRunLoopMode)
+            while terminationPending {
+                ObjCRuntime.autoreleasepool {
+                    let deadline = NSDate.make(timeIntervalSinceReferenceDate: Clock.absolute + 0.01)
+                    if let event = Send.nextEvent(objcObject, mask: UInt64.max, until: deadline.objcObject,
+                                                  mode: mode.objcObject, dequeue: true) {
+                        Send.void(objcObject, "sendEvent:", event)
+                    }
+                }
+            }
+        default:
+            end()
         }
-        end()
     }
 
     @ObjCMethod("replyToApplicationShouldTerminate:")
     func reply(toApplicationShouldTerminate shouldTerminate: Bool) {
+        guard Dispatch.isMainThread else {
+            Dispatch.onMain { self.reply(toApplicationShouldTerminate: shouldTerminate) }
+            return
+        }
         if shouldTerminate { end() }
+        terminationPending = false
     }
 
     func end() -> Never {
@@ -329,7 +349,7 @@ open class NSApplication: NSResponder {
                 // handled, then events looked for again.
                 if ranLoop { return nil }
                 ranLoop = true
-                RunLoop.run(for: 0)
+                RunLoop.run(for: 0, mode: mode)
                 continue
             }
             ranLoop = true
@@ -338,7 +358,7 @@ open class NSApplication: NSResponder {
             // the main queue to have work (threads waiting in dispatch_sync
             // for the main thread go on as soon as it's run).
             let start = Clock.now
-            RunLoop.run(for: min(remaining, 0.004))
+            RunLoop.run(for: min(remaining, 0.004), mode: mode)
             if Clock.now - start < 0.001 { Dispatch.waitForMainQueue(min(remaining, 0.002)) }
         }
     }
