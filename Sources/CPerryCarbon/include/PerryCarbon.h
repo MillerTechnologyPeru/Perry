@@ -402,6 +402,8 @@ typedef struct carbon_port {
 
 CTabHandle carbon_GetCTable(int16_t identifier);
 void carbon_DisposeCTable(CTabHandle table);
+void carbon_RGBForeColor(const RGBColor *color);
+void carbon_RGBBackColor(const RGBColor *color);
 void carbon_SetCursor(const void *cursor);
 const BitMap *carbon_GetPortBitMapForCopyBits(CGrafPtr port);
 OSStatus carbon_CreateCGContextForPort(CGrafPtr port, void **context);
