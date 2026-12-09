@@ -100,6 +100,7 @@ public func MapPoly(_ polygon: UnsafeMutablePointer<UnsafeMutableRawPointer?>?, 
 func draw(_ operation: ShapeOperation, _ handle: PolyHandle?) {
     guard handle != nil else { return }
     let polygon = Polygons.load(handle)
+    if let recorder = PictureRecorder.current { return recorder.polygon(operation, polygon) }
     withDrawingPort { $0.perform(operation, polygon: polygon) }
 }
 
