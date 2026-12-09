@@ -100,6 +100,16 @@ typedef struct {
 } GDevice, *GDPtr, **GDHandle;
 
 typedef struct {
+    int16_t patType;
+    PixMapHandle patMap;
+    Handle patData;
+    Handle patXData;
+    int16_t patXValid;
+    Handle patXMap;
+    uint8_t pat1Data[8];
+} PixPat, *PixPatPtr, **PixPatHandle;
+
+typedef struct {
     int16_t what;
     uint32_t message;
     uint32_t when;
@@ -368,10 +378,14 @@ typedef struct carbon_port {
     void *grafProcs;
     void *picSaveHandle, *polySaveHandle, *regionSaveHandle;
     Point patternOrigin;
+    uint8_t backPattern[8];
+    PixPatHandle penPixPat, backPixPat, fillPixPat;
 } carbon_port, *CGrafPtr;
 
 #define CARBON_PORT_MAGIC 0x50525450u   // 'PRTP'
 
+CTabHandle carbon_GetCTable(int16_t identifier);
+void carbon_DisposeCTable(CTabHandle table);
 CGrafPtr carbon_port_new(int width, int height, int depth, void *pixels, long rowBytes);
 void carbon_port_resize(CGrafPtr port, int width, int height);
 void carbon_port_free(CGrafPtr port);
