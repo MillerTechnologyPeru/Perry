@@ -97,7 +97,7 @@ public func MapPoly(_ polygon: UnsafeMutablePointer<UnsafeMutableRawPointer?>?, 
 
 // MARK: - Drawing
 
-private func draw(_ operation: ShapeOperation, _ handle: PolyHandle?) {
+func draw(_ operation: ShapeOperation, _ handle: PolyHandle?) {
     guard handle != nil else { return }
     let polygon = Polygons.load(handle)
     withDrawingPort { $0.perform(operation, polygon: polygon) }
