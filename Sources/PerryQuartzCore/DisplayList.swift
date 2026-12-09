@@ -88,6 +88,7 @@ final class DisplayListCompositor {
         var backing: CGRef? = nil
         var backingSize = CGSize.zero
         var contents: UnsafeMutableRawPointer? = nil
+        var contentsSeed: UInt32 = 0        // an IOSurface's, which writing it changes
         var contentsGravity = ""
         var contentsScale: CGFloat = 0
         var contentsRect = CGRect(x: 0, y: 0, width: 1, height: 1)
@@ -523,6 +524,7 @@ final class DisplayListCompositor {
             signature.borderWidth = state.borderWidth
         } else {
             (signature.backing, signature.backingSize, signature.contents) = (model.backing, model.backingSize, state.contents?.objcObject)
+            signature.contentsSeed = state.contents.flatMap(SurfaceContents.seed(of:)) ?? 0
             (signature.contentsGravity, signature.contentsScale) = (state.contentsGravity, state.contentsScale)
             signature.contentsRect = state.contentsRect
             (signature.multiplyColor, signature.contentsSwizzle) = (state.contentsMultiplyColor, state.contentsSwizzle)
