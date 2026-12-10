@@ -49,6 +49,7 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
 /// only made, and is active as the app is.
 func providerDidStart(_ info: perry_startup_info) {
     NSAlert.registerLegacyConstructor()
+    NSGradient.registerColorsAndLocations()
     StandInClasses.register()
     // The desktop's appearance, read in the background from here.
     Appearances.follow()
