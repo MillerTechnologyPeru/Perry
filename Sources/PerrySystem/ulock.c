@@ -31,9 +31,9 @@ static bool valid_address(uint32_t opcode, void *address) {
     return address && ((uintptr_t)address % alignment) == 0;
 }
 
-int darwin_ulock_wait(uint32_t operation, void *address, uint64_t value, uint32_t timeout)
-    DARWIN_SYMBOL(__ulock_wait);
-int darwin_ulock_wait(uint32_t operation, void *address, uint64_t value, uint32_t timeout) {
+// Waits until woken while *address is value, for at most timeout
+// nanoseconds, or with no limit when it's 0.
+static int wait(uint32_t operation, void *address, uint64_t value, uint64_t timeout) {
     uint32_t opcode = operation & 0xff;
     // Shared waits, ownership and cancellation flags need separate semantics.
     if ((opcode != COMPARE32 && opcode != COMPARE64) || (operation & ~(0xffu | NO_ERRNO)))
@@ -63,8 +63,8 @@ int darwin_ulock_wait(uint32_t operation, void *address, uint64_t value, uint32_
     struct timespec deadline;
     if (timeout) {
         clock_gettime(CLOCK_MONOTONIC, &deadline);
-        deadline.tv_sec += timeout / 1000000;
-        deadline.tv_nsec += (long)(timeout % 1000000) * 1000;
+        deadline.tv_sec += (time_t)(timeout / 1000000000);
+        deadline.tv_nsec += (long)(timeout % 1000000000);
         if (deadline.tv_nsec >= 1000000000) { deadline.tv_sec++; deadline.tv_nsec -= 1000000000; }
     }
     waiters = &waiter;
@@ -79,6 +79,22 @@ int darwin_ulock_wait(uint32_t operation, void *address, uint64_t value, uint32_
     pthread_mutex_unlock(&wait_lock);
     pthread_setcancelstate(cancellation, NULL);
     return error ? fail(operation, error) : 0;
+}
+
+/// Its timeout in microseconds.
+int darwin_ulock_wait(uint32_t operation, void *address, uint64_t value, uint32_t timeout)
+    DARWIN_SYMBOL(__ulock_wait);
+int darwin_ulock_wait(uint32_t operation, void *address, uint64_t value, uint32_t timeout) {
+    return wait(operation, address, value, (uint64_t)timeout * 1000);
+}
+
+/// macOS 11's, with its timeout in nanoseconds (Zig's futexes use it). The
+/// second value is for adaptive spinning on a lock's owner, which isn't done.
+int darwin_ulock_wait2(uint32_t operation, void *address, uint64_t value, uint64_t timeout, uint64_t value2)
+    DARWIN_SYMBOL(__ulock_wait2);
+int darwin_ulock_wait2(uint32_t operation, void *address, uint64_t value, uint64_t timeout, uint64_t value2) {
+    (void)value2;
+    return wait(operation, address, value, timeout);
 }
 
 int darwin_ulock_wake(uint32_t operation, void *address, uint64_t wake_value) DARWIN_SYMBOL(__ulock_wake);
