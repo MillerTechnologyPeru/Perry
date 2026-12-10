@@ -1,3 +1,4 @@
+import CPerryAppKit
 import CPerryGeometry
 import Glibc
 import PerryObjCInterop
@@ -230,4 +231,91 @@ open class NSGradient: NSObject {
 
     @ObjCMethod("drawInRect:relativeCenterPosition:")
     func draw(in rect: CGRect, relativeCenterPosition: CGPoint) { draw(in: rect, angle: 90) }
+}
+
+extension NSGradient {
+    /// -initWithColorsAndLocations: takes a color, then a location and a
+    /// color for as many stops as there are, then nil: a method of no fixed
+    /// arity, added by hand. Its entry point is in CPerryAppKit's
+    /// variadic.S.
+    static func registerColorsAndLocations() {
+        let entry = unsafeBitCast(perry_imp_gradient_init_with_colors_and_locations as @convention(c) () -> Void, to: UnsafeRawPointer.self)
+        #if arch(powerpc)
+        // The entry point takes Darwin's arguments itself, which the loader
+        // is told, so that it moves none for it.
+        typealias Mark = @convention(c) (UnsafeRawPointer?) -> Void
+        dlsym(nil, "perry_ppc_darwin_code").map { unsafeBitCast($0, to: Mark.self) }?(entry)
+        #endif
+        NSGradient.objCClass.addMethod("initWithColorsAndLocations:", types: "@@:@", implementation: entry, isClassMethod: false)
+    }
+}
+
+/// The locations and colors after the first color, as Darwin lays out
+/// variadic arguments: the memory a Darwin va_list points to. On x86_64 that
+/// is a structure over the saved registers, where pointers and doubles come
+/// from separate registers until those run out; elsewhere the arguments are
+/// one after another, a word for a pointer and eight bytes for a double.
+private struct GradientArguments {
+    #if arch(x86_64)
+    private var gpOffset: UInt32, fpOffset: UInt32
+    private var overflow: UnsafeRawPointer
+    private let registers: UnsafeRawPointer
+
+    init(_ list: UnsafeRawPointer) {
+        gpOffset = list.load(as: UInt32.self)
+        fpOffset = list.load(fromByteOffset: 4, as: UInt32.self)
+        overflow = list.load(fromByteOffset: 8, as: UnsafeRawPointer.self)
+        registers = list.load(fromByteOffset: 16, as: UnsafeRawPointer.self)
+    }
+
+    private mutating func nextOverflow() -> UInt64 {
+        defer { overflow += 8 }
+        return overflow.loadUnaligned(as: UInt64.self)
+    }
+
+    mutating func nextPointer() -> UnsafeMutableRawPointer? {
+        guard gpOffset < 48 else { return UnsafeMutableRawPointer(bitPattern: UInt(nextOverflow())) }
+        defer { gpOffset += 8 }
+        return (registers + Int(gpOffset)).loadUnaligned(as: UnsafeMutableRawPointer?.self)
+    }
+
+    mutating func nextDouble() -> Double {
+        guard fpOffset < 176 else { return Double(bitPattern: nextOverflow()) }
+        defer { fpOffset += 16 }
+        return (registers + Int(fpOffset)).loadUnaligned(as: Double.self)
+    }
+    #else
+    private var cursor: UnsafeRawPointer
+
+    init(_ list: UnsafeRawPointer) { cursor = list }
+
+    mutating func nextPointer() -> UnsafeMutableRawPointer? {
+        defer { cursor += MemoryLayout<UInt>.size }
+        return cursor.loadUnaligned(as: UnsafeMutableRawPointer?.self)
+    }
+
+    mutating func nextDouble() -> Double {
+        defer { cursor += 8 }
+        return cursor.loadUnaligned(as: Double.self)
+    }
+    #endif
+}
+
+/// - (instancetype)initWithColorsAndLocations:(NSColor *)firstColor, ...
+@c
+public func perry_appkit_gradient_init_with_colors_and_locations(_ object: UnsafeMutableRawPointer?, _ selector: UnsafeRawPointer?,
+                                                                 _ first: UnsafeMutableRawPointer?,
+                                                                 _ arguments: UnsafeRawPointer?) -> UnsafeMutableRawPointer? {
+    guard let object, let made = Send.object(object, "init"), let gradient = NSObject(made).as(NSGradient.self) else { return nil }
+    guard let arguments else { return made }
+    var rest = GradientArguments(arguments)
+    var color = first
+    // A list that never ends in nil stops at a gradient's worth of stops.
+    while let next = color, gradient.stops.count < 256 {
+        let location = CGFloat(rest.nextDouble())
+        if let color = NSObject(next).as(NSColor.self) { gradient.stops.append((color, location)) }
+        color = rest.nextPointer()
+    }
+    gradient.stops.sort { $0.location < $1.location }
+    return made
 }
