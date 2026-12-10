@@ -280,9 +280,17 @@ final class AppKitContentWindow: UIWindow {
 /// Perry's UIKit by name.
 enum AppKitHosting {
     /// A clear window, not shown by UIKit, with the hosting view in it.
+    /// Perry's UIKit is told it's shown in AppKit: a window is hidden until
+    /// shown, and a hidden window's layer, which the hosting view shows,
+    /// isn't drawn.
     @MainActor
     static func content<Content: View>(_ rootView: Content) -> (window: AppKitContentWindow, view: AppKitHostedView<Content>) {
         let window = AppKitContentWindow(frame: .zero)
+        let showInAppKit = NSSelectorFromString("_perryShowInAppKit")
+        if window.responds(to: showInAppKit) {
+            typealias Send = @convention(c) (AnyObject, Selector) -> Void
+            unsafeBitCast(messenger, to: Send.self)(window, showInAppKit)
+        }
         window.backgroundColor = .clear
         let view = AppKitHostedView(rootView: rootView)
         view.backgroundColor = .clear

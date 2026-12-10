@@ -149,6 +149,19 @@ open class UIWindow: UIView {
 
     // MARK: Visibility and the key window
 
+    /// Perry's: the window is shown inside AppKit, its layer a sublayer of
+    /// an NSView's (SwiftUI's NSHostingView puts its content in one). UIKit
+    /// no longer counts it among its windows, so it never gets a display of
+    /// its own or takes touches, and its layer is no longer hidden, so
+    /// AppKit draws it. The window is laid out by the view that holds it.
+    @ObjCMethod("_perryShowInAppKit")
+    func showInAppKit() {
+        Windows.all.removeAll { $0 == objcObject }
+        if Windows.key == objcObject { Windows.key = nil }
+        state.hidden = false
+        Updates.schedule()
+    }
+
     @ObjCMethod("setHidden:")
     override func setHidden(_ hidden: Bool) {
         state.hidden = hidden
