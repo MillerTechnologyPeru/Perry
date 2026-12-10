@@ -26,9 +26,11 @@ final class PictureRecorder {
     private var fillPattern: [UInt8]?
     private var backPattern = [UInt8](repeating: 0, count: 8)
     private var ovalSize = Point(v: 0, h: 0)
-    private var lastRect: Rect?
-    /// Where the picture has the pen: the end of the last line, the start of the last text.
+    private var lastRects = [Int: Rect]()
+    /// Where the picture has the pen for lines, where it left it, and for text, where the last text began.
     private var location = Point(v: 0, h: 0)
+    private var textLocation = Point(v: 0, h: 0)
+    private var glyphStateWritten = false
     private var started = false
     private var opColor = CPerryCarbon.RGBColor(red: 0, green: 0, blue: 0)
     private var hilite: CPerryCarbon.RGBColor?
@@ -126,16 +128,17 @@ final class PictureRecorder {
 
     // MARK: Drawing
 
-    /// A shape of a rectangle: its opcode is the shape's, or the shape's "same" one when
-    /// the rectangle is the last shape's, whatever that shape was.
+    /// A shape of a rectangle: its opcode is the shape's, or its "same" one when the
+    /// rectangle is the last of that kind of shape's. (A Mac also lets a rectangle's
+    /// stand for an oval's; Graphite's reader keeps one for each kind, so this does too.)
     private func shape(_ base: Int, _ operation: ShapeOperation, _ r: Rect, extra: () -> Void = {}) {
         let v = verb(operation)
-        if let last = lastRect, last.top == r.top, last.left == r.left, last.bottom == r.bottom, last.right == r.right {
+        if let last = lastRects[base], last.top == r.top, last.left == r.left, last.bottom == r.bottom, last.right == r.right {
             word(base + 8 + v)
         } else {
             word(base + v); rect(r)
         }
-        lastRect = r
+        lastRects[base] = r
         extra()
     }
 
@@ -192,7 +195,8 @@ final class PictureRecorder {
         guard recording else { return }
         synchronize()
         let shown = Array(characters.prefix(255))
-        let dh = Int(at.h) - Int(location.h), dv = Int(at.v) - Int(location.v)
+        let dh = Int(at.h) - Int(textLocation.h), dv = Int(at.v) - Int(textLocation.v)
+        if !glyphStateWritten { glyphStateWritten = true; word(0x002E); word(4); long(0) }
         if (0...255).contains(dh) && (0...255).contains(dv) {
             if dv == 0 {
                 word(0x0029); bytes.append(UInt8(dh))
@@ -205,7 +209,7 @@ final class PictureRecorder {
             word(0x0028); point(at)
         }
         bytes.append(UInt8(shown.count)); bytes += shown; pad()
-        location = at
+        textLocation = at
     }
 
     func comment(kind: Int16, data: [UInt8]) {
