@@ -18,7 +18,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <fcntl.h>
+#include <dirent.h>
 #include <pwd.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 int perry_signal_to_linux(int signal);
@@ -229,6 +231,62 @@ __attribute__((constructor)) static void export_shim(void) {
     free(value);
 }
 
+// MARK: - Terminfo
+
+// A terminal database a Mac app names in TERMINFO (Ghostty's, in its
+// bundle) is in macOS's layout, an entry's directory named by its first
+// letter in hex ("78/xterm-ghostty"); Linux's ncurses looks for the letter
+// ("x/xterm-ghostty"), and the entries themselves are the same. For a
+// Linux program, TERMINFO names a directory of the letters, each linked to
+// its hex directory, made once in the user's runtime directory.
+
+// A directory this user owns and only it can write, made if missing.
+static int private_directory(const char *path) {
+    if (mkdir(path, 0700) != 0 && errno != EEXIST) return 0;
+    struct stat info;
+    return lstat(path, &info) == 0 && S_ISDIR(info.st_mode) && info.st_uid == getuid() && (info.st_mode & 022) == 0;
+}
+
+// "TERMINFO=<letters>" for a database in macOS's layout, or NULL.
+static const char *linux_terminfo(const char *database) {
+    static char *last_database, *last_variable;
+    if (last_database && strcmp(last_database, database) == 0) return last_variable;
+    DIR *directory = opendir(database);
+    if (!directory) return NULL;
+    char letters[4096];
+    const char *runtime = getenv("XDG_RUNTIME_DIR");
+    uint64_t hash = 1469598103934665603ull;
+    for (const char *c = database; *c; c++) hash = (hash ^ (unsigned char)*c) * 1099511628211ull;
+    snprintf(letters, sizeof letters, "%s/perry-terminfo-%u", runtime && *runtime ? runtime : "/tmp", (unsigned)getuid());
+    int made = 0, usable = private_directory(letters);
+    size_t length = strlen(letters);
+    snprintf(letters + length, sizeof letters - length, "/%016llx", (unsigned long long)hash);
+    usable = usable && private_directory(letters);
+    struct dirent *entry;
+    while (usable && (entry = readdir(directory))) {
+        const char *name = entry->d_name;
+        char *end;
+        long letter = strtol(name, &end, 16);
+        if (strlen(name) != 2 || *end || letter < 0x21 || letter > 0x7e || letter == '/') continue;
+        char path[4096], target[4096];
+        snprintf(path, sizeof path, "%s/%c", database, (int)letter);
+        struct stat info;
+        if (stat(path, &info) == 0) continue; // it has the letter too: Linux's layout
+        snprintf(path, sizeof path, "%s/%c", letters, (int)letter);
+        snprintf(target, sizeof target, "%s/%s", database, name);
+        if (symlink(target, path) == 0 || errno == EEXIST) made = 1;
+    }
+    closedir(directory);
+    if (!made) return NULL;
+    char *variable;
+    if (asprintf(&variable, "TERMINFO=%s", letters) < 0) return NULL;
+    // The last one is kept, not freed: another thread may be starting a
+    // program with it.
+    last_database = strdup(database);
+    last_variable = variable;
+    return variable;
+}
+
 static char **linux_environment(char *const envp[]) {
     char loader[4096], shim[4200];
     if (!shim_paths(loader, sizeof loader, shim, sizeof shim)) return NULL;
@@ -243,6 +301,13 @@ static char **linux_environment(char *const envp[]) {
         if (strncmp(envp[index], "LD_PRELOAD=", 11) == 0) {
             preload = envp[index] + 11;
             continue;
+        }
+        if (strncmp(envp[index], "TERMINFO=", 9) == 0) {
+            const char *terminfo = linux_terminfo(envp[index] + 9);
+            if (terminfo) {
+                environment[used++] = (char *)terminfo;
+                continue;
+            }
         }
         environment[used++] = envp[index];
     }
