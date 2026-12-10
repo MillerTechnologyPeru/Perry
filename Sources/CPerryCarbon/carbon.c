@@ -190,7 +190,6 @@ OSStatus carbon_OTInetGetInterfaceInfo(InetInterfaceInfo *info, int32_t index) {
 // MARK: - Dates and times
 
 #pragma pack(push, 2)
-typedef struct { uint16_t highSeconds; uint32_t lowSeconds; uint16_t fraction; } UTCDateTime;
 typedef struct { uint16_t highSeconds; uint32_t lowSeconds; uint16_t fraction; } LocalDateTime;
 #pragma pack(pop)
 
