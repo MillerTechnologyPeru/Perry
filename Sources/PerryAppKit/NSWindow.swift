@@ -633,10 +633,14 @@ open class NSWindow: NSResponder {
     @ObjCMethod("stringWithSavedFrame")
     func stringWithSavedFrame() -> String {
         let screen = NSScreen.mainScreen()?.visibleFrame() ?? .zero
-        return [frame.minX, frame.minY + appliedChrome, frame.width, frame.height - appliedChrome,
+        return [frame.minX, frame.minY + appliedChrome, frame.width, frame.height - appliedChrome + savedTitleBar,
                 screen.minX, screen.minY, screen.width, screen.height]
             .map { String(Int($0.rounded())) }.joined(separator: " ")
     }
+
+    /// The title bar a saved frame counts, as a Mac's window frame has
+    /// one; the frame here is the content's, the desktop drawing the title.
+    private var savedTitleBar: CGFloat { styleMask & StyleMask.titled != 0 ? 22 : 0 }
 
     /// A frame from -stringWithSavedFrame; strings that aren't one change
     /// nothing. The window is taller than the saved frame by its toolbar,
@@ -646,7 +650,8 @@ open class NSWindow: NSResponder {
     func setFrame(from string: String?) {
         let numbers = (string ?? "").split(separator: " ").compactMap { Double($0).map { CGFloat($0) } }
         guard numbers.count >= 4, numbers[2] > 0, numbers[3] > 0 else { return }
-        place(CGRect(x: numbers[0], y: numbers[1] - appliedChrome, width: numbers[2], height: numbers[3] + appliedChrome))
+        let height = max(1, numbers[3] - savedTitleBar)
+        place(CGRect(x: numbers[0], y: numbers[1] - appliedChrome, width: numbers[2], height: height + appliedChrome))
     }
     @ObjCMethod("setTitleVisibility:") func setTitleVisibility(_ visibility: Int) {}
     @ObjCMethod("setTitlebarAppearsTransparent:") func setTitlebarAppearsTransparent(_ value: Bool) {}
