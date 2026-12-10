@@ -43,7 +43,7 @@ public func SetCPixel(_ h: Int16, _ v: Int16, _ value: UnsafePointer<CPerryCarbo
 @c(_GetPixel)
 public func GetPixel(_ h: Int16, _ v: Int16) -> UInt8 {
     guard let pixel = currentPixels()?.color(at: GraphiteCore.Point(v: v, h: h)) else { return 0 }
-    return pixel == .white ? 0 : 1
+    return pixel == .black ? 1 : 0
 }
 
 // MARK: - Colors
