@@ -427,14 +427,29 @@ extension NSWindowController {
         if window == nil { appKitWarning("NSWindowController: nib \(name) has no window outlet") }
     }
 
+    /// The nib at the path the controller answers -windowNibPath with, which
+    /// a subclass may override: a framework's controller names its own
+    /// bundle's nib so, for subclasses in the app (OmniZuul's, OmniFocus's).
+    var sentWindowNib: (archive: NibArchive, directory: String)? {
+        guard let path = Send.object(objcObject, "windowNibPath").map({ String(objCArgument: $0) }), !path.isEmpty else { return nil }
+        let slash = path.lastIndex(of: "/")
+        let directory = slash.map { String(path[..<$0]) } ?? "."
+        let file = slash.map { String(path[path.index(after: $0)...]) } ?? path
+        return Nibs.load(named: file, in: directory).map { ($0, directory) }
+    }
+
     func loadWindowNib() {
         guard let name = sentWindowNibName else { return }
         let owner = windowNibOwner.map(NSObject.init) ?? self
-        // The nib in the bundle of the owner's class (a framework's window
-        // controllers keep theirs there), else in the app's, as AppKit looks.
+        // The nib at -windowNibPath, else the one in the bundle of the
+        // owner's class (a framework's window controllers keep theirs
+        // there), else in the app's, as AppKit looks.
         let ownerBundle = NSBundle.bundle(forClass: ObjCRuntime.objectClass(owner.objcObject))
-        guard let found = ownerBundle.flatMap({ Nibs.find(name, bundle: $0) }) ?? Nibs.find(name, bundle: nil) else {
-            appKitWarning("NSWindowController: no nib \(name)")
+        guard let found = sentWindowNib ?? ownerBundle.flatMap({ Nibs.find(name, bundle: $0) }) ?? Nibs.find(name, bundle: nil) else {
+            let className = ObjCRuntime.objectClass(owner.objcObject).flatMap { Send.object($0, "description") }
+                .map { String(objCArgument: $0) } ?? "?"
+            let searched = ownerBundle?.bundlePath() ?? "none"
+            appKitWarning("NSWindowController: no nib \(name) (owner \(className), its bundle \(searched), or the app's)")
             return
         }
         let objects = Nibs.instantiate(found.archive, owner: owner, bundlePath: found.directory)
