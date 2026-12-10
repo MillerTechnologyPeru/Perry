@@ -24,6 +24,14 @@ final class PictureRecorder {
     private var textFont: Int16 = 0, textSize: Int16 = 12, textFace: Int16 = 0, textMode: Int16 = 1
     private var clip: [UInt8]
     private var fillPattern: [UInt8]?
+    private var backPattern = [UInt8](repeating: 0, count: 8)
+    private var ovalSize = Point(v: 0, h: 0)
+    private var lastRect: Rect?
+    /// Where the picture has the pen: the end of the last line, the start of the last text.
+    private var location = Point(v: 0, h: 0)
+    private var started = false
+    private var opColor = CPerryCarbon.RGBColor(red: 0, green: 0, blue: 0)
+    private var hilite: CPerryCarbon.RGBColor?
 
     init(handle: UnsafeMutableRawPointer, frame: Rect, extended: (hRes: Int32, vRes: Int32)?) {
         self.handle = handle
@@ -52,12 +60,9 @@ final class PictureRecorder {
             long(0)
         } else {
             word(-1); word(-1)
-            for edge in [frame.top, frame.left, frame.bottom, frame.right] { long(Int32(edge) << 16) }
+            for edge in [frame.left, frame.top, frame.right, frame.bottom] { long(Int32(edge) << 16) }
             long(0)
         }
-        word(0x0001)
-        bytes += clip
-        pad()
     }
 
     /// The whole picture, as a handle's bytes: its size, its frame, what was recorded and the end.
@@ -72,19 +77,32 @@ final class PictureRecorder {
 
     // MARK: State
 
-    /// Writes what has changed of the current port since the last call.
+    /// Whether the pen is shown for the picture's calls: only its own hiding is on.
+    private var recording: Bool { carbon_current_port().pointee.penVisibility == -1 }
+
+    /// Writes what has changed of the current port since the last call. A
+    /// picture's first call also gives the highlight and the clip, which an
+    /// empty picture doesn't have.
     private func synchronize() {
         let port = carbon_current_port()!
         let record = port.pointee
+        func differs(_ a: CPerryCarbon.RGBColor, _ b: CPerryCarbon.RGBColor) -> Bool { a.red != b.red || a.green != b.green || a.blue != b.blue }
+        func zero(_ a: CPerryCarbon.RGBColor) -> Bool { a.red == 0 && a.green == 0 && a.blue == 0 }
+        let first = !started
+        started = true
+        if differs(record.opColor, opColor) { opColor = record.opColor; word(0x001F); color(opColor) }
+        if first || hilite.map({ differs(record.hiliteColor, $0) }) == true {
+            hilite = record.hiliteColor
+            if zero(record.hiliteColor) { word(0x001E) } else { word(0x001D); color(record.hiliteColor) }
+        }
+        if differs(record.foreground, foreground) { foreground = record.foreground; word(0x001A); color(foreground) }
+        if differs(record.background, background) { background = record.background; word(0x001B); color(background) }
         let ownClip = Regions.load(record.clip).record
-        if ownClip != clip { clip = ownClip; word(0x0001); bytes += ownClip; pad() }
+        if first || ownClip != clip { clip = ownClip; word(0x0001); bytes += ownClip; pad() }
         if record.penSize.v != penSize.v || record.penSize.h != penSize.h { penSize = record.penSize; word(0x0007); point(penSize) }
         if record.penMode != penMode { penMode = record.penMode; word(0x0008); word(Int(penMode)) }
         let pattern = withUnsafeBytes(of: record.penPattern) { Array($0) }
         if pattern != penPattern { penPattern = pattern; word(0x0009); bytes += pattern }
-        func differs(_ a: CPerryCarbon.RGBColor, _ b: CPerryCarbon.RGBColor) -> Bool { a.red != b.red || a.green != b.green || a.blue != b.blue }
-        if differs(record.foreground, foreground) { foreground = record.foreground; word(0x001A); color(foreground) }
-        if differs(record.background, background) { background = record.background; word(0x001B); color(background) }
         if record.textFont != textFont { textFont = record.textFont; word(0x0003); word(Int(textFont)) }
         if record.textFace != textFace { textFace = record.textFace; word(0x0004); bytes += [UInt8(truncatingIfNeeded: textFace), 0] }
         if record.textMode != textMode { textMode = record.textMode; word(0x0005); word(Int(textMode)) }
@@ -95,7 +113,10 @@ final class PictureRecorder {
         switch operation {
         case .frame: return 0
         case .paint: return 1
-        case .erase: return 2
+        case .erase:
+            let back = withUnsafeBytes(of: carbon_current_port().pointee.backPattern) { Array($0) }
+            if back != backPattern { backPattern = back; word(0x0002); bytes += back }
+            return 2
         case .invert: return 3
         case .fill(let pattern):
             if fillPattern != pattern.rows { fillPattern = pattern.rows; word(0x000A); bytes += pattern.rows }
@@ -105,41 +126,86 @@ final class PictureRecorder {
 
     // MARK: Drawing
 
-    func rectangle(_ operation: ShapeOperation, _ r: Rect) { synchronize(); let v = verb(operation); word(0x0030 + v); rect(r) }
-
-    func roundRect(_ operation: ShapeOperation, _ r: Rect, _ width: Int16, _ height: Int16) {
-        synchronize()
-        word(0x000B); point(Point(v: height, h: width))
+    /// A shape of a rectangle: its opcode is the shape's, or the shape's "same" one when
+    /// the rectangle is the last shape's, whatever that shape was.
+    private func shape(_ base: Int, _ operation: ShapeOperation, _ r: Rect, extra: () -> Void = {}) {
         let v = verb(operation)
-        word(0x0040 + v); rect(r)
+        if let last = lastRect, last.top == r.top, last.left == r.left, last.bottom == r.bottom, last.right == r.right {
+            word(base + 8 + v)
+        } else {
+            word(base + v); rect(r)
+        }
+        lastRect = r
+        extra()
     }
 
-    func oval(_ operation: ShapeOperation, _ r: Rect) { synchronize(); let v = verb(operation); word(0x0050 + v); rect(r) }
+    func rectangle(_ operation: ShapeOperation, _ r: Rect) { guard recording else { return }; synchronize(); shape(0x30, operation, r) }
+
+    func roundRect(_ operation: ShapeOperation, _ r: Rect, _ width: Int16, _ height: Int16) {
+        guard recording else { return }
+        synchronize()
+        if ovalSize.v != height || ovalSize.h != width { ovalSize = Point(v: height, h: width); word(0x000B); point(ovalSize) }
+        shape(0x40, operation, r)
+    }
+
+    func oval(_ operation: ShapeOperation, _ r: Rect) { guard recording else { return }; synchronize(); shape(0x50, operation, r) }
 
     func arc(_ operation: ShapeOperation, _ r: Rect, _ start: Int16, _ angle: Int16) {
+        guard recording else { return }
         synchronize()
-        let v = verb(operation)
-        word(0x0060 + v); rect(r); word(Int(start)); word(Int(angle))
+        shape(0x60, operation, r) { word(Int(start)); word(Int(angle)) }
     }
 
     func polygon(_ operation: ShapeOperation, _ polygon: Graphite2D.Polygon) {
+        guard recording else { return }
         synchronize()
         let v = verb(operation)
         word(0x0070 + v); bytes += polygon.record; pad()
     }
 
     func region(_ operation: ShapeOperation, _ region: Graphite2D.Region) {
+        guard recording else { return }
         synchronize()
         let v = verb(operation)
         word(0x0080 + v); bytes += region.record; pad()
     }
 
-    func line(from: Point, to: Point) { synchronize(); word(0x0020); point(from); point(to) }
+    /// A line, from the pen to a point: its start is left out when it is where the picture's last line
+    /// or text left the pen, and its end is given as a distance when that fits a byte.
+    func line(from: Point, to: Point) {
+        guard recording else { return }
+        synchronize()
+        let dh = Int(to.h) - Int(from.h), dv = Int(to.v) - Int(from.v)
+        let short = (-128...127).contains(dh) && (-128...127).contains(dv)
+        let continued = from.h == location.h && from.v == location.v
+        switch (continued, short) {
+        case (false, false): word(0x0020); point(from); point(to)
+        case (true, false): word(0x0021); point(to)
+        case (false, true): word(0x0022); point(from); bytes += [UInt8(truncatingIfNeeded: dh), UInt8(truncatingIfNeeded: dv)]
+        case (true, true): word(0x0023); bytes += [UInt8(truncatingIfNeeded: dh), UInt8(truncatingIfNeeded: dv)]
+        }
+        location = to
+    }
 
+    /// Text at a point, given as the distance from where the picture last had the pen when it fits.
     func text(_ characters: [UInt8], at: Point) {
+        guard recording else { return }
         synchronize()
         let shown = Array(characters.prefix(255))
-        word(0x0028); point(at); bytes.append(UInt8(shown.count)); bytes += shown; pad()
+        let dh = Int(at.h) - Int(location.h), dv = Int(at.v) - Int(location.v)
+        if (0...255).contains(dh) && (0...255).contains(dv) {
+            if dv == 0 {
+                word(0x0029); bytes.append(UInt8(dh))
+            } else if dh == 0 {
+                word(0x002A); bytes.append(UInt8(dv))
+            } else {
+                word(0x002B); bytes += [UInt8(dh), UInt8(dv)]
+            }
+        } else {
+            word(0x0028); point(at)
+        }
+        bytes.append(UInt8(shown.count)); bytes += shown; pad()
+        location = at
     }
 
     func comment(kind: Int16, data: [UInt8]) {
