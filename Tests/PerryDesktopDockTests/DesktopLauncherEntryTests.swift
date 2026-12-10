@@ -62,3 +62,10 @@ private func properties(_ state: DesktopLauncherEntry.State) -> [String: DBusMes
     #expect(quicklist(hasMenu: true) == .string("/com/canonical/unity/launcherentry/perry/menu"))
     #expect(quicklist(hasMenu: false) == .string(""))
 }
+
+@Test func aPictureForTheIconIsSentAsItsBytes() {
+    let png: [UInt8] = [0x89, 0x50, 0x4E, 0x47]
+    #expect(properties(.init(icon: png))["x-icon-png"] == .array(.init(type: .byte, png.map { .byte($0) })!))
+    // Without one, the property is sent empty, so the dock drops the last.
+    #expect(properties(.init())["x-icon-png"] == .array(.init(type: .byte)))
+}

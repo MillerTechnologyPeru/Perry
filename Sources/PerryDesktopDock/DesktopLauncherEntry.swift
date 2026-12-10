@@ -7,7 +7,8 @@ import DBus
 /// and KDE's read, for the app's desktop entry, named by its `app_id` (its
 /// bundle identifier). The menu is a `com.canonical.dbusmenu` object on the
 /// same connection, which the update names as the entry's quicklist. Words
-/// on the badge go in a property of Perry's own, `x-badge-label`, which
+/// on the badge go in a property of Perry's own, `x-badge-label`, and a
+/// picture the app draws for its icon in another, `x-icon-png`, which
 /// Cacao's dock shows and other docks pass over.
 ///
 /// Updates are sent in order from a task of their own on a session bus
@@ -25,12 +26,17 @@ public final class DesktopLauncherEntry: Sendable {
         public var progress: Double?
         /// Whether the app wants attention.
         public var urgent = false
+        /// A PNG the app drew to show in place of its icon, or nil for the
+        /// icon of its desktop entry.
+        public var icon: [UInt8]?
 
-        public init(count: Int64? = nil, label: String? = nil, progress: Double? = nil, urgent: Bool = false) {
+        public init(count: Int64? = nil, label: String? = nil, progress: Double? = nil, urgent: Bool = false,
+                    icon: [UInt8]? = nil) {
             self.count = count
             self.label = label
             self.progress = progress
             self.urgent = urgent
+            self.icon = icon
         }
     }
 
@@ -97,7 +103,7 @@ public final class DesktopLauncherEntry: Sendable {
 
     /// `Update`'s arguments: the URI, and every property, so a dock that
     /// missed an update still has all of them. The quicklist is the menu's
-    /// path, or empty with no menu.
+    /// path, or empty with no menu; the icon is the PNG's bytes, or none.
     static func arguments(appURI: String, state: State, hasMenu: Bool = false) -> [DBusMessageArgument] {
         let properties: [(String, DBusMessageArgument)] = [
             ("x-badge-label", .string(state.count == nil ? state.label ?? "" : "")),
@@ -107,6 +113,7 @@ public final class DesktopLauncherEntry: Sendable {
             ("progress", .double(min(max(state.progress ?? 0, 0), 1))),
             ("progress-visible", .boolean(state.progress != nil)),
             ("urgent", .boolean(state.urgent)),
+            ("x-icon-png", .array(.init(type: .byte, (state.icon ?? []).map { .byte($0) }) ?? .init(type: .byte))),
         ]
         let entries = properties.map {
             DBusMessageArgument.Dictionary.Entry(key: .string($0.0), value: .variant(.init($0.1)))
