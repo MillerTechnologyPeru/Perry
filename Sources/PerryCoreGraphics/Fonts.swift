@@ -366,7 +366,13 @@ extension Fonts {
 public func CGContextSetFont(_ context: Ref?, _ font: Ref?) {
     guard let state = Fonts.state(font) else { return }
     Contexts.canvas(context)?.setFont(state.font)
+    Contexts.canvas(context)?.holdFont(font)
 }
+
+/// Private: the font the context draws glyphs with, not retained for the
+/// caller. Xcode 2's editor gutter maps its line numbers' digits with it.
+@c(_CGContextGetFont)
+public func CGContextGetFont(_ context: Ref?) -> Ref? { Contexts.canvas(context)?.currentFont }
 
 /// Glyphs by index from the text position, each after the last's advance.
 @c(_CGContextShowGlyphs)
@@ -391,6 +397,16 @@ public func CGContextShowGlyphsWithAdvances(_ context: Ref?, _ glyphs: UnsafePoi
     let indexes = Array(UnsafeBufferPointer(start: glyphs, count: count))
     let steps = (0..<count).map { (Double(advances[$0].width), Double(advances[$0].height)) }
     Contexts.paint(context) { $0.showGlyphs(indexes, advancingBy: steps) }
+}
+
+/// Private: as CGContextShowGlyphsWithAdvances, the advances in device
+/// space.
+@c(_CGContextShowGlyphsWithDeviceAdvances)
+public func CGContextShowGlyphsWithDeviceAdvances(_ context: Ref?, _ glyphs: UnsafePointer<UInt16>?,
+                                                 _ advances: UnsafePointer<CGSize>?, _ count: Int) {
+    guard let advances, count > 0 else { return }
+    let converted = (0..<count).map { CGContextConvertSizeToUserSpace(context, advances[$0]) }
+    converted.withUnsafeBufferPointer { CGContextShowGlyphsWithAdvances(context, glyphs, $0.baseAddress, count) }
 }
 
 /// Glyphs by index, each at its own position in text space.
