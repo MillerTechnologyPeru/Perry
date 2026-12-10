@@ -65,6 +65,11 @@ __attribute__((objc_runtime_name("NSView")))
 - (void)didAddSubview:(PerryNSView *)subview;
 - (void)viewDidMoveToWindow;
 
+/// The NSAppearance the view draws in: its own, else its superview's or
+/// its window's.
+@property (readonly, strong) NSObject *effectiveAppearance;
+- (void)viewDidChangeEffectiveAppearance;
+
 - (void)setFrameSize:(CGSize)newSize;
 - (CGPoint)convertPoint:(CGPoint)point fromView:(nullable PerryNSView *)view;
 
