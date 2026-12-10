@@ -1,14 +1,16 @@
-// Variadic AppKit functions: the alert panels, whose message is a format.
-// Each has five fixed arguments (the title, the format and three button
-// titles); its entry point passes a Darwin va_list of the rest after them
-// and goes to Swift, as CPerryFoundation's variadic.S does for Foundation.
+// Variadic AppKit functions and methods: the alert panels, whose message is
+// a format after five fixed arguments (the title, the format and three
+// button titles), and NSGradient's colors and locations after three (the
+// gradient, the selector and the first color). Each entry point passes a
+// Darwin va_list of the rest after its fixed arguments and goes to Swift,
+// as CPerryFoundation's variadic.S does for Foundation.
 
 #if defined(__x86_64__) && defined(__ELF__)
 
 // The arguments are in registers, then on the stack: the entry point saves
-// the registers and passes a pointer to a va_list over them in the sixth
-// argument's register.
-.macro ALERT_PANEL name, target
+// the registers and passes a pointer to a va_list over them in the register
+// of the argument after the fixed ones.
+.macro VARIADIC name, target, nfixed
     .globl \name
     .type \name, @function
     .p2align 4
@@ -36,12 +38,18 @@
     movups %xmm5, 128(%rsp)
     movups %xmm6, 144(%rsp)
     movups %xmm7, 160(%rsp)
-    movl $40, 176(%rsp)                 // gp_offset: past five arguments
+    movl $(\nfixed * 8), 176(%rsp)      // gp_offset: past the fixed arguments
     movl $48, 180(%rsp)                 // fp_offset
     leaq 16(%rbp), %rax
     movq %rax, 184(%rsp)                // overflow_arg_area
     movq %rsp, 192(%rsp)                // reg_save_area
+    .if \nfixed == 3
+    leaq 176(%rsp), %rcx
+    .elseif \nfixed == 5
     leaq 176(%rsp), %r9
+    .else
+    .error "unexpected number of fixed arguments"
+    .endif
     call \target@PLT
     leave
     .cfi_def_cfa %rsp, 8
@@ -54,12 +62,12 @@
 
 // Apple's arm64 ABI passes every variadic argument in a stack slot from the
 // caller's sp, which is a Darwin va_list.
-.macro ALERT_PANEL name, target
+.macro VARIADIC name, target, nfixed
     .globl \name
     .type \name, %function
     .p2align 2
 \name:
-    mov x5, sp
+    mov x\nfixed, sp
     b \target
     .size \name, . - \name
 .endm
@@ -75,7 +83,7 @@ perry_i386_appkit_pc_ebx:
     movl (%esp), %ebx
     ret
 
-.macro ALERT_PANEL name, target
+.macro VARIADIC name, target, nfixed
     .globl \name
     .type \name, @function
     .p2align 4
@@ -86,13 +94,13 @@ perry_i386_appkit_pc_ebx:
     subl $52, %esp
     andl $-16, %esp
     .set index, 0
-    .rept 5
+    .rept \nfixed
     movl (8 + 4 * index)(%ebp), %eax
     movl %eax, (4 * index)(%esp)
     .set index, index + 1
     .endr
-    leal 28(%ebp), %eax
-    movl %eax, 20(%esp)
+    leal (8 + 4 * \nfixed)(%ebp), %eax
+    movl %eax, (4 * \nfixed)(%esp)
     call perry_i386_appkit_pc_ebx
     addl $_GLOBAL_OFFSET_TABLE_, %ebx
     call \target@PLT
@@ -107,10 +115,10 @@ perry_i386_appkit_pc_ebx:
 // Darwin's ppc convention: the caller reserves a word for each of r3-r10 at
 // 24(r1), before its stack arguments, so storing the registers there makes
 // the arguments one run of words, and a Darwin va_list is a pointer to the
-// first variadic one, passed after the five fixed arguments in r8. Swift is
+// first variadic one, passed after the fixed arguments in the next register. Swift is
 // reached through a word in .data.rel.ro rather than the PLT, whose stubs in
 // a shared object need r30, the caller's here, and returns to the caller.
-.macro ALERT_PANEL name, target
+.macro VARIADIC name, target, nfixed
     .pushsection .data.rel.ro, "aw"
     .p2align 2
 .Lslot_\name:
@@ -128,7 +136,13 @@ perry_i386_appkit_pc_ebx:
     stw %r8, 44(%r1)
     stw %r9, 48(%r1)
     stw %r10, 52(%r1)
-    addi %r8, %r1, 24 + 4 * 5               // the first variadic word
+    .if \nfixed == 3
+    addi %r6, %r1, 24 + 4 * 3               // the first variadic word
+    .elseif \nfixed == 5
+    addi %r8, %r1, 24 + 4 * 5
+    .else
+    .error "unexpected number of fixed arguments"
+    .endif
     mflr %r0
     bcl 20, 31, 1f
 1:  mflr %r12
@@ -149,9 +163,13 @@ perry_i386_appkit_pc_ebx:
 
 // NSInteger NSRunAlertPanel(NSString *title, NSString *format, NSString *defaultButton,
 //                           NSString *alternateButton, NSString *otherButton, ...)
-ALERT_PANEL _NSRunAlertPanel, perry_appkit_run_alert_panel
-ALERT_PANEL _NSRunInformationalAlertPanel, perry_appkit_run_informational_alert_panel
-ALERT_PANEL _NSRunCriticalAlertPanel, perry_appkit_run_critical_alert_panel
+VARIADIC _NSRunAlertPanel, perry_appkit_run_alert_panel, 5
+VARIADIC _NSRunInformationalAlertPanel, perry_appkit_run_informational_alert_panel, 5
+VARIADIC _NSRunCriticalAlertPanel, perry_appkit_run_critical_alert_panel, 5
+
+// - (instancetype)initWithColorsAndLocations:(NSColor *)firstColor, ...
+    .hidden perry_imp_gradient_init_with_colors_and_locations
+VARIADIC perry_imp_gradient_init_with_colors_and_locations, perry_appkit_gradient_init_with_colors_and_locations, 3
 
 #endif
 
