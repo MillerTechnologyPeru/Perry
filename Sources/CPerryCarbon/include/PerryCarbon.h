@@ -274,7 +274,315 @@ typedef struct {
     void *ioBuffer;
     int32_t ioReqCount;
     int32_t ioActCount;
+    int16_t ioPosMode;
+    int32_t ioPosOffset;
 } HIOParam;
+
+/// A file's parameters by name and folder ID: PBHCreate, PBHOpen, PBHRename,
+/// PBHGetFInfo, PBHSetFInfo and the locks. ioPermssn is PBHOpen's, where
+/// filler1 is; ioMisc, PBHRename's new name, is where ioFDirIndex is.
+typedef struct {
+    ParamHeader header;
+    int16_t ioFRefNum;
+    int8_t ioFVersNum;
+    int8_t ioPermssn;
+    int16_t ioFDirIndex;
+    int8_t ioFlAttrib;
+    int8_t ioFlVersNum;
+    uint8_t ioFlFndrInfo[16];
+    int32_t ioDirID;
+    uint16_t ioFlStBlk;
+    int32_t ioFlLgLen;
+    int32_t ioFlPyLen;
+    uint16_t ioFlRStBlk;
+    int32_t ioFlRLgLen;
+    int32_t ioFlRPyLen;
+    uint32_t ioFlCrDat;
+    uint32_t ioFlMdDat;
+} HFileParam;
+
+/// PBCatMove's and PBHMoveRename's: an item and the folder it is moved to.
+typedef struct {
+    ParamHeader header;
+    int32_t filler1;
+    unsigned char *ioNewName;
+    int32_t filler2;
+    int32_t ioNewDirID;
+    int32_t filler3[2];
+    int32_t ioDirID;
+} CMovePBRec;
+
+/// PBHCopyFile's.
+typedef struct {
+    ParamHeader header;
+    int16_t ioDstVRefNum;
+    int16_t filler8;
+    unsigned char *ioNewName;
+    unsigned char *ioCopyName;
+    int32_t ioNewDirID;
+    int32_t filler14;
+    int32_t filler15;
+    int32_t ioDirID;
+} CopyParam;
+
+/// PBHMapID's and PBHMapName's.
+typedef struct {
+    ParamHeader header;
+    int16_t filler7;
+    int16_t ioObjType;
+    unsigned char *ioObjNamePtr;
+    int32_t ioObjID;
+} ObjParam;
+
+/// An open file's control block: PBGetFCBInfo.
+typedef struct {
+    ParamHeader header;
+    int16_t ioRefNum;
+    uint16_t filler;
+    int16_t ioFCBIndx;
+    int16_t ioFCBobnoxiousfiller;
+    int32_t ioFCBFlNm;
+    uint16_t ioFCBFlags;
+    uint16_t ioFCBStBlk;
+    int32_t ioFCBEOF;
+    int32_t ioFCBPLen;
+    int32_t ioFCBCrPs;
+    int16_t ioFCBVRefNum;
+    int32_t ioFCBClpSiz;
+    int32_t ioFCBParID;
+} FCBPBRec;
+
+/// HVolumeParam, with the sizes in bytes: PBXGetVolInfo.
+typedef struct {
+    ParamHeader header;
+    uint32_t ioXVersion;
+    int16_t ioVolIndex;
+    uint32_t ioVCrDate;
+    uint32_t ioVLsMod;
+    int16_t ioVAtrb;
+    uint16_t ioVNmFls;
+    uint16_t ioVBitMap;
+    uint16_t ioAllocPtr;
+    uint16_t ioVNmAlBlks;
+    uint32_t ioVAlBlkSiz;
+    uint32_t ioVClpSiz;
+    uint16_t ioAlBlSt;
+    uint32_t ioVNxtCNID;
+    uint16_t ioVFrBlk;
+    uint16_t ioVSigWord;
+    int16_t ioVDrvInfo;
+    int16_t ioVDRefNum;
+    int16_t ioVFSID;
+    uint32_t ioVBkUp;
+    int16_t ioVSeqNum;
+    uint32_t ioVWrCnt;
+    uint32_t ioVFilCnt;
+    uint32_t ioVDirCnt;
+    int32_t ioVFndrInfo[8];
+    uint64_t ioVTotalBytes;
+    uint64_t ioVFreeBytes;
+} XVolumeParam;
+
+/// A date as CoreServices keeps it: seconds since 1904 in 48 bits, and a
+/// fraction.
+typedef struct {
+    uint16_t highSeconds;
+    uint32_t lowSeconds;
+    uint16_t fraction;
+} UTCDateTime;
+
+/// A volume's information, FSGetVolumeInfo's.
+typedef struct {
+    UTCDateTime createDate, modifyDate, backupDate, checkedDate;
+    uint32_t fileCount, folderCount;
+    uint64_t totalBytes, freeBytes;
+    uint32_t blockSize, totalBlocks, freeBlocks, nextAllocation;
+    uint32_t rsrcClumpSize, dataClumpSize, nextCatalogID;
+    uint8_t finderInfo[32];
+    uint16_t flags, filesystemID, signature, driveNumber;
+    int16_t driverRefNum;
+} FSVolumeInfo;
+
+typedef struct {
+    ParamHeader header;
+    uint32_t volumeIndex;
+    uint32_t whichInfo;
+    FSVolumeInfo *volumeInfo;
+    HFSUniStr255 *volumeName;
+    void *ref;
+} FSVolumeInfoParam;
+
+/// A fork's parameters by FSRef and reference number: PBOpenFork and its
+/// kin.
+typedef struct {
+    void *qLink;
+    int16_t qType;
+    int16_t ioTrap;
+    void *ioCmdAddr;
+    void *ioCompletion;
+    int16_t ioResult;
+    void *reserved1;
+    int16_t reserved2;
+    int16_t forkRefNum;
+    uint8_t reserved3;
+    int8_t permissions;
+    const void *ref;
+    void *buffer;
+    uint32_t requestCount;
+    uint32_t actualCount;
+    uint16_t positionMode;
+    int64_t positionOffset;
+    uint16_t allocationFlags;
+    uint64_t allocationAmount;
+    uint32_t forkNameLength;
+    const uint16_t *forkName;
+    CatPositionRec forkIterator;
+    HFSUniStr255 *outForkName;
+} FSForkIOParam;
+
+/// What an open fork is, as PBGetForkCBInfo gives it.
+typedef struct {
+    uint8_t flags;
+    int8_t permissions;
+    int16_t volume;
+    uint32_t reserved2;
+    uint32_t nodeID;
+    uint32_t forkID;
+    uint64_t currentPosition;
+    uint64_t logicalEOF;
+    uint64_t physicalEOF;
+    uint64_t process;
+} FSForkInfo;
+
+typedef struct {
+    void *qLink;
+    int16_t qType;
+    int16_t ioTrap;
+    void *ioCmdAddr;
+    void *ioCompletion;
+    int16_t ioResult;
+    int16_t desiredRefNum;
+    int16_t volumeRefNum;
+    int16_t iterator;
+    int16_t actualRefNum;
+    void *ref;
+    FSForkInfo *forkInfo;
+    HFSUniStr255 *forkName;
+} FSForkCBInfoParam;
+
+/// PBCreateFileAndOpenForkUnicode's.
+typedef struct {
+    void *qLink;
+    int16_t qType;
+    int16_t ioTrap;
+    void *ioCmdAddr;
+    void *ioCompletion;
+    int16_t ioResult;
+    const void *parentRef;
+    uint32_t nameLength;
+    const uint16_t *name;
+    uint32_t whichInfo;
+    const void *catInfo;
+    uint32_t forkNameLength;
+    const uint16_t *forkName;
+    int8_t permissions;
+    uint8_t reserved1;
+    int16_t forkRefNum;
+    void *newRef;
+} FSRefForkIOParam;
+
+/// The FSRef calls' block: an FSRef, a name, and what is asked of them.
+typedef struct {
+    void *qLink;
+    int16_t qType;
+    int16_t ioTrap;
+    void *ioCmdAddr;
+    void *ioCompletion;
+    int16_t ioResult;
+    const unsigned char *ioNamePtr;
+    int16_t ioVRefNum;
+    int16_t reserved1;
+    uint8_t reserved2;
+    uint8_t reserved3;
+    const void *ref;
+    uint32_t whichInfo;
+    void *catInfo;
+    uint32_t nameLength;
+    const uint16_t *name;
+    uint32_t ioDirID;
+    FSSpec *spec;
+    void *parentRef;
+    void *newRef;
+    uint32_t textEncodingHint;
+    HFSUniStr255 *outName;
+} FSRefParam;
+
+/// PBXLockRange's and PBXUnlockRange's.
+typedef struct {
+    void *qLink;
+    int16_t qType;
+    int16_t ioTrap;
+    void *ioCmdAddr;
+    void *ioCompletion;
+    int16_t ioResult;
+    int16_t forkRefNum;
+    uint64_t requestCount;
+    uint16_t positionMode;
+    int64_t positionOffset;
+    uint64_t rangeStart;
+} FSRangeLockParam;
+
+/// File ID calls': PBCreateFileIDRef, PBResolveFileIDRef and PBDeleteFileIDRef.
+typedef struct {
+    ParamHeader header;
+    int32_t filler14;
+    unsigned char *ioDestNamePtr;
+    int32_t filler15;
+    int32_t ioDestDirID;
+    int32_t filler16;
+    int32_t filler17;
+    int32_t ioSrcDirID;
+    int16_t filler18;
+    int32_t ioFileID;
+} FIDParam;
+
+/// PBCatSearch's.
+typedef struct {
+    ParamHeader header;
+    FSSpec *ioMatchPtr;
+    int32_t ioReqMatchCount;
+    int32_t ioActMatchCount;
+    int32_t ioSearchBits;
+    CInfoPB *ioSearchInfo1;
+    CInfoPB *ioSearchInfo2;
+    int32_t ioSearchTime;
+    CatPositionRec ioCatPosition;
+    void *ioOptBuffer;
+    int32_t ioOptBufSize;
+} CSParam;
+
+/// PBGetCatalogInfoBulk's.
+typedef struct {
+    void *qLink;
+    int16_t qType;
+    int16_t ioTrap;
+    void *ioCmdAddr;
+    void *ioCompletion;
+    int16_t ioResult;
+    uint8_t containerChanged;
+    uint8_t reserved;
+    uint32_t iteratorFlags;
+    void *iterator;
+    const void *container;
+    uint32_t maximumItems;
+    uint32_t actualItems;
+    uint32_t whichInfo;
+    void *catalogInfo;
+    void *refs;
+    FSSpec *specs;
+    HFSUniStr255 *names;
+    const void *searchParams;
+} FSCatalogBulkParam;
 
 typedef struct {
     ParamHeader header;
@@ -315,9 +623,10 @@ typedef struct {
     ParamHeader header;
     int16_t ioRefNum;
     int16_t ioDenyModes;
-    int8_t filler4;
+    int16_t filler4;
+    int8_t filler5;
     int8_t ioACUser;
-    int32_t filler5;
+    int32_t filler6;
     int32_t ioACOwnerID;
     int32_t ioACGroupID;
     int32_t ioACAccess;
