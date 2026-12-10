@@ -130,10 +130,23 @@ open class NSHostingView<Content>: PerryNSView where Content: View {
         let frame = CGRect(origin: .zero, size: bounds.size)
         if contentWindow.frame != frame { contentWindow.frame = frame }
         if contentView.frame != frame { contentView.frame = frame }
+        updateInterfaceStyle()
         keepContentBehindSubviews()
         contentView.layoutIfNeeded()
         AppKitViewHost.placeAll(in: contentWindow)
         needsDisplay = true
+    }
+
+    open override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateInterfaceStyle()
+    }
+
+    /// The content is light or dark as this view's effective appearance
+    /// is: an app can make a window, or a view, Dark Aqua.
+    private func updateInterfaceStyle() {
+        let style: UIUserInterfaceStyle = AppKitColors.isDark(effectiveAppearance) ? .dark : .light
+        if contentWindow.overrideUserInterfaceStyle != style { contentWindow.overrideUserInterfaceStyle = style }
     }
 
     private func keepContentBehindSubviews() {

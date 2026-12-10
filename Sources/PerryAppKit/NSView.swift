@@ -361,7 +361,17 @@ open class NSView: NSResponder {
     @ObjCMethod("shadow") func viewShadow() -> NSObject? { shadow }
     @ObjCMethod("setShadow:") func setShadow(_ shadow: NSObject?) { self.shadow = shadow }
     @ObjCMethod("appearance") func viewAppearance() -> NSObject? { appearance }
-    @ObjCMethod("setAppearance:") func setAppearance(_ appearance: NSObject?) { self.appearance = appearance }
+    /// In a window, the view and those below it that take its appearance
+    /// hear that it changed, and draw again.
+    @ObjCMethod("setAppearance:")
+    func setAppearance(_ appearance: NSObject?) {
+        guard appearance !== self.appearance else { return }
+        self.appearance = appearance
+        guard window != nil else { return }
+        Send.void(objcObject, "viewDidChangeEffectiveAppearance")
+        setNeedsDisplay(true)
+        for subview in subviews { subview.systemAppearanceChanged(inherited: true) }
+    }
     @ObjCMethod("effectiveAppearance")
     func effectiveAppearance() -> NSObject? {
         appearance ?? superview?.effectiveAppearance() ?? window?.effectiveAppearance() ?? App.shared?.effectiveAppearance() ?? NSAppearance.system
@@ -370,9 +380,10 @@ open class NSView: NSResponder {
     /// its layer's colors.
     @ObjCMethod("viewDidChangeEffectiveAppearance") func viewDidChangeEffectiveAppearance() {}
 
-    /// The desktop's appearance changed: this view and those below it draw
-    /// again, and those whose effective appearance is the system's
-    /// (`inherited`, and none of their own) hear that it changed.
+    /// The appearance above this view changed, the desktop's, its window's
+    /// or a superview's: this view and those below it draw again, and those
+    /// that take that appearance (`inherited`, and none of their own) hear
+    /// that it changed.
     func systemAppearanceChanged(inherited: Bool) {
         let takesSystem = inherited && appearance == nil
         if takesSystem { Send.void(objcObject, "viewDidChangeEffectiveAppearance") }

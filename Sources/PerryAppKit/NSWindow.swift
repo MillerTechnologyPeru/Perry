@@ -526,7 +526,15 @@ open class NSWindow: NSResponder {
     @ObjCMethod("setHasShadow:") func setHasShadow(_ value: Bool) { hasShadow = value }
     @ObjCMethod("invalidateShadow") func invalidateShadow() { Windows.layersChanged() }
     @ObjCMethod("appearance") func windowAppearance() -> NSObject? { appearance }
-    @ObjCMethod("setAppearance:") func setAppearance(_ appearance: NSObject?) { self.appearance = appearance }
+    /// Its views that take the window's appearance hear that it changed,
+    /// and everything draws again.
+    @ObjCMethod("setAppearance:")
+    func setAppearance(_ appearance: NSObject?) {
+        guard appearance !== self.appearance else { return }
+        self.appearance = appearance
+        drawnBackground = nil
+        rootView?.systemAppearanceChanged(inherited: true)
+    }
     @ObjCMethod("effectiveAppearance") func effectiveAppearance() -> NSObject? { appearance ?? App.shared?.effectiveAppearance() ?? NSAppearance.system }
 
     /// The desktop's appearance changed: the window's views that take it

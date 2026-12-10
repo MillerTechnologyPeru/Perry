@@ -103,7 +103,7 @@ public func _perryNSColorFromColor(_ color: __owned Color) -> AnyObject {
 
 // MARK: - Messages to AppKit
 
-private enum AppKitColors {
+enum AppKitColors {
     static let messenger = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "objc_msgSend")!
 
     static func send<T>(as type: T.Type) -> T {
