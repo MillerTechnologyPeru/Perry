@@ -489,6 +489,37 @@ public func CGPDFPageGetRotationAngle(_ page: Ref?) -> Int32 {
     return Int32((quarter + 4) % 4 * 90)
 }
 
+/// The transform that puts one of the page's boxes in `rect`: turned by
+/// the page's own rotation and `rotate` more degrees clockwise, a multiple
+/// of 90, then centered. A box larger than `rect` is scaled down to fit,
+/// by one factor when `preserveAspectRatio` is set; a smaller one is left
+/// its size, as Quartz leaves it.
+@DarwinC("_CGPDFPageGetDrawingTransform")
+public func CGPDFPageGetDrawingTransform(_ page: Ref?, _ box: Int32, _ rect: CGRect, _ rotate: Int32,
+                                         _ preserveAspectRatio: Bool) -> CGAffineTransform {
+    let boxRect = CGPDFPageGetBoxRect(page, box)
+    guard boxRect.size.width > 0, boxRect.size.height > 0 else { return CGAffineTransform(a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0) }
+    let quarters = ((Int(CGPDFPageGetRotationAngle(page)) + Int(rotate)) / 90 % 4 + 4) % 4
+    // A point's clockwise quarter turns about the origin.
+    let turn: (a: CGFloat, b: CGFloat, c: CGFloat, d: CGFloat) = switch quarters {
+    case 1: (0, -1, 1, 0)
+    case 2: (-1, 0, 0, -1)
+    case 3: (0, 1, -1, 0)
+    default: (1, 0, 0, 1)
+    }
+    let turned = quarters % 2 == 1 ? CGSize(width: boxRect.size.height, height: boxRect.size.width) : boxRect.size
+    var sx = min(1, rect.size.width / turned.width), sy = min(1, rect.size.height / turned.height)
+    if preserveAspectRatio {
+        sx = min(sx, sy)
+        sy = sx
+    }
+    let fromX = boxRect.origin.x + boxRect.size.width / 2, fromY = boxRect.origin.y + boxRect.size.height / 2
+    let toX = rect.origin.x + rect.size.width / 2, toY = rect.origin.y + rect.size.height / 2
+    // The box's center to the origin, the turn, the scale, then to the rect's center.
+    let a = turn.a * sx, b = turn.b * sy, c = turn.c * sx, d = turn.d * sy
+    return CGAffineTransform(a: a, b: b, c: c, d: d, tx: toX - (fromX * a + fromY * c), ty: toY - (fromX * b + fromY * d))
+}
+
 /// A raster of the page's crop box at the PDF decoder's resolution, owned by the caller.
 @c(__perryCGPDFPageCreateImage)
 public func perryCGPDFPageCreateImage(_ page: Ref?) -> Ref? {
