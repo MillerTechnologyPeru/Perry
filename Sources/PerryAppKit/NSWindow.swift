@@ -746,7 +746,9 @@ open class NSWindow: NSResponder {
     @ObjCMethod("validateMenuItem:") func validateMenuItem(_ item: NSObject?) -> Bool { true }
     @ObjCMethod("_hasMainAppearance") func hasMainAppearance() -> Bool { isMainWindow() }
     @ObjCMethod("_hasKeyAppearance") func hasKeyAppearance() -> Bool { isKeyWindow() }
-    @ObjCMethod("isMainWindow") func isMainWindow() -> Bool { Windows.main === self }
+    /// An app that isn't active has no main window, so the window that
+    /// would be its main one isn't until the app is active again.
+    @ObjCMethod("isMainWindow") func isMainWindow() -> Bool { Windows.main === self && App.shared?.active != false }
     @ObjCMethod("canBecomeKeyWindow") func canBecomeKeyWindow() -> Bool { true }
     @ObjCMethod("canBecomeMainWindow") func canBecomeMainWindow() -> Bool { styleMask & StyleMask.titled != 0 || true }
 
