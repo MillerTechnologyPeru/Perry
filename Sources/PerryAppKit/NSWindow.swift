@@ -628,21 +628,25 @@ open class NSWindow: NSResponder {
     @ObjCMethod("saveFrameUsingName:") func saveFrameUsingName(_ name: NSObject?) {}
 
     /// The frame as AppKit saves it: the window's origin and size, then the
-    /// visible frame of its screen.
+    /// visible frame of its screen. The toolbar's height isn't in it, so a
+    /// frame saved with the toolbar shown suits the window with it hidden.
     @ObjCMethod("stringWithSavedFrame")
     func stringWithSavedFrame() -> String {
         let screen = NSScreen.mainScreen()?.visibleFrame() ?? .zero
-        return [frame.minX, frame.minY, frame.width, frame.height, screen.minX, screen.minY, screen.width, screen.height]
+        return [frame.minX, frame.minY + appliedChrome, frame.width, frame.height - appliedChrome,
+                screen.minX, screen.minY, screen.width, screen.height]
             .map { String(Int($0.rounded())) }.joined(separator: " ")
     }
 
     /// A frame from -stringWithSavedFrame; strings that aren't one change
-    /// nothing.
+    /// nothing. The window is taller than the saved frame by its toolbar,
+    /// which the content view keeps clear of: Xcode 2 lays its project
+    /// window's views out for the saved frame.
     @ObjCMethod("setFrameFromString:")
     func setFrame(from string: String?) {
         let numbers = (string ?? "").split(separator: " ").compactMap { Double($0).map { CGFloat($0) } }
         guard numbers.count >= 4, numbers[2] > 0, numbers[3] > 0 else { return }
-        place(CGRect(x: numbers[0], y: numbers[1], width: numbers[2], height: numbers[3]))
+        place(CGRect(x: numbers[0], y: numbers[1] - appliedChrome, width: numbers[2], height: numbers[3] + appliedChrome))
     }
     @ObjCMethod("setTitleVisibility:") func setTitleVisibility(_ visibility: Int) {}
     @ObjCMethod("setTitlebarAppearsTransparent:") func setTitlebarAppearsTransparent(_ value: Bool) {}
