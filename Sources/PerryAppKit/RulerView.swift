@@ -137,12 +137,19 @@ open class NSRulerView: NSView {
         return rulerScrollView()?.contentView()?.documentView?.flipped ?? true
     }
 
+    /// The ruler's background; a subclass draws its own, as Xcode 2's text
+    /// gutter does, and with it its line numbers.
+    @ObjCMethod("drawBackgroundInRect:")
+    func drawBackground(in rect: CGRect) {
+        NSColor(white: 0.93, alpha: 1).setFill()
+        NSRectFill(rect)
+    }
+
     /// The background, then the hash marks and labels and the markers, each
     /// sent so a subclass's draw.
     @ObjCMethod("drawRect:")
     override func draw(_ dirty: CGRect) {
-        NSColor(white: 0.93, alpha: 1).setFill()
-        NSRectFill(bounds)
+        Send.void(objcObject, "drawBackgroundInRect:", rect: bounds)
         Send.void(objcObject, "drawHashMarksAndLabelsInRect:", rect: dirty)
         Send.void(objcObject, "drawMarkersInRect:", rect: dirty)
     }

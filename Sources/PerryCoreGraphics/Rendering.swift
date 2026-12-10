@@ -1,6 +1,7 @@
 import Glibc
 import Cairo
 import CCairo
+import PerryObjCInterop
 import SilicaCairo
 
 // Drawing through Silica's Cairo renderer. A Canvas is a Cairo image
@@ -416,7 +417,34 @@ final class Canvas {
         guard let font = Fonts.named(name) ?? Fonts.named("Helvetica") else { return false }
         fontSize = size
         setFont(font)
+        holdFont(nil)
+        selectedFace = font
         return true
+    }
+
+    /// The CGFont set, held, or the face selected by name: what
+    /// CGContextGetFont answers.
+    private var heldFont: UnsafeMutableRawPointer?
+    private var selectedFace: CairoFontHandle?
+
+    deinit {
+        if let heldFont { ObjCRuntime.release(heldFont) }
+    }
+
+    func holdFont(_ font: UnsafeMutableRawPointer?) {
+        if let font { _ = ObjCRuntime.retain(font) }
+        if let heldFont { ObjCRuntime.release(heldFont) }
+        heldFont = font
+        selectedFace = nil
+    }
+
+    /// The font set, making a CGFont of a face selected by name.
+    var currentFont: UnsafeMutableRawPointer? {
+        if heldFont == nil, let selectedFace {
+            heldFont = Fonts.make(FontState(font: selectedFace))
+            self.selectedFace = nil
+        }
+        return heldFont
     }
 
     func setFontSize(_ size: Double) {

@@ -768,6 +768,15 @@ open class NSLayoutManager: NSObject {
     }
 
     @ObjCMethod("characterIndexForGlyphAtIndex:") func characterIndex(forGlyphAt index: UInt) -> UInt { index }
+    /// All the text is laid out, always: the first character and glyph
+    /// that aren't are past the last.
+    @ObjCMethod("getFirstUnlaidCharacterIndex:glyphIndex:")
+    func getFirstUnlaid(characterIndex: UnsafeMutablePointer<UInt>?, glyphIndex: UnsafeMutablePointer<UInt>?) {
+        characterIndex?.pointee = numberOfGlyphs()
+        glyphIndex?.pointee = numberOfGlyphs()
+    }
+    @ObjCMethod("firstUnlaidCharacterIndex") func firstUnlaidCharacterIndex() -> UInt { numberOfGlyphs() }
+    @ObjCMethod("firstUnlaidGlyphIndex") func firstUnlaidGlyphIndex() -> UInt { numberOfGlyphs() }
     // This layout maps UTF-16 units directly to glyph positions. It adds
     // neither elastic spacing glyphs nor a separate bidi embedding level.
     @ObjCMethod("intAttribute:forGlyphAtIndex:")
