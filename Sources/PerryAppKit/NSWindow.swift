@@ -1516,6 +1516,8 @@ open class NSPanel: NSWindow {
 open class NSWindowController: NSResponder {
     var window: NSWindow?
     var windowNibName: String?
+    /// The nib's full path, when the controller was made with one.
+    var windowNibFile: String?
     /// Not retained: File's Owner of the window's nib, when it isn't the controller.
     var windowNibOwner: UnsafeMutableRawPointer?
     var document: NSObject?
@@ -1562,7 +1564,9 @@ open class NSWindowController: NSResponder {
     @ObjCMethod("initWithWindowNibPath:owner:")
     func initialize(windowNibPath: String?, owner: NSObject?) -> NSObject {
         let file = windowNibPath.map { String($0.split(separator: "/").last ?? "") } ?? ""
-        return initialize(windowNibName: file.hasSuffix(".nib") ? String(file.dropLast(4)) : file, owner: owner)
+        let initialized = initialize(windowNibName: file.hasSuffix(".nib") ? String(file.dropLast(4)) : file, owner: owner)
+        initialized.as(NSWindowController.self)?.windowNibFile = windowNibPath
+        return initialized
     }
 
     public convenience init(windowNibName: String?, owner: NSObject? = nil) {
@@ -1600,7 +1604,7 @@ open class NSWindowController: NSResponder {
         if window != nil { Send.void(objcObject, "synchronizeWindowTitleWithDocumentName") }
     }
     @ObjCMethod("windowNibName") func controllerWindowNibName() -> String? { windowNibName }
-    @ObjCMethod("windowNibPath") func windowNibPath() -> String? { nil }
+    @ObjCMethod("windowNibPath") func windowNibPath() -> String? { windowNibFile }
     @ObjCMethod("isWindowLoaded") func isWindowLoaded() -> Bool { window != nil || windowNibLoaded }
     @ObjCMethod("loadWindow") func loadWindow() { loadWindowNib() }
     @ObjCMethod("setDocumentEdited:") func setDocumentEdited(_ edited: Bool) { window?.setDocumentEdited(edited) }
