@@ -102,13 +102,13 @@ enum CoreServicesFiles {
 // MARK: - Names
 
 /// A Pascal name, nil for none.
-private func name(_ storage: UnsafePointer<UInt8>?) -> PascalString {
+func name(_ storage: UnsafePointer<UInt8>?) -> PascalString {
     storage.map { pascalString(at: UnsafeRawPointer($0)) } ?? PascalString()
 }
 
 /// Writes a Pascal string into a buffer of `capacity` bytes, length byte
 /// included.
-private func store(_ string: PascalString, at storage: UnsafeMutablePointer<UInt8>?, capacity: Int) {
+func store(_ string: PascalString, at storage: UnsafeMutablePointer<UInt8>?, capacity: Int) {
     guard let storage, capacity > 0 else { return }
     let bytes = Array(string.bytes.prefix(capacity - 1))
     storage[0] = UInt8(bytes.count)
@@ -116,12 +116,12 @@ private func store(_ string: PascalString, at storage: UnsafeMutablePointer<UInt
 }
 
 /// An HFSUniStr255's or a UniChar array's name, as POSIX keeps it.
-private func unicodeName(_ length: Int, _ name: UnsafePointer<UInt16>?) -> String? {
+func unicodeName(_ length: Int, _ name: UnsafePointer<UInt16>?) -> String? {
     guard let name, length > 0, length <= 255 else { return nil }
     return FileNames.posix(String(decoding: UnsafeBufferPointer(start: name, count: length), as: UTF16.self))
 }
 
-private func store(_ name: String, in unicode: UnsafeMutablePointer<HFSUniStr255>?) {
+func store(_ name: String, in unicode: UnsafeMutablePointer<HFSUniStr255>?) {
     guard let unicode else { return }
     let units = Array(FileNames.hfs(name).utf16.prefix(255))
     unicode.pointee.length = UInt16(units.count)
@@ -132,7 +132,7 @@ private func store(_ name: String, in unicode: UnsafeMutablePointer<HFSUniStr255
 
 // MARK: - FSSpecs
 
-private func fileSpec(_ spec: UnsafePointer<FSSpec>) -> FileSpec {
+func fileSpec(_ spec: UnsafePointer<FSSpec>) -> FileSpec {
     let record = spec.pointee
     let name = withUnsafeBytes(of: record.name) { PascalString(lengthPrefixed: $0) }
     return FileSpec(volume: record.vRefNum, parent: DirectoryID(UInt32(bitPattern: record.parID)), name: name)
@@ -199,18 +199,18 @@ public func FSpMakeFSRef(_ spec: UnsafePointer<FSSpec>?, _ ref: UnsafeMutableRaw
 /// ScriptCode): the file, with its type and creator in its Finder info.
 @c(_FSpCreate)
 public func FSpCreate(_ spec: UnsafePointer<FSSpec>?, _ creator: UInt32, _ type: UInt32, _ script: Int16) -> Int16 {
-    guard let path = path(of: spec) else { return MacError.parameter.osErr }
+    guard let spec else { return MacError.parameter.osErr }
     return osErr { () throws(MacError) in
-        try fileSystem.createFile(at: path, finderInfo: FinderInfo(type: FourCharCode(type), creator: FourCharCode(creator)))
+        try fileSystem.createFile(fileSpec(spec), creator: FourCharCode(creator), type: FourCharCode(type))
     }
 }
 
 /// OSErr FSpDirCreate(const FSSpec *, ScriptCode, long *createdDirID).
 @c(_FSpDirCreate)
 public func FSpDirCreate(_ spec: UnsafePointer<FSSpec>?, _ script: Int16, _ created: UnsafeMutablePointer<Int32>?) -> Int16 {
-    guard let path = path(of: spec) else { return MacError.parameter.osErr }
+    guard let spec else { return MacError.parameter.osErr }
     return osErr { () throws(MacError) in
-        let id = try fileSystem.createDirectory(at: path)
+        let id = try fileSystem.createDirectory(fileSpec(spec))
         created?.pointee = Int32(bitPattern: id.rawValue)
     }
 }
@@ -219,11 +219,9 @@ public func FSpDirCreate(_ spec: UnsafePointer<FSSpec>?, _ script: Int16, _ crea
 /// long *createdDirID).
 @c(_DirCreate)
 public func DirCreate(_ volume: Int16, _ parent: Int32, _ directoryName: UnsafePointer<UInt8>?, _ created: UnsafeMutablePointer<Int32>?) -> Int16 {
-    guard let folder = fileSystem.folder(volume: volume, directory: parent) else { return MacError.directoryNotFound.osErr }
-    let leaf = name(directoryName)
-    guard !leaf.isEmpty else { return MacError.badName.osErr }
     return osErr { () throws(MacError) in
-        let id = try fileSystem.createDirectory(at: ColonPath.join(folder: folder, name: leaf))
+        let spec = FileSpec(volume: volume, parent: DirectoryID(UInt32(bitPattern: parent)), name: name(directoryName))
+        let id = try fileSystem.createDirectory(spec)
         created?.pointee = Int32(bitPattern: id.rawValue)
     }
 }
@@ -231,22 +229,20 @@ public func DirCreate(_ volume: Int16, _ parent: Int32, _ directoryName: UnsafeP
 /// OSErr FSpDelete(const FSSpec *).
 @c(_FSpDelete)
 public func FSpDelete(_ spec: UnsafePointer<FSSpec>?) -> Int16 {
-    guard let path = path(of: spec) else { return MacError.parameter.osErr }
-    return osErr { () throws(MacError) in try fileSystem.delete(at: path) }
+    guard let spec else { return MacError.parameter.osErr }
+    return osErr { () throws(MacError) in try fileSystem.delete(fileSpec(spec)) }
 }
 
 /// OSErr FSpRename(const FSSpec *, ConstStr255Param newName).
 @c(_FSpRename)
 public func FSpRename(_ spec: UnsafePointer<FSSpec>?, _ newName: UnsafePointer<UInt8>?) -> Int16 {
-    guard let path = path(of: spec) else { return MacError.parameter.osErr }
-    let leaf = name(newName)
-    guard !leaf.isEmpty else { return MacError.badName.osErr }
-    return osErr { () throws(MacError) in try fileSystem.rename(at: path, to: FileNames.posix(leaf.string)) }
+    guard let spec else { return MacError.parameter.osErr }
+    return osErr { () throws(MacError) in try fileSystem.rename(fileSpec(spec), to: name(newName)) }
 }
 
 // MARK: - Open files
 
-private func open(_ path: String?, _ kind: ForkKind, _ permission: Int8, _ reference: UnsafeMutablePointer<Int16>?) -> Int16 {
+func open(_ path: String?, _ kind: ForkKind, _ permission: Int8, _ reference: UnsafeMutablePointer<Int16>?) -> Int16 {
     guard let path, let reference else { return MacError.parameter.osErr }
     return osErr { () throws(MacError) in
         reference.pointee = try fileSystem.open(path, fork: kind, permission: ForkPermission(permission)).reference
@@ -273,7 +269,7 @@ public func FSClose(_ reference: Int16) -> Int16 {
 }
 
 /// Reads at the mark, or from `position`: eofErr if the end came first.
-private func read(_ fork: Fork, _ buffer: UnsafeMutableRawPointer?, _ count: Int, from position: ForkPosition? = nil) -> (Int, Int16) {
+func read(_ fork: Fork, _ buffer: UnsafeMutableRawPointer?, _ count: Int, from position: ForkPosition? = nil) -> (Int, Int16) {
     guard count > 0 else {
         if let position, (try? fork.seek(position)) == nil { return (0, MacError.position.osErr) }
         return (0, 0)
@@ -288,7 +284,7 @@ private func read(_ fork: Fork, _ buffer: UnsafeMutableRawPointer?, _ count: Int
 }
 
 /// Writes at the mark, or at `position`.
-private func write(_ fork: Fork, _ buffer: UnsafeRawPointer?, _ count: Int, at position: ForkPosition? = nil) -> (Int, Int16) {
+func write(_ fork: Fork, _ buffer: UnsafeRawPointer?, _ count: Int, at position: ForkPosition? = nil) -> (Int, Int16) {
     guard count > 0 else { return (0, 0) }
     guard let buffer else { return (0, MacError.parameter.osErr) }
     do {
@@ -362,7 +358,7 @@ public func GetFPos(_ reference: Int16, _ position: UnsafeMutablePointer<Int32>?
 
 /// A block's read: from where its mode says, its count, leaving the mark
 /// after what was read in its offset.
-private func read(_ block: UnsafeMutablePointer<IOParam>) -> Int16 {
+func read(_ block: UnsafeMutablePointer<IOParam>) -> Int16 {
     block.pointee.ioActCount = 0
     guard let fork = fileSystem.fork(block.pointee.ioRefNum) else { return MacError.referenceNumber.osErr }
     guard block.pointee.ioReqCount >= 0 else { return MacError.parameter.osErr }
@@ -433,7 +429,7 @@ public func PBReadAsync(_ block: UnsafeMutablePointer<IOParam>?) -> Int16 {
 
 // MARK: - Forks
 
-private let resourceForkName = "RESOURCE_FORK"
+let resourceForkName = "RESOURCE_FORK"
 
 /// OSErr FSGetDataForkName(HFSUniStr255 *): an empty name.
 @c(_FSGetDataForkName)
@@ -502,7 +498,7 @@ public func FSGetForkSize(_ reference: Int16, _ size: UnsafeMutablePointer<Int64
 }
 
 /// The offset a positioning mode names, without moving the mark.
-private func offset(of fork: Fork, _ mode: UInt16, _ offset: Int64) -> Int64 {
+func offset(of fork: Fork, _ mode: UInt16, _ offset: Int64) -> Int64 {
     switch ForkPosition(mode: mode, offset: offset) {
     case .start(let offset): offset
     case .end(let offset): fork.size + offset
@@ -599,11 +595,11 @@ public func FSFlushFork(_ reference: Int16) -> Int16 {
 
 // FSCatalogInfo (2-byte packed): its Finder info at 72 and extended Finder
 // info at 88; kFSCatInfoFinderInfo and kFSCatInfoFinderXInfo ask for them.
-private let catalogFinderInfo: UInt32 = 0x0800
-private let catalogFinderXInfo: UInt32 = 0x1000
+let catalogFinderInfo: UInt32 = 0x0800
+let catalogFinderXInfo: UInt32 = 0x1000
 
 /// The Finder info an FSCatalogInfo sets, over what the item has.
-private func finderInfo(_ which: UInt32, _ info: UnsafeRawPointer?, over current: FinderInfo = FinderInfo()) -> FinderInfo? {
+func finderInfo(_ which: UInt32, _ info: UnsafeRawPointer?, over current: FinderInfo = FinderInfo()) -> FinderInfo? {
     guard let info, which & (catalogFinderInfo | catalogFinderXInfo) != 0 else { return nil }
     var bytes = current.bytes
     if which & catalogFinderInfo != 0 {
@@ -615,7 +611,7 @@ private func finderInfo(_ which: UInt32, _ info: UnsafeRawPointer?, over current
     return FinderInfo(bytes: bytes)
 }
 
-private func childPath(_ parent: UnsafeRawPointer?, _ length: Int, _ name: UnsafePointer<UInt16>?) -> String? {
+func childPath(_ parent: UnsafeRawPointer?, _ length: Int, _ name: UnsafePointer<UInt16>?) -> String? {
     guard let folder = CoreServicesFiles.path(of: parent), let leaf = unicodeName(length, name) else { return nil }
     return folder == "/" ? "/" + leaf : folder + "/" + leaf
 }
@@ -706,8 +702,9 @@ public func FSSetCatalogInfo(_ ref: UnsafeRawPointer?, _ which: UInt32, _ info: 
 
 // MARK: - Folders' items
 
-/// An FSIterator: a folder's names, taken when it was opened.
-private final class FolderIterator {
+/// An FSIterator: a folder's names, taken when it was opened, or for a
+/// subtree the paths of everything in it, relative to the folder.
+final class FolderIterator {
     let folder: String
     let names: [String]
     var next = 0
@@ -716,14 +713,34 @@ private final class FolderIterator {
         self.folder = folder
         self.names = names
     }
+
+    func path(at index: Int) -> String {
+        folder == "/" ? "/" + names[index] : folder + "/" + names[index]
+    }
 }
 
-/// OSErr FSOpenIterator(const FSRef *container, FSIteratorFlags, FSIterator *).
+/// The paths of everything in a folder, relative to it, a folder's items
+/// before the next of its parent's; at most `limit`.
+private func descendants(of folder: String, limit: Int = 200_000) -> [String]? {
+    guard let top = try? fileSystem.contents(ofFolder: folder) else { return nil }
+    var found: [String] = []
+    var pending: [(path: String, relative: String)] = top.reversed().map { (folder == "/" ? "/" + $0 : folder + "/" + $0, $0) }
+    while let (path, relative) = pending.popLast(), found.count < limit {
+        found.append(relative)
+        if (try? fileSystem.catalogInfo(at: path))?.isDirectory == true, let inside = try? fileSystem.contents(ofFolder: path) {
+            for name in inside.reversed() { pending.append((path + "/" + name, relative + "/" + name)) }
+        }
+    }
+    return found
+}
+
+/// OSErr FSOpenIterator(const FSRef *container, FSIteratorFlags, FSIterator *):
+/// the folder's items, or with kFSIterateSubtree everything in it.
 @c(_FSOpenIterator)
 public func FSOpenIterator(_ container: UnsafeRawPointer?, _ options: UInt32, _ iterator: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int16 {
     guard let iterator else { return MacError.parameter.osErr }
     guard let folder = CoreServicesFiles.path(of: container),
-          let names = try? fileSystem.contents(ofFolder: folder) else { return MacError.directoryNotFound.osErr }
+          let names = options & 1 != 0 ? descendants(of: folder) : try? fileSystem.contents(ofFolder: folder) else { return MacError.directoryNotFound.osErr }
     iterator.pointee = Unmanaged.passRetained(FolderIterator(folder: folder, names: names)).toOpaque()
     return 0
 }
@@ -750,7 +767,7 @@ public func FSGetCatalogInfoBulk(_ iterator: UnsafeMutableRawPointer?, _ maximum
     changed?.pointee = 0
     var found = 0
     while found < maximum, items.next < items.names.count {
-        let path = items.folder == "/" ? "/" + items.names[items.next] : items.folder + "/" + items.names[items.next]
+        let path = items.path(at: items.next)
         items.next += 1
         var ref = FSRef()
         guard withUnsafeMutableBytes(of: &ref, { CoreServicesFiles.store(path, in: $0.baseAddress) }) == 0 else { continue }
@@ -816,7 +833,7 @@ public func PBGetCatInfoSync(_ block: UnsafeMutablePointer<CInfoPB>?) -> Int16 {
     return result
 }
 
-private func catalogInfo(_ block: UnsafeMutablePointer<CInfoPB>) -> Int16 {
+func catalogInfo(_ block: UnsafeMutablePointer<CInfoPB>) -> Int16 {
     guard let folder = fileSystem.folder(volume: block.pointee.header.ioVRefNum, directory: block.pointee.ioDirID) else {
         return MacError.directoryNotFound.osErr
     }
@@ -871,14 +888,14 @@ private func catalogInfo(_ block: UnsafeMutablePointer<CInfoPB>) -> Int16 {
 /// OSErr PBGetCatInfoAsync(CInfoPBPtr): done at once.
 @c(_PBGetCatInfoAsync)
 public func PBGetCatInfoAsync(_ block: UnsafeMutablePointer<CInfoPB>?) -> Int16 {
-    PBGetCatInfoSync(block)
+    asynchronously(block, PBGetCatInfoSync)
 }
 
 /// The first disc's volume number; the others go down from it.
-private let firstDiscVolume: Int16 = -101
+let firstDiscVolume: Int16 = -101
 
 /// A mounted disc: its index from 0, name and mount point.
-private struct Disc {
+struct Disc {
     var index: Int
     var name: String
     var mount: String
@@ -886,7 +903,7 @@ private struct Disc {
 
 /// The disc a volume number or a volume index (from 1; the discs from 2)
 /// names; nil for the first volume. Throws nsvErr for no such volume.
-private func disc(volume: Int16, index: Int) throws(MacError) -> Disc? {
+func disc(volume: Int16, index: Int) throws(MacError) -> Disc? {
     var number = -1
     if index > 1 {
         number = index - 2
@@ -1016,7 +1033,7 @@ public func PBHGetDirAccessSync(_ block: UnsafeMutablePointer<AccessParam>?) -> 
 /// The device IDs a volume's parameters point to, kept for as long as the
 /// program runs: the first's "disk1s1", the discs' "disk2s1" and up, as
 /// IOKit's media and getmntinfo name them.
-nonisolated(unsafe) private let deviceNames: [UnsafeMutablePointer<CChar>] = (1 ... 9).map { strdup("disk\($0)s1")! }
+nonisolated(unsafe) let deviceNames: [UnsafeMutablePointer<CChar>] = (1 ... 9).map { strdup("disk\($0)s1")! }
 
 /// OSErr PBHGetVolParmsSync(HParmBlkPtr): version 4's GetVolParmsInfoBuffer
 /// of a local, fixed disk that keeps no desktop database; a disc's, of an
@@ -1048,25 +1065,6 @@ public func PBHGetVolParmsSync(_ block: UnsafeMutablePointer<HIOParam>?) -> Int1
     block.pointee.ioActCount = Int32(size)
     block.pointee.header.ioResult = 0
     return 0
-}
-
-/// OSErr PBDTGetPath(DTPBPtr): there is no desktop database; its reference
-/// number is the volume's.
-@c(_PBDTGetPath)
-public func PBDTGetPath(_ block: UnsafeMutablePointer<DTPB>?) -> Int16 {
-    guard let block else { return MacError.parameter.osErr }
-    block.pointee.ioDTRefNum = fileSystem.volume.reference
-    block.pointee.header.ioResult = 0
-    return 0
-}
-
-/// OSErr PBDTGetAPPLSync(DTPBPtr): an application looked up in the desktop
-/// database isn't there.
-@c(_PBDTGetAPPLSync)
-public func PBDTGetAPPLSync(_ block: UnsafeMutablePointer<DTPB>?) -> Int16 {
-    guard let block else { return MacError.parameter.osErr }
-    block.pointee.header.ioResult = MacError.itemNotFound.osErr
-    return MacError.itemNotFound.osErr
 }
 
 // MARK: - Launch Services
