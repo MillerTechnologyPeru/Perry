@@ -11,7 +11,8 @@ import PerryObjCInterop
 // menu, sent as com.canonical.Unity.LauncherEntry updates for the app's
 // desktop entry, named by its app_id (its bundle identifier), which Cacao's
 // dock and KDE's read. A badge that isn't a count, such as "New", is shown
-// by Cacao's dock alone.
+// by Cacao's dock alone, and so is the tile's content view, which -display
+// draws as a picture for the dock to show in place of the app's icon.
 //
 // The delegate is asked for the menu once the app has launched, and again
 // each time the dock is about to open it, as on a Mac; choosing an item
@@ -42,6 +43,14 @@ enum DockTile {
     static func setBadge(_ label: String?) {
         state.count = count(forBadge: label)
         state.label = state.count == nil ? label : nil
+        send()
+    }
+
+    /// The picture shown in place of the app's icon, a PNG, or nil for the
+    /// icon itself. A picture the dock already has isn't sent again.
+    static func setIcon(_ png: [UInt8]?) {
+        guard state.icon != png else { return }
+        state.icon = png
         send()
     }
 
@@ -184,8 +193,32 @@ open class NSDockTile: NSObject {
     }
     @ObjCMethod("contentView") func tileContentView() -> NSObject? { contentView }
     @ObjCMethod("setContentView:") func setContentView(_ view: NSObject?) { contentView = view }
-    /// The desktop draws the app's icon itself: a custom view isn't shown.
-    @ObjCMethod("display") func display() {}
+    /// Draws the content view for the dock to show in place of the app's
+    /// icon; with no content view, the dock shows the icon again.
+    @ObjCMethod("display") func display() { DockTile.setIcon(picture()) }
+
+    /// How many pixels wide and high the content view is drawn.
+    static let pixels = 128
+
+    /// The content view as a PNG, filling the tile, whatever size it had:
+    /// the tile sizes its view, as on a Mac.
+    func picture() -> [UInt8]? {
+        guard let view = contentView?.as(NSView.self) else { return nil }
+        let bounds = CGRect(origin: .zero, size: size())
+        view.setFrame(bounds)
+        let side = NSDockTile.pixels
+        let rep = NSBitmapImageRep(planes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8, samplesPerPixel: 4,
+                                   hasAlpha: true, isPlanar: false, colorSpaceName: "NSCalibratedRGBColorSpace", bitmapFormat: 0,
+                                   bytesPerRow: side * 4, bitsPerPixel: 32)
+        rep.size = bounds.size
+        Send.void(view.objcObject, "setNeedsDisplay:", bool: true)
+        view.cacheDisplay(in: view.bounds, to: rep)
+        guard let data = rep.representation(using: 4, properties: nil),
+              let bytes = Send.object(data.objcObject, "bytes") else { return nil }
+        let length = Send.integer(data.objcObject, "length")
+        guard length > 0 else { return nil }
+        return [UInt8](UnsafeRawBufferPointer(start: bytes, count: length))
+    }
     @ObjCMethod("size") func size() -> CGSize { CGSize(width: 128, height: 128) }
     @ObjCMethod("showsApplicationBadge") func tileShowsApplicationBadge() -> Bool { showsApplicationBadge }
     @ObjCMethod("setShowsApplicationBadge:") func setShowsApplicationBadge(_ shows: Bool) { showsApplicationBadge = shows }
