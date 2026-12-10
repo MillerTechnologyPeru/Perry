@@ -570,12 +570,12 @@ static RGBColor classic_color(int32_t color) {
     switch (color) {
     case 33: return (RGBColor){0, 0, 0};                 // blackColor
     case 30: return (RGBColor){0xffff, 0xffff, 0xffff};  // whiteColor
-    case 205: return (RGBColor){0xffff, 0, 0};           // redColor
-    case 341: return (RGBColor){0, 0xffff, 0};           // greenColor
-    case 409: return (RGBColor){0, 0, 0xffff};           // blueColor
-    case 273: return (RGBColor){0, 0xffff, 0xffff};      // cyanColor
-    case 137: return (RGBColor){0xffff, 0, 0xffff};      // magentaColor
-    case 69: return (RGBColor){0xffff, 0xffff, 0};       // yellowColor
+    case 205: return (RGBColor){0xDD6B, 0x08C2, 0x06A2};  // redColor
+    case 341: return (RGBColor){0x0000, 0x8000, 0x11B0};  // greenColor
+    case 409: return (RGBColor){0x0000, 0x0000, 0xD400};  // blueColor
+    case 273: return (RGBColor){0x0241, 0xAB54, 0xEAFF};  // cyanColor
+    case 137: return (RGBColor){0xF2D7, 0x0856, 0x84EC};  // magentaColor
+    case 69: return (RGBColor){0xFC00, 0xF37D, 0x052F};  // yellowColor
     default: return (RGBColor){0, 0, 0};
     }
 }
