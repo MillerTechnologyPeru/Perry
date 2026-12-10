@@ -12,6 +12,7 @@ open class NSResponder: NSObject {
     var menu: NSObject?
     var touchBar: NSObject?
     var touchBarMade = false
+    var userActivity: NSObject?
 
     @ObjCMethod("init")
     public required override init() { super.init() }
@@ -43,6 +44,13 @@ open class NSResponder: NSObject {
     }
     @ObjCMethod("setTouchBar:") func setTouchBar(_ touchBar: NSObject?) { self.touchBar = touchBar }
     @ObjCMethod("makeTouchBar") func makeTouchBar() -> NSObject? { nil }
+
+    /// Kept for the responder that set it. Nothing hands an activity off
+    /// to another device, so the responder is never asked to update one.
+    @ObjCMethod("userActivity") func responderUserActivity() -> NSObject? { userActivity }
+    @ObjCMethod("setUserActivity:") func setUserActivity(_ activity: NSObject?) { userActivity = activity }
+    @ObjCMethod("updateUserActivityState:") func updateUserActivityState(_ activity: NSObject?) {}
+    @ObjCMethod("restoreUserActivityState:") func restoreUserActivityState(_ activity: NSObject?) {}
 
     /// Passes `event` on to the next responder.
     func forward(_ selector: String, _ event: NSObject?) {

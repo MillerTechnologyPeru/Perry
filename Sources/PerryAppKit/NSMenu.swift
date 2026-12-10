@@ -209,6 +209,9 @@ open class NSMenu: NSObject {
     }
     @ObjCMethod("cancelTracking") func cancelTracking() {}
     @ObjCMethod("setShowsStateColumn:") func setShowsStateColumn(_ value: Bool) {}
+    /// No plug-ins add items to a context menu here.
+    @ObjCMethod("allowsContextMenuPlugIns") func allowsContextMenuPlugIns() -> Bool { false }
+    @ObjCMethod("setAllowsContextMenuPlugIns:") func setAllowsContextMenuPlugIns(_ value: Bool) {}
     @ObjCMethod("setMinimumWidth:") func setMinimumWidth(_ width: CGFloat) { minimumWidth = width }
     @ObjCMethod("minimumWidth") func menuMinimumWidth() -> CGFloat { minimumWidth }
     @ObjCClassMethod("setMenuBarVisible:") static func setMenuBarVisible(_ visible: Bool) {}

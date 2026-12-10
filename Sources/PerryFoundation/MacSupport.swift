@@ -354,8 +354,11 @@ open class NSUserNotificationAction: NSObject {
     }
 }
 
-/// Notifications are delivered at once and shown on the desktop, through
-/// its notification server; the delegate is told they were delivered, and
+/// Notifications are delivered on the main loop's next turn, as a Mac's
+/// are, and shown on the desktop through its notification server: an app
+/// that delivers one and then removes all the delivered ones in the same
+/// turn clears the older ones and keeps the new one. The delegate is told
+/// they were delivered, and
 /// of the person's click on one, or on one of its buttons, with
 /// -userNotificationCenter:didActivateNotification: on the main queue. A
 /// notification is shown whether or not the app is in front, where a Mac
@@ -368,6 +371,8 @@ public final class NSUserNotificationCenter: NSObject {
     /// Not retained.
     nonisolated(unsafe) static var delegate: id?
     nonisolated(unsafe) static var delivered: [id] = []
+    /// Handed to -deliverNotification: and not yet delivered.
+    nonisolated(unsafe) static var pending: [id] = []
 
     @ObjCClassMethod("defaultUserNotificationCenter")
     static func defaultCenter(_ cls: ObjCClass) -> UnsafeMutableRawPointer? {
@@ -381,11 +386,21 @@ public final class NSUserNotificationCenter: NSObject {
     @ObjCMethod("deliverNotification:")
     func deliver(_ notification: UnsafeMutableRawPointer?) {
         guard let notification else { return }
-        Self.delivered.append(ObjC.retain(notification)!)
+        Self.pending.append(ObjC.retain(notification)!)
+        let center = objcObject
+        RunLoops.mainLoop.perform(work: { Self.present(notification, from: center) })
+    }
+
+    /// Delivers a pending notification, unless it was removed meanwhile.
+    private static func present(_ notification: id, from center: id) {
+        guard let index = pending.firstIndex(of: notification) else { return }
+        pending.remove(at: index)
+        // The retain taken when it was handed over goes on with it.
+        delivered.append(notification)
         (ObjCPeers.peer(of: notification) as? NSUserNotification)?.presented = UserNotificationsDesktop.show(notification)
         let selector = ObjC.selector("userNotificationCenter:didDeliverNotification:")
-        if let delegate = Self.delegate, ObjC.sendBool(delegate, ObjC.selector("respondsToSelector:"), UnsafeMutableRawPointer(mutating: selector)) {
-            _ = ObjC.send(delegate, selector, objcObject, notification)
+        if let delegate, ObjC.sendBool(delegate, ObjC.selector("respondsToSelector:"), UnsafeMutableRawPointer(mutating: selector)) {
+            _ = ObjC.send(delegate, selector, center, notification)
         }
     }
 
@@ -393,6 +408,11 @@ public final class NSUserNotificationCenter: NSObject {
 
     @ObjCMethod("removeDeliveredNotification:")
     func removeDelivered(_ notification: UnsafeMutableRawPointer?) {
+        Self.pending.removeAll { candidate in
+            guard candidate == notification else { return false }
+            ObjC.release(candidate)
+            return true
+        }
         Self.delivered.removeAll { candidate in
             guard candidate == notification else { return false }
             UserNotificationsDesktop.remove(candidate)
