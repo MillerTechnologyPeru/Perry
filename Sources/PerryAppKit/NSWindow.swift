@@ -1474,6 +1474,8 @@ open class NSWindow: NSResponder {
 
     // MARK: Key view loop
 
+    // How the key view was last chosen: NSDirectSelection (0), as by a click.
+    @ObjCMethod("keyViewSelectionDirection") func keyViewSelectionDirection() -> Int { 0 }
     @ObjCMethod("selectNextKeyView:") func selectNextKeyView(_ sender: NSObject?) { selectKeyView(forward: true) }
     @ObjCMethod("selectPreviousKeyView:") func selectPreviousKeyView(_ sender: NSObject?) { selectKeyView(forward: false) }
     @ObjCMethod("selectKeyViewFollowingView:")
