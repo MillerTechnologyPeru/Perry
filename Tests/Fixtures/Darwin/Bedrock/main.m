@@ -29,6 +29,54 @@ static void say(NSString *line) {
     fflush(stdout);
 }
 
+// MARK: - Layouts from before 64-bit inodes
+
+#if defined(__x86_64__)
+// x86_64's libSystem keeps the 10.5 names, which programs built for 10.5
+// call, with their smaller layouts; a guard after each buffer shows whether
+// one was written past.
+struct legacy_stat {
+    int32_t st_dev; uint32_t st_ino; uint16_t st_mode, st_nlink; uint32_t st_uid, st_gid; int32_t st_rdev;
+    struct timespec st_atimespec, st_mtimespec, st_ctimespec;
+    int64_t st_size, st_blocks; int32_t st_blksize; uint32_t st_flags, st_gen; int32_t st_lspare; int64_t st_qspare[2];
+};
+struct legacy_statfs {
+    short f_otype, f_oflags; long f_bsize, f_iosize, f_blocks, f_bfree, f_bavail, f_files, f_ffree; int32_t f_fsid[2];
+    uint32_t f_owner; short f_reserved1, f_type; long f_flags, f_reserved2[2];
+    char f_fstypename[15], f_mntonname[90], f_mntfromname[90], f_reserved3; long f_reserved4[4];
+};
+struct legacy_dirent { uint32_t d_ino; uint16_t d_reclen; uint8_t d_type, d_namlen; char d_name[256]; };
+int legacy_stat(const char *, struct legacy_stat *) __asm__("_stat");
+int legacy_fstat(int, struct legacy_stat *) __asm__("_fstat");
+int legacy_statfs(const char *, struct legacy_statfs *) __asm__("_statfs");
+DIR *legacy_opendir(const char *) __asm__("_opendir");
+struct legacy_dirent *legacy_readdir(DIR *) __asm__("_readdir");
+
+static void legacyLayouts(const char *file, const char *directory) {
+    struct { struct legacy_stat info; uint32_t guard; } byPath = { .guard = 0xfeedface }, open_ = { .guard = 0xfeedface };
+    int fd = open(file, O_RDONLY);
+    int pathResult = legacy_stat(file, &byPath.info), fdResult = legacy_fstat(fd, &open_.info);
+    close(fd);
+    struct stat current;
+    stat(file, &current);
+    say([NSString stringWithFormat:@"legacy stat: %d %d, size %lld %lld, regular %d, same inode %d, guards %x %x",
+         pathResult, fdResult, (long long)byPath.info.st_size, (long long)open_.info.st_size, S_ISREG(byPath.info.st_mode),
+         byPath.info.st_ino == (uint32_t)current.st_ino, byPath.guard, open_.guard]);
+    struct { struct legacy_statfs info; uint32_t guard; } volume = { .guard = 0xfeedface };
+    int volumeResult = legacy_statfs(directory, &volume.info);
+    say([NSString stringWithFormat:@"legacy statfs: %d, sizes positive %d, guard %x", volumeResult,
+         volume.info.f_bsize > 0 && volume.info.f_blocks > 0 && volume.info.f_bavail >= 0, volume.guard]);
+    DIR *entries = legacy_opendir(directory);
+    struct legacy_dirent *entry;
+    int found = 0, type = -1, length = -1;
+    while ((entry = legacy_readdir(entries))) {
+        if (strcmp(entry->d_name, "a.txt") == 0) { found = 1; type = entry->d_type; length = entry->d_namlen; }
+    }
+    closedir(entries);
+    say([NSString stringWithFormat:@"legacy readdir: found %d, regular %d, namlen %d", found, type == DT_REG, length]);
+}
+#endif
+
 // MARK: - Threads
 
 static pthread_mutex_t counterLock = PTHREAD_MUTEX_INITIALIZER;
@@ -195,6 +243,9 @@ static void files(void) {
     int cwdResult = fstatat(AT_FDCWD, path(@"a.txt"), &cwdAt, 0);
     say([NSString stringWithFormat:@"links: lstat symlink %d, stat regular %d, fstatat symlink %d, AT_FDCWD %d size %lld",
          S_ISLNK(linkInfo.st_mode), S_ISREG(followed.st_mode), S_ISLNK(at.st_mode), cwdResult, (long long)cwdAt.st_size]);
+#if defined(__x86_64__)
+    legacyLayouts(path(@"a.txt"), directory.fileSystemRepresentation);
+#endif
 
     mkdir(path(@"sub"), 0700);
     close(open(path(@"b.dat"), O_CREAT | O_WRONLY, 0600));
