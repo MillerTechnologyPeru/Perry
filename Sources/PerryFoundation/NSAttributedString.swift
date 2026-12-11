@@ -317,6 +317,15 @@ public class NSAttributedString: NSObject {
     @ObjCMethod("string") func string() -> String { storage.string }
     @ObjCMethod("length") func length() -> UInt { UInt(storage.units.count) }
 
+    /// Private to UIFoundation, which SwiftUI asks as it appends a text's
+    /// runs: whether the string is empty or ends with a paragraph
+    /// separator (line feed, carriage return, next line or U+2029).
+    @ObjCMethod("isEmptyOrTerminatedByParagraphSeparator")
+    func isEmptyOrTerminatedByParagraphSeparator() -> Bool {
+        guard let last = storage.units.last else { return true }
+        return [0x0A, 0x0D, 0x85, 0x2029].contains(last)
+    }
+
     private func attributes(at index: UInt, effective: UnsafeMutablePointer<NSRange>?, method: String) -> id {
         guard let (position, start) = storage.run(at: Int(index)) else {
             Exceptions.raise(name: "NSRangeException", reason: "-[NSAttributedString \(method)]: Range or index out of bounds")
