@@ -140,6 +140,7 @@ PERRY_SETTING(APPKIT_DISPLAY, bool01, "AppKit", detail, "0: open no windows, eve
 PERRY_SETTING(APPKIT_APPEARANCE, string, "AppKit", detail, "light or dark, in place of the desktop's")
 PERRY_SETTING(APPKIT_GLOBAL_MENU, bool01, "AppKit", detail, "0 serves no menus to the desktop's menu bar, so windows keep their own")
 PERRY_SETTING(APPKIT_DOCK_TILE, bool01, "AppKit", detail, "0 disables desktop dock tile updates")
+PERRY_SETTING(APPKIT_KEEP_RUNNING, bool01, "AppKit", detail, "1 keeps the app running once its last window closes, 0 quits it; unset, only a desktop with a dock that shows it keeps it")
 PERRY_SETTING(APPKIT_STATUS_ITEMS, bool01, "AppKit", detail, "0 hides status items from the desktop")
 PERRY_SETTING(APPKIT_MENUBAR, string, "AppKit", detail, "off: leave the main menu out of windows")
 PERRY_SETTING(APPKIT_QUIET_ALERTS, flag, "AppKit", detail, "only log alerts with no choice to make, so the app runs on")
