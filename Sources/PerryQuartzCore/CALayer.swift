@@ -71,6 +71,10 @@ final class LayerState {
     var transform3D = CATransform3D.identity
     var sublayerTransform = CATransform3D.identity
     var hidden = false
+    /// Kept as set; compositing does not flip by it.
+    var geometryFlipped = false
+    /// CAAutoresizingMask, kept as set: layers here are not laid out by it.
+    var autoresizingMask: UInt32 = 0
     var opacity: Float = 1
     var masksToBounds = false
     var cornerRadius: CGFloat = 0
@@ -229,6 +233,7 @@ final class LayerState {
         copy.viewSublayerGeometryFlipped = viewSublayerGeometryFlipped
         (copy.bounds, copy.position, copy.anchorPoint, copy.zPosition) = (bounds, position, anchorPoint, zPosition)
         (copy.transform3D, copy.sublayerTransform, copy.hidden, copy.opacity) = (transform3D, sublayerTransform, hidden, opacity)
+        (copy.geometryFlipped, copy.autoresizingMask) = (geometryFlipped, autoresizingMask)
         (copy.masksToBounds, copy.cornerRadius, copy.maskedCorners, copy.borderWidth) = (masksToBounds, cornerRadius, maskedCorners, borderWidth)
         LayerState.setColor(&copy.backgroundColor, backgroundColor)
         LayerState.setColor(&copy.borderColor, borderColor)
@@ -355,6 +360,10 @@ open class CALayer: NSObject {
 
     @ObjCMethod("isHidden") func isHidden() -> Bool { state.hidden }
     @ObjCMethod("setHidden:") func setHidden(_ hidden: Bool) { change("hidden") { state.hidden = hidden } }
+    @ObjCMethod("autoresizingMask") func autoresizingMask() -> UInt32 { state.autoresizingMask }
+    @ObjCMethod("setAutoresizingMask:") func setAutoresizingMask(_ mask: UInt32) { state.autoresizingMask = mask }
+    @ObjCMethod("isGeometryFlipped") func isGeometryFlipped() -> Bool { state.geometryFlipped }
+    @ObjCMethod("setGeometryFlipped:") func setGeometryFlipped(_ flipped: Bool) { change("geometryFlipped") { state.geometryFlipped = flipped } }
     @ObjCMethod("opacity") func opacity() -> Float { state.opacity }
     @ObjCMethod("setOpacity:") func setOpacity(_ opacity: Float) { change("opacity") { state.opacity = opacity } }
     @ObjCMethod("masksToBounds") func masksToBounds() -> Bool { state.masksToBounds }
