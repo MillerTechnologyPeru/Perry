@@ -23,9 +23,10 @@ private func header(of block: UnsafeMutableRawPointer) -> UnsafeMutablePointer<P
 
 /// A call made with a parameter block: the block's result is the call's.
 /// An asynchronous call sets ioInProgress first, and calls the block's
-/// completion routine after its result is in. The call itself returns what
-/// the File Manager's traps return for calls that are done by then: the
-/// result.
+/// completion routine after its result is in. The call itself then returns
+/// noErr, as a Mac's does for a call it has taken: PBHGetFInfoAsync of a
+/// file that isn't there returns noErr on Mac OS 9.2.2, with fnfErr in
+/// ioResult.
 @discardableResult
 func perform<Block>(_ block: UnsafeMutablePointer<Block>?, asynchronous: Bool, _ call: (UnsafeMutablePointer<Block>) -> Int16) -> Int16 {
     guard let block else { return MacError.parameter.osErr }
@@ -36,8 +37,11 @@ func perform<Block>(_ block: UnsafeMutablePointer<Block>?, asynchronous: Bool, _
     }
     let result = call(block)
     header(of: raw).pointee.ioResult = result
-    if asynchronous { complete(raw) }
-    return result
+    // An asynchronous call answers that it was taken; what came of it is
+    // in ioResult.
+    guard asynchronous else { return result }
+    complete(raw)
+    return 0
 }
 
 /// Calls a block's completion routine, if it has one, now that its result is
