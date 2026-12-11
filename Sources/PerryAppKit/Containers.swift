@@ -133,17 +133,31 @@ open class NSBox: NSView {
         let change = CGSize(width: mask & 2 != 0 ? 0 : size.width - old.width,
                             height: mask & 16 != 0 ? 0 : size.height - old.height)
         guard change.width != 0 || change.height != 0 else { return }
+        // What the content's size would be were a size not kept from going
+        // below zero: a box squeezed narrower than its margins and widened
+        // again has its content fill it as before. (Xcode lays its editor
+        // pane out at no width, and less, before its window has a size.)
+        var wanted = before.size
+        if let unclamped = unclampedContentSize, max(0, unclamped.width) == before.width, max(0, unclamped.height) == before.height {
+            wanted = unclamped
+        }
         var content = contentView.frame
         if change.width != 0 {
             content.origin.x = before.origin.x
-            content.size.width = max(0, before.width + change.width)
+            wanted.width += change.width
+            content.size.width = max(0, wanted.width)
         }
         if change.height != 0 {
             content.origin.y = before.origin.y
-            content.size.height = max(0, before.height + change.height)
+            wanted.height += change.height
+            content.size.height = max(0, wanted.height)
         }
+        unclampedContentSize = wanted
         Send.void(contentView.objcObject, "setFrame:", rect: content)
     }
+
+    /// The content view's size before it was kept from going below zero.
+    private var unclampedContentSize: CGSize?
 
     @ObjCMethod("drawRect:")
     override func draw(_ rect: CGRect) {
