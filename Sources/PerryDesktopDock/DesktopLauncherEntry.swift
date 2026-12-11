@@ -17,7 +17,8 @@ import Dispatch
 /// app it knows is running: one whose windows are all closed has no window
 /// to raise. The connection also owns the app's ID as its name on the bus,
 /// where the ID makes one, so a second launch of the app finds the first
-/// and hands over to it.
+/// and hands over to it, with the files it was to open, which `Open` takes
+/// as URIs.
 ///
 /// Updates are sent in order from a task of their own on a session bus
 /// connection kept for as long as the app runs: a dock forgets an app's
@@ -65,18 +66,19 @@ public final class DesktopLauncherEntry: Sendable {
     /// own: `onMenuClick` with the item of the menu that was chosen, and
     /// `onMenuAboutToShow` before the dock opens the menu, or a submenu by
     /// its item, so the menu published by the time it returns is the one
-    /// shown; and `onActivate` when the desktop asks the app to come
-    /// forward.
+    /// shown; `onActivate` when the desktop asks the app to come forward;
+    /// and `onOpen` with the paths of files it is asked to open.
     public init(appID: String, address: String? = nil,
                 onMenuClick: @escaping @Sendable (Int32) -> Void = { _ in },
                 onMenuAboutToShow: @escaping @Sendable (Int32) async -> Void = { _ in },
-                onActivate: @escaping @Sendable () -> Void = {}) {
+                onActivate: @escaping @Sendable () -> Void = {},
+                onOpen: @escaping @Sendable ([String]) -> Void = { _ in }) {
         let appURI = "application://\(appID).desktop"
         self.appURI = appURI
         let (stream, continuation) = AsyncStream.makeStream(of: Request.self)
         updates = continuation
         Task.detached {
-            await Self.send(stream, appID: appID, appURI: appURI, address: address, onActivate: onActivate, onMenuClick: onMenuClick) { id in
+            await Self.send(stream, appID: appID, appURI: appURI, address: address, onActivate: onActivate, onOpen: onOpen, onMenuClick: onMenuClick) { id in
                 await onMenuAboutToShow(id)
                 // The menu published meanwhile is served before the dock
                 // is answered, so it is the one the dock reads and shows.
@@ -113,9 +115,11 @@ public final class DesktopLauncherEntry: Sendable {
         return DBusObjectPath(rawValue: "/" + appID.map { $0 == "." ? "/" : $0 == "-" ? "_" : String($0) }.joined())
     }
 
-    /// `org.freedesktop.Application`, of which Activate is answered: its
-    /// argument, the platform's data, isn't read.
-    static func application(onActivate: @escaping @Sendable () -> Void) -> DBusInterfaceImplementation {
+    /// `org.freedesktop.Application`, of which Activate and Open are
+    /// answered: their last argument, the platform's data, isn't read. Open
+    /// is given the paths of the file URIs it names, and no others.
+    static func application(onActivate: @escaping @Sendable () -> Void,
+                            onOpen: @escaping @Sendable ([String]) -> Void = { _ in }) -> DBusInterfaceImplementation {
         DBusInterfaceImplementation(
             name: DBusInterface(rawValue: "org.freedesktop.Application")!,
             methods: [
@@ -124,9 +128,60 @@ public final class DesktopLauncherEntry: Sendable {
                     onActivate()
                     return []
                 },
+                .init(name: DBusMember(rawValue: "Open")!, inputSignature: DBusSignature(rawValue: "asa{sv}")!,
+                      inputNames: ["uris", "platform_data"]) { call in
+                    onOpen(paths(opening: call.arguments))
+                    return []
+                },
             ],
             properties: []
         )
+    }
+
+    /// The paths Open's arguments name.
+    static func paths(opening arguments: [DBusMessageArgument]) -> [String] {
+        guard case let .array(uris)? = arguments.first else { return [] }
+        var paths: [String] = []
+        for case let .string(uri) in uris {
+            if let path = path(fileURI: uri) { paths.append(path) }
+        }
+        return paths
+    }
+
+    /// A path as a file URI, every byte but a letter, a digit and
+    /// `-._~/` escaped.
+    static func fileURI(path: String) -> String {
+        let hex = Array("0123456789ABCDEF".utf8)
+        var bytes = Array("file://".utf8)
+        for byte in path.utf8 {
+            switch byte {
+            case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "A")...UInt8(ascii: "Z"), UInt8(ascii: "0")...UInt8(ascii: "9"),
+                 UInt8(ascii: "-"), UInt8(ascii: "."), UInt8(ascii: "_"), UInt8(ascii: "~"), UInt8(ascii: "/"):
+                bytes.append(byte)
+            default:
+                bytes += [UInt8(ascii: "%"), hex[Int(byte >> 4)], hex[Int(byte & 15)]]
+            }
+        }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
+    /// The path a file URI names on this machine, or nil for another kind
+    /// of URI, another host's file, or one whose escapes make no text.
+    static func path(fileURI uri: String) -> String? {
+        let prefix = "file://"
+        guard uri.hasPrefix(prefix) else { return nil }
+        var rest = Substring(uri.dropFirst(prefix.count))
+        if rest.hasPrefix("localhost/") { rest = rest.dropFirst("localhost".count) }
+        guard rest.hasPrefix("/") else { return nil }
+        var bytes: [UInt8] = []
+        var source = rest.utf8.makeIterator()
+        while let byte = source.next() {
+            guard byte == UInt8(ascii: "%") else { bytes.append(byte); continue }
+            guard let high = source.next(), let low = source.next(),
+                  let value = UInt8(String(decoding: [high, low], as: UTF8.self), radix: 16), value != 0 else { return nil }
+            bytes.append(value)
+        }
+        return String(validating: bytes, as: UTF8.self)
     }
 
     /// The name an app owns on the bus: its ID, where that makes a name,
@@ -140,9 +195,10 @@ public final class DesktopLauncherEntry: Sendable {
     static let handOverWait = Duration.seconds(2)
 
     /// Asks the app already running with an `app_id`, if there is one, to
-    /// come forward. True once it has answered: this launch has no more to
-    /// do. False with no session bus, no such app, or no answer in time.
-    public static func handOver(appID: String, address: String? = nil) async -> Bool {
+    /// come forward, or to open the files at `paths`. True once it has
+    /// answered: this launch has no more to do. False with no session bus,
+    /// no such app, or no answer in time.
+    public static func handOver(appID: String, opening paths: [String] = [], address: String? = nil) async -> Bool {
         guard let name = busName(appID: appID), let path = applicationPath(appID: appID) else { return false }
         let connection: DBusConnection
         do {
@@ -157,9 +213,11 @@ public final class DesktopLauncherEntry: Sendable {
         var answered = false
         if (try? await connection.nameHasOwner(name)) == true {
             let empty = DBusMessageArgument.Dictionary(keyType: .string, valueType: .variant, [])!
+            let uris = paths.isEmpty ? nil : DBusMessageArgument.Array(type: .string, paths.map { .string(fileURI(path: $0)) })
             answered = (try? await connection.callMethod(
                 destination: name, path: path, interface: DBusInterface(rawValue: "org.freedesktop.Application")!,
-                method: DBusMember(rawValue: "Activate")!, arguments: [.dictionary(empty)], timeout: handOverWait
+                method: DBusMember(rawValue: uris == nil ? "Activate" : "Open")!,
+                arguments: (uris.map { [.array($0)] } ?? []) + [.dictionary(empty)], timeout: handOverWait
             )) != nil
         }
         await connection.close()
@@ -168,12 +226,12 @@ public final class DesktopLauncherEntry: Sendable {
 
     /// `handOver`, for a caller with no task to wait in: an app's main
     /// thread as it launches, which waits here.
-    public static func handOverAndWait(appID: String, address: String? = nil) -> Bool {
+    public static func handOverAndWait(appID: String, opening paths: [String] = [], address: String? = nil) -> Bool {
         final class Answer: @unchecked Sendable { var value = false }
         let answer = Answer()
         let done = DispatchSemaphore(value: 0)
         Task.detached {
-            answer.value = await handOver(appID: appID, address: address)
+            answer.value = await handOver(appID: appID, opening: paths, address: address)
             done.signal()
         }
         done.wait()
@@ -212,6 +270,7 @@ public final class DesktopLauncherEntry: Sendable {
 
     private static func send(_ updates: AsyncStream<Request>, appID: String, appURI: String, address: String?,
                              onActivate: @escaping @Sendable () -> Void,
+                             onOpen: @escaping @Sendable ([String]) -> Void,
                              onMenuClick: @escaping @Sendable (Int32) -> Void,
                              onMenuAboutToShow: @escaping @Sendable (Int32) async -> Void) async {
         let connection: DBusConnection
@@ -229,7 +288,7 @@ public final class DesktopLauncherEntry: Sendable {
         }
         let applicationPath = applicationPath(appID: appID)
         if let applicationPath {
-            await connection.export(DBusExportedObject([application(onActivate: onActivate)]), at: applicationPath)
+            await connection.export(DBusExportedObject([application(onActivate: onActivate, onOpen: onOpen)]), at: applicationPath)
         }
         // Once Activate is answered: a second launch calls it by this name.
         if let name = busName(appID: appID) { _ = try? await connection.requestName(name) }
