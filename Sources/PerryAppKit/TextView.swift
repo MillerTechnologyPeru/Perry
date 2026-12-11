@@ -41,6 +41,13 @@ open class NSTextStorage: NSObject {
         return target == Classes.named("NSMutableAttributedString") || target == Classes.named("NSAttributedString")
     }
 
+    /// The same of a storage itself: the build log asserts it of the
+    /// storage its transcript is.
+    @ObjCMethod("isKindOfClass:")
+    func isAttributedStringKind(of target: ObjCClass?) -> Bool {
+        Self.isAttributedStringSubclass(objCClass, of: target)
+    }
+
     @ObjCMethod("initWithString:")
     public required init(string: String?) {
         super.init()
