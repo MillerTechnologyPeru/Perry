@@ -11,6 +11,11 @@ import DBus
 /// picture the app draws for its icon in another, `x-icon-png`, which
 /// Cacao's dock shows and other docks pass over.
 ///
+/// The same connection answers `org.freedesktop.Application`'s `Activate`,
+/// at the path the app's ID gives, which a dock calls to bring forward an
+/// app it knows is running: one whose windows are all closed has no window
+/// to raise.
+///
 /// Updates are sent in order from a task of their own on a session bus
 /// connection kept for as long as the app runs: a dock forgets an app's
 /// entry when its connection goes. With no session bus, nothing is sent.
@@ -57,16 +62,18 @@ public final class DesktopLauncherEntry: Sendable {
     /// own: `onMenuClick` with the item of the menu that was chosen, and
     /// `onMenuAboutToShow` before the dock opens the menu, or a submenu by
     /// its item, so the menu published by the time it returns is the one
-    /// shown.
+    /// shown; and `onActivate` when the desktop asks the app to come
+    /// forward.
     public init(appID: String, address: String? = nil,
                 onMenuClick: @escaping @Sendable (Int32) -> Void = { _ in },
-                onMenuAboutToShow: @escaping @Sendable (Int32) async -> Void = { _ in }) {
+                onMenuAboutToShow: @escaping @Sendable (Int32) async -> Void = { _ in },
+                onActivate: @escaping @Sendable () -> Void = {}) {
         let appURI = "application://\(appID).desktop"
         self.appURI = appURI
         let (stream, continuation) = AsyncStream.makeStream(of: Request.self)
         updates = continuation
         Task.detached {
-            await Self.send(stream, appURI: appURI, address: address, onMenuClick: onMenuClick) { id in
+            await Self.send(stream, appID: appID, appURI: appURI, address: address, onActivate: onActivate, onMenuClick: onMenuClick) { id in
                 await onMenuAboutToShow(id)
                 // The menu published meanwhile is served before the dock
                 // is answered, so it is the one the dock reads and shows.
@@ -93,6 +100,31 @@ public final class DesktopLauncherEntry: Sendable {
 
     /// Where the menu is served, on the connection the updates come from.
     static let menuPath = DBusObjectPath(rawValue: "/com/canonical/unity/launcherentry/perry/menu")!
+
+    /// Where an app serves `org.freedesktop.Application`: its ID with a
+    /// slash for each dot and an underscore for each hyphen,
+    /// `/com/example/Mail` for `com.example.Mail`; nil for an ID that
+    /// makes no path.
+    static func applicationPath(appID: String) -> DBusObjectPath? {
+        guard !appID.isEmpty else { return nil }
+        return DBusObjectPath(rawValue: "/" + appID.map { $0 == "." ? "/" : $0 == "-" ? "_" : String($0) }.joined())
+    }
+
+    /// `org.freedesktop.Application`, of which Activate is answered: its
+    /// argument, the platform's data, isn't read.
+    static func application(onActivate: @escaping @Sendable () -> Void) -> DBusInterfaceImplementation {
+        DBusInterfaceImplementation(
+            name: DBusInterface(rawValue: "org.freedesktop.Application")!,
+            methods: [
+                .init(name: DBusMember(rawValue: "Activate")!, inputSignature: DBusSignature(rawValue: "a{sv}")!,
+                      inputNames: ["platform_data"]) { _ in
+                    onActivate()
+                    return []
+                },
+            ],
+            properties: []
+        )
+    }
 
     /// The signal, from an object path of the entry's own.
     static let updateSignal = DBusMessage.Signal(
@@ -124,7 +156,8 @@ public final class DesktopLauncherEntry: Sendable {
         ]
     }
 
-    private static func send(_ updates: AsyncStream<Request>, appURI: String, address: String?,
+    private static func send(_ updates: AsyncStream<Request>, appID: String, appURI: String, address: String?,
+                             onActivate: @escaping @Sendable () -> Void,
                              onMenuClick: @escaping @Sendable (Int32) -> Void,
                              onMenuAboutToShow: @escaping @Sendable (Int32) async -> Void) async {
         let connection: DBusConnection
@@ -139,6 +172,10 @@ public final class DesktopLauncherEntry: Sendable {
                 if case let .barrier(continuation) = request { continuation.resume() }
             }
             return
+        }
+        let applicationPath = applicationPath(appID: appID)
+        if let applicationPath {
+            await connection.export(DBusExportedObject([application(onActivate: onActivate)]), at: applicationPath)
         }
         var state = State()
         var exporter: DBusMenuExporter?
@@ -173,6 +210,7 @@ public final class DesktopLauncherEntry: Sendable {
             try? await connection.emit(updateSignal, arguments: arguments(appURI: appURI, state: state, hasMenu: hasMenu))
         }
         await exporter?.unexport()
+        if let applicationPath { await connection.unexport(at: applicationPath) }
         await connection.close()
     }
 }
