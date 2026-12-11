@@ -7,8 +7,9 @@ import SDL3Swift
 // keyboard become NSEvents on the application's queue; window changes go
 // to the window. SDL's text input, which follows the key that typed it,
 // becomes that key event's characters, as a Mac keyboard layout types
-// them. Closing the last window or quitting from the desktop sends
-// -terminate:.
+// them. Quitting from the desktop sends -terminate:, and so does closing
+// the last window where the desktop's dock wouldn't go on showing the app
+// (see DockTile).
 
 enum Events {
     /// SDL's mice that have scrolled by fractions: touchpads.
