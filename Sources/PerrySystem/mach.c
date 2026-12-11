@@ -1748,6 +1748,16 @@ static bool is_port(mach_port_t name) {
 }
 
 static uint32_t port_serials;
+
+// A port's serial among processes: this process's count mixed with its pid,
+// so a receive right moved here keeps its serial and finds none of this
+// process's with it.
+static uint32_t next_port_serial(void) {
+    uint32_t serial = 0;
+    while (serial == 0)
+        serial = (uint32_t)getpid() * 0x9E3779B1u + (++port_serials) * 0x85EBCA6Bu;
+    return serial;
+}
 // How many messages have been taken from ports, for waits that look for a
 // port to be read.
 static uint64_t ports_taken;
@@ -1768,7 +1778,7 @@ static kern_return_t make_port_locked(uint32_t limit, bool set, mach_port_t *nam
     // Names as Darwin's look: an index and a generation, never 0 or ~0.
     uint32_t generation = ((port->name & 0xff) + 4) & 0xfc;
     *port = (struct port){ .name = ((index + 0x100) << 8) | generation | 3, .live = true, .set = set, .memory_fd = -1, .file_fd = -1,
-                           .serial = ++port_serials,
+                           .serial = next_port_serial(),
                            .limit = limit ? (limit < PORT_QUEUE_MAX ? limit : PORT_QUEUE_MAX) : 5 };
     if (name)
         *name = port->name;
@@ -2162,6 +2172,8 @@ static int ipc_send(uint32_t pid, uint32_t serial, const void *message, uint32_t
     }
     // Out-of-line memory goes after the message, in the order of its refs.
     const void *blobs[WIRE_REFS_MAX];
+    mach_port_t moved[WIRE_REFS_MAX];
+    int moved_count = 0;
     if (header[0] & 0x80000000u) {
         uint32_t count = size >= 28 ? *(uint32_t *)(copy + 24) : 0, offset = 28;
         for (uint32_t i = 0; i < count && result == 0; i++) {
@@ -2177,6 +2189,13 @@ static int ipc_send(uint32_t pid, uint32_t serial, const void *message, uint32_t
                     if (ref_count == WIRE_REFS_MAX || !ipc_describe(name, &refs[ref_count], fds, &fd_count)) {
                         result = 0x1000000f;
                         break;
+                    }
+                    // MOVE_RECEIVE (16): the receive right goes to the receiver, and
+                    // this process's name for the port sends there from now on.
+                    if (copy[offset + 10] == 16 && refs[ref_count].kind == 0 && refs[ref_count].pid == (uint32_t)getpid() &&
+                        moved_count < WIRE_REFS_MAX) {
+                        refs[ref_count].kind = 4;
+                        moved[moved_count++] = name;
                     }
                     index = ++ref_count;
                 }
@@ -2206,6 +2225,20 @@ static int ipc_send(uint32_t pid, uint32_t serial, const void *message, uint32_t
                 break;
             }
         }
+    }
+    for (int i = 0; i < moved_count && result == 0; i++) {
+        // The name becomes a stub of the port in the receiver, which keeps its serial.
+        pthread_mutex_lock(&ports_lock);
+        struct port *port = find_port(moved[i]);
+        if (port) {
+            for (uint32_t k = 0; k < port->count; k++)
+                free(port->queue[(port->head + k) % PORT_QUEUE_MAX].bytes);
+            port->count = 0;
+            port->remote_pid = pid;
+            port->remote_serial = port->serial;
+            pthread_cond_broadcast(&ports_changed);
+        }
+        pthread_mutex_unlock(&ports_lock);
     }
     if (result == 0) {
         struct wire_head head = { WIRE_MAGIC, serial, (uint32_t)getpid(), size, ref_count, reply_ref };
@@ -2258,6 +2291,26 @@ static mach_port_t ipc_stub(uint32_t pid, uint32_t serial) {
     return found;
 }
 
+// Sends a datagram on to another process unchanged.
+static void ipc_forward(uint32_t pid, uint8_t *packet, size_t length, int *fds, int fd_count) {
+    struct sockaddr_un address;
+    socklen_t address_length = ipc_address(&address, pid);
+    struct iovec vector = { packet, length };
+    char control[CMSG_SPACE(sizeof(int) * WIRE_FDS_MAX)];
+    struct msghdr datagram = { .msg_name = &address, .msg_namelen = address_length, .msg_iov = &vector, .msg_iovlen = 1 };
+    if (fd_count > 0) {
+        memset(control, 0, sizeof(control));
+        datagram.msg_control = control;
+        datagram.msg_controllen = CMSG_SPACE(sizeof(int) * (size_t)fd_count);
+        struct cmsghdr *c = CMSG_FIRSTHDR(&datagram);
+        c->cmsg_level = SOL_SOCKET;
+        c->cmsg_type = SCM_RIGHTS;
+        c->cmsg_len = CMSG_LEN(sizeof(int) * (size_t)fd_count);
+        memcpy(CMSG_DATA(c), fds, sizeof(int) * (size_t)fd_count);
+    }
+    sendmsg(ipc_socket, &datagram, MSG_NOSIGNAL);
+}
+
 // Queues a datagram's message on the port it is for.
 static void ipc_deliver(uint8_t *packet, size_t length, int *fds, int fd_count) {
     bool used[WIRE_FDS_MAX] = { false };
@@ -2267,6 +2320,17 @@ static void ipc_deliver(uint8_t *packet, size_t length, int *fds, int fd_count) 
     if (head.magic != WIRE_MAGIC || head.ref_count > WIRE_REFS_MAX || head.size < 24) goto done;
     size_t refs_size = head.ref_count * sizeof(struct wire_ref);
     if (length < sizeof(head) + refs_size + head.size) goto done;
+    // A port whose receive right has moved on: the message follows it.
+    uint32_t moved_to = 0;
+    pthread_mutex_lock(&ports_lock);
+    for (uint32_t i = 0; i < ports_made; i++)
+        if (ports[i].live && ports[i].remote_pid && ports[i].serial == head.dest_serial)
+            moved_to = ports[i].remote_pid;
+    pthread_mutex_unlock(&ports_lock);
+    if (moved_to) {
+        ipc_forward(moved_to, packet, length, fds, fd_count);
+        goto done;
+    }
     struct wire_ref refs[WIRE_REFS_MAX];
     memcpy(refs, packet + sizeof(head), refs_size);
     // Out-of-line memory follows the message, in the order of its refs.
@@ -2285,6 +2349,15 @@ static void ipc_deliver(uint8_t *packet, size_t length, int *fds, int fd_count) 
         names[i] = 0;
         if (refs[i].kind == 0) {
             names[i] = ipc_stub(refs[i].pid, refs[i].serial);
+        } else if (refs[i].kind == 4) {
+            // A receive right moved here: a port that keeps its serial.
+            mach_port_t entry;
+            if (make_port(0, false, &entry) == KERN_SUCCESS) {
+                pthread_mutex_lock(&ports_lock);
+                find_port(entry)->serial = refs[i].serial;
+                pthread_mutex_unlock(&ports_lock);
+                names[i] = entry;
+            }
         } else if (refs[i].kind == 2) {
             size_t whole = ((size_t)refs[i].size + 4095) & ~(size_t)4095;
             void *memory = mmap(NULL, whole, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -2337,7 +2410,7 @@ static void ipc_deliver(uint8_t *packet, size_t length, int *fds, int fd_count) 
     pthread_mutex_lock(&ports_lock);
     struct port *port = NULL;
     for (uint32_t i = 0; i < ports_made; i++)
-        if (ports[i].live && ports[i].remote_pid == 0 && ports[i].serial == head.dest_serial && ports[i].memory_fd < 0 && !ports[i].set)
+        if (ports[i].live && ports[i].serial == head.dest_serial && ports[i].memory_fd < 0 && ports[i].file_fd < 0 && !ports[i].set)
             port = &ports[i];
     mach_port_t name = 0, member_of = 0;
     if (port && port->count < PORT_QUEUE_MAX) {
