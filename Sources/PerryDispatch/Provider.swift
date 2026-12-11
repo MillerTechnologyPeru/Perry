@@ -65,6 +65,9 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
     Runtime.once = unsafeBitCast(once, to: Runtime.Once.self)
     Runtime.onceFunction = unsafeBitCast(onceFunction, to: Runtime.OnceFunction.self)
     Runtime.darwinErrno = symbol(libSystem, "perry_darwin_errno_from_linux").map { unsafeBitCast($0, to: Runtime.ErrnoFromLinux.self) }
+    MachWatch.wait = symbol(libSystem, "perry_mach_port_wait").map { unsafeBitCast($0, to: MachWatch.Wait.self) }
+    MachWatch.takes = symbol(libSystem, "perry_mach_takes").map { unsafeBitCast($0, to: MachWatch.Takes.self) }
+    MachWatch.waitTaken = symbol(libSystem, "perry_mach_wait_taken").map { unsafeBitCast($0, to: MachWatch.WaitTaken.self) }
     Runtime.releaseBeforeBlocking = symbol(libSystem, "perry_release_before_blocking").map { unsafeBitCast($0, to: Runtime.Hook.self) }
     Runtime.releaseBeforeBlockingArmed = symbol(libSystem, "perry_release_before_blocking_armed")
         .map { unsafeBitCast($0, to: Runtime.Armed.self) }
