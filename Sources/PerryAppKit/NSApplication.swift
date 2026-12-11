@@ -79,6 +79,8 @@ open class NSApplication: NSResponder {
     func finishLaunching() {
         guard !launched else { return }
         launched = true
+        // Already running, and asked forward: this launch is done.
+        if DockTile.handsOver { exit(0) }
         Signals.install()
         RunLoop.prepareApplicationModes()
         // The desktop's appearance, and with it AppleInterfaceStyle, before
@@ -711,6 +713,8 @@ public func NSApplicationMain(_ argc: Int32, _ argv: UnsafeMutablePointer<Unsafe
             appKitFatal("Unable to find class: \(principal), exiting")
         }
         let application = Send.object(cls.pointer, "sharedApplication")
+        // Before its windows load: an app already running comes forward.
+        if DockTile.handsOver { exit(0) }
         if let nib = info.infoObject(forKey: "NSMainNibFile")?.stringValue, let application {
             NibLoader.loadMainNib(named: nib, owner: NSObject(application))
         }
