@@ -247,6 +247,12 @@ open class NSNibControlConnector: NSNibConnector {
     override func establishConnection() {
         guard let source else { return }
         Send.void(source.objcObject, "setTarget:", destination?.objcObject)
-        if let label { Send.void(source.objcObject, "setAction:", UnsafeMutableRawPointer(mutating: ObjCRuntime.selector(label))) }
+        if let label { Send.void(source.objcObject, "setAction:", UnsafeMutableRawPointer(mutating: ObjCRuntime.selector(Self.action(named: label)))) }
+    }
+
+    /// The action a label names. An old nib can name one without the colon
+    /// that ends it, and an action always takes its sender.
+    static func action(named label: String) -> String {
+        label.hasSuffix(":") ? label : label + ":"
     }
 }
