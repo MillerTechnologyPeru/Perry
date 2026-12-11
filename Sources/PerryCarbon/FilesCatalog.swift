@@ -141,21 +141,23 @@ private func bulkInformation(_ block: UnsafeMutablePointer<FSCatalogBulkParam>) 
 // MARK: - File IDs
 
 /// The files given IDs: a file's ID is its number in its volume, its inode
-/// here, and a path is found by it for as long as the program runs.
+/// here. A Mac finds a file by its number whether or not an ID was made for
+/// it, so a path stays known by its ID once it has been, for as long as the
+/// program runs; what making and deleting an ID change is only whether
+/// making it again is fidExists.
 private final class FileIDs: @unchecked Sendable {
-    private let paths = Mutex<[UInt32: String]>([:])
+    private let state = Mutex<(paths: [UInt32: String], made: Set<UInt32>)>(([:], []))
 
     func register(_ id: UInt32, path: String) -> Bool {
-        paths.withLock { paths in
-            if paths[id] != nil { return false }
-            paths[id] = path
-            return true
+        state.withLock { state in
+            state.paths[id] = path
+            return state.made.insert(id).inserted
         }
     }
 
-    func path(of id: UInt32) -> String? { paths.withLock { $0[id] } }
+    func path(of id: UInt32) -> String? { state.withLock { $0.paths[id] } }
 
-    func remove(_ id: UInt32) -> Bool { paths.withLock { $0.removeValue(forKey: id) != nil } }
+    func remove(_ id: UInt32) { state.withLock { _ = $0.made.remove(id) } }
 }
 
 private let fileIDs = FileIDs()
@@ -185,7 +187,10 @@ private func resolveFileID(_ block: UnsafeMutablePointer<FIDParam>) -> Int16 {
 
 private func deleteFileID(_ block: UnsafeMutablePointer<FIDParam>) -> Int16 {
     resultCode { () throws(MacError) in
-        guard fileIDs.remove(UInt32(bitPattern: block.pointee.ioFileID)) else { throw fileIDNotFound }
+        // Deleting the ID of a file that is there is no error, twice over.
+        let id = UInt32(bitPattern: block.pointee.ioFileID)
+        guard let path = fileIDs.path(of: id), itemExists(path) else { throw fileIDNotFound }
+        fileIDs.remove(id)
     }
 }
 
@@ -291,7 +296,12 @@ private let searches = Mutex<(next: Int32, walks: [Int32: SearchWalk])>((1, [:])
 /// ioCatPosition holds, until it has the matches asked for or the search is
 /// out of items or time.
 private func catalogSearch(_ block: UnsafeMutablePointer<CSParam>) -> Int16 {
-    guard let matches = block.pointee.ioMatchPtr, block.pointee.ioReqMatchCount > 0 else { return MacError.parameter.osErr }
+    // A search with room for no match finds none, and that is no error.
+    guard block.pointee.ioReqMatchCount > 0 else {
+        block.pointee.ioActMatchCount = 0
+        return 0
+    }
+    guard let matches = block.pointee.ioMatchPtr else { return MacError.parameter.osErr }
     guard block.pointee.ioSearchInfo1 != nil, let upper = block.pointee.ioSearchInfo2 else { return MacError.parameter.osErr }
     let lower = block.pointee.ioSearchInfo1!
     var criteria = Criteria(bits: UInt32(bitPattern: block.pointee.ioSearchBits))
