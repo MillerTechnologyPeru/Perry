@@ -682,6 +682,22 @@ static id next_nsevent(double timeout) {
         application, SELECTOR("nextEventMatchingMask:untilDate:inMode:dequeue:"), ~0ul, date, mode, 1);
 }
 
+bool carbon_track_mouse(Point *global) {
+    id nsevent = next_nsevent(1.0 / 60);
+    // The event is read for what it says of the button and the keys, and
+    // goes no further: the call following the mouse is its only reader.
+    if (nsevent) {
+        EventRef event = carbon_event_for(nsevent);
+        if (event) event_release(event);
+    }
+    if (global) *global = global_mouse();
+    // AppKit says whether the button is down: an event that told of its
+    // coming up may have gone to a loop of AppKit's own.
+    unsigned long pressed = ((unsigned long (*)(id, SEL))objc_send)(CLASS("NSEvent"), SELECTOR("pressedMouseButtons"));
+    buttons = (buttons & ~1u) | (pressed & 1 ? 1 : 0);
+    return (buttons & 1) != 0;
+}
+
 /// Sends an AppKit event to Carbon's handlers, then to AppKit, which keeps
 /// its windows: moving them, closing them, its menus.
 static void dispatch(id nsevent) {
