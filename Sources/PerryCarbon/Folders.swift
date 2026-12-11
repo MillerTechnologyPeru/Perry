@@ -112,7 +112,7 @@ public func AddFolderDescriptor(_ type: UInt32, _ flags: UInt32, _ folderClass: 
                                       badgeType: badgeType, name: name(folderName))
     return folderState.withLock { state in
         if state.descriptors[type] != nil {
-            guard replace != 0 else { return -5043 }            // duplicateFolderDescErr
+            guard replace != 0 else { return -4271 }            // duplicateFolderDescErr
         } else {
             state.types.append(type)
         }
@@ -157,11 +157,12 @@ public func GetFolderTypes(_ requested: UInt32, _ total: UnsafeMutablePointer<UI
     return 0
 }
 
-/// OSErr RemoveFolderDescriptor(FolderType).
+/// OSErr RemoveFolderDescriptor(FolderType): no error for a type that has
+/// none.
 @c(_RemoveFolderDescriptor)
 public func RemoveFolderDescriptor(_ type: UInt32) -> Int16 {
     folderState.withLock { state in
-        guard state.descriptors.removeValue(forKey: type) != nil else { return -4270 }
+        state.descriptors.removeValue(forKey: type)
         state.types.removeAll { $0 == type }
         return 0
     }
@@ -210,11 +211,12 @@ private func identify(_ path: String, _ volume: Int16) -> UInt32? {
 }
 
 /// OSErr IdentifyFolder(FSVolumeRefNum, SInt32 dirID, FolderType *):
-/// fnfErr for a folder that is none of FindFolder's.
+/// fnfErr for a folder that is none of FindFolder's. A volume's own folder
+/// is told as its desktop ('dtop').
 @c(_IdentifyFolder)
 public func IdentifyFolder(_ volume: Int16, _ directory: Int32, _ type: UnsafeMutablePointer<UInt32>?) -> Int16 {
     guard let path = fileSystem.path(ofDirectory: DirectoryID(UInt32(bitPattern: directory))) else { return MacError.directoryNotFound.osErr }
-    guard let found = identify(path, volume) else { return MacError.fileNotFound.osErr }
+    guard let found = identify(path, volume) ?? (directory == 2 ? 0x6474_6F70 : nil) else { return MacError.fileNotFound.osErr }
     type?.pointee = found
     return 0
 }
@@ -224,6 +226,7 @@ private func enclosed(_ path: String?, _ volume: Int16, _ type: UInt32, _ result
     result.pointee = 0
     guard let folder = folderPath(volume, type).map({ standardized($0) }) else { return MacError.fileNotFound.osErr }
     let place = standardized(path)
+    guard fileSystem.lookUp(place) != nil else { return MacError.fileNotFound.osErr }
     result.pointee = place == folder || place.hasPrefix(folder == "/" ? "/" : folder + "/") ? 1 : 0
     return 0
 }
@@ -262,7 +265,7 @@ public func AddFolderRouting(_ fileType: UInt32, _ from: UInt32, _ to: UInt32, _
     folderState.withLock { state in
         let route = FolderRoute(fileType: fileType, from: from)
         if state.routes[route] != nil {
-            guard replace != 0 else { return -5044 }            // duplicateRoutingErr
+            guard replace != 0 else { return -4274 }            // duplicateRoutingErr
         } else {
             state.routeOrder.append(route)
         }
@@ -277,7 +280,7 @@ public func AddFolderRouting(_ fileType: UInt32, _ from: UInt32, _ to: UInt32, _
 public func RemoveFolderRouting(_ fileType: UInt32, _ from: UInt32) -> Int16 {
     folderState.withLock { state in
         let route = FolderRoute(fileType: fileType, from: from)
-        guard state.routes.removeValue(forKey: route) != nil else { return -5045 }
+        guard state.routes.removeValue(forKey: route) != nil else { return -4275 }   // routingNotFoundErr
         state.routeOrder.removeAll { $0 == route }
         return 0
     }
@@ -287,7 +290,7 @@ public func RemoveFolderRouting(_ fileType: UInt32, _ from: UInt32) -> Int16 {
 /// FolderType *routeToFolder, RoutingFlags *).
 @c(_FindFolderRouting)
 public func FindFolderRouting(_ fileType: UInt32, _ from: UInt32, _ to: UnsafeMutablePointer<UInt32>?, _ flags: UnsafeMutablePointer<UInt32>?) -> Int16 {
-    guard let found = folderState.withLock({ $0.routes[FolderRoute(fileType: fileType, from: from)] }) else { return -5045 }
+    guard let found = folderState.withLock({ $0.routes[FolderRoute(fileType: fileType, from: from)] }) else { return -4275 }
     to?.pointee = found.to
     flags?.pointee = found.flags
     return 0
