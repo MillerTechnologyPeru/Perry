@@ -122,6 +122,11 @@ int perry_darwin_errno_from_linux(int linux_errno);
 // port, and the notice that one has a message.
 int perry_mach_port_pending(uint32_t name);
 int perry_mach_port_take(uint32_t name, void *buffer, uint32_t capacity, uint32_t *size);
+// Services among processes: a port published under a name for other
+// processes to find (0, or 1101 if another process has the name), and one
+// found, as a port that sends to that process (0 for none).
+int perry_mach_publish(const char *name, uint32_t port);
+uint32_t perry_mach_lookup(const char *name);
 void perry_kqueue_port_changed(uint32_t name, uint32_t set);
 int perry_linux_errno_from_darwin(int darwin_errno);
 

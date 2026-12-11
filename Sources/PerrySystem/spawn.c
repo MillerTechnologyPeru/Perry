@@ -147,6 +147,14 @@ int darwin_posix_spawnattr_setbinpref_np(void **attributes, size_t count, const 
     return 0;
 }
 
+// The code signing monitor's flags for a child (CSM_ALLOW_INVALID_CODE_PAGES
+// for one that makes code): there is no code signing to set them for.
+int darwin_posix_spawnattr_set_csm_np(void **attributes, uint32_t flags) DARWIN_SYMBOL(posix_spawnattr_set_csm_np);
+int darwin_posix_spawnattr_set_csm_np(void **attributes, uint32_t flags) {
+    (void)attributes; (void)flags;
+    return 0;
+}
+
 // MARK: - Spawning
 
 // Whether the file at `path` is a Mach-O executable (thin or universal).

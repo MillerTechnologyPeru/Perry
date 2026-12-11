@@ -32,6 +32,9 @@ open class NSView: NSResponder {
     var layer: NSObject?
     private var hostsLayer = false
     var wantsLayer = false
+    /// Whether the view takes touch events: kept as set, as there are no
+    /// trackpad touches to deliver.
+    var acceptsTouchEvents = false
     var hidden = false
     var autoresizingMask: UInt = 0
     var autoresizesSubviews = true
@@ -691,6 +694,9 @@ open class NSView: NSResponder {
     }
 
     // MARK: Layers
+
+    @ObjCMethod("acceptsTouchEvents") func viewAcceptsTouchEvents() -> Bool { acceptsTouchEvents }
+    @ObjCMethod("setAcceptsTouchEvents:") func setAcceptsTouchEvents(_ accepts: Bool) { acceptsTouchEvents = accepts }
 
     @ObjCMethod("wantsLayer") func viewWantsLayer() -> Bool { wantsLayer || layer != nil }
 
