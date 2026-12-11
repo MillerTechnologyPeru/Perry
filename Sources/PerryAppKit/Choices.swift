@@ -47,7 +47,7 @@ open class NSPopUpButton: NSButton {
     func indexOfItem(withRepresentedObject object: NSObject?) -> Int { items.firstIndex { $0.representedObject?.objcObject == object?.objcObject } ?? -1 }
     @ObjCMethod("lastItem") func lastItem() -> NSMenuItem? { items.last }
     @ObjCMethod("selectedItem") func selectedItem() -> NSMenuItem? { popUpCell?.selectedItem }
-    @ObjCMethod("indexOfSelectedItem") func indexOfSelectedItem() -> Int { popUpCell?.selectedIndex ?? -1 }
+    @ObjCMethod("indexOfSelectedItem") func indexOfSelectedItem() -> Int { popUpCell?.indexOfSelectedItem() ?? -1 }
     @ObjCMethod("titleOfSelectedItem") func titleOfSelectedItem() -> String? { popUpCell?.selectedItem?.title }
     @ObjCMethod("selectedTag") override func selectedTag() -> Int { popUpCell?.selectedItem?.tag ?? -1 }
     @ObjCMethod("selectItemAtIndex:") func selectItem(at index: Int) { popUpCell?.selectItem(at: index); setNeedsDisplay(true) }
