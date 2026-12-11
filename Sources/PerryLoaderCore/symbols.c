@@ -703,6 +703,14 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
         snprintf(out, out_size, "Network");
         return true;
     }
+    // OpenGL's sublibraries (libGL.dylib, libGLU.dylib, libGLImage.dylib) are
+    // the framework's: a program that opens libGL.dylib to look its
+    // functions up finds them there, not in the first library that has a
+    // function of the same name (ANGLE's own glGetString).
+    if (strstr(install_name, "/OpenGL.framework/")) {
+        snprintf(out, out_size, "OpenGL");
+        return true;
+    }
     // ImageIO's images are CoreGraphics' own.
     if (strstr(install_name, "/ImageIO.framework/")) {
         snprintf(out, out_size, "CoreGraphics");
