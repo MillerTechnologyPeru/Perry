@@ -1731,6 +1731,9 @@ static bool is_port(mach_port_t name) {
 }
 
 static uint32_t port_serials;
+// How many messages have been taken from ports, for waits that look for a
+// port to be read.
+static uint64_t ports_taken;
 
 // Makes a port, with the ports lock held.
 static kern_return_t make_port_locked(uint32_t limit, bool set, mach_port_t *name) {
@@ -2505,6 +2508,7 @@ receive:
             free(next->bytes);
             source->head = (source->head + 1) % PORT_QUEUE_MAX;
             source->count--;
+            ports_taken++;
             source->sequence++;
             pthread_cond_broadcast(&ports_changed);
         }
@@ -2536,10 +2540,58 @@ receive:
     free(next->bytes);
     source->head = (source->head + 1) % PORT_QUEUE_MAX;
     source->count--;
+    ports_taken++;
     source->sequence++;
     pthread_cond_broadcast(&ports_changed);
     pthread_mutex_unlock(&ports_lock);
     return 0;
+}
+
+// What a dispatch source of Mach port messages needs: to wait for a message
+// on a port (or a set), and to wait for one to be taken.
+// perry_mach_port_wait: how many messages wait, once there are some; 0 at
+// the timeout; -1 if the name names no port or it has gone.
+int perry_mach_port_wait(uint32_t name, uint32_t timeout) {
+    struct timespec deadline = deadline_after(timeout);
+    pthread_mutex_lock(&ports_lock);
+    int pending = 0;
+    for (;;) {
+        struct port *port = find_port(name);
+        if (!port) {
+            pending = -1;
+            break;
+        }
+        pending = port->set ? 0 : (int)port->count;
+        for (uint32_t i = 0; port->set && i < ports_made; i++)
+            if (ports[i].live && ports[i].member_of == name)
+                pending += (int)ports[i].count;
+        if (pending > 0 || pthread_cond_timedwait(&ports_changed, &ports_lock, &deadline) == ETIMEDOUT)
+            break;
+    }
+    pthread_mutex_unlock(&ports_lock);
+    return pending;
+}
+
+uint64_t perry_mach_takes(void) {
+    pthread_mutex_lock(&ports_lock);
+    uint64_t taken = ports_taken;
+    pthread_mutex_unlock(&ports_lock);
+    return taken;
+}
+
+// Waits until a message has been taken from any port since `seen` takes: 1,
+// or 0 at the timeout.
+int perry_mach_wait_taken(uint64_t seen, uint32_t timeout) {
+    struct timespec deadline = deadline_after(timeout);
+    pthread_mutex_lock(&ports_lock);
+    int taken = 1;
+    while (ports_taken == seen)
+        if (pthread_cond_timedwait(&ports_changed, &ports_lock, &deadline) == ETIMEDOUT) {
+            taken = 0;
+            break;
+        }
+    pthread_mutex_unlock(&ports_lock);
+    return taken;
 }
 
 // What kqueue's EVFILT_MACHPORT needs of ports. How many messages wait on a
