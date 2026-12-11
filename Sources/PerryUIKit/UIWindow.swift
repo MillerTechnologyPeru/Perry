@@ -22,6 +22,9 @@ enum Windows {
     nonisolated(unsafe) static var key: UnsafeMutableRawPointer?
     /// Every window, in the order made; not retained.
     nonisolated(unsafe) static var all: [UnsafeMutableRawPointer] = []
+    /// The windows shown inside AppKit (-_perryShowInAppKit), which aren't
+    /// among UIKit's windows but are laid out with them; not retained.
+    nonisolated(unsafe) static var inAppKit: [UnsafeMutableRawPointer] = []
 
     /// The windows that are not hidden, back to front: by level, then in
     /// the order made.
@@ -90,6 +93,7 @@ open class UIWindow: UIView {
     override func dealloc() {
         if Windows.key == objcObject { Windows.key = nil }
         Windows.all.removeAll { $0 == objcObject }
+        Windows.inAppKit.removeAll { $0 == objcObject }
         if let scene = windowState.scene { UIWindowScene.remove(window: objcObject, from: scene) }
         UIWindow.windowStates.remove(objcObject)
         ObjCRuntime.superDealloc(objcObject, definedOn: UIWindow.objCClass.pointer)
@@ -106,11 +110,17 @@ open class UIWindow: UIView {
     @ObjCMethod("_windowHostingScene")
     func windowHostingScene() -> UIWindowScene? { windowScene() }
 
+    /// Posts UIKit's private _UIWindowDidMoveToSceneNotification when the
+    /// scene changes: SwiftUI's hosting views follow their window's scene
+    /// with it.
     @ObjCMethod("setWindowScene:")
     func setWindowScene(_ scene: UIWindowScene?) {
-        if let old = windowState.scene { UIWindowScene.remove(window: objcObject, from: old) }
+        let old = windowState.scene
+        guard old != scene?.objcObject else { return }
+        if let old { UIWindowScene.remove(window: objcObject, from: old) }
         windowState.scene = scene?.objcObject
         scene?.windowSceneState.windows.append(objcObject)
+        Application.post("_UIWindowDidMoveToSceneNotification", object: self)
     }
 
     // MARK: The root view controller
@@ -153,11 +163,18 @@ open class UIWindow: UIView {
     /// an NSView's (SwiftUI's NSHostingView puts its content in one). UIKit
     /// no longer counts it among its windows, so it never gets a display of
     /// its own or takes touches, and its layer is no longer hidden, so
-    /// AppKit draws it. The window is laid out by the view that holds it.
+    /// AppKit draws it. The view that holds it sets its frame; update
+    /// passes still lay it out, so its content shows what changes in it.
+    /// It is in an active scene, the implicit one, made here in an AppKit
+    /// app: SwiftUI updates a hosting view's display only while its
+    /// window's scene is active, and draws just the first frame otherwise.
     @ObjCMethod("_perryShowInAppKit")
     func showInAppKit() {
         Windows.all.removeAll { $0 == objcObject }
+        if !Windows.inAppKit.contains(objcObject) { Windows.inAppKit.append(objcObject) }
         if Windows.key == objcObject { Windows.key = nil }
+        if windowState.scene == nil, Lifecycle.implicitScene == nil { Scenes.makeImplicitScene() }
+        _ = windowScene()
         state.hidden = false
         Updates.schedule()
     }
