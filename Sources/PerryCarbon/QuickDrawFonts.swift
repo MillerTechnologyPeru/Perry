@@ -8,7 +8,12 @@ import Synchronization
 // number the Font Manager gave a font, activated or found by name, is that
 // font. With no font to be had, text is in Graphite's built-in one.
 
-private let installed = FontRegistry(lookUp: FontFinder().lookUp)
+/// The font files of the system's font folders.
+let fontFinder = FontFinder()
+
+/// The classic families, each drawn in the installed family of its name or
+/// the one most like it.
+let installed = FontRegistry(lookUp: fontFinder.lookUp)
 
 /// A registry for each of the Font Manager's own fonts asked for so far.
 private let numbered = Mutex<[Int16: FontRegistry]>([:])

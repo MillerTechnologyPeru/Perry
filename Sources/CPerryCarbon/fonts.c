@@ -41,6 +41,7 @@ typedef unsigned FT_UInt;
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -59,8 +60,8 @@ enum {
     kATSUFontsMatched = -8793,
     kATSUFontsNotMatched = -8794,
     kATSULineBreakInWord = -8808,
-    kFMInvalidFontErr = -985,
     kFMInvalidFontFamilyErr = -981,
+    kFMInvalidFontErr = -982,
 };
 
 /// FontConfig's FcConfigAppFontAddFile or FcConfigAppFontAddDir, on the
@@ -118,7 +119,7 @@ static bool fontconfig_file(const char *family, char *path, size_t size) {
 
 // MARK: - The fonts
 
-#define MAX_FONTS 256
+#define MAX_FONTS 1024
 #define FONT_REF_BASE 0x46000000u     // 'F'
 #define FAMILY_REF_BASE 0x4a000000u   // 'J'
 #define FAMILY_NUMBER_BASE 0x4000
@@ -314,18 +315,15 @@ static int font_named(const char *name) {
 /// A font file's fonts, added: the first one's number, or -1.
 static int font_from_file(const char *path) {
     int found = -1;
+    // Mapped, so a font that is only listed costs the pages of its names.
     FILE *file = fopen(path, "rb");
     if (!file) return -1;
-    fseek(file, 0, SEEK_END);
-    long length = ftell(file);
-    fseek(file, 0, SEEK_SET);
-    uint8_t *data = length > 12 ? malloc((size_t)length) : NULL;
-    bool read = data && fread(data, 1, (size_t)length, file) == (size_t)length;
+    struct stat info;
+    uint8_t *data = fstat(fileno(file), &info) == 0 && info.st_size > 12
+        ? mmap(NULL, (size_t)info.st_size, PROT_READ, MAP_PRIVATE, fileno(file), 0) : MAP_FAILED;
     fclose(file);
-    if (!read) {
-        free(data);
-        return -1;
-    }
+    if (data == MAP_FAILED) return -1;
+    long length = (long)info.st_size;
     pthread_mutex_lock(&fonts_lock);
     found = add_fonts(data, (size_t)length, ++container_count);
     for (int index = found; index >= 0 && index < font_count; index++)
@@ -528,17 +526,110 @@ uint32_t carbon_FMGetATSFontFamilyRefFromFontFamily(int16_t family) {
     return index >= 0 && index < font_count ? FAMILY_REF_BASE + (uint32_t)index : 0;
 }
 
-/// The font of a family in a style: the family's own font, whose style it
-/// is given intrinsically (none), the rest left to be made by QuickDraw.
+/// The font of a family in a style: the installed font of the family that
+/// has the style, with the style it has for its intrinsic one; else the
+/// family's own font, the style left to be made by QuickDraw.
 OSStatus carbon_FMGetFontFromFontFamilyInstance(int16_t family, int16_t style, uint32_t *font, int16_t *intrinsic)
     CARBON_SYMBOL(FMGetFontFromFontFamilyInstance);
 OSStatus carbon_FMGetFontFromFontFamilyInstance(int16_t family, int16_t style, uint32_t *font, int16_t *intrinsic) {
-    (void)style;
+    uint32_t found = 0;
+    int16_t has = 0;
     int index = family - FAMILY_NUMBER_BASE;
-    if (index < 0 || index >= font_count) return kFMInvalidFontFamilyErr;
-    if (font) *font = FONT_REF_BASE + (uint32_t)index;
-    if (intrinsic) *intrinsic = 0;
+    if (index >= 0 && index < font_count && !(style & 3)) found = FONT_REF_BASE + (uint32_t)index;
+    else if (!carbon_family_instance_font(family, style, &found, &has)) {
+        if (index < 0 || index >= font_count) return kFMInvalidFontFamilyErr;
+        found = FONT_REF_BASE + (uint32_t)index;
+    }
+    if (font) *font = found;
+    if (intrinsic) *intrinsic = has;
     return noErr;
+}
+
+// MARK: - For the Font Manager's calls in Swift
+
+/// The FMFont of a face of a font file, the file's fonts added the first
+/// time; 0 for a file that isn't a font, or hasn't the face.
+uint32_t carbon_font_reference(const char *path, int face) {
+    int found = -1;
+    pthread_mutex_lock(&fonts_lock);
+    for (int index = 0; index < font_count && found < 0; index++)
+        if (!strcmp(fonts[index].path, path) && fonts[index].face == 0) found = index;
+    pthread_mutex_unlock(&fonts_lock);
+    if (found < 0) found = font_from_file(path);
+    if (found < 0 || face < 0) return 0;
+    uint32_t reference = 0;
+    pthread_mutex_lock(&fonts_lock);
+    int index = found + face;
+    if (index < font_count && fonts[index].data == fonts[found].data && fonts[index].face == face) reference = FONT_REF_BASE + (uint32_t)index;
+    pthread_mutex_unlock(&fonts_lock);
+    return reference;
+}
+
+/// The file a font was read from; false for one from memory, or no font.
+bool carbon_font_file(uint32_t reference, char *path, size_t size) {
+    pthread_mutex_lock(&fonts_lock);
+    const font_entry *font = font_for(reference);
+    bool found = font && font->path[0] && strlen(font->path) < size;
+    if (found) strcpy(path, font->path);
+    pthread_mutex_unlock(&fonts_lock);
+    return found;
+}
+
+/// A font's family name; false for no font.
+bool carbon_font_family(uint32_t reference, char *name, size_t size) {
+    pthread_mutex_lock(&fonts_lock);
+    const font_entry *font = font_for(reference);
+    bool found = font && strlen(font->family) < size;
+    if (found) strcpy(name, font->family);
+    pthread_mutex_unlock(&fonts_lock);
+    return found;
+}
+
+/// A font's data and where its table directory starts in it; false for no
+/// font.
+bool carbon_font_tables(uint32_t reference, const uint8_t **data, size_t *length, uint32_t *directory) {
+    pthread_mutex_lock(&fonts_lock);
+    const font_entry *font = font_for(reference);
+    if (font) {
+        *data = font->data;
+        *length = font->length;
+        *directory = font->directory;
+    }
+    pthread_mutex_unlock(&fonts_lock);
+    return font != NULL;
+}
+
+/// The FMFont that an FMFontFamily of a font activated or found by name
+/// is; 0 for another number.
+uint32_t carbon_family_font(int16_t family) {
+    int index = family - FAMILY_NUMBER_BASE;
+    pthread_mutex_lock(&fonts_lock);
+    uint32_t reference = index >= 0 && index < font_count ? FONT_REF_BASE + (uint32_t)index : 0;
+    pthread_mutex_unlock(&fonts_lock);
+    return reference;
+}
+
+/// The FMFontFamily of a font: that of the first font of its family name.
+int16_t carbon_font_family_number(uint32_t reference) {
+    int16_t family = -1;
+    pthread_mutex_lock(&fonts_lock);
+    const font_entry *font = font_for(reference);
+    for (int index = 0; font && index < font_count; index++) {
+        if (strcasecmp(fonts[index].family, font->family)) continue;
+        family = (int16_t)(FAMILY_NUMBER_BASE + index);
+        break;
+    }
+    pthread_mutex_unlock(&fonts_lock);
+    return family;
+}
+
+/// A CGFontRef for a font, the caller's to release; NULL without one.
+void *carbon_font_cgfont(uint32_t reference) {
+    char name[128];
+    if (!perry_ats_font_postscript_name(reference, name, sizeof name)) return NULL;
+    void *(*create_font)(id) = carbon_function("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", "_CGFontCreateWithFontName");
+    id font_name = SEND1(CLASS("NSString"), "stringWithUTF8String:", name);
+    return create_font && font_name ? create_font(font_name) : NULL;
 }
 
 /// An FMFont is its ATSFontRef here, and the other way.
