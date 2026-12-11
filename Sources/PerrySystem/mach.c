@@ -15,6 +15,7 @@
 
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <linux/futex.h>
 #include <pthread.h>
@@ -218,14 +219,14 @@ kern_return_t darwin_mach_vm_deallocate(mach_port_t task, uintptr_t address, siz
 // nothing to change here. A memory object is a memory entry made by
 // mach_make_memory_entry_64, mapped from its offset, shared unless `copy`.
 static kern_return_t map_entry(uint64_t *address, uint64_t size, int flags, mach_port_t object, uint64_t offset, int copy,
-                               int protection);
+                               int protection, int maximum);
 
 static kern_return_t map_anonymous(uint64_t *address, uint64_t size, uint64_t mask, int flags, mach_port_t object,
-                                   uint64_t offset, int copy, int protection) {
+                                   uint64_t offset, int copy, int protection, int maximum) {
     if (!address || size == 0 || size > SIZE_MAX)
         return KERN_INVALID_ARGUMENT;
     if (object != 0)
-        return map_entry(address, size, flags, object, offset, copy, protection);
+        return map_entry(address, size, flags, object, offset, copy, protection, maximum);
     int linux_protection = protection & (PROT_READ | PROT_WRITE | PROT_EXEC);
     if (!(flags & 1)) {
         if (*address > UINTPTR_MAX - size)
@@ -270,27 +271,41 @@ static kern_return_t map_anonymous(uint64_t *address, uint64_t size, uint64_t ma
     return KERN_SUCCESS;
 }
 
+// mach_vm_map and vm_map take 11 arguments, the last three, the current and
+// maximum protections and the inheritance, on the stack. Darwin's arm64
+// packs 4-byte arguments there, and Linux's gives each an 8-byte slot, so
+// there they are read as two words: the protections in the first, the
+// inheritance in the second.
+#if defined(__aarch64__)
+#define MAP_STACK_ARGUMENTS uint64_t protections, uint64_t inheritance_word
+#define MAP_UNPACK_STACK int current = (int)(uint32_t)protections, maximum = (int)(uint32_t)(protections >> 32); (void)inheritance_word
+#else
+#define MAP_STACK_ARGUMENTS int current, int maximum, unsigned inheritance
+#define MAP_UNPACK_STACK (void)inheritance
+#endif
+
 kern_return_t darwin_mach_vm_map(mach_port_t task, uint64_t *address, uint64_t size, uint64_t mask, int flags,
-                                 mach_port_t object, uint64_t offset, int copy, int current, int maximum,
-                                 unsigned inheritance) DARWIN_SYMBOL(mach_vm_map);
+                                 mach_port_t object, uint64_t offset, int copy, MAP_STACK_ARGUMENTS)
+    DARWIN_SYMBOL(mach_vm_map);
 kern_return_t darwin_mach_vm_map(mach_port_t task, uint64_t *address, uint64_t size, uint64_t mask, int flags,
-                                 mach_port_t object, uint64_t offset, int copy, int current, int maximum,
-                                 unsigned inheritance) {
-    (void)task, (void)maximum, (void)inheritance;
-    return map_anonymous(address, size, mask, flags, object, offset, copy, current);
+                                 mach_port_t object, uint64_t offset, int copy, MAP_STACK_ARGUMENTS) {
+    (void)task;
+    MAP_UNPACK_STACK;
+    return map_anonymous(address, size, mask, flags, object, offset, copy, current, maximum);
 }
 
 // vm_map: the same with addresses, sizes and offsets of the task's word size.
 kern_return_t darwin_vm_map(mach_port_t task, uintptr_t *address, uintptr_t size, uintptr_t mask, int flags,
-                            mach_port_t object, uintptr_t offset, int copy, int current, int maximum, unsigned inheritance)
+                            mach_port_t object, uintptr_t offset, int copy, MAP_STACK_ARGUMENTS)
     DARWIN_SYMBOL(vm_map);
 kern_return_t darwin_vm_map(mach_port_t task, uintptr_t *address, uintptr_t size, uintptr_t mask, int flags,
-                            mach_port_t object, uintptr_t offset, int copy, int current, int maximum, unsigned inheritance) {
-    (void)task, (void)maximum, (void)inheritance;
+                            mach_port_t object, uintptr_t offset, int copy, MAP_STACK_ARGUMENTS) {
+    (void)task;
+    MAP_UNPACK_STACK;
     if (!address)
         return KERN_INVALID_ARGUMENT;
     uint64_t where = *address;
-    kern_return_t result = map_anonymous(&where, size, mask, flags, object, offset, copy, current);
+    kern_return_t result = map_anonymous(&where, size, mask, flags, object, offset, copy, current, maximum);
     if (result == KERN_SUCCESS)
         *address = (uintptr_t)where;
     return result;
@@ -1696,10 +1711,14 @@ struct port {
     /// A memory entry (not a queue): the file that holds its memory, or -1.
     int memory_fd;
     uint64_t memory_size;
+    /// What a memory entry allows its mappings: VM_PROT_READ 1, WRITE 2, EXECUTE 4.
+    int memory_protection;
     /// How other processes name the port: this process's own receive port
     /// by `serial`; a stub of another process's by its pid and that port's
     /// serial there.
     uint32_t serial, remote_pid, remote_serial;
+    /// A fileport (fileport_makeport): the descriptor it stands for, or -1.
+    int file_fd;
     uint32_t count, head;
     /// The sequence number of the message at the head: how many were taken.
     uint32_t sequence;
@@ -1730,6 +1749,19 @@ static bool is_port(mach_port_t name) {
 
 static uint32_t port_serials;
 
+// A port's serial among processes: this process's count mixed with its pid,
+// so a receive right moved here keeps its serial and finds none of this
+// process's with it.
+static uint32_t next_port_serial(void) {
+    uint32_t serial = 0;
+    while (serial == 0)
+        serial = (uint32_t)getpid() * 0x9E3779B1u + (++port_serials) * 0x85EBCA6Bu;
+    return serial;
+}
+// How many messages have been taken from ports, for waits that look for a
+// port to be read.
+static uint64_t ports_taken;
+
 // Makes a port, with the ports lock held.
 static kern_return_t make_port_locked(uint32_t limit, bool set, mach_port_t *name) {
     uint32_t index = 0;
@@ -1745,8 +1777,8 @@ static kern_return_t make_port_locked(uint32_t limit, bool set, mach_port_t *nam
     struct port *port = &ports[index];
     // Names as Darwin's look: an index and a generation, never 0 or ~0.
     uint32_t generation = ((port->name & 0xff) + 4) & 0xfc;
-    *port = (struct port){ .name = ((index + 0x100) << 8) | generation | 3, .live = true, .set = set, .memory_fd = -1,
-                           .serial = ++port_serials,
+    *port = (struct port){ .name = ((index + 0x100) << 8) | generation | 3, .live = true, .set = set, .memory_fd = -1, .file_fd = -1,
+                           .serial = next_port_serial(),
                            .limit = limit ? (limit < PORT_QUEUE_MAX ? limit : PORT_QUEUE_MAX) : 5 };
     if (name)
         *name = port->name;
@@ -1817,10 +1849,43 @@ kern_return_t darwin_mach_make_memory_entry_64(mach_port_t task, uint64_t *size,
 kern_return_t darwin_mach_make_memory_entry_64(mach_port_t task, uint64_t *size, uint64_t offset, int permission,
                                                mach_port_t *entry, mach_port_t parent) {
     (void)task;
-    if (!size || !entry || parent != 0)
+    if (!size || !entry)
         return KERN_INVALID_ARGUMENT;
     uint64_t page = (uint64_t)sysconf(_SC_PAGESIZE);
     uint64_t whole = (*size + page - 1) & ~(page - 1);
+    int protection = permission & 7;
+    if (parent != 0) {
+        // An entry of another entry's memory, with the protection asked for
+        // (read-only, for a region's read-only handle) within the parent's.
+        pthread_mutex_lock(&ports_lock);
+        struct port *other = find_port(parent);
+        int other_fd = other ? other->memory_fd : -1;
+        uint64_t other_size = other ? other->memory_size : 0;
+        int other_protection = other ? other->memory_protection : 0;
+        pthread_mutex_unlock(&ports_lock);
+        if (other_fd < 0)
+            return KERN_INVALID_ARGUMENT;
+        if (protection & ~other_protection)
+            return 2;    // KERN_PROTECTION_FAILURE
+        int fd = fcntl(other_fd, F_DUPFD_CLOEXEC, 0);
+        if (fd < 0)
+            return KERN_RESOURCE_SHORTAGE;
+        mach_port_t name;
+        kern_return_t made = make_port(0, false, &name);
+        if (made != KERN_SUCCESS) {
+            close(fd);
+            return made;
+        }
+        pthread_mutex_lock(&ports_lock);
+        struct port *port = find_port(name);
+        port->memory_fd = fd;
+        port->memory_size = other_size;
+        port->memory_protection = protection ? protection : other_protection;
+        pthread_mutex_unlock(&ports_lock);
+        *size = other_size;
+        *entry = name;
+        return KERN_SUCCESS;
+    }
     if (whole == 0)
         return KERN_INVALID_ARGUMENT;
     bool create = (permission & 0x20000) != 0;
@@ -1851,6 +1916,7 @@ kern_return_t darwin_mach_make_memory_entry_64(mach_port_t task, uint64_t *size,
     struct port *port = find_port(name);
     port->memory_fd = fd;
     port->memory_size = whole;
+    port->memory_protection = protection ? protection : 3;
     pthread_mutex_unlock(&ports_lock);
     *size = whole;
     *entry = name;
@@ -1858,14 +1924,18 @@ kern_return_t darwin_mach_make_memory_entry_64(mach_port_t task, uint64_t *size,
 }
 
 static kern_return_t map_entry(uint64_t *address, uint64_t size, int flags, mach_port_t object, uint64_t offset, int copy,
-                               int protection) {
+                               int protection, int maximum) {
     pthread_mutex_lock(&ports_lock);
     struct port *port = find_port(object);
     int fd = port ? port->memory_fd : -1;
     uint64_t available = port ? port->memory_size : 0;
+    int allowed = port ? port->memory_protection : 0;
     pthread_mutex_unlock(&ports_lock);
     if (fd < 0 || offset > available || size > available - offset)
         return KERN_INVALID_ARGUMENT;
+    // A mapping can't have more than the entry allows: KERN_INVALID_RIGHT.
+    if ((protection & ~allowed & 7) || (maximum & ~allowed & 7))
+        return 17;
     int linux_protection = protection & (PROT_READ | PROT_WRITE | PROT_EXEC);
     int sharing = copy ? MAP_PRIVATE : MAP_SHARED;
     void *memory;
@@ -1931,6 +2001,9 @@ static void destroy_port(mach_port_t name) {
         if (port->memory_fd >= 0)
             close(port->memory_fd);
         port->memory_fd = -1;
+        if (port->file_fd >= 0)
+            close(port->file_fd);
+        port->file_fd = -1;
         // A set's ports leave it; a port leaves its set.
         for (uint32_t i = 0; port->set && i < ports_made; i++)
             if (ports[i].member_of == name)
@@ -1972,7 +2045,7 @@ static struct port *ready_port(struct port *port) {
 // reply field and its port descriptors) go as references, which become stubs
 // of that process's; memory entries go as their files, passed as descriptors.
 // Messages with other kinds of descriptor can't be sent to another process.
-enum { WIRE_MAGIC = 0x50524d31, WIRE_REFS_MAX = 16, WIRE_FDS_MAX = 16, WIRE_MESSAGE_MAX = 1 << 20 };
+enum { WIRE_MAGIC = 0x50524d31, WIRE_REFS_MAX = 16, WIRE_FDS_MAX = 16, WIRE_MESSAGE_MAX = 1 << 20, WIRE_MEMORY_MAX = 32 << 20 };
 
 struct wire_ref { uint32_t pid, serial, kind; uint32_t fd_index; uint64_t size; };
 struct wire_head { uint32_t magic, dest_serial, sender_pid, size, ref_count, reply_ref; };
@@ -1991,7 +2064,7 @@ static void ipc_deliver(uint8_t *packet, size_t length, int *fds, int fd_count);
 
 static void *ipc_serve(void *unused) {
     (void)unused;
-    size_t capacity = sizeof(struct wire_head) + WIRE_REFS_MAX * sizeof(struct wire_ref) + WIRE_MESSAGE_MAX;
+    size_t capacity = sizeof(struct wire_head) + WIRE_REFS_MAX * sizeof(struct wire_ref) + WIRE_MESSAGE_MAX + WIRE_MEMORY_MAX;
     uint8_t *packet = malloc(capacity);
     for (;;) {
         char control[CMSG_SPACE(sizeof(int) * WIRE_FDS_MAX)];
@@ -2023,8 +2096,10 @@ static void ipc_start_once(void) {
     struct sockaddr_un address;
     socklen_t length = ipc_address(&address, (uint32_t)getpid());
     int buffer = 4 << 20;
-    setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &buffer, sizeof(buffer));
-    setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &buffer, sizeof(buffer));
+    if (setsockopt(fd, SOL_SOCKET, SO_RCVBUFFORCE, &buffer, sizeof(buffer)) != 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &buffer, sizeof(buffer));
+    if (setsockopt(fd, SOL_SOCKET, SO_SNDBUFFORCE, &buffer, sizeof(buffer)) != 0)
+        setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &buffer, sizeof(buffer));
     if (bind(fd, (struct sockaddr *)&address, length) != 0) {
         close(fd);
         return;
@@ -2055,16 +2130,30 @@ static bool ipc_describe(mach_port_t name, struct wire_ref *ref, int *fds, int *
         if (port->memory_fd >= 0 && *fd_count < WIRE_FDS_MAX) {
             ref->kind = 1;
             ref->size = port->memory_size;
+            ref->serial = (uint32_t)port->memory_protection;
             ref->fd_index = (uint32_t)*fd_count;
             fds[(*fd_count)++] = port->memory_fd;
             found = true;
-        } else if (port->memory_fd < 0) {
+        } else if (port->file_fd >= 0 && *fd_count < WIRE_FDS_MAX) {
+            ref->kind = 3;
+            ref->fd_index = (uint32_t)*fd_count;
+            fds[(*fd_count)++] = port->file_fd;
+            found = true;
+        } else if (port->memory_fd < 0 && port->file_fd < 0) {
             ref->pid = port->remote_pid ? port->remote_pid : (uint32_t)getpid();
             ref->serial = port->remote_pid ? port->remote_serial : port->serial;
             found = true;
         }
     }
     pthread_mutex_unlock(&ports_lock);
+    if (!found && name == TASK_PORT) {
+        // This task's own port: another process gets a port of it that
+        // nothing answers, and that tells whose it is.
+        memset(ref, 0, sizeof(*ref));
+        ref->pid = (uint32_t)getpid();
+        ref->serial = 0xffffffffu;
+        found = true;
+    }
     return found;
 }
 
@@ -2089,6 +2178,10 @@ static int ipc_send(uint32_t pid, uint32_t serial, const void *message, uint32_t
         else
             header[3] = 0;
     }
+    // Out-of-line memory goes after the message, in the order of its refs.
+    const void *blobs[WIRE_REFS_MAX];
+    mach_port_t moved[WIRE_REFS_MAX];
+    int moved_count = 0;
     if (header[0] & 0x80000000u) {
         uint32_t count = size >= 28 ? *(uint32_t *)(copy + 24) : 0, offset = 28;
         for (uint32_t i = 0; i < count && result == 0; i++) {
@@ -2096,31 +2189,83 @@ static int ipc_send(uint32_t pid, uint32_t serial, const void *message, uint32_t
                 result = 0x1000000f;    // MACH_SEND_INVALID_TYPE
                 break;
             }
-            if (copy[offset + 11] != 0) {
-                // Memory and arrays of ports aren't sent to other processes.
+            uint8_t type = copy[offset + 11];
+            if (type == 0) {
+                uint32_t name = *(uint32_t *)(copy + offset);
+                uint32_t index = 0;
+                if (name) {
+                    if (ref_count == WIRE_REFS_MAX || !ipc_describe(name, &refs[ref_count], fds, &fd_count)) {
+                        result = 0x1000000f;
+                        break;
+                    }
+                    // MOVE_RECEIVE (16): the receive right goes to the receiver, and
+                    // this process's name for the port sends there from now on.
+                    if (copy[offset + 10] == 16 && refs[ref_count].kind == 0 && refs[ref_count].pid == (uint32_t)getpid() &&
+                        moved_count < WIRE_REFS_MAX) {
+                        refs[ref_count].kind = 4;
+                        moved[moved_count++] = name;
+                    }
+                    index = ++ref_count;
+                }
+                *(uint32_t *)(copy + offset) = index;
+                offset += 12;
+            } else if ((type == 1 || type == 3) && offset + 16 <= size) {
+                // Out-of-line memory: sent as its bytes.
+                uint64_t address = *(uint64_t *)(copy + offset);
+                uint32_t length = *(uint32_t *)(copy + offset + 12);
+                uint32_t index = 0;
+                if (address && length) {
+                    if (ref_count == WIRE_REFS_MAX || length > WIRE_MEMORY_MAX) {
+                        result = 0x1000000f;
+                        break;
+                    }
+                    memset(&refs[ref_count], 0, sizeof(refs[0]));
+                    refs[ref_count].kind = 2;
+                    refs[ref_count].size = length;
+                    blobs[ref_count] = (const void *)(uintptr_t)address;
+                    index = ++ref_count;
+                }
+                *(uint64_t *)(copy + offset) = index;
+                offset += 16;
+            } else {
+                // Arrays of ports aren't sent to other processes.
                 result = 0x1000000f;
                 break;
             }
-            uint32_t name = *(uint32_t *)(copy + offset);
-            uint32_t index = 0;
-            if (name) {
-                if (ref_count == WIRE_REFS_MAX || !ipc_describe(name, &refs[ref_count], fds, &fd_count)) {
-                    result = 0x1000000f;
-                    break;
-                }
-                index = ++ref_count;
-            }
-            *(uint32_t *)(copy + offset) = index;
-            offset += 12;
         }
+    }
+    // Messages that waited on a port whose receive right moves follow it.
+    struct { uint8_t *bytes; uint32_t size; uint32_t serial; } drained[PORT_QUEUE_MAX];
+    int drained_count = 0;
+    for (int i = 0; i < moved_count && result == 0; i++) {
+        // The name becomes a stub of the port in the receiver, which keeps its serial.
+        pthread_mutex_lock(&ports_lock);
+        struct port *port = find_port(moved[i]);
+        if (port) {
+            for (uint32_t k = 0; k < port->count && drained_count < PORT_QUEUE_MAX; k++) {
+                struct port_message *queued = &port->queue[(port->head + k) % PORT_QUEUE_MAX];
+                drained[drained_count].bytes = queued->bytes;
+                drained[drained_count].size = queued->size;
+                drained[drained_count++].serial = port->serial;
+            }
+            port->count = 0;
+            port->remote_pid = pid;
+            port->remote_serial = port->serial;
+            pthread_cond_broadcast(&ports_changed);
+        }
+        pthread_mutex_unlock(&ports_lock);
     }
     if (result == 0) {
         struct wire_head head = { WIRE_MAGIC, serial, (uint32_t)getpid(), size, ref_count, reply_ref };
-        struct iovec vector[3] = { { &head, sizeof(head) }, { refs, ref_count * sizeof(struct wire_ref) }, { copy, size } };
+        struct iovec vector[3 + WIRE_REFS_MAX] = { { &head, sizeof(head) }, { refs, ref_count * sizeof(struct wire_ref) }, { copy, size } };
+        int vectors = 3;
+        for (uint32_t i = 0; i < ref_count; i++)
+            if (refs[i].kind == 2)
+                vector[vectors++] = (struct iovec){ (void *)blobs[i], (size_t)refs[i].size };
         struct sockaddr_un address;
         socklen_t length = ipc_address(&address, pid);
         char control[CMSG_SPACE(sizeof(int) * WIRE_FDS_MAX)];
-        struct msghdr datagram = { .msg_name = &address, .msg_namelen = length, .msg_iov = vector, .msg_iovlen = 3 };
+        struct msghdr datagram = { .msg_name = &address, .msg_namelen = length, .msg_iov = vector, .msg_iovlen = (size_t)vectors };
         if (fd_count > 0) {
             memset(control, 0, sizeof(control));
             datagram.msg_control = control;
@@ -2133,6 +2278,11 @@ static int ipc_send(uint32_t pid, uint32_t serial, const void *message, uint32_t
         }
         if (sendmsg(ipc_socket, &datagram, MSG_NOSIGNAL) < 0)
             result = errno == EMSGSIZE ? 0x10000008 : 0x10000003;
+    }
+    for (int i = 0; i < drained_count; i++) {
+        if (result == 0)
+            ipc_send(pid, drained[i].serial, drained[i].bytes, drained[i].size);
+        free(drained[i].bytes);
     }
     free(copy);
     return result;
@@ -2161,6 +2311,26 @@ static mach_port_t ipc_stub(uint32_t pid, uint32_t serial) {
     return found;
 }
 
+// Sends a datagram on to another process unchanged.
+static void ipc_forward(uint32_t pid, uint8_t *packet, size_t length, int *fds, int fd_count) {
+    struct sockaddr_un address;
+    socklen_t address_length = ipc_address(&address, pid);
+    struct iovec vector = { packet, length };
+    char control[CMSG_SPACE(sizeof(int) * WIRE_FDS_MAX)];
+    struct msghdr datagram = { .msg_name = &address, .msg_namelen = address_length, .msg_iov = &vector, .msg_iovlen = 1 };
+    if (fd_count > 0) {
+        memset(control, 0, sizeof(control));
+        datagram.msg_control = control;
+        datagram.msg_controllen = CMSG_SPACE(sizeof(int) * (size_t)fd_count);
+        struct cmsghdr *c = CMSG_FIRSTHDR(&datagram);
+        c->cmsg_level = SOL_SOCKET;
+        c->cmsg_type = SCM_RIGHTS;
+        c->cmsg_len = CMSG_LEN(sizeof(int) * (size_t)fd_count);
+        memcpy(CMSG_DATA(c), fds, sizeof(int) * (size_t)fd_count);
+    }
+    sendmsg(ipc_socket, &datagram, MSG_NOSIGNAL);
+}
+
 // Queues a datagram's message on the port it is for.
 static void ipc_deliver(uint8_t *packet, size_t length, int *fds, int fd_count) {
     bool used[WIRE_FDS_MAX] = { false };
@@ -2170,8 +2340,27 @@ static void ipc_deliver(uint8_t *packet, size_t length, int *fds, int fd_count) 
     if (head.magic != WIRE_MAGIC || head.ref_count > WIRE_REFS_MAX || head.size < 24) goto done;
     size_t refs_size = head.ref_count * sizeof(struct wire_ref);
     if (length < sizeof(head) + refs_size + head.size) goto done;
+    // A port whose receive right has moved on: the message follows it.
+    uint32_t moved_to = 0;
+    pthread_mutex_lock(&ports_lock);
+    for (uint32_t i = 0; i < ports_made; i++)
+        if (ports[i].live && ports[i].remote_pid && ports[i].serial == head.dest_serial)
+            moved_to = ports[i].remote_pid;
+    pthread_mutex_unlock(&ports_lock);
+    if (moved_to) {
+        ipc_forward(moved_to, packet, length, fds, fd_count);
+        goto done;
+    }
     struct wire_ref refs[WIRE_REFS_MAX];
     memcpy(refs, packet + sizeof(head), refs_size);
+    // Out-of-line memory follows the message, in the order of its refs.
+    uint64_t blob_total = 0;
+    for (uint32_t i = 0; i < head.ref_count; i++)
+        if (refs[i].kind == 2)
+            blob_total += refs[i].size;
+    if (length < sizeof(head) + refs_size + head.size + blob_total) goto done;
+    const uint8_t *blob_next = packet + sizeof(head) + refs_size + head.size;
+    uint64_t addresses[WIRE_REFS_MAX] = { 0 };
     uint8_t *bytes = malloc(head.size);
     if (!bytes) goto done;
     memcpy(bytes, packet + sizeof(head) + refs_size, head.size);
@@ -2180,6 +2369,32 @@ static void ipc_deliver(uint8_t *packet, size_t length, int *fds, int fd_count) 
         names[i] = 0;
         if (refs[i].kind == 0) {
             names[i] = ipc_stub(refs[i].pid, refs[i].serial);
+        } else if (refs[i].kind == 4) {
+            // A receive right moved here: a port that keeps its serial.
+            mach_port_t entry;
+            if (make_port(0, false, &entry) == KERN_SUCCESS) {
+                pthread_mutex_lock(&ports_lock);
+                find_port(entry)->serial = refs[i].serial;
+                pthread_mutex_unlock(&ports_lock);
+                names[i] = entry;
+            }
+        } else if (refs[i].kind == 2) {
+            size_t whole = ((size_t)refs[i].size + 4095) & ~(size_t)4095;
+            void *memory = mmap(NULL, whole, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+            if (memory != MAP_FAILED) {
+                memcpy(memory, blob_next, (size_t)refs[i].size);
+                addresses[i] = (uint64_t)(uintptr_t)memory;
+            }
+            blob_next += refs[i].size;
+        } else if (refs[i].kind == 3 && refs[i].fd_index < (uint32_t)fd_count && !used[refs[i].fd_index]) {
+            mach_port_t entry;
+            if (make_port(0, false, &entry) == KERN_SUCCESS) {
+                pthread_mutex_lock(&ports_lock);
+                find_port(entry)->file_fd = fds[refs[i].fd_index];
+                pthread_mutex_unlock(&ports_lock);
+                used[refs[i].fd_index] = true;
+                names[i] = entry;
+            }
         } else if (refs[i].fd_index < (uint32_t)fd_count && !used[refs[i].fd_index]) {
             mach_port_t entry;
             if (make_port(0, false, &entry) == KERN_SUCCESS) {
@@ -2187,6 +2402,7 @@ static void ipc_deliver(uint8_t *packet, size_t length, int *fds, int fd_count) 
                 struct port *p = find_port(entry);
                 p->memory_fd = fds[refs[i].fd_index];
                 p->memory_size = refs[i].size;
+                p->memory_protection = (int)refs[i].serial;
                 pthread_mutex_unlock(&ports_lock);
                 used[refs[i].fd_index] = true;
                 names[i] = entry;
@@ -2197,15 +2413,24 @@ static void ipc_deliver(uint8_t *packet, size_t length, int *fds, int fd_count) 
     header[3] = head.reply_ref && head.reply_ref <= head.ref_count ? names[head.reply_ref - 1] : 0;
     if (header[0] & 0x80000000u) {
         uint32_t count = head.size >= 28 ? *(uint32_t *)(bytes + 24) : 0, offset = 28;
-        for (uint32_t i = 0; i < count && offset + 12 <= head.size; i++, offset += 12) {
-            uint32_t index = *(uint32_t *)(bytes + offset);
-            *(uint32_t *)(bytes + offset) = index && index <= head.ref_count ? names[index - 1] : 0;
+        for (uint32_t i = 0; i < count && offset + 12 <= head.size; i++) {
+            if (bytes[offset + 11] == 0) {
+                uint32_t index = *(uint32_t *)(bytes + offset);
+                *(uint32_t *)(bytes + offset) = index && index <= head.ref_count ? names[index - 1] : 0;
+                offset += 12;
+            } else {
+                if (offset + 16 > head.size)
+                    break;
+                uint64_t index = *(uint64_t *)(bytes + offset);
+                *(uint64_t *)(bytes + offset) = index && index <= head.ref_count ? addresses[index - 1] : 0;
+                offset += 16;
+            }
         }
     }
     pthread_mutex_lock(&ports_lock);
     struct port *port = NULL;
     for (uint32_t i = 0; i < ports_made; i++)
-        if (ports[i].live && ports[i].remote_pid == 0 && ports[i].serial == head.dest_serial && ports[i].memory_fd < 0 && !ports[i].set)
+        if (ports[i].live && ports[i].serial == head.dest_serial && ports[i].memory_fd < 0 && ports[i].file_fd < 0 && !ports[i].set)
             port = &ports[i];
     mach_port_t name = 0, member_of = 0;
     if (port && port->count < PORT_QUEUE_MAX) {
@@ -2224,6 +2449,26 @@ done:
     for (int i = 0; i < fd_count; i++)
         if (!used[i])
             close(fds[i]);
+}
+
+// A fileport: a port that stands for a descriptor, a duplicate of which it
+// has. Sent to another process, it arrives as a port standing for a
+// duplicate of the descriptor there.
+int perry_mach_port_set_fd(uint32_t name, int fd) {
+    pthread_mutex_lock(&ports_lock);
+    struct port *port = find_port(name);
+    if (port)
+        port->file_fd = fd;
+    pthread_mutex_unlock(&ports_lock);
+    return port ? 0 : -1;
+}
+
+int perry_mach_port_fd(uint32_t name) {
+    pthread_mutex_lock(&ports_lock);
+    struct port *port = find_port(name);
+    int fd = port ? port->file_fd : -1;
+    pthread_mutex_unlock(&ports_lock);
+    return fd;
 }
 
 // MARK: Services among processes
@@ -2413,6 +2658,7 @@ receive:
             free(next->bytes);
             source->head = (source->head + 1) % PORT_QUEUE_MAX;
             source->count--;
+            ports_taken++;
             source->sequence++;
             pthread_cond_broadcast(&ports_changed);
         }
@@ -2444,10 +2690,58 @@ receive:
     free(next->bytes);
     source->head = (source->head + 1) % PORT_QUEUE_MAX;
     source->count--;
+    ports_taken++;
     source->sequence++;
     pthread_cond_broadcast(&ports_changed);
     pthread_mutex_unlock(&ports_lock);
     return 0;
+}
+
+// What a dispatch source of Mach port messages needs: to wait for a message
+// on a port (or a set), and to wait for one to be taken.
+// perry_mach_port_wait: how many messages wait, once there are some; 0 at
+// the timeout; -1 if the name names no port or it has gone.
+int perry_mach_port_wait(uint32_t name, uint32_t timeout) {
+    struct timespec deadline = deadline_after(timeout);
+    pthread_mutex_lock(&ports_lock);
+    int pending = 0;
+    for (;;) {
+        struct port *port = find_port(name);
+        if (!port) {
+            pending = -1;
+            break;
+        }
+        pending = port->set ? 0 : (int)port->count;
+        for (uint32_t i = 0; port->set && i < ports_made; i++)
+            if (ports[i].live && ports[i].member_of == name)
+                pending += (int)ports[i].count;
+        if (pending > 0 || pthread_cond_timedwait(&ports_changed, &ports_lock, &deadline) == ETIMEDOUT)
+            break;
+    }
+    pthread_mutex_unlock(&ports_lock);
+    return pending;
+}
+
+uint64_t perry_mach_takes(void) {
+    pthread_mutex_lock(&ports_lock);
+    uint64_t taken = ports_taken;
+    pthread_mutex_unlock(&ports_lock);
+    return taken;
+}
+
+// Waits until a message has been taken from any port since `seen` takes: 1,
+// or 0 at the timeout.
+int perry_mach_wait_taken(uint64_t seen, uint32_t timeout) {
+    struct timespec deadline = deadline_after(timeout);
+    pthread_mutex_lock(&ports_lock);
+    int taken = 1;
+    while (ports_taken == seen)
+        if (pthread_cond_timedwait(&ports_changed, &ports_lock, &deadline) == ETIMEDOUT) {
+            taken = 0;
+            break;
+        }
+    pthread_mutex_unlock(&ports_lock);
+    return taken;
 }
 
 // What kqueue's EVFILT_MACHPORT needs of ports. How many messages wait on a
