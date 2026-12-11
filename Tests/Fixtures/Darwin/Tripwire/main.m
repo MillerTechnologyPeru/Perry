@@ -1,5 +1,6 @@
 // Exceptions Foundation raises, caught with @try and @catch: +raise:format:,
-// an index past an array's end and a decimal number divided by zero. Also
+// an index past an array's end, removing an observer that was never added
+// and a decimal number divided by zero. Also
 // one raised in a method of the app's own, which a @finally block on the
 // way out sees, a rethrow from a @catch block, a clause for another class
 // that lets one by, a subclass of the app's caught by its own class and by
@@ -144,6 +145,23 @@ static void array(void) {
     } @catch (NSException *exception) {
         say([NSString stringWithFormat:@"remove: %@, count %lu", exception.name, (unsigned long)mutable.count]);
     }
+}
+
+// Removing an observer that was never added raises NSRangeException; the
+// object can be observed afterwards as before.
+static void unobserved(void) {
+    NSMutableDictionary *values = [NSMutableDictionary dictionary];
+    NSObject *watcher = [[NSObject alloc] init];
+    @try {
+        [values removeObserver:watcher forKeyPath:@"values.interval"];
+        say(@"unobserved: not raised");
+    } @catch (NSException *exception) {
+        say([NSString stringWithFormat:@"unobserved: %@, mentions the key path %d", exception.name,
+             [exception.reason rangeOfString:@"values.interval"].location != NSNotFound]);
+    }
+    [values addObserver:watcher forKeyPath:@"interval" options:0 context:NULL];
+    [values removeObserver:watcher forKeyPath:@"interval"];
+    say(@"unobserved: added and removed afterwards");
 }
 
 static void divided(void) {
@@ -481,6 +499,7 @@ int main(void) {
     @autoreleasepool {
         raised();
         array();
+        unobserved();
         divided();
         method();
         rethrown();
