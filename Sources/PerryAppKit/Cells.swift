@@ -1507,7 +1507,18 @@ open class NSPopUpButtonCell: NSButtonCell {
     }
 
     var items: [NSMenuItem] { menu?.items ?? [] }
-    var selectedItem: NSMenuItem? { items.indices.contains(selectedIndex) ? items[selectedIndex] : nil }
+    /// A pop-up with items has one selected until a program selects none
+    /// (a nib's pop-up whose menu is set after the cell is decoded would
+    /// otherwise show none: Xcode's debugger preferences index an array by
+    /// the font type pop-up's selection).
+    private var deselected = false
+    private func selectFirstIfNone() {
+        if selectedIndex < 0, !deselected, !pullsDown, !items.isEmpty { selectedIndex = 0 }
+    }
+    var selectedItem: NSMenuItem? {
+        selectFirstIfNone()
+        return items.indices.contains(selectedIndex) ? items[selectedIndex] : nil
+    }
 
     @ObjCMethod("menu") override func cellMenu() -> NSObject? { menu }
     @ObjCMethod("setMenu:") override func setMenu(_ value: NSObject?) { menu = value?.as(NSMenu.self); changed() }
@@ -1521,7 +1532,7 @@ open class NSPopUpButtonCell: NSButtonCell {
     @ObjCMethod("setArrowPosition:") func setArrowPosition(_ value: UInt) { arrow = value; changed() }
     @ObjCMethod("setPreferredEdge:") func setPreferredEdge(_ value: UInt) { preferredEdge = value }
     @ObjCMethod("selectedItem") func cellSelectedItem() -> NSMenuItem? { selectedItem }
-    @ObjCMethod("indexOfSelectedItem") func indexOfSelectedItem() -> Int { selectedIndex }
+    @ObjCMethod("indexOfSelectedItem") func indexOfSelectedItem() -> Int { selectFirstIfNone(); return selectedIndex }
     @ObjCMethod("altersStateOfSelectedItem") func altersSelectedItemState() -> Bool { altersStateOfSelectedItem }
     @ObjCMethod("setAltersStateOfSelectedItem:")
     func setAltersStateOfSelectedItem(_ altersState: Bool) { altersStateOfSelectedItem = altersState }
@@ -1529,6 +1540,7 @@ open class NSPopUpButtonCell: NSButtonCell {
     func selectItem(at index: Int) {
         if altersStateOfSelectedItem { selectedItem?.state = 0 }
         selectedIndex = items.indices.contains(index) ? index : -1
+        deselected = selectedIndex < 0
         if altersStateOfSelectedItem { selectedItem?.state = 1 }
         changed()
     }
