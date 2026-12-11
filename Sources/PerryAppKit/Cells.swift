@@ -13,15 +13,15 @@ import PerryObjCInterop
 
 /// NSTextAlignment, as arm64 Macs number it: left 0, center 1, right 2,
 /// justified 3, natural 4. Archives use the Intel numbering, where right
-/// is 1 and center 2, and so does an x86_64 program. The change is its
-/// own inverse.
+/// is 1 and center 2, and so does an x86_64 or i386 program. The change is
+/// its own inverse.
 enum Alignment {
     static func fromArchive(_ value: Int) -> Int { value == 1 ? 2 : value == 2 ? 1 : value }
 
     /// An alignment the program passes or is given, as Perry numbers it and
     /// back.
     static func app(_ value: Int) -> Int {
-        #if arch(x86_64)
+        #if arch(x86_64) || arch(i386)
         return fromArchive(value)
         #else
         return value
@@ -1175,6 +1175,12 @@ open class NSButtonCell: NSActionCell {
         return CGSize(width: (text + (bordered ? 28 : 4)).rounded(.up), height: bordered ? 21 : Text.lineHeight(font))
     }
 
+    /// A button's size is its title's and image's, which don't wrap to the
+    /// bounds: Xcode's preferences widen their matrix's cells to the widest
+    /// of these.
+    @ObjCMethod("cellSizeForBounds:")
+    override func cellSize(forBounds rect: CGRect) -> CGSize { cellSize() }
+
     @ObjCMethod("drawWithFrame:inView:")
     override func draw(withFrame frame: CGRect, in view: NSView?) {
         guard !transparent, let context = NSGraphicsContext.currentCG else { return }
@@ -1205,6 +1211,11 @@ open class NSButtonCell: NSActionCell {
             CG.fill(CG.roundedRect(bezel, radius: radius), fill, in: context)
             CG.stroke(CG.roundedRect(bezel, radius: radius), NSColor(white: 0, alpha: 0.2), width: 0.5, in: context)
             drawContents(in: bezel.insetBy(dx: 6, dy: 0), light: (isDefault || on) && !highlighted)
+        } else if drawsOwnInterior {
+            // A subclass that draws its own title and image (Xcode's
+            // preferences cells) is asked to, as AppKit asks it.
+            typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, CGRect, UnsafeMutableRawPointer?) -> Void
+            unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(objcObject, ObjCRuntime.selector("drawInteriorWithFrame:inView:"), frame, view?.objcObject)
         } else {
             if highlighted, let context = NSGraphicsContext.currentCG {
                 CG.fill(CG.roundedRect(frame, radius: 4), NSColor(white: 0, alpha: 0.1), in: context)
@@ -1212,6 +1223,12 @@ open class NSButtonCell: NSActionCell {
             drawContents(in: frame, light: false)
         }
     }
+
+    /// Whether a subclass answers -drawInteriorWithFrame:inView: itself.
+    private lazy var drawsOwnInterior: Bool = {
+        guard let base = Classes.named("NSButtonCell") else { return false }
+        return Methods.overrides(objcObject, "drawInteriorWithFrame:inView:", of: base.pointer)
+    }()
 
     @ObjCMethod("drawInteriorWithFrame:inView:")
     override func drawInterior(withFrame frame: CGRect, in view: NSView?) {

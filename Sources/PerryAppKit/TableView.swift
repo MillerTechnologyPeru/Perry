@@ -1230,7 +1230,10 @@ open class NSOutlineView: NSTableView {
             for entry in items where expandable(entry.item) { expandItem(entry.item, expandChildren: expandChildren) }
             return
         }
-        guard expandable(item) else { return }
+        // Only an item that has a row: the data source isn't asked about
+        // one the outline doesn't show (Xcode's build results expand the
+        // build log itself, which isn't one of the outline's items).
+        guard row(forItem: item) >= 0, expandable(item) else { return }
         if !expanded.contains(item.objcObject) {
             if Send.responds(delegateObject, "outlineView:shouldExpandItem:"), !Send.bool(delegateObject, "outlineView:shouldExpandItem:", objcObject, item.objcObject) {
                 return

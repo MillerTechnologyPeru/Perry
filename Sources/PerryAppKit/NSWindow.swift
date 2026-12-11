@@ -504,7 +504,9 @@ open class NSWindow: NSResponder {
     @ObjCMethod("setLevel:") func setLevel(_ level: Int) { self.level = level }
     @ObjCMethod("isOpaque") func isOpaque() -> Bool { opaque }
     @ObjCMethod("setOpaque:") func setOpaque(_ opaque: Bool) { self.opaque = opaque }
-    @ObjCMethod("backgroundColor") func windowBackgroundColor() -> NSObject? { backgroundColor }
+    /// The color set, or the one a window has until then: never nil, and a
+    /// view that fills itself with it (Xcode's coloured boxes) sets it.
+    @ObjCMethod("backgroundColor") func windowBackgroundColor() -> NSObject? { backgroundColor ?? NSColor.windowBackgroundColor() }
     @ObjCMethod("setBackgroundColor:") func setBackgroundColor(_ color: NSObject?) { backgroundColor = color }
     @ObjCMethod("alphaValue") func windowAlphaValue() -> CGFloat { alphaValue }
     /// A window at alpha 0 is ordered in but not seen, as AppKit's is:
@@ -696,7 +698,25 @@ open class NSWindow: NSResponder {
     func allowsToolTipsWhenApplicationIsInactive() -> Bool { toolTipsWhenInactive }
     @ObjCMethod("setAllowsToolTipsWhenApplicationIsInactive:")
     func setAllowsToolTipsWhenApplicationIsInactive(_ value: Bool) { toolTipsWhenInactive = value }
-    @ObjCMethod("inLiveResize") func inLiveResize() -> Bool { false }
+    private var liveResizing = false
+    @ObjCMethod("inLiveResize") func inLiveResize() -> Bool { liveResizing }
+
+    /// Private: a program that sizes a window in steps itself (Xcode's
+    /// preferences, as it changes pane) says so around them, and the
+    /// window's views hear it as they do when a user drags its edge.
+    @ObjCMethod("_startLiveResize")
+    func startLiveResize() {
+        guard !liveResizing else { return }
+        liveResizing = true
+        contentView?.startLiveResizeAsTopLevel()
+    }
+
+    @ObjCMethod("_endLiveResize")
+    func endLiveResize() {
+        guard liveResizing else { return }
+        liveResizing = false
+        contentView?.endLiveResizeAsTopLevel()
+    }
     @ObjCMethod("setAnimationBehavior:") func setAnimationBehavior(_ behavior: Int) {}
     @ObjCMethod("setSharingType:") func setSharingType(_ type: UInt) {}
     @ObjCMethod("setColorSpace:") func setColorSpace(_ space: NSObject?) {}
