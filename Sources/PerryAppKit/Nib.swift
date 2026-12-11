@@ -762,7 +762,7 @@ enum Nibs {
             Outlets.set(source, label, destination)
         case "NSNibControlConnector":
             guard let label, let source = object("NSSource") else { return }
-            Send.void(source.objcObject, "setAction:", UnsafeMutableRawPointer(mutating: ObjCRuntime.selector(label)))
+            Send.void(source.objcObject, "setAction:", UnsafeMutableRawPointer(mutating: ObjCRuntime.selector(NSNibControlConnector.action(named: label))))
             Send.void(source.objcObject, "setTarget:", object("NSDestination")?.objcObject)
         case "NSNibAuxiliaryActionConnector":
             // A second action: "doubleAction" for a table's double click.
