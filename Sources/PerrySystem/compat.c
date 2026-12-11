@@ -2636,36 +2636,18 @@ const char *darwin_bootstrap_strerror(int error) {
 
 // MARK: - Fileports
 
-// A descriptor as a port, to send in a message: here a port of this
-// process's, standing for a duplicate of the descriptor, which a descriptor
-// made from it duplicates again. Ports aren't sent to other processes here,
-// so neither are descriptors.
-enum { FILEPORTS_MAX = 256 };
-static struct { unsigned port; int fd; } fileports[FILEPORTS_MAX];
-static pthread_mutex_t fileports_lock = PTHREAD_MUTEX_INITIALIZER;
-
+// A descriptor as a port, to send in a message: a port standing for a
+// duplicate of the descriptor, which a descriptor made from it duplicates
+// again. Sent to another process, it stands for a duplicate there.
 int darwin_fileport_makeport(int fd, unsigned *port) DARWIN_SYMBOL(fileport_makeport);
 int darwin_fileport_makeport(int fd, unsigned *port) {
     int copy = fcntl(fd, F_DUPFD_CLOEXEC, 0);
     if (copy < 0)
         return -1;
     unsigned made = 0;
-    if (darwin_mach_port_allocate_for_bootstrap(0, 1, &made) != 0) {
+    if (darwin_mach_port_allocate_for_bootstrap(0, 1, &made) != 0 || perry_mach_port_set_fd(made, copy) != 0) {
         close(copy);
         errno = ENOMEM;
-        return -1;
-    }
-    pthread_mutex_lock(&fileports_lock);
-    int slot = -1;
-    for (int i = 0; i < FILEPORTS_MAX && slot < 0; i++)
-        if (!fileports[i].port)
-            slot = i;
-    if (slot >= 0)
-        fileports[slot].port = made, fileports[slot].fd = copy;
-    pthread_mutex_unlock(&fileports_lock);
-    if (slot < 0) {
-        close(copy);
-        errno = EMFILE;
         return -1;
     }
     *port = made;
@@ -2674,12 +2656,7 @@ int darwin_fileport_makeport(int fd, unsigned *port) {
 
 int darwin_fileport_makefd(unsigned port) DARWIN_SYMBOL(fileport_makefd);
 int darwin_fileport_makefd(unsigned port) {
-    int fd = -1;
-    pthread_mutex_lock(&fileports_lock);
-    for (int i = 0; i < FILEPORTS_MAX; i++)
-        if (port && fileports[i].port == port)
-            fd = fileports[i].fd;
-    pthread_mutex_unlock(&fileports_lock);
+    int fd = perry_mach_port_fd(port);
     if (fd < 0) {
         errno = EINVAL;
         return -1;
