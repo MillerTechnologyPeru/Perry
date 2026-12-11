@@ -280,7 +280,11 @@ public func CurResFile() -> Int16 {
 /// void UseResFile(ResFileRefNum).
 @c(_UseResFile)
 public func UseResFile(_ reference: Int16) {
-    resources({ (state: inout ResourceState) throws(MacError) in try state.chain.use(reference) }, failing: ())
+    resources({ (state: inout ResourceState) throws(MacError) in
+        // A file out of the chain isn't one to search from.
+        guard !state.chain.orphans.contains(where: { $0.reference == reference }) else { throw .resourceFileNotFound }
+        try state.chain.use(reference)
+    }, failing: ())
 }
 
 /// OSErr ResError(void).
@@ -635,13 +639,20 @@ public func DetachResourceFile(_ reference: Int16) -> Int16 {
 /// OSErr InsertResourceFile(ResFileRefNum, RsrcChainLocation): puts a file
 /// out of the chain into it: above every file (4), above the application's
 /// (2), which is the first opened, or below it (1) or the system's (0),
-/// which is the chain's end.
+/// which is the chain's end. One put above every file becomes the current
+/// file; one already in the chain stays where it is.
 @c(_InsertResourceFile)
 public func InsertResourceFile(_ reference: Int16, _ location: Int16) -> Int16 {
     resources({ (state: inout ResourceState) throws(MacError) in
         let count = state.chain.files.count
+        guard !state.chain.files.contains(where: { $0.reference == reference }) else {
+            guard (0 ... 4).contains(location), location != 3 else { throw .parameter }
+            return
+        }
         switch location {
-        case 4: try state.chain.insert(reference, at: 0)
+        case 4:
+            try state.chain.insert(reference, at: 0)
+            try state.chain.use(reference)
         case 2: try state.chain.insert(reference, at: max(count - 1, 0))
         case 0, 1: try state.chain.insert(reference, at: count)
         default: throw .parameter
@@ -705,7 +716,6 @@ public func FSpOpenOrphanResFile(_ spec: UnsafePointer<FSSpec>?, _ permission: I
 /// number they are open by.
 private func alreadyOpen(_ path: String?, _ inChain: UnsafeMutablePointer<UInt8>?, _ reference: UnsafeMutablePointer<Int16>?) -> UInt8 {
     inChain?.pointee = 0
-    reference?.pointee = -1
     guard let path = path.flatMap({ fileSystem.lookUp($0) }) else { return 0 }
     return resourceState.withLock { state in
         if let open = state.chain.files.first(where: { $0.file.fork?.path == path }) {
@@ -799,12 +809,14 @@ public func OpenRFPerm(_ fileName: UnsafePointer<UInt8>?, _ volume: Int16, _ per
 }
 
 /// ResFileAttributes GetResFileAttrs(ResFileRefNum): the file's map's
-/// flags: read-only, to be compacted, changed.
+/// flags: read-only, to be compacted, changed. A map that has changed is
+/// one to compact, as a Mac says of a file a resource was added to.
 @c(_GetResFileAttrs)
 public func GetResFileAttrs(_ reference: Int16) -> Int16 {
     resources({ (state: inout ResourceState) throws(MacError) -> Int16 in
         guard let file = state.chain.file(reference) else { throw .resourceFileNotFound }
-        return Int16(bitPattern: file.attributes.rawValue)
+        let compact: UInt16 = file.isChanged ? 0x40 : 0
+        return Int16(bitPattern: file.attributes.rawValue | compact)
     }, failing: 0)
 }
 
@@ -818,11 +830,9 @@ public func SetResFileAttrs(_ reference: Int16, _ attributes: Int16) {
 }
 
 /// void SetResPurge(Boolean): whether purged resources are written first;
-/// nothing is purged here.
+/// nothing is purged here. ResError is left as it was.
 @c(_SetResPurge)
-public func SetResPurge(_ install: UInt8) {
-    resourceState.withLock { $0.error = 0 }
-}
+public func SetResPurge(_ install: UInt8) {}
 
 // MARK: - Parts of resources
 
@@ -834,14 +844,16 @@ public func ReadPartialResource(_ handle: UnsafeMutableRawPointer?, _ offset: In
     resources({ (state: inout ResourceState) throws(MacError) in
         let given = try record(handle, in: state)
         let bytes = try file(of: given, in: state).bytes(type: given.key.type, id: given.key.id)
-        guard let buffer, offset >= 0, count >= 0, Int(offset) + Int(count) <= bytes.count else { throw MacError(-190) }
-        bytes.withUnsafeBytes { buffer.copyMemory(from: $0.baseAddress! + Int(offset), byteCount: Int(count)) }
+        guard let buffer, offset >= 0, count >= 0 else { throw .parameter }
+        // Past the resource's end there is nothing to read, which is no error.
+        let have = max(0, min(Int(count), bytes.count - Int(offset)))
+        if have > 0 { bytes.withUnsafeBytes { buffer.copyMemory(from: $0.baseAddress! + Int(offset), byteCount: have) } }
     }, failing: ())
 }
 
 /// void WritePartialResource(Handle, SInt32 offset, const void *buffer,
 /// SInt32 count): bytes into a resource in its file, which grows to have
-/// them, with writingPastEnd for the answer then.
+/// them.
 @c(_WritePartialResource)
 public func WritePartialResource(_ handle: UnsafeMutableRawPointer?, _ offset: Int32, _ buffer: UnsafeRawPointer?, _ count: Int32) {
     resources({ (state: inout ResourceState) throws(MacError) in
@@ -850,11 +862,9 @@ public func WritePartialResource(_ handle: UnsafeMutableRawPointer?, _ offset: I
         var bytes = try file.bytes(type: given.key.type, id: given.key.id)
         guard let buffer, offset >= 0, count >= 0 else { throw .parameter }
         let end = Int(offset) + Int(count)
-        let grew = end > bytes.count
-        if grew { bytes.append(contentsOf: [UInt8](repeating: 0, count: end - bytes.count)) }
+        if end > bytes.count { bytes.append(contentsOf: [UInt8](repeating: 0, count: end - bytes.count)) }
         bytes.replaceSubrange(Int(offset) ..< end, with: UnsafeRawBufferPointer(start: buffer, count: Int(count)))
         try file.setBytes(bytes, type: given.key.type, id: given.key.id)
-        if grew { throw MacError(1) }
     }, failing: ())
 }
 
