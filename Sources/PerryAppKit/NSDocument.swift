@@ -10,7 +10,8 @@ import PerryObjCInterop
 // forms), show in the windows controllers its makeWindowControllers makes
 // (by default one loading windowNibName with the document as owner), and
 // are untitled until saved. Save and Open use the desktop chooser. Paths
-// to open at launch come from PERRY_APPKIT_OPEN, joined by ":".
+// to open at launch come from PERRY_APPKIT_OPEN, joined by ":"; an app
+// with no document types is given them through its delegate.
 
 @ObjCWrapper("NSData")
 class DocumentData: NSObject {
@@ -977,14 +978,35 @@ open class NSDocumentController: NSObject {
     /// an untitled document.
     static func openAtLaunch(delegate: UnsafeMutableRawPointer?) {
         Trace.log("documents: \(Documents.declared.count) types \(Documents.declared.map(\.name))")
-        guard !Documents.declared.isEmpty else { return }
-        let controller = shared()
-        if let list = getenv("PERRY_APPKIT_OPEN").map({ String(cString: $0) }), !list.isEmpty {
-            for path in list.split(separator: ":") {
-                if let url = DocumentURL.make(path: String(path)) { controller.open(NSObject(url.objcObject)) }
-            }
-        }
+        open(paths: launchPaths, delegate: delegate)
         openUntitled(delegate: delegate)
+    }
+
+    /// The files PERRY_APPKIT_OPEN names, as whole paths.
+    static var launchPaths: [String] {
+        guard let list = getenv("PERRY_APPKIT_OPEN").map({ String(cString: $0) }), !list.isEmpty else { return [] }
+        let here = getcwd(nil, 0).map { pointer in defer { free(pointer) }; return String(cString: pointer) } ?? ""
+        return list.split(separator: ":").map { $0.hasPrefix("/") ? String($0) : here + "/" + $0 }
+    }
+
+    /// Opens files the app is given, at launch or once running: as
+    /// documents where it has document types; else by its delegate's
+    /// -application:openFiles: or, a file at a time, -application:openFile:.
+    static func open(paths: [String], delegate: UnsafeMutableRawPointer?) {
+        guard !paths.isEmpty else { return }
+        guard Documents.declared.isEmpty else {
+            let controller = shared()
+            for path in paths {
+                if let url = DocumentURL.make(path: path) { controller.open(NSObject(url.objcObject)) }
+            }
+            return
+        }
+        let app = App.shared?.objcObject
+        if Send.responds(delegate, "application:openFiles:") {
+            Send.void(delegate, "application:openFiles:", app, NSMutableArray.of(paths.map(NSObject.string)).objcObject)
+        } else if Send.responds(delegate, "application:openFile:") {
+            for path in paths { Send.void(delegate, "application:openFile:", app, NSObject.string(path).objcObject) }
+        }
     }
 
     /// An untitled document for an app with document types and none open,
