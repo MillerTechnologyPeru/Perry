@@ -264,6 +264,9 @@ final class ParagraphStyleState: ObjectState {
     var secondaryLineBreakMode = 0
     var fullyJustified = false
     var spansAllLines = false
+    /// NSCompositionLanguage, which SwiftUI sets; Perry lays out every
+    /// language's text the same.
+    var compositionLanguage = 0
     /// Tab stops: the NSTextTabs set, and their locations; 0 for the
     /// default interval between the ones after them.
     var tabStops: NSObject?
@@ -277,6 +280,7 @@ final class ParagraphStyleState: ObjectState {
         (paragraphSpacingBefore, lineBreakStrategy, hyphenationFactor) = (other.paragraphSpacingBefore, other.lineBreakStrategy, other.hyphenationFactor)
         (baseWritingDirection, allowsDefaultTighteningForTruncation) = (other.baseWritingDirection, other.allowsDefaultTighteningForTruncation)
         (secondaryLineBreakMode, fullyJustified, spansAllLines) = (other.secondaryLineBreakMode, other.fullyJustified, other.spansAllLines)
+        compositionLanguage = other.compositionLanguage
         (tabStops, tabLocations, defaultTabInterval) = (other.tabStops, other.tabLocations, other.defaultTabInterval)
     }
 }
@@ -341,6 +345,7 @@ open class NSParagraphStyle: NSObject {
     func horizontalAlignment() -> Int { [0: 2, 1: 4, 2: 3, 4: 0][state.alignment] ?? 0 }
     @ObjCMethod("fullyJustified") func fullyJustified() -> Bool { state.fullyJustified }
     @ObjCMethod("spansAllLines") func spansAllLines() -> Bool { state.spansAllLines }
+    @ObjCMethod("compositionLanguage") func compositionLanguage() -> Int { state.compositionLanguage }
 }
 
 @ObjCClass("NSMutableParagraphStyle")
@@ -369,6 +374,7 @@ open class NSMutableParagraphStyle: NSParagraphStyle {
     func setHorizontalAlignment(_ alignment: Int) { state.alignment = [2: 0, 3: 2, 4: 1][alignment] ?? 4 }
     @ObjCMethod("setFullyJustified:") func setFullyJustified(_ justified: Bool) { state.fullyJustified = justified }
     @ObjCMethod("setSpansAllLines:") func setSpansAllLines(_ spans: Bool) { state.spansAllLines = spans }
+    @ObjCMethod("setCompositionLanguage:") func setCompositionLanguage(_ language: Int) { state.compositionLanguage = language }
     @ObjCMethod("defaultTabInterval") func defaultTabInterval() -> CGFloat { state.defaultTabInterval }
     @ObjCMethod("setDefaultTabInterval:") func setDefaultTabInterval(_ interval: CGFloat) { state.defaultTabInterval = interval }
     @ObjCMethod("tabStops") func tabStops() -> NSObject? { state.tabStops }
