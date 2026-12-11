@@ -609,10 +609,14 @@ int perry_vfcntl(int fd, int command, va_list arguments) {
 
 // MARK: - stat
 
-// On i386 and ppc, programs built for 64-bit inodes (the default from 10.6,
-// an option on 10.5) call the functions by a suffixed name; the plain names have the layouts programs for earlier
-// systems were built with, at the end of this file.
-#if defined(__i386__) || defined(__powerpc__)
+// On i386, x86_64 and ppc, programs built for 64-bit inodes (the default
+// from 10.6, an option on 10.5) call the functions by a suffixed name; the
+// plain names have the layouts programs for earlier systems were built with,
+// at the end of this file. arm64 has only 64-bit inodes, by the plain names.
+#if defined(__i386__) || defined(__x86_64__) || defined(__powerpc__)
+#define LEGACY_INODES 1
+#endif
+#if LEGACY_INODES
 #define INODE64_SYMBOL(name) __asm__("_" #name "$INODE64") __attribute__((visibility("default"), used))
 #else
 #define INODE64_SYMBOL(name) DARWIN_SYMBOL(name)
@@ -1461,7 +1465,7 @@ struct darwin_dirent {
 
 _Static_assert(offsetof(struct darwin_dirent, d_name) == 21, "d_name is at 21 on Darwin");
 
-#if defined(__i386__) || defined(__powerpc__)
+#if LEGACY_INODES
 // struct dirent before 64-bit inodes.
 struct darwin_dirent32 {
     uint32_t d_ino;
@@ -1477,7 +1481,7 @@ _Static_assert(sizeof(struct darwin_dirent32) == 264, "struct dirent is 264 byte
 typedef struct darwin_dir {
     DIR *dir;
     struct darwin_dirent entry;
-#if defined(__i386__) || defined(__powerpc__)
+#if LEGACY_INODES
     struct darwin_dirent32 entry32;
 #endif
 } darwin_dir;
@@ -1732,9 +1736,10 @@ int darwin_statfs64(const char *path, struct darwin_statfs *out) { return darwin
 int darwin_fstatfs64(int fd, struct darwin_statfs *out) DARWIN_SYMBOL(fstatfs64);
 int darwin_fstatfs64(int fd, struct darwin_statfs *out) { return darwin_fstatfs(fd, out); }
 
-// MARK: - i386's and ppc's layouts from before 64-bit inodes
+// MARK: - The layouts from before 64-bit inodes
 
-#if defined(__i386__) || defined(__powerpc__)
+// i386's, x86_64's and ppc's. Their longs and timespecs are the host's.
+#if LEGACY_INODES
 struct darwin_stat32 {
     int32_t st_dev;
     uint32_t st_ino;
@@ -1754,8 +1759,13 @@ struct darwin_stat32 {
     int32_t st_lspare;
     int64_t st_qspare[2];
 };
+#if defined(__x86_64__)
+_Static_assert(sizeof(struct darwin_stat32) == 120, "x86_64's struct stat is 120 bytes before 64-bit inodes");
+_Static_assert(offsetof(struct darwin_stat32, st_size) == 72, "x86_64's st_size is at 72 before 64-bit inodes");
+#else
 _Static_assert(sizeof(struct darwin_stat32) == 96, "struct stat is 96 bytes before 64-bit inodes");
 _Static_assert(offsetof(struct darwin_stat32, st_size) == 48, "st_size is at 48 before 64-bit inodes");
+#endif
 
 static int stat_to_32(int result, const struct darwin_stat *in, struct darwin_stat32 *out) {
     if (result != 0)
@@ -1798,26 +1808,30 @@ int darwin_fstat32(int fd, struct darwin_stat32 *out) {
 struct darwin_statfs32 {
     int16_t f_otype;
     int16_t f_oflags;
-    int32_t f_bsize;
-    int32_t f_iosize;
-    int32_t f_blocks;
-    int32_t f_bfree;
-    int32_t f_bavail;
-    int32_t f_files;
-    int32_t f_ffree;
+    long f_bsize;
+    long f_iosize;
+    long f_blocks;
+    long f_bfree;
+    long f_bavail;
+    long f_files;
+    long f_ffree;
     int32_t f_fsid[2];
     uint32_t f_owner;
     int16_t f_reserved1;
     int16_t f_type;
-    int32_t f_flags;
-    int32_t f_reserved2[2];
+    long f_flags;
+    long f_reserved2[2];
     char f_fstypename[15];
     char f_mntonname[90];
     char f_mntfromname[90];
     char f_reserved3;
-    int32_t f_reserved4[4];
+    long f_reserved4[4];
 };
+#if defined(__x86_64__)
+_Static_assert(sizeof(struct darwin_statfs32) == 336, "x86_64's struct statfs is 336 bytes before 64-bit inodes");
+#else
 _Static_assert(sizeof(struct darwin_statfs32) == 272, "struct statfs is 272 bytes before 64-bit inodes");
+#endif
 
 // A count too large for a long is scaled by a larger block size, so that
 // free space still reads correctly; these programs expect a local HFS volume.
@@ -1827,20 +1841,20 @@ static int statfs_to_32(int result, const struct darwin_statfs *in, struct darwi
     memset(out, 0, sizeof(*out));
     uint64_t blocks = in->f_blocks, free_blocks = in->f_bfree, available = in->f_bavail;
     uint32_t block_size = in->f_bsize;
-    while (blocks > INT32_MAX && block_size < 0x40000000u) {
+    while (blocks > LONG_MAX && block_size < 0x40000000u) {
         blocks /= 2; free_blocks /= 2; available /= 2; block_size *= 2;
     }
-    out->f_bsize = (int32_t)block_size;
+    out->f_bsize = (long)block_size;
     out->f_iosize = in->f_iosize;
-    out->f_blocks = blocks > INT32_MAX ? INT32_MAX : (int32_t)blocks;
-    out->f_bfree = free_blocks > INT32_MAX ? INT32_MAX : (int32_t)free_blocks;
-    out->f_bavail = available > INT32_MAX ? INT32_MAX : (int32_t)available;
-    out->f_files = in->f_files > INT32_MAX ? INT32_MAX : (int32_t)in->f_files;
-    out->f_ffree = in->f_ffree > INT32_MAX ? INT32_MAX : (int32_t)in->f_ffree;
+    out->f_blocks = blocks > LONG_MAX ? LONG_MAX : (long)blocks;
+    out->f_bfree = free_blocks > LONG_MAX ? LONG_MAX : (long)free_blocks;
+    out->f_bavail = available > LONG_MAX ? LONG_MAX : (long)available;
+    out->f_files = in->f_files > LONG_MAX ? LONG_MAX : (long)in->f_files;
+    out->f_ffree = in->f_ffree > LONG_MAX ? LONG_MAX : (long)in->f_ffree;
     out->f_fsid[0] = in->f_fsid[0];
     out->f_fsid[1] = in->f_fsid[1];
     out->f_type = 17;
-    out->f_flags = (int32_t)in->f_flags;
+    out->f_flags = (long)in->f_flags;
     strcpy(out->f_fstypename, "hfs");
     // The old structure's names are 90 bytes.
     snprintf(out->f_mntonname, sizeof(out->f_mntonname), "%s", in->f_mntonname);
