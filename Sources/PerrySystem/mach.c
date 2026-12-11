@@ -2146,6 +2146,14 @@ static bool ipc_describe(mach_port_t name, struct wire_ref *ref, int *fds, int *
         }
     }
     pthread_mutex_unlock(&ports_lock);
+    if (!found && name == TASK_PORT) {
+        // This task's own port: another process gets a port of it that
+        // nothing answers, and that tells whose it is.
+        memset(ref, 0, sizeof(*ref));
+        ref->pid = (uint32_t)getpid();
+        ref->serial = 0xffffffffu;
+        found = true;
+    }
     return found;
 }
 
@@ -2226,13 +2234,20 @@ static int ipc_send(uint32_t pid, uint32_t serial, const void *message, uint32_t
             }
         }
     }
+    // Messages that waited on a port whose receive right moves follow it.
+    struct { uint8_t *bytes; uint32_t size; uint32_t serial; } drained[PORT_QUEUE_MAX];
+    int drained_count = 0;
     for (int i = 0; i < moved_count && result == 0; i++) {
         // The name becomes a stub of the port in the receiver, which keeps its serial.
         pthread_mutex_lock(&ports_lock);
         struct port *port = find_port(moved[i]);
         if (port) {
-            for (uint32_t k = 0; k < port->count; k++)
-                free(port->queue[(port->head + k) % PORT_QUEUE_MAX].bytes);
+            for (uint32_t k = 0; k < port->count && drained_count < PORT_QUEUE_MAX; k++) {
+                struct port_message *queued = &port->queue[(port->head + k) % PORT_QUEUE_MAX];
+                drained[drained_count].bytes = queued->bytes;
+                drained[drained_count].size = queued->size;
+                drained[drained_count++].serial = port->serial;
+            }
             port->count = 0;
             port->remote_pid = pid;
             port->remote_serial = port->serial;
@@ -2263,6 +2278,11 @@ static int ipc_send(uint32_t pid, uint32_t serial, const void *message, uint32_t
         }
         if (sendmsg(ipc_socket, &datagram, MSG_NOSIGNAL) < 0)
             result = errno == EMSGSIZE ? 0x10000008 : 0x10000003;
+    }
+    for (int i = 0; i < drained_count; i++) {
+        if (result == 0)
+            ipc_send(pid, drained[i].serial, drained[i].bytes, drained[i].size);
+        free(drained[i].bytes);
     }
     free(copy);
     return result;
