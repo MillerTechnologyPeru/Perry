@@ -59,6 +59,9 @@ enum SDLSession {
         if wanted {
             if let videoDriver { SDL.setHint("SDL_VIDEO_DRIVER", videoDriver) }
             if let appID { SDL.setHint("SDL_APP_ID", appID) }
+            // An app the dock goes on showing isn't ended by its last
+            // window closing; its delegate may still ask for that.
+            if DockTile.keepsRunning { SDL.setHint("SDL_QUIT_ON_LAST_WINDOW_CLOSE", "0") }
             do {
                 try SDL.initialize(subSystems: [.video])
                 result = true

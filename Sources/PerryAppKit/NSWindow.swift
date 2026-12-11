@@ -788,10 +788,10 @@ open class NSWindow: NSResponder {
         } else if let sdlWindow {
             sdlWindow.raise()
         }
-        if let index = Windows.all.firstIndex(where: { $0 === self }) {
-            Windows.all.remove(at: index)
-            Windows.all.append(self)
-        }
+        // In front of the others; a window that was closed, which left
+        // them, is among them again.
+        Windows.all.removeAll { $0 === self }
+        Windows.all.append(self)
     }
 
     @ObjCMethod("orderFrontRegardless") func orderFrontRegardless() { orderFront(nil) }

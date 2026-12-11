@@ -330,6 +330,7 @@ open class NSApplication: NSResponder {
             activationPending = false
             activate(true)
             // The delegate has set up by now: its dock menu, if it has one.
+            DockTile.announce()
             DockTile.refreshMenu()
         }
         var ranLoop = false

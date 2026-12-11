@@ -21,10 +21,26 @@ import PerryObjCInterop
 // place in the menu, not by its object: an item chosen from the menu the
 // dock read before it asked is the one at that place in the newer menu.
 //
-// PERRY_APPKIT_DOCK_TILE=0 sends nothing.
+// The app's entry is sent once it has launched, and lasts as long as the
+// app: Cacao's dock keeps the icon of an app whose windows are all closed
+// by it, as a Mac's does, and a click on that icon asks the app to come
+// forward, which is -applicationShouldHandleReopen:hasVisibleWindows: for
+// its delegate. So on Cacao's desktop closing the last window doesn't end
+// the app; on others, where nothing would show it, it does.
+//
+// PERRY_APPKIT_DOCK_TILE=0 sends nothing. PERRY_APPKIT_KEEP_RUNNING=1 or 0
+// keeps the app running with no window, or doesn't, whatever the desktop.
 
 enum DockTile {
     static var enabled: Bool { getenv("PERRY_APPKIT_DOCK_TILE").map { String(cString: $0) != "0" } ?? true }
+
+    /// Whether the app goes on running with every window closed: where
+    /// the desktop's dock goes on showing it, which Cacao's does.
+    static let keepsRunning: Bool = {
+        if let asked = getenv("PERRY_APPKIT_KEEP_RUNNING").map({ String(cString: $0) }) { return asked != "0" }
+        guard enabled, let desktop = getenv("XDG_CURRENT_DESKTOP").map({ String(cString: $0) }) else { return false }
+        return desktop.split(separator: ":").contains { $0.lowercased() == "cacao" }
+    }()
 
     /// The app's tile.
     nonisolated(unsafe) static let tile = NSDockTile()
@@ -72,6 +88,27 @@ enum DockTile {
         started?.update(state)
     }
 
+    /// Tells the dock the app is running, once it has launched, whether or
+    /// not it has anything to show on its icon.
+    static func announce() { send() }
+
+    /// The desktop asked the app to come forward: a click on its icon in
+    /// the dock. The delegate is asked, as on a Mac; unless it says no, a
+    /// window in the dock is brought back when none is on screen.
+    static func reopen() {
+        guard let app = App.shared else { return }
+        let hasVisibleWindows = Windows.all.contains { $0.visible }
+        var handles = true
+        if Send.responds(app.delegateObject, "applicationShouldHandleReopen:hasVisibleWindows:") {
+            handles = Send.bool(app.delegateObject, "applicationShouldHandleReopen:hasVisibleWindows:", app.objcObject, bool: hasVisibleWindows)
+        }
+        Trace.log("reopen: visible windows \(hasVisibleWindows), handled here \(handles)")
+        if handles, !hasVisibleWindows, let window = Windows.all.first(where: { $0.miniaturized }) {
+            Send.void(window.objcObject, "deminiaturize:", nil)
+        }
+        Send.void(app.objcObject, "activateIgnoringOtherApps:", bool: true)
+    }
+
     /// The app's entry, made when there is first something to show.
     private static var started: DesktopLauncherEntry? {
         guard enabled, let appID = SDLSession.appID else { return nil }
@@ -82,6 +119,8 @@ enum DockTile {
                 _ = await DesktopMenuService.result(within: menuWait, scheduling: { work in Dispatch.onMain(work) }) {
                     DockTile.aboutToShow(id)
                 }
+            } onActivate: {
+                Dispatch.onMain { DockTile.reopen() }
             }
         }
         return entry
@@ -175,6 +214,14 @@ enum DockTile {
             return nil
         }
         return find(menu, under: 0, depth: 0)
+    }
+}
+
+extension Send {
+    static func bool(_ receiver: Object?, _ selector: String, _ argument: Object?, bool: Bool) -> Bool {
+        guard let receiver else { return false }
+        typealias F = @convention(c) (Object, Selector, Object?, Bool) -> Bool
+        return unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(receiver, ObjCRuntime.selector(selector), argument, bool)
     }
 }
 
