@@ -453,6 +453,17 @@ open class NSView: NSResponder {
     @ObjCMethod("scrollRectToVisible:")
     func scrollRectToVisible(_ rect: CGRect) -> Bool {
         guard let clip = superview?.as(NSClipView.self) else { return false }
+        return scroll(rect, toVisibleIn: clip)
+    }
+    /// Private: the receiver, a clip view or a scroll view for its clip
+    /// view, scrolls to show a rectangle of a view within it, given by
+    /// address. Xcode 2 sends it for a view some way below the clip view.
+    @ObjCMethod("_scrollRectToVisible:fromView:")
+    func scrollRectToVisible(_ rect: UnsafePointer<CGRect>?, from view: NSView?) -> Bool {
+        guard let rect = rect?.pointee, let view, let clip = self.as(NSClipView.self) ?? self.as(NSScrollView.self)?.contentView() else { return false }
+        return view.scroll(rect, toVisibleIn: clip)
+    }
+    private func scroll(_ rect: CGRect, toVisibleIn clip: NSClipView) -> Bool {
         let target = convert(rect, to: clip)
         var origin = clip.bounds.origin
         if target.minX < clip.bounds.minX { origin.x = target.minX } else if target.maxX > clip.bounds.maxX { origin.x = target.maxX - clip.bounds.width }
