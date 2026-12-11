@@ -1,9 +1,9 @@
 // The Collection Manager: collections of items, each a tag, an ID, some
 // attributes and bytes of any length. A collection keeps its items in the
 // order of their tags and then their IDs, which is the order their indexes
-// count in; there is one item for a tag and an ID. A collection can be
-// flattened to a stream of bytes, and read back from one or from a 'cltn'
-// resource.
+// count in; there is one item for a tag and an ID. A locked item can't be
+// replaced, though it can be removed. A collection can be flattened to a
+// stream of bytes, and read back from one or from a 'cltn' resource.
 
 #include "PerryCarbon.h"
 
@@ -150,9 +150,13 @@ static collection_item *tagged(Collection collection, uint32_t tag, int32_t whic
     return &collection->items[at];
 }
 
+/// Copies an item's bytes, as many as the size going in allows (all of
+/// them for no size, or one of 0), and gives the size the item has.
 static void give(const collection_item *item, int32_t *size, void *data) {
+    int32_t room = size && *size > 0 ? *size : item->size;
+    if (room > item->size) room = item->size;
+    if (data && room > 0) memcpy(data, item->data, (size_t)room);
     if (size) *size = item->size;
-    if (data && item->size) memcpy(data, item->data, (size_t)item->size);
 }
 
 static OSErr give_handle(const collection_item *item, Handle handle) {
@@ -350,7 +354,6 @@ OSErr carbon_RemoveCollectionItem(Collection collection, uint32_t tag, int32_t i
     int32_t index = 0;
     collection_item *item = find(collection, tag, id, &index);
     if (!item) return fail(collection, collectionItemNotFoundErr);
-    if (item->attributes & kCollectionLockMask) return fail(collection, collectionItemLockedErr);
     remove_at(collection, index);
     return noErr;
 }
@@ -360,7 +363,6 @@ OSErr carbon_RemoveIndexedCollectionItem(Collection collection, int32_t index) {
     if (!(collection = collection_from(collection))) return paramErr;
     collection_item *item = indexed(collection, index);
     if (!item) return fail(collection, collectionIndexRangeErr);
-    if (item->attributes & kCollectionLockMask) return fail(collection, collectionItemLockedErr);
     remove_at(collection, index - 1);
     return noErr;
 }
@@ -458,11 +460,14 @@ OSErr carbon_SetIndexedCollectionItemInfo(Collection collection, int32_t index, 
 
 // MARK: - Flattening
 
-// A flattened collection is a 'cltn' resource's bytes: how many items,
-// then for each its tag, its ID, its attributes, its size and its bytes,
-// with a byte after an odd count of them; every number big-endian. The
-// resource has the size in two bytes; an item too long for that has
-// 0xFFFF there and its size in four after.
+// A flattened collection, which a 'cltn' resource is too, every number
+// big-endian: a version (0x00010000), the collection's default attributes
+// and how many items; then for each item its tag, its ID, its attributes
+// and where its bytes begin among the data, and after the last where the
+// data ends; then the data, each item's size and its bytes, with a byte
+// after an odd count of them.
+
+#define FLATTENED_VERSION 0x00010000
 
 static void put32(uint8_t *out, uint32_t value) {
     out[0] = (uint8_t)(value >> 24); out[1] = (uint8_t)(value >> 16); out[2] = (uint8_t)(value >> 8); out[3] = (uint8_t)value;
@@ -474,25 +479,31 @@ static OSErr flatten(Collection collection, CollectionFlattenProc procedure, voi
     int32_t count = 0;
     for (int32_t index = 0; index < collection->count; index++)
         count += (collection->items[index].attributes & which) == (matching & which);
-    uint8_t header[18];
-    put32(header, (uint32_t)count);
-    OSErr status = procedure(4, header, refCon);
+    uint8_t header[16];
+    put32(header, FLATTENED_VERSION);
+    put32(header + 4, (uint32_t)collection->defaults);
+    put32(header + 8, (uint32_t)count);
+    OSErr status = procedure(12, header, refCon);
+    uint32_t offset = 0;
     for (int32_t index = 0; status == noErr && index < collection->count; index++) {
         const collection_item *item = &collection->items[index];
         if ((item->attributes & which) != (matching & which)) continue;
         put32(header, item->tag);
         put32(header + 4, (uint32_t)item->id);
         put32(header + 8, (uint32_t)item->attributes);
-        int32_t length = 14;
-        if (item->size < 0xFFFF) {
-            header[12] = (uint8_t)(item->size >> 8);
-            header[13] = (uint8_t)item->size;
-        } else {
-            header[12] = header[13] = 0xFF;
-            put32(header + 14, (uint32_t)item->size);
-            length = 18;
-        }
-        status = procedure(length, header, refCon);
+        put32(header + 12, offset + 4);
+        status = procedure(16, header, refCon);
+        offset += 4 + (uint32_t)item->size + ((uint32_t)item->size & 1);
+    }
+    if (status == noErr) {
+        put32(header, offset);
+        status = procedure(4, header, refCon);
+    }
+    for (int32_t index = 0; status == noErr && index < collection->count; index++) {
+        const collection_item *item = &collection->items[index];
+        if ((item->attributes & which) != (matching & which)) continue;
+        put32(header, (uint32_t)item->size);
+        status = procedure(4, header, refCon);
         if (status == noErr && item->size) status = procedure(item->size, item->data, refCon);
         if (status == noErr && (item->size & 1)) {
             uint8_t pad = 0;
@@ -520,30 +531,35 @@ OSErr carbon_FlattenPartialCollection(Collection collection, void *procedure, vo
 /// Reads a flattened collection's items into a collection, emptied first:
 /// the procedure fills each piece of the stream asked for.
 static OSErr unflatten(Collection collection, CollectionFlattenProc procedure, void *refCon) {
-    uint8_t header[14];
-    OSErr status = procedure(4, header, refCon);
+    uint8_t header[12];
+    OSErr status = procedure(12, header, refCon);
     if (status != noErr) return status;
-    int32_t count = (int32_t)get32(header);
-    if (count < 0) return collectionVersionErr;
-    carbon_EmptyCollection(collection);
-    for (int32_t index = 0; index < count; index++) {
-        if ((status = procedure(14, header, refCon)) != noErr) return status;
-        uint32_t size = (uint32_t)header[12] << 8 | header[13];
-        if (size == 0xFFFF) {
-            uint8_t wide[4];
-            if ((status = procedure(4, wide, refCon)) != noErr) return status;
-            size = get32(wide);
-            if (size > INT32_MAX) return collectionVersionErr;
-        }
-        uint8_t *data = size ? malloc(size + 1) : NULL;
-        if (size && !data) return memFullErr;
-        if (size) status = procedure((int32_t)(size + (size & 1)), data, refCon);
-        int32_t attributes = (int32_t)get32(header + 8);
-        if (status == noErr) status = add(collection, get32(header), (int32_t)get32(header + 4), (int32_t)size, data, &attributes);
-        free(data);
-        if (status != noErr) return status;
+    if (get32(header) != FLATTENED_VERSION) return collectionVersionErr;
+    int32_t count = (int32_t)get32(header + 8);
+    if (count < 0 || count > 0x00FFFFFF) return collectionVersionErr;
+    uint8_t *entries = malloc((size_t)count * 16 + 4);
+    if (!entries) return memFullErr;
+    status = procedure(count * 16 + 4, entries, refCon);
+    uint32_t length = status == noErr ? get32(entries + (size_t)count * 16) : 0;
+    uint8_t *data = status == noErr && length <= INT32_MAX ? malloc(length ? length : 1) : NULL;
+    if (status == noErr && !data) status = length > INT32_MAX ? collectionVersionErr : memFullErr;
+    if (status == noErr && length) status = procedure((int32_t)length, data, refCon);
+    if (status == noErr) {
+        carbon_EmptyCollection(collection);
+        collection->defaults = (int32_t)get32(header + 4);
     }
-    return noErr;
+    for (int32_t index = 0; status == noErr && index < count; index++) {
+        const uint8_t *entry = entries + (size_t)index * 16;
+        uint32_t offset = get32(entry + 12);
+        if (offset < 4 || offset > length) { status = collectionVersionErr; break; }
+        uint32_t size = get32(data + offset - 4);
+        if (size > length - offset) { status = collectionVersionErr; break; }
+        int32_t attributes = (int32_t)get32(entry + 8);
+        status = add(collection, get32(entry), (int32_t)get32(entry + 4), (int32_t)size, data + offset, &attributes);
+    }
+    free(entries);
+    free(data);
+    return status;
 }
 
 OSErr carbon_UnflattenCollection(Collection collection, void *procedure, void *refCon) CARBON_SYMBOL(UnflattenCollection);
