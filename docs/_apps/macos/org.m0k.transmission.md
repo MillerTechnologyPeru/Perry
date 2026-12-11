@@ -6,6 +6,21 @@ kind: app
 developer: Transmission Project
 tags: [ObjC]
 reports:
+  - pr: 666
+    date: 2026-12-11
+    perry: "a81882f5"
+    platform: macos
+    cpu: x86_64
+    app_version: "2.42"
+    hardware: Dell OptiPlex 7020
+    resolution: "515x351"
+    env:
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_OBJC_UNRECOGNIZED=continue"
+    os: Debian 13
+    level: 3
+    source: body
+    notes: Shows its legal alert, then after I Accept its main window with the menu bar, the full toolbar, the status bar and an empty transfer list. Tested on a81882f5 with #664, #665 and #666. Adding a torrent was not tried.
   - pr: 274
     date: 2026-11-22
     perry: "faba4457"
@@ -35,3 +50,13 @@ to their button (#274). Its `libcrypto.0.9.7` calls and the keychain are
 stubs, and `NSLevelIndicatorCell` and `NSPredicateEditorRowTemplate`, which
 its peer and filter views subclass, are missing. The non-PIE executable loads
 at 0x1000, so the host needs `vm.mmap_min_addr` at 4096.
+
+Its x86_64 slice, run under `perry`, was built for 10.5 too. Its plain
+`fstat` expects the layout from before 64-bit inodes, which Perry gave only
+32-bit programs until #658; libevent's DNS setup wrote past its buffer and
+crashed the engine thread. libevent's kqueue check needed a failed change
+returned as Darwin returns it (#659). Growl asks for the app's icon family
+through Icon Services, which 64-bit programs didn't have (#664). Sparkle
+removes defaults observers it never added and catches the
+`NSRangeException` (#665), which needs unwinding through a framework that
+has only `__eh_frame` and a personality routine it bound to WebKit (#666).
