@@ -378,6 +378,115 @@ CGLError perry_CGLSetVirtualScreen(id context, int screen) {
 
 #define IOSURFACE "/System/Library/Frameworks/IOSurface.framework/Versions/A/IOSurface"
 
+// A texture bound to an IOSurface is a copy of it (macOS shares the memory),
+// so what is drawn to the texture is copied back to the surface as a flush
+// or a finish goes by, for whoever reads the surface: a compositor, in
+// another process, for one.
+#define SURFACE_TEXTURES 512
+
+static struct surface_texture {
+    unsigned texture;
+    void *surface;     // retained
+    unsigned format, type;
+    int width, height;
+} surface_textures[SURFACE_TEXTURES];
+static unsigned surface_texture_count;
+static pthread_mutex_t surface_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void release_object(void *object) {
+    if (object && msg_send) msg_send(object, SELECTOR("release"));
+}
+
+static void remember_surface_texture(unsigned texture, void *surface, unsigned format, unsigned type, int width, int height) {
+    pthread_mutex_lock(&surface_lock);
+    unsigned slot = surface_texture_count;
+    for (unsigned index = 0; index < surface_texture_count; index++)
+        if (surface_textures[index].texture == texture) { slot = index; break; }
+    if (slot == surface_texture_count) {
+        if (surface_texture_count == SURFACE_TEXTURES) {
+            // The oldest goes, which is most likely deleted already.
+            release_object(surface_textures[0].surface);
+            memmove(&surface_textures[0], &surface_textures[1], sizeof(surface_textures[0]) * (SURFACE_TEXTURES - 1));
+            slot = SURFACE_TEXTURES - 1;
+        } else {
+            surface_texture_count++;
+        }
+    } else {
+        release_object(surface_textures[slot].surface);
+    }
+    surface_textures[slot] = (struct surface_texture){ texture, msg_send && surface ? msg_send(surface, SELECTOR("retain")) : surface,
+                                                       format, type, width, height };
+    pthread_mutex_unlock(&surface_lock);
+}
+
+void perry_iosurface_forget(int count, const unsigned *textures) {
+    if (!surface_texture_count || !textures) return;
+    pthread_mutex_lock(&surface_lock);
+    for (int i = 0; i < count; i++) {
+        for (unsigned index = 0; index < surface_texture_count; index++) {
+            if (surface_textures[index].texture != textures[i]) continue;
+            release_object(surface_textures[index].surface);
+            surface_textures[index] = surface_textures[--surface_texture_count];
+            break;
+        }
+    }
+    pthread_mutex_unlock(&surface_lock);
+}
+
+void perry_iosurface_sync(void) {
+    enum { GL_TEXTURE_RECTANGLE = 0x84F5, GL_TEXTURE_BINDING_RECTANGLE = 0x84F6, GL_PACK_ROW_LENGTH = 0x0D02, GL_PACK_ALIGNMENT = 0x0D05 };
+    static int resolved;
+    static size_t (*get_row)(void *), (*get_element)(void *);
+    static void *(*get_base)(void *);
+    static int (*lock)(void *, unsigned, unsigned *), (*unlock)(void *, unsigned, unsigned *);
+    static void (*get_tex_image)(unsigned, int, unsigned, unsigned, void *), (*pixel_store)(unsigned, int), (*bind_texture)(unsigned, unsigned);
+    static void (*get_integer)(unsigned, int *);
+    static unsigned char (*is_texture)(unsigned);
+    if (!surface_texture_count) return;
+    if (!resolved) {
+        get_row = (size_t (*)(void *))perry_opengl_lookup(IOSURFACE, "_IOSurfaceGetBytesPerRow");
+        get_element = (size_t (*)(void *))perry_opengl_lookup(IOSURFACE, "_IOSurfaceGetBytesPerElement");
+        get_base = (void *(*)(void *))perry_opengl_lookup(IOSURFACE, "_IOSurfaceGetBaseAddress");
+        lock = (int (*)(void *, unsigned, unsigned *))perry_opengl_lookup(IOSURFACE, "_IOSurfaceLock");
+        unlock = (int (*)(void *, unsigned, unsigned *))perry_opengl_lookup(IOSURFACE, "_IOSurfaceUnlock");
+        get_tex_image = (void (*)(unsigned, int, unsigned, unsigned, void *))perry_opengl_lookup(OPENGL, "_glGetTexImage");
+        pixel_store = (void (*)(unsigned, int))perry_opengl_lookup(OPENGL, "_glPixelStorei");
+        bind_texture = (void (*)(unsigned, unsigned))perry_opengl_lookup(OPENGL, "_glBindTexture");
+        get_integer = (void (*)(unsigned, int *))perry_opengl_lookup(OPENGL, "_glGetIntegerv");
+        is_texture = (unsigned char (*)(unsigned))perry_opengl_lookup(OPENGL, "_glIsTexture");
+        resolved = 1;
+    }
+    if (!get_row || !get_element || !get_base || !lock || !unlock || !get_tex_image || !pixel_store || !bind_texture || !get_integer || !is_texture) return;
+    // Only a context to draw with, with the textures of its share group.
+    if (!perry_CGLGetCurrentContext()) return;
+    pthread_mutex_lock(&surface_lock);
+    int bound = 0, row_length = 0, alignment = 4;
+    int saved = 0;
+    for (unsigned index = 0; index < surface_texture_count; index++) {
+        struct surface_texture *entry = &surface_textures[index];
+        if (!is_texture(entry->texture)) continue;
+        if (!saved) {
+            get_integer(GL_TEXTURE_BINDING_RECTANGLE, &bound);
+            get_integer(GL_PACK_ROW_LENGTH, &row_length);
+            get_integer(GL_PACK_ALIGNMENT, &alignment);
+            pixel_store(GL_PACK_ALIGNMENT, 1);
+            saved = 1;
+        }
+        size_t element = get_element(entry->surface);
+        if (lock(entry->surface, 0, NULL) != 0) continue;
+        pixel_store(GL_PACK_ROW_LENGTH, element ? (int)(get_row(entry->surface) / element) : 0);
+        bind_texture(GL_TEXTURE_RECTANGLE, entry->texture);
+        get_tex_image(GL_TEXTURE_RECTANGLE, 0, entry->format, entry->type, get_base(entry->surface));
+        unlock(entry->surface, 0, NULL);
+    }
+    if (saved) {
+        bind_texture(GL_TEXTURE_RECTANGLE, (unsigned)bound);
+        pixel_store(GL_PACK_ROW_LENGTH, row_length);
+        pixel_store(GL_PACK_ALIGNMENT, alignment);
+    }
+    pthread_mutex_unlock(&surface_lock);
+}
+
 /// CGLError CGLTexImageIOSurface2D(CGLContextObj, GLenum target, GLenum
 /// internalFormat, GLsizei width, GLsizei height, GLenum format, GLenum type,
 /// IOSurfaceRef, GLuint plane): the texture bound to the rectangle target
@@ -418,5 +527,8 @@ CGLError perry_CGLTexImageIOSurface2D(id context, unsigned target, unsigned inte
     pixel_store(GL_UNPACK_ROW_LENGTH, row_length);
     pixel_store(GL_UNPACK_ALIGNMENT, alignment);
     unlock(surface, read_only, NULL);
+    int texture = 0;
+    get_integer(0x84F6 /* GL_TEXTURE_BINDING_RECTANGLE */, &texture);
+    if (texture) remember_surface_texture((unsigned)texture, surface, format, type, width, height);
     return kCGLNoError;
 }
