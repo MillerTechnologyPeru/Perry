@@ -12,7 +12,9 @@
 // for every function, made from its compact encoding, or carrying over the
 // instructions of its own FDE, with the personality routine and LSDA the
 // unwind info names. Pointers are written absolute, as the image is where
-// it will stay.
+// it will stay. An image from before 10.6 has no __unwind_info: its
+// __eh_frame, in __TEXT or __DATA, has an FDE for every function, and those
+// are carried over the same way.
 //
 // i386's FDEs number esp and ebp the other way round from the host's
 // unwinder (Darwin's eh_frame has ebp as 4 and esp as 5), so those carried
@@ -312,12 +314,44 @@ static size_t encoded_size(uint8_t encoding) {
     }
 }
 
+/// A pointer of that encoding at *p, which is moved past it: relative to
+/// where it is in the loaded image, where pcrel, and read through, where
+/// indirect. `value_only` takes it as a number, as an FDE's length is.
+static bool read_encoded(const uint8_t **p, const uint8_t *end, uint8_t encoding, bool value_only, uintptr_t *out) {
+    const uint8_t *at = *p;
+    size_t size = encoded_size(encoding);
+    if (!size || at + size > end)
+        return false;
+    uintptr_t value;
+    switch (encoding & 0x0f) {
+    case 0x02: { uint16_t v; memcpy(&v, at, 2); value = v; break; }
+    case 0x0a: { int16_t v; memcpy(&v, at, 2); value = (uintptr_t)(intptr_t)v; break; }
+    case 0x03: { uint32_t v; memcpy(&v, at, 4); value = v; break; }
+    case 0x0b: { int32_t v; memcpy(&v, at, 4); value = (uintptr_t)(intptr_t)v; break; }
+    case 0x04: case 0x0c: { uint64_t v; memcpy(&v, at, 8); value = (uintptr_t)v; break; }
+    default: memcpy(&value, at, sizeof(value)); break;
+    }
+    *p = at + size;
+    if (!value_only) {
+        switch (encoding & 0x70) {
+        case 0x00: break;
+        case 0x10: value += (uintptr_t)at; break;
+        default: return false;
+        }
+        if ((encoding & 0x80) && value)
+            memcpy(&value, (const void *)value, sizeof(value));
+    }
+    *out = value;
+    return true;
+}
+
 typedef struct {
     const uint8_t *at;
     uint64_t code_align;
     int64_t data_align;
-    uint8_t return_register, pointer_encoding;
+    uint8_t return_register, pointer_encoding, lsda_encoding;
     bool augmented;
+    uintptr_t personality;      // the routine its 'P' names, if any
     const uint8_t *initial;
     size_t initial_size;
 } source_cie;
@@ -342,6 +376,8 @@ static bool parse_cie(const uint8_t *cie, const uint8_t *limit, source_cie *out)
     out->data_align = read_sleb(&p, end);
     out->return_register = version == 1 ? *p++ : (uint8_t)read_uleb(&p, end);
     out->pointer_encoding = 0x00;
+    out->lsda_encoding = 0xff;
+    out->personality = 0;
     out->augmented = augmentation[0] == 'z';
     if (out->augmented) {
         uint64_t data = read_uleb(&p, end);
@@ -351,13 +387,12 @@ static bool parse_cie(const uint8_t *cie, const uint8_t *limit, source_cie *out)
         for (const char *c = augmentation + 1; *c; c++) {
             switch (*c) {
             case 'P': {
-                size_t size = encoded_size(*p);
-                if (!size)
+                uint8_t encoding = *p++;
+                if (!read_encoded(&p, data_end, encoding, false, &out->personality))
                     return false;
-                p += 1 + size;
                 break;
             }
-            case 'L': p++; break;
+            case 'L': out->lsda_encoding = *p++; break;
             case 'R': out->pointer_encoding = *p++; break;
             case 'S': case 'B': case 'G': break;
             default: return false;
@@ -372,9 +407,15 @@ static bool parse_cie(const uint8_t *cie, const uint8_t *limit, source_cie *out)
     return true;
 }
 
-/// The call frame instructions of the FDE at `fde`, and its CIE.
+/// The function an FDE describes, where it is loaded, and its LSDA.
+typedef struct {
+    uintptr_t start, size, lsda;
+} source_function;
+
+/// The call frame instructions of the FDE at `fde`, and its CIE; with
+/// `function`, what the FDE says of its function too.
 static bool parse_fde(const uint8_t *fde, const uint8_t *section, const uint8_t *limit, source_cie *cie,
-                      const uint8_t **instructions, size_t *instructions_size) {
+                      const uint8_t **instructions, size_t *instructions_size, source_function *function) {
     if (fde + 12 > limit)
         return false;
     uint32_t length, back;
@@ -388,12 +429,23 @@ static bool parse_fde(const uint8_t *fde, const uint8_t *section, const uint8_t 
     size_t pointer = encoded_size(cie->pointer_encoding);
     if (!pointer || p + 2 * pointer > end)
         return false;
-    p += 2 * pointer;           // where the function starts, and its length
+    if (function) {
+        function->lsda = 0;
+        if (!read_encoded(&p, end, cie->pointer_encoding, false, &function->start) ||
+            !read_encoded(&p, end, cie->pointer_encoding, true, &function->size))
+            return false;
+    } else {
+        p += 2 * pointer;       // where the function starts, and its length
+    }
     if (cie->augmented) {
         uint64_t data = read_uleb(&p, end);
         if (p + data > end)
             return false;
-        p += data;
+        const uint8_t *data_end = p + data;
+        if (function && data && cie->lsda_encoding != 0xff &&
+            !read_encoded(&p, data_end, cie->lsda_encoding, false, &function->lsda))
+            return false;
+        p = data_end;
     }
     *instructions = p;
     *instructions_size = (size_t)(end - p);
@@ -462,6 +514,86 @@ static uint16_t half(const uint8_t *base, size_t offset) {
     return value;
 }
 
+/// An image with no __unwind_info: every FDE of its __eh_frame, with the
+/// personality routine and LSDA it names, written with absolute pointers.
+static void register_frames_alone(perry_image *image, void (*register_frame)(void *)) {
+    const section_t *section = perry_image_section(image, "__TEXT", "__eh_frame");
+    if (!section)
+        section = perry_image_section(image, "__DATA", "__eh_frame");
+    if (!section || section->size < 8)
+        return;
+    const uint8_t *frames = perry_image_vmaddr(image, section->addr), *limit = frames + section->size;
+    buffer out = { 0 };
+    struct { const uint8_t *source; size_t offset; } made[64];
+    size_t made_count = 0, made_next = 0;
+    uint32_t carried = 0, without = 0;
+    for (const uint8_t *entry = frames; entry + 8 <= limit;) {
+        uint32_t length, id;
+        memcpy(&length, entry, 4);
+        memcpy(&id, entry + 4, 4);
+        if (!length || length == 0xffffffff || (uint64_t)length + 4 > (uint64_t)(limit - entry))
+            break;
+        const uint8_t *next = entry + 4 + length;
+        if (id == 0) {          // a CIE, written with its first FDE
+            entry = next;
+            continue;
+        }
+        source_cie cie;
+        source_function function;
+        const uint8_t *instructions;
+        size_t instructions_size;
+        // A function the linker stripped keeps its FDE, at address 0.
+        if (!parse_fde(entry, frames, limit, &cie, &instructions, &instructions_size, &function) || !function.start ||
+            !function.size || function.start < (uintptr_t)image->base ||
+            function.start - (uintptr_t)image->base + function.size > image->vm_size) {
+            without++;
+            entry = next;
+            continue;
+        }
+#if defined(__i386__)
+        uint8_t *renumbered = malloc(instructions_size + cie.initial_size + 1);
+        if (!renumbered)
+            perry_fatal("out of memory for unwind information");
+        uint8_t *initial = renumbered + instructions_size;
+        if (!renumber(instructions, instructions_size, renumbered) || !renumber(cie.initial, cie.initial_size, initial)) {
+            free(renumbered);
+            without++;
+            entry = next;
+            continue;
+        }
+        instructions = renumbered;
+        cie.initial = initial;
+#endif
+        size_t found = made_count;
+        for (size_t k = 0; k < made_count; k++)
+            if (made[k].source == cie.at)
+                found = k;
+        if (found == made_count) {
+            found = made_next++ % (sizeof(made) / sizeof(made[0]));
+            if (made_count < sizeof(made) / sizeof(made[0]))
+                made_count++;
+            made[found].source = cie.at;
+            made[found].offset = write_cie(&out, cie.code_align, cie.data_align, cie.return_register, cie.personality,
+                                           cie.initial, cie.initial_size);
+        }
+        write_fde(&out, made[found].offset, cie.personality != 0, function.start, function.size, function.lsda,
+                  instructions, instructions_size);
+#if defined(__i386__)
+        free(renumbered);
+#endif
+        carried++;
+        entry = next;
+    }
+    if (!carried) {
+        free(out.bytes);
+        return;
+    }
+    put32(&out, 0);             // the end of the list
+    register_frame(out.bytes);
+    perry_trace(PERRY_TRACE_LOAD, "%s: unwind information for %u functions from __eh_frame alone, %u without",
+                image->path, carried, without);
+}
+
 void perry_register_unwind_info(perry_image *image) {
     static void (*register_frame)(void *);
     static bool looked;
@@ -473,8 +605,12 @@ void perry_register_unwind_info(perry_image *image) {
             register_frame = (void (*)(void *))dlsym(unwinder, "__register_frame");
         looked = true;
     }
+    if (!register_frame)
+        return;
     const section_t *section = perry_image_section(image, "__TEXT", "__unwind_info");
-    if (!register_frame || !section || section->size < 28)
+    if (!section)
+        return register_frames_alone(image, register_frame);
+    if (section->size < 28)
         return;
     const uint8_t *info = perry_image_vmaddr(image, section->addr);
     size_t info_size = section->size;
@@ -614,7 +750,7 @@ void perry_register_unwind_info(perry_image *image) {
             source_cie cie;
             const uint8_t *instructions;
             size_t instructions_size;
-            if (!frames || !parse_fde(frames + (encoding & 0xffffff), frames, frames_limit, &cie, &instructions, &instructions_size)) {
+            if (!frames || !parse_fde(frames + (encoding & 0xffffff), frames, frames_limit, &cie, &instructions, &instructions_size, NULL)) {
                 without++;
                 continue;
             }
