@@ -405,9 +405,12 @@ extension NSObject {
         }
         guard let found else {
             if KeyValueObserving.locked({ KeyValueObserving.deallocating.contains(object) }) { return }
-            foundationFatal("Cannot remove an observer <\(ObjC.className(observer?.objcObject)) \(observer?.objcObject.debugDescription ?? "nil")> "
-                            + "for the key path \"\(keyPath)\" from <\(ObjC.className(UnsafeMutableRawPointer(KeyValueObserving.original(object)))) "
-                            + "\(object)> because it is not registered as an observer.")
+            // Darwin raises, which apps catch: Sparkle 1.5 removes its
+            // defaults observers whether or not it added them.
+            Exceptions.raise(name: "NSRangeException",
+                             reason: "Cannot remove an observer <\(ObjC.className(observer?.objcObject)) \(observer?.objcObject.debugDescription ?? "nil")> "
+                                 + "for the key path \"\(keyPath)\" from <\(ObjC.className(UnsafeMutableRawPointer(KeyValueObserving.original(object)))) "
+                                 + "\(object)> because it is not registered as an observer.")
         }
         KeyValueObserving.remove(found, from: object)
     }
