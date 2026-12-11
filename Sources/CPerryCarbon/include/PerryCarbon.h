@@ -34,8 +34,8 @@ enum {
     eventLoopTimedOutErr = -9875,
     eventLoopQuitErr = -9876,
     eventParameterNotFoundErr = -9870,
-    errUnknownWindowClass = -5600,
-    errInvalidWindowRef = -5603,
+    errUnknownWindowClass = -5605,
+    errInvalidWindowRef = -5600,
     unimpErr = -4,
 };
 
@@ -750,7 +750,38 @@ typedef struct carbon_window {
     struct carbon_window_group *group;
     struct carbon_target *target;
     struct carbon_window *next;
+    // What the rest of the Window Manager's calls keep for a window.
+    int retains;
+    int16_t variant;
+    int8_t hilite;                 // -1 as its place in the list says, else HiliteWindow's
+    bool collapsed, toolbarVisible, hasProxySpec, hasProxyRef, hasIdealUserState, wasVisible;
+    uint32_t attributesHigh, modality, activationScope, availability;
+    uint64_t featuresSet, featuresCleared;
+    Rect userState, standardState, idealUserState;
+    NSSize minimumSize, maximumSize;
+    struct carbon_window_property *properties;
+    id alternateTitle, colorSpace;
+    Handle proxyAlias;
+    FSSpec proxySpec;
+    FSRef proxyRef;
+    void *proxyIcon, *toolbar, *toolbarView, *paintProc, *paintRefCon, *definition;
+    Handle picture;
+    PixPatHandle contentPattern;
+    struct carbon_control *defaultButton, *cancelButton;
+    struct carbon_window *unavailable, *sheetParent, *drawerParent;
+    uint32_t drawerPreferredEdge, drawerEdge, drawerState, paintOptions;
+    CGFloat drawerLeading, drawerTrailing;
+    struct carbon_menu *dockMenu;
+    int16_t themeBrush;
+    CGFloat border[4];
+    int32_t sharingType, backingLocation, depth;
+    struct carbon_port *dockPort;
 } carbon_window, *WindowRef;
+
+/// One step of following the mouse while its button is down: takes what
+/// AppKit has, gives the mouse in global coordinates, and says whether the
+/// button is still down.
+bool carbon_track_mouse(Point *global);
 
 #define CARBON_WINDOW_MAGIC 0x57494e44u   // 'WIND'
 
@@ -783,6 +814,8 @@ ControlRef carbon_root_control(WindowRef window);
 /// in the window's coordinates.
 ControlRef carbon_control_new(WindowRef window, ControlRef parent, id view, const Rect *bounds, OSType kind);
 void carbon_control_set_id(ControlRef control, OSType signature, int32_t identifier);
+id carbon_control_view(ControlRef control);
+void carbon_control_revert(ControlRef control);
 NSRect carbon_view_frame(WindowRef window, const Rect *bounds);
 /// A label's view, and a push button's that sends its command.
 id carbon_label_view(id text, bool small);
@@ -806,6 +839,8 @@ ControlRef carbon_radio_group_control(WindowRef window, const Rect *bounds, id *
 ControlRef carbon_group_box_control(WindowRef window, const Rect *bounds, id title, bool small);
 ControlRef carbon_edit_text_control(WindowRef window, const Rect *bounds, id text, bool small);
 void carbon_menu_bar_set(MenuRef bar);
+/// An item of a menu was chosen: what MenuChoice and the pop-up calls report.
+void carbon_menu_chosen(void *menu, uint16_t item);
 
 // MARK: - Event targets
 
