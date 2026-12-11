@@ -238,6 +238,11 @@ open class NSSpellChecker: NSObject {
     @ObjCMethod("closeSpellDocumentWithTag:") func closeSpellDocument(withTag tag: Int) {}
     @ObjCMethod("ignoreWord:inSpellDocumentWithTag:") func ignoreWord(_ word: String?, inSpellDocumentWithTag tag: Int) {}
     @ObjCMethod("setIgnoredWords:inSpellDocumentWithTag:") func setIgnoredWords(_ words: NSObject?, inSpellDocumentWithTag tag: Int) {}
+    // The correction bubble: there is none to show or to dismiss.
+    @ObjCMethod("dismissCorrectionIndicatorForView:") func dismissCorrectionIndicator(forView view: NSObject?) {}
+    @ObjCMethod("showCorrectionIndicatorOfType:primaryString:alternativeStrings:forStringInRect:view:completionHandler:")
+    func showCorrectionIndicator(ofType type: Int, primaryString: String?, alternativeStrings: NSObject?, forStringInRect rect: CGRect,
+                                 view: NSObject?, completionHandler: NSObject?) {}
     @ObjCMethod("spellingPanel") func spellingPanel() -> NSObject? { nil }
     @ObjCMethod("substitutionsPanel") func substitutionsPanel() -> NSObject? { nil }
 }
