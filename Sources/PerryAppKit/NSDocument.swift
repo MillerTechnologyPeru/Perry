@@ -1009,19 +1009,25 @@ open class NSDocumentController: NSObject {
         }
     }
 
-    /// An untitled document for an app with document types and none open,
-    /// unless the delegate declines: at launch, and when the app is asked
-    /// forward with no window to show.
-    static func openUntitled(delegate: UnsafeMutableRawPointer?) {
-        guard !Documents.declared.isEmpty else { return }
-        let controller = shared()
-        guard controller.documents.isEmpty else { return }
+    /// An untitled document, unless the delegate declines: at launch, for
+    /// an app with document types and none open; and when the app is asked
+    /// forward with no window to show, where `whateverItsDocuments` also
+    /// asks the delegate of an app that keeps its documents itself, as
+    /// TextMate does, to open one.
+    static func openUntitled(delegate: UnsafeMutableRawPointer?, whateverItsDocuments: Bool = false) {
+        if Documents.declared.isEmpty {
+            guard whateverItsDocuments else { return }
+        } else {
+            guard shared().documents.isEmpty else { return }
+        }
         if Send.responds(delegate, "applicationShouldOpenUntitledFile:"),
            !Send.bool(delegate, "applicationShouldOpenUntitledFile:", App.shared?.objcObject) { return }
         if Send.responds(delegate, "applicationOpenUntitledFile:") {
             _ = Send.bool(delegate, "applicationOpenUntitledFile:", App.shared?.objcObject)
             return
         }
+        guard !Documents.declared.isEmpty else { return }
+        let controller = shared()
         // Sent, for a subclass's override (TextEdit's, which marks the
         // document transient, for a file opened later to replace).
         typealias Open = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, Bool,
