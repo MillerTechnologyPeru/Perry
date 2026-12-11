@@ -77,6 +77,7 @@ enum Updates {
                 controller.finishAppearance()
             }
             for window in Windows.visible { window.layoutIfNeeded() }
+            for window in Windows.inAppKit { UIWindow(objcObject: window, ownership: .retain).layoutIfNeeded() }
         }
         GeometryObservers.check()
         let after = afterwards
