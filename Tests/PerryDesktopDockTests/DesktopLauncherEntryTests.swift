@@ -77,3 +77,16 @@ private func properties(_ state: DesktopLauncherEntry.State) -> [String: DBusMes
     #expect(DesktopLauncherEntry.applicationPath(appID: "") == nil)
     #expect(DesktopLauncherEntry.applicationPath(appID: "two..dots") == nil)
 }
+
+@Test func theAppOwnsItsIDAsItsNameWhereThatMakesOne() {
+    #expect(DesktopLauncherEntry.busName(appID: "org.m0k.transmission")?.rawValue == "org.m0k.transmission")
+    #expect(DesktopLauncherEntry.busName(appID: "com.example.my-app")?.rawValue == "com.example.my-app")
+    #expect(DesktopLauncherEntry.busName(appID: "Transmission") == nil)
+    #expect(DesktopLauncherEntry.busName(appID: "com.example.3d") == nil)
+    #expect(DesktopLauncherEntry.busName(appID: "") == nil)
+}
+
+@Test func withNoBusNoLaunchHandsOver() async {
+    #expect(await DesktopLauncherEntry.handOver(appID: "com.example.Mail", address: "unix:path=/nonexistent/bus") == false)
+    #expect(await DesktopLauncherEntry.handOver(appID: "Mail", address: "unix:path=/nonexistent/bus") == false)
+}

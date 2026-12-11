@@ -26,7 +26,9 @@ import PerryObjCInterop
 // by it, as a Mac's does, and a click on that icon asks the app to come
 // forward, which is -applicationShouldHandleReopen:hasVisibleWindows: for
 // its delegate. So on Cacao's desktop closing the last window doesn't end
-// the app; on others, where nothing would show it, it does.
+// the app; on others, where nothing would show it, it does. An app that
+// goes on running is one app: launched again, it asks the one running to
+// come forward, as that click does, and ends.
 //
 // PERRY_APPKIT_DOCK_TILE=0 sends nothing. PERRY_APPKIT_KEEP_RUNNING=1 or 0
 // keeps the app running with no window, or doesn't, whatever the desktop.
@@ -40,6 +42,16 @@ enum DockTile {
         if let asked = getenv("PERRY_APPKIT_KEEP_RUNNING").map({ String(cString: $0) }) { return asked != "0" }
         guard enabled, let desktop = getenv("XDG_CURRENT_DESKTOP").map({ String(cString: $0) }) else { return false }
         return desktop.split(separator: ":").contains { $0.lowercased() == "cacao" }
+    }()
+
+    /// True where the app is already running and has been asked to come
+    /// forward, so this launch should end: asked once, before the app's
+    /// windows load. Not asked with files to open, which the app running
+    /// isn't given.
+    static let handsOver: Bool = {
+        guard keepsRunning, enabled, let appID = SDLSession.appID else { return false }
+        if let files = getenv("PERRY_APPKIT_OPEN"), files.pointee != 0 { return false }
+        return DesktopLauncherEntry.handOverAndWait(appID: appID)
     }()
 
     /// The app's tile.
@@ -94,7 +106,8 @@ enum DockTile {
 
     /// The desktop asked the app to come forward: a click on its icon in
     /// the dock. The delegate is asked, as on a Mac; unless it says no, a
-    /// window in the dock is brought back when none is on screen.
+    /// window in the dock is brought back when none is on screen, or an
+    /// app with documents and none open is given an untitled one.
     static func reopen() {
         guard let app = App.shared else { return }
         let hasVisibleWindows = Windows.all.contains { $0.visible }
@@ -103,8 +116,13 @@ enum DockTile {
             handles = Send.bool(app.delegateObject, "applicationShouldHandleReopen:hasVisibleWindows:", app.objcObject, bool: hasVisibleWindows)
         }
         Trace.log("reopen: visible windows \(hasVisibleWindows), handled here \(handles)")
-        if handles, !hasVisibleWindows, let window = Windows.all.first(where: { $0.miniaturized }) {
-            Send.void(window.objcObject, "deminiaturize:", nil)
+        if handles, !hasVisibleWindows {
+            if let window = Windows.all.first(where: { $0.miniaturized }) {
+                Send.void(window.objcObject, "deminiaturize:", nil)
+            } else {
+                // A document app with nothing open gets an untitled one.
+                NSDocumentController.openUntitled(delegate: app.delegateObject)
+            }
         }
         Send.void(app.objcObject, "activateIgnoringOtherApps:", bool: true)
     }

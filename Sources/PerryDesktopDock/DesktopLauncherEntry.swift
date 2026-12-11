@@ -1,5 +1,6 @@
 public import CacaoDBusMenu
 import DBus
+import Dispatch
 
 /// What a Mac app shows on its icon in the desktop's dock: a count or a
 /// few words, a progress bar, a request for attention, and a menu. Sent as
@@ -14,7 +15,9 @@ import DBus
 /// The same connection answers `org.freedesktop.Application`'s `Activate`,
 /// at the path the app's ID gives, which a dock calls to bring forward an
 /// app it knows is running: one whose windows are all closed has no window
-/// to raise.
+/// to raise. The connection also owns the app's ID as its name on the bus,
+/// where the ID makes one, so a second launch of the app finds the first
+/// and hands over to it.
 ///
 /// Updates are sent in order from a task of their own on a session bus
 /// connection kept for as long as the app runs: a dock forgets an app's
@@ -126,6 +129,57 @@ public final class DesktopLauncherEntry: Sendable {
         )
     }
 
+    /// The name an app owns on the bus: its ID, where that makes a name,
+    /// which takes two elements or more, none starting with a digit.
+    static func busName(appID: String) -> DBusBusName? {
+        guard appID.contains(".") else { return nil }
+        return DBusBusName(rawValue: appID)
+    }
+
+    /// How long a second launch waits for the first to answer.
+    static let handOverWait = Duration.seconds(2)
+
+    /// Asks the app already running with an `app_id`, if there is one, to
+    /// come forward. True once it has answered: this launch has no more to
+    /// do. False with no session bus, no such app, or no answer in time.
+    public static func handOver(appID: String, address: String? = nil) async -> Bool {
+        guard let name = busName(appID: appID), let path = applicationPath(appID: appID) else { return false }
+        let connection: DBusConnection
+        do {
+            if let address {
+                connection = try await DBusConnection.connect(to: address)
+            } else {
+                connection = try await DBusConnection.connect(to: .session)
+            }
+        } catch {
+            return false
+        }
+        var answered = false
+        if (try? await connection.nameHasOwner(name)) == true {
+            let empty = DBusMessageArgument.Dictionary(keyType: .string, valueType: .variant, [])!
+            answered = (try? await connection.callMethod(
+                destination: name, path: path, interface: DBusInterface(rawValue: "org.freedesktop.Application")!,
+                method: DBusMember(rawValue: "Activate")!, arguments: [.dictionary(empty)], timeout: handOverWait
+            )) != nil
+        }
+        await connection.close()
+        return answered
+    }
+
+    /// `handOver`, for a caller with no task to wait in: an app's main
+    /// thread as it launches, which waits here.
+    public static func handOverAndWait(appID: String, address: String? = nil) -> Bool {
+        final class Answer: @unchecked Sendable { var value = false }
+        let answer = Answer()
+        let done = DispatchSemaphore(value: 0)
+        Task.detached {
+            answer.value = await handOver(appID: appID, address: address)
+            done.signal()
+        }
+        done.wait()
+        return answer.value
+    }
+
     /// The signal, from an object path of the entry's own.
     static let updateSignal = DBusMessage.Signal(
         path: DBusObjectPath(rawValue: "/com/canonical/unity/launcherentry/perry")!,
@@ -177,6 +231,8 @@ public final class DesktopLauncherEntry: Sendable {
         if let applicationPath {
             await connection.export(DBusExportedObject([application(onActivate: onActivate)]), at: applicationPath)
         }
+        // Once Activate is answered: a second launch calls it by this name.
+        if let name = busName(appID: appID) { _ = try? await connection.requestName(name) }
         var state = State()
         var exporter: DBusMenuExporter?
         var hasMenu = false

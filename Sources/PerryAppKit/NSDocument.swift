@@ -984,6 +984,15 @@ open class NSDocumentController: NSObject {
                 if let url = DocumentURL.make(path: String(path)) { controller.open(NSObject(url.objcObject)) }
             }
         }
+        openUntitled(delegate: delegate)
+    }
+
+    /// An untitled document for an app with document types and none open,
+    /// unless the delegate declines: at launch, and when the app is asked
+    /// forward with no window to show.
+    static func openUntitled(delegate: UnsafeMutableRawPointer?) {
+        guard !Documents.declared.isEmpty else { return }
+        let controller = shared()
         guard controller.documents.isEmpty else { return }
         if Send.responds(delegate, "applicationShouldOpenUntitledFile:"),
            !Send.bool(delegate, "applicationShouldOpenUntitledFile:", App.shared?.objcObject) { return }
