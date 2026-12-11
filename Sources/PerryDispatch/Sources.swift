@@ -1,4 +1,5 @@
 import CPerryDispatch
+import Glibc
 import PerryObjCInterop
 
 // Sources. A source's handlers are set through the _f variants, which pass
@@ -96,10 +97,62 @@ private func linuxSignal(_ darwin: UInt) -> UInt? {
     }
 }
 
-/// The types Linux lacks (Mach ports, memory pressure, processes and
-/// vnodes) give a source that never fires, over a Linux data source: apps
-/// create them unchecked, as Darwin's always can be, and resume, activate
-/// and cancel them.
+/// A source of messages on a Mach port (DISPATCH_SOURCE_TYPE_MACH_RECV): a
+/// Linux data source that a thread of its own merges data into while the
+/// port has messages, until the source is cancelled or the port goes. The
+/// handler takes the message with mach_msg, as it does on Darwin.
+enum MachWatch {
+    typealias Wait = @convention(c) (UInt32, UInt32) -> Int32
+    typealias Takes = @convention(c) () -> UInt64
+    typealias WaitTaken = @convention(c) (UInt64, UInt32) -> Int32
+    nonisolated(unsafe) static var wait: Wait?
+    nonisolated(unsafe) static var takes: Takes?
+    nonisolated(unsafe) static var waitTaken: WaitTaken?
+
+    private final class Watch {
+        let source: UnsafeMutableRawPointer
+        let port: UInt32
+        init(source: UnsafeMutableRawPointer, port: UInt32) { (self.source, self.port) = (source, port) }
+    }
+
+    /// Starts watching `port` for `source`, which stays retained until it is cancelled.
+    static func start(_ source: UnsafeMutableRawPointer, port: UInt32) {
+        guard wait != nil, takes != nil, waitTaken != nil else { return }
+        linux_dispatch_retain(source)
+        let watch = Unmanaged.passRetained(Watch(source: source, port: port)).toOpaque()
+        var thread = pthread_t()
+        let started = pthread_create(&thread, nil, { argument in
+            let watch = Unmanaged<Watch>.fromOpaque(argument!).takeRetainedValue()
+            MachWatch.run(watch.source, port: watch.port)
+            return nil
+        }, watch)
+        if started == 0 {
+            pthread_detach(thread)
+        } else {
+            Unmanaged<Watch>.fromOpaque(watch).release()
+            linux_dispatch_release(source)
+        }
+    }
+
+    private static func run(_ source: UnsafeMutableRawPointer, port: UInt32) {
+        guard let wait, let takes, let waitTaken else { return }
+        while linux_dispatch_source_testcancel(source) == 0 {
+            let pending = wait(port, 100)
+            if pending < 0 { break }
+            if pending == 0 { continue }
+            let seen = takes()
+            linux_dispatch_source_merge_data(source, 1)
+            // Until the handler has taken a message, or a moment passes.
+            _ = waitTaken(seen, 200)
+        }
+        linux_dispatch_release(source)
+    }
+}
+
+/// The types Linux lacks (memory pressure, processes and vnodes) give a
+/// source that never fires, over a Linux data source: apps create them
+/// unchecked, as Darwin's always can be, and resume, activate and cancel
+/// them. Mach ports' sources are watched by a thread.
 @c(_dispatch_source_create)
 public func dispatch_source_create(_ type: UnsafeRawPointer?, _ handle: UInt, _ mask: UInt, _ queue: Object?) -> Object? {
     let kind = perry_dispatch_source_kind(type)
@@ -119,6 +172,7 @@ public func dispatch_source_create(_ type: UnsafeRawPointer?, _ handle: UInt, _ 
     if kind == Int32(PERRY_SOURCE_SIGNAL.rawValue) || inert { state.signal = darwinHandle }
     linux_dispatch_set_context(linux, Unmanaged.passRetained(state).toOpaque())
     linux_dispatch_set_finalizer_f(linux, SourceState.finalize)
+    if kind == Int32(PERRY_SOURCE_MACH_RECV.rawValue) { MachWatch.start(linux, port: UInt32(truncatingIfNeeded: darwinHandle)) }
     return Objects.make(Classes.source, linux: linux, state: state)
 }
 
