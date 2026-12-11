@@ -404,7 +404,11 @@ open class NSTextStorage: NSObject {
         manager.textStorage = self
         manager.textChanged()
     }
-    @ObjCMethod("removeLayoutManager:") func removeLayoutManager(_ manager: NSLayoutManager?) { layoutManagers.removeAll { $0 === manager } }
+    @ObjCMethod("removeLayoutManager:")
+    func removeLayoutManager(_ manager: NSLayoutManager?) {
+        layoutManagers.removeAll { $0 === manager }
+        if let manager, manager.textStorageObject == objcObject { manager.textStorageObject = nil }
+    }
     /// AppKit's instance variables for the edit being processed, which
     /// subclasses read themselves (Xcode's text storages read the edited
     /// range and delta in their -processEditing): the edited range and
@@ -617,8 +621,20 @@ open class NSLayoutManager: NSObject {
         delegateObject = decoded.object("NSDelegate")?.objcObject
     }
 
+    /// The storage, which isn't retained: one that has been deallocated,
+    /// and so is no Swift object's any more, is forgotten, as AppKit's
+    /// storage leaves its layout managers when it goes. Xcode's editor asks
+    /// its text view for the storage after the document that owned it has
+    /// closed.
     var textStorage: NSTextStorage? {
-        get { textStorageObject.map { NSTextStorage.objCInstance($0, ownership: .retain) } }
+        get {
+            guard let object = textStorageObject else { return nil }
+            guard let storage = ObjCPeers.peer(of: object) as? NSTextStorage else {
+                textStorageObject = nil
+                return nil
+            }
+            return storage
+        }
         set { textStorageObject = newValue?.objcObject }
     }
 
