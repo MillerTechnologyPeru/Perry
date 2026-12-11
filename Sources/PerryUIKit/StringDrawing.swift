@@ -304,6 +304,14 @@ extension StyledLayout {
     }
 }
 
+/// The size a string's lines are laid out in: the height limits them only
+/// with NSStringDrawingTruncatesLastVisibleLine (32), as in UIKit. SwiftUI
+/// measures text at the height offered, which may be none, and expects all
+/// its lines back.
+private func drawingSize(_ size: CGSize, options: Int) -> CGSize {
+    options & 32 != 0 ? size : CGSize(width: size.width, height: 0)
+}
+
 @ObjCCategory("NSExtendedStringDrawing")
 extension NSAttributedString {
     @ObjCMethod("size")
@@ -317,6 +325,7 @@ extension NSAttributedString {
     @ObjCMethod("boundingRectWithSize:options:context:")
     func boundingRect(with size: CGSize, options: Int, context: NSStringDrawingContext?) -> CGRect {
         let lineLimit = options & 1 == 0 ? 1 : context?.state.maximumNumberOfLines ?? 0
+        let size = drawingSize(size, options: options)
         if let styled = styledLayout(size: size, lineLimit: lineLimit) {
             styled.report(to: context)
             return CGRect(origin: .zero, size: styled.size)
@@ -329,12 +338,13 @@ extension NSAttributedString {
     @ObjCMethod("drawWithRect:options:context:")
     func draw(with rect: CGRect, options: Int, context: NSStringDrawingContext?) {
         let lineLimit = options & 1 == 0 ? 1 : context?.state.maximumNumberOfLines ?? 0
-        if let styled = styledLayout(size: rect.size, lineLimit: lineLimit) {
+        let size = drawingSize(rect.size, options: options)
+        if let styled = styledLayout(size: size, lineLimit: lineLimit) {
             styled.report(to: context)
             styled.draw(in: rect, alignment: drawingAlignment)
             return
         }
-        let layout = AttributedLayout(self, size: rect.size, lineLimit: lineLimit)
+        let layout = AttributedLayout(self, size: size, lineLimit: lineLimit)
         layout.report(to: context)
         drawLines(layout.lines, in: rect, font: layout.font, color: layout.color, alignment: layout.alignment)
     }
