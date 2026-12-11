@@ -46,10 +46,17 @@ private func make(_ made: Alias?, in alias: UnsafeMutablePointer<UnsafeMutableRa
     return 0
 }
 
-/// Where an alias's item is now, and whether the alias has it elsewhere.
+/// Where an alias's item is now, and whether the alias had it elsewhere:
+/// the alias is made one of where it is, as resolving one that needs
+/// updating leaves it.
 private func resolve(_ handle: UnsafeMutableRawPointer?) throws(MacError) -> (path: String, changed: Bool) {
-    guard let alias = alias(at: storage(handle)) else { throw .parameter }
-    return try alias.resolve(in: fileSystem)
+    guard let handle, let record = storage(handle), let alias = alias(at: record) else { throw .parameter }
+    let found = try alias.resolve(in: fileSystem)
+    if found.changed, let moved = try? Alias(target: found.path),
+       let new = bytes(of: moved, userType: record.loadUnaligned(as: UInt32.self)) {
+        _ = Handles.set(handle, to: new)
+    }
+    return found
 }
 
 private func isFolder(_ path: String) -> Bool {
@@ -138,7 +145,7 @@ public func ResolveAliasWithMountFlags(_ from: UnsafePointer<FSSpec>?, _ handle:
     changed?.pointee = 0
     guard let alias = alias(at: storage(handle)) else { return MacError.parameter.osErr }
     do {
-        let (path, moved) = try alias.resolve(in: fileSystem)
+        let (path, moved) = try resolve(handle)
         store(fileSystem.spec(forPath: path), in: target)
         changed?.pointee = moved ? 1 : 0
         return 0
@@ -197,6 +204,11 @@ public func MatchAlias(_ from: UnsafePointer<FSSpec>?, _ rules: UInt, _ handle: 
         needsUpdate?.pointee = moved ? 1 : 0
         return 0
     } catch {
+        // An item that is nowhere is still listed, where it was.
+        if error == .fileNotFound, let alias = alias(at: storage(handle)) {
+            store(fileSystem.spec(forPath: alias.path), in: list)
+            count.pointee = 1
+        }
         return error.osErr
     }
 }
@@ -268,8 +280,8 @@ private func update(_ handle: UnsafeMutableRawPointer?, to target: String?, _ ch
     guard let target = target.flatMap({ fileSystem.lookUp($0) }), let made = try? Alias(target: target) else { return MacError.fileNotFound.osErr }
     let userType = record.loadUnaligned(as: UInt32.self)
     guard let new = bytes(of: made, userType: userType) else { return MacError.parameter.osErr }
-    guard new != Handles.bytes(handle) else { return 0 }
-    guard Handles.set(handle, to: new) else { return MacError.memoryFull.osErr }
+    // An alias brought up to date is reported changed, whatever it had.
+    guard new == Handles.bytes(handle) || Handles.set(handle, to: new) else { return MacError.memoryFull.osErr }
     changed?.pointee = 1
     return 0
 }
