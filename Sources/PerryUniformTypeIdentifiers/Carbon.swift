@@ -170,7 +170,9 @@ public func HSetState(_ handle: UnsafeMutableRawPointer?, _ state: Int8) {
 @c(_HLock) public func HLock(_ handle: UnsafeMutableRawPointer?) { updateHandleState(handle) { $0 | 0x80 } }
 @c(_HUnlock) public func HUnlock(_ handle: UnsafeMutableRawPointer?) { updateHandleState(handle) { $0 & ~0x80 } }
 @c(_HLockHi) public func HLockHi(_ handle: UnsafeMutableRawPointer?) { HLock(handle) }
-@c(_HPurge) public func HPurge(_ handle: UnsafeMutableRawPointer?) { updateHandleState(handle) { $0 | 0x40 } }
+/// void HPurge(Handle): nothing is purged, and a handle's state doesn't say
+/// it may be, as Mac OS X's doesn't.
+@c(_HPurge) public func HPurge(_ handle: UnsafeMutableRawPointer?) { updateHandleState(handle) { $0 } }
 @c(_HNoPurge) public func HNoPurge(_ handle: UnsafeMutableRawPointer?) { updateHandleState(handle) { $0 & ~0x40 } }
 
 @c(_TempHLock)
@@ -191,7 +193,8 @@ public func GetHandleSize(_ handle: UnsafeMutableRawPointer?) -> Int {
         lastMemoryError = -109
         return 0
     }
-    lastMemoryError = 0
+    // An empty handle has no size: nilHandleErr.
+    lastMemoryError = handle.pointee.block == nil ? -109 : 0
     return handle.pointee.size
 }
 
@@ -307,11 +310,11 @@ public func NewEmptyHandle() -> UnsafeMutableRawPointer? {
 }
 
 /// void EmptyHandle(Handle): frees the handle's block and keeps the
-/// handle, as purging does; memLockedErr for a locked one.
+/// handle, as purging does; memPurErr for a locked one.
 @c(_EmptyHandle)
 public func EmptyHandle(_ handle: UnsafeMutableRawPointer?) {
     guard let entry = master(handle) else { lastMemoryError = -109; return }
-    guard entry.pointee.state & 0x80 == 0 else { lastMemoryError = -117; return }   // memLockedErr
+    guard entry.pointee.state & 0x80 == 0 else { lastMemoryError = -112; return }   // memPurErr
     free(entry.pointee.block)
     entry.pointee.block = nil
     entry.pointee.size = 0
@@ -319,11 +322,11 @@ public func EmptyHandle(_ handle: UnsafeMutableRawPointer?) {
 }
 
 /// void ReallocateHandle(Handle, Size): a new block of the size for the
-/// handle, what it had freed; its lock and purge flags are cleared.
+/// handle, what it had freed, locked or not; its lock and purge flags are
+/// cleared.
 @c(_ReallocateHandle)
 public func ReallocateHandle(_ handle: UnsafeMutableRawPointer?, _ size: Int) {
     guard let entry = master(handle) else { lastMemoryError = -109; return }
-    guard entry.pointee.state & 0x80 == 0 else { lastMemoryError = -117; return }
     guard size >= 0, let block = malloc(max(size, 1)) else { lastMemoryError = -108; return }
     free(entry.pointee.block)
     entry.pointee.block = block
