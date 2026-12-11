@@ -4,67 +4,76 @@ import GraphiteCore
 import GraphiteText
 import Synchronization
 
-// The Font Manager: what QuickDraw asked of it (RealFont, FMSwapFont,
-// FontMetrics, OutlineMetrics), its switches, and Mac OS X's own calls, which
-// list the fonts installed and read them.
+// The Font Manager's calls, over Graphite's: what QuickDraw asks of it
+// (RealFont, FMSwapFont, FontMetrics, OutlineMetrics), its switches, and Mac
+// OS X's own calls, which list the fonts installed and read them. Graphite
+// has the answers (FontManager, FontCatalog); here they are given C's shapes,
+// and an FMFont is a font of the table in fonts.c.
 //
 // A family is a QuickDraw font number: a classic one (20 is Times), drawn in
 // the installed family of its name or the one most like it, or the number of
 // a font activated or found by name. Its fonts are the font files of that
-// family's name in the system's font folders, each an FMFont with the style
-// its file says it has.
+// family's name in the system's font folders.
 
 // MARK: - Families and their fonts
 
-/// A font file's style, as QuickDraw's: bold (1) and italic (2).
-private func style(of entry: FontFinder.Entry) -> Int16 {
-    let words = entry.style.lowercased()
-    var style: Int16 = 0
-    if words.contains("bold") || words.contains("black") || words.contains("heavy") { style |= 1 }
-    if words.contains("italic") || words.contains("oblique") { style |= 2 }
-    return style
-}
-
-/// The name of the installed family a font number is drawn in; nil for a
-/// number with no family, or one drawn in the built-in font.
-private func installedFamily(_ family: Int16) -> String? {
-    let own = carbon_family_font(family)
-    if own != 0 {
+/// The font files installed, by family and style. A file becomes an FMFont
+/// when one is asked for, so listing families reads no font.
+private let catalog = FontCatalog<FontFinder.Entry>(
+    members: fontFinder.fonts.sorted { $0.path < $1.path }.map {
+        FontCatalog.Member(font: $0, family: $0.family, style: TextStyle(styleName: $0.style))
+    },
+    registry: installed,
+    number: { name in
+        let number = name.withCString { carbon_family_number($0) }
+        return number == 0 ? nil : number
+    },
+    name: { family in
+        let own = carbon_family_font(family)
         var name = [CChar](repeating: 0, count: 256)
-        guard carbon_font_family(own, &name, name.count) else { return nil }
+        guard own != 0, carbon_font_family(own, &name, name.count) else { return nil }
         return String(cString: name)
-    }
-    guard installed.name(of: family) != nil else { return nil }
-    return (installed.face(family: family) as? FreeTypeFace)?.familyName
+    })
+
+/// The switches, which are every family's.
+private let fontManager = FontManager(fonts: installed)
+
+/// The Font Manager for a family's own fonts.
+private func manager(for family: Int16) -> FontManager {
+    FontManager(fonts: fontRegistry(family: family))
 }
 
-/// The fonts of a family: each font file's face of the family's name, and
-/// its style. A font from memory is its family's one font.
+/// A font file's FMFont; 0 for a file that isn't a font any more.
+private func reference(_ entry: FontFinder.Entry) -> UInt32 {
+    entry.path.withCString { carbon_font_reference($0, Int32(entry.index)) }
+}
+
+/// The font file an FMFont is of; nil for a font from memory, or none.
+private func entry(of font: UInt32) -> FontFinder.Entry? {
+    var path = [CChar](repeating: 0, count: 4097)
+    guard carbon_font_file(font, &path, path.count) else { return nil }
+    let file = String(cString: path)
+    return catalog.members.lazy.map(\.font).first { $0.path == file && reference($0) == font }
+}
+
+/// The fonts of a family, each with its style. A font from memory is its
+/// family's one font.
 private func fonts(of family: Int16) -> [(font: UInt32, style: Int16)] {
-    guard let name = installedFamily(family)?.lowercased() else { return [] }
-    // One font a style: the first file of it, by path.
-    var found: [(font: UInt32, style: Int16)] = []
-    for entry in fontFinder.fonts.filter({ $0.family.lowercased() == name }).sorted(by: { $0.path < $1.path }) {
-        let has = style(of: entry)
-        guard !found.contains(where: { $0.style == has }) else { continue }
-        let font = entry.path.withCString { carbon_font_reference($0, Int32(entry.index)) }
-        if font != 0 { found.append((font, has)) }
+    let found = catalog.instances(of: family).compactMap { instance -> (font: UInt32, style: Int16)? in
+        let font = reference(instance.font)
+        return font == 0 ? nil : (font, Int16(instance.style.rawValue))
     }
     let own = carbon_family_font(family)
-    if found.isEmpty, own != 0 { found.append((own, 0)) }
-    return found.sorted { $0.style < $1.style }
+    return found.isEmpty && own != 0 ? [(font: own, style: Int16(0))] : found
 }
 
-/// Whether a font number is a family's.
-private func isFamily(_ family: Int16) -> Bool {
-    carbon_family_font(family) != 0 || installed.name(of: family) != nil
-}
-
-/// The font of a family nearest a style: the one with its bold and italic,
-/// else the plain one, else any.
+/// The font of a family nearest a style, and the style it has.
 private func font(of family: Int16, style: Int16) -> (font: UInt32, style: Int16)? {
-    let all = fonts(of: family)
-    return all.first { $0.style == style & 3 } ?? all.first { $0.style == 0 } ?? all.first
+    if let instance = catalog.instance(of: family, style: TextStyle(rawValue: UInt8(truncatingIfNeeded: style))) {
+        let font = reference(instance.font)
+        if font != 0 { return (font, Int16(instance.style.rawValue)) }
+    }
+    return fonts(of: family).first
 }
 
 /// For FMGetFontFromFontFamilyInstance.
@@ -77,53 +86,15 @@ public func carbon_family_instance_font(_ family: Int16, _ style: Int16, _ font:
     return true
 }
 
-/// A family's number by its name: a classic one, or that of an installed
-/// font; 0 for a name with no font.
-private func familyNumber(_ name: String) -> Int16 {
-    installed.number(of: name) ?? name.withCString { carbon_family_number($0) }
-}
-
-/// The classic families that have a font here, by number.
-private func classicFamilies() -> [Int16] {
-    FontRegistry.classicFamilies.keys.sorted().filter { installedFamily($0) != nil }
-}
-
-/// Every family's number: the classic ones, then each installed family's
-/// in the order of their names.
-private func allFamilies() -> [Int16] {
-    var seen = Set<String>(), numbers = classicFamilies()
-    var listed = Set(numbers)
-    for entry in fontFinder.fonts.sorted(by: { $0.family.lowercased() < $1.family.lowercased() }) {
-        guard seen.insert(entry.family.lowercased()).inserted else { continue }
-        let number = familyNumber(entry.family)
-        if number != 0, listed.insert(number).inserted { numbers.append(number) }
-    }
-    return numbers
-}
-
-/// Every installed font.
-private func allFonts() -> [UInt32] {
-    fontFinder.fonts.compactMap { entry in
-        let font = entry.path.withCString { carbon_font_reference($0, Int32(entry.index)) }
-        return font == 0 ? nil : font
-    }
-}
-
 // MARK: - Iterators
 
-private let kFMIterationCompleted: Int32 = -980
-private let kFMInvalidFontFamilyErr: Int32 = -981
-private let kFMInvalidFontErr: Int32 = -982
-/// What Mac OS X 10.5 answers for an FMFont that is none.
 private let noSuchFont = Int32(MacError.parameter.osErr)
-private let kFMFontTableAccessErr: Int32 = -984
-private let kFMFontContainerAccessErr: Int32 = -985
 
-/// What an iterator goes over, and how far it has gone.
-private struct FontIteration {
-    var families: [Int16] = []
-    var fonts: [(font: UInt32, style: Int16)] = []
-    var next = 0
+/// What an iterator goes over.
+private enum FontIteration {
+    case families(FontIterator<Int16>)
+    case fonts(FontIterator<FontFinder.Entry>)
+    case instances(FontIterator<(font: UInt32, style: Int16)>)
 }
 
 private struct FontIterators {
@@ -169,21 +140,23 @@ private func restart(_ iterator: UnsafeMutableRawPointer?, _ iteration: FontIter
     }
 }
 
-/// The next of an iteration, or the error to give.
-private func advance<Item>(_ iterator: UnsafeMutableRawPointer?, _ item: (FontIteration) -> Item?) -> Result<Item, MacStatus> {
-    guard let number = number(of: iterator) else { return .failure(MacStatus(Int32(MacError.parameter.osErr))) }
+/// The next of an iteration: nil, and the error to give, where there is
+/// none.
+private func advance<Item>(_ iterator: UnsafeMutableRawPointer?, _ status: inout Int32,
+                           _ next: (inout FontIteration) -> Item?) -> Item? {
+    status = Int32(MacError.parameter.osErr)
+    guard let number = number(of: iterator) else { return nil }
     return iterators.withLock { state in
-        guard let iteration = state.open[number] else { return .failure(MacStatus(Int32(MacError.parameter.osErr))) }
-        guard let found = item(iteration) else { return .failure(MacStatus(kFMIterationCompleted)) }
-        state.open[number]?.next += 1
-        return .success(found)
+        guard var iteration = state.open[number] else { return nil }
+        let item = next(&iteration)
+        state.open[number] = iteration
+        status = item == nil ? FontManager.iterationCompleted : 0
+        return item
     }
 }
 
-private struct MacStatus: Error {
-    var status: Int32
-    init(_ status: Int32) { self.status = status }
-}
+/// Every installed font file.
+private func allFonts() -> FontIteration { .fonts(FontIterator(catalog.fonts)) }
 
 /// OSStatus FMCreateFontFamilyIterator(const FMFilter *, void *refCon,
 /// OptionBits, FMFontFamilyIterator *): over every family installed,
@@ -191,7 +164,7 @@ private struct MacStatus: Error {
 @c(_FMCreateFontFamilyIterator)
 public func FMCreateFontFamilyIterator(_ filter: UnsafeRawPointer?, _ refCon: UnsafeMutableRawPointer?, _ options: UInt32,
                                        _ iterator: UnsafeMutableRawPointer?) -> Int32 {
-    begin(iterator, FontIteration(families: allFamilies()))
+    begin(iterator, .families(FontIterator(catalog.families)))
 }
 
 @c(_FMDisposeFontFamilyIterator)
@@ -200,19 +173,21 @@ public func FMDisposeFontFamilyIterator(_ iterator: UnsafeMutableRawPointer?) ->
 @c(_FMResetFontFamilyIterator)
 public func FMResetFontFamilyIterator(_ filter: UnsafeRawPointer?, _ refCon: UnsafeMutableRawPointer?, _ options: UInt32,
                                       _ iterator: UnsafeMutableRawPointer?) -> Int32 {
-    restart(iterator, FontIteration(families: allFamilies()))
+    restart(iterator, .families(FontIterator(catalog.families)))
 }
 
 /// OSStatus FMGetNextFontFamily(FMFontFamilyIterator *, FMFontFamily *):
 /// kFMIterationCompleted after the last.
 @c(_FMGetNextFontFamily)
 public func FMGetNextFontFamily(_ iterator: UnsafeMutableRawPointer?, _ family: UnsafeMutablePointer<Int16>?) -> Int32 {
-    switch advance(iterator, { $0.next < $0.families.count ? $0.families[$0.next] : nil }) {
-    case .success(let found):
-        family?.pointee = found
-        return 0
-    case .failure(let error): return error.status
+    var status: Int32 = 0
+    let found = advance(iterator, &status) { iteration -> Int16? in
+        guard case .families(var families) = iteration else { return nil }
+        defer { iteration = .families(families) }
+        return families.next()
     }
+    if let found { family?.pointee = found }
+    return status
 }
 
 /// OSStatus FMCreateFontIterator(const FMFilter *, void *refCon, OptionBits,
@@ -220,7 +195,7 @@ public func FMGetNextFontFamily(_ iterator: UnsafeMutableRawPointer?, _ family: 
 @c(_FMCreateFontIterator)
 public func FMCreateFontIterator(_ filter: UnsafeRawPointer?, _ refCon: UnsafeMutableRawPointer?, _ options: UInt32,
                                  _ iterator: UnsafeMutableRawPointer?) -> Int32 {
-    begin(iterator, FontIteration(fonts: allFonts().map { ($0, 0) }))
+    begin(iterator, allFonts())
 }
 
 @c(_FMDisposeFontIterator)
@@ -229,17 +204,24 @@ public func FMDisposeFontIterator(_ iterator: UnsafeMutableRawPointer?) -> Int32
 @c(_FMResetFontIterator)
 public func FMResetFontIterator(_ filter: UnsafeRawPointer?, _ refCon: UnsafeMutableRawPointer?, _ options: UInt32,
                                 _ iterator: UnsafeMutableRawPointer?) -> Int32 {
-    restart(iterator, FontIteration(fonts: allFonts().map { ($0, 0) }))
+    restart(iterator, allFonts())
 }
 
 @c(_FMGetNextFont)
 public func FMGetNextFont(_ iterator: UnsafeMutableRawPointer?, _ font: UnsafeMutablePointer<UInt32>?) -> Int32 {
-    switch advance(iterator, { $0.next < $0.fonts.count ? $0.fonts[$0.next].font : nil }) {
-    case .success(let found):
-        font?.pointee = found
-        return 0
-    case .failure(let error): return error.status
+    var status: Int32 = 0
+    let found = advance(iterator, &status) { iteration -> UInt32? in
+        guard case .fonts(var files) = iteration else { return nil }
+        defer { iteration = .fonts(files) }
+        // A file that isn't a font any more is passed over.
+        while let file = files.next() {
+            let font = reference(file)
+            if font != 0 { return font }
+        }
+        return nil
     }
+    if let found { font?.pointee = found }
+    return status
 }
 
 /// OSStatus FMCreateFontFamilyInstanceIterator(FMFontFamily,
@@ -247,8 +229,8 @@ public func FMGetNextFont(_ iterator: UnsafeMutableRawPointer?, _ font: UnsafeMu
 /// style and, being an outline font, a size of 0.
 @c(_FMCreateFontFamilyInstanceIterator)
 public func FMCreateFontFamilyInstanceIterator(_ family: Int16, _ iterator: UnsafeMutableRawPointer?) -> Int32 {
-    guard isFamily(family) else { return kFMInvalidFontFamilyErr }
-    return begin(iterator, FontIteration(fonts: fonts(of: family)))
+    guard catalog.isFamily(family) else { return FontManager.invalidFontFamily }
+    return begin(iterator, .instances(FontIterator(fonts(of: family))))
 }
 
 @c(_FMDisposeFontFamilyInstanceIterator)
@@ -256,21 +238,25 @@ public func FMDisposeFontFamilyInstanceIterator(_ iterator: UnsafeMutableRawPoin
 
 @c(_FMResetFontFamilyInstanceIterator)
 public func FMResetFontFamilyInstanceIterator(_ family: Int16, _ iterator: UnsafeMutableRawPointer?) -> Int32 {
-    guard isFamily(family) else { return kFMInvalidFontFamilyErr }
-    return restart(iterator, FontIteration(fonts: fonts(of: family)))
+    guard catalog.isFamily(family) else { return FontManager.invalidFontFamily }
+    return restart(iterator, .instances(FontIterator(fonts(of: family))))
 }
 
 @c(_FMGetNextFontFamilyInstance)
 public func FMGetNextFontFamilyInstance(_ iterator: UnsafeMutableRawPointer?, _ font: UnsafeMutablePointer<UInt32>?,
                                         _ style: UnsafeMutablePointer<Int16>?, _ size: UnsafeMutablePointer<Int16>?) -> Int32 {
-    switch advance(iterator, { $0.next < $0.fonts.count ? $0.fonts[$0.next] : nil }) {
-    case .success(let found):
+    var status: Int32 = 0
+    let found = advance(iterator, &status) { iteration -> (font: UInt32, style: Int16)? in
+        guard case .instances(var instances) = iteration else { return nil }
+        defer { iteration = .instances(instances) }
+        return instances.next()
+    }
+    if let found {
         font?.pointee = found.font
         style?.pointee = found.style
         size?.pointee = 0
-        return 0
-    case .failure(let error): return error.status
     }
+    return status
 }
 
 // MARK: - Families
@@ -280,8 +266,7 @@ public func FMGetNextFontFamilyInstance(_ iterator: UnsafeMutableRawPointer?, _ 
 @c(_FMGetFontFamilyFromName)
 public func FMGetFontFamilyFromName(_ name: UnsafePointer<UInt8>?) -> Int16 {
     guard let name, name.pointee > 0 else { return -1 }
-    let number = familyNumber(MacRoman.decode(UnsafeBufferPointer(start: name + 1, count: Int(name.pointee))))
-    return number == 0 ? -1 : number
+    return catalog.number(ofFamilyNamed: MacRoman.decode(UnsafeBufferPointer(start: name + 1, count: Int(name.pointee)))) ?? -1
 }
 
 /// The fonts never change while a program runs: one generation.
@@ -291,7 +276,7 @@ private let generation: UInt32 = 1
 
 @c(_FMGetFontFamilyGeneration)
 public func FMGetFontFamilyGeneration(_ family: Int16, _ result: UnsafeMutablePointer<UInt32>?) -> Int32 {
-    guard isFamily(family) else { return kFMInvalidFontFamilyErr }
+    guard catalog.isFamily(family) else { return FontManager.invalidFontFamily }
     result?.pointee = generation
     return 0
 }
@@ -303,7 +288,7 @@ public func FMGetFontFamilyGeneration(_ family: Int16, _ result: UnsafeMutablePo
 public func FMGetFontFamilyResource(_ family: Int16, _ style: Int16, _ size: Int16, _ bufferSize: Int, _ buffer: UnsafeMutableRawPointer?,
                                     _ actual: UnsafeMutablePointer<Int>?) -> Int32 {
     actual?.pointee = 0
-    guard isFamily(family) else { return kFMInvalidFontFamilyErr }
+    guard catalog.isFamily(family) else { return FontManager.invalidFontFamily }
     return Int32(MacError.resourceNotFound.osErr)
 }
 
@@ -314,8 +299,8 @@ public func FMFontGetCGFontRefFromFontFamilyInstance(_ family: Int16, _ style: I
                                                      _ intrinsic: UnsafeMutablePointer<Int16>?) -> Int32 {
     result?.pointee = nil
     // memFullErr is what Mac OS X 10.5 gives a family that is none.
-    guard isFamily(family) else { return Int32(MacError.memoryFull.osErr) }
-    guard let found = font(of: family, style: style), let made = carbon_font_cgfont(found.font) else { return kFMInvalidFontErr }
+    guard catalog.isFamily(family) else { return Int32(MacError.memoryFull.osErr) }
+    guard let found = font(of: family, style: style), let made = carbon_font_cgfont(found.font) else { return FontManager.invalidFont }
     result?.pointee = made
     intrinsic?.pointee = found.style
     return 0
@@ -348,7 +333,7 @@ public func FMGetFontGeneration(_ font: UInt32, _ result: UnsafeMutablePointer<U
 @c(_FMGetFontFormat)
 public func FMGetFontFormat(_ font: UInt32, _ format: UnsafeMutablePointer<UInt32>?) -> Int32 {
     guard let (data, directory) = tables(of: font) else { return noSuchFont }
-    format?.pointee = big32(data, directory) == 0x4F54_544F ? 0x7479_7031 : 0x7472_7565     // 'OTTO': 'typ1', else 'true'
+    format?.pointee = FontManager.format(scalerType: FourCharCode(rawValue: big32(data, directory))).rawValue
     return 0
 }
 
@@ -359,7 +344,7 @@ public func FMGetFontTableDirectory(_ font: UInt32, _ length: Int, _ buffer: Uns
     actual?.pointee = 0
     guard let (data, directory) = tables(of: font) else { return noSuchFont }
     let size = 12 + big16(data, directory + 4) * 16
-    guard directory + size <= data.count else { return kFMFontTableAccessErr }
+    guard directory + size <= data.count else { return FontManager.fontTableAccess }
     actual?.pointee = size
     if let buffer { buffer.copyMemory(from: data.baseAddress! + directory, byteCount: min(size, max(length, 0))) }
     return 0
@@ -374,25 +359,25 @@ public func FMGetFontTable(_ font: UInt32, _ tag: UInt32, _ offset: Int, _ lengt
     actual?.pointee = 0
     guard let (data, directory) = tables(of: font) else { return noSuchFont }
     let count = big16(data, directory + 4)
-    guard directory + 12 + count * 16 <= data.count else { return kFMFontTableAccessErr }
+    guard directory + 12 + count * 16 <= data.count else { return FontManager.fontTableAccess }
     for index in 0 ..< count {
         let record = directory + 12 + index * 16
         guard big32(data, record) == tag else { continue }
         let start = Int(big32(data, record + 8)), extent = Int(big32(data, record + 12))
-        guard start + extent <= data.count else { return kFMFontTableAccessErr }
+        guard start + extent <= data.count else { return FontManager.fontTableAccess }
         actual?.pointee = extent
         guard let buffer else { return 0 }
-        guard offset >= 0, length >= 0, offset + length <= extent else { return Int32(MacError.parameter.osErr) }
-        if length > 0 { buffer.copyMemory(from: data.baseAddress! + start + offset, byteCount: length) }
+        guard let wanted = try? FontManager.tableRange(size: extent, offset: offset, length: length) else { return Int32(MacError.parameter.osErr) }
+        if !wanted.isEmpty { buffer.copyMemory(from: data.baseAddress! + start + wanted.lowerBound, byteCount: wanted.count) }
         return 0
     }
-    return kFMFontTableAccessErr
+    return FontManager.fontTableAccess
 }
 
 /// A font's file as an FSSpec.
 private func container(of font: UInt32, _ spec: UnsafeMutablePointer<FSSpec>?) -> Int32 {
     var path = [CChar](repeating: 0, count: 4097)
-    guard carbon_font_file(font, &path, path.count) else { return kFMFontContainerAccessErr }
+    guard carbon_font_file(font, &path, path.count) else { return FontManager.fontContainerAccess }
     store(fileSystem.spec(forPath: String(cString: path)), in: spec)
     return 0
 }
@@ -405,8 +390,8 @@ public func FMGetFontContainer(_ font: UInt32, _ spec: UnsafeMutablePointer<FSSp
 
 @c(_FMGetFontContainerFromFontFamilyInstance)
 public func FMGetFontContainerFromFontFamilyInstance(_ family: Int16, _ style: Int16, _ size: Int16, _ spec: UnsafeMutablePointer<FSSpec>?) -> Int32 {
-    guard isFamily(family) else { return kFMInvalidFontFamilyErr }
-    guard let found = font(of: family, style: style) else { return kFMFontContainerAccessErr }
+    guard catalog.isFamily(family) else { return FontManager.invalidFontFamily }
+    guard let found = font(of: family, style: style) else { return FontManager.fontContainerAccess }
     return container(of: found.font, spec)
 }
 
@@ -414,69 +399,42 @@ public func FMGetFontContainerFromFontFamilyInstance(_ family: Int16, _ style: I
 /// FMFontStyle *): the family a font is of, and the style it has in it.
 @c(_FMGetFontFamilyInstanceFromFont)
 public func FMGetFontFamilyInstanceFromFont(_ font: UInt32, _ family: UnsafeMutablePointer<Int16>?, _ style: UnsafeMutablePointer<Int16>?) -> Int32 {
-    var name = [CChar](repeating: 0, count: 256)
-    guard carbon_font_family(font, &name, name.count) else { return noSuchFont }
-    // The classic number a family of the name has, if it has one.
-    // or that is drawn in the family: Times before New York, where both are.
-    let own = carbon_font_family_number(font)
-    let named = String(cString: name)
-    let number = installed.number(of: named) ?? classicFamilies().last { installedFamily($0)?.lowercased() == named.lowercased() } ?? own
-    var path = [CChar](repeating: 0, count: 4097)
-    var has: Int16 = 0
-    if carbon_font_file(font, &path, path.count) {
-        let file = String(cString: path)
-        if let entry = fontFinder.fonts.first(where: { $0.path == file && carbon_font_reference($0.path, Int32($0.index)) == font }) {
-            has = PerryCarbon.style(of: entry)
-        }
-    }
-    family?.pointee = number
-    style?.pointee = has
+    guard tables(of: font) != nil else { return noSuchFont }
+    // A font from memory is the one font of its own family.
+    let instance = entry(of: font).flatMap { catalog.instance(of: $0) }
+    family?.pointee = instance?.family ?? carbon_font_family_number(font)
+    style?.pointee = Int16(instance?.style.rawValue ?? 0)
     return 0
 }
 
 // MARK: - The switches
 
-private struct FontSwitches {
-    var outlinePreferred = false
-    var preserveGlyph = false
-    var fractEnable = false
-    var scaleDisable = false
-    var antiAliased = true
-    var antiAliasMinimum: Int16 = 12
-}
-
-private let switches = Mutex(FontSwitches())
-
 /// void SetOutlinePreferred(Boolean): every font here is an outline one.
-@c(_SetOutlinePreferred) public func SetOutlinePreferred(_ preferred: UInt8) { switches.withLock { $0.outlinePreferred = preferred != 0 } }
-@c(_GetOutlinePreferred) public func GetOutlinePreferred() -> UInt8 { switches.withLock { $0.outlinePreferred ? 1 : 0 } }
+@c(_SetOutlinePreferred) public func SetOutlinePreferred(_ preferred: UInt8) { fontManager.outlinePreferred = preferred != 0 }
+@c(_GetOutlinePreferred) public func GetOutlinePreferred() -> UInt8 { fontManager.outlinePreferred ? 1 : 0 }
 
 /// void SetPreserveGlyph(Boolean): glyphs are never squeezed to a line's
 /// height here.
-@c(_SetPreserveGlyph) public func SetPreserveGlyph(_ preserve: UInt8) { switches.withLock { $0.preserveGlyph = preserve != 0 } }
-@c(_GetPreserveGlyph) public func GetPreserveGlyph() -> UInt8 { switches.withLock { $0.preserveGlyph ? 1 : 0 } }
+@c(_SetPreserveGlyph) public func SetPreserveGlyph(_ preserve: UInt8) { fontManager.preserveGlyph = preserve != 0 }
+@c(_GetPreserveGlyph) public func GetPreserveGlyph() -> UInt8 { fontManager.preserveGlyph ? 1 : 0 }
 
 /// void SetFractEnable(Boolean) and SetFScaleDisable(Boolean): kept; text
 /// is measured in whole pixels and fonts are drawn at the size asked.
-@c(_SetFractEnable) public func SetFractEnable(_ enable: UInt8) { switches.withLock { $0.fractEnable = enable != 0 } }
-@c(_SetFScaleDisable) public func SetFScaleDisable(_ disable: UInt8) { switches.withLock { $0.scaleDisable = disable != 0 } }
+@c(_SetFractEnable) public func SetFractEnable(_ enable: UInt8) { fontManager.fractionalWidths = enable != 0 }
+@c(_SetFScaleDisable) public func SetFScaleDisable(_ disable: UInt8) { fontManager.scalingDisabled = disable != 0 }
 
 /// OSStatus SetAntiAliasedTextEnabled(Boolean, SInt16 minFontSize).
 @c(_SetAntiAliasedTextEnabled)
 public func SetAntiAliasedTextEnabled(_ enable: UInt8, _ minimum: Int16) -> Int32 {
-    switches.withLock {
-        $0.antiAliased = enable != 0
-        $0.antiAliasMinimum = minimum
-    }
+    fontManager.setAntiAliasing(enabled: enable != 0, minimumSize: minimum)
     return 0
 }
 
 @c(_IsAntiAliasedTextEnabled)
 public func IsAntiAliasedTextEnabled(_ minimum: UnsafeMutablePointer<Int16>?) -> UInt8 {
-    switches.withLock {
-        minimum?.pointee = $0.antiAliasMinimum
-        return $0.antiAliased ? 1 : 0
-    }
+    let (enabled, size) = fontManager.antiAliasing
+    minimum?.pointee = size
+    return enabled ? 1 : 0
 }
 
 @c(_GetDefFontSize) public func GetDefFontSize() -> Int16 { LMGetSysFontSize() == 0 ? 12 : LMGetSysFontSize() }
@@ -484,39 +442,26 @@ public func IsAntiAliasedTextEnabled(_ minimum: UnsafeMutablePointer<Int16>?) ->
 
 // MARK: - What QuickDraw asks
 
-/// A port to measure a family's text with.
-private func measuring(family: Int16, size: Int16, face: Int16) -> Graphite2D.Port {
-    let port = Graphite2D.Port(portRect: .zero)
-    port.text = TextSettings(font: family, face: UInt8(truncatingIfNeeded: face), size: size, mode: .srcOr)
-    return port
-}
-
-/// One to measure the current port's text with.
-private func measuringCurrent() -> Graphite2D.Port {
+/// The current port's font, size and style.
+private func currentText() -> (family: Int16, size: Int16, style: TextStyle) {
     let record = carbon_current_port().pointee
-    return measuring(family: record.textFont, size: record.textSize, face: record.textFace)
-}
-
-/// The face a family is drawn in.
-private func face(of family: Int16) -> any FontFace {
-    fontRegistry(family: family).face(family: family)
+    return (record.textFont, record.textSize, TextStyle(rawValue: UInt8(truncatingIfNeeded: record.textFace)))
 }
 
 /// Boolean RealFont(short fontNum, short size): whether a family has the
 /// size: any, for an outline font.
 @c(_RealFont)
 public func RealFont(_ family: Int16, _ size: Int16) -> UInt8 {
-    guard isFamily(family) else { return 0 }
-    let face = face(of: family)
-    if let strike = face.strikeSize { return strike == Int(size) ? 1 : 0 }
-    return 1
+    guard catalog.isFamily(family) else { return 0 }
+    return carbon_family_font(family) != 0 || manager(for: family).realFont(family: family, size: size) ? 1 : 0
 }
 
 /// Boolean IsOutline(Point numer, Point denom): whether the current port's
 /// text is drawn from outlines.
 @c(_IsOutline)
 public func IsOutline(_ numer: Point, _ denom: Point) -> UInt8 {
-    face(of: carbon_current_port().pointee.textFont).strikeSize == nil ? 1 : 0
+    let family = currentText().family
+    return manager(for: family).isOutline(family: family) ? 1 : 0
 }
 
 /// OSErr FetchFontInfo(SInt16 fontID, SInt16 fontSize, SInt16 fontStyle,
@@ -524,8 +469,7 @@ public func IsOutline(_ numer: Point, _ denom: Point) -> UInt8 {
 @c(_FetchFontInfo)
 public func FetchFontInfo(_ family: Int16, _ size: Int16, _ style: Int16, _ info: UnsafeMutablePointer<FontInfo>?) -> Int16 {
     guard let info else { return MacError.parameter.osErr }
-    let port = measuring(family: family, size: size, face: style)
-    let metrics = port.fontInfo(fonts: fontRegistry(family: family))
+    let metrics = manager(for: family).fontInfo(family: family, size: size, style: TextStyle(rawValue: UInt8(truncatingIfNeeded: style)))
     info.pointee = FontInfo(ascent: metrics.ascent, descent: metrics.descent, widMax: metrics.widMax, leading: metrics.leading)
     return 0
 }
@@ -539,37 +483,23 @@ private struct FontAnswers {
 
 private let answers = Mutex(FontAnswers())
 
-/// A WidthTable for a port's text: each character's width, and what was
-/// asked for.
-private func widthTable(_ port: Graphite2D.Port, numer: Point, denom: Point) -> [UInt8] {
-    let registry = fontRegistry(family: port.text.font)
+/// A width table as a program here reads it: C's WidthTable, in a handle
+/// the size Mac OS X's is.
+private func bytes(of table: FontManager.WidthTable) -> [UInt8] {
     var bytes: [UInt8] = []
     func put<Value: FixedWidthInteger>(_ value: Value) { withUnsafeBytes(of: value) { bytes.append(contentsOf: $0) } }
-    for character in 0 ..< 256 {
-        put(Int32(port.textWidth(macRoman: [UInt8(character)], fonts: registry)) << 16)
-    }
+    for width in table.widths { put(width.rawValue) }
     put(Int(0))                                     // tabFont
     put(Int(0)); put(Int(0))                        // sExtra, style
-    put(port.text.font); put(port.text.size); put(Int16(port.text.face)); put(Int16(0))
-    put(numer.v); put(numer.h); put(denom.v); put(denom.h)
-    put(port.text.font)                             // aFID
+    put(table.family); put(table.size); put(Int16(table.style.rawValue)); put(Int16(0))
+    put(table.numer.v); put(table.numer.h); put(table.denom.v); put(table.denom.h)
+    put(table.family)                               // aFID
     put(Int(0))                                     // fHand
-    put(UInt8(0)); put(port.text.face)              // usedFam, aFace
-    put(Int16(0x0100)); put(Int16(0x0100)); put(Int16(0x0100)); put(Int16(0x0100))
-    put(port.text.size <= 0 ? Int16(12) : port.text.size)
-    put(Int16(2048))                                // tabSize: the handle's, as Mac OS X has it
-    bytes.append(contentsOf: [UInt8](repeating: 0, count: max(0, 2048 - bytes.count)))
-    return bytes
-}
-
-/// A handle of the Font Manager's own, given the bytes.
-private func answer(_ keyPath: WritableKeyPath<FontAnswers, UInt> & Sendable, _ bytes: [UInt8]) -> UnsafeMutableRawPointer? {
-    let handle = answers.withLock { state -> UInt in
-        if let handle = UnsafeMutableRawPointer(bitPattern: state[keyPath: keyPath]), Handles.set(handle, to: bytes) { return state[keyPath: keyPath] }
-        state[keyPath: keyPath] = UInt(bitPattern: Handles.make(bytes))
-        return state[keyPath: keyPath]
-    }
-    return UnsafeMutableRawPointer(bitPattern: handle)
+    put(UInt8(0)); put(table.style.rawValue)        // usedFam, aFace
+    for _ in 0 ..< 4 { put(Int16(0x0100)) }         // vOutput, hOutput, vFactor, hFactor
+    put(table.size <= 0 ? Int16(12) : table.size)   // aSize
+    put(Int16(FontManager.WidthTable.handleSize))   // tabSize
+    return bytes + [UInt8](repeating: 0, count: max(0, FontManager.WidthTable.handleSize - bytes.count))
 }
 
 /// void FontMetrics(FMetricRecPtr): the current port's font's measures in
@@ -577,97 +507,70 @@ private func answer(_ keyPath: WritableKeyPath<FontAnswers, UInt> & Sendable, _ 
 @c(_FontMetrics)
 public func FontMetrics(_ record: UnsafeMutableRawPointer?) {
     guard let record else { return }
-    let port = measuringCurrent()
-    let metrics = port.fontInfo(fonts: fontRegistry(family: port.text.font))
+    let (family, size, style) = currentText()
+    let manager = manager(for: family)
+    let metrics = manager.fontInfo(family: family, size: size, style: style)
     for (index, value) in [metrics.ascent, metrics.descent, metrics.leading, metrics.widMax].enumerated() {
         record.storeBytes(of: Int32(value) << 16, toByteOffset: index * 4, as: Int32.self)
     }
-    let one = Point(v: 1, h: 1)
-    record.storeBytes(of: answer(\.widths, widthTable(port, numer: one, denom: one)), toByteOffset: 16, as: UnsafeMutableRawPointer?.self)
+    let table = bytes(of: manager.widthTable(family: family, size: size, style: style))
+    let handle = answers.withLock { state -> UInt in
+        if let handle = UnsafeMutableRawPointer(bitPattern: state.widths), Handles.set(handle, to: table) { return state.widths }
+        state.widths = UInt(bitPattern: Handles.make(table))
+        return state.widths
+    }
+    record.storeBytes(of: UnsafeMutableRawPointer(bitPattern: handle), toByteOffset: 16, as: UnsafeMutableRawPointer?.self)
 }
 
 /// FMOutPtr FMSwapFont(const FMInput *): what QuickDraw needs to draw a
 /// family at a size in a style: the pixels each style adds, and the font's
-/// measures.
+/// measures. The record is the Font Manager's, overwritten by the next call.
 @c(_FMSwapFont)
 public func FMSwapFont(_ input: UnsafeRawPointer?) -> UnsafeMutableRawPointer? {
     guard let input else { return nil }
     let family = input.loadUnaligned(as: Int16.self), size = input.loadUnaligned(fromByteOffset: 2, as: Int16.self)
-    let face = input.load(fromByteOffset: 4, as: UInt8.self)
-    let port = measuring(family: family, size: size, face: Int16(face))
-    let metrics = port.fontInfo(fonts: fontRegistry(family: family))
-    // What the family's own font of the style hasn't is QuickDraw's to make.
-    let has = PerryCarbon.font(of: family, style: Int16(face))?.style ?? 0
-    let made = face & ~UInt8(truncatingIfNeeded: has & 3)
-    let style = TextStyle(rawValue: made)
-    var extra = style.contains(.outline) && style.contains(.shadow) ? 3 : style.contains(.outline) || style.contains(.shadow) ? 2 : 0
-    if style.contains(.bold) { extra += 1 }
-    if style.contains(.condense) { extra -= 2 }
-    if style.contains(.extend) { extra += 2 }
-    var bytes: [UInt8] = [0, 0]                                                       // errNum
+    let style = TextStyle(rawValue: input.load(fromByteOffset: 4, as: UInt8.self))
+    let output = manager(for: family).swapFont(family: family, size: size, style: style)
+    var bytes: [UInt8] = [0, 0]                                                         // errNum
     withUnsafeBytes(of: UnsafeMutableRawPointer?.none) { bytes.append(contentsOf: $0) } // fontHandle: none, as on Mac OS X
-    bytes.append(style.contains(.bold) ? 1 : 0)                                        // boldPixels
-    bytes.append(0)                                                                    // italicPixels
-    bytes.append(contentsOf: style.contains(.underline) ? [1, 1, 1] : [0, 0, 0])       // ulOffset, ulShadow, ulThick
-    bytes.append((style.contains(.shadow) ? 2 : 0) + (style.contains(.outline) ? 1 : 0)) // shadowPixels
-    bytes.append(UInt8(bitPattern: Int8(clamping: extra)))
-    bytes.append(UInt8(clamping: metrics.ascent))
-    bytes.append(UInt8(clamping: metrics.descent))
-    bytes.append(UInt8(clamping: metrics.widMax))
-    bytes.append(UInt8(bitPattern: Int8(clamping: metrics.leading)))
-    bytes.append(made)                                                                 // curStyle
-    // The scale left to QuickDraw, in 256ths: none, the font being made at the size.
-    for _ in 0 ..< 4 { withUnsafeBytes(of: Int16(0x0100)) { bytes.append(contentsOf: $0) } }
-    let output = answers.withLock { state -> UInt in
+    bytes += [output.boldPixels, output.italicPixels, output.underlineOffset, output.underlineShadow, output.underlineThickness,
+              output.shadowPixels, UInt8(bitPattern: output.extra), output.ascent, output.descent, output.widMax,
+              UInt8(bitPattern: output.leading), output.curStyle.rawValue]
+    for value in [output.numer.v, output.numer.h, output.denom.v, output.denom.h] {
+        withUnsafeBytes(of: value) { bytes.append(contentsOf: $0) }
+    }
+    let address = answers.withLock { state -> UInt in
         if state.output == 0 { state.output = UInt(bitPattern: UnsafeMutableRawPointer.allocate(byteCount: 64, alignment: 8)) }
         return state.output
     }
-    guard let record = UnsafeMutableRawPointer(bitPattern: output) else { return nil }
+    guard let record = UnsafeMutableRawPointer(bitPattern: address) else { return nil }
     bytes.withUnsafeBytes { record.copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
     return record
-}
-
-/// The size text is drawn at once scaled.
-private func scaledSize(_ size: Int16, _ numer: Point, _ denom: Point) -> Int {
-    let asked = size <= 0 ? 12 : Int(size)
-    guard denom.v != 0, numer.v > 0 else { return asked }
-    return max(1, asked * Int(numer.v) / Int(denom.v))
-}
-
-/// Each character's glyph, where there is one.
-private func glyphs(_ text: UnsafeRawPointer, _ count: Int, family: Int16, size: Int) -> [GlyphMetrics?] {
-    let face = face(of: family)
-    let decoded = MacRoman.decode(UnsafeBufferPointer(start: text.assumingMemoryBound(to: UInt8.self), count: count))
-    return decoded.unicodeScalars.map { face.glyphMetrics(for: $0, size: size) }
 }
 
 /// OSErr OutlineMetrics(short byteCount, const void *textPtr, Point numer,
 /// Point denom, short *yMax, short *yMin, FixedPtr awArray, FixedPtr
 /// lsbArray, RectPtr boundsArray): each character's advance, left side
-/// bearing and box, and the highest and lowest of them. A box is measured
-/// up from the baseline and from the glyph's left edge: its top is the
-/// glyph's lowest row, its bottom the highest, its left 0. An error for a font that isn't an outline one.
+/// bearing and box, and the highest and lowest of them. An error for a font
+/// that isn't an outline one.
 @c(_OutlineMetrics)
 public func OutlineMetrics(_ count: Int16, _ text: UnsafeRawPointer?, _ numer: Point, _ denom: Point, _ yMax: UnsafeMutablePointer<Int16>?,
                            _ yMin: UnsafeMutablePointer<Int16>?, _ advances: UnsafeMutablePointer<Int32>?, _ bearings: UnsafeMutablePointer<Int32>?,
                            _ bounds: UnsafeMutablePointer<Rect>?) -> Int16 {
     guard let text, count >= 0 else { return MacError.parameter.osErr }
-    let record = carbon_current_port().pointee
-    guard IsOutline(numer, denom) != 0 else { return MacError.parameter.osErr }
-    var highest = 0, lowest = 0
-    let all = glyphs(text, Int(count), family: record.textFont, size: scaledSize(record.textSize, numer, denom))
-    for (index, glyph) in all.enumerated() {
-        let glyph = glyph ?? GlyphMetrics(advance: 0, leftSideBearing: 0, top: 0, width: 0, height: 0)
-        let top = Int(glyph.top.rounded(.up)), bottom = Int((glyph.top - glyph.height).rounded(.down))
-        let right = Int(glyph.width.rounded(.up))
-        highest = index == 0 ? top : max(highest, top)
-        lowest = index == 0 ? bottom : min(lowest, bottom)
-        advances?[index] = Int32(clamping: Int((glyph.advance * 65536).rounded()))
-        bearings?[index] = Int32(clamping: Int(glyph.leftSideBearing.rounded())) << 16
-        bounds?[index] = Rect(top: Int16(clamping: bottom), left: 0, bottom: Int16(clamping: top), right: Int16(clamping: right))
+    let (family, size, _) = currentText()
+    let characters = MacRoman.decode(UnsafeBufferPointer(start: text.assumingMemoryBound(to: UInt8.self), count: Int(count))).unicodeScalars
+    guard let metrics = manager(for: family).outlineMetrics(characters, family: family, size: size,
+                                                           numer: GraphiteCore.Point(v: numer.v, h: numer.h),
+                                                           denom: GraphiteCore.Point(v: denom.v, h: denom.h)) else { return MacError.parameter.osErr }
+    for index in metrics.bounds.indices {
+        advances?[index] = metrics.advances[index].rawValue
+        bearings?[index] = metrics.leftSideBearings[index].rawValue
+        let box = metrics.bounds[index]
+        bounds?[index] = Rect(top: box.top, left: box.left, bottom: box.bottom, right: box.right)
     }
-    yMax?.pointee = Int16(clamping: highest)
-    yMin?.pointee = Int16(clamping: lowest)
+    yMax?.pointee = metrics.yMax
+    yMin?.pointee = metrics.yMin
     return 0
 }
 
@@ -678,18 +581,8 @@ public func QDTextBounds(_ count: Int16, _ text: UnsafeRawPointer?, _ bounds: Un
     guard let bounds else { return }
     bounds.pointee = Rect(top: 0, left: 0, bottom: 0, right: 0)
     guard let text, count > 0 else { return }
-    let record = carbon_current_port().pointee
-    var pen = 0.0, box: (top: Double, left: Double, bottom: Double, right: Double)?
-    for glyph in glyphs(text, Int(count), family: record.textFont, size: record.textSize <= 0 ? 12 : Int(record.textSize)) {
-        guard let glyph else { continue }
-        if glyph.width > 0, glyph.height > 0 {
-            let top = -glyph.top, left = pen + glyph.leftSideBearing.rounded()
-            let bottom = top + glyph.height, right = left + glyph.width
-            box = box.map { (min($0.top, top), min($0.left, left), max($0.bottom, bottom), max($0.right, right)) } ?? (top, left, bottom, right)
-        }
-        pen += glyph.advance
-    }
-    guard let box else { return }
-    bounds.pointee = Rect(top: Int16(clamping: Int(box.top.rounded(.down))), left: Int16(clamping: Int(box.left.rounded(.down))),
-                          bottom: Int16(clamping: Int(box.bottom.rounded(.up))), right: Int16(clamping: Int(box.right.rounded(.up))))
+    let (family, size, _) = currentText()
+    let characters = MacRoman.decode(UnsafeBufferPointer(start: text.assumingMemoryBound(to: UInt8.self), count: Int(count))).unicodeScalars
+    let box = manager(for: family).textBounds(characters, family: family, size: size)
+    bounds.pointee = Rect(top: box.top, left: box.left, bottom: box.bottom, right: box.right)
 }
