@@ -729,6 +729,14 @@ bool carbon_font_data(int16_t family, const uint8_t **data, size_t *length, int 
 int16_t carbon_family_number(const char *name);
 // In Swift: the name of a classic font number (3 is Geneva), or an empty string.
 void carbon_classic_font_name(int16_t family, unsigned char *name);
+bool carbon_family_instance_font(int16_t family, int16_t style, uint32_t *font, int16_t *intrinsic);
+uint32_t carbon_font_reference(const char *path, int face);
+bool carbon_font_file(uint32_t reference, char *path, size_t size);
+bool carbon_font_family(uint32_t reference, char *name, size_t size);
+bool carbon_font_tables(uint32_t reference, const uint8_t **data, size_t *length, uint32_t *directory);
+uint32_t carbon_family_font(int16_t family);
+int16_t carbon_font_family_number(uint32_t reference);
+void *carbon_font_cgfont(uint32_t reference);
 GDHandle carbon_main_device(void);
 /// Shows what QuickDraw drew into a window's port in its content view.
 void carbon_port_flush(CGrafPtr port);
