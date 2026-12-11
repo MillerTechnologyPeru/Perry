@@ -614,3 +614,293 @@ public func GetIndString(_ string: UnsafeMutablePointer<UInt8>?, _ listID: Int16
 public func GetString(_ id: Int16) -> UnsafeMutableRawPointer? {
     GetResource(StringResource.resourceType.rawValue, id)
 }
+
+// MARK: - The chain's order
+
+/// The path of a file made of a volume, a folder and a name.
+private func path(volume: Int16, directory: Int32, name fileName: UnsafePointer<UInt8>?) throws(MacError) -> String {
+    let spec = try fileSystem.makeSpec(volume: volume, directory: directory, name: name(fileName)).spec
+    guard let path = fileSystem.path(of: spec) else { throw .fileNotFound }
+    return path
+}
+
+/// OSErr DetachResourceFile(ResFileRefNum): takes a file out of the chain
+/// and leaves it open.
+@c(_DetachResourceFile)
+public func DetachResourceFile(_ reference: Int16) -> Int16 {
+    resources({ (state: inout ResourceState) throws(MacError) in try state.chain.detach(reference) }, failing: ())
+    return ResError()
+}
+
+/// OSErr InsertResourceFile(ResFileRefNum, RsrcChainLocation): puts a file
+/// out of the chain into it: above every file (4), above the application's
+/// (2), which is the first opened, or below it (1) or the system's (0),
+/// which is the chain's end.
+@c(_InsertResourceFile)
+public func InsertResourceFile(_ reference: Int16, _ location: Int16) -> Int16 {
+    resources({ (state: inout ResourceState) throws(MacError) in
+        let count = state.chain.files.count
+        switch location {
+        case 4: try state.chain.insert(reference, at: 0)
+        case 2: try state.chain.insert(reference, at: max(count - 1, 0))
+        case 0, 1: try state.chain.insert(reference, at: count)
+        default: throw .parameter
+        }
+    }, failing: ())
+    return ResError()
+}
+
+/// OSErr GetTopResourceFile(ResFileRefNum *): the file searched first of
+/// all, the last opened.
+@c(_GetTopResourceFile)
+public func GetTopResourceFile(_ reference: UnsafeMutablePointer<Int16>?) -> Int16 {
+    resources({ (state: inout ResourceState) throws(MacError) in
+        guard let top = state.chain.files.first else { throw .resourceFileNotFound }
+        reference?.pointee = top.reference
+    }, failing: ())
+    return ResError()
+}
+
+/// OSErr GetNextResourceFile(ResFileRefNum cur, ResFileRefNum *next): the
+/// file searched after one; resFNotFound, with none, after the last.
+@c(_GetNextResourceFile)
+public func GetNextResourceFile(_ current: Int16, _ next: UnsafeMutablePointer<Int16>?) -> Int16 {
+    next?.pointee = 0
+    resources({ (state: inout ResourceState) throws(MacError) in
+        let files = state.chain.files
+        guard let index = files.firstIndex(where: { $0.reference == current }), index + 1 < files.count else { throw .resourceFileNotFound }
+        next?.pointee = files[index + 1].reference
+    }, failing: ())
+    return ResError()
+}
+
+/// OSErr FSOpenOrphanResFile(const FSRef *, UniCharCount forkNameLength,
+/// const UniChar *forkName, SignedByte permission, ResFileRefNum *): a
+/// file's resources opened out of the chain, the current file as it was.
+@c(_FSOpenOrphanResFile)
+public func FSOpenOrphanResFile(_ ref: UnsafeRawPointer?, _ nameLength: Int, _ forkName: UnsafePointer<UInt16>?, _ permission: Int8,
+                                _ reference: UnsafeMutablePointer<Int16>?) -> Int16 {
+    guard let reference else { return MacError.parameter.osErr }
+    reference.pointee = resources({ (state: inout ResourceState) throws(MacError) -> Int16 in
+        guard let path = CoreServicesFiles.path(of: ref) else { throw .parameter }
+        return try state.chain.openOrphan(path, fork: nameLength == 0 ? .data : .resource, permission: ForkPermission(permission))
+    }, failing: -1)
+    return ResError()
+}
+
+/// OSErr FSpOpenOrphanResFile(const FSSpec *, SignedByte permission,
+/// ResFileRefNum *).
+@c(_FSpOpenOrphanResFile)
+public func FSpOpenOrphanResFile(_ spec: UnsafePointer<FSSpec>?, _ permission: Int8, _ reference: UnsafeMutablePointer<Int16>?) -> Int16 {
+    guard let reference else { return MacError.parameter.osErr }
+    reference.pointee = resources({ (state: inout ResourceState) throws(MacError) -> Int16 in
+        guard let path = path(of: spec) else { throw .parameter }
+        guard let found = fileSystem.lookUp(path) else { throw .fileNotFound }
+        return try state.chain.openOrphan(found, fork: .resource, permission: ForkPermission(permission))
+    }, failing: -1)
+    return ResError()
+}
+
+/// Whether a file's resources are open, in the chain or out of it, and the
+/// number they are open by.
+private func alreadyOpen(_ path: String?, _ inChain: UnsafeMutablePointer<UInt8>?, _ reference: UnsafeMutablePointer<Int16>?) -> UInt8 {
+    inChain?.pointee = 0
+    reference?.pointee = -1
+    guard let path = path.flatMap({ fileSystem.lookUp($0) }) else { return 0 }
+    return resourceState.withLock { state in
+        if let open = state.chain.files.first(where: { $0.file.fork?.path == path }) {
+            inChain?.pointee = 1
+            reference?.pointee = open.reference
+            return 1
+        }
+        if let open = state.chain.orphans.first(where: { $0.file.fork?.path == path }) {
+            reference?.pointee = open.reference
+            return 1
+        }
+        return 0
+    }
+}
+
+/// Boolean FSResourceFileAlreadyOpen(const FSRef *, Boolean *inChain,
+/// ResFileRefNum *).
+@c(_FSResourceFileAlreadyOpen)
+public func FSResourceFileAlreadyOpen(_ ref: UnsafeRawPointer?, _ inChain: UnsafeMutablePointer<UInt8>?,
+                                      _ reference: UnsafeMutablePointer<Int16>?) -> UInt8 {
+    alreadyOpen(CoreServicesFiles.path(of: ref), inChain, reference)
+}
+
+/// Boolean FSpResourceFileAlreadyOpen(const FSSpec *, Boolean *inChain,
+/// ResFileRefNum *).
+@c(_FSpResourceFileAlreadyOpen)
+public func FSpResourceFileAlreadyOpen(_ spec: UnsafePointer<FSSpec>?, _ inChain: UnsafeMutablePointer<UInt8>?,
+                                       _ reference: UnsafeMutablePointer<Int16>?) -> UInt8 {
+    alreadyOpen(path(of: spec), inChain, reference)
+}
+
+// MARK: - More ways to make and open resource files
+
+/// OSErr FSCreateResourceFile(const FSRef *parentRef, UniCharCount
+/// nameLength, const UniChar *name, FSCatalogInfoBitmap, const FSCatalogInfo
+/// *, UniCharCount forkNameLength, const UniChar *forkName, FSRef *newRef,
+/// FSSpec *newSpec): a file with no resources yet, in its data fork for an
+/// empty fork name.
+@c(_FSCreateResourceFile)
+public func FSCreateResourceFile(_ parent: UnsafeRawPointer?, _ length: Int, _ name: UnsafePointer<UInt16>?, _ which: UInt32,
+                                 _ info: UnsafeRawPointer?, _ forkNameLength: Int, _ forkName: UnsafePointer<UInt16>?,
+                                 _ ref: UnsafeMutableRawPointer?, _ spec: UnsafeMutablePointer<FSSpec>?) -> Int16 {
+    resources({ (state: inout ResourceState) throws(MacError) in
+        guard let folder = CoreServicesFiles.path(of: parent), let leaf = unicodeName(length, name) else { throw .parameter }
+        let path = folder == "/" ? "/" + leaf : folder + "/" + leaf
+        let created = FSCreateFileUnicode(parent, length, name, which, info, nil, nil)
+        guard created == 0 || created == MacError.duplicateFileName.osErr else { throw MacError(Int32(created)) }
+        try state.chain.create(path, fork: forkNameLength == 0 ? .data : .resource)
+        CoreServicesFiles.store(path, in: ref)
+        store(fileSystem.spec(forPath: path), in: spec)
+    }, failing: ())
+    return ResError()
+}
+
+/// OSErr FSCreateResourceFork(const FSRef *, UniCharCount forkNameLength,
+/// const UniChar *forkName, UInt32 flags): an empty resource map in a fork
+/// of a file that is there.
+@c(_FSCreateResourceFork)
+public func FSCreateResourceFork(_ ref: UnsafeRawPointer?, _ forkNameLength: Int, _ forkName: UnsafePointer<UInt16>?, _ flags: UInt32) -> Int16 {
+    resources({ (state: inout ResourceState) throws(MacError) in
+        guard let path = CoreServicesFiles.path(of: ref) else { throw .parameter }
+        try state.chain.create(path, fork: forkNameLength == 0 ? .data : .resource)
+    }, failing: ())
+    return ResError()
+}
+
+/// void HCreateResFile(FSVolumeRefNum, SInt32 dirID, ConstStr255Param).
+@c(_HCreateResFile)
+public func HCreateResFile(_ volume: Int16, _ directory: Int32, _ fileName: UnsafePointer<UInt8>?) {
+    resources({ (state: inout ResourceState) throws(MacError) in
+        try state.chain.create(try path(volume: volume, directory: directory, name: fileName))
+    }, failing: ())
+}
+
+/// ResFileRefNum HOpenResFile(FSVolumeRefNum, SInt32 dirID,
+/// ConstStr255Param, SInt8 permission).
+@c(_HOpenResFile)
+public func HOpenResFile(_ volume: Int16, _ directory: Int32, _ fileName: UnsafePointer<UInt8>?, _ permission: Int8) -> Int16 {
+    resources({ (state: inout ResourceState) throws(MacError) -> Int16 in
+        let path = try path(volume: volume, directory: directory, name: fileName)
+        guard let found = fileSystem.lookUp(path) else { throw .fileNotFound }
+        return try state.chain.open(found, fork: .resource, permission: ForkPermission(permission))
+    }, failing: -1)
+}
+
+/// ResFileRefNum OpenRFPerm(ConstStr255Param, FSVolumeRefNum, SInt8
+/// permission): a file by its name in a volume or a working folder.
+@c(_OpenRFPerm)
+public func OpenRFPerm(_ fileName: UnsafePointer<UInt8>?, _ volume: Int16, _ permission: Int8) -> Int16 {
+    HOpenResFile(volume, 0, fileName, permission)
+}
+
+/// ResFileAttributes GetResFileAttrs(ResFileRefNum): the file's map's
+/// flags: read-only, to be compacted, changed.
+@c(_GetResFileAttrs)
+public func GetResFileAttrs(_ reference: Int16) -> Int16 {
+    resources({ (state: inout ResourceState) throws(MacError) -> Int16 in
+        guard let file = state.chain.file(reference) else { throw .resourceFileNotFound }
+        return Int16(bitPattern: file.attributes.rawValue)
+    }, failing: 0)
+}
+
+/// void SetResFileAttrs(ResFileRefNum, ResFileAttributes).
+@c(_SetResFileAttrs)
+public func SetResFileAttrs(_ reference: Int16, _ attributes: Int16) {
+    resources({ (state: inout ResourceState) throws(MacError) in
+        guard let file = state.chain.file(reference) else { throw .resourceFileNotFound }
+        file.attributes = ResourceFileAttributes(rawValue: UInt16(bitPattern: attributes))
+    }, failing: ())
+}
+
+/// void SetResPurge(Boolean): whether purged resources are written first;
+/// nothing is purged here.
+@c(_SetResPurge)
+public func SetResPurge(_ install: UInt8) {
+    resourceState.withLock { $0.error = 0 }
+}
+
+// MARK: - Parts of resources
+
+/// void ReadPartialResource(Handle, SInt32 offset, void *buffer, SInt32
+/// count): bytes of a resource as its file has it, whatever its handle
+/// has. inputOutOfBounds for bytes past its end.
+@c(_ReadPartialResource)
+public func ReadPartialResource(_ handle: UnsafeMutableRawPointer?, _ offset: Int32, _ buffer: UnsafeMutableRawPointer?, _ count: Int32) {
+    resources({ (state: inout ResourceState) throws(MacError) in
+        let given = try record(handle, in: state)
+        let bytes = try file(of: given, in: state).bytes(type: given.key.type, id: given.key.id)
+        guard let buffer, offset >= 0, count >= 0, Int(offset) + Int(count) <= bytes.count else { throw MacError(-190) }
+        bytes.withUnsafeBytes { buffer.copyMemory(from: $0.baseAddress! + Int(offset), byteCount: Int(count)) }
+    }, failing: ())
+}
+
+/// void WritePartialResource(Handle, SInt32 offset, const void *buffer,
+/// SInt32 count): bytes into a resource in its file, which grows to have
+/// them, with writingPastEnd for the answer then.
+@c(_WritePartialResource)
+public func WritePartialResource(_ handle: UnsafeMutableRawPointer?, _ offset: Int32, _ buffer: UnsafeRawPointer?, _ count: Int32) {
+    resources({ (state: inout ResourceState) throws(MacError) in
+        let given = try record(handle, in: state)
+        let file = try file(of: given, in: state)
+        var bytes = try file.bytes(type: given.key.type, id: given.key.id)
+        guard let buffer, offset >= 0, count >= 0 else { throw .parameter }
+        let end = Int(offset) + Int(count)
+        let grew = end > bytes.count
+        if grew { bytes.append(contentsOf: [UInt8](repeating: 0, count: end - bytes.count)) }
+        bytes.replaceSubrange(Int(offset) ..< end, with: UnsafeRawBufferPointer(start: buffer, count: Int(count)))
+        try file.setBytes(bytes, type: given.key.type, id: given.key.id)
+        if grew { throw MacError(1) }
+    }, failing: ())
+}
+
+/// void SetResourceSize(Handle, SInt32 newSize): a resource's size in its
+/// file, its handle left as it is.
+@c(_SetResourceSize)
+public func SetResourceSize(_ handle: UnsafeMutableRawPointer?, _ size: Int32) {
+    resources({ (state: inout ResourceState) throws(MacError) in
+        let given = try record(handle, in: state)
+        let file = try file(of: given, in: state)
+        guard size >= 0 else { throw .parameter }
+        var bytes = try file.bytes(type: given.key.type, id: given.key.id)
+        if bytes.count > Int(size) { bytes.removeLast(bytes.count - Int(size)) }
+        else { bytes.append(contentsOf: [UInt8](repeating: 0, count: Int(size) - bytes.count)) }
+        try file.setBytes(bytes, type: given.key.type, id: given.key.id)
+    }, failing: ())
+}
+
+/// Handle GetNextFOND(Handle): the font family resource found after one,
+/// the first for none: the families the files searched have, in order.
+@c(_GetNextFOND)
+public func GetNextFOND(_ family: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    resources({ (state: inout ResourceState) throws(MacError) -> UnsafeMutableRawPointer? in
+        let type: FourCharCode = "FOND"
+        var index = 1
+        if let family {
+            let key = try record(family, in: state).key
+            let count = state.chain.count(type: type)
+            guard let at = (1 ... max(count, 1)).first(where: { index in
+                guard let found = try? state.chain.get(type: type, index: index) else { return false }
+                return found.reference == key.file && found.resource.id == key.id
+            }) else { throw .resourceNotFound }
+            index = at + 1
+        }
+        guard let handle = state.handle(for: try state.chain.get(type: type, index: index)) else { throw .memoryFull }
+        return handle
+    }, failing: nil)
+}
+
+// MARK: - Procedure pointers
+
+@c(_NewResErrUPP) public func NewResErrUPP(_ procedure: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? { procedure }
+@c(_DisposeResErrUPP) public func DisposeResErrUPP(_ procedure: UnsafeMutableRawPointer?) {}
+
+@c(_InvokeResErrUPP)
+public func InvokeResErrUPP(_ error: Int16, _ procedure: UnsafeMutableRawPointer?) {
+    guard let procedure else { return }
+    unsafeBitCast(procedure, to: (@convention(c) (Int16) -> Void).self)(error)
+}
