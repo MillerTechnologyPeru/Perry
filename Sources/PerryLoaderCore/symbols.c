@@ -1503,8 +1503,10 @@ perry_symbol perry_resolve(perry_loader *loader, perry_image *image, int ordinal
 
     // libobjc's functions and data, which Mac OS X 10.6's linker bound to
     // whichever library it found them in first: Xcode 3's frameworks take
-    // objc_msgSend, the write barriers and _objc_empty_cache from WebKit.
-    static const char *const objc_prefixes[] = {"_objc_", "__objc_", "_sel_", "_class_", "_object_", "_protocol_",
+    // objc_msgSend, the write barriers and _objc_empty_cache from WebKit,
+    // and 10.5's 64-bit ones the exception personality routine
+    // (Sparkle 1.5's catch blocks).
+    static const char *const objc_prefixes[] = {"_objc_", "__objc_", "___objc_", "_sel_", "_class_", "_object_", "_protocol_",
                                                 "_method_", "_ivar_", "_property_", "_imp_"};
     for (size_t i = 0; !sym.found && i < sizeof(objc_prefixes) / sizeof(objc_prefixes[0]); i++) {
         if (strncmp(name, objc_prefixes[i], strlen(objc_prefixes[i])) != 0) continue;
