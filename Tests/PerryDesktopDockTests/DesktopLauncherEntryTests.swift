@@ -69,3 +69,11 @@ private func properties(_ state: DesktopLauncherEntry.State) -> [String: DBusMes
     // Without one, the property is sent empty, so the dock drops the last.
     #expect(properties(.init())["x-icon-png"] == .array(.init(type: .byte)))
 }
+
+@Test func theAppIsAskedForwardAtThePathItsIDGives() {
+    #expect(DesktopLauncherEntry.applicationPath(appID: "com.example.Mail")?.rawValue == "/com/example/Mail")
+    #expect(DesktopLauncherEntry.applicationPath(appID: "org.m0k.transmission")?.rawValue == "/org/m0k/transmission")
+    #expect(DesktopLauncherEntry.applicationPath(appID: "com.example.my-app")?.rawValue == "/com/example/my_app")
+    #expect(DesktopLauncherEntry.applicationPath(appID: "") == nil)
+    #expect(DesktopLauncherEntry.applicationPath(appID: "two..dots") == nil)
+}
