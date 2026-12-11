@@ -90,3 +90,17 @@ private func properties(_ state: DesktopLauncherEntry.State) -> [String: DBusMes
     #expect(await DesktopLauncherEntry.handOver(appID: "com.example.Mail", address: "unix:path=/nonexistent/bus") == false)
     #expect(await DesktopLauncherEntry.handOver(appID: "Mail", address: "unix:path=/nonexistent/bus") == false)
 }
+
+@Test func filesGoToTheRunningAppAsURIsAndComeBackAsPaths() {
+    #expect(DesktopLauncherEntry.fileURI(path: "/home/me/a.torrent") == "file:///home/me/a.torrent")
+    #expect(DesktopLauncherEntry.fileURI(path: "/home/me/My File #1.txt") == "file:///home/me/My%20File%20%231.txt")
+    for path in ["/home/me/a.torrent", "/home/me/My File #1.txt", "/tmp/caf\u{E9}/100%.txt"] {
+        #expect(DesktopLauncherEntry.path(fileURI: DesktopLauncherEntry.fileURI(path: path)) == path)
+    }
+    #expect(DesktopLauncherEntry.path(fileURI: "file://localhost/tmp/a") == "/tmp/a")
+    #expect(DesktopLauncherEntry.path(fileURI: "file://elsewhere/tmp/a") == nil)
+    #expect(DesktopLauncherEntry.path(fileURI: "https://example.com/a") == nil)
+    #expect(DesktopLauncherEntry.path(fileURI: "file:///tmp/%zz") == nil)
+    #expect(DesktopLauncherEntry.path(fileURI: "file:///tmp/%00") == nil)
+    #expect(DesktopLauncherEntry.path(fileURI: "file:///tmp/%4") == nil)
+}
