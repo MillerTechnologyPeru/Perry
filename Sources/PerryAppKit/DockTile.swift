@@ -127,8 +127,8 @@ enum DockTile {
             if let window = Windows.all.first(where: { $0.miniaturized }) {
                 Send.void(window.objcObject, "deminiaturize:", nil)
             } else {
-                // A document app with nothing open gets an untitled one.
-                NSDocumentController.openUntitled(delegate: app.delegateObject)
+                // An app with documents and nothing open gets an untitled one.
+                NSDocumentController.openUntitled(delegate: app.delegateObject, whateverItsDocuments: true)
             }
         }
         Send.void(app.objcObject, "activateIgnoringOtherApps:", bool: true)
