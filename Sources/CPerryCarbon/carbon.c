@@ -101,6 +101,8 @@ id carbon_string(const char *utf8) {
     return ((id (*)(id, SEL, const char *))objc_send)(CLASS("NSString"), SELECTOR("stringWithUTF8String:"), utf8 ? utf8 : "");
 }
 
+void *carbon_copy_string(const char *utf8) { return (void *)SEND(carbon_string(utf8), "retain"); }
+
 double carbon_now(void) {
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);

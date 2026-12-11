@@ -913,6 +913,9 @@ void *carbon_darwin_function(void *function);
 id carbon_application(void);
 /// A UTF-8 string as an autoreleased NSString.
 id carbon_string(const char *utf8);
+/// A UTF-8 string as an NSString the caller owns, as a CFStringRef a Copy
+/// function gives.
+void *carbon_copy_string(const char *utf8);
 double carbon_now(void);
 
 void carbon_warn(const char *format, ...) __attribute__((format(printf, 1, 2)));
