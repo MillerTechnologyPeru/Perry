@@ -403,8 +403,11 @@ static int kevent_core(int kq, const struct kev *changes, int change_count, stru
         int error = apply_change(q, &changes[i]);
         if (error || (changes[i].flags & EV_RECEIPT_)) {
             if (count < event_count) {
+                // A change that failed comes back flagged EV_ERROR alone, as
+                // Darwin's kernel returns it (libevent tests for exactly
+                // that); one only receipted keeps its flags.
                 events[count] = changes[i];
-                events[count].flags = changes[i].flags | EV_ERROR_;
+                events[count].flags = error ? EV_ERROR_ : changes[i].flags | EV_ERROR_;
                 events[count].data = perry_darwin_errno_from_linux(error);
                 count++;
             } else if (error) {

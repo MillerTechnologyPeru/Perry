@@ -1,7 +1,7 @@
 // libSystem's POSIX layer where Darwin's ABI differs from Linux's: pthread
 // mutexes, conditions, read-write locks and once with their static
 // initializers; open's flags, stat, directories, fcntl and file locks;
-// select, poll and sendmsg with file descriptor passing; clocks, mmap,
+// select, poll, kqueue and sendmsg with file descriptor passing; clocks, mmap,
 // uname, sysconf and arc4random.
 
 #import <Foundation/Foundation.h>
@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/event.h>
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -369,6 +370,20 @@ static void descriptors(void) {
     ssize_t timedRead = recv(pair[1], received, sizeof(received), 0);
     say([NSString stringWithFormat:@"timeouts: %ld.%06d, recv %zd errno %d (EAGAIN %d)", (long)readBack.tv_sec,
          readBack.tv_usec, timedRead, errno, EAGAIN]);
+
+    // A change that fails comes back as an event flagged EV_ERROR alone,
+    // which libevent checks for before it uses kqueue; one asked for with
+    // EV_RECEIPT comes back with EV_ERROR added and no error.
+    int kq = kqueue();
+    struct kevent bad, badResult[2], receipt, receiptResult;
+    EV_SET(&bad, -1, EVFILT_READ, EV_ADD, 0, 0, NULL);
+    int badCount = kevent(kq, &bad, 1, badResult, 2, NULL);
+    EV_SET(&receipt, pair[1], EVFILT_READ, EV_ADD | EV_RECEIPT, 0, 0, NULL);
+    int receiptCount = kevent(kq, &receipt, 1, &receiptResult, 1, NULL);
+    say([NSString stringWithFormat:@"kqueue: bad fd %d event, flags EV_ERROR %d, ident %d, data EBADF %d; receipt %d event, "
+         "error flag %d, data %ld", badCount, badResult[0].flags == EV_ERROR, (int)badResult[0].ident,
+         badResult[0].data == EBADF, receiptCount, (receiptResult.flags & EV_ERROR) != 0, (long)receiptResult.data]);
+    close(kq);
     close(pair[0]);
     close(pair[1]);
     close(pipeEnds[0]);
