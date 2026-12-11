@@ -15,6 +15,7 @@
 
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <linux/futex.h>
 #include <pthread.h>
@@ -218,14 +219,14 @@ kern_return_t darwin_mach_vm_deallocate(mach_port_t task, uintptr_t address, siz
 // nothing to change here. A memory object is a memory entry made by
 // mach_make_memory_entry_64, mapped from its offset, shared unless `copy`.
 static kern_return_t map_entry(uint64_t *address, uint64_t size, int flags, mach_port_t object, uint64_t offset, int copy,
-                               int protection);
+                               int protection, int maximum);
 
 static kern_return_t map_anonymous(uint64_t *address, uint64_t size, uint64_t mask, int flags, mach_port_t object,
-                                   uint64_t offset, int copy, int protection) {
+                                   uint64_t offset, int copy, int protection, int maximum) {
     if (!address || size == 0 || size > SIZE_MAX)
         return KERN_INVALID_ARGUMENT;
     if (object != 0)
-        return map_entry(address, size, flags, object, offset, copy, protection);
+        return map_entry(address, size, flags, object, offset, copy, protection, maximum);
     int linux_protection = protection & (PROT_READ | PROT_WRITE | PROT_EXEC);
     if (!(flags & 1)) {
         if (*address > UINTPTR_MAX - size)
@@ -270,27 +271,41 @@ static kern_return_t map_anonymous(uint64_t *address, uint64_t size, uint64_t ma
     return KERN_SUCCESS;
 }
 
+// mach_vm_map and vm_map take 11 arguments, the last three, the current and
+// maximum protections and the inheritance, on the stack. Darwin's arm64
+// packs 4-byte arguments there, and Linux's gives each an 8-byte slot, so
+// there they are read as two words: the protections in the first, the
+// inheritance in the second.
+#if defined(__aarch64__)
+#define MAP_STACK_ARGUMENTS uint64_t protections, uint64_t inheritance_word
+#define MAP_UNPACK_STACK int current = (int)(uint32_t)protections, maximum = (int)(uint32_t)(protections >> 32); (void)inheritance_word
+#else
+#define MAP_STACK_ARGUMENTS int current, int maximum, unsigned inheritance
+#define MAP_UNPACK_STACK (void)inheritance
+#endif
+
 kern_return_t darwin_mach_vm_map(mach_port_t task, uint64_t *address, uint64_t size, uint64_t mask, int flags,
-                                 mach_port_t object, uint64_t offset, int copy, int current, int maximum,
-                                 unsigned inheritance) DARWIN_SYMBOL(mach_vm_map);
+                                 mach_port_t object, uint64_t offset, int copy, MAP_STACK_ARGUMENTS)
+    DARWIN_SYMBOL(mach_vm_map);
 kern_return_t darwin_mach_vm_map(mach_port_t task, uint64_t *address, uint64_t size, uint64_t mask, int flags,
-                                 mach_port_t object, uint64_t offset, int copy, int current, int maximum,
-                                 unsigned inheritance) {
-    (void)task, (void)maximum, (void)inheritance;
-    return map_anonymous(address, size, mask, flags, object, offset, copy, current);
+                                 mach_port_t object, uint64_t offset, int copy, MAP_STACK_ARGUMENTS) {
+    (void)task;
+    MAP_UNPACK_STACK;
+    return map_anonymous(address, size, mask, flags, object, offset, copy, current, maximum);
 }
 
 // vm_map: the same with addresses, sizes and offsets of the task's word size.
 kern_return_t darwin_vm_map(mach_port_t task, uintptr_t *address, uintptr_t size, uintptr_t mask, int flags,
-                            mach_port_t object, uintptr_t offset, int copy, int current, int maximum, unsigned inheritance)
+                            mach_port_t object, uintptr_t offset, int copy, MAP_STACK_ARGUMENTS)
     DARWIN_SYMBOL(vm_map);
 kern_return_t darwin_vm_map(mach_port_t task, uintptr_t *address, uintptr_t size, uintptr_t mask, int flags,
-                            mach_port_t object, uintptr_t offset, int copy, int current, int maximum, unsigned inheritance) {
-    (void)task, (void)maximum, (void)inheritance;
+                            mach_port_t object, uintptr_t offset, int copy, MAP_STACK_ARGUMENTS) {
+    (void)task;
+    MAP_UNPACK_STACK;
     if (!address)
         return KERN_INVALID_ARGUMENT;
     uint64_t where = *address;
-    kern_return_t result = map_anonymous(&where, size, mask, flags, object, offset, copy, current);
+    kern_return_t result = map_anonymous(&where, size, mask, flags, object, offset, copy, current, maximum);
     if (result == KERN_SUCCESS)
         *address = (uintptr_t)where;
     return result;
@@ -1696,6 +1711,8 @@ struct port {
     /// A memory entry (not a queue): the file that holds its memory, or -1.
     int memory_fd;
     uint64_t memory_size;
+    /// What a memory entry allows its mappings: VM_PROT_READ 1, WRITE 2, EXECUTE 4.
+    int memory_protection;
     /// How other processes name the port: this process's own receive port
     /// by `serial`; a stub of another process's by its pid and that port's
     /// serial there.
@@ -1822,10 +1839,43 @@ kern_return_t darwin_mach_make_memory_entry_64(mach_port_t task, uint64_t *size,
 kern_return_t darwin_mach_make_memory_entry_64(mach_port_t task, uint64_t *size, uint64_t offset, int permission,
                                                mach_port_t *entry, mach_port_t parent) {
     (void)task;
-    if (!size || !entry || parent != 0)
+    if (!size || !entry)
         return KERN_INVALID_ARGUMENT;
     uint64_t page = (uint64_t)sysconf(_SC_PAGESIZE);
     uint64_t whole = (*size + page - 1) & ~(page - 1);
+    int protection = permission & 7;
+    if (parent != 0) {
+        // An entry of another entry's memory, with the protection asked for
+        // (read-only, for a region's read-only handle) within the parent's.
+        pthread_mutex_lock(&ports_lock);
+        struct port *other = find_port(parent);
+        int other_fd = other ? other->memory_fd : -1;
+        uint64_t other_size = other ? other->memory_size : 0;
+        int other_protection = other ? other->memory_protection : 0;
+        pthread_mutex_unlock(&ports_lock);
+        if (other_fd < 0)
+            return KERN_INVALID_ARGUMENT;
+        if (protection & ~other_protection)
+            return 2;    // KERN_PROTECTION_FAILURE
+        int fd = fcntl(other_fd, F_DUPFD_CLOEXEC, 0);
+        if (fd < 0)
+            return KERN_RESOURCE_SHORTAGE;
+        mach_port_t name;
+        kern_return_t made = make_port(0, false, &name);
+        if (made != KERN_SUCCESS) {
+            close(fd);
+            return made;
+        }
+        pthread_mutex_lock(&ports_lock);
+        struct port *port = find_port(name);
+        port->memory_fd = fd;
+        port->memory_size = other_size;
+        port->memory_protection = protection ? protection : other_protection;
+        pthread_mutex_unlock(&ports_lock);
+        *size = other_size;
+        *entry = name;
+        return KERN_SUCCESS;
+    }
     if (whole == 0)
         return KERN_INVALID_ARGUMENT;
     bool create = (permission & 0x20000) != 0;
@@ -1856,6 +1906,7 @@ kern_return_t darwin_mach_make_memory_entry_64(mach_port_t task, uint64_t *size,
     struct port *port = find_port(name);
     port->memory_fd = fd;
     port->memory_size = whole;
+    port->memory_protection = protection ? protection : 3;
     pthread_mutex_unlock(&ports_lock);
     *size = whole;
     *entry = name;
@@ -1863,14 +1914,18 @@ kern_return_t darwin_mach_make_memory_entry_64(mach_port_t task, uint64_t *size,
 }
 
 static kern_return_t map_entry(uint64_t *address, uint64_t size, int flags, mach_port_t object, uint64_t offset, int copy,
-                               int protection) {
+                               int protection, int maximum) {
     pthread_mutex_lock(&ports_lock);
     struct port *port = find_port(object);
     int fd = port ? port->memory_fd : -1;
     uint64_t available = port ? port->memory_size : 0;
+    int allowed = port ? port->memory_protection : 0;
     pthread_mutex_unlock(&ports_lock);
     if (fd < 0 || offset > available || size > available - offset)
         return KERN_INVALID_ARGUMENT;
+    // A mapping can't have more than the entry allows: KERN_INVALID_RIGHT.
+    if ((protection & ~allowed & 7) || (maximum & ~allowed & 7))
+        return 17;
     int linux_protection = protection & (PROT_READ | PROT_WRITE | PROT_EXEC);
     int sharing = copy ? MAP_PRIVATE : MAP_SHARED;
     void *memory;
@@ -2065,6 +2120,7 @@ static bool ipc_describe(mach_port_t name, struct wire_ref *ref, int *fds, int *
         if (port->memory_fd >= 0 && *fd_count < WIRE_FDS_MAX) {
             ref->kind = 1;
             ref->size = port->memory_size;
+            ref->serial = (uint32_t)port->memory_protection;
             ref->fd_index = (uint32_t)*fd_count;
             fds[(*fd_count)++] = port->memory_fd;
             found = true;
@@ -2253,6 +2309,7 @@ static void ipc_deliver(uint8_t *packet, size_t length, int *fds, int fd_count) 
                 struct port *p = find_port(entry);
                 p->memory_fd = fds[refs[i].fd_index];
                 p->memory_size = refs[i].size;
+                p->memory_protection = (int)refs[i].serial;
                 pthread_mutex_unlock(&ports_lock);
                 used[refs[i].fd_index] = true;
                 names[i] = entry;
