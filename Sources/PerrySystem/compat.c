@@ -2586,6 +2586,9 @@ int darwin_bootstrap_look_up(unsigned port, const char *name, unsigned *service)
     pthread_mutex_lock(&bootstrap_lock);
     unsigned found = name ? bootstrap_find(name) : 0;
     pthread_mutex_unlock(&bootstrap_lock);
+    // Else a service another process checked in.
+    if (!found && name)
+        found = perry_mach_lookup(name);
     if (service) *service = found;
     return found ? 0 : BOOTSTRAP_UNKNOWN_SERVICE;
 }
@@ -2604,7 +2607,8 @@ int darwin_bootstrap_check_in(unsigned port, const char *name, unsigned *service
         result = BOOTSTRAP_NAME_IN_USE;
     else if (bootstrap_service_count == BOOTSTRAP_MAX_SERVICES)
         result = 9; // KERN_NO_SPACE
-    else if ((result = darwin_mach_port_allocate_for_bootstrap(0, 1, &made)) == 0) {  // MACH_PORT_RIGHT_RECEIVE
+    else if ((result = darwin_mach_port_allocate_for_bootstrap(0, 1, &made)) == 0 &&   // MACH_PORT_RIGHT_RECEIVE
+             (result = perry_mach_publish(name, made)) == 0) {
         snprintf(bootstrap_services[bootstrap_service_count].name, sizeof(bootstrap_services[0].name), "%s", name);
         bootstrap_services[bootstrap_service_count++].port = made;
     }
