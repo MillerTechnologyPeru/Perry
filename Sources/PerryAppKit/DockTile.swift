@@ -28,7 +28,8 @@ import PerryObjCInterop
 // its delegate. So on Cacao's desktop closing the last window doesn't end
 // the app; on others, where nothing would show it, it does. An app that
 // goes on running is one app: launched again, it asks the one running to
-// come forward, as that click does, and ends.
+// come forward, as that click does, or to open the files it was given,
+// and ends.
 //
 // PERRY_APPKIT_DOCK_TILE=0 sends nothing. PERRY_APPKIT_KEEP_RUNNING=1 or 0
 // keeps the app running with no window, or doesn't, whatever the desktop.
@@ -45,14 +46,20 @@ enum DockTile {
     }()
 
     /// True where the app is already running and has been asked to come
-    /// forward, so this launch should end: asked once, before the app's
-    /// windows load. Not asked with files to open, which the app running
-    /// isn't given.
+    /// forward, or to open the files this launch was given, so this launch
+    /// should end: asked once, before the app's windows load.
     static let handsOver: Bool = {
         guard keepsRunning, enabled, let appID = SDLSession.appID else { return false }
-        if let files = getenv("PERRY_APPKIT_OPEN"), files.pointee != 0 { return false }
-        return DesktopLauncherEntry.handOverAndWait(appID: appID)
+        return DesktopLauncherEntry.handOverAndWait(appID: appID, opening: NSDocumentController.launchPaths)
     }()
+
+    /// The desktop, or a second launch of the app, gave the app files to
+    /// open: they are opened, and the app comes forward.
+    static func open(_ paths: [String]) {
+        guard let app = App.shared else { return }
+        NSDocumentController.open(paths: paths, delegate: app.delegateObject)
+        Send.void(app.objcObject, "activateIgnoringOtherApps:", bool: true)
+    }
 
     /// The app's tile.
     nonisolated(unsafe) static let tile = NSDockTile()
@@ -139,6 +146,8 @@ enum DockTile {
                 }
             } onActivate: {
                 Dispatch.onMain { DockTile.reopen() }
+            } onOpen: { paths in
+                Dispatch.onMain { DockTile.open(paths) }
             }
         }
         return entry
