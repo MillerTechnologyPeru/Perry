@@ -8,7 +8,7 @@ tags: [Swift, ObjC]
 reports:
   - pr: 648
     date: 2026-12-11
-    perry: "090c846a"
+    perry: "347bbc71"
     platform: macos
     cpu: x86_64
     app_version: "4.10.2"
