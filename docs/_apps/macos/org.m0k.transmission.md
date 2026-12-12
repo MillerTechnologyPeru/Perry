@@ -6,7 +6,7 @@ kind: app
 developer: Transmission Project
 tags: [ObjC]
 reports:
-  - pr: 666
+  - pr: 674
     date: 2026-12-11
     perry: "a81882f5"
     platform: macos
@@ -20,7 +20,7 @@ reports:
     os: Debian 13
     level: 3
     source: body
-    notes: Shows its legal alert, then after I Accept its main window with the menu bar, the full toolbar, the status bar and an empty transfer list. Tested on a81882f5 with #664, #665 and #666. Adding a torrent was not tried.
+    notes: Shows its legal alert, then after I Accept its main window with the menu bar, the full toolbar, the status bar and the transfer list. A torrent opened with PERRY_APPKIT_OPEN shows its Add window; Add puts it in the list, where it verifies the local data and seeds, drawn with its progress bar. Quitting with it active asks to quit in Transmission's sheet, and Quit ends the app. Tested on a81882f5 with #664 to #666, #668, #671, #673 and #674.
   - pr: 274
     date: 2026-11-22
     perry: "faba4457"
@@ -60,3 +60,11 @@ through Icon Services, which 64-bit programs didn't have (#664). Sparkle
 removes defaults observers it never added and catches the
 `NSRangeException` (#665), which needs unwinding through a framework that
 has only `__eh_frame` and a personality routine it bound to WebKit (#666).
+
+Its peer encryption, base64 and random numbers come from `libcrypto.0.9.7`,
+whose big numbers, Diffie-Hellman (a structure Transmission fills in), RC4
+and BIOs Perry takes from Linux's OpenSSL (#671). Its kqueue check passes
+because programs from 10.6's SDK and earlier get failed changes back flagged
+`EV_ERROR` alone, as their kernels gave them (#668). Each torrent is one
+cell across its row, which a 10.5 table delegate gives for no column (#674),
+and quitting with active transfers asks in an `NSBeginAlertSheet` (#673).
