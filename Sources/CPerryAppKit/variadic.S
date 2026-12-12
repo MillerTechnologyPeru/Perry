@@ -169,7 +169,7 @@ VARIADIC _NSRunCriticalAlertPanel, perry_appkit_run_critical_alert_panel, 5
 
 #if defined(__i386__)
 // The alert sheets: ten fixed arguments, which only the i386 entry point,
-// that copies its fixed arguments on, takes.
+// that copies its fixed arguments on, takes. x86_64's are alert_sheets.c's.
 VARIADIC _NSBeginAlertSheet, perry_appkit_begin_alert_sheet, 10
 VARIADIC _NSBeginInformationalAlertSheet, perry_appkit_begin_informational_alert_sheet, 10
 VARIADIC _NSBeginCriticalAlertSheet, perry_appkit_begin_critical_alert_sheet, 10
