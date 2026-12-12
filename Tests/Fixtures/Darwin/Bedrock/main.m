@@ -371,9 +371,10 @@ static void descriptors(void) {
     say([NSString stringWithFormat:@"timeouts: %ld.%06d, recv %zd errno %d (EAGAIN %d)", (long)readBack.tv_sec,
          readBack.tv_usec, timedRead, errno, EAGAIN]);
 
-    // A change that fails comes back as an event flagged EV_ERROR alone,
-    // which libevent checks for before it uses kqueue; one asked for with
-    // EV_RECEIPT comes back with EV_ERROR added and no error.
+    // A change that fails comes back as an event with EV_ERROR added to
+    // its flags, not EV_ERROR alone, which an old libevent checks for
+    // before it uses kqueue; one asked for with EV_RECEIPT comes back with
+    // EV_ERROR added and no error.
     int kq = kqueue();
     struct kevent bad, badResult[2], receipt, receiptResult;
     EV_SET(&bad, -1, EVFILT_READ, EV_ADD, 0, 0, NULL);
