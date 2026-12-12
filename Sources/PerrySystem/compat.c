@@ -1062,6 +1062,19 @@ size_t darwin_strlcat_chk(char *destination, const char *source, size_t size, si
     return strlcat(destination, source, size);
 }
 
+// strnstr: the first place the needle occurs in at most `length` bytes of the
+// haystack, which also ends at its null (glibc has no strnstr). Xcode's
+// documentation preferences look a path up with it.
+char *darwin_strnstr(const char *haystack, const char *needle, size_t length) DARWIN_SYMBOL(strnstr);
+char *darwin_strnstr(const char *haystack, const char *needle, size_t length) {
+    size_t needle_length = strlen(needle);
+    if (needle_length == 0) return (char *)haystack;
+    for (; length >= needle_length && *haystack; haystack++, length--) {
+        if (*haystack == *needle && strncmp(haystack, needle, needle_length) == 0) return (char *)haystack;
+    }
+    return NULL;
+}
+
 // MARK: - Configuration strings
 
 enum {
