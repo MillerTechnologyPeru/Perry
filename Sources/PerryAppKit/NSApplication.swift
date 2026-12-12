@@ -238,6 +238,36 @@ open class NSApplication: NSResponder {
                                                        ObjCRuntime.selector("_perryScriptedClick"), nil, delay, array)
     }
 
+    /// Work for the main run loop in the default, modal panel and event
+    /// tracking modes. Unlike the main queue's, it runs while a block on the
+    /// main queue waits in a modal loop, as -terminate: from a signal does.
+    nonisolated(unsafe) private static var performs: [() -> Void] = []
+
+    /// Runs `body` on the main thread from the run loop, once the caller has
+    /// gone on.
+    static func perform(_ body: @escaping () -> Void) {
+        guard Dispatch.isMainThread else { return Dispatch.onMain { perform(body) } }
+        performs.append(body)
+        guard performs.count == 1, let app = App.shared else { return }
+        let modes = [Constants.NSModalPanelRunLoopMode, Constants.NSEventTrackingRunLoopMode].map { $0.objCArgument() }
+            + ["kCFRunLoopDefaultMode".objCArgument()]
+        typealias Make = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafePointer<UnsafeMutableRawPointer?>, UInt) -> UnsafeMutableRawPointer?
+        typealias Schedule = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer?, Double,
+                                             UnsafeMutableRawPointer?) -> Void
+        guard let arrayClass = Classes.named("NSArray"),
+              let array = unsafeBitCast(ObjCRuntime.msgSend, to: Make.self)(arrayClass.pointer, ObjCRuntime.selector("arrayWithObjects:count:"),
+                                                                            modes, UInt(modes.count)) else { return }
+        unsafeBitCast(ObjCRuntime.msgSend, to: Schedule.self)(app.objcObject, ObjCRuntime.selector("performSelector:withObject:afterDelay:inModes:"),
+                                                              ObjCRuntime.selector("_perryRunPerforms"), nil, 0, array)
+    }
+
+    @ObjCMethod("_perryRunPerforms")
+    func runPerforms() {
+        let work = Self.performs
+        Self.performs = []
+        for body in work { body() }
+    }
+
     @ObjCMethod("run")
     func run() {
         Send.void(objcObject, "finishLaunching")
@@ -774,7 +804,9 @@ public func NSDisableScreenUpdates() {}
 public func NSEnableScreenUpdates() {}
 
 /// SIGTERM, SIGINT and SIGHUP end the app through -terminate:, as quitting
-/// does, on the main queue; a second one exits at once.
+/// does, from the main run loop: not in a block on the main queue, whose
+/// other work (an alert sheet asking whether to quit) would wait behind it
+/// through the delegate's NSTerminateLater. A second one exits at once.
 enum Signals {
     nonisolated(unsafe) static var installed = false
     nonisolated(unsafe) static var ending = false
@@ -786,7 +818,10 @@ enum Signals {
             Glibc.signal(signal) { _ in
                 if Signals.ending { _exit(0) }
                 Signals.ending = true
-                Dispatch.onMain { if let app = App.shared { Send.void(app.objcObject, "terminate:", nil) } else { exit(0) } }
+                Dispatch.onMain {
+                    guard let app = App.shared else { exit(0) }
+                    NSApplication.perform { Send.void(app.objcObject, "terminate:", nil) }
+                }
             }
         }
     }
