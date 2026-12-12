@@ -303,6 +303,10 @@ open class NSApplication: NSResponder {
         }
     }
 
+    /// A delegate's answer to -application:openFiles: or -printFiles:,
+    /// which nothing here waits for.
+    @ObjCMethod("replyToOpenOrPrint:") func replyToOpenOrPrint(_ reply: Int) {}
+
     @ObjCMethod("replyToApplicationShouldTerminate:")
     func reply(toApplicationShouldTerminate shouldTerminate: Bool) {
         guard Dispatch.isMainThread else {

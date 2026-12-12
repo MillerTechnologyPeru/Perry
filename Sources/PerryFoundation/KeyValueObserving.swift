@@ -134,7 +134,12 @@ enum KeyValueObserving {
             shared[object] = nil
             return observances.removeValue(forKey: object) ?? []
         }
-        for observance in forgotten { unhook(observance) }
+        for observance in forgotten {
+            // A registration this one served as the rest of a key path no
+            // longer leads here: it would take it away from an object gone.
+            if let (_, served) = observance.owner, let (_, link) = served.link, link === observance { served.link = nil }
+            unhook(observance)
+        }
         let imp = ObjC.methodImplementation(cls, selector)!
         unsafeBitCast(imp, to: (@convention(c) (id, SEL) -> Void).self)(object, selector)
         locked { _ = deallocating.remove(object) }
