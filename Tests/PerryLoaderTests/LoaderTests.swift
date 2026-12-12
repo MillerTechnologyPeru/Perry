@@ -156,6 +156,22 @@ struct LoaderTests {
         #expect(result.stdout == "Dog +load\nwoof legs=4\nwag\n")
     }
 
+    @Test("libcrypto 0.9.7's digests, base64 BIOs, RC4, Diffie-Hellman and random bytes work as Transmission calls them")
+    func libcrypto097() throws {
+        let exe = try FixtureBuilder.executable("libcrypto097.c", libraries: [FixtureBuilder.stub("libcrypto.0.9.7")])
+        let result = try runPerry([exe.path])
+        #expect(result.status == 0, "\(result.stderr)")
+        #expect(result.stdout.lines == [
+            "sha1 a9993e364706816aba3e25717850c26c9cd0d89d",
+            "base64 aGVsbG8sIHdvcmxk",
+            "decoded 12 hello, world",
+            "rc4 bbf316e8d940af0ad3",
+            "dh: private bits 1 1, public bits at most 768 1, secrets match 1",
+            "rand 1, not all zero 1",
+            "err 0, string 1",
+        ])
+    }
+
     @Test("The Objective-C runtime initializes, deallocates and zeroes weak references")
     func objectiveCRuntime() throws {
         let exe = try FixtureBuilder.executable("runtime.m", libraries: [FixtureBuilder.stub("libobjc")])
