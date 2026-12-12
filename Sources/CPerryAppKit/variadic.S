@@ -167,6 +167,14 @@ VARIADIC _NSRunAlertPanel, perry_appkit_run_alert_panel, 5
 VARIADIC _NSRunInformationalAlertPanel, perry_appkit_run_informational_alert_panel, 5
 VARIADIC _NSRunCriticalAlertPanel, perry_appkit_run_critical_alert_panel, 5
 
+#if defined(__i386__)
+// The alert sheets: ten fixed arguments, which only the i386 entry point,
+// that copies its fixed arguments on, takes.
+VARIADIC _NSBeginAlertSheet, perry_appkit_begin_alert_sheet, 10
+VARIADIC _NSBeginInformationalAlertSheet, perry_appkit_begin_informational_alert_sheet, 10
+VARIADIC _NSBeginCriticalAlertSheet, perry_appkit_begin_critical_alert_sheet, 10
+#endif
+
 // - (instancetype)initWithColorsAndLocations:(NSColor *)firstColor, ...
     .hidden perry_imp_gradient_init_with_colors_and_locations
 VARIADIC perry_imp_gradient_init_with_colors_and_locations, perry_appkit_gradient_init_with_colors_and_locations, 3
