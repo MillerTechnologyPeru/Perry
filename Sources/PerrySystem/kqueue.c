@@ -33,6 +33,9 @@ int perry_signal_to_linux(int signal);
 #include <time.h>
 #include <unistd.h>
 
+// dyld.c's: the SDK the program was linked with, 0 for 10.6's and earlier.
+uint32_t darwin_dyld_get_program_sdk_version(void) DARWIN_SYMBOL(dyld_get_program_sdk_version);
+
 /// A change or an event, at kevent64's width: kevent's records are these
 /// without the two words of extension.
 struct kev {
@@ -403,11 +406,13 @@ static int kevent_core(int kq, const struct kev *changes, int change_count, stru
         int error = apply_change(q, &changes[i]);
         if (error || (changes[i].flags & EV_RECEIPT_)) {
             if (count < event_count) {
-                // A change that failed comes back flagged EV_ERROR alone, as
-                // Darwin's kernel returns it (libevent tests for exactly
-                // that); one only receipted keeps its flags.
+                // The change comes back with EV_ERROR added to its flags, as
+                // macOS returns it now. Mac OS X 10.6's kernel and earlier
+                // ones returned EV_ERROR alone, which libevent 1.4 and 2.0
+                // test for before they use kqueue; a program linked with
+                // those SDKs (one with no SDK version) gets that.
                 events[count] = changes[i];
-                events[count].flags = error ? EV_ERROR_ : changes[i].flags | EV_ERROR_;
+                events[count].flags = darwin_dyld_get_program_sdk_version() == 0 ? EV_ERROR_ : changes[i].flags | EV_ERROR_;
                 events[count].data = perry_darwin_errno_from_linux(error);
                 count++;
             } else if (error) {
