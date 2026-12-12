@@ -8,7 +8,7 @@ tags: [ObjC]
 reports:
   - pr: 674
     date: 2026-12-11
-    perry: "a81882f5"
+    perry: "1c0af0c8"
     platform: macos
     cpu: x86_64
     app_version: "2.42"
@@ -20,7 +20,7 @@ reports:
     os: Debian 13
     level: 3
     source: body
-    notes: Shows its legal alert, then after I Accept its main window with the menu bar, the full toolbar, the status bar and the transfer list. A torrent opened with PERRY_APPKIT_OPEN shows its Add window; Add puts it in the list, where it verifies the local data and seeds, drawn with its progress bar. Quitting with it active asks to quit in Transmission's sheet, and Quit ends the app. Tested on a81882f5 with #664 to #666, #668, #671, #673 and #674.
+    notes: Shows its legal alert, then after I Accept its main window with the menu bar, the full toolbar, the status bar and the transfer list. A torrent opened with PERRY_APPKIT_OPEN shows its Add window; Add puts it in the list, where it verifies the local data and seeds, drawn with its progress bar. Quitting with it active asks to quit in Transmission's sheet, and Quit ends the app. Tested on 1c0af0c8 with #671, #673 and #674.
   - pr: 274
     date: 2026-11-22
     perry: "faba4457"
