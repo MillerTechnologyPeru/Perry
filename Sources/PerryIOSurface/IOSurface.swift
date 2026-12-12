@@ -106,6 +106,10 @@ final class Surface: @unchecked Sendable {
     let pixelFormat: UInt32
     let planes: [Plane]
     let memory: UnsafeMutableRawPointer
+    /// The memory's file, which another process maps to share the surface,
+    /// with a page after the memory that describes the surface.
+    let fd: Int32
+    let mapped: Int
     let lock = Lock()
     var seed: UInt32 = 1
     var locks = 0
@@ -147,20 +151,100 @@ final class Surface: @unchecked Sendable {
         // allocation size given.
         let alignment = Pages.alignment
         let bytes = round(max(allocSize, end, 1), to: alignment)
-        var allocated: UnsafeMutableRawPointer?
-        guard posix_memalign(&allocated, alignment, bytes) == 0, let memory = allocated else { return nil }
-        memset(memory, 0, bytes)
+        let file = Surface.makeFile()
+        guard file >= 0 else { return nil }
+        guard ftruncate(file, off_t(bytes + Surface.descriptionSize)) == 0, let memory = Surface.map(file, bytes) else {
+            close(file)
+            return nil
+        }
         (self.width, self.height, self.bytesPerElement, self.bytesPerRow) = (width, height, bytesPerElement, bytesPerRow)
-        (self.allocSize, self.planes, self.memory) = (allocSize, planes, memory)
+        (self.allocSize, self.planes, self.memory, self.fd, self.mapped) = (allocSize, planes, memory, file, bytes)
         pixelFormat = UInt32(truncatingIfNeeded: number(properties, "IOSurfacePixelFormat") ?? 0)
+        // Ids are the process's and its count, so that surfaces of two
+        // processes don't share one.
         id = Surface.idLock.withLock {
             Surface.lastID &+= 1
-            return Surface.lastID
+            return (UInt32(truncatingIfNeeded: getpid()) << 16) | (Surface.lastID & 0xffff)
         }
+        writeDescription()
+    }
+
+    /// The surface another process made, from its memory's file.
+    init?(file other: Int32) {
+        var status = stat()
+        guard fstat(other, &status) == 0, Int(status.st_size) > Surface.descriptionSize else { return nil }
+        let bytes = Int(status.st_size) - Surface.descriptionSize
+        var words = [Int64](repeating: 0, count: Surface.descriptionWords)
+        guard pread(other, &words, words.count * 8, off_t(bytes)) == words.count * 8, words[0] == Surface.magic else { return nil }
+        let count = Int(words[8])
+        guard count >= 0, count <= Surface.maxPlanes else { return nil }
+        var planes: [Plane] = []
+        for index in 0..<count {
+            let base = 9 + index * 6
+            planes.append(Plane(width: Int(words[base]), height: Int(words[base + 1]), bytesPerElement: Int(words[base + 2]),
+                                bytesPerRow: Int(words[base + 3]), offset: Int(words[base + 4]), size: Int(words[base + 5])))
+        }
+        let file = fcntl(other, F_DUPFD_CLOEXEC, 0)
+        guard file >= 0 else { return nil }
+        guard let memory = Surface.map(file, bytes) else {
+            close(file)
+            return nil
+        }
+        (id, pixelFormat) = (UInt32(truncatingIfNeeded: words[1]), UInt32(truncatingIfNeeded: words[7]))
+        (width, height, bytesPerElement) = (Int(words[2]), Int(words[3]), Int(words[4]))
+        (bytesPerRow, allocSize) = (Int(words[5]), Int(words[6]))
+        (self.planes, self.memory, self.fd, self.mapped) = (planes, memory, file, bytes)
+    }
+
+    /// An anonymous file for a surface's memory, or -1.
+    private static func makeFile() -> Int32 {
+        typealias MemfdCreate = @convention(c) (UnsafePointer<CChar>, UInt32) -> Int32
+        guard let function = dlsym(UnsafeMutableRawPointer(bitPattern: 0), "memfd_create") else { return -1 }
+        return unsafeBitCast(function, to: MemfdCreate.self)("perry-iosurface", 1)    // MFD_CLOEXEC
+    }
+
+    static let magic: Int64 = 0x5052_5953_5552_4631   // "PRYSURF1"
+    static let maxPlanes = 4
+    static let descriptionWords = 9 + maxPlanes * 6
+    static let descriptionSize = 4096
+
+    /// The layout, in the page after the memory, for the process that gets the file.
+    private func writeDescription() {
+        var words = [Int64](repeating: 0, count: Surface.descriptionWords)
+        words[0] = Surface.magic
+        words[1] = Int64(id)
+        (words[2], words[3], words[4], words[5], words[6]) = (Int64(width), Int64(height), Int64(bytesPerElement), Int64(bytesPerRow), Int64(allocSize))
+        words[7] = Int64(pixelFormat)
+        words[8] = Int64(min(planes.count, Surface.maxPlanes))
+        for (index, plane) in planes.prefix(Surface.maxPlanes).enumerated() {
+            let base = 9 + index * 6
+            (words[base], words[base + 1], words[base + 2]) = (Int64(plane.width), Int64(plane.height), Int64(plane.bytesPerElement))
+            (words[base + 3], words[base + 4], words[base + 5]) = (Int64(plane.bytesPerRow), Int64(plane.offset), Int64(plane.size))
+        }
+        _ = pwrite(fd, words, words.count * 8, off_t(mapped))
+    }
+
+    /// The file's first `bytes`, shared, at an address aligned to the pages.
+    private static func map(_ file: Int32, _ bytes: Int) -> UnsafeMutableRawPointer? {
+        let alignment = Pages.alignment
+        let reserved = mmap(nil, bytes + alignment, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0)
+        guard let reserved, reserved != MAP_FAILED else { return nil }
+        let start = (Int(bitPattern: reserved) + alignment - 1) / alignment * alignment
+        let placed = mmap(UnsafeMutableRawPointer(bitPattern: start), bytes, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, file, 0)
+        guard let placed, placed != MAP_FAILED else {
+            munmap(reserved, bytes + alignment)
+            return nil
+        }
+        let before = start - Int(bitPattern: reserved)
+        if before > 0 { munmap(reserved, before) }
+        let after = alignment - before
+        if after > 0 { munmap(UnsafeMutableRawPointer(bitPattern: start + bytes), after) }
+        return placed
     }
 
     deinit {
-        free(memory)
+        munmap(memory, mapped)
+        close(fd)
         values.values.forEach { ObjCRuntime.release($0) }
     }
 
@@ -214,6 +298,9 @@ private func object(for surface: Surface) -> Ref {
 }
 
 enum MachPorts {
+    /// perry_mach_port_set_fd and perry_mach_port_fd: a port that carries a file.
+    nonisolated(unsafe) static var setFile: UnsafeMutableRawPointer?
+    nonisolated(unsafe) static var file: UnsafeMutableRawPointer?
     nonisolated(unsafe) static var allocate: UnsafeMutableRawPointer?
     nonisolated(unsafe) static var taskSelf: UnsafeMutableRawPointer?
 
@@ -357,13 +444,27 @@ public func IOSurfaceCopyValue(_ surface: Ref?, _ key: Ref?) -> Ref? {
 public func IOSurfaceCreateMachPort(_ surface: Ref?) -> UInt32 {
     guard let state = surfaces[surface] else { return 0 }
     let port = MachPorts.make()
-    if port != 0 { surfaces.set(port: port, state) }
+    guard port != 0 else { return 0 }
+    surfaces.set(port: port, state)
+    // The port carries the surface's memory, for another process that gets it.
+    if let setFile = MachPorts.setFile {
+        typealias SetFile = @convention(c) (UInt32, Int32) -> Int32
+        let copy = fcntl(state.fd, F_DUPFD_CLOEXEC, 0)
+        if copy >= 0, unsafeBitCast(setFile, to: SetFile.self)(port, copy) != 0 { close(copy) }
+    }
     return port
 }
 
 /// A new object (+1) for the surface a port names, or NULL.
 @c(_IOSurfaceLookupFromMachPort)
 public func IOSurfaceLookupFromMachPort(_ port: UInt32) -> Ref? {
-    guard port != 0, let state = surfaces.surface(port: port) else { return nil }
+    guard port != 0 else { return nil }
+    if let state = surfaces.surface(port: port) { return object(for: state) }
+    // A port another process made: its memory's file, mapped here once.
+    guard let file = MachPorts.file else { return nil }
+    typealias PortFile = @convention(c) (UInt32) -> Int32
+    let descriptor = unsafeBitCast(file, to: PortFile.self)(port)
+    guard descriptor >= 0, let state = Surface(file: descriptor) else { return nil }
+    surfaces.set(port: port, state)
     return object(for: state)
 }

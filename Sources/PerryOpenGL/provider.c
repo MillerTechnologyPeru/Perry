@@ -198,8 +198,34 @@ unsigned char perry_gluCheckExtension(const unsigned char *name, const unsigned 
     return 0;
 }
 
+/// glFlush and glFinish, then what is drawn to the textures bound to
+/// IOSurfaces goes to the surfaces; glDeleteTextures lets them go.
+static void perry_glFlush(void) {
+    static void (*flush)(void);
+    if (!flush) flush = (void (*)(void))gl_function("_glFlush");
+    if (flush) flush();
+    perry_iosurface_sync();
+}
+
+static void perry_glFinish(void) {
+    static void (*finish)(void);
+    if (!finish) finish = (void (*)(void))gl_function("_glFinish");
+    if (finish) finish();
+    perry_iosurface_sync();
+}
+
+static void perry_glDeleteTextures(int count, const unsigned *textures) {
+    static void (*delete_textures)(int, const unsigned *);
+    if (!delete_textures) delete_textures = (void (*)(int, const unsigned *))gl_function("_glDeleteTextures");
+    perry_iosurface_forget(count, textures);
+    if (delete_textures) delete_textures(count, textures);
+}
+
 __attribute__((visibility("default")))
 void *perry_provider_symbol(const char *name) {
+    if (strcmp(name, "_glFlush") == 0) return (void *)perry_glFlush;
+    if (strcmp(name, "_glFinish") == 0) return (void *)perry_glFinish;
+    if (strcmp(name, "_glDeleteTextures") == 0) return (void *)perry_glDeleteTextures;
     if (strcmp(name, "_glGetString") == 0) return (void *)perry_glGetString;
     if (strcmp(name, "_glGetIntegerv") == 0) return (void *)perry_glGetIntegerv;
     if (strcmp(name, "_glProgramStringARB") == 0) return (void *)perry_glProgramString;

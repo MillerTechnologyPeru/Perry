@@ -20,4 +20,10 @@ void perry_aux_integer(unsigned int name, int *values);
 void perry_aux_before_swap(int width, int height);
 void perry_aux_after_swap(void);
 
+/// Textures bound to IOSurfaces (cgl.c): the surfaces' memory takes what is
+/// drawn to them as a flush or a finish goes by, and a deleted texture is
+/// let go of.
+void perry_iosurface_sync(void);
+void perry_iosurface_forget(int count, const unsigned *textures);
+
 #endif
