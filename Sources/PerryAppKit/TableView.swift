@@ -209,11 +209,21 @@ open class NSTableView: NSControl {
         guard Send.responds(delegateObject, "tableView:shouldSelectRow:") else { return true }
         return Send.boolRow(delegateObject!, "tableView:shouldSelectRow:", objcObject, row)
     }
-    func willDisplay(cell: NSCell, column: NSTableColumn, row: Int) {
+    /// Before the cell draws; with no column, a cell that spans the row.
+    func willDisplay(cell: NSCell, column: NSTableColumn?, row: Int) {
         guard Send.responds(delegateObject, "tableView:willDisplayCell:forTableColumn:row:") else { return }
-        typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer, UnsafeMutableRawPointer, UnsafeMutableRawPointer, Int) -> Void
+        typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer, UnsafeMutableRawPointer, UnsafeMutableRawPointer?, Int) -> Void
         unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(delegateObject!, ObjCRuntime.selector("tableView:willDisplayCell:forTableColumn:row:"),
-                                                       objcObject, cell.objcObject, column.objcObject, row)
+                                                       objcObject, cell.objcObject, column?.objcObject, row)
+    }
+    /// The delegate's cell for a column and row (10.5's
+    /// -tableView:dataCellForTableColumn:row:), or with no column, one that
+    /// spans the row; nil when it gives none.
+    func delegateDataCell(column: NSTableColumn?, row: Int) -> NSCell? {
+        guard Send.responds(delegateObject, "tableView:dataCellForTableColumn:row:") else { return nil }
+        typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer, UnsafeMutableRawPointer?, Int) -> UnsafeMutableRawPointer?
+        return unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(delegateObject!, ObjCRuntime.selector("tableView:dataCellForTableColumn:row:"),
+                                                              objcObject, column?.objcObject, row).flatMap { NSObject($0).as(NSCell.self) }
     }
     func didAdd(rowView: NSTableRowView, row: Int) {
         guard Send.responds(delegateObject, "tableView:didAddRowView:forRow:") else { return }
@@ -446,6 +456,8 @@ open class NSTableView: NSControl {
 
     @ObjCMethod("frameOfCellAtColumn:row:")
     func frameOfCell(atColumn column: Int, row: Int) -> CGRect {
+        // A cell that spans the row has the whole of it.
+        if column == -1, row >= 0, row < rowCount { return rect(ofRow: row) }
         let rects = columnRects()
         guard rects.indices.contains(column) else { return .zero }
         let rowRect = rect(ofRow: row)
@@ -920,7 +932,25 @@ open class NSTableView: NSControl {
             // which isn't a change to show again.
             drawingCells = true
             defer { drawingCells = false }
+            typealias Frame = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, Int, Int) -> CGRect
+            typealias Draw = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, CGRect, UnsafeMutableRawPointer?) -> Void
+            // Through -frameOfCellAtColumn:row:, which subclasses
+            // (Transmission's) override.
+            func frame(_ column: Int, _ row: Int) -> CGRect {
+                unsafeBitCast(ObjCRuntime.msgSend(returning: CGRect.self), to: Frame.self)(objcObject, ObjCRuntime.selector("frameOfCellAtColumn:row:"),
+                                                                             column, row)
+            }
             for row in Int(range.location)..<Int(range.location + range.length) {
+                // A cell the delegate gives for no column spans the row, in
+                // place of the columns' (Transmission's torrents).
+                if let cell = delegateDataCell(column: nil, row: row) {
+                    cell.controlViewObject = objcObject
+                    cell.backgroundStyle = selection.contains(row) && drawsEmphasized ? 1 : 0
+                    willDisplay(cell: cell, column: nil, row: row)
+                    unsafeBitCast(ObjCRuntime.msgSend, to: Draw.self)(cell.objcObject, ObjCRuntime.selector("drawWithFrame:inView:"),
+                                                                      frame(-1, row), objcObject)
+                    continue
+                }
                 for (index, entry) in rects.enumerated() {
                     // Through -preparedCellAtColumn:row:, which subclasses
                     // (Property List Editor's) override.
@@ -930,9 +960,8 @@ open class NSTableView: NSControl {
                               objcObject, ObjCRuntime.selector("preparedCellAtColumn:row:"), column, row).flatMap({ NSObject($0).as(NSCell.self) })
                     else { continue }
                     drawDisclosure(row: row, column: entry.column, context: context)
-                    typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, CGRect, UnsafeMutableRawPointer?) -> Void
-                    unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(cell.objcObject, ObjCRuntime.selector("drawWithFrame:inView:"),
-                                                                   frameOfCell(atColumn: index, row: row), objcObject)
+                    unsafeBitCast(ObjCRuntime.msgSend, to: Draw.self)(cell.objcObject, ObjCRuntime.selector("drawWithFrame:inView:"),
+                                                                      frame(index, row), objcObject)
                 }
             }
         }
@@ -943,7 +972,8 @@ open class NSTableView: NSControl {
     /// with the row's value, then the delegate's changes.
     @ObjCMethod("preparedCellAtColumn:row:")
     func preparedCell(atColumn index: Int, row: Int) -> NSCell? {
-        guard columns.indices.contains(index), let cell = columns[index].cell(forRow: row) else { return nil }
+        guard columns.indices.contains(index),
+              let cell = delegateDataCell(column: columns[index], row: row) ?? columns[index].cell(forRow: row) else { return nil }
         // Cell subclasses use their control view for row geometry while drawing.
         cell.controlViewObject = objcObject
         // Through -setObjectValue:, which a button cell takes as its state
@@ -1152,12 +1182,21 @@ open class NSOutlineView: NSTableView {
         return Send.bool(delegateObject, "outlineView:shouldSelectItem:", objcObject, items[row].item.objcObject)
     }
 
-    override func willDisplay(cell: NSCell, column: NSTableColumn, row: Int) {
+    override func willDisplay(cell: NSCell, column: NSTableColumn?, row: Int) {
         guard items.indices.contains(row), Send.responds(delegateObject, "outlineView:willDisplayCell:forTableColumn:item:") else { return }
-        typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer, UnsafeMutableRawPointer, UnsafeMutableRawPointer,
+        typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer, UnsafeMutableRawPointer, UnsafeMutableRawPointer?,
                                       UnsafeMutableRawPointer) -> Void
         unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(delegateObject!, ObjCRuntime.selector("outlineView:willDisplayCell:forTableColumn:item:"),
-                                                       objcObject, cell.objcObject, column.objcObject, items[row].item.objcObject)
+                                                       objcObject, cell.objcObject, column?.objcObject, items[row].item.objcObject)
+    }
+
+    override func delegateDataCell(column: NSTableColumn?, row: Int) -> NSCell? {
+        guard items.indices.contains(row), Send.responds(delegateObject, "outlineView:dataCellForTableColumn:item:") else { return nil }
+        typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer, UnsafeMutableRawPointer?,
+                                      UnsafeMutableRawPointer) -> UnsafeMutableRawPointer?
+        return unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(delegateObject!, ObjCRuntime.selector("outlineView:dataCellForTableColumn:item:"),
+                                                              objcObject, column?.objcObject, items[row].item.objcObject)
+            .flatMap { NSObject($0).as(NSCell.self) }
     }
 
     override func didAdd(rowView: NSTableRowView, row: Int) {
