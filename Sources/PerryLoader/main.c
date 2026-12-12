@@ -303,6 +303,22 @@ int main(int argc, char **argv) {
     char resolved[PATH_MAX];
     const char *executable = has_bundle ? bundle.executable_path
                            : (realpath(target, resolved) ? resolved : target);
+    // An executable of an app's Contents/MacOS, run by its path (as the
+    // apps run their helpers), is the app's: its bundle is the one it is in.
+    bool by_path = false;
+    if (!has_bundle && executable == resolved) {
+        const char *inside = strstr(resolved, ".app/Contents/MacOS/");
+        if (inside) {
+            char root[PATH_MAX];
+            snprintf(root, sizeof(root), "%.*s", (int)(inside - resolved) + 4, resolved);
+            char plist[PATH_MAX + 32];
+            snprintf(plist, sizeof(plist), "%s/Contents/Info.plist", root);
+            if (access(plist, R_OK) == 0)
+                by_path = has_bundle = perry_bundle_open(root, &bundle);
+            // The executable is the one run, whatever the bundle names, and
+            // it has no container of its own: the app's is its parent's.
+        }
+    }
 
     if (perry_gdb_mi_wanted(executable))
         return perry_gdb_mi(argc - i, argv + i);
@@ -319,7 +335,7 @@ int main(int argc, char **argv) {
     // The container is the app's root too: a library at an absolute path
     // the host lacks is looked for in it.
     char root[PATH_MAX];
-    if (has_bundle && bundle.identifier) {
+    if (has_bundle && bundle.identifier && !by_path) {
         container_path(&bundle, root, sizeof(root));
         loader.root = root;
     }
@@ -333,7 +349,7 @@ int main(int argc, char **argv) {
         return 0;
     }
 
-    if (has_bundle && bundle.identifier)
+    if (has_bundle && bundle.identifier && !by_path)
         enter_container(&bundle);
 
     // The program sees its own path as argv[0], as it would under dyld.
