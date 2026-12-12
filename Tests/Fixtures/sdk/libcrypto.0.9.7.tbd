@@ -1,0 +1,14 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ arm64-ios, arm64-macos ]
+install-name: '/usr/lib/libcrypto.0.9.7.dylib'
+current-version: 0.9.7
+exports:
+  - targets: [ arm64-ios, arm64-macos ]
+    symbols: [ _BIO_ctrl, _BIO_f_base64, _BIO_free_all, _BIO_new, _BIO_new_mem_buf,
+               _BIO_push, _BIO_read, _BIO_s_mem, _BIO_write, _BN_bin2bn, _BN_bn2bin,
+               _BN_free, _BN_new, _BN_num_bits, _BN_rand, _DH_compute_key, _DH_free,
+               _DH_generate_key, _DH_new, _ERR_error_string_n, _ERR_get_error,
+               _RAND_pseudo_bytes, _RC4, _RC4_set_key, _SHA1_Final, _SHA1_Init,
+               _SHA1_Update ]
+...
