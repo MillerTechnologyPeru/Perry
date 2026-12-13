@@ -39,17 +39,17 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
     Accessibility.load { symbol(libobjc, $0) }
     AssetCatalog.load(symbol)
     #if !arch(arm)
-    // A Mac app's WebKit, Auto Layout and paragraph styles are AppKit's;
-    // UIKit, there for its CoreText, keeps its own classes of those under
-    // names of its own. So does a Mac Catalyst app with an AppKit bridge,
-    // where AppKit's provider has defined them already. armv7 runs only iOS
-    // apps.
+    // A Mac app's WebKit, Auto Layout, paragraph styles and MetalKit view
+    // are AppKit's; UIKit, there for its CoreText and the rest of MetalKit,
+    // keeps its own classes of those under names of its own. So does a Mac
+    // Catalyst app with an AppKit bridge, where AppKit's provider has
+    // defined them already. armv7 runs only iOS apps.
     if MainProgram.platform == 1 || Classes.named("NSLayoutAnchor") != nil {
         let appKitClasses = ["WKContentWorld", "WKHTTPCookieStore", "WKNavigation", "WKPreferences", "WKProcessPool",
                              "WKUserContentController", "WKUserScript", "WKWebView", "WKWebViewConfiguration", "WKScriptMessage",
                              "WKWebpagePreferences", "WKWebsiteDataStore",
                              "NSLayoutConstraint", "NSLayoutAnchor", "NSLayoutXAxisAnchor", "NSLayoutYAxisAnchor", "NSLayoutDimension",
-                             "NSParagraphStyle", "NSMutableParagraphStyle"]
+                             "NSParagraphStyle", "NSMutableParagraphStyle", "MTKView"]
         for name in appKitClasses { ObjCRuntime.privateClassNames[name] = "PerryUIKit" + name }
         // A Mac Catalyst app's code is UIKit code: by name, these are UIKit's.
         if MainProgram.platform == 6 {
