@@ -56,6 +56,9 @@ struct NibArchive {
     }
 
     let objects: [Object]
+    /// The nib directory the archive was read from, where the images the nib
+    /// names can be too (Xcode 2.5's preferences' small add and remove icons).
+    var wrapper: String?
     /// Whether the nib is an NSKeyedArchiver archive, as Xcode made them
     /// before NIBArchive, rather than a NIBArchive.
     var keyed = false
@@ -586,7 +589,7 @@ final class NibUnarchiving {
             // An image (or a color) of the app's, by name.
             guard let name = string("NSResourceName", of: entry) else { return nil }
             if string("NSClassName", of: entry) == "NSColor" { return keep(NSColor.color(named: name) ?? NSColor.blackColor()) }
-            return keep(NSImage.image(named: name, nibDirectory: bundlePath))
+            return keep(NSImage.image(named: name, nibDirectory: bundlePath, wrapper: archive.wrapper))
         case "NSClassSwapper":
             // An object of a class the app names, decoded as the class it
             // stands in for.
@@ -796,7 +799,10 @@ enum Nibs {
         for path in ["\(directory)/\(base).nib", "\(directory)/\(base).nib/keyedobjects-110000.nib",
                      "\(directory)/\(base).nib/keyedobjects-101300.nib", "\(directory)/\(base).nib/keyedobjects.nib",
                      "\(directory)/\(base).nib/runtime.nib", "\(directory)/\(base).nib/objects.nib"] {
-            if let bytes = Files.read(path), let archive = NibArchive(bytes) { return archive }
+            if let bytes = Files.read(path), var archive = NibArchive(bytes) {
+                if path != "\(directory)/\(base).nib" { archive.wrapper = "\(directory)/\(base).nib" }
+                return archive
+            }
         }
         return nil
     }
