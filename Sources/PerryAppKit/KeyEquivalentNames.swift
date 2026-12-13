@@ -3,7 +3,8 @@ import PerryObjCInterop
 // _NSNameFromKeyEquivalentString: the name a key equivalent's character goes
 // by where it has no glyph of its own (Xcode's key bindings preferences show
 // it in their Key column): the function keys' F1 to F35, the editing and
-// navigation keys', and the few ASCII control keys'. Nil for any other.
+// navigation keys', and the few ASCII control keys', and for any other
+// character, itself in capitals.
 
 private let functionKeyNames: [UInt32: String] = [
     0xF700: "Up Arrow", 0xF701: "Down Arrow", 0xF702: "Left Arrow", 0xF703: "Right Arrow",
@@ -27,7 +28,13 @@ private func keyEquivalentName(_ text: String) -> String? {
     case 0x20: return "Space"
     case 0x7F: return "Delete"
     case 0xF704...0xF726: return "F\(value - 0xF704 + 1)"
-    default: return functionKeyNames[value]
+    default:
+        if let name = functionKeyNames[value] { return name }
+        // A key that is a character shows as that character, a letter in
+        // capital, as Xcode's key bindings show a command key: Xcode has
+        // no name of its own for it and shows nothing when this gives none.
+        guard value > 0x20, !(0xF700...0xF8FF).contains(value) else { return nil }
+        return text.uppercased()
     }
 }
 
