@@ -6,9 +6,9 @@ kind: app
 developer: Transmission Project
 tags: [ObjC]
 reports:
-  - pr: 674
+  - pr: 680
     date: 2026-12-11
-    perry: "1c0af0c8"
+    perry: "afaa9c4d"
     platform: macos
     cpu: x86_64
     app_version: "2.42"
@@ -20,7 +20,7 @@ reports:
     os: Debian 13
     level: 3
     source: body
-    notes: Shows its legal alert, then after I Accept its main window with the menu bar, the full toolbar, the status bar and the transfer list. A torrent opened with PERRY_APPKIT_OPEN shows its Add window; Add puts it in the list, where it verifies the local data and seeds, drawn with its progress bar. Quitting with it active asks to quit in Transmission's sheet, and Quit ends the app. Tested on 1c0af0c8 with #671, #673 and #674.
+    notes: Shows its legal alert, then after I Accept its main window with the menu bar, the full toolbar, the status bar and the transfer list. A torrent opened with PERRY_APPKIT_OPEN shows its Add window; Add puts it in the list, where it verifies the local data and seeds, drawn with its progress bar. Quitting with it active asks to quit in Transmission's sheet, and Quit ends the app. Tested on afaa9c4d with #680.
   - pr: 274
     date: 2026-11-22
     perry: "faba4457"
@@ -67,4 +67,6 @@ and BIOs Perry takes from Linux's OpenSSL (#671). Its kqueue check passes
 because programs from 10.6's SDK and earlier get failed changes back flagged
 `EV_ERROR` alone, as their kernels gave them (#668). Each torrent is one
 cell across its row, which a 10.5 table delegate gives for no column (#674),
-and quitting with active transfers asks in an `NSBeginAlertSheet` (#673).
+and quitting with active transfers asks in an `NSBeginAlertSheet`, which
+x86_64 programs get from #680, while a signal ends the app from the run
+loop so the sheet can show (#673).
