@@ -2265,7 +2265,9 @@ int darwin_acl_set_file(const char *path, int type, void *object) {
 // MARK: - Signal stacks and the rest
 
 // Darwin's stack_t is { ss_sp, ss_size, ss_flags }; Linux's { ss_sp,
-// ss_flags, ss_size }. SS_ONSTACK and SS_DISABLE are 1 and 4 on both.
+// ss_flags, ss_size }. SS_ONSTACK is 1 on both; SS_DISABLE is 4 on Darwin
+// and 2 on Linux, which a Go runtime tells a thread with no signal stack by.
+#define DARWIN_SS_DISABLE 4
 struct darwin_stack { void *sp; size_t size; int flags; };
 
 int darwin_sigaltstack(const struct darwin_stack *stack, struct darwin_stack *previous) DARWIN_SYMBOL(sigaltstack);
@@ -2274,15 +2276,15 @@ int darwin_sigaltstack(const struct darwin_stack *stack, struct darwin_stack *pr
     if (stack) {
         linux_stack.ss_sp = stack->sp;
         linux_stack.ss_size = stack->size;
-        linux_stack.ss_flags = stack->flags & SS_DISABLE;
+        linux_stack.ss_flags = stack->flags & DARWIN_SS_DISABLE ? SS_DISABLE : 0;
     }
     int result = sigaltstack(stack ? &linux_stack : NULL, previous ? &linux_previous : NULL);
-    if (result == 0 && stack && !(stack->flags & SS_DISABLE))
+    if (result == 0 && stack && !(stack->flags & DARWIN_SS_DISABLE))
         perry_note_signal_stack(stack->sp, stack->size);
     if (result == 0 && previous) {
         previous->sp = linux_previous.ss_sp;
         previous->size = linux_previous.ss_size;
-        previous->flags = linux_previous.ss_flags;
+        previous->flags = (linux_previous.ss_flags & SS_ONSTACK ? 1 : 0) | (linux_previous.ss_flags & SS_DISABLE ? DARWIN_SS_DISABLE : 0);
     }
     return result;
 }
