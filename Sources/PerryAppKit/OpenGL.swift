@@ -191,6 +191,22 @@ open class NSOpenGLContext: NSObject {
         }
     }
 
+    /// For a thread that waits for `window` while the main thread has it:
+    /// a Mac's context stays current on the main thread, as the program
+    /// left it, while another thread draws with it (Apple's OpenGL sample
+    /// makes its context current in -viewDidLoad and draws on a display
+    /// link's thread). At its next turn the main thread lets go of the
+    /// window's surface and keeps its context current without one.
+    private static func handOverFromMain(_ window: OpaquePointer) {
+        Dispatch.onMain {
+            let thread = pthread_self()
+            guard let binding = withBindings({ $0[thread] }), binding.window == window,
+                  let context = binding.context.context, (try? context.makeCurrentWithoutSurface()) != nil else { return }
+            withBindings { $0[thread] = Binding(context: binding.context, window: nil) }
+            Trace.log("OpenGL: the main thread let go of window \(window) for another thread")
+        }
+    }
+
     /// For the main thread, which doesn't wait for windows: a context
     /// another thread keeps is asked for, and waited for a little (that
     /// thread lets go of it within a batch of drawing).
@@ -349,6 +365,7 @@ open class NSOpenGLContext: NSObject {
             if attempt == 0 {
                 Trace.log("OpenGL: waiting for another thread to let go of window \(window.unsafePointer)")
                 requestRelease(of: context.unsafePointer, window.unsafePointer)
+                handOverFromMain(window.unsafePointer)
             }
             usleep(1000)
         }
