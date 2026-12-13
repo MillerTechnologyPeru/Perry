@@ -51,12 +51,12 @@ enum {
     kATSInvalidFontContainerRef = 0,
     fnfErr = -43,
     kATSInvalidFontTableAccess = -985,
-    kATSUInvalidStyleErr = -8800,
+    kATSUInvalidStyleErr = -8791,
     kATSUNotSetErr = -8801,
-    kATSUInvalidTextLayoutErr = -8801,
+    kATSUInvalidTextLayoutErr = -8790,
     kATSUInvalidAttributeTagErr = -8799,
     kATSUInvalidAttributeSizeErr = -8798,
-    kATSUInvalidFontErr = -8805,
+    kATSUInvalidFontErr = -8796,
     kATSUFontsMatched = -8793,
     kATSUFontsNotMatched = -8794,
     kATSULineBreakInWord = -8808,
@@ -802,92 +802,14 @@ OSStatus carbon_ATSFontGetHorizontalMetrics(uint32_t reference, uint32_t options
 #define STYLE_MAGIC 0x41545359u    // 'ATSY'
 #define LAYOUT_MAGIC 0x4154534cu   // 'ATSL'
 
-typedef struct {
-    uint32_t magic;
-    uint32_t font;     // ATSUFontID: an FMFont
-    uint32_t refcon;
-    int32_t size;      // Fixed
-    int32_t imposed_width, after_shift;
-    float red, green, blue, alpha;
-    bool bold, italic;
-    bool has_imposed_width, has_after_shift;
-} atsu_style;
-
-#pragma pack(push, 2)
-typedef struct {
-    uint16_t glyphID;
-    uint32_t flags;
-    uint32_t originalOffset;
-    int32_t realPos;
-} ATSLayoutRecord;
-#pragma pack(pop)
-
-typedef struct {
-    int32_t position;
-    uint32_t type;
-} atsu_tab;
-
-typedef struct {
-    uint32_t magic;
-    const uint16_t *text;
-    uint32_t offset, length, total;
-    atsu_style *style;
-    int32_t width, line_width;
-    uint32_t line_start;
-    uint32_t soft_break_start, soft_break_end;
-    bool transient_matching;
-    atsu_tab *tabs;
-    size_t tab_count;
-    void *context;
-    ATSLayoutRecord *records;   // the last laid out, for the direct access
-} atsu_layout;
-
 static atsu_style *style_from(void *pointer) {
     atsu_style *style = pointer;
     return style && style->magic == STYLE_MAGIC ? style : NULL;
 }
 
-OSStatus carbon_ATSUSetStyleRefCon(void *pointer, uint32_t refcon) CARBON_SYMBOL(ATSUSetStyleRefCon);
-OSStatus carbon_ATSUSetStyleRefCon(void *pointer, uint32_t refcon) {
-    atsu_style *style = style_from(pointer);
-    if (!style) return kATSUInvalidStyleErr;
-    style->refcon = refcon;
-    return noErr;
-}
-
-OSStatus carbon_ATSUGetStyleRefCon(void *pointer, uint32_t *refcon) CARBON_SYMBOL(ATSUGetStyleRefCon);
-OSStatus carbon_ATSUGetStyleRefCon(void *pointer, uint32_t *refcon) {
-    atsu_style *style = style_from(pointer);
-    if (!style) return kATSUInvalidStyleErr;
-    if (!refcon) return paramErr;
-    *refcon = style->refcon;
-    return noErr;
-}
-
 static atsu_layout *layout_from(void *pointer) {
     atsu_layout *layout = pointer;
     return layout && layout->magic == LAYOUT_MAGIC ? layout : NULL;
-}
-
-OSStatus carbon_ATSUCreateStyle(void **out) CARBON_SYMBOL(ATSUCreateStyle);
-OSStatus carbon_ATSUCreateStyle(void **out) {
-    if (!out) return paramErr;
-    atsu_style *style = calloc(1, sizeof *style);
-    if (!style) return memFullErr;
-    style->magic = STYLE_MAGIC;
-    style->size = 12 << 16;
-    style->alpha = 1;
-    *out = style;
-    return noErr;
-}
-
-OSStatus carbon_ATSUDisposeStyle(void *pointer) CARBON_SYMBOL(ATSUDisposeStyle);
-OSStatus carbon_ATSUDisposeStyle(void *pointer) {
-    atsu_style *style = style_from(pointer);
-    if (!style) return kATSUInvalidStyleErr;
-    style->magic = 0;
-    free(style);
-    return noErr;
 }
 
 // The glyph layout engine currently emits individual glyphs, with no
@@ -914,229 +836,9 @@ OSStatus carbon_ATSUGetFontFeatureSelectors(uint32_t font, uint16_t type, uint32
     return carbon_ATSUCountFontFeatureSelectors(font, type, count ? count : &discarded);
 }
 
-OSStatus carbon_ATSUSetFontFeatures(void *pointer, uint32_t count, const uint16_t *types, const uint16_t *selectors)
-    CARBON_SYMBOL(ATSUSetFontFeatures);
-OSStatus carbon_ATSUSetFontFeatures(void *pointer, uint32_t count, const uint16_t *types, const uint16_t *selectors) {
-    (void)types;
-    (void)selectors;
-    if (!style_from(pointer)) return kATSUInvalidStyleErr;
-    return count == 0 ? noErr : paramErr;
-}
-
-enum {
-    kATSUQDBoldfaceTag = 256, kATSUQDItalicTag = 257, kATSUFontTag = 261, kATSUSizeTag = 262, kATSUColorTag = 263,
-    kATSUImposeWidthTag = 266, kATSUAfterWithStreamShiftTag = 268,
-    kATSURGBAlphaColorTag = 288,
-};
-
-/// A style's font, appearance, and glyph spacing.
-OSStatus carbon_ATSUSetAttributes(void *pointer, size_t count, const uint32_t *tags, const size_t *sizes, void *const *values)
-    CARBON_SYMBOL(ATSUSetAttributes);
-OSStatus carbon_ATSUSetAttributes(void *pointer, size_t count, const uint32_t *tags, const size_t *sizes, void *const *values) {
-    atsu_style *style = style_from(pointer);
-    if (!style) return kATSUInvalidStyleErr;
-    if (count && (!tags || !sizes || !values)) return paramErr;
-    for (size_t index = 0; index < count; index++) {
-        const void *value = values[index];
-        if (!value) continue;
-        switch (tags[index]) {
-        case kATSUFontTag: style->font = *(const uint32_t *)value; break;
-        case kATSUSizeTag: style->size = *(const int32_t *)value; break;
-        case kATSUQDBoldfaceTag: style->bold = *(const uint8_t *)value != 0; break;
-        case kATSUQDItalicTag: style->italic = *(const uint8_t *)value != 0; break;
-        case kATSUImposeWidthTag:
-            if (sizes[index] != sizeof style->imposed_width) return kATSUInvalidAttributeSizeErr;
-            memcpy(&style->imposed_width, value, sizeof style->imposed_width);
-            style->has_imposed_width = true;
-            break;
-        case kATSUAfterWithStreamShiftTag:
-            if (sizes[index] != sizeof style->after_shift) return kATSUInvalidAttributeSizeErr;
-            memcpy(&style->after_shift, value, sizeof style->after_shift);
-            style->has_after_shift = true;
-            break;
-        case kATSUColorTag: {
-            const RGBColor *color = value;
-            style->red = color->red / 65535.0f;
-            style->green = color->green / 65535.0f;
-            style->blue = color->blue / 65535.0f;
-            style->alpha = 1;
-            break;
-        }
-        case kATSURGBAlphaColorTag: {
-            const float *color = value;
-            style->red = color[0];
-            style->green = color[1];
-            style->blue = color[2];
-            style->alpha = color[3];
-            break;
-        }
-        default: break;
-        }
-    }
-    return noErr;
-}
-
-OSStatus carbon_ATSUGetAttribute(void *pointer, uint32_t tag, uint32_t size, void *value, uint32_t *actual)
-    CARBON_SYMBOL(ATSUGetAttribute);
-OSStatus carbon_ATSUGetAttribute(void *pointer, uint32_t tag, uint32_t size, void *value, uint32_t *actual) {
-    if (actual) *actual = 0;
-    atsu_style *style = style_from(pointer);
-    if (!style) return kATSUInvalidStyleErr;
-    int32_t result;
-    bool is_set;
-    switch (tag) {
-    case kATSUImposeWidthTag:
-        result = style->imposed_width;
-        is_set = style->has_imposed_width;
-        break;
-    case kATSUAfterWithStreamShiftTag:
-        result = style->after_shift;
-        is_set = style->has_after_shift;
-        break;
-    default: return kATSUInvalidAttributeTagErr;
-    }
-    if (actual) *actual = sizeof result;
-    if (value) {
-        if (size < sizeof result) return kATSUInvalidAttributeSizeErr;
-        memcpy(value, &result, sizeof result);
-    }
-    return is_set ? noErr : kATSUNotSetErr;
-}
-
-OSStatus carbon_ATSUCreateTextLayout(void **out) CARBON_SYMBOL(ATSUCreateTextLayout);
-OSStatus carbon_ATSUCreateTextLayout(void **out) {
-    if (!out) return paramErr;
-    atsu_layout *layout = calloc(1, sizeof *layout);
-    if (!layout) return memFullErr;
-    layout->magic = LAYOUT_MAGIC;
-    *out = layout;
-    return noErr;
-}
-
-OSStatus carbon_ATSUDisposeTextLayout(void *pointer) CARBON_SYMBOL(ATSUDisposeTextLayout);
-OSStatus carbon_ATSUDisposeTextLayout(void *pointer) {
-    atsu_layout *layout = layout_from(pointer);
-    if (!layout) return kATSUInvalidTextLayoutErr;
-    layout->magic = 0;
-    free(layout->records);
-    free(layout->tabs);
-    free(layout);
-    return noErr;
-}
-
-OSStatus carbon_ATSUSetTransientFontMatching(void *pointer, uint8_t enabled)
-    CARBON_SYMBOL(ATSUSetTransientFontMatching);
-OSStatus carbon_ATSUSetTransientFontMatching(void *pointer, uint8_t enabled) {
-    atsu_layout *layout = layout_from(pointer);
-    if (!layout) return kATSUInvalidTextLayoutErr;
-    layout->transient_matching = enabled != 0;
-    return noErr;
-}
-
-OSStatus carbon_ATSUSetTabArray(void *pointer, const atsu_tab *tabs, size_t count) CARBON_SYMBOL(ATSUSetTabArray);
-OSStatus carbon_ATSUSetTabArray(void *pointer, const atsu_tab *tabs, size_t count) {
-    atsu_layout *layout = layout_from(pointer);
-    if (!layout) return kATSUInvalidTextLayoutErr;
-    if (count && (!tabs || count > SIZE_MAX / sizeof *tabs)) return paramErr;
-    atsu_tab *copy = count ? malloc(count * sizeof *tabs) : NULL;
-    if (count && !copy) return memFullErr;
-    if (count) memcpy(copy, tabs, count * sizeof *tabs);
-    free(layout->tabs);
-    layout->tabs = copy;
-    layout->tab_count = count;
-    return noErr;
-}
-
-enum { kATSULineWidthTag = 1, kATSUCGContextTag = 32767 };
-
-static OSStatus set_layout_controls(atsu_layout *layout, uint32_t start, size_t count, const uint32_t *tags,
-                                    const size_t *sizes, const void *const *values) {
-    if (!layout) return kATSUInvalidTextLayoutErr;
-    if (count && (!tags || !sizes || !values)) return paramErr;
-    for (size_t index = 0; index < count; index++) {
-        if (!values[index]) return paramErr;
-        switch (tags[index]) {
-        case kATSULineWidthTag:
-            if (sizes[index] != sizeof(int32_t)) return paramErr;
-            if (start == UINT32_MAX) memcpy(&layout->width, values[index], sizeof layout->width);
-            else {
-                layout->line_start = start;
-                memcpy(&layout->line_width, values[index], sizeof layout->line_width);
-            }
-            break;
-        case kATSUCGContextTag:
-            if (sizes[index] != sizeof(void *)) return paramErr;
-            memcpy(&layout->context, values[index], sizeof layout->context);
-            break;
-        }
-    }
-    return noErr;
-}
-
-OSStatus carbon_ATSUSetLayoutControls(void *pointer, size_t count, const uint32_t *tags, const size_t *sizes,
-                                      const void *const *values) CARBON_SYMBOL(ATSUSetLayoutControls);
-OSStatus carbon_ATSUSetLayoutControls(void *pointer, size_t count, const uint32_t *tags, const size_t *sizes,
-                                      const void *const *values) {
-    return set_layout_controls(layout_from(pointer), UINT32_MAX, count, tags, sizes, values);
-}
-
-OSStatus carbon_ATSUSetLineControls(void *pointer, uint32_t start, size_t count, const uint32_t *tags, const size_t *sizes,
-                                    const void *const *values) CARBON_SYMBOL(ATSUSetLineControls);
-OSStatus carbon_ATSUSetLineControls(void *pointer, uint32_t start, size_t count, const uint32_t *tags, const size_t *sizes,
-                                    const void *const *values) {
-    atsu_layout *layout = layout_from(pointer);
-    if (layout && start == UINT32_MAX) start = layout->offset;
-    return set_layout_controls(layout, start, count, tags, sizes, values);
-}
-
-/// The text a layout lays out: the program's, which it keeps.
-OSStatus carbon_ATSUSetTextPointerLocation(void *pointer, const uint16_t *text, uint32_t offset, uint32_t length, uint32_t total)
-    CARBON_SYMBOL(ATSUSetTextPointerLocation);
-OSStatus carbon_ATSUSetTextPointerLocation(void *pointer, const uint16_t *text, uint32_t offset, uint32_t length, uint32_t total) {
-    atsu_layout *layout = layout_from(pointer);
-    if (!layout) return kATSUInvalidTextLayoutErr;
-    layout->text = text;
-    layout->offset = offset;
-    layout->length = length;
-    layout->total = total;
-    layout->soft_break_start = layout->soft_break_end = 0;
-    return noErr;
-}
-
-/// A run's style: the whole layout's here.
-OSStatus carbon_ATSUSetRunStyle(void *pointer, void *style, uint32_t offset, uint32_t length) CARBON_SYMBOL(ATSUSetRunStyle);
-OSStatus carbon_ATSUSetRunStyle(void *pointer, void *style, uint32_t offset, uint32_t length) {
-    (void)offset; (void)length;
-    atsu_layout *layout = layout_from(pointer);
-    if (!layout) return kATSUInvalidTextLayoutErr;
-    if (!style_from(style)) return kATSUInvalidStyleErr;
-    layout->style = style;
-    return noErr;
-}
-
-OSStatus carbon_ATSUCreateTextLayoutWithTextPtr(const uint16_t *text, uint32_t offset, uint32_t length,
-                                              uint32_t total, uint32_t run_count, const uint32_t *run_lengths,
-                                              void *const *styles, void **out) CARBON_SYMBOL(ATSUCreateTextLayoutWithTextPtr);
-OSStatus carbon_ATSUCreateTextLayoutWithTextPtr(const uint16_t *text, uint32_t offset, uint32_t length,
-                                              uint32_t total, uint32_t run_count, const uint32_t *run_lengths,
-                                              void *const *styles, void **out) {
-    if (!out) return paramErr;
-    *out = NULL;
-    if (offset == UINT32_MAX) offset = 0;
-    if (offset > total || (total && !text) || (run_count && (!styles || !run_lengths))) return paramErr;
-    if (length == UINT32_MAX) length = total - offset;
-    if (length > total - offset) return paramErr;
-    void *layout;
-    OSStatus result = carbon_ATSUCreateTextLayout(&layout);
-    if (result != noErr) return result;
-    carbon_ATSUSetTextPointerLocation(layout, text, offset, length, total);
-    if (run_count) result = carbon_ATSUSetRunStyle(layout, styles[0], offset, run_lengths[0]);
-    if (result != noErr) {
-        carbon_ATSUDisposeTextLayout(layout);
-        return result;
-    }
-    *out = layout;
-    return noErr;
+/// The layout's text: its pointer, or what its handle holds now.
+static const uint16_t *layout_text(const atsu_layout *layout) {
+    return layout->text_handle ? *layout->text_handle : layout->text;
 }
 
 /// A style's face, set to its size in pixels; NULL when its font is none
@@ -1180,7 +882,7 @@ static FT_UInt glyph_of(FT_Face face, const uint16_t *text, uint32_t *index, uin
 static size_t lay_out(atsu_layout *layout, uint32_t start, uint32_t length, ATSLayoutRecord **records) {
 #if PERRY_CARBON_FREETYPE
     *records = NULL;
-    if (!layout->text || !layout->style) return 0;
+    if (!layout_text(layout) || !layout->style) return 0;
     FT_Face face = sized_face(layout->style);
     if (!face) return 0;
     uint32_t end = start + length;
@@ -1190,12 +892,12 @@ static size_t lay_out(atsu_layout *layout, uint32_t start, uint32_t length, ATSL
     int64_t position = 0;
     for (uint32_t index = start; index < end; index++) {
         uint32_t first = index;
-        FT_UInt glyph = glyph_of(face, layout->text, &index, end);
+        FT_UInt glyph = glyph_of(face, layout_text(layout), &index, end);
         out[count].glyphID = (uint16_t)glyph;
         out[count].flags = 0;
         out[count].originalOffset = (first - start) * 2;
         out[count].realPos = (int32_t)position;
-        if (layout->text[first] == '\t') {
+        if (layout_text(layout)[first] == '\t') {
             int64_t next = (position / (36 << 16) + 1) * (36 << 16);
             for (size_t tab = 0; tab < layout->tab_count; tab++) {
                 if (layout->tabs[tab].position <= position) continue;
@@ -1250,7 +952,7 @@ OSStatus carbon_ATSUBreakLine(void *pointer, uint32_t start, int32_t width, uint
         if (!count) return kATSUInvalidFontErr;
         for (size_t index = 1; index < count && records[index].realPos <= width; index++) {
             limit = start + records[index].originalOffset / 2;
-            uint16_t previous = layout->text[limit - 1];
+            uint16_t previous = layout_text(layout)[limit - 1];
             if (previous == '\n' || previous == '\r' || previous == 0x2028 || previous == 0x2029) {
                 boundary = limit;
                 break;
@@ -1286,13 +988,13 @@ OSStatus carbon_ATSUMatchFontsToText(void *pointer, uint32_t start, uint32_t len
     uint32_t end = start + length;
     for (uint32_t index = start; index < end; index++) {
         uint32_t first = index;
-        if (layout->text[index] < 0x20 || glyph_of(face, layout->text, &index, end)) continue;
+        if (layout_text(layout)[index] < 0x20 || glyph_of(face, layout_text(layout), &index, end)) continue;
         if (changed_start) *changed_start = first;
         if (changed_length) *changed_length = index + 1 - first;
         for (int candidate = 0; candidate < font_count; candidate++) {
             FT_Face fallback = face_for(&fonts[candidate]);
             uint32_t test = first;
-            if (!fallback || !glyph_of(fallback, layout->text, &test, end)) continue;
+            if (!fallback || !glyph_of(fallback, layout_text(layout), &test, end)) continue;
             if (font) *font = FONT_REF_BASE + (uint32_t)candidate;
             return kATSUFontsMatched;
         }
@@ -1468,7 +1170,7 @@ static OSStatus draw_layout_in_context(atsu_layout *layout, uint32_t start, uint
     set_color(context, style->red, style->green, style->blue, style->alpha);
     for (size_t index = 0; index + 1 < count; index++) {
         uint32_t character = start + records[index].originalOffset / 2;
-        if (layout->text[character] < 0x20) continue;
+        if (layout_text(layout)[character] < 0x20) continue;
         NSPoint position = {(x + (int64_t)records[index].realPos) / 65536.0, y / 65536.0};
         draw(context, &records[index].glyphID, &position, 1);
     }

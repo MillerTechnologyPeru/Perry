@@ -723,6 +723,53 @@ void carbon_port_resize(CGrafPtr port, int width, int height);
 void carbon_port_free(CGrafPtr port);
 CGrafPtr carbon_current_port(void);
 
+// ATSUI's styles and layouts, for ATSUI.swift, which keeps what they are set
+// to (Graphite's ATSUStyle and ATSUTextLayout) and writes here what fonts.c
+// lays out and draws from.
+#define CARBON_ATSU_STYLE_MAGIC 0x41545359u    // 'ATSY'
+#define CARBON_ATSU_LAYOUT_MAGIC 0x4154534cu   // 'ATSL'
+
+typedef struct {
+    uint32_t magic;
+    uint32_t font;     // ATSUFontID: an FMFont
+    uint32_t refcon;
+    int32_t size;      // Fixed
+    int32_t imposed_width, after_shift;
+    float red, green, blue, alpha;
+    bool bold, italic;
+    bool has_imposed_width, has_after_shift;
+} atsu_style;
+
+#pragma pack(push, 2)
+typedef struct {
+    uint16_t glyphID;
+    uint32_t flags;
+    uint32_t originalOffset;
+    int32_t realPos;
+} ATSLayoutRecord;
+#pragma pack(pop)
+
+typedef struct {
+    int32_t position;
+    uint32_t type;
+} atsu_tab;
+
+typedef struct {
+    uint32_t magic;
+    const uint16_t *text;
+    const uint16_t **text_handle;   // the text is a handle's, if not NULL
+    uint32_t offset, length, total;
+    atsu_style *style;
+    int32_t width, line_width;
+    uint32_t line_start;
+    uint32_t soft_break_start, soft_break_end;
+    bool transient_matching;
+    atsu_tab *tabs;
+    size_t tab_count;
+    void *context;
+    ATSLayoutRecord *records;   // the last laid out, for the direct access
+} atsu_layout;
+
 // Fonts, for QuickDrawFonts.swift. A font number of the Font Manager's has its
 // font's data and its face's number in it; a name has such a number, or 0.
 bool carbon_font_data(int16_t family, const uint8_t **data, size_t *length, int *face);
