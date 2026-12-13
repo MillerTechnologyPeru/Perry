@@ -1067,7 +1067,15 @@ open class NSImage: NSObject {
 
     /// An image a nib names, from the resources of the bundle the nib is in
     /// (a framework's, say), else the app's.
-    static func image(named name: String, nibDirectory: String?) -> NSImage? {
+    static func image(named name: String, nibDirectory: String?, wrapper: String? = nil) -> NSImage? {
+        // An image in the nib's own directory comes first.
+        if let wrapper, let file = file(named: name, resources: wrapper + "/") {
+            let image = NSImage(size: .zero)
+            image.name = name
+            image.path = file
+            image.decodeSize()
+            return image
+        }
         guard var resources = nibDirectory else { return image(named: name) }
         if resources.hasSuffix(".lproj") { resources = String(resources[..<(resources.lastIndex(of: "/") ?? resources.endIndex)]) }
         let main = NSBundle.main().bundlePath() + "/Contents/Resources"
