@@ -334,6 +334,7 @@ bool perry_exports_lookup(perry_loader *loader, perry_image *image, const char *
 #define APPLICATIONSERVICES "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices"
 #define CARBON "/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon"
 #define QUICKTIME "/System/Library/Frameworks/QuickTime.framework/Versions/A/QuickTime"
+#define METALKIT "/System/Library/Frameworks/MetalKit.framework/MetalKit"
 
 // Libraries a provider needs loaded with it, as Darwin's link: libdispatch's
 // objects are Objective-C objects, Foundation's run loop drains the main
@@ -365,7 +366,9 @@ static const struct {
 // older programs bind to CoreServices and ApplicationServices. Cocoa, which
 // is AppKit's provider, re-exports Foundation's, as Darwin's umbrella does:
 // a framework that links only Cocoa, as Sparkle does, binds NSLog and
-// CoreFoundation's functions and constant strings' class to Cocoa.
+// CoreFoundation's functions and constant strings' class to Cocoa. A Mac
+// app's MetalKit is AppKit's for its view, an NSView, and re-exports iOS
+// apps' MetalKit, UIKit's, for its texture loader, meshes and constants.
 static void reexport_for_install_name(perry_provider *provider, const char *install_name) {
     // Mac apps' umbrellas, on every Mac architecture: Apple silicon's too.
 #if defined(__i386__) || defined(__x86_64__) || defined(__powerpc__) || defined(__aarch64__)
@@ -374,6 +377,7 @@ static void reexport_for_install_name(perry_provider *provider, const char *inst
     bool carbon = strstr(install_name, "/Carbon.framework/") != NULL;
     bool cocoa = strstr(install_name, "/Cocoa.framework/") != NULL;
     bool appkit = strstr(install_name, "/AppKit.framework/") != NULL;
+    bool metalkit = strstr(install_name, "/MetalKit.framework/Versions/") != NULL;
     size_t count = sizeof(provider->reexports) / sizeof(provider->reexports[0]);
     // Another install name of the library, which copied this one's, has
     // only the library's own.
@@ -383,7 +387,8 @@ static void reexport_for_install_name(perry_provider *provider, const char *inst
                                        strcmp(provider->reexports[i], APPLICATIONSERVICES) == 0 ||
                                        strcmp(provider->reexports[i], CARBON) == 0 ||
                                        strcmp(provider->reexports[i], QUICKTIME) == 0 ||
-                                       strcmp(provider->reexports[i], FOUNDATION) == 0))
+                                       strcmp(provider->reexports[i], FOUNDATION) == 0 ||
+                                       strcmp(provider->reexports[i], METALKIT) == 0))
             provider->reexports[i] = NULL;
     const char *added[4] = {NULL, NULL, NULL, NULL};
     if (application_services) {
@@ -408,6 +413,7 @@ static void reexport_for_install_name(perry_provider *provider, const char *inst
         added[2] = APPLICATIONSERVICES;
         added[3] = QUICKTIME;
     }
+    if (metalkit) added[0] = METALKIT;
     for (size_t a = 0; a < 4; a++)
         for (size_t i = 0; added[a] && i < count; i++)
             if (!provider->reexports[i]) {
@@ -487,6 +493,7 @@ static void link_provider(perry_loader *loader, perry_provider *provider, const 
 //   …/Carbon.framework, …/HIToolbox.framework             -> Carbon (32-bit), AppKit (64-bit)
 //   …/Cocoa.framework                                     -> AppKit (not on armv7)
 //   …/WebKit.framework/Versions/A/WebKit (a Mac app's)     -> AppKit (not on armv7)
+//   …/MetalKit.framework/Versions/A/MetalKit (a Mac app's) -> AppKit, re-exporting UIKit's (not on armv7)
 static bool provider_short_name(const char *install_name, char *out, size_t out_size) {
     if (strcmp(install_name, LIBDISPATCH) == 0) {
         snprintf(out, out_size, "dispatch");
@@ -581,9 +588,13 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
     }
 #if !defined(__arm__)
     // A Mac app's WebKit (a versioned framework) is AppKit's: its web views
-    // are NSViews. So is its Core Text, whose fonts are NSFonts. The armv7
-    // loader runs only iOS apps and has no AppKit.
-    if (strstr(install_name, "/WebKit.framework/Versions/") || strstr(install_name, "/CoreText.framework/Versions/")) {
+    // are NSViews. So is its Core Text, whose fonts are NSFonts, and its
+    // MetalKit, whose view is an NSView; AppKit's provider re-exports UIKit's
+    // for the rest of MetalKit (reexport_for_install_name). A Mac Catalyst
+    // image's are iOS apps' frameworks. The armv7 loader runs only iOS apps
+    // and has no AppKit.
+    if (strstr(install_name, "/WebKit.framework/Versions/") || strstr(install_name, "/CoreText.framework/Versions/") ||
+        strstr(install_name, "/MetalKit.framework/Versions/")) {
         snprintf(out, out_size, "AppKit");
         return true;
     }
