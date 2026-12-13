@@ -1239,20 +1239,31 @@ open class NSWindow: NSResponder {
         sdlID = 0
     }
 
-    /// Composites the content view's layers into the window.
-    func draw() {
-        displayRequested = false
-        if let openGLView {
-            openGLView.displayOpenGL()
-            return
-        }
-        guard let renderer, let contentView, let root = rootView, let layer = root.layer else { return }
+    /// Updates the content view's constraints and lays it out, telling its
+    /// controller before and after when it needed layout.
+    private func layOutContent() {
+        guard let contentView, let root = rootView else { return }
         let controller = contentViewControllerObject
         Send.void(root.objcObject, "updateConstraintsForSubtreeIfNeeded")
         let laidOut = contentView.needsLayout
         if laidOut, let controller { Send.void(controller.objcObject, "viewWillLayout") }
         root.layoutSubtreeIfNeeded()
         if laidOut, let controller { Send.void(controller.objcObject, "viewDidLayout") }
+    }
+
+    /// Composites the content view's layers into the window.
+    func draw() {
+        displayRequested = false
+        // An OpenGL view's window is laid out all the same: its controller
+        // hears of it, and may start drawing there (Apple's OpenGL sample
+        // starts its display link in -viewDidLayout).
+        if let openGLView {
+            layOutContent()
+            openGLView.displayOpenGL()
+            return
+        }
+        guard let renderer, contentView != nil, let root = rootView, let layer = root.layer else { return }
+        layOutContent()
         // The window's background shows behind its views.
         // Set only when it changes: a layer change asks for another frame.
         let background = backgroundColor?.as(NSColor.self) ?? NSColor.windowBackgroundColor()
