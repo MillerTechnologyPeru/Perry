@@ -100,6 +100,9 @@ open class GLKTextureLoader: NSObject {
     /// The picture as a texture of the current context.
     private static func texture(_ image: CGRef, options: NSObject?, error: ErrorPointer) -> NSObject? {
         let bottomLeft = TextureImages.bool(options, Constants.GLKTextureLoaderOriginBottomLeft) ?? false
+        // A Mac app's context is an NSOpenGLContext, which AppKit's provider
+        // makes: no EAGLContext has loaded EGL and OpenGL's functions.
+        GLES.load()
         guard GLES.getCurrentContext?() != nil, let genTextures = GLES.genTextures, let bindTexture = GLES.bindTexture,
               let texParameteri = GLES.texParameteri, let texImage2D = GLES.texImage2D else {
             TextureImages.fail(error, domain: Constants.GLKTextureLoaderErrorDomain, code: 8, "No current OpenGL ES context")
