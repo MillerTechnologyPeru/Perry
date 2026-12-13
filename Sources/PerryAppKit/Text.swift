@@ -59,8 +59,10 @@ enum Text {
         return CG.getTextPosition(context).x
     }
 
+    /// Shows `text`, a tab as a space: the font has no glyph for one, so it
+    /// would draw its missing-glyph box. (Tab stops are not laid out here.)
     private static func show(_ text: String, in context: CGRef) {
-        var utf8 = Array(text.utf8)
+        var utf8 = Array((text.contains("\t") ? String(text.map { $0 == "\t" ? " " : $0 }) : text).utf8)
         utf8.withUnsafeMutableBufferPointer { buffer in
             buffer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { CG.showText(context, $0, buffer.count) }
         }
