@@ -434,7 +434,9 @@ static void link_provider(perry_loader *loader, perry_provider *provider, const 
     // symbol, so programs that never use them never load them. Programs
     // linked against older SDKs bind NSObject to CoreFoundation, which
     // re-exported libobjc's root classes.
-    if (strcmp(short_name, "System") == 0)
+    // Not in native mode: 10.5 has no libdispatch, and Perry's would bring
+    // Perry's libobjc into a process that has Apple's.
+    if (strcmp(short_name, "System") == 0 && !loader->native)
         provider->reexports[0] = LIBDISPATCH;
     if (strcmp(short_name, "Foundation") == 0) {
         provider->reexports[0] = CFNETWORK;
