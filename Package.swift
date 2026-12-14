@@ -57,6 +57,8 @@ let package = Package(
         .library(name: "Perrycrypto", type: .dynamic, targets: ["PerryCrypto"]),
         .library(name: "Perrysqlite3", type: .dynamic, targets: ["PerrySQLite3"]),
         .library(name: "Perryiconv", type: .dynamic, targets: ["PerryIconv"]),
+        // libffi, over Linux's, opened at run time.
+        .library(name: "Perryffi", type: .dynamic, targets: ["PerryFFI"]),
         // libresolv: Darwin's resolver state, from glibc's configuration.
         .library(name: "Perryresolv", type: .dynamic, targets: ["PerryResolv"]),
         // ncurses 5.4: termcap, terminfo and curses, over Linux's, opened at run time.
@@ -309,6 +311,7 @@ let package = Package(
         // SQLite 3.54, built in the Docker image as libperry-sqlite3.
         .target(name: "PerrySQLite3", dependencies: ["CPerryWrapped"], linkerSettings: [.linkedLibrary("perry-sqlite3")]),
         .target(name: "PerryIconv"),
+        .target(name: "PerryFFI", linkerSettings: [.linkedLibrary("dl")]),
         .target(name: "PerryResolv", linkerSettings: [.linkedLibrary("resolv")]),
         .target(name: "PerryNcurses", dependencies: ["CPerryWrapped"]),
         // The system's ICU, opened when first needed: its names carry its version.

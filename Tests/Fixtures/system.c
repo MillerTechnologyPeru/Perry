@@ -89,6 +89,26 @@ int close(int);
 #define TCP_KEEPINTVL 0x101
 #define TCP_KEEPCNT 0x102
 
+int semget(int, int, int);
+int semop(int, void *, unsigned long);
+int semctl(int, int, int, ...);
+#define IPC_PRIVATE 0
+#define IPC_CREAT 01000
+#define IPC_RMID 0
+#define GETVAL 5
+#define SETVAL 8
+struct sembuf { unsigned short sem_num; short sem_op; short sem_flg; };
+
+int kqueue(void);
+int fcntl(int, int, ...);
+#define F_DUPFD_CLOEXEC 67
+struct kevent { unsigned long ident; short filter; unsigned short flags; unsigned int fflags; long data; void *udata; };
+int kevent(int, const struct kevent *, int, struct kevent *, int, const struct timeval *);
+#define EVFILT_USER (-10)
+#define EV_ADD 0x1
+#define EV_CLEAR 0x20
+#define NOTE_TRIGGER 0x01000000
+
 // MARK: - Threads
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -232,10 +252,38 @@ static void sockets(void) {
     close(tcp);
 }
 
+// MARK: - System V semaphores and kqueues
+
+static void semaphores(void) {
+    int set = semget(IPC_PRIVATE, 1, IPC_CREAT | 0600);
+    int failed = semctl(set, 0, SETVAL, 3);
+    struct sembuf take = { 0, -2, 0 };
+    failed |= semop(set, &take, 1);
+    int left = semctl(set, 0, GETVAL);
+    failed |= semctl(set, 0, IPC_RMID);
+    printf("semaphore %d %d\n", failed, left);
+}
+
+// A duplicate of a kqueue is the same queue, once the first is closed.
+static void queues(void) {
+    int first = kqueue();
+    int copy = fcntl(first, F_DUPFD_CLOEXEC, 0);
+    close(first);
+    struct kevent change = { 9, EVFILT_USER, EV_ADD | EV_CLEAR, 0, 0, 0 }, event = { 0 };
+    int added = kevent(copy, &change, 1, 0, 0, 0);
+    change.flags = 0;
+    change.fflags = NOTE_TRIGGER;
+    int count = kevent(copy, &change, 1, &event, 1, 0);
+    printf("kqueue copy %d %d %lu\n", added, count, event.ident);
+    close(copy);
+}
+
 int main(void) {
     threads();
     math();
     signals();
     sockets();
+    semaphores();
+    queues();
     return 0;
 }

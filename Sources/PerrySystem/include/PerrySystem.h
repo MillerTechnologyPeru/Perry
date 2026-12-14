@@ -139,6 +139,7 @@ int perry_mach_port_set_fd(uint32_t name, int fd);
 int perry_mach_port_fd(uint32_t name);
 uint32_t perry_mach_lookup(const char *name);
 void perry_kqueue_port_changed(uint32_t name, uint32_t set);
+void perry_kqueue_duplicated(int from, int to);
 int perry_linux_errno_from_darwin(int darwin_errno);
 
 // Darwin's __error(): the calling thread's Darwin-numbered errno.

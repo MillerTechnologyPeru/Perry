@@ -394,6 +394,16 @@ static bool macho_loadable(const char *path) {
     return true;
 }
 
+// Libraries whose providers are the system's only: an app's own copy, such
+// as the OpenSSL 3 and libffi a PyInstaller program unpacks, has more than
+// the provider and is loaded itself.
+static bool ships_its_own(const char *path) {
+    const char *base = strrchr(path, '/');
+    base = base ? base + 1 : path;
+    return (strncmp(base, "libcrypto.", 10) == 0 || strncmp(base, "libssl.", 7) == 0 ||
+            strncmp(base, "libffi.", 7) == 0);
+}
+
 // MARK: - Load command parsing
 
 #define FOR_EACH_LOAD_COMMAND(mh, lc) \
@@ -1168,7 +1178,8 @@ static void load_dependencies(perry_loader *loader, perry_image *image) {
         // libPerrysteam_api.so, over the Linux Steam client.
         const char *base = strrchr(name, '/');
         base = base ? base + 1 : name;
-        if (name[0] == '@' && strncmp(base, "lib", 3) == 0 && (dep->provider = perry_find_provider(loader, base))) {
+        if (name[0] == '@' && strncmp(base, "lib", 3) == 0 && !ships_its_own(base) &&
+            (dep->provider = perry_find_provider(loader, base))) {
             perry_trace(PERRY_TRACE_LOAD, "%s -> provider %s", name, dep->provider->path);
             continue;
         }
@@ -1756,7 +1767,8 @@ static bool load_library(const char *path) {
     bool library_name = strncmp(path, "/System/", 8) == 0 ||
                         (strncmp(path, "/usr/", 5) == 0 && strncmp(path, "/usr/local/", 11) != 0) ||
                         strncmp(base, "lib", 3) == 0;
-    if (!image && library_name && perry_find_provider(loader, path)) {
+    bool own = strncmp(path, "/usr/", 5) != 0 && ships_its_own(path) && macho_loadable(path);
+    if (!image && library_name && !own && perry_find_provider(loader, path)) {
         perry_trace(PERRY_TRACE_LOAD, "%s -> provider %s", path, perry_find_provider(loader, path)->path);
         pthread_mutex_unlock(&lock);
         return true;

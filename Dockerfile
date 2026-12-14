@@ -55,6 +55,11 @@ RUN curl -fsSLo /tmp/lzfse.tar.gz https://github.com/lzfse/lzfse/archive/refs/ta
  && cd / && rm -rf /tmp/lzfse /tmp/lzfse.tar.gz \
  && ldconfig
 
+# libffi, which libPerryffi opens at run time.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libffi8 \
+ && rm -rf /var/lib/apt/lists/*
+
 # OpenAL Soft, for OpenAL.framework's API, which its provider opens at run
 # time.
 RUN apt-get update \

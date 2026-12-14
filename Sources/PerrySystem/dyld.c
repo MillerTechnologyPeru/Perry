@@ -512,6 +512,17 @@ const void *darwin_dyld_get_shared_cache_range(size_t *length) {
     return NULL;
 }
 
+// Whether a system library is there though no file is: here, one dlopen
+// answers for. Programs (Python's ctypes, for one) ask before they open it,
+// and call this weakly without checking that it exists.
+void *darwin_dlopen(const char *path, int mode) DARWIN_SYMBOL(dlopen);
+bool darwin_dyld_shared_cache_contains_path(const char *path) DARWIN_SYMBOL(_dyld_shared_cache_contains_path);
+bool darwin_dyld_shared_cache_contains_path(const char *path) {
+    if (!path || (strncmp(path, "/usr/lib/", 9) != 0 && strncmp(path, "/System/", 8) != 0))
+        return false;
+    return darwin_dlopen(path, 1 /* RTLD_LAZY */) != NULL;
+}
+
 bool darwin_dyld_shared_cache_some_image_overridden(void) DARWIN_SYMBOL(dyld_shared_cache_some_image_overridden);
 bool darwin_dyld_shared_cache_some_image_overridden(void) { return false; }
 
@@ -669,6 +680,8 @@ const void *darwin_NSAddImage(const char *path, uint32_t options) {
     return NULL;
 }
 
+void *darwin_dlsym(void *handle, const char *symbol) DARWIN_SYMBOL(dlsym);
+
 void *darwin_NSLookupSymbolInImage(const void *header, const char *name, uint32_t options)
     DARWIN_SYMBOL(NSLookupSymbolInImage);
 void *darwin_NSLookupSymbolInImage(const void *header, const char *name, uint32_t options) {
@@ -695,3 +708,27 @@ void *darwin_NSLookupSymbolInImage(const void *header, const char *name, uint32_
 
 void *darwin_NSAddressOfSymbol(void *symbol) DARWIN_SYMBOL(NSAddressOfSymbol);
 void *darwin_NSAddressOfSymbol(void *symbol) { return symbol; }
+
+// The older calls, which name a symbol as the linker does, with its
+// underscore, in any loaded image. An address stands for the symbol, as
+// NSAddressOfSymbol has it.
+static void *symbol_in_any_image(const char *name) {
+    if (!name) return NULL;
+    return darwin_dlsym((void *)-2 /* RTLD_DEFAULT */, name[0] == '_' ? name + 1 : name);
+}
+
+bool darwin_NSIsSymbolNameDefined(const char *name) DARWIN_SYMBOL(NSIsSymbolNameDefined);
+bool darwin_NSIsSymbolNameDefined(const char *name) { return symbol_in_any_image(name) != NULL; }
+
+void *darwin_NSLookupAndBindSymbol(const char *name) DARWIN_SYMBOL(NSLookupAndBindSymbol);
+void *darwin_NSLookupAndBindSymbol(const char *name) { return symbol_in_any_image(name); }
+
+const char *darwin_NSLibraryNameForModule(void *module) DARWIN_SYMBOL(NSLibraryNameForModule);
+const char *darwin_NSLibraryNameForModule(void *module) {
+    Dl_info info;
+    return module && darwin_dladdr(module, &info) ? info.dli_fname : NULL;
+}
+
+// The module a symbol's address is in; the address stands for it too.
+void *darwin_NSModuleForSymbol(void *symbol) DARWIN_SYMBOL(NSModuleForSymbol);
+void *darwin_NSModuleForSymbol(void *symbol) { return symbol; }
