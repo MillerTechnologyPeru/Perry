@@ -256,15 +256,32 @@ enum Bundles {
 
     /// One NSBundle per path, kept for the life of the process.
     static func bundle(path: String) -> id? {
-        let key = standardized(path)
+        var key = standardized(path)
         if let existing = byPath[key] { return existing }
         var info = stat()
+        if stat(key, &info) != 0, let rooted = darwinRootFile(key) {
+            key = rooted
+            if let existing = byPath[key] { return existing }
+        }
         let provided = stat(key, &info) == 0 && info.st_mode & S_IFMT == S_IFDIR ? nil : providedFramework(key)
         guard provided != nil || info.st_mode & S_IFMT == S_IFDIR,
               let object = Storage.allocate(UnsafeMutableRawPointer(bundleClass)) else { return nil }
         Storage.set(object, BundleStorage(path: key, executable: provided))
         byPath[key] = object
         return object
+    }
+
+    /// The same path in PERRY_DARWIN_ROOT, a Mac OS X install, if it's
+    /// there and not on this machine: Apple's own programs open their
+    /// system's bundles by absolute paths, and Perry's file calls answer
+    /// them from there.
+    static func darwinRootFile(_ path: String) -> String? {
+        guard path.hasPrefix("/"), let root = getenv("PERRY_DARWIN_ROOT").map({ String(cString: $0) }), !root.isEmpty else {
+            return nil
+        }
+        var info = stat()
+        let rooted = root + path
+        return stat(rooted, &info) == 0 ? rooted : nil
     }
 
     /// A bundle's path with "." and ".." resolved, as CFBundle keeps it:
