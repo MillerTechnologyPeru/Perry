@@ -95,7 +95,8 @@ typedef struct entry {
 } entry;
 
 typedef struct queue {
-    int epoll;
+    int epoll;              // the descriptor the last kevent named
+    int descriptors;        // how many of queues[] are this one
     int wake;               // eventfd for user events
     entry *entries;
     pthread_mutex_t lock;
@@ -111,7 +112,9 @@ static pthread_mutex_t queues_lock = PTHREAD_MUTEX_INITIALIZER;
 /// the queues only when one may be waiting for it.
 static int port_entries;
 
+/// Lets go of one of a queue's descriptors, under queues_lock.
 static void free_queue(queue *q) {
+    if (--q->descriptors > 0) return;
     for (entry *e = q->entries, *next; e; e = next) {
         next = e->next;
         if (e->filter == EVFILT_MACHPORT_) __atomic_fetch_sub(&port_entries, 1, __ATOMIC_RELAXED);
@@ -136,6 +139,7 @@ int darwin_kqueue(void) {
     }
     queue *q = calloc(1, sizeof(*q));
     q->epoll = epoll;
+    q->descriptors = 1;
     q->wake = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
     pthread_mutex_init(&q->lock, NULL);
     struct epoll_event event = { .events = EPOLLIN, .data.u64 = tag(TAG_WAKE, q->wake) };
@@ -143,9 +147,24 @@ int darwin_kqueue(void) {
     pthread_mutex_lock(&queues_lock);
     queue *old = queues[epoll];
     queues[epoll] = q;
-    pthread_mutex_unlock(&queues_lock);
     if (old) free_queue(old);
+    pthread_mutex_unlock(&queues_lock);
     return epoll;
+}
+
+/// A duplicate of a queue's descriptor is the same queue, as Rust's mio
+/// expects of the one it clones.
+void perry_kqueue_duplicated(int from, int to) {
+    if (from < 0 || from >= MAX_QUEUES || to < 0 || to >= MAX_QUEUES || from == to) return;
+    pthread_mutex_lock(&queues_lock);
+    queue *q = queues[from];
+    if (q && queues[to] != q) {
+        queue *old = queues[to];
+        q->descriptors++;
+        queues[to] = q;
+        if (old) free_queue(old);
+    }
+    pthread_mutex_unlock(&queues_lock);
 }
 
 static entry *find(queue *q, uintptr_t ident, int16_t filter) {
@@ -402,6 +421,8 @@ static int kevent_core(int kq, const struct kev *changes, int change_count, stru
     }
     int count = 0;
     pthread_mutex_lock(&q->lock);
+    // The one the queue was made on may be closed by now.
+    q->epoll = kq;
     for (int i = 0; i < change_count; i++) {
         int error = apply_change(q, &changes[i]);
         if (error || (changes[i].flags & EV_RECEIPT_)) {
