@@ -13,7 +13,7 @@ exports:
                _pthread_mutex_lock, _pthread_mutex_unlock, _pthread_once,
                _pthread_rwlock_rdlock, _pthread_rwlock_unlock, _pthread_rwlock_wrlock,
                _pthread_setspecific, _qsort, _raise, _setsockopt, _sigaction, _sigprocmask, _sin, _sinf,
-               _socketpair, _sqrt, _sqrtf, _strtod, _strtof, 
+               _socket, _socketpair, _sqrt, _sqrtf, _strtod, _strtof, 
                ___error, ___stderrp, ___stdoutp, _exit, _fflush, _fopen,
                _fprintf, _free, _malloc, _printf, _puts, _snprintf, _strcmp,
                _strerror, _strlen, _strtol, _vsnprintf, dyld_stub_binder,

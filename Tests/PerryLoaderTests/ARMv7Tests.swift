@@ -144,6 +144,7 @@ struct ARMv7Tests {
         } else {
             lines.removeAll { $0.hasPrefix("timeout ") }
         }
+        expected.append("keepalive 0 60 7 3")
         #expect(lines == expected)
     }
 

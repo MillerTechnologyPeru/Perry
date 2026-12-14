@@ -37,7 +37,11 @@ enum {
     DARWIN_AF_INET6 = 30,
     DARWIN_SOL_SOCKET = 0xffff,
     DARWIN_IPV6_V6ONLY = 27,
+    DARWIN_TCP_NOPUSH = 4,
     DARWIN_TCP_KEEPALIVE = 0x10,
+    DARWIN_TCP_KEEPINTVL = 0x101,
+    DARWIN_TCP_KEEPCNT = 0x102,
+    DARWIN_TCP_NOTSENT_LOWAT = 0x201,
 };
 
 // The Darwin layouts.
@@ -288,9 +292,19 @@ static int option_to_linux(int *level, int *name, int *ignored) {
         *name = IPV6_V6ONLY;
         return 1;
     }
-    if (*level == IPPROTO_TCP && *name == DARWIN_TCP_KEEPALIVE) {
-        *name = TCP_KEEPIDLE;
-        return 1;
+    if (*level == IPPROTO_TCP) {
+        // Only TCP_NODELAY and TCP_MAXSEG have the same numbers; Linux reads
+        // Darwin's others as options of its own.
+        switch (*name) {
+        case TCP_NODELAY: return 1;
+        case TCP_MAXSEG: return 1;
+        case DARWIN_TCP_NOPUSH: *name = TCP_CORK; return 1;
+        case DARWIN_TCP_KEEPALIVE: *name = TCP_KEEPIDLE; return 1;
+        case DARWIN_TCP_KEEPINTVL: *name = TCP_KEEPINTVL; return 1;
+        case DARWIN_TCP_KEEPCNT: *name = TCP_KEEPCNT; return 1;
+        case DARWIN_TCP_NOTSENT_LOWAT: *name = TCP_NOTSENT_LOWAT; return 1;
+        default: return 0;
+        }
     }
     return 1;
 }

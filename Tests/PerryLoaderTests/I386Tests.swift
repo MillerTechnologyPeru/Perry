@@ -42,6 +42,7 @@ struct I386Tests {
             "sorted -1.25 0.00 2.75 3.50 10.00",
             "signal handled 1 context 1",
             "timeout 2 500000 size 1",
+            "keepalive 0 60 7 3",
         ])
     }
 
