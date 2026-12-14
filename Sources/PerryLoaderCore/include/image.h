@@ -67,6 +67,7 @@ typedef struct perry_image {
     uint32_t rpath_count;
 
     const char *install_name;   // LC_ID_DYLIB, NULL for executables
+    uint64_t routines_init;     // LC_ROUTINES' initialization routine (unslid vmaddr), 0 if none
 
     // Platform information.
     uint32_t platform;          // PLATFORM_*; 0 when unknown
@@ -114,6 +115,9 @@ typedef struct perry_loader {
     const char *root;           // the app's container, its root for absolute paths the host lacks
 
     char *swift_runtime_dir;    // Darwin's Swift runtime libraries (/usr/lib/swift), from PERRY_SWIFT_RUNTIME
+
+    const char *darwin_root;    // a Mac OS X install, from PERRY_DARWIN_ROOT
+    bool native;                // PERRY_NATIVE: libraries above the kernel boundary from darwin_root
 
     bool report;                // collect unresolved symbols instead of failing
     bool strict;                // fail on unresolved non-weak imports
