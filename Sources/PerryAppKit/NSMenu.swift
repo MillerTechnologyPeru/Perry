@@ -215,6 +215,8 @@ open class NSMenu: NSObject {
         MenuTracking.popUp(menu, positioning: nil, at: point, in: view)
     }
     @ObjCMethod("cancelTracking") func cancelTracking() {}
+    /// Private: the same.
+    @ObjCMethod("_cancelMenuTracking") func cancelMenuTracking() { cancelTracking() }
     @ObjCMethod("setShowsStateColumn:") func setShowsStateColumn(_ value: Bool) {}
     /// No plug-ins add items to a context menu here.
     @ObjCMethod("allowsContextMenuPlugIns") func allowsContextMenuPlugIns() -> Bool { false }
@@ -452,3 +454,8 @@ open class NSMenuItem: NSObject {
     @ObjCMethod("view") func view() -> NSObject? { nil }
     @ObjCMethod("isHighlighted") func isHighlighted() -> Bool { false }
 }
+
+/// _NSGetCarbonMenu2(menu, create): the Carbon MenuRef behind an NSMenu,
+/// private. No Carbon menu stands behind a menu here: NULL.
+@c(__NSGetCarbonMenu2)
+public func _NSGetCarbonMenu2(_ menu: UnsafeMutableRawPointer?, _ create: Bool) -> UnsafeMutableRawPointer? { nil }
