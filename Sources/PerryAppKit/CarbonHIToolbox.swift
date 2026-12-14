@@ -14,6 +14,12 @@ private let paramErr: Int32 = -50
 /// kAHInternalErr.
 private let helpInternalErr: Int32 = -10790
 
+/// Help book registration requires the same Help Viewer as AHGotoPage.
+@c(_AHRegisterHelpBook)
+public func AHRegisterHelpBook(_ bundleRef: UnsafeRawPointer?) -> Int32 {
+    bundleRef == nil ? paramErr : helpInternalErr
+}
+
 /// OSStatus AHGotoPage(CFStringRef bookname, CFStringRef path, CFStringRef
 /// anchor): there's no Help Viewer here to open the page in, so it says so
 /// and answers kAHInternalErr. With neither a book nor a path, paramErr.
