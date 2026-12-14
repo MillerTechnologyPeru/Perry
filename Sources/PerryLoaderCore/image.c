@@ -843,6 +843,24 @@ static bool darwin_library_file(perry_loader *loader, const char *path, char *ou
     return false;
 }
 
+// The first of DYLD_LIBRARY_PATH's directories with a file of this name, as
+// a malloc'd path, or NULL.
+static char *library_path_file(const char *base) {
+    const char *list = getenv("DYLD_LIBRARY_PATH");
+    if (!list || !*list || !*base)
+        return NULL;
+    char *copy = strdup(list);
+    char *found = NULL;
+    for (char *save = NULL, *dir = strtok_r(copy, ":", &save); dir && !found; dir = strtok_r(NULL, ":", &save)) {
+        char buf[PATH_MAX];
+        snprintf(buf, sizeof(buf), "%s/%s", dir, base);
+        if (file_exists(buf))
+            found = strdup(buf);
+    }
+    free(copy);
+    return found;
+}
+
 // Expands @executable_path, @loader_path and @rpath. Returns a malloc'd path
 // to an existing file, or NULL.
 static char *expand_install_name(perry_loader *loader, perry_image *image, const char *name) {
@@ -1153,6 +1171,22 @@ static void load_dependencies(perry_loader *loader, perry_image *image) {
         if (name[0] == '@' && strncmp(base, "lib", 3) == 0 && (dep->provider = perry_find_provider(loader, base))) {
             perry_trace(PERRY_TRACE_LOAD, "%s -> provider %s", name, dep->provider->path);
             continue;
+        }
+
+        // As dyld does, DYLD_LIBRARY_PATH's directories first, by the
+        // library's file name, for all but the system's: Valve's GoldSrc
+        // games' launch script points it at the game's directory, where
+        // hw.dylib's release/vgui.dylib is.
+        if (strncmp(name, "/System/", 8) != 0 && strncmp(name, "/usr/lib/", 9) != 0) {
+            char *found = library_path_file(base);
+            if (found) {
+                perry_trace(PERRY_TRACE_LOAD, "%s -> %s (DYLD_LIBRARY_PATH)", name, found);
+                dep->image = find_loaded(loader, found);
+                if (!dep->image)
+                    dep->image = load_image(loader, found);
+                free(found);
+                continue;
+            }
         }
 
         // Libraries shipped inside the app are loaded as Mach-O; one at an
