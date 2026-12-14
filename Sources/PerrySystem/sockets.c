@@ -581,6 +581,42 @@ ssize_t darwin_recvmsg(int socket, struct darwin_msghdr *message, int flags) {
     return received;
 }
 
+// recvmsg_x and sendmsg_x, Darwin's batched calls (Chromium's UDP sockets
+// use them): msghdr_x is msghdr with the message's length after it. The
+// first message waits as asked, the rest are only those already there.
+#define DARWIN_MSG_DONTWAIT 0x80
+struct darwin_msghdr_x {
+    struct darwin_msghdr header;
+    size_t datalen;
+};
+
+ssize_t darwin_recvmsg_x(int socket, struct darwin_msghdr_x *messages, unsigned count, int flags) DARWIN_SYMBOL(recvmsg_x);
+ssize_t darwin_recvmsg_x(int socket, struct darwin_msghdr_x *messages, unsigned count, int flags) {
+    unsigned received = 0;
+    for (; received < count; received++) {
+        ssize_t length = darwin_recvmsg(socket, &messages[received].header, received ? flags | DARWIN_MSG_DONTWAIT : flags);
+        if (length < 0) {
+            if (received && (errno == EAGAIN || errno == EWOULDBLOCK))
+                break;
+            return received ? (ssize_t)received : -1;
+        }
+        messages[received].datalen = (size_t)length;
+    }
+    return received;
+}
+
+ssize_t darwin_sendmsg_x(int socket, struct darwin_msghdr_x *messages, unsigned count, int flags) DARWIN_SYMBOL(sendmsg_x);
+ssize_t darwin_sendmsg_x(int socket, struct darwin_msghdr_x *messages, unsigned count, int flags) {
+    unsigned sent = 0;
+    for (; sent < count; sent++) {
+        ssize_t length = darwin_sendmsg(socket, &messages[sent].header, flags);
+        if (length < 0)
+            return sent ? (ssize_t)sent : -1;
+        messages[sent].datalen = (size_t)length;
+    }
+    return sent;
+}
+
 // MARK: - Waiting
 
 // fd_set's bits agree; struct timeval does not.
