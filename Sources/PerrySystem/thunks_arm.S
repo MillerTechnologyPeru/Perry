@@ -140,6 +140,7 @@ PASSTHROUGH _strchr, strchr
 PASSTHROUGH _strrchr, strrchr
 PASSTHROUGH _strstr, strstr
 PASSTHROUGH _strdup, strdup
+PASSTHROUGH _wcsdup, wcsdup
 PASSTHROUGH _strndup, strndup
 PASSTHROUGH _strspn, strspn
 PASSTHROUGH _strcspn, strcspn
@@ -174,6 +175,7 @@ PASSTHROUGH _unsetenv, unsetenv
 VARIADIC _open, perry_vopen, 2
 VARIADIC _openat, perry_vopenat, 3
 VARIADIC _sem_open, perry_vsem_open, 2
+VARIADIC _semctl, perry_vsemctl, 3
 VARIADIC _fcntl, perry_vfcntl, 2
 VARIADIC_STACK _open_dprotected_np, perry_vopen_dprotected, 4
 
