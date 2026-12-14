@@ -317,17 +317,53 @@ static void *zone_memalign(darwin_malloc_zone *zone, size_t alignment, size_t si
 static void zone_free_definite_size(darwin_malloc_zone *zone, void *ptr, size_t size) { (void)zone; (void)size; free(ptr); }
 static size_t zone_pressure_relief(darwin_malloc_zone *zone, size_t goal) { (void)zone; (void)goal; return 0; }
 
+/// malloc_introspection_t's first fields, which programs that copy a zone
+/// (Chromium's allocator shim does) read: nothing is enumerated or locked.
+typedef struct {
+    int (*enumerator)(unsigned task, void *context, unsigned type_mask, uintptr_t zone, void *reader, void *recorder);
+    size_t (*good_size)(darwin_malloc_zone *zone, size_t size);
+    int (*check)(darwin_malloc_zone *zone);
+    void (*print)(darwin_malloc_zone *zone, int verbose);
+    void (*log)(darwin_malloc_zone *zone, void *address);
+    void (*force_lock)(darwin_malloc_zone *zone);
+    void (*force_unlock)(darwin_malloc_zone *zone);
+    void (*statistics)(darwin_malloc_zone *zone, void *statistics);
+    int (*zone_locked)(darwin_malloc_zone *zone);
+    void *reserved[16];
+} zone_introspection;
+
+static int introspect_enumerator(unsigned task, void *context, unsigned mask, uintptr_t zone, void *reader, void *recorder) {
+    (void)task, (void)context, (void)mask, (void)zone, (void)reader, (void)recorder;
+    return 0;
+}
+static size_t introspect_good_size(darwin_malloc_zone *zone, size_t size) { (void)zone; return size ? (size + 15) & ~(size_t)15 : 16; }
+static int introspect_check(darwin_malloc_zone *zone) { (void)zone; return 1; }
+static void introspect_print(darwin_malloc_zone *zone, int verbose) { (void)zone, (void)verbose; }
+static void introspect_log(darwin_malloc_zone *zone, void *address) { (void)zone, (void)address; }
+static void introspect_lock(darwin_malloc_zone *zone) { (void)zone; }
+static void introspect_statistics(darwin_malloc_zone *zone, void *statistics) {
+    (void)zone;
+    if (statistics) memset(statistics, 0, 4 * sizeof(size_t));
+}
+static int introspect_locked(darwin_malloc_zone *zone) { (void)zone; return 0; }
+
+static zone_introspection introspection = {
+    .enumerator = introspect_enumerator, .good_size = introspect_good_size, .check = introspect_check,
+    .print = introspect_print, .log = introspect_log, .force_lock = introspect_lock, .force_unlock = introspect_lock,
+    .statistics = introspect_statistics, .zone_locked = introspect_locked,
+};
+
 static const darwin_malloc_zone zone_template = {
     .size = zone_size, .malloc = zone_malloc, .calloc = zone_calloc, .valloc = zone_valloc, .free = zone_free,
     .realloc = zone_realloc, .destroy = zone_destroy, .batch_malloc = zone_batch_malloc, .batch_free = zone_batch_free,
-    .version = 10, .memalign = zone_memalign, .free_definite_size = zone_free_definite_size,
-    .pressure_relief = zone_pressure_relief,
+    .introspect = &introspection, .version = 10, .memalign = zone_memalign,
+    .free_definite_size = zone_free_definite_size, .pressure_relief = zone_pressure_relief,
 };
 
 static darwin_malloc_zone default_zone = {
     .size = zone_size, .malloc = zone_malloc, .calloc = zone_calloc, .valloc = zone_valloc, .free = zone_free,
     .realloc = zone_realloc, .destroy = NULL, .zone_name = "DefaultMallocZone", .batch_malloc = zone_batch_malloc,
-    .batch_free = zone_batch_free, .version = 10, .memalign = zone_memalign,
+    .batch_free = zone_batch_free, .introspect = &introspection, .version = 10, .memalign = zone_memalign,
     .free_definite_size = zone_free_definite_size, .pressure_relief = zone_pressure_relief,
 };
 
@@ -339,18 +375,57 @@ darwin_malloc_zone *darwin_malloc_default_zone(void) { return &default_zone; }
 darwin_malloc_zone *darwin_malloc_default_purgeable_zone(void) DARWIN_SYMBOL(malloc_default_purgeable_zone);
 darwin_malloc_zone *darwin_malloc_default_purgeable_zone(void) { return &default_zone; }
 
-/// A task's zones, as addresses: this process's, whose one zone is the
-/// default (the purgeable zone is it too). The reader, for another task's
-/// memory, isn't needed.
+/// The registered zones, first to last: the default zone, then those
+/// malloc_zone_register adds. Allocation goes to the zone a call names (and
+/// the heap is the one), so the order is only what a program that puts its
+/// own zone first, as Chromium does, looks at.
+#define ZONE_LIMIT 64
+static uintptr_t registered_zones[ZONE_LIMIT] = { (uintptr_t)&default_zone };
+static unsigned registered_count = 1;
+static pthread_mutex_t registered_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/// A task's zones, as addresses: this process's. The reader, for another
+/// task's memory, isn't needed.
 int darwin_malloc_get_all_zones(unsigned task, void *reader, uintptr_t **addresses, unsigned *count)
     DARWIN_SYMBOL(malloc_get_all_zones);
 int darwin_malloc_get_all_zones(unsigned task, void *reader, uintptr_t **addresses, unsigned *count) {
     (void)task, (void)reader;
-    static uintptr_t zones[1];
-    zones[0] = (uintptr_t)&default_zone;
-    if (addresses) *addresses = zones;
-    if (count) *count = 1;
+    // A copy, as the caller reads it while zones come and go.
+    static __thread uintptr_t snapshot[ZONE_LIMIT];
+    pthread_mutex_lock(&registered_lock);
+    memcpy(snapshot, registered_zones, sizeof(snapshot));
+    unsigned n = registered_count;
+    pthread_mutex_unlock(&registered_lock);
+    if (addresses) *addresses = snapshot;
+    if (count) *count = n;
     return 0;
+}
+
+/// The zone malloc_zone_register adds goes after those there; unregistering
+/// removes one, the default zone too.
+void darwin_malloc_zone_register(darwin_malloc_zone *zone) DARWIN_SYMBOL(malloc_zone_register);
+void darwin_malloc_zone_register(darwin_malloc_zone *zone) {
+    pthread_mutex_lock(&registered_lock);
+    for (unsigned i = 0; i < registered_count; i++)
+        if (registered_zones[i] == (uintptr_t)zone) {
+            pthread_mutex_unlock(&registered_lock);
+            return;
+        }
+    if (registered_count < ZONE_LIMIT)
+        registered_zones[registered_count++] = (uintptr_t)zone;
+    pthread_mutex_unlock(&registered_lock);
+}
+
+void darwin_malloc_zone_unregister(darwin_malloc_zone *zone) DARWIN_SYMBOL(malloc_zone_unregister);
+void darwin_malloc_zone_unregister(darwin_malloc_zone *zone) {
+    pthread_mutex_lock(&registered_lock);
+    for (unsigned i = 0; i < registered_count; i++)
+        if (registered_zones[i] == (uintptr_t)zone) {
+            memmove(&registered_zones[i], &registered_zones[i + 1], (registered_count - i - 1) * sizeof(uintptr_t));
+            registered_count--;
+            break;
+        }
+    pthread_mutex_unlock(&registered_lock);
 }
 
 darwin_malloc_zone *darwin_malloc_create_zone(size_t start_size, unsigned flags) DARWIN_SYMBOL(malloc_create_zone);
