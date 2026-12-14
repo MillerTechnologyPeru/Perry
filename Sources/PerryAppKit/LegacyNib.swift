@@ -290,6 +290,7 @@ private enum LegacyClasses {
             entries.append(("NSWindowClass", t.reference(reader.next())))
             entries.append(("NSViewClass", t.reference(reader.next())))
             entries.append(("NSWindowView", t.reference(reader.next())))
+            entries.append(("PerryLegacyWindowView", .bool(true)))
             reader.skip(2)
             entries.append(("NSScreenRect", Translation.doubles((0..<4).map { _ in reader.real() })))
             reader.skip(1)
