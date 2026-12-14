@@ -1098,6 +1098,18 @@ static char *native_library_file(perry_loader *loader, const char *name) {
     return file_exists(rooted) ? strdup(rooted) : NULL;
 }
 
+// Outside native mode, a library nothing else supplies (no provider, not in
+// the app) at an absolute path, from the Darwin root when one is given:
+// Apple's private frameworks, over Perry's
+// providers. NULL if there is none.
+static char *darwin_root_fallback(perry_loader *loader, const char *name) {
+    if (!loader->darwin_root || loader->native || name[0] != '/')
+        return NULL;
+    char rooted[PATH_MAX];
+    snprintf(rooted, sizeof(rooted), "%s%s", loader->darwin_root, name);
+    return file_exists(rooted) ? strdup(rooted) : NULL;
+}
+
 static void load_dependencies(perry_loader *loader, perry_image *image) {
     for (uint32_t i = 0; i < image->dep_count; i++) {
         perry_dependency *dep = &image->deps[i];
@@ -1273,6 +1285,8 @@ static void load_dependencies(perry_loader *loader, perry_image *image) {
                 path = strdup(rooted);
             }
         }
+        if (!path && (path = darwin_root_fallback(loader, name)))
+            perry_trace(PERRY_TRACE_LOAD, "%s -> %s (Darwin root)", name, path);
         if (path) {
             dep->image = find_loaded(loader, path);
             if (!dep->image)
@@ -1827,6 +1841,10 @@ static bool load_library(const char *path) {
     char *native = native_library_file(loader, path);
     if (native) {
         perry_trace(PERRY_TRACE_LOAD, "%s -> %s (native)", path, native);
+        path = native;
+    } else if (!file_exists(path) && !perry_find_provider(loader, path) && (native = darwin_root_fallback(loader, path))) {
+        // Not native, but the file is only in the root.
+        perry_trace(PERRY_TRACE_LOAD, "%s -> %s (Darwin root)", path, native);
         path = native;
     }
     perry_image *image = find_loaded(loader, path);
