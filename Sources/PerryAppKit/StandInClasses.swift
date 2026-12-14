@@ -76,13 +76,23 @@ enum StandInClasses {
         return isMeta ? ObjCRuntime.functions.objectGetClass(cls) : cls
     }
 
+    private static func isDefinedInQTKit(_ name: String) -> Bool {
+        guard name == "QTMovieView" || name == "QTCaptureView" else { return false }
+        let library = "/System/Library/Frameworks/QTKit.framework/Versions/A/QTKit"
+        // AppKit starts before the Objective-C metadata of the mapped framework
+        // is registered. A stand-in registered now would hide its real class.
+        return Symbols.symbol(library, "_OBJC_CLASS_$_" + name) != nil ||
+            Symbols.symbol(library, ".objc_class_name_" + name) != nil
+    }
+
     /// Registers each class no image or provider defines, once.
     static func register() {
         guard !registered else { return }
         registered = true
         let functions = ObjCRuntime.functions
         for (name, superclass) in classes {
-            guard functions.getClass(name) == nil, let parent = functions.getClass(superclass),
+            guard functions.getClass(name) == nil, !isDefinedInQTKit(name),
+                  let parent = functions.getClass(superclass),
                   let cls = name.withCString({ functions.allocateClassPair(parent, $0, 0) }) else { continue }
             functions.registerClassPair(cls)
         }
