@@ -71,3 +71,11 @@ void darwin_libiconv_set_relocation_prefix(const char *original, const char *cur
     (void)original;
     (void)current;
 }
+
+// libcharset's name for the locale's encoding, which is never NULL; on
+// Darwin, whose locales are all UTF-8's, it is always "UTF-8". Mono asks it
+// for the default encoding.
+const char *darwin_locale_charset(void) DARWIN_SYMBOL(locale_charset);
+const char *darwin_locale_charset(void) {
+    return "UTF-8";
+}
