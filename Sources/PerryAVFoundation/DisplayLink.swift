@@ -207,6 +207,16 @@ public func CVDisplayLinkGetCurrentCGDisplay(_ link: UnsafeMutableRawPointer?) -
     return link.lock.withLock { link.display }
 }
 
+/// CVReturn CVDisplayLinkGetCurrentTime(CVDisplayLinkRef, CVTimeStamp *):
+/// the time now, while the link runs.
+@c(_CVDisplayLinkGetCurrentTime)
+public func CVDisplayLinkGetCurrentTime(_ link: UnsafeMutableRawPointer?, _ out: UnsafeMutablePointer<CVTimeStamp>?) -> Int32 {
+    guard let link = DisplayLink.link(link), let out else { return kCVReturnInvalidArgument }
+    guard link.lock.withLock({ link.running }) else { return kCVReturnDisplayLinkNotRunning }
+    out.pointee = DisplayLink.stamp(at: DisplayLink.now())
+    return kCVReturnSuccess
+}
+
 /// CVTime CVDisplayLinkGetNominalOutputVideoRefreshPeriod(CVDisplayLinkRef).
 @c(_CVDisplayLinkGetNominalOutputVideoRefreshPeriod)
 public func CVDisplayLinkGetNominalOutputVideoRefreshPeriod(_ link: UnsafeMutableRawPointer?) -> CVTime {
