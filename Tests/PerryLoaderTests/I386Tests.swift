@@ -43,6 +43,8 @@ struct I386Tests {
             "signal handled 1 context 1",
             "timeout 2 500000 size 1",
             "keepalive 0 60 7 3",
+            "semaphore 0 1",
+            "kqueue copy 0 1 9",
         ])
     }
 
