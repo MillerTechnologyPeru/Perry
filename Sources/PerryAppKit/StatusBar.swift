@@ -140,6 +140,13 @@ open class NSStatusBar: NSObject {
         return item
     }
 
+    /// Private: an item placed by priority, highest at the right. The
+    /// desktop orders its own status
+    /// items, so the priority isn't kept.
+    @ObjCMethod("_statusItemWithLength:withPriority:") func statusItem(withLength length: CGFloat, priority: Int) -> NSObject {
+        statusItem(withLength: length)
+    }
+
     @ObjCMethod("removeStatusItem:") func removeStatusItem(_ object: NSObject?) {
         guard let object, let item = items.first(where: { $0.objcObject == object.objcObject }) else { return }
         items.removeAll { $0 === item }
@@ -147,6 +154,14 @@ open class NSStatusBar: NSObject {
     }
 
     @ObjCMethod("thickness") func thickness() -> CGFloat { StatusItems.thickness }
+
+    /// Private, before 10.10: a status item's background, which the
+    /// desktop's bar draws itself under each item, so nothing is drawn.
+    @ObjCMethod("drawBackgroundInRect:inView:highlight:")
+    func drawBackground(in rect: CGRect, in view: UnsafeMutableRawPointer?, highlight: Bool) {}
+    /// Private: how what's drawn on the bar's background should look:
+    /// NSBackgroundStyleDark under a highlight, else light.
+    @ObjCMethod("backgroundStyleForHighlight:") func backgroundStyle(forHighlight highlight: Bool) -> Int { highlight ? 1 : 0 }
     @ObjCMethod("isVertical") func isVertical() -> Bool { false }
 }
 
@@ -194,6 +209,23 @@ open class NSStatusItem: NSObject {
     private var served: DBusMenuItem?
 
     public required override init() { super.init() }
+
+    /// Private: the initializer behind -_statusItemWithLength:withPriority:,
+    /// for a subclass to call on itself. The
+    /// item joins the bar and shows, as one -statusItemWithLength: makes.
+    @ObjCMethod("_initInStatusBar:withLength:withPriority:")
+    func initInStatusBar(_ bar: NSObject?, length: CGFloat, priority: Int) -> NSObject {
+        let bar = bar?.as(NSStatusBar.self) ?? NSStatusBar.system
+        statusBar = bar
+        self.length = length
+        if !bar.items.contains(where: { $0 === self }) { bar.items.append(self) }
+        show()
+        return self
+    }
+    /// Private: the item's window.
+    @ObjCMethod("_window") func window() -> NSObject? { itemWindow }
+    /// Private: hides or shows the item, as -setVisible: does.
+    @ObjCMethod("_setHidden:") func setHidden(_ hidden: Bool) { setVisible(!hidden) }
 
     @ObjCMethod("statusBar") func itemStatusBar() -> NSObject? { statusBar }
     @ObjCMethod("button") func itemButton() -> NSObject? { button }
