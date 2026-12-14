@@ -1460,9 +1460,34 @@ static __thread char *dl_error;
 
 enum { DARWIN_RTLD_NEXT = -1, DARWIN_RTLD_DEFAULT = -2, DARWIN_RTLD_SELF = -3, DARWIN_RTLD_MAIN_ONLY = -5 };
 
+// A bare name's file in a DYLD_LIBRARY_PATH directory, as dyld looks for
+// it first: FNA games put their libraries in osx/ and name it there.
+static char *library_path_file(const char *name) {
+    const char *list = getenv("DYLD_LIBRARY_PATH");
+    if (!list || strchr(name, '/'))
+        return NULL;
+    while (*list) {
+        size_t length = strcspn(list, ":");
+        char candidate[PATH_MAX];
+        if (length && snprintf(candidate, sizeof(candidate), "%.*s/%s", (int)length, list, name) < (int)sizeof(candidate) &&
+            access(candidate, F_OK) == 0)
+            return realpath(candidate, NULL);
+        list += length;
+        if (*list == ':')
+            list++;
+    }
+    return NULL;
+}
+
 void *darwin_dlopen(const char *path, int mode) DARWIN_SYMBOL(dlopen);
 void *darwin_dlopen(const char *path, int mode) {
     (void)mode;
+    char *found = path ? library_path_file(path) : NULL;
+    if (found) {
+        void *handle = darwin_dlopen(found, mode);
+        free(found);
+        return handle;
+    }
     library_handle *handle = calloc(1, sizeof(*handle));
     // The program, and libraries such as Mono's "__Internal" in it.
     if (path && *path && strcmp(path, "__Internal") != 0) {
