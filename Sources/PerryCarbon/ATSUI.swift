@@ -889,3 +889,30 @@ public func ATSUGetFontFallbacks(_ capacity: UInt, _ fonts: UnsafeMutablePointer
     deliver(objects.withLock { $0.global }, capacity, fonts, method, count)
     return 0
 }
+
+// MARK: - For ATSUIMeasuring.swift
+
+let atsuFormat = format
+
+func atsuStyle(_ pointer: UnsafeMutableRawPointer?) -> GraphiteText.ATSUStyle? { style(pointer) }
+
+func atsuStyle(key: UInt) -> GraphiteText.ATSUStyle? { objects.withLock { $0.styles[key] } }
+
+/// Makes a style what another is, its reference constant aside.
+func atsuReplaceStyle(_ pointer: UnsafeMutableRawPointer?, with other: GraphiteText.ATSUStyle) -> Int32 {
+    withStyle(pointer) { style in
+        let refCon = style.refCon
+        style = other
+        style.refCon = refCon
+    }
+}
+
+func atsuLayout(_ pointer: UnsafeMutableRawPointer?) -> GraphiteText.ATSUTextLayout<UInt>? { layout(pointer) }
+
+func atsuWithLayout(_ pointer: UnsafeMutableRawPointer?, _ change: (inout GraphiteText.ATSUTextLayout<UInt>) throws(ATSUError) -> Void) -> Int32 {
+    withLayout(pointer, change)
+}
+
+func atsuIsFont(_ font: UInt32) -> Bool { isFont(font) }
+
+func atsuDefaultFont() -> UInt32 { defaultFont() }
