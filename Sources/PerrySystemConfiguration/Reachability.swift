@@ -157,6 +157,17 @@ public func SCNetworkReachabilityCreateWithAddress(_ allocator: UnsafeRawPointer
     return makeTarget(target(of: address))
 }
 
+/// Boolean SCNetworkCheckReachabilityByAddress(const struct sockaddr *,
+/// socklen_t, SCNetworkConnectionFlags *): the flags a target of the
+/// address has now.
+@c(_SCNetworkCheckReachabilityByAddress)
+public func SCNetworkCheckReachabilityByAddress(_ address: UnsafeRawPointer?, _ length: UInt32,
+                                                _ flags: UnsafeMutablePointer<UInt32>?) -> Bool {
+    guard address != nil, length > 0 else { return false }
+    flags?.pointee = ReachabilityState(target(of: address)).flags
+    return true
+}
+
 @c(_SCNetworkReachabilityCreateWithAddressPair)
 public func SCNetworkReachabilityCreateWithAddressPair(_ allocator: UnsafeRawPointer?, _ local: UnsafeRawPointer?,
                                                        _ remote: UnsafeRawPointer?) -> UnsafeMutableRawPointer? {
