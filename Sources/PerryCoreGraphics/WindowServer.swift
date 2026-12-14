@@ -24,6 +24,13 @@ private let connection: Int32 = 0x1_0F03
 @c(_CGSSetWindowAlpha)
 public func CGSSetWindowAlpha(_ connection: Int32, _ window: UInt32, _ alpha: Float) -> Int32 { 0 }
 
+// The host compositor controls window shadows.
+@c(_CGSSetWindowShadowParameters)
+public func CGSSetWindowShadowParameters(_ connection: Int32, _ window: UInt32, _ radius: CGFloat,
+                                         _ density: CGFloat, _ offsetX: Int32, _ offsetY: Int32) -> Int32 {
+    1006  // kCGErrorNotImplemented
+}
+
 @c(_CGSSetWindowTransform)
 public func CGSSetWindowTransform(_ connection: Int32, _ window: UInt32, _ transform: CGAffineTransform) -> Int32 { 0 }
 
