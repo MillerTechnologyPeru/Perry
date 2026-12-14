@@ -481,10 +481,14 @@ final class Canvas {
     /// A CGFont's font, for glyphs shown by index.
     func setFont(_ font: CairoFontHandle) { context.setFont(Font(face: font, size: fontSize)) }
 
+    /// Held while glyphs are drawn: Cairo's glyph caches fail when several
+    /// threads draw text at once, as Chromium's raster threads do.
+    private static let glyphLock = Lock()
+
     /// Glyphs by index from the text position, each after the last's advance.
     func showGlyphs(_ glyphs: [UInt16]) {
         guard fontSize > 0 else { return }
-        context.showGlyphs(glyphs)
+        Self.glyphLock.withLock { context.showGlyphs(glyphs) }
     }
 
     func showGlyphs(_ glyphs: [UInt16], advancingBy advances: [(Double, Double)]) {
@@ -496,12 +500,12 @@ final class Canvas {
             position.x += advance.0
             position.y += advance.1
         }
-        context.showGlyphs(glyphs, at: positions)
+        Self.glyphLock.withLock { context.showGlyphs(glyphs, at: positions) }
         context.textPosition = position.applying(context.textMatrix)
     }
 
     /// Glyphs by index, each at its own position in text space.
     func showGlyphs(_ glyphs: [UInt16], at positions: [(Double, Double)]) {
-        context.showGlyphs(glyphs, at: positions.map { Point(x: $0.0, y: $0.1) })
+        Self.glyphLock.withLock { context.showGlyphs(glyphs, at: positions.map { Point(x: $0.0, y: $0.1) }) }
     }
 }
