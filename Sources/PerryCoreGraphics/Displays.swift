@@ -183,6 +183,10 @@ public func CGDisplayScreenSize(_ display: UInt32) -> CGSize {
 @c(_CGDisplayIsMain) public func CGDisplayIsMain(_ display: UInt32) -> UInt32 { display == mainDisplay ? 1 : 0 }
 @c(_CGDisplayIsActive) public func CGDisplayIsActive(_ display: UInt32) -> UInt32 { display == mainDisplay ? 1 : 0 }
 @c(_CGDisplayIsOnline) public func CGDisplayIsOnline(_ display: UInt32) -> UInt32 { display == mainDisplay ? 1 : 0 }
+/// The host window system composites Perry's windows.
+@c(_CGDisplayUsesOpenGLAcceleration)
+public func CGDisplayUsesOpenGLAcceleration(_ display: UInt32) -> UInt32 { 0 }
+
 @c(_CGDisplayIsBuiltin) public func CGDisplayIsBuiltin(_ display: UInt32) -> UInt32 { 0 }
 @c(_CGDisplayIsInMirrorSet) public func CGDisplayIsInMirrorSet(_ display: UInt32) -> UInt32 { 0 }
 @c(_CGDisplayIsAsleep) public func CGDisplayIsAsleep(_ display: UInt32) -> UInt32 { 0 }
