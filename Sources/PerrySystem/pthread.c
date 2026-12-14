@@ -1353,12 +1353,33 @@ int darwin_pthread_cancel(pthread_t thread) {
 }
 
 #if defined(__x86_64__)
+// A thread starts with its creator's %gs base, Linux copying it, and so
+// would read its creator's slots: it gives itself its own first.
+struct darwin_thread_start {
+    void *(*function)(void *);
+    void *argument;
+};
+
+static void *start_darwin_thread(void *raw) {
+    struct darwin_thread_start start = *(struct darwin_thread_start *)raw;
+    free(raw);
+    if (!give_thread_slots())
+        syscall(SYS_arch_prctl, ARCH_SET_GS, 0UL);
+    return start.function(start.argument);
+}
+
 // i386's goes through the trampoline armv7's does.
 int darwin_pthread_create(pthread_t *thread, const pthread_attr_t *attributes, void *(*function)(void *), void *argument)
     DARWIN_SYMBOL(pthread_create);
 int darwin_pthread_create(pthread_t *thread, const pthread_attr_t *attributes, void *(*function)(void *), void *argument) {
+    struct darwin_thread_start *start = malloc(sizeof(*start));
+    if (!start)
+        return result(EAGAIN);
+    *start = (struct darwin_thread_start){ function, argument };
     pthread_t made;
-    int error = pthread_create(&made, attributes, function, argument);
+    int error = pthread_create(&made, attributes, start_darwin_thread, start);
+    if (error)
+        free(start);
     if (!error && thread)
         *thread = perry_pthread_to_darwin(made);
     return result(error);
