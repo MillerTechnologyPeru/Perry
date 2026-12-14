@@ -812,30 +812,6 @@ static atsu_layout *layout_from(void *pointer) {
     return layout && layout->magic == LAYOUT_MAGIC ? layout : NULL;
 }
 
-// The glyph layout engine currently emits individual glyphs, with no
-// selectable AAT substitutions such as ligatures.
-OSStatus carbon_ATSUCountFontFeatureSelectors(uint32_t font, uint16_t type, uint32_t *count)
-    CARBON_SYMBOL(ATSUCountFontFeatureSelectors);
-OSStatus carbon_ATSUCountFontFeatureSelectors(uint32_t font, uint16_t type, uint32_t *count) {
-    (void)type;
-    if (!count) return paramErr;
-    *count = 0;
-    return font_for(font) ? noErr : kATSUInvalidFontErr;
-}
-
-OSStatus carbon_ATSUGetFontFeatureSelectors(uint32_t font, uint16_t type, uint32_t maximum,
-                                           uint16_t *selectors, uint8_t *defaults, uint32_t *count, uint8_t *exclusive)
-    CARBON_SYMBOL(ATSUGetFontFeatureSelectors);
-OSStatus carbon_ATSUGetFontFeatureSelectors(uint32_t font, uint16_t type, uint32_t maximum,
-                                           uint16_t *selectors, uint8_t *defaults, uint32_t *count, uint8_t *exclusive) {
-    (void)maximum;
-    (void)selectors;
-    (void)defaults;
-    if (exclusive) *exclusive = 0;
-    uint32_t discarded;
-    return carbon_ATSUCountFontFeatureSelectors(font, type, count ? count : &discarded);
-}
-
 /// The layout's text: its pointer, or what its handle holds now.
 static const uint16_t *layout_text(const atsu_layout *layout) {
     return layout->text_handle ? *layout->text_handle : layout->text;
@@ -931,45 +907,6 @@ static uint32_t text_start(const atsu_layout *layout, uint32_t offset, uint32_t 
     return offset;
 }
 
-OSStatus carbon_ATSUBreakLine(void *pointer, uint32_t start, int32_t width, uint8_t store, uint32_t *line_break)
-    CARBON_SYMBOL(ATSUBreakLine);
-OSStatus carbon_ATSUBreakLine(void *pointer, uint32_t start, int32_t width, uint8_t store, uint32_t *line_break) {
-    atsu_layout *layout = layout_from(pointer);
-    if (!layout) return kATSUInvalidTextLayoutErr;
-    if (start == UINT32_MAX) start = layout->offset;
-    uint32_t end = layout->offset + layout->length;
-    if (start < layout->offset || start > end || width < 0) return paramErr;
-    if (width == INT32_MAX) {
-        int32_t control = start == layout->line_start && layout->line_width ? layout->line_width : layout->width;
-        if (control > 0) width = control;
-    }
-
-    uint32_t limit = start;
-    uint32_t boundary = start;
-    if (start < end) {
-        ATSLayoutRecord *records;
-        size_t count = lay_out(layout, start, end - start, &records);
-        if (!count) return kATSUInvalidFontErr;
-        for (size_t index = 1; index < count && records[index].realPos <= width; index++) {
-            limit = start + records[index].originalOffset / 2;
-            uint16_t previous = layout_text(layout)[limit - 1];
-            if (previous == '\n' || previous == '\r' || previous == 0x2028 || previous == 0x2029) {
-                boundary = limit;
-                break;
-            }
-            if (limit == end || previous == ' ' || previous == '\t' || previous == '-') boundary = limit;
-        }
-        free(records);
-    }
-    uint32_t result = boundary > start ? boundary : limit;
-    if (store) {
-        layout->soft_break_start = start;
-        layout->soft_break_end = result;
-    }
-    if (line_break) *line_break = result;
-    return result > start && result < end && boundary == start ? kATSULineBreakInWord : noErr;
-}
-
 OSStatus carbon_ATSUMatchFontsToText(void *pointer, uint32_t start, uint32_t length, uint32_t *font,
                                     uint32_t *changed_start, uint32_t *changed_length) CARBON_SYMBOL(ATSUMatchFontsToText);
 OSStatus carbon_ATSUMatchFontsToText(void *pointer, uint32_t start, uint32_t length, uint32_t *font,
@@ -1036,101 +973,6 @@ OSStatus carbon_ATSUDirectReleaseLayoutDataArrayPtr(void *line, uint32_t selecto
 
 /// The box a layout's text's glyphs ink, from its origin at (x, y) in
 /// QuickDraw's coordinates: above the baseline is up, negative.
-OSStatus carbon_ATSUMeasureTextImage(void *pointer, uint32_t offset, uint32_t length, int32_t x, int32_t y, Rect *box)
-    CARBON_SYMBOL(ATSUMeasureTextImage);
-OSStatus carbon_ATSUMeasureTextImage(void *pointer, uint32_t offset, uint32_t length, int32_t x, int32_t y, Rect *box) {
-#if PERRY_CARBON_FREETYPE
-    atsu_layout *layout = layout_from(pointer);
-    if (!layout) return kATSUInvalidTextLayoutErr;
-    if (!box) return paramErr;
-    *box = (Rect){0, 0, 0, 0};
-    uint32_t start = text_start(layout, offset, &length);
-    ATSLayoutRecord *records;
-    size_t count = lay_out(layout, start, length, &records);
-    FT_Face face = layout->style ? sized_face(layout->style) : NULL;
-    if (!face || count == 0) {
-        free(records);
-        return noErr;
-    }
-    int left = INT32_MAX, top = INT32_MAX, right = INT32_MIN, bottom = INT32_MIN;
-    for (size_t index = 0; index + 1 < count; index++) {
-        if (FT_Load_Glyph(face, records[index].glyphID, FT_LOAD_DEFAULT) != 0) continue;
-        FT_Glyph_Metrics *metrics = &face->glyph->metrics;
-        if (metrics->width == 0 || metrics->height == 0) continue;
-        int origin = records[index].realPos >> 16;
-        int glyphLeft = origin + (int)floor(metrics->horiBearingX / 64.0);
-        int glyphTop = -(int)ceil(metrics->horiBearingY / 64.0);
-        int glyphRight = glyphLeft + (int)ceil(metrics->width / 64.0);
-        int glyphBottom = glyphTop + (int)ceil(metrics->height / 64.0);
-        if (glyphLeft < left) left = glyphLeft;
-        if (glyphTop < top) top = glyphTop;
-        if (glyphRight > right) right = glyphRight;
-        if (glyphBottom > bottom) bottom = glyphBottom;
-    }
-    free(records);
-    if (left > right) return noErr;
-    int originX = x >> 16, originY = y >> 16;
-    *box = (Rect){(int16_t)(top + originY), (int16_t)(left + originX), (int16_t)(bottom + originY), (int16_t)(right + originX)};
-    return noErr;
-#else
-    (void)offset; (void)length; (void)x; (void)y;
-    if (!layout_from(pointer)) return kATSUInvalidTextLayoutErr;
-    if (box) *box = (Rect){0, 0, 0, 0};
-    return noErr;
-#endif
-}
-
-typedef struct {
-    float x, y;
-} Float32Point;
-
-typedef struct {
-    Float32Point deviceAdvance;
-    Float32Point topLeft;
-    uint32_t height;
-    uint32_t width;
-    Float32Point sideBearing;
-    Float32Point otherSideBearing;
-} ATSGlyphScreenMetrics;
-
-/// Glyphs' metrics in a style, in pixels: each glyph ID `stride` bytes
-/// from the last.
-OSStatus carbon_ATSUGlyphGetScreenMetrics(void *pointer, size_t count, const uint16_t *glyphs, size_t stride, uint8_t integers,
-                                          uint8_t antialiased, ATSGlyphScreenMetrics *metrics) CARBON_SYMBOL(ATSUGlyphGetScreenMetrics);
-OSStatus carbon_ATSUGlyphGetScreenMetrics(void *pointer, size_t count, const uint16_t *glyphs, size_t stride, uint8_t integers,
-                                          uint8_t antialiased, ATSGlyphScreenMetrics *metrics) {
-#if PERRY_CARBON_FREETYPE
-    (void)antialiased;
-    atsu_style *style = style_from(pointer);
-    if (!style) return kATSUInvalidStyleErr;
-    if (count && (!glyphs || !metrics)) return paramErr;
-    FT_Face face = sized_face(style);
-    if (!face) return kATSUInvalidFontErr;
-    if (stride == 0) stride = sizeof *glyphs;
-    for (size_t index = 0; index < count; index++) {
-        uint16_t glyph = *(const uint16_t *)((const uint8_t *)glyphs + index * stride);
-        ATSGlyphScreenMetrics *out = &metrics[index];
-        memset(out, 0, sizeof *out);
-        if (FT_Load_Glyph(face, glyph, FT_LOAD_DEFAULT) != 0) continue;
-        FT_Glyph_Metrics *m = &face->glyph->metrics;
-        float advance = face->glyph->advance.x / 64.0f;
-        out->deviceAdvance.x = integers ? roundf(advance) : advance;
-        out->topLeft.x = floorf(m->horiBearingX / 64.0f);
-        out->topLeft.y = ceilf(m->horiBearingY / 64.0f);
-        out->width = (uint32_t)ceil(m->width / 64.0);
-        out->height = (uint32_t)ceil(m->height / 64.0);
-        out->sideBearing.x = m->horiBearingX / 64.0f;
-        out->otherSideBearing.x = advance - (m->horiBearingX + m->width) / 64.0f;
-    }
-    return noErr;
-#else
-    (void)glyphs; (void)stride; (void)integers; (void)antialiased;
-    if (!style_from(pointer)) return kATSUInvalidStyleErr;
-    if (metrics) memset(metrics, 0, count * sizeof *metrics);
-    return noErr;
-#endif
-}
-
 #if PERRY_CARBON_FREETYPE
 static OSStatus draw_layout_in_context(atsu_layout *layout, uint32_t start, uint32_t length, int32_t x, int32_t y) {
     if (!length) return noErr;
@@ -1253,4 +1095,8 @@ OSStatus carbon_ATSUDrawText(void *pointer, uint32_t offset, uint32_t length, in
     (void)offset; (void)length; (void)x; (void)y;
     return layout_from(pointer) ? noErr : kATSUInvalidTextLayoutErr;
 #endif
+}
+
+OSStatus carbon_atsu_draw_text(void *layout, uint32_t offset, uint32_t length, int32_t x, int32_t y) {
+    return carbon_ATSUDrawText(layout, offset, length, x, y);
 }
