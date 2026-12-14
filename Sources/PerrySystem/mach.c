@@ -1201,6 +1201,16 @@ kern_return_t darwin_task_get_special_port(mach_port_t task, int which, mach_por
     return KERN_SUCCESS;
 }
 
+/// host_request_notification(host, type, port): a message on the port when
+/// the calendar changes (HOST_NOTIFY_CALENDAR_CHANGE, 0), which a clock asks
+/// for. Taken; none is sent yet.
+kern_return_t darwin_host_request_notification(mach_port_t host, int type, mach_port_t port)
+    DARWIN_SYMBOL(host_request_notification);
+kern_return_t darwin_host_request_notification(mach_port_t host, int type, mach_port_t port) {
+    (void)host; (void)port;
+    return type == 0 ? KERN_SUCCESS : KERN_INVALID_ARGUMENT;
+}
+
 /// Generated Mach message code's string copy: at most `length` bytes, the
 /// last always a terminator, and how many were copied with it.
 int darwin_mig_strncpy(char *destination, const char *source, int length) DARWIN_SYMBOL(mig_strncpy);
