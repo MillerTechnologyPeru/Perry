@@ -218,11 +218,15 @@ public func CGFontCopyTableForTag(_ font: Ref?, _ tag: UInt32) -> Ref? {
     return NSData.of(table).objCOwnedReturnValue()
 }
 
+/// Held while Cairo draws or measures glyphs: its glyph caches fail when
+/// several threads do at once, as Chromium's raster threads do.
+let glyphLock = Lock()
+
 /// The glyphs' bounding boxes, in the font's units.
 @c(_CGFontGetGlyphBBoxes)
 public func CGFontGetGlyphBBoxes(_ font: Ref?, _ glyphs: UnsafePointer<UInt16>?, _ count: Int, _ boxes: UnsafeMutablePointer<CGRect>?) -> Bool {
     guard let state = Fonts.state(font), let glyphs, let boxes, count >= 0 else { return false }
-    let found = state.scaled.boundingBoxes(for: Array(UnsafeBufferPointer(start: glyphs, count: count)))
+    let found = glyphLock.withLock { state.scaled.boundingBoxes(for: Array(UnsafeBufferPointer(start: glyphs, count: count))) }
     guard found.count == count else { return false }
     for (index, box) in found.enumerated() { boxes[index] = Fonts.rect(box.x, box.y, box.width, box.height) }
     return true
@@ -232,7 +236,7 @@ public func CGFontGetGlyphBBoxes(_ font: Ref?, _ glyphs: UnsafePointer<UInt16>?,
 @c(_CGFontGetGlyphAdvances)
 public func CGFontGetGlyphAdvances(_ font: Ref?, _ glyphs: UnsafePointer<UInt16>?, _ count: Int, _ advances: UnsafeMutablePointer<Int32>?) -> Bool {
     guard let state = Fonts.state(font), let glyphs, let advances, count >= 0 else { return false }
-    let found = state.scaled.advances(for: Array(UnsafeBufferPointer(start: glyphs, count: count)))
+    let found = glyphLock.withLock { state.scaled.advances(for: Array(UnsafeBufferPointer(start: glyphs, count: count))) }
     guard found.count == count else { return false }
     for (index, advance) in found.enumerated() { advances[index] = Int32(advance) }
     return true
@@ -244,7 +248,7 @@ public func CGFontGetGlyphAdvances(_ font: Ref?, _ glyphs: UnsafePointer<UInt16>
 @c(_perry_cgfont_glyph_for_character)
 public func perryCGFontGlyphForCharacter(_ font: Ref?, _ character: UInt32) -> UInt16 {
     guard let state = Fonts.state(font) else { return 0 }
-    return UInt16(truncatingIfNeeded: state.scaled[UInt(character)])
+    return glyphLock.withLock { UInt16(truncatingIfNeeded: state.scaled[UInt(character)]) }
 }
 
 @c(_CGFontGetGlyphsForUnichars)
