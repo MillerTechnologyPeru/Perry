@@ -106,6 +106,11 @@ PASSTHROUGH _strcspn, strcspn
 PASSTHROUGH _strpbrk, strpbrk
 PASSTHROUGH _strtok, strtok
 PASSTHROUGH _strtok_r, strtok_r
+PASSTHROUGH _strsep, strsep
+PASSTHROUGH _wctob, wctob
+PASSTHROUGH _btowc, btowc
+PASSTHROUGH _mktemp, mktemp
+PASSTHROUGH _pthread_atfork, pthread_atfork
 PASSTHROUGH _memcpy, memcpy
 PASSTHROUGH _memmove, memmove
 PASSTHROUGH _memset, memset
