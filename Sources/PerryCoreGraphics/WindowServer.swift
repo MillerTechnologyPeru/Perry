@@ -27,13 +27,33 @@ public func CGSNewConnection(_ attributes: UnsafeRawPointer?, _ connection: Unsa
     return 0
 }
 
-/// CGSGetEventPort(connection, &port): there is no window server's Mach
-/// port for events, which come through SDL; kCGErrorFailure. Mac OS X
-/// 10.5's SystemUIServer goes on without it.
+/// CGSGetEventPort(connection, &port): the Mach port the window server sends
+/// the connection's events to. Events come through SDL here, so it's a
+/// receive right of the process's own that nothing is sent to; Mac OS X
+/// 10.5's Dock serves it, and won't start without it. kCGErrorFailure when
+/// no port can be made.
 @c(_CGSGetEventPort)
 public func CGSGetEventPort(_ connection: Int32, _ port: UnsafeMutablePointer<UInt32>?) -> Int32 {
-    port?.pointee = 0
-    return 1000
+    guard let made = EventPort.port else {
+        port?.pointee = 0
+        return 1000
+    }
+    port?.pointee = made
+    return 0
+}
+
+private enum EventPort {
+    typealias Allocate = @convention(c) (UInt32, Int32, UnsafeMutablePointer<UInt32>?) -> Int32
+
+    /// One receive right, made the first time it's asked for.
+    nonisolated(unsafe) static let port: UInt32? = {
+        let libSystem = "/usr/lib/libSystem.B.dylib"
+        guard let allocate = providerSymbolLookup?(libSystem, "_mach_port_allocate").map({ unsafeBitCast($0, to: Allocate.self) }),
+              let task = providerSymbolLookup?(libSystem, "_mach_task_self_")?.load(as: UInt32.self) else { return nil }
+        var name: UInt32 = 0
+        // MACH_PORT_RIGHT_RECEIVE
+        return allocate(task, 1, &name) == 0 && name != 0 ? name : nil
+    }()
 }
 
 /// CGSRegisterConnectionNotifyProc(connection, function, type, context):
@@ -63,6 +83,26 @@ public func CoreDockRegisterDocklingUIServer(_ callback: UnsafeRawPointer?) -> I
 @c(_MSHCreateMIGServerSource)
 public func MSHCreateMIGServerSource(_ allocator: UnsafeRawPointer?, _ order: Int, _ subsystem: UnsafeRawPointer?,
                                      _ flags: UInt, _ port: UInt32, _ info: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? { nil }
+
+/// MSHCreateMachServerSource(allocator, flags, callback, context, port,
+/// info): a run loop source calling back with each message on a Mach port,
+/// as the Dock serves the window server's event port. No messages come here,
+/// so it's a source that is never signaled, which the Dock needs to start.
+@c(_MSHCreateMachServerSource)
+public func MSHCreateMachServerSource(_ allocator: UnsafeRawPointer?, _ flags: UInt, _ callback: UnsafeRawPointer?,
+                                      _ context: UnsafeRawPointer?, _ port: UInt32,
+                                      _ info: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    typealias Create = @convention(c) (UnsafeRawPointer?, Int, UnsafeRawPointer?) -> UnsafeMutableRawPointer?
+    guard let create = providerSymbolLookup?("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
+                                             "_CFRunLoopSourceCreate") else { return nil }
+    // CFRunLoopSourceContext, version 0: version, info, retain, release,
+    // copyDescription, equal, hash, schedule, cancel, perform.
+    var sourceContext = [UnsafeRawPointer?](repeating: nil, count: 10)
+    sourceContext[9] = unsafeBitCast(neverPerformed, to: UnsafeRawPointer.self)
+    return sourceContext.withUnsafeBufferPointer { unsafeBitCast(create, to: Create.self)(allocator, 0, $0.baseAddress) }
+}
+
+private let neverPerformed: @convention(c) (UnsafeMutableRawPointer?) -> Void = { _ in }
 
 // MARK: - Windows of the window server's own
 
@@ -114,6 +154,63 @@ public func CGSSetBackgroundEventMask(_ connection: Int32, _ mask: UInt32) -> In
 
 @c(_CGSSetBackgroundEventMaskAndShape)
 public func CGSSetBackgroundEventMaskAndShape(_ connection: Int32, _ mask: UInt32, _ shape: Ref?) -> Int32 { 0 }
+
+/// The connection that owns the desktop and other processes' windows, as the
+/// Dock makes itself: taken, as there are no others here to own.
+@c(_CGSSetUniversalOwner)
+public func CGSSetUniversalOwner(_ connection: Int32) -> Int32 { 0 }
+
+@c(_CGSSetOtherUniversalConnection)
+public func CGSSetOtherUniversalConnection(_ connection: Int32, _ other: Int32) -> Int32 { 0 }
+
+/// CGSSetConnectionProperty(connection, target, key, value): a property the
+/// window server keeps for a connection. Taken and not kept.
+@c(_CGSSetConnectionProperty)
+public func CGSSetConnectionProperty(_ connection: Int32, _ target: Int32, _ key: Ref?, _ value: Ref?) -> Int32 { 0 }
+
+/// CGSGetActiveDisplayList: CGGetActiveDisplayList's private form.
+@c(_CGSGetActiveDisplayList)
+public func CGSGetActiveDisplayList(_ capacity: UInt32, _ displays: UnsafeMutablePointer<UInt32>?,
+                                    _ count: UnsafeMutablePointer<UInt32>?) -> Int32 {
+    CGGetActiveDisplayList(capacity, displays, count)
+}
+
+/// CGSSetWindowType(connection, window, type): the kind of window the
+/// window server treats it as. Taken.
+@c(_CGSSetWindowType)
+public func CGSSetWindowType(_ connection: Int32, _ window: UInt32, _ type: Int32) -> Int32 { 0 }
+
+/// CGSGetSystemBackgroundWindow(connection, display, &window): the window
+/// the window server draws the desktop's color in. There is none here.
+@c(_CGSGetSystemBackgroundWindow)
+public func CGSGetSystemBackgroundWindow(_ connection: Int32, _ display: UInt32, _ window: UnsafeMutablePointer<UInt32>?) -> Int32 {
+    window?.pointee = 0
+    return 0
+}
+
+/// CGSGetDisplayBounds(display, &bounds): CGDisplayBounds's private form.
+@c(_CGSGetDisplayBounds)
+public func CGSGetDisplayBounds(_ display: UInt32, _ bounds: UnsafeMutablePointer<CGRect>?) -> Int32 {
+    bounds?.pointee = CGDisplayBounds(display)
+    return 0
+}
+
+/// CGSGetDisplayDepth(display, &depth): bits a pixel, 32 as every mode here.
+@c(_CGSGetDisplayDepth)
+public func CGSGetDisplayDepth(_ display: UInt32, _ depth: UnsafeMutablePointer<Int32>?) -> Int32 {
+    depth?.pointee = 32
+    return 0
+}
+
+/// The desktop picture's settings, which the Dock reads to draw the
+/// desktop: DesktopPictureCopyDisplay(display, …) is a display's, and
+/// DesktopPictureCopyValue(settings, key) one of them. None are kept here,
+/// so the Dock draws its default.
+@c(_DesktopPictureCopyDisplay)
+public func DesktopPictureCopyDisplay(_ display: UInt32, _ options: UnsafeRawPointer?) -> Ref? { nil }
+
+@c(_DesktopPictureCopyValue)
+public func DesktopPictureCopyValue(_ settings: Ref?, _ key: Ref?) -> Ref? { nil }
 
 /// CGSServerOperationState(operation): whether the window server is in the
 /// midst of an operation, as a switch of users. It never is here.
