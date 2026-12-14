@@ -622,6 +622,13 @@ int darwin_pthread_once(darwin_once *once, void (*routine)(void)) {
     return 0;
 }
 
+/// Whether the process has more than its main thread: always, as Perry's
+/// providers start threads of their own. Mac OS X 10.5's Foundation asks.
+int darwin_pthread_is_threaded_np(void) DARWIN_SYMBOL(pthread_is_threaded_np);
+int darwin_pthread_is_threaded_np(void) {
+    return 1;
+}
+
 // MARK: - Threads
 
 int darwin_pthread_attr_setdetachstate(pthread_attr_t *attributes, int state) DARWIN_SYMBOL(pthread_attr_setdetachstate);
