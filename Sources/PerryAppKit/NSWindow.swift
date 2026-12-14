@@ -1072,11 +1072,14 @@ open class NSWindow: NSResponder {
         if let sdlWindow {
             StatusItems.windowShowing(self)
             if bordersWhileShown { _ = SDL_SetWindowBordered(sdlWindow.unsafePointer, true) }
-            try? sdlWindow.show()
+            let shown = (try? sdlWindow.show()) != nil
             if bordersWhileShown { Self.removeBorder(sdlWindow) }
-            return
+            guard shown else { return }
+        } else {
+            makeSDLWindow(hidden: false)
+            guard sdlWindow != nil else { return }
         }
-        makeSDLWindow(hidden: false)
+        NSNotificationCenter.defaultCenter().post(name: Constants.NSWindowDidOrderOnScreenNotification, object: self)
     }
 
     /// A window without a border that X11 shows with one, which it loses
