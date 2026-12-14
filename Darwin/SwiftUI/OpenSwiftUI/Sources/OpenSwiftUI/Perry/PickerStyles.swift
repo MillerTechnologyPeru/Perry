@@ -97,6 +97,20 @@ public struct MenuPickerStyle: PickerStyle {
     public static func _makeViewList<SelectionValue>(value: _GraphValue<_PickerValue<MenuPickerStyle, SelectionValue>>, inputs: _ViewListInputs) -> _ViewListOutputs where SelectionValue: Hashable { unusedPickerMakeView() }
 }
 
+/// A picker style that presents the options as a group of radio buttons,
+/// on macOS; here, as the others do, a row that steps through them.
+@available(OpenSwiftUI_v1_0, *)
+public struct RadioGroupPickerStyle: PickerStyle {
+    public init() {}
+    public static func _makeView<SelectionValue>(value: _GraphValue<_PickerValue<RadioGroupPickerStyle, SelectionValue>>, inputs: _ViewInputs) -> _ViewOutputs where SelectionValue: Hashable { unusedPickerMakeView() }
+    public static func _makeViewList<SelectionValue>(value: _GraphValue<_PickerValue<RadioGroupPickerStyle, SelectionValue>>, inputs: _ViewListInputs) -> _ViewListOutputs where SelectionValue: Hashable { unusedPickerMakeView() }
+}
+
+@available(OpenSwiftUI_v1_0, *)
+extension PickerStyle where Self == RadioGroupPickerStyle {
+    public static var radioGroup: RadioGroupPickerStyle { RadioGroupPickerStyle() }
+}
+
 // MARK: - The segmented control
 
 /// The options side by side on a gray track, the selected one on a white

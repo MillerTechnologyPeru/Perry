@@ -351,6 +351,22 @@ open class NSWindow: NSResponder {
             Send.void(controller.objcObject, "viewDidAppear")
         }
     }
+    /// A titled, closable, miniaturizable and resizable window of the
+    /// receiving class, the size of the controller's view, with the
+    /// controller as its content view controller and its title.
+    @ObjCClassMethod("windowWithContentViewController:")
+    static func window(_ cls: ObjCClass, contentViewController controller: NSViewController?) -> NSObject? {
+        guard let allocated = Send.object(cls.pointer, "alloc") else { return nil }
+        let size = controller?.view()?.frame.size ?? .zero
+        typealias Init = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, CGRect, UInt, UInt, Bool) -> UnsafeMutableRawPointer?
+        guard let made = unsafeBitCast(ObjCRuntime.msgSend, to: Init.self)(allocated, ObjCRuntime.selector("initWithContentRect:styleMask:backing:defer:"),
+                                                                           CGRect(origin: .zero, size: size), 15, 2, false) else { return nil }
+        let window = NSObject(objcObject: made, ownership: .adopt)
+        Send.void(made, "setContentViewController:", controller?.objcObject)
+        if let title = Send.object(controller?.objcObject, "title") { Send.void(made, "setTitle:", title) }
+        return window
+    }
+
     @ObjCMethod("windowController") func windowController() -> NSObject? { windowControllerObject.map(NSObject.init) }
     @ObjCMethod("setWindowController:") func setWindowController(_ controller: NSObject?) { windowControllerObject = controller?.objcObject }
 
