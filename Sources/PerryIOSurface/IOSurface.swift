@@ -455,15 +455,24 @@ public func IOSurfaceCreateMachPort(_ surface: Ref?) -> UInt32 {
     return port
 }
 
+private func sameFile(_ first: Int32, _ second: Int32) -> Bool {
+    var a = stat(), b = stat()
+    return fstat(first, &a) == 0 && fstat(second, &b) == 0 && a.st_dev == b.st_dev && a.st_ino == b.st_ino
+}
+
 /// A new object (+1) for the surface a port names, or NULL.
 @c(_IOSurfaceLookupFromMachPort)
 public func IOSurfaceLookupFromMachPort(_ port: UInt32) -> Ref? {
     guard port != 0 else { return nil }
-    if let state = surfaces.surface(port: port) { return object(for: state) }
-    // A port another process made: its memory's file, mapped here once.
-    guard let file = MachPorts.file else { return nil }
     typealias PortFile = @convention(c) (UInt32) -> Int32
-    let descriptor = unsafeBitCast(file, to: PortFile.self)(port)
+    let descriptor = MachPorts.file.map { unsafeBitCast($0, to: PortFile.self)(port) }
+    // A name is used again once its port is gone: the surface noted for it
+    // is the port's only if the port still carries that surface's memory.
+    if let state = surfaces.surface(port: port), descriptor.map({ sameFile($0, state.fd) }) ?? true {
+        return object(for: state)
+    }
+    // A port another process made: its memory's file, mapped here once.
+    guard let descriptor else { return nil }
     guard descriptor >= 0, let state = Surface(file: descriptor) else { return nil }
     surfaces.set(port: port, state)
     return object(for: state)
