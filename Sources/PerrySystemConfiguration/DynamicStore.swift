@@ -37,6 +37,18 @@ public func SCDynamicStoreCopyComputerName(_ store: UnsafeMutableRawPointer?, _ 
     return ObjCRuntime.retain(hostName().objCArgument())
 }
 
+/// CFStringRef SCDynamicStoreCopyConsoleUser(SCDynamicStoreRef store,
+/// uid_t *uid, gid_t *gid), +1: the user at the console, who here is the
+/// one running the program.
+@c(_SCDynamicStoreCopyConsoleUser)
+public func SCDynamicStoreCopyConsoleUser(_ store: UnsafeMutableRawPointer?, _ uid: UnsafeMutablePointer<UInt32>?,
+                                          _ gid: UnsafeMutablePointer<UInt32>?) -> UnsafeMutableRawPointer? {
+    uid?.pointee = getuid()
+    gid?.pointee = getgid()
+    guard let user = getpwuid(getuid()), let name = user.pointee.pw_name else { return nil }
+    return ObjCRuntime.retain(String(cString: name).objCArgument())
+}
+
 /// CFStringRef SCDynamicStoreCopyLocalHostName(SCDynamicStoreRef store), +1:
 /// the name the machine answers to on the local network, without ".local".
 @c(_SCDynamicStoreCopyLocalHostName)
