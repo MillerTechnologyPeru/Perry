@@ -105,6 +105,7 @@ enum DynamicStoreKeys {
     static let kSCDynamicStoreDomainFile = "File:"
     static let kSCDynamicStoreDomainPlugin = "Plugin:"
     static let kSCDynamicStoreDomainPrefs = "Prefs:"
+    static let kSCDynamicStoreUseSessionKeys = "UseSessionKeys"
 
     static let kSCEntNetIPv4 = "IPv4"
     static let kSCEntNetIPv6 = "IPv6"
