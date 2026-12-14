@@ -97,6 +97,12 @@ CGLError perry_CGLFlushDrawable(id context) {
     return kCGLNoError;
 }
 
+// OpenGL.framework's glSwapAPPLE, which flushes the current context's
+// drawable as CGLFlushDrawable does; Tomorrow Corporation's games present
+// their frames with it.
+void perry_glSwapAPPLE(void) CGL_SYMBOL(glSwapAPPLE);
+void perry_glSwapAPPLE(void) { perry_CGLFlushDrawable(perry_CGLGetCurrentContext()); }
+
 CGLError perry_CGLClearDrawable(id context) CGL_SYMBOL(CGLClearDrawable);
 CGLError perry_CGLClearDrawable(id context) {
     if (!context) return kCGLBadContext;
