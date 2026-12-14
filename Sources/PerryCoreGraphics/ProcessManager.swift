@@ -55,6 +55,20 @@ public func GetCurrentProcess(_ psn: UnsafeMutableRawPointer?) -> Int16 {
     return noErr
 }
 
+/// OSStatus _RegisterApplication(CFDictionaryRef, ProcessSerialNumber *):
+/// the Process Manager's private sign-in of an app: the program is
+/// registered already, as the current process.
+@c(__RegisterApplication)
+public func _RegisterApplication(_ info: UnsafeRawPointer?, _ psn: UnsafeMutableRawPointer?) -> Int32 {
+    if psn != nil { Processes.store(psn) }
+    return 0
+}
+
+/// OSStatus ApplicationTypeSet(type): the private kind of app the program
+/// is; nothing to change here.
+@c(_ApplicationTypeSet)
+public func ApplicationTypeSet(_ type: UInt32) -> Int32 { 0 }
+
 @c(_GetFrontProcess)
 public func GetFrontProcess(_ psn: UnsafeMutableRawPointer?) -> Int16 { GetCurrentProcess(psn) }
 
