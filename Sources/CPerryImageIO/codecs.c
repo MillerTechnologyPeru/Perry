@@ -1,6 +1,7 @@
 // ImageIO's codecs. See CPerryImageIO.h.
 
 #include "CPerryImageIO.h"
+#include "Exif.h"
 
 #include <stdio.h>
 
@@ -203,6 +204,32 @@ int perry_png_encode(const uint8_t *rgba, int width, int height, int has_alpha, 
 
 // MARK: - JPEG
 
+static int copy_camera_tag(void *context, const ExifTag *tag, const uint8_t *value, size_t size) {
+    ExifValue *values = context;
+    uint8_t *copy = malloc(size);
+    if (!copy) return exif_no_memory;
+    memcpy(copy, value, size);
+    ExifValue *entry = &values[tag - exif_tags];
+    free((void *)entry->bytes);
+    *entry = (ExifValue){copy, size, tag->format == tiff_ascii && value[size - 1] != 0};
+    return exif_ok;
+}
+
+size_t perry_jpeg_copy_camera_exif(const uint8_t *data, size_t size, uint16_t orientation, uint8_t **out) {
+    ExifValue values[sizeof exif_tags / sizeof exif_tags[0]] = {0};
+    *out = NULL;
+    size_t length = 0;
+    int result = read_exif(values, copy_camera_tag, data, size);
+    if (result == exif_ok && orientation >= 1 && orientation <= 8) {
+        uint8_t value[2];
+        exif_put16(value, orientation);
+        result = copy_camera_tag(values, exif_tag(orientation_user_data), value, sizeof value);
+    }
+    if (result == exif_ok) write_exif(values, out, &length);
+    for (size_t i = 0; i < sizeof values / sizeof values[0]; ++i) free((void *)values[i].bytes);
+    return length;
+}
+
 typedef struct jpeg_failure {
     struct jpeg_error_mgr manager;
     jmp_buf jump;
@@ -272,7 +299,8 @@ int perry_jpeg_decode(const uint8_t *data, size_t size, perry_decoded *out) {
     return one_frame(out, rgba, width, height);
 }
 
-int perry_jpeg_encode(const uint8_t *rgba, int width, int height, int quality, int orientation, uint8_t **out, size_t *out_size) {
+int perry_jpeg_encode(const uint8_t *rgba, int width, int height, int quality, int orientation,
+                      const uint8_t *exif, size_t exif_size, uint8_t **out, size_t *out_size) {
     struct jpeg_compress_struct info;
     jpeg_failure failure;
     info.err = jpeg_std_error(&failure.manager);
@@ -293,11 +321,13 @@ int perry_jpeg_encode(const uint8_t *rgba, int width, int height, int quality, i
     jpeg_set_defaults(&info);
     jpeg_set_quality(&info, quality, TRUE);
     jpeg_start_compress(&info, TRUE);
-    if (orientation > 1) {
+    if (exif && exif_size > 0 && exif_size <= exif_max_payload) {
+        jpeg_write_marker(&info, JPEG_APP0 + 1, exif, (unsigned int)exif_size);
+    } else if (orientation > 1 && orientation <= 8) {
         // Exif, big-endian, IFD0 holding only the orientation.
-        const uint8_t exif[] = {'E', 'x', 'i', 'f', 0, 0, 'M', 'M', 0, 42, 0, 0, 0, 8, 0, 1,
-                                0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, (uint8_t)orientation, 0, 0, 0, 0, 0, 0};
-        jpeg_write_marker(&info, JPEG_APP0 + 1, exif, sizeof(exif));
+        const uint8_t tag[] = {'E', 'x', 'i', 'f', 0, 0, 'M', 'M', 0, 42, 0, 0, 0, 8, 0, 1,
+                               0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, (uint8_t)orientation, 0, 0, 0, 0, 0, 0};
+        jpeg_write_marker(&info, JPEG_APP0 + 1, tag, sizeof(tag));
     }
     while (info.next_scanline < info.image_height) {
         JSAMPROW row = (JSAMPROW)(rgba + (size_t)info.next_scanline * width * 4);
