@@ -967,17 +967,24 @@ int darwin_pthread_key_delete(unsigned long key) {
 // again. glibc's pthread_t is laid out otherwise, so the keys' values there
 // are copies, which pthread_setspecific keeps: a value code stores through
 // %gs itself is not one pthread_getspecific sees.
+//
+// The array is the one in the thread's Darwin pthread_t, DARWIN_TSD_OFFSET
+// into it, as on Darwin: runtimes such as Mono read a thread's values there
+// directly, at pthread_self() + offset + key * 8, another thread's too.
 enum { THREAD_SLOTS = 512 };
 
 pthread_t darwin_pthread_self(void) DARWIN_SYMBOL(pthread_self);
+static void **darwin_thread_slots(pthread_t thread);
 
 // The calling thread's slots, which it frees when it ends.
 static pthread_key_t thread_slots_key;
 static bool thread_slots_key_made;
 
+// The Darwin thread is kept for a later thread glibc gives the same
+// descriptor, so its slots are cleared.
 static void release_thread_slots(void *slots) {
     syscall(SYS_arch_prctl, ARCH_SET_GS, 0UL);
-    munmap(slots, THREAD_SLOTS * sizeof(void *));
+    memset(slots, 0, THREAD_SLOTS * sizeof(void *));
 }
 
 static void make_thread_slots_key(void) {
@@ -988,16 +995,18 @@ static void **thread_slots(void) {
     return thread_slots_key_made ? pthread_getspecific(thread_slots_key) : NULL;
 }
 
-// Gives the calling thread its slots, with its keys' values. It may be
-// in a signal handler: nothing here allocates but mmap, and the key, one of
-// glibc's first, keeps its value in the thread itself.
+// Gives the calling thread its slots, those of its Darwin pthread_t, with
+// its keys' values. It may be in a signal handler: the Darwin thread is
+// made as darwin_pthread_self makes it, and the key, one of glibc's first,
+// keeps its value in the thread itself.
 static void **give_thread_slots(void) {
     if (!thread_slots_key_made)
         return NULL;
-    void **slots = mmap(NULL, THREAD_SLOTS * sizeof(void *), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (slots == MAP_FAILED)
+    pthread_t self = darwin_pthread_self();
+    void **slots = darwin_thread_slots(self);
+    if (!slots)
         return NULL;
-    slots[0] = (void *)darwin_pthread_self();
+    slots[0] = (void *)self;
     for (int i = 0; i < RESERVED_KEYS; i++) {
         unsigned long key = key_to_darwin(reserved_keys[i]);
         if (reserved_state[i] == 2 && key < THREAD_SLOTS)
@@ -1006,10 +1015,8 @@ static void **give_thread_slots(void) {
     for (unsigned long key = FIXED_RANGE_START; key < FIXED_RANGE_END; key++)
         if (atomic_load_explicit(&fixed_keys_made[key], memory_order_acquire))
             slots[key] = pthread_getspecific(fixed_keys[key]);
-    if (syscall(SYS_arch_prctl, ARCH_SET_GS, (unsigned long)slots) != 0) {
-        munmap(slots, THREAD_SLOTS * sizeof(void *));
+    if (syscall(SYS_arch_prctl, ARCH_SET_GS, (unsigned long)slots) != 0)
         return NULL;
-    }
     pthread_setspecific(thread_slots_key, slots);
     return slots;
 }
@@ -1075,7 +1082,7 @@ int darwin_pthread_setspecific(unsigned long key, const void *value) {
         return 0;
     }
     int error = pthread_setspecific(key_to_linux_or_fixed(key), value);
-    if (!error && key && key < THREAD_SLOTS && slots)
+    if (!error && key && key < THREAD_SLOTS && (slots || (slots = give_thread_slots())))
         slots[key] = (void *)value;
     return result(error);
 #else
@@ -1250,7 +1257,20 @@ struct darwin_thread {
     void *cleanup_stack;
     pthread_t thread;
     struct darwin_thread *next;
+#if defined(__x86_64__)
+    // The thread's slots, where Darwin's pthread_t has them (%gs above).
+    char reserved[DARWIN_TSD_OFFSET - 4 * sizeof(void *)];
+    void *slots[THREAD_SLOTS];
+#endif
 };
+#if defined(__x86_64__)
+_Static_assert(__builtin_offsetof(struct darwin_thread, slots) == DARWIN_TSD_OFFSET, "Darwin's thread slots offset");
+
+static void **darwin_thread_slots(pthread_t thread) {
+    struct darwin_thread *darwin = (struct darwin_thread *)thread;
+    return darwin && darwin->sig == DARWIN_PTHREAD_SIG ? darwin->slots : NULL;
+}
+#endif
 
 static struct darwin_thread *darwin_threads;
 static pthread_mutex_t darwin_threads_lock = PTHREAD_MUTEX_INITIALIZER;
