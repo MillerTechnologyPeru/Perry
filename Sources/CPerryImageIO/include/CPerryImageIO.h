@@ -35,6 +35,9 @@ typedef struct perry_decoded {
 
 int perry_png_decode(const uint8_t *data, size_t size, perry_decoded *out);
 int perry_jpeg_decode(const uint8_t *data, size_t size, perry_decoded *out);
+/// Rebuild an Exif APP1 payload with supported camera tags. An orientation
+/// of zero keeps the source value.
+size_t perry_jpeg_copy_camera_exif(const uint8_t *data, size_t size, uint16_t orientation, uint8_t **out);
 int perry_gif_decode(const uint8_t *data, size_t size, perry_decoded *out);
 int perry_webp_decode(const uint8_t *data, size_t size, perry_decoded *out);
 int perry_heif_decode(const uint8_t *data, size_t size, perry_decoded *out);
@@ -52,7 +55,8 @@ int perry_icns_decode(const uint8_t *data, size_t size, perry_decoded *out);
 void perry_decoded_free(perry_decoded *decoded);
 
 int perry_png_encode(const uint8_t *rgba, int width, int height, int has_alpha, uint8_t **out, size_t *out_size);
-int perry_jpeg_encode(const uint8_t *rgba, int width, int height, int quality, int orientation, uint8_t **out, size_t *out_size);
+int perry_jpeg_encode(const uint8_t *rgba, int width, int height, int quality, int orientation,
+                      const uint8_t *exif, size_t exif_size, uint8_t **out, size_t *out_size);
 int perry_gif_encode(const perry_frame *frames, int count, int loop_count, uint8_t **out, size_t *out_size);
 
 #endif
