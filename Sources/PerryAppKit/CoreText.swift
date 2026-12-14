@@ -101,14 +101,17 @@ enum CoreText {
 
     /// The CGFont of each name a font draws in, made once.
     nonisolated(unsafe) private static var faces: [String: UnsafeMutableRawPointer] = [:]
+    private static let facesLock = RecursiveLock()
 
     static func face(_ font: NSFont) -> UnsafeMutableRawPointer? {
         load()
         let name = font.drawingName
-        if let face = faces[name] { return face }
-        guard let face = named(name) ?? named("sans-serif") else { return nil }
-        faces[name] = face
-        return face
+        return facesLock.withLock {
+            if let face = faces[name] { return face }
+            guard let face = named(name) ?? named("sans-serif") else { return nil }
+            faces[name] = face
+            return face
+        }
     }
 
     /// Points per font unit at the font's size.
