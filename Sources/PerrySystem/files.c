@@ -2146,3 +2146,16 @@ int darwin_utimensat(int fd, const char *path, const struct darwin_file_time tim
     }
     return utimensat(directory_to_linux(fd), path, times ? converted : NULL, at_flags_to_linux(flags));
 }
+
+int darwin_futimens(int fd, const struct darwin_file_time times[2]) DARWIN_SYMBOL(futimens);
+int darwin_futimens(int fd, const struct darwin_file_time times[2]) {
+    struct timespec converted[2];
+    if (times) {
+        for (int i = 0; i < 2; i++) {
+            converted[i].tv_sec = times[i].seconds;
+            converted[i].tv_nsec = times[i].nanoseconds == -1 ? UTIME_NOW :
+                                   times[i].nanoseconds == -2 ? UTIME_OMIT : times[i].nanoseconds;
+        }
+    }
+    return futimens(fd, times ? converted : NULL);
+}
