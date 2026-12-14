@@ -77,8 +77,14 @@ mach_port_t darwin_pthread_mach_thread_np(pthread_t thread) {
     return pthread_equal(thread, pthread_self()) ? (mach_port_t)thread_id() : (mach_port_t)created_thread_port(thread);
 }
 
+static void add_send_rights(mach_port_t name, int delta);
+
 kern_return_t darwin_mach_port_deallocate(mach_port_t task, mach_port_t port) DARWIN_SYMBOL(mach_port_deallocate);
-kern_return_t darwin_mach_port_deallocate(mach_port_t task, mach_port_t port) { (void)task; (void)port; return KERN_SUCCESS; }
+kern_return_t darwin_mach_port_deallocate(mach_port_t task, mach_port_t port) {
+    (void)task;
+    add_send_rights(port, -1);
+    return KERN_SUCCESS;
+}
 
 kern_return_t darwin_task_for_pid(mach_port_t task, int pid, mach_port_t *target) DARWIN_SYMBOL(task_for_pid);
 kern_return_t darwin_task_for_pid(mach_port_t task, int pid, mach_port_t *target) {
@@ -181,7 +187,8 @@ kern_return_t darwin_vm_remap(mach_port_t target, uintptr_t *address, size_t siz
         fclose(maps);
     }
     void *hint = (flags & 1) ? NULL : (void *)*address;
-    void *memory = mmap(hint, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | (hint ? MAP_FIXED : 0), -1, 0);
+    void *memory = hint ? mmap(hint, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0)
+                        : perry_map_pages(size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (memory == MAP_FAILED)
         return KERN_RESOURCE_SHORTAGE;
     memcpy(memory, (const void *)source_address, size);
@@ -193,6 +200,71 @@ kern_return_t darwin_vm_remap(mach_port_t target, uintptr_t *address, size_t siz
         perry_clear_cache(memory, (char *)memory + size);
     *address = (uintptr_t)memory;
     // VM_PROT_READ 1, VM_PROT_WRITE 2, VM_PROT_EXECUTE 4, as Linux's.
+    if (current)
+        *current = protection;
+    if (maximum)
+        *maximum = protection;
+    return KERN_SUCCESS;
+}
+
+// The protection of the mapping holding `address`, and whether it is shared.
+static int mapping_at(uintptr_t address, int *shared) {
+    int protection = -1;
+    FILE *maps = fopen("/proc/self/maps", "r");
+    if (!maps)
+        return protection;
+    char line[512];
+    while (fgets(line, sizeof(line), maps)) {
+        unsigned long start, end;
+        char perms[5];
+        if (sscanf(line, "%lx-%lx %4s", &start, &end, perms) == 3 && address >= start && address < end) {
+            protection = (perms[0] == 'r' ? PROT_READ : 0) | (perms[1] == 'w' ? PROT_WRITE : 0) | (perms[2] == 'x' ? PROT_EXEC : 0);
+            *shared = perms[3] == 's';
+            break;
+        }
+    }
+    fclose(maps);
+    return protection;
+}
+
+// mach_vm_remap with `copy` false makes two addresses of the same memory
+// (Chromium's PartitionAlloc does). Linux can only do that with shared
+// memory, so private memory that is written to is first made a shared file
+// (memfd) of its contents where it is. Memory nothing writes to, and a copy
+// asked for, are vm_remap's copy.
+kern_return_t darwin_mach_vm_remap(mach_port_t target, uint64_t *address, uint64_t size, uint64_t mask, int flags, mach_port_t source,
+                                   uint64_t source_address, int copy, int *current, int *maximum, unsigned inheritance)
+    DARWIN_SYMBOL(mach_vm_remap);
+kern_return_t darwin_mach_vm_remap(mach_port_t target, uint64_t *address, uint64_t size, uint64_t mask, int flags, mach_port_t source,
+                                   uint64_t source_address, int copy, int *current, int *maximum, unsigned inheritance) {
+    int shared = 0;
+    int protection = copy ? -1 : mapping_at((uintptr_t)source_address, &shared);
+    if (copy || protection < 0 || (!shared && !(protection & PROT_WRITE)))
+        return darwin_vm_remap(target, (uintptr_t *)address, size, mask, flags, source, (uintptr_t)source_address, copy,
+                               current, maximum, inheritance);
+    void *origin = (void *)(uintptr_t)source_address;
+    if (!shared) {
+        int fd = (int)syscall(SYS_memfd_create, "perry-remap", 1U /* MFD_CLOEXEC */);
+        if (fd < 0 || ftruncate(fd, (off_t)size) != 0 || pwrite(fd, origin, size, 0) != (ssize_t)size
+            || mmap(origin, size, protection, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED) {
+            if (fd >= 0)
+                close(fd);
+            return KERN_RESOURCE_SHORTAGE;
+        }
+        close(fd);
+    }
+    // An old size of 0 maps a shared mapping's pages a second time.
+    void *place = (void *)(uintptr_t)*address;
+    if (flags & 1) {
+        // A Darwin page to move to.
+        place = perry_map_pages(size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (place == MAP_FAILED)
+            return KERN_RESOURCE_SHORTAGE;
+    }
+    void *memory = mremap(origin, 0, size, MREMAP_MAYMOVE | MREMAP_FIXED, place);
+    if (memory == MAP_FAILED)
+        return KERN_RESOURCE_SHORTAGE;
+    *address = (uintptr_t)memory;
     if (current)
         *current = protection;
     if (maximum)
@@ -1735,7 +1807,7 @@ MACH_FAILS(exception_raise_state_identity, mach_port_t port, mach_port_t thread,
 // exception servers this way (PLCrashReporter's waits on a set of its
 // server port and a notify port, which stops it), and Chromium's
 // WaitableEvent signals and waits on a port. Any other name names nothing.
-#define PORTS_MAX 1024
+#define PORTS_MAX 16384
 #define PORT_QUEUE_MAX 64
 
 struct port_message { uint32_t size; uint8_t *bytes; uint32_t sender_pid; };
@@ -1758,6 +1830,8 @@ struct port {
     uint32_t serial, remote_pid, remote_serial;
     /// A fileport (fileport_makeport): the descriptor it stands for, or -1.
     int file_fd;
+    /// A fileport's send rights beyond the first: the last one given up ends it.
+    uint32_t send_refs;
     uint32_t count, head;
     /// The sequence number of the message at the head: how many were taken.
     uint32_t sequence;
@@ -1771,12 +1845,9 @@ static uint32_t ports_made;
 
 // The port a name names, under the lock; NULL for none.
 static struct port *find_port(mach_port_t name) {
-    if (name == 0)
-        return NULL;
-    for (uint32_t i = 0; i < ports_made; i++)
-        if (ports[i].live && ports[i].name == name)
-            return &ports[i];
-    return NULL;
+    // A name is its port's index, from 0x100, over a generation.
+    uint32_t index = (name >> 8) - 0x100;
+    return name && index < ports_made && ports[index].live && ports[index].name == name ? &ports[index] : NULL;
 }
 
 static bool is_port(mach_port_t name) {
@@ -1979,7 +2050,9 @@ static kern_return_t map_entry(uint64_t *address, uint64_t size, int flags, mach
     int sharing = copy ? MAP_PRIVATE : MAP_SHARED;
     void *memory;
     if (flags & 1) {
-        memory = mmap(NULL, (size_t)size, linux_protection, sharing, fd, (off_t)offset);
+        // On a Darwin page: a program rounds the address down to one to
+        // unmap it, and would take what is before it too.
+        memory = perry_map_pages((size_t)size, linux_protection, sharing, fd, (off_t)offset);
     } else {
         void *hint = (void *)(uintptr_t)*address;
         memory = mmap(hint, (size_t)size, linux_protection,
@@ -2061,6 +2134,24 @@ kern_return_t darwin_mach_port_destruct(mach_port_t task, mach_port_t name, int 
         return 15;    // KERN_INVALID_NAME
     destroy_port(name);
     return KERN_SUCCESS;
+}
+
+// Takes or gives up send rights of a fileport, which is nothing but its send
+// rights: without the last, its descriptor closes. Other ports are held by
+// their receive right, and left alone.
+static void add_send_rights(mach_port_t name, int delta) {
+    pthread_mutex_lock(&ports_lock);
+    struct port *port = find_port(name);
+    bool last = false;
+    if (port && port->file_fd >= 0) {
+        if (delta < 0 && port->send_refs < (uint32_t)-delta)
+            last = true;
+        else
+            port->send_refs += (uint32_t)delta;
+    }
+    pthread_mutex_unlock(&ports_lock);
+    if (last)
+        destroy_port(name);
 }
 
 // The port a receive takes a message from, under the lock: the port if it
@@ -2219,8 +2310,8 @@ static int ipc_send(uint32_t pid, uint32_t serial, const void *message, uint32_t
     }
     // Out-of-line memory goes after the message, in the order of its refs.
     const void *blobs[WIRE_REFS_MAX];
-    mach_port_t moved[WIRE_REFS_MAX];
-    int moved_count = 0;
+    mach_port_t moved[WIRE_REFS_MAX], given[WIRE_REFS_MAX];
+    int moved_count = 0, given_count = 0;
     if (header[0] & 0x80000000u) {
         uint32_t count = size >= 28 ? *(uint32_t *)(copy + 24) : 0, offset = 28;
         for (uint32_t i = 0; i < count && result == 0; i++) {
@@ -2244,6 +2335,9 @@ static int ipc_send(uint32_t pid, uint32_t serial, const void *message, uint32_t
                         refs[ref_count].kind = 4;
                         moved[moved_count++] = name;
                     }
+                    // MOVE_SEND (17): the send right leaves with the message.
+                    if (copy[offset + 10] == 17 && given_count < WIRE_REFS_MAX)
+                        given[given_count++] = name;
                     index = ++ref_count;
                 }
                 *(uint32_t *)(copy + offset) = index;
@@ -2318,6 +2412,8 @@ static int ipc_send(uint32_t pid, uint32_t serial, const void *message, uint32_t
         if (sendmsg(ipc_socket, &datagram, MSG_NOSIGNAL) < 0)
             result = errno == EMSGSIZE ? 0x10000008 : 0x10000003;
     }
+    for (int i = 0; i < given_count && result == 0; i++)
+        add_send_rights(given[i], -1);
     for (int i = 0; i < drained_count; i++) {
         if (result == 0)
             ipc_send(pid, drained[i].serial, drained[i].bytes, drained[i].size);
@@ -2419,7 +2515,7 @@ static void ipc_deliver(uint8_t *packet, size_t length, int *fds, int fd_count) 
             }
         } else if (refs[i].kind == 2) {
             size_t whole = ((size_t)refs[i].size + 4095) & ~(size_t)4095;
-            void *memory = mmap(NULL, whole, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+            void *memory = perry_map_pages(whole, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
             if (memory != MAP_FAILED) {
                 memcpy(memory, blob_next, (size_t)refs[i].size);
                 addresses[i] = (uint64_t)(uintptr_t)memory;
@@ -2988,6 +3084,8 @@ kern_return_t darwin_mach_port_mod_refs(mach_port_t task, mach_port_t name, int 
     // Giving up the receive right (MACH_PORT_RIGHT_RECEIVE 1) ends the port.
     if (right == 1 && delta < 0)
         destroy_port(name);
+    else if (right == 0)
+        add_send_rights(name, delta);
     return KERN_SUCCESS;
 }
 

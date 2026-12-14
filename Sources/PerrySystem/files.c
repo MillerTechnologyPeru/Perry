@@ -2146,3 +2146,33 @@ int darwin_utimensat(int fd, const char *path, const struct darwin_file_time tim
     }
     return utimensat(directory_to_linux(fd), path, times ? converted : NULL, at_flags_to_linux(flags));
 }
+
+int darwin_futimens(int fd, const struct darwin_file_time times[2]) DARWIN_SYMBOL(futimens);
+int darwin_futimens(int fd, const struct darwin_file_time times[2]) {
+    struct timespec converted[2];
+    if (times) {
+        for (int i = 0; i < 2; i++) {
+            converted[i].tv_sec = times[i].seconds;
+            converted[i].tv_nsec = times[i].nanoseconds == -1 ? UTIME_NOW :
+                                   times[i].nanoseconds == -2 ? UTIME_OMIT : times[i].nanoseconds;
+        }
+    }
+    return futimens(fd, times ? converted : NULL);
+}
+
+// change_fdguard_np guards a descriptor against being closed or passed on by
+// code that does not hold the guard. Linux has no guards, so none is set.
+int darwin_change_fdguard_np(int fd, const uint64_t *guard, unsigned flags, const uint64_t *new_guard, unsigned new_flags,
+                             int *descriptor_flags) DARWIN_SYMBOL(change_fdguard_np);
+int darwin_change_fdguard_np(int fd, const uint64_t *guard, unsigned flags, const uint64_t *new_guard, unsigned new_flags,
+                             int *descriptor_flags) {
+    (void)guard, (void)flags, (void)new_guard, (void)new_flags, (void)descriptor_flags;
+    return fcntl(fd, F_GETFD) < 0 ? -1 : 0;
+}
+
+// Closes a guarded descriptor: with no guards set, it is just closed.
+int darwin_guarded_close_np(int fd, const uint64_t *guard) DARWIN_SYMBOL(guarded_close_np);
+int darwin_guarded_close_np(int fd, const uint64_t *guard) {
+    (void)guard;
+    return close(fd);
+}

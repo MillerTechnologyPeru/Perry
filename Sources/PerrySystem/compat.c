@@ -488,24 +488,44 @@ static int resource_to_linux(int resource) {
     }
 }
 
-int darwin_getrlimit(int resource, struct rlimit *limit) DARWIN_SYMBOL(getrlimit);
-int darwin_getrlimit(int resource, struct rlimit *limit) {
-    int linux_resource = resource_to_linux(resource);
-    if (linux_resource < 0) {
-        errno = EINVAL;
-        return -1;
-    }
-    return getrlimit(linux_resource, limit);
+// Darwin's struct rlimit is two 64-bit values on every architecture, and its
+// RLIM_INFINITY the largest signed one, where Linux's is the largest
+// unsigned: Chromium stops at a limit it takes to be negative.
+struct darwin_rlimit { uint64_t cur, max; };
+#define DARWIN_RLIM_INFINITY 0x7fffffffffffffffULL
+
+static uint64_t limit_to_darwin(uint64_t value) {
+    return value > DARWIN_RLIM_INFINITY ? DARWIN_RLIM_INFINITY : value;
 }
 
-int darwin_setrlimit(int resource, const struct rlimit *limit) DARWIN_SYMBOL(setrlimit);
-int darwin_setrlimit(int resource, const struct rlimit *limit) {
+static uint64_t limit_to_linux(uint64_t value) {
+    return value >= DARWIN_RLIM_INFINITY ? RLIM64_INFINITY : value;
+}
+
+int darwin_getrlimit(int resource, struct darwin_rlimit *limit) DARWIN_SYMBOL(getrlimit);
+int darwin_getrlimit(int resource, struct darwin_rlimit *limit) {
     int linux_resource = resource_to_linux(resource);
     if (linux_resource < 0) {
         errno = EINVAL;
         return -1;
     }
-    return setrlimit(linux_resource, limit);
+    struct rlimit64 value;
+    if (getrlimit64(linux_resource, &value) != 0)
+        return -1;
+    limit->cur = limit_to_darwin(value.rlim_cur);
+    limit->max = limit_to_darwin(value.rlim_max);
+    return 0;
+}
+
+int darwin_setrlimit(int resource, const struct darwin_rlimit *limit) DARWIN_SYMBOL(setrlimit);
+int darwin_setrlimit(int resource, const struct darwin_rlimit *limit) {
+    int linux_resource = resource_to_linux(resource);
+    if (linux_resource < 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    struct rlimit64 value = { limit_to_linux(limit->cur), limit_to_linux(limit->max) };
+    return setrlimit64(linux_resource, &value);
 }
 
 // MARK: - Users

@@ -330,6 +330,7 @@ enum StoreKitConstants {
 /// announcements.
 @ObjCConstants
 enum AccessibilityConstants {
+    static let AXPrefersNonBlinkingTextInsertionIndicatorDidChangeNotification = "AXPrefersNonBlinkingTextInsertionIndicatorDidChangeNotification"
     static let UIAccessibilityVoiceOverStatusDidChangeNotification = "UIAccessibilityVoiceOverStatusDidChangeNotification"
     static let UIAccessibilityVoiceOverStatusChanged = "UIAccessibilityVoiceOverStatusDidChangeNotification"
     static let UIAccessibilityBoldTextStatusDidChangeNotification = "UIAccessibilityBoldTextStatusDidChangeNotification"

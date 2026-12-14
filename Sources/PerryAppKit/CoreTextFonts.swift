@@ -576,6 +576,13 @@ public func CTFontCopyVariationAxes(_ font: UnsafeMutableRawPointer?) -> UnsafeM
     return ObjCRuntime.retain(NSMutableArray.of(list).objcObject)
 }
 
+/// CTFontCopyVariationAxes as it is inside CoreText, which Chromium calls
+/// for the axes without their names being localized.
+@c(_CTFontCopyVariationAxesInternal)
+public func CTFontCopyVariationAxesInternal(_ font: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    CTFontCopyVariationAxes(font)
+}
+
 /// The variation the font is drawn at (+1): its optical size, the font's
 /// size within the axis's range, for a face that has that axis; NULL for
 /// one that has no axes.
@@ -742,6 +749,16 @@ public func CTFontCollectionCreateWithFontDescriptors(_ descriptors: UnsafeMutab
 public func CTFontCollectionCreateMatchingFontDescriptors(_ collection: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
     guard let collection = collection.flatMap({ NSObject(objCArgument: $0).as(CTFontCollection.self) }) else { return nil }
     return CTFonts.array(of: collection.names)
+}
+
+/// The collection's faces of one family (+1); NULL when it has none.
+@c(_CTFontCollectionCreateMatchingFontDescriptorsForFamily)
+public func CTFontCollectionCreateMatchingFontDescriptorsForFamily(_ collection: UnsafeMutableRawPointer?, _ family: UnsafeMutableRawPointer?,
+                                                                   _ options: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    guard let collection = collection.flatMap({ NSObject(objCArgument: $0).as(CTFontCollection.self) }), let family else { return nil }
+    let name = String(objCArgument: family)
+    let members = Set(CTFonts.catalog.filter { $0.family.caseInsensitiveCompare(name) == .orderedSame }.map(\.postScriptName))
+    return CTFonts.array(of: collection.names.filter(members.contains))
 }
 
 // MARK: - Font manager

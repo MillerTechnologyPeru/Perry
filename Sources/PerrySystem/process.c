@@ -571,6 +571,17 @@ int darwin_sysctlbyname(const char *name, void *old, size_t *old_length, const v
         snprintf(release, sizeof(release), "%d.%d.0", mac.darwin, mac.minor);
         return sysctl_string(old, old_length, release);
     }
+    if (strcmp(name, "kern.osproductversion") == 0) {
+        // The system's own version, which Chromium reads and takes to be
+        // there: PERRY_OS_VERSION's, else the one kern.osrelease is of.
+        const char *setting = getenv("PERRY_OS_VERSION");
+        if (setting && *setting) return sysctl_string(old, old_length, setting);
+        char version[24];
+        if (legacy) snprintf(version, sizeof(version), "%d.%d", legacy->major, legacy->minor);
+        else if (!mac.darwin) snprintf(version, sizeof(version), "15.0");
+        else snprintf(version, sizeof(version), "%d.%d", mac.darwin >= 25 ? mac.darwin + 1 : mac.darwin - 9, mac.minor);
+        return sysctl_string(old, old_length, version);
+    }
     if (strcmp(name, "kern.osversion") == 0) {
         if (legacy) return sysctl_string(old, old_length, legacy->build);
         if (!mac.darwin) return sysctl_string(old, old_length, "19A346");
@@ -673,5 +684,14 @@ int darwin_ptrace(int request, int pid, void *address, int data) {
     if (request == 31 || request == 0)
         return 0;
     errno = ENOTSUP;
+    return -1;
+}
+
+// __mac_syscall calls a MAC policy (Sandbox, AMFI), which Linux has none of:
+// no policy of that name. Chromium asks as it starts.
+int darwin_mac_syscall(const char *policy, int call, void *argument) DARWIN_SYMBOL(__mac_syscall);
+int darwin_mac_syscall(const char *policy, int call, void *argument) {
+    (void)policy, (void)call, (void)argument;
+    errno = ENOSYS;
     return -1;
 }

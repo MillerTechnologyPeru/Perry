@@ -1250,6 +1250,21 @@ int darwin_pthread_attr_set_qos_class_np(pthread_attr_t *attributes, unsigned in
     return relative_priority > 0 || relative_priority < -15 ? 22 : 0;
 }
 
+// An override of a thread's class, until it is ended: there is no class to
+// raise, so the override is only a token for the caller to give back.
+void *darwin_pthread_override_qos_class_start_np(pthread_t thread, unsigned int qos, int relative_priority)
+    DARWIN_SYMBOL(pthread_override_qos_class_start_np);
+void *darwin_pthread_override_qos_class_start_np(pthread_t thread, unsigned int qos, int relative_priority) {
+    (void)thread, (void)qos, (void)relative_priority;
+    static char override;
+    return &override;
+}
+
+int darwin_pthread_override_qos_class_end_np(void *override) DARWIN_SYMBOL(pthread_override_qos_class_end_np);
+int darwin_pthread_override_qos_class_end_np(void *override) {
+    return override ? 0 : 22;
+}
+
 /// A thread's class, as nothing sets it: QOS_CLASS_DEFAULT (0x15), the
 /// relative priority 0.
 int darwin_pthread_get_qos_class_np(pthread_t thread, unsigned int *qos, int *relative_priority)
