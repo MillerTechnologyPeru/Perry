@@ -226,6 +226,16 @@ void darwin_vsyslog(int priority, const char *fmt, darwin_va_list ap) {
     vsyslog(priority, fmt, va);
 }
 
+// The Apple System Log's, with a va_list: to stderr, as asl_log.
+int darwin_asl_vlog(void *client, void *message, int level, const char *fmt, darwin_va_list ap) DARWIN_SYMBOL(asl_vlog);
+int darwin_asl_vlog(void *client, void *message, int level, const char *fmt, darwin_va_list ap) {
+    (void)client; (void)message; (void)level;
+    DARWIN_VA_FORMAT(va, fmt, ap);
+    vfprintf(stderr, fmt, va);
+    fputc('\n', stderr);
+    return 0;
+}
+
 int darwin_vsprintf_chk(char *buf, int flag, size_t slen, const char *fmt, darwin_va_list ap) DARWIN_SYMBOL(__vsprintf_chk);
 int darwin_vsprintf_chk(char *buf, int flag, size_t slen, const char *fmt, darwin_va_list ap) {
     DARWIN_VA_FORMAT(va, fmt, ap);
