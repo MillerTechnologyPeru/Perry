@@ -1264,7 +1264,10 @@ perry_image *perry_load_executable(perry_loader *loader, const char *path) {
     if (!open_macho(path, &file))
         perry_fatal("cannot open %s: %s", path, strerror(errno));
     const mach_header_t *mh = (const mach_header_t *)file.data;
-    if (mh->filetype != MH_EXECUTE)
+    // A report may be of a library or a bundle: what it needs is listed the
+    // same way, and nothing of it runs.
+    bool reported = loader->report && (mh->filetype == MH_DYLIB || mh->filetype == MH_BUNDLE);
+    if (mh->filetype != MH_EXECUTE && !reported)
         perry_fatal("%s: not an executable (file type %u)", path, mh->filetype);
     munmap(file.map, file.map_size);
 
