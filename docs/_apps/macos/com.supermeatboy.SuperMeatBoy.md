@@ -18,9 +18,10 @@ reports:
     env:
       - "PERRY_UNIMPLEMENTED=continue"
       - "PERRY_OBJC_UNRECOGNIZED=continue"
-    level: 2
+    level: 3
+    resolution: "1024x768"
     source: body
-    notes: Launched from Steam through Perry's compatibility tool, it opens its SDL window and draws its title screen with Press Start. Its saves' glob, globfree and UpdateSystemActivity are stubs; play was not tried.
+    notes: Launched from Steam through Perry's compatibility tool, it opens its SDL window, draws its title screen and, past Press Start, the menus and Chapter 1's level map, fullscreen. Its saves' glob, globfree and UpdateSystemActivity are stubs; playing a level was not tried.
 ---
 
 Steam's macOS build (build 3241924), downloaded through the Perry (macOS)
