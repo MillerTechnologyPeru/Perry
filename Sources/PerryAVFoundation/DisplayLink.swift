@@ -46,11 +46,21 @@ final class DisplayLink: @unchecked Sendable {
         return Int64(time.tv_sec) * 1_000_000_000 + Int64(time.tv_nsec)
     }
 
+    /// Nanoseconds as mach_absolute_time counts them: nanoseconds on x86,
+    /// the 24 MHz of Apple's timers elsewhere (a timebase of 125/3).
+    static func hostTicks(_ nanoseconds: Int64) -> UInt64 {
+        #if arch(x86_64) || arch(i386)
+        return UInt64(nanoseconds)
+        #else
+        return UInt64(nanoseconds / 125 * 3 + nanoseconds % 125 * 3 / 125)
+        #endif
+    }
+
     static func stamp(at time: Int64) -> CVTimeStamp {
         var stamp = CVTimeStamp()
         stamp.videoTimeScale = timeScale
         stamp.videoTime = time
-        stamp.hostTime = UInt64(time)
+        stamp.hostTime = hostTicks(time)
         stamp.rateScalar = 1
         stamp.videoRefreshPeriod = period
         stamp.flags = 0b111                 // video time, host time and rate scalar are valid
