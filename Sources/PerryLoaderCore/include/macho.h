@@ -138,6 +138,7 @@ struct thread_command {
 #define X86_THREAD_STATE64      4
 #define X86_THREAD_STATE64_RIP  16      // of rax rbx rcx rdx rdi rsi rbp rsp r8-r15 rip, each two words
 
+#define SG_PROTECTED_VERSION_1 0x8
 #define SG_READ_ONLY 0x10
 
 struct segment_command {
