@@ -1833,6 +1833,8 @@ struct port {
     /// A fileport's send rights beyond the first: the last one given up ends it.
     uint32_t send_refs;
     uint32_t count, head;
+    bool is_timer, timer_armed;
+    uint64_t timer_deadline;
     /// The sequence number of the message at the head: how many were taken.
     uint32_t sequence;
     struct port_message queue[PORT_QUEUE_MAX];
@@ -3096,6 +3098,121 @@ kern_return_t darwin_mach_port_destroy(mach_port_t task, mach_port_t name) {
     (void)task;
     destroy_port(name);
     return KERN_SUCCESS;
+}
+
+// Mach timers send one expiry message to their receive port. A single
+// worker services the absolute deadlines for all timers in this process.
+static pthread_cond_t timer_changed;
+static pthread_once_t timer_once = PTHREAD_ONCE_INIT;
+static bool timer_ready;
+
+static void *mach_timer_worker(void *unused) {
+    (void)unused;
+    pthread_mutex_lock(&ports_lock);
+    for (;;) {
+        struct port *next = NULL;
+        for (uint32_t index = 0; index < ports_made; index++) {
+            struct port *port = &ports[index];
+            if (port->live && port->timer_armed && (!next || port->timer_deadline < next->timer_deadline))
+                next = port;
+        }
+        if (!next) {
+            pthread_cond_wait(&timer_changed, &ports_lock);
+            continue;
+        }
+
+        uint64_t now = darwin_mach_absolute_time();
+        if (next->timer_deadline > now) {
+            uint32_t timebase[2] = {1, 1};
+            darwin_mach_timebase_info(timebase);
+            double remaining = (double)(next->timer_deadline - now) * timebase[0] / timebase[1];
+            int64_t interval = remaining > 1000000000.0 ? 1000000000 : (int64_t)remaining + 1;
+            struct timespec wake;
+            clock_gettime(CLOCK_MONOTONIC, &wake);
+            wake.tv_sec += (wake.tv_nsec + interval) / 1000000000;
+            wake.tv_nsec = (wake.tv_nsec + interval) % 1000000000;
+            pthread_cond_timedwait(&timer_changed, &ports_lock, &wake);
+            continue;
+        }
+
+        next->timer_armed = false;
+        if (next->count >= next->limit) continue;
+        // A Mach message header and three reserved 64-bit words.
+        const uint32_t size = 48;
+        uint32_t *message = calloc(1, size);
+        if (!message) continue;
+        message[1] = size;
+        message[2] = next->name;
+        next->queue[(next->head + next->count) % PORT_QUEUE_MAX] =
+            (struct port_message){size, (uint8_t *)message, (uint32_t)getpid()};
+        next->count++;
+        mach_port_t name = next->name, member = next->member_of;
+        pthread_cond_broadcast(&ports_changed);
+        pthread_mutex_unlock(&ports_lock);
+        perry_kqueue_port_changed(name, member);
+        pthread_mutex_lock(&ports_lock);
+    }
+    return NULL;
+}
+
+static void start_mach_timers(void) {
+    pthread_condattr_t attributes;
+    if (pthread_condattr_init(&attributes) != 0) return;
+    int status = pthread_condattr_setclock(&attributes, CLOCK_MONOTONIC);
+    if (!status) status = pthread_cond_init(&timer_changed, &attributes);
+    pthread_condattr_destroy(&attributes);
+    if (status) return;
+    pthread_t worker;
+    timer_ready = pthread_create(&worker, NULL, mach_timer_worker, NULL) == 0;
+    if (timer_ready) pthread_detach(worker);
+    else pthread_cond_destroy(&timer_changed);
+}
+
+mach_port_t darwin_mk_timer_create(void) DARWIN_SYMBOL(mk_timer_create);
+mach_port_t darwin_mk_timer_create(void) {
+    pthread_once(&timer_once, start_mach_timers);
+    mach_port_t name = 0;
+    if (!timer_ready || make_port(1, false, &name) != KERN_SUCCESS) return 0;
+    pthread_mutex_lock(&ports_lock);
+    struct port *port = find_port(name);
+    if (port) port->is_timer = true;
+    pthread_mutex_unlock(&ports_lock);
+    return name;
+}
+
+kern_return_t darwin_mk_timer_arm(mach_port_t name, uint64_t deadline) DARWIN_SYMBOL(mk_timer_arm);
+kern_return_t darwin_mk_timer_arm(mach_port_t name, uint64_t deadline) {
+    pthread_mutex_lock(&ports_lock);
+    struct port *port = find_port(name);
+    bool valid = port && port->is_timer;
+    if (valid) {
+        port->timer_armed = true;
+        port->timer_deadline = deadline;
+        pthread_cond_signal(&timer_changed);
+    }
+    pthread_mutex_unlock(&ports_lock);
+    return valid ? KERN_SUCCESS : KERN_INVALID_ARGUMENT;
+}
+
+kern_return_t darwin_mk_timer_cancel(mach_port_t name, uint64_t *deadline) DARWIN_SYMBOL(mk_timer_cancel);
+kern_return_t darwin_mk_timer_cancel(mach_port_t name, uint64_t *deadline) {
+    pthread_mutex_lock(&ports_lock);
+    struct port *port = find_port(name);
+    bool valid = port && port->is_timer;
+    if (valid) {
+        if (deadline) *deadline = port->timer_armed ? port->timer_deadline : 0;
+        port->timer_armed = false;
+        pthread_cond_signal(&timer_changed);
+    }
+    pthread_mutex_unlock(&ports_lock);
+    return valid ? KERN_SUCCESS : KERN_INVALID_ARGUMENT;
+}
+
+kern_return_t darwin_mk_timer_destroy(mach_port_t name) DARWIN_SYMBOL(mk_timer_destroy);
+kern_return_t darwin_mk_timer_destroy(mach_port_t name) {
+    kern_return_t status = darwin_mk_timer_cancel(name, NULL);
+    if (status == KERN_SUCCESS) destroy_port(name);
+    return status;
 }
 
 // mach_msg_destroy: gives up what a message holds. Messages here carry no

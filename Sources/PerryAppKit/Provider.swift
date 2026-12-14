@@ -139,6 +139,8 @@ enum Constants {
     static let NSWindowDidMoveNotification = "NSWindowDidMoveNotification"
     static let NSWindowWillCloseNotification = "NSWindowWillCloseNotification"
     static let NSWindowDidChangeScreenNotification = "NSWindowDidChangeScreenNotification"
+    static let NSWindowDidOrderOnScreenNotification = "NSWindowDidOrderOnScreenNotification"
+    static let _NSWindowDidChangeWindowNumber = "_NSWindowDidChangeWindowNumber"
     static let NSWindowDidChangeBackingPropertiesNotification = "NSWindowDidChangeBackingPropertiesNotification"
     static let NSWindowDidEnterFullScreenNotification = "NSWindowDidEnterFullScreenNotification"
     static let NSWindowDidExitFullScreenNotification = "NSWindowDidExitFullScreenNotification"

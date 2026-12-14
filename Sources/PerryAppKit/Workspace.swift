@@ -20,7 +20,12 @@ open class NSPasteboard: NSObject {
     var changeCount = 0
     var name = "Apple CFPasteboard general"
 
+    private var declaredTypes: [String] = []
+    private var payloads: [String: NSData] = [:]
+    private var strings: [String: String] = [:]
+
     nonisolated(unsafe) static var general: NSPasteboard?
+    nonisolated(unsafe) private static var namedBoards: [String: NSPasteboard] = [:]
 
     @ObjCMethod("init")
     public required override init() { super.init() }
@@ -34,7 +39,25 @@ open class NSPasteboard: NSObject {
     }
 
     @ObjCClassMethod("pasteboardWithName:")
-    static func pasteboard(name: String?) -> NSPasteboard { generalPasteboard() }
+    static func pasteboard(name: String?) -> NSPasteboard {
+        guard let name, name != generalPasteboard().name else { return generalPasteboard() }
+        if let board = namedBoards[name] { return board }
+        let board = NSPasteboard()
+        board.name = name
+        namedBoards[name] = board
+        return board
+    }
+
+    private var isGeneral: Bool { self === Self.general }
+
+    private static func isText(_ type: String) -> Bool {
+        type == Constants.NSPasteboardTypeString || type == Constants.NSStringPboardType ||
+        type == "NeXT plain ascii pasteboard type"
+    }
+
+    private func register(_ types: [String]) {
+        for type in types where !declaredTypes.contains(type) { declaredTypes.append(type) }
+    }
 
     @ObjCMethod("name") func boardName() -> String { name }
     @ObjCMethod("changeCount") func boardChangeCount() -> Int { changeCount }
@@ -42,45 +65,104 @@ open class NSPasteboard: NSObject {
     @ObjCMethod("clearContents")
     func clearContents() -> Int {
         changeCount += 1
-        if SDLSession.start() { SDL.clipboardText = "" }
+        declaredTypes.removeAll()
+        payloads.removeAll()
+        strings.removeAll()
+        if isGeneral, SDLSession.start() { SDL.clipboardText = "" }
         return changeCount
     }
 
     @ObjCMethod("declareTypes:owner:")
-    func declareTypes(_ types: NSObject?, owner: NSObject?) -> Int { clearContents() }
-    @ObjCMethod("addTypes:owner:") func addTypes(_ types: NSObject?, owner: NSObject?) -> Int { changeCount }
+    func declareTypes(_ types: NSObject?, owner: NSObject?) -> Int {
+        _ = clearContents()
+        return addTypes(types, owner: owner)
+    }
+
+    @ObjCMethod("addTypes:owner:")
+    func addTypes(_ types: NSObject?, owner: NSObject?) -> Int {
+        register(types?.as(NSArray.self)?.elements.map(\.stringValue) ?? [])
+        return changeCount
+    }
 
     @ObjCMethod("setString:forType:")
     func setString(_ string: String?, forType type: String?) -> Bool {
-        guard SDLSession.start() else { return false }
+        guard let type, let string else { return false }
+        if isGeneral, Self.isText(type) {
+            guard SDLSession.start() else { return false }
+            SDL.clipboardText = string
+        }
+        register([type])
+        strings[type] = string
+        payloads[type] = nil
         changeCount += 1
-        SDL.clipboardText = string ?? ""
         return true
     }
 
     @ObjCMethod("stringForType:")
     func string(forType type: String?) -> String? {
-        guard SDLSession.start() else { return nil }
-        let string = SDL.clipboardText
-        return string.isEmpty ? nil : string
+        if isGeneral, type == nil || type.map(Self.isText) == true {
+            guard SDLSession.start() else { return nil }
+            let string = SDL.clipboardText
+            return string.isEmpty ? nil : string
+        }
+        return type.flatMap { strings[$0] }
+    }
+
+    private var availableTypes: [String] {
+        if isGeneral, string(forType: nil) != nil, !declaredTypes.contains(Constants.NSPasteboardTypeString) {
+            return declaredTypes + [Constants.NSPasteboardTypeString]
+        }
+        return declaredTypes
     }
 
     @ObjCMethod("types")
-    func types() -> NSObject {
-        let types = NSMutableArray.empty()
-        if string(forType: nil) != nil { types.add(NSObject(Constants.NSPasteboardTypeStringObject)) }
-        return types
-    }
+    func types() -> NSObject { NSMutableArray.of(availableTypes.compactMap { $0.objCArgument().map(NSObject.init) }) }
 
     @ObjCMethod("availableTypeFromArray:")
     func availableType(from types: NSObject?) -> String? {
-        guard string(forType: nil) != nil,
-              types?.as(NSArray.self)?.elements.contains(where: { $0.stringValue == Constants.NSPasteboardTypeString }) == true else { return nil }
-        return Constants.NSPasteboardTypeString
+        let available = availableTypes
+        return types?.as(NSArray.self)?.elements.map(\.stringValue).first {
+            available.contains($0) || (Self.isText($0) && available.contains(where: Self.isText))
+        }
     }
 
-    @ObjCMethod("dataForType:") func data(forType type: String?) -> NSObject? { nil }
-    @ObjCMethod("setData:forType:") func setData(_ data: NSObject?, forType type: String?) -> Bool { false }
+    @ObjCMethod("dataForType:")
+    func data(forType type: String?) -> NSObject? { type.flatMap { payloads[$0] } }
+
+    @ObjCMethod("setData:forType:")
+    func setData(_ data: NSObject?, forType type: String?) -> Bool {
+        guard let type, let data = data?.as(NSData.self) else { return false }
+        register([type])
+        payloads[type] = data
+        strings[type] = nil
+        changeCount += 1
+        return true
+    }
+
+    @ObjCMethod("setPropertyList:forType:")
+    func setPropertyList(_ value: NSObject?, forType type: String?) -> Bool {
+        let cf = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
+        typealias Encode = @convention(c) (
+            UnsafeMutableRawPointer?, UnsafeMutableRawPointer, UInt, UInt, UnsafeRawPointer?
+        ) -> UnsafeMutableRawPointer?
+        guard let value, let type, let symbol = Symbols.symbol(cf, "_CFPropertyListCreateData"),
+              let data = unsafeBitCast(symbol, to: Encode.self)(nil, value.objcObject, 200, 0, nil) else { return false }
+        return setData(NSObject(objCOwned: data), forType: type)
+    }
+
+    @ObjCMethod("propertyListForType:")
+    func propertyList(forType type: String?) -> NSObject? {
+        let cf = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
+        typealias Decode = @convention(c) (
+            UnsafeMutableRawPointer?, UnsafeMutableRawPointer, UInt, UnsafeRawPointer?, UnsafeRawPointer?
+        ) -> UnsafeMutableRawPointer?
+        guard let data = data(forType: type), let symbol = Symbols.symbol(cf, "_CFPropertyListCreateWithData"),
+              let value = unsafeBitCast(symbol, to: Decode.self)(nil, data.objcObject, 0, nil, nil) else {
+            return string(forType: type).flatMap { $0.objCArgument().map(NSObject.init) }
+        }
+        return NSObject(objCOwned: value)
+    }
+
     /// Strings, and pasteboard items' strings, go on the clipboard.
     @ObjCMethod("writeObjects:")
     func writeObjects(_ objects: NSObject?) -> Bool {
@@ -236,6 +318,27 @@ open class NSRunningApplication: NSObject {
 open class NSWorkspace: NSObject {
     // The deprecated Finder invalidation call has no Finder cache to update.
     @ObjCMethod("noteFileSystemChanged:") func noteFileSystemChanged(_ path: String?) {}
+
+    @ObjCMethod("performFileOperation:source:destination:files:tag:")
+    func performFileOperation(_ operation: String?, source: String?, destination: String?,
+                              files: NSObject?, tag: UnsafeMutablePointer<Int>?) -> Bool {
+        tag?.pointee = 0
+        guard operation == AppKitNames.NSWorkspaceRecycleOperation, let source,
+              let files = files?.as(NSArray.self),
+              let manager = Send.object(Classes.named("NSFileManager")?.pointer, "defaultManager") else { return false }
+        let names = files.elements.map(\.stringValue)
+        guard names.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("/") }) else { return false }
+        typealias Trash = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer?,
+                                         UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> Bool
+        let trash = unsafeBitCast(ObjCRuntime.msgSend, to: Trash.self)
+        let selector = ObjCRuntime.selector("trashItemAtURL:resultingItemURL:error:")
+        for name in names {
+            let path = source.hasSuffix("/") ? source + name : source + "/" + name
+            guard let url = NSURL.make(fileURLWithPath: path),
+                  trash(manager, selector, url.objcObject, nil, nil) else { return false }
+        }
+        return true
+    }
 
     @ObjCMethod("mountedLocalVolumePaths")
     func mountedLocalVolumePaths() -> NSObject { mountedVolumePaths(matching: "NSURLVolumeIsLocalKey") }
@@ -398,7 +501,16 @@ open class NSWorkspace: NSObject {
     @ObjCMethod("selectFile:inFileViewerRootedAtPath:")
     func selectFile(_ path: String?, inFileViewerRootedAtPath root: String?) -> Bool { cannotOpen(path ?? "a file viewer"); return false }
     @ObjCMethod("activateFileViewerSelectingURLs:") func activateFileViewer(selecting urls: NSObject?) { cannotOpen("a file viewer") }
-    @ObjCMethod("URLForApplicationWithBundleIdentifier:") func urlForApplication(withBundleIdentifier identifier: String?) -> NSObject? { nil }
+    @ObjCMethod("URLForApplicationWithBundleIdentifier:")
+    func urlForApplication(withBundleIdentifier identifier: String?) -> NSObject? {
+        let bundle = NSBundle.main()
+        guard let identifier, identifier == bundle.bundleIdentifier() else { return nil }
+        return NSURL.make(fileURLWithPath: bundle.bundlePath())
+    }
+    @ObjCMethod("absolutePathForAppBundleWithIdentifier:")
+    func absolutePathForAppBundle(withIdentifier identifier: String?) -> String? {
+        urlForApplication(withBundleIdentifier: identifier)?.as(NSURL.self)?.path()
+    }
     @ObjCMethod("URLForApplicationToOpenURL:") func urlForApplication(toOpen url: NSObject?) -> NSObject? { nil }
     @ObjCMethod("fullPathForApplication:") func fullPath(forApplication name: String?) -> String? { nil }
     @ObjCMethod("runningApplications") func runningApplications() -> NSObject { NSMutableArray.of([NSRunningApplication.currentApplication()]) }

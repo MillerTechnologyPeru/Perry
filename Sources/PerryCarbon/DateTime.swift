@@ -32,6 +32,41 @@ public func DateToSeconds(_ date: UnsafePointer<DateTimeRec>?, _ seconds: Unsafe
                                         minute: record.minute, second: record.second)).classicSeconds
 }
 
+/// Formats a calendar date using the Roman script's date forms.
+@c(_DateString)
+public func DateString(_ seconds: UInt32, _ form: Int8, _ text: UnsafeMutableRawPointer?, _ table: UnsafeRawPointer?) {
+    guard let text else { return }
+    let parts = MacDate(classicSeconds: seconds).parts
+    let months = ["January", "February", "March", "April", "May", "June",
+                  "July", "August", "September", "October", "November", "December"]
+    let weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+    let month = months[Int(parts.month) - 1]
+    let weekday = weekdays[Int(parts.dayOfWeek) - 1]
+    let date: String
+    switch form {
+    case 1:
+        date = "\(weekday), \(month) \(parts.day), \(parts.year)"
+    case 2:
+        date = "\(weekday.prefix(3)), \(month.prefix(3)) \(parts.day), \(parts.year)"
+    default:
+        let year = parts.year % 100
+        date = "\(parts.month)/\(parts.day)/\(year < 10 ? "0" : "")\(year)"
+    }
+    store(PascalString(date) ?? PascalString(), at: text)
+}
+
+/// Formats a local wall clock time as a Pascal string.
+@c(_TimeString)
+public func TimeString(_ seconds: UInt32, _ includeSeconds: Bool, _ text: UnsafeMutableRawPointer?, _ table: UnsafeRawPointer?) {
+    guard let text else { return }
+    let parts = MacDate(classicSeconds: seconds).parts
+    func twoDigits(_ value: Int16) -> String { value < 10 ? "0\(value)" : String(value) }
+    let hour = (parts.hour + 11) % 12 + 1
+    let suffix = parts.hour < 12 ? "AM" : "PM"
+    let fraction = includeSeconds ? ":" + twoDigits(parts.second) : ""
+    store(PascalString("\(hour):\(twoDigits(parts.minute))\(fraction) \(suffix)") ?? PascalString(), at: text)
+}
+
 /// void GetTime(DateTimeRec *d): now, in local time.
 @c(_GetTime)
 public func GetTime(_ date: UnsafeMutablePointer<DateTimeRec>?) {

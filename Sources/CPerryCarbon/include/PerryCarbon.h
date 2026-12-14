@@ -711,6 +711,7 @@ typedef struct carbon_port {
     PixPatHandle penPixPat, backPixPat, fillPixPat;
     void *customXFerProc;
     uint32_t customXFerFlags, customXFerRefCon;
+    id quickDrawView;  // The AppKit view owns the port.
 } carbon_port, *CGrafPtr;
 
 #define CARBON_PORT_MAGIC 0x50525450u   // 'PRTP'

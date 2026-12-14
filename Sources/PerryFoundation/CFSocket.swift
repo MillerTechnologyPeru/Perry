@@ -380,6 +380,7 @@ final class NSCFRunLoopSource: NSObject {
 
     @ObjCMethod("dealloc")
     func dealloc() {
+        customSource(objcObject)?.remove(from: nil)
         Storage.set(objcObject, nil)
         ObjC.superDealloc(objcObject, from: Sockets.sourceClass)
     }
@@ -501,12 +502,13 @@ public func CFSocketCreateRunLoopSource(_ allocator: UnsafeRawPointer?, _ socket
     return object
 }
 
-/// A source a program makes itself (a version 0 source): signalled from any
-/// thread, its perform function is called, with its info, on the run loops
-/// it is added to.
+/// A source a program makes itself. Version 0 sources are signalled by the
+/// caller. Version 1 sources deliver messages received on their Mach port.
 final class CustomSourceStorage {
     typealias Perform = @convention(c) (UnsafeMutableRawPointer?) -> Void
     typealias Release = @convention(c) (UnsafeRawPointer?) -> Void
+    typealias GetPort = @convention(c) (UnsafeMutableRawPointer?) -> UInt32
+    typealias PerformMessage = @convention(c) (UnsafeMutableRawPointer?, Int, UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
     /// Told of a run loop the source is added to or removed from, and the
     /// mode: (info, run loop, mode).
     typealias Scheduled = @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> Void
@@ -516,6 +518,8 @@ final class CustomSourceStorage {
     let release: Release?
     var schedule: Scheduled?
     var cancel: Scheduled?
+    var getPort: GetPort?
+    var performMessage: PerformMessage?
     /// The order it was made with, and the words of its context as given
     /// (CFRunLoopSourceGetContext gives them back, with the info kept).
     var order = 0
@@ -524,6 +528,7 @@ final class CustomSourceStorage {
     private var loops: [RunLoopState] = []
     private var signalled = false
     private var valid = true
+    private var receiving = false
 
     init(info: UnsafeMutableRawPointer?, perform: Perform?, release: Release?) {
         (self.info, self.perform, self.release) = (info, perform, release)
@@ -532,13 +537,69 @@ final class CustomSourceStorage {
     deinit { release?(UnsafeRawPointer(info)) }
 
     func add(to loop: RunLoopState) {
-        let pending = lock.locked { () -> Bool in
-            guard valid, !loops.contains(where: { $0 === loop }) else { return false }
+        let pending = lock.locked { () -> Bool? in
+            guard valid, !loops.contains(where: { $0 === loop }) else { return nil }
             loops.append(loop)
+            loop.addSource()
             return signalled
         }
-        loop.addSource()
+        guard let pending else { return }
         if pending { schedule(on: [loop]) }
+        startReceiving()
+    }
+
+    private func startReceiving() {
+        guard getPort != nil, MachPorts.message != nil else { return }
+        let started = lock.locked {
+            guard valid, !receiving, !loops.isEmpty else { return false }
+            receiving = true
+            return true
+        }
+        guard started else { return }
+        let owner = Unmanaged.passRetained(self).toOpaque()
+        var thread = pthread_t()
+        if pthread_create(&thread, nil, { argument in
+            guard let argument else { return nil }
+            Unmanaged<CustomSourceStorage>.fromOpaque(argument).takeRetainedValue().receiveMessages()
+            return nil
+        }, owner) == 0 {
+            pthread_detach(thread)
+        } else {
+            Unmanaged<CustomSourceStorage>.fromOpaque(owner).release()
+            lock.locked { receiving = false }
+        }
+    }
+
+    private func receiveMessages() {
+        defer {
+            lock.locked { receiving = false }
+            startReceiving()
+        }
+        guard let receive = MachPorts.message, let getPort else { return }
+        let capacity = 65536
+        let buffer = UnsafeMutableRawPointer.allocate(byteCount: capacity, alignment: 8)
+        defer { buffer.deallocate() }
+        while lock.locked({ valid && !loops.isEmpty }) {
+            let port = getPort(info)
+            if port == 0 { usleep(10_000); continue }
+            let status = receive(buffer, MachPorts.receiveWithTimeout, 0, UInt32(capacity), port, 100, 0)
+            if status == MachPorts.receiveTimedOut { continue }
+            guard status == 0 else { usleep(10_000); continue }
+            let count = Int(buffer.load(fromByteOffset: 4, as: UInt32.self))
+            guard count >= 24, count <= capacity, let loop = lock.locked({ valid ? loops.first : nil }) else { continue }
+            let bytes = Array(UnsafeRawBufferPointer(start: buffer, count: count))
+            loop.perform(work: { [self] in
+                guard isScheduled(on: loop) else { return }
+                var copy = bytes
+                copy.withUnsafeMutableBytes {
+                    if let reply = performMessage?($0.baseAddress, count, nil, info) {
+                        let size = reply.load(fromByteOffset: 4, as: UInt32.self)
+                        _ = receive(reply, 1, size, 0, 0, 0, 0)  // MACH_SEND_MSG
+                        CFAllocatorDeallocate(nil, reply)
+                    }
+                }
+            })
+        }
     }
 
     /// From one loop, or from them all and for good.
@@ -600,25 +661,32 @@ private func customSource(_ source: UnsafeMutableRawPointer?) -> CustomSourceSto
     Storage.get(source, as: CustomSourceStorage.self)
 }
 
-/// The context is { version, info, retain, release, copyDescription, equal,
-/// hash, schedule, cancel, perform }, of version 0.
+/// Both source contexts have the same retain and release prefix. The
+/// version 1 suffix is getPort and perform instead of the loop callbacks.
 @c(_CFRunLoopSourceCreate)
 public func CFRunLoopSourceCreate(_ allocator: UnsafeRawPointer?, _ order: Int,
                                   _ context: UnsafeRawPointer?) -> UnsafeMutableRawPointer? {
     typealias Retain = @convention(c) (UnsafeRawPointer?) -> UnsafeRawPointer?
-    guard let context, context.load(as: Int.self) == 0,
+    guard let context else { return nil }
+    let version = context.load(as: Int.self)
+    guard version == 0 || version == 1,
           let object = Storage.allocate(UnsafeMutableRawPointer(Sockets.sourceClass)) else { return nil }
     var info = context.load(fromByteOffset: DarwinLayout.contextInfo, as: UnsafeMutableRawPointer?.self)
     if let retain = context.load(fromByteOffset: DarwinLayout.contextRetain, as: Retain?.self) {
         info = UnsafeMutableRawPointer(mutating: retain(info))
     }
     let storage = CustomSourceStorage(
-        info: info, perform: context.load(fromByteOffset: 9 * DarwinLayout.word, as: CustomSourceStorage.Perform?.self),
+        info: info, perform: version == 0 ? context.load(fromByteOffset: 9 * DarwinLayout.word, as: CustomSourceStorage.Perform?.self) : nil,
         release: context.load(fromByteOffset: DarwinLayout.contextRelease, as: CustomSourceStorage.Release?.self))
-    storage.schedule = context.load(fromByteOffset: 7 * DarwinLayout.word, as: CustomSourceStorage.Scheduled?.self)
-    storage.cancel = context.load(fromByteOffset: 8 * DarwinLayout.word, as: CustomSourceStorage.Scheduled?.self)
+    if version == 0 {
+        storage.schedule = context.load(fromByteOffset: 7 * DarwinLayout.word, as: CustomSourceStorage.Scheduled?.self)
+        storage.cancel = context.load(fromByteOffset: 8 * DarwinLayout.word, as: CustomSourceStorage.Scheduled?.self)
+    } else {
+        storage.getPort = context.load(fromByteOffset: 7 * DarwinLayout.word, as: CustomSourceStorage.GetPort?.self)
+        storage.performMessage = context.load(fromByteOffset: 8 * DarwinLayout.word, as: CustomSourceStorage.PerformMessage?.self)
+    }
     storage.order = order
-    storage.contextWords = (0..<10).map { context.load(fromByteOffset: $0 * DarwinLayout.word, as: UInt.self) }
+    storage.contextWords = (0..<(version == 0 ? 10 : 9)).map { context.load(fromByteOffset: $0 * DarwinLayout.word, as: UInt.self) }
     Storage.set(object, storage)
     return object
 }

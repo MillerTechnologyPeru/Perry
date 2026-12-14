@@ -517,11 +517,14 @@ open class NSView: NSResponder {
     func reverseSubviewsForIB() { setSubviews(NSMutableArray.of(Array(subviews.reversed()))) }
 
     @ObjCMethod("addSubview:")
-    func addSubview(_ view: NSView) { insert(view, at: subviews.count) }
+    func addSubview(_ view: NSView?) {
+        if let view { insert(view, at: subviews.count) }
+    }
 
     /// NSWindowOrderingMode: above 1, below -1.
     @ObjCMethod("addSubview:positioned:relativeTo:")
-    func addSubview(_ view: NSView, positioned place: Int, relativeTo other: NSView?) {
+    func addSubview(_ view: NSView?, positioned place: Int, relativeTo other: NSView?) {
+        guard let view else { return }
         guard let other, let index = subviews.firstIndex(where: { $0 === other }) else {
             insert(view, at: place == -1 ? 0 : subviews.count)
             return
@@ -807,6 +810,20 @@ open class NSView: NSResponder {
     @ObjCMethod("registerForDraggedTypes:") func registerForDraggedTypes(_ types: NSObject?) { draggedTypes = types }
     @ObjCMethod("unregisterDraggedTypes") func unregisterDraggedTypes() { draggedTypes = nil }
     @ObjCMethod("registeredDraggedTypes") func registeredDraggedTypes() -> NSObject { draggedTypes ?? NSMutableArray.empty() }
+
+    @ObjCMethod("concludeDragOperation:")
+    func concludeDragOperation(_ sender: NSObject?) {}
+
+    @ObjCMethod("draggingEnded:")
+    func draggingEnded(_ sender: NSObject?) {}
+
+
+    @ObjCMethod("dragImage:at:offset:event:pasteboard:source:slideBack:")
+    func dragImage(_ image: NSImage?, at origin: CGPoint, offset: CGSize, event: NSEvent?,
+                   pasteboard: NSPasteboard?, source: NSObject?, slideBack: Bool) {
+        runLegacyDrag(image, from: origin, offset: offset, event: event, pasteboard: pasteboard, source: source)
+    }
+
 
     /// AppKit's own from before setNeedsDisplay:, which Xcode 3's views
     /// still call.

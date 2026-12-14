@@ -182,6 +182,13 @@ public func NSAllocateCollectable(_ size: Int, _ options: UInt) -> UnsafeMutable
     calloc(1, max(size, 1))
 }
 
+/// A zero-filled buffer which the caller frees, including when GC is enabled.
+@c(_NSAllocateScannedUncollectable)
+public func NSAllocateScannedUncollectable(_ size: UInt) -> UnsafeMutableRawPointer? {
+    guard let size = Int(exactly: size) else { return nil }
+    return NSZoneCalloc(nil, 1, size)
+}
+
 @c(_NSReallocateCollectable)
 public func NSReallocateCollectable(_ pointer: UnsafeMutableRawPointer?, _ size: Int, _ options: UInt) -> UnsafeMutableRawPointer? {
     realloc(pointer, max(size, 1))

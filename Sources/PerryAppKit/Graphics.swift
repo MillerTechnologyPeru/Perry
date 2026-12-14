@@ -1043,11 +1043,37 @@ open class NSImage: NSObject {
         }
     }
 
-    /// A nib's image: an NSCustomResource names it.
     @ObjCMethod("initWithCoder:")
     public required init(coder: NSObject?) {
         super.init()
-        if let coder, let name = Coder(coder: coder).string("NSResourceName") ?? Coder(coder: coder).string("NSName") { load(named: name) }
+        guard let coder else { return }
+        let decoder = Coder(coder: coder)
+        if decoder.isKeyed {
+            data = decoder.object("NSImageData")?.as(NSData.self)
+            representations = decoder.array("NSReps")
+            if data == nil, representations.isEmpty,
+               let name = decoder.string("NSResourceName") ?? decoder.string("NSName") {
+                load(named: name)
+            }
+            if decoder.has("NSSize") { size = decoder.size("NSSize") }
+        } else {
+            data = decoder.nextObject()?.as(NSData.self)
+        }
+        if size == .zero { decodeSize() }
+    }
+
+    @ObjCMethod("encodeWithCoder:")
+    func encode(with coder: NSObject?) {
+        guard let coder else { return }
+        let encoder = Encoder(coder: coder)
+        let imageData = data ?? tiffRepresentation()
+        if encoder.isKeyed {
+            encoder.size(size, "NSSize")
+            encoder.string(name, "NSName")
+            encoder.object(imageData, "NSImageData")
+        } else {
+            encoder.nextObject(imageData)
+        }
     }
 
     deinit { if let cgImage { CG.release(cgImage) } }
@@ -1688,6 +1714,10 @@ open class NSBezierPath: NSObject {
     @ObjCClassMethod("setDefaultLineWidth:") static func setDefaultLineWidth(_ width: CGFloat) { defaultLineWidth = width }
     @ObjCClassMethod("defaultLineWidth") static func classDefaultLineWidth() -> CGFloat { defaultLineWidth }
 
+    // Leopard accepts this legacy drawing hint without caching the path.
+    @ObjCMethod("setCachesBezierPath:") func setCachesBezierPath(_ flag: Bool) {}
+    @ObjCMethod("cachesBezierPath") func cachesBezierPath() -> Bool { false }
+
     @ObjCMethod("moveToPoint:") func move(to point: CGPoint) { if let path { CG.pathMoveToPoint(path, nil, point.x, point.y) } }
     @ObjCMethod("lineToPoint:") func line(to point: CGPoint) { if let path { CG.pathAddLineToPoint(path, nil, point.x, point.y) } }
     @ObjCMethod("curveToPoint:controlPoint1:controlPoint2:")
@@ -1841,6 +1871,9 @@ public func NSRectFill(_ rect: CGRect) {
 public func NSRectFillUsingOperation(_ rect: CGRect, _ operation: UInt) {
     Compositing.drawing(operation) { CG.fillRect($0, rect) }
 }
+
+@c(__NSDefaultControlTint)
+public func NSDefaultControlTint() -> UInt { NSColor.currentControlTint() }
 
 @c(_NSRectFillList)
 public func NSRectFillList(_ rects: UnsafePointer<CGRect>?, _ count: Int) {

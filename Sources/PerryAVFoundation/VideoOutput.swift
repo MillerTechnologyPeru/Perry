@@ -126,6 +126,38 @@ open class PixelBuffer: NSObject {
 
 private let cvSuccess: Int32 = 0, cvError: Int32 = -6660, cvInvalidArgument: Int32 = -6661, cvAllocationFailed: Int32 = -6662
 
+@c(_CVPixelBufferCreateResolvedAttributesDictionary)
+public func CVPixelBufferCreateResolvedAttributesDictionary(_ allocator: UnsafeRawPointer?,
+    _ dictionaries: UnsafeMutableRawPointer?, _ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
+    guard let out else { return cvInvalidArgument }
+    out.pointee = nil
+    guard let dictionaries, ObjCRuntime.isKind(dictionaries, of: NSArray.objCClass.pointer) else { return cvInvalidArgument }
+    let inputs = NSArray(dictionaries)
+    let dictionaryClass = ObjCClass(named: "NSDictionary").pointer
+    let merged = NSObject(ObjCClass(named: "NSMutableDictionary").pointer).newInstance()
+    for index in 0..<inputs.sendAttachmentCount() {
+        guard let input = inputs.sendAttachmentKey(at: index), ObjCRuntime.isKind(input, of: dictionaryClass) else {
+            return cvInvalidArgument
+        }
+        let dictionary = NSObject(input)
+        let keys = dictionary.sendAttachmentKeys()
+        for offset in 0..<keys.sendAttachmentCount() {
+            guard let key = keys.sendAttachmentKey(at: offset), let value = dictionary.sendAttachment(forKey: key) else { continue }
+            if let previous = merged.sendAttachment(forKey: key), !NSObject(previous).equalPixelBufferAttribute(value) {
+                return -6682  // kCVReturnInvalidPixelBufferAttributes
+            }
+            merged.sendSetAttachment(value, forKey: key)
+        }
+    }
+    guard let result = merged.sendCopyAttachments() else { return cvAllocationFailed }
+    out.pointee = result
+    return cvSuccess
+}
+
+extension NSObject {
+    @ObjCMethod("isEqual:") fileprivate func equalPixelBufferAttribute(_ object: UnsafeMutableRawPointer) -> Bool
+}
+
 @c(_CVPixelBufferCreate)
 public func CVPixelBufferCreate(_ allocator: UnsafeRawPointer?, _ width: Int, _ height: Int, _ format: UInt32, _ attributes: UnsafeRawPointer?,
                                 _ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {

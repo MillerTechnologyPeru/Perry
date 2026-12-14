@@ -634,44 +634,59 @@ static const void *provider_image_handle(const char *path, bool create) {
     return entry ? entry->header : NULL;
 }
 
+static const void *add_image_at_path(const char *path, bool only_if_loaded) {
+    const void *header = image_at_path(path);
+    bool provider = false;
+    if (!header) header = provider_image_handle(path, false);
+    if (!header) {
+        char *resolved = realpath(path, NULL);
+        if (resolved) header = image_at_path(resolved);
+        if (!header && !only_if_loaded && perry_system_load_library) {
+            const char *candidate = resolved ? resolved : path;
+            if (perry_system_load_library(candidate)) {
+                header = image_at_path(candidate);
+                provider = !header;
+            }
+        }
+        free(resolved);
+    }
+    // The app runs with its container in HOME. Absolute Darwin paths
+    // absent from the host can name libraries inside that container.
+    const char *root = getenv("HOME");
+    if (!header && root && *root && path[0] == '/') {
+        char candidate[PATH_MAX];
+        int length = snprintf(candidate, sizeof(candidate), "%s%s", root, path);
+        if (length > 0 && (size_t)length < sizeof(candidate)) {
+            char *resolved = realpath(candidate, NULL);
+            if (resolved) {
+                header = image_at_path(resolved);
+                if (!header && !only_if_loaded && perry_system_load_library &&
+                    perry_system_load_library(resolved))
+                    header = image_at_path(resolved);
+                free(resolved);
+            }
+        }
+    }
+    if (header) return header;
+    if (provider) return provider_image_handle(path, true);
+    return NULL;
+}
+
 const void *darwin_NSAddImage(const char *path, uint32_t options) DARWIN_SYMBOL(NSAddImage);
 const void *darwin_NSAddImage(const char *path, uint32_t options) {
-    const uint32_t return_on_error = 1, only_if_loaded = 4;
+    const uint32_t return_on_error = 1, with_searching = 2, only_if_loaded = 4;
     if (path && *path) {
-        const void *header = image_at_path(path);
-        bool provider = false;
-        if (!header) header = provider_image_handle(path, false);
-        if (!header) {
-            char *resolved = realpath(path, NULL);
-            if (resolved) header = image_at_path(resolved);
-            if (!header && !(options & only_if_loaded) && perry_system_load_library) {
-                const char *candidate = resolved ? resolved : path;
-                if (perry_system_load_library(candidate)) {
-                    header = image_at_path(candidate);
-                    provider = !header;
-                }
-            }
-            free(resolved);
-        }
-        // The app runs with its container in HOME. Absolute Darwin paths
-        // absent from the host can name libraries inside that container.
-        const char *root = getenv("HOME");
-        if (!header && root && *root && path[0] == '/') {
-            char candidate[PATH_MAX];
-            int length = snprintf(candidate, sizeof(candidate), "%s%s", root, path);
-            if (length > 0 && (size_t)length < sizeof(candidate)) {
-                char *resolved = realpath(candidate, NULL);
-                if (resolved) {
-                    header = image_at_path(resolved);
-                    if (!header && !(options & only_if_loaded) && perry_system_load_library &&
-                        perry_system_load_library(resolved))
-                        header = image_at_path(resolved);
-                    free(resolved);
-                }
-            }
-        }
+        const void *header = add_image_at_path(path, options & only_if_loaded);
         if (header) return header;
-        if (provider) return provider_image_handle(path, true);
+        // An old framework client can pass a name such as
+        // QuartzCore.framework/QuartzCore and ask dyld to search for it.
+        if ((options & with_searching) && path[0] != '/' && strstr(path, ".framework/")) {
+            char candidate[PATH_MAX];
+            int length = snprintf(candidate, sizeof(candidate), "/System/Library/Frameworks/%s", path);
+            if (length > 0 && (size_t)length < sizeof(candidate))
+                header = add_image_at_path(candidate, options & only_if_loaded);
+            if (header) return header;
+        }
     }
     if (!(options & (return_on_error | only_if_loaded))) {
         fprintf(stderr, "perry: NSAddImage: cannot load %s\n", path ? path : "(null)");

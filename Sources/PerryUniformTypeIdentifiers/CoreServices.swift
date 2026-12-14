@@ -462,15 +462,33 @@ private func quickTimeGraphicsComponent(_ instance: UnsafeMutableRawPointer?) ->
     return quickTimeFunction("perry_quicktime_graphics_component", as: F.self)?(instance)
 }
 
+// On Darwin the component UPPs are native callback pointers.
+@c(_NewComponentFunctionUPP)
+public func NewComponentFunctionUPP(_ function: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? { function }
+
+@c(_NewComponentRoutineUPP)
+public func NewComponentRoutineUPP(_ routine: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? { routine }
+
+@c(_DisposeComponentFunctionUPP)
+public func DisposeComponentFunctionUPP(_ function: UnsafeMutableRawPointer?) {}
+
+@c(_DisposeComponentRoutineUPP)
+public func DisposeComponentRoutineUPP(_ routine: UnsafeMutableRawPointer?) {}
+
 @c(_ResolveComponentAlias)
 public func ResolveComponentAlias(_ component: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
-    quickTimeGraphicsComponent(component)
+    guard let component else { return nil }
+    if RegisteredComponents.state.withLock({ $0.components[component] != nil }) { return component }
+    return quickTimeGraphicsComponent(component)
 }
 
 @c(_GetComponentInfo)
 public func GetComponentInfo(_ component: UnsafeMutableRawPointer?, _ description: UnsafeMutableRawPointer?,
                              _ name: UnsafeMutableRawPointer?, _ information: UnsafeMutableRawPointer?,
                              _ icon: UnsafeMutableRawPointer?) -> Int16 {
+    if let component, let result = RegisteredComponents.describe(component, into: description, metadata: [name, information, icon]) {
+        return result
+    }
     guard let importer = quickTimeGraphicsComponent(component) else { return -3000 }
     description?.copyMemory(from: importer, byteCount: 5 * MemoryLayout<UInt32>.size)
     return 0
@@ -478,11 +496,38 @@ public func GetComponentInfo(_ component: UnsafeMutableRawPointer?, _ descriptio
 
 @c(_FindNextComponent)
 public func FindNextComponent(_ component: UnsafeMutableRawPointer?, _ description: UnsafeRawPointer?) -> UnsafeMutableRawPointer? {
+    if let description {
+        if let local = RegisteredComponents.next(after: component, query: description) { return local }
+        if let component, RegisteredComponents.state.withLock({ $0.components[component] != nil }) {
+            return findNextBuiltInComponent(nil, description)
+        }
+    }
+    return findNextBuiltInComponent(component, description)
+}
+
+private func findNextBuiltInComponent(_ component: UnsafeMutableRawPointer?, _ description: UnsafeRawPointer?) -> UnsafeMutableRawPointer? {
     typealias F = @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?) -> UnsafeMutableRawPointer?
     if let graphics = quickTimeFunction("perry_quicktime_find_graphics_component", as: F.self)?(component, description) {
         return graphics
     }
     return audioFunction("_AudioComponentFindNext", as: F.self)?(component, description)
+}
+
+@c(_CountComponents)
+public func CountComponents(_ description: UnsafeRawPointer?) -> Int {
+    guard let description else { return 0 }
+    var matches: Set<UnsafeMutableRawPointer> = []
+    var component = FindNextComponent(nil, description)
+    while let current = component, matches.insert(current).inserted {
+        component = FindNextComponent(current, description)
+    }
+    return matches.count
+}
+
+@c(_RegisterComponentFileRef)
+public func RegisterComponentFileRef(_ reference: UnsafeRawPointer?, _ flags: Int16) -> Int16 {
+    // File-based components require loading and registering their executable.
+    reference == nil ? -50 : -4
 }
 
 @c(_OpenADefaultComponent)
@@ -500,6 +545,9 @@ public func OpenADefaultComponent(_ type: UInt32, _ subtype: UInt32,
 @c(_OpenAComponent)
 public func OpenAComponent(_ component: UnsafeMutableRawPointer?, _ instance: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
     typealias F = @convention(c) (UnsafeMutableRawPointer?, UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32
+    guard let instance else { return -50 }
+    instance.pointee = nil
+    if let component, let status = RegisteredComponents.open(component, into: instance) { return status }
     if let importer = quickTimeGraphicsComponent(component) {
         return quickTimeFunction("perry_quicktime_open_graphics_component", as: F.self)?(importer, instance) ?? -3000
     }
@@ -515,6 +563,7 @@ public func OpenComponent(_ component: UnsafeMutableRawPointer?) -> UnsafeMutabl
 @c(_CloseComponent)
 public func CloseComponent(_ instance: UnsafeMutableRawPointer?) -> Int32 {
     typealias F = @convention(c) (UnsafeMutableRawPointer?) -> Int32
+    if let instance, let status = RegisteredComponents.close(instance) { return status }
     if let result = quickTimeFunction("perry_quicktime_close_graphics_component", as: F.self)?(instance), result != -3000 {
         return result
     }

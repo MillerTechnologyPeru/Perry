@@ -19,7 +19,9 @@ _ATSFontFamilyApplyFunction
 _ATSFontFamilyFindFromName
 _ATSFontFindFromContainer
 _ATSFontFindFromName
+_ATSFontFindFromPostScriptName
 _ATSFontGetHorizontalMetrics
+_ATSFontGetPostScriptName
 _ATSFontGetTable
 _ATSFontNotificationSubscribe
 _ATSFontNotificationUnsubscribe
@@ -228,6 +230,7 @@ _DMNewAVPortListByDeviceAVID
 _DMNewAVPortListByPortType
 _DMNewDisplay
 _DMNewDisplayModeList
+_DateString
 _DateToSeconds
 _DeactivateControl
 _DeactivateTSMDocument
@@ -1295,6 +1298,7 @@ _PenSize
 _PerryCarbonFullScreenPort
 _PerryCarbonPortView
 _PerryCarbonViewPort
+_PerryQuickDrawViewPort
 _PinRect
 _PlotCIcon
 _PlotCIconHandle
@@ -1560,6 +1564,7 @@ _TextMode
 _TextSize
 _TextWidth
 _TickCount
+_TimeString
 _U32SetU
 _U64Add
 _U64And

@@ -445,6 +445,15 @@ public func ReleaseResource(_ handle: UnsafeMutableRawPointer?) {
     }, failing: ())
 }
 
+/// Releases a caller-owned picture while the resource manager keeps resource pictures.
+@c(_KillPicture)
+public func KillPicture(_ handle: UnsafeMutableRawPointer?) {
+    guard let handle else { return }
+    resourceState.withLock { state in
+        if state.given[UInt(bitPattern: handle)] == nil { Handles.dispose(handle) }
+    }
+}
+
 /// void DetachResource(Handle): the handle is the program's from now on.
 @c(_DetachResource)
 public func DetachResource(_ handle: UnsafeMutableRawPointer?) {

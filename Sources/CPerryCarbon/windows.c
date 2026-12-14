@@ -296,12 +296,29 @@ CGrafPtr carbon_PerryCarbonViewPort(id view) {
     return NULL;
 }
 
+CGrafPtr carbon_PerryQuickDrawViewPort(id view, CGrafPtr port, int width, int height)
+    CARBON_SYMBOL(PerryQuickDrawViewPort);
+CGrafPtr carbon_PerryQuickDrawViewPort(id view, CGrafPtr port, int width, int height) {
+    // A PixMap has 14 bits of row bytes. Leave room for stride alignment.
+    if (width <= 0 || width > 4092 || height <= 0 || height > INT16_MAX) return NULL;
+    if (port) carbon_port_resize(port, width, height);
+    else port = carbon_port_new(width, height, 32, NULL, 0);
+    if (port) port->quickDrawView = view;
+    return port;
+}
+
+static id port_view(CGrafPtr port) {
+    if (!port) return NULL;
+    return port->window ? port->window->view : port->quickDrawView;
+}
+
 // What QuickDraw drew into a window's port, shown in its content view: an
 // image of the port's pixels as the content view's layer's contents.
 static int updates_disabled;
 
 void carbon_port_flush(CGrafPtr port) {
-    if (!port || !port->window) return;
+    id view = port_view(port);
+    if (!view) return;
     // Between DisableScreenUpdates and EnableScreenUpdates nothing is shown:
     // every window is flushed when the last of them is undone.
     if (updates_disabled) return;
@@ -339,7 +356,6 @@ void carbon_port_flush(CGrafPtr port) {
     void *picture = image((size_t)width, (size_t)height, (size_t)bits, (size_t)pixmap->pixelSize, stride, space, info, data, NULL, false, 0);
     release_provider(data);
     if (!picture) return;
-    id view = port->window->view;
     ((void (*)(id, SEL, signed char))objc_send)(view, SELECTOR("setWantsLayer:"), 1);
     ((void (*)(id, SEL, void *))objc_send)(SEND(view, "layer"), SELECTOR("setContents:"), picture);
     release_image(picture);
@@ -353,8 +369,9 @@ void carbon_QDFlushPortBuffer(CGrafPtr port, RgnHandle region) {
     // On the screen now, not when the event loop next runs: a program
     // flushes what it drew before work that keeps it from its events (a
     // picture to look at while it loads).
-    if (port->window && port->window->view) {
-        id window = SEND(port->window->view, "window");
+    id view = port_view(port);
+    if (view) {
+        id window = SEND(view, "window");
         if (window) {
             SEND(window, "display");
             SEND(window, "displayIfNeeded");
