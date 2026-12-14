@@ -200,6 +200,65 @@ kern_return_t darwin_vm_remap(mach_port_t target, uintptr_t *address, size_t siz
     return KERN_SUCCESS;
 }
 
+// The protection of the mapping holding `address`, and whether it is shared.
+static int mapping_at(uintptr_t address, int *shared) {
+    int protection = -1;
+    FILE *maps = fopen("/proc/self/maps", "r");
+    if (!maps)
+        return protection;
+    char line[512];
+    while (fgets(line, sizeof(line), maps)) {
+        unsigned long start, end;
+        char perms[5];
+        if (sscanf(line, "%lx-%lx %4s", &start, &end, perms) == 3 && address >= start && address < end) {
+            protection = (perms[0] == 'r' ? PROT_READ : 0) | (perms[1] == 'w' ? PROT_WRITE : 0) | (perms[2] == 'x' ? PROT_EXEC : 0);
+            *shared = perms[3] == 's';
+            break;
+        }
+    }
+    fclose(maps);
+    return protection;
+}
+
+// mach_vm_remap with `copy` false makes two addresses of the same memory
+// (Chromium's PartitionAlloc does). Linux can only do that with shared
+// memory, so private memory that is written to is first made a shared file
+// (memfd) of its contents where it is. Memory nothing writes to, and a copy
+// asked for, are vm_remap's copy.
+kern_return_t darwin_mach_vm_remap(mach_port_t target, uint64_t *address, uint64_t size, uint64_t mask, int flags, mach_port_t source,
+                                   uint64_t source_address, int copy, int *current, int *maximum, unsigned inheritance)
+    DARWIN_SYMBOL(mach_vm_remap);
+kern_return_t darwin_mach_vm_remap(mach_port_t target, uint64_t *address, uint64_t size, uint64_t mask, int flags, mach_port_t source,
+                                   uint64_t source_address, int copy, int *current, int *maximum, unsigned inheritance) {
+    int shared = 0;
+    int protection = copy ? -1 : mapping_at((uintptr_t)source_address, &shared);
+    if (copy || protection < 0 || (!shared && !(protection & PROT_WRITE)))
+        return darwin_vm_remap(target, (uintptr_t *)address, size, mask, flags, source, (uintptr_t)source_address, copy,
+                               current, maximum, inheritance);
+    void *origin = (void *)(uintptr_t)source_address;
+    if (!shared) {
+        int fd = (int)syscall(SYS_memfd_create, "perry-remap", 1U /* MFD_CLOEXEC */);
+        if (fd < 0 || ftruncate(fd, (off_t)size) != 0 || pwrite(fd, origin, size, 0) != (ssize_t)size
+            || mmap(origin, size, protection, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED) {
+            if (fd >= 0)
+                close(fd);
+            return KERN_RESOURCE_SHORTAGE;
+        }
+        close(fd);
+    }
+    // An old size of 0 maps a shared mapping's pages a second time.
+    void *memory = (flags & 1) ? mremap(origin, 0, size, MREMAP_MAYMOVE)
+                               : mremap(origin, 0, size, MREMAP_MAYMOVE | MREMAP_FIXED, (void *)(uintptr_t)*address);
+    if (memory == MAP_FAILED)
+        return KERN_RESOURCE_SHORTAGE;
+    *address = (uintptr_t)memory;
+    if (current)
+        *current = protection;
+    if (maximum)
+        *maximum = protection;
+    return KERN_SUCCESS;
+}
+
 kern_return_t darwin_mach_vm_allocate(mach_port_t task, uintptr_t *address, size_t size, int flags) DARWIN_SYMBOL(mach_vm_allocate);
 kern_return_t darwin_mach_vm_allocate(mach_port_t task, uintptr_t *address, size_t size, int flags) {
     return darwin_vm_allocate(task, address, size, flags);
