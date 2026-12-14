@@ -86,6 +86,12 @@ public func carbon_family_instance_font(_ family: Int16, _ style: Int16, _ font:
     return true
 }
 
+/// ATSUI's fonts: the installed ones, in the catalog's order, each an
+/// FMFont when asked for.
+func atsuInstalledFonts() -> [(family: String, reference: () -> UInt32)] {
+    catalog.members.map { member in (member.family, { reference(member.font) }) }
+}
+
 // MARK: - Iterators
 
 private let noSuchFont = Int32(MacError.parameter.osErr)
