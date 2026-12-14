@@ -184,6 +184,8 @@ public func UIAccessibilityRequestGuidedAccessSession(_ enable: Bool, _ completi
 public func UIAccessibilityConvertFrameToScreenCoordinates(_ rect: CGRect, _ view: UnsafeMutableRawPointer?) -> CGRect { rect }
 @c(_UIAccessibilityConvertPathToScreenCoordinates)
 public func UIAccessibilityConvertPathToScreenCoordinates(_ path: UnsafeMutableRawPointer?, _ view: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? { path }
+/// Accessibility's: the text cursor blinks.
+@c(_AXPrefersNonBlinkingTextInsertionIndicator) public func AXPrefersNonBlinkingTextInsertionIndicator() -> Bool { false }
 @c(_UIAccessibilityIsBoldTextEnabled) public func UIAccessibilityIsBoldTextEnabled() -> Bool { false }
 @c(_UIAccessibilityIsGuidedAccessEnabled) public func UIAccessibilityIsGuidedAccessEnabled() -> Bool { false }
 @c(_UIAccessibilityIsVoiceOverRunning) public func UIAccessibilityIsVoiceOverRunning() -> Bool { false }
