@@ -1468,9 +1468,11 @@ void *darwin_dlopen(const char *path, int mode) {
     if (path && *path && strcmp(path, "__Internal") != 0) {
         handle->name = strdup(path);
         // A Mach-O library of the app's own that isn't loaded yet is, with
-        // what it links. Anything else is one of the system's, by name.
+        // what it links. Anything else is one of the system's, by name;
+        // /usr/local holds none of them.
+        bool system = strncmp(path, "/usr/", 5) == 0 && strncmp(path, "/usr/local/", 11) != 0;
         if (path[0] == '/' && perry_system_load_library && !perry_system_load_library(path) &&
-            strncmp(path, "/System/", 8) != 0 && strncmp(path, "/usr/", 5) != 0 &&
+            strncmp(path, "/System/", 8) != 0 && !system &&
             strncmp(path, "/Library/", 9) != 0 && access(path, F_OK) != 0) {
             // A file of the app's that isn't there fails, as Mono's probing
             // for "<assembly>.dylib" ahead-of-time code expects.
