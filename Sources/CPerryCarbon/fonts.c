@@ -85,7 +85,7 @@ static void add_to_fontconfig(const char *path, bool directory) {
 }
 
 /// The file FontConfig would draw a family in, or false.
-static bool fontconfig_file(const char *family, char *path, size_t size) {
+static bool fontconfig_file(const char *family, const char *postscript, char *path, size_t size) {
     static void *(*name_parse)(const unsigned char *);
     static int (*substitute)(void *, void *, int);
     static void (*default_substitute)(void *);
@@ -111,7 +111,10 @@ static bool fontconfig_file(const char *family, char *path, size_t size) {
     void *match = font_match(NULL, pattern, &result);
     destroy(pattern);
     unsigned char *file = NULL;
-    bool found = match && get_string(match, "file", 0, &file) == 0 && file;
+    unsigned char *matched_name = NULL;
+    bool found = match && get_string(match, "file", 0, &file) == 0 && file &&
+        (!postscript || (get_string(match, "postscriptname", 0, &matched_name) == 0 &&
+                         matched_name && !strcasecmp((const char *)matched_name, postscript)));
     if (found) snprintf(path, size, "%s", (const char *)file);
     if (match) destroy(match);
     return found;
@@ -294,7 +297,7 @@ static int font_named(const char *name) {
     if (found >= 0) return found;
     char pattern[300], path[PATH_MAX];
     fontconfig_pattern(name, pattern, sizeof pattern);
-    if (!fontconfig_file(pattern, path, sizeof path)) return -1;
+    if (!fontconfig_file(pattern, NULL, path, sizeof path)) return -1;
     pthread_mutex_lock(&fonts_lock);
     for (int index = 0; index < font_count && found < 0; index++)
         if (!strcmp(fonts[index].path, path)) found = index;
@@ -503,6 +506,44 @@ uint32_t carbon_ATSFontFindFromName(const void *name, uint32_t options) {
     int index = cf_string(name, text, sizeof text) ? font_named(text) : -1;
     CARBON_TRACE("font named %s: %s", text, index < 0 ? "none" : fonts[index].postscript);
     return index < 0 ? 0 : FONT_REF_BASE + (uint32_t)index;
+}
+
+static int font_with_postscript_name(const char *name) {
+    int found = -1;
+    pthread_mutex_lock(&fonts_lock);
+    for (int index = 0; index < font_count && found < 0; index++)
+        if (!strcasecmp(fonts[index].postscript, name)) found = index;
+    pthread_mutex_unlock(&fonts_lock);
+    return found;
+}
+
+uint32_t carbon_ATSFontFindFromPostScriptName(const void *name, uint32_t options)
+    CARBON_SYMBOL(ATSFontFindFromPostScriptName);
+uint32_t carbon_ATSFontFindFromPostScriptName(const void *name, uint32_t options) {
+    (void)options;
+    char text[256];
+    if (!cf_string(name, text, sizeof text) || !text[0]) return 0;
+    int index = font_with_postscript_name(text);
+    if (index < 0) {
+        char pattern[300], path[PATH_MAX];
+        snprintf(pattern, sizeof pattern, ":postscriptname=%s", text);
+        if (fontconfig_file(pattern, text, path, sizeof path) && font_from_file(path) >= 0)
+            index = font_with_postscript_name(text);
+    }
+    return index < 0 ? 0 : FONT_REF_BASE + (uint32_t)index;
+}
+
+OSStatus carbon_ATSFontGetPostScriptName(uint32_t reference, uint32_t options, void **name)
+    CARBON_SYMBOL(ATSFontGetPostScriptName);
+OSStatus carbon_ATSFontGetPostScriptName(uint32_t reference, uint32_t options, void **name) {
+    (void)options;
+    if (!name) return paramErr;
+    *name = NULL;
+    char text[256];
+    if (!perry_ats_font_postscript_name(reference, text, sizeof text)) return paramErr;
+    void *(*create)(void *, const char *, uint32_t) = carbon_function(COREFOUNDATION, "_CFStringCreateWithCString");
+    if (create) *name = create(NULL, text, 0x08000100 /* kCFStringEncodingUTF8 */);
+    return *name ? noErr : memFullErr;
 }
 
 uint32_t carbon_ATSFontFamilyFindFromName(const void *name, uint32_t options) CARBON_SYMBOL(ATSFontFamilyFindFromName);
