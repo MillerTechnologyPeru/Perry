@@ -684,6 +684,11 @@ static perry_image *map_image(perry_loader *loader, const char *path, const mach
         if (mmap(addr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED)
             perry_fatal("%s: cannot map segment %s: %s", path, seg->name, strerror(errno));
         memcpy(addr, file->data + seg->fileoff, seg->filesize);
+        // Mac OS X encrypts a few of its own programs' code (Finder, the
+        // Dock, SystemUIServer); Perry doesn't decrypt them. A report reads
+        // only what isn't encrypted, the symbol tables.
+        if ((seg->flags & SG_PROTECTED_VERSION_1) && !loader->report)
+            perry_fatal("%s: segment %s is encrypted by Mac OS X, and Perry doesn't run encrypted programs", path, seg->name);
         perry_trace(PERRY_TRACE_LOAD, "  %-16s %p-%p prot %c%c%c", seg->name, (void *)addr,
                     (void *)(addr + seg->vmsize), seg->initprot & 1 ? 'r' : '-',
                     seg->initprot & 2 ? 'w' : '-', seg->initprot & 4 ? 'x' : '-');
