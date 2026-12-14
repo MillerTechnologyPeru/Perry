@@ -77,8 +77,14 @@ mach_port_t darwin_pthread_mach_thread_np(pthread_t thread) {
     return pthread_equal(thread, pthread_self()) ? (mach_port_t)thread_id() : (mach_port_t)created_thread_port(thread);
 }
 
+static void add_send_rights(mach_port_t name, int delta);
+
 kern_return_t darwin_mach_port_deallocate(mach_port_t task, mach_port_t port) DARWIN_SYMBOL(mach_port_deallocate);
-kern_return_t darwin_mach_port_deallocate(mach_port_t task, mach_port_t port) { (void)task; (void)port; return KERN_SUCCESS; }
+kern_return_t darwin_mach_port_deallocate(mach_port_t task, mach_port_t port) {
+    (void)task;
+    add_send_rights(port, -1);
+    return KERN_SUCCESS;
+}
 
 kern_return_t darwin_task_for_pid(mach_port_t task, int pid, mach_port_t *target) DARWIN_SYMBOL(task_for_pid);
 kern_return_t darwin_task_for_pid(mach_port_t task, int pid, mach_port_t *target) {
@@ -1762,7 +1768,7 @@ MACH_FAILS(exception_raise_state_identity, mach_port_t port, mach_port_t thread,
 // exception servers this way (PLCrashReporter's waits on a set of its
 // server port and a notify port, which stops it), and Chromium's
 // WaitableEvent signals and waits on a port. Any other name names nothing.
-#define PORTS_MAX 1024
+#define PORTS_MAX 16384
 #define PORT_QUEUE_MAX 64
 
 struct port_message { uint32_t size; uint8_t *bytes; uint32_t sender_pid; };
@@ -1785,6 +1791,8 @@ struct port {
     uint32_t serial, remote_pid, remote_serial;
     /// A fileport (fileport_makeport): the descriptor it stands for, or -1.
     int file_fd;
+    /// A fileport's send rights beyond the first: the last one given up ends it.
+    uint32_t send_refs;
     uint32_t count, head;
     /// The sequence number of the message at the head: how many were taken.
     uint32_t sequence;
@@ -1798,12 +1806,9 @@ static uint32_t ports_made;
 
 // The port a name names, under the lock; NULL for none.
 static struct port *find_port(mach_port_t name) {
-    if (name == 0)
-        return NULL;
-    for (uint32_t i = 0; i < ports_made; i++)
-        if (ports[i].live && ports[i].name == name)
-            return &ports[i];
-    return NULL;
+    // A name is its port's index, from 0x100, over a generation.
+    uint32_t index = (name >> 8) - 0x100;
+    return name && index < ports_made && ports[index].live && ports[index].name == name ? &ports[index] : NULL;
 }
 
 static bool is_port(mach_port_t name) {
@@ -2092,6 +2097,24 @@ kern_return_t darwin_mach_port_destruct(mach_port_t task, mach_port_t name, int 
     return KERN_SUCCESS;
 }
 
+// Takes or gives up send rights of a fileport, which is nothing but its send
+// rights: without the last, its descriptor closes. Other ports are held by
+// their receive right, and left alone.
+static void add_send_rights(mach_port_t name, int delta) {
+    pthread_mutex_lock(&ports_lock);
+    struct port *port = find_port(name);
+    bool last = false;
+    if (port && port->file_fd >= 0) {
+        if (delta < 0 && port->send_refs < (uint32_t)-delta)
+            last = true;
+        else
+            port->send_refs += (uint32_t)delta;
+    }
+    pthread_mutex_unlock(&ports_lock);
+    if (last)
+        destroy_port(name);
+}
+
 // The port a receive takes a message from, under the lock: the port if it
 // has one, or for a set the first of its ports that has; NULL for none yet.
 static struct port *ready_port(struct port *port) {
@@ -2248,8 +2271,8 @@ static int ipc_send(uint32_t pid, uint32_t serial, const void *message, uint32_t
     }
     // Out-of-line memory goes after the message, in the order of its refs.
     const void *blobs[WIRE_REFS_MAX];
-    mach_port_t moved[WIRE_REFS_MAX];
-    int moved_count = 0;
+    mach_port_t moved[WIRE_REFS_MAX], given[WIRE_REFS_MAX];
+    int moved_count = 0, given_count = 0;
     if (header[0] & 0x80000000u) {
         uint32_t count = size >= 28 ? *(uint32_t *)(copy + 24) : 0, offset = 28;
         for (uint32_t i = 0; i < count && result == 0; i++) {
@@ -2273,6 +2296,9 @@ static int ipc_send(uint32_t pid, uint32_t serial, const void *message, uint32_t
                         refs[ref_count].kind = 4;
                         moved[moved_count++] = name;
                     }
+                    // MOVE_SEND (17): the send right leaves with the message.
+                    if (copy[offset + 10] == 17 && given_count < WIRE_REFS_MAX)
+                        given[given_count++] = name;
                     index = ++ref_count;
                 }
                 *(uint32_t *)(copy + offset) = index;
@@ -2347,6 +2373,8 @@ static int ipc_send(uint32_t pid, uint32_t serial, const void *message, uint32_t
         if (sendmsg(ipc_socket, &datagram, MSG_NOSIGNAL) < 0)
             result = errno == EMSGSIZE ? 0x10000008 : 0x10000003;
     }
+    for (int i = 0; i < given_count && result == 0; i++)
+        add_send_rights(given[i], -1);
     for (int i = 0; i < drained_count; i++) {
         if (result == 0)
             ipc_send(pid, drained[i].serial, drained[i].bytes, drained[i].size);
@@ -3017,6 +3045,8 @@ kern_return_t darwin_mach_port_mod_refs(mach_port_t task, mach_port_t name, int 
     // Giving up the receive right (MACH_PORT_RIGHT_RECEIVE 1) ends the port.
     if (right == 1 && delta < 0)
         destroy_port(name);
+    else if (right == 0)
+        add_send_rights(name, delta);
     return KERN_SUCCESS;
 }
 
