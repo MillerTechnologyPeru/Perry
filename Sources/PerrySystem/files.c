@@ -2159,3 +2159,13 @@ int darwin_futimens(int fd, const struct darwin_file_time times[2]) {
     }
     return futimens(fd, times ? converted : NULL);
 }
+
+// change_fdguard_np guards a descriptor against being closed or passed on by
+// code that does not hold the guard. Linux has no guards, so none is set.
+int darwin_change_fdguard_np(int fd, const uint64_t *guard, unsigned flags, const uint64_t *new_guard, unsigned new_flags,
+                             int *descriptor_flags) DARWIN_SYMBOL(change_fdguard_np);
+int darwin_change_fdguard_np(int fd, const uint64_t *guard, unsigned flags, const uint64_t *new_guard, unsigned new_flags,
+                             int *descriptor_flags) {
+    (void)guard, (void)flags, (void)new_guard, (void)new_flags, (void)descriptor_flags;
+    return fcntl(fd, F_GETFD) < 0 ? -1 : 0;
+}
