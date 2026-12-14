@@ -1,3 +1,4 @@
+import CPerryGeometry
 import PerryObjCInterop
 
 // CVPixelBufferCreateWithBytes and CVPixelBufferCreateWithPlanarBytes: a
@@ -98,4 +99,120 @@ enum ChromaLocations {
     static let kCVImageBufferChromaLocation_BottomLeft = "BottomLeft"
     static let kCVImageBufferChromaLocation_Bottom = "Bottom"
     static let kCVImageBufferChromaLocation_DV420 = "DV 4:2:0"
+}
+
+@ObjCConstants
+enum PixelFormatDescriptionKeys {
+    static let kCVPixelFormatCGImageCompatibility = "CGImageCompatibility"
+    static let kCVPixelFormatCGBitmapInfo = "CGBitmapInfo"
+    static let kCVPixelFormatBlockWidth = "BlockWidth"
+    static let kCVPixelFormatBitsPerBlock = "BitsPerBlock"
+}
+
+@c(_CVPixelFormatDescriptionCreateWithPixelFormatType)
+public func CVPixelFormatDescriptionCreateWithPixelFormatType(_ allocator: UnsafeRawPointer?, _ format: UInt32)
+    -> UnsafeMutableRawPointer? {
+    let bitmapInfo: Int
+    switch format {
+    case 32: bitmapInfo = 2 | (4 << 12) // 32ARGB, premultiplied first, 32-bit big endian
+    case PixelBuffer.bgra: bitmapInfo = 2 | (2 << 12) // 32BGRA, premultiplied first, 32-bit little endian
+    default: return nil
+    }
+    let description = FormatValues.dictionary()
+    description.sendSetFormatValue(FormatValues.boolean(true), forKey: "CGImageCompatibility")
+    description.sendSetFormatValue(FormatValues.number(bitmapInfo), forKey: "CGBitmapInfo")
+    description.sendSetFormatValue(FormatValues.number(1), forKey: "BlockWidth")
+    description.sendSetFormatValue(FormatValues.number(32), forKey: "BitsPerBlock")
+    return description.objCOwnedReturnValue()
+}
+
+@c(_CVImageBufferGetColorSpace)
+public func CVImageBufferGetColorSpace(_ buffer: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    CVBufferGetAttachment(buffer, "CGColorSpace".objCArgument(), nil)
+}
+
+// Type IDs still distinguish the legacy OpenGL object kinds when an image
+// consumer also accepts CPU pixel buffers.
+@c(_CVOpenGLTextureGetTypeID)
+public func CVOpenGLTextureGetTypeID() -> UInt { 0x4356_0002 }
+
+@c(_CVOpenGLBufferGetTypeID)
+public func CVOpenGLBufferGetTypeID() -> UInt { 0x4356_0003 }
+
+@DarwinC("_CVImageBufferGetEncodedSize")
+public func CVImageBufferGetEncodedSize(_ buffer: UnsafeMutableRawPointer?) -> CGSize {
+    guard let state = PixelBuffer.states[buffer] else { return CGSize(width: 0, height: 0) }
+    return CGSize(width: .init(state.width), height: .init(state.height))
+}
+
+@c(_CVImageBufferHasCleanRect)
+public func CVImageBufferHasCleanRect(_ buffer: UnsafeMutableRawPointer?) -> Bool {
+    CVBufferGetAttachment(buffer, "CVCleanAperture".objCArgument(), nil) != nil
+}
+
+@c(_CVImageBufferGetCleanRect)
+public func CVImageBufferGetCleanRect(_ buffer: UnsafeMutableRawPointer?) -> CGRect {
+    let size = CVImageBufferGetEncodedSize(buffer)
+    guard let aperture = CVBufferGetAttachment(buffer, "CVCleanAperture".objCArgument(), nil) else {
+        return CGRect(origin: CGPoint(x: 0, y: 0), size: size)
+    }
+    let dictionary = NSObject(aperture)
+    let width = dictionary.sendFormatValue(forKey: "Width")?.sendFormatDouble() ?? Double(size.width)
+    let height = dictionary.sendFormatValue(forKey: "Height")?.sendFormatDouble() ?? Double(size.height)
+    let horizontal = dictionary.sendFormatValue(forKey: "HorizontalOffset")?.sendFormatDouble() ?? 0
+    let vertical = dictionary.sendFormatValue(forKey: "VerticalOffset")?.sendFormatDouble() ?? 0
+    let x = (Double(size.width) - width) / 2 + horizontal
+    let y = (Double(size.height) - height) / 2 + vertical
+    return CGRect(origin: CGPoint(x: .init(x), y: .init(y)), size: CGSize(width: .init(width), height: .init(height)))
+}
+
+@c(_CVImageBufferIsFlipped)
+public func CVImageBufferIsFlipped(_ buffer: UnsafeMutableRawPointer?) -> Bool { false }
+
+extension NSObject {
+    @ObjCMethod("containsObject:") fileprivate func containsPixelBufferFormat(_ value: NSObject) -> Bool
+    @ObjCMethod("boolValue") fileprivate func pixelBufferAttributeIsSet() -> Bool
+}
+
+@c(_CVPixelBufferIsCompatibleWithAttributes)
+public func CVPixelBufferIsCompatibleWithAttributes(_ buffer: UnsafeMutableRawPointer?,
+                                                    _ attributes: UnsafeMutableRawPointer?) -> Bool {
+    guard let state = PixelBuffer.states[buffer] else { return false }
+    guard let attributes else { return true }
+    let requirements = NSObject(attributes)
+    if let width = requirements.sendPixelBufferAttribute(forKey: "Width")?.sendPixelBufferInteger(), width != state.width {
+        return false
+    }
+    if let height = requirements.sendPixelBufferAttribute(forKey: "Height")?.sendPixelBufferInteger(), height != state.height {
+        return false
+    }
+    if let alignment = requirements.sendPixelBufferAttribute(forKey: "BytesPerRowAlignment")?.sendPixelBufferInteger(),
+       alignment > 0, state.rowBytes % alignment != 0 { return false }
+    if requirements.sendPixelBufferAttribute(forKey: "IOSurfaceProperties") != nil && state.surface == nil { return false }
+    if let formats = requirements.sendPixelBufferAttribute(forKey: "PixelFormatType") {
+        if formats.responds(to: "containsObject:") {
+            if !formats.containsPixelBufferFormat(FormatValues.number(Int(Int32(bitPattern: state.format)))) { return false }
+        } else if !formats.responds(to: "integerValue") ||
+                    UInt32(truncatingIfNeeded: formats.sendPixelBufferInteger()) != state.format {
+            return false
+        }
+    }
+    let rgb = state.format == 32 || state.format == PixelBuffer.bgra
+    return rgb || (requirements.sendPixelBufferAttribute(forKey: "CGImageCompatibility")?.pixelBufferAttributeIsSet() != true &&
+                   requirements.sendPixelBufferAttribute(forKey: "CGBitmapContextCompatibility")?.pixelBufferAttributeIsSet() != true)
+}
+
+@c(_CVOpenGLBufferRelease)
+public func CVOpenGLBufferRelease(_ buffer: UnsafeMutableRawPointer?) {
+    CVBufferRelease(buffer)
+}
+
+@c(_CVPixelBufferCreateFromCVImageBufferRef)
+public func CVPixelBufferCreateFromCVImageBufferRef(_ allocator: UnsafeRawPointer?, _ image: UnsafeMutableRawPointer?,
+                                                    _ result: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
+    guard let result else { return cvInvalidArgument }
+    result.pointee = nil
+    guard let image, PixelBuffer.states[image] != nil else { return cvInvalidArgument }
+    result.pointee = CVPixelBufferRetain(image)
+    return cvSuccess
 }
