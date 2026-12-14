@@ -558,6 +558,11 @@ int perry_vfcntl(int fd, int command, va_list arguments) {
     long argument = va_arg(arguments, long);
     switch (command) {
     case F_DUPFD:
+    case DARWIN_F_DUPFD_CLOEXEC: {
+        int copy = fcntl(fd, command == F_DUPFD ? F_DUPFD : F_DUPFD_CLOEXEC, (int)argument);
+        if (copy >= 0) perry_kqueue_duplicated(fd, copy);
+        return copy;
+    }
     case F_GETFD:
     case F_SETFD:
         return fcntl(fd, command, (int)argument);
@@ -573,8 +578,6 @@ int perry_vfcntl(int fd, int command, va_list arguments) {
         return lock_command(fd, F_SETLK, (struct darwin_flock *)argument);
     case DARWIN_F_SETLKW:
         return lock_command(fd, F_SETLKW, (struct darwin_flock *)argument);
-    case DARWIN_F_DUPFD_CLOEXEC:
-        return fcntl(fd, F_DUPFD_CLOEXEC, (int)argument);
     case DARWIN_F_GETPATH: {
         // The path into a MAXPATHLEN (1024) buffer.
         char link[64], target[PATH_MAX];
