@@ -7,7 +7,11 @@ import PerryObjCInterop
 
 extension UnsignedWide {
     init(_ value: Int64) {
-        self.init(lo: Int32(truncatingIfNeeded: value), hi: Int32(truncatingIfNeeded: value >> 32))
+        // By name: the memberwise initializer takes the words in the
+        // record's order, low first on i386 and high first on ppc.
+        self.init()
+        hi = Int32(truncatingIfNeeded: value >> 32)
+        lo = Int32(truncatingIfNeeded: value)
     }
 
     var signed: Int64 { Int64(hi) << 32 | Int64(UInt32(bitPattern: lo)) }
