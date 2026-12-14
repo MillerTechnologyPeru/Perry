@@ -59,10 +59,11 @@ open class SCDynamicStore: NSObject {
 /// CoreFoundation's functions this calls, looked up when first needed.
 enum DynamicStoreSources {
     typealias Create = @convention(c) (UnsafeRawPointer?, Int, UnsafeRawPointer?) -> UnsafeMutableRawPointer?
+    static let coreFoundation = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
     nonisolated(unsafe) static var lookup: (@convention(c) (UnsafePointer<CChar>?, UnsafePointer<CChar>?) -> UnsafeMutableRawPointer?)?
 
     static var create: Create? {
-        lookup?("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", "_CFRunLoopSourceCreate").map { unsafeBitCast($0, to: Create.self) }
+        lookup?(coreFoundation, "_CFRunLoopSourceCreate").map { unsafeBitCast($0, to: Create.self) }
     }
 }
 
@@ -140,6 +141,16 @@ public func SCDynamicStoreCreateRunLoopSource(_ allocator: UnsafeRawPointer?, _ 
 public func SCDynamicStoreCopyValue(_ store: UnsafeMutableRawPointer?, _ key: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
     LastStatus.value = LastStatus.noKey
     return nil
+}
+
+/// CFArrayRef SCDynamicStoreCopyKeyList(SCDynamicStoreRef, CFStringRef
+/// pattern): the store has nothing in it, so no keys match (+1).
+@c(_SCDynamicStoreCopyKeyList)
+public func SCDynamicStoreCopyKeyList(_ store: UnsafeMutableRawPointer?, _ pattern: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    typealias Create = @convention(c) (UnsafeRawPointer?, UnsafeRawPointer?, Int, UnsafeRawPointer?) -> UnsafeMutableRawPointer?
+    LastStatus.value = 0
+    guard let create = DynamicStoreSources.lookup?(DynamicStoreSources.coreFoundation, "_CFArrayCreate") else { return nil }
+    return unsafeBitCast(create, to: Create.self)(nil, nil, 0, nil)
 }
 
 extension NSObject {
