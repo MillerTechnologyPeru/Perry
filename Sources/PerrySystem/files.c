@@ -2169,3 +2169,10 @@ int darwin_change_fdguard_np(int fd, const uint64_t *guard, unsigned flags, cons
     (void)guard, (void)flags, (void)new_guard, (void)new_flags, (void)descriptor_flags;
     return fcntl(fd, F_GETFD) < 0 ? -1 : 0;
 }
+
+// Closes a guarded descriptor: with no guards set, it is just closed.
+int darwin_guarded_close_np(int fd, const uint64_t *guard) DARWIN_SYMBOL(guarded_close_np);
+int darwin_guarded_close_np(int fd, const uint64_t *guard) {
+    (void)guard;
+    return close(fd);
+}
