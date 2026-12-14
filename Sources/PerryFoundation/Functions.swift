@@ -103,15 +103,48 @@ public func NSProtocolFromString(_ string: UnsafeMutableRawPointer?) -> UnsafeMu
 }
 
 /// CFRetain and CFRelease: every CoreFoundation object here is an
-/// Objective-C object.
+/// Objective-C object, but for Carbon's windows.
 @c(_CFRetain)
 public func CFRetain(_ object: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
-    ObjC.retain(object)
+    if let object, CarbonWindows.isWindow(object) {
+        _ = CarbonWindows.retain?(object)
+        return object
+    }
+    return ObjC.retain(object)
 }
 
 @c(_CFRelease)
 public func CFRelease(_ object: UnsafeMutableRawPointer?) {
+    if let object, CarbonWindows.isWindow(object) {
+        _ = CarbonWindows.release?(object)
+        return
+    }
     ObjC.release(object)
+}
+
+/// Carbon's windows, which are CoreFoundation objects on Mac OS X 10.5, so
+/// a program may CFRelease one. Here they're Carbon's C
+/// structures, which begin 'WIND' where an object begins with its class:
+/// CFRetain and CFRelease hand them to Carbon, looked up when it's loaded.
+enum CarbonWindows {
+    typealias Lookup = @convention(c) (UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
+    typealias Status = @convention(c) (UnsafeMutableRawPointer?) -> Int32
+
+    nonisolated(unsafe) private static var carbon: UnsafeMutableRawPointer?
+
+    private static func function<T>(_ name: String, as type: T.Type) -> T? {
+        if carbon == nil { carbon = dlopen("libPerryCarbon.so", RTLD_NOW | RTLD_NOLOAD) }
+        return carbon.flatMap { dlsym($0, name) }.map { unsafeBitCast($0, to: type) }
+    }
+
+    /// Whether the object is one of Carbon's windows: it begins 'WIND',
+    /// and Carbon has the window.
+    static func isWindow(_ object: UnsafeMutableRawPointer) -> Bool {
+        object.load(as: UInt32.self) == 0x5749_4E44 && function("carbon_window_from", as: Lookup.self)?(object) != nil
+    }
+
+    static var retain: Status? { function("_RetainWindow", as: Status.self) }
+    static var release: Status? { function("_ReleaseWindow", as: Status.self) }
 }
 
 @c(_CFEqual)
