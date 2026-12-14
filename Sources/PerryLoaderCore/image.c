@@ -58,6 +58,18 @@ void perry_loader_init(perry_loader *loader) {
     if (swift && *swift)
         loader->swift_runtime_dir = strdup(swift);
 
+    // Native mode: Apple's own libraries from a Mac OS X install, above
+    // the kernel boundary that stays Perry's (native_boundary).
+    const char *darwin_root = getenv("PERRY_DARWIN_ROOT");
+    if (darwin_root && *darwin_root) {
+        char resolved[PATH_MAX];
+        loader->darwin_root = strdup(realpath(darwin_root, resolved) ? resolved : darwin_root);
+        const char *native = getenv("PERRY_NATIVE");
+        loader->native = native && *native && strcmp(native, "0") != 0;
+    } else if (getenv("PERRY_NATIVE") && strcmp(getenv("PERRY_NATIVE"), "0") != 0) {
+        perry_fatal("PERRY_NATIVE needs PERRY_DARWIN_ROOT, a Mac OS X install (Scripts/extract-darwin-root)");
+    }
+
     char exe[PATH_MAX];
     ssize_t len = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
     if (len > 0) {
@@ -442,6 +454,15 @@ static void parse_load_commands(perry_image *image) {
             image->install_name = (const char *)dc + dc->name_offset;
             break;
         }
+        // A library's initialization routine from before __mod_init_func:
+        // Mac OS X 10.5's CoreFoundation has its __CFInitialize here. It is
+        // { cmd, cmdsize, init_address, init_module, … }, words of the
+        // image's size.
+        case LC_ROUTINES:
+        case LC_ROUTINES_64:
+            if (lc->cmd == (sizeof(void *) == 8 ? LC_ROUTINES_64 : LC_ROUTINES))
+                image->routines_init = sizeof(void *) == 8 ? ((const uint64_t *)lc)[1] : ((const uint32_t *)lc)[2];
+            break;
         case LC_RPATH: {
             const struct rpath_command *rc = (const void *)lc;
             if (image->rpath_count == rpath_cap) {
@@ -1053,10 +1074,43 @@ static bool catalyst_install_name(const char *name, char *out, size_t out_size) 
     return true;
 }
 
+// The kernel boundary of native mode: libraries that are always Perry's,
+// as they are where Apple's code meets the kernel (libSystem and its
+// parts) or Perry's own unwinder (libgcc_s). IOKit is Apple's: Perry's
+// needs a newer Objective-C runtime than Mac OS X 10.5's.
+static bool native_boundary(const char *name) {
+    return strncmp(name, "/usr/lib/libSystem.", 19) == 0 || strncmp(name, "/usr/lib/system/", 16) == 0 ||
+           strncmp(name, "/usr/lib/libgcc_s.", 18) == 0;
+}
+
+// In native mode, the file at an install name under the Darwin root, for
+// any library above the boundary, as a malloc'd path; else NULL.
+static char *native_library_file(perry_loader *loader, const char *name) {
+    if (!loader->native || name[0] != '/' || native_boundary(name))
+        return NULL;
+    char rooted[PATH_MAX];
+    snprintf(rooted, sizeof(rooted), "%s%s", loader->darwin_root, name);
+    return file_exists(rooted) ? strdup(rooted) : NULL;
+}
+
 static void load_dependencies(perry_loader *loader, perry_image *image) {
     for (uint32_t i = 0; i < image->dep_count; i++) {
         perry_dependency *dep = &image->deps[i];
         const char *name = dep->install_name;
+
+        // Native mode: Apple's library from the root, before anything of
+        // Perry's that would stand in for it. A process has Apple's
+        // CoreFoundation or Perry's, never both, as their objects are bridged
+        // to different Objective-C runtimes.
+        char *native = native_library_file(loader, name);
+        if (native) {
+            perry_trace(PERRY_TRACE_LOAD, "%s -> %s (native)", name, native);
+            dep->image = find_loaded(loader, native);
+            if (!dep->image)
+                dep->image = load_image(loader, native);
+            free(native);
+            continue;
+        }
 
         // Mac Catalyst code is iOS code: its UIKit is iOS apps' provider. Its
         // AppKit, which such an app links for a few Mac touches, is not
@@ -1388,6 +1442,12 @@ static void run_image_initializers(perry_loader *loader, perry_image *image, int
     struct program_vars vars = {
         image->header, &program_argc, &program_argv, &program_envp, &program_name,
     };
+    // dyld runs LC_ROUTINES' routine before the image's initializers.
+    if (image->routines_init) {
+        initializer_fn fn = (initializer_fn)perry_image_vmaddr(image, image->routines_init);
+        perry_trace(PERRY_TRACE_INIT, "initialization routine %p in %s", (void *)fn, image->path);
+        PERRY_DARWIN_CALL(PERRY_DARWIN_FUNCTION(fn)(argc, argv, envp, apple, &vars));
+    }
     for (uint32_t s = 0; s < image->segment_count; s++) {
         const perry_segment *seg = &image->segments[s];
         for (uint32_t j = 0; j < seg->nsects; j++) {
@@ -1758,6 +1818,12 @@ static bool load_library(const char *path) {
     if (!loader || !path)
         return false;
     pthread_mutex_lock(&lock);
+    // Native mode: Apple's library from the root, as for one linked.
+    char *native = native_library_file(loader, path);
+    if (native) {
+        perry_trace(PERRY_TRACE_LOAD, "%s -> %s (native)", path, native);
+        path = native;
+    }
     perry_image *image = find_loaded(loader, path);
     // A Linux provider stands in for a library by its name, as for those a
     // program links, even when the app ships its own: libsteam_api.dylib's
@@ -1771,7 +1837,7 @@ static bool load_library(const char *path) {
                         (strncmp(path, "/usr/", 5) == 0 && strncmp(path, "/usr/local/", 11) != 0) ||
                         strncmp(base, "lib", 3) == 0;
     bool own = strncmp(path, "/usr/", 5) != 0 && ships_its_own(path) && macho_loadable(path);
-    if (!image && library_name && !own && perry_find_provider(loader, path)) {
+    if (!image && !native && library_name && !own && perry_find_provider(loader, path)) {
         perry_trace(PERRY_TRACE_LOAD, "%s -> provider %s", path, perry_find_provider(loader, path)->path);
         pthread_mutex_unlock(&lock);
         return true;
@@ -1780,6 +1846,7 @@ static bool load_library(const char *path) {
         macho_file file;
         if (!macho_loadable(path) || !open_macho(path, &file)) {
             pthread_mutex_unlock(&lock);
+            free(native);
             return false;
         }
         munmap(file.map, file.map_size);
@@ -1803,6 +1870,7 @@ static bool load_library(const char *path) {
             run_image_initializers(loader, img, program_argc, program_argv, program_envp, no_apple);
     }
     pthread_mutex_unlock(&lock);
+    free(native);
     return true;
 }
 
