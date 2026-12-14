@@ -88,6 +88,16 @@ public func SCDynamicStoreCreate(_ allocator: UnsafeRawPointer?, _ name: UnsafeM
     return object.objCOwnedReturnValue()
 }
 
+/// SCDynamicStoreRef SCDynamicStoreCreateWithOptions(CFAllocatorRef,
+/// CFStringRef name, CFDictionaryRef storeOptions, SCDynamicStoreCallBack,
+/// SCDynamicStoreContext *): as SCDynamicStoreCreate. The one option, to
+/// remove the session's keys when it closes, has nothing to act on.
+@c(_SCDynamicStoreCreateWithOptions)
+public func SCDynamicStoreCreateWithOptions(_ allocator: UnsafeRawPointer?, _ name: UnsafeMutableRawPointer?, _ options: UnsafeRawPointer?,
+                                            _ callout: UnsafeRawPointer?, _ context: UnsafeRawPointer?) -> UnsafeMutableRawPointer? {
+    SCDynamicStoreCreate(allocator, name, callout, context)
+}
+
 /// Boolean SCDynamicStoreSetNotificationKeys(SCDynamicStoreRef, CFArrayRef
 /// keys, CFArrayRef patterns): the session now watches these, in place of
 /// those it did. NULL for either is none.
