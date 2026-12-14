@@ -1,0 +1,40 @@
+#!/bin/sh
+# Steam's entry point for Perry as a compatibility tool, for macOS games on
+# Linux as Proton is for Windows games. Steam runs it with a verb, then the
+# game's macOS command line: its .app or executable, and its arguments.
+#
+# Each game gets its own home, its container, in Steam's compatdata for it
+# (compatdata/<app ID>/perry), where its ~/Library and saves are kept. Its
+# output goes to perry.log there too. PERRY_* variables in a game's launch
+# options (PERRY_X=1 %command%) reach Perry as they are.
+tool=$(dirname "$(readlink -f "$0")")
+verb=$1
+[ $# -gt 0 ] && shift
+
+data=${STEAM_COMPAT_DATA_PATH:-${HOME}/.perry/steam/${SteamAppId:-0}}
+mkdir -p "$data"
+log=$data/perry.log
+
+case $verb in
+run|waitforexitandrun) ;;
+# Proton's Windows path conversions: macOS games' paths are Linux's.
+getcompatpath|getnativepath) printf '%s\n' "$1"; exit 0 ;;
+*) echo "perry-steam: unknown verb $verb" >>"$log"; exit 1 ;;
+esac
+
+export PERRY_CONTAINER="${PERRY_CONTAINER:-$data/perry}"
+[ -d "$tool/swift-runtime" ] && export PERRY_SWIFT_RUNTIME="${PERRY_SWIFT_RUNTIME:-$tool/swift-runtime}"
+# Games call what Perry doesn't have yet more often than apps do; carrying
+# on lets most of them play.
+export PERRY_UNIMPLEMENTED="${PERRY_UNIMPLEMENTED:-continue}"
+export PERRY_OBJC_UNRECOGNIZED="${PERRY_OBJC_UNRECOGNIZED:-continue}"
+
+{
+    echo "perry-steam: $(date) app ${SteamAppId:-?} verb $verb in $(pwd)"
+    printf 'perry-steam: command:'; printf ' [%s]' "$@"; echo
+} >>"$log"
+
+"$tool/bin/perry" "$@" >>"$log" 2>&1
+status=$?
+echo "perry-steam: exit $status" >>"$log"
+exit $status
