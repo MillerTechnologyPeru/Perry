@@ -94,9 +94,11 @@ struct fat_arch_64 {
 #define LC_DYSYMTAB                 0xb
 #define LC_LOAD_DYLIB               0xc
 #define LC_ID_DYLIB                 0xd
+#define LC_ROUTINES                 0x11
 #define LC_LOAD_DYLINKER            0xe
 #define LC_LOAD_WEAK_DYLIB          (0x18 | LC_REQ_DYLD)
 #define LC_SEGMENT_64               0x19
+#define LC_ROUTINES_64              0x1a
 #define LC_UUID                     0x1b
 #define LC_RPATH                    (0x1c | LC_REQ_DYLD)
 #define LC_REEXPORT_DYLIB           (0x1f | LC_REQ_DYLD)
