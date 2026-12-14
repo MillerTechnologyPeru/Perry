@@ -1,7 +1,8 @@
 #!/bin/sh
 # Steam's entry point for Perry as a compatibility tool, for macOS games on
 # Linux as Proton is for Windows games. Steam runs it with a verb, then the
-# game's macOS command line: its .app or executable, and its arguments.
+# game's macOS command line: its .app, executable or launch script, and its
+# arguments.
 #
 # Each game gets its own home, its container, in Steam's compatdata for it
 # (compatdata/<app ID>/perry), where its ~/Library and saves are kept. Its
@@ -23,6 +24,7 @@ getcompatpath|getnativepath) printf '%s\n' "$1"; exit 0 ;;
 esac
 
 export PERRY_CONTAINER="${PERRY_CONTAINER:-$data/perry}"
+[ -x "$tool/bin32/perry32" ] && export PERRY32="${PERRY32:-$tool/bin32/perry32}"
 [ -d "$tool/swift-runtime" ] && export PERRY_SWIFT_RUNTIME="${PERRY_SWIFT_RUNTIME:-$tool/swift-runtime}"
 # Games call what Perry doesn't have yet more often than apps do; carrying
 # on lets most of them play.
@@ -34,7 +36,16 @@ export PERRY_OBJC_UNRECOGNIZED="${PERRY_OBJC_UNRECOGNIZED:-continue}"
     printf 'perry-steam: command:'; printf ' [%s]' "$@"; echo
 } >>"$log"
 
-"$tool/bin/perry" "$@" >>"$log" 2>&1
+if head -c 2 "$1" 2>/dev/null | grep -q '^#!'; then
+    # A launch script (FNA's, Source's), which asks uname what it runs on
+    # and then runs the game's Mach-O binary itself: with the shim, it is
+    # told Darwin, and that binary runs in Perry.
+    export PERRY_STEAM_PERRY="$tool/bin/perry"
+    export LD_PRELOAD="$tool/bin/libperry-steam-shim.so${LD_PRELOAD:+:$LD_PRELOAD}"
+    "$@" >>"$log" 2>&1
+else
+    "$tool/bin/perry" "$@" >>"$log" 2>&1
+fi
 status=$?
 echo "perry-steam: exit $status" >>"$log"
 exit $status
