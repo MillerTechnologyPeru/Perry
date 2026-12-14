@@ -650,6 +650,10 @@ typedef struct GraphicsInstance {
     const ComponentDescription *component;
     HandleDataReference reference;
     uint16_t orientation;
+    void *import_exif;
+    uint8_t *export_exif;
+    size_t export_exif_length;
+    bool exif_enabled;
     char *output_path;
     void **output_handle;
     double quality;
@@ -667,6 +671,11 @@ static GraphicsInstance *graphics_instances;
 static void *graphics(const char *name) { return lookup_symbol ? lookup_symbol(CORE_GRAPHICS, name) : NULL; }
 static void *foundation(const char *name) {
     return lookup_symbol ? lookup_symbol("/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation", name) : NULL;
+}
+
+static void release_cf(void *object) {
+    void (*release)(void *) = (void (*)(void *))foundation("_CFRelease");
+    if (object && release) release(object);
 }
 
 static void release_image(void *image) {
@@ -736,6 +745,8 @@ int32_t perry_quicktime_close_graphics_component(const void *instance) {
     pthread_mutex_unlock(&graphics_instances_lock);
     if (!importer) return invalid_component;
     release_image(importer->image);
+    release_cf(importer->import_exif);
+    free(importer->export_exif);
     free(importer->output_path);
     free(importer);
     return noErr;
@@ -803,19 +814,24 @@ static int32_t import_provider(void *provider, GraphicsInstance *importer, void 
         }
     }
     void *image = component && (!importer || importer->component == component) ? create_image(source, 0, NULL) : NULL;
-    uint16_t orientation = image ? source_orientation(source) : 0;
-    cf_release(source);
-    if (!image) return component ? noCodecErr : cantFindHandler;
-
+    if (!image) {
+        cf_release(source);
+        return component ? noCodecErr : cantFindHandler;
+    }
     if (!importer) {
         int32_t result = perry_quicktime_open_graphics_component(component, instance);
         if (result != noErr) {
             release_image(image);
+            cf_release(source);
             return result;
         }
         importer = *instance;
     }
-    importer->orientation = orientation;
+    void *(*copy_exif)(void *) = (void *(*)(void *))graphics("_PerryCGImageSourceCopyJPEGExif");
+    release_cf(importer->import_exif);
+    importer->import_exif = copy_exif ? copy_exif(source) : NULL;
+    importer->orientation = source_orientation(source);
+    cf_release(source);
     return set_import_image(importer, image);
 }
 
@@ -1197,12 +1213,22 @@ OSErr qt_NewUserDataFromHandle(const void *const *handle, MovieUserData **result
     return status;
 }
 
+#include "exif.h"
+
 OSStatus qt_GraphicsImportGetMetaData(GraphicsInstance *importer, MovieUserData *data) QT_SYMBOL(GraphicsImportGetMetaData);
 OSStatus qt_GraphicsImportGetMetaData(GraphicsInstance *importer, MovieUserData *data) {
     if (!importer || !data || !importer->image) return paramErr;
-    if (!importer->orientation) return noErr;
+    if (importer->import_exif) {
+        size_t (*length)(void *) = (size_t (*)(void *))foundation("_CFDataGetLength");
+        const uint8_t *(*bytes)(void *) = (const uint8_t *(*)(void *))foundation("_CFDataGetBytePtr");
+        if (length && bytes) {
+            OSStatus result = exif_status(read_exif(data, add_exif_user_data, bytes(importer->import_exif), length(importer->import_exif)));
+            if (result != noErr) return result;
+        }
+    }
+    if (!importer->orientation || user_data_item(data, orientation_user_data, 1)) return noErr;
     uint16_t orientation = htons(importer->orientation);
-    return append_user_data(data, 0x74690112, &orientation, sizeof orientation); // kQTTIFFUserDataOrientation
+    return append_user_data(data, orientation_user_data, &orientation, sizeof orientation);
 }
 
 #if __SIZEOF_POINTER__ == 8
@@ -1542,13 +1568,21 @@ OSStatus qt_GraphicsExportSetOutputHandle(GraphicsInstance *exporter, void **han
 OSStatus qt_GraphicsExportSetExifEnabled(GraphicsInstance *exporter, uint8_t enabled) QT_SYMBOL(GraphicsExportSetExifEnabled);
 OSStatus qt_GraphicsExportSetExifEnabled(GraphicsInstance *exporter, uint8_t enabled) {
     if (!exporter) return paramErr;
-    return enabled ? unimpErr : noErr;
+    exporter->exif_enabled = enabled != 0;
+    return noErr;
 }
 
 OSStatus qt_GraphicsExportSetMetaData(GraphicsInstance *exporter, const MovieUserData *data) QT_SYMBOL(GraphicsExportSetMetaData);
 OSStatus qt_GraphicsExportSetMetaData(GraphicsInstance *exporter, const MovieUserData *data) {
     if (!exporter) return paramErr;
-    return data && data->first ? unimpErr : noErr;
+    uint8_t *bytes;
+    size_t length;
+    OSStatus result = encode_exif(data, &bytes, &length);
+    if (result != noErr) return result;
+    free(exporter->export_exif);
+    exporter->export_exif = bytes;
+    exporter->export_exif_length = length;
+    return noErr;
 }
 
 OSStatus qt_GraphicsExportSetCompressionQuality(GraphicsInstance *exporter, uint32_t quality)
@@ -1599,18 +1633,32 @@ static bool write_jpeg(void *image, const GraphicsInstance *exporter, unsigned l
         release(storage);
         return false;
     }
-    const void *key = string(NULL, "kCGImageDestinationLossyCompressionQuality", 0x08000100);
+    const void *keys[2] = {string(NULL, "kCGImageDestinationLossyCompressionQuality", 0x08000100), NULL};
     float quality = (float)exporter->quality;
-    const void *value = number(NULL, 12, &quality); // kCFNumberFloatType
+    const void *values[2] = {number(NULL, 12, &quality), NULL}; // kCFNumberFloatType
+    long count = 1;
+    bool with_exif = exporter->exif_enabled && exporter->export_exif_length;
+    if (with_exif) {
+        void *(*create_exif)(void *, const uint8_t *, size_t) =
+            (void *(*)(void *, const uint8_t *, size_t))foundation("_CFDataCreate");
+        keys[1] = string(NULL, "PerryJPEGExif", 0x08000100);
+        if (create_exif) values[1] = create_exif(NULL, exporter->export_exif, exporter->export_exif_length);
+        if (keys[1] && values[1]) count = 2;
+    }
     const void *key_callbacks = foundation("_kCFTypeDictionaryKeyCallBacks");
     const void *value_callbacks = foundation("_kCFTypeDictionaryValueCallBacks");
-    void *options = key && value && key_callbacks && value_callbacks ?
-        dictionary(NULL, &key, &value, 1, key_callbacks, value_callbacks) : NULL;
-    add_image(output, image, options);
-    bool result = finalize(output);
+    void *options = keys[0] && values[0] && key_callbacks && value_callbacks ?
+        dictionary(NULL, keys, values, count, key_callbacks, value_callbacks) : NULL;
+    bool result = false;
+    if (!with_exif || (count == 2 && options)) {
+        add_image(output, image, options);
+        result = finalize(output);
+    }
     release(options);
-    release((void *)value);
-    release((void *)key);
+    for (int i = 0; i < 2; ++i) {
+        release((void *)values[i]);
+        release((void *)keys[i]);
+    }
     release(output);
     if (result && exporter->output_handle) {
         size_t (*length)(void *) = (size_t (*)(void *))foundation("_CFDataGetLength");

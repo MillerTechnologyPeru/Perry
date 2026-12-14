@@ -84,11 +84,21 @@ open class NSBox: NSView {
     @ObjCMethod("titleFont") func titleFont() -> NSFont? { titleCell?.font }
     @ObjCMethod("setTitleFont:") func setTitleFont(_ font: NSFont?) { titleCell?.font = font; setNeedsDisplay(true) }
     @ObjCMethod("titlePosition") func boxTitlePosition() -> UInt { titlePosition }
-    @ObjCMethod("setTitlePosition:") func setTitlePosition(_ value: UInt) { titlePosition = value; setNeedsDisplay(true) }
+    @ObjCMethod("setTitlePosition:")
+    func setTitlePosition(_ value: UInt) {
+        guard titlePosition != value else { return }
+        titlePosition = value
+        layoutContentForDecoration()
+    }
     @ObjCMethod("boxType") func boxBoxType() -> UInt { boxType }
     @ObjCMethod("setBoxType:") func setBoxType(_ value: UInt) { boxType = value; setNeedsDisplay(true) }
     @ObjCMethod("borderType") func boxBorderType() -> UInt { borderType }
-    @ObjCMethod("setBorderType:") func setBorderType(_ value: UInt) { borderType = value; setNeedsDisplay(true) }
+    @ObjCMethod("setBorderType:")
+    func setBorderType(_ value: UInt) {
+        guard borderType != value else { return }
+        borderType = value
+        layoutContentForDecoration()
+    }
     @ObjCMethod("fillColor") func boxFillColor() -> NSColor { fillColor }
     @ObjCMethod("setFillColor:") func setFillColor(_ color: NSColor?) { fillColor = color ?? NSColor.clearColor(); setNeedsDisplay(true) }
     @ObjCMethod("borderColor") func boxBorderColor() -> NSColor { borderColor }
@@ -115,6 +125,27 @@ open class NSBox: NSView {
     }
     @ObjCMethod("sizeToFit") func sizeToFit() {}
     @ObjCMethod("setFrameFromContentFrame:") func setFrame(fromContentFrame frame: CGRect) { Send.void(objcObject, "setFrame:", rect: frame) }
+
+    /// Changing a box's border or title position also changes its content
+    /// area. A box moved into a tab can give its title space back to its
+    /// controls while keeping the same frame.
+    private func layoutContentForDecoration() {
+        setNeedsDisplay(true)
+        guard let contentView else { return }
+        let border: CGFloat = borderType == 0 ? 0 : borderType == 1 ? 1 : 2
+        let horizontal = contentViewMargins.width + border
+        var bottom = contentViewMargins.height + border
+        var top = bottom
+        if showsTitle {
+            let height = Text.lineHeight(titleCell?.font ?? NSFont.system(size: 11))
+            if titlePosition <= 3 { top += height } else { bottom += height }
+        }
+        let size = CGSize(width: bounds.width - 2 * horizontal, height: bounds.height - bottom - top)
+        unclampedContentSize = size
+        let rect = CGRect(x: bounds.minX + horizontal, y: bounds.minY + (isFlipped() ? top : bottom),
+                          width: max(0, size.width), height: max(0, size.height))
+        Send.void(contentView.objcObject, "setFrame:", rect: rect)
+    }
 
     /// The content view keeps filling the box's content area, whatever its
     /// own autoresizing mask: it grows and shrinks by what the box does, in
@@ -186,7 +217,7 @@ open class NSBox: NSView {
         if boxType == 4 {
             if fillColor.alpha > 0 { CG.fill(CG.roundedRect(frame, radius: cornerRadius), fillColor, in: context) }
             if borderWidth > 0 { CG.stroke(CG.roundedRect(frame, radius: cornerRadius), borderColor, width: borderWidth, in: context) }
-        } else {
+        } else if borderType != 0 {
             CG.fill(CG.roundedRect(frame, radius: 5), NSColor(white: 0, alpha: 0.04), in: context)
             CG.stroke(CG.roundedRect(frame, radius: 5), NSColor(white: 0, alpha: 0.12), in: context)
         }

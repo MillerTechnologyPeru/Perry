@@ -56,6 +56,19 @@ reports:
         caption: Six mixed-format photos after reopening, with the upright EXIF JPEG and RGBA PNG preview
       - url: https://github.com/user-attachments/assets/6ec96388-b028-4ff8-a807-d09e4327d25b
         caption: iPhoto duplicate dialog with the incoming JPEG and the existing rotated image
+  - pr: 692
+    date: 2026-12-14
+    perry: "f62c0a1d"
+    platform: macos
+    cpu: i386
+    app_version: "8.0"
+    hardware: Dell OptiPlex 7020
+    os: Debian 13
+    resolution: "2560x1440"
+    graphics: OpenGL ES 2
+    level: 3
+    source: body
+    notes: File Export displays the JPEG settings. Full Size and Small JPEGs preserve the tested camera EXIF with Title and keywords selected. Automatic orientation correction still creates a library derivative without camera EXIF.
 ---
 
 The iLife ’09 release opened its 1000×659 library window in an offline
@@ -99,3 +112,18 @@ intact. The crop editor stopped at `IPGLImageLayer` because
 `CAOpenGLLayer` was unavailable. File Export reached its save picker and
 then stopped at QuickTime's missing `SetIdentityMatrix`. No edited export
 was produced. PowerPC remains unverified.
+
+## File Export and JPEG EXIF
+
+With iPhoto 8.0 on Debian 13, the File Export panel displayed the JPEG
+format, quality, metadata, size, and filename controls. A synthetic JPEG
+exported at Full Size (500 × 800) and Small (200 × 320) with **Title and
+keywords** checked. Both JPEGs decoded and preserved nine source EXIF
+values, including camera make and model, capture time, exposure, aperture,
+ISO, focal length, and orientation. The original in the library matched the
+source byte for byte.
+
+iPhoto's automatic orientation correction still produced a library derivative
+without camera EXIF. JPEG export from that derivative left those tags absent.
+
+![iPhoto File Export with JPEG and Title and keywords enabled](https://raw.githubusercontent.com/MillerTechnologyPeru/Perry/ca32ee17a54dc1fb77c7ebb153621047b799afb4/pr-692/iphoto-jpeg-exif-export.png)

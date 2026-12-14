@@ -384,7 +384,12 @@ extension NSWindow {
         let window = NSWindow.objCInstance(made, ownership: .adopt)
         if let index = unarchiving.stack.last { unarchiving.decoded[index] = window }
         if let title = decoded.string("NSWindowTitle") { window.setTitle(title) }
-        if let view = decoded.object("NSWindowView")?.as(NSView.self) { Send.void(window.objcObject, "setContentView:", view.objcObject) }
+        if let view = decoded.object("NSWindowView")?.as(NSView.self) {
+            // Typedstream window templates may omit the content view's
+            // autoresizes-subviews bit even when its children have masks.
+            if decoded.bool("PerryLegacyWindowView") { view.autoresizesSubviews = true }
+            Send.void(window.objcObject, "setContentView:", view.objcObject)
+        }
         let minimum = decoded.has("NSWindowContentMinSize") ? decoded.size("NSWindowContentMinSize") : decoded.size("NSMinSize")
         if minimum != .zero { window.minSize = minimum }
         if decoded.has("NSWindowContentMaxSize") || decoded.has("NSMaxSize") {
