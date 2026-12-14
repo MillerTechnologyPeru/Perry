@@ -145,6 +145,8 @@ struct ARMv7Tests {
             lines.removeAll { $0.hasPrefix("timeout ") }
         }
         expected.append("keepalive 0 60 7 3")
+        expected.append("semaphore 0 1")
+        expected.append("kqueue copy 0 1 9")
         #expect(lines == expected)
     }
 
