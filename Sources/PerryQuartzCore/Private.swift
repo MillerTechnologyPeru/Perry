@@ -50,6 +50,18 @@ public func CAFrameRateRangeMake(_ minimum: Float, _ maximum: Float, _ preferred
     CAFrameRateRange(minimum: minimum, maximum: maximum, preferred: preferred)
 }
 
+// The compositor cannot create a legacy shared-memory image queue.
+@c(_CAImageQueueCreate)
+public func CAImageQueueCreate(_ width: UInt32, _ height: UInt32, _ capacity: UInt32) -> UnsafeMutableRawPointer? {
+    nil
+}
+
+@c(_CAImageQueueSetFlags)
+public func CAImageQueueSetFlags(_ queue: UnsafeMutableRawPointer?, _ mask: UInt32, _ flags: UInt32) {}
+
+@c(_CAImageQueueCollect)
+public func CAImageQueueCollect(_ queue: UnsafeMutableRawPointer?) -> UInt32 { 0 }
+
 // MARK: - CAGradientLayer
 
 final class GradientLayerState {
