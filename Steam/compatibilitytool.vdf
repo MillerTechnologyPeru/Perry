@@ -1,0 +1,16 @@
+"compatibilitytools"
+{
+  "compat_tools"
+  {
+    "Perry"
+    {
+      // The tool's directory: this one.
+      "install_path" "."
+      "display_name" "Perry (macOS)"
+      // Steam downloads a game's macOS depots for this tool, and the tool
+      // runs them on Linux.
+      "from_oslist" "macos"
+      "to_oslist" "linux"
+    }
+  }
+}
