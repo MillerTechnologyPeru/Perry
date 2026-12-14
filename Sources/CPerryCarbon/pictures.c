@@ -146,12 +146,6 @@ void carbon_DrawPicture(Handle picture, const Rect *frame) {
     release_image(image);
 }
 
-/// A picture made by OpenPicture is freed; one from a resource is its
-/// resource's, which ReleaseResource lets go. There are none of the first
-/// kind here.
-void carbon_KillPicture(Handle picture) CARBON_SYMBOL(KillPicture);
-void carbon_KillPicture(Handle picture) { (void)picture; }
-
 /// The picture's frame, as its first words after its size have it.
 Rect *carbon_QDGetPictureBounds(Handle picture, Rect *bounds) CARBON_SYMBOL(QDGetPictureBounds);
 Rect *carbon_QDGetPictureBounds(Handle picture, Rect *bounds) {
