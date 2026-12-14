@@ -43,13 +43,31 @@ docker run --rm -v "$staging/bin:/out" -e OWNER="$(id -u):$(id -g)" "$image" sh 
     for f in /usr/lib/*-linux-gnu/libperry-*.so*; do case $f in *.a) ;; *) cp -L "$f" /out/ ;; esac; done
     chown -R "$OWNER" /out'
 
+# The image's libraries find each other in /usr/lib; here they are beside
+# each other. A run path of the image's own (libperry-c++'s is its LLVM
+# build's) becomes $ORIGIN, written over it in place, as it is longer.
+for f in "$staging"/bin/libperry-*.so*; do
+    runpath=$(readelf -d "$f" | sed -n 's/.*(RUNPATH).*\[\(.*\)\]$/\1/p')
+    case $runpath in ''|'$ORIGIN') continue ;; esac
+    python3 -I - "$f" "$runpath" <<'EOF'
+import sys
+path, old = sys.argv[1], sys.argv[2].encode() + b"\0"
+data = bytearray(open(path, "rb").read())
+at = data.find(old)
+assert at >= 0 and data.find(old, at + 1) < 0, f"{path}: run path {old!r} not found once"
+data[at:at + len(old)] = b"$ORIGIN".ljust(len(old), b"\0")
+open(path, "wb").write(data)
+EOF
+done
+
 case $runtime in
 none) ;;
 *) [ -d "$runtime" ] && cp -a "$runtime" "$staging/swift-runtime" ;;
 esac
 
-# What the host lacks shows up here rather than when a game starts.
-missing=$(for f in "$staging/bin/perry" "$staging"/bin/*.so; do LD_LIBRARY_PATH="$staging/bin" ldd "$f" 2>/dev/null; done |
+# What the host lacks, or a library can't find beside it, shows up here
+# rather than when a game starts.
+missing=$(for f in "$staging/bin/perry" "$staging"/bin/*.so "$staging"/bin/*.so.*; do ldd "$f" 2>/dev/null; done |
     grep "not found" | sort -u || true)
 [ -z "$missing" ] || { echo "libraries the host doesn't have:" >&2; echo "$missing" >&2; }
 
