@@ -783,6 +783,8 @@ static pthread_mutex_t reserved_lock = PTHREAD_MUTEX_INITIALIZER;
 static long key_base;
 
 enum { DARWIN_TSD_OFFSET = 0xe0 };
+// The keys a thread has room for, as Darwin's 512.
+enum { THREAD_SLOTS = 512 };
 
 static unsigned long key_to_darwin(pthread_key_t key) { return (unsigned long)(key_base + 2 * (long)key); }
 static pthread_key_t key_to_linux(unsigned long key) { return (pthread_key_t)(((long)key - key_base) / 2); }
@@ -929,10 +931,21 @@ int darwin_pthread_key_create(unsigned long *key, void (*destructor)(void *)) {
     pthread_key_t linux_key;
     int error;
     while (!(error = pthread_key_create(&linux_key, destructor)) && is_fixed_number(key_to_darwin(linux_key))) {}
+#if defined(__x86_64__)
+    // Darwin has no more keys than slots, which pthread_getspecific reads.
+    if (!error && key_to_darwin(linux_key) >= THREAD_SLOTS) {
+        pthread_key_delete(linux_key);
+        error = EAGAIN;
+    }
+#endif
     if (!error)
         *key = key_to_darwin(linux_key);
     return result(error);
 }
+
+#if defined(__x86_64__)
+static void **thread_slots(void);
+#endif
 
 int darwin_pthread_key_delete(unsigned long key) DARWIN_SYMBOL(pthread_key_delete);
 int darwin_pthread_key_delete(unsigned long key) {
@@ -943,6 +956,11 @@ int darwin_pthread_key_delete(unsigned long key) {
             reserved_state[i] = 1;
             reserved_destructors[i] = NULL;
             pthread_setspecific(reserved_keys[i], NULL);
+#if defined(__x86_64__)
+            void **slots = thread_slots();
+            if (slots && key < THREAD_SLOTS)
+                slots[key] = NULL;
+#endif
             pthread_mutex_unlock(&reserved_lock);
             return 0;
         }
@@ -950,6 +968,7 @@ int darwin_pthread_key_delete(unsigned long key) {
     pthread_mutex_unlock(&reserved_lock);
     return result(pthread_key_delete(key_to_linux(key)));
 }
+
 
 #if defined(__x86_64__)
 // MARK: - %gs
@@ -971,7 +990,6 @@ int darwin_pthread_key_delete(unsigned long key) {
 // The array is the one in the thread's Darwin pthread_t, DARWIN_TSD_OFFSET
 // into it, as on Darwin: runtimes such as Mono read a thread's values there
 // directly, at pthread_self() + offset + key * 8, another thread's too.
-enum { THREAD_SLOTS = 512 };
 
 pthread_t darwin_pthread_self(void) DARWIN_SYMBOL(pthread_self);
 static void **darwin_thread_slots(pthread_t thread);
@@ -996,9 +1014,12 @@ static void **thread_slots(void) {
 }
 
 // Gives the calling thread its slots, those of its Darwin pthread_t, with
-// its keys' values. It may be in a signal handler: the Darwin thread is
-// made as darwin_pthread_self makes it, and the key, one of glibc's first,
-// keeps its value in the thread itself.
+// all its keys' values, as pthread_getspecific reads them there. It may
+// be in a signal handler: the Darwin thread is made as darwin_pthread_self
+// makes it, and the key, one of glibc's first, keeps its value in the
+// thread itself. It may also be while the thread ends, after its slots
+// were released, when a later key's destructor reads another key.
+static bool slot_only(unsigned long key);
 static void **give_thread_slots(void) {
     if (!thread_slots_key_made)
         return NULL;
@@ -1006,15 +1027,16 @@ static void **give_thread_slots(void) {
     void **slots = darwin_thread_slots(self);
     if (!slots)
         return NULL;
+    memset(slots, 0, THREAD_SLOTS * sizeof(void *));
     slots[0] = (void *)self;
-    for (int i = 0; i < RESERVED_KEYS; i++) {
-        unsigned long key = key_to_darwin(reserved_keys[i]);
-        if (reserved_state[i] == 2 && key < THREAD_SLOTS)
-            slots[key] = pthread_getspecific(reserved_keys[i]);
+    for (unsigned long key = 1; key < THREAD_SLOTS; key++) {
+        if (is_fixed_number(key)) {
+            if (atomic_load_explicit(&fixed_keys_made[key], memory_order_acquire))
+                slots[key] = pthread_getspecific(fixed_keys[key]);
+        } else if (!slot_only(key)) {
+            slots[key] = pthread_getspecific(key_to_linux(key));
+        }
     }
-    for (unsigned long key = FIXED_RANGE_START; key < FIXED_RANGE_END; key++)
-        if (atomic_load_explicit(&fixed_keys_made[key], memory_order_acquire))
-            slots[key] = pthread_getspecific(fixed_keys[key]);
     if (syscall(SYS_arch_prctl, ARCH_SET_GS, (unsigned long)slots) != 0)
         return NULL;
     pthread_setspecific(thread_slots_key, slots);
@@ -1060,16 +1082,20 @@ static bool slot_only(unsigned long key) {
 }
 #endif
 
+#if defined(__x86_64__)
+// Darwin's own, one instruction reading the key's slot, which every
+// value set is kept in: older Mono reads these bytes, taking the fifth as
+// the offset of the slots from %gs's base, and reads values there itself.
+__attribute__((naked)) void *darwin_pthread_getspecific(unsigned long key) DARWIN_SYMBOL(pthread_getspecific);
+__attribute__((naked)) void *darwin_pthread_getspecific(unsigned long key) {
+    __asm__("movq %gs:0(,%rdi,8), %rax\n\tret");
+}
+#else
 void *darwin_pthread_getspecific(unsigned long key) DARWIN_SYMBOL(pthread_getspecific);
 void *darwin_pthread_getspecific(unsigned long key) {
-#if defined(__x86_64__)
-    if (slot_only(key)) {
-        void **slots = thread_slots();
-        return slots ? slots[key] : NULL;
-    }
-#endif
     return pthread_getspecific(key_to_linux_or_fixed(key));
 }
+#endif
 
 int darwin_pthread_setspecific(unsigned long key, const void *value) DARWIN_SYMBOL(pthread_setspecific);
 int darwin_pthread_setspecific(unsigned long key, const void *value) {
