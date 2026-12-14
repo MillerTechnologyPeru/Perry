@@ -218,8 +218,7 @@ public func LSGetExtensionInfo(_ length: Int, _ name: UnsafePointer<UInt16>?, _ 
     return 0
 }
 
-// Launch Services' notifications, private, which Mac OS X 10.5's
-// SystemUIServer and Dock ask for: of apps launching, quitting and coming
+// Launch Services' notifications, private: of apps launching, quitting and coming
 // to the front. Perry has none to send yet; a request is taken, with an
 // identifier of its own, and nothing is ever called.
 
@@ -235,6 +234,11 @@ public func _LSScheduleNotificationFunction(_ session: Int32, _ function: Unsafe
     notificationRequests += 1
     return notificationRequests
 }
+
+/// _LSGetCurrentApplicationASN(): the current app's serial number as Launch
+/// Services' object. None here.
+@c(__LSGetCurrentApplicationASN)
+public func _LSGetCurrentApplicationASN() -> UnsafeMutableRawPointer? { nil }
 
 /// _LSModifyNotification(request, count, notifications, ...): the
 /// notifications a request is for. Taken, as there are none to send.
