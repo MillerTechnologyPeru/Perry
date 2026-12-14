@@ -866,6 +866,9 @@ open class NSView: NSResponder {
     @ObjCMethod("displayRect:") func display(_ rect: CGRect) { setNeedsDisplay(true) }
     @ObjCMethod("displayRectIgnoringOpacity:") func displayIgnoringOpacity(_ rect: CGRect) { display(rect) }
     @ObjCMethod("displayIfNeededIgnoringOpacity") func displayIfNeededIgnoringOpacity() {}
+    @ObjCMethod("displayIgnoringOpacity") func displayIgnoringOpacity() { display() }
+    @ObjCMethod("displayIfNeededInRect:") func displayIfNeeded(in rect: CGRect) {}
+    @ObjCMethod("displayIfNeededInRectIgnoringOpacity:") func displayIfNeededIgnoringOpacity(in rect: CGRect) {}
     @ObjCMethod("drawRect:") func draw(_ rect: CGRect) {}
     /// A key equivalent is any shown subview's, the first to take it.
     @ObjCMethod("performKeyEquivalent:")
@@ -1206,6 +1209,13 @@ open class NSView: NSResponder {
 
     @ObjCMethod("convertRectFromBase:")
     func convertRectFromBase(_ rect: CGRect) -> CGRect { convert(rect, from: nil) }
+    // The window's base coordinates, before 10.7, are its own.
+    @ObjCMethod("convertRectToBase:")
+    func convertRectToBase(_ rect: CGRect) -> CGRect { convert(rect, to: nil) }
+    @ObjCMethod("convertPointToBase:")
+    func convertPointToBase(_ point: CGPoint) -> CGPoint { convert(point, to: nil) }
+    @ObjCMethod("convertPointFromBase:")
+    func convertPointFromBase(_ point: CGPoint) -> CGPoint { convert(point, from: nil) }
 
     /// Sizes scale between views whose bounds are scaled.
     @ObjCMethod("convertSize:fromView:")
