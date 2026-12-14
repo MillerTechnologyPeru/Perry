@@ -1,9 +1,8 @@
 import Glibc
 import PerryObjCInterop
 
-/// A layer's contents that are an IOSurface, as Ghostty gives its layers the
-/// surfaces it renders into: drawn as an image of the surface's pixels, and
-/// again when its seed, which each write changes, has.
+/// Mutable surfaces and image queues can change pixels without changing
+/// the layer's contents object. Their seed identifies the current frame.
 enum SurfaceContents {
     nonisolated(unsafe) static var lookup: ((String) -> UnsafeMutableRawPointer?)?
 
@@ -43,6 +42,7 @@ enum SurfaceContents {
     }
 
     static func seed(of contents: NSObject) -> UInt32? {
+        if let queue = LegacyImageQueue.state(contents.objcObject) { return queue.seed }
         guard let surface = surface(contents), let functions else { return nil }
         return functions.seed(surface)
     }
@@ -50,6 +50,7 @@ enum SurfaceContents {
     /// An image (+1) of the surface's pixels, of 32-bit elements: BGRA
     /// ('BGRA', as Ghostty's are) or RGBA, alpha premultiplied.
     static func image(of contents: NSObject) -> CGRef? {
+        if let queue = LegacyImageQueue.state(contents.objcObject) { return queue.copyImage() }
         guard let surface = surface(contents), let functions, let base = functions.baseAddress(surface) else { return nil }
         let width = functions.width(surface), height = functions.height(surface), bytesPerRow = functions.bytesPerRow(surface)
         guard width > 0, height > 0, bytesPerRow >= width * 4 else { return nil }
