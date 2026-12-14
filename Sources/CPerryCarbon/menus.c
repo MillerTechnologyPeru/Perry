@@ -134,6 +134,11 @@ MenuRef carbon_GetMenuHandle(int16_t identifier) {
 MenuRef carbon_GetMenuRef(int16_t identifier) CARBON_SYMBOL(GetMenuRef);
 MenuRef carbon_GetMenuRef(int16_t identifier) { return carbon_GetMenuHandle(identifier); }
 
+/// A menu's event target. Menus have none of their own here: their events
+/// go to the application's, as a menu's go on to it on a Mac; no menu, none.
+void *carbon_GetMenuEventTarget(MenuRef menu) CARBON_SYMBOL(GetMenuEventTarget);
+void *carbon_GetMenuEventTarget(MenuRef menu) { return menu_from(menu) ? carbon_application_target() : NULL; }
+
 int16_t carbon_GetMenuID(MenuRef menu) CARBON_SYMBOL(GetMenuID);
 int16_t carbon_GetMenuID(MenuRef menu) { return (menu = menu_from(menu)) ? menu->identifier : 0; }
 
