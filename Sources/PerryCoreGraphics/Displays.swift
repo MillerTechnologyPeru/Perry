@@ -618,11 +618,21 @@ public func CGEventGetIntegerValueField(_ object: Ref?, _ field: UInt32) -> Int6
 
 // MARK: - The session
 
-/// The login session: on the console, as a game in front of its user is.
+/// The login session: on the console, as a game in front of its user is,
+/// logged in, of the user running the program.
 @c(_CGSessionCopyCurrentDictionary)
 public func CGSessionCopyCurrentDictionary() -> Ref? {
-    NSMutableDictionary.of([("kCGSSessionOnConsoleKey", NSNumber.make(bool: true)),
-                            ("kCGSSessionUserIDKey", NSObject.number(Int(getuid())))]).objCOwnedReturnValue()
+    var entries: [(String, NSObject)] = [("kCGSSessionOnConsoleKey", NSNumber.make(bool: true)),
+                                         ("kCGSessionLoginDoneKey", NSNumber.make(bool: true)),
+                                         ("kCGSSessionUserIDKey", NSObject.number(Int(getuid())))]
+    if let user = getpwuid(getuid()), let name = user.pointee.pw_name {
+        entries.append(("kCGSSessionUserNameKey", NSObject.string(String(cString: name))))
+    }
+    return NSMutableDictionary.of(entries).objCOwnedReturnValue()
 }
+
+/// The private name of the same.
+@c(_CGSCopyCurrentSessionDictionary)
+public func CGSCopyCurrentSessionDictionary() -> Ref? { CGSessionCopyCurrentDictionary() }
 
 #endif
