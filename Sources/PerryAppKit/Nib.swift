@@ -23,6 +23,7 @@ struct NibArchive {
         case bool(Bool)
         case double(Double)
         case data([UInt8])
+        case string(String)
         case null
         case object(Int)
 
@@ -414,7 +415,7 @@ enum KeyedNib {
             case .real(let number): return .double(number)
             case .bool(let flag): return .bool(flag)
             case .data(let data): return .data(data)
-            case .string(let text): return .data(Array(text.utf8))
+            case .string(let text): return .string(text)
             case .null: return .null
             case .array, .dictionary: return nil
             }
@@ -510,6 +511,7 @@ final class NibUnarchiving {
         switch value {
         case .object(let index): return object(at: index, decoder: decoder)
         case .data(let bytes): return Nibs.data(bytes)
+        case .string(let text): return NSObject.nibString(text, mutable: false)
         default: return nil
         }
     }
@@ -521,7 +523,15 @@ final class NibUnarchiving {
         return String(decoding: bytes, as: UTF8.self)
     }
 
-    func string(_ key: String, of entry: NibArchive.Object) -> String? { entry.reference(key).flatMap(string(at:)) }
+    func string(_ value: NibArchive.Value?) -> String? {
+        switch value {
+        case .string(let text): return text
+        case .object(let index): return string(at: index)
+        default: return nil
+        }
+    }
+
+    func string(_ key: String, of entry: NibArchive.Object) -> String? { string(entry.value(key)) }
 
     /// The object at `index`, decoded once.
     func object(at index: Int, decoder: NSObject) -> NSObject? {
@@ -572,7 +582,7 @@ final class NibUnarchiving {
             default: return keep(NSNumber.make(integer: 0))
             }
         case "NSData", "NSMutableData":
-            return keep(Nibs.data(data("NS.bytes") ?? []))
+            return keep(Nibs.data(data("NS.bytes") ?? data("NS.data") ?? []))
         case "NSNull":
             return keep(NSNull.null())
         case "NSCustomObject":
@@ -672,7 +682,8 @@ final class NibUnarchiving {
         decoded[index] = allocated
         let object = allocated.responds(to: "initWithCoder:") ? allocated.sendInitWithCoder(decoder) : allocated.initialized()
         decoded[index] = object
-        made.append(object)
+        if let object { made.append(object) }
+        else { empty.insert(index) }
         return object
     }
 }
@@ -905,7 +916,7 @@ extension NSObject {
         return mutable ? string.mutableCopied() : string
     }
 
-    @ObjCMethod("initWithCoder:") func sendInitWithCoder(_ coder: NSObject) -> NSObject
+    @ObjCMethod("initWithCoder:") func sendInitWithCoder(_ coder: NSObject) -> NSObject?
     @ObjCMethod("mutableCopy") func mutableCopied() -> NSObject
     @ObjCMethod("setValue:forKey:") func sendSetValue(_ value: NSObject?, forKey key: String)
     @ObjCMethod("setValue:forKeyPath:") func sendSetValue(_ value: NSObject?, forKeyPath key: String)
@@ -950,6 +961,14 @@ open class NSNibDecoder: NSObject {
     @ObjCMethod("allowsKeyedCoding") func allowsKeyedCoding() -> Bool { true }
     @ObjCMethod("requiresSecureCoding") func requiresSecureCoding() -> Bool { false }
     @ObjCMethod("systemVersion") func systemVersion() -> UInt32 { 2000 }
+    // The nib has no stored version. Legacy nib clients ask for the
+    // version set by the class, including while decoding keyed objects.
+    @ObjCMethod("versionForClassName:")
+    func version(forClassName name: String?) -> Int {
+        guard let name, let cls = substitution(for: name) ?? Classes.named(name) else { return Int.max }
+        return Int(bitPattern: Send.uint(cls.pointer, "version", nil))
+    }
+
     @ObjCMethod("error") func error() -> NSObject? { nil }
     @ObjCMethod("decodingFailurePolicy") func decodingFailurePolicy() -> Int { 0 }
 
@@ -1029,7 +1048,7 @@ open class NSNibDecoder: NSObject {
     /// gives the element type (6: floats, 7: doubles).
     func doubles(_ key: String) -> [Double] {
         guard let unarchiving else { return [] }
-        if case .object(let index)? = unarchiving.value(key), let text = unarchiving.string(at: index) {
+        if let text = unarchiving.string(unarchiving.value(key)) {
             let separators: Set<Character> = ["{", "}", ",", " "]
             return text.split(whereSeparator: { separators.contains($0) }).compactMap { Double(String($0)) }
         }
