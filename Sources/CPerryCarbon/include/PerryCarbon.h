@@ -784,6 +784,13 @@ bool carbon_font_tables(uint32_t reference, const uint8_t **data, size_t *length
 uint32_t carbon_family_font(int16_t family);
 int16_t carbon_font_family_number(uint32_t reference);
 void *carbon_font_cgfont(uint32_t reference);
+// For ATSUIMeasuring.swift: fonts.c draws a layout's characters, with the
+// first line's baseline at a Fixed point of the port.
+OSStatus carbon_atsu_draw_text(void *layout, uint32_t offset, uint32_t length, int32_t x, int32_t y);
+/// A Float32Point, as ATSUDrawGlyphInfo is given one.
+typedef struct {
+    float x, y;
+} carbon_float32_point;
 GDHandle carbon_main_device(void);
 /// Shows what QuickDraw drew into a window's port in its content view.
 void carbon_port_flush(CGrafPtr port);
