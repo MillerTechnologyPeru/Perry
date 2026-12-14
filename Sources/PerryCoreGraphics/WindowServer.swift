@@ -14,9 +14,125 @@ import PerryObjCInterop
 
 /// The connection to the window server: one, of this process.
 private let connection: Int32 = 0x1_0F03
+private var windowServerConnection: Int32 { connection }
 
 @c(_CGSMainConnectionID) public func CGSMainConnectionID() -> Int32 { connection }
 @c(__CGSDefaultConnection) public func _CGSDefaultConnection() -> Int32 { connection }
+
+/// CGSNewConnection(attributes, &connection): another connection is this
+/// process's one.
+@c(_CGSNewConnection)
+public func CGSNewConnection(_ attributes: UnsafeRawPointer?, _ connection: UnsafeMutablePointer<Int32>?) -> Int32 {
+    connection?.pointee = windowServerConnection
+    return 0
+}
+
+/// CGSGetEventPort(connection, &port): there is no window server's Mach
+/// port for events, which come through SDL; kCGErrorFailure. Mac OS X
+/// 10.5's SystemUIServer goes on without it.
+@c(_CGSGetEventPort)
+public func CGSGetEventPort(_ connection: Int32, _ port: UnsafeMutablePointer<UInt32>?) -> Int32 {
+    port?.pointee = 0
+    return 1000
+}
+
+/// CGSRegisterConnectionNotifyProc(connection, function, type, context):
+/// taken; the window server sends none of these notifications here.
+@c(_CGSRegisterConnectionNotifyProc)
+public func CGSRegisterConnectionNotifyProc(_ connection: Int32, _ function: UnsafeRawPointer?, _ type: UInt32,
+                                            _ context: UnsafeMutableRawPointer?) -> Int32 { 0 }
+
+/// CGSMenuBarExists(connection): the desktop has a menu bar.
+@c(_CGSMenuBarExists)
+public func CGSMenuBarExists(_ connection: Int32) -> Bool { true }
+
+/// CGSSetSymbolicHotKeyWithExclusion(hot key, exclusion): taken; the
+/// desktop's own shortcuts are its own.
+@c(_CGSSetSymbolicHotKeyWithExclusion)
+public func CGSSetSymbolicHotKeyWithExclusion(_ hotKey: Int32, _ exclusion: Int32) -> Int32 { 0 }
+
+/// CoreDockRegisterDocklingUIServer(callback): the Dock would call
+/// SystemUIServer back; taken, and there is no such call yet.
+@c(_CoreDockRegisterDocklingUIServer)
+public func CoreDockRegisterDocklingUIServer(_ callback: UnsafeRawPointer?) -> Int32 { 0 }
+
+/// MSHCreateMIGServerSource(allocator, order, subsystem, flags, port, info):
+/// a run loop source serving a MIG subsystem on a Mach port, for other
+/// processes to call. There are no Mach messages among processes here, so
+/// there is none: NULL, which Mac OS X 10.5's SystemUIServer goes on without.
+@c(_MSHCreateMIGServerSource)
+public func MSHCreateMIGServerSource(_ allocator: UnsafeRawPointer?, _ order: Int, _ subsystem: UnsafeRawPointer?,
+                                     _ flags: UInt, _ port: UInt32, _ info: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? { nil }
+
+// MARK: - Windows of the window server's own
+
+// Mac OS X 10.5's SystemUIServer makes some windows straight from the window
+// server rather than with AppKit. There's no window server to make them
+// here: making one fails (kCGErrorFailure), which it goes on without, and
+// what it sets on its other windows, by their numbers, is taken.
+
+/// CGSNewWindowWithOpaqueShape(connection, backing, x, y, shape, opaque
+/// shape, options, tags, tag size, &window).
+@c(_CGSNewWindowWithOpaqueShape)
+public func CGSNewWindowWithOpaqueShape(_ connection: Int32, _ backing: Int32, _ x: CGFloat, _ y: CGFloat,
+                                        _ shape: Ref?, _ opaqueShape: Ref?, _ options: Int32, _ tags: UnsafeRawPointer?,
+                                        _ tagSize: Int32, _ window: UnsafeMutablePointer<UInt32>?) -> Int32 {
+    window?.pointee = 0
+    return 1000
+}
+
+/// CGWindowContextCreate(connection, window, options): no such window.
+@c(_CGWindowContextCreate)
+public func CGWindowContextCreate(_ connection: Int32, _ window: UInt32, _ options: Ref?) -> Ref? { nil }
+
+@c(_CGSSetWindowLevel)
+public func CGSSetWindowLevel(_ connection: Int32, _ window: UInt32, _ level: Int32) -> Int32 { 0 }
+
+@c(_CGSOrderWindow)
+public func CGSOrderWindow(_ connection: Int32, _ window: UInt32, _ place: Int32, _ relativeTo: UInt32) -> Int32 { 0 }
+
+@c(_CGSSetWindowTags)
+public func CGSSetWindowTags(_ connection: Int32, _ window: UInt32, _ tags: UnsafeRawPointer?, _ size: Int32) -> Int32 { 0 }
+
+/// CGSDisableUpdate and CGSReenableUpdate(connection): hold the screen's
+/// updates while windows change, and let them go. Each window is drawn as
+/// it changes here.
+@c(_CGSDisableUpdate)
+public func CGSDisableUpdate(_ connection: Int32) -> Int32 { 0 }
+@c(_CGSReenableUpdate)
+public func CGSReenableUpdate(_ connection: Int32) -> Int32 { 0 }
+
+/// CGSSetSystemStatusBarWindowSubitemOffsets(connection, window, …): where
+/// in a menu bar item's window its subitems are, for the window server to
+/// tell clicks apart. Taken: the desktop's bar takes the clicks.
+@c(_CGSSetSystemStatusBarWindowSubitemOffsets)
+public func CGSSetSystemStatusBarWindowSubitemOffsets(_ connection: Int32, _ window: UInt32, _ a: Int32, _ b: Int32) -> Int32 { 0 }
+
+/// The events a window gets when no app's window is in front: taken.
+@c(_CGSSetBackgroundEventMask)
+public func CGSSetBackgroundEventMask(_ connection: Int32, _ mask: UInt32) -> Int32 { 0 }
+
+@c(_CGSSetBackgroundEventMaskAndShape)
+public func CGSSetBackgroundEventMaskAndShape(_ connection: Int32, _ mask: UInt32, _ shape: Ref?) -> Int32 { 0 }
+
+/// CGSServerOperationState(operation): whether the window server is in the
+/// midst of an operation, as a switch of users. It never is here.
+@c(_CGSServerOperationState)
+public func CGSServerOperationState(_ operation: Int32) -> Bool { false }
+
+// Drags between processes, through the window server: SystemUIServer
+// registers to take drags onto the menu bar. Taken; none come.
+
+@c(_CoreDragRegisterClient)
+public func CoreDragRegisterClient(_ connection: Int32, _ window: Int32, _ client: UnsafeMutableRawPointer?) -> Int32 { 0 }
+
+@c(_CoreDragInstallTrackingHandlerOnConnection)
+public func CoreDragInstallTrackingHandlerOnConnection(_ connection: Int32, _ handler: UnsafeRawPointer?,
+                                                       _ context: UnsafeMutableRawPointer?, _ a: Int32, _ b: Int32) -> Int32 { 0 }
+
+@c(_CoreDragInstallReceiveHandlerOnConnection)
+public func CoreDragInstallReceiveHandlerOnConnection(_ connection: Int32, _ handler: UnsafeRawPointer?,
+                                                      _ context: UnsafeMutableRawPointer?, _ a: Int32, _ b: Int32) -> Int32 { 0 }
 
 /// kCGErrorSuccess: a sandboxed process may be denied what it never had.
 @c(_CGSSetDenyWindowServerConnections) public func CGSSetDenyWindowServerConnections(_ deny: Bool) -> Int32 { 0 }
@@ -190,6 +306,13 @@ public func CGSUnionRegionWithRect(_ region: Ref?, _ rect: UnsafePointer<CGRect>
     guard let region, let rect else { return 1001 }
     let rects = Unmanaged<WindowRegion>.fromOpaque(region).takeUnretainedValue().rects
     result.pointee = Unmanaged.passRetained(WindowRegion(rects + [rect.pointee])).toOpaque()
+    return 0
+}
+
+@c(_CGSNewEmptyRegion)
+public func CGSNewEmptyRegion(_ result: UnsafeMutablePointer<Ref?>?) -> Int32 {
+    guard let result else { return 1001 }
+    result.pointee = Unmanaged.passRetained(WindowRegion([])).toOpaque()
     return 0
 }
 
