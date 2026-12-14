@@ -670,6 +670,12 @@ typedef struct carbon_region {
 RgnHandle carbon_region_new(const Rect *bounds);
 void carbon_region_dispose(RgnHandle region);
 void carbon_region_recording_free(void *recording);
+
+/// Icon Services (IconRefs.swift, icons.c): an IconRef's family as .icns
+/// bytes, malloc'd, for PlotIconRefInContext; the .icns file a file's icon is
+/// in, its own or its bundle's.
+bool carbon_icon_ref_icns(void *icon, uint8_t **bytes, size_t *size);
+bool carbon_icon_path(const char *path, char *out, size_t size);
 void carbon_region_set(RgnHandle region, const Rect *bounds);
 void carbon_region_copy(RgnHandle source, RgnHandle destination);
 void carbon_region_offset(RgnHandle region, int16_t dh, int16_t dv);
