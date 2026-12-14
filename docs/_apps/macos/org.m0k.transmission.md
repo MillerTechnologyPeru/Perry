@@ -6,21 +6,6 @@ kind: app
 developer: Transmission Project
 tags: [ObjC]
 reports:
-  - pr: 680
-    date: 2026-12-11
-    perry: "afaa9c4d"
-    platform: macos
-    cpu: x86_64
-    app_version: "2.42"
-    hardware: Dell OptiPlex 7020
-    resolution: "515x351"
-    env:
-      - "PERRY_UNIMPLEMENTED=continue"
-      - "PERRY_OBJC_UNRECOGNIZED=continue"
-    os: Debian 13
-    level: 3
-    source: body
-    notes: Shows its legal alert, then after I Accept its main window with the menu bar, the full toolbar, the status bar and the transfer list. A torrent opened with PERRY_APPKIT_OPEN shows its Add window; Add puts it in the list, where it verifies the local data and seeds, drawn with its progress bar. Quitting with it active asks to quit in Transmission's sheet, and Quit ends the app. Tested on afaa9c4d with #680.
   - pr: 274
     date: 2026-11-22
     perry: "faba4457"
@@ -39,6 +24,21 @@ reports:
     screenshots:
       - url: https://github.com/user-attachments/assets/2ffc4cf2-830e-4d29-8b81-be0845b24d5f
         caption: The main window with its toolbar icons, Quick Look's included
+  - pr: 680
+    date: 2026-12-11
+    perry: "afaa9c4d"
+    platform: macos
+    cpu: x86_64
+    app_version: "2.42"
+    hardware: Dell OptiPlex 7020
+    resolution: "515x351"
+    env:
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_OBJC_UNRECOGNIZED=continue"
+    os: Debian 13
+    level: 3
+    source: body
+    notes: Shows its legal alert, then after I Accept its main window with the menu bar, the full toolbar, the status bar and the transfer list. A torrent opened with PERRY_APPKIT_OPEN shows its Add window; Add puts it in the list, where it verifies the local data and seeds, drawn with its progress bar. Quitting with it active asks to quit in Transmission's sheet, and Quit ends the app. Tested on afaa9c4d with #680.
 ---
 
 The BitTorrent client's last release for Leopard, run as its i386 slice under
