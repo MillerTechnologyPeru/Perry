@@ -80,11 +80,59 @@ enum Text {
         var text: String { pieces.map(\.run.text).joined() }
     }
 
+    /// The fonts FontConfig has for characters a font's own face lacks, by
+    /// the font's drawing name and size and the character; nil when none has it.
+    nonisolated(unsafe) private static var fallbackFonts: [String: NSFont?] = [:]
+
+    private static func fallbackFont(for scalar: Unicode.Scalar, from font: NSFont) -> NSFont? {
+        let key = "\(font.drawingName)|\(font.drawingSize)|\(scalar.value)"
+        if let known = fallbackFonts[key] { return known }
+        var found: NSFont?
+        if let face = CoreText.face(font), let lookup = CoreText.glyphForCharacter, lookup(face, scalar.value) == 0 {
+            CTFonts.load()
+            let family = CTFonts.isSystem(font) ? nil : CTFonts.familyName(font)
+            if let name = CTFonts.fontForCharacter?(family?.objCArgument(), scalar.value) {
+                found = NSFont(name: String(objCArgument: name), size: font.size)
+                ObjCRuntime.release(name)
+            }
+        }
+        if fallbackFonts.count > 1024 { fallbackFonts = [:] }
+        fallbackFonts[key] = found
+        return found
+    }
+
+    /// `runs` with each character above ASCII that its font's face has no
+    /// glyph for, as ⎋ is for most, in a run of the font that has it.
+    static func withFallbackFonts(_ runs: [TextRun]) -> [TextRun] {
+        guard runs.contains(where: { $0.text.unicodeScalars.contains { $0.value > 0x7F } }) else { return runs }
+        var result: [TextRun] = []
+        for run in runs {
+            var text = ""
+            var font = run.font
+            func flush() {
+                guard !text.isEmpty else { return }
+                var piece = run
+                piece.text = text
+                piece.font = font
+                result.append(piece)
+                text = ""
+            }
+            for scalar in run.text.unicodeScalars {
+                let wanted = scalar.value > 0x7F ? (fallbackFont(for: scalar, from: run.font) ?? run.font) : font
+                if wanted !== font { flush(); font = wanted }
+                text.unicodeScalars.append(scalar)
+            }
+            flush()
+        }
+        return result
+    }
+
     /// `runs` broken into lines no wider than `width` (infinite for no
     /// wrapping): at newlines, then between words, and within a word too
     /// long for a line. Lines past `style.maximumLines` are left out, and
     /// the last shown is cut short with an ellipsis when text was.
     static func layout(_ runs: [TextRun], width: CGFloat, style: TextStyle = TextStyle()) -> [Line] {
+        let runs = withFallbackFonts(runs)
         var lines: [Line] = []
         var line = Line()
         let wraps = width.isFinite && style.lineBreakMode <= 1
