@@ -27,6 +27,47 @@ static image_callback *added, *removed;
 static uint32_t added_count, removed_count;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 
+// Mac OS X 10.5's image-state handlers (dyld_register_image_state_change_handler),
+// which its libobjc registers to hear of images: the states an image goes
+// through, and what a handler is told.
+enum {
+    state_mapped = 10,
+    state_dependents_mapped = 20,
+    state_rebased = 30,
+    state_bound = 40,
+    state_dependents_initialized = 45,
+    state_initialized = 50,
+    state_terminated = 60,
+};
+typedef struct { const void *header; const char *path; uintptr_t mod_date; } state_image_info;
+typedef const char *(*state_handler)(int state, uint32_t count, const state_image_info *info);
+static struct { int state; bool batch; state_handler handler; } *state_handlers;
+static uint32_t state_handler_count;
+
+// Tells the handlers registered for `state` of these images: a batch handler
+// in one call, the others an image a call. Called without the lock.
+static void notify_state(int state, uint32_t count, const state_image_info *info) {
+    pthread_mutex_lock(&lock);
+    uint32_t n = 0;
+    state_handler *handlers = malloc(sizeof(*handlers) * (state_handler_count ? state_handler_count : 1));
+    bool *batch = malloc(sizeof(*batch) * (state_handler_count ? state_handler_count : 1));
+    for (uint32_t i = 0; i < state_handler_count; i++)
+        if (state_handlers[i].state == state) {
+            handlers[n] = state_handlers[i].handler;
+            batch[n++] = state_handlers[i].batch;
+        }
+    pthread_mutex_unlock(&lock);
+    for (uint32_t i = 0; i < n; i++) {
+        if (batch[i])
+            handlers[i](state, count, info);
+        else
+            for (uint32_t j = 0; j < count; j++)
+                handlers[i](state, 1, &info[j]);
+    }
+    free(handlers);
+    free(batch);
+}
+
 __attribute__((visibility("default")))
 void perry_provider_image_map(const perry_image_info *image) {
     pthread_mutex_lock(&lock);
@@ -49,6 +90,50 @@ void perry_provider_image_map(const perry_image_info *image) {
     for (uint32_t i = 0; i < count; i++)
         callbacks[i](image->header, image->slide);
     free(callbacks);
+    // The loader maps, rebases and binds an image whole before it tells of
+    // it: every state up to bound is passed at once.
+    state_image_info info = { image->header, image->path, 0 };
+    for (int state = state_mapped; state <= state_bound; state += 10)
+        notify_state(state, 1, &info);
+}
+
+// Told as an image's initializers are about to run, its dependencies'
+// having run: dyld's dependents-initialized state.
+__attribute__((visibility("default")))
+void perry_provider_image_init(const perry_image_info *image) {
+    state_image_info info = { image->header, image->path, 0 };
+    notify_state(state_dependents_initialized, 1, &info);
+}
+
+/// Mac OS X 10.5's way to hear of images, which its libobjc uses. A handler
+/// for a state up to bound hears at once of every image already mapped (all
+/// of them bound), a batch handler in one call; then of each image mapped
+/// later. Handlers for later states hear of images that reach them after
+/// they register: dependents-initialized as an image's initializers are
+/// about to run. Initialized and terminated are never reached here (images
+/// are never unloaded), and a handler's refusal of an image is ignored.
+void darwin_dyld_register_image_state_change_handler(int state, bool batch, state_handler handler)
+    DARWIN_SYMBOL(dyld_register_image_state_change_handler);
+void darwin_dyld_register_image_state_change_handler(int state, bool batch, state_handler handler) {
+    pthread_mutex_lock(&lock);
+    state_handlers = realloc(state_handlers, sizeof(*state_handlers) * (state_handler_count + 1));
+    state_handlers[state_handler_count].state = state;
+    state_handlers[state_handler_count].batch = batch;
+    state_handlers[state_handler_count].handler = handler;
+    state_handler_count++;
+    uint32_t count = state <= state_bound ? image_count : 0;
+    state_image_info *info = malloc(sizeof(*info) * (count ? count : 1));
+    for (uint32_t i = 0; i < count; i++)
+        info[i] = (state_image_info){ images[i].header, images[i].path, 0 };
+    pthread_mutex_unlock(&lock);
+    if (count) {
+        if (batch)
+            handler(state, count, info);
+        else
+            for (uint32_t i = 0; i < count; i++)
+                handler(state, 1, &info[i]);
+    }
+    free(info);
 }
 
 // The table is read under its lock: another thread mapping an image moves
@@ -112,6 +197,35 @@ void darwin_dyld_register_func_for_add_image(image_callback callback) {
     free(headers);
     free(slides);
 }
+
+/// Of a fat file's architectures (fields in this machine's byte order),
+/// the one this CPU type runs best: its exact subtype, else the type's
+/// generic one (subtype 0, or 3 for i386's CPU_SUBTYPE_I386_ALL), else
+/// any of the type. Mac OS X 10.5's CoreFoundation picks a bundle's
+/// executable with it.
+typedef struct { int32_t cputype, cpusubtype; uint32_t offset, size, align; } darwin_fat_arch;
+const darwin_fat_arch *darwin_NXFindBestFatArch(int32_t cputype, int32_t cpusubtype, const darwin_fat_arch *archs,
+                                                uint32_t count) DARWIN_SYMBOL(NXFindBestFatArch);
+const darwin_fat_arch *darwin_NXFindBestFatArch(int32_t cputype, int32_t cpusubtype, const darwin_fat_arch *archs,
+                                                uint32_t count) {
+    const darwin_fat_arch *generic = NULL, *any = NULL;
+    for (uint32_t i = 0; i < count; i++) {
+        if (archs[i].cputype != cputype)
+            continue;
+        int32_t subtype = archs[i].cpusubtype & 0x00ffffff;
+        if (subtype == (cpusubtype & 0x00ffffff))
+            return &archs[i];
+        if (!generic && (subtype == 0 || (cputype == 7 && subtype == 3)))
+            generic = &archs[i];
+        if (!any)
+            any = &archs[i];
+    }
+    return generic ? generic : any;
+}
+
+/// Whether dyld is there: it always is.
+bool darwin_dyld_present(void) DARWIN_SYMBOL(_dyld_present);
+bool darwin_dyld_present(void) { return true; }
 
 // Images are never unloaded, so these callbacks are never called.
 void darwin_dyld_register_func_for_remove_image(image_callback callback) DARWIN_SYMBOL(_dyld_register_func_for_remove_image);
