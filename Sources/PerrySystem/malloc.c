@@ -253,19 +253,15 @@ static size_t block_room(const void *ptr) {
             goto done;
         if (!read_memory(chunk - head[0] + total - 1, &last, 1)) goto done;
     } else {
-        // In an arena: the block after says whether this one is in use,
-        // and the one before, if it is free, how long it is.
+        // In an arena: the block after says whether this one is in use. The
+        // block before is not looked at: other threads allocate from it
+        // while this is read, and a live block must never measure 0, which
+        // Chromium takes for a size and writes past the block by.
         if (!read_memory(chunk + size, next, sizeof next)) goto done;
         size_t next_size = next[1] & ~(size_t)FLAGS;
         if (!(next[1] & PREVIOUS_IN_USE) || (next[1] & MAPPED) || next_size < HEADER || (next_size & (HEADER - 1))
             || next_size > largest)
             goto done;
-        if (!(head[1] & PREVIOUS_IN_USE)) {
-            size_t before[2];
-            if (head[0] < 2 * HEADER || (head[0] & (HEADER - 1)) || head[0] > chunk || !read_memory(chunk - head[0], before, sizeof before)
-                || (before[1] & ~(size_t)FLAGS) != head[0])
-                goto done;
-        }
         if (head[1] & OTHER_ARENA) {
             uintptr_t heap = chunk & ~(heap_span - 1);
             size_t record[4];
