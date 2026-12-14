@@ -181,7 +181,8 @@ kern_return_t darwin_vm_remap(mach_port_t target, uintptr_t *address, size_t siz
         fclose(maps);
     }
     void *hint = (flags & 1) ? NULL : (void *)*address;
-    void *memory = mmap(hint, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | (hint ? MAP_FIXED : 0), -1, 0);
+    void *memory = hint ? mmap(hint, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0)
+                        : perry_map_pages(size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (memory == MAP_FAILED)
         return KERN_RESOURCE_SHORTAGE;
     memcpy(memory, (const void *)source_address, size);
@@ -247,8 +248,14 @@ kern_return_t darwin_mach_vm_remap(mach_port_t target, uint64_t *address, uint64
         close(fd);
     }
     // An old size of 0 maps a shared mapping's pages a second time.
-    void *memory = (flags & 1) ? mremap(origin, 0, size, MREMAP_MAYMOVE)
-                               : mremap(origin, 0, size, MREMAP_MAYMOVE | MREMAP_FIXED, (void *)(uintptr_t)*address);
+    void *place = (void *)(uintptr_t)*address;
+    if (flags & 1) {
+        // A Darwin page to move to.
+        place = perry_map_pages(size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (place == MAP_FAILED)
+            return KERN_RESOURCE_SHORTAGE;
+    }
+    void *memory = mremap(origin, 0, size, MREMAP_MAYMOVE | MREMAP_FIXED, place);
     if (memory == MAP_FAILED)
         return KERN_RESOURCE_SHORTAGE;
     *address = (uintptr_t)memory;
@@ -1999,7 +2006,9 @@ static kern_return_t map_entry(uint64_t *address, uint64_t size, int flags, mach
     int sharing = copy ? MAP_PRIVATE : MAP_SHARED;
     void *memory;
     if (flags & 1) {
-        memory = mmap(NULL, (size_t)size, linux_protection, sharing, fd, (off_t)offset);
+        // On a Darwin page: a program rounds the address down to one to
+        // unmap it, and would take what is before it too.
+        memory = perry_map_pages((size_t)size, linux_protection, sharing, fd, (off_t)offset);
     } else {
         void *hint = (void *)(uintptr_t)*address;
         memory = mmap(hint, (size_t)size, linux_protection,
@@ -2439,7 +2448,7 @@ static void ipc_deliver(uint8_t *packet, size_t length, int *fds, int fd_count) 
             }
         } else if (refs[i].kind == 2) {
             size_t whole = ((size_t)refs[i].size + 4095) & ~(size_t)4095;
-            void *memory = mmap(NULL, whole, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+            void *memory = perry_map_pages(whole, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
             if (memory != MAP_FAILED) {
                 memcpy(memory, blob_next, (size_t)refs[i].size);
                 addresses[i] = (uint64_t)(uintptr_t)memory;
