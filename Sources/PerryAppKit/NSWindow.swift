@@ -1078,6 +1078,8 @@ open class NSWindow: NSResponder {
     }
     @ObjCMethod("disableScreenUpdatesUntilFlush") func disableScreenUpdatesUntilFlush() {}
     @ObjCMethod("flushWindow") func flushWindow() { Windows.layersChanged() }
+    /// What's drawn is shown as it's drawn, so there's nothing held to flush.
+    @ObjCMethod("flushWindowIfNeeded") func flushWindowIfNeeded() { flushWindow() }
     @ObjCMethod("useOptimizedDrawing:") func useOptimizedDrawing(_ value: Bool) {}
 
     /// The SDL window and its renderer, made when the window is first shown.
