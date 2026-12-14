@@ -1460,17 +1460,56 @@ static __thread char *dl_error;
 
 enum { DARWIN_RTLD_NEXT = -1, DARWIN_RTLD_DEFAULT = -2, DARWIN_RTLD_SELF = -3, DARWIN_RTLD_MAIN_ONLY = -5 };
 
+// A bare name's file in a DYLD_LIBRARY_PATH directory, as dyld looks for
+// it first: FNA games put their libraries in osx/ and name it there.
+static char *library_path_file(const char *name) {
+    const char *list = getenv("DYLD_LIBRARY_PATH");
+    if (!list || strchr(name, '/'))
+        return NULL;
+    while (*list) {
+        size_t length = strcspn(list, ":");
+        char candidate[PATH_MAX];
+        if (length && snprintf(candidate, sizeof(candidate), "%.*s/%s", (int)length, list, name) < (int)sizeof(candidate) &&
+            access(candidate, F_OK) == 0)
+            return realpath(candidate, NULL);
+        list += length;
+        if (*list == ':')
+            list++;
+    }
+    return NULL;
+}
+
 void *darwin_dlopen(const char *path, int mode) DARWIN_SYMBOL(dlopen);
 void *darwin_dlopen(const char *path, int mode) {
     (void)mode;
+    char *found = path ? library_path_file(path) : NULL;
+    if (found) {
+        void *handle = darwin_dlopen(found, mode);
+        free(found);
+        return handle;
+    }
+    // A bare name that isn't there, and isn't a system library's (those are
+    // named "libc.dylib", and dyld finds them in /usr/lib), fails: Mono
+    // tries "libCSteamworks" before "libCSteamworks.dylib", and keeps the
+    // first that opens.
+    size_t length = path ? strlen(path) : 0;
+    if (length && !strchr(path, '/') && strcmp(path, "__Internal") != 0 &&
+        (length < 6 || strcmp(path + length - 6, ".dylib") != 0) && access(path, F_OK) != 0) {
+        static __thread char message[PATH_MAX + 64];
+        snprintf(message, sizeof(message), "dlopen(%s, 0x%04x): tried: '%s' (no such file)", path, mode, path);
+        dl_error = message;
+        return NULL;
+    }
     library_handle *handle = calloc(1, sizeof(*handle));
     // The program, and libraries such as Mono's "__Internal" in it.
     if (path && *path && strcmp(path, "__Internal") != 0) {
         handle->name = strdup(path);
         // A Mach-O library of the app's own that isn't loaded yet is, with
-        // what it links. Anything else is one of the system's, by name.
+        // what it links. Anything else is one of the system's, by name;
+        // /usr/local holds none of them.
+        bool system = strncmp(path, "/usr/", 5) == 0 && strncmp(path, "/usr/local/", 11) != 0;
         if (path[0] == '/' && perry_system_load_library && !perry_system_load_library(path) &&
-            strncmp(path, "/System/", 8) != 0 && strncmp(path, "/usr/", 5) != 0 &&
+            strncmp(path, "/System/", 8) != 0 && !system &&
             strncmp(path, "/Library/", 9) != 0 && access(path, F_OK) != 0) {
             // A file of the app's that isn't there fails, as Mono's probing
             // for "<assembly>.dylib" ahead-of-time code expects.
