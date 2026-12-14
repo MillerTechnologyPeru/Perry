@@ -259,6 +259,9 @@ final class SourceState: @unchecked Sendable {
         case ImageTypes.jpeg:
             entries.append(("{JFIF}", NSMutableDictionary.of([("DensityUnit", .number(1)), ("XDensity", .number(info.dpi_x)),
                                                               ("YDensity", .number(info.dpi_y))])))
+            if let payload = jpegExif, let cameraTags = jpegCameraExif(payload) {
+                entries.append(("{Exif}", NSMutableDictionary.of([("PerryJPEGExif", NSData.of(cameraTags))])))
+            }
         default: break
         }
         return NSMutableDictionary.of(entries)
@@ -405,6 +408,42 @@ public func CGImageSourceCopyPropertiesAtIndex(_ source: Ref?, _ index: Int, _ o
     Sources.state(source)?.properties(at: index)?.objCOwnedReturnValue() ?? nil
 }
 
+/// The first Exif APP1 payload, copied for QuickTime's user-data bridge.
+@c(_PerryCGImageSourceCopyJPEGExif)
+public func PerryCGImageSourceCopyJPEGExif(_ source: Ref?) -> Ref? {
+    guard let exif = Sources.state(source)?.jpegExif else { return nil }
+    return NSData.of(exif).objCOwnedReturnValue()
+}
+
+extension SourceState {
+    var jpegExif: [UInt8]? {
+        guard type == ImageTypes.jpeg else { return nil }
+        var offset = 2
+        while offset < bytes.count, bytes[offset] == 0xff {
+            repeat { offset += 1 } while offset < bytes.count && bytes[offset] == 0xff
+            guard offset + 2 < bytes.count, bytes[offset] != 0xda, bytes[offset] != 0xd9 else { break }
+            let marker = bytes[offset]
+            let length = Int(bytes[offset + 1]) * 256 + Int(bytes[offset + 2])
+            let end = offset + 1 + length
+            guard length >= 2, end <= bytes.count else { break }
+            let payload = bytes[offset + 3..<end]
+            if marker == 0xe1, payload.starts(with: [69, 120, 105, 102, 0, 0]) { return Array(payload) }
+            offset = end
+        }
+        return nil
+    }
+}
+
+private func jpegCameraExif(_ bytes: [UInt8], orientation: UInt16 = 0) -> [UInt8]? {
+    var payload: UnsafeMutablePointer<UInt8>?
+    let length = bytes.withUnsafeBufferPointer {
+        perry_jpeg_copy_camera_exif($0.baseAddress, $0.count, orientation, &payload)
+    }
+    guard let payload else { return nil }
+    defer { free(payload) }
+    return Array(UnsafeBufferPointer(start: payload, count: length))
+}
+
 @c(_CGImageSourceCreateImageAtIndex)
 public func CGImageSourceCreateImageAtIndex(_ source: Ref?, _ index: Int, _ options: Ref?) -> Ref? {
     Sources.state(source)?.image(at: index)
@@ -463,9 +502,23 @@ final class DestinationState: @unchecked Sendable {
             }
             let quality = Int32(((first.options.number("kCGImageDestinationLossyCompressionQuality")
                 ?? properties.number("kCGImageDestinationLossyCompressionQuality") ?? 0.8) * 100).rounded())
-            let orientation = Int32(first.options.number("Orientation") ?? properties.number("Orientation") ?? 1)
-            ok = perry_jpeg_encode(pixels, Int32(first.bitmap.width), Int32(first.bitmap.height), max(1, min(100, quality)), orientation,
-                                   &out, &size)
+            let orientation = first.options.number("Orientation") ?? properties.number("Orientation")
+            var exif: [UInt8] = []
+            if let quickTimeExif = first.options.dictionary?.object("PerryJPEGExif")?.as(NSData.self),
+               quickTimeExif.length() <= 65_533 {
+                exif = quickTimeExif.array
+            } else if let exifProperties = first.options.dictionary?.object("{Exif}")?.as(NSDictionary.self),
+                      let cameraExif = exifProperties.object("PerryJPEGExif")?.as(NSData.self),
+                      cameraExif.length() <= 65_533 {
+                let suppliedOrientation = orientation.flatMap(UInt16.init(exactly:)) ?? 0
+                exif = suppliedOrientation == 0 ? cameraExif.array
+                    : jpegCameraExif(cameraExif.array, orientation: suppliedOrientation) ?? []
+            }
+            let encodedOrientation = orientation.flatMap(Int32.init(exactly:)) ?? 1
+            ok = exif.withUnsafeBufferPointer {
+                perry_jpeg_encode(pixels, Int32(first.bitmap.width), Int32(first.bitmap.height), max(1, min(100, quality)),
+                                  encodedOrientation, $0.baseAddress, $0.count, &out, &size)
+            }
         default:
             let straight = images.map { $0.bitmap.straight }
             var frames: [perry_frame] = []
