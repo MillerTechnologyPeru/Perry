@@ -163,6 +163,21 @@ extension TextFieldStyle where Self == PlainTextFieldStyle {
     public static var plain: PlainTextFieldStyle { PlainTextFieldStyle() }
 }
 
+/// A text field style with a rounded border.
+@available(OpenSwiftUI_v1_0, *)
+public struct RoundedBorderTextFieldStyle: TextFieldStyle {
+    public init() {}
+
+    public func _body(configuration: TextField<_Label>) -> some View {
+        configuration
+    }
+}
+
+@available(OpenSwiftUI_v1_0, *)
+extension TextFieldStyle where Self == RoundedBorderTextFieldStyle {
+    public static var roundedBorder: RoundedBorderTextFieldStyle { RoundedBorderTextFieldStyle() }
+}
+
 @available(OpenSwiftUI_v1_0, *)
 extension View {
     /// Sets the style for text fields within this view: text fields draw themselves.
@@ -226,10 +241,32 @@ nonisolated public struct ButtonMenuStyle: MenuStyle {
     }
 }
 
+/// A menu style that shows its label as a borderless button, on macOS.
+@available(OpenSwiftUI_v2_0, *)
+nonisolated public struct BorderlessButtonMenuStyle: MenuStyle {
+    nonisolated public init() {}
+
+    nonisolated public func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+    }
+}
+
+@available(OpenSwiftUI_v2_0, *)
+extension MenuStyle where Self == BorderlessButtonMenuStyle {
+    public static var borderlessButton: BorderlessButtonMenuStyle { BorderlessButtonMenuStyle() }
+}
+
 @available(OpenSwiftUI_v2_0, *)
 extension View {
     /// Sets the style for menus within this view: menus draw themselves.
     nonisolated public func menuStyle<S>(_ style: S) -> some View where S: MenuStyle {
+        self
+    }
+
+    /// Sets whether menus within this view show an indicator: menus draw
+    /// themselves.
+    @available(OpenSwiftUI_v3_0, *)
+    nonisolated public func menuIndicator(_ visibility: Visibility) -> some View {
         self
     }
 }
