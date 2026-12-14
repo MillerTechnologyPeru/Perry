@@ -120,6 +120,24 @@ final class DisplayLink: @unchecked Sendable {
     }
 }
 
+@c(_CVGetCurrentHostTime)
+public func CVGetCurrentHostTime() -> UInt64 {
+    UInt64(DisplayLink.now())
+}
+
+@c(_CVGetHostClockFrequency)
+public func CVGetHostClockFrequency() -> Double {
+    Double(DisplayLink.timeScale)
+}
+
+@c(_CVGetHostClockMinimumTimeDelta)
+public func CVGetHostClockMinimumTimeDelta() -> UInt32 {
+    var resolution = timespec()
+    guard clock_getres(CLOCK_MONOTONIC, &resolution) == 0 else { return 1 }
+    let ticks = Int64(resolution.tv_sec) * Int64(DisplayLink.timeScale) + Int64(resolution.tv_nsec)
+    return UInt32(clamping: ticks)
+}
+
 private let kCVReturnSuccess: Int32 = 0
 private let kCVReturnInvalidArgument: Int32 = -6661
 private let kCVReturnDisplayLinkAlreadyRunning: Int32 = -6671
