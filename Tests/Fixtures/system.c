@@ -73,6 +73,7 @@ int sigprocmask(int, const unsigned int *, unsigned int *);
 #define SIGUSR1 30
 #define SA_SIGINFO 0x40
 
+int socket(int, int, int);
 int socketpair(int, int, int, int *);
 int setsockopt(int, int, int, const void *, unsigned int);
 int getsockopt(int, int, int, void *, unsigned int *);
@@ -81,6 +82,12 @@ int close(int);
 #define SOCK_STREAM 1
 #define SOL_SOCKET 0xffff
 #define SO_RCVTIMEO 0x1006
+#define AF_INET 2
+#define IPPROTO_TCP 6
+#define TCP_NOPUSH 4
+#define TCP_KEEPALIVE 0x10
+#define TCP_KEEPINTVL 0x101
+#define TCP_KEEPCNT 0x102
 
 // MARK: - Threads
 
@@ -209,6 +216,20 @@ static void sockets(void) {
     printf("timeout %ld %d size %u\n", (long)read_back.tv_sec, read_back.tv_usec, size == sizeof(read_back));
     close(pair[0]);
     close(pair[1]);
+
+    int tcp = socket(AF_INET, SOCK_STREAM, 0);
+    int on = 1, idle = 60, interval = 7, count = 3;
+    int failed = setsockopt(tcp, IPPROTO_TCP, TCP_NOPUSH, &on, sizeof(on));
+    failed |= setsockopt(tcp, IPPROTO_TCP, TCP_KEEPALIVE, &idle, sizeof(idle));
+    failed |= setsockopt(tcp, IPPROTO_TCP, TCP_KEEPINTVL, &interval, sizeof(interval));
+    failed |= setsockopt(tcp, IPPROTO_TCP, TCP_KEEPCNT, &count, sizeof(count));
+    idle = interval = count = 0;
+    size = sizeof(int);
+    getsockopt(tcp, IPPROTO_TCP, TCP_KEEPALIVE, &idle, &size);
+    getsockopt(tcp, IPPROTO_TCP, TCP_KEEPINTVL, &interval, &size);
+    getsockopt(tcp, IPPROTO_TCP, TCP_KEEPCNT, &count, &size);
+    printf("keepalive %d %d %d %d\n", failed, idle, interval, count);
+    close(tcp);
 }
 
 int main(void) {
