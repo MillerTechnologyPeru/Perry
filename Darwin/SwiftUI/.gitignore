@@ -12,5 +12,5 @@
 /OpenAttributeGraph/Sources/OpenAttributeGraphCxx/include/OpenAttributeGraph/Private/CFRuntime.h
 /OpenRenderBox/Sources/OpenRenderBoxCxx/include/OpenRenderBox/ORBTargetConditionals.h
 /OpenRenderBox/Sources/OpenRenderBoxCxx/include/OpenRenderBox/CFCGTypes.h
-/OpenSwiftUI/Sources/SwiftCorelibs/
-/OpenSwiftUI/Sources/OpenSwiftUI_SPI/OpenSwiftUITargetConditionals.h
+/OpenSwiftUI/
+/.OpenSwiftUI.*/

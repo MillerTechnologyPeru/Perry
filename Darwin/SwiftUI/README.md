@@ -1,7 +1,7 @@
 # SwiftUI
 
 Perry's SwiftUI.framework: OpenSwiftUI and the packages it builds on, built
-for iOS arm64 with library evolution under SwiftUI's ABI names, so apps built
+for iOS arm64 and Mac Catalyst x86_64 with library evolution under SwiftUI's ABI names, so apps built
 against Apple's SwiftUI bind to it by the same Swift symbols.
 `Scripts/build-swiftui.sh` builds it on a Mac into the Swift runtime directory
 (`PERRY_SWIFT_RUNTIME`). The loader finds `SwiftUI.framework/SwiftUI` there
@@ -9,12 +9,14 @@ and loads it as a Mach-O image.
 
 ## Sources
 
-Only MIT-licensed sources are kept here. Each directory is a Swift package,
-with its manifest, sources, tests and license:
+The build script fetches OpenSwiftUI from the Perry fork at the commit pinned
+in the script (currently `537003386f7388a3a56b8e573d3563ec9aa619cd`). It
+stages the package next to its local dependencies and applies
+`OpenSwiftUI-Perry.patch`, which carries Perry's edits from the former source
+copy. The Git objects are cached under `.build/perry-swiftui/upstream`.
 
-- `OpenSwiftUI`: https://github.com/OpenSwiftUIProject/OpenSwiftUI at e693ac1,
-  with the `perry` branch of https://github.com/MillerTechnologyPeru/OpenSwiftUI
-  (537003386f; see below).
+The other packages keep their MIT-licensed sources here:
+
 - `OpenAttributeGraph`: https://github.com/OpenSwiftUIProject/OpenAttributeGraph at 46f2e1b.
 - `Compute`: https://github.com/OpenSwiftUIProject/Compute at 41ecaef. This is the
   attribute graph the build uses.

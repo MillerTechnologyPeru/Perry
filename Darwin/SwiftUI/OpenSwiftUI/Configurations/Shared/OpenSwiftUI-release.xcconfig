@@ -1,3 +1,0 @@
-#include "basic/OpenSwiftUI.xcconfig"
-#include "basic/release.xcconfig"
-#include "basic/common.xcconfig"
