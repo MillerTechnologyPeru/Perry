@@ -2,13 +2,17 @@
 //  ORBDisplayListInterpolator.m
 //  OpenRenderBox
 
-#include <OpenRenderBoxObjC/Render/ORBDisplayListInterpolator.h>
+#include <OpenRenderBox/ORBDisplayListInterpolator.h>
 
 #if ORB_OBJC_FOUNDATION
 
+ORBDisplayListInterpolatorOptionKey const ORBDisplayListInterpolatorTransition = @"transition";
+ORBDisplayListInterpolatorOptionKey const ORBDisplayListInterpolatorAnimation = @"animation";
+ORBDisplayListInterpolatorOptionKey const ORBDisplayListInterpolatorFadeInOutFraction = @"fadeInOutFraction";
+
 @implementation ORBDisplayListInterpolator
 
-// TODO
+- (void)drawInState:(ORBDrawingState)state by:(float)by {}
 
 @end
 

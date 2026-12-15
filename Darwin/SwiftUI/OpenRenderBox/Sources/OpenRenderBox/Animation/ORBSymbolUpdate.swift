@@ -2,10 +2,9 @@
 //  ORBSymbolUpdate.swift
 //  OpenRenderBox
 
-public import OpenCoreGraphicsShims
-public import OpenRenderBoxCxx
-
 #if !canImport(ObjectiveC)
+public import OpenCoreGraphicsShims
+public import OpenRenderBoxCxx.C
 
 extension ORBSymbolUpdate {
     public var nextTime: Double { .infinity }
@@ -28,11 +27,9 @@ extension ORBSymbolUpdateLayer {
     public var defaultColor: CGColor? { nil }
 
     public func draw(in state: ORBDrawingState, color: ORBColor, opacity: Float, blendMode: ORBBlendMode, flags: ORBSymbolUpdateLayerFlags) {}
-}
-#endif
 
-#if !canImport(ObjectiveC) || !OPENRENDERBOX_CF_CGTYPES
-extension ORBSymbolUpdateLayer {
+    public func clip(in state: ORBDrawingState, alpha: Float, mode: UInt32, flags: ORBSymbolUpdateLayerFlags) {}
+
     public func path(transform: UnsafeMutablePointer<CGAffineTransform>, flags: ORBSymbolUpdateLayerFlags) -> ORBPath {
         transform.pointee = .identity
         return .null
