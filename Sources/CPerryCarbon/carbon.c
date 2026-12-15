@@ -269,6 +269,9 @@ void carbon_BlockZero(void *destination, long size) {
 
 UPP(EventHandler)
 UPP(EventLoopTimer)
+UPP(EventLoopIdleTimer)
+UPP(DragTrackingHandler)
+UPP(DragReceiveHandler)
 UPP(AEEventHandler)
 UPP(AEIdle)
 UPP(AEFilter)
