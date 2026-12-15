@@ -526,6 +526,9 @@ open class NSApplication: NSResponder {
     @ObjCMethod("activate") func activateApp() { activate(true) }
     @ObjCMethod("deactivate") func deactivate() { activate(false) }
     @ObjCMethod("yieldActivationToApplication:") func yieldActivation(to application: NSObject?) {}
+    /// Private: that no panel of the app activates it when clicked. Panels
+    /// here don't activate apps.
+    @ObjCMethod("_setAllPanelsNonactivating:") func setAllPanelsNonactivating(_ value: Bool) {}
     @ObjCMethod("hide:")
     func hide(_ sender: NSObject?) {
         guard !hidden else { return }

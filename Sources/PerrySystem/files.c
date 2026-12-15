@@ -433,13 +433,38 @@ static bool disc_path(const char *path, char *out, size_t size) {
     return false;
 }
 
+/// The file at an absolute path in PERRY_DARWIN_ROOT, a Mac OS X install,
+/// in any case, as HFS+ finds it: Apple's own programs open their system's
+/// files by absolute paths a Linux host lacks.
+static bool darwin_root_file(const char *path, char *out, size_t size) {
+    static const char *root;
+    static bool read;
+    if (!read) {
+        const char *setting = getenv("PERRY_DARWIN_ROOT");
+        root = setting && *setting ? setting : NULL;
+        read = true;
+    }
+    if (!root || path[0] != '/')
+        return false;
+    char rooted[PATH_MAX];
+    if (snprintf(rooted, sizeof(rooted), "%s%s", root, path) >= (int)sizeof(rooted))
+        return false;
+    struct stat info;
+    if (lstat(rooted, &info) == 0) {
+        snprintf(out, size, "%s", rooted);
+        return true;
+    }
+    return path_in_any_case(rooted, out, size);
+}
+
 /// Whether a failed lookup of `path` is worth trying again: it was not
-/// found, and another name for it is, in another case, a system file
-/// made here or a disc's. errno is kept.
+/// found, and another name for it is, in the Darwin root, in another case,
+/// a system file made here or a disc's. errno is kept.
 static bool other_case(const char *path, char *out, size_t size) {
     if (errno != ENOENT)
         return false;
-    bool found = disc_path(path, out, size) || darwin_system_file(path, out, size) || path_in_any_case(path, out, size);
+    bool found = disc_path(path, out, size) || darwin_root_file(path, out, size) ||
+                 darwin_system_file(path, out, size) || path_in_any_case(path, out, size);
     errno = ENOENT;
     return found;
 }
@@ -1890,6 +1915,27 @@ int darwin_getmntinfo32(struct darwin_statfs32 **out, int flags) {
         DISC_TRACE("getmntinfo: %s on %s", volumes[i].f_mntfromname, volumes[i].f_mntonname);
     }
     *out = volumes;
+    return count;
+}
+
+// getfsstat in the layout before 64-bit inodes, which Mac OS X 10.5's
+// programs ask for: how many there are with no buffer, else as many as fit.
+int darwin_getfsstat32(struct darwin_statfs32 *out, int size, int mode) DARWIN_SYMBOL(getfsstat);
+int darwin_getfsstat32(struct darwin_statfs32 *out, int size, int mode) {
+    (void)mode;
+    struct darwin_statfs info[1 + PERRY_MAX_DISCS];
+    int count = mounted(info);
+    if (!out) return count;
+    if (size < 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    int room = size / (int)sizeof(*out);
+    if (count > room) count = room;
+    for (int i = 0; i < count; i++) {
+        statfs_to_32(0, &info[i], &out[i]);
+        if (i > 0) strcpy(out[i].f_fstypename, "cd9660");
+    }
     return count;
 }
 

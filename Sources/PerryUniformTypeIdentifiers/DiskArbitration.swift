@@ -414,6 +414,51 @@ public func DARegisterDiskUnmountApprovalCallback(_ session: UnsafeMutableRawPoi
 public func DARegisterDiskEjectApprovalCallback(_ session: UnsafeMutableRawPointer?, _ match: UnsafeRawPointer?,
                                                 _ callback: UnsafeRawPointer?, _ context: UnsafeMutableRawPointer?) {}
 
+// No disks come, go or change here, so these never call back.
+@c(_DARegisterDiskAppearedCallback)
+public func DARegisterDiskAppearedCallback(_ session: UnsafeMutableRawPointer?, _ match: UnsafeRawPointer?,
+                                           _ callback: UnsafeRawPointer?, _ context: UnsafeMutableRawPointer?) {}
+
+@c(_DARegisterDiskDisappearedCallback)
+public func DARegisterDiskDisappearedCallback(_ session: UnsafeMutableRawPointer?, _ match: UnsafeRawPointer?,
+                                              _ callback: UnsafeRawPointer?, _ context: UnsafeMutableRawPointer?) {}
+
+@c(_DARegisterDiskDescriptionChangedCallback)
+public func DARegisterDiskDescriptionChangedCallback(_ session: UnsafeMutableRawPointer?, _ match: UnsafeRawPointer?,
+                                                     _ watch: UnsafeRawPointer?, _ callback: UnsafeRawPointer?,
+                                                     _ context: UnsafeMutableRawPointer?) {}
+
+@c(_DAApprovalSessionScheduleWithRunLoop)
+public func DAApprovalSessionScheduleWithRunLoop(_ session: UnsafeMutableRawPointer?, _ runLoop: UnsafeMutableRawPointer?,
+                                                 _ mode: UnsafeMutableRawPointer?) {}
+
+/// A session for approving unmounts and ejects, which is a session as any.
+@c(_DAApprovalSessionCreate)
+public func DAApprovalSessionCreate(_ allocator: UnsafeRawPointer?) -> UnsafeMutableRawPointer? {
+    DiskArbitrationSession.objCClass.ownedInstance()
+}
+
+// MARK: - The API before Mac OS X 10.4
+
+// DiskArbStart and its callbacks. They talk to the disk arbitration daemon over Mach, and there
+// is none here: DiskArbStart fails (KERN_FAILURE), which the program goes on
+// without, and the rest are taken.
+
+@c(_DiskArbStart)
+public func DiskArbStart(_ port: UnsafeMutablePointer<UInt32>?) -> Int32 {
+    port?.pointee = 0
+    return 5
+}
+
+@c(_DiskArbAddCallbackHandler)
+public func DiskArbAddCallbackHandler(_ type: Int32, _ callback: UnsafeRawPointer?, _ overwrite: Int32) -> Int32 { 0 }
+
+@c(_DiskArbClientHandlesUnrecognizedDisks)
+public func DiskArbClientHandlesUnrecognizedDisks(_ types: Int32, _ priority: Int32) -> Int32 { 0 }
+
+@c(_DiskArbUpdateClientFlags)
+public func DiskArbUpdateClientFlags() -> Int32 { 0 }
+
 // MARK: - Disks
 
 @c(_DADiskGetTypeID) public func DADiskGetTypeID() -> UInt { diskTypeID }

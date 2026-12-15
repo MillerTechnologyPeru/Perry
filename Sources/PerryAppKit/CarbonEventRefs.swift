@@ -241,6 +241,12 @@ public func TSMSetDocumentProperty(_ document: UnsafeRawPointer?, _ tag: UInt32,
     return noErr
 }
 
+/// Boolean TSMShouldTextInputMenuBeDisplayed(void): whether the menu bar
+/// shows the input menu, Mac OS X's own. The
+/// desktop shows its own input method's.
+@c(_TSMShouldTextInputMenuBeDisplayed)
+public func TSMShouldTextInputMenuBeDisplayed() -> Bool { false }
+
 /// OSStatus TSMRemoveDocumentProperty(TSMDocumentID, TSMDocumentPropertyTag):
 /// removing one never set is not an error.
 @c(_TSMRemoveDocumentProperty)

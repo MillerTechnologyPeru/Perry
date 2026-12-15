@@ -434,7 +434,9 @@ static void link_provider(perry_loader *loader, perry_provider *provider, const 
     // symbol, so programs that never use them never load them. Programs
     // linked against older SDKs bind NSObject to CoreFoundation, which
     // re-exported libobjc's root classes.
-    if (strcmp(short_name, "System") == 0)
+    // Not in native mode: 10.5 has no libdispatch, and Perry's would bring
+    // Perry's libobjc into a process that has Apple's.
+    if (strcmp(short_name, "System") == 0 && !loader->native)
         provider->reexports[0] = LIBDISPATCH;
     if (strcmp(short_name, "Foundation") == 0) {
         provider->reexports[0] = CFNETWORK;
@@ -1311,6 +1313,10 @@ void perry_resolve_pending_ivar_offsets(perry_loader *loader) {
 /// starting with k and a capital is.
 static void *string_constant(perry_loader *loader, const char *name) {
     if (name[0] != '_' || strncmp(name, "_OBJC_", 6) == 0) return NULL;
+    // A private name has a C underscore of its own (_LSModifyNotification is
+    // the function __LSModifyNotification, as _kLSFoo would be a constant):
+    // the prefixes and the k are looked for after it.
+    const char *public_name = name[1] == '_' ? name + 1 : name;
     // LaunchServices, Accessibility, the File Manager, Apple Events and
     // Search Kit name their constants kLS…, kAX…, kAE… too
     // (LSCopyItemAttribute is a function). Search Kit's functions are named
@@ -1322,7 +1328,7 @@ static void *string_constant(perry_loader *loader, const char *name) {
                                                      "_SKSearch", "_SKSummary", "_SKLoad" };
     for (size_t i = 0; i < sizeof(function_prefixes) / sizeof(function_prefixes[0]); i++) {
         size_t length = strlen(function_prefixes[i]);
-        if (strncmp(name, function_prefixes[i], length) == 0 && name[length] >= 'A' && name[length] <= 'Z')
+        if (strncmp(public_name, function_prefixes[i], length) == 0 && public_name[length] >= 'A' && public_name[length] <= 'Z')
             return NULL;
     }
     static const char *const families[] = { "_NSUserActivityType", "_AVCaptureDeviceType", "_AVCaptureSessionPreset",
@@ -1339,7 +1345,7 @@ static void *string_constant(perry_loader *loader, const char *name) {
         family = strncmp(name, families[i], strlen(families[i])) == 0;
     // The C frameworks name their constants with a k (kCMSampleAttachmentKey_…,
     // kCVPixelBuffer…, kCGImage…): always data, never a function.
-    if (!family && name[1] == 'k' && name[2] >= 'A' && name[2] <= 'Z')
+    if (!family && public_name[1] == 'k' && public_name[2] >= 'A' && public_name[2] <= 'Z')
         family = true;
     static const char *const endings[] = { "Notification", "NotificationName", "Key", "Attribute", "AttributeName", "Identifier",
                                            "ErrorDomain", "PboardType", "Role", "Subrole", "Action", "Binding", "BindingOption",

@@ -376,6 +376,45 @@ public func CFURLCreateFromFileSystemRepresentation(_ allocator: UnsafeRawPointe
     return CFURLs.make(URLs.fileURL(path, isDirectory: isDirectory))
 }
 
+/// _CFURLCreateFromPropertyListRepresentation(allocator, representation):
+/// a URL from what _CFURLCopyPropertyListRepresentation made of one, a
+/// dictionary of its string (_CFURLString), the string's kind
+/// (_CFURLStringType: 0 a POSIX path, 15 a URL) and any base (_CFURLBaseURLString).
+@c(__CFURLCreateFromPropertyListRepresentation)
+public func _CFURLCreateFromPropertyListRepresentation(_ allocator: UnsafeRawPointer?, _ representation: id?) -> id? {
+    func value(_ key: String) -> id? {
+        let name = Strings.make(key)
+        defer { ObjC.release(name) }
+        return ObjC.send(representation, ObjC.selector("objectForKey:"), name)
+    }
+    guard let string = Strings.value(of: value("_CFURLString")) else { return nil }
+    let kind = value("_CFURLStringType").map { ObjC.sendInt($0, ObjC.selector("integerValue"), nil) } ?? 15
+    let base = Strings.value(of: value("_CFURLBaseURLString")).flatMap { URL(string: $0) }
+    switch kind {
+    case 0: return CFURLs.make(URLs.fileURL(string, isDirectory: string.hasSuffix("/")))
+    default: return CFURLs.make(URL(string: string, relativeTo: base))
+    }
+}
+
+/// _CFURLCopyPropertyListRepresentation(url) (+1): the URL as a dictionary
+/// _CFURLCreateFromPropertyListRepresentation makes it from again, of its
+/// string as a URL (type 15).
+@c(__CFURLCopyPropertyListRepresentation)
+public func _CFURLCopyPropertyListRepresentation(_ url: id?) -> id? {
+    guard let url = CFURLs.url(url), let cls = ObjC.getClass("NSMutableDictionary") else { return nil }
+    let dictionary = ObjC.send(ObjC.send(UnsafeMutableRawPointer(cls), ObjC.selector("alloc")), ObjC.selector("init"))
+    func set(_ key: String, _ object: id?) {
+        let name = Strings.make(key)
+        _ = ObjC.send(dictionary, ObjC.selector("setObject:forKey:"), object, name)
+        ObjC.release(name)
+        ObjC.release(object)
+    }
+    set("_CFURLString", Strings.make(url.relativeString))
+    set("_CFURLStringType", Numbers.make(nil, .signed(15)))
+    if let base = url.baseURL { set("_CFURLBaseURLString", Strings.make(base.absoluteString)) }
+    return dictionary
+}
+
 @c(_CFURLGetString)
 public func CFURLGetString(_ url: id?) -> id? { ObjC.send(url, ObjC.selector("relativeString")) }
 

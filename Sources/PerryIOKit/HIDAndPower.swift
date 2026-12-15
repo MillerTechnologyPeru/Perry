@@ -272,6 +272,11 @@ public func IORegisterForSystemPower(_ refcon: UnsafeMutableRawPointer?, _ port:
 @c(_IOServiceClose) public func IOServiceClose(_ connection: UInt32) -> Int32 { IOReturn.success }
 
 /// Own a HardwareKit assertion until the corresponding handle is released.
+/// io_connect_t IOPMFindPowerManagement(mach_port_t master): a connection
+/// to the power management driver, to read battery and sleep settings. There is no such driver: MACH_PORT_NULL.
+@c(_IOPMFindPowerManagement)
+public func IOPMFindPowerManagement(_ master: UInt32) -> UInt32 { 0 }
+
 @c(_IOPMAssertionCreateWithName)
 public func IOPMAssertionCreateWithName(_ type: UnsafeMutableRawPointer?, _ level: UInt32, _ name: UnsafeMutableRawPointer?,
                                         _ id: UnsafeMutablePointer<UInt32>?) -> Int32 {

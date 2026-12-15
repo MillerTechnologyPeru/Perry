@@ -57,6 +57,21 @@ public func SCDynamicStoreKeyCreateHostNames(_ allocator: UnsafeRawPointer?) -> 
     ObjCRuntime.retain(text("Setup:/Network/HostNames"))
 }
 
+/// CFStringRef SCDynamicStoreKeyCreate(CFAllocatorRef, CFStringRef format, ...):
+/// a key of a format and its arguments (+1), as CFStringCreateWithFormat
+/// makes it. variadic.S passes the arguments as a Darwin va_list.
+@c
+public func perry_sc_dynamic_store_key_create(_ allocator: UnsafeRawPointer?, _ format: UnsafeMutableRawPointer?,
+                                              _ arguments: UnsafeRawPointer?) -> UnsafeMutableRawPointer? {
+    typealias Create = @convention(c) (UnsafeRawPointer?, UnsafeRawPointer?, UnsafeMutableRawPointer?,
+                                       UnsafeRawPointer?) -> UnsafeMutableRawPointer?
+    guard let format else { return nil }
+    guard let create = DynamicStoreSources.lookup?(DynamicStoreSources.coreFoundation, "_CFStringCreateWithFormatAndArguments") else {
+        return ObjCRuntime.retain(format)
+    }
+    return unsafeBitCast(create, to: Create.self)(allocator, nil, format, arguments)
+}
+
 // MARK: - Errors
 
 enum Errors {

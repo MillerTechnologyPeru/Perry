@@ -1188,6 +1188,56 @@ static bool blocks_suspension(pid_t thread) {
     return (blocked >> (SIGRTMIN + 4 - 1)) & 1;
 }
 
+/// The task's special ports: its bootstrap port (TASK_BOOTSTRAP_PORT, 4),
+/// which is bootstrap_port's, and no others.
+extern mach_port_t darwin_bootstrap_port_for_task __asm__("_bootstrap_port");
+kern_return_t darwin_task_get_special_port(mach_port_t task, int which, mach_port_t *port)
+    DARWIN_SYMBOL(task_get_special_port);
+kern_return_t darwin_task_get_special_port(mach_port_t task, int which, mach_port_t *port) {
+    (void)task;
+    if (!port)
+        return KERN_INVALID_ARGUMENT;
+    *port = which == 4 ? darwin_bootstrap_port_for_task : 0;
+    return KERN_SUCCESS;
+}
+
+/// host_request_notification(host, type, port): a message on the port when
+/// the calendar changes (HOST_NOTIFY_CALENDAR_CHANGE, 0), which a clock asks
+/// for. Taken; none is sent yet.
+kern_return_t darwin_host_request_notification(mach_port_t host, int type, mach_port_t port)
+    DARWIN_SYMBOL(host_request_notification);
+kern_return_t darwin_host_request_notification(mach_port_t host, int type, mach_port_t port) {
+    (void)host; (void)port;
+    return type == 0 ? KERN_SUCCESS : KERN_INVALID_ARGUMENT;
+}
+
+/// Generated Mach message code's string copy: at most `length` bytes, the
+/// last always a terminator, and how many were copied with it.
+int darwin_mig_strncpy(char *destination, const char *source, int length) DARWIN_SYMBOL(mig_strncpy);
+int darwin_mig_strncpy(char *destination, const char *source, int length) {
+    if (length <= 0)
+        return 0;
+    int copied = 0;
+    while (copied < length - 1 && source[copied]) {
+        destination[copied] = source[copied];
+        copied++;
+    }
+    destination[copied] = 0;
+    return copied + 1;
+}
+
+/// The host's port for IOKit's kernel side, which Mac OS X's own IOKit asks
+/// for: a null port, as there is none yet, so each request on it fails on
+/// its own. Failing here instead makes CarbonCore refuse file paths.
+kern_return_t darwin_host_get_io_master(mach_port_t host, mach_port_t *port) DARWIN_SYMBOL(host_get_io_master);
+kern_return_t darwin_host_get_io_master(mach_port_t host, mach_port_t *port) {
+    (void)host;
+    if (!port)
+        return KERN_INVALID_ARGUMENT;
+    *port = 0;
+    return KERN_SUCCESS;
+}
+
 // The process's threads, in memory vm_deallocate frees: those that can be
 // suspended, which a garbage collector that lists them goes on to do to
 // each.

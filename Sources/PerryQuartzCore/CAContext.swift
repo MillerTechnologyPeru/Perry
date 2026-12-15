@@ -86,6 +86,15 @@ open class CAContext: NSObject {
         return context
     }
 
+    /// A context whose layers a window server's surface shows, once bound
+    /// to it with CGSBindSurface: shown through ServerSurfaces.
+    @ObjCClassMethod("contextWithCGSConnection:options:")
+    static func serverContext(_ cls: ObjCClass, connection: UInt32, options: NSObject?) -> NSObject {
+        let context = remote(cls, options: options)
+        ServerSurfaces.start()
+        return context
+    }
+
     @ObjCClassMethod("contextWithId:")
     static func context(_ cls: ObjCClass, id: UInt32) -> NSObject? {
         guard let found = ContextRegistry.shared.context(id) else { return nil }
@@ -105,7 +114,9 @@ open class CAContext: NSObject {
     @ObjCMethod("setLayer:")
     func setLayer(_ layer: CALayer?) {
         let old = rootLayer
-        rootLayer = layer.flatMap { ObjCRuntime.retain($0.objcObject) }.map { CALayer($0) }
+        // The layer's own Swift object, whose model the program changes: a new
+        // one over the same object would have a model of its own.
+        rootLayer = layer.flatMap { ObjCRuntime.retain($0.objcObject) }.map { CALayer.wrap($0) }
         if let old { ObjCRuntime.release(old.objcObject) }
     }
 

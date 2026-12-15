@@ -94,9 +94,11 @@ struct fat_arch_64 {
 #define LC_DYSYMTAB                 0xb
 #define LC_LOAD_DYLIB               0xc
 #define LC_ID_DYLIB                 0xd
+#define LC_ROUTINES                 0x11
 #define LC_LOAD_DYLINKER            0xe
 #define LC_LOAD_WEAK_DYLIB          (0x18 | LC_REQ_DYLD)
 #define LC_SEGMENT_64               0x19
+#define LC_ROUTINES_64              0x1a
 #define LC_UUID                     0x1b
 #define LC_RPATH                    (0x1c | LC_REQ_DYLD)
 #define LC_REEXPORT_DYLIB           (0x1f | LC_REQ_DYLD)
@@ -136,6 +138,7 @@ struct thread_command {
 #define X86_THREAD_STATE64      4
 #define X86_THREAD_STATE64_RIP  16      // of rax rbx rcx rdx rdi rsi rbp rsp r8-r15 rip, each two words
 
+#define SG_PROTECTED_VERSION_1 0x8
 #define SG_READ_ONLY 0x10
 
 struct segment_command {

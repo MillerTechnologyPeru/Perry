@@ -518,10 +518,12 @@ let package = Package(
             dependencies: ["CPerryMotion", "PerryInterface", "PerryObjCInterop", .product(name: "SDL3Swift", package: "SDL")],
             plugins: ["PerryProviderPlugin"]
         ),
-        // SystemConfiguration's network reachability, always offline.
+        // SystemConfiguration's network reachability, always offline, and
+        // its variadic SCDynamicStoreKeyCreate's entry point.
+        .target(name: "CPerrySystemConfiguration"),
         .target(
             name: "PerrySystemConfiguration",
-            dependencies: ["PerryInterface", "PerryObjCInterop"],
+            dependencies: ["CPerrySystemConfiguration", "PerryInterface", "PerryObjCInterop"],
             plugins: ["PerryProviderPlugin"]
         ),
         // Network.framework and libnetwork (nw_*): TCP, UDP, TLS (through

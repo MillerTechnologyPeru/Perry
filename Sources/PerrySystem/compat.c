@@ -757,6 +757,12 @@ size_t darwin_strftime_l(char *out, size_t size, const char *format, const struc
     return IN_LOCALE(locale, strftime(out, size, format, time));
 }
 
+long darwin_strtol_l(const char *s, char **end, int base, locale_t locale) DARWIN_SYMBOL(strtol_l);
+long darwin_strtol_l(const char *s, char **end, int base, locale_t locale) { return IN_LOCALE(locale, strtol(s, end, base)); }
+
+unsigned long darwin_strtoul_l(const char *s, char **end, int base, locale_t locale) DARWIN_SYMBOL(strtoul_l);
+unsigned long darwin_strtoul_l(const char *s, char **end, int base, locale_t locale) { return IN_LOCALE(locale, strtoul(s, end, base)); }
+
 long long darwin_strtoll_l(const char *s, char **end, int base, locale_t locale) DARWIN_SYMBOL(strtoll_l);
 long long darwin_strtoll_l(const char *s, char **end, int base, locale_t locale) { return IN_LOCALE(locale, strtoll(s, end, base)); }
 
@@ -1143,7 +1149,7 @@ void darwin_arc4random_stir(void) {}
 // MARK: - sysctl
 
 enum { CTL_KERN = 1, CTL_HW = 6, CTL_USER = 8, USER_CS_PATH = 1, KERN_OSTYPE = 1, KERN_OSRELEASE = 2, KERN_PROC = 14, KERN_BOOTTIME = 21,
-       KERN_OSVERSION = 65,
+       KERN_EXEC = 45, KERN_OSVERSION = 65,
        HW_MACHINE = 1, HW_MODEL = 2, HW_NCPU = 3, HW_PHYSMEM = 5, HW_PAGESIZE = 7, HW_MEMSIZE = 24, HW_AVAILCPU = 25 };
 
 int darwin_sysctlbyname(const char *name, void *old, size_t *old_length, const void *new_value, size_t new_length)
@@ -1225,6 +1231,23 @@ int darwin_sysctl(const int *names, unsigned count, void *old, size_t *old_lengt
         case KERN_OSRELEASE: name = "kern.osrelease"; break;
         case KERN_OSVERSION: name = "kern.osversion"; break;
         case KERN_BOOTTIME: name = "kern.boottime"; break;
+        case KERN_EXEC: {
+            // Rosetta's path, as Mac OS X 10.5's kernel on Intel has it for
+            // the PowerPC handler (kern.exec): its libobjc reads no image's
+            // categories when the answer is empty.
+            static const char handler[] = "/usr/libexec/oah/translate";
+            if (!old_length)
+                return -1;
+            if (old) {
+                if (*old_length < sizeof(handler)) {
+                    errno = ENOMEM;
+                    return -1;
+                }
+                memcpy(old, handler, sizeof(handler));
+            }
+            *old_length = sizeof(handler) - 1;
+            return 0;
+        }
         case KERN_PROC: {
             // struct kinfo_proc is 648 bytes on arm64, 492 on armv7.
             if (!old_length)
@@ -1894,6 +1917,43 @@ void darwin_OSSpinLockLock(volatile int32_t *lock) {
 
 void darwin_OSSpinLockUnlock(volatile int32_t *lock) DARWIN_SYMBOL(OSSpinLockUnlock);
 void darwin_OSSpinLockUnlock(volatile int32_t *lock) { __atomic_store_n(lock, 0, __ATOMIC_RELEASE); }
+
+// The older names of the same lock, which Mac OS X 10.5's libobjc and
+// libauto call.
+bool darwin_spin_lock_try(volatile int32_t *lock) DARWIN_SYMBOL(_spin_lock_try);
+bool darwin_spin_lock_try(volatile int32_t *lock) { return darwin_OSSpinLockTry(lock); }
+
+void darwin_spin_lock(volatile int32_t *lock) DARWIN_SYMBOL(_spin_lock);
+void darwin_spin_lock(volatile int32_t *lock) { darwin_OSSpinLockLock(lock); }
+
+void darwin_spin_unlock(volatile int32_t *lock) DARWIN_SYMBOL(_spin_unlock);
+void darwin_spin_unlock(volatile int32_t *lock) { darwin_OSSpinLockUnlock(lock); }
+
+// MARK: - launchd's process settings
+
+/// One of launchd's settings for this process (vproc_gsk_t), swapped: none
+/// is kept, so each reads 0 and a new value is dropped. Mac OS X 10.5's
+/// CoreFoundation asks whether launchd manages the process.
+void *darwin_vproc_swap_integer(void *vproc, int key, const int64_t *in, int64_t *out) DARWIN_SYMBOL(vproc_swap_integer);
+void *darwin_vproc_swap_integer(void *vproc, int key, const int64_t *in, int64_t *out) {
+    (void)vproc, (void)key, (void)in;
+    if (out)
+        *out = 0;
+    return NULL;
+}
+
+// MARK: - Bits
+
+// The last (most significant) bit set, counted from 1; 0 for none. BSD's,
+// which glibc lacks.
+int darwin_fls(int value) DARWIN_SYMBOL(fls);
+int darwin_fls(int value) { return value ? 32 - __builtin_clz((unsigned)value) : 0; }
+
+int darwin_flsl(long value) DARWIN_SYMBOL(flsl);
+int darwin_flsl(long value) { return value ? (int)(8 * sizeof(long)) - __builtin_clzl((unsigned long)value) : 0; }
+
+int darwin_flsll(long long value) DARWIN_SYMBOL(flsll);
+int darwin_flsll(long long value) { return value ? 64 - __builtin_clzll((unsigned long long)value) : 0; }
 
 // MARK: - More of the Apple System Log
 
@@ -2689,6 +2749,16 @@ int darwin_bootstrap_look_up(unsigned port, const char *name, unsigned *service)
         found = perry_mach_lookup(name);
     if (service) *service = found;
     return found ? 0 : BOOTSTRAP_UNKNOWN_SERVICE;
+}
+
+/// bootstrap_look_up with the launchd of Mac OS X 10.5's options (a pid
+/// whose per-process service is wanted, flags), which this namespace has no
+/// use for.
+int darwin_bootstrap_look_up2(unsigned port, const char *name, unsigned *service, int pid, uint64_t flags)
+    DARWIN_SYMBOL(bootstrap_look_up2);
+int darwin_bootstrap_look_up2(unsigned port, const char *name, unsigned *service, int pid, uint64_t flags) {
+    (void)pid, (void)flags;
+    return darwin_bootstrap_look_up(port, name, service);
 }
 
 /// Checks a service in: a new port, with its receive right, under the

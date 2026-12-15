@@ -217,4 +217,35 @@ public func LSGetExtensionInfo(_ length: Int, _ name: UnsafePointer<UInt16>?, _ 
     }
     return 0
 }
+
+// Launch Services' notifications, private: of apps launching, quitting and coming
+// to the front. Perry has none to send yet; a request is taken, with an
+// identifier of its own, and nothing is ever called.
+
+nonisolated(unsafe) private var notificationRequests: Int = 0
+
+/// _LSScheduleNotificationFunction(session, function, context, flags,
+/// run loop, mode): a request for notifications, which _LSModifyNotification
+/// then says which of to send. Never zero.
+@c(__LSScheduleNotificationFunction)
+public func _LSScheduleNotificationFunction(_ session: Int32, _ function: UnsafeRawPointer?, _ context: UnsafeMutableRawPointer?,
+                                            _ flags: UInt32, _ runLoop: UnsafeMutableRawPointer?,
+                                            _ mode: UnsafeMutableRawPointer?) -> Int {
+    notificationRequests += 1
+    return notificationRequests
+}
+
+/// _LSGetCurrentApplicationASN(): the current app's serial number as Launch
+/// Services' object. None here.
+@c(__LSGetCurrentApplicationASN)
+public func _LSGetCurrentApplicationASN() -> UnsafeMutableRawPointer? { nil }
+
+/// _LSModifyNotification(request, count, notifications, ...): the
+/// notifications a request is for. Taken, as there are none to send.
+@c(__LSModifyNotification)
+public func _LSModifyNotification(_ request: Int, _ count: UInt32, _ notifications: UnsafePointer<UInt32>?,
+                                  _ a: UnsafeRawPointer?, _ b: UnsafeRawPointer?, _ c: UnsafeRawPointer?,
+                                  _ d: UnsafeRawPointer?) -> Int32 {
+    0
+}
 #endif

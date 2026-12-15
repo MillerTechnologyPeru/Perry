@@ -1910,6 +1910,31 @@ open class NSTextView: NSText {
 
 @ObjCCategory("TextEditing")
 extension NSAttributedString {
+    /// Sets the alignment of the paragraph style of each run in a range,
+    /// keeping the rest of each run's style.
+    @ObjCMethod("setAlignment:range:")
+    func setAlignment(_ alignment: Int, range: NSRange) {
+        typealias Read = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer?, UInt, UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
+        typealias Write = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, NSRange) -> Void
+        let read = unsafeBitCast(ObjCRuntime.msgSend, to: Read.self), write = unsafeBitCast(ObjCRuntime.msgSend, to: Write.self)
+        let key = NSObject(objCReturnValue: "NSParagraphStyle".objCReturnValue()).objcObject
+        var index = range.location
+        let end = range.location + range.length
+        while index < end {
+            var run = NSRange(location: index, length: 1)
+            let value = read(objcObject, ObjCRuntime.selector("attribute:atIndex:effectiveRange:"), key, index, &run)
+            let next = min(end, run.location + max(run.length, 1))
+            let style = NSMutableParagraphStyle()
+            if let value, let existing = NSObject(value).as(NSParagraphStyle.self) { existing.copyValues(to: style) }
+            style.setAlignment(alignment)
+            withExtendedLifetime(style) {
+                write(objcObject, ObjCRuntime.selector("addAttribute:value:range:"), key, style.objcObject,
+                      NSRange(location: index, length: next - index))
+            }
+            index = next
+        }
+    }
+
     /// Sets or clears NSBoldFontMask (2), NSItalicFontMask (1), NSUnboldFontMask (4)
     /// and NSUnitalicFontMask (0x1000000) on the font of each run in a range.
     @ObjCMethod("applyFontTraits:range:")

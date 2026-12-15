@@ -809,4 +809,40 @@ public func CreateRangeDescriptor(_ start: UnsafeMutableRawPointer?, _ stop: Uns
     AE.set(result, AE.typeRangeDescriptor, range)
     return AE.noErr
 }
+
+// MARK: - The application's port
+
+/// _aeInitializeFromHIToolbox(): the Apple Event Manager's private start for
+/// an app that has no HIToolbox event loop of its own.
+/// Nothing to start here.
+@c(_aeInitializeFromHIToolbox)
+public func aeInitializeFromHIToolbox() -> Int32 { 0 }
+
+/// mach_port_t AEGetRegisteredMachPort(void): the port other processes send
+/// the application's Apple events to, which an app that runs its own loop
+/// serves. No other process sends any here, so it's a receive
+/// right of the process's own that nothing arrives on; MACH_PORT_NULL if
+/// none can be made.
+@c(_AEGetRegisteredMachPort)
+public func AEGetRegisteredMachPort() -> UInt32 { AEPort.port }
+
+/// _aeAddFilter(…): a filter on the events the port receives. None arrive.
+@c(_aeAddFilter)
+public func aeAddFilter(_ a: UnsafeRawPointer?, _ b: UnsafeRawPointer?, _ c: UnsafeRawPointer?) -> Int32 { 0 }
+
+private enum AEPort {
+    typealias Allocate = @convention(c) (UInt32, Int32, UnsafeMutablePointer<UInt32>?) -> Int32
+
+    nonisolated(unsafe) static let port: UInt32 = {
+        let libSystem = "/usr/lib/libSystem.B.dylib"
+        func symbol(_ name: String) -> UnsafeMutableRawPointer? {
+            libSystem.withCString { library in name.withCString { providerSymbolLookup?(library, $0) } }
+        }
+        guard let allocate = symbol("_mach_port_allocate").map({ unsafeBitCast($0, to: Allocate.self) }),
+              let task = symbol("_mach_task_self_")?.load(as: UInt32.self) else { return 0 }
+        var name: UInt32 = 0
+        // MACH_PORT_RIGHT_RECEIVE
+        return allocate(task, 1, &name) == 0 ? name : 0
+    }()
+}
 #endif
