@@ -31,6 +31,7 @@ open class NSView: NSResponder {
     var windowObject: UnsafeMutableRawPointer?
     var layer: NSObject?
     private var hostsLayer = false
+    private var installingBackingLayer = false
     var wantsLayer = false
     /// Whether the view takes touch events: kept as set, as there are no
     /// trackpad touches to deliver.
@@ -719,8 +720,8 @@ open class NSView: NSResponder {
             Send.void(old.objcObject, "_perryClearViewSublayerGeometry")
         }
         layer = newLayer
-        hostsLayer = newLayer != nil
-        guard let newLayer else { return }
+        hostsLayer = newLayer != nil && !installingBackingLayer
+        guard let newLayer, !installingBackingLayer else { return }
         Send.void(newLayer.objcObject, "_perrySetViewSublayerGeometryFlipped:", bool: flipped)
         updateLayerGeometry()
         if let superview { superview.ensureLayer(); attachLayer(to: superview) }
@@ -728,7 +729,13 @@ open class NSView: NSResponder {
         Windows.layersChanged()
     }
 
-    @ObjCMethod("makeBackingLayer") func makeBackingLayer() -> NSObject { CALayer.make() }
+    @ObjCMethod("makeBackingLayer")
+    func makeBackingLayer() -> NSObject {
+        if Send.responds(objcObject, "_createLayer"), let made = Send.object(objcObject, "_createLayer") {
+            return NSObject(made)
+        }
+        return CALayer.make()
+    }
     @ObjCMethod("makeBackingLayerIfNeeded") func makeBackingLayerIfNeeded() { ensureLayer() }
     @ObjCMethod("wantsUpdateLayer") func wantsUpdateLayer() -> Bool { false }
     @ObjCMethod("updateLayer") func updateLayer() {}
@@ -743,11 +750,20 @@ open class NSView: NSResponder {
 
     /// The view's layer, made by -makeBackingLayer the first time.
     func ensureLayer() {
-        guard layer == nil else { return }
+        guard layer == nil, !installingBackingLayer else { return }
         guard let made = Send.object(objcObject, "makeBackingLayer") else { return }
-        layer = NSObject(made)
-        let wrapped = CALayer(objcObject: made, ownership: .retain)
-        Send.void(made, "_perrySetViewSublayerGeometryFlipped:", bool: true)
+        if Send.responds(objcObject, "_createLayer") {
+            // Views using the legacy backing-layer hook receive the layer
+            // through their setter so they can attach their content to it.
+            installingBackingLayer = true
+            Send.void(objcObject, "setLayer:", made)
+            installingBackingLayer = false
+        } else {
+            layer = NSObject(made)
+        }
+        guard let backing = layer?.objcObject else { return }
+        let wrapped = CALayer(objcObject: backing, ownership: .retain)
+        Send.void(backing, "_perrySetViewSublayerGeometryFlipped:", bool: true)
         if let window { wrapped.setContentsScale(window.backingScaleFactor()) }
         if hidden { wrapped.setHidden(true) }
         if Clipping.byDefault { wrapped.setMasksToBounds(true) }

@@ -70,12 +70,13 @@ final class DisplayListCompositor {
 
     /// The parts of a layer that are items of their own.
     private enum Part: Int {
-        case content, border, clip, backdrop, live, shadow
+        case content, border, clip, backdrop, live, imageQueue, shadow
     }
 
     private struct Key: Hashable {
         let layer: UnsafeMutableRawPointer
         let part: Part
+        var source: UnsafeMutableRawPointer? = nil
     }
 
     /// What a layer's image was drawn from: compared each frame.
@@ -116,9 +117,9 @@ final class DisplayListCompositor {
 
     private var images: [Key: Entry] = [:]
 
-    /// The surfaces GL and Metal frames are published to, and the
+    /// The surfaces video, GL and Metal frames are published to, and the
     /// generation of each layer's frames last published.
-    private var surfaces: [UnsafeMutableRawPointer: (surface: ExternalSurface, generation: Int, used: Bool)] = [:]
+    private var surfaces: [Key: (surface: ExternalSurface, generation: Int, used: Bool)] = [:]
 
     private var versions = 0
 
@@ -212,6 +213,24 @@ final class DisplayListCompositor {
         } else if let live = state.livePixels {
             if let background = state.backgroundColor, !live.opaque { addFill(frame, with: background, of: layer, alpha: alpha, into: &items) }
             addLive(live, of: layer, state: state, toScreen: toScreen, alpha: alpha, into: &items)
+        } else if let contents = state.contents, let queue = LegacyImageQueue.state(contents.objcObject),
+                  let (image, seed) = queue.currentFrame(), state.contentsGravity == "resize",
+                  state.contentsRect == CGRect(x: 0, y: 0, width: 1, height: 1),
+                  state.contentsMultiplyColor == nil, state.contentsSwizzle == "RGBA",
+                  shape == nil, !rounded, layer.state.backing == nil {
+            if let background = state.backgroundColor { addFill(frame, with: background, of: layer, alpha: alpha, into: &items) }
+            let key = Key(layer: layer.objcObject, part: .imageQueue, source: contents.objcObject)
+            let generation = Int(truncatingIfNeeded: seed)
+            var entry = surfaces[key] ?? (ExternalSurface(), generation &- 1, true)
+            if entry.generation != generation {
+                entry.surface.publish(pixels: image.pixels, width: image.width, height: image.height,
+                                      format: .bgra, rowOrder: .topFirst, isOpaque: false)
+                entry.generation = generation
+            }
+            entry.used = true
+            surfaces[key] = entry
+            place(.external(ExternalContent(surface: entry.surface)), identity: identity(layer, .imageQueue), version: 0,
+                  extent: state.bounds, toScreen: toScreen, alpha: alpha, into: &items)
         } else if rounded, let rounding = roundedRectangle(of: layer, state: state, shape: shape, toScreen: toScreen, alpha: alpha) {
             items.append(DisplayList.Item(frame: Foundation.CGRect(frame), identity: identity(layer, .content), version: 0,
                                           value: .content(.roundedRectangle(rounding))))
@@ -455,7 +474,7 @@ final class DisplayListCompositor {
     /// A GL or Metal frame, published to the layer's surface when it is new.
     private func addLive(_ live: LivePixels, of layer: CALayer, state: LayerState, toScreen: CGAffineTransform, alpha: CGFloat,
                          into items: inout [DisplayList.Item]) {
-        let key = layer.objcObject
+        let key = Key(layer: layer.objcObject, part: .live)
         var entry = surfaces[key] ?? (ExternalSurface(), live.generation &- 1, true)
         if entry.generation != live.generation {
             entry.surface.publish(pixels: UnsafeRawBufferPointer(start: live.data, count: live.width * live.height * 4),

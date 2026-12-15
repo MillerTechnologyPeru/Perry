@@ -47,3 +47,15 @@ public final class NSAutoreleasePool: NSObject {
         ObjC.superDealloc(objcObject, from: Pools.poolClass)
     }
 }
+
+// Legacy Foundation entry points used by frameworks built before
+// objc_autoreleasePoolPush and objc_autoreleasePoolPop were public.
+@c(_NSPushAutoreleasePool)
+public func NSPushAutoreleasePool(_ flags: UInt32) -> UnsafeMutableRawPointer? {
+    ObjC.poolPush()
+}
+
+@c(_NSPopAutoreleasePool)
+public func NSPopAutoreleasePool(_ token: UnsafeMutableRawPointer?) {
+    ObjC.poolPop(token)
+}

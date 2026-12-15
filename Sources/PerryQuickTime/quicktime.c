@@ -1,9 +1,6 @@
-// QuickTime's Movie Toolbox, for programs that play movies into a graphics
-// world: a movie is a GStreamer playbin (GStreamer loaded the first time a
-// movie is opened), whose video comes out as xRGB frames that MoviesTask
-// draws into the movie's GWorld at its box, scaled, and whose sound plays
-// on its own. Times are in the movie's time scale, 600 to the second, as
-// QuickTime's movies made by its exporters have.
+// QuickTime's Movie Toolbox: a GStreamer playbin decodes xRGB video frames
+// that MoviesTask draws into a QuickDraw port or hands to a visual context.
+// Audio plays through GStreamer. New movies use 600 time units per second.
 
 #include "perry_interface.h"
 
@@ -84,11 +81,17 @@ void perry_provider_startup(const perry_startup_info *info) {
 
 #define CARBON "/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon"
 #define CORE_FOUNDATION "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation"
+#define CORE_VIDEO "/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo"
 #define ALIAS_DATA_REF 0x616c6973u  // 'alis'
 
 static void *carbon(const char *name) { return lookup_symbol ? lookup_symbol(CARBON, name) : NULL; }
 
 static void *foundation(const char *name) { return lookup_symbol ? lookup_symbol(CORE_FOUNDATION, name) : NULL; }
+
+static void *retain_cf(void *object) {
+    void *(*retain)(void *) = foundation("_CFRetain");
+    return object && retain ? retain(object) : NULL;
+}
 
 static void release_cf(void *object) {
     void (*release)(void *) = (void (*)(void *))foundation("_CFRelease");
@@ -147,7 +150,10 @@ static struct {
     int (*get_state)(void *, int *, int *, uint64_t);
     void *(*get_bus)(void *);
     void *(*bus_pop_filtered)(void *, int);
+    void *(*bus_timed_pop_filtered)(void *, uint64_t, int);
+    int (*message_has_name)(void *, const char *);
     void (*object_unref)(void *);
+    void *(*mini_object_ref)(void *);
     void (*mini_object_unref)(void *);
     int (*buffer_map)(void *, GstMapInfo *, int);
     void (*buffer_unmap)(void *, GstMapInfo *);
@@ -165,6 +171,7 @@ static struct {
     int (*seek)(void *, double, int, int, int, int64_t, int, int64_t);
     char *(*filename_to_uri)(const char *, void **);
     void (*g_free)(void *);
+    void (*error_free)(void *);
 } gst;
 
 static bool gst_ready;
@@ -187,7 +194,10 @@ static void load_gst(void) {
     BIND(get_state, core, "gst_element_get_state");
     BIND(get_bus, core, "gst_element_get_bus");
     BIND(bus_pop_filtered, core, "gst_bus_pop_filtered");
+    BIND(bus_timed_pop_filtered, core, "gst_bus_timed_pop_filtered");
+    BIND(message_has_name, core, "gst_message_has_name");
     BIND(object_unref, core, "gst_object_unref");
+    BIND(mini_object_ref, core, "gst_mini_object_ref");
     BIND(mini_object_unref, core, "gst_mini_object_unref");
     BIND(buffer_map, core, "gst_buffer_map");
     BIND(buffer_unmap, core, "gst_buffer_unmap");
@@ -205,6 +215,7 @@ static void load_gst(void) {
     BIND(seek, core, "gst_element_seek");
     BIND(filename_to_uri, glib, "g_filename_to_uri");
     BIND(g_free, glib, "g_free");
+    BIND(error_free, glib, "g_error_free");
 #undef BIND
     void *error = NULL;
     if (!init_check || !init_check(NULL, NULL, &error)) {
@@ -500,6 +511,7 @@ void qt_DisposeQTNextTaskNeededSoonerCallbackUPP(TaskSoonerCallback callback) { 
 
 struct qt_movie;
 typedef struct MovieUserData MovieUserData;
+static OSErr copy_user_data(const MovieUserData *source, MovieUserData **result);
 OSErr qt_DisposeUserData(MovieUserData *data) QT_SYMBOL(DisposeUserData);
 typedef void (*MoviePropertyListener)(struct qt_movie *, OSType, OSType, void *);
 typedef struct {
@@ -548,6 +560,7 @@ typedef struct qt_movie {
     Rect box;
     void *port;
     void *device;
+    void *visual_context;
     bool playing, done, active, looping;
     float volume;
     int64_t duration;      // nanoseconds
@@ -907,6 +920,50 @@ static void free_movie_track(MovieTrack *track) {
     free(track);
 }
 
+// A decoder supplies the imported streams. A movie can also have empty
+// tracks created by the editor, which still have IDs and track metadata.
+static OSErr copy_movie_tracks(const qt_movie *source, qt_movie *decoder) {
+    size_t imported = 0;
+    for (size_t index = 0; index < source->track_count; index++) {
+        const MovieTrack *track = source->tracks[index];
+        if (!track->imported) continue;
+        if (imported == decoder->track_count || decoder->tracks[imported]->type != track->type) return invalidMovie;
+        imported++;
+    }
+    if (imported != decoder->track_count) return invalidMovie;
+
+    MovieTrack **tracks = calloc(source->track_count, sizeof(*tracks));
+    if (!tracks) return memFullErr;
+    for (size_t index = 0; index < source->track_count; index++) {
+        const MovieTrack *original = source->tracks[index];
+        MovieTrack *track = malloc(sizeof(*track));
+        if (track) {
+            *track = *original;
+            track->movie = decoder;
+            track->media_path = original->media_path ? strdup(original->media_path) : NULL;
+            track->user_data = NULL;
+            if ((original->media_path && !track->media_path) ||
+                copy_user_data(original->user_data, &track->user_data) != noErr) {
+                free_movie_track(track);
+                track = NULL;
+            }
+        }
+        if (!track) {
+            for (size_t copied = 0; copied < index; copied++) free_movie_track(tracks[copied]);
+            free(tracks);
+            return memFullErr;
+        }
+        tracks[index] = track;
+    }
+
+    for (size_t index = 0; index < decoder->track_count; index++) free_movie_track(decoder->tracks[index]);
+    free(decoder->tracks);
+    decoder->tracks = tracks;
+    decoder->track_count = source->track_count;
+    decoder->last_track_id = source->last_track_id;
+    return noErr;
+}
+
 static bool load_movie_tracks(qt_movie *movie) {
     int counts[3] = {0};
     gst.object_get(movie->pipeline, "n-video", &counts[0], "n-audio", &counts[1], "n-text", &counts[2], NULL);
@@ -933,7 +990,9 @@ static OSErr open_movie(qt_movie **out, const char *path, bool active) {
         free(movie);
         return memFullErr;
     }
-    if (!read_empty_movie(path, &movie->scale) && !movie_open(movie)) {
+    if (read_empty_movie(path, &movie->scale)) {
+        TRACE("opened empty movie %s", path);
+    } else if (!movie_open(movie)) {
         free(movie->path);
         free(movie);
         return invalidMovie;
@@ -1192,13 +1251,122 @@ OSStatus qt_NewMovieFromProperties(uint32_t input_count, MovieProperty *input, u
     return status;
 }
 
+static bool copy_dv_frames(const char *source, FILE *output, int64_t offset, int64_t length) {
+    FILE *input = fopen64(source, "rb");
+    if (!input) return false;
+    bool copied = fseeko64(input, offset, SEEK_SET) == 0;
+    uint8_t buffer[64 * 1024];
+    while (copied && length > 0) {
+        size_t bytes = length > (int64_t)sizeof(buffer) ? sizeof(buffer) : (size_t)length;
+        copied = fread(buffer, 1, bytes, input) == bytes && fwrite(buffer, 1, bytes, output) == bytes;
+        length -= bytes;
+    }
+    fclose(input);
+    return copied;
+}
+
+static bool mux_dv_movie(const char *input, const char *output, bool audio) {
+    // DV audio buffers follow the video frame clock. Give the MOV muxer
+    // PCM timestamps based on the sample count, using the demuxer's format.
+    const char *description = audio
+        ? "filesrc name=input ! dvdemux name=dv dv.video ! queue ! mux.video_0 "
+          "dv.audio ! queue ! rawaudioparse use-sink-caps=true ! mux.audio_0 "
+          "qtmux name=mux ! filesink name=output"
+        : "filesrc name=input ! dvdemux name=dv dv.video ! queue ! qtmux ! filesink name=output";
+    void *error = NULL;
+    void *pipeline = gst.parse_launch(description, &error);
+    void *source = pipeline ? gst.bin_get_by_name(pipeline, "input") : NULL;
+    void *sink = pipeline ? gst.bin_get_by_name(pipeline, "output") : NULL;
+    bool finished = false;
+    if (!error && source && sink) {
+        gst.object_set(source, "location", input, NULL);
+        gst.object_set(sink, "location", output, NULL);
+        void *bus = gst.get_bus(pipeline);
+        if (bus && gst.set_state(pipeline, GST_STATE_PLAYING)) {
+            void *message = gst.bus_timed_pop_filtered(bus, 60000000000ull, GST_MESSAGE_EOS | GST_MESSAGE_ERROR);
+            if (message) {
+                finished = !gst.message_has_name(message, "GstMessageError");
+                gst.mini_object_unref(message);
+            }
+        }
+        if (bus) gst.object_unref(bus);
+    }
+    if (error) gst.error_free(error);
+    if (source) gst.object_unref(source);
+    if (sink) gst.object_unref(sink);
+    if (pipeline) {
+        gst.set_state(pipeline, GST_STATE_NULL);
+        gst.object_unref(pipeline);
+    }
+    return finished;
+}
+
+static OSErr write_dv_movie(const qt_movie *movie, const char *path, mode_t mode) {
+    if (!movie->dv_frame_bytes || movie->scale <= 0) return unimpErr;
+    double tolerance = 1e9 / movie->scale;
+    if (fabs((double)movie->media_length - movie->duration) > tolerance) return unimpErr;
+    bool video = false, audio = false;
+    for (size_t index = 0; index < movie->track_count; index++) {
+        const MovieTrack *track = movie->tracks[index];
+        if (!track->enabled || !track->imported) continue;
+        if (track->offset) return unimpErr;
+        if (track->type == video_media && !video) video = true;
+        else if (track->type == audio_media && !audio) audio = true;
+        else return unimpErr;
+    }
+    if (!video) return unimpErr;
+
+    // A DV excerpt can be copied without decoding when its ends land on
+    // frame boundaries. Permit the rounding of the movie's time scale.
+    double period = 1e9 * movie->dv_period / movie->dv_rate;
+    int64_t start = llround(movie->media_start / period);
+    int64_t end = llround((movie->media_start + movie->media_length) / period);
+    if (start < 0 || start >= end || end > movie->dv_frame_count ||
+        fabs(movie->media_start - start * period) > tolerance ||
+        fabs(movie->media_start + movie->media_length - end * period) > tolerance) return unimpErr;
+
+    char temporary[PATH_MAX], excerpt[PATH_MAX] = "";
+    if (snprintf(temporary, sizeof(temporary), "%s.XXXXXX", path) >= (int)sizeof(temporary)) return paramErr;
+    int fd = mkstemp(temporary);
+    if (fd < 0) return -36;  // ioErr
+    bool written = fchmod(fd, mode & 0777) == 0;
+    if (close(fd) != 0) written = false;
+    const char *source = movie->content_path ? movie->content_path : movie->path;
+    if (written && (start || end != movie->dv_frame_count)) {
+        if (snprintf(excerpt, sizeof(excerpt), "%s.dv.XXXXXX", path) >= (int)sizeof(excerpt)) {
+            written = false;
+        } else {
+            int clip = mkstemp(excerpt);
+            if (clip >= 0) {
+                FILE *file = fdopen(clip, "wb");
+                written = file && copy_dv_frames(source, file, start * movie->dv_frame_bytes,
+                                                  (end - start) * movie->dv_frame_bytes);
+                if (file) {
+                    if (fclose(file) != 0) written = false;
+                } else {
+                    close(clip);
+                }
+                source = excerpt;
+            } else {
+                written = false;
+            }
+        }
+    }
+    written = written && mux_dv_movie(source, temporary, audio);
+    if (source == excerpt) unlink(excerpt);
+    if (written && rename(temporary, path) == 0) return noErr;
+    unlink(temporary);
+    return -36;
+}
+
 OSErr qt_UpdateMovieInStorage(qt_movie *movie, MovieStorage *storage) QT_SYMBOL(UpdateMovieInStorage);
 OSErr qt_UpdateMovieInStorage(qt_movie *movie, MovieStorage *storage) {
     if (!(movie = movie_from(movie)) || !storage || storage->magic != QT_STORAGE_MAGIC) return paramErr;
     if (!storage->writable) return -54;  // permErr
-    if (movie->pipeline || movie->duration) return unimpErr;
+    TRACE("updating movie storage %s with %zu tracks", storage->path, movie->track_count);
     struct stat info;
     if (stat(storage->path, &info) != 0 || !S_ISREG(info.st_mode)) return fnfErr;
+    if (movie->pipeline || movie->duration) return write_dv_movie(movie, storage->path, info.st_mode);
     return write_empty_movie(storage->path, movie->scale, info.st_mode);
 }
 
@@ -1221,10 +1389,13 @@ OSErr qt_GetMovieDefaultDataRef(qt_movie *movie, void **data, OSType *type) {
     return qt_QTNewDataReferenceFromFSRef(ref, 0, data, type);
 }
 
+OSStatus qt_SetMovieVisualContext(qt_movie *movie, void *object) QT_SYMBOL(SetMovieVisualContext);
+
 void qt_DisposeMovie(qt_movie *movie) QT_SYMBOL(DisposeMovie);
 void qt_DisposeMovie(qt_movie *movie) {
     if (!(movie = movie_from(movie))) return;
     set_movie_playing(movie, false);
+    qt_SetMovieVisualContext(movie, NULL);
     for (qt_movie_controller *controller = movie->controllers; controller; controller = controller->next) {
         controller->movie = NULL;
     }
@@ -1289,19 +1460,90 @@ void qt_GetMovieGWorld(qt_movie *movie, void **port, void **device) {
     if (device) *device = movie ? movie->device : NULL;
 }
 
+// A visual context owns a reference to the latest decoded sample. The movie
+// can publish on its task thread while QTKit copies frames on a display thread.
+typedef void (*VisualContextCallback)(void *, const void *, void *);
+
+typedef struct {
+    uintptr_t cf_header[2];
+    void *attributes;
+    void *sample;
+    int width, height;
+    bool pending;
+    VisualContextCallback callback;
+    void *callback_data;
+} VisualContext;
+
+static pthread_mutex_t visual_context_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_once_t visual_context_once = PTHREAD_ONCE_INIT;
+static uintptr_t visual_context_type;
+
+static void finalize_visual_context(void *object) {
+    VisualContext *context = object;
+    if (context->sample) gst.mini_object_unref(context->sample);
+    release_cf(context->attributes);
+}
+
+static void register_visual_context(void) {
+    // The CFRuntimeClass prefix and finalize slot used by CoreFoundation.
+    static const struct {
+        intptr_t version;
+        const char *name;
+        void *initialize, *copy;
+        void (*finalize)(void *);
+        void *unused[7];
+    } runtime_class = { .name = "QTVisualContext", .finalize = finalize_visual_context };
+    uintptr_t (*register_class)(const void *) = foundation("__CFRuntimeRegisterClass");
+    if (register_class) visual_context_type = register_class(&runtime_class);
+}
+
+static VisualContext *visual_context_from(void *object) {
+    if (!object || !visual_context_type) return NULL;
+    uintptr_t (*get_type)(const void *) = foundation("_CFGetTypeID");
+    return get_type && get_type(object) == visual_context_type ? object : NULL;
+}
+
+static void notify_visual_context(VisualContext *context, const void *timestamp) {
+    pthread_mutex_lock(&visual_context_lock);
+    VisualContextCallback callback = context->callback;
+    void *data = context->callback_data;
+    pthread_mutex_unlock(&visual_context_lock);
+    if (callback) callback(context, timestamp, data);
+}
+
+// Called with visual_context_lock held.
+static void publish_visual_frame(VisualContext *context, qt_movie *movie) {
+    void *previous = context->sample;
+    context->sample = movie && movie->frame ? gst.mini_object_ref(movie->frame) : NULL;
+    context->width = movie ? movie->width : 0;
+    context->height = movie ? movie->height : 0;
+    context->pending = context->sample != NULL;
+    if (previous) gst.mini_object_unref(previous);
+}
+
 OSStatus qt_GetMovieVisualContext(qt_movie *movie, void **context) QT_SYMBOL(GetMovieVisualContext);
 OSStatus qt_GetMovieVisualContext(qt_movie *movie, void **context) {
     if (!context) return paramErr;
-    *context = NULL;   // This provider renders into a QuickDraw port.
-    return movie_from(movie) ? noErr : invalidMovie;
+    movie = movie_from(movie);
+    pthread_mutex_lock(&visual_context_lock);
+    *context = movie ? movie->visual_context : NULL;
+    pthread_mutex_unlock(&visual_context_lock);
+    return movie ? noErr : invalidMovie;
 }
 
-OSStatus qt_SetMovieVisualContext(qt_movie *movie, void *context) QT_SYMBOL(SetMovieVisualContext);
-OSStatus qt_SetMovieVisualContext(qt_movie *movie, void *context) {
+OSStatus qt_SetMovieVisualContext(qt_movie *movie, void *object) {
     if (!(movie = movie_from(movie))) return invalidMovie;
-    if (context) return unimpErr;
-    movie->port = NULL;
-    movie->device = NULL;
+    VisualContext *context = visual_context_from(object);
+    if (object && !context) return paramErr;
+    pthread_mutex_lock(&visual_context_lock);
+    VisualContext *previous = movie->visual_context;
+    if (previous != context) {
+        movie->visual_context = retain_cf(context);
+        if (previous) publish_visual_frame(previous, NULL);
+        if (context) publish_visual_frame(context, movie);
+    }
+    pthread_mutex_unlock(&visual_context_lock);
+    if (previous != context) release_cf(previous);
     return noErr;
 }
 
@@ -1313,41 +1555,163 @@ OSStatus qt_QTOpenGLTextureContextCreate(void *allocator, void *gl_context, void
     (void)allocator; (void)attributes;
     if (!context || !gl_context || !pixel_format) return paramErr;
     *context = NULL;
-    // The Movie Toolbox draws into QuickDraw ports, not visual contexts.
     return unimpErr;
 }
 
-OSStatus qt_QTPixelBufferContextCreate(void *allocator, const void *attributes, void **context)
+OSStatus qt_QTPixelBufferContextCreate(void *allocator, const void *attributes, void **result)
     QT_SYMBOL(QTPixelBufferContextCreate);
-OSStatus qt_QTPixelBufferContextCreate(void *allocator, const void *attributes, void **context) {
-    (void)allocator; (void)attributes;
-    if (!context) return paramErr;
-    *context = NULL;
-    return unimpErr;
+OSStatus qt_QTPixelBufferContextCreate(void *allocator, const void *attributes, void **result) {
+    if (!result) return paramErr;
+    *result = NULL;
+    pthread_once(&visual_context_once, register_visual_context);
+    void *(*create_instance)(void *, uintptr_t, intptr_t, const char *) = foundation("__CFRuntimeCreateInstance");
+    if (!visual_context_type || !create_instance) return unimpErr;
+    VisualContext *context = create_instance(allocator, visual_context_type,
+                                             sizeof(*context) - sizeof(context->cf_header), NULL);
+    if (!context) return memFullErr;
+    void *(*copy_dictionary)(void *, intptr_t, const void *) = foundation("_CFDictionaryCreateMutableCopy");
+    void *(*create_dictionary)(void *, intptr_t, const void *, const void *) =
+        foundation("_CFDictionaryCreateMutable");
+    if (attributes && copy_dictionary) {
+        context->attributes = copy_dictionary(allocator, 0, attributes);
+    } else if (create_dictionary) {
+        context->attributes = create_dictionary(allocator, 0, foundation("_kCFTypeDictionaryKeyCallBacks"),
+                                                foundation("_kCFTypeDictionaryValueCallBacks"));
+    }
+    if (!context->attributes) {
+        release_cf(context);
+        return memFullErr;
+    }
+    *result = context;
+    TRACE("created pixel buffer visual context %p", (void *)context);
+    return noErr;
 }
 
-OSStatus qt_QTVisualContextGetAttribute(void *context, const void *key, void **value)
+OSStatus qt_QTVisualContextGetAttribute(void *object, const void *key, void **value)
     QT_SYMBOL(QTVisualContextGetAttribute);
-OSStatus qt_QTVisualContextGetAttribute(void *context, const void *key, void **value) {
-    if (value) *value = NULL;
-    return context && key && value ? unimpErr : paramErr;
+OSStatus qt_QTVisualContextGetAttribute(void *object, const void *key, void **value) {
+    if (!value) return paramErr;
+    *value = NULL;
+    VisualContext *context = visual_context_from(object);
+    if (!context || !key) return paramErr;
+    const void *(*get_value)(void *, const void *) = foundation("_CFDictionaryGetValue");
+    if (!get_value) return unimpErr;
+    pthread_mutex_lock(&visual_context_lock);
+    *value = retain_cf((void *)get_value(context->attributes, key));
+    pthread_mutex_unlock(&visual_context_lock);
+    return *value ? noErr : propertyNotSupported;
 }
 
-OSStatus qt_QTVisualContextSetAttribute(void *context, const void *key, void *value)
+OSStatus qt_QTVisualContextSetAttribute(void *object, const void *key, const void *value)
     QT_SYMBOL(QTVisualContextSetAttribute);
-OSStatus qt_QTVisualContextSetAttribute(void *context, const void *key, void *value) {
-    (void)value;
-    return context && key ? unimpErr : paramErr;
+OSStatus qt_QTVisualContextSetAttribute(void *object, const void *key, const void *value) {
+    VisualContext *context = visual_context_from(object);
+    if (!context || !key) return paramErr;
+    void (*set_value)(void *, const void *, const void *) = foundation("_CFDictionarySetValue");
+    void (*remove_value)(void *, const void *) = foundation("_CFDictionaryRemoveValue");
+    if (!set_value || !remove_value) return unimpErr;
+    pthread_mutex_lock(&visual_context_lock);
+    if (value) set_value(context->attributes, key, value);
+    else remove_value(context->attributes, key);
+    pthread_mutex_unlock(&visual_context_lock);
+    return noErr;
 }
 
 void *qt_QTVisualContextRetain(void *context) QT_SYMBOL(QTVisualContextRetain);
-void *qt_QTVisualContextRetain(void *context) {
-    void *(*retain)(void *) = foundation("_CFRetain");
-    return context && retain ? retain(context) : NULL;
-}
+void *qt_QTVisualContextRetain(void *context) { return retain_cf(context); }
 
 void qt_QTVisualContextRelease(void *context) QT_SYMBOL(QTVisualContextRelease);
 void qt_QTVisualContextRelease(void *context) { release_cf(context); }
+
+OSStatus qt_QTVisualContextSetImageAvailableCallback(void *object, VisualContextCallback callback, void *data)
+    QT_SYMBOL(QTVisualContextSetImageAvailableCallback);
+OSStatus qt_QTVisualContextSetImageAvailableCallback(void *object, VisualContextCallback callback, void *data) {
+    VisualContext *context = visual_context_from(object);
+    if (!context) return paramErr;
+    pthread_mutex_lock(&visual_context_lock);
+    context->callback = callback;
+    context->callback_data = data;
+    pthread_mutex_unlock(&visual_context_lock);
+    return noErr;
+}
+
+void qt_QTVisualContextNewImageAvailable(void *object, const void *timestamp)
+    QT_SYMBOL(QTVisualContextNewImageAvailable);
+void qt_QTVisualContextNewImageAvailable(void *object, const void *timestamp) {
+    VisualContext *context = visual_context_from(object);
+    if (context) notify_visual_context(context, timestamp);
+}
+
+Boolean qt_QTVisualContextIsNewImageAvailable(void *object, const void *timestamp)
+    QT_SYMBOL(QTVisualContextIsNewImageAvailable);
+Boolean qt_QTVisualContextIsNewImageAvailable(void *object, const void *timestamp) {
+    (void)timestamp;
+    VisualContext *context = visual_context_from(object);
+    if (!context) return false;
+    pthread_mutex_lock(&visual_context_lock);
+    bool pending = context->pending;
+    pthread_mutex_unlock(&visual_context_lock);
+    return pending;
+}
+
+static void free_pixel_bytes(void *data, const void *bytes) { free(data); (void)bytes; }
+
+OSStatus qt_QTVisualContextCopyImageForTime(void *object, void *allocator, const void *timestamp, void **image)
+    QT_SYMBOL(QTVisualContextCopyImageForTime);
+OSStatus qt_QTVisualContextCopyImageForTime(void *object, void *allocator, const void *timestamp, void **image) {
+    (void)timestamp;
+    if (!image) return paramErr;
+    *image = NULL;
+    VisualContext *context = visual_context_from(object);
+    if (!context || !lookup_symbol) return paramErr;
+    typedef void (*ReleaseBytes)(void *, const void *);
+    OSStatus (*create_buffer)(void *, size_t, size_t, OSType, void *, size_t, ReleaseBytes, void *,
+                              const void *, void **) = lookup_symbol(CORE_VIDEO, "_CVPixelBufferCreateWithBytes");
+    if (!create_buffer) return unimpErr;
+    pthread_mutex_lock(&visual_context_lock);
+    void *sample = context->sample ? gst.mini_object_ref(context->sample) : NULL;
+    int width = context->width, height = context->height;
+    pthread_mutex_unlock(&visual_context_lock);
+    if (!sample) return invalidMovie;
+    size_t stride = (size_t)width * 4;
+    void *buffer = gst.sample_get_buffer(sample);
+    GstMapInfo map;
+    OSStatus status = invalidMovie;
+    if (width > 0 && (size_t)width <= SIZE_MAX / 4 && height > 0 && buffer &&
+        gst.buffer_map(buffer, &map, GST_MAP_READ)) {
+        if ((size_t)height <= map.size / stride) {
+            size_t size = stride * (size_t)height;
+            uint8_t *bytes = malloc(size);
+            status = memFullErr;
+            if (bytes) {
+                // BGRA matches the compositor's native CPU bitmap format.
+                for (size_t i = 0; i < size; i += 4) {
+                    bytes[i] = map.data[i + 3];
+                    bytes[i + 1] = map.data[i + 2];
+                    bytes[i + 2] = map.data[i + 1];
+                    bytes[i + 3] = 0xff;
+                }
+                status = create_buffer(allocator, width, height, 0x42475241, bytes, stride,
+                                       free_pixel_bytes, bytes, NULL, image);  // 'BGRA'
+                if (status != noErr) free(bytes);
+            }
+        }
+        gst.buffer_unmap(buffer, &map);
+    }
+    if (status == noErr) {
+        pthread_mutex_lock(&visual_context_lock);
+        if (context->sample == sample) context->pending = false;
+        pthread_mutex_unlock(&visual_context_lock);
+    }
+    gst.mini_object_unref(sample);
+    return status;
+}
+
+void qt_QTVisualContextTask(void *context) QT_SYMBOL(QTVisualContextTask);
+void qt_QTVisualContextTask(void *context) {
+    // MoviesTask publishes frames, and each published sample replaces the last.
+    (void)context;
+}
 
 OSStatus qt_QTGetComponentProperty(void *component, OSType property_class, OSType property,
                                     uint32_t capacity, void *value, uint32_t *actual_size)
@@ -1378,30 +1742,97 @@ OSStatus qt_QTGetMovieProperty(qt_movie *movie, OSType property_class, OSType pr
     return unimpErr;
 }
 
+// QTKit uses object tokens for transport commands and reads the rate back
+// after sending a command. The Movie owns its token.
+void qt_StartMovie(qt_movie *movie) QT_SYMBOL(StartMovie);
+void qt_StopMovie(qt_movie *movie) QT_SYMBOL(StopMovie);
+void qt_GoToBeginningOfMovie(qt_movie *movie) QT_SYMBOL(GoToBeginningOfMovie);
+void qt_SetMovieVolume(qt_movie *movie, int16_t volume) QT_SYMBOL(SetMovieVolume);
+
+static qt_movie *movie_from_token(uintptr_t token) {
+    return token == UINTPTR_MAX ? NULL : movie_from((void *)token);
+}
+
 OSStatus qt_QTGetMovieObjectToken(void **token, qt_movie *movie) QT_SYMBOL(QTGetMovieObjectToken);
 OSStatus qt_QTGetMovieObjectToken(void **token, qt_movie *movie) {
-    if (!token || !movie_from(movie)) return paramErr;
-    *token = NULL;
-    // There is no separate QuickTime object associated with the movie handle.
-    return unimpErr;
+    if (!token) return paramErr;
+    *token = movie_from(movie);
+    return *token ? noErr : paramErr;
 }
 
-OSStatus qt_QTSendToObject(uintptr_t object, void *allocator, OSType message_class, OSType message,
-                           const void *parameters, uintptr_t flags, uintptr_t reserved1, uintptr_t reserved2)
+OSStatus qt_QTSendToObject(uintptr_t object, void *allocator, const void *message_class, OSType message,
+                           uintptr_t argument, uintptr_t flags, uintptr_t reserved1, uintptr_t reserved2)
     QT_SYMBOL(QTSendToObject);
-OSStatus qt_QTSendToObject(uintptr_t object, void *allocator, OSType message_class, OSType message,
-                           const void *parameters, uintptr_t flags, uintptr_t reserved1, uintptr_t reserved2) {
-    return !object || object == UINTPTR_MAX ? paramErr : unimpErr;
+OSStatus qt_QTSendToObject(uintptr_t object, void *allocator, const void *message_class, OSType message,
+                           uintptr_t argument, uintptr_t flags, uintptr_t reserved1, uintptr_t reserved2) {
+    qt_movie *movie = movie_from_token(object);
+    if (!movie) return paramErr;
+    if (message != 0x636d6420) return unimpErr;  // 'cmd '
+    switch (argument) {
+        case 0x706c6179: qt_StartMovie(movie); break;             // 'play'
+        case 0x73746f70: qt_StopMovie(movie); break;              // 'stop'
+        case 0x72776e64: qt_GoToBeginningOfMovie(movie); break;    // 'rwnd'
+        default: return unimpErr;
+    }
+    return noErr;
 }
 
-OSStatus qt_QTGetObjectProperty(void *token, OSType property_class, OSType property, OSType type,
+enum {
+    normal_properties = 0x6e726d6c,  // 'nrml'
+    area_properties = 0x61726561,    // 'area'
+    single_property = 0x73696e67,    // 'sing'
+    rect_property = 0x71647274,      // 'qdrt'
+    byte_property = 0x75696e38,      // 'uin8'
+    movie_rate = 0x72617465,         // 'rate'
+    audio_gain = 0x6761696e,         // 'gain'
+    display_rect = 0x64726374,       // 'drct'
+    has_sound = 0x736e643f,          // 'snd?'
+};
+
+OSStatus qt_QTGetObjectProperty(uintptr_t token, OSType property_class, OSType property, OSType type,
                                 void *value, uint32_t capacity, uint32_t *size,
                                 const void *parameters, uint32_t flags) QT_SYMBOL(QTGetObjectProperty);
-OSStatus qt_QTGetObjectProperty(void *token, OSType property_class, OSType property, OSType type,
+OSStatus qt_QTGetObjectProperty(uintptr_t token, OSType property_class, OSType property, OSType type,
                                 void *value, uint32_t capacity, uint32_t *size,
                                 const void *parameters, uint32_t flags) {
-    if (!token || !value || !capacity) return paramErr;
-    return unimpErr;
+    if (size) *size = 0;
+    qt_movie *movie = movie_from_token(token);
+    if (!movie || !value) return paramErr;
+    if (property_class == area_properties && property == display_rect && type == rect_property) {
+        if (capacity < sizeof(Rect)) return paramErr;
+        Rect bounds;
+        qt_GetMovieNaturalBoundsRect(movie, &bounds);
+        memcpy(value, &bounds, sizeof(bounds));
+        if (size) *size = sizeof(bounds);
+        return noErr;
+    }
+    if (property_class == normal_properties && property == has_sound && type == byte_property) {
+        if (!capacity) return paramErr;
+        Boolean has_audio = false;
+        for (size_t index = 0; index < movie->track_count; index++) {
+            const MovieTrack *track = movie->tracks[index];
+            if (track->type == audio_media && track->imported && track->enabled) {
+                has_audio = true;
+                break;
+            }
+        }
+        memcpy(value, &has_audio, sizeof(has_audio));
+        if (size) *size = sizeof(has_audio);
+        return noErr;
+    }
+    if (type != single_property) return unimpErr;
+    if (capacity < sizeof(float)) return paramErr;
+    float result;
+    if (property_class == normal_properties && property == movie_rate) {
+        result = movie->playing ? 1.0f : 0.0f;
+    } else if (property_class == audio_properties && property == audio_gain) {
+        result = movie->volume;
+    } else {
+        return unimpErr;
+    }
+    memcpy(value, &result, sizeof(result));
+    if (size) *size = sizeof(result);
+    return noErr;
 }
 
 OSStatus qt_QTSetObjectProperty(uintptr_t token, OSType property_class, OSType property, OSType type,
@@ -1410,7 +1841,23 @@ OSStatus qt_QTSetObjectProperty(uintptr_t token, OSType property_class, OSType p
 OSStatus qt_QTSetObjectProperty(uintptr_t token, OSType property_class, OSType property, OSType type,
                                 const void *value, uint32_t size, uint32_t value_flags,
                                 const void *parameters, uint32_t flags) {
-    return !token || token == UINTPTR_MAX ? paramErr : unimpErr;
+    qt_movie *movie = movie_from_token(token);
+    if (!movie || !value || size != sizeof(float)) return paramErr;
+    if (type != single_property) return unimpErr;
+    float requested;
+    memcpy(&requested, value, sizeof(requested));
+    if (!isfinite(requested)) return paramErr;
+    if (property_class == normal_properties && property == movie_rate) {
+        if (requested == 0.0f) qt_StopMovie(movie);
+        else if (requested == 1.0f) qt_StartMovie(movie);
+        else return unimpErr;
+    } else if (property_class == audio_properties && property == audio_gain) {
+        float bounded = fminf(fmaxf(requested, 0.0f), INT16_MAX / 256.0f);
+        qt_SetMovieVolume(movie, (int16_t)lroundf(bounded * 256.0f));
+    } else {
+        return unimpErr;
+    }
+    return noErr;
 }
 
 OSStatus qt_QTGetObjectChild(uintptr_t *child, uintptr_t token, OSType kind, const void *attributes,
@@ -1556,9 +2003,10 @@ OSErr qt_InsertMovieSegment(qt_movie *source, qt_movie *destination, TimeValue s
     qt_movie *decoder = NULL;
     OSErr status = open_movie(&decoder, path, false);
     if (status != noErr) return status;
-    if (!decoder->pipeline || decoder->track_count != source->track_count) {
+    status = decoder->pipeline ? copy_movie_tracks(source, decoder) : invalidMovie;
+    if (status != noErr) {
         qt_DisposeMovie(decoder);
-        return invalidMovie;
+        return status;
     }
     int64_t offset = (int64_t)start * 1000000000 / source->scale;
     int64_t length = (int64_t)duration * 1000000000 / source->scale;
@@ -1583,7 +2031,7 @@ OSErr qt_InsertMovieSegment(qt_movie *source, qt_movie *destination, TimeValue s
     destination->media_duration = decoder->media_duration;
     destination->tracks = decoder->tracks;
     destination->track_count = decoder->track_count;
-    destination->last_track_id = source->last_track_id;
+    destination->last_track_id = decoder->last_track_id;
     destination->dv_codec = decoder->dv_codec;
     destination->dv_frame_count = decoder->dv_frame_count;
     destination->dv_frame_bytes = decoder->dv_frame_bytes;
@@ -1592,16 +2040,7 @@ OSErr qt_InsertMovieSegment(qt_movie *source, qt_movie *destination, TimeValue s
     destination->done = false;
     destination->fresh = decoder->fresh;
     for (size_t index = 0; index < destination->track_count; index++) {
-        MovieTrack *track = destination->tracks[index];
-        const MovieTrack *original = source->tracks[index];
-        track->movie = destination;
-        track->id = original->id;
-        track->scale = original->scale;
-        track->width = original->width;
-        track->height = original->height;
-        track->offset = original->offset;
-        track->volume = original->volume;
-        track->enabled = original->enabled;
+        destination->tracks[index]->movie = destination;
     }
     free(decoder);
     apply_movie_volume(destination);
@@ -2306,10 +2745,9 @@ static void draw(qt_movie *movie) {
         }
     }
     gst.buffer_unmap(buffer, &map);
-    // A window's port is shown.
-    void *(*window_of)(void *) = (void *(*)(void *))carbon("_GetWindowFromPort");
+    void *(*get_window)(void *) = (void *(*)(void *))carbon("_GetWindowFromPort");
     void (*flush)(void *, void *) = (void (*)(void *, void *))carbon("_QDFlushPortBuffer");
-    if (window_of && flush && window_of(movie->port)) flush(movie->port, NULL);
+    if (flush && get_window && get_window(movie->port)) flush(movie->port, NULL);
 }
 
 /// Plays the movie on: its next frame drawn, its end noticed (and looped).
@@ -2325,9 +2763,14 @@ void qt_MoviesTask(qt_movie *movie, long milliseconds) {
             movie->fresh = true;
         }
     }
+    VisualContext *context = NULL;
     if (movie->fresh && movie->active) {
-        draw(movie);
         movie->fresh = false;
+        pthread_mutex_lock(&visual_context_lock);
+        context = retain_cf(movie->visual_context);
+        if (context) publish_visual_frame(context, movie);
+        pthread_mutex_unlock(&visual_context_lock);
+        if (!context) draw(movie);
     }
     void *bus = gst.get_bus(movie->pipeline);
     void *message = bus ? gst.bus_pop_filtered(bus, GST_MESSAGE_EOS | GST_MESSAGE_ERROR) : NULL;
@@ -2344,6 +2787,10 @@ void qt_MoviesTask(qt_movie *movie, long milliseconds) {
             movie->done = true;
             set_movie_playing(movie, false);
         }
+    }
+    if (context) {
+        notify_visual_context(context, NULL);
+        release_cf(context);
     }
 }
 
@@ -2998,6 +3445,24 @@ static OSErr append_user_data(MovieUserData *data, OSType type, const void *byte
     MovieUserDataItem **link = &data->first;
     while (*link) link = &(*link)->next;
     return write_user_data(link, type, bytes, length);
+}
+
+static OSErr copy_user_data(const MovieUserData *source, MovieUserData **result) {
+    *result = NULL;
+    if (!source) return noErr;
+    OSErr status = qt_NewUserData(result);
+    if (status != noErr) return status;
+    MovieUserDataItem **tail = &(*result)->first;
+    for (const MovieUserDataItem *item = source->first; item; item = item->next) {
+        status = write_user_data(tail, item->type, item->bytes, item->length);
+        if (status != noErr) {
+            qt_DisposeUserData(*result);
+            *result = NULL;
+            return status;
+        }
+        tail = &(*tail)->next;
+    }
+    return noErr;
 }
 
 OSErr qt_AddUserData(MovieUserData *data, const void *const *handle, OSType type) QT_SYMBOL(AddUserData);
