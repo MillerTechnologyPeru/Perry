@@ -17,6 +17,47 @@ OSStatus darwin_AudioFileGetProperty(void *handle, uint32_t id, uint32_t *size, 
 OSStatus darwin_AudioFileReadPacketData(void *handle, uint8_t cache, uint32_t *bytes, AudioStreamPacketDescription *descriptions,
                                         int64_t start, uint32_t *packets, void *buffer) DARWIN_SYMBOL(AudioFileReadPacketData);
 
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+extern void *perry_audio_file_media_reference(void *);
+extern OSStatus perry_media_ext_audio_file_wrap(void *, uint8_t, void **);
+extern OSStatus perry_media_ext_audio_file_dispose(void *);
+extern OSStatus perry_media_ext_audio_file_read(void *, uint32_t *, void *);
+extern OSStatus perry_media_ext_audio_file_write(void *, uint32_t, const void *, uint8_t);
+extern OSStatus perry_media_ext_audio_file_seek(void *, int64_t);
+extern OSStatus perry_media_ext_audio_file_tell(void *, int64_t *);
+extern OSStatus perry_media_ext_audio_file_get_property_info(void *, uint32_t, uint32_t *, uint8_t *);
+extern OSStatus perry_media_ext_audio_file_get_property(void *, uint32_t, uint32_t *, void *);
+extern OSStatus perry_media_ext_audio_file_set_property(void *, uint32_t, uint32_t, const void *);
+OSStatus darwin_AudioFileCreateWithURL(const void *, uint32_t, const AudioStreamBasicDescription *, uint32_t, void **)
+    DARWIN_SYMBOL(AudioFileCreateWithURL);
+
+typedef struct media_ext_file {
+    uint32_t magic;
+    void *reference;
+    void *file;
+    bool owns_file;
+} media_ext_file;
+
+#define MEDIA_EXT_MAGIC FOURCC('p', 'm', 'x', 'f')
+
+static media_ext_file *media_ext(void *handle) {
+    media_ext_file *file = handle;
+    return file && file->magic == MEDIA_EXT_MAGIC ? file : NULL;
+}
+
+static OSStatus wrap_media_ext(void *file, bool owns, uint8_t writing, void **out) {
+    media_ext_file *ext = calloc(1, sizeof *ext);
+    if (!ext) return kAudio_MemFullError;
+    OSStatus status = perry_media_ext_audio_file_wrap(perry_audio_file_media_reference(file), writing, &ext->reference);
+    if (status) { free(ext); return status; }
+    ext->magic = MEDIA_EXT_MAGIC;
+    ext->file = file;
+    ext->owns_file = owns;
+    *out = ext;
+    return 0;
+}
+#endif
+
 typedef struct ext_file {
     uint32_t magic;
     void *file;                             // the AudioFileID
@@ -124,6 +165,10 @@ OSStatus darwin_ExtAudioFileOpenURL(const void *url, void **out) {
     void *file = NULL;
     OSStatus status = darwin_AudioFileOpenURL(url, 1, 0, &file);
     if (status) return status;
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    if (perry_audio_file_media_reference(file)) status = wrap_media_ext(file, true, 0, out);
+    else
+#endif
     status = wrap(file, true, out);
     if (status) darwin_AudioFileClose(file);
     return status;
@@ -133,12 +178,28 @@ OSStatus darwin_ExtAudioFileWrapAudioFileID(void *file, uint8_t for_writing, voi
 OSStatus darwin_ExtAudioFileWrapAudioFileID(void *file, uint8_t for_writing, void **out) {
     if (!out) return kAudio_ParamError;
     *out = NULL;
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    if (perry_audio_file_media_reference(file)) return wrap_media_ext(file, false, for_writing, out);
+#endif
     if (for_writing) return -54;        // kAudioFilePermissionsError
     return wrap(file, false, out);
 }
 
 OSStatus darwin_ExtAudioFileDispose(void *handle) DARWIN_SYMBOL(ExtAudioFileDispose);
 OSStatus darwin_ExtAudioFileDispose(void *handle) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    media_ext_file *media = media_ext(handle);
+    if (media) {
+        OSStatus status = perry_media_ext_audio_file_dispose(media->reference);
+        if (media->owns_file) {
+            OSStatus closed = darwin_AudioFileClose(media->file);
+            if (!status) status = closed;
+        }
+        media->magic = 0;
+        free(media);
+        return status;
+    }
+#endif
     ext_file *ext = valid(handle);
     if (!ext) return kAudio_ParamError;
     ext->magic = 0;
@@ -171,6 +232,10 @@ static bool describe(uint32_t id, uint32_t *size, bool *writable) {
 OSStatus darwin_ExtAudioFileGetPropertyInfo(void *handle, uint32_t id, uint32_t *size, uint8_t *writable)
     DARWIN_SYMBOL(ExtAudioFileGetPropertyInfo);
 OSStatus darwin_ExtAudioFileGetPropertyInfo(void *handle, uint32_t id, uint32_t *size, uint8_t *writable) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    media_ext_file *media = media_ext(handle);
+    if (media) return perry_media_ext_audio_file_get_property_info(media->reference, id, size, writable);
+#endif
     if (!valid(handle)) return kAudio_ParamError;
     uint32_t length;
     bool settable;
@@ -182,6 +247,20 @@ OSStatus darwin_ExtAudioFileGetPropertyInfo(void *handle, uint32_t id, uint32_t 
 
 OSStatus darwin_ExtAudioFileGetProperty(void *handle, uint32_t id, uint32_t *size, void *value) DARWIN_SYMBOL(ExtAudioFileGetProperty);
 OSStatus darwin_ExtAudioFileGetProperty(void *handle, uint32_t id, uint32_t *size, void *value) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    media_ext_file *media = media_ext(handle);
+    if (media) {
+        // AudioFileID is borrowed from Perry, so return the caller's handle.
+        if (id == kExtAudioFileProperty_AudioFile) {
+            if (!size || !value) return kAudio_ParamError;
+            if (*size < sizeof(void *)) return kExtAudioFileError_InvalidPropertySize;
+            memcpy(value, &media->file, sizeof media->file);
+            *size = sizeof media->file;
+            return 0;
+        }
+        return perry_media_ext_audio_file_get_property(media->reference, id, size, value);
+    }
+#endif
     ext_file *ext = valid(handle);
     if (!ext || !size || !value) return kAudio_ParamError;
     uint32_t length;
@@ -211,6 +290,10 @@ OSStatus darwin_ExtAudioFileGetProperty(void *handle, uint32_t id, uint32_t *siz
 
 OSStatus darwin_ExtAudioFileSetProperty(void *handle, uint32_t id, uint32_t size, const void *value) DARWIN_SYMBOL(ExtAudioFileSetProperty);
 OSStatus darwin_ExtAudioFileSetProperty(void *handle, uint32_t id, uint32_t size, const void *value) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    media_ext_file *media = media_ext(handle);
+    if (media) return perry_media_ext_audio_file_set_property(media->reference, id, size, value);
+#endif
     ext_file *ext = valid(handle);
     if (!ext || !value) return kAudio_ParamError;
     uint32_t length;
@@ -266,6 +349,10 @@ static bool load(ext_file *ext, int64_t first, size_t count) {
 
 OSStatus darwin_ExtAudioFileRead(void *handle, uint32_t *frames, AudioBufferList *data) DARWIN_SYMBOL(ExtAudioFileRead);
 OSStatus darwin_ExtAudioFileRead(void *handle, uint32_t *frames, AudioBufferList *data) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    media_ext_file *media = media_ext(handle);
+    if (media) return perry_media_ext_audio_file_read(media->reference, frames, data);
+#endif
     ext_file *ext = valid(handle);
     if (!ext || !frames || !data || !data->mNumberBuffers) return kAudio_ParamError;
     const AudioStreamBasicDescription *client = &ext->client;
@@ -323,6 +410,10 @@ OSStatus darwin_ExtAudioFileRead(void *handle, uint32_t *frames, AudioBufferList
 
 OSStatus darwin_ExtAudioFileSeek(void *handle, int64_t frame) DARWIN_SYMBOL(ExtAudioFileSeek);
 OSStatus darwin_ExtAudioFileSeek(void *handle, int64_t frame) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    media_ext_file *media = media_ext(handle);
+    if (media) return perry_media_ext_audio_file_seek(media->reference, frame);
+#endif
     ext_file *ext = valid(handle);
     if (!ext) return kAudio_ParamError;
     if (frame < 0) return kExtAudioFileError_InvalidSeek;
@@ -332,8 +423,40 @@ OSStatus darwin_ExtAudioFileSeek(void *handle, int64_t frame) {
 
 OSStatus darwin_ExtAudioFileTell(void *handle, int64_t *frame) DARWIN_SYMBOL(ExtAudioFileTell);
 OSStatus darwin_ExtAudioFileTell(void *handle, int64_t *frame) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    media_ext_file *media = media_ext(handle);
+    if (media) return perry_media_ext_audio_file_tell(media->reference, frame);
+#endif
     ext_file *ext = valid(handle);
     if (!ext || !frame) return kAudio_ParamError;
     *frame = (int64_t)floor(ext->position);
     return 0;
 }
+
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+OSStatus darwin_ExtAudioFileCreateWithURL(const void *url, uint32_t type, const AudioStreamBasicDescription *format,
+                                           const void *layout, uint32_t flags, void **out) DARWIN_SYMBOL(ExtAudioFileCreateWithURL);
+OSStatus darwin_ExtAudioFileCreateWithURL(const void *url, uint32_t type, const AudioStreamBasicDescription *format,
+                                           const void *layout, uint32_t flags, void **out) {
+    if (!out) return kAudio_ParamError;
+    *out = NULL;
+    void *file = NULL;
+    OSStatus status = darwin_AudioFileCreateWithURL(url, type, format, flags, &file);
+    if (status) return status;
+    status = wrap_media_ext(file, true, 1, out);
+    if (status) darwin_AudioFileClose(file);
+    return status;
+}
+
+OSStatus darwin_ExtAudioFileWrite(void *handle, uint32_t frames, const AudioBufferList *data) DARWIN_SYMBOL(ExtAudioFileWrite);
+OSStatus darwin_ExtAudioFileWrite(void *handle, uint32_t frames, const AudioBufferList *data) {
+    media_ext_file *media = media_ext(handle);
+    return media ? perry_media_ext_audio_file_write(media->reference, frames, data, 0) : kAudio_ParamError;
+}
+
+OSStatus darwin_ExtAudioFileWriteAsync(void *handle, uint32_t frames, const AudioBufferList *data) DARWIN_SYMBOL(ExtAudioFileWriteAsync);
+OSStatus darwin_ExtAudioFileWriteAsync(void *handle, uint32_t frames, const AudioBufferList *data) {
+    media_ext_file *media = media_ext(handle);
+    return media ? perry_media_ext_audio_file_write(media->reference, frames, data, 1) : kAudio_ParamError;
+}
+#endif
