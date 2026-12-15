@@ -876,7 +876,7 @@ if mediaAudioToolbox, let index = package.targets.firstIndex(where: { $0.name ==
     package.targets.append(.target(name: "PerryMediaAudioBridge",
                                    dependencies: [.product(name: "AudioToolbox", package: "Media")]))
     package.targets.append(.testTarget(name: "PerryMediaAudioFormatTests",
-                                       dependencies: ["PerryMediaAudioBridge", .product(name: "CoreAudioTypes", package: "Media")]))
+                                       dependencies: ["PerryMediaAudioBridge", .product(name: "CoreAudioTypes", package: "Media"), .product(name: "AudioToolbox", package: "Media")]))
 }
 
 // PERRY_SYSTEM_PACKAGES=1 builds against the Swift libraries a system image (Buildroot) installs as shared
