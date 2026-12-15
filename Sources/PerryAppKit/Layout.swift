@@ -180,7 +180,7 @@ open class NSLayoutAnchor: NSObject {
         return anchor
     }
 
-    private func constraint(_ relation: Int, _ other: NSLayoutAnchor?, multiplier: CGFloat = 1, constant: CGFloat = 0) -> NSLayoutConstraint {
+    func constraint(_ relation: Int, _ other: NSLayoutAnchor?, multiplier: CGFloat = 1, constant: CGFloat = 0) -> NSLayoutConstraint {
         NSLayoutConstraint(item: item, attribute: attribute, relation: relation, to: other?.item, attribute: other?.attribute ?? 0,
                            multiplier: multiplier, constant: constant)
     }
@@ -208,11 +208,41 @@ open class NSLayoutAnchor: NSObject {
     }
 }
 
+/// The standard spacing between sibling views, in points, which the
+/// system spacing constraints multiply.
+private let systemSpacing: CGFloat = 8
+
 @ObjCClass("NSLayoutXAxisAnchor")
-open class NSLayoutXAxisAnchor: NSLayoutAnchor {}
+open class NSLayoutXAxisAnchor: NSLayoutAnchor {
+    @ObjCMethod("constraintEqualToSystemSpacingAfterAnchor:multiplier:")
+    func equal(toSystemSpacingAfter other: NSLayoutAnchor?, multiplier: CGFloat) -> NSLayoutConstraint {
+        constraint(0, other, constant: systemSpacing * multiplier)
+    }
+    @ObjCMethod("constraintGreaterThanOrEqualToSystemSpacingAfterAnchor:multiplier:")
+    func greater(thanSystemSpacingAfter other: NSLayoutAnchor?, multiplier: CGFloat) -> NSLayoutConstraint {
+        constraint(1, other, constant: systemSpacing * multiplier)
+    }
+    @ObjCMethod("constraintLessThanOrEqualToSystemSpacingAfterAnchor:multiplier:")
+    func less(thanSystemSpacingAfter other: NSLayoutAnchor?, multiplier: CGFloat) -> NSLayoutConstraint {
+        constraint(-1, other, constant: systemSpacing * multiplier)
+    }
+}
 
 @ObjCClass("NSLayoutYAxisAnchor")
-open class NSLayoutYAxisAnchor: NSLayoutAnchor {}
+open class NSLayoutYAxisAnchor: NSLayoutAnchor {
+    @ObjCMethod("constraintEqualToSystemSpacingBelowAnchor:multiplier:")
+    func equal(toSystemSpacingBelow other: NSLayoutAnchor?, multiplier: CGFloat) -> NSLayoutConstraint {
+        constraint(0, other, constant: systemSpacing * multiplier)
+    }
+    @ObjCMethod("constraintGreaterThanOrEqualToSystemSpacingBelowAnchor:multiplier:")
+    func greater(thanSystemSpacingBelow other: NSLayoutAnchor?, multiplier: CGFloat) -> NSLayoutConstraint {
+        constraint(1, other, constant: systemSpacing * multiplier)
+    }
+    @ObjCMethod("constraintLessThanOrEqualToSystemSpacingBelowAnchor:multiplier:")
+    func less(thanSystemSpacingBelow other: NSLayoutAnchor?, multiplier: CGFloat) -> NSLayoutConstraint {
+        constraint(-1, other, constant: systemSpacing * multiplier)
+    }
+}
 
 @ObjCClass("NSLayoutDimension")
 open class NSLayoutDimension: NSLayoutAnchor {}
