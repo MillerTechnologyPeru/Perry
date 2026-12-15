@@ -140,6 +140,8 @@ enum Constants {
     static let NSWindowWillCloseNotification = "NSWindowWillCloseNotification"
     static let NSWindowDidChangeScreenNotification = "NSWindowDidChangeScreenNotification"
     static let NSWindowDidOrderOnScreenNotification = "NSWindowDidOrderOnScreenNotification"
+    static let _NSWindowDidBecomeVisible = "_NSWindowDidBecomeVisible"
+    static let _NSToolbarItemDragType = "_NSToolbarItemDragType"
     static let _NSWindowDidChangeWindowNumber = "_NSWindowDidChangeWindowNumber"
     static let NSWindowDidChangeBackingPropertiesNotification = "NSWindowDidChangeBackingPropertiesNotification"
     static let NSWindowDidEnterFullScreenNotification = "NSWindowDidEnterFullScreenNotification"
