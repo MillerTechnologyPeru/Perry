@@ -300,6 +300,10 @@ OSErr carbon_AddCollectionItem(Collection collection, uint32_t tag, int32_t id, 
     return fail(collection, add(collection, tag, id, size, data, NULL));
 }
 
+int16_t carbon_collection_add(void *collection, uint32_t tag, int32_t id, int32_t size, const void *data) {
+    return carbon_AddCollectionItem(collection, tag, id, size, data);
+}
+
 OSErr carbon_AddCollectionItemHdl(Collection collection, uint32_t tag, int32_t id, Handle data) CARBON_SYMBOL(AddCollectionItemHdl);
 OSErr carbon_AddCollectionItemHdl(Collection collection, uint32_t tag, int32_t id, Handle data) {
     if (!(collection = collection_from(collection))) return paramErr;
