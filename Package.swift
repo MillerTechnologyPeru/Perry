@@ -161,8 +161,8 @@ let package = Package(
         mistKit ? .package(url: "https://github.com/apple/swift-crypto.git", "3.15.0"..<"5.0.0")
             : .package(url: "https://github.com/apple/swift-crypto.git", from: "3.15.0"),
         .package(url: "https://github.com/apple/swift-certificates.git", from: "1.21.0"),
-        // Box2D v3, SpriteKit's physics, built from its sources for every target.
-        .package(url: "https://github.com/erincatto/box2d.git", exact: "3.2.0"),
+        // SpriteKit's physics (Box2D v3 in Swift), keyframes, timing curves and particles, shared with swift-sprite.
+        .package(url: "https://github.com/PureSwift/swift-sprite.git", branch: "master"),
         // Silica: CoreGraphics' drawing model in Swift, and its Cairo renderer.
         .package(url: "https://github.com/PureSwift/Silica.git", branch: "master"),
         // Graphite: the Mac Toolbox in Swift, which Carbon's provider is moving onto.
@@ -711,11 +711,12 @@ let package = Package(
         // SpriteKit's scenes as overlays and materials. Its nodes are
         // UIResponders in an iOS app and NSResponders in a Mac app, and its
         // views UIViews or NSViews. It draws with OpenGL ES: UIKit's contexts
-        // in an iOS app, an EGL context of its own in a Mac app. Its physics is
-        // Box2D's.
+        // in an iOS app, an EGL context of its own in a Mac app. SpriteKit's
+        // physics, keyframes and particles are swift-sprite's.
         .target(
             name: "PerrySceneKit",
-            dependencies: ["CPerryGeometry", "PerryInterface", "PerryObjCInterop", .product(name: "box2d", package: "box2d")],
+            dependencies: ["CPerryGeometry", "PerryInterface", "PerryObjCInterop", .product(name: "SpriteCore", package: "swift-sprite"),
+                           .product(name: "SpritePhysics", package: "swift-sprite")],
             plugins: ["PerryProviderPlugin"]
         ),
         // The desktop's appearance for AppKit: light or dark, accent and
@@ -844,10 +845,10 @@ if Context.environment["PERRY_MEDIA"] == "1" {
 // PERRY_SYSTEM_PACKAGES=1 builds against the Swift libraries a system image (Buildroot) installs as shared
 // libraries in the compiler's resource directory, rather than compiling a copy of each package into every
 // provider that uses it: the modules are found where the compiler finds its own, and the libraries are linked
-// by name. swift-syntax stays a package, as macros run on the machine doing the build; so do box2d, C that one
-// provider uses, and MistKit, which brings its own swift-crypto.
+// by name. swift-syntax stays a package, as macros run on the machine doing the build; so do swift-sprite,
+// which one provider uses, and MistKit, which brings its own swift-crypto.
 if Context.environment["PERRY_SYSTEM_PACKAGES"] == "1" {
-    let packaged = Set(["swift-syntax", "box2d", "mistkit"] + (mistKit ? ["swift-crypto"] : []))
+    let packaged = Set(["swift-syntax", "swift-sprite", "mistkit"] + (mistKit ? ["swift-crypto"] : []))
     func identity(_ dependency: Package.Dependency) -> String? {
         guard case .sourceControl(_, let location, _) = dependency.kind else { return nil }
         var name = Substring(location.split(separator: "/").last ?? "")
