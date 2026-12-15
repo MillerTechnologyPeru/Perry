@@ -68,6 +68,13 @@ static media_file *media_valid(void *handle) {
     return file && file->magic == MEDIA_FILE_MAGIC ? file : NULL;
 }
 
+// The extended-file provider borrows the Media reference while the caller
+// retains the Perry AudioFileID.
+void *perry_audio_file_media_reference(void *handle) {
+    media_file *file = media_valid(handle);
+    return file && file->is_media ? file->file : NULL;
+}
+
 static OSStatus wrap_media(OSStatus status, void *reference, const char *path, void **out) {
     if (status) return status;
     media_file *file = calloc(1, sizeof *file);
