@@ -1,5 +1,6 @@
 import CPerryGeometry
 import Glibc
+import PerryCoreTextShared
 import PerryObjCInterop
 
 // CoreText's lines and runs, for apps that lay text out themselves: a
@@ -7,7 +8,8 @@ import PerryObjCInterop
 // truncated lines and run delegates. Lines break at spaces and line feeds,
 // and a word wider than the frame breaks where it must. There is no
 // shaping here, so a run has a glyph for each UTF-16 unit of its text, and
-// draws its text as UIKit's string drawing does.
+// draws its text as UIKit's string drawing does. With
+// PERRY_CORETEXT_ENGINE=1 the shared engine breaks and shapes lines instead.
 
 // MARK: Line breaking
 
@@ -89,8 +91,10 @@ enum FrameLines {
 
     /// Breaks the string into the lines that fit the frame's box, from its
     /// top, and places their baselines in CoreText's coordinates: from the
-    /// box's bottom left, y up.
-    static func layOut(_ frame: TypesetState, string: NSAttributedString, from first: Int, length: Int?) {
+    /// box's bottom left, y up. Gives the size the lines take. With the
+    /// string shaped, the lines are the engine's.
+    @discardableResult
+    static func layOut(_ frame: TypesetState, string: NSAttributedString, engine: EngineText?, from first: Int, length: Int?) -> CGSize {
         let text = Array(string.string().utf16)
         let limit = length.map { min(text.count, first + $0) } ?? text.count
         let box = frame.box
@@ -101,16 +105,32 @@ enum FrameLines {
         var start = min(first, limit)
         var top: CGFloat = 0
         var paragraphStart = true
+        var size = CGSize.zero
         while start < limit {
             let style = paragraphStyle(string, at: start)
             let indent = paragraphStart ? (style?.firstLineHeadIndent ?? 0) : (style?.headIndent ?? 0)
             let tail = style?.tailIndent ?? 0
             let right = boxWidth == .greatestFiniteMagnitude ? boxWidth : (tail > 0 ? min(tail, boxWidth) : boxWidth + tail)
             let available = max(right - indent, 1)
-            let end = LineBreaks.end(of: string, text: text, from: start, limit: limit, width: available)
-            let segments = LineSegments(string, range: (start, end - start), text: text)
-            var ascent = segments.ascent
-            let descent = segments.descent
+            let end: Int
+            let line: UnsafeMutableRawPointer
+            let width: CGFloat, trailing: CGFloat, descent: CGFloat, leading: CGFloat
+            var ascent: CGFloat
+            if let engine {
+                end = min(start + max(engine.lineBreak(from: start, width: Double(available), offset: Double(indent)), 1), limit)
+                let shaped = engine.line(start..<end, offset: Double(indent))
+                let metrics = shaped.metrics
+                (width, trailing) = (CGFloat(shaped.width), CGFloat(shaped.trailingWhitespaceWidth))
+                (ascent, descent, leading) = (CGFloat(metrics.ascent), CGFloat(metrics.descent), CGFloat(metrics.leading))
+                line = Typesetting.make(shaped, string)
+            } else {
+                end = LineBreaks.end(of: string, text: text, from: start, limit: limit, width: available)
+                let segments = LineSegments(string, range: (start, end - start), text: text)
+                (width, trailing) = (segments.width, LineBreaks.trailingWhitespace(string, text: text, start: start, end: end).width)
+                (ascent, descent, leading) = (segments.ascent, segments.descent, segments.leading)
+                line = makeLine(string, range: (start, end - start))
+            }
+            defer { ObjCRuntime.release(line) }
             if let style {
                 var height = ascent + descent
                 if style.lineHeightMultiple > 0 { height *= style.lineHeightMultiple }
@@ -122,21 +142,20 @@ enum FrameLines {
             let baseline = top + ascent
             // A line that does not fit the box is left out, with the rest.
             if baseline + descent > boxHeight + 0.5 { break }
-            let trailing = LineBreaks.trailingWhitespace(string, text: text, start: start, end: end).width
-            let free = boxWidth == .greatestFiniteMagnitude ? 0 : max(available - (segments.width - trailing), 0)
+            let free = boxWidth == .greatestFiniteMagnitude ? 0 : max(available - (width - trailing), 0)
             // NSTextAlignment: left 0, center 1, right 2; natural 4 is left.
             let flush: CGFloat = style?.alignment == 1 ? free / 2 : style?.alignment == 2 ? free : 0
-            let line = makeLine(string, range: (start, end - start))
             lines.add(NSObject(line))
-            ObjCRuntime.release(line)
+            size = CGSize(width: max(size.width, indent + width - trailing), height: baseline + descent)
             origins.append(CGPoint(x: indent + flush, y: (boxHeight == .greatestFiniteMagnitude ? 0 : boxHeight) - baseline))
             paragraphStart = end > start && LineBreaks.isLineEnd(text[end - 1])
-            top = baseline + descent + segments.leading + (style?.lineSpacing ?? 0) + (paragraphStart ? (style?.paragraphSpacing ?? 0) : 0)
+            top = baseline + descent + leading + (style?.lineSpacing ?? 0) + (paragraphStart ? (style?.paragraphSpacing ?? 0) : 0)
             start = end
         }
         frame.lines = lines
         frame.origins = origins
         frame.visibleLength = start - min(first, limit)
+        return size
     }
 }
 
@@ -162,6 +181,7 @@ public func CTFrameGetLineOrigins(_ frame: UnsafeMutableRawPointer?, _ range: Pe
 
 @c(_CTLineGetTrailingWhitespaceWidth)
 public func CTLineGetTrailingWhitespaceWidth(_ line: UnsafeMutableRawPointer?) -> Double {
+    if let engine = Typesetting.engineLine(line) { return engine.trailingWhitespaceWidth }
     guard let (state, string) = Typesetting.state(line), state.suffix == nil else { return 0 }
     let text = Array(string.string().utf16)
     let start = min(state.range?.location ?? 0, text.count)
@@ -173,17 +193,22 @@ public func CTLineGetTrailingWhitespaceWidth(_ line: UnsafeMutableRawPointer?) -
 /// left, 0.5 centered, 1 right.
 @c(_CTLineGetPenOffsetForFlush)
 public func CTLineGetPenOffsetForFlush(_ line: UnsafeMutableRawPointer?, _ flushFactor: CGFloat, _ flushWidth: Double) -> Double {
+    if let engine = Typesetting.engineLine(line) { return engine.penOffset(factor: Double(flushFactor), width: flushWidth) }
     guard let layout = lineSegments(line) else { return 0 }
     let used = Double(layout.width) - CTLineGetTrailingWhitespaceWidth(line)
     return max(flushWidth - used, 0) * Double(min(max(flushFactor, 0), 1))
 }
 
 /// A line that fits `width`: the line itself if it does, else its start
-/// with the token after it (the token goes at the end for every type).
+/// with the token after it. Only the engine truncates at the start (0) or
+/// in the middle (2), and gives NULL for a token wider than `width`.
 @c(_CTLineCreateTruncatedLine)
 public func CTLineCreateTruncatedLine(_ line: UnsafeMutableRawPointer?, _ width: Double, _ type: UInt32,
                                       _ token: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
     guard let (state, string) = Typesetting.state(line) else { return nil }
+    if let engine = state.engineLine {
+        return engine.truncated(width: width, type: type, token: Typesetting.engineLine(token)).map { Typesetting.make($0, string) }
+    }
     let text = Array(string.string().utf16)
     let start = min(state.range?.location ?? 0, text.count)
     let end = min(start + (state.range?.length ?? text.count), text.count)
@@ -202,10 +227,12 @@ public func CTLineCreateTruncatedLine(_ line: UnsafeMutableRawPointer?, _ width:
     return FrameLines.makeLine(string, range: (start, low - start), suffix: tokenString)
 }
 
-/// The line as it is: words are not spread out here.
+/// A new line with the room left in `width` shared out, by the engine; else
+/// the line as it is.
 @c(_CTLineCreateJustifiedLine)
 public func CTLineCreateJustifiedLine(_ line: UnsafeMutableRawPointer?, _ factor: CGFloat, _ width: Double) -> UnsafeMutableRawPointer? {
     guard let (state, string) = Typesetting.state(line) else { return nil }
+    if let engine = state.engineLine { return Typesetting.make(engine.justified(factor: Double(factor), width: width), string) }
     let length = Int(string.length())
     return FrameLines.makeLine(string, range: state.range ?? (0, length), suffix: state.suffix)
 }
@@ -213,6 +240,8 @@ public func CTLineCreateJustifiedLine(_ line: UnsafeMutableRawPointer?, _ factor
 // MARK: Runs
 
 final class RunState: ObjectState {
+    /// The run shaped, when the engine is on, in place of a segment.
+    var engine: EngineRun?
     var segment: LineSegments.Segment?
     /// The x of the caret before each UTF-16 unit, from the line's start,
     /// and after the last.
@@ -235,6 +264,8 @@ final class CTRun: NSObject {
         let state = states[run]
         return state.segment.map { (state, $0) }
     }
+
+    static func engine(_ run: UnsafeMutableRawPointer?) -> EngineRun? { run.flatMap { states.existing($0)?.engine } }
 
     /// A glyph for each UTF-16 unit; a truncation token's count its text's.
     static func count(_ segment: LineSegments.Segment) -> Int {
@@ -273,7 +304,12 @@ public func CTLineGetGlyphRuns(_ line: UnsafeMutableRawPointer?) -> UnsafeMutabl
     guard let (state, _) = Typesetting.state(line) else { return nil }
     if let runs = state.runs { return runs.objcObject }
     let runs = NSMutableArray.empty()
-    for segment in lineSegments(line)?.segments ?? [] {
+    for engine in state.engineLine?.runs ?? [] {
+        let run = CTRun.objCClass.object.allocated().initialized()
+        CTRun.states[run.objcObject].engine = engine
+        runs.add(run)
+    }
+    for segment in state.engineLine == nil ? lineSegments(line)?.segments ?? [] : [] {
         let run = CTRun.objCClass.object.allocated().initialized()
         CTRun.states[run.objcObject].segment = segment
         runs.add(run)
@@ -283,30 +319,42 @@ public func CTLineGetGlyphRuns(_ line: UnsafeMutableRawPointer?) -> UnsafeMutabl
 }
 
 @c(_CTRunGetGlyphCount)
-public func CTRunGetGlyphCount(_ run: UnsafeMutableRawPointer?) -> Int { CTRun.state(run).map { CTRun.count($0.segment) } ?? 0 }
+public func CTRunGetGlyphCount(_ run: UnsafeMutableRawPointer?) -> Int {
+    CTRun.engine(run)?.glyphs.count ?? CTRun.state(run).map { CTRun.count($0.segment) } ?? 0
+}
 
 /// The run's attributes, as its string has them.
 @c(_CTRunGetAttributes)
-public func CTRunGetAttributes(_ run: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? { CTRun.state(run)?.segment.attributes?.objcObject }
+public func CTRunGetAttributes(_ run: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    if let engine = CTRun.engine(run) { return engine.attributes?.objcObject }
+    return CTRun.state(run)?.segment.attributes?.objcObject
+}
 
-/// kCTRunStatusNoStatus: left to right, in string order.
-@c(_CTRunGetStatus) public func CTRunGetStatus(_ run: UnsafeMutableRawPointer?) -> UInt32 { 0 }
+/// kCTRunStatusRightToLeft (1) and kCTRunStatusNonMonotonic (2) for an
+/// engine's run; else left to right, in string order.
+@c(_CTRunGetStatus) public func CTRunGetStatus(_ run: UnsafeMutableRawPointer?) -> UInt32 { CTRun.engine(run)?.status ?? 0 }
 
 @c(_CTRunGetStringRange)
 public func CTRunGetStringRange(_ run: UnsafeMutableRawPointer?) -> PerryCFRange {
+    if let engine = CTRun.engine(run) { return PerryCFRange(location: engine.range.lowerBound, length: engine.range.count) }
     guard let (_, segment) = CTRun.state(run) else { return PerryCFRange(location: 0, length: 0) }
     return PerryCFRange(location: segment.start, length: segment.length)
 }
 
-// The run keeps no buffers of its own to point into: callers then copy.
-@c(_CTRunGetGlyphsPtr) public func CTRunGetGlyphsPtr(_ run: UnsafeMutableRawPointer?) -> UnsafeRawPointer? { nil }
-@c(_CTRunGetPositionsPtr) public func CTRunGetPositionsPtr(_ run: UnsafeMutableRawPointer?) -> UnsafeRawPointer? { nil }
-@c(_CTRunGetAdvancesPtr) public func CTRunGetAdvancesPtr(_ run: UnsafeMutableRawPointer?) -> UnsafeRawPointer? { nil }
-@c(_CTRunGetStringIndicesPtr) public func CTRunGetStringIndicesPtr(_ run: UnsafeMutableRawPointer?) -> UnsafeRawPointer? { nil }
+// Only an engine's run keeps buffers to point into: callers copy the others.
+@c(_CTRunGetGlyphsPtr)
+public func CTRunGetGlyphsPtr(_ run: UnsafeMutableRawPointer?) -> UnsafeRawPointer? { UnsafeRawPointer(CTRun.engine(run)?.glyphs.baseAddress) }
+@c(_CTRunGetPositionsPtr)
+public func CTRunGetPositionsPtr(_ run: UnsafeMutableRawPointer?) -> UnsafeRawPointer? { UnsafeRawPointer(CTRun.engine(run)?.positions.baseAddress) }
+@c(_CTRunGetAdvancesPtr)
+public func CTRunGetAdvancesPtr(_ run: UnsafeMutableRawPointer?) -> UnsafeRawPointer? { UnsafeRawPointer(CTRun.engine(run)?.advances.baseAddress) }
+@c(_CTRunGetStringIndicesPtr)
+public func CTRunGetStringIndicesPtr(_ run: UnsafeMutableRawPointer?) -> UnsafeRawPointer? { UnsafeRawPointer(CTRun.engine(run)?.indices.baseAddress) }
 
 /// The font's glyphs for the run's characters.
 @c(_CTRunGetGlyphs)
 public func CTRunGetGlyphs(_ run: UnsafeMutableRawPointer?, _ range: PerryCFRange, _ buffer: UnsafeMutablePointer<UInt16>?) {
+    if let engine = CTRun.engine(run) { return engine.copy(engine.glyphs, range.location, range.length, to: buffer) }
     guard let (_, segment) = CTRun.state(run), let buffer else { return }
     let part = CTRun.part(range, of: CTRun.count(segment))
     guard !part.isEmpty else { return }
@@ -321,6 +369,7 @@ public func CTRunGetGlyphs(_ run: UnsafeMutableRawPointer?, _ range: PerryCFRang
 /// Each glyph's position, from the line's origin, on the baseline.
 @c(_CTRunGetPositions)
 public func CTRunGetPositions(_ run: UnsafeMutableRawPointer?, _ range: PerryCFRange, _ buffer: UnsafeMutablePointer<CGPoint>?) {
+    if let engine = CTRun.engine(run) { return engine.copy(engine.positions, range.location, range.length, to: buffer) }
     guard let (state, segment) = CTRun.state(run), let buffer else { return }
     let part = CTRun.part(range, of: CTRun.count(segment))
     guard !part.isEmpty else { return }
@@ -335,6 +384,7 @@ public func CTRunGetPositions(_ run: UnsafeMutableRawPointer?, _ range: PerryCFR
 
 @c(_CTRunGetAdvances)
 public func CTRunGetAdvances(_ run: UnsafeMutableRawPointer?, _ range: PerryCFRange, _ buffer: UnsafeMutablePointer<CGSize>?) {
+    if let engine = CTRun.engine(run) { return engine.copy(engine.advances, range.location, range.length, to: buffer) }
     guard let (state, segment) = CTRun.state(run), let buffer else { return }
     let part = CTRun.part(range, of: CTRun.count(segment))
     guard !part.isEmpty else { return }
@@ -345,9 +395,23 @@ public func CTRunGetAdvances(_ run: UnsafeMutableRawPointer?, _ range: PerryCFRa
 /// Each glyph's character, by its index in the string.
 @c(_CTRunGetStringIndices)
 public func CTRunGetStringIndices(_ run: UnsafeMutableRawPointer?, _ range: PerryCFRange, _ buffer: UnsafeMutablePointer<Int>?) {
+    if let engine = CTRun.engine(run) { return engine.copy(engine.indices, range.location, range.length, to: buffer) }
     guard let (_, segment) = CTRun.state(run), let buffer else { return }
     let part = CTRun.part(range, of: CTRun.count(segment))
     for index in part { buffer[index - part.lowerBound] = segment.start + min(index, max(segment.length - 1, 0)) }
+}
+
+/// Each glyph's own advance, and how far from the pen it is drawn.
+@c(_CTRunGetBaseAdvancesAndOrigins)
+public func CTRunGetBaseAdvancesAndOrigins(_ run: UnsafeMutableRawPointer?, _ range: PerryCFRange, _ advances: UnsafeMutablePointer<CGSize>?,
+                                           _ origins: UnsafeMutablePointer<CGPoint>?) {
+    if let engine = CTRun.engine(run) {
+        engine.copy(engine.baseAdvances, range.location, range.length, to: advances)
+        engine.copy(engine.origins, range.location, range.length, to: origins)
+        return
+    }
+    CTRunGetAdvances(run, range, advances)
+    if let (_, segment) = CTRun.state(run) { origins?.update(repeating: .zero, count: CTRun.part(range, of: CTRun.count(segment)).count) }
 }
 
 @c(_CTRunGetTextMatrix)
@@ -357,6 +421,14 @@ public func CTRunGetTextMatrix(_ run: UnsafeMutableRawPointer?) -> CGAffineTrans
 @c(_CTRunGetTypographicBounds)
 public func CTRunGetTypographicBounds(_ run: UnsafeMutableRawPointer?, _ range: PerryCFRange, _ ascent: UnsafeMutablePointer<CGFloat>?,
                                       _ descent: UnsafeMutablePointer<CGFloat>?, _ leading: UnsafeMutablePointer<CGFloat>?) -> Double {
+    if let engine = CTRun.engine(run) {
+        let part = engine.part(range.location, range.length)
+        guard !part.isEmpty else { return 0 }
+        ascent?.pointee = CGFloat(engine.metrics.ascent)
+        descent?.pointee = CGFloat(engine.metrics.descent)
+        leading?.pointee = CGFloat(engine.metrics.leading)
+        return engine.width(part)
+    }
     guard let (state, segment) = CTRun.state(run) else { return 0 }
     var metrics = (ascent: segment.font.ascender(), descent: -segment.font.descender(), leading: segment.font.leading())
     if segment.isDelegate, let own = segment.attributes?.object(forKey: "CTRunDelegate").flatMap(RunDelegates.metrics) {
@@ -376,6 +448,9 @@ public func CTRunGetTypographicBounds(_ run: UnsafeMutableRawPointer?, _ range: 
 /// The box of the run from its baseline, at the context's text position.
 @c(_CTRunGetImageBounds)
 public func CTRunGetImageBounds(_ run: UnsafeMutableRawPointer?, _ context: UnsafeMutableRawPointer?, _ range: PerryCFRange) -> CGRect {
+    if let engine = CTRun.engine(run) {
+        return Typesetting.image(engine.glyphBounds(engine.part(range.location, range.length)), in: context)
+    }
     guard let (_, segment) = CTRun.state(run) else { return .zero }
     let position = context.map { CG.getTextPosition($0) } ?? .zero
     let descent = -segment.font.descender()
@@ -384,9 +459,13 @@ public func CTRunGetImageBounds(_ run: UnsafeMutableRawPointer?, _ context: Unsa
 
 /// Draws the run where its line would, the line's origin at the context's
 /// text position, in CoreText's coordinates, y up: flipped there to draw
-/// its text upright. The whole run is drawn, whatever the range.
+/// its text upright. Without the engine the whole run is drawn, whatever
+/// the range.
 @c(_CTRunDraw)
 public func CTRunDraw(_ run: UnsafeMutableRawPointer?, _ context: UnsafeMutableRawPointer?, _ range: PerryCFRange) {
+    if let context, let engine = CTRun.engine(run) {
+        return Typesetting.draw(engine, engine.part(range.location, range.length), in: context)
+    }
     guard let (_, segment) = CTRun.state(run), let context else { return }
     let position = CG.getTextPosition(context)
     Graphics.push(context)
@@ -471,14 +550,18 @@ final class CTTypesetter: NSObject {
 
 @c(_CTTypesetterCreateWithAttributedString)
 public func CTTypesetterCreateWithAttributedString(_ string: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
-    guard let string else { return nil }
-    return Typesetting.make(CTTypesetter.objCClass, NSObject(objCArgument: string).unsafeCast(to: NSAttributedString.self))
+    CTTypesetterCreateWithAttributedStringAndOptions(string, nil)
 }
 
+/// The engine's typesetters take a forced embedding level; unbounded layout
+/// changes nothing here.
 @c(_CTTypesetterCreateWithAttributedStringAndOptions)
 public func CTTypesetterCreateWithAttributedStringAndOptions(_ string: UnsafeMutableRawPointer?,
                                                              _ options: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
-    CTTypesetterCreateWithAttributedString(string)
+    guard let string else { return nil }
+    let typesetter = Typesetting.make(CTTypesetter.objCClass, NSObject(objCArgument: string).unsafeCast(to: NSAttributedString.self))
+    _ = Typesetting.engineText(typesetter, options: options)
+    return typesetter
 }
 
 /// The framesetter's typesetter, which lives as long as it does.
@@ -487,33 +570,59 @@ public func CTFramesetterGetTypesetter(_ framesetter: UnsafeMutableRawPointer?) 
     guard let (state, string) = Typesetting.state(framesetter) else { return nil }
     if state.typesetter == nil {
         let typesetter = Typesetting.make(CTTypesetter.objCClass, string)
+        Typesetting.states[typesetter].engineText = Typesetting.engineText(framesetter)
         state.typesetter = NSObject(typesetter)
         ObjCRuntime.release(typesetter)
     }
     return state.typesetter?.objcObject
 }
 
-/// How many characters from `start` make a line within `width`.
-@c(_CTTypesetterSuggestLineBreak)
-public func CTTypesetterSuggestLineBreak(_ typesetter: UnsafeMutableRawPointer?, _ start: Int, _ width: Double) -> Int {
+/// How many characters from `start` make a line within `width`, breaking
+/// between words. The offset is where the line starts, for its tab stops;
+/// only the engine uses it.
+@DarwinC("_CTTypesetterSuggestLineBreakWithOffset")
+public func CTTypesetterSuggestLineBreakWithOffset(_ typesetter: UnsafeMutableRawPointer?, _ start: Int, _ width: Double, _ offset: Double) -> Int {
+    if let text = Typesetting.engineText(typesetter) { return text.lineBreak(from: start, width: width, offset: offset) }
     guard let (_, string) = Typesetting.state(typesetter) else { return 0 }
     let text = Array(string.string().utf16)
     guard start >= 0, start < text.count else { return 0 }
     return LineBreaks.end(of: string, text: text, from: start, limit: text.count, width: CGFloat(width)) - start
 }
 
+@c(_CTTypesetterSuggestLineBreak)
+public func CTTypesetterSuggestLineBreak(_ typesetter: UnsafeMutableRawPointer?, _ start: Int, _ width: Double) -> Int {
+    CTTypesetterSuggestLineBreakWithOffset(typesetter, start, width, 0)
+}
+
+/// As CTTypesetterSuggestLineBreakWithOffset, breaking between any
+/// characters; without the engine, between words all the same.
+@DarwinC("_CTTypesetterSuggestClusterBreakWithOffset")
+public func CTTypesetterSuggestClusterBreakWithOffset(_ typesetter: UnsafeMutableRawPointer?, _ start: Int, _ width: Double,
+                                                      _ offset: Double) -> Int {
+    if let text = Typesetting.engineText(typesetter) { return text.lineBreak(from: start, width: width, offset: offset, clusters: true) }
+    return CTTypesetterSuggestLineBreakWithOffset(typesetter, start, width, offset)
+}
+
 @c(_CTTypesetterSuggestClusterBreak)
 public func CTTypesetterSuggestClusterBreak(_ typesetter: UnsafeMutableRawPointer?, _ start: Int, _ width: Double) -> Int {
-    CTTypesetterSuggestLineBreak(typesetter, start, width)
+    CTTypesetterSuggestClusterBreakWithOffset(typesetter, start, width, 0)
 }
 
 /// A line of the range; a length of 0 is to the string's end.
-@c(_CTTypesetterCreateLine)
-public func CTTypesetterCreateLine(_ typesetter: UnsafeMutableRawPointer?, _ range: PerryCFRange) -> UnsafeMutableRawPointer? {
+@DarwinC("_CTTypesetterCreateLineWithOffset")
+public func CTTypesetterCreateLineWithOffset(_ typesetter: UnsafeMutableRawPointer?, _ range: PerryCFRange, _ offset: Double) -> UnsafeMutableRawPointer? {
     guard let (_, string) = Typesetting.state(typesetter) else { return nil }
+    if let text = Typesetting.engineText(typesetter) {
+        return Typesetting.make(text.line(text.characters(range.location, range.length), offset: offset), string)
+    }
     let length = Int(string.length())
     let start = min(max(range.location, 0), length)
     return FrameLines.makeLine(string, range: (start, range.length > 0 ? min(range.length, length - start) : length - start))
+}
+
+@c(_CTTypesetterCreateLine)
+public func CTTypesetterCreateLine(_ typesetter: UnsafeMutableRawPointer?, _ range: PerryCFRange) -> UnsafeMutableRawPointer? {
+    CTTypesetterCreateLineWithOffset(typesetter, range, 0)
 }
 
 // MARK: Paragraph styles and the rest
@@ -562,6 +671,7 @@ enum CoreTextMoreKeys {
     static let kCTSuperscriptAttributeName = "NSSuperScript"
     static let kCTGlyphInfoAttributeName = "NSGlyphInfo"
     static let kCTLanguageAttributeName = "NSLanguage"
+    static let kCTTrackingAttributeName = "CTTracking"
     static let kCTCharacterShapeAttributeName = "NSCharacterShape"
     static let kCTWritingDirectionAttributeName = "NSWritingDirection"
     static let kCTRubyAnnotationAttributeName = "CTRubyAnnotation"
