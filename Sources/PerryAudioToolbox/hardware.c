@@ -303,6 +303,11 @@ static AudioObjectPropertyAddress device_address(uint32_t channel, uint8_t is_in
         is_input ? kAudioDevicePropertyScopeInput : kAudioDevicePropertyScopeOutput, channel };
 }
 
+OSStatus perry_output_device_property(uint32_t selector, void *value, uint32_t *size) {
+    AudioObjectPropertyAddress address = device_address(0, 0, selector);
+    return property(DEVICE, &address, value, size);
+}
+
 OSStatus darwin_AudioHardwareGetPropertyInfo(uint32_t property, uint32_t *size, uint8_t *writable) DARWIN_SYMBOL(AudioHardwareGetPropertyInfo);
 OSStatus darwin_AudioHardwareGetPropertyInfo(uint32_t property, uint32_t *size, uint8_t *writable) {
     AudioObjectPropertyAddress address = hardware_address(property);
