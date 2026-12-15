@@ -168,6 +168,9 @@ private func copyItemInfo(at path: String?, requested: UInt32, into record: Unsa
         if facts.leaf.hasPrefix(".") { flags |= 0x40 }   // kLSItemInfoIsInvisible
         if path == "/" { flags |= 0x1000 }   // kLSItemInfoIsVolume
     }
+    #if !arch(arm)
+    if requested & 0x40 != 0, hasHiddenExtension(at: path) { flags |= 0x0010_0000 } // kLSItemInfoExtensionIsHidden
+    #endif
     record.storeBytes(of: flags, as: UInt32.self)
     if requested & 0x1 != 0, !facts.pathExtension.isEmpty {   // kLSRequestExtension
         let pathExtension = NSObject.string(facts.pathExtension).objCOwnedReturnValue()
