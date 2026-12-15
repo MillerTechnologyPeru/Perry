@@ -192,7 +192,10 @@ public func DrawThemeMenuBarBackground(_ bounds: UnsafePointer<Rect>?, _ state: 
 public func DrawThemeMenuTitle(_ bar: UnsafePointer<Rect>?, _ title: UnsafePointer<Rect>?, _ state: UInt16, _ attributes: UInt32,
                                _ labeler: UnsafeRawPointer?, _ data: UInt) -> Int32 {
     guard bar != nil, let title else { return paramErr }
-    return menuItem(GraphiteCore.Rect(title.pointee), state, labeler, data)
+    let rect = GraphiteCore.Rect(title.pointee), colors = menuColors(state)
+    let result = drawTheme(ThemeDrawing.menuTitle(rect, isSelected: colors.isSelected))
+    label(rect, colors.label, labeler, data)
+    return result
 }
 
 /// OSStatus DrawThemeMenuItem(const Rect * menu, const Rect * item, SInt16
@@ -202,11 +205,7 @@ public func DrawThemeMenuTitle(_ bar: UnsafePointer<Rect>?, _ title: UnsafePoint
 public func DrawThemeMenuItem(_ menu: UnsafePointer<Rect>?, _ item: UnsafePointer<Rect>?, _ top: Int16, _ bottom: Int16, _ state: UInt16,
                               _ type: UInt16, _ labeler: UnsafeRawPointer?, _ data: UInt) -> Int32 {
     guard menu != nil, let item else { return paramErr }
-    return menuItem(GraphiteCore.Rect(item.pointee), state, labeler, data)
-}
-
-private func menuItem(_ rect: GraphiteCore.Rect, _ state: UInt16, _ labeler: UnsafeRawPointer?, _ data: UInt) -> Int32 {
-    let colors = menuColors(state)
+    let rect = GraphiteCore.Rect(item.pointee), colors = menuColors(state)
     let result = drawTheme(ThemeDrawing.menuItem(rect, isSelected: colors.isSelected))
     label(rect, colors.label, labeler, data)
     return result
