@@ -230,7 +230,10 @@ open class NSSearchField: NSTextField {
     var recentSearches: NSObject?
     var recentsAutosaveName: String?
     var sendsSearchStringImmediately = false
-    var sendsWholeSearchString = false
+    var sendsWholeSearchString: Bool {
+        get { cellObject?.as(NSSearchFieldCell.self)?.sendsWholeSearchString ?? false }
+        set { cellObject?.as(NSSearchFieldCell.self)?.sendsWholeSearchString = newValue }
+    }
 
     @ObjCClassMethod("cellClass") static func searchCellClass() -> ObjCClass? { NSSearchFieldCell.objCClass }
 

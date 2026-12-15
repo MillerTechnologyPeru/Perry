@@ -319,6 +319,7 @@ open class NSCell: NSObject {
     @ObjCMethod("acceptsFirstResponder") func acceptsFirstResponder() -> Bool { enabled && !refusesFirstResponder }
     @ObjCMethod("sendsActionOnEndEditing") func cellSendsActionOnEndEditing() -> Bool { sendsActionOnEndEditing }
     @ObjCMethod("setSendsActionOnEndEditing:") func setSendsActionOnEndEditing(_ value: Bool) { sendsActionOnEndEditing = value }
+    @ObjCClassMethod("defaultFocusRingType") static func defaultFocusRingType() -> UInt { 0 }
     @ObjCMethod("focusRingType") func cellFocusRingType() -> UInt { focusRingType }
     @ObjCMethod("setFocusRingType:") func setFocusRingType(_ value: UInt) { focusRingType = value }
     @ObjCMethod("showsFirstResponder") func cellShowsFirstResponder() -> Bool { showsFirstResponder }
@@ -723,9 +724,18 @@ open class NSSecureTextFieldCell: NSTextFieldCell {
 
 @ObjCClass("NSSearchFieldCell")
 open class NSSearchFieldCell: NSTextFieldCell {
+    var sendsWholeSearchString = false
+
+    @ObjCMethod("encodeWithCoder:")
+    override func encode(with coder: NSObject?) {
+        super.encode(with: coder)
+        if let coder, sendsWholeSearchString { Encoder(coder: coder).bool(true, "NSSendsWholeSearchString") }
+    }
+
     @ObjCMethod("initWithCoder:")
     public required init(coder: NSObject?) {
         super.init(coder: coder)
+        if let coder { sendsWholeSearchString = Coder(coder: coder).bool("NSSendsWholeSearchString") }
         bezeled = true
         bezelStyle = 1
     }
@@ -752,7 +762,8 @@ open class NSSearchFieldCell: NSTextFieldCell {
     @ObjCMethod("searchTextRectForBounds:") func searchTextRect(forBounds rect: CGRect) -> CGRect { titleRect(forBounds: rect) }
     @ObjCMethod("searchButtonRectForBounds:") func searchButtonRect(forBounds rect: CGRect) -> CGRect { CGRect(x: rect.minX + 4, y: rect.minY, width: 16, height: rect.height) }
     @ObjCMethod("cancelButtonRectForBounds:") func cancelButtonRect(forBounds rect: CGRect) -> CGRect { CGRect(x: rect.maxX - 20, y: rect.minY, width: 16, height: rect.height) }
-    @ObjCMethod("setSendsWholeSearchString:") func setSendsWholeSearchString(_ value: Bool) {}
+    @ObjCMethod("sendsWholeSearchString") func cellSendsWholeSearchString() -> Bool { sendsWholeSearchString }
+    @ObjCMethod("setSendsWholeSearchString:") func setSendsWholeSearchString(_ value: Bool) { sendsWholeSearchString = value }
     @ObjCMethod("setSendsSearchStringImmediately:") func setSendsSearchStringImmediately(_ value: Bool) {}
     @ObjCMethod("setMaximumRecents:") func setMaximumRecents(_ value: Int) {}
     @ObjCMethod("setRecentsAutosaveName:") func setRecentsAutosaveName(_ value: NSObject?) {}
@@ -1164,7 +1175,9 @@ open class NSButtonCell: NSActionCell {
     @ObjCMethod("setShowsBorderOnlyWhileMouseInside:") func setShowsBorderOnlyWhileMouseInside(_ value: Bool) { showsBorderOnlyWhileMouseInside = value }
     @ObjCMethod("bezelColor") func cellBezelColor() -> NSColor? { bezelColor }
     @ObjCMethod("setBezelColor:") func setBezelColor(_ value: NSColor?) { bezelColor = value; changed() }
-    @ObjCMethod("setHighlightsBy:") func setHighlightsBy(_ value: Int) {}
+    private var highlightMask = 0
+    @ObjCMethod("setHighlightsBy:") func setHighlightsBy(_ value: Int) { highlightMask = value }
+    @ObjCMethod("highlightsBy") func highlightsBy() -> Int { highlightMask }
     @ObjCMethod("showsStateBy") func showsStateBy() -> Int {
         if let stateStyleMask { return stateStyleMask }
         switch buttonType {

@@ -101,6 +101,14 @@ open class NSWindow: NSResponder {
     var frame = CGRect(x: 0, y: 0, width: 640, height: 480)
     var styleMask: UInt = StyleMask.titled
     var title = ""
+    private var miniTitle: String?
+    private var bottomCornerRounded = true
+    @ObjCMethod("setMiniwindowTitle:") func setMiniwindowTitle(_ title: String?) { miniTitle = title }
+    @ObjCMethod("miniwindowTitle") func miniwindowTitle() -> String { miniTitle ?? title }
+    @ObjCMethod("setBottomCornerRounded:") func setBottomCornerRounded(_ value: Bool) { bottomCornerRounded = value }
+    @ObjCMethod("isBottomCornerRounded") func isBottomCornerRounded() -> Bool { bottomCornerRounded }
+    @ObjCMethod("_hasActiveAppearanceIgnoringKeyFocus") func activeAppearance() -> Bool { isMainWindow() || isKeyWindow() }
+    @ObjCMethod("_inLiveResize") func windowInLiveResize() -> Bool { inLiveResize() }
     /// Shown under the title in a unified toolbar on macOS; kept.
     var subtitle = ""
     var identifier: String?
@@ -1107,6 +1115,7 @@ open class NSWindow: NSResponder {
             guard sdlWindow != nil else { return }
         }
         NSNotificationCenter.defaultCenter().post(name: Constants.NSWindowDidOrderOnScreenNotification, object: self)
+        NSNotificationCenter.defaultCenter().post(name: Constants._NSWindowDidBecomeVisible, object: self)
     }
 
     /// A window without a border that X11 shows with one, which it loses

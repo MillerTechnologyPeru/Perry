@@ -174,18 +174,16 @@ static void *called(GPtrArray *arguments, gpointer data) {
 /// The window object is new: the app's delegate sets its objects, and the
 /// reply names them and their methods ({ key: [method, …] }), or gives
 /// values that are not objects ({ key: { "value": json } }).
-static void window_cleared(void *world, void *page, void *frame, gpointer data) {
-    (void)data;
-    if (!webkit_frame_is_main_frame(frame))
+static void install_objects(void *page, void *context, const char *reply) {
+    if (!reply || !strcmp(reply, "{}"))
         return;
-    char *reply = ask(page, "perry.cleared", "{}");
-    if (!reply)
-        return;
-    void *context = webkit_frame_get_js_context_for_script_world(frame, world);
     void *objects = context ? jsc_value_new_from_json(context, reply) : NULL;
-    g_free(reply);
-    if (!objects || !jsc_value_is_object(objects))
+    if (!objects)
         return;
+    if (!jsc_value_is_object(objects)) {
+        g_object_unref(objects);
+        return;
+    }
     void *window = jsc_context_get_global_object(context);
     char **keys = jsc_value_object_enumerate_properties(objects);
     for (char **key = keys; key && *key; key++) {
@@ -222,7 +220,38 @@ static void window_cleared(void *world, void *page, void *frame, gpointer data) 
     }
     g_strfreev(keys);
     g_object_unref(objects);
+}
+
+#if defined(__i386__)
+// Reentering the GLib loop during window-object-cleared can deliver the
+// end of a resource before WebKit has accounted for its data. On 32-bit
+// WPE the resulting byte count underflows and the web process aborts.
+// Retain this window's context so a late reply cannot target a newer page.
+static void window_replied(void *page, void *result, gpointer context) {
+    waiting wait = { false, NULL };
+    replied(page, result, &wait);
+    install_objects(page, context, wait.reply);
+    g_free(wait.reply);
     g_object_unref(context);
+}
+#endif
+
+static void window_cleared(void *world, void *page, void *frame, gpointer data) {
+    (void)data;
+    if (!webkit_frame_is_main_frame(frame))
+        return;
+    void *context = webkit_frame_get_js_context_for_script_world(frame, world);
+    if (!context)
+        return;
+#if defined(__i386__)
+    void *message = webkit_user_message_new("perry.cleared", g_variant_new_string("{}"));
+    webkit_web_page_send_message_to_view(page, message, NULL, window_replied, context);
+#else
+    char *reply = ask(page, "perry.cleared", "{}");
+    install_objects(page, context, reply);
+    g_free(reply);
+    g_object_unref(context);
+#endif
 }
 
 __attribute__((visibility("default")))

@@ -122,7 +122,7 @@ final class WPE: @unchecked Sendable {
     let paramSpecGetName: @convention(c) (Pointer) -> UnsafePointer<CChar>?
 
     // WebKitLoadEvent.
-    static let loadStarted: Int32 = 0, loadCommitted: Int32 = 2, loadFinished: Int32 = 3
+    static let loadStarted: Int32 = 0, loadRedirected: Int32 = 1, loadCommitted: Int32 = 2, loadFinished: Int32 = 3
     /// wpe_view_activity_state: visible, focused, in a window.
     static let activityShown: UInt32 = 1 | 2 | 4
 
@@ -668,7 +668,11 @@ final class WebPage {
 
     func setUserAgent(_ agent: String?) {
         guard let settings = wpe.webViewGetSettings(view) else { return }
-        if let agent { wpe.settingsSetUserAgent(settings, agent) } else { wpe.settingsSetUserAgent(settings, nil) }
+        if let agent, !agent.isEmpty, agent.utf8.allSatisfy({ (32...126).contains($0) }) {
+            wpe.settingsSetUserAgent(settings, agent)
+        } else {
+            wpe.settingsSetUserAgent(settings, nil)
+        }
     }
 
     /// The view's size in points and its scale, which the next frames have.

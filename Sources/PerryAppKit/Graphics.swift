@@ -839,6 +839,12 @@ open class NSFont: NSObject {
     @ObjCMethod("maximumAdvancement") func maximumAdvancement() -> CGSize { CGSize(width: size, height: 0) }
     // A glyph here is its character's code: Xcode 2's editor asks the
     // width of an "n".
+    @ObjCMethod("renderingMode") func renderingMode() -> UInt { 0 }
+    @ObjCMethod("boundingRectForGlyph:")
+    func boundingRect(forGlyph glyph: UInt32) -> CGRect {
+        guard var index = UInt16(exactly: glyph) else { return .zero }
+        return CTFontGetBoundingRectsForGlyphs(objcObject, 0, &index, nil, 1)
+    }
     @ObjCMethod("glyphIsEncoded:")
     func glyphIsEncoded(_ glyph: UInt32) -> Bool { glyph >= 0x20 && Unicode.Scalar(glyph) != nil }
     @ObjCMethod("advancementForGlyph:")
@@ -2024,4 +2030,70 @@ enum SystemImages {
             return nil
         }
     }
+}
+
+/// Paint one point along each requested edge, returning the remaining interior.
+@DarwinC("_NSDrawTiledRects")
+public func NSDrawTiledRects(_ bounds: CGRect, _ clip: CGRect, _ edges: UnsafePointer<UInt>?,
+                             _ grays: UnsafePointer<CGFloat>?, _ count: Int) -> CGRect {
+    guard let edges, let grays, count > 0 else { return bounds }
+    let context = NSGraphicsContext.currentCG
+    if let context {
+        CG.saveGState(context)
+        CG.clipToRect(context, clip)
+    }
+    defer { if let context { CG.restoreGState(context) } }
+    var interior = bounds
+    for i in 0..<count {
+        var strip = interior
+        switch edges[i] {
+        case 0, 2:
+            strip.size.width = min(1, interior.size.width)
+            interior.size.width -= strip.size.width
+            if edges[i] == 0 { interior.origin.x += strip.size.width }
+            else { strip.origin.x += interior.size.width }
+        case 1, 3:
+            strip.size.height = min(1, interior.size.height)
+            interior.size.height -= strip.size.height
+            if edges[i] == 1 { interior.origin.y += strip.size.height }
+            else { strip.origin.y += interior.size.height }
+        default: continue
+        }
+        if let context {
+            CG.setFill(context, NSColor(white: grays[i], alpha: 1))
+            CG.fillRect(context, strip)
+        }
+    }
+    return interior
+}
+
+/// A stretchable image with fixed-size end caps, used in older search fields.
+@DarwinC("__NSDrawThreeSectionImage")
+public func drawThreeSectionImage(_ rect: CGRect, _ first: UnsafeMutableRawPointer?, _ last: UnsafeMutableRawPointer?,
+                                  _ middle: UnsafeMutableRawPointer?, _ vertical: Bool, _ flipped: Bool,
+                                  _ fraction: CGFloat, _ reverse: Bool) {
+    let start = (reverse ? last : first).flatMap { NSObject($0).as(NSImage.self) }
+    let center = middle.flatMap { NSObject($0).as(NSImage.self) }
+    let end = (reverse ? first : last).flatMap { NSObject($0).as(NSImage.self) }
+    let length = vertical ? rect.size.height : rect.size.width
+    guard length > 0 else { return }
+    func cap(_ image: NSImage?) -> CGFloat {
+        guard let image else { return 0 }
+        return min(length / 2, vertical ? image.size.height : image.size.width)
+    }
+    func draw(_ image: NSImage?, _ offset: CGFloat, _ size: CGFloat) {
+        var target = rect
+        if vertical {
+            target.origin.y += offset
+            target.size.height = size
+        } else {
+            target.origin.x += offset
+            target.size.width = size
+        }
+        image?.draw(in: target, fraction: abs(fraction), respectFlipped: flipped)
+    }
+    let left = cap(start), right = cap(end)
+    draw(start, 0, left)
+    draw(center, left, length - left - right)
+    draw(end, length - right, right)
 }

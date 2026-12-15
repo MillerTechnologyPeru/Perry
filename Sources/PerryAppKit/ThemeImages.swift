@@ -1,12 +1,20 @@
-// AppKit's private readers of the theme's pictures, which Xcode 2.5 draws
-// its segmented controls, splitters and status view with. The pictures are
-// Aqua's, in resource files Perry does not have, so there are none to give:
-// they go without.
+import CPerryGeometry
+import PerryObjCInterop
+
+// AppKit's private theme readers. Draw known resources with the same
+// primitives as the corresponding controls.
 
 /// id _NSReadThemeImageFromRsrc(int resourceID, int index).
 @c(__NSReadThemeImageFromRsrc)
 public func NSReadThemeImageFromRsrc(_ resource: Int32, _ index: Int32) -> UnsafeMutableRawPointer? {
-    nil
+    // Twelve frames of the small indeterminate progress indicator.
+    guard resource == 390, (0..<12).contains(index) else { return nil }
+    let image = NSImage(size: CGSize(width: 16, height: 16))
+    image.drawing = { rect in
+        guard let context = NSGraphicsContext.currentCG else { return }
+        NSProgressIndicator.drawSpinner(in: rect, phase: Int(index), context: context)
+    }
+    return image.objCReturnValue()
 }
 
 /// id _NSGetThemePartImages(int part, int state, int flags).

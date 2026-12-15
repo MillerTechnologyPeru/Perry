@@ -446,3 +446,21 @@ public func CGImageCreateWithPNGDataProvider(_ provider: Ref?, _ decode: UnsafeP
 public func CGImageCreateWithJPEGDataProvider(_ provider: Ref?, _ decode: UnsafePointer<CGFloat>?, _ interpolate: Bool, _ intent: Int32) -> Ref? {
     CGImageCreateWithPNGDataProvider(provider, decode, interpolate, intent)
 }
+
+/// Legacy WebKit requests transformed advances in device space. As with
+/// CTFont, use the face's design metrics without screen hinting.
+@c(_CGFontGetGlyphAdvancesForStyle)
+public func CGFontGetGlyphAdvancesForStyle(_ font: Ref?, _ matrix: UnsafePointer<CGAffineTransform>?,
+                                           _ style: UInt32, _ glyphs: UnsafePointer<UInt16>?,
+                                           _ count: Int, _ advances: UnsafeMutablePointer<CGSize>?) -> Bool {
+    guard let advances, count > 0 else { return count == 0 }
+    let em = CGFontGetUnitsPerEm(font)
+    guard em > 0 else { return false }
+    var widths = [Int32](repeating: 0, count: count)
+    guard CGFontGetGlyphAdvances(font, glyphs, count, &widths) else { return false }
+    for i in 0..<count {
+        let width = CGFloat(widths[i]) / CGFloat(em)
+        advances[i] = CGSize(width: width * (matrix?.pointee.a ?? 1), height: width * (matrix?.pointee.b ?? 0))
+    }
+    return true
+}

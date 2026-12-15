@@ -345,8 +345,12 @@ open class NSView: NSResponder {
 
     @ObjCMethod("setHidden:")
     func setHidden(_ hidden: Bool) {
+        let changed = self.hidden != hidden
         self.hidden = hidden
         layer.map { CALayer(objcObject: $0.objcObject, ownership: .retain).setHidden(hidden) }
+        // A parent can draw the background and decorations for a child
+        // itself. Changing only the child's layer leaves those pixels stale.
+        if changed { superview?.setNeedsDisplay(in: frame) }
     }
 
     @ObjCMethod("alphaValue") func viewAlphaValue() -> CGFloat { alphaValue }
@@ -452,6 +456,7 @@ open class NSView: NSResponder {
     @ObjCMethod("previousKeyView") func previousKeyView() -> NSObject? { nil }
     @ObjCMethod("nextValidKeyView") func nextValidKeyView() -> NSObject? { nextKeyView }
     @ObjCMethod("setKeyboardFocusRingNeedsDisplayInRect:") func setKeyboardFocusRingNeedsDisplay(in rect: CGRect) {}
+    @ObjCClassMethod("defaultFocusRingType") static func defaultFocusRingType() -> UInt { 0 }
     @ObjCMethod("focusRingType") func focusRingType() -> UInt { 0 }
     @ObjCMethod("scrollPoint:")
     func scroll(_ point: CGPoint) {

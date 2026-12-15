@@ -488,7 +488,12 @@ public func CFStringCompare(_ string: id?, _ other: id?, _ flags: UInt) -> Int {
 
 @DarwinC("_CFStringCompareWithOptions")
 public func CFStringCompareWithOptions(_ string: id?, _ other: id?, _ range: CFRange, _ flags: UInt) -> Int {
-    let part = CFStrings.string(CFStrings.units(string)[CFArrays.range(range)])
+    let units = CFStrings.units(string)
+    // Prefix checks may request more UTF-16 units than the receiver has.
+    // A missing prefix sorts before the candidate and must never match.
+    guard range.location >= 0, range.location <= units.count,
+          range.length >= 0, range.length <= units.count - range.location else { return -1 }
+    let part = CFStrings.string(units[CFArrays.range(range)])
     return CFStrings.compare(part, CFStrings.value(other), flags)
 }
 

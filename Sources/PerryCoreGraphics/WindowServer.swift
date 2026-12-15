@@ -212,6 +212,10 @@ public func CoreDragInstallReceiveHandlerOnConnection(_ connection: Int32, _ han
 @c(_CGSSetDenyWindowServerConnections) public func CGSSetDenyWindowServerConnections(_ deny: Bool) -> Int32 { 0 }
 
 
+// AppKit updates the SDL title directly.
+@c(_CGSSetWindowTitle)
+public func CGSSetWindowTitle(_ connection: Int32, _ window: UInt32, _ title: Ref?) -> Int32 { 0 }
+
 // The host compositor controls window shadows.
 @c(_CGSSetWindowShadowParameters)
 public func CGSSetWindowShadowParameters(_ connection: Int32, _ window: UInt32, _ radius: CGFloat,

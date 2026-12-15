@@ -130,6 +130,14 @@ open class NSURLProtocol: NSObject {
     @ObjCMethod("startLoading") func startLoading() {}
     @ObjCMethod("stopLoading") func stopLoading() {}
 
+    @ObjCClassMethod("_protocolClassForRequest:")
+    static func protocolClass(for request: NSObject?) -> UnsafeMutableRawPointer? {
+        guard let request else { return nil }
+        let classes = URLProtocols.lock.withLock { URLProtocols.registered }
+        if let match = classes.first(where: { URLProtocols.canInit($0, request) }) { return match }
+        return NSURLConnection.canHandle(request) ? NSURLProtocol.objCClass.pointer : nil
+    }
+
     @ObjCClassMethod("canInitWithRequest:") static func canInit(_ cls: ObjCClass, request: NSObject?) -> Bool { false }
 
     @ObjCClassMethod("canInitWithTask:")

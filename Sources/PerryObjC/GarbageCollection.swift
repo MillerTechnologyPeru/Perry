@@ -130,6 +130,10 @@ public func objc_collect(_ options: UInt) {}
 @c(_objc_collect_if_needed)
 public func objc_collect_if_needed(_ options: UInt) {}
 
+// The collector never schedules finalization on a worker thread here.
+@c(_objc_finalizeOnMainThread)
+public func objc_finalizeOnMainThread(_ cls: UnsafeMutableRawPointer?) {}
+
 @c(_objc_startCollectorThread)
 public func objc_startCollectorThread() {}
 
