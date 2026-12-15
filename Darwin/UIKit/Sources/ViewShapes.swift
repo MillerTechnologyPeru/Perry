@@ -210,12 +210,38 @@ extension UIPopoverPresentationControllerSourceItem {
 @available(iOS 15.0, tvOS 15.0, *)
 @available(watchOS, unavailable)
 extension UIAction {
-  /// An action with a subtitle, which Perry's menus do not show.
   @_disfavoredOverload @_Concurrency.MainActor @preconcurrency convenience public init(title: Swift.String = "", subtitle: Swift.String? = nil, image: UIImage? = nil, identifier: UIAction.Identifier? = nil, discoverabilityTitle: Swift.String? = nil, attributes: UIMenuElement.Attributes = [], state: UIMenuElement.State = .off, handler: @escaping UIActionHandler) {
     self.init(_perryTitle: title, image: image, identifier: identifier, handler: handler)
+    self.subtitle = subtitle
     self.discoverabilityTitle = discoverabilityTitle
     self.attributes = attributes
     self.state = state
+  }
+}
+
+@available(iOS 17.0, tvOS 17.0, *)
+@available(watchOS, unavailable)
+extension UIAction {
+  @_disfavoredOverload @_Concurrency.MainActor @preconcurrency
+  public convenience init(
+    title: String = "",
+    subtitle: String? = nil,
+    image: UIImage? = nil,
+    selectedImage: UIImage? = nil,
+    identifier: UIAction.Identifier? = nil,
+    discoverabilityTitle: String? = nil,
+    attributes: UIMenuElement.Attributes = [],
+    state: UIMenuElement.State = .off,
+    handler: @escaping UIActionHandler
+  ) {
+    self.init(_perryTitle: title, image: image, identifier: identifier, handler: handler)
+    self.subtitle = subtitle
+    self.discoverabilityTitle = discoverabilityTitle
+    self.attributes = attributes
+    self.state = state
+    if let selectedImage {
+      self.selectedImage = selectedImage
+    }
   }
 }
 
