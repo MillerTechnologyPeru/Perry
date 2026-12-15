@@ -19,9 +19,22 @@ open class NSTabViewItem: NSObject {
     /// Not retained.
     var tabViewObject: UnsafeMutableRawPointer?
     var image: NSObject?
+    /// The controller whose view is the item's, when it has one.
+    var viewControllerObject: NSViewController?
 
     @ObjCMethod("init")
     public required override init() { super.init() }
+
+    @ObjCClassMethod("tabViewItemWithViewController:")
+    static func tabViewItem(viewController: NSViewController?) -> NSTabViewItem {
+        let item = NSTabViewItem()
+        item.viewControllerObject = viewController
+        item.label = viewController?.title ?? ""
+        return item
+    }
+
+    /// The item's view, or its controller's, loaded when first wanted.
+    var contentView: NSView? { view ?? viewControllerObject?.view() }
 
     @ObjCMethod("initWithIdentifier:")
     public required init(identifier: NSObject?) {
@@ -59,7 +72,7 @@ open class NSTabViewItem: NSObject {
     @ObjCMethod("setColor:") func setColor(_ value: NSColor?) { color = value }
     @ObjCMethod("image") func itemImage() -> NSObject? { image }
     @ObjCMethod("setImage:") func setImage(_ value: NSObject?) { image = value }
-    @ObjCMethod("view") func itemView() -> NSView? { view }
+    @ObjCMethod("view") func itemView() -> NSView? { contentView }
     @ObjCMethod("setView:")
     func setView(_ value: NSView?) {
         let old = view
@@ -73,7 +86,16 @@ open class NSTabViewItem: NSObject {
     @ObjCMethod("setInitialFirstResponder:") func setInitialFirstResponder(_ value: NSObject?) { initialFirstResponder = value }
     @ObjCMethod("tabView") func itemTabView() -> NSTabView? { tabView }
     @ObjCMethod("_setTabView:") func setTabView(_ value: NSTabView?) { tabViewObject = value?.objcObject }
-    @ObjCMethod("viewController") func viewController() -> NSObject? { nil }
+    @ObjCMethod("viewController") func viewController() -> NSViewController? { viewControllerObject }
+    @ObjCMethod("setViewController:")
+    func setViewController(_ value: NSViewController?) {
+        let old = contentView
+        viewControllerObject = value
+        if let tabView = tabView, tabView.selected === self {
+            old?.removeFromSuperview()
+            tabView.showSelected()
+        }
+    }
 
     /// NSTabState: selected 0, background 1, pressed 2.
     @ObjCMethod("tabState")
@@ -157,7 +179,7 @@ open class NSTabView: NSView {
 
     /// The selected item's view, in the content rect.
     func showSelected() {
-        guard let view = selected?.view else { return setNeedsDisplay(true) }
+        guard let view = selected?.contentView else { return setNeedsDisplay(true) }
         if view.superviewObject != objcObject { addSubview(view) }
         view.setFrame(contentRect())
         view.autoresizingMask = 18      // width and height
@@ -167,7 +189,7 @@ open class NSTabView: NSView {
     @ObjCMethod("setFrameSize:")
     override func setFrameSize(_ size: CGSize) {
         super.setFrameSize(size)
-        selected?.view?.setFrame(contentRect())
+        selected?.contentView?.setFrame(contentRect())
     }
 
     // MARK: Items
@@ -204,7 +226,7 @@ open class NSTabView: NSView {
     func removeTabViewItem(_ item: NSTabViewItem?) {
         guard let item, let index = items.firstIndex(where: { $0 === item }) else { return }
         items.remove(at: index)
-        item.view?.removeFromSuperview()
+        (item.view ?? item.viewControllerObject?.viewObject)?.removeFromSuperview()
         item.tabViewObject = nil
         if selected === item {
             selected = nil
@@ -236,7 +258,7 @@ open class NSTabView: NSView {
             if !should(delegateObject, ObjCRuntime.selector("tabView:shouldSelectTabViewItem:"), objcObject, item.objcObject) { return }
         }
         tell("tabView:willSelectTabViewItem:", item)
-        selected?.view?.removeFromSuperview()
+        (selected?.view ?? selected?.viewControllerObject?.viewObject)?.removeFromSuperview()
         selected = item
         showSelected()
         if let first = item.initialFirstResponder { _ = window?.makeFirstResponder(first) }
