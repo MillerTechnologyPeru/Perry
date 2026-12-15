@@ -1,11 +1,11 @@
 diff --git a/Package.resolved b/Package.resolved
-index 2b56331a..4fb73ac7 100644
+index 4ccc9013..ea234317 100644
 --- a/Package.resolved
 +++ b/Package.resolved
 @@ -1,51 +1,6 @@
  {
--  "originHash" : "baa9d73a9a30e9cf8367ffea2c8151f6ed08ebfb5fe1056d2f5c10994c2e31fc",
-+  "originHash" : "59dc83f8a8b08d1024d1d3c78513faa0c98b14f107232fb7904112a89d6bff5f",
+-  "originHash" : "fda983564f5a700fb75a7e9935d7e6d999334332a70b320b0de612cf3b553553",
++  "originHash" : "e7624b4e781963ae2d97fb059787881febf109595e9c17e3bc9ce0a58a1b0818",
    "pins" : [
 -    {
 -      "identity" : "darwinprivateframeworks",
@@ -13,7 +13,7 @@ index 2b56331a..4fb73ac7 100644
 -      "location" : "https://github.com/OpenSwiftUIProject/DarwinPrivateFrameworks.git",
 -      "state" : {
 -        "branch" : "main",
--        "revision" : "bc86728a45d2d6dc04bea9ad248971b24c36f019"
+-        "revision" : "4a3b571626a0e937e14df868cd029ada3b70bb1e"
 -      }
 -    },
 -    {
@@ -22,7 +22,7 @@ index 2b56331a..4fb73ac7 100644
 -      "location" : "https://github.com/OpenSwiftUIProject/OpenAttributeGraph",
 -      "state" : {
 -        "branch" : "main",
--        "revision" : "46f2e1b832fa9626bd88f62ba34ba0b799b5206c"
+-        "revision" : "d4d237676e48356b292eb5b15936d4d7de4198c2"
 -      }
 -    },
 -    {
@@ -31,7 +31,7 @@ index 2b56331a..4fb73ac7 100644
 -      "location" : "https://github.com/OpenSwiftUIProject/OpenCoreGraphics",
 -      "state" : {
 -        "branch" : "main",
--        "revision" : "3440823f9b2580dcd3795373214521efc37628b8"
+-        "revision" : "74786b92ad0a5dc9f677adedaa2cb5cde65b2d1e"
 -      }
 -    },
 -    {
@@ -49,26 +49,17 @@ index 2b56331a..4fb73ac7 100644
 -      "location" : "https://github.com/OpenSwiftUIProject/OpenRenderBox",
 -      "state" : {
 -        "branch" : "main",
--        "revision" : "0bb9980ad7aab62231913c659d1909a95e50c5b4"
+-        "revision" : "905042eddc7c86d8f0a4c7a1a14c53e8e9e495f2"
 -      }
 -    },
      {
        "identity" : "swift-numerics",
        "kind" : "remoteSourceControl",
-@@ -67,7 +22,7 @@
-     {
-       "identity" : "symbollocator",
-       "kind" : "remoteSourceControl",
--      "location" : "https://github.com/OpenSwiftUIProject/SymbolLocator.git",
-+      "location" : "https://github.com/OpenSwiftUIProject/SymbolLocator",
-       "state" : {
-         "revision" : "546053c03f282df1a8270853da6692e1b078be09",
-         "version" : "0.2.1"
 diff --git a/Package.swift b/Package.swift
-index e6312aae..6bd7bc5c 100644
+index 927de690..e0f18fbc 100644
 --- a/Package.swift
 +++ b/Package.swift
-@@ -662,7 +662,8 @@ let openSwiftUICoreTarget = Target.target(
+@@ -668,7 +668,8 @@ let openSwiftUICoreTarget = Target.target(
          .product(name: "OpenQuartzCoreShims", package: "OpenCoreGraphics"),
          .product(name: "OpenAttributeGraphShims", package: "OpenAttributeGraph"),
          .product(name: "OpenRenderBoxShims", package: "OpenRenderBox"),
@@ -78,23 +69,23 @@ index e6312aae..6bd7bc5c 100644
      ] + (swiftUIRenderCondition && symbolLocatorCondition ? ["OpenSwiftUISymbolDualTestsSupport"] : []),
      cSettings: sharedCSettings,
      cxxSettings: sharedCxxSettings,
-@@ -1002,7 +1003,6 @@ if useLocalDeps {
+@@ -1018,7 +1019,6 @@ if useLocalDeps {
          .package(path: "../OpenCoreGraphics"),
          .package(path: "../OpenAttributeGraph"),
          .package(path: "../OpenRenderBox"),
 -        .package(path: "../OpenObservation"),
      ]
-     if attributeGraphCondition || renderBoxCondition || linkCoreUI || linkCoreSVG || linkSFSymbols || linkSymbols || linkFeatureFlags || linkBacklightServices || linkGestures {
+     if attributeGraphCondition || renderBoxCondition || linkCoreUI || linkCoreMaterial || linkCoreSVG || linkSFSymbols || linkSymbols || linkFeatureFlags || linkBacklightServices || linkGestures {
          dependencies.append(.package(path: "../DarwinPrivateFrameworks"))
-@@ -1014,7 +1014,6 @@ if useLocalDeps {
+@@ -1030,7 +1030,6 @@ if useLocalDeps {
          // FIXME: on Linux platform: OG contains unsafe build flags which prevents us using version dependency
          .package(url: "https://github.com/OpenSwiftUIProject/OpenAttributeGraph", branch: "main"),
          .package(url: "https://github.com/OpenSwiftUIProject/OpenRenderBox", branch: "main"),
 -        .package(url: "https://github.com/OpenSwiftUIProject/OpenObservation", branch: "main"),
      ]
-     if attributeGraphCondition || renderBoxCondition || linkCoreUI || linkCoreSVG || linkSFSymbols || linkSymbols || linkFeatureFlags || linkGestures {
+     if attributeGraphCondition || renderBoxCondition || linkCoreUI || linkCoreMaterial || linkCoreSVG || linkSFSymbols || linkSymbols || linkFeatureFlags || linkGestures {
          dependencies.append(.package(url: "https://github.com/OpenSwiftUIProject/DarwinPrivateFrameworks.git", branch: "main"))
-@@ -1049,6 +1048,17 @@ if swiftCryptoCondition {
+@@ -1065,6 +1064,17 @@ if swiftCryptoCondition {
      openSwiftUITarget.addSwiftCryptoSettings()
  }
  
@@ -112,20 +103,8 @@ index e6312aae..6bd7bc5c 100644
  #if TUIST
  import struct ProjectDescription.PackageSettings
  import enum ProjectDescription.Product
-diff --git a/Sources/COpenSwiftUI/Overlay/UIKit/OpenSwiftUI+UIColor.m b/Sources/COpenSwiftUI/Overlay/UIKit/OpenSwiftUI+UIColor.m
-index 482e7cf0..7ea07d43 100644
---- a/Sources/COpenSwiftUI/Overlay/UIKit/OpenSwiftUI+UIColor.m
-+++ b/Sources/COpenSwiftUI/Overlay/UIKit/OpenSwiftUI+UIColor.m
-@@ -24,6 +24,7 @@ @implementation UIColor (OpenSwiftUI)
- 
- - (instancetype)initWithColor__openSwiftUI__:(UIColor *)color {
-     self = color;
-+    return self;
- }
- 
- @end
 diff --git a/Sources/COpenSwiftUI/Shims/AppKit/AppKit_Private.h b/Sources/COpenSwiftUI/Shims/AppKit/AppKit_Private.h
-index 7221f521..821a6106 100644
+index da5f95b6..4eee6232 100644
 --- a/Sources/COpenSwiftUI/Shims/AppKit/AppKit_Private.h
 +++ b/Sources/COpenSwiftUI/Shims/AppKit/AppKit_Private.h
 @@ -9,7 +9,7 @@
@@ -138,7 +117,7 @@ index 7221f521..821a6106 100644
  #import <AppKit/AppKit.h>
  #import "NSButton_Private.h"
 diff --git a/Sources/COpenSwiftUI/Shims/AppKit/AppKit_Private.m b/Sources/COpenSwiftUI/Shims/AppKit/AppKit_Private.m
-index e6d3361a..3b6bac81 100644
+index 050978f5..a78f301b 100644
 --- a/Sources/COpenSwiftUI/Shims/AppKit/AppKit_Private.m
 +++ b/Sources/COpenSwiftUI/Shims/AppKit/AppKit_Private.m
 @@ -7,7 +7,7 @@
@@ -148,10 +127,10 @@ index e6d3361a..3b6bac81 100644
 -#if __has_include(<AppKit/AppKit.h>)
 +#if TARGET_OS_OSX && __has_include(<AppKit/AppKit.h>)
  
+ #import <objc/message.h>
  #import <objc/runtime.h>
- 
 diff --git a/Sources/COpenSwiftUI/Shims/AppKit/NSButton_Private.h b/Sources/COpenSwiftUI/Shims/AppKit/NSButton_Private.h
-index 95259828..6a9a61f9 100644
+index f3d64e4f..4cd50fdc 100644
 --- a/Sources/COpenSwiftUI/Shims/AppKit/NSButton_Private.h
 +++ b/Sources/COpenSwiftUI/Shims/AppKit/NSButton_Private.h
 @@ -9,7 +9,7 @@
@@ -350,55 +329,21 @@ index eca5e25b..ad049322 100644
  
  // MARK: - AppDelegate [TODO]
  
-diff --git a/Sources/OpenSwiftUI/App/Commands/CommandGroup.swift b/Sources/OpenSwiftUI/App/Commands/CommandGroup.swift
-index 17193fc3..e886e736 100644
---- a/Sources/OpenSwiftUI/App/Commands/CommandGroup.swift
-+++ b/Sources/OpenSwiftUI/App/Commands/CommandGroup.swift
-@@ -73,7 +73,9 @@ struct CommandGroup<Content>: Commands where Content: View {
-             key: CommandsList.Key.self,
-             value: Attribute(MakeList(commandGroup: content.value))
-         )
--        _openSwiftUIUnimplementedFailure()
-+        // The group's change is in the commands list for whoever builds
-+        // menus from it; nothing else comes of it here.
-+        return _CommandsOutputs(preferences: outputs)
-     }
- 
-     private struct MakeList: Rule {
-diff --git a/Sources/OpenSwiftUI/App/Commands/CommandOperation.swift b/Sources/OpenSwiftUI/App/Commands/CommandOperation.swift
-index 25dd355a..77d29079 100644
---- a/Sources/OpenSwiftUI/App/Commands/CommandOperation.swift
-+++ b/Sources/OpenSwiftUI/App/Commands/CommandOperation.swift
-@@ -44,8 +44,8 @@ struct CommandOperation {
-     ) {
-         self.mutation = mutation
-         self.placement = placement
--        self.resolver = { operation, resolved in
--            _openSwiftUIUnimplementedFailure()
--        }
-+        // There is no main menu to build on iOS: a group's operation
-+        // leaves the resolved commands as they were.
-+        self.resolver = { _, _ in }
-     }
- }
 diff --git a/Sources/OpenSwiftUI/Data/Environment/UIKitEnvironment.swift b/Sources/OpenSwiftUI/Data/Environment/UIKitEnvironment.swift
-index c1fd875a..2282e7dd 100644
+index 807526bf..57586812 100644
 --- a/Sources/OpenSwiftUI/Data/Environment/UIKitEnvironment.swift
 +++ b/Sources/OpenSwiftUI/Data/Environment/UIKitEnvironment.swift
-@@ -147,10 +147,13 @@ extension UITraitCollection {
+@@ -148,8 +148,10 @@ extension UITraitCollection {
          result.horizontalSizeClass = UserInterfaceSizeClass(horizontalSizeClass)
          result.verticalSizeClass = UserInterfaceSizeClass(verticalSizeClass)
          result.backgroundInfo.layer = userInterfaceLevel.rawValue
-+        // Perry: the environment's corner radius is unavailable in Mac Catalyst.
 +        #if !targetEnvironment(macCatalyst)
-         let displayCornerRadius = displayCornerRadius
-         if displayCornerRadius != _UITraitCollectionDisplayCornerRadiusUnspecified {
-             result.displayCornerRadius = displayCornerRadius
-         }
+         let radius = displayCornerRadius
+         result.displayCornerRadius = radius == _UITraitCollectionDisplayCornerRadiusUnspecified ? nil : radius
 +        #endif
-         if _userInterfaceRenderingMode == 2 {
-             result.backgroundMaterial = .thick
-             result.vibrantColorStyle = SystemVibrantColorStyle.self
+         #if os(visionOS)
+         switch mrui_placementTarget?.anchoredPlane() {
+         case 1: result._anchoredPlane = .vertical
 diff --git a/Sources/OpenSwiftUI/Event/Focus/FocusState.swift b/Sources/OpenSwiftUI/Event/Focus/FocusState.swift
 index e76967f8..a280ccb7 100644
 --- a/Sources/OpenSwiftUI/Event/Focus/FocusState.swift
@@ -455,7 +400,7 @@ index e76967f8..a280ccb7 100644
  
      /// Modifies this view by binding its focus state to the given Boolean state
 diff --git a/Sources/OpenSwiftUI/Event/Focus/FocusStore.swift b/Sources/OpenSwiftUI/Event/Focus/FocusStore.swift
-index 234ad289..a860ee53 100644
+index 5a42ed74..e31ea67a 100644
 --- a/Sources/OpenSwiftUI/Event/Focus/FocusStore.swift
 +++ b/Sources/OpenSwiftUI/Event/Focus/FocusStore.swift
 @@ -22,6 +22,11 @@ class FocusStoreLocation<Value: Hashable>: AnyLocation<Value> {
@@ -505,105 +450,20 @@ index 234ad289..a860ee53 100644
  
      func findFocusedEntry() -> FocusStore.Entry<Value>? {
 diff --git a/Sources/OpenSwiftUI/Event/Gesture/LongPressGesture.swift b/Sources/OpenSwiftUI/Event/Gesture/LongPressGesture.swift
-index 5a89369a..4be8008b 100644
+index 17e6a3c1..9b3462cb 100644
 --- a/Sources/OpenSwiftUI/Event/Gesture/LongPressGesture.swift
 +++ b/Sources/OpenSwiftUI/Event/Gesture/LongPressGesture.swift
-@@ -6,8 +6,10 @@
- //  Status: WIP
- //  ID: 95296CADE4B1B6231918FF94A8E7AAD1 (SwiftUI)
- 
-+public import Foundation
-+import OpenAttributeGraphShims
- @_spi(ForOpenSwiftUIOnly)
--import OpenSwiftUICore
-+public import OpenSwiftUICore
- 
- // MARK: - Gesture + longPressPhase [TBA]
- 
-@@ -30,3 +32,83 @@ extension Bool: PressableEventValue {
-         phase.unwrapped ?? false
-     }
- }
-+
-+// MARK: - LongPressGesture
-+
-+/// A gesture that succeeds when the user performs a long press: a touch
-+/// held for the minimum duration without moving past the maximum distance.
-+@available(OpenSwiftUI_v1_0, *)
-+public struct LongPressGesture: PrimitiveGesture, Gesture {
-+    private struct Child: Rule {
-+        @Attribute var gesture: LongPressGesture
-+
-+        var value: some Gesture<Bool> {
-+            EventListener<TappableEvent>()
-+                .duration(minimum: gesture.minimumDuration)
-+                .gated(by: DistanceGesture(maximumDistance: gesture.maximumDistance).coordinateSpace(.global))
-+                .longPressPhase()
-+        }
-+    }
-+
-+    /// The minimum duration of the long press that must elapse before the
-+    /// gesture succeeds.
-+    public var minimumDuration: Double
-+
-+    /// The maximum distance that the long press can move before the gesture
-+    /// fails.
-+    nonisolated public var maximumDistance: CGFloat
-+
-+    nonisolated public init(minimumDuration: Double = 0.5, maximumDistance: CGFloat = 10) {
-+        self.minimumDuration = minimumDuration
-+        self.maximumDistance = maximumDistance
-+    }
-+
-+    nonisolated public static func _makeGesture(
-+        gesture: _GraphValue<LongPressGesture>,
-+        inputs: _GestureInputs
-+    ) -> _GestureOutputs<Bool> {
-+        let child = Attribute(Child(gesture: gesture.value))
-+        return Child.Value.makeDebuggableGesture(gesture: _GraphValue(child), inputs: inputs)
-+    }
-+
-+    public typealias Value = Bool
-+}
-+
-+@available(*, unavailable)
-+extension LongPressGesture: Sendable {}
-+
-+// MARK: - View + onLongPressGesture
-+
-+@available(OpenSwiftUI_v1_0, *)
-+extension View {
-+    /// Adds an action to perform when this view recognizes a long press
-+    /// gesture.
-+    nonisolated public func onLongPressGesture(
-+        minimumDuration: Double = 0.5,
-+        maximumDistance: CGFloat = 10,
-+        perform action: @escaping () -> Void,
-+        onPressingChanged: ((Bool) -> Void)? = nil
-+    ) -> some View {
-+        gesture(
-+            LongPressGesture(minimumDuration: minimumDuration, maximumDistance: maximumDistance)
-+                .callbacks(pressing: onPressingChanged, pressed: action),
-+            including: .all
-+        )
-+    }
-+
-+    /// Adds an action to perform when this view recognizes a long press
-+    /// gesture.
-+    @_disfavoredOverload
-+    nonisolated public func onLongPressGesture(
-+        minimumDuration: Double = 0.5,
-+        maximumDistance: CGFloat = 10,
-+        pressing: ((Bool) -> Void)? = nil,
-+        perform action: @escaping () -> Void
-+    ) -> some View {
-+        gesture(
-+            LongPressGesture(minimumDuration: minimumDuration, maximumDistance: maximumDistance)
-+                .callbacks(pressing: pressing, pressed: action),
-+            including: .all
-+        )
-+    }
-+}
+@@ -128,7 +128,10 @@ extension View {
+     ///     - onPressingChanged:  A closure to run when the pressing state of the
+     ///     gesture changes, passing the current state as a parameter.
+     @available(tvOS, unavailable)
++    // Keep this entry point available to binaries using Perry's SwiftUI ABI.
++    #if !OPENSWIFTUI_AS_SWIFTUI
+     @_alwaysEmitIntoClient
++    #endif
+     nonisolated public func onLongPressGesture(
+         minimumDuration: Double = 0.5,
+         maximumDistance: CGFloat = 10,
 diff --git a/Sources/OpenSwiftUI/Event/Gesture/MagnificationGesture.swift b/Sources/OpenSwiftUI/Event/Gesture/MagnificationGesture.swift
 new file mode 100644
 index 00000000..5b2bf3b5
@@ -677,7 +537,7 @@ index b81c46ae..0529e907 100644
  
  // MARK: - ControlSize Conversions
 diff --git a/Sources/OpenSwiftUI/Integration/Hosting/UIKit/View/UIHostingView.swift b/Sources/OpenSwiftUI/Integration/Hosting/UIKit/View/UIHostingView.swift
-index 6a1e680a..3bec59e3 100644
+index 904b4d1d..b1b01f78 100644
 --- a/Sources/OpenSwiftUI/Integration/Hosting/UIKit/View/UIHostingView.swift
 +++ b/Sources/OpenSwiftUI/Integration/Hosting/UIKit/View/UIHostingView.swift
 @@ -90,16 +90,24 @@ open class _UIHostingView<Content>: UIView, XcodeViewDebugDataProvider where Con
@@ -711,7 +571,7 @@ index 6a1e680a..3bec59e3 100644
              invalidateProperties(.environment)
          }
      }
-@@ -165,6 +173,9 @@ open class _UIHostingView<Content>: UIView, XcodeViewDebugDataProvider where Con
+@@ -169,6 +177,9 @@ open class _UIHostingView<Content>: UIView, XcodeViewDebugDataProvider where Con
      // MARK: - UIHostingView initialization [WIP]
  
      required public init(rootView: Content) {
@@ -1937,10 +1797,10 @@ index 00000000..4d09771a
 +#endif
 diff --git a/Sources/OpenSwiftUI/Perry/ConformancesMore.swift b/Sources/OpenSwiftUI/Perry/ConformancesMore.swift
 new file mode 100644
-index 00000000..31fbfb2a
+index 00000000..dffd5b3c
 --- /dev/null
 +++ b/Sources/OpenSwiftUI/Perry/ConformancesMore.swift
-@@ -0,0 +1,350 @@
+@@ -0,0 +1,317 @@
 +//
 +//  ConformancesMore.swift
 +//  OpenSwiftUI
@@ -2158,16 +2018,6 @@ index 00000000..31fbfb2a
 +
 +// MARK: - Toolbar content
 +
-+/// Toolbar content an `if` without an `else` in a builder may leave out.
-+@available(OpenSwiftUI_v4_0, *)
-+extension Optional: ToolbarContent where Wrapped: ToolbarContent {
-+    nonisolated public static func _makeToolbar(content: _GraphValue<Optional<Wrapped>>, inputs: _ToolbarInputs) -> _ToolbarOutputs {
-+        _ToolbarOutputs()
-+    }
-+
-+    public typealias Body = Never
-+}
-+
 +extension Optional: ResolvedToolbarContent where Wrapped: ToolbarContent {
 +    /// The wrapped content's items, or none.
 +    var resolvedItems: [ResolvedToolbarItem] {
@@ -2179,15 +2029,6 @@ index 00000000..31fbfb2a
 +        }
 +    }
 +}
-+
-+// These two conformances are to the protocol ToolbarBehaviors.swift
-+// declares, with Never's conformance to it, which their bodies need.
-+
-+@available(OpenSwiftUI_v5_0, *)
-+extension LimitedAvailabilityToolbarContent: CustomizableToolbarContent {}
-+
-+@available(OpenSwiftUI_v2_0, *)
-+extension TupleToolbarContent: CustomizableToolbarContent {}
 +
 +// MARK: - Environment values
 +
@@ -2243,20 +2084,6 @@ index 00000000..31fbfb2a
 +    public var undoManager: UndoManager? {
 +        nil
 +    }
-+}
-+
-+// MARK: - Selection trait
-+
-+/// Whether a row of a selectable container can be selected: written by
-+/// the selection-disabling modifier, and not read by lists here.
-+@available(OpenSwiftUI_v1_0, *)
-+@usableFromInline
-+struct IsSelectionEnabledTraitKey: _ViewTraitKey {
-+    @usableFromInline
-+    static let defaultValue: Bool = true
-+
-+    @usableFromInline
-+    typealias Value = Bool
 +}
 +
 +// MARK: - Moving elements
@@ -2620,10 +2447,10 @@ index 00000000..1432ac2f
 +#endif
 diff --git a/Sources/OpenSwiftUI/Perry/Controls.swift b/Sources/OpenSwiftUI/Perry/Controls.swift
 new file mode 100644
-index 00000000..ebd68fe9
+index 00000000..647ac47b
 --- /dev/null
 +++ b/Sources/OpenSwiftUI/Perry/Controls.swift
-@@ -0,0 +1,219 @@
+@@ -0,0 +1,141 @@
 +//
 +//  Controls.swift
 +//  OpenSwiftUI
@@ -2638,84 +2465,6 @@ index 00000000..ebd68fe9
 +public import Foundation
 +public import OpenSwiftUICore
 +public import UniformTypeIdentifiers
-+
-+// MARK: - Picker
-+
-+/// A control for selecting from a set of mutually exclusive values.
-+@available(OpenSwiftUI_v1_0, *)
-+public struct Picker<Label, SelectionValue, Content>: View where Label: View, SelectionValue: Hashable, Content: View {
-+    var selection: Binding<SelectionValue>
-+    var label: Label
-+    var content: Content
-+    @Environment(\.pickerKind) private var kind
-+
-+    @available(*, deprecated, renamed: "Picker(selection:content:label:)")
-+    public init(selection: Binding<SelectionValue>, label: Label, @ViewBuilder content: () -> Content) {
-+        self.selection = selection
-+        self.label = label
-+        self.content = content()
-+    }
-+
-+    public init(selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) {
-+        self.selection = selection
-+        self.label = label()
-+        self.content = content()
-+    }
-+
-+    public var body: some View {
-+        switch kind {
-+        case .segmented:
-+            _VariadicView.Tree(SegmentedPickerRoot(selection: selection)) { content }
-+        case .automatic:
-+            _VariadicView.Tree(PickerRoot(selection: selection, label: label)) { content }
-+        }
-+    }
-+}
-+
-+@available(OpenSwiftUI_v1_0, *)
-+extension Picker where Label == Text {
-+    public init(_ titleKey: LocalizedStringKey, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) {
-+        self.selection = selection
-+        self.label = Text(titleKey)
-+        self.content = content()
-+    }
-+
-+    @_disfavoredOverload
-+    public init<S>(_ title: S, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) where S: StringProtocol {
-+        self.selection = selection
-+        self.label = Text(title)
-+        self.content = content()
-+    }
-+}
-+
-+/// The label, and the option whose tag is the selection; a tap selects the
-+/// next option.
-+struct PickerRoot<SelectionValue: Hashable, Label: View>: _VariadicView.UnaryViewRoot {
-+    var selection: Binding<SelectionValue>
-+    var label: Label
-+
-+    func body(children: _VariadicView.Children) -> some View {
-+        let tags = children.map { $0.traits.tag(for: SelectionValue.self) }
-+        let index = tags.firstIndex { $0 == selection.wrappedValue }
-+        Button {
-+            let start = index.map { $0 + 1 } ?? 0
-+            let order = Array(tags[start...]) + Array(tags[..<start])
-+            if let next = order.lazy.compactMap({ $0 }).first {
-+                selection.wrappedValue = next
-+            }
-+        } label: {
-+            HStack {
-+                label
-+                Spacer(minLength: 8)
-+                if let index {
-+                    children[index].foregroundColor(Color.secondary)
-+                }
-+            }
-+            .contentShape(Rectangle())
-+        }
-+        .buttonStyle(.plain)
-+    }
-+}
 +
 +// MARK: - Modifiers without an effect yet
 +
@@ -2845,10 +2594,10 @@ index 00000000..ebd68fe9
 +#endif
 diff --git a/Sources/OpenSwiftUI/Perry/ControlsMore.swift b/Sources/OpenSwiftUI/Perry/ControlsMore.swift
 new file mode 100644
-index 00000000..535b0573
+index 00000000..0c86cf33
 --- /dev/null
 +++ b/Sources/OpenSwiftUI/Perry/ControlsMore.swift
-@@ -0,0 +1,330 @@
+@@ -0,0 +1,304 @@
 +//
 +//  ControlsMore.swift
 +//  OpenSwiftUI
@@ -2927,32 +2676,6 @@ index 00000000..535b0573
 +
 +@available(*, unavailable)
 +extension GlassProminentButtonStyle: Sendable {}
-+
-+// MARK: - Menus
-+
-+@available(OpenSwiftUI_v1_0, *)
-+extension Menu {
-+    /// Creates a menu with a primary action, which iOS runs on a tap,
-+    /// opening the menu on a long press. Here a tap opens the menu, and the
-+    /// primary action is not run.
-+    public init(
-+        @ViewBuilder content: () -> Content,
-+        @ViewBuilder label: () -> Label,
-+        primaryAction: @escaping () -> Void
-+    ) {
-+        self.init(content: content, label: label)
-+    }
-+}
-+
-+@available(OpenSwiftUI_v1_0, *)
-+extension Menu where Label == MenuStyleConfiguration.Label, Content == MenuStyleConfiguration.Content {
-+    /// Creates a menu from a style's configuration, for a style that
-+    /// changes another. Menus draw themselves here and call no style, so
-+    /// nothing makes a configuration to pass in.
-+    public init(_ configuration: MenuStyleConfiguration) {
-+        self.init(content: { configuration.content }, label: { configuration.label })
-+    }
-+}
 +
 +// MARK: - Command menus
 +
@@ -5609,10 +5332,10 @@ index 00000000..5535e24c
 +#endif
 diff --git a/Sources/OpenSwiftUI/Perry/LegacyPresentation.swift b/Sources/OpenSwiftUI/Perry/LegacyPresentation.swift
 new file mode 100644
-index 00000000..8ed43b15
+index 00000000..73f3a19c
 --- /dev/null
 +++ b/Sources/OpenSwiftUI/Perry/LegacyPresentation.swift
-@@ -0,0 +1,204 @@
+@@ -0,0 +1,199 @@
 +//
 +//  LegacyPresentation.swift
 +//  OpenSwiftUI
@@ -5793,11 +5516,6 @@ index 00000000..8ed43b15
 +    @_disfavoredOverload
 +    nonisolated public func navigationBarTitle<S>(_ title: S, displayMode: NavigationBarItem.TitleDisplayMode) -> some View where S: StringProtocol {
 +        navigationTitle(Text(title))
-+    }
-+
-+    /// Sets the navigation bar items at its leading edge.
-+    nonisolated public func navigationBarItems<L>(leading: L) -> some View where L: View {
-+        modifier(NavigationBarItemsModifier(leading: leading, trailing: EmptyView()))
 +    }
 +}
 +
@@ -6504,10 +6222,10 @@ index 00000000..d99c0384
 +#endif
 diff --git a/Sources/OpenSwiftUI/Perry/MacCatalystControls.swift b/Sources/OpenSwiftUI/Perry/MacCatalystControls.swift
 new file mode 100644
-index 00000000..415b2232
+index 00000000..27cf93b6
 --- /dev/null
 +++ b/Sources/OpenSwiftUI/Perry/MacCatalystControls.swift
-@@ -0,0 +1,564 @@
+@@ -0,0 +1,413 @@
 +//
 +//  MacCatalystControls.swift
 +//  OpenSwiftUI
@@ -6706,95 +6424,6 @@ index 00000000..415b2232
 +    }
 +}
 +
-+// MARK: - Menu styles
-+
-+/// A type that applies standard interaction behavior and a custom
-+/// appearance to all menus within a view hierarchy.
-+@available(OpenSwiftUI_v2_0, *)
-+@MainActor
-+public protocol MenuStyle {
-+    associatedtype Body: View
-+
-+    @ViewBuilder
-+    func makeBody(configuration: Configuration) -> Body
-+
-+    typealias Configuration = MenuStyleConfiguration
-+}
-+
-+/// A configuration of a menu.
-+@available(OpenSwiftUI_v2_0, *)
-+public struct MenuStyleConfiguration {
-+    @MainActor
-+    public struct Label: View {
-+        public typealias Body = Never
-+        public var body: Never { fatalError("MenuStyleConfiguration.Label has no body") }
-+    }
-+
-+    @MainActor
-+    public struct Content: View {
-+        public typealias Body = Never
-+        public var body: Never { fatalError("MenuStyleConfiguration.Content has no body") }
-+    }
-+
-+    public var label: MenuStyleConfiguration.Label { MainActor.assumeIsolated { Label() } }
-+
-+    public var content: MenuStyleConfiguration.Content { MainActor.assumeIsolated { Content() } }
-+}
-+
-+/// A menu style that displays a button as its label.
-+@available(OpenSwiftUI_v4_0, *)
-+nonisolated public struct ButtonMenuStyle: MenuStyle {
-+    nonisolated public init() {}
-+
-+    nonisolated public func makeBody(configuration: Configuration) -> some View {
-+        configuration.label
-+    }
-+}
-+
-+/// A menu style that shows its label as a borderless button, on macOS.
-+@available(OpenSwiftUI_v2_0, *)
-+nonisolated public struct BorderlessButtonMenuStyle: MenuStyle {
-+    nonisolated public init() {}
-+
-+    nonisolated public func makeBody(configuration: Configuration) -> some View {
-+        configuration.label
-+    }
-+}
-+
-+@available(OpenSwiftUI_v2_0, *)
-+extension MenuStyle where Self == BorderlessButtonMenuStyle {
-+    public static var borderlessButton: BorderlessButtonMenuStyle { BorderlessButtonMenuStyle() }
-+}
-+
-+@available(OpenSwiftUI_v2_0, *)
-+extension View {
-+    /// Sets the style for menus within this view: menus draw themselves.
-+    nonisolated public func menuStyle<S>(_ style: S) -> some View where S: MenuStyle {
-+        self
-+    }
-+
-+    /// Sets whether menus within this view show an indicator: menus draw
-+    /// themselves.
-+    @available(OpenSwiftUI_v3_0, *)
-+    nonisolated public func menuIndicator(_ visibility: Visibility) -> some View {
-+        self
-+    }
-+}
-+
-+// MARK: - Picker styles
-+
-+/// A picker style that presents the options in an inline list.
-+@available(OpenSwiftUI_v3_0, *)
-+public struct InlinePickerStyle: PickerStyle {
-+    public init() {}
-+    public static func _makeView<SelectionValue>(value: _GraphValue<_PickerValue<InlinePickerStyle, SelectionValue>>, inputs: _ViewInputs) -> _ViewOutputs where SelectionValue: Hashable {
-+        preconditionFailure("Picker styles' views are made by the picker")
-+    }
-+    public static func _makeViewList<SelectionValue>(value: _GraphValue<_PickerValue<InlinePickerStyle, SelectionValue>>, inputs: _ViewListInputs) -> _ViewListOutputs where SelectionValue: Hashable {
-+        preconditionFailure("Picker styles' views are made by the picker")
-+    }
-+}
-+
 +// MARK: - Text input
 +
 +/// The kinds of text a keyboard capitalizes on its own.
@@ -6871,11 +6500,6 @@ index 00000000..415b2232
 +
 +@available(OpenSwiftUI_v1_0, *)
 +extension View {
-+    /// Flattens the view into one image: it draws as it is.
-+    nonisolated public func drawingGroup(opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear) -> some View {
-+        self
-+    }
-+
 +    /// Places a view behind a list row: not yet.
 +    @inlinable
 +    nonisolated public func listRowBackground<V>(_ view: V?) -> some View where V: View {
@@ -6919,55 +6543,6 @@ index 00000000..415b2232
 +extension VerticalAlignment {
 +    /// The center of the first line of text.
 +    public static var firstTextLineCenter: VerticalAlignment { _firstTextLineCenter }
-+}
-+
-+// MARK: - Masks
-+
-+/// A modifier that masks a view with another, placed by an alignment: the
-+/// mask is not applied yet.
-+@available(OpenSwiftUI_v3_0, *)
-+@frozen
-+public struct _MaskAlignmentEffect<Mask>: ViewModifier, PrimitiveViewModifier where Mask: View {
-+    public var alignment: Alignment
-+    public var mask: Mask
-+
-+    @inlinable
-+    public init(alignment: Alignment, mask: Mask) {
-+        self.mask = mask
-+        self.alignment = alignment
-+    }
-+
-+    nonisolated public static func _makeView(
-+        modifier: _GraphValue<Self>,
-+        inputs: _ViewInputs,
-+        body: @escaping (_Graph, _ViewInputs) -> _ViewOutputs
-+    ) -> _ViewOutputs {
-+        body(_Graph(), inputs)
-+    }
-+
-+    nonisolated public static func _makeViewList(
-+        modifier: _GraphValue<Self>,
-+        inputs: _ViewListInputs,
-+        body: @escaping (_Graph, _ViewListInputs) -> _ViewListOutputs
-+    ) -> _ViewListOutputs {
-+        body(_Graph(), inputs)
-+    }
-+
-+    nonisolated public static func _viewListCount(
-+        inputs: _ViewListCountInputs,
-+        body: (_ViewListCountInputs) -> Int?
-+    ) -> Int? {
-+        body(inputs)
-+    }
-+}
-+
-+@available(OpenSwiftUI_v3_0, *)
-+extension View {
-+    /// Masks the view with another view.
-+    @inlinable
-+    nonisolated public func mask<Mask>(alignment: Alignment = .center, @ViewBuilder _ mask: () -> Mask) -> some View where Mask: View {
-+        modifier(_MaskAlignmentEffect(alignment: alignment, mask: mask()))
-+    }
 +}
 +
 +// MARK: - Preferences and scrolling
@@ -7063,14 +6638,6 @@ index 00000000..415b2232
 +    }
 +}
 +
-+// MARK: - Toolbars
-+
-+@available(OpenSwiftUI_v2_0, *)
-+extension ToolbarContentBuilder {
-+    public static func buildIf<Content>(_ content: Content?) -> Content? where Content: ToolbarContent {
-+        content
-+    }
-+}
 +#endif
 diff --git a/Sources/OpenSwiftUI/Perry/MacCatalystModifiers.swift b/Sources/OpenSwiftUI/Perry/MacCatalystModifiers.swift
 new file mode 100644
@@ -7308,69 +6875,12 @@ index 00000000..f363fbaf
 +    }
 +}
 +#endif
-diff --git a/Sources/OpenSwiftUI/Perry/Menu.swift b/Sources/OpenSwiftUI/Perry/Menu.swift
-new file mode 100644
-index 00000000..55f8e981
---- /dev/null
-+++ b/Sources/OpenSwiftUI/Perry/Menu.swift
-@@ -0,0 +1,51 @@
-+//
-+//  Menu.swift
-+//  OpenSwiftUI
-+//
-+//  Status: Perry's implementation
-+//
-+//  Menu, as its label; tapping it presents the menu's items as a
-+//  confirmation dialog presents its actions, along the bottom of the
-+//  screen.
-+
-+#if os(iOS) || os(visionOS)
-+public import OpenSwiftUICore
-+
-+/// A control for presenting a menu of actions.
-+@available(OpenSwiftUI_v2_0, *)
-+public struct Menu<Label, Content>: View where Label: View, Content: View {
-+    var label: Label
-+    var content: Content
-+    @State private var isPresented = false
-+
-+    public init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) {
-+        self.label = label()
-+        self.content = content()
-+    }
-+
-+    public var body: some View {
-+        Button {
-+            isPresented = true
-+        } label: {
-+            label
-+        }
-+        .modifier(PresentationModifier(
-+            isPresented: isPresented, style: .dialog,
-+            dismiss: { isPresented = false }, onDismiss: nil,
-+            presented: { ConfirmationDialogView(title: nil, actions: content) }
-+        ))
-+    }
-+}
-+
-+@available(OpenSwiftUI_v2_0, *)
-+extension Menu where Label == Text {
-+    public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: () -> Content) {
-+        self.init(content: content) { Text(titleKey) }
-+    }
-+
-+    @_disfavoredOverload
-+    public init<S>(_ title: S, @ViewBuilder content: () -> Content) where S: StringProtocol {
-+        self.init(content: content) { Text(title) }
-+    }
-+}
-+#endif
 diff --git a/Sources/OpenSwiftUI/Perry/Modifiers.swift b/Sources/OpenSwiftUI/Perry/Modifiers.swift
 new file mode 100644
-index 00000000..539a481f
+index 00000000..e755440f
 --- /dev/null
 +++ b/Sources/OpenSwiftUI/Perry/Modifiers.swift
-@@ -0,0 +1,342 @@
+@@ -0,0 +1,260 @@
 +//
 +//  Modifiers.swift
 +//  OpenSwiftUI
@@ -7514,28 +7024,9 @@ index 00000000..539a481f
 +    }
 +
 +    /// Specifies whether to hide this view from system accessibility
-+    /// features.
-+    nonisolated public func accessibilityHidden(_ hidden: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
-+        accessibility()
-+    }
-+
-+    /// iOS 13's spelling of accessibilityHidden(_:).
-+    nonisolated public func accessibility(hidden: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
-+        accessibilityHidden(hidden)
-+    }
-+
 +    /// Adds an accessibility scroll action to the view.
 +    nonisolated public func accessibilityScrollAction(_ handler: @escaping (Edge) -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
 +        accessibility()
-+    }
-+}
-+
-+@available(OpenSwiftUI_v1_0, *)
-+extension View {
-+    /// Creates a new accessibility element, or makes the view's children
-+    /// one.
-+    nonisolated public func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View {
-+        self
 +    }
 +}
 +
@@ -7606,43 +7097,6 @@ index 00000000..539a481f
 +    }
 +
 +    /// Specifies whether to hide this view from system accessibility
-+    /// features.
-+    nonisolated public func accessibilityHidden(_ hidden: Bool) -> ModifiedContent<Content, Modifier> {
-+        self
-+    }
-+
-+    /// iOS 13's spelling of accessibilityHidden(_:).
-+    nonisolated public func accessibility(hidden: Bool) -> ModifiedContent<Content, Modifier> {
-+        accessibilityHidden(hidden)
-+    }
-+}
-+
-+// MARK: - Masks
-+
-+/// A modifier that masks a view with another: here, the view is drawn whole
-+/// for now.
-+@available(OpenSwiftUI_v1_0, *)
-+@frozen
-+public struct _MaskEffect<Mask>: ViewModifier where Mask: View {
-+    public var mask: Mask
-+
-+    @inlinable
-+    nonisolated public init(mask: Mask) {
-+        self.mask = mask
-+    }
-+
-+    public func body(content: Content) -> some View {
-+        content
-+    }
-+}
-+
-+@available(OpenSwiftUI_v1_0, *)
-+extension View {
-+    /// Masks this view using the alpha channel of the given view.
-+    @inlinable
-+    nonisolated public func mask<Mask>(_ mask: Mask) -> some View where Mask: View {
-+        return modifier(_MaskEffect(mask: mask))
-+    }
 +}
 +
 +// MARK: - Lists
@@ -7679,32 +7133,6 @@ index 00000000..539a481f
 +    }
 +}
 +
-+// MARK: - Context menus
-+
-+@available(OpenSwiftUI_v1_0, *)
-+extension View {
-+    /// Adds a context menu to a view; views here are not long-pressed yet.
-+    nonisolated public func contextMenu<MenuItems>(@ViewBuilder menuItems: () -> MenuItems) -> some View where MenuItems: View {
-+        self
-+    }
-+}
-+
-+@available(OpenSwiftUI_v4_0, *)
-+extension View {
-+    /// Adds a context menu with a custom preview to a view.
-+    nonisolated public func contextMenu<M, P>(@ViewBuilder menuItems: () -> M, @ViewBuilder preview: () -> P) -> some View where M: View, P: View {
-+        self
-+    }
-+}
-+
-+// MARK: - Materials
-+
-+@available(OpenSwiftUI_v3_0, *)
-+extension Material {
-+    /// A material matching the style of system toolbars.
-+    public static var bar: Material { Material(id: .systemBars) }
-+}
-+
 +// MARK: - Never
 +
 +@available(OpenSwiftUI_v1_0, *)
@@ -7715,10 +7143,10 @@ index 00000000..539a481f
 +#endif
 diff --git a/Sources/OpenSwiftUI/Perry/ModifiersMore.swift b/Sources/OpenSwiftUI/Perry/ModifiersMore.swift
 new file mode 100644
-index 00000000..0dab9b9b
+index 00000000..02f3c654
 --- /dev/null
 +++ b/Sources/OpenSwiftUI/Perry/ModifiersMore.swift
-@@ -0,0 +1,375 @@
+@@ -0,0 +1,323 @@
 +//
 +//  ModifiersMore.swift
 +//  OpenSwiftUI
@@ -7764,11 +7192,6 @@ index 00000000..0dab9b9b
 +        accessibility()
 +    }
 +
-+    /// Hides this view from accessibility features, when enabled.
-+    nonisolated public func accessibilityHidden(_ hidden: Bool, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
-+        accessibility()
-+    }
-+
 +    /// Identifies the view by the given string, when enabled.
 +    nonisolated public func accessibilityIdentifier(_ identifier: String, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
 +        accessibility()
@@ -7791,11 +7214,6 @@ index 00000000..0dab9b9b
 +
 +    /// Tells what happens after performing the view's action, when enabled.
 +    nonisolated public func accessibilityHint(_ hint: Text, isEnabled: Bool) -> ModifiedContent<Content, Modifier> {
-+        self
-+    }
-+
-+    /// Hides this view from accessibility features, when enabled.
-+    nonisolated public func accessibilityHidden(_ hidden: Bool, isEnabled: Bool) -> ModifiedContent<Content, Modifier> {
 +        self
 +    }
 +
@@ -7888,48 +7306,6 @@ index 00000000..0dab9b9b
 +    /// Sets the margins of a list section on the given edges. Sections keep
 +    /// the margins of their list style.
 +    nonisolated public func listSectionMargins(_ edges: Edge.Set = .all, _ length: CGFloat?) -> some View {
-+        self
-+    }
-+}
-+
-+// MARK: - Menus
-+
-+/// The order in which a menu lists its items: as written, or with the first
-+/// ones nearest to where the user touched.
-+@available(OpenSwiftUI_v1_0, *)
-+public struct MenuOrder: Equatable, Hashable, Sendable {
-+    var rawValue: Int
-+
-+    /// The first items are nearest to the touch.
-+    public static let priority = MenuOrder(rawValue: 1)
-+
-+    /// The items are listed top to bottom as written.
-+    public static let fixed = MenuOrder(rawValue: 2)
-+}
-+
-+/// Whether a menu closes once one of its actions is performed.
-+@available(OpenSwiftUI_v1_0, *)
-+public struct MenuActionDismissBehavior: Equatable {
-+    var rawValue: Int
-+
-+    /// The menu always closes.
-+    public static let enabled = MenuActionDismissBehavior(rawValue: 1)
-+}
-+
-+@available(*, unavailable)
-+extension MenuActionDismissBehavior: Sendable {}
-+
-+@available(OpenSwiftUI_v1_0, *)
-+extension View {
-+    /// Sets the order of the items of menus in this view; Perry's menus
-+    /// list them as written.
-+    nonisolated public func menuOrder(_ order: MenuOrder) -> some View {
-+        self
-+    }
-+
-+    /// Sets whether menus in this view close after an action; Perry's
-+    /// always do.
-+    nonisolated public func menuActionDismissBehavior(_ behavior: MenuActionDismissBehavior) -> some View {
 +        self
 +    }
 +}
@@ -8129,10 +7505,10 @@ index 00000000..51f07d1c
 +#endif
 diff --git a/Sources/OpenSwiftUI/Perry/Navigation.swift b/Sources/OpenSwiftUI/Perry/Navigation.swift
 new file mode 100644
-index 00000000..3e64e25e
+index 00000000..de5b96df
 --- /dev/null
 +++ b/Sources/OpenSwiftUI/Perry/Navigation.swift
-@@ -0,0 +1,643 @@
+@@ -0,0 +1,631 @@
 +//
 +//  Navigation.swift
 +//  OpenSwiftUI
@@ -8662,18 +8038,6 @@ index 00000000..3e64e25e
 +
 +    /// Items at the bar's leading and trailing edges, drawn over the bar
 +    /// from the page.
-+    public func navigationBarItems<L, T>(leading: L, trailing: T) -> some View where L: View, T: View {
-+        modifier(NavigationBarItemsModifier(leading: leading, trailing: trailing))
-+    }
-+
-+    public func navigationBarItems<T>(trailing: T) -> some View where T: View {
-+        modifier(NavigationBarItemsModifier(leading: EmptyView(), trailing: trailing))
-+    }
-+
-+    /// Toolbar content, as items at the bar's trailing edge.
-+    public func toolbar<Content>(@ViewBuilder content: () -> Content) -> some View where Content: View {
-+        modifier(NavigationBarItemsModifier(leading: EmptyView(), trailing: content()))
-+    }
 +}
 +
 +struct NavigationBarItemsModifier<Leading: View, Trailing: View>: ViewModifier {
@@ -8909,157 +8273,6 @@ index 00000000..174311e4
 +    }
 +}
 +
-+#endif
-diff --git a/Sources/OpenSwiftUI/Perry/PickerStyles.swift b/Sources/OpenSwiftUI/Perry/PickerStyles.swift
-new file mode 100644
-index 00000000..4a1d5a4f
---- /dev/null
-+++ b/Sources/OpenSwiftUI/Perry/PickerStyles.swift
-@@ -0,0 +1,145 @@
-+//
-+//  PickerStyles.swift
-+//  OpenSwiftUI
-+//
-+//  Status: Perry's implementation
-+//
-+//  Picker styles. pickerStyle puts the style's kind in the environment,
-+//  where pickers read it: a segmented picker shows its options side by
-+//  side; the others show a row that steps through them. Styles'
-+//  view-making requirements are there for the ABI; pickers never call
-+//  them.
-+
-+#if os(iOS) || os(visionOS)
-+public import OpenSwiftUICore
-+
-+// MARK: - PickerStyle
-+
-+/// A type that specifies the appearance and interaction of all pickers
-+/// within a view hierarchy.
-+@available(OpenSwiftUI_v1_0, *)
-+public protocol PickerStyle {
-+    static func _makeView<SelectionValue>(value: _GraphValue<_PickerValue<Self, SelectionValue>>, inputs: _ViewInputs) -> _ViewOutputs where SelectionValue: Hashable
-+    static func _makeViewList<SelectionValue>(value: _GraphValue<_PickerValue<Self, SelectionValue>>, inputs: _ViewListInputs) -> _ViewListOutputs where SelectionValue: Hashable
-+}
-+
-+@available(OpenSwiftUI_v1_0, *)
-+public struct _PickerValue<Style, SelectionValue> where Style: PickerStyle, SelectionValue: Hashable {}
-+
-+/// How a picker shows its options.
-+enum PickerKind {
-+    case automatic, segmented
-+}
-+
-+/// The kinds of pickers styles make.
-+protocol PickerKindProviding {
-+    static var pickerKind: PickerKind { get }
-+}
-+
-+struct PickerKindKey: EnvironmentKey {
-+    static let defaultValue: PickerKind = .automatic
-+}
-+
-+extension EnvironmentValues {
-+    var pickerKind: PickerKind {
-+        get { self[PickerKindKey.self] }
-+        set { self[PickerKindKey.self] = newValue }
-+    }
-+}
-+
-+@available(OpenSwiftUI_v1_0, *)
-+extension View {
-+    /// Sets the style for pickers within this view.
-+    nonisolated public func pickerStyle<S>(_ style: S) -> some View where S: PickerStyle {
-+        environment(\.pickerKind, (S.self as? PickerKindProviding.Type)?.pickerKind ?? .automatic)
-+    }
-+}
-+
-+/// Generates a style's requirements, which no picker calls.
-+private func unusedPickerMakeView() -> Never {
-+    preconditionFailure("Picker styles' views are made by the picker")
-+}
-+
-+// MARK: - The styles
-+
-+/// The default picker style, based on the picker's context.
-+@available(OpenSwiftUI_v1_0, *)
-+public struct DefaultPickerStyle: PickerStyle {
-+    public init() {}
-+    public static func _makeView<SelectionValue>(value: _GraphValue<_PickerValue<DefaultPickerStyle, SelectionValue>>, inputs: _ViewInputs) -> _ViewOutputs where SelectionValue: Hashable { unusedPickerMakeView() }
-+    public static func _makeViewList<SelectionValue>(value: _GraphValue<_PickerValue<DefaultPickerStyle, SelectionValue>>, inputs: _ViewListInputs) -> _ViewListOutputs where SelectionValue: Hashable { unusedPickerMakeView() }
-+}
-+
-+/// A picker style that presents the options in a segmented control.
-+@available(OpenSwiftUI_v1_0, *)
-+public struct SegmentedPickerStyle: PickerStyle, PickerKindProviding {
-+    public init() {}
-+    static var pickerKind: PickerKind { .segmented }
-+    public static func _makeView<SelectionValue>(value: _GraphValue<_PickerValue<SegmentedPickerStyle, SelectionValue>>, inputs: _ViewInputs) -> _ViewOutputs where SelectionValue: Hashable { unusedPickerMakeView() }
-+    public static func _makeViewList<SelectionValue>(value: _GraphValue<_PickerValue<SegmentedPickerStyle, SelectionValue>>, inputs: _ViewListInputs) -> _ViewListOutputs where SelectionValue: Hashable { unusedPickerMakeView() }
-+}
-+
-+/// A picker style that presents the options in a scrollable wheel; here,
-+/// a row that steps through them.
-+@available(OpenSwiftUI_v1_0, *)
-+public struct WheelPickerStyle: PickerStyle {
-+    public init() {}
-+    public static func _makeView<SelectionValue>(value: _GraphValue<_PickerValue<WheelPickerStyle, SelectionValue>>, inputs: _ViewInputs) -> _ViewOutputs where SelectionValue: Hashable { unusedPickerMakeView() }
-+    public static func _makeViewList<SelectionValue>(value: _GraphValue<_PickerValue<WheelPickerStyle, SelectionValue>>, inputs: _ViewListInputs) -> _ViewListOutputs where SelectionValue: Hashable { unusedPickerMakeView() }
-+}
-+
-+/// A picker style that presents the options as a menu; here, a row that
-+/// steps through them.
-+@available(OpenSwiftUI_v2_0, *)
-+public struct MenuPickerStyle: PickerStyle {
-+    public init() {}
-+    public static func _makeView<SelectionValue>(value: _GraphValue<_PickerValue<MenuPickerStyle, SelectionValue>>, inputs: _ViewInputs) -> _ViewOutputs where SelectionValue: Hashable { unusedPickerMakeView() }
-+    public static func _makeViewList<SelectionValue>(value: _GraphValue<_PickerValue<MenuPickerStyle, SelectionValue>>, inputs: _ViewListInputs) -> _ViewListOutputs where SelectionValue: Hashable { unusedPickerMakeView() }
-+}
-+
-+/// A picker style that presents the options as a group of radio buttons,
-+/// on macOS; here, as the others do, a row that steps through them.
-+@available(OpenSwiftUI_v1_0, *)
-+public struct RadioGroupPickerStyle: PickerStyle {
-+    public init() {}
-+    public static func _makeView<SelectionValue>(value: _GraphValue<_PickerValue<RadioGroupPickerStyle, SelectionValue>>, inputs: _ViewInputs) -> _ViewOutputs where SelectionValue: Hashable { unusedPickerMakeView() }
-+    public static func _makeViewList<SelectionValue>(value: _GraphValue<_PickerValue<RadioGroupPickerStyle, SelectionValue>>, inputs: _ViewListInputs) -> _ViewListOutputs where SelectionValue: Hashable { unusedPickerMakeView() }
-+}
-+
-+@available(OpenSwiftUI_v1_0, *)
-+extension PickerStyle where Self == RadioGroupPickerStyle {
-+    public static var radioGroup: RadioGroupPickerStyle { RadioGroupPickerStyle() }
-+}
-+
-+// MARK: - The segmented control
-+
-+/// The options side by side on a gray track, the selected one on a white
-+/// thumb; a tap selects one.
-+struct SegmentedPickerRoot<SelectionValue: Hashable>: _VariadicView.UnaryViewRoot {
-+    var selection: Binding<SelectionValue>
-+
-+    func body(children: _VariadicView.Children) -> some View {
-+        HStack(spacing: 2) {
-+            ForEach(children) { child in
-+                let tag = child.traits.tag(for: SelectionValue.self)
-+                let isSelected = tag == selection.wrappedValue
-+                Button {
-+                    if let tag { selection.wrappedValue = tag }
-+                } label: {
-+                    child
-+                        .font(.footnote.weight(isSelected ? .semibold : .regular))
-+                        .lineLimit(1)
-+                        .frame(maxWidth: .infinity, minHeight: 28)
-+                        .background(isSelected ? Color.white : Color.clear)
-+                        .cornerRadius(7)
-+                        .contentShape(Rectangle())
-+                }
-+                .buttonStyle(.plain)
-+            }
-+        }
-+        .padding(2)
-+        .background(Color(white: 0.46, opacity: 0.12))
-+        .cornerRadius(9)
-+    }
-+}
 +#endif
 diff --git a/Sources/OpenSwiftUI/Perry/PlatformTextField.swift b/Sources/OpenSwiftUI/Perry/PlatformTextField.swift
 new file mode 100644
@@ -11711,10 +10924,10 @@ index 00000000..84da162b
 +#endif
 diff --git a/Sources/OpenSwiftUI/Perry/SplitView.swift b/Sources/OpenSwiftUI/Perry/SplitView.swift
 new file mode 100644
-index 00000000..8cae75d3
+index 00000000..8a642e5e
 --- /dev/null
 +++ b/Sources/OpenSwiftUI/Perry/SplitView.swift
-@@ -0,0 +1,168 @@
+@@ -0,0 +1,153 @@
 +//
 +//  SplitView.swift
 +//  OpenSwiftUI
@@ -11852,21 +11065,6 @@ index 00000000..8cae75d3
 +
 +@available(OpenSwiftUI_v4_0, *)
 +extension View {
-+    /// Shows or hides the bars' backgrounds; Perry's bars always draw theirs.
-+    nonisolated public func toolbarBackground(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View {
-+        self
-+    }
-+
-+    /// Fills the bars' backgrounds with a style; Perry's bars keep their own.
-+    nonisolated public func toolbarBackground<S>(_ style: S, for bars: ToolbarPlacement...) -> some View where S: ShapeStyle {
-+        self
-+    }
-+
-+    /// Sets the bars' color scheme; Perry's bars follow the app's.
-+    nonisolated public func toolbarColorScheme(_ colorScheme: ColorScheme?, for bars: ToolbarPlacement...) -> some View {
-+        self
-+    }
-+
 +    /// Shows or hides the system's overlays, such as the home indicator,
 +    /// which there are none of here.
 +    @available(OpenSwiftUI_v4_0, *)
@@ -12872,10 +12070,10 @@ index 00000000..da5e75a7
 +#endif
 diff --git a/Sources/OpenSwiftUI/Perry/TextAndPreferencesMore.swift b/Sources/OpenSwiftUI/Perry/TextAndPreferencesMore.swift
 new file mode 100644
-index 00000000..56aa062b
+index 00000000..1488644e
 --- /dev/null
 +++ b/Sources/OpenSwiftUI/Perry/TextAndPreferencesMore.swift
-@@ -0,0 +1,159 @@
+@@ -0,0 +1,119 @@
 +//
 +//  TextAndPreferencesMore.swift
 +//  OpenSwiftUI
@@ -12940,46 +12138,6 @@ index 00000000..56aa062b
 +        @ViewBuilder _ transform: @escaping (K.Value) -> V
 +    ) -> some View where K: PreferenceKey, V: View {
 +        modifier(_BackgroundPreferenceModifier<K, V>(alignment: alignment, transform: transform))
-+    }
-+}
-+
-+// MARK: - Anchor preferences transformed
-+
-+/// A modifier that changes a preference's value with an anchor of the
-+/// view. The preference is passed on as it is: the anchor is not applied.
-+@available(OpenSwiftUI_v1_0, *)
-+@frozen
-+public struct _AnchorTransformModifier<AnchorValue, Key>: ViewModifier, PrimitiveViewModifier where Key: PreferenceKey {
-+    public var anchor: Anchor<AnchorValue>.Source
-+    public var transform: (inout Key.Value, Anchor<AnchorValue>) -> Void
-+
-+    @inlinable
-+    nonisolated public init(anchor: Anchor<AnchorValue>.Source, transform: @escaping (inout Key.Value, Anchor<AnchorValue>) -> Void) {
-+        self.anchor = anchor
-+        self.transform = transform
-+    }
-+
-+    nonisolated public static func _makeView(
-+        modifier: _GraphValue<Self>,
-+        inputs: _ViewInputs,
-+        body: @escaping (_Graph, _ViewInputs) -> _ViewOutputs
-+    ) -> _ViewOutputs {
-+        body(_Graph(), inputs)
-+    }
-+}
-+
-+@available(*, unavailable)
-+extension _AnchorTransformModifier: Sendable {}
-+
-+@available(OpenSwiftUI_v1_0, *)
-+extension View {
-+    /// Changes a preference's value with an anchor of this view.
-+    nonisolated public func transformAnchorPreference<A, K>(
-+        key _: K.Type = K.self,
-+        value: Anchor<A>.Source,
-+        transform: @escaping (inout K.Value, Anchor<A>) -> Void
-+    ) -> some View where K: PreferenceKey {
-+        modifier(_AnchorTransformModifier<A, K>(anchor: value, transform: transform))
 +    }
 +}
 +
@@ -13194,10 +12352,10 @@ index 00000000..6763a0fa
 +#endif
 diff --git a/Sources/OpenSwiftUI/Perry/Toolbar.swift b/Sources/OpenSwiftUI/Perry/Toolbar.swift
 new file mode 100644
-index 00000000..f1ccef9a
+index 00000000..49ccc163
 --- /dev/null
 +++ b/Sources/OpenSwiftUI/Perry/Toolbar.swift
-@@ -0,0 +1,435 @@
+@@ -0,0 +1,209 @@
 +//
 +//  Toolbar.swift
 +//  OpenSwiftUI
@@ -13214,60 +12372,8 @@ index 00000000..f1ccef9a
 +public import OpenSwiftUICore
 +
 +// MARK: - ToolbarContent
-+
-+/// Inputs for making toolbar content; toolbars here read items directly.
-+@available(OpenSwiftUI_v4_0, *)
-+public struct _ToolbarInputs {}
-+
-+/// Outputs of making toolbar content.
-+@available(OpenSwiftUI_v4_0, *)
-+public struct _ToolbarOutputs {}
-+
-+/// The items toolbar content resolves to.
-+@available(OpenSwiftUI_v2_0, *)
-+public struct _ToolbarItemList {}
-+
-+/// Conforming types represent items that can be placed in various locations
-+/// in a toolbar.
-+@available(OpenSwiftUI_v2_0, *)
-+@preconcurrency
++/// An item or group that can render in Perry’s navigation bar.
 +@MainActor
-+public protocol ToolbarContent {
-+    associatedtype Body: ToolbarContent
-+
-+    @ToolbarContentBuilder
-+    @MainActor
-+    @preconcurrency
-+    var body: Body { get }
-+
-+    @available(OpenSwiftUI_v4_0, *)
-+    nonisolated static func _makeToolbar(content: _GraphValue<Self>, inputs: _ToolbarInputs) -> _ToolbarOutputs
-+
-+    nonisolated static func _makeContent(content: _GraphValue<Self>, inputs: _GraphInputs, resolved: inout _ToolbarItemList)
-+}
-+
-+@available(OpenSwiftUI_v2_0, *)
-+extension ToolbarContent {
-+    @available(OpenSwiftUI_v4_0, *)
-+    nonisolated public static func _makeToolbar(content: _GraphValue<Self>, inputs: _ToolbarInputs) -> _ToolbarOutputs {
-+        _ToolbarOutputs()
-+    }
-+
-+    nonisolated public static func _makeContent(content: _GraphValue<Self>, inputs: _GraphInputs, resolved: inout _ToolbarItemList) {}
-+}
-+
-+@available(OpenSwiftUI_v2_0, *)
-+extension Never: ToolbarContent {}
-+
-+@available(OpenSwiftUI_v2_0, *)
-+extension ToolbarContent where Body == Never {
-+    public var body: Never {
-+        preconditionFailure("\(Self.self) is primitive toolbar content")
-+    }
-+}
-+
-+/// Toolbar content that lists its items: ToolbarItem, ToolbarItemGroup
-+/// and the builder's tuples.
 +protocol ResolvedToolbarContent {
 +    var resolvedItems: [ResolvedToolbarItem] { get }
 +}
@@ -13275,6 +12381,46 @@ index 00000000..f1ccef9a
 +struct ResolvedToolbarItem {
 +    var placement: ToolbarItemPlacement
 +    var view: AnyView
++}
++
++extension ToolbarItem: ResolvedToolbarContent {
++    var resolvedItems: [ResolvedToolbarItem] {
++        MainActor.assumeIsolated { [.init(placement: placement, view: AnyView(content))] }
++    }
++}
++
++extension ToolbarItemGroup: ResolvedToolbarContent {
++    var resolvedItems: [ResolvedToolbarItem] {
++        MainActor.assumeIsolated { [.init(placement: placement, view: AnyView(HStack(spacing: 16) { content }))] }
++    }
++}
++
++extension TupleToolbarContent: ResolvedToolbarContent {
++    var resolvedItems: [ResolvedToolbarItem] {
++        MainActor.assumeIsolated {
++            Mirror(reflecting: value).children.flatMap { child in
++                (child.value as? any ToolbarContent)?.resolvedItems ?? []
++            }
++        }
++    }
++}
++
++@available(OpenSwiftUI_v5_5, *)
++extension LimitedAvailabilityToolbarContent: ResolvedToolbarContent {
++    var resolvedItems: [ResolvedToolbarItem] { storage.perryResolvedItems }
++}
++
++extension ToolbarItemPlacement {
++    enum BarSlot { case leading, principal, trailing }
++
++    var barSlot: BarSlot? {
++        switch role {
++        case .navigation, .navigationBarLeading, ._navigationBarLeading, .cancellationAction: .leading
++        case .principal: .principal
++        case .keyboard, .bottomBar, .status, .marker: nil
++        default: .trailing
++        }
++    }
 +}
 +
 +extension ToolbarContent {
@@ -13292,169 +12438,20 @@ index 00000000..f1ccef9a
 +    }
 +}
 +
-+// MARK: - ToolbarContentBuilder
-+
-+/// Constructs a toolbar item set from multi-expression closures.
-+@available(OpenSwiftUI_v2_0, *)
-+@resultBuilder
-+public struct ToolbarContentBuilder {
-+    @_alwaysEmitIntoClient
-+    public static func buildExpression<Content>(_ content: Content) -> Content where Content: ToolbarContent {
-+        content
-+    }
-+
-+    public static func buildBlock<Content>(_ content: Content) -> some ToolbarContent where Content: ToolbarContent {
-+        content
-+    }
-+}
-+
-+@available(OpenSwiftUI_v2_0, *)
-+extension ToolbarContentBuilder {
-+    public static func buildBlock<C0, C1>(_ c0: C0, _ c1: C1) -> some ToolbarContent
-+    where C0: ToolbarContent, C1: ToolbarContent {
-+        TupleToolbarContent<(C0, C1)>((c0, c1))
-+    }
-+
-+    public static func buildBlock<C0, C1, C2>(_ c0: C0, _ c1: C1, _ c2: C2) -> some ToolbarContent
-+    where C0: ToolbarContent, C1: ToolbarContent, C2: ToolbarContent {
-+        TupleToolbarContent<(C0, C1, C2)>((c0, c1, c2))
-+    }
-+
-+    public static func buildBlock<C0, C1, C2, C3>(_ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3) -> some ToolbarContent
-+    where C0: ToolbarContent, C1: ToolbarContent, C2: ToolbarContent, C3: ToolbarContent {
-+        TupleToolbarContent<(C0, C1, C2, C3)>((c0, c1, c2, c3))
-+    }
-+}
-+
-+/// Several toolbar contents together, as the builder makes them: a tuple
-+/// of them, which apps' inlined builders make too.
-+@available(OpenSwiftUI_v2_0, *)
-+@usableFromInline
-+nonisolated struct TupleToolbarContent<T>: ToolbarContent, ResolvedToolbarContent {
-+    @usableFromInline
-+    typealias Body = Never
-+    var value: T
-+
-+    @usableFromInline
-+    nonisolated init(_ value: T) {
-+        self.value = value
-+    }
-+
-+    /// The tuple's contents' items, in order.
-+    var resolvedItems: [ResolvedToolbarItem] {
-+        MainActor.assumeIsolated {
-+            Mirror(reflecting: value).children.flatMap { child -> [ResolvedToolbarItem] in
-+                (child.value as? any ToolbarContent)?.resolvedItems ?? []
-+            }
-+        }
-+    }
-+}
-+
-+// MARK: - Placements
-+
-+/// A structure that defines the placement of a toolbar item.
-+@available(OpenSwiftUI_v2_0, *)
-+public struct ToolbarItemPlacement {
-+    enum Role: Equatable {
-+        case automatic, principal, navigation, primaryAction, secondaryAction, status
-+        case confirmationAction, cancellationAction, destructiveAction, keyboard
-+        case navigationBarLeading, navigationBarTrailing, bottomBar
-+        case subtitle, hidden
-+    }
-+
-+    var role: Role
-+
-+    public static let automatic = ToolbarItemPlacement(role: .automatic)
-+    public static let principal = ToolbarItemPlacement(role: .principal)
-+    public static let navigation = ToolbarItemPlacement(role: .navigation)
-+    public static let primaryAction = ToolbarItemPlacement(role: .primaryAction)
-+    public static let secondaryAction = ToolbarItemPlacement(role: .secondaryAction)
-+    public static let status = ToolbarItemPlacement(role: .status)
-+    public static let confirmationAction = ToolbarItemPlacement(role: .confirmationAction)
-+    public static let cancellationAction = ToolbarItemPlacement(role: .cancellationAction)
-+    public static let destructiveAction = ToolbarItemPlacement(role: .destructiveAction)
-+    public static let keyboard = ToolbarItemPlacement(role: .keyboard)
-+    public static let navigationBarLeading = ToolbarItemPlacement(role: .navigationBarLeading)
-+    public static let navigationBarTrailing = ToolbarItemPlacement(role: .navigationBarTrailing)
-+    public static let bottomBar = ToolbarItemPlacement(role: .bottomBar)
-+
-+    public static var topBarLeading: ToolbarItemPlacement { .navigationBarLeading }
-+    public static var topBarTrailing: ToolbarItemPlacement { .navigationBarTrailing }
-+
-+    /// Where in the navigation bar the item goes, or nil where it isn't
-+    /// shown.
-+    var barSlot: BarSlot? {
-+        switch role {
-+        case .navigation, .navigationBarLeading, .cancellationAction: .leading
-+        case .principal: .principal
-+        case .keyboard, .bottomBar, .status, .subtitle, .hidden: nil
-+        default: .trailing
-+        }
-+    }
-+
-+    enum BarSlot { case leading, principal, trailing }
-+}
-+
-+/// The placement of a bar that a toolbar modifier affects.
-+@available(OpenSwiftUI_v4_0, *)
-+public struct ToolbarPlacement {
-+    enum Bar: Equatable { case automatic, bottomBar, navigationBar, tabBar }
-+
-+    var bar: Bar
-+
-+    public static var automatic: ToolbarPlacement { ToolbarPlacement(bar: .automatic) }
-+    public static var bottomBar: ToolbarPlacement { ToolbarPlacement(bar: .bottomBar) }
-+    public static var navigationBar: ToolbarPlacement { ToolbarPlacement(bar: .navigationBar) }
-+    public static var tabBar: ToolbarPlacement { ToolbarPlacement(bar: .tabBar) }
-+}
-+
-+// MARK: - Items
-+
-+/// A model that represents an item which can be placed in the toolbar or
-+/// navigation bar.
-+@available(OpenSwiftUI_v2_0, *)
-+nonisolated public struct ToolbarItem<ID, Content>: ToolbarContent, ResolvedToolbarContent where Content: View {
-+    public typealias Body = Never
-+    var placement: ToolbarItemPlacement
-+    var content: Content
-+
-+    var resolvedItems: [ResolvedToolbarItem] {
-+        [ResolvedToolbarItem(placement: placement, view: AnyView(content))]
-+    }
-+}
-+
-+@available(OpenSwiftUI_v2_0, *)
-+extension ToolbarItem where ID == () {
-+    nonisolated public init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) {
-+        self.placement = placement
-+        self.content = content()
-+    }
-+}
-+
-+/// A model that represents a group of `ToolbarItem`s which can be placed in
-+/// the toolbar or navigation bar.
-+@available(OpenSwiftUI_v2_0, *)
-+nonisolated public struct ToolbarItemGroup<Content>: ToolbarContent, ResolvedToolbarContent where Content: View {
-+    public typealias Body = Never
-+    var placement: ToolbarItemPlacement
-+    var content: Content
-+
-+    nonisolated public init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) {
-+        self.placement = placement
-+        self.content = content()
-+    }
-+
-+    var resolvedItems: [ResolvedToolbarItem] {
-+        [ResolvedToolbarItem(placement: placement, view: AnyView(HStack(spacing: 16) { content }))]
-+    }
-+}
-+
-+// MARK: - Modifiers
-+
++// MARK: - Navigation and tab bars
 +@available(OpenSwiftUI_v2_0, *)
 +extension View {
++    nonisolated func perryToolbarVisibility(_ visibility: Visibility, bars: [ToolbarPlacement]) -> some View {
++        let roles = bars.map(\.storage)
++        let navigation = roles.isEmpty || roles.contains(.automatic) || roles.contains(.role(.navigationBar))
++        let tabs = roles.contains(.role(.tabBar))
++        let hidden = visibility == .hidden
++        return transformPreference(StackBarHiddenKey.self) { if navigation { $0 = $0 ?? hidden } }
++            .transformPreference(TabBarHiddenKey.self) { if tabs { $0 = $0 ?? hidden } }
++    }
++
 +    /// Populates the toolbar or navigation bar with the specified items.
-+    nonisolated public func toolbar<Content>(@ToolbarContentBuilder content: () -> Content) -> some View where Content: ToolbarContent {
++    nonisolated func perryToolbar<Content>(@ToolbarContentBuilder content: () -> Content) -> some View where Content: ToolbarContent {
 +        let items = MainActor.assumeIsolated { content().resolvedItems }
 +        func views(_ slot: ToolbarItemPlacement.BarSlot) -> [AnyView] {
 +            items.filter { $0.placement.barSlot == slot }.map(\.view)
@@ -13464,20 +12461,6 @@ index 00000000..f1ccef9a
 +            trailing: HStack(spacing: 16) { ForEach(views(.trailing).indices, id: \.self) { views(.trailing)[$0] } },
 +            principal: views(.principal).first
 +        ))
-+    }
-+}
-+
-+@available(OpenSwiftUI_v4_0, *)
-+extension View {
-+    /// Specifies the visibility of a bar managed by OpenSwiftUI: the
-+    /// navigation stack's bar, or the tab view's.
-+    nonisolated public func toolbar(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View {
-+        let hidden = visibility == .hidden
-+        let navigation = bars.contains { $0.bar == .navigationBar || $0.bar == .automatic }
-+        let tabs = bars.contains { $0.bar == .tabBar }
-+        return self
-+            .transformPreference(StackBarHiddenKey.self) { if navigation { $0 = $0 ?? hidden } }
-+            .transformPreference(TabBarHiddenKey.self) { if tabs { $0 = $0 ?? hidden } }
 +    }
 +}
 +
@@ -13537,25 +12520,6 @@ index 00000000..f1ccef9a
 +        self
 +    }
 +}
-+// MARK: - Conditional toolbar content
-+
-+@available(OpenSwiftUI_v2_0, *)
-+extension ToolbarContentBuilder {
-+    public static func buildEither<TrueContent, FalseContent>(first: TrueContent) -> _ConditionalContent<TrueContent, FalseContent>
-+    where TrueContent: ToolbarContent, FalseContent: ToolbarContent {
-+        _ConditionalContent(__storage: .trueContent(first))
-+    }
-+
-+    public static func buildEither<TrueContent, FalseContent>(second: FalseContent) -> _ConditionalContent<TrueContent, FalseContent>
-+    where TrueContent: ToolbarContent, FalseContent: ToolbarContent {
-+        _ConditionalContent(__storage: .falseContent(second))
-+    }
-+}
-+
-+/// The branch an `if` in a toolbar builder chose.
-+@available(OpenSwiftUI_v2_0, *)
-+extension _ConditionalContent: ToolbarContent where TrueContent: ToolbarContent, FalseContent: ToolbarContent {}
-+
 +extension _ConditionalContent: ResolvedToolbarContent where TrueContent: ToolbarContent, FalseContent: ToolbarContent {
 +    var resolvedItems: [ResolvedToolbarItem] {
 +        MainActor.assumeIsolated {
@@ -13567,38 +12531,6 @@ index 00000000..f1ccef9a
 +    }
 +}
 +
-+// MARK: - Limited availability
-+
-+/// Toolbar content an `if #available` in a builder erases, its type
-+/// unknown to older systems.
-+@available(OpenSwiftUI_v5_0, *)
-+@usableFromInline
-+@frozen
-+nonisolated struct LimitedAvailabilityToolbarContent: ToolbarContent, ResolvedToolbarContent {
-+    @usableFromInline
-+    typealias Body = Never
-+    let storage: LimitedAvailabilityToolbarContentStorageBase
-+
-+    @usableFromInline
-+    nonisolated init(erasing content: some ToolbarContent) {
-+        storage = LimitedAvailabilityToolbarContentStorage(content)
-+    }
-+
-+    var resolvedItems: [ResolvedToolbarItem] { storage.resolvedItems }
-+}
-+
-+@available(OpenSwiftUI_v5_0, *)
-+@usableFromInline
-+class LimitedAvailabilityToolbarContentStorageBase {
-+    var resolvedItems: [ResolvedToolbarItem] { [] }
-+}
-+
-+@available(OpenSwiftUI_v5_0, *)
-+final class LimitedAvailabilityToolbarContentStorage<Content: ToolbarContent>: LimitedAvailabilityToolbarContentStorageBase {
-+    let content: Content
-+    init(_ content: Content) { self.content = content }
-+    override var resolvedItems: [ResolvedToolbarItem] { MainActor.assumeIsolated { content.resolvedItems } }
-+}
 +
 +// MARK: - Newer toolbar modifiers
 +
@@ -13635,10 +12567,10 @@ index 00000000..f1ccef9a
 +#endif
 diff --git a/Sources/OpenSwiftUI/Perry/ToolbarBehaviors.swift b/Sources/OpenSwiftUI/Perry/ToolbarBehaviors.swift
 new file mode 100644
-index 00000000..fda37fa5
+index 00000000..632846ee
 --- /dev/null
 +++ b/Sources/OpenSwiftUI/Perry/ToolbarBehaviors.swift
-@@ -0,0 +1,367 @@
+@@ -0,0 +1,296 @@
 +//
 +//  ToolbarBehaviors.swift
 +//  OpenSwiftUI
@@ -13656,66 +12588,24 @@ index 00000000..fda37fa5
 +//  the middle, and `toolbarVisibility` hides bars as `toolbar(_:for:)` does.
 +
 +#if os(iOS) || os(visionOS)
++@_spi(ForOpenSwiftUIOnly)
 +public import OpenSwiftUICore
-+
-+// MARK: - CustomizableToolbarContent
-+
-+/// Toolbar content the user may rearrange, add or remove where the system
-+/// offers toolbar customization. Nothing here does: such content is shown
-+/// as any other toolbar content is.
-+@available(OpenSwiftUI_v1_0, *)
-+public protocol CustomizableToolbarContent: ToolbarContent where Self.Body: CustomizableToolbarContent {
-+}
-+
-+@available(OpenSwiftUI_v1_0, *)
-+extension Never: CustomizableToolbarContent {}
-+
-+@available(OpenSwiftUI_v1_0, *)
-+extension ToolbarItem: CustomizableToolbarContent where ID == String {
-+    /// Creates an item the user can customize, known by a string. The
-+    /// identifier isn't kept. An item that isn't shown by default stays
-+    /// out of the bar, as there is no way here for the user to add it.
-+    nonisolated public init(
-+        id: String,
-+        placement: ToolbarItemPlacement = .automatic,
-+        showsByDefault: Bool,
-+        @ViewBuilder content: () -> Content
-+    ) {
-+        self.placement = showsByDefault ? placement : ToolbarItemPlacement(role: .hidden)
-+        self.content = content()
-+    }
-+}
 +
 +// MARK: - Content that shows nothing
 +
-+/// Toolbar content with no items, the body of content Perry's bars have no
-+/// place for.
-+nonisolated struct InertToolbarContent: ToolbarContent, ResolvedToolbarContent {
-+    typealias Body = Never
++private protocol PerryPrimitiveToolbarContent: PrimitiveToolbarContent {}
 +
-+    nonisolated init() {}
++extension PerryPrimitiveToolbarContent {
++    nonisolated public static func _makeContent(
++        content: _GraphValue<Self>, inputs: _GraphInputs, resolved: inout _ToolbarItemList
++    ) {}
 +
-+    var resolvedItems: [ResolvedToolbarItem] { [] }
++    nonisolated public static func _makeToolbar(
++        content: _GraphValue<Self>, inputs: _ToolbarInputs
++    ) -> _ToolbarOutputs {
++        _ToolbarOutputs(preferences: .init(), nextImplicitID: inputs.implicitID)
++    }
 +}
-+
-+// MARK: - Default items
-+
-+/// A kind of item the system puts in a toolbar by itself.
-+@available(OpenSwiftUI_v1_0, *)
-+public struct ToolbarDefaultItemKind {
-+    enum Kind { case title, search }
-+
-+    var kind: Kind
-+
-+    /// The title of the navigation bar.
-+    public static let title = ToolbarDefaultItemKind(kind: .title)
-+
-+    /// The search field or button a searchable view adds.
-+    public static let search = ToolbarDefaultItemKind(kind: .search)
-+}
-+
-+@available(*, unavailable)
-+extension ToolbarDefaultItemKind: Sendable {}
 +
 +/// Stands for one of the system's own toolbar items, to give it another
 +/// placement. Perry's bars place the title and the search field
@@ -13732,7 +12622,7 @@ index 00000000..fda37fa5
 +    }
 +
 +    nonisolated public var body: some ToolbarContent {
-+        InertToolbarContent()
++        EmptyToolbarContent()
 +    }
 +
 +    var resolvedItems: [ResolvedToolbarItem] { [] }
@@ -13758,7 +12648,7 @@ index 00000000..fda37fa5
 +/// Space between the items of a toolbar. Perry's bars lay their items out
 +/// in three groups with a set spacing, so a spacer adds nothing to them.
 +@available(OpenSwiftUI_v1_0, *)
-+nonisolated public struct ToolbarSpacer: ToolbarContent, CustomizableToolbarContent, ResolvedToolbarContent {
++nonisolated public struct ToolbarSpacer: PerryPrimitiveToolbarContent, CustomizableToolbarContent, ResolvedToolbarContent {
 +    public typealias Body = Never
 +
 +    var sizing: SpacerSizing
@@ -13768,10 +12658,6 @@ index 00000000..fda37fa5
 +    nonisolated public init(_ sizing: SpacerSizing = .flexible, placement: ToolbarItemPlacement = .automatic) {
 +        self.sizing = sizing
 +        self.placement = placement
-+    }
-+
-+    nonisolated public static func _makeToolbar(content: _GraphValue<ToolbarSpacer>, inputs: _ToolbarInputs) -> _ToolbarOutputs {
-+        _ToolbarOutputs()
 +    }
 +
 +    var resolvedItems: [ResolvedToolbarItem] { [] }
@@ -13786,7 +12672,7 @@ index 00000000..fda37fa5
 +/// menu at the trailing end of the navigation bar, under a label of three
 +/// dots.
 +@available(OpenSwiftUI_v1_0, *)
-+nonisolated public struct ToolbarOverflowMenu<Content>: ToolbarContent, CustomizableToolbarContent, ResolvedToolbarContent where Content: View {
++nonisolated public struct ToolbarOverflowMenu<Content>: PerryPrimitiveToolbarContent, CustomizableToolbarContent, ResolvedToolbarContent where Content: View {
 +    public typealias Body = Never
 +
 +    var content: Content
@@ -13794,10 +12680,6 @@ index 00000000..fda37fa5
 +    /// Creates an overflow menu holding the given actions.
 +    nonisolated public init(@ViewBuilder content: () -> Content) {
 +        self.content = content()
-+    }
-+
-+    nonisolated public static func _makeToolbar(content: _GraphValue<ToolbarOverflowMenu<Content>>, inputs: _ToolbarInputs) -> _ToolbarOutputs {
-+        _ToolbarOutputs()
 +    }
 +
 +    var resolvedItems: [ResolvedToolbarItem] {
@@ -13862,7 +12744,7 @@ index 00000000..fda37fa5
 +
 +    /// The place of the bar's subtitle. Perry's bar has none, and items
 +    /// placed there are not shown.
-+    public static let subtitle = ToolbarItemPlacement(role: .subtitle)
++    public static let subtitle = ToolbarItemPlacement(role: .marker)
 +}
 +
 +// MARK: - How bars minimize and lay out
@@ -13897,17 +12779,6 @@ index 00000000..fda37fa5
 +
 +@available(OpenSwiftUI_v1_0, *)
 +extension View {
-+    /// Takes one of the system's own items out of the toolbar. Perry's bars
-+    /// keep showing their title and search field.
-+    nonisolated public func toolbar(removing defaultItemKind: ToolbarDefaultItemKind?) -> some View {
-+        self
-+    }
-+
-+    /// Shows or hides the bars' backgrounds; Perry's bars always draw
-+    /// theirs.
-+    nonisolated public func toolbarBackgroundVisibility(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View {
-+        self
-+    }
 +
 +    /// Sets when the given bars minimize; Perry's bars don't.
 +    nonisolated public func toolbarMinimizationBehavior(_ behavior: ToolbarMinimizationBehavior, for bars: ToolbarPlacement...) -> some View {
@@ -13926,16 +12797,6 @@ index 00000000..fda37fa5
 +        self
 +    }
 +
-+    /// Shows or hides bars: the navigation stack's bar, or the tab view's,
-+    /// as `toolbar(_:for:)` does.
-+    nonisolated public func toolbarVisibility(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View {
-+        let hidden = visibility == .hidden
-+        let navigation = bars.contains { $0.bar == .navigationBar || $0.bar == .automatic }
-+        let tabs = bars.contains { $0.bar == .tabBar }
-+        return self
-+            .transformPreference(StackBarHiddenKey.self) { if navigation { $0 = $0 ?? hidden } }
-+            .transformPreference(TabBarHiddenKey.self) { if tabs { $0 = $0 ?? hidden } }
-+    }
 +}
 +
 +// MARK: - Search
@@ -14006,6 +12867,19 @@ index 00000000..fda37fa5
 +}
 +
 +#endif
+diff --git a/Sources/OpenSwiftUI/Render/ImageRenderer/ImageRenderer+PlatformImage.swift b/Sources/OpenSwiftUI/Render/ImageRenderer/ImageRenderer+PlatformImage.swift
+index fffcdaba..f4b23051 100644
+--- a/Sources/OpenSwiftUI/Render/ImageRenderer/ImageRenderer+PlatformImage.swift
++++ b/Sources/OpenSwiftUI/Render/ImageRenderer/ImageRenderer+PlatformImage.swift
+@@ -6,7 +6,7 @@
+ //  Status: Complete
+ //  ID: 1FBC52F24D267AB55F5F9A50C2535C6D (SwiftUI)
+ 
+-#if canImport(UIKit) || canImport(AppKit)
++#if !OPENSWIFTUI_AS_SWIFTUI && (canImport(UIKit) || canImport(AppKit))
+ public import OpenSwiftUICore
+ 
+ // MARK: - ImageRenderer + PlatformImage
 diff --git a/Sources/OpenSwiftUI/View/Configuration/ViewAlias.swift b/Sources/OpenSwiftUI/View/Configuration/ViewAlias.swift
 index 9f804e36..5c8a35a4 100644
 --- a/Sources/OpenSwiftUI/View/Configuration/ViewAlias.swift
@@ -14048,8 +12922,213 @@ index f22f06fe..65536845 100644
      public static func == (a: ButtonRole, b: ButtonRole) -> Bool {
          a.rawValue == b.rawValue
      }
+diff --git a/Sources/OpenSwiftUI/View/Control/Button/UIKitButton.swift b/Sources/OpenSwiftUI/View/Control/Button/UIKitButton.swift
+index a86ba563..5bb3c780 100644
+--- a/Sources/OpenSwiftUI/View/Control/Button/UIKitButton.swift
++++ b/Sources/OpenSwiftUI/View/Control/Button/UIKitButton.swift
+@@ -745,13 +745,15 @@ private struct UIKitButtonAdaptor<Content>: UIViewRepresentable where Content: U
+         button.changesSelectionAsPrimaryAction = options.contains(.isPopUpButton)
+         button.showsMenuAsPrimaryAction = (action == nil && menuAttribute != nil)
+ 
+-        switch menuOrder.guts {
+-        case .automatic:
+-            button.preferredMenuElementOrder = .automatic
+-        case .fixed:
+-            button.preferredMenuElementOrder = .fixed
+-        case .priority:
+-            button.preferredMenuElementOrder = .priority
++        if button.responds(to: #selector(setter: UIButton.preferredMenuElementOrder)) {
++            switch menuOrder.guts {
++            case .automatic:
++                button.preferredMenuElementOrder = .automatic
++            case .fixed:
++                button.preferredMenuElementOrder = .fixed
++            case .priority:
++                button.preferredMenuElementOrder = .priority
++            }
+         }
+ 
+         coordinator.menuTitle = if menuTitleVisibility == .visible {
+@@ -762,8 +764,10 @@ private struct UIKitButtonAdaptor<Content>: UIViewRepresentable where Content: U
+         if let menu = coordinator.makeMenu() {
+             let elements = menu.children
+             button.menu = menu
+-            button.contextMenuInteraction?.updateVisibleMenu { existingMenu in
+-                existingMenu.replacingChildren(elements)
++            if button.responds(to: #selector(getter: UIButton.contextMenuInteraction)) {
++                button.contextMenuInteraction?.updateVisibleMenu { existingMenu in
++                    existingMenu.replacingChildren(elements)
++                }
+             }
+         } else {
+             button.menu = nil
+diff --git a/Sources/OpenSwiftUI/View/Control/Picker/Picker.swift b/Sources/OpenSwiftUI/View/Control/Picker/Picker.swift
+index 033c95cc..a0f78d01 100644
+--- a/Sources/OpenSwiftUI/View/Control/Picker/Picker.swift
++++ b/Sources/OpenSwiftUI/View/Control/Picker/Picker.swift
+@@ -152,7 +152,10 @@ extension Picker {
+     ///       currently-selected option.
+     ///     - content: A view that contains the set of options.
+     ///     - label: A view that describes the purpose of selecting an option.
++    // Keep this entry point available to binaries using Perry's SwiftUI ABI.
++    #if !OPENSWIFTUI_AS_SWIFTUI
+     @_alwaysEmitIntoClient
++    #endif
+     nonisolated public init(
+         selection: Binding<SelectionValue>,
+         @ViewBuilder content: () -> Content,
+diff --git a/Sources/OpenSwiftUI/View/Control/Picker/RadioGroupPickerStyle.swift b/Sources/OpenSwiftUI/View/Control/Picker/RadioGroupPickerStyle.swift
+index 0653cf48..a2f31d8f 100644
+--- a/Sources/OpenSwiftUI/View/Control/Picker/RadioGroupPickerStyle.swift
++++ b/Sources/OpenSwiftUI/View/Control/Picker/RadioGroupPickerStyle.swift
+@@ -24,7 +24,9 @@ struct HorizintolControlGroupingItemKey: LayoutValueKey {
+ // MARK: - PickerStyle + RadioGroup
+ 
+ @available(OpenSwiftUI_v1_0, *)
++#if !(OPENSWIFTUI_AS_SWIFTUI && targetEnvironment(macCatalyst))
+ @available(iOS, unavailable)
++#endif
+ @available(tvOS, unavailable)
+ @available(watchOS, unavailable)
+ @available(visionOS, unavailable)
+@@ -49,7 +51,9 @@ extension PickerStyle where Self == RadioGroupPickerStyle {
+ ///
+ /// You can also use ``PickerStyle/radioGroup`` to construct this style.
+ @available(OpenSwiftUI_v1_0, *)
++#if !(OPENSWIFTUI_AS_SWIFTUI && targetEnvironment(macCatalyst))
+ @available(iOS, unavailable)
++#endif
+ @available(tvOS, unavailable)
+ @available(watchOS, unavailable)
+ @available(visionOS, unavailable)
+@@ -63,7 +67,7 @@ public struct RadioGroupPickerStyle: PickerStyle {
+         value: _GraphValue<_PickerValue<Self, SelectionValue>>,
+         inputs: _ViewInputs
+     ) -> _ViewOutputs where SelectionValue: Hashable {
+-        #if os(macOS)
++        #if os(macOS) || (OPENSWIFTUI_AS_SWIFTUI && targetEnvironment(macCatalyst))
+         let body = _GraphValue(Body(base: value.value))
+         return Body<SelectionValue>.Value._makeView(view: body, inputs: inputs)
+         #else
+@@ -75,7 +79,7 @@ public struct RadioGroupPickerStyle: PickerStyle {
+         value: _GraphValue<_PickerValue<Self, SelectionValue>>,
+         inputs: _ViewListInputs
+     ) -> _ViewListOutputs where SelectionValue: Hashable {
+-        #if os(macOS)
++        #if os(macOS) || (OPENSWIFTUI_AS_SWIFTUI && targetEnvironment(macCatalyst))
+         let body = _GraphValue(Body(base: value.value))
+         return Body<SelectionValue>.Value._makeViewList(view: body, inputs: inputs)
+         #else
+@@ -83,17 +87,57 @@ public struct RadioGroupPickerStyle: PickerStyle {
+         #endif
+     }
+ 
+-    #if os(macOS)
++    #if os(macOS) || (OPENSWIFTUI_AS_SWIFTUI && targetEnvironment(macCatalyst))
+     private struct Body<SelectionValue>: Rule where SelectionValue: Hashable {
+         @Attribute var base: _PickerValue<RadioGroupPickerStyle, SelectionValue>
+ 
+         var value: some View {
++            #if os(macOS)
+             RadioGroupPicker(configuration: base.configuration)
++            #else
++            _VariadicView.Tree(PerryRadioPickerRow(
++                selection: base.selection,
++                label: base.label
++            )) {
++                base.content
++            }
++            #endif
+         }
+     }
+     #endif
+ }
+ 
++#if OPENSWIFTUI_AS_SWIFTUI && targetEnvironment(macCatalyst)
++/// The label, and the option whose tag is the selection; a tap selects the
++/// next option.
++private struct PerryRadioPickerRow<SelectionValue: Hashable, Label: View>: _VariadicView.UnaryViewRoot {
++    var selection: Binding<SelectionValue>
++    var label: Label
++
++    func body(children: _VariadicView.Children) -> some View {
++        let tags = children.map { $0.traits.tag(for: SelectionValue.self) }
++        let index = tags.firstIndex { $0 == selection.wrappedValue }
++        Button {
++            let start = index.map { $0 + 1 } ?? 0
++            let order = Array(tags[start...]) + Array(tags[..<start])
++            if let next = order.lazy.compactMap({ $0 }).first {
++                selection.wrappedValue = next
++            }
++        } label: {
++            HStack {
++                label
++                Spacer(minLength: 8)
++                if let index {
++                    children[index].foregroundColor(Color.secondary)
++                }
++            }
++            .contentShape(Rectangle())
++        }
++        .buttonStyle(.plain)
++    }
++}
++#endif
++
+ @available(*, unavailable)
+ extension RadioGroupPickerStyle: Sendable {}
+ 
+diff --git a/Sources/OpenSwiftUI/View/Control/Picker/SystemSegmentedControlStyle_PhoneTV.swift b/Sources/OpenSwiftUI/View/Control/Picker/SystemSegmentedControlStyle_PhoneTV.swift
+index 149e4e07..b28ddb8f 100644
+--- a/Sources/OpenSwiftUI/View/Control/Picker/SystemSegmentedControlStyle_PhoneTV.swift
++++ b/Sources/OpenSwiftUI/View/Control/Picker/SystemSegmentedControlStyle_PhoneTV.swift
+@@ -85,7 +85,9 @@ private struct SystemSegmentedControl: UIViewRepresentable {
+         let changes = context.coordinator.update(configuration: self)
+         context.coordinator.apply(changes, to: control, in: context.transaction)
+         control.selectedSegmentIndex = selectedIndex.wrappedValue ?? UISegmentedControl.noSegment
+-        control.isSpringLoaded = context.environment.springLoadingBehavior == .enabled
++        if control.responds(to: #selector(setter: UIKit.UISegmentedControl.isSpringLoaded)) {
++            control.isSpringLoaded = context.environment.springLoadingBehavior == .enabled
++        }
+     }
+ 
+     func makeCoordinator() -> SegmentedControlCoordinator {
+@@ -135,10 +137,7 @@ private final class SegmentedControlCoordinator: PlatformViewCoordinator {
+             } else {
+                 control.insertSegment(with: item.base.image, at: index, animated: animated)
+             }
+-            if let segmentView = control._accessibilitySegmentItem(at: UInt(index)) as? UIView {
+-                segmentView.setValue(item.base.isEnabled, forKey: "enabled")
+-                applyAccessibility(segmentView, item: item)
+-            }
++            updateSegment(item, at: index, in: control)
+         }
+         for (index, item) in configuration.items.enumerated() where !insertedIndices.contains(index) {
+             if let text = item.base.text {
+@@ -152,10 +151,17 @@ private final class SegmentedControlCoordinator: PlatformViewCoordinator {
+             } else {
+                 control.setImage(nil, forSegmentAt: index)
+             }
+-            if let segmentView = control._accessibilitySegmentItem(at: UInt(index)) as? UIView {
+-                segmentView.setValue(item.base.isEnabled, forKey: "enabled")
+-                applyAccessibility(segmentView, item: item)
+-            }
++            updateSegment(item, at: index, in: control)
++        }
++    }
++
++    private func updateSegment(_ item: SystemSegmentItem, at index: Int, in control: UIKit.UISegmentedControl) {
++        control.setEnabled(item.base.isEnabled, forSegmentAt: index)
++        // UIKit providers can draw and select segments without implementing
++        // the private per-segment accessibility accessor.
++        if control.responds(to: #selector(UIKit.UISegmentedControl._accessibilitySegmentItem(at:))),
++           let segment = control._accessibilitySegmentItem(at: UInt(index)) as? UIView {
++            applyAccessibility(segment, item: item)
+         }
+     }
+ 
 diff --git a/Sources/OpenSwiftUI/View/Image/UIImageConversions.swift b/Sources/OpenSwiftUI/View/Image/UIImageConversions.swift
-index 444f089b..40fe9ebb 100644
+index 32153d16..ed652a06 100644
 --- a/Sources/OpenSwiftUI/View/Image/UIImageConversions.swift
 +++ b/Sources/OpenSwiftUI/View/Image/UIImageConversions.swift
 @@ -23,6 +23,24 @@ extension Image {
@@ -14077,6 +13156,21 @@ index 444f089b..40fe9ebb 100644
  // MARK: - UIImage + ImageProvider
  
  extension UIImage: ImageProvider {
+diff --git a/Sources/OpenSwiftUI/View/Label/Label.swift b/Sources/OpenSwiftUI/View/Label/Label.swift
+index 09162bdb..bc402cf1 100644
+--- a/Sources/OpenSwiftUI/View/Label/Label.swift
++++ b/Sources/OpenSwiftUI/View/Label/Label.swift
+@@ -189,7 +189,9 @@ extension Label where Title == Text, Icon == Image {
+     }
+ }
+ 
+-#if canImport(DeveloperToolsSupport) && !OPENSWIFTUI_AS_SWIFTUI
++#if canImport(DeveloperToolsSupport)
++public import DeveloperToolsSupport
++
+ // MARK: - Label + ImageResource
+ 
+ @available(OpenSwiftUI_v5_0, *)
 diff --git a/Sources/OpenSwiftUI/View/TextField/TextField.swift b/Sources/OpenSwiftUI/View/TextField/TextField.swift
 index a785db7b..79c5e85a 100644
 --- a/Sources/OpenSwiftUI/View/TextField/TextField.swift
@@ -14156,6 +13250,88 @@ index a785db7b..79c5e85a 100644
      }
  }
  
+diff --git a/Sources/OpenSwiftUI/View/Toolbar/LimitedAvailabilityToolbarContent.swift b/Sources/OpenSwiftUI/View/Toolbar/LimitedAvailabilityToolbarContent.swift
+index 66427f40..b994fa32 100644
+--- a/Sources/OpenSwiftUI/View/Toolbar/LimitedAvailabilityToolbarContent.swift
++++ b/Sources/OpenSwiftUI/View/Toolbar/LimitedAvailabilityToolbarContent.swift
+@@ -86,6 +86,10 @@ extension LimitedAvailabilityToolbarContent: Sendable {}
+ @available(OpenSwiftUI_v5_5, *)
+ @usableFromInline
+ class LimitedAvailabilityToolbarContentStorageBase {
++    #if OPENSWIFTUI_AS_SWIFTUI
++    @MainActor var perryResolvedItems: [ResolvedToolbarItem] { [] }
++    #endif
++
+     func _makeToolbar(
+         content: _GraphValue<LimitedAvailabilityToolbarContent>,
+         inputs: _ToolbarInputs
+@@ -104,6 +108,10 @@ final class LimitedAvailabilityToolbarContentStorage<Content>: LimitedAvailabili
+ where Content: ToolbarContent {
+     let content: Content
+ 
++    #if OPENSWIFTUI_AS_SWIFTUI
++    @MainActor override var perryResolvedItems: [ResolvedToolbarItem] { content.resolvedItems }
++    #endif
++
+     init(_ content: Content) {
+         self.content = content
+     }
+diff --git a/Sources/OpenSwiftUI/View/Toolbar/ToolbarAppearance.swift b/Sources/OpenSwiftUI/View/Toolbar/ToolbarAppearance.swift
+index 5a282dc2..35d20019 100644
+--- a/Sources/OpenSwiftUI/View/Toolbar/ToolbarAppearance.swift
++++ b/Sources/OpenSwiftUI/View/Toolbar/ToolbarAppearance.swift
+@@ -466,6 +466,9 @@ extension View {
+         _ visibility: Visibility,
+         for bars: ToolbarPlacement...
+     ) -> some View {
++        #if OPENSWIFTUI_AS_SWIFTUI
++        perryToolbarVisibility(visibility, bars: bars)
++        #else
+         let modified = modifier(
+             ToolbarAppearanceModifier(
+                 visibility: visibility,
+@@ -478,6 +481,7 @@ extension View {
+         #else
+         return modified
+         #endif
++        #endif
+     }
+ 
+     /// Specifies the visibility of a bar managed by OpenSwiftUI.
+@@ -529,6 +533,9 @@ extension View {
+         _ visibility: Visibility,
+         for bars: ToolbarPlacement...
+     ) -> some View {
++        #if OPENSWIFTUI_AS_SWIFTUI
++        perryToolbarVisibility(visibility, bars: bars)
++        #else
+         let modified = modifier(
+             ToolbarAppearanceModifier(
+                 visibility: visibility,
+@@ -541,6 +548,7 @@ extension View {
+         #else
+         return modified
+         #endif
++        #endif
+     }
+ 
+     @_spi(_)
+diff --git a/Sources/OpenSwiftUI/View/Toolbar/ToolbarModifier.swift b/Sources/OpenSwiftUI/View/Toolbar/ToolbarModifier.swift
+index 56617853..952c0021 100644
+--- a/Sources/OpenSwiftUI/View/Toolbar/ToolbarModifier.swift
++++ b/Sources/OpenSwiftUI/View/Toolbar/ToolbarModifier.swift
+@@ -44,7 +44,11 @@ extension View {
+     nonisolated public func toolbar<Content>(
+         @ToolbarContentBuilder content: () -> Content
+     ) -> some View where Content: ToolbarContent {
++        #if OPENSWIFTUI_AS_SWIFTUI
++        perryToolbar(content: content)
++        #else
+         modifier(ToolbarModifier<Void, Content>(id: nil, content: content(), selection: nil))
++        #endif
+     }
+ 
+     /// Populates the toolbar or navigation bar with the specified items,
 diff --git a/Sources/OpenSwiftUICore/Data/AppStorage/AppStorage.swift b/Sources/OpenSwiftUICore/Data/AppStorage/AppStorage.swift
 new file mode 100644
 index 00000000..b02fdda7
@@ -14891,27 +14067,6 @@ index 55a75975..30be513e 100644
  
  // MARK: State
  
-diff --git a/Sources/OpenSwiftUICore/Data/Util/PropertyList.swift b/Sources/OpenSwiftUICore/Data/Util/PropertyList.swift
-index 785d5ec8..e7fa333c 100644
---- a/Sources/OpenSwiftUICore/Data/Util/PropertyList.swift
-+++ b/Sources/OpenSwiftUICore/Data/Util/PropertyList.swift
-@@ -450,11 +450,13 @@ private func findValueWithSecondaryLookup<Lookup>(
-     repeat {
-         let skipFilter = currentElement.skipFilter
-         guard skipFilter.mayContain(filter) || skipFilter.mayContain(secondaryFilter) else {
--            if currentElement.skip != nil {
--                continue
--            } else {
-+            // Perry: on to the element the skip names, as the primary
-+            // lookup does; going on from the same one never ends.
-+            guard let skip = currentElement.skip else {
-                 return nil
-             }
-+            currentElement = skip.takeUnretainedValue()
-+            continue
-         }
-         if let before = currentElement.before {
-             let result = findValueWithSecondaryLookup(
 diff --git a/Sources/OpenSwiftUICore/Event/Gesture/SequenceGesture.swift b/Sources/OpenSwiftUICore/Event/Gesture/SequenceGesture.swift
 new file mode 100644
 index 00000000..6345a213
@@ -15052,6 +14207,21 @@ index c54d89b4..654c18e7 100644
          return outputs
      }
  
+diff --git a/Sources/OpenSwiftUICore/Graphic/Canvas.swift b/Sources/OpenSwiftUICore/Graphic/Canvas.swift
+index a7efe948..e2cb740d 100644
+--- a/Sources/OpenSwiftUICore/Graphic/Canvas.swift
++++ b/Sources/OpenSwiftUICore/Graphic/Canvas.swift
+@@ -1,3 +1,4 @@
++#if !OPENSWIFTUI_AS_SWIFTUI
+ //
+ //  Canvas.swift
+ //  OpenSwiftUICore
+@@ -652,3 +653,5 @@ private struct CanvasSymbols: StatefulRule, AsyncAttribute {
+         }
+     }
+ }
++
++#endif
 diff --git a/Sources/OpenSwiftUICore/Graphic/Color/AccentColor.swift b/Sources/OpenSwiftUICore/Graphic/Color/AccentColor.swift
 index ef76b21e..ff98d221 100644
 --- a/Sources/OpenSwiftUICore/Graphic/Color/AccentColor.swift
@@ -15073,105 +14243,175 @@ index ef76b21e..ff98d221 100644
              if let accent {
                  #if os(macOS)
 diff --git a/Sources/OpenSwiftUICore/Graphic/GraphicsContext.swift b/Sources/OpenSwiftUICore/Graphic/GraphicsContext.swift
-index 6ffb58db..abb0b72a 100644
+index dbd5fd80..2e3968e1 100644
 --- a/Sources/OpenSwiftUICore/Graphic/GraphicsContext.swift
 +++ b/Sources/OpenSwiftUICore/Graphic/GraphicsContext.swift
-@@ -96,10 +96,27 @@ package enum PathDrawingStyle {
- public struct GraphicsContext {
-     @usableFromInline
-     final class Storage {
--        
-+        /// Perry: the Core Graphics context drawn into, and the environment
-+        /// colors resolve in.
-+        package let cgContext: CGContext?
-+        package let environment: EnvironmentValues
+@@ -182,6 +182,9 @@ public struct GraphicsContext {
+         fileprivate var blendMode: ORBBlendMode = .normal
+         fileprivate var shapeDistance: CGFloat = .nan
+         private let ownsState: Bool
++        // Perry's UIKit canvas draws directly into its view's context.
++        var directContext: CGContext?
 +
-+        package init(cgContext: CGContext?, environment: EnvironmentValues) {
-+            self.cgContext = cgContext
-+            self.environment = environment
-+        }
+ 
+         fileprivate init(list: ORBDisplayList, environment: EnvironmentValues) {
+             shared = Shared(list: list, environment: environment)
+@@ -229,6 +232,11 @@ public struct GraphicsContext {
+         self.storage = storage
      }
-     
-     var storage: Storage
-+
-+    /// Perry: a context drawing into `cgContext`, whose colors resolve in
-+    /// `environment`.
-+    package init(cgContext: CGContext?, environment: EnvironmentValues) {
-+        storage = Storage(cgContext: cgContext, environment: environment)
+ 
++    package init(cgContext: CGContext, environment: EnvironmentValues) {
++        storage = Storage(list: ORBDisplayList(), environment: environment)
++        storage.directContext = cgContext
 +    }
 +
-+    /// The environment of the view drawing.
-+    public var environment: EnvironmentValues { storage.environment }
-     
-     /// The ways that a graphics context combines new content with background
-     /// content.
-@@ -506,6 +523,33 @@ public struct GraphicsContext {
-             self.storage = storage
+     @_spi(Private)
+     @available(OpenSwiftUI_v6_0, *)
+     public init(displayList: ORBDisplayList, environment: EnvironmentValues) {
+@@ -257,6 +265,14 @@ public struct GraphicsContext {
+     }
+ 
+     private mutating func copyOnWrite() {
++        if let directContext = storage.directContext, !isKnownUniquelyReferenced(&storage) {
++            let copy = Storage(list: ORBDisplayList(), environment: storage.effectiveEnvironment)
++            copy.directContext = directContext
++            copy.opacity = storage.opacity
++            copy.blendMode = storage.blendMode
++            storage = copy
++            return
++        }
+         guard !isKnownUniquelyReferenced(&storage) else {
+             return
          }
- 
-+        /// A shading that fills with a color.
-+        public static func color(_ color: Color) -> Shading {
-+            Shading(storage: .color(color))
-+        }
-+
-+        /// A shading that fills with a color, in RGB components.
-+        public static func color(_ colorSpace: Color.RGBColorSpace = .sRGB, red: Double, green: Double, blue: Double, opacity: Double = 1) -> Shading {
-+            Shading(storage: .color(Color(colorSpace, red: red, green: green, blue: blue, opacity: opacity)))
-+        }
-+
-+        /// A shading that fills with a gray, given its white level.
-+        public static func color(_ colorSpace: Color.RGBColorSpace = .sRGB, white: Double, opacity: Double = 1) -> Shading {
-+            Shading(storage: .color(Color(colorSpace, white: white, opacity: opacity)))
-+        }
-+
-+        /// The shading's color, where it has one; Perry fills gradients,
-+        /// images and shaders with nothing.
-+        package func cgColor(in environment: EnvironmentValues) -> CGColor? {
-+            switch storage {
-+            case let .color(color): color.resolve(in: environment).cgColor
-+            case let .backdrop(resolved): resolved.cgColor
-+            case .foreground: Color.black.resolve(in: environment).cgColor
-+            case let .levels(levels): levels.first?.cgColor(in: environment)
-+            default: nil
+@@ -778,8 +794,13 @@ public struct GraphicsContext {
+     /// draw into the context. Changes that you make don't affect
+     /// existing content.
+     public var transform: CGAffineTransform {
+-        get { storage.state.ctm }
++        get { storage.directContext?.ctm ?? storage.state.ctm }
+         set {
++            if let context = storage.directContext {
++                context.concatenate(context.ctm.inverted())
++                context.concatenate(newValue)
++                return
 +            }
+             guard transform != newValue else {
+                 return
+             }
+@@ -803,6 +824,10 @@ public struct GraphicsContext {
+     ///   - x: The amount to scale in the horizontal direction.
+     ///   - y: The amount to scale in the vertical direction.
+     public mutating func scaleBy(x: CGFloat, y: CGFloat) {
++        if let context = storage.directContext {
++            context.scaleBy(x: x, y: y)
++            return
 +        }
-+
-         // TODO
- 
-         public static func linearGradient(
-@@ -764,16 +808,127 @@ extension GraphicsContext {
- 
-     package mutating func translateBy(x: CGFloat, y: CGFloat) {
-         guard x != 0 || y != 0 else { return }
--        _openSwiftUIUnimplementedFailure()
-+        // Perry: the Core Graphics context's own transform, which what is
-+        // drawn next follows.
-+        storage.cgContext?.translateBy(x: x, y: y)
+         guard x != 1 || y != 1 else {
+             return
+         }
+@@ -821,6 +846,10 @@ public struct GraphicsContext {
+     ///   - x: The amount to move in the horizontal direction.
+     ///   - y: The amount to move in the vertical direction.
+     public mutating func translateBy(x: CGFloat, y: CGFloat) {
++        if let context = storage.directContext {
++            context.translateBy(x: x, y: y)
++            return
++        }
+         guard x != 0 || y != 0 else {
+             return
+         }
+@@ -838,6 +867,10 @@ public struct GraphicsContext {
+     /// - Parameters:
+     ///   - angle: The amount to rotate.
+     public mutating func rotate(by angle: Angle) {
++        if let context = storage.directContext {
++            context.rotate(by: CGFloat(angle.radians))
++            return
++        }
+         guard angle.radians != 0 else {
+             return
+         }
+@@ -854,6 +887,10 @@ public struct GraphicsContext {
+     ///
+     /// - Parameter matrix: A transform to append to the existing transform.
+     public mutating func concatenate(_ matrix: CGAffineTransform) {
++        if let context = storage.directContext {
++            context.concatenate(matrix)
++            return
++        }
+         guard !matrix.isIdentity else {
+             return
+         }
+@@ -889,7 +926,7 @@ public struct GraphicsContext {
+     /// The bounding rectangle of the intersection of all current clip
+     /// shapes in the current user space.
+     public var clipBoundingRect: CGRect {
+-        storage.state.clipBoundingBox
++        storage.directContext?.boundingBoxOfClipPath ?? storage.state.clipBoundingBox
      }
  
--    // FIXME
-+    /// Perry: a context over the Core Graphics one, for the content to draw
-+    /// into; the scale is the Core Graphics context's own.
-     static func renderingTo(
-         cgContext: CGContext,
-         environment: EnvironmentValues,
-         deviceScale: CGFloat?,
-         content: (inout GraphicsContext) -> ()
+     /// Adds a path to the context's array of clip shapes.
+@@ -909,6 +946,16 @@ public struct GraphicsContext {
+         style: FillStyle = FillStyle(),
+         options: ClipOptions = ClipOptions()
      ) {
--        _openSwiftUIUnimplementedFailure()
-+        var context = GraphicsContext(cgContext: cgContext, environment: environment)
-+        content(&context)
-+    }
-+}
-+
-+// MARK: - Perry: drawing into a Core Graphics context
++        if let context = storage.directContext {
++            context.addPath(path.cgPath)
++            if options.contains(.inverse) {
++                context.addRect(context.boundingBoxOfClipPath)
++                context.clip(using: .evenOdd)
++            } else {
++                context.clip(using: style.isEOFilled ? .evenOdd : .winding)
++            }
++            return
++        }
+         clip(to: path, opacity: 1, style: .fill(style), options: options)
+     }
+ 
+@@ -2194,6 +2241,10 @@ public struct GraphicsContext {
+     ///     bounded by `path`.
+     ///   - style: A style that indicates how to rasterize the path.
+     public func fill(_ path: Path, with shading: Shading, style: FillStyle = FillStyle()) {
++        if storage.directContext != nil {
++            fillDirectly(path, with: shading, style: style)
++            return
++        }
+         draw(path, with: shading, style: .fill(style))
+     }
+ 
+@@ -2207,6 +2258,10 @@ public struct GraphicsContext {
+     ///   - shading: The color or pattern to use when outlining the `path`.
+     ///   - style: A style that indicates how to outline the path.
+     public func stroke(_ path: Path, with shading: Shading, style: StrokeStyle) {
++        if storage.directContext != nil {
++            strokeDirectly(path, with: shading, style: style)
++            return
++        }
+         draw(path, with: shading, style: .stroke(style))
+     }
+ 
+@@ -2711,6 +2766,10 @@ extension GraphicsContext {
+     ///   returns. Accessing the Core Graphics context after the closure
+     ///   returns produces undefined behavior.
+     public func withCGContext(content: (CGContext) throws -> Void) rethrows {
++        if let context = storage.directContext {
++            try content(context)
++            return
++        }
+         let cgContext = storage.state.beginCGContext(alpha: storage.opacity, flags: 0)
+         defer {
+             storage.state.endCGContext()
+@@ -4197,3 +4256,81 @@ extension ORBFill {
+         }
+     }
+ }
 +
 +#if canImport(CoreGraphics)
 +@available(OpenSwiftUI_v3_0, *)
 +extension GraphicsContext {
 +    /// Draws `path` filled with `shading`.
-+    public func fill(_ path: Path, with shading: Shading, style: FillStyle = FillStyle()) {
-+        guard let context = storage.cgContext else { return }
++    private func fillDirectly(_ path: Path, with shading: Shading, style: FillStyle = FillStyle()) {
++        guard let context = storage.directContext else { return }
 +        // A gradient fills what the path covers: the path as the clip, the
 +        // gradient drawn over it.
 +        if case .gradient = shading.storage {
@@ -15182,7 +14422,7 @@ index 6ffb58db..abb0b72a 100644
 +            context.restoreGState()
 +            return
 +        }
-+        guard let color = shading.cgColor(in: storage.environment) else { return }
++        guard let color = shading.perryColor(in: storage.effectiveEnvironment) else { return }
 +        context.saveGState()
 +        context.addPath(path.cgPath)
 +        context.setFillColor(color)
@@ -15191,8 +14431,8 @@ index 6ffb58db..abb0b72a 100644
 +    }
 +
 +    /// Draws `path`'s outline with `shading`.
-+    public func stroke(_ path: Path, with shading: Shading, style: StrokeStyle) {
-+        guard let context = storage.cgContext, let color = shading.cgColor(in: storage.environment) else { return }
++    private func strokeDirectly(_ path: Path, with shading: Shading, style: StrokeStyle) {
++        guard let context = storage.directContext, let color = shading.perryColor(in: storage.effectiveEnvironment) else { return }
 +        context.saveGState()
 +        context.addPath(path.cgPath)
 +        context.setStrokeColor(color)
@@ -15205,16 +14445,11 @@ index 6ffb58db..abb0b72a 100644
 +        context.restoreGState()
 +    }
 +
-+    /// Draws `path`'s outline with `shading`, `lineWidth` wide.
-+    public func stroke(_ path: Path, with shading: Shading, lineWidth: CGFloat = 1) {
-+        stroke(path, with: shading, style: StrokeStyle(lineWidth: lineWidth))
-+    }
-+
 +    /// Draws a linear or radial gradient shading over the clip, extending
 +    /// beyond its ends as SwiftUI's do. Other geometries draw nothing.
 +    private func drawGradient(_ shading: Shading, in context: CGContext) {
 +        guard case let .gradient(gradient, geometry, _) = shading.storage else { return }
-+        let stops = gradient.resolve(in: storage.environment).stops
++        let stops = gradient.resolve(in: storage.effectiveEnvironment).stops
 +        guard !stops.isEmpty, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return }
 +        let colors = stops.map { $0.color.cgColor } as CFArray
 +        var locations = stops.map { CGFloat($0.location) }
@@ -15233,178 +14468,21 @@ index 6ffb58db..abb0b72a 100644
 +            break
 +        }
 +    }
++}
 +
-+    /// Scales what is drawn next, about the context's origin.
-+    public mutating func scaleBy(x: CGFloat, y: CGFloat) {
-+        storage.cgContext?.scaleBy(x: x, y: y)
-+    }
-+
-+    /// Turns what is drawn next by `angle`, about the context's origin.
-+    public mutating func rotate(by angle: Angle) {
-+        storage.cgContext?.rotate(by: CGFloat(angle.radians))
-+    }
-+
-+    /// Applies `matrix` to what is drawn next, ahead of the transform the
-+    /// context already has.
-+    public mutating func concatenate(_ matrix: CGAffineTransform) {
-+        storage.cgContext?.concatenate(matrix)
-+    }
-+
-+    /// Limits what is drawn next to the inside of `path`: its fill under
-+    /// `style`, or everything outside it with the inverse option.
-+    public mutating func clip(
-+        to path: Path,
-+        style: FillStyle = FillStyle(),
-+        options: ClipOptions = ClipOptions()
-+    ) {
-+        guard let context = storage.cgContext else { return }
-+        context.addPath(path.cgPath)
-+        if options.contains(.inverse) {
-+            // The path's outside: it and a rectangle larger than any
-+            // drawing, clipped even-odd.
-+            context.addRect(CGRect(x: -1e7, y: -1e7, width: 2e7, height: 2e7))
-+            context.clip(using: .evenOdd)
-+        } else {
-+            context.clip(using: style.isEOFilled ? .evenOdd : .winding)
++@available(OpenSwiftUI_v3_0, *)
++extension GraphicsContext.Shading {
++    fileprivate func perryColor(in environment: EnvironmentValues) -> CGColor? {
++        switch storage {
++        case let .color(color): color.resolve(in: environment).cgColor
++        case let .backdrop(resolved): resolved.cgColor
++        case .foreground: Color.black.resolve(in: environment).cgColor
++        case let .levels(levels): levels.first?.perryColor(in: environment)
++        default: nil
 +        }
-     }
- }
++    }
++}
 +#endif
-diff --git a/Sources/OpenSwiftUICore/Graphic/Shader/ShaderLibrary.swift b/Sources/OpenSwiftUICore/Graphic/Shader/ShaderLibrary.swift
-new file mode 100644
-index 00000000..88d1dab3
---- /dev/null
-+++ b/Sources/OpenSwiftUICore/Graphic/Shader/ShaderLibrary.swift
-@@ -0,0 +1,129 @@
-+//
-+//  ShaderLibrary.swift
-+//  OpenSwiftUICore
-+//
-+//  Status: Perry's implementation
-+//
-+//  Shader libraries, their functions, and the arguments a shader is called
-+//  with. Perry compiles and runs no Metal shader functions: a library names
-+//  where its functions would come from, a function names one of them, and
-+//  calling it gives a shader that draws nothing. Effects that take a shader
-+//  leave what they are applied to as it is. These sit with `Shader` because
-+//  its nested types have to be declared in its module.
-+
-+public import Foundation
-+
-+// MARK: - ShaderLibrary
-+
-+/// A Metal shader library: where shader functions are looked up by name.
-+@available(OpenSwiftUI_v1_0, *)
-+@dynamicMemberLookup
-+public struct ShaderLibrary: @unchecked Sendable {
-+    /// The bundle whose default library the functions belong to.
-+    var source: Bundle
-+
-+    /// The default shader library of `bundle`. The library isn't opened.
-+    public static func bundle(_ bundle: Bundle) -> ShaderLibrary {
-+        ShaderLibrary(source: bundle)
-+    }
-+
-+    /// The function called `name` in the library. Nothing checks that the
-+    /// library has one.
-+    public subscript(dynamicMember name: String) -> ShaderFunction {
-+        ShaderFunction(library: self, name: name)
-+    }
-+}
-+
-+// MARK: - ShaderFunction
-+
-+/// A function in a shader library, by name.
-+@available(OpenSwiftUI_v1_0, *)
-+@dynamicCallable
-+public struct ShaderFunction: Sendable {
-+    /// The library the function is in.
-+    public var library: ShaderLibrary
-+
-+    /// The function's name.
-+    public var name: String
-+
-+    /// The function called `name` in `library`.
-+    public init(library: ShaderLibrary, name: String) {
-+        self.library = library
-+        self.name = name
-+    }
-+
-+    /// A shader that calls the function with `args`. The shader keeps
-+    /// neither the function nor the arguments, as nothing would run them.
-+    public func dynamicallyCall(withArguments args: [Shader.Argument]) -> Shader {
-+        Shader()
-+    }
-+}
-+
-+// MARK: - Shader.Argument
-+
-+@available(OpenSwiftUI_v1_0, *)
-+extension Shader {
-+    /// A value passed to a shader function.
-+    public struct Argument: Sendable {
-+        enum Storage: Sendable {
-+            case float(Float)
-+            case float2(Float, Float)
-+            case floatArray([Float])
-+            case colorArray([Color])
-+        }
-+
-+        var storage: Storage
-+
-+        /// A single float; the generic `float(_:)` an app calls converts
-+        /// its value and comes here.
-+        @usableFromInline
-+        internal static func _float(_ x: Float) -> Shader.Argument {
-+            Argument(storage: .float(x))
-+        }
-+
-+        /// A pair of floats, as `float2(_:_:)` and its point, size and
-+        /// vector forms pass them.
-+        @usableFromInline
-+        internal static func _float2(_ x: Float, _ y: Float) -> Shader.Argument {
-+            Argument(storage: .float2(x, y))
-+        }
-+
-+        /// An array of floats.
-+        public static func floatArray(_ array: [Float]) -> Shader.Argument {
-+            Argument(storage: .floatArray(array))
-+        }
-+
-+        /// An array of colors.
-+        public static func colorArray(_ array: [Color]) -> Shader.Argument {
-+            Argument(storage: .colorArray(array))
-+        }
-+    }
-+}
-+
-+// MARK: - Shader.UsageType
-+
-+@available(OpenSwiftUI_v1_0, *)
-+extension Shader {
-+    /// What a shader is used for, which decides how it would be compiled.
-+    public struct UsageType: Hashable, Sendable {
-+        var rawValue: Int
-+
-+        /// A shader that maps each pixel's color to another.
-+        public static var colorEffect: Shader.UsageType { UsageType(rawValue: 1) }
-+    }
-+
-+    /// Compiles the shader ahead of its first use. There is nothing to
-+    /// compile, so this returns at once and never throws.
-+    public func compile(as type: Shader.UsageType) async throws {}
-+}
-+
-+// MARK: - VisualEffect + colorEffect
-+
-+@available(OpenSwiftUI_v1_0, *)
-+extension VisualEffect {
-+    /// A visual effect that would filter each pixel's color through
-+    /// `shader`: the effect is returned unchanged.
-+    public func colorEffect(_ shader: Shader, isEnabled: Bool = true) -> some VisualEffect {
-+        self
-+    }
-+}
 diff --git a/Sources/OpenSwiftUI/Layout/Alignment/AlignmentWritingModifier.swift b/Sources/OpenSwiftUICore/Layout/Alignment/AlignmentWritingModifier.swift
 similarity index 98%
 rename from Sources/OpenSwiftUI/Layout/Alignment/AlignmentWritingModifier.swift
@@ -15477,7 +14555,7 @@ index 6cd4953c..7c495349 100644
  // MARK: - PositionLayout
  
 diff --git a/Sources/OpenSwiftUICore/Layout/Stack/StackLayout.swift b/Sources/OpenSwiftUICore/Layout/Stack/StackLayout.swift
-index 74ee51a8..d910c811 100644
+index 906d364c..a8a4d23d 100644
 --- a/Sources/OpenSwiftUICore/Layout/Stack/StackLayout.swift
 +++ b/Sources/OpenSwiftUICore/Layout/Stack/StackLayout.swift
 @@ -410,8 +410,8 @@ extension StackLayout {
@@ -15584,6 +14662,38 @@ index 7db7abaa..35c9e62f 100644
  private func withKDebugValues(_ code: UInt32, _ args: [(any CVarArg)?], closure: (([UInt64]) -> Void)) {
      let values = args.map { $0?.kdebugValue(code) }
      closure(values.map { $0?.arg ?? 0 })
+diff --git a/Sources/OpenSwiftUICore/Render/DrawingGroupEffect.swift b/Sources/OpenSwiftUICore/Render/DrawingGroupEffect.swift
+index b366cf8d..e4ccc09f 100644
+--- a/Sources/OpenSwiftUICore/Render/DrawingGroupEffect.swift
++++ b/Sources/OpenSwiftUICore/Render/DrawingGroupEffect.swift
+@@ -163,7 +163,12 @@ extension View {
+         opaque: Bool = false,
+         colorMode: ColorRenderingMode = .nonLinear
+     ) -> some View {
++        #if OPENSWIFTUI_AS_SWIFTUI
++        // Perry does not rasterize display lists with RenderBox.
++        self
++        #else
+         modifier(_DrawingGroupEffect(opaque: opaque, colorMode: colorMode))
++        #endif
+     }
+ }
+ 
+diff --git a/Sources/OpenSwiftUICore/Render/ImageRenderer/ImageRendererHost.swift b/Sources/OpenSwiftUICore/Render/ImageRenderer/ImageRendererHost.swift
+index f67f0f61..aec861fe 100644
+--- a/Sources/OpenSwiftUICore/Render/ImageRenderer/ImageRendererHost.swift
++++ b/Sources/OpenSwiftUICore/Render/ImageRenderer/ImageRendererHost.swift
+@@ -1,3 +1,4 @@
++#if !OPENSWIFTUI_AS_SWIFTUI
+ //
+ //  ImageRendererHost.swift
+ //  OpenSwiftUICore
+@@ -335,3 +336,5 @@ private struct ImageRendererHostViewGraph: ViewGraphFeature {
+         inputs.base.animationsDisabled = true
+     }
+ }
++
++#endif
 diff --git a/Sources/OpenSwiftUICore/Semantic/Semantics.swift b/Sources/OpenSwiftUICore/Semantic/Semantics.swift
 index ef35b9e7..df52fe0c 100644
 --- a/Sources/OpenSwiftUICore/Semantic/Semantics.swift
@@ -15648,14 +14758,40 @@ index ef35b9e7..df52fe0c 100644
  /// Determines if the current SDK version is equal to or newer than the specified semantic version.
  ///
 diff --git a/Sources/OpenSwiftUICore/Shape/InsettableShape.swift b/Sources/OpenSwiftUICore/Shape/InsettableShape.swift
-index 204cdd94..0e5adaf5 100644
+index 55488c52..0e5adaf5 100644
 --- a/Sources/OpenSwiftUICore/Shape/InsettableShape.swift
 +++ b/Sources/OpenSwiftUICore/Shape/InsettableShape.swift
-@@ -140,7 +140,10 @@ extension RoundedRectangle: InsettableShape {
+@@ -2,8 +2,8 @@
+ //  InsettableShape.swift
+ //  OpenSwiftUICore
+ //
+-//  Audited for 6.5.4
+-//  Status: Complete
++//  Audited for 6.0.87
++//  Status: WIP
+ 
+ public import Foundation
+ 
+@@ -93,7 +93,7 @@ extension Rectangle: InsettableShape {
  
          @usableFromInline
          nonisolated func path(in rect: CGRect) -> Path {
--            _openSwiftUIUnimplementedFailure()
+-            Rectangle().path(in: rect.insetBy(dx: amount, dy: amount))
++            Path(rect.insetBy(dx: amount, dy: amount))
+         }
+ 
+         @usableFromInline
+@@ -140,13 +140,10 @@ extension RoundedRectangle: InsettableShape {
+ 
+         @usableFromInline
+         nonisolated func path(in rect: CGRect) -> Path {
+-            RoundedRectangle(
+-                cornerSize: CGSize(
+-                    width: max(base.cornerSize.width - amount, 0),
+-                    height: max(base.cornerSize.height - amount, 0)
+-                ),
+-                style: base.style
+-            ).path(in: rect.insetBy(dx: amount, dy: amount))
 +            let inset = rect.insetBy(dx: amount, dy: amount)
 +            guard !inset.isNull, !inset.isEmpty else { return Path() }
 +            let size = CGSize(width: max(base.cornerSize.width - amount, 0), height: max(base.cornerSize.height - amount, 0))
@@ -15663,11 +14799,19 @@ index 204cdd94..0e5adaf5 100644
          }
  
          @usableFromInline
-@@ -187,7 +190,14 @@ extension UnevenRoundedRectangle: InsettableShape {
+@@ -193,15 +190,14 @@ extension UnevenRoundedRectangle: InsettableShape {
  
          @usableFromInline
          nonisolated func path(in rect: CGRect) -> Path {
--            _openSwiftUIUnimplementedFailure()
+-            UnevenRoundedRectangle(
+-                cornerRadii: RectangleCornerRadii(
+-                    topLeft: max(base.cornerRadii.topLeft - amount, 0),
+-                    topRight: max(base.cornerRadii.topRight - amount, 0),
+-                    bottomRight: max(base.cornerRadii.bottomRight - amount, 0),
+-                    bottomLeft: max(base.cornerRadii.bottomLeft - amount, 0)
+-                ),
+-                style: base.style
+-            ).path(in: rect.insetBy(dx: amount, dy: amount))
 +            let inset = rect.insetBy(dx: amount, dy: amount)
 +            guard !inset.isNull, !inset.isEmpty else { return Path() }
 +            var shape = base
@@ -15679,11 +14823,14 @@ index 204cdd94..0e5adaf5 100644
          }
          
          @usableFromInline
-@@ -226,7 +236,10 @@ extension Capsule: InsettableShape {
+@@ -240,10 +236,10 @@ extension Capsule: InsettableShape {
  
          @usableFromInline
          nonisolated func path(in rect: CGRect) -> Path {
--            _openSwiftUIUnimplementedFailure()
+-            let (amount, style) = isLinkedOnOrAfter(.v5)
+-                ? Self._extractInset(amount)
+-                : (amount, RoundedCornerStyle.circular)
+-            return Capsule(style: style).path(in: rect.insetBy(dx: amount, dy: amount))
 +            let (inset, style) = Self._extractInset(amount)
 +            let insetRect = rect.insetBy(dx: inset, dy: inset)
 +            guard !insetRect.isNull, !insetRect.isEmpty else { return Path() }
@@ -15691,514 +14838,34 @@ index 204cdd94..0e5adaf5 100644
          }
  
          @usableFromInline
-@@ -285,7 +298,9 @@ extension Ellipse: InsettableShape {
+@@ -302,7 +298,9 @@ extension Ellipse: InsettableShape {
  
          @usableFromInline
          nonisolated func path(in rect: CGRect) -> Path {
--            _openSwiftUIUnimplementedFailure()
+-            Ellipse().path(in: rect.insetBy(dx: amount, dy: amount))
 +            let inset = rect.insetBy(dx: amount, dy: amount)
 +            guard !inset.isNull, !inset.isEmpty else { return Path() }
 +            return Ellipse().path(in: inset)
          }
  
          @usableFromInline
-@@ -329,7 +344,9 @@ extension Circle: InsettableShape {
+@@ -346,7 +344,9 @@ extension Circle: InsettableShape {
  
          @usableFromInline
          nonisolated func path(in rect: CGRect) -> Path {
--            _openSwiftUIUnimplementedFailure()
+-            Circle().path(in: rect.insetBy(dx: amount, dy: amount))
 +            let inset = rect.insetBy(dx: amount, dy: amount)
 +            guard !inset.isNull, !inset.isEmpty else { return Path() }
 +            return Circle().path(in: inset)
          }
  
          @usableFromInline
-diff --git a/Sources/OpenSwiftUICore/Shape/Path.swift b/Sources/OpenSwiftUICore/Shape/Path.swift
-index 10862f59..80e529d0 100644
---- a/Sources/OpenSwiftUICore/Shape/Path.swift
-+++ b/Sources/OpenSwiftUICore/Shape/Path.swift
-@@ -362,8 +362,8 @@ public struct Path: Equatable, LosslessStringConvertible, @unchecked Sendable {
-             storage = .empty
-             return
-         }
--        // TODO: addRoundedRect
--        _openSwiftUIUnimplementedFailure()
-+        storage = .empty
-+        addRoundedRect(in: rect, cornerRadii: cornerRadii, style: style)
-     }
- 
-     /// Creates a path as an ellipse within the given rectangle.
-@@ -642,7 +642,22 @@ public struct Path: Equatable, LosslessStringConvertible, @unchecked Sendable {
-     /// Returns a stroked copy of the path using `style` to define how the
-     /// stroked outline is created.
-     public func strokedPath(_ style: StrokeStyle) -> Path {
--        _openSwiftUIUnimplementedFailure()
-+        #if canImport(CoreGraphics)
-+        // FIXME: Use RB API instead of CG API
-+        guard !isEmpty else { return Path() }
-+        var path = cgPath
-+        if !style.dash.isEmpty {
-+            path = path.copy(dashingWithPhase: style.dashPhase, lengths: style.dash)
-+        }
-+        return Path(path.copy(
-+            strokingWithWidth: style.lineWidth,
-+            lineCap: style.lineCap,
-+            lineJoin: style.lineJoin,
-+            miterLimit: style.miterLimit
-+        ))
-+        #else
-+        _openSwiftUIPlatformUnimplementedFailure()
-+        #endif
-     }
- 
-     /// Returns a partial copy of the path.
-@@ -758,19 +773,37 @@ extension TrimmedPath: Sendable {}
- 
- @available(OpenSwiftUI_v1_0, *)
- extension Path {
-+    // FIXME: Use RB instead of CG
-+    /// Changes a mutable copy of the path's CoreGraphics path, which then
-+    /// becomes the path.
-+    private mutating func mutate(_ body: (CGMutablePath) -> Void) {
-+        #if canImport(CoreGraphics)
-+        let path: CGMutablePath
-+        if case .empty = storage {
-+            path = CGMutablePath()
-+        } else {
-+            path = cgPath.mutableCopy()!
-+        }
-+        body(path)
-+        storage = path.isEmpty ? .empty : .path(PathBox(path))
-+        #else
-+        _openSwiftUIPlatformUnimplementedFailure()
-+        #endif
-+    }
-+
-     public mutating func move(to end: CGPoint) {
--        _openSwiftUIUnimplementedFailure()
-+        mutate { $0.move(to: end) }
-     }
- 
-     public mutating func addLine(to end: CGPoint) {
--        _openSwiftUIUnimplementedFailure()
-+        mutate { $0.addLine(to: end) }
-     }
- 
-     public mutating func addQuadCurve(
-         to end: CGPoint,
-         control: CGPoint
-     ) {
--        _openSwiftUIUnimplementedFailure()
-+        mutate { $0.addQuadCurve(to: end, control: control) }
-     }
- 
-     public mutating func addCurve(
-@@ -778,18 +811,18 @@ extension Path {
-         control1: CGPoint,
-         control2: CGPoint
-     ) {
--        _openSwiftUIUnimplementedFailure()
-+        mutate { $0.addCurve(to: end, control1: control1, control2: control2) }
-     }
- 
-     public mutating func closeSubpath() {
--        _openSwiftUIUnimplementedFailure()
-+        mutate { $0.closeSubpath() }
-     }
- 
-     public mutating func addRect(
-         _ rect: CGRect,
-         transform: CGAffineTransform = .identity
-     ) {
--        _openSwiftUIUnimplementedFailure()
-+        mutate { $0.addRect(rect, transform: transform) }
-     }
- 
-     public mutating func addRoundedRect(
-@@ -798,7 +831,9 @@ extension Path {
-         style: RoundedCornerStyle = .continuous,
-         transform: CGAffineTransform = .identity
-     ) {
--        _openSwiftUIUnimplementedFailure()
-+        let width = min(max(cornerSize.width, 0), rect.width / 2)
-+        let height = min(max(cornerSize.height, 0), rect.height / 2)
-+        mutate { $0.addRoundedRect(in: rect, cornerWidth: width, cornerHeight: height, transform: transform) }
-     }
- 
-     @available(OpenSwiftUI_v4_0, *)
-@@ -808,25 +843,54 @@ extension Path {
-         style: RoundedCornerStyle = .continuous,
-         transform: CGAffineTransform = .identity
-     ) {
--        _openSwiftUIUnimplementedFailure()
-+        let rect = rect.standardized
-+        let limit = min(rect.width, rect.height) / 2
-+        func clamp(_ radius: CGFloat) -> CGFloat { min(max(radius, 0), limit) }
-+        let topLeading = clamp(cornerRadii.topLeading), topTrailing = clamp(cornerRadii.topTrailing)
-+        let bottomTrailing = clamp(cornerRadii.bottomTrailing), bottomLeading = clamp(cornerRadii.bottomLeading)
-+        let quarter = CGFloat.pi / 2
-+        mutate { path in
-+            path.move(to: CGPoint(x: rect.minX + topLeading, y: rect.minY), transform: transform)
-+            path.addLine(to: CGPoint(x: rect.maxX - topTrailing, y: rect.minY), transform: transform)
-+            if topTrailing > 0 {
-+                path.addArc(center: CGPoint(x: rect.maxX - topTrailing, y: rect.minY + topTrailing), radius: topTrailing,
-+                            startAngle: -quarter, endAngle: 0, clockwise: false, transform: transform)
-+            }
-+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - bottomTrailing), transform: transform)
-+            if bottomTrailing > 0 {
-+                path.addArc(center: CGPoint(x: rect.maxX - bottomTrailing, y: rect.maxY - bottomTrailing), radius: bottomTrailing,
-+                            startAngle: 0, endAngle: quarter, clockwise: false, transform: transform)
-+            }
-+            path.addLine(to: CGPoint(x: rect.minX + bottomLeading, y: rect.maxY), transform: transform)
-+            if bottomLeading > 0 {
-+                path.addArc(center: CGPoint(x: rect.minX + bottomLeading, y: rect.maxY - bottomLeading), radius: bottomLeading,
-+                            startAngle: quarter, endAngle: 2 * quarter, clockwise: false, transform: transform)
-+            }
-+            path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + topLeading), transform: transform)
-+            if topLeading > 0 {
-+                path.addArc(center: CGPoint(x: rect.minX + topLeading, y: rect.minY + topLeading), radius: topLeading,
-+                            startAngle: 2 * quarter, endAngle: 3 * quarter, clockwise: false, transform: transform)
-+            }
-+            path.closeSubpath()
-+        }
-     }
- 
-     public mutating func addEllipse(
-         in rect: CGRect,
-         transform: CGAffineTransform = .identity
-     ) {
--        _openSwiftUIUnimplementedFailure()
-+        mutate { $0.addEllipse(in: rect, transform: transform) }
-     }
- 
-     public mutating func addRects(
-         _ rects: [CGRect],
-         transform: CGAffineTransform = .identity
-     ) {
--        _openSwiftUIUnimplementedFailure()
-+        mutate { $0.addRects(rects, transform: transform) }
-     }
- 
-     public mutating func addLines(_ lines: [CGPoint]) {
--        _openSwiftUIUnimplementedFailure()
-+        mutate { $0.addLines(between: lines) }
-     }
- 
-     public mutating func addRelativeArc(
-@@ -836,7 +900,10 @@ extension Path {
-         delta: Angle,
-         transform: CGAffineTransform = .identity
-     ) {
--        _openSwiftUIUnimplementedFailure()
-+        mutate {
-+            $0.addRelativeArc(center: center, radius: radius, startAngle: CGFloat(startAngle.radians),
-+                              delta: CGFloat(delta.radians), transform: transform)
-+        }
-     }
- 
-     public mutating func addArc(
-@@ -847,16 +914,52 @@ extension Path {
-         clockwise: Bool,
-         transform: CGAffineTransform = .identity
-     ) {
--        _openSwiftUIUnimplementedFailure()
-+        mutate {
-+            $0.addArc(center: center, radius: radius, startAngle: CGFloat(startAngle.radians),
-+                      endAngle: CGFloat(endAngle.radians), clockwise: clockwise, transform: transform)
-+        }
-     }
- 
-+    /// An arc tangent to the line from the current point to `tangent1End`
-+    /// and to the line from there to `tangent2End`, after a line to where
-+    /// it starts.
-     public mutating func addArc(
-         tangent1End: CGPoint,
-         tangent2End: CGPoint,
-         radius: CGFloat,
-         transform: CGAffineTransform = .identity
-     ) {
--        _openSwiftUIUnimplementedFailure()
-+        guard let current = currentPoint else {
-+            move(to: tangent1End.applying(transform))
-+            return
-+        }
-+        // The current point is already transformed; the tangents are not.
-+        let inverse = transform.inverted()
-+        let p0 = current.applying(inverse), p1 = tangent1End, p2 = tangent2End
-+        let v1 = CGVector(dx: p0.x - p1.x, dy: p0.y - p1.y), v2 = CGVector(dx: p2.x - p1.x, dy: p2.y - p1.y)
-+        let l1 = (v1.dx * v1.dx + v1.dy * v1.dy).squareRoot(), l2 = (v2.dx * v2.dx + v2.dy * v2.dy).squareRoot()
-+        let cross = v1.dx * v2.dy - v1.dy * v2.dx
-+        guard radius > 0, l1 > 0, l2 > 0, abs(cross) > 1e-9 * l1 * l2 else {
-+            mutate { $0.addLine(to: p1, transform: transform) }
-+            return
-+        }
-+        let u1 = CGVector(dx: v1.dx / l1, dy: v1.dy / l1), u2 = CGVector(dx: v2.dx / l2, dy: v2.dy / l2)
-+        let angle = acos(max(-1, min(1, u1.dx * u2.dx + u1.dy * u2.dy)))
-+        let distance = radius / tan(angle / 2)
-+        let start = CGPoint(x: p1.x + u1.dx * distance, y: p1.y + u1.dy * distance)
-+        let end = CGPoint(x: p1.x + u2.dx * distance, y: p1.y + u2.dy * distance)
-+        // The center is along the bisector, radius away from both lines.
-+        let bisector = CGVector(dx: u1.dx + u2.dx, dy: u1.dy + u2.dy)
-+        let bisectorLength = (bisector.dx * bisector.dx + bisector.dy * bisector.dy).squareRoot()
-+        let reach = radius / sin(angle / 2)
-+        let center = CGPoint(x: p1.x + bisector.dx / bisectorLength * reach, y: p1.y + bisector.dy / bisectorLength * reach)
-+        let startAngle = atan2(start.y - center.y, start.x - center.x)
-+        let endAngle = atan2(end.y - center.y, end.x - center.x)
-+        mutate {
-+            $0.addLine(to: start, transform: transform)
-+            $0.addArc(center: center, radius: radius, startAngle: startAngle, endAngle: endAngle,
-+                      clockwise: cross > 0, transform: transform)
-+        }
-     }
- 
-     public mutating func addPath(
-@@ -878,12 +981,23 @@ extension Path {
-     }
- 
-     public var currentPoint: CGPoint? {
--        get { _openSwiftUIUnimplementedFailure() }
-+        get {
-+            #if canImport(CoreGraphics)
-+            if case .empty = storage { return nil }
-+            return cgPath.currentPoint
-+            #else
-+            _openSwiftUIPlatformUnimplementedFailure()
-+            #endif
-+        }
-     }
- 
-+    // Perry: the boolean operations are approximations: no geometry library
-+    // is here to clip one path by another, so a normalized path, an
-+    // intersection, a subtraction and the line operations are the path
-+    // itself, and a union or symmetric difference draws both.
-     @available(OpenSwiftUI_v5_0, *)
-     public func normalized(eoFill: Bool = true) -> Path {
--        _openSwiftUIUnimplementedFailure()
-+        self
-     }
- 
-     @available(OpenSwiftUI_v5_0, *)
-@@ -891,7 +1005,7 @@ extension Path {
-         _ other: Path,
-         eoFill: Bool = false
-     ) -> Path {
--        _openSwiftUIUnimplementedFailure()
-+        self
-     }
- 
-     @available(OpenSwiftUI_v5_0, *)
-@@ -899,7 +1013,9 @@ extension Path {
-         _ other: Path,
-         eoFill: Bool = false
-     ) -> Path {
--        _openSwiftUIUnimplementedFailure()
-+        var path = self
-+        path.addPath(other)
-+        return path
-     }
- 
-     @available(OpenSwiftUI_v5_0, *)
-@@ -907,7 +1023,7 @@ extension Path {
-         _ other: Path,
-         eoFill: Bool = false
-     ) -> Path {
--        _openSwiftUIUnimplementedFailure()
-+        self
-     }
- 
-     @available(OpenSwiftUI_v5_0, *)
-@@ -915,7 +1031,9 @@ extension Path {
-         _ other: Path,
-         eoFill: Bool = false
-     ) -> Path {
--        _openSwiftUIUnimplementedFailure()
-+        var path = self
-+        path.addPath(other)
-+        return path
-     }
- 
-     @available(OpenSwiftUI_v5_0, *)
-@@ -923,7 +1041,7 @@ extension Path {
-         _ other: Path,
-         eoFill: Bool = false
-     ) -> Path {
--        _openSwiftUIUnimplementedFailure()
-+        self
-     }
- 
-     @available(OpenSwiftUI_v5_0, *)
-@@ -931,7 +1049,7 @@ extension Path {
-         _ other: Path,
-         eoFill: Bool = false
-     ) -> Path {
--        _openSwiftUIUnimplementedFailure()
-+        self
-     }
- 
-     package mutating func formTrivialUnion(_ path: Path) {
-@@ -981,7 +1099,7 @@ extension Path {
-         dx: CGFloat,
-         dy: CGFloat
-     ) -> Path {
--        _openSwiftUIUnimplementedFailure()
-+        applying(CGAffineTransform(translationX: dx, y: dy))
-     }
- 
-     func mapPoints(_ body: (inout [CGPoint]) -> ()) -> Path {
-diff --git a/Sources/OpenSwiftUICore/Shape/ShapeStyle/Material.swift b/Sources/OpenSwiftUICore/Shape/ShapeStyle/Material.swift
-index eb3889a6..ed1abe3d 100644
---- a/Sources/OpenSwiftUICore/Shape/ShapeStyle/Material.swift
-+++ b/Sources/OpenSwiftUICore/Shape/ShapeStyle/Material.swift
-@@ -182,18 +182,65 @@ public struct Material: Sendable {
-     }
- }
- 
--// TODO
--
- extension Material: ShapeStyle {
--    // FIXME
-+    /// A material that's somewhat translucent.
-+    public static let regular = Material(id: .regular)
-+
-+    /// A material that's more opaque than translucent.
-+    public static let thick = Material(id: .thick)
-+
-+    /// A material that's more translucent than opaque.
-+    public static let thin = Material(id: .thin)
-+
-+    /// A mostly translucent material.
-+    public static let ultraThin = Material(id: .ultraThin)
-+
-+    /// A mostly opaque material.
-+    public static let ultraThick = Material(id: .ultraThick)
-+
-+    /// Fills the shape with the material as it resolves where the shape
-+    /// is: what is behind the shape, blurred, under the material's tint.
-+    public func _apply(to shape: inout _ShapeStyle_Shape) {
-+        switch shape.operation {
-+        case let .resolveStyle(name, levels):
-+            guard levels.lowerBound != levels.upperBound else {
-+                break
-+            }
-+            shape.stylePack[name, levels.lowerBound] = .init(.backgroundMaterial(resolve(in: shape.environment)))
-+        case .fallbackColor:
-+            // Where only a color can be drawn: the material's own, with
-+            // nothing showing through.
-+            shape.result = .color(shape.environment.colorScheme == .dark
-+                ? Color(red: 0.17, green: 0.17, blue: 0.18)
-+                : Color(red: 0.95, green: 0.95, blue: 0.97))
-+        default:
-+            break
-+        }
-+    }
-+
-+    public typealias Resolved = Never
-+}
-+
-+extension ShapeStyle where Self == Material {
-+    /// A material that's somewhat translucent.
-+    @_alwaysEmitIntoClient
-+    public static var regularMaterial: Material { .regular }
- 
--    package static let ultraThin = Material(id: .ultraThin)
-+    /// A material that's more opaque than translucent.
-+    @_alwaysEmitIntoClient
-+    public static var thickMaterial: Material { .thick }
- 
--    package static let thin = Material(id: .thin)
-+    /// A material that's more translucent than opaque.
-+    @_alwaysEmitIntoClient
-+    public static var thinMaterial: Material { .thin }
- 
--    package static let regular = Material(id: .regular)
-+    /// A mostly translucent material.
-+    @_alwaysEmitIntoClient
-+    public static var ultraThinMaterial: Material { .ultraThin }
- 
--    package static let thick = Material(id: .thick)
-+    /// A mostly opaque material.
-+    @_alwaysEmitIntoClient
-+    public static var ultraThickMaterial: Material { .ultraThick }
- }
- 
- package struct ForegroundMaterialStyle: ShapeStyle, PrimitiveShapeStyle {
-diff --git a/Sources/OpenSwiftUICore/Shape/ShapeStyle/ShapeStyleRendering.swift b/Sources/OpenSwiftUICore/Shape/ShapeStyle/ShapeStyleRendering.swift
-index 738cb46b..7d73a89d 100644
---- a/Sources/OpenSwiftUICore/Shape/ShapeStyle/ShapeStyleRendering.swift
-+++ b/Sources/OpenSwiftUICore/Shape/ShapeStyle/ShapeStyleRendering.swift
-@@ -194,6 +194,8 @@ package struct _ShapeStyle_RenderedShape {
-             render(color: resolved)
-         case let .paint(paint):
-             render(paint: paint)
-+        case let .backgroundMaterial(material):
-+            render(material: material)
-         default:
-             _openSwiftUIUnimplementedFailure()
-         }
-@@ -255,6 +257,57 @@ package struct _ShapeStyle_RenderedShape {
-         }
-     }
- 
-+    /// A background material: what is behind the shape, blurred and with
-+    /// its colors deepened, under the material's tint.
-+    ///
-+    /// The system takes each material's blur, saturation and tint from its
-+    /// CoreMaterial recipe; these are close to those by eye, a thinner
-+    /// material letting more of what is behind it through.
-+    private mutating func render(material: Material.ResolvedMaterial) {
-+        guard case let .path(path, fillStyle) = shape else {
-+            _openSwiftUIUnimplementedWarning()
-+            return
-+        }
-+        let dark = material.flags.contains(.darkColorScheme)
-+        let cover: Float = switch material.id {
-+        case .ultraThin: dark ? 0.35 : 0.3
-+        case .thin: dark ? 0.5 : 0.45
-+        case .regular: dark ? 0.66 : 0.6
-+        case .thick: dark ? 0.8 : 0.76
-+        case .ultraThick: dark ? 0.9 : 0.88
-+        default: dark ? 0.75 : 0.72
-+        }
-+        let white: Float = dark ? 0.14 : 1
-+        let tint = Color.Resolved(red: white, green: white, blue: white, opacity: cover)
-+        guard !material.flags.contains(.reduceTransparency), !material.flags.contains(.noBlur) else {
-+            // Nothing shows through: the material's own color, opaque.
-+            let plain: Float = dark ? 0.17 : 0.95
-+            render(color: Color.Resolved(red: plain, green: plain, blue: plain, opacity: 1))
-+            return
-+        }
-+        let effect = BackdropEffect(
-+            color: tint,
-+            filters: [.blur(BlurStyle(radius: 30, isOpaque: true)), .saturation(1.8)]
-+        )
-+        let bounds = path.rect() ?? path.boundingRect
-+        let content = DisplayList.Item.Value.content(DisplayList.Content(.backdrop(effect), seed: contentSeed))
-+        if path.rect() != nil {
-+            item.value = content
-+            item.frame.origin.x += bounds.origin.x
-+            item.frame.origin.y += bounds.origin.y
-+            item.frame.size = bounds.size
-+        } else {
-+            // Any other shape clips the backdrop that fills its bounds.
-+            let backdrop = DisplayList.Item(
-+                content,
-+                frame: bounds,
-+                identity: .none,
-+                version: item.version
-+            )
-+            item.value = .effect(.clip(path, fillStyle), DisplayList(backdrop))
-+        }
-+    }
-+
-     private mutating func render(paint: AnyResolvedPaint) {
-         if case let .path(path, fillStyle) = shape {
-             item.value = .content(DisplayList.Content(
 diff --git a/Sources/OpenSwiftUICore/Shape/TransformedShapes.swift b/Sources/OpenSwiftUICore/Shape/TransformedShapes.swift
 new file mode 100644
-index 00000000..913f0874
+index 00000000..852ba2e2
 --- /dev/null
 +++ b/Sources/OpenSwiftUICore/Shape/TransformedShapes.swift
-@@ -0,0 +1,249 @@
+@@ -0,0 +1,228 @@
 +//
 +//  TransformedShapes.swift
 +//  OpenSwiftUICore
@@ -16393,27 +15060,6 @@ index 00000000..913f0874
 +    }
 +}
 +
-+// MARK: - Graphics context
-+
-+@available(OpenSwiftUI_v1_0, *)
-+extension GraphicsContext.Shading {
-+    /// A shading that fills with a shape style. Perry's contexts fill only
-+    /// with colors: a style shading fills with nothing.
-+    public static func style<S>(_ style: S) -> GraphicsContext.Shading where S: ShapeStyle {
-+        GraphicsContext.Shading(storage: .style(AnyShapeStyle(style)))
-+    }
-+}
-+
-+@available(OpenSwiftUI_v1_0, *)
-+extension GraphicsContext {
-+    /// Draws a line of laid-out text. Perry lays out no text for a
-+    /// renderer, so no line reaches this, and it draws nothing.
-+    public func draw(_ line: Text.Layout.Line, options: Text.Layout.DrawingOptions = .init()) {}
-+
-+    /// Draws part of a run of laid-out text; nothing, as for a line.
-+    public func draw(_ slice: Text.Layout.RunSlice, options: Text.Layout.DrawingOptions = .init()) {}
-+}
-+
 +// MARK: - Corner geometry
 +
 +/// The corner sizes by which a container's corners cut into a rectangle.
@@ -16448,6 +15094,37 @@ index 00000000..913f0874
 +        }
 +    }
 +}
+diff --git a/Sources/OpenSwiftUICore/Util/CoreSystemUtils.swift b/Sources/OpenSwiftUICore/Util/CoreSystemUtils.swift
+index 062f5fc9..bd4b258f 100644
+--- a/Sources/OpenSwiftUICore/Util/CoreSystemUtils.swift
++++ b/Sources/OpenSwiftUICore/Util/CoreSystemUtils.swift
+@@ -13,7 +13,7 @@ package import OpenSwiftUI_SPI
+ @inline(__always)
+ package func isCatalyst() -> Bool {
+     #if os(macOS) || targetEnvironment(macCatalyst)
+-    _CFMZEnabled()
++    _OpenSwiftUICFMZEnabled()
+     #else
+     false
+     #endif
+@@ -22,7 +22,7 @@ package func isCatalyst() -> Bool {
+ @inline(__always)
+ package func isUIKitBased() -> Bool {
+     #if os(macOS) || targetEnvironment(macCatalyst)
+-    _CFMZEnabled()
++    _OpenSwiftUICFMZEnabled()
+     #elseif os(iOS) || os(visionOS)
+     true
+     #else
+@@ -33,7 +33,7 @@ package func isUIKitBased() -> Bool {
+ @inline(__always)
+ package func isAppKitBased() -> Bool {
+     #if os(macOS) || targetEnvironment(macCatalyst)
+-    !_CFMZEnabled()
++    !_OpenSwiftUICFMZEnabled()
+     #else
+     false
+     #endif
 diff --git a/Sources/OpenSwiftUICore/View/DynamicViewContent/ForEach.swift b/Sources/OpenSwiftUICore/View/DynamicViewContent/ForEach.swift
 index 5c5ab470..cdd709f0 100644
 --- a/Sources/OpenSwiftUICore/View/DynamicViewContent/ForEach.swift
@@ -16462,10 +15139,10 @@ index 5c5ab470..cdd709f0 100644
  // MARK: - ForEach
  
 diff --git a/Sources/OpenSwiftUICore/View/Image/NamedImage.swift b/Sources/OpenSwiftUICore/View/Image/NamedImage.swift
-index ac7dafda..0e03ff2d 100644
+index d93b6d22..162abe62 100644
 --- a/Sources/OpenSwiftUICore/View/Image/NamedImage.swift
 +++ b/Sources/OpenSwiftUICore/View/Image/NamedImage.swift
-@@ -24,6 +24,15 @@ import SFSymbols
+@@ -37,6 +37,15 @@ private let _CUIVectorGlyphContinuousSizeLarge: CGFloat
  
  package enum NamedImage {
  
@@ -16481,7 +15158,7 @@ index ac7dafda..0e03ff2d 100644
      // MARK: - NamedImage.VectorKey
  
      package struct VectorKey: Hashable {
-@@ -900,6 +909,22 @@ extension Image {
+@@ -844,6 +853,22 @@ extension Image {
                      return resolveBitmap(key: key, info: info, in: context)
                  }
              }
@@ -16525,7 +15202,7 @@ index bbec1c96..119a71e5 100644
 +    package init() {}
 +}
 diff --git a/Sources/OpenSwiftUICore/View/Tag.swift b/Sources/OpenSwiftUICore/View/Tag.swift
-index 3362be3a..b3f76b1a 100644
+index f382d6b2..6db5038f 100644
 --- a/Sources/OpenSwiftUICore/View/Tag.swift
 +++ b/Sources/OpenSwiftUICore/View/Tag.swift
 @@ -6,6 +6,8 @@
@@ -16625,20 +15302,16 @@ index 5cc2cc2a..6d1d0c30 100644
 +    }
 +}
 diff --git a/Sources/OpenSwiftUICore/View/Text/Text/Text+View.swift b/Sources/OpenSwiftUICore/View/Text/Text/Text+View.swift
-index 239bcd4b..db3634f1 100644
+index ef158a9c..cbcece68 100644
 --- a/Sources/OpenSwiftUICore/View/Text/Text/Text+View.swift
 +++ b/Sources/OpenSwiftUICore/View/Text/Text/Text+View.swift
-@@ -307,9 +307,10 @@ package struct StyledTextContentView: UnaryView, PrimitiveView, ShapeStyledLeafV
+@@ -307,7 +307,9 @@ package struct StyledTextContentView: UnaryView, PrimitiveView, ShapeStyledLeafV
                  outputs = .init()
              } else {
                  let group = _ShapeStyle_InterpolatorGroup()
--                if inputs.needsGeometry {
--                    newInputs.position = inputs.animatedPosition()
--                }
-+                // The leaf view animates its position itself: animating it
-+                // here as well put one animated position behind another, and
-+                // text then kept its old place while its position changed
-+                // without its view changing (pins on a map being dragged).
++                #if !OPENSWIFTUI_AS_SWIFTUI
+                 newInputs.containerPosition = inputs.animatedPosition()
++                #endif
                  outputs = makeLeafView(
                      view: view,
                      inputs: newInputs,
@@ -16818,18 +15491,22 @@ index 00000000..59178f9b
 +
 +#endif /* AppKitViews_h */
 diff --git a/Sources/OpenSwiftUI_SPI/Shims/CoreFoundation/CoreFoundation_Private.c b/Sources/OpenSwiftUI_SPI/Shims/CoreFoundation/CoreFoundation_Private.c
-index c4ef5b35..ad7748e6 100644
+index c4ef5b35..29653d1c 100644
 --- a/Sources/OpenSwiftUI_SPI/Shims/CoreFoundation/CoreFoundation_Private.c
 +++ b/Sources/OpenSwiftUI_SPI/Shims/CoreFoundation/CoreFoundation_Private.c
-@@ -3,7 +3,6 @@
+@@ -3,19 +3,14 @@
  //  OpenSwiftUI_SPI
  
  #include "CoreFoundation_Private.h"
 -#include "Shims/dyld/dyld_Private.h"
- 
- bool _OpenSwiftUICFMZEnabled(void);
- 
-@@ -15,7 +14,11 @@ bool _CFMZEnabled(void) {
+-
+-bool _OpenSwiftUICFMZEnabled(void);
+-
+-#if !OPENSWIFTUI_TARGET_OS_DARWIN
+-bool _CFMZEnabled(void) {
+-    return _OpenSwiftUICFMZEnabled();
+-}
+-#endif
  
  bool _OpenSwiftUICFMZEnabled(void) {
      #if OPENSWIFTUI_TARGET_OS_OSX || OPENSWIFTUI_TARGET_OS_MACCATALYST
@@ -16842,8 +15519,20 @@ index c4ef5b35..ad7748e6 100644
      #else
      return false;
      #endif
+diff --git a/Sources/OpenSwiftUI_SPI/Shims/CoreFoundation/CoreFoundation_Private.h b/Sources/OpenSwiftUI_SPI/Shims/CoreFoundation/CoreFoundation_Private.h
+index 90a49499..992a0cfd 100644
+--- a/Sources/OpenSwiftUI_SPI/Shims/CoreFoundation/CoreFoundation_Private.h
++++ b/Sources/OpenSwiftUI_SPI/Shims/CoreFoundation/CoreFoundation_Private.h
+@@ -11,6 +11,6 @@
+ ///
+ /// > Marzipan is the codename of "UIKit for macOS" / Mac Catalyst
+ OPENSWIFTUI_EXPORT
+-bool _CFMZEnabled(void);
++bool _OpenSwiftUICFMZEnabled(void);
+ 
+ #endif /* OpenSwiftUI_SPI_CoreFoundation_Private_h */
 diff --git a/Sources/OpenSwiftUI_SPI/Shims/MobileGestalt/MobileGestalt.h b/Sources/OpenSwiftUI_SPI/Shims/MobileGestalt/MobileGestalt.h
-index 4df8654f..df7989e3 100644
+index f87a4cb1..df7989e3 100644
 --- a/Sources/OpenSwiftUI_SPI/Shims/MobileGestalt/MobileGestalt.h
 +++ b/Sources/OpenSwiftUI_SPI/Shims/MobileGestalt/MobileGestalt.h
 @@ -1,13 +1,6 @@
@@ -16887,8 +15576,8 @@ index 4df8654f..df7989e3 100644
 -
 -#pragma mark - API
 -
--FOUNDATION_EXPORT CFTypeRef MGCopyAnswer(CFStringRef question, CFDictionaryRef options);
--FOUNDATION_EXPORT CFTypeRef MGCopyAnswerWithError(CFStringRef question, CFDictionaryRef options, int *error);
+-FOUNDATION_EXPORT CF_RETURNS_RETAINED CFTypeRef MGCopyAnswer(CFStringRef question, CFDictionaryRef options);
+-FOUNDATION_EXPORT CF_RETURNS_RETAINED CFTypeRef MGCopyAnswerWithError(CFStringRef question, CFDictionaryRef options, int *error);
 -
 -FOUNDATION_EXPORT bool MGGetBoolAnswer(CFStringRef question);
 -FOUNDATION_EXPORT bool MGIsQuestionValid(CFStringRef question);
@@ -16898,7 +15587,7 @@ index 4df8654f..df7989e3 100644
 -
 -FOUNDATION_EXPORT Float32 MGGetFloat32Answer(CFStringRef question, Float32 defaultValue);
 -
--FOUNDATION_EXPORT CFPropertyListRef MGCopyMultipleAnswers(CFArrayRef questions, CFDictionaryRef options);
+-FOUNDATION_EXPORT CF_RETURNS_RETAINED CFPropertyListRef MGCopyMultipleAnswers(CFArrayRef questions, CFDictionaryRef options);
 -
 -FOUNDATION_EXPORT CF_RETURNS_RETAINED CFStringRef MGGetStringAnswer(CFStringRef question);
 -
@@ -17080,7 +15769,7 @@ index 5f38018d..ffe5917a 100644
  #import <Foundation/Foundation.h>
  #import <CoreText/CTRunDelegate.h>
 diff --git a/Sources/OpenSwiftUI_SPI/Shims/UIFoundation/NSParagraphStyle.h b/Sources/OpenSwiftUI_SPI/Shims/UIFoundation/NSParagraphStyle.h
-index 7ce94129..f51117d5 100644
+index 306b02cd..2b3ad7ef 100644
 --- a/Sources/OpenSwiftUI_SPI/Shims/UIFoundation/NSParagraphStyle.h
 +++ b/Sources/OpenSwiftUI_SPI/Shims/UIFoundation/NSParagraphStyle.h
 @@ -8,16 +8,6 @@
@@ -17435,7 +16124,7 @@ index bdc882db..e80f30e7 100644
  #endif // !__NSTEXT_ALIGNMENT_SHARED_SECTION__
  
 diff --git a/Sources/OpenSwiftUI_SPI/Shims/UIFoundation/NSTextAttachment.h b/Sources/OpenSwiftUI_SPI/Shims/UIFoundation/NSTextAttachment.h
-index 8a2afa61..ac54de93 100644
+index de03dedb..39acb529 100644
 --- a/Sources/OpenSwiftUI_SPI/Shims/UIFoundation/NSTextAttachment.h
 +++ b/Sources/OpenSwiftUI_SPI/Shims/UIFoundation/NSTextAttachment.h
 @@ -8,9 +8,8 @@
@@ -17517,10 +16206,10 @@ index d1e67bb5..2099817e 100644
  
  #endif
 diff --git a/Sources/OpenSwiftUI_SPI/module.modulemap b/Sources/OpenSwiftUI_SPI/module.modulemap
-index d5c29ddf..579c904c 100644
+index 6da033d4..8f1d352a 100644
 --- a/Sources/OpenSwiftUI_SPI/module.modulemap
 +++ b/Sources/OpenSwiftUI_SPI/module.modulemap
-@@ -38,16 +38,6 @@ module OpenSwiftUICSymbols {
+@@ -43,16 +43,6 @@ module OpenSwiftUICSymbols {
      export *
  }
  
@@ -17537,7 +16226,7 @@ index d5c29ddf..579c904c 100644
  module GraphicsServices_Private {
      umbrella "Shims/GraphicsServices"
      export *
-@@ -63,6 +53,11 @@ module libAccessibilityPrivate {
+@@ -68,6 +58,11 @@ module libAccessibilityPrivate {
      export *
  }
  

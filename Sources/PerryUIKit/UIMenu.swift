@@ -10,6 +10,7 @@ final class MenuElementState: ObjectState {
     var title = ""
     var subtitle: String?
     var image: UIImage?
+    var selectedImage: UIImage?
     var identifier: String?
     var discoverabilityTitle: String?
     /// UIMenuElementAttributes: disabled 1, destructive 2, hidden 4.
@@ -75,6 +76,8 @@ open class UIAction: UIMenuElement {
     @ObjCMethod("identifier") func identifier() -> String { element.identifier ?? "" }
     @ObjCMethod("discoverabilityTitle") func discoverabilityTitle() -> String? { element.discoverabilityTitle }
     @ObjCMethod("setDiscoverabilityTitle:") func setDiscoverabilityTitle(_ title: String?) { element.discoverabilityTitle = title }
+    @ObjCMethod("selectedImage") func selectedImage() -> UIImage? { element.selectedImage }
+    @ObjCMethod("setSelectedImage:") func setSelectedImage(_ image: UIImage?) { element.selectedImage = image }
     @ObjCMethod("attributes") func attributes() -> UInt { element.attributes }
     @ObjCMethod("setAttributes:") func setAttributes(_ attributes: UInt) { element.attributes = attributes }
     @ObjCMethod("state") func state() -> Int { element.elementState }

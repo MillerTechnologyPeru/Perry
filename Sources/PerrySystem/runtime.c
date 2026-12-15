@@ -18,6 +18,7 @@
 static int program_argc;
 static char **program_argv;
 static const char *program_executable_path;
+static uint32_t program_platform;
 
 char **darwin_environ DARWIN_SYMBOL(environ);
 const char *darwin_progname DARWIN_SYMBOL(__progname);
@@ -35,6 +36,7 @@ void perry_provider_startup(const perry_startup_info *info) {
     program_argc = info->argc;
     program_argv = info->argv;
     program_executable_path = info->executable_path;
+    program_platform = info->main_platform;
     local_environ = info->envp;
     local_progname = info->progname;
     perry_system_lookup = info->lookup_symbol;
@@ -47,6 +49,9 @@ void *(*perry_system_lookup)(const char *install_name, const char *name);
 const void *perry_system_main_header;
 bool (*perry_system_load_library)(const char *path);
 void *(*perry_system_lookup_after)(const void *caller, const char *name);
+
+uint32_t darwin_dyld_get_active_platform(void) DARWIN_SYMBOL(dyld_get_active_platform);
+uint32_t darwin_dyld_get_active_platform(void) { return program_platform; }
 
 int *darwin_NSGetArgc(void) DARWIN_SYMBOL(_NSGetArgc);
 int *darwin_NSGetArgc(void) { return &program_argc; }

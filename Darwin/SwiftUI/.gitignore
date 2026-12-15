@@ -10,7 +10,6 @@
 /OpenAttributeGraph/Sources/SwiftBridging/SwiftBridging.h
 /OpenAttributeGraph/Sources/OpenAttributeGraphCxx/include/OpenAttributeGraph/OAGTargetConditionals.h
 /OpenAttributeGraph/Sources/OpenAttributeGraphCxx/include/OpenAttributeGraph/Private/CFRuntime.h
-/OpenRenderBox/Sources/OpenRenderBoxCxx/include/OpenRenderBox/ORBTargetConditionals.h
-/OpenRenderBox/Sources/OpenRenderBoxCxx/include/OpenRenderBox/CFCGTypes.h
+/OpenRenderBox/Sources/OpenRenderBoxCxx/Base/ORBTargetConditionals.h
 /OpenSwiftUI/
 /.OpenSwiftUI.*/

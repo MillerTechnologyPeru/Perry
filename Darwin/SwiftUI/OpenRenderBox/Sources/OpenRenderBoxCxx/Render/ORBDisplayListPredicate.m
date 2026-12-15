@@ -2,13 +2,19 @@
 //  ORBDisplayListPredicate.m
 //  OpenRenderBox
 
-#include <OpenRenderBoxObjC/Render/ORBDisplayListPredicate.h>
+#include <OpenRenderBox/ORBDisplayListPredicate.h>
 
 #if ORB_OBJC_FOUNDATION
 
 @implementation ORBDisplayListPredicate
 
-// TODO
+- (void)removeAll {}
+
+- (void)addConditionWithFillColor:(ORBColor)color colorSpace:(ORBColorSpace)colorSpace {}
+
+- (id<ORBDisplayListContents>)copyFilteredDisplayList:(id<ORBDisplayListContents>)list {
+    return list;
+}
 
 @end
 
