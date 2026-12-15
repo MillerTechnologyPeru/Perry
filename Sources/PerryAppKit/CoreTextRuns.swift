@@ -1,4 +1,5 @@
 import CPerryGeometry
+import PerryCoreTextShared
 import PerryObjCInterop
 
 // Core Text's glyph runs, typesetters, truncated lines, glyph infos and font
@@ -10,9 +11,12 @@ import PerryObjCInterop
 // a run is left to right, in string order, in its own font. A tab advances
 // to its paragraph style's next tab stop, or to the next of Core Text's
 // default stops every 28 points; line ends and other controls take no room.
+// With PERRY_CORETEXT_ENGINE=1 lines, runs and typesetters are the shared
+// engine's, which does all of those, and nothing here lays text out.
 
 /// The CFTypeIDs Perry gives Core Text's types, as UIKit's Core Text does.
 enum CoreTextTypeIDs {
+    static let line: UInt = 0x50_06
     static let fontDescriptor: UInt = 0x50_02
     static let glyphInfo: UInt = 0x50_03
     static let run: UInt = 0x50_07
@@ -247,6 +251,11 @@ enum GlyphLayout {
 public func CTLineGetGlyphRuns(_ line: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
     guard let line = CTLine.line(line) else { return nil }
     if let runs = line.glyphRuns { return runs.objcObject }
+    if let engine = line.engine {
+        let runs = NSMutableArray.of(engine.runs.map(CTRun.make))
+        line.glyphRuns = runs
+        return runs.objcObject
+    }
     let laid = GlyphLayout.lay(line.runs)
     let runs = NSMutableArray.of(zip(line.runs, laid).filter { !$0.1.glyphs.isEmpty }.map { CTRun.make($0.0, $0.1) })
     line.glyphRuns = runs
@@ -256,6 +265,7 @@ public func CTLineGetGlyphRuns(_ line: UnsafeMutableRawPointer?) -> UnsafeMutabl
 @c(_CTLineGetGlyphCount)
 public func CTLineGetGlyphCount(_ line: UnsafeMutableRawPointer?) -> Int {
     guard let line = CTLine.line(line) else { return 0 }
+    if let engine = line.engine { return engine.glyphCount }
     return GlyphLayout.lay(line.runs).reduce(0) { $0 + $1.glyphs.count }
 }
 
@@ -269,7 +279,7 @@ public func CTLineGetStringRange(_ line: UnsafeMutableRawPointer?) -> PerryCFRan
 
 @DarwinC("_CTLineGetTrailingWhitespaceWidth")
 public func CTLineGetTrailingWhitespaceWidth(_ line: UnsafeMutableRawPointer?) -> Double {
-    CTLine.line(line).map { Double(GlyphLayout.trailingWhitespace($0)) } ?? 0
+    CTLine.line(line).map { $0.engine?.trailingWhitespaceWidth ?? Double(GlyphLayout.trailingWhitespace($0)) } ?? 0
 }
 
 /// How far to move the pen for the line, without its trailing whitespace,
@@ -278,6 +288,7 @@ public func CTLineGetTrailingWhitespaceWidth(_ line: UnsafeMutableRawPointer?) -
 @DarwinC("_CTLineGetPenOffsetForFlush")
 public func CTLineGetPenOffsetForFlush(_ line: UnsafeMutableRawPointer?, _ flushFactor: CGFloat, _ flushWidth: Double) -> Double {
     guard let line = CTLine.line(line) else { return 0 }
+    if let engine = line.engine { return engine.penOffset(factor: Double(flushFactor), width: flushWidth) }
     let used = Double(line.bounds.width - GlyphLayout.trailingWhitespace(line))
     return (flushWidth - used) * Double(min(max(flushFactor, 0), 1))
 }
@@ -289,7 +300,98 @@ public func CTLineGetPenOffsetForFlush(_ line: UnsafeMutableRawPointer?, _ flush
 public func CTLineCreateTruncatedLine(_ line: UnsafeMutableRawPointer?, _ width: Double, _ truncationType: UInt32,
                                       _ truncationToken: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
     guard let line = CTLine.line(line) else { return nil }
+    if let engine = line.engine {
+        return engine.truncated(width: width, type: truncationType, token: CTLine.line(truncationToken)?.engine)
+            .map { CTLine.make($0) }?.objCOwnedReturnValue()
+    }
     return GlyphLayout.truncate(line, width: width, type: truncationType, token: CTLine.line(truncationToken))?.objCOwnedReturnValue()
+}
+
+/// A new line with the room left in `justificationWidth` shared out: all of
+/// it for a factor of 1, none for 0. Without the engine, the line as it is.
+@DarwinC("_CTLineCreateJustifiedLine")
+public func CTLineCreateJustifiedLine(_ line: UnsafeMutableRawPointer?, _ justificationFactor: CGFloat,
+                                      _ justificationWidth: Double) -> UnsafeMutableRawPointer? {
+    guard let line = CTLine.line(line) else { return nil }
+    if let engine = line.engine {
+        return CTLine.make(engine.justified(factor: Double(justificationFactor), width: justificationWidth)).objCOwnedReturnValue()
+    }
+    return CTLine.make(runs: line.runs, range: line.range).objCOwnedReturnValue()
+}
+
+@c(_CTLineGetTypeID) public func CTLineGetTypeID() -> UInt { CoreTextTypeIDs.line }
+
+/// The line's box: typographic, or with kCTLineBoundsUseGlyphPathBounds (8)
+/// what its glyphs cover.
+@DarwinC("_CTLineGetBoundsWithOptions")
+public func CTLineGetBoundsWithOptions(_ line: UnsafeMutableRawPointer?, _ options: UInt) -> CGRect {
+    if let engine = CTLine.line(line)?.engine { return engine.bounds(options: options) }
+    guard let bounds = CTLine.line(line)?.bounds else { return .zero }
+    return CGRect(x: 0, y: -bounds.descent, width: bounds.width, height: bounds.ascent + bounds.descent)
+}
+
+extension GlyphLayout {
+    /// The carets of a line laid out here: where each character starts, and
+    /// where the last ends.
+    static func carets(_ line: CTLine) -> [(x: CGFloat, index: Int)] {
+        var carets: [(x: CGFloat, index: Int)] = []
+        var end: (x: CGFloat, index: Int) = (0, line.range.lowerBound)
+        for laid in lay(line.runs) {
+            for n in laid.glyphs.indices {
+                let x = laid.positions[n].x
+                if carets.last?.index != laid.indices[n] { carets.append((x, laid.indices[n])) }
+                end = (x + laid.advances[n].width, laid.ends[n])
+            }
+        }
+        return carets + [end]
+    }
+}
+
+/// The x of the caret before the character at `charIndex`, and where text
+/// of the other direction would go there, the same but where two meet.
+@DarwinC("_CTLineGetOffsetForStringIndex")
+public func CTLineGetOffsetForStringIndex(_ line: UnsafeMutableRawPointer?, _ charIndex: Int,
+                                          _ secondaryOffset: UnsafeMutablePointer<CGFloat>?) -> CGFloat {
+    secondaryOffset?.pointee = 0
+    guard let line = CTLine.line(line) else { return 0 }
+    if let engine = line.engine {
+        let caret = engine.caret(at: charIndex)
+        secondaryOffset?.pointee = CGFloat(caret.secondary)
+        return CGFloat(caret.primary)
+    }
+    let carets = GlyphLayout.carets(line)
+    let x = carets.first { $0.index >= charIndex }?.x ?? carets.last?.x ?? 0
+    secondaryOffset?.pointee = x
+    return x
+}
+
+/// The index of the caret nearest to `position`'s x; kCFNotFound for an
+/// empty line.
+@DarwinC("_CTLineGetStringIndexForPosition")
+public func CTLineGetStringIndexForPosition(_ line: UnsafeMutableRawPointer?, _ position: CGPoint) -> Int {
+    guard let line = CTLine.line(line), !line.range.isEmpty else { return -1 }
+    if let engine = line.engine { return engine.index(at: Double(position.x)) }
+    return GlyphLayout.carets(line).min { abs($0.x - position.x) < abs($1.x - position.x) }?.index ?? -1
+}
+
+/// Calls the block with each character's leading and trailing edges, from
+/// the left, until it says to stop.
+@c(_CTLineEnumerateCaretOffsets)
+public func CTLineEnumerateCaretOffsets(_ line: UnsafeMutableRawPointer?, _ block: UnsafeMutableRawPointer?) {
+    guard let line = CTLine.line(line), let block else { return }
+    typealias Invoke = @convention(c) (UnsafeMutableRawPointer, Double, Int, Bool, UnsafeMutablePointer<Bool>) -> Void
+    let body = ObjCBlock(objCArgument: block)
+    let invoke = body.function(as: Invoke.self)
+    func edge(_ x: Double, _ index: Int, _ isLeading: Bool) -> Bool {
+        var stop = false
+        invoke(body.object, x, index, isLeading, &stop)
+        return stop
+    }
+    if let engine = line.engine { return engine.enumerateCarets(edge) }
+    let carets = GlyphLayout.carets(line)
+    for (caret, next) in zip(carets, carets.dropFirst()) {
+        if edge(Double(caret.x), caret.index, true) || edge(Double(next.x), caret.index, false) { return }
+    }
 }
 
 // MARK: - Runs
@@ -300,6 +402,8 @@ public func CTLineCreateTruncatedLine(_ line: UnsafeMutableRawPointer?, _ width:
 /// always include the font, as Darwin's do.
 @ObjCClass("PerryCTRun")
 final class CTRun: NSObject {
+    /// The run shaped, when the engine is on, whose buffers the ones here are.
+    var engine: EngineRun?
     var font: NSFont?
     var cgColor: NSObject?
     var color: NSColor?
@@ -314,6 +418,7 @@ final class CTRun: NSObject {
     public required override init() { super.init() }
 
     deinit {
+        guard engine == nil else { return }
         glyphs.deallocate()
         positions.deallocate()
         advances.deallocate()
@@ -326,6 +431,17 @@ final class CTRun: NSObject {
         let buffer = UnsafeMutableBufferPointer<Element>.allocate(capacity: values.count)
         _ = buffer.initialize(fromContentsOf: values)
         return buffer
+    }
+
+    static func make(_ engine: EngineRun) -> CTRun {
+        let made = CTRun()
+        made.engine = engine
+        made.font = engine.font?.as(NSFont.self)
+        made.attributes = engine.attributes?.as(NSDictionary.self)
+        made.range = engine.range
+        (made.glyphs, made.positions) = (engine.glyphs, engine.positions)
+        (made.advances, made.indices) = (engine.advances, engine.indices)
+        return made
     }
 
     static func make(_ run: CTLine.Run, _ laid: GlyphLayout.Glyphs) -> CTRun {
@@ -374,9 +490,9 @@ public func CTRunGetGlyphCount(_ run: UnsafeMutableRawPointer?) -> Int { CTRun.r
 @c(_CTRunGetAttributes)
 public func CTRunGetAttributes(_ run: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? { CTRun.run(run)?.attributes?.objcObject }
 
-/// kCTRunStatusNoStatus: left to right, in string order, through the
-/// context's own text matrix.
-@c(_CTRunGetStatus) public func CTRunGetStatus(_ run: UnsafeMutableRawPointer?) -> UInt32 { 0 }
+/// kCTRunStatusRightToLeft (1) and kCTRunStatusNonMonotonic (2) for an
+/// engine's run; else left to right, in string order.
+@c(_CTRunGetStatus) public func CTRunGetStatus(_ run: UnsafeMutableRawPointer?) -> UInt32 { CTRun.run(run)?.engine?.status ?? 0 }
 
 @c(_CTRunGetStringRange)
 public func CTRunGetStringRange(_ run: UnsafeMutableRawPointer?) -> PerryCFRange {
@@ -412,6 +528,20 @@ public func CTRunGetAdvances(_ run: UnsafeMutableRawPointer?, _ range: PerryCFRa
     run.copyValues(run.advances, range, to: buffer)
 }
 
+/// Each glyph's own advance, and how far from the pen it is drawn.
+@c(_CTRunGetBaseAdvancesAndOrigins)
+public func CTRunGetBaseAdvancesAndOrigins(_ run: UnsafeMutableRawPointer?, _ range: PerryCFRange, _ advances: UnsafeMutablePointer<CGSize>?,
+                                           _ origins: UnsafeMutablePointer<CGPoint>?) {
+    guard let run = CTRun.run(run) else { return }
+    if let engine = run.engine {
+        run.copyValues(engine.baseAdvances, range, to: advances)
+        run.copyValues(engine.origins, range, to: origins)
+        return
+    }
+    run.copyValues(run.advances, range, to: advances)
+    origins?.update(repeating: .zero, count: run.part(range).count)
+}
+
 @c(_CTRunGetStringIndicesPtr)
 public func CTRunGetStringIndicesPtr(_ run: UnsafeMutableRawPointer?) -> UnsafeRawPointer? {
     CTRun.run(run)?.indices.baseAddress.map { UnsafeRawPointer($0) }
@@ -431,6 +561,12 @@ public func CTRunGetTypographicBounds(_ run: UnsafeMutableRawPointer?, _ range: 
     guard let run = CTRun.run(run), let font = run.font else { return 0 }
     let wanted = run.part(range)
     guard !wanted.isEmpty else { return 0 }
+    if let engine = run.engine {
+        ascent?.pointee = CGFloat(engine.metrics.ascent)
+        descent?.pointee = CGFloat(engine.metrics.descent)
+        leading?.pointee = CGFloat(engine.metrics.leading)
+        return engine.width(wanted)
+    }
     ascent?.pointee = CTFontGetAscent(font.objcObject)
     descent?.pointee = CTFontGetDescent(font.objcObject)
     leading?.pointee = CTFontGetLeading(font.objcObject)
@@ -449,6 +585,7 @@ public func CTRunGetImageBounds(_ run: UnsafeMutableRawPointer?, _ context: Unsa
     guard let run = CTRun.run(run), let font = run.font else { return .zero }
     let wanted = run.part(range)
     guard !wanted.isEmpty else { return .zero }
+    if let engine = run.engine { return CoreText.image(engine.glyphBounds(wanted), in: context) }
     var origin = CGPoint(x: 0, y: 0)
     if let context, CG.ready { origin = CG.getTextPosition(context) }
     let ascent = CTFontGetAscent(font.objcObject), descent = CTFontGetDescent(font.objcObject)
@@ -461,18 +598,19 @@ public func CTRunGetImageBounds(_ run: UnsafeMutableRawPointer?, _ context: Unsa
 /// the context's text position, in the run's color as CTLineDraw does.
 @c(_CTRunDraw)
 public func CTRunDraw(_ run: UnsafeMutableRawPointer?, _ context: UnsafeMutableRawPointer?, _ range: PerryCFRange) {
-    guard let run = CTRun.run(run), let context, let font = run.font, let glyphs = run.glyphs.baseAddress, CG.ready else { return }
+    guard let run = CTRun.run(run), let context, let font = run.font, let glyphs = run.glyphs.baseAddress,
+          let positions = run.positions.baseAddress, CG.ready else { return }
     let wanted = run.part(range)
     guard !wanted.isEmpty else { return }
-    let origin = CG.getTextPosition(context)
-    let points = wanted.map { CGPoint(x: origin.x + run.positions[$0].x, y: origin.y + run.positions[$0].y) }
+    if let engine = run.engine { return CoreText.draw(engine, wanted, in: context) }
     CG.saveGState(context)
     if let cgColor = run.cgColor {
         CG.setFillColorWithColor(context, cgColor.objcObject)
     } else if let color = run.color {
         CG.setFill(context, color)
     }
-    points.withUnsafeBufferPointer { CoreText.draw(font, glyphs + wanted.lowerBound, $0.baseAddress!, wanted.count, in: context) }
+    // The text position is in the text matrix, which places the glyphs.
+    CoreText.draw(font, glyphs + wanted.lowerBound, positions + wanted.lowerBound, wanted.count, in: context)
     CG.restoreGState(context)
 }
 
@@ -494,6 +632,8 @@ public func CTFontDrawGlyphs(_ font: UnsafeMutableRawPointer?, _ glyphs: UnsafeP
 /// which its lines are cut from.
 @ObjCClass("PerryCTTypesetter")
 final class CTTypesetter: NSObject {
+    /// The string shaped, when the engine is on; the rest is then left empty.
+    var engine: EngineText?
     var units: [UInt16] = []
     var runs: [CTLine.Run] = []
 
@@ -517,27 +657,35 @@ final class CTTypesetter: NSObject {
 
 @c(_CTTypesetterCreateWithAttributedString)
 public func CTTypesetterCreateWithAttributedString(_ string: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    CTTypesetterCreateWithAttributedStringAndOptions(string, nil)
+}
+
+/// The engine's typesetters take a forced embedding level; unbounded layout
+/// changes nothing here.
+@c(_CTTypesetterCreateWithAttributedStringAndOptions)
+public func CTTypesetterCreateWithAttributedStringAndOptions(_ string: UnsafeMutableRawPointer?,
+                                                             _ options: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
     guard let string else { return nil }
     let typesetter = CTTypesetter()
+    if let engine = CoreText.engineText(string, options: options) {
+        typesetter.engine = engine
+        return typesetter.objCOwnedReturnValue()
+    }
     typesetter.units = CTLine.units(string)
     typesetter.runs = CTLine.attributeRuns(of: string, units: typesetter.units, in: 0..<typesetter.units.count)
     return typesetter.objCOwnedReturnValue()
 }
 
-/// The options (unbounded layout, a forced embedding level) change nothing
-/// here: layout is always bounded and left to right.
-@c(_CTTypesetterCreateWithAttributedStringAndOptions)
-public func CTTypesetterCreateWithAttributedStringAndOptions(_ string: UnsafeMutableRawPointer?,
-                                                             _ options: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
-    CTTypesetterCreateWithAttributedString(string)
-}
-
 /// A line of the characters in the range; a length of 0 is to the
-/// string's end. The offset, which moves tab stops on Darwin, isn't used.
+/// string's end. The offset is where the line starts, for its tab stops;
+/// only the engine uses it.
 @DarwinC("_CTTypesetterCreateLineWithOffset")
 public func CTTypesetterCreateLineWithOffset(_ typesetter: UnsafeMutableRawPointer?, _ stringRange: PerryCFRange,
                                              _ offset: Double) -> UnsafeMutableRawPointer? {
     guard let typesetter = CTTypesetter.typesetter(typesetter) else { return nil }
+    if let engine = typesetter.engine {
+        return CTLine.make(engine.line(engine.characters(stringRange.location, stringRange.length), offset: offset)).objCOwnedReturnValue()
+    }
     let characters = typesetter.characters(stringRange)
     return CTLine.make(runs: CTLine.slice(typesetter.runs, characters), range: characters).objCOwnedReturnValue()
 }
@@ -553,6 +701,7 @@ public func CTTypesetterCreateLine(_ typesetter: UnsafeMutableRawPointer?, _ str
 public func CTTypesetterSuggestLineBreakWithOffset(_ typesetter: UnsafeMutableRawPointer?, _ startIndex: Int, _ width: Double,
                                                    _ offset: Double) -> Int {
     guard let typesetter = CTTypesetter.typesetter(typesetter) else { return 0 }
+    if let engine = typesetter.engine { return engine.lineBreak(from: startIndex, width: width, offset: offset, clusters: false) }
     return GlyphLayout.lineBreak(typesetter.runs, units: typesetter.units, from: startIndex, width: width, clusters: false)
 }
 
@@ -566,6 +715,7 @@ public func CTTypesetterSuggestLineBreak(_ typesetter: UnsafeMutableRawPointer?,
 public func CTTypesetterSuggestClusterBreakWithOffset(_ typesetter: UnsafeMutableRawPointer?, _ startIndex: Int, _ width: Double,
                                                       _ offset: Double) -> Int {
     guard let typesetter = CTTypesetter.typesetter(typesetter) else { return 0 }
+    if let engine = typesetter.engine { return engine.lineBreak(from: startIndex, width: width, offset: offset, clusters: true) }
     return GlyphLayout.lineBreak(typesetter.runs, units: typesetter.units, from: startIndex, width: width, clusters: true)
 }
 
