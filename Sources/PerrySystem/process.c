@@ -623,6 +623,35 @@ int darwin_sysctlbyname(const char *name, void *old, size_t *old_length, const v
         int32_t count = (int32_t)sysconf(_SC_NPROCESSORS_ONLN);
         return sysctl_value(old, old_length, &count, sizeof(count));
     }
+    // Whether a hypervisor runs this: no, as on the Mac Perry stands in for.
+    // Chromium checks that the sysctl exists.
+    if (strcmp(name, "kern.hv_vmm_present") == 0) {
+        int32_t present = 0;
+        return sysctl_value(old, old_length, &present, sizeof(present));
+    }
+    // An Apple-silicon Mac's processor topology: one cluster of this
+    // machine's processors (so one performance level) and the caches of an
+    // M2's performance cores.
+    if (strcmp(name, "hw.nperflevels") == 0 || strcmp(name, "hw.packages") == 0) {
+        int32_t one = 1;
+        return sysctl_value(old, old_length, &one, sizeof(one));
+    }
+    if (strncmp(name, "hw.perflevel0.", 14) == 0 &&
+        (strcmp(name + 14, "physicalcpu") == 0 || strcmp(name + 14, "logicalcpu") == 0 ||
+         strcmp(name + 14, "physicalcpu_max") == 0 || strcmp(name + 14, "logicalcpu_max") == 0)) {
+        int32_t count = (int32_t)sysconf(_SC_NPROCESSORS_ONLN);
+        return sysctl_value(old, old_length, &count, sizeof(count));
+    }
+    if (strcmp(name, "hw.cachelinesize") == 0) {
+        int64_t size = 128;
+        return sysctl_value(old, old_length, &size, sizeof(size));
+    }
+    const char *cache = strncmp(name, "hw.perflevel0.", 14) == 0 ? name + 14 : strncmp(name, "hw.", 3) == 0 ? name + 3 : NULL;
+    if (cache && (strcmp(cache, "l1icachesize") == 0 || strcmp(cache, "l1dcachesize") == 0 ||
+                  strcmp(cache, "l2cachesize") == 0)) {
+        int64_t size = cache[1] == '2' ? 16 * 1024 * 1024 : cache[2] == 'i' ? 192 * 1024 : 128 * 1024;
+        return sysctl_value(old, old_length, &size, sizeof(size));
+    }
     if (strcmp(name, "hw.memsize") == 0 || strcmp(name, "hw.physmem") == 0) {
         uint64_t bytes = (uint64_t)sysconf(_SC_PHYS_PAGES) * (uint64_t)sysconf(_SC_PAGESIZE);
         // A 32-bit app keeps the size in 32 bits, often signed, and scales
