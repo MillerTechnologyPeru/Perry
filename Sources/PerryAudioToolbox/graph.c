@@ -30,6 +30,8 @@ OSStatus darwin_AudioComponentInstanceDispose(void *unit) DARWIN_SYMBOL(AudioCom
 OSStatus darwin_AudioUnitInitialize(void *unit) DARWIN_SYMBOL(AudioUnitInitialize);
 OSStatus darwin_AudioUnitUninitialize(void *unit) DARWIN_SYMBOL(AudioUnitUninitialize);
 OSStatus darwin_AudioUnitSetProperty(void *unit, uint32_t id, uint32_t scope, uint32_t element, const void *value, uint32_t size) DARWIN_SYMBOL(AudioUnitSetProperty);
+OSStatus darwin_AudioUnitGetProperty(void *unit, uint32_t id, uint32_t scope, uint32_t element, void *value, uint32_t *size) DARWIN_SYMBOL(AudioUnitGetProperty);
+OSStatus darwin_AudioComponentGetDescription(const void *component, AudioComponentDescription *description) DARWIN_SYMBOL(AudioComponentGetDescription);
 OSStatus darwin_AudioOutputUnitStart(void *unit) DARWIN_SYMBOL(AudioOutputUnitStart);
 OSStatus darwin_AudioOutputUnitStop(void *unit) DARWIN_SYMBOL(AudioOutputUnitStop);
 OSStatus darwin_AudioUnitAddRenderNotify(void *unit, void *proc, void *refcon) DARWIN_SYMBOL(AudioUnitAddRenderNotify);
@@ -42,6 +44,7 @@ OSStatus darwin_AudioUnitRemoveRenderNotify(void *unit, void *proc, void *refcon
 #define kAUGraphErr_InvalidAudioUnit (-10864)
 #define kAudioUnitProperty_MakeConnection 1
 #define kAudioUnitProperty_SetRenderCallback 23
+#define kAudioUnitProperty_ElementCount 11
 #define kAudioUnitScope_Input 1
 #define kAudioUnitType_Output FOURCC('a', 'u', 'o', 'u')
 
@@ -106,11 +109,36 @@ OSStatus darwin_AUGraphAddNode(void *handle, const AudioComponentDescription *de
         g->nodes = grown;
         g->capacity = capacity;
     }
+    AudioComponentDescription actual = *description;
+    darwin_AudioComponentGetDescription(component, &actual);
     node *n = &g->nodes[g->count++];
-    *n = (node){ g->next_id++, *description, unit };
+    *n = (node){ g->next_id++, actual, unit };
     *out = n->id;
     pthread_mutex_unlock(&g->lock);
     return 0;
+}
+
+// Disconnect references before disposing a node's unit. A unit can be
+// connected to several input elements of several other nodes.
+static uint32_t input_count(void *unit) {
+    uint32_t count = 0, size = sizeof count;
+    if (darwin_AudioUnitGetProperty(unit, kAudioUnitProperty_ElementCount, kAudioUnitScope_Input, 0, &count, &size)) return 0;
+    return count > 128 ? 128 : count;
+}
+
+static void disconnect_from(graph *g, void *source) {
+    for (uint32_t i = 0; i < g->count; i++) {
+        void *unit = g->nodes[i].unit;
+        if (unit == source) continue;
+        uint32_t count = input_count(unit);
+        for (uint32_t input = 0; input < count; input++) {
+            AudioUnitConnection connection = { 0 };
+            uint32_t size = sizeof connection;
+            if (!darwin_AudioUnitGetProperty(unit, kAudioUnitProperty_MakeConnection, kAudioUnitScope_Input,
+                                            input, &connection, &size) && connection.sourceAudioUnit == source)
+                darwin_AudioUnitSetProperty(unit, kAudioUnitProperty_MakeConnection, kAudioUnitScope_Input, input, NULL, 0);
+        }
+    }
 }
 
 OSStatus darwin_AUGraphRemoveNode(void *handle, int32_t id) DARWIN_SYMBOL(AUGraphRemoveNode);
@@ -121,6 +149,11 @@ OSStatus darwin_AUGraphRemoveNode(void *handle, int32_t id) {
     node *n = find(g, id);
     if (!n) { pthread_mutex_unlock(&g->lock); return kAUGraphErr_NodeNotFound; }
     void *unit = n->unit;
+    pthread_mutex_unlock(&g->lock);
+    disconnect_from(g, unit);
+    pthread_mutex_lock(&g->lock);
+    n = find(g, id);
+    if (!n) { pthread_mutex_unlock(&g->lock); return kAUGraphErr_NodeNotFound; }
     *n = g->nodes[--g->count];
     pthread_mutex_unlock(&g->lock);
     darwin_AudioOutputUnitStop(unit);
@@ -195,6 +228,7 @@ OSStatus darwin_AUGraphConnectNodeInput(void *handle, int32_t source, uint32_t o
     if (!g) return kAudio_ParamError;
     void *from = unit_of(g, source), *to = unit_of(g, destination);
     if (!from || !to) return kAUGraphErr_NodeNotFound;
+    if (from == to) return kAUGraphErr_InvalidConnection;
     AudioUnitConnection connection = { from, output, input };
     OSStatus status = darwin_AudioUnitSetProperty(to, kAudioUnitProperty_MakeConnection, kAudioUnitScope_Input, input,
                                                   &connection, sizeof connection);
@@ -223,7 +257,21 @@ OSStatus darwin_AUGraphSetNodeInputCallback(void *handle, int32_t id, uint32_t i
 
 OSStatus darwin_AUGraphClearConnections(void *handle) DARWIN_SYMBOL(AUGraphClearConnections);
 OSStatus darwin_AUGraphClearConnections(void *handle) {
-    return valid(handle) ? 0 : kAudio_ParamError;
+    graph *g = valid(handle);
+    if (!g) return kAudio_ParamError;
+    OSStatus first_error = 0;
+    for (uint32_t i = 0; i < g->count; i++) {
+        void *unit = g->nodes[i].unit;
+        uint32_t count = input_count(unit);
+        for (uint32_t input = 0; input < count; input++) {
+            OSStatus status = darwin_AudioUnitSetProperty(unit, kAudioUnitProperty_MakeConnection,
+                                                          kAudioUnitScope_Input, input, NULL, 0);
+            if (!status) status = darwin_AudioUnitSetProperty(unit, kAudioUnitProperty_SetRenderCallback,
+                                                               kAudioUnitScope_Input, input, NULL, 0);
+            if (status && !first_error) first_error = status;
+        }
+    }
+    return first_error;
 }
 
 OSStatus darwin_AUGraphOpen(void *handle) DARWIN_SYMBOL(AUGraphOpen);
@@ -246,7 +294,13 @@ OSStatus darwin_AUGraphInitialize(void *handle) DARWIN_SYMBOL(AUGraphInitialize)
 OSStatus darwin_AUGraphInitialize(void *handle) {
     graph *g = valid(handle);
     if (!g) return kAudio_ParamError;
-    for (uint32_t i = 0; i < g->count; i++) darwin_AudioUnitInitialize(g->nodes[i].unit);
+    for (uint32_t i = 0; i < g->count; i++) {
+        OSStatus status = darwin_AudioUnitInitialize(g->nodes[i].unit);
+        if (status) {
+            while (i) darwin_AudioUnitUninitialize(g->nodes[--i].unit);
+            return status;
+        }
+    }
     g->initialized = true;
     return 0;
 }
@@ -268,7 +322,15 @@ OSStatus darwin_AUGraphStart(void *handle) {
     bool output = false;
     for (uint32_t i = 0; i < g->count; i++) {
         if (g->nodes[i].description.componentType == kAudioUnitType_Output) {
-            darwin_AudioOutputUnitStart(g->nodes[i].unit);
+            OSStatus status = darwin_AudioOutputUnitStart(g->nodes[i].unit);
+            if (status) {
+                while (i) {
+                    --i;
+                    if (g->nodes[i].description.componentType == kAudioUnitType_Output)
+                        darwin_AudioOutputUnitStop(g->nodes[i].unit);
+                }
+                return status;
+            }
             output = true;
         }
     }
