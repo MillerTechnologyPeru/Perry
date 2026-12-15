@@ -263,6 +263,13 @@ open class NSControl: NSView {
     @ObjCMethod("intrinsicContentSize")
     override func intrinsicContentSize() -> CGSize {
         guard let cell = cellObject else { return CGSize(width: -1, height: -1) }
+        // A control that draws itself, with the plain cell NSControl makes
+        // holding nothing, has no size of its own: its constraints and its
+        // superview size it.
+        let cls = ObjCRuntime.objectClass(cell.objcObject)
+        if cls == NSActionCell.objCClass.pointer || cls == NSCell.objCClass.pointer, cell.objectValue == nil, cell.image == nil {
+            return CGSize(width: -1, height: -1)
+        }
         return Send.size(cell.objcObject, "cellSize")
     }
 
@@ -608,6 +615,25 @@ open class NSTextField: NSControl {
         if maximumNumberOfLines > 0 { style.maximumLines = maximumNumberOfLines }
         let size = Text.size(cell.textRuns(color: nil), width: cell.wraps ? width : .infinity, style: style)
         return CGSize(width: (size.width + 4).rounded(.up), height: max(size.height, lineHeight) + (cell.bezeled ? 6 : cell.bordered ? 2 : 0))
+    }
+
+    /// The first line's baseline: the text's inset from the top, as the
+    /// cell draws it, and the font's ascent.
+    @ObjCMethod("firstBaselineOffsetFromTop")
+    override func firstBaselineOffsetFromTop() -> CGFloat {
+        guard let cell = fieldCell else { return 0 }
+        let inset: CGFloat = cell.bezeled ? 3 : cell.bordered ? 1 : 0
+        return inset + Text.ascent(cell.effectiveFont)
+    }
+
+    /// The last line's baseline: one line's in a field that doesn't wrap,
+    /// else the font's descent and the text's inset above the bottom.
+    @ObjCMethod("baselineOffsetFromBottom")
+    override func baselineOffsetFromBottom() -> CGFloat {
+        guard let cell = fieldCell else { return 0 }
+        if !cell.wraps || cell.usesSingleLineMode { return max(0, frame.height - firstBaselineOffsetFromTop()) }
+        let inset: CGFloat = cell.bezeled ? 3 : cell.bordered ? 1 : 0
+        return inset + Text.lineHeight(cell.effectiveFont) - Text.ascent(cell.effectiveFont)
     }
 
     @ObjCMethod("acceptsFirstResponder") override func acceptsFirstResponder() -> Bool { (fieldCell?.isSelectable() ?? false) && enabled && !refusesFirstResponder }
