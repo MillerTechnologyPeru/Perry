@@ -260,6 +260,14 @@ open class NSSound: NSObject {
 @ObjCClass("NSRunningApplication")
 open class NSRunningApplication: NSObject {
     nonisolated(unsafe) static var current: NSRunningApplication?
+    nonisolated(unsafe) static var dockApplication: NSRunningApplication?
+
+    /// The Dock's bundle identifier: a Mac always runs it, and apps look it
+    /// up to activate it, handing the menu bar back and forth.
+    static let dockIdentifier = "com.apple.dock"
+
+    /// Whether this stands for the desktop's dock rather than this app.
+    var isDock = false
 
     @ObjCMethod("init")
     public required override init() { super.init() }
@@ -272,10 +280,20 @@ open class NSRunningApplication: NSObject {
         return app
     }
 
-    /// Only this one runs: none other matches a bundle identifier.
+    /// The desktop's dock, as the Mac's Dock.
+    static func dock() -> NSRunningApplication {
+        if let dockApplication { return dockApplication }
+        let app = NSRunningApplication()
+        app.isDock = true
+        dockApplication = app
+        return app
+    }
+
+    /// This app, and the Dock: none other matches a bundle identifier.
     @ObjCClassMethod("runningApplicationsWithBundleIdentifier:")
     static func runningApplications(withBundleIdentifier identifier: String?) -> NSObject {
-        identifier == NSBundle.main().bundleIdentifier() ? NSMutableArray.of([currentApplication()]) : NSMutableArray.empty()
+        if identifier == dockIdentifier { return NSMutableArray.of([dock()]) }
+        return identifier == NSBundle.main().bundleIdentifier() ? NSMutableArray.of([currentApplication()]) : NSMutableArray.empty()
     }
 
     @ObjCClassMethod("runningApplicationWithProcessIdentifier:")
@@ -283,35 +301,45 @@ open class NSRunningApplication: NSObject {
 
     @ObjCClassMethod("terminateAutomaticallyTerminableApplications") static func terminateAutomaticallyTerminableApplications() {}
 
-    @ObjCMethod("processIdentifier") func processIdentifier() -> Int32 { getpid() }
-    @ObjCMethod("bundleIdentifier") func bundleIdentifier() -> String? { NSBundle.main().bundleIdentifier() }
+    /// The Dock has no process of Perry's: -1, as for an application that
+    /// has none.
+    @ObjCMethod("processIdentifier") func processIdentifier() -> Int32 { isDock ? -1 : getpid() }
+    @ObjCMethod("bundleIdentifier") func bundleIdentifier() -> String? { isDock ? Self.dockIdentifier : NSBundle.main().bundleIdentifier() }
     @ObjCMethod("localizedName")
     func localizedName() -> String? {
+        if isDock { return "Dock" }
         let bundle = NSBundle.main()
         return (bundle.infoObject(forKey: "CFBundleDisplayName") ?? bundle.infoObject(forKey: "CFBundleName"))?.stringValue
     }
-    @ObjCMethod("bundleURL") func bundleURL() -> NSObject? { NSURL.make(fileURLWithPath: NSBundle.main().bundlePath()) }
+    @ObjCMethod("bundleURL") func bundleURL() -> NSObject? { isDock ? nil : NSURL.make(fileURLWithPath: NSBundle.main().bundlePath()) }
     @ObjCMethod("executableURL") func executableURL() -> NSObject? { nil }
     @ObjCMethod("launchDate") func launchDate() -> NSObject? { nil }
-    @ObjCMethod("icon") func icon() -> NSObject? { App.shared?.applicationIconImage }
-    @ObjCMethod("isActive") func isActive() -> Bool { App.shared?.active ?? false }
-    @ObjCMethod("isHidden") func isHidden() -> Bool { App.shared?.hidden ?? false }
-    @ObjCMethod("isFinishedLaunching") func isFinishedLaunching() -> Bool { App.shared?.launched ?? false }
+    @ObjCMethod("icon") func icon() -> NSObject? { isDock ? nil : App.shared?.applicationIconImage }
+    @ObjCMethod("isActive") func isActive() -> Bool { isDock ? false : App.shared?.active ?? false }
+    @ObjCMethod("isHidden") func isHidden() -> Bool { isDock ? false : App.shared?.hidden ?? false }
+    @ObjCMethod("isFinishedLaunching") func isFinishedLaunching() -> Bool { isDock ? true : App.shared?.launched ?? false }
     @ObjCMethod("isTerminated") func isTerminated() -> Bool { false }
-    @ObjCMethod("ownsMenuBar") func ownsMenuBar() -> Bool { true }
-    @ObjCMethod("activationPolicy") func activationPolicy() -> Int { App.shared?.activationPolicy ?? 0 }
+    @ObjCMethod("ownsMenuBar") func ownsMenuBar() -> Bool { !isDock }
+    /// The Dock is an agent: NSApplicationActivationPolicyAccessory.
+    @ObjCMethod("activationPolicy") func activationPolicy() -> Int { isDock ? 1 : App.shared?.activationPolicy ?? 0 }
     /// NSBundleExecutableArchitectureARM64.
     @ObjCMethod("executableArchitecture") func executableArchitecture() -> Int { 0x0100000c }
     @ObjCMethod("activateWithOptions:")
     func activate(options: UInt) -> Bool {
-        App.shared?.activate(true)
+        // The desktop's dock takes nothing from this app.
+        if !isDock { App.shared?.activate(true) }
         return true
     }
     @ObjCMethod("activateFromApplication:options:") func activate(from application: NSObject?, options: UInt) -> Bool { activate(options: options) }
-    @ObjCMethod("hide") func hide() -> Bool { App.shared?.hide(nil); return true }
-    @ObjCMethod("unhide") func unhide() -> Bool { App.shared?.unhide(nil); return true }
-    @ObjCMethod("terminate") func terminate() -> Bool { App.shared.map { Send.void($0.objcObject, "terminate:", nil) }; return true }
-    @ObjCMethod("forceTerminate") func forceTerminate() -> Bool { exit(0) }
+    @ObjCMethod("hide") func hide() -> Bool { if isDock { return false }; App.shared?.hide(nil); return true }
+    @ObjCMethod("unhide") func unhide() -> Bool { if isDock { return false }; App.shared?.unhide(nil); return true }
+    @ObjCMethod("terminate")
+    func terminate() -> Bool {
+        if isDock { return false }
+        App.shared.map { Send.void($0.objcObject, "terminate:", nil) }
+        return true
+    }
+    @ObjCMethod("forceTerminate") func forceTerminate() -> Bool { if isDock { return false }; exit(0) }
 }
 
 @ObjCClass("NSWorkspace")
