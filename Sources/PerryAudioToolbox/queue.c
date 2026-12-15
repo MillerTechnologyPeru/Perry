@@ -14,6 +14,7 @@
 #include <math.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -99,6 +100,10 @@ typedef struct listener {
     void *user;
 } listener;
 
+typedef struct delivery delivery;
+typedef void (*run_loop_function)(void *);
+typedef uint8_t (*perform_function)(void *, run_loop_function, void *);
+
 typedef struct queue {
     uint32_t magic;
     AudioStreamBasicDescription format;
@@ -113,6 +118,8 @@ typedef struct queue {
 
     pthread_t thread;
     void *run_loop;
+    perform_function perform;
+    delivery *delivery;
     pthread_mutex_t lock;
     pthread_cond_t changed;
     pending_buffer *pending;
@@ -126,6 +133,10 @@ typedef struct queue {
 
     void *pipeline, *src, *volume_element;
     bool silent;
+    bool dispose_on_thread, capture_reset;
+    // Unconsumed interleaved float frames from the capture sink.
+    float *capture;
+    size_t capture_count, capture_offset, capture_capacity;
 } queue;
 
 #define QUEUE_MAGIC FOURCC('p', 'a', 'q', 'u')
@@ -166,11 +177,29 @@ static const char *decoder(uint32_t format) {
     return "decodebin !";
 }
 
-/// Builds the pipeline for the queue's format; false (and silent) if it
-/// can't be. An input queue has none.
+/// Opens the system capture device in a format the PCM writer can convert.
+static bool capture_build(queue *q) {
+    const perry_gst *g = perry_gst_get();
+    if (!g || !perry_pcm_supported(&q->format)) return false;
+    char description[512];
+    snprintf(description, sizeof description,
+             "autoaudiosrc ! audioconvert ! audioresample ! "
+             "audio/x-raw,format=F32LE,layout=interleaved,rate=(int)%d,channels=(int)%u ! "
+             "appsink name=sink sync=false max-buffers=8 drop=true",
+             (int)q->format.mSampleRate, q->format.mChannelsPerFrame);
+    void *pipeline = g->parse_launch(description, NULL);
+    if (!pipeline) return false;
+    void *sink = g->bin_get_by_name(pipeline, "sink");
+    if (!sink) { g->object_unref(pipeline); return false; }
+    q->pipeline = pipeline;
+    q->src = sink;
+    return true;
+}
+
+/// Builds the pipeline for the queue's format; false if it can't be.
 static bool build(queue *q) {
     if (q->pipeline) return true;
-    if (q->input) return false;
+    if (q->input) return capture_build(q);
     const perry_gst *g = perry_gst_get();
     if (!g) { q->silent = true; return false; }
     const AudioStreamBasicDescription *f = &q->format;
@@ -294,29 +323,186 @@ static void play(queue *q, pending_buffer *p) {
     }
 }
 
-/// Fills an input queue's buffer with what there is to record, silence (the
-/// machine has no input device), taking as long as it would take to record
-/// it, and hands it to the app's callback.
+// A scheduled callback holds a reference until it runs, even if disposal
+// cancels it before the run loop wakes. The queue thread waits for delivery.
+struct delivery {
+    atomic_uint refs;
+    pthread_mutex_t lock;
+    pthread_cond_t changed;
+    bool started, canceled, finished;
+    pthread_t thread;
+    queue *q;
+    AudioQueueBuffer *buffer;
+    AudioTimeStamp time;
+    uint32_t packets;
+};
+
+static void release_delivery(delivery *d) {
+    if (atomic_fetch_sub(&d->refs, 1) != 1) return;
+    pthread_cond_destroy(&d->changed);
+    pthread_mutex_destroy(&d->lock);
+    free(d);
+}
+
+static void invoke_delivery(void *context) {
+    delivery *d = context;
+    pthread_mutex_lock(&d->lock);
+    if (d->canceled) {
+        pthread_mutex_unlock(&d->lock);
+        release_delivery(d);
+        return;
+    }
+    d->started = true;
+    d->thread = pthread_self();
+    queue *q = d->q;
+    pthread_mutex_unlock(&d->lock);
+    if (q->input) q->on_input(q->user, q, d->buffer, &d->time, d->packets, NULL);
+    else if (q->callback) q->callback(q->user, q, d->buffer);
+    pthread_mutex_lock(&d->lock);
+    d->finished = true;
+    pthread_cond_broadcast(&d->changed);
+    pthread_mutex_unlock(&d->lock);
+    release_delivery(d);
+}
+
+static void deliver_buffer(queue *q, AudioQueueBuffer *buffer, const AudioTimeStamp *time, uint32_t packets) {
+    if (!q->run_loop || !q->perform) {
+        if (q->input) q->on_input(q->user, q, buffer, time, packets, NULL);
+        else if (q->callback) q->callback(q->user, q, buffer);
+        return;
+    }
+    delivery *d = calloc(1, sizeof *d);
+    if (!d) return;
+    atomic_init(&d->refs, 2);
+    pthread_mutex_init(&d->lock, NULL);
+    pthread_cond_init(&d->changed, NULL);
+    d->q = q;
+    d->buffer = buffer;
+    if (time) d->time = *time;
+    d->packets = packets;
+    pthread_mutex_lock(&q->lock);
+    if (q->quit) {
+        pthread_mutex_unlock(&q->lock);
+        release_delivery(d);
+        release_delivery(d);
+        return;
+    }
+    q->delivery = d;
+    pthread_mutex_unlock(&q->lock);
+    if (!q->perform(q->run_loop, invoke_delivery, d)) invoke_delivery(d);
+    pthread_mutex_lock(&d->lock);
+    while (!d->finished && !d->canceled) pthread_cond_wait(&d->changed, &d->lock);
+    pthread_mutex_unlock(&d->lock);
+    pthread_mutex_lock(&q->lock);
+    q->delivery = NULL;
+    pthread_mutex_unlock(&q->lock);
+    release_delivery(d);
+}
+
+// Copies available capture samples, retaining the unused tail for the next
+// queue buffer. Pulls are bounded so stopping can interrupt a missing device.
+static size_t capture_frames(queue *q, float *out, size_t frames) {
+    const perry_gst *g = perry_gst_get();
+    if (!g || !q->src) return 0;
+    size_t channels = q->format.mChannelsPerFrame, done = 0;
+    while (done < frames) {
+        pthread_mutex_lock(&q->lock);
+        bool reset = q->capture_reset;
+        q->capture_reset = false;
+        bool running = q->running && !q->paused && !q->quit;
+        pthread_mutex_unlock(&q->lock);
+        if (reset) q->capture_count = q->capture_offset = 0;
+        if (!running) break;
+        if (q->capture_offset < q->capture_count) {
+            size_t available = (q->capture_count - q->capture_offset) / channels;
+            size_t take = available < frames - done ? available : frames - done;
+            memcpy(out + done * channels, q->capture + q->capture_offset, take * channels * sizeof(float));
+            q->capture_offset += take * channels;
+            done += take;
+            continue;
+        }
+        q->capture_count = q->capture_offset = 0;
+        void *sample = g->app_sink_try_pull_sample(q->src, PERRY_GST_SECOND / 10);
+        if (!sample) break;
+        void *buffer = g->sample_get_buffer(sample);
+        union { max_align_t alignment; uint8_t bytes[PERRY_GST_MAP_INFO_SIZE]; } map;
+        if (buffer && g->buffer_map(buffer, map.bytes, PERRY_GST_MAP_READ)) {
+            const void *bytes = *(void **)(map.bytes + PERRY_GST_MAP_INFO_DATA);
+            size_t length = *(size_t *)(map.bytes + PERRY_GST_MAP_INFO_LENGTH);
+            size_t values = length / (channels * sizeof(float)) * channels;
+            if (values > q->capture_capacity) {
+                float *grown = realloc(q->capture, values * sizeof(float));
+                if (grown) { q->capture = grown; q->capture_capacity = values; }
+            }
+            q->capture_count = values <= q->capture_capacity ? values : 0;
+            q->capture_offset = 0;
+            if (q->capture_count) memcpy(q->capture, bytes, q->capture_count * sizeof(float));
+            g->buffer_unmap(buffer, map.bytes);
+        }
+        g->mini_object_unref(sample);
+        if (!q->capture_count) break;
+    }
+    return done;
+}
+
+/// Records into the app's buffer. Without an available input device, silence
+/// is paced to the requested duration.
 static void record(queue *q, pending_buffer *p) {
     const AudioStreamBasicDescription *f = &q->format;
     AudioQueueBuffer *b = p->buffer;
     uint32_t unit = f->mBytesPerPacket ? f->mBytesPerPacket : (f->mBytesPerFrame ? f->mBytesPerFrame : 1);
-    uint32_t size = b->mAudioDataBytesCapacity / unit * unit;
+    size_t channels = f->mChannelsPerFrame;
+    bool split = (f->mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0;
+    size_t packet = (size_t)unit * (split ? channels : 1);
+    uint32_t size = packet ? (uint32_t)(b->mAudioDataBytesCapacity / packet * packet) : 0;
     memset(b->mAudioData, 0, size);
     b->mAudioDataByteSize = size;
     b->mPacketDescriptionCount = 0;
-    uint64_t frames = f->mFramesPerPacket && f->mBytesPerPacket ? (uint64_t)(size / f->mBytesPerPacket) * f->mFramesPerPacket
-                                                                 : (f->mBytesPerFrame ? size / f->mBytesPerFrame : 0);
-    struct timespec wait = { 0, (long)nanoseconds(frames, f->mSampleRate) };
-    while (wait.tv_nsec >= 1000000000) { wait.tv_sec++; wait.tv_nsec -= 1000000000; }
-    nanosleep(&wait, NULL);
+    size_t frames = f->mFramesPerPacket && f->mBytesPerPacket ? size / packet * f->mFramesPerPacket
+                         : (f->mBytesPerFrame && channels ? size / ((size_t)f->mBytesPerFrame * (split ? channels : 1)) : 0);
+    float *samples = frames && channels ? calloc(frames * channels, sizeof(float)) : NULL;
+    uint64_t began = darwin_AudioGetCurrentHostTime();
+    size_t captured = samples ? capture_frames(q, samples, frames) : 0;
+    if (samples && perry_pcm_supported(f)) {
+        size_t count = split ? channels : 1;
+        AudioBufferList *list = calloc(1, sizeof(AudioBufferList) + count * sizeof(AudioBuffer));
+        if (list) {
+            list->mNumberBuffers = (uint32_t)count;
+            for (size_t i = 0; i < count; i++) {
+                list->mBuffers[i].mNumberChannels = split ? 1 : (uint32_t)channels;
+                list->mBuffers[i].mDataByteSize = split ? size / channels : size;
+                list->mBuffers[i].mData = (uint8_t *)b->mAudioData + (split ? i * (size / channels) : 0);
+            }
+            perry_pcm_write(f, list, 0, frames, samples);
+            free(list);
+        }
+    }
+    free(samples);
+    // A missing device or a partial read must not spin the callback thread.
+    uint64_t duration = nanoseconds(frames, f->mSampleRate);
+    while (captured < frames) {
+        uint64_t elapsed = darwin_AudioGetCurrentHostTime() - began;
+        if (elapsed >= duration) break;
+        pthread_mutex_lock(&q->lock);
+        bool running = q->running && !q->paused && !q->quit;
+        pthread_mutex_unlock(&q->lock);
+        if (!running) return;
+        uint64_t delay = duration - elapsed;
+        if (delay > 10000000) delay = 10000000;
+        struct timespec wait = { 0, (long)delay };
+        nanosleep(&wait, NULL);
+    }
+    pthread_mutex_lock(&q->lock);
+    bool running = q->running && !q->paused && !q->quit;
+    pthread_mutex_unlock(&q->lock);
+    if (!running) return;
     AudioTimeStamp time = { 0 };
     time.mSampleTime = (double)q->frames;
-    time.mHostTime = darwin_AudioGetCurrentHostTime();
+    time.mHostTime = began;
     time.mRateScalar = 1;
     time.mFlags = kAudioTimeStampSampleTimeValid | kAudioTimeStampHostTimeValid;
     q->frames += frames;
-    if (q->on_input) q->on_input(q->user, q, b, &time, f->mBytesPerPacket ? size / f->mBytesPerPacket : 0, NULL);
+    deliver_buffer(q, b, &time, f->mBytesPerPacket ? size / f->mBytesPerPacket : 0);
 }
 
 /// After a stop that lets queued audio finish: the end of the stream, and
@@ -342,6 +528,28 @@ static void reset_pipeline(queue *q) {
     const perry_gst *g = perry_gst_get();
     if (g && q->pipeline) g->set_state(q->pipeline, PERRY_GST_STATE_NULL);
     q->frames = 0;
+    if (q->input) {
+        pthread_mutex_lock(&q->lock);
+        q->capture_reset = true;
+        pthread_mutex_unlock(&q->lock);
+    }
+}
+
+static void destroy_queue(queue *q) {
+    const perry_gst *g = perry_gst_get();
+    if (g && q->pipeline) {
+        if (q->src) g->object_unref(q->src);
+        if (q->volume_element) g->object_unref(q->volume_element);
+        g->object_unref(q->pipeline);
+    }
+    for (size_t i = 0; i < q->count; i++) free(q->pending[i].copy);
+    free(q->pending);
+    free(q->cookie);
+    free(q->capture);
+    q->magic = 0;
+    pthread_cond_destroy(&q->changed);
+    pthread_mutex_destroy(&q->lock);
+    free(q);
 }
 
 static void *run(void *argument) {
@@ -381,11 +589,13 @@ static void *run(void *argument) {
         } else {
             play(q, &next);
             free(next.copy);
-            if (q->callback) q->callback(q->user, q, next.buffer);
+            deliver_buffer(q, next.buffer, NULL, 0);
         }
         pthread_mutex_lock(&q->lock);
     }
+    bool dispose = q->dispose_on_thread;
     pthread_mutex_unlock(&q->lock);
+    if (dispose) destroy_queue(q);
     return NULL;
 }
 
@@ -425,6 +635,10 @@ static OSStatus create(const AudioStreamBasicDescription *format, output_callbac
         return kAudio_MemFullError;
     }
     q->run_loop = run_loop;
+    if (run_loop) {
+        const char *foundation = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
+        q->perform = (perform_function)perry_audio_lookup(foundation, "_perry_CFRunLoopPerformFunction");
+    }
     attach_run_loop(q, run_loop, true);
     perry_audio_trace("audio queue %p: '%c%c%c%c' %u Hz, %u channels", (void *)q, format->mFormatID >> 24,
                       format->mFormatID >> 16 & 0xff, format->mFormatID >> 8 & 0xff, format->mFormatID & 0xff,
@@ -453,8 +667,8 @@ OSStatus darwin_AudioQueueNewOutput(const AudioStreamBasicDescription *format, o
     return create(format, callback, NULL, user, run_loop, out);
 }
 
-/// There is no input device, so the queue records silence, at the pace it
-/// would record anything; its buffers come back full, with their times.
+/// An input queue records the system device when available. Without a
+/// capture device it returns paced silence.
 OSStatus darwin_AudioQueueNewInput(const AudioStreamBasicDescription *format, input_callback callback, void *user, void *run_loop,
                                    const void *mode, uint32_t flags, void **out) DARWIN_SYMBOL(AudioQueueNewInput);
 OSStatus darwin_AudioQueueNewInput(const AudioStreamBasicDescription *format, input_callback callback, void *user, void *run_loop,
@@ -471,30 +685,39 @@ OSStatus darwin_AudioQueueDispose(void *handle, uint8_t immediate) {
 
     queue *q = valid(handle);
     if (!q) return kAudio_ParamError;
+    bool on_thread = pthread_equal(pthread_self(), q->thread);
     pthread_mutex_lock(&q->lock);
     q->quit = true;
     q->stopping = false;
+    delivery *d = q->delivery;
+    if (d) atomic_fetch_add(&d->refs, 1);
     pthread_cond_broadcast(&q->changed);
+    pthread_mutex_unlock(&q->lock);
+    if (d) {
+        pthread_mutex_lock(&d->lock);
+        if (!d->started) {
+            d->canceled = true;
+            pthread_cond_broadcast(&d->changed);
+        } else if (pthread_equal(pthread_self(), d->thread)) {
+            on_thread = true;
+        }
+        pthread_mutex_unlock(&d->lock);
+        release_delivery(d);
+    }
+    pthread_mutex_lock(&q->lock);
+    q->dispose_on_thread = on_thread;
     pthread_mutex_unlock(&q->lock);
     attach_run_loop(q, q->run_loop, false);
     q->run_loop = NULL;
-    // A thread blocked pushing into a full pipeline is freed by stopping it.
+    // Stopping releases a thread blocked in a pipeline call.
     reset_pipeline(q);
-    if (!pthread_equal(pthread_self(), q->thread)) pthread_join(q->thread, NULL);
-    else pthread_detach(q->thread);
-    const perry_gst *g = perry_gst_get();
-    if (g && q->pipeline) {
-        if (q->src) g->object_unref(q->src);
-        if (q->volume_element) g->object_unref(q->volume_element);
-        g->object_unref(q->pipeline);
+    if (on_thread) {
+        pthread_detach(q->thread);
+        return 0;
     }
-    for (size_t i = 0; i < q->count; i++) free(q->pending[i].copy);
-    free(q->pending);
-    free(q->cookie);
-    q->magic = 0;
-    // Its buffers are the app's to free, with AudioQueueFreeBuffer, before
-    // this; any left are leaked rather than freed under it.
-    free(q);
+    pthread_join(q->thread, NULL);
+    // Buffers remain the app's to free.
+    destroy_queue(q);
     return 0;
 }
 
