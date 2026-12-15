@@ -21,8 +21,12 @@ _ATSFontFindFromContainer
 _ATSFontFindFromName
 _ATSFontFindFromPostScriptName
 _ATSFontGetHorizontalMetrics
+_ATSFontGetName
 _ATSFontGetPostScriptName
 _ATSFontGetTable
+_ATSFontIteratorCreate
+_ATSFontIteratorNext
+_ATSFontIteratorRelease
 _ATSFontNotificationSubscribe
 _ATSFontNotificationUnsubscribe
 _ATSUBreakLine
