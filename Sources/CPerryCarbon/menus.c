@@ -131,6 +131,19 @@ MenuRef carbon_GetMenuHandle(int16_t identifier) {
     return NULL;
 }
 
+// The system Help menu has no built-in items in this host. Applications
+// may insert their own beginning at the first menu item.
+OSStatus carbon_HMGetHelpMenu(MenuRef *out, uint16_t *first) CARBON_SYMBOL(HMGetHelpMenu);
+OSStatus carbon_HMGetHelpMenu(MenuRef *out, uint16_t *first) {
+    if (!out) return paramErr;
+    const int16_t helpID = -16490;
+    *out = carbon_GetMenuHandle(helpID);
+    if (!*out) *out = carbon_menu_new(helpID, carbon_string("Help"));
+    if (!*out) return memFullErr;
+    if (first) *first = 1;
+    return noErr;
+}
+
 MenuRef carbon_GetMenuRef(int16_t identifier) CARBON_SYMBOL(GetMenuRef);
 MenuRef carbon_GetMenuRef(int16_t identifier) { return carbon_GetMenuHandle(identifier); }
 
@@ -1911,13 +1924,13 @@ Handle carbon_GetNewMBar(int16_t identifier) {
     Handle resource = carbon_GetResource(FOUR('M', 'B', 'A', 'R'), identifier);
     long size = handle_size(resource);
     if (!resource || !*resource || size < 2) return NULL;
-    const uint8_t *data = (const uint8_t *)*resource;
-    uint16_t count = be16(data);
+    const int16_t *data = (const int16_t *)*resource;
+    uint16_t count = (uint16_t)data[0];
     if (size < 2 + 2 * (long)count) return NULL;
     Handle saved = carbon_GetMenuBar();
     carbon_ClearMenuBar();
     for (uint16_t index = 0; index < count; index++) {
-        int16_t each = (int16_t)be16(data + 2 + 2 * index);
+        int16_t each = data[index + 1];
         MenuRef menu = carbon_GetMenuHandle(each);
         if (!menu) menu = carbon_GetMenu(each);
         if (menu) carbon_InsertMenu(menu, 0);
