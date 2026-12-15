@@ -1,15 +1,6 @@
 {
-  "originHash" : "9afddaeb4bb6a845285b3a3364140fdf61ca69556266d2ea07447e0fe58d6316",
+  "originHash" : "8ef6f8656debf82f0e9685e276b923040ada6e0eaaa2e5ea3dce234216a3be80",
   "pins" : [
-    {
-      "identity" : "box2d",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/erincatto/box2d.git",
-      "state" : {
-        "revision" : "178495ba35695aefe9c321e569d2277f06db3b90",
-        "version" : "3.2.0"
-      }
-    },
     {
       "identity" : "cacao",
       "kind" : "remoteSourceControl",
@@ -191,6 +182,15 @@
       }
     },
     {
+      "identity" : "swift-harfbuzz",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/PureSwift/swift-harfbuzz.git",
+      "state" : {
+        "revision" : "1f3a49fb7294c99a0d01dabaed3203728d2df413",
+        "version" : "0.1.1"
+      }
+    },
+    {
       "identity" : "swift-http-types",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-http-types.git",
@@ -217,6 +217,15 @@
       }
     },
     {
+      "identity" : "swift-math",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/PureSwift/swift-math.git",
+      "state" : {
+        "branch" : "master",
+        "revision" : "b6c70e0d55852876fb12223d3a76773fd3f56576"
+      }
+    },
+    {
       "identity" : "swift-png",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/PureSwift/swift-png.git",
@@ -232,6 +241,15 @@
       "state" : {
         "branch" : "master",
         "revision" : "089cf1eeedfc9d3e492714f194309ce00348998d"
+      }
+    },
+    {
+      "identity" : "swift-sprite",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/PureSwift/swift-sprite.git",
+      "state" : {
+        "branch" : "master",
+        "revision" : "11a77e32a25f8f033f73a1986a1041a2dd63efc7"
       }
     },
     {
