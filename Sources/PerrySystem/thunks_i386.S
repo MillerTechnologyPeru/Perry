@@ -278,6 +278,11 @@ PASSTHROUGH __Unwind_GetDataRelBase, _Unwind_GetDataRelBase
 PASSTHROUGH __Unwind_GetTextRelBase, _Unwind_GetTextRelBase
 PASSTHROUGH __Unwind_FindEnclosingFunction, _Unwind_FindEnclosingFunction
 PASSTHROUGH _gmtime, gmtime
+PASSTHROUGH _mktime, mktime
+PASSTHROUGH _system, system
+PASSTHROUGH _getpriority, getpriority
+PASSTHROUGH _setpriority, setpriority
+PASSTHROUGH _gethostbyaddr, gethostbyaddr
 PASSTHROUGH _gmtime_r, gmtime_r
 PASSTHROUGH _mbstowcs, mbstowcs
 PASSTHROUGH _wcstombs, wcstombs

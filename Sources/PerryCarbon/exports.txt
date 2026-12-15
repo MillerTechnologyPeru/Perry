@@ -21,8 +21,12 @@ _ATSFontFindFromContainer
 _ATSFontFindFromName
 _ATSFontFindFromPostScriptName
 _ATSFontGetHorizontalMetrics
+_ATSFontGetName
 _ATSFontGetPostScriptName
 _ATSFontGetTable
+_ATSFontIteratorCreate
+_ATSFontIteratorNext
+_ATSFontIteratorRelease
 _ATSFontNotificationSubscribe
 _ATSFontNotificationUnsubscribe
 _ATSUBreakLine
@@ -1298,6 +1302,7 @@ _PenSize
 _PerryCarbonFullScreenPort
 _PerryCarbonPortView
 _PerryCarbonViewPort
+_PerryCarbonWindowForNSWindow
 _PerryQuickDrawViewPort
 _PinRect
 _PlotCIcon

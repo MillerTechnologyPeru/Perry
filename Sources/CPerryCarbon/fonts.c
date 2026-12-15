@@ -7,6 +7,8 @@
 // text drawn in its name elsewhere uses it too. A font asked for by name
 // (ATSFontFindFromName) is one activated so, by its family, full or
 // PostScript name, or else FontConfig's best match, read from its file.
+// A program that goes through the fonts (ATSFontIteratorCreate) gets
+// FontConfig's TrueType and OpenType ones, and those activated.
 //
 // Each font is numbered: its ATSFontRef and FMFont are FONT_REF_BASE plus
 // that number, its ATSFontFamilyRef FAMILY_REF_BASE plus it, and its
@@ -50,6 +52,7 @@ bool carbon_spec_path(const void *spec, char *path, size_t size);
 enum {
     kATSInvalidFontContainerRef = 0,
     fnfErr = -43,
+    kATSIterationCompleted = -980,
     kATSInvalidFontTableAccess = -985,
     kATSUInvalidStyleErr = -8791,
     kATSUNotSetErr = -8801,
@@ -495,6 +498,91 @@ OSStatus carbon_FMDeactivateFonts(const void *spec, const void *filter, void *re
 OSStatus carbon_FMDeactivateFonts(const void *spec, const void *filter, void *refCon, uint32_t options) {
     (void)spec; (void)filter; (void)refCon; (void)options;
     return noErr;
+}
+
+// MARK: - Going through the fonts
+
+/// Adds FontConfig's TrueType and OpenType files that aren't added yet.
+static void add_installed_fonts(void) {
+    typedef struct { int nfont, sfont; void **fonts; } font_set;
+    void *library = dlopen("libfontconfig.so.1", RTLD_NOW | RTLD_GLOBAL);
+    if (!library) return;
+    void *(*pattern_create)(void) = (void *(*)(void))dlsym(library, "FcPatternCreate");
+    void *(*set_build)(const char *, ...) = (void *(*)(const char *, ...))dlsym(library, "FcObjectSetBuild");
+    font_set *(*font_list)(void *, void *, void *) = (font_set *(*)(void *, void *, void *))dlsym(library, "FcFontList");
+    int (*get_string)(void *, const char *, int, unsigned char **) =
+        (int (*)(void *, const char *, int, unsigned char **))dlsym(library, "FcPatternGetString");
+    void (*pattern_destroy)(void *) = (void (*)(void *))dlsym(library, "FcPatternDestroy");
+    void (*objects_destroy)(void *) = (void (*)(void *))dlsym(library, "FcObjectSetDestroy");
+    void (*set_destroy)(font_set *) = (void (*)(font_set *))dlsym(library, "FcFontSetDestroy");
+    if (!pattern_create || !set_build || !font_list || !get_string || !pattern_destroy || !objects_destroy || !set_destroy)
+        return;
+    void *pattern = pattern_create(), *objects = set_build("file", (char *)NULL);
+    font_set *set = pattern && objects ? font_list(NULL, pattern, objects) : NULL;
+    for (int entry = 0; set && entry < set->nfont; entry++) {
+        unsigned char *file = NULL;
+        if (get_string(set->fonts[entry], "file", 0, &file) != 0 || !file) continue;
+        const char *path = (const char *)file, *dot = strrchr(path, '.');
+        if (!dot || (strcasecmp(dot, ".ttf") && strcasecmp(dot, ".otf") && strcasecmp(dot, ".ttc"))) continue;
+        bool added = false;
+        pthread_mutex_lock(&fonts_lock);
+        for (int index = 0; index < font_count && !added; index++)
+            added = !strcmp(fonts[index].path, path);
+        pthread_mutex_unlock(&fonts_lock);
+        if (!added) font_from_file(path);
+    }
+    if (set) set_destroy(set);
+    if (objects) objects_destroy(objects);
+    if (pattern) pattern_destroy(pattern);
+}
+
+/// An ATSFontIterator: the number of the next font.
+typedef struct {
+    int next;
+} font_iterator;
+
+OSStatus carbon_ATSFontIteratorCreate(uint32_t context, const void *filter, void *refcon, uint32_t options,
+                                      font_iterator **iterator) CARBON_SYMBOL(ATSFontIteratorCreate);
+OSStatus carbon_ATSFontIteratorCreate(uint32_t context, const void *filter, void *refcon, uint32_t options,
+                                      font_iterator **iterator) {
+    (void)context, (void)filter, (void)refcon, (void)options;
+    if (!iterator) return paramErr;
+    add_installed_fonts();
+    *iterator = calloc(1, sizeof **iterator);
+    return *iterator ? noErr : memFullErr;
+}
+
+OSStatus carbon_ATSFontIteratorNext(font_iterator *iterator, uint32_t *font) CARBON_SYMBOL(ATSFontIteratorNext);
+OSStatus carbon_ATSFontIteratorNext(font_iterator *iterator, uint32_t *font) {
+    if (!iterator || !font) return paramErr;
+    if (iterator->next >= font_count) {
+        *font = 0;
+        return kATSIterationCompleted;
+    }
+    *font = FONT_REF_BASE + (uint32_t)iterator->next++;
+    return noErr;
+}
+
+OSStatus carbon_ATSFontIteratorRelease(font_iterator **iterator) CARBON_SYMBOL(ATSFontIteratorRelease);
+OSStatus carbon_ATSFontIteratorRelease(font_iterator **iterator) {
+    if (!iterator) return paramErr;
+    free(*iterator);
+    *iterator = NULL;
+    return noErr;
+}
+
+/// A font's full name, as a new CFString.
+OSStatus carbon_ATSFontGetName(uint32_t reference, uint32_t options, void **name) CARBON_SYMBOL(ATSFontGetName);
+OSStatus carbon_ATSFontGetName(uint32_t reference, uint32_t options, void **name) {
+    (void)options;
+    if (!name) return paramErr;
+    *name = NULL;
+    font_entry *font = font_for(reference);
+    if (!font) return paramErr;
+    void *(*create)(void *, const char *, uint32_t) = carbon_function(COREFOUNDATION, "_CFStringCreateWithCString");
+    const char *text = font->full[0] ? font->full : font->family;
+    if (create) *name = create(NULL, text, 0x08000100 /* kCFStringEncodingUTF8 */);
+    return *name ? noErr : memFullErr;
 }
 
 // MARK: - Finding fonts
