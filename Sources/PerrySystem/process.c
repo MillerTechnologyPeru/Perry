@@ -111,6 +111,11 @@ int darwin_fpclassifyd(double x) { return darwin_fp_class(fpclassify(x)); }
 DARWIN_FLOAT_ABI int darwin_fpclassifyf(float x) DARWIN_SYMBOL(__fpclassifyf);
 int darwin_fpclassifyf(float x) { return darwin_fp_class(fpclassify(x)); }
 
+// math_errhandling in Apple's math.h: MATH_ERREXCEPT, as libm reports
+// errors by raising floating-point exceptions and not by setting errno.
+int darwin_math_errhandling(void) DARWIN_SYMBOL(__math_errhandling);
+int darwin_math_errhandling(void) { return 2; }
+
 // MARK: - Credentials
 
 // Whether the process runs with privileges it was not started with.
