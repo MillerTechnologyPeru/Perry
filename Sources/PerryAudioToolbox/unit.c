@@ -797,6 +797,14 @@ static bool property(unit *u, uint32_t id, uint32_t scope, uint32_t element, voi
     const void *source = &v;
     *error = 0;
     switch (id) {
+    case FOURCC('s', 'f', 'm', 't'):
+    case FOURCC('f', 's', 'i', 'z'):
+    case FOURCC('l', 't', 'n', 'c'):
+    case FOURCC('s', 'a', 'f', 't'):
+        if (u->component->kind != OUTPUT) { *error = kAudioUnitErr_InvalidProperty; return false; }
+        if (element != 0) { *error = kAudioUnitErr_InvalidElement; return false; }
+        *error = perry_output_device_property(id, value, size);
+        return *error == 0;
     case kAudioUnitProperty_StreamFormat:
     case kAudioUnitProperty_SampleRate:
         if (scope == kAudioUnitScope_Input) {
