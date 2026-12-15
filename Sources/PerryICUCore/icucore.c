@@ -143,6 +143,13 @@ int32_t darwin_uregex_end(URegularExpression *regex, int32_t group, UErrorCode *
     return -1;
 }
 
+// Unicode bidirectional class, with left-to-right as the default.
+int darwin_u_charDirection(int32_t c) DARWIN_SYMBOL(u_charDirection);
+int darwin_u_charDirection(int32_t c) {
+    RESOLVE(int (*)(int32_t), u_charDirection);
+    return real ? real(c) : 0;
+}
+
 // A code point's canonical combining class (0 for none), which text editors
 // read to keep accents with their base characters.
 uint8_t darwin_u_getCombiningClass(int32_t c) DARWIN_SYMBOL(u_getCombiningClass);
@@ -165,4 +172,75 @@ UBool darwin_u_iscntrl(int32_t c) DARWIN_SYMBOL(u_iscntrl);
 UBool darwin_u_iscntrl(int32_t c) {
     RESOLVE(UBool (*)(int32_t), u_iscntrl);
     return real ? real(c) : (c < 0x20 || (c >= 0x7F && c < 0xA0));
+}
+
+UBool darwin_u_isprint(int32_t c) DARWIN_SYMBOL(u_isprint);
+UBool darwin_u_isprint(int32_t c) {
+    RESOLVE(UBool (*)(int32_t), u_isprint);
+    return real ? real(c) : (c >= 0x20 && c < 0x7f);
+}
+
+int32_t darwin_uidna_IDNToUnicode(const UChar *src, int32_t length, UChar *dest, int32_t capacity,
+                                  int32_t options, UParseError *error, UErrorCode *status) DARWIN_SYMBOL(uidna_IDNToUnicode);
+int32_t darwin_uidna_IDNToUnicode(const UChar *src, int32_t length, UChar *dest, int32_t capacity,
+                                  int32_t options, UParseError *error, UErrorCode *status) {
+    RESOLVE(int32_t (*)(const UChar *, int32_t, UChar *, int32_t, int32_t, UParseError *, UErrorCode *), uidna_IDNToUnicode);
+    if (real) return real(src, length, dest, capacity, options, error, status);
+    if (status) *status = unsupported;
+    return 0;
+}
+
+typedef struct UBreakIterator UBreakIterator;
+
+UBreakIterator *darwin_ubrk_open(int type, const char *locale, const UChar *text, int32_t length,
+                                 UErrorCode *status) DARWIN_SYMBOL(ubrk_open);
+UBreakIterator *darwin_ubrk_open(int type, const char *locale, const UChar *text, int32_t length,
+                                 UErrorCode *status) {
+    RESOLVE(UBreakIterator *(*)(int, const char *, const UChar *, int32_t, UErrorCode *), ubrk_open);
+    if (real) return real(type, locale, text, length, status);
+    if (status) *status = unsupported;
+    return NULL;
+}
+
+void darwin_ubrk_close(UBreakIterator *iterator) DARWIN_SYMBOL(ubrk_close);
+void darwin_ubrk_close(UBreakIterator *iterator) {
+    RESOLVE(void (*)(UBreakIterator *), ubrk_close);
+    if (real) real(iterator);
+}
+
+void darwin_ubrk_setText(UBreakIterator *iterator, const UChar *text, int32_t length, UErrorCode *status) DARWIN_SYMBOL(ubrk_setText);
+void darwin_ubrk_setText(UBreakIterator *iterator, const UChar *text, int32_t length, UErrorCode *status) {
+    RESOLVE(void (*)(UBreakIterator *, const UChar *, int32_t, UErrorCode *), ubrk_setText);
+    if (real) real(iterator, text, length, status);
+    else if (status) *status = unsupported;
+}
+
+int32_t darwin_ubrk_following(UBreakIterator *iterator, int32_t offset) DARWIN_SYMBOL(ubrk_following);
+int32_t darwin_ubrk_following(UBreakIterator *iterator, int32_t offset) {
+    RESOLVE(int32_t (*)(UBreakIterator *, int32_t), ubrk_following);
+    return real ? real(iterator, offset) : -1;
+}
+
+int32_t darwin_ubrk_preceding(UBreakIterator *iterator, int32_t offset) DARWIN_SYMBOL(ubrk_preceding);
+int32_t darwin_ubrk_preceding(UBreakIterator *iterator, int32_t offset) {
+    RESOLVE(int32_t (*)(UBreakIterator *, int32_t), ubrk_preceding);
+    return real ? real(iterator, offset) : -1;
+}
+
+UBool darwin_ubrk_isBoundary(UBreakIterator *iterator, int32_t offset) DARWIN_SYMBOL(ubrk_isBoundary);
+UBool darwin_ubrk_isBoundary(UBreakIterator *iterator, int32_t offset) {
+    RESOLVE(UBool (*)(UBreakIterator *, int32_t), ubrk_isBoundary);
+    return real ? real(iterator, offset) : 0;
+}
+
+UBool darwin_u_isUWhiteSpace(int32_t c) DARWIN_SYMBOL(u_isUWhiteSpace);
+UBool darwin_u_isUWhiteSpace(int32_t c) {
+    RESOLVE(UBool (*)(int32_t), u_isUWhiteSpace);
+    return real ? real(c) : (c == 0x20 || (c >= 9 && c <= 13));
+}
+
+UBool darwin_u_hasBinaryProperty(int32_t c, int property) DARWIN_SYMBOL(u_hasBinaryProperty);
+UBool darwin_u_hasBinaryProperty(int32_t c, int property) {
+    RESOLVE(UBool (*)(int32_t, int), u_hasBinaryProperty);
+    return real ? real(c, property) : 0;
 }
