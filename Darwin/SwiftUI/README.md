@@ -10,18 +10,18 @@ and loads it as a Mach-O image.
 ## Sources
 
 The build script fetches OpenSwiftUI from the Perry fork at the commit pinned
-in the script (currently `537003386f7388a3a56b8e573d3563ec9aa619cd`). It
+in the script (currently `6c0ba6bd6e2f613fccb56807a5df07b46b182413`). It
 stages the package next to its local dependencies and applies
 `OpenSwiftUI-Perry.patch`, which carries Perry's edits from the former source
 copy. The Git objects are cached under `.build/perry-swiftui/upstream`.
 
 The other packages keep their MIT-licensed sources here:
 
-- `OpenAttributeGraph`: https://github.com/OpenSwiftUIProject/OpenAttributeGraph at 46f2e1b.
+- `OpenAttributeGraph`: https://github.com/OpenSwiftUIProject/OpenAttributeGraph at d4d2376.
 - `Compute`: https://github.com/OpenSwiftUIProject/Compute at 41ecaef. This is the
   attribute graph the build uses.
-- `OpenRenderBox`: https://github.com/OpenSwiftUIProject/OpenRenderBox at 0bb9980.
-- `OpenCoreGraphics`: https://github.com/OpenSwiftUIProject/OpenCoreGraphics at 3440823.
+- `OpenRenderBox`: https://github.com/OpenSwiftUIProject/OpenRenderBox at 905042e.
+- `OpenCoreGraphics`: https://github.com/OpenSwiftUIProject/OpenCoreGraphics at 74786b9.
 
 The build script fetches what these packages use under other licenses from
 the same commits, into paths `.gitignore` lists:
@@ -48,6 +48,10 @@ The `perry` branch adds `OPENSWIFTUI_AS_SWIFTUI`, which the build script sets:
 - `SceneBuilder` is a struct, as SwiftUI declares it.
 - `WindowGroup` has `init(id:title:lazyContent:)`, which SwiftUI's inlinable
   initializers call.
+
+Perry uses the upstream toolbar content types with its navigation bar
+renderer. The patch keeps Perry's UIKit implementations of Canvas and
+ImageRenderer, which draw without Apple's RenderBox.
 
 The build also compiles against a copy of the SDK's UIKit interface without
 `import SwiftUICore`, which would otherwise bring in Apple's SwiftUI types

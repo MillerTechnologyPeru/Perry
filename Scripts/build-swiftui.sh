@@ -95,7 +95,7 @@ source_repository() ( # package url commit
 
 stage_openswiftui() (
     set -o pipefail
-    local commit=537003386f7388a3a56b8e573d3563ec9aa619cd
+    local commit=6c0ba6bd6e2f613fccb56807a5df07b46b182413
     local repository staging
     repository=$(source_repository OpenSwiftUI https://github.com/MillerTechnologyPeru/OpenSwiftUI.git "$commit")
     staging=$(mktemp -d "$packages/.OpenSwiftUI.XXXXXX")
@@ -130,13 +130,12 @@ fetch "$packages/Compute/Submodules/swift-runtime-headers" \
     https://github.com/jcmosc/swift-runtime-headers.git 626688ce65f43a83d5822532e1c9e85f92e21106
 fetch "$packages/OpenAttributeGraph/Checkouts/swift" \
     https://github.com/OpenSwiftUIProject/swift-runtime-headers.git 42c0a0f7b02cc040c5a537fc5c577ca9b884dff8
-restore OpenAttributeGraph https://github.com/OpenSwiftUIProject/OpenAttributeGraph.git 46f2e1b832fa9626bd88f62ba34ba0b799b5206c \
+restore OpenAttributeGraph https://github.com/OpenSwiftUIProject/OpenAttributeGraph.git d4d237676e48356b292eb5b15936d4d7de4198c2 \
     Sources/SwiftCorelibs Sources/SwiftBridging/SwiftBridging.h \
     Sources/OpenAttributeGraphCxx/include/OpenAttributeGraph/OAGTargetConditionals.h \
     Sources/OpenAttributeGraphCxx/include/OpenAttributeGraph/Private/CFRuntime.h
-restore OpenRenderBox https://github.com/OpenSwiftUIProject/OpenRenderBox.git 0bb9980ad7aab62231913c659d1909a95e50c5b4 \
-    Sources/OpenRenderBoxCxx/include/OpenRenderBox/ORBTargetConditionals.h \
-    Sources/OpenRenderBoxCxx/include/OpenRenderBox/CFCGTypes.h
+restore OpenRenderBox https://github.com/OpenSwiftUIProject/OpenRenderBox.git 905042eddc7c86d8f0a4c7a1a14c53e8e9e495f2 \
+    Sources/OpenRenderBoxCxx/Base/ORBTargetConditionals.h
 restore Compute https://github.com/OpenSwiftUIProject/Compute.git 41ecaef85f8bd3f73c3ee42a253cc603fd8df0fe \
     Sources/SwiftCorelibsCoreFoundation Sources/Utilities/include/Utilities/SwiftBridging.h \
     Sources/ComputeCxx/internalInclude/CoreFoundationPrivate/CFRuntime.h \
@@ -207,14 +206,16 @@ open(sys.argv[2], "w").write(s)
 PY
 
 # OpenSwiftUI's package settings: local packages, Compute for the attribute
-# graph, no private frameworks, and SwiftUI's ABI.
+# graph, no private frameworks, and SwiftUI's ABI. Preserve the private
+# imports setting so the compiler still emits the corresponding ABI symbols.
 export OPENSWIFTUI_USE_LOCAL_DEPS=1 OPENRENDERBOX_USE_LOCAL_DEPS=1 \
     OPENATTRIBUTEGRAPH_USE_LOCAL_DEPS=1 OPENCOREGRAPHICS_USE_LOCAL_DEPS=1 \
     OPENSWIFTUI_RENDERBOX=0 OPENRENDERBOX_RENDERBOX=0 \
-    OPENSWIFTUI_LINK_COREUI=0 OPENSWIFTUI_LINK_CORESVG=0 OPENSWIFTUI_LINK_SFSYMBOLS=0 \
+    OPENSWIFTUI_LINK_COREUI=0 OPENSWIFTUI_LINK_COREMATERIAL=0 OPENSWIFTUI_LINK_CORESVG=0 OPENSWIFTUI_LINK_SFSYMBOLS=0 \
     OPENSWIFTUI_LINK_SYMBOLS=0 OPENSWIFTUI_LINK_FEATUREFLAGS=0 \
     OPENSWIFTUI_LINK_BACKLIGHTSERVICES=0 OPENSWIFTUI_LINK_GESTURES=0 \
     OPENSWIFTUI_OPENATTRIBUTESHIMS_COMPUTE=1 OPENATTRIBUTEGRAPH_COMPUTE=1 \
+    OPENSWIFTUI_ENABLE_PRIVATE_IMPORTS=1 \
     OPENSWIFTUI_LIBRARY_EVOLUTION=1 OPENSWIFTUI_AS_SWIFTUI=1
 
 # Each target's object file, linked below, is written anew by the build;
