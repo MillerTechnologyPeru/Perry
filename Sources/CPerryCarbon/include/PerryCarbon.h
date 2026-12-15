@@ -658,6 +658,129 @@ typedef struct { CGFloat x, y; } NSPoint;
 typedef struct { CGFloat width, height; } NSSize;
 typedef struct { NSPoint origin; NSSize size; } NSRect;
 
+// MARK: - The Appearance Manager and HITheme
+
+// Their structures, for Appearance.swift and HITheme.swift. The headers pack
+// them to 2 bytes, on 64-bit Darwin too.
+// carbon_hi_rect is an HIRect, a CGRect, whose CGFloat goes by another name
+// here: Swift keeps that one for Foundation's.
+#if defined(__LP64__)
+typedef double carbon_float;
+#else
+typedef float carbon_float;
+#endif
+typedef struct { carbon_float x, y; } carbon_hi_point;
+typedef struct { carbon_float width, height; } carbon_hi_size;
+typedef struct { carbon_hi_point origin; carbon_hi_size size; } carbon_hi_rect;
+
+#pragma pack(push, 2)
+
+typedef union {
+    struct { int32_t viewsize; uint8_t pressState; } scrollbar;
+    struct { uint8_t thumbDir, pressState; } slider;
+    struct { uint8_t phase; } progress;
+} ThemeTrackInfo;
+
+typedef struct {
+    uint16_t kind;
+    Rect bounds;
+    int32_t min, max, value;
+    uint32_t reserved;
+    uint16_t attributes;
+    uint8_t enableState, filler1;
+    ThemeTrackInfo trackInfo;
+} ThemeTrackDrawInfo;
+
+typedef struct {
+    uint32_t state;
+    uint16_t value, adornment;
+} ThemeButtonDrawInfo;
+
+typedef struct {
+    uint16_t metricSize;
+    int16_t titleHeight, titleWidth, popupTabOffset, popupTabWidth;
+    uint16_t popupTabPosition;
+} ThemeWindowMetrics;
+
+typedef struct {
+    uint32_t version;
+    uint8_t enableState, pressState;
+    carbon_float viewsize;
+} HIScrollBarTrackInfo;
+
+typedef struct {
+    uint32_t version;
+    uint16_t kind;
+    carbon_hi_rect bounds;
+    int32_t min, max, value;
+    uint32_t reserved;
+    uint16_t attributes;
+    uint8_t enableState, filler1;
+    ThemeTrackInfo trackInfo;
+} HIThemeTrackDrawInfo;
+
+typedef struct {
+    uint32_t version, state;
+    uint16_t kind, value, adornment;
+    union { struct { double start, current; } time; uint32_t frame; } animation;
+} HIThemeButtonDrawInfo;
+
+typedef struct { uint32_t version, state; } HIThemeStateDrawInfo;   // a grabber's, placard's, separator's, tick mark's
+typedef struct { uint32_t version, state, kind; } HIThemeKindDrawInfo;   // a group box's, header's, background's; a splitter's adornment, chasing arrows' index
+
+typedef struct {
+    uint32_t version;
+    uint16_t style, direction;
+    uint32_t size, adornment, kind, position;   // the last two from version 1
+} HIThemeTabDrawInfo;
+
+typedef struct {
+    uint32_t version, state;
+    uint16_t direction;
+    uint32_t size, kind, adornment;             // the last two from version 1
+} HIThemeTabPaneDrawInfo;
+
+typedef struct { uint32_t version; uint16_t menuType; } HIThemeMenuDrawInfo;
+typedef struct { uint32_t version; uint16_t itemType, state; } HIThemeMenuItemDrawInfo;
+typedef struct { uint32_t version, kind, state; uint8_t isFocused; } HIThemeFrameDrawInfo;
+typedef struct { uint32_t version; uint16_t state; uint32_t attributes; } HIThemeMenuBarDrawInfo;
+typedef struct { uint32_t version; uint16_t state; uint32_t attributes; carbon_float condensedTitleExtra; } HIThemeMenuTitleDrawInfo;
+
+typedef struct {
+    uint32_t version, state;
+    uint16_t windowType;
+    uint32_t attributes;
+    carbon_float titleHeight, titleWidth;
+} HIThemeWindowDrawInfo;
+
+typedef struct {
+    uint32_t version, widgetState;
+    uint16_t widgetType;
+    uint32_t windowState;
+    uint16_t windowType;
+    uint32_t attributes;
+    carbon_float titleHeight, titleWidth;
+} HIThemeWindowWidgetDrawInfo;
+
+typedef struct { uint32_t version, state; uint16_t orientation, size; } HIThemePopupArrowDrawInfo;
+typedef struct { uint32_t version, state, kind; uint16_t direction; uint32_t size; } HIThemeGrowBoxDrawInfo;
+typedef struct { uint32_t version, state; uint16_t value; uint32_t size, kind, position, adornment; } HIThemeSegmentDrawInfo;
+
+typedef struct {
+    uint32_t version, state;
+    uint16_t fontID;
+    uint32_t horizontalFlushness, verticalFlushness, options, truncationPosition, truncationMaxLines;
+    uint8_t truncationHappened, filler1;
+    const void *font;                           // from version 1
+} HIThemeTextInfo;
+
+#pragma pack(pop)
+
+/// Sets the cursor NSCursor has by a name ("IBeamCursor").
+void carbon_cursor_named(const char *name);
+/// Adds an item to a collection: AddCollectionItem.
+int16_t carbon_collection_add(void *collection, uint32_t tag, int32_t id, int32_t size, const void *data);
+
 // MARK: - Regions
 
 // A MacRegion: its size in bytes and its bounding box, followed, for a region
@@ -774,6 +897,7 @@ typedef struct {
     atsu_tab *tabs;
     size_t tab_count;
     void *context;
+    bool context_color;         // draw in the context's fill color, not the style's
     ATSLayoutRecord *records;   // the last laid out, for the direct access
 } atsu_layout;
 
