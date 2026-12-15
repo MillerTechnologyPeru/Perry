@@ -608,7 +608,8 @@ open class NSTextField: NSControl {
         guard fieldCell?.editable == true else { return true }
         editing = true
         edited = false
-        selectsAllText = false
+        // Keyboard focus selects the field contents for replacement.
+        selectsAllText = App.shared?.currentEvent?.type == .keyDown
         setNeedsDisplay(true)
         return true
     }
@@ -798,20 +799,24 @@ open class NSProgressIndicator: NSView {
     @ObjCMethod("sizeToFit") func sizeToFit() {}
     @ObjCMethod("isFlipped") override func isFlipped() -> Bool { true }
 
+    static func drawSpinner(in bounds: CGRect, phase: Int, context: CGRef) {
+        // Twelve spokes around the center, fading.
+        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        let radius = min(bounds.width, bounds.height) / 2
+        for spoke in 0..<12 {
+            let angle = CGFloat(spoke - phase) * .pi / 6
+            let (c, s) = (cos(angle), sin(angle))
+            let line = Arrows.polyline([CGPoint(x: center.x + c * radius * 0.45, y: center.y + s * radius * 0.45),
+                                        CGPoint(x: center.x + c * radius * 0.9, y: center.y + s * radius * 0.9)])
+            CG.stroke(line, NSColor(white: 0, alpha: 0.15 + 0.6 * CGFloat(spoke) / 11), width: max(1.5, radius / 6), in: context)
+        }
+    }
+
     @ObjCMethod("drawRect:")
     override func draw(_ rect: CGRect) {
         guard let context = NSGraphicsContext.currentCG, animating || displayedWhenStopped else { return }
         if style == 1 {
-            // Twelve spokes around the center, fading.
-            let center = CGPoint(x: bounds.midX, y: bounds.midY)
-            let radius = min(bounds.width, bounds.height) / 2
-            for spoke in 0..<12 {
-                let angle = CGFloat(spoke) * .pi / 6
-                let (c, s) = (cos(angle), sin(angle))
-                let line = Arrows.polyline([CGPoint(x: center.x + c * radius * 0.45, y: center.y + s * radius * 0.45),
-                                            CGPoint(x: center.x + c * radius * 0.9, y: center.y + s * radius * 0.9)])
-                CG.stroke(line, NSColor(white: 0, alpha: 0.15 + 0.6 * CGFloat(spoke) / 11), width: max(1.5, radius / 6), in: context)
-            }
+            Self.drawSpinner(in: bounds, phase: 0, context: context)
             return
         }
         let track = CGRect(x: bounds.minX, y: bounds.midY - 3, width: bounds.width, height: 6)
