@@ -29,8 +29,8 @@ public func CGSNewConnection(_ attributes: UnsafeRawPointer?, _ connection: Unsa
 
 /// CGSGetEventPort(connection, &port): the Mach port the window server sends
 /// the connection's events to. Events come through SDL here, so it's a
-/// receive right of the process's own that nothing is sent to; Mac OS X
-/// 10.5's Dock serves it, and won't start without it. kCGErrorFailure when
+/// receive right of the process's own that nothing is sent to.
+/// kCGErrorFailure when
 /// no port can be made.
 @c(_CGSGetEventPort)
 public func CGSGetEventPort(_ connection: Int32, _ port: UnsafeMutablePointer<UInt32>?) -> Int32 {
@@ -71,23 +71,23 @@ public func CGSMenuBarExists(_ connection: Int32) -> Bool { true }
 @c(_CGSSetSymbolicHotKeyWithExclusion)
 public func CGSSetSymbolicHotKeyWithExclusion(_ hotKey: Int32, _ exclusion: Int32) -> Int32 { 0 }
 
-/// CoreDockRegisterDocklingUIServer(callback): the Dock would call
-/// SystemUIServer back; taken, and there is no such call yet.
+/// CoreDockRegisterDocklingUIServer(callback): a callback for the
+/// Dock's items; taken, and it's never called.
 @c(_CoreDockRegisterDocklingUIServer)
 public func CoreDockRegisterDocklingUIServer(_ callback: UnsafeRawPointer?) -> Int32 { 0 }
 
 /// MSHCreateMIGServerSource(allocator, order, subsystem, flags, port, info):
 /// a run loop source serving a MIG subsystem on a Mach port, for other
 /// processes to call. There are no Mach messages among processes here, so
-/// there is none: NULL, which Mac OS X 10.5's SystemUIServer goes on without.
+/// there is none: NULL.
 @c(_MSHCreateMIGServerSource)
 public func MSHCreateMIGServerSource(_ allocator: UnsafeRawPointer?, _ order: Int, _ subsystem: UnsafeRawPointer?,
                                      _ flags: UInt, _ port: UInt32, _ info: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? { nil }
 
 /// MSHCreateMachServerSource(allocator, flags, callback, context, port,
 /// info): a run loop source calling back with each message on a Mach port,
-/// as the Dock serves the window server's event port. No messages come here,
-/// so it's a source that is never signaled, which the Dock needs to start.
+/// such as the window server's event port. No messages come here, so it's
+/// a source that is never signaled.
 @c(_MSHCreateMachServerSource)
 public func MSHCreateMachServerSource(_ allocator: UnsafeRawPointer?, _ flags: UInt, _ callback: UnsafeRawPointer?,
                                       _ context: UnsafeRawPointer?, _ port: UInt32,
@@ -106,33 +106,13 @@ private let neverPerformed: @convention(c) (UnsafeMutableRawPointer?) -> Void = 
 
 // MARK: - Windows of the window server's own
 
-// Mac OS X 10.5's SystemUIServer makes some windows straight from the window
-// server rather than with AppKit. There's no window server to make them
-// here: making one fails (kCGErrorFailure), which it goes on without, and
-// what it sets on its other windows, by their numbers, is taken.
-
-/// CGSNewWindowWithOpaqueShape(connection, backing, x, y, shape, opaque
-/// shape, options, tags, tag size, &window).
-@c(_CGSNewWindowWithOpaqueShape)
-public func CGSNewWindowWithOpaqueShape(_ connection: Int32, _ backing: Int32, _ x: CGFloat, _ y: CGFloat,
-                                        _ shape: Ref?, _ opaqueShape: Ref?, _ options: Int32, _ tags: UnsafeRawPointer?,
-                                        _ tagSize: Int32, _ window: UnsafeMutablePointer<UInt32>?) -> Int32 {
-    window?.pointee = 0
-    return 1000
-}
+// Windows made straight from the window server rather than with AppKit are
+// ServerWindows.swift's.
+// What's set on an AppKit window, by its number, is taken.
 
 /// CGWindowContextCreate(connection, window, options): no such window.
 @c(_CGWindowContextCreate)
 public func CGWindowContextCreate(_ connection: Int32, _ window: UInt32, _ options: Ref?) -> Ref? { nil }
-
-@c(_CGSSetWindowLevel)
-public func CGSSetWindowLevel(_ connection: Int32, _ window: UInt32, _ level: Int32) -> Int32 { 0 }
-
-@c(_CGSOrderWindow)
-public func CGSOrderWindow(_ connection: Int32, _ window: UInt32, _ place: Int32, _ relativeTo: UInt32) -> Int32 { 0 }
-
-@c(_CGSSetWindowTags)
-public func CGSSetWindowTags(_ connection: Int32, _ window: UInt32, _ tags: UnsafeRawPointer?, _ size: Int32) -> Int32 { 0 }
 
 /// CGSDisableUpdate and CGSReenableUpdate(connection): hold the screen's
 /// updates while windows change, and let them go. Each window is drawn as
@@ -155,8 +135,8 @@ public func CGSSetBackgroundEventMask(_ connection: Int32, _ mask: UInt32) -> In
 @c(_CGSSetBackgroundEventMaskAndShape)
 public func CGSSetBackgroundEventMaskAndShape(_ connection: Int32, _ mask: UInt32, _ shape: Ref?) -> Int32 { 0 }
 
-/// The connection that owns the desktop and other processes' windows, as the
-/// Dock makes itself: taken, as there are no others here to own.
+/// The connection that owns the desktop and other processes' windows:
+/// taken, as there are no others here to own.
 @c(_CGSSetUniversalOwner)
 public func CGSSetUniversalOwner(_ connection: Int32) -> Int32 { 0 }
 
@@ -202,10 +182,8 @@ public func CGSGetDisplayDepth(_ display: UInt32, _ depth: UnsafeMutablePointer<
     return 0
 }
 
-/// The desktop picture's settings, which the Dock reads to draw the
-/// desktop: DesktopPictureCopyDisplay(display, …) is a display's, and
-/// DesktopPictureCopyValue(settings, key) one of them. None are kept here,
-/// so the Dock draws its default.
+/// The desktop picture's settings: DesktopPictureCopyDisplay(display, …) is a display's, and
+/// DesktopPictureCopyValue(settings, key) one of them. None are kept here.
 @c(_DesktopPictureCopyDisplay)
 public func DesktopPictureCopyDisplay(_ display: UInt32, _ options: UnsafeRawPointer?) -> Ref? { nil }
 
@@ -217,8 +195,7 @@ public func DesktopPictureCopyValue(_ settings: Ref?, _ key: Ref?) -> Ref? { nil
 @c(_CGSServerOperationState)
 public func CGSServerOperationState(_ operation: Int32) -> Bool { false }
 
-// Drags between processes, through the window server: SystemUIServer
-// registers to take drags onto the menu bar. Taken; none come.
+// Drags between processes, through the window server. Taken; none come.
 
 @c(_CoreDragRegisterClient)
 public func CoreDragRegisterClient(_ connection: Int32, _ window: Int32, _ client: UnsafeMutableRawPointer?) -> Int32 { 0 }
@@ -234,8 +211,6 @@ public func CoreDragInstallReceiveHandlerOnConnection(_ connection: Int32, _ han
 /// kCGErrorSuccess: a sandboxed process may be denied what it never had.
 @c(_CGSSetDenyWindowServerConnections) public func CGSSetDenyWindowServerConnections(_ deny: Bool) -> Int32 { 0 }
 
-@c(_CGSSetWindowAlpha)
-public func CGSSetWindowAlpha(_ connection: Int32, _ window: UInt32, _ alpha: Float) -> Int32 { 0 }
 
 // The host compositor controls window shadows.
 @c(_CGSSetWindowShadowParameters)
@@ -382,9 +357,96 @@ public func CGEventSourceCounterForEventType(_ stateID: Int32, _ eventType: UInt
 // callers draw without the cosmetic effect when that style is unavailable.
 @c(_CGStyleCreateShadow) public func CGStyleCreateShadow(_ descriptor: UnsafeRawPointer?) -> Ref? { nil }
 
-private final class WindowRegion {
+/// A region: its rectangles, of which the window server's calls here keep
+/// the union's bounds where they combine regions.
+final class WindowRegion {
     let rects: [CGRect]
     init(_ rects: [CGRect]) { self.rects = rects }
+
+    var bounds: CGRect { rects.reduce(CGRect.null) { $0.union($1) }.standardizedOrZero }
+
+    static func region(_ object: Ref?) -> WindowRegion? {
+        object.map { Unmanaged<WindowRegion>.fromOpaque($0).takeUnretainedValue() }
+    }
+
+    /// A region's bounds, or none's: zero.
+    static func bounds(_ object: Ref?) -> CGRect { region(object)?.bounds ?? .zero }
+
+    /// A new region (+1) into `result`.
+    static func store(_ rects: [CGRect], _ result: UnsafeMutablePointer<Ref?>?) -> Int32 {
+        guard let result else { return 1001 }
+        result.pointee = Unmanaged.passRetained(WindowRegion(rects.filter { !$0.isEmpty })).toOpaque()
+        return 0
+    }
+}
+
+private extension CGRect {
+    var standardizedOrZero: CGRect { isNull ? .zero : standardized }
+}
+
+@c(_CGSGetRegionBounds)
+public func CGSGetRegionBounds(_ region: Ref?, _ bounds: UnsafeMutablePointer<CGRect>?) -> Int32 {
+    guard let region = WindowRegion.region(region) else { return 1001 }
+    bounds?.pointee = region.bounds
+    return 0
+}
+
+@c(_CGSNewRegionWithRectList)
+public func CGSNewRegionWithRectList(_ rects: UnsafePointer<CGRect>?, _ count: UInt32, _ result: UnsafeMutablePointer<Ref?>?) -> Int32 {
+    WindowRegion.store(rects.map { Array(UnsafeBufferPointer(start: $0, count: Int(count))) } ?? [], result)
+}
+
+@c(_CGSCopyRegion)
+public func CGSCopyRegion(_ region: Ref?, _ result: UnsafeMutablePointer<Ref?>?) -> Int32 {
+    WindowRegion.store(WindowRegion.region(region)?.rects ?? [], result)
+}
+
+@c(_CGSOffsetRegion)
+public func CGSOffsetRegion(_ region: Ref?, _ dx: CGFloat, _ dy: CGFloat, _ result: UnsafeMutablePointer<Ref?>?) -> Int32 {
+    WindowRegion.store((WindowRegion.region(region)?.rects ?? []).map { $0.offsetBy(dx: dx, dy: dy) }, result)
+}
+
+@c(_CGSInsetRegion)
+public func CGSInsetRegion(_ region: Ref?, _ dx: CGFloat, _ dy: CGFloat, _ result: UnsafeMutablePointer<Ref?>?) -> Int32 {
+    WindowRegion.store((WindowRegion.region(region)?.rects ?? []).map { $0.insetBy(dx: dx, dy: dy) }, result)
+}
+
+@c(_CGSIntersectRegionWithRect)
+public func CGSIntersectRegionWithRect(_ region: Ref?, _ rect: UnsafePointer<CGRect>?, _ result: UnsafeMutablePointer<Ref?>?) -> Int32 {
+    guard let rect = rect?.pointee else { return 1001 }
+    return WindowRegion.store((WindowRegion.region(region)?.rects ?? []).map { $0.intersection(rect) }.filter { !$0.isNull }, result)
+}
+
+@c(_CGSIntersectRegion)
+public func CGSIntersectRegion(_ first: Ref?, _ second: Ref?, _ result: UnsafeMutablePointer<Ref?>?) -> Int32 {
+    let a = WindowRegion.region(first)?.rects ?? [], b = WindowRegion.region(second)?.rects ?? []
+    return WindowRegion.store(a.flatMap { r in b.map { r.intersection($0) } }.filter { !$0.isNull }, result)
+}
+
+/// The exclusive or, as the union: the same for regions that don't
+/// overlap.
+@c(_CGSXorRegion)
+public func CGSXorRegion(_ first: Ref?, _ second: Ref?, _ result: UnsafeMutablePointer<Ref?>?) -> Int32 {
+    WindowRegion.store((WindowRegion.region(first)?.rects ?? []) + (WindowRegion.region(second)?.rects ?? []), result)
+}
+
+@c(_CGSRegionIsRectangular)
+public func CGSRegionIsRectangular(_ region: Ref?) -> Bool { (WindowRegion.region(region)?.rects.count ?? 0) <= 1 }
+
+@c(_CGSPointInRegion)
+public func CGSPointInRegion(_ region: Ref?, _ point: UnsafePointer<CGPoint>?) -> Bool {
+    guard let point = point?.pointee else { return false }
+    return WindowRegion.region(region)?.rects.contains { $0.contains(point) } ?? false
+}
+
+/// CGSQuadrangleToRegion(quadrangle, options, &region): the quadrangle,
+/// its four corners passed by value, as its corners' bounds.
+@c(_CGSQuadrangleToRegion)
+public func CGSQuadrangleToRegion(_ x0: CGFloat, _ y0: CGFloat, _ x1: CGFloat, _ y1: CGFloat,
+                                  _ x2: CGFloat, _ y2: CGFloat, _ x3: CGFloat, _ y3: CGFloat,
+                                  _ options: Int32, _ result: UnsafeMutablePointer<Ref?>?) -> Int32 {
+    let xs = [x0, x1, x2, x3], ys = [y0, y1, y2, y3]
+    return WindowRegion.store([CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)], result)
 }
 
 @c(_CGSNewRegionWithRect)
