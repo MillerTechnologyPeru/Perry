@@ -408,7 +408,8 @@ final class SKRenderer {
     /// its colour blended into its texture by its colour blend, at its alpha; in its target's coordinates when
     /// the emitter has one.
     private func drawParticles(_ emitter: SKEmitterNode, matrix: CGAffineTransform, alpha: CGFloat) {
-        guard let system = emitter.emitter.system, !system.particles.isEmpty else { return }
+        let system = emitter.emitter.system, settings = emitter.emitter.settings
+        guard system.count > 0 else { return }
         blending = emitter.particleBlendMode()
         let place = emitter.emitter.target.map { $0.toScene().concatenating(sceneToClip) } ?? matrix
         let size = emitter.particleDrawSize
@@ -416,17 +417,17 @@ final class SKRenderer {
         let name = texture.flatMap { $0.state.image }.flatMap { self.texture(for: $0) } ?? white
         let part = texture?.state.rect ?? CGRect(x: 0, y: 0, width: 1, height: 1)
         let coordinates = CGRect(x: part.minX, y: 1 - part.maxY, width: part.width, height: part.height)
-        for p in system.particles.sorted(by: { $0.z < $1.z }) {
-            let look = emitter.appearance(of: p)
-            let a = Double(min(max(look.alpha * alpha, 0), 1)) * look.color.3
-            guard a > 0, look.scale > 0 else { continue }
-            let w = size.width * look.scale, h = size.height * look.scale
-            let cosine = CGFloat(cos(Double(p.rotation))), sine = CGFloat(sin(Double(p.rotation)))
-            let local = CGAffineTransform(a: cosine, b: sine, c: -sine, d: cosine, tx: p.position.x, ty: p.position.y).concatenating(place)
-            let factor = texture == nil ? 1 : Double(min(max(look.blend, 0), 1))
-            let mix = (1 + (look.color.0 - 1) * factor, 1 + (look.color.1 - 1) * factor, 1 + (look.color.2 - 1) * factor)
+        // The oldest first: a dead particle's place in the system is the youngest's. One without a texture is its colour.
+        for index in (0..<system.count).sorted(by: { system.particles.age[$0] > system.particles.age[$1] }) {
+            guard let look = system.appearance(at: index, settings: settings, colorBlendFactor: texture == nil ? 1 : nil) else { continue }
+            let a = look.color.alpha * Float(min(max(alpha, 0), 1))
+            guard a > 0 else { continue }
+            let w = size.width * CGFloat(look.scale), h = size.height * CGFloat(look.scale)
+            let cosine = CGFloat(cos(Double(look.rotation))), sine = CGFloat(sin(Double(look.rotation)))
+            let local = CGAffineTransform(a: cosine, b: sine, c: -sine, d: cosine, tx: CGFloat(look.position.x), ty: CGFloat(look.position.y))
+                .concatenating(place)
             quad(CGRect(x: -w / 2, y: -h / 2, width: w, height: h), matrix: local, texture: name, nearest: texture?.state.filtering == 0,
-                 coordinates: coordinates, color: (Float(mix.0 * a), Float(mix.1 * a), Float(mix.2 * a), Float(a)), flipped: texture != nil,
+                 coordinates: coordinates, color: (look.color.red * a, look.color.green * a, look.color.blue * a, a), flipped: texture != nil,
                  rotated: texture?.state.rotated ?? false)
         }
     }
