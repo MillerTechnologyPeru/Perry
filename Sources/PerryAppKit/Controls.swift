@@ -493,7 +493,9 @@ open class NSTextField: NSControl {
 
     var fieldCell: NSTextFieldCell? { cellObject?.as(NSTextFieldCell.self) }
 
-    @ObjCClassMethod("cellClass") static func textFieldCellClass() -> ObjCClass? { NSTextFieldCell.objCClass }
+    @ObjCClassMethod("cellClass") static func textFieldCellClass(_ control: ObjCClass) -> ObjCClass? {
+        customCellClass(for: control, through: NSTextField.objCClass) ?? NSTextFieldCell.objCClass
+    }
 
     /// A field made in code is an editable, bezeled box.
     override func cellDidAppear() {
