@@ -23,6 +23,9 @@ reports:
       Opens its window and draws its interface, with the changelog and analytics dialogs, the Log in page with its Epic, GOG and Amazon buttons, the settings pages, and the Epic Store in a webview.
       System Information shows the CPU, the operating system, the tool versions and memory use.
       Signing in, syncing a library and installing or launching a game were not tried.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/c092df20-10fb-4a94-95b6-f1d680d3362b
+        caption: System Information with its memory use
 ---
 
 Heroic Games Launcher 2.22.4 is built with Electron 43.1.1. Its main, renderer
