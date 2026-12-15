@@ -8,6 +8,13 @@ import GraphiteCore
 public typealias Point = CPerryCarbon.Point
 public typealias Rect = CPerryCarbon.Rect
 
+/// Core Graphics' scalar, a float on 32-bit Darwin. Swift doesn't import the
+/// header's typedef of this name.
+public typealias CGFloat = carbon_float
+public typealias HIPoint = carbon_hi_point
+public typealias HISize = carbon_hi_size
+public typealias HIRect = carbon_hi_rect
+
 extension MacError {
 
     /// The error as the OSStatus an export returns.
