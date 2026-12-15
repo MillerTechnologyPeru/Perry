@@ -1,5 +1,6 @@
 import CPerryGeometry
 import Glibc
+import PerryCoreTextShared
 import PerryObjCInterop
 
 // CoreText's font functions over CoreGraphics' fonts: a CTFont (a UIFont)
@@ -256,6 +257,19 @@ public func CTFontManagerCreateFontDescriptorsFromData(_ data: UnsafeMutableRawP
     return ObjCRuntime.retain(NSMutableArray.of(descriptor.map { [NSObject($0)] } ?? []).objcObject)
 }
 
+@c(_CTFontGetUnitsPerEm)
+public func CTFontGetUnitsPerEm(_ font: UnsafeMutableRawPointer?) -> UInt32 {
+    guard let font = CTFonts.font(font), let face = CTFonts.face(font) else { return 0 }
+    return UInt32(max(CTFonts.unitsPerEm?(face) ?? 0, 0))
+}
+
+@c(_CTFontManagerCreateFontDescriptorFromData)
+public func CTFontManagerCreateFontDescriptorFromData(_ data: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    guard let provider = data.flatMap({ CTFonts.dataProviderCreateWithCFData?($0) }) else { return nil }
+    defer { CG.dataProviderRelease(provider) }
+    return CTFonts.descriptor(provider: provider)
+}
+
 @c(_CTFontManagerCreateFontDescriptorsFromURL)
 public func CTFontManagerCreateFontDescriptorsFromURL(_ url: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
     guard let url, let provider = CG.dataProviderCreateWithURL(url) else { return nil }
@@ -282,6 +296,7 @@ public func CTFontManagerRegisterFontDescriptors(_ descriptors: UnsafeMutableRaw
 /// The line's typographic box: its width, from the descent to the ascent.
 @DarwinC("_CTLineGetBoundsWithOptions")
 public func CTLineGetBoundsWithOptions(_ line: UnsafeMutableRawPointer?, _ options: UInt) -> CGRect {
+    if let engine = Typesetting.engineLine(line) { return engine.bounds(options: options) }
     var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
     let width = CTLineGetTypographicBounds(line, &ascent, &descent, &leading)
     return CGRect(x: 0, y: -descent, width: CGFloat(width), height: ascent + descent)

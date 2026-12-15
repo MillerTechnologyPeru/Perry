@@ -1,5 +1,6 @@
 import CPerryGeometry
 import Glibc
+import PerryCoreTextShared
 import PerryInterface
 import PerryObjCInterop
 
@@ -30,6 +31,7 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
         uikitFatal("UIKit needs libPerryobjc and libPerryFoundation, which are missing or incomplete")
     }
     Methods.implementation = symbol(libobjc, "_class_getMethodImplementation").map { unsafeBitCast($0, to: Methods.Implementation.self) }
+    CoreTextEngine.host = UIKitCoreTextHost(lookup: symbol)
     guard Methods.implementation != nil, CG.load(symbol) else {
         uikitFatal("UIKit needs libPerryCoreGraphics, which is missing or incomplete")
     }

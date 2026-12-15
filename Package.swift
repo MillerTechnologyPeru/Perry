@@ -174,6 +174,8 @@ let package = Package(
         // and CoreText use directly.
         .package(url: "https://github.com/PureSwift/Cairo.git", from: "1.4.0"),
         .package(url: "https://github.com/PureSwift/FontConfig.git", from: "2.0.0"),
+        // Core Text's lines: shaping with HarfBuzz, directions and breaks.
+        .package(url: "https://github.com/PureSwift/swift-text.git", branch: "master"),
         // Cacao's engine: the display list QuartzCore's layers are drawn as,
         // and its compositor on an SDL renderer; and its settings portal
         // client, which AppKit's appearance follows.
@@ -702,10 +704,16 @@ let package = Package(
                            .product(name: "CacaoRender", package: "Cacao"), .product(name: "CacaoSDLRenderer", package: "Cacao")],
             plugins: ["PerryProviderPlugin"]
         ),
+        // Core Text's lines, runs and typesetters, over SwiftText, which
+        // AppKit's and UIKit's providers share.
+        .target(
+            name: "PerryCoreTextShared",
+            dependencies: ["CPerryGeometry", "PerryInterface", "PerryObjCInterop", .product(name: "SwiftText", package: "swift-text")]
+        ),
         // UIKit, a client of libobjc's C API and Foundation's classes.
         .target(
             name: "PerryUIKit",
-            dependencies: ["CPerryGeometry", "CPerryOpenGL", "PerryAssetCatalog", "PerryInterface", "PerryLayoutSolver", "PerryObjCInterop",
+            dependencies: ["CPerryGeometry", "CPerryOpenGL", "PerryAssetCatalog", "PerryCoreTextShared", "PerryInterface", "PerryLayoutSolver", "PerryObjCInterop",
                            "PerryScrollPhysics", .product(name: "SDL3Swift", package: "SDL"), .product(name: "WPEWebKit", package: "WebKit")],
             plugins: ["PerryProviderPlugin"]
         ),
@@ -761,7 +769,7 @@ let package = Package(
         // views are backed by QuartzCore's layers.
         .target(
             name: "PerryAppKit",
-            dependencies: ["CPerryAppKit", "CPerryGeometry", "PerryAssetCatalog", "PerryDesktopAppearance", "PerryDesktopDock", "PerryDesktopMenus", "PerryDesktopStatusItems", "PerryInterface",
+            dependencies: ["CPerryAppKit", "CPerryGeometry", "PerryAssetCatalog", "PerryCoreTextShared", "PerryDesktopAppearance", "PerryDesktopDock", "PerryDesktopMenus", "PerryDesktopStatusItems", "PerryInterface",
                            "PerryLayoutSolver", "PerryObjCInterop", "PerryScrollPhysics", .product(name: "CacaoDBus", package: "Cacao"),
                            .product(name: "CacaoDBusMenu", package: "Cacao"), .product(name: "SDL3Swift", package: "SDL"),
                            .product(name: "GraphiteCore", package: "Graphite"), .product(name: "GraphiteEvents", package: "Graphite"),

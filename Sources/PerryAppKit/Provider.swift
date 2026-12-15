@@ -1,5 +1,6 @@
 import CPerryGeometry
 import Glibc
+import PerryCoreTextShared
 import PerryInterface
 import PerryObjCInterop
 
@@ -32,6 +33,7 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
     }
     Methods.implementation = symbol(libobjc, "_class_getMethodImplementation").map { unsafeBitCast($0, to: Methods.Implementation.self) }
     Symbols.lookup = symbol
+    CoreTextEngine.host = AppKitCoreTextHost()
     guard Methods.implementation != nil, Dispatch.load({ symbol(libdispatch, $0) }) else {
         appKitFatal("AppKit needs libdispatch's main queue")
     }

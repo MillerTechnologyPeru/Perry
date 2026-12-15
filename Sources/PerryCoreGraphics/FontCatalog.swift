@@ -162,7 +162,36 @@ public func perryCGFontCopyPath(_ font: Ref?) -> Ref? {
     Fonts.state(font)?.font.file.flatMap { $0.path.objCOwnedReturnValue() }
 }
 
+/// Where the font's face is (+1), for opening the same one again: its
+/// file's path, its index in the file, and a variable font's axes as it is
+/// drawn, such as "wght=700,opsz=14"; nil without a file.
+@c(_perry_cgfont_copy_location)
+public func perryCGFontCopyLocation(_ font: Ref?) -> Ref? {
+    guard let state = Fonts.state(font), let file = state.font.file else { return nil }
+    let axes = state.axes().map { "\($0.tag)=\($0.value)" }.joined(separator: ",")
+    return NSMutableArray.of([.string(file.path), .number(file.index), .string(axes)]).objCOwnedReturnValue()
+}
+
 extension FontState {
+    /// A variable font's axes and their values in the face it is drawn in.
+    func axes() -> [(tag: String, value: Double)] {
+        scaled.withUnsafePointer { scaledFont in
+            guard let face = cairo_ft_scaled_font_lock_face(scaledFont) else { return [] }
+            defer { cairo_ft_scaled_font_unlock_face(scaledFont) }
+            var variable: UnsafeMutablePointer<FT_MM_Var>?
+            guard FT_Get_MM_Var(face, &variable) == 0, let variable else { return [] }
+            defer { _ = FT_Done_MM_Var(face.pointee.glyph.pointee.library, variable) }
+            let count = Int(variable.pointee.num_axis)
+            var values = [FT_Fixed](repeating: 0, count: count)
+            guard FT_Get_Var_Design_Coordinates(face, FT_UInt(count), &values) == 0 else { return [] }
+            return (0..<count).map { index in
+                let tag = UInt32(truncatingIfNeeded: variable.pointee.axis[index].tag)
+                let letters = [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: tag >> $0) }
+                return (String(decoding: letters, as: UTF8.self), Double(values[index]) / 65536)
+            }
+        }
+    }
+
     /// The tags of the font file's tables, from its table directory.
     func tags() -> [UInt32]? {
         guard let bytes else { return nil }

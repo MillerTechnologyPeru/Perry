@@ -1,5 +1,5 @@
 {
-  "originHash" : "9afddaeb4bb6a845285b3a3364140fdf61ca69556266d2ea07447e0fe58d6316",
+  "originHash" : "3a03b3f89aee77d7e466a2aeca40c3dc412008e14d49c0c83a3bd93e5c5f9594",
   "pins" : [
     {
       "identity" : "box2d",
@@ -61,7 +61,7 @@
       "location" : "https://github.com/PureSwift/FontConfig.git",
       "state" : {
         "branch" : "master",
-        "revision" : "4b3deb3f27813369721c4324de825c60f9f63f1d"
+        "revision" : "cd1f5d2f57e946447d4f84d33e67d64111ce3e5d"
       }
     },
     {
@@ -191,6 +191,15 @@
       }
     },
     {
+      "identity" : "swift-harfbuzz",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/PureSwift/swift-harfbuzz.git",
+      "state" : {
+        "branch" : "master",
+        "revision" : "0c13e321d437bc43dbc3d66269ba08409565a455"
+      }
+    },
+    {
       "identity" : "swift-http-types",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-http-types.git",
@@ -268,6 +277,15 @@
       "state" : {
         "revision" : "640e5755b5826f4437eaeedd366fd776737db62c",
         "version" : "1.9.0"
+      }
+    },
+    {
+      "identity" : "swift-text",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/PureSwift/swift-text.git",
+      "state" : {
+        "branch" : "master",
+        "revision" : "99e5e21632e36d82ee2ab0d5f766c180ff7ad40a"
       }
     },
     {
