@@ -237,3 +237,22 @@ public func MPCurrentTaskID() -> UnsafeMutableRawPointer? {
     if let task = MPTask.current { return Unmanaged.passUnretained(task).toOpaque() }
     return pointer(MPTask.currentID.rawValue)
 }
+
+// The native stack switch stays in C, outside Swift access scopes.
+private let cooperativeTasks = Mutex<[UInt32: CooperativeThreads]>([:])
+
+@c(carbon_thread_state)
+public func threadState(_ task: UInt32, _ thread: UInt32, _ state: Int32) {
+    cooperativeTasks.withLock { tasks in
+        if state < 0 {
+            tasks[task]?.remove(thread)
+        } else {
+            tasks[task, default: CooperativeThreads()].add(thread, suspended: state == 1)
+        }
+    }
+}
+
+@c(carbon_thread_next)
+public func threadNext(_ task: UInt32, _ current: UInt32, _ preferred: UInt32) -> UInt32 {
+    cooperativeTasks.withLock { $0[task]?.next(after: current, preferred: preferred) ?? 0 }
+}
