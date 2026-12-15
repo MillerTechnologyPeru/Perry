@@ -124,6 +124,16 @@ extension NSObject {
         return stored("override." + attribute)
     }
 
+    @ObjCMethod("accessibilityOverriddenAttributes")
+    func accessibilityOverriddenAttributes() -> NSObject? {
+        guard let values = AccessibilityValues.values[objcObject] else { return nil }
+        let result = NSMutableDictionary.empty()
+        for (key, value) in values where key.hasPrefix("override.") {
+            result.set(value, forKey: String(key.dropFirst("override.".count)))
+        }
+        return result
+    }
+
     @ObjCMethod("accessibilitySetOverrideValue:forAttribute:")
     func accessibilitySetOverrideValue(_ value: NSObject?, forAttribute name: NSObject?) {
         guard let name else { return }
