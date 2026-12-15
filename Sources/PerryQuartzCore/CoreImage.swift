@@ -481,6 +481,7 @@ open class CIVector: NSObject {
 // MARK: - CIImage
 
 final class CIImageState {
+    var cacheHint = false
     var node = ImageNode.empty
     /// The CGImage it was made from, which -CGImage gives.
     var cgImage: RetainedCG?
@@ -490,6 +491,9 @@ final class CIImageState {
 open class CIImage: NSObject {
     static let states = ObjectStates { CIImageState() }
     var image: CIImageState { CIImage.states[objcObject] }
+
+    @ObjCMethod("setCacheHint:") func setCacheHint(_ cache: Bool) { image.cacheHint = cache }
+    @ObjCMethod("cacheHint") func cacheHint() -> Bool { image.cacheHint }
     var node: ImageNode { image.node }
 
     @ObjCMethod("dealloc")
