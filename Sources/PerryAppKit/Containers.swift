@@ -650,6 +650,19 @@ open class NSStackView: NSView {
     @ObjCMethod("setClippingResistancePriority:forOrientation:") func setClippingResistancePriority(_ priority: Float, for orientation: Int) {}
     @ObjCMethod("setVisibilityPriority:forView:") func setVisibilityPriority(_ priority: Float, for view: NSView?) {}
 
+    /// Its shown views' sizes along it with the spacing between, the
+    /// largest across it, inside its edge insets.
+    @ObjCMethod("fittingSize")
+    override func fittingSize() -> CGSize {
+        let shown = views.filter { !($0.hidden && detachesHiddenViews) }
+        guard !shown.isEmpty else { return super.fittingSize() }
+        let sizes = shown.map(NSGridView.naturalSize)
+        let along = sizes.reduce(0) { $0 + (orientation == 0 ? $1.width : $1.height) } + spacing * CGFloat(shown.count - 1)
+        let across = sizes.map { orientation == 0 ? $0.height : $0.width }.max() ?? 0
+        return orientation == 0 ? CGSize(width: along + edgeInsets.left + edgeInsets.right, height: across + edgeInsets.top + edgeInsets.bottom)
+            : CGSize(width: across + edgeInsets.left + edgeInsets.right, height: along + edgeInsets.top + edgeInsets.bottom)
+    }
+
     /// The views one after another along the orientation, at their
     /// intrinsic (or current) sizes; filling the stack across it.
     @ObjCMethod("layout")
@@ -658,16 +671,23 @@ open class NSStackView: NSView {
         let horizontal = orientation == 0
         var offset = horizontal ? edgeInsets.left : edgeInsets.top
         let across = horizontal ? bounds.height - edgeInsets.top - edgeInsets.bottom : bounds.width - edgeInsets.left - edgeInsets.right
-        let sizes = shown.map { view -> CGSize in
-            let intrinsic = Send.size(view.objcObject, "intrinsicContentSize")
-            return CGSize(width: intrinsic.width > 0 ? intrinsic.width : view.frame.width, height: intrinsic.height > 0 ? intrinsic.height : view.frame.height)
+        let intrinsics = shown.map { Send.size($0.objcObject, "intrinsicContentSize") }
+        let sizes = zip(shown, intrinsics).map { view, intrinsic -> CGSize in
+            CGSize(width: intrinsic.width > 0 ? intrinsic.width : view.frame.width, height: intrinsic.height > 0 ? intrinsic.height : view.frame.height)
         }
-        // Fill: the remaining length goes to the last view.
+        // Fill: the remaining length goes to the views with no length of
+        // their own along the stack (editable fields), shared, or else to
+        // the last view.
         let length = horizontal ? bounds.width - edgeInsets.left - edgeInsets.right : bounds.height - edgeInsets.top - edgeInsets.bottom
         let used = sizes.reduce(0) { $0 + (horizontal ? $1.width : $1.height) } + spacing * CGFloat(max(0, shown.count - 1))
+        let flexible = intrinsics.indices.filter { (horizontal ? intrinsics[$0].width : intrinsics[$0].height) < 0 }
         for (index, (view, size)) in zip(shown, sizes).enumerated() {
             var along = horizontal ? size.width : size.height
-            if distribution == 0, index == shown.count - 1, used < length { along += length - used }
+            if distribution == 0, used < length {
+                if flexible.isEmpty ? index == shown.count - 1 : flexible.contains(index) {
+                    along += ((length - used) / CGFloat(max(1, flexible.count))).rounded(.down)
+                }
+            }
             let frame = horizontal ? CGRect(x: offset, y: edgeInsets.top, width: along, height: alignment == 0 ? across : min(size.height, across))
                 : CGRect(x: edgeInsets.left, y: offset, width: alignment == 1 || across < size.width ? across : across, height: along)
             if view.frame != frame { Send.void(view.objcObject, "setFrame:", rect: frame) }
