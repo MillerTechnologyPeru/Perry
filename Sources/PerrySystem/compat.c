@@ -1136,6 +1136,31 @@ size_t darwin_confstr(int name, char *buffer, size_t length) {
     return strlen(value) + 1;
 }
 
+// libSystem's _dirhelper, which gives a program its per-user directories
+// by number as confstr does by name: 0 the user's, 1 the temporary one and
+// 2 the caches. Chromium asks for them this way. The caches directory is
+// made, as the Mac's is before it is handed out.
+char *darwin_dirhelper(int which, char *buffer, size_t length) DARWIN_SYMBOL(_dirhelper);
+char *darwin_dirhelper(int which, char *buffer, size_t length) {
+    static const int names[] = { DARWIN_CS_DARWIN_USER_DIR, DARWIN_CS_DARWIN_USER_TEMP_DIR, DARWIN_CS_DARWIN_USER_CACHE_DIR };
+    if (which < 0 || which > 2 || !buffer) {
+        errno = EINVAL;
+        return NULL;
+    }
+    size_t needed = darwin_confstr(names[which], buffer, length);
+    if (!needed || needed > length) {
+        errno = ERANGE;
+        return NULL;
+    }
+    if (which == 2) {
+        char directory[PATH_MAX];
+        snprintf(directory, sizeof directory, "%s", buffer);
+        directory[strlen(directory) - 1] = '\0';
+        mkdir(directory, 0700);
+    }
+    return buffer;
+}
+
 // MARK: - Random numbers
 
 void darwin_srandomdev(void) DARWIN_SYMBOL(srandomdev);
