@@ -12922,6 +12922,46 @@ index f22f06fe..65536845 100644
      public static func == (a: ButtonRole, b: ButtonRole) -> Bool {
          a.rawValue == b.rawValue
      }
+diff --git a/Sources/OpenSwiftUI/View/Control/Button/UIKitButton.swift b/Sources/OpenSwiftUI/View/Control/Button/UIKitButton.swift
+index a86ba563..5bb3c780 100644
+--- a/Sources/OpenSwiftUI/View/Control/Button/UIKitButton.swift
++++ b/Sources/OpenSwiftUI/View/Control/Button/UIKitButton.swift
+@@ -745,13 +745,15 @@ private struct UIKitButtonAdaptor<Content>: UIViewRepresentable where Content: U
+         button.changesSelectionAsPrimaryAction = options.contains(.isPopUpButton)
+         button.showsMenuAsPrimaryAction = (action == nil && menuAttribute != nil)
+ 
+-        switch menuOrder.guts {
+-        case .automatic:
+-            button.preferredMenuElementOrder = .automatic
+-        case .fixed:
+-            button.preferredMenuElementOrder = .fixed
+-        case .priority:
+-            button.preferredMenuElementOrder = .priority
++        if button.responds(to: #selector(setter: UIButton.preferredMenuElementOrder)) {
++            switch menuOrder.guts {
++            case .automatic:
++                button.preferredMenuElementOrder = .automatic
++            case .fixed:
++                button.preferredMenuElementOrder = .fixed
++            case .priority:
++                button.preferredMenuElementOrder = .priority
++            }
+         }
+ 
+         coordinator.menuTitle = if menuTitleVisibility == .visible {
+@@ -762,8 +764,10 @@ private struct UIKitButtonAdaptor<Content>: UIViewRepresentable where Content: U
+         if let menu = coordinator.makeMenu() {
+             let elements = menu.children
+             button.menu = menu
+-            button.contextMenuInteraction?.updateVisibleMenu { existingMenu in
+-                existingMenu.replacingChildren(elements)
++            if button.responds(to: #selector(getter: UIButton.contextMenuInteraction)) {
++                button.contextMenuInteraction?.updateVisibleMenu { existingMenu in
++                    existingMenu.replacingChildren(elements)
++                }
+             }
+         } else {
+             button.menu = nil
 diff --git a/Sources/OpenSwiftUI/View/Control/Picker/Picker.swift b/Sources/OpenSwiftUI/View/Control/Picker/Picker.swift
 index 033c95cc..a0f78d01 100644
 --- a/Sources/OpenSwiftUI/View/Control/Picker/Picker.swift

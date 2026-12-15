@@ -141,7 +141,7 @@ else
     done
     link_darwin_parts
     macos System Scripts/build-system.sh "$out"
-    for module in TabularData CryptoKit; do
+    for module in TabularData CryptoKit CoreTransferable; do
         macos "$module" Scripts/build-framework.sh "$module" "$out"
     done
     macos Combine Scripts/build-combine.sh "$out"
