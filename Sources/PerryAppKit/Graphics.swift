@@ -2031,6 +2031,112 @@ enum SystemImages {
                 NSColor.labelColor().setFill()
                 NSBezierPath.bezierPath(ovalIn: CGRect(x: rect.midX - radius, y: rect.midY - radius, width: radius * 2, height: radius * 2)).fill()
             }
+        case "NSTouchBarPlayTemplate", "play.fill":
+            // A triangle pointing right.
+            return { rect in
+                let path = line([CGPoint(x: rect.minX + 4, y: rect.minY + 2.5), CGPoint(x: rect.maxX - 2.5, y: rect.midY),
+                                 CGPoint(x: rect.minX + 4, y: rect.maxY - 2.5)])
+                path.closePath()
+                NSColor.labelColor().setFill()
+                path.fill()
+            }
+        case "NSTouchBarPauseTemplate", "pause.fill":
+            // Two upright bars.
+            return { rect in
+                NSColor.labelColor().setFill()
+                for x in [rect.midX - 4.5, rect.midX + 1.5] {
+                    NSBezierPath.bezierPath(roundedRect: CGRect(x: x, y: rect.minY + 2.5, width: 3, height: rect.height - 5), xRadius: 0.8, yRadius: 0.8).fill()
+                }
+            }
+        case "ellipsis":
+            // Three dots in a row.
+            return { rect in
+                NSColor.labelColor().setFill()
+                for offset in [-4.5, 0, 4.5] as [CGFloat] {
+                    NSBezierPath.bezierPath(ovalIn: CGRect(x: rect.midX + offset - 1.25, y: rect.midY - 1.25, width: 2.5, height: 2.5)).fill()
+                }
+            }
+        case "plus.circle", "minus.circle":
+            // A circle with a plus or minus in it.
+            let plus = name == "plus.circle"
+            return { rect in
+                stroke(NSBezierPath.bezierPath(ovalIn: rect.insetBy(dx: 1.5, dy: 1.5)))
+                stroke(line([CGPoint(x: rect.minX + 5, y: rect.midY), CGPoint(x: rect.maxX - 5, y: rect.midY)]))
+                if plus { stroke(line([CGPoint(x: rect.midX, y: rect.minY + 5), CGPoint(x: rect.midX, y: rect.maxY - 5)])) }
+            }
+        case "star", "star.fill":
+            // A five-pointed star, point up.
+            let filled = name == "star.fill"
+            return { rect in
+                let center = CGPoint(x: rect.midX, y: rect.midY - rect.height * 0.04)
+                let outer = rect.width / 2 - 1.2, inner = outer * 0.45
+                let path = NSBezierPath()
+                for index in 0..<10 {
+                    let angle = CGFloat.pi / 2 + CGFloat(index) * .pi / 5
+                    let radius = index % 2 == 0 ? outer : inner
+                    let point = CGPoint(x: center.x + cos(angle) * radius, y: center.y + sin(angle) * radius)
+                    if index == 0 { path.move(to: point) } else { path.line(to: point) }
+                }
+                path.closePath()
+                path.setLineJoinStyle(1)
+                if filled { NSColor.labelColor().setFill(); path.fill() }
+                stroke(path, width: 1.1)
+            }
+        case "clock":
+            // A dial with two hands.
+            return { rect in
+                stroke(NSBezierPath.bezierPath(ovalIn: rect.insetBy(dx: 1.5, dy: 1.5)))
+                stroke(line([CGPoint(x: rect.midX, y: rect.maxY - 4), CGPoint(x: rect.midX, y: rect.midY),
+                             CGPoint(x: rect.midX + 3, y: rect.midY - 2)]))
+            }
+        case "globe":
+            // A sphere: its outline, a meridian, the equator and two
+            // parallels.
+            return { rect in
+                let ball = rect.insetBy(dx: 1.5, dy: 1.5)
+                stroke(NSBezierPath.bezierPath(ovalIn: ball), width: 1.1)
+                stroke(NSBezierPath.bezierPath(ovalIn: ball.insetBy(dx: ball.width * 0.28, dy: 0)), width: 1)
+                stroke(line([CGPoint(x: ball.minX, y: ball.midY), CGPoint(x: ball.maxX, y: ball.midY)]), width: 1)
+                for dy in [-0.3, 0.3] as [CGFloat] {
+                    let y = ball.midY + ball.height * dy
+                    let half = ball.width / 2 * 0.8
+                    stroke(line([CGPoint(x: ball.midX - half, y: y), CGPoint(x: ball.midX + half, y: y)]), width: 1)
+                }
+            }
+        case "music.house":
+            // A house outline with a note inside.
+            return { rect in
+                let left = rect.minX + 2.5, right = rect.maxX - 2.5, bottom = rect.minY + 2, eaves = rect.midY + 1.5
+                stroke(line([CGPoint(x: rect.minX + 1, y: eaves + 0.5), CGPoint(x: rect.midX, y: rect.maxY - 1.5),
+                             CGPoint(x: rect.maxX - 1, y: eaves + 0.5)]))
+                stroke(line([CGPoint(x: left, y: eaves), CGPoint(x: left, y: bottom), CGPoint(x: right, y: bottom), CGPoint(x: right, y: eaves)]))
+                NSColor.labelColor().setFill()
+                NSBezierPath.bezierPath(ovalIn: CGRect(x: rect.midX - 2.6, y: bottom + 1.5, width: 2.8, height: 2.2)).fill()
+                stroke(line([CGPoint(x: rect.midX + 0.1, y: bottom + 2.6), CGPoint(x: rect.midX + 0.1, y: eaves + 0.5),
+                             CGPoint(x: rect.midX + 2.2, y: eaves - 0.5)]), width: 1)
+            }
+        case "speaker.slash", "speaker.slash.fill", "speaker.wave.1.fill", "speaker.wave.3.fill", "speaker.fill":
+            // A loudspeaker: a box and its cone, then a stroke through it
+            // or sound waves.
+            let filled = name.hasSuffix(".fill")
+            let waves = name.hasPrefix("speaker.wave.3") ? 3 : name.hasPrefix("speaker.wave.1") ? 1 : 0
+            return { rect in
+                let x = rect.minX + 1.5, y = rect.midY
+                let cone = line([CGPoint(x: x, y: y - 2), CGPoint(x: x + 3, y: y - 2), CGPoint(x: x + 7, y: y - 5.5),
+                                 CGPoint(x: x + 7, y: y + 5.5), CGPoint(x: x + 3, y: y + 2), CGPoint(x: x, y: y + 2)])
+                cone.closePath()
+                cone.setLineJoinStyle(1)
+                if filled { NSColor.labelColor().setFill(); cone.fill() }
+                stroke(cone, width: 1.1)
+                for index in 0..<waves {
+                    let arc = NSBezierPath()
+                    arc.appendArc(center: CGPoint(x: x + 7, y: y), radius: 2.5 + CGFloat(index) * 2.3, startAngle: -45, endAngle: 45)
+                    stroke(arc, width: 1.1)
+                }
+                if name.hasPrefix("speaker.slash") {
+                    stroke(line([CGPoint(x: rect.minX + 1.5, y: rect.maxY - 1.5), CGPoint(x: rect.maxX - 1.5, y: rect.minY + 1.5)]))
+                }
+            }
         case "NSStopProgressFreestandingTemplate", "xmark.circle.fill":
             return { rect in
                 NSColor.labelColor().setFill()
