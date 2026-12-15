@@ -179,4 +179,24 @@ public func GetComponentInstanceStorage(_ instance: UnsafeMutableRawPointer?) ->
     let entry = RegisteredComponents.state.withLock { $0.instances[instance] }
     return entry?.storage
 }
+
+/// The Component Manager prepends instance storage to a selector's arguments.
+/// The lifecycle selectors take either no parameter or one instance pointer.
+@c(_CallComponentFunctionWithStorageProcInfo)
+public func CallComponentFunctionWithStorageProcInfo(_ storage: UnsafeMutableRawPointer?, _ parameters: UnsafeRawPointer?,
+                                                      _ function: UnsafeRawPointer?, _ procInfo: UInt32) -> Int32 {
+    guard let parameters, let function else { return -50 }
+    let size = Int(parameters.load(fromByteOffset: 1, as: UInt8.self))
+    switch size {
+    case 0:
+        typealias F = @convention(c) (UnsafeMutableRawPointer?) -> Int32
+        return unsafeBitCast(function, to: F.self)(storage)
+    case MemoryLayout<UInt>.size:
+        typealias F = @convention(c) (UnsafeMutableRawPointer?, UInt) -> Int32
+        let value = parameters.loadUnaligned(fromByteOffset: MemoryLayout<UInt>.size, as: UInt.self)
+        return unsafeBitCast(function, to: F.self)(storage, value)
+    default:
+        return -3001 // invalidComponentSelector
+    }
+}
 #endif
