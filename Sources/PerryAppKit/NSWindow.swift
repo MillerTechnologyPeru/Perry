@@ -761,7 +761,17 @@ open class NSWindow: NSResponder {
     func setWindowContextForCurrentThread(_ context: NSGraphicsContext?) {
         NSGraphicsContext.setWindowContext(context, for: self)
     }
-    @ObjCMethod("windowRef") func windowRef() -> UnsafeMutableRawPointer? { nil }
+    /// The Carbon window of this one, which a program draws into with AGL;
+    /// nil without Carbon loaded.
+    @ObjCMethod("windowRef")
+    func windowRef() -> UnsafeMutableRawPointer? {
+        typealias Make = @convention(c) (UnsafeMutableRawPointer, Int32, Int32, Int32, Int32, UInt8) -> UnsafeMutableRawPointer?
+        let library = "/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon"
+        guard let symbol = Symbols.symbol(library, "_PerryCarbonWindowForNSWindow") else { return nil }
+        let content = contentView?.frame.size ?? frame.size
+        return unsafeBitCast(symbol, to: Make.self)(objcObject, Int32(frame.minX), Int32(frame.minY),
+                                                   Int32(content.width), Int32(content.height), isVisible() ? 1 : 0)
+    }
 
     /// A sheet is shown as a window of its own, over the top of this one;
     /// its handler hears it ended when it does, after it is put away.
