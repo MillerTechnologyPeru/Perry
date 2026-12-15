@@ -76,6 +76,20 @@ enum WindowListKeys {
     static let kCGWindowBackingLocationVideoMemory = "kCGWindowBackingLocationVideoMemory"
 }
 
+/// The legacy thumbnail API draws this process's own window into a context.
+@DarwinC("_CGContextCopyWindowContentsToRect")
+public func CGContextCopyWindowContentsToRect(_ context: Ref?, _ destination: CGRect,
+                                              _ owner: Int32, _ window: UInt32, _ source: CGRect) -> Int32 {
+    guard let context, owner == connection else { return 1001 }
+    typealias DrawWindow = @convention(c) (Ref, CGRect, UInt32, CGRect) -> Bool
+    let appKit = "/System/Library/Frameworks/AppKit.framework/AppKit"
+    let symbol = appKit.withCString { library in
+        "perry_appkit_draw_window_contents".withCString { providerSymbolLookup?(library, $0) }
+    }
+    guard let symbol else { return 1006 }
+    return unsafeBitCast(symbol, to: DrawWindow.self)(context, destination, window, source) ? 0 : 1001
+}
+
 // MARK: - Screen capture
 
 @c(_CGPreflightScreenCaptureAccess) public func CGPreflightScreenCaptureAccess() -> Bool { false }
