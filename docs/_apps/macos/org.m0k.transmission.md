@@ -39,6 +39,21 @@ reports:
     level: 3
     source: body
     notes: Shows its legal alert, then after I Accept its main window with the menu bar, the full toolbar, the status bar and the transfer list. A torrent opened with PERRY_APPKIT_OPEN shows its Add window; Add puts it in the list, where it verifies the local data and seeds, drawn with its progress bar. Quitting with it active asks to quit in Transmission's sheet, and Quit ends the app. Tested on afaa9c4d with #680.
+  - pr: 710
+    date: 2026-12-15
+    perry: "b7b926cb"
+    platform: macos
+    cpu: i386
+    app_version: "2.22"
+    hardware: HP Notebook
+    resolution: "515x351"
+    env:
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_APPKIT_QUIET_ALERTS=1"
+    os: Debian 12
+    level: 3
+    source: body
+    notes: Shows its main window with the toolbar, filter bar and status bar, and runs a two-minute test without crashing. Adding a torrent, its other windows and networking were not tried.
 ---
 
 The BitTorrent client's last release for Leopard, run as its i386 slice under
