@@ -115,6 +115,15 @@ static bool tracing(void) {
 
 #define TRACE(...) do { if (tracing()) warn(__VA_ARGS__); } while (0)
 
+// No QuickTime preference atoms are installed on a fresh system.
+OSErr qt_GetQuickTimePreference(OSType type, void ***atoms) QT_SYMBOL(GetQuickTimePreference);
+OSErr qt_GetQuickTimePreference(OSType type, void ***atoms) {
+    (void)type;
+    if (!atoms) return paramErr;
+    *atoms = NULL;
+    return fnfErr;
+}
+
 OSStatus qt_QTSetProcessProperty(OSType property_class, OSType property, uint32_t size,
                                  const void *value) QT_SYMBOL(QTSetProcessProperty);
 OSStatus qt_QTSetProcessProperty(OSType property_class, OSType property, uint32_t size,
@@ -3070,6 +3079,171 @@ static long handle_size(const void *handle) {
     return handle && size ? size(handle) : 0;
 }
 
+// MARK: - QuickTime atom containers
+
+// An atom is an offset into a relocatable Handle. The root follows the
+// container prefix. Atom header words and the child count are big-endian.
+typedef uint8_t **AtomContainer;
+enum { atom_root = 12, atom_header = 20 };
+
+static int child_count(const uint8_t *atom) { return atom[14] * 256 + atom[15]; }
+
+static uint8_t *atom_at(AtomContainer container, long offset) {
+    long size = handle_size(container);
+    if (!offset) offset = atom_root;
+    if (!container || !*container || offset < atom_root || offset > size - atom_header) return NULL;
+    uint8_t *atom = *container + offset;
+    uint32_t length = read_movie_word(atom);
+    return length >= atom_header && length <= size - offset ? atom : NULL;
+}
+
+OSErr qt_QTNewAtomContainer(AtomContainer *out) QT_SYMBOL(QTNewAtomContainer);
+OSErr qt_QTNewAtomContainer(AtomContainer *out) {
+    if (!out) return paramErr;
+    AtomContainer (*allocate)(long) = lookup_symbol(CORE_SERVICES, "_NewHandleClear");
+    if (!allocate) return unimpErr;
+    *out = allocate(atom_root + atom_header);
+    if (!*out) return memFullErr;
+    uint8_t *root = **out + atom_root;
+    movie_word(root, atom_header);
+    memcpy(root + 4, "sean", 4);
+    movie_word(root + 8, 1);
+    return noErr;
+}
+
+OSErr qt_QTDisposeAtomContainer(AtomContainer container) QT_SYMBOL(QTDisposeAtomContainer);
+OSErr qt_QTDisposeAtomContainer(AtomContainer container) {
+    void (*dispose)(void *) = lookup_symbol(CORE_SERVICES, "_DisposeHandle");
+    if (!dispose || !container) return paramErr;
+    dispose(container);
+    return noErr;
+}
+
+// Return the child matching a one-based index or ID. With neither
+// specified, walk all children to count those of the requested type.
+static long atom_child(AtomContainer container, long parent, OSType type, long id, int index, int *matches, long *foundID) {
+    *matches = 0;
+    uint8_t *atom = atom_at(container, parent);
+    if (!atom) return 0;
+    uint32_t size = read_movie_word(atom), offset = atom_header;
+    for (int n = 0; n < child_count(atom); n++) {
+        if (size - offset < atom_header) return 0;
+        uint8_t *child = atom + offset;
+        uint32_t length = read_movie_word(child);
+        if (length < atom_header || length > size - offset) return 0;
+        if (read_movie_word(child + 4) == type) {
+            ++*matches;
+            uint32_t identifier = read_movie_word(child + 8);
+            if ((id && identifier == (uint32_t)id) || *matches == index) {
+                if (foundID) *foundID = identifier;
+                return child - *container;
+            }
+        }
+        offset += length;
+    }
+    return 0;
+}
+
+int16_t qt_QTCountChildrenOfType(AtomContainer, long, OSType) QT_SYMBOL(QTCountChildrenOfType);
+int16_t qt_QTCountChildrenOfType(AtomContainer container, long parent, OSType type) {
+    int count;
+    atom_child(container, parent, type, 0, 0, &count, NULL);
+    return count;
+}
+
+long qt_QTFindChildByID(AtomContainer, long, OSType, long, int16_t *) QT_SYMBOL(QTFindChildByID);
+long qt_QTFindChildByID(AtomContainer container, long parent, OSType type, long id, int16_t *index) {
+    int count;
+    long offset = atom_child(container, parent, type, id, 0, &count, NULL);
+    if (index) *index = offset ? count : 0;
+    return offset;
+}
+
+long qt_QTFindChildByIndex(AtomContainer, long, OSType, int16_t, long *) QT_SYMBOL(QTFindChildByIndex);
+long qt_QTFindChildByIndex(AtomContainer container, long parent, OSType type, int16_t index, long *id) {
+    int count;
+    return atom_child(container, parent, type, 0, index, &count, id);
+}
+
+OSErr qt_QTInsertChild(AtomContainer, long, OSType, long, int16_t, long, const void *, long *) QT_SYMBOL(QTInsertChild);
+OSErr qt_QTInsertChild(AtomContainer container, long parent, OSType type, long id, int16_t index,
+                       long size, const void *data, long *out) {
+    if (out) *out = 0;
+    uint8_t *atom = atom_at(container, parent);
+    if (!atom || size < 0 || (size && !data) || index < 0) return paramErr;
+    long total = handle_size(container);
+    if (total > INT32_MAX - atom_header || size > INT32_MAX - atom_header - total) return memFullErr;
+    int children = child_count(atom);
+    if (children == UINT16_MAX || (!children && read_movie_word(atom) != atom_header)) return paramErr;
+    if (!parent) parent = atom_root;
+    long offset = parent + read_movie_word(atom);
+    if (index) {
+        int matches;
+        long found = atom_child(container, parent, type, 0, index, &matches, NULL);
+        if (found) offset = found;
+        else if (index != matches + 1) return paramErr;
+    }
+    if (id && qt_QTFindChildByID(container, parent, type, id, NULL)) return paramErr;
+    if (!id) {
+        id = 1;
+        while (qt_QTFindChildByID(container, parent, type, id, NULL)) ++id;
+    }
+    void (*resize)(void *, long) = lookup_symbol(CORE_SERVICES, "_SetHandleSize");
+    if (!resize) return unimpErr;
+    long extra = atom_header + size;
+    uint8_t *copy = calloc(1, total + extra);
+    if (!copy) return memFullErr;
+    memcpy(copy, *container, offset);
+    memcpy(copy + offset + extra, *container + offset, total - offset);
+    // Only the ancestors of the insertion grow.
+    long at = atom_root;
+    while (at <= parent) {
+        uint8_t *ancestor = atom_at(container, at);
+        if (!ancestor) { free(copy); return paramErr; }
+        long length = read_movie_word(ancestor);
+        if (at + length > parent) {
+            movie_word(copy + at, length + extra);
+            if (at == parent) break;
+            if (!child_count(ancestor)) { free(copy); return paramErr; }
+            at += atom_header;
+        } else at += length;
+    }
+    if (at != parent) { free(copy); return paramErr; }
+    copy[parent + 14] = (children + 1) >> 8;
+    copy[parent + 15] = children + 1;
+    movie_word(copy + offset, extra);
+    movie_word(copy + offset + 4, type);
+    movie_word(copy + offset + 8, id);
+    if (size) memcpy(copy + offset + atom_header, data, size);
+    resize(container, total + extra);
+    if (handle_size(container) != total + extra) { free(copy); return memFullErr; }
+    memcpy(*container, copy, total + extra);
+    free(copy);
+    if (out) *out = offset;
+    return noErr;
+}
+
+OSErr qt_QTGetAtomDataPtr(AtomContainer, long, long *, void **) QT_SYMBOL(QTGetAtomDataPtr);
+OSErr qt_QTGetAtomDataPtr(AtomContainer container, long offset, long *size, void **data) {
+    uint8_t *atom = atom_at(container, offset);
+    if (!atom || child_count(atom) || !data) return paramErr;
+    if (size) *size = read_movie_word(atom) - atom_header;
+    *data = atom + atom_header;
+    return noErr;
+}
+
+OSErr qt_QTCopyAtomDataToPtr(AtomContainer, long, Boolean, long, void *, long *) QT_SYMBOL(QTCopyAtomDataToPtr);
+OSErr qt_QTCopyAtomDataToPtr(AtomContainer container, long offset, Boolean allowSmaller, long size, void *data, long *actual) {
+    long length;
+    void *source;
+    OSErr error = qt_QTGetAtomDataPtr(container, offset, &length, &source);
+    if (error) return error;
+    if (actual) *actual = length;
+    if (length > size || (!allowSmaller && length != size) || (!data && length)) return paramErr;
+    if (length) memcpy(data, source, length);
+    return noErr;
+}
+
 static int32_t set_import_image(GraphicsInstance *importer, void *image) {
     if (!image) return noCodecErr;
     release_image(importer->image);
@@ -3880,19 +4054,10 @@ static ImageSequence *sequences;
 static uint32_t next_sequence;
 static pthread_mutex_t sequences_lock = PTHREAD_MUTEX_INITIALIZER;
 
-OSErr qt_DecompressSequenceBeginS(uint32_t *id, ImageDescription **description, const void *data,
-                                 long size, void *port, void *device, const Rect *source,
-                                 const MatrixRecord *matrix, int16_t mode, void *mask, uint16_t flags,
-                                 uint32_t accuracy, void *codec) QT_SYMBOL(DecompressSequenceBeginS);
-OSErr qt_DecompressSequenceBeginS(uint32_t *id, ImageDescription **description, const void *data,
-                                 long size, void *port, void *device, const Rect *source,
-                                 const MatrixRecord *matrix, int16_t mode, void *mask, uint16_t flags,
-                                 uint32_t accuracy, void *codec) {
-    (void)data; (void)size; (void)device; (void)flags; (void)accuracy; (void)codec;
-    if (!id) return paramErr;
-    *id = 0;
+static OSErr raw_sequence(ImageSequence *sequence, ImageDescription **description, void *port,
+                          const Rect *source, const MatrixRecord *matrix, int16_t mode, void *mask) {
     const ImageDescription *desc = description ? *description : NULL;
-    if (!desc || desc->size < sizeof(*desc) || !port || desc->width <= 0 || desc->height <= 0)
+    if (!desc || desc->size < sizeof(*desc) || desc->width <= 0 || desc->height <= 0)
         return paramErr;
     if (desc->codec != raw_codec || desc->depth != 32 || mask || (mode != 0 && mode != 64)) return noCodecErr;
     matrix = matrix ? matrix : &identity_matrix;
@@ -3906,13 +4071,79 @@ OSErr qt_DecompressSequenceBeginS(uint32_t *id, ImageDescription **description, 
     if (rect.left < 0 || rect.top < 0 || rect.right > desc->width || rect.bottom > desc->height ||
         rect.left >= rect.right || rect.top >= rect.bottom)
         return paramErr;
-    ImageSequence *sequence = malloc(sizeof(*sequence));
-    if (!sequence) return memFullErr;
     *sequence = (ImageSequence){
         .port = port, .source = rect, .source_width = desc->width, .source_height = desc->height,
         .a = d / determinant, .b = -b / determinant, .c = -c / determinant, .d = a / determinant,
         .tx = (c * ty - d * tx) / determinant, .ty = (b * tx - a * ty) / determinant,
     };
+    return noErr;
+}
+
+static OSErr draw_raw_frame(ImageSequence state, const uint8_t *data, long size, PixMap *map) {
+    size_t source_stride = (size_t)size / state.source_height;
+    if (size % state.source_height || source_stride < (size_t)state.source_width * 4) return paramErr;
+    if (!map || !map->baseAddr || map->pixelSize != 32 || (map->pixelFormat && map->pixelFormat != 32))
+        return noCodecErr;
+    Rect bounds = map->bounds;
+    size_t stride = map->rowBytes & 0x3fff;
+    if (bounds.right <= bounds.left || bounds.bottom <= bounds.top ||
+        stride < (size_t)(bounds.right - bounds.left) * 4) return paramErr;
+    uint8_t *base = map->baseAddr;
+    if ((uintptr_t)base >= (uintptr_t)data && (uintptr_t)base - (uintptr_t)data < (size_t)size)
+        return paramErr;
+    Rect rect = state.source;
+    for (int y = bounds.top; y < bounds.bottom; y++) {
+        uint8_t *row = base + (y - bounds.top) * stride;
+        for (int x = bounds.left; x < bounds.right; x++, row += 4) {
+            double sx = (x + 0.5) * state.a + (y + 0.5) * state.c + state.tx;
+            double sy = (x + 0.5) * state.b + (y + 0.5) * state.d + state.ty;
+            if (sx >= rect.left && sy >= rect.top && sx < rect.right && sy < rect.bottom)
+                memcpy(row, data + (int)sy * source_stride + (int)sx * 4, 4);
+        }
+    }
+    return noErr;
+}
+
+OSErr qt_FDecompressImage(const uint8_t *, ImageDescription **, PixMap **, const Rect *, const MatrixRecord *,
+                          int16_t, void *, PixMap **, const Rect *, uint32_t, void *, long, void *, void *) QT_SYMBOL(FDecompressImage);
+OSErr qt_FDecompressImage(const uint8_t *data, ImageDescription **description, PixMap **destination,
+                          const Rect *source, const MatrixRecord *matrix, int16_t mode, void *mask, PixMap **matte,
+                          const Rect *matteRect, uint32_t accuracy, void *codec, long bufferSize, void *dataProc, void *progress) {
+    (void)matteRect; (void)accuracy; (void)codec; (void)progress;
+    if (!destination || !*destination || !data) return paramErr;
+    if (matte || dataProc) return noCodecErr;
+    ImageSequence state;
+    OSErr error = raw_sequence(&state, description, NULL, source, matrix, mode, mask);
+    if (error) return error;
+    long size = (*description)->dataSize;
+    if (!size) {
+        int64_t packed = (int64_t)state.source_width * state.source_height * 4;
+        if (packed > INT32_MAX) return paramErr;
+        size = (long)packed;
+    }
+    if (size <= 0 || (bufferSize > 0 && size > bufferSize)) return paramErr;
+    return draw_raw_frame(state, data, size, *destination);
+}
+
+OSErr qt_DecompressSequenceBeginS(uint32_t *id, ImageDescription **description, const void *data,
+                                 long size, void *port, void *device, const Rect *source,
+                                 const MatrixRecord *matrix, int16_t mode, void *mask, uint16_t flags,
+                                 uint32_t accuracy, void *codec) QT_SYMBOL(DecompressSequenceBeginS);
+OSErr qt_DecompressSequenceBeginS(uint32_t *id, ImageDescription **description, const void *data,
+                                 long size, void *port, void *device, const Rect *source,
+                                 const MatrixRecord *matrix, int16_t mode, void *mask, uint16_t flags,
+                                 uint32_t accuracy, void *codec) {
+    (void)data; (void)size; (void)device; (void)flags; (void)accuracy; (void)codec;
+    if (!id) return paramErr;
+    *id = 0;
+    if (!port) return paramErr;
+    ImageSequence *sequence = malloc(sizeof(*sequence));
+    if (!sequence) return memFullErr;
+    OSErr error = raw_sequence(sequence, description, port, source, matrix, mode, mask);
+    if (error) {
+        free(sequence);
+        return error;
+    }
     pthread_mutex_lock(&sequences_lock);
     if (++next_sequence == 0) ++next_sequence;
     sequence->id = *id = next_sequence;
@@ -3940,29 +4171,7 @@ OSErr qt_DecompressSequenceFrameS(uint32_t id, const uint8_t *data, long size, u
     }
     state = *item;
     pthread_mutex_unlock(&sequences_lock);
-    size_t source_stride = (size_t)size / state.source_height;
-    if (size % state.source_height || source_stride < (size_t)state.source_width * 4) return paramErr;
-    PixMap *map = world_pixels(state.port);
-    if (!map || !map->baseAddr || map->pixelSize != 32 || (map->pixelFormat && map->pixelFormat != 32))
-        return noCodecErr;
-    Rect bounds = map->bounds;
-    size_t stride = map->rowBytes & 0x3fff;
-    if (bounds.right <= bounds.left || bounds.bottom <= bounds.top ||
-        stride < (size_t)(bounds.right - bounds.left) * 4) return paramErr;
-    uint8_t *base = map->baseAddr;
-    if ((uintptr_t)base >= (uintptr_t)data && (uintptr_t)base - (uintptr_t)data < (size_t)size)
-        return paramErr;
-    Rect rect = state.source;
-    for (int y = bounds.top; y < bounds.bottom; y++) {
-        uint8_t *row = base + (y - bounds.top) * stride;
-        for (int x = bounds.left; x < bounds.right; x++, row += 4) {
-            double sx = (x + 0.5) * state.a + (y + 0.5) * state.c + state.tx;
-            double sy = (x + 0.5) * state.b + (y + 0.5) * state.d + state.ty;
-            if (sx >= rect.left && sy >= rect.top && sx < rect.right && sy < rect.bottom)
-                memcpy(row, data + (int)sy * source_stride + (int)sx * 4, 4);
-        }
-    }
-    return noErr;
+    return draw_raw_frame(state, data, size, world_pixels(state.port));
 }
 
 OSErr qt_CDSequenceEnd(uint32_t id) QT_SYMBOL(CDSequenceEnd);
