@@ -1224,7 +1224,12 @@ open class NSButtonCell: NSActionCell {
         if let image, title.isEmpty || imagePosition == 1 {
             return CGSize(width: image.size.width + (bordered ? 16 : 0), height: max(image.size.height, bordered ? 21 : 0))
         }
-        return CGSize(width: (text + (bordered ? 28 : 4)).rounded(.up), height: bordered ? 21 : Text.lineHeight(font))
+        let height = bordered ? 21 : Text.lineHeight(font)
+        // An image beside the title, as it's drawn: its width and a gap.
+        if let image, imagePosition == 2 || imagePosition == 3 {
+            return CGSize(width: (text + image.size.width + 4 + (bordered ? 28 : 4)).rounded(.up), height: max(height, image.size.height))
+        }
+        return CGSize(width: (text + (bordered ? 28 : 4)).rounded(.up), height: height)
     }
 
     /// A button's size is its title's and image's, which don't wrap to the
