@@ -1,6 +1,7 @@
 import CPerryGeometry
 import Glibc
 import PerryObjCInterop
+import SpriteCore
 
 // SpriteKit's other nodes. A camera node is where its scene is seen from
 // (SKScene's sceneToView reads it). The rest are kept, for what an app sets
@@ -51,8 +52,8 @@ final class SKEmitterState: ObjectState {
     var target: SKNode?
     /// The particles' colours, alphas, scales and colour blends over their lives, by property.
     var sequences: [String: SKKeyframeSequence] = [:]
-    /// Its particles, once it has any (SpriteKitParticles.swift).
-    var system: SKParticleSystem?
+    /// Its particles (SpriteKitParticles.swift).
+    var system = ParticleSystem()
     deinit { ObjCRuntime.release(color) }
 
     /// Another emitter's settings.
@@ -195,7 +196,7 @@ open class SKEmitterNode: SKNode {
         return self
     }
     /// Its particles gone, and its count to emit begun again.
-    @ObjCMethod("resetSimulation") func resetSimulation() { emitter.system = nil }
+    @ObjCMethod("resetSimulation") func resetSimulation() { emitter.system = ParticleSystem() }
 
     /// Its particles as they would be `time` seconds on, in sixtieths of a second.
     @ObjCMethod("advanceSimulationTime:")
