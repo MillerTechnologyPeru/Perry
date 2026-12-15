@@ -786,6 +786,12 @@ public func NSApplicationMainSwift(_ argc: Int32, _ argv: UnsafeMutablePointer<U
     NSApplicationMain(argc, argv)
 }
 
+/// Whether Tab can focus every eligible responder, as in full keyboard access.
+@c(__NSKeyboardUISelectAnyValidResponder)
+public func NSKeyboardUISelectAnyValidResponder() -> Bool {
+    App.shared?.isFullKeyboardAccessEnabled() ?? false
+}
+
 /// NSBeep: nothing to hear.
 @c(_NSBeep)
 public func NSBeep() {}

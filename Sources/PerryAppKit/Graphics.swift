@@ -1408,6 +1408,9 @@ open class NSImage: NSObject {
     func getCacheDepthMatchesImageDepth() -> Bool { cacheDepthMatchesImageDepth }
 
 
+    @ObjCClassMethod("imageUnfilteredFileTypes")
+    static func imageUnfilteredFileTypes() -> NSObject { imageFileTypes() }
+
     @ObjCClassMethod("imageFileTypes")
     static func imageFileTypes() -> NSObject {
         NSMutableArray.of(["png", "jpg", "jpeg", "gif", "tif", "tiff", "pdf"].compactMap { $0.objCArgument().map(NSObject.init) })

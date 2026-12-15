@@ -19,6 +19,12 @@ private var windowServerConnection: Int32 { connection }
 @c(_CGSMainConnectionID) public func CGSMainConnectionID() -> Int32 { connection }
 @c(__CGSDefaultConnection) public func _CGSDefaultConnection() -> Int32 { connection }
 
+@c(_CGSInputModifierKeyState)
+public func CGSInputModifierKeyState(_ connection: Int32, _ modifier: UInt32) -> Bool {
+    guard modifier < 16 else { return false }
+    return CGEventSourceFlagsState(1) & (UInt64(1) << (16 + modifier)) != 0
+}
+
 /// CGSNewConnection(attributes, &connection): another connection is this
 /// process's one.
 @c(_CGSNewConnection)
