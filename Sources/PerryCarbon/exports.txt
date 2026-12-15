@@ -2701,6 +2701,8 @@ _GetModalDialogEventMask
 _GetParamText
 _GetStdFilterProc
 _HideDialogItem
+_HIShapeCreateWithQDRgn
+_HIShapeGetAsQDRgn
 _HIThemeApplyBackground
 _HIThemeBeginFocus
 _HIThemeBrushCreateCGColor

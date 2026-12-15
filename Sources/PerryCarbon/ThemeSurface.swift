@@ -156,3 +156,29 @@ func makeShape(_ region: Graphite2D.Region) -> UnsafeMutableRawPointer? {
     }
     return shape
 }
+
+/// HIShapeRef HIShapeCreateWithQDRgn(RgnHandle).
+@c(_HIShapeCreateWithQDRgn)
+public func HIShapeCreateWithQDRgn(_ region: RgnHandle?) -> UnsafeMutableRawPointer? { region.flatMap { makeShape(Regions.load($0)) } }
+
+private typealias ShapeEnumerate = @convention(c) (UnsafeRawPointer?, UInt32, UnsafeRawPointer?, UnsafeMutableRawPointer?) -> Int32
+private typealias ShapeRectangle = @convention(c) (Int32, UnsafeRawPointer?, UnsafePointer<HIRect>?, UnsafeMutableRawPointer?) -> Int32
+
+/// OSStatus HIShapeGetAsQDRgn(HIShapeRef, RgnHandle): the shape's rectangles,
+/// to whole pixels.
+@c(_HIShapeGetAsQDRgn)
+public func HIShapeGetAsQDRgn(_ shape: UnsafeRawPointer?, _ region: RgnHandle?) -> Int32 {
+    guard shape != nil, let region else { return -50 }
+    guard let enumerate = graphicsFunction("_HIShapeEnumerate", as: ShapeEnumerate.self) else { return -4 }
+    var pixels = Graphite2D.Region()
+    let add: ShapeRectangle = { message, _, box, pixels in
+        // kHIShapeEnumerateRect
+        if message == 2, let box, let pixels = pixels?.assumingMemoryBound(to: Graphite2D.Region.self) {
+            pixels.pointee = pixels.pointee.union(Graphite2D.Region(rect: GraphiteCore.Rect(box.pointee)))
+        }
+        return 0
+    }
+    let result = enumerate(shape, 0, unsafeBitCast(add, to: UnsafeRawPointer.self), &pixels)
+    if result == 0 { Regions.store(pixels, in: region) }
+    return result
+}
