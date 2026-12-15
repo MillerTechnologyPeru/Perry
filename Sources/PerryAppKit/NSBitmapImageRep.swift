@@ -32,6 +32,16 @@ open class NSImageRep: NSObject {
     @ObjCMethod("isOpaque") func repIsOpaque() -> Bool { !hasAlpha }
     @ObjCMethod("colorSpaceName") func repColorSpaceName() -> String { colorSpace }
     @ObjCMethod("setColorSpaceName:") func setRepColorSpaceName(_ name: String?) { if let name { colorSpace = name } }
+
+    /// The rep drawn into the current context: as an image of it alone is,
+    /// which draws the pixels the rep gives it.
+    @ObjCMethod("drawInRect:fromRect:operation:fraction:respectFlipped:hints:")
+    func draw(in rect: CGRect, from source: CGRect, operation: UInt, fraction: CGFloat, respectFlipped: Bool, hints: NSObject?) -> Bool {
+        let image = NSImage(size: size)
+        image.addRepresentation(self)
+        image.draw(in: rect, fraction: fraction, respectFlipped: respectFlipped)
+        return true
+    }
 }
 
 /// NSCachedImageRep: an image drawn into an offscreen window, from before
@@ -80,6 +90,9 @@ open class NSBitmapImageRep: NSImageRep {
 
     @ObjCMethod("init")
     public required override init() { super.init() }
+
+    /// The color space of the pixels, as an object: sRGB, as every color here is.
+    @ObjCMethod("colorSpace") func bitmapColorSpace() -> NSObject? { NSColorSpace.sRGBColorSpace() }
 
     @ObjCMethod("initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:bitmapFormat:bytesPerRow:bitsPerPixel:")
     public required init(planes: UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>?, pixelsWide: Int, pixelsHigh: Int,
