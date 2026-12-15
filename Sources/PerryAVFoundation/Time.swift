@@ -19,6 +19,9 @@ extension CMTime: ObjCScalar {
     static let scale: Int32 = 90000
 
     init(seconds: Double, timescale: Int32 = CMTime.scale) {
+        #if PERRY_MEDIA
+        self = PerryMediaTimeBridge.seconds(seconds, timescale: timescale)
+        #else
         guard seconds.isFinite, timescale > 0 else {
             self = seconds == .infinity ? CMTime(value: 0, timescale: 0, flags: CMTime.valid | CMTime.positiveInfinity, epoch: 0)
                 : seconds == -.infinity ? CMTime(value: 0, timescale: 0, flags: CMTime.valid | CMTime.negativeInfinity, epoch: 0)
@@ -26,6 +29,7 @@ extension CMTime: ObjCScalar {
             return
         }
         self.init(value: Int64((seconds * Double(timescale)).rounded()), timescale: timescale, flags: CMTime.valid, epoch: 0)
+        #endif
     }
 
     /// A time with a value: valid, and neither infinite nor indefinite.
@@ -156,6 +160,11 @@ private func combine(_ a: CMTime, _ b: CMTime, subtracting: Bool) -> CMTime {
     else if a.epoch == 0 { epoch = b.epoch }
     else if b.epoch == 0 { epoch = a.epoch }
     else { return .invalid }
+    #if PERRY_MEDIA
+    let result = PerryMediaTimeBridge.combine(a, b, subtracting: subtracting, epoch: epoch)
+    // Retain the ABI provider's lower-timescale fallback if MediaCore overflows.
+    if result.flags & (CMTime.positiveInfinity | CMTime.negativeInfinity) == 0 { return result }
+    #endif
     let (s, t) = (Int64(a.timescale), Int64(b.timescale))
     let multiple = s / greatestCommonDivisor(s, t) * t
     let rounded = (a.flags | b.flags) & CMTime.hasBeenRounded
@@ -188,7 +197,11 @@ private func combine(_ a: CMTime, _ b: CMTime, subtracting: Bool) -> CMTime {
 
 @c(_CMTimeMultiply) public func CMTimeMultiply(_ time: CMTime, _ multiplier: Int32) -> CMTime {
     guard time.isNumeric else { return time }
+    #if PERRY_MEDIA
+    return PerryMediaTimeBridge.multiply(time, by: Int64(multiplier))
+    #else
     return CMTime(value: time.value &* Int64(multiplier), timescale: time.timescale, flags: time.flags, epoch: time.epoch)
+    #endif
 }
 
 @c(_CMTimeMultiplyByFloat64) public func CMTimeMultiplyByFloat64(_ time: CMTime, _ multiplier: Double) -> CMTime {
@@ -201,9 +214,13 @@ private func combine(_ a: CMTime, _ b: CMTime, subtracting: Bool) -> CMTime {
     return CMTime(value: time.value &* Int64(multiplier) / Int64(divisor), timescale: time.timescale, flags: time.flags, epoch: time.epoch)
 }
 
-/// The rounding method is not looked at: to the nearest.
+/// Convert to another timescale using the requested rounding method.
 @c(_CMTimeConvertScale) public func CMTimeConvertScale(_ time: CMTime, _ timescale: Int32, _ method: UInt32) -> CMTime {
-    time.converted(to: timescale)
+    #if PERRY_MEDIA
+    return PerryMediaTimeBridge.convert(time, to: timescale, method: method)
+    #else
+    return time.converted(to: timescale)
+    #endif
 }
 
 @c(_CMTimeAbsoluteValue) public func CMTimeAbsoluteValue(_ time: CMTime) -> CMTime {
@@ -515,11 +532,27 @@ public func CMSampleBufferGetFormatDescription(_ buffer: UnsafeMutableRawPointer
 }
 
 @c(_CMSampleBufferGetPresentationTimeStamp) public func CMSampleBufferGetPresentationTimeStamp(_ buffer: UnsafeMutableRawPointer?) -> CMTime {
-    SampleBuffer.states[buffer]?.timings.first?.presentationTimeStamp ?? .invalid
+    #if PERRY_MEDIA
+    guard let timings = SampleBuffer.states[buffer]?.timings, let first = timings.first else { return .invalid }
+    return timings.dropFirst().reduce(first.presentationTimeStamp) {
+        CMTimeMinimum($0, $1.presentationTimeStamp)
+    }
+    #else
+    return SampleBuffer.states[buffer]?.timings.first?.presentationTimeStamp ?? .invalid
+    #endif
 }
 
 @c(_CMSampleBufferGetDuration) public func CMSampleBufferGetDuration(_ buffer: UnsafeMutableRawPointer?) -> CMTime {
-    SampleBuffer.states[buffer]?.timings.first?.duration ?? .invalid
+    #if PERRY_MEDIA
+    guard let state = SampleBuffer.states[buffer], state.count > 0, let first = state.timings.first else { return .invalid }
+    if state.timings.count == 1 {
+        return PerryMediaTimeBridge.multiply(first.duration, by: Int64(state.count))
+    }
+    guard state.timings.count == state.count else { return .invalid }
+    return state.timings.dropFirst().reduce(first.duration) { CMTimeAdd($0, $1.duration) }
+    #else
+    return SampleBuffer.states[buffer]?.timings.first?.duration ?? .invalid
+    #endif
 }
 
 /// One timing entry stands for every sample.
@@ -528,7 +561,22 @@ public func CMSampleBufferGetSampleTimingInfo(_ buffer: UnsafeMutableRawPointer?
                                               _ out: UnsafeMutablePointer<CMSampleTimingInfo>?) -> Int32 {
     guard let state = SampleBuffer.states[buffer], let out else { return -12730 }
     guard !state.timings.isEmpty, index >= 0, index < max(state.count, state.timings.count) else { return -12736 }   // kCMSampleBufferError_BufferHasNoSampleTimingInfo
+    #if PERRY_MEDIA
+    guard index < state.count, state.timings.count == 1 || index < state.timings.count else { return -12736 }
+    if state.timings.count == 1 {
+        var timing = state.timings[0]
+        if index > 0 {
+            let offset = PerryMediaTimeBridge.multiply(timing.duration, by: Int64(index))
+            timing.presentationTimeStamp = CMTimeAdd(timing.presentationTimeStamp, offset)
+            timing.decodeTimeStamp = CMTimeAdd(timing.decodeTimeStamp, offset)
+        }
+        out.pointee = timing
+    } else {
+        out.pointee = state.timings[index]
+    }
+    #else
     out.pointee = state.timings[state.timings.count == 1 ? 0 : index]
+    #endif
     return 0
 }
 
