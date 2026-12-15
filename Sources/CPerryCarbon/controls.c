@@ -41,6 +41,7 @@ struct carbon_control {
     uint32_t addedFeatures, removedFeatures;
     uint8_t hilite;
     bool dragTracking, custom, needsDisplay;
+    RgnHandle damage;  // View-local. NULL with needsDisplay means the whole view.
     int32_t viewSize;
     void *action, *definition, *colorProc, *keyFilter;
     Handle dataHandle;
@@ -352,6 +353,7 @@ void carbon_DisposeControl(ControlRef control) {
         SEND(control->view, "removeFromSuperview");
         SEND(control->view, "release");
     }
+    carbon_region_dispose(control->damage);
     free(control->radios);
     carbon_target_free(control->target);
     control->magic = 0;
@@ -901,11 +903,14 @@ void carbon_display_views(void) {
             if (!each || !view->needsDisplay || !view->visible) continue;
             WindowRef window = carbon_window_from(view->window);
             if (!window || !window->visible) continue;
+            RgnHandle damage = view->damage;
+            view->damage = NULL;
             view->needsDisplay = false;
-            if (carbon_draw_control_event(window, view->target, view, view->bounds) && carbon_window_from(window))
-                carbon_port_flush(window->port);
+            carbon_draw_control_event(window, view->target, view, view->bounds, damage);
+            carbon_region_dispose(damage);
         }
         free(pending);
+        carbon_present_views();
     }
     drawing = false;
 }
@@ -913,6 +918,8 @@ void carbon_display_views(void) {
 OSStatus carbon_HIViewSetNeedsDisplay(ControlRef control, Boolean needs) CARBON_SYMBOL(HIViewSetNeedsDisplay);
 OSStatus carbon_HIViewSetNeedsDisplay(ControlRef control, Boolean needs) {
     if (!(control = control_from(control))) return paramErr;
+    carbon_region_dispose(control->damage);
+    control->damage = NULL;
     control->needsDisplay = needs;
     if (control->view && needs) ((void (*)(id, SEL, signed char))objc_send)(control->view, SELECTOR("setNeedsDisplay:"), 1);
     return noErr;
@@ -2311,8 +2318,28 @@ OSStatus carbon_release_control(ControlRef control) {
 
 OSStatus carbon_HIViewSetNeedsDisplayInRegion(ControlRef, RgnHandle, Boolean) CARBON_SYMBOL(HIViewSetNeedsDisplayInRegion);
 OSStatus carbon_HIViewSetNeedsDisplayInRegion(ControlRef control, RgnHandle region, Boolean needs) {
-    (void)region;
-    return carbon_HIViewSetNeedsDisplay(control, needs);
+    if (!region) return carbon_HIViewSetNeedsDisplay(control, needs);
+    if (!(control = control_from(control)) || !*region) return paramErr;
+    if (!control->damage && control->needsDisplay == !!needs) return noErr;
+    Rect bounds = {0, 0, control->bounds.bottom - control->bounds.top, control->bounds.right - control->bounds.left};
+    RgnHandle limit = carbon_region_new(&bounds);
+    if (!limit) return memFullErr;
+    if (!control->damage) control->damage = carbon_region_new(control->needsDisplay ? &bounds : NULL);
+    if (!control->damage) {
+        carbon_region_dispose(limit);
+        return memFullErr;
+    }
+    if (needs) {
+        carbon_UnionRgn(control->damage, region, control->damage);
+        carbon_SectRgn(control->damage, limit, control->damage);
+    } else {
+        carbon_DiffRgn(control->damage, region, control->damage);
+    }
+    carbon_region_dispose(limit);
+    if (carbon_EmptyRgn(control->damage)) return carbon_HIViewSetNeedsDisplay(control, false);
+    control->needsDisplay = true;
+    if (control->view && needs) ((void (*)(id, SEL, signed char))objc_send)(control->view, SELECTOR("setNeedsDisplay:"), 1);
+    return noErr;
 }
 
 OSStatus carbon_HIViewSetZOrder(ControlRef, uint32_t, ControlRef) CARBON_SYMBOL(HIViewSetZOrder);
@@ -2376,8 +2403,13 @@ OSStatus carbon_HIViewSetActivated(ControlRef view, Boolean active) {
 
 OSStatus carbon_HIViewSetNeedsDisplayInRect(ControlRef, const HIRect *, Boolean) CARBON_SYMBOL(HIViewSetNeedsDisplayInRect);
 OSStatus carbon_HIViewSetNeedsDisplayInRect(ControlRef view, const HIRect *rect, Boolean needs) {
-    (void)rect;
-    return carbon_HIViewSetNeedsDisplay(view, needs);
+    if (!rect) return carbon_HIViewSetNeedsDisplay(view, needs);
+    Rect bounds = rect_of(*rect);
+    RgnHandle region = carbon_region_new(&bounds);
+    if (!region) return memFullErr;
+    OSStatus status = carbon_HIViewSetNeedsDisplayInRegion(view, region, needs);
+    carbon_region_dispose(region);
+    return status;
 }
 
 OSStatus carbon_CreateRelevanceBarControl(WindowRef, const Rect *, int32_t, int32_t, int32_t, ControlRef *)
