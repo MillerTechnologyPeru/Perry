@@ -1163,11 +1163,5 @@ public func CFTimeZoneGetNextDaylightSavingTimeTransition(_ zone: id?, _ time: D
 /// one NSProcessInfo reports.
 @c(__CFCopySystemVersionDictionary)
 public func CFCopySystemVersionDictionary() -> UnsafeMutableRawPointer? {
-    let version = Process.sdkVersion
-    let text = "\(version.majorVersion).\(version.minorVersion)" + (version.patchVersion > 0 ? ".\(version.patchVersion)" : "")
-    let dictionary: [String: PropertyValue] = [
-        "ProductName": .string("Mac OS X"), "ProductVersion": .string(text), "ProductBuildVersion": .string(Process.buildVersion),
-        "ProductCopyright": .string(""),
-    ]
-    return PropertyValue.dictionary(dictionary).object().flatMap { ObjC.retain($0) }
+    ObjC.retain(PropertyLists.object(PropertyLists.systemVersion, mutability: 0))
 }
