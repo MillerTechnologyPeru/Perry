@@ -34,6 +34,49 @@ typedef void (*input_callback)(void *user, void *queue, AudioQueueBuffer *buffer
                                const AudioStreamPacketDescription *descriptions);
 typedef void (*property_listener)(void *user, void *queue, uint32_t property);
 
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+extern OSStatus perry_media_queue_new(const void *, output_callback, void *, void *, void (*)(void *), void **);
+extern OSStatus perry_media_queue_dispose(void *, uint8_t);
+extern OSStatus perry_media_queue_allocate(void *, uint32_t, uint32_t, void *);
+extern OSStatus perry_media_queue_free(void *, void *);
+extern OSStatus perry_media_queue_enqueue(void *, void *, uint32_t, const void *);
+extern OSStatus perry_media_queue_enqueue_parameters(void *, void *, uint32_t, const void *, uint32_t, uint32_t,
+                                                     uint32_t, const void *, const void *, void *);
+extern OSStatus perry_media_queue_start(void *, const void *);
+extern OSStatus perry_media_queue_prime(void *, uint32_t, uint32_t *);
+extern OSStatus perry_media_queue_pause(void *);
+extern OSStatus perry_media_queue_flush(void *);
+extern OSStatus perry_media_queue_stop(void *, uint8_t);
+extern OSStatus perry_media_queue_reset(void *);
+extern OSStatus perry_media_queue_time(void *, void *, void *, uint8_t *);
+extern OSStatus perry_media_queue_get_property(void *, uint32_t, void *, uint32_t *);
+extern OSStatus perry_media_queue_property_size(void *, uint32_t, uint32_t *);
+extern OSStatus perry_media_queue_set_property(void *, uint32_t, const void *, uint32_t);
+extern OSStatus perry_media_queue_listener(void *, uint32_t, property_listener, void *, uint8_t);
+extern OSStatus perry_media_queue_get_parameter(void *, uint32_t, float *);
+extern OSStatus perry_media_queue_set_parameter(void *, uint32_t, float);
+extern OSStatus perry_media_queue_timeline(void *, void *, uint8_t);
+extern OSStatus perry_media_queue_offline_format(void *, const void *, const void *);
+extern OSStatus perry_media_queue_offline_render(void *, const void *, void *, uint32_t);
+
+typedef struct media_queue {
+    uint32_t magic;
+    void *reference;
+} media_queue;
+#define MEDIA_QUEUE_MAGIC FOURCC('p', 'm', 'a', 'q')
+static media_queue *media_queue_valid(void *handle) {
+    media_queue *queue = handle;
+    return queue && queue->magic == MEDIA_QUEUE_MAGIC ? queue : NULL;
+}
+// Media releases the context after the final callback, including on a drain.
+static void release_media_queue(void *context) { free(context); }
+#define MEDIA_QUEUE_RETURN(handle, call) do { \
+    media_queue *mq = media_queue_valid(handle); \
+    if (mq) return (call); \
+} while (0)
+#endif
+
+
 uint64_t darwin_AudioGetCurrentHostTime(void) DARWIN_SYMBOL(AudioGetCurrentHostTime);
 
 #define kAudioQueueProperty_IsRunning FOURCC('a', 'q', 'r', 'n')
@@ -394,6 +437,19 @@ OSStatus darwin_AudioQueueNewOutput(const AudioStreamBasicDescription *format, o
                                     void *run_loop, const void *mode, uint32_t flags, void **out) DARWIN_SYMBOL(AudioQueueNewOutput);
 OSStatus darwin_AudioQueueNewOutput(const AudioStreamBasicDescription *format, output_callback callback, void *user,
                                     void *run_loop, const void *mode, uint32_t flags, void **out) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    // Perry run loops are not Foundation run loops. Keep their existing delivery.
+    if (!run_loop && format && callback && out) {
+        *out = NULL;
+        media_queue *mq = calloc(1, sizeof *mq);
+        if (!mq) return kAudio_MemFullError;
+        mq->magic = MEDIA_QUEUE_MAGIC;
+        OSStatus status = perry_media_queue_new(format, callback, user, mq, release_media_queue, &mq->reference);
+        if (!status) { *out = mq; return 0; }
+        free(mq);
+        // The legacy backend can support formats unavailable in Media.
+    }
+#endif
     return create(format, callback, NULL, user, run_loop, out);
 }
 
@@ -409,6 +465,10 @@ OSStatus darwin_AudioQueueNewInput(const AudioStreamBasicDescription *format, in
 
 OSStatus darwin_AudioQueueDispose(void *handle, uint8_t immediate) DARWIN_SYMBOL(AudioQueueDispose);
 OSStatus darwin_AudioQueueDispose(void *handle, uint8_t immediate) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    MEDIA_QUEUE_RETURN(handle, perry_media_queue_dispose(mq->reference, immediate));
+#endif
+
     queue *q = valid(handle);
     if (!q) return kAudio_ParamError;
     pthread_mutex_lock(&q->lock);
@@ -445,6 +505,10 @@ OSStatus darwin_AudioQueueAllocateBufferWithPacketDescriptions(void *handle, uin
     DARWIN_SYMBOL(AudioQueueAllocateBufferWithPacketDescriptions);
 OSStatus darwin_AudioQueueAllocateBufferWithPacketDescriptions(void *handle, uint32_t capacity, uint32_t descriptions,
                                                                AudioQueueBuffer **out) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    MEDIA_QUEUE_RETURN(handle, perry_media_queue_allocate(mq->reference, capacity, descriptions, out));
+#endif
+
     if (!valid(handle) || !out) return kAudio_ParamError;
     size_t header = (sizeof(AudioQueueBuffer) + 15) & ~(size_t)15;
     size_t table = (size_t)descriptions * sizeof(AudioStreamPacketDescription);
@@ -461,11 +525,19 @@ OSStatus darwin_AudioQueueAllocateBufferWithPacketDescriptions(void *handle, uin
 
 OSStatus darwin_AudioQueueAllocateBuffer(void *handle, uint32_t capacity, AudioQueueBuffer **out) DARWIN_SYMBOL(AudioQueueAllocateBuffer);
 OSStatus darwin_AudioQueueAllocateBuffer(void *handle, uint32_t capacity, AudioQueueBuffer **out) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    MEDIA_QUEUE_RETURN(handle, perry_media_queue_allocate(mq->reference, capacity, 0, out));
+#endif
+
     return darwin_AudioQueueAllocateBufferWithPacketDescriptions(handle, capacity, 0, out);
 }
 
 OSStatus darwin_AudioQueueFreeBuffer(void *handle, AudioQueueBuffer *buffer) DARWIN_SYMBOL(AudioQueueFreeBuffer);
 OSStatus darwin_AudioQueueFreeBuffer(void *handle, AudioQueueBuffer *buffer) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    MEDIA_QUEUE_RETURN(handle, perry_media_queue_free(mq->reference, buffer));
+#endif
+
     queue *q = valid(handle);
     if (!q || !buffer) return kAudio_ParamError;
     pthread_mutex_lock(&q->lock);
@@ -486,6 +558,10 @@ OSStatus darwin_AudioQueueEnqueueBuffer(void *handle, AudioQueueBuffer *buffer, 
                                         const AudioStreamPacketDescription *descriptions) DARWIN_SYMBOL(AudioQueueEnqueueBuffer);
 OSStatus darwin_AudioQueueEnqueueBuffer(void *handle, AudioQueueBuffer *buffer, uint32_t count,
                                         const AudioStreamPacketDescription *descriptions) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    MEDIA_QUEUE_RETURN(handle, perry_media_queue_enqueue(mq->reference, buffer, count, descriptions));
+#endif
+
     queue *q = valid(handle);
     if (!q || !buffer) return kAudioQueueErr_InvalidBuffer;
     if (!buffer->mAudioDataByteSize && !q->input) return kAudioQueueErr_BufferEmpty;
@@ -520,6 +596,10 @@ OSStatus darwin_AudioQueueEnqueueBufferWithParameters(void *handle, AudioQueueBu
                                                       const AudioStreamPacketDescription *descriptions, uint32_t trim_start,
                                                       uint32_t trim_end, uint32_t parameters, const void *values,
                                                       const AudioTimeStamp *start, AudioTimeStamp *actual) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    MEDIA_QUEUE_RETURN(handle, perry_media_queue_enqueue_parameters(mq->reference, buffer, count, descriptions, trim_start, trim_end, parameters, values, start, actual));
+#endif
+
     if (actual) memset(actual, 0, sizeof *actual);
     return darwin_AudioQueueEnqueueBuffer(handle, buffer, count, descriptions);
 }
@@ -528,6 +608,10 @@ OSStatus darwin_AudioQueueEnqueueBufferWithParameters(void *handle, AudioQueueBu
 
 OSStatus darwin_AudioQueueStart(void *handle, const AudioTimeStamp *start) DARWIN_SYMBOL(AudioQueueStart);
 OSStatus darwin_AudioQueueStart(void *handle, const AudioTimeStamp *start) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    MEDIA_QUEUE_RETURN(handle, perry_media_queue_start(mq->reference, start));
+#endif
+
     queue *q = valid(handle);
     if (!q) return kAudio_ParamError;
     if (build(q)) perry_gst_get()->set_state(q->pipeline, PERRY_GST_STATE_PLAYING);
@@ -544,6 +628,10 @@ OSStatus darwin_AudioQueueStart(void *handle, const AudioTimeStamp *start) {
 
 OSStatus darwin_AudioQueuePrime(void *handle, uint32_t frames, uint32_t *prepared) DARWIN_SYMBOL(AudioQueuePrime);
 OSStatus darwin_AudioQueuePrime(void *handle, uint32_t frames, uint32_t *prepared) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    MEDIA_QUEUE_RETURN(handle, perry_media_queue_prime(mq->reference, frames, prepared));
+#endif
+
     if (!valid(handle)) return kAudio_ParamError;
     if (prepared) *prepared = 0;
     return 0;
@@ -551,6 +639,10 @@ OSStatus darwin_AudioQueuePrime(void *handle, uint32_t frames, uint32_t *prepare
 
 OSStatus darwin_AudioQueuePause(void *handle) DARWIN_SYMBOL(AudioQueuePause);
 OSStatus darwin_AudioQueuePause(void *handle) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    MEDIA_QUEUE_RETURN(handle, perry_media_queue_pause(mq->reference));
+#endif
+
     queue *q = valid(handle);
     if (!q) return kAudio_ParamError;
     pthread_mutex_lock(&q->lock);
@@ -563,12 +655,20 @@ OSStatus darwin_AudioQueuePause(void *handle) {
 
 /// Everything enqueued is played; nothing to do, as each buffer is.
 OSStatus darwin_AudioQueueFlush(void *handle) DARWIN_SYMBOL(AudioQueueFlush);
-OSStatus darwin_AudioQueueFlush(void *handle) { return valid(handle) ? 0 : kAudio_ParamError; }
+OSStatus darwin_AudioQueueFlush(void *handle) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    MEDIA_QUEUE_RETURN(handle, perry_media_queue_flush(mq->reference));
+#endif
+ return valid(handle) ? 0 : kAudio_ParamError; }
 
 /// Stopping at once drops what is enqueued; otherwise the queue stops when
 /// it has played it.
 OSStatus darwin_AudioQueueStop(void *handle, uint8_t immediate) DARWIN_SYMBOL(AudioQueueStop);
 OSStatus darwin_AudioQueueStop(void *handle, uint8_t immediate) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    MEDIA_QUEUE_RETURN(handle, perry_media_queue_stop(mq->reference, immediate));
+#endif
+
     queue *q = valid(handle);
     if (!q) return kAudio_ParamError;
     pthread_mutex_lock(&q->lock);
@@ -598,6 +698,10 @@ OSStatus darwin_AudioQueueStop(void *handle, uint8_t immediate) {
 
 OSStatus darwin_AudioQueueReset(void *handle) DARWIN_SYMBOL(AudioQueueReset);
 OSStatus darwin_AudioQueueReset(void *handle) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    MEDIA_QUEUE_RETURN(handle, perry_media_queue_reset(mq->reference));
+#endif
+
     queue *q = valid(handle);
     if (!q) return kAudio_ParamError;
     pthread_mutex_lock(&q->lock);
@@ -610,6 +714,10 @@ OSStatus darwin_AudioQueueReset(void *handle) {
 OSStatus darwin_AudioQueueGetCurrentTime(void *handle, void *timeline, AudioTimeStamp *time, uint8_t *discontinuity)
     DARWIN_SYMBOL(AudioQueueGetCurrentTime);
 OSStatus darwin_AudioQueueGetCurrentTime(void *handle, void *timeline, AudioTimeStamp *time, uint8_t *discontinuity) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    MEDIA_QUEUE_RETURN(handle, perry_media_queue_time(mq->reference, timeline, time, discontinuity));
+#endif
+
     queue *q = valid(handle);
     if (!q) return kAudio_ParamError;
     if (time) {
@@ -625,6 +733,10 @@ OSStatus darwin_AudioQueueGetCurrentTime(void *handle, void *timeline, AudioTime
 
 OSStatus darwin_AudioQueueGetProperty(void *handle, uint32_t id, void *value, uint32_t *size) DARWIN_SYMBOL(AudioQueueGetProperty);
 OSStatus darwin_AudioQueueGetProperty(void *handle, uint32_t id, void *value, uint32_t *size) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    MEDIA_QUEUE_RETURN(handle, perry_media_queue_get_property(mq->reference, id, value, size));
+#endif
+
     queue *q = valid(handle);
     if (!q || !value || !size) return kAudio_ParamError;
     switch (id) {
@@ -654,6 +766,10 @@ OSStatus darwin_AudioQueueGetProperty(void *handle, uint32_t id, void *value, ui
 
 OSStatus darwin_AudioQueueGetPropertySize(void *handle, uint32_t id, uint32_t *size) DARWIN_SYMBOL(AudioQueueGetPropertySize);
 OSStatus darwin_AudioQueueGetPropertySize(void *handle, uint32_t id, uint32_t *size) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    MEDIA_QUEUE_RETURN(handle, perry_media_queue_property_size(mq->reference, id, size));
+#endif
+
     queue *q = valid(handle);
     if (!q || !size) return kAudio_ParamError;
     switch (id) {
@@ -666,6 +782,10 @@ OSStatus darwin_AudioQueueGetPropertySize(void *handle, uint32_t id, uint32_t *s
 
 OSStatus darwin_AudioQueueSetProperty(void *handle, uint32_t id, const void *value, uint32_t size) DARWIN_SYMBOL(AudioQueueSetProperty);
 OSStatus darwin_AudioQueueSetProperty(void *handle, uint32_t id, const void *value, uint32_t size) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    MEDIA_QUEUE_RETURN(handle, perry_media_queue_set_property(mq->reference, id, value, size));
+#endif
+
     queue *q = valid(handle);
     if (!q) return kAudio_ParamError;
     if (id == kAudioQueueProperty_MagicCookie) {
@@ -684,6 +804,10 @@ OSStatus darwin_AudioQueueSetProperty(void *handle, uint32_t id, const void *val
 OSStatus darwin_AudioQueueAddPropertyListener(void *handle, uint32_t id, property_listener proc, void *user)
     DARWIN_SYMBOL(AudioQueueAddPropertyListener);
 OSStatus darwin_AudioQueueAddPropertyListener(void *handle, uint32_t id, property_listener proc, void *user) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    MEDIA_QUEUE_RETURN(handle, perry_media_queue_listener(mq->reference, id, proc, user, 1));
+#endif
+
     queue *q = valid(handle);
     if (!q || !proc) return kAudio_ParamError;
     pthread_mutex_lock(&q->lock);
@@ -697,6 +821,10 @@ OSStatus darwin_AudioQueueAddPropertyListener(void *handle, uint32_t id, propert
 OSStatus darwin_AudioQueueRemovePropertyListener(void *handle, uint32_t id, property_listener proc, void *user)
     DARWIN_SYMBOL(AudioQueueRemovePropertyListener);
 OSStatus darwin_AudioQueueRemovePropertyListener(void *handle, uint32_t id, property_listener proc, void *user) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    MEDIA_QUEUE_RETURN(handle, perry_media_queue_listener(mq->reference, id, proc, user, 0));
+#endif
+
     queue *q = valid(handle);
     if (!q) return kAudio_ParamError;
     pthread_mutex_lock(&q->lock);
@@ -713,6 +841,10 @@ OSStatus darwin_AudioQueueRemovePropertyListener(void *handle, uint32_t id, prop
 
 DARWIN_FLOAT_ABI OSStatus darwin_AudioQueueSetParameter(void *handle, uint32_t id, float value) DARWIN_SYMBOL(AudioQueueSetParameter);
 DARWIN_FLOAT_ABI OSStatus darwin_AudioQueueSetParameter(void *handle, uint32_t id, float value) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    MEDIA_QUEUE_RETURN(handle, perry_media_queue_set_parameter(mq->reference, id, value));
+#endif
+
     queue *q = valid(handle);
     if (!q) return kAudio_ParamError;
     if (id == kAudioQueueParam_Volume) {
@@ -725,6 +857,10 @@ DARWIN_FLOAT_ABI OSStatus darwin_AudioQueueSetParameter(void *handle, uint32_t i
 
 OSStatus darwin_AudioQueueGetParameter(void *handle, uint32_t id, float *value) DARWIN_SYMBOL(AudioQueueGetParameter);
 OSStatus darwin_AudioQueueGetParameter(void *handle, uint32_t id, float *value) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    MEDIA_QUEUE_RETURN(handle, perry_media_queue_get_parameter(mq->reference, id, value));
+#endif
+
     queue *q = valid(handle);
     if (!q || !value) return kAudio_ParamError;
     *value = id == kAudioQueueParam_Volume ? (float)q->volume : 0;
@@ -737,6 +873,10 @@ OSStatus darwin_AudioQueueGetParameter(void *handle, uint32_t id, float *value) 
 OSStatus darwin_AudioQueueSetOfflineRenderFormat(void *queue, const void *format, const void *layout)
     DARWIN_SYMBOL(AudioQueueSetOfflineRenderFormat);
 OSStatus darwin_AudioQueueSetOfflineRenderFormat(void *queue, const void *format, const void *layout) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    MEDIA_QUEUE_RETURN(queue, perry_media_queue_offline_format(mq->reference, format, layout));
+#endif
+
     (void)queue, (void)format, (void)layout;
     perry_audio_trace("audio queue %p: offline render format refused", queue);
     return -66626;
@@ -745,7 +885,29 @@ OSStatus darwin_AudioQueueSetOfflineRenderFormat(void *queue, const void *format
 OSStatus darwin_AudioQueueOfflineRender(void *queue, const void *time, void *buffer, uint32_t frames)
     DARWIN_SYMBOL(AudioQueueOfflineRender);
 OSStatus darwin_AudioQueueOfflineRender(void *queue, const void *time, void *buffer, uint32_t frames) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    MEDIA_QUEUE_RETURN(queue, perry_media_queue_offline_render(mq->reference, time, buffer, frames));
+#endif
+
     (void)queue, (void)time, (void)buffer, (void)frames;
     perry_audio_trace("audio queue %p: offline render refused", queue);
     return -66626;
 }
+
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+OSStatus darwin_AudioQueueCreateTimeline(void *handle, void **timeline) DARWIN_SYMBOL(AudioQueueCreateTimeline);
+OSStatus darwin_AudioQueueCreateTimeline(void *handle, void **timeline) {
+    MEDIA_QUEUE_RETURN(handle, perry_media_queue_timeline(mq->reference, timeline, 1));
+    if (!valid(handle) || !timeline) return kAudio_ParamError;
+    *timeline = malloc(1);
+    return *timeline ? 0 : kAudio_MemFullError;
+}
+
+OSStatus darwin_AudioQueueDisposeTimeline(void *handle, void *timeline) DARWIN_SYMBOL(AudioQueueDisposeTimeline);
+OSStatus darwin_AudioQueueDisposeTimeline(void *handle, void *timeline) {
+    MEDIA_QUEUE_RETURN(handle, perry_media_queue_timeline(mq->reference, timeline, 0));
+    if (!valid(handle) || !timeline) return kAudio_ParamError;
+    free(timeline);
+    return 0;
+}
+#endif
