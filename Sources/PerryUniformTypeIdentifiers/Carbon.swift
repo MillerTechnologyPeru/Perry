@@ -592,6 +592,13 @@ public func UpTime() -> UInt64 {
 @DarwinC("_AbsoluteToNanoseconds") public func AbsoluteToNanoseconds(_ time: UInt64) -> UInt64 { time }
 @DarwinC("_NanosecondsToAbsolute") public func NanosecondsToAbsolute(_ time: UInt64) -> UInt64 { time }
 
+/// AbsoluteTime AddAbsoluteToAbsolute(AbsoluteTime, AbsoluteTime) and
+/// SubAbsoluteFromAbsolute(AbsoluteTime left, AbsoluteTime right).
+@DarwinC("_AddAbsoluteToAbsolute")
+public func AddAbsoluteToAbsolute(_ first: UInt64, _ second: UInt64) -> UInt64 { first &+ second }
+@DarwinC("_SubAbsoluteFromAbsolute")
+public func SubAbsoluteFromAbsolute(_ left: UInt64, _ right: UInt64) -> UInt64 { left &- right }
+
 @DarwinC("_AbsoluteToDuration")
 public func AbsoluteToDuration(_ time: UInt64) -> Int32 {
     if time >= 1_000_000 { return Int32(clamping: time / 1_000_000) }
