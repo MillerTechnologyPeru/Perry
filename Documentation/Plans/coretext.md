@@ -265,13 +265,22 @@ when it has nothing to give:
 - **Speed.** Shaping costs more than adding up advances, and apps measure the
   same strings repeatedly. The engine needs a cache of shaped items from
   phase 1, measured before phase 3 turns it on. After phase 2, 70,000
-  characters take about 0.1 s to shape and 0.01 s to break on a Mac; apps'
-  short strings are slower than before. In a debug build on a busy machine,
-  making and measuring a label's line takes 120 to 180 µs with the engine and
-  45 to 65 µs without; 400 characters take 1.6 to 1.9 ms and 0.4 ms. The same
-  label again costs as much as a new one, and where
-  the time goes hasn't been looked into. That, and a release build's times,
-  come before the engine is on by default.
+  characters take about 0.1 s to shape and 0.01 s to break on a Mac. Making
+  and measuring one line takes this long in Perry, in an arm64 release build
+  in Docker on a Mac (the fastest tenth of 4,000 lines, as the machine was
+  busy; a debug build is about ten times slower):
+
+  | | Engine, at first | Engine now | Perry's old code |
+  |---|---|---|---|
+  | The same label again | 18 to 21 µs | 14 to 16 µs | 9 to 10 µs |
+  | A new label | 19 to 23 µs | 16 to 18 µs | 14 to 16 µs |
+  | 400 characters | 171 to 175 µs | 95 to 102 µs | 96 to 116 µs |
+
+  Only glyphs were cached: line breaks, scripts and directions were found
+  again for each line. SwiftText now finds breaks when they are asked for,
+  and the rest with less work. Apple's Core Text takes 1 µs for a label and
+  13 µs for 400 characters on the same Mac. Measuring a line once it is made
+  takes under 1 µs for a label.
 - **32-bit and PowerPC builds.** The providers there would need HarfBuzz in
   their sysroots. The sysroot scripts install it since phase 3. CI builds
   armv7; i386 and PowerPC builds haven't been tried.
