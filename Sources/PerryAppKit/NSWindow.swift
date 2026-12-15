@@ -4,6 +4,17 @@ import PerryObjCInterop
 import SDL3Swift
 import CSDL3
 
+// Legacy AppKit lets custom window frames round their top and bottom
+// independently. SDL owns the native window's shape and hit region.
+@c(__NSShapeRoundedWindow)
+public func NSShapeRoundedWindow(_ number: Int32, _ frame: UnsafePointer<CGRect>?,
+                                 _ top: CGSize, _ bottom: CGSize, _ roundTop: Int8, _ roundBottom: Int8) {
+    Dispatch.onMainAndWait {
+        Windows.numbered(Int(number))?.setRoundedShape(top: roundTop == 0 ? .zero : top,
+                                                      bottom: roundBottom == 0 ? .zero : bottom)
+    }
+}
+
 // NSWindow: a window on the screen, shown as an SDL window once it is
 // ordered front, whose content view's layer tree QuartzCore composites
 // into the window's renderer each frame something changed. A window's
@@ -131,6 +142,8 @@ open class NSWindow: NSResponder {
     var sdlWindow: SDLWindow?
     var sdlID: UInt32 = 0
     var renderer: SDLRenderer?
+    private var roundedTop = CGSize.zero
+    private var roundedBottom = CGSize.zero
     var backingScale: CGFloat = 1
     /// The view that took the last mouse-down, which gets its drags and up.
     var mouseDownView: NSView?
@@ -441,6 +454,7 @@ open class NSWindow: NSResponder {
     /// The content view takes the frame's size.
     func contentResized() {
         if let root = rootView { Send.void(root.objcObject, "setFrameSize:", size: frame.size) }
+        if hasRoundedShape { Dispatch.onMainAndWait { self.applyRoundedShape() } }
         notify("windowDidResize:", Constants.NSWindowDidResizeNotification)
         Windows.layersChanged()
     }
@@ -747,6 +761,7 @@ open class NSWindow: NSResponder {
     @ObjCMethod("disableCursorRects") func disableCursorRects() {}
     @ObjCMethod("enableCursorRects") func enableCursorRects() {}
     @ObjCMethod("attachedSheet") func attachedSheet() -> NSWindow? { Sheets.attached(to: self) }
+    @ObjCMethod("_runningDocModal") func runningDocumentModal() -> Bool { attachedSheet() != nil }
     @ObjCMethod("sheets") func sheets() -> NSObject { NSMutableArray.of(Sheets.attached(to: self).map { [$0] } ?? []) }
     @ObjCMethod("sheetParent") func sheetParent() -> NSWindow? { Sheets.parent(of: self) }
     @ObjCMethod("isSheet") func isSheet() -> Bool { Sheets.parent(of: self) != nil }
@@ -1138,6 +1153,59 @@ open class NSWindow: NSResponder {
         Dispatch.onMainAndWait { self.makeSDLWindowOnMain(hidden: hidden) }
     }
 
+    private var hasRoundedShape: Bool { roundedTop != .zero || roundedBottom != .zero }
+    // SDL_WINDOW_TRANSPARENT uses a C integer macro unavailable in Swift.
+    private static let sdlTransparentFlag: UInt64 = 0x4000_0000
+
+    fileprivate func setRoundedShape(top: CGSize, bottom: CGSize) {
+        func valid(_ radius: CGSize) -> CGSize {
+            radius.width.isFinite && radius.height.isFinite && radius.width > 0 && radius.height > 0 ? radius : .zero
+        }
+        let top = valid(top), bottom = valid(bottom)
+        guard top != roundedTop || bottom != roundedBottom else { return }
+        roundedTop = top
+        roundedBottom = bottom
+        guard let window = sdlWindow else { return }
+        if hasRoundedShape && SDL_GetWindowFlags(window.unsafePointer) & Self.sdlTransparentFlag == 0 {
+            destroySDLWindowOnMain()
+            makeSDLWindowOnMain(hidden: !visible)
+        } else {
+            applyRoundedShape()
+        }
+    }
+
+    private func applyRoundedShape() {
+        guard let window = sdlWindow else { return }
+        guard hasRoundedShape else {
+            _ = SDL_SetWindowShape(window.unsafePointer, nil)
+            return
+        }
+        var width: Int32 = 0, height: Int32 = 0
+        guard SDL_GetWindowSize(window.unsafePointer, &width, &height),
+              let shape = SDL_CreateSurface(width, height, SDL_PIXELFORMAT_RGBA32) else { return }
+        defer { SDL_DestroySurface(shape) }
+        guard SDL_FillSurfaceRect(shape, nil, UInt32.max), SDL_LockSurface(shape) else { return }
+        if let pixels = shape.pointee.pixels {
+            let stride = Int(shape.pointee.pitch)
+            for (radius, atBottom) in [(roundedTop, false), (roundedBottom, true)] where radius != .zero {
+                let rx = min(radius.width, CGFloat(width) / 2)
+                let ry = min(radius.height, CGFloat(height) / 2)
+                for y in 0..<Int(ry.rounded(.up)) {
+                    let vertical = max(0, 1 - (CGFloat(y) + 0.5) / ry)
+                    let inset = Int((rx * (1 - sqrt(1 - vertical * vertical))).rounded())
+                    let rowIndex = atBottom ? Int(height) - 1 - y : y
+                    let row = pixels.advanced(by: rowIndex * stride).assumingMemoryBound(to: UInt32.self)
+                    for x in 0..<inset {
+                        row[x] = 0
+                        row[Int(width) - 1 - x] = 0
+                    }
+                }
+            }
+        }
+        SDL_UnlockSurface(shape)
+        _ = SDL_SetWindowShape(window.unsafePointer, shape)
+    }
+
     private func makeSDLWindowOnMain(hidden: Bool) {
         guard SDLSession.start() else { return }
         // The window and its renderer are made with SDL's OpenGL
@@ -1152,6 +1220,7 @@ open class NSWindow: NSResponder {
         let borderLater = styleMask == 0 && SDL.currentVideoDriver == "x11"
         if styleMask == 0 && !borderLater { flags.insert(.borderless) }
         if styleMask & StyleMask.fullScreen != 0 { flags.insert(.fullscreen) }
+        if hasRoundedShape { flags = .init(rawValue: flags.rawValue | Self.sdlTransparentFlag) }
         let name = title.isEmpty ? (NSBundle.main().infoObject(forKey: "CFBundleName")?.stringValue ?? "") : title
         // A frame an app computed from nothing has no size SDL can make.
         if !frame.width.isFinite || !frame.height.isFinite || frame.width < 1 || frame.height < 1 {
@@ -1179,6 +1248,7 @@ open class NSWindow: NSResponder {
             StatusItems.windowShowing(self)
             bordersWhileShown = borderLater
             if borderLater && !hidden { Self.removeBorder(window) }
+            if hasRoundedShape { applyRoundedShape() }
             if !hidden { enterDisplayMode() }
         }
         let top = Screens.flip(frame)
