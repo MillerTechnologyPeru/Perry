@@ -501,24 +501,12 @@ public func IconRefIntersectsCGRect(_ test: UnsafeRawPointer?, _ iconRect: Unsaf
     return IconDrawing.intersects(tested, iconRect: area, alignment: IconAlignment(rawValue: alignment), data: data(of: reference)) ? 1 : 0
 }
 
-private typealias ShapeCreate = @convention(c) () -> UnsafeMutableRawPointer?
-private typealias ShapeUnionRect = @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?) -> Int32
-private let graphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
-
 /// HIShapeRef IconRefToHIShape(const CGRect *, IconAlignmentType,
 /// IconServicesUsageFlags, IconRef): the mask's pixels.
 @c(_IconRefToHIShape)
 public func IconRefToHIShape(_ iconRect: UnsafeRawPointer?, _ alignment: Int16, _ usage: UInt32, _ icon: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
-    guard let area = rect(iconRect), let reference = reference(icon),
-          let create = carbon_function(graphics, "_HIShapeCreateMutable").map({ unsafeBitCast($0, to: ShapeCreate.self) }),
-          let union = carbon_function(graphics, "_HIShapeUnionWithRect").map({ unsafeBitCast($0, to: ShapeUnionRect.self) }),
-          let shape = create() else { return nil }
-    let mask = IconDrawing.region(iconRect: area, alignment: IconAlignment(rawValue: alignment), data: data(of: reference)) ?? Graphite2D.Region()
-    for row in mask.rectangles {
-        var piece = IconCGRect(x: Coordinate(row.left), y: Coordinate(row.top), width: Coordinate(row.width), height: Coordinate(row.height))
-        _ = union(shape, &piece)
-    }
-    return shape
+    guard let area = rect(iconRect), let reference = reference(icon) else { return nil }
+    return makeShape(IconDrawing.region(iconRect: area, alignment: IconAlignment(rawValue: alignment), data: data(of: reference)) ?? Graphite2D.Region())
 }
 
 /// Swift's half of PlotIconRefInContext: an IconRef's family as .icns
