@@ -342,10 +342,61 @@ static void free_environment(char **environment) {
     free(environment);
 }
 
+// MARK: - Commands Darwin has and Linux doesn't
+
+// The page size Darwin programs of this architecture see.
+#if defined(__aarch64__)
+#define EMULATED_PAGE_SIZE 16384
+#else
+#define EMULATED_PAGE_SIZE 4096
+#endif
+#define _STR_(x) #x
+#define _STR(x) _STR_(x)
+
+// Darwin's vm_stat, from /proc/meminfo, in its output's layout: Electron
+// apps (through systeminformation) read memory use from its page counts.
+// Counters Linux has no equivalent for are zero.
+static const char vm_stat_script[] =
+    "awk -v page=" _STR(EMULATED_PAGE_SIZE) " '"
+    "function row(label, kib) { printf \"%-34s%15d.\\n\", label \":\", kib * 1024 / page }"
+    "/^MemFree:/ { free = $2 } /^Active:/ { active = $2 } /^Inactive:/ { inactive = $2 }"
+    "/^Unevictable:/ { wired = $2 } /^Cached:/ { cached = $2 } /^AnonPages:/ { anonymous = $2 }"
+    "/^SwapCached:/ { swapped = $2 }"
+    "END { printf \"Mach Virtual Memory Statistics: (page size of %d bytes)\\n\", page;"
+    " row(\"Pages free\", free); row(\"Pages active\", active); row(\"Pages inactive\", inactive);"
+    " row(\"Pages speculative\", 0); row(\"Pages throttled\", 0); row(\"Pages wired down\", wired);"
+    " row(\"Pages purgeable\", 0); row(\"File-backed pages\", cached); row(\"Anonymous pages\", anonymous);"
+    " row(\"Pages stored in compressor\", 0); row(\"Pages occupied by compressor\", 0);"
+    " row(\"Swapins\", swapped); row(\"Swapouts\", 0) }"
+    "' /proc/meminfo";
+
+// /bin/sh's arguments to run the Darwin command `path` names in place of a
+// program, when there is none at `path`: sh -c <script> <name> <arguments>.
+// NULL when it is not one of those. The caller frees the array.
+static char **emulated_command(const char *path, char *const argv[]) {
+    const char *base = strrchr(path, '/');
+    base = base ? base + 1 : path;
+    if (strcmp(base, "vm_stat") != 0 || access(path, X_OK) == 0) return NULL;
+    size_t count = 0;
+    while (argv && argv[count]) count++;
+    char **arguments = calloc(count + 4, sizeof *arguments);
+    if (!arguments) return NULL;
+    arguments[0] = "/bin/sh";
+    arguments[1] = "-c";
+    arguments[2] = (char *)vm_stat_script;
+    arguments[3] = (char *)base;
+    for (size_t index = 1; index < count; index++) arguments[index + 3] = argv[index];
+    return arguments;
+}
+
 static int spawn(pid_t *pid, const char *name, void **actions, void **attributes, char *const argv[], char *const envp[], int search) {
     char *path = resolve(name, search);
     int status;
-    if (is_macho(path)) {
+    char **emulated = emulated_command(path, argv);
+    if (emulated) {
+        status = posix_spawn(pid, emulated[0], actions ? *actions : NULL, attributes ? *attributes : NULL, emulated, envp);
+        free(emulated);
+    } else if (is_macho(path)) {
         // Perry itself runs it: perry <path> <its arguments>.
         char loader[4096];
         char **arguments = loader_arguments(path, argv, loader, sizeof loader);
@@ -471,6 +522,15 @@ static int exec(const char *name, char *const argv[], char *const envp[], int se
         if (status <= 0) return status;
     }
     char *path = resolve(name, search);
+    char **emulated = emulated_command(path, argv);
+    if (emulated) {
+        execve(emulated[0], emulated, envp);
+        int error = errno;
+        free(emulated);
+        free(path);
+        errno = error;
+        return -1;
+    }
     if (is_macho(path)) {
         char loader[4096];
         char **arguments = loader_arguments(path, argv, loader, sizeof loader);
