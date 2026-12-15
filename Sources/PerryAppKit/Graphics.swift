@@ -1399,6 +1399,11 @@ open class NSImage: NSObject {
         if bitmapRepresentation == nil { bitmapRepresentation = NSBitmapImageRep(cgImage: image) }
         return bitmapRepresentation?.as(NSBitmapImageRep.self)?.tiffRepresentation()
     }
+    // The bitmap provider currently supplies the same lossless representation
+    // for both TIFF entry points.
+    @ObjCMethod("TIFFRepresentationUsingCompression:factor:")
+    func tiffRepresentation(using compression: UInt, factor: Float) -> NSObject? { tiffRepresentation() }
+
     /// Drawing into the image: a bitmap context at twice its size, with
     /// what the image showed already, current until -unlockFocus, which
     /// makes what was drawn the image's bitmap.
