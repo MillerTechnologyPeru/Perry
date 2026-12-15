@@ -28,3 +28,9 @@ public func FillParseTable(_ table: UnsafeMutablePointer<UInt8>?, _ script: Int1
     table.update(from: bytes, count: bytes.count)
     return 1
 }
+
+/// The system script's text direction, as a QuickDraw justification.
+@c(_GetSysDirection)
+public func GetSysDirection() -> Int16 {
+    ScriptManager.scriptVariable(script: ScriptManager.systemScript, selector: .rightToLeft) == 0 ? 0 : -1
+}
