@@ -103,13 +103,14 @@ public func NSProtocolFromString(_ string: UnsafeMutableRawPointer?) -> UnsafeMu
 }
 
 /// CFRetain and CFRelease: every CoreFoundation object here is an
-/// Objective-C object, but for Carbon's windows.
+/// Objective-C object, but for Carbon's windows and controls.
 @c(_CFRetain)
 public func CFRetain(_ object: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
     if let object, CarbonWindows.isWindow(object) {
         _ = CarbonWindows.retain?(object)
         return object
     }
+    if let object, CarbonWindows.manageControl(object, retain: true) { return object }
     return ObjC.retain(object)
 }
 
@@ -119,6 +120,7 @@ public func CFRelease(_ object: UnsafeMutableRawPointer?) {
         _ = CarbonWindows.release?(object)
         return
     }
+    if let object, CarbonWindows.manageControl(object, retain: false) { return }
     ObjC.release(object)
 }
 
@@ -141,6 +143,12 @@ enum CarbonWindows {
     /// and Carbon has the window.
     static func isWindow(_ object: UnsafeMutableRawPointer) -> Bool {
         object.load(as: UInt32.self) == 0x5749_4E44 && function("carbon_window_from", as: Lookup.self)?(object) != nil
+    }
+
+    static func manageControl(_ object: UnsafeMutableRawPointer, retain: Bool) -> Bool {
+        guard object.load(as: UInt32.self) == 0x434E_544C else { return false } // CNTL
+        let name = retain ? "carbon_retain_control" : "carbon_release_control"
+        return function(name, as: Status.self)?(object) == 0
     }
 
     static var retain: Status? { function("_RetainWindow", as: Status.self) }
