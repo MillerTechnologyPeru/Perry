@@ -22,6 +22,8 @@
 typedef OSStatus (*render_callback)(void *refcon, uint32_t *flags, const AudioTimeStamp *time, uint32_t bus, uint32_t frames,
                                     AudioBufferList *data);
 
+#include "unit_media.h"
+
 typedef struct AudioComponentDescription {
     uint32_t componentType, componentSubType, componentManufacturer, componentFlags, componentFlagsMask;
 } AudioComponentDescription;
@@ -111,6 +113,9 @@ typedef struct notification {
 typedef struct unit {
     uint32_t magic;
     const component *component;
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    void *native;
+#endif
     pthread_mutex_t lock;
     bus *inputs;
     uint32_t input_count;
@@ -192,6 +197,21 @@ static bool set_input_count(unit *u, uint32_t count) {
 
 // MARK: - Components
 
+static bool matches_component(const AudioComponentDescription *d, const AudioComponentDescription *wanted) {
+    return !wanted || ((!wanted->componentType || wanted->componentType == d->componentType)
+        && (!wanted->componentSubType || wanted->componentSubType == d->componentSubType)
+        && (!wanted->componentManufacturer || wanted->componentManufacturer == d->componentManufacturer)
+        && (d->componentFlags & wanted->componentFlagsMask) == (wanted->componentFlags & wanted->componentFlagsMask));
+}
+
+uint32_t darwin_AudioComponentCount(const AudioComponentDescription *description) DARWIN_SYMBOL(AudioComponentCount);
+uint32_t darwin_AudioComponentCount(const AudioComponentDescription *description) {
+    uint32_t count = 0;
+    if (description) for (size_t i = 0; i < COMPONENT_COUNT; i++)
+        if (matches_component(&components[i].description, description)) count++;
+    return count;
+}
+
 void *darwin_AudioComponentFindNext(const void *after, const AudioComponentDescription *description) DARWIN_SYMBOL(AudioComponentFindNext);
 void *darwin_AudioComponentFindNext(const void *after, const AudioComponentDescription *description) {
     size_t start = 0;
@@ -200,11 +220,7 @@ void *darwin_AudioComponentFindNext(const void *after, const AudioComponentDescr
     }
     for (size_t i = start; i < COMPONENT_COUNT; i++) {
         const AudioComponentDescription *d = &components[i].description;
-        if (description && ((description->componentType && description->componentType != d->componentType)
-                            || (description->componentSubType && description->componentSubType != d->componentSubType)
-                            || (description->componentManufacturer && description->componentManufacturer != d->componentManufacturer))) {
-            continue;
-        }
+        if (!matches_component(d, description)) continue;
         return (void *)&components[i];
     }
     if (description) {
@@ -226,6 +242,21 @@ OSStatus darwin_AudioComponentGetDescription(const void *c, AudioComponentDescri
     if (!found || !description) return kAudio_ParamError;
     *description = found->description;
     return 0;
+}
+
+OSStatus darwin_AudioComponentCopyName(const void *c, void **name) DARWIN_SYMBOL(AudioComponentCopyName);
+OSStatus darwin_AudioComponentCopyName(const void *c, void **name) {
+    const component *found = valid_component(c);
+    if (!found || !name) return kAudio_ParamError;
+    *name = NULL;
+    typedef void *(*create_string)(const void *, const char *, uint32_t);
+    create_string create = (create_string)perry_audio_lookup("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
+                                                              "_CFStringCreateWithCString");
+    if (!create) return kAudio_ParamError;
+    char text[128];
+    snprintf(text, sizeof text, "Apple: %s", found->name);
+    *name = create(NULL, text, 0x08000100); // UTF-8
+    return *name ? 0 : kAudio_MemFullError;
 }
 
 OSStatus darwin_AudioComponentGetVersion(const void *c, uint32_t *version) DARWIN_SYMBOL(AudioComponentGetVersion);
@@ -263,6 +294,16 @@ OSStatus darwin_AudioComponentInstanceNew(const void *c, void **out) {
     case VARISPEED: u->global_parameters[kVarispeedParam_PlaybackRate] = 1; set_input_count(u, 1); break;
     default: set_input_count(u, 1); break;
     }
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    // Unsupported mixer and device subtypes stay on the existing backend.
+    // Both backends retain the same public unit handle for graph connections.
+    if (perry_media_unit_new(&found->description, u, &u->native) == 0 && u->native) {
+        uint32_t size = sizeof u->output;
+        media_call(u->native, MEDIA_GET, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 0, &u->output, &size);
+        size = sizeof u->inputs[0].format;
+        media_call(u->native, MEDIA_GET, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &u->inputs[0].format, &size);
+    }
+#endif
     perry_audio_trace("%s %p", found->name, (void *)u);
     *out = u;
     return 0;
@@ -274,6 +315,13 @@ OSStatus darwin_AudioComponentInstanceDispose(void *handle) DARWIN_SYMBOL(AudioC
 OSStatus darwin_AudioComponentInstanceDispose(void *handle) {
     unit *u = valid(handle);
     if (!u) return kAudio_ParamError;
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    if (u->native) {
+        OSStatus status = perry_media_unit_dispose(u->native);
+        if (status) return status;
+        u->native = NULL;
+    } else
+#endif
     output_end(u);
     const perry_gst *g = perry_gst_get();
     if (g && u->pipeline) {
@@ -300,6 +348,9 @@ OSStatus darwin_AudioUnitInitialize(void *handle) DARWIN_SYMBOL(AudioUnitInitial
 OSStatus darwin_AudioUnitInitialize(void *handle) {
     unit *u = valid(handle);
     if (!u) return kAudio_ParamError;
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    if (u->native) return media_call(u->native, MEDIA_INIT, 0, 0, 0, NULL, NULL);
+#endif
     u->initialized = true;
     return 0;
 }
@@ -308,6 +359,9 @@ OSStatus darwin_AudioUnitUninitialize(void *handle) DARWIN_SYMBOL(AudioUnitUnini
 OSStatus darwin_AudioUnitUninitialize(void *handle) {
     unit *u = valid(handle);
     if (!u) return kAudio_ParamError;
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    if (u->native) return media_call(u->native, MEDIA_UNINIT, 0, 0, 0, NULL, NULL);
+#endif
     u->initialized = false;
     return 0;
 }
@@ -316,6 +370,9 @@ OSStatus darwin_AudioUnitReset(void *handle, uint32_t scope, uint32_t element) D
 OSStatus darwin_AudioUnitReset(void *handle, uint32_t scope, uint32_t element) {
     unit *u = valid(handle);
     if (!u) return kAudio_ParamError;
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    if (u->native) return media_call(u->native, MEDIA_RESET, scope, element, 0, NULL, NULL);
+#endif
     pthread_mutex_lock(&u->lock);
     for (uint32_t i = 0; i < u->input_count; i++) {
         memset(u->inputs[i].last, 0, sizeof u->inputs[i].last);
@@ -368,6 +425,24 @@ static OSStatus pull(unit *u, uint32_t index, const AudioTimeStamp *time, uint32
     if (b.callback) return b.callback(b.refcon, &flags, time, index, frames, io);
     if (b.source && valid(b.source)) {
         unit *source = b.source;
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+        if (source->native) {
+            if (!memcmp(&source->output, &b.format, sizeof b.format))
+                return perry_media_unit_render(source->native, &flags, time, b.source_output, frames, io);
+            buffers rendered;
+            if (!allocate(&source->output, frames, &rendered)) return kAudio_MemFullError;
+            OSStatus status = perry_media_unit_render(source->native, &flags, time, b.source_output, frames, rendered.list);
+            uint32_t ic = source->output.mChannelsPerFrame, oc = b.format.mChannelsPerFrame;
+            float *a = malloc((size_t)frames * ic * sizeof(float)), *c = malloc((size_t)frames * oc * sizeof(float));
+            if (a && c && !status) {
+                perry_pcm_read(&source->output, rendered.list, 0, frames, a);
+                perry_pcm_remap(a, ic, c, oc, frames);
+                perry_pcm_write(&b.format, io, 0, frames, c);
+            }
+            free(a); free(c); release(&rendered);
+            return status ? status : (a && c ? 0 : kAudio_MemFullError);
+        }
+#endif
         if (!memcmp(&source->output, &b.format, sizeof b.format)) return render(source, &flags, time, frames, io);
         // Different formats: render the source's, and convert.
         buffers rendered;
@@ -497,6 +572,9 @@ static OSStatus mix(unit *u, const AudioTimeStamp *time, uint32_t frames, AudioB
 /// A unit's output, `frames` frames in its output format, between its
 /// render notifications.
 static OSStatus render(unit *u, uint32_t *flags, const AudioTimeStamp *time, uint32_t frames, AudioBufferList *io) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    if (u->native) return perry_media_unit_render(u->native, flags, time, 0, frames, io);
+#endif
     pthread_mutex_lock(&u->lock);
     notification notifications[8];
     uint32_t count = u->notification_count;
@@ -534,6 +612,9 @@ OSStatus darwin_AudioUnitRender(void *handle, uint32_t *flags, const AudioTimeSt
                                 AudioBufferList *io) {
     unit *u = valid(handle);
     if (!u || !io) return kAudio_ParamError;
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    if (u->native) return perry_media_unit_render(u->native, flags, time, bus_number, frames, io);
+#endif
     if (frames > u->max_frames) return -10874;     // kAudioUnitErr_TooManyFramesToProcess
     // Buffers without memory get the unit's own.
     size_t needed = (size_t)frames * u->output.mBytesPerFrame;
@@ -736,6 +817,9 @@ static bool output_build(unit *u) {
 OSStatus darwin_AudioOutputUnitStart(void *handle) DARWIN_SYMBOL(AudioOutputUnitStart);
 OSStatus darwin_AudioOutputUnitStart(void *handle) {
     unit *u = valid(handle);
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    if (u && u->native) return media_call(u->native, MEDIA_START, 0, 0, 0, NULL, NULL);
+#endif
     if (!u || u->component->kind != OUTPUT) return kAudio_ParamError;
     pthread_mutex_lock(&u->lock);
     if (u->running) { pthread_mutex_unlock(&u->lock); return 0; }
@@ -784,6 +868,9 @@ static void output_end(unit *u) {
 OSStatus darwin_AudioOutputUnitStop(void *handle) DARWIN_SYMBOL(AudioOutputUnitStop);
 OSStatus darwin_AudioOutputUnitStop(void *handle) {
     unit *u = valid(handle);
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    if (u && u->native) return media_call(u->native, MEDIA_STOP, 0, 0, 0, NULL, NULL);
+#endif
     if (!u || u->component->kind != OUTPUT) return kAudio_ParamError;
     return output_stop(u);
 }
@@ -873,6 +960,10 @@ OSStatus darwin_AudioUnitGetProperty(void *handle, uint32_t id, uint32_t scope, 
 OSStatus darwin_AudioUnitGetProperty(void *handle, uint32_t id, uint32_t scope, uint32_t element, void *value, uint32_t *size) {
     unit *u = valid(handle);
     if (!u || !value || !size) return kAudio_ParamError;
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    if (u->native && id != kAudioUnitProperty_MakeConnection && id != kAudioUnitProperty_SetRenderCallback)
+        return media_call(u->native, MEDIA_GET, id, scope, element, value, size);
+#endif
     pthread_mutex_lock(&u->lock);
     OSStatus error;
     property(u, id, scope, element, value, size, &error);
@@ -887,6 +978,10 @@ OSStatus darwin_AudioUnitGetPropertyInfo(void *handle, uint32_t id, uint32_t sco
                                          uint8_t *writable) {
     unit *u = valid(handle);
     if (!u) return kAudio_ParamError;
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    if (u->native && id != kAudioUnitProperty_MakeConnection && id != kAudioUnitProperty_SetRenderCallback)
+        return media_call(u->native, MEDIA_INFO, id, scope, element, size, writable);
+#endif
     pthread_mutex_lock(&u->lock);
     uint32_t length = 0;
     OSStatus error;
@@ -914,11 +1009,33 @@ static void store(unit *u, uint32_t id, uint32_t scope, uint32_t element, const 
     p->size = size;
 }
 
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+static OSStatus connected_input(void *refcon, uint32_t *flags, const AudioTimeStamp *time, uint32_t bus_number,
+                                uint32_t frames, AudioBufferList *data) {
+    (void)flags; (void)bus_number;
+    return pull(refcon, 0, time, frames, data);
+}
+#endif
+
 OSStatus darwin_AudioUnitSetProperty(void *handle, uint32_t id, uint32_t scope, uint32_t element, const void *value, uint32_t size)
     DARWIN_SYMBOL(AudioUnitSetProperty);
 OSStatus darwin_AudioUnitSetProperty(void *handle, uint32_t id, uint32_t scope, uint32_t element, const void *value, uint32_t size) {
     unit *u = valid(handle);
     if (!u) return kAudio_ParamError;
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    if (u->native && id != kAudioUnitProperty_MakeConnection && id != kAudioUnitProperty_SetRenderCallback) {
+        OSStatus status = media_call(u->native, MEDIA_SET, id, scope, element, (void *)value, &size);
+        if (!status && (id == kAudioUnitProperty_StreamFormat || id == kAudioUnitProperty_SampleRate)) {
+            pthread_mutex_lock(&u->lock);
+            uint32_t length = sizeof u->output;
+            media_call(u->native, MEDIA_GET, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 0, &u->output, &length);
+            length = sizeof u->inputs[0].format;
+            media_call(u->native, MEDIA_GET, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &u->inputs[0].format, &length);
+            pthread_mutex_unlock(&u->lock);
+        }
+        return status;
+    }
+#endif
     OSStatus status = 0;
     bool replaced_input = false;
     pthread_mutex_lock(&u->lock);
@@ -993,7 +1110,10 @@ OSStatus darwin_AudioUnitSetProperty(void *handle, uint32_t id, uint32_t scope, 
             b->callback = NULL;
             b->refcon = NULL;
         }
-        if (b->callback) b->source = NULL;
+        b->source = NULL;
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+        if (u->native) status = perry_media_unit_callback(u->native, b->callback, b->refcon);
+#endif
         break;
     }
     case kAudioUnitProperty_MakeConnection: {
@@ -1003,6 +1123,9 @@ OSStatus darwin_AudioUnitSetProperty(void *handle, uint32_t id, uint32_t scope, 
         uint32_t input = element;
         if (value && size >= sizeof(void *) + 8) memcpy(&input, (const uint8_t *)value + sizeof(void *) + 4, 4);
         if (input >= u->input_count) { status = kAudioUnitErr_InvalidElement; break; }
+        void *requested_source = NULL;
+        if (value && size >= sizeof(void *) + 8) memcpy(&requested_source, value, sizeof requested_source);
+        if (requested_source && !valid(requested_source)) { status = kAudioUnitErr_NoConnection; break; }
         bus *b = &u->inputs[input];
         element = input;
         replaced_input = b->source || b->callback;
@@ -1015,6 +1138,12 @@ OSStatus darwin_AudioUnitSetProperty(void *handle, uint32_t id, uint32_t scope, 
         } else {
             b->source = NULL;
         }
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+        if (u->native) {
+            if (b->source) status = perry_media_unit_callback(u->native, connected_input, u);
+            else if (!b->callback) status = perry_media_unit_callback(u->native, NULL, NULL);
+        }
+#endif
         break;
     }
     default:
@@ -1037,19 +1166,42 @@ OSStatus darwin_AudioUnitSetProperty(void *handle, uint32_t id, uint32_t scope, 
 /// changes a property behind its back.
 OSStatus darwin_AudioUnitAddPropertyListener(void *handle, uint32_t id, void *proc, void *user) DARWIN_SYMBOL(AudioUnitAddPropertyListener);
 OSStatus darwin_AudioUnitAddPropertyListener(void *handle, uint32_t id, void *proc, void *user) {
-    return valid(handle) ? 0 : kAudio_ParamError;
+    unit *u = valid(handle);
+    if (!u) return kAudio_ParamError;
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    if (u->native) return perry_media_unit_hook(u->native, 0, id, proc, user, 1);
+#endif
+    return 0;
 }
 
 OSStatus darwin_AudioUnitRemovePropertyListenerWithUserData(void *handle, uint32_t id, void *proc, void *user)
     DARWIN_SYMBOL(AudioUnitRemovePropertyListenerWithUserData);
 OSStatus darwin_AudioUnitRemovePropertyListenerWithUserData(void *handle, uint32_t id, void *proc, void *user) {
-    return valid(handle) ? 0 : kAudio_ParamError;
+    unit *u = valid(handle);
+    if (!u) return kAudio_ParamError;
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    if (u->native) return perry_media_unit_hook(u->native, 0, id, proc, user, 0);
+#endif
+    return 0;
+}
+
+OSStatus darwin_AudioUnitRemovePropertyListener(void *handle, uint32_t id, void *proc) DARWIN_SYMBOL(AudioUnitRemovePropertyListener);
+OSStatus darwin_AudioUnitRemovePropertyListener(void *handle, uint32_t id, void *proc) {
+    unit *u = valid(handle);
+    if (!u) return kAudio_ParamError;
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    if (u->native) return perry_media_unit_remove_listeners(u->native, id, proc);
+#endif
+    return 0;
 }
 
 OSStatus darwin_AudioUnitAddRenderNotify(void *handle, render_callback proc, void *refcon) DARWIN_SYMBOL(AudioUnitAddRenderNotify);
 OSStatus darwin_AudioUnitAddRenderNotify(void *handle, render_callback proc, void *refcon) {
     unit *u = valid(handle);
     if (!u || !proc) return kAudio_ParamError;
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    if (u->native) return perry_media_unit_hook(u->native, 1, 0, (void *)proc, refcon, 1);
+#endif
     pthread_mutex_lock(&u->lock);
     OSStatus status = 0;
     if (u->notification_count < 8) u->notifications[u->notification_count++] = (notification){ proc, refcon };
@@ -1062,6 +1214,9 @@ OSStatus darwin_AudioUnitRemoveRenderNotify(void *handle, render_callback proc, 
 OSStatus darwin_AudioUnitRemoveRenderNotify(void *handle, render_callback proc, void *refcon) {
     unit *u = valid(handle);
     if (!u) return kAudio_ParamError;
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    if (u->native) return perry_media_unit_hook(u->native, 1, 0, (void *)proc, refcon, 0);
+#endif
     pthread_mutex_lock(&u->lock);
     for (uint32_t i = 0; i < u->notification_count; i++) {
         if (u->notifications[i].proc == proc && u->notifications[i].refcon == refcon) {
@@ -1093,6 +1248,9 @@ DARWIN_FLOAT_ABI OSStatus darwin_AudioUnitSetParameter(void *handle, uint32_t id
                                                          uint32_t offset) {
     unit *u = valid(handle);
     if (!u) return kAudio_ParamError;
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    if (u->native) return media_call(u->native, MEDIA_SET_PARAM, id, scope, element, &value, &offset);
+#endif
     pthread_mutex_lock(&u->lock);
     float *p = parameter(u, id, scope, element);
     if (p) *p = value;
@@ -1111,6 +1269,9 @@ OSStatus darwin_AudioUnitGetParameter(void *handle, uint32_t id, uint32_t scope,
 OSStatus darwin_AudioUnitGetParameter(void *handle, uint32_t id, uint32_t scope, uint32_t element, float *value) {
     unit *u = valid(handle);
     if (!u || !value) return kAudio_ParamError;
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    if (u->native) return media_call(u->native, MEDIA_GET_PARAM, id, scope, element, value, NULL);
+#endif
     pthread_mutex_lock(&u->lock);
     float *p = parameter(u, id, scope, element);
     if (p) *value = *p;
