@@ -160,6 +160,7 @@ PERRY_SETTING(BOM_TRACE, flag, "AppKit", detail, "each BOMCopierCopyWithOptions 
 PERRY_SETTING(OPENGL_SNAPSHOT, path, "Graphics", detail, "periodically write the OpenGL back buffer here as a PPM")
 PERRY_SETTING(ANIMATION_TRACE, flag, "Graphics", detail, "each animation that stops, and whether its delegate hears")
 PERRY_SETTING(QUARTZ_DISPLAY_TRACE, flag, "Graphics", detail, "why layers redraw")
+PERRY_SETTING(CA_SURFACE_TRACE, flag, "Graphics", detail, "each window server surface's layers, as they move or animate")
 PERRY_SETTING(METAL_TRACE, flag, "Graphics", detail, "Metal layers made, and drawables asked for and presented")
 PERRY_SETTING(METAL_TRACE_ALL, list, "Graphics", detail, "comma-separated kinds of Metal call logged every time")
 PERRY_SETTING(METAL_FPS, number, "Graphics", detail, "Metal drawables' frame rate, 60 by default")
