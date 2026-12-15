@@ -1529,6 +1529,18 @@ kern_return_t darwin_task_info(mach_port_t task, int flavor, int32_t *info, uint
         return task_vm_info(info, count);
     if (flavor == 17)
         return task_dyld_info(info, count);
+    // TASK_AUDIT_TOKEN, 15: the audit token of this process, which Chromium
+    // reads to check what kind of process it is: the user and group ids,
+    // the process id, the audit session (the process's own) and its
+    // version, which is 1 until it is run again.
+    if (flavor == 15) {
+        if (task != TASK_PORT || *count < 8)
+            return KERN_INVALID_ARGUMENT;
+        uint32_t token[8] = { getuid(), geteuid(), getegid(), getuid(), getgid(), (uint32_t)getpid(), (uint32_t)getsid(0), 1 };
+        memcpy(info, token, sizeof(token));
+        *count = 8;
+        return KERN_SUCCESS;
+    }
     if (flavor == 18)
         flavor = 5;
     // The words the flavor fills: a caller's count is the room it has, and

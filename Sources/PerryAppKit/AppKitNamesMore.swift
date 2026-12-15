@@ -51,4 +51,36 @@ enum AppKitNamesMore {
     static let NSPasteboardURLReadingFileURLsOnlyKey = "NSPasteboardURLReadingFileURLsOnlyKey"
     static let NSPrintPanelAccessorySummaryItemNameKey = "name"
     static let NSPrintPanelAccessorySummaryItemDescriptionKey = "description"
+
+    // More of the accessibility names Chromium binds: attributes, roles,
+    // the confirm action and the keys of an element search.
+    static let NSAccessibilityChildrenInNavigationOrderAttribute = "AXChildrenInNavigationOrder"
+    static let NSAccessibilityColumnCountAttribute = "AXColumnCount"
+    static let NSAccessibilityRowCountAttribute = "AXRowCount"
+    static let NSAccessibilityConfirmAction = "AXConfirm"
+    static let NSAccessibilityHelpTagRole = "AXHelpTag"
+    static let NSAccessibilityHorizontalScrollBarAttribute = "AXHorizontalScrollBar"
+    static let NSAccessibilityVerticalScrollBarAttribute = "AXVerticalScrollBar"
+    static let NSAccessibilityIdentifierAttribute = "AXIdentifier"
+    static let NSAccessibilityRequiredAttribute = "AXRequired"
+    static let NSAccessibilitySplittersAttribute = "AXSplitters"
+    static let NSAccessibilityTabButtonSubrole = "AXTabButton"
+    static let NSAccessibilityToolbarButtonAttribute = "AXToolbarButton"
+    static let NSAccessibilityZoomButtonAttribute = "AXZoomButton"
+    static let NSAccessibilitySearchCurrentElementKey = "AXSearchCurrentElement"
+    static let NSAccessibilitySearchDirectionKey = "AXDirection"
+    static let NSAccessibilitySearchDirectionNext = "AXDirectionNext"
+    static let NSAccessibilitySearchDirectionPrevious = "AXDirectionPrevious"
+    static let NSAccessibilitySearchIdentifiersKey = "AXSearchIdentifiers"
+    static let NSAccessibilitySearchResultsLimitKey = "AXResultsLimit"
+    static let NSAccessibilitySearchTextKey = "AXSearchText"
+    // The hint for the transform an image is drawn with, the sharing
+    // services Chromium names, the Touch Bar's candidate list and character
+    // picker, and the notification of a change of Space.
+    static let NSImageHintCTM = "NSImageHintCTM"
+    static let NSSharingServiceNameAddToSafariReadingList = "com.apple.share.System.add-to-safari-reading-list"
+    static let NSSharingServiceNameComposeEmail = "com.apple.share.Mail.compose"
+    static let NSTouchBarItemIdentifierCandidateList = "NSTouchBarItemIdentifierCandidateList"
+    static let NSTouchBarItemIdentifierCharacterPicker = "NSTouchBarItemIdentifierCharacterPicker"
+    static let NSWorkspaceActiveSpaceDidChangeNotification = "NSWorkspaceActiveSpaceDidChangeNotification"
 }
