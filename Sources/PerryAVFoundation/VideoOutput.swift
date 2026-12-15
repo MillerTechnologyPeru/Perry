@@ -49,15 +49,19 @@ final class PixelBufferState {
     /// A planar buffer's description of its planes is bytes; it is rows of
     /// the height, as Darwin divides it.
     var rowBytes: Int {
-        guard planes.isEmpty else { return height > 0 ? count / height : 0 }
+        guard planes.isEmpty else { return bytesPerRow > 0 ? bytesPerRow : (height > 0 ? count / height : 0) }
         return bytesPerRow > 0 ? bytesPerRow : width * 4
     }
 
     /// The plane's, for a planar buffer; a buffer that isn't planar is its
     /// own plane 0.
     func plane(_ index: Int) -> PixelBufferPlane? {
+        #if PERRY_COREVIDEO
+        return planes.indices.contains(index) ? planes[index] : nil
+        #else
         guard !planes.isEmpty else { return index == 0 ? PixelBufferPlane(bytes: bytes, width: width, height: height, bytesPerRow: rowBytes) : nil }
         return planes.indices.contains(index) ? planes[index] : nil
+        #endif
     }
 
     deinit {
@@ -105,14 +109,42 @@ open class PixelBuffer: NSObject {
         return reused ?? malloc(max(count, 1))
     }
 
-    /// A buffer of four bytes a pixel; nil when there is no memory for it.
-    static func make(width: Int, height: Int, format: UInt32) -> PixelBuffer? {
+    /// A buffer of the given format, or nil if it cannot be allocated.
+    static func make(width: Int, height: Int, format: UInt32, rowAlignment: Int? = nil) -> PixelBuffer? {
+        #if PERRY_COREVIDEO
+        guard let storage = MediaPixelBufferStorage.make(width: width, height: height, format: format, rowAlignment: rowAlignment) else { return nil }
+        return make(storage: storage, width: width, height: height, format: format)
+        #else
         guard width > 0, height > 0, let bytes = memory(count: width * height * 4) else { return nil }
         let buffer = NSObject(objCClass.pointer).newInstance().unsafeCast(to: PixelBuffer.self)
         let state = PixelBufferState()
         (state.width, state.height, state.format, state.bytes, state.count) = (width, height, format, bytes, width * height * 4)
         states.set(buffer.objcObject, state)
         return buffer
+        #endif
+    }
+
+    #if PERRY_COREVIDEO
+    static func make(storage: MediaPixelBufferStorage, width: Int, height: Int, format: UInt32) -> PixelBuffer {
+        let buffer = NSObject(objCClass.pointer).newInstance().unsafeCast(to: PixelBuffer.self)
+        let state = PixelBufferState()
+        (state.width, state.height, state.format) = (width, height, format)
+        (state.bytes, state.count, state.bytesPerRow) = (storage.address, storage.dataSize, storage.bytesPerRow)
+        state.planes = storage.planes.map {
+            PixelBufferPlane(bytes: $0.address, width: $0.width, height: $0.height, bytesPerRow: $0.bytesPerRow)
+        }
+        // The native buffer stays locked until the Darwin object is released.
+        state.release = { withExtendedLifetime(storage) {} }
+        states.set(buffer.objcObject, state)
+        return buffer
+    }
+    #endif
+
+    func copyPackedFrame(from source: UnsafeRawPointer, count: Int, swappingRedAndBlue: Bool = false) -> Bool {
+        guard let state = Self.states[objcObject], state.format == Self.bgra, let destination = state.bytes else { return false }
+        return PackedPixelFrame.copy(from: source, count: count, to: destination, capacity: state.count,
+                                     width: state.width, height: state.height, bytesPerRow: state.rowBytes,
+                                     swappingRedAndBlue: swappingRedAndBlue)
     }
 
     @ObjCMethod("_cfTypeID") func cfTypeID() -> UInt { MediaTypeIDs.pixelBuffer }
@@ -163,7 +195,14 @@ public func CVPixelBufferCreate(_ allocator: UnsafeRawPointer?, _ width: Int, _ 
                                 _ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
     guard let out else { return cvInvalidArgument }
     out.pointee = nil
-    guard let buffer = PixelBuffer.make(width: width, height: height, format: format) else { return cvAllocationFailed }
+    #if PERRY_COREVIDEO
+    let alignment = attributes.flatMap {
+        NSObject(UnsafeMutableRawPointer(mutating: $0)).sendPixelBufferAttribute(forKey: "BytesPerRowAlignment")?.sendPixelBufferInteger()
+    }
+    #else
+    let alignment: Int? = nil
+    #endif
+    guard let buffer = PixelBuffer.make(width: width, height: height, format: format, rowAlignment: alignment) else { return cvAllocationFailed }
     _ = ObjCRuntime.retain(buffer.objcObject)
     out.pointee = buffer.objcObject
     return cvSuccess
@@ -398,6 +437,9 @@ final class PixelBufferPoolState: @unchecked Sendable {
     var width = 0
     var height = 0
     var format: UInt32 = PixelBuffer.bgra
+    #if PERRY_COREVIDEO
+    var mediaPool: MediaPixelBufferPool?
+    #endif
     private let lock = Lock()
     /// The pool's buffers that are still in use.
     private var outstanding = 0
@@ -450,6 +492,13 @@ public func CVPixelBufferPoolCreate(_ allocator: UnsafeRawPointer?, _ poolAttrib
     if let format = attributes?.sendPixelBufferAttribute(forKey: "PixelFormatType")?.sendPixelBufferInteger() {
         state.format = UInt32(truncatingIfNeeded: format)
     }
+    #if PERRY_COREVIDEO
+    let alignment = attributes?.sendPixelBufferAttribute(forKey: "BytesPerRowAlignment")?.sendPixelBufferInteger()
+    let minimum = poolAttributes.flatMap { NSObject($0).sendPixelBufferAttribute(forKey: "MinimumBufferCount")?.sendPixelBufferInteger() }
+    guard let mediaPool = MediaPixelBufferPool(width: state.width, height: state.height, format: state.format,
+                                                rowAlignment: alignment, minimumCount: minimum) else { return -6682 }
+    state.mediaPool = mediaPool
+    #endif
     let pool = NSObject(PixelBufferPool.objCClass.pointer).newInstance()
     PixelBufferPool.states.set(pool.objcObject, state)
     _ = ObjCRuntime.retain(pool.objcObject)
@@ -479,7 +528,16 @@ public func CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(_ allocator: Uns
     guard let state = PixelBufferPool.states[pool] else { return cvInvalidArgument }
     let threshold = auxAttributes.flatMap { NSObject($0).sendPixelBufferAttribute(forKey: "BufferPoolAllocationThreshold")?.sendPixelBufferInteger() }
     guard state.take(threshold: threshold) else { return cvWouldExceedAllocationThreshold }
+    #if PERRY_COREVIDEO
+    if let storage = state.mediaPool?.makeBuffer() {
+        let buffer = PixelBuffer.make(storage: storage, width: state.width, height: state.height, format: state.format)
+        _ = ObjCRuntime.retain(buffer.objcObject)
+        out.pointee = buffer.objcObject
+    }
+    let result: Int32 = out.pointee == nil ? cvAllocationFailed : cvSuccess
+    #else
     let result = CVPixelBufferCreate(allocator, state.width, state.height, state.format, nil, out)
+    #endif
     if let buffer = out.pointee, let made = PixelBuffer.states[buffer] {
         made.pool = state
     } else {
@@ -495,7 +553,11 @@ enum PixelBufferPoolConstants {
     static let kCVPixelBufferPoolAllocationThresholdKey = "BufferPoolAllocationThreshold"
 }
 
-@c(_CVPixelBufferPoolFlush) public func CVPixelBufferPoolFlush(_ pool: UnsafeMutableRawPointer?, _ options: UInt64) {}
+@c(_CVPixelBufferPoolFlush) public func CVPixelBufferPoolFlush(_ pool: UnsafeMutableRawPointer?, _ options: UInt64) {
+    #if PERRY_COREVIDEO
+    PixelBufferPool.states[pool]?.mediaPool?.flush(flags: options)
+    #endif
+}
 @c(_CVPixelBufferPoolRetain) public func CVPixelBufferPoolRetain(_ pool: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
     if let pool { _ = ObjCRuntime.retain(pool) }
     return pool
@@ -685,17 +747,7 @@ open class AVPlayerItemVideoOutput: AVPlayerItemOutput {
         var made: PixelBuffer?
         _ = pipeline.pullFrame { width, height, bytes, count in
             guard let buffer = PixelBuffer.make(width: width, height: height, format: PixelBuffer.bgra),
-                  let memory = PixelBuffer.states[buffer.objcObject]?.bytes else { return }
-            memcpy(memory, bytes, count)
-            if swapped {
-                // An item made with a URL has RGBA frames.
-                let pixels = memory.assumingMemoryBound(to: UInt8.self)
-                var index = 0
-                while index + 3 < count {
-                    (pixels[index], pixels[index + 2]) = (pixels[index + 2], pixels[index])
-                    index += 4
-                }
-            }
+                  buffer.copyPackedFrame(from: bytes, count: count, swappingRedAndBlue: swapped) else { return }
             made = buffer
         }
         if let made { state.pending = made }
