@@ -137,15 +137,25 @@ final class DisplayListCompositor {
 
     /// Composites the roots, each placed in the screen by its own
     /// transform, as a frame of `size` points. The frame is not presented.
-    func draw(_ roots: [CALayer], size: CPerryGeometry.CGSize) {
+    /// `upward` roots are a Mac's, whose y goes up from the frame's bottom
+    /// and whose sublayers aren't flipped; others are iOS's, from the top.
+    func draw(_ roots: [CALayer], size: CPerryGeometry.CGSize, upward: Bool = false) {
         for key in images.keys { images[key]?.used = false }
         for key in surfaces.keys { surfaces[key]?.used = false }
         var items: [DisplayList.Item] = []
         for root in roots {
             let (state, _) = Presentation.presented(root)
             var toScreen = state.toSuperlayer(within: nil)
-            if let turn = Compositor.displayTurn(screen: state.bounds.size) { toScreen = toScreen.concatenating(turn) }
-            build(root, toScreen: toScreen, alpha: 1, inheritedGeometryFlipped: true, into: &items)
+            if upward {
+                // Placed as an unflipped layer's sublayers are, in a parent
+                // the size of the frame: each level flips into the screen's.
+                let screen = LayerState()
+                screen.bounds = CPerryGeometry.CGRect(origin: .zero, size: size)
+                toScreen = state.displayTransform(within: screen, parentFlipped: false)
+            } else if let turn = Compositor.displayTurn(screen: state.bounds.size) {
+                toScreen = toScreen.concatenating(turn)
+            }
+            build(root, toScreen: toScreen, alpha: 1, inheritedGeometryFlipped: !upward, into: &items)
         }
         for (key, entry) in images where !entry.used { images[key] = nil }
         for (key, entry) in surfaces where !entry.used { surfaces[key] = nil }
