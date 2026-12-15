@@ -57,3 +57,23 @@ enum Snapshot {
         }
     }
 }
+
+
+// Render only a window owned by this AppKit instance. The source rectangle
+// uses window coordinates and the destination uses the caller's context.
+@c(perry_appkit_draw_window_contents)
+public func drawWindowContents(_ context: UnsafeMutableRawPointer, _ destination: CGRect,
+                               _ number: UInt32, _ source: CGRect) -> Bool {
+    guard let window = Windows.numbered(Int(number)), let layer = window.rootView?.layer else { return false }
+    let source = source.width == 0 && source.height == 0 ? CGRect(origin: .zero, size: window.frame.size) : source
+    guard source.width > 0, source.height > 0, destination.width > 0, destination.height > 0 else { return false }
+    CG.saveGState(context)
+    defer { CG.restoreGState(context) }
+    CG.clipToRect(context, destination)
+    CG.translateCTM(context, destination.minX, destination.minY)
+    CG.scaleCTM(context, destination.width / source.width, destination.height / source.height)
+    CG.translateCTM(context, -source.minX, window.frame.height - source.minY)
+    CG.scaleCTM(context, 1, -1)
+    Send.void(layer.objcObject, "renderInContext:", context)
+    return true
+}
