@@ -11,6 +11,46 @@ import PerryObjCInterop
 // reachable from the page: JavaScript can't call Objective-C here. Without
 // WPE the views take their loads and show nothing.
 
+@ObjCWrapper("NSFileManager")
+class WebFileManager: NSObject {
+    @ObjCMethod("createDirectoryAtPath:withIntermediateDirectories:attributes:error:")
+    func createDirectory(_ path: String?, intermediates: Bool, attributes: NSObject?, error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Bool
+}
+
+@ObjCCategory("WebFileManagerAdditions")
+extension WebFileManager {
+    @ObjCMethod("_web_createDirectoryAtPathWithIntermediateDirectories:attributes:")
+    func createWebDirectory(_ path: String?, attributes: NSObject?) -> Bool {
+        createDirectory(path, intermediates: true, attributes: attributes, error: nil)
+    }
+}
+
+@ObjCCategory("WebDomainAdditions")
+extension NSString {
+    @ObjCMethod("_web_domainFromHost")
+    func webDomainFromHost() -> String {
+        let host = stringValue.lowercased()
+        guard !host.contains(":"), !host.allSatisfy({ $0.isNumber || $0 == "." }),
+              let library = dlopen("libpsl.so.5", RTLD_LAZY) else { return host }
+        defer { dlclose(library) }
+        typealias Builtin = @convention(c) () -> UnsafeRawPointer?
+        typealias Domain = @convention(c) (UnsafeRawPointer, UnsafePointer<CChar>) -> UnsafePointer<CChar>?
+        guard let builtin = dlsym(library, "psl_builtin"), let domain = dlsym(library, "psl_registrable_domain"),
+              let context = unsafeBitCast(builtin, to: Builtin.self)() else { return host }
+        return host.withCString { name in
+            unsafeBitCast(domain, to: Domain.self)(context, name).map { String(cString: $0) } ?? host
+        }
+    }
+
+    @ObjCMethod("_web_domainMatches:")
+    func webDomainMatches(_ domain: String?) -> Bool {
+        guard var domain = domain?.lowercased() else { return false }
+        if domain.first == "." { domain.removeFirst() }
+        let host = stringValue.lowercased()
+        return !domain.isEmpty && (host == domain || host.hasSuffix("." + domain))
+    }
+}
+
 // MARK: - Messages
 
 private enum Calls {
@@ -135,6 +175,8 @@ final class WebContent {
     /// The last frame, +1.
     var frameImage: UnsafeMutableRawPointer?
     var loadFinished = false
+    var firstLayout: (() -> Void)?
+    private var awaitingLayout = false
     var buttons: UInt32 = 0
     private var lastFrameSize = (0, 0)
     /// Set up a new page, before its first load.
@@ -165,7 +207,11 @@ final class WebContent {
         page.frame = { [unowned self] bytes, width, height, stride in self.show(bytes, width: width, height: height, stride: stride) }
         page.loadChanged = { [unowned self] event in
             Trace.log("web view: load event \(event) at \(self.page?.uri ?? "?")")
-            if event == WPE.loadStarted { self.loadFinished = false }
+            if event == WPE.loadStarted {
+                self.loadFinished = false
+                self.awaitingLayout = false
+            }
+            if event == WPE.loadCommitted { self.awaitingLayout = true }
             if event == WPE.loadFinished { self.loadFinished = true }
             self.loadChanged?(event)
         }
@@ -191,6 +237,12 @@ final class WebContent {
             wrapped.setContentsScale(CGFloat(page?.scale ?? 1))
         }
         Windows.layersChanged()
+        // WPE supplies composited frames, not WebKit1 layout milestones.
+        // The first frame after commit is our first evidence of layout.
+        if awaitingLayout {
+            awaitingLayout = false
+            firstLayout?()
+        }
     }
 
     /// The page follows the view's size.
@@ -1241,18 +1293,52 @@ open class WebFrame: NSObject {
     @ObjCMethod("windowObject") func windowObject() -> WebScriptObject? { view?.scriptObject }
     @ObjCMethod("globalContext") func globalContext() -> UnsafeMutableRawPointer? { nil }
     @ObjCMethod("DOMDocument") func domDocument() -> NSObject? { nil }
-    @ObjCMethod("dataSource") func dataSource() -> NSObject? { nil }
-    @ObjCMethod("provisionalDataSource") func provisionalDataSource() -> NSObject? { nil }
+    private var committed: WebDataSource?
+    private var provisional: WebDataSource?
+
+    @ObjCMethod("dataSource") func dataSource() -> NSObject? { committed }
+    @ObjCMethod("provisionalDataSource") func provisionalDataSource() -> NSObject? { provisional }
+
+    // Keep the displayed document available while a replacement is pending.
+    // Delegates query the frame synchronously during each load callback.
+    func loadChanged(_ event: Int32, uri: String?, title: String?) {
+        switch event {
+        case WPE.loadStarted:
+            let source = WebDataSource(request: Calls.request(Calls.url(uri)).map(NSObject.init))
+            source.frame = self
+            source.loading = true
+            provisional = source
+        case WPE.loadRedirected, WPE.loadCommitted:
+            if let request = Calls.request(Calls.url(uri)) {
+                provisional?.currentRequest = NSObject(request)
+            }
+            if event == WPE.loadCommitted {
+                committed = provisional
+                provisional = nil
+            }
+        case WPE.loadFinished:
+            if provisional == nil {
+                committed?.title = title
+                committed?.loading = false
+            }
+            provisional?.loading = false
+            provisional = nil
+        default:
+            break
+        }
+    }
     /// The page runs in another process, so its JavaScript has no context here.
     @ObjCMethod("javaScriptContext") func javaScriptContext() -> NSObject? { nil }
     @ObjCMethod("frameView") func frameView() -> WebFrameView { view?.frameView ?? WebFrameView() }
 }
 
-/// A frame's loaded document. Frames have none here, as pages load in
-/// another process; the class is for apps' subclasses, and for those that
-/// pose as it.
+/// Metadata for the document being loaded in the web process.
 @ObjCClass("WebDataSource")
 open class WebDataSource: NSObject {
+    weak var frame: WebFrame?
+    var currentRequest: NSObject?
+    var loading = false
+    var title: String?
     var initialRequest: NSObject?
 
     @ObjCMethod("init") public required override init() { super.init() }
@@ -1263,18 +1349,18 @@ open class WebDataSource: NSObject {
     }
 
     @ObjCMethod("initialRequest") func dataSourceInitialRequest() -> NSObject? { initialRequest }
-    @ObjCMethod("request") func dataSourceRequest() -> NSObject? { initialRequest }
+    @ObjCMethod("request") func dataSourceRequest() -> NSObject? { currentRequest ?? initialRequest }
     @ObjCMethod("response") func response() -> NSObject? { nil }
     @ObjCMethod("data") func data() -> NSObject? { nil }
-    @ObjCMethod("webFrame") func webFrame() -> NSObject? { nil }
+    @ObjCMethod("webFrame") func webFrame() -> NSObject? { frame }
     @ObjCMethod("representation") func representation() -> NSObject? { nil }
     @ObjCMethod("webArchive") func webArchive() -> NSObject? { nil }
     @ObjCMethod("mainResource") func mainResource() -> NSObject? { nil }
     @ObjCMethod("subresources") func subresources() -> NSObject { NSMutableArray.of([NSObject]()) }
-    @ObjCMethod("pageTitle") func pageTitle() -> String? { nil }
+    @ObjCMethod("pageTitle") func pageTitle() -> String? { title }
     @ObjCMethod("textEncodingName") func textEncodingName() -> String? { nil }
     @ObjCMethod("unreachableURL") func unreachableURL() -> NSObject? { nil }
-    @ObjCMethod("isLoading") func isLoading() -> Bool { false }
+    @ObjCMethod("isLoading") func isLoading() -> Bool { loading }
 }
 
 /// What holds a frame's document. The page scrolls itself, in its own
@@ -1323,6 +1409,19 @@ open class WebPreferences: NSObject {
     var cacheModel = 0
     var privateBrowsingEnabled = false
     var shouldPrintBackgrounds = false
+    var respectStandardStyleKeyEquivalents = false
+    var domPasteAllowed = false
+    var defaultTextEncodingName = "ISO-8859-1"
+
+    @ObjCClassMethod("_setInitialDefaultTextEncodingToSystemEncoding")
+    static func useSystemEncoding() { standard.defaultTextEncodingName = "UTF-8" }
+
+    @ObjCMethod("defaultTextEncodingName") func textEncoding() -> String { defaultTextEncodingName }
+    @ObjCMethod("setDefaultTextEncodingName:") func setTextEncoding(_ name: String) { defaultTextEncodingName = name }
+    @ObjCMethod("setRespectStandardStyleKeyEquivalents:") func setRespectStandardStyleKeyEquivalents(_ value: Bool) { respectStandardStyleKeyEquivalents = value }
+    @ObjCMethod("respectStandardStyleKeyEquivalents") func respectsStyleKeys() -> Bool { respectStandardStyleKeyEquivalents }
+    @ObjCMethod("setDOMPasteAllowed:") func setDOMPasteAllowed(_ value: Bool) { domPasteAllowed = value }
+    @ObjCMethod("DOMPasteAllowed") func allowsDOMPaste() -> Bool { domPasteAllowed }
 
     nonisolated(unsafe) static let standard = WebPreferences()
     /// Web views with the same preferences identifier share one.
@@ -1471,6 +1570,20 @@ open class WebView: NSView {
     nonisolated(unsafe) static var localSchemes: Set<String> = []
     @ObjCClassMethod("registerURLSchemeAsLocal:") static func registerURLSchemeAsLocal(_ scheme: String?) { scheme.map { _ = localSchemes.insert($0.lowercased()) } }
 
+    // Keep the legacy document classes by scheme. WPE renders ordinary
+    // requests itself and does not instantiate Cocoa document views.
+    nonisolated(unsafe) static var representations: [String: (NSObject?, NSObject?)] = [:]
+    @ObjCClassMethod("_registerViewClass:representationClass:forURLScheme:")
+    static func register(_ view: NSObject?, representation: NSObject?, scheme: String) {
+        representations[scheme.lowercased()] = (view, representation)
+    }
+
+    @ObjCMethod("_initWithFrame:frameName:groupName:usesDocumentViews:")
+    public required init(frame: CGRect, frameName: String?, groupName: String?, usesDocumentViews: Bool) {
+        super.init(frame: frame)
+        self.groupName = groupName
+    }
+
     @ObjCMethod("initWithFrame:frameName:groupName:")
     public required init(frame: CGRect, frameName: String?, groupName: String?) {
         super.init(frame: frame)
@@ -1501,13 +1614,31 @@ open class WebView: NSView {
         let content = WebContent(self)
         let object = objcObject
         content.prepare = { [unowned self, unowned content] page in
-            if let name = self.applicationName, content.customUserAgent == nil {
-                page.setUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) \(name)")
+            page.propertyChanged = { [weak self] property in
+                guard property == "estimated-load-progress", let self else { return }
+                self.deliver { [weak self] in
+                    guard let self else { return }
+                    NSNotificationCenter.defaultCenter().post(name: "WebProgressEstimateChangedNotification", object: self)
+                }
+            }
+            if let name = self.applicationName, !name.isEmpty, content.customUserAgent == nil {
+                page.setUserAgent(WebView.standardUserAgent(name))
             }
         }
-        content.loadChanged = { event in WebView.loadChanged(object, event) }
-        content.loadFailed = { committed, domain, code, message in
-            WebView.loadFailed(object, committed: committed, domain: domain, code: code, message: message)
+        content.firstLayout = { [unowned self] in
+            self.deliver { [weak self] in
+                guard let self else { return }
+                self.tellFrameDelegate("webView:didFirstLayoutInFrame:")
+                self.tellFrameDelegate("webView:didFirstVisuallyNonEmptyLayoutInFrame:")
+            }
+        }
+        content.loadChanged = { [unowned self] event in
+            let uri = self.content.page?.uri
+            let title = self.content.page?.title
+            self.deliver { WebView.loadChanged(object, event, uri: uri, title: title) }
+        }
+        content.loadFailed = { [unowned self] committed, domain, code, message in
+            self.deliver { WebView.loadFailed(object, committed: committed, domain: domain, code: code, message: message) }
         }
         content.extensionMessage = { name, json in WebView.extensionMessage(object, name, json) }
         return content
@@ -1524,6 +1655,8 @@ open class WebView: NSView {
     }
 
     func load(_ request: UnsafeMutableRawPointer?) {
+        if !javaScriptURLsAllowed, let url = Calls.absoluteString(Send.object(request, "URL")),
+           url.lowercased().hasPrefix("javascript:") { return }
         if !content.load(request) { WebView.failSoon(objcObject) }
     }
 
@@ -1585,6 +1718,21 @@ open class WebView: NSView {
     @ObjCMethod("editingDelegate") func webEditingDelegate() -> NSObject? { editingDelegate.map(NSObject.init) }
     @ObjCMethod("setEditingDelegate:") func setEditingDelegate(_ delegate: NSObject?) { editingDelegate = delegate?.objcObject }
 
+    // Product names in a User-Agent are separated by spaces. An older
+    // app may supply leading whitespace or an empty version after a slash.
+    @ObjCClassMethod("_standardUserAgentWithApplicationName:")
+    static func standardUserAgent(_ name: String?) -> String {
+        let base = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)"
+        guard let name else { return base }
+        let products = name.split(whereSeparator: { $0.isWhitespace }).map { product in
+            product.last == "/" ? String(product.dropLast()) : String(product)
+        }.filter { !$0.isEmpty }
+        return ([base] + products).joined(separator: " ")
+    }
+
+    @ObjCMethod("userAgentForURL:")
+    func userAgent(for url: NSObject?) -> String { content.customUserAgent ?? WebView.standardUserAgent(applicationName) }
+
     @ObjCMethod("applicationNameForUserAgent") func applicationNameForUserAgent() -> String? { applicationName }
     @ObjCMethod("setApplicationNameForUserAgent:") func setApplicationNameForUserAgent(_ name: String?) { applicationName = name }
     @ObjCMethod("customUserAgent") func webCustomUserAgent() -> String? { content.customUserAgent }
@@ -1605,7 +1753,57 @@ open class WebView: NSView {
     }
     @ObjCMethod("groupName") func webGroupName() -> String? { groupName }
     @ObjCMethod("setGroupName:") func setGroupName(_ name: String?) { groupName = name }
-    @ObjCMethod("setMaintainsBackForwardList:") func setMaintainsBackForwardList(_ value: Bool) {}
+    private var javaScriptURLsAllowed = true
+    @ObjCMethod("_setJavaScriptURLsAreAllowed:") func setJavaScriptURLsAllowed(_ value: Bool) { javaScriptURLsAllowed = value }
+    @ObjCMethod("_javaScriptURLsAreAllowed") func allowsJavaScriptURLs() -> Bool { javaScriptURLsAllowed }
+    @ObjCClassMethod("canShowMIMETypeAsHTML:")
+    static func canShowMIMETypeAsHTML(_ type: String?) -> Bool {
+        guard let type = type?.lowercased() else { return false }
+        return type.hasPrefix("text/") || type == "application/xhtml+xml" || type == "application/xml"
+    }
+
+    private var callbacksDeferred = false
+    private var pendingCallbacks: [() -> Void] = []
+
+    @ObjCMethod("defersCallbacks") func defersCallbacks() -> Bool { callbacksDeferred }
+    @ObjCMethod("setDefersCallbacks:")
+    func setDefersCallbacks(_ value: Bool) {
+        guard value != callbacksDeferred else { return }
+        callbacksDeferred = value
+        while !callbacksDeferred, !pendingCallbacks.isEmpty {
+            let callback = pendingCallbacks.removeFirst()
+            callback()
+        }
+    }
+
+    private func deliver(_ callback: @escaping () -> Void) {
+        if callbacksDeferred { pendingCallbacks.append(callback) }
+        else { callback() }
+    }
+
+    private var maintainsHistory = true
+    private var memoryCacheDelegateCallsEnabled = true
+    private var formDelegate: UnsafeMutableRawPointer?
+    @ObjCMethod("setMemoryCacheDelegateCallsEnabled:") func setCacheCallbacks(_ value: Bool) { memoryCacheDelegateCallsEnabled = value }
+    @ObjCMethod("memoryCacheDelegateCallsEnabled") func cacheCallbacks() -> Bool { memoryCacheDelegateCallsEnabled }
+    @ObjCMethod("_setFormDelegate:") func setFormDelegate(_ value: NSObject?) { formDelegate = value?.objcObject }
+    @ObjCMethod("_formDelegate") func webFormDelegate() -> NSObject? { formDelegate.map(NSObject.init) }
+    @ObjCMethod("canGoBack") func canGoBack() -> Bool { maintainsHistory && content.page?.canGoBack == true }
+    @ObjCMethod("canGoForward") func canGoForward() -> Bool { maintainsHistory && content.page?.canGoForward == true }
+    @ObjCMethod("setMaintainsBackForwardList:") func setMaintainsBackForwardList(_ value: Bool) { maintainsHistory = value }
+    // The application can install a shared WebHistory independently of
+    // the web process's per-view back/forward list.
+    @ObjCMethod("_globalHistoryItem")
+    func globalHistoryItem() -> NSObject? {
+        guard let historyClass = Classes.named("WebHistory"),
+              let history = Send.object(historyClass.pointer, "optionalSharedHistory"),
+              let request = mainFrame.dataSource()?.as(WebDataSource.self)?.dataSourceRequest(),
+              let url = Send.object(request.objcObject, "URL") else { return nil }
+        return Send.object(history, "itemForURL:", url).map(NSObject.init)
+    }
+
+    // WPE owns the history and does not expose a Cocoa history list.
+    @ObjCMethod("backForwardList") func backForwardList() -> NSObject? { nil }
     @ObjCMethod("setShouldCloseWithWindow:") func setShouldCloseWithWindow(_ value: Bool) {}
     @ObjCMethod("setShouldUpdateWhileOffscreen:") func setShouldUpdateWhileOffscreen(_ value: Bool) {}
     @ObjCMethod("setEditable:") func setEditable(_ value: Bool) {}
@@ -1651,16 +1849,29 @@ open class WebView: NSView {
 
     // MARK: Callbacks from the page: WebFrameLoadDelegate's
 
-    static func loadChanged(_ object: UnsafeMutableRawPointer, _ event: Int32) {
+    private func tellFrameDelegate(_ selector: String) {
+        guard let delegate = frameLoadDelegate, Send.responds(delegate, selector) else { return }
+        Send.void(delegate, selector, objcObject, mainFrame.objcObject)
+    }
+
+    static func loadChanged(_ object: UnsafeMutableRawPointer, _ event: Int32, uri: String?, title: String?) {
         let view = WebView.objCInstance(object, ownership: .retain)
+        view.mainFrame.loadChanged(event, uri: uri, title: title)
+        if event == WPE.loadStarted {
+            NSNotificationCenter.defaultCenter().post(name: "WebProgressStartedNotification", object: view)
+        }
+        defer {
+            if event == WPE.loadFinished {
+                NSNotificationCenter.defaultCenter().post(name: "WebProgressFinishedNotification", object: view)
+            }
+        }
         guard let delegate = view.frameLoadDelegate else { return }
         let frame = view.mainFrame.objcObject
-        func tell(_ selector: String) { if Send.responds(delegate, selector) { Send.void(delegate, selector, object, frame) } }
         switch event {
         case WPE.loadStarted:
-            tell("webView:didStartProvisionalLoadForFrame:")
+            view.tellFrameDelegate("webView:didStartProvisionalLoadForFrame:")
         case WPE.loadCommitted:
-            tell("webView:didCommitLoadForFrame:")
+            view.tellFrameDelegate("webView:didCommitLoadForFrame:")
             // The window object is new with each page; with the web process
             // extension, the delegate hears of it as the page's own scripts
             // are about to run instead (scriptMessage).
@@ -1668,10 +1879,10 @@ open class WebView: NSView {
                 Calls.void(delegate, "webView:didClearWindowObject:forFrame:", object, view.scriptObject.objcObject, frame)
             }
         case WPE.loadFinished:
-            if let title = view.content.page?.title, Send.responds(delegate, "webView:didReceiveTitle:forFrame:") {
+            if let title, Send.responds(delegate, "webView:didReceiveTitle:forFrame:") {
                 Calls.void(delegate, "webView:didReceiveTitle:forFrame:", object, title.objCArgument(), frame)
             }
-            tell("webView:didFinishLoadForFrame:")
+            view.tellFrameDelegate("webView:didFinishLoadForFrame:")
         default:
             break
         }
