@@ -473,7 +473,7 @@ open class NSMenuToolbarItem: NSToolbarItem {
 }
 
 /// The strip across the top of a window that shows its toolbar's items.
-@ObjCClass("_PerryToolbarView")
+@ObjCClass("NSToolbarView")
 open class ToolbarView: NSView {
     /// Not retained.
     var toolbarObject: UnsafeMutableRawPointer?
