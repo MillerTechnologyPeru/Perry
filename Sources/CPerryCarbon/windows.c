@@ -361,7 +361,7 @@ static id port_view(CGrafPtr port) {
 // image of the port's pixels as the content view's layer's contents.
 static int updates_disabled;
 
-void carbon_port_flush(CGrafPtr port) {
+static void present_port(CGrafPtr port) {
     id view = port_view(port);
     if (!view) return;
     // Between DisableScreenUpdates and EnableScreenUpdates nothing is shown:
@@ -406,11 +406,24 @@ void carbon_port_flush(CGrafPtr port) {
     release_image(picture);
 }
 
+void carbon_port_flush(CGrafPtr port) {
+    if (port && port->window && port->window->drawingViews) return;
+    present_port(port);
+}
+
+void carbon_present_views(void) {
+    for (WindowRef window = windows; window; window = window->next) {
+        if (!window->drawingViews) continue;
+        window->drawingViews = false;
+        if (window->visible) present_port(window->port);
+    }
+}
+
 void carbon_QDFlushPortBuffer(CGrafPtr port, RgnHandle region) CARBON_SYMBOL(QDFlushPortBuffer);
 void carbon_QDFlushPortBuffer(CGrafPtr port, RgnHandle region) {
     (void)region;
     if (!port || port->magic != CARBON_PORT_MAGIC) return;
-    carbon_port_flush(port);
+    present_port(port);
     // On the screen now, not when the event loop next runs: a program
     // flushes what it drew before work that keeps it from its events (a
     // picture to look at while it loads).
@@ -622,11 +635,6 @@ OSStatus carbon_SetWindowProxyCreatorAndType(WindowRef window, OSType creator, O
 }
 
 // MARK: - Updates
-
-void carbon_UnionRgn(RgnHandle, RgnHandle, RgnHandle) CARBON_SYMBOL(UnionRgn);
-void carbon_DiffRgn(RgnHandle, RgnHandle, RgnHandle) CARBON_SYMBOL(DiffRgn);
-void carbon_SectRgn(RgnHandle, RgnHandle, RgnHandle) CARBON_SYMBOL(SectRgn);
-Boolean carbon_EmptyRgn(RgnHandle) CARBON_SYMBOL(EmptyRgn);
 
 // Keep invalidations in port coordinates. An update event identifies a
 // window, while BeginUpdate consumes the region accumulated up to that point.

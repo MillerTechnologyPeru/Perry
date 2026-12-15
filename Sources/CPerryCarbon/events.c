@@ -382,34 +382,83 @@ static OSStatus send_event(EventRef event, carbon_target *target) {
 
 // Composited views receive kEventControlDraw with a local, top-down
 // context. Their window port holds the shared backing pixels.
-bool carbon_draw_control_event(WindowRef window, carbon_target *target, ControlRef control, Rect bounds) {
+void carbon_draw_control_event(WindowRef window, carbon_target *target, ControlRef control, Rect bounds, RgnHandle damage) {
     const uint32_t cls = FOUR('c','n','t','l'), contextKey = FOUR('c','n','t','x');
     carbon_handler *handler = target ? target->handlers : NULL;
     while (handler && !handles(handler, cls, 4)) handler = handler->next;
-    if (!handler || bounds.right <= bounds.left || bounds.bottom <= bounds.top) return false;
+    if (!handler || bounds.right <= bounds.left || bounds.bottom <= bounds.top) return;
     const char *graphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
     void (*translate)(void *, CGFloat, CGFloat) = carbon_function(graphics, "_CGContextTranslateCTM");
     void (*scale)(void *, CGFloat, CGFloat) = carbon_function(graphics, "_CGContextScaleCTM");
     void (*clip)(void *, NSRect) = carbon_function(graphics, "_CGContextClipToRect");
     void (*release)(void *) = carbon_function(graphics, "_CGContextRelease");
     void *context = NULL;
-    if (!translate || !scale || !clip || !release || carbon_port_context(window->port, &context)) return false;
-    translate(context, bounds.left, window->port->portRect.bottom - bounds.top);
+    // The bitmap context converts between big-endian QuickDraw pixels
+    // and native words on every paint. Limit that work to the dirty rows.
+    int top = bounds.top, bottom = bounds.bottom;
+    if (damage) {
+        top += (*damage)->rgnBBox.top;
+        bottom = bounds.top + (*damage)->rgnBBox.bottom;
+    }
+    if (top < 0) top = 0;
+    if (bottom > window->port->portRect.bottom) bottom = window->port->portRect.bottom;
+    if (top >= bottom || !translate || !scale || !clip || !release) return;
+    if (carbon_port_rows(window->port, top, bottom, &context)) return;
+    translate(context, bounds.left, bottom - bounds.top);
     scale(context, 1, -1);
     clip(context, (NSRect){{0, 0}, {bounds.right - bounds.left, bounds.bottom - bounds.top}});
+    if (damage) {
+        void (*clipRects)(void *, const NSRect *, size_t) = carbon_function(graphics, "_CGContextClipToRects");
+        int32_t count = 0;
+        Rect *pieces = carbon_region_rects(damage, &count);
+        NSRect *rects = count > 0 ? malloc(count * sizeof *rects) : NULL;
+        if (clipRects && rects && pieces) {
+            for (int32_t i = 0; i < count; i++) {
+                Rect r = pieces[i];
+                rects[i] = (NSRect){{r.left, r.top}, {r.right - r.left, r.bottom - r.top}};
+            }
+            clipRects(context, rects, count);
+        }
+        free(rects);
+        free(pieces);
+    }
     EventRef event = event_new(cls, 4, carbon_now());
     if (event) {
         CGrafPtr saved = carbon_current_port();
-        carbon_SetPort(window->port);
+        CGrafPtr port = window->port;
+        carbon_SetPort(port);
+        RgnHandle visible = NULL;
+        if (damage) {
+            const uint32_t key = FOUR('r','g','n','h');
+            event_set(event, key, key, sizeof damage, &damage);
+            // QuickDraw uses port coordinates, unlike the view-local event.
+            RgnHandle clipped = carbon_region_new(NULL);
+            if (clipped) {
+                visible = window->port->visible;
+                carbon_region_copy(damage, clipped);
+                carbon_region_offset(clipped, bounds.left, bounds.top);
+                carbon_SectRgn(visible, clipped, clipped);
+                window->port->visible = clipped;
+            }
+        }
         event_set(event, kEventParamDirectObject, FOUR('c','t','r','l'), sizeof control, &control);
         event_set(event, contextKey, contextKey, sizeof context, &context);
         event_set(event, kEventParamWindowRef, typeWindowRef, sizeof window, &window);
+        // Defer implicit QuickDraw flushes until all views have painted.
+        window->drawingViews = true;
         send_event(event, target);
-        carbon_SetPort(saved);
+        if (visible) {
+            if (carbon_window_from(window)) {
+                carbon_region_dispose(window->port->visible);
+                window->port->visible = visible;
+            } else {
+                carbon_region_dispose(visible);
+            }
+        }
+        if (saved != port || carbon_window_from(window)) carbon_SetPort(saved);
         event_release(event);
     }
     release(context);
-    return true;
 }
 
 OSStatus carbon_SendEventToEventTarget(EventRef event, carbon_target *target) CARBON_SYMBOL(SendEventToEventTarget);
@@ -641,6 +690,14 @@ static EventRef carbon_event_for(id nsevent) {
         event_set(event, kEventParamMouseLocation, typeHIPoint, sizeof location, &location);
         WindowRef window = event_window(nsevent);
         if (window) {
+            // The desktop may have moved the window after Carbon placed it.
+            // Its content and frame share the bottom-left corner in AppKit.
+            // Keep FindWindow and subsequent QuickDraw tracking in sync.
+            NSPoint origin = ((NSPoint (*)(id, SEL, NSPoint))objc_send_stret)(
+                window->nswindow, SELECTOR("convertBaseToScreen:"), (NSPoint){0, 0});
+            int16_t left = (int16_t)lround(origin.x);
+            int16_t bottom = (int16_t)lround((*carbon_main_device())->gdRect.bottom - origin.y);
+            carbon_OffsetRect(&window->bounds, left - window->bounds.left, bottom - window->bounds.bottom);
             HIPoint local = {location.x - window->bounds.left, location.y - window->bounds.top};
             event_set(event, kEventParamWindowMouseLocation, typeHIPoint, sizeof local, &local);
             event_set(event, kEventParamWindowRef, typeWindowRef, sizeof window, &window);
@@ -722,7 +779,6 @@ static EventRef carbon_event_for(id nsevent) {
 
 /// The next of AppKit's events, waiting at most `timeout` seconds.
 static id matching_nsevent(double timeout, unsigned long mask, bool dequeue) {
-    carbon_display_views();
     if (carbon_yield_for_events() && timeout > 1.0 / 60) timeout = 1.0 / 60;
     id application = carbon_application();
     id date = timeout <= 0 ? SEND(CLASS("NSDate"), "distantPast")
@@ -734,6 +790,7 @@ static id matching_nsevent(double timeout, unsigned long mask, bool dequeue) {
 }
 
 static id next_nsevent(double timeout) {
+    carbon_display_views();
     return matching_nsevent(timeout, ~0ul, true);
 }
 
@@ -750,7 +807,13 @@ OSStatus carbon_TrackMouseLocationWithOptions(CGrafPtr port, uint32_t options, d
         | (1ul << NSLeftMouseDragged) | (1ul << NSRightMouseDragged) | (1ul << NSOtherMouseDragged)
         | (1ul << NSMouseMoved) | (1ul << NSFlagsChanged);
     if (options & includeScrollWheel) mask |= 1ul << NSScrollWheel;
-    double deadline = timeout < 0 ? INFINITY : carbon_now() + timeout;
+    double start = carbon_now();
+    double deadline = timeout < 0 ? INFINITY : start + timeout;
+    // A button can poll with a zero timeout while tracking. Consume a
+    // queued release before painting the pressed state. Long waits and
+    // drags still let the views draw between tracking events. Give a
+    // quick click three frames to finish before drawing an intermediate
+    // highlight that would otherwise block the button release.
     *result = trackingTimedOut;
     do {
         double remaining = deadline - carbon_now();
@@ -770,6 +833,7 @@ OSStatus carbon_TrackMouseLocationWithOptions(CGrafPtr port, uint32_t options, d
             case 10: *result = trackingScroll; break;
             }
             event_release(event);
+            if (*result == trackingDragged || *result == trackingMoved) carbon_display_views();
             break;
         }
         // AppKit may already have handled the release in a nested loop.
@@ -779,6 +843,7 @@ OSStatus carbon_TrackMouseLocationWithOptions(CGrafPtr port, uint32_t options, d
             *result = trackingUp;
             break;
         }
+        if (carbon_now() - start >= 3.0 / 60) carbon_display_views();
     } while (carbon_now() < deadline);
     *point = global_mouse();
     if (!port) carbon_GlobalToLocal(point);

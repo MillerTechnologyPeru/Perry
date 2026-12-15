@@ -790,6 +790,10 @@ typedef struct carbon_region {
     Rect rgnBBox;
 } carbon_region, **RgnHandle;
 
+void carbon_UnionRgn(RgnHandle, RgnHandle, RgnHandle) CARBON_SYMBOL(UnionRgn);
+void carbon_DiffRgn(RgnHandle, RgnHandle, RgnHandle) CARBON_SYMBOL(DiffRgn);
+void carbon_SectRgn(RgnHandle, RgnHandle, RgnHandle) CARBON_SYMBOL(SectRgn);
+Boolean carbon_EmptyRgn(RgnHandle) CARBON_SYMBOL(EmptyRgn);
 RgnHandle carbon_region_new(const Rect *bounds);
 void carbon_region_dispose(RgnHandle region);
 void carbon_region_recording_free(void *recording);
@@ -846,6 +850,7 @@ CTabHandle carbon_ctable_new(int16_t identifier);
 void carbon_ctable_dispose(CTabHandle table);
 const BitMap *carbon_port_copybits_bitmap(CGrafPtr port);
 OSStatus carbon_port_context(CGrafPtr port, void **context);
+OSStatus carbon_port_rows(CGrafPtr port, int top, int bottom, void **context);
 void carbon_cursor_arrow(void);
 bool carbon_named_cursor_exists(const char *name);
 CGrafPtr carbon_port_new(int width, int height, int depth, void *pixels, long rowBytes);
@@ -974,6 +979,7 @@ typedef struct carbon_window {
     void *helpCallback, *dragTracking, *dragTrackingData, *dragReceive, *dragReceiveData;
     RgnHandle updateRegion, savedVisible;
     bool updateDelivered;
+    bool drawingViews;
 } carbon_window, *WindowRef;
 
 /// One step of following the mouse while its button is down: takes what
@@ -1076,8 +1082,9 @@ const char *carbon_startup_volume_path(void);
 // MARK: - Apple events
 
 /// Sends the application its 'oapp' event, once, as it starts its loop.
-bool carbon_draw_control_event(WindowRef, carbon_target *, ControlRef, Rect);
+void carbon_draw_control_event(WindowRef, carbon_target *, ControlRef, Rect, RgnHandle);
 void carbon_display_views(void);
+void carbon_present_views(void);
 bool carbon_yield_for_events(void);
 WindowRef carbon_pending_update(void);
 OSStatus carbon_InvalWindowRect(WindowRef, const Rect *) CARBON_SYMBOL(InvalWindowRect);

@@ -564,9 +564,9 @@ static uint64_t monotonic(void) {
     return (uint64_t)now.tv_sec * 1000000000ull + (uint64_t)now.tv_nsec;
 }
 
-/// How far ahead of the clock the output thread renders, in seconds: room
-/// for the sink to take a whole cycle (PipeWire takes 90 ms at a time).
-#define OUTPUT_LEAD 0.15
+/// Render about two 512-frame slices ahead at 48 kHz. Queued audio
+/// cannot be recalled when an application pauses its output unit.
+#define OUTPUT_LEAD 0.025
 
 /// Waits until the audio rendered so far, `pushed` frames at `rate` since
 /// `*start`, is no more than OUTPUT_LEAD ahead of the clock. Further behind
@@ -703,18 +703,32 @@ static bool output_build(unit *u) {
     if (!perry_pcm_supported(&format)) format = canonical();
     if (u->pipeline) return true;
     char description[512];
-    // A twentieth of a second waiting in the source keeps the delay short.
-    size_t room = (size_t)(format.mSampleRate * format.mChannelsPerFrame * 4 / 20);
+    // Bound the source queue as well as the device buffer. The output
+    // thread already paces these samples. A second clock in the sink can
+    // discard late buffers indefinitely after a stall resets our clock.
+    size_t room = (size_t)(format.mSampleRate * format.mChannelsPerFrame * 4 / 50);
     snprintf(description, sizeof description,
              "appsrc name=src format=time block=true max-bytes=%zu "
              "caps=\"audio/x-raw,format=F32LE,layout=interleaved,rate=(int)%d,channels=(int)%u\" ! "
-             "audioconvert ! audioresample ! autoaudiosink", room, (int)format.mSampleRate, format.mChannelsPerFrame);
+             "audioconvert ! audioresample ! autoaudiosink name=output sync=false", room, (int)format.mSampleRate, format.mChannelsPerFrame);
     perry_audio_trace("%s %p: %s", u->component->name, (void *)u, description);
     u->pipeline = g->parse_launch(description, NULL);
     if (u->pipeline) u->src = g->bin_get_by_name(u->pipeline, "src");
     if (!u->pipeline || !u->src) {
         perry_audio_warn("%s: GStreamer can't build its pipeline; playing silently", u->component->name);
         return false;
+    }
+    // autoaudiosink selects its device on the transition to READY. Set
+    // the buffer before format negotiation, in microseconds. Other sinks
+    // (including the silent fallback) keep their own buffering policy.
+    if (g->child_by_index && g->type_from_name && g->is_a && g->set_state(u->pipeline, PERRY_GST_STATE_READY)) {
+        void *output = g->bin_get_by_name(u->pipeline, "output");
+        void *device = output ? g->child_by_index(output, 0) : NULL;
+        uintptr_t audioSink = g->type_from_name("GstAudioBaseSink");
+        if (device && audioSink && g->is_a(device, audioSink))
+            g->object_set(device, "buffer-time", (int64_t)30000, "latency-time", (int64_t)5000, NULL);
+        if (device) g->object_unref(device);
+        if (output) g->object_unref(output);
     }
     return true;
 }

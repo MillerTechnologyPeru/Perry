@@ -187,6 +187,10 @@ struct perry_gst {
     int (*element_send_event)(void *element, void *event);
     void *(*event_new_flush_start)(void);
     void *(*event_new_flush_stop)(int reset_time);
+    // Optional, for configuring the audio device selected by autoaudiosink.
+    void *(*child_by_index)(void *proxy, unsigned index);
+    uintptr_t (*type_from_name)(const char *name);
+    int (*is_a)(void *instance, uintptr_t type);
 };
 
 /// GStreamer, initialized; NULL when it isn't installed.
