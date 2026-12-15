@@ -217,6 +217,32 @@ public func SetHandleSize(_ handle: UnsafeMutableRawPointer?, _ size: Int) {
     lastMemoryError = 0
 }
 
+/// Search or replace bytes of a movable handle. Both input strings can
+/// point into the handle itself, so copy them before resizing the block.
+@c(_Munger)
+public func Munger(_ handle: UnsafeMutableRawPointer?, _ offset: Int, _ target: UnsafeRawPointer?, _ length: Int,
+                   _ replacement: UnsafeRawPointer?, _ replacementLength: Int) -> Int {
+    guard let pointer = master(handle), let block = pointer.pointee.block else {
+        lastMemoryError = -109
+        return -1
+    }
+    guard length >= 0, replacementLength >= 0 else {
+        lastMemoryError = -50
+        return -1
+    }
+    var bytes = Array(UnsafeRawBufferPointer(start: block, count: pointer.pointee.size))
+    let search = target.map { Array(UnsafeRawBufferPointer(start: $0, count: length)) }
+    let insert = replacement.map { Array(UnsafeRawBufferPointer(start: $0, count: replacementLength)) }
+    lastMemoryError = 0
+    guard let result = munger(&bytes, offset: offset, target: search, length: length, replacement: insert) else { return -1 }
+    if insert != nil {
+        if bytes.count != pointer.pointee.size { SetHandleSize(handle, bytes.count) }
+        guard lastMemoryError == 0, let output = pointer.pointee.block else { return -1 }
+        if !bytes.isEmpty { bytes.withUnsafeBytes { output.copyMemory(from: $0.baseAddress!, byteCount: bytes.count) } }
+    }
+    return result
+}
+
 /// OSErr PtrAndHand(const void *, Handle, long): appends the bytes to the
 /// handle's block.
 @c(_PtrAndHand)
