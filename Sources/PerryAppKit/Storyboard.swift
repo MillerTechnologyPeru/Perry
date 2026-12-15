@@ -231,6 +231,8 @@ open class NSViewController: NSResponder {
             Nibs.instantiate(found.archive, owner: self, external: placeholders, bundlePath: found.directory)
         } else if nibName != nil {
             appKitWarning("NSViewController: no nib \(name)")
+        } else {
+            Trace.log("NSViewController: no nib \(name) for a controller with no nib name")
         }
         if viewObject == nil, nibName == nil { setView(NSView(frame: CGRect(x: 0, y: 0, width: 480, height: 270))) }
     }
@@ -250,6 +252,8 @@ open class NSViewController: NSResponder {
             }
             return parts.last ?? name
         }
+        // A Swift class's name as Swift spells it: Module.Name.
+        if let dot = name.lastIndex(of: ".") { return String(name[name.index(after: dot)...]) }
         return name
     }
 

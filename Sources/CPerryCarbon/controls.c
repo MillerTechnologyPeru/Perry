@@ -16,9 +16,12 @@
 
 struct carbon_control {
     uint32_t magic;
+    uint32_t retains;
     WindowRef window;
     ControlRef parent;
     id view;
+    bool accessibilityIgnored;
+    id classID;
     Rect bounds;
     OSType kind;
     OSType signature;
@@ -34,8 +37,11 @@ struct carbon_control {
     ControlRef next;   // the window's controls
     // The original Control Manager's.
     int16_t procID;
+    void *pane;
+    uint32_t addedFeatures, removedFeatures;
     uint8_t hilite;
-    bool dragTracking, custom;
+    bool dragTracking, custom, needsDisplay;
+    RgnHandle damage;  // View-local. NULL with needsDisplay means the whole view.
     int32_t viewSize;
     void *action, *definition, *colorProc, *keyFilter;
     Handle dataHandle;
@@ -165,10 +171,12 @@ ControlRef carbon_root_control(WindowRef window) {
     ControlRef root = calloc(1, sizeof *root);
     if (!root) return NULL;
     root->magic = CARBON_CONTROL_MAGIC;
+    root->retains = 1;
     root->window = window;
     root->view = window->view;
     root->bounds = bounds;
     root->kind = FOUR('r', 'o', 'o', 't');
+    root->target = carbon_target_new(root);
     root->visible = root->active = true;
     root->next = controls;
     controls = root;
@@ -181,6 +189,7 @@ ControlRef carbon_control_new(WindowRef window, ControlRef parent, id view, cons
     ControlRef control = calloc(1, sizeof *control);
     if (!control) return NULL;
     control->magic = CARBON_CONTROL_MAGIC;
+    control->retains = 1;
     control->window = window;
     control->parent = parent;
     control->view = view;
@@ -206,6 +215,7 @@ void carbon_control_set_id(ControlRef control, OSType signature, int32_t identif
 
 #pragma pack(push, 2)
 typedef struct { OSType signature; int32_t id; } ControlID;
+const ControlID carbon_kHIViewWindowContentID CARBON_SYMBOL(kHIViewWindowContentID) = {FOUR('w', 'i', 'n', 'd'), 1};
 #pragma pack(pop)
 
 OSStatus carbon_GetControlByID(WindowRef window, const ControlID *identifier, ControlRef *out) CARBON_SYMBOL(GetControlByID);
@@ -223,12 +233,15 @@ OSStatus carbon_GetControlByID(WindowRef window, const ControlID *identifier, Co
 OSStatus carbon_HIViewFindByID(ControlRef root, ControlID identifier, ControlRef *out) CARBON_SYMBOL(HIViewFindByID);
 OSStatus carbon_HIViewFindByID(ControlRef root, ControlID identifier, ControlRef *out) {
     if (!(root = control_from(root)) || !out) return paramErr;
-    // kHIViewWindowContentID: the root.
+    // A custom window frame can provide its own content view.
+    if (root->window && carbon_GetControlByID(root->window, &identifier, out) == noErr) return noErr;
+    // Standard windows use the root for content.
     if (identifier.signature == FOUR('w', 'i', 'n', 'd') && identifier.id == 1) {
         *out = root;
         return noErr;
     }
-    return carbon_GetControlByID(root->window, &identifier, out);
+    *out = NULL;
+    return -30584;
 }
 
 OSStatus carbon_GetControlID(ControlRef control, ControlID *identifier) CARBON_SYMBOL(GetControlID);
@@ -327,7 +340,9 @@ OSStatus carbon_DisableControl(ControlRef control) { return carbon_DeactivateCon
 
 void carbon_DisposeControl(ControlRef control) CARBON_SYMBOL(DisposeControl);
 void carbon_DisposeControl(ControlRef control) {
-    if (!(control = control_from(control)) || !control->parent) return;
+    if (!(control = control_from(control)) || (!control->parent && control->window)) return;
+    for (ControlRef child = controls; child; child = child->next)
+        if (child->parent == control) child->parent = NULL;
     control_forget(control);
     for (ControlRef *link = &controls; *link; link = &(*link)->next)
         if (*link == control) {
@@ -338,6 +353,7 @@ void carbon_DisposeControl(ControlRef control) {
         SEND(control->view, "removeFromSuperview");
         SEND(control->view, "release");
     }
+    carbon_region_dispose(control->damage);
     free(control->radios);
     carbon_target_free(control->target);
     control->magic = 0;
@@ -458,6 +474,12 @@ void carbon_SetControlMaximum(ControlRef control, int16_t maximum) { carbon_SetC
 
 // MARK: - Data
 
+extern void *carbon_pane_create(int16_t);
+extern void carbon_pane_release(void *);
+extern uint32_t carbon_pane_features(void *);
+extern bool carbon_pane_get(void *, OSType, uintptr_t *);
+extern bool carbon_pane_set(void *, OSType, uintptr_t);
+
 /// A pop-up button's menu (kControlPopupButtonMenuHandleTag, 'mhan'), and
 /// a text field's or label's text as a new CFString ('cfst').
 OSErr carbon_GetControlData(ControlRef control, int16_t part, OSType tag, size_t size, void *data, size_t *actual)
@@ -465,6 +487,13 @@ OSErr carbon_GetControlData(ControlRef control, int16_t part, OSType tag, size_t
 OSErr carbon_GetControlData(ControlRef control, int16_t part, OSType tag, size_t size, void *data, size_t *actual) {
     (void)part;
     if (!(control = control_from(control))) return paramErr;
+    uintptr_t callback;
+    if (control->pane && carbon_pane_get(control->pane, tag, &callback)) {
+        if (actual) *actual = sizeof callback;
+        if (data && size < sizeof callback) return paramErr;
+        if (data) memcpy(data, &callback, sizeof callback);
+        return noErr;
+    }
     if (tag == FOUR('l', 'h', 'a', 'n') && control->kind == FOUR('l', 'b', 'o', 'x')) {   // a list box's list
         if (actual) *actual = sizeof(Handle);
         if (data && size >= sizeof(Handle)) *(Handle *)data = control->dataHandle;
@@ -511,6 +540,11 @@ OSErr carbon_SetControlData(ControlRef control, int16_t part, OSType tag, size_t
 OSErr carbon_SetControlData(ControlRef control, int16_t part, OSType tag, size_t size, const void *data) {
     (void)part;
     if (!(control = control_from(control)) || !data) return paramErr;
+    if (control->pane && size == sizeof(uintptr_t)) {
+        uintptr_t callback;
+        memcpy(&callback, data, size);
+        if (carbon_pane_set(control->pane, tag, callback)) return noErr;
+    }
     id text = NULL;
     if (tag == FOUR('c', 'f', 's', 't') && size >= sizeof(id)) text = *(const id *)data;
     else if (tag == FOUR('t', 'e', 'x', 't')) {
@@ -729,6 +763,89 @@ ControlRef carbon_HIViewGetRoot(WindowRef window) { return carbon_root_control(w
 
 /// HIRects are floats, from the parent's top left.
 typedef struct { float x, y, width, height; } HIRect;
+typedef struct { float x, y; } HIPoint;
+
+OSStatus carbon_GetWindowBounds(WindowRef window, uint16_t region, Rect *bounds) CARBON_SYMBOL(GetWindowBounds);
+
+static bool space_origin(uint32_t space, void *object, HIPoint *origin) {
+    enum { kHICoordSpace72DPIGlobal = 1, kHICoordSpaceScreenPixel, kHICoordSpaceWindow, kHICoordSpaceView };
+    enum { kWindowStructureRgn = 32, kWindowContentRgn = 33 };
+    Rect bounds;
+    switch (space) {
+    case kHICoordSpace72DPIGlobal:
+    case kHICoordSpaceScreenPixel:
+        // The Carbon backend runs at a scale factor of one.
+        *origin = (HIPoint){0, 0};
+        return true;
+    case kHICoordSpaceWindow:
+        if (carbon_GetWindowBounds(object, kWindowStructureRgn, &bounds) != noErr) return false;
+        *origin = (HIPoint){bounds.left, bounds.top};
+        return true;
+    case kHICoordSpaceView: {
+        ControlRef view = controls;
+        while (view && view != object) view = view->next;
+        if (!view || carbon_GetWindowBounds(view->window, kWindowContentRgn, &bounds) != noErr) return false;
+        // Even nested controls store bounds relative to the window's content.
+        *origin = (HIPoint){bounds.left + view->bounds.left, bounds.top + view->bounds.top};
+        return true;
+    }
+    default:
+        return false;
+    }
+}
+
+void carbon_HIPointConvert(HIPoint *, uint32_t, void *, uint32_t, void *) CARBON_SYMBOL(HIPointConvert);
+void carbon_HIPointConvert(HIPoint *point, uint32_t from, void *source, uint32_t to, void *destination) {
+    HIPoint a, b;
+    if (!point || !space_origin(from, source, &a) || !space_origin(to, destination, &b)) return;
+    point->x += a.x - b.x;
+    point->y += a.y - b.y;
+}
+
+void carbon_HIRectConvert(HIRect *, uint32_t, void *, uint32_t, void *) CARBON_SYMBOL(HIRectConvert);
+void carbon_HIRectConvert(HIRect *rect, uint32_t from, void *source, uint32_t to, void *destination) {
+    if (!rect) return;
+    HIPoint origin = {rect->x, rect->y};
+    carbon_HIPointConvert(&origin, from, source, to, destination);
+    rect->x = origin.x;
+    rect->y = origin.y;
+}
+
+ControlRef carbon_HIViewGetSuperview(ControlRef view) CARBON_SYMBOL(HIViewGetSuperview);
+ControlRef carbon_HIViewGetSuperview(ControlRef view) {
+    return (view = control_from(view)) ? view->parent : NULL;
+}
+
+static ControlRef view_at(ControlRef parent, HIPoint point) {
+    for (ControlRef view = controls; view; view = view->next) {
+        if (view->parent != parent || !view->visible) continue;
+        Rect bounds = view->bounds;
+        if (point.x >= bounds.left && point.x < bounds.right && point.y >= bounds.top && point.y < bounds.bottom)
+            return view_at(view, point);
+    }
+    return parent;
+}
+
+OSStatus carbon_GetEventParameter(void *, uint32_t, uint32_t, uint32_t *, size_t, size_t *, void *)
+    CARBON_SYMBOL(GetEventParameter);
+OSStatus carbon_HIViewGetViewForMouseEvent(ControlRef, void *, ControlRef *) CARBON_SYMBOL(HIViewGetViewForMouseEvent);
+OSStatus carbon_HIViewGetViewForMouseEvent(ControlRef root, void *event, ControlRef *out) {
+    if (!out) return paramErr;
+    *out = NULL;
+    if (!(root = control_from(root))) return paramErr;
+    HIPoint point;
+    const uint32_t type = FOUR('h', 'i', 'p', 't');
+    if (carbon_GetEventParameter(event, FOUR('w', 'm', 'o', 'u'), type, NULL, sizeof point, NULL, &point) != noErr) {
+        OSStatus status = carbon_GetEventParameter(event, FOUR('m', 'l', 'o', 'c'), type, NULL, sizeof point, NULL, &point);
+        if (status != noErr) return status;
+        Rect bounds;
+        if (carbon_GetWindowBounds(root->window, 33, &bounds) != noErr) return paramErr;
+        point.x -= bounds.left;
+        point.y -= bounds.top;
+    }
+    *out = view_at(root, point);
+    return noErr;
+}
 
 static Rect rect_of(HIRect frame) {
     return (Rect){(int16_t)frame.y, (int16_t)frame.x, (int16_t)(frame.y + frame.height), (int16_t)(frame.x + frame.width)};
@@ -765,9 +882,45 @@ OSStatus carbon_HIViewSetVisible(ControlRef control, Boolean visible) {
     return noErr;
 }
 
+// An HIView invalidation schedules its own draw pass. Turning it into a
+// classic updateEvt would ask the window to invalidate its views again.
+void carbon_display_views(void) {
+    static bool drawing;
+    if (drawing) return;
+    drawing = true;
+    size_t count = 0;
+    for (ControlRef each = controls; each; each = each->next)
+        if (each->needsDisplay && each->visible) count++;
+    ControlRef *pending = count ? malloc(count * sizeof *pending) : NULL;
+    if (pending) {
+        size_t index = 0;
+        for (ControlRef each = controls; each; each = each->next)
+            if (each->needsDisplay && each->visible) pending[index++] = each;
+        // A drawing handler can remove or invalidate other views.
+        while (index) {
+            ControlRef view = pending[--index], each = controls;
+            while (each && each != view) each = each->next;
+            if (!each || !view->needsDisplay || !view->visible) continue;
+            WindowRef window = carbon_window_from(view->window);
+            if (!window || !window->visible) continue;
+            RgnHandle damage = view->damage;
+            view->damage = NULL;
+            view->needsDisplay = false;
+            carbon_draw_control_event(window, view->target, view, view->bounds, damage);
+            carbon_region_dispose(damage);
+        }
+        free(pending);
+        carbon_present_views();
+    }
+    drawing = false;
+}
+
 OSStatus carbon_HIViewSetNeedsDisplay(ControlRef control, Boolean needs) CARBON_SYMBOL(HIViewSetNeedsDisplay);
 OSStatus carbon_HIViewSetNeedsDisplay(ControlRef control, Boolean needs) {
     if (!(control = control_from(control))) return paramErr;
+    carbon_region_dispose(control->damage);
+    control->damage = NULL;
+    control->needsDisplay = needs;
     if (control->view && needs) ((void (*)(id, SEL, signed char))objc_send)(control->view, SELECTOR("setNeedsDisplay:"), 1);
     return noErr;
 }
@@ -783,28 +936,45 @@ OSStatus carbon_HIViewSetBoundsOrigin(ControlRef control, float x, float y) {
 OSStatus carbon_HIViewAddSubview(ControlRef parent, ControlRef child) CARBON_SYMBOL(HIViewAddSubview);
 OSStatus carbon_HIViewAddSubview(ControlRef parent, ControlRef child) {
     if (!(parent = control_from(parent)) || !(child = control_from(child))) return paramErr;
+    for (ControlRef ancestor = parent; ancestor; ancestor = ancestor->parent)
+        if (ancestor == child) return paramErr;
     child->parent = parent;
     child->window = parent->window;
     if (child->view && parent->window) {
         ((void (*)(id, SEL, NSRect))objc_send)(child->view, SELECTOR("setFrame:"), carbon_view_frame(parent->window, &child->bounds));
         SEND1(parent->window->view, "addSubview:", child->view);
     }
+    // A frame and its descendants can be created before their window.
+    for (ControlRef each = controls; each; each = each->next)
+        if (each->parent == child && each->window != child->window)
+            carbon_HIViewAddSubview(child, each);
     return noErr;
 }
 
+OSStatus carbon_attach_window_frame(WindowRef window, ControlRef frame) {
+    if (!(frame = control_from(frame))) return paramErr;
+    ControlRef root = carbon_root_control(window);
+    if (!root) return memFullErr;
+    frame->bounds = root->bounds;
+    return carbon_HIViewAddSubview(root, frame);
+}
+
 /// A view that isn't in a window yet: an empty one of AppKit's.
-static ControlRef loose_control(OSType kind) {
+static ControlRef loose_view(OSType kind, const char *className) {
     ControlRef control = calloc(1, sizeof *control);
     if (!control) return NULL;
     control->magic = CARBON_CONTROL_MAGIC;
+    control->retains = 1;
     control->kind = kind;
     control->visible = control->active = true;
-    control->view = SEND(SEND(CLASS("NSView"), "alloc"), "init");
+    control->view = SEND(SEND(objc_class(className), "alloc"), "init");
     control->target = carbon_target_new(control);
     control->next = controls;
     controls = control;
     return control;
 }
+
+static ControlRef loose_control(OSType kind) { return loose_view(kind, "NSView"); }
 
 OSStatus carbon_HIScrollViewCreate(uint32_t options, ControlRef *out) CARBON_SYMBOL(HIScrollViewCreate);
 OSStatus carbon_HIScrollViewCreate(uint32_t options, ControlRef *out) {
@@ -842,6 +1012,60 @@ typedef struct hi_class {
 
 static hi_class *hi_classes;
 
+static bool *accessibility_ignored(void *object) {
+    ControlRef control = control_from(object);
+    if (control) return &control->accessibilityIgnored;
+    WindowRef window = carbon_window_from(object);
+    return window ? &window->accessibilityIgnored : NULL;
+}
+
+OSStatus carbon_HIObjectSetAccessibilityIgnored(void *object, Boolean ignored) CARBON_SYMBOL(HIObjectSetAccessibilityIgnored);
+OSStatus carbon_HIObjectSetAccessibilityIgnored(void *object, Boolean ignored) {
+    bool *flag = accessibility_ignored(object);
+    if (!flag) return paramErr;
+    *flag = ignored;
+    return noErr;
+}
+
+Boolean carbon_HIObjectIsAccessibilityIgnored(void *object) CARBON_SYMBOL(HIObjectIsAccessibilityIgnored);
+Boolean carbon_HIObjectIsAccessibilityIgnored(void *object) {
+    bool *flag = accessibility_ignored(object);
+    return flag && *flag;
+}
+
+// The HIObject class name is independent of the AppKit view that
+// implements the control. Custom classes retain their registered name.
+id carbon_HIObjectCopyClassID(void *object) CARBON_SYMBOL(HIObjectCopyClassID);
+id carbon_HIObjectCopyClassID(void *object) {
+    ControlRef control = control_from(object);
+    if (!control) return carbon_window_from(object) ? carbon_copy_string("com.apple.HIWindow") : NULL;
+    if (control->classID) return SEND(control->classID, "copy");
+    const char *name;
+    switch (control->kind) {
+    case KIND_EDIT_TEXT: name = "com.apple.HITextField"; break;
+    case KIND_STATIC: name = "com.apple.HIStaticText"; break;
+    case KIND_BUTTON: name = "com.apple.HIPushButton"; break;
+    case KIND_RADIO: name = "com.apple.HIRadioButton"; break;
+    case KIND_CHECKBOX: name = "com.apple.HICheckBox"; break;
+    case KIND_SCROLLBAR: name = "com.apple.HIScrollBar"; break;
+    case KIND_POPUP: name = "com.apple.HIPopupButton"; break;
+    case KIND_SLIDER: name = "com.apple.HISlider"; break;
+    case KIND_PROGRESS: name = "com.apple.HIProgressBar"; break;
+    case KIND_GROUP: name = "com.apple.HIGroupBox"; break;
+    case KIND_USER: name = "com.apple.HIUserPane"; break;
+    default: name = "com.apple.HIView"; break;
+    }
+    return carbon_copy_string(name);
+}
+
+carbon_target *carbon_HIObjectGetEventTarget(void *object) CARBON_SYMBOL(HIObjectGetEventTarget);
+carbon_target *carbon_HIObjectGetEventTarget(void *object) {
+    ControlRef control = control_from(object);
+    if (control) return control->target;
+    WindowRef window = carbon_window_from(object);
+    return window ? window->target : NULL;
+}
+
 OSStatus carbon_HIObjectRegisterSubclass(id identifier, id base, uint32_t options, void *handler, size_t count, const void *types,
                                          void *userData, void **out) CARBON_SYMBOL(HIObjectRegisterSubclass);
 OSStatus carbon_HIObjectRegisterSubclass(id identifier, id base, uint32_t options, void *handler, size_t count, const void *types,
@@ -870,6 +1094,7 @@ OSStatus carbon_HIObjectCreate(id identifier, void *initialization, ControlRef *
         class = class->next;
     *out = loose_control(FOUR('h', 'i', 'o', 'b'));
     if (!*out) return memFullErr;
+    if (identifier) (*out)->classID = SEND(identifier, "copy");
     if (class && class->handler)
         install_handler((*out)->target, class->handler, class->count, class->types, class->userData, NULL);
     return noErr;
@@ -914,6 +1139,8 @@ static void control_forget(ControlRef control) {
         free(property);
     }
     control->properties = NULL;
+    if (control->pane) carbon_pane_release(control->pane);
+    if (control->classID) SEND(control->classID, "release");
     for (ControlRef each = controls; each; each = each->next)
         if (each->supervisor == control) each->supervisor = NULL;
 }
@@ -996,6 +1223,8 @@ ControlRef carbon_NewControl(WindowRef window, const Rect *bounds, ConstStr255Pa
     control = carbon_control_new(window, NULL, view, bounds, kind);
     if (!control) return NULL;
     control->procID = procID;
+    // A user pane takes its feature bits from the initial control value.
+    if (base == 256) control->pane = carbon_pane_create(value);
     control->refCon = refCon;
     control->menu = menu;
     if (kind == KIND_POPUP) {
@@ -1310,7 +1539,8 @@ OSStatus carbon_GetControlFeatures(ControlRef control, uint32_t *features) {
     if (control->kind == KIND_EDIT_TEXT) result |= (1u << 2) | (1u << 0) | (1u << 6);   // focus, ghosting, idle
     if (control->kind == KIND_BUTTON || control->kind == KIND_CHECKBOX || control->kind == KIND_RADIO) result |= (1u << 17) | (1u << 18);
     if (control->kind == KIND_SCROLLBAR) result |= 1u << 5;   // kControlHasSpecialBackground's neighbor: live feedback
-    *features = result;
+    if (control->pane) result |= carbon_pane_features(control->pane);
+    *features = (result | control->addedFeatures) & ~control->removedFeatures;
     return noErr;
 }
 
@@ -1528,13 +1758,17 @@ WindowRef carbon_HIViewGetWindow(ControlRef view) { return (view = control_from(
 
 // MARK: Drawing
 
-static void draw(ControlRef control) {
+static void draw(ControlRef control, bool currentPort) {
     if (!control->visible) return;
-    if (control->custom) {
-        // The program's own: drawn in its window's port.
+    uintptr_t callback = 0;
+    if (control->pane) carbon_pane_get(control->pane, FOUR('d', 'r', 'a', 'w'), &callback);
+    if (callback || control->custom) {
         CGrafPtr saved = carbon_current_port();
-        carbon_SetPort(control->window->port);
-        ((long (*)(int16_t, ControlRef, int16_t, long))control->definition)((int16_t)(control->procID & 15), control, drawCntl, 0);
+        if (!currentPort) carbon_SetPort(control->window->port);
+        if (callback)
+            ((void (*)(ControlRef, int16_t))callback)(control, 0);
+        else
+            ((long (*)(int16_t, ControlRef, int16_t, long))control->definition)((int16_t)(control->procID & 15), control, drawCntl, 0);
         carbon_SetPort(saved);
     } else if (control->view && control->parent) {
         ((void (*)(id, SEL, signed char))objc_send)(control->view, SELECTOR("setNeedsDisplay:"), 1);
@@ -1545,7 +1779,7 @@ void carbon_DrawControls(WindowRef window) CARBON_SYMBOL(DrawControls);
 void carbon_DrawControls(WindowRef window) {
     if (!(window = carbon_window_from(window))) return;
     for (ControlRef each = controls; each; each = each->next)
-        if (each->window == window && each->parent) draw(each);
+        if (each->window == window && each->parent) draw(each, false);
 }
 
 void carbon_UpdateControls(WindowRef window, RgnHandle region) CARBON_SYMBOL(UpdateControls);
@@ -1557,9 +1791,7 @@ void carbon_UpdateControls(WindowRef window, RgnHandle region) {
 void carbon_DrawControlInCurrentPort(ControlRef control) CARBON_SYMBOL(DrawControlInCurrentPort);
 void carbon_DrawControlInCurrentPort(ControlRef control) {
     if (!(control = control_from(control))) return;
-    if (control->custom)
-        ((long (*)(int16_t, ControlRef, int16_t, long))control->definition)((int16_t)(control->procID & 15), control, drawCntl, 0);
-    else draw(control);
+    draw(control, true);
 }
 
 void carbon_IdleControls(WindowRef window) CARBON_SYMBOL(IdleControls);
@@ -2031,3 +2263,181 @@ int16_t carbon_InvokeControlKeyFilterUPP(ControlRef control, int16_t *keyCode, i
 /// checkboxes change only when the program changes them.
 id carbon_control_view(ControlRef control) { return (control = control_from(control)) ? control->view : NULL; }
 void carbon_control_revert(ControlRef control) { if ((control = control_from(control))) write_value(control); }
+
+OSStatus carbon_HIViewSetID(ControlRef, ControlID) CARBON_SYMBOL(HIViewSetID);
+OSStatus carbon_HIViewSetID(ControlRef view, ControlID identifier) {
+    return carbon_SetControlID(view, &identifier);
+}
+
+OSStatus carbon_HIViewSetEnabled(ControlRef, Boolean) CARBON_SYMBOL(HIViewSetEnabled);
+OSStatus carbon_HIViewSetEnabled(ControlRef view, Boolean enabled) {
+    return enabled ? carbon_EnableControl(view) : carbon_DisableControl(view);
+}
+
+OSStatus carbon_HIViewChangeFeatures(ControlRef, uint64_t, uint64_t) CARBON_SYMBOL(HIViewChangeFeatures);
+OSStatus carbon_HIViewChangeFeatures(ControlRef view, uint64_t set, uint64_t clear) {
+    if (!(view = control_from(view))) return paramErr;
+    view->addedFeatures = (view->addedFeatures | set) & ~clear;
+    view->removedFeatures = (view->removedFeatures & ~set) | clear;
+    return noErr;
+}
+
+OSStatus carbon_CreateScrollBarControl(WindowRef, const Rect *, int32_t, int32_t, int32_t, int32_t,
+                                        Boolean, void *, ControlRef *) CARBON_SYMBOL(CreateScrollBarControl);
+OSStatus carbon_CreateScrollBarControl(WindowRef window, const Rect *bounds, int32_t value, int32_t minimum,
+                                        int32_t maximum, int32_t size, Boolean live, void *action, ControlRef *out) {
+    if (!out || !bounds || (window && !carbon_window_from(window))) return paramErr;
+    const unsigned char empty[] = {0};
+    ControlRef control = window ? carbon_NewControl(window, bounds, empty, true, 0, 0, 0, live ? 386 : 384, 0)
+                                : loose_view(KIND_SCROLLBAR, "NSScroller");
+    if (control) control->bounds = *bounds;
+    *out = control;
+    if (!control) return memFullErr;
+    control->minimum = minimum;
+    control->maximum = maximum;
+    control->viewSize = size;
+    control->action = action;
+    set_value(control, value);
+    return noErr;
+}
+
+// Attached controls also belong to the view hierarchy. A CFRelease of
+// the caller's reference must leave the window's ownership intact.
+OSStatus carbon_retain_control(ControlRef control) {
+    if (!(control = control_from(control))) return paramErr;
+    control->retains++;
+    return noErr;
+}
+
+OSStatus carbon_release_control(ControlRef control) {
+    if (!(control = control_from(control))) return paramErr;
+    if (control->retains) control->retains--;
+    if (!control->retains && !control->parent && !control->window) carbon_DisposeControl(control);
+    return noErr;
+}
+
+OSStatus carbon_HIViewSetNeedsDisplayInRegion(ControlRef, RgnHandle, Boolean) CARBON_SYMBOL(HIViewSetNeedsDisplayInRegion);
+OSStatus carbon_HIViewSetNeedsDisplayInRegion(ControlRef control, RgnHandle region, Boolean needs) {
+    if (!region) return carbon_HIViewSetNeedsDisplay(control, needs);
+    if (!(control = control_from(control)) || !*region) return paramErr;
+    if (!control->damage && control->needsDisplay == !!needs) return noErr;
+    Rect bounds = {0, 0, control->bounds.bottom - control->bounds.top, control->bounds.right - control->bounds.left};
+    RgnHandle limit = carbon_region_new(&bounds);
+    if (!limit) return memFullErr;
+    if (!control->damage) control->damage = carbon_region_new(control->needsDisplay ? &bounds : NULL);
+    if (!control->damage) {
+        carbon_region_dispose(limit);
+        return memFullErr;
+    }
+    if (needs) {
+        carbon_UnionRgn(control->damage, region, control->damage);
+        carbon_SectRgn(control->damage, limit, control->damage);
+    } else {
+        carbon_DiffRgn(control->damage, region, control->damage);
+    }
+    carbon_region_dispose(limit);
+    if (carbon_EmptyRgn(control->damage)) return carbon_HIViewSetNeedsDisplay(control, false);
+    control->needsDisplay = true;
+    if (control->view && needs) ((void (*)(id, SEL, signed char))objc_send)(control->view, SELECTOR("setNeedsDisplay:"), 1);
+    return noErr;
+}
+
+OSStatus carbon_HIViewSetZOrder(ControlRef, uint32_t, ControlRef) CARBON_SYMBOL(HIViewSetZOrder);
+OSStatus carbon_HIViewSetZOrder(ControlRef view, uint32_t order, ControlRef other) {
+    if (!(view = control_from(view)) || order < 1 || order > 2) return paramErr;
+    if (other && (!control_from(other) || other->parent != view->parent || other == view)) return paramErr;
+    if (view->window && view->parent && view->view) {
+        ((void (*)(id, SEL, id, long, id))objc_send)(view->window->view,
+            SELECTOR("addSubview:positioned:relativeTo:"), view->view, order == 1 ? 1 : -1, other ? other->view : NULL);
+    }
+    return noErr;
+}
+
+OSStatus carbon_HIViewSetMinimum(ControlRef, int32_t) CARBON_SYMBOL(HIViewSetMinimum);
+OSStatus carbon_HIViewSetMinimum(ControlRef view, int32_t value) {
+    if (!control_from(view)) return paramErr;
+    carbon_SetControl32BitMinimum(view, value);
+    return noErr;
+}
+
+int32_t carbon_HIViewGetMinimum(ControlRef) CARBON_SYMBOL(HIViewGetMinimum);
+int32_t carbon_HIViewGetMinimum(ControlRef view) { return carbon_GetControl32BitMinimum(view); }
+
+OSStatus carbon_HIViewSetMaximum(ControlRef, int32_t) CARBON_SYMBOL(HIViewSetMaximum);
+OSStatus carbon_HIViewSetMaximum(ControlRef view, int32_t value) {
+    if (!control_from(view)) return paramErr;
+    carbon_SetControl32BitMaximum(view, value);
+    return noErr;
+}
+
+int32_t carbon_HIViewGetMaximum(ControlRef) CARBON_SYMBOL(HIViewGetMaximum);
+int32_t carbon_HIViewGetMaximum(ControlRef view) { return carbon_GetControl32BitMaximum(view); }
+
+OSStatus carbon_HIViewSetValue(ControlRef, int32_t) CARBON_SYMBOL(HIViewSetValue);
+OSStatus carbon_HIViewSetValue(ControlRef view, int32_t value) {
+    if (!control_from(view)) return paramErr;
+    carbon_SetControl32BitValue(view, value);
+    return noErr;
+}
+
+int32_t carbon_HIViewGetValue(ControlRef) CARBON_SYMBOL(HIViewGetValue);
+int32_t carbon_HIViewGetValue(ControlRef view) { return carbon_GetControl32BitValue(view); }
+
+OSStatus carbon_HIViewSetViewSize(ControlRef, int32_t) CARBON_SYMBOL(HIViewSetViewSize);
+OSStatus carbon_HIViewSetViewSize(ControlRef view, int32_t value) {
+    if (!control_from(view)) return paramErr;
+    carbon_SetControlViewSize(view, value);
+    return noErr;
+}
+
+int32_t carbon_HIViewGetViewSize(ControlRef) CARBON_SYMBOL(HIViewGetViewSize);
+int32_t carbon_HIViewGetViewSize(ControlRef view) { return carbon_GetControlViewSize(view); }
+
+Boolean carbon_HIViewIsActive(ControlRef) CARBON_SYMBOL(HIViewIsActive);
+Boolean carbon_HIViewIsActive(ControlRef view) { return carbon_IsControlActive(view); }
+
+OSStatus carbon_HIViewSetActivated(ControlRef, Boolean) CARBON_SYMBOL(HIViewSetActivated);
+OSStatus carbon_HIViewSetActivated(ControlRef view, Boolean active) {
+    return active ? carbon_ActivateControl(view) : carbon_DeactivateControl(view);
+}
+
+OSStatus carbon_HIViewSetNeedsDisplayInRect(ControlRef, const HIRect *, Boolean) CARBON_SYMBOL(HIViewSetNeedsDisplayInRect);
+OSStatus carbon_HIViewSetNeedsDisplayInRect(ControlRef view, const HIRect *rect, Boolean needs) {
+    if (!rect) return carbon_HIViewSetNeedsDisplay(view, needs);
+    Rect bounds = rect_of(*rect);
+    RgnHandle region = carbon_region_new(&bounds);
+    if (!region) return memFullErr;
+    OSStatus status = carbon_HIViewSetNeedsDisplayInRegion(view, region, needs);
+    carbon_region_dispose(region);
+    return status;
+}
+
+OSStatus carbon_CreateRelevanceBarControl(WindowRef, const Rect *, int32_t, int32_t, int32_t, ControlRef *)
+    CARBON_SYMBOL(CreateRelevanceBarControl);
+OSStatus carbon_CreateRelevanceBarControl(WindowRef window, const Rect *bounds, int32_t value, int32_t minimum,
+                                           int32_t maximum, ControlRef *out) {
+    if (!out || !bounds || (window && !carbon_window_from(window))) return paramErr;
+    ControlRef control = window ? carbon_control_new(window, NULL, SEND(SEND(CLASS("NSLevelIndicator"), "alloc"), "init"),
+                                                     bounds, KIND_PROGRESS)
+                                : loose_view(KIND_PROGRESS, "NSLevelIndicator");
+    *out = control;
+    if (!control) return memFullErr;
+    control->bounds = *bounds;
+    control->minimum = minimum;
+    control->maximum = maximum;
+    set_value(control, value);
+    return noErr;
+}
+
+OSStatus carbon_AXNotificationHIObjectNotify(id, void *, uint64_t) CARBON_SYMBOL(AXNotificationHIObjectNotify);
+OSStatus carbon_AXNotificationHIObjectNotify(id notification, void *object, uint64_t identifier) {
+    (void)identifier;
+    ControlRef control = control_from(object);
+    WindowRef window = carbon_window_from(object);
+    id element = control ? control->view : window ? window->nswindow : NULL;
+    if (!notification || !element) return paramErr;
+    void (*post)(id, id) = (void (*)(id, id))carbon_function(APPKIT, "_NSAccessibilityPostNotification");
+    if (!post) return unimpErr;
+    post(element, notification);
+    return noErr;
+}

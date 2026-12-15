@@ -140,8 +140,35 @@ enum AE {
     /// The item as `to`: itself for the same type or typeWildCard, else the
     /// Apple Event Manager's standard coercions between text, numbers,
     /// booleans, four-character codes, lists and records.
+    // FSRefs are local to the File Manager's path table. Graphite supplies
+    // the other file representations and the coercion rules between them.
+    private struct FSRefCoding: FileDescriptorCoding {
+        let type: GraphiteCore.FourCharCode = "fsrf"
+
+        func path(of descriptor: Descriptor) -> String? {
+            guard descriptor.bytes.count == 80 else { return nil }
+            return descriptor.bytes.withUnsafeBytes { FileRefs.path(of: $0.baseAddress) }
+        }
+
+        func descriptor(forPath path: String) -> Descriptor? {
+            var bytes = [UInt8](repeating: 0, count: 80)
+            guard FSPathMakeRef(path, &bytes, nil) == 0 else { return nil }
+            return Descriptor(type: type, bytes: bytes)
+        }
+    }
+
+    private static let coercions = CoercionTable(fileCodings: [
+        FSRefCoding(), FileURLCoding(), AliasCoding(fileSystem: catalogFileSystem),
+        FileSpecCoding(fileSystem: catalogFileSystem),
+    ])
+
     static func coerce(_ item: AEItem, to: UInt32) -> AEItem? {
-        Coercion.standard(descriptor(item), to: GraphiteCore.FourCharCode(rawValue: to)).map { self.item(from: $0, keyword: item.keyword) }
+        guard let result = try? coercions.coerce(descriptor(item), to: GraphiteCore.FourCharCode(rawValue: to)) else { return nil }
+        return self.item(from: result, keyword: item.keyword)
+    }
+
+    static func launchDocument(_ path: String) -> AEItem? {
+        FSRefCoding().descriptor(forPath: path).map { item(from: $0, keyword: 0) }
     }
 
     // MARK: Handlers
@@ -226,11 +253,14 @@ enum AE {
     /// Carbon's event loop's: one of the required events ('oapp', 'quit')
     /// to the application, from the system. False if it has no handler for
     /// it, so the loop can do what the system does without one.
-    static func sendCore(_ eventID: UInt32) -> Bool {
+    static func sendCore(_ eventID: UInt32, documents: [AEItem] = []) -> Bool {
         guard handler(kCoreEventClass, eventID) != nil else { return false }
         var self_ = AEValue()
         self_.bytes = number(UInt32(0)) + number(UInt32(2))   // kCurrentProcess
         var event = AEValue(keyed: true)
+        if !documents.isEmpty {
+            event.items = [AEItem(keyword: code("----"), type: typeAEList, value: AEValue(items: documents))]
+        }
         event.attributes = [
             AEItem(keyword: keyEventClassAttr, type: typeType, value: AEValue(bytes: number(kCoreEventClass))),
             AEItem(keyword: keyEventIDAttr, type: typeType, value: AEValue(bytes: number(eventID))),
@@ -250,7 +280,15 @@ enum AE {
 /// here, which it installed with either framework's AEInstallEventHandler.
 @c(perry_apple_event_send_core)
 public func perry_apple_event_send_core(_ eventID: UInt32) -> Bool {
-    AE.sendCore(eventID)
+    // Carbon launches with documents receive kAEOpenDocuments in place of
+    // kAEOpenApplication. Use the same launch paths as NSDocumentController.
+    if eventID == AE.code("oapp"), let paths = getenv("PERRY_APPKIT_OPEN") {
+        let documents: [AEItem] = String(cString: paths).split(separator: ":").compactMap { path in
+            AE.launchDocument(String(path))
+        }
+        if !documents.isEmpty && AE.sendCore(AE.code("odoc"), documents: documents) { return true }
+    }
+    return AE.sendCore(eventID)
 }
 
 // MARK: - Descriptors

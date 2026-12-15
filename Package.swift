@@ -6,6 +6,7 @@ import PackageDescription
 // PERRY_CLOUDKIT_API_TOKEN is set. It stays out of the package graph otherwise: MistKit needs swift-crypto 4,
 // which every other build would resolve to as well.
 let mistKit = Context.environment["PERRY_CLOUDKIT_MISTKIT"] == "1"
+let mediaAudioToolbox = Context.environment["PERRY_AUDIO_TOOLBOX"] == "1"
 
 // PERRY_JAVASCRIPTCORE=wpe builds JavaScriptCore's provider over WPE WebKit's JavaScriptCore rather than
 // WebKitGTK's: the same C API, in libWPEWebKit, for a system that has WPE WebKit and no GTK. WPE's own build
@@ -80,7 +81,8 @@ let package = Package(
         // JavaScriptCore over WebKitGTK's.
         .library(name: "PerryJavaScriptCore", type: .dynamic, targets: ["PerryJavaScriptCore"]),
         // AudioToolbox, played through GStreamer.
-        .library(name: "PerryAudioToolbox", type: .dynamic, targets: ["PerryAudioToolbox"]),
+        .library(name: "PerryAudioToolbox", type: .dynamic,
+                 targets: mediaAudioToolbox ? ["PerryAudioToolbox", "PerryMediaAudioBridge"] : ["PerryAudioToolbox"]),
         // UserNotifications.
         .library(name: "PerryUserNotifications", type: .dynamic, targets: ["PerryUserNotifications"]),
         .library(name: "PerryAVFoundation", type: .dynamic, targets: ["PerryAVFoundation"]),
@@ -167,11 +169,13 @@ let package = Package(
         .package(url: "https://github.com/PureSwift/Silica.git", branch: "master"),
         // Graphite: the Mac Toolbox in Swift, which Carbon's provider is moving onto.
         // Its FreeType trait, on by default, draws QuickDraw's text in the fonts installed.
-        .package(url: "https://github.com/PureSwift/Graphite.git", branch: "master"),
+        .package(url: "https://github.com/PureSwift/Graphite.git", revision: "2ad90ee21f515966e0c5934d3b1dfec88562179a"),
         // Cairo and FontConfig, which Silica renders with, and CoreGraphics
         // and CoreText use directly.
         .package(url: "https://github.com/PureSwift/Cairo.git", from: "1.4.0"),
         .package(url: "https://github.com/PureSwift/FontConfig.git", from: "2.0.0"),
+        // Core Text's lines: shaping with HarfBuzz, directions and breaks.
+        .package(url: "https://github.com/PureSwift/swift-text.git", branch: "master"),
         // Cacao's engine: the display list QuartzCore's layers are drawn as,
         // and its compositor on an SDL renderer; and its settings portal
         // client, which AppKit's appearance follows.
@@ -382,6 +386,7 @@ let package = Package(
                 .product(name: "GraphiteTasks", package: "Graphite"),
                 .product(name: "GraphiteFiles", package: "Graphite"),
                 .product(name: "GraphiteResources", package: "Graphite"),
+                .product(name: "GraphiteControls", package: "Graphite"),
                 .product(name: "GraphiteEvents", package: "Graphite"),
                 .product(name: "GraphiteAppearance", package: "Graphite"),
                 .product(name: "GraphiteText", package: "Graphite"),
@@ -700,10 +705,16 @@ let package = Package(
                            .product(name: "CacaoRender", package: "Cacao"), .product(name: "CacaoSDLRenderer", package: "Cacao")],
             plugins: ["PerryProviderPlugin"]
         ),
+        // Core Text's lines, runs and typesetters, over SwiftText, which
+        // AppKit's and UIKit's providers share.
+        .target(
+            name: "PerryCoreTextShared",
+            dependencies: ["CPerryGeometry", "PerryInterface", "PerryObjCInterop", .product(name: "SwiftText", package: "swift-text")]
+        ),
         // UIKit, a client of libobjc's C API and Foundation's classes.
         .target(
             name: "PerryUIKit",
-            dependencies: ["CPerryGeometry", "CPerryOpenGL", "PerryAssetCatalog", "PerryInterface", "PerryLayoutSolver", "PerryObjCInterop",
+            dependencies: ["CPerryGeometry", "CPerryOpenGL", "PerryAssetCatalog", "PerryCoreTextShared", "PerryInterface", "PerryLayoutSolver", "PerryObjCInterop",
                            "PerryScrollPhysics", .product(name: "SDL3Swift", package: "SDL"), .product(name: "WPEWebKit", package: "WebKit")],
             plugins: ["PerryProviderPlugin"]
         ),
@@ -760,7 +771,7 @@ let package = Package(
         // views are backed by QuartzCore's layers.
         .target(
             name: "PerryAppKit",
-            dependencies: ["CPerryAppKit", "CPerryGeometry", "PerryAssetCatalog", "PerryDesktopAppearance", "PerryDesktopDock", "PerryDesktopMenus", "PerryDesktopStatusItems", "PerryInterface",
+            dependencies: ["CPerryAppKit", "CPerryGeometry", "PerryAssetCatalog", "PerryCoreTextShared", "PerryDesktopAppearance", "PerryDesktopDock", "PerryDesktopMenus", "PerryDesktopStatusItems", "PerryInterface",
                            "PerryLayoutSolver", "PerryObjCInterop", "PerryScrollPhysics", .product(name: "CacaoDBus", package: "Cacao"),
                            .product(name: "CacaoDBusMenu", package: "Cacao"), .product(name: "SDL3Swift", package: "SDL"),
                            .product(name: "GraphiteCore", package: "Graphite"), .product(name: "GraphiteEvents", package: "Graphite"),
@@ -808,6 +819,10 @@ let package = Package(
             dependencies: ["PerryLoaderCore"]
         ),
         .testTarget(
+            name: "PerryAssetCatalogTests",
+            dependencies: ["PerryAssetCatalog"]
+        ),
+        .testTarget(
             name: "PerryDesktopAppearanceTests",
             dependencies: ["PerryDesktopAppearance", .product(name: "CacaoDBus", package: "Cacao"), .product(name: "DBus", package: "DBus")]
         ),
@@ -830,16 +845,38 @@ let package = Package(
     ]
 )
 
-// Opt into MediaCore when the system image supplies PureSwift/Media.
-if Context.environment["PERRY_MEDIA"] == "1" {
+// Media is optional for system images that provide PureSwift/Media.
+if Context.environment["PERRY_MEDIA"] == "1" || Context.environment["PERRY_COREVIDEO"] == "1" || mediaAudioToolbox {
     package.dependencies.append(.package(url: "https://github.com/PureSwift/Media.git",
-                                         revision: "c2ee197481fe5e9a7e4031288f4dd79242edce14"))
+                                         revision: "cb7a10f8813576d72f854d2bb0701674d87a33b2"))
+}
+
+if Context.environment["PERRY_MEDIA"] == "1" || Context.environment["PERRY_COREVIDEO"] == "1" {
     if let index = package.targets.firstIndex(where: { $0.name == "PerryAVFoundation" }) {
         package.targets[index].dependencies.append(.product(name: "MediaCore", package: "Media"))
         package.targets[index].swiftSettings = (package.targets[index].swiftSettings ?? []) + [.define("PERRY_MEDIA")]
     }
     package.targets.append(.testTarget(name: "PerryMediaTimeBridgeTests",
                                        dependencies: ["PerryAVFoundation", "CPerryMedia"]))
+}
+
+// CoreVideo is a Linux-only Media product. Its use is separately opt-in so
+// system images can install that product before enabling the provider.
+if Context.environment["PERRY_COREVIDEO"] == "1",
+   let index = package.targets.firstIndex(where: { $0.name == "PerryAVFoundation" }) {
+    package.targets[index].dependencies.append(.product(name: "CoreVideo", package: "Media"))
+    package.targets[index].swiftSettings = (package.targets[index].swiftSettings ?? []) + [.define("PERRY_COREVIDEO")]
+    package.targets.append(.testTarget(name: "PerryMediaPixelBufferTests", dependencies: ["PerryAVFoundation"]))
+}
+
+// AudioFormat and AudioConverter can use Media's Linux AudioToolbox implementation
+// independently of AVFoundation. Other entry points retain their existing backend.
+if mediaAudioToolbox, let index = package.targets.firstIndex(where: { $0.name == "PerryAudioToolbox" }) {
+    package.targets[index].cSettings = (package.targets[index].cSettings ?? []) + [.define("PERRY_MEDIA_AUDIO_TOOLBOX")]
+    package.targets.append(.target(name: "PerryMediaAudioBridge",
+                                   dependencies: [.product(name: "AudioToolbox", package: "Media")]))
+    package.targets.append(.testTarget(name: "PerryMediaAudioFormatTests",
+                                       dependencies: ["PerryMediaAudioBridge", .product(name: "CoreAudioTypes", package: "Media")]))
 }
 
 // PERRY_SYSTEM_PACKAGES=1 builds against the Swift libraries a system image (Buildroot) installs as shared

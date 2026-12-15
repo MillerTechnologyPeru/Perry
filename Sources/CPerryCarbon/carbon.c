@@ -564,6 +564,13 @@ PATTERN(DarkGray, 0x77, 0xdd)
 
 // MARK: - Machine
 
+id carbon_CSCopyUserName(Boolean shortName) CARBON_SYMBOL(CSCopyUserName);
+id carbon_CSCopyUserName(Boolean shortName) {
+    id process = SEND(CLASS("NSProcessInfo"), "processInfo");
+    id name = shortName ? SEND(process, "userName") : SEND(process, "fullUserName");
+    return name ? SEND(name, "retain") : NULL;
+}
+
 /// The computer's name, as the Sharing preferences give it: the host name.
 void *carbon_CSCopyMachineName(void) CARBON_SYMBOL(CSCopyMachineName);
 void *carbon_CSCopyMachineName(void) {

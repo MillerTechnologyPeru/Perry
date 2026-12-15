@@ -117,8 +117,7 @@ open class AVAssetReader: NSObject {
             var seconds: Double?
             let got = pipeline.nextFrame { width, height, bytes, count, time in
                 guard let buffer = PixelBuffer.make(width: width, height: height, format: PixelBuffer.bgra),
-                      let memory = PixelBuffer.states[buffer.objcObject]?.bytes else { return }
-                memcpy(memory, bytes, count)
+                      buffer.copyPackedFrame(from: bytes, count: count) else { return }
                 (made, seconds) = (buffer, time)
             }
             guard got, let made else {

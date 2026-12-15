@@ -115,6 +115,7 @@ static void window_attach(WindowRef window, id nswindow) {
     window->target = carbon_target_new(window);
     window->next = windows;
     windows = window;
+    carbon_clear_window_pixels(window->port);
 }
 
 /// -[NSWindow windowRef]: a Cocoa window's Carbon window, made the first
@@ -214,6 +215,8 @@ void carbon_DisposeWindow(WindowRef window) {
     SEND1(window->nswindow, "orderOut:", NULL);
     SEND(window->nswindow, "close");
     SEND(window->nswindow, "release");
+    carbon_region_dispose(window->updateRegion);
+    carbon_region_dispose(window->savedVisible);
     carbon_target_free(window->target);
     if (carbon_current_port() == window->port) {
         carbon_SetPort(NULL);
@@ -229,8 +232,13 @@ void carbon_ShowWindow(WindowRef window) CARBON_SYMBOL(ShowWindow);
 void carbon_ShowWindow(WindowRef window) {
     if (!(window = carbon_window_from(window))) return;
     window->visible = true;
+    carbon_InvalWindowRect(window, &window->port->portRect);
+    // A program may spend some time loading before its first WaitNextEvent.
+    // Present the port (including any drawing done while hidden) immediately.
+    carbon_port_flush(window->port);
     SEND1(window->nswindow, "makeKeyAndOrderFront:", NULL);
     fit_display_mode(window);
+    SEND(window->nswindow, "displayIfNeeded");
 }
 
 void carbon_HideWindow(WindowRef window) CARBON_SYMBOL(HideWindow);
@@ -353,7 +361,7 @@ static id port_view(CGrafPtr port) {
 // image of the port's pixels as the content view's layer's contents.
 static int updates_disabled;
 
-void carbon_port_flush(CGrafPtr port) {
+static void present_port(CGrafPtr port) {
     id view = port_view(port);
     if (!view) return;
     // Between DisableScreenUpdates and EnableScreenUpdates nothing is shown:
@@ -398,11 +406,24 @@ void carbon_port_flush(CGrafPtr port) {
     release_image(picture);
 }
 
+void carbon_port_flush(CGrafPtr port) {
+    if (port && port->window && port->window->drawingViews) return;
+    present_port(port);
+}
+
+void carbon_present_views(void) {
+    for (WindowRef window = windows; window; window = window->next) {
+        if (!window->drawingViews) continue;
+        window->drawingViews = false;
+        if (window->visible) present_port(window->port);
+    }
+}
+
 void carbon_QDFlushPortBuffer(CGrafPtr port, RgnHandle region) CARBON_SYMBOL(QDFlushPortBuffer);
 void carbon_QDFlushPortBuffer(CGrafPtr port, RgnHandle region) {
     (void)region;
     if (!port || port->magic != CARBON_PORT_MAGIC) return;
-    carbon_port_flush(port);
+    present_port(port);
     // On the screen now, not when the event loop next runs: a program
     // flushes what it drew before work that keeps it from its events (a
     // picture to look at while it loads).
@@ -455,6 +476,12 @@ OSStatus carbon_SetWindowBounds(WindowRef window, uint16_t region, const Rect *b
 OSStatus carbon_GetWindowRegion(WindowRef window, uint16_t region, RgnHandle out) CARBON_SYMBOL(GetWindowRegion);
 OSStatus carbon_GetWindowRegion(WindowRef window, uint16_t region, RgnHandle out) {
     if (!(window = carbon_window_from(window)) || !out) return errInvalidWindowRef;
+    if (region == kWindowUpdateRgn && window->updateRegion) {
+        Rect content = content_bounds(window);
+        carbon_region_copy(window->updateRegion, out);
+        carbon_region_offset(out, content.left, content.top);
+        return noErr;
+    }
     Rect bounds = region == kWindowUpdateRgn ? (Rect){0, 0, 0, 0} : region_bounds(window, region);
     carbon_region_set(out, &bounds);
     return noErr;
@@ -609,32 +636,74 @@ OSStatus carbon_SetWindowProxyCreatorAndType(WindowRef window, OSType creator, O
 
 // MARK: - Updates
 
-// Windows are drawn when the program draws: there are no update regions to
-// keep.
+// Keep invalidations in port coordinates. An update event identifies a
+// window, while BeginUpdate consumes the region accumulated up to that point.
+WindowRef carbon_pending_update(void) {
+    for (WindowRef window = windows; window; window = window->next)
+        if (window->visible && window->updateRegion && !window->updateDelivered && !window->savedVisible)
+            return window;
+    return NULL;
+}
+
 void carbon_BeginUpdate(WindowRef window) CARBON_SYMBOL(BeginUpdate);
-void carbon_BeginUpdate(WindowRef window) { (void)window; }
+void carbon_BeginUpdate(WindowRef window) {
+    if (!(window = carbon_window_from(window)) || window->savedVisible || !window->updateRegion) return;
+    window->savedVisible = window->port->visible;
+    window->port->visible = window->updateRegion;
+    window->updateRegion = NULL;
+    carbon_SectRgn(window->savedVisible, window->port->visible, window->port->visible);
+}
 
 void carbon_EndUpdate(WindowRef window) CARBON_SYMBOL(EndUpdate);
 void carbon_EndUpdate(WindowRef window) {
-    if ((window = carbon_window_from(window))) carbon_port_flush(window->port);
+    if (!(window = carbon_window_from(window))) return;
+    if (window->savedVisible) {
+        carbon_region_dispose(window->port->visible);
+        window->port->visible = window->savedVisible;
+        window->savedVisible = NULL;
+    }
+    carbon_port_flush(window->port);
 }
 
-OSStatus carbon_InvalWindowRect(WindowRef window, const Rect *bounds) CARBON_SYMBOL(InvalWindowRect);
+static OSStatus change_update(WindowRef window, RgnHandle region, bool invalidate) {
+    if (!(window = carbon_window_from(window))) return errInvalidWindowRef;
+    if (!region || !*region) return paramErr;
+    if (invalidate) {
+        if (!window->updateRegion) window->updateRegion = carbon_region_new(NULL);
+        if (!window->updateRegion) return memFullErr;
+        carbon_UnionRgn(window->updateRegion, region, window->updateRegion);
+        window->updateDelivered = false;
+    } else if (window->updateRegion) {
+        carbon_DiffRgn(window->updateRegion, region, window->updateRegion);
+    }
+    if (window->updateRegion && carbon_EmptyRgn(window->updateRegion)) {
+        carbon_region_dispose(window->updateRegion);
+        window->updateRegion = NULL;
+    }
+    return noErr;
+}
+
+static OSStatus change_update_rect(WindowRef window, const Rect *bounds, bool invalidate) {
+    if (!bounds) return paramErr;
+    RgnHandle region = carbon_region_new(bounds);
+    if (!region) return memFullErr;
+    OSStatus result = change_update(window, region, invalidate);
+    carbon_region_dispose(region);
+    return result;
+}
+
 OSStatus carbon_InvalWindowRect(WindowRef window, const Rect *bounds) {
-    (void)bounds;
-    return carbon_window_from(window) ? noErr : errInvalidWindowRef;
+    return change_update_rect(window, bounds, true);
 }
 
 OSStatus carbon_ValidWindowRect(WindowRef window, const Rect *bounds) CARBON_SYMBOL(ValidWindowRect);
 OSStatus carbon_ValidWindowRect(WindowRef window, const Rect *bounds) {
-    (void)bounds;
-    return carbon_window_from(window) ? noErr : errInvalidWindowRef;
+    return change_update_rect(window, bounds, false);
 }
 
 OSStatus carbon_InvalWindowRgn(WindowRef window, RgnHandle region) CARBON_SYMBOL(InvalWindowRgn);
 OSStatus carbon_InvalWindowRgn(WindowRef window, RgnHandle region) {
-    (void)region;
-    return carbon_window_from(window) ? noErr : errInvalidWindowRef;
+    return change_update(window, region, true);
 }
 
 void carbon_DrawGrowIcon(WindowRef window) CARBON_SYMBOL(DrawGrowIcon);
@@ -2623,19 +2692,16 @@ OSStatus carbon_ScrollWindowRegion(WindowRef window, RgnHandle region, int16_t d
     return carbon_ScrollWindowRect(window, &bounds, dh, dv, options, exposed);
 }
 
-// Windows are drawn when the program draws, each into its own pixels: there
-// is no update region, and no window's content hides another's.
 OSStatus carbon_ValidWindowRgn(WindowRef window, RgnHandle region) CARBON_SYMBOL(ValidWindowRgn);
 OSStatus carbon_ValidWindowRgn(WindowRef window, RgnHandle region) {
-    (void)region;
-    return carbon_window_from(window) ? noErr : errInvalidWindowRef;
+    return change_update(window, region, false);
 }
 
 Boolean carbon_IsWindowUpdatePending(WindowRef window) CARBON_SYMBOL(IsWindowUpdatePending);
-Boolean carbon_IsWindowUpdatePending(WindowRef window) { (void)window; return 0; }
+Boolean carbon_IsWindowUpdatePending(WindowRef window) {
+    return carbon_window_from(window) && window->updateRegion != NULL;
+}
 
-Boolean carbon_CheckUpdate(EventRecord *event) CARBON_SYMBOL(CheckUpdate);
-Boolean carbon_CheckUpdate(EventRecord *event) { (void)event; return 0; }
 
 void carbon_CalcVis(WindowRef window) CARBON_SYMBOL(CalcVis);
 void carbon_CalcVis(WindowRef window) {
@@ -2937,6 +3003,14 @@ OSStatus carbon_CreateCustomWindow(const WindowDefSpec *spec, uint32_t windowCla
     if (!spec || !bounds || !out) return paramErr;
     if (!carbon_IsValidWindowClass(windowClass)) return errUnrecognizedWindowClass;
     OSStatus status = carbon_CreateNewWindow(windowClass, attributes | (1u << 9), bounds, out);
+    if (status == noErr && spec->type == 3) { // kWindowDefHIView
+        status = carbon_attach_window_frame(*out, spec->definition);
+        if (status != noErr) {
+            carbon_DisposeWindow(*out);
+            *out = NULL;
+            return status;
+        }
+    }
     if (status == noErr) (*out)->definition = spec->definition;
     return status;
 }
@@ -3017,4 +3091,45 @@ OSStatus carbon_HIWindowCopyAvailablePositioningShape(uint32_t display, uint32_t
     (void)display; (void)space;
     if (shape) *shape = NULL;
     return unimpErr;
+}
+
+OSStatus carbon_HMInstallWindowContentCallback(WindowRef, void *) CARBON_SYMBOL(HMInstallWindowContentCallback);
+OSStatus carbon_HMInstallWindowContentCallback(WindowRef window, void *callback) {
+    if (!(window = carbon_window_from(window))) return errInvalidWindowRef;
+    window->helpCallback = callback;
+    return noErr;
+}
+
+OSErr carbon_InstallTrackingHandler(void *, WindowRef, void *) CARBON_SYMBOL(InstallTrackingHandler);
+OSErr carbon_InstallTrackingHandler(void *handler, WindowRef window, void *data) {
+    if (!(window = carbon_window_from(window)) || !handler) return paramErr;
+    if (window->dragTracking) return -1859;
+    window->dragTracking = handler;
+    window->dragTrackingData = data;
+    return noErr;
+}
+
+OSErr carbon_RemoveTrackingHandler(void *, WindowRef) CARBON_SYMBOL(RemoveTrackingHandler);
+OSErr carbon_RemoveTrackingHandler(void *handler, WindowRef window) {
+    if (!(window = carbon_window_from(window)) || !handler) return paramErr;
+    if (window->dragTracking != handler) return -1856;
+    window->dragTracking = window->dragTrackingData = NULL;
+    return noErr;
+}
+
+OSErr carbon_InstallReceiveHandler(void *, WindowRef, void *) CARBON_SYMBOL(InstallReceiveHandler);
+OSErr carbon_InstallReceiveHandler(void *handler, WindowRef window, void *data) {
+    if (!(window = carbon_window_from(window)) || !handler) return paramErr;
+    if (window->dragReceive) return -1859;
+    window->dragReceive = handler;
+    window->dragReceiveData = data;
+    return noErr;
+}
+
+OSErr carbon_RemoveReceiveHandler(void *, WindowRef) CARBON_SYMBOL(RemoveReceiveHandler);
+OSErr carbon_RemoveReceiveHandler(void *handler, WindowRef window) {
+    if (!(window = carbon_window_from(window)) || !handler) return paramErr;
+    if (window->dragReceive != handler) return -1856;
+    window->dragReceive = window->dragReceiveData = NULL;
+    return noErr;
 }

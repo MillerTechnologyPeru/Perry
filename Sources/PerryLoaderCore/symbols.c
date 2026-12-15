@@ -495,6 +495,7 @@ static void link_provider(perry_loader *loader, perry_provider *provider, const 
 //   …/Carbon.framework, …/HIToolbox.framework             -> Carbon (32-bit), AppKit (64-bit)
 //   …/Cocoa.framework                                     -> AppKit (not on armv7)
 //   …/WebKit.framework/Versions/A/WebKit (a Mac app's)     -> AppKit (not on armv7)
+//   …/AVKit.framework/Versions/A/AVKit (a Mac app's)       -> AppKit (not on armv7)
 //   …/MetalKit.framework/Versions/A/MetalKit (a Mac app's) -> AppKit, re-exporting UIKit's (not on armv7)
 static bool provider_short_name(const char *install_name, char *out, size_t out_size) {
     if (strcmp(install_name, LIBDISPATCH) == 0) {
@@ -590,13 +591,14 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
     }
 #if !defined(__arm__)
     // A Mac app's WebKit (a versioned framework) is AppKit's: its web views
-    // are NSViews. So is its Core Text, whose fonts are NSFonts, and its
-    // MetalKit, whose view is an NSView; AppKit's provider re-exports UIKit's
-    // for the rest of MetalKit (reexport_for_install_name). A Mac Catalyst
-    // image's are iOS apps' frameworks. The armv7 loader runs only iOS apps
-    // and has no AppKit.
+    // are NSViews. So is its Core Text, whose fonts are NSFonts, its
+    // MetalKit, whose view is an NSView (AppKit's provider re-exports
+    // UIKit's for the rest of MetalKit: reexport_for_install_name), and its
+    // AVKit, whose route picker is an NSView. A Mac Catalyst image's are
+    // iOS apps' frameworks. The armv7 loader runs only iOS apps and has no
+    // AppKit.
     if (strstr(install_name, "/WebKit.framework/Versions/") || strstr(install_name, "/CoreText.framework/Versions/") ||
-        strstr(install_name, "/MetalKit.framework/Versions/")) {
+        strstr(install_name, "/MetalKit.framework/Versions/") || strstr(install_name, "/AVKit.framework/Versions/")) {
         snprintf(out, out_size, "AppKit");
         return true;
     }

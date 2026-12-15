@@ -790,6 +790,10 @@ typedef struct carbon_region {
     Rect rgnBBox;
 } carbon_region, **RgnHandle;
 
+void carbon_UnionRgn(RgnHandle, RgnHandle, RgnHandle) CARBON_SYMBOL(UnionRgn);
+void carbon_DiffRgn(RgnHandle, RgnHandle, RgnHandle) CARBON_SYMBOL(DiffRgn);
+void carbon_SectRgn(RgnHandle, RgnHandle, RgnHandle) CARBON_SYMBOL(SectRgn);
+Boolean carbon_EmptyRgn(RgnHandle) CARBON_SYMBOL(EmptyRgn);
 RgnHandle carbon_region_new(const Rect *bounds);
 void carbon_region_dispose(RgnHandle region);
 void carbon_region_recording_free(void *recording);
@@ -846,12 +850,14 @@ CTabHandle carbon_ctable_new(int16_t identifier);
 void carbon_ctable_dispose(CTabHandle table);
 const BitMap *carbon_port_copybits_bitmap(CGrafPtr port);
 OSStatus carbon_port_context(CGrafPtr port, void **context);
+OSStatus carbon_port_rows(CGrafPtr port, int top, int bottom, void **context);
 void carbon_cursor_arrow(void);
 bool carbon_named_cursor_exists(const char *name);
 CGrafPtr carbon_port_new(int width, int height, int depth, void *pixels, long rowBytes);
 void carbon_port_resize(CGrafPtr port, int width, int height);
 void carbon_port_free(CGrafPtr port);
 CGrafPtr carbon_current_port(void);
+void carbon_clear_window_pixels(CGrafPtr port);
 
 // ATSUI's styles and layouts, for ATSUI.swift, which keeps what they are set
 // to (Graphite's ATSUStyle and ATSUTextLayout) and writes here what fonts.c
@@ -969,6 +975,11 @@ typedef struct carbon_window {
     CGFloat border[4];
     int32_t sharingType, backingLocation, depth;
     struct carbon_port *dockPort;
+    bool accessibilityIgnored;
+    void *helpCallback, *dragTracking, *dragTrackingData, *dragReceive, *dragReceiveData;
+    RgnHandle updateRegion, savedVisible;
+    bool updateDelivered;
+    bool drawingViews;
 } carbon_window, *WindowRef;
 
 /// One step of following the mouse while its button is down: takes what
@@ -1003,6 +1014,7 @@ void carbon_action_register(id sender, uint32_t command, WindowRef window, void 
 id carbon_action_target(void);
 /// The window's root control, made the first time it's asked for.
 ControlRef carbon_root_control(WindowRef window);
+OSStatus carbon_attach_window_frame(WindowRef window, ControlRef frame);
 /// A control over a view of AppKit's, in the window's content, at bounds
 /// in the window's coordinates.
 ControlRef carbon_control_new(WindowRef window, ControlRef parent, id view, const Rect *bounds, OSType kind);
@@ -1059,6 +1071,8 @@ OSStatus carbon_quit_requested(void);
 /// bundle: programs find their data beside them.
 const char *carbon_bundle_path(void);
 const char *carbon_executable_path(void);
+/// The main bundle's Localized.rsrc, using the bundle's language search.
+const char *carbon_localized_resource_path(void);
 /// The disc mounted at `index` (from 0): its name and mount point. Returns
 /// the count of discs mounted, so a disc is there if `index` is below it.
 int carbon_disc_volume(int index, char *name, size_t name_size, char *mount, size_t mount_size);
@@ -1068,6 +1082,13 @@ const char *carbon_startup_volume_path(void);
 // MARK: - Apple events
 
 /// Sends the application its 'oapp' event, once, as it starts its loop.
+void carbon_draw_control_event(WindowRef, carbon_target *, ControlRef, Rect, RgnHandle);
+void carbon_display_views(void);
+void carbon_present_views(void);
+bool carbon_yield_for_events(void);
+WindowRef carbon_pending_update(void);
+OSStatus carbon_InvalWindowRect(WindowRef, const Rect *) CARBON_SYMBOL(InvalWindowRect);
+bool carbon_launch_pending(void);
 void carbon_apple_event_open(void);
 /// Sends it 'quit': false if it has no handler for it.
 bool carbon_apple_event_quit(void);
@@ -1090,6 +1111,8 @@ extern void *(*carbon_lookup)(const char *library, const char *name);
 #define SEND1(object, name, argument) ((id (*)(id, SEL, id))objc_send)((id)(object), SELECTOR(name), (id)(argument))
 
 /// A function of another library: CoreFoundation's, AppKit's.
+OSStatus carbon_CoreEndianFlipData(OSType domain, OSType type, int16_t resourceID, void *data, size_t length, uint8_t currentlyNative)
+    CARBON_SYMBOL(CoreEndianFlipData);
 void *carbon_function(const char *library, const char *name);
 /// What Carbon's code calls for a procedure an application gave it: on
 /// 32-bit PowerPC the loader's stub, which calls Darwin code from a frame

@@ -24,7 +24,7 @@ Libraries that providers link against, with their headers:
 | `liblzma-dev`, `liblz4-dev`, `libbrotli-dev` | Compression |
 | `libssl-dev` | Security, PerryCrypto |
 | `libpng-dev`, `libjpeg62-turbo-dev`, `libgif-dev`, `libwebp-dev`, `libheif-dev` | ImageIO codecs |
-| `libcairo2-dev`, `libfreetype-dev`, `libfontconfig-dev` | Core Graphics and Core Text (Silica, Cairo, FontConfig packages) |
+| `libcairo2-dev`, `libfreetype-dev`, `libfontconfig-dev`, `libharfbuzz-dev` | Core Graphics and Core Text (Silica, Cairo, FontConfig, swift-text packages) |
 | `libopenblas-dev` | Accelerate (BLAS and LAPACK) |
 | `libjavascriptcoregtk-4.1-dev` | JavaScriptCore |
 | `libsdl3-dev` | UIKit and AppKit windows and input (SDL package) |
@@ -35,7 +35,7 @@ The same in one line:
 sudo apt-get install --no-install-recommends \
     libxml2-dev zlib1g-dev libbz2-dev libexpat1-dev liblzma-dev liblz4-dev libbrotli-dev libssl-dev \
     libpng-dev libjpeg62-turbo-dev libgif-dev libwebp-dev libheif-dev \
-    libcairo2-dev libfreetype-dev libfontconfig-dev libopenblas-dev \
+    libcairo2-dev libfreetype-dev libfontconfig-dev libharfbuzz-dev libopenblas-dev \
     libjavascriptcoregtk-4.1-dev libsdl3-dev
 ```
 

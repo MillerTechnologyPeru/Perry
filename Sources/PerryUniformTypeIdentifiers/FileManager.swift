@@ -116,6 +116,10 @@ enum FileRefs {
         case code("cach"): return home + "/Library/Caches"
         case code("dlib"): return home + "/Library"
         case code("docs"): return home + "/Documents"
+        case 0xB564_6F63: return home + "/Music" // µdoc in MacRoman
+        case code("pdoc"): return home + "/Pictures"
+        case code("mdoc"): return home + "/Movies"
+        case code("down"): return home + "/Downloads"
         case code("desk"): return home + "/Desktop"
         case code("trsh"): return home + "/.Trash"
         case code("apps"): return home + "/Applications"
@@ -511,6 +515,15 @@ public func FSGetCatalogInfo(_ ref: UnsafeRawPointer?, _ which: UInt32, _ catalo
         catalog.storeBytes(of: Int16(-100), toByteOffset: 2, as: Int16.self)
         catalog.storeBytes(of: info.parentID.rawValue, toByteOffset: 4, as: UInt32.self)
         catalog.storeBytes(of: info.nodeID, toByteOffset: 8, as: UInt32.self)
+        if which & 0x000A_0400 != 0 { // permissions, user privileges or user access
+            let rights = catalogFileSystem.catalogAccess(at: path, ownerID: info.ownerID)
+            catalog.storeBytes(of: rights.userPrivileges, toByteOffset: 13, as: UInt8.self)
+            // FSPermissionInfo follows the five UTCDateTimes.
+            catalog.storeBytes(of: info.ownerID, toByteOffset: 56, as: UInt32.self)
+            catalog.storeBytes(of: info.groupID, toByteOffset: 60, as: UInt32.self)
+            catalog.storeBytes(of: rights.userAccess, toByteOffset: 65, as: UInt8.self)
+            catalog.storeBytes(of: info.mode, toByteOffset: 66, as: UInt16.self)
+        }
         // UTCDateTime: seconds since 1904 in a 48-bit count, then a fraction.
         func store(_ date: MacDate, at offset: Int) {
             let since1904 = UInt64(max(0, date.utcSeconds))

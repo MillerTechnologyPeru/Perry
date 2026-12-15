@@ -24,6 +24,13 @@ const char *carbon_bundle_path(void) {
     return path;
 }
 
+const char *carbon_localized_resource_path(void) {
+    id bundle = SEND(CLASS("NSBundle"), "mainBundle");
+    id path = ((id (*)(id, SEL, id, id))objc_send)(bundle, SELECTOR("pathForResource:ofType:"),
+                                                   carbon_string("Localized"), carbon_string("rsrc"));
+    return path ? ((const char *(*)(id, SEL))objc_send)(path, SELECTOR("UTF8String")) : NULL;
+}
+
 const char *carbon_executable_path(void) {
     static char path[PATH_MAX];
     if (!path[0]) {

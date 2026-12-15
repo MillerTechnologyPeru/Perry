@@ -6,6 +6,25 @@
 
 #include <string.h>
 
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+
+extern OSStatus perry_media_audio_format_get_property_info(uint32_t, uint32_t, const void *, uint32_t *);
+extern OSStatus perry_media_audio_format_get_property(uint32_t, uint32_t, const void *, uint32_t *, void *);
+
+OSStatus darwin_AudioFormatGetPropertyInfo(uint32_t property, uint32_t specifier_size, const void *specifier, uint32_t *size)
+    DARWIN_SYMBOL(AudioFormatGetPropertyInfo);
+OSStatus darwin_AudioFormatGetPropertyInfo(uint32_t property, uint32_t specifier_size, const void *specifier, uint32_t *size) {
+    return perry_media_audio_format_get_property_info(property, specifier_size, specifier, size);
+}
+
+OSStatus darwin_AudioFormatGetProperty(uint32_t property, uint32_t specifier_size, const void *specifier, uint32_t *size, void *value)
+    DARWIN_SYMBOL(AudioFormatGetProperty);
+OSStatus darwin_AudioFormatGetProperty(uint32_t property, uint32_t specifier_size, const void *specifier, uint32_t *size, void *value) {
+    return perry_media_audio_format_get_property(property, specifier_size, specifier, size, value);
+}
+
+#else
+
 #define kAudioFormatProperty_FormatInfo FOURCC('f', 'm', 't', 'i')
 #define kAudioFormatProperty_FormatIsVBR FOURCC('f', 'v', 'b', 'r')
 #define kAudioFormatProperty_FormatIsExternallyFramed FOURCC('f', 'e', 'x', 'f')
@@ -118,3 +137,5 @@ OSStatus darwin_AudioFormatGetProperty(uint32_t property, uint32_t specifier_siz
     *size = needed;
     return 0;
 }
+
+#endif

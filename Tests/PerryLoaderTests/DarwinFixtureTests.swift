@@ -130,6 +130,28 @@ struct DarwinFixtureTests {
         let expected = try String(contentsOf: DarwinFixtures.reference(name), encoding: .utf8)
         #expect(result.stdout == expected, "stderr: \(result.stderr)")
     }
+
+    /// Compositor's lines as a Mac app, whose Core Text is AppKit's: on arm64
+    /// the fixture itself is an iOS app, and the Mac one is beside it.
+    @Test("A Mac app's shaped lines are Darwin's", .enabled(if: DarwinFixtures.macCompositor != nil))
+    func matchesDarwinInMacApp() throws {
+        let app = try #require(DarwinFixtures.macCompositor)
+        let result = try runPerry([app.path], environment: DarwinFixtures.environment("Compositor"))
+        #expect(result.status == 0, "\(result.stderr)")
+        let expected = try String(contentsOf: DarwinFixtures.reference("Compositor"), encoding: .utf8)
+        #expect(result.stdout == expected, "stderr: \(result.stderr)")
+    }
+
+    /// Without PERRY_CORETEXT_ENGINE, lines have a glyph a character, and
+    /// every function still answers.
+    @Test("Lines are laid out without the engine", arguments: DarwinFixtures.compositors)
+    func laysOutWithoutEngine(_ app: URL) throws {
+        let result = try runPerry([app.path])
+        #expect(result.status == 0, "\(result.stderr)")
+        let lines = result.stdout.lines
+        #expect(lines.contains { $0.hasPrefix("hebrew: ") && $0.hasSuffix(" 9 glyphs of 0+9") }, "\(result.stdout)")
+        #expect(lines.last?.hasPrefix("context's color drawn run: ") == true)
+    }
 }
 
 enum DarwinFixtures {
@@ -179,7 +201,7 @@ enum DarwinFixtures {
     /// Fixtures with a recorded Darwin output.
     static var withReference: [String] {
         [
-            "Abacus", "Almanac", "Anvil", "Archivist", "Atlas", "Attic", "Babel", "Bedrock", "Caliper", "Cartographer", "Chronicle", "Cipher", "Clock", "Cobweb", "Cornerstone", "Courier", "Darkroom", "Easel",
+            "Abacus", "Almanac", "Anvil", "Archivist", "Atlas", "Attic", "Babel", "Bedrock", "Caliper", "Cartographer", "Chronicle", "Cipher", "Clock", "Cobweb", "Compositor", "Cornerstone", "Courier", "Darkroom", "Easel",
             "Etiquette", "Foreman", "Forge", "Foundry", "Gatekeeper", "Gauge", "Glossary", "Gossamer", "Grafter", "Herald", "Inventory", "Itinerary", "Keyring", "Lantern", "Launchpad", "Ledger", "Lexicon",
             "Logbook", "Menagerie", "Orchard", "Panorama", "Parsley", "Pendulum", "Quill", "Quiver", "Relay", "Roster", "Satchel", "Scribe", "Scriptorium", "Scrivener", "Scroll", "Sculptor", "Semaphore", "Sentinel", "Shelf",
             "Sketchbook", "Sluice", "Stencil", "Sundial", "Tally", "Telegraph", "Tripwire", "Typecast", "Vault", "Viewport", "Whittle",
@@ -218,9 +240,19 @@ enum DarwinFixtures {
     }
 
     static func environment(_ name: String) -> [String: String] {
+        if name == "Compositor" { return ["PERRY_CORETEXT_ENGINE": "1"] }
         guard swift.contains(name), let swiftRuntime else { return [:] }
         return ["PERRY_SWIFT_RUNTIME": swiftRuntime.path]
     }
+
+    /// The Mac app of Compositor that its reference comes from, where the
+    /// fixture is an iOS app.
+    static var macCompositor: URL? {
+        let app = directory.appending(path: "macos/Compositor.app")
+        return FileManager.default.fileExists(atPath: app.path) && FileManager.default.fileExists(atPath: reference("Compositor").path) ? app : nil
+    }
+
+    static var compositors: [URL] { (built("Compositor") ? [app("Compositor")] : []) + (macCompositor.map { [$0] } ?? []) }
 
     static func built(_ name: String) -> Bool {
         FileManager.default.fileExists(atPath: executable(name).path)

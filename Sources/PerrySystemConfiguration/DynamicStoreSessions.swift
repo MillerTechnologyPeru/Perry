@@ -143,6 +143,17 @@ public func SCDynamicStoreCopyValue(_ store: UnsafeMutableRawPointer?, _ key: Un
     return nil
 }
 
+/// The empty dynamic store has no values for explicit keys or patterns.
+/// A successful query returns an owned dictionary even with no matches.
+@c(_SCDynamicStoreCopyMultiple)
+public func SCDynamicStoreCopyMultiple(_ store: UnsafeMutableRawPointer?, _ keys: UnsafeMutableRawPointer?,
+                                        _ patterns: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    typealias Make = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer) -> UnsafeMutableRawPointer?
+    let make = unsafeBitCast(ObjCRuntime.msgSend, to: Make.self)
+    LastStatus.value = 0
+    return ObjCRuntime.retain(make(ObjCRuntime.classObject("NSDictionary"), ObjCRuntime.selector("dictionary")))
+}
+
 /// CFArrayRef SCDynamicStoreCopyKeyList(SCDynamicStoreRef, CFStringRef
 /// pattern): the store has nothing in it, so no keys match (+1).
 @c(_SCDynamicStoreCopyKeyList)

@@ -340,7 +340,13 @@ public func HIThemeDrawMenuBackground(_ menu: UnsafePointer<HIRect>?, _ info: Un
 public func HIThemeGetMenuBackgroundShape(_ menu: UnsafePointer<HIRect>?, _ info: UnsafePointer<HIThemeMenuDrawInfo>?, _ shape: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
     guard let menu, let info else { return paramErr }
     return themeStatus { () throws(MacError) in
-        put(try ThemeMenu.backgroundRegion(bounds: GraphiteCore.Rect(menu.pointee), type: info.pointee.menuType), shape)
+        do throws(MacError) {
+            return put(try ThemeMenu.backgroundRegion(bounds: GraphiteCore.Rect(menu.pointee), type: info.pointee.menuType), shape)
+        } catch {
+            // A type of menu there isn't has an empty shape, and an error.
+            _ = put(Graphite2D.Region(), shape)
+            throw error
+        }
     }
 }
 
@@ -370,7 +376,11 @@ public func HIThemeDrawTrackTickMarks(_ info: UnsafePointer<HIThemeTrackDrawInfo
 
 @c(_HIThemeGetTrackThumbShape)
 public func HIThemeGetTrackThumbShape(_ info: UnsafePointer<HIThemeTrackDrawInfo>?, _ shape: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
-    guard let track = track(info) else { return paramErr }
+    guard let track = track(info) else {
+        // A kind of track there isn't has an empty shape, and an error.
+        _ = put(Graphite2D.Region(), shape)
+        return paramErr
+    }
     return put(track.thumbRegion, shape)
 }
 

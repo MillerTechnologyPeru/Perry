@@ -347,6 +347,23 @@ CGrafPtr carbon_port_new(int width, int height, int depth, void *pixels, long ro
     return port;
 }
 
+// A window port is presented as opaque, big-endian xRGB. Zeroed
+// storage would cover the content view in black before the first update.
+// Offscreen worlds and caller-supplied pixel buffers keep their contents.
+void carbon_clear_window_pixels(CGrafPtr port) {
+    if (!port || !port->window || !port->ownsPixels || !port->pixmap || !*port->pixmap) return;
+    PixMap *map = *port->pixmap;
+    int height = map->bounds.bottom - map->bounds.top;
+    int width = map->bounds.right - map->bounds.left;
+    size_t stride = map->rowBytes & 0x3fff;
+    if (!map->baseAddr || map->pixelSize != 32 || height <= 0 || width <= 0 || (size_t)width * 4 > stride) return;
+    RGBColor color = port->background;
+    uint8_t pixel[] = {0, color.red >> 8, color.green >> 8, color.blue >> 8};
+    uint8_t *base = (uint8_t *)map->baseAddr;
+    for (int x = 0; x < width; x++) memcpy(base + x * 4, pixel, 4);
+    for (int y = 1; y < height; y++) memcpy(base + y * stride, base, stride);
+}
+
 void carbon_port_resize(CGrafPtr port, int width, int height) {
     PixMap *pixmap = *port->pixmap;
     if (pixmap->bounds.right == width && pixmap->bounds.bottom == height) return;
@@ -360,6 +377,7 @@ void carbon_port_resize(CGrafPtr port, int width, int height) {
     pixmap->bounds = (Rect){0, 0, (int16_t)height, (int16_t)width};
     port->portRect = pixmap->bounds;
     carbon_region_set(port->visible, &port->portRect);
+    carbon_clear_window_pixels(port);
 }
 
 void carbon_port_free(CGrafPtr port) {
@@ -489,6 +507,12 @@ void carbon_SetOrigin(int16_t horizontal, int16_t vertical) {
 
 OSStatus carbon_CreateCGContextForPort(CGrafPtr port, void **context) CARBON_SYMBOL(CreateCGContextForPort);
 OSStatus carbon_CreateCGContextForPort(CGrafPtr port, void **context) {
+    return carbon_port_rows(port, 0, INT32_MAX, context);
+}
+
+// A composited view can draw into just the affected rows. Keeping the
+// original stride allows QuickDraw and CoreGraphics to share the pixels.
+OSStatus carbon_port_rows(CGrafPtr port, int top, int bottom, void **context) {
     if (!context) return paramErr;
     *context = NULL;
     if (!(port = port_from(port))) return paramErr;
@@ -504,7 +528,10 @@ OSStatus carbon_CreateCGContextForPort(CGrafPtr port, void **context) {
     if (!color_space || !bitmap || !release_space) return unimpErr;
     void *space = color_space();
     if (!space) return memFullErr;
-    *context = bitmap(pixels->baseAddr, width, height, 8, pixels->rowBytes & 0x3fff, space, 6 | (4u << 12));
+    size_t stride = pixels->rowBytes & 0x3fff;
+    if (bottom > height) bottom = height;
+    if (top >= 0 && top < bottom)
+        *context = bitmap((uint8_t *)pixels->baseAddr + top * stride, width, bottom - top, 8, stride, space, 6 | (4u << 12));
     release_space(space);
     return *context ? noErr : memFullErr;
 }

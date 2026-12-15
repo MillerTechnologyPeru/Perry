@@ -1,5 +1,5 @@
 {
-  "originHash" : "8ef6f8656debf82f0e9685e276b923040ada6e0eaaa2e5ea3dce234216a3be80",
+  "originHash" : "fb8d54985ed7e6b41159d386be1d0017d41e41e11b5326c7f6fa46b1a6c72b6e",
   "pins" : [
     {
       "identity" : "cacao",
@@ -52,7 +52,7 @@
       "location" : "https://github.com/PureSwift/FontConfig.git",
       "state" : {
         "branch" : "master",
-        "revision" : "4b3deb3f27813369721c4324de825c60f9f63f1d"
+        "revision" : "cd1f5d2f57e946447d4f84d33e67d64111ce3e5d"
       }
     },
     {
@@ -60,8 +60,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/PureSwift/Graphite.git",
       "state" : {
-        "branch" : "master",
-        "revision" : "676a896c08f72d7500814d8364470f75e5e2f2ec"
+        "revision" : "2ad90ee21f515966e0c5934d3b1dfec88562179a"
       }
     },
     {
@@ -186,8 +185,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/PureSwift/swift-harfbuzz.git",
       "state" : {
-        "revision" : "1f3a49fb7294c99a0d01dabaed3203728d2df413",
-        "version" : "0.1.1"
+        "branch" : "master",
+        "revision" : "0c13e321d437bc43dbc3d66269ba08409565a455"
       }
     },
     {
@@ -249,7 +248,7 @@
       "location" : "https://github.com/PureSwift/swift-sprite.git",
       "state" : {
         "branch" : "master",
-        "revision" : "11a77e32a25f8f033f73a1986a1041a2dd63efc7"
+        "revision" : "e1d1ab14ffedbd812c626154c34c45e03471be3d"
       }
     },
     {
@@ -286,6 +285,15 @@
       "state" : {
         "revision" : "640e5755b5826f4437eaeedd366fd776737db62c",
         "version" : "1.9.0"
+      }
+    },
+    {
+      "identity" : "swift-text",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/PureSwift/swift-text.git",
+      "state" : {
+        "branch" : "master",
+        "revision" : "99e5e21632e36d82ee2ab0d5f766c180ff7ad40a"
       }
     },
     {

@@ -685,7 +685,10 @@ final class ImageState: @unchecked Sendable {
         let bytes = DataProviders.bytes(provider) ?? []
         // The common layouts row by row, without reading each pixel's
         // channels one by one.
-        if (isBGRA || isRGBA), bytes.count >= bytesPerRow * (height - 1) + width * 4 {
+        // QuickDraw window pixmaps store A, R, G, B in that byte order.
+        let argb = format.bitsPerComponent == 8 && format.bitsPerPixel == 32 && format.colorComponents == 3
+            && (format.byteOrder == 0 || format.byteOrder == 0x4000) && (format.alphaInfo == 2 || format.alphaInfo == 6)
+        if (isBGRA || isRGBA || argb), bytes.count >= bytesPerRow * (height - 1) + width * 4 {
             let opaque = format.alphaInfo == 5 || format.alphaInfo == 6
             let swap = isBGRA
             bytes.withUnsafeBytes { raw in
@@ -694,6 +697,14 @@ final class ImageState: @unchecked Sendable {
                           let destination = pixels.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return }
                     for y in 0..<height {
                         let from = source + y * bytesPerRow, to = destination + y * width * 4
+                        if argb {
+                            for x in 0..<width {
+                                let i = x * 4
+                                (to[i], to[i + 1], to[i + 2]) = (from[i + 1], from[i + 2], from[i + 3])
+                                to[i + 3] = opaque ? 255 : from[i]
+                            }
+                            continue
+                        }
                         if !swap && !opaque {
                             to.update(from: from, count: width * 4)
                             continue

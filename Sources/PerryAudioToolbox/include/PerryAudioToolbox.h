@@ -187,6 +187,10 @@ struct perry_gst {
     int (*element_send_event)(void *element, void *event);
     void *(*event_new_flush_start)(void);
     void *(*event_new_flush_stop)(int reset_time);
+    // Optional, for configuring the audio device selected by autoaudiosink.
+    void *(*child_by_index)(void *proxy, unsigned index);
+    uintptr_t (*type_from_name)(const char *name);
+    int (*is_a)(void *instance, uintptr_t type);
 };
 
 /// GStreamer, initialized; NULL when it isn't installed.
@@ -226,5 +230,8 @@ bool perry_gst_caps(const AudioStreamBasicDescription *format, const void *cooki
 /// malloc'd in `*samples`; false if GStreamer can't.
 bool perry_gst_decode(const void *data, size_t size, int16_t **samples, size_t *frames,
                       uint32_t *rate, uint32_t *channels);
+
+/// Device properties forwarded by output units to the current output device.
+OSStatus perry_output_device_property(uint32_t selector, void *value, uint32_t *size);
 
 #endif

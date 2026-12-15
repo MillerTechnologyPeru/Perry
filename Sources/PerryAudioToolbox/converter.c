@@ -12,6 +12,67 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+
+typedef OSStatus (*input_proc)(void *, uint32_t *, AudioBufferList *, AudioStreamPacketDescription **, void *);
+
+extern OSStatus perry_media_audio_converter_new(const void *, const void *, void **);
+extern OSStatus perry_media_audio_converter_dispose(void *);
+extern OSStatus perry_media_audio_converter_reset(void *);
+extern OSStatus perry_media_audio_converter_convert_buffer(void *, uint32_t, const void *, uint32_t *, void *);
+extern OSStatus perry_media_audio_converter_convert_complex_buffer(void *, uint32_t, const void *, void *);
+extern OSStatus perry_media_audio_converter_fill_complex_buffer(void *, input_proc, void *, uint32_t *, void *, void *);
+extern OSStatus perry_media_audio_converter_get_property_info(void *, uint32_t, uint32_t *, uint8_t *);
+extern OSStatus perry_media_audio_converter_get_property(void *, uint32_t, uint32_t *, void *);
+extern OSStatus perry_media_audio_converter_set_property(void *, uint32_t, uint32_t, const void *);
+
+OSStatus darwin_AudioConverterNew(const AudioStreamBasicDescription *in, const AudioStreamBasicDescription *out, void **result) DARWIN_SYMBOL(AudioConverterNew);
+OSStatus darwin_AudioConverterNew(const AudioStreamBasicDescription *in, const AudioStreamBasicDescription *out, void **result) {
+    return perry_media_audio_converter_new(in, out, result);
+}
+
+OSStatus darwin_AudioConverterDispose(void *handle) DARWIN_SYMBOL(AudioConverterDispose);
+OSStatus darwin_AudioConverterDispose(void *handle) {
+    return perry_media_audio_converter_dispose(handle);
+}
+
+OSStatus darwin_AudioConverterReset(void *handle) DARWIN_SYMBOL(AudioConverterReset);
+OSStatus darwin_AudioConverterReset(void *handle) {
+    return perry_media_audio_converter_reset(handle);
+}
+
+OSStatus darwin_AudioConverterConvertBuffer(void *handle, uint32_t size, const void *in, uint32_t *out_size, void *out) DARWIN_SYMBOL(AudioConverterConvertBuffer);
+OSStatus darwin_AudioConverterConvertBuffer(void *handle, uint32_t size, const void *in, uint32_t *out_size, void *out) {
+    return perry_media_audio_converter_convert_buffer(handle, size, in, out_size, out);
+}
+
+OSStatus darwin_AudioConverterConvertComplexBuffer(void *handle, uint32_t frames, const AudioBufferList *in, AudioBufferList *out) DARWIN_SYMBOL(AudioConverterConvertComplexBuffer);
+OSStatus darwin_AudioConverterConvertComplexBuffer(void *handle, uint32_t frames, const AudioBufferList *in, AudioBufferList *out) {
+    return perry_media_audio_converter_convert_complex_buffer(handle, frames, in, out);
+}
+
+OSStatus darwin_AudioConverterFillComplexBuffer(void *handle, input_proc proc, void *user, uint32_t *packets, AudioBufferList *out, AudioStreamPacketDescription *descriptions) DARWIN_SYMBOL(AudioConverterFillComplexBuffer);
+OSStatus darwin_AudioConverterFillComplexBuffer(void *handle, input_proc proc, void *user, uint32_t *packets, AudioBufferList *out, AudioStreamPacketDescription *descriptions) {
+    return perry_media_audio_converter_fill_complex_buffer(handle, proc, user, packets, out, descriptions);
+}
+
+OSStatus darwin_AudioConverterGetPropertyInfo(void *handle, uint32_t id, uint32_t *size, uint8_t *writable) DARWIN_SYMBOL(AudioConverterGetPropertyInfo);
+OSStatus darwin_AudioConverterGetPropertyInfo(void *handle, uint32_t id, uint32_t *size, uint8_t *writable) {
+    return perry_media_audio_converter_get_property_info(handle, id, size, writable);
+}
+
+OSStatus darwin_AudioConverterGetProperty(void *handle, uint32_t id, uint32_t *size, void *value) DARWIN_SYMBOL(AudioConverterGetProperty);
+OSStatus darwin_AudioConverterGetProperty(void *handle, uint32_t id, uint32_t *size, void *value) {
+    return perry_media_audio_converter_get_property(handle, id, size, value);
+}
+
+OSStatus darwin_AudioConverterSetProperty(void *handle, uint32_t id, uint32_t size, const void *value) DARWIN_SYMBOL(AudioConverterSetProperty);
+OSStatus darwin_AudioConverterSetProperty(void *handle, uint32_t id, uint32_t size, const void *value) {
+    return perry_media_audio_converter_set_property(handle, id, size, value);
+}
+
+#else
+
 typedef OSStatus (*input_proc)(void *converter, uint32_t *packets, AudioBufferList *data,
                                AudioStreamPacketDescription **descriptions, void *user);
 
@@ -453,3 +514,5 @@ OSStatus darwin_AudioConverterSetProperty(void *handle, uint32_t id, uint32_t si
         return kAudioConverterErr_PropertyNotSupported;
     }
 }
+
+#endif

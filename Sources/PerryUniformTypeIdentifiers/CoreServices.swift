@@ -530,6 +530,24 @@ public func RegisterComponentFileRef(_ reference: UnsafeRawPointer?, _ flags: In
     reference == nil ? -50 : -4
 }
 
+/// Component Manager searches registered components in priority order.
+@c(_SetDefaultComponent)
+public func SetDefaultComponent(_ identifier: UnsafeMutableRawPointer?, _ flags: Int16) -> Int16 {
+    guard let identifier else { return -3000 }
+    return RegisteredComponents.state.withLock { state -> Int16 in
+        guard let index = state.order.firstIndex(of: identifier) else { return -3000 }
+        state.order.remove(at: index)
+        state.order.insert(identifier, at: 0)
+        return 0
+    }
+}
+
+@c(_OpenDefaultComponent)
+public func OpenDefaultComponent(_ type: UInt32, _ subtype: UInt32) -> UnsafeMutableRawPointer? {
+    var instance: UnsafeMutableRawPointer?
+    return OpenADefaultComponent(type, subtype, &instance) == 0 ? instance : nil
+}
+
 @c(_OpenADefaultComponent)
 public func OpenADefaultComponent(_ type: UInt32, _ subtype: UInt32,
                                   _ instance: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int16 {

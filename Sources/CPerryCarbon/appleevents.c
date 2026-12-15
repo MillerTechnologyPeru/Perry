@@ -7,10 +7,17 @@
 
 #define FOUR(a, b, c, d) ((uint32_t)(a) << 24 | (uint32_t)(b) << 16 | (uint32_t)(c) << 8 | (uint32_t)(d))
 
-/// High-level events from WaitNextEvent: none come here.
+static bool queued, sent;
+
+bool carbon_launch_pending(void) {
+    if (queued || sent) return false;
+    queued = true;
+    return true;
+}
 OSErr carbon_AEProcessAppleEvent(const EventRecord *record) CARBON_SYMBOL(AEProcessAppleEvent);
 OSErr carbon_AEProcessAppleEvent(const EventRecord *record) {
-    (void)record;
+    if (record && record->what == 23 && record->message == FOUR('a','e','v','t'))
+        carbon_apple_event_open();
     return noErr;
 }
 
@@ -23,10 +30,10 @@ static bool send_core(OSType eventID) {
 }
 
 void carbon_apple_event_open(void) {
-    static bool sent;
     if (sent) return;
     sent = true;
-    send_core(FOUR('o', 'a', 'p', 'p'));
+    bool handled = send_core(FOUR('o', 'a', 'p', 'p'));
+    CARBON_TRACE("launch Apple event handled: %d", handled);
 }
 
 bool carbon_apple_event_quit(void) { return send_core(FOUR('q', 'u', 'i', 't')); }

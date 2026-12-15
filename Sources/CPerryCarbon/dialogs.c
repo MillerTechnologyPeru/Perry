@@ -332,7 +332,15 @@ void carbon_GetDialogItem(WindowRef dialog, int16_t number, int16_t *type, Handl
     if (!found || number < 1 || number > found->count) return;
     dialog_item *entry = &found->items[number - 1];
     if (type) *type = entry->type;
-    if (item) *item = (Handle)entry;
+    // Control items expose the same ControlRef as GetDialogItemAsControl.
+    // Text items still need a handle for GetDialogItemText.
+    if (item) {
+        int kind = entry->type & 0x7f;
+        if (kind == ITEM_USER) *item = entry->proc;
+        else if (kind == ITEM_ICON || kind == ITEM_PICTURE) *item = entry->handle;
+        else if (kind & ITEM_CONTROL) *item = (Handle)entry->control;
+        else *item = (Handle)entry;
+    }
     if (box) *box = entry->bounds;
 }
 
@@ -420,13 +428,14 @@ bool carbon_dialog_command(uint32_t command) {
 
 static void draw_items(carbon_dialog *dialog);
 static void timeout_start(carbon_dialog *dialog);
+uint32_t carbon_TickCount(void) CARBON_SYMBOL(TickCount);
+Boolean carbon_InvokeModalFilterUPP(WindowRef, EventRecord *, int16_t *, void *) CARBON_SYMBOL(InvokeModalFilterUPP);
 static void timeout_stop(carbon_dialog *dialog);
 
 /// void ModalDialog(ModalFilterUPP, DialogItemIndex *itemHit): runs the
 /// front dialog until one of its buttons is pressed.
 void carbon_ModalDialog(void *filter, int16_t *hit) CARBON_SYMBOL(ModalDialog);
 void carbon_ModalDialog(void *filter, int16_t *hit) {
-    (void)filter;
     // The newest dialog is the front one.
     carbon_dialog *dialog = dialogs;
     if (hit) *hit = 0;
@@ -434,6 +443,16 @@ void carbon_ModalDialog(void *filter, int16_t *hit) {
     if (!dialog->window->visible) carbon_ShowWindow(dialog->window);
     carbon_SelectWindow(dialog->window);
     dialog->hit = 0;
+    // Let the filter draw the initial update or handle it itself.
+    if (filter && (dialog->event_mask & (1u << 6))) {
+        EventRecord update = {.what = 6, .message = (uint32_t)(uintptr_t)dialog->window, .when = carbon_TickCount()};
+        int16_t item = 0;
+        if (carbon_InvokeModalFilterUPP(dialog->window, &update, &item, filter)) {
+            if (hit) *hit = item;
+            return;
+        }
+        if (dialogs != dialog) return;
+    }
     dialog->running = true;
     draw_items(dialog);
     timeout_start(dialog);

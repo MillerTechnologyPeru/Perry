@@ -314,6 +314,20 @@ open class NSSplitView: NSView {
         if view.superview !== self { addSubview(view) }
         adjustSubviews()
     }
+    /// A pane at a place among the panes: before the one there, else last.
+    @ObjCMethod("insertArrangedSubview:atIndex:")
+    func insertArrangedSubview(_ view: NSView?, at index: Int) {
+        guard let view else { return }
+        var list = panes.filter { $0 !== view }
+        let place = max(0, min(index, list.count))
+        let following = place < list.count ? list[place] : nil
+        list.insert(view, at: place)
+        arranged = list
+        // With every subview a pane, the subviews' order is the panes'.
+        if view.superview === self, arrangesAllSubviews { view.removeFromSuperview() }
+        if view.superview !== self { addSubview(view, positioned: following == nil ? 1 : -1, relativeTo: following ?? list.dropLast().last) }
+        adjustSubviews()
+    }
     @ObjCMethod("removeArrangedSubview:") func removeArrangedSubview(_ view: NSView?) { arranged.removeAll { $0 === view }; adjustSubviews() }
     @ObjCMethod("holdingPriorityForSubviewAtIndex:")
     func holdingPriority(forSubviewAt index: Int) -> Float { holdingPriorities.indices.contains(index) ? holdingPriorities[index] : 250 }

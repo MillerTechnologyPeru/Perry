@@ -1174,6 +1174,16 @@ open class NSImage: NSObject {
             path = nil
             decoded = false
         }
+        // An SVG rendition, which assets whose bitmaps Perry can't decode
+        // (CoreUI's deepmap2) may have.
+        if let (image, imageSize) = AppKitAssets.svg(named: name, in: catalog) {
+            cgImage = image
+            decoded = true
+            size = imageSize
+            path = ""
+            template = AppKitAssets.isTemplate(named: name, in: catalog)
+            return true
+        }
         return false
     }
 
@@ -1397,6 +1407,9 @@ open class NSImage: NSObject {
     @ObjCMethod("cacheDepthMatchesImageDepth")
     func getCacheDepthMatchesImageDepth() -> Bool { cacheDepthMatchesImageDepth }
 
+
+    @ObjCClassMethod("imageUnfilteredFileTypes")
+    static func imageUnfilteredFileTypes() -> NSObject { imageFileTypes() }
 
     @ObjCClassMethod("imageFileTypes")
     static func imageFileTypes() -> NSObject {
