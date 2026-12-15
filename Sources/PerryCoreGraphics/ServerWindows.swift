@@ -2,8 +2,8 @@ import CPerryGeometry
 import Glibc
 import PerryObjCInterop
 
-// The windows a program makes straight from the window server, as Mac OS X
-// 10.5's Dock makes its own, and their surfaces: what each is (its frame in
+// The windows a program makes straight from the window server, and their
+// surfaces: what each is (its frame in
 // the screen's coordinates, from the top left, its level, alpha and tags,
 // and whether it's ordered in) and what each surface shows. A surface bound
 // to a Core Animation context shows the context's layers; QuartzCore draws
@@ -253,9 +253,6 @@ public func CGSSetWindowEventMask(_ connection: Int32, _ window: UInt32, _ mask:
 public func CGSSetWindowEventShape(_ connection: Int32, _ window: UInt32, _ shape: Ref?) -> Int32 { 0 }
 @c(_CGSSetWindowClipShape)
 public func CGSSetWindowClipShape(_ connection: Int32, _ window: UInt32, _ shape: Ref?) -> Int32 { 0 }
-@c(_CGSSetWindowShadowParameters)
-public func CGSSetWindowShadowParameters(_ connection: Int32, _ window: UInt32, _ standardDeviation: CGFloat, _ density: CGFloat,
-                                         _ offsetX: Int32, _ offsetY: Int32) -> Int32 { 0 }
 @c(_CGSInvalidateWindowShadow)
 public func CGSInvalidateWindowShadow(_ connection: Int32, _ window: UInt32) -> Int32 { 0 }
 @c(_CGSSetWindowSharingState)
