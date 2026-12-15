@@ -40,7 +40,9 @@
     leaq 16(%rbp), %rax
     movq %rax, 184(%rsp)                // overflow_arg_area
     movq %rsp, 192(%rsp)                // reg_save_area
-    .if \nfixed == 3
+    .if \nfixed == 2
+    leaq 176(%rsp), %rdx
+    .elseif \nfixed == 3
     leaq 176(%rsp), %rcx
     .elseif \nfixed == 5
     leaq 176(%rsp), %r9
@@ -133,8 +135,10 @@ perry_i386_sc_pc_ebx:
     stw %r8, 44(%r1)
     stw %r9, 48(%r1)
     stw %r10, 52(%r1)
-    .if \nfixed == 3
-    addi %r6, %r1, 24 + 4 * 3               // the first variadic word
+    .if \nfixed == 2
+    addi %r5, %r1, 24 + 4 * 2               // the first variadic word
+    .elseif \nfixed == 3
+    addi %r6, %r1, 24 + 4 * 3
     .elseif \nfixed == 5
     addi %r8, %r1, 24 + 4 * 5
     .else
