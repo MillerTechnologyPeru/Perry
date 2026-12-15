@@ -48,7 +48,7 @@ reports:
       - "PERRY_OS_VERSION=14.5"
     level: 3
     source: body
-    notes: Plays Radio Caroline and shows the stream's song title, tested with PR 720 merged in. The audio was checked from a dump of the samples, as the test had no sound device.
+    notes: Plays Radio Caroline and shows the stream's song title, tested with PR 720 merged in. The stream was heard on the desktop through PulseAudio.
     screenshots:
       - url: https://github.com/user-attachments/assets/e550c3b8-aee6-45c6-9848-284c2c18ab64
         caption: Playing Radio Caroline, with the stream's song title
@@ -68,5 +68,6 @@ in its stepper field is cut off at the right.
 
 With PR 732 (and 720) it plays stations: pressing play on Radio Caroline
 started the stream, the window showed the song title, and the samples it
-played were real audio at real-time speed. The test ran without a sound
-device, so the audio was checked from a dump rather than heard.
+played were real audio at real-time speed. Run on the GNOME desktop
+(through XWayland, sharing the host's IPC namespace so Mesa can use the X
+server's shared memory) with the PulseAudio socket, the stream was heard.
