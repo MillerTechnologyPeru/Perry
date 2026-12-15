@@ -6,6 +6,7 @@ import PackageDescription
 // PERRY_CLOUDKIT_API_TOKEN is set. It stays out of the package graph otherwise: MistKit needs swift-crypto 4,
 // which every other build would resolve to as well.
 let mistKit = Context.environment["PERRY_CLOUDKIT_MISTKIT"] == "1"
+let mediaAudioToolbox = Context.environment["PERRY_AUDIO_TOOLBOX"] == "1"
 
 // PERRY_JAVASCRIPTCORE=wpe builds JavaScriptCore's provider over WPE WebKit's JavaScriptCore rather than
 // WebKitGTK's: the same C API, in libWPEWebKit, for a system that has WPE WebKit and no GTK. WPE's own build
@@ -80,7 +81,8 @@ let package = Package(
         // JavaScriptCore over WebKitGTK's.
         .library(name: "PerryJavaScriptCore", type: .dynamic, targets: ["PerryJavaScriptCore"]),
         // AudioToolbox, played through GStreamer.
-        .library(name: "PerryAudioToolbox", type: .dynamic, targets: ["PerryAudioToolbox"]),
+        .library(name: "PerryAudioToolbox", type: .dynamic,
+                 targets: mediaAudioToolbox ? ["PerryAudioToolbox", "PerryMediaAudioBridge"] : ["PerryAudioToolbox"]),
         // UserNotifications.
         .library(name: "PerryUserNotifications", type: .dynamic, targets: ["PerryUserNotifications"]),
         .library(name: "PerryAVFoundation", type: .dynamic, targets: ["PerryAVFoundation"]),
@@ -829,10 +831,13 @@ let package = Package(
     ]
 )
 
-// Opt into MediaCore when the system image supplies PureSwift/Media.
-if Context.environment["PERRY_MEDIA"] == "1" || Context.environment["PERRY_COREVIDEO"] == "1" {
+// Media is optional for system images that provide PureSwift/Media.
+if Context.environment["PERRY_MEDIA"] == "1" || Context.environment["PERRY_COREVIDEO"] == "1" || mediaAudioToolbox {
     package.dependencies.append(.package(url: "https://github.com/PureSwift/Media.git",
-                                         revision: "c2ee197481fe5e9a7e4031288f4dd79242edce14"))
+                                         revision: "cb7a10f8813576d72f854d2bb0701674d87a33b2"))
+}
+
+if Context.environment["PERRY_MEDIA"] == "1" || Context.environment["PERRY_COREVIDEO"] == "1" {
     if let index = package.targets.firstIndex(where: { $0.name == "PerryAVFoundation" }) {
         package.targets[index].dependencies.append(.product(name: "MediaCore", package: "Media"))
         package.targets[index].swiftSettings = (package.targets[index].swiftSettings ?? []) + [.define("PERRY_MEDIA")]
@@ -848,6 +853,16 @@ if Context.environment["PERRY_COREVIDEO"] == "1",
     package.targets[index].dependencies.append(.product(name: "CoreVideo", package: "Media"))
     package.targets[index].swiftSettings = (package.targets[index].swiftSettings ?? []) + [.define("PERRY_COREVIDEO")]
     package.targets.append(.testTarget(name: "PerryMediaPixelBufferTests", dependencies: ["PerryAVFoundation"]))
+}
+
+// AudioFormat can use Media's Linux AudioToolbox implementation independently
+// of AVFoundation. Other AudioToolbox entry points retain their existing backend.
+if mediaAudioToolbox, let index = package.targets.firstIndex(where: { $0.name == "PerryAudioToolbox" }) {
+    package.targets[index].cSettings = (package.targets[index].cSettings ?? []) + [.define("PERRY_MEDIA_AUDIO_TOOLBOX")]
+    package.targets.append(.target(name: "PerryMediaAudioBridge",
+                                   dependencies: [.product(name: "AudioToolbox", package: "Media")]))
+    package.targets.append(.testTarget(name: "PerryMediaAudioFormatTests",
+                                       dependencies: ["PerryMediaAudioBridge", .product(name: "CoreAudioTypes", package: "Media")]))
 }
 
 // PERRY_SYSTEM_PACKAGES=1 builds against the Swift libraries a system image (Buildroot) installs as shared
