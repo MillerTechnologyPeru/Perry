@@ -434,6 +434,52 @@ static void transform(double complex *x, size_t n, int sign) {
 FFT(float, , DSPSplitComplex)
 FFT(double, D, DSPDoubleSplitComplex)
 
+// Standalone vecLib exported these operations before the vDSP prefix.
+void *legacy_create_fftsetup(vDSP_Length log2n, int radix) DARWIN_SYMBOL(create_fftsetup);
+void *legacy_create_fftsetup(vDSP_Length log2n, int radix) { return vDSP_create_fftsetup(log2n, radix); }
+
+void legacy_destroy_fftsetup(void *setup) DARWIN_SYMBOL(destroy_fftsetup);
+void legacy_destroy_fftsetup(void *setup) { vDSP_destroy_fftsetup(setup); }
+
+void legacy_ctoz(const DSPComplex *input, vDSP_Stride input_stride, const DSPSplitComplex *output,
+                 vDSP_Stride output_stride, vDSP_Length count) DARWIN_SYMBOL(ctoz);
+void legacy_ctoz(const DSPComplex *input, vDSP_Stride input_stride, const DSPSplitComplex *output,
+                 vDSP_Stride output_stride, vDSP_Length count) {
+    vDSP_ctoz(input, input_stride, output, output_stride, count);
+}
+
+void legacy_ztoc(const DSPSplitComplex *input, vDSP_Stride input_stride, DSPComplex *output,
+                 vDSP_Stride output_stride, vDSP_Length count) DARWIN_SYMBOL(ztoc);
+void legacy_ztoc(const DSPSplitComplex *input, vDSP_Stride input_stride, DSPComplex *output,
+                 vDSP_Stride output_stride, vDSP_Length count) {
+    vDSP_ztoc(input, input_stride, output, output_stride, count);
+}
+
+void legacy_fft_zrip(void *setup, const DSPSplitComplex *data, vDSP_Stride stride,
+                     vDSP_Length log2n, int direction) DARWIN_SYMBOL(fft_zrip);
+void legacy_fft_zrip(void *setup, const DSPSplitComplex *data, vDSP_Stride stride, vDSP_Length log2n, int direction) {
+    vDSP_fft_zrip(setup, data, stride, log2n, direction);
+}
+
+void legacy_fft_zrop(void *setup, const DSPSplitComplex *input, vDSP_Stride input_stride,
+                     const DSPSplitComplex *output, vDSP_Stride output_stride,
+                     vDSP_Length log2n, int direction) DARWIN_SYMBOL(fft_zrop);
+void legacy_fft_zrop(void *setup, const DSPSplitComplex *input, vDSP_Stride input_stride,
+                     const DSPSplitComplex *output, vDSP_Stride output_stride, vDSP_Length log2n, int direction) {
+    vDSP_fft_zrop(setup, input, input_stride, output, output_stride, log2n, direction);
+}
+
+void legacy_fft_zropt(void *setup, const DSPSplitComplex *input, vDSP_Stride input_stride,
+                      const DSPSplitComplex *output, vDSP_Stride output_stride, const DSPSplitComplex *scratch,
+                      vDSP_Length log2n, int direction) DARWIN_SYMBOL(fft_zropt);
+void legacy_fft_zropt(void *setup, const DSPSplitComplex *input, vDSP_Stride input_stride,
+                      const DSPSplitComplex *output, vDSP_Stride output_stride, const DSPSplitComplex *scratch,
+                      vDSP_Length log2n, int direction) {
+    // The shared implementation manages its own intermediate storage.
+    (void)scratch;
+    vDSP_fft_zrop(setup, input, input_stride, output, output_stride, log2n, direction);
+}
+
 // The DFT interface: setups remember the length, direction and kind.
 typedef struct dft_setup { vDSP_Length length; int direction; int real; } dft_setup;
 
