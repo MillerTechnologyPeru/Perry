@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds Perry's SwiftUI on a Mac with Xcode: Darwin/SwiftUI, OpenSwiftUI
 # made to stand in for Apple's SwiftUI.framework. Its packages are built for
-# iOS arm64 with library evolution under SwiftUI's ABI names, so apps built
+# iOS arm64 and Mac Catalyst x86_64 with library evolution under SwiftUI's ABI names, so apps built
 # against Apple's bind to it by the same Swift symbols, and linked into
 # SwiftUI.framework/SwiftUI in the directory given, the Swift runtime's
 # (PERRY_SWIFT_RUNTIME), where the loader finds frameworks with Swift code.
@@ -83,10 +83,34 @@ esac
 packages=$root/Darwin/SwiftUI
 mkdir -p "$work" "$out/SwiftUI.framework"
 
-# Only MIT-licensed sources are kept in Darwin/SwiftUI. The rest, under
-# Apache 2.0 (Swift's runtime and corelibs headers) or other
-# licenses, is fetched from upstream at the commits the copies were taken
-# from; Darwin/SwiftUI/.gitignore lists it.
+# The remaining vendored packages keep only MIT-licensed sources.
+# Restore their other sources from the commits the copies were taken from.
+source_repository() ( # package url commit
+    local repository=$work/upstream/$1
+    [ -e "$repository/.git" ] || git init -q "$repository" || exit
+    git -C "$repository" cat-file -e "$3^{commit}" 2>/dev/null ||
+        git -C "$repository" fetch -q --depth 1 "$2" "$3" || exit
+    printf '%s\n' "$repository"
+)
+
+stage_openswiftui() (
+    set -o pipefail
+    local commit=537003386f7388a3a56b8e573d3563ec9aa619cd
+    local repository staging
+    repository=$(source_repository OpenSwiftUI https://github.com/MillerTechnologyPeru/OpenSwiftUI.git "$commit")
+    staging=$(mktemp -d "$packages/.OpenSwiftUI.XXXXXX")
+    trap 'rm -rf "$staging"' EXIT
+    git -C "$repository" archive "$commit" | tar -xf - -C "$staging"
+    git -C "$staging" --git-dir="$repository/.git" --work-tree="$staging" \
+        apply --whitespace=nowarn "$packages/OpenSwiftUI-Perry.patch"
+    # These unused shims were left out of Perry's OpenSwiftUI package.
+    rm -r "$staging/Sources/OpenSwiftUI_SPI/Shims/dyld" "$staging/Sources/OpenSwiftUI_SPI/Shims/kdebug"
+    ln -s ../../../../../../Sources/PerryScrollPhysics/ScrollPhysics.swift \
+        "$staging/Sources/OpenSwiftUI/Perry/ScrollPhysics.swift"
+    rm -rf "$packages/OpenSwiftUI"
+    mv "$staging" "$packages/OpenSwiftUI"
+)
+
 fetch() { # directory url commit
     [ -e "$1/.perry-commit" ] && [ "$(cat "$1/.perry-commit")" = "$3" ] && return
     rm -rf "$1"; mkdir -p "$1"
@@ -96,18 +120,16 @@ fetch() { # directory url commit
     echo "$3" > "$1/.perry-commit"
 }
 restore() { # package url commit paths...
-    package=$1 url=$2 commit=$3; shift 3
-    repository=$work/upstream/$package
-    [ -e "$repository/.git" ] || git init -q "$repository"
-    git -C "$repository" cat-file -e "$commit^{commit}" 2>/dev/null || git -C "$repository" fetch -q --depth 1 "$url" "$commit"
+    local package=$1 url=$2 commit=$3 repository
+    shift 3
+    repository=$(source_repository "$package" "$url" "$commit")
     git --git-dir="$repository/.git" --work-tree="$packages/$package" checkout -q "$commit" -- "$@"
 }
+stage_openswiftui
 fetch "$packages/Compute/Submodules/swift-runtime-headers" \
     https://github.com/jcmosc/swift-runtime-headers.git 626688ce65f43a83d5822532e1c9e85f92e21106
 fetch "$packages/OpenAttributeGraph/Checkouts/swift" \
     https://github.com/OpenSwiftUIProject/swift-runtime-headers.git 42c0a0f7b02cc040c5a537fc5c577ca9b884dff8
-restore OpenSwiftUI https://github.com/MillerTechnologyPeru/OpenSwiftUI.git 537003386f7388a3a56b8e573d3563ec9aa619cd \
-    Sources/SwiftCorelibs Sources/OpenSwiftUI_SPI/OpenSwiftUITargetConditionals.h
 restore OpenAttributeGraph https://github.com/OpenSwiftUIProject/OpenAttributeGraph.git 46f2e1b832fa9626bd88f62ba34ba0b799b5206c \
     Sources/SwiftCorelibs Sources/SwiftBridging/SwiftBridging.h \
     Sources/OpenAttributeGraphCxx/include/OpenAttributeGraph/OAGTargetConditionals.h \
