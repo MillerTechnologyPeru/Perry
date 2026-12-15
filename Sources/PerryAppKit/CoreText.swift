@@ -1,5 +1,6 @@
 import CPerryGeometry
 import Glibc
+import PerryCoreTextShared
 import PerryObjCInterop
 
 // Core Text for Mac apps, which bind it to ApplicationServices: a CTFont is
@@ -8,7 +9,8 @@ import PerryObjCInterop
 // finds by its name, scaled from the face's units to points. A CTLine is an
 // attributed string's runs, drawn through CoreGraphics' text functions at the
 // context's text position; its glyph runs, typesetters and truncated lines
-// are in CoreTextRuns.swift.
+// are in CoreTextRuns.swift. With PERRY_CORETEXT_ENGINE=1 a line is the
+// shared engine's instead (PerryCoreTextShared), which shapes its text.
 
 enum CoreText {
     typealias Ref = UnsafeMutableRawPointer?
@@ -149,7 +151,13 @@ enum CoreTextConstants {
     static let kCTForegroundColorAttributeName = "CTForegroundColor"
     static let kCTForegroundColorFromContextAttributeName = "CTForegroundColorFromContext"
     static let kCTGlyphInfoAttributeName = "NSGlyphInfo"
-    // Typesetter options, which Perry's typesetters take and don't need.
+    static let kCTKernAttributeName = "NSKern"
+    static let kCTTrackingAttributeName = "CTTracking"
+    static let kCTLigatureAttributeName = "NSLigature"
+    static let kCTLanguageAttributeName = "NSLanguage"
+    static let kCTParagraphStyleAttributeName = "NSParagraphStyle"
+    // Typesetter options. Text is laid out bounded or not; the embedding
+    // level is for the engine's typesetters.
     static let kCTTypesetterOptionAllowUnboundedLayout = "CTTypesetterOptionAllowUnboundedLayout"
     static let kCTTypesetterOptionForcedEmbeddingLevel = "CTTypesetterOptionForcedEmbeddingLevel"
 }
@@ -317,6 +325,9 @@ final class CTLine: NSObject {
         var isToken = false
     }
 
+    /// The line shaped, when the engine is on; its runs are then left empty.
+    var engine: EngineLine?
+
     var runs: [Run] = []
     /// The characters of its string the line was made from.
     var range: Range<Int> = 0..<0
@@ -370,6 +381,12 @@ final class CTLine: NSObject {
         return CTLine.make(runs: CTLine.attributeRuns(of: attributed, units: text, in: range), range: range)
     }
 
+    static func make(_ engine: EngineLine) -> CTLine {
+        let line = CTLine()
+        (line.engine, line.range) = (engine, engine.range)
+        return line
+    }
+
     static func make(runs: [Run], range: Range<Int>) -> CTLine {
         let line = CTLine()
         line.runs = runs
@@ -414,12 +431,15 @@ final class CTLine: NSObject {
 @c(_CTLineCreateWithAttributedString)
 public func CTLineCreateWithAttributedString(_ string: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
     guard let string else { return nil }
+    if let text = CoreText.engineText(string) { return CTLine.make(text.line()).objCOwnedReturnValue() }
     return CTLine.make(string).objCOwnedReturnValue()
 }
 
-/// The line's ink: from its descent to its ascent, over its width.
+/// The line's ink, from the context's text position: its glyphs' outlines
+/// in an engine's line, else from its descent to its ascent, over its width.
 @DarwinC("_CTLineGetImageBounds")
 public func CTLineGetImageBounds(_ line: UnsafeMutableRawPointer?, _ context: UnsafeMutableRawPointer?) -> CGRect {
+    if let engine = CTLine.line(line)?.engine { return CoreText.image(engine.glyphBounds, in: context) }
     guard let bounds = CTLine.line(line)?.bounds else { return .zero }
     return CGRect(x: 0, y: -bounds.descent, width: bounds.width, height: bounds.ascent + bounds.descent)
 }
@@ -427,6 +447,13 @@ public func CTLineGetImageBounds(_ line: UnsafeMutableRawPointer?, _ context: Un
 @DarwinC("_CTLineGetTypographicBounds")
 public func CTLineGetTypographicBounds(_ line: UnsafeMutableRawPointer?, _ ascent: UnsafeMutablePointer<CGFloat>?,
                                        _ descent: UnsafeMutablePointer<CGFloat>?, _ leading: UnsafeMutablePointer<CGFloat>?) -> Double {
+    if let engine = CTLine.line(line)?.engine {
+        let metrics = engine.metrics
+        ascent?.pointee = CGFloat(metrics.ascent)
+        descent?.pointee = CGFloat(metrics.descent)
+        leading?.pointee = CGFloat(metrics.leading)
+        return engine.width
+    }
     guard let bounds = CTLine.line(line)?.bounds else { return 0 }
     ascent?.pointee = bounds.ascent
     descent?.pointee = bounds.descent
@@ -440,6 +467,11 @@ public func CTLineGetTypographicBounds(_ line: UnsafeMutableRawPointer?, _ ascen
 public func CTLineDraw(_ line: UnsafeMutableRawPointer?, _ context: UnsafeMutableRawPointer?) {
     guard let line = CTLine.line(line), let context, CG.ready else { return }
     var position = CG.getTextPosition(context)
+    if let engine = line.engine {
+        for run in engine.runs { CoreText.draw(run, run.glyphs.indices, in: context) }
+        CG.setTextPosition(context, position.x + CGFloat(engine.width), position.y)
+        return
+    }
     for run in line.runs where !run.text.isEmpty {
         CG.saveGState(context)
         if let cgColor = run.cgColor {
