@@ -268,7 +268,11 @@ open class NSSplitView: NSView {
         guard let coder else { return }
         let decoded = Coder(coder: coder)
         vertical = decoded.bool("NSIsVertical")
-        if decoded.has("NSDividerStyle") { dividerStyle = decoded.integer("NSDividerStyle") }
+        if decoded.has("NSDividerStyle") {
+            dividerStyle = decoded.integer("NSDividerStyle")
+        } else if decoded.has("NSIsPaneSplitter") {
+            dividerStyle = decoded.bool("NSIsPaneSplitter") ? 3 : 1
+        }
         autosaveName = decoded.string("NSAutosaveName")
         arrangesAllSubviews = !decoded.bool("NSDoesNotArrangeAllSubviews")
         arranged = decoded.array("NSArrangedSubviews").compactMap { $0.as(NSView.self) }
@@ -286,6 +290,7 @@ open class NSSplitView: NSView {
     @ObjCMethod("setVertical:") func setVertical(_ value: Bool) { vertical = value; adjustSubviews() }
     @ObjCMethod("dividerStyle") func splitDividerStyle() -> Int { dividerStyle }
     @ObjCMethod("setDividerStyle:") func setDividerStyle(_ value: Int) { dividerStyle = value; adjustSubviews() }
+    @ObjCMethod("isPaneSplitter") func isPaneSplitter() -> Bool { dividerStyle == 3 }
     @ObjCMethod("setIsPaneSplitter:") func setIsPaneSplitter(_ value: Bool) { setDividerStyle(value ? 3 : 1) }
     @ObjCMethod("dividerThickness") func dividerThickness() -> CGFloat { dividerStyle == 1 ? 9 : dividerStyle == 3 ? 10 : 1 }
     /// The thickness the panes are laid out and the dividers drawn with:
