@@ -44,6 +44,14 @@ final class GStreamer: @unchecked Sendable {
                                                UnsafeMutablePointer<Int32>) -> Int32)?
     /// g_object_get with one int property.
     var getInt: (@convention(c) (Pointer, UnsafePointer<CChar>, UnsafeMutablePointer<Int32>, Pointer?) -> Void)?
+    // For pushing audio an app decodes itself into an appsrc: nil where
+    // GStreamer lacks them.
+    /// gst_buffer_new_allocate: (allocator, size, parameters).
+    var bufferNewAllocate: (@convention(c) (Pointer?, Int, Pointer?) -> Pointer?)?
+    /// gst_buffer_fill: (buffer, offset, bytes, size), the bytes copied.
+    var bufferFill: (@convention(c) (Pointer, Int, UnsafeRawPointer, Int) -> Int)?
+    /// gst_app_src_push_buffer, which takes the buffer: a GstFlowReturn.
+    var appSrcPushBuffer: (@convention(c) (Pointer, Pointer) -> Int32)?
 
     // GstState, GstMessageType, GstFormat, GstSeekFlags and GstMapFlags.
     static let stateNull: Int32 = 1, statePaused: Int32 = 3, statePlaying: Int32 = 4
@@ -117,6 +125,9 @@ final class GStreamer: @unchecked Sendable {
                                     (@convention(c) (Pointer, UnsafePointer<CChar>, UnsafeMutablePointer<Int32>,
                                                      UnsafeMutablePointer<Int32>) -> Int32).self)
         getInt = bind(gobject, "g_object_get", (@convention(c) (Pointer, UnsafePointer<CChar>, UnsafeMutablePointer<Int32>, Pointer?) -> Void).self)
+        bufferNewAllocate = bind(core, "gst_buffer_new_allocate", (@convention(c) (Pointer?, Int, Pointer?) -> Pointer?).self)
+        bufferFill = bind(core, "gst_buffer_fill", (@convention(c) (Pointer, Int, UnsafeRawPointer, Int) -> Int).self)
+        appSrcPushBuffer = bind(app, "gst_app_src_push_buffer", (@convention(c) (Pointer, Pointer) -> Int32).self)
     }
 
     static func log(_ message: String) {

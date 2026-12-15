@@ -44,6 +44,51 @@ public func CMSampleBufferCreateReadyWithImageBuffer(_ allocator: UnsafeRawPoint
     CMSampleBufferCreateForImageBuffer(allocator, imageBuffer, 1, nil, nil, format, timing, out)
 }
 
+/// (allocator, data buffer, data ready, make-data-ready callback, its
+/// refcon, format description, samples, presentation time, packet
+/// descriptions, out): audio, each sample a frame lasting one period of
+/// the description's sample rate (or, for a format with packets of several
+/// frames, one packet). The packet descriptions aren't kept.
+@c(_CMAudioSampleBufferCreateWithPacketDescriptions)
+public func CMAudioSampleBufferCreateWithPacketDescriptions(_ allocator: UnsafeRawPointer?, _ dataBuffer: UnsafeRawPointer?, _ dataReady: UInt8,
+                                                            _ makeDataReady: UnsafeRawPointer?, _ refcon: UnsafeRawPointer?,
+                                                            _ format: UnsafeMutableRawPointer?, _ samples: Int, _ time: CMTime,
+                                                            _ packets: UnsafeRawPointer?,
+                                                            _ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
+    guard let out, let format, samples > 0 else { return requiredParameterMissing }
+    guard let stream = CMAudioFormatDescriptionGetStreamBasicDescription(format) else { return invalidMediaFormat }
+    // AudioStreamBasicDescription: the rate, then the format ID and flags,
+    // bytes per packet and frames per packet.
+    let rate = stream.load(as: Double.self)
+    let framesPerPacket = max(1, Int(stream.load(fromByteOffset: 20, as: UInt32.self)))
+    guard rate > 0 else { return invalidMediaFormat }
+    let timescale = Int32(rate.rounded())
+    let duration = CMTime(value: Int64(framesPerPacket), timescale: timescale, flags: CMTime.valid, epoch: 0)
+    var timing = CMSampleTimingInfo(duration: duration, presentationTimeStamp: time, decodeTimeStamp: .invalid)
+    return CMSampleBufferCreate(allocator, dataBuffer, dataReady, makeDataReady, refcon, format, samples, 1, &timing, 0, nil, out)
+}
+
+/// The same, its data ready.
+@c(_CMAudioSampleBufferCreateReadyWithPacketDescriptions)
+public func CMAudioSampleBufferCreateReadyWithPacketDescriptions(_ allocator: UnsafeRawPointer?, _ dataBuffer: UnsafeRawPointer?,
+                                                                 _ format: UnsafeMutableRawPointer?, _ samples: Int, _ time: CMTime,
+                                                                 _ packets: UnsafeRawPointer?,
+                                                                 _ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
+    CMAudioSampleBufferCreateWithPacketDescriptions(allocator, dataBuffer, 1, nil, nil, format, samples, time, packets, out)
+}
+
+/// How long the samples last as they are shown, as nothing here trims or
+/// retimes samples: every sample's duration, one timing entry standing for
+/// each sample.
+@c(_CMSampleBufferGetOutputDuration)
+public func CMSampleBufferGetOutputDuration(_ buffer: UnsafeMutableRawPointer?) -> CMTime {
+    guard let state = SampleBuffer.states[buffer], state.count > 0, let first = state.timings.first else { return .invalid }
+    if state.timings.count == 1 {
+        return CMTime(value: first.duration.value * Int64(state.count), timescale: first.duration.timescale, flags: first.duration.flags, epoch: 0)
+    }
+    return state.timings.dropFirst().reduce(first.duration) { CMTimeAdd($0, $1.duration) }
+}
+
 /// The sample's size: one size entry stands for every sample.
 @c(_CMSampleBufferGetSampleSize)
 public func CMSampleBufferGetSampleSize(_ buffer: UnsafeMutableRawPointer?, _ index: Int) -> Int {
