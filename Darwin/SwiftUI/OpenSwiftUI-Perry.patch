@@ -13038,6 +13038,55 @@ index 0653cf48..a2f31d8f 100644
  @available(*, unavailable)
  extension RadioGroupPickerStyle: Sendable {}
  
+diff --git a/Sources/OpenSwiftUI/View/Control/Picker/SystemSegmentedControlStyle_PhoneTV.swift b/Sources/OpenSwiftUI/View/Control/Picker/SystemSegmentedControlStyle_PhoneTV.swift
+index 149e4e07..b28ddb8f 100644
+--- a/Sources/OpenSwiftUI/View/Control/Picker/SystemSegmentedControlStyle_PhoneTV.swift
++++ b/Sources/OpenSwiftUI/View/Control/Picker/SystemSegmentedControlStyle_PhoneTV.swift
+@@ -85,7 +85,9 @@ private struct SystemSegmentedControl: UIViewRepresentable {
+         let changes = context.coordinator.update(configuration: self)
+         context.coordinator.apply(changes, to: control, in: context.transaction)
+         control.selectedSegmentIndex = selectedIndex.wrappedValue ?? UISegmentedControl.noSegment
+-        control.isSpringLoaded = context.environment.springLoadingBehavior == .enabled
++        if control.responds(to: #selector(setter: UIKit.UISegmentedControl.isSpringLoaded)) {
++            control.isSpringLoaded = context.environment.springLoadingBehavior == .enabled
++        }
+     }
+ 
+     func makeCoordinator() -> SegmentedControlCoordinator {
+@@ -135,10 +137,7 @@ private final class SegmentedControlCoordinator: PlatformViewCoordinator {
+             } else {
+                 control.insertSegment(with: item.base.image, at: index, animated: animated)
+             }
+-            if let segmentView = control._accessibilitySegmentItem(at: UInt(index)) as? UIView {
+-                segmentView.setValue(item.base.isEnabled, forKey: "enabled")
+-                applyAccessibility(segmentView, item: item)
+-            }
++            updateSegment(item, at: index, in: control)
+         }
+         for (index, item) in configuration.items.enumerated() where !insertedIndices.contains(index) {
+             if let text = item.base.text {
+@@ -152,10 +151,17 @@ private final class SegmentedControlCoordinator: PlatformViewCoordinator {
+             } else {
+                 control.setImage(nil, forSegmentAt: index)
+             }
+-            if let segmentView = control._accessibilitySegmentItem(at: UInt(index)) as? UIView {
+-                segmentView.setValue(item.base.isEnabled, forKey: "enabled")
+-                applyAccessibility(segmentView, item: item)
+-            }
++            updateSegment(item, at: index, in: control)
++        }
++    }
++
++    private func updateSegment(_ item: SystemSegmentItem, at index: Int, in control: UIKit.UISegmentedControl) {
++        control.setEnabled(item.base.isEnabled, forSegmentAt: index)
++        // UIKit providers can draw and select segments without implementing
++        // the private per-segment accessibility accessor.
++        if control.responds(to: #selector(UIKit.UISegmentedControl._accessibilitySegmentItem(at:))),
++           let segment = control._accessibilitySegmentItem(at: UInt(index)) as? UIView {
++            applyAccessibility(segment, item: item)
+         }
+     }
+ 
 diff --git a/Sources/OpenSwiftUI/View/Image/UIImageConversions.swift b/Sources/OpenSwiftUI/View/Image/UIImageConversions.swift
 index 32153d16..ed652a06 100644
 --- a/Sources/OpenSwiftUI/View/Image/UIImageConversions.swift
@@ -15005,6 +15054,37 @@ index 00000000..852ba2e2
 +        }
 +    }
 +}
+diff --git a/Sources/OpenSwiftUICore/Util/CoreSystemUtils.swift b/Sources/OpenSwiftUICore/Util/CoreSystemUtils.swift
+index 062f5fc9..bd4b258f 100644
+--- a/Sources/OpenSwiftUICore/Util/CoreSystemUtils.swift
++++ b/Sources/OpenSwiftUICore/Util/CoreSystemUtils.swift
+@@ -13,7 +13,7 @@ package import OpenSwiftUI_SPI
+ @inline(__always)
+ package func isCatalyst() -> Bool {
+     #if os(macOS) || targetEnvironment(macCatalyst)
+-    _CFMZEnabled()
++    _OpenSwiftUICFMZEnabled()
+     #else
+     false
+     #endif
+@@ -22,7 +22,7 @@ package func isCatalyst() -> Bool {
+ @inline(__always)
+ package func isUIKitBased() -> Bool {
+     #if os(macOS) || targetEnvironment(macCatalyst)
+-    _CFMZEnabled()
++    _OpenSwiftUICFMZEnabled()
+     #elseif os(iOS) || os(visionOS)
+     true
+     #else
+@@ -33,7 +33,7 @@ package func isUIKitBased() -> Bool {
+ @inline(__always)
+ package func isAppKitBased() -> Bool {
+     #if os(macOS) || targetEnvironment(macCatalyst)
+-    !_CFMZEnabled()
++    !_OpenSwiftUICFMZEnabled()
+     #else
+     false
+     #endif
 diff --git a/Sources/OpenSwiftUICore/View/DynamicViewContent/ForEach.swift b/Sources/OpenSwiftUICore/View/DynamicViewContent/ForEach.swift
 index 5c5ab470..cdd709f0 100644
 --- a/Sources/OpenSwiftUICore/View/DynamicViewContent/ForEach.swift
@@ -15371,18 +15451,22 @@ index 00000000..59178f9b
 +
 +#endif /* AppKitViews_h */
 diff --git a/Sources/OpenSwiftUI_SPI/Shims/CoreFoundation/CoreFoundation_Private.c b/Sources/OpenSwiftUI_SPI/Shims/CoreFoundation/CoreFoundation_Private.c
-index c4ef5b35..ad7748e6 100644
+index c4ef5b35..29653d1c 100644
 --- a/Sources/OpenSwiftUI_SPI/Shims/CoreFoundation/CoreFoundation_Private.c
 +++ b/Sources/OpenSwiftUI_SPI/Shims/CoreFoundation/CoreFoundation_Private.c
-@@ -3,7 +3,6 @@
+@@ -3,19 +3,14 @@
  //  OpenSwiftUI_SPI
  
  #include "CoreFoundation_Private.h"
 -#include "Shims/dyld/dyld_Private.h"
- 
- bool _OpenSwiftUICFMZEnabled(void);
- 
-@@ -15,7 +14,11 @@ bool _CFMZEnabled(void) {
+-
+-bool _OpenSwiftUICFMZEnabled(void);
+-
+-#if !OPENSWIFTUI_TARGET_OS_DARWIN
+-bool _CFMZEnabled(void) {
+-    return _OpenSwiftUICFMZEnabled();
+-}
+-#endif
  
  bool _OpenSwiftUICFMZEnabled(void) {
      #if OPENSWIFTUI_TARGET_OS_OSX || OPENSWIFTUI_TARGET_OS_MACCATALYST
@@ -15395,6 +15479,18 @@ index c4ef5b35..ad7748e6 100644
      #else
      return false;
      #endif
+diff --git a/Sources/OpenSwiftUI_SPI/Shims/CoreFoundation/CoreFoundation_Private.h b/Sources/OpenSwiftUI_SPI/Shims/CoreFoundation/CoreFoundation_Private.h
+index 90a49499..992a0cfd 100644
+--- a/Sources/OpenSwiftUI_SPI/Shims/CoreFoundation/CoreFoundation_Private.h
++++ b/Sources/OpenSwiftUI_SPI/Shims/CoreFoundation/CoreFoundation_Private.h
+@@ -11,6 +11,6 @@
+ ///
+ /// > Marzipan is the codename of "UIKit for macOS" / Mac Catalyst
+ OPENSWIFTUI_EXPORT
+-bool _CFMZEnabled(void);
++bool _OpenSwiftUICFMZEnabled(void);
+ 
+ #endif /* OpenSwiftUI_SPI_CoreFoundation_Private_h */
 diff --git a/Sources/OpenSwiftUI_SPI/Shims/MobileGestalt/MobileGestalt.h b/Sources/OpenSwiftUI_SPI/Shims/MobileGestalt/MobileGestalt.h
 index f87a4cb1..df7989e3 100644
 --- a/Sources/OpenSwiftUI_SPI/Shims/MobileGestalt/MobileGestalt.h
