@@ -33,6 +33,25 @@ reports:
         caption: Settings, the Appearance tab
       - url: https://github.com/user-attachments/assets/d2d0118a-2147-4439-bbc3-4090eeb100aa
         caption: Settings, the Advanced tab
+  - pr: 732
+    date: 2026-12-15
+    perry: "ef971014"
+    platform: macos
+    cpu: x86_64
+    app_version: "13.3.0"
+    hardware: Dell OptiPlex 7020
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_OBJC_UNRECOGNIZED=continue"
+      - "PERRY_OS_VERSION=14.5"
+    level: 3
+    source: body
+    notes: Plays Radio Caroline and shows the stream's song title, tested with PR 720 merged in. The audio was checked from a dump of the samples, as the test had no sound device.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/e550c3b8-aee6-45c6-9848-284c2c18ab64
+        caption: Playing Radio Caroline, with the stream's song title
 ---
 
 Radiola is a menu bar app. Its status item has no panel to show in under
@@ -45,5 +64,9 @@ sidebar's labels sit a few points above their icons, and the first group
 heading is clipped at the top. Sparkle's prompt leaves a large gap. The
 Settings window opens from its menu item; its Controls, Appearance, Audio
 and Advanced tabs lay out, and the Updates tab was not opened. The number
-in its stepper field is cut off at the right. Playback needs
-`AVSampleBufferAudioRenderer`.
+in its stepper field is cut off at the right.
+
+With PR 732 (and 720) it plays stations: pressing play on Radio Caroline
+started the stream, the window showed the song title, and the samples it
+played were real audio at real-time speed. The test ran without a sound
+device, so the audio was checked from a dump rather than heard.
