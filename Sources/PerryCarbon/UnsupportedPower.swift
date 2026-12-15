@@ -91,8 +91,6 @@ import CPerryCarbon
 @c(_DMNewDisplay) public func DMNewDisplay() -> Int32 { -4 }
 @c(_DMDisposeDisplay) public func DMDisposeDisplay() -> Int32 { -4 }
 @c(_DMResolveDisplayComponents) public func DMResolveDisplayComponents() -> Int32 { -4 }
-@c(_DMRegisterExtendedNotifyProc) public func DMRegisterExtendedNotifyProc() -> Int32 { -4 }
-@c(_DMRemoveExtendedNotifyProc) public func DMRemoveExtendedNotifyProc() -> Int32 { -4 }
 @c(_DMNewAVPanelList) public func DMNewAVPanelList() -> Int32 { -4 }
 @c(_DMNewAVEngineList) public func DMNewAVEngineList() -> Int32 { -4 }
 @c(_DMNewAVDeviceList) public func DMNewAVDeviceList() -> Int32 { -4 }

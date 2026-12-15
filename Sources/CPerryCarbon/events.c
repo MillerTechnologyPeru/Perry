@@ -364,10 +364,52 @@ OSStatus carbon_CallNextEventHandler(handler_call *call, EventRef event) {
     return call_from(&next, event);
 }
 
+// GetCurrentEvent is scoped to dispatch, including nested handler calls.
+// A previous AppKit mouse event must not appear current in idle timers.
+static _Thread_local EventRef current_event;
+EventRef carbon_GetCurrentEvent(void) CARBON_SYMBOL(GetCurrentEvent);
+EventRef carbon_GetCurrentEvent(void) { return current_event; }
+
 static OSStatus send_event(EventRef event, carbon_target *target) {
     handler_call call = {{target, NULL, NULL}, 0, NULL};
     if (target != &application_target) call.chain[1] = &application_target;
-    return call_from(&call, event);
+    EventRef saved = current_event;
+    current_event = event;
+    OSStatus status = call_from(&call, event);
+    current_event = saved;
+    return status;
+}
+
+// Composited views receive kEventControlDraw with a local, top-down
+// context. Their window port holds the shared backing pixels.
+bool carbon_draw_control_event(WindowRef window, carbon_target *target, ControlRef control, Rect bounds) {
+    const uint32_t cls = FOUR('c','n','t','l'), contextKey = FOUR('c','n','t','x');
+    carbon_handler *handler = target ? target->handlers : NULL;
+    while (handler && !handles(handler, cls, 4)) handler = handler->next;
+    if (!handler || bounds.right <= bounds.left || bounds.bottom <= bounds.top) return false;
+    const char *graphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
+    void (*translate)(void *, CGFloat, CGFloat) = carbon_function(graphics, "_CGContextTranslateCTM");
+    void (*scale)(void *, CGFloat, CGFloat) = carbon_function(graphics, "_CGContextScaleCTM");
+    void (*clip)(void *, NSRect) = carbon_function(graphics, "_CGContextClipToRect");
+    void (*release)(void *) = carbon_function(graphics, "_CGContextRelease");
+    void *context = NULL;
+    if (!translate || !scale || !clip || !release || carbon_port_context(window->port, &context)) return false;
+    translate(context, bounds.left, window->port->portRect.bottom - bounds.top);
+    scale(context, 1, -1);
+    clip(context, (NSRect){{0, 0}, {bounds.right - bounds.left, bounds.bottom - bounds.top}});
+    EventRef event = event_new(cls, 4, carbon_now());
+    if (event) {
+        CGrafPtr saved = carbon_current_port();
+        carbon_SetPort(window->port);
+        event_set(event, kEventParamDirectObject, FOUR('c','t','r','l'), sizeof control, &control);
+        event_set(event, contextKey, contextKey, sizeof context, &context);
+        event_set(event, kEventParamWindowRef, typeWindowRef, sizeof window, &window);
+        send_event(event, target);
+        carbon_SetPort(saved);
+        event_release(event);
+    }
+    release(context);
+    return true;
 }
 
 OSStatus carbon_SendEventToEventTarget(EventRef event, carbon_target *target) CARBON_SYMBOL(SendEventToEventTarget);
@@ -392,6 +434,13 @@ void *carbon_GetMainEventLoop(void) { return &loop_token; }
 
 void *carbon_GetCurrentEventLoop(void) CARBON_SYMBOL(GetCurrentEventLoop);
 void *carbon_GetCurrentEventLoop(void) { return &loop_token; }
+
+void *carbon_GetCFRunLoopFromEventLoop(void *loop) CARBON_SYMBOL(GetCFRunLoopFromEventLoop);
+void *carbon_GetCFRunLoopFromEventLoop(void *loop) {
+    if (loop != &loop_token) return NULL;
+    void *(*main_loop)(void) = (void *(*)(void))carbon_function(COREFOUNDATION, "_CFRunLoopGetMain");
+    return main_loop ? main_loop() : NULL;
+}
 
 void *carbon_GetMainEventQueue(void) CARBON_SYMBOL(GetMainEventQueue);
 void *carbon_GetMainEventQueue(void) { return &loop_token; }
@@ -672,14 +721,78 @@ static EventRef carbon_event_for(id nsevent) {
 }
 
 /// The next of AppKit's events, waiting at most `timeout` seconds.
-static id next_nsevent(double timeout) {
+static id matching_nsevent(double timeout, unsigned long mask, bool dequeue) {
+    carbon_display_views();
+    if (carbon_yield_for_events() && timeout > 1.0 / 60) timeout = 1.0 / 60;
     id application = carbon_application();
     id date = timeout <= 0 ? SEND(CLASS("NSDate"), "distantPast")
             : timeout >= 1e9 ? SEND(CLASS("NSDate"), "distantFuture")
             : ((id (*)(id, SEL, double))objc_send)(CLASS("NSDate"), SELECTOR("dateWithTimeIntervalSinceNow:"), timeout);
     id mode = carbon_string("kCFRunLoopDefaultMode");
     return ((id (*)(id, SEL, unsigned long, id, id, signed char))objc_send)(
-        application, SELECTOR("nextEventMatchingMask:untilDate:inMode:dequeue:"), ~0ul, date, mode, 1);
+        application, SELECTOR("nextEventMatchingMask:untilDate:inMode:dequeue:"), mask, date, mode, dequeue);
+}
+
+static id next_nsevent(double timeout) {
+    return matching_nsevent(timeout, ~0ul, true);
+}
+
+OSStatus carbon_TrackMouseLocationWithOptions(CGrafPtr, uint32_t, double, Point *, uint32_t *, uint16_t *)
+    CARBON_SYMBOL(TrackMouseLocationWithOptions);
+OSStatus carbon_TrackMouseLocationWithOptions(CGrafPtr port, uint32_t options, double timeout,
+                                             Point *point, uint32_t *keys, uint16_t *result) {
+    if (!point || !result) return paramErr;
+    enum { dontConsumeMouseUp = 1, includeScrollWheel = 8 };
+    enum { trackingDown = 1, trackingUp = 2, trackingDragged = 5, trackingModifiers = 6,
+           trackingTimedOut = 8, trackingMoved = 9, trackingScroll = 11 };
+    unsigned long up = (1ul << NSLeftMouseUp) | (1ul << NSRightMouseUp) | (1ul << NSOtherMouseUp);
+    unsigned long mask = up | (1ul << NSLeftMouseDown) | (1ul << NSRightMouseDown) | (1ul << NSOtherMouseDown)
+        | (1ul << NSLeftMouseDragged) | (1ul << NSRightMouseDragged) | (1ul << NSOtherMouseDragged)
+        | (1ul << NSMouseMoved) | (1ul << NSFlagsChanged);
+    if (options & includeScrollWheel) mask |= 1ul << NSScrollWheel;
+    double deadline = timeout < 0 ? INFINITY : carbon_now() + timeout;
+    *result = trackingTimedOut;
+    do {
+        double remaining = deadline - carbon_now();
+        bool peek = options & dontConsumeMouseUp;
+        id ns = matching_nsevent(remaining > 1.0 / 60 ? 1.0 / 60 : remaining, mask, !peek);
+        if (ns) {
+            if (peek && !(up & (1ul << ns_type(ns)))) ns = matching_nsevent(0, mask, true);
+            if (!ns) continue;
+            EventRef event = carbon_event_for(ns);
+            if (!event) continue;
+            if (event->eventClass == kEventClassKeyboard) *result = trackingModifiers;
+            else switch (event->kind) {
+            case 1: *result = trackingDown; break;
+            case 2: *result = trackingUp; break;
+            case 5: *result = trackingMoved; break;
+            case 6: *result = trackingDragged; break;
+            case 10: *result = trackingScroll; break;
+            }
+            event_release(event);
+            break;
+        }
+        // AppKit may already have handled the release in a nested loop.
+        unsigned long pressed = ((unsigned long (*)(id, SEL))objc_send)(CLASS("NSEvent"), SELECTOR("pressedMouseButtons"));
+        if (buttons && !pressed) {
+            buttons = 0;
+            *result = trackingUp;
+            break;
+        }
+    } while (carbon_now() < deadline);
+    *point = global_mouse();
+    if (!port) carbon_GlobalToLocal(point);
+    else if (port != (CGrafPtr)-1 && port->window) {
+        point->h -= port->window->bounds.left;
+        point->v -= port->window->bounds.top;
+    }
+    if (keys) *keys = modifiers;
+    return noErr;
+}
+
+OSStatus carbon_TrackMouseLocation(CGrafPtr, Point *, uint16_t *) CARBON_SYMBOL(TrackMouseLocation);
+OSStatus carbon_TrackMouseLocation(CGrafPtr port, Point *point, uint16_t *result) {
+    return carbon_TrackMouseLocationWithOptions(port, 0, INFINITY, point, NULL, result);
 }
 
 bool carbon_track_mouse(Point *global) {
@@ -847,16 +960,35 @@ static void fill_record(EventRecord *record, int16_t what, uint32_t message) {
     record->modifiers = (uint16_t)(modifiers | (buttons & 1 ? 0 : 0x80));   // btnState: the button is up
 }
 
+Boolean carbon_CheckUpdate(EventRecord *event) CARBON_SYMBOL(CheckUpdate);
+Boolean carbon_CheckUpdate(EventRecord *event) {
+    WindowRef window = carbon_pending_update();
+    if (!window || !event) return 0;
+    window->updateDelivered = true;
+    fill_record(event, 6, (uint32_t)(uintptr_t)window);
+    return 1;
+}
+
 /// The next event of those in the mask, waiting at most `sleep` ticks: the
 /// mouse's and keyboard's become records; the others go to AppKit.
 Boolean carbon_WaitNextEvent(uint16_t mask, EventRecord *record, uint32_t sleep, RgnHandle mouse) CARBON_SYMBOL(WaitNextEvent);
 Boolean carbon_WaitNextEvent(uint16_t mask, EventRecord *record, uint32_t sleep, RgnHandle mouse) {
     (void)mouse;
+    if ((mask & 0x0400) && carbon_launch_pending()) {
+        fill_record(record, 23, FOUR('a','e','v','t'));
+        const char *paths = getenv("PERRY_APPKIT_OPEN");
+        uint32_t eventID = paths && *paths ? FOUR('o','d','o','c') : FOUR('o','a','p','p');
+        memcpy(&record->where, &eventID, sizeof eventID);
+        return 1;
+    }
     double until = carbon_now() + sleep / 60.0;
     for (;;) {
         double wait = fire_timers();
         double left = until - carbon_now();
         if (wait > left) wait = left;
+        // Poll AppKit before handing out an update. Drawing can itself
+        // invalidate another view, and must not starve presentation or input.
+        if ((mask & (1 << 6)) && carbon_pending_update()) wait = 0;
         id nsevent = next_nsevent(wait < 0 ? 0 : wait);
         if (nsevent) {
             EventRef event = carbon_event_for(nsevent);
@@ -879,6 +1011,7 @@ Boolean carbon_WaitNextEvent(uint16_t mask, EventRecord *record, uint32_t sleep,
             }
             ((void (*)(id, SEL, id))objc_send)(carbon_application(), SELECTOR("sendEvent:"), nsevent);
         }
+        if ((mask & (1 << 6)) && carbon_CheckUpdate(record)) return 1;
         if (carbon_now() >= until) break;
     }
     fill_record(record, nullEvent, 0);

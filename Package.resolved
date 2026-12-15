@@ -69,8 +69,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/PureSwift/Graphite.git",
       "state" : {
-        "branch" : "master",
-        "revision" : "f167b9d9b003ec920179902ab02fa653d721c898"
+        "revision" : "2ad90ee21f515966e0c5934d3b1dfec88562179a"
       }
     },
     {

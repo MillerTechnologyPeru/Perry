@@ -347,6 +347,23 @@ CGrafPtr carbon_port_new(int width, int height, int depth, void *pixels, long ro
     return port;
 }
 
+// A window port is presented as opaque, big-endian xRGB. Zeroed
+// storage would cover the content view in black before the first update.
+// Offscreen worlds and caller-supplied pixel buffers keep their contents.
+void carbon_clear_window_pixels(CGrafPtr port) {
+    if (!port || !port->window || !port->ownsPixels || !port->pixmap || !*port->pixmap) return;
+    PixMap *map = *port->pixmap;
+    int height = map->bounds.bottom - map->bounds.top;
+    int width = map->bounds.right - map->bounds.left;
+    size_t stride = map->rowBytes & 0x3fff;
+    if (!map->baseAddr || map->pixelSize != 32 || height <= 0 || width <= 0 || (size_t)width * 4 > stride) return;
+    RGBColor color = port->background;
+    uint8_t pixel[] = {0, color.red >> 8, color.green >> 8, color.blue >> 8};
+    uint8_t *base = (uint8_t *)map->baseAddr;
+    for (int x = 0; x < width; x++) memcpy(base + x * 4, pixel, 4);
+    for (int y = 1; y < height; y++) memcpy(base + y * stride, base, stride);
+}
+
 void carbon_port_resize(CGrafPtr port, int width, int height) {
     PixMap *pixmap = *port->pixmap;
     if (pixmap->bounds.right == width && pixmap->bounds.bottom == height) return;
@@ -360,6 +377,7 @@ void carbon_port_resize(CGrafPtr port, int width, int height) {
     pixmap->bounds = (Rect){0, 0, (int16_t)height, (int16_t)width};
     port->portRect = pixmap->bounds;
     carbon_region_set(port->visible, &port->portRect);
+    carbon_clear_window_pixels(port);
 }
 
 void carbon_port_free(CGrafPtr port) {
