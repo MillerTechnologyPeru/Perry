@@ -9,6 +9,23 @@ import PerryObjCInterop
 // CoreGraphics; images the bitmap ImageIO decodes from their file or data.
 // The current context is the one a view draws its layer into.
 
+/// A recursive lock for the shared system colors, which are made while it is
+/// held by code that asks for other system colors.
+private final class SystemColorsLock: @unchecked Sendable {
+    private var mutex = pthread_mutex_t()
+
+    init() {
+        var attributes = pthread_mutexattr_t()
+        pthread_mutexattr_init(&attributes)
+        pthread_mutexattr_settype(&attributes, Int32(PTHREAD_MUTEX_RECURSIVE))
+        pthread_mutex_init(&mutex, &attributes)
+        pthread_mutexattr_destroy(&attributes)
+    }
+
+    func lock() { pthread_mutex_lock(&mutex) }
+    func unlock() { pthread_mutex_unlock(&mutex) }
+}
+
 @ObjCClass("NSColor")
 open class NSColor: NSObject {
     nonisolated(unsafe) private static var ignoresImportedAlpha = false
@@ -354,6 +371,25 @@ open class NSColor: NSObject {
     /// one, or its dark one when the desktop prefers dark; those the accent
     /// tints in the desktop's accent, when it has one.
     static func system(_ name: String) -> NSColor? {
+        guard let color = makeSystem(name) else { return nil }
+        // The same color each time, as macOS's constant colors are: a
+        // program may keep one it was given without retaining it, as
+        // Firefox does with +whiteColor in its toolbar window, and release
+        // it later, which a new color each time would not survive. A shared
+        // one holds references enough for such releases.
+        let key = "\(name) \(color.red) \(color.green) \(color.blue) \(color.alpha)"
+        sharedSystemColorsLock.lock()
+        defer { sharedSystemColorsLock.unlock() }
+        if let shared = sharedSystemColors[key] { return shared }
+        for _ in 0..<1024 { ObjCRuntime.retain(color.objcObject) }
+        sharedSystemColors[key] = color
+        return color
+    }
+
+    nonisolated(unsafe) private static var sharedSystemColors: [String: NSColor] = [:]
+    private static let sharedSystemColorsLock = SystemColorsLock()
+
+    private static func makeSystem(_ name: String) -> NSColor? {
         if let accent = Appearances.desktop.accentColor(named: name, dark: Appearances.currentIsDark) {
             return NSColor(named: name, red: CGFloat(accent.red), green: CGFloat(accent.green), blue: CGFloat(accent.blue), alpha: CGFloat(accent.alpha))
         }
