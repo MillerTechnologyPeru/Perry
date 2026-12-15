@@ -96,6 +96,14 @@ enum RequestHints {
 /// NSURLRequest.
 @ObjCClass("NSURLRequest")
 open class NSURLRequest: NSObject {
+    nonisolated(unsafe) private static var defaultTimeout = 60.0
+
+    @ObjCClassMethod("setDefaultTimeoutInterval:")
+    static func setDefaultTimeoutInterval(_ interval: Double) { defaultTimeout = interval }
+
+    @ObjCClassMethod("defaultTimeoutInterval")
+    static func defaultTimeoutInterval() -> Double { defaultTimeout }
+
     var request: Request { Requests.request(objcObject) }
 
     @ObjCMethod("dealloc")
@@ -107,7 +115,7 @@ open class NSURLRequest: NSObject {
     }
 
     @ObjCClassMethod("requestWithURL:")
-    static func make(_ cls: ObjCClass, url: NSURL?) -> NSObject { Requests.make(Request(url: url?.url), cls: cls) }
+    static func make(_ cls: ObjCClass, url: NSURL?) -> NSObject { Requests.make(Request(url: url?.url, timeout: NSURLRequest.defaultTimeout), cls: cls) }
 
     @ObjCClassMethod("requestWithURL:cachePolicy:timeoutInterval:")
     static func make(_ cls: ObjCClass, url: NSURL?, cachePolicy: UInt, timeoutInterval: Double) -> NSObject {
@@ -122,7 +130,7 @@ open class NSURLRequest: NSObject {
 
     @ObjCMethod("initWithURL:")
     func initialize(url: NSURL?) -> Self {
-        Requests.states.set(objcObject, Request(url: url?.url))
+        Requests.states.set(objcObject, Request(url: url?.url, timeout: NSURLRequest.defaultTimeout))
         return self
     }
 
