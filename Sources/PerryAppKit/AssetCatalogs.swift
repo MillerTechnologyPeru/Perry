@@ -70,5 +70,50 @@ enum AppKitAssets {
         catalog?.pdf(named: name, dark: Appearances.currentIsDark)
     }
 
+    /// A named image kept as an SVG, drawn at the display's scale, and its
+    /// size in points.
+    static func svg(named name: String, in catalog: CompiledAssetCatalog? = AppKitAssets.main) -> (image: CGRef, size: CGSize)? {
+        guard CG.ready, let bytes = catalog?.svg(named: name, dark: Appearances.currentIsDark), let svg = SVGImage(bytes),
+              let space = CG.colorSpaceCreateDeviceRGB() else { return nil }
+        defer { CG.release(space) }
+        let scale = CGFloat(displayScale)
+        let width = max(1, Int((CGFloat(svg.width) * scale).rounded(.up))), height = max(1, Int((CGFloat(svg.height) * scale).rounded(.up)))
+        // Premultiplied alpha first in 32-bit little-endian words: BGRA.
+        guard let context = CG.bitmapContextCreate(nil, width, height, 8, width * 4, space, 2 | 0x2000) else { return nil }
+        defer { CG.release(context) }
+        // SVG's y grows down.
+        CG.translateCTM(context, 0, CGFloat(height))
+        CG.scaleCTM(context, scale, -scale)
+        for shape in svg.shapes {
+            guard let path = CG.pathCreateMutable() else { continue }
+            defer { CG.release(path) }
+            for segment in shape.path {
+                switch segment {
+                case .move(let p): CG.pathMoveToPoint(path, nil, CGFloat(p.x), CGFloat(p.y))
+                case .line(let p): CG.pathAddLineToPoint(path, nil, CGFloat(p.x), CGFloat(p.y))
+                case .curve(let c1, let c2, let p):
+                    CG.pathAddCurveToPoint(path, nil, CGFloat(c1.x), CGFloat(c1.y), CGFloat(c2.x), CGFloat(c2.y), CGFloat(p.x), CGFloat(p.y))
+                case .close: CG.pathCloseSubpath(path)
+                }
+            }
+            if let fill = shape.fill, let color = CG.colorCreateSRGB(CGFloat(fill.red), CGFloat(fill.green), CGFloat(fill.blue), CGFloat(fill.alpha)) {
+                CG.setFillColorWithColor(context, color)
+                CG.release(color)
+                CG.addPath(context, path)
+                if shape.evenOdd { CG.eoFillPath(context) } else { CG.fillPath(context) }
+            }
+            if let stroke = shape.stroke, shape.strokeWidth > 0,
+               let color = CG.colorCreateSRGB(CGFloat(stroke.red), CGFloat(stroke.green), CGFloat(stroke.blue), CGFloat(stroke.alpha)) {
+                CG.setStrokeColorWithColor(context, color)
+                CG.release(color)
+                CG.setLineWidth(context, CGFloat(shape.strokeWidth))
+                CG.addPath(context, path)
+                CG.strokePath(context)
+            }
+        }
+        guard let image = CG.bitmapContextCreateImage(context) else { return nil }
+        return (image, CGSize(width: CGFloat(svg.width), height: CGFloat(svg.height)))
+    }
+
     static func isTemplate(named name: String, in catalog: CompiledAssetCatalog? = AppKitAssets.main) -> Bool { catalog?.isTemplate(named: name) ?? false }
 }
