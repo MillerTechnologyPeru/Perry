@@ -87,13 +87,10 @@ static void window_forget(WindowRef window);
 
 // MARK: - Making windows
 
-OSStatus carbon_CreateNewWindow(uint32_t windowClass, uint32_t attributes, const Rect *bounds, WindowRef *out)
-    CARBON_SYMBOL(CreateNewWindow);
-OSStatus carbon_CreateNewWindow(uint32_t windowClass, uint32_t attributes, const Rect *bounds, WindowRef *out) {
-    if (!bounds || !out) return paramErr;
-    carbon_application();
+/// A window with its fields set, no NSWindow or port yet.
+static WindowRef window_new(uint32_t windowClass, uint32_t attributes, const Rect *bounds) {
     WindowRef window = calloc(1, sizeof *window);
-    if (!window) return memFullErr;
+    if (!window) return NULL;
     window->magic = CARBON_WINDOW_MAGIC;
     window->windowClass = windowClass;
     window->attributes = attributes;
@@ -105,6 +102,52 @@ OSStatus carbon_CreateNewWindow(uint32_t windowClass, uint32_t attributes, const
     window->userState = window->standardState = *bounds;
     window->activationScope = windowClass == 5 || windowClass == 8 ? 1 : 2;   // independent for palettes, else all
     window->bounds = *bounds;
+    return window;
+}
+
+/// Gives a window its NSWindow and port, and puts it in front of the list.
+static void window_attach(WindowRef window, id nswindow) {
+    const Rect *bounds = &window->bounds;
+    window->nswindow = nswindow;
+    window->view = SEND(nswindow, "contentView");
+    window->port = carbon_port_new(bounds->right - bounds->left, bounds->bottom - bounds->top, 32, NULL, 0);
+    window->port->window = window;
+    window->target = carbon_target_new(window);
+    window->next = windows;
+    windows = window;
+}
+
+/// -[NSWindow windowRef]: a Cocoa window's Carbon window, made the first
+/// time over its content view, for a program that draws into it with AGL.
+/// The frame is the content's, in AppKit's coordinates.
+WindowRef carbon_PerryCarbonWindowForNSWindow(id nswindow, int x, int y, int width, int height, Boolean visible)
+    CARBON_SYMBOL(PerryCarbonWindowForNSWindow);
+WindowRef carbon_PerryCarbonWindowForNSWindow(id nswindow, int x, int y, int width, int height, Boolean visible) {
+    if (!nswindow) return NULL;
+    carbon_application();
+    int top = (int)screen_height() - (y + height);
+    Rect bounds = {(short)top, (short)x, (short)(top + height), (short)(x + width)};
+    WindowRef window = carbon_window_for_nswindow(nswindow);
+    if (window) {
+        window->bounds = bounds;
+        carbon_port_resize(window->port, width, height);
+    } else {
+        window = window_new(6 /* kDocumentWindowClass */, 0, &bounds);
+        if (!window) return NULL;
+        // DisposeWindow releases the NSWindow of a window it made.
+        window_attach(window, SEND(nswindow, "retain"));
+    }
+    window->visible = visible;
+    return window;
+}
+
+OSStatus carbon_CreateNewWindow(uint32_t windowClass, uint32_t attributes, const Rect *bounds, WindowRef *out)
+    CARBON_SYMBOL(CreateNewWindow);
+OSStatus carbon_CreateNewWindow(uint32_t windowClass, uint32_t attributes, const Rect *bounds, WindowRef *out) {
+    if (!bounds || !out) return paramErr;
+    carbon_application();
+    WindowRef window = window_new(windowClass, attributes, bounds);
+    if (!window) return memFullErr;
     unsigned long style = 0;
     if (titled(windowClass, attributes)) {
         style = 1;                                 // NSWindowStyleMaskTitled
@@ -121,13 +164,7 @@ OSStatus carbon_CreateNewWindow(uint32_t windowClass, uint32_t attributes, const
         return errUnknownWindowClass;
     }
     ((void (*)(id, SEL, signed char))objc_send)(nswindow, SELECTOR("setReleasedWhenClosed:"), 0);
-    window->nswindow = nswindow;
-    window->view = SEND(nswindow, "contentView");
-    window->port = carbon_port_new(bounds->right - bounds->left, bounds->bottom - bounds->top, 32, NULL, 0);
-    window->port->window = window;
-    window->target = carbon_target_new(window);
-    window->next = windows;
-    windows = window;
+    window_attach(window, nswindow);
     *out = window;
     CARBON_TRACE("window %p: class %u, %d×%d at %d,%d", (void *)window, windowClass,
                  bounds->right - bounds->left, bounds->bottom - bounds->top, bounds->left, bounds->top);
