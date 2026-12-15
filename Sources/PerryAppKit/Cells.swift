@@ -161,8 +161,8 @@ open class NSCell: NSObject {
         var flags2 = bit(sendsActionOnEndEditing, 0x40_0000) | bit(allowsMixedState, 0x100_0000) | bit(refusesFirstResponder, 0x200_0000)
         flags2 |= UInt32(Alignment.fromArchive(alignment) & 7) << 26 | bit(allowsEditingTextAttributes, 0x4000_0000)
         flags2 |= UInt32(lineBreakMode & 7) << 9 | bit(usesSingleLineMode, 0x40) | bit(truncatesLastVisibleLine, 0x100)
-        encoder.integer(Int(flags), "NSCellFlags")
-        encoder.integer(Int(flags2), "NSCellFlags2")
+        encoder.integer(Int(Int32(bitPattern: flags)), "NSCellFlags")
+        encoder.integer(Int(Int32(bitPattern: flags2)), "NSCellFlags2")
         if controlSize != 0 { encoder.integer(Int(controlSize), "NSControlSize2") }
         encoder.object(image ?? objectValue, "NSContents")
         encoder.object(font, "NSSupport")
@@ -204,6 +204,19 @@ open class NSCell: NSObject {
         changed()
     }
     @ObjCMethod("stringValue") func cellStringValue() -> String { cellString }
+
+    @ObjCMethod("compare:")
+    func compare(_ other: NSObject?) -> Int {
+        guard let other, other.as(NSCell.self) != nil else {
+            Send.void(ObjCRuntime.classObject("NSException"), "raise:format:",
+                      "NSBadComparisonException".objCArgument(), "NSCell can only compare with another NSCell".objCArgument())
+            return -1
+        }
+        let value = Send.object(objcObject, "stringValue")
+        let otherValue = Send.object(other.objcObject, "stringValue")
+        return Int(bitPattern: Send.uint(value, "caseInsensitiveCompare:", otherValue))
+    }
+
     @ObjCMethod("setStringValue:")
     func setStringValue(_ value: String?) {
         objectValue = (value ?? "").objCArgument().map(NSObject.init)
@@ -212,18 +225,29 @@ open class NSCell: NSObject {
     @ObjCMethod("attributedStringValue")
     func attributedStringValue() -> NSObject? {
         if let attributedValue { return attributedValue }
-        let attributes = NSMutableDictionary.empty()
-        if let font { attributes.set(font, forKey: "NSFont") }
-        let paragraph = NSParagraphStyle()
-        paragraph.alignment = alignment
-        paragraph.lineBreakMode = lineBreakMode
-        attributes.set(paragraph, forKey: "NSParagraphStyle")
+        let attributes = makeTextAttributes(font: font, color: nil)
         guard let cls = Classes.named("NSAttributedString"), let allocated = Send.object(cls.pointer, "alloc") else { return nil }
         typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
         let made = unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(allocated, ObjCRuntime.selector("initWithString:attributes:"),
                                                                   cellString.objCArgument(), attributes.objcObject)
         return made.map { NSObject(objcObject: $0, ownership: .adopt) }
     }
+    @ObjCMethod("_textAttributes")
+    func cellTextAttributes() -> NSObject {
+        makeTextAttributes(font: effectiveFont, color: displayColor(nil))
+    }
+
+    private func makeTextAttributes(font: NSFont?, color: NSColor?) -> NSMutableDictionary {
+        let attributes = NSMutableDictionary.empty()
+        if let font { attributes.set(font, forKey: "NSFont") }
+        if let color { attributes.set(color, forKey: "NSColor") }
+        let paragraph = NSParagraphStyle()
+        paragraph.alignment = alignment
+        paragraph.lineBreakMode = lineBreakMode
+        attributes.set(paragraph, forKey: "NSParagraphStyle")
+        return attributes
+    }
+
     @ObjCMethod("setAttributedStringValue:") func setAttributedStringValue(_ value: NSObject?) { setObjectValue(value) }
     @ObjCMethod("doubleValue") func doubleValue() -> Double { objectValue.map { Send.double($0.objcObject, "doubleValue") } ?? 0 }
     @ObjCMethod("setDoubleValue:") func setDoubleValue(_ value: Double) { setObjectValue(NSNumber.make(double: value)) }
@@ -310,6 +334,7 @@ open class NSCell: NSObject {
     @ObjCMethod("setType:") func setType(_ value: Int) { type = value }
     @ObjCMethod("controlView") func cellControlView() -> NSView? { controlView }
     @ObjCMethod("setControlView:") func setControlView(_ view: NSView?) { controlViewObject = view?.objcObject }
+    @ObjCMethod("_setControlView:") func setPrivateControlView(_ view: NSView?) { setControlView(view) }
     @ObjCMethod("menu") func cellMenu() -> NSObject? { nil }
     @ObjCMethod("setMenu:") func setMenu(_ menu: NSObject?) {}
     @ObjCMethod("keyEquivalent") func keyEquivalent() -> String { "" }
@@ -1400,6 +1425,11 @@ open class NSImageCell: NSCell {
 /// its right.
 @ObjCClass("NSTableHeaderCell")
 open class NSTableHeaderCell: NSTextFieldCell {
+    var indicatorImage: NSImage?
+
+    @ObjCMethod("_indicatorImage")
+    func headerIndicatorImage() -> NSImage? { indicatorImage }
+
     @ObjCMethod("drawWithFrame:inView:")
     override func draw(withFrame frame: CGRect, in view: NSView?) {
         drawBackground(frame, highlighted: highlighted)
@@ -1440,7 +1470,10 @@ open class NSTableHeaderCell: NSTextFieldCell {
                                   width: size.width, height: size.height), fraction: 1)
             return
         }
-        let rect = CGRect(x: frame.minX + 4, y: frame.minY, width: max(0, frame.width - 8), height: frame.height)
+        let indicator = sortIndicatorRect(forBounds: frame)
+        if let indicatorImage, indicator.width > 0 { indicatorImage.draw(in: indicator, fraction: 1) }
+        let textRight = indicator.width > 0 ? indicator.minX : frame.maxX
+        let rect = CGRect(x: frame.minX + 4, y: frame.minY, width: max(0, textRight - frame.minX - 8), height: frame.height)
         var style = textStyle
         style.maximumLines = 1
         style.lineBreakMode = 4
@@ -1452,7 +1485,11 @@ open class NSTableHeaderCell: NSTextFieldCell {
 
     @ObjCMethod("drawSortIndicatorWithFrame:inView:ascending:priority:")
     func drawSortIndicator(withFrame frame: CGRect, in view: NSView?, ascending: Bool, priority: Int) {}
-    @ObjCMethod("sortIndicatorRectForBounds:") func sortIndicatorRect(forBounds rect: CGRect) -> CGRect { .zero }
+    @ObjCMethod("sortIndicatorRectForBounds:")
+    func sortIndicatorRect(forBounds rect: CGRect) -> CGRect {
+        guard let size = indicatorImage?.size, size.width + 8 <= rect.width, size.height <= rect.height else { return .zero }
+        return CGRect(x: rect.maxX - size.width - 4, y: (rect.midY - size.height / 2).rounded(), width: size.width, height: size.height)
+    }
 }
 
 /// NSPopUpButtonCell: a menu, the item it shows, and a bezel with arrows.
