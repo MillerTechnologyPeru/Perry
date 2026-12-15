@@ -672,24 +672,46 @@ open class NSStackView: NSView {
         var offset = horizontal ? edgeInsets.left : edgeInsets.top
         let across = horizontal ? bounds.height - edgeInsets.top - edgeInsets.bottom : bounds.width - edgeInsets.left - edgeInsets.right
         let intrinsics = shown.map { Send.size($0.objcObject, "intrinsicContentSize") }
-        let sizes = zip(shown, intrinsics).map { view, intrinsic -> CGSize in
-            CGSize(width: intrinsic.width > 0 ? intrinsic.width : view.frame.width, height: intrinsic.height > 0 ? intrinsic.height : view.frame.height)
-        }
-        // Fill: the remaining length goes to the views with no length of
-        // their own along the stack (editable fields), shared, or else to
-        // the last view.
+        let sizes = shown.map(NSGridView.naturalSize)
+        // Fill: the remaining length goes to the views that stretch most
+        // readily: those with no length of their own along the stack that
+        // no constraint of theirs fixes (editable fields, custom views),
+        // else those hugging their content least; shared among them.
         let length = horizontal ? bounds.width - edgeInsets.left - edgeInsets.right : bounds.height - edgeInsets.top - edgeInsets.bottom
         let used = sizes.reduce(0) { $0 + (horizontal ? $1.width : $1.height) } + spacing * CGFloat(max(0, shown.count - 1))
-        let flexible = intrinsics.indices.filter { (horizontal ? intrinsics[$0].width : intrinsics[$0].height) < 0 }
+        let axis = horizontal ? 0 : 1
+        func fixed(_ view: NSView) -> Bool {
+            view.constraints.contains { $0.firstItem?.objcObject == view.objcObject && $0.secondItem == nil && $0.relation == 0
+                && $0.firstAttribute == (horizontal ? 7 : 8) && $0.priority >= 1000 }
+        }
+        func leastHugging(_ indices: [Int]) -> [Int] {
+            guard let lowest = indices.map({ shown[$0].hugging[axis] }).min() else { return [] }
+            return indices.filter { shown[$0].hugging[axis] == lowest }
+        }
+        let stretchy = shown.indices.filter { (horizontal ? intrinsics[$0].width : intrinsics[$0].height) < 0 && !fixed(shown[$0]) }
+        var flexible = leastHugging(stretchy)
+        if flexible.isEmpty {
+            let all = leastHugging(Array(shown.indices.filter { !fixed(shown[$0]) }))
+            flexible = all.count == shown.count ? [shown.count - 1] : all
+        }
         for (index, (view, size)) in zip(shown, sizes).enumerated() {
             var along = horizontal ? size.width : size.height
-            if distribution == 0, used < length {
-                if flexible.isEmpty ? index == shown.count - 1 : flexible.contains(index) {
-                    along += ((length - used) / CGFloat(max(1, flexible.count))).rounded(.down)
-                }
+            if distribution == 0, used < length, flexible.contains(index) {
+                along += ((length - used) / CGFloat(max(1, flexible.count))).rounded(.down)
             }
-            let frame = horizontal ? CGRect(x: offset, y: edgeInsets.top, width: along, height: alignment == 0 ? across : min(size.height, across))
-                : CGRect(x: edgeInsets.left, y: offset, width: alignment == 1 || across < size.width ? across : across, height: along)
+            // Across: filled, or at the view's size where the alignment
+            // places it (centred, or at one edge).
+            let own = horizontal ? size.height : size.width
+            let fills = alignment == 0 || (horizontal ? intrinsics[index].height : intrinsics[index].width) < 0 && own <= 0
+            let thickness = fills ? across : min(own, across)
+            let start: CGFloat
+            switch alignment {
+            case 9, 10: start = ((across - thickness) / 2).rounded(.down)
+            case 4 where horizontal, 2 where !horizontal, 6 where !horizontal: start = across - thickness
+            default: start = 0
+            }
+            let frame = horizontal ? CGRect(x: offset, y: edgeInsets.top + start, width: along, height: thickness)
+                : CGRect(x: edgeInsets.left + start, y: offset, width: thickness, height: along)
             if view.frame != frame { Send.void(view.objcObject, "setFrame:", rect: frame) }
             offset += along + spacing
         }
