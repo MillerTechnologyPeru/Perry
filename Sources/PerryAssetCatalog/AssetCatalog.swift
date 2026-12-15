@@ -215,6 +215,39 @@ public final class CompiledAssetCatalog {
         return nil
     }
 
+    /// The named image's SVG, for an asset Xcode was given as an SVG: the
+    /// appearance asked for first, else the default one. Its vector
+    /// rendition's data is 'DWAR', a version, the length, then the SVG,
+    /// compressed as LZFSE's streams are (its blocks LZVN, say) or not.
+    public func svg(named name: String, dark: Bool) -> [UInt8]? {
+        guard let identifier = identifiers[name] else { return nil }
+        let candidates = renditions.indices.filter {
+            attribute(renditions[$0].key, .identifier) == identifier && attribute(renditions[$0].key, .idiom) <= 1
+        }
+        func isDark(_ index: Int) -> Bool { darkAppearance.map { attribute(renditions[index].key, .appearance) == $0 } ?? false }
+        for index in candidates.sorted(by: { (isDark($0) == dark ? 0 : 1) < (isDark($1) == dark ? 0 : 1) }) {
+            let csi = renditions[index].range
+            guard csi.count >= 184, Array(bytes[csi.lowerBound..<csi.lowerBound + 4]) == Array("ISTC".utf8),
+                  Layout(rawValue: le16(csi.lowerBound + 36)) == .vector,
+                  Array(bytes[csi.lowerBound + 24..<csi.lowerBound + 28]) == Array(" GVS".utf8) else { continue }
+            let data = csi.lowerBound + 184 + le32(csi.lowerBound + 168)
+            guard data + 12 <= csi.upperBound, Array(bytes[data..<data + 4]) == Array("DWAR".utf8) else { continue }
+            let length = le32(data + 8)
+            guard length > 4, data + 12 + length <= csi.upperBound else { continue }
+            let payload = data + 12..<data + 12 + length
+            if bytes[payload.lowerBound] == UInt8(ascii: "<") { return Array(bytes[payload]) }
+            guard Array(bytes[payload.lowerBound..<payload.lowerBound + 3]) == Array("bvx".utf8) else { continue }
+            // The SVG's length isn't kept: a buffer that grows until it
+            // isn't filled.
+            var capacity = max(length * 8, 64 * 1024)
+            while capacity <= 64 * 1024 * 1024 {
+                if let svg = decompress(payload, 4, capacity: capacity), svg.count < capacity { return svg }
+                capacity *= 4
+            }
+        }
+        return nil
+    }
+
     /// Images Scripts/extract-assets.sh decoded on a Mac, for renditions
     /// whose compression Perry doesn't decode: the file at the scale
     /// nearest the screen's, the dark appearance's first when it is asked

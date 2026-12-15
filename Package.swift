@@ -818,6 +818,10 @@ let package = Package(
             dependencies: ["PerryLoaderCore"]
         ),
         .testTarget(
+            name: "PerryAssetCatalogTests",
+            dependencies: ["PerryAssetCatalog"]
+        ),
+        .testTarget(
             name: "PerryDesktopAppearanceTests",
             dependencies: ["PerryDesktopAppearance", .product(name: "CacaoDBus", package: "Cacao"), .product(name: "DBus", package: "DBus")]
         ),
