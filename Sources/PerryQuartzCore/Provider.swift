@@ -27,6 +27,7 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
     SurfaceContents.lookup = { symbol("/System/Library/Frameworks/IOSurface.framework/Versions/A/IOSurface", $0) }
     DynamicProperties.load { symbol(libobjc, $0) }
     TextLayerText.lookup = { symbol($0, $1) }
+    ServerSurfaces.lookup = { symbol($0, $1) }
     guard Methods.implementation != nil, CG.load(symbol) else {
         quartzFatal("QuartzCore needs libPerryCoreGraphics, which is missing or incomplete")
     }
