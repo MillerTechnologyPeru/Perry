@@ -28,14 +28,66 @@ open class AVAudioFormat: NSObject {
         (rate, self.channels) = (sampleRate, channels)
     }
 
-    /// An AudioStreamBasicDescription: its rate, and its channels at offset 28.
+    /// An AudioStreamBasicDescription: its rate, its format flags at offset
+    /// 12, bits per channel at 32 and channels at 28; linear PCM of a
+    /// common sample type is that common format.
     @ObjCMethod("initWithStreamDescription:")
     public required init(streamDescription: UnsafeRawPointer?) {
         super.init()
         if let streamDescription {
             rate = streamDescription.load(as: Double.self)
             channels = streamDescription.load(fromByteOffset: 28, as: UInt32.self)
+            let id = streamDescription.load(fromByteOffset: 8, as: UInt32.self)
+            let flags = streamDescription.load(fromByteOffset: 12, as: UInt32.self)
+            let bits = streamDescription.load(fromByteOffset: 32, as: UInt32.self)
+            interleaved = flags & 32 == 0
+            if id == 0x6C70_636D {   // 'lpcm'
+                common = flags & 1 != 0 ? (bits == 32 ? 1 : bits == 64 ? 2 : 0)
+                    : flags & 4 != 0 ? (bits == 16 ? 3 : bits == 32 ? 4 : 0) : 0
+            } else {
+                common = 0
+            }
         }
+    }
+
+    deinit {
+        stream?.deallocate()
+        if let description { ObjCRuntime.release(description) }
+    }
+
+    /// The AudioStreamBasicDescription, made when first asked for: linear
+    /// PCM of the common format, packed, one frame a packet.
+    private var stream: UnsafeMutableRawPointer?
+    @ObjCMethod("streamDescription")
+    func streamDescription() -> UnsafeRawPointer? {
+        if let stream { return UnsafeRawPointer(stream) }
+        let made = UnsafeMutableRawPointer.allocate(byteCount: 40, alignment: 8)
+        made.initializeMemory(as: UInt8.self, repeating: 0, count: 40)
+        // Float 1, signed integer 4, packed 8, non-interleaved 32.
+        let bytes: UInt32 = common == 2 ? 8 : common == 3 ? 2 : 4
+        let flags: UInt32 = (common == 1 || common == 2 ? 1 : 4) | 8 | (interleaved ? 0 : 32)
+        let frameBytes = interleaved ? bytes * channels : bytes
+        made.storeBytes(of: rate, as: Double.self)
+        made.storeBytes(of: 0x6C70_636D as UInt32, toByteOffset: 8, as: UInt32.self)
+        made.storeBytes(of: flags, toByteOffset: 12, as: UInt32.self)
+        made.storeBytes(of: frameBytes, toByteOffset: 16, as: UInt32.self)   // bytes per packet
+        made.storeBytes(of: 1 as UInt32, toByteOffset: 20, as: UInt32.self)   // frames per packet
+        made.storeBytes(of: frameBytes, toByteOffset: 24, as: UInt32.self)   // bytes per frame
+        made.storeBytes(of: channels, toByteOffset: 28, as: UInt32.self)
+        made.storeBytes(of: bytes * 8, toByteOffset: 32, as: UInt32.self)
+        stream = made
+        return UnsafeRawPointer(made)
+    }
+
+    /// A CMAudioFormatDescription of the stream description, made once.
+    private var description: UnsafeMutableRawPointer?
+    @ObjCMethod("formatDescription")
+    func formatDescription() -> UnsafeMutableRawPointer? {
+        if let description { return description }
+        var made: UnsafeMutableRawPointer?
+        _ = CMAudioFormatDescriptionCreate(nil, streamDescription(), 0, nil, 0, nil, nil, &made)
+        description = made
+        return made
     }
 
     @ObjCMethod("sampleRate") func formatSampleRate() -> Double { rate }
