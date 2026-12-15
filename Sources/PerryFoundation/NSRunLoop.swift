@@ -905,6 +905,18 @@ public func CFRunLoopObserverGetActivities(_ observer: UnsafeMutableRawPointer?)
     RunLoopObservers.storage(observer)?.activities ?? 0
 }
 
+/// Perry's C providers can enqueue a function on a Foundation run loop.
+/// The caller owns the context until the function has run.
+@c(_perry_CFRunLoopPerformFunction)
+public func perry_CFRunLoopPerformFunction(_ runLoop: UnsafeMutableRawPointer?,
+                                           _ function: (@convention(c) (UnsafeMutableRawPointer?) -> Void)?,
+                                           _ context: UnsafeMutableRawPointer?) -> UInt8 {
+    guard let state = RunLoops.state(runLoop), let function else { return 0 }
+    let address = UInt(bitPattern: context)
+    state.perform(work: { function(UnsafeMutableRawPointer(bitPattern: address)) })
+    return 1
+}
+
 @c(_CFRunLoopPerformBlock)
 public func CFRunLoopPerformBlock(_ runLoop: UnsafeMutableRawPointer?, _ mode: UnsafeMutableRawPointer?,
                                   _ block: UnsafeMutableRawPointer?) {
