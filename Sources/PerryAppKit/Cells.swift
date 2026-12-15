@@ -489,6 +489,16 @@ open class NSCell: NSObject {
         Text.draw(textRuns(color: displayColor(nil)), in: rect, style: style)
     }
 
+    @ObjCMethod("_drawKeyboardFocusRingWithFrame:inView:")
+    func drawKeyboardFocusRing(withFrame frame: CGRect, in view: NSView?) {
+        guard focusRingType != 1, let context = NSGraphicsContext.currentCG,
+              showsFirstResponder || (view != nil && view?.window?.firstResponderObject == view?.objcObject) else { return }
+        CG.saveGState(context)
+        CG.stroke(CG.roundedRect(frame.insetBy(dx: 1, dy: 1), radius: 3),
+                  NSColor.keyboardFocusIndicatorColor(), width: 2, in: context)
+        CG.restoreGState(context)
+    }
+
     @ObjCMethod("drawFocusRingMaskWithFrame:inView:") func drawFocusRingMask(withFrame frame: CGRect, in view: NSView?) {}
     @ObjCMethod("focusRingMaskBoundsForFrame:inView:") func focusRingMaskBounds(forFrame frame: CGRect, in view: NSView?) -> CGRect { frame }
     @ObjCMethod("calcDrawInfo:") func calcDrawInfo(_ rect: CGRect) {}
@@ -640,7 +650,10 @@ open class NSTextFieldCell: NSActionCell {
 
     @ObjCMethod("drawInteriorWithFrame:inView:")
     override func drawInterior(withFrame frame: CGRect, in view: NSView?) {
-        let rect = titleRect(forBounds: frame)
+        drawText(in: titleRect(forBounds: frame), view: view)
+    }
+
+    func drawText(in rect: CGRect, view: NSView?) {
         var style = textStyle
         let lineHeight = Text.lineHeight(effectiveFont)
         if !wraps || usesSingleLineMode { style.maximumLines = 1 } else if truncatesLastVisibleLine {
@@ -960,6 +973,7 @@ open class NSButtonCell: NSActionCell {
     // so they must be here.
     /// Whether the default button's pulse is running: it never is.
     @ObjCMethod("_isAnimatingDefaultCell") func isAnimatingDefaultCell() -> Bool { false }
+    @ObjCMethod("_wantsHeartBeat") func wantsHeartBeat() -> Bool { enabled && keyEquivalentValue == "\r" }
 
     /// AppKit's instance variables, which Interface Builder reads and
     /// writes itself (it sets a bit of the flags when the alternate image
@@ -1904,3 +1918,29 @@ open class NSSegmentItem: NSObject {
         segment.menu = decoded.object("NSSegmentItemMenu")
     }
 }
+
+#if arch(i386) || arch(powerpc)
+// ProKit calls AppKit's original text drawing routine from its own
+// drawInteriorWithFrame:inView:. Dispatching that selector again recurses.
+@c(__NXDrawTextCell)
+public func NXDrawTextCell(_ cell: UnsafeMutableRawPointer?, _ view: UnsafeMutableRawPointer?,
+                           _ rect: UnsafePointer<CGRect>?, _ flags: UInt32) {
+    guard let cell, let rect, let text = NSObject(cell).as(NSTextFieldCell.self) else { return }
+    let control = view.flatMap { NSObject($0).as(NSView.self) }
+    // The supplied rectangle is already the text inset. Small ProKit
+    // fields have a nine-point inset for an eleven-point font.
+    var area = rect.pointee
+    if let control, text.editable, let context = NSGraphicsContext.currentCG {
+        let bounds = control.bounds
+        let border = bounds.insetBy(dx: 0.5, dy: 0.5)
+        CG.saveGState(context)
+        CG.fill(CG.roundedRect(border, radius: 2), NSColor.textBackgroundColor(), in: context)
+        CG.stroke(CG.roundedRect(border, radius: 2), NSColor(white: 0.7, alpha: 1), in: context)
+        CG.restoreGState(context)
+        text.drawKeyboardFocusRing(withFrame: bounds, in: control)
+        area.origin.y = bounds.minY
+        area.size.height = bounds.height
+    }
+    text.drawText(in: area, view: control)
+}
+#endif

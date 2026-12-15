@@ -3,6 +3,7 @@
 # from CPerryCarbon's C to PerryCarbon's Swift, none may be lost, and none
 # added unless it is added here. Darwin's names, with their leading
 # underscore, and the provider's entry point.
+_AcquireFirstMatchingEventInQueue
 _AddAtomic
 _AddAtomic16
 _AddAtomic8
@@ -189,6 +190,9 @@ _DelaySystemIdle
 _DimmingControl
 _DisableIdle
 _DisableWUTime
+_DisposeDragReceiveHandlerUPP
+_DisposeDragTrackingHandlerUPP
+_DisposeEventLoopIdleTimerUPP
 _DisposeIconActionUPP
 _DisposeIconGetterUPP
 _DisposeIconSuite
@@ -785,6 +789,7 @@ _InkTextGetTypeID
 _InkTextInsertAlternatesInMenu
 _InkTextKeyModifiers
 _InkUserWritingMode
+_InstallEventLoopIdleTimer
 _InsTime
 _InsXTime
 _InsertMenu
@@ -815,6 +820,7 @@ _IsIconRefComposite
 _IsIconRefMaskEmpty
 _IsMenuCommandEnabled
 _IsMenuItemEnabled
+_IsMouseCoalescingEnabled
 _IsProcessorCyclingEnabled
 _IsSpindownDisabled
 _IsValidIconRef
@@ -1013,8 +1019,11 @@ _NewAEIdleUPP
 _NewCWindow
 _NewControlActionUPP
 _NewDMDisplayModeListIteratorUPP
+_NewDragReceiveHandlerUPP
+_NewDragTrackingHandlerUPP
 _NewEventComparatorUPP
 _NewEventHandlerUPP
+_NewEventLoopIdleTimerUPP
 _NewEventLoopTimerUPP
 _NewGWorld
 _NewGWorldFromPtr
@@ -1469,6 +1478,7 @@ _SetMenuItemCommandID
 _SetMenuItemText
 _SetMenuItemTextWithCFString
 _SetMenuTitleWithCFString
+_SetMouseCoalescingEnabled
 _SetOrigin
 _SetPenState
 _SetPixelsState

@@ -355,6 +355,17 @@ open class NSApplication: NSResponder {
 
     // MARK: Events
 
+    /// Carbon queue inspection must not run timers or flush windows. Key
+    /// repeats have a distinct Carbon kind, so match them separately.
+    @ObjCMethod("_perryPeekEventMatchingMask:repeatMask:")
+    func peekEvent(matching mask: UInt, repeatMask: UInt) -> NSEvent? {
+        Events.pump()
+        return queue.first { event in
+            let wanted = event.type == .keyDown && event.isARepeat ? repeatMask : mask
+            return event.type.mask & UInt64(wanted) != 0
+        }
+    }
+
     /// The next event matching `mask`, from those posted and SDL's, waiting
     /// until `date` (nil: not at all) while running the run loop and
     /// drawing the windows.

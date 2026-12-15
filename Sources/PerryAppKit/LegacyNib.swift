@@ -108,6 +108,9 @@ private final class Translation {
                 }
                 continue
             }
+            if level.hasPrefix("NSPro"), let version = object.classes.first(where: { $0.name == level })?.version {
+                entries.append((level + "Version", .integer(Int64(version))))
+            }
             decode(&reader, &entries, self, &className)
         }
         fill(index, className, entries)
@@ -135,6 +138,7 @@ private typealias Level = (inout ValueReader, inout [Translation.Entry], Transla
 private enum LegacyClasses {
     /// Classes that wrote nothing of their own.
     static let empty: Set<String> = [
+        "NSProButton", "NSProTextField", "NSProNamedSystemColor",
         "NSObject", "NSButton", "NSPopUpButton", "NSSecureTextField", "NSSecureTextFieldCell", "NSTableHeaderCell",
         "NSOutlineView", "_NSCornerView", "NSComboTableView", "NSValue", "NSNibOutletConnector", "NSNibControlConnector",
         "NSBrowserCell", "NSArray", "NSSet", "NSMutableString",
@@ -142,6 +146,7 @@ private enum LegacyClasses {
 
     /// A standard class's superclasses, for a class swapper's original.
     static let superclasses: [String: String] = [
+        "NSProTextField": "NSTextField", "NSProButton": "NSButton", "NSProBox": "NSBox",
         "NSResponder": "NSObject", "NSView": "NSResponder", "NSControl": "NSView", "NSButton": "NSControl",
         "NSPopUpButton": "NSButton", "NSTextField": "NSControl", "NSSecureTextField": "NSTextField", "NSComboBox": "NSTextField",
         "NSImageView": "NSControl", "NSMatrix": "NSControl", "NSScroller": "NSControl", "NSTableView": "NSControl",
@@ -244,7 +249,7 @@ private enum LegacyClasses {
             entries.append(("NSSize", .double(reader.real())))
             reader.skip(4)
         },
-        "NSColor": { reader, entries, t, _ in
+        "NSColor": { reader, entries, t, className in
             let space = reader.integer()
             func numbers(_ count: Int) -> NibArchive.Value {
                 let text = (0..<count).map { _ in String(reader.real()) }.joined(separator: " ")
@@ -257,6 +262,11 @@ private enum LegacyClasses {
             case 3, 4:
                 entries.append(("NSColorSpace", .integer(space)))
                 entries.append(("NSWhite", numbers(2)))
+            case 12: // ProKit's named system color
+                className = "NSColor"
+                entries.append(("NSColorSpace", .integer(6)))
+                entries.append(("NSCatalogName", t.string("System")))
+                entries.append(("NSColorName", t.reference(reader.next())))
             case 6:
                 entries.append(("NSColorSpace", .integer(6)))
                 entries.append(("NSCatalogName", t.reference(reader.next())))
@@ -517,6 +527,20 @@ private enum LegacyClasses {
             entries.append(("NSNormalImage", t.reference(reader.next())))
             entries.append(("NSAlternateImage", t.reference(reader.next())))
             reader.skip(1)   // the sound
+        },
+        // ProKit 1.x appends its theme identifiers after AppKit's cell.
+        "NSProButtonCell": { reader, entries, _, _ in
+            for field in ["Element", "Part", "ImageIndex", "GlyphIndex", "GlyphPart", "Variant", "TintIndex", "Pulsing"] {
+                guard !reader.isEmpty else { break }
+                entries.append(("NSProButtonCell" + field, .integer(reader.integer())))
+            }
+        },
+        "NSProBox": { reader, entries, _, _ in
+            reader.skip(1)
+            entries.append(("NSProBoxType", .integer(reader.integer())))
+        },
+        "NSProTextFieldCell": { reader, entries, _, _ in
+            entries.append(("NSProTextFieldCellFlags", .integer(reader.integer())))
         },
         "NSMenuItemCell": { reader, entries, t, _ in
             entries.append(("NSMenuItem", t.reference(reader.next())))

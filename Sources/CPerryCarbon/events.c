@@ -499,10 +499,19 @@ void *carbon_GetCurrentEventQueue(void) { return &loop_token; }
 
 typedef void (*EventLoopTimerProc)(void *timer, void *userData);
 
+typedef void (*IdleTimerProc)(void *timer, uint16_t message, void *userData);
+extern void *perry_idle_create(double now, double delay, double interval);
+extern uint16_t perry_idle_update(void *state, double now, bool input, double *deadline);
+extern void perry_idle_reschedule(void *state, double deadline);
+extern void perry_idle_destroy(void *state);
+
 typedef struct carbon_timer {
     uint32_t magic;
     double fire, interval;
     EventLoopTimerProc procedure;
+    IdleTimerProc idleProcedure;
+    void *idleState;
+    bool pendingStop;
     void *userData;
     bool firing, removed;
     struct carbon_timer *next;
@@ -511,19 +520,36 @@ typedef struct carbon_timer {
 #define CARBON_TIMER_MAGIC 0x544d5252u   // 'TMRR'
 
 static carbon_timer *timers;
+static OSStatus install_timer(void *, double, double, EventLoopTimerProc, IdleTimerProc, void *, carbon_timer **);
 
 OSStatus carbon_InstallEventLoopTimer(void *loop, double delay, double interval, EventLoopTimerProc procedure, void *userData,
                                       carbon_timer **out) CARBON_SYMBOL(InstallEventLoopTimer);
 OSStatus carbon_InstallEventLoopTimer(void *loop, double delay, double interval, EventLoopTimerProc procedure, void *userData,
                                       carbon_timer **out) {
+    return install_timer(loop, delay, interval, procedure, NULL, userData, out);
+}
+
+OSStatus carbon_InstallEventLoopIdleTimer(void *loop, double delay, double interval, IdleTimerProc procedure,
+                                         void *data, carbon_timer **out) CARBON_SYMBOL(InstallEventLoopIdleTimer);
+OSStatus carbon_InstallEventLoopIdleTimer(void *loop, double delay, double interval, IdleTimerProc procedure,
+                                         void *data, carbon_timer **out) {
+    return install_timer(loop, delay, interval, NULL, procedure, data, out);
+}
+
+static OSStatus install_timer(void *loop, double delay, double interval, EventLoopTimerProc procedure,
+                              IdleTimerProc idle, void *userData, carbon_timer **out) {
     (void)loop;
-    if (!procedure) return paramErr;
+    if (!procedure && !idle) return paramErr;
     carbon_timer *timer = calloc(1, sizeof *timer);
     if (!timer) return memFullErr;
     timer->magic = CARBON_TIMER_MAGIC;
-    timer->fire = carbon_now() + delay;
+    double now = carbon_now();
+    timer->fire = now + delay;
     timer->interval = interval;
-    timer->procedure = CARBON_DARWIN(procedure);
+    if (idle) {
+        timer->idleProcedure = CARBON_DARWIN(idle);
+        timer->idleState = perry_idle_create(now, delay, interval);
+    } else timer->procedure = CARBON_DARWIN(procedure);
     timer->userData = userData;
     timer->next = timers;
     timers = timer;
@@ -538,6 +564,7 @@ static void timer_free(carbon_timer *timer) {
             *link = timer->next;
             break;
         }
+    if (timer->idleState) perry_idle_destroy(timer->idleState);
     timer->magic = 0;
     free(timer);
 }
@@ -556,7 +583,20 @@ OSStatus carbon_SetEventLoopTimerNextFireTime(carbon_timer *timer, double delay)
     if (!timer || timer->magic != CARBON_TIMER_MAGIC) return paramErr;
     // kEventDurationForever: never, until set again.
     timer->fire = delay >= 1e9 ? INFINITY : carbon_now() + delay;
+    if (timer->idleState) perry_idle_reschedule(timer->idleState, timer->fire);
     return noErr;
+}
+
+// Mark every timer before invoking guest code. A callback may remove
+// itself or any other timer, or enter another event loop.
+static void idle_input(void) {
+    double now = carbon_now();
+    for (carbon_timer *t = timers; t; t = t->next)
+        if (t->idleState && perry_idle_update(t->idleState, now, true, &t->fire)) t->pendingStop = true;
+}
+
+static bool timer_due(carbon_timer *timer, double now) {
+    return !timer->firing && (timer->pendingStop || timer->fire <= now);
 }
 
 /// Fires the timers that are due; the time until the next one.
@@ -564,10 +604,16 @@ static double fire_timers(void) {
     double now = carbon_now();
     for (carbon_timer *timer = timers, *next; timer; timer = next) {
         next = timer->next;
-        if (timer->fire > now || timer->firing) continue;
+        if (!timer_due(timer, now)) continue;
         timer->firing = true;
-        timer->fire = timer->interval > 0 ? now + timer->interval : INFINITY;
-        timer->procedure(timer, timer->userData);
+        if (timer->idleState) {
+            uint16_t message = timer->pendingStop ? 3 : perry_idle_update(timer->idleState, now, false, &timer->fire);
+            timer->pendingStop = false;
+            if (message) timer->idleProcedure(timer, message, timer->userData);
+        } else {
+            timer->fire = timer->interval > 0 ? now + timer->interval : INFINITY;
+            timer->procedure(timer, timer->userData);
+        }
         timer->firing = false;
         // The list may have changed while it fired: start again from the
         // front the next time round.
@@ -575,11 +621,11 @@ static double fire_timers(void) {
         next = NULL;
         now = carbon_now();
         for (carbon_timer *other = timers; other; other = other->next)
-            if (other->fire <= now && !other->firing) { next = other; break; }
+            if (timer_due(other, now)) { next = other; break; }
     }
     double soonest = INFINITY;
     for (carbon_timer *timer = timers; timer; timer = timer->next)
-        if (timer->fire < soonest) soonest = timer->fire;
+        if (!timer->firing && timer->fire < soonest) soonest = timer->fire;
     return soonest - carbon_now();
 }
 
@@ -660,11 +706,11 @@ static WindowRef event_window(id event) {
 }
 
 /// The Carbon event an NSEvent is, or NULL.
-static EventRef carbon_event_for(id nsevent) {
+static EventRef convert_event(id nsevent, bool consume) {
     unsigned long type = ns_type(nsevent);
     unsigned long flags = ((unsigned long (*)(id, SEL))objc_send)(nsevent, SELECTOR("modifierFlags"));
     double time = ((double (*)(id, SEL))objc_send)(nsevent, SELECTOR("timestamp"));
-    modifiers = carbon_modifiers(flags);
+    uint32_t flagsCarbon = carbon_modifiers(flags), chord = buttons;
     EventRef event = NULL;
     switch (type) {
     case NSLeftMouseDown: case NSRightMouseDown: case NSOtherMouseDown:
@@ -677,9 +723,9 @@ static EventRef carbon_event_for(id nsevent) {
         if (type == NSOtherMouseDown || type == NSOtherMouseUp || type == NSOtherMouseDragged) button = 3;
         switch (type) {
         case NSLeftMouseDown: case NSRightMouseDown: case NSOtherMouseDown:
-            kind = 1; buttons |= 1u << (button - 1); break;
+            kind = 1; chord |= 1u << (button - 1); break;
         case NSLeftMouseUp: case NSRightMouseUp: case NSOtherMouseUp:
-            kind = 2; buttons &= ~(1u << (button - 1)); break;
+            kind = 2; chord &= ~(1u << (button - 1)); break;
         case NSMouseMoved: kind = 5; break;
         case NSScrollWheel: kind = 10; break;
         default: kind = 6; break;
@@ -702,14 +748,14 @@ static EventRef carbon_event_for(id nsevent) {
             event_set(event, kEventParamWindowMouseLocation, typeHIPoint, sizeof local, &local);
             event_set(event, kEventParamWindowRef, typeWindowRef, sizeof window, &window);
         }
-        event_set(event, kEventParamKeyModifiers, typeUInt32, sizeof modifiers, &modifiers);
+        event_set(event, kEventParamKeyModifiers, typeUInt32, sizeof flagsCarbon, &flagsCarbon);
         if (kind == 1 || kind == 2 || kind == 6) {
             event_set(event, kEventParamMouseButton, typeMouseButton, sizeof button, &button);
             long clicks = ((long (*)(id, SEL))objc_send)(nsevent, SELECTOR("clickCount"));
-            click_count = (int)clicks;
+            if (consume) click_count = (int)clicks;
             uint32_t count = (uint32_t)clicks;
             event_set(event, kEventParamClickCount, typeUInt32, sizeof count, &count);
-            event_set(event, kEventParamMouseChord, typeUInt32, sizeof buttons, &buttons);
+            event_set(event, kEventParamMouseChord, typeUInt32, sizeof chord, &chord);
         }
         if (kind == 5 || kind == 6) {
             CGFloat dx = ((CGFloat (*)(id, SEL))objc_send)(nsevent, SELECTOR("deltaX"));
@@ -731,11 +777,11 @@ static EventRef carbon_event_for(id nsevent) {
     case NSKeyDown: case NSKeyUp: {
         unsigned short code = ((unsigned short (*)(id, SEL))objc_send)(nsevent, SELECTOR("keyCode"));
         bool repeat = type == NSKeyDown && ((signed char (*)(id, SEL))objc_send)(nsevent, SELECTOR("isARepeat"));
-        set_key(code, type == NSKeyDown);
+        if (consume) set_key(code, type == NSKeyDown);
         event = event_new(kEventClassKeyboard, type == NSKeyUp ? 3 : repeat ? 2 : 1, time);
         uint32_t key = code;
         event_set(event, kEventParamKeyCode, typeUInt32, sizeof key, &key);
-        event_set(event, kEventParamKeyModifiers, typeUInt32, sizeof modifiers, &modifiers);
+        event_set(event, kEventParamKeyModifiers, typeUInt32, sizeof flagsCarbon, &flagsCarbon);
         uint32_t keyboard = 40;   // an ANSI keyboard
         event_set(event, kEventParamKeyboardType, typeUInt32, sizeof keyboard, &keyboard);
         id characters = SEND(nsevent, "charactersIgnoringModifiers");
@@ -765,16 +811,61 @@ static EventRef carbon_event_for(id nsevent) {
         case 55: case 54: bit = 0x0100; break;
         case 57: bit = 0x0400; break;
         }
-        set_key(code, (modifiers & bit) != 0);
+        if (consume) set_key(code, (flagsCarbon & bit) != 0);
         event = event_new(kEventClassKeyboard, 4, time);
-        event_set(event, kEventParamKeyModifiers, typeUInt32, sizeof modifiers, &modifiers);
+        event_set(event, kEventParamKeyModifiers, typeUInt32, sizeof flagsCarbon, &flagsCarbon);
         break;
     }
     default:
         break;
     }
+    if (consume) {
+        modifiers = flagsCarbon;
+        buttons = chord;
+    }
     if (event) event->nsevent = nsevent;
     return event;
+}
+
+static EventRef carbon_event_for(id nsevent) { return convert_event(nsevent, true); }
+
+Boolean carbon_IsMouseCoalescingEnabled(void) CARBON_SYMBOL(IsMouseCoalescingEnabled);
+Boolean carbon_IsMouseCoalescingEnabled(void) {
+    return ((signed char (*)(id, SEL))objc_send)(CLASS("NSEvent"), SELECTOR("isMouseCoalescingEnabled"));
+}
+
+OSStatus carbon_SetMouseCoalescingEnabled(Boolean enabled, Boolean *previous) CARBON_SYMBOL(SetMouseCoalescingEnabled);
+OSStatus carbon_SetMouseCoalescingEnabled(Boolean enabled, Boolean *previous) {
+    if (previous) *previous = carbon_IsMouseCoalescingEnabled();
+    ((void (*)(id, SEL, signed char))objc_send)(CLASS("NSEvent"), SELECTOR("setMouseCoalescingEnabled:"), !!enabled);
+    return noErr;
+}
+
+EventRef carbon_AcquireFirstMatchingEventInQueue(void *, size_t, const EventTypeSpec *, uint32_t)
+    CARBON_SYMBOL(AcquireFirstMatchingEventInQueue);
+EventRef carbon_AcquireFirstMatchingEventInQueue(void *queue, size_t count, const EventTypeSpec *types, uint32_t options) {
+    if (queue != &loop_token || options || (count && !types)) return NULL;
+    unsigned long mask = 0, repeats = 0;
+    for (size_t i = 0; i < (count ? count : 1); ++i) {
+        uint32_t cls = count ? types[i].eventClass : 0;
+        uint32_t kind = count ? types[i].kind : 0;
+        if (!count || cls == kEventClassMouse) {
+            if (!count || kind == 1) mask |= (1ul << NSLeftMouseDown) | (1ul << NSRightMouseDown) | (1ul << NSOtherMouseDown);
+            if (!count || kind == 2) mask |= (1ul << NSLeftMouseUp) | (1ul << NSRightMouseUp) | (1ul << NSOtherMouseUp);
+            if (!count || kind == 5) mask |= 1ul << NSMouseMoved;
+            if (!count || kind == 6) mask |= (1ul << NSLeftMouseDragged) | (1ul << NSRightMouseDragged) | (1ul << NSOtherMouseDragged);
+            if (!count || kind == 10) mask |= 1ul << NSScrollWheel;
+        }
+        if (!count || cls == kEventClassKeyboard) {
+            if (!count || kind == 1) mask |= 1ul << NSKeyDown;
+            if (!count || kind == 2) repeats |= 1ul << NSKeyDown;
+            if (!count || kind == 3) mask |= 1ul << NSKeyUp;
+            if (!count || kind == 4) mask |= 1ul << NSFlagsChanged;
+        }
+    }
+    id ns = ((id (*)(id, SEL, unsigned long, unsigned long))objc_send)(
+        carbon_application(), SELECTOR("_perryPeekEventMatchingMask:repeatMask:"), mask, repeats);
+    return ns ? convert_event(ns, false) : NULL;
 }
 
 /// The next of AppKit's events, waiting at most `timeout` seconds.
@@ -785,8 +876,14 @@ static id matching_nsevent(double timeout, unsigned long mask, bool dequeue) {
             : timeout >= 1e9 ? SEND(CLASS("NSDate"), "distantFuture")
             : ((id (*)(id, SEL, double))objc_send)(CLASS("NSDate"), SELECTOR("dateWithTimeIntervalSinceNow:"), timeout);
     id mode = carbon_string("kCFRunLoopDefaultMode");
-    return ((id (*)(id, SEL, unsigned long, id, id, signed char))objc_send)(
+    id result = ((id (*)(id, SEL, unsigned long, id, id, signed char))objc_send)(
         application, SELECTOR("nextEventMatchingMask:untilDate:inMode:dequeue:"), mask, date, mode, dequeue);
+    if (result && dequeue) {
+        unsigned long type = ns_type(result);
+        if ((type >= NSLeftMouseDown && type <= NSFlagsChanged) || type == NSScrollWheel ||
+            (type >= NSOtherMouseDown && type <= NSOtherMouseDragged)) idle_input();
+    }
+    return result;
 }
 
 static id next_nsevent(double timeout) {

@@ -1236,8 +1236,18 @@ static void load_dependencies(perry_loader *loader, perry_image *image) {
             continue;
         }
 
+        // PerryBom supplies the copier. A container with Leopard's Bom
+        // also has its storage and tree APIs for ProKit theme archives.
+        // Load one implementation so handles stay with their creator.
+        bool supplied_bom = false;
+        if (loader->root && strcmp(name, "/System/Library/PrivateFrameworks/Bom.framework/Versions/A/Bom") == 0) {
+            char rooted[PATH_MAX];
+            int length = snprintf(rooted, sizeof(rooted), "%s%s", loader->root, name);
+            supplied_bom = length > 0 && (size_t)length < sizeof(rooted) && file_exists(rooted);
+        }
+
         // Linux providers stand in for system libraries.
-        if (name[0] == '/')
+        if (name[0] == '/' && !supplied_bom)
             dep->provider = perry_find_provider(loader, name);
         if (dep->provider) {
             perry_trace(PERRY_TRACE_LOAD, "%s -> provider %s", name, dep->provider->path);
