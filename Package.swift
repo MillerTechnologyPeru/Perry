@@ -868,7 +868,7 @@ if Context.environment["PERRY_COREVIDEO"] == "1",
     package.targets.append(.testTarget(name: "PerryMediaPixelBufferTests", dependencies: ["PerryAVFoundation"]))
 }
 
-// AudioFormat and AudioConverter can use Media's Linux AudioToolbox implementation
+// AudioFormat, AudioConverter and AudioFile can use Media's Linux AudioToolbox implementation
 // independently of AVFoundation. Other entry points retain their existing backend.
 if mediaAudioToolbox, let index = package.targets.firstIndex(where: { $0.name == "PerryAudioToolbox" }) {
     package.targets[index].cSettings = (package.targets[index].cSettings ?? []) + [.define("PERRY_MEDIA_AUDIO_TOOLBOX")]
