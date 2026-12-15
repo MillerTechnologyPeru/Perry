@@ -1,6 +1,7 @@
 import CPerryGeometry
 import Glibc
 import PerryObjCInterop
+import SpriteCore
 
 // SpriteKit's scene graph. A scene's nodes are kept as nodes (position,
 // rotation, scale, alpha, z position, and for sprites and shapes what they
@@ -99,6 +100,32 @@ final class SKTextureState: ObjectState {
         guard let image else { return .zero }
         let width = CGFloat(CG.imageGetWidth(image)) * rect.width / scale, height = CGFloat(CG.imageGetHeight(image)) * rect.height / scale
         return rotated ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
+    }
+
+    /// Its part of the picture, upright, the top row first; none without a picture.
+    func pixels() -> PixelBuffer? {
+        guard let image else { return nil }
+        let width = CG.imageGetWidth(image), height = CG.imageGetHeight(image)
+        guard width > 0, height > 0, let space = CG.colorSpaceCreateDeviceRGB(),
+              let bitmap = CG.bitmapContextCreate(nil, width, height, 8, width * 4, space, 1 | 0x4000) else { return nil }
+        defer { CG.release(bitmap); CG.release(space) }
+        CG.drawImage(bitmap, CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)), image)
+        guard let data = CG.bitmapContextGetData(bitmap) else { return nil }
+        let left = min(max(Int((rect.minX * CGFloat(width)).rounded()), 0), width)
+        let right = min(max(Int((rect.maxX * CGFloat(width)).rounded()), left), width)
+        let top = min(max(Int(((1 - rect.maxY) * CGFloat(height)).rounded()), 0), height)
+        let bottom = min(max(Int(((1 - rect.minY) * CGFloat(height)).rounded()), top), height)
+        let across = rotated ? bottom - top : right - left, down = rotated ? right - left : bottom - top
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(across * down * 4)
+        for y in 0..<down {
+            for x in 0..<across {
+                // A turned picture's left column is its page's top row.
+                let column = rotated ? right - 1 - y : left + x, row = rotated ? top + x : top + y
+                bytes.append(contentsOf: UnsafeRawBufferPointer(start: data + (row * width + column) * 4, count: 4))
+            }
+        }
+        return PixelBuffer(width: across, height: down, pixels: bytes)
     }
 }
 
@@ -349,7 +376,9 @@ open class SKNode: NSObject {
     @ObjCMethod("setPhysicsBody:") func setPhysicsBody(_ body: SKPhysicsBody?) {
         node.physicsBody?.body.node = nil
         node.physicsBody = body
-        body?.body.node = objcObject
+        guard let body = body?.body else { return }
+        body.node = objcObject
+        body.fitted = CGPoint(x: node.xScale, y: node.yScale)
     }
     @ObjCMethod("shader") func shader() -> NSObject? { node.shader }
     @ObjCMethod("setShader:") func setShader(_ shader: NSObject?) { node.shader = shader }
@@ -1061,7 +1090,7 @@ open class SKView: PlatformView {
         scene.skSendUpdate(now)
         SKActions.advance(scene, elapsed)
         scene.skSendDidEvaluateActions()
-        SKPhysics.step(scene, elapsed)
+        SKSimulation.step(scene, elapsed)
         SKParticles.advance(scene, elapsed)
         scene.skSendDidSimulatePhysics()
         scene.skSendDidFinishUpdate()

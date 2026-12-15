@@ -1,6 +1,8 @@
 import CPerryGeometry
 import Glibc
 import PerryObjCInterop
+import SpriteCore
+import SpritePhysics
 
 // Physics in SpriteKit's archives (SpriteKitArchives.swift), which keeps PhysicsKit's: a node's body (a
 // PKPhysicsBody, which this reads as an SKPhysicsBody), the scene's world (PKPhysicsWorld) and its joints
@@ -16,84 +18,75 @@ extension SKPhysicsBody {
     @ObjCMethod("initWithCoder:")
     func initializeBody(coder: NSObject) -> Self {
         let c = SKCoder(coder)
-        let state = body
-        let center = c.point("_p0")
+        let state = body, simulated = state.simulated
+        let center = SKSimulation.vector(c.point("_p0"))
         switch c.integer("_shapeType") {
-        case 1: state.shape = .circle(radius: c.number("_radius"), center: center)
-        case 2: state.shape = .box(size: c.size("_size"), center: center)
-        case 3: state.shape = .polygon(SKPhysicsBody.closed(SKPhysicsBody.path(c.array("_path"))))
-        case 4: state.shape = .edges([(center, c.point("_p1"))])
-        case 5: state.shape = .edges(SKPhysicsBody.segments(SKPhysicsBody.path(c.array("_path")), closing: false))
-        case 6: state.shape = .edges(SKPhysicsBody.segments(SKPhysicsBody.closed(SKPhysicsBody.path(c.array("_path"))), closing: true))
+        case 1: state.shape = .circle(radius: Float(c.number("_radius")), center: center)
+        case 2:
+            let size = c.size("_size")
+            state.shape = .rectangle(size: Vector2(Float(size.width), Float(size.height)), center: center)
+        case 3: state.shape = .polygon(SKPhysicsBody.path(c.array("_path")))
+        case 4: state.shape = .edge(from: center, to: SKSimulation.vector(c.point("_p1")))
+        case 5: state.shape = .edgeChain(SKPhysicsBody.path(c.array("_path")))
+        case 6: state.shape = .edgeLoop(SKPhysicsBody.path(c.array("_path")))
         case 7: state.shape = SKPhysicsBody.compound(c)
         default: break
         }
         state.dynamic = c.bool("dynamic", true)
-        state.affectedByGravity = c.bool("affectedByGravity", true)
-        state.allowsRotation = c.bool("allowRotation", true)
+        simulated.affectedByGravity = c.bool("affectedByGravity", true)
+        simulated.allowsRotation = c.bool("allowRotation", true)
         state.pinned = c.bool("pinned")
         // PhysicsKit's spelling.
-        state.precise = c.bool("needsContinuousCollsionDetection")
-        state.friction = c.number("friction", 0.2)
-        state.restitution = c.number("restitution", 0.2)
-        state.linearDamping = c.number("linearDamping", 0.1)
-        state.angularDamping = c.number("angularDamping", 0.1)
-        state.mass = max(c.number("density", 1) * state.area / 22500, 0.0001)
-        state.angularVelocity = c.number("angularVelocity")
-        let velocity = c.point("linearVelocity"), arm = state.centroid
-        state.velocity = CGPoint(x: velocity.x - state.angularVelocity * arm.y, y: velocity.y + state.angularVelocity * arm.x)
-        state.categoryBitMask = c.mask("categoryBitMask", 0xFFFF_FFFF)
-        state.collisionBitMask = c.mask("collisionBitMask", 0xFFFF_FFFF)
-        state.contactTestBitMask = c.mask("intersectionTestBitMask", 0)
-        state.fieldBitMask = c.mask("fieldBitMask", 0xFFFF_FFFF)
+        simulated.usesContinuousCollisionDetection = c.bool("needsContinuousCollsionDetection")
+        simulated.friction = Float(c.number("friction", 0.2))
+        simulated.restitution = Float(c.number("restitution", 0.2))
+        simulated.linearDamping = Float(c.number("linearDamping", 0.1))
+        simulated.angularDamping = Float(c.number("angularDamping", 0.1))
+        simulated.density = Float(c.number("density", 1)) / SKSimulation.squareMeter
+        let spin = Float(c.number("angularVelocity")), arm = simulated.localCenter
+        simulated.angularVelocity = spin
+        simulated.velocity = SKSimulation.vector(c.point("linearVelocity")) + Vector2(-spin * arm.y, spin * arm.x)
+        simulated.categoryBitMask = PhysicsCategory(rawValue: c.mask("categoryBitMask", 0xFFFF_FFFF))
+        simulated.collisionBitMask = PhysicsCategory(rawValue: c.mask("collisionBitMask", 0xFFFF_FFFF))
+        simulated.contactTestBitMask = PhysicsCategory(rawValue: c.mask("intersectionTestBitMask", 0))
+        simulated.fieldBitMask = PhysicsCategory(rawValue: c.mask("fieldBitMask", 0xFFFF_FFFF))
         return self
     }
 
     /// A path's points, as PhysicsKit archives one: a dictionary for each element, of its type (a move 0, a
     /// line 1) and its points.
-    static func path(_ elements: [NSObject]) -> [CGPoint] {
-        elements.compactMap { element -> CGPoint? in
-            guard let fields = element.as(NSDictionary.self), let point = fields.object(forKey: "points")?.as(NSArray.self)?.elements.first else {
-                return nil
-            }
-            return SKCoder.numbers(of: point, count: 2, value: { CGPoint(x: $0[0], y: $0[1]) }, nsValue: { $0.skPointValue() })
+    static func path(_ elements: [NSObject]) -> [Vector2] {
+        elements.compactMap { element in
+            element.as(NSDictionary.self)?.object(forKey: "points")?.as(NSArray.self)?.elements.first.map(point)
         }
     }
 
-    /// A closed path's points without the last, its first again.
-    static func closed(_ points: [CGPoint]) -> [CGPoint] {
-        points.count > 1 && points.first == points.last ? Array(points.dropLast()) : points
-    }
-
-    static func segments(_ points: [CGPoint], closing: Bool) -> [(CGPoint, CGPoint)] {
-        guard points.count > 1 else { return [] }
-        var segments = (1..<points.count).map { (points[$0 - 1], points[$0]) }
-        if closing, let first = points.first, let last = points.last, first != last { segments.append((last, first)) }
-        return segments
+    private static func point(_ object: NSObject) -> Vector2 {
+        SKSimulation.vector(SKCoder.numbers(of: object, count: 2, value: { CGPoint(x: $0[0], y: $0[1]) }, nsValue: { $0.skPointValue() }))
     }
 
     /// Several bodies' shapes, as "$0", "$1"… keys: each one's kind ("circle", "polygon"), then its radius and
-    /// centre or its path (in metres). The body is the first of them, as one made of bodies is here.
-    static func compound(_ c: SKCoder) -> SKPhysicsBodyState.Shape {
-        var cursor = 0
+    /// centre or its path (in metres).
+    static func compound(_ c: SKCoder) -> PhysicsShape {
+        var cursor = 0, shapes: [PhysicsShape] = []
         func next() -> NSObject? {
             defer { cursor += 1 }
             return c.object("$\(cursor)")
         }
-        guard c.integer("_compoundBodyCount") > 0, let kind = next(), kind.responds(to: "UTF8String") else {
-            return .circle(radius: 0, center: .zero)
+        for _ in 0..<max(c.integer("_compoundBodyCount"), 0) {
+            guard let kind = next(), kind.responds(to: "UTF8String") else { break }
+            switch kind.stringValue {
+            case "circle":
+                let radius = next().map(point), center = next().map(point)
+                shapes.append(.circle(radius: radius?.x ?? 0, center: center ?? .zero))
+            case "polygon":
+                shapes.append(.polygon(path(next()?.as(NSArray.self)?.elements ?? []).map { $0 * SKSimulation.meter }))
+            default:
+                // What follows a kind it doesn't know can't be told apart.
+                return .compound(shapes)
+            }
         }
-        switch kind.stringValue {
-        case "circle":
-            let radius = next().map { SKCoder.numbers(of: $0, count: 2, value: { CGPoint(x: $0[0], y: $0[1]) }, nsValue: { $0.skPointValue() }) }
-            let center = next().map { SKCoder.numbers(of: $0, count: 2, value: { CGPoint(x: $0[0], y: $0[1]) }, nsValue: { $0.skPointValue() }) }
-            return .circle(radius: radius?.x ?? 0, center: center ?? .zero)
-        case "polygon":
-            let points = closed(path(next()?.as(NSArray.self)?.elements ?? [])).map { CGPoint(x: $0.x * 150, y: $0.y * 150) }
-            return .polygon(points)
-        default:
-            return .circle(radius: 0, center: .zero)
-        }
+        return .compound(shapes)
     }
 }
 

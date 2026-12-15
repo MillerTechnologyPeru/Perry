@@ -1,15 +1,6 @@
 {
-  "originHash" : "3a03b3f89aee77d7e466a2aeca40c3dc412008e14d49c0c83a3bd93e5c5f9594",
+  "originHash" : "fb8d54985ed7e6b41159d386be1d0017d41e41e11b5326c7f6fa46b1a6c72b6e",
   "pins" : [
-    {
-      "identity" : "box2d",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/erincatto/box2d.git",
-      "state" : {
-        "revision" : "178495ba35695aefe9c321e569d2277f06db3b90",
-        "version" : "3.2.0"
-      }
-    },
     {
       "identity" : "cacao",
       "kind" : "remoteSourceControl",
@@ -225,6 +216,15 @@
       }
     },
     {
+      "identity" : "swift-math",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/PureSwift/swift-math.git",
+      "state" : {
+        "branch" : "master",
+        "revision" : "b6c70e0d55852876fb12223d3a76773fd3f56576"
+      }
+    },
+    {
       "identity" : "swift-png",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/PureSwift/swift-png.git",
@@ -240,6 +240,15 @@
       "state" : {
         "branch" : "master",
         "revision" : "089cf1eeedfc9d3e492714f194309ce00348998d"
+      }
+    },
+    {
+      "identity" : "swift-sprite",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/PureSwift/swift-sprite.git",
+      "state" : {
+        "branch" : "master",
+        "revision" : "e1d1ab14ffedbd812c626154c34c45e03471be3d"
       }
     },
     {

@@ -1,6 +1,7 @@
 import CPerryGeometry
 import Glibc
 import PerryObjCInterop
+import SpriteCore
 
 // SpriteKit's actions, run by the view's frames after the scene's -update:.
 // Like SceneKit's (SceneKitActions.swift), an action is a definition with
@@ -361,13 +362,8 @@ final class SKRunner {
             elapsed += step
         }
         let linear = duration > 0 ? CGFloat(elapsed / duration) : 1
-        let p: CGFloat
-        switch state.curve ?? state.timing {
-        case 1: p = linear * linear
-        case 2: p = 1 - (1 - linear) * (1 - linear)
-        case 3: p = linear * linear * (3 - 2 * linear)
-        default: p = linear
-        }
+        let modes: [ActionTimingMode] = [.linear, .easeIn, .easeOut, .easeInEaseOut], timing = state.curve ?? state.timing
+        let p = modes.indices.contains(timing) ? CGFloat(modes[timing].apply(Double(linear))) : linear
         apply(node, p, elapsed: elapsed)
         if duration <= 0 || elapsed >= duration {
             if case .animate(_, _, true) = state.def, node.is(SKSpriteNode.self) { node.node.texture = startTexture }

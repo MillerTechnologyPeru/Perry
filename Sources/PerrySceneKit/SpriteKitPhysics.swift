@@ -1,87 +1,70 @@
 import CPerryGeometry
 import Glibc
 import PerryObjCInterop
+import SpriteCore
+import SpritePhysics
 
 // SpriteKit's physics: bodies, contacts, joints and the world, as SpriteKit's
-// API has them, simulated by Box2D (SpriteKitBox2D.swift). A body is a circle,
-// a rectangle, a convex polygon or a run of edges. Lengths are points and
-// speeds points a second; SpriteKit's metre is 150 points, so a body's mass is
-// its density times its area in square metres, forces are newtons and
-// impulses newton-seconds. Two bodies that touch, with a contact test mask
-// that takes the other's category, are a contact: the world's delegate hears
-// it begin and end.
+// API has them, simulated by swift-sprite (SpriteKitSimulation.swift). A body is
+// a circle, a rectangle, a convex polygon, a run of edges or several of these.
+// Lengths are points and speeds points a second; SpriteKit's metre is 150
+// points, so a body's mass is its density times its area in square metres, and
+// gravity and torques are in metres; forces and impulses are in points, as
+// SpriteKit's are. What a body hits moves it
+// when its collision mask takes the other's category. Two bodies that touch,
+// with a contact test mask that takes the other's category, are a contact: the
+// world's delegate hears it begin and end.
 //
 // Not done: fields.
 
 final class SKPhysicsBodyState: ObjectState {
-    enum Shape {
-        case circle(radius: CGFloat, center: CGPoint)
-        case box(size: CGSize, center: CGPoint)
-        /// A convex polygon's corners, which collides as its bounds.
-        case polygon([CGPoint])
-        case edges([(CGPoint, CGPoint)])
+    /// The body in swift-sprite's world, whose owner this is.
+    let simulated = PhysicsBody(circleOfRadius: 0)
+    /// The body as it was made.
+    var shape = PhysicsShape.circle(radius: 0) {
+        didSet {
+            fit()
+            simulated.isDynamic = dynamic && simulated.area > 0
+        }
     }
-    var shape = Shape.circle(radius: 0, center: CGPoint(x: 0, y: 0))
-    var dynamic = true, affectedByGravity = true, allowsRotation = true, pinned = false, precise = false
-    var velocity = CGPoint(x: 0, y: 0), force = CGPoint(x: 0, y: 0)
-    var angularVelocity: CGFloat = 0, torque: CGFloat = 0
-    var mass: CGFloat = 1, friction: CGFloat = 0.2, restitution: CGFloat = 0.2, linearDamping: CGFloat = 0.1, angularDamping: CGFloat = 0.1
-    var categoryBitMask: UInt32 = 0xFFFF_FFFF, collisionBitMask: UInt32 = 0xFFFF_FFFF, contactTestBitMask: UInt32 = 0, fieldBitMask: UInt32 = 0xFFFF_FFFF
-    /// Whether it has come to rest, or been told it has.
-    var resting = false
+    /// Whether it is to move; one of edges, or of no area, doesn't, though it says it is.
+    var dynamic = true { didSet { simulated.isDynamic = dynamic && simulated.area > 0 } }
+    /// How much larger its node is in the scene than its own scale was when it got the body: the body grows with it,
+    /// as does its mass, and keeps its density.
+    var scale = CGPoint(x: 1, y: 1) { didSet { if scale != oldValue { fit() } } }
+    /// Its node's own scale when it got the body.
+    var fitted = CGPoint(x: 1, y: 1)
+    var pinned = false
+    /// The joint of a pinned body to its parent's, and whether it may turn on it.
+    var parentPin: (joint: PhysicsJoint, turns: Bool)?
+    /// Where its node was in the scene when last put there, or the body there.
+    var placed: (position: CGPoint, rotation: CGFloat)?
+    /// Forces and torque for its next frame.
+    var forces: [(force: Vector2, point: Vector2?)] = []
+    var torque: Float = 0
+    /// The body's object; not retained.
+    var object: UnsafeMutableRawPointer?
     /// The node the body is on; not retained.
     var node: UnsafeMutableRawPointer?
     /// The joints it is in, which its world retains; not retained.
     var joints: [UnsafeMutableRawPointer] = []
 
-    var isEdges: Bool {
-        if case .edges = shape { return true }
-        return false
+    required init() {
+        simulated.owner = self
+        simulated.density = 1 / SKSimulation.squareMeter
     }
 
-    var area: CGFloat {
-        switch shape {
-        case .circle(let radius, _): return CGFloat.pi * radius * radius
-        case .box(let size, _): return size.width * size.height
-        case .polygon(let points): return abs(Self.signedArea(points))
-        case .edges: return 0
-        }
-    }
-
-    /// The centre of its mass, from its node's origin.
-    var centroid: CGPoint {
-        switch shape {
-        case .circle(_, let center), .box(_, let center): return center
-        case .polygon(let points):
-            let twice = Self.signedArea(points) * 2
-            guard abs(twice) > 0, !points.isEmpty else { return .zero }
-            var x: CGFloat = 0, y: CGFloat = 0
-            for (i, a) in points.enumerated() {
-                let b = points[(i + 1) % points.count], cross = a.x * b.y - b.x * a.y
-                x += (a.x + b.x) * cross
-                y += (a.y + b.y) * cross
-            }
-            return CGPoint(x: x / (3 * twice), y: y / (3 * twice))
-        case .edges: return .zero
-        }
-    }
-
-    /// The shoelace's area, positive counterclockwise.
-    static func signedArea(_ points: [CGPoint]) -> CGFloat {
-        guard points.count > 2 else { return 0 }
-        var sum: CGFloat = 0
-        for (i, a) in points.enumerated() {
-            let b = points[(i + 1) % points.count]
-            sum += a.x * b.y - b.x * a.y
-        }
-        return sum / 2
-    }
+    private func fit() { simulated.shape = shape.scaled(by: SKSimulation.vector(scale)) }
 }
 
 @ObjCClass("SKPhysicsBody")
 open class SKPhysicsBody: NSObject {
     static let states = StateTable<SKPhysicsBodyState>()
-    var body: SKPhysicsBodyState { SKPhysicsBody.states[objcObject] }
+    var body: SKPhysicsBodyState {
+        let state = SKPhysicsBody.states[objcObject]
+        state.object = objcObject
+        return state
+    }
 
     @ObjCMethod("dealloc")
     func dealloc() {
@@ -89,140 +72,139 @@ open class SKPhysicsBody: NSObject {
         ObjCRuntime.superDealloc(objcObject, definedOn: SKPhysicsBody.objCClass.pointer)
     }
 
-    private static func make(_ cls: ObjCClass, _ shape: SKPhysicsBodyState.Shape) -> SKPhysicsBody {
+    private static func make(_ cls: ObjCClass, _ shape: PhysicsShape) -> SKPhysicsBody {
         let made = cls.object.allocated().unsafeCast(to: SKPhysicsBody.self)
-        let state = made.body
-        state.shape = shape
-        if state.isEdges { state.dynamic = false }
-        state.mass = max(state.area / 22500, 0.0001)
+        made.body.shape = shape
         return made
     }
 
-    private static func edges(of path: UnsafeMutableRawPointer?, closing: Bool) -> SKPhysicsBodyState.Shape {
-        var segments: [(CGPoint, CGPoint)] = []
-        for polygon in path.map({ SKRenderer.polygons(of: $0) }) ?? [] where polygon.points.count > 1 {
-            for index in 1..<polygon.points.count { segments.append((polygon.points[index - 1], polygon.points[index])) }
-            if closing || polygon.closed, let first = polygon.points.first, let last = polygon.points.last, first != last { segments.append((last, first)) }
-        }
-        return .edges(segments)
+    private static func edges(of path: UnsafeMutableRawPointer?, closing: Bool) -> PhysicsShape {
+        .compound((path.map { SKRenderer.polygons(of: $0) } ?? []).filter { $0.points.count > 1 }.map { polygon in
+            let points = polygon.points.map(SKSimulation.vector)
+            return closing || polygon.closed ? .edgeLoop(points) : .edgeChain(points)
+        })
+    }
+
+    /// The solid part of a texture's picture, by its alpha; its bounds without any, or a picture.
+    private static func outline(of texture: SKTexture?, alphaThreshold: Float, size: CGSize) -> PhysicsShape {
+        let size = Vector2(Float(size.width), Float(size.height))
+        return texture?.state.pixels().flatMap { PhysicsShape(outlineOf: $0, alphaThreshold: alphaThreshold, size: size) } ?? .rectangle(size: size)
     }
 
     @ObjCClassMethod("bodyWithCircleOfRadius:")
-    static func body(_ cls: ObjCClass, circleOfRadius radius: CGFloat) -> SKPhysicsBody { make(cls, .circle(radius: radius, center: CGPoint(x: 0, y: 0))) }
+    static func body(_ cls: ObjCClass, circleOfRadius radius: CGFloat) -> SKPhysicsBody { make(cls, .circle(radius: Float(radius))) }
     @ObjCClassMethod("bodyWithCircleOfRadius:center:")
-    static func body(_ cls: ObjCClass, circleOfRadius radius: CGFloat, center: CGPoint) -> SKPhysicsBody { make(cls, .circle(radius: radius, center: center)) }
+    static func body(_ cls: ObjCClass, circleOfRadius radius: CGFloat, center: CGPoint) -> SKPhysicsBody {
+        make(cls, .circle(radius: Float(radius), center: SKSimulation.vector(center)))
+    }
     @ObjCClassMethod("bodyWithRectangleOfSize:")
-    static func body(_ cls: ObjCClass, rectangleOfSize size: CGSize) -> SKPhysicsBody { make(cls, .box(size: size, center: CGPoint(x: 0, y: 0))) }
+    static func body(_ cls: ObjCClass, rectangleOfSize size: CGSize) -> SKPhysicsBody { body(cls, rectangleOfSize: size, center: .zero) }
     @ObjCClassMethod("bodyWithRectangleOfSize:center:")
-    static func body(_ cls: ObjCClass, rectangleOfSize size: CGSize, center: CGPoint) -> SKPhysicsBody { make(cls, .box(size: size, center: center)) }
-    /// A texture's body is its bounds.
+    static func body(_ cls: ObjCClass, rectangleOfSize size: CGSize, center: CGPoint) -> SKPhysicsBody {
+        make(cls, .rectangle(size: Vector2(Float(size.width), Float(size.height)), center: SKSimulation.vector(center)))
+    }
     @ObjCClassMethod("bodyWithTexture:size:")
-    static func body(_ cls: ObjCClass, texture: SKTexture?, size: CGSize) -> SKPhysicsBody { make(cls, .box(size: size, center: CGPoint(x: 0, y: 0))) }
+    static func body(_ cls: ObjCClass, texture: SKTexture?, size: CGSize) -> SKPhysicsBody { make(cls, outline(of: texture, alphaThreshold: 0, size: size)) }
     @ObjCClassMethod("bodyWithTexture:alphaThreshold:size:")
     static func body(_ cls: ObjCClass, texture: SKTexture?, alphaThreshold: Float, size: CGSize) -> SKPhysicsBody {
-        make(cls, .box(size: size, center: CGPoint(x: 0, y: 0)))
+        make(cls, outline(of: texture, alphaThreshold: alphaThreshold, size: size))
     }
     /// A polygon's body: its first subpath's corners.
     @ObjCClassMethod("bodyWithPolygonFromPath:")
     static func body(_ cls: ObjCClass, polygonFromPath path: UnsafeMutableRawPointer?) -> SKPhysicsBody {
-        var points = path.map { SKRenderer.polygons(of: $0) }?.first { $0.points.count > 2 }?.points ?? []
-        if points.count > 1, points.first == points.last { points.removeLast() }
-        return make(cls, .polygon(points))
+        let points = path.map { SKRenderer.polygons(of: $0) }?.first { $0.points.count > 2 }?.points ?? []
+        return make(cls, .polygon(points.map(SKSimulation.vector)))
     }
     @ObjCClassMethod("bodyWithEdgeLoopFromRect:")
     static func body(_ cls: ObjCClass, edgeLoopFromRect rect: CGRect) -> SKPhysicsBody {
-        let a = CGPoint(x: rect.minX, y: rect.minY), b = CGPoint(x: rect.maxX, y: rect.minY)
-        let c = CGPoint(x: rect.maxX, y: rect.maxY), d = CGPoint(x: rect.minX, y: rect.maxY)
-        return make(cls, .edges([(a, b), (b, c), (c, d), (d, a)]))
+        make(cls, .edgeLoop(rect: Rect(x: Float(rect.minX), y: Float(rect.minY), width: Float(rect.width), height: Float(rect.height))))
     }
     @ObjCClassMethod("bodyWithEdgeFromPoint:toPoint:")
-    static func body(_ cls: ObjCClass, edgeFrom a: CGPoint, to b: CGPoint) -> SKPhysicsBody { make(cls, .edges([(a, b)])) }
+    static func body(_ cls: ObjCClass, edgeFrom a: CGPoint, to b: CGPoint) -> SKPhysicsBody {
+        make(cls, .edge(from: SKSimulation.vector(a), to: SKSimulation.vector(b)))
+    }
     @ObjCClassMethod("bodyWithEdgeChainFromPath:")
     static func body(_ cls: ObjCClass, edgeChainFromPath path: UnsafeMutableRawPointer?) -> SKPhysicsBody { make(cls, edges(of: path, closing: false)) }
     @ObjCClassMethod("bodyWithEdgeLoopFromPath:")
     static func body(_ cls: ObjCClass, edgeLoopFromPath path: UnsafeMutableRawPointer?) -> SKPhysicsBody { make(cls, edges(of: path, closing: true)) }
-    /// Several bodies as one: the first of them.
+    /// Several bodies as one, of all their shapes and the first one's density; otherwise as a new body is.
     @ObjCClassMethod("bodyWithBodies:")
     static func body(_ cls: ObjCClass, bodies: NSArray?) -> SKPhysicsBody {
-        guard let first = bodies?.elements.first, first.is(SKPhysicsBody.self) else { return make(cls, .circle(radius: 0, center: CGPoint(x: 0, y: 0))) }
-        return make(cls, first.unsafeCast(to: SKPhysicsBody.self).body.shape)
+        let parts = (bodies?.elements ?? []).filter { $0.is(SKPhysicsBody.self) }.map { $0.unsafeCast(to: SKPhysicsBody.self).body }
+        let made = make(cls, .compound(parts.map(\.shape)))
+        if let first = parts.first { made.body.simulated.density = first.simulated.density }
+        return made
     }
 
     @ObjCMethod("isDynamic") func isDynamic() -> Bool { body.dynamic }
-    @ObjCMethod("setDynamic:") func setDynamic(_ dynamic: Bool) { body.dynamic = dynamic && !body.isEdges }
-    @ObjCMethod("affectedByGravity") func affectedByGravity() -> Bool { body.affectedByGravity }
-    @ObjCMethod("setAffectedByGravity:") func setAffectedByGravity(_ affected: Bool) { body.affectedByGravity = affected }
-    @ObjCMethod("allowsRotation") func allowsRotation() -> Bool { body.allowsRotation }
-    @ObjCMethod("setAllowsRotation:") func setAllowsRotation(_ allows: Bool) { body.allowsRotation = allows }
+    @ObjCMethod("setDynamic:") func setDynamic(_ dynamic: Bool) { body.dynamic = dynamic }
+    @ObjCMethod("affectedByGravity") func affectedByGravity() -> Bool { body.simulated.affectedByGravity }
+    @ObjCMethod("setAffectedByGravity:") func setAffectedByGravity(_ affected: Bool) { body.simulated.affectedByGravity = affected }
+    @ObjCMethod("allowsRotation") func allowsRotation() -> Bool { body.simulated.allowsRotation }
+    @ObjCMethod("setAllowsRotation:") func setAllowsRotation(_ allows: Bool) { body.simulated.allowsRotation = allows }
     @ObjCMethod("pinned") func pinned() -> Bool { body.pinned }
     @ObjCMethod("setPinned:") func setPinned(_ pinned: Bool) { body.pinned = pinned }
-    @ObjCMethod("usesPreciseCollisionDetection") func usesPreciseCollisionDetection() -> Bool { body.precise }
-    @ObjCMethod("setUsesPreciseCollisionDetection:") func setUsesPreciseCollisionDetection(_ precise: Bool) { body.precise = precise }
-    @ObjCMethod("isResting") func isResting() -> Bool { body.resting }
-    @ObjCMethod("setResting:")
-    func setResting(_ resting: Bool) {
-        body.resting = resting
-        if resting { body.velocity = CGPoint(x: 0, y: 0); body.angularVelocity = 0 }
-    }
-    @ObjCMethod("velocity") func velocity() -> CGPoint { body.velocity }
-    @ObjCMethod("setVelocity:") func setVelocity(_ velocity: CGPoint) { body.velocity = velocity }
-    @ObjCMethod("angularVelocity") func angularVelocity() -> CGFloat { body.angularVelocity }
-    @ObjCMethod("setAngularVelocity:") func setAngularVelocity(_ velocity: CGFloat) { body.angularVelocity = velocity }
-    @ObjCMethod("mass") func mass() -> CGFloat { body.mass }
-    @ObjCMethod("setMass:") func setMass(_ mass: CGFloat) { body.mass = max(mass, 0.0001) }
-    @ObjCMethod("density") func density() -> CGFloat { body.area > 0 ? body.mass / (body.area / 22500) : 1 }
-    @ObjCMethod("setDensity:") func setDensity(_ density: CGFloat) { body.mass = max(density * body.area / 22500, 0.0001) }
-    @ObjCMethod("area") func area() -> CGFloat { body.area / 22500 }
-    @ObjCMethod("friction") func friction() -> CGFloat { body.friction }
-    @ObjCMethod("setFriction:") func setFriction(_ friction: CGFloat) { body.friction = friction }
-    @ObjCMethod("restitution") func restitution() -> CGFloat { body.restitution }
-    @ObjCMethod("setRestitution:") func setRestitution(_ restitution: CGFloat) { body.restitution = restitution }
-    @ObjCMethod("linearDamping") func linearDamping() -> CGFloat { body.linearDamping }
-    @ObjCMethod("setLinearDamping:") func setLinearDamping(_ damping: CGFloat) { body.linearDamping = damping }
-    @ObjCMethod("angularDamping") func angularDamping() -> CGFloat { body.angularDamping }
-    @ObjCMethod("setAngularDamping:") func setAngularDamping(_ damping: CGFloat) { body.angularDamping = damping }
-    @ObjCMethod("categoryBitMask") func categoryBitMask() -> UInt32 { body.categoryBitMask }
-    @ObjCMethod("setCategoryBitMask:") func setCategoryBitMask(_ mask: UInt32) { body.categoryBitMask = mask }
-    @ObjCMethod("collisionBitMask") func collisionBitMask() -> UInt32 { body.collisionBitMask }
-    @ObjCMethod("setCollisionBitMask:") func setCollisionBitMask(_ mask: UInt32) { body.collisionBitMask = mask }
-    @ObjCMethod("contactTestBitMask") func contactTestBitMask() -> UInt32 { body.contactTestBitMask }
-    @ObjCMethod("setContactTestBitMask:") func setContactTestBitMask(_ mask: UInt32) { body.contactTestBitMask = mask }
-    @ObjCMethod("fieldBitMask") func fieldBitMask() -> UInt32 { body.fieldBitMask }
-    @ObjCMethod("setFieldBitMask:") func setFieldBitMask(_ mask: UInt32) { body.fieldBitMask = mask }
+    @ObjCMethod("usesPreciseCollisionDetection") func usesPreciseCollisionDetection() -> Bool { body.simulated.usesContinuousCollisionDetection }
+    @ObjCMethod("setUsesPreciseCollisionDetection:") func setUsesPreciseCollisionDetection(_ precise: Bool) { body.simulated.usesContinuousCollisionDetection = precise }
+    @ObjCMethod("isResting") func isResting() -> Bool { body.simulated.isResting }
+    @ObjCMethod("setResting:") func setResting(_ resting: Bool) { body.simulated.isResting = resting }
+    @ObjCMethod("velocity") func velocity() -> CGPoint { SKSimulation.point(body.simulated.velocity) }
+    @ObjCMethod("setVelocity:") func setVelocity(_ velocity: CGPoint) { body.simulated.velocity = SKSimulation.vector(velocity) }
+    @ObjCMethod("angularVelocity") func angularVelocity() -> CGFloat { CGFloat(body.simulated.angularVelocity) }
+    @ObjCMethod("setAngularVelocity:") func setAngularVelocity(_ velocity: CGFloat) { body.simulated.angularVelocity = Float(velocity) }
+    @ObjCMethod("mass") func mass() -> CGFloat { CGFloat(body.simulated.mass) }
+    @ObjCMethod("setMass:") func setMass(_ mass: CGFloat) { body.simulated.mass = Float(max(mass, 0.0001)) }
+    @ObjCMethod("density") func density() -> CGFloat { CGFloat(body.simulated.density * SKSimulation.squareMeter) }
+    @ObjCMethod("setDensity:") func setDensity(_ density: CGFloat) { body.simulated.density = Float(max(density, 0)) / SKSimulation.squareMeter }
+    @ObjCMethod("area") func area() -> CGFloat { CGFloat(body.simulated.area / SKSimulation.squareMeter) }
+    @ObjCMethod("friction") func friction() -> CGFloat { CGFloat(body.simulated.friction) }
+    @ObjCMethod("setFriction:") func setFriction(_ friction: CGFloat) { body.simulated.friction = Float(friction) }
+    @ObjCMethod("restitution") func restitution() -> CGFloat { CGFloat(body.simulated.restitution) }
+    @ObjCMethod("setRestitution:") func setRestitution(_ restitution: CGFloat) { body.simulated.restitution = Float(restitution) }
+    @ObjCMethod("linearDamping") func linearDamping() -> CGFloat { CGFloat(body.simulated.linearDamping) }
+    @ObjCMethod("setLinearDamping:") func setLinearDamping(_ damping: CGFloat) { body.simulated.linearDamping = Float(damping) }
+    @ObjCMethod("angularDamping") func angularDamping() -> CGFloat { CGFloat(body.simulated.angularDamping) }
+    @ObjCMethod("setAngularDamping:") func setAngularDamping(_ damping: CGFloat) { body.simulated.angularDamping = Float(damping) }
+    @ObjCMethod("categoryBitMask") func categoryBitMask() -> UInt32 { body.simulated.categoryBitMask.rawValue }
+    @ObjCMethod("setCategoryBitMask:") func setCategoryBitMask(_ mask: UInt32) { body.simulated.categoryBitMask = PhysicsCategory(rawValue: mask) }
+    @ObjCMethod("collisionBitMask") func collisionBitMask() -> UInt32 { body.simulated.collisionBitMask.rawValue }
+    @ObjCMethod("setCollisionBitMask:") func setCollisionBitMask(_ mask: UInt32) { body.simulated.collisionBitMask = PhysicsCategory(rawValue: mask) }
+    @ObjCMethod("contactTestBitMask") func contactTestBitMask() -> UInt32 { body.simulated.contactTestBitMask.rawValue }
+    @ObjCMethod("setContactTestBitMask:") func setContactTestBitMask(_ mask: UInt32) { body.simulated.contactTestBitMask = PhysicsCategory(rawValue: mask) }
+    @ObjCMethod("fieldBitMask") func fieldBitMask() -> UInt32 { body.simulated.fieldBitMask.rawValue }
+    @ObjCMethod("setFieldBitMask:") func setFieldBitMask(_ mask: UInt32) { body.simulated.fieldBitMask = PhysicsCategory(rawValue: mask) }
     @ObjCMethod("node") func node() -> SKNode? { body.node.map { SKNode(objcObject: $0, ownership: .retain) } }
     @ObjCMethod("joints") func joints() -> NSObject { NSMutableArray.of(body.joints.map { NSObject($0) }) }
     @ObjCMethod("allContactedBodies") func allContactedBodies() -> NSObject {
-        guard let world = node()?.scene()?.node.physicsWorld else { return NSMutableArray.of([]) }
-        return NSMutableArray.of(world.world.touching.values.compactMap { pair in
-            pair.a.objcObject == objcObject ? pair.b : pair.b.objcObject == objcObject ? pair.a : nil
-        })
+        NSMutableArray.of(body.simulated.allContactedBodies().compactMap(SKSimulation.object))
     }
 
-    /// Newton-seconds: the body's speed changes by the impulse over its mass, in metres of 150 points.
+    /// The simulated body, where its node is when it isn't yet in a world, for what is done at a point of it.
+    private func simulated() -> PhysicsBody {
+        if body.simulated.world == nil, let node = node() { body.follow(node) }
+        return body.simulated
+    }
+
+    /// The body's speed changes by the impulse over its mass, in points a second.
     @ObjCMethod("applyImpulse:")
-    func applyImpulse(_ impulse: CGPoint) {
-        if SKBox2D.apply(self, impulse: impulse, at: nil) { return }
-        body.velocity = CGPoint(x: body.velocity.x + impulse.x / body.mass * 150, y: body.velocity.y + impulse.y / body.mass * 150)
+    func applyImpulse(_ impulse: CGPoint) { body.simulated.applyImpulse(SKSimulation.vector(impulse)) }
+    @ObjCMethod("applyImpulse:atPoint:")
+    func applyImpulse(_ impulse: CGPoint, at point: CGPoint) {
+        simulated().applyImpulse(SKSimulation.vector(impulse), at: SKSimulation.vector(point))
     }
-    @ObjCMethod("applyImpulse:atPoint:") func applyImpulse(_ impulse: CGPoint, at point: CGPoint) {
-        if SKBox2D.apply(self, impulse: impulse, at: point) { return }
-        applyImpulse(impulse)
-    }
-    /// Newtons, through the next step.
-    @ObjCMethod("applyForce:") func applyForce(_ force: CGPoint) { body.force = CGPoint(x: body.force.x + force.x, y: body.force.y + force.y) }
-    @ObjCMethod("applyForce:atPoint:") func applyForce(_ force: CGPoint, at point: CGPoint) {
-        if SKBox2D.apply(self, force: force, at: point) { return }
-        applyForce(force)
+    /// Through the next frame: its speed changes by the force over its mass, in points a second each second.
+    @ObjCMethod("applyForce:") func applyForce(_ force: CGPoint) { apply(force, at: nil) }
+    @ObjCMethod("applyForce:atPoint:") func applyForce(_ force: CGPoint, at point: CGPoint) { apply(force, at: SKSimulation.vector(point)) }
+    private func apply(_ force: CGPoint, at point: Vector2?) {
+        body.forces.append((SKSimulation.vector(force), point))
     }
     @ObjCMethod("applyAngularImpulse:")
-    func applyAngularImpulse(_ impulse: CGFloat) {
-        if SKBox2D.apply(self, angularImpulse: impulse) { return }
-        // A disc's moment of inertia, of the body's mass and area, before Box2D has the body.
-        let moment = max(body.mass * body.area / 22500 / (2 * .pi), 0.000001)
-        body.angularVelocity += impulse / moment
+    func applyAngularImpulse(_ impulse: CGFloat) { body.simulated.applyAngularImpulse(Float(impulse) * SKSimulation.squareMeter) }
+    /// Newton-metres, through the next frame.
+    @ObjCMethod("applyTorque:")
+    func applyTorque(_ torque: CGFloat) {
+        body.torque += Float(torque) * SKSimulation.squareMeter
     }
-    /// Newton-metres, through the next step.
-    @ObjCMethod("applyTorque:") func applyTorque(_ torque: CGFloat) { body.torque += torque }
 }
 
 // MARK: - Contacts and joints
@@ -268,9 +250,12 @@ final class SKPhysicsJointState: ObjectState {
     var damping: CGFloat = 0, frequency: CGFloat = 0
     /// A limit's: how far apart its ends may be.
     var maxLength: CGFloat = 0
+    /// The joint of their simulated bodies, and the world it is in (SpriteKitSimulation.swift).
+    var made: PhysicsJoint?
+    var world: PhysicsWorld?
 }
 
-/// Joints are kept, and hold nothing.
+/// Two bodies held together, once they are in a scene whose world has the joint.
 @ObjCClass("SKPhysicsJoint")
 open class SKPhysicsJoint: NSObject {
     static let states = StateTable<SKPhysicsJointState>()
@@ -286,6 +271,13 @@ open class SKPhysicsJoint: NSObject {
     @ObjCMethod("setBodyA:") func setBodyA(_ body: SKPhysicsBody?) { joint.a = body }
     @ObjCMethod("bodyB") func bodyB() -> SKPhysicsBody? { joint.b }
     @ObjCMethod("setBodyB:") func setBodyB(_ body: SKPhysicsBody?) { joint.b = body }
+
+    /// What the joint pulled its second body by, and turned it by, in its last step: none before it has stepped.
+    /// SpriteKit gives them over a tick, of 1/120 second: a body at rest on a joint pulls 120th of its weight.
+    @ObjCMethod("reactionForce") func reactionForce() -> CGPoint { joint.made.map { SKSimulation.point($0.reactionForce / (SKSimulation.meter * 120)) } ?? .zero }
+    @ObjCMethod("reactionTorque") func reactionTorque() -> CGFloat {
+        joint.made.map { CGFloat($0.reactionTorque / (SKSimulation.squareMeter * 120)) } ?? 0
+    }
 }
 
 extension SKPhysicsJoint {
@@ -296,10 +288,6 @@ extension SKPhysicsJoint {
         (state.kind, state.a, state.b, state.anchor, state.anchorB) = (kind, a, b, anchor, anchorB ?? anchor)
         return made
     }
-
-    /// What the joint pulls its second body by, and turns it by, in its last step.
-    @ObjCMethod("reactionForce") func reactionForce() -> CGPoint { SKBox2D.reaction(of: self).force }
-    @ObjCMethod("reactionTorque") func reactionTorque() -> CGFloat { SKBox2D.reaction(of: self).torque }
 }
 
 /// Two bodies turning about a point of both.
@@ -380,15 +368,27 @@ open class SKPhysicsJointLimit: SKPhysicsJoint {
 // MARK: - The world
 
 final class SKPhysicsWorldState: ObjectState {
-    var gravity = CGPoint(x: 0, y: -9.8)
+    /// swift-sprite's world (SpriteKitSimulation.swift).
+    let simulated = PhysicsWorld()
+    var gravity = CGPoint(x: 0, y: -9.8) { didSet { simulated.gravity = SKSimulation.vector(gravity) * SKSimulation.meter } }
     var speed: CGFloat = 1
+    /// The time gone that is yet to be stepped.
+    var owed = 0.0
     /// Not retained.
     var contactDelegate: UnsafeMutableRawPointer?
     var joints: [NSObject] = []
-    /// The pairs of bodies touching, by the two bodies' addresses.
-    var touching: [String: (a: SKPhysicsBody, b: SKPhysicsBody)] = [:]
-    /// Box2D's world, made at the first step (SpriteKitBox2D.swift).
-    var box2D: SKBox2DWorld?
+    /// What the last step's contacts tell the delegate: each one that began, or ended.
+    var contacts: [(began: Bool, contact: SKPhysicsContact)] = []
+
+    required init() {
+        simulated.collisionRule = .oneSided
+        // A tick is half of Box2D's usual step.
+        simulated.subStepCount = 2
+        simulated.restitutionThreshold = SKSimulation.meter
+        simulated.gravity = SKSimulation.vector(gravity) * SKSimulation.meter
+        simulated.onContactBegin = { [unowned self] in keep($0, began: true) }
+        simulated.onContactEnd = { [unowned self] in keep($0, began: false) }
+    }
 }
 
 @ObjCClass("SKPhysicsWorld")
@@ -425,6 +425,7 @@ open class SKPhysicsWorld: NSObject {
         world.joints.removeAll { $0.objcObject == joint.objcObject }
         guard joint.is(SKPhysicsJoint.self) else { return }
         let state = joint.unsafeCast(to: SKPhysicsJoint.self).joint
+        state.leave()
         for body in [state.a, state.b].compactMap({ $0 }) { body.body.joints.removeAll { $0 == joint.objcObject } }
     }
 
