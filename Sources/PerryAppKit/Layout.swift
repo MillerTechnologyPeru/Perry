@@ -302,8 +302,12 @@ enum Layout {
             switch attribute {
             case 1, 5: return l
             case 2, 6: return l + w
-            case 3, 12: return t
-            case 4, 11: return t + h
+            case 3: return t
+            case 4: return t + h
+            // The baselines the view gives (text's, where it has some; its
+            // top and bottom where it has none).
+            case 12: return t + LayoutScalar(CGFloat(Send.double(view.objcObject, "firstBaselineOffsetFromTop")))
+            case 11: return t + h + -LayoutScalar(CGFloat(Send.double(view.objcObject, "baselineOffsetFromBottom")))
             case 7: return w
             case 8: return h
             case 9: return l + w * 0.5
@@ -338,6 +342,15 @@ enum Layout {
         }
         visit(top, nil, origin)
         return boxes
+    }
+
+    /// Whether a split view or a stack view places the view, as one of its
+    /// panes or arranged views: it keeps the frame its superview gives it,
+    /// whatever constraints its own content has.
+    private static func arrangedByContainer(_ view: NSView) -> Bool {
+        if let split = view.superview as? NSSplitView { return split.panes.contains { $0 === view } }
+        if let stack = view.superview as? NSStackView { return stack.views.contains { $0 === view } }
+        return false
     }
 
     /// Solves the tree under `top`: with its size fixed, or for fitting,
@@ -388,7 +401,7 @@ enum Layout {
         for box in boxes.dropFirst() {
             guard let parent = box.parent else { continue }
             let view = box.view
-            if view.translatesAutoresizingMask || !constrained.contains(view.objcObject) {
+            if view.translatesAutoresizingMask || !constrained.contains(view.objcObject) || arrangedByContainer(view) {
                 // The autoresizing mask as constraints: as the superview's
                 // size changes from what it is, the change is shared among
                 // the flexible parts (margins and size) by their sizes, as
@@ -526,7 +539,7 @@ enum Layout {
         heads[0] = true
         for index in 1..<count where !crossed[index] && ends[index] - index > 1 {
             let view = views[index]
-            if view.translatesAutoresizingMask || !constrained.contains(view.objcObject) { heads[index] = true }
+            if view.translatesAutoresizingMask || !constrained.contains(view.objcObject) || arrangedByContainer(view) { heads[index] = true }
         }
         var partOf = [Int](repeating: 0, count: count)
         var members: [Int: [Int]] = [:]
