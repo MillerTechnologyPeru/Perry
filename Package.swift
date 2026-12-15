@@ -828,6 +828,18 @@ let package = Package(
     ]
 )
 
+// Opt into MediaCore when the system image supplies PureSwift/Media.
+if Context.environment["PERRY_MEDIA"] == "1" {
+    package.dependencies.append(.package(url: "https://github.com/PureSwift/Media.git",
+                                         revision: "c2ee197481fe5e9a7e4031288f4dd79242edce14"))
+    if let index = package.targets.firstIndex(where: { $0.name == "PerryAVFoundation" }) {
+        package.targets[index].dependencies.append(.product(name: "MediaCore", package: "Media"))
+        package.targets[index].swiftSettings = (package.targets[index].swiftSettings ?? []) + [.define("PERRY_MEDIA")]
+    }
+    package.targets.append(.testTarget(name: "PerryMediaTimeBridgeTests",
+                                       dependencies: ["PerryAVFoundation", "CPerryMedia"]))
+}
+
 // PERRY_SYSTEM_PACKAGES=1 builds against the Swift libraries a system image (Buildroot) installs as shared
 // libraries in the compiler's resource directory, rather than compiling a copy of each package into every
 // provider that uses it: the modules are found where the compiler finds its own, and the libraries are linked
