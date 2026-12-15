@@ -559,7 +559,14 @@ open class NSTextField: NSControl {
     @ObjCMethod("isBezeled") func isBezeled() -> Bool { cellObject?.bezeled ?? false }
     @ObjCMethod("setBezeled:") func setBezeled(_ value: Bool) { cellObject?.setBezeled(value); invalidateIntrinsicContentSize() }
     @ObjCMethod("isBordered") func isBordered() -> Bool { cellObject?.bordered ?? false }
-    @ObjCMethod("setBordered:") func setBordered(_ value: Bool) { cellObject?.setBordered(value) }
+    /// A field made in code is bezeled; one told it has no border has no
+    /// bezel either, as programs that make labels this way expect.
+    @ObjCMethod("setBordered:")
+    func setBordered(_ value: Bool) {
+        cellObject?.setBordered(value)
+        if !value, cellObject?.bezeled == true { cellObject?.setBezeled(false) }
+        invalidateIntrinsicContentSize()
+    }
     @ObjCMethod("bezelStyle") func bezelStyle() -> UInt { fieldCell?.bezelStyle ?? 0 }
     @ObjCMethod("setBezelStyle:") func setBezelStyle(_ style: UInt) { fieldCell?.setBezelStyle(style) }
     @ObjCMethod("delegate") func fieldDelegate() -> NSObject? { delegate.map(NSObject.init) }
