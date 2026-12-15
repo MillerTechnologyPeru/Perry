@@ -830,7 +830,7 @@ let package = Package(
 )
 
 // Opt into MediaCore when the system image supplies PureSwift/Media.
-if Context.environment["PERRY_MEDIA"] == "1" {
+if Context.environment["PERRY_MEDIA"] == "1" || Context.environment["PERRY_COREVIDEO"] == "1" {
     package.dependencies.append(.package(url: "https://github.com/PureSwift/Media.git",
                                          revision: "c2ee197481fe5e9a7e4031288f4dd79242edce14"))
     if let index = package.targets.firstIndex(where: { $0.name == "PerryAVFoundation" }) {
@@ -839,6 +839,15 @@ if Context.environment["PERRY_MEDIA"] == "1" {
     }
     package.targets.append(.testTarget(name: "PerryMediaTimeBridgeTests",
                                        dependencies: ["PerryAVFoundation", "CPerryMedia"]))
+}
+
+// CoreVideo is a Linux-only Media product. Its use is separately opt-in so
+// system images can install that product before enabling the provider.
+if Context.environment["PERRY_COREVIDEO"] == "1",
+   let index = package.targets.firstIndex(where: { $0.name == "PerryAVFoundation" }) {
+    package.targets[index].dependencies.append(.product(name: "CoreVideo", package: "Media"))
+    package.targets[index].swiftSettings = (package.targets[index].swiftSettings ?? []) + [.define("PERRY_COREVIDEO")]
+    package.targets.append(.testTarget(name: "PerryMediaPixelBufferTests", dependencies: ["PerryAVFoundation"]))
 }
 
 // PERRY_SYSTEM_PACKAGES=1 builds against the Swift libraries a system image (Buildroot) installs as shared

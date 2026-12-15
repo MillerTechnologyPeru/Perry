@@ -28,12 +28,21 @@ public func CVPixelBufferCreateWithBytes(_ allocator: UnsafeRawPointer?, _ width
                                          _ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
     guard let out else { return cvInvalidArgument }
     out.pointee = nil
-    guard let baseAddress, width > 0, height > 0, bytesPerRow > 0 else { return cvInvalidArgument }
+    guard let baseAddress, width > 0, height > 0, bytesPerRow > 0, height <= Int.max / bytesPerRow else { return cvInvalidArgument }
     let buffer = NSObject(PixelBuffer.objCClass.pointer).newInstance()
     let state = PixelBufferState()
     (state.width, state.height, state.format) = (width, height, format)
     (state.bytes, state.count, state.bytesPerRow) = (baseAddress, bytesPerRow * height, bytesPerRow)
-    state.release = { releaseCallback?(releaseRefCon, UnsafeRawPointer(baseAddress)) }
+    #if PERRY_COREVIDEO
+    let storage = MediaPixelBufferStorage.wrapping(width: width, height: height, format: format, address: baseAddress,
+                                                    bytesPerRow: bytesPerRow)
+    #endif
+    state.release = {
+        #if PERRY_COREVIDEO
+        storage?.unlock()
+        #endif
+        releaseCallback?(releaseRefCon, UnsafeRawPointer(baseAddress))
+    }
     PixelBuffer.states.set(buffer.objcObject, state)
     _ = ObjCRuntime.retain(buffer.objcObject)
     out.pointee = buffer.objcObject
@@ -72,7 +81,19 @@ public func CVPixelBufferCreateWithPlanarBytes(_ allocator: UnsafeRawPointer?, _
     let state = PixelBufferState()
     (state.width, state.height, state.format, state.planes) = (width, height, format, planes)
     (state.bytes, state.count) = (dataPointer, dataPointer == nil ? 0 : dataSize)
+    #if PERRY_COREVIDEO
+    let mediaPlanes = planes.compactMap { plane -> MediaPixelBufferStorage.Plane? in
+        guard let address = plane.bytes else { return nil }
+        return .init(address: address, width: plane.width, height: plane.height, bytesPerRow: plane.bytesPerRow)
+    }
+    let storage = mediaPlanes.count == planes.count
+        ? MediaPixelBufferStorage.wrapping(width: width, height: height, format: format, data: dataPointer, size: dataSize,
+                                           planes: mediaPlanes) : nil
+    #endif
     state.release = {
+        #if PERRY_COREVIDEO
+        storage?.unlock()
+        #endif
         guard let releaseCallback else { return }
         // The callback is given the plane addresses as the program gave them.
         var addresses = planes.map { UnsafeRawPointer($0.bytes) }
