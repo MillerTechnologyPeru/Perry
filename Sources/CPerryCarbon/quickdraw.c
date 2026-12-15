@@ -507,6 +507,12 @@ void carbon_SetOrigin(int16_t horizontal, int16_t vertical) {
 
 OSStatus carbon_CreateCGContextForPort(CGrafPtr port, void **context) CARBON_SYMBOL(CreateCGContextForPort);
 OSStatus carbon_CreateCGContextForPort(CGrafPtr port, void **context) {
+    return carbon_port_rows(port, 0, INT32_MAX, context);
+}
+
+// A composited view can draw into just the affected rows. Keeping the
+// original stride allows QuickDraw and CoreGraphics to share the pixels.
+OSStatus carbon_port_rows(CGrafPtr port, int top, int bottom, void **context) {
     if (!context) return paramErr;
     *context = NULL;
     if (!(port = port_from(port))) return paramErr;
@@ -522,7 +528,10 @@ OSStatus carbon_CreateCGContextForPort(CGrafPtr port, void **context) {
     if (!color_space || !bitmap || !release_space) return unimpErr;
     void *space = color_space();
     if (!space) return memFullErr;
-    *context = bitmap(pixels->baseAddr, width, height, 8, pixels->rowBytes & 0x3fff, space, 6 | (4u << 12));
+    size_t stride = pixels->rowBytes & 0x3fff;
+    if (bottom > height) bottom = height;
+    if (top >= 0 && top < bottom)
+        *context = bitmap((uint8_t *)pixels->baseAddr + top * stride, width, bottom - top, 8, stride, space, 6 | (4u << 12));
     release_space(space);
     return *context ? noErr : memFullErr;
 }
