@@ -68,6 +68,12 @@ enum Events {
             ns.deltaY = CGFloat(relativeY)
             ns.buttonNumber = kind == .rightMouseDragged ? 1 : kind == .otherMouseDragged ? 2 : 0
             markTouch(ns, which)
+            if NSEvent.isMouseCoalescingEnabled(), let last = app.queue.last,
+               last.type == kind, last.window === window, last.subtype == ns.subtype {
+                ns.deltaX += last.deltaX
+                ns.deltaY += last.deltaY
+                app.queue.removeLast()
+            }
             enqueue(ns)
         case let .mouseButtonDown(id, which, button, clicks, x, y), let .mouseButtonUp(id, which, button, clicks, x, y):
             let window = Windows.shown(sdl: id)
