@@ -76,6 +76,9 @@ static void load_gst(void) {
     BIND(parse_launch, core, "gst_parse_launch");
     *(void **)&gst.factory_find = dlsym(core, "gst_element_factory_find");
     BIND(bin_get_by_name, core, "gst_bin_get_by_name");
+    *(void **)&gst.child_by_index = dlsym(core, "gst_child_proxy_get_child_by_index");
+    *(void **)&gst.type_from_name = dlsym(gobject, "g_type_from_name");
+    *(void **)&gst.is_a = dlsym(gobject, "g_type_check_instance_is_a");
     BIND(set_state, core, "gst_element_set_state");
     BIND(get_state, core, "gst_element_get_state");
     BIND(get_bus, core, "gst_element_get_bus");
