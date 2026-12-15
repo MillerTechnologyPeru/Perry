@@ -195,6 +195,26 @@ OSStatus carbon_OTInetGetInterfaceInfo(InetInterfaceInfo *info, int32_t index) {
 typedef struct { uint16_t highSeconds; uint32_t lowSeconds; uint16_t fraction; } LocalDateTime;
 #pragma pack(pop)
 
+uint32_t carbon_TickCount(void) CARBON_SYMBOL(TickCount);
+
+// Multiprocessing Services' task and synchronization providers are ready
+// when Carbon loads, with no deferred initialization on the calling thread.
+bool carbon_MPIsFullyInitialized(void) CARBON_SYMBOL(_MPIsFullyInitialized);
+bool carbon_MPIsFullyInitialized(void) { return true; }
+
+void carbon_Delay(uint32_t ticks, uint32_t *final_ticks) CARBON_SYMBOL(Delay);
+void carbon_Delay(uint32_t ticks, uint32_t *final_ticks) {
+    if (ticks) {
+        struct timespec remaining = {
+            .tv_sec = ticks / 60,
+            .tv_nsec = (ticks % 60 * INT64_C(1000000000) + 59) / 60,
+        };
+        while (nanosleep(&remaining, &remaining) == -1 && errno == EINTR) {}
+    }
+    if (final_ticks)
+        *final_ticks = carbon_TickCount();
+}
+
 OSStatus carbon_ConvertLocalTimeToUTC(uint32_t local, uint32_t *utc) CARBON_SYMBOL(ConvertLocalTimeToUTC);
 OSStatus carbon_ConvertLocalTimeToUTC(uint32_t local, uint32_t *utc) {
     if (!utc) return paramErr;
@@ -295,6 +315,13 @@ int16_t carbon_GetSysFont(void) { return 0; }
 
 int16_t carbon_FontScript(void) CARBON_SYMBOL(FontScript);
 int16_t carbon_FontScript(void) { return 0; }
+
+int16_t carbon_CharacterByteType(const void *text, int16_t offset, int16_t script) CARBON_SYMBOL(CharacterByteType);
+int16_t carbon_CharacterByteType(const void *text, int16_t offset, int16_t script) {
+    // MacRoman is the Script Manager's installed script. Every byte is
+    // a complete character, including bytes above ASCII.
+    return 0; // smSingleByte
+}
 
 OSErr carbon_AEManagerInfo(uint32_t keyword, long *result) CARBON_SYMBOL(AEManagerInfo);
 OSErr carbon_AEManagerInfo(uint32_t keyword, long *result) {
