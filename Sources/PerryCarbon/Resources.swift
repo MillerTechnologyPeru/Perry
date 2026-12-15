@@ -1,6 +1,7 @@
 #if canImport(Glibc)
 import Glibc
 #endif
+import func CPerryCarbon.carbon_CoreEndianFlipData
 import GraphiteCore
 import GraphiteFiles
 import GraphiteResources
@@ -12,8 +13,8 @@ import GraphiteResources
 // ReleaseResource, DetachResource, ChangedResource and the rest act on it. A
 // file's resources are its resource fork's, which Linux keeps beside it
 // ("._name") or as "name.rsrc"; FSOpenResourceFile reads a data fork's, as
-// .rsrc files in bundles keep them. Bytes are given as stored: resources
-// are big-endian, as programs on Intel Macs read them too.
+// .rsrc files in bundles keep them. Graphite converts typed resource payloads
+// between file and handle order when loading or writing the handle.
 
 /// CoreServices' Memory Manager.
 enum Handles {
@@ -63,6 +64,13 @@ enum Handles {
 }
 
 /// The Resource Manager's state: the chain, ResError, and the handles given.
+/// CoreEndian receives the byte order of the input buffer.
+private func resourceFlipper(_ type: FourCharCode, _ id: Int16) -> ResourceByteOrder.Flipper {
+    { buffer, reading in
+        carbon_CoreEndianFlipData(0x7273_7263, type.rawValue, id, buffer.baseAddress, buffer.count, reading ? 0 : 1) == 0
+    }
+}
+
 private struct ResourceState {
 
     struct Key: Hashable {
@@ -91,7 +99,8 @@ private struct ResourceState {
         let path = String(cString: executable)
         guard let name = path.split(separator: "/").last else { return }
         let resourceFile = String(cString: bundle) + "/Contents/Resources/" + name + ".rsrc"
-        _ = try? chain.open(resourceFile, fork: .data, permission: .read)
+        let localized = carbon_localized_resource_path().map { String(cString: $0) }
+        chain.openApplication(base: resourceFile, localized: localized)
     }
 
     var error: Int16 = 0
@@ -105,7 +114,7 @@ private struct ResourceState {
             error = 0
             return UnsafeMutableRawPointer(bitPattern: handle)
         }
-        guard let handle = Handles.make(found.bytes ?? []) else {
+        guard let handle = Handles.make(ResourceByteOrder.loaded(found.bytes ?? [], type: key.type, flipper: resourceFlipper(key.type, key.id))) else {
             error = MacError.memoryFull.osErr
             return nil
         }
@@ -126,7 +135,7 @@ private struct ResourceState {
         guard let file = chain.file(reference) else { throw .resourceFileNotFound }
         for (address, record) in given where record.key.file == reference && record.changed {
             guard let handle = UnsafeMutableRawPointer(bitPattern: address) else { continue }
-            try file.setBytes(Handles.bytes(handle), type: record.key.type, id: record.key.id)
+            try file.setBytes(ResourceByteOrder.stored(Handles.bytes(handle), type: record.key.type, flipper: resourceFlipper(record.key.type, record.key.id)), type: record.key.type, id: record.key.id)
             given[address]?.changed = false
         }
     }
@@ -428,7 +437,7 @@ public func LoadResource(_ handle: UnsafeMutableRawPointer?) {
         let given = try record(handle, in: state)
         guard !given.loaded else { return }
         let bytes = try file(of: given, in: state).bytes(type: given.key.type, id: given.key.id)
-        guard Handles.set(handle, to: bytes) else { throw .memoryFull }
+        guard Handles.set(handle, to: ResourceByteOrder.loaded(bytes, type: given.key.type, flipper: resourceFlipper(given.key.type, given.key.id))) else { throw .memoryFull }
         state.given[UInt(bitPattern: handle)]?.loaded = true
     }, failing: ())
 }
@@ -558,7 +567,8 @@ public func AddResource(_ handle: UnsafeMutableRawPointer?, _ type: UInt32, _ id
         let reference = state.chain.current
         guard let file = state.chain.file(reference) else { throw .resourceFileNotFound }
         let resourceName = name.map { pascalString(at: UnsafeRawPointer($0)) }
-        try file.add(Resource(type: FourCharCode(type), id: id, name: resourceName), bytes: Handles.bytes(handle))
+        try file.add(Resource(type: FourCharCode(type), id: id, name: resourceName),
+                     bytes: ResourceByteOrder.stored(Handles.bytes(handle), type: FourCharCode(type), flipper: resourceFlipper(FourCharCode(type), id)))
         let key = ResourceState.Key(file: reference, type: FourCharCode(type), id: id)
         state.given[UInt(bitPattern: handle)] = ResourceState.Given(key: key, loaded: true)
         state.handles[key] = UInt(bitPattern: handle)
@@ -585,7 +595,7 @@ public func WriteResource(_ handle: UnsafeMutableRawPointer?) {
         let given = try record(handle, in: state)
         guard given.changed, let handle else { return }
         let file = try file(of: given, in: state)
-        try file.setBytes(Handles.bytes(handle), type: given.key.type, id: given.key.id)
+        try file.setBytes(ResourceByteOrder.stored(Handles.bytes(handle), type: given.key.type, flipper: resourceFlipper(given.key.type, given.key.id)), type: given.key.type, id: given.key.id)
         state.given[UInt(bitPattern: handle)]?.changed = false
         try file.update()
     }, failing: ())
