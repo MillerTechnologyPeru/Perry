@@ -1984,6 +1984,17 @@ void darwin_asl_release(void *object) { free(object); }
 // notify(3): a registration gets a token, and no notification comes.
 static _Atomic int notify_tokens;
 
+int darwin_mach_port_allocate(unsigned task, int right, unsigned *name) DARWIN_SYMBOL(mach_port_allocate);
+int darwin_mach_port_destroy(unsigned task, unsigned name) DARWIN_SYMBOL(mach_port_destroy);
+
+struct notify_port_registration {
+    struct notify_port_registration *next;
+    unsigned port;
+    int token;
+};
+static pthread_mutex_t notify_ports_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct notify_port_registration *notify_ports;
+
 // The notify(3) name whose state is the Mac's thermal pressure level
 // (OSThermalNotification.h). Linux has no such level: nothing posts to the
 // name and its state reads 0, kOSThermalPressureLevelNominal, as on a Mac
@@ -2001,7 +2012,61 @@ uint32_t darwin_notify_register_dispatch(const char *name, int *token, void *que
 }
 
 uint32_t darwin_notify_cancel(int token) DARWIN_SYMBOL(notify_cancel);
-uint32_t darwin_notify_cancel(int token) { (void)token; return 0; }
+uint32_t darwin_notify_cancel(int token) {
+    pthread_mutex_lock(&notify_ports_lock);
+    struct notify_port_registration **link = &notify_ports;
+    while (*link && (*link)->token != token)
+        link = &(*link)->next;
+    struct notify_port_registration *registration = *link;
+    if (registration) {
+        *link = registration->next;
+        struct notify_port_registration *other = notify_ports;
+        while (other && other->port != registration->port)
+            other = other->next;
+        if (!other)
+            darwin_mach_port_destroy(0, registration->port);
+        free(registration);
+    }
+    pthread_mutex_unlock(&notify_ports_lock);
+    return 0;
+}
+
+// Keep a receive port available for run-loop clients. Like the other
+// registration modes here, this never receives a notification.
+uint32_t darwin_notify_register_mach_port(const char *name, unsigned *port, int flags, int *token)
+    DARWIN_SYMBOL(notify_register_mach_port);
+uint32_t darwin_notify_register_mach_port(const char *name, unsigned *port, int flags, int *token) {
+    if (!port || !token)
+        return 6; // NOTIFY_STATUS_INVALID_REQUEST
+    if (!name)
+        return 1; // NOTIFY_STATUS_INVALID_NAME
+    struct notify_port_registration *registration = malloc(sizeof(*registration));
+    if (!registration)
+        return 1000000; // NOTIFY_STATUS_FAILED
+
+    pthread_mutex_lock(&notify_ports_lock);
+    if (flags & 1) { // NOTIFY_REUSE
+        struct notify_port_registration *other = notify_ports;
+        while (other && other->port != *port)
+            other = other->next;
+        if (!other) {
+            pthread_mutex_unlock(&notify_ports_lock);
+            free(registration);
+            return 3; // NOTIFY_STATUS_INVALID_PORT
+        }
+    } else if (darwin_mach_port_allocate(0, 1, port) != 0) { // MACH_PORT_RIGHT_RECEIVE
+        pthread_mutex_unlock(&notify_ports_lock);
+        free(registration);
+        return 1000000; // NOTIFY_STATUS_FAILED
+    }
+    registration->port = *port;
+    registration->token = atomic_fetch_add(&notify_tokens, 1) + 1;
+    registration->next = notify_ports;
+    notify_ports = registration;
+    *token = registration->token;
+    pthread_mutex_unlock(&notify_ports_lock);
+    return 0;
+}
 
 // A token to poll, which no notification is ever posted to: a check finds
 // none.
@@ -2601,8 +2666,6 @@ unsigned darwin_bootstrap_port DARWIN_SYMBOL(bootstrap_port) = 0;
 
 enum { BOOTSTRAP_NAME_IN_USE = 1101, BOOTSTRAP_UNKNOWN_SERVICE = 1102, BOOTSTRAP_MAX_SERVICES = 64 };
 
-int darwin_mach_port_allocate_for_bootstrap(unsigned task, int right, unsigned *name) __asm__("_mach_port_allocate");
-
 static pthread_mutex_t bootstrap_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct { char name[128]; unsigned port; } bootstrap_services[BOOTSTRAP_MAX_SERVICES];
 static int bootstrap_service_count;
@@ -2642,7 +2705,7 @@ int darwin_bootstrap_check_in(unsigned port, const char *name, unsigned *service
         result = BOOTSTRAP_NAME_IN_USE;
     else if (bootstrap_service_count == BOOTSTRAP_MAX_SERVICES)
         result = 9; // KERN_NO_SPACE
-    else if ((result = darwin_mach_port_allocate_for_bootstrap(0, 1, &made)) == 0 &&   // MACH_PORT_RIGHT_RECEIVE
+    else if ((result = darwin_mach_port_allocate(0, 1, &made)) == 0 &&   // MACH_PORT_RIGHT_RECEIVE
              (result = perry_mach_publish(name, made)) == 0) {
         snprintf(bootstrap_services[bootstrap_service_count].name, sizeof(bootstrap_services[0].name), "%s", name);
         bootstrap_services[bootstrap_service_count++].port = made;
@@ -2680,7 +2743,7 @@ int darwin_fileport_makeport(int fd, unsigned *port) {
     if (copy < 0)
         return -1;
     unsigned made = 0;
-    if (darwin_mach_port_allocate_for_bootstrap(0, 1, &made) != 0 || perry_mach_port_set_fd(made, copy) != 0) {
+    if (darwin_mach_port_allocate(0, 1, &made) != 0 || perry_mach_port_set_fd(made, copy) != 0) {
         close(copy);
         errno = ENOMEM;
         return -1;

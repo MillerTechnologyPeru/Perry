@@ -165,6 +165,81 @@ public func FSRefMakePath(_ ref: UnsafeRawPointer?, _ path: UnsafeMutablePointer
     return Int32(noErr)
 }
 
+public typealias FNSubscriptionCallback = @convention(c) (
+    UInt32, UInt32, UnsafeMutableRawPointer?, UnsafeMutableRawPointer?
+) -> Void
+
+// Directory notifications explicitly posted by File Manager clients in this process.
+private enum DirectoryNotifications {
+    struct Subscription {
+        var path: String
+        var callback: FNSubscriptionCallback
+        var context: UnsafeMutableRawPointer?
+        var flags: UInt32
+    }
+
+    static let lock = Lock()
+    nonisolated(unsafe) static var subscriptions: [UnsafeMutableRawPointer: Subscription] = [:]
+    nonisolated(unsafe) static var nextToken: UInt = 1
+
+    static func post(path: String?, message: UInt32, flags: UInt32) {
+        let tokens = lock.withLock { Array(subscriptions.keys) }
+        for token in tokens {
+            guard let entry = lock.withLock({ subscriptions[token] }) else { continue }
+            // kFNNoImplicitAllSubscription opts out of wildcard notifications.
+            guard path.map({ $0 == entry.path }) ?? (entry.flags & 1 == 0) else { continue }
+            entry.callback(message, flags, entry.context, token)
+        }
+    }
+}
+
+@c(_FNSubscribe)
+public func FNSubscribe(_ ref: UnsafeRawPointer?, _ callback: FNSubscriptionCallback?, _ context: UnsafeMutableRawPointer?,
+                        _ flags: UInt32, _ output: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
+    output?.pointee = nil
+    guard let path = FileRefs.path(of: ref), let callback, let output else { return Int32(paramErr) }
+    guard FileRefs.isDirectory(path) else { return Int32(dirNFErr) }
+    let token = DirectoryNotifications.lock.withLock { () -> UnsafeMutableRawPointer? in
+        guard let token = UnsafeMutableRawPointer(bitPattern: DirectoryNotifications.nextToken) else { return nil }
+        DirectoryNotifications.nextToken &+= 1
+        DirectoryNotifications.subscriptions[token] = .init(path: path, callback: callback, context: context, flags: flags)
+        return token
+    }
+    guard let token else { return -108 } // memFullErr
+    output.pointee = token
+    return Int32(noErr)
+}
+
+@c(_FNGetDirectoryForSubscription)
+public func FNGetDirectoryForSubscription(_ token: UnsafeMutableRawPointer?, _ output: UnsafeMutableRawPointer?) -> Int32 {
+    guard let token, let output,
+          let path = DirectoryNotifications.lock.withLock({ DirectoryNotifications.subscriptions[token]?.path })
+    else { return Int32(paramErr) }
+    FileRefs.store(path, in: output)
+    return Int32(noErr)
+}
+
+@c(_FNUnsubscribe)
+public func FNUnsubscribe(_ token: UnsafeMutableRawPointer?) -> Int32 {
+    guard let token,
+          DirectoryNotifications.lock.withLock({ DirectoryNotifications.subscriptions.removeValue(forKey: token) }) != nil
+    else { return Int32(paramErr) }
+    return Int32(noErr)
+}
+
+@c(_FNNotify)
+public func FNNotify(_ ref: UnsafeRawPointer?, _ message: UInt32, _ flags: UInt32) -> Int32 {
+    guard let path = FileRefs.path(of: ref) else { return Int32(paramErr) }
+    DirectoryNotifications.post(path: path, message: message, flags: flags)
+    return Int32(noErr)
+}
+
+@c(_FNNotifyAll)
+public func FNNotifyAll(_ message: UInt32, _ flags: UInt32) -> Int32 {
+    DirectoryNotifications.post(path: nil, message: message, flags: flags)
+    return Int32(noErr)
+}
+
 /// OSErr FSFindFolder(FSVolumeRefNum vRefNum, OSType folderType, Boolean
 /// createFolder, FSRef *foundRef): the folder, made first when asked.
 @c(_FSFindFolder)

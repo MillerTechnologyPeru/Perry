@@ -88,6 +88,13 @@ open class NSMenu: NSObject {
     @ObjCMethod("indexOfItem:") func index(of item: NSMenuItem?) -> Int { items.firstIndex { $0 === item } ?? -1 }
     @ObjCMethod("indexOfItemWithTitle:") func indexOfItem(withTitle title: String?) -> Int { items.firstIndex { $0.title == title } ?? -1 }
     @ObjCMethod("indexOfItemWithTag:") func indexOfItem(withTag tag: Int) -> Int { items.firstIndex { $0.tag == tag } ?? -1 }
+    @ObjCMethod("indexOfItemWithRepresentedObject:")
+    func indexOfItem(withRepresentedObject object: NSObject?) -> Int {
+        items.firstIndex {
+            Send.bool($0.representedObject?.objcObject, "isEqual:", object?.objcObject)
+        } ?? -1
+    }
+
     @ObjCMethod("indexOfItemWithTarget:andAction:")
     func indexOfItem(withTarget target: UnsafeMutableRawPointer?, andAction action: ObjCSelector?) -> Int {
         items.firstIndex { $0.target == target && (action == nil || $0.action == action) } ?? -1
@@ -212,6 +219,23 @@ open class NSMenu: NSObject {
     /// No plug-ins add items to a context menu here.
     @ObjCMethod("allowsContextMenuPlugIns") func allowsContextMenuPlugIns() -> Bool { false }
     @ObjCMethod("setAllowsContextMenuPlugIns:") func setAllowsContextMenuPlugIns(_ value: Bool) {}
+    @ObjCMethod("size")
+    func menuSize() -> CGSize {
+        let view = MenuView(frame: .zero)
+        view.trackedMenu = self
+        view.font = menuFont()
+        return CGSize(width: max(view.neededWidth(), minimumWidth), height: view.contentHeight)
+    }
+
+    @ObjCMethod("sizeToFit")
+    func sizeToFit() {
+        // Popup menus measure their contents each time they are shown.
+        guard App.shared?.mainMenu?.objcObject == objcObject else { return }
+        for window in Windows.all where window.visible {
+            window.menuBarView?.setNeedsDisplay(true)
+        }
+    }
+
     @ObjCMethod("setMinimumWidth:") func setMinimumWidth(_ width: CGFloat) { minimumWidth = width }
     @ObjCMethod("minimumWidth") func menuMinimumWidth() -> CGFloat { minimumWidth }
     @ObjCClassMethod("setMenuBarVisible:") static func setMenuBarVisible(_ visible: Bool) {}

@@ -81,12 +81,19 @@ static OSStatus property(AudioObjectID object, const AudioObjectPropertyAddress 
         break;
     case DEVICE:
         switch (address->selector) {
-        case FOURCC('l', 'n', 'a', 'm'):    // name
-        case FOURCC('n', 'a', 'm', 'e'):
+        case FOURCC('l', 'n', 'a', 'm'):    // CFString name
             text = "Perry Output";
             break;
-        case FOURCC('m', 'a', 'k', 'r'):    // manufacturer
+        case FOURCC('n', 'a', 'm', 'e'):    // legacy C string name
+            bytes = "Perry Output";
+            length = sizeof("Perry Output");
+            break;
+        case FOURCC('l', 'm', 'a', 'k'):    // CFString manufacturer
             text = "Perry";
+            break;
+        case FOURCC('m', 'a', 'k', 'r'):    // legacy C string manufacturer
+            bytes = "Perry";
+            length = sizeof("Perry");
             break;
         case FOURCC('u', 'i', 'd', ' '):    // device UID
             text = "PerryOutputDevice";
@@ -138,6 +145,10 @@ static OSStatus property(AudioObjectID object, const AudioObjectPropertyAddress 
         case FOURCC('p', 'f', 't', ' '):
             bytes = &description;
             length = sizeof(description);
+            break;
+        case FOURCC('s', 'f', 'm', '#'):    // supported formats for this scope
+            bytes = &description;
+            length = output ? sizeof(description) : 0;
             break;
         default:
             return kAudioHardwareUnknownPropertyError;

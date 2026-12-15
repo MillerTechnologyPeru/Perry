@@ -14,7 +14,16 @@ enum PropertyLists {
     /// The property list in a file, when it is of `kind`, its containers
     /// mutable.
     static func contents(of url: URL, _ cls: ObjCClass, expecting kind: Kind) -> UnsafeMutableRawPointer? {
-        guard url.isFileURL, let bytes = try? Data(contentsOf: url), let (value, _) = parse(Array(bytes)) else { return nil }
+        guard url.isFileURL else { return nil }
+        let value: ArchiveValue
+        if let bytes = try? Data(contentsOf: url) {
+            guard let (parsed, _) = parse(Array(bytes)) else { return nil }
+            value = parsed
+        } else if url.path == "/System/Library/CoreServices/SystemVersion.plist" {
+            value = systemVersion
+        } else {
+            return nil
+        }
         switch (value, kind) {
         case (.dictionary, .dictionary), (.array, .array): break
         default: return nil
@@ -23,6 +32,18 @@ enum PropertyLists {
         // (+[NSDictionary dictionaryWithContentsOfFile:] gives an
         // __NSDictionaryM): programs add to what these read.
         return object(value, mutability: 1)
+    }
+
+    static var systemVersion: ArchiveValue {
+        let version = Process.sdkVersion
+        let text = "\(version.majorVersion).\(version.minorVersion)" + (version.patchVersion > 0 ? ".\(version.patchVersion)" : "")
+        return .dictionary([
+            "ProductName": .string("Mac OS X"),
+            "ProductVersion": .string(text),
+            "ProductUserVisibleVersion": .string(text),
+            "ProductBuildVersion": .string(Process.buildVersion),
+            "ProductCopyright": .string(""),
+        ])
     }
 
     static let openStep: UInt = 1, xml: UInt = 100, binary: UInt = 200

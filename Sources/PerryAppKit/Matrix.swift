@@ -130,7 +130,7 @@ open class NSMatrix: NSControl {
         var flags: UInt32 = mode == .radio ? 0x4000_0000 : mode == .list ? 0x2000_0000 : mode == .highlight ? 0x8000_0000 : 0
         flags |= bit(allowsEmptySelection, 0x1000_0000) | bit(selectionByRect, 0x0400_0000) | bit(drawsCellBackground, 0x0200_0000)
         flags |= bit(drawsBackground, 0x0100_0000) | bit(autosizesCells, 0x0080_0000) | bit(tabKeyTraversesCells, 0x0020_0000)
-        encoder.integer(Int(flags), "NSMatrixFlags")
+        encoder.integer(Int(Int32(bitPattern: flags)), "NSMatrixFlags")
         encoder.integer(rows, "NSNumRows")
         encoder.integer(columns, "NSNumCols")
         encoder.object(NSMutableArray.of(cells), "NSCells")

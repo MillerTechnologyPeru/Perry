@@ -1,4 +1,5 @@
 import Glibc
+import GraphiteCore
 import PerryObjCInterop
 
 // Mac apps' alone: armv7 runs only iOS apps, so it has none of this.
@@ -12,6 +13,7 @@ import PerryObjCInterop
 @ObjCWrapper("NSURL")
 class DisplayNameURL: NSObject {
     @ObjCMethod("path") func path() -> String?
+    @ObjCMethod("isFileURL") func isFileURL() -> Bool
 }
 
 // MARK: - Math
@@ -542,10 +544,66 @@ public func LSCopyDisplayNameForURL(_ url: UnsafeMutableRawPointer?, _ name: Uns
     guard let url, let name else { return -50 }
     name.pointee = nil
     guard let path = DisplayNameURL(url).path() else { return -43 }
-    var leaf = String(path.split(separator: "/").last ?? "/")
-    if leaf.hasSuffix(".app") { leaf.removeLast(4) }
-    name.pointee = NSObject.string(leaf).objCOwnedReturnValue()
+    name.pointee = displayName(at: path)
     return 0
+}
+
+@c(_LSCopyDisplayNameForRef)
+public func LSCopyDisplayNameForRef(_ ref: UnsafeRawPointer?, _ name: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
+    guard let ref, let name else { return -50 }
+    name.pointee = nil
+    guard let path = FileRefs.path(of: ref) else { return -43 }
+    name.pointee = displayName(at: path)
+    return 0
+}
+
+// Finder's ordinary flags store extension visibility in bit 4.
+private let hideExtensionFlag: UInt16 = 0x0010
+private let extensionVisibilityLock = Lock()
+
+func hasHiddenExtension(at path: String) -> Bool {
+    extensionVisibilityLock.withLock {
+        ((try? catalogFileSystem.finderInfo(at: path))?.flags ?? 0) & hideExtensionFlag != 0
+    }
+}
+
+@c(_LSSetExtensionHiddenForURL)
+public func LSSetExtensionHiddenForURL(_ url: UnsafeMutableRawPointer?, _ hide: UInt8) -> Int32 {
+    guard let url else { return -50 }
+    let file = DisplayNameURL(url)
+    guard file.isFileURL(), let path = file.path() else { return -50 }
+    return setExtensionHidden(at: path, hide != 0)
+}
+
+@c(_LSSetExtensionHiddenForRef)
+public func LSSetExtensionHiddenForRef(_ ref: UnsafeRawPointer?, _ hide: UInt8) -> Int32 {
+    guard let path = FileRefs.path(of: ref) else { return -50 }
+    return setExtensionHidden(at: path, hide != 0)
+}
+
+private func setExtensionHidden(at path: String, _ hide: Bool) -> Int32 {
+    extensionVisibilityLock.withLock {
+        do throws(MacError) {
+            var info = try catalogFileSystem.finderInfo(at: path)
+            let flags = hide ? info.flags | hideExtensionFlag : info.flags & ~hideExtensionFlag
+            if flags != info.flags {
+                info.flags = flags
+                try catalogFileSystem.setFinderInfo(info, at: path)
+            }
+            return 0
+        } catch {
+            return error.code
+        }
+    }
+}
+
+private func displayName(at path: String) -> UnsafeMutableRawPointer? {
+    var leaf = String(path.split(separator: "/").last ?? "/")
+    if leaf.hasSuffix(".app") || hasHiddenExtension(at: path),
+       let dot = leaf.lastIndex(of: "."), dot != leaf.startIndex {
+        leaf.removeSubrange(dot...)
+    }
+    return NSObject.string(leaf).objCOwnedReturnValue()
 }
 
 /// OSStatus LSCopyItemAttribute(const FSRef *, LSRolesMask, CFStringRef

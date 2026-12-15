@@ -724,6 +724,11 @@ void *darwin_NSLookupSymbolInImage(const void *header, const char *name, uint32_
 void *darwin_NSAddressOfSymbol(void *symbol) DARWIN_SYMBOL(NSAddressOfSymbol);
 void *darwin_NSAddressOfSymbol(void *symbol) { return symbol; }
 
+bool darwin_NSIsSymbolNameDefinedInImage(const void *header, const char *name) DARWIN_SYMBOL(NSIsSymbolNameDefinedInImage);
+bool darwin_NSIsSymbolNameDefinedInImage(const void *header, const char *name) {
+    return darwin_NSLookupSymbolInImage(header, name, 4 /* RETURN_ON_ERROR */) != NULL;
+}
+
 // The older calls, which name a symbol as the linker does, with its
 // underscore, in any loaded image. An address stands for the symbol, as
 // NSAddressOfSymbol has it.

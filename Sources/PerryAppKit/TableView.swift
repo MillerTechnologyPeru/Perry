@@ -301,8 +301,15 @@ open class NSTableView: NSControl {
     @ObjCMethod("setCornerView:") func setCornerView(_ view: NSView?) { cornerView = view }
     @ObjCMethod("highlightedTableColumn") func highlightedTableColumn() -> NSTableColumn? { nil }
     @ObjCMethod("setHighlightedTableColumn:") func setHighlightedTableColumn(_ column: NSTableColumn?) {}
-    @ObjCMethod("indicatorImageInTableColumn:") func indicatorImage(in column: NSTableColumn?) -> NSImage? { nil }
-    @ObjCMethod("setIndicatorImage:inTableColumn:") func setIndicatorImage(_ image: NSImage?, in column: NSTableColumn?) {}
+    @ObjCMethod("indicatorImageInTableColumn:")
+    func indicatorImage(in column: NSTableColumn?) -> NSImage? { column?.headerCell?.as(NSTableHeaderCell.self)?.indicatorImage }
+
+    @ObjCMethod("setIndicatorImage:inTableColumn:")
+    func setIndicatorImage(_ image: NSImage?, in column: NSTableColumn?) {
+        guard let cell = column?.headerCell?.as(NSTableHeaderCell.self) else { return }
+        cell.indicatorImage = image
+        headerView?.setNeedsDisplay(true)
+    }
     @ObjCMethod("sortDescriptors") func tableSortDescriptors() -> NSObject { sortDescriptors ?? NSMutableArray.empty() }
     @ObjCMethod("setSortDescriptors:")
     func setSortDescriptors(_ value: NSObject?) {

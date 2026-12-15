@@ -173,6 +173,13 @@ public func SCNetworkReachabilityGetFlags(_ target: UnsafeMutableRawPointer?, _ 
     return true
 }
 
+@c(_SCNetworkCheckReachabilityByName)
+public func SCNetworkCheckReachabilityByName(_ name: UnsafePointer<CChar>?, _ flags: UnsafeMutablePointer<UInt32>?) -> Bool {
+    guard let target = SCNetworkReachabilityCreateWithName(nil, name) else { return false }
+    defer { ObjCRuntime.release(target) }
+    return SCNetworkReachabilityGetFlags(target, flags)
+}
+
 /// SCNetworkReachabilityContext: version, info, retain, release, copyDescription.
 @c(_SCNetworkReachabilitySetCallback)
 public func SCNetworkReachabilitySetCallback(_ target: UnsafeMutableRawPointer?, _ callback: UnsafeRawPointer?,

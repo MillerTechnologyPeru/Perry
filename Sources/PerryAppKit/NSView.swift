@@ -362,6 +362,7 @@ open class NSView: NSResponder {
     // Per-rectangle tooltips have no tag when there is no tooltip service.
     @ObjCMethod("addToolTipRect:owner:userData:")
     func addToolTipRect(_ rect: CGRect, owner: NSObject?, userData: UnsafeMutableRawPointer?) -> Int { 0 }
+    @ObjCMethod("removeToolTip:") func removeToolTip(_ tag: Int) {}
     @ObjCMethod("shadow") func viewShadow() -> NSObject? { shadow }
     @ObjCMethod("setShadow:") func setShadow(_ shadow: NSObject?) { self.shadow = shadow }
     @ObjCMethod("appearance") func viewAppearance() -> NSObject? { appearance }
@@ -415,6 +416,9 @@ open class NSView: NSResponder {
         Send.void(objcObject, "viewDidEndLiveResize")
         for subview in subviews { subview.endLiveResizeAsTopLevel() }
     }
+    @ObjCMethod("_startLiveResize") func startLiveResize() { startLiveResizeAsTopLevel() }
+    @ObjCMethod("_endLiveResize") func endLiveResize() { endLiveResizeAsTopLevel() }
+
     @ObjCMethod("mouseDownCanMoveWindow") func mouseDownCanMoveWindow() -> Bool { false }
     @ObjCMethod("acceptsFirstMouse:") func acceptsFirstMouse(_ event: NSObject?) -> Bool { false }
     @ObjCMethod("needsPanelToBecomeKey") func needsPanelToBecomeKey() -> Bool { false }

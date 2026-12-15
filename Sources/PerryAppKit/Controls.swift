@@ -486,6 +486,8 @@ open class NSTextField: NSControl {
     var delegate: UnsafeMutableRawPointer?
     var editing = false
     var edited = false
+    private var selectsAllText = false
+    private var textMovement: Int?
     var preferredMaxLayoutWidth: CGFloat = 0
     var maximumNumberOfLines = 0
 
@@ -575,7 +577,17 @@ open class NSTextField: NSControl {
     @ObjCMethod("setAllowsCharacterPickerTouchBarItem:") func setAllowsCharacterPickerTouchBarItem(_ value: Bool) {}
     @ObjCMethod("setTextContentType:") func setTextContentType(_ value: NSObject?) {}
     @ObjCMethod("selectText:")
-    func selectText(_ sender: NSObject?) { _ = window?.makeFirstResponder(self) }
+    func selectText(_ sender: NSObject?) {
+        _ = window?.makeFirstResponder(self)
+        selectAll(sender)
+    }
+
+    @ObjCMethod("selectAll:")
+    func selectAll(_ sender: NSObject?) {
+        guard editing else { return }
+        selectsAllText = true
+        setNeedsDisplay(true)
+    }
 
     @ObjCMethod("intrinsicContentSize")
     override func intrinsicContentSize() -> CGSize {
@@ -596,6 +608,7 @@ open class NSTextField: NSControl {
         guard fieldCell?.editable == true else { return true }
         editing = true
         edited = false
+        selectsAllText = false
         setNeedsDisplay(true)
         return true
     }
@@ -604,6 +617,7 @@ open class NSTextField: NSControl {
     override func resignFirstResponder() -> Bool {
         guard editing else { return true }
         editing = false
+        selectsAllText = false
         setNeedsDisplay(true)
         if edited {
             BindingTable.pushValue(of: objcObject)
@@ -615,7 +629,16 @@ open class NSTextField: NSControl {
 
     /// The delegate hears of editing as AppKit's text fields tell it.
     private func notify(_ selector: String, _ name: String) {
-        let notification = NSNotification.make(name: name, object: self)
+        let info = NSMutableDictionary.empty()
+        if let editor = window?.fieldEditor(true, for: self) {
+            let value = controlStringValue()
+            editor.setString(value)
+            let length = UInt(value.utf16.count)
+            editor.setSelectedRange(selectsAllText ? NSRange(location: 0, length: length) : NSRange(location: length, length: 0))
+            info.set(editor, forKey: "NSFieldEditor")
+        }
+        if let textMovement { info.set(NSNumber.make(integer: textMovement), forKey: "NSTextMovement") }
+        let notification = NSNotification.make(name: name, object: self, userInfo: info)
         if let delegate, Send.responds(delegate, selector) { Send.void(delegate, selector, notification.objcObject) }
         NSNotificationCenter.defaultCenter().post(notification)
     }
@@ -627,8 +650,11 @@ open class NSTextField: NSControl {
         let typed = event.characters
         switch typed {
         case "\r", "\u{3}":
-            edited = true
-            _ = sendAction(action, to: target.map(NSObject.init))
+            let sendsOnEnd = edited && fieldCell?.sendsActionOnEndEditing == true
+            textMovement = 0x10
+            let resigned = window?.makeFirstResponder(nil) ?? resignFirstResponder()
+            textMovement = nil
+            if resigned, !sendsOnEnd { _ = sendAction(action, to: target.map(NSObject.init)) }
             return
         case "\t", "\u{19}":
             // Tab ends editing for the next key view, Shift-Tab the one
@@ -644,17 +670,18 @@ open class NSTextField: NSControl {
             return
         case "\u{7f}", "\u{8}":
             guard !value.isEmpty else { return }
-            value.removeLast()
+            if selectsAllText { value = "" } else { value.removeLast() }
         default:
             // Arrow and function keys come as characters of the private use area.
             guard !typed.isEmpty, event.modifierFlags & ModifierFlags.command == 0,
                   typed.unicodeScalars.allSatisfy({ $0.value >= 0x20 && !(0xF700...0xF8FF).contains($0.value) }) else {
                 return super.keyDown(eventObject)
             }
-            value += typed
+            value = selectsAllText ? typed : value + typed
         }
         if !edited { notify("controlTextDidBeginEditing:", "NSControlTextDidBeginEditingNotification") }
         edited = true
+        selectsAllText = false
         cellObject?.setStringValue(value)
         valueChanged()
         BindingTable.pushValue(of: objcObject, continuously: true)

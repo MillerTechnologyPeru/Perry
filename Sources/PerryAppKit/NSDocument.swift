@@ -70,12 +70,20 @@ extension NSObject {
 
 /// A document type from the Info.plist.
 struct DocumentType {
-    var name: String
+    var legacyName: String
+    var contentTypes: [String]
     var extensions: [String]
     var className: String
     var role: String
     /// A folder the app treats as one file (LSTypeIsPackage).
     var isPackage = false
+
+    var name: String { contentTypes.first ?? legacyName }
+
+    func matches(_ type: String?) -> Bool {
+        guard let type else { return false }
+        return type == legacyName || contentTypes.contains(type)
+    }
 }
 
 @ObjCClass("NSDocument")
@@ -465,7 +473,7 @@ open class NSDocument: NSObject {
 
     @ObjCMethod("fileNameExtensionForType:saveOperation:")
     func fileNameExtension(for type: String?, operation: Int) -> String? {
-        Documents.declared.first { $0.name == type }?.extensions.first { !$0.isEmpty && $0 != "*" }
+        Documents.declared.first { $0.matches(type) }?.extensions.first { !$0.isEmpty && $0 != "*" }
     }
 
     private func notifySave(_ delegate: NSObject?, selector: ObjCSelector?, saved: Bool, context: UnsafeMutableRawPointer?) {
@@ -611,8 +619,10 @@ enum Documents {
             func string(_ key: String) -> String? { entry.object(forKeyObject: key.objCObject)?.stringValue }
             guard let className = string("NSDocumentClass"), !className.isEmpty else { return nil }
             let extensions = (entry.object(forKeyObject: "CFBundleTypeExtensions".objCObject)?.as(NSArray.self)?.elements ?? []).map(\.stringValue)
+            let contentTypes = (entry.object(forKeyObject: "LSItemContentTypes".objCObject)?.as(NSArray.self)?.elements ?? [])
+                .map(\.stringValue).filter { !$0.isEmpty }
             let package = entry.object(forKeyObject: "LSTypeIsPackage".objCObject).map { Send.bool($0.objcObject, "boolValue") } ?? false
-            return DocumentType(name: pasteboardType(string("CFBundleTypeName") ?? ""), extensions: extensions,
+            return DocumentType(legacyName: pasteboardType(string("CFBundleTypeName") ?? ""), contentTypes: contentTypes, extensions: extensions,
                                 className: className, role: string("CFBundleTypeRole") ?? "", isPackage: package)
         }
     }()
@@ -635,7 +645,9 @@ enum Documents {
 
     /// The names of the types a document class handles.
     static func types(className: String) -> NSObject {
-        NSMutableArray.of(declared.filter { $0.className == className || className == "NSDocument" }.map { $0.name.objCObject })
+        let names = declared.filter { $0.className == className || className == "NSDocument" }
+            .flatMap { $0.contentTypes.isEmpty ? [$0.legacyName] : $0.contentTypes }
+        return NSMutableArray.of(names.map(\.objCObject))
     }
 }
 
@@ -718,7 +730,7 @@ open class NSDocumentController: NSObject {
     @ObjCMethod("documentClassNames") func documentClassNames() -> NSObject { NSMutableArray.of(Documents.declared.map { $0.className.objCObject }) }
     @ObjCMethod("displayNameForType:") func displayName(forType type: String?) -> String? { type }
     @ObjCMethod("documentClassForType:") func documentClass(forType type: String?) -> ObjCClass? {
-        guard let entry = Documents.declared.first(where: { $0.name == type }) else { return nil }
+        guard let entry = Documents.declared.first(where: { $0.matches(type) }) else { return nil }
         return ObjCClass(named: entry.className)
     }
     @ObjCMethod("typeForContentsOfURL:error:")
@@ -804,7 +816,7 @@ open class NSDocumentController: NSObject {
 
     @ObjCMethod("fileExtensionsFromType:")
     func fileExtensions(fromType type: String?) -> NSObject {
-        NSMutableArray.of((Documents.declared.first { $0.name == type }?.extensions ?? []).map(\.objCObject))
+        NSMutableArray.of((Documents.declared.first { $0.matches(type) }?.extensions ?? []).map(\.objCObject))
     }
 
     @ObjCMethod("openDocumentWithContentsOfFile:display:")

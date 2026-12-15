@@ -1,4 +1,5 @@
 import Glibc
+import FoundationEssentials
 import PerryObjCInterop
 
 // Mac apps' alone: armv7 runs only iOS apps, so it has none of this.
@@ -36,7 +37,12 @@ final class PrintSessionState: @unchecked Sendable {
     var error: Int32 = 0
 }
 
-final class PageFormatState: @unchecked Sendable {
+final class PageFormatState: Codable, @unchecked Sendable {
+    private enum CodingKeys: String, CodingKey {
+        case paperWidth, paperHeight, imageableX, imageableY, imageableWidth, imageableHeight
+        case paperID, paperName, orientation, horizontalResolution, verticalResolution, scale
+    }
+
     /// The paper, in points, and the part of it a printer can print on, as
     /// NSPrintInfo's paperSize and imageablePageBounds give them (the
     /// origin at the paper's bottom left): Perry's print info's US Letter
@@ -47,6 +53,8 @@ final class PageFormatState: @unchecked Sendable {
     var paperID = "na-letter", paperName = "US Letter"
     /// kPMPortrait (1) or kPMLandscape (2), which doesn't change the rects.
     var orientation: UInt16 = 1
+    var horizontalResolution = 72.0, verticalResolution = 72.0
+    var scale = 100.0
     /// The PMPaper PMGetPageFormatPaper hands out, which the page format
     /// owns: made when first asked for, again after the paper changes.
     var paperObject: Ref?
@@ -55,6 +63,7 @@ final class PageFormatState: @unchecked Sendable {
         (paperWidth, paperHeight) = (other.paperWidth, other.paperHeight)
         (imageableX, imageableY, imageableWidth, imageableHeight) = (other.imageableX, other.imageableY, other.imageableWidth, other.imageableHeight)
         (paperID, paperName, orientation) = (other.paperID, other.paperName, other.orientation)
+        (horizontalResolution, verticalResolution, scale) = (other.horizontalResolution, other.verticalResolution, other.scale)
         forgetPaper()
     }
 
@@ -64,6 +73,11 @@ final class PageFormatState: @unchecked Sendable {
     }
 
     deinit { forgetPaper() }
+}
+
+private struct FlattenedPageFormat: Codable {
+    let version: Int
+    let pageFormat: PageFormatState
 }
 
 final class PrintSettingsState: @unchecked Sendable {
@@ -158,6 +172,12 @@ public final class PMPrintSettingsObject: NSObject {
 }
 
 enum Printing {
+    static func isPrintingObject(_ object: Ref) -> Bool {
+        guard let cls = ObjCRuntime.objectClass(object) else { return false }
+        return cls == PMPrintSessionObject.objCClass.pointer || cls == PMPageFormatObject.objCClass.pointer ||
+            cls == PMPrintSettingsObject.objCClass.pointer || cls == PMPaperObject.objCClass.pointer
+    }
+
     static func session(_ object: Ref?) -> PrintSessionState? {
         state(object, PMPrintSessionObject.objCClass, PMPrintSessionObject.states, PrintSessionState.init)
     }
@@ -204,12 +224,14 @@ private func store(_ rect: UnsafeMutableRawPointer, top: Double, left: Double, b
 
 @c(_PMRetain)
 public func PMRetain(_ object: Ref?) -> Int32 {
+    guard let object, Printing.isPrintingObject(object) else { return paramErr }
     _ = ObjCRuntime.retain(object)
     return noErr
 }
 
 @c(_PMRelease)
 public func PMRelease(_ object: Ref?) -> Int32 {
+    guard let object, Printing.isPrintingObject(object) else { return paramErr }
     ObjCRuntime.release(object)
     return noErr
 }
@@ -228,6 +250,47 @@ public func PMCreatePageFormat(_ format: UnsafeMutablePointer<Ref?>?) -> Int32 {
     return noErr
 }
 
+// The legacy functions store a page format in a Carbon Handle. Perry's
+// representation records the paper, margins and orientation separately
+// from the live PMPaper object.
+private let printHandleLibrary = "/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices"
+
+@c(_PMFlattenPageFormat)
+public func PMFlattenPageFormat(_ format: Ref?, _ flattened: UnsafeMutablePointer<Ref?>?) -> Int32 {
+    guard let flattened else { return paramErr }
+    flattened.pointee = nil
+    guard let state = Printing.pageFormat(format) else { return invalidPageFormat }
+    guard let bytes = try? JSONEncoder().encode(FlattenedPageFormat(version: 1, pageFormat: state)),
+          let make = providerSymbolLookup?(printHandleLibrary, "_NewHandle"),
+          let dispose = providerSymbolLookup?(printHandleLibrary, "_DisposeHandle") else { return paramErr }
+    typealias NewHandle = @convention(c) (Int) -> Ref?
+    typealias DisposeHandle = @convention(c) (Ref) -> Void
+    guard let handle = unsafeBitCast(make, to: NewHandle.self)(bytes.count) else { return -108 }
+    guard let storage = handle.load(as: Ref?.self) else {
+        unsafeBitCast(dispose, to: DisposeHandle.self)(handle)
+        return -108
+    }
+    bytes.withUnsafeBytes { buffer in
+        if let base = buffer.baseAddress { storage.copyMemory(from: base, byteCount: buffer.count) }
+    }
+    flattened.pointee = handle
+    return noErr
+}
+
+@c(_PMUnflattenPageFormat)
+public func PMUnflattenPageFormat(_ flattened: Ref?, _ format: UnsafeMutablePointer<Ref?>?) -> Int32 {
+    guard let format else { return paramErr }
+    format.pointee = nil
+    guard let flattened, let size = providerSymbolLookup?(printHandleLibrary, "_GetHandleSize") else { return paramErr }
+    typealias GetHandleSize = @convention(c) (Ref) -> Int
+    let count = unsafeBitCast(size, to: GetHandleSize.self)(flattened)
+    guard count > 0, let storage = flattened.load(as: Ref?.self),
+          let decoded = try? JSONDecoder().decode(FlattenedPageFormat.self, from: Data(bytes: storage, count: count)),
+          decoded.version == 1 else { return invalidPageFormat }
+    format.pointee = makeObject(PMPageFormatObject.objCClass, PMPageFormatObject.states, decoded.pageFormat)
+    return noErr
+}
+
 @c(_PMCreatePrintSettings)
 public func PMCreatePrintSettings(_ settings: UnsafeMutablePointer<Ref?>?) -> Int32 {
     guard let settings else { return paramErr }
@@ -236,6 +299,22 @@ public func PMCreatePrintSettings(_ settings: UnsafeMutablePointer<Ref?>?) -> In
 }
 
 // MARK: Sessions
+
+@c(_PMSessionDefaultPageFormat)
+public func PMSessionDefaultPageFormat(_ session: Ref?, _ format: Ref?) -> Int32 {
+    guard Printing.session(session) != nil else { return invalidPrintSession }
+    guard let state = Printing.pageFormat(format) else { return invalidPageFormat }
+    state.copy(from: PageFormatState())
+    return noErr
+}
+
+@c(_PMSessionDefaultPrintSettings)
+public func PMSessionDefaultPrintSettings(_ session: Ref?, _ settings: Ref?) -> Int32 {
+    guard Printing.session(session) != nil else { return invalidPrintSession }
+    guard let settings, Printing.settings(settings) != nil else { return invalidPrintSettings }
+    PMPrintSettingsObject.states.set(settings, PrintSettingsState())
+    return noErr
+}
 
 @c(_PMSessionError) public func PMSessionError(_ session: Ref?) -> Int32 { Printing.session(session)?.error ?? invalidPrintSession }
 
@@ -300,7 +379,7 @@ public func PMSessionGetCGGraphicsContext(_ session: Ref?, _ context: UnsafeMuta
 public func PMGetAdjustedPageRect(_ format: Ref?, _ pageRect: UnsafeMutableRawPointer?) -> Int32 {
     guard let pageRect else { return paramErr }
     guard let state = Printing.pageFormat(format) else { return invalidPageFormat }
-    store(pageRect, top: 0, left: 0, bottom: state.imageableHeight, right: state.imageableWidth)
+    storeAdjusted(pageRect, top: 0, left: 0, bottom: state.imageableHeight, right: state.imageableWidth, state: state)
     return noErr
 }
 
@@ -311,8 +390,15 @@ public func PMGetAdjustedPaperRect(_ format: Ref?, _ paperRect: UnsafeMutableRaw
     guard let paperRect else { return paramErr }
     guard let state = Printing.pageFormat(format) else { return invalidPageFormat }
     let top = -(state.paperHeight - state.imageableY - state.imageableHeight), left = -state.imageableX
-    store(paperRect, top: top, left: left, bottom: top + state.paperHeight, right: left + state.paperWidth)
+    storeAdjusted(paperRect, top: top, left: left, bottom: top + state.paperHeight, right: left + state.paperWidth, state: state)
     return noErr
+}
+
+private func storeAdjusted(_ rect: UnsafeMutableRawPointer, top: Double, left: Double, bottom: Double, right: Double,
+                           state: PageFormatState) {
+    let horizontal = state.horizontalResolution / 72 * (100 / state.scale)
+    let vertical = state.verticalResolution / 72 * (100 / state.scale)
+    store(rect, top: top * vertical, left: left * horizontal, bottom: bottom * vertical, right: right * horizontal)
 }
 
 // MARK: Print settings
@@ -536,6 +622,44 @@ public func PMSetOrientation(_ format: Ref?, _ orientation: UInt16, _ lock: UInt
     guard let state = Printing.pageFormat(format) else { return invalidPageFormat }
     guard (1...4).contains(orientation) else { return paramErr }
     state.orientation = orientation
+    return noErr
+}
+
+// PMResolution contains two doubles, in horizontal then vertical order.
+@c(_PMGetResolution)
+public func PMGetResolution(_ format: Ref?, _ resolution: UnsafeMutableRawPointer?) -> Int32 {
+    guard let state = Printing.pageFormat(format) else { return invalidPageFormat }
+    guard let resolution else { return paramErr }
+    resolution.storeBytes(of: state.horizontalResolution, as: Double.self)
+    resolution.storeBytes(of: state.verticalResolution, toByteOffset: MemoryLayout<Double>.size, as: Double.self)
+    return noErr
+}
+
+@c(_PMSetResolution)
+public func PMSetResolution(_ format: Ref?, _ resolution: UnsafeRawPointer?) -> Int32 {
+    guard let state = Printing.pageFormat(format) else { return invalidPageFormat }
+    guard let resolution else { return paramErr }
+    let horizontal = resolution.loadUnaligned(as: Double.self)
+    let vertical = resolution.loadUnaligned(fromByteOffset: MemoryLayout<Double>.size, as: Double.self)
+    guard horizontal.isFinite, horizontal > 0, vertical.isFinite, vertical > 0 else { return paramErr }
+    state.horizontalResolution = horizontal
+    state.verticalResolution = vertical
+    return noErr
+}
+
+@c(_PMGetScale)
+public func PMGetScale(_ format: Ref?, _ scale: UnsafeMutablePointer<Double>?) -> Int32 {
+    guard let state = Printing.pageFormat(format) else { return invalidPageFormat }
+    guard let scale else { return paramErr }
+    scale.pointee = state.scale
+    return noErr
+}
+
+@c(_PMSetScale)
+public func PMSetScale(_ format: Ref?, _ scale: Double) -> Int32 {
+    guard let state = Printing.pageFormat(format) else { return invalidPageFormat }
+    guard scale.isFinite, scale > 0 else { return paramErr }
+    state.scale = scale
     return noErr
 }
 

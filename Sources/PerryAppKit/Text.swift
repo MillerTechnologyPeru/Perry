@@ -564,6 +564,32 @@ extension NSAttributedString {
     }
 }
 
+// AppKit typed streams store only the float fields selected by a bit mask.
+private func decodeTextStyleFloats(_ decoded: Coder, mask: UInt16, count: Int) -> [Float] {
+    var packed = [Float](repeating: 0, count: mask.nonzeroBitCount)
+    if !packed.isEmpty {
+        let type = "[\(packed.count)f]"
+        packed.withUnsafeMutableBytes { bytes in
+            type.withCString { decoded.coder.sendDecodeValue(ofObjCType: $0, at: bytes.baseAddress!) }
+        }
+    }
+    var values = packed.makeIterator()
+    return (0..<count).map { mask & (1 << $0) != 0 ? values.next()! : 0 }
+}
+
+private func encodeTextStyleFloats(_ encoder: Encoder, _ values: [Float]) {
+    guard !values.isEmpty else { return }
+    typealias Encode = @convention(c) (
+        UnsafeMutableRawPointer, UnsafeRawPointer, UnsafePointer<CChar>, UnsafeRawPointer
+    ) -> Void
+    let encode = unsafeBitCast(ObjCRuntime.msgSend, to: Encode.self)
+    "[\(values.count)f]".withCString { type in
+        values.withUnsafeBytes {
+            encode(encoder.coder.objcObject, ObjCRuntime.selector("encodeValueOfObjCType:at:"), type, $0.baseAddress!)
+        }
+    }
+}
+
 // MARK: - NSParagraphStyle
 
 @ObjCClass("NSParagraphStyle")
@@ -595,10 +621,75 @@ open class NSParagraphStyle: NSObject {
         super.init()
         guard let coder else { return }
         let decoded = Coder(coder: coder)
-        if decoded.has("NSAlignment") { alignment = decoded.integer("NSAlignment") }
-        lineBreakMode = decoded.integer("NSLineBreakMode")
-        lineSpacing = decoded.double("NSLineSpacing")
-        paragraphSpacing = decoded.double("NSParagraphSpacing")
+        if decoded.isKeyed {
+            if decoded.has("NSAlignment") { alignment = Alignment.fromArchive(decoded.integer("NSAlignment")) }
+            lineBreakMode = decoded.integer("NSLineBreakMode")
+            for (name, field) in Self.archivedLengths {
+                self[keyPath: field] = decoded.double(name)
+            }
+            if decoded.has("NSWritingDirection") { baseWritingDirection = decoded.integer("NSWritingDirection") }
+            hyphenationFactor = decoded.double("NSHyphenationFactor")
+            allowsDefaultTighteningForTruncation = decoded.bool("NSAllowsDefaultTighteningForTruncation")
+            tabStops = decoded.object("NSTabStops")
+            textBlocks = decoded.object("NSTextBlocks")
+            textLists = decoded.object("NSTextLists")
+        } else {
+            alignment = Alignment.fromArchive(Int(decoded.value("C", UInt8(0))))
+            lineBreakMode = Int(decoded.value("C", UInt8(0)))
+            tabStops = decoded.nextObject()
+            let mask = decoded.value("S", UInt16(0))
+            let fields = decodeTextStyleFloats(decoded, mask: mask, count: Self.archivedLengths.count + 1)
+            for (index, entry) in Self.archivedLengths.enumerated() {
+                self[keyPath: entry.1] = CGFloat(fields[index])
+            }
+            hyphenationFactor = fields[Self.archivedLengths.count]
+        }
+    }
+
+    // Order of the floating point fields in an AppKit typed stream.
+    nonisolated(unsafe) private static let archivedLengths: [(String, ReferenceWritableKeyPath<NSParagraphStyle, CGFloat>)] = [
+        ("NSLineSpacing", \.lineSpacing),
+        ("NSParagraphSpacing", \.paragraphSpacing),
+        ("NSHeadIndent", \.headIndent),
+        ("NSTailIndent", \.tailIndent),
+        ("NSFirstLineHeadIndent", \.firstLineHeadIndent),
+        ("NSMinLineHeight", \.minimumLineHeight),
+        ("NSMaxLineHeight", \.maximumLineHeight),
+        ("NSLineHeightMultiple", \.lineHeightMultiple),
+        ("NSParagraphSpacingBefore", \.paragraphSpacingBefore),
+        ("NSDefaultTabInterval", \.defaultTabInterval),
+    ]
+
+    @ObjCMethod("encodeWithCoder:")
+    func encode(with coder: NSObject?) {
+        guard let coder else { return }
+        let encoder = Encoder(coder: coder)
+        if encoder.isKeyed {
+            encoder.integer(Alignment.fromArchive(alignment), "NSAlignment")
+            encoder.integer(lineBreakMode, "NSLineBreakMode")
+            for (name, field) in Self.archivedLengths {
+                encoder.double(Double(self[keyPath: field]), name)
+            }
+            encoder.integer(baseWritingDirection, "NSWritingDirection")
+            encoder.double(Double(hyphenationFactor), "NSHyphenationFactor")
+            encoder.bool(allowsDefaultTighteningForTruncation, "NSAllowsDefaultTighteningForTruncation")
+            encoder.object(tabStops, "NSTabStops")
+            encoder.object(textBlocks, "NSTextBlocks")
+            encoder.object(textLists, "NSTextLists")
+        } else {
+            encoder.value("C", UInt8(truncatingIfNeeded: Alignment.fromArchive(alignment)))
+            encoder.value("C", UInt8(truncatingIfNeeded: lineBreakMode))
+            encoder.nextObject(tabStops)
+            let fields = Self.archivedLengths.map { Float(self[keyPath: $0.1]) } + [hyphenationFactor]
+            var mask: UInt16 = 0
+            var values: [Float] = []
+            for (index, value) in fields.enumerated() where value != 0 {
+                mask |= 1 << index
+                values.append(value)
+            }
+            encoder.value("S", mask)
+            encodeTextStyleFloats(encoder, values)
+        }
     }
 
     @ObjCClassMethod("defaultParagraphStyle") static func defaultParagraphStyle() -> NSParagraphStyle { NSParagraphStyle() }
@@ -685,7 +776,46 @@ open class NSShadow: NSObject {
     public required override init() { super.init() }
 
     @ObjCMethod("initWithCoder:")
-    public required init(coder: NSObject?) { super.init() }
+    public required init(coder: NSObject?) {
+        super.init()
+        guard let coder else { return }
+        let decoded = Coder(coder: coder)
+        if decoded.isKeyed {
+            offset = CGSize(width: decoded.double("NSShadowHoriz"), height: decoded.double("NSShadowVert"))
+            blurRadius = decoded.double("NSShadowBlurRadius")
+            if decoded.has("NSShadowColor") { color = decoded.object("NSShadowColor") }
+        } else {
+            let mask = decoded.value("S", UInt16(0))
+            if mask & 0x8000 != 0 { _ = decoded.nextObject() }
+            if mask & 0x4000 != 0 { color = decoded.nextObject() }
+            let fields = decodeTextStyleFloats(decoded, mask: mask & 0x3fff, count: 3)
+            offset = CGSize(width: CGFloat(fields[0]), height: CGFloat(fields[1]))
+            blurRadius = CGFloat(fields[2])
+        }
+    }
+
+    @ObjCMethod("encodeWithCoder:")
+    func encode(with coder: NSObject?) {
+        guard let coder else { return }
+        let encoder = Encoder(coder: coder)
+        if encoder.isKeyed {
+            encoder.double(Double(offset.width), "NSShadowHoriz")
+            encoder.double(Double(offset.height), "NSShadowVert")
+            encoder.double(Double(blurRadius), "NSShadowBlurRadius")
+            Send.void(coder.objcObject, "encodeObject:forKey:", color?.objcObject, "NSShadowColor".objCArgument())
+        } else {
+            let fields = [Float(offset.width), Float(offset.height), Float(blurRadius)]
+            var mask: UInt16 = 0x4000
+            var values: [Float] = []
+            for (index, value) in fields.enumerated() where value != 0 {
+                mask |= 1 << index
+                values.append(value)
+            }
+            encoder.value("S", mask)
+            encoder.nextObject(color)
+            encodeTextStyleFloats(encoder, values)
+        }
+    }
 
     @ObjCMethod("shadowOffset") func shadowOffset() -> CGSize { offset }
     @ObjCMethod("setShadowOffset:") func setShadowOffset(_ value: CGSize) { offset = value }

@@ -63,7 +63,17 @@ private func styleFont(_ style: GraphiteText.ATSUStyle) -> (font: UInt32, size: 
 }
 
 private func names(_ font: UInt32) -> FontNames? {
-    atsuFace(font).map { FontNames(table: $0.table("name") ?? []) }
+    guard atsuIsFont(font) else { return nil }
+    let tag = FourCharCode("name").rawValue
+    var length = 0
+    guard FMGetFontTable(font, tag, 0, 0, nil, &length) == noErr, length > 0 else {
+        return FontNames(table: [])
+    }
+    // Read the font's name table directly. ATSU font enumeration can visit
+    // several faces in one collection without needing their outlines.
+    var table = [UInt8](repeating: 0, count: length)
+    let status = table.withUnsafeMutableBytes { FMGetFontTable(font, tag, 0, $0.count, $0.baseAddress, nil) }
+    return FontNames(table: status == noErr ? table : [])
 }
 
 /// A font's full name, Macintosh platform, as a stream names it.

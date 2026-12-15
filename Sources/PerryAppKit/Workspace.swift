@@ -346,6 +346,29 @@ open class NSWorkspace: NSObject {
     @ObjCMethod("mountedRemovableMedia")
     func mountedRemovableMedia() -> NSObject { mountedVolumePaths(matching: "NSURLVolumeIsRemovableKey") }
 
+    @ObjCMethod("getFileSystemInfoForPath:isRemovable:isWritable:isUnmountable:description:type:")
+    func getFileSystemInfo(_ path: String?, isRemovable: UnsafeMutablePointer<Bool>?, isWritable: UnsafeMutablePointer<Bool>?,
+                           isUnmountable: UnsafeMutablePointer<Bool>?, description: UnsafeMutablePointer<UnsafeMutableRawPointer?>?,
+                           type: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Bool {
+        guard let path, !path.isEmpty, access(path, F_OK) == 0, let url = NSURL.make(fileURLWithPath: path) else { return false }
+        typealias Resource = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutablePointer<UnsafeMutableRawPointer?>,
+                                              UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> Bool
+        let read = unsafeBitCast(ObjCRuntime.msgSend, to: Resource.self)
+        let selector = ObjCRuntime.selector("getResourceValue:forKey:error:")
+        func value(_ key: String) -> UnsafeMutableRawPointer? {
+            var result: UnsafeMutableRawPointer?
+            return read(url.objcObject, selector, &result, key.objCArgument(), nil) ? result : nil
+        }
+        guard let readOnly = value("NSURLVolumeIsReadOnlyKey") else { return false }
+        isWritable?.pointee = !Send.bool(readOnly, "boolValue")
+        isRemovable?.pointee = Send.bool(value("NSURLVolumeIsRemovableKey"), "boolValue")
+        isUnmountable?.pointee = Send.bool(value("NSURLVolumeIsEjectableKey"), "boolValue")
+        let format = value("NSURLVolumeTypeNameKey")
+        description?.pointee = value("NSURLVolumeLocalizedFormatDescriptionKey") ?? format
+        type?.pointee = format
+        return true
+    }
+
     private func mountedVolumePaths(matching key: String) -> NSObject {
         let manager = Send.object(Classes.named("NSFileManager")?.pointer, "defaultManager")
         typealias Volumes = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer?, UInt) -> UnsafeMutableRawPointer?

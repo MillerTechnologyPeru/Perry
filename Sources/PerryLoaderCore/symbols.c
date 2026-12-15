@@ -581,8 +581,8 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
         snprintf(out, out_size, "UniformTypeIdentifiers");
         return true;
     }
-    // Accelerate's sub-frameworks (vecLib, vImage) are the umbrella's provider.
-    if (strstr(install_name, "/Accelerate.framework/")) {
+    // Accelerate also provides the standalone vecLib from older macOS.
+    if (strstr(install_name, "/Accelerate.framework/") || strstr(install_name, "/vecLib.framework/")) {
         snprintf(out, out_size, "Accelerate");
         return true;
     }
