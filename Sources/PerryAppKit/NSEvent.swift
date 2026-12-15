@@ -287,8 +287,9 @@ open class NSEvent: NSObject {
     @ObjCClassMethod("doubleClickInterval") static func doubleClickInterval() -> Double { 0.5 }
     @ObjCClassMethod("keyRepeatDelay") static func keyRepeatDelay() -> Double { 0.5 }
     @ObjCClassMethod("keyRepeatInterval") static func keyRepeatInterval() -> Double { 0.083 }
-    @ObjCClassMethod("isMouseCoalescingEnabled") static func isMouseCoalescingEnabled() -> Bool { true }
-    @ObjCClassMethod("setMouseCoalescingEnabled:") static func setMouseCoalescingEnabled(_ enabled: Bool) {}
+    nonisolated(unsafe) private static var coalescing = true
+    @ObjCClassMethod("isMouseCoalescingEnabled") static func isMouseCoalescingEnabled() -> Bool { coalescing }
+    @ObjCClassMethod("setMouseCoalescingEnabled:") static func setMouseCoalescingEnabled(_ enabled: Bool) { coalescing = enabled }
     @ObjCClassMethod("isSwipeTrackingFromScrollEventsEnabled") static func classSwipeTracking() -> Bool { false }
     @ObjCClassMethod("startPeriodicEventsAfterDelay:withPeriod:") static func startPeriodicEvents(afterDelay delay: Double, period: Double) {}
     @ObjCClassMethod("stopPeriodicEvents") static func stopPeriodicEvents() {}
