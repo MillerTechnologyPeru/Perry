@@ -1055,6 +1055,20 @@ kern_return_t darwin_thread_policy_set(mach_port_t thread, int flavor, const int
     return KERN_SUCCESS;
 }
 
+// The legacy Mach policy numbers select a scheduling mode. Keep the same
+// host scheduling behaviour as thread_policy_set.
+kern_return_t darwin_thread_policy(mach_port_t thread, int policy, const int32_t *base, uint32_t count, int set_limit)
+    DARWIN_SYMBOL(thread_policy);
+kern_return_t darwin_thread_policy(mach_port_t thread, int policy, const int32_t *base, uint32_t count, int set_limit) {
+    (void)set_limit;
+    enum { POLICY_TIMESHARE = 1, POLICY_RR = 2, POLICY_FIFO = 4 };
+    if (!base || (policy != POLICY_TIMESHARE && policy != POLICY_RR && policy != POLICY_FIFO) ||
+        count < (policy == POLICY_RR ? 2u : 1u))
+        return KERN_INVALID_ARGUMENT;
+    int32_t timeshare = policy == POLICY_TIMESHARE;
+    return darwin_thread_policy_set(thread, 1 /* THREAD_EXTENDED_POLICY */, &timeshare, 1);
+}
+
 // A thread's scheduling policy, which is the host's: each flavor's default.
 // THREAD_EXTENDED_POLICY (1) timeshares, THREAD_TIME_CONSTRAINT_POLICY (2)
 // has no constraint, THREAD_PRECEDENCE_POLICY (3) importance 0, and
