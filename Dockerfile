@@ -9,7 +9,7 @@ RUN apt-get update \
         libxml2-dev zlib1g-dev libbz2-dev libexpat1-dev libxar1 \
         libssl-dev openssl-provider-legacy liblzma-dev liblz4-dev libbrotli-dev curl ca-certificates \
         libpng-dev libjpeg62-turbo-dev libgif-dev libwebp-dev libheif-dev \
-        libcairo2-dev libfreetype-dev libfontconfig-dev pkgconf fonts-dejavu-core libopenblas-dev \
+        libcairo2-dev libfreetype-dev libfontconfig-dev libharfbuzz-dev pkgconf fonts-dejavu-core libopenblas-dev \
         libjavascriptcoregtk-4.1-dev libsdl3-dev \
  && rm -rf /var/lib/apt/lists/*
 
