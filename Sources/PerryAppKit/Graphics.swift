@@ -480,6 +480,14 @@ open class NSColor: NSObject {
     static func controlAlternatingRowBackgroundColors() -> NSObject { alternatingContentBackgroundColors() }
     /// Blue, or graphite for a gray accent.
     @ObjCClassMethod("currentControlTint") static func currentControlTint() -> UInt { UInt(Appearances.desktop.controlTint) }
+    /// +colorForControlTint: the color a control tint selects with: the
+    /// current one's is the system's, the other's the blue or graphite
+    /// Aqua had (NSBlueControlTint 1, NSGraphiteControlTint 6).
+    @ObjCClassMethod("colorForControlTint:")
+    static func color(forControlTint tint: UInt) -> NSColor {
+        if tint == 0 || tint == currentControlTint() { return alternateSelectedControlColor() }
+        return tint == 6 ? NSColor(red: 0.51, green: 0.56, blue: 0.62, alpha: 1) : NSColor(red: 0.22, green: 0.46, blue: 0.84, alpha: 1)
+    }
 
     @ObjCMethod("redComponent") func redComponent() -> CGFloat { red }
     @ObjCMethod("greenComponent") func greenComponent() -> CGFloat { green }

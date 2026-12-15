@@ -82,6 +82,16 @@ public func GetProcessForPID(_ pid: Int32, _ psn: UnsafeMutableRawPointer?) -> I
     return Int32(noErr)
 }
 
+/// OSStatus GetProcessPID(const ProcessSerialNumber *, pid_t *): this
+/// process's pid, for its own serial number; any other is no process here.
+@c(_GetProcessPID)
+public func GetProcessPID(_ psn: UnsafeRawPointer?, _ pid: UnsafeMutablePointer<Int32>?) -> Int32 {
+    guard psn != nil, let pid else { return Int32(paramErr) }
+    guard Processes.isOwn(psn) else { return Int32(procNotFound) }
+    pid.pointee = getpid()
+    return Int32(noErr)
+}
+
 /// OSErr GetNextProcess(ProcessSerialNumber *): from kNoProcess ({ 0, 0 })
 /// this process, then procNotFound.
 @c(_GetNextProcess)
