@@ -413,6 +413,8 @@ void carbon_InitCursor(void) {
     }
 }
 
+void carbon_cursor_named(const char *name) { SEND(SEND(CLASS("NSCursor"), name), "set"); }
+
 void carbon_HideCursor(void) CARBON_SYMBOL(HideCursor);
 void carbon_HideCursor(void) {
     if (cursor_hidden++ == 0) SEND(CLASS("NSCursor"), "hide");

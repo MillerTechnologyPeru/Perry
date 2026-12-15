@@ -383,6 +383,7 @@ let package = Package(
                 .product(name: "GraphiteFiles", package: "Graphite"),
                 .product(name: "GraphiteResources", package: "Graphite"),
                 .product(name: "GraphiteEvents", package: "Graphite"),
+                .product(name: "GraphiteAppearance", package: "Graphite"),
                 .product(name: "GraphiteText", package: "Graphite"),
             ],
             exclude: ["exports.txt"]

@@ -1138,7 +1138,7 @@ static OSStatus draw_layout_in_context(atsu_layout *layout, uint32_t start, uint
     save(context);
     set_font(context, font);
     set_size(context, style->size / 65536.0);
-    set_color(context, style->red, style->green, style->blue, style->alpha);
+    if (!layout->context_color) set_color(context, style->red, style->green, style->blue, style->alpha);
     for (size_t index = 0; index + 1 < count; index++) {
         uint32_t character = start + records[index].originalOffset / 2;
         if (layout_text(layout)[character] < 0x20) continue;
