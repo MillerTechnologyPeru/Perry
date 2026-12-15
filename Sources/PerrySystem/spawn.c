@@ -370,21 +370,34 @@ static const char vm_stat_script[] =
     " row(\"Swapins\", swapped); row(\"Swapouts\", 0) }"
     "' /proc/meminfo";
 
-// /bin/sh's arguments to run the Darwin command `path` names in place of a
-// program, when there is none at `path`: sh -c <script> <name> <arguments>.
-// NULL when it is not one of those. The caller frees the array.
+// Linux's sysctl, for the keys Darwin programs ask it for that Linux names
+// differently or lacks: the page size, which Electron apps (through
+// systeminformation and Heroic) multiply the vm_stat counts by, and the
+// memory size. Anything else goes to the real sysctl, which is $0.
+static const char sysctl_script[] =
+    "if [ \"$1\" = -n ]; then case \"$2\" in"
+    " vm.pagesize|hw.pagesize) echo " _STR(EMULATED_PAGE_SIZE) "; exit 0;;"
+    " hw.memsize) awk '/^MemTotal:/ { print $2 * 1024 }' /proc/meminfo; exit 0;;"
+    " esac; fi; exec \"$0\" \"$@\"";
+
+// /bin/sh's arguments to run the Darwin command `path` names in place of the
+// Linux program there (or none): sh -c <script> <path> <arguments>. NULL
+// when it is not one of those. The caller frees the array.
 static char **emulated_command(const char *path, char *const argv[]) {
     const char *base = strrchr(path, '/');
     base = base ? base + 1 : path;
-    if (strcmp(base, "vm_stat") != 0 || access(path, X_OK) == 0) return NULL;
+    const char *script;
+    if (strcmp(base, "vm_stat") == 0 && access(path, X_OK) != 0) script = vm_stat_script;
+    else if (strcmp(base, "sysctl") == 0 && !is_macho(path)) script = sysctl_script;
+    else return NULL;
     size_t count = 0;
     while (argv && argv[count]) count++;
     char **arguments = calloc(count + 4, sizeof *arguments);
     if (!arguments) return NULL;
     arguments[0] = "/bin/sh";
     arguments[1] = "-c";
-    arguments[2] = (char *)vm_stat_script;
-    arguments[3] = (char *)base;
+    arguments[2] = (char *)script;
+    arguments[3] = (char *)path;
     for (size_t index = 1; index < count; index++) arguments[index + 3] = argv[index];
     return arguments;
 }
