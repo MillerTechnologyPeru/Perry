@@ -295,7 +295,7 @@ enum PropertyLists {
         if let list = BinaryPropertyList(bytes) { return (list.value(list.top), binary) }
         let text = PropertyLists.text(bytes)
         let trimmed = text.drop { $0.isWhitespace || $0 == "\u{FEFF}" }
-        if trimmed.hasPrefix("<?xml") || trimmed.hasPrefix("<!DOCTYPE") || trimmed.hasPrefix("<plist") {
+        if trimmed.hasPrefix("<?xml") || trimmed.hasPrefix("<!DOCTYPE") || trimmed.hasPrefix("<!--") || trimmed.hasPrefix("<plist") {
             return parseXML(bytes).map { ($0, xml) }
         }
         var parser = OpenStepParser(Array(text.unicodeScalars))
