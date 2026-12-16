@@ -117,6 +117,9 @@ enum Registry {
         if let name = dictionary.object("IONameMatch"), name.isString {
             return entries.filter { $0.value.name == name.stringValue }.map(\.key).sorted()
         }
+        if let properties = dictionary.object("IOPropertyMatch") {
+            return USBDisks.matching(properties: NSDictionary(properties.objcObject))
+        }
         if let id = dictionary.object("IORegistryEntryID") {
             typealias Get = @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?) -> Int64
             let value = unsafeBitCast(ObjCRuntime.msgSend, to: Get.self)(id.objcObject, ObjCRuntime.selector("longLongValue"))
@@ -468,6 +471,11 @@ public func IONotificationPortSetDispatchQueue(_ port: UnsafeMutableRawPointer?,
 public func IOCreatePlugInInterfaceForService(_ service: Handle, _ pluginType: UnsafeRawPointer?, _ interfaceType: UnsafeRawPointer?,
                                               _ interface: UnsafeMutablePointer<UnsafeMutableRawPointer?>?,
                                               _ score: UnsafeMutablePointer<Int32>?) -> Int32 {
+    if let plugin = USBDisks.scsiPlugin(for: service) {
+        interface?.pointee = plugin
+        score?.pointee = 0
+        return IOReturn.success
+    }
     guard Registry.entry(service)?.className == "IOHIDDevice" else {
         Trace.log("no plug-in for \(String(service, radix: 16)) (\(Registry.entry(service)?.className ?? "no entry"))")
         interface?.pointee = nil
