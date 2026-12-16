@@ -359,6 +359,17 @@ public func perryCGFontCreatePathForGlyph(_ font: Ref?, _ glyph: UInt16, _ scale
     return path
 }
 
+/// A glyph's outline for a font of size 1, through the text transform, as a
+/// path the caller releases. cairo's Quartz fonts, Firefox's among them, look
+/// this up by name, and make no font without it.
+@c(_CGFontGetGlyphPath)
+public func CGFontGetGlyphPath(_ font: Ref?, _ transform: UnsafePointer<CPerryGeometry.CGAffineTransform>?, _ unused: Int32,
+                               _ glyph: UInt16) -> Ref? {
+    let em = CGFontGetUnitsPerEm(font)
+    guard em > 0 else { return nil }
+    return perryCGFontCreatePathForGlyph(font, glyph, 1 / CGFloat(em), transform)
+}
+
 extension Fonts {
     /// An outline's contours as path commands, as FT_Outline_Decompose
     /// walks them: on-curve points, quadratic (conic) control points with
