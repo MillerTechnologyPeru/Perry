@@ -88,6 +88,24 @@ struct AudioUnitAndStreamTests {
         var format = AudioStreamBasicDescription()
         #expect(withUnsafeMutablePointer(to: &format) { mediaStreamGet(handle, 0x6466_6D74, &size, $0) } == 0)
         #expect(format.mSampleRate == 48_000)
+
+        let closing = AudioProbe()
+        let closeOnProperty: StreamPropertyProc = { user, stream, id, _ in
+            guard let user else { return }
+            let probe = Unmanaged<AudioProbe>.fromOpaque(user).takeUnretainedValue()
+            probe.property(id, stream)
+            if probe.snapshot.0.count == 1 {
+                #expect(mediaStreamClose(stream) == 0)
+            }
+        }
+        let context = Unmanaged.passUnretained(closing).toOpaque()
+        var second: UnsafeMutableRawPointer?
+        #expect(mediaStreamOpen(context, closeOnProperty, streamPackets, 0, &second) == 0)
+        closing.handle = try #require(second)
+        _ = wave.withUnsafeBytes { mediaStreamParse(second, UInt32(wave.count), $0.baseAddress, 0) }
+        #expect(closing.snapshot.0.count == 1)
+        #expect(closing.snapshot.1.isEmpty)
+        #expect(closing.snapshot.3)
     }
 
     @Test func rendersThroughUnitAndRemovesNotify() throws {
