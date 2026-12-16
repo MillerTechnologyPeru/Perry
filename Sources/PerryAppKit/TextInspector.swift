@@ -560,8 +560,8 @@ extension TextInspector {
         let (h, s, v) = (panelHue, panelSaturation, chosen.brightnessComponent())
         let center = bounds.midX
         let step: CGFloat = 2
-        for y in stride(from: -84, through: 84, by: step) {
-            for x in stride(from: -84, through: 84, by: step) {
+        for y in stride(from: -84 as CGFloat, through: 84, by: step) {
+            for x in stride(from: -84 as CGFloat, through: 84, by: step) {
                 let r = sqrt(x * x + y * y) / 84
                 guard r <= 1 else { continue }
                 let angle = atan2(-y, x) / (2 * CGFloat.pi)

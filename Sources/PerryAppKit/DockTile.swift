@@ -356,7 +356,7 @@ open class IFColor: NSObject {
 open class IFImage: NSObject {
     var bitmap: NSImage?
     @ObjCMethod("initWithCGImage:scale:")
-    func initialize(_ cgImage: UnsafeMutableRawPointer?, scale: Double) -> IFImage {
+    func initialize(_ cgImage: UnsafeMutableRawPointer?, scale: CGFloat) -> IFImage {
         let value = IFImage()
         if let cgImage {
             let image = NSImage(cgImage: cgImage, size: .zero)
