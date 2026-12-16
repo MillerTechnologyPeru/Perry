@@ -16,11 +16,16 @@ import PerryObjCInterop
 
 /// The CFTypeIDs Perry gives Core Text's types, as UIKit's Core Text does.
 enum CoreTextTypeIDs {
-    static let line: UInt = 0x50_06
     static let fontDescriptor: UInt = 0x50_02
     static let glyphInfo: UInt = 0x50_03
+    static let framesetter: UInt = 0x50_04
+    static let frame: UInt = 0x50_05
+    static let line: UInt = 0x50_06
     static let run: UInt = 0x50_07
+    static let runDelegate: UInt = 0x50_08
     static let typesetter: UInt = 0x50_09
+    static let paragraphStyle: UInt = 0x50_0B
+    static let textTab: UInt = 0x50_0C
 }
 
 // MARK: - Glyph layout
@@ -636,6 +641,9 @@ final class CTTypesetter: NSObject {
     var engine: EngineText?
     var units: [UInt16] = []
     var runs: [CTLine.Run] = []
+    /// What it was made from without the engine, for a framesetter of it.
+    var string: NSObject?
+    var options: NSObject?
 
     @ObjCMethod("init")
     public required override init() { super.init() }
@@ -671,6 +679,8 @@ public func CTTypesetterCreateWithAttributedStringAndOptions(_ string: UnsafeMut
         typesetter.engine = engine
         return typesetter.objCOwnedReturnValue()
     }
+    typesetter.string = Send.object(string, "copy").map { NSObject(objCOwned: $0) }
+    typesetter.options = options.map(NSObject.init)
     typesetter.units = CTLine.units(string)
     typesetter.runs = CTLine.attributeRuns(of: string, units: typesetter.units, in: 0..<typesetter.units.count)
     return typesetter.objCOwnedReturnValue()
