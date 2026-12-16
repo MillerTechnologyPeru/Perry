@@ -47,11 +47,11 @@ private func entry(_ dictionary: id?, _ key: String) -> id? {
 
 // MARK: - Interfaces
 
-/// What an NSXPCInterface was made for. Nothing is encoded here, so the
-/// classes arguments may be are not kept; the XPC types set are, to be
-/// asked for again.
+/// Protocol and argument configuration for an NSXPCInterface.
 final class InterfaceStorage {
     var proto: id?
+    let classMonitor = Monitor()
+    var argumentClasses: [String: ObjCObject] = [:]
     /// xpc_type_t, by selector, argument and whether of the reply.
     var xpcTypes: [String: UnsafeMutableRawPointer] = [:]
 
@@ -90,10 +90,30 @@ public class NSXPCInterface: NSObject {
     }
 
     @ObjCMethod("setClasses:forSelector:argumentIndex:ofReply:")
-    func setClasses(_ classes: UnsafeMutableRawPointer?, selector: UnsafeRawPointer?, argument: UInt, ofReply: Bool) {}
+    func setClasses(_ classes: id?, selector: UnsafeRawPointer?, argument: UInt, ofReply: Bool) {
+        guard let storage = Storage.get(objcObject, as: InterfaceStorage.self) else { return }
+        let key = InterfaceStorage.key(selector, argument, ofReply)
+        let copy = classes.flatMap { send($0, "copy") }
+        storage.classMonitor.locked {
+            storage.argumentClasses[key] = copy.map(ObjCObject.init)
+        }
+        ObjC.release(copy)
+    }
+
+    @ObjCMethod("setClass:forSelector:argumentIndex:ofReply:")
+    func setClass(_ objectClass: id?, selector: UnsafeRawPointer?, argument: UInt, ofReply: Bool) {
+        let classes = objectClass.flatMap { send(classNamed("NSSet"), "setWithObject:", $0) }
+        setClasses(classes, selector: selector, argument: argument, ofReply: ofReply)
+    }
 
     @ObjCMethod("classesForSelector:argumentIndex:ofReply:")
-    func classes(selector: UnsafeRawPointer?, argument: UInt, ofReply: Bool) -> UnsafeMutableRawPointer? { nil }
+    func classes(selector: UnsafeRawPointer?, argument: UInt, ofReply: Bool) -> id? {
+        guard let storage = Storage.get(objcObject, as: InterfaceStorage.self) else { return nil }
+        let key = InterfaceStorage.key(selector, argument, ofReply)
+        return storage.classMonitor.locked {
+            ObjC.autorelease(ObjC.retain(storage.argumentClasses[key]?.id))
+        }
+    }
 
     @ObjCMethod("setInterface:forSelector:argumentIndex:ofReply:")
     func setInterface(_ interface: UnsafeMutableRawPointer?, selector: UnsafeRawPointer?, argument: UInt, ofReply: Bool) {}
@@ -131,6 +151,8 @@ final class ConnectionStorage {
     var invalidationHandler: id?
     var invalidated = false
     var serviceName: String?
+    private let queueMonitor = Monitor()
+    private var queue: ObjCObject?
     #if arch(x86_64)
     private let namedLock = XPCLock()
     private var stream: NamedXPCStream?
@@ -162,6 +184,18 @@ final class ConnectionStorage {
     var resumed = false
     /// The listener's end, which this end keeps (+1) once accepted.
     var acceptedPeer: id?
+
+    var callbackQueue: ObjCObject? { queueMonitor.locked { queue } }
+
+    func setCallbackQueue(_ queue: id) {
+        queueMonitor.locked { self.queue = ObjCObject(queue) }
+    }
+
+    @discardableResult
+    func deliverOnQueue(_ body: @escaping () -> Void) -> Bool {
+        guard let queue = callbackQueue else { return false }
+        return DispatchedWork.async(queue.id, body)
+    }
 
     func replace(_ old: inout id?, with new: id?) {
         _ = ObjC.retain(new)
@@ -223,7 +257,7 @@ public class PerryXPCProxy: NSObject {
         #if arch(x86_64)
         if storage.connection.serviceName != nil, let invocation, let arguments = Invocations.storage(invocation) {
             if storage.synchronous {
-                if !NamedXPC.call(arguments, on: storage.connection) { Self.reportFailure(storage) }
+                if !NamedXPC.call(arguments, on: storage.connection, synchronous: true) { Self.reportFailure(storage) }
             } else {
                 _ = send(invocation, "retainArguments")
                 let owned = ObjCObject(invocation)
@@ -245,9 +279,10 @@ public class PerryXPCProxy: NSObject {
                                         description: "Couldn’t communicate with a helper application.")
             .map { ObjCObject($0) }
         let block = ObjCObject(objCOwned: handler)
-        ItemProviderQueue.background {
+        let deliver = {
             Blocks.invoke(block.id, as: (@convention(c) (id, id?) -> Void).self)(block.id, error?.id)
         }
+        if !storage.connection.deliverOnQueue(deliver) { ItemProviderQueue.background(deliver) }
     }
 
     /// A selector's type encoding in the remote interface's protocol, or in
@@ -355,6 +390,17 @@ public class NSXPCConnection: NSObject {
     @ObjCMethod("serviceName") func serviceName() -> String? { storage?.serviceName }
     @ObjCMethod("endpoint") func endpoint() -> UnsafeMutableRawPointer? { storage?.endpoint?.id }
 
+    @ObjCMethod("_queue")
+    func callbackQueue() -> UnsafeMutableRawPointer? {
+        ObjC.autorelease(ObjC.retain(storage?.callbackQueue?.id))
+    }
+
+    @ObjCMethod("_setQueue:")
+    func setCallbackQueue(_ queue: UnsafeMutableRawPointer?) {
+        guard let queue else { Exceptions.raise(name: "NSInvalidArgumentException", reason: "An XPC connection requires a nonnull queue.") }
+        storage?.setCallbackQueue(queue)
+    }
+
     @ObjCClassMethod("currentConnection")
     static func currentConnection(_ cls: ObjCClass) -> UnsafeMutableRawPointer? {
         #if arch(x86_64)
@@ -448,9 +494,10 @@ public class NSXPCConnection: NSObject {
     @ObjCMethod("scheduleSendBarrierBlock:")
     func scheduleSendBarrierBlock(_ block: UnsafeMutableRawPointer?) {
         guard let block = block.flatMap({ ObjC.retainBlock($0) }).map({ ObjCObject(objCOwned: $0) }) else { return }
-        ItemProviderQueue.background {
+        let deliver = {
             Blocks.invoke(block.id, as: (@convention(c) (id) -> Void).self)(block.id)
         }
+        if storage?.deliverOnQueue(deliver) != true { ItemProviderQueue.background(deliver) }
     }
 
     @ObjCMethod("auditSessionIdentifier") func auditSessionIdentifier() -> Int32 { 0 }
@@ -495,7 +542,9 @@ public class NSXPCConnection: NSObject {
         #endif
         storage.listener?.pending.removeAll { $0.id == objcObject }
         if let handler = storage.invalidationHandler {
-            Blocks.invoke(handler, as: (@convention(c) (id) -> Void).self)(handler)
+            let block = ObjCObject(handler)
+            let deliver = { Blocks.invoke(block.id, as: (@convention(c) (id) -> Void).self)(block.id) }
+            if !storage.deliverOnQueue(deliver) { deliver() }
         }
     }
 
