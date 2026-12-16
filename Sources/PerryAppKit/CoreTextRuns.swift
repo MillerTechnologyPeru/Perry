@@ -887,7 +887,6 @@ public func CTFontDescriptorCreateWithAttributesAndOptions(_ attributes: ObjectR
     } else {
         descriptor = CTFontDescriptor.make(attributes?.objcObject)
     }
-    let descriptor = CTFontDescriptor.make(dictionary.objcObject)
     descriptor.options = options
     return descriptor.objCOwnedReturnValue()
 }
