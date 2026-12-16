@@ -37,7 +37,9 @@ final class Canvas {
     private var fillPattern: PatternFill?
     private var patternComponents = 0
     var patternPhase = (0.0, 0.0)
-    private var savedState: [(Double, PatternFill?, Int, (Double, Double))] = []
+    private var savedState: [(Double, PatternFill?, Int, (Double, Double), PatternFill?, Int)] = []
+    private var strokePattern: PatternFill?
+    private var strokeComponents = 0
 
     /// A canvas drawing into `memory` itself, which must be ARGB32
     /// (`opaque`: RGB24) with the given row length; or into its own memory.
@@ -97,13 +99,13 @@ final class Canvas {
     // MARK: State
 
     func save() {
-        savedState.append((fontSize, fillPattern, patternComponents, patternPhase))
+        savedState.append((fontSize, fillPattern, patternComponents, patternPhase, strokePattern, strokeComponents))
         context.saveGState()
     }
     func restore() {
         guard let saved = savedState.popLast() else { return }
         context.restoreGState()
-        (fontSize, fillPattern, patternComponents, patternPhase) = saved
+        (fontSize, fillPattern, patternComponents, patternPhase, strokePattern, strokeComponents) = saved
     }
 
     func setFill(_ r: Double, _ g: Double, _ b: Double, _ a: Double) {
@@ -116,20 +118,36 @@ final class Canvas {
         patternComponents = ColorSpaces.state(space?.base)?.components ?? 0
     }
 
+    func setStrokeColorSpace(_ space: ColorSpaceState?) {
+        strokePattern = nil
+        strokeComponents = ColorSpaces.state(space?.base)?.components ?? 0
+    }
+
     func setFillPattern(_ pattern: PatternState?, components: UnsafePointer<CGFloat>?) {
-        guard let pattern, let components else { return }
+        fillPattern = makePattern(pattern, components, patternComponents)
+    }
+
+    func setStrokePattern(_ pattern: PatternState?, components: UnsafePointer<CGFloat>?) {
+        strokePattern = makePattern(pattern, components, strokeComponents)
+    }
+
+    private func makePattern(_ pattern: PatternState?, _ components: UnsafePointer<CGFloat>?, _ patternComponents: Int) -> PatternFill? {
+        guard let pattern, let components else { return nil }
         let count = pattern.colored ? 0 : patternComponents
-        guard pattern.colored || count == 1 || count == 3 else { return }
+        guard pattern.colored || count == 1 || count == 3 else { return nil }
         func value(_ index: Int) -> Double { min(1, max(0, Double(components[index]))) }
         let tint: (Double, Double, Double)? = switch count {
         case 1: (value(0), value(0), value(0))
         case 3: (value(0), value(1), value(2))
         default: nil
         }
-        guard let tile = pattern.makeTile(tint: tint) else { return }
-        fillPattern = PatternFill(pattern: pattern, tile: tile, alpha: value(count))
+        guard let tile = pattern.makeTile(tint: tint) else { return nil }
+        return PatternFill(pattern: pattern, tile: tile, alpha: value(count))
     }
-    func setStroke(_ r: Double, _ g: Double, _ b: Double, _ a: Double) { context.strokeColor = Color(red: r, green: g, blue: b, alpha: a) }
+    func setStroke(_ r: Double, _ g: Double, _ b: Double, _ a: Double) {
+        strokePattern = nil
+        context.strokeColor = Color(red: r, green: g, blue: b, alpha: a)
+    }
     var fill: (Double, Double, Double, Double) { let c = context.fillColor; return (c.red, c.green, c.blue, c.alpha) }
 
     var alpha: Double {
@@ -235,11 +253,11 @@ final class Canvas {
         }
     }
 
-    private func paintPattern(_ fill: PatternFill, evenOdd: Bool, preserve: Bool) {
+    private func paintPattern(_ fill: PatternFill, evenOdd: Bool, preserve: Bool, stroke: Bool = false) {
         guard !context.isPathEmpty else { return }
         let path = context.path
         context.saveGState()
-        context.clip(using: evenOdd ? .evenOdd : .winding)
+        if !stroke { context.clip(using: evenOdd ? .evenOdd : .winding) }
         defer {
             context.restoreGState()
             if preserve { context.addPath(path) }
@@ -259,16 +277,42 @@ final class Canvas {
             cairo_pattern_set_extend(pattern, CAIRO_EXTEND_REPEAT)
             cairo_pattern_set_matrix(pattern, &matrix)
             renderer.context.withUnsafePointer { cr in
-                cairo_set_source(cr, pattern)
-                cairo_paint_with_alpha(cr, fill.alpha * context.alpha)
+                if stroke {
+                    // Silica applies its line width, dash and joins to the mask.
+                    cairo_push_group_with_content(cr, CAIRO_CONTENT_ALPHA)
+                    context.strokeColor = Color(red: 1, green: 1, blue: 1, alpha: fill.alpha)
+                    context.strokePath()
+                    guard let mask = cairo_pop_group(cr) else { return }
+                    defer { cairo_pattern_destroy(mask) }
+                    cairo_set_source(cr, pattern)
+                    cairo_mask(cr, mask)
+                } else {
+                    cairo_set_source(cr, pattern)
+                    cairo_paint_with_alpha(cr, fill.alpha * context.alpha)
+                }
             }
         }
     }
 
-    func strokePath() { context.strokePath() }
+    func strokePath() {
+        if let strokePattern {
+            paintPattern(strokePattern, evenOdd: false, preserve: false, stroke: true)
+        } else {
+            context.strokePath()
+        }
+    }
 
     /// CGPathDrawingMode: fill 0, even-odd fill 1, stroke 2, fill and stroke 3, even-odd fill and stroke 4.
     func drawPath(_ mode: Int32) {
+        if strokePattern != nil && (2...4).contains(mode) {
+            if mode != 2 {
+                let path = context.path
+                fillPath(evenOdd: mode == 4)
+                context.addPath(path)
+            }
+            strokePath()
+            return
+        }
         if let fillPattern, mode != 2 {
             let stroke = mode == 3 || mode == 4
             paintPattern(fillPattern, evenOdd: mode == 1 || mode == 4, preserve: stroke)
@@ -400,14 +444,14 @@ final class Canvas {
     }
 
     func beginLayer() {
-        savedState.append((fontSize, fillPattern, patternComponents, patternPhase))
+        savedState.append((fontSize, fillPattern, patternComponents, patternPhase, strokePattern, strokeComponents))
         context.beginTransparencyLayer()
     }
 
     func endLayer() {
         guard let saved = savedState.popLast() else { return }
         context.endTransparencyLayer()
-        (fontSize, fillPattern, patternComponents, patternPhase) = saved
+        (fontSize, fillPattern, patternComponents, patternPhase, strokePattern, strokeComponents) = saved
     }
 
     // MARK: Text
