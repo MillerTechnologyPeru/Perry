@@ -31,6 +31,14 @@ enum Alignment {
 
 @ObjCClass("NSCell")
 open class NSCell: NSObject {
+    // ProKit's NSCell category stores theme bits in byte seven of _cFlags.
+    // These are guest ivars, separate from the Swift drawing state.
+    override public class var objCInstanceVariables: [ObjCInstanceVariable] {
+        [ObjCInstanceVariable("_contents", types: "@"),
+         ObjCInstanceVariable("_cFlags", size: 8, alignment: 2, types: "{_CFlags=II}"),
+         ObjCInstanceVariable("_support", types: "@")]
+    }
+
     /// AppKit's private commit of a field editor's text to the cell, which
     /// Interface Builder swizzles: fields here commit their text themselves.
     @ObjCMethod("_validateEditing:") func validateEditing(_ editor: NSObject?) {}
@@ -541,6 +549,10 @@ extension CGRect {
 
 @ObjCClass("NSActionCell")
 open class NSActionCell: NSCell {
+    override public class var objCInstanceVariables: [ObjCInstanceVariable] {
+        [ObjCInstanceVariable("_target", types: "@")]
+    }
+
     /// Not retained.
     var target: UnsafeMutableRawPointer?
     var action: ObjCSelector?
@@ -737,6 +749,22 @@ open class NSSecureTextFieldCell: NSTextFieldCell {
 
 @ObjCClass("NSSearchFieldCell")
 open class NSSearchFieldCell: NSTextFieldCell {
+    // The 64-bit ProKit search cell loads _searchMenu at offset 0x80.
+    // Account for the inherited text-cell fields absent from our layout.
+    override public class var objCInstanceVariables: [ObjCInstanceVariable] {
+        var fields = [ObjCInstanceVariable("_textCellStorage", size: 40, alignment: 3, types: "[40C]"),
+                      ObjCInstanceVariable("_sfFlags", size: 4, alignment: 2, types: "I")]
+        fields += ["_searchButtonCell", "_cancelButtonCell", "_searchMenuTemplate", "_recentsAutosaveName",
+                   "_recentSearches", "_searchMenu", "_partialStringTimer"].map { ObjCInstanceVariable($0, types: "@") }
+        return fields
+    }
+
+    @ObjCMethod("_placeholderString") final func searchPlaceholder() -> String? { placeholderString() }
+    @ObjCMethod("_placeholderAttributedString") final func searchAttributedPlaceholder() -> NSObject? { placeholderAttributedString() }
+
+    private var menuTemplate: NSObject?
+    private var searchMenu: NSObject?
+
     var sendsWholeSearchString = false
 
     @ObjCMethod("encodeWithCoder:")
@@ -780,8 +808,32 @@ open class NSSearchFieldCell: NSTextFieldCell {
     @ObjCMethod("setSendsSearchStringImmediately:") func setSendsSearchStringImmediately(_ value: Bool) {}
     @ObjCMethod("setMaximumRecents:") func setMaximumRecents(_ value: Int) {}
     @ObjCMethod("setRecentsAutosaveName:") func setRecentsAutosaveName(_ value: NSObject?) {}
-    @ObjCMethod("setSearchMenuTemplate:") func setSearchMenuTemplate(_ value: NSObject?) {}
-    @ObjCMethod("searchMenuTemplate") func searchMenuTemplate() -> NSObject? { nil }
+    @ObjCMethod("setSearchMenuTemplate:")
+    func setSearchMenuTemplate(_ value: NSObject?) {
+        menuTemplate = value
+        if let offset = ObjCRuntime.ivarOffset(NSSearchFieldCell.objCClass, "_searchMenuTemplate") {
+            objcObject.storeBytes(of: value?.objcObject, toByteOffset: offset, as: UnsafeMutableRawPointer?.self)
+        }
+        Send.void(objcObject, "_updateSearchMenu")
+    }
+
+    @ObjCMethod("searchMenuTemplate") func searchMenuTemplate() -> NSObject? { menuTemplate }
+    @ObjCMethod("_searchMenuTemplate") final func privateSearchMenuTemplate() -> NSObject? { menuTemplate }
+    @ObjCMethod("_updateSearchMenu")
+    final func updateSearchMenu() {
+        if let template = menuTemplate?.as(NSMenu.self),
+           Send.responds(objcObject, "searchMenuFactoryClass"),
+           let factory = Send.object(objcObject, "searchMenuFactoryClass") {
+            searchMenu = template.copyMenu(using: factory)
+        } else {
+            searchMenu = menuTemplate.flatMap { Send.object($0.objcObject, "copy") }
+                .map { NSObject(objcObject: $0, ownership: .adopt) }
+        }
+        if let offset = ObjCRuntime.ivarOffset(NSSearchFieldCell.objCClass, "_searchMenu") {
+            objcObject.storeBytes(of: searchMenu?.objcObject, toByteOffset: offset, as: UnsafeMutableRawPointer?.self)
+        }
+        changed()
+    }
     @ObjCMethod("cancelButtonCell") func cancelButtonCell() -> NSObject? { nil }
     @ObjCMethod("searchButtonCell") func searchButtonCell() -> NSObject? { nil }
 
@@ -973,6 +1025,7 @@ open class NSButtonCell: NSActionCell {
     // so they must be here.
     /// Whether the default button's pulse is running: it never is.
     @ObjCMethod("_isAnimatingDefaultCell") func isAnimatingDefaultCell() -> Bool { false }
+    @ObjCClassMethod("_defaultButtonCycleValue") static func defaultButtonCycleValue() -> Double { -1 }
     @ObjCMethod("_wantsHeartBeat") func wantsHeartBeat() -> Bool { enabled && keyEquivalentValue == "\r" }
 
     /// AppKit's instance variables, which Interface Builder reads and
@@ -994,6 +1047,13 @@ open class NSButtonCell: NSActionCell {
     @ObjCMethod("gradientType") func gradientType() -> UInt { gradient }
     @ObjCMethod("setGradientType:") func setGradientType(_ value: UInt) { gradient = value }
 
+    @ObjCMethod("_hasTitle")
+    final func hasTitle() -> Bool { imagePosition != 1 && (!title.isEmpty || !alternateTitle.isEmpty) }
+    @ObjCMethod("_hasImage")
+    final func hasImage() -> Bool { imagePosition != 0 && (image != nil || alternateImage != nil) }
+    @ObjCMethod("_shouldDrawBezel")
+    final func shouldDrawBezel() -> Bool { bordered && !transparent }
+
     var alternateTitle = ""
     var alternateImage: NSImage?
     var keyEquivalentValue = ""
@@ -1004,10 +1064,15 @@ open class NSButtonCell: NSActionCell {
     var imagePosition: UInt = 0
     private var menuItem: NSMenuItem?
     var imageScaling: UInt = 0
+    private var drawsBackground = true
+    @ObjCMethod("drawsBackground") func cellDrawsBackground() -> Bool { drawsBackground }
+    @ObjCMethod("setDrawsBackground:") func setDrawsBackground(_ value: Bool) { drawsBackground = value; changed() }
+
     var transparent = false
     /// Private: what AppKit takes a themed switch's pictures from. Perry
     /// draws its own, so it is only held.
     private var imageSource: NSObject?
+    @ObjCMethod("_buttonImageSource") func buttonImageSource() -> NSObject? { imageSource }
     @ObjCMethod("_setButtonImageSource:") func setButtonImageSource(_ source: NSObject?) { imageSource = source }
     var showsBorderOnlyWhileMouseInside = false
     var bezelColor: NSColor?
@@ -1070,6 +1135,7 @@ open class NSButtonCell: NSActionCell {
         // or in archives from before Mac OS X 10.10 the alternate one.
         let normal = decoded.object("NSNormalImage")
         if let source = normal?.as(NSButtonImageSource.self) ?? decoded.object("NSAlternateImage")?.as(NSButtonImageSource.self) {
+            imageSource = source
             buttonType = source.name == "NSRadioButton" ? 4 : 3
             image = nil
         } else if let picture = normal?.as(NSImage.self) {
@@ -1212,6 +1278,7 @@ open class NSButtonCell: NSActionCell {
         super.copyValues(to: copy)
         guard let copy = copy.as(NSButtonCell.self) else { return }
         copy.stateStyleMask = stateStyleMask
+        copy.drawsBackground = drawsBackground
         (copy.alternateTitle, copy.alternateImage, copy.buttonType, copy.bezelStyle, copy.imagePosition, copy.transparent) =
             (alternateTitle, alternateImage, buttonType, bezelStyle, imagePosition, transparent)
     }
@@ -1241,16 +1308,16 @@ open class NSButtonCell: NSActionCell {
             return
         }
         let on = showsState && state != 0
-        if bordered, bezelStyle == 9 {
+        if drawsBackground && bordered, bezelStyle == 9 {
             drawHelp(frame, context: context)
-        } else if bordered, bezelStyle == 11 {
+        } else if drawsBackground && bordered, bezelStyle == 11 {
             // A toolbar button (NSBezelStyleToolbar, once textured rounded):
             // its image or title alone, on a light fill while pressed or on.
             if highlighted || on {
                 CG.fill(CG.roundedRect(frame.insetBy(dx: 1, dy: 0), radius: 6), NSColor.labelColor().withAlphaComponent(highlighted ? 0.18 : 0.1), in: context)
             }
             drawContents(in: frame.insetBy(dx: 4, dy: 0), light: false)
-        } else if bordered {
+        } else if drawsBackground && bordered {
             // A push button: rounded, white, with a gray edge, darker while
             // pressed; a default button (Return) is accent-colored.
             let bezel = CGRect(x: frame.minX + 1, y: frame.midY - min(frame.height, 22) / 2 + 0.5, width: frame.width - 2,
@@ -1772,7 +1839,15 @@ open class NSSegmentedCell: NSActionCell {
         super.init(coder: coder)
         guard let coder else { return }
         let decoded = Coder(coder: coder)
-        segments = decoded.array("NSSegmentImages").map { item in
+        let items = decoded.array("NSSegmentImages")
+        // Subclasses that supply a mutable item array retain the actual
+        // decoded items, including any class substitutions made by the nib.
+        if Send.responds(objcObject, "_segmentItems"),
+           let target = Send.object(objcObject, "_segmentItems"),
+           Send.responds(target, "addObject:"), Send.uint(target, "count", nil) == 0 {
+            for item in items { Send.void(target, "addObject:", item.objcObject) }
+        }
+        segments = items.map { item in
             var segment = Segment()
             if let source = item.as(NSSegmentItem.self) {
                 segment = source.segment
@@ -1795,9 +1870,32 @@ open class NSSegmentedCell: NSActionCell {
 
     func checked(_ index: Int) -> Bool { segments.indices.contains(index) }
 
-    @ObjCMethod("segmentCount") func segmentCount() -> Int { segments.count }
+    // Subclass setters can grow the mutable item array directly without
+    // calling super. Keep existing segment values when appending those items.
+    private var segmentItems: NSMutableArray? {
+        guard Send.responds(objcObject, "_segmentItems"),
+              let items = Send.object(objcObject, "_segmentItems") else { return nil }
+        return NSObject(items).as(NSMutableArray.self)
+    }
+
+    @ObjCMethod("segmentCount")
+    func segmentCount() -> Int {
+        if let items = segmentItems {
+            let count = Int(items.count())
+            while segments.count < count {
+                let item = items.object(at: UInt(segments.count))
+                segments.append(item.as(NSSegmentItem.self)?.segment ?? Segment())
+            }
+        }
+        return segments.count
+    }
+
     @ObjCMethod("setSegmentCount:")
     func setSegmentCount(_ count: Int) {
+        guard count >= 0 else { return }
+        if let items = segmentItems {
+            for _ in count..<max(count, Int(items.count())) { Send.void(items.objcObject, "removeLastObject") }
+        }
         if count < segments.count { segments.removeLast(segments.count - count) }
         while segments.count < count { segments.append(Segment()) }
         changed()
@@ -1833,6 +1931,8 @@ open class NSSegmentedCell: NSActionCell {
     @ObjCMethod("isEnabledForSegment:") func isEnabled(forSegment index: Int) -> Bool { checked(index) && segments[index].enabled }
     @ObjCMethod("setTag:forSegment:") func setTag(_ tag: Int, forSegment index: Int) { if checked(index) { segments[index].tag = tag } }
     @ObjCMethod("tagForSegment:") func tag(forSegment index: Int) -> Int { checked(index) ? segments[index].tag : 0 }
+    @ObjCMethod("toolTipForSegment:")
+    final func toolTip(forSegment index: Int) -> String? { checked(index) ? segments[index].toolTip : nil }
     @ObjCMethod("setToolTip:forSegment:") func setToolTip(_ tip: String?, forSegment index: Int) { if checked(index) { segments[index].toolTip = tip } }
     @ObjCMethod("setMenu:forSegment:") func setMenu(_ menu: NSObject?, forSegment index: Int) { if checked(index) { segments[index].menu = menu } }
     @ObjCMethod("menuForSegment:") func menu(forSegment index: Int) -> NSObject? { checked(index) ? segments[index].menu : nil }
@@ -1870,27 +1970,33 @@ open class NSSegmentedCell: NSActionCell {
         let bezelColor = textured ? NSColor(white: 0.76, alpha: 1) : NSColor.whiteColor()
         CG.fill(CG.roundedRect(bezel, radius: 5), bezelColor, in: context)
         CG.stroke(CG.roundedRect(bezel, radius: 5), NSColor(white: 0, alpha: 0.2), width: 0.5, in: context)
-        let lineHeight = Text.lineHeight(effectiveFont)
         for (index, rect) in frames(in: bezel).enumerated() {
-            let segment = segments[index]
-            if segment.selected { CG.fill(CG.roundedRect(rect.insetBy(dx: 1, dy: 1), radius: 4), NSColor.controlAccentColor(), in: context) }
-            if index > 0 {
-                CG.saveGState(context)
-                CG.setFill(context, NSColor.separatorColor())
-                CG.fillRect(context, CGRect(x: rect.minX, y: rect.minY + 4, width: 1, height: rect.height - 8))
-                CG.restoreGState(context)
-            }
-            if let image = segment.image, segment.label.isEmpty {
-                ImageDrawing.draw(image, fitting: rect.insetBy(dx: 4, dy: 3))
-            } else {
-                var style = TextStyle()
-                style.alignment = 1
-                style.maximumLines = 1
-                style.lineBreakMode = 4
-                let color = segment.selected ? NSColor.whiteColor() : segment.enabled ? NSColor.controlTextColor() : NSColor.disabledControlTextColor()
-                Text.draw([TextRun(text: segment.label, font: effectiveFont, color: color)],
-                          in: CGRect(x: rect.minX + 4, y: rect.midY - lineHeight / 2, width: max(0, rect.width - 8), height: lineHeight), style: style)
-            }
+            drawSegment(index, in: rect, with: view)
+        }
+    }
+
+    @ObjCMethod("drawSegment:inFrame:withView:")
+    final func drawSegment(_ index: Int, in rect: CGRect, with view: NSView?) {
+        guard checked(index), let context = NSGraphicsContext.currentCG else { return }
+        let lineHeight = Text.lineHeight(effectiveFont)
+        let segment = segments[index]
+        if segment.selected { CG.fill(CG.roundedRect(rect.insetBy(dx: 1, dy: 1), radius: 4), NSColor.controlAccentColor(), in: context) }
+        if index > 0 {
+            CG.saveGState(context)
+            CG.setFill(context, NSColor.separatorColor())
+            CG.fillRect(context, CGRect(x: rect.minX, y: rect.minY + 4, width: 1, height: rect.height - 8))
+            CG.restoreGState(context)
+        }
+        if let image = segment.image, segment.label.isEmpty {
+            ImageDrawing.draw(image, fitting: rect.insetBy(dx: 4, dy: 3))
+        } else {
+            var style = TextStyle()
+            style.alignment = 1
+            style.maximumLines = 1
+            style.lineBreakMode = 4
+            let color = segment.selected ? NSColor.whiteColor() : segment.enabled ? NSColor.controlTextColor() : NSColor.disabledControlTextColor()
+            Text.draw([TextRun(text: segment.label, font: effectiveFont, color: color)],
+                      in: CGRect(x: rect.minX + 4, y: rect.midY - lineHeight / 2, width: max(0, rect.width - 8), height: lineHeight), style: style)
         }
     }
 }
@@ -1898,6 +2004,52 @@ open class NSSegmentedCell: NSActionCell {
 /// One segment as a nib archives it.
 @ObjCClass("NSSegmentItem")
 open class NSSegmentItem: NSObject {
+    override public class var objCInstanceVariables: [ObjCInstanceVariable] {
+        var fields = ["_image", "_alternateImage", "_label", "_menu", "_toolTip"].map {
+            ObjCInstanceVariable($0, types: "@")
+        }
+        fields += ["_width", "_fullWidth", "_shrinkage"].map { ObjCInstanceVariable($0, types: "d") }
+        fields += ["_imageRect", "_labelRect", "_menuIndRect"].map {
+            ObjCInstanceVariable($0, size: MemoryLayout<CGRect>.size, alignment: 3, types: "{CGRect={CGPoint=dd}{CGSize=dd}}")
+        }
+        fields += ["_tag", "_toolTipTag", "_flags"].map { ObjCInstanceVariable($0, types: "q") }
+        return fields
+    }
+
+    // A subclass can invalidate its cached metrics during decoding.
+    @ObjCMethod("_setNeedsRecalc")
+    final func setNeedsRecalc() {
+        if let offset = ObjCRuntime.ivarOffset(NSSegmentItem.objCClass, "_fullWidth") {
+            objcObject.storeBytes(of: CGFloat.zero, toByteOffset: offset, as: CGFloat.self)
+        }
+    }
+
+    @ObjCMethod("_setLabel:")
+    final func setItemLabel(_ label: String?) {
+        segment.label = label ?? ""
+        publishSegment()
+        setNeedsRecalc()
+    }
+
+    private var labelObject: NSObject?
+    private var tipObject: NSObject?
+    private final func publishSegment() {
+        labelObject = NSObject.string(segment.label)
+        tipObject = segment.toolTip.map { NSObject.string($0) }
+        for (key, value) in [("_label", labelObject), ("_image", segment.image as NSObject?),
+                             ("_toolTip", tipObject), ("_menu", segment.menu)] {
+            if let offset = ObjCRuntime.ivarOffset(NSSegmentItem.objCClass, key) {
+                objcObject.storeBytes(of: value?.objcObject, toByteOffset: offset, as: UnsafeMutableRawPointer?.self)
+            }
+        }
+        if let offset = ObjCRuntime.ivarOffset(NSSegmentItem.objCClass, "_width") {
+            objcObject.storeBytes(of: segment.width, toByteOffset: offset, as: CGFloat.self)
+        }
+        if let offset = ObjCRuntime.ivarOffset(NSSegmentItem.objCClass, "_tag") {
+            objcObject.storeBytes(of: segment.tag, toByteOffset: offset, as: Int.self)
+        }
+    }
+
     var segment = NSSegmentedCell.Segment()
 
     @ObjCMethod("init")
@@ -1916,10 +2068,11 @@ open class NSSegmentItem: NSObject {
         segment.tag = decoded.integer("NSSegmentItemTag")
         segment.toolTip = decoded.string("NSSegmentItemTooltip")
         segment.menu = decoded.object("NSSegmentItemMenu")
+        publishSegment()
     }
 }
 
-#if arch(i386) || arch(powerpc)
+#if arch(i386) || arch(powerpc) || arch(x86_64)
 // ProKit calls AppKit's original text drawing routine from its own
 // drawInteriorWithFrame:inView:. Dispatching that selector again recurses.
 @c(__NXDrawTextCell)
