@@ -262,3 +262,167 @@ public func mediaProcess(_ handle: UnsafeMutableRawPointer, _ flags: UnsafeMutab
 public func mediaUnitCanDo(_ handle: UnsafeMutableRawPointer, _ selector: Int16) -> UInt8 {
     AudioComponentInstanceCanDo(unitContext(handle).native, selector) ? 1 : 0
 }
+
+// MARK: - AudioCodec
+@_cdecl("perry_media_AudioCodecAppendInputBufferList")
+public func mediaAudioCodecAppendInputBufferList(
+    _ inCodec: UnsafeMutableRawPointer?,
+    _ inBufferList: UnsafeRawPointer?,
+    _ ioNumberPackets: UnsafeMutablePointer<UInt32>?,
+    _ inPacketDescription: UnsafeRawPointer?,
+    _ outBytesConsumed: UnsafeMutablePointer<UInt32>?
+) -> Int32 {
+    guard let inCodec, let inBufferList, let ioNumberPackets, let outBytesConsumed else { return kAudio_ParamError }
+    return AudioToolbox.AudioCodecAppendInputBufferList(unitContext(inCodec).native, inBufferList.assumingMemoryBound(to: AudioBufferList.self), ioNumberPackets, inPacketDescription?.assumingMemoryBound(to: AudioStreamPacketDescription.self), outBytesConsumed)
+}
+
+@_cdecl("perry_media_AudioCodecAppendInputData")
+public func mediaAudioCodecAppendInputData(
+    _ inCodec: UnsafeMutableRawPointer?,
+    _ inInputData: UnsafeRawPointer?,
+    _ ioInputDataByteSize: UnsafeMutablePointer<UInt32>?,
+    _ ioNumberPackets: UnsafeMutablePointer<UInt32>?,
+    _ inPacketDescription: UnsafeRawPointer?
+) -> Int32 {
+    guard let inCodec, let inInputData, let ioInputDataByteSize, let ioNumberPackets else { return kAudio_ParamError }
+    return AudioToolbox.AudioCodecAppendInputData(unitContext(inCodec).native, inInputData, ioInputDataByteSize, ioNumberPackets, inPacketDescription?.assumingMemoryBound(to: AudioStreamPacketDescription.self))
+}
+
+@_cdecl("perry_media_AudioCodecGetProperty")
+public func mediaAudioCodecGetProperty(
+    _ inCodec: UnsafeMutableRawPointer?,
+    _ inPropertyID: UInt32,
+    _ ioPropertyDataSize: UnsafeMutablePointer<UInt32>?,
+    _ outPropertyData: UnsafeMutableRawPointer?
+) -> Int32 {
+    guard let inCodec, let ioPropertyDataSize, let outPropertyData else { return kAudio_ParamError }
+    return AudioToolbox.AudioCodecGetProperty(unitContext(inCodec).native, inPropertyID, ioPropertyDataSize, outPropertyData)
+}
+
+@_cdecl("perry_media_AudioCodecGetPropertyInfo")
+public func mediaAudioCodecGetPropertyInfo(
+    _ inCodec: UnsafeMutableRawPointer?,
+    _ inPropertyID: UInt32,
+    _ outSize: UnsafeMutablePointer<UInt32>?,
+    _ outWritable: UnsafeMutableRawPointer?
+) -> Int32 {
+    guard let inCodec else { return kAudio_ParamError }
+    return AudioToolbox.AudioCodecGetPropertyInfo(unitContext(inCodec).native, inPropertyID, outSize, outWritable?.assumingMemoryBound(to: DarwinBoolean.self))
+}
+
+@_cdecl("perry_media_AudioCodecInitialize")
+public func mediaAudioCodecInitialize(
+    _ inCodec: UnsafeMutableRawPointer?,
+    _ inInputFormat: UnsafeRawPointer?,
+    _ inOutputFormat: UnsafeRawPointer?,
+    _ inMagicCookie: UnsafeRawPointer?,
+    _ inMagicCookieByteSize: UInt32
+) -> Int32 {
+    guard let inCodec else { return kAudio_ParamError }
+    return AudioToolbox.AudioCodecInitialize(unitContext(inCodec).native, inInputFormat?.assumingMemoryBound(to: AudioStreamBasicDescription.self), inOutputFormat?.assumingMemoryBound(to: AudioStreamBasicDescription.self), inMagicCookie, inMagicCookieByteSize)
+}
+
+@_cdecl("perry_media_AudioCodecProduceOutputBufferList")
+public func mediaAudioCodecProduceOutputBufferList(
+    _ inCodec: UnsafeMutableRawPointer?,
+    _ ioBufferList: UnsafeMutableRawPointer?,
+    _ ioNumberPackets: UnsafeMutablePointer<UInt32>?,
+    _ outPacketDescription: UnsafeMutableRawPointer?,
+    _ outStatus: UnsafeMutablePointer<UInt32>?
+) -> Int32 {
+    guard let inCodec, let ioBufferList, let ioNumberPackets, let outStatus else { return kAudio_ParamError }
+    return AudioToolbox.AudioCodecProduceOutputBufferList(unitContext(inCodec).native, ioBufferList.assumingMemoryBound(to: AudioBufferList.self), ioNumberPackets, outPacketDescription?.assumingMemoryBound(to: AudioStreamPacketDescription.self), outStatus)
+}
+
+@_cdecl("perry_media_AudioCodecProduceOutputPackets")
+public func mediaAudioCodecProduceOutputPackets(
+    _ inCodec: UnsafeMutableRawPointer?,
+    _ outOutputData: UnsafeMutableRawPointer?,
+    _ ioOutputDataByteSize: UnsafeMutablePointer<UInt32>?,
+    _ ioNumberPackets: UnsafeMutablePointer<UInt32>?,
+    _ outPacketDescription: UnsafeMutableRawPointer?,
+    _ outStatus: UnsafeMutablePointer<UInt32>?
+) -> Int32 {
+    guard let inCodec, let outOutputData, let ioOutputDataByteSize, let ioNumberPackets, let outStatus else { return kAudio_ParamError }
+    return AudioToolbox.AudioCodecProduceOutputPackets(unitContext(inCodec).native, outOutputData, ioOutputDataByteSize, ioNumberPackets, outPacketDescription?.assumingMemoryBound(to: AudioStreamPacketDescription.self), outStatus)
+}
+
+@_cdecl("perry_media_AudioCodecReset")
+public func mediaAudioCodecReset(_ inCodec: UnsafeMutableRawPointer?) -> Int32 {
+    guard let inCodec else { return kAudio_ParamError }
+    return AudioToolbox.AudioCodecReset(unitContext(inCodec).native)
+}
+
+@_cdecl("perry_media_AudioCodecSetProperty")
+public func mediaAudioCodecSetProperty(
+    _ inCodec: UnsafeMutableRawPointer?,
+    _ inPropertyID: UInt32,
+    _ inPropertyDataSize: UInt32,
+    _ inPropertyData: UnsafeRawPointer?
+) -> Int32 {
+    guard let inCodec, let inPropertyData else { return kAudio_ParamError }
+    return AudioToolbox.AudioCodecSetProperty(unitContext(inCodec).native, inPropertyID, inPropertyDataSize, inPropertyData)
+}
+
+@_cdecl("perry_media_AudioCodecUninitialize")
+public func mediaAudioCodecUninitialize(_ inCodec: UnsafeMutableRawPointer?) -> Int32 {
+    guard let inCodec else { return kAudio_ParamError }
+    return AudioToolbox.AudioCodecUninitialize(unitContext(inCodec).native)
+}
+
+// MARK: - MusicDevice
+@_cdecl("perry_media_MusicDeviceMIDIEvent")
+public func mediaMusicDeviceMIDIEvent(
+    _ inUnit: UnsafeMutableRawPointer?,
+    _ inStatus: UInt32,
+    _ inData1: UInt32,
+    _ inData2: UInt32,
+    _ inOffsetSampleFrame: UInt32
+) -> Int32 {
+    guard let inUnit else { return kAudio_ParamError }
+    return AudioToolbox.MusicDeviceMIDIEvent(unitContext(inUnit).native, inStatus, inData1, inData2, inOffsetSampleFrame)
+}
+
+@_cdecl("perry_media_MusicDeviceMIDIEventList")
+public func mediaMusicDeviceMIDIEventList(
+    _ inUnit: UnsafeMutableRawPointer?,
+    _ inOffsetSampleFrame: UInt32,
+    _ evtList: UnsafeRawPointer?
+) -> Int32 {
+    guard let inUnit, let evtList else { return kAudio_ParamError }
+    return AudioToolbox.MusicDeviceMIDIEventList(unitContext(inUnit).native, inOffsetSampleFrame, evtList.assumingMemoryBound(to: MIDIEventList.self))
+}
+
+@_cdecl("perry_media_MusicDeviceSysEx")
+public func mediaMusicDeviceSysEx(
+    _ inUnit: UnsafeMutableRawPointer?,
+    _ inData: UnsafePointer<UInt8>?,
+    _ inLength: UInt32
+) -> Int32 {
+    guard let inUnit, let inData else { return kAudio_ParamError }
+    return AudioToolbox.MusicDeviceSysEx(unitContext(inUnit).native, inData, inLength)
+}
+
+@_cdecl("perry_media_MusicDeviceStartNote")
+public func mediaMusicDeviceStartNote(
+    _ inUnit: UnsafeMutableRawPointer?,
+    _ inInstrument: UInt32,
+    _ inGroupID: UInt32,
+    _ outNoteInstanceID: UnsafeMutablePointer<UInt32>?,
+    _ inOffsetSampleFrame: UInt32,
+    _ inParams: UnsafeRawPointer?
+) -> Int32 {
+    guard let inUnit, let outNoteInstanceID, let inParams else { return kAudio_ParamError }
+    return AudioToolbox.MusicDeviceStartNote(unitContext(inUnit).native, inInstrument, inGroupID, outNoteInstanceID, inOffsetSampleFrame, inParams.assumingMemoryBound(to: MusicDeviceNoteParams.self))
+}
+
+@_cdecl("perry_media_MusicDeviceStopNote")
+public func mediaMusicDeviceStopNote(
+    _ inUnit: UnsafeMutableRawPointer?,
+    _ inGroupID: UInt32,
+    _ inNoteInstanceID: UInt32,
+    _ inOffsetSampleFrame: UInt32
+) -> Int32 {
+    guard let inUnit else { return kAudio_ParamError }
+    return AudioToolbox.MusicDeviceStopNote(unitContext(inUnit).native, inGroupID, inNoteInstanceID, inOffsetSampleFrame)
+}
