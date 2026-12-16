@@ -9,11 +9,14 @@ import PerryObjCInterop
 
 enum AppKitAssets {
     nonisolated(unsafe) static let main: CompiledAssetCatalog? = catalog(resources: NSBundle.main().bundlePath() + "/Contents/Resources")
-    nonisolated(unsafe) static let privateGlyphs: CompiledAssetCatalog? = {
+    nonisolated(unsafe) static let systemGlyphs = glyphCatalog(named: "CoreGlyphs")
+    nonisolated(unsafe) static let privateGlyphs = glyphCatalog(named: "CoreGlyphsPrivate")
+
+    private static func glyphCatalog(named name: String) -> CompiledAssetCatalog? {
         let root = getenv("PERRY_DARWIN_ROOT").map { String(cString: $0) } ?? ""
         let resources = "/System/Library/PrivateFrameworks/SFSymbols.framework/Versions/A/Resources/"
-        return catalog(resources: root + resources + "CoreGlyphsPrivate.bundle/Contents/Resources")
-    }()
+        return catalog(resources: root + resources + name + ".bundle/Contents/Resources")
+    }
 
     nonisolated(unsafe) private static var catalogs: [String: CompiledAssetCatalog?] = [:]
 
