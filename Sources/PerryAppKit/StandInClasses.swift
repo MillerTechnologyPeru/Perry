@@ -14,6 +14,11 @@ enum StandInClasses {
     /// Each class, after its superclass where that is a stand-in too.
     static let classes: [(name: String, superclass: String)] = [
         // AppKit.
+        ("NSToolTipManager", "NSObject"),
+        ("NSThemeFrame", "NSView"), ("NSTitledFrame", "NSThemeFrame"),
+        ("NSThemeDocumentButton", "NSButton"), ("NSDrawerWindow", "NSWindow"),
+        ("NSComboBoxWindow", "NSWindow"), ("NSTextViewCompletionController", "NSObject"),
+        ("NSCarbonMenuImpl", "NSObject"), ("NSCGSContext", "NSGraphicsContext"),
         ("NSColorScaleSliderCell", "NSSliderCell"),
         ("NSStepper", "NSControl"), ("NSStepperCell", "NSActionCell"),
         ("NSTokenField", "NSTextField"), ("NSTokenFieldCell", "NSTextFieldCell"),
@@ -68,9 +73,14 @@ enum StandInClasses {
         let isMeta = name.hasPrefix(metaclassPrefix)
         guard isMeta || name.hasPrefix(classPrefix) else { return nil }
         let className = String(name.dropFirst(isMeta ? metaclassPrefix.count : classPrefix.count))
-        // Images bound before AppKit's provider starts keep the loader's
-        // placeholder, as they did.
-        guard ObjCRuntime.isInstalled, classes.contains(where: { $0.name == className }) else { return nil }
+        guard classes.contains(where: { $0.name == className }) else { return nil }
+        // ProKit subclasses some of these classes before provider startup.
+        // Bind its superclass pointers to the storage we initialize below.
+        if !ObjCRuntime.isInstalled {
+            guard className != "QTMovieView", className != "QTCaptureView" else { return nil }
+            ObjCClassExports.shared.register([className])
+            return ObjCClassExports.shared.symbol(name)
+        }
         register()
         guard let cls = ObjCRuntime.functions.getClass(className) else { return nil }
         return isMeta ? ObjCRuntime.functions.objectGetClass(cls) : cls
@@ -85,6 +95,16 @@ enum StandInClasses {
             Symbols.symbol(library, ".objc_class_name_" + name) != nil
     }
 
+    // The first caller may be a subclass that provides its own theme.
+    private static let toolTipLock = RecursiveLock()
+    nonisolated(unsafe) private static var toolTipManager: UnsafeMutableRawPointer?
+    private static let sharedToolTipManager: @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?) -> UnsafeMutableRawPointer? = { cls, _ in
+        toolTipLock.withLock {
+            if toolTipManager == nil { toolTipManager = Send.object(cls, "new") }
+            return toolTipManager
+        }
+    }
+
     /// Registers each class no image or provider defines, once.
     static func register() {
         guard !registered else { return }
@@ -92,8 +112,18 @@ enum StandInClasses {
         let functions = ObjCRuntime.functions
         for (name, superclass) in classes {
             guard functions.getClass(name) == nil, !isDefinedInQTKit(name),
-                  let parent = functions.getClass(superclass),
-                  let cls = name.withCString({ functions.allocateClassPair(parent, $0, 0) }) else { continue }
+                  let parent = functions.getClass(superclass) else { continue }
+            let created = name.withCString { pointer in
+                if let (cls, meta) = ObjCClassExports.shared.storage(for: name) {
+                    return functions.initializeClassPair(parent, pointer, cls, meta)
+                }
+                return functions.allocateClassPair(parent, pointer, 0)
+            }
+            guard let cls = created else { continue }
+            if name == "NSToolTipManager", let meta = functions.objectGetClass(cls) {
+                _ = functions.addMethod(meta, functions.registerSelector("sharedToolTipManager"),
+                                        unsafeBitCast(sharedToolTipManager, to: UnsafeRawPointer.self), "@@:")
+            }
             functions.registerClassPair(cls)
         }
         for (name, selector, types) in methods {
