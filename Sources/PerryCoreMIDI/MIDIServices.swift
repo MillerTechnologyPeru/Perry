@@ -1,4 +1,8 @@
 import Glibc
+#if PERRY_MEDIA_CORE_MIDI
+@_spi(MIDIHost) import CoreMIDI
+import Foundation
+#endif
 import PerryObjCInterop
 
 // CoreMIDI's objects: clients, their ports, and the endpoints, sources and
@@ -180,8 +184,20 @@ public func MIDIClientCreate(_ name: UnsafeMutableRawPointer?, _ notify: NotifyP
                              _ client: UnsafeMutablePointer<MIDIObjectRef>?) -> Int32 {
     guard let client else { return MIDIStatus.paramErr }
     if let name, let sequencer = MIDIServices.sequencer { sequencer.name(String(objCArgument: name)) }
+    #if PERRY_MEDIA_CORE_MIDI
+    let callback = Unchecked(notify)
+    var handle: UInt32 = 0
+    let status = CoreMIDI.MIDIClientCreate(virtualName(name), { message, context in
+        callback.value?(UnsafeRawPointer(message), context)
+    }, refCon, &handle)
+    guard status == 0 else { return status }
+    #endif
     client.pointee = MIDIServices.lock.withLock {
+        #if PERRY_MEDIA_CORE_MIDI
+        let ref = handle
+        #else
         let ref = MIDIServices.reference()
+        #endif
         MIDIServices.clients[ref] = Client(notify: notify, refCon: refCon)
         return ref
     }
@@ -190,11 +206,15 @@ public func MIDIClientCreate(_ name: UnsafeMutableRawPointer?, _ notify: NotifyP
 
 @c(_MIDIClientDispose)
 public func MIDIClientDispose(_ client: MIDIObjectRef) -> Int32 {
-    MIDIServices.lock.withLock {
+    let result = MIDIServices.lock.withLock {
         guard let object = MIDIServices.clients.removeValue(forKey: client) else { return MIDIStatus.paramErr }
         for port in object.ports { dispose(port) }
         return MIDIStatus.noErr
     }
+    #if PERRY_MEDIA_CORE_MIDI
+    if result == 0 { return CoreMIDI.MIDIClientDispose(client) }
+    #endif
+    return result
 }
 
 private func createPort(_ client: MIDIObjectRef, _ name: UnsafeMutableRawPointer?, _ read: ReadProc?, _ isInput: Bool,
@@ -203,7 +223,16 @@ private func createPort(_ client: MIDIObjectRef, _ name: UnsafeMutableRawPointer
     return MIDIServices.lock.withLock {
         guard let port, let object = MIDIServices.clients[client] else { return MIDIStatus.paramErr }
         let name = name.map { String(objCArgument: $0) } ?? ""
+        #if PERRY_MEDIA_CORE_MIDI
+        var ref: UInt32 = 0
+        let callback = Unchecked(read)
+        let status = isInput ? CoreMIDI.MIDIInputPortCreate(client, name as NSString, { list, context, connection in
+            callback.value?(UnsafeRawPointer(list), context, connection)
+        }, refCon, &ref) : CoreMIDI.MIDIOutputPortCreate(client, name as NSString, &ref)
+        guard status == 0 else { return status }
+        #else
         let ref = MIDIServices.reference()
+        #endif
         MIDIServices.ports[ref] = Port(client: client, isInput: isInput, read: read, refCon: refCon,
                                        sequencerPort: sequencer?.createInputPort(name.isEmpty ? "Input" : name))
         object.ports.append(ref)
@@ -227,6 +256,9 @@ public func MIDIOutputPortCreate(_ client: MIDIObjectRef, _ name: UnsafeMutableR
 /// Removes a port, its connections and its sequencer port.
 private func dispose(_ port: MIDIObjectRef) {
     guard let object = MIDIServices.ports.removeValue(forKey: port) else { return }
+    #if PERRY_MEDIA_CORE_MIDI
+    CoreMIDI.MIDIPortDispose(port)
+    #endif
     MIDIServices.clients[object.client]?.ports.removeAll { $0 == port }
     guard let sequencer = Sequencer.shared, let sequencerPort = object.sequencerPort else { return }
     sequencer.deleteInputPort(sequencerPort)
@@ -245,6 +277,9 @@ public func MIDIPortDispose(_ port: MIDIObjectRef) -> Int32 {
 /// already keeps its connection, and its refCon.
 @c(_MIDIPortConnectSource)
 public func MIDIPortConnectSource(_ port: MIDIObjectRef, _ source: MIDIObjectRef, _ refCon: UnsafeMutableRawPointer?) -> Int32 {
+    #if PERRY_MEDIA_CORE_MIDI
+    if CoreMIDI.MIDIObjectName(source) != nil { return CoreMIDI.MIDIPortConnectSource(port, source, refCon) }
+    #endif
     let sequencer = MIDIServices.sequencer
     return MIDIServices.lock.withLock {
         guard let object = MIDIServices.ports[port], object.isInput, let endpoint = MIDIServices.endpoints[source] else {
@@ -262,7 +297,10 @@ public func MIDIPortConnectSource(_ port: MIDIObjectRef, _ source: MIDIObjectRef
 
 @c(_MIDIPortDisconnectSource)
 public func MIDIPortDisconnectSource(_ port: MIDIObjectRef, _ source: MIDIObjectRef) -> Int32 {
-    MIDIServices.lock.withLock {
+    #if PERRY_MEDIA_CORE_MIDI
+    if CoreMIDI.MIDIObjectName(source) != nil { return CoreMIDI.MIDIPortDisconnectSource(port, source) }
+    #endif
+    return MIDIServices.lock.withLock {
         guard let object = MIDIServices.ports[port], object.isInput, let endpoint = MIDIServices.endpoints[source] else {
             return MIDIStatus.paramErr
         }
@@ -279,6 +317,11 @@ public func MIDIPortDisconnectSource(_ port: MIDIObjectRef, _ source: MIDIObject
 /// destination that is not one sends nothing.
 @c(_MIDISend)
 public func MIDISend(_ port: MIDIObjectRef, _ destination: MIDIObjectRef, _ list: UnsafeRawPointer?) -> Int32 {
+    #if PERRY_MEDIA_CORE_MIDI
+    if let list, CoreMIDI.MIDIObjectName(destination) != nil {
+        return CoreMIDI.MIDISend(port, destination, list.assumingMemoryBound(to: MIDIPacketList.self))
+    }
+    #endif
     guard let list, let sequencer = MIDIServices.sequencer else { return MIDIStatus.noErr }
     let address: ALSA.Address? = MIDIServices.lock.withLock {
         guard let object = MIDIServices.ports[port], !object.isInput, let endpoint = MIDIServices.endpoints[destination],
@@ -296,33 +339,53 @@ public func MIDISend(_ port: MIDIObjectRef, _ destination: MIDIObjectRef, _ list
 /// sequencer's ports are looked at again.
 @c(_MIDIGetNumberOfSources)
 public func MIDIGetNumberOfSources() -> UInt {
-    guard let sequencer = MIDIServices.sequencer else { return 0 }
-    return MIDIServices.lock.withLock {
-        if !sequencer.announced { MIDIServices.update(notifying: false) }
+    let sequencer = MIDIServices.sequencer
+    let count = MIDIServices.lock.withLock {
+        if let sequencer, !sequencer.announced { MIDIServices.update(notifying: false) }
         return UInt(MIDIServices.sources.count)
     }
+    #if PERRY_MEDIA_CORE_MIDI
+    return count + UInt(CoreMIDI.MIDIGetNumberOfSources())
+    #else
+    return count
+    #endif
 }
 
 @c(_MIDIGetNumberOfDestinations)
 public func MIDIGetNumberOfDestinations() -> UInt {
-    guard let sequencer = MIDIServices.sequencer else { return 0 }
-    return MIDIServices.lock.withLock {
-        if !sequencer.announced { MIDIServices.update(notifying: false) }
+    let sequencer = MIDIServices.sequencer
+    let count = MIDIServices.lock.withLock {
+        if let sequencer, !sequencer.announced { MIDIServices.update(notifying: false) }
         return UInt(MIDIServices.destinations.count)
     }
+    #if PERRY_MEDIA_CORE_MIDI
+    return count + UInt(CoreMIDI.MIDIGetNumberOfDestinations())
+    #else
+    return count
+    #endif
 }
 
 /// The source at the index; 0 past the last.
 @c(_MIDIGetSource)
 public func MIDIGetSource(_ index: UInt) -> MIDIObjectRef {
     _ = MIDIServices.sequencer
-    return MIDIServices.lock.withLock { index < MIDIServices.sources.count ? MIDIServices.sources[Int(index)] : 0 }
+    let physical = MIDIServices.lock.withLock { MIDIServices.sources }
+    if index < physical.count { return physical[Int(index)] }
+    #if PERRY_MEDIA_CORE_MIDI
+    if let offset = Int(exactly: index - UInt(physical.count)) { return CoreMIDI.MIDIGetSource(offset) }
+    #endif
+    return 0
 }
 
 @c(_MIDIGetDestination)
 public func MIDIGetDestination(_ index: UInt) -> MIDIObjectRef {
     _ = MIDIServices.sequencer
-    return MIDIServices.lock.withLock { index < MIDIServices.destinations.count ? MIDIServices.destinations[Int(index)] : 0 }
+    let physical = MIDIServices.lock.withLock { MIDIServices.destinations }
+    if index < physical.count { return physical[Int(index)] }
+    #if PERRY_MEDIA_CORE_MIDI
+    if let offset = Int(exactly: index - UInt(physical.count)) { return CoreMIDI.MIDIGetDestination(offset) }
+    #endif
+    return 0
 }
 
 // MARK: - Properties
@@ -357,6 +420,16 @@ private let stringProperties: Set<String> = ["name", "displayName", "manufacture
 public func MIDIObjectGetIntegerProperty(_ object: MIDIObjectRef, _ property: UnsafeMutableRawPointer?,
                                          _ value: UnsafeMutablePointer<Int32>?) -> Int32 {
     value?.pointee = 0
+    #if PERRY_MEDIA_CORE_MIDI
+    if let property, let value, CoreMIDI.MIDIObjectName(object) != nil {
+        switch String(objCArgument: property) {
+        case "uniqueID": value.pointee = Int32(bitPattern: object)
+        case "offline": value.pointee = 0
+        default: return MIDIStatus.unknownProperty
+        }
+        return 0
+    }
+    #endif
     return MIDIServices.lock.withLock {
         guard let property, let value else { return MIDIStatus.paramErr }
         guard MIDIServices.clients[object] != nil || MIDIServices.ports[object] != nil || MIDIServices.endpoints[object] != nil else {
@@ -379,6 +452,14 @@ public func MIDIObjectGetIntegerProperty(_ object: MIDIObjectRef, _ property: Un
 public func MIDIObjectGetStringProperty(_ object: MIDIObjectRef, _ property: UnsafeMutableRawPointer?,
                                         _ value: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
     value?.pointee = nil
+    #if PERRY_MEDIA_CORE_MIDI
+    if let property, let value, let name = CoreMIDI.MIDIObjectName(object) {
+        let key = String(objCArgument: property)
+        guard key == "name" || key == "displayName" else { return MIDIStatus.unknownProperty }
+        value.pointee = name.objCOwnedReturnValue()
+        return 0
+    }
+    #endif
     return MIDIServices.lock.withLock {
         guard let property, let value else { return MIDIStatus.paramErr }
         guard MIDIServices.clients[object] != nil || MIDIServices.ports[object] != nil || MIDIServices.endpoints[object] != nil else {
