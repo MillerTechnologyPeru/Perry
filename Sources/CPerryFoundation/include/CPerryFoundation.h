@@ -10,6 +10,13 @@
 #include <stdint.h>
 #include <sys/eventfd.h>
 
+int perry_xpc_listen(const char *name);
+int perry_xpc_connect(const char *name);
+int perry_xpc_accept(int listener);
+bool perry_xpc_peer(int socket, int32_t *pid, uint32_t *uid, uint32_t *gid);
+void *perry_xpc_reply_block(unsigned count, void *context,
+    void (*invoke)(void *, const uintptr_t *), void (*dispose)(void *));
+
 // objc_class, filled in by the runtime (objc_initializeClassPair).
 typedef struct perry_class_storage {
     struct perry_class_storage *isa;
