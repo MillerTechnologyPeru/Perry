@@ -244,6 +244,21 @@ id perry_aglGetCurrentContext(void) {
     return ready() ? agl_for(msg_send(get_class("NSOpenGLContext"), SELECTOR("currentContext"))) : NULL;
 }
 
+/// The CGL context and pixel format under AGL's, which CGL's calls take.
+GLboolean perry_aglGetCGLContext(id context, void **cgl) AGL_SYMBOL(aglGetCGLContext);
+GLboolean perry_aglGetCGLContext(id context, void **cgl) {
+    if (!cgl) return fail(AGL_BAD_VALUE);
+    *cgl = context && ready() ? msg_send(ns_context(context), SELECTOR("CGLContextObj")) : NULL;
+    return *cgl ? 1 : fail(AGL_BAD_CONTEXT);
+}
+
+GLboolean perry_aglGetCGLPixelFormat(id format, void **cgl) AGL_SYMBOL(aglGetCGLPixelFormat);
+GLboolean perry_aglGetCGLPixelFormat(id format, void **cgl) {
+    if (!cgl) return fail(AGL_BAD_VALUE);
+    *cgl = format;   // both are an NSOpenGLPixelFormat
+    return format ? 1 : fail(AGL_BAD_PIXELFMT);
+}
+
 // A drawable is a port: its window's content view is what the context
 // draws into. NULL takes the context off its drawable.
 GLboolean perry_aglSetDrawable(id context, id port) AGL_SYMBOL(aglSetDrawable);
