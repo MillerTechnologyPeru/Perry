@@ -30,10 +30,48 @@ enum SharedFileListConstants {
     static let kLSSharedFileListItemLast = "kLSSharedFileListItemLast"
 }
 
+public typealias SharedFileListCallback = @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> Void
+
+struct SharedFileListObservation: Equatable {
+    let loop, mode, context: UnsafeMutableRawPointer?
+    let callback: SharedFileListCallback
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.loop == rhs.loop && lhs.mode == rhs.mode && lhs.context == rhs.context &&
+            unsafeBitCast(lhs.callback, to: UInt.self) == unsafeBitCast(rhs.callback, to: UInt.self)
+    }
+}
+
 final class SharedFileListState {
+    var observers: [SharedFileListObservation] = []
+    var seed: UInt32 = 0
+
+    func changed(_ list: UnsafeMutableRawPointer?) {
+        seed &+= 1
+        for observer in observers { observer.callback(list, observer.context) }
+    }
+
     let name: String
     var urls: [NSObject] = []
     init(name: String) { self.name = name }
+}
+
+@c(_LSSharedFileListAddObserver)
+public func LSSharedFileListAddObserver(_ list: UnsafeMutableRawPointer?, _ loop: UnsafeMutableRawPointer?,
+                                        _ mode: UnsafeMutableRawPointer?, _ callback: SharedFileListCallback?,
+                                        _ context: UnsafeMutableRawPointer?) {
+    guard let state = SharedFileList.state(list), let callback else { return }
+    let entry = SharedFileListObservation(loop: loop, mode: mode, context: context, callback: callback)
+    if !state.observers.contains(entry) { state.observers.append(entry) }
+}
+
+@c(_LSSharedFileListRemoveObserver)
+public func LSSharedFileListRemoveObserver(_ list: UnsafeMutableRawPointer?, _ loop: UnsafeMutableRawPointer?,
+                                           _ mode: UnsafeMutableRawPointer?, _ callback: SharedFileListCallback?,
+                                           _ context: UnsafeMutableRawPointer?) {
+    guard let state = SharedFileList.state(list), let callback else { return }
+    let entry = SharedFileListObservation(loop: loop, mode: mode, context: context, callback: callback)
+    state.observers.removeAll { $0 == entry }
 }
 
 /// An LSSharedFileListRef.
@@ -108,13 +146,16 @@ public func LSSharedFileListInsertItemURL(_ list: UnsafeMutableRawPointer?, _ af
     if first { state.urls.insert(object, at: 0) } else { state.urls.append(object) }
     let item = SharedFileListItem.objCClass.ownedInstance()
     SharedFileListItem.urls.set(item, object)
+    state.changed(list)
     return item
 }
 
 @c(_LSSharedFileListRemoveAllItems)
 public func LSSharedFileListRemoveAllItems(_ list: UnsafeMutableRawPointer?) -> Int32 {
     guard let state = SharedFileList.state(list) else { return -50 }
+    guard !state.urls.isEmpty else { return 0 }
     state.urls = []
+    state.changed(list)
     return 0
 }
 
@@ -122,7 +163,9 @@ public func LSSharedFileListRemoveAllItems(_ list: UnsafeMutableRawPointer?) -> 
 @c(_LSSharedFileListItemRemove)
 public func LSSharedFileListItemRemove(_ list: UnsafeMutableRawPointer?, _ item: UnsafeMutableRawPointer?) -> Int32 {
     guard let state = SharedFileList.state(list), let url = SharedFileListItem.urls[item] else { return -50 }
-    state.urls.removeAll { $0.objcObject == url.objcObject }
+    guard let index = state.urls.firstIndex(where: { $0.objcObject == url.objcObject }) else { return -50 }
+    state.urls.remove(at: index)
+    state.changed(list)
     return 0
 }
 
@@ -144,7 +187,7 @@ public func LSSharedFileListCopySnapshot(_ list: UnsafeMutableRawPointer?, _ see
         seed?.pointee = 0
         return nil
     }
-    seed?.pointee = UInt32(truncatingIfNeeded: state.urls.count)
+    seed?.pointee = state.seed
     let array = NSMutableArray.empty()
     for url in state.urls {
         let item = SharedFileListItem.objCClass.ownedInstance()
