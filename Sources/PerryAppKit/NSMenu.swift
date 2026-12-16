@@ -217,7 +217,7 @@ open class NSMenu: NSObject {
     @ObjCMethod("update")
     func update() {
         guard autoenablesItems else { return }
-        for item in items where !item.separator {
+        for item in items where !item.separator && !item.sectionHeader {
             // An item that opens a submenu is enabled whatever its action
             // (AppKit's own -submenuAction:, which nothing answers to).
             if item.submenu != nil {
@@ -330,6 +330,7 @@ open class NSMenuItem: NSObject {
     var image: NSObject?
     var toolTip: String?
     var indentationLevel = 0
+    final var sectionHeader = false
 
     @ObjCMethod("init")
     public required override init() { super.init() }
@@ -346,6 +347,7 @@ open class NSMenuItem: NSObject {
         copy.target = target
         copy.tag = tag
         copy.state = state
+        copy.sectionHeader = sectionHeader
         copy.enabled = enabled
         copy.hidden = hidden
         copy.separator = separator
@@ -441,7 +443,7 @@ open class NSMenuItem: NSObject {
     static func sectionHeader(_ cls: ObjCClass, title: String?) -> NSMenuItem? {
         guard let item = make(cls) else { return nil }
         item.title = title ?? ""
-        item.enabled = false
+        item.setSectionHeader(true)
         return item
     }
 
@@ -482,8 +484,13 @@ open class NSMenuItem: NSObject {
     @ObjCMethod("setTag:") func setTag(_ tag: Int) { self.tag = tag }
     @ObjCMethod("state") func itemState() -> Int { state }
     @ObjCMethod("setState:") func setState(_ state: Int) { self.state = state }
+    @ObjCMethod("isSectionHeader") final func isSectionHeader() -> Bool { sectionHeader }
+    @ObjCMethod("setSectionHeader:") final func setSectionHeader(_ value: Bool) {
+        sectionHeader = value
+        if value { enabled = false }
+    }
     @ObjCMethod("isEnabled") func isEnabled() -> Bool { enabled }
-    @ObjCMethod("setEnabled:") func setEnabled(_ enabled: Bool) { self.enabled = enabled }
+    @ObjCMethod("setEnabled:") func setEnabled(_ enabled: Bool) { self.enabled = enabled && !sectionHeader }
     @ObjCMethod("isHidden") func isHidden() -> Bool { hidden }
     @ObjCMethod("setHidden:") func setHidden(_ hidden: Bool) { self.hidden = hidden }
     @ObjCMethod("isSeparatorItem") func isSeparatorItem() -> Bool { separator }
