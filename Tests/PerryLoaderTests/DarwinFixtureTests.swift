@@ -127,18 +127,23 @@ struct DarwinFixtureTests {
     func matchesDarwin(_ name: String) throws {
         let result = try runPerry([DarwinFixtures.app(name).path], environment: DarwinFixtures.environment(name))
         #expect(result.status == 0, "\(result.stderr)")
-        let expected = try String(contentsOf: DarwinFixtures.reference(name), encoding: .utf8)
+        var expected = try String(contentsOf: DarwinFixtures.reference(name), encoding: .utf8)
+        if name == "Typecase", !DarwinFixtures.isMacApp(name) {
+            // iOS's SDK lacks some of what the Mac app calls.
+            expected = expected.lines.filter { !$0.hasPrefix("macOS, ") }.map { $0 + "\n" }.joined()
+        }
         #expect(result.stdout == expected, "stderr: \(result.stderr)")
     }
 
-    /// Compositor's lines as a Mac app, whose Core Text is AppKit's: on arm64
-    /// the fixture itself is an iOS app, and the Mac one is beside it.
-    @Test("A Mac app's shaped lines are Darwin's", .enabled(if: DarwinFixtures.macCompositor != nil))
-    func matchesDarwinInMacApp() throws {
-        let app = try #require(DarwinFixtures.macCompositor)
-        let result = try runPerry([app.path], environment: DarwinFixtures.environment("Compositor"))
+    /// Core Text's fixtures as Mac apps, whose Core Text is AppKit's: on
+    /// arm64 the fixtures themselves are iOS apps, and the Mac ones are
+    /// beside them.
+    @Test("A Mac app's lines and fonts are Darwin's", arguments: DarwinFixtures.coreText.filter { DarwinFixtures.macApp($0) != nil })
+    func matchesDarwinInMacApp(_ name: String) throws {
+        let app = try #require(DarwinFixtures.macApp(name))
+        let result = try runPerry([app.path], environment: DarwinFixtures.environment(name))
         #expect(result.status == 0, "\(result.stderr)")
-        let expected = try String(contentsOf: DarwinFixtures.reference("Compositor"), encoding: .utf8)
+        let expected = try String(contentsOf: DarwinFixtures.reference(name), encoding: .utf8)
         #expect(result.stdout == expected, "stderr: \(result.stderr)")
     }
 
@@ -204,7 +209,7 @@ enum DarwinFixtures {
             "Abacus", "Almanac", "Anvil", "Archivist", "Atlas", "Attic", "Babel", "Bedrock", "Caliper", "Cartographer", "Chronicle", "Cipher", "Clock", "Cobweb", "Compositor", "Cornerstone", "Courier", "Darkroom", "Easel",
             "Etiquette", "Foreman", "Forge", "Foundry", "Gatekeeper", "Gauge", "Glossary", "Gossamer", "Grafter", "Herald", "Inventory", "Itinerary", "Keyring", "Lantern", "Launchpad", "Ledger", "Lexicon",
             "Logbook", "Menagerie", "Orchard", "Panorama", "Parsley", "Pendulum", "Quill", "Quiver", "Relay", "Roster", "Satchel", "Scribe", "Scriptorium", "Scrivener", "Scroll", "Sculptor", "Semaphore", "Sentinel", "Shelf",
-            "Sketchbook", "Sluice", "Stencil", "Sundial", "Tally", "Telegraph", "Tripwire", "Typecast", "Vault", "Viewport", "Whittle",
+            "Sketchbook", "Sluice", "Stencil", "Sundial", "Tally", "Telegraph", "Tripwire", "Typecase", "Typecast", "Vault", "Viewport", "Whittle",
         ].filter {
             built($0) && FileManager.default.fileExists(atPath: reference($0).path) && unlikeDarwin[$0] == nil
         } + swift.filter {
@@ -240,19 +245,25 @@ enum DarwinFixtures {
     }
 
     static func environment(_ name: String) -> [String: String] {
-        if name == "Compositor" { return ["PERRY_CORETEXT_ENGINE": "1"] }
+        if coreText.contains(name) { return ["PERRY_CORETEXT_ENGINE": "1"] }
         guard swift.contains(name), let swiftRuntime else { return [:] }
         return ["PERRY_SWIFT_RUNTIME": swiftRuntime.path]
     }
 
-    /// The Mac app of Compositor that its reference comes from, where the
+    /// Core Text's lines, and its fonts.
+    static let coreText = ["Compositor", "Typecase"]
+
+    /// The Mac app of a fixture that its reference comes from, where the
     /// fixture is an iOS app.
-    static var macCompositor: URL? {
-        let app = directory.appending(path: "macos/Compositor.app")
-        return FileManager.default.fileExists(atPath: app.path) && FileManager.default.fileExists(atPath: reference("Compositor").path) ? app : nil
+    static func macApp(_ name: String) -> URL? {
+        let app = directory.appending(path: "macos/\(name).app")
+        return FileManager.default.fileExists(atPath: app.path) && FileManager.default.fileExists(atPath: reference(name).path) ? app : nil
     }
 
-    static var compositors: [URL] { (built("Compositor") ? [app("Compositor")] : []) + (macCompositor.map { [$0] } ?? []) }
+    /// Whether the fixture itself is a Mac app.
+    static func isMacApp(_ name: String) -> Bool { FileManager.default.fileExists(atPath: app(name).appending(path: "Contents").path) }
+
+    static var compositors: [URL] { (built("Compositor") ? [app("Compositor")] : []) + (macApp("Compositor").map { [$0] } ?? []) }
 
     static func built(_ name: String) -> Bool {
         FileManager.default.fileExists(atPath: executable(name).path)
