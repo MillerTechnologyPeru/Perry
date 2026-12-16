@@ -533,17 +533,26 @@ final class Canvas {
         glyphLock.withLock { context.showGlyphs(glyphs) }
     }
 
+    /// Glyphs from the text position, each a caller's advance after the
+    /// last. The advances are in user space: the text matrix shapes the
+    /// glyphs but doesn't scale the steps between them, as cairo and WebKit
+    /// rely on, setting the point size in that matrix.
     func showGlyphs(_ glyphs: [UInt16], advancingBy advances: [(Double, Double)]) {
-        var position = Point(x: 0, y: 0)
+        let matrix = context.textMatrix
+        let determinant = matrix.a * matrix.d - matrix.b * matrix.c
+        guard determinant != 0 else { return }
+        var offset = (x: 0.0, y: 0.0)
         var positions: [Point] = []
         positions.reserveCapacity(glyphs.count)
         for advance in advances {
-            positions.append(position)
-            position.x += advance.0
-            position.y += advance.1
+            // In text space, which the matrix takes back to the offset.
+            positions.append(Point(x: (matrix.d * offset.x - matrix.c * offset.y) / determinant,
+                                   y: (matrix.a * offset.y - matrix.b * offset.x) / determinant))
+            offset.x += advance.0
+            offset.y += advance.1
         }
         glyphLock.withLock { context.showGlyphs(glyphs, at: positions) }
-        context.textPosition = position.applying(context.textMatrix)
+        context.textPosition = Point(x: matrix.tx + offset.x, y: matrix.ty + offset.y)
     }
 
     /// Glyphs by index, each at its own position in text space.
