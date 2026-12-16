@@ -121,6 +121,8 @@ public enum Objects {
 
     public static func peerWillDeinitialize(_ object: ObjectPointer) -> Bool { RetainCounts.peerWillDeinitialize(object) }
 
+    public static func isDeallocating(_ object: ObjectPointer) -> Bool { RetainCounts.isDeallocating(object) }
+
     public static func dispose(_ object: ObjectPointer) {
         if Zombies.tracing { Zombies.trace(object, "dealloc") }
         if Zombies.enabled {
