@@ -1,9 +1,9 @@
 # Plan: one Core Text engine
 
 2026-12-15. Phases 1 and 2 are built, in
-[swift-text](https://github.com/PureSwift/swift-text), and phases 3 to 5 are
+[swift-text](https://github.com/PureSwift/swift-text), and phases 3 to 6 are
 built here. The engine is off unless `PERRY_CORETEXT_ENGINE=1`, but for Mac
-apps' frames, which always use it. Fonts don't depend on it. The rest isn't
+apps' frames, which always use it. Fonts don't depend on it. Phase 7 isn't
 built.
 
 ## Goal
@@ -290,11 +290,47 @@ Not done, or different on purpose:
 
 ### 6. String drawing
 
-`NSString` drawing, `UILabel`, `NSLayoutManager` and AppKit's `Text` move to
-the engine, so labels shape and break as Core Text does. Most apps draw most
-of their text this way, so this is where users would see the difference, and
-where layouts are likeliest to shift. It's last because it has the most to
-break.
+`NSString` and `NSAttributedString` drawing, `UILabel`, `UITextView`,
+`NSLayoutManager` and AppKit's `Text` use the engine, so labels shape and
+break as Core Text does. Most apps draw most of their text this way, so this
+is where users see the difference, and where layouts are likeliest to shift.
+With the setting off, nothing has changed but for the defaults below.
+
+`StringLayout` in `PerryCoreTextShared` sets strings for both. It isn't a
+`CTFrame`: each line's ascent and descent are rounded to whole points by
+themselves, the fonts' leading counts only when asked for, and the options of
+`drawWithRect:options:` say what is cut and where. Each provider has an
+`EngineStrings.swift` with its colors and the ways in. These rules aren't
+documented, so they were measured on a Mac:
+
+- **Tightening.** Text a little too wide is first drawn with its characters
+  nearer, by up to 3% of their size, and only then cut. It is on unless a
+  paragraph style says otherwise, so
+  `allowsDefaultTighteningForTruncation` is now true by default.
+- **Labels** of one line have only the first paragraph. Those of more have an
+  ellipsis for what is left out, in the modes that cut.
+- **Underlines** are on whole pixels of the screen.
+- **`NSFont`'s** `ascender`, `descender` and `leading` are its face's when the
+  engine is on. They are fractions of the size otherwise.
+
+**Checked by** `Tests/Fixtures/Darwin/Letterpress`, whose font has boxes for
+letters, so it prints where text is drawn. It is built as an AppKit app and as
+an iOS app, and each prints the same on a Mac and in Perry.
+
+Not done, or different on purpose:
+
+- At one pixel a point, AppKit draws the underline of some 20 point fonts one
+  pixel lower than the rule that fits all the other sizes and scales.
+- `NSStringDrawingContext`'s `minimumScaleFactor` doesn't make strings
+  smaller.
+- A Mac's `NSTextField` made with `initWithFrame:` wraps. Perry's clips, as it
+  did before, and the engine cuts clipped text off without an ellipsis, as
+  AppKit does.
+
+Layouts of text in one font are kept, since labels are measured and drawn over
+and over. Measuring a label again takes about 2 µs in a debug build in either
+way. Text that is new costs more: 60 µs for a label where the old code took
+23 µs, and 470 µs for a paragraph of 130 characters where it took 47 µs.
 
 ### 7. The rest
 

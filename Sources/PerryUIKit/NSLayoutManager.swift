@@ -47,6 +47,10 @@ open class NSLayoutManager: NSObject {
     /// itself: it is read through the storage's own messages.
     private var text: NSAttributedString? { storage?.unsafeCast(to: NSAttributedString.self) }
 
+    /// Lines, with what their fonts ask for between them when the engine
+    /// lays them out.
+    private var options: Int { EngineStrings.isOn && fontLeading ? 3 : 1 }
+
     private var length: UInt { text?.length() ?? 0 }
 
     /// The rectangle text is laid out in: the container's width and height
@@ -78,7 +82,7 @@ open class NSLayoutManager: NSObject {
     func usedRect(for container: NSObject?) -> CGRect {
         guard let text, text.length() > 0 else { return .zero }
         let (rect, padding) = layoutRect(container)
-        let used = text.boundingRect(with: rect.size, options: 1, context: nil)
+        let used = text.boundingRect(with: rect.size, options: options, context: nil)
         return CGRect(x: 0, y: 0, width: (used.width + padding * 2).rounded(.up), height: used.height.rounded(.up))
     }
 
@@ -103,6 +107,6 @@ open class NSLayoutManager: NSObject {
         var (rect, _) = layoutRect(nil)
         rect.origin.x += point.x
         rect.origin.y += point.y
-        text.draw(with: rect, options: 1, context: nil)
+        text.draw(with: rect, options: options, context: nil)
     }
 }

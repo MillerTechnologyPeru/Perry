@@ -135,6 +135,10 @@ enum AutoLayout {
                 // A label's text is centered as a block; elsewhere the
                 // baseline is the bottom.
                 guard let label = view.as(UILabel.self) else { return y + height }
+                if EngineStrings.isOn {
+                    let baselines = label.engineBaselines(width: view.state.bounds.width)
+                    return y + height * 0.5 + (attribute == .firstBaseline ? baselines.first : baselines.last)
+                }
                 let font = label.font, lineHeight = Text.lineHeight(font)
                 let lines = CGFloat(max(1, label.lines(width: max(view.state.bounds.width, 1)).count))
                 let ascent = font.ascender()

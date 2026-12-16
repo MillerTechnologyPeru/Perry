@@ -226,6 +226,19 @@ enum AttributeNames {
     static let NSKernAttributeName = "NSKern"
     static let NSUnderlineStyleAttributeName = "NSUnderline"
     static let NSStrikethroughStyleAttributeName = "NSStrikethrough"
+    static let NSUnderlineColorAttributeName = "NSUnderlineColor"
+    static let NSStrikethroughColorAttributeName = "NSStrikethroughColor"
+    static let NSStrokeColorAttributeName = "NSStrokeColor"
+    static let NSStrokeWidthAttributeName = "NSStrokeWidth"
+    static let NSShadowAttributeName = "NSShadow"
+    static let NSLigatureAttributeName = "NSLigature"
+    static let NSBaselineOffsetAttributeName = "NSBaselineOffset"
+    static let NSObliquenessAttributeName = "NSObliqueness"
+    static let NSExpansionAttributeName = "NSExpansion"
+    static let NSWritingDirectionAttributeName = "NSWritingDirection"
+    static let NSVerticalGlyphFormAttributeName = "CTVerticalForms"
+    static let NSTextEffectAttributeName = "NSTextEffect"
+    static let NSTrackingAttributeName = "CTTracking"
 }
 
 /// Activity types, and the services and text attributes of frameworks

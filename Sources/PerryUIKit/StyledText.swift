@@ -9,7 +9,7 @@ import PerryObjCInterop
 // italic, code monospaced, and strikethrough struck through.
 
 /// NSInlinePresentationIntent.
-private enum InlineIntent {
+enum InlineIntent {
     static let emphasized: UInt32 = 1 << 0
     static let stronglyEmphasized: UInt32 = 1 << 1
     static let code: UInt32 = 1 << 2

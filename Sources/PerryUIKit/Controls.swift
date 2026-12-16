@@ -1454,8 +1454,13 @@ open class UITextView: UIScrollView {
         super.layoutSubviews()
         let inset = textState.textContainerInset, width = state.bounds.width
         let padding = textState.lineFragmentPadding
-        let lines = TextLayout.lines(textState.text, font: font, width: width - inset.left - inset.right - 2 * padding)
-        let height = CGFloat(lines.count) * font.lineHeight() + inset.top + inset.bottom
+        let textHeight: CGFloat
+        if EngineStrings.isOn {
+            textHeight = CGFloat(layout(width: width)?.height ?? 0)
+        } else {
+            textHeight = CGFloat(TextLayout.lines(textState.text, font: font, width: width - inset.left - inset.right - 2 * padding).count) * font.lineHeight()
+        }
+        let height = textHeight + inset.top + inset.bottom
         let content = textContent
         content.sendSetFrame(CGRect(x: 0, y: 0, width: width, height: height))
         content.setNeedsDisplay()
@@ -1463,6 +1468,7 @@ open class UITextView: UIScrollView {
     }
 
     func drawText(in bounds: CGRect) {
+        if EngineStrings.isOn { return engineDraw(in: bounds) }
         let inset = textState.textContainerInset, padding = textState.lineFragmentPadding
         let lines = TextLayout.lines(textState.text, font: font, width: bounds.width - inset.left - inset.right - 2 * padding)
         let color = textState.textColor ?? UIColor.label()
@@ -1491,6 +1497,7 @@ open class UITextViewContent: UIView {
 /// Breaking text into lines that fit a width, at spaces and newlines.
 enum TextLayout {
     static func lines(_ text: String, font: UIFont, width: CGFloat) -> [String] {
+        if EngineStrings.isOn { return EngineStrings.lines(text, font: font, width: width) }
         var lines: [String] = []
         for paragraph in text.split(separator: "\n", omittingEmptySubsequences: false) {
             var line = ""

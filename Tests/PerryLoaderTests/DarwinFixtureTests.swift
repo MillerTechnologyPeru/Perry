@@ -147,6 +147,15 @@ struct DarwinFixtureTests {
         #expect(result.stdout == expected, "stderr: \(result.stderr)")
     }
 
+    /// The fixtures that are UIKit apps above, as AppKit ones.
+    @Test("A Mac app's strings are AppKit's", arguments: DarwinFixtures.strings.filter { DarwinFixtures.appKitApp($0) != nil })
+    func matchesAppKit(_ name: String) throws {
+        let (app, reference) = try #require(DarwinFixtures.appKitApp(name))
+        let result = try runPerry([app.path], environment: DarwinFixtures.environment(name))
+        #expect(result.status == 0, "\(result.stderr)")
+        #expect(result.stdout == (try String(contentsOf: reference, encoding: .utf8)), "stderr: \(result.stderr)")
+    }
+
     /// Without PERRY_CORETEXT_ENGINE, lines have a glyph a character, and
     /// every function still answers.
     @Test("Lines are laid out without the engine", arguments: DarwinFixtures.compositors)
@@ -207,7 +216,7 @@ enum DarwinFixtures {
     static var withReference: [String] {
         [
             "Abacus", "Almanac", "Anvil", "Archivist", "Atlas", "Attic", "Babel", "Bedrock", "Caliper", "Cartographer", "Chronicle", "Cipher", "Clock", "Cobweb", "Compositor", "Cornerstone", "Courier", "Darkroom", "Easel",
-            "Etiquette", "Foreman", "Forge", "Foundry", "Gatekeeper", "Gauge", "Glossary", "Gossamer", "Grafter", "Herald", "Inventory", "Itinerary", "Keyring", "Lantern", "Launchpad", "Ledger", "Lexicon",
+            "Etiquette", "Foreman", "Forge", "Foundry", "Gatekeeper", "Gauge", "Glossary", "Gossamer", "Grafter", "Herald", "Inventory", "Itinerary", "Keyring", "Lantern", "Launchpad", "Ledger", "Letterpress", "Lexicon",
             "Logbook", "Menagerie", "Orchard", "Panorama", "Parsley", "Pendulum", "Quill", "Quiver", "Relay", "Roster", "Satchel", "Scribe", "Scriptorium", "Scrivener", "Scroll", "Sculptor", "Semaphore", "Sentinel", "Shelf",
             "Sketchbook", "Sluice", "Stencil", "Sundial", "Tally", "Telegraph", "Tripwire", "Typecase", "Typecast", "Vault", "Viewport", "Whittle",
         ].filter {
@@ -250,13 +259,22 @@ enum DarwinFixtures {
     }
 
     static func environment(_ name: String) -> [String: String] {
-        if coreText.contains(name) { return ["PERRY_CORETEXT_ENGINE": "1"] }
+        if coreText.contains(name) || strings.contains(name) { return ["PERRY_CORETEXT_ENGINE": "1"] }
         guard swift.contains(name), let swiftRuntime else { return [:] }
         return ["PERRY_SWIFT_RUNTIME": swiftRuntime.path]
     }
 
     /// Core Text's lines, and its fonts.
     static let coreText = ["Compositor", "Typecase"]
+
+    /// Fixtures of strings' drawing and the rest that uses the engine.
+    static let strings = ["Letterpress"]
+
+    /// The AppKit app of a fixture for either framework, and its reference.
+    static func appKitApp(_ name: String) -> (app: URL, reference: URL)? {
+        let app = directory.appending(path: "appkit/\(name).app"), reference = directory.appending(path: "appkit/\(name).expected")
+        return FileManager.default.fileExists(atPath: app.path) && FileManager.default.fileExists(atPath: reference.path) ? (app, reference) : nil
+    }
 
     /// The Mac app of a fixture that its reference comes from, where the
     /// fixture is an iOS app.

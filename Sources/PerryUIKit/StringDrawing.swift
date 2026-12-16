@@ -50,12 +50,18 @@ extension NSString {
     // MARK: With attributes
 
     @ObjCMethod("sizeWithAttributes:")
-    func size(withAttributes attributes: NSDictionary?) -> CGSize { Text.size(stringValue, font: style(attributes).font) }
+    func size(withAttributes attributes: NSDictionary?) -> CGSize {
+        if EngineStrings.isOn { return EngineStrings.size(EngineStrings.text(stringValue, attributes: attributes)) }
+        return Text.size(stringValue, font: style(attributes).font)
+    }
 
     /// NSStringDrawingOptions: uses line fragment origin 1 lays the text out
     /// in lines; otherwise it is one line.
     @ObjCMethod("boundingRectWithSize:options:attributes:context:")
     func boundingRect(with size: CGSize, options: Int, attributes: NSDictionary?, context: NSObject?) -> CGRect {
+        if EngineStrings.isOn {
+            return EngineStrings.bounds(EngineStrings.text(stringValue, attributes: attributes), size, options: options, context: context?.as(NSStringDrawingContext.self))
+        }
         let font = style(attributes).font
         if options & 1 == 0 { return CGRect(origin: .zero, size: Text.size(stringValue, font: font)) }
         return CGRect(origin: .zero, size: layOut(stringValue, font: font, size: CGSize(width: size.width, height: 0)).size)
@@ -63,18 +69,24 @@ extension NSString {
 
     @ObjCMethod("drawAtPoint:withAttributes:")
     func draw(at point: CGPoint, withAttributes attributes: NSDictionary?) {
+        if EngineStrings.isOn { return EngineStrings.draw(EngineStrings.text(stringValue, attributes: attributes), at: point) }
         let (font, color) = style(attributes)
         Text.draw(stringValue, at: point, font: font, color: color)
     }
 
     @ObjCMethod("drawInRect:withAttributes:")
     func draw(in rect: CGRect, withAttributes attributes: NSDictionary?) {
+        if EngineStrings.isOn { return EngineStrings.draw(EngineStrings.text(stringValue, attributes: attributes), in: rect) }
         let (font, color) = style(attributes)
         drawLines(layOut(stringValue, font: font, size: rect.size).lines, in: rect, font: font, color: color, alignment: 0)
     }
 
     @ObjCMethod("drawWithRect:options:attributes:context:")
     func draw(with rect: CGRect, options: Int, attributes: NSDictionary?, context: NSObject?) {
+        if EngineStrings.isOn {
+            return EngineStrings.draw(EngineStrings.text(stringValue, attributes: attributes), in: rect, options: options,
+                                      context: context?.as(NSStringDrawingContext.self))
+        }
         draw(in: rect, withAttributes: attributes)
     }
 
@@ -319,6 +331,7 @@ private func drawingSize(_ size: CGSize, options: Int) -> CGSize {
 extension NSAttributedString {
     @ObjCMethod("size")
     func size() -> CGSize {
+        if EngineStrings.isOn { return EngineStrings.size(EngineStrings.text(self)) }
         if let styled = styledLayout(size: .zero, lineLimit: 1) { return styled.size }
         return AttributedLayout(self, size: .zero, lineLimit: 1).size
     }
@@ -327,6 +340,7 @@ extension NSAttributedString {
     /// in lines; otherwise it is one line.
     @ObjCMethod("boundingRectWithSize:options:context:")
     func boundingRect(with size: CGSize, options: Int, context: NSStringDrawingContext?) -> CGRect {
+        if EngineStrings.isOn { return EngineStrings.bounds(EngineStrings.text(self), size, options: options, context: context) }
         let lineLimit = options & 1 == 0 ? 1 : context?.state.maximumNumberOfLines ?? 0
         let size = drawingSize(size, options: options)
         if let styled = styledLayout(size: size, lineLimit: lineLimit) {
@@ -340,6 +354,7 @@ extension NSAttributedString {
 
     @ObjCMethod("drawWithRect:options:context:")
     func draw(with rect: CGRect, options: Int, context: NSStringDrawingContext?) {
+        if EngineStrings.isOn { return EngineStrings.draw(EngineStrings.text(self), in: rect, options: options, context: context) }
         let lineLimit = options & 1 == 0 ? 1 : context?.state.maximumNumberOfLines ?? 0
         let size = drawingSize(rect.size, options: options)
         if let styled = styledLayout(size: size, lineLimit: lineLimit) {
@@ -354,6 +369,7 @@ extension NSAttributedString {
 
     @ObjCMethod("drawAtPoint:")
     func draw(at point: CGPoint) {
+        if EngineStrings.isOn { return EngineStrings.draw(EngineStrings.text(self), at: point) }
         if let styled = styledLayout(size: .zero, lineLimit: 1) {
             styled.draw(in: CGRect(origin: point, size: styled.size), alignment: 0)
             return
@@ -364,6 +380,7 @@ extension NSAttributedString {
 
     @ObjCMethod("drawInRect:")
     func draw(in rect: CGRect) {
+        if EngineStrings.isOn { return EngineStrings.draw(EngineStrings.text(self), in: rect) }
         draw(with: rect, options: 1, context: nil)
     }
 }

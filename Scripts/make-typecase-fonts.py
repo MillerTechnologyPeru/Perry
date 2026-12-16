@@ -11,6 +11,10 @@ tables Core Text's font functions answer from:
                       vertical metrics, names in English and French
     TypecaseBold.ttf  the same family's bold
     TypecaseTwo.ttc   two faces of another family in one file
+
+And Letterpress.ttf for the fixture beside it, Letterpress, "Perry Letterpress":
+at 20 points each of its boxes and advances is a whole number of pixels, so
+where text is drawn can be read from the pixels.
 """
 import struct
 import sys
@@ -47,6 +51,24 @@ GLYPHS = [
     ("bar", 0x7C, 200, (80, -200, 120, 800), 1200, 50),
 ]
 INDEX = {glyph[0]: index for index, glyph in enumerate(GLYPHS)}
+
+LETTERPRESS = [
+    (".notdef", None, 500, (50, 0, 450, 700), 1000, 100),
+    ("space", 0x20, 250, None, 1000, 0),
+    ("A", 0x41, 700, (50, 0, 650, 700), 1000, 100),
+    ("B", 0x42, 600, (50, 0, 550, 700), 1000, 100),
+    ("a", 0x61, 500, (50, 0, 450, 500), 1000, 300),
+    ("f", 0x66, 300, (50, 0, 250, 700), 1000, 100),
+    ("i", 0x69, 250, (50, 0, 200, 700), 1000, 100),
+    ("f_i", None, 500, (50, 0, 450, 750), 1000, 50),
+    ("a.alt", None, 500, (50, 0, 450, 550), 1000, 250),
+    ("a.sc", None, 550, (50, 0, 500, 550), 1000, 250),
+    ("hyphen", 0x2D, 400, (50, 250, 350, 300), 1000, 500),
+    ("ellipsis", 0x2026, 900, (50, 0, 850, 100), 1000, 700),
+    ("uni4E00", 0x4E00, 1000, (50, 300, 950, 400), 1000, 400),
+    ("alef", 0x5D0, 650, (50, 0, 600, 650), 1000, 150),
+    ("bet", 0x5D1, 550, (50, 0, 500, 600), 1000, 200),
+]
 
 
 def glyf_and_loca(widen):
@@ -265,3 +287,8 @@ directory = Path(sys.argv[1]) if len(sys.argv) > 1 else default
     tables("Perry Pair", "Italic", "PerryPair-Italic", italic=True),
     tables("Perry Pair", "Condensed", "PerryPair-Condensed", width=3, mono=True),
 ]))
+
+GLYPHS = LETTERPRESS
+INDEX = {glyph[0]: index for index, glyph in enumerate(GLYPHS)}
+letterpress = directory if len(sys.argv) > 1 else default.parent / "Letterpress"
+(letterpress / "Letterpress.ttf").write_bytes(font(tables("Perry Letterpress", "Regular", "PerryLetterpress")))
