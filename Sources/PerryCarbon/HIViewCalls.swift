@@ -860,6 +860,20 @@ private struct MouseEvent {
         var keys: UInt32 = 0
         return carbon_event_take(pointer, code("kmod"), code("magn"), 4, &keys) != 0 ? keys : 0
     }
+
+    /// A click and following the mouse both say what the mouse event does: the
+    /// window and where in it, the keys, the buttons and how many clicks.
+    func copy(to event: borrowing ViewEvent) {
+        let details: [(name: StaticString, type: StaticString, size: Int)] = [
+            ("wind", "wind", MemoryLayout<WindowRef?>.size), ("wmou", "hipt", MemoryLayout<HIPoint>.size), ("kmod", "magn", 4),
+            ("mbtn", "mbtn", 2), ("ccnt", "magn", 4), ("chor", "magn", 4),
+        ]
+        for detail in details {
+            var value: (UInt64, UInt64) = (0, 0)
+            guard carbon_event_take(pointer, code(detail.name), code(detail.type), detail.size, &value) != 0 else { continue }
+            carbon_event_put(event.pointer, code(detail.name), code(detail.type), detail.size, &value)
+        }
+    }
 }
 
 @c(_HIViewGetViewForMouseEvent)
@@ -886,9 +900,7 @@ public func HIViewClick(_ view: ControlRef?, _ event: UnsafeMutableRawPointer?) 
 
     let click = ViewEvent(13, to: target)
     if let global = mouse.global { click.put(code("mloc"), code("hipt"), HIPoint(global)) }
-    click.put(code("wmou"), code("hipt"), HIPoint((try? View.offset(from: view.view, to: nil)).map { point + $0 } ?? point))
-    click.put(code("kmod"), code("magn"), mouse.modifiers)
-    click.put(code("mbtn"), code("mbtn"), UInt16(1))
+    mouse.copy(to: click)
     let result = click.send(to: target)
     guard result == notHandled else { return result }
     guard view.view.isEnabled, view.view.isActive else { return 0 }
@@ -896,7 +908,7 @@ public func HIViewClick(_ view: ControlRef?, _ event: UnsafeMutableRawPointer?) 
 
     let track = ViewEvent(51, to: target)
     track.put(code("mloc"), code("hipt"), HIPoint(point))
-    track.put(code("kmod"), code("magn"), mouse.modifiers)
+    mouse.copy(to: track)
     var part: ViewPart = .none
     if track.send(to: target) == 0 {
         part = track.take(ViewEvent.part) ?? .none
@@ -943,9 +955,9 @@ public func carbon_views_mouse(_ window: WindowRef?, _ event: UnsafeMutableRawPo
         told.send(to: view.control)
     }
     // kEventMouseDown, in a program's own view.
-    guard kind == 1, carbon_window_from(window) != nil, let content = views.tree.content, let top = ControlView.of(content),
-          let point = place(of: mouse, in: top), content.bounds.contains(point),
-          let hit = ControlView.of(content.viewForMouse(at: point)), hit.isCustom else { return }
+    guard kind == 1, carbon_window_from(window) != nil, let top = views.content,
+          let point = place(of: mouse, in: top), top.view.bounds.contains(point),
+          let hit = ControlView.of(top.view.viewForMouse(at: point)), hit.isCustom else { return }
     _ = HIViewClick(hit.control, event)
 }
 

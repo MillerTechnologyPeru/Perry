@@ -174,6 +174,8 @@ final class ControlView: ViewHandler {
             mustDraw()
             guard !isDisposing else { return }
             send(159) { event in
+                // Unused, but documented: iTunes fails without it.
+                event.put(code("attr"), code("magn"), UInt32(0))
                 event.put(code("coow"), code("wind"), from)
                 event.put(code("ccow"), code("wind"), to)
             }
@@ -253,6 +255,8 @@ final class ControlView: ViewHandler {
         defer { carbon_region_dispose(region) }
         let event = ViewEvent(101, to: control)
         event.put(ViewEvent.part, ViewEvent.part, part.rawValue)
+        // A region is wanted, not a shape.
+        event.put(code("cpsh"), code("bool"), UInt8(0))
         event.put(code("crgn"), code("rgnh"), region)
         return event.send(to: control) == 0 ? Regions.load(region) : nil
     }
@@ -289,6 +293,11 @@ final class ControlView: ViewHandler {
     }
 }
 
+private extension carbon_control {
+    /// kHIViewWindowContentID's.
+    var isContent: Bool { signature == code("wind") && identifier == 1 }
+}
+
 extension HIPoint {
     init(_ point: ViewPoint) { self.init(x: CGFloat(point.x), y: CGFloat(point.y)) }
 }
@@ -317,6 +326,8 @@ final class WindowViews {
     let tree: ViewTree
     /// Its root and content views and those of its frame, which are its own.
     private(set) var own: [ControlView] = []
+    /// A program's own frame, if it has one.
+    weak var frame: ControlView?
 
     init?(_ window: Window) {
         let isCompositing = window.pointee.attributes & (1 << 19) != 0
@@ -341,6 +352,17 @@ final class WindowViews {
     private func identify(_ control: Control, _ number: Int32) {
         control.pointee.signature = code("wind")
         control.pointee.identifier = number
+    }
+
+    /// What has the window's contents: the view its frame has for them, when
+    /// a program gives the frame. Then nothing is in the one made here.
+    var content: ControlView? {
+        let given = frame.flatMap { frame in
+            frame.view.tree === tree ? frame.view.descendants.lazy.compactMap { ControlView.of($0) }.first { $0.control.pointee.isContent } : nil
+        }
+        guard let given else { return ControlView.of(tree.content) }
+        if let made = tree.content, made.subviews.isEmpty { try? made.changeFeatures(set: .ignoresClicks, clear: []) }
+        return given
     }
 
     /// The title bar's buttons and the grow box, which AppKit draws.
@@ -478,6 +500,12 @@ func viewStatus(_ body: () throws(ViewError) -> Void) -> Int32 {
 }
 
 @c @implementation
+public func carbon_window_content(_ window: WindowRef?) -> ControlRef? {
+    guard let window else { return nil }
+    return WindowViews.of(window)?.content?.control ?? window.pointee.contentView
+}
+
+@c @implementation
 public func carbon_view_make(_ control: ControlRef?, _ visible: Bool) {
     guard let control else { return }
     let view = View(features: ControlClass.of(control).viewFeatures)
@@ -569,10 +597,12 @@ public func carbon_view_destroy(_ control: ControlRef?) {
 @c @implementation
 public func carbon_view_find(_ start: ControlRef?, _ signature: OSType, _ identifier: Int32) -> ControlRef? {
     guard let view = ControlView.of(start) else { return nil }
-    if let found = view.view.descendants.lazy.compactMap({ ControlView.of($0)?.control })
-        .first(where: { $0.pointee.signature == signature && $0.pointee.identifier == identifier }) { return found }
+    let isContent = view.window != nil && signature == code("wind") && identifier == 1
+    if isContent, let content = view.window?.content { return content.control }
+    let found = view.view.descendants.lazy.compactMap { ControlView.of($0)?.control }
+        .first { $0.pointee.signature == signature && $0.pointee.identifier == identifier }
     // A window that doesn't composite has its content in its root.
-    return view.window?.tree.content == nil && view.window != nil && signature == code("wind") && identifier == 1 ? view.control : nil
+    return found ?? (isContent ? view.control : nil)
 }
 
 @c @implementation
@@ -783,11 +813,12 @@ public func carbon_attach_window_frame(_ window: WindowRef?, _ frame: ControlRef
     guard let views = WindowViews.made(for: window), let root = ControlView.of(views.tree.root) else { return -108 }
     let result = carbon_view_add(root.control, frame.control)
     guard result == 0 else { return result }
+    views.frame = frame
     frame.view.setFrame(root.view.bounds)
     // The frame is behind what is in the window.
     if views.tree.isCompositing { try? frame.view.setOrder(.below) }
-    frame.view.setVisible(true)
-    frame.showState()
+    // Nobody is told of it while the window isn't shown, so this copies it.
+    carbon_view_set_visible(frame.control, true)
     views.stack()
     return 0
 }
