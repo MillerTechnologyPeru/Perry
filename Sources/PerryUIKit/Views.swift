@@ -1,5 +1,6 @@
 import CPerryGeometry
 import Glibc
+import PerryCoreTextShared
 import PerryObjCInterop
 
 // More of UIKit's views and the objects nibs hold: layout guides and their
@@ -256,6 +257,10 @@ final class ParagraphStyleState: ObjectState {
     var lineHeightMultiple: CGFloat = 0
     var paragraphSpacingBefore: CGFloat = 0
     var lineBreakStrategy: UInt = 0
+    // CoreText's alone.
+    var minimumLineSpacing: CGFloat = 0
+    var maximumLineSpacing = CGFloat(EngineParagraph.noMaximum)
+    var lineBounds: UInt = 0
     var hyphenationFactor: Float = 0
     /// NSWritingDirectionNatural.
     var baseWritingDirection = -1
@@ -281,6 +286,7 @@ final class ParagraphStyleState: ObjectState {
         (baseWritingDirection, allowsDefaultTighteningForTruncation) = (other.baseWritingDirection, other.allowsDefaultTighteningForTruncation)
         (secondaryLineBreakMode, fullyJustified, spansAllLines) = (other.secondaryLineBreakMode, other.fullyJustified, other.spansAllLines)
         compositionLanguage = other.compositionLanguage
+        (minimumLineSpacing, maximumLineSpacing, lineBounds) = (other.minimumLineSpacing, other.maximumLineSpacing, other.lineBounds)
         (tabStops, tabLocations, defaultTabInterval) = (other.tabStops, other.tabLocations, other.defaultTabInterval)
     }
 }
@@ -323,6 +329,7 @@ open class NSParagraphStyle: NSObject {
         return ObjCRuntime.retain(copy.objcObject)!
     }
 
+    @ObjCMethod("_cfTypeID") func cfTypeID() -> UInt { CoreTextTypeIDs.paragraphStyle }
     @ObjCMethod("alignment") func alignment() -> Int { AppTextAlignment.convert(state.alignment) }
     @ObjCMethod("lineBreakMode") func lineBreakMode() -> Int { state.lineBreakMode }
     @ObjCMethod("lineSpacing") func lineSpacing() -> CGFloat { state.lineSpacing }
@@ -403,6 +410,13 @@ enum TabStops {
         return locations.sorted()
     }
 
+    /// The array of tab stops of another provider's paragraph style.
+    static func array(_ style: NSObject) -> NSObject? {
+        typealias Object = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer) -> UnsafeMutableRawPointer?
+        guard style.responds(to: "tabStops") else { return nil }
+        return unsafeBitCast(ObjCRuntime.msgSend, to: Object.self)(style.objcObject, ObjCRuntime.selector("tabStops")).map(NSObject.init)
+    }
+
     /// The tab stops of a paragraph style of any provider: its locations,
     /// and the default interval (28 points, Darwin's, when it gives none).
     static func of(_ style: NSObject?) -> (locations: [CGFloat], interval: CGFloat) {
@@ -411,16 +425,12 @@ enum TabStops {
             return (own.state.tabLocations, own.state.defaultTabInterval > 0 ? own.state.defaultTabInterval : 28)
         }
         typealias Interval = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer) -> CGFloat
-        typealias Object = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer) -> UnsafeMutableRawPointer?
         var interval: CGFloat = 0
         var stopLocations: [CGFloat] = []
         if style.responds(to: "defaultTabInterval") {
             interval = unsafeBitCast(ObjCRuntime.msgSend, to: Interval.self)(style.objcObject, ObjCRuntime.selector("defaultTabInterval"))
         }
-        if style.responds(to: "tabStops"),
-           let stops = unsafeBitCast(ObjCRuntime.msgSend, to: Object.self)(style.objcObject, ObjCRuntime.selector("tabStops")) {
-            stopLocations = locations(NSObject(stops))
-        }
+        if let stops = array(style) { stopLocations = locations(stops) }
         return (stopLocations, interval > 0 ? interval : 28)
     }
 }
