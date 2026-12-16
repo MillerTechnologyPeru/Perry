@@ -36,6 +36,9 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
         uikitFatal("UIKit needs libPerryCoreGraphics, which is missing or incomplete")
     }
     guard Updates.load(symbol) else { uikitFatal("UIKit needs libdispatch's main queue") }
+    if let create = symbol("/usr/lib/system/libdispatch.dylib", "_os_log_create") {
+        MobileTimerLog.create = unsafeBitCast(create, to: MobileTimerLog.Create.self)
+    }
     Display.load(symbol)
     guard QuartzCore.load(symbol) else { uikitFatal("UIKit needs libPerryQuartzCore, which is missing or incomplete") }
     Accessibility.load { symbol(libobjc, $0) }
@@ -82,8 +85,37 @@ enum MainProgram {
 /// UIKit's numeric and structure constants, which the loader asks for
 /// while binding images, before the provider starts.
 func providerSymbol(_ name: String) -> UnsafeMutableRawPointer? {
-    Constants.values[name] ?? UpdateSequence.constants[name] ?? GLES.symbol(name) ?? CoreTextEngine.constant(name)
+    if name == "_UIApp" { return UnsafeMutableRawPointer(Application.slot) }
+    return Constants.values[name] ?? UpdateSequence.constants[name] ?? GLES.symbol(name) ?? CoreTextEngine.constant(name)
 }
+
+// MobileTimer supplies numeric categories. The dispatch provider interns
+// logs by subsystem and category for the lifetime of the process.
+private enum MobileTimerLog {
+    typealias Create = @convention(c) (UnsafePointer<CChar>, UnsafePointer<CChar>) -> UnsafeMutableRawPointer?
+    nonisolated(unsafe) static var create: Create?
+}
+
+@c(_MTLogForCategory)
+public func MTLogForCategory(_ category: Int32) -> UnsafeMutableRawPointer? {
+    MobileTimerLog.create?("com.apple.mobiletimer", String(category))
+}
+
+@c(_MTUIIsPhoneIdiom) public func MTUIIsPhoneIdiom() -> Bool { MainProgram.idiom == 0 }
+@c(_MTUIIsPadIdiom) public func MTUIIsPadIdiom() -> Bool { MainProgram.idiom == 1 }
+@c(_MTIdiomIpad) public func MTIdiomIpad() -> Bool { MTUIIsPadIdiom() }
+@c(_MTUIMainScreenScale) public func MTUIMainScreenScale() -> CGFloat { Screen.scale }
+@c(_MTUIRoundToPixel) public func MTUIRoundToPixel(_ points: CGFloat) -> CGFloat {
+    (points * Screen.scale).rounded() / Screen.scale
+}
+
+@c(_MTUILocationCoordinate2DMake)
+public func MTUILocationCoordinate2DMake(_ latitude: Double, _ longitude: Double) -> CLLocationCoordinate2D {
+    CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+}
+
+@c(__UITableViewDefaultSectionCornerRadiusForTraitCollection)
+public func tableSectionCornerRadius(_ traits: UnsafeMutableRawPointer?) -> CGFloat { ListMetrics.cornerRadius }
 
 enum Constants {
     /// Storage for each constant, made once.
@@ -111,6 +143,7 @@ enum Constants {
             "_UIWindowLevelAlert": value(CGFloat(2000)),
             "_UIBackgroundTaskInvalid": value(UInt(0)),
             // UIAccessibilityNotifications.
+            "_GEOAlmanacAltitudeSunset": value(Double(-0.833)),
             "_UIAccessibilityScreenChangedNotification": value(UInt32(1000)),
             "_UIAccessibilityLayoutChangedNotification": value(UInt32(1001)),
             "_UIAccessibilityAnnouncementNotification": value(UInt32(1008)),
