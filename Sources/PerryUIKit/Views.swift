@@ -264,7 +264,7 @@ final class ParagraphStyleState: ObjectState {
     var hyphenationFactor: Float = 0
     /// NSWritingDirectionNatural.
     var baseWritingDirection = -1
-    var allowsDefaultTighteningForTruncation = false
+    var allowsDefaultTighteningForTruncation = true
     // Private to UIKit, which SwiftUI sets.
     var secondaryLineBreakMode = 0
     var fullyJustified = false
