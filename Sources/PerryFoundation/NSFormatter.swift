@@ -15,6 +15,11 @@ typealias NumberHandle = UnsafeMutablePointer<UNumberFormat?>
 /// NSFormatter, the abstract superclass.
 @ObjCClass("NSFormatter")
 public class NSFormatter: NSObject {
+    // NSFormatter has no fields of its own. Subclasses call super before
+    // encoding or decoding their settings.
+    @ObjCMethod("initWithCoder:") func initializeFormatter(coder: ObjCObject) -> Self { self }
+    @ObjCMethod("encodeWithCoder:") func encodeFormatter(coder: ObjCObject) {}
+
     @ObjCMethod("stringForObjectValue:") func formatterString(forObjectValue value: ObjCObject?) -> String? { nil }
 
     @ObjCMethod("editingStringForObjectValue:")
