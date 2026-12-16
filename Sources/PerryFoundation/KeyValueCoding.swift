@@ -116,8 +116,10 @@ enum KeyValueCoding {
         // A collection's "@key" is the collection's own key, as Darwin's
         // collections hand it to NSObject's -valueForKey: ("@count").
         if key.hasPrefix("@"), key.count > 1, isCollection(object) { return accessorValue(object, String(key.dropFirst())) }
+        // A dictionary's value is its -objectForKey:, sent, so a subclass
+        // that keeps its entries elsewhere answers.
         if ObjC.isKind(object, of: Dictionaries.dictionaryClass) {
-            return Dictionaries.value(object, for: Strings.autoreleased(key))
+            return ObjC.send(object, ObjC.selector("objectForKey:"), Strings.autoreleased(key))
         }
         // A collection's elements are each sent -valueForKey:, as a class
         // may answer it itself (Xcode 4's DVTExtensionParameter does).
