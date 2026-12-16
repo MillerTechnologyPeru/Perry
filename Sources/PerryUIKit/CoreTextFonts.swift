@@ -128,6 +128,22 @@ public func CTFontCreateCopyWithSymbolicTraits(_ font: UnsafeMutableRawPointer?,
 }
 
 
+/// A copy of the font at `size`, else the descriptor's size, else its own, in
+/// the font the descriptor names if it names one. Traits alone don't change
+/// its face, as on Darwin; the matrix isn't kept.
+@DarwinC("_CTFontCreateCopyWithAttributes")
+public func CTFontCreateCopyWithAttributes(_ font: UnsafeMutableRawPointer?, _ size: CGFloat, _ matrix: UnsafeRawPointer?,
+                                           _ attributes: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    guard let original = CTFonts.font(font) else { return nil }
+    let descriptor = UIFontDescriptor.state(attributes)
+    let size = size > 0 ? size : descriptor.flatMap { $0.size > 0 ? $0.size : nil } ?? original.state.pointSize
+    if let descriptor, descriptor.name != nil || descriptor.family != nil {
+        return CTFontCreateWithFontDescriptor(attributes, size, matrix)
+    }
+    let state = original.state
+    return ObjCRuntime.retain(UIFont.make(name: state.name, size: size, weight: state.weight, traits: state.traits, design: state.design).objcObject)
+}
+
 @c(_CTFontCopyFamilyName)
 public func CTFontCopyFamilyName(_ font: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
     CTFonts.font(font).flatMap { $0.familyName().objCOwnedReturnValue() }
