@@ -607,6 +607,16 @@ static int font_with_postscript_name(const char *name) {
     return found;
 }
 
+/// The installed family that stands in for one of the Mac fonts
+/// NSFontManager lists, which Linux doesn't have, or NULL for another name.
+static const char *mac_font_substitute(const char *postscript) {
+    if (!strcmp(postscript, ".AppleSystemUIFont")) return "DejaVu Sans";
+    if (!strcmp(postscript, ".AppleSystemUIFontBold")) return "DejaVu Sans Bold";
+    if (!strcmp(postscript, "Helvetica")) return "Helvetica";
+    if (!strcmp(postscript, "Menlo-Regular")) return "DejaVu Sans Mono";
+    return NULL;
+}
+
 uint32_t carbon_ATSFontFindFromPostScriptName(const void *name, uint32_t options)
     CARBON_SYMBOL(ATSFontFindFromPostScriptName);
 uint32_t carbon_ATSFontFindFromPostScriptName(const void *name, uint32_t options) {
@@ -620,6 +630,8 @@ uint32_t carbon_ATSFontFindFromPostScriptName(const void *name, uint32_t options
         if (fontconfig_file(pattern, text, path, sizeof path) && font_from_file(path) >= 0)
             index = font_with_postscript_name(text);
     }
+    const char *substitute = index < 0 ? mac_font_substitute(text) : NULL;
+    if (substitute) index = font_named(substitute);
     return index < 0 ? 0 : FONT_REF_BASE + (uint32_t)index;
 }
 
