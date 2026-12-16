@@ -398,6 +398,7 @@ _FSAllocateFork
 _FSClose
 _FSCloseFork
 _FSCloseIterator
+_FSCopyObjectSync
 _FSCreateDirectoryUnicode
 _FSCreateFileUnicode
 _FSCreateFork
