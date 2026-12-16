@@ -32,9 +32,17 @@ SEL (*objc_selector)(const char *);
 id (*objc_class)(const char *);
 void *(*carbon_lookup)(const char *library, const char *name);
 
-// HIObject.h's constant strings, made when the provider starts.
+// HIObject.h's and MacTextEditor.h's constant strings, made when the provider
+// starts. MLTE's keys are only compared with each other, in options a program
+// makes with them, so their text needn't be a Mac's.
 #define HI_STRINGS(STRING) \
     STRING(kHITextViewClassID, "com.apple.HITextView") \
+    STRING(kTXNDataOptionDocumentTypeKey, "TXNDataOptionDocumentType") \
+    STRING(kTXNDataOptionCharacterEncodingKey, "TXNDataOptionCharacterEncoding") \
+    STRING(kTXNPlainTextDocumentType, "TXNPlainTextDocumentType") \
+    STRING(kTXNMLTEDocumentType, "TXNMLTEDocumentType") \
+    STRING(kTXNRTFDocumentType, "TXNRTFDocumentType") \
+    STRING(kTXNQuickTimeDocumentType, "TXNQuickTimeDocumentType") \
     STRING(kHIObjectInitParamUserName, "username") \
     STRING(kHIObjectInitParamDescription, "description") \
     STRING(kHIObjectInitParamEventName, "eventname") \
