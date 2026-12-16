@@ -1271,6 +1271,8 @@ open class NSWindow: NSResponder {
         if styleMask & StyleMask.fullScreen != 0 { flags.insert(.fullscreen) }
         if hasRoundedShape { flags = .init(rawValue: flags.rawValue | Self.sdlTransparentFlag) }
         let name = title.isEmpty ? (NSBundle.main().infoObject(forKey: "CFBundleName")?.stringValue ?? "") : title
+        Send.void(rootView?.objcObject, "updateConstraintsForSubtreeIfNeeded")
+        sizeToConstraints()
         // A frame an app computed from nothing has no size SDL can make.
         if !frame.width.isFinite || !frame.height.isFinite || frame.width < 1 || frame.height < 1 {
             appKitWarning("window \(windowNumber) has no usable size (\(frame.width)×\(frame.height)); making it 640×480")
@@ -1383,10 +1385,23 @@ open class NSWindow: NSResponder {
         guard let contentView, let root = rootView else { return }
         let controller = contentViewControllerObject
         Send.void(root.objcObject, "updateConstraintsForSubtreeIfNeeded")
+        if contentView.needsLayout { sizeToConstraints() }
         let laidOut = contentView.needsLayout
         if laidOut, let controller { Send.void(controller.objcObject, "viewWillLayout") }
         root.layoutSubtreeIfNeeded()
         if laidOut, let controller { Send.void(controller.objcObject, "viewDidLayout") }
+    }
+
+    /// A window the user can't resize takes the size its content's required
+    /// constraints need, as on a Mac, where the window's size holds only at
+    /// NSLayoutPriorityWindowSizeStayPut: Itsycal's window has no size but
+    /// its calendar's, and grows and shrinks with its agenda. Its top left
+    /// stays where it is.
+    private func sizeToConstraints() {
+        guard styleMask & StyleMask.resizable == 0, let root = rootView,
+              let size = Layout.sizeFromConstraints(root), size.width >= 1, size.height >= 1 else { return }
+        Trace.log("window \(windowNumber) sized by its constraints to \(size)")
+        place(CGRect(x: frame.minX, y: frame.maxY - size.height, width: size.width, height: size.height))
     }
 
     /// Composites the content view's layers into the window.
