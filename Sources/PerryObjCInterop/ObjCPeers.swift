@@ -29,19 +29,22 @@ public enum ObjCPeers {
     nonisolated(unsafe) private static var bindFunction: Bind?
     nonisolated(unsafe) private static var peerFunction: Peer?
     nonisolated(unsafe) private static var willDeinitializeFunction: WillDeinitialize?
+    nonisolated(unsafe) private static var isDeallocatingFunction: WillDeinitialize?
 
     /// libPerryobjc's peer functions, looked up through `lookup`.
     static func load(_ lookup: (String) -> UnsafeMutableRawPointer?) {
         bindFunction = lookup("_perry_objc_bindPeer").map { unsafeBitCast($0, to: Bind.self) }
         peerFunction = lookup("_perry_objc_peer").map { unsafeBitCast($0, to: Peer.self) }
         willDeinitializeFunction = lookup("_perry_objc_peerWillDeinitialize").map { unsafeBitCast($0, to: WillDeinitialize.self) }
+        isDeallocatingFunction = lookup("_perry_objc_isDeallocating").map { unsafeBitCast($0, to: WillDeinitialize.self) }
     }
 
     /// For libPerryobjc itself, which calls its own functions.
     public static func install(bind: @escaping @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, Bool) -> Void,
                                peer: @escaping @convention(c) (UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?,
-                               willDeinitialize: @escaping @convention(c) (UnsafeMutableRawPointer?) -> Bool) {
-        (bindFunction, peerFunction, willDeinitializeFunction) = (bind, peer, willDeinitialize)
+                               willDeinitialize: @escaping @convention(c) (UnsafeMutableRawPointer?) -> Bool,
+                               isDeallocating: @escaping @convention(c) (UnsafeMutableRawPointer?) -> Bool) {
+        (bindFunction, peerFunction, willDeinitializeFunction, isDeallocatingFunction) = (bind, peer, willDeinitialize, isDeallocating)
     }
 
     /// The object's Swift object, if it has one.
@@ -119,6 +122,7 @@ public enum ObjCPeers {
             return nil
         }
         if unclaimed { objcInteropFatal("\(type)'s initializer did not reach NSObject's init()") }
+        lock.withLock { _ = peerTypes.insert(ObjectIdentifier(type)) }
         return instance.objcObject
     }
 
@@ -134,6 +138,49 @@ public enum ObjCPeers {
             return last.object
         }
     }
+
+    /// The peer of an object of a class this provider defines that was
+    /// never sent -init, made now by its Swift class's -init, as the
+    /// object's first message. Keka's window controllers skip
+    /// [super init], which AppKit's own instance variables don't need;
+    /// without a peer, each message would go to a new wrapper, and what
+    /// one stored the next wouldn't see. Only when the object is wanted
+    /// as a Swift class whose -init has made a peer before: other
+    /// classes' objects have none, and their -init, sent again, would
+    /// reset them. Nil for other objects and ones being deallocated or
+    /// initialized.
+    static func initializeUnbound(_ object: UnsafeMutableRawPointer, as type: AnyObjCObject.Type) -> AnyObject? {
+        guard ObjectIdentifier(type) != ObjectIdentifier(NSObject.self), lock.withLock({ peerTypes.contains(ObjectIdentifier(type)) }),
+              let isDeallocatingFunction, !isDeallocatingFunction(object),
+              ObjCRuntime.isKind(object, of: type.objCClass.pointer) else { return nil }
+        // The most derived class this provider defines.
+        var current = ObjCRuntime.objectClass(object)
+        var defining: UnsafeMutableRawPointer?
+        while let cls = current {
+            if lock.withLock({ classes[cls] }) != nil {
+                defining = cls
+                break
+            }
+            current = cls.load(fromByteOffset: MemoryLayout<UnsafeRawPointer>.size, as: UnsafeMutableRawPointer?.self)
+        }
+        guard let defining else { return nil }
+        let pending = lock.withLock { () -> Bool in
+            if receivers.values.contains(where: { $0.contains { $0.object == object } }) || initializingUnbound.contains(object) { return true }
+            initializingUnbound.insert(object)
+            return false
+        }
+        guard !pending else { return nil }
+        defer { _ = lock.withLock { initializingUnbound.remove(object) } }
+        // The defining class's own -init, not an override of the app's: its
+        // reference is the one +alloc gave, which -init hands back.
+        guard let implementation = ObjCRuntime.methodImplementation(defining, ObjCRuntime.selector("init")) else { return nil }
+        typealias Init = @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?) -> UnsafeMutableRawPointer?
+        _ = unsafeBitCast(implementation, to: Init.self)(object, ObjCRuntime.selector("init"))
+        return peer(of: object)
+    }
+    nonisolated(unsafe) private static var initializingUnbound: Set<UnsafeMutableRawPointer> = []
+    /// The Swift classes whose -init has bound a peer.
+    nonisolated(unsafe) private static var peerTypes: Set<ObjectIdentifier> = []
 
     /// A new object of `cls`, +1, from +alloc.
     static func allocate(_ cls: ObjCClass) -> UnsafeMutableRawPointer {
