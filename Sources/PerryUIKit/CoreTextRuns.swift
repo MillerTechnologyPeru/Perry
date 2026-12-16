@@ -4,8 +4,8 @@ import PerryCoreTextShared
 import PerryObjCInterop
 
 // CoreText's lines and runs, for apps that lay text out themselves: a
-// frame's lines and their origins, a line's glyph runs, typesetters,
-// truncated lines and run delegates. Lines break at spaces and line feeds,
+// frame's lines and their origins, a line's glyph runs, typesetters and
+// truncated lines. Lines break at spaces and line feeds,
 // and a word wider than the frame breaks where it must. There is no
 // shaping here, so a run has a glyph for each UTF-16 unit of its text, and
 // draws its text as UIKit's string drawing does. With
@@ -91,10 +91,8 @@ enum FrameLines {
 
     /// Breaks the string into the lines that fit the frame's box, from its
     /// top, and places their baselines in CoreText's coordinates: from the
-    /// box's bottom left, y up. Gives the size the lines take. With the
-    /// string shaped, the lines are the engine's.
-    @discardableResult
-    static func layOut(_ frame: TypesetState, string: NSAttributedString, engine: EngineText?, from first: Int, length: Int?) -> CGSize {
+    /// box's bottom left, y up.
+    static func layOut(_ frame: TypesetState, string: NSAttributedString, from first: Int, length: Int?) {
         let text = Array(string.string().utf16)
         let limit = length.map { min(text.count, first + $0) } ?? text.count
         let box = frame.box
@@ -105,31 +103,18 @@ enum FrameLines {
         var start = min(first, limit)
         var top: CGFloat = 0
         var paragraphStart = true
-        var size = CGSize.zero
         while start < limit {
             let style = paragraphStyle(string, at: start)
             let indent = paragraphStart ? (style?.firstLineHeadIndent ?? 0) : (style?.headIndent ?? 0)
             let tail = style?.tailIndent ?? 0
             let right = boxWidth == .greatestFiniteMagnitude ? boxWidth : (tail > 0 ? min(tail, boxWidth) : boxWidth + tail)
             let available = max(right - indent, 1)
-            let end: Int
-            let line: UnsafeMutableRawPointer
-            let width: CGFloat, trailing: CGFloat, descent: CGFloat, leading: CGFloat
-            var ascent: CGFloat
-            if let engine {
-                end = min(start + max(engine.lineBreak(from: start, width: Double(available), offset: Double(indent)), 1), limit)
-                let shaped = engine.line(start..<end, offset: Double(indent))
-                let metrics = shaped.metrics
-                (width, trailing) = (CGFloat(shaped.width), CGFloat(shaped.trailingWhitespaceWidth))
-                (ascent, descent, leading) = (CGFloat(metrics.ascent), CGFloat(metrics.descent), CGFloat(metrics.leading))
-                line = Typesetting.make(shaped, string)
-            } else {
-                end = LineBreaks.end(of: string, text: text, from: start, limit: limit, width: available)
-                let segments = LineSegments(string, range: (start, end - start), text: text)
-                (width, trailing) = (segments.width, LineBreaks.trailingWhitespace(string, text: text, start: start, end: end).width)
-                (ascent, descent, leading) = (segments.ascent, segments.descent, segments.leading)
-                line = makeLine(string, range: (start, end - start))
-            }
+            let end = LineBreaks.end(of: string, text: text, from: start, limit: limit, width: available)
+            let segments = LineSegments(string, range: (start, end - start), text: text)
+            let (width, trailing) = (segments.width, LineBreaks.trailingWhitespace(string, text: text, start: start, end: end).width)
+            var ascent = segments.ascent
+            let (descent, leading) = (segments.descent, segments.leading)
+            let line = makeLine(string, range: (start, end - start))
             defer { ObjCRuntime.release(line) }
             if let style {
                 var height = ascent + descent
@@ -146,7 +131,6 @@ enum FrameLines {
             // NSTextAlignment: left 0, center 1, right 2; natural 4 is left.
             let flush: CGFloat = style?.alignment == 1 ? free / 2 : style?.alignment == 2 ? free : 0
             lines.add(NSObject(line))
-            size = CGSize(width: max(size.width, indent + width - trailing), height: baseline + descent)
             origins.append(CGPoint(x: indent + flush, y: (boxHeight == .greatestFiniteMagnitude ? 0 : boxHeight) - baseline))
             paragraphStart = end > start && LineBreaks.isLineEnd(text[end - 1])
             top = baseline + descent + leading + (style?.lineSpacing ?? 0) + (paragraphStart ? (style?.paragraphSpacing ?? 0) : 0)
@@ -155,7 +139,6 @@ enum FrameLines {
         frame.lines = lines
         frame.origins = origins
         frame.visibleLength = start - min(first, limit)
-        return size
     }
 }
 
@@ -171,6 +154,7 @@ public func CTFrameGetLines(_ frame: UnsafeMutableRawPointer?) -> UnsafeMutableR
 @c(_CTFrameGetLineOrigins)
 public func CTFrameGetLineOrigins(_ frame: UnsafeMutableRawPointer?, _ range: PerryCFRange, _ origins: UnsafeMutablePointer<CGPoint>?) {
     guard let (state, _) = Typesetting.state(frame), let origins else { return }
+    if let engine = state.engineFrame { return engine.copyOrigins(range.location, range.length, to: origins) }
     let first = max(range.location, 0)
     let end = range.length > 0 ? min(first + range.length, state.origins.count) : state.origins.count
     guard first < end else { return }
@@ -251,6 +235,8 @@ final class RunState: ObjectState {
 
 @ObjCClass("__NSCFRun")
 final class CTRun: NSObject {
+    @ObjCMethod("_cfTypeID") func cfTypeID() -> UInt { CoreTextTypeIDs.run }
+
     static let states = StateTable<RunState>()
 
     @ObjCMethod("dealloc")
@@ -296,7 +282,7 @@ final class CTRun: NSObject {
     }
 }
 
-@c(_CTRunGetTypeID) public func CTRunGetTypeID() -> UInt { 0x50_07 }
+@c(_CTRunGetTypeID) public func CTRunGetTypeID() -> UInt { CoreTextTypeIDs.run }
 
 /// The line's runs, in order, which live as long as the line.
 @c(_CTLineGetGlyphRuns)
@@ -431,8 +417,8 @@ public func CTRunGetTypographicBounds(_ run: UnsafeMutableRawPointer?, _ range: 
     }
     guard let (state, segment) = CTRun.state(run) else { return 0 }
     var metrics = (ascent: segment.font.ascender(), descent: -segment.font.descender(), leading: segment.font.leading())
-    if segment.isDelegate, let own = segment.attributes?.object(forKey: "CTRunDelegate").flatMap(RunDelegates.metrics) {
-        metrics = (own.ascent, own.descent, 0)
+    if segment.isDelegate, let own = CTRunDelegate.callbacks(segment.attributes?.object(forKey: "CTRunDelegate"))?.measure().metrics {
+        metrics = (CGFloat(own.ascent), CGFloat(own.descent), 0)
     }
     ascent?.pointee = metrics.ascent
     descent?.pointee = metrics.descent
@@ -477,68 +463,12 @@ public func CTRunDraw(_ run: UnsafeMutableRawPointer?, _ context: UnsafeMutableR
     segment.draw()
 }
 
-// MARK: Run delegates
-
-/// CTRunDelegateCallbacks: a version, then the functions that are given
-/// the delegate's context: dealloc, and the ascent, descent and width of
-/// the characters the delegate stands for.
-final class RunDelegateState: ObjectState {
-    typealias Metric = @convention(c) (UnsafeMutableRawPointer?) -> CGFloat
-    typealias Dealloc = @convention(c) (UnsafeMutableRawPointer?) -> Void
-    var context: UnsafeMutableRawPointer?
-    var dealloc: Dealloc?
-    var ascent: Metric?
-    var descent: Metric?
-    var width: Metric?
-    required init() {}
-}
-
-@ObjCClass("__NSCFRunDelegate")
-final class CTRunDelegate: NSObject {
-    static let states = StateTable<RunDelegateState>()
-
-    @ObjCMethod("dealloc")
-    func dealloc() {
-        let state = CTRunDelegate.states[objcObject]
-        state.dealloc?(state.context)
-        CTRunDelegate.states.remove(objcObject)
-        ObjCRuntime.superDealloc(objcObject, definedOn: CTRunDelegate.objCClass.pointer)
-    }
-}
-
-enum RunDelegates {
-    static func metrics(_ delegate: NSObject) -> (ascent: CGFloat, descent: CGFloat, width: CGFloat)? {
-        guard delegate.as(CTRunDelegate.self) != nil else { return nil }
-        let state = CTRunDelegate.states[delegate.objcObject]
-        return (state.ascent?(state.context) ?? 0, state.descent?(state.context) ?? 0, state.width?(state.context) ?? 0)
-    }
-}
-
-@c(_CTRunDelegateGetTypeID) public func CTRunDelegateGetTypeID() -> UInt { 0x50_08 }
-
-@c(_CTRunDelegateCreate)
-public func CTRunDelegateCreate(_ callbacks: UnsafeRawPointer?, _ context: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
-    guard let callbacks else { return nil }
-    let delegate = CTRunDelegate.objCClass.object.allocated().initialized()
-    let state = CTRunDelegate.states[delegate.objcObject]
-    let word = MemoryLayout<Int>.size
-    state.context = context
-    state.dealloc = callbacks.load(fromByteOffset: word, as: RunDelegateState.Dealloc?.self)
-    state.ascent = callbacks.load(fromByteOffset: word * 2, as: RunDelegateState.Metric?.self)
-    state.descent = callbacks.load(fromByteOffset: word * 3, as: RunDelegateState.Metric?.self)
-    state.width = callbacks.load(fromByteOffset: word * 4, as: RunDelegateState.Metric?.self)
-    return ObjCRuntime.retain(delegate.objcObject)
-}
-
-@c(_CTRunDelegateGetRefCon)
-public func CTRunDelegateGetRefCon(_ delegate: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
-    delegate.flatMap { CTRunDelegate.states[$0].context }
-}
-
 // MARK: Typesetters
 
 @ObjCClass("__NSCFTypesetter")
 final class CTTypesetter: NSObject {
+    @ObjCMethod("_cfTypeID") func cfTypeID() -> UInt { CoreTextTypeIDs.typesetter }
+
     @ObjCMethod("dealloc")
     func dealloc() {
         Typesetting.states.remove(objcObject)
@@ -546,7 +476,7 @@ final class CTTypesetter: NSObject {
     }
 }
 
-@c(_CTTypesetterGetTypeID) public func CTTypesetterGetTypeID() -> UInt { 0x50_09 }
+@c(_CTTypesetterGetTypeID) public func CTTypesetterGetTypeID() -> UInt { CoreTextTypeIDs.typesetter }
 
 @c(_CTTypesetterCreateWithAttributedString)
 public func CTTypesetterCreateWithAttributedString(_ string: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
@@ -625,39 +555,7 @@ public func CTTypesetterCreateLine(_ typesetter: UnsafeMutableRawPointer?, _ ran
     CTTypesetterCreateLineWithOffset(typesetter, range, 0)
 }
 
-// MARK: Paragraph styles and the rest
-
-/// A paragraph style's setting, copied to `buffer`; false for one not kept.
-@c(_CTParagraphStyleGetValueForSpecifier)
-public func CTParagraphStyleGetValueForSpecifier(_ style: UnsafeMutableRawPointer?, _ specifier: UInt32, _ size: Int,
-                                                 _ buffer: UnsafeMutableRawPointer?) -> Bool {
-    guard let style, let buffer, let state = NSObject(style).as(NSParagraphStyle.self)?.state else { return false }
-    func byte(_ value: Int) -> Bool {
-        guard size >= 1 else { return false }
-        buffer.storeBytes(of: UInt8(truncatingIfNeeded: value), as: UInt8.self)
-        return true
-    }
-    func float(_ value: CGFloat) -> Bool {
-        guard size >= MemoryLayout<CGFloat>.size else { return false }
-        buffer.storeBytes(of: value, as: CGFloat.self)
-        return true
-    }
-    switch specifier {
-    case 0: return byte(Int(coreTextAlignment(state.alignment)))
-    case 1: return float(state.firstLineHeadIndent)
-    case 2: return float(state.headIndent)
-    case 3: return float(state.tailIndent)
-    case 6: return byte(state.lineBreakMode)
-    case 7: return float(state.lineHeightMultiple)
-    case 8: return float(state.maximumLineHeight)
-    case 9: return float(state.minimumLineHeight)
-    case 10, 14, 15, 16: return float(state.lineSpacing)
-    case 11: return float(state.paragraphSpacing)
-    case 12: return float(state.paragraphSpacingBefore)
-    case 13: return byte(state.baseWritingDirection)
-    default: return false
-    }
-}
+// MARK: The rest
 
 /// kCTVersionNumber10_15's successor: a recent CoreText.
 @c(_CTGetCoreTextVersion) public func CTGetCoreTextVersion() -> UInt32 { 0x000E_0000 }
@@ -667,8 +565,12 @@ public func CTParagraphStyleGetValueForSpecifier(_ style: UnsafeMutableRawPointe
 enum CoreTextMoreKeys {
     static let kCTRunDelegateAttributeName = "CTRunDelegate"
     static let kCTBackgroundColorAttributeName = "CTBackgroundColor"
-    static let kCTUnderlineColorAttributeName = "NSUnderlineColor"
-    static let kCTSuperscriptAttributeName = "NSSuperScript"
+    static let kCTUnderlineColorAttributeName = "CTUnderlineColor"
+    static let kCTSuperscriptAttributeName = "CTSuperscript"
+    static let kCTBaselineOffsetAttributeName = "CTBaselineOffset"
+    static let kCTVerticalFormsAttributeName = "CTVerticalForms"
+    static let kCTHorizontalInVerticalFormsAttributeName = "CTHorizontalInVerticalForms"
+    static let kCTTabColumnTerminatorsAttributeName = "NSTabColumnTerminatorsAttributeName"
     static let kCTGlyphInfoAttributeName = "NSGlyphInfo"
     static let kCTLanguageAttributeName = "NSLanguage"
     static let kCTTrackingAttributeName = "CTTracking"
@@ -678,6 +580,9 @@ enum CoreTextMoreKeys {
     static let kCTBaselineClassAttributeName = "CTBaselineClass"
     static let kCTBaselineInfoAttributeName = "CTBaselineInfo"
     static let kCTBaselineReferenceInfoAttributeName = "CTBaselineReferenceInfo"
+    static let kCTFrameProgressionAttributeName = "CTFrameProgression"
+    static let kCTFrameClippingPathsAttributeName = "CTFrameClippingPaths"
+    static let kCTFramePathClippingPathAttributeName = "CTFramePathClippingPath"
     static let kCTFramePathFillRuleAttributeName = "CTFramePathFillRule"
     static let kCTFramePathWidthAttributeName = "CTFramePathWidth"
     static let kCTTypesetterOptionForcedEmbeddingLevel = "CTTypesetterOptionForcedEmbeddingLevel"
