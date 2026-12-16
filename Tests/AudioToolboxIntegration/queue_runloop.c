@@ -54,7 +54,16 @@ static uint8_t schedule(void *run_loop, work_proc work, void *context) {
     pthread_mutex_unlock(&state->lock);
     return 1;
 }
+static int retained;
+static void *copy_block(void *block) { retained++; return block; }
+static void release(void *object) { retained--; }
+static void retain(void *object) { retained++; }
+static void submit(void *target, void *context, work_proc work) { schedule(target,work,context); }
 static void *lookup(const char *library, const char *symbol) {
+    if (!strcmp(symbol,"__Block_copy")) return copy_block;
+    if (!strcmp(symbol,"__Block_release") || !strcmp(symbol,"_dispatch_release")) return release;
+    if (!strcmp(symbol,"_dispatch_retain")) return retain;
+    if (!strcmp(symbol,"_dispatch_async_f")) return submit;
     return !strcmp(symbol, "_perry_CFRunLoopPerformFunction") ? (void *)schedule : NULL;
 }
 static void take(work_proc *work, void **context) {
@@ -88,6 +97,26 @@ static void input(void *user, void *queue, Buffer *buffer, const AudioTimeStamp 
     // Disposal from the named run loop must not join the waiting queue thread.
     assert(dispose(queue, 1) == 0);
 }
+typedef void (*TapProc)(void *,void *,uint32_t,AudioTimeStamp *,uint32_t *,uint32_t *,AudioBufferList *);
+static int (*sourceAudio)(void *,uint32_t,AudioTimeStamp *,uint32_t *,uint32_t *,AudioBufferList *);
+static int (*queueTime)(void *,double *,uint32_t *);
+static int tapped;
+static void tapProc(void *user,void *tap,uint32_t frames,AudioTimeStamp *time,uint32_t *flags,uint32_t *count,AudioBufferList *list) {
+    assert(user == &tapped);
+    assert(!sourceAudio(tap,frames,time,flags,count,list));
+    double position;
+    uint32_t available;
+    assert(!queueTime(tap,&position,&available) && available == *count);
+    tapped += *count;
+}
+static void output(void *user,void *queue,Buffer *buffer) {}
+
+static int delivered;
+static void dispatch_input(void *block,void *queue,Buffer *buffer,const AudioTimeStamp *time,uint32_t packets,const void *desc) {
+    assert(time && packets && buffer->size);
+    delivered++;
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     void *lib = dlopen(argv[1], RTLD_NOW);
@@ -99,6 +128,9 @@ int main(int argc, char **argv) {
     LOAD(AudioQueueEnqueueBuffer,int,void *,Buffer *,uint32_t,const void *);
     LOAD(AudioQueueStart,int,void *,const void *);
     LOAD(AudioQueueDispose,int,void *,uint8_t);
+    LOAD(AudioQueueDeviceGetCurrentTime,int,void *,AudioTimeStamp *);
+    LOAD(AudioQueueDeviceTranslateTime,int,void *,const AudioTimeStamp *,AudioTimeStamp *);
+    LOAD(AudioQueueDeviceGetNearestStartTime,int,void *,AudioTimeStamp *,uint32_t);
     dispose = AudioQueueDispose;
     perry_provider_startup_fn startup = (perry_provider_startup_fn)dlsym(lib, "perry_provider_startup");
     assert(startup);
@@ -113,12 +145,62 @@ int main(int argc, char **argv) {
         assert(!AudioQueueNewInput(&format, input, &callbacks, &loop, NULL, 0, &queue));
         assert(!AudioQueueAllocateBuffer(queue, 32, &buffer));
         assert(!AudioQueueEnqueueBuffer(queue, buffer, 0, NULL));
+        AudioTimeStamp now = {0}, request = {.mFlags = 1, .mSampleTime = 48000}, host = {.mFlags = 2};
+        assert(AudioQueueDeviceGetCurrentTime(queue, &now) == FOURCC('s','t','o','p'));
         assert(!AudioQueueStart(queue, NULL));
+        assert(!AudioQueueDeviceGetCurrentTime(queue, &now) && now.mFlags == 7);
+        assert(!AudioQueueDeviceTranslateTime(queue, &request, &host) && host.mHostTime == 1000000000);
+        assert(!AudioQueueDeviceGetNearestStartTime(queue, &request, 0) && request.mSampleTime >= now.mSampleTime + 1024);
         work_proc work; void *context;
         take(&work, &context);
         if (pass) assert(!AudioQueueDispose(queue, 1)); // Cancel pending delivery.
         work(context);
         assert(callbacks == 1);
     }
+    LOAD(AudioQueueNewInputWithDispatchQueue,int,void **,const AudioStreamBasicDescription *,uint32_t,void *,void *);
+    LOAD(AudioQueueNewOutputWithDispatchQueue,int,void **,const AudioStreamBasicDescription *,uint32_t,void *,void *);
+    struct { void *isa; uint32_t flags, reserved; void *invoke; } block = {.invoke=dispatch_input};
+    void *target = NULL;
+    Buffer *recorded;
+    assert(!AudioQueueNewInputWithDispatchQueue(&target,&format,0,&loop,&block));
+    assert(!AudioQueueAllocateBuffer(target,32,&recorded));
+    assert(!AudioQueueEnqueueBuffer(target,recorded,0,NULL));
+    assert(!AudioQueueStart(target,NULL));
+    work_proc invoke; void *argument;
+    take(&invoke,&argument);
+    invoke(argument);
+    assert(delivered==1 && retained==2);
+    assert(!AudioQueueDispose(target,1) && !retained);
+    block.invoke = output;
+    assert(!AudioQueueNewOutputWithDispatchQueue(&target,&format,0,&loop,&block));
+    assert(!AudioQueueDispose(target,1) && !retained);
+    LOAD(AudioQueueNewOutput,int,const AudioStreamBasicDescription *,void (*)(void *,void *,Buffer *),void *,void *,void *,uint32_t,void **);
+    LOAD(AudioQueueProcessingTapNew,int,void *,TapProc,void *,uint32_t,uint32_t *,AudioStreamBasicDescription *,void **);
+    LOAD(AudioQueueProcessingTapDispose,int,void *);
+    LOAD(AudioQueueProcessingTapGetQueueTime,int,void *,double *,uint32_t *);
+    LOAD(AudioQueueProcessingTapGetSourceAudio,int,void *,uint32_t,AudioTimeStamp *,uint32_t *,uint32_t *,AudioBufferList *);
+    LOAD(AudioQueueSetOfflineRenderFormat,int,void *,const AudioStreamBasicDescription *,void *);
+    LOAD(AudioQueueOfflineRender,int,void *,const AudioTimeStamp *,Buffer *,uint32_t);
+    sourceAudio = AudioQueueProcessingTapGetSourceAudio;
+    queueTime = AudioQueueProcessingTapGetQueueTime;
+    void *playback = NULL, *tap = NULL;
+    uint32_t maximum;
+    AudioStreamBasicDescription processing;
+    assert(!AudioQueueNewOutput(&format,output,NULL,NULL,NULL,0,&playback));
+    assert(!AudioQueueProcessingTapNew(playback,tapProc,&tapped,1,&maximum,&processing,&tap));
+    assert(tap && maximum && processing.mBitsPerChannel==32);
+    assert(!AudioQueueSetOfflineRenderFormat(playback,&format,NULL));
+    Buffer *source, *result;
+    assert(!AudioQueueAllocateBuffer(playback,2000,&source));
+    assert(!AudioQueueAllocateBuffer(playback,2000,&result));
+    memset(source->data,1,2000);
+    source->size = 2000;
+    assert(!AudioQueueEnqueueBuffer(playback,source,0,NULL));
+    assert(!AudioQueueStart(playback,NULL));
+    AudioTimeStamp stamp = {.mFlags=1};
+    assert(!AudioQueueOfflineRender(playback,&stamp,result,0));
+    assert(!AudioQueueOfflineRender(playback,&stamp,result,400) && tapped >= 400);
+    assert(!AudioQueueProcessingTapDispose(tap));
+    assert(!AudioQueueDispose(playback,1));
     puts("AudioQueue run-loop delivery and cancellation passed");
 }
