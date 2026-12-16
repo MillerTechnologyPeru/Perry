@@ -1,7 +1,5 @@
 import PerryObjCInterop
-#if PERRY_MEDIA_CORE_MIDI
 import CoreMIDI
-#endif
 
 // MIDIPacketList, as arm64 lays it out: the packet count (UInt32), then
 // packets, each a MIDITimeStamp (UInt64), a length (UInt16) and its bytes,
@@ -67,38 +65,11 @@ public func MIDIPacketListInit(_ list: UnsafeMutableRawPointer) -> UnsafeMutable
 @c(_MIDIPacketListAdd)
 public func MIDIPacketListAdd(_ list: UnsafeMutableRawPointer, _ listSize: UInt, _ current: UnsafeMutableRawPointer,
                               _ time: UInt64, _ count: UInt, _ data: UnsafePointer<UInt8>) -> UnsafeMutableRawPointer? {
-    #if PERRY_MEDIA_CORE_MIDI
     guard let capacity = Int(exactly: listSize), let size = Int(exactly: count) else { return nil }
     return CoreMIDI.MIDIPacketListAdd(list.assumingMemoryBound(to: MIDIPacketList.self), capacity,
         current.assumingMemoryBound(to: MIDIPacket.self), time, size, data).map(UnsafeMutableRawPointer.init)
-    #else
-    guard count > 0 else { return current }
-    let packets = Int(list.loadUnaligned(as: UInt32.self))
-    let offset = current - list
-    var target = offset
-    if packets > 0 {
-        let currentTime = list.loadUnaligned(fromByteOffset: offset, as: UInt64.self)
-        guard time >= currentTime else { return nil }
-        let length = Int(list.loadUnaligned(fromByteOffset: offset + 8, as: UInt16.self))
-        let systemExclusive = data[0] == 0xF0 || (length > 0 && list.load(fromByteOffset: offset + PacketList.packetHeader, as: UInt8.self) == 0xF0)
-        if time == currentTime, !systemExclusive {
-            guard offset + PacketList.packetHeader + length + Int(count) <= Int(listSize) else { return nil }
-            (list + offset + PacketList.packetHeader + length).copyMemory(from: data, byteCount: Int(count))
-            list.storeBytes(of: UInt16(truncatingIfNeeded: length + Int(count)), toByteOffset: offset + 8, as: UInt16.self)
-            return current
-        }
-        target = PacketList.next(list, offset)
-    }
-    guard target + PacketList.packetHeader + Int(count) <= Int(listSize) else { return nil }
-    list.storeBytes(of: time, toByteOffset: target, as: UInt64.self)
-    list.storeBytes(of: UInt16(truncatingIfNeeded: count), toByteOffset: target + 8, as: UInt16.self)
-    (list + target + PacketList.packetHeader).copyMemory(from: data, byteCount: Int(count))
-    list.storeBytes(of: UInt32(packets + 1), as: UInt32.self)
-    return list + target
-    #endif
 }
 
-#if PERRY_MEDIA_CORE_MIDI
 @c(_MIDIEventListInit)
 public func MIDIEventListInit(_ list: UnsafeMutableRawPointer, _ protocolID: Int32) -> UnsafeMutableRawPointer? {
     guard let kind = MIDIProtocolID(rawValue: protocolID) else { return nil }
@@ -112,4 +83,3 @@ public func MIDIEventListAdd(_ list: UnsafeMutableRawPointer, _ listSize: UInt, 
     return CoreMIDI.MIDIEventListAdd(list.assumingMemoryBound(to: MIDIEventList.self), capacity,
         current.assumingMemoryBound(to: MIDIEventPacket.self), time, size, words).map(UnsafeMutableRawPointer.init)
 }
-#endif
