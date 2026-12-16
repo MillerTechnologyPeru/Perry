@@ -12,6 +12,31 @@ typedef struct { uint8_t channel, note, velocity, release; float duration; } Not
 static void *midi;
 static int input, destination, connection, received, sent;
 static sem_t played;
+typedef struct SysexRequest {
+    uint32_t destination;
+    const uint8_t *data;
+    uint32_t remaining;
+    uint8_t complete;
+    uint8_t reserved[3];
+    void (*completion)(struct SysexRequest *);
+    void *context;
+} SysexRequest;
+
+static const uint8_t sysex_bytes[] = {0xf0, 0x7d, 42, 0xf7};
+static int sysex_received;
+static void receive_sysex(const void *list, void *context, void *connection) {
+    const uint8_t *bytes = list;
+    uint16_t length;
+    memcpy(&length, bytes + 12, sizeof length);
+    assert(length == sizeof sysex_bytes && !memcmp(bytes + 14, sysex_bytes, length));
+    sysex_received++;
+}
+
+static void complete_sysex(SysexRequest *request) {
+    assert(request->complete && !request->remaining);
+    assert(request->data == sysex_bytes + sizeof sysex_bytes && sysex_received == 1);
+    sem_post(request->context);
+}
 
 static void *lookup(const char *library, const char *symbol) {
     return !strcmp(symbol, "_perry_MIDISendBytes") ? dlsym(midi, symbol) : NULL;
@@ -77,6 +102,24 @@ int main(int argc, char **argv) {
     assert(events[0] == 2 && events[1] == 1 && events[4] == 2);
     assert(!memcmp(events + 5,words,sizeof words));
 
+    LOAD(midi,uintptr_t,MIDIGetNumberOfDevices,void);
+    LOAD(midi,uint32_t,MIDIGetDevice,uintptr_t);
+    LOAD(midi,uintptr_t,MIDIDeviceGetNumberOfEntities,uint32_t);
+    LOAD(midi,uint32_t,MIDIDeviceGetEntity,uint32_t,uintptr_t);
+    MIDI(MIDIEntityGetDevice,uint32_t,uint32_t *);
+    MIDI(MIDIEndpointGetEntity,uint32_t,uint32_t *);
+    MIDI(MIDIObjectFindByUniqueID,int32_t,uint32_t *,int32_t *);
+    MIDI(MIDISendSysex,SysexRequest *);
+    MIDI(MIDIFlushOutput,uint32_t);
+    MIDI(MIDIRestart,void);
+    assert(!MIDIRestart());
+    if (MIDIGetNumberOfDevices() != 0) {
+        uint32_t device = MIDIGetDevice(0), parent = 0;
+        assert(device && MIDIDeviceGetNumberOfEntities(device) > 0);
+        uint32_t entity = MIDIDeviceGetEntity(device,0);
+        assert(entity && !MIDIEntityGetDevice(entity,&parent) && parent == device);
+    }
+
     uint32_t client, dest, src, in, out;
     assert(!MIDIClientCreate(NULL,NULL,NULL,&client));
     assert(!MIDIDestinationCreate(client,NULL,receive,&destination,&dest));
@@ -134,6 +177,22 @@ int main(int argc, char **argv) {
     MIDISend(out,dest,list);
     assert(sent == 3);
     assert(!MIDIEndpointDispose(src));
+    uint32_t sysex_dest, found = 0, entity = UINT32_MAX;
+    int32_t kind = -1;
+    assert(!MIDIDestinationCreate(client,NULL,receive_sysex,NULL,&sysex_dest));
+    assert(!MIDIObjectFindByUniqueID((int32_t)sysex_dest,&found,&kind));
+    assert(found == sysex_dest && kind == 3);
+    assert(!MIDIEndpointGetEntity(sysex_dest,&entity) && entity == 0);
+    assert(!MIDIFlushOutput(sysex_dest));
+
+    sem_t sysex_done;
+    assert(!sem_init(&sysex_done,0,0));
+    SysexRequest request = {sysex_dest,sysex_bytes,sizeof sysex_bytes,0,{0},complete_sysex,&sysex_done};
+    assert(!MIDISendSysex(&request));
+    clock_gettime(CLOCK_REALTIME,&deadline);
+    deadline.tv_sec += 3;
+    assert(!sem_timedwait(&sysex_done,&deadline));
+    sem_destroy(&sysex_done);
     assert(!MIDIClientDispose(client));
     sem_destroy(&played);
     puts("CoreMIDI routing and MusicPlayer passed");

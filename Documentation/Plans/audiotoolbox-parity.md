@@ -60,6 +60,31 @@ A present symbol may still have incomplete behavior. These counts do not
 measure Objective-C or Swift APIs. The original macOS 10.5 and iOS 6 SDKs
 were unavailable for this measurement, so historical parity remains unverified.
 
+## CoreMIDI exports
+
+The Linux provider uses the ALSA transport from Media's Swift MIDI module.
+Each ALSA client with MIDI ports appears as a device, and each port appears
+as an entity with a source, a destination, or both. Virtual endpoints
+remain available with the Media AudioToolbox backend.
+
+The counts below compare linked Perry exports against the intersection of
+MIDI names declared in the CoreMIDI headers and exported by the SDK framework.
+The focused Linux build omits provider-generated property constants.
+The comparison measures symbol names. It uses installed SDK 27.3, so it
+does not establish OS X 10.5 or iOS 6 parity.
+
+| SDK | Before | Present | SDK exports |
+| --- | ---: | ---: | ---: |
+| macOS 27.3 | 22 | 36 | 163 |
+| iOS 27.3 | 22 | 36 | 150 |
+
+The 14 additions cover device and entity queries, unique-ID lookup, SysEx
+requests, queue flushing and rescan. Rescan refreshes ALSA discovery and
+flushes queued output. USB hardware identities and timing still need
+verification on a physical interface. Apple driver and setup APIs,
+external-device configuration, protocol-aware ports and UMP delivery
+remain open.
+
 ## Remaining work
 
 - Registered C effects support in-place and multi-bus processing. Pull-only

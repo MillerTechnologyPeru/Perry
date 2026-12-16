@@ -1,5 +1,6 @@
 #if PERRY_MEDIA_CORE_MIDI
 @_spi(MIDIHost) import CoreMIDI
+@_spi(Transport) import MIDI
 import Foundation
 import PerryObjCInterop
 
@@ -35,6 +36,15 @@ public func MIDIReceived(_ source: UInt32, _ packets: UnsafeRawPointer?) -> Int3
     return CoreMIDI.MIDIReceived(source, packets.assumingMemoryBound(to: MIDIPacketList.self))
 }
 
+func virtualEndpointType(_ endpoint: UInt32) -> Int32? {
+    guard endpoint != 0 else { return nil }
+    if (0..<CoreMIDI.MIDIGetNumberOfSources()).contains(where: { CoreMIDI.MIDIGetSource($0) == endpoint }) { return 2 }
+    if (0..<CoreMIDI.MIDIGetNumberOfDestinations()).contains(where: { CoreMIDI.MIDIGetDestination($0) == endpoint }) { return 3 }
+    return nil
+}
+
+func isVirtualEndpoint(_ endpoint: UInt32) -> Bool { virtualEndpointType(endpoint) != nil }
+
 // AudioToolbox and CoreMIDI are separate shared libraries. Route through
 // the provider that owns the guest's endpoints, including ALSA devices.
 @c(_perry_MIDISendBytes)
@@ -47,12 +57,11 @@ public func sendSequencerBytes(_ endpoint: UInt32, _ bytes: UnsafePointer<UInt8>
         return CoreMIDI.MIDISendToEndpoint(endpoint, list.assumingMemoryBound(to: MIDIPacketList.self))
     }
     guard let sequencer = MIDIServices.sequencer else { return MIDIStatus.objectNotFound }
-    let address = MIDIServices.lock.withLock { () -> ALSA.Address? in
+    let address = MIDIServices.lock.withLock { () -> ALSAMIDIAddress? in
         guard let object = MIDIServices.endpoints[endpoint], object.online, !object.port.isSource else { return nil }
         return object.port.address
     }
     guard let address else { return MIDIStatus.objectNotFound }
-    sequencer.send([(0, data)], to: address)
-    return 0
+    return sequencer.send([(0, data)], to: address, delayNanoseconds: hostDelay) ? 0 : MIDIStatus.noConnection
 }
 #endif
