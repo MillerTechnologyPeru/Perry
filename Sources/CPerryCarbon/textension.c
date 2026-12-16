@@ -35,11 +35,20 @@ static void set_flag(id view, const char *name, Boolean value) {
     ((void (*)(id, SEL, Boolean))objc_send)(view, objc_selector(name), value);
 }
 
+void carbon_SetControlBounds(ControlRef control, const Rect *bounds) CARBON_SYMBOL(SetControlBounds);
+
 static void layout(TXNObject object) {
     Rect view;
     carbon_txn_bounds(object->model, &view, NULL, NULL);
     NSRect frame = carbon_view_frame(object->window, &view);
     ((void (*)(id, SEL, NSRect))objc_send)(object->scroll, SELECTOR("setFrame:"), frame);
+    if (object->control) {
+        // Its control goes with it, or it is put back with the others.
+        ControlRef parent = object->control->parent;
+        if (parent && object->window->attributes & CARBON_WINDOW_COMPOSITES && parent != carbon_root_control(object->window))
+            carbon_OffsetRect(&view, (int16_t)-parent->bounds.left, (int16_t)-parent->bounds.top);
+        carbon_SetControlBounds(object->control, &view);
+    }
     frame.origin = (NSPoint){0, 0};
     if (object->options & 8) frame.size.width -= 16;
     if (frame.size.width < 1) frame.size.width = 1;
