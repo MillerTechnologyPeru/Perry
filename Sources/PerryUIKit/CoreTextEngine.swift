@@ -11,23 +11,122 @@ struct UIKitCoreTextHost: CoreTextHost, @unchecked Sendable {
 
     func symbol(_ library: String, _ name: String) -> UnsafeMutableRawPointer? { lookup(library, name) }
 
-    func font(_ object: NSObject?) -> (font: NSObject, size: Double) {
-        let font = object?.as(UIFont.self) ?? UIFont.make(name: "Helvetica", size: 12)
-        return (font, Double(font.state.pointSize))
+    // MARK: Fonts
+
+    func describe(_ font: NSObject) -> FontDescription? {
+        guard let font = font.as(UIFont.self) else { return nil }
+        return font.state.about.description { describe(font) }
     }
 
-    func face(of font: NSObject) -> UnsafeMutableRawPointer? { font.as(UIFont.self).flatMap(CTFonts.face) }
-
-    func font(named name: String, insteadOf font: NSObject) -> NSObject {
-        UIFont.make(name: name, size: font.as(UIFont.self)?.state.pointSize ?? 12)
+    private func describe(_ font: UIFont) -> FontDescription {
+        let state = font.state
+        var about = FontDescription(name: state.name, size: Double(state.pointSize), drawingName: font.drawingName, drawingSize: Double(state.pointSize))
+        about.settings = state.settings
+        about.isSystem = font.isSystem
+        guard about.isSystem || font.isStandIn else { return about }
+        let isSystem = about.isSystem, (isBold, isItalic, isMonospaced, weight) = (font.isBold, font.isItalic, font.isMonospaced, Double(state.weight))
+        if isSystem {
+            let style = StandInFonts.style(bold: isBold, italic: isItalic) ?? "Regular"
+            about.names = (".AppleSystemUIFont", style, "System Font " + style)
+            let size = Double(state.pointSize)
+            about.metrics = { _ in FontMetrics(ascent: size * 0.95, descent: size * 0.24, leading: 0, capHeight: size * 0.7, xHeight: size * 0.52) }
+        } else {
+            about.names = StandInFonts.names(state.name, bold: isBold, italic: isItalic)
+        }
+        about.traits = { face in
+            var traits = face
+            traits.symbolic &= ~(FontTraits.bold | FontTraits.italic)
+            if isBold { traits.symbolic |= FontTraits.bold }
+            if isItalic { traits.symbolic |= FontTraits.italic }
+            if isMonospaced { traits.symbolic |= FontTraits.monoSpace }
+            if isSystem { traits.symbolic |= FontTraits.uiOptimized }
+            traits.weight = weight != 0 ? weight : isBold ? 0.4 : 0
+            traits.slant = isItalic ? FontTraits.italicSlant : 0
+            return traits
+        }
+        return about
     }
 
-    func metrics(of font: NSObject) -> EngineMetrics {
-        guard let font = font.as(UIFont.self) else { return EngineMetrics(ascent: 0, descent: 0, leading: 0) }
-        return EngineMetrics(ascent: Double(font.ascender()), descent: Double(-font.descender()), leading: Double(font.leading()))
+    func font(named name: String, size: Double, settings: FontSettings) -> NSObject {
+        UIFont.make(name: name, size: CGFloat(size), settings: settings)
     }
 
-    func name(of font: NSObject) -> String { font.as(UIFont.self)?.state.name ?? "" }
+    func font(_ font: NSObject, size: Double, settings: FontSettings) -> NSObject {
+        guard let state = font.as(UIFont.self)?.state else { return font }
+        return UIFont.make(name: state.name, size: CGFloat(size), weight: state.weight, traits: state.traits, design: state.design, settings: settings)
+    }
+
+    func font(_ font: NSObject, traits: UInt32, size: Double) -> NSObject {
+        guard let font = font.as(UIFont.self) else { return font }
+        let state = font.state, isBold = traits & FontTraits.bold != 0
+        // A style its name gives goes with the name.
+        let dropsStyle = font.nameIsBold && !isBold || font.nameIsItalic && traits & FontTraits.italic == 0
+        let name = !dropsStyle ? state.name : font.isSystem ? ".SFUI-Regular" : String(state.name.prefix { $0 != "-" })
+        return UIFont.make(name: name, size: CGFloat(size), weight: isBold ? max(state.weight, 0.4) : state.weight >= 0.3 ? 0 : state.weight,
+                           traits: traits & ~FontTraits.uiOptimized, design: state.design)
+    }
+
+    func systemFont(size: Double, bold: Bool, italic: Bool) -> NSObject {
+        let size = CGFloat(size)
+        if italic { return UIFont.make(name: ".SFUI-RegularItalic", size: size, weight: bold ? 0.4 : 0, traits: italicTrait) }
+        return bold ? UIFont.boldSystemFont(size: size) : UIFont.systemFont(size: size)
+    }
+
+    func font(descriptor: NSObject, size: Double) -> NSObject {
+        let state = UIFontDescriptor.state(descriptor.objcObject)
+        let name = state.flatMap { $0.isSystemFont ? nil : $0.name ?? $0.family?.filter { $0 != " " } } ?? ".SFUI-Regular"
+        return UIFont.make(name: name, size: CGFloat(size), weight: state?.effectiveWeight ?? 0, traits: state?.symbolicTraits ?? 0, design: state?.design)
+    }
+
+    func standsIn(for name: String) -> Bool { StandInFonts.family(name) != nil }
+
+    // MARK: Descriptors
+
+    func descriptor(attributes: NSObject) -> NSObject {
+        NSObject(objcObject: UIFontDescriptor.make { $0.apply(attributes.objcObject) }, ownership: .adopt)
+    }
+
+    func attributes(descriptor: NSObject) -> NSObject? { descriptor.as(UIFontDescriptor.self)?.state.attributes }
+
+    /// With the name, size and traits of the system's font.
+    func allAttributes(descriptor: NSObject) -> NSObject? {
+        guard let state = descriptor.as(UIFontDescriptor.self)?.state else { return nil }
+        let attributes = state.attributes
+        guard state.isSystemFont else { return attributes }
+        if state.name == nil { attributes.set(string: ".SFUI-Regular", forKey: CoreTextKeys.name) }
+        attributes.set(state.systemTraits, forKey: CoreTextKeys.traits)
+        return attributes
+    }
+
+    func isSystem(descriptor: NSObject) -> Bool { descriptor.as(UIFontDescriptor.self)?.state.isSystemFont ?? false }
+
+    func attribute(_ key: String, descriptor: NSObject) -> NSObject? {
+        guard let state = descriptor.as(UIFontDescriptor.self)?.state else { return nil }
+        switch key {
+        case CoreTextKeys.name: return NSObject.nibString(state.name ?? ".SFUI-Regular", mutable: false)
+        case CoreTextKeys.size: return NSNumber.make(double: Double(state.size))
+        case CoreTextKeys.traits: return state.systemTraits
+        default: return nil
+        }
+    }
+
+    func attributes(font: NSObject) -> NSObject {
+        let attributes = NSMutableDictionary.empty()
+        guard let font = font.as(UIFont.self) else { return attributes }
+        let state = font.state
+        attributes.set(string: state.name, forKey: CoreTextKeys.name)
+        attributes.set(NSNumber.make(double: Double(state.pointSize)), forKey: CoreTextKeys.size)
+        if font.isSystem || font.isStandIn, state.weight != 0 || state.traits != 0 || state.design != nil {
+            let traits = NSMutableDictionary.empty()
+            traits.set(NSNumber.make(double: Double(state.weight)), forKey: CoreTextKeys.weight)
+            traits.set(NSNumber.make(unsignedInt: state.traits | (state.weight >= 0.3 ? boldTrait : 0)), forKey: CoreTextKeys.symbolic)
+            if let design = state.design { traits.set(string: design, forKey: CoreTextKeys.design) }
+            attributes.set(traits, forKey: CoreTextKeys.traits)
+        }
+        return attributes
+    }
+
+    // MARK: Text
 
     func paragraph(_ style: NSObject) -> EngineParagraph {
         if let style = style.as(NSParagraphStyle.self) { return style.engineParagraph }
@@ -156,21 +255,6 @@ final class CTGlyphInfo: NSObject {
         info.baseString = baseString.map { String(objCArgument: $0) } ?? ""
         return info
     }
-
-    /// The glyph a name gives in the font: only names of characters, such as
-    /// "uni0041", "u1F600" and "A", as Perry reads no glyph names from fonts.
-    static func glyphNamed(_ name: String, in font: UIFont?) -> UInt16 {
-        var scalar: UInt32?
-        if name.hasPrefix("uni"), name.count == 7 {
-            scalar = UInt32(name.dropFirst(3), radix: 16)
-        } else if name.hasPrefix("u"), (5...7).contains(name.count) {
-            scalar = UInt32(name.dropFirst(), radix: 16)
-        } else if name.unicodeScalars.count == 1 {
-            scalar = name.unicodeScalars.first?.value
-        }
-        guard let scalar, let font, let face = CTFonts.face(font), let lookup = CTFonts.glyphForCharacter else { return 0 }
-        return lookup(face, scalar)
-    }
 }
 
 @c(_CTGlyphInfoCreateWithGlyph)
@@ -183,7 +267,7 @@ public func CTGlyphInfoCreateWithGlyph(_ glyph: UInt16, _ font: UnsafeMutableRaw
 public func CTGlyphInfoCreateWithGlyphName(_ glyphName: UnsafeMutableRawPointer?, _ font: UnsafeMutableRawPointer?,
                                            _ baseString: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
     guard let glyphName else { return nil }
-    let glyph = CTGlyphInfo.glyphNamed(String(objCArgument: glyphName), in: CTFonts.font(font))
+    let glyph = glyph(named: String(objCArgument: glyphName), in: font)
     guard glyph != 0 else { return nil }
     let info = CTGlyphInfo.make(glyph: glyph, baseString: baseString)
     info.name = NSObject(glyphName)
