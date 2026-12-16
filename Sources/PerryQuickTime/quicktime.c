@@ -4285,6 +4285,21 @@ static int32_t matrix_fixed(double value) {
     return (int32_t)fmax(INT32_MIN, fmin(INT32_MAX, round(value)));
 }
 
+/// The matrix that scales and moves one rectangle onto another.
+void qt_RectMatrix(MatrixRecord *matrix, const Rect *source, const Rect *destination) QT_SYMBOL(RectMatrix);
+void qt_RectMatrix(MatrixRecord *matrix, const Rect *source, const Rect *destination) {
+    if (!matrix) return;
+    *matrix = identity_matrix;
+    if (!source || !destination) return;
+    int width = source->right - source->left, height = source->bottom - source->top;
+    double x = width ? (double)(destination->right - destination->left) / width : 1;
+    double y = height ? (double)(destination->bottom - destination->top) / height : 1;
+    matrix->m[0][0] = matrix_fixed(x * 65536);
+    matrix->m[1][1] = matrix_fixed(y * 65536);
+    matrix->m[2][0] = matrix_fixed((destination->left - source->left * x) * 65536);
+    matrix->m[2][1] = matrix_fixed((destination->top - source->top * y) * 65536);
+}
+
 /// Apply an affine operation in the destination coordinate space.
 static void transform_matrix(MatrixRecord *matrix, double a, double b, double c, double d,
                              double tx, double ty) {
@@ -4385,6 +4400,8 @@ OSErr qt_MakeImageDescriptionForPixMap(PixMap **pixels, ImageDescription ***resu
     return noErr;
 }
 
+typedef struct { uint16_t red, green, blue; } QtRGBColor;
+
 typedef struct ImageSequence {
     struct ImageSequence *next;
     uint32_t id;
@@ -4393,6 +4410,13 @@ typedef struct ImageSequence {
     int source_width, source_height;
     // Inverse affine transform, from destination to source pixel coordinates.
     double a, b, c, d, tx, ty;
+    // With a matrix that only scales and moves, QuickDraw draws the frames.
+    bool copies;
+    Rect destination;
+    long size;
+    int16_t mode;
+    void *mask;
+    QtRGBColor op_color;
 } ImageSequence;
 
 static ImageSequence *sequences;
@@ -4498,6 +4522,147 @@ OSErr qt_DecompressSequenceBeginS(uint32_t *id, ImageDescription **description, 
     return noErr;
 }
 
+/// Where a matrix puts a rectangle, if it does nothing but scale and move it
+/// without turning it over.
+static bool scaled_rect(const MatrixRecord *matrix, Rect source, Rect *result) {
+    if (matrix->m[0][1] || matrix->m[0][2] || matrix->m[1][0] || matrix->m[1][2] ||
+        matrix->m[2][2] != (1 << 30) || matrix->m[0][0] <= 0 || matrix->m[1][1] <= 0)
+        return false;
+    double sides[4] = {
+        (source.top * (double)matrix->m[1][1] + matrix->m[2][1]) / 65536,
+        (source.left * (double)matrix->m[0][0] + matrix->m[2][0]) / 65536,
+        (source.bottom * (double)matrix->m[1][1] + matrix->m[2][1]) / 65536,
+        (source.right * (double)matrix->m[0][0] + matrix->m[2][0]) / 65536,
+    };
+    for (int i = 0; i < 4; i++) {
+        sides[i] = round(sides[i]);
+        if (sides[i] < INT16_MIN || sides[i] > INT16_MAX) return false;
+    }
+    *result = (Rect){.top = sides[0], .left = sides[1], .bottom = sides[2], .right = sides[3]};
+    return true;
+}
+
+/// Draws a frame with CopyBits: into the port, through its clip region and the
+/// sequence's mask, in the sequence's mode.
+static OSErr copy_frame(const ImageSequence *state, const uint8_t *data) {
+    void (*get_world)(void **, void **) = (void (*)(void **, void **))carbon("_GetGWorld");
+    void (*set_world)(void *, void *) = (void (*)(void *, void *))carbon("_SetGWorld");
+    void *(*port_bits)(void *) = (void *(*)(void *))carbon("_GetPortBitMapForCopyBits");
+    void (*copy_bits)(const void *, const void *, const Rect *, const Rect *, int16_t, void *) =
+        (void (*)(const void *, const void *, const Rect *, const Rect *, int16_t, void *))carbon("_CopyBits");
+    QtRGBColor *(*get_op)(void *, QtRGBColor *) = (QtRGBColor *(*)(void *, QtRGBColor *))carbon("_GetPortOpColor");
+    void (*set_op)(void *, const QtRGBColor *) = (void (*)(void *, const QtRGBColor *))carbon("_SetPortOpColor");
+    void (*get_fore)(QtRGBColor *) = (void (*)(QtRGBColor *))carbon("_GetForeColor");
+    void (*get_back)(QtRGBColor *) = (void (*)(QtRGBColor *))carbon("_GetBackColor");
+    void (*set_fore)(const QtRGBColor *) = (void (*)(const QtRGBColor *))carbon("_RGBForeColor");
+    void (*set_back)(const QtRGBColor *) = (void (*)(const QtRGBColor *))carbon("_RGBBackColor");
+    if (!get_world || !set_world || !port_bits || !copy_bits || !get_op || !set_op ||
+        !get_fore || !get_back || !set_fore || !set_back) return noCodecErr;
+    long stride = state->size / state->source_height;
+    if (state->size % state->source_height || stride < state->source_width * 4L || stride > 0x3fff) return paramErr;
+    PixMap map = {
+        .baseAddr = (void *)data, .rowBytes = (int16_t)(0x8000 | stride),
+        .bounds = {.bottom = state->source_height, .right = state->source_width},
+        .hRes = 72 << 16, .vRes = 72 << 16, .pixelType = 16, .pixelSize = 32, .cmpCount = 3, .cmpSize = 8,
+        .pixelFormat = 32,
+    };
+    void *old_port = NULL, *old_device = NULL;
+    get_world(&old_port, &old_device);
+    set_world(state->port, NULL);
+    const void *bits = port_bits(state->port);
+    if (bits) {
+        // QuickDraw would tint a picture with the port's colors.
+        QtRGBColor op, fore, back, black = {0, 0, 0}, white = {0xffff, 0xffff, 0xffff};
+        get_op(state->port, &op);
+        get_fore(&fore);
+        get_back(&back);
+        set_op(state->port, &state->op_color);
+        set_fore(&black);
+        // The transparent mode (36) leaves out the background color.
+        set_back((state->mode & ~64) == 36 ? &state->op_color : &white);
+        copy_bits(&map, bits, &state->source, &state->destination, state->mode, state->mask);
+        set_op(state->port, &op);
+        set_fore(&fore);
+        set_back(&back);
+    }
+    set_world(old_port, old_device);
+    return bits ? noErr : paramErr;
+}
+
+static void free_sequence(ImageSequence *sequence) {
+    void (*dispose)(void *) = (void (*)(void *))carbon("_DisposeRgn");
+    if (sequence->mask && dispose) dispose(sequence->mask);
+    free(sequence);
+}
+
+/// A sequence of uncompressed pictures. The port is the current one if nil.
+OSErr qt_DecompressSequenceBegin(uint32_t *id, ImageDescription **description, void *port, void *device,
+                                 const Rect *source, const MatrixRecord *matrix, int16_t mode, void *mask,
+                                 uint16_t flags, uint32_t accuracy, void *codec) QT_SYMBOL(DecompressSequenceBegin);
+OSErr qt_DecompressSequenceBegin(uint32_t *id, ImageDescription **description, void *port, void *device,
+                                 const Rect *source, const MatrixRecord *matrix, int16_t mode, void *mask,
+                                 uint16_t flags, uint32_t accuracy, void *codec) {
+    (void)device; (void)flags; (void)accuracy; (void)codec;
+    if (!id) return paramErr;
+    *id = 0;
+    void (*get_world)(void **, void **) = (void (*)(void **, void **))carbon("_GetGWorld");
+    void *current = NULL, *current_device = NULL;
+    if (!port && get_world) {
+        get_world(&current, &current_device);
+        port = current;
+    }
+    if (!port) return paramErr;
+    matrix = matrix ? matrix : &identity_matrix;
+    ImageSequence *sequence = malloc(sizeof(*sequence));
+    if (!sequence) return memFullErr;
+    OSErr error = raw_sequence(sequence, description, port, source, matrix, 0, NULL);
+    if (!error && !scaled_rect(matrix, sequence->source, &sequence->destination)) error = noCodecErr;
+    if (error) {
+        free(sequence);
+        return error;
+    }
+    const ImageDescription *desc = *description;
+    sequence->copies = true;
+    sequence->mode = mode;
+    sequence->size = desc->dataSize ? desc->dataSize : desc->width * 4L * desc->height;
+    sequence->op_color = (QtRGBColor){0x7fff, 0x7fff, 0x7fff};
+    if (mask) {
+        void *(*new_region)(void) = (void *(*)(void))carbon("_NewRgn");
+        void (*copy_region)(void *, void *) = (void (*)(void *, void *))carbon("_CopyRgn");
+        sequence->mask = new_region && copy_region ? new_region() : NULL;
+        if (!sequence->mask) {
+            free(sequence);
+            return memFullErr;
+        }
+        copy_region(mask, sequence->mask);
+    }
+    pthread_mutex_lock(&sequences_lock);
+    if (++next_sequence == 0) ++next_sequence;
+    sequence->id = *id = next_sequence;
+    sequence->next = sequences;
+    sequences = sequence;
+    pthread_mutex_unlock(&sequences_lock);
+    return noErr;
+}
+
+/// The mode of the frames to come, and its color: the weights of the blend
+/// mode, or what the transparent one leaves out.
+OSErr qt_SetDSequenceTransferMode(uint32_t id, int16_t mode, const QtRGBColor *op_color) QT_SYMBOL(SetDSequenceTransferMode);
+OSErr qt_SetDSequenceTransferMode(uint32_t id, int16_t mode, const QtRGBColor *op_color) {
+    OSErr result = invalid_sequence;
+    pthread_mutex_lock(&sequences_lock);
+    for (ImageSequence *item = sequences; item; item = item->next) {
+        if (item->id != id) continue;
+        result = item->copies ? noErr : unimpErr;
+        if (result) break;
+        item->mode = mode;
+        if (op_color) item->op_color = *op_color;
+        break;
+    }
+    pthread_mutex_unlock(&sequences_lock);
+    return result;
+}
+
 OSErr qt_DecompressSequenceFrameS(uint32_t id, const uint8_t *data, long size, uint16_t flags,
                                   uint16_t *out_flags, void *completion) QT_SYMBOL(DecompressSequenceFrameS);
 OSErr qt_DecompressSequenceFrameS(uint32_t id, const uint8_t *data, long size, uint16_t flags,
@@ -4516,7 +4681,21 @@ OSErr qt_DecompressSequenceFrameS(uint32_t id, const uint8_t *data, long size, u
     }
     state = *item;
     pthread_mutex_unlock(&sequences_lock);
+    if (state.copies) return size < state.size ? paramErr : copy_frame(&state, data);
     return draw_raw_frame(state, data, size, world_pixels(state.port));
+}
+
+/// As DecompressSequenceFrameS, with the size the image description gave.
+OSErr qt_DecompressSequenceFrame(uint32_t id, const uint8_t *data, uint16_t flags, uint16_t *out_flags,
+                                 void *completion) QT_SYMBOL(DecompressSequenceFrame);
+OSErr qt_DecompressSequenceFrame(uint32_t id, const uint8_t *data, uint16_t flags, uint16_t *out_flags,
+                                 void *completion) {
+    long size = 0;
+    pthread_mutex_lock(&sequences_lock);
+    for (const ImageSequence *item = sequences; item; item = item->next)
+        if (item->id == id) size = item->copies ? item->size : item->source_width * 4L * item->source_height;
+    pthread_mutex_unlock(&sequences_lock);
+    return size ? qt_DecompressSequenceFrameS(id, data, size, flags, out_flags, completion) : invalid_sequence;
 }
 
 OSErr qt_CDSequenceEnd(uint32_t id) QT_SYMBOL(CDSequenceEnd);
@@ -4528,7 +4707,7 @@ OSErr qt_CDSequenceEnd(uint32_t id) {
     if (item) *link = item->next;
     pthread_mutex_unlock(&sequences_lock);
     if (!item) return invalid_sequence;
-    free(item);
+    free_sequence(item);
     return noErr;
 }
 
