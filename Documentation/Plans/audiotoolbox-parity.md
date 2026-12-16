@@ -75,12 +75,13 @@ does not establish OS X 10.5 or iOS 6 parity.
 
 | SDK | Before | Present | SDK exports |
 | --- | ---: | ---: | ---: |
-| macOS 27.3 | 22 | 41 | 163 |
-| iOS 27.3 | 22 | 41 | 150 |
+| macOS 27.3 | 22 | 47 | 163 |
+| iOS 27.3 | 22 | 47 | 150 |
 
 Fourteen exports cover device and entity queries, unique-ID lookup, SysEx
 requests, queue flushing and rescan. Five more create protocol-aware ports
-and endpoints and route event lists. Rescan refreshes ALSA discovery and
+and endpoints and route event lists. Six more enumerate external devices
+and read or write object properties. Rescan refreshes ALSA discovery and
 flushes queued output. USB hardware identities and timing still need
 verification on a physical interface. Apple driver and setup APIs,
 external-device configuration, UMP over ALSA and automatic protocol
@@ -107,11 +108,16 @@ the SDK's real C and block declarations. The macOS build of
 `perry --strict`. It enumerated ALSA MIDI Through and printed Note On and
 Note Off for a MIDI file played to that port from Linux.
 
-Snoize MIDI Monitor 1.3 binds
-CoreMIDI through Perry. Its bundled SnoizeMIDI framework exercises legacy
-discovery, connection and SysEx APIs. Full launch still needs external-device
-queries and property data, dictionary and setter APIs, along with the app's
-other framework imports.
+Snoize MIDI Monitor 1.3 resolved every CoreMIDI import through Perry. The
+unmodified x86_64 app displayed Note On and Note Off events from ALSA
+MIDI Through under Xvfb. The run used `PERRY_APPKIT_QUIET_ALERTS=1` for the
+one-button MIDI Spy warning and `PERRY_OBJC_UNRECOGNIZED=continue` for the
+legacy nib decoder selector. Normal MIDI input worked with MIDI Spy
+unavailable and the missing-function fallback disabled.
+
+The property layer stores integer and string changes for the lifetime of
+the provider session. The ALSA backend supplies no binary properties or
+separate Audio MIDI Setup external-device records.
 
 ## Remaining work
 
