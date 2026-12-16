@@ -3,7 +3,7 @@
 #
 # Usage: ruby Scripts/compatibility-check.rb
 #
-# Each app is docs/_apps/<platform>/<bundle id>.md. The script exits
+# Each app is docs/_apps/<platform>/<identifier>.md. The script exits
 # non-zero, naming the file, when an app file breaks the format that
 # docs/contributing.md describes. Uses only Ruby's standard library.
 
@@ -14,8 +14,8 @@ ROOT = File.expand_path("..", __dir__)
 DOCS = File.join(ROOT, "docs")
 APPS = File.join(DOCS, "_apps")
 
-APP_KEYS = %w[name bundle_id platform kind developer tags reports].freeze
-APP_REQUIRED = %w[name bundle_id platform kind].freeze
+APP_KEYS = %w[name bundle_id executable platform kind developer tags reports].freeze
+APP_REQUIRED = %w[name platform kind].freeze
 REPORT_KEYS = %w[pr date perry platform cpu app_version hardware os resolution graphics fps env args packaging level source notes screenshots].freeze
 REPORT_REQUIRED = %w[date perry platform cpu hardware os level source notes].freeze
 SCREENSHOT_KEYS = %w[url caption].freeze
@@ -26,7 +26,7 @@ PLATFORM_CPUS = {
   "macos" => %w[arm64 x86_64 i386 ppc],
   "maccatalyst" => %w[arm64 x86_64]
 }.freeze
-KINDS = %w[app game].freeze
+KINDS = %w[app game tool].freeze
 # The languages and engines an app is built with.
 TAGS = %w[Swift ObjC C++ Unity Unreal SpriteKit SceneKit Cocos2D Cocos2D-X SexyAppFramework Mono XNA Lua Kotlin].freeze
 # The graphics API a report's run drew with.
@@ -175,12 +175,17 @@ def check_app(file, urls)
   return 0 unless check_keys(file, "front matter", data, APP_KEYS, APP_REQUIRED)
 
   error(file, "'name' is not a string") if data.key?("name") && !data["name"].is_a?(String)
-  bundle_id = data["bundle_id"]
-  if bundle_id.is_a?(String)
-    error(file, "'bundle_id' is not a reverse-DNS identifier") unless bundle_id.match?(BUNDLE_ID)
-    error(file, "file name should be #{bundle_id}.md") unless File.basename(file, ".md") == bundle_id
-  elsif !bundle_id.nil?
-    error(file, "'bundle_id' is not a quoted string")
+  tool = data["kind"] == "tool"
+  identifier_key = tool ? "executable" : "bundle_id"
+  other_key = tool ? "bundle_id" : "executable"
+  identifier = data[identifier_key]
+  format = tool ? /\A[A-Za-z0-9][A-Za-z0-9_-]*\z/ : BUNDLE_ID
+  description = tool ? "an executable name" : "a reverse-DNS identifier"
+  error(file, "'#{other_key}' is not valid for kind '#{data["kind"]}'") if data.key?(other_key)
+  if identifier.is_a?(String) && identifier.match?(format)
+    error(file, "file name should be #{identifier}.md") unless File.basename(file, ".md") == identifier
+  else
+    error(file, "'#{identifier_key}' must be a quoted string with #{description}")
   end
   platform = data["platform"]
   if platform && platform != dir_platform
@@ -231,7 +236,7 @@ report_count = 0
 entries.each do |file|
   relative = file.sub("#{APPS}/", "")
   if File.extname(file) != ".md" || relative.count("/") != 1
-    error(file, "is not docs/_apps/<platform>/<bundle id>.md")
+    error(file, "is not docs/_apps/<platform>/<identifier>.md")
     next
   end
   apps += 1
