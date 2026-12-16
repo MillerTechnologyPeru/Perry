@@ -994,6 +994,13 @@ typedef struct carbon_window {
 /// button is still down.
 bool carbon_track_mouse(Point *global);
 
+/// An AppKit event Carbon's handlers are being given, after which AppKit has
+/// it as well: whether one is, and whether a handler typed it (TXNKeyDown).
+typedef struct { bool dispatching, typed; } carbon_text_dispatch;
+extern carbon_text_dispatch carbon_text_events;
+bool carbon_text_focused(void);
+bool carbon_text_wants_key(uint16_t unit);
+
 #define CARBON_WINDOW_MAGIC 0x57494e44u   // 'WIND'
 
 WindowRef carbon_window_from(void *pointer);
