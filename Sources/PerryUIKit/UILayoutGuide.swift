@@ -2,13 +2,13 @@ import CPerryGeometry
 import PerryObjCInterop
 
 // UILayoutGuide, as nibs have them for safe areas and margins: a rectangle
-// in its owning view. Perry lays views out by their frames and
-// autoresizing, so a guide is its owning view's bounds.
+// in its owning view. Custom guides have their own solved frames.
 
 final class LayoutGuideState: ObjectState {
     /// Not retained, as Darwin's is weak.
     var owningView: UnsafeMutableRawPointer?
     var identifier = ""
+    var solvedFrame: CGRect?
 }
 
 @ObjCClass("UILayoutGuide")
@@ -35,14 +35,14 @@ open class UILayoutGuide: NSObject {
     @ObjCMethod("setOwningView:") func setOwningView(_ view: UIView?) { guide.owningView = view?.objcObject }
     @ObjCMethod("identifier") func identifier() -> String { guide.identifier }
     @ObjCMethod("setIdentifier:") func setIdentifier(_ identifier: String) { guide.identifier = identifier }
-    @ObjCMethod("layoutFrame") func layoutFrame() -> CGRect { owningView()?.state.bounds ?? .zero }
+    @ObjCMethod("layoutFrame") func layoutFrame() -> CGRect { guide.solvedFrame ?? owningView()?.state.bounds ?? .zero }
 }
 
 // MARK: - A view's guides
 
 /// What a guide stands for in its owning view.
 enum LayoutGuideKind: Int {
-    /// The owning view's bounds: a guide the app added.
+    /// A guide the app added.
     case custom
     /// The bounds inside the safe area.
     case safeArea
