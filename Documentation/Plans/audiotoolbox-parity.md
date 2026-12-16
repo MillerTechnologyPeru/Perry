@@ -75,15 +75,43 @@ does not establish OS X 10.5 or iOS 6 parity.
 
 | SDK | Before | Present | SDK exports |
 | --- | ---: | ---: | ---: |
-| macOS 27.3 | 22 | 36 | 163 |
-| iOS 27.3 | 22 | 36 | 150 |
+| macOS 27.3 | 22 | 41 | 163 |
+| iOS 27.3 | 22 | 41 | 150 |
 
-The 14 additions cover device and entity queries, unique-ID lookup, SysEx
-requests, queue flushing and rescan. Rescan refreshes ALSA discovery and
+Fourteen exports cover device and entity queries, unique-ID lookup, SysEx
+requests, queue flushing and rescan. Five more create protocol-aware ports
+and endpoints and route event lists. Rescan refreshes ALSA discovery and
 flushes queued output. USB hardware identities and timing still need
 verification on a physical interface. Apple driver and setup APIs,
-external-device configuration, protocol-aware ports and UMP delivery
-remain open.
+external-device configuration, UMP over ALSA and automatic protocol
+conversion remain open. Virtual endpoints support protocol-aware ports
+and same-protocol UMP delivery.
+
+### Guest and app checks
+
+The CoreMIDI provider links Media directly. Build it with the default Perry
+manifest and use the macOS SDK to compile a Mach-O guest for the Linux host's
+architecture.
+
+```sh
+swift build --product PerryCoreMIDI
+xcrun --sdk macosx clang -arch x86_64 -mmacosx-version-min=11.0 \
+    -framework CoreMIDI -framework CoreFoundation \
+    Tests/AudioToolboxIntegration/coremidi-guest.c -o coremidi-guest
+perry --strict ./coremidi-guest
+```
+
+The guest checks UMP delivery through a virtual source and destination using
+the SDK's real C and block declarations. The macOS build of
+[NetKeyer midimon](https://github.com/NetKeyer/midimon) also runs under
+`perry --strict`. It enumerated ALSA MIDI Through and printed Note On and
+Note Off for a MIDI file played to that port from Linux.
+
+Snoize MIDI Monitor 1.3 binds
+CoreMIDI through Perry. Its bundled SnoizeMIDI framework exercises legacy
+discovery, connection and SysEx APIs. Full launch still needs external-device
+queries and property data, dictionary and setter APIs, along with the app's
+other framework imports.
 
 ## Remaining work
 

@@ -18,9 +18,7 @@ private func physicalDestination(_ endpoint: MIDIObjectRef) -> ALSAMIDIAddress? 
 @c(_MIDIFlushOutput)
 public func MIDIFlushOutput(_ endpoint: MIDIObjectRef) -> Int32 {
     if endpoint == 0 { return MIDIServices.sequencer?.flush() == false ? MIDIStatus.noConnection : 0 }
-    #if PERRY_MEDIA_CORE_MIDI
     if virtualEndpointType(endpoint) == 3 { return 0 }
-    #endif
     guard let address = physicalDestination(endpoint), let sequencer = MIDIServices.transport else {
         return MIDIStatus.objectNotFound
     }
@@ -49,11 +47,7 @@ public func MIDISendSysex(_ request: UnsafeMutableRawPointer?) -> Int32 {
     let completionOffset = countOffset + 8
     let destination = request.load(as: MIDIObjectRef.self)
     let address = physicalDestination(destination)
-    #if PERRY_MEDIA_CORE_MIDI
     guard address != nil || virtualEndpointType(destination) == 3 else { return MIDIStatus.objectNotFound }
-    #else
-    guard address != nil else { return MIDIStatus.objectNotFound }
-    #endif
     let count = Int(request.load(fromByteOffset: countOffset, as: UInt32.self))
     guard request.load(fromByteOffset: completeOffset, as: UInt8.self) == 0, count > 0,
           let data = request.load(fromByteOffset: pointerSize, as: UnsafePointer<UInt8>?.self) else {
@@ -73,7 +67,6 @@ public func MIDISendSysex(_ request: UnsafeMutableRawPointer?) -> Int32 {
                           to: address, delayNanoseconds: hostDelay) {
             advance(count)
         }
-        #if PERRY_MEDIA_CORE_MIDI
         if address == nil {
             var offset = 0
             while offset < count && !cancelled() {
@@ -83,7 +76,6 @@ public func MIDISendSysex(_ request: UnsafeMutableRawPointer?) -> Int32 {
                 advance(offset)
             }
         }
-        #endif
         request.storeBytes(of: UInt8(1), toByteOffset: completeOffset, as: UInt8.self)
         let completion = request.load(fromByteOffset: completionOffset, as: SysexCompletion?.self)
         completion?(request)

@@ -112,6 +112,9 @@ int main(int argc, char **argv) {
     MIDI(MIDISendSysex,SysexRequest *);
     MIDI(MIDIFlushOutput,uint32_t);
     MIDI(MIDIRestart,void);
+    MIDI(MIDISourceCreateWithProtocol,uint32_t,void *,int32_t,uint32_t *);
+    MIDI(MIDIReceivedEventList,uint32_t,void *);
+    MIDI(MIDISendEventList,uint32_t,uint32_t,void *);
     assert(!MIDIRestart());
     if (MIDIGetNumberOfDevices() != 0) {
         uint32_t device = MIDIGetDevice(0), parent = 0;
@@ -126,6 +129,18 @@ int main(int argc, char **argv) {
     assert(!MIDISourceCreate(client,NULL,&src));
     assert(!MIDIInputPortCreate(client,NULL,receive,&input,&in));
     assert(!MIDIOutputPortCreate(client,NULL,&out));
+
+    uint32_t ump_source = 0;
+    assert(MIDISourceCreateWithProtocol(client,NULL,0,&ump_source) != 0);
+    assert(!MIDISourceCreateWithProtocol(client,NULL,2,&ump_source));
+    assert(!MIDIReceivedEventList(ump_source,events));
+    assert(MIDIReceivedEventList(src,events) != 0);
+    assert(MIDISendEventList(out,dest,events) != 0);
+    events[0] = 1;
+    assert(MIDIReceivedEventList(ump_source,events) != 0);
+    events[0] = 2;
+    assert(!MIDIEndpointDispose(ump_source));
+    assert(MIDIReceivedEventList(ump_source,events) != 0);
     assert(!MIDIPortConnectSource(in,src,&connection));
     uint32_t list[64];
     void *packet = MIDIPacketListInit(list);

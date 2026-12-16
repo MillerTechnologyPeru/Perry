@@ -22,6 +22,7 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
     guard ObjCRuntime.load({ symbol(libobjc, $0) }), LibSystem.load({ symbol(libSystem, $0) }) else {
         midiFatal("CoreMIDI needs libPerryobjc and libPerrySystem, which are missing or incomplete")
     }
+    MIDIBlockRuntime.load { symbol(libSystem, $0) }
     return true
 }
 

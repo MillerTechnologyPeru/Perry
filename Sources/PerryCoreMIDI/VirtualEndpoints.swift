@@ -1,4 +1,3 @@
-#if PERRY_MEDIA_CORE_MIDI
 @_spi(MIDIHost) import CoreMIDI
 @_spi(Transport) import MIDI
 import Foundation
@@ -64,4 +63,3 @@ public func sendSequencerBytes(_ endpoint: UInt32, _ bytes: UnsafePointer<UInt8>
     guard let address else { return MIDIStatus.objectNotFound }
     return sequencer.send([(0, data)], to: address, delayNanoseconds: hostDelay) ? 0 : MIDIStatus.noConnection
 }
-#endif

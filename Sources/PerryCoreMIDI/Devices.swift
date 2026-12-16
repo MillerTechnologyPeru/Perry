@@ -120,9 +120,7 @@ public func MIDIEndpointGetEntity(_ endpoint: MIDIObjectRef, _ entity: UnsafeMut
     guard let entity else { return MIDIStatus.paramErr }
     entity.pointee = MIDIHardware.query { MIDIHardware.parents[endpoint] ?? 0 }
     if entity.pointee != 0 { return 0 }
-    #if PERRY_MEDIA_CORE_MIDI
     if isVirtualEndpoint(endpoint) { return 0 }
-    #endif
     return MIDIStatus.objectNotFound
 }
 
@@ -140,14 +138,12 @@ public func MIDIObjectFindByUniqueID(_ id: Int32, _ object: UnsafeMutablePointer
         type?.pointee = kind
         return 0
     }
-    #if PERRY_MEDIA_CORE_MIDI
     let reference = UInt32(bitPattern: id)
     if let kind = virtualEndpointType(reference) {
         object?.pointee = reference
         type?.pointee = kind
         return 0
     }
-    #endif
     object?.pointee = 0
     type?.pointee = -1
     return MIDIStatus.objectNotFound
