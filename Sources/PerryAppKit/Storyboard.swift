@@ -386,7 +386,7 @@ extension NSWindow {
         guard let made = unsafeBitCast(ObjCRuntime.msgSend, to: Init.self)(allocated, ObjCRuntime.selector("initWithContentRect:styleMask:backing:defer:"),
                                                                            rect, style, backing, true) else { return nil }
         let window = NSWindow.objCInstance(made, ownership: .adopt)
-        if let index = unarchiving.stack.last { unarchiving.decoded[index] = window }
+        if let index = unarchiving.currentObjectIndex { unarchiving.decoded[index] = window }
         if let title = decoded.string("NSWindowTitle") { window.setTitle(title) }
         if let view = decoded.object("NSWindowView")?.as(NSView.self) {
             // Typedstream window templates may omit the content view's
