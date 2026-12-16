@@ -34,7 +34,7 @@ enum HIClasses {
         "HIDisclosureButton", "HIDisclosureTriangle", "HIGroupBox", "HIIconView", "HIImageView", "HIImageWell", "HILittleArrows", "HIMenuView",
         "HIPictureView", "HIPlacardView", "HIPopupButton", "HIProgressBar", "HIPushButton", "HIRadioButton", "HIRadioGroup", "HIRelevanceBar",
         "HIRoundButton", "HIScrollBar", "HIScrollView", "HISearchField", "HISegmentedView", "HISlider", "HIStandardMenuView", "HIStaticTextView",
-        "HITabbedView", "HITextField", "HIUserPane", "HIVisualSeparator", "HIWindowHeaderView", "higrowboxview", "hipopuparrow",
+        "HITabbedView", "HITextField", "HITextView", "HIUserPane", "HIVisualSeparator", "HIWindowHeaderView", "higrowboxview", "hipopuparrow",
     ]
     private static let others = [window, "com.apple.HIApplication", "com.apple.hitoolbaritem", "com.apple.appobjects.HITextLengthFilter"]
 
