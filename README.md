@@ -98,13 +98,13 @@ source on demand; `Scripts/compile-metal-sources.sh` and
 ## Usage
  
 ```sh
-perry [--report] [--strict] <executable | App.app> [arguments...]
+perry [--report[=json]] [--strict] <executable | App.app> [arguments...]
 ```
  
 - `--report` loads and binds without running, then prints dependencies,
   unresolved and weak-missing imports by library, and the Objective-C
   classes, protocols and selectors the program refers to. This is the API
-  to-do list for an app.
+  to-do list for an app. `--report=json` prints the same as one JSON object.
 - `--strict` fails on the first unresolved non-weak import.
 Each app gets a home directory at `~/.perry/Containers/<bundle id>`.
  

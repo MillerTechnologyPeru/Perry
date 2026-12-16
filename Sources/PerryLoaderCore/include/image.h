@@ -282,5 +282,6 @@ const perry_import_record *perry_import_records(size_t *count);
 
 // Report (report.c)
 void perry_print_report(perry_loader *loader);
+void perry_print_report_json(perry_loader *loader, const char *bundle_path, const char *bundle_identifier);
 
 #endif

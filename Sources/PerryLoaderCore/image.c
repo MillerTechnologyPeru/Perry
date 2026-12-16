@@ -17,6 +17,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 
 #ifndef MAP_FIXED_NOREPLACE
@@ -164,6 +165,7 @@ typedef struct macho_file {
     size_t map_size;
     const uint8_t *data;   // start of the slice for this loader's architecture
     size_t size;
+    int fd;             // to map segments from, or -1 to copy them
 } macho_file;
 
 // Universal headers are big-endian, as ppc is: they swap only on a
@@ -315,9 +317,16 @@ static bool open_macho(const char *path, macho_file *out) {
         perry_fatal("%s: file too small to be a Mach-O binary", path);
     }
     void *map = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
-    close(fd);
     if (map == MAP_FAILED)
         perry_fatal("%s: mmap failed: %s", path, strerror(errno));
+    // Pages of a file on a noexec mount can never be made executable, so its
+    // segments are copied.
+    struct statvfs fs;
+    if (fstatvfs(fd, &fs) != 0 || (fs.f_flag & ST_NOEXEC)) {
+        close(fd);
+        fd = -1;
+    }
+    out->fd = fd;
 
     out->map = map;
     out->map_size = (size_t)st.st_size;
@@ -368,6 +377,12 @@ static bool open_macho(const char *path, macho_file *out) {
     if (sizeof(*mh) + mh->sizeofcmds > out->size)
         perry_fatal("%s: load commands exceed file size", path);
     return true;
+}
+
+static void close_macho(macho_file *file) {
+    munmap(file->map, file->map_size);
+    if (file->fd >= 0)
+        close(file->fd);
 }
 
 // Whether a library opened while the program runs is a Mach-O with code
@@ -426,7 +441,7 @@ static bool ships_its_own(const char *path) {
 
 // Parses load commands from the mapped header so that every pointer kept in
 // the image stays valid after the file mapping is released.
-static void parse_load_commands(perry_image *image) {
+static void parse_load_commands(perry_image *image, bool report) {
     const mach_header_t *mh = image->header;
     uint32_t dep_cap = 0, rpath_cap = 0;
 
@@ -559,6 +574,13 @@ static void parse_load_commands(perry_image *image) {
             break;
         }
         default:
+            // dyld refuses a command with LC_REQ_DYLD that it doesn't know:
+            // the image needs something done for it that isn't. A report
+            // still lists the rest.
+            if ((lc->cmd & LC_REQ_DYLD) && report)
+                perry_warn("%s: unknown required load command 0x%x", image->path, lc->cmd);
+            else if (lc->cmd & LC_REQ_DYLD)
+                perry_fatal("%s: unknown required load command 0x%x", image->path, lc->cmd);
             break;
         }
     }
@@ -606,6 +628,25 @@ static void *reserve_low(perry_loader *loader, size_t span) {
     }
     perry_warn("no free address range in the image region; mapping image high");
     return mmap(NULL, span, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+}
+
+// Maps the whole pages of a segment's contents from the file, over the
+// anonymous memory at `addr`, and returns how many bytes that is. Pages
+// nothing writes to then stay in the page cache, shared by every process
+// with the image. The rest is left to copy: the last, partial page, whose end
+// must be zero, or everything when the host's pages don't line up with the
+// file's.
+static size_t map_file_pages(uint8_t *addr, const macho_file *file, uint64_t fileoff, size_t filesize) {
+    uint64_t offset = (uint64_t)(file->data - (const uint8_t *)file->map) + fileoff;
+    size_t whole = filesize & ~(host_page_size - 1);
+    if (file->fd < 0 || whole == 0 || offset % host_page_size)
+        return 0;
+    if (mmap(addr, whole, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_FIXED, file->fd, (off_t)offset) != MAP_FAILED)
+        return whole;
+    // A failed MAP_FIXED may have removed what was there.
+    if (mmap(addr, whole, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED)
+        perry_fatal("cannot map %zu bytes at %p: %s", whole, (void *)addr, strerror(errno));
+    return 0;
 }
 
 static perry_image *map_image(perry_loader *loader, const char *path, const macho_file *file) {
@@ -683,7 +724,8 @@ static perry_image *map_image(perry_loader *loader, const char *path, const mach
         size_t size = round_up(seg->vmsize, host_page_size);
         if (mmap(addr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED)
             perry_fatal("%s: cannot map segment %s: %s", path, seg->name, strerror(errno));
-        memcpy(addr, file->data + seg->fileoff, seg->filesize);
+        size_t from_file = map_file_pages(addr, file, seg->fileoff, seg->filesize < size ? seg->filesize : size);
+        memcpy(addr + from_file, file->data + seg->fileoff + from_file, seg->filesize - from_file);
         // Mac OS X encrypts a few of its own programs' code (Finder, the
         // Dock, SystemUIServer); Perry doesn't decrypt them. A report reads
         // only what isn't encrypted, the symbol tables.
@@ -701,7 +743,7 @@ static perry_image *map_image(perry_loader *loader, const char *path, const mach
     for (uint32_t i = 0; i < image->segment_count; i++)
         image->segments[i].sections = (const section_t *)(image->base + (uintptr_t)image->segments[i].sections);
 
-    parse_load_commands(image);
+    parse_load_commands(image, loader->report);
 
     *loader->images_tail = image;
     loader->images_tail = &image->next;
@@ -1319,7 +1361,7 @@ static perry_image *load_image(perry_loader *loader, const char *path) {
         perry_fatal("cannot open %s: %s", path, strerror(errno));
     perry_trace(PERRY_TRACE_LOAD, "loading %s", path);
     perry_image *image = map_image(loader, path, &file);
-    munmap(file.map, file.map_size);
+    close_macho(&file);
     {
         const char *name = strrchr(path, '/');
         perry_trace(PERRY_TRACE_LOAD, "image %s at %p", name != NULL ? name + 1 : path, (void *)image->base);
@@ -1352,7 +1394,7 @@ perry_image *perry_load_executable(perry_loader *loader, const char *path) {
     bool reported = loader->report && (mh->filetype == MH_DYLIB || mh->filetype == MH_BUNDLE);
     if (mh->filetype != MH_EXECUTE && !reported)
         perry_fatal("%s: not an executable (file type %u)", path, mh->filetype);
-    munmap(file.map, file.map_size);
+    close_macho(&file);
 
     // The main image must be known before its dependencies expand @executable_path.
     perry_image *image = calloc(1, sizeof(*image));
@@ -1882,7 +1924,7 @@ static bool load_library(const char *path) {
             free(native);
             return false;
         }
-        munmap(file.map, file.map_size);
+        close_macho(&file);
         perry_image *last = loader->images;
         while (last && last->next)
             last = last->next;
