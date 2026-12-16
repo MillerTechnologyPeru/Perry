@@ -40,6 +40,10 @@ enum CoreTextConstants {
     static let kCTTypesetterOptionForcedEmbeddingLevel = "CTTypesetterOptionForcedEmbeddingLevel"
 }
 
+// AppKit's stand-in system fonts have no oversized-character table.
+@c(_CTFontCopySystemUIFontExcessiveLineHeightCharacterSet)
+public func CTFontCopySystemUIFontExcessiveLineHeightCharacterSet() -> ObjectRef? { nil }
+
 // MARK: - Lines
 
 /// A line of an attributed string: its runs, each in one font and color.
