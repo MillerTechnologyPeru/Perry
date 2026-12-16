@@ -76,6 +76,14 @@ public func MIDIGetDevice(_ index: UInt) -> MIDIObjectRef {
     MIDIHardware.query { MIDIHardware.index(index, MIDIHardware.devices) }
 }
 
+/// ALSA clients are devices. The separate list of external devices wired
+/// to those ports in Audio MIDI Setup is empty on Linux.
+@c(_MIDIGetNumberOfExternalDevices)
+public func MIDIGetNumberOfExternalDevices() -> UInt { 0 }
+
+@c(_MIDIGetExternalDevice)
+public func MIDIGetExternalDevice(_ index: UInt) -> MIDIObjectRef { 0 }
+
 @c(_MIDIDeviceGetNumberOfEntities)
 public func MIDIDeviceGetNumberOfEntities(_ device: MIDIObjectRef) -> UInt {
     MIDIHardware.query { MIDIHardware.objects[device]?.type == 0 ? UInt(MIDIHardware.children[device]?.count ?? 0) : 0 }
@@ -127,19 +135,7 @@ public func MIDIEndpointGetEntity(_ endpoint: MIDIObjectRef, _ entity: UnsafeMut
 @c(_MIDIObjectFindByUniqueID)
 public func MIDIObjectFindByUniqueID(_ id: Int32, _ object: UnsafeMutablePointer<MIDIObjectRef>?,
                                      _ type: UnsafeMutablePointer<Int32>?) -> Int32 {
-    let result = MIDIHardware.query { () -> (MIDIObjectRef, Int32)? in
-        if let entry = MIDIServices.endpoints.first(where: { $0.value.uniqueID == id }) {
-            return (entry.key, entry.value.port.isSource ? 2 : 3)
-        }
-        return MIDIHardware.objects.first(where: { $0.value.uniqueID == id }).map { ($0.key, $0.value.type) }
-    }
-    if let (reference, kind) = result {
-        object?.pointee = reference
-        type?.pointee = kind
-        return 0
-    }
-    let reference = UInt32(bitPattern: id)
-    if let kind = virtualEndpointType(reference) {
+    if let (reference, kind) = MIDIHardware.query({ MIDIProperties.find(uniqueID: id) }) {
         object?.pointee = reference
         type?.pointee = kind
         return 0
