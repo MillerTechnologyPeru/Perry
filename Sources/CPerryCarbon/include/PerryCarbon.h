@@ -980,7 +980,13 @@ typedef struct carbon_window {
     RgnHandle updateRegion, savedVisible;
     bool updateDelivered;
     bool drawingViews;
+    /// Its root view and the one its controls are in, and whether the Control
+    /// Manager has been given it (CreateRootControl, or a control made).
+    struct carbon_control *rootView, *contentView;
+    bool hasRootControl;
 } carbon_window, *WindowRef;
+
+#define CARBON_WINDOW_COMPOSITES (1u << 19)
 
 /// One step of following the mouse while its button is down: takes what
 /// AppKit has, gives the mouse in global coordinates, and says whether the
@@ -1006,13 +1012,132 @@ bool ui_menu_bar_visible(void);
 
 // MARK: - Controls
 
-typedef struct carbon_control carbon_control, *ControlRef;
+typedef struct carbon_target carbon_target;
+// Swift takes a type called ControlRef for Core Foundation's, which it isn't here.
+typedef struct carbon_control carbon_control, *carbon_control_ref;
+#define ControlRef carbon_control_ref
+struct carbon_menu;
+
+typedef struct { OSType signature; int32_t id; } ControlID;
+typedef struct { OSType signature, kind; } ControlKind;
+
+/// A control, and an HIView, which are one. What it is in, where, and its
+/// state are its model's, a Graphite View (Views.swift), and are copied here
+/// as they change: `bounds` is where it is in its window's content.
+struct carbon_control {
+    uint32_t magic;
+    uint32_t retains;
+    WindowRef window;
+    ControlRef parent;
+    id view;
+    bool accessibilityIgnored;
+    Rect bounds;
+    Point origin;      // the top left of its own coordinates
+    OSType kind;
+    bool unicodeText;   // whether a field is of the newer kind, 'eutx'
+    OSType signature;
+    int32_t identifier;
+    uint32_t command;
+    long refCon;
+    bool visible, active, enabled;
+    /// A window's root view or its content view, which AppKit places.
+    bool isRoot;
+    int32_t value, minimum, maximum;
+    struct carbon_menu *menu;      // a pop-up button's
+    id *radios;        // a radio group's buttons
+    int radio_count;
+    carbon_target *target;
+    ControlRef next;   // all there are, the last made first
+    // The original Control Manager's.
+    int16_t procID;
+    void *pane;
+    uint8_t hilite;
+    bool dragTracking, custom, needsDisplay;
+    RgnHandle damage;  // View-local. NULL with needsDisplay means the whole view.
+    int32_t viewSize;
+    void *action, *definition, *colorProc, *keyFilter;
+    Handle dataHandle;
+    ControlRef supervisor;
+    struct control_property *properties;
+    void *model;
+};
+
+#define CARBON_CONTROL_MAGIC 0x434e544cu   // 'CNTL'
+
+/// An HIObject that isn't a view.
+typedef struct carbon_object {
+    uint32_t magic;
+    uint32_t retains;
+    carbon_target *target;
+} carbon_object;
+
+#define CARBON_OBJECT_MAGIC 0x48494f42u   // 'HIOB'
+
+/// The control a pointer is, or NULL.
+ControlRef carbon_control_from(void *pointer);
+/// The control for an object of a class: one of AppKit's for those of the
+/// Toolbox's that are, and a view that draws nothing for others.
+ControlRef carbon_control_for_class(const char *identifier);
+/// Puts a control's view of AppKit's where the control is, in its window or
+/// out of it, and shows what it is set to.
+void carbon_control_attach(ControlRef control, WindowRef window);
+void carbon_control_show_place(ControlRef control);
+void carbon_control_show_state(ControlRef control, bool hidden, bool enabled);
+void carbon_control_show_value(ControlRef control);
+void carbon_control_show_hilite(ControlRef control);
+/// Has AppKit draw a control of its own again.
+void carbon_control_redisplay(ControlRef control);
+/// Stacks AppKit's views as the controls are, given back to front.
+void carbon_controls_stack(WindowRef window, const ControlRef *controls, int count);
+/// Frees a control nothing refers to any more.
+void carbon_control_free(ControlRef control);
+/// Whether a control is one a program defines, which is sent its events.
+bool carbon_control_is_custom(ControlRef control);
+int16_t carbon_control_part(ControlRef control, Point point);
+/// The text and images of the controls AppKit draws; false for another.
+bool carbon_control_set_text(ControlRef control, id text);
+id carbon_control_copy_text(ControlRef control);
+bool carbon_control_set_flush(ControlRef control, int alignment, int truncation);
+bool carbon_control_set_font(ControlRef control, void *font);
+bool carbon_control_set_image(ControlRef control, void *image, bool isNSImage);
+bool carbon_control_best_size(ControlRef control, int *width, int *height, int *baseline);
+/// Focuses a text field, or asks whether its text is being edited.
+bool carbon_control_edit(ControlRef control);
+bool carbon_control_is_editing(ControlRef control);
+void carbon_window_end_editing(WindowRef window);
+/// Tells a control's handlers a part of it was chosen, and sends its command
+/// if none took that.
+OSStatus carbon_control_hit(ControlRef control, int16_t part, uint32_t modifiers);
+int16_t carbon_control_track(ControlRef control, Point start);
+OSStatus carbon_retain_control(void *object);
+OSStatus carbon_release_control(void *object);
+unsigned long carbon_control_retain_count(void *object);
+ControlRef carbon_control_make_root(WindowRef window, OSType kind);
+void *carbon_image_from_nsimage(id image);
+
+/// Events, for Swift.
+void *carbon_event_make(uint32_t eventClass, uint32_t kind);
+void carbon_event_put(void *event, uint32_t name, uint32_t type, size_t size, const void *data);
+/// A parameter if the event has it: its type, and as much of it as fits.
+uint32_t carbon_event_take(void *event, uint32_t name, uint32_t desired, size_t size, void *data);
+void carbon_event_drop(void *event);
+OSStatus carbon_event_send(void *event, carbon_target *target);
+/// Calls one handler, which has none after it.
+OSStatus carbon_event_call(void *event, void *procedure, void *userData, carbon_target *target);
+OSStatus carbon_target_install(carbon_target *target, void *procedure, size_t count, const uint32_t *types, void *userData);
+void *carbon_target_owner(carbon_target *target);
+/// Whether a target has no handlers, so needn't be sent what nobody sees.
+bool carbon_target_is_idle(carbon_target *target);
+/// The target of the handler running in a call.
+carbon_target *carbon_call_target(void *call);
+extern bool carbon_has_delegates __attribute__((swift_attr("nonisolated(unsafe)")));
 
 /// What AppKit's buttons and menu items do when chosen: their command to
 /// the window's target, or the focus's.
 void carbon_action_register(id sender, uint32_t command, WindowRef window, void *menu, uint16_t item);
 id carbon_action_target(void);
-/// The window's root control, made the first time it's asked for.
+/// The control a window's others are in, made the first time it's asked for:
+/// its content view if it composites, else its root.
 ControlRef carbon_root_control(WindowRef window);
 OSStatus carbon_attach_window_frame(WindowRef window, ControlRef frame);
 /// A control over a view of AppKit's, in the window's content, at bounds
@@ -1049,7 +1174,6 @@ void carbon_menu_chosen(void *menu, uint16_t item);
 
 // MARK: - Event targets
 
-typedef struct carbon_target carbon_target;
 carbon_target *carbon_application_target(void);
 carbon_target *carbon_target_new(void *owner);
 void carbon_target_free(carbon_target *target);
@@ -1082,7 +1206,11 @@ const char *carbon_startup_volume_path(void);
 // MARK: - Apple events
 
 /// Sends the application its 'oapp' event, once, as it starts its loop.
-void carbon_draw_control_event(WindowRef, carbon_target *, ControlRef, Rect, RgnHandle);
+/// Sends a view kEventControlDraw. `bounds` is where it is in the window's
+/// content, `origin` its own coordinates there, and `damage` in those. It
+/// draws in the window's port, or in `context` if there is one.
+void carbon_draw_control_event(WindowRef window, carbon_target *target, ControlRef control, Rect bounds, Point origin,
+                               RgnHandle damage, void *context);
 void carbon_display_views(void);
 void carbon_present_views(void);
 bool carbon_yield_for_events(void);
@@ -1104,8 +1232,10 @@ extern SEL (*objc_selector)(const char *);
 extern id (*objc_class)(const char *);
 extern void *(*carbon_lookup)(const char *library, const char *name);
 
-#define SELECTOR(name) ({ static SEL selector_; if (!selector_) selector_ = objc_selector(name); selector_; })
-#define CLASS(name) ({ static id class_; if (!class_) class_ = objc_class(name); class_; })
+// Each place keeps the one it found, so the name there can only be a literal:
+// one chosen as it runs is objc_selector's or objc_class's.
+#define SELECTOR(name) ({ static SEL selector_; if (!selector_) selector_ = objc_selector("" name); selector_; })
+#define CLASS(name) ({ static id class_; if (!class_) class_ = objc_class("" name); class_; })
 #define SEND(object, name) objc_send((id)(object), SELECTOR(name))
 /// A message with one object argument (a sender, nil for none).
 #define SEND1(object, name, argument) ((id (*)(id, SEL, id))objc_send)((id)(object), SELECTOR(name), (id)(argument))
