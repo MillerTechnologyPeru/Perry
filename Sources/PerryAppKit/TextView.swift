@@ -704,7 +704,8 @@ open class NSLayoutManager: NSObject {
             return CGRect(origin: .zero, size: view.textSize(width: container.size.width))
         }
         let fragments = detachedFragments(in: container)
-        return CGRect(x: 0, y: 0, width: fragments.map { $0.rect.maxX }.max() ?? 0,
+        let padding = EngineStrings.isOn ? 2 * container.lineFragmentPadding : 0
+        return CGRect(x: 0, y: 0, width: (fragments.map { $0.rect.maxX }.max() ?? 0) + padding,
                       height: fragments.last?.rect.maxY ?? 0)
     }
     @ObjCMethod("numberOfGlyphs") func numberOfGlyphs() -> UInt { UInt(textStorage?.textLength ?? 0) }
@@ -830,6 +831,7 @@ open class NSLayoutManager: NSObject {
         var effective = NSRange(location: 0, length: 0)
         _ = layoutFragment(at: index, effectiveRange: &effective)
         guard effective.length > 0, let fragment = fragments(in: effective).first else { return .zero }
+        if let set = fragment.line.set { return CGPoint(x: CGFloat(set.caret(at: Int(index))), y: fragment.line.ascent) }
         var units = Int(index - effective.location)
         var x: CGFloat = 0
         for piece in fragment.line.pieces where units > 0 {
@@ -1718,6 +1720,11 @@ open class NSTextView: NSText {
     func textSize(width: CGFloat) -> CGSize {
         let padding = container?.lineFragmentPadding ?? 5
         let (runs, style) = runs()
+        if EngineStrings.isOn {
+            let fragments = Self.makeFragments(runs: runs, style: style, text: string, width: max(1, width - 2 * padding - 2 * textContainerInset.width),
+                                               origin: .zero, minimumHeight: Text.lineHeight(effectiveFont))
+            return CGSize(width: (fragments.map(\.rect.width).max() ?? 0).rounded(.up) + 2 * padding, height: (fragments.last?.rect.maxY ?? 0).rounded(.up))
+        }
         let size = Text.size(runs, width: max(1, width - 2 * padding - 2 * textContainerInset.width), style: style)
         return CGSize(width: size.width + 2 * padding, height: max(size.height, Text.lineHeight(effectiveFont)))
     }
@@ -1773,7 +1780,7 @@ open class NSTextView: NSText {
         var result = Self.makeFragments(runs: runs, style: style, text: string, width: width,
                                         origin: CGPoint(x: textContainerInset.width + padding, y: textContainerInset.height),
                                         minimumHeight: Text.lineHeight(effectiveFont))
-        if usesInspectorBar() { position(&result, width: width) }
+        if usesInspectorBar(), !EngineStrings.isOn { position(&result, width: width) }
         cachedFragments = result
         return result
     }
@@ -1816,6 +1823,16 @@ open class NSTextView: NSText {
 
     static func makeFragments(runs: [TextRun], style: TextStyle, text: String, width: CGFloat,
                               origin: CGPoint, minimumHeight: CGFloat) -> [Fragment] {
+        if EngineStrings.isOn, !text.isEmpty {
+            // Paragraphs are as their own styles have them, if any do.
+            let ownStyles = runs.contains { $0.attributes?.as(NSDictionary.self)?.object(forKey: "NSParagraphStyle") != nil }
+            let lines = EngineStrings.layout(runs, width: width, style: style, usesLeading: true, ownStyles: ownStyles) ?? []
+            return lines.compactMap { line in
+                line.set.map {
+                    Fragment(range: $0.range, rect: CGRect(x: origin.x + CGFloat($0.x), y: origin.y + CGFloat($0.top), width: line.width, height: line.height), line: line)
+                }
+            }
+        }
         let units = Array(text.utf16)
         var made: [Fragment] = []
         var position = 0
@@ -1845,6 +1862,7 @@ open class NSTextView: NSText {
 
     /// The x of the place before a character in its line.
     func x(of index: Int, in fragment: Fragment) -> CGFloat {
+        if let set = fragment.line.set { return fragment.rect.minX + CGFloat(set.caret(at: index)) }
         var remaining = index - fragment.range.lowerBound
         var x = fragment.rect.minX
         for piece in fragment.line.pieces {
@@ -1862,6 +1880,9 @@ open class NSTextView: NSText {
     func characterIndex(at point: CGPoint) -> Int {
         let all = fragments
         guard let line = all.first(where: { point.y < $0.rect.maxY }) ?? all.last else { return 0 }
+        if let set = line.line.set {
+            return min(set.index(at: Double(point.x - line.rect.minX)), line.range.lowerBound + line.line.text.utf16.count)
+        }
         var low = line.range.lowerBound
         var high = low + line.line.text.utf16.count
         let end = high
@@ -1916,7 +1937,7 @@ open class NSTextView: NSText {
             CG.fillRect(context, CGRect(x: x(of: selection.lowerBound, in: line), y: line.rect.minY, width: 1, height: line.rect.height))
         }
         CG.restoreGState(context)
-        if usesInspectorBar() {
+        if usesInspectorBar() || EngineStrings.isOn {
             for fragment in fragments where fragment.rect.maxY >= rect.minY && fragment.rect.minY <= rect.maxY {
                 Text.draw([fragment.line], in: fragment.rect)
             }
