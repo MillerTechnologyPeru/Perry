@@ -25,16 +25,18 @@ open class NSToolbar: NSObject {
     var displayMode: UInt = 0
     var sizeMode: UInt = 0
     var allowsUserCustomization = false
+    private var allowsDisplayModeCustomization = false
     var autosavesConfiguration = false
     var selectedItemIdentifier: String?
     var centeredItemIdentifier: String?
+    final var centeredItemIdentifiers: Set<String> = []
+    final var preferredPrincipalItemWidthRatio: CGFloat = -1
     var showsBaselineSeparator = true
     /// Private: the items before this one can't be moved. Kept only, as
     /// Perry's toolbars aren't customized by dragging.
     private var firstMoveableItemIndex = 0
     @ObjCMethod("_setFirstMoveableItemIndex:") func setFirstMoveableItemIndex(_ index: Int) { firstMoveableItemIndex = index }
-    /// Not retained.
-    var windowObject: UnsafeMutableRawPointer?
+    private let windowReference = WeakObject()
     var loaded = false
 
     @ObjCMethod("init")
@@ -59,6 +61,9 @@ open class NSToolbar: NSObject {
         autosavesConfiguration = decoded.bool("NSToolbarAutosavesConfiguration")
         visible = !decoded.has("NSToolbarPrefersToBeShown") || decoded.bool("NSToolbarPrefersToBeShown")
         centeredItemIdentifier = decoded.string("NSToolbarCenteredItemIdentifier")
+        if decoded.has("NSToolbarAllowsDisplayModeCustomization") {
+            allowsDisplayModeCustomization = decoded.bool("NSToolbarAllowsDisplayModeCustomization")
+        }
         for (key, item) in decoded.dictionary("NSToolbarIBIdentifiedItems") {
             if let item = item.as(NSToolbarItem.self) { identifiedItems[key] = item }
         }
@@ -71,7 +76,12 @@ open class NSToolbar: NSObject {
         for item in items { item.toolbarObject = objcObject }
     }
 
-    var window: NSWindow? { windowObject.map(NSWindow.wrap) }
+    final var window: NSWindow? { windowReference.object.map(NSWindow.wrap) }
+
+    final func setOwningWindow(_ window: NSWindow?) { windowReference.object = window?.objcObject }
+
+    @ObjCMethod("_window")
+    final func toolbarWindow() -> NSWindow? { window }
 
     /// Items from the delegate, the first time they are needed.
     func loadItems() {
@@ -103,6 +113,31 @@ open class NSToolbar: NSObject {
     @ObjCMethod("identifier") func toolbarIdentifier() -> String { identifier }
     @ObjCMethod("items") func toolbarItems() -> NSObject { loadItems(); return NSMutableArray.of(items) }
     @ObjCMethod("visibleItems") func visibleItems() -> NSObject { loadItems(); return NSMutableArray.of(items.filter { $0.visible }) }
+    @ObjCMethod("itemIdentifiers")
+    final func itemIdentifiers() -> NSObject {
+        loadItems()
+        return NSMutableArray.of(items.map { $0.identifierObject ?? NSObject.string($0.identifier) })
+    }
+    @ObjCMethod("setItemIdentifiers:")
+    final func setItemIdentifiers(_ value: NSObject?) {
+        replaceItems(with: value?.as(NSArray.self)?.elements ?? [])
+        window?.toolbarChanged()
+    }
+
+    private func replaceItems(with identifiers: [NSObject]) {
+        loadItems()
+        var arranged: [NSToolbarItem] = []
+        for object in identifiers {
+            let identifier = object.stringValue
+            let existing = items.first { item in item.identifier == identifier && !arranged.contains { $0 === item } }
+            if let item = existing ?? makeItem(identifier, object: object) {
+                item.toolbarObject = objcObject
+                arranged.append(item)
+            }
+        }
+        for item in items where !arranged.contains(where: { $0 === item }) { item.toolbarObject = nil }
+        items = arranged
+    }
     @ObjCMethod("delegate") func toolbarDelegate() -> NSObject? { delegateObject.map(NSObject.init) }
     @ObjCMethod("setDelegate:")
     func setDelegate(_ value: NSObject?) {
@@ -118,12 +153,43 @@ open class NSToolbar: NSObject {
     @ObjCMethod("setSizeMode:") func setSizeMode(_ value: UInt) { sizeMode = value }
     @ObjCMethod("allowsUserCustomization") func toolbarAllowsUserCustomization() -> Bool { allowsUserCustomization }
     @ObjCMethod("setAllowsUserCustomization:") func setAllowsUserCustomization(_ value: Bool) { allowsUserCustomization = value }
+    @ObjCMethod("allowsDisplayModeCustomization")
+    final func toolbarAllowsDisplayModeCustomization() -> Bool { allowsDisplayModeCustomization }
+    @ObjCMethod("setAllowsDisplayModeCustomization:")
+    final func setAllowsDisplayModeCustomization(_ value: Bool) { allowsDisplayModeCustomization = value }
     @ObjCMethod("autosavesConfiguration") func toolbarAutosavesConfiguration() -> Bool { autosavesConfiguration }
     @ObjCMethod("setAutosavesConfiguration:") func setAutosavesConfiguration(_ value: Bool) { autosavesConfiguration = value }
     @ObjCMethod("selectedItemIdentifier") func toolbarSelectedItemIdentifier() -> String? { selectedItemIdentifier }
     @ObjCMethod("setSelectedItemIdentifier:") func setSelectedItemIdentifier(_ value: String?) { selectedItemIdentifier = value; window?.toolbarChanged() }
     @ObjCMethod("centeredItemIdentifier") func toolbarCenteredItemIdentifier() -> String? { centeredItemIdentifier }
-    @ObjCMethod("setCenteredItemIdentifier:") func setCenteredItemIdentifier(_ value: String?) { centeredItemIdentifier = value }
+    @ObjCMethod("setCenteredItemIdentifier:")
+    func setCenteredItemIdentifier(_ value: String?) {
+        centeredItemIdentifier = value
+        window?.toolbarChanged()
+    }
+    @ObjCMethod("principalItemIdentifier")
+    final func principalItemIdentifier() -> String? { centeredItemIdentifier }
+    @ObjCMethod("setPrincipalItemIdentifier:")
+    final func setPrincipalItemIdentifier(_ value: String?) { setCenteredItemIdentifier(value) }
+    @ObjCMethod("preferredPrincipalItemWidthRatio")
+    final func toolbarPreferredPrincipalItemWidthRatio() -> CGFloat { preferredPrincipalItemWidthRatio }
+    @ObjCMethod("setPreferredPrincipalItemWidthRatio:")
+    final func setPreferredPrincipalItemWidthRatio(_ value: CGFloat) {
+        guard preferredPrincipalItemWidthRatio != value else { return }
+        preferredPrincipalItemWidthRatio = value
+        window?.toolbarChanged()
+    }
+    @ObjCMethod("centeredItemIdentifiers")
+    final func toolbarCenteredItemIdentifiers() -> NSObject? {
+        let identifiers = NSMutableArray.of(centeredItemIdentifiers.sorted().map(NSObject.string))
+        return Send.object(Classes.named("NSSet")?.pointer, "setWithArray:", identifiers.objcObject).map(NSObject.init)
+    }
+    @ObjCMethod("setCenteredItemIdentifiers:")
+    final func setCenteredItemIdentifiers(_ value: NSObject?) {
+        let items = Send.object(value?.objcObject, "allObjects").map(NSObject.init)?.as(NSArray.self)
+        centeredItemIdentifiers = Set(items?.elements.map(\.stringValue) ?? [])
+        window?.toolbarChanged()
+    }
     @ObjCMethod("showsBaselineSeparator") func toolbarShowsBaselineSeparator() -> Bool { showsBaselineSeparator }
     @ObjCMethod("setShowsBaselineSeparator:") func setShowsBaselineSeparator(_ value: Bool) { showsBaselineSeparator = value }
     @ObjCMethod("insertItemWithItemIdentifier:atIndex:")
@@ -137,6 +203,16 @@ open class NSToolbar: NSObject {
     func removeItem(at index: Int) {
         guard items.indices.contains(index) else { return }
         items.remove(at: index)
+        window?.toolbarChanged()
+    }
+    @ObjCMethod("removeItemWithItemIdentifier:")
+    final func removeItem(withItemIdentifier identifier: String?) {
+        guard let identifier else { return }
+        loadItems()
+        let removed = items.filter { $0.identifier == identifier }
+        guard !removed.isEmpty else { return }
+        for item in removed { item.toolbarObject = nil }
+        items.removeAll { $0.identifier == identifier }
         window?.toolbarChanged()
     }
     /// Each shown item's -validate, as AppKit sends after each event: a
@@ -172,12 +248,7 @@ open class NSToolbar: NSObject {
         if let mode = number("TB Size Mode") ?? number("TB Icon Size Mode") { sizeMode = UInt(max(0, mode)) }
         if let shown = number("TB Is Shown") { visible = shown != 0 }
         if let identifiers = Send.object(dictionary.objcObject, "objectForKey:", "TB Item Identifiers".objCArgument()).map(NSObject.init)?.as(NSArray.self)?.elements {
-            loadItems()
-            var arranged: [NSToolbarItem] = []
-            for identifier in identifiers.map(\.stringValue) {
-                if let item = items.first(where: { item in item.identifier == identifier && !arranged.contains(where: { $0 === item }) }) ?? makeItem(identifier) { arranged.append(item) }
-            }
-            items = arranged
+            replaceItems(with: identifiers)
         }
         window?.toolbarChanged()
     }
@@ -481,6 +552,7 @@ open class NSTrackingSeparatorToolbarItem: NSToolbarItem {
 open class NSSearchToolbarItem: NSToolbarItem {
     var preferredWidth: CGFloat = 220
     var resignsFirstResponderWithCancel = true
+    private var allowsButtonRepresentation = true
 
     var field: NSSearchField {
         if let field = view?.as(NSSearchField.self) { return field }
@@ -498,6 +570,10 @@ open class NSSearchToolbarItem: NSToolbarItem {
         changed()
     }
     @ObjCMethod("view") override func itemView() -> NSView? { field }
+    @ObjCMethod("allowsButtonRepresentation")
+    final func itemAllowsButtonRepresentation() -> Bool { allowsButtonRepresentation }
+    @ObjCMethod("setAllowsButtonRepresentation:")
+    final func setAllowsButtonRepresentation(_ value: Bool) { allowsButtonRepresentation = value }
     @ObjCMethod("preferredWidthForSearchField") func preferredWidthForSearchField() -> CGFloat { preferredWidth }
     @ObjCMethod("setPreferredWidthForSearchField:")
     func setPreferredWidthForSearchField(_ value: CGFloat) {
@@ -561,6 +637,7 @@ open class ToolbarView: NSView {
 
     func arrange() {
         guard let toolbar else { return }
+        setSemanticContext(4)
         arrangedWidth = bounds.width
         toolbar.loadItems()
         // Views stay where they are when still shown, so a search field
@@ -621,6 +698,14 @@ open class ToolbarView: NSView {
             let fixed = widths.reduce(0, +) + CGFloat(max(0, items.count - 1)) * 8
             let flexible = items.filter(\.isFlexibleSpace)
             var extra = max(0, end - 8 - start - fixed)
+            let ratio = toolbar.preferredPrincipalItemWidthRatio
+            if ratio > 0, let principal = toolbar.centeredItemIdentifier,
+               let index = items.firstIndex(where: { $0.identifier == principal && resizable($0) }) {
+                let width = min(bounds.width * min(ratio, 1), items[index].layoutMaxSize.width)
+                let growth = min(extra, max(0, width - widths[index]))
+                widths[index] += growth
+                extra -= growth
+            }
             // Space left over goes first to views that can grow (a search
             // field's max size beyond its min), as AppKit gives it, each
             // to its max; flexible spaces share what they leave.
@@ -635,9 +720,20 @@ open class ToolbarView: NSView {
                 growing = growing.filter { widths[$0] < items[$0].layoutMaxSize.width - 0.5 }
             }
             let share = flexible.isEmpty ? 0 : extra / CGFloat(flexible.count)
+            let occupied = items.indices.map { items[$0].isFlexibleSpace ? share : widths[$0] }
+            let centered = items.indices.filter {
+                toolbar.centeredItemIdentifiers.contains(items[$0].identifier) ||
+                    toolbar.centeredItemIdentifier == items[$0].identifier
+            }
             var x = start
             for (index, item) in items.enumerated() {
-                let w = item.isFlexibleSpace ? share : widths[index]
+                let w = occupied[index]
+                if index == centered.first, let last = centered.last {
+                    let groupWidth = occupied[index...last].reduce(0, +) + CGFloat(last - index) * 8
+                    let desired = bounds.midX - groupWidth / 2
+                    let remaining = occupied[index...].reduce(0, +) + CGFloat(items.count - index - 1) * 8
+                    x = max(x, min(desired, end - 8 - remaining))
+                }
                 if let view = item.itemView() {
                     if view.superview !== self { addSubview(view) }
                     view.translatesAutoresizingMask = true
@@ -680,8 +776,20 @@ open class ToolbarView: NSView {
         CG.saveGState(context)
         CG.setFill(context, NSColor.windowBackgroundColor())
         CG.fillRect(context, bounds)
-        CG.setFill(context, NSColor.separatorColor())
-        CG.fillRect(context, CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1))
+        let window = self.window
+        let contentSeparator = window?.contentTitlebarSeparatorStyle() ?? 0
+        let separator = NSWindow.TitlebarSeparatorStyle(
+            rawValue: contentSeparator == 0 ? window?.titlebarSeparatorStyle() ?? 0 : contentSeparator
+        ) ?? .automatic
+        if separator != .none {
+            let color = NSColor.separatorColor()
+            CG.setFill(context, color)
+            CG.fillRect(context, CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1))
+            if separator == .shadow {
+                CG.setFill(context, color.withAlphaComponent(color.alphaComponent() * 0.5))
+                CG.fillRect(context, CGRect(x: 0, y: bounds.height - 2, width: bounds.width, height: 1))
+            }
+        }
         CG.restoreGState(context)
         let selected = toolbar?.selectedItemIdentifier
         if Self.classic {
