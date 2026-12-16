@@ -70,6 +70,13 @@ enum {
 /// FontConfig's FcConfigAppFontAddFile or FcConfigAppFontAddDir, on the
 /// current configuration.
 static void add_to_fontconfig(const char *path, bool directory) {
+    // CoreGraphics adds it, to add it again when another font is taken away.
+    void *graphics = dlopen("libPerryCoreGraphics.so", RTLD_NOW | RTLD_NOLOAD);
+    void (*add)(const char *, bool) = graphics ? (void (*)(const char *, bool))dlsym(graphics, "perry_fontconfig_add") : NULL;
+    if (add) {
+        add(path, directory);
+        return;
+    }
     static int (*add_file)(void *, const unsigned char *);
     static int (*add_dir)(void *, const unsigned char *);
     if (!add_file) {
@@ -80,11 +87,6 @@ static void add_to_fontconfig(const char *path, bool directory) {
     }
     if (directory && add_dir) add_dir(NULL, (const unsigned char *)path);
     else if (!directory && add_file) add_file(NULL, (const unsigned char *)path);
-    // CoreGraphics keeps the font each name matched; one added may match
-    // a name now.
-    void *graphics = dlopen("libPerryCoreGraphics.so", RTLD_NOW | RTLD_NOLOAD);
-    void (*forget)(void) = graphics ? (void (*)(void))dlsym(graphics, "perry_cgfont_forget_names") : NULL;
-    if (forget) forget();
 }
 
 /// The file FontConfig would draw a family in, or false.
