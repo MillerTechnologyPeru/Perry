@@ -293,10 +293,26 @@ enum Display {
             }
             switch type {
             case 2: // KeyPress
-                guard let backend = Display.x, Keyboard.responder != nil else { return }
+                guard let backend = Display.x else { return }
                 var symbol: UInt = 0
                 var bytes = [CChar](repeating: 0, count: 64)
                 let count = backend.lookup(raw.baseAddress, &bytes, 64, &symbol, nil)
+                let state = raw.load(fromByteOffset: x + 16, as: UInt32.self)
+                let modifiers = (state & 1 != 0 ? 1 << 17 : 0) |
+                    (state & 4 != 0 ? 1 << 18 : 0) |
+                    (state & 8 != 0 ? 1 << 19 : 0) |
+                    (state & 64 != 0 ? 1 << 20 : 0)
+                if modifiers == 0, symbol == 0xffc7, MainMenu.show() { return }
+                let input: String?
+                switch symbol {
+                case 0xff51: input = KeyInputs.UIKeyInputLeftArrow
+                case 0xff52: input = KeyInputs.UIKeyInputUpArrow
+                case 0xff53: input = KeyInputs.UIKeyInputRightArrow
+                case 0xff54: input = KeyInputs.UIKeyInputDownArrow
+                default: input = symbol < 0xff00 ? Unicode.Scalar(UInt32(symbol)).map(String.init) : nil
+                }
+                if let input, Keyboard.performKeyCommand(input, modifiers: modifiers) { return }
+                guard Keyboard.responder != nil else { return }
                 switch symbol {
                 case 0xff08: Keyboard.deleteBackward()
                 case 0xff0d, 0xff8d: Keyboard.returnKey()
@@ -313,6 +329,7 @@ enum Display {
                 let button = raw.load(fromByteOffset: button, as: UInt32.self)
                 switch button {
                 case 1: Touches.down(at: point())
+                case 3: Touches.contextMenu(at: point())
                 case 4: Touches.wheel(at: point(), by: -40)
                 case 5: Touches.wheel(at: point(), by: 40)
                 default: break

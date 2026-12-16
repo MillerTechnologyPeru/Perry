@@ -21,6 +21,41 @@ enum Keyboard {
         Display.setTextInput(object != nil)
     }
 
+    static func performKeyCommand(_ input: String, modifiers: Int) -> Bool {
+        guard MainProgram.isMac else { return false }
+        var visited: Set<UnsafeMutableRawPointer> = []
+        var current = responder
+        while let candidate = current, visited.insert(candidate.objcObject).inserted {
+            if performKeyCommand(input, modifiers: modifiers, on: candidate) { return true }
+            current = candidate.sendNextResponder()
+        }
+        if var controller = Windows.visible.last?.rootViewController() {
+            while let presented = controller.presentedViewController() { controller = presented }
+            if performKeyCommand(input, modifiers: modifiers, in: controller, visited: &visited) { return true }
+        }
+        return MainMenu.key(input, modifiers: modifiers)
+    }
+
+    private static func performKeyCommand(_ input: String, modifiers: Int, in controller: UIViewController,
+                                          visited: inout Set<UnsafeMutableRawPointer>) -> Bool {
+        guard visited.insert(controller.objcObject).inserted else { return false }
+        let child = controller.as(UITabBarController.self)?.selectedController
+            ?? controller.as(UINavigationController.self)?.topViewController()
+            ?? controller.state.children.last { $0.state.view?.windowObject != nil && $0.state.view?.state.hidden == false }
+        if let child, performKeyCommand(input, modifiers: modifiers, in: child, visited: &visited) { return true }
+        return performKeyCommand(input, modifiers: modifiers, on: controller)
+    }
+
+    private static func performKeyCommand(_ input: String, modifiers: Int, on candidate: NSObject) -> Bool {
+        guard let owner = candidate.as(UIResponder.self), let commands = owner.sendKeyCommands()?.as(NSArray.self) else { return false }
+        for command in commands.elements.compactMap({ $0.as(UIKeyCommand.self) }) where command.matches(input, modifiers: modifiers) {
+            guard command.attributes() & 5 == 0, let action = command.action(), owner.responds(to: action.name) else { continue }
+            if owner.responds(to: "canPerformAction:withSender:"), !owner.menuCanPerform(action, sender: command) { continue }
+            if Application.shared?.sendAction(action, to: owner, from: command, for: nil) == true { return true }
+        }
+        return false
+    }
+
     static func insert(_ text: String) {
         guard let responder else { return }
         if let field = responder.as(UITextField.self) {
@@ -62,6 +97,7 @@ enum Keyboard {
 }
 
 extension NSObject {
+    @ObjCMethod("keyCommands") func sendKeyCommands() -> NSObject?
     @ObjCMethod("insertText:") func sendInsertText(_ text: String)
     @ObjCMethod("deleteBackward") func sendDeleteBackward()
     @ObjCMethod("becomeFirstResponder") func sendBecomeFirstResponder() -> Bool
@@ -70,74 +106,81 @@ extension NSObject {
 
 // MARK: - UIKeyCommand
 
-final class KeyCommandState {
-    var input: String?
-    var modifierFlags = 0
-    var action: ObjCSelector?
-    var title: String?
-    var discoverabilityTitle: String?
-    var wantsPriorityOverSystemBehavior = false
-    var image: NSObject?
-    var propertyList: NSObject?
-    var attributes: UInt = 0
-    var state = 0
-}
-
-/// A key command, kept for the responders that list it; with no hardware
-/// keyboard, none is ever performed.
-@ObjCClass("UIKeyCommand")
-open class UIKeyCommand: NSObject {
-    var command = KeyCommandState()
+@ObjCClass("UICommand")
+open class UICommand: UIMenuElement {
+    var commandAction: ObjCSelector?
+    var commandPropertyList: NSObject?
 
     @ObjCMethod("init") public required override init() { super.init() }
+
+    @ObjCClassMethod("commandWithTitle:image:action:propertyList:")
+    static func make(title: String?, image: UIImage?, action: ObjCSelector?, propertyList: NSObject?) -> UICommand {
+        let command = UICommand()
+        command.configure(title: title, image: image, action: action, propertyList: propertyList)
+        return command
+    }
+
+    func configure(title: String?, image: UIImage?, action: ObjCSelector?, propertyList: NSObject?) {
+        element.title = title ?? ""
+        element.image = image
+        commandAction = action
+        commandPropertyList = propertyList
+    }
+
+    @ObjCMethod("action") func action() -> ObjCSelector? { commandAction }
+    @ObjCMethod("propertyList") func propertyList() -> NSObject? { commandPropertyList }
+    @ObjCMethod("discoverabilityTitle") func discoverabilityTitle() -> String? { element.discoverabilityTitle }
+    @ObjCMethod("setDiscoverabilityTitle:") func setDiscoverabilityTitle(_ title: String?) { element.discoverabilityTitle = title }
+    @ObjCMethod("attributes") func attributes() -> UInt { element.attributes }
+    @ObjCMethod("setAttributes:") func setAttributes(_ attributes: UInt) { element.attributes = attributes }
+    @ObjCMethod("state") func state() -> Int { element.elementState }
+    @ObjCMethod("setState:") func setState(_ state: Int) { element.elementState = state }
+    @ObjCMethod("alternates") func alternates() -> NSObject { NSMutableArray.empty() }
+}
+
+@ObjCClass("UIKeyCommand")
+open class UIKeyCommand: UICommand {
+    private var keyInput: String?
+    private var flags = 0
+    private var priority = false
+
+    @ObjCMethod("init") public required init() { super.init() }
 
     @ObjCClassMethod("keyCommandWithInput:modifierFlags:action:")
     static func make(input: String?, modifierFlags: Int, action: ObjCSelector?) -> UIKeyCommand {
         let command = UIKeyCommand()
-        command.command.input = input
-        command.command.modifierFlags = modifierFlags
-        command.command.action = action
+        command.keyInput = input
+        command.flags = modifierFlags
+        command.commandAction = action
         return command
     }
 
     @ObjCClassMethod("keyCommandWithInput:modifierFlags:action:discoverabilityTitle:")
     static func make(input: String?, modifierFlags: Int, action: ObjCSelector?, discoverabilityTitle: String?) -> UIKeyCommand {
         let command = make(input: input, modifierFlags: modifierFlags, action: action)
-        command.command.discoverabilityTitle = discoverabilityTitle
+        command.setDiscoverabilityTitle(discoverabilityTitle)
         return command
     }
 
     @ObjCClassMethod("commandWithTitle:image:action:input:modifierFlags:propertyList:")
-    static func make(title: String?, image: NSObject?, action: ObjCSelector?, input: String?, modifierFlags: Int,
+    static func make(title: String?, image: UIImage?, action: ObjCSelector?, input: String?, modifierFlags: Int,
                      propertyList: NSObject?) -> UIKeyCommand {
         let command = make(input: input, modifierFlags: modifierFlags, action: action)
-        command.command.title = title
-        command.command.image = image
-        command.command.propertyList = propertyList
+        command.configure(title: title, image: image, action: action, propertyList: propertyList)
         return command
     }
 
-    @ObjCMethod("input") func input() -> String? { command.input }
-    @ObjCMethod("modifierFlags") func modifierFlags() -> Int { command.modifierFlags }
-    @ObjCMethod("action") func action() -> ObjCSelector? { command.action }
-    @ObjCMethod("title") func title() -> String? { command.title }
-    @ObjCMethod("setTitle:") func setTitle(_ title: String?) { command.title = title }
-    @ObjCMethod("discoverabilityTitle") func discoverabilityTitle() -> String? { command.discoverabilityTitle }
-    @ObjCMethod("setDiscoverabilityTitle:") func setDiscoverabilityTitle(_ title: String?) { command.discoverabilityTitle = title }
-    // UICommand's: an image, attributes (disabled, destructive, hidden) and
-    // a state (off, on, mixed), kept for menus that show the command.
-    @ObjCMethod("image") func image() -> NSObject? { command.image }
-    @ObjCMethod("setImage:") func setImage(_ image: NSObject?) { command.image = image }
-    @ObjCMethod("propertyList") func propertyList() -> NSObject? { command.propertyList }
-    @ObjCMethod("attributes") func attributes() -> UInt { command.attributes }
-    @ObjCMethod("setAttributes:") func setAttributes(_ attributes: UInt) { command.attributes = attributes }
-    @ObjCMethod("state") func state() -> Int { command.state }
-    @ObjCMethod("setState:") func setState(_ state: Int) { command.state = state }
-    @ObjCMethod("alternates") func alternates() -> NSObject { NSMutableArray.empty() }
-    @ObjCMethod("wantsPriorityOverSystemBehavior") func wantsPriorityOverSystemBehavior() -> Bool { command.wantsPriorityOverSystemBehavior }
-    @ObjCMethod("setWantsPriorityOverSystemBehavior:") func setWantsPriorityOverSystemBehavior(_ wants: Bool) {
-        command.wantsPriorityOverSystemBehavior = wants
+    func matches(_ input: String, modifiers: Int) -> Bool {
+        guard keyInput?.lowercased() == input.lowercased() else { return false }
+        let control = 1 << 18
+        let command = 1 << 20
+        return flags == modifiers || (modifiers & control != 0 && flags == ((modifiers & ~control) | command))
     }
+
+    @ObjCMethod("input") func input() -> String? { keyInput }
+    @ObjCMethod("modifierFlags") func modifierFlags() -> Int { flags }
+    @ObjCMethod("wantsPriorityOverSystemBehavior") func wantsPriorityOverSystemBehavior() -> Bool { priority }
+    @ObjCMethod("setWantsPriorityOverSystemBehavior:") func setWantsPriorityOverSystemBehavior(_ wants: Bool) { priority = wants }
 }
 
 // MARK: - UIPointerInteraction

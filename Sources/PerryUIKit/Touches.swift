@@ -262,6 +262,20 @@ enum Touches {
         pointerWindow ?? Windows.key.map { UIWindow(objcObject: $0, ownership: .retain) } ?? Windows.visible.last
     }
 
+    /// A secondary mouse click asks the nearest view with a context menu
+    /// interaction for its menu, without delivering a primary tap.
+    static func contextMenu(at point: CGPoint) {
+        guard let window = keyWindow, var presenter = window.rootViewController() else { return }
+        while let presented = presenter.presentedViewController() { presenter = presented }
+        var view = window.sendHitTest(point, with: nil)
+        while let current = view {
+            for interaction in current.state.interactions.compactMap({ $0.as(UIContextMenuInteraction.self) }) {
+                if interaction.show(at: point, from: presenter) { return }
+            }
+            view = current.superview()
+        }
+    }
+
     static func down(at point: CGPoint) {
         guard let window = keyWindow else { return }
         stopCoasting()
