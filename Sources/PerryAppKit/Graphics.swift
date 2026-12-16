@@ -1049,8 +1049,12 @@ open class NSFontManager: NSObject {
     // No user font collections have been created in this session.
     @ObjCMethod("collectionNames") func collectionNames() -> NSObject { NSMutableArray.of([]) }
 
-    @ObjCMethod("availableFonts") func availableFonts() -> NSObject { NSMutableArray.of(["Helvetica", "Menlo-Regular"].compactMap { $0.objCArgument().map(NSObject.init) }) }
-    @ObjCMethod("availableFontFamilies") func availableFontFamilies() -> NSObject { NSMutableArray.of(["Helvetica", "Menlo"].compactMap { $0.objCArgument().map(NSObject.init) }) }
+    /// The fonts and families the manager lists: the system font is among them,
+    /// as a program that asks for its family, "System Font", looks it up here.
+    @ObjCMethod("availableFonts") func availableFonts() -> NSObject {
+        NSMutableArray.of(["Helvetica", "Menlo-Regular", ".AppleSystemUIFont", ".AppleSystemUIFontBold"].compactMap { $0.objCArgument().map(NSObject.init) })
+    }
+    @ObjCMethod("availableFontFamilies") func availableFontFamilies() -> NSObject { NSMutableArray.of(["Helvetica", "Menlo", "System Font"].compactMap { $0.objCArgument().map(NSObject.init) }) }
     @ObjCMethod("availableMembersOfFontFamily:")
     func availableMembers(of family: String?) -> NSObject? {
         guard let family, let fonts = availableFonts().as(NSArray.self) else { return nil }
@@ -1058,7 +1062,7 @@ open class NSFontManager: NSObject {
             let fontName = String(objCArgument: name.objcObject)
             let font = NSFont(name: fontName, size: 12)
             guard font.familyName().lowercased() == family.lowercased() else { return nil }
-            let style = fontName.split(separator: "-", maxSplits: 1).dropFirst().first.map(String.init) ?? "Regular"
+            let style = fontName.split(separator: "-", maxSplits: 1).dropFirst().first.map(String.init) ?? (fontName.hasSuffix("Bold") ? "Bold" : "Regular")
             guard let styleObject = style.objCArgument() else { return nil }
             return NSMutableArray.of([name, NSObject(styleObject), NSNumber.make(integer: weight(of: font)),
                                       NSNumber.make(unsignedInt: UInt32(traits(of: font)))])
