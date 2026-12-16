@@ -4319,6 +4319,48 @@ void qt_RotateMatrix(MatrixRecord *matrix, int32_t angle, int32_t center_x, int3
                      x * (1 - cos_angle) + y * sin_angle, y * (1 - cos_angle) - x * sin_angle);
 }
 
+/// The matrix from the square of side 1 to four corners in order around a
+/// figure; false if three of them are in a line.
+static bool square_to_quad(const int32_t *corners, double m[3][3]) {
+    double x[4], y[4];
+    for (int i = 0; i < 4; i++) {
+        x[i] = corners[i * 2] / 65536.0;
+        y[i] = corners[i * 2 + 1] / 65536.0;
+    }
+    double dx1 = x[1] - x[2], dx2 = x[3] - x[2], sx = x[0] - x[1] + x[2] - x[3];
+    double dy1 = y[1] - y[2], dy2 = y[3] - y[2], sy = y[0] - y[1] + y[2] - y[3];
+    double area = dx1 * dy2 - dx2 * dy1;
+    if (area == 0) return false;
+    double g = (sx * dy2 - dx2 * sy) / area, h = (dx1 * sy - sx * dy1) / area;
+    double made[3][3] = {{x[1] - x[0] + g * x[1], y[1] - y[0] + g * y[1], g},
+                         {x[3] - x[0] + h * x[3], y[3] - y[0] + h * y[3], h},
+                         {x[0], y[0], 1}};
+    memcpy(m, made, sizeof made);
+    return true;
+}
+
+/// The matrix that takes four points, as pairs of Fixed, to four others.
+OSErr qt_QuadToQuadMatrix(const int32_t *source, const int32_t *destination, MatrixRecord *matrix) QT_SYMBOL(QuadToQuadMatrix);
+OSErr qt_QuadToQuadMatrix(const int32_t *source, const int32_t *destination, MatrixRecord *matrix) {
+    double from[3][3], to[3][3], made[3][3];
+    if (!source || !destination || !matrix || !square_to_quad(source, from) || !square_to_quad(destination, to)) return paramErr;
+    for (int row = 0; row < 3; row++)
+        for (int column = 0; column < 3; column++) {
+            made[row][column] = 0;
+            // By the inverse of the first, but for its scale.
+            for (int i = 0; i < 3; i++) {
+                int r1 = (i + 1) % 3, r2 = (i + 2) % 3, c1 = (row + 1) % 3, c2 = (row + 2) % 3;
+                made[row][column] += (from[r1][c1] * from[r2][c2] - from[r1][c2] * from[r2][c1]) * to[i][column];
+            }
+        }
+    double scale = made[2][2];
+    if (scale == 0) return paramErr;
+    for (int row = 0; row < 3; row++)
+        for (int column = 0; column < 3; column++)
+            matrix->m[row][column] = matrix_fixed(made[row][column] / scale * (column == 2 ? 1073741824.0 : 65536.0));
+    return noErr;
+}
+
 OSErr qt_MakeImageDescriptionForPixMap(PixMap **pixels, ImageDescription ***result)
     QT_SYMBOL(MakeImageDescriptionForPixMap);
 OSErr qt_MakeImageDescriptionForPixMap(PixMap **pixels, ImageDescription ***result) {
