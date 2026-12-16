@@ -340,6 +340,18 @@ open class NSControl: NSView {
 
 @ObjCClass("NSButton")
 open class NSButton: NSControl {
+    enum TintProminence: Int {
+        case automatic, none, primary, secondary
+    }
+
+    override public class var objCInstanceVariables: [ObjCInstanceVariable] {
+        let size = MemoryLayout<Int>.size
+        return [ObjCInstanceVariable("_perryTintProminence", size: size,
+                                     alignment: size == 8 ? 3 : 2, types: size == 8 ? "q" : "i")]
+    }
+
+    private static let tintProminenceOffset = ObjCRuntime.ivarOffset(NSButton.objCClass, "_perryTintProminence")!
+
     var buttonCell: NSButtonCell? { cellObject?.as(NSButtonCell.self) }
 
     static func make(title: String?, image: NSObject?, target: NSObject?, action: ObjCSelector?) -> NSButton {
@@ -456,6 +468,14 @@ open class NSButton: NSControl {
     @ObjCMethod("setBezelColor:") func setBezelColor(_ color: NSObject?) { buttonCell?.setBezelColor(color?.as(NSColor.self)) }
     @ObjCMethod("contentTintColor") func contentTintColor() -> NSColor? { tintColor }
     @ObjCMethod("setContentTintColor:") func setContentTintColor(_ color: NSColor?) { tintColor = color; setNeedsDisplay(true) }
+    @ObjCMethod("tintProminence")
+    final func tintProminence() -> Int { objcObject.load(fromByteOffset: Self.tintProminenceOffset, as: Int.self) }
+
+    @ObjCMethod("setTintProminence:")
+    final func setTintProminence(_ prominence: Int) {
+        objcObject.storeBytes(of: prominence, toByteOffset: Self.tintProminenceOffset, as: Int.self)
+        setNeedsDisplay(true)
+    }
     @ObjCMethod("allowsMixedState") func allowsMixedState() -> Bool { cellObject?.allowsMixedState ?? false }
     @ObjCMethod("setAllowsMixedState:") func setAllowsMixedState(_ value: Bool) { cellObject?.allowsMixedState = value }
     @ObjCMethod("showsBorderOnlyWhileMouseInside") func showsBorderOnlyWhileMouseInside() -> Bool { buttonCell?.showsBorderOnlyWhileMouseInside ?? false }
@@ -504,6 +524,7 @@ open class NSButton: NSControl {
 open class NSTextField: NSControl {
     /// Not retained.
     var delegate: UnsafeMutableRawPointer?
+    private let suggestionsDelegateReference = WeakObject()
     var editing = false
     var edited = false
     private var selectsAllText = false
@@ -593,6 +614,10 @@ open class NSTextField: NSControl {
     @ObjCMethod("setBezelStyle:") func setBezelStyle(_ style: UInt) { fieldCell?.setBezelStyle(style) }
     @ObjCMethod("delegate") func fieldDelegate() -> NSObject? { delegate.map(NSObject.init) }
     @ObjCMethod("setDelegate:") func setDelegate(_ delegate: NSObject?) { self.delegate = delegate?.objcObject }
+    @ObjCMethod("suggestionsDelegate")
+    final func suggestionsDelegate() -> NSObject? { suggestionsDelegateReference.object.map(NSObject.init) }
+    @ObjCMethod("setSuggestionsDelegate:")
+    final func setSuggestionsDelegate(_ delegate: NSObject?) { suggestionsDelegateReference.object = delegate?.objcObject }
     @ObjCMethod("maximumNumberOfLines") func fieldMaximumNumberOfLines() -> Int { maximumNumberOfLines }
     @ObjCMethod("setMaximumNumberOfLines:") func setMaximumNumberOfLines(_ lines: Int) { maximumNumberOfLines = lines; setNeedsDisplay(true) }
     @ObjCMethod("preferredMaxLayoutWidth") func fieldPreferredMaxLayoutWidth() -> CGFloat { preferredMaxLayoutWidth }
