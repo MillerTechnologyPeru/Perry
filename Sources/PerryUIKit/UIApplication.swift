@@ -10,7 +10,14 @@ enum ApplicationState: Int {
 
 /// The one application and what it holds.
 enum Application {
-    nonisolated(unsafe) static var shared: UIApplication?
+    nonisolated(unsafe) static var shared: UIApplication? {
+        didSet { slot.pointee = shared?.objcObject }
+    }
+    nonisolated(unsafe) static let slot: UnsafeMutablePointer<UnsafeMutableRawPointer?> = {
+        let slot = UnsafeMutablePointer<UnsafeMutableRawPointer?>.allocate(capacity: 1)
+        slot.initialize(to: nil)
+        return slot
+    }()
     nonisolated(unsafe) static var delegate: NSObject?
     nonisolated(unsafe) static var state = ApplicationState.background
     nonisolated(unsafe) static var connectedScenes: NSMutableSet?
@@ -41,6 +48,9 @@ enum Application {
 /// UIApplication. UIApplicationMain makes the one instance.
 @ObjCClass("UIApplication")
 open class UIApplication: UIResponder {
+    // A running application is not generating a static launch image.
+    @ObjCClassMethod("shouldMakeUIForDefaultPNG") static func makingLaunchImage() -> Bool { false }
+
     @ObjCClassMethod("sharedApplication")
     static func sharedApplication() -> UIApplication? { Application.shared }
 
@@ -53,6 +63,8 @@ open class UIApplication: UIResponder {
 
     @ObjCMethod("setDelegate:")
     func setDelegate(_ delegate: NSObject?) { Application.delegate = delegate }
+
+    @ObjCMethod("isSuspended") final func isSuspended() -> Bool { Application.state == .background }
 
     @ObjCMethod("applicationState")
     func applicationState() -> Int { Application.state.rawValue }
@@ -263,7 +275,7 @@ open class UIApplication: UIResponder {
     /// The app delegate, when it is a responder.
     @ObjCMethod("nextResponder")
     override func nextResponder() -> NSObject? {
-        guard let delegate = Application.delegate, delegate.is(UIResponder.self) else { return nil }
+        guard let delegate = Application.delegate, delegate.is(UIResponder.self), !delegate.is(UIApplication.self) else { return nil }
         return delegate
     }
 }
