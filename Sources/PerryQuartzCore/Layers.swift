@@ -282,6 +282,10 @@ open class CADisplayLink: NSObject {
 /// Core Animation's string constants.
 @ObjCConstants
 enum LayerConstants {
+    static let CADynamicRangeAutomatic = "automatic"
+    static let CADynamicRangeStandard = "standard"
+    static let CADynamicRangeConstrainedHigh = "constrainedHigh"
+    static let CADynamicRangeHigh = "high"
     static let kCAGravityCenter = "center"
     static let kCAGravityTop = "top"
     static let kCAGravityBottom = "bottom"
