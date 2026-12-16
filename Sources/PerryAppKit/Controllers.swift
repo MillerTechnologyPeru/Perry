@@ -152,9 +152,20 @@ open class NSArrayController: NSObjectController {
         }
         Send.void(objcObject, "willChangeValueForKey:", "arrangedObjects".objCArgument())
         arranged = objects.elements
+        arrangedChanged()
         Send.void(objcObject, "didChangeValueForKey:", "arrangedObjects".objCArgument())
         selectionIndexes = selectionIndexes.filter { $0 < arranged.count }
         if selectionIndexes.isEmpty, avoidsEmptySelection, !arranged.isEmpty { selectionIndexes = [0] }
+    }
+
+    /// The arranged objects were just replaced, before observers hear of it.
+    func arrangedChanged() {}
+
+    /// Objects sorted by the controller's sort descriptors.
+    func sorted(_ objects: [NSObject]) -> [NSObject] {
+        guard let sortDescriptors, Send.integer(sortDescriptors.objcObject, "count") > 0,
+              let sorted = Send.object(NSMutableArray.of(objects).objcObject, "sortedArrayUsingDescriptors:", sortDescriptors.objcObject) else { return objects }
+        return NSObject(sorted).as(NSArray.self)?.elements ?? objects
     }
 
     @ObjCMethod("arrangedObjects") func arrangedObjects() -> NSObject { NSMutableArray.of(arranged) }
@@ -262,14 +273,40 @@ open class NSArrayController: NSObjectController {
 }
 
 /// A tree controller, kept as an array controller of the tree's top
-/// level: its arranged objects are the content's objects (no child nodes
-/// yet), its selection index paths one index each. Enough for nibs that
-/// bind a list to one (Xcode's library chooser).
+/// level: its arranged objects are the content's objects, its selection
+/// index paths one index each. Enough for nibs that bind a list to one
+/// (Xcode's library chooser). The tree itself is in its nodes: one for
+/// each top-level object, with a node for each of an object's children
+/// (by the children key path, sorted as the top level is) unless the leaf
+/// key path says it has none. An outline view bound to the controller
+/// shows them.
 @ObjCClass("NSTreeController")
 open class NSTreeController: NSArrayController {
     var childrenKeyPath: String?
     var countKeyPath: String?
     var leafKeyPath: String?
+    /// The nodes of the arranged objects, made again when they're arranged.
+    var rootNodes: [NSTreeNode] = []
+
+    override func arrangedChanged() {
+        rootNodes = arranged.map { node(for: $0, depth: 0) }
+    }
+
+    /// The node of an object, and those of its children below it.
+    private func node(for object: NSObject, depth: Int) -> NSTreeNode {
+        let node = NSTreeNode(representedObject: object)
+        guard depth < 64, !isLeaf(object), let childrenKeyPath, Self.has(object, childrenKeyPath),
+              let children = object.sendValue(forKeyPath: childrenKeyPath)?.as(NSArray.self) else { return node }
+        for (index, child) in sorted(children.elements).enumerated() {
+            node.insert(self.node(for: child, depth: depth + 1), at: index)
+        }
+        return node
+    }
+
+    private func isLeaf(_ object: NSObject) -> Bool {
+        guard let leafKeyPath, Self.has(object, leafKeyPath), let value = object.sendValue(forKeyPath: leafKeyPath) else { return false }
+        return Send.bool(value.objcObject, "boolValue")
+    }
 
     @ObjCMethod("init")
     public required init() { super.init() }
@@ -303,12 +340,14 @@ open class NSTreeController: NSArrayController {
     }
 
     /// Whether the object has the key path's first key, by an accessor or an
-    /// instance variable, where key-value coding looks for it. A content
-    /// object without it is a node of its own, as Sloth's controller is when
-    /// its nib connects it before binding the content array.
+    /// instance variable, where key-value coding looks for it; a dictionary
+    /// has every key. A content object without it is a node of its own, as
+    /// Sloth's controller is when its nib connects it before binding the
+    /// content array.
     static func has(_ object: NSObject, _ keyPath: String) -> Bool {
         let key = String(keyPath.prefix { $0 != "." })
-        return object.responds(to: key) || Outlets.hasInstanceVariable(object, key) || Outlets.hasInstanceVariable(object, "_" + key)
+        return object.responds(to: key) || object.responds(to: "objectForKey:")
+            || Outlets.hasInstanceVariable(object, key) || Outlets.hasInstanceVariable(object, "_" + key)
     }
 
     /// Each selected index as a one-index path.
@@ -702,6 +741,15 @@ open class NSTreeNode: NSObject {
     public required init(representedObject object: NSObject?) {
         represented = object
         super.init()
+    }
+
+    /// Keys a node doesn't have are its represented object's, so a cell
+    /// view whose object value is the node can bind to the object's keys
+    /// (Sloth's cells bind objectValue.displayname).
+    @ObjCMethod("valueForUndefinedKey:")
+    func valueForUndefinedKey(_ key: NSObject?) -> NSObject? {
+        guard let represented, let key else { return nil }
+        return Send.object(represented.objcObject, "valueForKey:", key.objcObject).map(NSObject.init)
     }
 
     @ObjCMethod("representedObject") func representedObject() -> NSObject? { represented }

@@ -367,8 +367,13 @@ public class NSDictionary: NSObject {
     @ObjCMethod("fileHFSCreatorCode") func fileHFSCreatorCode() -> UInt32 { attributeNumber("NSFileHFSCreatorCode").map { UInt32(truncatingIfNeeded: $0.int64) } ?? 0 }
     @ObjCMethod("fileHFSTypeCode") func fileHFSTypeCode() -> UInt32 { attributeNumber("NSFileHFSTypeCode").map { UInt32(truncatingIfNeeded: $0.int64) } ?? 0 }
 
+    /// By -objectForKey:, sent, as Foundation's is: a subclass that keeps
+    /// its entries elsewhere (Sloth's items keep theirs in a dictionary of
+    /// their own) answers for them.
     @ObjCMethod("objectForKeyedSubscript:")
-    func object(subscript key: ObjCObject?) -> ObjCObject? { object(forKey: key) }
+    func object(subscript key: ObjCObject?) -> ObjCObject? {
+        ObjC.send(objcObject, ObjC.selector("objectForKey:"), key?.id).map(ObjCObject.init)
+    }
 
     /// Swift's subscript of a dictionary bridged from Objective-C.
     @ObjCMethod("__swift_objectForKeyedSubscript:")
@@ -600,13 +605,16 @@ public class NSMutableDictionary: NSDictionary {
     @ObjCMethod("__swift_setObject:forKeyedSubscript:")
     func set(_ value: ObjCObject?, swiftSubscript key: ObjCObject?) { set(value, subscript: key) }
 
+    /// By -setObject:forKey:, or -removeObjectForKey: for nil, sent, as
+    /// Foundation's is: a subclass that keeps its entries elsewhere gets
+    /// them.
     @ObjCMethod("setObject:forKeyedSubscript:")
     func set(_ value: ObjCObject?, subscript key: ObjCObject?) {
         guard let key else { foundationFatal("-[NSMutableDictionary setObject:forKeyedSubscript:]: key cannot be nil") }
         if let value {
-            storage.set(value.id, for: key.id)
+            _ = ObjC.send(objcObject, ObjC.selector("setObject:forKey:"), value.id, key.id)
         } else {
-            storage.remove(key.id)
+            _ = ObjC.send(objcObject, ObjC.selector("removeObjectForKey:"), key.id)
         }
     }
 

@@ -102,6 +102,41 @@ int darwin_proc_pidpath(int pid, char *buffer, uint32_t size) {
     return (int)length;
 }
 
+/// A process's name, as libproc gives it: up to 32 characters
+/// (2 × MAXCOMLEN) of its program's name, which for this one is the
+/// Darwin program's, and for another its executable's (Sloth lists
+/// processes by it), or the kernel's name for it where there's none to
+/// read. The name's length, or 0.
+int darwin_proc_name(int pid, char *buffer, uint32_t size) DARWIN_SYMBOL(proc_name);
+int darwin_proc_name(int pid, char *buffer, uint32_t size) {
+    if (!buffer || size == 0)
+        return 0;
+    char path[PATH_MAX];
+    const char *name = NULL;
+    if (darwin_proc_pidpath(pid, path, sizeof(path)) > 0) {
+        const char *slash = strrchr(path, '/');
+        name = slash ? slash + 1 : path;
+    } else {
+        char file[64];
+        snprintf(file, sizeof(file), "/proc/%d/comm", pid);
+        FILE *comm = fopen(file, "r");
+        if (!comm)
+            return 0;
+        size_t length = fread(path, 1, sizeof(path) - 1, comm);
+        fclose(comm);
+        while (length > 0 && path[length - 1] == '\n')
+            length--;
+        path[length] = 0;
+        name = path;
+    }
+    size_t length = strnlen(name, 32);
+    if (length + 1 > size)
+        length = size - 1;
+    memmove(buffer, name, length);
+    buffer[length] = 0;
+    return (int)length;
+}
+
 // MARK: - Stack protector
 
 uintptr_t darwin_stack_chk_guard DARWIN_SYMBOL(__stack_chk_guard);

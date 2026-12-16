@@ -78,6 +78,9 @@ open class NSTableView: NSControl {
     var selectionPostingOff = 0
     var selectionPostPending = false
     var nibs: [String: NSNib] = [:]
+    /// The rows a content binding gives: an array controller's arranged
+    /// objects, each row's object value.
+    var boundRows: [NSObject]?
     var reusable: [String: [NSView]] = [:]
     var rowViews: [Int: NSTableRowView] = [:]
     var rowCount = 0
@@ -181,8 +184,11 @@ open class NSTableView: NSControl {
 
     // MARK: What the data source and delegate say, as a table asks them
 
-    var isViewBased: Bool { Send.responds(delegateObject, "tableView:viewForTableColumn:row:") || !nibs.isEmpty && Send.responds(delegateObject, "tableView:viewForTableColumn:row:") }
+    var isViewBased: Bool { Send.responds(delegateObject, "tableView:viewForTableColumn:row:") || hasBoundContent && !nibs.isEmpty }
+    /// Whether the rows come from a content binding.
+    var hasBoundContent: Bool { boundRows != nil }
     func numberOfRowsFromSource() -> Int {
+        if let boundRows { return boundRows.count }
         guard let dataSourceObject, Send.responds(dataSourceObject, "numberOfRowsInTableView:") else { return 0 }
         return max(0, Send.integer(dataSourceObject, "numberOfRowsInTableView:", objcObject))
     }
@@ -191,7 +197,28 @@ open class NSTableView: NSControl {
         return Send.object(dataSourceObject, "tableView:objectValueForTableColumn:row:", objcObject, column?.objcObject, row).map(NSObject.init)
     }
     func viewFromDelegate(column: NSTableColumn?, row: Int) -> NSView? {
-        Send.object(delegateObject, "tableView:viewForTableColumn:row:", objcObject, column?.objcObject, row).map(NSView.wrap)
+        guard Send.responds(delegateObject, "tableView:viewForTableColumn:row:") else { return boundView(column: column) }
+        return Send.object(delegateObject, "tableView:viewForTableColumn:row:", objcObject, column?.objcObject, row).map(NSView.wrap)
+    }
+
+    /// With its content bound and no delegate to make its views, a table
+    /// makes each from the view archived for its column's identifier, owned
+    /// by the delegate, as AppKit does.
+    func boundView(column: NSTableColumn?) -> NSView? {
+        guard hasBoundContent, let identifier = column?.identifier else { return nil }
+        return makeView(withIdentifier: identifier, owner: delegateObject.map(NSObject.init))
+    }
+
+    /// A row's object value from a content binding.
+    func boundObjectValue(row: Int) -> NSObject? {
+        guard let boundRows, boundRows.indices.contains(row) else { return nil }
+        return boundRows[row]
+    }
+
+    /// The content binding's value: the rows, which load again.
+    func bindContent(_ value: NSObject?, from observed: NSObject?) {
+        boundRows = value?.as(NSArray.self)?.elements ?? []
+        if loaded { reloadData() } else { scheduleReload() }
     }
     func rowViewFromDelegate(row: Int) -> NSTableRowView? {
         guard Send.responds(delegateObject, "tableView:rowViewForRow:") else { return nil }
@@ -256,7 +283,7 @@ open class NSTableView: NSControl {
 
     /// The first reload, once the table has a data source and is in a window,
     /// as AppKit's tables load themselves.
-    private func scheduleReload() {
+    func scheduleReload() {
         guard !loaded else { return }
         Dispatch.onMain { [weak self] in
             guard let self, !self.loaded else { return }
@@ -635,11 +662,15 @@ open class NSTableView: NSControl {
             frame.origin.y = (rowView.frame.height - frame.height) / 2
             if rowView.groupRowStyle { frame = CGRect(x: 0, y: 0, width: rowView.frame.width, height: rowView.frame.height) }
             Send.void(cell.objcObject, "setFrame:", rect: frame)
-            // Cell views show their object value; a table's own data source can give it.
-            if let cellView = cell.as(NSTableCellView.self), Send.responds(dataSourceObject, objectValueSelector) {
-                cellView.setObjectValue(objectValue(column: entry.column, row: row))
+            // Cell views show their object value: a content binding's, or a
+            // table's own data source can give it. Sent, so the cell's
+            // observers (its subviews' bindings to objectValue.…) hear of it.
+            if let cellView = cell.as(NSTableCellView.self), hasBoundContent {
+                Send.void(cellView.objcObject, "setObjectValue:", boundObjectValue(row: row)?.objcObject)
+            } else if let cellView = cell.as(NSTableCellView.self), Send.responds(dataSourceObject, objectValueSelector) {
+                Send.void(cellView.objcObject, "setObjectValue:", objectValue(column: entry.column, row: row)?.objcObject)
             } else if let cellView = cell.as(NSTableCellView.self), cellView.objectValue == nil, let item = item(forRow: row) {
-                cellView.setObjectValue(item)
+                Send.void(cellView.objcObject, "setObjectValue:", item.objcObject)
             }
             rowView.cellViews.append(cell)
             if rowView.groupRowStyle {
@@ -1112,12 +1143,37 @@ open class NSOutlineView: NSTableView {
 
     // MARK: The data source's tree
 
+    /// The tree controller the outline's content is bound to: its nodes
+    /// are the items.
+    var boundTree: NSTreeController?
+
+    override var hasBoundContent: Bool { boundTree != nil || boundRows != nil }
+
+    override func bindContent(_ value: NSObject?, from observed: NSObject?) {
+        guard let tree = observed?.as(NSTreeController.self) else { return super.bindContent(value, from: observed) }
+        boundTree = tree
+        if loaded { reloadData() } else { scheduleReload() }
+    }
+
+    override func boundObjectValue(row: Int) -> NSObject? {
+        boundTree != nil ? item(forRow: row) : super.boundObjectValue(row: row)
+    }
+
+    /// A node's children, or the bound tree's top level for none.
+    private func boundChildren(of item: NSObject?) -> [NSObject]? {
+        guard let boundTree else { return nil }
+        guard let item else { return boundTree.rootNodes }
+        return item.as(NSTreeNode.self).map { node in (0..<node.countOfChildNodes()).compactMap { node.child(at: $0) } } ?? []
+    }
+
     private func numberOfChildren(of item: NSObject?) -> Int {
+        if let children = boundChildren(of: item) { return children.count }
         guard let dataSourceObject, Send.responds(dataSourceObject, "outlineView:numberOfChildrenOfItem:") else { return 0 }
         return max(0, Send.integer(dataSourceObject, "outlineView:numberOfChildrenOfItem:", objcObject, item?.objcObject))
     }
 
     private func child(_ index: Int, of item: NSObject?) -> NSObject? {
+        if let children = boundChildren(of: item) { return children.indices.contains(index) ? children[index] : nil }
         guard let dataSourceObject else { return nil }
         typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer, Int, UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
         return unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(dataSourceObject, ObjCRuntime.selector("outlineView:child:ofItem:"), objcObject, index,
@@ -1125,6 +1181,7 @@ open class NSOutlineView: NSTableView {
     }
 
     private func expandable(_ item: NSObject?) -> Bool {
+        if boundTree != nil { return !(item?.as(NSTreeNode.self)?.isLeaf() ?? true) }
         guard let dataSourceObject, let item, Send.responds(dataSourceObject, "outlineView:isItemExpandable:") else { return false }
         return Send.bool(dataSourceObject, "outlineView:isItemExpandable:", objcObject, item.objcObject)
     }
@@ -1150,7 +1207,7 @@ open class NSOutlineView: NSTableView {
 
     override func numberOfRowsFromSource() -> Int { items.count }
 
-    override var isViewBased: Bool { Send.responds(delegateObject, "outlineView:viewForTableColumn:item:") }
+    override var isViewBased: Bool { Send.responds(delegateObject, "outlineView:viewForTableColumn:item:") || hasBoundContent && !nibs.isEmpty }
     override var objectValueSelector: String { "outlineView:objectValueForTableColumn:byItem:" }
     override var hasDelegateHeights: Bool { Send.responds(delegateObject, "outlineView:heightOfRowByItem:") }
     override var selectionDidChange: (selector: String, notification: String) { ("outlineViewSelectionDidChange:", "NSOutlineViewSelectionDidChangeNotification") }
@@ -1164,6 +1221,7 @@ open class NSOutlineView: NSTableView {
 
     override func viewFromDelegate(column: NSTableColumn?, row: Int) -> NSView? {
         guard items.indices.contains(row) else { return nil }
+        guard Send.responds(delegateObject, "outlineView:viewForTableColumn:item:") else { return boundView(column: column) }
         return Send.object(delegateObject, "outlineView:viewForTableColumn:item:", objcObject, column?.objcObject, items[row].item.objcObject).map(NSView.wrap)
     }
 
