@@ -610,14 +610,21 @@ static uint64_t round_up(uint64_t value, uint64_t align) {
 #endif
 #define PERRY_IMAGE_ALIGN         0x4000ull           // Mach-O segment alignment
 
+// Images sit back to back, so code far inside a large one has no free address
+// within a branch's reach (±128 MB) for the islands that replace instructions
+// the core lacks. A hole is left before and after each such image.
+#define PERRY_LARGE_IMAGE         0x6000000ull        // 96 MB
+#define PERRY_ISLAND_HOLE         0x400000ull         // 4 MB
+
 static void *reserve_low(perry_loader *loader, size_t span) {
     if (!loader->next_image_address)
         loader->next_image_address = PERRY_IMAGE_REGION_START;
-    for (uint64_t addr = loader->next_image_address; addr + span <= PERRY_IMAGE_REGION_END;) {
+    uint64_t hole = span >= PERRY_LARGE_IMAGE ? PERRY_ISLAND_HOLE : 0;
+    for (uint64_t addr = loader->next_image_address + hole; addr + span <= PERRY_IMAGE_REGION_END;) {
         void *p = mmap((void *)(uintptr_t)addr, span, PROT_NONE,
                        MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
         if (p == (void *)(uintptr_t)addr) {
-            loader->next_image_address = round_up(addr + span, PERRY_IMAGE_ALIGN);
+            loader->next_image_address = round_up(addr + span, PERRY_IMAGE_ALIGN) + hole;
             return p;
         }
         if (p != MAP_FAILED)
