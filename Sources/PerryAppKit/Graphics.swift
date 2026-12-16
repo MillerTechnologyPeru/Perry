@@ -1,6 +1,7 @@
 import CPerryGeometry
 import Glibc
 import PerryAssetCatalog
+import PerryCoreTextShared
 import PerryObjCInterop
 
 // NSColor, NSFont, NSImage, NSGraphicsContext and NSBezierPath. Colors keep
@@ -749,10 +750,15 @@ open class NSFont: NSObject {
     @ObjCClassMethod("_updateAntialiasingThreshold")
     static func updateAntialiasingThreshold() {}
 
-    var name = ".AppleSystemUIFont"
-    var size: CGFloat = 13
-    var bold = false
-    var italic = false
+    var name = ".AppleSystemUIFont" { didSet { about.clear() } }
+    var size: CGFloat = 13 { didSet { about.clear() } }
+    var bold = false { didSet { about.clear() } }
+    var italic = false { didSet { about.clear() } }
+    /// What Core Text's functions give a font besides: its matrix, features
+    /// and cascade list.
+    var settings = FontSettings() { didSet { about.clear() } }
+    /// What Core Text's functions know of it.
+    let about = FontDescriptionCache()
 
     @ObjCMethod("init")
     public required override init() { super.init(); publishFontInfo() }
@@ -798,18 +804,24 @@ open class NSFont: NSObject {
     /// Grande, runs wider (about 3.5%, and 10% bold) with a taller x-height:
     /// drawn smaller, text fits the labels a Mac nib sized for it.
     var drawingSize: CGFloat {
-        guard name.hasPrefix("LucidaGrande") || name.hasPrefix(".LucidaGrande"), CoreText.systemFamily == "DejaVu Sans" else { return size }
+        guard name.hasPrefix("LucidaGrande") || name.hasPrefix(".LucidaGrande"), DrawnFonts.systemFamily == "DejaVu Sans" else { return size }
         return size * (bold ? 0.86 : 0.94)
     }
 
     /// The font CoreGraphics draws for it: the system family (Inter or
     /// DejaVu Sans) or DejaVu Sans Mono for the system's fonts, which Linux
     /// doesn't have, and the font's own name otherwise.
-    var drawingName: String {
+    var drawingName: String { settings.drawingName ?? nameDrawn }
+
+    /// Whether it is a Mac font drawn in a face of another name (Helvetica,
+    /// Menlo…), whose names are its own, not the face's.
+    var isStandIn: Bool { !name.hasPrefix(".") && settings.drawingName == nil && nameDrawn != name }
+
+    private var nameDrawn: String {
         let monospaced = name.contains("Monospaced") || name.hasPrefix("Menlo") || name.hasPrefix("Monaco") || name.hasPrefix("Courier")
             || name.hasPrefix("SFMono")
         guard name.hasPrefix(".") || name.hasPrefix("SF") || name.hasPrefix("Helvetica") || name.hasPrefix("LucidaGrande") || monospaced else { return name }
-        let family = monospaced ? "DejaVu Sans Mono" : CoreText.systemFamily
+        let family = monospaced ? "DejaVu Sans Mono" : DrawnFonts.systemFamily
         let style = (bold ? "Bold" : "") + (italic ? (family == "Inter" ? "Italic" : "Oblique") : "")
         return style.isEmpty ? family : family + "-" + style
     }
@@ -818,6 +830,7 @@ open class NSFont: NSObject {
         let font = NSFont(name: name, size: size ?? self.size)
         font.bold = bold ?? self.bold
         font.italic = italic ?? self.italic
+        font.settings = settings
         return font
     }
 
@@ -889,6 +902,7 @@ open class NSFont: NSObject {
         drawingName.withCString { CG.selectFont(context, $0, drawingSize, 1) }
     }
 
+    @ObjCMethod("_cfTypeID") func cfTypeID() -> UInt { CTFontGetTypeID() }
     @ObjCMethod("fontName") func fontName() -> String { name }
     /// The font for the screen and for printing: one font here, as there
     /// are no bitmap screen fonts. (Xcode's gutter draws its line numbers
@@ -944,7 +958,7 @@ open class NSFont: NSObject {
     @ObjCMethod("isEqual:")
     func isEqual(_ other: NSObject?) -> Bool {
         guard let other = other?.as(NSFont.self) else { return false }
-        return other.name == name && other.size == size && other.bold == bold && other.italic == italic
+        return other.name == name && other.size == size && other.bold == bold && other.italic == italic && other.settings.isSame(as: settings)
     }
     @ObjCMethod("hash") func fontHash() -> UInt { UInt(bitPattern: name.hashValue) ^ UInt(size * 100) }
     @ObjCMethod("description") func fontDescription() -> String { "\"\(name) \(size).00pt.\"" }
@@ -966,7 +980,7 @@ open class NSFont: NSObject {
         super.init()
         publishFontInfo()
         if let instanceInfo, let base = NSObject(instanceInfo).as(NSFont.self) {
-            (name, size, bold, italic) = (base.name, base.size, base.bold, base.italic)
+            (name, size, bold, italic, settings) = (base.name, base.size, base.bold, base.italic, base.settings)
         }
     }
 }

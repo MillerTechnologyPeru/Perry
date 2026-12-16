@@ -4,11 +4,9 @@ import CFreeType
 import Glibc
 import PerryObjCInterop
 
-// The fonts FontConfig has, for CoreText's font collections, descriptors
-// and fallback: each face's names, file, weight, slant, width and spacing;
-// the face that has a character, preferring a family; and the faces
-// FontConfig would fall back to from a family, in its order. And what a
-// CGFont's file has: its tables' tags, the characters its character map
+// The fonts FontConfig has, for CoreText's fallback: the face that has a
+// character, preferring a family; and the faces FontConfig would fall back
+// to from a family, in its order. And what a CGFont's file has: its tables' tags, the characters its character map
 // covers, and its path.
 
 enum FontCatalog {
@@ -56,7 +54,7 @@ enum FontCatalog {
         defer { FcFontSetDestroy(fonts) }
         let set = fonts.pointee
         return (0..<Int(set.nfont)).compactMap { index in
-            guard let face = set.fonts[index], let name = postScriptName(face), let faceFamily = string(face, "family") else { return nil }
+            guard let face = set.fonts[index], let name = FontFiles.name(of: face), let faceFamily = string(face, "family") else { return nil }
             return (name, faceFamily, character.map { hasCharacter(face, $0) } ?? true)
         }
     }
@@ -66,39 +64,6 @@ enum FontCatalog {
         guard FcPatternGetCharSet(pattern, "charset", 0, &set) == FcResultMatch else { return false }
         return FcCharSetHasChar(set, character) != 0
     }
-}
-
-/// Every face FontConfig has (+1): an array of dictionaries of its
-/// "PostScriptName", "Family", "Style", "FullName", "File", "Index",
-/// "Weight", "Slant", "Width" and "Spacing", FontConfig's values.
-@c(_perry_fontconfig_copy_fonts)
-public func perryFontConfigCopyFonts() -> Ref? {
-    guard let pattern = FcPatternCreate(), let objects = FcObjectSetCreate() else { return nil }
-    defer {
-        FcPatternDestroy(pattern)
-        FcObjectSetDestroy(objects)
-    }
-    for object in ["family", "style", "fullname", "postscriptname", "file", "index", "weight", "slant", "width", "spacing"] {
-        _ = FcObjectSetAdd(objects, object)
-    }
-    guard let list = FcFontList(nil, pattern, objects) else { return nil }
-    defer { FcFontSetDestroy(list) }
-    var fonts: [NSObject] = []
-    for index in 0..<Int(list.pointee.nfont) {
-        guard let face = list.pointee.fonts[index], let name = FontCatalog.postScriptName(face),
-              let family = FontCatalog.string(face, "family") else { continue }
-        var entries: [(String, NSObject)] = [("PostScriptName", .string(name)), ("Family", .string(family))]
-        if let style = FontCatalog.string(face, "style") { entries.append(("Style", .string(style))) }
-        if let full = FontCatalog.string(face, "fullname") { entries.append(("FullName", .string(full))) }
-        if let file = FontCatalog.string(face, "file") { entries.append(("File", .string(file))) }
-        entries.append(("Index", .number(FontCatalog.integer(face, "index") ?? 0)))
-        entries.append(("Weight", .number(FontCatalog.double(face, "weight") ?? 80)))
-        entries.append(("Slant", .number(FontCatalog.integer(face, "slant") ?? 0)))
-        entries.append(("Width", .number(FontCatalog.integer(face, "width") ?? 100)))
-        entries.append(("Spacing", .number(FontCatalog.integer(face, "spacing") ?? 0)))
-        fonts.append(NSMutableDictionary.of(entries))
-    }
-    return NSMutableArray.of(fonts).objCOwnedReturnValue()
 }
 
 /// The PostScript name (+1) of the face that has the character, the
@@ -201,7 +166,7 @@ extension FontState {
         }
         var directory = 0
         if word(0) == 0x7474_6366 {
-            guard let offset = word(12 + 4 * (font.file?.index ?? 0)) else { return nil }
+            guard let offset = word(12 + 4 * ((font.file?.index ?? 0) & 0xFFFF)) else { return nil }
             directory = Int(offset)
         }
         guard directory + 6 <= bytes.count else { return nil }

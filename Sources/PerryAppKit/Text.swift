@@ -89,14 +89,7 @@ enum Text {
         let key = "\(font.drawingName)|\(font.drawingSize)|\(scalar.value)"
         if let known = fallbackFonts[key] { return known }
         var found: NSFont?
-        if let face = CoreText.face(font), let lookup = CoreText.glyphForCharacter, lookup(face, scalar.value) == 0 {
-            CTFonts.load()
-            let family = CTFonts.isSystem(font) ? nil : CTFonts.familyName(font)
-            if let name = CTFonts.fontForCharacter?(family?.objCArgument(), scalar.value) {
-                found = NSFont(name: String(objCArgument: name), size: font.size)
-                ObjCRuntime.release(name)
-            }
-        }
+        if let name = fallbackFontName(for: scalar, in: font.objcObject) { found = NSFont(name: name, size: font.size) }
         if fallbackFonts.count > 1024 { fallbackFonts = [:] }
         fallbackFonts[key] = found
         return found

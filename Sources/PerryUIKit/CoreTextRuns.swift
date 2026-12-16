@@ -557,9 +557,6 @@ public func CTTypesetterCreateLine(_ typesetter: UnsafeMutableRawPointer?, _ ran
 
 // MARK: The rest
 
-/// kCTVersionNumber10_15's successor: a recent CoreText.
-@c(_CTGetCoreTextVersion) public func CTGetCoreTextVersion() -> UInt32 { 0x000E_0000 }
-
 /// More of CoreText's keys, with Darwin's values.
 @ObjCConstants
 enum CoreTextMoreKeys {
@@ -586,24 +583,4 @@ enum CoreTextMoreKeys {
     static let kCTFramePathFillRuleAttributeName = "CTFramePathFillRule"
     static let kCTFramePathWidthAttributeName = "CTFramePathWidth"
     static let kCTTypesetterOptionForcedEmbeddingLevel = "CTTypesetterOptionForcedEmbeddingLevel"
-    static let kCTFontManagerErrorDomain = "com.apple.CoreText.CTFontManagerErrorDomain"
-    static let kCTFontCascadeListAttribute = "NSCTFontCascadeListAttribute"
-    static let kCTFontFeaturesAttribute = "NSCTFontFeaturesAttribute"
-    static let kCTFontFormatAttribute = "NSCTFontFormatAttribute"
-    static let kCTFontStyleNameAttribute = "NSFontFaceAttribute"
-    static let kCTFontURLAttribute = "NSCTFontFileURLAttribute"
-    static let kCTFontVariationAttribute = "NSCTFontVariationAttribute"
-    static let kCTFontVariationAxesAttribute = "NSCTFontVariationAxesAttribute"
-    static let kCTFontVariationAxisIdentifierKey = "NSCTVariationAxisIdentifier"
-    static let kCTFontVariationAxisMinimumValueKey = "NSCTVariationAxisMinimumValue"
-    static let kCTFontVariationAxisMaximumValueKey = "NSCTVariationAxisMaximumValue"
-    static let kCTFontVariationAxisDefaultValueKey = "NSCTVariationAxisDefaultValue"
-    static let kCTFontVariationAxisNameKey = "NSCTVariationAxisName"
-    static let kCTFontVariationAxisHiddenKey = "NSCTVariationAxisHidden"
-    static let kCTFontFeatureTypeIdentifierKey = "CTFeatureTypeIdentifier"
-    static let kCTFontFeatureTypeSelectorsKey = "CTFeatureTypeSelectors"
-    static let kCTFontFeatureSelectorIdentifierKey = "CTFeatureSelectorIdentifier"
-    static let kCTFontFamilyNameKey = "CTFontFamilyName"
-    static let kCTFontPostScriptNameKey = "CTFontPostScriptName"
-    static let kCTFontSlantTrait = "NSCTFontSlantTrait"
 }

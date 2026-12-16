@@ -20,6 +20,8 @@ final class FontState {
     /// Whether CTFontManagerRegisterGraphicsFont registered it: its file
     /// stays, for FontConfig to find by name.
     var registered = false
+    /// The font this is a copy of, whose file it uses.
+    var original: NSObject?
 
     init(font: CairoFontHandle, file: String? = nil) {
         self.font = font
@@ -31,6 +33,22 @@ final class FontState {
     }
 
     var scaled: Cairo.ScaledFont { font.scaledFont }
+
+    /// Its PostScript name: a variable font's says where on its axes it is.
+    private(set) lazy var postScriptName: String = {
+        if let file = font.file, let variable = FontFiles.variableFont(file.path, file.index & 0xFFFF) {
+            return variable.name(at: Dictionary(axes().map { ($0.tag, $0.value) }) { first, _ in first })
+        }
+        return scaled.postScriptName ?? scaled.fullName
+    }()
+
+    /// The face of a file it is; nil without one.
+    var face: FontFiles.Face? {
+        font.file.map { file in
+            FontFiles.Face(name: postScriptName, family: font.familyName, style: "", fullName: scaled.fullName, path: file.path,
+                           index: file.index & 0xFFFF, variations: Dictionary(axes().map { ($0.tag, $0.value) }) { first, _ in first })
+        }
+    }
 
     /// How far above and below the baseline lines reach, and what goes
     /// between them, as the font's horizontal header gives them. Cairo's
@@ -59,7 +77,7 @@ final class FontState {
         var directory = 0
         // 'ttcf': a collection, whose header lists each face's directory.
         if word(0) == 0x7474_6366 {
-            guard let offset = word(12 + 4 * (font.file?.index ?? 0)) else { return nil }
+            guard let offset = word(12 + 4 * ((font.file?.index ?? 0) & 0xFFFF)) else { return nil }
             directory = offset
         }
         guard directory + 6 <= bytes.count else { return nil }
@@ -104,9 +122,18 @@ enum Fonts {
     /// may match a name differently, so adding one empties this.
     static func named(_ name: String) -> CairoFontHandle? {
         if let known = lock.withLock({ handles[name] }) { return known }
-        let font = CairoFontHandle(named: name)
+        let font = find(name)
         lock.withLock { handles[name] = .some(font) }
         return font
+    }
+
+    /// FontConfig finds a font for most names, and Core Text's names say
+    /// exactly which face they mean: a font's own name is its face's.
+    private static func find(_ name: String) -> CairoFontHandle? {
+        let found = CairoFontHandle(named: name)
+        guard let face = FontFiles.face(named: name) else { return found }
+        if face.variations.isEmpty, let file = found?.file, file.path == face.path, file.index == face.index { return found }
+        return CairoFontHandle(file: face.path, index: face.index, variations: face.variations) ?? found
     }
 
     static func forgetNames() { lock.withLock { handles.removeAll() } }
@@ -127,7 +154,7 @@ enum Fonts {
         guard let user = getpwuid(getuid()), let directory = user.pointee.pw_dir else { return }
         let home = String(cString: directory)
         for fonts in [home + "/.local/share/fonts", home + "/.fonts"] where access(fonts, F_OK) == 0 {
-            _ = fonts.withCString { FcConfigAppFontAddDir(nil, $0) }
+            FontFiles.add(fonts, isDirectory: true)
         }
     }
 }
@@ -147,12 +174,17 @@ public func perryCGFontForgetNames() { Fonts.forgetNames() }
 public func perryCGFontRegister(_ font: Ref?) -> Bool {
     guard let state = Fonts.state(font) else { return false }
     guard let file = state.file else { return true }
-    if !state.registered {
-        state.registered = true
-        _ = file.withCString { FcConfigAppFontAddFile(nil, $0) }
-        Fonts.forgetNames()
-    }
+    state.registered = true
+    _ = FontFiles.setRegistered(file, true)
     return true
+}
+
+/// Takes a font perry_cgfont_register added away again; false if it wasn't.
+/// Its file stays, as fonts made by its name may still be drawn.
+@c(_perry_cgfont_unregister)
+public func perryCGFontUnregister(_ font: Ref?) -> Bool {
+    guard let file = Fonts.state(font)?.file else { return false }
+    return FontFiles.setRegistered(file, false) == 0
 }
 
 /// A font by its PostScript or full name; nil when there is none by it.
@@ -180,14 +212,8 @@ public func CGFontCreateWithPlatformFont(_ platformFont: UnsafePointer<UInt32>?)
 @c(_CGFontCreateWithDataProvider)
 public func CGFontCreateWithDataProvider(_ provider: Ref?) -> Ref? {
     guard let bytes = DataProviders.bytes(provider), !bytes.isEmpty else { return nil }
-    mkdir(Fonts.directory, 0o755)
-    var template = Array((Fonts.directory + "/perry-font-XXXXXX").utf8CString)
-    let file = mkstemp(&template)
-    guard file >= 0 else { return nil }
-    let path = String(cString: template)
-    let written = bytes.withUnsafeBytes { write(file, $0.baseAddress, $0.count) }
-    close(file)
-    guard written == bytes.count, let font = CairoFontHandle(file: path) else {
+    guard let path = FontFiles.write(bytes) else { return nil }
+    guard let font = CairoFontHandle(file: path) else {
         unlink(path)
         return nil
     }
@@ -202,7 +228,7 @@ public func CGFontCopyFullName(_ font: Ref?) -> Ref? { Fonts.state(font).flatMap
 
 @c(_CGFontCopyPostScriptName)
 public func CGFontCopyPostScriptName(_ font: Ref?) -> Ref? {
-    Fonts.state(font).flatMap { ($0.scaled.postScriptName ?? $0.scaled.fullName).objCOwnedReturnValue() }
+    Fonts.state(font)?.postScriptName.objCOwnedReturnValue()
 }
 
 // Metrics, in the font's units.
@@ -298,6 +324,20 @@ public func CGFontGetGlyphWithGlyphName(_ font: Ref?, _ name: Ref?) -> UInt16 {
         defer { cairo_ft_scaled_font_unlock_face(scaledFont) }
         return UInt16(truncatingIfNeeded: glyphName.withCString { FT_Get_Name_Index(face, $0) })
     }
+}
+
+/// A glyph's PostScript name (+1); nil for one past the font's last.
+@c(_CGFontCopyGlyphNameForGlyph)
+public func CGFontCopyGlyphNameForGlyph(_ font: Ref?, _ glyph: UInt16) -> Ref? {
+    guard let state = Fonts.state(font), Int(glyph) < state.scaled.glyphCount else { return nil }
+    let name: String? = state.scaled.withUnsafePointer { scaledFont in
+        guard let face = cairo_ft_scaled_font_lock_face(scaledFont) else { return nil }
+        defer { cairo_ft_scaled_font_unlock_face(scaledFont) }
+        var buffer = [CChar](repeating: 0, count: 128)
+        guard FT_Get_Glyph_Name(face, FT_UInt(glyph), &buffer, FT_UInt(buffer.count)) == 0, buffer[0] != 0 else { return nil }
+        return String(cString: buffer)
+    }
+    return name?.objCOwnedReturnValue()
 }
 
 /// A glyph's outline, in the font's units times `scale`, y up, through the

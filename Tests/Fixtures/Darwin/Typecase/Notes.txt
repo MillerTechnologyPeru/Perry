@@ -1,0 +1,1 @@
+Not a font: the fixture asks Core Text about it.

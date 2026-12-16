@@ -136,7 +136,7 @@ enum AutoLayout {
                 guard let label = view.as(UILabel.self) else { return y + height }
                 let font = label.font, lineHeight = Text.lineHeight(font)
                 let lines = CGFloat(max(1, label.lines(width: max(view.state.bounds.width, 1)).count))
-                let ascent = font.state.pointSize * 0.95
+                let ascent = font.ascender()
                 let offset = attribute == .firstBaseline ? -lines * lineHeight / 2 + ascent : lines * lineHeight / 2 - lineHeight + ascent
                 return y + height * 0.5 + offset
             }

@@ -257,17 +257,8 @@ enum ActivityConstants {
 /// with Darwin's values; the text styles and size categories are UIKit's.
 @ObjCConstants
 enum CoreTextFontKeys {
-    static let kCTFontNameAttribute = "NSFontNameAttribute"
-    static let kCTFontFamilyNameAttribute = "NSFontFamilyAttribute"
-    static let kCTFontSizeAttribute = "NSFontSizeAttribute"
-    static let kCTFontTraitsAttribute = "NSCTFontTraitsAttribute"
-    static let kCTFontFeatureSettingsAttribute = "NSCTFontFeatureSettingsAttribute"
-    static let kCTFontDescriptorLanguageAttribute = "NSCTFontDescriptorLanguageAttribute"
     static let kCTFontLegibilityWeightAttribute = "NSCTFontLegibilityWeightAttribute"
     static let kCTFontLanguageAwareLineHeightRatioAttribute = "NSCTFontLanguageAwareLineHeightRatioAttribute"
-    static let kCTFontSymbolicTrait = "NSCTFontSymbolicTrait"
-    static let kCTFontWeightTrait = "NSCTFontWeightTrait"
-    static let kCTFontWidthTrait = "NSCTFontProportionTrait"
     static let kCTFontGradeTrait = "NSCTFontGradeTrait"
     static let kCTFontUIFontDesignTrait = "NSCTFontUIFontDesignTrait"
     static let kCTFontUIFontDesignDefault = "NSCTFontUIFontDesignDefault"

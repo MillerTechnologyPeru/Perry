@@ -1,5 +1,5 @@
 {
-  "originHash" : "fb8d54985ed7e6b41159d386be1d0017d41e41e11b5326c7f6fa46b1a6c72b6e",
+  "originHash" : "5a62ccca39b6093fe474ff4e5b55e5879e918e2dcf661494548aed89dc429978",
   "pins" : [
     {
       "identity" : "cacao",
@@ -87,7 +87,7 @@
       "location" : "https://github.com/PureSwift/Silica.git",
       "state" : {
         "branch" : "master",
-        "revision" : "a22a867255590a1b66e5006033ff6cdcf1b0324a"
+        "revision" : "dacc9d55f15087e8aea549b0d385fddfdf0e70fc"
       }
     },
     {

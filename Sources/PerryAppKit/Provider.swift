@@ -64,7 +64,7 @@ func providerDidStart(_ info: perry_startup_info) {
 /// AppKit's structure constants, which the loader asks for while binding
 /// images.
 func providerSymbol(_ name: String) -> UnsafeMutableRawPointer? {
-    StructureConstants.values[name] ?? StandInClasses.symbol(name)
+    StructureConstants.values[name] ?? StandInClasses.symbol(name) ?? CoreTextEngine.constant(name)
 }
 
 enum StructureConstants {

@@ -1,5 +1,6 @@
 import CPerryGeometry
 import Glibc
+import PerryCoreTextShared
 import PerryObjCInterop
 
 // Text and images in views: UIFont, which names a font and its size;
@@ -7,6 +8,8 @@ import PerryObjCInterop
 // whose layer shows its image.
 
 final class FontState: ObjectState {
+    /// What CoreText's functions know of it.
+    let about = FontDescriptionCache()
     var name = "Helvetica" { didSet { drawingName = nil } }
     var pointSize: CGFloat = 17
     var weight: CGFloat = 0 { didSet { drawingName = nil } }
@@ -14,6 +17,9 @@ final class FontState: ObjectState {
     var traits: UInt32 = 0 { didSet { drawingName = nil } }
     /// A system font's design: "NSCTFontUIFontDesignMonospaced" and the like.
     var design: String? { didSet { drawingName = nil } }
+    /// What CoreText's functions give a font besides: its matrix, features
+    /// and cascade list.
+    var settings = FontSettings()
     /// The font CoreGraphics draws with, once worked out.
     var drawingName: String?
 }
@@ -42,15 +48,27 @@ open class UIFont: NSObject {
         return lock
     }()
 
-    static func make(name: String, size: CGFloat, weight: CGFloat = 0, traits: UInt32 = 0, design: String? = nil) -> UIFont {
+    static func make(name: String, size: CGFloat, weight: CGFloat = 0, traits: UInt32 = 0, design: String? = nil,
+                     settings: FontSettings = FontSettings()) -> UIFont {
+        // Fonts with settings of their own are the app's to keep.
+        guard settings.isEmpty else {
+            let font = new(Key(name: name, size: size, weight: weight, traits: traits, design: design))
+            font.state.settings = settings
+            return font
+        }
         let key = Key(name: name, size: size, weight: weight, traits: traits, design: design)
         pthread_mutex_lock(madeLock)
         defer { pthread_mutex_unlock(madeLock) }
         if let font = made[key] { return font }
-        let font = objCClass.object.allocated().unsafeCast(to: UIFont.self)
-        (font.state.name, font.state.pointSize, font.state.weight) = (name, size, weight)
-        (font.state.traits, font.state.design) = (traits, design)
+        let font = new(key)
         made[key] = font
+        return font
+    }
+
+    private static func new(_ key: Key) -> UIFont {
+        let font = objCClass.object.allocated().unsafeCast(to: UIFont.self)
+        (font.state.name, font.state.pointSize, font.state.weight) = (key.name, key.size, key.weight)
+        (font.state.traits, font.state.design) = (key.traits, key.design)
         return font
     }
 
@@ -99,18 +117,25 @@ open class UIFont: NSObject {
     static func monospacedDigitSystemFont(size: CGFloat, weight: CGFloat) -> UIFont { make(name: ".SFUI-Regular", size: size, weight: weight) }
 
     @ObjCClassMethod("fontWithName:size:")
-    static func font(name: String, size: CGFloat) -> UIFont? { make(name: name, size: size) }
+    static func font(name: String, size: CGFloat) -> UIFont? {
+        CTFontCreateWithName(name.objCArgument(), size, nil).flatMap { NSObject(objcObject: $0, ownership: .adopt).as(UIFont.self) }
+    }
 
-    /// The families an app can name: the ones the system's text is drawn in,
-    /// as Perry draws any name it is given.
+    /// The families an app can name: those there are, the app's among them,
+    /// and the system's most used, which others are drawn for.
     static let families = ["Helvetica", "Helvetica Neue", "Arial", "Times New Roman", "Courier", "Courier New"]
 
     @ObjCClassMethod("familyNames")
-    static func familyNames() -> NSArray { NSMutableArray.of(families.map { NSObject.nibString($0, mutable: false) }) }
+    static func familyNames() -> NSArray {
+        let installed = installedFamilies()
+        return NSMutableArray.of((families.filter { !installed.contains($0) } + installed).map { NSObject.nibString($0, mutable: false) })
+    }
 
     @ObjCClassMethod("fontNamesForFamilyName:")
     static func fontNames(forFamilyName family: String) -> NSArray {
-        NSMutableArray.of(families.contains(family) ? [NSObject.nibString(family, mutable: false)] : [])
+        let installed = installedFonts(ofFamily: family)
+        let names = installed.isEmpty && families.contains(family) ? [family.filter { $0 != " " }] : installed
+        return NSMutableArray.of(names.map { NSObject.nibString($0, mutable: false) })
     }
 
     /// Text styles' sizes at the default content size.
@@ -140,18 +165,20 @@ open class UIFont: NSObject {
     @ObjCClassMethod("smallSystemFontSize") static func smallSystemFontSize() -> CGFloat { 12 }
 
     @ObjCMethod("fontName") func fontName() -> String { state.name }
-    @ObjCMethod("familyName") func familyName() -> String { state.name.hasPrefix(".SFUI") ? ".AppleSystemUIFont" : state.name }
+    @ObjCMethod("familyName") func familyName() -> String { fontFamily(objcObject) ?? state.name }
     @ObjCMethod("pointSize") func pointSize() -> CGFloat { state.pointSize }
-    @ObjCMethod("ascender") func ascender() -> CGFloat { state.pointSize * 0.95 }
-    @ObjCMethod("descender") func descender() -> CGFloat { -state.pointSize * 0.24 }
-    @ObjCMethod("lineHeight") func lineHeight() -> CGFloat { state.pointSize * 1.19 }
-    @ObjCMethod("capHeight") func capHeight() -> CGFloat { state.pointSize * 0.7 }
-    @ObjCMethod("xHeight") func xHeight() -> CGFloat { state.pointSize * 0.52 }
-    @ObjCMethod("leading") func leading() -> CGFloat { 0 }
+    // The face's, but for the system font, whose own face isn't here: these
+    // are San Francisco's, for the one it is drawn in.
+    @ObjCMethod("ascender") func ascender() -> CGFloat { CTFontGetAscent(objcObject) }
+    @ObjCMethod("descender") func descender() -> CGFloat { -CTFontGetDescent(objcObject) }
+    @ObjCMethod("lineHeight") func lineHeight() -> CGFloat { isSystem ? state.pointSize * 1.19 : ascender() - descender() + leading() }
+    @ObjCMethod("capHeight") func capHeight() -> CGFloat { CTFontGetCapHeight(objcObject) }
+    @ObjCMethod("xHeight") func xHeight() -> CGFloat { CTFontGetXHeight(objcObject) }
+    @ObjCMethod("leading") func leading() -> CGFloat { CTFontGetLeading(objcObject) }
 
     @ObjCMethod("fontWithSize:")
     func withSize(_ size: CGFloat) -> UIFont {
-        UIFont.make(name: state.name, size: size, weight: state.weight, traits: state.traits, design: state.design)
+        UIFont.make(name: state.name, size: size, weight: state.weight, traits: state.traits, design: state.design, settings: state.settings)
     }
 
     /// The font's descriptor: its name, size, weight, traits and design.
@@ -171,6 +198,7 @@ open class UIFont: NSObject {
         guard let other = other?.as(UIFont.self) else { return false }
         return other.state.name == state.name && other.state.pointSize == state.pointSize
             && other.state.weight == state.weight && other.state.traits == state.traits && other.state.design == state.design
+            && other.state.settings.isSame(as: state.settings)
     }
 
     @ObjCMethod("hash") func hash() -> UInt { UInt(bitPattern: state.name.hashValue) ^ UInt(state.pointSize) }
@@ -179,16 +207,24 @@ open class UIFont: NSObject {
     @ObjCMethod("_cfTypeID") func cfTypeID() -> UInt { CoreTextTypeIDs.font }
     @ObjCMethod("copyWithZone:") func copy(zone: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer { ObjCRuntime.retain(objcObject)! }
 
-    var isBold: Bool {
-        state.weight >= 0.3 || state.traits & boldTrait != 0 || state.name.contains("Bold") || state.name.contains("Semibold")
-    }
-
-    var isItalic: Bool { state.traits & italicTrait != 0 || state.name.contains("Italic") || state.name.contains("Oblique") }
+    var nameIsBold: Bool { state.name.contains("Bold") || state.name.contains("Semibold") }
+    var nameIsItalic: Bool { state.name.contains("Italic") || state.name.contains("Oblique") }
+    var isBold: Bool { state.weight >= 0.3 || state.traits & boldTrait != 0 || nameIsBold }
+    var isItalic: Bool { state.traits & italicTrait != 0 || nameIsItalic }
 
     var isMonospaced: Bool {
         state.design == "NSCTFontUIFontDesignMonospaced" || state.traits & monoSpaceTrait != 0
             || ["Courier", "Menlo", "SFMono", "Monaco"].contains { state.name.contains($0) }
     }
+
+    /// Whether it is the system's font.
+    var isSystem: Bool { state.name.hasPrefix(".") }
+
+    /// Whether there is a font of its name, the app's or FontConfig's.
+    private var isInstalled: Bool { state.settings.drawingName != nil || hasFont(state.name) }
+
+    /// Whether it is one of iOS's own, which another's face is drawn for.
+    var isStandIn: Bool { !isSystem && !isInstalled && StandInFonts.family(state.name) != nil }
 
     /// The font CoreGraphics draws with, as FontConfig names it
     /// ("Family-Style"): for the system font, the system family (Inter or
@@ -196,17 +232,53 @@ open class UIFont: NSObject {
     /// italic as the font is; other fonts by their names.
     var drawingName: String {
         let state = state
-        if let name = state.drawingName { return name }
+        if let name = state.settings.drawingName ?? state.drawingName { return name }
         let name: String
-        if state.name.hasPrefix(".") || isMonospaced {
-            let family = isMonospaced ? "DejaVu Sans Mono" : CTFonts.systemFamily
+        if isSystem || isMonospaced && !isInstalled {
+            let family = isMonospaced ? "DejaVu Sans Mono" : DrawnFonts.systemFamily
             let style = (isBold ? "Bold" : "") + (isItalic ? (family == "Inter" ? "Italic" : "Oblique") : "")
             name = style.isEmpty ? family : family + "-" + style
+        } else if !isInstalled {
+            // An app may register it yet.
+            guard isBold && !nameIsBold || isItalic && !nameIsItalic else { return state.name }
+            return state.name.prefix { $0 != "-" } + "-" + (isBold ? "Bold" : "") + (isItalic ? "Italic" : "")
         } else {
             name = state.name
         }
         state.drawingName = name
         return name
+    }
+}
+
+/// iOS's own fonts, which another's face is drawn for here: the families, by
+/// the names of their fonts.
+enum StandInFonts {
+    private static let families = [
+        "Academy Engraved LET", "American Typewriter", "Apple Color Emoji", "Apple SD Gothic Neo", "Apple Symbols", "Arial", "Arial Hebrew",
+        "Arial Rounded MT Bold", "Avenir", "Avenir Next", "Avenir Next Condensed", "Baskerville", "Bodoni 72", "Bradley Hand", "Chalkboard SE",
+        "Chalkduster", "Charter", "Cochin", "Copperplate", "Courier", "Courier New", "Damascus", "Devanagari Sangam MN", "Didot", "DIN Alternate",
+        "DIN Condensed", "Euphemia UCAS", "Farah", "Futura", "Galvji", "Geeza Pro", "Georgia", "Gill Sans", "Helvetica", "Helvetica Neue",
+        "Hiragino Maru Gothic ProN", "Hiragino Mincho ProN", "Hiragino Sans", "Hoefler Text", "Impact", "Iowan Old Style", "Kailasa", "Kefa",
+        "Kohinoor Bangla", "Kohinoor Devanagari", "Marker Felt", "Menlo", "Monaco", "New York", "Noteworthy", "Optima", "Palatino", "Papyrus",
+        "Party LET", "PingFang HK", "PingFang SC", "PingFang TC", "Rockwell", "Savoye LET", "SF Mono", "SF Pro", "Snell Roundhand", "STIX Two Text",
+        "Symbol", "Tamil Sangam MN", "Thonburi", "Times New Roman", "Trebuchet MS", "Verdana", "Zapf Dingbats", "Zapfino",
+    ]
+
+    /// Each family by its name without spaces, the longest first.
+    private static let byPrefix = families.map { (prefix: $0.filter { $0 != " " }, family: $0) }.sorted { $0.prefix.utf8.count > $1.prefix.utf8.count }
+
+    /// The family of a font or family name.
+    static func family(_ name: String) -> String? {
+        let name = name.filter { $0 != " " }
+        return byPrefix.first { name.hasPrefix($0.prefix) }?.family
+    }
+
+    static func style(bold: Bool, italic: Bool) -> String? { bold ? (italic ? "Bold Italic" : "Bold") : italic ? "Italic" : nil }
+
+    static func names(_ name: String, bold: Bool, italic: Bool) -> (family: String, style: String, fullName: String) {
+        let family = family(name) ?? name
+        guard let style = style(bold: bold, italic: italic) else { return (family, "Regular", family) }
+        return (family, style, family + " " + style)
     }
 }
 
@@ -261,7 +333,7 @@ enum Text {
         CGSize(width: (width(text, font: font)).rounded(.up), height: lineHeight(font))
     }
 
-    static func lineHeight(_ font: UIFont) -> CGFloat { (font.state.pointSize * 1.19).rounded(.up) }
+    static func lineHeight(_ font: UIFont) -> CGFloat { font.lineHeight().rounded(.up) }
 
     /// `text` broken into lines no wider than `width`: at its newlines, then
     /// between words, and within a word too long for a line. With `limit`
@@ -316,7 +388,7 @@ enum Text {
         if !keepingMode { CG.setTextDrawingMode(context, 0) }
         // Glyphs are drawn upright in UIKit's flipped coordinates.
         CG.setTextMatrix(context, CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: 0))
-        CG.setTextPosition(context, point.x, point.y + font.state.pointSize * 0.95)
+        CG.setTextPosition(context, point.x, point.y + font.ascender())
         var utf8 = Array(text.utf8)
         lock.withLock {
             utf8.withUnsafeMutableBufferPointer { buffer in
