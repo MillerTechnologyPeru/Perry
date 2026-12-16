@@ -105,6 +105,8 @@ open class NSView: NSResponder {
     /// The view's shadow, stored separately from the current graphics state.
     var shadow: NSObject?
     var appearance: NSObject?
+    private var layoutDirection: Int?
+    private var propagatesLayoutDirection = false
     var nextKeyView: NSObject?
     var constraints: [NSLayoutConstraint] = []
     var translatesAutoresizingMask = true
@@ -529,7 +531,29 @@ open class NSView: NSResponder {
     @ObjCMethod("setAllowedTouchTypes:") func setAllowedTouchTypes(_ types: UInt) {}
     @ObjCMethod("setWantsRestingTouches:") func setWantsRestingTouches(_ wants: Bool) {}
     @ObjCMethod("setFocusRingType:") func setFocusRingType(_ type: UInt) {}
-    @ObjCMethod("userInterfaceLayoutDirection") func userInterfaceLayoutDirection() -> Int { 0 }
+    @ObjCMethod("userInterfaceLayoutDirection")
+    func userInterfaceLayoutDirection() -> Int {
+        if let layoutDirection { return layoutDirection }
+        var ancestor = superview
+        while let view = ancestor {
+            if view.propagatesLayoutDirection { return view.userInterfaceLayoutDirection() }
+            ancestor = view.superview
+        }
+        return 0
+    }
+    @ObjCMethod("setUserInterfaceLayoutDirection:")
+    func setUserInterfaceLayoutDirection(_ value: Int) {
+        layoutDirection = value
+        setNeedsLayout(true)
+    }
+    @ObjCMethod("_userInterfaceLayoutDirectionPropagatesToDescendants")
+    func layoutDirectionPropagatesToDescendants() -> Bool { propagatesLayoutDirection }
+    @ObjCMethod("_setUserInterfaceLayoutDirectionPropagatesToDescendants:")
+    func setLayoutDirectionPropagatesToDescendants(_ value: Bool) {
+        propagatesLayoutDirection = value
+        setNeedsLayout(true)
+    }
+    @ObjCMethod("_setVibrantBlendingStyleForSubtree:") func setVibrantBlendingStyleForSubtree(_ style: UInt) {}
     @ObjCMethod("enclosingScrollView")
     func enclosingScrollView() -> NSView? {
         var view = superview
