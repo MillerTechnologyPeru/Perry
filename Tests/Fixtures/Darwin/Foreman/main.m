@@ -268,6 +268,50 @@ static void currentQueues(void) {
          NSOperationQueue.mainQueue.name]);
 }
 
+// Operations let go of as soon as they finish, while the threads that ran
+// the ones they depended on are still telling of it; and a queue's operations
+// listed, cancelled and given barriers as they finish.
+static void churn(void) {
+    NSOperationQueue *queue = [NSOperationQueue new];
+    NSLock *lock = [NSLock new];
+    __block int ran = 0;
+    void (^count)(void) = ^{ [lock lock]; ran++; [lock unlock]; };
+    for (int i = 0; i < 500; i++) {
+        @autoreleasepool {
+            NSBlockOperation *a = [NSBlockOperation blockOperationWithBlock:count];
+            NSBlockOperation *b = [NSBlockOperation blockOperationWithBlock:count];
+            NSBlockOperation *c = [NSBlockOperation blockOperationWithBlock:count];
+            [b addDependency:a];
+            [c addDependency:b];
+            [c addDependency:a];
+            [queue addOperations:@[c, b, a] waitUntilFinished:YES];
+        }
+    }
+    [queue waitUntilAllOperationsAreFinished];
+    say([NSString stringWithFormat:@"churn: %d dependent operations ran", ran]);
+
+    ran = 0;
+    for (int i = 0; i < 500; i++) {
+        @autoreleasepool {
+            [queue addOperationWithBlock:count];
+            [queue addBarrierBlock:count];
+            [queue addOperationWithBlock:count];
+            for (NSOperation *operation in queue.operations) (void)operation.dependencies.count;
+            if (i % 4 == 3) [queue waitUntilAllOperationsAreFinished];
+        }
+    }
+    say([NSString stringWithFormat:@"churn: %d operations ran around barriers", ran]);
+
+    for (int i = 0; i < 500; i++) {
+        @autoreleasepool {
+            for (int j = 0; j < 4; j++) [queue addOperationWithBlock:^{}];
+            [queue cancelAllOperations];
+            [queue waitUntilAllOperationsAreFinished];
+        }
+    }
+    say([NSString stringWithFormat:@"churn: %lu left after cancelling", (unsigned long)queue.operationCount]);
+}
+
 int main(int argc, char *argv[]) {
     @autoreleasepool {
         serial();
@@ -279,6 +323,7 @@ int main(int argc, char *argv[]) {
         limits();
         barriers();
         currentQueues();
+        churn();
 
         // The main queue's operations run on the main thread, from the run loop.
         Recorder *recorder = [Recorder new];
