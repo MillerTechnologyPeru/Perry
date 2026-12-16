@@ -7,6 +7,8 @@ import SwiftText
 public final class EngineText: @unchecked Sendable {
     /// What the string gives a run's characters.
     struct Attributes {
+        /// Which of the string's runs it is, from its start.
+        var piece = 0
         /// The string's own dictionary.
         var dictionary: NSObject?
         var font: NSObject
@@ -16,6 +18,12 @@ public final class EngineText: @unchecked Sendable {
         /// How much higher than its ascent a line of it is in a frame.
         var ascentInFrames = 0.0
         var paragraph = ParagraphStyle()
+        /// Whether its paragraph may be drawn tighter rather than cut.
+        var tightens = true
+        /// How far above the line's the text's baseline is, in strings.
+        var baselineOffset = 0.0
+        /// Whether a run delegate gives its metrics.
+        var isBox = false
     }
 
     /// What finds fonts and remembers what was shaped, for all text.
@@ -37,25 +45,63 @@ public final class EngineText: @unchecked Sendable {
     /// Shapes an attributed string; nil if a font of its can't be opened.
     ///
     /// - Parameter options: CTTypesetterCreateWithAttributedStringAndOptions's.
-    public init?(_ string: UnsafeMutableRawPointer, options: UnsafeMutableRawPointer? = nil) {
+    public convenience init?(_ string: UnsafeMutableRawPointer, options: UnsafeMutableRawPointer? = nil) {
+        self.init(string, options: options, font: nil)
+    }
+
+    /// A run of a string that has no attributed string.
+    public struct Piece {
+        public var text: String
+        /// Core Text's default one if nil.
+        public var font: NSObject?
+        /// What else it has: an attributes dictionary, whose font isn't used.
+        public var attributes: NSObject?
+
+        public init(text: String, font: NSObject?, attributes: NSObject? = nil) {
+            (self.text, self.font, self.attributes) = (text, font, attributes)
+        }
+    }
+
+    public convenience init?(_ pieces: [Piece]) {
+        var units: [UInt16] = [], runs: [(end: Int, dictionary: Wrapped.Dictionary?, font: NSObject?)] = []
+        for piece in pieces {
+            units += piece.text.utf16
+            runs.append((units.count, piece.attributes.map { Wrapped.Dictionary($0.objcObject) }, piece.font))
+        }
+        self.init(units, level: nil, runs: runs)
+    }
+
+    /// - Parameter font: Gives the font of a run with some attributes, if not the one they name.
+    public convenience init?(_ string: UnsafeMutableRawPointer, options: UnsafeMutableRawPointer? = nil, font: ((NSObject?) -> NSObject?)?) {
         typealias Text = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer?) -> UnsafeMutableRawPointer?
         typealias AttributesAt = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer?, UInt, UnsafeMutableRawPointer)
             -> UnsafeMutableRawPointer?
-        guard let host = CoreTextEngine.host,
-              let text = unsafeBitCast(ObjCRuntime.msgSend, to: Text.self)(string, ObjCRuntime.selector("string")) else { return nil }
+        guard let text = unsafeBitCast(ObjCRuntime.msgSend, to: Text.self)(string, ObjCRuntime.selector("string")) else { return nil }
         let units = Array(String(objCArgument: text).utf16)
         let attributesAt = unsafeBitCast(ObjCRuntime.msgSend, to: AttributesAt.self)
         let selector = ObjCRuntime.selector("attributesAtIndex:effectiveRange:")
 
-        var attributes: [Attributes] = [], starts: [Int] = [], runs: [StyleRun] = []
-        var direction = WritingDirection.natural
-        var cascades: [FontFace: [FontFace]] = [:]
+        var runs: [(end: Int, dictionary: Wrapped.Dictionary?, font: NSObject?)] = []
         var start = 0
         while start < units.count {
             var effective: (UInt, UInt) = (0, 0)
             let dictionary = attributesAt(string, selector, UInt(start), &effective).map(Wrapped.Dictionary.init)
-            let end = min(units.count, max(start + 1, Int(effective.0 + effective.1)))
-            let font = ProviderFont(attribute: dictionary?.object(forKey: "NSFont"))
+            start = min(units.count, max(start + 1, Int(effective.0 + effective.1)))
+            runs.append((start, dictionary, font?(dictionary) ?? dictionary?.object(forKey: "NSFont")))
+        }
+        let forced = options.flatMap { Wrapped.Dictionary($0).object(forKey: "CTTypesetterOptionForcedEmbeddingLevel") }
+            .map { UInt8(clamping: Wrapped.Number($0.objcObject).integerValue() & 1) }
+        self.init(units, level: forced, runs: runs)
+    }
+
+    private init?(_ units: [UInt16], level: UInt8?, runs given: [(end: Int, dictionary: Wrapped.Dictionary?, font: NSObject?)]) {
+        guard let host = CoreTextEngine.host else { return nil }
+        var attributes: [Attributes] = [], starts: [Int] = [], runs: [StyleRun] = []
+        var direction = WritingDirection.natural
+        var cascades: [FontFace: [FontFace]] = [:]
+        var start = 0
+        for (piece, (end, dictionary, font)) in given.enumerated() where end > start || units.isEmpty {
+            let font = ProviderFont(attribute: font)
             guard let face = font.cgFont.flatMap(Faces.entry)?.face else { return nil }
             if let cascade = font.settings.cascade {
                 cascades[face] = Wrapped.Array(cascade.objcObject).elements.compactMap { descriptor in
@@ -66,12 +112,12 @@ public final class EngineText: @unchecked Sendable {
             var style = TextStyle(font: Font(face: face, size: font.layout.size))
             style.tag = attributes.count
             style.features = FontFeatures.shaping(font.settings.features)
-            var own = Attributes(dictionary: dictionary, font: font.object, metrics: font.engineMetrics)
+            var own = Attributes(piece: piece, dictionary: dictionary, font: font.object, metrics: font.engineMetrics)
             own.ascentInFrames = Self.ascentInFrames(of: font, own.metrics)
             if let dictionary {
                 if let paragraph = dictionary.object(forKey: "NSParagraphStyle").map(host.paragraph) {
                     style.tabs = paragraph.tabStops
-                    own.paragraph = paragraph.style
+                    (own.paragraph, own.tightens) = (paragraph.style, paragraph.tightens)
                     if start == 0 { direction = paragraph.direction == 0 ? .leftToRight : paragraph.direction == 1 ? .rightToLeft : .natural }
                 }
                 style.language = dictionary.object(forKey: "NSLanguage").map { String(objCArgument: $0.objcObject) }
@@ -88,10 +134,15 @@ public final class EngineText: @unchecked Sendable {
                 }
                 if let (width, metrics) = dictionary.object(forKey: "CTRunDelegate").flatMap(host.delegate) {
                     style.box = Box(width: width, ascent: metrics.ascent, descent: metrics.descent)
-                    own.metrics = metrics
+                    (own.metrics, own.isBox) = (metrics, true)
+                }
+                if let offset = dictionary.object(forKey: "NSBaselineOffset") {
+                    own.baselineOffset = Wrapped.Number(offset.objcObject).doubleValue()
                 }
             }
-            if let (glyph, base) = dictionary?.object(forKey: "NSGlyphInfo").flatMap(host.glyphInfo), glyph != 0,
+            if units.isEmpty {
+                // Only what the string would have.
+            } else if let (glyph, base) = dictionary?.object(forKey: "NSGlyphInfo").flatMap(host.glyphInfo), glyph != 0,
                Array(base.utf16) == Array(units[start ..< end]) {
                 // One glyph, where its string starts; the rest takes no room.
                 own.glyph = glyph
@@ -107,14 +158,25 @@ public final class EngineText: @unchecked Sendable {
             starts.append(start)
             start = end
         }
-        let forced = options.flatMap { Wrapped.Dictionary($0).object(forKey: "CTTypesetterOptionForcedEmbeddingLevel") }
-            .map { UInt8(clamping: Wrapped.Number($0.objcObject).integerValue() & 1) }
         self.attributes = attributes
         self.starts = starts
-        typesetter = Typesetter(StyledText(utf16: units, runs: runs), direction: direction, level: forced, shaper: Self.shaper(cascades),
+        typesetter = Typesetter(StyledText(utf16: units, runs: runs), direction: direction, level: level, shaper: Self.shaper(cascades),
                                 words: Words.starts)
         count = units.count
     }
+
+    /// An ellipsis as the character at an index would be drawn; nil if there
+    /// is none. Its attributes are the string's.
+    private init?(ellipsisAt index: Int, of text: EngineText) {
+        guard let style = text.typesetter.text.runs.first(where: { $0.range.contains(index) })?.style else { return nil }
+        var plain = style
+        (plain.box, plain.kerning) = (nil, 0)
+        let ellipsis = StyledText("…", style: plain)
+        (attributes, starts, count) = (text.attributes, [0], 1)
+        typesetter = Typesetter(ellipsis, shaper: Self.shaper)
+    }
+
+    func ellipsis(at index: Int) -> EngineLine? { EngineText(ellipsisAt: index, of: self)?.line() }
 
     /// What the string gives the character at an index; nil for an empty one.
     func attributes(at index: Int) -> Attributes? {
@@ -125,6 +187,9 @@ public final class EngineText: @unchecked Sendable {
         }
         return low > 0 ? attributes[low - 1] : nil
     }
+
+    /// The size of the font of the character at an index.
+    func size(at index: Int) -> Double { attributes(at: index).flatMap { ProviderFont($0.font) }?.about.size ?? 0 }
 
     /// The characters a CFRange names; a length of 0 is to the string's end.
     public func characters(_ location: Int, _ length: Int) -> Range<Int> {
@@ -185,6 +250,26 @@ public final class EngineLine: @unchecked Sendable {
         let owner = placed.isToken ? tokenText : text
         let tag = placed.run.style.tag
         return owner.flatMap { $0.attributes.indices.contains(tag) ? $0.attributes[tag] : nil }
+    }
+
+    /// The width without the spaces it ends with, but a tab there counts.
+    var contentWidth: Double { line.width - line.trailingWhitespaceWidth - tightening }
+    var isRightToLeft: Bool { line.isRightToLeft }
+
+    /// Whether it is all from left to right, without tabs.
+    var isPlain: Bool {
+        !line.isRightToLeft && !line.runs.contains { $0.run.isRightToLeft } && !text.typesetter.text.units[range].contains(0x09)
+    }
+
+    /// Whether its glyphs have been moved, and how far the last was.
+    private(set) var isTightened = false
+    private var tightening = 0.0
+
+    /// Moves each glyph left by as much as its character's index gives. Only
+    /// for a line nothing else has yet.
+    func tighten(_ shift: (Int) -> Double) {
+        isTightened = true
+        for run in runs { tightening = max(tightening, run.move(shift)) }
     }
 
     public var glyphCount: Int { line.runs.reduce(0) { $0 + $1.run.glyphs.count } }
@@ -279,7 +364,7 @@ public final class EngineRun: @unchecked Sendable {
     public let range: Range<Int>
     public let isRightToLeft: Bool
     /// Where nil, the text has lost its attributes.
-    private let own: EngineText.Attributes?
+    let own: EngineText.Attributes?
     private let entry: Faces.Entry?
     private let size: Double
     /// What its font's matrix has besides the size, if it isn't plain.
@@ -328,6 +413,7 @@ public final class EngineRun: @unchecked Sendable {
         indices = buffer(run.glyphs.map(\.stringIndex))
         // To the next glyph, and from the last to the run's end.
         let width = run.width
+        extent = (placed.x, placed.x + width)
         advances = buffer(points.indices.map { index in
             let next = index + 1 < points.count ? points[index + 1] : Point(x: width, y: 0)
             return CGSize(width: CGFloat(next.x - points[index].x), height: CGFloat(next.y - points[index].y))
@@ -411,6 +497,25 @@ public final class EngineRun: @unchecked Sendable {
         return union
     }
 
+    /// Which of the string's runs it is of.
+    var piece: Int { own?.piece ?? 0 }
+
+    /// Where it starts and ends along its line.
+    private(set) var extent: (left: Double, right: Double)
+
+    /// Moves its glyphs left; gives how far the last was.
+    fileprivate func move(_ shift: (Int) -> Double) -> Double {
+        var most = 0.0
+        for index in positions.indices {
+            let distance = shift(indices[index])
+            positions[index].x -= CGFloat(distance)
+            if index == 0 { extent.left -= distance }
+            most = max(most, distance)
+        }
+        extent.right -= most
+        return most
+    }
+
     private func number(_ key: String) -> Double {
         own?.dictionary.flatMap { Wrapped.Dictionary($0.objcObject).object(forKey: key) }.map { Wrapped.Number($0.objcObject).doubleValue() } ?? 0
     }
@@ -449,7 +554,7 @@ public final class EngineRun: @unchecked Sendable {
 
     /// Where the font's post table has underlines, from the baseline to the
     /// middle, and how thick; as most fonts do without one.
-    private var underline: (position: Double, thickness: Double) {
+    var underline: (position: Double, thickness: Double) {
         if let entry, let units = Graphics.unitsPerEm?(entry.cgFont), units > 0, let table = Graphics.copyTable?(entry.cgFont, 0x706F_7374) {
             defer { ObjCRuntime.release(table) }
             let data = Wrapped.Data(table)
@@ -461,6 +566,16 @@ public final class EngineRun: @unchecked Sendable {
             }
         }
         return (-size / 10, size / 20)
+    }
+
+    /// The same for a line through it: half as high as small letters are, and
+    /// as thick as underlines.
+    var strikethrough: (position: Double, thickness: Double) {
+        let height = entry.map { entry in
+            let tables = FontTables.of(entry.cgFont)
+            return tables.metrics.xHeight * size / Double(tables.unitsPerEm)
+        } ?? size / 2
+        return (height / 2, underline.thickness)
     }
 
     /// Draws some of the glyphs in the context's fill color, and its stroke
