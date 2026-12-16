@@ -331,7 +331,7 @@ enum NamedXPC {
         deinit { finish(.failure) }
     }
 
-    static func call(_ invocation: InvocationStorage, on connection: ConnectionStorage) -> Bool {
+    static func call(_ invocation: InvocationStorage, on connection: ConnectionStorage, synchronous: Bool = false) -> Bool {
         guard let rawSelector = invocation.object(at: 1) else { return false }
         let selector = UnsafeRawPointer(rawSelector).assumingMemoryBound(to: CChar.self)
         guard let method = method(connection.remoteInterface, selector),
@@ -355,6 +355,11 @@ enum NamedXPC {
             guard let word = value.word(type: method.reply[index]) else { return false }
             set(word, at: index + 1, in: storage)
         }
+        if !synchronous {
+            _ = ObjC.send(reply, ObjC.selector("retainArguments"))
+            let invocation = ObjCObject(reply)
+            if connection.deliverOnQueue({ _ = ObjC.send(invocation.id, ObjC.selector("invoke")) }) { return true }
+        }
         _ = ObjC.send(reply, ObjC.selector("invoke"))
         return true
     }
@@ -375,17 +380,20 @@ enum NamedXPC {
     static func serve(_ connection: ObjCObject, _ stream: NamedXPCStream) {
         defer { _ = ObjC.send(connection.id, ObjC.selector("invalidate")) }
         while let request = stream.read(NamedXPCRequest.self) {
-            ObjC.autoreleasepool {
-                let previous = currentConnection
-                pthread_setspecific(connectionKey, connection.id)
-                defer { pthread_setspecific(connectionKey, previous) }
-                guard let storage = Storage.get(connection.id, as: ConnectionStorage.self),
-                      let target = storage.exportedObject,
-                      invoke(request, target, interface: storage.exportedInterface, stream: stream) else {
-                    _ = stream.write(NamedXPCResponse.failure)
-                    return
+            let storage = Storage.get(connection.id, as: ConnectionStorage.self)
+            let deliver = {
+                ObjC.autoreleasepool {
+                    let previous = currentConnection
+                    pthread_setspecific(connectionKey, connection.id)
+                    defer { pthread_setspecific(connectionKey, previous) }
+                    guard let target = storage?.exportedObject,
+                          invoke(request, target, interface: storage?.exportedInterface, stream: stream) else {
+                        _ = stream.write(NamedXPCResponse.failure)
+                        return
+                    }
                 }
             }
+            if storage?.deliverOnQueue(deliver) != true { deliver() }
         }
     }
 
