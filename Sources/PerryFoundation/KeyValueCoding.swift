@@ -6,6 +6,13 @@ import PerryObjCInterop
 // methods' type encodings say; dictionaries by key, arrays element-wise.
 
 enum KeyValueCoding {
+    // NSUserDefaultsController's values proxy names preferences by the
+    // entire suffix of a key path. Periods can be part of a defaults key.
+    static func usesLiteralKeys(_ object: id) -> Bool {
+        guard let proxy = ObjC.getClass("_PerryUserDefaultsValues") else { return false }
+        return ObjC.isKind(object, of: proxy)
+    }
+
     /// Positive while a Cocoa binding reads or writes its key path: a key
     /// no accessor answers is then reported and is nil, where it otherwise
     /// ends the program, as AppKit's binders catch the exception and log it.
@@ -591,6 +598,10 @@ extension NSObject {
         var keys = path.split(separator: ".", omittingEmptySubsequences: false).map(String.init)[...]
         while let key = keys.popFirst() {
             guard let object = current else { return nil }
+            if !keys.isEmpty, KeyValueCoding.usesLiteralKeys(object) {
+                let name = ([key] + keys).joined(separator: ".")
+                return ObjC.send(object, ObjC.selector("valueForKey:"), Strings.autoreleased(name)).map(ObjCObject.init)
+            }
             if key.hasPrefix("@") {
                 return CollectionOperators.apply(key, to: object, path: keys.joined(separator: ".")).map(ObjCObject.init)
             }
@@ -623,8 +634,13 @@ extension NSObject {
         var keys = path.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
         let last = keys.removeLast()
         var current: id? = objcObject
-        for key in keys {
+        for (index, key) in keys.enumerated() {
             guard let object = current else { return }
+            if KeyValueCoding.usesLiteralKeys(object) {
+                let name = (keys[index...] + [last]).joined(separator: ".")
+                _ = ObjC.send(object, ObjC.selector("setValue:forKey:"), value?.objcObject, Strings.autoreleased(name))
+                return
+            }
             current = ObjC.send(object, ObjC.selector("valueForKey:"), Strings.autoreleased(key))
         }
         guard let target = current else { return }
@@ -655,7 +671,7 @@ extension KeyValueCoding {
         // A class with the mutating indexed accessors changes through them.
         if className == "NSMutableArray", responds(object, ObjC.selector("insertObject:in" + capitalized + "AtIndex:")),
            responds(object, ObjC.selector("removeObjectFrom" + capitalized + "AtIndex:")) {
-            return KeyValueArrayProxies.make(object, capitalized)
+            return KeyValueArrayProxies.make(object, key)
         }
         let keyObject = Strings.autoreleased(key)
         guard let cls = ObjC.getClass(className) else { return nil }
@@ -679,13 +695,15 @@ extension KeyValueCoding {
 
 final class KeyValueArrayProxyState {
     let object: id
+    let key: String
     let capitalized: String
     /// What fast enumeration goes through, taken when it starts.
     var snapshot: id?
 
-    init(_ object: id, _ capitalized: String) {
+    init(_ object: id, _ key: String) {
         self.object = ObjC.retain(object)!
-        self.capitalized = capitalized
+        self.key = key
+        self.capitalized = key.prefix(1).uppercased() + key.dropFirst()
     }
 
     deinit {
@@ -693,8 +711,22 @@ final class KeyValueArrayProxyState {
         if let snapshot { ObjC.release(snapshot) }
     }
 
-    var count: UInt { ObjC.sendUInt(object, ObjC.selector("countOf" + capitalized)) }
-    func element(_ index: UInt) -> id? { ObjC.sendIndex(object, ObjC.selector("objectIn" + capitalized + "AtIndex:"), index) }
+    // Indexed mutation methods do not imply indexed getters. Read the
+    // current collection each time so a replacement is visible to the proxy.
+    var count: UInt {
+        let selector = ObjC.selector("countOf" + capitalized)
+        if KeyValueCoding.responds(object, selector) { return ObjC.sendUInt(object, selector) }
+        guard let array = KeyValueCoding.value(object, key) else { return 0 }
+        return ObjC.sendUInt(array, ObjC.selector("count"))
+    }
+
+    func element(_ index: UInt) -> id? {
+        let selector = ObjC.selector("objectIn" + capitalized + "AtIndex:")
+        if KeyValueCoding.responds(object, selector) { return ObjC.sendIndex(object, selector, index) }
+        guard let array = KeyValueCoding.value(object, key) else { return nil }
+        return ObjC.sendIndex(array, ObjC.selector("objectAtIndex:"), index)
+    }
+
     var elements: [id] { (0..<count).compactMap(element) }
 
     func insert(_ value: id?, at index: UInt) {
@@ -722,9 +754,9 @@ final class KeyValueArrayProxyState {
 enum KeyValueArrayProxies {
     nonisolated(unsafe) static var proxyClass: Class!
 
-    static func make(_ object: id, _ capitalized: String) -> id? {
+    static func make(_ object: id, _ key: String) -> id? {
         guard let proxy = Storage.allocate(UnsafeMutableRawPointer(proxyClass)) else { return nil }
-        Storage.set(proxy, KeyValueArrayProxyState(object, capitalized))
+        Storage.set(proxy, KeyValueArrayProxyState(object, key))
         return ObjC.autorelease(proxy)
     }
 }
