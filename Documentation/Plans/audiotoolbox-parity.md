@@ -9,6 +9,12 @@ connect either kind through the same public unit handles. Graph interaction and
 connection inspection APIs expose unit links and render callbacks across both
 backends.
 
+AudioUnitUtilities delegates parameter and property registration, gesture
+events, value coalescing and display conversion to Media. Listener delivery
+uses guest dispatch queues and run loops. Run-loop modes share one delivery
+path. Listeners require a Media-backed unit. Applications must still call
+AUParameterSet or explicitly notify listeners of changes.
+
 The legacy AudioSession stores preferences inside the process and delivers
 changes synchronously. A listener can remove itself during notification.
 The speaker route is virtual. Preferences do not reconfigure the device,
@@ -42,8 +48,8 @@ built in a focused Linux arm64 harness with Media enabled.
 
 | SDK | Present | Missing | Total |
 | --- | ---: | ---: | ---: |
-| macOS 27.2 | 256 | 131 | 387 |
-| iOS 27.2 | 255 | 59 | 314 |
+| macOS 27.2 | 271 | 116 | 387 |
+| iOS 27.2 | 270 | 44 | 314 |
 
 A present symbol may still have incomplete behavior. These counts do not
 measure Objective-C or Swift APIs. The original macOS 10.5 and iOS 6 SDKs
@@ -107,5 +113,7 @@ They also check component validation, MIDI data round trips, codec and
 music device selectors, sound completion and a callback-backed WAV round trip.
 Converter tests cover guest block ownership, unbuffered restrictions and
 PCM fills. Session tests include reentrant listener removal and route ownership.
+Listener checks cover public handles, sender suppression, coalescing,
+pending cancellation and guest dispatch ownership.
 The focused Swift tests cover incremental WAV parsing, closing a stream
 inside a property callback and unit rendering.
