@@ -5,13 +5,21 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$root/.build/i386/bin" "$root/.build/i386/obj"
 # swift-hardware's volume list, a C target libPerrySystem links: from the
-# package as SwiftPM has it here, edited or checked out.
-volumes=
-for directory in Packages/swift-hardware .build/checkouts/swift-hardware; do
-    [ -f "$root/$directory/Sources/CHardwareVolumes/volumes.c" ] || continue
-    volumes=$directory/Sources/CHardwareVolumes
-    break
-done
+# package as SwiftPM has it here, edited or checked out, fetched first where
+# nothing has resolved the packages yet.
+find_volumes() {
+    for directory in Packages/swift-hardware .build/checkouts/swift-hardware .build/linux/checkouts/swift-hardware; do
+        [ -f "$root/$directory/Sources/CHardwareVolumes/volumes.c" ] || continue
+        echo "$directory/Sources/CHardwareVolumes"
+        return
+    done
+}
+volumes=$(find_volumes)
+if [ -z "$volumes" ]; then
+    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$root:/perry" -w /perry --entrypoint swift \
+        "${PERRY_IMAGE:-perry-dev}" package resolve
+    volumes=$(find_volumes)
+fi
 if [ -z "$volumes" ]; then
     echo "libPerrySystem needs swift-hardware's sources: run swift package resolve" >&2
     exit 1
