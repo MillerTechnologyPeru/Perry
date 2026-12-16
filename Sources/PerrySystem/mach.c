@@ -1672,6 +1672,30 @@ void *darwin_dlopen(const char *path, int mode) {
     return handle;
 }
 
+// SoftLinking probes a null-terminated list and returns the first library
+// actually provided by Perry or present in the Darwin root.
+void *darwin_sl_dlopen(const char *const *paths, char **error) DARWIN_SYMBOL(_sl_dlopen);
+void *darwin_sl_dlopen(const char *const *paths, char **error) {
+    if (error)
+        *error = NULL;
+
+    const char *last = NULL;
+    for (const char *const *candidate = paths; candidate && *candidate; ++candidate) {
+        last = *candidate;
+        if (perry_system_load_library && perry_system_load_library(last))
+            return darwin_dlopen(last, 0x101 /* RTLD_LAZY | RTLD_FIRST */);
+    }
+
+    if (error && asprintf(error, "SoftLinking could not open %s", last ? last : "any library") < 0)
+        *error = NULL;
+    return NULL;
+}
+
+void *darwin_sl_dlopen_audited(const char *const *paths) DARWIN_SYMBOL(_sl_dlopen_audited);
+void *darwin_sl_dlopen_audited(const char *const *paths) {
+    return darwin_sl_dlopen(paths, NULL);
+}
+
 int darwin_dlclose(void *handle) DARWIN_SYMBOL(dlclose);
 int darwin_dlclose(void *handle) {
     if ((intptr_t)handle < 0)
