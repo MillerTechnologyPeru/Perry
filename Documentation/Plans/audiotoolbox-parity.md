@@ -26,8 +26,8 @@ built in a focused Linux arm64 harness with Media enabled.
 
 | SDK | Present | Missing | Total |
 | --- | ---: | ---: | ---: |
-| macOS 27.2 | 154 | 233 | 387 |
-| iOS 27.2 | 150 | 164 | 314 |
+| macOS 27.2 | 238 | 149 | 387 |
+| iOS 27.2 | 234 | 80 | 314 |
 
 A present symbol may still have incomplete behavior. These counts do not
 measure Objective-C or Swift APIs. The original macOS 10.5 and iOS 6 SDKs
@@ -44,9 +44,15 @@ were unavailable for this measurement, so historical parity remains unverified.
   Media output queue. Device time translation uses the queue sample rate.
   Physical capture and device changes need hardware tests.
 - Component registration requires Media. Instantiation runs in process on
-  the guest dispatch queue. Validation and out-of-process hosting remain open.
-- Audit AudioCodec, MusicPlayer, MusicSequence, MIDI and AudioServices against
-  Media before extending their Darwin adapters.
+  the guest dispatch queue. Validation opens an instance, initializes it,
+  checks PCM format and renders 64 frames. Validation options, detailed
+  reports, timeouts and out-of-process hosting remain open.
+- AudioCodec and MusicDevice dispatch to registered selectors. They do not
+  supply a built-in codec or synthesizer. Sequence, track, iterator and player
+  adapters include MIDI file and data conversion. Graph association, preset
+  events, metadata dictionaries and legacy SMF helpers remain open.
+- System sound playback uses Media when enabled. Test audible output and
+  callback timing on hardware. The fallback completes silently.
 - File stream behavior needs additional fixtures for compressed formats,
   discontinuities, seeking and callbacks that close the stream.
 
@@ -81,4 +87,7 @@ sh Scripts/check-audio-toolbox.sh .build/debug/libPerryAudioToolbox.so
 Use `iphoneos` and `arm64e-ios` for the iOS comparison. The C integration
 tests cover registered effects, nested graphs, load queries, taps, dispatch, capture
 conversion using a synthetic source, run-loop delivery and cancellation.
-The focused Swift tests cover incremental WAV parsing and unit rendering.
+They also check component validation, MIDI data round trips, codec and
+music device selectors and sound completion.
+The focused Swift tests cover incremental WAV parsing, closing a stream
+inside a property callback and unit rendering.
