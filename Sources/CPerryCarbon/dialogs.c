@@ -884,12 +884,13 @@ void carbon_UpdateDialog(WindowRef dialog, RgnHandle region) {
 }
 
 /// The editing commands go to the field that has the keyboard.
-static void edit(WindowRef dialog, const char *selector) {
+static void edit(WindowRef dialog, const char *name) {
     carbon_dialog *found = dialog_from(dialog);
     if (!found) return;
+    SEL command = objc_selector(name);
     id responder = SEND(found->window->nswindow, "firstResponder");
-    if (responder && ((signed char (*)(id, SEL, SEL))objc_send)(responder, SELECTOR("respondsToSelector:"), SELECTOR(selector)))
-        SEND1(responder, selector, NULL);
+    if (responder && ((signed char (*)(id, SEL, SEL))objc_send)(responder, SELECTOR("respondsToSelector:"), command))
+        ((id (*)(id, SEL, id))objc_send)(responder, command, NULL);
 }
 
 void carbon_DialogCut(WindowRef dialog) CARBON_SYMBOL(DialogCut);
@@ -1208,7 +1209,7 @@ OSStatus carbon_CreateStandardSheet(int16_t type, id message, id explanation, co
         item->type = ITEM_STATIC_TEXT | ITEM_DISABLED;
         item->bounds = box;
         item->view = SEND(SEND1(CLASS("NSTextField"), "wrappingLabelWithString:", words[index]), "retain");
-        id font = ((id (*)(id, SEL, CGFloat))objc_send)(CLASS("NSFont"), SELECTOR(index == 0 ? "boldSystemFontOfSize:" : "systemFontOfSize:"),
+        id font = ((id (*)(id, SEL, CGFloat))objc_send)(CLASS("NSFont"), objc_selector(index == 0 ? "boldSystemFontOfSize:" : "systemFontOfSize:"),
                                                         (CGFloat)(index == 0 ? 13 : 11));
         if (font) SEND1(item->view, "setFont:", font);
         item->control = carbon_control_new(window, NULL, item->view, &box, FOUR('s', 't', 'x', 't'));
