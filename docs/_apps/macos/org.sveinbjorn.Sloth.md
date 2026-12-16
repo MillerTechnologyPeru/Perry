@@ -22,6 +22,9 @@ reports:
     level: 3
     source: body
     notes: Lists processes by name, each expanded to its open files, from Linux's lsof. Items' icons are blank where the system has no icon theme, and a few toolbar labels are cut short.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/af53b279-5812-4b5d-af52-3617b0e2733e
+        caption: Processes listed by name, each expanded to its open files
 ---
 
 Sloth 3.6's universal release ran on its x86_64 slice in an Xvfb session, with
