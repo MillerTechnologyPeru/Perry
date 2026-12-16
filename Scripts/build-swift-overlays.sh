@@ -11,7 +11,7 @@
 # (libswift_DarwinFoundation1.dylib and the rest) as links to
 # libswiftDarwin.dylib, which defines all their symbols.
 #
-# arm64 is iOS's set: those overlays for arm64-apple-ios18.0, without the
+# arm64 includes the iOS set for arm64-apple-ios18.0, without the
 # modules the iPhoneOS SDK lacks or has no Swift library of (AppKit,
 # CreateML, XCTest, IOKit, OpenCL, SafariServices) and with iOS's own
 # (AssetsLibrary, CallKit, CarPlay, DataDetection, HomeKit, MediaPlayer),
@@ -77,7 +77,7 @@ step() {
     fi
     echo "<== $label: ${seconds[${#seconds[@]}-1]}s"
 }
-# The same, for a macOS (macos) or Mac Catalyst (catalyst) x86_64 build.
+# The same for macOS and Mac Catalyst on the requested architecture.
 macos() { step "$1 (macOS)" env PERRY_OVERLAY_PLATFORM=macosx PERRY_OVERLAY_TARGET="$arch-apple-macos15.0" "${@:2}"; }
 catalyst() { step "$1 (Mac Catalyst)" env PERRY_OVERLAY_PLATFORM=macosx PERRY_OVERLAY_TARGET="$arch-apple-ios18.0-macabi" "${@:2}"; }
 

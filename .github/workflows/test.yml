@@ -89,7 +89,7 @@ jobs:
 
   # Swift's runtime and standard library from swift.org's sources
   # (Scripts/build-swift-runtime.sh), for iOS arm64 and for macOS and Mac
-  # Catalyst x86_64, with the Xcode the overlays are built with. The first
+  # Catalyst on both architectures, with the Xcode the overlays use. The first
   # build takes about an hour; the cache keeps the libraries, keyed by the
   # script, the patch, the release it builds (in the script) and the Xcode.
   swift-stdlib:
@@ -139,8 +139,8 @@ jobs:
           retention-days: 7
 
   # Perry's Swift overlays and frameworks (Darwin/), written against the
-  # Xcode 27 SDKs: arm64 for iOS apps and
-  # x86_64 for Mac and Mac Catalyst apps (Scripts/build-swift-overlays.sh).
+  # Xcode 27 SDKs: arm64 for iOS apps and both architectures for Mac and
+  # Mac Catalyst apps (Scripts/build-swift-overlays.sh).
   swift-overlays:
     name: Swift overlays ${{ matrix.arch }}
     needs: swift-stdlib
