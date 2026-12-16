@@ -9,6 +9,11 @@ import PerryObjCInterop
 
 enum AppKitAssets {
     nonisolated(unsafe) static let main: CompiledAssetCatalog? = catalog(resources: NSBundle.main().bundlePath() + "/Contents/Resources")
+    nonisolated(unsafe) static let privateGlyphs: CompiledAssetCatalog? = {
+        let root = getenv("PERRY_DARWIN_ROOT").map { String(cString: $0) } ?? ""
+        let resources = "/System/Library/PrivateFrameworks/SFSymbols.framework/Versions/A/Resources/"
+        return catalog(resources: root + resources + "CoreGlyphsPrivate.bundle/Contents/Resources")
+    }()
 
     nonisolated(unsafe) private static var catalogs: [String: CompiledAssetCatalog?] = [:]
 
@@ -73,8 +78,18 @@ enum AppKitAssets {
     /// A named image kept as an SVG, drawn at the display's scale, and its
     /// size in points.
     static func svg(named name: String, in catalog: CompiledAssetCatalog? = AppKitAssets.main) -> (image: CGRef, size: CGSize)? {
-        guard CG.ready, let bytes = catalog?.svg(named: name, dark: Appearances.currentIsDark), let svg = SVGImage(bytes),
-              let space = CG.colorSpaceCreateDeviceRGB() else { return nil }
+        guard let bytes = catalog?.svg(named: name, dark: Appearances.currentIsDark), let svg = SVGImage(bytes) else { return nil }
+        return draw(svg)
+    }
+
+    static func symbol(named name: String, in catalog: CompiledAssetCatalog? = AppKitAssets.main) -> (image: CGRef, size: CGSize)? {
+        guard let bytes = catalog?.symbolSVG(named: name, dark: Appearances.currentIsDark),
+              let svg = SVGImage(bytes, monochromeSymbol: true), !svg.shapes.isEmpty else { return nil }
+        return draw(svg)
+    }
+
+    private static func draw(_ svg: SVGImage) -> (image: CGRef, size: CGSize)? {
+        guard CG.ready, let space = CG.colorSpaceCreateDeviceRGB() else { return nil }
         defer { CG.release(space) }
         let scale = CGFloat(displayScale)
         let width = max(1, Int((CGFloat(svg.width) * scale).rounded(.up))), height = max(1, Int((CGFloat(svg.height) * scale).rounded(.up)))
@@ -99,8 +114,10 @@ enum AppKitAssets {
             if let fill = shape.fill, let color = CG.colorCreateSRGB(CGFloat(fill.red), CGFloat(fill.green), CGFloat(fill.blue), CGFloat(fill.alpha)) {
                 CG.setFillColorWithColor(context, color)
                 CG.release(color)
-                CG.addPath(context, path)
-                if shape.evenOdd { CG.eoFillPath(context) } else { CG.fillPath(context) }
+                Compositing.drawing(shape.clearsBehind ? 0 : 2, in: context) { context in
+                    CG.addPath(context, path)
+                    if shape.evenOdd { CG.eoFillPath(context) } else { CG.fillPath(context) }
+                }
             }
             if let stroke = shape.stroke, shape.strokeWidth > 0,
                let color = CG.colorCreateSRGB(CGFloat(stroke.red), CGFloat(stroke.green), CGFloat(stroke.blue), CGFloat(stroke.alpha)) {
