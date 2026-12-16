@@ -22,12 +22,12 @@ The following is a **name-only** comparison against the installed macOS and
 iOS 27.2 SDKs, using their arm64e exports. It counts public header functions
 and variables that also appear in the framework's export documents, including
 inlined re-exports. Deprecated declarations are included. The provider was
-built on Linux with the pinned Media sources.
+built in a focused Linux arm64 harness with Media enabled.
 
 | SDK | Present | Missing | Total |
 | --- | ---: | ---: | ---: |
-| macOS 27.2 | 127 | 260 | 387 |
-| iOS 27.2 | 130 | 184 | 314 |
+| macOS 27.2 | 154 | 233 | 387 |
+| iOS 27.2 | 150 | 164 | 314 |
 
 A present symbol may still have incomplete behavior. These counts do not
 measure Objective-C or Swift APIs. The original macOS 10.5 and iOS 6 SDKs
@@ -35,16 +35,18 @@ were unavailable for this measurement, so historical parity remains unverified.
 
 ## Remaining work
 
-- AudioUnit lacks `AudioUnitProcess`, `AudioUnitProcessMultiple` and
-  `AudioUnitScheduleParameters`. Media currently supports a smaller set of
-  component types than Perry's mixers and output units.
-- AUGraph subgraph support remains unimplemented. Its current CPU-load result
-  is a placeholder.
-- AudioQueue lacks dispatch-queue constructors, processing taps and device
-  time translation. Physical capture and device changes need hardware tests.
-- AudioComponent registration, validation and asynchronous instantiation
-  remain unimplemented. AudioCodec, MusicPlayer, MusicSequence, MIDI and
-  AudioServices contain further substantial gaps.
+- Registered C effects support in-place and multi-bus processing. Pull-only
+  units return unimpErr. Device gain supports scheduled events in Media.
+  Migrate the fallback mixers and varispeed before enabling their automation.
+- Graphs can expose a child output to a parent and measure output render
+  load. Exercise concurrent graph edits and nested hardware output devices.
+- Dispatch queues use Perry's guest block runtime. Processing taps require a
+  Media output queue. Device time translation uses the queue sample rate.
+  Physical capture and device changes need hardware tests.
+- Component registration requires Media. Instantiation runs in process on
+  the guest dispatch queue. Validation and out-of-process hosting remain open.
+- Audit AudioCodec, MusicPlayer, MusicSequence, MIDI and AudioServices against
+  Media before extending their Darwin adapters.
 - File stream behavior needs additional fixtures for compressed formats,
   discontinuities, seeking and callbacks that close the stream.
 
@@ -73,10 +75,10 @@ python3 Scripts/audit-audiotoolbox.py \
     --manifest /tmp/audio-audit/macosx/AudioToolbox.json \
     --manifest /tmp/audio-audit/macosx/AudioUnit.json \
     --target arm64e-macos --nm /tmp/provider.nm --details
-Scripts/check-audio-toolbox.sh .build/debug/libPerryAudioToolbox.so
+sh Scripts/check-audio-toolbox.sh .build/debug/libPerryAudioToolbox.so
 ```
 
 Use `iphoneos` and `arm64e-ios` for the iOS comparison. The C integration
-tests cover mixed-backend graph rendering, notification removal, capture
+tests cover registered effects, nested graphs, load queries, taps, dispatch, capture
 conversion using a synthetic source, run-loop delivery and cancellation.
 The focused Swift tests cover incremental WAV parsing and unit rendering.
