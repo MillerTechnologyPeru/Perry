@@ -92,3 +92,96 @@ public func mediaAudioConverterSetProperty(
     guard let handle, let value else { return kAudio_ParamError }
     return AudioToolbox.AudioConverterSetProperty(OpaquePointer(handle), property, size, value)
 }
+
+@_cdecl("_AudioConverterNewSpecific")
+public func mediaAudioConverterNewSpecific(
+    _ source: UnsafeRawPointer?, _ destination: UnsafeRawPointer?, _ count: UInt32,
+    _ classes: UnsafeRawPointer?, _ result: UnsafeMutablePointer<OpaquePointer?>?
+) -> Int32 {
+    guard let result else { return kAudio_ParamError }
+    result.pointee = nil
+    guard let source, let destination, let classes else { return kAudio_ParamError }
+    return AudioToolbox.AudioConverterNewSpecific(
+        source.assumingMemoryBound(to: AudioStreamBasicDescription.self),
+        destination.assumingMemoryBound(to: AudioStreamBasicDescription.self), count,
+        classes.assumingMemoryBound(to: AudioClassDescription.self), result)
+}
+
+@_cdecl("_AudioConverterNewWithOptions")
+public func mediaAudioConverterNewWithOptions(
+    _ source: UnsafeRawPointer?, _ destination: UnsafeRawPointer?, _ options: UInt32,
+    _ result: UnsafeMutablePointer<OpaquePointer?>?
+) -> Int32 {
+    guard let result else { return kAudio_ParamError }
+    result.pointee = nil
+    guard let source, let destination else { return kAudio_ParamError }
+    return AudioToolbox.AudioConverterNewWithOptions(
+        source.assumingMemoryBound(to: AudioStreamBasicDescription.self),
+        destination.assumingMemoryBound(to: AudioStreamBasicDescription.self),
+        AudioConverterOptions(rawValue: options), result)
+}
+
+public typealias MediaByteInput = @convention(c) @Sendable (
+    OpaquePointer, UnsafeMutablePointer<UInt32>, UnsafeMutablePointer<UnsafeMutableRawPointer?>, UnsafeMutableRawPointer?
+) -> Int32
+
+@_cdecl("_AudioConverterFillBuffer")
+public func mediaAudioConverterFillBuffer(
+    _ handle: OpaquePointer?, _ proc: MediaByteInput?, _ user: UnsafeMutableRawPointer?,
+    _ bytes: UnsafeMutablePointer<UInt32>?, _ output: UnsafeMutableRawPointer?
+) -> Int32 {
+    guard let handle, let proc, let bytes, let output else { return kAudio_ParamError }
+    return AudioToolbox.AudioConverterFillBuffer(handle, { converter, count, buffer, context in
+        var data: UnsafeMutableRawPointer?
+        let status = proc(converter, count, &data, context)
+        guard status == noErr, count.pointee > 0 else { return status }
+        guard let data else { return kAudio_ParamError }
+        buffer.pointee = data
+        return noErr
+    }, user, bytes, output)
+}
+
+@_cdecl("_AudioConverterFillComplexBufferRealtimeSafe")
+public func mediaAudioConverterFillRealtime(
+    _ handle: OpaquePointer?, _ proc: MediaAudioInputProc?, _ user: UnsafeMutableRawPointer?,
+    _ packets: UnsafeMutablePointer<UInt32>?, _ output: UnsafeMutableRawPointer?, _ descriptions: UnsafeMutableRawPointer?
+) -> Int32 {
+    guard let handle, let proc, let packets, let output else { return kAudio_ParamError }
+    return AudioToolbox.AudioConverterFillComplexBufferRealtimeSafe(
+        handle, { converter, count, data, info, context in
+            proc(UnsafeMutableRawPointer(converter), count, UnsafeMutableRawPointer(data),
+                 info.map(UnsafeMutableRawPointer.init), context)
+        }, user, packets, output.assumingMemoryBound(to: AudioBufferList.self),
+        descriptions?.assumingMemoryBound(to: AudioStreamPacketDescription.self))
+}
+
+@_cdecl("_AudioConverterFillComplexBufferWithPacketDependencies")
+public func mediaAudioConverterFillDependencies(
+    _ handle: OpaquePointer?, _ proc: MediaAudioInputProc?, _ user: UnsafeMutableRawPointer?,
+    _ packets: UnsafeMutablePointer<UInt32>?, _ output: UnsafeMutableRawPointer?,
+    _ descriptions: UnsafeMutableRawPointer?, _ dependencies: UnsafeMutableRawPointer?
+) -> Int32 {
+    guard let handle, let proc, let packets, let output, let dependencies else { return kAudio_ParamError }
+    return AudioToolbox.AudioConverterFillComplexBufferWithPacketDependencies(
+        handle, { converter, count, data, info, context in
+            proc(UnsafeMutableRawPointer(converter), count, UnsafeMutableRawPointer(data),
+                 info.map(UnsafeMutableRawPointer.init), context)
+        }, user, packets, output.assumingMemoryBound(to: AudioBufferList.self),
+        descriptions?.assumingMemoryBound(to: AudioStreamPacketDescription.self),
+        dependencies.assumingMemoryBound(to: AudioStreamPacketDependencyDescription.self))
+}
+
+public typealias MediaPrepareCompletion = @convention(c) @Sendable (UnsafeMutableRawPointer?, Int32) -> Void
+
+@_cdecl("perry_media_converter_prepare")
+public func mediaConverterPrepare(_ flags: UInt32, _ reserved: UnsafeMutableRawPointer?,
+                                  _ context: UnsafeMutableRawPointer?, _ completion: MediaPrepareCompletion?) {
+    guard let completion else {
+        AudioToolbox.AudioConverterPrepare(flags, reserved, nil)
+        return
+    }
+    let address = UInt(bitPattern: context)
+    AudioToolbox.AudioConverterPrepare(flags, reserved) { status in
+        completion(UnsafeMutableRawPointer(bitPattern: address), status)
+    }
+}
