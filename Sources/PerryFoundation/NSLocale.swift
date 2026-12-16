@@ -160,6 +160,10 @@ enum LocaleKeys {
 /// NSLocale.
 @ObjCClass("NSLocale")
 public final class NSLocale: NSObject {
+    @ObjCMethod("mtIsIn24HourTime") func uses24HourTime() -> Bool {
+        locale.hourCycle == .zeroToTwentyThree || locale.hourCycle == .oneToTwentyFour
+    }
+
     override public class func didDefineObjCClass(_ cls: ObjCClass) {
         NSObject.registerObjCCategoryStorageAllocated(cls)
         Locales.localeClass = cls.storage
