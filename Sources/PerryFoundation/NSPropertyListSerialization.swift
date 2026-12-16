@@ -429,7 +429,9 @@ struct XMLPlistParser {
         switch open.name {
         case "true": return open.empty ? .bool(true) : (text(until: "true") != nil ? .bool(true) : nil)
         case "false": return open.empty ? .bool(false) : (text(until: "false") != nil ? .bool(false) : nil)
-        case "string": return open.empty ? .string("") : text(until: "string").map { .string($0) }
+        // A key outside a dictionary is a string, as CoreFoundation reads it:
+        // an iPod's description of itself has them in its arrays.
+        case "string", "key": return open.empty ? .string("") : text(until: open.name).map { .string($0) }
         case "integer":
             guard let text = text(until: "integer").map({ String($0.filter { !$0.isWhitespace }) }) else { return nil }
             return Int64(text).map { .integer($0) } ?? UInt64(text).map { .integer(Int64(bitPattern: $0)) }
