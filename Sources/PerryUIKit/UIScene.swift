@@ -213,14 +213,41 @@ open class UIScene: UIResponder {
     }
 }
 
+/// A Catalyst window hosts the toolbar above its UIKit content.
+@ObjCClass("UITitlebar")
+open class UITitlebar: NSObject {
+    var toolbar: NSObject?
+    private var visibility = 0
+    private var style = 0
+    @ObjCMethod("toolbar") func getToolbar() -> NSObject? { toolbar }
+    @ObjCMethod("setToolbar:") func setToolbar(_ value: NSObject?) { toolbar = value }
+    @ObjCMethod("titleVisibility") func titleVisibility() -> Int { visibility }
+    @ObjCMethod("setTitleVisibility:") func setTitleVisibility(_ value: Int) { visibility = value }
+    @ObjCMethod("toolbarStyle") func toolbarStyle() -> Int { style }
+    @ObjCMethod("setToolbarStyle:") func setToolbarStyle(_ value: Int) { style = value }
+}
+
 final class WindowSceneState: ObjectState {
     /// The scene's windows, in the order made; not retained.
     var windows: [UnsafeMutableRawPointer] = []
+    lazy var titlebar = UITitlebar()
 }
 
 /// A scene with windows: the kind the application role uses.
 @ObjCClass("UIWindowScene")
 open class UIWindowScene: UIScene {
+    @ObjCMethod("titlebar") final func titlebar() -> UITitlebar? {
+        guard MainProgram.isMac else { return nil }
+        if Display.sheetHost == nil, let cls = ObjCRuntime.registeredClassPair("NSWindow")?.cls {
+            let host = NSObject(cls)
+            if host.responds(to: "_perryAttachCatalystWindow:") {
+                Display.sheetHost = host
+                host.attachCatalystWindow(Screen.bounds)
+            }
+        }
+        return windowSceneState.titlebar
+    }
+
     static let windowSceneStates = StateTable<WindowSceneState>()
     var windowSceneState: WindowSceneState { UIWindowScene.windowSceneStates[objcObject] }
 
