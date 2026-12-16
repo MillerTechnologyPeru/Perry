@@ -1,5 +1,5 @@
 {
-  "originHash" : "5a62ccca39b6093fe474ff4e5b55e5879e918e2dcf661494548aed89dc429978",
+  "originHash" : "6c5820bfd0ff299d60b917f7b44a2164a265faf4a405963eb1f42fea2b98b940",
   "pins" : [
     {
       "identity" : "cacao",
@@ -60,7 +60,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/PureSwift/Graphite.git",
       "state" : {
-        "revision" : "0f8c59ca412dbc7bbf1ebcd9f057bc0e3a6d328e"
+        "branch" : "master",
+        "revision" : "da7a224554c031b84fb8a510f690d95d3cebb05e"
       }
     },
     {
