@@ -9,6 +9,12 @@ connect either kind through the same public unit handles. Graph interaction and
 connection inspection APIs expose unit links and render callbacks across both
 backends.
 
+AudioConverter supports class and option constructors, asynchronous
+preparation, and byte and packet fills. The legacy byte interface supports
+interleaved PCM. Media uses its available codec regardless of manufacturer.
+The realtime entry point rejects coded formats, but PCM processing may
+allocate. It cannot guarantee hard realtime behavior.
+
 AudioFile uses Media for callback storage, chunk editing, file optimization
 and global type queries. The bridge translates guest strings and arrays.
 The containers currently discard packet dependency metadata. Compressed
@@ -31,8 +37,8 @@ built in a focused Linux arm64 harness with Media enabled.
 
 | SDK | Present | Missing | Total |
 | --- | ---: | ---: | ---: |
-| macOS 27.2 | 250 | 137 | 387 |
-| iOS 27.2 | 246 | 68 | 314 |
+| macOS 27.2 | 256 | 131 | 387 |
+| iOS 27.2 | 251 | 63 | 314 |
 
 A present symbol may still have incomplete behavior. These counts do not
 measure Objective-C or Swift APIs. The original macOS 10.5 and iOS 6 SDKs
@@ -94,5 +100,6 @@ tests cover registered effects, nested graphs, load queries, taps, dispatch, cap
 conversion using a synthetic source, run-loop delivery and cancellation.
 They also check component validation, MIDI data round trips, codec and
 music device selectors, sound completion and a callback-backed WAV round trip.
-The focused Swift tests cover incremental WAV parsing, closing a stream
+Converter tests cover guest block ownership, unbuffered restrictions and
+PCM fills. The focused Swift tests cover incremental WAV parsing, closing a stream
 inside a property callback and unit rendering.

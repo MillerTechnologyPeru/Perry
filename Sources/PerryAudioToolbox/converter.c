@@ -14,6 +14,33 @@
 
 #if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
 
+typedef struct {
+    void *isa;
+    uint32_t flags, reserved;
+    void (*invoke)(void *, OSStatus);
+} prepare_block;
+
+extern void perry_media_converter_prepare(uint32_t, void *, void *, void (*)(void *, OSStatus));
+
+static void prepared(void *context, OSStatus status) {
+    prepare_block *block = context;
+    block->invoke(block, status);
+    void (*release)(void *) = perry_audio_lookup("/usr/lib/libSystem.B.dylib", "__Block_release");
+    if (release) release(block);
+}
+
+void darwin_AudioConverterPrepare(uint32_t, void *, prepare_block *) DARWIN_SYMBOL(AudioConverterPrepare);
+void darwin_AudioConverterPrepare(uint32_t flags, void *reserved, prepare_block *block) {
+    if (!block) {
+        perry_media_converter_prepare(flags, reserved, NULL, NULL);
+        return;
+    }
+    void *(*copy)(void *) = perry_audio_lookup("/usr/lib/libSystem.B.dylib", "__Block_copy");
+    void *owned = copy ? copy(block) : NULL;
+    if (owned) perry_media_converter_prepare(flags, reserved, owned, prepared);
+    else block->invoke(block, kAudio_MemFullError);
+}
+
 typedef OSStatus (*input_proc)(void *, uint32_t *, AudioBufferList *, AudioStreamPacketDescription **, void *);
 
 extern OSStatus perry_media_audio_converter_new(const void *, const void *, void **);
