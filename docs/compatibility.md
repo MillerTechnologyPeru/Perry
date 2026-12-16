@@ -47,7 +47,7 @@ a merged pull request, which the Last tested column links to.
     {%- assign newest_first = app.reports | reverse -%}
     {%- for report in newest_first -%}{%- if report.screenshots -%}{%- assign shot = report.screenshots | first -%}{%- break -%}{%- endif -%}{%- endfor %}
     <tr>
-      <td><a href="{{ app.url | relative_url }}">{{ app.name | escape }}</a><br><code class="bundle-id">{{ app.bundle_id }}</code>{% if app.tags %}<ul class="tags">{% for tag in app.tags %}<li class="tag">{{ tag | escape }}</li>{% endfor %}</ul>{% endif %}</td>
+      <td><a href="{{ app.url | relative_url }}">{{ app.name | escape }}</a><br><code class="bundle-id">{{ app.bundle_id | default: app.executable | escape }}</code>{% if app.tags %}<ul class="tags">{% for tag in app.tags %}<li class="tag">{{ tag | escape }}</li>{% endfor %}</ul>{% endif %}</td>
       <td>{{ app.kind | capitalize }}</td>
       <td>{{ cpus }}</td>
       {%- if current %}
