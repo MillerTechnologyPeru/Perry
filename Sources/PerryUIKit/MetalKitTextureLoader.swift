@@ -2,9 +2,10 @@ import CPerryGeometry
 import PerryObjCInterop
 
 // MetalKit's texture loader: a picture from a file, data, a CGImage or an
-// asset catalog as a 2D Metal texture of RGBA, in sRGB unless the options
-// say it is linear, with a full chain of mipmaps when asked for. Its
-// pixels are premultiplied, as the picture is drawn into them. A private
+// asset catalog, or a PVR file (PVRTexture.swift), as a 2D Metal texture of
+// RGBA, in sRGB unless the options or a PVR file say it is linear, with a
+// full chain of mipmaps when asked for. A picture's pixels are
+// premultiplied, as it is drawn into them. A private
 // texture is filled through a shared buffer on the GPU. The asynchronous
 // forms load at once and then call their handlers.
 
@@ -61,7 +62,11 @@ open class MTKTextureLoader: NSObject {
 
     @ObjCMethod("newTextureWithContentsOfURL:options:error:")
     func newTexture(contentsOf url: NSObject?, options: NSObject?, error: ErrorPointer) -> NSObject? {
-        guard let path = url?.texturePath(), let image = TextureImages.image(atPath: path) else {
+        let path = url?.texturePath()
+        if let path, let file = NSData.contents(ofFile: path)?.byteArray, PVRTexture.matches(file) {
+            return texture(pvr: file, options: options, error: error)
+        }
+        guard let path, let image = TextureImages.image(atPath: path) else {
             TextureImages.fail(error, domain: Constants.MTKTextureLoaderErrorDomain, "Could not load an image from \(url?.texturePath() ?? "no URL")")
             return nil
         }
@@ -70,6 +75,9 @@ open class MTKTextureLoader: NSObject {
 
     @ObjCMethod("newTextureWithData:options:error:")
     func newTexture(data: NSObject?, options: NSObject?, error: ErrorPointer) -> NSObject? {
+        if let file = data?.unsafeCast(to: NSData.self).byteArray, PVRTexture.matches(file) {
+            return texture(pvr: file, options: options, error: error)
+        }
         guard let image = UIImage.decode(data) else {
             TextureImages.fail(error, domain: Constants.MTKTextureLoaderErrorDomain, "Could not decode the image data")
             return nil
@@ -136,24 +144,42 @@ open class MTKTextureLoader: NSObject {
 
     // MARK: Textures
 
+    /// Whether the options ask for the bottom row first.
+    private func flipped(_ options: NSObject?) -> Bool {
+        TextureImages.option(options, Constants.MTKTextureLoaderOptionOrigin).map {
+            $0.textureIsEqual(toString: Constants.MTKTextureLoaderOriginBottomLeft)
+                || $0.textureIsEqual(toString: Constants.MTKTextureLoaderOriginFlippedVertically)
+        } ?? false
+    }
+
     /// The picture as a texture the options describe.
     private func texture(_ image: CGRef, options: NSObject?, error: ErrorPointer) -> NSObject? {
+        guard let pixels = TextureImages.pixels(of: image, flipped: flipped(options)) else {
+            TextureImages.fail(error, domain: Constants.MTKTextureLoaderErrorDomain, "Could not draw the image")
+            return nil
+        }
+        return texture(pixels, sRGB: true, options: options, error: error)
+    }
+
+    /// A PVR file as a texture, in the file's color space unless the
+    /// options name one.
+    private func texture(pvr file: [UInt8], options: NSObject?, error: ErrorPointer) -> NSObject? {
+        guard var pvr = PVRTexture(file) else {
+            TextureImages.fail(error, domain: Constants.MTKTextureLoaderErrorDomain, "A PVR file of a kind that is not read")
+            return nil
+        }
+        if flipped(options) { pvr.pixels.flip() }
+        return texture(pvr.pixels, sRGB: pvr.sRGB, options: options, error: error)
+    }
+
+    private func texture(_ pixels: TextureImages.Pixels, sRGB: Bool, options: NSObject?, error: ErrorPointer) -> NSObject? {
         guard let device = deviceObject else {
             TextureImages.fail(error, domain: Constants.MTKTextureLoaderErrorDomain, "No Metal device")
             return nil
         }
-        let origin = TextureImages.option(options, Constants.MTKTextureLoaderOptionOrigin)
-        let flipped = origin.map {
-            $0.textureIsEqual(toString: Constants.MTKTextureLoaderOriginBottomLeft)
-                || $0.textureIsEqual(toString: Constants.MTKTextureLoaderOriginFlippedVertically)
-        } ?? false
-        guard let pixels = TextureImages.pixels(of: image, flipped: flipped) else {
-            TextureImages.fail(error, domain: Constants.MTKTextureLoaderErrorDomain, "Could not draw the image")
-            return nil
-        }
         let generate = TextureImages.bool(options, Constants.MTKTextureLoaderOptionGenerateMipmaps) ?? false
         let allocate = generate || (TextureImages.bool(options, Constants.MTKTextureLoaderOptionAllocateMipmaps) ?? false)
-        let srgb = TextureImages.bool(options, Constants.MTKTextureLoaderOptionSRGB) ?? true
+        let srgb = TextureImages.bool(options, Constants.MTKTextureLoaderOptionSRGB) ?? sRGB
         let format: UInt = srgb ? 71 : 70   // MTLPixelFormatRGBA8Unorm_sRGB, RGBA8Unorm
         let width = UInt(pixels.width), height = UInt(pixels.height)
         let descriptor = NSObject(objCReturnValue: ObjCClass(named: "MTLTextureDescriptor").object
