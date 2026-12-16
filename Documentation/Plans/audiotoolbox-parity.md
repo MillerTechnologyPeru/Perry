@@ -26,6 +26,11 @@ interleaved PCM. Media uses its available codec regardless of manufacturer.
 The realtime entry point rejects coded formats, but PCM processing may
 allocate. It cannot guarantee hard realtime behavior.
 
+AudioFileComponent forwards all 30 macOS selectors to externally
+registered file plug-ins. The plug-in receives its original method table,
+guest CF objects, callbacks and opaque Carbon file references. A missing
+selector returns unimpErr. Media does not register built-in file components.
+
 AudioFile uses Media for callback storage, chunk editing, file optimization
 and global type queries. The bridge translates guest strings and arrays.
 The containers currently discard packet dependency metadata. Compressed
@@ -48,7 +53,7 @@ built in a focused Linux arm64 harness with Media enabled.
 
 | SDK | Present | Missing | Total |
 | --- | ---: | ---: | ---: |
-| macOS 27.2 | 271 | 116 | 387 |
+| macOS 27.2 | 301 | 86 | 387 |
 | iOS 27.2 | 270 | 44 | 314 |
 
 A present symbol may still have incomplete behavior. These counts do not
@@ -115,5 +120,7 @@ Converter tests cover guest block ownership, unbuffered restrictions and
 PCM fills. Session tests include reentrant listener removal and route ownership.
 Listener checks cover public handles, sender suppression, coalescing,
 pending cancellation and guest dispatch ownership.
-The focused Swift tests cover incremental WAV parsing, closing a stream
+The file component test uses a registered C plug-in to check signed file
+references, callback identity, 64-bit offsets, packet reads and unsupported
+selectors. The focused Swift tests cover incremental WAV parsing, closing a stream
 inside a property callback and unit rendering.
