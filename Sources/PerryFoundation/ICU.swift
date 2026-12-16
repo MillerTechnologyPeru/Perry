@@ -1,4 +1,6 @@
+import Foundation
 import _FoundationICU
+import PerryObjCInterop
 
 /// Calls into ICU's C API: the Swift toolchain's copy (swift-foundation's
 /// build of Apple's ICU), which swift-foundation's calendars and locales
@@ -45,4 +47,39 @@ public func perryICULineBreaks(_ text: UnsafePointer<UInt16>?, _ count: Int, _ s
         position = swift_ubrk_next(iterator)
     }
     return written
+}
+
+/// Each language's letters, by its identifier ("fr", "sr-Latn"): what its
+/// locale's standard exemplar set has, in either case.
+private let languageLetters: [(language: String, ranges: [ClosedRange<UInt32>])] = {
+    let regions = { (part: Substring) in part.utf8.count == 2 || part.utf8.count == 3 && part.allSatisfy(\.isNumber) }
+    let languages = Set(Locale.availableIdentifiers.map { identifier -> String in
+        let parts = identifier.split { $0 == "_" || $0 == "-" }
+        return (parts.prefix(1) + parts.dropFirst().filter { !regions($0) && $0.utf8.count == 4 }).joined(separator: "-")
+    })
+    return languages.sorted().map { ($0, Locales.exemplarRanges($0)) }.filter { !$0.ranges.isEmpty }
+}()
+
+/// The languages (+1) whose letters are all within `count` ranges of
+/// characters, each its first and its last, in order: for CoreText's
+/// CTFontCopySupportedLanguages.
+@c(_perry_icu_copy_languages)
+public func perryICUCopyLanguages(_ ranges: UnsafePointer<UInt32>?, _ count: Int) -> UnsafeMutableRawPointer? {
+    func has(_ wanted: ClosedRange<UInt32>) -> Bool {
+        guard let ranges else { return false }
+        var next = wanted.lowerBound
+        var low = 0, high = count
+        while low < high {
+            let middle = (low + high) / 2
+            if ranges[middle * 2 + 1] < next { low = middle + 1 } else { high = middle }
+        }
+        while low < count, ranges[low * 2] <= next {
+            if ranges[low * 2 + 1] >= wanted.upperBound { return true }
+            next = ranges[low * 2 + 1] + 1
+            low += 1
+        }
+        return false
+    }
+    let languages = languageLetters.filter { $0.ranges.allSatisfy(has) }.map(\.language)
+    return Locales.strings(languages).objCOwnedReturnValue()
 }
