@@ -48,6 +48,39 @@ enum FileManagers {
         default: return nil
         }
     }
+
+    /// The directories a search of several domains gives: the one in the
+    /// home first, as before, then for the local domain (NSLocalDomainMask)
+    /// the directory at the root, as a Mac has it: /Applications,
+    /// /Library and the folders in it. An app run from /Applications finds
+    /// itself there, and apps that take the first directory get the one in
+    /// their home as they did.
+    static func directories(_ kind: UInt, _ domains: UInt) -> [String] {
+        guard let home = directory(kind) else { return [] }
+        guard domains & 2 != 0, let local = localDirectory(kind), local != home else { return [home] }
+        return [home, local]
+    }
+
+    /// A standard directory in the local domain, nil for one that's only
+    /// a user's, such as Documents or Desktop.
+    static func localDirectory(_ kind: UInt) -> String? {
+        switch kind {
+        case 1, 100: return "/Applications"
+        case 2: return "/Applications/Demos"
+        case 3: return "/Developer/Applications"
+        case 4: return "/Applications/Utilities"
+        case 5, 101: return "/Library"
+        case 6: return "/Developer"
+        case 8: return "/Library/Documentation"
+        case 10: return "/Library/CoreServices"
+        case 13: return "/Library/Caches"
+        case 14: return "/Library/Application Support"
+        case 16: return "/Library/Input Methods"
+        case 20: return "/Library/Printers/PPDs"
+        case 22: return "/Library/PreferencePanes"
+        default: return nil
+        }
+    }
 }
 
 /// Item attribute keys and file types.
@@ -694,10 +727,10 @@ final class NSFileManager: NSObject {
 
     @ObjCMethod("URLsForDirectory:inDomains:")
     func urls(for directory: UInt, inDomains domains: UInt) -> NSArray {
-        let found = FileManagers.directory(directory).flatMap {
+        let found = FileManagers.directories(directory, domains).compactMap {
             URLs.autoreleased(URL(filePath: $0, directoryHint: .isDirectory))
         }
-        return Arrays.owned(found.map { [$0] } ?? [])
+        return Arrays.owned(found)
     }
 
     /// How the item is placed against a directory: 0 inside it, 1 the
@@ -855,8 +888,7 @@ extension FileManagers {
 /// NSSearchPathForDirectoriesInDomains(directory, domains, expandTilde)
 @c(_NSSearchPathForDirectoriesInDomains)
 public func NSSearchPathForDirectoriesInDomains(_ directory: UInt, _ domains: UInt, _ expandTilde: Bool) -> UnsafeMutableRawPointer? {
-    let path = FileManagers.directory(directory)
-    return Arrays.autoreleased(path.map { [Strings.autoreleased($0)] } ?? [])
+    return Arrays.autoreleased(FileManagers.directories(directory, domains).map { Strings.autoreleased($0) })
 }
 
 /// File attributes and protection classes; files here are not encrypted

@@ -49,17 +49,18 @@ public func CFCopyHomeDirectoryURLForUser(_ user: id?) -> id? {
     UserAccounts.home(Strings.value(of: user)).flatMap { CFURLs.make(URLs.fileURL($0, isDirectory: true)) }
 }
 
-/// The URLs of a standard directory, +1: one, in the user's home, as
-/// NSSearchPathForDirectoriesInDomains gives it, whatever the domains
-/// (an app's sandbox has every domain's directory in its home). The paths
-/// are always full ones, so expandTilde changes nothing.
+/// The URLs of a standard directory, +1, as
+/// NSSearchPathForDirectoriesInDomains gives them: the one in the user's
+/// home whatever the domains (an app's sandbox has every domain's directory
+/// in its home), then the local domain's at the root if it's asked for. The
+/// paths are always full ones, so expandTilde changes nothing.
 @c(_CFCopySearchPathForDirectoriesInDomains)
 public func CFCopySearchPathForDirectoriesInDomains(_ directory: Int, _ domains: UInt, _ expandTilde: Bool) -> id? {
-    guard domains != 0, directory >= 0, let path = FileManagers.directory(UInt(directory)),
-          let url = URLs.autoreleased(URLs.fileURL(path, isDirectory: true)) else {
-        return Arrays.make([])
+    guard domains != 0, directory >= 0 else { return Arrays.make([]) }
+    let urls = FileManagers.directories(UInt(directory), domains).compactMap {
+        URLs.autoreleased(URLs.fileURL($0, isDirectory: true))
     }
-    return Arrays.make([url])
+    return Arrays.make(urls)
 }
 
 /// The current user's short name, +1.
