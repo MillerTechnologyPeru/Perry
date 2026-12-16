@@ -207,7 +207,7 @@ ControlRef carbon_control_make_root(WindowRef window, OSType kind) {
 ControlRef carbon_root_control(WindowRef window) {
     if (!(window = carbon_window_from(window))) return NULL;
     if (!window->rootView) carbon_window_views_make(window);
-    return window->contentView;
+    return carbon_window_content(window);
 }
 
 void carbon_control_attach(ControlRef control, WindowRef window) {
@@ -239,7 +239,7 @@ ControlRef carbon_control_new(WindowRef window, ControlRef parent, id view, cons
     if (!control) return NULL;
     window->hasRootControl = true;
     Rect place = *bounds;
-    if (parent != window->contentView) carbon_OffsetRect(&place, -parent->bounds.left, -parent->bounds.top);
+    if (parent != carbon_root_control(window)) carbon_OffsetRect(&place, -parent->bounds.left, -parent->bounds.top);
     carbon_view_set_bounds(control, &place);
     carbon_view_add(parent, control);
     return control;
@@ -1638,7 +1638,7 @@ void carbon_KillControls(WindowRef window) {
     if (!(window = carbon_window_from(window))) return;
     if (!window->rootView) return;
     // A program's own reference keeps one that is gone from the window.
-    for (ControlRef each; (each = carbon_view_at_index(window->contentView, 1));) carbon_DisposeControl(each);
+    for (ControlRef each; (each = carbon_view_at_index(carbon_window_content(window), 1));) carbon_DisposeControl(each);
 }
 
 // MARK: Drawing
