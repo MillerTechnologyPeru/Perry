@@ -1,3 +1,4 @@
+import CPerrySCSI
 import struct HardwareKit.MassStorageVolume
 import PerryObjCInterop
 
@@ -73,6 +74,10 @@ enum USBDisks {
                  ("Product Revision Level", NSObject.string(volume.revision)),
                  ("Peripheral Device Type", NSNumber.make(int64: 0)),
                  ("IOProviderClass", NSObject.string("IOSCSIPeripheralDeviceNub"))]
+                    // A disk-mode iPod also takes SCSI commands from
+                    // programs, which find it by this.
+                    + (isIPod(volume) ? [("SCSITaskDeviceCategory", NSObject.string("iPodUserClientDevice")),
+                                         ("USB Serial Number", NSObject.string(volume.usbSerialNumber ?? ""))] : [])
             }
         case .disk:
             let partitioned = volume.partition != nil
@@ -115,6 +120,32 @@ enum USBDisks {
          ("Preferred Block Size", NSNumber.make(int64: 512)),
          ("Size", NSNumber.make(uint64: size)),
          ("IOProviderClass", NSObject.string("IOMedia"))]
+    }
+
+    private static func isIPod(_ volume: MassStorageVolume) -> Bool {
+        volume.usbVendorID == 0x05ac && volume.model == "iPod"
+    }
+
+    /// The entries whose properties include all of `wanted`.
+    static func matching(properties wanted: NSDictionary) -> [Handle] {
+        let keys = wanted.keys()
+        guard !keys.isEmpty else { return [] }
+        return all(in: MassStorageVolume.all()).filter { handle in
+            guard let entry = entry(handle) else { return false }
+            return keys.allSatisfy { key in
+                guard let value = wanted.object(key) else { return false }
+                return entry.property(key)?.isEqual(value) ?? false
+            }
+        }
+    }
+
+    /// An iPod's SCSITaskDevice plug-in; nil for anything else.
+    static func scsiPlugin(for handle: Handle) -> UnsafeMutableRawPointer? {
+        guard handle & 0xffff_0000 == base | Kind.nub.rawValue << 16 else { return nil }
+        let disk = Int((handle >> 8) & 0xff)
+        guard let volume = MassStorageVolume.all().first(where: { $0.diskIndex == disk }), isIPod(volume),
+              let serial = volume.usbSerialNumber else { return nil }
+        return perry_scsi_plugin(serial, volume.revision)
     }
 
     /// The entries of a class, or of a BSD name.
