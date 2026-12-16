@@ -718,6 +718,10 @@ open class NSApplication: NSResponder {
     /// swizzles this method, so it must be here).
     @ObjCMethod("orderFrontColorPanel:")
     func orderFrontColorPanel(_ sender: NSObject?) {
+        if let inspector = Windows.key?.firstResponder()?.as(NSTextView.self)?.inspector {
+            inspector.showTextColors()
+            return
+        }
         guard let cls = Classes.named("NSColorPanel"), let panel = Send.object(cls.pointer, "sharedColorPanel") else { return }
         Send.void(panel, "orderFront:", sender?.objcObject)
     }

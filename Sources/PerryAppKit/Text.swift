@@ -151,7 +151,8 @@ enum Text {
             piece.text = text
             let w = self.width(text, font: run.font)
             if let last = line.pieces.indices.last, line.pieces[last].run.font === run.font, line.pieces[last].run.color === run.color,
-               line.pieces[last].run.underline == run.underline {
+               line.pieces[last].run.underline == run.underline, line.pieces[last].run.strikethrough == run.strikethrough,
+               line.pieces[last].run.background === run.background {
                 line.pieces[last].run.text += text
                 line.pieces[last].width = self.width(line.pieces[last].run.text, font: run.font)
             } else {
@@ -321,7 +322,7 @@ enum Text {
         CG.setTextDrawingMode(context, 0)
         CG.setTextMatrix(context, CGAffineTransform(a: 1, b: 0, c: 0, d: flipped ? -1 : 1, tx: 0, ty: 0))
         CG.setTextPosition(context, point.x, point.y)
-        show(run.text, in: context)
+        if run.text != "\t" { show(run.text, in: context) }
         let thickness = max(1, run.font.size / 14)
         if run.underline {
             let y = flipped ? point.y + thickness * 1.5 : point.y - thickness * 2.5

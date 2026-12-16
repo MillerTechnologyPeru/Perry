@@ -47,6 +47,30 @@ reports:
         caption: Two typed lines before correcting “Tahox”
       - url: https://github.com/user-attachments/assets/556a7df4-39c0-4368-866b-beb28a879d70
         caption: The second line after correction to “Tahoe 26.”
+  - pr: 744
+    date: 2026-12-15
+    perry: "0bae2f04"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.20"
+    hardware: Dell OptiPlex 7020
+    os: Debian 13
+    resolution: "778x476"
+    env:
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_APPEARANCE=dark"
+    level: 3
+    source: body
+    notes: The toolbar formats selected text and subsequent typing. Swatches, the color wheel, brightness, opacity and clearing highlights work without diagnostic fallbacks.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/c01b2390-813f-4866-96d9-20abaa7c6b77
+        caption: Blank rich text document with the formatting toolbar and tab ruler
+      - url: https://github.com/user-attachments/assets/3074860b-08cb-4e49-bd57-7cb6c02537ec
+        caption: Centered heading, highlighted text and a custom color applied with the wheel
+      - url: https://github.com/user-attachments/assets/74209376-76e0-4dad-b015-0c574247f8a5
+        caption: Text color palette alongside the Colors panel with brightness and opacity controls
 ---
 
 ## macOS Tahoe 26.7.4
@@ -58,8 +82,20 @@ the first keystroke. Typing on two lines, moving the caret and correcting
 diagnostic continue modes were unset.
 
 The test used an incremental build based on cf351e38 with the changes
-from the PR before rebasing. The highlight menu is empty. Rich-text
-formatting, saving and reopening remain unverified.
+from the PR before rebasing. At that point the highlight menu was empty.
+
+[PR #744](https://github.com/MillerTechnologyPeru/Perry/pull/744) tested
+the rich text toolbar and ruler in dark mode. Font family, style, size,
+underline, strikethrough, paragraph alignment, list prefixes and tab stops
+worked in an untitled document. The swatches and Colors panel changed
+selected text. After adjusting brightness and opacity, typing continued
+in the chosen color. Choosing No Color after typing highlighted “abc”
+left “def” unhighlighted on the same line.
+
+This run used a cached incremental build before rebasing, with both
+diagnostic continue modes unset. Lists use plain text prefixes. The
+Colors panel supports the wheel, brightness and opacity. Saving and
+reopening formatted documents remain unverified.
 
 ## Mac OS X Leopard
 
