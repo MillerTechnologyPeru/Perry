@@ -328,6 +328,8 @@ open class NSApplication: NSResponder {
     @ObjCMethod("terminate:")
     func terminate(_ sender: NSObject?) {
         guard !terminationPending else { return }
+        let selector = "preventsApplicationTerminationWhenModal"
+        if Send.bool(modalWindow?.objcObject, selector) || Sheets.sheets.contains(where: { Send.bool($0.sheet.objcObject, selector) }) { return }
         terminationPending = true
         switch Send.reply(delegateObject, "applicationShouldTerminate:", objcObject) {
         case 0:
