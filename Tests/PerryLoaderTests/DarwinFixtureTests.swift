@@ -121,6 +121,17 @@ struct DarwinFixtureTests {
         #expect(frames[0] == frames[1], "frames differ, in \(scratch.path)")
     }
 
+    /// An iOS app starts with / as its working directory, so a path with no
+    /// leading slash finds what the absolute one does; a Mac app keeps the
+    /// directory it was run from.
+    @Test("An iOS app starts in /",
+          .enabled(if: DarwinFixtures.built("Bearing") && !DarwinFixtures.isMacApp("Bearing"), "needs Bearing built as an iOS app"))
+    func iOSAppStartsAtRoot() throws {
+        let result = try runPerry([DarwinFixtures.app("Bearing").path])
+        #expect(result.status == 0, "\(result.stderr)")
+        #expect(result.stdout == "directory: /\nresource without a leading slash: found\n")
+    }
+
     /// Each app's stdout must match what it prints with Apple's Foundation
     /// on macOS, recorded by Scripts/build-darwin-fixtures.sh.
     @Test("Apps print exactly what they print on Darwin", arguments: DarwinFixtures.withReference)
