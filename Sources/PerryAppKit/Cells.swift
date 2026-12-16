@@ -1778,7 +1778,7 @@ open class NSPopUpButtonCell: NSButtonCell {
         guard let context = NSGraphicsContext.currentCG else { return }
         let bezel = CGRect(x: frame.minX + 1, y: frame.midY - min(frame.height, 22) / 2 + 0.5, width: frame.width - 2, height: min(frame.height, 22) - 1)
         if bordered {
-            CG.fill(CG.roundedRect(bezel, radius: 5), NSColor.whiteColor(), in: context)
+            CG.fill(CG.roundedRect(bezel, radius: 5), NSColor.controlBackgroundColor(), in: context)
             CG.stroke(CG.roundedRect(bezel, radius: 5), NSColor(white: 0, alpha: 0.2), width: 0.5, in: context)
             let button = CGRect(x: bezel.maxX - 17, y: bezel.minY + 2, width: 15, height: bezel.height - 4)
             CG.fill(CG.roundedRect(button, radius: 3.5), NSColor.controlAccentColor(), in: context)
@@ -1972,7 +1972,7 @@ open class NSSegmentedCell: NSActionCell {
         guard let context = NSGraphicsContext.currentCG else { return }
         let bezel = CGRect(x: frame.minX + 1, y: frame.midY - min(frame.height, 22) / 2 + 0.5, width: frame.width - 2, height: min(frame.height, 22) - 1)
         let textured = Send.bool(objcObject, "_isTextured") || (segmentStyle == 0 && view?.superview is ToolbarView)
-        let bezelColor = textured ? NSColor(white: 0.76, alpha: 1) : NSColor.whiteColor()
+        let bezelColor = textured ? NSColor(white: 0.76, alpha: 1) : NSColor.controlBackgroundColor()
         CG.fill(CG.roundedRect(bezel, radius: 5), bezelColor, in: context)
         CG.stroke(CG.roundedRect(bezel, radius: 5), NSColor(white: 0, alpha: 0.2), width: 0.5, in: context)
         for (index, rect) in frames(in: bezel).enumerated() {
