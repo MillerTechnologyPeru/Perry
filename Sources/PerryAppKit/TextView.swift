@@ -1286,8 +1286,16 @@ open class NSTextView: NSText {
         let replacement = NSObject(objCReturnValue: text.objCReturnValue())
         guard ask(objcObject, ObjCRuntime.selector("shouldChangeTextInRange:replacementString:"), range, replacement.objcObject) else { return }
         if isString {
+            let attributes = inspector?.attributesForInsertion()
             storage.replaceText(in: range, with: text)
-            applyFont(typingFont, to: NSRange(location: range.location, length: UInt(text.utf16.count)))
+            let inserted = NSRange(location: range.location, length: UInt(text.utf16.count))
+            if let attributes, inserted.length > 0 {
+                // Replacing the full attribute set also clears a preceding
+                // foreground or highlight when the user picks No Color.
+                storage.setAttributes(attributes, range: inserted)
+            } else {
+                applyFont(typingFont, to: inserted)
+            }
         } else {
             typealias Replace = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, NSRange, UnsafeMutableRawPointer?) -> Void
             unsafeBitCast(ObjCRuntime.msgSend, to: Replace.self)(storage.objcObject, ObjCRuntime.selector("replaceCharactersInRange:withAttributedString:"),
@@ -1415,6 +1423,7 @@ open class NSTextView: NSText {
 
     /// Sends the selection's changes to the delegate and observers.
     private func selectionChanged() {
+        inspector?.selectionChanged()
         setNeedsDisplay(true)
         let notification = NSNotification.make(name: "NSTextViewDidChangeSelectionNotification", object: self)
         if Send.responds(delegateObject, "textViewDidChangeSelection:") { Send.void(delegateObject, "textViewDidChangeSelection:", notification.objcObject) }
@@ -1531,6 +1540,7 @@ open class NSTextView: NSText {
     @ObjCMethod("setRichText:") func setRichText(_ value: Bool) {
         richText = value
         if !value { importsGraphics = false }
+        if usesInspectorBar() { enclosingScrollView()?.as(NSScrollView.self)?.tile() }
     }
     @ObjCMethod("drawsBackground") func textDrawsBackground() -> Bool { drawsBackground }
     @ObjCMethod("setDrawsBackground:") func setDrawsBackground(_ value: Bool) { drawsBackground = value; setNeedsDisplay(true) }
@@ -1581,11 +1591,11 @@ open class NSTextView: NSText {
     }
     @ObjCMethod("setUsesFontPanel:") func setUsesFontPanel(_ value: Bool) {}
     @ObjCMethod("isRulerVisible") func isRulerVisible() -> Bool {
-        (enclosingScrollView() as? NSScrollView)?.rulersVisible ?? switches["RulerVisible"] ?? false
+        enclosingScrollView()?.as(NSScrollView.self)?.rulersVisible ?? switches["RulerVisible"] ?? false
     }
     @ObjCMethod("setRulerVisible:") func setRulerVisible(_ value: Bool) {
         switches["RulerVisible"] = value
-        (enclosingScrollView() as? NSScrollView)?.setRulersVisible(value)
+        enclosingScrollView()?.as(NSScrollView.self)?.setRulersVisible(value)
     }
     @ObjCMethod("layoutOrientation") func layoutOrientation() -> Int { switches["VerticalLayout"] == true ? 1 : 0 }
     @ObjCMethod("setLayoutOrientation:") func setLayoutOrientation(_ value: Int) {
@@ -1595,7 +1605,11 @@ open class NSTextView: NSText {
     @ObjCMethod("usesRuler") func usesRuler() -> Bool { switches["UsesRuler"] ?? false }
     @ObjCMethod("setUsesRuler:") func setUsesRuler(_ value: Bool) { switches["UsesRuler"] = value }
     @ObjCMethod("usesInspectorBar") func usesInspectorBar() -> Bool { switches["UsesInspectorBar"] ?? false }
-    @ObjCMethod("setUsesInspectorBar:") func setUsesInspectorBar(_ value: Bool) { switches["UsesInspectorBar"] = value }
+    @ObjCMethod("setUsesInspectorBar:") func setUsesInspectorBar(_ value: Bool) {
+        cachedFragments = nil
+        switches["UsesInspectorBar"] = value
+        enclosingScrollView()?.as(NSScrollView.self)?.tile()
+    }
     @ObjCMethod("isIncrementalSearchingEnabled") func isIncrementalSearchingEnabled() -> Bool { switches["IncrementalSearchingEnabled"] ?? false }
     @ObjCMethod("setIncrementalSearchingEnabled:") func setIncrementalSearchingEnabled(_ value: Bool) { switches["IncrementalSearchingEnabled"] = value }
     @ObjCMethod("usesAdaptiveColorMappingForDarkAppearance") func usesAdaptiveColorMappingForDarkAppearance() -> Bool { switches["UsesAdaptiveColorMappingForDarkAppearance"] ?? false }
@@ -1635,7 +1649,10 @@ open class NSTextView: NSText {
     @ObjCMethod("setLinkTextAttributes:") func setLinkTextAttributes(_ value: NSObject?) { linkTextAttributesObject = value }
     @ObjCMethod("selectedTextAttributes") func selectedTextAttributes() -> NSObject? { selectedTextAttributesObject }
     @ObjCMethod("setSelectedTextAttributes:") func setSelectedTextAttributes(_ value: NSObject?) { selectedTextAttributesObject = value; setNeedsDisplay(true) }
-    @ObjCMethod("setTypingAttributes:") func setTypingAttributes(_ value: NSObject?) { typingAttributesObject = value }
+    @ObjCMethod("setTypingAttributes:") func setTypingAttributes(_ value: NSObject?) {
+        typingAttributesObject = value
+        if usesInspectorBar() { cachedFragments = nil; setNeedsDisplay(true) }
+    }
     @ObjCMethod("typingAttributes") func typingAttributes() -> NSObject { typingAttributesObject ?? NSMutableDictionary.empty() }
     @ObjCMethod("defaultParagraphStyle") func defaultParagraphStyle() -> NSObject? { defaultParagraphStyleObject }
     @ObjCMethod("setDefaultParagraphStyle:") func setDefaultParagraphStyle(_ value: NSObject?) { defaultParagraphStyleObject = value }
@@ -1753,11 +1770,48 @@ open class NSTextView: NSText {
         let padding = container?.lineFragmentPadding ?? 5
         let width = max(1, bounds.width - 2 * (textContainerInset.width + padding))
         let (runs, style) = runs()
-        let result = Self.makeFragments(runs: runs, style: style, text: string, width: width,
+        var result = Self.makeFragments(runs: runs, style: style, text: string, width: width,
                                         origin: CGPoint(x: textContainerInset.width + padding, y: textContainerInset.height),
                                         minimumHeight: Text.lineHeight(effectiveFont))
+        if usesInspectorBar() { position(&result, width: width) }
         cachedFragments = result
         return result
+    }
+
+
+    /// Use the same line origins for drawing, insertion points and hit testing.
+    /// Paragraph styles are per range, even when several paragraphs fit in the view.
+    private func position(_ lines: inout [Fragment], width: CGFloat) {
+        guard let storage else { return }
+        let text = Array(string.utf16)
+        var paragraph: NSParagraphStyle?
+        var first = true
+        for i in lines.indices {
+            let range = lines[i].range
+            if first {
+                let source: NSDictionary?
+                if range.lowerBound < text.count {
+                    source = storage.attributes(at: UInt(range.lowerBound), effectiveRange: nil).map(NSDictionary.init)
+                } else {
+                    source = typingAttributesObject?.as(NSDictionary.self)
+                }
+                paragraph = source?.object(forKey: "NSParagraphStyle")?.as(NSParagraphStyle.self)
+            }
+            first = range.upperBound >= text.count || (range.upperBound > 0 && text[range.upperBound - 1] == 10)
+            let mode = paragraph?.alignment ?? alignment
+            var line = lines[i].line
+            let justify = mode == 3 && !first
+            if justify || line.text.contains("\t") {
+                let stops = paragraph?.tabStops?.as(NSArray.self)?.elements.compactMap { $0.as(NSTextTab.self)?.location } ?? []
+                let interval = paragraph?.defaultTabInterval ?? 0
+                line.spaceWords(width: width, justify: justify, stops: stops, interval: interval > 0 ? interval : 28)
+                lines[i].line = line
+                lines[i].rect.size.width = line.width
+            }
+            let space = max(0, width - line.width)
+            if mode == 1 { lines[i].rect.origin.x += (space / 2).rounded() }
+            if mode == 2 { lines[i].rect.origin.x += space }
+        }
     }
 
     static func makeFragments(runs: [TextRun], style: TextStyle, text: String, width: CGFloat,
@@ -1862,6 +1916,12 @@ open class NSTextView: NSText {
             CG.fillRect(context, CGRect(x: x(of: selection.lowerBound, in: line), y: line.rect.minY, width: 1, height: line.rect.height))
         }
         CG.restoreGState(context)
+        if usesInspectorBar() {
+            for fragment in fragments where fragment.rect.maxY >= rect.minY && fragment.rect.minY <= rect.maxY {
+                Text.draw([fragment.line], in: fragment.rect)
+            }
+            return
+        }
         let padding = container?.lineFragmentPadding ?? 5
         let (runs, style) = runs()
         let area = CGRect(x: textContainerInset.width + padding, y: textContainerInset.height,
@@ -1877,6 +1937,7 @@ open class NSTextView: NSText {
     override func mouseDown(_ eventObject: NSObject?) {
         guard selectable || editable, let event = eventObject?.as(NSEvent.self) else { return }
         if let window = Send.object(objcObject, "window") { _ = Send.bool(window, "makeFirstResponder:", objcObject) }
+        inspector?.dismiss()
         let index = characterIndex(at: point(of: event))
         Trace.log("text view: mouse down at \(point(of: event)), character \(index)")
         switch event.clickCount {
@@ -1912,6 +1973,7 @@ open class NSTextView: NSText {
     @ObjCMethod("keyDown:")
     override func keyDown(_ eventObject: NSObject?) {
         guard editable || selectable, let event = eventObject?.as(NSEvent.self) else { return super.keyDown(eventObject) }
+        if inspector?.handleKey(event) == true { return }
         let flags = event.modifierFlags
         let shift = flags & ModifierFlags.shift != 0, command = flags & ModifierFlags.command != 0, option = flags & ModifierFlags.option != 0
         let typed = event.characters
@@ -2113,5 +2175,47 @@ open class NSTextLayoutManager: NSObject {
     @ObjCMethod("documentRange") func documentRange() -> NSTextRange? { content?.documentRange() }
     @ObjCMethod("ensureLayoutForRange:") func ensureLayout(for range: NSTextRange?) {
         textContainer()?.textView?.setNeedsDisplay(true)
+    }
+}
+
+extension Text.Line {
+    /// Keep the separator in its own piece. Its width advances both the
+    /// glyph origin and the cursor, without changing the stored string.
+    mutating func spaceWords(width available: CGFloat, justify: Bool, stops: [CGFloat], interval: CGFloat) {
+        let gaps = text.filter { $0 == " " }.count
+        let extra = justify && gaps > 0 ? max(0, available - width) / CGFloat(gaps) : 0
+        let original = pieces
+        pieces.removeAll(keepingCapacity: true)
+        width = 0
+        for piece in original {
+            var run = piece.run
+            var word = ""
+            func flush() {
+                guard !word.isEmpty else { return }
+                run.text = word
+                let advance = Text.width(word, font: run.font)
+                pieces.append((run, advance))
+                width += advance
+                word = ""
+            }
+            for character in piece.run.text {
+                guard character == "\t" || (extra > 0 && character == " ") else {
+                    word.append(character)
+                    continue
+                }
+                flush()
+                run.text = String(character)
+                let advance: CGFloat
+                if character == "\t" {
+                    let next = stops.first { $0 > width } ?? ((width / interval).rounded(.down) + 1) * interval
+                    advance = next - width
+                } else {
+                    advance = Text.width(" ", font: run.font) + extra
+                }
+                pieces.append((run, advance))
+                width += advance
+            }
+            flush()
+        }
     }
 }
