@@ -178,6 +178,9 @@ open class UIApplication: UIResponder {
         return true
     }
 
+    @ObjCMethod("buildMenuWithBuilder:")
+    func buildMenu(_ builder: PerryMainMenuBuilder) {}
+
     /// The app opens its own URLs (IncomingURLs); no other app can open
     /// URLs here.
     @ObjCMethod("canOpenURL:") func canOpenURL(_ url: NSObject?) -> Bool { IncomingURLs.isOwn(url) }
