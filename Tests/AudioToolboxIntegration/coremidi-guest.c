@@ -25,6 +25,37 @@ int main(void) {
     assert(MIDIInputPortCreateWithProtocol(client, CFSTR("Guest input"), kMIDIProtocol_2_0, &input, receive) == noErr);
     assert(MIDIDestinationCreateWithProtocol(client, CFSTR("Guest destination"), kMIDIProtocol_2_0, &destination, receive) == noErr);
     assert(MIDIOutputPortCreate(client, CFSTR("Guest output"), &output) == noErr);
+    assert(MIDIGetNumberOfExternalDevices() == 0 && MIDIGetExternalDevice(0) == 0);
+    assert(CFEqual(kMIDIPropertyAdvanceScheduleTimeMuSec, CFSTR("advanceScheduleTimeMuSec")));
+    assert(CFEqual(kMIDIPropertyConnectionUniqueID, CFSTR("connectionUniqueID")));
+    assert(CFEqual(kMIDIPropertyImage, CFSTR("image")));
+    assert(CFEqual(kMIDIPropertyMaxSysExSpeed, CFSTR("maxSysExSpeed")));
+    assert(CFEqual(kMIDIPropertyPrivate, CFSTR("private")));
+    assert(CFEqual(kMIDIPropertySingleRealtimeEntity, CFSTR("singleRealtimeEntity")));
+
+    assert(MIDIObjectSetIntegerProperty(destination, kMIDIPropertyPrivate, 1) == noErr);
+    assert(MIDIObjectSetStringProperty(destination, kMIDIPropertyName, CFSTR("Renamed")) == noErr);
+    assert(MIDIObjectSetStringProperty(destination, kMIDIPropertyPrivate, CFSTR("1")) == kMIDIWrongPropertyType);
+    SInt32 hidden = 0;
+    assert(MIDIObjectGetIntegerProperty(destination, kMIDIPropertyPrivate, &hidden) == noErr && hidden == 1);
+    CFPropertyListRef properties = NULL;
+    assert(MIDIObjectGetProperties(destination, &properties, false) == noErr && properties);
+    CFStringRef renamed = CFDictionaryGetValue(properties, kMIDIPropertyName);
+    assert(renamed && CFEqual(renamed, CFSTR("Renamed")));
+    CFRelease(properties);
+
+    CFDataRef data = NULL;
+    assert(MIDIObjectGetDataProperty(destination, kMIDIPropertyName, &data) == kMIDIWrongPropertyType && !data);
+    assert(MIDIObjectGetDataProperty(destination, kMIDIPropertyConnectionUniqueID, &data) == kMIDIUnknownProperty && !data);
+    SInt32 unique = 0;
+    assert(MIDIObjectGetIntegerProperty(source, kMIDIPropertyUniqueID, &unique) == noErr);
+    assert(MIDIObjectSetIntegerProperty(destination, kMIDIPropertyUniqueID, unique) == kMIDIIDNotUnique);
+    assert(MIDIObjectSetIntegerProperty(destination, kMIDIPropertyUniqueID, 0x68314455) == noErr);
+    MIDIObjectRef byID = 0;
+    MIDIObjectType type = kMIDIObjectType_Other;
+    assert(MIDIObjectFindByUniqueID(0x68314455, &byID, &type) == noErr);
+    assert(byID == destination && type == kMIDIObjectType_Destination);
+
     assert(MIDIPortConnectSource(input, source, &context) == noErr);
     MIDIEventList events;
     MIDIEventPacket *packet = MIDIEventListInit(&events, kMIDIProtocol_2_0);
