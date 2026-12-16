@@ -54,6 +54,10 @@ public func perry_objc_peer(_ object: id?) -> UnsafeMutableRawPointer? { object.
 @c(_perry_objc_peerWillDeinitialize)
 public func perry_objc_peerWillDeinitialize(_ object: id?) -> Bool { object.map(Objects.peerWillDeinitialize) ?? false }
 
+/// Whether the object is being deallocated.
+@c(_perry_objc_isDeallocating)
+public func perry_objc_isDeallocating(_ object: id?) -> Bool { object.map(Objects.isDeallocating) ?? false }
+
 @c(_objc_autorelease)
 public func objc_autorelease(_ object: id?) -> id? {
     object.map(Objects.autorelease)
