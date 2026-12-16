@@ -347,15 +347,37 @@ open class NSButton: NSControl {
     override public class var objCInstanceVariables: [ObjCInstanceVariable] {
         let size = MemoryLayout<Int>.size
         return [ObjCInstanceVariable("_perryTintProminence", size: size,
-                                     alignment: size == 8 ? 3 : 2, types: size == 8 ? "q" : "i")]
+                                     alignment: size == 8 ? 3 : 2, types: size == 8 ? "q" : "i"),
+                ObjCInstanceVariable("_perrySymbolConfiguration", types: "@")]
     }
 
     private static let tintProminenceOffset = ObjCRuntime.ivarOffset(NSButton.objCClass, "_perryTintProminence")!
+    private static let symbolConfigurationOffset = ObjCRuntime.ivarOffset(NSButton.objCClass, "_perrySymbolConfiguration")!
+
+    private final var storedSymbolConfiguration: UnsafeMutableRawPointer? {
+        objcObject.load(fromByteOffset: Self.symbolConfigurationOffset, as: UnsafeMutableRawPointer?.self)
+    }
+
+    deinit {
+        ObjCRuntime.release(storedSymbolConfiguration)
+    }
 
     var buttonCell: NSButtonCell? { cellObject?.as(NSButtonCell.self) }
 
+    private static let initialButtonFrame = CGRect(x: 0, y: 0, width: 80, height: 32)
+
     static func make(title: String?, image: NSObject?, target: NSObject?, action: ObjCSelector?) -> NSButton {
-        let button = NSButton(frame: CGRect(x: 0, y: 0, width: 80, height: 32))
+        configure(NSButton(frame: initialButtonFrame), title: title, image: image, target: target, action: action)
+    }
+
+    private static func make(_ cls: ObjCClass, title: String?, image: NSObject?, target: NSObject?, action: ObjCSelector?) -> NSButton? {
+        guard let allocated = Send.object(cls.pointer, "alloc"),
+              let initialized = Send.initWithFrame(allocated, initialButtonFrame),
+              let button = NSObject(objcObject: initialized, ownership: .adopt).as(NSButton.self) else { return nil }
+        return configure(button, title: title, image: image, target: target, action: action)
+    }
+
+    private static func configure(_ button: NSButton, title: String?, image: NSObject?, target: NSObject?, action: ObjCSelector?) -> NSButton {
         button.title = title ?? ""
         button.image = image
         button.target = target?.objcObject
@@ -413,23 +435,27 @@ open class NSButton: NSControl {
     }
 
     @ObjCClassMethod("buttonWithTitle:target:action:")
-    static func button(title: String?, target: NSObject?, action: ObjCSelector?) -> NSButton { make(title: title, image: nil, target: target, action: action) }
+    static func button(_ cls: ObjCClass, title: String?, target: NSObject?, action: ObjCSelector?) -> NSButton? {
+        make(cls, title: title, image: nil, target: target, action: action)
+    }
     @ObjCClassMethod("buttonWithImage:target:action:")
-    static func button(image: NSObject?, target: NSObject?, action: ObjCSelector?) -> NSButton { make(title: "", image: image, target: target, action: action) }
+    static func button(_ cls: ObjCClass, image: NSObject?, target: NSObject?, action: ObjCSelector?) -> NSButton? {
+        make(cls, title: "", image: image, target: target, action: action)
+    }
     @ObjCClassMethod("buttonWithTitle:image:target:action:")
-    static func button(title: String?, image: NSObject?, target: NSObject?, action: ObjCSelector?) -> NSButton {
-        make(title: title, image: image, target: target, action: action)
+    static func button(_ cls: ObjCClass, title: String?, image: NSObject?, target: NSObject?, action: ObjCSelector?) -> NSButton? {
+        make(cls, title: title, image: image, target: target, action: action)
     }
     @ObjCClassMethod("checkboxWithTitle:target:action:")
-    static func checkbox(title: String?, target: NSObject?, action: ObjCSelector?) -> NSButton {
-        let button = make(title: title, image: nil, target: target, action: action)
+    static func checkbox(_ cls: ObjCClass, title: String?, target: NSObject?, action: ObjCSelector?) -> NSButton? {
+        guard let button = make(cls, title: title, image: nil, target: target, action: action) else { return nil }
         button.buttonType = 3
         button.sizeToFit()
         return button
     }
     @ObjCClassMethod("radioButtonWithTitle:target:action:")
-    static func radioButton(title: String?, target: NSObject?, action: ObjCSelector?) -> NSButton {
-        let button = make(title: title, image: nil, target: target, action: action)
+    static func radioButton(_ cls: ObjCClass, title: String?, target: NSObject?, action: ObjCSelector?) -> NSButton? {
+        guard let button = make(cls, title: title, image: nil, target: target, action: action) else { return nil }
         button.buttonType = 4
         button.sizeToFit()
         return button
@@ -487,7 +513,18 @@ open class NSButton: NSControl {
     @ObjCMethod("setSpringLoaded:") func setSpringLoaded(_ value: Bool) {}
     @ObjCMethod("setMaxAcceleratorLevel:") func setMaxAcceleratorLevel(_ value: Int) {}
     @ObjCMethod("setHasDestructiveAction:") func setHasDestructiveAction(_ value: Bool) {}
-    @ObjCMethod("setSymbolConfiguration:") func setSymbolConfiguration(_ value: NSObject?) {}
+    @ObjCMethod("symbolConfiguration")
+    final func symbolConfiguration() -> NSObject? { storedSymbolConfiguration.map { NSObject($0) } }
+
+    @ObjCMethod("setSymbolConfiguration:")
+    func setSymbolConfiguration(_ value: NSObject?) {
+        let old = storedSymbolConfiguration
+        guard old != value?.objcObject else { return }
+        let copy = Send.object(value?.objcObject, "copy")
+        objcObject.storeBytes(of: copy, toByteOffset: Self.symbolConfigurationOffset, as: UnsafeMutableRawPointer?.self)
+        ObjCRuntime.release(old)
+        valueChanged()
+    }
 
     override var tracksClicks: Bool { true }
 
