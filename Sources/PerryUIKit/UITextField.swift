@@ -430,6 +430,17 @@ open class UITextField: UIControl {
             shown = String(repeating: "•", count: shown.count)
         }
         let editing = Keyboard.isFirstResponder(self)
+        // Keep all digits visible in fixed-width numeric fields when the
+        // fallback font has wider advances than the requested face.
+        var font = self.font
+        let numeric = field.textAlignment == 1 && shown.contains(":") && shown.allSatisfy { $0.isNumber || $0 == ":" }
+        if area.width > 1 && (field.adjustsFontSizeToFitWidth || numeric) {
+            let width = Text.width(shown, font: font)
+            if width > area.width {
+                let minimum = field.adjustsFontSizeToFitWidth ? field.minimumFontSize : font.pointSize() * 0.8
+                font = font.withSize(max(1, minimum, font.pointSize() * (area.width - 1) / width))
+            }
+        }
         // The caret follows the text while editing.
         if editing {
             let typed = field.text ?? ""

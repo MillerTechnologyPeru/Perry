@@ -52,6 +52,39 @@ private func format(_ value: CGFloat) -> String {
 
 @ObjCClass("UIColor")
 open class UIColor: NSObject {
+    @ObjCClassMethod("_catalystAccentColor") static func _catalystAccentColor() -> UIColor { controlAccent() }
+    @ObjCClassMethod("mtui_primaryTextColor") static func mtui_primaryTextColor() -> UIColor { label() }
+    @ObjCClassMethod("mtui_secondaryTextColor") static func mtui_secondaryTextColor() -> UIColor { secondaryLabel() }
+    @ObjCClassMethod("mtui_tertiaryTextColor") static func mtui_tertiaryTextColor() -> UIColor { tertiaryLabel() }
+    @ObjCClassMethod("mtui_disabledTextColor") static func mtui_disabledTextColor() -> UIColor { tertiaryLabel() }
+    @ObjCClassMethod("mtui_primaryColor") static func mtui_primaryColor() -> UIColor { label() }
+    @ObjCClassMethod("mtui_secondaryColor") static func mtui_secondaryColor() -> UIColor { secondaryLabel() }
+    @ObjCClassMethod("mtui_quaternaryColor") static func mtui_quaternaryColor() -> UIColor { systemGray3() }
+    @ObjCClassMethod("mtui_cellHighlightColor") static func mtui_cellHighlightColor() -> UIColor { systemGray4() }
+    @ObjCClassMethod("mtui_foregroundColor") static func mtui_foregroundColor() -> UIColor { secondarySystemBackground() }
+    @ObjCClassMethod("mtui_switchTintColor") static func mtui_switchTintColor() -> UIColor { systemGreen() }
+    @ObjCClassMethod("mtui_stopButtonTextColor") static func timerStopText() -> UIColor { white() }
+    @ObjCClassMethod("mtui_stopButtonTintColor") static func timerStopTint() -> UIColor { systemRed() }
+    @ObjCClassMethod("_controlAccentColor") static func controlAccent() -> UIColor {
+        if let name = NSBundle.main().infoObject(forKey: "NSAccentColorName")?.stringValue,
+           let accent = color(UIColor.objCClass, named: name) {
+            return accent
+        }
+        return systemBlue()
+    }
+    @ObjCClassMethod("mtui_pauseButtonTextColor") static func mtui_pauseButtonTextColor() -> UIColor { systemOrange() }
+    @ObjCClassMethod("mtui_pauseButtonTintColor") static func mtui_pauseButtonTintColor() -> UIColor { systemOrange() }
+    @ObjCClassMethod("mtui_startResumeButtonTextColor") static func mtui_startResumeButtonTextColor() -> UIColor { white() }
+    @ObjCClassMethod("mtui_startResumeButtonTintColor") static func mtui_startResumeButtonTintColor() -> UIColor { systemGreen() }
+    @ObjCClassMethod("mtui_disabledStartButtonTintColor") static func mtui_disabledStartButtonTintColor() -> UIColor { systemGray4() }
+    @ObjCClassMethod("mtui_stopwatchMajorTickMarkColor") static func mtui_stopwatchMajorTickMarkColor() -> UIColor { label() }
+    @ObjCClassMethod("mtui_stopwatchMinorTickMarkColor") static func mtui_stopwatchMinorTickMarkColor() -> UIColor { secondaryLabel() }
+    @ObjCClassMethod("mtui_worldClockMapLandColor")
+    static func worldClockLand() -> UIColor { dynamic(lightGray: 0.78, darkGray: 0.32) }
+    @ObjCClassMethod("mtui_tintColor") static func timerTint() -> UIColor { systemOrange() }
+    @ObjCClassMethod("mtui_backgroundColor") static func timerBackground() -> UIColor { systemBackground() }
+    @ObjCClassMethod("mtui_cellSeparatorColor") static func timerSeparator() -> UIColor { separator() }
+
     static let states = StateTable<ColorState>()
     var state: ColorState { UIColor.states[objcObject] }
 

@@ -161,6 +161,7 @@ enum AppKitNames {
     static let NSAntialiasThresholdChangedNotification = "NSAntialiasThresholdChangedNotification"
     static let NSFontSetChangedNotification = "NSFontSetChangedNotification"
     static let NSViewGlobalFrameDidChangeNotification = "NSViewGlobalFrameDidChangeNotification"
+    static let NSWorkspaceIconAppearanceConfigurationDidChangeNotification = "NSWorkspaceIconAppearanceConfigurationDidChangeNotification"
     static let NSWorkspaceDidLaunchApplicationNotification = "NSWorkspaceDidLaunchApplicationNotification"
     static let NSWorkspaceDidMountNotification = "NSWorkspaceDidMountNotification"
     static let NSWorkspaceDidUnmountNotification = "NSWorkspaceDidUnmountNotification"

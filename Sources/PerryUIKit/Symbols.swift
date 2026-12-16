@@ -172,6 +172,12 @@ enum Symbols {
     }
 
     nonisolated(unsafe) static let drawings: [String: (Pen) -> Void] = [
+        "bell.fill": { pen in
+            pen.circle(12, 3.5, 1.6, filled: true)
+            pen.circle(12, 19.5, 2.5, filled: true)
+            pen.fill([(3, 18), (3, 16.5), (5, 14), (5.5, 9), (6.5, 6.5), (9, 4.5),
+                      (12, 4), (15, 4.5), (17.5, 6.5), (18.5, 9), (19, 14), (21, 16.5), (21, 18)])
+        },
         "checkmark": { check($0, 1) },
         "xmark": { cross($0, 7) },
         "plus": { $0.stroke([(12, 4), (12, 20)]); $0.stroke([(4, 12), (20, 12)]) },

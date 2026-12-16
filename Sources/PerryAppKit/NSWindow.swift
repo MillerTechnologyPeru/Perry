@@ -69,6 +69,32 @@ enum Windows {
 
 @ObjCClass("NSWindow")
 open class NSWindow: NSResponder {
+    // Catalyst owns the desktop window. Use its bounds to position AppKit
+    // sheets without ordering a second copy of the host window onscreen.
+    nonisolated(unsafe) static var catalystHost: NSWindow?
+    @ObjCClassMethod("_perryAttachCatalystWindow:")
+    static func attachCatalystWindow(_ bounds: CGRect) {
+        guard catalystHost == nil, Windows.main == nil,
+              NSApplication.sharedApplication(NSApplication.objCClass) != nil else { return }
+        let host = NSWindow(contentRect: bounds, styleMask: StyleMask.titled, backing: 2, defer: true)
+        catalystHost = host
+        Windows.main = host
+    }
+
+    @ObjCClassMethod("_perryPumpCatalystSheets")
+    static func pumpCatalystSheets() {
+        guard catalystHost != nil, let app = App.shared, Windows.all.contains(where: { $0.visible }) else { return }
+        Events.pump()
+        let events = app.queue
+        app.queue.removeAll(keepingCapacity: true)
+        for event in events {
+            app.currentEvent = event
+            Send.void(app.objcObject, "sendEvent:", event.objcObject)
+        }
+        if !events.isEmpty { Send.void(app.objcObject, "updateWindows") }
+        Windows.drawIfNeeded()
+    }
+
     // AppKit's private methods that Xcode 4's Interface Builder swizzles,
     // so they must be here.
     /// A view to redraw with the default button's pulse, which doesn't run.
@@ -1930,14 +1956,20 @@ enum Sheets {
         switch ended.ending {
         case .handler(let handler):
             sheet.orderOut(nil)
-            if let parent = ended.parent { Send.void(parent.objcObject, "makeKeyAndOrderFront:", nil) }
+            if let parent = ended.parent {
+                if parent === NSWindow.catalystHost { Windows.main = parent }
+                else { Send.void(parent.objcObject, "makeKeyAndOrderFront:", nil) }
+            }
             if let handler { Blocks.call(handler, returnCode) }
         case .delegate(let delegate, let selector, let context):
             if let delegate, let selector {
                 typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer, Int, UnsafeMutableRawPointer?) -> Void
                 unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(delegate, selector.pointer, sheet.objcObject, returnCode, context)
             }
-            if !sheet.visible { if let parent = ended.parent { Send.void(parent.objcObject, "makeKeyAndOrderFront:", nil) } }
+            if !sheet.visible { if let parent = ended.parent {
+                if parent === NSWindow.catalystHost { Windows.main = parent }
+                else { Send.void(parent.objcObject, "makeKeyAndOrderFront:", nil) }
+            } }
         }
     }
 }

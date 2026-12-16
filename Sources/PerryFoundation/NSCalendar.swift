@@ -154,6 +154,10 @@ enum Calendars {
 /// NSCalendar.
 @ObjCClass("NSCalendar")
 public final class NSCalendar: NSObject {
+    @ObjCClassMethod("mtGregorianCalendar") static func gregorian() -> UnsafeMutableRawPointer? {
+        Calendars.autoreleased(Calendars.make(.gregorian))
+    }
+
     override public class func didDefineObjCClass(_ cls: ObjCClass) {
         NSObject.registerObjCCategoryStorageAllocated(cls)
         Calendars.calendarClass = cls.storage

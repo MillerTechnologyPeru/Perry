@@ -566,6 +566,18 @@ public class NSArray: NSObject {
                                        first: false, method: "-[NSArray indexesOfObjectsAtIndexes:options:passingTest:]"))
     }
 
+    @ObjCMethod("na_map:")
+    final func mapObjects(_ block: ObjCBlock) -> NSArray {
+        let transform = block.function(as: (@convention(c) (id, id) -> id?).self)
+        return Arrays.owned(elements.compactMap { transform(block.object, $0) })
+    }
+
+    @ObjCMethod("na_firstObjectPassingTest:")
+    final func firstMatching(_ block: ObjCBlock) -> ObjCObject? {
+        let matches = block.function(as: (@convention(c) (id, id) -> Bool).self)
+        return elements.first { matches(block.object, $0) }.map(ObjCObject.init)
+    }
+
     @ObjCMethod("enumerateObjectsUsingBlock:")
     func enumerate(block: ObjCBlock) {
         let body = block.function(as: (@convention(c) (id, id?, UInt, UnsafeMutablePointer<Bool>) -> Void).self)
@@ -688,6 +700,12 @@ public class NSMutableArray: NSArray {
 
     @ObjCMethod("copyWithZone:")
     override func copy(zone: UnsafeMutableRawPointer?) -> NSArray { Arrays.owned(storage.objects) }
+
+    /// Never add a nil element when a caller requests the optional form.
+    @ObjCMethod("na_safeAddObject:")
+    final func safeAdd(_ element: ObjCObject?) {
+        if let element { add(element) }
+    }
 
     @ObjCMethod("addObject:")
     func add(_ element: ObjCObject?) {

@@ -43,6 +43,7 @@ final class ImageState: ObjectState {
 
 @ObjCClass("UIImage")
 open class UIImage: NSObject {
+    @ObjCClassMethod("mtui_deleteButtonImage") static func timerDeleteImage() -> UIImage? { systemImage(named: "minus.circle.fill") ?? systemImage(named: "minus") }
     static let states = StateTable<ImageState>()
     var state: ImageState { UIImage.states[objcObject] }
 
@@ -381,6 +382,9 @@ open class UIImage: NSObject {
     func stretchable(leftCapWidth: Int, topCapHeight: Int) -> UIImage {
         resizable(capInsets: UIEdgeInsets(top: CGFloat(topCapHeight), left: CGFloat(leftCapWidth), bottom: 0, right: 0))
     }
+
+    @ObjCMethod("_flatImageWithColor:")
+    final func flatImage(with color: UIColor) -> UIImage { withTintColor(color) }
 
     /// The image drawn in `color`, through its alpha.
     @ObjCMethod("imageWithTintColor:")

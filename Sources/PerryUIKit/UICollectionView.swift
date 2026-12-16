@@ -470,7 +470,13 @@ open class UICollectionViewFlowLayout: UICollectionViewLayout {
                 let sizes = line.map { vertical ? $0.size.width : $0.size.height }
                 let used = sizes.reduce(0, +)
                 var position: CGFloat, gap: CGFloat
-                if line.count == 1 {
+                // Keep incomplete rows aligned to the columns of a full uniform row.
+                let breadth = sizes[0]
+                let slots = breadth + interitem > 0 ? ((room + interitem + 0.5) / (breadth + interitem)).rounded(.down) : 0
+                if slots > CGFloat(line.count), sizes.allSatisfy({ $0 == breadth }) {
+                    position = leading
+                    gap = max(interitem, (room - slots * breadth) / (slots - 1))
+                } else if line.count == 1 {
                     position = leading + max(0, (room - used) / 2)
                     gap = 0
                 } else {
@@ -634,6 +640,8 @@ final class CollectionViewState: ObjectState {
     /// The data is to be reloaded at the next layout pass: at first, and
     /// after the data source changes.
     var reloadPending = true
+    /// Only an empty-state background follows the item count.
+    var emptyBackground: WeakObject?
 }
 
 @ObjCClass("UICollectionView")
@@ -941,6 +949,10 @@ open class UICollectionView: UIScrollView {
         for _ in 0..<3 {
             prepareLayoutIfNeeded()
             showElements(in: state.bounds)
+            if let background = collection.backgroundView,
+               collection.emptyBackground?.object == background.objcObject, let counts = collection.counts {
+                background.setHidden(counts.contains { $0 > 0 })
+            }
             if collection.prepared { break }
         }
     }

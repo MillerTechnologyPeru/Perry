@@ -1,4 +1,5 @@
 import CPerryGeometry
+import Glibc
 import PerryObjCInterop
 
 // NSDatePicker and NSDatePickerCell, NSFormCell, NSColorList and
@@ -8,6 +9,44 @@ import PerryObjCInterop
 
 @ObjCClass("NSDatePickerCell")
 open class NSDatePickerCell: NSActionCell {
+    @ObjCMethod("init") public required init() { super.init() }
+    @ObjCMethod("initTextCell:") public required init(textCell text: String?) { super.init(textCell: text) }
+    @ObjCMethod("initImageCell:") public required init(imageCell image: NSImage?) { super.init(imageCell: image) }
+    @ObjCMethod("initWithCoder:")
+    public required init(coder: NSObject?) {
+        super.init(coder: coder)
+        guard let coder else { return }
+        let decoded = Coder(coder: coder)
+        if decoded.has("NSDatePickerElements") { elements = UInt(truncatingIfNeeded: decoded.integer("NSDatePickerElements")) }
+        if decoded.has("NSDatePickerType") { pickerStyle = UInt(truncatingIfNeeded: decoded.integer("NSDatePickerType")) }
+        if decoded.bool("NSDatePickerUseCurrentDateDuringDecoding") {
+            objectValue = NSDate.make(timeIntervalSinceReferenceDate: Clock.absolute)
+        }
+    }
+
+    var clockTime: tm? {
+        guard elements & 0xf0 == 0, elements & 0xc != 0,
+              let date = objectValue, date.responds(to: "timeIntervalSinceReferenceDate") else { return nil }
+        var seconds = time_t(date.sendTimeIntervalSinceReferenceDate() + 978_307_200)
+        var local = tm()
+        localtime_r(&seconds, &local)
+        return local
+    }
+
+    @ObjCMethod("drawInteriorWithFrame:inView:")
+    override func drawInterior(withFrame frame: CGRect, in view: NSView?) {
+        guard let local = clockTime else { return super.drawInterior(withFrame: frame, in: view) }
+        let hour = local.tm_hour % 12
+        let minute = local.tm_min
+        let text = String(hour == 0 ? 12 : hour) + ":" + (minute < 10 ? "0" : "") + String(minute)
+        var style = TextStyle()
+        style.alignment = 2
+        style.maximumLines = 1
+        let height = Text.lineHeight(effectiveFont)
+        let rect = CGRect(x: frame.minX, y: frame.midY - height / 2, width: frame.width, height: height)
+        Text.draw([TextRun(text: text, font: effectiveFont, color: displayColor(textColor))], in: rect, style: style)
+    }
+
     var minDate: NSObject?
     var maxDate: NSObject?
     /// NSDatePickerStyle: text field and stepper 0, clock and calendar 1, text field 2.
@@ -55,7 +94,50 @@ open class NSDatePickerCell: NSActionCell {
 open class NSDatePicker: NSControl {
     @ObjCClassMethod("cellClass") static func datePickerCellClass() -> UnsafeMutableRawPointer? { Classes.named("NSDatePickerCell")?.pointer }
 
+    private var editingMinutes = false
+    private var firstDigit: Int32?
+    @ObjCMethod("acceptsFirstResponder") override func acceptsFirstResponder() -> Bool { enabled && !refusesFirstResponder }
+    @ObjCMethod("mouseDown:")
+    override func mouseDown(_ object: NSObject?) {
+        guard enabled, pickerCell?.clockTime != nil, let event = object?.as(NSEvent.self) else { return super.mouseDown(object) }
+        _ = window?.makeFirstResponder(self)
+        editingMinutes = convert(event.locationInWindow, from: nil).x >= bounds.midX
+        firstDigit = nil
+    }
+    @ObjCMethod("keyDown:")
+    override func keyDown(_ object: NSObject?) {
+        guard enabled, var local = pickerCell?.clockTime, let event = object?.as(NSEvent.self) else { return super.keyDown(object) }
+        let input = event.characters
+        switch input {
+        case "\u{f702}", "\u{f703}", ":", "\t":
+            editingMinutes = input != "\u{f702}"
+            firstDigit = nil
+            return
+        case "\u{f700}", "\u{f701}":
+            let step: Int32 = input == "\u{f700}" ? 1 : -1
+            if editingMinutes { local.tm_min = (local.tm_min + 60 + step) % 60 }
+            else { local.tm_hour = (local.tm_hour + 12 + step) % 12 + (local.tm_hour / 12) * 12 }
+            firstDigit = nil
+        default:
+            guard let digit = Int32(input), (0...9).contains(digit) else { return super.keyDown(object) }
+            let value = (firstDigit ?? 0) * 10 + digit
+            let wasMinutes = editingMinutes
+            if firstDigit == nil && digit <= (editingMinutes ? 5 : 1) { firstDigit = digit }
+            else { firstDigit = nil; editingMinutes = true }
+            if wasMinutes { local.tm_min = value }
+            else if (1...12).contains(value) { local.tm_hour = (local.tm_hour / 12) * 12 + value % 12 }
+            else { return }
+        }
+        local.tm_sec = 0
+        local.tm_isdst = -1
+        let date = NSDate.make(timeIntervalSinceReferenceDate: Double(mktime(&local)) - 978_307_200)
+        setDateValue(date)
+        _ = sendAction(action, to: target.map(NSObject.init))
+    }
+
     private var pickerCell: NSDatePickerCell? { cellObject?.as(NSDatePickerCell.self) }
+    @ObjCMethod("calendar") func pickerCalendar() -> NSObject? { pickerCell?.calendar }
+    @ObjCMethod("setCalendar:") func setCalendar(_ value: NSObject?) { pickerCell?.calendar = value; setNeedsDisplay(true) }
 
     @ObjCMethod("dateValue") func dateValue() -> NSObject? { pickerCell?.objectValue }
     @ObjCMethod("setDateValue:") func setDateValue(_ value: NSObject?) { pickerCell?.objectValue = value; setNeedsDisplay(true) }

@@ -132,10 +132,14 @@ final class ViewState: ObjectState {
         set { geometry.hidden = newValue }
     }
 
+    var needsConstraintUpdate = true
+
     var alpha: CGFloat {
         get { CGFloat(geometry.opacity) }
         set { geometry.opacity = Float(newValue) }
     }
+    var focusEffect: NSObject?
+    var hoverStyle: NSObject?
 }
 
 /// The default size of views a controller makes for itself, and of
@@ -304,6 +308,9 @@ protocol UICoordinateSpace {
 
 @ObjCClass("UIView")
 open class UIView: UIResponder, UICoordinateSpace {
+    // AppSupportUI's optional layout debugging has no overlay here.
+    @ObjCClassMethod("_naui_beginDebuggingAutolayout") static func beginDebuggingAutolayout() {}
+
     static let states = StateTable<ViewState>()
 
     /// The view's state, with its layer, made on first use.
@@ -420,10 +427,19 @@ open class UIView: UIResponder, UICoordinateSpace {
     @ObjCMethod("setTranslatesAutoresizingMaskIntoConstraints:") func setTranslatesAutoresizingMaskIntoConstraints(_ translates: Bool) {
         state.translatesAutoresizingMaskIntoConstraints = translates
     }
-    @ObjCMethod("setNeedsUpdateConstraints") func setNeedsUpdateConstraints() {}
-    @ObjCMethod("updateConstraintsIfNeeded") func updateConstraintsIfNeeded() {}
+    @ObjCMethod("setNeedsUpdateConstraints") func setNeedsUpdateConstraints() {
+        state.needsConstraintUpdate = true
+        setNeedsLayout()
+    }
+    @ObjCMethod("updateConstraintsIfNeeded") func updateConstraintsIfNeeded() {
+        guard state.needsConstraintUpdate else { return }
+        state.needsConstraintUpdate = false
+        if let controller = state.viewController { NSObject(controller).sendUpdateViewConstraints() }
+        sendUpdateConstraints()
+    }
     @ObjCMethod("updateConstraints") func updateConstraints() {}
-    @ObjCMethod("needsUpdateConstraints") func needsUpdateConstraints() -> Bool { false }
+    @ObjCMethod("needsUpdateConstraints") func needsUpdateConstraints() -> Bool { state.needsConstraintUpdate }
+    @ObjCMethod("mtui_isRTL") final func timerIsRTL() -> Bool { effectiveUserInterfaceLayoutDirection() == 1 }
     /// Every property animates inside an animation block.
     @ObjCMethod("_shouldAnimatePropertyWithKey:") func shouldAnimateProperty(withKey key: String?) -> Bool { true }
     /// The subviews put in their layers' order, after the sublayers were
@@ -624,6 +640,10 @@ open class UIView: UIResponder, UICoordinateSpace {
 
     /// The focus group a keyboard's focus moves within: there is no focus
     /// system here, so it's kept only for the getter.
+    @ObjCMethod("hoverStyle") final func hoverStyle() -> NSObject? { state.hoverStyle }
+    @ObjCMethod("setHoverStyle:") final func setHoverStyle(_ style: NSObject?) { state.hoverStyle = style }
+    @ObjCMethod("focusEffect") final func focusEffect() -> NSObject? { state.focusEffect }
+    @ObjCMethod("setFocusEffect:") final func setFocusEffect(_ effect: NSObject?) { state.focusEffect = effect }
     @ObjCMethod("focusGroupIdentifier") func focusGroupIdentifier() -> String? { state.focusGroupIdentifier }
     @ObjCMethod("setFocusGroupIdentifier:")
     func setFocusGroupIdentifier(_ identifier: String?) { state.focusGroupIdentifier = identifier }
@@ -1234,6 +1254,7 @@ open class UIView: UIResponder, UICoordinateSpace {
     func layoutSublayers(of layer: CALayer?) {
         guard layer?.objcObject == state.layer?.objcObject else { return }
         let controller = state.viewController.map { NSObject($0) }
+        updateConstraintsIfNeeded()
         controller?.sendViewWillLayoutSubviews()
         sendLayoutSubviews()
         controller?.sendViewDidLayoutSubviews()
@@ -1493,6 +1514,9 @@ open class UIDropShadowView: UIView {
 
 /// UIView's messages, sent so subclasses' overrides run.
 extension NSObject {
+    @ObjCMethod("updateConstraints") func sendUpdateConstraints()
+    @ObjCMethod("updateViewConstraints") func sendUpdateViewConstraints()
+
     @ObjCMethod("safeAreaInsetsDidChange") func sendSafeAreaInsetsDidChange()
     @ObjCMethod("initWithFrame:")
     func initializeView(frame: CGRect) -> NSObject

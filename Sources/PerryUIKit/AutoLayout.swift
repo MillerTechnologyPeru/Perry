@@ -41,6 +41,7 @@ enum AutoLayout {
         let root: UIView
         let solver = LayoutSolver()
         var items: [UnsafeMutableRawPointer: Item] = [:]
+        var guides: [UnsafeMutableRawPointer: (UILayoutGuide, Item)] = [:]
         /// Multi-line labels, and the height each was given.
         var labels: [(item: Item, height: CGFloat)] = []
 
@@ -144,9 +145,24 @@ enum AutoLayout {
 
         /// An attribute of a guide, whose edges are `insets` inside its
         /// owning view's; of the view itself without insets.
-        func expression(_ view: UIView, _ attribute: Attribute, insets: UIEdgeInsets?) -> LayoutExpression? {
+        func expression(_ view: UIView, _ attribute: Attribute, insets: UIEdgeInsets?, object: UnsafeMutableRawPointer) -> LayoutExpression? {
             guard let insets else { return expression(view, attribute) }
-            let item = item(view)
+            let item: Item
+            // Custom guides have independent variables. Constraining the
+            // guide's edge must not constrain its owner's edge instead.
+            if let guide = NSObject(object).as(UILayoutGuide.self), guide.kind == .custom,
+               UIView.guides[view.objcObject].added.contains(where: { $0.objcObject == object }) {
+                if let existing = guides[object] {
+                    item = existing.1
+                } else {
+                    item = Item(view, solved: true)
+                    guides[object] = (guide, item)
+                    solver.add(LayoutExpression(item.width), .greaterOrEqual, strength: LayoutSolver.required)
+                    solver.add(LayoutExpression(item.height), .greaterOrEqual, strength: LayoutSolver.required)
+                }
+            } else {
+                item = self.item(view)
+            }
             let x = LayoutExpression(item.x), y = LayoutExpression(item.y)
             let width = LayoutExpression(item.width), height = LayoutExpression(item.height)
             switch attribute {
@@ -168,12 +184,12 @@ enum AutoLayout {
             let state = constraint.state
             guard let firstObject = state.firstItem, let first = layoutItem(firstObject),
                   let firstAttribute = Attribute(rawValue: state.firstAttribute),
-                  let lhs = expression(first.view, firstAttribute, insets: first.insets) else { return }
+                  let lhs = expression(first.view, firstAttribute, insets: first.insets, object: firstObject) else { return }
             var rhs = LayoutExpression(constant: state.constant)
             if let secondObject = state.secondItem, let secondAttribute = Attribute(rawValue: state.secondAttribute),
                secondAttribute != .notAnAttribute {
                 guard let second = layoutItem(secondObject),
-                      let other = expression(second.view, secondAttribute, insets: second.insets) else { return }
+                      let other = expression(second.view, secondAttribute, insets: second.insets, object: secondObject) else { return }
                 rhs = other * state.multiplier + state.constant
             }
             let relation: LayoutSolver.Relation = state.relation < 0 ? .lessOrEqual : state.relation > 0 ? .greaterOrEqual : .equal
@@ -240,6 +256,9 @@ enum AutoLayout {
                     item.view.sendSetFrame(frame)
                     changed = true
                 }
+            }
+            for (guide, item) in guides.values {
+                guide.guide.solvedFrame = root.convert(item.frame, to: item.view)
             }
             return changed
         }

@@ -1,9 +1,39 @@
 import PerryObjCInterop
 
+private final class ResponderCommands: ObjectState {
+    var commands: [UIKeyCommand] = []
+}
+
 /// UIResponder: the responder chain. A plain responder has no next
 /// responder and does not become first responder.
 @ObjCClass("UIResponder")
 open class UIResponder: NSObject {
+    private static let commandStates = StateTable<ResponderCommands>()
+    @ObjCMethod("dealloc")
+    final func deallocResponder() {
+        UIResponder.commandStates.remove(objcObject)
+        ObjCRuntime.superDealloc(objcObject, definedOn: UIResponder.objCClass.pointer)
+    }
+
+    @ObjCMethod("addKeyCommand:")
+    final func addKeyCommand(_ command: UIKeyCommand) {
+        let state = UIResponder.commandStates[objcObject]
+        if !state.commands.contains(where: { $0.objcObject == command.objcObject }) {
+            state.commands.append(command)
+        }
+    }
+
+    @ObjCMethod("removeKeyCommand:")
+    final func removeKeyCommand(_ command: UIKeyCommand) {
+        UIResponder.commandStates[objcObject].commands.removeAll { $0.objcObject == command.objcObject }
+    }
+
+    @ObjCMethod("keyCommands")
+    final func keyCommands() -> NSObject? {
+        let commands = UIResponder.commandStates[objcObject].commands
+        return commands.isEmpty ? nil : NSMutableArray.of(commands)
+    }
+
     @ObjCMethod("nextResponder")
     func nextResponder() -> NSObject? { nil }
 

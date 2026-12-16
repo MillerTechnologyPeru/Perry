@@ -152,7 +152,30 @@ final class BundleStorage {
         pthread_mutex_lock(tablesLock)
         defer { pthread_mutex_unlock(tablesLock) }
         if let table = tables[path] { return table }
-        let table = (try? Data(contentsOf: URL(filePath: path))).flatMap { PropertyLists.stringsTable(Array($0)) } ?? [:]
+        var table = (try? Data(contentsOf: URL(filePath: path))).flatMap { PropertyLists.stringsTable(Array($0)) } ?? [:]
+        // Newer bundles collect all localizations in a single binary
+        // property list. Cache each language under its .strings path.
+        if directory.hasSuffix(".lproj") {
+            let combined = Paths.appending(resourcePath, name + ".loctable")
+            if tables[combined] == nil {
+                tables[combined] = [:]
+                if let data = try? Data(contentsOf: URL(filePath: combined)),
+                   let (root, _) = PropertyLists.parse(Array(data)), case .dictionary(let languages) = root {
+                    for (language, entry) in languages {
+                        guard case .dictionary(let strings) = entry else { continue }
+                        let key = combined + "/" + language.replacingOccurrences(of: "_", with: "-")
+                        tables[key] = strings.compactMapValues {
+                            if case .string(let text) = $0 { return text }
+                            return nil
+                        }
+                    }
+                }
+            }
+            let language = String(directory.dropLast(6)).replacingOccurrences(of: "_", with: "-")
+            if let translations = tables[combined + "/" + language] {
+                table.merge(translations) { existing, _ in existing }
+            }
+        }
         tables[path] = table
         return table
     }
@@ -595,7 +618,9 @@ public final class NSBundle: NSObject {
     /// bundle it came with.
     @ObjCMethod("classNamed:")
     func classNamed(_ name: String) -> UnsafeMutableRawPointer? {
-        name.withCString { ObjC.getClass($0) }.map { UnsafeMutableRawPointer($0) }
+        if let known = name.withCString({ ObjC.getClass($0) }) { return UnsafeMutableRawPointer(known) }
+        guard load() else { return nil }
+        return name.withCString { ObjC.getClass($0) }.map { UnsafeMutableRawPointer($0) }
     }
 
     @ObjCMethod("principalClass")

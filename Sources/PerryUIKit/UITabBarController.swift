@@ -259,6 +259,10 @@ open class UITabBarController: UIViewController {
         let bounds = view.state.bounds
         let bar = tabBar()
         guard !bar.state.hidden else { return bounds }
+        if bar.bar.inTitlebar {
+            return CGRect(x: bounds.minX, y: bar.state.frame.maxY, width: bounds.width,
+                          height: max(0, bounds.maxY - bar.state.frame.maxY))
+        }
         return CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: max(bar.state.frame.minY - bounds.minY, 0))
     }
 
@@ -269,16 +273,26 @@ open class UITabBarController: UIViewController {
         let bounds = view.state.bounds
         let bar = tabBar()
         // The bar says how tall it is: a subclass may ask for more.
-        let height = bar.sendSizeThatFits(bounds.size).height
+        let measuredHeight = bar.sendSizeThatFits(bounds.size).height
         // A navigation controller's pushed controller may hide the bar:
         // any above its root that asks for that does, until it is popped.
         let hides = tabs.displayed?.as(UINavigationController.self)?.navigation.viewControllers.dropFirst()
             .contains { $0.state.hidesBottomBarWhenPushed } ?? false
+        // On Catalyst the app can hide the phone bar and move its tabs
+        // into a segmented control on the window's toolbar.
+        if MainProgram.isMac, !hides, bar.state.hidden, !tabs.hiddenForPush,
+           let window = view.windowObject, UIWindow(objcObject: window, ownership: .retain)
+               .windowScene()?.titlebar()?.toolbar != nil {
+            bar.bar.inTitlebar = true
+            bar.setHidden(false)
+            bar.setNeedsDisplay()
+        }
         if hides != tabs.hiddenForPush {
             tabs.hiddenForPush = hides
             bar.setHidden(hides)
         }
-        bar.sendSetFrame(CGRect(x: 0, y: bounds.maxY - height, width: bounds.width, height: height))
+        let height = bar.bar.inTitlebar ? tabBarHeight : measuredHeight
+        bar.sendSetFrame(CGRect(x: 0, y: bar.bar.inTitlebar ? bounds.minY : bounds.maxY - height, width: bounds.width, height: height))
         if let displayed = tabs.displayed, let displayedView = displayed.state.view { displayedView.sendSetFrame(contentFrame()) }
     }
 
@@ -322,6 +336,7 @@ final class TabBarState: ObjectState {
     var scrollEdgeAppearance: NSObject?
     /// What the bar last drew, to tell when its items have changed.
     var drawn = ""
+    var inTitlebar = false
 }
 
 /// A bar of tabs along the bottom, each an icon over its title, the
@@ -407,14 +422,23 @@ open class UITabBar: UIView {
 
     nonisolated(unsafe) private static let font = UIFont.systemFont(size: 10)
 
+    private final var addTarget: UIViewController? {
+        guard bar.inTitlebar, let owner = bar.controller,
+              let selected = UITabBarController(objcObject: owner, ownership: .retain).selectedController else { return nil }
+        let controller = selected.as(UINavigationController.self)?.topViewController() ?? selected
+        return controller.responds(to: "showAddView") ? controller : nil
+    }
+
     /// Each item's frame: the bar's width shared equally, the top 49
     /// points high.
     func itemFrames() -> [(item: UITabBarItem, frame: CGRect)] {
         let bounds = state.bounds, items = bar.items
         guard !items.isEmpty else { return [] }
-        let width = bounds.width / CGFloat(items.count)
+        let available = max(0, bounds.width - (bar.inTitlebar ? 100 : 0)) / CGFloat(items.count)
+        let width = bar.inTitlebar ? min(136, available) : available
+        let left = (bounds.width - CGFloat(items.count) * width) / 2
         return items.enumerated().map { index, item in
-            (item, CGRect(x: CGFloat(index) * width, y: 0, width: width, height: min(tabBarHeight, bounds.height)))
+            (item, CGRect(x: left + CGFloat(index) * width, y: 0, width: width, height: min(tabBarHeight, bounds.height)))
         }
     }
 
@@ -425,7 +449,7 @@ open class UITabBar: UIView {
     override func draw(_ rect: CGRect) {
         guard let context = Graphics.current else { return }
         let bounds = state.bounds
-        let background = bar.barTintColor ?? UIColor.gray(0.97), separator = UIColor.separator()
+        let background = bar.barTintColor ?? (bar.inTitlebar ? UIColor.secondarySystemBackground() : UIColor.gray(0.97)), separator = UIColor.separator()
         withExtendedLifetime((background, separator)) {
             CG.setFillColorWithColor(context, background.state.makeCGColor())
             CG.fillRect(context, bounds)
@@ -436,8 +460,29 @@ open class UITabBar: UIView {
         // proxy, else the tint it inherits.
         let tint = state.tintColor ?? appearanceStyle("tintColor") ?? tintColor()
         let unselected = bar.unselectedItemTintColor ?? appearanceStyle("unselectedItemTintColor") ?? UIColor.systemGray()
+        if addTarget != nil {
+            let accent = UIColor.label()
+            CG.setFillColorWithColor(context, accent.state.makeCGColor())
+            CG.fillRect(context, CGRect(x: bounds.maxX - 36, y: 24, width: 18, height: 2))
+            CG.fillRect(context, CGRect(x: bounds.maxX - 28, y: 16, width: 2, height: 18))
+        }
         for (item, frame) in itemFrames() {
             let isSelected = item.objcObject == bar.selected?.objcObject
+            if bar.inTitlebar, let title = item.displayTitle {
+                let font = UIFont.systemFont(size: 15)
+                let size = Text.size(title, font: font)
+                if isSelected, let path = roundedRectPath(CGRect(x: frame.minX + 2, y: frame.minY + 8, width: frame.width - 4, height: frame.height - 16), radius: 10, corners: 15) {
+                    let fill = UIColor.systemGray4()
+                    withExtendedLifetime(fill) {
+                        CG.setFillColorWithColor(context, fill.state.makeCGColor())
+                        CG.addPath(context, path.object)
+                        CG.fillPath(context)
+                    }
+                }
+                Text.draw(title, at: CGPoint(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2),
+                          font: font, color: UIColor.label())
+                continue
+            }
             let color = !item.state.enabled ? UIColor.systemGray3() : isSelected ? tint : unselected
             let icon = isSelected ? (item.tab.selectedImage ?? item.state.image) : item.state.image
             var iconFrame = CGRect(x: frame.midX - 15, y: frame.minY + 5, width: 30, height: 30)
@@ -499,6 +544,10 @@ open class UITabBar: UIView {
     /// A tap selects the item under it, through the controller if there
     /// is one, else telling the delegate.
     func tap(at point: CGPoint) {
+        if point.x >= state.bounds.maxX - 50, let target = addTarget {
+            _ = Application.shared?.sendAction(ObjCSelector("showAddView"), to: target, from: self, for: nil)
+            return
+        }
         guard let index = itemFrames().firstIndex(where: { point.x >= $0.frame.minX && point.x < $0.frame.maxX }) else { return }
         let item = bar.items[index]
         guard item.state.enabled else { return }

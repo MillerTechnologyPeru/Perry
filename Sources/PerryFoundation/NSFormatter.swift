@@ -373,6 +373,35 @@ public final class NSDateFormatter: NSFormatter {
 
     var storage: DateFormatterStorage { DateFormatters.storage(objcObject) }
 
+    /// A copy must keep its own time zone and ICU handle. Several labels
+    /// can share a format while showing dates in different cities.
+    @ObjCMethod("copyWithZone:")
+    override func copy(zone: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer {
+        let result = Storage.allocate(UnsafeMutableRawPointer(DateFormatters.formatterClass))!
+        let copy = DateFormatterStorage()
+        let source = storage
+        source.lock.locked {
+            copy.locale = source.locale
+            copy.timeZone = source.timeZone
+            copy.calendar = source.calendar
+            copy.dateStyle = source.dateStyle
+            copy.timeStyle = source.timeStyle
+            copy.format = source.format
+            copy.lenient = source.lenient
+            copy.amPMSymbols = source.amPMSymbols
+            copy.symbolOverrides = source.symbolOverrides
+            copy.relative = source.relative
+            copy.context = source.context
+            copy.twoDigitStart = source.twoDigitStart
+            copy.defaultDate = source.defaultDate
+            copy.gregorianStart = source.gregorianStart
+            copy.generatesCalendarDates = source.generatesCalendarDates
+            copy.allowsNaturalLanguage = source.allowsNaturalLanguage
+        }
+        Storage.set(result, copy)
+        return result
+    }
+
     @ObjCMethod("init")
     func initialize() -> Self {
         _ = storage

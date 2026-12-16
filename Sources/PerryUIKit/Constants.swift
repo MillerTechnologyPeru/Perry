@@ -3,6 +3,8 @@ import PerryObjCInterop
 /// Notification names.
 @ObjCConstants
 enum Notifications {
+    static let MobileTimerFrameworkPreferencesChanged = "MobileTimerFrameworkPreferencesChanged"
+    static let TLToneIdentifierNone = "none"
     static let UIScreenDidConnectNotification = "UIScreenDidConnectNotification"
     static let UIScreenDidDisconnectNotification = "UIScreenDidDisconnectNotification"
     /// The run loop mode of a scroll view's tracking.

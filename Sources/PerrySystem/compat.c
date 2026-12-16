@@ -1614,6 +1614,12 @@ COMPARE_AND_SWAP(OSAtomicCompareAndSwapPtrBarrier, void *, __ATOMIC_SEQ_CST)
 
 // MARK: - Feature flags and tracing
 
+// Features implemented by the compatibility frameworks that ship enabled on Tahoe.
+bool darwin_os_feature_enabled_impl(const char *domain, const char *feature) DARWIN_SYMBOL(_os_feature_enabled_impl);
+bool darwin_os_feature_enabled_impl(const char *domain, const char *feature) {
+    return domain && feature && !strcmp(domain, "Clock") && !strcmp(feature, "SnoozeDuration");
+}
+
 // Feature flags are as they ship: each one's default.
 bool darwin_os_feature_enabled_simple_impl(const char *domain, const char *feature, bool enabled)
     DARWIN_SYMBOL(_os_feature_enabled_simple_impl);

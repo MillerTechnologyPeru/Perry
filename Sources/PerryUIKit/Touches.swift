@@ -426,6 +426,13 @@ enum Touches {
         scrollView?.scroll.tracking = false
         unhighlight()
         if !delivered { send(.began) }
+        // A field may use its own tap recognizer to choose the segment
+        // to edit. Let it take focus before the recognizer handles the
+        // tap and cancels delivery of touchesEnded to the control.
+        if let field = touch.state.view?.as(UITextField.self), !field.isFirstResponder(),
+           field.state.gestureRecognizers.contains(where: { $0.is(UITapGestureRecognizer.self) }) {
+            _ = field.sendBecomeFirstResponder()
+        }
         touch.state.phase = 3
         send(.ended)
         tapped(touch)

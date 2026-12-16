@@ -61,6 +61,14 @@ extension CompiledAssetCatalog {
         if let (pixels, scale) = pixels(named: name, dark: dark, screenScale: screen), let image = makeImage(pixels) {
             return (image, CGFloat(scale))
         }
+        // CoreUI stores Mac renditions under idiom 7. When the bitmap
+        // uses an unsupported compression, ImageIO can draw the vector
+        // rendition at 144 dpi (two pixels per point).
+        let idiom: UInt16 = MainProgram.idiom == 5 ? 7 : MainProgram.idiom == 1 ? 2 : 1
+        if let pdf = pdf(named: name, dark: dark, idiom: idiom),
+           let image = UIImage.decode(pdf.withUnsafeBytes { NSData.make(bytes: $0.baseAddress, length: UInt($0.count)) }) {
+            return (image, 2)
+        }
         for (file, scale) in extractedImageFiles(named: name, dark: dark, screenScale: screen) {
             guard let data = NSData.contents(ofFile: file), let image = UIImage.decode(data) else { continue }
             return (image, CGFloat(scale))

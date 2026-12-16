@@ -523,3 +523,19 @@ public func UTGetOSTypeFromString(_ string: UnsafeMutableRawPointer?) -> UInt32 
     return (0..<4).reduce(0) { $0 << 8 | UInt32($1 < bytes.count ? bytes[$1] : 0) }
 }
 #endif
+
+/// CoreServices' record for a uniform type identifier. A syntactically
+/// valid identifier need not have a registered declaration.
+@ObjCClass("UTTypeRecord")
+public final class UTTypeRecord: NSObject {
+    var identifier = ""
+    @ObjCClassMethod("typeRecordWithIdentifier:")
+    static func record(_ name: String?) -> UTTypeRecord? {
+        guard let name, !name.isEmpty else { return nil }
+        let value = UTTypeRecord()
+        value.identifier = name
+        return value
+    }
+    @ObjCMethod("isDeclared") func declared() -> Bool { Database.isDeclared(identifier) }
+    @ObjCMethod("identifier") func name() -> String { identifier }
+}

@@ -84,6 +84,7 @@ final class ViewControllerState: ObjectState {
     var storyboardObjects: [NSObject] = []
     /// Where the controller's nib is, from its bundle.
     var nibBundlePath: String?
+    var observedScrollViews: [UInt: WeakObject] = [:]
 }
 
 @ObjCClass("UIViewController")
@@ -170,6 +171,7 @@ open class UIViewController: UIResponder {
             if let bounds = ViewLoading.rootBounds, loaded.state.bounds.size != bounds.size { loaded.setFrame(bounds) }
             performSeguesOnViewLoad()
             sendViewDidLoad()
+            installMobileTimerEmptyView()
         }
         return state.view
     }
@@ -219,6 +221,13 @@ open class UIViewController: UIResponder {
     @ObjCMethod("viewSafeAreaInsetsDidChange") func viewSafeAreaInsetsDidChange() {}
     @ObjCMethod("viewLayoutMarginsDidChange") func viewLayoutMarginsDidChange() {}
     @ObjCMethod("updateViewConstraints") func updateViewConstraints() {}
+
+    @ObjCMethod("_setObservableScrollView:forEdges:")
+    final func setObservableScrollView(_ view: UIScrollView?, edges: UInt) {
+        for edge: UInt in [1, 2, 4, 8] where edges & edge != 0 {
+            state.observedScrollViews[edge] = view.map { WeakObject($0.objcObject) }
+        }
+    }
     @ObjCMethod("didReceiveMemoryWarning") func didReceiveMemoryWarning() {}
 
     @ObjCMethod("viewWillTransitionToSize:withTransitionCoordinator:")

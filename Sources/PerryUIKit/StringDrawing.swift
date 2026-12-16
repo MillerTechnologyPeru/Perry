@@ -80,6 +80,9 @@ extension NSString {
 
     // MARK: With a font
 
+    @ObjCMethod("_legacy_sizeWithFont:")
+    func legacySize(withFont font: UIFont?) -> CGSize { size(withFont: font) }
+
     @ObjCMethod("sizeWithFont:") func size(withFont font: UIFont?) -> CGSize { Text.size(stringValue, font: font ?? UIFont.systemFont(size: 12)) }
 
     @ObjCMethod("sizeWithFont:forWidth:lineBreakMode:")

@@ -402,6 +402,12 @@ public func CTFontGetUIFontType(_ font: ObjectRef?) -> UInt32 {
     return font.traits.symbolic & FontTraits.bold != 0 ? 3 : 2
 }
 
+/// Preserve the original font metrics on hosts without a grade axis.
+@DarwinC("_CTFontCreateCopyOfSystemUIFontWithGrade")
+public func CTFontCreateCopyOfSystemUIFontWithGrade(_ font: ObjectRef?, _ grade: Int32) -> ObjectRef? {
+    CTFontCreateCopyWithAttributes(font, 0, nil, nil)
+}
+
 @DarwinC("_CTFontCreateCopyWithAttributes")
 public func CTFontCreateCopyWithAttributes(_ font: ObjectRef?, _ size: CGFloat, _ matrix: UnsafeRawPointer?, _ attributes: ObjectRef?) -> ObjectRef? {
     guard let font = ProviderFont(font) else { return nil }

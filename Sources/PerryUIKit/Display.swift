@@ -70,7 +70,9 @@ enum Display {
         return min(chosen, max((fits * 4).rounded(.down) / 4, 0.5))
     }()
 
+    private typealias LookupString = @convention(c) (UnsafeRawPointer?, UnsafeMutablePointer<CChar>?, Int32, UnsafeMutablePointer<UInt>?, Pointer?) -> Int32
     private struct X {
+        var lookup: LookupString
         var pending: @convention(c) (Pointer?) -> Int32
         var nextEvent: @convention(c) (Pointer?, Pointer?) -> Int32
         var putImage: @convention(c) (Pointer?, UInt, Pointer?, Pointer?, Int32, Int32, Int32, Int32, UInt32, UInt32) -> Int32
@@ -156,6 +158,7 @@ enum Display {
               let selectInput = bind("XSelectInput", SelectInput.self), let map = bind("XMapWindow", MapWindow.self),
               let internAtom = bind("XInternAtom", InternAtom.self), let setProtocols = bind("XSetWMProtocols", SetProtocols.self),
               let createImage = bind("XCreateImage", CreateImage.self),
+              let lookup = bind("XLookupString", LookupString.self),
               let pending = bind("XPending", (@convention(c) (Pointer?) -> Int32).self),
               let nextEvent = bind("XNextEvent", (@convention(c) (Pointer?, Pointer?) -> Int32).self),
               let putImage = bind("XPutImage", (@convention(c) (Pointer?, UInt, Pointer?, Pointer?, Int32, Int32, Int32, Int32, UInt32,
@@ -180,7 +183,7 @@ enum Display {
               let image = createImage(display, visualOf(display, screen), UInt32(depthOf(display, screen)), 2, 0, data,
                                       UInt32(width), UInt32(height), 32, Int32(width * 4)) else { return }
         (Display.display, Display.window, Display.gc, Display.image, Display.context) = (display, window, gcOf(display, screen), image, context)
-        x = X(pending: pending, nextEvent: nextEvent, putImage: putImage, flush: flush)
+        x = X(lookup: lookup, pending: pending, nextEvent: nextEvent, putImage: putImage, flush: flush)
         _ = flush(display)
         startTimer()
     }
@@ -201,7 +204,10 @@ enum Display {
 
     /// Handles the X events waiting, moves momentum scrolling on, and
     /// redraws when something changed; then again in a sixtieth of a second.
+    nonisolated(unsafe) static var sheetHost: NSObject?
+
     private static func tick() {
+        sheetHost?.pumpCatalystSheets()
         if let compositor {
             let start = Clock.now
             if compositor.handleEvents() { Lifecycle.terminate() }
@@ -286,6 +292,23 @@ enum Display {
                         y: CGFloat(raw.load(fromByteOffset: x + 4, as: Int32.self)) / scale)
             }
             switch type {
+            case 2: // KeyPress
+                guard let backend = Display.x, Keyboard.responder != nil else { return }
+                var symbol: UInt = 0
+                var bytes = [CChar](repeating: 0, count: 64)
+                let count = backend.lookup(raw.baseAddress, &bytes, 64, &symbol, nil)
+                switch symbol {
+                case 0xff08: Keyboard.deleteBackward()
+                case 0xff0d, 0xff8d: Keyboard.returnKey()
+                case 0xff1b: Keyboard.escape()
+                default:
+                    // XLookupString returns Latin-1 text or a control character.
+                    for byte in bytes.prefix(Int(count)) {
+                        let scalar = Unicode.Scalar(UInt8(bitPattern: byte))
+                        if scalar.value >= 32 && scalar.value != 127 { Keyboard.insert(String(scalar)) }
+                    }
+                }
+                dirty = true
             case 4: // ButtonPress
                 let button = raw.load(fromByteOffset: button, as: UInt32.self)
                 switch button {
@@ -433,4 +456,9 @@ enum FrameWork {
         _ = line.withCString { write(2, $0, strlen($0)) }
         (frames, since, totals, longest, displaying, passes, passTime) = (0, now, (0, 0, 0), (0, 0, 0), (0, 0), 0, 0)
     }
+}
+
+extension NSObject {
+    @ObjCMethod("_perryAttachCatalystWindow:") func attachCatalystWindow(_ bounds: CGRect)
+    @ObjCMethod("_perryPumpCatalystSheets") func pumpCatalystSheets()
 }
