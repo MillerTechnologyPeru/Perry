@@ -602,6 +602,11 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
         snprintf(out, out_size, "AppKit");
         return true;
     }
+    if (strstr(install_name, "/IconServices.framework/") || strstr(install_name, "/IconFoundation.framework/") ||
+        strstr(install_name, "/IntlPreferences.framework/")) {
+        snprintf(out, out_size, "AppKit");
+        return true;
+    }
     // SecurityInterface's certificate panels are AppKit panels.
     if (strstr(install_name, "/SecurityInterface.framework/")) {
         snprintf(out, out_size, "AppKit");
@@ -665,6 +670,13 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
         strstr(install_name, "/CoreText.framework/") ||
         strstr(install_name, "/AVKit.framework/") || strstr(install_name, "/AppTrackingTransparency.framework/") ||
         strstr(install_name, "/AdSupport.framework/") ||
+        strstr(install_name, "/AppSupport.framework/") ||
+        strstr(install_name, "/AppSupportUI.framework/") ||
+        strstr(install_name, "/ToneLibrary.framework/") ||
+        strstr(install_name, "/ToneKit.framework/") ||
+        strstr(install_name, "/NetAppsUtilities.framework/") ||
+        strstr(install_name, "/MobileTimerSupport.framework/") || strstr(install_name, "/GeoServices.framework/") ||
+        strstr(install_name, "/MobileTimer.framework/") || strstr(install_name, "/MobileTimerUI.framework/") ||
         strstr(install_name, "/MessageUI.framework/")) {
         snprintf(out, out_size, "UIKit");
         return true;
