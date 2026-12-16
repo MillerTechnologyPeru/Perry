@@ -188,8 +188,8 @@ RUN apt-get update \
 # Metal API on Vulkan, through the C ABI crate on MillerTechnologyPeru's
 # fork: libmetal2vulkan.so, a separate library Metal's provider opens at run
 # time. Built with the Rust its toolchain file pins, which is removed after.
-RUN curl -fsSLo /tmp/m2v.tar.gz https://github.com/MillerTechnologyPeru/metal2vulkan/archive/e998997519d5d13f92a3740f0c036154b82d04d9.tar.gz \
- && echo "7f0c6ac950cd2e91408a6b6363aea035a882d0f0d1d993dfacfc9278a53d6f37  /tmp/m2v.tar.gz" | sha256sum -c - \
+RUN curl -fsSLo /tmp/m2v.tar.gz https://github.com/MillerTechnologyPeru/metal2vulkan/archive/95966f2ad1cf46376ede15b14f018526899802e7.tar.gz \
+ && echo "cb8e0da51cca0fb24800df2f62538c3d428fafd4fc7c5fc5ea05645cc46aef66  /tmp/m2v.tar.gz" | sha256sum -c - \
  && mkdir /tmp/m2v && tar -xzf /tmp/m2v.tar.gz -C /tmp/m2v --strip-components=1 \
         --wildcards '*/capi' '*/crates/metal2vulkan' '*/crates/metal2vulkan-air' '*/crates/metal2vulkan-runtime' \
         '*/Cargo.toml' '*/rust-toolchain.toml' '*/LICENSE*' \
