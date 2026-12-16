@@ -43,7 +43,7 @@ done
 
 darwin_swiftc iphoneos -target "$target" -sdk "$sdk" -module-name _SpriteKit_SwiftUI -parse-as-library \
     -enable-library-evolution -swift-version 5 -O -suppress-warnings -package-name openswiftui \
-    -I "$work/sdk" -I "$products" "$@" -Xcc -DOPENSWIFTUI_LINK_COREUI=0 \
+    -I "$work/sdk-$target" -I "$products" "$@" -Xcc -DOPENSWIFTUI_LINK_COREUI=0 \
     -emit-library $(find Darwin/_SpriteKit_SwiftUI/Sources -name '*.swift' | sort) \
     "$out/SwiftUI.framework/SwiftUI" -framework SpriteKit -framework UIKit \
     -Xlinker -install_name -Xlinker /System/Library/Frameworks/_SpriteKit_SwiftUI.framework/_SpriteKit_SwiftUI \
