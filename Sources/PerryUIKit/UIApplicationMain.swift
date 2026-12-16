@@ -10,7 +10,13 @@ import PerryObjCInterop
 public func UIApplicationMain(_ argc: Int32, _ argv: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?,
                               _ principalClassName: UnsafeMutableRawPointer?,
                               _ delegateClassName: UnsafeMutableRawPointer?) -> Int32 {
+    if MobileTimerBackground.isWorker {
+        ObjCRuntime.autoreleasepool { MobileTimerBackground.run() }
+        NSRunLoop.main().run()
+        return 0
+    }
     ObjCRuntime.autoreleasepool {
+        MobileTimerBackground.claimForeground()
         Launch.run(principalClassName: principalClassName.map { String(objCArgument: $0) },
                    delegateClassName: delegateClassName.map { String(objCArgument: $0) })
     }

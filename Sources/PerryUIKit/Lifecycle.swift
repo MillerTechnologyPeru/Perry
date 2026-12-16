@@ -122,6 +122,7 @@ enum Lifecycle {
                 NSUserDefaults.standardUserDefaults()?.synchronize()
             }
         }
+        MobileTimerBackground.handoff()
         exit(0)
     }
 

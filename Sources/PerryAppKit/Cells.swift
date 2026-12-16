@@ -1114,9 +1114,12 @@ open class NSButtonCell: NSActionCell {
         objectValue = nil
         alternateTitle = decoded.string("NSAlternateContents") ?? ""
         keyEquivalentValue = decoded.string("NSKeyEquivalent") ?? ""
-        keyEquivalentModifierMask = UInt(decoded.integer("NSKeyEquivModMask"))
         let flags = UInt32(truncatingIfNeeded: decoded.integer("NSButtonFlags"))
         let flags2 = UInt32(truncatingIfNeeded: decoded.integer("NSButtonFlags2"))
+        // Compiled nibs pack the device-independent shortcut modifiers in the high byte.
+        keyEquivalentModifierMask = decoded.has("NSKeyEquivModMask")
+            ? UInt(bitPattern: decoded.integer("NSKeyEquivModMask"))
+            : UInt(flags2 >> 8 & 0x00ff_0000)
         bordered = flags & 0x80_0000 != 0
         transparent = flags & 0x8000 != 0
         bezelStyle = UInt(flags2 & 0x7 | (flags2 & 0x20) >> 2)
@@ -1181,7 +1184,7 @@ open class NSButtonCell: NSActionCell {
         }
         encoder.string(alternateTitle, "NSAlternateContents")
         encoder.string(keyEquivalentValue, "NSKeyEquivalent")
-        if keyEquivalentModifierMask != 0 { encoder.integer(Int(keyEquivalentModifierMask), "NSKeyEquivModMask") }
+        encoder.integer(Int(bitPattern: keyEquivalentModifierMask), "NSKeyEquivModMask")
         encoder.integer(archivedPeriodic?.delay ?? 400, "NSPeriodicDelay")
         encoder.integer(archivedPeriodic?.interval ?? 75, "NSPeriodicInterval")
         encoder.object(archivedNormalImage ?? savedImage, "NSNormalImage")
@@ -1726,15 +1729,16 @@ open class NSPopUpButtonCell: NSButtonCell {
 
     @ObjCMethod("addItemWithTitle:")
     func addItem(withTitle title: String?) {
-        _ = editableMenu.addItem(title: title, action: nil, keyEquivalent: "")
-        if selectedIndex == -1 { selectedIndex = 0 }
-        changed()
+        insertItem(withTitle: title, at: items.count)
     }
     @ObjCMethod("addItemsWithTitles:")
     func addItems(withTitles titles: NSObject?) { for title in titles?.as(NSArray.self)?.elements ?? [] { addItem(withTitle: title.stringValue) } }
     @ObjCMethod("insertItemWithTitle:atIndex:")
     func insertItem(withTitle title: String?, at index: Int) {
-        _ = editableMenu.insertItem(title: title, action: nil, keyEquivalent: "", at: index)
+        // The item selects a value and dispatches the control's action.
+        let item = NSMenuItem(title: title, action: ObjCSelector("_popUpItemAction:"), keyEquivalent: "")
+        item.target = objcObject
+        editableMenu.insertItem(item, at: index)
         if selectedIndex == -1 { selectedIndex = 0 } else if index <= selectedIndex { selectedIndex += 1 }
         changed()
     }

@@ -23,6 +23,7 @@ final class MenuElementState: ObjectState {
     var children: [NSObject] = []
     /// What an action is being performed for; not retained.
     var sender: UnsafeMutableRawPointer?
+    var selectionObservers: [WeakObject] = []
 }
 
 @ObjCClass("UIMenuElement")
@@ -81,7 +82,21 @@ open class UIAction: UIMenuElement {
     @ObjCMethod("attributes") func attributes() -> UInt { element.attributes }
     @ObjCMethod("setAttributes:") func setAttributes(_ attributes: UInt) { element.attributes = attributes }
     @ObjCMethod("state") func state() -> Int { element.elementState }
-    @ObjCMethod("setState:") func setState(_ state: Int) { element.elementState = state }
+    @ObjCMethod("setState:")
+    func setState(_ state: Int) {
+        guard element.elementState != state else { return }
+        element.elementState = state
+        element.selectionObservers.removeAll { $0.object == nil }
+        for observer in element.selectionObservers {
+            guard let pointer = observer.object else { continue }
+            NSObject(pointer).as(UIButton.self)?.setNeedsLayout()
+        }
+    }
+
+    final func observeSelection(from button: UIButton, observing: Bool) {
+        element.selectionObservers.removeAll { $0.object == nil || $0.object == button.objcObject }
+        if observing { element.selectionObservers.append(WeakObject(button.objcObject)) }
+    }
     @ObjCMethod("sender") func sender() -> NSObject? { element.sender.map { NSObject($0) } }
 
     /// Runs the action's handler, given the action, whose sender is the
@@ -186,6 +201,11 @@ extension UIMenu {
 @ObjCClass("_PerryMenuSheetController")
 open class PerryMenuSheetController: UIAlertController {
     static func sheet(for menu: UIMenu, root: UnsafeMutableRawPointer? = nil) -> PerryMenuSheetController {
+        sheet(for: menu, root: root, onSelect: nil)
+    }
+
+    static func sheet(for menu: UIMenu, root: UnsafeMutableRawPointer? = nil,
+                      selected: UnsafeMutableRawPointer? = nil, onSelect: ((UIAction) -> Void)?) -> PerryMenuSheetController {
         let title = menu.element.title
         let sheet = UIAlertController.alert(objCClass, title: title.isEmpty ? nil : title, message: nil, preferredStyle: 0)
             .unsafeCast(to: PerryMenuSheetController.self)
@@ -194,7 +214,7 @@ open class PerryMenuSheetController: UIAlertController {
             let button: UIAlertAction
             switch entry {
             case .action(let action):
-                let check = action.element.elementState == 1 ? "\u{2713} " : ""
+                let check = (action.element.elementState == 1 || action.objcObject == selected) ? "\u{2713} " : ""
                 let style = action.element.attributes & 2 != 0 ? 2 : 0
                 button = UIAlertAction.action(UIAlertAction.objCClass, title: check + action.element.title, style: style, handler: nil)
                     .unsafeCast(to: UIAlertAction.self)
@@ -209,6 +229,8 @@ open class PerryMenuSheetController: UIAlertController {
         let state = PerryMenuSheetController.menus[sheet.objcObject]
         state.entries = entries
         state.root = root
+        state.selected = selected.map(WeakObject.init)
+        state.onSelect = onSelect
         return sheet
     }
 
@@ -232,9 +254,12 @@ open class PerryMenuSheetController: UIAlertController {
         switch state.entries[index] {
         case .action(let action):
             (state.root.map(UIViewController.wrap) ?? self).dismiss(animated: true, completion: nil)
+            state.onSelect?(action)
             action.perform()
         case .submenu(let submenu):
-            present(PerryMenuSheetController.sheet(for: submenu, root: state.root ?? objcObject), animated: true, completion: nil)
+            let sheet = PerryMenuSheetController.sheet(for: submenu, root: state.root ?? objcObject,
+                                                       selected: state.selected?.object, onSelect: state.onSelect)
+            present(sheet, animated: true, completion: nil)
         }
     }
 }
@@ -244,4 +269,6 @@ final class MenuSheetState: ObjectState {
     /// The sheet the first of these was opened as; not retained, as it
     /// outlives the sheets it opens.
     var root: UnsafeMutableRawPointer?
+    var onSelect: ((UIAction) -> Void)?
+    var selected: WeakObject?
 }

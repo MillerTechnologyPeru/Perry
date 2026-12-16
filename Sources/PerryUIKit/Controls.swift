@@ -454,12 +454,51 @@ open class UIButton: UIControl {
     // MARK: Menu
 
     @ObjCMethod("menu") func menu() -> UIMenu? { button.menu }
-    @ObjCMethod("setMenu:") func setMenu(_ menu: UIMenu?) { button.menu = menu }
+    @ObjCMethod("setMenu:") func setMenu(_ menu: UIMenu?) {
+        if button.changesSelectionAsPrimaryAction {
+            trackMenuSelection(observing: false)
+        }
+        button.menu = menu
+        if button.changesSelectionAsPrimaryAction {
+            trackMenuSelection(observing: true)
+            update()
+        }
+    }
     @ObjCMethod("showsMenuAsPrimaryAction") func showsMenuAsPrimaryAction() -> Bool { button.showsMenuAsPrimaryAction }
-    @ObjCMethod("setShowsMenuAsPrimaryAction:") func setShowsMenuAsPrimaryAction(_ shows: Bool) { button.showsMenuAsPrimaryAction = shows }
+    @ObjCMethod("setShowsMenuAsPrimaryAction:")
+    func setShowsMenuAsPrimaryAction(_ shows: Bool) {
+        guard button.showsMenuAsPrimaryAction != shows else { return }
+        button.showsMenuAsPrimaryAction = shows
+        if button.changesSelectionAsPrimaryAction { update() }
+    }
     @ObjCMethod("changesSelectionAsPrimaryAction") func changesSelectionAsPrimaryAction() -> Bool { button.changesSelectionAsPrimaryAction }
     @ObjCMethod("setChangesSelectionAsPrimaryAction:")
-    func setChangesSelectionAsPrimaryAction(_ changes: Bool) { button.changesSelectionAsPrimaryAction = changes }
+    func setChangesSelectionAsPrimaryAction(_ changes: Bool) {
+        guard button.changesSelectionAsPrimaryAction != changes else { return }
+        button.changesSelectionAsPrimaryAction = changes
+        trackMenuSelection(observing: changes)
+        update()
+    }
+
+    private func trackMenuSelection(observing: Bool) {
+        for action in button.menu?.actions ?? [] {
+            action.observeSelection(from: self, observing: observing)
+        }
+    }
+
+    private var selectedMenuAction: UIAction? {
+        guard button.showsMenuAsPrimaryAction, button.changesSelectionAsPrimaryAction,
+              let actions = button.menu?.actions else { return nil }
+        return actions.first { $0.element.elementState == 1 }
+            ?? actions.first { $0.element.attributes & 1 == 0 }
+    }
+
+    private func menuDidSelect(_ action: UIAction) {
+        guard button.changesSelectionAsPrimaryAction, let actions = button.menu?.actions,
+              actions.contains(where: { $0.objcObject == action.objcObject }) else { return }
+        for choice in actions { choice.setState(choice.objcObject == action.objcObject ? 1 : 0) }
+        update()
+    }
 
     /// A tap on a button whose menu is its primary action shows the menu,
     /// as a sheet over the view controller the button is in.
@@ -468,7 +507,12 @@ open class UIButton: UIControl {
         var responder: NSObject? = self
         while let current = responder {
             if let controller = current.as(UIViewController.self) {
-                controller.present(PerryMenuSheetController.sheet(for: menu), animated: true, completion: nil)
+                let target = WeakObject(objcObject)
+                let sheet = PerryMenuSheetController.sheet(for: menu, selected: selectedMenuAction?.objcObject) { action in
+                    guard let pointer = target.object else { return }
+                    NSObject(pointer).as(UIButton.self)?.menuDidSelect(action)
+                }
+                controller.present(sheet, animated: true, completion: nil)
                 return
             }
             responder = current.sendNextResponder()
@@ -573,7 +617,7 @@ open class UIButton: UIControl {
         update()
     }
     @ObjCMethod("setAttributedTitle:forState:") func setAttributedTitle(_ title: NSObject?, for state: UInt) { setTitle(title?.sendString(), for: state) }
-    @ObjCMethod("currentTitle") func currentTitle() -> String? { current(button.titles) }
+    @ObjCMethod("currentTitle") func currentTitle() -> String? { selectedMenuAction?.element.title ?? current(button.titles) }
     /// The title as an attributed string, in the current state.
     @ObjCMethod("currentAttributedTitle")
     func currentAttributedTitle() -> NSObject? { currentTitle().map(attributed) }
@@ -644,7 +688,7 @@ open class UIButton: UIControl {
                 setNeedsLayout()
             }
         }
-        if let title = current(button.titles) {
+        if let title = currentTitle() {
             let label = titleLabel()
             label.setText(title)
             let color = current(button.titleColors) ?? defaultTitleColor
@@ -669,7 +713,7 @@ open class UIButton: UIControl {
     @ObjCMethod("sizeThatFits:")
     override func sizeThatFits(_ size: CGSize) -> CGSize {
         updateConfigurationIfNeeded()
-        let title = current(button.titles).map { Text.size($0, font: titleLabel().font) } ?? .zero
+        let title = currentTitle().map { Text.size($0, font: titleLabel().font) } ?? .zero
         let image = current(button.images)?.state.size ?? .zero
         let insets = button.contentEdgeInsets
         // A configuration's button is as large as its content and insets:
@@ -761,6 +805,7 @@ open class UIButton: UIControl {
         super.layoutSubviews()
         updateConfigurationIfNeeded()
         let button = button
+        if button.changesSelectionAsPrimaryAction, button.titleLabel?.label.text != currentTitle() { update() }
         if let view = button.backgroundView, let configuration = button.configuration {
             let frame = state.bounds.inset(by: configuration.configuration.background?.background.backgroundInsets ?? .zero)
             view.sendSetFrame(frame)

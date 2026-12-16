@@ -112,6 +112,143 @@ class MobileTimerTick: NSObject {
     @ObjCMethod("invalidate") func invalidate()
 }
 
+/// Clock's alert process runs the MobileTimer stores with no app delegate
+/// or window until an alert is due. A foreground launch claims priority
+/// before loading preferences and waits for the worker to release its lock.
+enum MobileTimerBackground {
+    private static let mode = "_PERRY_CLOCK_BACKGROUND"
+    private static let isClock = NSBundle.main().infoObject(forKey: "CFBundleIdentifier")?.stringValue == "com.apple.clock"
+    static var isWorker: Bool { isClock && getenv(mode) != nil }
+    nonisolated(unsafe) private static var foreground: Int32 = -1
+    nonisolated(unsafe) private static var worker: Int32 = -1
+    nonisolated(unsafe) private static var window: UIWindow?
+    nonisolated(unsafe) private static var alerts = 0
+
+    private static func lockFile(_ role: String) -> Int32 {
+        guard let home = getenv("HOME") else { return -1 }
+        let path = String(cString: home) + "/Library/Preferences/.perry-clock-" + role
+        return open(path, O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_RDWR, 0o600)
+    }
+
+    private static func lock(_ descriptor: Int32, _ operation: Int32) -> Bool {
+        repeat {
+            if flock(descriptor, operation) == 0 { return true }
+        } while errno == EINTR
+        return false
+    }
+
+    static func claimForeground() {
+        guard isClock else { return }
+        let owner = lockFile("foreground")
+        guard owner >= 0 else { return }
+        let other = lockFile("worker")
+        guard other >= 0 else { close(owner); return }
+        defer { close(other) }
+        guard lock(owner, LOCK_SH), lock(other, LOCK_EX) else { close(owner); return }
+        foreground = owner
+    }
+
+    static func run() {
+        worker = lockFile("worker")
+        // A previous worker can still be exiting after spawning us.
+        guard worker >= 0, lock(worker, LOCK_EX) else { exit(1) }
+        yieldToForeground()
+        Application.shared = UIApplication.objCClass.object.newInstance().unsafeCast(to: UIApplication.self)
+        Application.state = .background
+        Application.connectedScenes = NSMutableSet.empty()
+        Application.openSessions = NSMutableSet.empty()
+        Scenes.makeImplicitScene()
+        MTAlarmManager.shared.restore()
+        MTTimerManager.shared.restore()
+        guard hasPendingAlerts else { exit(0) }
+        _ = MobileTimerTick.schedule(0.5, target: MTAlarmManager.shared,
+                                     selector: ObjCSelector("_perryBackgroundTick:"), info: nil, repeats: true)
+    }
+
+    static func yieldToForeground() {
+        let other = lockFile("foreground")
+        guard other >= 0 else { exit(1) }
+        defer { close(other) }
+        if !lock(other, LOCK_EX | LOCK_NB) { exit(0) }
+    }
+
+    private static var hasPendingAlerts: Bool {
+        MTAlarmManager.shared.alarms.contains { $0.nextFire != nil } ||
+            MTTimerManager.shared.active.contains { $0.deadline != nil }
+    }
+
+    static func presenter() -> UIViewController? {
+        if isWorker {
+            yieldToForeground()
+            if window == nil {
+                let controller = UIViewController.objCClass.object.newInstance().unsafeCast(to: UIViewController.self)
+                let host = UIWindow.objCClass.object.allocated().initializeView(frame: Screen.bounds).unsafeCast(to: UIWindow.self)
+                host.setRootViewController(controller)
+                host.makeKeyAndVisible()
+                window = host
+            }
+            alerts += 1
+        }
+        guard var controller = Windows.visible.last?.rootViewController() else { return nil }
+        while let presented = controller.presentedViewController() { controller = presented }
+        return controller
+    }
+
+    static func dismissed() {
+        guard isWorker else { return }
+        alerts -= 1
+        if alerts == 0 {
+            // A new worker has no open window while it waits for the next
+            // alarm, including the next occurrence of a repeating alarm.
+            handoff()
+            exit(0)
+        }
+    }
+
+    static func handoff() {
+        guard isClock, foreground >= 0 || worker >= 0 else { return }
+        if foreground >= 0 {
+            MTAlarmManager.shared.restore()
+            MTTimerManager.shared.restore()
+            MTAlarmManager.shared.save(reload: false)
+            close(foreground)
+            foreground = -1
+        }
+        guard hasPendingAlerts, Display.wanted, let home = getenv("HOME") else { return }
+
+        let executable = "/proc/self/exe"
+        var arguments = [strdup(executable), strdup(NSBundle.main().bundlePath()), nil]
+        var settings = [mode + "=1", "PERRY_CONTAINER=" + String(cString: home)]
+        // UIKit saves the caller's SDL driver settings as hints and removes
+        // them from the environment. Pass them to the new process again.
+        if let audio = SDLSetup.audioDriver { settings.append("SDL_AUDIO_DRIVER=" + audio) }
+        if let video = SDLSetup.videoDriver { settings.append("SDL_VIDEO_DRIVER=" + video) }
+        let names = Set(settings.map { $0.prefix { $0 != "=" } })
+        let owned = settings.map { strdup($0) }
+        var environment: [UnsafeMutablePointer<CChar>?] = []
+        var entry = environ
+        while let pointer = entry.pointee {
+            let name = String(cString: pointer).prefix { $0 != "=" }
+            if !names.contains(name) { environment.append(pointer) }
+            entry += 1
+        }
+        environment += owned + [nil]
+        defer {
+            arguments.forEach { free($0) }
+            owned.forEach { free($0) }
+        }
+        guard arguments[0] != nil, arguments[1] != nil, owned.allSatisfy({ $0 != nil }) else { return }
+        var attributes = posix_spawnattr_t()
+        guard posix_spawnattr_init(&attributes) == 0 else { return }
+        defer { posix_spawnattr_destroy(&attributes) }
+        // Glibc's POSIX_SPAWN_SETSID detaches the worker from the terminal.
+        guard posix_spawnattr_setflags(&attributes, 0x80) == 0 else { return }
+        var pid: pid_t = 0
+        let error = posix_spawn(&pid, executable, nil, &attributes, &arguments, &environment)
+        if error != 0 { uikitWarning("could not start the Clock alert process: \(String(cString: strerror(error)))") }
+    }
+}
+
 extension NSObject {
     @ObjCMethod("secondsFromGMTForDate:") func clockOffset(_ date: NSObject) -> Int
     @ObjCMethod("updateTime") func refreshClockTime()
@@ -703,7 +840,31 @@ open class ALCityManager: NSObject {
 open class MTSound: NSObject {
     @ObjCMethod("soundType") func soundType() -> Int { 2 }
     var tone = "default"
-    @ObjCClassMethod("defaultSoundForCategory:") static func standard(_ category: Int) -> MTSound { MTSound() }
+    private static func defaultsKey(_ category: Int) -> String { "PerryDefaultSound-\(category)" }
+
+    @ObjCClassMethod("defaultSoundForCategory:")
+    static func standard(_ category: Int) -> MTSound {
+        let row = NSUserDefaults.standardUserDefaults()?.savedTone(defaultsKey(category))
+        let storedTone = row?.object(forKey: "tone")?.stringValue
+        // Clock's timer menu represents the system default with a catalog entry.
+        let tone = category == 1 && (storedTone == nil || storedTone == "default") ? "<default>" : storedTone
+        return sound(tone,
+                     vibration: row?.object(forKey: "vibration")?.stringValue,
+                     volume: row?.object(forKey: "volume")?.as(NSNumber.self))
+    }
+
+    @ObjCClassMethod("setDefaultSound:forCategory:")
+    static func setStandard(_ sound: MTSound?, category: Int) {
+        let row = NSMutableDictionary.empty()
+        if let sound {
+            row.set(string: sound.tone, forKey: "tone")
+            if let vibration = sound.vibration { row.set(string: vibration, forKey: "vibration") }
+            row.set(sound.volume, forKey: "volume")
+        }
+        let defaults = NSUserDefaults.standardUserDefaults()
+        defaults?.saveCountdowns(row, key: defaultsKey(category))
+        defaults?.synchronize()
+    }
     @ObjCMethod("toneIdentifier") func toneIdentifier() -> String { tone }
     var vibration: String?
     var volume = NSNumber.make(double: 1)
@@ -903,6 +1064,7 @@ open class MTTimerDataSource: NSObject {
 }
 
 extension NSUserDefaults {
+    @ObjCMethod("dictionaryForKey:") func savedTone(_ key: String) -> NSDictionary?
     @ObjCMethod("arrayForKey:") func savedCountdowns(_ key: String) -> NSArray?
     @ObjCMethod("setObject:forKey:") func saveCountdowns(_ value: NSObject, key: String)
 }
@@ -935,7 +1097,11 @@ extension MTTimerManager {
             timer.modified = row.object(forKey: "modified")?.as(NSNumber.self)?.doubleValue() ?? 0
             timer.remaining = remaining
             timer.name = row.object(forKey: "label")?.stringValue
-            if let tone = row.object(forKey: "tone")?.stringValue { timer.alarmSound.tone = tone }
+            if let tone = row.object(forKey: "tone")?.stringValue {
+                timer.alarmSound.tone = tone == "default" ? "<default>" : tone
+            } else {
+                timer.alarmSound.tone = "<default>"
+            }
             if presets {
                 timer.mode = 1
             } else if let expiry = row.object(forKey: "expiry")?.as(NSNumber.self)?.doubleValue(), expiry.isFinite {
@@ -983,14 +1149,16 @@ extension MTTimerManager {
     }
 
     func showExpired(_ timers: [MTTimer]) {
-        guard !timers.isEmpty, var controller = Windows.visible.last?.rootViewController() else { return }
-        while let presented = controller.presentedViewController() { controller = presented }
+        guard !timers.isEmpty, let controller = MobileTimerBackground.presenter() else { return }
         let message = timers.map { $0.hasDefaultTitle() ? String(MTUITimeView.formatted($0.seconds).dropLast(3)) : ($0.name ?? "") }.joined(separator: "\n")
         let alert = UIAlertController.alert(UIAlertController.objCClass, title: "Timer Finished", message: message,
                                             preferredStyle: 1).unsafeCast(to: UIAlertController.self)
         let done = UIAlertAction.action(UIAlertAction.objCClass, title: "OK", style: 0, handler: nil)
         let playback = timers.first(where: { $0.alarmSound.tone != "none" }).flatMap { TonePlayback($0.alarmSound) }
-        done.unsafeCast(to: UIAlertAction.self).state.onSelection = { playback?.stop() }
+        done.unsafeCast(to: UIAlertAction.self).state.onSelection = {
+            playback?.stop()
+            MobileTimerBackground.dismissed()
+        }
         alert.addAction(done.unsafeCast(to: UIAlertAction.self))
         controller.present(alert, animated: true, completion: nil)
     }
@@ -1099,23 +1267,24 @@ private final class TonePlayback {
     private var stream: OpaquePointer?
     private var stopped = false
 
-    init?(_ sound: MTSound, repeating: Bool = true) {
+    init?(_ sound: MTSound, repeating: Bool = true, started: ((Double?) -> Void)? = nil) {
         let volume = sound.volume.doubleValue()
         guard sound.tone != "none", volume.isFinite, volume > 0 else { return nil }
         Self.prepare(sound.tone) { [weak self] clip in
-            self?.play(clip, volume: volume, repeating: repeating)
+            guard let self, !stopped else { return }
+            let duration = play(clip, volume: volume, repeating: repeating)
+            started?(duration)
         }
     }
 
-    private func play(_ clip: Clip, volume: Double, repeating: Bool) {
-        guard !stopped else { return }
+    private func play(_ clip: Clip, volume: Double, repeating: Bool) -> Double? {
         self.clip = clip
         if let driver = SDLSetup.audioDriver { _ = SDL_SetHint("SDL_AUDIO_DRIVER", driver) }
-        guard SDL_InitSubSystem(SDL_INIT_AUDIO) else { return }
+        guard SDL_InitSubSystem(SDL_INIT_AUDIO) else { return nil }
         var spec = SDL_AudioSpec(format: SDL_AUDIO_S16, channels: clip.channels, freq: clip.rate)
         guard let output = SDL_OpenAudioDeviceStream(UInt32.max, &spec, nil, nil) else {
             SDL_QuitSubSystem(SDL_INIT_AUDIO)
-            return
+            return nil
         }
         stream = output
         _ = SDL_SetAudioStreamGain(output, Float(min(1, volume)))
@@ -1128,7 +1297,11 @@ private final class TonePlayback {
         } else {
             _ = SDL_FlushAudioStream(output)
         }
-        _ = SDL_ResumeAudioStreamDevice(output)
+        guard SDL_ResumeAudioStreamDevice(output) else {
+            stop()
+            return nil
+        }
+        return Double(clip.samples.count) / Double(clip.channels) / Double(clip.rate)
     }
 
     func stop() {
@@ -1140,6 +1313,77 @@ private final class TonePlayback {
     }
 
     deinit { stop() }
+}
+
+@ObjCClass("TLAlertConfiguration")
+open class TLAlertConfiguration: NSObject {
+    var tone = "default"
+    var volume: Float = 1
+    var repeats = false
+
+    @ObjCMethod("initWithType:") func initialize(_ type: Int) -> TLAlertConfiguration { TLAlertConfiguration() }
+    @ObjCMethod("setToneIdentifier:") func setTone(_ identifier: String?) { tone = identifier ?? "default" }
+    @ObjCMethod("setAudioVolume:") func setVolume(_ value: Float) { volume = value }
+    @ObjCMethod("setShouldRepeat:") func setRepeats(_ value: Bool) { repeats = value }
+    @ObjCMethod("setForPreview:") func setForPreview(_ value: Bool) {}
+}
+
+@ObjCClass("TLAlert")
+open class TLAlert: NSObject {
+    private var configuration: TLAlertConfiguration?
+    private var playback: TonePlayback?
+    private var completion: ObjCBlock?
+    private var completionTimer: MobileTimerTick?
+
+    @ObjCClassMethod("alertWithConfiguration:")
+    static func alert(_ config: TLAlertConfiguration) -> TLAlert {
+        let alert = TLAlert()
+        alert.configuration = config
+        return alert
+    }
+
+    @ObjCMethod("toneIdentifier") func tone() -> String? { configuration?.tone }
+
+    @ObjCMethod("playWithCompletionHandler:")
+    func play(_ handler: ObjCBlock?) { startPlayback(handler) }
+
+    private func startPlayback(_ handler: ObjCBlock?) {
+        stop()
+        guard let configuration else { return }
+        let repeats = configuration.repeats
+        completion = handler
+        let sound = MTSound.sound(configuration.tone, vibration: nil, volume: NSNumber.make(double: Double(configuration.volume)))
+        let didStart: (Double?) -> Void = { [weak self] duration in
+            if duration != nil, repeats { return }
+            self?.scheduleCompletion(after: duration ?? 0)
+        }
+        playback = TonePlayback(sound, repeating: repeats, started: didStart)
+        if playback == nil { scheduleCompletion(after: 0) }
+    }
+
+    private func scheduleCompletion(after delay: Double) {
+        completionTimer = MobileTimerTick.schedule(max(delay, 0.01), target: self,
+                                                   selector: ObjCSelector("perryToneDidFinish"), info: nil, repeats: false)
+    }
+
+    @ObjCMethod("perryToneDidFinish")
+    func finish() {
+        let handler = completion
+        stop()
+        if let handler {
+            typealias Invoke = @convention(c) (UnsafeMutableRawPointer, Int) -> Void
+            handler.function(as: Invoke.self)(handler.object, 0)
+        }
+    }
+
+    @ObjCMethod("stop")
+    func stop() {
+        completion = nil
+        completionTimer?.invalidate()
+        completionTimer = nil
+        playback?.stop()
+        playback = nil
+    }
 }
 
 @ObjCWrapper("NSFileManager")
@@ -1168,29 +1412,54 @@ open class TLToneManager: NSObject {
             return String(name.dropLast(4))
         }.sorted()
     }()
-    static func path(_ identifier: String) -> String? {
-        let stem = identifier == "default" ? radial : identifier
-        guard installed.contains(stem) else { return nil }
-        return directory + "/" + stem + ".m4r"
+    private static func isDefault(_ identifier: String) -> Bool {
+        identifier == "default" || identifier == "<default>"
     }
+
+    private static func toneStem(_ identifier: String) -> String {
+        if isDefault(identifier) { return radial }
+        return identifier.hasPrefix("system:") ? String(identifier.dropFirst("system:".count)) : identifier
+    }
+
+    private static func installedStem(_ identifier: String) -> String? {
+        let stem = toneStem(identifier)
+        if installed.contains(stem) { return stem }
+        let modern = stem + "-EncoreInfinitum"
+        return installed.contains(modern) ? modern : nil
+    }
+
+    static func path(_ identifier: String) -> String? {
+        installedStem(identifier).map { directory + "/" + $0 + ".m4r" }
+    }
+
     @ObjCMethod("toneWithIdentifierIsValid:") func valid(_ identifier: String?) -> Bool {
         guard let identifier else { return false }
-        return identifier == "default" || identifier == "none" || Self.installed.contains(identifier)
+        return Self.isDefault(identifier) || identifier == "none" || Self.installedStem(identifier) != nil
     }
+
     @ObjCMethod("nameForToneIdentifier:") func name(_ identifier: String?) -> String {
         if identifier == "none" { return "None" }
-        guard let identifier, Self.installed.contains(identifier) else {
+        guard let identifier, identifier != "default" else {
             return Self.installed.contains(Self.radial) ? "Radial (Default)" : "Default"
         }
-        return identifier.hasSuffix("-EncoreInfinitum") ? String(identifier.dropLast("-EncoreInfinitum".count)) : identifier
+        let stem = Self.toneStem(identifier)
+        let suffix = "-EncoreInfinitum"
+        return stem.hasSuffix(suffix) ? String(stem.dropLast(suffix.count)) : stem
     }
     nonisolated(unsafe) static let shared = TLToneManager()
     @ObjCClassMethod("sharedToneManager") static func manager() -> TLToneManager { shared }
-    @ObjCMethod("defaultToneIdentifierForAlertType:") func tone(_ type: Int) -> String { "default" }
+    @ObjCMethod("defaultToneIdentifierForAlertType:")
+    func tone(_ type: Int) -> String {
+        // Clock resolves these alerts through ToneKit's catalog, where the
+        // default is a selectable entry with its own identifier.
+        type == 13 || type == 14 ? "<default>" : "default"
+    }
 }
 
 extension NSObject {
     @ObjCMethod("initWithFrame:pullsDown:") func makeToneButton(_ frame: CGRect, pullsDown: Bool) -> NSObject
+    @ObjCMethod("menu") func toneMenu() -> NSObject?
+    @ObjCMethod("setAutoenablesItems:") func setToneMenuAutoenablesItems(_ enabled: Bool)
     @ObjCMethod("addItemWithTitle:") func appendTone(_ title: String)
     @ObjCMethod("selectItemAtIndex:") func selectTone(_ index: Int)
     @ObjCMethod("indexOfSelectedItem") func toneIndex() -> Int
@@ -1220,6 +1489,9 @@ open class TKTonePickerViewController: NSObject {
     @ObjCMethod("tonePickerResponder") func responder() -> NSObject {
         if let button { return button }
         let picker = ObjCClass(named: "NSPopUpButton").object.allocated().makeToneButton(CGRect(x: 0, y: 0, width: 200, height: 26), pullsDown: false)
+        // The pop-up button dispatches the selected tone through its action.
+        // Its individual menu items have no actions to validate.
+        picker.toneMenu()?.setToneMenuAutoenablesItems(false)
         identifiers = [standard]
         if showsNone { identifiers.append("none") }
         identifiers += TLToneManager.installed.filter { $0 != TLToneManager.radial && $0 != standard }
@@ -1315,6 +1587,7 @@ open class MTAlarm: NSObject {
         copy.snooze = snooze
         copy.interval = interval
         copy.nextFire = nextFire
+        copy.snoozed = snoozed
         copy.tone = tone
         return copy
     }
@@ -1345,6 +1618,10 @@ open class MTAlarmManager: NSObject {
 
     func attach(_ source: MTAlarmDataSource) {
         sources.append(WeakObject(source.objcObject))
+        restore()
+    }
+
+    func restore() {
         guard !restored else { return }
         restored = true
         guard let rows = NSUserDefaults.standardUserDefaults()?.savedCountdowns(Self.preferencesKey) else { return }
@@ -1366,7 +1643,16 @@ open class MTAlarmManager: NSObject {
             alarm.snooze = number("snooze") != 0
             alarm.setDuration(number("interval"))
             alarm.repeatDays = UInt(number("days") & 127)
-            alarm.nextFire = alarm.nextOccurrence(after: time(nil))
+            if alarm.active, alarm.snooze,
+               let seconds = row.object(forKey: "snoozedUntil")?.as(NSNumber.self)?.doubleValue(),
+               let deadline = time_t(exactly: seconds), deadline > 0 {
+                alarm.snoozed = true
+                alarm.nextFire = deadline
+            } else {
+                let next = row.object(forKey: "nextFire")?.as(NSNumber.self)?.doubleValue()
+                let deadline = next.flatMap { time_t(exactly: $0) }.flatMap { $0 > 0 ? $0 : nil }
+                alarm.nextFire = alarm.active ? (deadline ?? alarm.nextOccurrence(after: time(nil))) : nil
+            }
             alarms.append(alarm)
         }
         schedule()
@@ -1388,6 +1674,11 @@ open class MTAlarmManager: NSObject {
             put("snooze", alarm.snooze ? 1 : 0)
             put("interval", alarm.interval)
             put("days", Int(alarm.repeatDays & 127))
+            if alarm.snoozed, let deadline = alarm.nextFire {
+                row.set(NSNumber.make(double: Double(deadline)), forKey: "snoozedUntil")
+            } else if let deadline = alarm.nextFire {
+                row.set(NSNumber.make(double: Double(deadline)), forKey: "nextFire")
+            }
             rows.add(row)
         }
         let defaults = NSUserDefaults.standardUserDefaults()
@@ -1425,6 +1716,8 @@ open class MTAlarmManager: NSObject {
     }
 
     @ObjCMethod("getAlarms") func getAlarms() -> MobileTimerResult { .success(NSMutableArray.of(alarms)) }
+
+    @ObjCMethod("_perryBackgroundTick:") func backgroundTick(_ timer: NSObject?) { MobileTimerBackground.yieldToForeground() }
 }
 
 @ObjCClass("MTAlarmDataSource")
@@ -1453,9 +1746,14 @@ open class MTAlarmDataSource: NSObject {
     @ObjCMethod("updateAlarm:") func update(_ alarm: MTAlarm) -> MobileTimerResult { update(alarm, reload: true) }
     @ObjCMethod("updateAlarm:reload:") func update(_ alarm: MTAlarm, reload: Bool) -> MobileTimerResult {
         let index = row(alarm)
+        let previous = index == Int.max ? nil : store.alarms[index]
+        let preservesSnooze = alarm.active && alarm.snooze && previous?.snoozed == true &&
+            previous?.hours == alarm.hours && previous?.minutes == alarm.minutes &&
+            previous?.repeatDays == alarm.repeatDays
+        alarm.snoozed = preservesSnooze
+        alarm.nextFire = preservesSnooze ? previous?.nextFire : alarm.nextOccurrence(after: time(nil))
         if index == Int.max { store.alarms.append(alarm) } else { store.alarms[index] = alarm }
         store.alarms.sort { ($0.hours, $0.minutes) < ($1.hours, $1.minutes) }
-        alarm.nextFire = alarm.nextOccurrence(after: time(nil))
         store.save(reload: reload)
         return .success(alarm)
     }
@@ -1498,8 +1796,7 @@ extension MTAlarm {
     }
 
     func presentAlert() {
-        guard var controller = Windows.visible.last?.rootViewController() else { return }
-        while let presented = controller.presentedViewController() { controller = presented }
+        guard let controller = MobileTimerBackground.presenter() else { return }
         let alert = UIAlertController.alert(UIAlertController.objCClass, title: displayTitle(), message: nil,
                                             preferredStyle: 1).unsafeCast(to: UIAlertController.self)
         let playback = TonePlayback(tone)
@@ -1512,11 +1809,16 @@ extension MTAlarm {
                 active = true
                 nextFire = time(nil) + interval * 60
                 MTAlarmManager.shared.save(reload: true)
+                MobileTimerBackground.dismissed()
             }
             alert.addAction(action)
         }
         let stop = UIAlertAction.action(UIAlertAction.objCClass, title: "Stop", style: 1, handler: nil)
-        stop.unsafeCast(to: UIAlertAction.self).state.onSelection = { [weak self] in playback?.stop(); self?.firing = false }
+        stop.unsafeCast(to: UIAlertAction.self).state.onSelection = { [weak self] in
+            playback?.stop()
+            self?.firing = false
+            MobileTimerBackground.dismissed()
+        }
         alert.addAction(stop.unsafeCast(to: UIAlertAction.self))
         controller.present(alert, animated: true, completion: nil)
     }
