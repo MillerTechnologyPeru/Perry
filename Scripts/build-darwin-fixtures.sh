@@ -13,7 +13,8 @@
 # one per line: a git URL, a commit and the directory of sources in it. They
 # are cloned into .build/perry-fixtures/sources rather than kept here.
 # Sources that include <libxml/…>, <zlib.h> and the like are linked with
-# those libraries, and .xcdatamodeld models are compiled with momc.
+# those libraries, .xcdatamodeld models are compiled with momc and
+# .xcassets catalogs with actool.
 #
 # A fixture with a `no-reference` file records no output: one whose output
 # depends on things only Perry's tests provide, such as a Bluetooth device.
@@ -79,6 +80,21 @@ record() {
     done
     rm -f "$out/$record_name.expected" "$out/$record_name.stderr"
     failed="$failed $record_name"
+}
+
+# Compiles the asset catalog of the fixture in $1, if it has one, into the
+# directory $2, for platform $3 from version $4 on and device $5, with
+# whatever other options follow.
+assets() {
+    assets_source=$1/Assets.xcassets
+    assets_out=$2
+    assets_platform=$3
+    assets_min=$4
+    assets_device=$5
+    shift 5
+    [ -d "$assets_source" ] || return 0
+    xcrun actool "$assets_source" --compile "$assets_out" --platform "$assets_platform" \
+        --minimum-deployment-target "$assets_min" --target-device "$assets_device" "$@" >/dev/null
 }
 
 for src in Tests/Fixtures/Darwin/*/; do
@@ -201,10 +217,11 @@ for src in Tests/Fixtures/Darwin/*/; do
             model_name=$(basename "$data_model" .xcdatamodeld)
             xcrun momc --iphoneos-deployment-target "$min" "$data_model" "$app/$model_name.momd" >/dev/null
         done
+        assets "$src" "$app" iphoneos "$min" iphone
 
         for resource in "$src"/*; do
             case "$resource" in
-                *.m|*.metal|*/Info.plist|*/dependencies|*.xcdatamodeld|*/Entitlements.plist|*/no-reference) ;;
+                *.m|*.metal|*/Info.plist|*/dependencies|*.xcdatamodeld|*.xcassets|*/Entitlements.plist|*/no-reference) ;;
                 *) cp -R "$resource" "$app/" ;;
             esac
         done
@@ -291,10 +308,14 @@ for src in Tests/Fixtures/Darwin/*/; do
         model_name=$(basename "$data_model" .xcdatamodeld)
         xcrun momc --macosx-deployment-target 13.0 "$data_model" "$macos/Resources/$model_name.momd" >/dev/null
     done
+    case "$frameworks" in
+        *UIKit*) assets "$src" "$macos/Resources" macosx 13.0 ipad --ui-framework-family uikit ;;
+        *) assets "$src" "$macos/Resources" macosx 13.0 mac ;;
+    esac
 
     for resource in "$src"/*; do
         case "$resource" in
-            *.m|*.metal|*/Info.plist|*/dependencies|*.xcdatamodeld|*/Entitlements.plist|*/no-reference) ;;
+            *.m|*.metal|*/Info.plist|*/dependencies|*.xcdatamodeld|*.xcassets|*/Entitlements.plist|*/no-reference) ;;
             *) cp -R "$resource" "$macos/Resources/" ;;
         esac
     done
@@ -322,6 +343,7 @@ for src in Tests/Fixtures/Darwin/*/; do
         rm -rf "$out/appkit/$name.app"
         mkdir -p "$appkit/MacOS"
         cp -R "$macos/Resources" "$macos/Info.plist" "$appkit/"
+        assets "$src" "$appkit/Resources" macosx 13.0 mac
         xcrun --sdk macosx clang -target "$arch-apple-macos13" \
             -fobjc-arc -fmodules -O1 $mac_includes \
             $(echo "$frameworks" | sed 's/UIKit/AppKit/') $libraries \
