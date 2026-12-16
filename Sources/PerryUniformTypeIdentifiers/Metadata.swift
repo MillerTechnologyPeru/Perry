@@ -10,15 +10,84 @@ import PerryObjCInterop
 
 @ObjCConstants
 enum MetadataConstants {
-    static let kMDItemPath = "kMDItemPath"
-    static let kMDItemFSName = "kMDItemFSName"
-    static let kMDItemDisplayName = "kMDItemDisplayName"
-    static let kMDItemContentType = "kMDItemContentType"
-    static let kMDItemKind = "kMDItemKind"
-    static let kMDItemFSSize = "kMDItemFSSize"
-    static let kMDItemFSCreationDate = "kMDItemFSCreationDate"
-    static let kMDItemFSContentChangeDate = "kMDItemFSContentChangeDate"
+    static let kMDItemAcquisitionMake = "kMDItemAcquisitionMake"
+    static let kMDItemAcquisitionModel = "kMDItemAcquisitionModel"
+    static let kMDItemAlbum = "kMDItemAlbum"
+    static let kMDItemAltitude = "kMDItemAltitude"
+    static let kMDItemAperture = "kMDItemAperture"
+    static let kMDItemAppleLoopDescriptors = "kMDItemAppleLoopDescriptors"
+    static let kMDItemAppleLoopsKeyFilterType = "kMDItemAppleLoopsKeyFilterType"
+    static let kMDItemAppleLoopsLoopMode = "kMDItemAppleLoopsLoopMode"
+    static let kMDItemAppleLoopsRootKey = "kMDItemAppleLoopsRootKey"
+    static let kMDItemAudioBitRate = "kMDItemAudioBitRate"
+    static let kMDItemAudioChannelCount = "kMDItemAudioChannelCount"
+    static let kMDItemAudioEncodingApplication = "kMDItemAudioEncodingApplication"
+    static let kMDItemAudioSampleRate = "kMDItemAudioSampleRate"
+    static let kMDItemAudioTrackNumber = "kMDItemAudioTrackNumber"
+    static let kMDItemAuthors = "kMDItemAuthors"
+    static let kMDItemBitsPerSample = "kMDItemBitsPerSample"
+    static let kMDItemCodecs = "kMDItemCodecs"
+    static let kMDItemColorSpace = "kMDItemColorSpace"
+    static let kMDItemComposer = "kMDItemComposer"
+    static let kMDItemContentCreationDate = "kMDItemContentCreationDate"
     static let kMDItemContentModificationDate = "kMDItemContentModificationDate"
+    static let kMDItemContentType = "kMDItemContentType"
+    static let kMDItemContentTypeTree = "kMDItemContentTypeTree"
+    static let kMDItemCopyright = "kMDItemCopyright"
+    static let kMDItemDeliveryType = "kMDItemDeliveryType"
+    static let kMDItemDisplayName = "kMDItemDisplayName"
+    static let kMDItemDurationSeconds = "kMDItemDurationSeconds"
+    static let kMDItemEXIFGPSVersion = "kMDItemEXIFGPSVersion"
+    static let kMDItemEXIFVersion = "kMDItemEXIFVersion"
+    static let kMDItemExposureMode = "kMDItemExposureMode"
+    static let kMDItemExposureProgram = "kMDItemExposureProgram"
+    static let kMDItemExposureTimeSeconds = "kMDItemExposureTimeSeconds"
+    static let kMDItemFNumber = "kMDItemFNumber"
+    static let kMDItemFSContentChangeDate = "kMDItemFSContentChangeDate"
+    static let kMDItemFSCreationDate = "kMDItemFSCreationDate"
+    static let kMDItemFSName = "kMDItemFSName"
+    static let kMDItemFSSize = "kMDItemFSSize"
+    static let kMDItemFlashOnOff = "kMDItemFlashOnOff"
+    static let kMDItemFocalLength = "kMDItemFocalLength"
+    static let kMDItemFonts = "kMDItemFonts"
+    static let kMDItemGenre = "kMDItemGenre"
+    static let kMDItemISOSpeed = "kMDItemISOSpeed"
+    static let kMDItemInformation = "kMDItemInformation"
+    static let kMDItemIsGeneralMIDISequence = "kMDItemIsGeneralMIDISequence"
+    static let kMDItemKeySignature = "kMDItemKeySignature"
+    static let kMDItemKeywords = "kMDItemKeywords"
+    static let kMDItemKind = "kMDItemKind"
+    static let kMDItemLayerNames = "kMDItemLayerNames"
+    static let kMDItemLyricist = "kMDItemLyricist"
+    static let kMDItemMaxAperture = "kMDItemMaxAperture"
+    static let kMDItemMediaTypes = "kMDItemMediaTypes"
+    static let kMDItemMeteringMode = "kMDItemMeteringMode"
+    static let kMDItemMusicalGenre = "kMDItemMusicalGenre"
+    static let kMDItemMusicalInstrumentCategory = "kMDItemMusicalInstrumentCategory"
+    static let kMDItemMusicalInstrumentName = "kMDItemMusicalInstrumentName"
+    static let kMDItemNumberOfPages = "kMDItemNumberOfPages"
+    static let kMDItemOrientation = "kMDItemOrientation"
+    static let kMDItemPageHeight = "kMDItemPageHeight"
+    static let kMDItemPageWidth = "kMDItemPageWidth"
+    static let kMDItemPath = "kMDItemPath"
+    static let kMDItemPixelCount = "kMDItemPixelCount"
+    static let kMDItemPixelHeight = "kMDItemPixelHeight"
+    static let kMDItemPixelWidth = "kMDItemPixelWidth"
+    static let kMDItemProfileName = "kMDItemProfileName"
+    static let kMDItemRecordingDate = "kMDItemRecordingDate"
+    static let kMDItemRecordingYear = "kMDItemRecordingYear"
+    static let kMDItemRedEyeOnOff = "kMDItemRedEyeOnOff"
+    static let kMDItemResolutionHeightDPI = "kMDItemResolutionHeightDPI"
+    static let kMDItemResolutionWidthDPI = "kMDItemResolutionWidthDPI"
+    static let kMDItemStarRating = "kMDItemStarRating"
+    static let kMDItemStreamable = "kMDItemStreamable"
+    static let kMDItemTempo = "kMDItemTempo"
+    static let kMDItemTextContent = "kMDItemTextContent"
+    static let kMDItemTimeSignature = "kMDItemTimeSignature"
+    static let kMDItemTitle = "kMDItemTitle"
+    static let kMDItemTotalBitRate = "kMDItemTotalBitRate"
+    static let kMDItemVideoBitRate = "kMDItemVideoBitRate"
+    static let kMDItemWhiteBalance = "kMDItemWhiteBalance"
     static let kMDQueryDidFinishNotification = "kMDQueryDidFinishNotification"
     static let kMDQueryDidUpdateNotification = "kMDQueryDidUpdateNotification"
     static let kMDQueryProgressNotification = "kMDQueryProgressNotification"
@@ -26,6 +95,109 @@ enum MetadataConstants {
     static let kMDQueryUpdateChangedItems = "kMDQueryUpdateChangedItems"
     static let kMDQueryUpdateRemovedItems = "kMDQueryUpdateRemovedItems"
     static let kMDQueryResultContentRelevance = "kMDQueryResultContentRelevance"
+}
+
+// Use English attribute labels in the absence of Spotlight's localized
+// schema. Unknown keys have no display name or description.
+private let attributeLabels: [String: String] = [
+    "kMDItemAcquisitionMake": "Acquisition Make",
+    "kMDItemAcquisitionModel": "Acquisition Model",
+    "kMDItemAlbum": "Album",
+    "kMDItemAltitude": "Altitude",
+    "kMDItemAperture": "Aperture",
+    "kMDItemAppleLoopDescriptors": "Apple Loop Descriptors",
+    "kMDItemAppleLoopsKeyFilterType": "Apple Loops Key Filter Type",
+    "kMDItemAppleLoopsLoopMode": "Apple Loops Loop Mode",
+    "kMDItemAppleLoopsRootKey": "Apple Loops Root Key",
+    "kMDItemAudioBitRate": "Audio Bit Rate",
+    "kMDItemAudioChannelCount": "Audio Channel Count",
+    "kMDItemAudioEncodingApplication": "Audio Encoding Application",
+    "kMDItemAudioSampleRate": "Audio Sample Rate",
+    "kMDItemAudioTrackNumber": "Audio Track Number",
+    "kMDItemAuthors": "Authors",
+    "kMDItemBitsPerSample": "Bits Per Sample",
+    "kMDItemCodecs": "Codecs",
+    "kMDItemColorSpace": "Color Space",
+    "kMDItemComposer": "Composer",
+    "kMDItemContentCreationDate": "Content Creation Date",
+    "kMDItemContentModificationDate": "Content Modification Date",
+    "kMDItemContentType": "Content Type",
+    "kMDItemContentTypeTree": "Content Type Tree",
+    "kMDItemCopyright": "Copyright",
+    "kMDItemDeliveryType": "Delivery Type",
+    "kMDItemDisplayName": "Display Name",
+    "kMDItemDurationSeconds": "Duration Seconds",
+    "kMDItemEXIFGPSVersion": "EXIFGPS Version",
+    "kMDItemEXIFVersion": "EXIF Version",
+    "kMDItemExposureMode": "Exposure Mode",
+    "kMDItemExposureProgram": "Exposure Program",
+    "kMDItemExposureTimeSeconds": "Exposure Time Seconds",
+    "kMDItemFNumber": "F Number",
+    "kMDItemFSContentChangeDate": "Modified",
+    "kMDItemFSCreationDate": "Created",
+    "kMDItemFSName": "File Name",
+    "kMDItemFSSize": "File Size",
+    "kMDItemFlashOnOff": "Flash On Off",
+    "kMDItemFocalLength": "Focal Length",
+    "kMDItemFonts": "Fonts",
+    "kMDItemGenre": "Genre",
+    "kMDItemISOSpeed": "ISO Speed",
+    "kMDItemInformation": "Information",
+    "kMDItemIsGeneralMIDISequence": "Is General MIDI Sequence",
+    "kMDItemKeySignature": "Key Signature",
+    "kMDItemKeywords": "Keywords",
+    "kMDItemKind": "Kind",
+    "kMDItemLayerNames": "Layer Names",
+    "kMDItemLyricist": "Lyricist",
+    "kMDItemMaxAperture": "Max Aperture",
+    "kMDItemMediaTypes": "Media Types",
+    "kMDItemMeteringMode": "Metering Mode",
+    "kMDItemMusicalGenre": "Musical Genre",
+    "kMDItemMusicalInstrumentCategory": "Musical Instrument Category",
+    "kMDItemMusicalInstrumentName": "Musical Instrument Name",
+    "kMDItemNumberOfPages": "Number Of Pages",
+    "kMDItemOrientation": "Orientation",
+    "kMDItemPageHeight": "Page Height",
+    "kMDItemPageWidth": "Page Width",
+    "kMDItemPath": "Path",
+    "kMDItemPixelCount": "Pixel Count",
+    "kMDItemPixelHeight": "Pixel Height",
+    "kMDItemPixelWidth": "Pixel Width",
+    "kMDItemProfileName": "Profile Name",
+    "kMDItemRecordingDate": "Recording Date",
+    "kMDItemRecordingYear": "Recording Year",
+    "kMDItemRedEyeOnOff": "Red Eye On Off",
+    "kMDItemResolutionHeightDPI": "Vertical Resolution",
+    "kMDItemResolutionWidthDPI": "Horizontal Resolution",
+    "kMDItemStarRating": "Star Rating",
+    "kMDItemStreamable": "Streamable",
+    "kMDItemTempo": "Tempo",
+    "kMDItemTextContent": "Text Content",
+    "kMDItemTimeSignature": "Time Signature",
+    "kMDItemTitle": "Title",
+    "kMDItemTotalBitRate": "Total Bit Rate",
+    "kMDItemVideoBitRate": "Video Bit Rate",
+    "kMDItemWhiteBalance": "White Balance",
+]
+
+@c(_MDSchemaCopyDisplayNameForAttribute)
+public func MDSchemaCopyDisplayNameForAttribute(_ name: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    guard let name, let label = attributeLabels[String(objCArgument: name)] else { return nil }
+    return NSObject.string(label).objCOwnedReturnValue()
+}
+
+@c(_MDSchemaCopyDisplayDescriptionForAttribute)
+public func MDSchemaCopyDisplayDescriptionForAttribute(_ name: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    guard let name else { return nil }
+    let description: String
+    switch String(objCArgument: name) {
+    case MetadataConstants.kMDItemFSSize: description = "Size of the file in bytes."
+    case MetadataConstants.kMDItemPixelWidth: description = "Width of the image in pixels."
+    case MetadataConstants.kMDItemPixelHeight: description = "Height of the image in pixels."
+    case MetadataConstants.kMDItemDurationSeconds: description = "Duration of the media in seconds."
+    default: return nil
+    }
+    return NSObject.string(description).objCOwnedReturnValue()
 }
 
 /// MDItemRef's and MDQueryRef's CFTypeIDs: ones no CoreFoundation type has.
