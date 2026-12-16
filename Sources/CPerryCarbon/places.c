@@ -73,6 +73,15 @@ int carbon_disc_volume(int index, char *name, size_t name_size, char *mount, siz
     return volume ? volume(index, name, name_size, mount, mount_size) : 0;
 }
 
+// The same library's perry_volume_device: the volume's BSD name, and whether
+// it is locked.
+int carbon_disc_device(int index, char *device, size_t device_size) {
+    static int (*describe)(int, char *, size_t);
+    if (!describe)
+        describe = (int (*)(int, char *, size_t))carbon_function("/usr/lib/libSystem.B.dylib", "perry_volume_device");
+    return describe ? describe(index, device, device_size) : -1;
+}
+
 /// The file system the program's home folder is on, which is where it
 /// writes. The root may be another, with no room at all (a read-only system
 /// image, as ROCKNIX's is), and a program that checks for room before it
