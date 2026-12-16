@@ -165,6 +165,7 @@ extension NSParagraphStyle {
             (paragraph.minimumLineSpacing, paragraph.maximumLineSpacing) = (Double(minimumLineSpacing), Double(maximumLineSpacing))
             (paragraph.paragraphSpacing, paragraph.paragraphSpacingBefore) = (Double(paragraphSpacing), Double(paragraphSpacingBefore))
             paragraph.lineBounds = lineBounds
+            paragraph.tightens = allowsDefaultTighteningForTruncation
             return paragraph
         }
         set {
