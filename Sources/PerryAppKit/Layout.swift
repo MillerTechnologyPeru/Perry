@@ -353,9 +353,10 @@ enum Layout {
         return false
     }
 
-    /// Solves the tree under `top`: with its size fixed, or for fitting,
-    /// as small as its constraints allow.
-    private static func solve(_ top: NSView, fitting: Bool, part given: Part? = nil) -> [Box]? {
+    /// Solves the tree under `top`: with its size fixed, for fitting as
+    /// small as its constraints allow, or, staying put, at its size unless
+    /// required constraints need another, as a window's size holds.
+    private static func solve(_ top: NSView, fitting: Bool, stayingPut: Bool = false, part given: Part? = nil) -> [Box]? {
         let boxes = boxes(top, origin: CGRect(origin: .zero, size: top.frame.size), leaves: given?.leaves ?? [])
         guard boxes.dropFirst().contains(where: { !$0.view.translatesAutoresizingMask }) || fitting else { return nil }
         var byView: [UnsafeMutableRawPointer: Box] = [:]
@@ -373,6 +374,11 @@ enum Layout {
             add(root.h, .greaterOrEqual, LayoutSolver.required)
             add(root.w, .equal, weight(50))
             add(root.h, .equal, weight(50))
+        } else if stayingPut {
+            add(root.w, .greaterOrEqual, LayoutSolver.required)
+            add(root.h, .greaterOrEqual, LayoutSolver.required)
+            add(root.w + -LayoutScalar(root.rect.width), .equal, weight(windowSizeStayPut))
+            add(root.h + -LayoutScalar(root.rect.height), .equal, weight(windowSizeStayPut))
         } else {
             add(root.w + -LayoutScalar(root.rect.width), .equal, LayoutSolver.required)
             add(root.h + -LayoutScalar(root.rect.height), .equal, LayoutSolver.required)
@@ -577,6 +583,22 @@ enum Layout {
             view.layoutSolvedStamp = max(stamp, 1)
         }
         top.layoutSolvedStamp = stamp
+    }
+
+    /// NSLayoutPriorityWindowSizeStayPut: how strongly a window keeps its
+    /// size against its content's constraints.
+    static let windowSizeStayPut: Float = 500
+
+    /// The size a window's root view takes from its subviews' constraints:
+    /// its own, unless constraints required of it need another. Nil when
+    /// that's the size it has, or no constraints place its subviews.
+    static func sizeFromConstraints(_ view: NSView) -> CGSize? {
+        guard !solving, view.subviews.contains(where: { !$0.translatesAutoresizingMask }) else { return nil }
+        solving = true
+        defer { solving = false }
+        guard let boxes = solve(view, fitting: false, stayingPut: true) else { return nil }
+        let size = CGSize(width: boxes[0].width.value.rounded(), height: boxes[0].height.value.rounded())
+        return size == view.frame.size ? nil : size
     }
 
     /// The size a view needs: its intrinsic size, or the smallest its
