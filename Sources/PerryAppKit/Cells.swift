@@ -695,6 +695,10 @@ open class NSTextFieldCell: NSActionCell {
             textRect = CGRect(x: rect.minX, y: rect.minY + max(0, top), width: rect.width, height: lineHeight)
             if view?.flipped == false { textRect.origin.y = rect.maxY - max(0, top) - lineHeight }
         }
+        if !editable, !bezeled, !bordered, style.maximumLines == 1 {
+            Text.drawFittingTitle(runs, in: textRect, style: style)
+            return
+        }
         let lines = Text.layout(runs, width: textRect.width > 0 ? textRect.width : .infinity, style: style)
         Text.draw(lines, in: textRect, style: style)
         if editing, let context = NSGraphicsContext.currentCG {
@@ -1465,7 +1469,8 @@ open class NSButtonCell: NSActionCell {
         let lineHeight = Text.lineHeight(effectiveFont)
         let runs = attributedTitle.map { Text.runs($0, font: effectiveFont, color: displayColor(nil)).runs }
             ?? [TextRun(text: title, font: effectiveFont, color: displayColor(nil))]
-        Text.draw(runs, in: CGRect(x: box.maxX + 5, y: frame.midY - lineHeight / 2, width: max(0, frame.maxX - box.maxX - 5), height: lineHeight), style: style)
+        Text.drawFittingTitle(runs, in: CGRect(x: box.maxX + 5, y: frame.midY - lineHeight / 2,
+                                             width: max(0, frame.maxX - box.maxX - 5), height: lineHeight), style: style)
     }
 }
 

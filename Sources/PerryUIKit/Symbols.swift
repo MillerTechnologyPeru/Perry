@@ -182,6 +182,15 @@ enum Symbols {
         "xmark": { cross($0, 7) },
         "plus": { $0.stroke([(12, 4), (12, 20)]); $0.stroke([(4, 12), (20, 12)]) },
         "minus": { $0.stroke([(4, 12), (20, 12)]) },
+        "play.fill": { $0.fill([(7, 4), (21, 12), (7, 20)]) },
+        "pause": { pen in
+            pen.stroke([(8, 5), (8, 19)])
+            pen.stroke([(16, 5), (16, 19)])
+        },
+        "pause.fill": { pen in
+            pen.fill([(6, 4), (10, 4), (10, 20), (6, 20)])
+            pen.fill([(14, 4), (18, 4), (18, 20), (14, 20)])
+        },
         "info": { $0.stroke([(12, 10), (12, 19)]); $0.circle(12, 5.5, 1.3, filled: true) },
         "info.circle": { pen in
             pen.circle(12, 12, 10)

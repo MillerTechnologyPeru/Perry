@@ -126,6 +126,7 @@ enum Constants {
             return UnsafeMutableRawPointer(storage)
         }
         return [
+            "_kMTAlarmDefaultSnoozeDuration": value(MTAlarm.defaultSnoozeDuration),
             "_UIScrollViewDecelerationRateNormal": value(CGFloat(0.998)),
             "_UIScrollViewDecelerationRateFast": value(CGFloat(0.99)),
             "_UITableViewAutomaticDimension": value(CGFloat(-1)),

@@ -331,6 +331,25 @@ enum Text {
         draw(layout(runs, width: rect.width > 0 ? rect.width : .infinity, style: style), in: rect, style: style)
     }
 
+    /// Fixed-width nib labels and check boxes are sized for the Mac system
+    /// font. Fit a slightly wider fallback face before truncating the title.
+    static func drawFittingTitle(_ runs: [TextRun], in rect: CGRect, style: TextStyle) {
+        if rect.width > 0, let context = NSGraphicsContext.currentCG,
+           runs.allSatisfy({ $0.font.drawingName.hasPrefix("DejaVu Sans") }) {
+            let lines = layout(runs, width: .infinity, style: style)
+            if let line = lines.first, lines.count == 1,
+               line.width > rect.width, rect.width >= line.width * 0.92 {
+                CG.saveGState(context)
+                defer { CG.restoreGState(context) }
+                CG.translateCTM(context, rect.minX, 0)
+                CG.scaleCTM(context, rect.width / line.width, 1)
+                draw(lines, in: CGRect(x: 0, y: rect.minY, width: line.width, height: rect.height), style: style)
+                return
+            }
+        }
+        draw(runs, in: rect, style: style)
+    }
+
     // MARK: Attributed strings
 
     /// The runs of an NSAttributedString, in its fonts and colors (`font`
