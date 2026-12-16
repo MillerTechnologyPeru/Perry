@@ -7,6 +7,7 @@
 #include "gdb_mi.h"
 #include "image.h"
 #include "log.h"
+#include "macho.h"
 #include "perry_settings.h"
 
 #include <errno.h>
@@ -120,6 +121,50 @@ static void enter_container(const perry_bundle *bundle) {
     snprintf(tmp, sizeof(tmp), "%s/tmp/", container);
     setenv("HOME", container, 1);
     setenv("TMPDIR", tmp, 1);
+}
+
+// iOS starts an app with / as its working directory, and apps count on it:
+// some open their files by paths with no leading slash. So that the paths a
+// user gave in settings still name what they did where perry was run, they
+// are made absolute before that.
+static char *absolute_paths(const char *directory, const char *value) {
+    char *result = NULL;
+    size_t size = 0;
+    FILE *out = open_memstream(&result, &size);
+    if (!out)
+        perry_fatal("out of memory");
+    for (const char *entry = value;;) {
+        size_t length = strcspn(entry, ":");
+        // A library's name with no directory is searched for, not a path.
+        bool searched = !memchr(entry, '/', length) && memmem(entry, length, ".so", 3);
+        if (length && entry[0] != '/' && !searched)
+            fprintf(out, "%s/", directory);
+        fwrite(entry, 1, length, out);
+        if (!entry[length])
+            break;
+        fputc(':', out);
+        entry += length + 1;
+    }
+    if (fclose(out) != 0)
+        perry_fatal("out of memory");
+    return result;
+}
+
+static void make_settings_absolute(void) {
+    char directory[PATH_MAX];
+    if (!getcwd(directory, sizeof(directory)))
+        return;
+    for (int i = 0; i < PERRY_SETTING_COUNT; i++) {
+        const perry_setting *setting = &perry_settings[i];
+        if (setting->kind != perry_setting_path && strcmp(setting->name, "PERRY_LIBRARY_PATH") != 0)
+            continue;
+        const char *value = getenv(setting->name);
+        if (!value || !*value)
+            continue;
+        char *absolute = absolute_paths(directory, value);
+        setenv(setting->name, absolute, 1);
+        free(absolute);
+    }
 }
 
 // Every setting in perry_settings.def, a group at a time in the table's
@@ -269,6 +314,7 @@ static void run_in_32_bit_loader(const char *executable, char **argv) {
 
 int main(int argc, char **argv) {
     use_low_addresses(argv);
+    make_settings_absolute();
     perry_log_init();
 
     bool report = false, json = false, strict = false;
@@ -358,6 +404,9 @@ int main(int argc, char **argv) {
 
     if (has_bundle && bundle.identifier && !by_path)
         enter_container(&bundle);
+    if (has_bundle && !by_path && (image->platform == PLATFORM_IOS || image->platform == PLATFORM_IOSSIMULATOR) &&
+        chdir("/") != 0)
+        perry_warn("cannot make / the working directory: %s", strerror(errno));
 
     // The program sees its own path as argv[0], as it would under dyld.
     int app_argc = argc - i;
