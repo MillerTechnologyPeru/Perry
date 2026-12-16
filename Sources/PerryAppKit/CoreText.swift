@@ -28,11 +28,21 @@ enum CoreTextConstants {
     static let kCTLigatureAttributeName = "NSLigature"
     static let kCTLanguageAttributeName = "NSLanguage"
     static let kCTParagraphStyleAttributeName = "NSParagraphStyle"
+    static let kCTFontLegibilityWeightAttribute = "NSCTFontLegibilityWeightAttribute"
+    static let kCTFontUIFontDesignTrait = "NSCTFontUIFontDesignTrait"
+    static let kCTFontUIFontDesignDefault = "NSCTFontUIFontDesignDefault"
+    static let kCTFontUIFontDesignMonospaced = "NSCTFontUIFontDesignMonospaced"
+    static let kCTFontUIFontDesignRounded = "NSCTFontUIFontDesignRounded"
+    static let kCTFontUIFontDesignSerif = "NSCTFontUIFontDesignSerif"
     // Typesetter options. Text is laid out bounded or not; the embedding
     // level is for the engine's typesetters.
     static let kCTTypesetterOptionAllowUnboundedLayout = "CTTypesetterOptionAllowUnboundedLayout"
     static let kCTTypesetterOptionForcedEmbeddingLevel = "CTTypesetterOptionForcedEmbeddingLevel"
 }
+
+// AppKit's stand-in system fonts have no oversized-character table.
+@c(_CTFontCopySystemUIFontExcessiveLineHeightCharacterSet)
+public func CTFontCopySystemUIFontExcessiveLineHeightCharacterSet() -> ObjectRef? { nil }
 
 // MARK: - Lines
 

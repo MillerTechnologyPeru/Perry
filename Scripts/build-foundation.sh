@@ -67,8 +67,11 @@ spm=(--build-system native --scratch-path "$work/spm-$target")
 # macros' (a destination file would be taken for a macOS build instead).
 spm_target=(--triple "$target" --sdk "$sdk") cpu=()
 case $target in arm64-*)
-    spm_target+=(-Xswiftc -target-cpu -Xswiftc apple-a7 -Xcc -mcpu=apple-a7 -Xcxx -mcpu=apple-a7)
-    cpu=(-target-cpu apple-a7) ;;
+    # The compatibility archive from Xcode uses Armv8.1 atomics. Both the
+    # framework and its dependencies use Perry's source-built Swift runtime.
+    spm_target+=(-Xswiftc -target-cpu -Xswiftc apple-a7 -Xswiftc -disable-autolinking-runtime-compatibility
+                -Xcc -mcpu=apple-a7 -Xcxx -mcpu=apple-a7)
+    cpu=(-target-cpu apple-a7 -disable-autolinking-runtime-compatibility) ;;
 esac
 (cd "$foundation" && swift build "${spm[@]}" "${spm_target[@]}" --product FoundationInternationalization)
 products=$(cd "$foundation" && swift build "${spm[@]}" "${spm_target[@]}" --show-bin-path)

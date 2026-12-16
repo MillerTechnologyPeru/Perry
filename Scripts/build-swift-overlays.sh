@@ -11,7 +11,7 @@
 # (libswift_DarwinFoundation1.dylib and the rest) as links to
 # libswiftDarwin.dylib, which defines all their symbols.
 #
-# arm64 is iOS's set: those overlays for arm64-apple-ios18.0, without the
+# arm64 includes the iOS set for arm64-apple-ios18.0, without the
 # modules the iPhoneOS SDK lacks or has no Swift library of (AppKit,
 # CreateML, XCTest, IOKit, OpenCL, SafariServices) and with iOS's own
 # (AssetsLibrary, CallKit, CarPlay, DataDetection, HomeKit, MediaPlayer),
@@ -20,12 +20,8 @@
 # Foundation, SwiftUI (optimized) and the SwiftUI cross-import overlays,
 # which build against SwiftUI's modules.
 #
-# x86_64 is Mac apps': the overlays for macOS (x86_64-apple-macos15.0),
-# AppKit's, CreateML's and XCTest's among them, TabularData, CryptoKit,
-# Combine and Foundation for macOS, and UIKit's,
-# DeveloperToolsSupport, Accessibility and SwiftUI for Mac Catalyst
-# (x86_64-apple-ios18.0-macabi), whose libraries sit beside them, as on a
-# Mac.
+# Both architectures get native macOS frameworks and a Mac Catalyst set.
+# Mac Catalyst reuses macOS's standard library and common overlays.
 #
 # A step that fails stops the build, naming the step and the command to run
 # it again; each step's time is printed as it ends and all of them at the
@@ -51,6 +47,7 @@ case $arch in
 esac
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
+runtime=$out
 
 # The overlays are written against the Xcode 27 SDKs' interfaces.
 sdk_version=$(darwin_sdk_version iphoneos)
@@ -80,9 +77,9 @@ step() {
     fi
     echo "<== $label: ${seconds[${#seconds[@]}-1]}s"
 }
-# The same, for a macOS (macos) or Mac Catalyst (catalyst) x86_64 build.
-macos() { step "$1 (macOS)" env PERRY_OVERLAY_PLATFORM=macosx PERRY_OVERLAY_TARGET=x86_64-apple-macos15.0 "${@:2}"; }
-catalyst() { step "$1 (Mac Catalyst)" env PERRY_OVERLAY_PLATFORM=macosx PERRY_OVERLAY_TARGET=x86_64-apple-ios18.0-macabi "${@:2}"; }
+# The same for macOS and Mac Catalyst on the requested architecture.
+macos() { step "$1 (macOS)" env PERRY_OVERLAY_PLATFORM=macosx PERRY_OVERLAY_TARGET="$arch-apple-macos15.0" "${@:2}"; }
+catalyst() { step "$1 (Mac Catalyst)" env PERRY_OVERLAY_PLATFORM=macosx PERRY_OVERLAY_TARGET="$arch-apple-ios18.0-macabi" "${@:2}"; }
 
 # The overlays Scripts/build-overlay.sh builds for both, written from the
 # SDKs' interfaces, and those for macOS alone: AppKit, CreateML and XCTest
@@ -114,6 +111,8 @@ link_darwin_parts() {
 
 total=$(date +%s)
 if [ "$arch" = arm64 ]; then
+    out=$runtime/platforms/ios
+    mkdir -p "$out"
     for module in "${overlays[@]}" "${ios_overlays[@]}"; do
         step "$module" Scripts/build-overlay.sh "$module" "$out"
     done
@@ -135,26 +134,34 @@ if [ "$arch" = arm64 ]; then
     step _AuthenticationServices_SwiftUI Scripts/build-authenticationservices-swiftui.sh "$out"
     step _AVKit_SwiftUI Scripts/build-avkit-swiftui.sh "$out"
     step _SpriteKit_SwiftUI Scripts/build-spritekit-swiftui.sh "$out"
-else
-    for module in "${overlays[@]}" "${mac_overlays[@]}"; do
-        macos "$module" Scripts/build-overlay.sh "$module" "$out"
-    done
-    link_darwin_parts
-    macos System Scripts/build-system.sh "$out"
-    for module in TabularData CryptoKit CoreTransferable; do
-        macos "$module" Scripts/build-framework.sh "$module" "$out"
-    done
-    macos Combine Scripts/build-combine.sh "$out"
-    macos Foundation Scripts/build-foundation.sh "$out"
-    catalyst UIKit Scripts/build-overlay.sh UIKit "$out"
-    catalyst DeveloperToolsSupport Scripts/build-framework.sh DeveloperToolsSupport "$out"
-    catalyst Accessibility Scripts/build-accessibility.sh "$out"
-    catalyst SwiftUI env CONFIGURATION=release Scripts/build-swiftui.sh "$out"
 fi
+
+out=$runtime/platforms/macos
+mkdir -p "$out"
+for module in "${overlays[@]}" "${mac_overlays[@]}"; do
+    macos "$module" Scripts/build-overlay.sh "$module" "$out"
+done
+link_darwin_parts
+macos System Scripts/build-system.sh "$out"
+for module in TabularData CryptoKit CoreTransferable DeveloperToolsSupport; do
+    macos "$module" Scripts/build-framework.sh "$module" "$out"
+done
+macos Accessibility Scripts/build-accessibility.sh "$out"
+macos Combine Scripts/build-combine.sh "$out"
+macos Foundation Scripts/build-foundation.sh "$out"
+macos SwiftUI env CONFIGURATION=release Scripts/build-swiftui.sh "$out"
+
+out=$runtime/platforms/maccatalyst
+mkdir -p "$out"
+catalyst UIKit Scripts/build-overlay.sh UIKit "$out"
+catalyst DeveloperToolsSupport Scripts/build-framework.sh DeveloperToolsSupport "$out"
+catalyst Accessibility Scripts/build-accessibility.sh "$out"
+catalyst SwiftUI env CONFIGURATION=release Scripts/build-swiftui.sh "$out"
+
 total=$(($(date +%s) - total))
 
 echo
-echo "Built Perry's $arch overlays into $out in ${total}s:"
+echo "Built Perry's $arch overlays into $runtime in ${total}s:"
 for i in "${!steps[@]}"; do printf '%6ss  %s\n' "${seconds[$i]}" "${steps[$i]}"; done
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     {
@@ -165,4 +172,4 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
         for i in "${!steps[@]}"; do echo "| ${steps[$i]} | ${seconds[$i]} |"; done
     } >> "$GITHUB_STEP_SUMMARY"
 fi
-echo "PERRY_SWIFT_RUNTIME=$out"
+echo "PERRY_SWIFT_RUNTIME=$runtime"

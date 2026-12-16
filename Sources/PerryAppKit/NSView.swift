@@ -66,6 +66,10 @@ open class NSView: NSResponder {
     var layer: NSObject?
     private var hostsLayer = false
     private var installingBackingLayer = false
+    private var opacityOverride: Bool?
+    private var compositingFilter: NSObject?
+    private var contentFilters: NSObject?
+    private var flipsCoordinates = false
     var wantsLayer = false
     /// Whether the view takes touch events: kept as set, as there are no
     /// trackpad touches to deliver.
@@ -105,7 +109,11 @@ open class NSView: NSResponder {
     /// The view's shadow, stored separately from the current graphics state.
     var shadow: NSObject?
     var appearance: NSObject?
-    var nextKeyView: NSObject?
+    private var layoutDirection: Int?
+    private var propagatesLayoutDirection = false
+    private lazy var nextKeyViewReference = WeakObject()
+    private lazy var previousKeyViewReference = WeakObject()
+    var nextKeyView: NSObject? { nextKeyViewReference.object.map { NSObject($0) } }
     var constraints: [NSLayoutConstraint] = []
     var translatesAutoresizingMask = true
     var gestureRecognizers: [NSObject] = []
@@ -231,7 +239,15 @@ open class NSView: NSResponder {
 
     @ObjCMethod("frame") func viewFrame() -> CGRect { frame }
     @ObjCMethod("bounds") func viewBounds() -> CGRect { bounds }
-    @ObjCMethod("isFlipped") func isFlipped() -> Bool { false }
+    @ObjCMethod("isFlipped") func isFlipped() -> Bool { flipsCoordinates }
+    @ObjCMethod("setFlipped:")
+    func setFlipped(_ value: Bool) {
+        guard flipsCoordinates != value else { return }
+        flipsCoordinates = value
+        if hostsLayer { Send.void(layer?.objcObject, "_perrySetViewSublayerGeometryFlipped:", bool: flipped) }
+        for view in subviews { view.updateLayerGeometry() }
+        setNeedsDisplay(true)
+    }
     @ObjCMethod("frameRotation") func frameRotation() -> CGFloat { 0 }
 
     /// Moves and resizes through -setFrameOrigin: and -setFrameSize:, which
@@ -434,7 +450,12 @@ open class NSView: NSResponder {
 
     @ObjCMethod("alphaValue") func viewAlphaValue() -> CGFloat { alphaValue }
     @ObjCMethod("setAlphaValue:") func setAlphaValue(_ alpha: CGFloat) { alphaValue = alpha }
-    @ObjCMethod("isOpaque") func isOpaque() -> Bool { false }
+    @ObjCMethod("isOpaque") func isOpaque() -> Bool { opacityOverride ?? false }
+    @ObjCMethod("setOpaque:")
+    func setOpaque(_ value: Bool) {
+        opacityOverride = value
+        Send.void(layer?.objcObject, "setOpaque:", bool: value)
+    }
     @ObjCMethod("tag") func viewTag() -> Int { tag }
     @ObjCMethod("setTag:") func setTag(_ tag: Int) { self.tag = tag }
     @ObjCMethod("identifier") func viewIdentifier() -> String? { identifier }
@@ -482,7 +503,10 @@ open class NSView: NSResponder {
     /// at each Tab. Discard explicit links when a tile requests this loop.
     @ObjCMethod("_setDefaultKeyViewLoop")
     final func setDefaultKeyViewLoop() {
-        for view in allViews { view.nextKeyView = nil }
+        for view in allViews {
+            view.primitiveSetNextKeyView(nil)
+            view.primitiveSetPreviousKeyView(nil)
+        }
         window?.recalculateKeyViewLoop()
     }
 
@@ -499,7 +523,11 @@ open class NSView: NSResponder {
     }
 
     @ObjCMethod("nextKeyView") func viewNextKeyView() -> NSObject? { nextKeyView }
-    @ObjCMethod("setNextKeyView:") func setNextKeyView(_ view: NSObject?) { nextKeyView = view }
+    @ObjCMethod("setNextKeyView:") func setNextKeyView(_ view: NSObject?) { primitiveSetNextKeyView(view) }
+    @ObjCMethod("_primitiveSetNextKeyView:")
+    final func primitiveSetNextKeyView(_ view: NSObject?) { nextKeyViewReference.object = view?.objcObject }
+    @ObjCMethod("_primitiveSetPreviousKeyView:")
+    final func primitiveSetPreviousKeyView(_ view: NSObject?) { previousKeyViewReference.object = view?.objcObject }
     @ObjCMethod("inLiveResize") func inLiveResize() -> Bool { liveResizing }
     @ObjCMethod("viewWillStartLiveResize") func viewWillStartLiveResize() {}
     @ObjCMethod("viewDidEndLiveResize") func viewDidEndLiveResize() {}
@@ -529,7 +557,29 @@ open class NSView: NSResponder {
     @ObjCMethod("setAllowedTouchTypes:") func setAllowedTouchTypes(_ types: UInt) {}
     @ObjCMethod("setWantsRestingTouches:") func setWantsRestingTouches(_ wants: Bool) {}
     @ObjCMethod("setFocusRingType:") func setFocusRingType(_ type: UInt) {}
-    @ObjCMethod("userInterfaceLayoutDirection") func userInterfaceLayoutDirection() -> Int { 0 }
+    @ObjCMethod("userInterfaceLayoutDirection")
+    func userInterfaceLayoutDirection() -> Int {
+        if let layoutDirection { return layoutDirection }
+        var ancestor = superview
+        while let view = ancestor {
+            if view.propagatesLayoutDirection { return view.userInterfaceLayoutDirection() }
+            ancestor = view.superview
+        }
+        return 0
+    }
+    @ObjCMethod("setUserInterfaceLayoutDirection:")
+    func setUserInterfaceLayoutDirection(_ value: Int) {
+        layoutDirection = value
+        setNeedsLayout(true)
+    }
+    @ObjCMethod("_userInterfaceLayoutDirectionPropagatesToDescendants")
+    func layoutDirectionPropagatesToDescendants() -> Bool { propagatesLayoutDirection }
+    @ObjCMethod("_setUserInterfaceLayoutDirectionPropagatesToDescendants:")
+    func setLayoutDirectionPropagatesToDescendants(_ value: Bool) {
+        propagatesLayoutDirection = value
+        setNeedsLayout(true)
+    }
+    @ObjCMethod("_setVibrantBlendingStyleForSubtree:") func setVibrantBlendingStyleForSubtree(_ style: UInt) {}
     @ObjCMethod("enclosingScrollView")
     func enclosingScrollView() -> NSView? {
         var view = superview
@@ -552,7 +602,7 @@ open class NSView: NSResponder {
     @ObjCMethod("isRotatedOrScaledFromBase") func isRotatedOrScaledFromBase() -> Bool { false }
     @ObjCMethod("canDraw") func canDraw() -> Bool { windowObject != nil }
     @ObjCMethod("canBecomeKeyView") func canBecomeKeyView() -> Bool { Send.bool(objcObject, "acceptsFirstResponder") && !hidden }
-    @ObjCMethod("previousKeyView") func previousKeyView() -> NSObject? { nil }
+    @ObjCMethod("previousKeyView") func previousKeyView() -> NSObject? { previousKeyViewReference.object.map { NSObject($0) } }
     @ObjCMethod("nextValidKeyView") func nextValidKeyView() -> NSObject? { nextKeyView }
     @ObjCMethod("setKeyboardFocusRingNeedsDisplayInRect:") func setKeyboardFocusRingNeedsDisplay(in rect: CGRect) {}
     @ObjCClassMethod("defaultFocusRingType") static func defaultFocusRingType() -> UInt { 0 }
@@ -710,6 +760,7 @@ open class NSView: NSResponder {
     private func detachFromSuperview() {
         guard let superview else { return }
         withExtendedLifetime(self) {
+            Send.void(superview.objcObject, "willRemoveSubview:", objcObject)
             superview.subviews.removeAll { $0 === self }
             superviewObject = nil
             if let controller = owningController, controller.nextResponderObject == superview.objcObject {
@@ -831,6 +882,9 @@ open class NSView: NSResponder {
         hostsLayer = newLayer != nil && !installingBackingLayer
         guard let newLayer, !installingBackingLayer else { return }
         Send.void(newLayer.objcObject, "_perrySetViewSublayerGeometryFlipped:", bool: flipped)
+        if let opacityOverride { Send.void(newLayer.objcObject, "setOpaque:", bool: opacityOverride) }
+        if let compositingFilter { Send.void(newLayer.objcObject, "setCompositingFilter:", compositingFilter.objcObject) }
+        if let contentFilters { Send.void(newLayer.objcObject, "setFilters:", contentFilters.objcObject) }
         updateLayerGeometry()
         if let superview { superview.ensureLayer(); attachLayer(to: superview) }
         for subview in subviews { subview.ensureLayer(); subview.attachLayer(to: self) }
@@ -856,6 +910,21 @@ open class NSView: NSResponder {
     @ObjCMethod("setWantsExtendedDynamicRangeOpenGLSurface:") func setWantsEDROpenGLSurface(_ value: Bool) {}
     @ObjCMethod("setLayerUsesCoreImageFilters:") func setLayerUsesCoreImageFilters(_ value: Bool) {}
 
+    @ObjCMethod("compositingFilter") func viewCompositingFilter() -> NSObject? { compositingFilter }
+    @ObjCMethod("setCompositingFilter:")
+    func setCompositingFilter(_ filter: NSObject?) {
+        compositingFilter = filter
+        Send.void(layer?.objcObject, "setCompositingFilter:", filter?.objcObject)
+        Windows.layersChanged()
+    }
+
+    @ObjCMethod("contentFilters") func viewContentFilters() -> NSObject? { contentFilters }
+    @ObjCMethod("setContentFilters:")
+    func setContentFilters(_ filters: NSObject?) {
+        contentFilters = filters
+        Send.void(layer?.objcObject, "setFilters:", filters?.objcObject)
+    }
+
     /// The view's layer, made by -makeBackingLayer the first time.
     func ensureLayer() {
         guard layer == nil, !installingBackingLayer else { return }
@@ -872,6 +941,9 @@ open class NSView: NSResponder {
         guard let backing = layer?.objcObject else { return }
         let wrapped = CALayer(objcObject: backing, ownership: .retain)
         Send.void(backing, "_perrySetViewSublayerGeometryFlipped:", bool: true)
+        if let opacityOverride { Send.void(backing, "setOpaque:", bool: opacityOverride) }
+        if let compositingFilter { Send.void(backing, "setCompositingFilter:", compositingFilter.objcObject) }
+        if let contentFilters { Send.void(backing, "setFilters:", contentFilters.objcObject) }
         if let window { wrapped.setContentsScale(window.backingScaleFactor()) }
         if hidden { wrapped.setHidden(true) }
         if Clipping.byDefault { wrapped.setMasksToBounds(true) }
@@ -1047,6 +1119,28 @@ open class NSView: NSResponder {
         }
     }
     @ObjCMethod("fittingSize") func fittingSize() -> CGSize { Layout.fittingSize(self) }
+    @ObjCMethod("_layoutSizeThatFits:fixedAxes:")
+    func layoutSizeThatFits(_ size: CGSize, fixedAxes: UInt64) -> CGSize {
+        var fitting = Send.size(objcObject, "fittingSize")
+        if fixedAxes & 1 != 0 { fitting.width = size.width }
+        if fixedAxes & 2 != 0 { fitting.height = size.height }
+        return fitting
+    }
+    @ObjCMethod("_wantsConstraintBasedLayout")
+    func wantsConstraintBasedLayout() -> Bool {
+        let cls = ObjCRuntime.functions.objectGetClass(objcObject)
+        return !translatesAutoresizingMask || !constraints.isEmpty ||
+            (Send.responds(cls, "requiresConstraintBasedLayout") && Send.bool(cls, "requiresConstraintBasedLayout"))
+    }
+    @ObjCMethod("measureMin:max:ideal:")
+    func measure(minimum: UnsafeMutablePointer<CGSize>, maximum: UnsafeMutablePointer<CGSize>, ideal: UnsafeMutablePointer<CGSize>) {
+        let size = Send.size(objcObject, "fittingSize")
+        ideal.pointee = size
+        minimum.pointee = CGSize(width: compressionResistance[0] >= 750 ? size.width : 0,
+                                height: compressionResistance[1] >= 750 ? size.height : 0)
+        maximum.pointee = CGSize(width: hugging[0] >= 750 ? size.width : .greatestFiniteMagnitude,
+                                height: hugging[1] >= 750 ? size.height : .greatestFiniteMagnitude)
+    }
     @ObjCMethod("intrinsicContentSize") func intrinsicContentSize() -> CGSize { CGSize(width: -1, height: -1) }
     @ObjCMethod("invalidateIntrinsicContentSize") func invalidateIntrinsicContentSize() { superview?.setNeedsLayout(true) }
     @ObjCMethod("alignmentRectInsets") func alignmentRectInsets() -> NSEdgeInsets { NSEdgeInsets() }
@@ -1138,6 +1232,7 @@ open class NSView: NSResponder {
         return guide
     }
     @ObjCMethod("safeAreaInsets") func safeAreaInsets() -> NSEdgeInsets { NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0) }
+    @ObjCMethod("computedSafeAreaInsets") func computedSafeAreaInsets() -> NSEdgeInsets { safeAreaInsets() }
     @ObjCMethod("safeAreaRect") func safeAreaRect() -> CGRect { bounds }
     @ObjCMethod("additionalSafeAreaInsets") func additionalSafeAreaInsets() -> NSEdgeInsets { NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0) }
     @ObjCMethod("setAdditionalSafeAreaInsets:") func setAdditionalSafeAreaInsets(_ insets: NSEdgeInsets) {}

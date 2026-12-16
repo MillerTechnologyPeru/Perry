@@ -1,11 +1,29 @@
 # SwiftUI
 
-Perry's SwiftUI.framework: OpenSwiftUI and the packages it builds on, built
-for iOS arm64 and Mac Catalyst x86_64 with library evolution under SwiftUI's ABI names, so apps built
-against Apple's SwiftUI bind to it by the same Swift symbols.
+Perry builds OpenSwiftUI as SwiftUI.framework with library evolution and
+SwiftUI's ABI names so apps built against Apple's SwiftUI can bind to it.
 `Scripts/build-swiftui.sh` builds it on a Mac into the Swift runtime directory
-(`PERRY_SWIFT_RUNTIME`). The loader finds `SwiftUI.framework/SwiftUI` there
-and loads it as a Mach-O image.
+(`PERRY_SWIFT_RUNTIME`).
+
+## App platforms
+
+| App | Architectures | SwiftUI backend |
+| --- | --- | --- |
+| macOS | arm64 and x86_64 | OpenSwiftUI's AppKit hosting and renderer |
+| iOS | arm64 | UIKit |
+| Mac Catalyst | arm64 and x86_64 | UIKit |
+
+Perry selects the runtime from the main executable's Mach-O platform
+before loading its dependencies. In installations with platform directories,
+each app finds SwiftUI under `platforms/ios`, `platforms/macos`, or
+`platforms/maccatalyst` inside `PERRY_SWIFT_RUNTIME`. Catalyst shares the
+macOS standard library and common overlays. Older flat runtimes continue to
+use their existing lookup rules.
+
+Native macOS uses upstream OpenSwiftUI's `NSHostingView` and
+`NSHostingController` with Perry's AppKit provider. The older Catalyst
+framework used an AppKit wrapper that presented a UIKit hosting window's
+layer for native macOS apps.
 
 ## Sources
 

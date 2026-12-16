@@ -237,11 +237,16 @@ enum DarwinFixtures {
     static var swiftRuntime: URL? {
         #if arch(x86_64)
         let name = ".build/perry-swift-runtime-x86_64"
+        let platform = "macos"
         #else
         let name = ".build/perry-swift-runtime"
+        let platform = "ios"
         #endif
         let directory = TestEnvironment.packageRoot.appending(path: name)
-        return FileManager.default.fileExists(atPath: directory.appending(path: "libswiftCore.dylib").path) ? directory : nil
+        let flat = directory.appending(path: "libswiftCore.dylib")
+        let split = directory.appending(path: "platforms/\(platform)/libswiftCore.dylib")
+        let fileManager = FileManager.default
+        return fileManager.fileExists(atPath: flat.path) || fileManager.fileExists(atPath: split.path) ? directory : nil
     }
 
     static func environment(_ name: String) -> [String: String] {

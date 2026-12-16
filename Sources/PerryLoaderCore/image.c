@@ -873,14 +873,62 @@ static void seal_image(perry_image *image) {
 static perry_image *load_image(perry_loader *loader, const char *path);
 
 #define SWIFT_LIBRARY_DIR "/usr/lib/swift/"
+#define FRAMEWORKS_DIR "/System/Library/Frameworks/"
+
+// All images in the process use the executable's Swift runtime. The flat
+// layout is still accepted for installations made with older releases.
+static void select_swift_runtime(perry_loader *loader, uint32_t platform) {
+    if (!loader->swift_runtime_dir)
+        return;
+    char *root = loader->swift_runtime_dir;
+    char directory[PATH_MAX];
+    struct stat info;
+    int length = snprintf(directory, sizeof(directory), "%s/platforms", root);
+    if (length < 0 || (size_t)length >= sizeof(directory) || stat(directory, &info) || !S_ISDIR(info.st_mode))
+        return;
+
+    const char *name;
+    switch (platform) {
+    case PLATFORM_MACOS: name = "macos"; break;
+    case PLATFORM_IOS: name = "ios"; break;
+    case PLATFORM_MACCATALYST: name = "maccatalyst"; break;
+    default:
+#if defined(__aarch64__)
+        name = "ios";
+#else
+        name = "macos";
+#endif
+        break;
+    }
+    char resolved[PATH_MAX];
+    const char *absolute = realpath(root, resolved) ? resolved : root;
+    if (asprintf(&loader->swift_runtime_dir, "%s/platforms/%s", absolute, name) < 0 ||
+        (platform == PLATFORM_MACCATALYST &&
+         asprintf(&loader->swift_runtime_base, "%s/platforms/macos", absolute) < 0))
+        perry_fatal("out of memory selecting the Swift runtime");
+    loader->swift_runtime_split = true;
+    perry_trace(PERRY_TRACE_LOAD, "Swift runtime for %s: %s", perry_platform_name(platform), loader->swift_runtime_dir);
+    free(root);
+}
+
+static bool runtime_relative_file(perry_loader *loader, const char *relative,
+                                  bool allow_base, char *out, size_t out_size) {
+    if (!loader->swift_runtime_dir)
+        return false;
+    int length = snprintf(out, out_size, "%s/%s", loader->swift_runtime_dir, relative);
+    if (length >= 0 && (size_t)length < out_size && file_exists(out))
+        return true;
+    if (!allow_base || !loader->swift_runtime_base)
+        return false;
+    length = snprintf(out, out_size, "%s/%s", loader->swift_runtime_base, relative);
+    return length >= 0 && (size_t)length < out_size && file_exists(out);
+}
 
 // Where a library of Darwin's /usr/lib/swift is in the Swift runtime
 // given, if it is there.
 static bool swift_runtime_file(perry_loader *loader, const char *path, char *out, size_t out_size) {
-    if (!loader->swift_runtime_dir || strncmp(path, SWIFT_LIBRARY_DIR, strlen(SWIFT_LIBRARY_DIR)) != 0)
-        return false;
-    snprintf(out, out_size, "%s/%s", loader->swift_runtime_dir, path + strlen(SWIFT_LIBRARY_DIR));
-    return file_exists(out);
+    return strncmp(path, SWIFT_LIBRARY_DIR, strlen(SWIFT_LIBRARY_DIR)) == 0 &&
+        runtime_relative_file(loader, path + strlen(SWIFT_LIBRARY_DIR), true, out, out_size);
 }
 
 // The images whose dependencies are being loaded, outermost first.
@@ -891,20 +939,42 @@ static uint32_t loading_count;
 // /System/Library/Frameworks/Name.framework/Name, and for a Mac app's
 // Name.framework/Versions/A/Name when the runtime has no versioned copy:
 // iOS's flat frameworks serve Mac apps too.
-static bool swift_runtime_framework(perry_loader *loader, const char *path, char *out, size_t out_size) {
-    static const char frameworks[] = "/System/Library/Frameworks/";
-    if (!loader->swift_runtime_dir || strncmp(path, frameworks, strlen(frameworks)) != 0)
+static bool swiftui_install_name(const char *path) {
+    const char *relative = path;
+    static const char catalyst_prefix[] = "/System/iOSSupport";
+    if (strncmp(relative, catalyst_prefix, sizeof(catalyst_prefix) - 1) == 0)
+        relative += sizeof(catalyst_prefix) - 1;
+    if (strncmp(relative, FRAMEWORKS_DIR, strlen(FRAMEWORKS_DIR)) == 0)
+        relative += strlen(FRAMEWORKS_DIR);
+    else if (strncmp(relative, "@rpath/", 7) == 0)
+        relative += 7;
+    else
         return false;
-    const char *relative = path + strlen(frameworks);
-    snprintf(out, out_size, "%s/%s", loader->swift_runtime_dir, relative);
-    if (file_exists(out))
+    if (strcmp(relative, "SwiftUI.framework/SwiftUI") == 0)
+        return true;
+    const char *version = "SwiftUI.framework/Versions/";
+    if (strncmp(relative, version, strlen(version)) != 0)
+        return false;
+    const char *leaf = strchr(relative + strlen(version), '/');
+    return leaf && strcmp(leaf, "/SwiftUI") == 0;
+}
+
+static bool swift_runtime_framework(perry_loader *loader, const char *path, char *out, size_t out_size) {
+    if (loader->swift_runtime_split && swiftui_install_name(path))
+        return runtime_relative_file(loader, "SwiftUI.framework/SwiftUI", false, out, out_size);
+    if (strncmp(path, FRAMEWORKS_DIR, strlen(FRAMEWORKS_DIR)) != 0)
+        return false;
+    const char *relative = path + strlen(FRAMEWORKS_DIR);
+    if (runtime_relative_file(loader, relative, true, out, out_size))
         return true;
     const char *versions = strstr(relative, ".framework/Versions/");
     if (!versions)
         return false;
     const char *name = strrchr(relative, '/');
-    snprintf(out, out_size, "%s/%.*s.framework/%s", loader->swift_runtime_dir, (int)(versions - relative), relative, name + 1);
-    return file_exists(out);
+    char flat[PATH_MAX];
+    int length = snprintf(flat, sizeof(flat), "%.*s.framework/%s", (int)(versions - relative), relative, name + 1);
+    return length >= 0 && (size_t)length < sizeof(flat) &&
+        runtime_relative_file(loader, flat, true, out, out_size);
 }
 
 // A library of /usr/lib built for Perry as Mach-O, beside the loader where
@@ -1069,10 +1139,10 @@ static void attach_swift_overlays(perry_loader *loader, perry_image *image) {
         if (dep->image && length > prefix + 6 &&
             strncmp(dep->install_name, SWIFT_LIBRARY_DIR "libswift", prefix) == 0 &&
             strcmp(dep->install_name + length - 6, ".dylib") == 0) {
-            char path[PATH_MAX];
-            snprintf(path, sizeof(path), "%s/libswift%.*sAdditions.dylib", loader->swift_runtime_dir,
+            char relative[PATH_MAX], path[PATH_MAX];
+            snprintf(relative, sizeof(relative), "libswift%.*sAdditions.dylib",
                      (int)(length - prefix - 6), dep->install_name + prefix);
-            if (file_exists(path)) {
+            if (runtime_relative_file(loader, relative, true, path, sizeof(path))) {
                 perry_image *additions = find_loaded(loader, path);
                 if (!additions)
                     additions = load_image(loader, path);
@@ -1085,17 +1155,17 @@ static void attach_swift_overlays(perry_loader *loader, perry_image *image) {
         if (!dep->provider || !framework)
             continue;
         const char *base = strrchr(dep->install_name, '/') + 1;
-        char path[PATH_MAX];
-        snprintf(path, sizeof(path), "%s/libswift%s.dylib", loader->swift_runtime_dir, base);
-        if (file_exists(path)) {
+        char relative[PATH_MAX], path[PATH_MAX];
+        snprintf(relative, sizeof(relative), "libswift%s.dylib", base);
+        if (runtime_relative_file(loader, relative, true, path, sizeof(path))) {
             perry_image *overlay = find_loaded(loader, path);
             if (!overlay)
                 overlay = load_image(loader, path);
             if (overlay != image)
                 dep->swift_overlay = overlay;
         }
-        snprintf(path, sizeof(path), "%s/libswift%sAdditions.dylib", loader->swift_runtime_dir, base);
-        if (file_exists(path)) {
+        snprintf(relative, sizeof(relative), "libswift%sAdditions.dylib", base);
+        if (runtime_relative_file(loader, relative, true, path, sizeof(path))) {
             perry_image *additions = find_loaded(loader, path);
             if (!additions)
                 additions = load_image(loader, path);
@@ -1236,36 +1306,25 @@ static void load_dependencies(perry_loader *loader, perry_image *image) {
             continue;
         }
 
-        // Frameworks built for Perry as Mach-O, such as Combine, beside the
-        // Swift runtime, which their Swift code needs.
-        static const char frameworks[] = "/System/Library/Frameworks/";
-        if (loader->swift_runtime_dir && strncmp(name, frameworks, strlen(frameworks)) == 0) {
-            char framework_path[PATH_MAX];
-            snprintf(framework_path, sizeof(framework_path), "%s/%s", loader->swift_runtime_dir, name + strlen(frameworks));
-            if (file_exists(framework_path)) {
-                dep->image = find_loaded(loader, framework_path);
-                if (!dep->image)
-                    dep->image = load_image(loader, framework_path);
-                // A framework with Swift code (StoreKit's) may have Objective-C
-                // classes of a provider too: lookups try the image, then it.
-                if (name[0] == '/')
-                    dep->provider = perry_find_provider(loader, name);
-                continue;
-            }
+        if (loader->swift_runtime_split && swiftui_install_name(name)) {
+            if (!dep->weak && !loader->report)
+                perry_fatal("SwiftUI for %s is missing from %s", perry_platform_name(loader->main_image->platform),
+                            loader->swift_runtime_dir);
+            continue;
         }
 
         // A framework that is only Swift (CreateML), which newer SDKs link by
         // the framework's path and older ones as /usr/lib/swift/libswift<Name>:
         // without a provider or a framework built for Perry, it is that
         // overlay of the runtime given.
-        if (loader->swift_runtime_dir && strncmp(name, frameworks, strlen(frameworks)) == 0
+        if (loader->swift_runtime_dir && strncmp(name, FRAMEWORKS_DIR, strlen(FRAMEWORKS_DIR)) == 0
             && !perry_find_provider(loader, name)) {
-            const char *start = name + strlen(frameworks);
+            const char *start = name + strlen(FRAMEWORKS_DIR);
             const char *dot = strstr(start, ".framework/");
-            char overlay[PATH_MAX];
+            char relative[PATH_MAX], overlay[PATH_MAX];
             if (dot) {
-                snprintf(overlay, sizeof(overlay), "%s/libswift%.*s.dylib", loader->swift_runtime_dir, (int)(dot - start), start);
-                if (file_exists(overlay)) {
+                snprintf(relative, sizeof(relative), "libswift%.*s.dylib", (int)(dot - start), start);
+                if (runtime_relative_file(loader, relative, true, overlay, sizeof(overlay))) {
                     perry_trace(PERRY_TRACE_LOAD, "%s -> %s", name, overlay);
                     dep->image = find_loaded(loader, overlay);
                     if (!dep->image)
@@ -1369,6 +1428,17 @@ static perry_image *load_image(perry_loader *loader, const char *path) {
     perry_trace(PERRY_TRACE_LOAD, "loading %s", path);
     perry_image *image = map_image(loader, path, &file);
     close_macho(&file);
+    if (!loader->main_image) {
+        loader->main_image = image;
+        select_swift_runtime(loader, image->platform);
+    } else if (loader->swift_runtime_split && !loader->native && image->install_name &&
+               swiftui_install_name(image->install_name)) {
+        uint32_t expected = loader->main_image->platform;
+        if ((expected == PLATFORM_MACOS || expected == PLATFORM_IOS || expected == PLATFORM_MACCATALYST) &&
+            image->platform != expected)
+            perry_fatal("%s: SwiftUI is for %s, expected %s", path,
+                        perry_platform_name(image->platform), perry_platform_name(expected));
+    }
     {
         const char *name = strrchr(path, '/');
         perry_trace(PERRY_TRACE_LOAD, "image %s at %p", name != NULL ? name + 1 : path, (void *)image->base);
@@ -1403,14 +1473,7 @@ perry_image *perry_load_executable(perry_loader *loader, const char *path) {
         perry_fatal("%s: not an executable (file type %u)", path, mh->filetype);
     close_macho(&file);
 
-    // The main image must be known before its dependencies expand @executable_path.
-    perry_image *image = calloc(1, sizeof(*image));
-    image->path = strdup(path);
-    loader->main_image = image;
     perry_image *loaded = load_image(loader, path);
-    free(image->path);
-    free(image);
-    loader->main_image = loaded;
 
     // DYLD_INSERT_LIBRARIES, as dyld has it: Mach-O libraries, separated by
     // colons, loaded with the program though it does not link them. Their
@@ -1555,6 +1618,12 @@ static perry_loader *startup_loader;
 
 static void *find_symbol(const char *install_name, const char *name) {
     perry_loader *loader = startup_loader;
+    char swift_path[PATH_MAX];
+    if (install_name && !loader->native && loader->swift_runtime_split && swiftui_install_name(install_name)) {
+        if (!swift_runtime_framework(loader, install_name, swift_path, sizeof(swift_path)))
+            return NULL;
+        install_name = swift_path;
+    }
     for (perry_image *image = loader->images; image; image = image->next) {
         // By install name, or by path: the main program's, and a library's
         // that was opened by its path while the program ran.
@@ -1898,9 +1967,16 @@ static bool load_library(const char *path) {
     pthread_mutex_lock(&lock);
     // Native mode: Apple's library from the root, as for one linked.
     char *native = native_library_file(loader, path);
+    char swift_path[PATH_MAX];
     if (native) {
         perry_trace(PERRY_TRACE_LOAD, "%s -> %s (native)", path, native);
         path = native;
+    } else if (loader->swift_runtime_split && swiftui_install_name(path)) {
+        if (!swift_runtime_framework(loader, path, swift_path, sizeof(swift_path))) {
+            pthread_mutex_unlock(&lock);
+            return false;
+        }
+        path = swift_path;
     } else if (!file_exists(path) && !perry_find_provider(loader, path) && (native = darwin_root_fallback(loader, path))) {
         // Not native, but the file is only in the root.
         perry_trace(PERRY_TRACE_LOAD, "%s -> %s (Darwin root)", path, native);

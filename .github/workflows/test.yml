@@ -89,7 +89,7 @@ jobs:
 
   # Swift's runtime and standard library from swift.org's sources
   # (Scripts/build-swift-runtime.sh), for iOS arm64 and for macOS and Mac
-  # Catalyst x86_64, with the Xcode the overlays are built with. The first
+  # Catalyst on both architectures, with the Xcode the overlays use. The first
   # build takes about an hour; the cache keeps the libraries, keyed by the
   # script, the patch, the release it builds (in the script) and the Xcode.
   swift-stdlib:
@@ -99,7 +99,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [iphoneos-arm64, macosx-x86_64]
+        target: [iphoneos-arm64, macosx-arm64, macosx-x86_64]
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
@@ -125,7 +125,7 @@ jobs:
       # Plain Armv8.0: no dot product, LSE atomics or the other extensions
       # a CPU Perry runs on may lack.
       - name: Check their instructions
-        if: matrix.target == 'iphoneos-arm64'
+        if: endsWith(matrix.target, '-arm64')
         run: Scripts/check-armv8.sh .build/swift-source/install/${{ matrix.target }}
 
       - name: Pack the libraries
@@ -139,23 +139,21 @@ jobs:
           retention-days: 7
 
   # Perry's Swift overlays and frameworks (Darwin/), written against the
-  # Xcode 27 SDKs: arm64 for iOS apps and
-  # x86_64 for Mac and Mac Catalyst apps (Scripts/build-swift-overlays.sh).
+  # Xcode 27 SDKs: arm64 for iOS apps and both architectures for Mac and
+  # Mac Catalyst apps (Scripts/build-swift-overlays.sh).
   swift-overlays:
     name: Swift overlays ${{ matrix.arch }}
     needs: swift-stdlib
     runs-on: xcode-27
-    timeout-minutes: 90
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         include:
           - arch: arm64
             runtime: perry-swift-runtime
-            stdlib: iphoneos-arm64
           - arch: x86_64
             runtime: perry-swift-runtime-x86_64
-            stdlib: macosx-x86_64
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
@@ -175,22 +173,32 @@ jobs:
           key: perry-overlay-sources-${{ hashFiles('Scripts/build-foundation.sh', 'Scripts/build-swiftui.sh', 'Darwin/SwiftUI/*/Package.resolved') }}
           restore-keys: perry-overlay-sources-
 
-      - name: Download the standard library
+      - name: Download the macOS standard library
         uses: actions/download-artifact@v8
         with:
-          name: perry-swift-stdlib-${{ matrix.stdlib }}
+          name: perry-swift-stdlib-macosx-${{ matrix.arch }}
 
-      - name: Unpack the standard library
+      - name: Download the iOS standard library
+        if: matrix.arch == 'arm64'
+        uses: actions/download-artifact@v8
+        with:
+          name: perry-swift-stdlib-iphoneos-arm64
+
+      - name: Unpack the standard libraries
         run: |
-          mkdir -p .build/${{ matrix.runtime }}
-          tar -xzf perry-swift-stdlib-${{ matrix.stdlib }}.tar.gz -C .build/${{ matrix.runtime }}
-          rm perry-swift-stdlib-${{ matrix.stdlib }}.tar.gz
+          platforms=.build/${{ matrix.runtime }}/platforms
+          mkdir -p "$platforms/macos"
+          tar -xzf perry-swift-stdlib-macosx-${{ matrix.arch }}.tar.gz -C "$platforms/macos"
+          if [ -f perry-swift-stdlib-iphoneos-arm64.tar.gz ]; then
+            mkdir -p "$platforms/ios"
+            tar -xzf perry-swift-stdlib-iphoneos-arm64.tar.gz -C "$platforms/ios"
+          fi
 
       - name: Build the overlays
         run: Scripts/build-swift-overlays.sh .build/${{ matrix.runtime }} ${{ matrix.arch }}
 
       - name: Check the runtime's provenance
-        run: Scripts/check-runtime-provenance.sh .build/${{ matrix.runtime }}
+        run: Scripts/check-runtime-provenance.sh --swiftui ${{ matrix.arch }} .build/${{ matrix.runtime }}
 
       # All arm64 libraries must use only Armv8.0 instructions.
       - name: Check the runtime's instructions
@@ -205,6 +213,18 @@ jobs:
         with:
           name: ${{ matrix.runtime }}
           path: ${{ matrix.runtime }}.tar.gz
+          retention-days: 7
+
+      - name: Build SwiftUI smoke apps
+        run: |
+          Scripts/build-swiftui-fixtures.sh ${{ matrix.arch }} .build/swiftui-fixtures
+          tar -czf swiftui-fixtures.tar.gz -C .build swiftui-fixtures
+
+      - name: Upload SwiftUI smoke apps
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-fixtures-${{ matrix.arch }}
+          path: swiftui-fixtures.tar.gz
           retention-days: 7
 
   # Perry for Linux, with the 32-bit targets each host runs: i386 on
@@ -345,6 +365,20 @@ jobs:
             ${{ matrix.arch == 'x86_64' && '-v "$PWD/.toolchains/i386-sdk/sysroot/usr/lib/i386-linux-gnu/ld-linux.so.2:/lib/ld-linux.so.2:ro" -e PERRY_REQUIRE_I386=1' || '-e QEMU_LD_PREFIX=/perry/$ARMV7_SDK -e PERRY_REQUIRE_ARMV7=1' }} \
             perry-dev \
             swift test --skip-build --scratch-path .build/linux
+
+      - name: Download SwiftUI smoke apps
+        if: needs.swift-overlays.result == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          name: swiftui-fixtures-${{ matrix.arch }}
+
+      - name: Run SwiftUI smoke apps
+        if: needs.swift-overlays.result == 'success'
+        timeout-minutes: 5
+        run: |
+          tar -xzf swiftui-fixtures.tar.gz -C .build
+          docker run --rm -v "$PWD:/perry" --ulimit core=0 perry-dev \
+            Scripts/test-swiftui-hosting.sh .build/${{ matrix.runtime }} .build/swiftui-fixtures .build/linux/debug/perry
 
       # The Stopwatch fixture's timings, compared with
       # Tests/Benchmarks/baseline.json in the job's summary. Report only:

@@ -3,6 +3,7 @@
 # runtime directory of Perry's (PERRY_SWIFT_RUNTIME):
 #
 #   iphoneos-arm64  arm64-apple-ios18.0 (not arm64e), for iOS apps
+#   macosx-arm64    arm64-apple-macos15.0, for macOS and Mac Catalyst apps
 #   macosx-x86_64   x86_64-apple-macos15.0, for macOS and Mac Catalyst apps
 #
 # on a Mac with Xcode. It is the release Xcode's compiler matches, with
@@ -40,7 +41,7 @@
 # directory when one is given. Remote Mirror, a debugger's library, is left
 # out.
 #
-# Usage: Scripts/build-swift-runtime.sh <iphoneos-arm64|macosx-x86_64> [output directory]
+# Usage: Scripts/build-swift-runtime.sh <iphoneos-arm64|macosx-arm64|macosx-x86_64> [output directory]
 #   PERRY_SWIFT_SOURCE: where the sources are cloned and built
 #     (default .build/swift-source)
 #   PERRY_SWIFT_TAG: the release to build (default swift-6.4.2-RELEASE,
@@ -54,8 +55,9 @@ cd "$(dirname "$0")/.."
 target=${1:-}
 case $target in
     iphoneos-arm64) sdk_name=IOS os=iphoneos arch=arm64 deployment=18.0 triple=arm64-apple-ios18.0 ;;
+    macosx-arm64) sdk_name=OSX os=macosx arch=arm64 deployment=15.0 triple=arm64-apple-macos15.0 ;;
     macosx-x86_64) sdk_name=OSX os=macosx arch=x86_64 deployment=15.0 triple=x86_64-apple-macos15.0 ;;
-    *) echo "usage: $0 <iphoneos-arm64|macosx-x86_64> [output directory]" >&2; exit 1 ;;
+    *) echo "usage: $0 <iphoneos-arm64|macosx-arm64|macosx-x86_64> [output directory]" >&2; exit 1 ;;
 esac
 out=${2:-}
 patch=$PWD/Scripts/swift-runtime.patch
