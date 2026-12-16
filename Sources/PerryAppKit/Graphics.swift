@@ -26,6 +26,11 @@ private final class SystemColorsLock: @unchecked Sendable {
     func unlock() { pthread_mutex_unlock(&mutex) }
 }
 
+// ProKit installs its color conversions on the concrete class used
+// for colors initialized with an explicit color space.
+@ObjCClass("NSColorSpaceColor")
+final class NSColorSpaceColor: NSColor {}
+
 @ObjCClass("NSColor")
 open class NSColor: NSObject {
     nonisolated(unsafe) private static var ignoresImportedAlpha = false
@@ -251,8 +256,8 @@ open class NSColor: NSObject {
     static func color(in space: NSColorSpace?, components: UnsafePointer<CGFloat>?, count: Int) -> NSColor? {
         guard let space, let components, count == space.numberOfColorComponents() + 1 else { return nil }
         switch space.model {
-        case 0: return NSColor(white: components[0], alpha: components[1])
-        case 1: return NSColor(red: components[0], green: components[1], blue: components[2], alpha: components[3])
+        case 0: return NSColorSpaceColor(white: components[0], alpha: components[1])
+        case 1: return NSColorSpaceColor(red: components[0], green: components[1], blue: components[2], alpha: components[3])
         case 2:
             return color(deviceCyan: components[0], magenta: components[1], yellow: components[2],
                          black: components[3], alpha: components[4])
@@ -654,18 +659,29 @@ open class NSColorSpace: NSObject {
     @ObjCMethod("init")
     public required override init() { super.init() }
 
+    @ObjCMethod("initWithCGColorSpace:")
+    public init?(cgColorSpace: UnsafeMutableRawPointer?) {
+        super.init()
+        guard setProfile(cgColorSpace) else { return nil }
+    }
+
     @ObjCMethod("initWithColorSyncProfile:")
     public init?(colorSyncProfile profile: UnsafeMutableRawPointer?) {
+        super.init()
+        guard setProfile(profile) else { return nil }
+    }
+
+    private func setProfile(_ profile: UnsafeMutableRawPointer?) -> Bool {
         let framework = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
-        guard let profile, let symbol = Symbols.symbol(framework, "_CGColorSpaceGetModel") else { return nil }
+        guard let profile, let symbol = Symbols.symbol(framework, "_CGColorSpaceGetModel") else { return false }
         typealias GetModel = @convention(c) (CGRef) -> Int32
         let model = unsafeBitCast(symbol, to: GetModel.self)(profile)
-        guard model >= 0 else { return nil }
-        super.init()
+        guard model >= 0 else { return false }
         self.model = Int(model)
         name = "ICC color space"
         profileSpace = profile
         ObjCRuntime.retain(profile)
+        return true
     }
 
     deinit { ObjCRuntime.release(profileSpace) }
@@ -703,7 +719,28 @@ open class NSColorSpace: NSObject {
         default: 3
         }
     }
-    @ObjCMethod("CGColorSpace") func cgColorSpace() -> UnsafeMutableRawPointer? { profileSpace }
+    /// CGColorSpace is borrowed, so keep the created space until deinit.
+    @ObjCMethod("CGColorSpace")
+    func cgColorSpace() -> UnsafeMutableRawPointer? {
+        if let profileSpace { return profileSpace }
+        let framework = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
+        if name == "Device RGB" || name == "Device Gray" {
+            let create = model == 0 ? "_CGColorSpaceCreateDeviceGray" : "_CGColorSpaceCreateDeviceRGB"
+            guard let symbol = Symbols.symbol(framework, create) else { return nil }
+            profileSpace = unsafeBitCast(symbol, to: (@convention(c) () -> CGRef?).self)()
+        } else {
+            let key = switch name {
+            case "Display P3": "kCGColorSpaceDisplayP3"
+            case "Extended sRGB": "kCGColorSpaceExtendedSRGB"
+            case "Generic RGB": "kCGColorSpaceGenericRGB"
+            case "Generic Gray Gamma 2.2": "kCGColorSpaceGenericGrayGamma2_2"
+            default: model == 0 ? "kCGColorSpaceGenericGray" : "kCGColorSpaceSRGB"
+            }
+            guard let symbol = Symbols.symbol(framework, "_CGColorSpaceCreateWithName") else { return nil }
+            profileSpace = unsafeBitCast(symbol, to: (@convention(c) (CGRef?) -> CGRef?).self)(key.objCArgument())
+        }
+        return profileSpace
+    }
 }
 
 @ObjCClass("NSFont")
@@ -718,10 +755,11 @@ open class NSFont: NSObject {
     var italic = false
 
     @ObjCMethod("init")
-    public required override init() { super.init() }
+    public required override init() { super.init(); publishFontInfo() }
 
     init(name: String, size: CGFloat) {
         super.init()
+        publishFontInfo()
         self.name = name
         self.size = size > 0 ? size : 13
         let lower = name.lowercased()
@@ -733,6 +771,7 @@ open class NSFont: NSObject {
     @ObjCMethod("initWithCoder:")
     public required init(coder: NSObject?) {
         super.init()
+        publishFontInfo()
         guard let coder else { return }
         let decoded = Coder(coder: coder)
         let named = NSFont(name: decoded.string("NSName") ?? ".AppleSystemUIFont", size: decoded.double("NSSize"))
@@ -830,8 +869,11 @@ open class NSFont: NSObject {
     }
 
     @ObjCMethod("set")
-    func setInCurrentContext() {
-        guard CG.ready, let graphics = NSGraphicsContext.current, let context = graphics.cgContext else { return }
+    func setInCurrentContext() { set(in: NSGraphicsContext.current) }
+
+    @ObjCMethod("setInContext:")
+    func set(in graphics: NSGraphicsContext?) {
+        guard CG.ready, let graphics, let context = graphics.cgContext else { return }
         let position = CG.getTextPosition(context)
         CG.setTextMatrix(context, CGAffineTransform(a: 1, b: 0, c: 0, d: graphics.flipped ? -1 : 1,
                                                     tx: position.x, ty: position.y))
@@ -906,6 +948,27 @@ open class NSFont: NSObject {
     }
     @ObjCMethod("hash") func fontHash() -> UInt { UInt(bitPattern: name.hashValue) ^ UInt(size * 100) }
     @ObjCMethod("description") func fontDescription() -> String { "\"\(name) \(size).00pt.\"" }
+
+    // ProKit passes a base font's opaque instance info to a subclass.
+    // The base font itself supplies the metrics for the duration of init.
+    override public class var objCInstanceVariables: [ObjCInstanceVariable] {
+        [ObjCInstanceVariable("_private", types: "^v")]
+    }
+    private static let infoOffset = ObjCRuntime.ivarOffset(NSFont.objCClass, "_private")
+    private func publishFontInfo() {
+        if let offset = Self.infoOffset {
+            objcObject.storeBytes(of: objcObject, toByteOffset: offset, as: UnsafeMutableRawPointer.self)
+        }
+    }
+
+    @ObjCMethod("initWithInstanceInfo:renderingMode:")
+    public required init(instanceInfo: UnsafeMutableRawPointer?, renderingMode: UInt) {
+        super.init()
+        publishFontInfo()
+        if let instanceInfo, let base = NSObject(instanceInfo).as(NSFont.self) {
+            (name, size, bold, italic) = (base.name, base.size, base.bold, base.italic)
+        }
+    }
 }
 
 /// NSFontManager: converts fonts between traits. NSFontTraitMask: italic 1,
@@ -983,6 +1046,9 @@ open class NSFontManager: NSObject {
         let font = NSFont(name: family ?? "Helvetica", size: size)
         return font.with(bold: traits & 2 != 0 || weight >= 9, italic: traits & 1 != 0)
     }
+    // No user font collections have been created in this session.
+    @ObjCMethod("collectionNames") func collectionNames() -> NSObject { NSMutableArray.of([]) }
+
     @ObjCMethod("availableFonts") func availableFonts() -> NSObject { NSMutableArray.of(["Helvetica", "Menlo-Regular"].compactMap { $0.objCArgument().map(NSObject.init) }) }
     @ObjCMethod("availableFontFamilies") func availableFontFamilies() -> NSObject { NSMutableArray.of(["Helvetica", "Menlo"].compactMap { $0.objCArgument().map(NSObject.init) }) }
     @ObjCMethod("availableMembersOfFontFamily:")
