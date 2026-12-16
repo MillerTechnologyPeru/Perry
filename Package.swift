@@ -48,6 +48,7 @@ let package = Package(
         .library(name: "Perrysteam_api", type: .dynamic, targets: ["PerrySteamAPI"]),
         .library(name: "Perrybz2", type: .dynamic, targets: ["PerryBZ2"]),
         .library(name: "PerryBom", type: .dynamic, targets: ["PerryBom"]),
+        .library(name: "PerryiPod", type: .dynamic, targets: ["PerryiPod"]),
         .library(name: "Perryxar", type: .dynamic, targets: ["PerryXar"]),
         // libcurl, Linux's, opened at run time.
         .library(name: "Perrycurl", type: .dynamic, targets: ["PerryCurl"]),
@@ -305,6 +306,11 @@ let package = Package(
         .target(name: "PerryBZ2", dependencies: ["CPerryWrapped"], linkerSettings: [.linkedLibrary("bz2")]),
         // Bom's copier: unpacks zip archives and copies directories.
         .target(name: "PerryBom", linkerSettings: [.linkedLibrary("z")]),
+        .target(name: "CPerrySCSI"),
+        .target(
+            name: "PerryiPod",
+            dependencies: ["PerryInterface", .product(name: "CHardwareVolumes", package: "swift-hardware")]
+        ),
         // libxar, Linux's, opened at run time.
         .target(name: "PerryXar", dependencies: ["CPerryWrapped"]),
         // libcurl, Linux's, opened at run time.
@@ -550,7 +556,7 @@ let package = Package(
         .target(
             name: "PerryIOKit",
             dependencies: [
-                "PerryInterface", "PerryObjCInterop",
+                "CPerrySCSI", "PerryInterface", "PerryObjCInterop",
                 .product(name: "HardwareKit", package: "swift-hardware"),
                 .product(name: "HardwareKitDBus", package: "swift-hardware"),
             ],
