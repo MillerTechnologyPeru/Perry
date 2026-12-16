@@ -87,7 +87,46 @@ reports:
         caption: 'Searching for "perryzzz" finds nothing'
       - url: https://github.com/user-attachments/assets/f5fc175a-6278-439a-a1d9-5561a889fe35
         caption: Escape clears the search and the song is listed again
+  - pr: 784
+    date: 2026-12-16
+    perry: "49c5b4d8"
+    platform: macos
+    cpu: i386
+    app_version: "7.7"
+    hardware: Dell OptiPlex 7020
+    os: Debian 13
+    resolution: "1024x768"
+    env:
+      - "SDL_VIDEO_DRIVER=x11"
+      - "LP_NUM_THREADS=2"
+    level: 3
+    source: body
+    notes: >-
+      The album view opens and Cover Flow draws its artwork, but Cover Flow covers the whole window,
+      so the other views can't be seen again after it.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/c6249764-b6fa-47a9-a753-f123ff2a08e0
+        caption: Album view with the song selected
+      - url: https://github.com/user-attachments/assets/c8406265-55e9-4f2c-a57a-6d9dd68155b5
+        caption: Cover Flow draws the artwork, over the whole window
 ---
+
+## The album view and Cover Flow
+
+[PR #784](https://github.com/MillerTechnologyPeru/Perry/pull/784) was tested
+with the Leopard i386 build under Xvfb on the OptiPlex, with a library
+holding the 16-second **Perry Notes**, which has no artwork.
+
+| Step | Result |
+| --- | --- |
+| Click the album view button | The list moves over for an artwork column, which is blank |
+| Click the Cover Flow button | iTunes' own picture for a song without artwork is drawn, with its reflection and the song's name |
+| Click the list view button | iTunes keeps running, but Cover Flow still covers the window |
+
+The album view button used to stop iTunes. Cover Flow should be a panel over
+the list: iTunes gives its place with `AGL_BUFFER_RECT`, which Perry doesn't
+act on. An album with artwork, playback in these views and the visualizer
+were not tested.
 
 ## The search field
 
