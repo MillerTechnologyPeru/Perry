@@ -440,7 +440,7 @@ let package = Package(
         // over the ALSA sequencer, which libasound is opened for at run time.
         .target(
             name: "PerryCoreMIDI",
-            dependencies: ["PerryInterface", "PerryObjCInterop"],
+            dependencies: ["PerryInterface", "PerryObjCInterop", .product(name: "MIDI", package: "Media")],
             plugins: ["PerryProviderPlugin"]
         ),
         // ImageCaptureCore: the cameras libgphoto2 detects, their sessions,
@@ -846,11 +846,8 @@ let package = Package(
     ]
 )
 
-// Media is optional for system images that provide PureSwift/Media.
-if Context.environment["PERRY_MEDIA"] == "1" || Context.environment["PERRY_COREVIDEO"] == "1" || mediaAudioToolbox {
-    package.dependencies.append(.package(url: "https://github.com/PureSwift/Media.git",
-                                         branch: "master"))
-}
+// CoreMIDI uses Media's MIDI transport. The other Media providers are optional.
+package.dependencies.append(.package(url: "https://github.com/PureSwift/Media.git", branch: "master"))
 
 if Context.environment["PERRY_MEDIA"] == "1" || Context.environment["PERRY_COREVIDEO"] == "1" {
     if let index = package.targets.firstIndex(where: { $0.name == "PerryAVFoundation" }) {
