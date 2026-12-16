@@ -109,7 +109,30 @@ enum DockTile {
 
     /// Tells the dock the app is running, once it has launched, whether or
     /// not it has anything to show on its icon.
-    static func announce() { send() }
+    static func announce() {
+        send()
+        loadPlugIn()
+    }
+
+    // Cacao accepts tile pixels from the application. Keep its plug-in
+    // alive on the AppKit run loop for as long as the app owns this tile.
+    nonisolated(unsafe) private static var plugIn: NSObject?
+    nonisolated(unsafe) private static var checkedPlugIn = false
+    static func loadPlugIn() {
+        guard enabled, !checkedPlugIn else { return }
+        checkedPlugIn = true
+        let main = NSBundle.main()
+        guard let name = main.infoObject(forKey: "NSDockTilePlugIn")?.stringValue,
+              name.hasSuffix(".docktileplugin"), !name.contains("/"),
+              let directory = Send.object(main.objcObject, "builtInPlugInsPath") else { return }
+        let path = String(objCArgument: directory) + "/" + name
+        guard let bundle = Send.object(NSBundle.objCClass.pointer, "bundleWithPath:", path.objCArgument()),
+              let principal = Send.object(bundle, "principalClass") else { return }
+        let instance = ObjCClass(principal).object.allocated().initialized()
+        guard instance.responds(to: "setDockTile:") else { return }
+        plugIn = instance
+        Send.void(instance.objcObject, "setDockTile:", tile.objcObject)
+    }
 
     /// The desktop asked the app to come forward: a click on its icon in
     /// the dock. The delegate is asked, as on a Mac; unless it says no, a
@@ -254,6 +277,12 @@ extension Send {
 
 @ObjCClass("NSDockTile")
 open class NSDockTile: NSObject {
+    var usesIconServices = false
+    @ObjCMethod("setUsesIconServices:") func setUsesIconServices(_ value: Bool) { usesIconServices = value }
+    var resourceBundle: NSBundle? {
+        guard let view = contentView else { return nil }
+        return NSBundle.bundle(forClass: ObjCRuntime.objectClass(view.objcObject))
+    }
     var badgeLabel: String?
     var contentView: NSObject?
     var showsApplicationBadge = true
@@ -297,4 +326,131 @@ open class NSDockTile: NSObject {
     @ObjCMethod("showsApplicationBadge") func tileShowsApplicationBadge() -> Bool { showsApplicationBadge }
     @ObjCMethod("setShowsApplicationBadge:") func setShowsApplicationBadge(_ shows: Bool) { showsApplicationBadge = shows }
     @ObjCMethod("owner") func owner() -> NSObject? { App.shared }
+}
+
+/// Layered icon services used by modern Dock tile plug-ins.
+@c(_NSSolariumEnabled)
+public func NSSolariumEnabled() -> Bool { true }
+
+@ObjCClass("IntlUtility")
+open class IntlUtility: NSObject {
+    @ObjCClassMethod("numberingSystemForLocaleID:")
+    static func numbering(_ identifier: String?) -> String {
+        let locale = (identifier ?? "").lowercased()
+        for key in ["numbers=", "-u-nu-"] {
+            if let index = locale.indices.first(where: { locale[$0...].hasPrefix(key) }) {
+                let name = locale[index...].dropFirst(key.count).prefix { $0.isLetter }
+                if !name.isEmpty { return String(name) }
+            }
+        }
+        return locale.hasPrefix("ar") ? "arab" : "latn"
+    }
+}
+
+@ObjCClass("IFColor")
+open class IFColor: NSObject {
+    @ObjCClassMethod("white") static func white() -> NSColor { NSColor.whiteColor() }
+}
+
+@ObjCClass("IFImage")
+open class IFImage: NSObject {
+    var bitmap: NSImage?
+    @ObjCMethod("initWithCGImage:scale:")
+    func initialize(_ cgImage: UnsafeMutableRawPointer?, scale: Double) -> IFImage {
+        let value = IFImage()
+        if let cgImage {
+            let image = NSImage(cgImage: cgImage, size: .zero)
+            if scale > 0 { image.size = CGSize(width: image.size.width / scale, height: image.size.height / scale) }
+            value.bitmap = image
+        }
+        return value
+    }
+}
+
+@ObjCClass("ISIconLayerElement")
+open class ISIconLayerElement: NSObject {
+    var images: [NSImage] = []
+    var opacity = 1.0
+    var opacities: [Int: Double] = [:]
+    var fills: [Int: NSColor] = [:]
+    var effects = false
+    @ObjCMethod("initWithImages:") func initialize(_ images: NSArray?) -> ISIconLayerElement {
+        let element = ISIconLayerElement()
+        element.images = images?.elements.compactMap { $0.as(IFImage.self)?.bitmap } ?? []
+        return element
+    }
+    @ObjCMethod("setOpacity:") func setOpacity(_ value: Double) { opacity = value }
+    @ObjCMethod("setOpacity:forAppearance:") func setOpacity(_ value: Double, appearance: Int) { opacities[appearance] = value }
+    @ObjCMethod("setFillColor:forAppearance:") func fill(_ color: NSColor?, appearance: Int) { fills[appearance] = color }
+    @ObjCMethod("setHasEffects:") func setEffects(_ enabled: Bool) { effects = enabled }
+}
+
+@ObjCClass("ISIconLayerGroup")
+open class ISIconLayerGroup: NSObject {
+    @ObjCMethod("init") public required override init() { super.init() }
+    var layers: [ISIconLayerElement] = []
+    var opacity = 1.0
+    var shadow = 0.0
+    var shadowStyle = 0
+    var specular = false
+    var combined = false
+    @ObjCMethod("setOpacity:") func setOpacity(_ value: Double) { opacity = value }
+    @ObjCMethod("setShadow:") func setShadow(_ value: Double) { shadow = value }
+    @ObjCMethod("setShadowStyle:") func setShadowStyle(_ value: Int) { shadowStyle = value }
+    @ObjCMethod("setHasSpecular:") func setSpecular(_ value: Bool) { specular = value }
+    @ObjCMethod("setHasOverlappingChildSpecularsCombined:") func setCombined(_ value: Bool) { combined = value }
+    @ObjCMethod("setLayers:") func setLayers(_ array: NSArray?) {
+        layers = array?.elements.compactMap { $0.as(ISIconLayerElement.self) } ?? []
+    }
+}
+
+@ObjCClass("ISIcon")
+open class ISIcon: NSObject {
+    var identifier = ""
+    var groups: [ISIconLayerGroup] = []
+    @ObjCMethod("initWithTypeIdentifier:layerGroups:")
+    func initialize(_ identifier: String?, groups: NSArray?) -> ISIcon {
+        let icon = ISIcon()
+        icon.identifier = identifier ?? ""
+        icon.groups = groups?.elements.compactMap { $0.as(ISIconLayerGroup.self) } ?? []
+        return icon
+    }
+
+    func composite(placeholder: Bool, translucent: Bool) -> NSImage? {
+        let base: NSImage?
+        let clockFace = identifier.hasPrefix("com.apple.application-icon.clock.base")
+        if clockFace {
+            let name = identifier.hasSuffix(".arab") ? "ClockFace-arab" : identifier.hasSuffix(".deva") ? "ClockFace-deva" : "ClockFace"
+            base = DockTile.tile.resourceBundle?.image(forResource: name + ".icns")
+        } else {
+            base = DockTile.tile.resourceBundle?.image(forResource: identifier)
+        }
+        guard base != nil || !groups.isEmpty || placeholder else { return nil }
+        let size = DockTile.tile.size()
+        let rect = CGRect(origin: .zero, size: size)
+        let result = NSImage(size: size)
+        result.lockFocus()
+        base?.draw(in: rect)
+        // The bundled ICNS already includes the system icon safe area.
+        // IconServices layers use the unpadded design coordinate space.
+        let target = clockFace ? rect.insetBy(dx: size.width / 10, dy: size.height / 10) : rect
+        let appearance = Appearances.currentIsDark ? 2 : 1
+        for group in groups {
+            for layer in group.layers {
+                let alpha = group.opacity * (layer.opacities[appearance] ?? layer.opacity)
+                let image = layer.images.max { $0.size.width < $1.size.width }
+                image?.draw(in: target, fraction: CGFloat(alpha), tint: layer.fills[appearance])
+            }
+        }
+        result.unlockFocus()
+        return result
+    }
+}
+
+@ObjCCategory("IconServices")
+extension NSImage {
+    @ObjCMethod("initWithISIcon:allowingPlaceholder:allowTranslucency:")
+    func initializeIcon(_ icon: ISIcon?, placeholder: Bool, translucent: Bool) -> NSImage? {
+        icon?.composite(placeholder: placeholder, translucent: translucent)
+    }
 }
