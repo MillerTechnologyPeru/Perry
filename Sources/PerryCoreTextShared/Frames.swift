@@ -110,7 +110,7 @@ extension EngineText {
             let own = attributes[run.style.tag]
             let metrics: EngineMetrics
             if run.style.box == nil, run.font.face != run.style.font.face, let name = Faces.entry(run.font.face)?.name {
-                metrics = CoreTextEngine.host.metrics(of: CoreTextEngine.host.font(named: name, insteadOf: own.font))
+                metrics = Fonts.fallback(named: name, insteadOf: own.font).engineMetrics
             } else {
                 metrics = own.metrics
             }
@@ -123,8 +123,8 @@ extension EngineText {
 
     /// Core Text sets lines of the Mac's oldest fonts further apart: their
     /// ascent is a fifth of the font's height more.
-    static func ascentInFrames(of font: NSObject, _ metrics: EngineMetrics) -> Double {
-        let family = CoreTextEngine.host.name(of: font).prefix { $0 != "-" }
+    static func ascentInFrames(of font: ProviderFont, _ metrics: EngineMetrics) -> Double {
+        let family = font.name.prefix { $0 != "-" }
         guard ["Helvetica", "Times", "Courier", "Palatino", "Symbol"].contains(family) else { return 0 }
         return (metrics.ascent + metrics.descent) * 0.2
     }
