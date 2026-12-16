@@ -1,8 +1,9 @@
 # Plan: one Core Text engine
 
 2026-12-15. Phases 1 and 2 are built, in
-[swift-text](https://github.com/PureSwift/swift-text), and phase 3 is built
-here, off unless `PERRY_CORETEXT_ENGINE=1`. The rest isn't.
+[swift-text](https://github.com/PureSwift/swift-text), and phases 3 and 4 are
+built here. The engine is off unless `PERRY_CORETEXT_ENGINE=1`, but for Mac
+apps' frames, which always use it. The rest isn't built.
 
 ## Goal
 
@@ -194,9 +195,6 @@ Left for later phases:
 - A run's ascent, descent and leading are what `CTFontGetAscent` and the
   rest give, which in UIKit are fractions of the size, not the face's
   (phase 5).
-- An iOS app has no `NSTextTab`, so `CTTextTabCreate` gives it nothing, and
-  only default tab stops work there (phase 4).
-- Underlines and strokes set by attributes aren't drawn (phase 4).
 - Text with a lone surrogate reads as empty, as before.
 
 ### 4. Frames and paragraphs
@@ -207,6 +205,48 @@ with exclusion paths, vertical text, and every paragraph style setting.
 
 **Done when:** AppKit has all 26 functions of those five types, where it has
 none today.
+
+AppKit and UIKit now have all 26. `PerryCoreTextShared` reads paragraph
+settings, frame attributes and `CGPath`s for both, and SwiftText sets the
+lines. A frame's lines are `CTLine`s of the engine's:
+
+- **Mac apps'** frames are always the engine's, as there was nothing before
+  them to compare. So is a line or typesetter whose text has a run delegate.
+- **iOS apps'** frames are the engine's when the setting is on. When it is
+  off they are laid out as before, in the path's box and with no regard to
+  the attributes, but `CTParagraphStyleCreate` reads every setting. It took
+  paragraph spacing for line spacing and a writing direction for a number.
+
+Underlines and outlines given as attributes are drawn with the engine's
+lines. UIKit has an `NSTextTab`, and several `kCT…AttributeName` constants
+that had `NSAttributedString`'s values have Core Text's.
+
+Core Text gives lines in Helvetica, Times, Courier, Palatino and Symbol a
+fifth more height in a frame than `CTFontGetAscent` and `CTFontGetDescent`
+add up to. The engine does the same, by the font's name.
+
+`CGFontGetAscent`, `CGFontGetDescent` and `CGFontGetLeading` now read the
+font's horizontal header, as Core Graphics does. They gave the tallest
+glyph's height and a leading of twice the ascent, which set a Mac app's
+lines far apart. UIKit has `CTFontCreateCopyWithAttributes`.
+
+**Checked by** `Tests/Fixtures/Darwin/Compositor`, whose 156 lines are the
+same from Core Text on a Mac and from Perry as an iOS app and as a Mac app.
+
+Not done, or different on purpose:
+
+- `CTParagraphStyleCreateCopy` keeps the default tab interval. Core Text's
+  copies lose it.
+- `kCTVerticalFormsAttributeName` does nothing: vertical lines are set on
+  their side, Chinese and Japanese characters too.
+- `kCTParagraphStyleSpecifierLineBoundsOptions` is kept, but moves no line.
+- A string's base direction is its first paragraph's. A later paragraph's
+  own style doesn't change it.
+- Patterned underlines are drawn as plain ones.
+- What [SwiftText's README](https://github.com/PureSwift/swift-text#not-yet)
+  lists: some breaks beside holes, in text of several sizes or with tabs.
+- Heights in iOS apps follow UIKit's font metrics, so lines can be a point
+  higher or lower than Darwin's until phase 5.
 
 ### 5. Fonts, descriptors, collections and the manager
 
