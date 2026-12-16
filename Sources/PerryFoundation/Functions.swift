@@ -49,10 +49,19 @@ public func NSSelectorFromString(_ string: UnsafeMutableRawPointer?) -> UnsafeRa
 /// "*** -[NSArray objectAtIndex:]", which Xcode 2.5 formats its own with.
 @c(__NSMethodExceptionProem)
 public func NSMethodExceptionProem(_ object: UnsafeMutableRawPointer?, _ selector: UnsafeRawPointer?) -> UnsafeMutableRawPointer? {
+    Strings.autoreleased("*** " + fullMethodName(object, selector))
+}
+
+@c(__NSFullMethodName)
+public func NSFullMethodName(_ object: UnsafeMutableRawPointer?, _ selector: UnsafeRawPointer?) -> UnsafeMutableRawPointer? {
+    Strings.autoreleased(fullMethodName(object, selector))
+}
+
+private func fullMethodName(_ object: UnsafeMutableRawPointer?, _ selector: UnsafeRawPointer?) -> String {
     let method = selector.map { String(cString: $0.assumingMemoryBound(to: CChar.self)) } ?? "(null)"
     let isClass = object.map { ObjC.classIsMetaClass?(ObjC.objectGetClass?($0)) ?? false } ?? false
     let name = object.map { ObjC.className($0) } ?? "(null)"
-    return Strings.autoreleased("*** \(isClass ? "+" : "-")[\(name) \(method)]")
+    return "\(isClass ? "+" : "-")[\(name) \(method)]"
 }
 
 /// Allocation event logging is disabled (NSDebugEnabled is false).
