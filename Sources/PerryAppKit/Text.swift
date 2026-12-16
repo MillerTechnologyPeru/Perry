@@ -18,6 +18,8 @@ struct TextRun {
     var background: NSColor?
     var underline = false
     var strikethrough = false
+    /// The dictionary it was made from, for what else that has.
+    var attributes: NSObject?
 }
 
 /// The style of a paragraph: NSTextAlignment, as arm64 Macs number it,
@@ -42,7 +44,7 @@ enum Text {
         guard !text.isEmpty else { return 0 }
         let key = "\(font.drawingName)|\(font.drawingSize)|\(text)"
         if let width = widths[key] { return width }
-        let width = measure(text, font: font)
+        let width = EngineStrings.isOn ? EngineStrings.width(text, font: font) : measure(text, font: font)
         if widths.count > 8192 { widths = [:] }
         widths[key] = width
         return width
@@ -69,8 +71,8 @@ enum Text {
         }
     }
 
-    static func ascent(_ font: NSFont) -> CGFloat { (font.size * 0.95).rounded(.up) }
-    static func lineHeight(_ font: NSFont) -> CGFloat { (font.size * 1.19).rounded(.up) }
+    static func ascent(_ font: NSFont) -> CGFloat { EngineStrings.isOn ? EngineStrings.ascent(font) : (font.size * 0.95).rounded(.up) }
+    static func lineHeight(_ font: NSFont) -> CGFloat { EngineStrings.isOn ? EngineStrings.height(font) : (font.size * 1.19).rounded(.up) }
 
     /// A laid-out line: its pieces, each with its width.
     struct Line {
@@ -78,6 +80,9 @@ enum Text {
         var width: CGFloat = 0
         var ascent: CGFloat = 0
         var height: CGFloat = 0
+        /// The line as the engine has it, and its colors, when it is the engine's.
+        var set: StringLine?
+        var ink: RunsInk?
         var text: String { pieces.map(\.run.text).joined() }
     }
 
@@ -126,6 +131,7 @@ enum Text {
     /// long for a line. Lines past `style.maximumLines` are left out, and
     /// the last shown is cut short with an ellipsis when text was.
     static func layout(_ runs: [TextRun], width: CGFloat, style: TextStyle = TextStyle()) -> [Line] {
+        if EngineStrings.isOn, let lines = EngineStrings.layout(runs, width: width, style: style) { return lines }
         let runs = withFallbackFonts(runs)
         var lines: [Line] = []
         var line = Line()
@@ -267,6 +273,9 @@ enum Text {
     /// The size laid-out lines take.
     static func size(_ lines: [Line], style: TextStyle = TextStyle()) -> CGSize {
         let width = lines.map(\.width).max() ?? 0
+        if let first = lines.first?.set, let last = lines.last?.set {
+            return CGSize(width: width.rounded(.up), height: CGFloat(last.top + last.height - first.top).rounded(.up))
+        }
         let height = lines.reduce(0) { $0 + $1.height } + CGFloat(max(0, lines.count - 1)) * style.lineSpacing
         return CGSize(width: width.rounded(.up), height: height.rounded(.up))
     }
@@ -279,6 +288,7 @@ enum Text {
     /// aligned in its width.
     static func draw(_ lines: [Line], in rect: CGRect, style: TextStyle = TextStyle()) {
         guard let context = NSGraphicsContext.currentCG else { return }
+        if lines.first?.set != nil { return EngineStrings.draw(lines, in: rect, style: style, context: context) }
         let flipped = NSGraphicsContext.current?.flipped ?? false
         var top: CGFloat = 0
         for line in lines {
@@ -379,6 +389,7 @@ enum Text {
 
     /// The font, colors and lines an attributes dictionary names.
     static func style(_ run: inout TextRun, _ attributes: NSDictionary, paragraph: inout NSObject?) {
+        if run.attributes == nil { run.attributes = attributes }
         if let font = attributes.object(forKey: "NSFont")?.as(NSFont.self) { run.font = font }
         if let color = attributes.object(forKey: "NSColor")?.as(NSColor.self) { run.color = color }
         if let background = attributes.object(forKey: "NSBackgroundColor")?.as(NSColor.self) { run.background = background }
@@ -456,12 +467,14 @@ extension NSString {
 
     @ObjCMethod("sizeWithAttributes:")
     func size(withAttributes attributes: NSObject?) -> CGSize {
+        if EngineStrings.isOn { return EngineStrings.size(EngineStrings.text(stringValue, attributes: attributes)) }
         let (runs, style) = Text.runs(stringValue, attributes: attributes)
         return Text.size(runs, style: style)
     }
 
     @ObjCMethod("drawAtPoint:withAttributes:")
     func draw(at point: CGPoint, withAttributes attributes: NSObject?) {
+        if EngineStrings.isOn { return EngineStrings.draw(EngineStrings.text(stringValue, attributes: attributes), at: point) }
         let (runs, style) = Text.runs(stringValue, attributes: attributes)
         let lines = Text.layout(runs, width: .infinity, style: style)
         let size = Text.size(lines, style: style)
@@ -473,6 +486,7 @@ extension NSString {
 
     @ObjCMethod("drawInRect:withAttributes:")
     func draw(in rect: CGRect, withAttributes attributes: NSObject?) {
+        if EngineStrings.isOn { return EngineStrings.draw(EngineStrings.text(stringValue, attributes: attributes), in: rect) }
         let (runs, style) = Text.runs(stringValue, attributes: attributes)
         Text.draw(runs, in: rect, style: style)
     }
@@ -484,6 +498,7 @@ extension NSString {
 
     @ObjCMethod("drawWithRect:options:attributes:context:")
     func draw(with rect: CGRect, options: UInt, attributes: NSObject?, context: NSObject?) {
+        if EngineStrings.isOn { return EngineStrings.draw(EngineStrings.text(stringValue, attributes: attributes), in: rect, options: options) }
         var (runs, style) = Text.runs(stringValue, attributes: attributes)
         if options & usesLineFragmentOrigin == 0 { style.maximumLines = 1 }
         Text.draw(runs, in: rect, style: style)
@@ -496,6 +511,7 @@ extension NSString {
 
     @ObjCMethod("boundingRectWithSize:options:attributes:context:")
     func boundingRect(with size: CGSize, options: UInt, attributes: NSObject?, context: NSObject?) -> CGRect {
+        if EngineStrings.isOn { return EngineStrings.bounds(EngineStrings.text(stringValue, attributes: attributes), size, options: options, context: context) }
         let (runs, style) = Text.runs(stringValue, attributes: attributes)
         let width = options & usesLineFragmentOrigin != 0 && size.width > 0 ? size.width : .infinity
         return CGRect(origin: .zero, size: Text.size(runs, width: width, style: style))
@@ -516,12 +532,14 @@ extension NSAttributedString {
 
     @ObjCMethod("size")
     func attributedSize() -> CGSize {
+        if EngineStrings.isOn { return EngineStrings.size(EngineStrings.text(self)) }
         let (lines, style) = laidOut(width: .infinity)
         return Text.size(lines, style: style)
     }
 
     @ObjCMethod("drawAtPoint:")
     func draw(at point: CGPoint) {
+        if EngineStrings.isOn { return EngineStrings.draw(EngineStrings.text(self), at: point) }
         let (lines, style) = laidOut(width: .infinity)
         let size = Text.size(lines, style: style)
         Text.draw(lines, in: CGRect(origin: point, size: size), style: style)
@@ -529,18 +547,23 @@ extension NSAttributedString {
 
     @ObjCMethod("drawInRect:")
     func draw(in rect: CGRect) {
+        if EngineStrings.isOn { return EngineStrings.draw(EngineStrings.text(self), in: rect) }
         let (lines, style) = laidOut(width: rect.width > 0 ? rect.width : .infinity)
         Text.draw(lines, in: rect, style: style)
     }
 
-    @ObjCMethod("drawWithRect:options:") func draw(with rect: CGRect, options: UInt) { draw(in: rect) }
-    @ObjCMethod("drawWithRect:options:context:") func draw(with rect: CGRect, options: UInt, context: NSObject?) { draw(in: rect) }
+    @ObjCMethod("drawWithRect:options:") func draw(with rect: CGRect, options: UInt) { draw(with: rect, options: options, context: nil) }
+    @ObjCMethod("drawWithRect:options:context:") func draw(with rect: CGRect, options: UInt, context: NSObject?) {
+        if EngineStrings.isOn { return EngineStrings.draw(EngineStrings.text(self), in: rect, options: options) }
+        draw(in: rect)
+    }
 
     @ObjCMethod("boundingRectWithSize:options:")
     func boundingRect(with size: CGSize, options: UInt) -> CGRect { boundingRect(with: size, options: options, context: nil) }
 
     @ObjCMethod("boundingRectWithSize:options:context:")
     func boundingRect(with size: CGSize, options: UInt, context: NSObject?) -> CGRect {
+        if EngineStrings.isOn { return EngineStrings.bounds(EngineStrings.text(self), size, options: options, context: context) }
         let width = options & usesLineFragmentOrigin != 0 && size.width > 0 ? size.width : .infinity
         let (lines, style) = laidOut(width: width)
         return CGRect(origin: .zero, size: Text.size(lines, style: style))
@@ -621,7 +644,7 @@ open class NSParagraphStyle: NSObject {
     var lineHeightMultiple: CGFloat = 0
     var baseWritingDirection = -1
     var hyphenationFactor: Float = 0
-    var allowsDefaultTighteningForTruncation = false
+    var allowsDefaultTighteningForTruncation = true
     var tabStops: NSObject?
     var textBlocks: NSObject?
     var textLists: NSObject?
@@ -647,7 +670,9 @@ open class NSParagraphStyle: NSObject {
             }
             if decoded.has("NSWritingDirection") { baseWritingDirection = decoded.integer("NSWritingDirection") }
             hyphenationFactor = decoded.double("NSHyphenationFactor")
-            allowsDefaultTighteningForTruncation = decoded.bool("NSAllowsDefaultTighteningForTruncation")
+            if decoded.has("NSAllowsDefaultTighteningForTruncation") {
+                allowsDefaultTighteningForTruncation = decoded.bool("NSAllowsDefaultTighteningForTruncation")
+            }
             tabStops = decoded.object("NSTabStops")
             textBlocks = decoded.object("NSTextBlocks")
             textLists = decoded.object("NSTextLists")
