@@ -377,7 +377,7 @@ enum Bundles {
     /// Metal so: it asks for the framework's bundle, loads it, and looks
     /// MTLCreateSystemDefaultDevice up by name; with no bundle it draws
     /// nothing.
-    private static func providedFramework(_ path: String) -> String? {
+    static func providedFramework(_ path: String) -> String? {
         let suffix = ".framework"
         guard path.hasPrefix("/System/Library/"), path.hasSuffix(suffix), let load = BundleLoading.loadLibrary,
               let last = path.split(separator: "/").last else { return nil }
