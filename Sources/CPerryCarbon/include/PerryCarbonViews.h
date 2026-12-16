@@ -33,6 +33,8 @@ void carbon_view_invalidate(ControlRef control, RgnHandle region, bool needs);
 /// its window composites.
 void carbon_view_get_bounds(ControlRef control, Rect *bounds);
 void carbon_view_set_bounds(ControlRef control, const Rect *bounds);
+/// What has the contents of a window: its own content view, or a program's.
+ControlRef carbon_window_content(WindowRef window);
 void carbon_view_set_visible(ControlRef control, bool visible);
 void carbon_view_set_enabled(ControlRef control, bool enabled);
 void carbon_view_set_active(ControlRef control, bool active);
@@ -77,6 +79,7 @@ OSStatus carbon_GetControlKind(ControlRef control, ControlKind *kind) CARBON_SYM
 int32_t carbon_GetControl32BitValue(ControlRef control) CARBON_SYMBOL(GetControl32BitValue);
 void carbon_SetControl32BitValue(ControlRef control, int32_t value) CARBON_SYMBOL(SetControl32BitValue);
 OSStatus carbon_HIViewSetNeedsDisplayInRegion(ControlRef control, RgnHandle region, Boolean needs) CARBON_SYMBOL(HIViewSetNeedsDisplayInRegion);
+Boolean carbon_StillDown(void) CARBON_SYMBOL(StillDown);
 OSStatus carbon_TrackMouseLocationWithOptions(CGrafPtr port, uint32_t options, double timeout, Point *point, uint32_t *modifiers,
                                               uint16_t *result) CARBON_SYMBOL(TrackMouseLocationWithOptions);
 
