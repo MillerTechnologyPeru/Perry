@@ -266,6 +266,15 @@ if !constants.isEmpty {
     ]
 }
 if !classes.isEmpty || !constants.isEmpty {
+    // The loader asks for thousands of symbols, so the names are registered
+    // for the first of them only.
+    lines += [
+        "/// Registers the names above, once.",
+        "private let registerPerryObjCExports: Void = {",
+    ]
+    if !classes.isEmpty { lines.append("    ObjCClassExports.shared.register(perryObjCClassNames)") }
+    if !constants.isEmpty { lines.append("    ObjCConstantExports.shared.register(perryObjCConstantTables)") }
+    lines += ["}()", ""]
     lines += [
         "/// Hands the loader storage for each class and a slot for each constant",
         "/// while images bind.",
@@ -273,18 +282,13 @@ if !classes.isEmpty || !constants.isEmpty {
         "public func perry_provider_symbol(_ name: UnsafePointer<CChar>?) -> UnsafeMutableRawPointer? {",
         "    guard let name else { return nil }",
         "    let symbol = String(cString: name)",
+        "    _ = registerPerryObjCExports",
     ]
     if !classes.isEmpty {
-        lines += [
-            "    ObjCClassExports.shared.register(perryObjCClassNames)",
-            "    if let storage = ObjCClassExports.shared.symbol(symbol) { return storage }",
-        ]
+        lines.append("    if let storage = ObjCClassExports.shared.symbol(symbol) { return storage }")
     }
     if !constants.isEmpty {
-        lines += [
-            "    ObjCConstantExports.shared.register(perryObjCConstantTables)",
-            "    if let slot = ObjCConstantExports.shared.symbol(symbol) { return slot }",
-        ]
+        lines.append("    if let slot = ObjCConstantExports.shared.symbol(symbol) { return slot }")
     }
     lines.append(collector.hasSymbol ? "    return providerSymbol(symbol)" : "    return nil")
     lines += ["}", ""]
@@ -333,7 +337,7 @@ if !constants.isEmpty {
     lines += [
         "",
         "    // Constants.",
-        "    ObjCConstantExports.shared.register(perryObjCConstantTables)",
+        "    _ = registerPerryObjCExports",
         "    ObjCConstantExports.shared.export()",
     ]
 }
