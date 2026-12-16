@@ -383,6 +383,22 @@ static void descriptors(void) {
     say([NSString stringWithFormat:@"kqueue: bad fd %d event, flags EV_ERROR %d, ident %d, data EBADF %d; receipt %d event, "
          "error flag %d, data %ld", badCount, badResult[0].flags == EV_ERROR, (int)badResult[0].ident,
          badResult[0].data == EBADF, receiptCount, (receiptResult.flags & EV_ERROR) != 0, (long)receiptResult.data]);
+
+    // An unlinked file can still signal changes through its open descriptor.
+    char scratch[] = "/tmp/bedrock-vnode-XXXXXX";
+    int fd = mkstemp(scratch);
+    if (fd >= 0) unlink(scratch);
+    struct kevent watch, changed = {0};
+    EV_SET(&watch, fd, EVFILT_VNODE, EV_ADD | EV_CLEAR, NOTE_WRITE | NOTE_EXTEND | NOTE_REVOKE, 0, &watch);
+    int added = kevent(kq, &watch, 1, NULL, 0, NULL);
+    if (fd >= 0) write(fd, "x", 1);
+    struct timespec deadline = {1, 0};
+    int delivered = kevent(kq, NULL, 0, &changed, 1, &deadline);
+    watch.flags = EV_DELETE;
+    int removed = kevent(kq, &watch, 1, NULL, 0, NULL);
+    say([NSString stringWithFormat:@"vnode: add %d, events %d, write %d, extend %d, token %d, delete %d",
+        added, delivered, !!(changed.fflags & NOTE_WRITE), !!(changed.fflags & NOTE_EXTEND), changed.udata == &watch, removed]);
+    if (fd >= 0) close(fd);
     close(kq);
     close(pair[0]);
     close(pair[1]);
