@@ -3,6 +3,21 @@ import Glibc
 import CSDL3
 import PerryObjCInterop
 
+@ObjCWrapper("NSNumberFormatter")
+class MobileTimerNumberFormatter: NSObject {
+    @ObjCMethod("setNumberStyle:") func setNumberStyle(_ style: UInt)
+}
+
+@ObjCCategory("MobileTimerFormatting")
+extension MobileTimerNumberFormatter {
+    @ObjCClassMethod("mtDecimalStyleNumberFormatter")
+    static func decimalFormatter(_ cls: ObjCClass) -> MobileTimerNumberFormatter {
+        let formatter = cls.object.newInstance().unsafeCast(to: MobileTimerNumberFormatter.self)
+        formatter.setNumberStyle(1)
+        return formatter
+    }
+}
+
 /// MobileTimer's cities carry IANA time zone names. Clock uses the same
 /// identifier to reconcile its map annotations with the collection view.
 @ObjCClass("WorldClockCity")

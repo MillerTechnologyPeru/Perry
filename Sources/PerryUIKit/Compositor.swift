@@ -266,8 +266,9 @@ final class Compositor {
                 guard which != .touch else { break }
                 Touches.move(to: point(x, y))
             case let .mouseButtonDown(_, which, button, _, x, y):
-                guard which != .touch, button == .left else { break }
-                Touches.down(at: point(x, y))
+                guard which != .touch else { break }
+                if button == .left { Touches.down(at: point(x, y)) }
+                if button == .right { Touches.contextMenu(at: point(x, y)) }
                 Display.markDirty()
             case let .mouseButtonUp(_, which, button, _, x, y):
                 guard which != .touch, button == .left else { break }
@@ -276,7 +277,22 @@ final class Compositor {
             case let .window(_, .pixelSizeChanged(width, height)) where !fitted:
                 Screen.resize(to: CGSize(width: CGFloat(width) / scale, height: CGFloat(height) / scale))
                 Display.markDirty()
-            case let .keyDown(_, _, keycode, _, _):
+            case let .keyDown(_, _, keycode, modifiers, _):
+                let raw = modifiers.rawValue
+                let flags = (raw & 0x0003 != 0 ? 1 << 17 : 0) |
+                    (raw & 0x00c0 != 0 ? 1 << 18 : 0) |
+                    (raw & 0x0300 != 0 ? 1 << 19 : 0) |
+                    (raw & 0x0c00 != 0 ? 1 << 20 : 0)
+                if flags == 0, keycode.rawValue == 0x4000_0043, MainMenu.show() { break }
+                let input: String?
+                switch keycode.rawValue {
+                case 0x4000_004f: input = KeyInputs.UIKeyInputRightArrow
+                case 0x4000_0050: input = KeyInputs.UIKeyInputLeftArrow
+                case 0x4000_0051: input = KeyInputs.UIKeyInputDownArrow
+                case 0x4000_0052: input = KeyInputs.UIKeyInputUpArrow
+                default: input = keycode.rawValue < 0x4000_0000 ? Unicode.Scalar(keycode.rawValue).map(String.init) : nil
+                }
+                if let input, Keyboard.performKeyCommand(input, modifiers: flags) { break }
                 switch keycode.rawValue {
                 case 0x08: Keyboard.deleteBackward()
                 case 0x0D, 0x4000_0058: Keyboard.returnKey()   // return, keypad enter

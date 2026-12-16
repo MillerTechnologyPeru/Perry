@@ -4,8 +4,8 @@ import PerryObjCInterop
 // Focus and menu systems. iOS gives a focus system only where a keyboard or
 // pointer moves focus between items (iPad with a keyboard, Mac Catalyst,
 // tvOS); like an iPhone, no environment has one here. Focus effects are kept
-// as made, for the views that ask for them. The menu systems exist, but iOS
-// apps here have no main menu bar or context menu builder to rebuild.
+// as made, for the views that ask for them. Catalyst applications build
+// their main menus through the main menu system.
 
 @ObjCClass("UIFocusSystem")
 open class UIFocusSystem: NSObject {
@@ -123,7 +123,8 @@ open class UIMenuSystem: NSObject {
     @ObjCClassMethod("mainSystem") static func mainSystem() -> UIMenuSystem { main }
     @ObjCClassMethod("contextSystem") static func contextSystem() -> UIMenuSystem { context }
 
-    /// There is no main menu bar or context menu builder to rebuild here.
-    @ObjCMethod("setNeedsRebuild") func setNeedsRebuild() {}
+    @ObjCMethod("setNeedsRebuild") func setNeedsRebuild() {
+        if objcObject == Self.main.objcObject { MainMenu.invalidate() }
+    }
     @ObjCMethod("setNeedsRevalidate") func setNeedsRevalidate() {}
 }

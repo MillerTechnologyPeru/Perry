@@ -220,7 +220,21 @@ open class UITitlebar: NSObject {
     private var visibility = 0
     private var style = 0
     @ObjCMethod("toolbar") func getToolbar() -> NSObject? { toolbar }
-    @ObjCMethod("setToolbar:") func setToolbar(_ value: NSObject?) { toolbar = value }
+    @ObjCMethod("setToolbar:")
+    func setToolbar(_ value: NSObject?) {
+        toolbar = value
+        if let value { loadToolbarItems(for: value) }
+    }
+
+    private func loadToolbarItems(for value: NSObject) {
+        guard value.responds(to: "items") else { return }
+        // Catalyst has no AppKit window attaching the toolbar. Ask for its
+        // items after the scene callback so its delegate can build them.
+        Updates.afterPass { [weak self] in
+            guard self?.toolbar?.objcObject == value.objcObject else { return }
+            _ = value.catalystToolbarItems()
+        }
+    }
     @ObjCMethod("titleVisibility") func titleVisibility() -> Int { visibility }
     @ObjCMethod("setTitleVisibility:") func setTitleVisibility(_ value: Int) { visibility = value }
     @ObjCMethod("toolbarStyle") func toolbarStyle() -> Int { style }
@@ -382,4 +396,8 @@ protocol UIWindowSceneDelegate: UISceneDelegate {
 
     @ObjCOptional("setWindow:")
     func setWindow(_ window: UIWindow?)
+}
+
+extension NSObject {
+    @ObjCMethod("items") func catalystToolbarItems() -> NSObject?
 }

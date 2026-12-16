@@ -245,8 +245,7 @@ open class UIPointerStyle: NSObject {
 
 // MARK: - Context menus
 
-/// A context menu's configuration: its identifier and the blocks that make
-/// its preview and its menu, which nothing calls as no menu is shown.
+/// A context menu's identifier and the blocks that make its preview and menu.
 @ObjCClass("UIContextMenuConfiguration")
 open class UIContextMenuConfiguration: NSObject {
     var configurationIdentifier: NSObject?
@@ -256,6 +255,8 @@ open class UIContextMenuConfiguration: NSObject {
     var elementOrder = 0
     var secondaryItemIdentifiers: NSObject?
     var badgeCount = 0
+
+    @ObjCMethod("init") public required override init() { super.init() }
 
     @ObjCClassMethod("configurationWithIdentifier:previewProvider:actionProvider:")
     static func configuration(_ cls: ObjCClass, identifier: NSObject?, previewProvider: ObjCBlock?, actionProvider: ObjCBlock?) -> NSObject {

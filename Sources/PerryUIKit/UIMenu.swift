@@ -136,7 +136,12 @@ open class UIMenu: UIMenuElement {
         return self
     }
 
-    @ObjCMethod("identifier") func identifier() -> String { element.identifier ?? "" }
+    @ObjCMethod("identifier") func identifier() -> String {
+        if let identifier = element.identifier { return identifier }
+        let identifier = NSUUID.make().uuidString()
+        element.identifier = identifier
+        return identifier
+    }
     @ObjCMethod("options") func options() -> UInt { element.options }
     @ObjCMethod("children") func children() -> NSObject { NSMutableArray.of(element.children) }
 
@@ -271,4 +276,220 @@ final class MenuSheetState: ObjectState {
     var root: UnsafeMutableRawPointer?
     var onSelect: ((UIAction) -> Void)?
     var selected: WeakObject?
+}
+
+/// The menu tree a Catalyst application edits through UIMenuBuilder.
+@ObjCClass("PerryMainMenuBuilder")
+open class PerryMainMenuBuilder: NSObject {
+    let root = PerryMainMenuBuilder.menu("", MenuIdentifiers.UIMenuRoot)
+
+    @ObjCMethod("system")
+    func system() -> UIMenuSystem { .main }
+
+    private static func menu(_ title: String, _ identifier: String, children: [NSObject] = []) -> UIMenu {
+        UIMenu.menu(UIMenu.objCClass, title: title, image: nil, identifier: identifier, options: 0,
+                    children: NSMutableArray.of(children)).unsafeCast(to: UIMenu.self)
+    }
+
+    func installSystemMenus() {
+        let close = UIKeyCommand.make(title: "Close Window", image: nil, action: ObjCSelector("_perryTerminate"),
+                                      input: "w", modifierFlags: 1 << 20, propertyList: nil)
+        root.element.children = [
+            Self.menu("File", MenuIdentifiers.UIMenuFile, children: [
+                Self.menu("", MenuIdentifiers.UIMenuClose, children: [close]),
+            ]),
+            Self.menu("Edit", MenuIdentifiers.UIMenuEdit, children: [
+                Self.menu("", MenuIdentifiers.UIMenuStandardEdit),
+            ]),
+            Self.menu("View", MenuIdentifiers.UIMenuView),
+            Self.menu("Window", MenuIdentifiers.UIMenuWindow),
+            Self.menu("Help", MenuIdentifiers.UIMenuHelp),
+        ]
+    }
+
+    private func locate(_ identifier: String, in parent: UIMenu) -> (UIMenu, Int)? {
+        for (index, child) in parent.element.children.enumerated() {
+            guard let submenu = child.as(UIMenu.self) else { continue }
+            if submenu.identifier() == identifier { return (parent, index) }
+            if let match = locate(identifier, in: submenu) { return match }
+        }
+        return nil
+    }
+
+    @ObjCMethod("menuForIdentifier:")
+    func menu(for identifier: String) -> UIMenu? {
+        if identifier == root.identifier() { return root }
+        guard let (parent, index) = locate(identifier, in: root) else { return nil }
+        return parent.element.children[index].as(UIMenu.self)
+    }
+
+    @ObjCMethod("removeMenuForIdentifier:")
+    func removeMenu(_ identifier: String) {
+        guard let (parent, index) = locate(identifier, in: root) else { return }
+        parent.element.children.remove(at: index)
+    }
+
+    @ObjCMethod("replaceMenuForIdentifier:withMenu:")
+    func replaceMenu(_ identifier: String, with replacement: UIMenu) {
+        guard let (parent, index) = locate(identifier, in: root) else { return }
+        parent.element.children[index] = replacement
+    }
+
+    @ObjCMethod("insertSiblingMenu:beforeMenuForIdentifier:")
+    func insert(_ sibling: UIMenu, before identifier: String) {
+        guard let (parent, index) = locate(identifier, in: root) else { return }
+        parent.element.children.insert(sibling, at: index)
+    }
+
+    @ObjCMethod("insertSiblingMenu:afterMenuForIdentifier:")
+    func insert(_ sibling: UIMenu, after identifier: String) {
+        guard let (parent, index) = locate(identifier, in: root) else { return }
+        parent.element.children.insert(sibling, at: index + 1)
+    }
+
+    @ObjCMethod("insertChildMenu:atStartOfMenuForIdentifier:")
+    func prepend(_ child: UIMenu, to identifier: String) {
+        guard let menu = menu(for: identifier) else { return }
+        menu.element.children.insert(child, at: 0)
+    }
+
+    @ObjCMethod("insertChildMenu:atEndOfMenuForIdentifier:")
+    func append(_ child: UIMenu, to identifier: String) {
+        guard let menu = menu(for: identifier) else { return }
+        menu.element.children.append(child)
+    }
+
+    @ObjCMethod("replaceChildrenOfMenuForIdentifier:fromChildrenBlock:")
+    func replaceChildren(_ identifier: String, using block: ObjCBlock?) {
+        guard let menu = menu(for: identifier), let block else { return }
+        typealias Transform = @convention(c) (UnsafeMutableRawPointer, UnsafeMutableRawPointer) -> UnsafeMutableRawPointer?
+        let original = NSMutableArray.of(menu.element.children)
+        let updated = withExtendedLifetime(original) {
+            block.function(as: Transform.self)(block.object, original.objcObject)
+        }
+        guard let updated, let children = NSObject(updated).as(NSArray.self) else { return }
+        menu.element.children = children.elements
+    }
+}
+
+enum MainMenu {
+    nonisolated(unsafe) private static var builder: PerryMainMenuBuilder?
+    nonisolated(unsafe) private static var needsBuild = true
+
+    static func invalidate() { needsBuild = true }
+
+    static func rebuildIfNeeded() {
+        guard needsBuild, MainProgram.isMac, !MobileTimerBackground.isWorker,
+              let application = Application.shared else { return }
+        needsBuild = false
+        let builder = PerryMainMenuBuilder()
+        builder.installSystemMenus()
+        self.builder = builder
+        let delegate = Application.delegate
+        // Some Catalyst apps name the same class as their principal class
+        // and launch delegate. Only the delegate received the app's setup.
+        if delegate?.objCClass.pointer != application.objCClass.pointer {
+            application.sendBuildMenu(builder)
+        }
+        delegate?.sendBuildMenuIfImplemented(builder)
+        needsBuild = false
+    }
+
+    private static func children(of menu: UIMenu) -> [UICommand] {
+        menu.element.children.flatMap { child -> [UICommand] in
+            if let menu = child.as(UIMenu.self) { return children(of: menu) }
+            return child.as(UICommand.self).map { [$0] } ?? []
+        }
+    }
+
+    /// UIKit modifier flags share the device-independent NSEvent bits.
+    static func key(_ character: String, modifiers: Int) -> Bool {
+        guard MainProgram.isMac, modifiers != 0, !character.isEmpty else { return false }
+        rebuildIfNeeded()
+        guard let builder else { return false }
+        let commands = children(of: builder.root)
+        for command in commands.compactMap({ $0.as(UIKeyCommand.self) }) {
+            if command.matches(character, modifiers: modifiers), perform(command) { return true }
+        }
+        return false
+    }
+
+    private static func target(for command: UICommand) -> NSObject? {
+        guard let action = command.action() else { return nil }
+        var responder = Keyboard.responder
+        while let candidate = responder {
+            if candidate.responds(to: action.name) { return candidate }
+            responder = candidate.sendNextResponder()
+        }
+        return [Application.delegate, Application.shared].compactMap { $0 }.first { $0.responds(to: action.name) }
+    }
+
+    private static func available(_ command: UICommand, target: NSObject) -> Bool {
+        if target.responds(to: "validateCommand:") { target.sendValidateMenuCommand(command) }
+        guard command.attributes() & 5 == 0, let action = command.action() else { return false }
+        return !target.responds(to: "canPerformAction:withSender:") || target.menuCanPerform(action, sender: command)
+    }
+
+    private static func perform(_ command: UICommand) -> Bool {
+        guard let action = command.action(), let target = target(for: command), available(command, target: target) else { return false }
+        return Application.shared?.sendAction(action, to: target, from: command, for: nil) ?? false
+    }
+
+    /// F10 opens the app's menu on desktops that have no application menu bar.
+    static func show() -> Bool {
+        rebuildIfNeeded()
+        guard let builder, let controller = Windows.visible.last?.rootViewController(),
+              controller.presentedViewController() == nil else { return false }
+        return show(builder.root, from: controller)
+    }
+
+    private static func visibleItems(in menu: UIMenu) -> [UIMenuElement] {
+        menu.element.children.flatMap { child -> [UIMenuElement] in
+            if let submenu = child.as(UIMenu.self) {
+                let items = visibleItems(in: submenu)
+                if submenu.options() & 1 != 0 || submenu.title().isEmpty { return items }
+                return items.isEmpty ? [] : [submenu]
+            }
+            if let command = child.as(UICommand.self), let target = target(for: command), available(command, target: target) {
+                return [command]
+            }
+            if let action = child.as(UIAction.self), action.attributes() & 5 == 0 { return [action] }
+            return []
+        }
+    }
+
+    private static func show(_ menu: UIMenu, from controller: UIViewController) -> Bool {
+        let entries = visibleItems(in: menu)
+        guard !entries.isEmpty else { return false }
+        let title = menu.title().isEmpty ? "Application Menu" : menu.title()
+        let alert = UIAlertController.alert(UIAlertController.objCClass, title: title, message: nil,
+                                            preferredStyle: 1).unsafeCast(to: UIAlertController.self)
+        for item in entries {
+            let title = item.element.elementState == 1 ? "✓ " + item.title() : item.title()
+            let action = UIAlertAction.action(UIAlertAction.objCClass, title: title, style: 0,
+                                              handler: nil).unsafeCast(to: UIAlertAction.self)
+            action.state.onSelection = { [weak controller] in
+                Updates.afterPass { [weak controller] in
+                    if let command = item.as(UICommand.self) { _ = perform(command) }
+                    if let action = item.as(UIAction.self) { action.perform() }
+                    if let submenu = item.as(UIMenu.self), let controller { _ = show(submenu, from: controller) }
+                }
+            }
+            alert.addAction(action)
+        }
+        let cancel = UIAlertAction.action(UIAlertAction.objCClass, title: "Cancel", style: 1, handler: nil)
+        alert.addAction(cancel.unsafeCast(to: UIAlertAction.self))
+        controller.present(alert, animated: false, completion: nil)
+        return true
+    }
+}
+
+extension NSObject {
+    @ObjCMethod("buildMenuWithBuilder:") func sendBuildMenu(_ builder: PerryMainMenuBuilder)
+    @ObjCMethod("validateCommand:") func sendValidateMenuCommand(_ command: UICommand)
+    @ObjCMethod("canPerformAction:withSender:") func menuCanPerform(_ action: ObjCSelector, sender: UICommand) -> Bool
+
+    func sendBuildMenuIfImplemented(_ builder: PerryMainMenuBuilder) {
+        if responds(to: "buildMenuWithBuilder:") { sendBuildMenu(builder) }
+    }
 }
