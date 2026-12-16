@@ -246,6 +246,21 @@ open class NSToolbarItem: NSObject {
         menuFormRepresentation = decoded.object("NSToolbarItemMenuFormRepresentation")
     }
 
+    @ObjCClassMethod("itemWithItemIdentifier:barButtonItem:")
+    static func item(identifier: String?, barButtonItem: NSObject?) -> NSToolbarItem {
+        let item = NSToolbarItem(itemIdentifier: identifier)
+        guard let button = barButtonItem else { return item }
+        item.label = button.catalystBarButtonTitle() ?? ""
+        item.target = button.catalystBarButtonTarget()?.objcObject
+        item.action = button.catalystBarButtonAction()
+        item.enabled = Send.bool(button.objcObject, "isEnabled")
+        if let image = button.catalystBarButtonImage(), let pixels = image.catalystBarButtonCGImage() {
+            let bridged = NSImage(cgImage: pixels, size: Send.size(image.objcObject, "size"))
+            item.image = bridged
+        }
+        return item
+    }
+
     /// The items AppKit provides by identifier: spaces, separators and the
     /// sidebar's button.
     static func standard(_ identifier: String) -> NSToolbarItem? {
@@ -369,14 +384,50 @@ open class NSToolbarItemGroup: NSToolbarItem {
     var selectionMode = 0
     var controlRepresentation = 0
 
+    @ObjCClassMethod("groupWithItemIdentifier:titles:selectionMode:labels:target:action:")
+    static func group(identifier: String?, titles: NSObject?, selectionMode: UInt, labels: NSObject?,
+                      target: NSObject?, action: ObjCSelector?) -> NSToolbarItemGroup {
+        let group = NSToolbarItemGroup(itemIdentifier: identifier)
+        let labels = labels?.as(NSArray.self)?.elements ?? []
+        let titlesArray = titles?.as(NSArray.self)?.elements ?? []
+        group.subitems = titlesArray.enumerated().map { index, title in
+            let item = NSToolbarItem(itemIdentifier: "\(group.identifier).\(index)")
+            item.label = labels.indices.contains(index) ? labels[index].stringValue : title.stringValue
+            return item
+        }
+        group.selectionMode = Int(bitPattern: selectionMode)
+        group.target = target?.objcObject
+        group.action = action
+        let control = NSSegmentedControl.segmentedControl(labels: titles, trackingMode: selectionMode, target: group,
+                                                          action: ObjCSelector("_perrySegmentSelected:"))
+        group.view = control
+        group.minSize = control.intrinsicContentSize()
+        group.maxSize = group.minSize
+        return group
+    }
+
+    @ObjCMethod("_perrySegmentSelected:")
+    func segmentSelected(_ control: NSSegmentedControl) {
+        selectedIndex = control.selectedSegment()
+        if let target, let action, Send.responds(target, action.name) { Send.void(target, action.name, objcObject) }
+    }
+
     @ObjCMethod("subitems") func groupSubitems() -> NSObject { NSMutableArray.of(subitems.map { NSObject($0.objcObject) }) }
     @ObjCMethod("setSubitems:") func setSubitems(_ items: NSObject?) {
         subitems = items?.as(NSArray.self)?.elements.compactMap { $0.as(NSToolbarItem.self) } ?? []
         changed()
     }
     @ObjCMethod("selectedIndex") func groupSelectedIndex() -> Int { selectedIndex }
-    @ObjCMethod("setSelectedIndex:") func setSelectedIndex(_ index: Int) { selectedIndex = index }
-    @ObjCMethod("setSelected:atIndex:") func setSelected(_ selected: Bool, at index: Int) { selectedIndex = selected ? index : -1 }
+    @ObjCMethod("setSelectedIndex:")
+    func setSelectedIndex(_ index: Int) {
+        selectedIndex = index
+        if let control = view?.as(NSSegmentedControl.self) {
+            control.setSelectedSegment(index)
+            control.setNeedsDisplay(true)
+        }
+    }
+    @ObjCMethod("setSelected:atIndex:")
+    func setSelected(_ selected: Bool, at index: Int) { setSelectedIndex(selected ? index : -1) }
     @ObjCMethod("isSelectedAtIndex:") func isSelected(at index: Int) -> Bool { selectedIndex == index }
     @ObjCMethod("selectionMode") func groupSelectionMode() -> Int { selectionMode }
     @ObjCMethod("setSelectionMode:") func setSelectionMode(_ mode: Int) { selectionMode = mode }
@@ -733,4 +784,12 @@ open class ToolbarView: NSView {
         }
         _ = App.shared?.sendAction(action, to: item.target.map(NSObject.init), from: item)
     }
+}
+
+extension NSObject {
+    @ObjCMethod("title") fileprivate func catalystBarButtonTitle() -> String?
+    @ObjCMethod("target") fileprivate func catalystBarButtonTarget() -> NSObject?
+    @ObjCMethod("action") fileprivate func catalystBarButtonAction() -> ObjCSelector?
+    @ObjCMethod("image") fileprivate func catalystBarButtonImage() -> NSObject?
+    @ObjCMethod("CGImage") fileprivate func catalystBarButtonCGImage() -> UnsafeMutableRawPointer?
 }
