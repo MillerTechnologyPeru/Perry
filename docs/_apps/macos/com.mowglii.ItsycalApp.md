@@ -22,6 +22,9 @@ reports:
     level: 3
     source: body
     notes: Its status item opens the calendar window under it, sized by its constraints, showing the month with today outlined. The month's navigation buttons and the bottom bar's buttons have no images yet, as they are deepmap2 atlases in its asset catalog.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/f690f36d-d77c-4ddf-8441-0da6e8a9bfb7
+        caption: The calendar window opened from the status item
 ---
 
 Itsycal 0.15.15's universal release ran on its x86_64 slice in an Xvfb session
