@@ -62,6 +62,8 @@ final class ControlView: ViewHandler {
     var trackingAreas: [TrackingArea] = []
     /// HIViewSetImageContent's: its type, and what it is.
     var image: (type: Int16, content: UnsafeMutableRawPointer)?
+    /// What StandardControls.swift keeps for it.
+    private(set) lazy var standard = StandardControl()
     var isDisposing = false
     /// While it is taken out of another, which nobody is told hides it.
     var isLeaving = false
@@ -674,7 +676,11 @@ public func carbon_view_set_value(_ control: ControlRef?, _ value: Int32) { Cont
 public func carbon_view_set_minimum(_ control: ControlRef?, _ minimum: Int32) { ControlView.of(control)?.view.setMinimum(minimum) }
 
 @c @implementation
-public func carbon_view_set_maximum(_ control: ControlRef?, _ maximum: Int32) { ControlView.of(control)?.view.setMaximum(maximum) }
+public func carbon_view_set_maximum(_ control: ControlRef?, _ maximum: Int32) {
+    guard let view = ControlView.of(control) else { return }
+    view.view.setMaximum(maximum)
+    view.maximumChanged()
+}
 
 @c @implementation
 public func carbon_view_set_size(_ control: ControlRef?, _ size: Int32) { ControlView.of(control)?.view.setViewSize(size) }
@@ -728,6 +734,28 @@ struct ControlClass {
         ControlClass("grpb", "HIGroupBox", 2, 0x0002_0042, textLayout: true),
         ControlClass("imag", "HIImageView", 0, 0x0002_0040),
         ControlClass("scrl", "HIScrollView", 2, 0x0002_0042),
+        ControlClass("bevl", "HIBevelButton", 0x0100_0000, 0x0102_0250, textLayout: true),
+        ControlClass("rndb", "HIRoundButton", 0x0100_0000, 0x0102_0250),
+        ControlClass("disb", "HIDisclosureButton", 0x0100_0000, 0x0102_0250),
+        ControlClass("dist", "HIDisclosureTriangle", 0x0100_0000, 0x0102_0250, textLayout: true),
+        ControlClass("parr", "hipopuparrow", 0, 0x0002_0240),
+        ControlClass("larr", "HILittleArrows", 0x0080_0001, 0x0082_0241),
+        ControlClass("carr", "HIChasingArrows", 0, 0x0002_0240),
+        ControlClass("clck", "HIClock", 0x4080_0100, 0x0082_0374),
+        ControlClass("tabs", "HITabbedView", 2, 0x0002_0042),
+        ControlClass("sgmt", "HISegmentedView", 0x0100_0000, 0x0102_0250),
+        ControlClass("cbbx", "HIComboBox", 0x4080_0100, 0x0082_0374),
+        ControlClass("srfd", "HISearchField", 0x4080_0100, 0x0082_0374),
+        ControlClass("cgrp", "HICheckBoxGroup", 2, 0x0002_0042, textLayout: true),
+        ControlClass("pgrp", "HIGroupBox", 2, 0x0002_0042, textLayout: true),
+        ControlClass("plac", "HIPlacardView", 2, 0x0002_0042),
+        ControlClass("whed", "HIWindowHeaderView", 2, 0x0002_0042),
+        ControlClass("sepa", "HIVisualSeparator", 0, 0x0002_0240),
+        ControlClass("icon", "HIIconView", 0, 0x0002_0040),
+        ControlClass("well", "HIImageWell", 0, 0x0002_0040),
+        ControlClass("grow", "higrowboxview", 0, 0x0002_0040),
+        ControlClass("hins", "HICocoaView", 0, 0x0002_0040),
+        ControlClass("hitx", "HITextView", 0x4080_0100, 0x0082_0374),
         ControlClass("wfrm", "hiview", 2, 0x0002_0042),
         ControlClass("cnvw", "hiview", 0x0200_0002, 0x0002_0042),
     ]
