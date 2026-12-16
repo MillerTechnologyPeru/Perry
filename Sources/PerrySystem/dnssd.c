@@ -88,6 +88,14 @@ int32_t darwin_TXTRecordSetValue(TXTRecord *record, const char *key, uint8_t len
     return 0;
 }
 
+int32_t darwin_DNSServiceCreateConnection(void **) DARWIN_SYMBOL(DNSServiceCreateConnection);
+int32_t darwin_DNSServiceCreateConnection(void **ref) {
+    if (!ref) return bad_parameter;
+    *ref = NULL;
+    __typeof__(&darwin_DNSServiceCreateConnection) create = service_symbol("DNSServiceCreateConnection");
+    return create ? create(ref) : unsupported;
+}
+
 int32_t darwin_DNSServiceBrowse(void **, uint32_t, uint32_t, const char *, const char *, void *, void *) DARWIN_SYMBOL(DNSServiceBrowse);
 int32_t darwin_DNSServiceBrowse(void **ref, uint32_t flags, uint32_t index, const char *type, const char *domain, void *reply, void *context) {
     __typeof__(&darwin_DNSServiceBrowse) browse = service_symbol("DNSServiceBrowse");
