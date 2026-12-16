@@ -17,6 +17,10 @@
 //     as FCVTL of the half-precision operands then FMLA or FMLS.
 //   MRS CNTPCT_EL0 / CNTPCTSS_EL0, which Linux traps unless the core has
 //     ECV: MRS CNTVCT_EL0, in place.
+//   XPACI / XPACD (ARMv8.3 pointer authentication): NOP, in place. A core
+//     without it never signs a pointer, so there is no signature to strip.
+//   SHA512 (ARMv8.2-SHA512): SHA512H, SHA512H2, SHA512SU0 and SHA512SU1,
+//     each done in the handler, which traps every time.
 //
 // On armv7, ARMv8 cores run 32-bit code without SWP and SWPB, which iOS 3
 // era code swaps with (ARMv6 had no LDREX for bytes, and GCC's atomics used
@@ -187,7 +191,7 @@ static uint32_t *island_near(const uint32_t *pc, int words) {
     for (int i = 0; i < pool_count; i++) {
         island_pool *pool = &pools[i];
         long distance = (long)((const char *)pool->base - (const char *)pc);
-        if (distance < -(100L << 20) || distance > (100L << 20) || pool->next + words > pool->end)
+        if (distance < -(126L << 20) || distance > (126L << 20) || pool->next + words > pool->end)
             continue;
         uint32_t *island = pool->next;
         pool->next += words;
@@ -196,7 +200,7 @@ static uint32_t *island_near(const uint32_t *pc, int words) {
     if (pool_count == (int)(sizeof(pools) / sizeof(pools[0])))
         return NULL;
     size_t size = 1 << 16;
-    for (long offset = 1L << 20; offset < (96L << 20); offset += 1L << 20) {
+    for (long offset = 1L << 20; offset <= (126L << 20); offset += 1L << 20) {
         for (int sign = -1; sign <= 1; sign += 2) {
             uintptr_t hint = ((uintptr_t)pc + sign * offset) & ~(uintptr_t)0xffff;
             void *map = mmap((void *)hint, size, PROT_READ | PROT_WRITE | PROT_EXEC,
@@ -231,6 +235,79 @@ static int counter_read(uint32_t instruction) {
     return (instruction & 0xffffffe0u) == 0xd53be020u || (instruction & 0xffffffe0u) == 0xd53be0a0u;
 }
 
+static int pointer_strip(uint32_t instruction) {
+    // XPACI Xd and XPACD Xd.
+    return (instruction & 0xfffffbe0u) == 0xdac143e0u;
+}
+
+// MARK: - SHA512
+
+static uint64_t rotate_right(uint64_t x, int by) { return x >> by | x << (64 - by); }
+
+/// What a SHA512 instruction leaves in Vd, from Vd, Vn and Vm (element 0 is
+/// the low half); 0 if it isn't one. Follows the Arm ARM's pseudocode.
+static int sha512(uint32_t instruction, uint64_t d[2], const uint64_t n[2], const uint64_t m[2]) {
+    uint64_t r[2];
+    uint32_t three = instruction & 0xffe0fc00u;
+    if (three == 0xce608000u) {          // SHA512H
+        r[1] = (m[1] & n[0]) ^ (~m[1] & n[1]);
+        r[1] += (rotate_right(m[1], 14) ^ rotate_right(m[1], 18) ^ rotate_right(m[1], 41)) + d[1];
+        uint64_t t = r[1] + m[0];
+        r[0] = (t & m[1]) ^ (~t & n[0]);
+        r[0] += (rotate_right(t, 14) ^ rotate_right(t, 18) ^ rotate_right(t, 41)) + d[0];
+    } else if (three == 0xce608400u) {   // SHA512H2
+        r[1] = (n[0] & m[1]) ^ (n[0] & m[0]) ^ (m[1] & m[0]);
+        r[1] += (rotate_right(m[0], 28) ^ rotate_right(m[0], 34) ^ rotate_right(m[0], 39)) + d[1];
+        r[0] = (r[1] & m[0]) ^ (r[1] & m[1]) ^ (m[1] & m[0]);
+        r[0] += (rotate_right(r[1], 28) ^ rotate_right(r[1], 34) ^ rotate_right(r[1], 39)) + d[0];
+    } else if (three == 0xce608800u) {   // SHA512SU1
+        for (int i = 0; i < 2; i++)
+            r[i] = d[i] + (rotate_right(n[i], 19) ^ rotate_right(n[i], 61) ^ n[i] >> 6) + m[i];
+    } else if ((instruction & 0xfffffc00u) == 0xcec08000u) {   // SHA512SU0
+        uint64_t next[2] = { d[1], n[0] };
+        for (int i = 0; i < 2; i++)
+            r[i] = d[i] + (rotate_right(next[i], 1) ^ rotate_right(next[i], 8) ^ next[i] >> 7);
+    } else {
+        return 0;
+    }
+    d[0] = r[0];
+    d[1] = r[1];
+    return 1;
+}
+
+/// The signal frame's copy of the vector registers, or NULL.
+static __uint128_t *signal_vectors(ucontext_t *context) {
+    // Records of { u32 magic, u32 size }; FPSIMD's holds fpsr, fpcr, then v0–v31.
+    uint8_t *record = (uint8_t *)context->uc_mcontext.__reserved;
+    uint8_t *end = record + sizeof(context->uc_mcontext.__reserved);
+    while (record + 8 <= end) {
+        uint32_t magic, size;
+        memcpy(&magic, record, 4);
+        memcpy(&size, record + 4, 4);
+        if (magic == 0x46508001u)
+            return (__uint128_t *)(record + 16);
+        if (!magic || size < 8)
+            break;
+        record += size;
+    }
+    return NULL;
+}
+
+static int sha512_in_handler(uint32_t instruction, ucontext_t *context) {
+    __uint128_t *v = signal_vectors(context);
+    if (!v)
+        return 0;
+    uint64_t d[2], n[2], m[2];
+    memcpy(d, &v[instruction & 31], 16);
+    memcpy(n, &v[instruction >> 5 & 31], 16);
+    memcpy(m, &v[instruction >> 16 & 31], 16);
+    if (!sha512(instruction, d, n, m))
+        return 0;
+    memcpy(&v[instruction & 31], d, 16);
+    context->uc_mcontext.pc += 4;
+    return 1;
+}
+
 int perry_isa_rewrite(void *raw_context) {
     ucontext_t *context = raw_context;
     uint32_t *pc = (uint32_t *)context->uc_mcontext.pc;
@@ -238,9 +315,15 @@ int perry_isa_rewrite(void *raw_context) {
         ;
     uint32_t instruction = *pc;
     int handled = 0;
-    if ((instruction & 0xfc000000u) == 0x14000000u) {
-        // Another thread rewrote it first: run the branch.
+    if ((instruction & 0xfc000000u) == 0x14000000u || instruction == 0xd503201fu) {
+        // Another thread rewrote it first: run the branch or NOP.
         handled = 1;
+    } else if (pointer_strip(instruction)) {
+        handled = write_code(pc, 0xd503201fu);
+        if (!handled) {
+            context->uc_mcontext.pc += 4;
+            handled = 1;
+        }
     } else if (counter_read(instruction)) {
         // MRS Xt, CNTVCT_EL0, which apps may read.
         handled = write_code(pc, 0xd53be040u | (instruction & 31));
@@ -252,6 +335,8 @@ int perry_isa_rewrite(void *raw_context) {
             context->uc_mcontext.pc += 4;
             handled = 1;
         }
+    } else if (sha512_in_handler(instruction, context)) {
+        handled = 1;
     } else {
         uint32_t code[32];
         int words = rewrite(instruction, code);
