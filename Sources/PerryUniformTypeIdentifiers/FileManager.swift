@@ -400,7 +400,12 @@ public func GetAliasSize(_ alias: UnsafeMutableRawPointer?) -> Int {
 enum DiscVolumes {
     private typealias Volume = @convention(c) (Int32, UnsafeMutablePointer<CChar>?, Int, UnsafeMutablePointer<CChar>?, Int) -> Int32
 
-    nonisolated(unsafe) private static let volume: Volume? = {
+    private typealias Device = @convention(c) (Int32, UnsafeMutablePointer<CChar>?, Int) -> Int32
+
+    nonisolated(unsafe) private static let volume: Volume? = symbol("perry_disc_volume").map { unsafeBitCast($0, to: Volume.self) }
+    nonisolated(unsafe) private static let describe: Device? = symbol("perry_volume_device").map { unsafeBitCast($0, to: Device.self) }
+
+    private static func symbol(_ name: String) -> UnsafeMutableRawPointer? {
         // The library's path, from this process's mappings: it is loaded
         // by its path, with no name to ask the loader for.
         guard let maps = fopen("/proc/self/maps", "r") else { return nil }
@@ -410,11 +415,19 @@ enum DiscVolumes {
             let text = String(cString: line)
             guard text.hasSuffix("/libPerrySystem.so\n"), let start = text.firstIndex(of: "/") else { continue }
             let path = String(text[start...].dropLast())
-            guard let library = dlopen(path, RTLD_NOW | RTLD_NOLOAD), let symbol = dlsym(library, "perry_disc_volume") else { return nil }
-            return unsafeBitCast(symbol, to: Volume.self)
+            guard let library = dlopen(path, RTLD_NOW | RTLD_NOLOAD) else { return nil }
+            return dlsym(library, name)
         }
         return nil
-    }()
+    }
+
+    /// The BSD name of the volume at `index` and whether it is locked.
+    static func device(_ index: Int) -> (name: String, isLocked: Bool)? {
+        guard let describe, index >= 0 else { return nil }
+        var name = [CChar](repeating: 0, count: 32)
+        let locked = describe(Int32(index), &name, name.count)
+        return locked < 0 ? nil : (String(cString: name), locked != 0)
+    }
 
     static var count: Int { volume.map { Int($0(-1, nil, 0, nil, 0)) } ?? 0 }
 
@@ -427,7 +440,7 @@ enum DiscVolumes {
     }
 
     /// The disc a volume reference number names: -101 is the first.
-    static func index(ofVolume volume: Int16) -> Int? { volume <= -101 && volume > -101 - 8 ? Int(-101 - Int(volume)) : nil }
+    static func index(ofVolume volume: Int16) -> Int? { volume <= -101 && volume > -101 - 16 ? Int(-101 - Int(volume)) : nil }
 }
 
 /// OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex,
