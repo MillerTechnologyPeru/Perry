@@ -121,6 +121,9 @@ enum MobileTimerBackground {
     static var isWorker: Bool { isClock && getenv(mode) != nil }
     nonisolated(unsafe) private static var foreground: Int32 = -1
     nonisolated(unsafe) private static var worker: Int32 = -1
+    nonisolated(unsafe) private static var candidate: Int32 = -1
+    nonisolated(unsafe) private static var foregroundProbe: Int32 = -1
+    nonisolated(unsafe) private static var warmedWorker: pid_t = 0
     nonisolated(unsafe) private static var window: UIWindow?
     nonisolated(unsafe) private static var alerts = 0
 
@@ -149,6 +152,25 @@ enum MobileTimerBackground {
     }
 
     static func run() {
+        candidate = lockFile("candidate")
+        foregroundProbe = lockFile("foreground")
+        guard candidate >= 0, foregroundProbe >= 0 else { exit(1) }
+        guard lock(candidate, LOCK_EX | LOCK_NB) else { exit(0) }
+        tick()
+        // While the foreground owns preferences the worker stays loaded
+        // without restoring state, so a nearby deadline need not wait for
+        // the loader when the foreground process exits.
+        _ = MobileTimerTick.schedule(0.2, target: MTAlarmManager.shared,
+                                     selector: ObjCSelector("_perryBackgroundTick:"), info: nil, repeats: true)
+    }
+
+    static func tick() {
+        guard lock(foregroundProbe, LOCK_EX | LOCK_NB) else {
+            if worker >= 0 { exit(0) }
+            return
+        }
+        _ = flock(foregroundProbe, LOCK_UN)
+        guard worker < 0 else { return }
         worker = lockFile("worker")
         // A previous worker can still be exiting after spawning us.
         guard worker >= 0, lock(worker, LOCK_EX) else { exit(1) }
@@ -161,21 +183,19 @@ enum MobileTimerBackground {
         MTAlarmManager.shared.restore()
         MTTimerManager.shared.restore()
         guard hasPendingAlerts else { exit(0) }
-        _ = MobileTimerTick.schedule(0.5, target: MTAlarmManager.shared,
-                                     selector: ObjCSelector("_perryBackgroundTick:"), info: nil, repeats: true)
     }
 
-    static func yieldToForeground() {
-        let other = lockFile("foreground")
-        guard other >= 0 else { exit(1) }
-        defer { close(other) }
-        if !lock(other, LOCK_EX | LOCK_NB) { exit(0) }
+    private static func yieldToForeground() {
+        guard lock(foregroundProbe, LOCK_EX | LOCK_NB) else { exit(0) }
+        _ = flock(foregroundProbe, LOCK_UN)
     }
 
     private static var hasPendingAlerts: Bool {
-        MTAlarmManager.shared.alarms.contains { $0.nextFire != nil } ||
-            MTTimerManager.shared.active.contains { $0.deadline != nil }
+        MTAlarmManager.shared.alarms.contains { $0.nextFire != nil || $0.firing } ||
+            MTTimerManager.shared.hasPendingAlerts
     }
+
+    static var canPresent: Bool { isWorker || Windows.visible.last?.rootViewController() != nil }
 
     static func presenter() -> UIViewController? {
         if isWorker {
@@ -205,6 +225,21 @@ enum MobileTimerBackground {
         }
     }
 
+    static func prewarm() {
+        guard foreground >= 0, Display.wanted, !warmedWorkerIsRunning() else { return }
+        warmedWorker = spawn()
+    }
+
+    private static func warmedWorkerIsRunning() -> Bool {
+        guard warmedWorker > 0 else { return false }
+        var status: Int32 = 0
+        var result: pid_t
+        repeat { result = waitpid(warmedWorker, &status, WNOHANG) } while result < 0 && errno == EINTR
+        if result == 0 { return true }
+        warmedWorker = 0
+        return false
+    }
+
     static func handoff() {
         guard isClock, foreground >= 0 || worker >= 0 else { return }
         if foreground >= 0 {
@@ -214,8 +249,16 @@ enum MobileTimerBackground {
             close(foreground)
             foreground = -1
         }
-        guard hasPendingAlerts, Display.wanted, let home = getenv("HOME") else { return }
+        guard hasPendingAlerts, Display.wanted, !warmedWorkerIsRunning() else { return }
+        if candidate >= 0 {
+            close(candidate)
+            candidate = -1
+        }
+        _ = spawn()
+    }
 
+    private static func spawn() -> pid_t {
+        guard let home = getenv("HOME") else { return 0 }
         let executable = "/proc/self/exe"
         var arguments = [strdup(executable), strdup(NSBundle.main().bundlePath()), nil]
         var settings = [mode + "=1", "PERRY_CONTAINER=" + String(cString: home)]
@@ -237,15 +280,19 @@ enum MobileTimerBackground {
             arguments.forEach { free($0) }
             owned.forEach { free($0) }
         }
-        guard arguments[0] != nil, arguments[1] != nil, owned.allSatisfy({ $0 != nil }) else { return }
+        guard arguments[0] != nil, arguments[1] != nil, owned.allSatisfy({ $0 != nil }) else { return 0 }
         var attributes = posix_spawnattr_t()
-        guard posix_spawnattr_init(&attributes) == 0 else { return }
+        guard posix_spawnattr_init(&attributes) == 0 else { return 0 }
         defer { posix_spawnattr_destroy(&attributes) }
         // Glibc's POSIX_SPAWN_SETSID detaches the worker from the terminal.
-        guard posix_spawnattr_setflags(&attributes, 0x80) == 0 else { return }
+        guard posix_spawnattr_setflags(&attributes, 0x80) == 0 else { return 0 }
         var pid: pid_t = 0
         let error = posix_spawn(&pid, executable, nil, &attributes, &arguments, &environment)
-        if error != 0 { uikitWarning("could not start the Clock alert process: \(String(cString: strerror(error)))") }
+        if error != 0 {
+            uikitWarning("could not start the Clock alert process: \(String(cString: strerror(error)))")
+            return 0
+        }
+        return pid
     }
 }
 
@@ -912,8 +959,7 @@ open class MTTimer: NSObject {
         timer.name = name
         timer.alarmSound = alarmSound
         timer.remaining = mode == 1 ? seconds : remainingTime()
-        timer.mode = state
-        if state == 3 { timer.deadline = Clock.now + timer.remaining }
+        timer.setState(state)
         return timer
     }
     @ObjCMethod("mutableCopyWithZone:") func mutableTimer(_ zone: UnsafeRawPointer?) -> MTMutableTimer { changed(mode) }
@@ -927,6 +973,13 @@ open class MTMutableTimer: MTTimer {
         timer.mode = state
         timer.setDuration(duration)
         return timer
+    }
+    @ObjCMethod("setState:") func setState(_ state: Int) {
+        guard mode != state else { return }
+        let now = Clock.now
+        remaining = max(0, deadline.map { $0 - now } ?? remaining)
+        mode = state
+        deadline = state == 3 ? now + remaining : nil
     }
     @ObjCMethod("setDuration:") func setDuration(_ duration: Double) {
         seconds = max(0, duration)
@@ -948,17 +1001,26 @@ open class MTTimerManager: NSObject {
     @ObjCMethod("initWithAppIntentDonations:") func initialize(_ enabled: Bool) -> MTTimerManager { Self.shared }
     nonisolated(unsafe) static let shared = MTTimerManager()
     var active: [MTTimer] = []
+    private var ringing: [MTTimer] = []
+    private var restoredRinging: [MTTimer] = []
     var recent: [MTTimer] = []
     var sources: [WeakObject] = []
     var selectedDuration = 0.0
     private var restored = false
     private var wakeup: MobileTimerTick?
+    var hasPendingAlerts: Bool { !ringing.isEmpty || active.contains { $0.deadline != nil } }
 
     @ObjCMethod("expireCountdowns") func expire() {
+        guard MobileTimerBackground.canPresent else {
+            wakeup = MobileTimerTick.schedule(0.1, target: self, selector: ObjCSelector("expireCountdowns"),
+                                              info: nil, repeats: false)
+            return
+        }
         let now = Clock.now
         let expired = active.filter { ($0.deadline ?? .infinity) <= now }
         active.removeAll { ($0.deadline ?? .infinity) <= now }
         if !expired.isEmpty {
+            ringing.append(contentsOf: expired)
             persist()
             notifySources()
             Updates.afterPass { MTTimerManager.shared.showExpired(expired) }
@@ -1008,6 +1070,18 @@ open class MTTimerManager: NSObject {
         }
     }
     @ObjCMethod("getTimers") func timers() -> MobileTimerResult { .success(NSMutableArray.of(Self.shared.active)) }
+
+    @ObjCMethod("_perryRestoreRingingTimers:")
+    func restoreRinging(_ tick: NSObject?) {
+        guard MobileTimerBackground.canPresent else {
+            _ = MobileTimerTick.schedule(0.1, target: self, selector: ObjCSelector("_perryRestoreRingingTimers:"),
+                                         info: nil, repeats: false)
+            return
+        }
+        let alerts = restoredRinging
+        restoredRinging.removeAll()
+        showExpired(alerts)
+    }
 }
 
 @ObjCClass("MTTimerDataSource")
@@ -1075,13 +1149,17 @@ extension MTTimerManager {
     private static let preferencesKey = "PerryActiveCountdowns"
 
     private static let recentKey = "PerryRecentCountdowns"
+    private static let ringingKey = "PerryRingingCountdowns"
 
     func restore() {
         guard !restored else { return }
         restored = true
         recent = readTimers(Self.recentKey, presets: true)
         active = readTimers(Self.preferencesKey, presets: false)
+        ringing = readTimers(Self.ringingKey, presets: false)
+        restoredRinging = ringing
         scheduleExpiry()
+        if !ringing.isEmpty { restoreRinging(nil) }
     }
 
     private func readTimers(_ key: String, presets: Bool) -> [MTTimer] {
@@ -1136,6 +1214,7 @@ extension MTTimerManager {
         let defaults = NSUserDefaults.standardUserDefaults()
         defaults?.saveCountdowns(encodeTimers(recent), key: Self.recentKey)
         defaults?.saveCountdowns(encodeTimers(active), key: Self.preferencesKey)
+        defaults?.saveCountdowns(encodeTimers(ringing), key: Self.ringingKey)
         defaults?.synchronize()
     }
 
@@ -1143,6 +1222,7 @@ extension MTTimerManager {
         wakeup?.invalidate()
         wakeup = nil
         guard let first = active.compactMap({ $0.deadline }).min() else { return }
+        MobileTimerBackground.prewarm()
         if let timer = active.first(where: { $0.deadline == first }) { TonePlayback.prepare(timer.alarmSound.tone) }
         wakeup = MobileTimerTick.schedule(max(0.05, first - Clock.now), target: self,
                                           selector: ObjCSelector("expireCountdowns"), info: nil, repeats: false)
@@ -1157,11 +1237,14 @@ extension MTTimerManager {
         let playback = timers.first(where: { $0.alarmSound.tone != "none" }).flatMap { TonePlayback($0.alarmSound) }
         done.unsafeCast(to: UIAlertAction.self).state.onSelection = {
             playback?.stop()
+            self.ringing.removeAll { timer in timers.contains { $0.objcObject == timer.objcObject } }
+            self.persist()
             MobileTimerBackground.dismissed()
         }
         alert.addAction(done.unsafeCast(to: UIAlertAction.self))
         controller.present(alert, animated: true, completion: nil)
     }
+
 }
 
 @ObjCClass("MTDateFormatting")
@@ -1536,6 +1619,7 @@ open class NAFuture: NSObject {
 
 @ObjCClass("MTAlarm")
 open class MTAlarm: NSObject {
+    static let defaultSnoozeDuration = 9
     var uuid = NSUUID.make()
     var hours = 0
     var minutes = 0
@@ -1543,7 +1627,7 @@ open class MTAlarm: NSObject {
     var active = true
     var repeatDays: UInt = 0
     var snooze = true
-    var interval = 9
+    var interval = MTAlarm.defaultSnoozeDuration
     var nextFire: time_t?
     var firing = false
     var snoozed = false
@@ -1587,6 +1671,7 @@ open class MTAlarm: NSObject {
         copy.snooze = snooze
         copy.interval = interval
         copy.nextFire = nextFire
+        copy.firing = firing
         copy.snoozed = snoozed
         copy.tone = tone
         return copy
@@ -1611,6 +1696,7 @@ open class MTAlarmManager: NSObject {
     @ObjCClassMethod("warmUp") static func warmUp() { _ = shared }
     @ObjCMethod("initWithAppIntentDonations:") func initialize(_ enabled: Bool) -> MTAlarmManager { Self.shared }
     var alarms: [MTAlarm] = []
+    private var restoredRinging: [MTAlarm] = []
     private var restored = false
     private var wakeup: MobileTimerTick?
     private var sources: [WeakObject] = []
@@ -1643,6 +1729,7 @@ open class MTAlarmManager: NSObject {
             alarm.snooze = number("snooze") != 0
             alarm.setDuration(number("interval"))
             alarm.repeatDays = UInt(number("days") & 127)
+            alarm.firing = number("ringing") != 0
             if alarm.active, alarm.snooze,
                let seconds = row.object(forKey: "snoozedUntil")?.as(NSNumber.self)?.doubleValue(),
                let deadline = time_t(exactly: seconds), deadline > 0 {
@@ -1654,8 +1741,10 @@ open class MTAlarmManager: NSObject {
                 alarm.nextFire = alarm.active ? (deadline ?? alarm.nextOccurrence(after: time(nil))) : nil
             }
             alarms.append(alarm)
+            if alarm.firing { restoredRinging.append(alarm) }
         }
         schedule()
+        if !restoredRinging.isEmpty { restoreRinging(nil) }
     }
 
     func save(reload: Bool) {
@@ -1674,6 +1763,7 @@ open class MTAlarmManager: NSObject {
             put("snooze", alarm.snooze ? 1 : 0)
             put("interval", alarm.interval)
             put("days", Int(alarm.repeatDays & 127))
+            if alarm.firing { put("ringing", 1) }
             if alarm.snoozed, let deadline = alarm.nextFire {
                 row.set(NSNumber.make(double: Double(deadline)), forKey: "snoozedUntil")
             } else if let deadline = alarm.nextFire {
@@ -1697,12 +1787,18 @@ open class MTAlarmManager: NSObject {
         wakeup?.invalidate()
         wakeup = nil
         guard let deadline = alarms.compactMap({ $0.nextFire }).min() else { return }
+        MobileTimerBackground.prewarm()
         if let alarm = alarms.first(where: { $0.nextFire == deadline }) { TonePlayback.prepare(alarm.tone.tone) }
         wakeup = MobileTimerTick.schedule(max(0.05, Double(deadline - time(nil))), target: self,
                                           selector: ObjCSelector("fireAlarms"), info: nil, repeats: false)
     }
 
     @ObjCMethod("fireAlarms") func fire() {
+        guard MobileTimerBackground.canPresent else {
+            wakeup = MobileTimerTick.schedule(0.1, target: self, selector: ObjCSelector("fireAlarms"),
+                                              info: nil, repeats: false)
+            return
+        }
         let now = time(nil)
         let due = alarms.filter { ($0.nextFire ?? .max) <= now }
         for alarm in due {
@@ -1717,7 +1813,19 @@ open class MTAlarmManager: NSObject {
 
     @ObjCMethod("getAlarms") func getAlarms() -> MobileTimerResult { .success(NSMutableArray.of(alarms)) }
 
-    @ObjCMethod("_perryBackgroundTick:") func backgroundTick(_ timer: NSObject?) { MobileTimerBackground.yieldToForeground() }
+    @ObjCMethod("_perryBackgroundTick:") func backgroundTick(_ timer: NSObject?) { MobileTimerBackground.tick() }
+
+    @ObjCMethod("_perryRestoreRingingAlarms:")
+    func restoreRinging(_ tick: NSObject?) {
+        guard MobileTimerBackground.canPresent else {
+            _ = MobileTimerTick.schedule(0.1, target: self, selector: ObjCSelector("_perryRestoreRingingAlarms:"),
+                                         info: nil, repeats: false)
+            return
+        }
+        let alerts = restoredRinging
+        restoredRinging.removeAll()
+        for alarm in alerts { alarm.presentAlert() }
+    }
 }
 
 @ObjCClass("MTAlarmDataSource")
@@ -1817,6 +1925,7 @@ extension MTAlarm {
         stop.unsafeCast(to: UIAlertAction.self).state.onSelection = { [weak self] in
             playback?.stop()
             self?.firing = false
+            MTAlarmManager.shared.save(reload: true)
             MobileTimerBackground.dismissed()
         }
         alert.addAction(stop.unsafeCast(to: UIAlertAction.self))
