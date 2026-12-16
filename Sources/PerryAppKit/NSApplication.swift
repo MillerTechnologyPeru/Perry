@@ -270,6 +270,8 @@ open class NSApplication: NSResponder {
 
     @ObjCMethod("run")
     func run() {
+        // Launch delegates consult isRunning and may stop the loop before its first event.
+        running = true
         Send.void(objcObject, "finishLaunching")
         if NSApplication.scriptedClicks?.isEmpty == false { scheduleScriptedClick(after: 6) }
         if getenv("PERRY_APPKIT_TYPE") != nil {
@@ -277,7 +279,6 @@ open class NSApplication: NSResponder {
             unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(objcObject, ObjCRuntime.selector("performSelector:withObject:afterDelay:"),
                                                            ObjCRuntime.selector("_perryTypeScriptedText"), nil, 4)
         }
-        running = true
         // Held for the loop: an autoreleased string would go with whichever
         // pool outside it is drained first.
         let mode = NSObject.string("kCFRunLoopDefaultMode")
