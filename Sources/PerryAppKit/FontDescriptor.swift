@@ -71,6 +71,7 @@ open class NSFontDescriptor: NSObject {
 
     func value(_ key: String) -> NSObject? { attributes?.as(NSDictionary.self)?.object(forKey: key) }
 
+    @ObjCMethod("_cfTypeID") func cfTypeID() -> UInt { CoreTextTypeIDs.fontDescriptor }
     @ObjCMethod("fontAttributes") func fontAttributes() -> NSObject { attributes ?? NSMutableDictionary.empty() }
     @ObjCMethod("objectForKey:") func object(forKey key: String?) -> NSObject? { key.flatMap(value) }
     @ObjCMethod("postscriptName") func postscriptName() -> String? { value(Constants.NSFontNameAttribute)?.stringValue }
