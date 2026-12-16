@@ -265,6 +265,17 @@ open class NSScrollView: NSView {
     func tile() {
         let inset: CGFloat = borderType == 0 ? 0 : 1
         var content = CGRect(x: inset, y: inset, width: max(0, frame.width - 2 * inset), height: max(0, frame.height - 2 * inset))
+        let inspector = subviews.compactMap { $0.as(TextInspector.self) }.first
+        if let view = contentClip?.documentView?.as(NSTextView.self), view.usesInspectorBar(), view.richText {
+            let bar = inspector ?? TextInspector(frame: .zero)
+            if inspector == nil { addSubview(bar) }
+            bar.editor = view
+            let height = bar.layout(in: content)
+            content.origin.y += height
+            content.size.height -= height
+        } else {
+            inspector?.removeFromSuperview()
+        }
         // A document with a header view (a table's) has it shown above it,
         // in a clip view of its own made for it when the scroll view was
         // put together in code.
