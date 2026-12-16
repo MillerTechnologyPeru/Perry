@@ -36,12 +36,12 @@ public func mediaStreamOpen(_ user: UnsafeMutableRawPointer?, _ property: Stream
     let box = StreamContext(user, property, packets)
     var native: AudioFileStreamID?
     let status = AudioToolbox.AudioFileStreamOpen(user, { [weak box] _, _, id, flags in
-        guard let box else { return }
+        guard let box, box.native != nil else { return }
         var raw = flags.pointee.rawValue
         box.property(box.user, box.reference, id, &raw)
         flags.pointee = AudioFileStreamPropertyFlags(rawValue: raw)
     }, { [weak box] _, size, count, data, descriptions in
-        guard let box else { return }
+        guard let box, box.native != nil else { return }
         box.packets(box.user, size, count, data, descriptions.map(UnsafeMutableRawPointer.init))
     }, hint, &native)
     guard status == 0, let native else { return status }
