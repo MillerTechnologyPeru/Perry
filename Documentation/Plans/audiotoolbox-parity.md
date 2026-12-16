@@ -49,12 +49,12 @@ The following is a **name-only** comparison against the installed macOS and
 iOS 27.2 SDKs, using their arm64e exports. It counts public header functions
 and variables that also appear in the framework's export documents, including
 inlined re-exports. Deprecated declarations are included. The provider was
-built in a focused Linux arm64 harness with Media enabled.
+built in a focused Linux x86_64 harness with Media enabled.
 
 | SDK | Present | Missing | Total |
 | --- | ---: | ---: | ---: |
-| macOS 27.2 | 301 | 86 | 387 |
-| iOS 27.2 | 270 | 44 | 314 |
+| macOS 27.2 | 303 | 84 | 387 |
+| iOS 27.2 | 272 | 42 | 314 |
 
 A present symbol may still have incomplete behavior. These counts do not
 measure Objective-C or Swift APIs. The original macOS 10.5 and iOS 6 SDKs
@@ -76,8 +76,10 @@ were unavailable for this measurement, so historical parity remains unverified.
   reports, timeouts and out-of-process hosting remain open.
 - AudioCodec and MusicDevice dispatch to registered selectors. They do not
   supply a built-in codec or synthesizer. Sequence, track, iterator and player
-  adapters include MIDI file and data conversion. Graph association, preset
-  events, metadata dictionaries and legacy SMF helpers remain open.
+  adapters include MIDI file and data conversion. Sequences can route to a
+  virtual or ALSA destination or to a registered instrument on an assigned
+  graph. The host must initialize and start its graph. Preset events,
+  metadata dictionaries and legacy SMF helpers remain open.
 - System sound playback uses Media when enabled. Test audible output and
   callback timing on hardware. The fallback completes silently.
 - File stream behavior needs additional fixtures for compressed formats,
@@ -108,12 +110,15 @@ python3 Scripts/audit-audiotoolbox.py \
     --manifest /tmp/audio-audit/macosx/AudioToolbox.json \
     --manifest /tmp/audio-audit/macosx/AudioUnit.json \
     --target arm64e-macos --nm /tmp/provider.nm --details
-sh Scripts/check-audio-toolbox.sh .build/debug/libPerryAudioToolbox.so
+PERRY_AUDIO_TOOLBOX=1 swift build --product PerryCoreMIDI
+sh Scripts/check-audio-toolbox.sh .build/debug/libPerryAudioToolbox.so .build/debug/libPerryCoreMIDI.so
 ```
 
 Use `iphoneos` and `arm64e-ios` for the iOS comparison. The C integration
 tests cover registered effects, nested graphs, load queries, taps, dispatch, capture
 conversion using a synthetic source, run-loop delivery and cancellation.
+The optional second library enables checks for virtual port connections,
+packet and event lists, graph ownership and playback to a MIDI destination.
 They also check component validation, MIDI data round trips, codec and
 music device selectors, sound completion and a callback-backed WAV round trip.
 Converter tests cover guest block ownership, unbuffered restrictions and
