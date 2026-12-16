@@ -1844,6 +1844,12 @@ bool darwin_os_variant_has_internal_content(const char *subsystem) {
     return false;
 }
 
+bool darwin_os_variant_has_internal_ui(const char *subsystem) DARWIN_SYMBOL(os_variant_has_internal_ui);
+bool darwin_os_variant_has_internal_ui(const char *subsystem) {
+    (void)subsystem;
+    return false;
+}
+
 bool darwin_os_variant_allows_internal_security_policies(const char *subsystem)
     DARWIN_SYMBOL(os_variant_allows_internal_security_policies);
 bool darwin_os_variant_allows_internal_security_policies(const char *subsystem) {
@@ -2092,6 +2098,18 @@ static struct notify_port_registration *notify_ports;
 // that is not under thermal pressure.
 const char *const darwin_kOSThermalNotificationPressureLevelName DARWIN_SYMBOL(kOSThermalNotificationPressureLevelName) =
     "com.apple.system.thermalpressurelevel";
+
+// The Apple diagnostic collector is unavailable here. Report the same
+// zero handle that os_state_add_handler returns when collection is disabled.
+uint64_t darwin_os_state_add_handler(void *queue, const void *handler) DARWIN_SYMBOL(os_state_add_handler);
+uint64_t darwin_os_state_add_handler(void *queue, const void *handler) {
+    (void)queue;
+    (void)handler;
+    return 0;
+}
+
+void darwin_os_state_remove_handler(uint64_t handle) DARWIN_SYMBOL(os_state_remove_handler);
+void darwin_os_state_remove_handler(uint64_t handle) { (void)handle; }
 
 uint32_t darwin_notify_register_dispatch(const char *name, int *token, void *queue, void *handler)
     DARWIN_SYMBOL(notify_register_dispatch);
