@@ -22,6 +22,7 @@ extension NSParagraphStyle {
             paragraph.paragraphSpacing = Double(state.paragraphSpacing)
             paragraph.paragraphSpacingBefore = Double(state.paragraphSpacingBefore)
             paragraph.lineBounds = state.lineBounds
+            paragraph.tightens = state.allowsDefaultTighteningForTruncation
             return paragraph
         }
         set {
