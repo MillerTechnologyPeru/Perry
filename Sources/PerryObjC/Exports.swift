@@ -1301,6 +1301,13 @@ public func protocol_getMethodDescription(_ proto: ProtocolPointer?, _ selector:
     return perry_method_description(name: method.0, types: method.1)
 }
 
+@c(__protocol_getMethodTypeEncoding)
+public func protocol_getMethodTypeEncoding(_ proto: ProtocolPointer?, _ selector: SEL?, _ required: Bool, _ instance: Bool)
+    -> UnsafePointer<CChar>? {
+    guard let proto, let selector else { return nil }
+    return Protocols.extendedMethodTypes(proto, selector: selector, required: required, instance: instance)
+}
+
 @c(_protocol_copyPropertyList)
 public func protocol_copyPropertyList(_ proto: ProtocolPointer?, _ count: UnsafeMutablePointer<UInt32>?)
     -> UnsafeMutablePointer<UnsafeRawPointer>? {
