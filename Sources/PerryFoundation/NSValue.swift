@@ -96,6 +96,13 @@ enum TypeEncoding {
             case "@":
                 if current == "?" {
                     index += 1                          // a block
+                    if current == "<" {
+                        index += 1
+                        while current != ">" {
+                            guard type() != nil else { return nil }
+                        }
+                        index += 1
+                    }
                 } else if current == "\"" {
                     index += 1                          // @"ClassName"
                     while let c = current, c != "\"" { index += 1 }
