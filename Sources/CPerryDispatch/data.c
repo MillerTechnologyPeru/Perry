@@ -5,6 +5,7 @@
 
 #define _GNU_SOURCE
 #include "CPerryDispatch.h"
+#include <sys/mman.h>
 
 #define DARWIN_DATA(name) __asm__("_" #name) __attribute__((visibility("default"), used))
 #define EXPORTED __attribute__((visibility("default"), used))
@@ -63,6 +64,36 @@ static const char destructor_free_marker;
 static const char destructor_munmap_marker;
 EXPORTED const void *perry_dispatch_data_destructor_free = &destructor_free_marker;
 EXPORTED const void *perry_dispatch_data_destructor_munmap = &destructor_munmap_marker;
+
+// Linux libdispatch exports the MUNMAP block as an ABI marker but does not
+// recognize it in dispatch_data_create. Give it a host block that unmaps the
+// original buffer when the last reference to the data is released.
+extern void *_NSConcreteStackBlock[];
+
+struct mapped_buffer_destructor {
+    void *isa;
+    int flags, reserved;
+    void (*invoke)(struct mapped_buffer_destructor *);
+    const void *descriptor;
+    const void *buffer;
+    size_t size;
+};
+
+static void unmap_buffer(struct mapped_buffer_destructor *block) {
+    munmap((void *)block->buffer, block->size);
+}
+
+static const struct {
+    uintptr_t reserved, size;
+} mapped_buffer_descriptor = {0, sizeof(struct mapped_buffer_destructor)};
+
+void *perry_dispatch_data_create_mapped(const void *buffer, size_t size, void *queue) {
+    struct mapped_buffer_destructor destructor = {
+        .isa = _NSConcreteStackBlock, .invoke = unmap_buffer, .descriptor = &mapped_buffer_descriptor,
+        .buffer = buffer, .size = size,
+    };
+    return linux_dispatch_data_create(buffer, size, queue, &destructor);
+}
 
 // MARK: - Unified logging
 
