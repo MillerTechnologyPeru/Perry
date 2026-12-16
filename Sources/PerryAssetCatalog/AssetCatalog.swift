@@ -204,12 +204,6 @@ public final class CompiledAssetCatalog {
         return nil
     }
 
-    /// The named image's pixels, for those that don't decode files yet.
-    public func pixels(named name: String, dark: Bool, screenScale: Int) -> (pixels: Pixels, scale: Double)? {
-        guard let (content, scale) = content(named: name, dark: dark, screenScale: screenScale), case .pixels(let pixels) = content else { return nil }
-        return (pixels, scale)
-    }
-
     /// The JPEG or HEIF file a rendition keeps rather than its pixels.
     private func imageFile(_ index: Int) -> [UInt8]? {
         let csi = renditions[index].range
