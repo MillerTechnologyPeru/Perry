@@ -1,7 +1,5 @@
-// CGL, OpenGL.framework's contexts, for Mac programs that make theirs with
-// NSOpenGLContext and then work with what its -CGLContextObj gives: AppKit's
-// provider gives the NSOpenGLContext itself, so each CGL call here is that
-// context's method. Contexts made by CGL alone (CGLCreateContext) aren't.
+// CGL handles wrap an NSOpenGLContext and expose the same inline GLI
+// dispatch table as AGL for callers compiled with CGLMacro.h.
 // The renderer information is one accelerated renderer, the one SDL's
 // contexts are on.
 
@@ -25,6 +23,9 @@ enum {
     kCGLBadRendererInfo = 10003,
     kCGLBadContext = 10004,
     kCGLBadValue = 10008,
+    kCGLBadOffScreen = 10011,
+    kCGLBadAddress = 10014,
+    kCGLBadAlloc = 10016,
 };
 
 typedef void *id;
@@ -72,27 +73,49 @@ static id context_class(void) {
     return class;
 }
 
+extern const void *const perry_agl_dispatch[];
+extern const size_t perry_agl_dispatch_count;
+
+struct cgl_handle {
+    id renderer;
+    const void *dispatch[];
+};
+
+// Owned by the NSOpenGLContext. The renderer word is also the back pointer
+// for regular CGL calls. The GLI entries draw on the current SDL context.
+__attribute__((visibility("default")))
+void *perry_cgl_create_handle(id renderer) {
+    size_t bytes = perry_agl_dispatch_count * sizeof(void *);
+    struct cgl_handle *handle = malloc(sizeof(*handle) + bytes);
+    if (!handle) return NULL;
+    handle->renderer = renderer;
+    memcpy(handle->dispatch, perry_agl_dispatch, bytes);
+    return handle;
+}
+
+static id ns_context(struct cgl_handle *context) { return context ? context->renderer : NULL; }
+
 // MARK: - Current context
 
 CGLError perry_CGLSetCurrentContext(id context) CGL_SYMBOL(CGLSetCurrentContext);
 CGLError perry_CGLSetCurrentContext(id context) {
-    if (context) send(context, "makeCurrentContext");
+    if (context) send(ns_context(context), "makeCurrentContext");
     else send(context_class(), "clearCurrentContext");
     return kCGLNoError;
 }
 
 id perry_CGLGetCurrentContext(void) CGL_SYMBOL(CGLGetCurrentContext);
-id perry_CGLGetCurrentContext(void) { return send(context_class(), "currentContext"); }
+id perry_CGLGetCurrentContext(void) { return send(send(context_class(), "currentContext"), "CGLContextObj"); }
 
 CGLError perry_CGLFlushDrawable(id context) CGL_SYMBOL(CGLFlushDrawable);
 CGLError perry_CGLFlushDrawable(id context) {
     if (!context) return kCGLBadContext;
     // The size the program draws at, where AppKit shows the window scaled
     // to the screen from a display mode's.
-    int width = (int)(intptr_t)send(context, "_perryPresentationWidth");
-    int height = (int)(intptr_t)send(context, "_perryPresentationHeight");
+    int width = (int)(intptr_t)send(ns_context(context), "_perryPresentationWidth");
+    int height = (int)(intptr_t)send(ns_context(context), "_perryPresentationHeight");
     perry_aux_before_swap(width, height);
-    send(context, "flushBuffer");
+    send(ns_context(context), "flushBuffer");
     perry_aux_after_swap();
     return kCGLNoError;
 }
@@ -106,14 +129,14 @@ void perry_glSwapAPPLE(void) { perry_CGLFlushDrawable(perry_CGLGetCurrentContext
 CGLError perry_CGLClearDrawable(id context) CGL_SYMBOL(CGLClearDrawable);
 CGLError perry_CGLClearDrawable(id context) {
     if (!context) return kCGLBadContext;
-    send(context, "clearDrawable");
+    send(ns_context(context), "clearDrawable");
     return kCGLNoError;
 }
 
 CGLError perry_CGLUpdateContext(id context) CGL_SYMBOL(CGLUpdateContext);
 CGLError perry_CGLUpdateContext(id context) {
     if (!context) return kCGLBadContext;
-    send(context, "update");
+    send(ns_context(context), "update");
     return kCGLNoError;
 }
 
@@ -129,15 +152,10 @@ CGLError perry_CGLChoosePixelFormat(const int *attributes, id *format, int *coun
     *format = NULL;
     if (count) *count = 0;
     if (!msg_send || !get_class) return kCGLBadAttribute;
-    // The list is NSOpenGLPixelFormat's, 32-bit unsigned ints with 0 at the end.
-    size_t length = 0;
-    while (attributes && attributes[length]) length++;
-    uint32_t *converted = calloc(length + 1, sizeof *converted);
-    if (!converted) return kCGLBadAttribute;
-    for (size_t index = 0; index < length; index++) converted[index] = (uint32_t)attributes[index];
+    // Only AppKit knows which attributes consume a value. A zero
+    // operand is legal and does not terminate the list.
     id pixel_format = msg_send(get_class("NSOpenGLPixelFormat"), SELECTOR("alloc"));
-    pixel_format = ((id (*)(id, SEL, const uint32_t *))msg_send)(pixel_format, SELECTOR("initWithAttributes:"), converted);
-    free(converted);
+    pixel_format = ((id (*)(id, SEL, const uint32_t *))msg_send)(pixel_format, SELECTOR("initWithAttributes:"), (const uint32_t *)attributes);
     if (!pixel_format) return kCGLNoError;   // none matches: NULL, and no error
     *format = pixel_format;
     if (count) *count = 1;
@@ -170,18 +188,22 @@ CGLError perry_CGLCreateContext(id format, id share, id *context) {
     *context = NULL;
     if (!format || !msg_send) return kCGLBadAttribute;
     id made = msg_send(context_class(), SELECTOR("alloc"));
-    made = ((id (*)(id, SEL, id, id))msg_send)(made, SELECTOR("initWithFormat:shareContext:"), format, share);
+    made = ((id (*)(id, SEL, id, id))msg_send)(made, SELECTOR("initWithFormat:shareContext:"), format, ns_context(share));
     if (!made) return 10011;   // kCGLBadMatch
-    *context = made;
+    *context = send(made, "CGLContextObj");
+    if (!*context) {
+        send(made, "release");
+        return kCGLBadAlloc;
+    }
     return kCGLNoError;
 }
 
 CGLError perry_CGLDestroyContext(id context) CGL_SYMBOL(CGLDestroyContext);
 CGLError perry_CGLDestroyContext(id context) {
     if (!context) return kCGLBadContext;
-    if (send(context_class(), "currentContext") == context) send(context_class(), "clearCurrentContext");
-    send(context, "clearDrawable");
-    send(context, "release");
+    if (send(context_class(), "currentContext") == ns_context(context)) send(context_class(), "clearCurrentContext");
+    send(ns_context(context), "clearDrawable");
+    send(ns_context(context), "release");
     return kCGLNoError;
 }
 
@@ -189,10 +211,10 @@ CGLError perry_CGLReleaseContext(id context) CGL_SYMBOL(CGLReleaseContext);
 CGLError perry_CGLReleaseContext(id context) { return perry_CGLDestroyContext(context); }
 
 id perry_CGLRetainContext(id context) CGL_SYMBOL(CGLRetainContext);
-id perry_CGLRetainContext(id context) { return context ? send(context, "retain") : NULL; }
+id perry_CGLRetainContext(id context) { send(ns_context(context), "retain"); return context; }
 
 id perry_CGLGetPixelFormat(id context) CGL_SYMBOL(CGLGetPixelFormat);
-id perry_CGLGetPixelFormat(id context) { return context ? send(context, "pixelFormat") : NULL; }
+id perry_CGLGetPixelFormat(id context) { return context ? send(ns_context(context), "pixelFormat") : NULL; }
 
 // MARK: - Locks
 
@@ -241,7 +263,7 @@ CGLError perry_CGLUnlockContext(id context) {
 CGLError perry_CGLSetParameter(id context, int parameter, const int *values) CGL_SYMBOL(CGLSetParameter);
 CGLError perry_CGLSetParameter(id context, int parameter, const int *values) {
     if (!context) return kCGLBadContext;
-    if (msg_send && sel_register) msg_send(context, SELECTOR("setValues:forParameter:"), values, (intptr_t)parameter);
+    if (msg_send && sel_register) msg_send(ns_context(context), SELECTOR("setValues:forParameter:"), values, (intptr_t)parameter);
     return kCGLNoError;
 }
 
@@ -249,7 +271,7 @@ CGLError perry_CGLGetParameter(id context, int parameter, int *values) CGL_SYMBO
 CGLError perry_CGLGetParameter(id context, int parameter, int *values) {
     if (!context) return kCGLBadContext;
     if (values) *values = 0;
-    if (msg_send && sel_register) msg_send(context, SELECTOR("getValues:forParameter:"), values, (intptr_t)parameter);
+    if (msg_send && sel_register) msg_send(ns_context(context), SELECTOR("getValues:forParameter:"), values, (intptr_t)parameter);
     return kCGLNoError;
 }
 
@@ -352,13 +374,13 @@ const char *perry_CGLErrorString(CGLError error) {
 }
 
 /// GLuint CGLGetContextRetainCount(CGLContextObj): its retain count, 0 for
-/// none. The context is the NSOpenGLContext, whose own reference is the one
+/// none. The backing NSOpenGLContext owns the handle. Its own reference is the one
 /// a Mac's NSOpenGLContext holds its CGL context by, and which a program that
 /// only holds the NSOpenGLContext doesn't count: one less than the object's.
 unsigned perry_CGLGetContextRetainCount(id context) CGL_SYMBOL(CGLGetContextRetainCount);
 unsigned perry_CGLGetContextRetainCount(id context) {
     if (!context || !msg_send) return 0;
-    unsigned count = (unsigned)(uintptr_t)msg_send(context, SELECTOR("retainCount"));
+    unsigned count = (unsigned)(uintptr_t)msg_send(ns_context(context), SELECTOR("retainCount"));
     return count > 1 ? count - 1 : count;
 }
 
@@ -368,7 +390,7 @@ CGLError perry_CGLGetVirtualScreen(id context, int *screen) CGL_SYMBOL(CGLGetVir
 CGLError perry_CGLGetVirtualScreen(id context, int *screen) {
     if (!context) return kCGLBadContext;
     if (!screen) return kCGLBadValue;
-    *screen = (int)(intptr_t)(msg_send ? msg_send(context, SELECTOR("currentVirtualScreen")) : NULL);
+    *screen = (int)(intptr_t)(msg_send ? msg_send(ns_context(context), SELECTOR("currentVirtualScreen")) : NULL);
     return kCGLNoError;
 }
 
@@ -378,7 +400,7 @@ CGLError perry_CGLSetVirtualScreen(id context, int screen) CGL_SYMBOL(CGLSetVirt
 CGLError perry_CGLSetVirtualScreen(id context, int screen) {
     if (!context) return kCGLBadContext;
     if (screen != 0) return kCGLBadValue;
-    if (msg_send) msg_send(context, SELECTOR("setCurrentVirtualScreen:"), 0);
+    if (msg_send) msg_send(ns_context(context), SELECTOR("setCurrentVirtualScreen:"), 0);
     return kCGLNoError;
 }
 
@@ -536,5 +558,35 @@ CGLError perry_CGLTexImageIOSurface2D(id context, unsigned target, unsigned inte
     int texture = 0;
     get_integer(0x84F6 /* GL_TEXTURE_BINDING_RECTANGLE */, &texture);
     if (texture) remember_surface_texture((unsigned)texture, surface, format, type, width, height);
+    return kCGLNoError;
+}
+
+// Offscreen surfaces use NSOpenGLPixelBuffer handles. A context keeps
+// its drawable alive after the creator gives up its reference.
+CGLError perry_CGLCreatePBuffer(int width, int height, unsigned target, unsigned format, int level, id *out) CGL_SYMBOL(CGLCreatePBuffer);
+CGLError perry_CGLCreatePBuffer(int width, int height, unsigned target, unsigned format, int level, id *out) {
+    if (!out) return kCGLBadAddress;
+    *out = NULL;
+    if (width <= 0 || height <= 0 || level < 0) return kCGLBadValue;
+    id buffer = get_class ? send(get_class("NSOpenGLPixelBuffer"), "alloc") : NULL;
+    if (!buffer) return kCGLBadAlloc;
+    *out = msg_send(buffer, SELECTOR("initWithTextureTarget:textureInternalFormat:textureMaxMipMapLevel:pixelsWide:pixelsHigh:"),
+                    target, format, level, width, height);
+    return *out ? kCGLNoError : kCGLBadAlloc;
+}
+
+CGLError perry_CGLSetPBuffer(id context, id buffer, unsigned face, int level, int screen) CGL_SYMBOL(CGLSetPBuffer);
+CGLError perry_CGLSetPBuffer(id context, id buffer, unsigned face, int level, int screen) {
+    if (!context) return kCGLBadContext;
+    if (!buffer) return kCGLBadOffScreen;
+    if (face || level || screen) return kCGLBadValue;
+    msg_send(ns_context(context), SELECTOR("setPixelBuffer:cubeMapFace:mipMapLevel:currentVirtualScreen:"), buffer, face, level, screen);
+    return kCGLNoError;
+}
+
+CGLError perry_CGLDestroyPBuffer(id buffer) CGL_SYMBOL(CGLDestroyPBuffer);
+CGLError perry_CGLDestroyPBuffer(id buffer) {
+    if (!buffer) return kCGLBadOffScreen;
+    send(buffer, "release");
     return kCGLNoError;
 }
