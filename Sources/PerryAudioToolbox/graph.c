@@ -23,6 +23,21 @@ typedef struct AudioUnitConnection {
     uint32_t sourceOutputNumber;
     uint32_t destInputNumber;
 } AudioUnitConnection;
+typedef struct AudioUnitNodeConnection {
+    int32_t sourceNode;
+    uint32_t sourceOutputNumber;
+    int32_t destNode;
+    uint32_t destInputNumber;
+} AudioUnitNodeConnection;
+typedef struct AudioUnitNodeRenderCallback {
+    int32_t destNode;
+    uint32_t destInputNumber;
+    AURenderCallbackStruct callback;
+} AudioUnitNodeRenderCallback;
+typedef struct AudioUnitNodeInteraction {
+    uint32_t type;
+    union { AudioUnitNodeConnection connection; AudioUnitNodeRenderCallback inputCallback; } value;
+} AudioUnitNodeInteraction;
 
 void *darwin_AudioComponentFindNext(const void *after, const AudioComponentDescription *description) DARWIN_SYMBOL(AudioComponentFindNext);
 OSStatus darwin_AudioComponentInstanceNew(const void *component, void **out) DARWIN_SYMBOL(AudioComponentInstanceNew);
@@ -219,6 +234,147 @@ static void *unit_of(graph *g, int32_t id) {
     void *unit = n ? n->unit : NULL;
     pthread_mutex_unlock(&g->lock);
     return unit;
+}
+
+// Interactions are reconstructed from each unit's public connection and
+// render-callback properties. This also sees units Media backs natively.
+#define NODE_INTERACTION_CONNECTION 1
+#define NODE_INTERACTION_CALLBACK 2
+
+static int32_t node_for_unit(graph *g, void *unit) {
+    for (uint32_t i = 0; i < g->count; i++) if (g->nodes[i].unit == unit) return g->nodes[i].id;
+    return 0;
+}
+
+static uint32_t enumerate_interactions(graph *g, int32_t only_node, bool connections_only,
+                                       AudioUnitNodeInteraction *out, uint32_t capacity) {
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < g->count; i++) {
+        node *destination = &g->nodes[i];
+        uint32_t inputs = input_count(destination->unit);
+        for (uint32_t input = 0; input < inputs; input++) {
+            AudioUnitConnection connection = { 0 };
+            uint32_t size = sizeof connection;
+            if (!darwin_AudioUnitGetProperty(destination->unit, kAudioUnitProperty_MakeConnection,
+                    kAudioUnitScope_Input, input, &connection, &size) && connection.sourceAudioUnit) {
+                int32_t source = node_for_unit(g, connection.sourceAudioUnit);
+                if (source && (only_node == 0 || only_node == source || only_node == destination->id)) {
+                    if (out && count < capacity) out[count] = (AudioUnitNodeInteraction){
+                        NODE_INTERACTION_CONNECTION, { .connection = {
+                            source, connection.sourceOutputNumber, destination->id, input
+                        } }
+                    };
+                    count++;
+                }
+            }
+            if (connections_only) continue;
+            AURenderCallbackStruct callback = { 0 };
+            size = sizeof callback;
+            if (!darwin_AudioUnitGetProperty(destination->unit, kAudioUnitProperty_SetRenderCallback,
+                    kAudioUnitScope_Input, input, &callback, &size) && callback.inputProc
+                && (only_node == 0 || only_node == destination->id)) {
+                if (out && count < capacity) out[count] = (AudioUnitNodeInteraction){
+                    NODE_INTERACTION_CALLBACK, { .inputCallback = { destination->id, input, callback } }
+                };
+                count++;
+            }
+        }
+    }
+    return count;
+}
+
+OSStatus darwin_AUGraphGetNumberOfInteractions(void *handle, uint32_t *out) DARWIN_SYMBOL(AUGraphGetNumberOfInteractions);
+OSStatus darwin_AUGraphGetNumberOfInteractions(void *handle, uint32_t *out) {
+    graph *g = valid(handle);
+    if (!g || !out) return kAudio_ParamError;
+    *out = enumerate_interactions(g, 0, false, NULL, 0);
+    return 0;
+}
+OSStatus darwin_AUGraphGetInteractionInfo(void *handle, uint32_t index, AudioUnitNodeInteraction *out)
+    DARWIN_SYMBOL(AUGraphGetInteractionInfo);
+OSStatus darwin_AUGraphGetInteractionInfo(void *handle, uint32_t index, AudioUnitNodeInteraction *out) {
+    graph *g = valid(handle);
+    if (!g || !out) return kAudio_ParamError;
+    uint32_t count = enumerate_interactions(g, 0, false, NULL, 0);
+    if (index >= count) return kAUGraphErr_NodeNotFound;
+    AudioUnitNodeInteraction *items = calloc(count, sizeof *items);
+    if (!items) return kAudio_MemFullError;
+    enumerate_interactions(g, 0, false, items, count);
+    *out = items[index];
+    free(items);
+    return 0;
+}
+OSStatus darwin_AUGraphCountNodeInteractions(void *handle, int32_t id, uint32_t *out)
+    DARWIN_SYMBOL(AUGraphCountNodeInteractions);
+OSStatus darwin_AUGraphCountNodeInteractions(void *handle, int32_t id, uint32_t *out) {
+    graph *g = valid(handle);
+    if (!g || !out) return kAudio_ParamError;
+    if (!find(g, id)) return kAUGraphErr_NodeNotFound;
+    *out = enumerate_interactions(g, id, false, NULL, 0);
+    return 0;
+}
+OSStatus darwin_AUGraphGetNodeInteractions(void *handle, int32_t id, uint32_t *ioCount, AudioUnitNodeInteraction *out)
+    DARWIN_SYMBOL(AUGraphGetNodeInteractions);
+OSStatus darwin_AUGraphGetNodeInteractions(void *handle, int32_t id, uint32_t *ioCount, AudioUnitNodeInteraction *out) {
+    graph *g = valid(handle);
+    if (!g || !ioCount) return kAudio_ParamError;
+    if (!find(g, id)) return kAUGraphErr_NodeNotFound;
+    uint32_t capacity = *ioCount, total = enumerate_interactions(g, id, false, NULL, 0);
+    if (out) enumerate_interactions(g, id, false, out, capacity);
+    *ioCount = out && capacity < total ? capacity : total;
+    return 0;
+}
+
+// The older macOS-only connection queries report only unit-to-unit links.
+OSStatus darwin_AUGraphGetNumberOfConnections(void *handle, uint32_t *out) DARWIN_SYMBOL(AUGraphGetNumberOfConnections);
+OSStatus darwin_AUGraphGetNumberOfConnections(void *handle, uint32_t *out) {
+    graph *g = valid(handle);
+    if (!g || !out) return kAudio_ParamError;
+    *out = enumerate_interactions(g, 0, true, NULL, 0);
+    return 0;
+}
+OSStatus darwin_AUGraphGetConnectionInfo(void *handle, uint32_t index, int32_t *source,
+    uint32_t *sourceOutput, int32_t *destination, uint32_t *destinationInput) DARWIN_SYMBOL(AUGraphGetConnectionInfo);
+OSStatus darwin_AUGraphGetConnectionInfo(void *handle, uint32_t index, int32_t *source,
+    uint32_t *sourceOutput, int32_t *destination, uint32_t *destinationInput) {
+    graph *g = valid(handle);
+    if (!g || !source || !sourceOutput || !destination || !destinationInput) return kAudio_ParamError;
+    uint32_t count = enumerate_interactions(g, 0, true, NULL, 0);
+    if (index >= count) return kAUGraphErr_NodeNotFound;
+    AudioUnitNodeInteraction *items = calloc(count, sizeof *items);
+    if (!items) return kAudio_MemFullError;
+    enumerate_interactions(g, 0, true, items, count);
+    AudioUnitNodeConnection c = items[index].value.connection;
+    free(items);
+    *source = c.sourceNode; *sourceOutput = c.sourceOutputNumber;
+    *destination = c.destNode; *destinationInput = c.destInputNumber;
+    return 0;
+}
+OSStatus darwin_AUGraphCountNodeConnections(void *handle, int32_t id, uint32_t *out) DARWIN_SYMBOL(AUGraphCountNodeConnections);
+OSStatus darwin_AUGraphCountNodeConnections(void *handle, int32_t id, uint32_t *out) {
+    graph *g = valid(handle);
+    if (!g || !out) return kAudio_ParamError;
+    if (!find(g, id)) return kAUGraphErr_NodeNotFound;
+    *out = enumerate_interactions(g, id, true, NULL, 0);
+    return 0;
+}
+OSStatus darwin_AUGraphGetNodeConnections(void *handle, int32_t id, AudioUnitNodeConnection *out, uint32_t *ioCount)
+    DARWIN_SYMBOL(AUGraphGetNodeConnections);
+OSStatus darwin_AUGraphGetNodeConnections(void *handle, int32_t id, AudioUnitNodeConnection *out, uint32_t *ioCount) {
+    graph *g = valid(handle);
+    if (!g || !ioCount) return kAudio_ParamError;
+    if (!find(g, id)) return kAUGraphErr_NodeNotFound;
+    uint32_t capacity = *ioCount, total = enumerate_interactions(g, id, true, NULL, 0);
+    uint32_t written = out && capacity < total ? capacity : total;
+    if (out && written) {
+        AudioUnitNodeInteraction *items = calloc(total, sizeof *items);
+        if (!items) return kAudio_MemFullError;
+        enumerate_interactions(g, id, true, items, total);
+        for (uint32_t i = 0; i < written; i++) out[i] = items[i].value.connection;
+        free(items);
+    }
+    *ioCount = written;
+    return 0;
 }
 
 OSStatus darwin_AUGraphConnectNodeInput(void *handle, int32_t source, uint32_t output, int32_t destination, uint32_t input)
