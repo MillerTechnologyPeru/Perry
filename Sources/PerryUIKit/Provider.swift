@@ -82,7 +82,7 @@ enum MainProgram {
 /// UIKit's numeric and structure constants, which the loader asks for
 /// while binding images, before the provider starts.
 func providerSymbol(_ name: String) -> UnsafeMutableRawPointer? {
-    Constants.values[name] ?? UpdateSequence.constants[name] ?? GLES.symbol(name)
+    Constants.values[name] ?? UpdateSequence.constants[name] ?? GLES.symbol(name) ?? CoreTextEngine.constant(name)
 }
 
 enum Constants {
