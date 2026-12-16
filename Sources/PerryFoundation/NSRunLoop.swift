@@ -519,18 +519,20 @@ public final class NSRunLoop: NSObject {
     }
 
     /// Timers are not input sources, so a run with only timers lasts until
-    /// `date`, as on Darwin. NO when there is nothing to run.
+    /// `date`, as on Darwin. NO when there is nothing to run. A nil date is
+    /// one past: a single pass, without waiting.
     @ObjCMethod("runMode:beforeDate:")
-    func run(mode: ObjCObject?, before date: NSDate) -> Bool {
+    func run(mode: ObjCObject?, before date: NSDate?) -> Bool {
         let name = RunLoopModes.name(mode?.id)
         guard let state, !state.snapshotTimers(in: name).isEmpty || state.servesMainQueue || state.ports > 0 else { return false }
-        _ = state.run(until: date.date.timeIntervalSinceReferenceDate, mode: name, waitWhenEmpty: state.ports > 0)
+        let limit = date?.date.timeIntervalSinceReferenceDate ?? -.infinity
+        _ = state.run(until: limit, mode: name, waitWhenEmpty: state.ports > 0)
         return true
     }
 
     /// One pass for input in the specified mode, until `date`.
     @ObjCMethod("acceptInputForMode:beforeDate:")
-    func acceptInput(forMode mode: ObjCObject?, before date: NSDate) { _ = run(mode: mode, before: date) }
+    func acceptInput(forMode mode: ObjCObject?, before date: NSDate?) { _ = run(mode: mode, before: date) }
 
     /// Fires the timers due, then answers when the next one fires: nil for a
     /// loop with nothing to run, the distant future for one with no timers

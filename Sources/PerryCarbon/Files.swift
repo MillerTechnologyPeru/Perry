@@ -674,6 +674,89 @@ public func FSMoveObject(_ ref: UnsafeRawPointer?, _ destination: UnsafeRawPoint
     }
 }
 
+/// OSStatus FSCopyObjectSync(const FSRef *source, const FSRef
+/// *destDirectory, CFStringRef destName, FSRef *target, OptionBits options):
+/// a file, or a folder and what is in it, under its own name unless one is
+/// given. What is already there is replaced only with
+/// kFSFileOperationOverwrite, a folder keeping the items the source lacks.
+@c(_FSCopyObjectSync)
+public func FSCopyObjectSync(_ source: UnsafeRawPointer?, _ destination: UnsafeRawPointer?, _ name: UnsafeRawPointer?,
+                             _ target: UnsafeMutableRawPointer?, _ options: UInt32) -> Int32 {
+    guard let path = CoreServicesFiles.path(of: source), let folder = CoreServicesFiles.path(of: destination) else {
+        return Int32(MacError.parameter.osErr)
+    }
+    let leaf = characters(of: name) ?? String(path.split(separator: "/").last ?? "")
+    let copy = folder.hasSuffix("/") ? folder + leaf : folder + "/" + leaf
+    // A folder can't go into itself.
+    guard !leaf.isEmpty, !leaf.contains("/"), copy != path, !copy.hasPrefix(path + "/") else {
+        return Int32(MacError.parameter.osErr)
+    }
+    do {
+        try copyItem(at: path, to: copy, overwriting: options & 0x01 != 0)
+    } catch {
+        return Int32(error.osErr)
+    }
+    CoreServicesFiles.store(copy, in: target)
+    return 0
+}
+
+/// The File Manager's error for the C call that just failed.
+private func copyFailure() -> MacError {
+    switch errno {
+    case ENOENT, ENOTDIR: .fileNotFound
+    case EEXIST: .duplicateFileName
+    case EACCES, EPERM: .permission
+    case EROFS: .writeProtected
+    case ENOSPC: .diskFull
+    default: .io
+    }
+}
+
+/// Copies an item and the AppleDouble file beside it; a symbolic link stays
+/// one.
+private func copyItem(at path: String, to target: String, overwriting: Bool) throws(MacError) {
+    var from = stat(), to = stat()
+    guard lstat(path, &from) == 0 else { throw copyFailure() }
+    let exists = lstat(target, &to) == 0
+    if exists, !overwriting { throw .duplicateFileName }
+    switch from.st_mode & S_IFMT {
+    case S_IFDIR:
+        if !exists { try fileSystem.createDirectory(at: target) }
+        // The AppleDouble files go with the items they are beside.
+        for name in try fileSystem.contents(ofFolder: path) {
+            try copyItem(at: path + "/" + name, to: target + "/" + name, overwriting: overwriting)
+        }
+    case S_IFLNK:
+        var link = [CChar](repeating: 0, count: 4096)
+        guard readlink(path, &link, link.count - 1) > 0 else { throw copyFailure() }
+        if exists { unlink(target) }
+        guard symlink(link, target) == 0 else { throw copyFailure() }
+    default:
+        try copyData(at: path, to: target, permissions: from.st_mode & 0o777)
+    }
+    let double = FileSystem.appleDoublePath(of: path)
+    if lstat(double, &from) == 0 {
+        try copyData(at: double, to: FileSystem.appleDoublePath(of: target), permissions: from.st_mode & 0o777)
+    }
+}
+
+private func copyData(at path: String, to target: String, permissions: mode_t) throws(MacError) {
+    let input = Glibc.open(path, O_RDONLY)
+    guard input >= 0 else { throw copyFailure() }
+    defer { Glibc.close(input) }
+    // A link that was there is replaced, not written through.
+    unlink(target)
+    let output = Glibc.open(target, O_WRONLY | O_CREAT | O_EXCL, permissions)
+    guard output >= 0 else { throw copyFailure() }
+    defer { Glibc.close(output) }
+    var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+    while true {
+        let count = Glibc.read(input, &buffer, buffer.count)
+        if count == 0 { return }
+        guard count > 0, Glibc.write(output, buffer, count) == count else { throw copyFailure() }
+    }
+}
+
 /// OSErr FSRenameUnicode(const FSRef *, UniCharCount nameLength, const
 /// UniChar *name, TextEncoding textEncodingHint, FSRef *newRef).
 @c(_FSRenameUnicode)

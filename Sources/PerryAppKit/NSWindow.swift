@@ -424,9 +424,18 @@ open class NSWindow: NSResponder {
     // MARK: Geometry
 
     @ObjCMethod("frame") func windowFrame() -> CGRect { frame }
-    @ObjCMethod("contentLayoutRect") func contentLayoutRect() -> CGRect { CGRect(origin: .zero, size: frame.size) }
-    @ObjCMethod("contentRectForFrameRect:") func contentRect(forFrameRect rect: CGRect) -> CGRect { rect }
-    @ObjCMethod("frameRectForContentRect:") func frameRect(forContentRect rect: CGRect) -> CGRect { rect }
+    @ObjCMethod("contentLayoutRect")
+    func contentLayoutRect() -> CGRect { CGRect(x: 0, y: 0, width: frame.width, height: frame.height - appliedChrome) }
+    // The menu bar and toolbar are part of the frame, above the content;
+    // the title bar is the desktop's, outside it.
+    @ObjCMethod("contentRectForFrameRect:")
+    func contentRect(forFrameRect rect: CGRect) -> CGRect {
+        CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height - appliedChrome)
+    }
+    @ObjCMethod("frameRectForContentRect:")
+    func frameRect(forContentRect rect: CGRect) -> CGRect {
+        CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height + appliedChrome)
+    }
     @ObjCClassMethod("contentRectForFrameRect:styleMask:")
     static func contentRect(forFrameRect rect: CGRect, styleMask: UInt) -> CGRect { rect }
     @ObjCClassMethod("frameRectForContentRect:styleMask:")
@@ -440,7 +449,10 @@ open class NSWindow: NSResponder {
     @ObjCMethod("setFrameTopLeftPoint:")
     func setFrameTopLeftPoint(_ point: CGPoint) { place(CGRect(x: point.x, y: point.y - frame.height, width: frame.width, height: frame.height)) }
     @ObjCMethod("setContentSize:")
-    func setContentSize(_ size: CGSize) { place(CGRect(x: frame.minX, y: frame.maxY - size.height, width: size.width, height: size.height)) }
+    func setContentSize(_ size: CGSize) {
+        let height = size.height + appliedChrome
+        place(CGRect(x: frame.minX, y: frame.maxY - height, width: size.width, height: height))
+    }
 
     @ObjCMethod("postEvent:atStart:")
     func postEvent(_ event: NSEvent?, atStart: Bool) { App.shared?.postEvent(event, atStart: atStart) }
