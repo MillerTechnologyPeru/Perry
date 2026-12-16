@@ -428,7 +428,7 @@ public func mediaMusicDeviceStopNote(
 }
 
 // The guest embeds the public unit in parameter and property events.
-func listenerUnit(_ context: UnsafeMutableRawPointer) -> (AudioUnit, UInt) {
+func bridgeUnit(_ context: UnsafeMutableRawPointer) -> (AudioUnit, UInt) {
     let box = unitContext(context)
     return (box.native, box.publicHandle)
 }

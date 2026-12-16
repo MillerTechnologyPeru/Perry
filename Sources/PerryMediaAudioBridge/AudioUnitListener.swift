@@ -87,7 +87,7 @@ public func mediaListenerEvent(_ operation: UInt32, _ handle: UnsafeMutableRawPo
                                _ type: UInt32, _ context: UnsafeMutableRawPointer, _ id: UInt32, _ scope: UInt32,
                                _ element: UInt32, _ value: Float, _ offset: UInt32) -> Int32 {
     let target = handle.map { Unmanaged<ListenerTarget>.fromOpaque($0).takeUnretainedValue() }
-    let (unit, guest) = listenerUnit(context)
+    let (unit, guest) = bridgeUnit(context)
     guard let kind = AudioUnitEventType(rawValue: type) else { return kAudio_ParamError }
     var parameter = AudioUnitParameter(mAudioUnit: unit, mParameterID: id, mScope: scope, mElement: element)
     var event = AudioUnitEvent(mEventType: kind, mArgument: .init(mParameter: parameter))
@@ -114,13 +114,13 @@ public func mediaListenerEvent(_ operation: UInt32, _ handle: UnsafeMutableRawPo
 @_cdecl("perry_media_parameter_value")
 public func mediaParameterValue(_ context: UnsafeMutableRawPointer, _ id: UInt32, _ scope: UInt32, _ element: UInt32,
                                 _ value: Float, _ linear: UInt8) -> Float {
-    var parameter = AudioUnitParameter(mAudioUnit: listenerUnit(context).0, mParameterID: id, mScope: scope, mElement: element)
+    var parameter = AudioUnitParameter(mAudioUnit: bridgeUnit(context).0, mParameterID: id, mScope: scope, mElement: element)
     return linear != 0 ? AUParameterValueToLinear(value, &parameter) : AUParameterValueFromLinear(value, &parameter)
 }
 
 @_cdecl("perry_media_parameter_format")
 public func mediaParameterFormat(_ context: UnsafeMutableRawPointer, _ id: UInt32, _ scope: UInt32, _ element: UInt32,
                                  _ value: Double, _ text: UnsafeMutablePointer<CChar>, _ digits: UInt32) {
-    var parameter = AudioUnitParameter(mAudioUnit: listenerUnit(context).0, mParameterID: id, mScope: scope, mElement: element)
+    var parameter = AudioUnitParameter(mAudioUnit: bridgeUnit(context).0, mParameterID: id, mScope: scope, mElement: element)
     AUParameterFormatValue(value, &parameter, text, digits)
 }
