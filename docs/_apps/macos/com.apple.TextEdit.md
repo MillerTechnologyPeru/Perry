@@ -24,7 +24,44 @@ reports:
     screenshots:
       - url: https://github.com/user-attachments/assets/ba5de40a-6d78-4280-9235-1e5e4fae00ca
         caption: The untitled document, typed into
+  - pr: 740
+    date: 2026-12-15
+    perry: "76442c8a"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.20"
+    hardware: Dell OptiPlex 7020
+    os: Debian 13
+    resolution: "778x476"
+    env:
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "LP_NUM_THREADS=2"
+    level: 3
+    source: body
+    notes: Tahoe TextEdit opens an Untitled document with its default TextKit 2 layout. Typing, Backspace and arrow-key edits render without diagnostic fallbacks. Saving and reopening remain unverified.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/368f75ae-84a2-4e6f-aa09-96bf6f33c187
+        caption: Blank Untitled document with the insertion point visible
+      - url: https://github.com/user-attachments/assets/d06e0993-b8ce-4d8d-b958-db170de1f0ef
+        caption: Two typed lines before correcting “Tahox”
+      - url: https://github.com/user-attachments/assets/556a7df4-39c0-4368-866b-beb28a879d70
+        caption: The second line after correction to “Tahoe 26.”
 ---
+
+## macOS Tahoe 26.7.4
+
+[PR #740](https://github.com/MillerTechnologyPeru/Perry/pull/740) tested
+TextEdit 1.20 (415) on x86_64. The blank document filled the window before
+the first keystroke. Typing on two lines, moving the caret and correcting
+“Tahox” to “Tahoe 26.” worked with the default TextKit 2 layout. Both
+diagnostic continue modes were unset.
+
+The test used an incremental build based on cf351e38 with the changes
+from the PR before rebasing. The highlight menu is empty. Rich-text
+formatting, saving and reopening remain unverified.
+
+## Mac OS X Leopard
 
 Copied from Mac OS X 10.5.8 (`/Applications/TextEdit.app`, build 244). It
 names its document types after pasteboard types (`NSRTFPboardType`,
