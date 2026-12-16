@@ -900,9 +900,11 @@ static void select_swift_runtime(perry_loader *loader, uint32_t platform) {
 #endif
         break;
     }
-    if (asprintf(&loader->swift_runtime_dir, "%s/platforms/%s", root, name) < 0 ||
+    char resolved[PATH_MAX];
+    const char *absolute = realpath(root, resolved) ? resolved : root;
+    if (asprintf(&loader->swift_runtime_dir, "%s/platforms/%s", absolute, name) < 0 ||
         (platform == PLATFORM_MACCATALYST &&
-         asprintf(&loader->swift_runtime_base, "%s/platforms/macos", root) < 0))
+         asprintf(&loader->swift_runtime_base, "%s/platforms/macos", absolute) < 0))
         perry_fatal("out of memory selecting the Swift runtime");
     loader->swift_runtime_split = true;
     perry_trace(PERRY_TRACE_LOAD, "Swift runtime for %s: %s", perry_platform_name(platform), loader->swift_runtime_dir);

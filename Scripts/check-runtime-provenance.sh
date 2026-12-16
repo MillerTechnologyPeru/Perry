@@ -47,6 +47,12 @@ PLATFORMS = {1: "macos", 2: "ios", 3: "tvos", 4: "watchos", 5: "bridgeos", 6: "m
 # LC_VERSION_MIN_* commands, from before LC_BUILD_VERSION.
 VERSION_MIN = {0x24: "macos", 0x25: "ios", 0x2F: "tvos", 0x30: "watchos"}
 CPUS = {7: "i386", 0x01000007: "x86_64", 12: "arm", 0x0100000C: "arm64", 0x0200000C: "arm64_32"}
+# These source-built frameworks intentionally retain their standalone iOS 15 target.
+IOS_15_FRAMEWORKS = {
+    "Accessibility.framework/Accessibility",
+    "Combine.framework/Combine",
+    "MarketplaceKit.framework/MarketplaceKit",
+}
 
 def version(packed):
     text = "%d.%d" % (packed >> 16, (packed >> 8) & 0xFF)
@@ -113,7 +119,11 @@ for root, dirs, files in os.walk(directory):
                 reasons.append("%s: no build version" % arch)
             for platform, minos in found:
                 variants.append((arch, platform, minos))
-                if platform.endswith("simulator") or minos not in wanted.get(platform, ()):
+                older_ios_framework = (
+                    platform == "ios" and minos == "15.0"
+                    and name.removeprefix("platforms/ios/") in IOS_15_FRAMEWORKS
+                )
+                if platform.endswith("simulator") or (minos not in wanted.get(platform, ()) and not older_ios_framework):
                     reasons.append("%s: %s %s" % (arch, platform, minos))
         if name.endswith("/SwiftUI.framework/SwiftUI"):
             swiftui[name] = variants
