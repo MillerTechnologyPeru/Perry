@@ -163,6 +163,10 @@ open class NSControl: NSView {
     }
     @ObjCMethod("selectedCell") func selectedCell() -> NSCell? { cellObject }
     @ObjCMethod("selectedTag") func selectedTag() -> Int { cellObject?.tag ?? tag }
+    // NSControl owns these accessors even though its tag is stored by NSView.
+    // A replacement of NSView's tag method must leave a control's tag intact.
+    @ObjCMethod("tag") override func viewTag() -> Int { tag }
+    @ObjCMethod("setTag:") override func setTag(_ tag: Int) { self.tag = tag }
     @ObjCMethod("target") func controlTarget() -> NSObject? { target.map(NSObject.init) }
     @ObjCMethod("setTarget:") func setTarget(_ target: NSObject?) { self.target = target?.objcObject }
     @ObjCMethod("action") func controlAction() -> ObjCSelector? { action }
