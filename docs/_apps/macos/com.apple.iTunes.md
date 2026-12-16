@@ -34,7 +34,58 @@ reports:
     level: 3
     source: body
     notes: Imports a WAV file and plays it with the library and transport controls visible. Drawing is slow and audio timing is uneven.
+  - pr: 762
+    date: 2026-12-16
+    perry: "cb1ce777"
+    platform: macos
+    cpu: i386
+    app_version: "7.7"
+    hardware: Dell OptiPlex 7020
+    os: Debian 13
+    resolution: "1024x768"
+    env:
+      - "SDL_VIDEO_DRIVER=x11"
+      - "LP_NUM_THREADS=2"
+    level: 3
+    source: body
+    notes: >-
+      The library window draws with its toolbar, sidebar, Store pane, scroll bars and search field in place.
+      Play, pause, resume, volume, sorting, the sidebar and selecting a song work, but the Movies view is black
+      and clicking the search field or opening grid view stops iTunes.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/994da049-b1f1-474e-98f6-6df5e6bb1edb
+        caption: Library with a song playing and the volume turned down
+      - url: https://github.com/user-attachments/assets/194d6f86-1303-4ed7-b47c-d1710792f3aa
+        caption: Toolbar before play, playing, paused, still paused and playing again
+      - url: https://github.com/user-attachments/assets/02a61388-0e01-4d4f-b769-668b8e6a9c4b
+        caption: Library sorted by Album
+      - url: https://github.com/user-attachments/assets/129b3614-6200-41ed-937c-149385c10115
+        caption: Movies view, black where its content should be
+      - url: https://github.com/user-attachments/assets/5e2d9902-e915-4567-a815-df9b80e59594
+        caption: Library with the song selected
 ---
+
+## Drawing and the sidebar
+
+[PR #762](https://github.com/MillerTechnologyPeru/Perry/pull/762) was tested
+with the Leopard i386 build under Xvfb on the OptiPlex, with a library
+holding the 16-second **Perry Notes**. A picture was taken after each click.
+
+| Step | Result |
+| --- | --- |
+| Start and cancel the setup assistant | The library window opens |
+| Play, pause, resume | Plays, stops at 0:01 and stays there, then goes on from 0:02 |
+| Volume | The slider moves |
+| Album column | The list sorts by Album |
+| Movies | iTunes keeps running, but the view is black |
+| Music | The library comes back |
+| Select the song | Its row is highlighted |
+
+Clicking the sidebar used to stop iTunes. Clicking the search field still
+does, because `TXNClick` is missing, and so does grid view, because
+`QuadToQuadMatrix` is missing. Both were last tried before this change,
+which doesn't add them. Audio output, the iTunes Store, importing a CD, a
+real display and PowerPC were not tested.
 
 ## Playback controls on the desktop
 
