@@ -66,6 +66,54 @@ open class NSVisualEffectView: NSView {
     @ObjCMethod("interiorBackgroundStyle") func interiorBackgroundStyle() -> Int { material == 13 ? 2 : 1 }
 }
 
+/// The glass's content sits over a translucent fill in the software renderer.
+@ObjCClass("NSGlassEffectView")
+open class NSGlassEffectView: NSView {
+    private var content: NSView?
+    private var tint: NSColor?
+    private var style = 0
+
+    @ObjCMethod("contentView")
+    func glassContentView() -> NSView? { content }
+
+    @ObjCMethod("setContentView:")
+    func setGlassContentView(_ view: NSView?) {
+        guard view !== content, view !== self else { return }
+        content?.removeFromSuperview()
+        content = view
+        guard let view else { return }
+        view.setFrame(bounds)
+        view.setAutoresizingMask(2 | 16)
+        addSubview(view)
+    }
+
+    @ObjCMethod("style") func glassStyle() -> Int { style }
+    @ObjCMethod("setStyle:")
+    func setGlassStyle(_ value: Int) {
+        style = value
+        setNeedsDisplay(true)
+    }
+
+    @ObjCMethod("tintColor") func glassTintColor() -> NSColor? { tint }
+    @ObjCMethod("setTintColor:")
+    func setGlassTintColor(_ color: NSColor?) {
+        tint = color
+        setNeedsDisplay(true)
+    }
+
+    @ObjCMethod("drawRect:")
+    override func draw(_ dirty: CGRect) {
+        guard let context = NSGraphicsContext.currentCG else { return }
+        let dark = Appearances.currentIsDark
+        let alpha: CGFloat = style == 1 ? 0.32 : 0.73
+        let fill = tint ?? NSColor(white: dark ? 0.19 : 0.94, alpha: alpha)
+        CG.fill(CG.roundedRect(bounds, radius: viewCornerRadius()), fill, in: context)
+    }
+}
+
+@ObjCClass("NSGlassView")
+open class NSGlassView: NSGlassEffectView {}
+
 /// A view controller whose view goes in a window's titlebar, at its bottom
 /// (NSLayoutAttributeBottom, 4) or beside its buttons (left 1, right 2).
 @ObjCClass("NSTitlebarAccessoryViewController")
