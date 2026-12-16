@@ -208,7 +208,10 @@ open class NSWindow: NSResponder {
         firstResponderObject = objcObject
         let view = NSView(frame: CGRect(origin: .zero, size: contentRect.size))
         view.autoresizingMask = 2 | 16
-        installContentView(view)
+        // Sent, as on a Mac, so a subclass that overrides -setContentView:
+        // gets the first view: Itsycal's window puts its own frame view in
+        // as the content view there, and the view given inside it.
+        Send.void(objcObject, "setContentView:", view.objcObject)
         Windows.all.append(self)
         Trace.log("window \(windowNumber) made, \(contentRect), style \(styleMask)")
     }
