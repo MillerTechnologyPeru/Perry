@@ -311,6 +311,7 @@ enum Text {
 
     /// The width of `text` in `font`, on one line.
     static func width(_ text: String, font: UIFont) -> CGFloat {
+        if EngineStrings.isOn { return EngineStrings.width(text, font: font) }
         let key = WidthKey(font: font.drawingName, pointSize: font.state.pointSize, text: text)
         return lock.withLock {
             if let width = widths[key] { return width }
@@ -345,13 +346,19 @@ enum Text {
         CGSize(width: (width(text, font: font)).rounded(.up), height: lineHeight(font))
     }
 
-    static func lineHeight(_ font: UIFont) -> CGFloat { font.lineHeight().rounded(.up) }
+    static func lineHeight(_ font: UIFont) -> CGFloat {
+        EngineStrings.isOn ? EngineStrings.height(font) : font.lineHeight().rounded(.up)
+    }
+
+    /// How far a line's baseline is under its top.
+    static func ascent(_ font: UIFont) -> CGFloat { EngineStrings.isOn ? EngineStrings.ascent(font) : font.ascender() }
 
     /// `text` broken into lines no wider than `width`: at its newlines, then
     /// between words, and within a word too long for a line. With `limit`
     /// lines at most (0 for any number), the last shown ends in an ellipsis
     /// if text was left out.
     static func lines(_ text: String, font: UIFont, width: CGFloat, limit: Int) -> [String] {
+        if EngineStrings.isOn, limit == 0 { return EngineStrings.lines(text, font: font, width: width) }
         var lines: [String] = []
         for paragraph in text.split(separator: "\n", omittingEmptySubsequences: false) {
             var line = ""
@@ -395,6 +402,10 @@ enum Text {
         guard let context = Graphics.current else { return }
         CG.saveGState(context)
         defer { CG.restoreGState(context) }
+        if EngineStrings.isOn {
+            if !keepingMode { CG.setTextDrawingMode(context, 0) }
+            return EngineStrings.draw(text, at: point, font: font, color: color, in: context)
+        }
         font.drawingName.withCString { CG.selectFont(context, $0, font.state.pointSize, 1) }
         if let color { CG.setFillColorWithColor(context, color.state.makeCGColor()) }
         if !keepingMode { CG.setTextDrawingMode(context, 0) }
@@ -438,13 +449,15 @@ final class LabelState: ObjectState {
 @ObjCClass("UILabel")
 open class UILabel: UIView {
     @ObjCMethod("_firstBaselineOffsetFromTop")
-    final func firstBaselineFromTop() -> CGFloat { font.ascender() }
+    final func firstBaselineFromTop() -> CGFloat { Text.ascent(font) }
     @ObjCMethod("_firstLineBaseline") final func firstLineBaseline() -> CGFloat {
+        if EngineStrings.isOn { return state.bounds.midY + engineBaselines(width: state.bounds.width).first }
         let count = max(1, lines(width: state.bounds.width).count)
         return state.bounds.midY - CGFloat(count) * Text.lineHeight(font) / 2 + font.ascender()
     }
     @ObjCMethod("_lastLineBaseline") final func lastLineBaseline() -> CGFloat {
-        firstLineBaseline() + CGFloat(max(0, lines(width: state.bounds.width).count - 1)) * Text.lineHeight(font)
+        if EngineStrings.isOn { return state.bounds.midY + engineBaselines(width: state.bounds.width).last }
+        return firstLineBaseline() + CGFloat(max(0, lines(width: state.bounds.width).count - 1)) * Text.lineHeight(font)
     }
 
     static let labelStates = StateTable<LabelState>()
@@ -492,6 +505,9 @@ open class UILabel: UIView {
         let string = attributed.unsafeCast(to: NSAttributedString.self)
         return string.length() > 0 ? string.attributes(at: 0, effectiveRange: nil) : nil
     }
+
+    /// Whether an attributed text's paragraph style says how it is aligned.
+    var hasParagraphStyle: Bool { firstAttributes?.object(forKey: "NSParagraphStyle") != nil }
 
     var font: UIFont { firstAttributes?.object(forKey: "NSFont")?.as(UIFont.self) ?? label.font ?? UIFont.systemFont(size: 17) }
 
@@ -619,6 +635,7 @@ open class UILabel: UIView {
     /// the preferred maximum width) when the label has more lines.
     @ObjCMethod("sizeThatFits:")
     override func sizeThatFits(_ size: CGSize) -> CGSize {
+        if EngineStrings.isOn { return engineSize(thatFits: size) }
         guard let text = label.text, !text.isEmpty else { return .zero }
         // Widths are whole pixels, rounded up: a layout that puts frames on
         // pixels would else make the label a little narrower than its text
@@ -636,12 +653,30 @@ open class UILabel: UIView {
 
     @ObjCMethod("intrinsicContentSize") func intrinsicContentSize() -> CGSize { sizeThatFits(.zero) }
 
+    /// What the text takes of a rectangle, in as many lines as given, from
+    /// its top left.
+    @ObjCMethod("textRectForBounds:limitedToNumberOfLines:")
+    func textRect(forBounds bounds: CGRect, limitedToNumberOfLines lines: Int) -> CGRect {
+        let own = label.numberOfLines
+        label.numberOfLines = lines
+        defer { label.numberOfLines = own }
+        let size: CGSize
+        if EngineStrings.isOn {
+            size = engineSize(layout(width: bounds.width, height: bounds.height))
+        } else {
+            let fitting = sizeThatFits(bounds.size)
+            size = CGSize(width: min(fitting.width, bounds.width), height: min(fitting.height, bounds.height))
+        }
+        return CGRect(origin: bounds.origin, size: size)
+    }
+
     @ObjCMethod("drawRect:")
     override func draw(_ rect: CGRect) { sendDrawText(in: state.bounds) }
 
     /// The lines centered vertically as a block, each placed by the alignment.
     @ObjCMethod("drawTextInRect:")
     func drawText(in rect: CGRect) {
+        if EngineStrings.isOn { return engineDraw(in: rect) }
         var font = self.font
         var lines = lines(width: rect.width)
         if label.numberOfLines == 1, label.adjustsFontSizeToFitWidth, rect.width > 0,
