@@ -1,6 +1,106 @@
 import CPerryGeometry
 import PerryObjCInterop
 
+@ObjCClass("NSScrollEdgeEffectStyle")
+open class NSScrollEdgeEffectStyle: NSObject {
+    private enum Style: UInt { case automatic = 0, soft = 500, hard = 1000 }
+    private var style: Style = .automatic
+
+    private convenience init(_ style: Style) {
+        self.init()
+        self.style = style
+    }
+
+    nonisolated(unsafe) private static let automatic = NSScrollEdgeEffectStyle(.automatic)
+    nonisolated(unsafe) private static let soft = NSScrollEdgeEffectStyle(.soft)
+    nonisolated(unsafe) private static let hard = NSScrollEdgeEffectStyle(.hard)
+
+    @ObjCClassMethod("automaticStyle") static func automaticStyle() -> NSScrollEdgeEffectStyle { automatic }
+    @ObjCClassMethod("softStyle") static func softStyle() -> NSScrollEdgeEffectStyle { soft }
+    @ObjCClassMethod("hardStyle") static func hardStyle() -> NSScrollEdgeEffectStyle { hard }
+
+    @ObjCClassMethod("fromAccessoryBarBackgroundValue:")
+    static func fromAccessoryBarBackgroundValue(_ value: UInt) -> NSScrollEdgeEffectStyle {
+        switch Style(rawValue: value) ?? .automatic {
+        case .automatic: automatic
+        case .soft: soft
+        case .hard: hard
+        }
+    }
+
+    @ObjCMethod("_equivalentAccessoryBarBackgroundValue")
+    func equivalentAccessoryBarBackgroundValue() -> UInt { style.rawValue }
+}
+
+@ObjCClass("NSSplitViewItemAccessoryViewController")
+open class NSSplitViewItemAccessoryViewController: NSViewController {
+    fileprivate weak var splitItem: NSSplitViewItem?
+    private var hidden = false
+    private var appliesContentInsets = true
+    private var scrollEdgeEffectStyle: NSScrollEdgeEffectStyle?
+    private var fittedHeight: CGFloat = 0
+    private var arrangedHeight: CGFloat?
+
+    @ObjCMethod("isHidden") func isHidden() -> Bool { hidden }
+    @ObjCMethod("setHidden:")
+    func setHidden(_ hidden: Bool) {
+        guard self.hidden != hidden else { return }
+        self.hidden = hidden
+        splitItem?.accessoryPane?.layout()
+    }
+
+    @ObjCMethod("setView:")
+    override func setView(_ view: NSView?) {
+        if view !== viewObject { arrangedHeight = nil }
+        super.setView(view)
+        splitItem?.accessoryPane?.setNeedsLayout(true)
+    }
+
+    @ObjCMethod("setPreferredContentSize:")
+    override func setPreferredContentSize(_ value: CGSize) {
+        super.setPreferredContentSize(value)
+        splitItem?.accessoryPane?.layout()
+    }
+
+    fileprivate func height(for view: NSView, within available: CGFloat) -> CGFloat {
+        let fitting = Send.size(view.objcObject, "fittingSize").height
+        // A view without an intrinsic height reports its frame as its fitting
+        // size. Keep its measured height if the pane last hid or clipped it.
+        if fitting != arrangedHeight { fittedHeight = fitting }
+        let preferred = preferredContentSize.height
+        let height = hidden ? 0 : max(0, min(available, preferred > 0 ? preferred : fittedHeight))
+        arrangedHeight = height
+        return height
+    }
+
+    @ObjCMethod("automaticallyAppliesContentInsets")
+    func automaticallyAppliesContentInsets() -> Bool { appliesContentInsets }
+    @ObjCMethod("setAutomaticallyAppliesContentInsets:")
+    func setAutomaticallyAppliesContentInsets(_ value: Bool) { appliesContentInsets = value }
+
+    @ObjCMethod("preferredScrollEdgeEffectStyle")
+    func preferredScrollEdgeEffectStyle() -> NSScrollEdgeEffectStyle {
+        scrollEdgeEffectStyle ?? .automaticStyle()
+    }
+    @ObjCMethod("setPreferredScrollEdgeEffectStyle:")
+    func setPreferredScrollEdgeEffectStyle(_ value: NSScrollEdgeEffectStyle?) { scrollEdgeEffectStyle = value }
+    @ObjCMethod("_barBackgroundRequirement")
+    func barBackgroundRequirement() -> UInt { preferredScrollEdgeEffectStyle().equivalentAccessoryBarBackgroundValue() }
+    @ObjCMethod("_setBarBackgroundRequirement:")
+    func setBarBackgroundRequirement(_ value: UInt) {
+        setPreferredScrollEdgeEffectStyle(.fromAccessoryBarBackgroundValue(value))
+    }
+
+    @ObjCMethod("splitViewItem") func splitViewItem() -> NSSplitViewItem? { splitItem }
+    @ObjCMethod("animator") func animator() -> NSSplitViewItemAccessoryViewController { self }
+
+    @ObjCMethod("removeFromParentViewController")
+    override func removeFromParent() {
+        splitItem?.removeAccessory(self)
+        super.removeFromParent()
+    }
+}
+
 /// NSSplitViewItem: a child view controller of a split view controller, and
 /// how its pane behaves.
 @ObjCClass("NSSplitViewItem")
@@ -22,6 +122,11 @@ open class NSSplitViewItem: NSObject {
     var canCollapseFromWindowResize = true
     /// Not retained: the controller owns its items.
     var controllerObject: UnsafeMutableRawPointer?
+    fileprivate var accessoryPane: SplitViewAccessoryPane?
+    private var topAccessories: [NSSplitViewItemAccessoryViewController] = []
+    private var bottomAccessories: [NSSplitViewItemAccessoryViewController] = []
+
+    fileprivate var pane: NSView? { accessoryPane ?? viewController?.viewObject }
 
     @ObjCMethod("init")
     public required override init() { super.init() }
@@ -61,7 +166,7 @@ open class NSSplitViewItem: NSObject {
     func setCollapsed(_ value: Bool) {
         guard value != collapsed else { return }
         collapsed = value
-        viewController?.viewObject?.setHidden(value)
+        pane?.setHidden(value)
         controller?.splitViewObject?.adjustSubviews()
     }
     @ObjCMethod("animator") func animator() -> NSSplitViewItem { self }
@@ -89,6 +194,125 @@ open class NSSplitViewItem: NSObject {
     @ObjCMethod("setAutomaticallyAdjustsSafeAreaInsets:") func setAutomaticallyAdjustsSafeAreaInsets(_ value: Bool) { automaticallyAdjustsSafeAreaInsets = value }
     @ObjCMethod("isSpringLoaded") func isSpringLoaded() -> Bool { springLoaded }
     @ObjCMethod("setSpringLoaded:") func setSpringLoaded(_ value: Bool) { springLoaded = value }
+
+    @ObjCMethod("topAlignedAccessoryViewControllers")
+    func topAlignedAccessoryViewControllers() -> NSObject { NSMutableArray.of(topAccessories) }
+    @ObjCMethod("bottomAlignedAccessoryViewControllers")
+    func bottomAlignedAccessoryViewControllers() -> NSObject { NSMutableArray.of(bottomAccessories) }
+
+    @ObjCMethod("setTopAlignedAccessoryViewControllers:")
+    func setTopAlignedAccessoryViewControllers(_ value: NSObject?) { setAccessories(value, atTop: true) }
+    @ObjCMethod("setBottomAlignedAccessoryViewControllers:")
+    func setBottomAlignedAccessoryViewControllers(_ value: NSObject?) { setAccessories(value, atTop: false) }
+
+    private func setAccessories(_ value: NSObject?, atTop: Bool) {
+        for accessory in atTop ? topAccessories : bottomAccessories { removeAccessory(accessory) }
+        let list = value?.as(NSArray.self)?.elements ?? []
+        for object in list { insertAccessory(object.as(NSSplitViewItemAccessoryViewController.self), at: Int.max, atTop: atTop) }
+    }
+
+    @ObjCMethod("addTopAlignedAccessoryViewController:")
+    func addTopAlignedAccessoryViewController(_ value: NSSplitViewItemAccessoryViewController?) {
+        insertAccessory(value, at: topAccessories.count, atTop: true)
+    }
+    @ObjCMethod("addBottomAlignedAccessoryViewController:")
+    func addBottomAlignedAccessoryViewController(_ value: NSSplitViewItemAccessoryViewController?) {
+        insertAccessory(value, at: bottomAccessories.count, atTop: false)
+    }
+    @ObjCMethod("insertTopAlignedAccessoryViewController:atIndex:")
+    func insertTopAlignedAccessoryViewController(_ value: NSSplitViewItemAccessoryViewController?, at index: Int) {
+        insertAccessory(value, at: index, atTop: true)
+    }
+    @ObjCMethod("insertBottomAlignedAccessoryViewController:atIndex:")
+    func insertBottomAlignedAccessoryViewController(_ value: NSSplitViewItemAccessoryViewController?, at index: Int) {
+        insertAccessory(value, at: index, atTop: false)
+    }
+
+    private func insertAccessory(_ accessory: NSSplitViewItemAccessoryViewController?, at index: Int, atTop: Bool) {
+        guard let accessory, let parent = viewController, accessory.splitItem !== self else { return }
+        parent.addChild(accessory)
+        accessory.splitItem = self
+        if atTop {
+            topAccessories.insert(accessory, at: max(0, min(index, topAccessories.count)))
+        } else {
+            bottomAccessories.insert(accessory, at: max(0, min(index, bottomAccessories.count)))
+        }
+        controller?.addPane(self)
+    }
+
+    @ObjCMethod("removeTopAlignedAccessoryViewControllerAtIndex:")
+    func removeTopAlignedAccessoryViewController(at index: Int) {
+        if topAccessories.indices.contains(index) { removeAccessory(topAccessories[index]) }
+    }
+    @ObjCMethod("removeBottomAlignedAccessoryViewControllerAtIndex:")
+    func removeBottomAlignedAccessoryViewController(at index: Int) {
+        if bottomAccessories.indices.contains(index) { removeAccessory(bottomAccessories[index]) }
+    }
+
+    fileprivate func removeAccessory(_ accessory: NSSplitViewItemAccessoryViewController) {
+        guard accessory.splitItem === self else { return }
+        accessory.splitItem = nil
+        topAccessories.removeAll { $0 === accessory }
+        bottomAccessories.removeAll { $0 === accessory }
+        accessory.viewObject?.removeFromSuperview()
+        accessory.removeFromParent()
+        accessoryPane?.layout()
+    }
+
+    fileprivate func preparePane(_ content: NSView, in splitView: NSSplitView) -> NSView {
+        if let accessoryPane { return accessoryPane }
+        guard !topAccessories.isEmpty || !bottomAccessories.isEmpty else { return content }
+        let wrapper = SplitViewAccessoryPane(frame: content.frame)
+        wrapper.item = self
+        accessoryPane = wrapper
+        if content.superview === splitView {
+            if let index = splitView.arranged.firstIndex(where: { $0 === content }) { splitView.arranged[index] = wrapper }
+            splitView.replaceSubview(content, with: wrapper)
+        }
+        return wrapper
+    }
+
+    fileprivate var accessoryGroups: ([NSSplitViewItemAccessoryViewController], [NSSplitViewItemAccessoryViewController]) {
+        (topAccessories, bottomAccessories)
+    }
+}
+
+/// The pane keeps its sidebar content between the attached headers and footers.
+@ObjCClass("_PerrySplitViewAccessoryPane")
+open class SplitViewAccessoryPane: NSView {
+    fileprivate weak var item: NSSplitViewItem?
+    private var layingOut = false
+
+    @ObjCMethod("setFrameSize:")
+    override func setFrameSize(_ size: CGSize) {
+        super.setFrameSize(size)
+        layout()
+    }
+
+    @ObjCMethod("layout")
+    override func layout() {
+        guard !layingOut, let item, let content = item.viewController?.viewObject else { return }
+        layingOut = true
+        defer { layingOut = false }
+        let (top, bottom) = item.accessoryGroups
+        let topViews = top.compactMap { controller in controller.view().map { (controller, $0) } }
+        let bottomViews = bottom.compactMap { controller in controller.view().map { (controller, $0) } }
+        let views = [content] + (topViews + bottomViews).map(\.1)
+        for view in subviews where !views.contains(where: { $0 === view }) { view.removeFromSuperview() }
+        for view in views where view.superview !== self { addSubview(view) }
+        var upper = bounds.maxY
+        var lower = bounds.minY
+        for (atTop, accessories) in [(true, topViews), (false, bottomViews)] {
+            for (controller, view) in accessories {
+                let height = controller.height(for: view, within: upper - lower)
+                if atTop { upper -= height }
+                view.setHidden(controller.isHidden())
+                view.setFrame(CGRect(x: bounds.minX, y: atTop ? upper : lower, width: bounds.width, height: height))
+                if !atTop { lower += height }
+            }
+        }
+        content.setFrame(CGRect(x: bounds.minX, y: lower, width: bounds.width, height: upper - lower))
+    }
 }
 
 /// NSSplitViewController: its items' views as the panes of a split view,
@@ -120,7 +344,7 @@ open class NSSplitViewController: NSViewController {
         view.autoresizingMask = 18
         if view.delegateObject == nil { view.delegateObject = objcObject }
         view.paneLimits = { [weak self] pane in
-            guard let item = self?.items.first(where: { $0.viewController?.viewObject === pane }) else {
+            guard let item = self?.items.first(where: { $0.pane === pane }) else {
                 return (0, .greatestFiniteMagnitude)
             }
             return (max(0, item.minimumThickness), item.maximumThickness > 0 ? item.maximumThickness : .greatestFiniteMagnitude)
@@ -180,7 +404,7 @@ open class NSSplitViewController: NSViewController {
         items.remove(at: index)
         item.controllerObject = nil
         if let child = item.viewController {
-            if let view = child.viewObject {
+            if let view = item.pane {
                 splitViewObject?.arranged.removeAll { $0 === view }
                 view.removeFromSuperview()
             }
@@ -193,10 +417,11 @@ open class NSSplitViewController: NSViewController {
     func splitViewItem(for controller: NSViewController?) -> NSSplitViewItem? { items.first { $0.viewController === controller } }
 
     /// Puts an item's view in the split view, in the item's place.
-    private func addPane(_ item: NSSplitViewItem) {
-        guard let splitView = splitViewObject, let view = item.viewController?.view() else { return }
+    fileprivate func addPane(_ item: NSSplitViewItem) {
+        guard let splitView = splitViewObject, let content = item.viewController?.view() else { return }
+        let view = item.preparePane(content, in: splitView)
         let index = items.firstIndex { $0 === item } ?? items.count
-        let before = items[..<index].compactMap { $0.viewController?.viewObject }.filter { $0.superview === splitView }.count
+        let before = items[..<index].compactMap(\.pane).filter { $0.superview === splitView }.count
         view.autoresizingMask = 18
         view.translatesAutoresizingMask = true
         var frame = view.frame
@@ -212,6 +437,7 @@ open class NSSplitViewController: NSViewController {
         if !splitView.arrangesAllSubviews, !splitView.arranged.contains(where: { $0 === view }) {
             splitView.arranged.insert(view, at: min(before, splitView.arranged.count))
         }
+        item.accessoryPane?.layout()
         splitView.adjustSubviews()
     }
 
@@ -241,7 +467,7 @@ open class NSSplitViewController: NSViewController {
 
     @ObjCMethod("splitView:canCollapseSubview:")
     func splitView(_ splitView: NSObject?, canCollapseSubview view: NSView?) -> Bool {
-        items.first { $0.viewController?.viewObject === view }?.canCollapse ?? false
+        items.first { $0.pane === view }?.canCollapse ?? false
     }
 
     @ObjCMethod("splitView:shouldHideDividerAtIndex:") func splitView(_ splitView: NSObject?, shouldHideDividerAt index: Int) -> Bool { false }
