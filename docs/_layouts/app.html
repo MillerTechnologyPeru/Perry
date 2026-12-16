@@ -17,8 +17,13 @@ layout: default
 {%- endif %}
 
 <dl class="app-facts">
+{% if page.executable %}
+  <dt>Executable</dt>
+  <dd><code>{{ page.executable | escape }}</code></dd>
+{% else %}
   <dt>Bundle ID</dt>
-  <dd><code>{{ page.bundle_id }}</code></dd>
+  <dd><code>{{ page.bundle_id | escape }}</code></dd>
+{% endif %}
   <dt>Platform</dt>
   <dd>{{ platform_name }}</dd>
   {%- assign cpu_order = "armv6,armv7,ppc,i386,x86_64,arm64" | split: "," -%}
