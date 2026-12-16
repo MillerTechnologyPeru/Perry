@@ -1,250 +1,92 @@
-import Glibc
+@_spi(Transport) import MIDI
+import Dispatch
 
-// The provider's connection to the ALSA sequencer: two clients of its own,
-// one that receives (the system's announcements of clients and ports, and
-// what sources send to the app's input ports) on a thread of its own, and
-// one that sends, from a port per destination subscribed to it, as
-// Chromium's ALSA backend does.
-
-/// A port of the sequencer that is a source or destination.
-struct SequencerPort: Equatable {
-    var address: ALSA.Address
-    var clientName: String
-    var portName: String
-    var isSource: Bool
+/// Converts a guest host timestamp to a delay on the ALSA output queue.
+func hostDelay(_ time: UInt64) -> UInt64 {
+    guard time != 0 else { return 0 }
+    let now = LibSystem.now()
+    return time > now ? LibSystem.nanoseconds(time - now) : 0
 }
 
-final class Sequencer: @unchecked Sendable {
-    /// The sequencer; nil without libasound or a sequencer to open.
-    static let shared: Sequencer? = Sequencer()
-
-    let alsa: ALSA.Functions
-    private let input: ALSA.Handle, output: ALSA.Handle
-    private let inputClient: UInt8, outputClient: UInt8
-    private let lock = Lock()
-    private var named = false
-    /// The sending client's port to each destination, and its encoder.
-    private var senders: [ALSA.Address: (port: Int32, encoder: OpaquePointer)] = [:]
-    /// The queue that sends at a time to come.
-    private var queue: Int32?
-    /// Whether the system's announcements are heard: if not, the
-    /// sequencer's ports are looked at again whenever they are counted.
-    private(set) var announced = false
-
-    /// What is received: at an input port of the receiving client, from an
-    /// address; and the announcements of a change of the ports.
-    var received: ((_ port: Int32, _ source: ALSA.Address, _ bytes: [UInt8]) -> Void)?
-    var changed: (() -> Void)?
-
-    private init?() {
-        guard let alsa = ALSA.functions else { return nil }
-        self.alsa = alsa
-        var input: ALSA.Handle?, output: ALSA.Handle?
-        var status = alsa.open(&input, "default", ALSA.openInput, 0)
-        guard status == 0, let input else {
-            midiTrace("no sequencer: \(String(cString: strerror(-status)))")
-            return nil
-        }
-        status = alsa.open(&output, "default", ALSA.openOutput, 0)
-        guard status == 0, let output else {
-            midiTrace("no sequencer to send to: \(String(cString: strerror(-status)))")
-            _ = alsa.close(input)
-            return nil
-        }
-        self.input = input
-        self.output = output
-        inputClient = UInt8(truncatingIfNeeded: alsa.clientID(input))
-        outputClient = UInt8(truncatingIfNeeded: alsa.clientID(output))
-        midiTrace("sequencer clients \(inputClient) and \(outputClient)")
-
-        let announcements = alsa.createPort(input, "Announcements", ALSA.capWrite | ALSA.capNoExport, ALSA.typeApplication)
-        announced = announcements >= 0 && alsa.connectFrom(input, announcements, Int32(ALSA.systemClient), Int32(ALSA.announcePort)) == 0
-        if !announced { midiTrace("the system's announcements are not heard") }
-
-        var thread = pthread_t()
-        let started = pthread_create(&thread, nil, { context in
-            Unmanaged<Sequencer>.fromOpaque(context!).takeUnretainedValue().receive()
-            return nil
-        }, Unmanaged.passRetained(self).toOpaque())
-        if started == 0 { pthread_detach(thread) } else { midiTrace("no thread to receive on") }
+private func physicalDestination(_ endpoint: MIDIObjectRef) -> ALSAMIDIAddress? {
+    MIDIHardware.query {
+        guard let value = MIDIServices.endpoints[endpoint], value.online, !value.port.isSource else { return nil }
+        return value.port.address
     }
+}
 
-    /// Names the provider's clients after the app's first MIDI client.
-    func name(_ name: String) {
-        lock.withLock {
-            guard !named else { return }
-            named = true
-            _ = alsa.setName(input, name)
-            _ = alsa.setName(output, name)
-        }
+@c(_MIDIFlushOutput)
+public func MIDIFlushOutput(_ endpoint: MIDIObjectRef) -> Int32 {
+    if endpoint == 0 { return MIDIServices.sequencer?.flush() == false ? MIDIStatus.noConnection : 0 }
+    #if PERRY_MEDIA_CORE_MIDI
+    if virtualEndpointType(endpoint) == 3 { return 0 }
+    #endif
+    guard let address = physicalDestination(endpoint), let sequencer = MIDIServices.transport else {
+        return MIDIStatus.objectNotFound
     }
+    return sequencer.flush(address) ? 0 : MIDIStatus.noConnection
+}
 
-    // MARK: - Ports
+@c(_MIDIRestart)
+public func MIDIRestart() -> Int32 {
+    _ = MIDIServices.sequencer
+    let status = MIDIFlushOutput(0)
+    MIDIServices.lock.withLock { MIDIServices.update(notifying: true) }
+    return status
+}
 
-    /// The sequencer's sources and destinations, but for the system's and
-    /// the provider's own ports, in the order of their addresses.
-    func ports() -> [SequencerPort] {
-        var clientInfo: OpaquePointer?, portInfo: OpaquePointer?
-        guard alsa.clientInfoMalloc(&clientInfo) == 0, let clientInfo else { return [] }
-        defer { alsa.clientInfoFree(clientInfo) }
-        guard alsa.portInfoMalloc(&portInfo) == 0, let portInfo else { return [] }
-        defer { alsa.portInfoFree(portInfo) }
+private let sysexQueue = DispatchQueue(label: "com.perry.coremidi.sysex")
+private typealias SysexCompletion = @convention(c) (UnsafeMutableRawPointer) -> Void
 
-        var ports: [SequencerPort] = []
-        alsa.clientInfoSetClient(clientInfo, -1)
-        while alsa.queryNextClient(input, clientInfo) >= 0 {
-            let client = alsa.clientInfoGetClient(clientInfo)
-            guard client != Int32(ALSA.systemClient), client != Int32(inputClient), client != Int32(outputClient) else { continue }
-            let clientName = alsa.clientInfoGetName(clientInfo).map { String(cString: $0) } ?? ""
-            alsa.portInfoSetClient(portInfo, client)
-            alsa.portInfoSetPort(portInfo, -1)
-            while alsa.queryNextPort(input, portInfo) >= 0 {
-                let capability = alsa.portInfoGetCapability(portInfo)
-                guard capability & ALSA.capNoExport == 0 else { continue }
-                let address = ALSA.Address(client: UInt8(truncatingIfNeeded: client), port: UInt8(truncatingIfNeeded: alsa.portInfoGetPort(portInfo)))
-                let portName = alsa.portInfoGetName(portInfo).map { String(cString: $0) } ?? ""
-                let readable = ALSA.capRead | ALSA.capSubsRead, writable = ALSA.capWrite | ALSA.capSubsWrite
-                if capability & readable == readable {
-                    ports.append(SequencerPort(address: address, clientName: clientName, portName: portName, isSource: true))
-                }
-                if capability & writable == writable {
-                    ports.append(SequencerPort(address: address, clientName: clientName, portName: portName, isSource: false))
-                }
+@c(_MIDISendSysex)
+public func MIDISendSysex(_ request: UnsafeMutableRawPointer?) -> Int32 {
+    guard let request else { return MIDIStatus.paramErr }
+    // The request uses natural C alignment. Its byte count and Boolean
+    // follow the data pointer, with the completion pointer aligned again.
+    let pointerSize = MemoryLayout<UnsafeRawPointer>.size
+    let countOffset = pointerSize * 2
+    let completeOffset = countOffset + 4
+    let completionOffset = countOffset + 8
+    let destination = request.load(as: MIDIObjectRef.self)
+    let address = physicalDestination(destination)
+    #if PERRY_MEDIA_CORE_MIDI
+    guard address != nil || virtualEndpointType(destination) == 3 else { return MIDIStatus.objectNotFound }
+    #else
+    guard address != nil else { return MIDIStatus.objectNotFound }
+    #endif
+    let count = Int(request.load(fromByteOffset: countOffset, as: UInt32.self))
+    guard request.load(fromByteOffset: completeOffset, as: UInt8.self) == 0, count > 0,
+          let data = request.load(fromByteOffset: pointerSize, as: UnsafePointer<UInt8>?.self) else {
+        return MIDIStatus.paramErr
+    }
+    let context = Unchecked((request, data))
+    sysexQueue.async {
+        let (request, data) = context.value
+        func cancelled() -> Bool { request.load(fromByteOffset: completeOffset, as: UInt8.self) != 0 }
+        func advance(_ sent: Int) {
+            request.storeBytes(of: data + sent, toByteOffset: pointerSize, as: UnsafePointer<UInt8>.self)
+            request.storeBytes(of: UInt32(count - sent), toByteOffset: countOffset, as: UInt32.self)
+        }
+        if !cancelled(), let address, physicalDestination(destination) == address,
+           let sequencer = MIDIServices.transport,
+           sequencer.send([(0, Array(UnsafeBufferPointer(start: data, count: count)))],
+                          to: address, delayNanoseconds: hostDelay) {
+            advance(count)
+        }
+        #if PERRY_MEDIA_CORE_MIDI
+        if address == nil {
+            var offset = 0
+            while offset < count && !cancelled() {
+                let length = min(count - offset, Int(UInt16.max))
+                guard sendSequencerBytes(destination, data + offset, UInt32(length)) == 0 else { break }
+                offset += length
+                advance(offset)
             }
         }
-        return ports
+        #endif
+        request.storeBytes(of: UInt8(1), toByteOffset: completeOffset, as: UInt8.self)
+        let completion = request.load(fromByteOffset: completionOffset, as: SysexCompletion?.self)
+        completion?(request)
     }
-
-    /// A port of the receiving client, which sources are connected to.
-    func createInputPort(_ name: String) -> Int32? {
-        let port = alsa.createPort(input, name, ALSA.capWrite | ALSA.capNoExport, ALSA.typeMIDIGeneric | ALSA.typeApplication)
-        guard port >= 0 else {
-            midiTrace("no input port \(name): \(String(cString: strerror(-port)))")
-            return nil
-        }
-        return port
-    }
-
-    func deleteInputPort(_ port: Int32) { _ = alsa.deletePort(input, port) }
-
-    func connect(_ port: Int32, from source: ALSA.Address) -> Bool {
-        let status = alsa.connectFrom(input, port, Int32(source.client), Int32(source.port))
-        if status < 0 { midiTrace("\(source.client):\(source.port) not connected: \(String(cString: strerror(-status)))") }
-        return status >= 0
-    }
-
-    func disconnect(_ port: Int32, from source: ALSA.Address) {
-        _ = alsa.disconnectFrom(input, port, Int32(source.client), Int32(source.port))
-    }
-
-    // MARK: - Receiving
-
-    private func receive() {
-        var decoder: OpaquePointer?
-        guard alsa.codecNew(0, &decoder) == 0, let decoder else { return }
-        alsa.noStatus(decoder, 1)
-        var buffer = [UInt8](repeating: 0, count: 4096)
-        while true {
-            var event: UnsafeMutableRawPointer?
-            let status = alsa.input(input, &event)
-            if status == -ENOSPC || status == -EAGAIN || status == -EINTR { continue }
-            guard status >= 0, let event else {
-                midiTrace("receiving stopped: \(String(cString: strerror(-status)))")
-                return
-            }
-            let type = event.load(fromByteOffset: ALSA.Event.type, as: UInt8.self)
-            let source = ALSA.Event.address(event, ALSA.Event.source)
-            if source == ALSA.Address(client: ALSA.systemClient, port: ALSA.announcePort) {
-                if (ALSA.eventClientStart...ALSA.eventPortChange).contains(type) { changed?() }
-                continue
-            }
-            if type == ALSA.eventSystemExclusive {
-                let length = Int(event.loadUnaligned(fromByteOffset: ALSA.Event.data, as: UInt32.self))
-                if length > buffer.count { buffer = [UInt8](repeating: 0, count: length) }
-            }
-            let count = buffer.withUnsafeMutableBufferPointer { alsa.decode(decoder, $0.baseAddress!, $0.count, event) }
-            guard count > 0 else { continue }
-            let destination = ALSA.Event.address(event, ALSA.Event.destination)
-            received?(Int32(destination.port), source, Array(buffer[..<count]))
-        }
-    }
-
-    // MARK: - Sending
-
-    /// Sends the bytes to the destination: at once, or at a host time to
-    /// come.
-    func send(_ packets: [(time: UInt64, bytes: [UInt8])], to destination: ALSA.Address) {
-        lock.withLock {
-            guard let sender = sender(destination) else { return }
-            let event = UnsafeMutableRawPointer.allocate(byteCount: 32, alignment: 8)
-            defer { event.deallocate() }
-            for packet in packets {
-                let now = LibSystem.now()
-                let delay = packet.time > now ? LibSystem.nanoseconds(packet.time - now) : 0
-                let scheduled = delay > 0 ? scheduleQueue() : nil
-                packet.bytes.withUnsafeBufferPointer { bytes in
-                    var offset = 0
-                    while offset < bytes.count {
-                        event.initializeMemory(as: UInt8.self, repeating: 0, count: 32)
-                        let used = alsa.encode(sender.encoder, bytes.baseAddress! + offset, bytes.count - offset, event)
-                        guard used > 0 else {
-                            alsa.resetEncode(sender.encoder)
-                            return
-                        }
-                        offset += used
-                        guard event.load(fromByteOffset: ALSA.Event.type, as: UInt8.self) != ALSA.eventNone else { continue }
-                        ALSA.Event.setAddress(event, ALSA.Event.source, ALSA.Address(client: outputClient, port: UInt8(truncatingIfNeeded: sender.port)))
-                        ALSA.Event.setAddress(event, ALSA.Event.destination, ALSA.subscribers)
-                        if let scheduled {
-                            let flags = event.load(fromByteOffset: ALSA.Event.flags, as: UInt8.self) & ~(ALSA.timeStampReal | ALSA.timeModeRelative)
-                            event.storeBytes(of: flags | ALSA.timeStampReal | ALSA.timeModeRelative, toByteOffset: ALSA.Event.flags, as: UInt8.self)
-                            event.storeBytes(of: UInt8(truncatingIfNeeded: scheduled), toByteOffset: ALSA.Event.queue, as: UInt8.self)
-                            event.storeBytes(of: UInt32(delay / 1_000_000_000), toByteOffset: ALSA.Event.seconds, as: UInt32.self)
-                            event.storeBytes(of: UInt32(delay % 1_000_000_000), toByteOffset: ALSA.Event.nanoseconds, as: UInt32.self)
-                        } else {
-                            event.storeBytes(of: ALSA.queueDirect, toByteOffset: ALSA.Event.queue, as: UInt8.self)
-                        }
-                        let status = alsa.outputDirect(output, event)
-                        if status < 0 { midiTrace("not sent to \(destination.client):\(destination.port): \(String(cString: strerror(-status)))") }
-                    }
-                }
-            }
-        }
-    }
-
-    /// The sending port subscribed to the destination, made at its first send.
-    private func sender(_ destination: ALSA.Address) -> (port: Int32, encoder: OpaquePointer)? {
-        if let sender = senders[destination] { return sender }
-        let port = alsa.createPort(output, "\(destination.client):\(destination.port)", ALSA.capRead | ALSA.capNoExport,
-                                   ALSA.typeMIDIGeneric | ALSA.typeApplication)
-        guard port >= 0 else { return nil }
-        let status = alsa.connectTo(output, port, Int32(destination.client), Int32(destination.port))
-        var encoder: OpaquePointer?
-        guard status >= 0, alsa.codecNew(256, &encoder) == 0, let encoder else {
-            midiTrace("\(destination.client):\(destination.port) not connected: \(String(cString: strerror(-status)))")
-            _ = alsa.deletePort(output, port)
-            return nil
-        }
-        senders[destination] = (port, encoder)
-        return (port, encoder)
-    }
-
-    /// The sending client's queue, started at its first scheduled send.
-    private func scheduleQueue() -> Int32? {
-        if let queue { return queue }
-        let queue = alsa.allocQueue(output)
-        guard queue >= 0, alsa.controlQueue(output, queue, Int32(ALSA.eventStart), 0, nil) >= 0 else { return nil }
-        _ = alsa.drain(output)
-        self.queue = queue
-        return queue
-    }
-
-    /// Forgets the sending port to a destination that has gone.
-    func forget(_ destination: ALSA.Address) {
-        lock.withLock {
-            guard let sender = senders.removeValue(forKey: destination) else { return }
-            alsa.codecFree(sender.encoder)
-            _ = alsa.deletePort(output, sender.port)
-        }
-    }
+    return 0
 }
