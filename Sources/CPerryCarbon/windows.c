@@ -4,6 +4,7 @@
 // are from the bottom left. Window groups keep a level for their windows.
 
 #include "PerryCarbon.h"
+#include "PerryCarbonViews.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -139,6 +140,7 @@ WindowRef carbon_PerryCarbonWindowForNSWindow(id nswindow, int x, int y, int wid
         window_attach(window, SEND(nswindow, "retain"));
     }
     window->visible = visible;
+    carbon_window_views_update(window);
     return window;
 }
 
@@ -206,6 +208,7 @@ WindowRef carbon_NewWindow(void *storage, const Rect *bounds, ConstStr255Param t
 void carbon_DisposeWindow(WindowRef window) CARBON_SYMBOL(DisposeWindow);
 void carbon_DisposeWindow(WindowRef window) {
     if (!(window = carbon_window_from(window))) return;
+    carbon_window_views_close(window);
     for (carbon_window **link = &windows; *link; link = &(*link)->next)
         if (*link == window) {
             *link = window->next;
@@ -232,6 +235,7 @@ void carbon_ShowWindow(WindowRef window) CARBON_SYMBOL(ShowWindow);
 void carbon_ShowWindow(WindowRef window) {
     if (!(window = carbon_window_from(window))) return;
     window->visible = true;
+    carbon_window_views_update(window);
     carbon_InvalWindowRect(window, &window->port->portRect);
     // A program may spend some time loading before its first WaitNextEvent.
     // Present the port (including any drawing done while hidden) immediately.
@@ -245,6 +249,7 @@ void carbon_HideWindow(WindowRef window) CARBON_SYMBOL(HideWindow);
 void carbon_HideWindow(WindowRef window) {
     if (!(window = carbon_window_from(window))) return;
     window->visible = false;
+    carbon_window_views_update(window);
     SEND1(window->nswindow, "orderOut:", NULL);
 }
 
@@ -469,6 +474,7 @@ OSStatus carbon_SetWindowBounds(WindowRef window, uint16_t region, const Rect *b
     if (region == kWindowStructureRgn) content.top += titled(window->windowClass, window->attributes) ? 22 : 0;
     window->bounds = content;
     place(window, &content);
+    carbon_window_views_update(window);
     fit_display_mode(window);
     return noErr;
 }
@@ -824,6 +830,7 @@ CGrafPtr carbon_PerryCarbonFullScreenPort(int width, int height) {
     } else {
         window->bounds = bounds;
         place(window, &bounds);
+        carbon_window_views_update(window);
     }
     carbon_ShowWindow(window);
     return window->port;
@@ -933,6 +940,7 @@ static void restyle(WindowRef window) {
     }
     ((void (*)(id, SEL, unsigned long))objc_send)(window->nswindow, SELECTOR("setStyleMask:"), style);
     place(window, &window->bounds);
+    carbon_window_views_update(window);
 }
 
 // MARK: Reference counts
@@ -1480,6 +1488,7 @@ OSStatus carbon_ShowFloatingWindows(void) {
         if (floats(window) && window->wasVisible) {
             window->wasVisible = false;
             window->visible = true;
+            carbon_window_views_update(window);
             SEND1(window->nswindow, "orderFront:", NULL);
         }
     return noErr;
@@ -1810,7 +1819,7 @@ OSStatus carbon_CollapseWindow(WindowRef window, Boolean collapse) {
     if (!carbon_IsWindowCollapsable(window)) return -5601;   // errUnsupportedWindowAttributesForClass
     if (window->collapsed == (collapse != 0)) return noErr;
     window->collapsed = collapse != 0;
-    SEND1(window->nswindow, collapse ? "miniaturize:" : "deminiaturize:", NULL);
+    ((id (*)(id, SEL, id))objc_send)(window->nswindow, objc_selector(collapse ? "miniaturize:" : "deminiaturize:"), NULL);
     return noErr;
 }
 
@@ -2446,6 +2455,7 @@ OSStatus carbon_OpenDrawer(WindowRef drawer, uint32_t edge, Boolean async) {
     drawer->drawerEdge = edge & (kWindowEdgeLeft | kWindowEdgeRight | kWindowEdgeTop | kWindowEdgeBottom);
     drawer->drawerState = kWindowDrawerOpen;
     drawer->visible = true;
+    carbon_window_views_update(drawer);
     SEND1(drawer->nswindow, "orderFront:", NULL);
     ((void (*)(id, SEL, id, long))objc_send)(parent->nswindow, SELECTOR("addChildWindow:ordered:"), drawer->nswindow, -1);
     return noErr;
