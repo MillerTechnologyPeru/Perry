@@ -142,6 +142,7 @@ static void usage(FILE *out) {
           "options:\n"
           "  --report    load and bind without running; print imports, missing\n"
           "              symbols and Objective-C references\n"
+          "  --report=json  the same, as a JSON object\n"
           "  --strict    fail when a non-weak import cannot be resolved\n"
           "  --settings  list every PERRY_* environment variable, by group\n"
           "  -h, --help  show this help\n"
@@ -270,11 +271,13 @@ int main(int argc, char **argv) {
     use_low_addresses(argv);
     perry_log_init();
 
-    bool report = false, strict = false;
+    bool report = false, json = false, strict = false;
     int i = 1;
     for (; i < argc && argv[i][0] == '-'; i++) {
         if (strcmp(argv[i], "--report") == 0)
             report = true;
+        else if (strcmp(argv[i], "--report=json") == 0)
+            report = json = true;
         else if (strcmp(argv[i], "--strict") == 0)
             strict = true;
         else if (strcmp(argv[i], "--settings") == 0) {
@@ -342,6 +345,10 @@ int main(int argc, char **argv) {
 
     perry_image *image = perry_load_executable(&loader, executable);
 
+    if (report && json) {
+        perry_print_report_json(&loader, has_bundle ? bundle.path : NULL, has_bundle ? bundle.identifier : NULL);
+        return 0;
+    }
     if (report) {
         if (has_bundle)
             printf("bundle\t%s\t%s\n", bundle.path, bundle.identifier ? bundle.identifier : "-");
