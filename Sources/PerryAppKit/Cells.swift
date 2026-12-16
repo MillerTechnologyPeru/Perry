@@ -1336,12 +1336,24 @@ open class NSButtonCell: NSActionCell {
                                height: min(frame.height, 22) - 1)
             let isDefault = keyEquivalentValue == "\r"
             let dark = Appearances.currentIsDark
-            let fill: NSColor = highlighted ? NSColor(white: dark ? 0.52 : 0.82, alpha: 1)
-                : isDefault || on ? (bezelColor ?? NSColor.controlAccentColor()) : (bezelColor ?? NSColor(white: dark ? 0.40 : 1, alpha: 1))
+            let prominence = view?.as(NSButton.self).flatMap { NSButton.TintProminence(rawValue: $0.tintProminence()) } ?? .automatic
+            let usesAccent = prominence == .primary || (prominence == .automatic && (isDefault || on))
+            let fill: NSColor
+            if highlighted {
+                fill = NSColor(white: dark ? 0.52 : 0.82, alpha: 1)
+            } else if let bezelColor {
+                fill = bezelColor
+            } else if usesAccent {
+                fill = NSColor.controlAccentColor()
+            } else if prominence == .secondary {
+                fill = NSColor.controlAccentColor().withAlphaComponent(0.18)
+            } else {
+                fill = NSColor(white: dark ? 0.40 : 1, alpha: 1)
+            }
             let radius: CGFloat = bezelStyle == 7 ? bezel.height / 2 : bezelStyle == 6 || bezelStyle == 2 || bezelStyle == 10 ? 0 : 5
             CG.fill(CG.roundedRect(bezel, radius: radius), fill, in: context)
             CG.stroke(CG.roundedRect(bezel, radius: radius), NSColor(white: 0, alpha: 0.2), width: 0.5, in: context)
-            drawContents(in: bezel.insetBy(dx: 6, dy: 0), light: (isDefault || on) && !highlighted)
+            drawContents(in: bezel.insetBy(dx: 6, dy: 0), light: usesAccent && !highlighted)
         } else if drawsOwnInterior {
             // A subclass that draws its own title and image (Xcode's
             // preferences cells) is asked to, as AppKit asks it.
