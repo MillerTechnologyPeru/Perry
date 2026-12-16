@@ -82,14 +82,6 @@ final class CTFrame: NSObject {
 
 // MARK: Fonts
 
-/// The font of that PostScript or family name, or the system font.
-@c(_CTFontCreateWithName)
-public func CTFontCreateWithName(_ name: UnsafeMutableRawPointer?, _ size: CGFloat, _ matrix: UnsafeRawPointer?) -> UnsafeMutableRawPointer? {
-    let fontName = name.map { String(objCArgument: $0) } ?? ".SFUI-Regular"
-    let font = UIFont.make(name: fontName, size: size > 0 ? size : 12, weight: 0)
-    return ObjCRuntime.retain(font.objcObject)
-}
-
 // MARK: Framesetters
 
 @c(_CTFramesetterCreateWithAttributedString)
