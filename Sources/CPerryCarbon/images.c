@@ -75,6 +75,17 @@ void *carbon_image_transformed(void *image, bool disabled, bool selected) {
     return carbon_image_finish(context);
 }
 
+OSStatus carbon_PlotIconRefInContext(void *context, const void *rect, int16_t align, int16_t transform,
+                                      const void *label, uint32_t flags, void *icon) CARBON_SYMBOL(PlotIconRefInContext);
+
+void *carbon_image_from_icon(void *icon, int size) {
+    void *context = icon && size > 0 ? bitmap((size_t)size, (size_t)size) : NULL;
+    if (!context) return NULL;
+    carbon_hi_rect all = {{0, 0}, {size, size}};
+    carbon_PlotIconRefInContext(context, &all, 0, 0, NULL, 0, icon);
+    return carbon_image_finish(context);
+}
+
 void *carbon_image_from_nsimage(id image) {
     return ((void *(*)(id, SEL, NSRect *, id, id))objc_send)(image, SELECTOR("CGImageForProposedRect:context:hints:"), NULL, NULL, NULL);
 }
@@ -117,12 +128,13 @@ bool carbon_control_set_font(ControlRef control, void *font) {
     return true;
 }
 
-OSStatus carbon_HIImageViewSetImage(ControlRef control, void *image) CARBON_SYMBOL(HIImageViewSetImage);
 
 bool carbon_control_set_image(ControlRef control, void *image, bool isNSImage) {
     if (!control->view || control->isRoot) return false;
-    if (control->kind == 0x696d6167)   // 'imag'
-        return carbon_HIImageViewSetImage(control, isNSImage && image ? carbon_image_from_nsimage(image) : image) == noErr;
+    if (control->kind == 0x696d6167) {   // 'imag'
+        carbon_image_view_show(control, isNSImage && image ? carbon_image_from_nsimage(image) : image);
+        return true;
+    }
     id picture = isNSImage ? image : NULL;
     if (image && !isNSImage) {
         picture = ((id (*)(id, SEL, void *, NSSize))objc_send)(SEND(CLASS("NSImage"), "alloc"), SELECTOR("initWithCGImage:size:"), image, (NSSize){0, 0});
