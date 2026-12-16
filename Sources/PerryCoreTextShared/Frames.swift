@@ -92,7 +92,7 @@ extension EngineText {
 
     /// Whether a paragraph with a style of its own starts at an index, by
     /// the rule the engine lays lines out with.
-    private func startsParagraph(at index: Int) -> Bool {
+    func startsParagraph(at index: Int) -> Bool {
         guard index > 0 else { return true }
         let units = typesetter.text.units
         guard index < units.count else { return false }
@@ -122,10 +122,11 @@ extension EngineText {
     }
 
     /// Core Text sets lines of the Mac's oldest fonts further apart: their
-    /// ascent is a fifth of the font's height more.
+    /// ascent is a fifth of the font's height more. Those drawn in another
+    /// font's face are as tall as that says.
     static func ascentInFrames(of font: ProviderFont, _ metrics: EngineMetrics) -> Double {
         let family = font.name.prefix { $0 != "-" }
-        guard ["Helvetica", "Times", "Courier", "Palatino", "Symbol"].contains(family) else { return 0 }
+        guard font.isInstalled, ["Helvetica", "Times", "Courier", "Palatino", "Symbol"].contains(family) else { return 0 }
         return (metrics.ascent + metrics.descent) * 0.2
     }
 }
