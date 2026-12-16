@@ -615,6 +615,58 @@ public class NSMutableAttributedString: NSAttributedString {
         storage.update(range) { entries in entries.filter { !AttributedStorage.equal($0.key, name.id) } }
     }
 
+    /// Normalize paragraph styles to the first character's style. An
+    /// attachment belongs only on the object replacement character.
+    @ObjCMethod("fixAttributesInRange:")
+    func fixAttributes(in range: NSRange) {
+        guard range.length != 0 else { return }
+        let units = storage.units
+        AttributedStrings.check(range, units.count, "fixAttributesInRange:")
+        let paragraph = Strings.autoreleased("NSParagraphStyle")
+        let attachment = Strings.autoreleased("NSAttachment")
+        let first = Int(range.location), limit = first + Int(range.length)
+        func endsParagraph(_ i: Int) -> Bool {
+            switch units[i] {
+            case 10, 0x2029: return true
+            case 13: return i + 1 == units.count || units[i + 1] != 10
+            default: return false
+            }
+        }
+        var start = first
+        while start > 0 && !endsParagraph(start - 1) { start -= 1 }
+        while start < limit, let run = storage.run(at: start) {
+            var end = start + 1
+            while end < units.count && !endsParagraph(end - 1) { end += 1 }
+            let attrs = storage.runs[run.index].attributes
+            if run.start + storage.runs[run.index].length < end {
+                let style = ObjC.retain(Dictionaries.value(attrs, for: paragraph))
+                storage.update(NSRange(location: UInt(start), length: UInt(end - start))) { entries in
+                    var updated = entries.filter { !AttributedStorage.equal($0.key, paragraph) }
+                    if let style { updated.append((paragraph, style)) }
+                    return updated
+                }
+                ObjC.release(style)
+            }
+            start = end
+        }
+        var index = first
+        while index < limit, let run = storage.run(at: index) {
+            let current = storage.runs[run.index]
+            let end = min(limit, run.start + current.length)
+            if Dictionaries.value(current.attributes, for: attachment) != nil {
+                while index < end {
+                    if units[index] == 0xfffc { index += 1; continue }
+                    let begin = index
+                    while index < end && units[index] != 0xfffc { index += 1 }
+                    storage.update(NSRange(location: UInt(begin), length: UInt(index - begin))) {
+                        $0.filter { !AttributedStorage.equal($0.key, attachment) }
+                    }
+                }
+            }
+            index = end
+        }
+    }
+
     @ObjCMethod("beginEditing") func beginEditing() {}
     @ObjCMethod("endEditing") func endEditing() {}
 }
