@@ -21,6 +21,11 @@ public final class EngineText: @unchecked Sendable {
     /// What finds fonts and remembers what was shaped, for all text.
     private static let shaper = TextShaper(fallback: Fallback())
 
+    /// One for text whose fonts have cascade lists of their own.
+    private static func shaper(_ cascades: [FontFace: [FontFace]]) -> TextShaper {
+        cascades.isEmpty ? shaper : TextShaper(fallback: Fallback(cascades: cascades))
+    }
+
     let attributes: [Attributes]
     /// Where each starts in the string.
     private let starts: [Int]
@@ -44,17 +49,24 @@ public final class EngineText: @unchecked Sendable {
 
         var attributes: [Attributes] = [], starts: [Int] = [], runs: [StyleRun] = []
         var direction = WritingDirection.natural
+        var cascades: [FontFace: [FontFace]] = [:]
         var start = 0
         while start < units.count {
             var effective: (UInt, UInt) = (0, 0)
             let dictionary = attributesAt(string, selector, UInt(start), &effective).map(Wrapped.Dictionary.init)
             let end = min(units.count, max(start + 1, Int(effective.0 + effective.1)))
-            let (font, size) = host.font(dictionary?.object(forKey: "NSFont"))
-            guard let face = host.face(of: font).flatMap(Faces.entry)?.face else { return nil }
+            let font = ProviderFont(attribute: dictionary?.object(forKey: "NSFont"))
+            guard let face = font.cgFont.flatMap(Faces.entry)?.face else { return nil }
+            if let cascade = font.settings.cascade {
+                cascades[face] = Wrapped.Array(cascade.objcObject).elements.compactMap { descriptor in
+                    ProviderFont(Fonts.make(descriptor, size: font.about.size)).flatMap { Faces.entry(named: $0.about.drawingName)?.face }
+                }
+            }
 
-            var style = TextStyle(font: Font(face: face, size: size))
+            var style = TextStyle(font: Font(face: face, size: font.layout.size))
             style.tag = attributes.count
-            var own = Attributes(dictionary: dictionary, font: font, metrics: host.metrics(of: font))
+            style.features = FontFeatures.shaping(font.settings.features)
+            var own = Attributes(dictionary: dictionary, font: font.object, metrics: font.engineMetrics)
             own.ascentInFrames = Self.ascentInFrames(of: font, own.metrics)
             if let dictionary {
                 if let paragraph = dictionary.object(forKey: "NSParagraphStyle").map(host.paragraph) {
@@ -69,8 +81,8 @@ public final class EngineText: @unchecked Sendable {
                 }
                 if let ligatures = dictionary.object(forKey: "NSLigature") {
                     switch Wrapped.Number(ligatures.objcObject).integerValue() {
-                    case 0: style.features = [FontFeature("liga", 0), FontFeature("clig", 0)]
-                    case 2: style.features = [FontFeature("dlig"), FontFeature("hlig")]
+                    case 0: style.features += [FontFeature("liga", 0), FontFeature("clig", 0)]
+                    case 2: style.features += [FontFeature("dlig"), FontFeature("hlig")]
                     default: break
                     }
                 }
@@ -99,7 +111,7 @@ public final class EngineText: @unchecked Sendable {
             .map { UInt8(clamping: Wrapped.Number($0.objcObject).integerValue() & 1) }
         self.attributes = attributes
         self.starts = starts
-        typesetter = Typesetter(StyledText(utf16: units, runs: runs), direction: direction, level: forced, shaper: Self.shaper,
+        typesetter = Typesetter(StyledText(utf16: units, runs: runs), direction: direction, level: forced, shaper: Self.shaper(cascades),
                                 words: Words.starts)
         count = units.count
     }
@@ -270,6 +282,8 @@ public final class EngineRun: @unchecked Sendable {
     private let own: EngineText.Attributes?
     private let entry: Faces.Entry?
     private let size: Double
+    /// What its font's matrix has besides the size, if it isn't plain.
+    private let matrix: CGAffineTransform?
     private let isBox: Bool
     /// Where the line's text ends, without the spaces after it.
     private let end: Double
@@ -302,6 +316,7 @@ public final class EngineRun: @unchecked Sendable {
         isRightToLeft = run.isRightToLeft
         own = attributes
         size = run.font.size
+        matrix = attributes.flatMap { ProviderFont($0.font)?.layout.matrix }
         isBox = run.style.box != nil
         self.end = end
         let entry = Faces.entry(run.font.face)
@@ -321,9 +336,9 @@ public final class EngineRun: @unchecked Sendable {
         origins = buffer(run.glyphs.map { CGPoint(x: CGFloat($0.offset.x), y: CGFloat($0.offset.y)) })
 
         if let attributes, run.font.face != run.style.font.face, let name = entry?.name {
-            let font = CoreTextEngine.host.font(named: name, insteadOf: attributes.font)
-            self.font = font
-            metrics = isBox ? attributes.metrics : CoreTextEngine.host.metrics(of: font)
+            let font = Fonts.fallback(named: name, insteadOf: attributes.font)
+            self.font = font.object
+            metrics = isBox ? attributes.metrics : font.engineMetrics
         } else {
             font = attributes?.font
             metrics = attributes?.metrics ?? EngineMetrics(ascent: run.ascent, descent: run.descent, leading: run.leading)
@@ -387,12 +402,11 @@ public final class EngineRun: @unchecked Sendable {
               let units = Graphics.unitsPerEm?(entry.cgFont), units > 0 else { return nil }
         var boxes = [CGRect](repeating: CGRect(origin: CGPoint(x: 0, y: 0), size: CGSize(width: 0, height: 0)), count: part.count)
         guard Graphics.glyphBBoxes?(entry.cgFont, base + part.lowerBound, part.count, &boxes) == true else { return nil }
-        let scale = CGFloat(size) / CGFloat(units)
         var union: CGRect?
         for (box, index) in zip(boxes, part) where box.size.width > 0 && box.size.height > 0 {
-            union = Bounds.union(union, CGRect(origin: CGPoint(x: positions[index].x + box.origin.x * scale,
-                                                               y: positions[index].y + box.origin.y * scale),
-                                               size: CGSize(width: box.size.width * scale, height: box.size.height * scale)))
+            var box = Bounds.scaled(box, size / Double(units))
+            if let matrix { box = matrix.applied(to: box) }
+            union = Bounds.union(union, CGRect(origin: CGPoint(x: positions[index].x + box.origin.x, y: positions[index].y + box.origin.y), size: box.size))
         }
         return union
     }
@@ -453,20 +467,17 @@ public final class EngineRun: @unchecked Sendable {
     /// color if they have outlines, the line's origin at the context's text
     /// position. The context keeps how it was set to.
     public func draw(_ part: Range<Int>, in context: UnsafeMutableRawPointer) {
-        guard !isBox || own?.glyph != nil, let entry, let setFont = Graphics.setFont, let setFontSize = Graphics.setFontSize,
-              let showGlyphs = Graphics.showGlyphs else { return }
+        guard !isBox || own?.glyph != nil, let entry else { return }
         // Glyph 0xFFFF draws nothing; nor does what a glyph info's string
         // has after its one glyph.
         let shown = part.filter { glyphs[$0] != 0xFFFF && (own?.glyph == nil || baseAdvances[$0].width != 0) }
         guard !shown.isEmpty else { return }
-        setFont(context, entry.cgFont)
-        setFontSize(context, CGFloat(size))
         if strokeWidth != 0 {
             Graphics.setLineWidth?(context, CGFloat(abs(strokeWidth) / 100 * size))
             // kCGTextStroke or kCGTextFillStroke.
             Graphics.setTextDrawingMode?(context, strokeWidth > 0 ? 1 : 2)
         }
-        showGlyphs(context, shown.map { glyphs[$0] }, shown.map { positions[$0] }, shown.count)
+        GlyphDrawing.draw(entry.cgFont, size: size, matrix: matrix, shown.map { glyphs[$0] }, shown.map { positions[$0] }, in: context)
     }
 }
 
