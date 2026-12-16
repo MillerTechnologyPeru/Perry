@@ -440,7 +440,11 @@ let package = Package(
         // over the ALSA sequencer, which libasound is opened for at run time.
         .target(
             name: "PerryCoreMIDI",
-            dependencies: ["PerryInterface", "PerryObjCInterop", .product(name: "MIDI", package: "Media")],
+            dependencies: [
+                "PerryInterface", "PerryObjCInterop",
+                .product(name: "MIDI", package: "Media"),
+                .product(name: "CoreMIDI", package: "Media")
+            ],
             plugins: ["PerryProviderPlugin"]
         ),
         // ImageCaptureCore: the cameras libgphoto2 detects, their sessions,
@@ -869,11 +873,6 @@ if Context.environment["PERRY_COREVIDEO"] == "1",
 
 // AudioFormat, AudioConverter and AudioFile can use Media's Linux AudioToolbox implementation
 // independently of AVFoundation. Other entry points retain their existing backend.
-if mediaAudioToolbox, let index = package.targets.firstIndex(where: { $0.name == "PerryCoreMIDI" }) {
-    package.targets[index].dependencies.append(.product(name: "CoreMIDI", package: "Media"))
-    package.targets[index].swiftSettings = (package.targets[index].swiftSettings ?? []) + [.define("PERRY_MEDIA_CORE_MIDI")]
-}
-
 if mediaAudioToolbox, let index = package.targets.firstIndex(where: { $0.name == "PerryAudioToolbox" }) {
     package.targets[index].cSettings = (package.targets[index].cSettings ?? []) + [.define("PERRY_MEDIA_AUDIO_TOOLBOX")]
     package.targets.append(.target(name: "PerryMediaAudioBridge",
