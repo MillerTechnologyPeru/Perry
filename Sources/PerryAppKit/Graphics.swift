@@ -913,9 +913,11 @@ open class NSFont: NSObject {
     @ObjCMethod("familyName") func familyName() -> String { name.hasPrefix(".") ? "System Font" : name.split(separator: "-").first.map(String.init) ?? name }
     @ObjCMethod("displayName") func displayName() -> String { name.hasPrefix(".") ? "System Font Regular" : name }
     @ObjCMethod("pointSize") func pointSize() -> CGFloat { size }
-    @ObjCMethod("ascender") func ascender() -> CGFloat { (size * 0.95).rounded(.up) }
-    @ObjCMethod("descender") func descender() -> CGFloat { -(size * 0.24).rounded(.up) }
-    @ObjCMethod("leading") func leading() -> CGFloat { 0 }
+    @ObjCMethod("ascender") func ascender() -> CGFloat { engineMetrics.map { CGFloat($0.ascent) } ?? (size * 0.95).rounded(.up) }
+    @ObjCMethod("descender") func descender() -> CGFloat { engineMetrics.map { CGFloat(-$0.descent) } ?? -(size * 0.24).rounded(.up) }
+    @ObjCMethod("leading") func leading() -> CGFloat { engineMetrics.map { CGFloat($0.leading) } ?? 0 }
+    /// Its face's, where strings are laid out by them.
+    private var engineMetrics: EngineMetrics? { EngineStrings.isOn ? StringLayout.faceMetrics(of: self) : nil }
     @ObjCMethod("_leading") func legacyLeading() -> CGFloat { leading() }
     @ObjCMethod("_atsFontID")
     func atsFontID() -> UInt32 {
