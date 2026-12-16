@@ -238,3 +238,22 @@ open class NSAppearance: NSObject {
         NSAppearance.current = saved
     }
 }
+
+/// AppKit's accent index. With no desktop override, controls use their
+/// individual system colors. Map custom desktop accents to the closest swatch.
+@c(_NSColorGetUserAccentColor)
+public func NSColorGetUserAccentColor() -> Int {
+    guard let accent = Appearances.desktop.accent else { return -2 }
+    let swatches: [(Double, Double, Double)] = [
+        (0.55, 0.55, 0.57), (1, 0.23, 0.19), (1, 0.58, 0), (1, 0.8, 0),
+        (0.2, 0.78, 0.35), (0, 0.48, 1), (0.69, 0.32, 0.87), (1, 0.18, 0.33)
+    ]
+    func distance(_ index: Int) -> Double {
+        let (r, g, b) = swatches[index]
+        let dr = Double(accent.red) - r
+        let dg = Double(accent.green) - g
+        let db = Double(accent.blue) - b
+        return dr * dr + dg * dg + db * db
+    }
+    return (swatches.indices.min { distance($0) < distance($1) } ?? 5) - 1
+}
