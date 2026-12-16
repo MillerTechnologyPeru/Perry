@@ -1,4 +1,5 @@
 import CPerryCarbon
+import Glibc
 import GraphiteControls
 import GraphiteCore
 import GraphiteText
@@ -117,4 +118,143 @@ public func txnReplace(_ p: UnsafeMutableRawPointer, _ type: UInt32, _ bytes: Un
     location.pointee = UInt(range.lowerBound)
     length.pointee = UInt(range.count)
     return decoded.withCString { carbon_string($0) }
+}
+
+// MARK: - Editing
+
+/// What AppKit's view has, which typing in it changes, made the document's.
+@c(carbon_txn_sync)
+public func txnSync(_ p: UnsafeMutableRawPointer, _ units: UnsafePointer<UInt16>?, _ count: UInt, _ start: UInt, _ length: UInt) {
+    let model = editor(p), text = UnsafeBufferPointer(start: units, count: units == nil ? 0 : Int(count))
+    if !model.units.elementsEqual(text) {
+        model.replace(from: 0, to: TXNObject.endOffset, with: String(decoding: text, as: UTF16.self))
+    }
+    // An unpaired surrogate decodes as one unit, so the offsets still fit.
+    let lower = min(Int(start), model.units.count), upper = min(lower + Int(length), model.units.count)
+    model.setSelection(from: UInt32(lower), to: UInt32(upper))
+}
+
+@c(carbon_txn_set_text_bounds)
+public func txnSetTextBounds(_ p: UnsafeMutableRawPointer, _ bounds: UnsafePointer<Int32>) {
+    editor(p).setTextBounds(TXNLongRect(top: bounds[0], left: bounds[1], bottom: bounds[2], right: bounds[3]))
+}
+
+/// The range two offsets are, kTXNUseCurrentSelection for the selection's.
+@c(carbon_txn_range)
+public func txnRange(_ p: UnsafeMutableRawPointer, _ start: UnsafeMutablePointer<UInt32>, _ end: UnsafeMutablePointer<UInt32>) -> Bool {
+    let model = editor(p)
+    if start.pointee == UInt32.max {
+        start.pointee = UInt32(model.selection.lowerBound)
+        end.pointee = UInt32(model.selection.upperBound)
+    }
+    guard let range = model.range(from: start.pointee, to: end.pointee) else { return false }
+    start.pointee = UInt32(range.lowerBound)
+    end.pointee = UInt32(range.upperBound)
+    return true
+}
+
+/// The word around a character, as a double click selects it, or the one
+/// character that is no part of one.
+@c(carbon_txn_word)
+public func txnWord(_ p: UnsafeMutableRawPointer, _ offset: UInt32, _ start: UnsafeMutablePointer<UInt32>, _ end: UnsafeMutablePointer<UInt32>) {
+    let units = editor(p).units
+    func inWord(_ index: Int) -> Bool {
+        // Half of a pair is a letter's or a symbol's: either stays whole.
+        guard let scalar = Unicode.Scalar(units[index]) else { return true }
+        return scalar.properties.isAlphabetic || scalar.properties.numericType != nil || scalar == "_" || scalar == "'" || scalar == "\u{2019}"
+    }
+    guard !units.isEmpty else {
+        (start.pointee, end.pointee) = (0, 0)
+        return
+    }
+    let at = min(Int(offset), units.count - 1)
+    var lower = at, upper = at + 1
+    if inWord(at) {
+        while lower > 0, inWord(lower - 1) { lower -= 1 }
+        while upper < units.count, inWord(upper) { upper += 1 }
+    }
+    start.pointee = UInt32(lower)
+    end.pointee = UInt32(upper)
+}
+
+/// What a key down event's character and modifiers do to the text: the name
+/// of one of AppKit's commands, or a string to insert, given back as NSString
+/// either way. Nothing for a key that types nothing.
+@c(carbon_txn_key)
+public func txnKey(_ character: UInt8, _ modifiers: UInt16, _ isCommand: UnsafeMutablePointer<Bool>) -> UnsafeMutableRawPointer? {
+    let command = modifiers & 0x100 != 0, shift = modifiers & 0x200 != 0, option = modifiers & 0x800 != 0
+    let suffix = shift ? "AndModifySelection:" : ":"
+    let action: String? = switch character {
+    case 0x01: "moveToBeginningOfDocument" + suffix
+    case 0x04: "moveToEndOfDocument" + suffix
+    case 0x0B: "pageUp:"
+    case 0x0C: "pageDown:"
+    case 0x1C: (command ? "moveToLeftEndOfLine" : option ? "moveWordLeft" : "moveLeft") + suffix
+    case 0x1D: (command ? "moveToRightEndOfLine" : option ? "moveWordRight" : "moveRight") + suffix
+    case 0x1E: (command ? "moveToBeginningOfDocument" : "moveUp") + suffix
+    case 0x1F: (command ? "moveToEndOfDocument" : "moveDown") + suffix
+    case 0x08: command ? "deleteToBeginningOfLine:" : option ? "deleteWordBackward:" : "deleteBackward:"
+    case 0x7F: option ? "deleteWordForward:" : "deleteForward:"
+    case 0x03, 0x0D: "insertNewline:"
+    case 0x09: "insertTab:"
+    default: nil
+    }
+    isCommand.pointee = action != nil
+    if let action { return action.withCString { carbon_string($0) } }
+    guard !command, character >= 0x20 else { return nil }
+    return withUnsafeBytes(of: character) { TXNObject.decode($0, type: 0x5445_5854) }?.withCString { carbon_string($0) }
+}
+
+// MARK: - Documents
+
+/// A character as Mac OS Roman, a question mark for one it lacks.
+private let romanByCharacter: [UInt16: UInt8] = {
+    var table: [UInt16: UInt8] = [:]
+    for byte in UInt8.min...UInt8.max {
+        let unit = withUnsafeBytes(of: byte) { TXNObject.decode($0, type: 0x5445_5854) }?.utf16.first
+        if let unit { table[unit] = byte }
+    }
+    return table
+}()
+
+/// Plain text as RTF. The view's styles aren't written: there is nothing here
+/// that reads them back as RTF's.
+private func richText(_ units: ArraySlice<UInt16>) -> [UInt8] {
+    var out = Array("{\\rtf1\\mac\\ansicpg10000\\deff0{\\fonttbl\\f0\\fnil Helvetica;}\n\\pard\\f0\\fs24 ".utf8), afterReturn = false
+    for unit in units {
+        switch unit {
+        case 0x0A where afterReturn: break
+        case 0x0A, 0x0D: out += "\\par\n".utf8
+        case 0x09: out += "\\tab ".utf8
+        case 0x5C, 0x7B, 0x7D: out += [0x5C, UInt8(unit)]
+        case 0x20..<0x7F: out.append(UInt8(unit))
+        case 0x80...: out += "\\uc0\\u\(Int16(bitPattern: unit)) ".utf8
+        default: break
+        }
+        afterReturn = unit == 0x0D
+    }
+    return out + "}".utf8
+}
+
+/// A range of the text as a document's bytes, in memory the caller frees:
+/// 'TEXT', 'utxt', 'utf8' or 'RTF '. False for a type that isn't one.
+@c(carbon_txn_encode)
+public func txnEncode(_ p: UnsafeMutableRawPointer, _ type: UInt32, _ start: UInt32, _ end: UInt32,
+                      _ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>, _ size: UnsafeMutablePointer<UInt>) -> Bool {
+    let model = editor(p)
+    guard let range = model.range(from: start, to: end) else { return false }
+    let units = model.units[range]
+    let bytes: [UInt8]
+    switch type {
+    case 0x5445_5854: bytes = units.map { romanByCharacter[$0] ?? 0x3F }
+    case 0x7574_7874: bytes = units.flatMap { unit in withUnsafeBytes(of: unit) { [UInt8]($0) } }
+    case 0x7574_6638: bytes = Array(String(decoding: units, as: UTF16.self).utf8)
+    case 0x5254_4620: bytes = richText(units)
+    default: return false
+    }
+    guard let memory = malloc(max(1, bytes.count)) else { return false }
+    memory.copyMemory(from: bytes, byteCount: bytes.count)
+    out.pointee = memory
+    size.pointee = UInt(bytes.count)
+    return true
 }

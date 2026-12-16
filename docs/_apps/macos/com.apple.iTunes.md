@@ -63,7 +63,56 @@ reports:
         caption: Movies view, black where its content should be
       - url: https://github.com/user-attachments/assets/5e2d9902-e915-4567-a815-df9b80e59594
         caption: Library with the song selected
+  - pr: 782
+    date: 2026-12-16
+    perry: "82fcfe89"
+    platform: macos
+    cpu: i386
+    app_version: "7.7"
+    hardware: Dell OptiPlex 7020
+    os: Debian 13
+    resolution: "1024x768"
+    env:
+      - "SDL_VIDEO_DRIVER=x11"
+      - "LP_NUM_THREADS=2"
+    level: 3
+    source: body
+    notes: >-
+      The search field takes typing and filters the library. Pressing Backspace once the field is empty
+      stops iTunes, and so does the album view button.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/ad75e7bd-e74d-4f18-aad4-2bbb4bf8af39
+        caption: 'Searching for "perry" finds the song'
+      - url: https://github.com/user-attachments/assets/cbf9d451-b2bc-48dc-a195-af9601b7a4d0
+        caption: 'Searching for "perryzzz" finds nothing'
+      - url: https://github.com/user-attachments/assets/f5fc175a-6278-439a-a1d9-5561a889fe35
+        caption: Escape clears the search and the song is listed again
 ---
+
+## The search field
+
+[PR #782](https://github.com/MillerTechnologyPeru/Perry/pull/782) was tested
+with the Leopard i386 build under Xvfb on the OptiPlex, with a library
+holding the 16-second **Perry Notes**. A picture was taken after each step.
+
+| Step | Result |
+| --- | --- |
+| Click the search field | It gets its focus ring |
+| Type "perry" | The song is found, 1 of 1 |
+| Type "zzz" after it | Nothing is found, 0 of 1 |
+| Backspace three times | The song comes back |
+| Left arrow twice, then "x" | The letter goes in the middle, "perxry" |
+| Escape | The field is cleared and the song is listed |
+| Type "z z", with a space | Nothing is found, and playback does not start |
+| Backspace three times | The field is empty and the song is listed |
+
+Clicking the search field used to stop iTunes. Pressing Backspace once the
+field is empty still does, through a fault in AppKit's text view that this
+change does not fix. The album view button now stops at QuickTime's
+`RectMatrix`, which is missing; that was tried with an earlier build of this
+work that also had [PR #779](https://github.com/MillerTechnologyPeru/Perry/pull/779),
+and without it iTunes stops sooner, at `CGLSetOption`. Cover Flow, the
+Movies view and playback were not tried again.
 
 ## Drawing and the sidebar
 

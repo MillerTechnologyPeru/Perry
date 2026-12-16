@@ -28,6 +28,7 @@ enum {
     kEventClassWindow = FOUR('w', 'i', 'n', 'd'),
     kEventClassCommand = FOUR('c', 'm', 'd', 's'),
     kEventClassAppleEvent = FOUR('e', 'p', 'p', 'c'),
+    kEventClassTextInput = FOUR('t', 'e', 'x', 't'),
 
     kEventParamDirectObject = FOUR('-', '-', '-', '-'),
     kEventParamWindowRef = FOUR('w', 'i', 'n', 'd'),
@@ -45,7 +46,10 @@ enum {
     kEventParamKeyUnicodes = FOUR('k', 'u', 'n', 'i'),
     kEventParamKeyboardType = FOUR('k', 'b', 'd', 't'),
     kEventParamHICommand = FOUR('h', 'c', 'm', 'd'),
+    kEventParamTextInputSendText = FOUR('t', 's', 't', 'x'),
+    kEventParamTextInputSendKeyboardEvent = FOUR('t', 's', 'k', 'e'),
 
+    typeEventRef = FOUR('e', 'v', 'r', 'f'),
     typeWildCard = FOUR('*', '*', '*', '*'),
     typeWindowRef = FOUR('w', 'i', 'n', 'd'),
     typeHIPoint = FOUR('h', 'i', 'p', 't'),
@@ -842,6 +846,25 @@ static WindowRef event_window(id event) {
 }
 
 /// The Carbon event an NSEvent is, or NULL.
+/// A key's character as Carbon has it: AppKit's has the arrows and the others
+/// that type nothing from 0xF700 on, and the two that delete the other way.
+static uint16_t mac_key(uint16_t unit) {
+    switch (unit) {
+    case 0x7F: return 0x08;     // Delete, which is Backspace
+    case 0xF700: return 0x1E;   // up
+    case 0xF701: return 0x1F;   // down
+    case 0xF702: return 0x1C;   // left
+    case 0xF703: return 0x1D;   // right
+    case 0xF728: return 0x7F;   // forward delete
+    case 0xF729: return 0x01;   // Home
+    case 0xF72B: return 0x04;   // End
+    case 0xF72C: return 0x0B;   // Page Up
+    case 0xF72D: return 0x0C;   // Page Down
+    case 0xF746: return 0x05;   // Help
+    default: return unit >= 0xF704 && unit <= 0xF726 ? 0x10 : unit;   // F1 to F35
+    }
+}
+
 static EventRef convert_event(id nsevent, bool consume) {
     unsigned long type = ns_type(nsevent);
     unsigned long flags = ((unsigned long (*)(id, SEL))objc_send)(nsevent, SELECTOR("modifierFlags"));
@@ -937,7 +960,11 @@ static EventRef convert_event(id nsevent, bool consume) {
             uint16_t units[16];
             if (length > 16) length = 16;
             for (unsigned long index = 0; index < length; index++)
-                units[index] = ((uint16_t (*)(id, SEL, unsigned long))objc_send)(typed, SELECTOR("characterAtIndex:"), index);
+                units[index] = mac_key(((uint16_t (*)(id, SEL, unsigned long))objc_send)(typed, SELECTOR("characterAtIndex:"), index));
+            if (length == 1 && units[0] < 0x80) {
+                mac = (char)units[0];
+                event_set(event, kEventParamKeyMacCharCodes, typeChar, 1, &mac);
+            }
             event_set(event, kEventParamKeyUnicodes, typeUnicodeText, length * 2, units);
         }
         break;
@@ -1120,6 +1147,8 @@ bool carbon_track_mouse(Point *global) {
 static void dispatch(id nsevent) {
     EventRef event = carbon_event_for(nsevent);
     OSStatus status = eventNotHandledErr;
+    carbon_text_dispatch saved = carbon_text_events;
+    carbon_text_events = (carbon_text_dispatch){.dispatching = true};
     if (event) {
         bool mouse = event->eventClass == kEventClassMouse;
         WindowRef window = mouse ? event_window(nsevent) : NULL;
@@ -1131,12 +1160,50 @@ static void dispatch(id nsevent) {
         event_release(event);
     }
     (void)status;
-    ((void (*)(id, SEL, id))objc_send)(carbon_application(), SELECTOR("sendEvent:"), nsevent);
+    bool typed = carbon_text_events.typed;
+    carbon_text_events = saved;
+    // A key a handler gave TXNKeyDown is in the text already.
+    if (!typed) ((void (*)(id, SEL, id))objc_send)(carbon_application(), SELECTOR("sendEvent:"), nsevent);
 }
 
-/// What happens to an event no handler took: a quit command quits.
+static uint16_t key_unit(EventRef event) {
+    uint16_t units[16] = {0};
+    carbon_GetEventParameter(event, kEventParamKeyUnicodes, typeUnicodeText, NULL, sizeof units, NULL, units);
+    return units[0];
+}
+
+/// A key for the text being typed into, as the text input event it is on a
+/// Mac: the program's handlers have it first, and can see what it did once
+/// they have handed it on, as it is typed where the handlers end. False if
+/// no text is, or it is left to the program.
+static bool type_key(EventRef key, id nsevent) {
+    WindowRef window = carbon_front_window();
+    if (!window || modifiers & 0x100 || !carbon_text_focused()) return false;   // cmdKey
+    EventRef event = event_new(kEventClassTextInput, 2, key->time);   // kEventTextInputUnicodeForKeyEvent
+    if (!event) return false;
+    uint16_t units[16];
+    size_t size = 0;
+    if (carbon_GetEventParameter(key, kEventParamKeyUnicodes, typeUnicodeText, NULL, sizeof units, &size, units) == noErr)
+        event_set(event, kEventParamTextInputSendText, typeUnicodeText, size, units);
+    event_set(event, kEventParamTextInputSendKeyboardEvent, typeEventRef, sizeof key, &key);
+    event->nsevent = nsevent;
+    OSStatus status = send_event(event, window->target);
+    event->nsevent = NULL;
+    event_release(event);
+    return status != eventNotHandledErr;
+}
+
+/// What happens to an event no handler took: a quit command quits, and a key
+/// is typed.
 static OSStatus default_handling(EventRef event, carbon_target *target) {
     (void)target;
+    if (event->eventClass == kEventClassTextInput && event->kind == 2 && event->nsevent) {
+        EventRef key = NULL;
+        carbon_GetEventParameter(event, kEventParamTextInputSendKeyboardEvent, typeEventRef, NULL, sizeof key, NULL, &key);
+        if (!(key = event_from(key)) || !carbon_text_wants_key(key_unit(key))) return eventNotHandledErr;
+        ((void (*)(id, SEL, id))objc_send)(carbon_application(), SELECTOR("sendEvent:"), event->nsevent);
+        return noErr;
+    }
     // What com.apple.hiview and HIObject do to make an object of theirs.
     if (event->eventClass == kEventClassControl && event->kind == 1000) return noErr;
     if (event->eventClass == kEventClassHIObject && event->kind == 2) return noErr;
@@ -1316,7 +1383,9 @@ Boolean carbon_WaitNextEvent(uint16_t mask, EventRecord *record, uint32_t sleep,
                 carbon_GetEventParameter(event, kEventParamKeyMacCharCodes, typeChar, NULL, 1, NULL, &character);
                 message = (code & 0xff) << 8 | (uint8_t)character;
             }
+            bool typed = (what == keyDown || what == autoKey) && type_key(event, nsevent);
             event_release(event);
+            if (typed) continue;
             if (what != nullEvent && (mask & (1u << what))) {
                 fill_record(record, what, message);
                 return 1;
