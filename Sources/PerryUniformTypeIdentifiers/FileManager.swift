@@ -486,6 +486,26 @@ public func FSGetVolumeInfo(_ volume: Int16, _ index: Int, _ actual: UnsafeMutab
     return noErr
 }
 
+@c(_FSCreateStringFromHFSUniStr)
+public func FSCreateStringFromHFSUniStr(_ allocator: UnsafeRawPointer?, _ name: UnsafePointer<UInt16>?) -> UnsafeMutableRawPointer? {
+    guard let name, name.pointee <= 255 else { return nil }
+    let units = UnsafeBufferPointer(start: name + 1, count: Int(name.pointee))
+    return NSObject.string(String(decoding: units, as: UTF16.self)).objCOwnedReturnValue()
+}
+
+@c(_FSCopyURLForVolume)
+public func FSCopyURLForVolume(_ volume: Int16, _ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
+    guard let out else { return Int32(paramErr) }
+    out.pointee = nil
+    return withUnsafeTemporaryAllocation(byteCount: 80, alignment: 8) { root in
+        let status = FSGetVolumeInfo(volume, 0, nil, 0, nil, nil, root.baseAddress)
+        guard status == noErr else { return Int32(status) }
+        guard let path = FileRefs.path(of: root.baseAddress) else { return Int32(fnfErr) }
+        out.pointee = DiskURL.make(path: path, isDirectory: true).objCOwnedReturnValue()
+        return 0
+    }
+}
+
 /// OSErr FSGetCatalogInfo(const FSRef *, FSCatalogInfoBitmap whichInfo,
 /// FSCatalogInfo *, HFSUniStr255 *outName, FSSpec *, FSRef *parentRef):
 /// the item's flags, IDs, dates, Finder info, sizes and count of items in a
