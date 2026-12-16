@@ -107,12 +107,13 @@ open class NSWindow: NSResponder {
     /// itself: the dragged types registered and the views last hit by the
     /// mouse buttons. The window keeps none of these in them; they are
     /// there to be nil rather than another variable's memory. Perry also
-    /// stores the two separator styles here.
+    /// keeps its separator styles and modal termination policy here.
     override public class var objCInstanceVariables: [ObjCInstanceVariable] {
         [ObjCInstanceVariable("_dragTypes", types: "@"),
          ObjCInstanceVariable("_lastLeftHit", types: "@"),
          ObjCInstanceVariable("_lastRightHit", types: "@"),
-         ObjCInstanceVariable("_perryTitlebarSeparatorStyles", size: 1, alignment: 0, types: "C")]
+         ObjCInstanceVariable("_perryTitlebarSeparatorStyles", size: 1, alignment: 0, types: "C"),
+         ObjCInstanceVariable("_perryAllowsTerminationWhenModal", size: 1, alignment: 0, types: "c")]
     }
 
     private var draggedTypes: NSObject?
@@ -860,6 +861,18 @@ open class NSWindow: NSResponder {
     @ObjCMethod("sheets") func sheets() -> NSObject { NSMutableArray.of(Sheets.attached(to: self).map { [$0] } ?? []) }
     @ObjCMethod("sheetParent") func sheetParent() -> NSWindow? { Sheets.parent(of: self) }
     @ObjCMethod("isSheet") func isSheet() -> Bool { Sheets.parent(of: self) != nil }
+
+    private static let allowsTerminationWhenModalOffset = ObjCRuntime.ivarOffset(NSWindow.objCClass, "_perryAllowsTerminationWhenModal")!
+
+    @ObjCMethod("preventsApplicationTerminationWhenModal")
+    final func preventsApplicationTerminationWhenModal() -> Bool {
+        objcObject.load(fromByteOffset: Self.allowsTerminationWhenModalOffset, as: UInt8.self) == 0
+    }
+
+    @ObjCMethod("setPreventsApplicationTerminationWhenModal:")
+    final func setPreventsApplicationTerminationWhenModal(_ prevents: Bool) {
+        objcObject.storeBytes(of: UInt8(prevents ? 0 : 1), toByteOffset: Self.allowsTerminationWhenModalOffset, as: UInt8.self)
+    }
     @ObjCMethod("parentWindow") func parentWindow() -> NSObject? { nil }
     @ObjCMethod("childWindows") func childWindows() -> NSObject { NSMutableArray.empty() }
     @ObjCMethod("addChildWindow:ordered:") func addChildWindow(_ window: NSObject?, ordered: Int) {}
@@ -1172,6 +1185,10 @@ open class NSWindow: NSResponder {
         if !autodisplay { display() }
         Windows.drawIfNeeded()
     }
+
+    @ObjCMethod("layoutIfNeeded")
+    final func layoutIfNeeded() { layOutContent() }
+
     @ObjCMethod("setViewsNeedDisplay:") func setViewsNeedDisplay(_ value: Bool) { if value { Windows.layersChanged() } }
     @ObjCMethod("viewsNeedDisplay") func viewsNeedDisplay() -> Bool { false }
     /// After each event: the toolbar's items are validated, and the window
