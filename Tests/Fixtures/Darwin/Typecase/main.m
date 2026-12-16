@@ -145,6 +145,7 @@ static void showGlyphs(CTFontRef font) {
     for (int i = 0; i < 14; i++) [list addObject:CFBridgingRelease(CTFontCopyNameForGlyph(font, i)) ?: @"none"];
     print(@"glyph names", list);
     const CTFontOrientation orientations[] = {kCTFontOrientationDefault, kCTFontOrientationHorizontal, kCTFontOrientationVertical};
+    BOOL emptyVertical[12] = {NO};
     for (int o = 0; o < 3; o++) {
         CGSize advances[12];
         CGRect boxes[12], optical[12];
@@ -152,13 +153,23 @@ static void showGlyphs(CTFontRef font) {
         CGRect all = CTFontGetBoundingRectsForGlyphs(font, orientations[o], glyphs, boxes, 12);
         CGRect allOptical = CTFontGetOpticalBoundsForGlyphs(font, glyphs, optical, 12, 0);
         printf("orientation %d: total %s, all %s, optical %s\n", orientations[o], tenths(total).UTF8String, rect(all).UTF8String, rect(allOptical).UTF8String);
-        for (int i = 0; i < 12; i++)
+        for (int i = 0; i < 12; i++) {
+            CGRect box = boxes[i];
+            if (orientations[o] == kCTFontOrientationVertical && box.size.width == 0 && box.size.height == 0) {
+                // macOS 26 and 27 put an empty vertical box at different origins.
+                emptyVertical[i] = YES;
+                box.origin = CGPointZero;
+            }
             printf("  %d: advance %s,%s box %s optical %s\n", i, tenths(advances[i].width).UTF8String, number(advances[i].height).UTF8String,
-                   rect(boxes[i]).UTF8String, rect(optical[i]).UTF8String);
+                   rect(box).UTF8String, rect(optical[i]).UTF8String);
+        }
     }
     CGSize translations[12];
     CTFontGetVerticalTranslationsForGlyphs(font, glyphs, translations, 12);
-    for (int i = 0; i < 12; i++) [list setObject:[NSString stringWithFormat:@"%@,%@", number(translations[i].width), number(translations[i].height)] atIndexedSubscript:i];
+    for (int i = 0; i < 12; i++) {
+        NSString *origin = emptyVertical[i] ? @"empty" : [NSString stringWithFormat:@"%@,%@", number(translations[i].width), number(translations[i].height)];
+        list[i] = origin;
+    }
     print(@"vertical translations", [list subarrayWithRange:NSMakeRange(0, 12)]);
     for (int glyph = 6; glyph < 8; glyph++) {
         CGFloat carets[3] = {-1, -1, -1};

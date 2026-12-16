@@ -490,7 +490,7 @@ final class NibUnarchiving {
     var decoded: [Int: NSObject] = [:]
     /// Placeholders that stand for no object: the first responder.
     var empty: Set<Int> = []
-    var stack: [Int] = []
+    private var stack: [(object: Int, unkeyed: Int)] = []
     /// The objects that hear -awakeFromNib, in the order they were made.
     var made: [NSObject] = []
     var root: Int?
@@ -499,9 +499,21 @@ final class NibUnarchiving {
         (self.archive, self.owner, self.external, self.bundlePath) = (archive, owner, external, bundlePath)
     }
 
-    var current: NibArchive.Object? { stack.last.map { archive.objects[$0] } }
+    var currentObjectIndex: Int? { stack.last?.object }
+    var current: NibArchive.Object? { currentObjectIndex.map { archive.objects[$0] } }
     var currentValues: ArraySlice<(key: String, value: NibArchive.Value)> { current?.values ?? [] }
     func value(_ key: String) -> NibArchive.Value? { currentValues.first { $0.key == key }?.value }
+
+    func pushObject(_ index: Int) { stack.append((index, 0)) }
+    func popObject() { stack.removeLast() }
+
+    /// Keyed archivers number unkeyed fields separately within each object.
+    func nextUnkeyedKey() -> String? {
+        guard let index = stack.indices.last else { return nil }
+        let ordinal = stack[index].unkeyed
+        stack[index].unkeyed += 1
+        return "$\(ordinal)"
+    }
 
     /// The current object's unkeyed elements, as arrays and dictionaries
     /// store them.
@@ -539,8 +551,8 @@ final class NibUnarchiving {
         if let object = decoded[index] { return object }
         if index == root, let owner { return owner }
         let entry = archive.objects[index]
-        stack.append(index)
-        defer { stack.removeLast() }
+        pushObject(index)
+        defer { popObject() }
         if let cls = decoder.as(NSNibDecoder.self)?.substitution(for: entry.className) {
             return instantiate(cls, at: index, decoder: decoder)
         }
@@ -732,11 +744,11 @@ enum Nibs {
         }
         let data = archive.objects[dataIndex]
         unarchiving.root = data.reference("NSRoot")
-        unarchiving.stack.append(dataIndex)
+        unarchiving.pushObject(dataIndex)
         let objects = list(data.reference("NSObjectsKeys"), unarchiving, decoder)
         let parents = list(data.reference("NSObjectsValues"), unarchiving, decoder)
         let visible = list(data.reference("NSVisibleWindows"), unarchiving, decoder)
-        unarchiving.stack.removeLast()
+        unarchiving.popObject()
         // The connections, made once every object exists.
         if let connections = data.reference("NSConnections") {
             for index in archive.objects[connections].elements { connect(archive.objects[index], unarchiving, decoder) }
@@ -1048,6 +1060,23 @@ open class NSNibDecoder: NSObject {
             default: return nil
             }
         default: return nil
+        }
+    }
+
+    @ObjCMethod("decodeValueOfObjCType:at:")
+    func decodeValue(ofObjCType type: UnsafePointer<CChar>?, at address: UnsafeMutableRawPointer?) {
+        guard let type, let address, let key = unarchiving?.nextUnkeyedKey() else { return }
+        let encoding = String(cString: type).drop(while: { "rnNoORV".contains($0) })
+        let (integer, real) = number(key) ?? (0, 0)
+        switch encoding {
+        case "c", "C": address.storeBytes(of: UInt8(truncatingIfNeeded: integer), as: UInt8.self)
+        case "B": address.storeBytes(of: UInt8(integer == 0 ? 0 : 1), as: UInt8.self)
+        case "s", "S": address.storeBytes(of: UInt16(truncatingIfNeeded: integer), as: UInt16.self)
+        case "i", "I", "l", "L": address.storeBytes(of: UInt32(truncatingIfNeeded: integer), as: UInt32.self)
+        case "q", "Q": address.storeBytes(of: integer, as: Int64.self)
+        case "f": address.storeBytes(of: Float(real), as: Float.self)
+        case "d": address.storeBytes(of: real, as: Double.self)
+        default: appKitWarning("nib: unsupported unkeyed type \(encoding)")
         }
     }
 
