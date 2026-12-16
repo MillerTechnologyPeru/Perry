@@ -91,7 +91,7 @@ enum GlyphLayout {
         var spaceCharacter: UInt16 = 0x20
         _ = CTFontGetGlyphsForCharacters(font, &spaceCharacter, &space, 1)
         var advances = [CGSize](repeating: .zero, count: glyphs.count)
-        let measured = CoreText.face(run.font) != nil && CTFontGetAdvancesForGlyphs(font, 0, glyphs, &advances, glyphs.count) > 0
+        let measured = DrawnFonts.cgFont(named: run.font.drawingName) != nil && CTFontGetAdvancesForGlyphs(font, 0, glyphs, &advances, glyphs.count) > 0
         var pen = x
         for (n, start) in starts.enumerated() {
             let end = n + 1 < starts.count ? starts[n + 1] : units.count
@@ -615,20 +615,8 @@ public func CTRunDraw(_ run: UnsafeMutableRawPointer?, _ context: UnsafeMutableR
         CG.setFill(context, color)
     }
     // The text position is in the text matrix, which places the glyphs.
-    CoreText.draw(font, glyphs + wanted.lowerBound, positions + wanted.lowerBound, wanted.count, in: context)
+    CTFontDrawGlyphs(font.objcObject, glyphs + wanted.lowerBound, positions + wanted.lowerBound, wanted.count, context)
     CG.restoreGState(context)
-}
-
-// MARK: - Drawing glyphs
-
-/// Draws the font's glyphs at their positions, as
-/// CGContextShowGlyphsAtPositions places them, in the context's fill
-/// color; the context keeps the font and its size, as on Darwin.
-@c(_CTFontDrawGlyphs)
-public func CTFontDrawGlyphs(_ font: UnsafeMutableRawPointer?, _ glyphs: UnsafePointer<UInt16>?, _ positions: UnsafePointer<CGPoint>?,
-                             _ count: Int, _ context: UnsafeMutableRawPointer?) {
-    guard let font = CoreText.font(font), let glyphs, let positions, let context else { return }
-    CoreText.draw(font, glyphs, positions, count, in: context)
 }
 
 // MARK: - Typesetters
@@ -762,22 +750,6 @@ final class CTGlyphInfo: NSObject {
         info.baseString = baseString.map { String(objCArgument: $0) } ?? ""
         return info
     }
-
-    /// The glyph a name gives in the font. Perry reads no glyph names from
-    /// fonts, so only names of characters work: "uniXXXX", "uXXXX" to
-    /// "uXXXXXX", and a character itself, through the font's character map.
-    static func glyphNamed(_ name: String, in font: NSFont?) -> UInt16 {
-        var scalar: UInt32?
-        if name.hasPrefix("uni"), name.count == 7 {
-            scalar = UInt32(name.dropFirst(3), radix: 16)
-        } else if name.hasPrefix("u"), (5...7).contains(name.count) {
-            scalar = UInt32(name.dropFirst(), radix: 16)
-        } else if name.unicodeScalars.count == 1 {
-            scalar = name.unicodeScalars.first?.value
-        }
-        guard let scalar, let font, let face = CoreText.face(font), let lookup = CoreText.glyphForCharacter else { return 0 }
-        return lookup(face, scalar)
-    }
 }
 
 @c(_CTGlyphInfoGetTypeID) public func CTGlyphInfoGetTypeID() -> UInt { CoreTextTypeIDs.glyphInfo }
@@ -792,7 +764,7 @@ public func CTGlyphInfoCreateWithGlyph(_ glyph: UInt16, _ font: UnsafeMutableRaw
 public func CTGlyphInfoCreateWithGlyphName(_ glyphName: UnsafeMutableRawPointer?, _ font: UnsafeMutableRawPointer?,
                                            _ baseString: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
     guard let glyphName else { return nil }
-    let glyph = CTGlyphInfo.glyphNamed(String(objCArgument: glyphName), in: CoreText.font(font))
+    let glyph = glyph(named: String(objCArgument: glyphName), in: font)
     guard glyph != 0 else { return nil }
     let info = CTGlyphInfo.make(glyph: glyph, baseString: baseString)
     info.name = NSObject(glyphName)
@@ -825,12 +797,10 @@ public func CTGlyphInfoGetCharacterCollection(_ glyphInfo: UnsafeMutableRawPoint
 
 // MARK: - Font descriptors
 
-/// A font descriptor: the attributes it was made with, of which a font
-/// made from it takes the name (NSFontNameAttribute), family and face
-/// (NSFontFamilyAttribute, NSFontFaceAttribute), size (NSFontSizeAttribute)
-/// and bold and italic traits (NSCTFontTraitsAttribute's symbolic traits
-/// or weight). A matrix (NSCTFontMatrixAttribute) isn't kept: Perry's fonts
-/// draw through the context's text matrix alone, as CTFontCreateWithName's do.
+/// A font descriptor: the attributes it was made with. What a font made
+/// from it is of them is PerryCoreTextShared's to say, but for the system's
+/// fonts and those drawn in another's face, which take the name
+/// (NSFontNameAttribute), family and face, and bold and italic traits.
 @ObjCClass("PerryCTFontDescriptor")
 final class CTFontDescriptor: NSObject {
     var attributes: NSDictionary?
@@ -880,75 +850,18 @@ final class CTFontDescriptor: NSObject {
         return descriptor
     }
 
-    /// The font the descriptor names at `size`, else its own size, else
-    /// `original`'s, else 12 points. A copy of `original` keeps its face
-    /// unless the descriptor names another, as Darwin's copies do.
-    func font(size: CGFloat, copying original: NSFont?) -> NSFont {
-        let pointSize = size > 0 ? size : self.size > 0 ? self.size : original?.size ?? 12
+    /// The font the descriptor names at `size`.
+    func font(size: CGFloat) -> NSFont {
         let font: NSFont
         if let name {
-            font = NSFont(name: name, size: pointSize)
+            font = NSFont(name: name, size: size)
         } else if let family {
-            font = NSFont(name: family + (self.face.map { "-" + $0.split(separator: " ").joined() } ?? ""), size: pointSize)
-        } else if let original {
-            return original.with(size: pointSize)
+            font = NSFont(name: family + (face.map { "-" + $0.split(separator: " ").joined() } ?? ""), size: size)
         } else {
-            font = NSFont(name: "Helvetica", size: pointSize)
+            font = NSFont(name: "Helvetica", size: size)
         }
-        // A new font takes the traits; a copy keeps the face its name gives.
-        return original == nil && (bold != nil || italic != nil) ? font.with(bold: bold, italic: italic) : font
+        return bold != nil || italic != nil ? font.with(bold: bold, italic: italic) : font
     }
 }
 
 @c(_CTFontDescriptorGetTypeID) public func CTFontDescriptorGetTypeID() -> UInt { CoreTextTypeIDs.fontDescriptor }
-
-@c(_CTFontDescriptorCreateWithAttributes)
-public func CTFontDescriptorCreateWithAttributes(_ attributes: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
-    CTFontDescriptor.make(attributes).objCOwnedReturnValue()
-}
-
-@DarwinC("_CTFontDescriptorCreateWithNameAndSize")
-public func CTFontDescriptorCreateWithNameAndSize(_ name: UnsafeMutableRawPointer?, _ size: CGFloat) -> UnsafeMutableRawPointer? {
-    let attributes = NSMutableDictionary.empty()
-    if let name { attributes.set(NSObject(name), forKey: "NSFontNameAttribute") }
-    attributes.set(NSNumber.make(double: Double(size)), forKey: "NSFontSizeAttribute")
-    return CTFontDescriptor.make(attributes.objcObject).objCOwnedReturnValue()
-}
-
-/// One of the attributes the descriptor was made with, +1; else, as on
-/// macOS, the font of its name's family, face, display name, traits or file.
-@c(_CTFontDescriptorCopyAttribute)
-public func CTFontDescriptorCopyAttribute(_ descriptor: UnsafeMutableRawPointer?, _ attribute: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
-    guard let descriptor = CTFontDescriptor.descriptor(descriptor), let attribute else { return nil }
-    let key = String(objCArgument: attribute)
-    guard let value = descriptor.attributes?.object(forKey: key) ?? CTFonts.derivedAttribute(descriptor, key) else { return nil }
-    return ObjCRuntime.retain(value.objcObject)
-}
-
-/// The attributes the descriptor was made with, +1: their dictionary
-/// itself, as on macOS; an empty one for a descriptor made without any.
-@c(_CTFontDescriptorCopyAttributes)
-public func CTFontDescriptorCopyAttributes(_ descriptor: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
-    guard let descriptor = CTFontDescriptor.descriptor(descriptor) else { return nil }
-    return ObjCRuntime.retain((descriptor.attributes ?? NSMutableDictionary.empty()).objcObject)
-}
-
-/// The font the descriptor names, at `size` (0 for the descriptor's, else
-/// 12); the matrix isn't kept, as CTFontCreateWithName's isn't.
-@DarwinC("_CTFontCreateWithFontDescriptor")
-public func CTFontCreateWithFontDescriptor(_ descriptor: UnsafeMutableRawPointer?, _ size: CGFloat,
-                                           _ matrix: UnsafeRawPointer?) -> UnsafeMutableRawPointer? {
-    let font = CTFontDescriptor.descriptor(descriptor)?.font(size: size, copying: nil) ?? NSFont(name: "Helvetica", size: size > 0 ? size : 12)
-    return font.objCOwnedReturnValue()
-}
-
-/// A copy of the font at `size`, else the descriptor's size, else its own,
-/// in the font the descriptor names if it names one. As on Darwin, traits
-/// alone don't change the copy's face; the matrix isn't kept.
-@DarwinC("_CTFontCreateCopyWithAttributes")
-public func CTFontCreateCopyWithAttributes(_ font: UnsafeMutableRawPointer?, _ size: CGFloat, _ matrix: UnsafeRawPointer?,
-                                           _ attributes: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
-    guard let original = CoreText.font(font) else { return nil }
-    let descriptor = CTFontDescriptor.descriptor(attributes) ?? CTFontDescriptor()
-    return descriptor.font(size: size, copying: original).objCOwnedReturnValue()
-}
