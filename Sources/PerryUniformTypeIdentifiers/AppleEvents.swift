@@ -14,6 +14,21 @@ import PerryObjCInterop
 // is at offset 4; the handle is an AEStorage of this file's, reached only
 // through these functions.
 
+@c(_AEManagerInfo)
+public func AEManagerInfo(_ keyword: UInt32, _ result: UnsafeMutablePointer<Int>?) -> Int16 {
+    guard let result else { return AE.paramErr }
+    result.pointee = 0
+    switch keyword {
+    case AE.code("vers"):
+        result.pointee = 0x03000001
+        return AE.noErr
+    case AE.code("recr"):
+        return AE.noErr
+    default:
+        return AE.paramErr
+    }
+}
+
 /// A descriptor's data: its bytes, or for a list, record or Apple event
 /// its items (a record's and an event's keyed) and an event's attributes.
 struct AEValue {
