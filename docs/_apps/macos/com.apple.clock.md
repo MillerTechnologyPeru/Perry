@@ -45,9 +45,26 @@ reports:
       quit two seconds before it was due. Reopening Clock while a timer
       or alarm was ringing restored the alert. Acknowledging the timer
       and stopping the alarm cleared their saved alerts.
-      The timer sidebar is missing, some alarm labels are clipped, and
-      expiry can log an unexpected timer state. Tested on the OptiPlex
-      with incremental builds and both diagnostic continue modes unset.
+      A repeating alarm and a timer due together both appeared after
+      quitting, both returned when Clock reopened, and each could be
+      dismissed independently. The alarm remained enabled and scheduled
+      its next occurrence. An alarm created in the editor with Monday
+      and Wednesday selected survived a relaunch with both days saved.
+      The new alarm sheet fits its field labels and shows the default
+      nine-minute snooze duration.
+      Right-clicking a city card opens Delete Clock, and the deletion
+      persists across relaunch. Control+1 through Control+4 open the four
+      tabs, and Control+Left and Control+Right move between them.
+      The File and View menus are available through F10. Start
+      Recent Timer in the File menu started a saved two-minute timer.
+      The analog stopwatch displayed advancing hands and elapsed time.
+      Recording a lap switched to the digital view, with the split and
+      total aligned under their column headers. Stop and Reset worked.
+      The extracted build shows a countdown for one active timer and
+      a card grid for multiple timers. The sidebar in the native
+      screenshots remains a visual difference. Expiry can log an
+      unexpected timer state. Tested on the OptiPlex with incremental
+      builds and both diagnostic continue modes unset.
     screenshots:
       - url: https://github.com/user-attachments/assets/a0a7eb1b-ae8c-47f9-be2c-d885bc3cf3a7
         caption: World Clock with Cupertino and New York across midnight
