@@ -154,8 +154,22 @@ enum CarbonWindows {
         object.load(as: UInt32.self) == 0x5749_4E44 && function("carbon_window_from", as: Lookup.self)?(object) != nil
     }
 
+    /// Whether it begins as a control or another HIObject does: 'CNTL', 'HIOB'.
+    static func isObject(_ object: UnsafeMutableRawPointer) -> Bool {
+        let magic = object.load(as: UInt32.self)
+        return magic == 0x434E_544C || magic == 0x4849_4F42
+    }
+
+    /// The retain count of one of Carbon's objects; nil for another object.
+    static func retainCount(_ object: UnsafeMutableRawPointer) -> Int? {
+        typealias Count = @convention(c) (UnsafeMutableRawPointer?) -> UInt
+        guard isWindow(object) || isObject(object) else { return nil }
+        let name = isWindow(object) ? "_GetWindowRetainCount" : "carbon_control_retain_count"
+        return function(name, as: Count.self).map { Int($0(object)) }
+    }
+
     static func manageControl(_ object: UnsafeMutableRawPointer, retain: Bool) -> Bool {
-        guard object.load(as: UInt32.self) == 0x434E_544C else { return false } // CNTL
+        guard isObject(object) else { return false }
         let name = retain ? "carbon_retain_control" : "carbon_release_control"
         return function(name, as: Status.self)?(object) == 0
     }

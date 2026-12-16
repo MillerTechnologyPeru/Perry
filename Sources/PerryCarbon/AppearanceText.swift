@@ -31,7 +31,7 @@ private enum StringCalls {
 }
 
 /// A CFString's characters; nil for no string.
-private func characters(of string: UnsafeRawPointer?) -> String? {
+func characters(of string: UnsafeRawPointer?) -> String? {
     guard let string, let length = StringCalls.length, let bytes = StringCalls.bytes else { return nil }
     var buffer = [CChar](repeating: 0, count: length(string) * 4 + 1)
     guard bytes(string, &buffer, buffer.count, StringCalls.utf8) != 0 else { return nil }

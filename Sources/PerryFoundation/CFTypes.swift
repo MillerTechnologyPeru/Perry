@@ -33,7 +33,10 @@ enum CFTypeIDs {
 }
 
 @c(_CFGetRetainCount)
-public func CFGetRetainCount(_ object: id?) -> Int { Int(bitPattern: ObjC.sendUInt(object, ObjC.selector("retainCount"))) }
+public func CFGetRetainCount(_ object: id?) -> Int {
+    if let object, let count = CarbonWindows.retainCount(UnsafeMutableRawPointer(object)) { return count }
+    return Int(bitPattern: ObjC.sendUInt(object, ObjC.selector("retainCount")))
+}
 
 @c(_CFAutorelease)
 public func CFAutorelease(_ object: id?) -> id? { ObjC.autorelease(object) }

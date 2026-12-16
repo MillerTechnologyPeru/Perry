@@ -390,6 +390,7 @@ let package = Package(
                 .product(name: "GraphiteEvents", package: "Graphite"),
                 .product(name: "GraphiteAppearance", package: "Graphite"),
                 .product(name: "GraphiteText", package: "Graphite"),
+                .product(name: "GraphiteViews", package: "Graphite"),
             ],
             exclude: ["exports.txt"]
         ),

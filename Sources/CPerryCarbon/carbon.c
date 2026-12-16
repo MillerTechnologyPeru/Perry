@@ -31,6 +31,26 @@ SEL (*objc_selector)(const char *);
 id (*objc_class)(const char *);
 void *(*carbon_lookup)(const char *library, const char *name);
 
+// HIObject.h's constant strings, made when the provider starts.
+#define HI_STRINGS(STRING) \
+    STRING(kHIObjectInitParamUserName, "username") \
+    STRING(kHIObjectInitParamDescription, "description") \
+    STRING(kHIObjectInitParamEventName, "eventname") \
+    STRING(kHIObjectInitParamEventType, "type") \
+    STRING(kHIObjectCustomDataParameterNamesKey, "com.apple.initparamnames") \
+    STRING(kHIObjectCustomDataParameterTypesKey, "com.apple.initparamtypes") \
+    STRING(kHIObjectCustomDataParameterValuesKey, "com.apple.initparamvalues") \
+    STRING(kHIObjectCustomDataClassIDKey, "com.apple.classid") \
+    STRING(kHIObjectCustomDataSuperClassIDKey, "com.apple.superclassid") \
+    STRING(kHIObjectCustomDataCDEFProcIDKey, "com.apple.cdefprocid") \
+    STRING(kHIObjectCustomDataDelegateGroupParametersKey, "com.apple.delegategroupparameters") \
+    STRING(kHIDelegateBeforeKey, "HIDelegateBefore") \
+    STRING(kHIDelegateAfterKey, "HIDelegateAfter")
+
+#define DEFINE_STRING(name, text) id carbon_##name CARBON_SYMBOL(name);
+#define MAKE_STRING(name, text) carbon_##name = carbon_copy_string(text);
+HI_STRINGS(DEFINE_STRING)
+
 __attribute__((visibility("default")))
 void perry_provider_startup(const perry_startup_info *info) {
     if (info->version < 2 || !info->lookup_symbol) return;
@@ -53,6 +73,7 @@ void perry_provider_startup(const perry_startup_info *info) {
     objc_class = (id (*)(const char *))info->lookup_symbol(objc, "_objc_getClass");
     // AppKit's provider, for the windows and events Carbon's are.
     info->lookup_symbol(APPKIT, "_NSApplicationMain");
+    HI_STRINGS(MAKE_STRING)
 }
 
 void *carbon_function(const char *library, const char *name) {
@@ -416,7 +437,7 @@ void carbon_InitCursor(void) {
     }
 }
 
-void carbon_cursor_named(const char *name) { SEND(SEND(CLASS("NSCursor"), name), "set"); }
+void carbon_cursor_named(const char *name) { SEND(objc_send(CLASS("NSCursor"), objc_selector(name)), "set"); }
 
 void carbon_HideCursor(void) CARBON_SYMBOL(HideCursor);
 void carbon_HideCursor(void) {
