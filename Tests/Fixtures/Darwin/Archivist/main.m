@@ -98,7 +98,9 @@ static void propertyLists(void) {
          [parsed[@"list"] componentsJoinedByString:@"|"], parsed[@"nested"][@"key"], [parsed[@"list"][2] class] == nil ? @"?" :
          @([parsed[@"list"][2] isKindOfClass:NSData.class])]);
 
-    NSDictionary *mutable = [NSPropertyListSerialization propertyListWithData:[xml(@{@"a": @[@"x"]}) dataUsingEncoding:NSUTF8StringEncoding]
+    // An XML plist can start with comments before the root element.
+    NSString *commented = @"\n<!-- Settings -->\n<plist version=\"1.0\"><dict><key>a</key><array><string>x</string></array></dict></plist>";
+    NSDictionary *mutable = [NSPropertyListSerialization propertyListWithData:[commented dataUsingEncoding:NSUTF8StringEncoding]
                                                                       options:NSPropertyListMutableContainers format:&format error:NULL];
     NSDictionary *immutable = [NSPropertyListSerialization propertyListWithData:binary options:NSPropertyListImmutable format:NULL error:NULL];
     say([NSString stringWithFormat:@"mutability: format %lu, mutable %d %d, immutable %d",
