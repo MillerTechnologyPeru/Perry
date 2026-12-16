@@ -114,6 +114,23 @@ open class NSTabView: NSView {
 
     public required init() { super.init() }
 
+    /// Tab hit testing computes the label rectangles on demand. Refit the
+    /// selected view when ProKit changes its bezel without resizing the tab.
+    @ObjCMethod("_layoutTabs")
+    final func layoutTabs() {
+        selected?.view?.setFrame(contentRect())
+        setNeedsDisplay(true)
+    }
+
+    /// ProKit's tear-off tabs finish initialization through this hook.
+    /// The item array and defaults already exist after the Swift initializer.
+    @ObjCMethod("_commonInit")
+    final func commonInit() {
+        for item in items { item.tabViewObject = objcObject }
+        if selected != nil { showSelected() }
+        setNeedsDisplay(true)
+    }
+
     @ObjCMethod("initWithFrame:")
     public required init(frame: CGRect) { super.init(frame: frame) }
 
