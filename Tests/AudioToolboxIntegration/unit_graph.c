@@ -27,6 +27,7 @@ int main(int argc, char **argv) {
     void *lib=dlopen(argv[1],RTLD_NOW);
     if (!lib) { puts(dlerror()); return 1; }
 #define LOAD(name,ret,...) typedef ret (*name##_fn)(__VA_ARGS__); name##_fn name=(name##_fn)dlsym(lib,"_" #name); assert(name)
+    LOAD(AudioComponentValidate,int,void *,const void *,uint32_t *);
     LOAD(AudioComponentFindNext,void *,void *,const Desc *);
     LOAD(AudioComponentInstanceNew,int,void *,void **);
     LOAD(AudioComponentInstanceDispose,int,void *);
@@ -68,6 +69,9 @@ int main(int argc, char **argv) {
     AudioTimeStamp time={0}; uint32_t flags=0; float samples[8]={0};
     AudioBufferList data={.mNumberBuffers=1,.mBuffers={{.mNumberChannels=1,.mDataByteSize=sizeof samples,.mData=samples}}};
     void *component=AudioComponentFindNext(NULL,&generic), *unit=NULL;
+    uint32_t validation = 0;
+    assert(AudioComponentValidate(NULL,NULL,&validation)==-50);
+    assert(AudioComponentValidate(component,NULL,&validation)==0 && validation==1);
     assert(component && AudioComponentInstanceNew(component,&unit)==0);
     assert(AudioUnitSetProperty(unit,8,1,0,&f,sizeof f)==0);
     assert(AudioUnitSetProperty(unit,8,2,0,&f,sizeof f)==0);
