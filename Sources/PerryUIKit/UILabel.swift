@@ -26,6 +26,14 @@ final class FontState: ObjectState {
 
 @ObjCClass("UIFont")
 open class UIFont: NSObject {
+    @ObjCClassMethod("mtui_lightTimeFont") static func lightTimeFont() -> UIFont { systemFont(size: 42, weight: -0.4) }
+    @ObjCClassMethod("mtui_thinTimeFont") static func thinTimeFont() -> UIFont { systemFont(size: 42, weight: -0.6) }
+    @ObjCClassMethod("mtui_defaultTimeDesignatorFont") static func timeDesignatorFont() -> UIFont { systemFont(size: 17) }
+    @ObjCMethod("mtui_fontByAddingTimeFontAttributes")
+    final func timerFont() -> UIFont { self }
+    @ObjCMethod("_scaledValueForValue:")
+    final func scaledValue(_ value: CGFloat) -> CGFloat { value }
+
     static let states = StateTable<FontState>()
     var state: FontState { UIFont.states[objcObject] }
 
@@ -146,16 +154,20 @@ open class UIFont: NSObject {
         "UICTFontTextStyleCaption1": 12, "UICTFontTextStyleCaption2": 11,
     ]
 
+    private static func desktopPointSize(_ size: CGFloat) -> CGFloat {
+        MainProgram.isMac ? (size * 0.77).rounded() : size
+    }
+
     /// Text styles at their default sizes.
     @ObjCClassMethod("preferredFontForTextStyle:")
     static func preferredFont(textStyle: String) -> UIFont {
-        make(name: ".SFUI-Regular", size: textStyleSizes[textStyle] ?? 17, weight: textStyle == "UICTFontTextStyleHeadline" ? 0.3 : 0)
+        make(name: ".SFUI-Regular", size: desktopPointSize(textStyleSizes[textStyle] ?? 17), weight: textStyle == "UICTFontTextStyleHeadline" ? 0.3 : 0)
     }
 
     /// Text styles at the sizes of the traits' content size category.
     @ObjCClassMethod("preferredFontForTextStyle:compatibleWithTraitCollection:")
     static func preferredFont(textStyle: String, compatibleWith traits: UITraitCollection?) -> UIFont {
-        make(name: ".SFUI-Regular", size: textStyleSize(textStyle, category: traits?.preferredContentSizeCategory()),
+        make(name: ".SFUI-Regular", size: desktopPointSize(textStyleSize(textStyle, category: traits?.preferredContentSizeCategory())),
              weight: textStyle == "UICTFontTextStyleHeadline" ? 0.3 : 0)
     }
 
@@ -425,6 +437,16 @@ final class LabelState: ObjectState {
 
 @ObjCClass("UILabel")
 open class UILabel: UIView {
+    @ObjCMethod("_firstBaselineOffsetFromTop")
+    final func firstBaselineFromTop() -> CGFloat { font.ascender() }
+    @ObjCMethod("_firstLineBaseline") final func firstLineBaseline() -> CGFloat {
+        let count = max(1, lines(width: state.bounds.width).count)
+        return state.bounds.midY - CGFloat(count) * Text.lineHeight(font) / 2 + font.ascender()
+    }
+    @ObjCMethod("_lastLineBaseline") final func lastLineBaseline() -> CGFloat {
+        firstLineBaseline() + CGFloat(max(0, lines(width: state.bounds.width).count - 1)) * Text.lineHeight(font)
+    }
+
     static let labelStates = StateTable<LabelState>()
     var label: LabelState { UILabel.labelStates[objcObject] }
 
@@ -620,7 +642,17 @@ open class UILabel: UIView {
     /// The lines centered vertically as a block, each placed by the alignment.
     @ObjCMethod("drawTextInRect:")
     func drawText(in rect: CGRect) {
-        let lines = lines(width: rect.width)
+        var font = self.font
+        var lines = lines(width: rect.width)
+        if label.numberOfLines == 1, label.adjustsFontSizeToFitWidth, rect.width > 0,
+           let text = label.text?.replacingNewlines() {
+            let width = Text.width(text, font: font)
+            if width > rect.width {
+                let factor = max(min(1, label.minimumScaleFactor), (rect.width - 1) / width)
+                font = font.withSize(max(1, font.state.pointSize * factor))
+                lines = factor <= label.minimumScaleFactor ? [Text.truncated(text, font: font, width: rect.width)] : [text]
+            }
+        }
         guard !lines.isEmpty else { return }
         let lineHeight = Text.lineHeight(font)
         // As many whole lines as fit, when the label is too short for all.
