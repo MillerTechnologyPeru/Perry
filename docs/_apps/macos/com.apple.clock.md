@@ -33,12 +33,18 @@ reports:
       and rang again. A paused timer restored its label and remaining time,
       and its Recent card replayed the original duration. With ToneLibrary
       resources installed, captured audio matched Radial and Harp. None was
-      silent. The Dock tile updated across a minute boundary in the plug-in
-      host. Desktop Dock presentation and alerts after quitting are unverified.
-      The timer sidebar is missing, some alarm labels are clipped, and the
-      Sound menu opens with disabled choices. Expiry can log an unexpected
-      timer state. Tested with incremental builds and both diagnostic continue
-      modes unset.
+      silent. The Dock icon updated across a minute boundary in Cacao Dock
+      in an isolated X11 session. The alarm sound picker previews tones
+      and preserves the selection after reopening. The timer sound picker
+      shows Radial (Default) and updates when another tone is selected.
+      After Clock's foreground process exited, the timer played Breaking
+      and the alarm played Radial, with both recordings matching ToneLibrary.
+      Snooze worked from the background alarm, and reopening Clock resumed
+      ownership of the pending snooze. Quitting immediately before a
+      deadline and reopening during a ringing alert are unverified.
+      The timer sidebar is missing, some alarm labels are clipped, and
+      expiry can log an unexpected timer state. Tested on the OptiPlex
+      with incremental builds and both diagnostic continue modes unset.
     screenshots:
       - url: https://github.com/user-attachments/assets/a0a7eb1b-ae8c-47f9-be2c-d885bc3cf3a7
         caption: World Clock with Cupertino and New York across midnight
