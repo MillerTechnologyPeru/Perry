@@ -188,7 +188,7 @@ let package = Package(
         .package(url: "https://github.com/PureSwift/SDL.git", branch: "master"),
         // D-Bus, which CoreBluetooth talks to BlueZ over, CoreLocation to GeoClue and CoreWLAN to
         // NetworkManager.
-        .package(url: "https://github.com/PureSwift/DBus.git", exact: "0.3.1"),
+        .package(url: "https://github.com/PureSwift/DBus.git", from: "0.3.3"),
         .package(url: "https://github.com/PureSwift/swift-hardware.git", branch: "master"),
         // swift-scene's SceneModel: Model I/O's engine, written Swift-first against Apple's recorded output, which
         // Model I/O's provider is moving onto.
