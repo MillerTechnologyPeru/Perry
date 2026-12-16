@@ -1228,6 +1228,9 @@ extern id (*objc_send)(id, SEL, ...);
 /// structure returns through memory, so the loader's stret send; elsewhere
 /// objc_send, as the structures sent for here return in registers.
 extern id (*objc_send_stret)(id, SEL, ...);
+/// The send for a method returning an NSRect, which is through memory on
+/// 32-bit and 64-bit Intel too.
+extern id (*objc_send_rect)(id, SEL, ...);
 extern SEL (*objc_selector)(const char *);
 extern id (*objc_class)(const char *);
 extern void *(*carbon_lookup)(const char *library, const char *name);
