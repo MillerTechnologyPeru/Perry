@@ -84,7 +84,8 @@ final class CellState: ObjectState {
     var selected = false
     var highlighted = false
     var editing = false
-    var separatorInset = UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 0)
+    static let defaultSeparatorInset = UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 0)
+    var separatorInsetOverride: UIEdgeInsets?
     var indentationLevel = 0
     var indentationWidth: CGFloat = 10
     var separator: UIView?
@@ -353,8 +354,24 @@ open class UITableViewCell: UIView {
     @ObjCMethod("isEditing") func isEditing() -> Bool { cell.editing }
     @ObjCMethod("setEditing:") func setEditing(_ editing: Bool) { cell.editing = editing }
     @ObjCMethod("setEditing:animated:") func setEditing(_ editing: Bool, animated: Bool) { cell.editing = editing }
-    @ObjCMethod("separatorInset") func separatorInset() -> UIEdgeInsets { cell.separatorInset }
-    @ObjCMethod("setSeparatorInset:") func setSeparatorInset(_ inset: UIEdgeInsets) { cell.separatorInset = inset }
+    private var enclosingTable: UITableView? {
+        var ancestor = state.superview
+        while let next = ancestor {
+            if let table = UIView.wrap(next).as(UITableView.self) { return table }
+            ancestor = UIView.states[next].superview
+        }
+        return nil
+    }
+
+    @ObjCMethod("separatorInset")
+    func separatorInset() -> UIEdgeInsets {
+        cell.separatorInsetOverride ?? (cell.isRow ? enclosingTable?.separatorInset() : nil) ?? CellState.defaultSeparatorInset
+    }
+    @ObjCMethod("setSeparatorInset:")
+    func setSeparatorInset(_ inset: UIEdgeInsets) {
+        cell.separatorInsetOverride = inset
+        setNeedsLayout()
+    }
     @ObjCMethod("indentationLevel") func indentationLevel() -> Int { cell.indentationLevel }
     @ObjCMethod("setIndentationLevel:") func setIndentationLevel(_ level: Int) { cell.indentationLevel = level }
     @ObjCMethod("indentationWidth") func indentationWidth() -> CGFloat { cell.indentationWidth }
@@ -423,19 +440,14 @@ open class UITableViewCell: UIView {
             addSubview(line)
         }
         // The table's style and color: none (0) shows no line.
-        var ancestor = state.superview
-        var owner: UITableView?
-        while let next = ancestor, owner == nil {
-            owner = UIView.wrap(next).as(UITableView.self)
-            ancestor = UIView.states[next].superview
-        }
-        if let owner {
+        if let owner = enclosingTable {
             cell.separator?.setHidden(owner.table.separatorStyle == 0 || cell.endsCard || !cell.isRow)
             if let color = owner.table.separatorColor { cell.separator?.setBackgroundColor(color) }
         }
         let hairline = Screen.pixel
-        cell.separator?.sendSetFrame(CGRect(x: cell.separatorInset.left, y: bounds.height - hairline,
-                                            width: max(bounds.width - cell.separatorInset.left - cell.separatorInset.right, 0),
+        let inset = separatorInset()
+        cell.separator?.sendSetFrame(CGRect(x: inset.left, y: bounds.height - hairline,
+                                            width: max(bounds.width - inset.left - inset.right, 0),
                                             height: hairline))
         if let image = cell.imageView, let size = image.imageState.image?.state.size {
             image.sendSetFrame(CGRect(x: 16, y: (bounds.height - size.height) / 2, width: size.width, height: size.height))
@@ -609,7 +621,7 @@ final class TableState: ObjectState {
     var estimatedSectionFooterHeight: CGFloat = -1
     var sectionHeaderTopPadding: CGFloat = -1
     var separatorStyle = 1
-    var separatorInset = UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 0)
+    var separatorInset = CellState.defaultSeparatorInset
     var separatorColor: UIColor?
     var allowsSelection = true
     var allowsMultipleSelection = false
@@ -751,7 +763,14 @@ open class UITableView: UIScrollView {
     @ObjCMethod("separatorStyle") func separatorStyle() -> Int { table.separatorStyle }
     @ObjCMethod("setSeparatorStyle:") func setSeparatorStyle(_ style: Int) { table.separatorStyle = style }
     @ObjCMethod("separatorInset") func separatorInset() -> UIEdgeInsets { table.separatorInset }
-    @ObjCMethod("setSeparatorInset:") func setSeparatorInset(_ inset: UIEdgeInsets) { table.separatorInset = inset }
+    @ObjCMethod("setSeparatorInset:")
+    func setSeparatorInset(_ inset: UIEdgeInsets) {
+        guard table.separatorInset != inset else { return }
+        table.separatorInset = inset
+        for cell in table.visibleCells.values where cell.cell.separatorInsetOverride == nil {
+            cell.setNeedsLayout()
+        }
+    }
     @ObjCMethod("separatorColor") func separatorColor() -> UIColor { table.separatorColor ?? UIColor.separator() }
     @ObjCMethod("setSeparatorColor:") func setSeparatorColor(_ color: UIColor?) { table.separatorColor = color }
     @ObjCMethod("allowsSelection") func allowsSelection() -> Bool { table.allowsSelection }
