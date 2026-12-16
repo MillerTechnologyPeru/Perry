@@ -340,17 +340,19 @@ enum Disks {
         return state
     }
 
-    /// The disc at `index`, from 0: disk<index + 2>s1, read-only and
-    /// removable, at /Volumes/<its name>.
+    /// The disc or USB volume at `index`, from 0, removable: a disc is
+    /// read-only, at /Volumes/<its name>; a USB volume is where it is mounted.
     static func disc(_ index: Int) -> DiskState? {
-        guard let disc = DiscVolumes.disc(index) else { return nil }
+        guard let disc = DiscVolumes.disc(index), let device = DiscVolumes.device(index) else { return nil }
+        // A disc's path is made here; a USB volume's is the one it has.
+        let optical = device.name == "disk\(index + 2)s1"
         var stats = statvfs()
         guard statvfs(disc.mount, &stats) == 0 else { return nil }
         let state = DiskState()
-        (state.bsdName, state.volumeName, state.volumePath) = ("disk\(index + 2)s1", disc.name, "/Volumes/" + disc.name)
+        (state.bsdName, state.volumeName, state.volumePath) = (device.name, disc.name, optical ? "/Volumes/" + disc.name : disc.mount)
         describe(state, hostPath: disc.mount, mount: HostMounts.all().last { $0.mountPoint == disc.mount })
         if state.kind.isEmpty { state.kind = "cd9660" }
-        (state.writable, state.removable, state.ejectable) = (false, true, true)
+        (state.writable, state.removable, state.ejectable) = (!device.isLocked, true, true)
         return state
     }
 
@@ -383,8 +385,8 @@ enum Disks {
         return nil
     }
 
-    /// A disk by BSD name: disk1s1 and disk1, the discs' disk<n>s1 and
-    /// disk<n>, n from 2, with or without "/dev/". Any other name is a disk
+    /// A disk by BSD name: disk1s1 and disk1, and the discs' and USB
+    /// volumes' names and their whole disks', with or without "/dev/". Any other name is a disk
     /// with no description.
     static func named(_ text: String) -> DiskState {
         var name = Substring(text)
@@ -392,14 +394,15 @@ enum Disks {
         let unknown = DiskState()
         unknown.bsdName = String(name)
         unknown.known = false
-        guard name.hasPrefix("disk") else { return unknown }
-        let rest = name.dropFirst(4)
-        let digits = rest.prefix { character in character.isNumber }
-        let slice = rest.dropFirst(digits.count)
-        guard let number = Int(digits), slice.isEmpty || slice == "s1" else { return unknown }
-        let found: DiskState? = number == 1 ? startup() : number >= 2 ? disc(number - 2) : nil
-        guard let found else { return unknown }
-        return slice.isEmpty ? found.wholeDisk() : found
+        if name == "disk1s1" { return startup() }
+        if name == "disk1" { return startup().wholeDisk() }
+        for index in 0..<DiscVolumes.count {
+            guard let device = DiscVolumes.device(index)?.name else { continue }
+            let whole = "disk" + device.dropFirst(4).prefix { character in character.isNumber }
+            guard name == device || name == whole, let found = disc(index) else { continue }
+            return name == device ? found : found.wholeDisk()
+        }
+        return unknown
     }
 }
 
