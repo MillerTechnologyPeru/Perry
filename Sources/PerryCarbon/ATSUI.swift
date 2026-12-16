@@ -108,6 +108,7 @@ private func resolveLayout(_ key: UInt) {
     structure.pointee.line_width = native(line?.value[ATSULayoutControl.lineWidth], as: Int32.self) ?? 0
     structure.pointee.context = UnsafeMutableRawPointer(bitPattern: native(layout.controls[ATSULayoutControl.cgContext], as: UInt.self) ?? 0)
     structure.pointee.transient_matching = (try? layout.transientFontMatching()) ?? false
+    structure.pointee.adjusted = false
     free(structure.pointee.tabs)
     structure.pointee.tabs = nil
     structure.pointee.tab_count = layout.tabs.count
@@ -668,6 +669,29 @@ public func ATSUGetContinuousAttributes(_ pointer: UnsafeMutableRawPointer?, _ o
 }
 
 // MARK: Controls
+
+private typealias OperationOverride = @convention(c) (UInt32, UnsafeMutableRawPointer?, UInt32, UnsafeMutableRawPointer?,
+                                                     UnsafeMutablePointer<UInt32>?) -> Int32
+
+/// Calls the function a program set to adjust a layout after it's made
+/// (kATSULayoutOperationOverrideTag), once until the layout changes. The
+/// line reference it gets is the layout, whose glyph records it reads with
+/// ATSUDirectGetLayoutDataArrayPtrFromLineRef: Gecko takes its text's
+/// glyphs only from there.
+func adjustLayout(_ pointer: UnsafeMutableRawPointer?) {
+    let overrideTag: UInt32 = 15, postLayoutAdjustment: UInt32 = 0x20
+    guard let pointer, let layout = layout(pointer), let bytes = layout.controls[overrideTag],
+          bytes.count == 4 + MemoryLayout<UInt>.size else { return }
+    let (selector, address) = bytes.withUnsafeBytes {
+        ($0.loadUnaligned(as: UInt32.self), $0.loadUnaligned(fromByteOffset: 4, as: UInt.self))
+    }
+    let structure = pointer.assumingMemoryBound(to: atsu_layout.self)
+    guard selector == postLayoutAdjustment, !structure.pointee.adjusted,
+          let function = UnsafeMutableRawPointer(bitPattern: address) else { return }
+    structure.pointee.adjusted = true
+    var status: UInt32 = 0
+    _ = unsafeBitCast(function, to: OperationOverride.self)(selector, pointer, UInt32(truncatingIfNeeded: layout.refCon), nil, &status)
+}
 
 /// OSStatus ATSUSetLayoutControls(ATSUTextLayout, ItemCount, const
 /// ATSUAttributeTag [], const ByteCount [], const ATSUAttributeValuePtr []).

@@ -1105,6 +1105,21 @@ OSStatus carbon_ATSUDirectGetLayoutDataArrayPtrFromTextLayout(void *pointer, uin
     return noErr;
 }
 
+/// As above for the line a layout override is given, which here is the
+/// layout. Nothing shifts a glyph from where its record puts it, so there
+/// are no deltas to give.
+OSStatus carbon_ATSUDirectGetLayoutDataArrayPtrFromLineRef(void *line, uint32_t selector, uint8_t create, void **array,
+                                                           size_t *count) CARBON_SYMBOL(ATSUDirectGetLayoutDataArrayPtrFromLineRef);
+OSStatus carbon_ATSUDirectGetLayoutDataArrayPtrFromLineRef(void *line, uint32_t selector, uint8_t create, void **array,
+                                                           size_t *count) {
+    (void)create;
+    if (array) *array = NULL;
+    if (count) *count = 0;
+    if (!layout_from(line)) return kATSUInvalidTextLayoutErr;
+    if (selector >= 1 && selector <= 3) return noErr;   // advance, baseline and device deltas
+    return carbon_ATSUDirectGetLayoutDataArrayPtrFromTextLayout(line, 0xffffffffu, selector, array, count);
+}
+
 /// The records are the layout's until it lays out again or goes.
 OSStatus carbon_ATSUDirectReleaseLayoutDataArrayPtr(void *line, uint32_t selector, void **array)
     CARBON_SYMBOL(ATSUDirectReleaseLayoutDataArrayPtr);

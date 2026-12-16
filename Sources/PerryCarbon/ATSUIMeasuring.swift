@@ -757,7 +757,9 @@ public func ATSUMeasureTextImage(_ pointer: UnsafeMutableRawPointer?, _ offset: 
 @c(_ATSUGetGlyphBounds)
 public func ATSUGetGlyphBounds(_ pointer: UnsafeMutableRawPointer?, _ x: Int32, _ y: Int32, _ offset: UInt, _ length: UInt, _ type: UInt16,
                                _ capacity: UInt, _ trapezoids: UnsafeMutablePointer<Int32>?, _ count: UnsafeMutablePointer<UInt>?) -> Int32 {
-    withTypeset(pointer) { typeset throws(ATSUError) in
+    // Measuring lays the text out, which is when Mac OS X calls the program.
+    adjustLayout(pointer)
+    return withTypeset(pointer) { typeset throws(ATSUError) in
         guard type <= 2 else { return paramErr }
         let found = typeset.typesetter.glyphBounds(of: try range(typeset, offset, length), origin: (double(x), double(y)), fractional: type == 2)
         if let trapezoids {

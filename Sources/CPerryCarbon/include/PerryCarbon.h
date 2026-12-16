@@ -905,6 +905,7 @@ typedef struct {
     void *context;
     bool context_color;         // draw in the context's fill color, not the style's
     ATSLayoutRecord *records;   // the last laid out, for the direct access
+    bool adjusted;              // the program's post-layout override has run
 } atsu_layout;
 
 // Fonts, for QuickDrawFonts.swift. A font number of the Font Manager's has its
