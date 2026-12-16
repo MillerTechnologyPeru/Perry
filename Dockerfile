@@ -2,7 +2,8 @@
 # Debian's LLVM supplies clang and ld64.lld for the Mach-O test fixtures;
 # the lld bundled with Swift's toolchain cannot link Mach-O. The C libraries
 # are the ones Perry's providers bind Darwin's imports to, or build on.
-FROM swift:6.4-trixie
+# Keep this version matched to the released armv7 SDK in Scripts/setup-armv7-sdk.sh.
+FROM swift:6.4.3-trixie
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends clang-19 lld-19 \
