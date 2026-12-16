@@ -506,6 +506,12 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
         snprintf(out, out_size, "System");
         return true;
     }
+    if (strstr(install_name, "/CrashReporterSupport.framework/") ||
+        strstr(install_name, "/SoftLinking.framework/") ||
+        strcmp(install_name, "/usr/lib/libMobileGestalt.dylib") == 0) {
+        snprintf(out, out_size, "System");
+        return true;
+    }
     // Darwin splits classes such as NSArray between CoreFoundation and
     // Foundation; one provider keeps a single copy of each.
     if (strstr(install_name, "/CoreFoundation.framework/")) {
@@ -722,6 +728,10 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
         strstr(install_name, "/CoreVideo.framework/") || strstr(install_name, "/MediaToolbox.framework/") ||
         strstr(install_name, "/AVFoundationCF.framework/")) {
         snprintf(out, out_size, "AVFoundation");
+        return true;
+    }
+    if (strstr(install_name, "/MediaRemote.framework/")) {
+        snprintf(out, out_size, "MediaPlayer");
         return true;
     }
     // CoreMotion's attitude here is a gamepad's stick, which
