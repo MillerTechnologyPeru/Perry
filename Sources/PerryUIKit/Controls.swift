@@ -152,6 +152,10 @@ open class UIControl: UIView {
     @ObjCMethod("setSelected:") func setSelected(_ selected: Bool) { control.selected = selected; setNeedsDisplay() }
     @ObjCMethod("isHighlighted") func isHighlighted() -> Bool { control.highlighted }
     @ObjCMethod("setHighlighted:") func setHighlighted(_ highlighted: Bool) { control.highlighted = highlighted; setNeedsDisplay() }
+    @ObjCMethod("cancelTrackingWithEvent:") final func cancelTracking(_ event: UIEvent?) {
+        control.tracking = false
+        setHighlighted(false)
+    }
     @ObjCMethod("isTracking") func isTracking() -> Bool { control.tracking }
     @ObjCMethod("isTouchInside") func isTouchInside() -> Bool { control.tracking }
 
@@ -273,6 +277,7 @@ final class ButtonState: ObjectState {
     var changesSelectionAsPrimaryAction = false
     var symbolConfigurations: [UInt: NSObject] = [:]
     var pointerInteractionEnabled = false
+    var explicitTitles: [UInt: String] = [:]
 }
 
 @ObjCClass("UIButton")
@@ -387,7 +392,8 @@ open class UIButton: UIControl {
         let shown = configuration.configuration
         let colors = configuration.colors(tint: tintColor())
         let title = configuration.titleAttributes(foreground: colors.foreground)
-        button.titles = (shown.title ?? shown.attributedTitle?.sendString()).map { [0: $0] } ?? [:]
+        button.titles = button.explicitTitles
+        if let text = shown.title ?? shown.attributedTitle?.sendString() { button.titles[0] = text }
         button.images = shown.image.map { [0: $0] } ?? [:]
         button.titleColors = [0: title.color]
         button.contentEdgeInsets = shown.contentInsets
@@ -549,7 +555,7 @@ open class UIButton: UIControl {
     private func current<T>(_ values: [UInt: T]) -> T? { values[controlState()] ?? values[0] }
 
     @ObjCMethod("titleForState:") func title(for state: UInt) -> String? { button.titles[state] ?? button.titles[0] }
-    @ObjCMethod("setTitle:forState:") func setTitle(_ title: String?, for state: UInt) { button.titles[state] = title; update() }
+    @ObjCMethod("setTitle:forState:") func setTitle(_ title: String?, for state: UInt) { button.explicitTitles[state] = title; button.titles[state] = title; update() }
     @ObjCMethod("titleColorForState:") func titleColor(for state: UInt) -> UIColor? { button.titleColors[state] ?? button.titleColors[0] }
     @ObjCMethod("setTitleColor:forState:") func setTitleColor(_ color: UIColor?, for state: UInt) { button.titleColors[state] = color; update() }
     /// The title's shadow colors are kept, as a nib or the program sets
@@ -811,6 +817,7 @@ final class SearchBarState: ObjectState {
     var cancelButton: UIButton?
     /// The search controller whose bar this is, unretained.
     var controller: UnsafeMutableRawPointer?
+    var backgrounds: [Int: [Int: UIImage]] = [:]
 }
 
 /// A search field, and a Cancel button beside it while it shows one. What
@@ -818,6 +825,17 @@ final class SearchBarState: ObjectState {
 /// updater, as on iOS.
 @ObjCClass("UISearchBar")
 open class UISearchBar: UIView {
+    @ObjCMethod("keyboardAppearance") final func keyboardAppearance() -> Int { field.keyboardAppearance() }
+    @ObjCMethod("setKeyboardAppearance:") final func setKeyboardAppearance(_ value: Int) { field.setKeyboardAppearance(value) }
+    @ObjCMethod("textContentType") final func textContentType() -> String? { field.textContentType() }
+    @ObjCMethod("setTextContentType:") final func setTextContentType(_ value: String?) { field.setTextContentType(value) }
+    @ObjCMethod("setBackgroundImage:forBarPosition:barMetrics:")
+    final func setBackground(_ image: UIImage?, position: Int, metrics: Int) {
+        search.backgrounds[position, default: [:]][metrics] = image
+        setNeedsDisplay()
+    }
+    @ObjCMethod("backgroundImageForBarPosition:barMetrics:")
+    final func background(position: Int, metrics: Int) -> UIImage? { search.backgrounds[position]?[metrics] }
     static let searchStates = StateTable<SearchBarState>()
     var search: SearchBarState { UISearchBar.searchStates[objcObject] }
 
@@ -1553,7 +1571,8 @@ open class NSLayoutConstraint: NSObject {
     }
 
     @ObjCClassMethod("deactivateConstraints:")
-    static func deactivate(_ constraints: NSArray) {
+    static func deactivate(_ constraints: NSArray?) {
+        guard let constraints else { return }
         for constraint in constraints.elements { constraint.as(NSLayoutConstraint.self)?.setActive(false) }
     }
 
@@ -1904,6 +1923,7 @@ open class UIMenuController: NSObject {
 // MARK: - Alerts
 
 final class AlertActionState: ObjectState {
+    var onSelection: (() -> Void)?
     var title: String?
     var style = 0
     var handler: ObjCBlock?
@@ -1991,7 +2011,7 @@ open class UIAlertController: UIViewController {
         }
         let width: CGFloat = 270
         let panel = UIView.objCClass.object.allocated().initializeView(frame: .zero).unsafeCast(to: UIView.self)
-        panel.setBackgroundColor(UIColor.gray(0.97))
+        panel.setBackgroundColor(UIColor.dynamic(lightGray: 0.97, darkGray: 0.17))
         panel.state.geometry.cornerRadius = 14
         panel.state.geometry.masksToBounds = true
         var y: CGFloat = 20
@@ -2059,7 +2079,7 @@ open class UIAlertController: UIViewController {
         let x = (Screen.bounds.width - width) / 2
         func makePanel() -> UIView {
             let panel = UIView.objCClass.object.allocated().initializeView(frame: .zero).unsafeCast(to: UIView.self)
-            panel.setBackgroundColor(UIColor.gray(0.97))
+            panel.setBackgroundColor(UIColor.dynamic(lightGray: 0.97, darkGray: 0.17))
             panel.state.geometry.cornerRadius = 14
             panel.state.geometry.masksToBounds = true
             return panel
@@ -2128,7 +2148,7 @@ open class UIAlertController: UIViewController {
             outside.setTag(alert.actions.firstIndex { $0.objcObject == cancel.objcObject } ?? 0)
             view.addSubview(outside)
             let cancelPanel = makePanel()
-            cancelPanel.setBackgroundColor(UIColor.white())
+            cancelPanel.setBackgroundColor(UIColor.dynamic(lightGray: 1, darkGray: 0.17))
             addButton(cancelPanel, cancel, 0)
             cancelPanel.sendSetFrame(CGRect(x: x, y: bottom - 57, width: width, height: 57))
             view.addSubview(cancelPanel)
@@ -2150,6 +2170,7 @@ open class UIAlertController: UIViewController {
         let action = alert.actions[index]
         dismiss(animated: true, completion: nil)
         action.state.handler.map { Blocks.call($0, action) }
+        action.state.onSelection?()
     }
 }
 
