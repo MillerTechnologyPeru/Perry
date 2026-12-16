@@ -61,16 +61,14 @@ open class NSPopUpButton: NSButton {
     }
     @ObjCMethod("addItemWithTitle:")
     func addItem(withTitle title: String?) {
-        guard let menu = popUpCell?.menu else { return }
-        _ = menu.addItem(title: title, action: nil, keyEquivalent: "")
-        if popUpCell?.selectedIndex == -1 { popUpCell?.selectedIndex = 0 }
+        popUpCell?.addItem(withTitle: title)
         valueChanged()
     }
     @ObjCMethod("addItemsWithTitles:")
     func addItems(withTitles titles: NSObject?) { for title in titles?.as(NSArray.self)?.elements ?? [] { addItem(withTitle: title.stringValue) } }
     @ObjCMethod("insertItemWithTitle:atIndex:")
     func insertItem(withTitle title: String?, at index: Int) {
-        _ = popUpCell?.menu?.insertItem(title: title, action: nil, keyEquivalent: "", at: index)
+        popUpCell?.insertItem(withTitle: title, at: index)
         valueChanged()
     }
     @ObjCMethod("removeItemWithTitle:") func removeItem(withTitle title: String?) { popUpCell?.menu?.removeItem(item(withTitle: title)); valueChanged() }
