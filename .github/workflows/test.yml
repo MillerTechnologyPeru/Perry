@@ -145,7 +145,7 @@ jobs:
     name: Swift overlays ${{ matrix.arch }}
     needs: swift-stdlib
     runs-on: xcode-27
-    timeout-minutes: 90
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:

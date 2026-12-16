@@ -28,6 +28,12 @@ enum CoreTextConstants {
     static let kCTLigatureAttributeName = "NSLigature"
     static let kCTLanguageAttributeName = "NSLanguage"
     static let kCTParagraphStyleAttributeName = "NSParagraphStyle"
+    static let kCTFontLegibilityWeightAttribute = "NSCTFontLegibilityWeightAttribute"
+    static let kCTFontUIFontDesignTrait = "NSCTFontUIFontDesignTrait"
+    static let kCTFontUIFontDesignDefault = "NSCTFontUIFontDesignDefault"
+    static let kCTFontUIFontDesignMonospaced = "NSCTFontUIFontDesignMonospaced"
+    static let kCTFontUIFontDesignRounded = "NSCTFontUIFontDesignRounded"
+    static let kCTFontUIFontDesignSerif = "NSCTFontUIFontDesignSerif"
     // Typesetter options. Text is laid out bounded or not; the embedding
     // level is for the engine's typesetters.
     static let kCTTypesetterOptionAllowUnboundedLayout = "CTTypesetterOptionAllowUnboundedLayout"

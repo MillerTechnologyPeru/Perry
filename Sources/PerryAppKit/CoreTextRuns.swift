@@ -803,7 +803,11 @@ public func CTGlyphInfoGetCharacterCollection(_ glyphInfo: UnsafeMutableRawPoint
 /// (NSFontNameAttribute), family and face, and bold and italic traits.
 @ObjCClass("PerryCTFontDescriptor")
 final class CTFontDescriptor: NSObject {
+    // kCTFontDescriptorOptionSystemUIFont and kCTFontDescriptorOptionPreferAppleSystemFont.
+    static let systemFontOptions: UInt32 = (1 << 1) | (1 << 10)
+
     var attributes: NSDictionary?
+    var options: UInt32 = 0
     var name: String?
     var family: String?
     var face: String?
@@ -865,3 +869,36 @@ final class CTFontDescriptor: NSObject {
 }
 
 @c(_CTFontDescriptorGetTypeID) public func CTFontDescriptorGetTypeID() -> UInt { CoreTextTypeIDs.fontDescriptor }
+
+@c(_CTFontDescriptorCreateWithAttributesAndOptions)
+public func CTFontDescriptorCreateWithAttributesAndOptions(_ attributes: ObjectRef?, _ options: UInt32) -> ObjectRef? {
+    let attributes = attributes.map(NSObject.init)?.as(NSDictionary.self)
+    let descriptor: CTFontDescriptor
+    if options & CTFontDescriptor.systemFontOptions != 0,
+       attributes?.object(forKey: FontKeys.name) == nil,
+       attributes?.object(forKey: FontKeys.family) == nil {
+        let dictionary = NSMutableDictionary.empty()
+        if let attributes { Send.void(dictionary.objcObject, "addEntriesFromDictionary:", attributes.objcObject) }
+        let traits = attributes?.object(forKey: FontKeys.traits)?.as(NSDictionary.self)
+        let design = traits?.object(forKey: CoreTextConstants.kCTFontUIFontDesignTrait)?.stringValue
+        let name = design == CoreTextConstants.kCTFontUIFontDesignMonospaced ? ".AppleSystemUIFontMonospaced" : ".AppleSystemUIFont"
+        if let value = name.objCArgument() { dictionary.set(NSObject(value), forKey: FontKeys.name) }
+        descriptor = CTFontDescriptor.make(dictionary.objcObject)
+    } else {
+        descriptor = CTFontDescriptor.make(attributes?.objcObject)
+    }
+    let descriptor = CTFontDescriptor.make(dictionary.objcObject)
+    descriptor.options = options
+    return descriptor.objCOwnedReturnValue()
+}
+
+@c(_CTFontDescriptorGetOptions)
+public func CTFontDescriptorGetOptions(_ descriptor: ObjectRef?) -> UInt32 {
+    CTFontDescriptor.descriptor(descriptor)?.options ?? 0
+}
+
+@DarwinC("_CTFontGetWeight")
+public func CTFontGetWeight(_ font: ObjectRef?) -> CGFloat { CGFloat(fontTraits(font)?.weight ?? 0) }
+
+@c(_CTFontIsSystemUIFont)
+public func CTFontIsSystemUIFont(_ font: ObjectRef?) -> Bool { CoreText.font(font)?.name.hasPrefix(".") ?? false }
