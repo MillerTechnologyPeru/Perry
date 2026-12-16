@@ -409,6 +409,38 @@ extension Protocols {
         return methods
     }
 
+    /// The extended type table follows the fixed protocol fields and keeps
+    /// the method-list order, including the signatures of block arguments.
+    public static func extendedMethodTypes(_ proto: UnsafeMutablePointer<perry_protocol>, selector: SEL,
+                                           required: Bool, instance: Bool) -> UnsafePointer<CChar>? {
+        #if arch(i386) || arch(powerpc)
+        guard let name = proto.pointee.name, let proto = lookUp(name) else { return nil }
+        #endif
+        var visited: Set<UnsafeMutablePointer<perry_protocol>> = []
+        func find(_ proto: UnsafeMutablePointer<perry_protocol>) -> UnsafePointer<CChar>? {
+            guard visited.insert(proto).inserted else { return nil }
+            let offset = MemoryLayout<perry_protocol>.size
+            let tableSize = MemoryLayout<UnsafeRawPointer?>.size
+            if proto.pointee.size >= offset + tableSize,
+               let table = UnsafeRawPointer(proto).load(fromByteOffset: offset, as: UnsafeRawPointer?.self) {
+                let methodLists = [proto.pointee.instance_methods, proto.pointee.class_methods,
+                                   proto.pointee.optional_instance_methods, proto.pointee.optional_class_methods]
+                let index = (required ? 0 : 2) + (instance ? 0 : 1)
+                let preceding = methodLists.prefix(index).reduce(0) {
+                    $0 + Int($1?.load(fromByteOffset: 4, as: UInt32.self) ?? 0)
+                }
+                if let match = methods(proto, required: required, instance: instance).firstIndex(where: { $0.0 == selector }) {
+                    return table.load(fromByteOffset: (preceding + match) * tableSize, as: UnsafePointer<CChar>?.self)
+                }
+            }
+            for parent in adopted(UnsafePointer(proto)) {
+                if let encoding = find(parent) { return encoding }
+            }
+            return nil
+        }
+        return find(proto)
+    }
+
     /// A protocol's instance properties (property_t: name, attributes).
     public static func properties(_ proto: UnsafePointer<perry_protocol>) -> [UnsafeRawPointer] {
         #if arch(i386) || arch(powerpc)
