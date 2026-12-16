@@ -678,9 +678,22 @@ final class NibUnarchiving {
     /// Allocates the object, so references back to it while it decodes
     /// find it, then initializes it from the coder.
     private func instantiate(_ cls: ObjCClass, at index: Int, decoder: NSObject) -> NSObject? {
-        let allocated = cls.object.allocated()
+        // A custom template still represents a window. Publish the window
+        // before decoding its views so outlets refer to the window too.
+        if cls.isSubclass(of: NSWindowTemplate.objCClass) {
+            return NSWindow.instantiate(template: Coder(coder: decoder), unarchiving: self)
+        }
+        // An initializer consumes the allocation and can dispose of it
+        // before returning a replacement (for example a named color).
+        // Only the result owns a reference. Back references during
+        // decoding borrow the allocation until the initializer returns.
+        guard let raw = Send.object(cls.pointer, "alloc") else { return nil }
+        let allocated = NSObject(objcObject: raw, ownership: .borrow)
         decoded[index] = allocated
-        let object = allocated.responds(to: "initWithCoder:") ? allocated.sendInitWithCoder(decoder) : allocated.initialized()
+        let result = allocated.responds(to: "initWithCoder:")
+            ? Send.object(raw, "initWithCoder:", decoder.objcObject)
+            : Send.object(raw, "init")
+        let object = result.map { NSObject.objCInstance($0, ownership: .adopt) }
         decoded[index] = object
         if let object { made.append(object) }
         else { empty.insert(index) }
@@ -916,7 +929,6 @@ extension NSObject {
         return mutable ? string.mutableCopied() : string
     }
 
-    @ObjCMethod("initWithCoder:") func sendInitWithCoder(_ coder: NSObject) -> NSObject?
     @ObjCMethod("mutableCopy") func mutableCopied() -> NSObject
     @ObjCMethod("setValue:forKey:") func sendSetValue(_ value: NSObject?, forKey key: String)
     @ObjCMethod("setValue:forKeyPath:") func sendSetValue(_ value: NSObject?, forKeyPath key: String)
@@ -952,6 +964,9 @@ extension NSObject {
 /// The coder nib objects decode from, with NSCoder's keyed messages.
 @ObjCClass("NSNibDecoder")
 open class NSNibDecoder: NSObject {
+    // Guest categories on NSCoder supply class substitution and other decoding helpers.
+    override public class var objCSuperclassName: String? { "NSCoder" }
+
     var unarchiving: NibUnarchiving?
     private var classSubstitutions: [String: ObjCClass] = [:]
 
