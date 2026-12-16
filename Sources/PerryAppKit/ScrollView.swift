@@ -11,23 +11,27 @@ import PerryObjCInterop
 
 @ObjCClass("NSScrollView")
 open class NSScrollView: NSView {
-    var contentClip: NSClipView?
-    /// AppKit's instance variable for the header's clip view, which
-    /// Interface Builder reads itself.
-    override public class var objCInstanceVariables: [ObjCInstanceVariable] { [ObjCInstanceVariable("_headerClipView", types: "@")] }
-    private static let headerClipOffset = ObjCRuntime.ivarOffset(NSScrollView.objCClass, "_headerClipView")
-    private var storedHeaderClip: NSClipView?
-    /// The clip view of a table's header, kept in the instance variable too.
-    var headerClip: NSClipView? {
-        get { storedHeaderClip }
-        set {
-            storedHeaderClip = newValue
-            if let offset = Self.headerClipOffset { objcObject.storeBytes(of: newValue?.objcObject, toByteOffset: offset, as: UnsafeMutableRawPointer?.self) }
+    /// Interface Builder and ProKit read these view pointers directly.
+    override public class var objCInstanceVariables: [ObjCInstanceVariable] {
+        [ObjCInstanceVariable("_contentView", types: "@"),
+         ObjCInstanceVariable("_headerClipView", types: "@"),
+         ObjCInstanceVariable("_vScroller", types: "@"),
+         ObjCInstanceVariable("_hScroller", types: "@"),
+         ObjCInstanceVariable("_cornerView", types: "@"),
+         ObjCInstanceVariable("_sFlags", size: 8, alignment: 2, types: "Q")]
+    }
+
+    private func storeView(_ view: NSView?, in variable: String) {
+        if let offset = ObjCRuntime.ivarOffset(NSScrollView.objCClass, variable) {
+            objcObject.storeBytes(of: view?.objcObject, toByteOffset: offset, as: UnsafeMutableRawPointer?.self)
         }
     }
-    var verticalScroller: NSScroller?
-    var horizontalScroller: NSScroller?
-    var cornerView: NSView?
+
+    var contentClip: NSClipView? { didSet { storeView(contentClip, in: "_contentView") } }
+    var headerClip: NSClipView? { didSet { storeView(headerClip, in: "_headerClipView") } }
+    var verticalScroller: NSScroller? { didSet { storeView(verticalScroller, in: "_vScroller") } }
+    var horizontalScroller: NSScroller? { didSet { storeView(horizontalScroller, in: "_hScroller") } }
+    var cornerView: NSView? { didSet { storeView(cornerView, in: "_cornerView") } }
     var hasVerticalScroller = false
     var hasHorizontalScroller = false
     var autohidesScrollers = true
@@ -425,6 +429,9 @@ open class NSScrollView: NSView {
 
 @ObjCClass("NSClipView")
 open class NSClipView: NSView {
+    // Scrolling is synchronous in this backend.
+    @ObjCMethod("_setCanAnimateScrolls:") final func setCanAnimateScrolls(_ flag: Bool) {}
+
     var documentView: NSView?
     var drawsBackground = true
     var backgroundColor: NSColor? = NSColor.controlBackgroundColor()
@@ -560,7 +567,23 @@ open class NSClipView: NSView {
 /// document shown, dragged to scroll.
 @ObjCClass("NSScroller")
 open class NSScroller: NSControl {
-    var knobProportion: CGFloat = 1
+    // NSProScroller stores the theme variant in sFlags.
+    override public class var objCInstanceVariables: [ObjCInstanceVariable] {
+        [ObjCInstanceVariable("sFlags", size: 4, alignment: 2, types: "I"),
+         ObjCInstanceVariable("_sFlags2", size: 4, alignment: 2, types: "I"),
+         ObjCInstanceVariable("_target", types: "@"),
+         ObjCInstanceVariable("_action", types: ":"),
+         ObjCInstanceVariable("_knobSize", types: "d")]
+    }
+
+    private final func storeScrollerValue<T>(_ value: T, in name: String) {
+        if let offset = ObjCRuntime.ivarOffset(NSScroller.objCClass, name) {
+            objcObject.storeBytes(of: value, toByteOffset: offset, as: T.self)
+        }
+    }
+    override var target: UnsafeMutableRawPointer? { didSet { storeScrollerValue(target, in: "_target") } }
+    override var action: ObjCSelector? { didSet { storeScrollerValue(action?.pointer, in: "_action") } }
+    var knobProportion: CGFloat = 1 { didSet { storeScrollerValue(knobProportion, in: "_knobSize") } }
     var value: CGFloat = 0
     /// Not retained.
     var scrollView: UnsafeMutableRawPointer?
@@ -601,6 +624,23 @@ open class NSScroller: NSControl {
         self.knobProportion = knobProportion
         knobChanged()
     }
+    // The legacy arrowsLoc field occupies bits 1 and 2. Preserve the tint
+    // in the second byte, which ProKit updates before changing the arrows.
+    private static let flagsOffset = ObjCRuntime.ivarOffset(NSScroller.objCClass, "sFlags")
+    @ObjCMethod("arrowsPosition")
+    final func arrowsPosition() -> UInt {
+        guard let offset = Self.flagsOffset else { return 0 }
+        return UInt((objcObject.load(fromByteOffset: offset, as: UInt8.self) >> 1) & 3)
+    }
+
+    @ObjCMethod("setArrowsPosition:")
+    final func setArrowsPosition(_ position: UInt) {
+        guard let offset = Self.flagsOffset, position <= 2 else { return }
+        let flags = objcObject.advanced(by: offset).assumingMemoryBound(to: UInt8.self)
+        flags.pointee = (flags.pointee & ~6) | UInt8(position << 1)
+        knobChanged()
+    }
+
     @ObjCMethod("scrollerStyle") func scrollerStyle() -> Int { 1 }
     @ObjCMethod("setScrollerStyle:") func setScrollerStyle(_ value: Int) {}
     @ObjCMethod("knobStyle") func knobStyle() -> Int { 0 }
@@ -620,7 +660,40 @@ open class NSScroller: NSControl {
             : CGRect(x: offset + 2, y: 4, width: knob - 4, height: max(0, bounds.height - 7))
     }
 
-    @ObjCMethod("rectForPart:") func rect(forPart part: UInt) -> CGRect { part == 2 ? knobRect : bounds }
+    @ObjCMethod("rectForPart:") func rect(forPart part: UInt) -> CGRect { drawingRect(forPart: part) }
+
+    // ProKit uses the same rectangles for its tracking areas and its theme.
+    @ObjCMethod("_drawingRectForPart:")
+    final func drawingRect(forPart part: UInt) -> CGRect {
+        switch part {
+        case 2: return knobRect
+        case 4, 5: return .zero // overlay scrollers have no arrow buttons
+        case 6: return bounds
+        case 1, 3:
+            let knob = knobRect
+            var page = bounds
+            if vertical {
+                if part == 1 { page.size.height = max(0, knob.minY - page.minY) }
+                else { page.size.height = max(0, page.maxY - knob.maxY); page.origin.y = knob.maxY }
+            } else {
+                if part == 1 { page.size.width = max(0, knob.minX - page.minX) }
+                else { page.size.width = max(0, page.maxX - knob.maxX); page.origin.x = knob.maxX }
+            }
+            return page
+        default: return .zero
+        }
+    }
+
+    @ObjCMethod("testPart:")
+    final func testPart(_ point: CGPoint) -> UInt {
+        let local = convert(point, from: nil)
+        guard bounds.contains(local) else { return 0 }
+        for part: UInt in [2, 1, 3] where drawingRect(forPart: part).contains(local) { return part }
+        return 6
+    }
+
+    @ObjCMethod("_windowChangedKeyState")
+    final func windowChangedKeyState() { setNeedsDisplay(true) }
 
     // The knob is a layer of its own, a rounded rectangle the compositor
     // keeps as a texture, moved as the document scrolls instead of drawn
