@@ -24,6 +24,13 @@ enum PushTypes {
     static let PKPushTypeFileProvider = "PKPushTypeFileProvider"
 }
 
+/// ApplePushService environment names used in local configuration.
+@ObjCConstants
+enum APSEnvironments {
+    static let APSEnvironmentDevelopment = "development"
+    static let APSEnvironmentProduction = "production"
+}
+
 @ObjCClass("PKPushRegistry")
 open class PKPushRegistry: NSObject {
     var delegate: UnsafeMutableRawPointer?
