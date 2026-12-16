@@ -1,6 +1,7 @@
 // Carbon's window-backed Multilingual Text Engine, using AppKit for
 // document loading, layout, selection and scrolling.
 #include "PerryCarbon.h"
+#include "PerryCarbonViews.h"
 #include <stdlib.h>
 #include <string.h>
 #define FOUR(a, b, c, d) ((uint32_t)(a) << 24 | (uint32_t)(b) << 16 | (uint32_t)(c) << 8 | (uint32_t)(d))
@@ -40,9 +41,13 @@ void carbon_SetControlBounds(ControlRef control, const Rect *bounds) CARBON_SYMB
 static void layout(TXNObject object) {
     Rect view;
     carbon_txn_bounds(object->model, &view, NULL, NULL);
-    NSRect frame = carbon_view_frame(object->window, &view);
+    // An HITextView is in whichever window its control is.
+    WindowRef window = object->window ? object->window : object->control ? object->control->window : NULL;
+    NSRect frame = {{0, 0}, {view.right - view.left, view.bottom - view.top}};
+    if (window) frame = carbon_view_frame(window, &view);
     ((void (*)(id, SEL, NSRect))objc_send)(object->scroll, SELECTOR("setFrame:"), frame);
-    if (object->control) {
+    if (object->control && !object->window) carbon_SetControlBounds(object->control, &view);
+    else if (object->control) {
         // Its control goes with it, or it is put back with the others.
         ControlRef parent = object->control->parent;
         if (parent && object->window->attributes & CARBON_WINDOW_COMPOSITES && parent != carbon_root_control(object->window))
@@ -54,6 +59,28 @@ static void layout(TXNObject object) {
     if (frame.size.width < 1) frame.size.width = 1;
     ((void (*)(id, SEL, NSRect))objc_send)(object->text, SELECTOR("setFrame:"), frame);
     SEND(object->text, "sizeToFit");
+}
+
+/// An object's views and text, over bounds in a window or out of any.
+static bool make_views(TXNObject object, const Rect *r) {
+    NSRect bounds = object->window ? carbon_view_frame(object->window, r)
+                                     : (NSRect){{0, 0}, {r->right - r->left, r->bottom - r->top}};
+    object->scroll = new_view(CLASS("NSScrollView"), bounds);
+    bounds.origin = (NSPoint){0, 0};
+    object->text = new_view(CLASS("NSTextView"), bounds);
+    if (!object->text || !object->scroll) {
+        if (object->text) SEND(object->text, "release");
+        if (object->scroll) SEND(object->scroll, "release");
+        return false;
+    }
+    object->model = carbon_txn_create(r, object->options);
+    set_flag(object->scroll, "setHasVerticalScroller:", !!(object->options & 8));
+    set_flag(object->scroll, "setHasHorizontalScroller:", !!(object->options & 4));
+    set_flag(object->text, "setEditable:", !(object->options & 32));
+    set_flag(object->text, "setSelectable:", !(object->options & 128));
+    set_flag(object->text, "setVerticallyResizable:", 1);
+    SEND1(object->scroll, "setDocumentView:", object->text);
+    return true;
 }
 
 OSStatus carbon_TXNNewObject(const void *, WindowRef, const Rect *, uint32_t, uint32_t, OSType, uint32_t,
@@ -70,28 +97,44 @@ OSStatus carbon_TXNNewObject(const void *file, WindowRef window, const Rect *fra
     object->window = window;
     object->options = options;
     Rect r = frame ? *frame : (Rect){0, 0, window->bounds.bottom - window->bounds.top, window->bounds.right - window->bounds.left};
-    NSRect bounds = carbon_view_frame(window, &r);
-    object->scroll = new_view(CLASS("NSScrollView"), bounds);
-    bounds.origin = (NSPoint){0, 0};
-    object->text = new_view(CLASS("NSTextView"), bounds);
-    if (!object->text || !object->scroll) {
-        if (object->text) SEND(object->text, "release");
-        if (object->scroll) SEND(object->scroll, "release");
+    if (!make_views(object, &r)) {
         free(object);
         return memFullErr;
     }
-    object->model = carbon_txn_create(&r, options);
-    set_flag(object->scroll, "setHasVerticalScroller:", !!(options & 8));
-    set_flag(object->scroll, "setHasHorizontalScroller:", !!(options & 4));
-    set_flag(object->text, "setEditable:", !(options & 32));
-    set_flag(object->text, "setSelectable:", !(options & 128));
-    set_flag(object->text, "setVerticallyResizable:", 1);
-    SEND1(object->scroll, "setDocumentView:", object->text);
     object->control = carbon_control_new(window, NULL, object->scroll, &r, FOUR('t','x','n',' '));
     layout(object);
     *out = object;
     if (frameID) *frameID = 1;
     return noErr;
+}
+
+void *carbon_text_view_make(const Rect *bounds, uint32_t options, ControlRef *out) {
+    TXNObject object = calloc(1, sizeof *object);
+    if (!object) return NULL;
+    object->options = options;
+    if (!make_views(object, bounds)) {
+        free(object);
+        return NULL;
+    }
+    object->control = *out = carbon_control_create(NULL, bounds, object->scroll, FOUR('h', 'i', 't', 'x'));
+    return object;
+}
+
+/// What is left of an HITextView's object when its control, which has the
+/// scroll view, goes.
+void carbon_text_view_free(void *pointer) {
+    TXNObject object = pointer;
+    if (!object) return;
+    carbon_txn_release(object->model);
+    SEND(object->text, "release");
+    free(object);
+}
+
+void carbon_text_view_set_background(void *pointer, void *color) {
+    TXNObject object = pointer;
+    if (!object) return;
+    set_flag(object->text, "setDrawsBackground:", color != NULL);
+    if (color) SEND1(object->text, "setBackgroundColor:", SEND1(CLASS("NSColor"), "colorWithCGColor:", color));
 }
 
 void carbon_DisposeControl(ControlRef) CARBON_SYMBOL(DisposeControl);
@@ -187,6 +230,15 @@ OSStatus carbon_TXNSetSelection(TXNObject object, uint32_t start, uint32_t end) 
     carbon_txn_selection(object->model, &range.location, &range.length);
     ((void (*)(id, SEL, TextRange))objc_send)(object->text, SELECTOR("setSelectedRange:"), range);
     return noErr;
+}
+
+/// A click in the text makes it what is typed into. AppKit has the event too,
+/// and puts the insertion point where it was.
+void carbon_TXNClick(TXNObject, const void *) CARBON_SYMBOL(TXNClick);
+void carbon_TXNClick(TXNObject object, const void *event) {
+    if (!object || !event) return;
+    id window = SEND(object->text, "window");
+    if (window) SEND1(window, "makeFirstResponder:", object->text);
 }
 
 void carbon_TXNShowSelection(TXNObject, Boolean) CARBON_SYMBOL(TXNShowSelection);

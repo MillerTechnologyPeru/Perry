@@ -37,6 +37,13 @@ typedef struct control_property {
 #define KIND_CHECKBOX FOUR('c', 'b', 'o', 'x')
 #define KIND_RADIO_GROUP FOUR('r', 'g', 'r', 'p')
 #define KIND_EDIT_TEXT FOUR('e', 't', 'x', 't')
+#define KIND_SEARCH FOUR('s', 'r', 'f', 'd')
+#define KIND_COMBO FOUR('c', 'b', 'b', 'x')
+
+/// Whether its text is edited in it.
+static bool is_field(ControlRef control) {
+    return control->kind == KIND_EDIT_TEXT || control->kind == KIND_SEARCH || control->kind == KIND_COMBO;
+}
 
 static void write_value(ControlRef control);
 static void control_forget(ControlRef control);
@@ -126,25 +133,35 @@ static void perform(id self, SEL selector, id sender) {
                 write_value(group);
                 sender = group->view;
             }
-    for (action *found = actions; found; found = found->next)
-        if (found->sender == sender) {
-            WindowRef window = carbon_window_from(found->window);
-            // A control's command carries the control.
-            ControlRef control = NULL;
-            if (!found->menu)
-                for (control = controls; control && control->view != sender; control = control->next) {}
-            if (found->menu) carbon_menu_chosen(found->menu, found->item);
-            uint32_t command = found->command;
-            void *menu = found->menu;
-            uint16_t item = found->item;
-            if (control) {
-                carbon_GetControl32BitValue(control);   // as the user left it
-                if (send_hit(control, chosen_part(control), carbon_GetCurrentKeyModifiers()) != eventNotHandledErr) return;
-                if (window && !(window = carbon_window_from(window))) return;
-            }
-            carbon_process_command(command, control, menu, item, window ? window->target : NULL);
-            return;
-        }
+    action *found = actions;
+    while (found && found->sender != sender) found = found->next;
+    if (found && found->menu) {
+        WindowRef window = carbon_window_from(found->window);
+        uint32_t command = found->command;
+        void *menu = found->menu;
+        uint16_t item = found->item;
+        carbon_menu_chosen(menu, item);
+        carbon_process_command(command, NULL, menu, item, window ? window->target : NULL);
+        return;
+    }
+    // A control's command carries the control, and its handlers are told of
+    // it whether it has one or not.
+    ControlRef control = controls;
+    while (control && control->view != sender) control = control->next;
+    if (!control) control = carbon_accessory_owner(sender);
+    if (!found && !control) return;
+    WindowRef window = carbon_window_from(found ? found->window : control->window);
+    uint32_t command = found ? found->command : control->command;
+    if (control) {
+        int16_t part = chosen_part(control);
+        if (!carbon_standard_chosen(control, &part, &command)) return;
+        carbon_GetControl32BitValue(control);   // as the user left it
+        if (control->kind == KIND_RADIO_GROUP) part = chosen_part(control);
+        if (send_hit(control, part, carbon_GetCurrentKeyModifiers()) != eventNotHandledErr) return;
+        if (window && !(window = carbon_window_from(window))) return;
+        if (!command && !found) return;
+    }
+    carbon_process_command(command, control, NULL, 0, window ? window->target : NULL);
 }
 
 /// The object AppKit's controls and menu items send their actions to,
@@ -344,11 +361,13 @@ void carbon_control_show_state(ControlRef control, bool hidden, bool enabled) {
     if (!control->view || control->isRoot) return;
     ((void (*)(id, SEL, signed char))objc_send)(control->view, SELECTOR("setHidden:"), hidden ? 1 : 0);
     if (control->kind == KIND_BUTTON || control->kind == KIND_POPUP || control->kind == KIND_CHECKBOX ||
-        control->kind == KIND_EDIT_TEXT || control->kind == KIND_RADIO || control->kind == KIND_SLIDER ||
+        is_field(control) || control->kind == KIND_RADIO || control->kind == KIND_SLIDER ||
         (control->kind == KIND_SCROLLBAR && (!enabled || control->maximum > control->minimum)))
         ((void (*)(id, SEL, signed char))objc_send)(control->view, SELECTOR("setEnabled:"), enabled ? 1 : 0);
     for (int index = 0; index < control->radio_count; index++)
         ((void (*)(id, SEL, signed char))objc_send)(control->radios[index], SELECTOR("setEnabled:"), enabled ? 1 : 0);
+    if (carbon_is_standard(control)) carbon_tell_flag(control, "setEnabled:", enabled);
+    carbon_accessory_enable(control, enabled);
 }
 
 OSStatus carbon_ActivateControl(ControlRef control) CARBON_SYMBOL(ActivateControl);
@@ -386,6 +405,7 @@ void carbon_DisposeControl(ControlRef control) {
 
 void carbon_control_free(ControlRef control) {
     control_forget(control);
+    carbon_accessory_forget(control);
     for (ControlRef *link = &controls; *link; link = &(*link)->next)
         if (*link == control) {
             *link = control->next;
@@ -467,13 +487,15 @@ static void write_value(ControlRef control) {
         ((void (*)(id, SEL, long))objc_send)(control->radios[index], SELECTOR("setState:"), index + 1 == control->value ? 1 : 0);
 }
 
-void carbon_control_show_value(ControlRef control) { write_value(control); }
+void carbon_control_show_value(ControlRef control) {
+    if (!carbon_standard_show(control)) write_value(control);
+}
 
 /// What AppKit shows is written even if it is the value already: the user may
 /// have changed that.
 static void set_value(ControlRef control, int32_t value) {
     carbon_view_set_value(control, value);
-    write_value(control);
+    carbon_control_show_value(control);
 }
 
 static void set_limits(ControlRef control, int32_t minimum, int32_t maximum) {
@@ -483,6 +505,7 @@ static void set_limits(ControlRef control, int32_t minimum, int32_t maximum) {
 
 int32_t carbon_GetControl32BitValue(ControlRef control) {
     if (!(control = control_from(control))) return 0;
+    if (carbon_is_standard(control)) return control->value;
     int32_t value = read_value(control);
     if (value != control->value) carbon_view_set_value(control, value);
     return value;
@@ -540,6 +563,8 @@ OSErr carbon_GetControlData(ControlRef control, int16_t part, OSType tag, size_t
 OSErr carbon_GetControlData(ControlRef control, int16_t part, OSType tag, size_t size, void *data, size_t *actual) {
     (void)part;
     if (!(control = control_from(control))) return paramErr;
+    OSErr status = carbon_standard_get(control, part, tag, size, data, actual);
+    if (status != eventNotHandledErr) return status;
     uintptr_t callback;
     if (control->pane && carbon_pane_get(control->pane, tag, &callback)) {
         if (actual) *actual = sizeof callback;
@@ -557,12 +582,12 @@ OSErr carbon_GetControlData(ControlRef control, int16_t part, OSType tag, size_t
         if (data && size >= sizeof(MenuRef)) *(MenuRef *)data = control->menu;
         return noErr;
     }
-    if (tag == FOUR('c', 'f', 's', 't') && control->view && control->kind != KIND_BUTTON) {
+    if (tag == FOUR('c', 'f', 's', 't') && control->view && (control->kind == KIND_STATIC || is_field(control))) {
         if (actual) *actual = sizeof(id);
         if (data && size >= sizeof(id)) *(id *)data = SEND(SEND(control->view, "stringValue"), "copy");
         return noErr;
     }
-    return -30583;   // errDataNotSupported
+    return -30581;   // errDataNotSupported
 }
 
 /// A pop-up button's menu, which an application fills and counts to set
@@ -589,22 +614,30 @@ OSErr carbon_GetControlDataSize(ControlRef control, int16_t part, OSType tag, si
 /// Whether the control's text is a title AppKit puts beside or in it, rather
 /// than its value.
 static bool titled(ControlRef control) {
-    return control->kind == KIND_BUTTON || control->kind == KIND_CHECKBOX || control->kind == KIND_RADIO || control->kind == KIND_GROUP;
+    return control->kind == KIND_BUTTON || control->kind == KIND_CHECKBOX || control->kind == KIND_RADIO || control->kind == KIND_GROUP ||
+           control->kind == FOUR('b', 'e', 'v', 'l');
+}
+
+/// Those whose title StandardControls.swift puts in them.
+static bool titled_there(ControlRef control) {
+    return control->kind == FOUR('d', 'i', 's', 't') || control->kind == FOUR('c', 'g', 'r', 'p') || control->kind == FOUR('p', 'g', 'r', 'p');
 }
 
 static bool has_text(ControlRef control) {
-    return control->view && !control->isRoot && (titled(control) || control->kind == KIND_STATIC || control->kind == KIND_EDIT_TEXT);
+    return control->view && !control->isRoot && (titled(control) || titled_there(control) || control->kind == KIND_STATIC || is_field(control));
 }
 
 bool carbon_control_set_text(ControlRef control, id text) {
     if (!has_text(control)) return false;
-    if (titled(control)) SEND1(control->view, "setTitle:", text);
+    if (titled_there(control)) carbon_standard_set_title(control, text);
+    else if (titled(control)) SEND1(control->view, "setTitle:", text);
     else SEND1(control->view, "setStringValue:", text);
     return true;
 }
 
 id carbon_control_copy_text(ControlRef control) {
     if (!has_text(control)) return NULL;
+    if (titled_there(control)) return carbon_standard_copy_title(control);
     return SEND(titled(control) ? SEND(control->view, "title") : SEND(control->view, "stringValue"), "copy");
 }
 
@@ -615,6 +648,8 @@ OSErr carbon_SetControlData(ControlRef control, int16_t part, OSType tag, size_t
 OSErr carbon_SetControlData(ControlRef control, int16_t part, OSType tag, size_t size, const void *data) {
     (void)part;
     if (!(control = control_from(control)) || !data) return paramErr;
+    OSErr status = carbon_standard_set(control, part, tag, size, data);
+    if (status != eventNotHandledErr) return status;
     if (control->pane && size == sizeof(uintptr_t)) {
         uintptr_t callback;
         memcpy(&callback, data, size);
@@ -791,8 +826,8 @@ id carbon_button_view(id title, uint32_t command, WindowRef window, int type) {
 OSStatus carbon_CreatePushButtonControl(WindowRef window, const Rect *bounds, id title, ControlRef *out)
     CARBON_SYMBOL(CreatePushButtonControl);
 OSStatus carbon_CreatePushButtonControl(WindowRef window, const Rect *bounds, id title, ControlRef *out) {
-    if (!(window = carbon_window_from(window)) || !bounds || !out) return paramErr;
-    *out = carbon_control_new(window, NULL, carbon_button_view(title, 0, window, 0), bounds, FOUR('b', 'u', 't', 'n'));
+    if (!bounds || !out || (window && !(window = carbon_window_from(window)))) return paramErr;
+    *out = carbon_control_create(window, bounds, carbon_button_view(title, 0, window, 0), FOUR('b', 'u', 't', 'n'));
     return *out ? noErr : memFullErr;
 }
 
@@ -800,10 +835,10 @@ OSStatus carbon_CreateStaticTextControl(WindowRef window, const Rect *bounds, id
     CARBON_SYMBOL(CreateStaticTextControl);
 OSStatus carbon_CreateStaticTextControl(WindowRef window, const Rect *bounds, id text, const void *style, ControlRef *out) {
     (void)style;
-    if (!(window = carbon_window_from(window)) || !bounds || !out) return paramErr;
+    if (!bounds || !out || (window && !(window = carbon_window_from(window)))) return paramErr;
     id label = carbon_label_view(text, false);
     carbon_label_fit(label, bounds, false);
-    *out = carbon_control_new(window, NULL, label, bounds, FOUR('s', 't', 'x', 't'));
+    *out = carbon_control_create(window, bounds, label, FOUR('s', 't', 'x', 't'));
     return *out ? noErr : memFullErr;
 }
 
@@ -905,34 +940,16 @@ OSStatus carbon_HIScrollViewCreate(uint32_t options, ControlRef *out) {
     return *out ? noErr : memFullErr;
 }
 
-/// An image view: its image a CGImage, as the layer's contents.
-OSStatus carbon_HIImageViewSetImage(ControlRef control, void *image) CARBON_SYMBOL(HIImageViewSetImage);
-OSStatus carbon_HIImageViewSetImage(ControlRef control, void *image) {
-    if (!(control = control_from(control)) || !control->view || control->isRoot) return paramErr;
+/// An image view's image, a CGImage, as its layer's contents.
+void carbon_image_view_show(ControlRef control, void *image) {
     ((void (*)(id, SEL, signed char))objc_send)(control->view, SELECTOR("setWantsLayer:"), 1);
     ((void (*)(id, SEL, void *))objc_send)(SEND(control->view, "layer"), SELECTOR("setContents:"), image);
-    return noErr;
-}
-
-OSStatus carbon_HIImageViewSetScaleToFit(ControlRef control, Boolean scale) CARBON_SYMBOL(HIImageViewSetScaleToFit);
-OSStatus carbon_HIImageViewSetScaleToFit(ControlRef control, Boolean scale) {
-    (void)scale;
-    return control_from(control) ? noErr : paramErr;
-}
-
-/// An image view, hidden until the program shows it.
-OSStatus carbon_HIImageViewCreate(void *image, ControlRef *out) CARBON_SYMBOL(HIImageViewCreate);
-OSStatus carbon_HIImageViewCreate(void *image, ControlRef *out) {
-    if (!out) return paramErr;
-    *out = carbon_control_for_class("com.apple.HIImageView");
-    if (!*out) return memFullErr;
-    return image ? carbon_HIImageViewSetImage(*out, image) : noErr;
 }
 
 ControlRef carbon_control_for_class(const char *identifier) {
     static const struct { const char *name; OSType kind; const char *view; } classes[] = {
         {"HIStaticTextView", KIND_STATIC, NULL}, {"HIPushButton", KIND_BUTTON, NULL}, {"HICheckBox", KIND_CHECKBOX, NULL},
-        {"HIRadioButton", KIND_RADIO, NULL}, {"HITextField", KIND_EDIT_TEXT, "NSTextField"}, {"HISearchField", KIND_EDIT_TEXT, "NSSearchField"},
+        {"HIRadioButton", KIND_RADIO, NULL}, {"HITextField", KIND_EDIT_TEXT, "NSTextField"}, {"HISearchField", KIND_SEARCH, "NSSearchField"},
         {"HIScrollBar", KIND_SCROLLBAR, "NSScroller"}, {"HIPopupButton", KIND_POPUP, "NSPopUpButton"}, {"HISlider", KIND_SLIDER, "NSSlider"},
         {"HIProgressBar", KIND_PROGRESS, "NSProgressIndicator"}, {"HIRelevanceBar", KIND_PROGRESS, "NSLevelIndicator"},
         {"HIGroupBox", KIND_GROUP, "NSBox"}, {"HIUserPane", KIND_USER, "NSView"}, {"HIImageView", KIND_IMAGE, "NSView"},
@@ -951,8 +968,21 @@ ControlRef carbon_control_for_class(const char *identifier) {
             if (control) control->unicodeText = kind == KIND_EDIT_TEXT;
             return control;
         }
+    OSType kind = identifier ? carbon_standard_kind(identifier) : 0;
+    id standard = kind ? carbon_standard_view(kind) : NULL;
+    if (standard) return control_make(standard, kind, false);
     return control_make(SEND(SEND(CLASS("NSView"), "alloc"), "init"), KIND_PROGRAM, false);
 }
+
+ControlRef carbon_control_create(WindowRef window, const Rect *bounds, id view, OSType kind) {
+    if (window) return carbon_control_new(window, NULL, view, bounds, kind);
+    ControlRef control = control_make(view, kind, bounds != NULL);
+    if (control && bounds) carbon_view_set_bounds(control, bounds);
+    return control;
+}
+
+/// A checkbox, or a radio button, out of any window.
+id carbon_choice_view(id title, bool radio) { return choice_button(title, radio ? 4 : 3, false); }
 
 bool carbon_control_is_custom(ControlRef control) { return control->kind == KIND_PROGRAM; }
 
@@ -1006,10 +1036,10 @@ static Point local_mouse(WindowRef window, Point global) {
 OSStatus carbon_CreateCheckBoxControl(WindowRef window, const Rect *bounds, id title, int32_t value, Boolean autoToggle, ControlRef *out)
     CARBON_SYMBOL(CreateCheckBoxControl);
 OSStatus carbon_CreateCheckBoxControl(WindowRef window, const Rect *bounds, id title, int32_t value, Boolean autoToggle, ControlRef *out) {
-    (void)autoToggle;   // AppKit's always does
-    if (!(window = carbon_window_from(window)) || !bounds || !out) return paramErr;
-    *out = carbon_control_new(window, NULL, choice_button(title, 3, false), bounds, KIND_CHECKBOX);
+    if (!bounds || !out || (window && !(window = carbon_window_from(window)))) return paramErr;
+    *out = carbon_control_create(window, bounds, choice_button(title, 3, false), KIND_CHECKBOX);
     if (!*out) return memFullErr;
+    carbon_standard_set_toggles(*out, autoToggle);
     set_value(*out, value);
     return noErr;
 }
@@ -1018,10 +1048,10 @@ OSStatus carbon_CreateEditUnicodeTextControl(WindowRef window, const Rect *bound
     CARBON_SYMBOL(CreateEditUnicodeTextControl);
 OSStatus carbon_CreateEditUnicodeTextControl(WindowRef window, const Rect *bounds, id text, Boolean password, const void *style, ControlRef *out) {
     (void)style;
-    if (!(window = carbon_window_from(window)) || !bounds || !out) return paramErr;
+    if (!bounds || !out || (window && !(window = carbon_window_from(window)))) return paramErr;
     id field = SEND(SEND(objc_class(password ? "NSSecureTextField" : "NSTextField"), "alloc"), "init");
     if (text) SEND1(field, "setStringValue:", text);
-    *out = carbon_control_new(window, NULL, field, bounds, KIND_EDIT_TEXT);
+    *out = carbon_control_create(window, bounds, field, KIND_EDIT_TEXT);
     if (!*out) return memFullErr;
     (*out)->unicodeText = true;
     return noErr;
@@ -1029,8 +1059,8 @@ OSStatus carbon_CreateEditUnicodeTextControl(WindowRef window, const Rect *bound
 
 OSStatus carbon_CreateUserPaneControl(WindowRef window, const Rect *bounds, uint32_t features, ControlRef *out) CARBON_SYMBOL(CreateUserPaneControl);
 OSStatus carbon_CreateUserPaneControl(WindowRef window, const Rect *bounds, uint32_t features, ControlRef *out) {
-    if (!(window = carbon_window_from(window)) || !bounds || !out) return paramErr;
-    *out = carbon_control_new(window, NULL, SEND(SEND(CLASS("NSView"), "alloc"), "init"), bounds, KIND_USER);
+    if (!bounds || !out || (window && !(window = carbon_window_from(window)))) return paramErr;
+    *out = carbon_control_create(window, bounds, SEND(SEND(CLASS("NSView"), "alloc"), "init"), KIND_USER);
     if (!*out) return memFullErr;
     (*out)->pane = carbon_pane_create((int16_t)features);
     carbon_view_features_changed(*out);
@@ -1040,10 +1070,10 @@ OSStatus carbon_CreateUserPaneControl(WindowRef window, const Rect *bounds, uint
 OSStatus carbon_CreateGroupBoxControl(WindowRef window, const Rect *bounds, id title, Boolean primary, ControlRef *out) CARBON_SYMBOL(CreateGroupBoxControl);
 OSStatus carbon_CreateGroupBoxControl(WindowRef window, const Rect *bounds, id title, Boolean primary, ControlRef *out) {
     (void)primary;
-    if (!(window = carbon_window_from(window)) || !bounds || !out) return paramErr;
+    if (!bounds || !out || (window && !(window = carbon_window_from(window)))) return paramErr;
     id box = SEND(SEND(CLASS("NSBox"), "alloc"), "init");
     SEND1(box, "setTitle:", title ? title : carbon_string(""));
-    *out = carbon_control_new(window, NULL, box, bounds, KIND_GROUP);
+    *out = carbon_control_create(window, bounds, box, KIND_GROUP);
     return *out ? noErr : memFullErr;
 }
 
@@ -1185,10 +1215,10 @@ OSStatus carbon_SetControlFontStyle(ControlRef control, const void *style) CARBO
 OSStatus carbon_CreateEditTextControl(WindowRef window, const Rect *bounds, id text, Boolean password, Boolean inlineInput,
                                       const void *style, ControlRef *out) {
     (void)inlineInput;
-    if (!(window = carbon_window_from(window)) || !bounds || !out) return paramErr;
+    if (!bounds || !out || (window && !(window = carbon_window_from(window)))) return paramErr;
     id field = SEND(SEND(objc_class(password ? "NSSecureTextField" : "NSTextField"), "alloc"), "init");
     SEND1(field, "setStringValue:", text ? text : carbon_string(""));
-    *out = carbon_control_new(window, NULL, field, bounds, KIND_EDIT_TEXT);
+    *out = carbon_control_create(window, bounds, field, KIND_EDIT_TEXT);
     if (!*out) return memFullErr;
     if (style) carbon_SetControlFontStyle(*out, style);
     return noErr;
@@ -1377,7 +1407,7 @@ OSStatus carbon_SetControlFontStyle(ControlRef control, const void *style) {
     if (!(control = control_from(control))) return errUnknownControl;
     const ControlFontStyleRec *record = style;
     if (!record || !control->view || control->isRoot) return noErr;
-    bool text = control->kind == KIND_STATIC || control->kind == KIND_EDIT_TEXT || control->kind == KIND_BUTTON ||
+    bool text = control->kind == KIND_STATIC || is_field(control) || control->kind == KIND_BUTTON ||
                 control->kind == KIND_CHECKBOX || control->kind == KIND_RADIO;
     if (!text) return noErr;
     if (record->flags & 0x0002) {   // kControlUseSizeMask
@@ -1399,7 +1429,7 @@ OSStatus carbon_SetControlFontStyle(ControlRef control, const void *style) {
 
 static OSType kind_code(ControlRef control) {
     switch (control->kind) {
-    case KIND_BUTTON: return FOUR('p', 'u', 's', 'h');
+    case KIND_BUTTON: return control->procID == 374 || control->procID == 375 ? FOUR('p', 'i', 'c', 'n') : FOUR('p', 'u', 's', 'h');
     case KIND_POPUP: return FOUR('p', 'o', 'p', 'b');
     case KIND_PROGRAM: return FOUR('b', 'a', 's', 'e');
     case KIND_EDIT_TEXT: return control->unicodeText ? FOUR('e', 'u', 't', 'x') : KIND_EDIT_TEXT;
@@ -1733,11 +1763,12 @@ int16_t carbon_control_part(ControlRef control, Point point) {
         return (int16_t)((long (*)(int16_t, ControlRef, int16_t, long))control->definition)(
             (int16_t)(control->procID & 15), control, testCntl, (long)((uint32_t)(uint16_t)point.v << 16 | (uint16_t)point.h));
     if (!in_rect(point, &control->bounds)) return 0;
+    if (carbon_is_standard(control)) return carbon_standard_part(control, point);
     switch (control->kind) {
     case KIND_BUTTON: return kControlButtonPart;
     case KIND_CHECKBOX: case KIND_RADIO: return kControlCheckBoxPart;
     case KIND_POPUP: return kControlMenuPart;
-    case KIND_EDIT_TEXT: return kControlEditTextPart;
+    case KIND_EDIT_TEXT: case KIND_SEARCH: case KIND_COMBO: return kControlEditTextPart;
     case KIND_SLIDER: return kControlIndicatorPart;
     case KIND_SCROLLBAR: {
         if (control->maximum <= control->minimum) return 0;
@@ -1834,7 +1865,7 @@ int16_t carbon_TrackControl(ControlRef control, Point start, void *action) {
         set_value(control, chosen & 0xFFFF);
         return kControlMenuPart;
     }
-    if (control->kind == KIND_EDIT_TEXT) {
+    if (is_field(control)) {
         // A click in a field makes it the one typed into.
         carbon_window_set_focus(window, control, kControlEditTextPart);
         while (carbon_track_mouse(&global)) {}
@@ -1893,6 +1924,7 @@ int16_t carbon_TrackControl(ControlRef control, Point start, void *action) {
     mouse = local_mouse(window, global);
     inside = carbon_TestControl(control, mouse) == part;
     carbon_view_set_hilite(control, 0);
+    if (inside) carbon_standard_tracked(control, part);
     return inside ? part : 0;
 }
 
@@ -2022,19 +2054,19 @@ OSStatus carbon_HandleControlDragReceive(ControlRef control, void *drag) {
 // MARK: The keyboard
 
 static bool focusable(ControlRef control) {
-    return !control->isRoot && (control->kind == KIND_EDIT_TEXT || control->kind == KIND_PROGRAM) && carbon_IsControlVisible(control) &&
+    return !control->isRoot && (is_field(control) || control->kind == KIND_PROGRAM) && carbon_IsControlVisible(control) &&
            carbon_IsControlActive(control) && carbon_IsControlEnabled(control);
 }
 
 /// A text field's editing, which is AppKit's.
 bool carbon_control_is_editing(ControlRef control) {
-    if (control->kind != KIND_EDIT_TEXT || !control->view || !control->window) return false;
+    if (!is_field(control) || !control->view || !control->window) return false;
     id responder = SEND(control->window->nswindow, "firstResponder");
     return responder && (control->view == responder || SEND(control->view, "currentEditor") == responder);
 }
 
 bool carbon_control_edit(ControlRef control) {
-    if (control->kind != KIND_EDIT_TEXT || !focusable(control)) return false;
+    if (!is_field(control) || !focusable(control)) return false;
     if (!carbon_control_is_editing(control)) SEND1(control->window->nswindow, "makeFirstResponder:", control->view);
     return true;
 }
@@ -2062,7 +2094,7 @@ OSStatus carbon_SetKeyboardFocus(WindowRef window, ControlRef control, int16_t p
     if (!(window = carbon_window_from(window))) return errInvalidWindowRef;
     if (!(control = control_from(control)) || part == 0) return carbon_ClearKeyboardFocus(window);   // kControlFocusNoPart
     if (control->window != window) return errUnknownControl;
-    if (control->kind != KIND_EDIT_TEXT && control->kind != KIND_PROGRAM) return errControlDoesntSupportFocus;
+    if (!is_field(control) && control->kind != KIND_PROGRAM) return errControlDoesntSupportFocus;
     if (!focusable(control)) return errCouldntSetFocus;
     return carbon_window_set_focus(window, control, part);
 }
@@ -2081,7 +2113,7 @@ OSStatus carbon_ReverseKeyboardFocus(WindowRef window) {
 /// lets by is typed into the field, which is then the part that was hit.
 int16_t carbon_HandleControlKey(ControlRef control, int16_t keyCode, int16_t charCode, uint16_t modifiers) CARBON_SYMBOL(HandleControlKey);
 int16_t carbon_HandleControlKey(ControlRef control, int16_t keyCode, int16_t charCode, uint16_t modifiers) {
-    if (!(control = control_from(control)) || control->kind != KIND_EDIT_TEXT || !focusable(control)) return 0;
+    if (!(control = control_from(control)) || !is_field(control) || !focusable(control)) return 0;
     if (control->keyFilter &&
         ((int16_t (*)(ControlRef, int16_t *, int16_t *, uint16_t *))control->keyFilter)(control, &keyCode, &charCode, &modifiers) == 1)
         return 0;   // kControlKeyFilterBlockKey

@@ -256,7 +256,7 @@ public func HIViewSetUpTextColor(_ view: ControlRef?, _ context: UnsafeMutableRa
 }
 
 /// HIViewContentInfo, packed to 2 bytes: a type, and a pointer or number.
-private enum ImageContent {
+enum ImageContent {
     static let image: Int16 = 134, cocoaImage: Int16 = 139, icon: Int16 = 132
     static let size = 2 + max(8, MemoryLayout<UnsafeRawPointer>.size)
 
@@ -273,7 +273,7 @@ func releaseImage(_ image: (type: Int16, content: UnsafeMutableRawPointer)?) {
     if image.type == ImageContent.icon { _ = ReleaseIconRef(image.content) }
 }
 
-private func retainImage(_ type: Int16, _ content: UnsafeMutableRawPointer?) {
+func retainImage(_ type: Int16, _ content: UnsafeMutableRawPointer?) {
     if ImageContent.isObject(type) { retainObject(content) }
     if type == ImageContent.icon, let content { _ = AcquireIconRef(content) }
 }
@@ -282,12 +282,8 @@ private func retainImage(_ type: Int16, _ content: UnsafeMutableRawPointer?) {
 public func HIViewSetImageContent(_ view: ControlRef?, _ part: Int16, _ info: UnsafeRawPointer?) -> Int32 {
     guard let view = find(view) else { return noView }
     guard let info else { return paramErr }
-    guard view.control.pointee.kind == code("butn") || view.control.pointee.kind == code("imag") else { return dataNotSupported }
-    let type = ImageContent.type(info), content = ImageContent.content(info)
-    if type != 0 { retainImage(type, content) }
-    releaseImage(view.image)
-    view.image = type == 0 ? nil : content.map { (type, $0) }
-    _ = carbon_control_set_image(view.control, ImageContent.isObject(type) ? content : nil, type == ImageContent.cocoaImage)
+    guard StandardKind.showImages.contains(view.kind) else { return dataNotSupported }
+    view.setImage(info)
     return 0
 }
 
@@ -295,7 +291,7 @@ public func HIViewSetImageContent(_ view: ControlRef?, _ part: Int16, _ info: Un
 public func HIViewCopyImageContentWithSize(_ view: ControlRef?, _ part: Int16, _ size: UInt, _ out: UnsafeMutableRawPointer?) -> Int32 {
     guard let view = find(view) else { return noView }
     guard let out, size >= 2 + MemoryLayout<UnsafeRawPointer>.size, size <= ImageContent.size else { return paramErr }
-    guard view.control.pointee.kind == code("butn") || view.control.pointee.kind == code("imag") else { return dataNotSupported }
+    guard StandardKind.showImages.contains(view.kind) else { return dataNotSupported }
     out.initializeMemory(as: UInt8.self, repeating: 0, count: Int(size))
     out.storeBytes(of: view.image?.type ?? 0, as: Int16.self)
     if let image = view.image {

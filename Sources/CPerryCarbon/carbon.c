@@ -27,12 +27,14 @@
 
 id (*objc_send)(id, SEL, ...);
 id (*objc_send_stret)(id, SEL, ...);
+id (*objc_send_rect)(id, SEL, ...);
 SEL (*objc_selector)(const char *);
 id (*objc_class)(const char *);
 void *(*carbon_lookup)(const char *library, const char *name);
 
 // HIObject.h's constant strings, made when the provider starts.
 #define HI_STRINGS(STRING) \
+    STRING(kHITextViewClassID, "com.apple.HITextView") \
     STRING(kHIObjectInitParamUserName, "username") \
     STRING(kHIObjectInitParamDescription, "description") \
     STRING(kHIObjectInitParamEventName, "eventname") \
@@ -58,6 +60,10 @@ void perry_provider_startup(const perry_startup_info *info) {
     const char *objc = "/usr/lib/libobjc.A.dylib";
     objc_send = (id (*)(id, SEL, ...))info->lookup_symbol(objc, "_objc_msgSend");
     objc_send_stret = objc_send;
+    objc_send_rect = (id (*)(id, SEL, ...))info->lookup_symbol(objc, "_objc_msgSend_stret");
+#if defined(__aarch64__)
+    objc_send_rect = objc_send;   // a rectangle is four registers, and there is no other send
+#endif
 #if defined(__powerpc__) && !defined(__powerpc64__)
     // On 32-bit PowerPC, objc_msgSend takes Darwin's arguments, which
     // differ from this code's where they're floating point or structures
@@ -67,7 +73,7 @@ void perry_provider_startup(const perry_startup_info *info) {
     void *linux_send = dlsym(NULL, "perry_ppc_send");
     if (linux_send) objc_send = (id (*)(id, SEL, ...))linux_send;
     void *linux_send_stret = dlsym(NULL, "perry_ppc_send_stret");
-    if (linux_send_stret) objc_send_stret = (id (*)(id, SEL, ...))linux_send_stret;
+    if (linux_send_stret) objc_send_rect = objc_send_stret = (id (*)(id, SEL, ...))linux_send_stret;
 #endif
     objc_selector = (SEL (*)(const char *))info->lookup_symbol(objc, "_sel_registerName");
     objc_class = (id (*)(const char *))info->lookup_symbol(objc, "_objc_getClass");
