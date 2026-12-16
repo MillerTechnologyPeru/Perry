@@ -426,3 +426,9 @@ public func mediaMusicDeviceStopNote(
     guard let inUnit else { return kAudio_ParamError }
     return AudioToolbox.MusicDeviceStopNote(unitContext(inUnit).native, inGroupID, inNoteInstanceID, inOffsetSampleFrame)
 }
+
+// The guest embeds the public unit in parameter and property events.
+func listenerUnit(_ context: UnsafeMutableRawPointer) -> (AudioUnit, UInt) {
+    let box = unitContext(context)
+    return (box.native, box.publicHandle)
+}

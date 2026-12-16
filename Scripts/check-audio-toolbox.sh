@@ -9,7 +9,7 @@ fi
 library=$(CDPATH= cd -- "$(dirname -- "$1")" && pwd)/$(basename -- "$1")
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
-for test in unit_graph unit_process queue_runloop music file converter session; do
+for test in unit_graph unit_process queue_runloop music file converter session listener; do
     "${CC:-cc}" -rdynamic -I "$root/Sources/PerryAudioToolbox/include" \
         -I "$root/Sources/PerryInterface/include" \
         "$root/Tests/AudioToolboxIntegration/$test.c" -ldl -pthread -o "$tmp/$test"
