@@ -48,6 +48,9 @@ public struct EngineParagraph {
     public var paragraphSpacing = 0.0
     public var paragraphSpacingBefore = 0.0
 
+    /// Whether strings may be drawn a little tighter rather than cut.
+    public var tightens = true
+
     /// CTLineBoundsOptions. They are kept for who asks: lines' edges are
     /// where their first and last characters' are all the same.
     public var lineBounds: UInt = 0
@@ -162,16 +165,18 @@ extension EngineParagraph {
 // MARK: - For the engine
 
 extension EngineParagraph {
-    var style: ParagraphStyle {
-        var style = ParagraphStyle()
-        style.alignment = switch alignment {
+    static func alignment(_ alignment: Int) -> ParagraphStyle.Alignment {
+        switch alignment {
         case 0: .left
         case 1: .center
         case 2: .right
         case 3: .justified
         default: .natural
         }
-        style.breaking = switch lineBreakMode {
+    }
+
+    static func breaking(_ mode: Int) -> ParagraphStyle.Breaking {
+        switch mode {
         case 1: .characters
         case 2: .clipped
         case 3: .truncated(.start)
@@ -179,6 +184,12 @@ extension EngineParagraph {
         case 5: .truncated(.middle)
         default: .words
         }
+    }
+
+    var style: ParagraphStyle {
+        var style = ParagraphStyle()
+        style.alignment = Self.alignment(alignment)
+        style.breaking = Self.breaking(lineBreakMode)
         (style.firstLineIndent, style.indent, style.tailIndent) = (firstLineHeadIndent, headIndent, tailIndent)
         (style.lineHeightMultiple, style.minimumLineHeight, style.maximumLineHeight) = (lineHeightMultiple, minimumLineHeight, maximumLineHeight)
         style.lineSpacing = lineSpacing
