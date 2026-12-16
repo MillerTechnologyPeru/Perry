@@ -76,12 +76,12 @@ enum Registry {
         },
     ]
 
-    static func entry(_ handle: Handle) -> RegistryEntry? { HardwareBridge.entry(handle) ?? entries[handle] ?? Discs.entry(handle) }
+    static func entry(_ handle: Handle) -> RegistryEntry? { HardwareBridge.entry(handle) ?? entries[handle] ?? Discs.entry(handle) ?? USBDisks.entry(handle) }
 
-    /// An entry's children: the discs are the platform device's.
+    /// An entry's children: the discs and USB devices are the platform device's.
     static func children(of handle: Handle) -> [Handle] {
-        entries.filter { $0.key != platformHandle && $0.value.parent == handle }.map(\.key).sorted() + HardwareBridge.children(of: handle) + (handle == platformHandle ? Discs.handles() : [])
-            + (Discs.partition(of: handle).map { [$0] } ?? [])
+        entries.filter { $0.key != platformHandle && $0.value.parent == handle }.map(\.key).sorted() + HardwareBridge.children(of: handle) + (handle == platformHandle ? Discs.handles() + USBDisks.deviceHandles() : [])
+            + (Discs.partition(of: handle).map { [$0] } ?? []) + USBDisks.children(of: handle)
     }
 
     /// The entries a matching dictionary matches: by IOProviderClass (the
@@ -100,11 +100,19 @@ enum Registry {
             let discs = (Discs.handles() + Discs.partitionHandles()).filter { handle in
                 Discs.entry(handle).map { Discs.matches($0, className: name) } ?? false
             }
-            return entries.filter { $0.value.className == name || (name == "IOService" && $0.key != rootHandle) }.map(\.key).sorted() + discs
+            // A USB device is asked for by its vendor and product too.
+            let disks = USBDisks.matching(className: name, bsdName: nil).filter { handle in
+                ["idVendor", "idProduct"].allSatisfy { key in
+                    guard let wanted = dictionary.object(key) else { return true }
+                    return USBDisks.entry(handle)?.property(key)?.isEqual(wanted) ?? false
+                }
+            }
+            return entries.filter { $0.value.className == name || (name == "IOService" && $0.key != rootHandle) }.map(\.key).sorted() + discs + disks
         }
         if let device = dictionary.object("BSD Name"), device.isString {
             let name = device.stringValue
             return (Discs.handles() + Discs.partitionHandles()).filter { Discs.entry($0)?.property("BSD Name")?.stringValue == name }
+                + USBDisks.matching(className: nil, bsdName: name)
         }
         if let name = dictionary.object("IONameMatch"), name.isString {
             return entries.filter { $0.value.name == name.stringValue }.map(\.key).sorted()
@@ -253,6 +261,7 @@ public func IOObjectConformsTo(_ object: Handle, _ name: UnsafePointer<CChar>?) 
     guard let name, let entry = Registry.entry(object) else { return 0 }
     let wanted = String(cString: name)
     if let result = HardwareBridge.conforms(object, to: wanted) { return result ? 1 : 0 }
+    if entry.className == "IOMedia", wanted == "IOStorage" { return 1 }
     if entry.className == "IOCDMedia" || entry.className == "IODVDMedia", wanted == "IOMedia" || wanted == "IOStorage" { return 1 }
     return entry.className == wanted || wanted == "IOService" || wanted == "IORegistryEntry" ? 1 : 0
 }
