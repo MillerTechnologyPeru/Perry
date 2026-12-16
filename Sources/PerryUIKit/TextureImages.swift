@@ -12,6 +12,15 @@ enum TextureImages {
         let height: Int
         var bytes: [UInt8]
         var bytesPerRow: Int { width * 4 }
+
+        /// Puts the last row first.
+        mutating func flip() {
+            let rowBytes = bytesPerRow
+            for top in 0..<height / 2 {
+                let other = height - 1 - top
+                for offset in 0..<rowBytes { bytes.swapAt(top * rowBytes + offset, other * rowBytes + offset) }
+            }
+        }
     }
 
     /// The first image in a file.
@@ -38,17 +47,11 @@ enum TextureImages {
             }
             defer { CG.release(context) }
             CG.drawImage(context, CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)), image)
-            guard flipped, let base = buffer.baseAddress else { return true }
-            var row = [UInt8](repeating: 0, count: rowBytes)
-            for top in 0..<height / 2 {
-                let a = base + top * rowBytes, b = base + (height - 1 - top) * rowBytes
-                row.withUnsafeMutableBytes { $0.baseAddress!.copyMemory(from: a, byteCount: rowBytes) }
-                a.copyMemory(from: b, byteCount: rowBytes)
-                row.withUnsafeBytes { b.copyMemory(from: $0.baseAddress!, byteCount: rowBytes) }
-            }
             return true
         }
-        return drawn ? pixels : nil
+        guard drawn else { return nil }
+        if flipped { pixels.flip() }
+        return pixels
     }
 
     /// The number of levels down to one pixel.
