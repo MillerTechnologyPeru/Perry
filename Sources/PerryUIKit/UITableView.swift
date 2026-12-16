@@ -246,6 +246,13 @@ open class UITableViewCell: UIView {
         cell.backgroundView = view
         if let view { insertSubview(view, at: 0) }
     }
+    @ObjCMethod("setSelectedBackgroundColor:") final func setSelectionColor(_ color: UIColor?) {
+        guard let color else { setSelectedBackgroundView(nil); return }
+        let background = UIView()
+        background.setBackgroundColor(color)
+        setSelectedBackgroundView(background)
+        showSelection()
+    }
     @ObjCMethod("selectedBackgroundView") func selectedBackgroundView() -> UIView? { cell.selectedBackgroundView }
     @ObjCMethod("setSelectedBackgroundView:") func setSelectedBackgroundView(_ view: UIView?) { cell.selectedBackgroundView = view }
     @ObjCMethod("accessoryType") func accessoryType() -> Int { cell.accessoryType }
@@ -630,6 +637,8 @@ final class TableState: ObjectState {
     var automaticRows: Set<RowPath> = []
     var measuredHeights: [RowPath: CGFloat] = [:]
     var updating = 0
+    var sectionIndexColor: UIColor?
+    var sectionIndexBackgroundColor: UIColor?
 }
 
 @ObjCClass("UITableView")
@@ -720,6 +729,20 @@ open class UITableView: UIScrollView {
     @ObjCMethod("setEstimatedSectionFooterHeight:") func setEstimatedSectionFooterHeight(_ height: CGFloat) {
         table.estimatedSectionFooterHeight = height
     }
+    @ObjCMethod("_setTopPadding:") final func setTopPadding(_ padding: CGFloat) {
+        var inset = contentInset()
+        inset.top = padding
+        setContentInset(inset)
+    }
+    @ObjCMethod("_setBottomPadding:") final func setBottomPadding(_ padding: CGFloat) {
+        var inset = contentInset()
+        inset.bottom = padding
+        setContentInset(inset)
+    }
+    @ObjCMethod("sectionIndexColor") final func sectionIndexColor() -> UIColor? { table.sectionIndexColor }
+    @ObjCMethod("setSectionIndexColor:") final func setSectionIndexColor(_ color: UIColor?) { table.sectionIndexColor = color }
+    @ObjCMethod("sectionIndexBackgroundColor") final func sectionIndexBackgroundColor() -> UIColor? { table.sectionIndexBackgroundColor }
+    @ObjCMethod("setSectionIndexBackgroundColor:") final func setSectionIndexBackgroundColor(_ color: UIColor?) { table.sectionIndexBackgroundColor = color }
     @ObjCMethod("sectionHeaderTopPadding") func sectionHeaderTopPadding() -> CGFloat { table.sectionHeaderTopPadding }
     @ObjCMethod("setSectionHeaderTopPadding:") func setSectionHeaderTopPadding(_ padding: CGFloat) {
         table.sectionHeaderTopPadding = padding
@@ -1312,7 +1335,8 @@ open class UITableView: UIScrollView {
 
     /// The cell shows the change once the update pass runs.
     @ObjCMethod("deselectRowAtIndexPath:animated:")
-    func deselectRow(at indexPath: NSObject, animated: Bool) {
+    func deselectRow(at indexPath: NSObject?, animated: Bool) {
+        guard let indexPath else { return }
         let path = RowPath(indexPath)
         table.selected.remove(path)
         if let cell = table.visibleCells[path] {
