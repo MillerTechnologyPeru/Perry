@@ -957,6 +957,8 @@ open class NSATSTypesetter: NSTypesetter {
 
 @ObjCClass("NSTextContainer")
 open class NSTextContainer: NSObject {
+    weak var modernManager: NSTextLayoutManager?
+    @ObjCMethod("textLayoutManager") func textLayoutManager() -> NSTextLayoutManager? { modernManager }
     var size = CGSize(width: 10_000_000, height: 10_000_000)
     var lineFragmentPadding: CGFloat = 5
     var widthTracksTextView = true
@@ -1197,6 +1199,12 @@ open class NSTextView: NSText {
         container.textViewObject = objcObject
         (self.storage, self.manager, self.container) = (storage, manager, container)
     }
+
+    @ObjCClassMethod("_textHighlightMenuItems")
+    static func textHighlightMenuItems() -> NSObject { NSMutableArray.of([]) }
+
+    @ObjCMethod("textLayoutManager") func textLayoutManager() -> NSTextLayoutManager? { container?.modernManager }
+    @ObjCMethod("textContentStorage") func textContentStorage() -> NSTextContentStorage? { container?.modernManager?.content }
 
     @ObjCClassMethod("scrollableTextView")
     static func scrollableTextView() -> NSScrollView {
@@ -1572,7 +1580,26 @@ open class NSTextView: NSText {
         if value { usesFindBar = false }
     }
     @ObjCMethod("setUsesFontPanel:") func setUsesFontPanel(_ value: Bool) {}
-    @ObjCMethod("setUsesRuler:") func setUsesRuler(_ value: Bool) {}
+    @ObjCMethod("isRulerVisible") func isRulerVisible() -> Bool {
+        (enclosingScrollView() as? NSScrollView)?.rulersVisible ?? switches["RulerVisible"] ?? false
+    }
+    @ObjCMethod("setRulerVisible:") func setRulerVisible(_ value: Bool) {
+        switches["RulerVisible"] = value
+        (enclosingScrollView() as? NSScrollView)?.setRulersVisible(value)
+    }
+    @ObjCMethod("layoutOrientation") func layoutOrientation() -> Int { switches["VerticalLayout"] == true ? 1 : 0 }
+    @ObjCMethod("setLayoutOrientation:") func setLayoutOrientation(_ value: Int) {
+        switches["VerticalLayout"] = value == 1
+        setNeedsDisplay(true)
+    }
+    @ObjCMethod("usesRuler") func usesRuler() -> Bool { switches["UsesRuler"] ?? false }
+    @ObjCMethod("setUsesRuler:") func setUsesRuler(_ value: Bool) { switches["UsesRuler"] = value }
+    @ObjCMethod("usesInspectorBar") func usesInspectorBar() -> Bool { switches["UsesInspectorBar"] ?? false }
+    @ObjCMethod("setUsesInspectorBar:") func setUsesInspectorBar(_ value: Bool) { switches["UsesInspectorBar"] = value }
+    @ObjCMethod("isIncrementalSearchingEnabled") func isIncrementalSearchingEnabled() -> Bool { switches["IncrementalSearchingEnabled"] ?? false }
+    @ObjCMethod("setIncrementalSearchingEnabled:") func setIncrementalSearchingEnabled(_ value: Bool) { switches["IncrementalSearchingEnabled"] = value }
+    @ObjCMethod("usesAdaptiveColorMappingForDarkAppearance") func usesAdaptiveColorMappingForDarkAppearance() -> Bool { switches["UsesAdaptiveColorMappingForDarkAppearance"] ?? false }
+    @ObjCMethod("setUsesAdaptiveColorMappingForDarkAppearance:") func setUsesAdaptiveColorMappingForDarkAppearance(_ value: Bool) { switches["UsesAdaptiveColorMappingForDarkAppearance"] = value }
     @ObjCMethod("importsGraphics") func viewImportsGraphics() -> Bool { importsGraphics }
     @ObjCMethod("setImportsGraphics:") func setImportsGraphics(_ value: Bool) {
         importsGraphics = value
@@ -1700,6 +1727,14 @@ open class NSTextView: NSText {
     }
 
     @ObjCMethod("viewDidMoveToSuperview") override func viewDidMoveToSuperview() { textChanged() }
+
+    // A clip view may grow after the document view is installed. Reflow
+    // at the new width and cover the viewport even before the first edit.
+    @ObjCMethod("resizeWithOldSuperviewSize:")
+    override func resize(withOldSuperviewSize old: CGSize) {
+        super.resize(withOldSuperviewSize: old)
+        if verticallyResizable, superview?.as(NSClipView.self) != nil { textChanged() }
+    }
 
     @ObjCMethod("setFrameSize:")
     override func setFrameSize(_ size: CGSize) {
@@ -1961,5 +1996,122 @@ extension NSAttributedString {
             }
             index = next
         }
+    }
+}
+
+// TextKit 2 positions count UTF-16 code units, like the underlying text storage.
+@ObjCClass("NSTextLocation")
+open class NSTextLocation: NSObject {
+    var offset = 0
+    @ObjCMethod("init") public required override init() { super.init() }
+    static func at(_ offset: Int) -> NSTextLocation {
+        let location = NSTextLocation()
+        location.offset = offset
+        return location
+    }
+    @ObjCMethod("compare:") func compare(_ other: NSTextLocation) -> Int {
+        offset == other.offset ? 0 : (offset < other.offset ? -1 : 1)
+    }
+}
+
+@ObjCClass("NSTextRange")
+open class NSTextRange: NSObject {
+    var start = NSTextLocation()
+    var end = NSTextLocation()
+    @ObjCMethod("init") public required override init() {
+        end = start
+        super.init()
+    }
+    @ObjCMethod("initWithLocation:endLocation:")
+    public required init(location: NSTextLocation, endLocation: NSTextLocation?) {
+        start = location
+        end = endLocation ?? location
+        super.init()
+    }
+    @ObjCMethod("location") func location() -> NSTextLocation { start }
+    @ObjCMethod("endLocation") func endLocation() -> NSTextLocation { end }
+    @ObjCMethod("isEmpty") func isEmpty() -> Bool { start.offset == end.offset }
+}
+
+@ObjCClass("NSTextContentStorage")
+open class NSTextContentStorage: NSObject {
+    var storage: NSTextStorage? = NSTextStorage()
+    var managers: [NSTextLayoutManager] = []
+    var includesMarkers = false
+    @ObjCMethod("includesTextListMarkers") func includesTextListMarkers() -> Bool { includesMarkers }
+    @ObjCMethod("setIncludesTextListMarkers:") func setIncludesTextListMarkers(_ value: Bool) { includesMarkers = value }
+
+    @ObjCMethod("init") public required override init() { super.init() }
+    @ObjCMethod("textStorage") func textStorage() -> NSTextStorage? { storage }
+    @ObjCMethod("setTextStorage:") func setTextStorage(_ value: NSTextStorage?) {
+        guard storage !== value else { return }
+        for manager in managers {
+            storage?.removeLayoutManager(manager.layout)
+            value?.addLayoutManager(manager.layout)
+        }
+        storage = value
+    }
+    @ObjCMethod("addTextLayoutManager:") func add(_ manager: NSTextLayoutManager) {
+        guard manager.content !== self else { return }
+        manager.content?.remove(manager)
+        managers.append(manager)
+        manager.content = self
+        storage?.addLayoutManager(manager.layout)
+    }
+    @ObjCMethod("removeTextLayoutManager:") func remove(_ manager: NSTextLayoutManager) {
+        guard manager.content === self else { return }
+        managers.removeAll { $0 === manager }
+        manager.content = nil
+        storage?.removeLayoutManager(manager.layout)
+    }
+    @ObjCMethod("textLayoutManagers") func layoutManagers() -> NSObject { NSMutableArray.of(managers) }
+    @ObjCMethod("performEditingTransactionUsingBlock:")
+    func performEditingTransaction(_ block: ObjCBlock?) {
+        let current = storage
+        current?.beginEditing()
+        if let block { Blocks.call(block) }
+        current?.endEditing()
+    }
+    @ObjCMethod("documentRange") func documentRange() -> NSTextRange {
+        NSTextRange(location: .at(0), endLocation: .at(Int(storage?.length() ?? 0)))
+    }
+    @ObjCMethod("locationFromLocation:withOffset:")
+    func location(from start: NSTextLocation, offset: Int) -> NSTextLocation? {
+        let (position, overflow) = start.offset.addingReportingOverflow(offset)
+        guard !overflow, position >= 0, position <= Int(storage?.length() ?? 0) else { return nil }
+        return .at(position)
+    }
+    @ObjCMethod("offsetFromLocation:toLocation:")
+    func offset(from start: NSTextLocation, to end: NSTextLocation) -> Int { end.offset - start.offset }
+}
+
+// Adapt the single TextKit 2 container to the layout engine used by NSTextView.
+@ObjCClass("NSTextLayoutManager")
+open class NSTextLayoutManager: NSObject {
+    let layout = NSLayoutManager()
+    weak var content: NSTextContentStorage?
+    var hyphenation = false
+
+    @ObjCMethod("init") public required override init() { super.init() }
+    @ObjCMethod("textContentManager") func textContentManager() -> NSTextContentStorage? { content }
+    @ObjCMethod("textContainer") func textContainer() -> NSTextContainer? { layout.containers.first }
+    @ObjCMethod("setTextContainer:") func setTextContainer(_ container: NSTextContainer?) {
+        guard textContainer() !== container else { return }
+        if let old = textContainer() {
+            old.modernManager = nil
+            old.layoutManagerObject = nil
+            layout.removeTextContainer(at: 0)
+        }
+        if let container {
+            container.modernManager?.setTextContainer(nil)
+            container.modernManager = self
+            layout.addTextContainer(container)
+        }
+    }
+    @ObjCMethod("usesDefaultHyphenation") func usesDefaultHyphenation() -> Bool { hyphenation }
+    @ObjCMethod("setUsesDefaultHyphenation:") func setUsesDefaultHyphenation(_ value: Bool) { hyphenation = value }
+    @ObjCMethod("documentRange") func documentRange() -> NSTextRange? { content?.documentRange() }
+    @ObjCMethod("ensureLayoutForRange:") func ensureLayout(for range: NSTextRange?) {
+        textContainer()?.textView?.setNeedsDisplay(true)
     }
 }

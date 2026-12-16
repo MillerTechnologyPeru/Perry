@@ -764,6 +764,17 @@ open class NSMutableParagraphStyle: NSParagraphStyle {
     @ObjCMethod("setBaseWritingDirection:") func setBaseWritingDirection(_ value: Int) { baseWritingDirection = value }
     @ObjCMethod("setHyphenationFactor:") func setHyphenationFactor(_ value: Float) { hyphenationFactor = value }
     @ObjCMethod("setAllowsDefaultTighteningForTruncation:") func setAllowsTightening(_ value: Bool) { allowsDefaultTighteningForTruncation = value }
+    @ObjCMethod("addTabStop:") func addTabStop(_ stop: NSTextTab?) {
+        guard let stop else { return }
+        var stops = tabStops?.as(NSArray.self)?.elements ?? []
+        let index = stops.firstIndex { ($0.as(NSTextTab.self)?.location ?? 0) > stop.location } ?? stops.count
+        stops.insert(stop, at: index)
+        tabStops = NSMutableArray.of(stops)
+    }
+    @ObjCMethod("removeTabStop:") func removeTabStop(_ stop: NSTextTab?) {
+        guard let stop, let stops = tabStops?.as(NSArray.self)?.elements else { return }
+        tabStops = NSMutableArray.of(stops.filter { !Send.bool($0.objcObject, "isEqual:", stop.objcObject) })
+    }
     @ObjCMethod("setTabStops:") func setTabStops(_ value: NSObject?) { tabStops = value }
     @ObjCMethod("setTextBlocks:") func setTextBlocks(_ value: NSObject?) { textBlocks = value }
     @ObjCMethod("setTextLists:") func setTextLists(_ value: NSObject?) { textLists = value }
