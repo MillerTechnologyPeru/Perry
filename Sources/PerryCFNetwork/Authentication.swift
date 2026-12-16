@@ -260,13 +260,12 @@ final class CredentialStore: @unchecked Sendable {
 }
 
 enum CredentialStorage {
-    static let store = CredentialStore()
-    nonisolated(unsafe) static var shared: NSObject?
+    nonisolated(unsafe) static let shared = NSURLCredentialStorage()
 
     /// What default handling answers: the space's default credential the
     /// first time, else the server's answer as it is.
     static func defaultAnswer(_ challenge: Challenge) -> (Int, Credential?) {
-        if challenge.previousFailureCount == 0, let stored = store.defaultCredential(challenge.space),
+        if challenge.previousFailureCount == 0, let stored = shared.store.defaultCredential(challenge.space),
            let credential = Credentials.credential(stored.objcObject) {
             return (0, credential)
         }
@@ -277,27 +276,26 @@ enum CredentialStorage {
 /// NSURLCredentialStorage.
 @ObjCClass("NSURLCredentialStorage")
 open class NSURLCredentialStorage: NSObject {
+    fileprivate let store = CredentialStore()
+
+    @ObjCMethod("init")
+    public required override init() { super.init() }
+
     @ObjCClassMethod("sharedCredentialStorage")
-    static func sharedCredentialStorage() -> NSObject {
-        if let shared = CredentialStorage.shared { return shared }
-        let object = objCClass.object.newInstance()
-        CredentialStorage.shared = object
-        return object
-    }
+    static func sharedCredentialStorage() -> NSObject { CredentialStorage.shared }
 
     private func dictionary(_ space: ProtectionSpace) -> NSMutableDictionary {
-        NSMutableDictionary.of(CredentialStorage.store.list(space).map { ($0.user, $0.object) })
+        NSMutableDictionary.of(store.list(space).map { ($0.user, $0.object) })
     }
 
     @ObjCMethod("credentialsForProtectionSpace:")
     func credentials(for space: NSObject?) -> NSObject? {
-        guard let space = ProtectionSpaces.space(space), !CredentialStorage.store.list(space).isEmpty else { return nil }
+        guard let space = ProtectionSpaces.space(space), !store.list(space).isEmpty else { return nil }
         return dictionary(space)
     }
 
     @ObjCMethod("allCredentials")
     func allCredentials() -> NSObject {
-        let store = CredentialStorage.store
         let result = NSMutableDictionary.empty()
         for space in store.lock.withLock({ store.order }) { result.set(dictionary(space), forKey: ProtectionSpaces.object(space)) }
         return result
@@ -306,19 +304,19 @@ open class NSURLCredentialStorage: NSObject {
     @ObjCMethod("setCredential:forProtectionSpace:")
     func setCredential(_ credential: NSObject, for space: NSObject) {
         guard let space = ProtectionSpaces.space(space) else { return }
-        CredentialStorage.store.set(credential, for: space, default: false)
+        store.set(credential, for: space, default: false)
     }
 
     @ObjCMethod("setDefaultCredential:forProtectionSpace:")
     func setDefaultCredential(_ credential: NSObject, for space: NSObject) {
         guard let space = ProtectionSpaces.space(space) else { return }
-        CredentialStorage.store.set(credential, for: space, default: true)
+        store.set(credential, for: space, default: true)
     }
 
     @ObjCMethod("removeCredential:forProtectionSpace:")
     func removeCredential(_ credential: NSObject, for space: NSObject) {
         guard let space = ProtectionSpaces.space(space) else { return }
-        CredentialStorage.store.remove(credential, for: space)
+        store.remove(credential, for: space)
     }
 
     @ObjCMethod("removeCredential:forProtectionSpace:options:")
@@ -326,11 +324,10 @@ open class NSURLCredentialStorage: NSObject {
 
     @ObjCMethod("defaultCredentialForProtectionSpace:")
     func defaultCredential(for space: NSObject?) -> NSObject? {
-        ProtectionSpaces.space(space).flatMap { CredentialStorage.store.defaultCredential($0) }
+        ProtectionSpaces.space(space).flatMap { store.defaultCredential($0) }
     }
 
-    // The task variants: one store serves every task, as for a session
-    // without a credential storage of its own.
+    // The task variants use the storage receiving the message.
 
     /// Calls a handler taking one object on another thread, as Darwin calls
     /// these.
@@ -365,6 +362,43 @@ open class NSURLCredentialStorage: NSObject {
 
     @ObjCMethod("setDefaultCredential:forProtectionSpace:task:")
     func setDefaultCredential(_ credential: NSObject, for space: NSObject, task: NSObject?) { setDefaultCredential(credential, for: space) }
+}
+
+@c(_CFURLCredentialStorageCreate)
+public func CFURLCredentialStorageCreate(_ allocator: UnsafeRawPointer?) -> UnsafeMutableRawPointer? {
+    NSURLCredentialStorage().objCOwnedReturnValue()
+}
+
+@c(_CFURLCredentialStorageCopyCredentialsForProtectionSpace)
+public func CFURLCredentialStorageCopyCredentialsForProtectionSpace(
+    _ storage: UnsafeMutableRawPointer?, _ space: UnsafeMutableRawPointer?
+) -> UnsafeMutableRawPointer? {
+    storage.flatMap { NSObject($0).as(NSURLCredentialStorage.self) }?
+        .credentials(for: space.map(NSObject.init))?.objCOwnedReturnValue()
+}
+
+@c(_CFURLCredentialStorageCopyDefaultCredentialForProtectionSpace)
+public func CFURLCredentialStorageCopyDefaultCredentialForProtectionSpace(
+    _ storage: UnsafeMutableRawPointer?, _ space: UnsafeMutableRawPointer?
+) -> UnsafeMutableRawPointer? {
+    storage.flatMap { NSObject($0).as(NSURLCredentialStorage.self) }?
+        .defaultCredential(for: space.map(NSObject.init))?.objCOwnedReturnValue()
+}
+
+@c(_CFURLCredentialStorageSetCredentialForProtectionSpace)
+public func CFURLCredentialStorageSetCredentialForProtectionSpace(
+    _ storage: UnsafeMutableRawPointer?, _ credential: UnsafeMutableRawPointer?, _ space: UnsafeMutableRawPointer?
+) {
+    guard let storage, let credential, let space else { return }
+    NSObject(storage).as(NSURLCredentialStorage.self)?.setCredential(NSObject(credential), for: NSObject(space))
+}
+
+@c(_CFURLCredentialStorageSetDefaultCredentialForProtectionSpace)
+public func CFURLCredentialStorageSetDefaultCredentialForProtectionSpace(
+    _ storage: UnsafeMutableRawPointer?, _ credential: UnsafeMutableRawPointer?, _ space: UnsafeMutableRawPointer?
+) {
+    guard let storage, let credential, let space else { return }
+    NSObject(storage).as(NSURLCredentialStorage.self)?.setDefaultCredential(NSObject(credential), for: NSObject(space))
 }
 
 // MARK: - Challenges
