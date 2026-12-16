@@ -204,9 +204,14 @@ public func MIDIClientDispose(_ client: MIDIObjectRef) -> Int32 {
     let result = MIDIServices.lock.withLock {
         guard let object = MIDIServices.clients.removeValue(forKey: client) else { return MIDIStatus.paramErr }
         for port in object.ports { dispose(port) }
+        MIDIProperties.remove(client)
         return MIDIStatus.noErr
     }
-    if result == 0 { return CoreMIDI.MIDIClientDispose(client) }
+    if result == 0 {
+        let status = CoreMIDI.MIDIClientDispose(client)
+        MIDIServices.lock.withLock { MIDIProperties.pruneVirtualObjects() }
+        return status
+    }
     return result
 }
 
@@ -245,6 +250,7 @@ public func MIDIOutputPortCreate(_ client: MIDIObjectRef, _ name: UnsafeMutableR
 /// Removes a port, its connections and its sequencer port.
 private func dispose(_ port: MIDIObjectRef) {
     guard let object = MIDIServices.ports.removeValue(forKey: port) else { return }
+    MIDIProperties.remove(port)
     CoreMIDI.MIDIPortDispose(port)
     MIDIServices.clients[object.client]?.ports.removeAll { $0 == port }
     guard let sequencer = MIDIServices.transport, let sequencerPort = object.sequencerPort else { return }
@@ -253,7 +259,11 @@ private func dispose(_ port: MIDIObjectRef) {
 
 @c(_MIDIPortDispose)
 public func MIDIPortDispose(_ port: MIDIObjectRef) -> Int32 {
-    if CoreMIDI.MIDIObjectProtocol(port) != nil { return CoreMIDI.MIDIPortDispose(port) }
+    if CoreMIDI.MIDIObjectProtocol(port) != nil {
+        let status = CoreMIDI.MIDIPortDispose(port)
+        if status == 0 { MIDIServices.lock.withLock { MIDIProperties.remove(port) } }
+        return status
+    }
     return MIDIServices.lock.withLock {
         guard MIDIServices.ports[port] != nil else { return MIDIStatus.paramErr }
         dispose(port)
@@ -370,95 +380,10 @@ enum MIDIPropertyKeys {
     static let kMIDIPropertyDriverVersion = "driverVersion"
     static let kMIDIPropertyOffline = "offline"
     static let kMIDIPropertyProtocolID = "protocolID"
-}
-
-/// The properties CoreMIDI keeps as integers and as strings, of which an
-/// endpoint here has uniqueID, offline, name and displayName.
-private let integerProperties: Set<String> = ["uniqueID", "driverVersion", "offline", "deviceID", "receiveChannels", "transmitChannels",
-                                               "maxSysExSpeed", "advanceScheduleTimeMuSec", "isEmbeddedEntity", "isBroadcast",
-                                               "singleRealtimeEntity", "connectionUniqueID", "private", "isDrumMachine", "isMixer",
-                                               "isSampler", "isEffectUnit", "supportsMMC", "supportsGeneralMIDI", "supportsShowControl",
-                                               "maxReceiveChannels", "maxTransmitChannels", "protocolID", "umpActiveGroupBitmap",
-                                               "umpCanTransmitGroupless", "canRoute", "receivesClock", "receivesMTC", "receivesNotes",
-                                               "receivesProgramChanges", "receivesBankSelectMSB", "receivesBankSelectLSB",
-                                               "transmitsClock", "transmitsMTC", "transmitsNotes", "transmitsProgramChanges",
-                                               "transmitsBankSelectMSB", "transmitsBankSelectLSB", "panDisruptsStereo",
-                                               "offlineDevice"]
-private let stringProperties: Set<String> = ["name", "displayName", "manufacturer", "model", "driverOwner", "driverDeviceEditorApp",
-                                              "image", "nameConfiguration"]
-
-@c(_MIDIObjectGetIntegerProperty)
-public func MIDIObjectGetIntegerProperty(_ object: MIDIObjectRef, _ property: UnsafeMutableRawPointer?,
-                                         _ value: UnsafeMutablePointer<Int32>?) -> Int32 {
-    value?.pointee = 0
-    if let property, let value, CoreMIDI.MIDIObjectName(object) != nil {
-        switch String(objCArgument: property) {
-        case "uniqueID": value.pointee = Int32(bitPattern: object)
-        case "offline": value.pointee = 0
-        case "protocolID": value.pointee = CoreMIDI.MIDIObjectProtocol(object)?.rawValue ?? 1
-        default: return MIDIStatus.unknownProperty
-        }
-        return 0
-    }
-    return MIDIServices.lock.withLock {
-        guard let property, let value else { return MIDIStatus.paramErr }
-        let key = String(objCArgument: property)
-        if let hardware = MIDIHardware.objects[object] {
-            if stringProperties.contains(key) { return MIDIStatus.wrongPropertyType }
-            switch key {
-            case "uniqueID": value.pointee = hardware.uniqueID
-            case "offline": value.pointee = 0
-            default: return MIDIStatus.unknownProperty
-            }
-            return 0
-        }
-        guard MIDIServices.clients[object] != nil || MIDIServices.ports[object] != nil || MIDIServices.endpoints[object] != nil else {
-            return MIDIStatus.paramErr
-        }
-        guard let endpoint = MIDIServices.endpoints[object] else { return MIDIStatus.unknownProperty }
-        if stringProperties.contains(key) { return MIDIStatus.wrongPropertyType }
-        switch key {
-        case "uniqueID": value.pointee = endpoint.uniqueID
-        case "offline": value.pointee = endpoint.online ? 0 : 1
-        case "protocolID": value.pointee = 1
-        default: return MIDIStatus.unknownProperty
-        }
-        return MIDIStatus.noErr
-    }
-}
-
-/// A string property (+1).
-@c(_MIDIObjectGetStringProperty)
-public func MIDIObjectGetStringProperty(_ object: MIDIObjectRef, _ property: UnsafeMutableRawPointer?,
-                                        _ value: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
-    value?.pointee = nil
-    if let property, let value, let name = CoreMIDI.MIDIObjectName(object) {
-        let key = String(objCArgument: property)
-        guard key == "name" || key == "displayName" else { return MIDIStatus.unknownProperty }
-        value.pointee = name.objCOwnedReturnValue()
-        return 0
-    }
-    return MIDIServices.lock.withLock {
-        guard let property, let value else { return MIDIStatus.paramErr }
-        let key = String(objCArgument: property)
-        if let hardware = MIDIHardware.objects[object] {
-            if integerProperties.contains(key) { return MIDIStatus.wrongPropertyType }
-            guard key == "name" || key == "displayName" else { return MIDIStatus.unknownProperty }
-            value.pointee = hardware.name.objCOwnedReturnValue()
-            return 0
-        }
-        guard MIDIServices.clients[object] != nil || MIDIServices.ports[object] != nil || MIDIServices.endpoints[object] != nil else {
-            return MIDIStatus.paramErr
-        }
-        guard let endpoint = MIDIServices.endpoints[object] else { return MIDIStatus.unknownProperty }
-        if integerProperties.contains(key) { return MIDIStatus.wrongPropertyType }
-        let string: String
-        switch key {
-        case "name": string = endpoint.port.portName
-        case "displayName": string = endpoint.displayName
-        default: return MIDIStatus.unknownProperty
-        }
-        value.pointee = string.objCOwnedReturnValue()
-        return MIDIStatus.noErr
-    }
+    static let kMIDIPropertyAdvanceScheduleTimeMuSec = "advanceScheduleTimeMuSec"
+    static let kMIDIPropertyConnectionUniqueID = "connectionUniqueID"
+    static let kMIDIPropertyImage = "image"
+    static let kMIDIPropertyMaxSysExSpeed = "maxSysExSpeed"
+    static let kMIDIPropertyPrivate = "private"
+    static let kMIDIPropertySingleRealtimeEntity = "singleRealtimeEntity"
 }
