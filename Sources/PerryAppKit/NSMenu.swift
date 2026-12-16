@@ -7,6 +7,27 @@ import PerryObjCInterop
 
 @ObjCClass("NSMenu")
 open class NSMenu: NSObject {
+    // ProKit themes the Help menu by replacing these drawing methods.
+    @ObjCClassMethod("_drawOverlayForMenuHelpResultsInRect:withClipRect:flags:")
+    static func drawHelpOverlay(_ rect: CGRect, clip: CGRect, flags: UInt) {
+        guard let context = NSGraphicsContext.currentCG else { return }
+        CG.saveGState(context)
+        CG.clipToRect(context, clip)
+        NSColor.labelColor().withAlphaComponent(0.06).setFill()
+        NSRectFill(rect)
+        CG.restoreGState(context)
+    }
+
+    @ObjCClassMethod("_drawHelpResultsSeparatorInRect:withClipRect:flags:")
+    static func drawHelpSeparator(_ rect: CGRect, clip: CGRect, flags: UInt) {
+        guard let context = NSGraphicsContext.currentCG else { return }
+        CG.saveGState(context)
+        CG.clipToRect(context, clip)
+        NSColor.labelColor().withAlphaComponent(0.12).setFill()
+        NSRectFill(CGRect(x: rect.origin.x, y: rect.origin.y + rect.height / 2, width: rect.width, height: 1))
+        CG.restoreGState(context)
+    }
+
     var title = ""
     var items: [NSMenuItem] = []
     /// Not retained.
@@ -56,6 +77,21 @@ open class NSMenu: NSObject {
 
     /// The name a nib gives the menus AppKit keeps track of ("_NSMainMenu").
     var name: String?
+    @ObjCClassMethod("_menusWithName:")
+    static func menus(withName name: String?) -> NSObject {
+        var matches: [NSObject] = []
+        var seen: Set<UnsafeMutableRawPointer> = []
+        func visit(_ menu: NSMenu) {
+            guard seen.insert(menu.objcObject).inserted else { return }
+            if menu.name == name { matches.append(menu) }
+            for item in menu.items {
+                if let submenu = item.submenu { visit(submenu) }
+            }
+        }
+        if let main = App.shared?.mainMenu?.as(NSMenu.self) { visit(main) }
+        return NSMutableArray.of(matches)
+    }
+
     @ObjCMethod("_menuName") func menuName() -> String? { name }
     @ObjCMethod("_setMenuName:") func setMenuName(_ value: String?) { name = value }
 
@@ -88,6 +124,11 @@ open class NSMenu: NSObject {
     @ObjCMethod("indexOfItem:") func index(of item: NSMenuItem?) -> Int { items.firstIndex { $0 === item } ?? -1 }
     @ObjCMethod("indexOfItemWithTitle:") func indexOfItem(withTitle title: String?) -> Int { items.firstIndex { $0.title == title } ?? -1 }
     @ObjCMethod("indexOfItemWithTag:") func indexOfItem(withTag tag: Int) -> Int { items.firstIndex { $0.tag == tag } ?? -1 }
+    @ObjCMethod("indexOfItemWithSubmenu:")
+    final func indexOfItem(withSubmenu submenu: NSMenu?) -> Int {
+        guard let submenu else { return -1 }
+        return items.firstIndex { $0.submenu?.objcObject == submenu.objcObject } ?? -1
+    }
     @ObjCMethod("indexOfItemWithRepresentedObject:")
     func indexOfItem(withRepresentedObject object: NSObject?) -> Int {
         items.firstIndex {
@@ -116,7 +157,11 @@ open class NSMenu: NSObject {
     /// menus from its main menu to make its contextual ones.
     @ObjCMethod("copyWithZone:")
     func copy(zone: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer {
-        let copy = NSMenu.objCInstance(Send.object(Send.object(ObjCRuntime.objectClass(objcObject), "alloc"), "init")!, ownership: .adopt)
+        copyMenu(using: ObjCRuntime.objectClass(objcObject)).objCOwnedReturnValue()!
+    }
+
+    final func copyMenu(using factory: UnsafeMutableRawPointer?) -> NSMenu {
+        let copy = NSMenu.objCInstance(Send.object(Send.object(factory, "alloc"), "init")!, ownership: .adopt)
         copy.title = title
         copy.delegate = delegate
         copy.autoenablesItems = autoenablesItems
@@ -127,7 +172,7 @@ open class NSMenu: NSObject {
             copy.addItem(itemCopy)
             itemCopy.submenu?.supermenu = copy.objcObject
         }
-        return ObjCRuntime.retain(copy.objcObject)!
+        return copy
     }
 
     @ObjCMethod("insertItem:atIndex:")
@@ -248,6 +293,14 @@ open class NSMenu: NSObject {
 
 @ObjCClass("NSMenuItem")
 open class NSMenuItem: NSObject {
+    nonisolated(unsafe) private static var useUserKeyEquivalents = true
+
+    @ObjCClassMethod("usesUserKeyEquivalents")
+    static func usesUserKeyEquivalents() -> Bool { useUserKeyEquivalents }
+
+    @ObjCClassMethod("setUsesUserKeyEquivalents:")
+    static func setUsesUserKeyEquivalents(_ value: Bool) { useUserKeyEquivalents = value }
+
     var title = ""
     var action: ObjCSelector?
     var keyEquivalent = ""
@@ -459,3 +512,9 @@ open class NSMenuItem: NSObject {
 /// private. No Carbon menu stands behind a menu here: NULL.
 @c(__NSGetCarbonMenu2)
 public func _NSGetCarbonMenu2(_ menu: UnsafeMutableRawPointer?, _ create: Bool) -> UnsafeMutableRawPointer? { nil }
+
+// AppKit's English string keys double as the default localized values.
+@c(__NXKitString)
+public func NXKitString(_ table: UnsafeMutableRawPointer?, _ key: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    key
+}
