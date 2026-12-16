@@ -33,9 +33,13 @@ catalyst=() spm_system=(--build-system native) spm_target=(--triple "$target" --
 install= ui_framework=UIKit swiftui_path=SwiftUI cpu_cc= cpu_swift=
 export OPENSWIFTUI_NO_TESTS=1
 case $target in arm64-*)
+    # SwiftPM dependencies with older deployment targets can pull in Xcode's
+    # Swift 5.6 compatibility library, which uses Armv8.1 atomics. Perry
+    # supplies the current Swift runtime on all of these targets.
     cpu_cc=', "-mcpu=apple-a7"'
-    cpu_swift=', "-target-cpu", "apple-a7"'
-    spm_target+=(-Xswiftc -target-cpu -Xswiftc apple-a7 -Xcc -mcpu=apple-a7 -Xcxx -mcpu=apple-a7) ;;
+    cpu_swift=', "-target-cpu", "apple-a7", "-disable-autolinking-runtime-compatibility"'
+    spm_target+=(-Xswiftc -target-cpu -Xswiftc apple-a7 -Xswiftc -disable-autolinking-runtime-compatibility
+                -Xcc -mcpu=apple-a7 -Xcxx -mcpu=apple-a7) ;;
 esac
 case $target in
 *-macos*)
