@@ -4,7 +4,7 @@
 // events (EVFILT_USER, which an eventfd of the queue's wakes it for), Mach
 // ports (EVFILT_MACHPORT, which mach.c's ports tell the queues about as
 // messages arrive) and processes' exits (EVFILT_PROC's NOTE_EXIT, a pidfd
-// each).
+// each), and file changes (EVFILT_VNODE, an inotify descriptor each).
 // Events come back as Darwin's struct kevent, with EV_ADD, EV_DELETE,
 // EV_ENABLE, EV_DISABLE, EV_ONESHOT, EV_CLEAR, EV_DISPATCH and EV_RECEIPT
 // as Darwin treats them; other filters are refused with EINVAL.
@@ -17,12 +17,15 @@ int perry_signal_to_linux(int signal);
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
 #include <signal.h>
+#include <sys/inotify.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/timerfd.h>
 #include <sys/wait.h>
@@ -61,7 +64,7 @@ struct darwin_kevent {
 struct darwin_timespec { long tv_sec; long tv_nsec; };
 
 enum {
-    EVFILT_READ_ = -1, EVFILT_WRITE_ = -2, EVFILT_PROC_ = -5, EVFILT_MACHPORT_ = -8, EVFILT_TIMER_ = -7, EVFILT_USER_ = -10,
+    EVFILT_READ_ = -1, EVFILT_WRITE_ = -2, EVFILT_VNODE_ = -4, EVFILT_PROC_ = -5, EVFILT_MACHPORT_ = -8, EVFILT_TIMER_ = -7, EVFILT_USER_ = -10,
     EV_ADD_ = 0x1, EV_DELETE_ = 0x2, EV_ENABLE_ = 0x4, EV_DISABLE_ = 0x8, EV_ONESHOT_ = 0x10,
     EV_CLEAR_ = 0x20, EV_RECEIPT_ = 0x40, EV_DISPATCH_ = 0x80, EV_ERROR_ = 0x4000, EV_EOF_ = 0x8000,
 };
@@ -78,7 +81,7 @@ enum {
 enum { MACH_RCV_MSG_ = 0x2, MACH_RCV_TIMED_OUT_ = 0x10004003 };
 
 /// What epoll's data says a ready descriptor is.
-enum { TAG_DESCRIPTOR = 1, TAG_TIMER = 2, TAG_WAKE = 3, TAG_PROCESS = 4 };
+enum { TAG_DESCRIPTOR = 1, TAG_TIMER = 2, TAG_WAKE = 3, TAG_PROCESS = 4, TAG_VNODE = 5 };
 
 typedef struct entry {
     uintptr_t ident;
@@ -90,7 +93,9 @@ typedef struct entry {
     uint64_t ext[2];        // a Mach port's receive buffer and its size
     bool enabled;
     bool triggered;         // a user event, until delivered
-    int timer;              // a timer's timerfd, a process's pidfd, or -1
+    int timer;              // a timer's timerfd, a process's pidfd, an inotify descriptor, or -1
+    off_t size;
+    nlink_t links;
     struct entry *next;
 } entry;
 
@@ -212,10 +217,59 @@ static int arm_timer(entry *e) {
     return timerfd_settime(e->timer, flags, &spec, NULL);
 }
 
+enum {
+    NOTE_DELETE_ = 1, NOTE_WRITE_ = 2, NOTE_EXTEND_ = 4, NOTE_ATTRIB_ = 8,
+    NOTE_LINK_ = 16, NOTE_RENAME_ = 32, NOTE_REVOKE_ = 64
+};
+
+// Follow the open descriptor, including files already unlinked by the caller.
+// Separate instances keep independent registrations for aliases of one inode.
+static int watch_vnode(queue *q, entry *e) {
+    struct stat st;
+    if (fstat((int)e->ident, &st)) return errno;
+    e->size = st.st_size;
+    e->links = st.st_nlink;
+    char path[64];
+    snprintf(path, sizeof(path), "/proc/self/fd/%d", (int)e->ident);
+    e->timer = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    if (e->timer < 0) return errno;
+    uint32_t mask = IN_ATTRIB | IN_MODIFY | IN_DELETE_SELF | IN_MOVE_SELF;
+    if (S_ISDIR(st.st_mode)) mask |= IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO;
+    if (inotify_add_watch(e->timer, path, mask) < 0) return errno;
+    struct epoll_event event = { .events = EPOLLIN, .data.u64 = tag(TAG_VNODE, e->timer) };
+    return epoll_ctl(q->epoll, EPOLL_CTL_ADD, e->timer, &event) ? errno : 0;
+}
+
+static uint32_t vnode_changes(entry *e) {
+    _Alignas(struct inotify_event) char buffer[4096];
+    ssize_t n = read(e->timer, buffer, sizeof(buffer));
+    if (n <= 0) return 0;
+    uint32_t notes = 0;
+    for (ssize_t i = 0; i < n;) {
+        struct inotify_event *event = (void *)(buffer + i);
+        i += sizeof(*event) + event->len;
+        if (event->mask & (IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO)) notes |= NOTE_WRITE_;
+        if (event->len) continue;
+        if (event->mask & IN_MODIFY) notes |= NOTE_WRITE_;
+        if (event->mask & IN_ATTRIB) notes |= NOTE_ATTRIB_;
+        if (event->mask & IN_MOVE_SELF) notes |= NOTE_RENAME_;
+        if (event->mask & IN_DELETE_SELF) notes |= NOTE_DELETE_;
+        if (event->mask & IN_UNMOUNT) notes |= NOTE_REVOKE_;
+    }
+    struct stat st;
+    if (!fstat((int)e->ident, &st)) {
+        if (st.st_size > e->size) notes |= NOTE_EXTEND_;
+        if (st.st_nlink != e->links) notes |= st.st_nlink ? NOTE_LINK_ : NOTE_DELETE_;
+        e->size = st.st_size;
+        e->links = st.st_nlink;
+    }
+    return notes & e->fflags;
+}
+
 static int apply_change(queue *q, const struct kev *change) {
     int16_t filter = change->filter;
     if (filter != EVFILT_READ_ && filter != EVFILT_WRITE_ && filter != EVFILT_TIMER_ && filter != EVFILT_USER_ &&
-        filter != EVFILT_MACHPORT_ && filter != EVFILT_PROC_)
+        filter != EVFILT_MACHPORT_ && filter != EVFILT_PROC_ && filter != EVFILT_VNODE_)
         return EINVAL;
     entry *e = find(q, change->ident, filter);
     if (change->flags & EV_DELETE_) {
@@ -275,6 +329,12 @@ static int apply_change(queue *q, const struct kev *change) {
             return error;
         }
         return 0;
+    case EVFILT_VNODE_: {
+        if (!added) return 0;
+        int error = watch_vnode(q, e);
+        if (error) apply_change(q, &(struct kev){ .ident = e->ident, .filter = filter, .flags = EV_DELETE_ });
+        return error;
+    }
     case EVFILT_TIMER_:
         if (e->timer < 0) {
             e->timer = timerfd_create((change->fflags & NOTE_ABSOLUTE_) ? CLOCK_REALTIME : CLOCK_MONOTONIC,
@@ -475,6 +535,17 @@ static int kevent_core(int kq, const struct kev *changes, int change_count, stru
                 if (e->filter != EVFILT_TIMER_ || e->timer != fd || !e->enabled) continue;
                 report(&events[count++], e, 0, (intptr_t)expirations);
                 delivered(q, e);
+                break;
+            }
+        } else if (kind == TAG_VNODE) {
+            for (entry *e = q->entries; e; e = e->next) {
+                if (e->filter != EVFILT_VNODE_ || e->timer != fd) continue;
+                uint32_t notes = vnode_changes(e);
+                if (notes && e->enabled) {
+                    report(&events[count], e, 0, 0);
+                    events[count++].fflags = notes;
+                    delivered(q, e);
+                }
                 break;
             }
         } else if (kind == TAG_PROCESS) {
