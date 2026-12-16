@@ -55,6 +55,10 @@ extension AnyObjCObject {
             if ownership == .adopt { ObjCRuntime.release(object) }
             return peer
         }
+        if let peer = ObjCPeers.initializeUnbound(object, as: Self.self) as? Self {
+            if ownership == .adopt { ObjCRuntime.release(object) }
+            return peer
+        }
         return Self(objcObject: object, ownership: ownership)
     }
 
