@@ -111,7 +111,9 @@ open class NSView: NSResponder {
     var appearance: NSObject?
     private var layoutDirection: Int?
     private var propagatesLayoutDirection = false
-    var nextKeyView: NSObject?
+    private lazy var nextKeyViewReference = WeakObject()
+    private lazy var previousKeyViewReference = WeakObject()
+    var nextKeyView: NSObject? { nextKeyViewReference.object.map { NSObject($0) } }
     var constraints: [NSLayoutConstraint] = []
     var translatesAutoresizingMask = true
     var gestureRecognizers: [NSObject] = []
@@ -501,7 +503,10 @@ open class NSView: NSResponder {
     /// at each Tab. Discard explicit links when a tile requests this loop.
     @ObjCMethod("_setDefaultKeyViewLoop")
     final func setDefaultKeyViewLoop() {
-        for view in allViews { view.nextKeyView = nil }
+        for view in allViews {
+            view.primitiveSetNextKeyView(nil)
+            view.primitiveSetPreviousKeyView(nil)
+        }
         window?.recalculateKeyViewLoop()
     }
 
@@ -518,7 +523,11 @@ open class NSView: NSResponder {
     }
 
     @ObjCMethod("nextKeyView") func viewNextKeyView() -> NSObject? { nextKeyView }
-    @ObjCMethod("setNextKeyView:") func setNextKeyView(_ view: NSObject?) { nextKeyView = view }
+    @ObjCMethod("setNextKeyView:") func setNextKeyView(_ view: NSObject?) { primitiveSetNextKeyView(view) }
+    @ObjCMethod("_primitiveSetNextKeyView:")
+    final func primitiveSetNextKeyView(_ view: NSObject?) { nextKeyViewReference.object = view?.objcObject }
+    @ObjCMethod("_primitiveSetPreviousKeyView:")
+    final func primitiveSetPreviousKeyView(_ view: NSObject?) { previousKeyViewReference.object = view?.objcObject }
     @ObjCMethod("inLiveResize") func inLiveResize() -> Bool { liveResizing }
     @ObjCMethod("viewWillStartLiveResize") func viewWillStartLiveResize() {}
     @ObjCMethod("viewDidEndLiveResize") func viewDidEndLiveResize() {}
@@ -593,7 +602,7 @@ open class NSView: NSResponder {
     @ObjCMethod("isRotatedOrScaledFromBase") func isRotatedOrScaledFromBase() -> Bool { false }
     @ObjCMethod("canDraw") func canDraw() -> Bool { windowObject != nil }
     @ObjCMethod("canBecomeKeyView") func canBecomeKeyView() -> Bool { Send.bool(objcObject, "acceptsFirstResponder") && !hidden }
-    @ObjCMethod("previousKeyView") func previousKeyView() -> NSObject? { nil }
+    @ObjCMethod("previousKeyView") func previousKeyView() -> NSObject? { previousKeyViewReference.object.map { NSObject($0) } }
     @ObjCMethod("nextValidKeyView") func nextValidKeyView() -> NSObject? { nextKeyView }
     @ObjCMethod("setKeyboardFocusRingNeedsDisplayInRect:") func setKeyboardFocusRingNeedsDisplay(in rect: CGRect) {}
     @ObjCClassMethod("defaultFocusRingType") static func defaultFocusRingType() -> UInt { 0 }
