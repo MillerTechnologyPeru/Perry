@@ -4,10 +4,15 @@
 
 The Media backend is enabled with `PERRY_AUDIO_TOOLBOX=1`. AudioUnit
 instances supported by Media use its renderer and converter. Other component
-types, including the existing mixers, retain Perry's implementation. Graphs
+types retain Perry's implementation. Graphs
 connect either kind through the same public unit handles. Graph interaction and
 connection inspection APIs expose unit links and render callbacks across both
 backends.
+
+AudioFile uses Media for callback storage, chunk editing, file optimization
+and global type queries. The bridge translates guest strings and arrays.
+The containers currently discard packet dependency metadata. Compressed
+callback files cannot use the path-based legacy decoder.
 
 AudioFileStream forwards incremental parsing, seeking and property and packet
 callbacks to Media. Input queues capture through GStreamer when the device and
@@ -26,8 +31,8 @@ built in a focused Linux arm64 harness with Media enabled.
 
 | SDK | Present | Missing | Total |
 | --- | ---: | ---: | ---: |
-| macOS 27.2 | 238 | 149 | 387 |
-| iOS 27.2 | 234 | 80 | 314 |
+| macOS 27.2 | 250 | 137 | 387 |
+| iOS 27.2 | 246 | 68 | 314 |
 
 A present symbol may still have incomplete behavior. These counts do not
 measure Objective-C or Swift APIs. The original macOS 10.5 and iOS 6 SDKs
@@ -37,7 +42,7 @@ were unavailable for this measurement, so historical parity remains unverified.
 
 - Registered C effects support in-place and multi-bus processing. Pull-only
   units return unimpErr. Device gain supports scheduled events in Media.
-  Migrate the fallback mixers and varispeed before enabling their automation.
+  Exercise mixer and varispeed automation with guest applications.
 - Graphs can expose a child output to a parent and measure output render
   load. Exercise concurrent graph edits and nested hardware output devices.
 - Dispatch queues use Perry's guest block runtime. Processing taps require a
@@ -88,6 +93,6 @@ Use `iphoneos` and `arm64e-ios` for the iOS comparison. The C integration
 tests cover registered effects, nested graphs, load queries, taps, dispatch, capture
 conversion using a synthetic source, run-loop delivery and cancellation.
 They also check component validation, MIDI data round trips, codec and
-music device selectors and sound completion.
+music device selectors, sound completion and a callback-backed WAV round trip.
 The focused Swift tests cover incremental WAV parsing, closing a stream
 inside a property callback and unit rendering.

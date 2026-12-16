@@ -12,6 +12,8 @@
 #include <string.h>
 
 typedef OSStatus (*read_proc)(void *data, int64_t position, uint32_t count, void *buffer, uint32_t *actual);
+typedef OSStatus (*write_proc)(void *, int64_t, uint32_t, const void *, uint32_t *);
+typedef OSStatus (*resize_proc)(void *, int64_t);
 typedef int64_t (*size_proc)(void *data);
 
 typedef struct audio_file {
@@ -39,7 +41,7 @@ typedef struct audio_file {
 #define FILE_MAGIC FOURCC('p', 'a', 'f', 'l')
 
 #if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
-// Callback-backed files retain the existing implementation. URL-backed files
+// Callback-backed files have no path. URL-backed files
 // own a Media reference; the wrapper keeps its identity if ExtAudioFile needs
 // to switch a compressed file to the legacy decoder.
 typedef struct media_file {
@@ -63,6 +65,9 @@ extern OSStatus perry_media_audio_file_read_bytes(void *, uint8_t, int64_t, uint
 extern OSStatus perry_media_audio_file_write_packets(void *, uint8_t, uint32_t, const void *, int64_t, uint32_t *, const void *);
 extern OSStatus perry_media_audio_file_write_bytes(void *, uint8_t, int64_t, uint32_t *, const void *);
 
+extern OSStatus perry_media_file_callbacks(void *, read_proc, write_proc, size_proc, resize_proc,
+                                            uint32_t, const void *, uint32_t, void **);
+
 static media_file *media_valid(void *handle) {
     media_file *file = handle;
     return file && file->magic == MEDIA_FILE_MAGIC ? file : NULL;
@@ -78,8 +83,8 @@ void *perry_audio_file_media_reference(void *handle) {
 static OSStatus wrap_media(OSStatus status, void *reference, const char *path, void **out) {
     if (status) return status;
     media_file *file = calloc(1, sizeof *file);
-    if (file) file->path = strdup(path);
-    if (!file || !file->path) {
+    if (file && path) file->path = strdup(path);
+    if (!file || (path && !file->path)) {
         free(file);
         perry_media_audio_file_close(reference);
         return kAudio_MemFullError;
@@ -597,6 +602,7 @@ OSStatus perry_audio_file_decode(void *handle) {
     media_file *media = media_valid(handle);
     if (media) {
         if (!media->is_media) return perry_audio_file_decode(media->file);
+        if (!media->path) return kAudioFileOperationNotSupportedError;
         void *legacy = NULL;
         OSStatus status = open_legacy_path(media->path, 1, 0, &legacy);
         if (!status) status = perry_audio_file_decode(legacy);
@@ -676,15 +682,20 @@ OSStatus darwin_AudioFileCreateWithURL(const void *url, uint32_t type, const Aud
 }
 #endif
 
-OSStatus darwin_AudioFileOpenWithCallbacks(void *data, read_proc read, void *write, size_proc get_size, void *set_size,
+OSStatus darwin_AudioFileOpenWithCallbacks(void *data, read_proc read, write_proc write, size_proc get_size, resize_proc set_size,
                                            uint32_t hint, void **out) DARWIN_SYMBOL(AudioFileOpenWithCallbacks);
-OSStatus darwin_AudioFileOpenWithCallbacks(void *data, read_proc read, void *write, size_proc get_size, void *set_size,
+OSStatus darwin_AudioFileOpenWithCallbacks(void *data, read_proc read, write_proc write, size_proc get_size, resize_proc set_size,
                                            uint32_t hint, void **out) {
     if (!out || !read || !get_size) return kAudio_ParamError;
     *out = NULL;
     perry_audio_trace("opening a file through callbacks, hint '%.4s'", (const char *)&hint);
     int64_t size = get_size(data);
     if (size < 0) return kAudioFileInvalidFileError;
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    void *reference = NULL;
+    OSStatus opened = perry_media_file_callbacks(data, read, write, get_size, set_size, hint, NULL, 0, &reference);
+    if (!opened || write) return wrap_media(opened, reference, NULL, out);
+#endif
     uint8_t *bytes = malloc(size ? (size_t)size : 1);
     if (!bytes) return kAudio_MemFullError;
     int64_t done = 0;
@@ -978,5 +989,102 @@ OSStatus darwin_AudioFileWriteBytes(void *handle, uint8_t cache, int64_t start, 
     if (media && media->is_media)
         return perry_media_audio_file_write_bytes(media->file, cache, start, bytes, buffer);
     return valid(media ? media->file : handle) ? kAudioFileOperationNotSupportedError : kAudioFileNotOpenError;
+}
+
+OSStatus darwin_AudioFileInitializeWithCallbacks(void *, read_proc, write_proc, size_proc, resize_proc, uint32_t,
+    const AudioStreamBasicDescription *, uint32_t, void **) DARWIN_SYMBOL(AudioFileInitializeWithCallbacks);
+OSStatus darwin_AudioFileInitializeWithCallbacks(void *data, read_proc read, write_proc write, size_proc size,
+    resize_proc resize, uint32_t type, const AudioStreamBasicDescription *format, uint32_t flags, void **out) {
+    if (!out) return kAudio_ParamError;
+    *out = NULL;
+    if (!read || !write || !size || !resize || !format) return kAudio_ParamError;
+    void *reference = NULL;
+    OSStatus status = perry_media_file_callbacks(data, read, write, size, resize, type, format, flags, &reference);
+    return wrap_media(status, reference, NULL, out);
+}
+
+extern OSStatus perry_media_AudioFileCountUserData(void *, uint32_t, uint32_t *);
+OSStatus darwin_AudioFileCountUserData(void *, uint32_t, uint32_t *) DARWIN_SYMBOL(AudioFileCountUserData);
+OSStatus darwin_AudioFileCountUserData(void *handle, uint32_t id, uint32_t * size) {
+    void *file = perry_audio_file_media_reference(handle);
+    if (!file) return valid(handle) ? kAudioFileOperationNotSupportedError : kAudioFileNotOpenError;
+    return perry_media_AudioFileCountUserData(file, id, size);
+}
+
+extern OSStatus perry_media_AudioFileGetUserDataSize(void *, uint32_t, uint32_t, uint32_t *);
+OSStatus darwin_AudioFileGetUserDataSize(void *, uint32_t, uint32_t, uint32_t *) DARWIN_SYMBOL(AudioFileGetUserDataSize);
+OSStatus darwin_AudioFileGetUserDataSize(void *handle, uint32_t id, uint32_t index, uint32_t * size) {
+    void *file = perry_audio_file_media_reference(handle);
+    if (!file) return valid(handle) ? kAudioFileOperationNotSupportedError : kAudioFileNotOpenError;
+    return perry_media_AudioFileGetUserDataSize(file, id, index, size);
+}
+
+extern OSStatus perry_media_AudioFileGetUserDataSize64(void *, uint32_t, uint32_t, uint64_t *);
+OSStatus darwin_AudioFileGetUserDataSize64(void *, uint32_t, uint32_t, uint64_t *) DARWIN_SYMBOL(AudioFileGetUserDataSize64);
+OSStatus darwin_AudioFileGetUserDataSize64(void *handle, uint32_t id, uint32_t index, uint64_t * large) {
+    void *file = perry_audio_file_media_reference(handle);
+    if (!file) return valid(handle) ? kAudioFileOperationNotSupportedError : kAudioFileNotOpenError;
+    return perry_media_AudioFileGetUserDataSize64(file, id, index, large);
+}
+
+extern OSStatus perry_media_AudioFileGetUserData(void *, uint32_t, uint32_t, uint32_t *, void *);
+OSStatus darwin_AudioFileGetUserData(void *, uint32_t, uint32_t, uint32_t *, void *) DARWIN_SYMBOL(AudioFileGetUserData);
+OSStatus darwin_AudioFileGetUserData(void *handle, uint32_t id, uint32_t index, uint32_t * size, void * data) {
+    void *file = perry_audio_file_media_reference(handle);
+    if (!file) return valid(handle) ? kAudioFileOperationNotSupportedError : kAudioFileNotOpenError;
+    return perry_media_AudioFileGetUserData(file, id, index, size, data);
+}
+
+extern OSStatus perry_media_AudioFileGetUserDataAtOffset(void *, uint32_t, uint32_t, int64_t, uint32_t *, void *);
+OSStatus darwin_AudioFileGetUserDataAtOffset(void *, uint32_t, uint32_t, int64_t, uint32_t *, void *) DARWIN_SYMBOL(AudioFileGetUserDataAtOffset);
+OSStatus darwin_AudioFileGetUserDataAtOffset(void *handle, uint32_t id, uint32_t index, int64_t offset, uint32_t * size, void * data) {
+    void *file = perry_audio_file_media_reference(handle);
+    if (!file) return valid(handle) ? kAudioFileOperationNotSupportedError : kAudioFileNotOpenError;
+    return perry_media_AudioFileGetUserDataAtOffset(file, id, index, offset, size, data);
+}
+
+extern OSStatus perry_media_AudioFileSetUserData(void *, uint32_t, uint32_t, uint32_t, const void *);
+OSStatus darwin_AudioFileSetUserData(void *, uint32_t, uint32_t, uint32_t, const void *) DARWIN_SYMBOL(AudioFileSetUserData);
+OSStatus darwin_AudioFileSetUserData(void *handle, uint32_t id, uint32_t index, uint32_t bytes, const void * input) {
+    void *file = perry_audio_file_media_reference(handle);
+    if (!file) return valid(handle) ? kAudioFileOperationNotSupportedError : kAudioFileNotOpenError;
+    return perry_media_AudioFileSetUserData(file, id, index, bytes, input);
+}
+
+extern OSStatus perry_media_AudioFileRemoveUserData(void *, uint32_t, uint32_t);
+OSStatus darwin_AudioFileRemoveUserData(void *, uint32_t, uint32_t) DARWIN_SYMBOL(AudioFileRemoveUserData);
+OSStatus darwin_AudioFileRemoveUserData(void *handle, uint32_t id, uint32_t index) {
+    void *file = perry_audio_file_media_reference(handle);
+    if (!file) return valid(handle) ? kAudioFileOperationNotSupportedError : kAudioFileNotOpenError;
+    return perry_media_AudioFileRemoveUserData(file, id, index);
+}
+
+extern OSStatus perry_media_AudioFileOptimize(void *);
+OSStatus darwin_AudioFileOptimize(void *) DARWIN_SYMBOL(AudioFileOptimize);
+OSStatus darwin_AudioFileOptimize(void *handle) {
+    void *file = perry_audio_file_media_reference(handle);
+    if (!file) return valid(handle) ? kAudioFileOperationNotSupportedError : kAudioFileNotOpenError;
+    return perry_media_AudioFileOptimize(file);
+}
+
+extern OSStatus perry_media_AudioFileWritePacketsWithDependencies(void *, uint8_t, uint32_t, const void *, const void *, int64_t, uint32_t *, const void *);
+OSStatus darwin_AudioFileWritePacketsWithDependencies(void *, uint8_t, uint32_t, const void *, const void *, int64_t, uint32_t *, const void *) DARWIN_SYMBOL(AudioFileWritePacketsWithDependencies);
+OSStatus darwin_AudioFileWritePacketsWithDependencies(void *handle, uint8_t cache, uint32_t bytes, const void * descriptions, const void * dependencies, int64_t offset, uint32_t * size, const void * input) {
+    void *file = perry_audio_file_media_reference(handle);
+    if (!file) return valid(handle) ? kAudioFileOperationNotSupportedError : kAudioFileNotOpenError;
+    return perry_media_AudioFileWritePacketsWithDependencies(file, cache, bytes, descriptions, dependencies, offset, size, input);
+}
+
+extern OSStatus perry_media_file_global(uint32_t, uint32_t, void *, uint32_t *, void *, void *(*)(const char *, const char *));
+OSStatus darwin_AudioFileGetGlobalInfoSize(uint32_t, uint32_t, void *, uint32_t *) DARWIN_SYMBOL(AudioFileGetGlobalInfoSize);
+OSStatus darwin_AudioFileGetGlobalInfoSize(uint32_t id, uint32_t length, void *specifier, uint32_t *size) {
+    if (!size) return kAudio_ParamError;
+    return perry_media_file_global(id, length, specifier, size, NULL, perry_audio_lookup);
+}
+
+OSStatus darwin_AudioFileGetGlobalInfo(uint32_t, uint32_t, void *, uint32_t *, void *) DARWIN_SYMBOL(AudioFileGetGlobalInfo);
+OSStatus darwin_AudioFileGetGlobalInfo(uint32_t id, uint32_t length, void *specifier, uint32_t *size, void *output) {
+    if (!size || !output) return kAudio_ParamError;
+    return perry_media_file_global(id, length, specifier, size, output, perry_audio_lookup);
 }
 #endif
