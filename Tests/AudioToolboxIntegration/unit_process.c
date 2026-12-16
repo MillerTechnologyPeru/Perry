@@ -65,8 +65,15 @@ static int multiple(void *self, uint32_t *flags, const AudioTimeStamp *time, uin
             ((float *)inputs[0]->mBuffers[0].mData)[i] + ((float *)inputs[1]->mBuffers[0].mData)[i];
     return 0;
 }
+static int codecReset(void *self) { assert(self == table); return 42; }
+static int midi(void *self, uint32_t status, uint32_t key, uint32_t velocity, uint32_t offset) {
+    assert(self == table && status == 0x90 && key == 64 && velocity == 80 && offset == 12);
+    return 43;
+}
 static void *method(int16_t selector) {
     switch (selector) {
+    case 8: return codecReset;
+    case 257: return midi;
     case 17: return schedule;
     case 20: return process;
     case 21: return multiple;
@@ -96,6 +103,8 @@ int main(int argc, char **argv) {
     LOAD(AudioComponentInstanceCanDo,uint8_t,void *,int16_t);
     LOAD(AudioComponentInstantiate,void,void *,uint32_t,void *);
     LOAD(AudioComponentInstanceDispose,int,void *);
+    LOAD(AudioCodecReset,int,void *);
+    LOAD(MusicDeviceMIDIEvent,int,void *,uint32_t,uint32_t,uint32_t,uint32_t);
     LOAD(AudioUnitProcess,int,void *,uint32_t *,const AudioTimeStamp *,uint32_t,AudioBufferList *);
     LOAD(AudioUnitProcessMultiple,int,void *,uint32_t *,const AudioTimeStamp *,uint32_t,uint32_t,
          const AudioBufferList **,uint32_t,AudioBufferList **);
@@ -105,6 +114,8 @@ int main(int argc, char **argv) {
     assert(component && AudioComponentFindNext(NULL, &desc) == component && AudioComponentCount(&desc) == 1);
     assert(AudioComponentInstanceNew(component, &unit) == 0 && unit && opened == unit);
     assert(AudioComponentInstanceCanDo(unit,20) && !AudioComponentInstanceCanDo(unit,14));
+    assert(AudioCodecReset(unit) == 42);
+    assert(MusicDeviceMIDIEvent(unit,0x90,64,80,12) == 43);
     Event events[2] = {{.type=1}, {.type=1,.offset=3,.value=0.5f}};
     assert(AudioUnitScheduleParameters(unit, events, 2) == 0);
     events[1].type = 7;
