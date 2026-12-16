@@ -1,9 +1,10 @@
 # Plan: one Core Text engine
 
 2026-12-15. Phases 1 and 2 are built, in
-[swift-text](https://github.com/PureSwift/swift-text), and phases 3 and 4 are
+[swift-text](https://github.com/PureSwift/swift-text), and phases 3 to 5 are
 built here. The engine is off unless `PERRY_CORETEXT_ENGINE=1`, but for Mac
-apps' frames, which always use it. The rest isn't built.
+apps' frames, which always use it. Fonts don't depend on it. The rest isn't
+built.
 
 ## Goal
 
@@ -192,9 +193,6 @@ lines, so that they agree.
 
 Left for later phases:
 
-- A run's ascent, descent and leading are what `CTFontGetAscent` and the
-  rest give, which in UIKit are fractions of the size, not the face's
-  (phase 5).
 - Text with a lone surrogate reads as empty, as before.
 
 ### 4. Frames and paragraphs
@@ -245,8 +243,8 @@ Not done, or different on purpose:
 - Patterned underlines are drawn as plain ones.
 - What [SwiftText's README](https://github.com/PureSwift/swift-text#not-yet)
   lists: some breaks beside holes, in text of several sizes or with tabs.
-- Heights in iOS apps follow UIKit's font metrics, so lines can be a point
-  higher or lower than Darwin's until phase 5.
+- Heights in iOS apps follow UIKit's font metrics, so lines in the system
+  font can be a point higher or lower than Darwin's.
 
 ### 5. Fonts, descriptors, collections and the manager
 
@@ -255,6 +253,40 @@ The largest count and the least typesetting: the 50 missing functions of
 ones only one provider has. Features and variations reach the shaper.
 Registering fonts by URL works at process scope; wider scopes return Core
 Text's errors.
+
+AppKit and UIKit now each export 196 of the 204 public functions. The eight
+left are `CTRubyAnnotation`'s (phase 7).
+
+`PerryCoreTextShared` has the fonts too, and what differs goes through
+`CoreTextHost`: making an `NSFont` or a `UIFont`, and what a descriptor
+holds. A font's names, axes, features and traits come from its own tables,
+and PerryCoreGraphics lists the fonts there are and the ones an app
+registers.
+
+- **Variations** make a font of their own, named as Core Text names it
+  (`PerryTypecase-Regular_wght28A0000_TEST`, or a named instance's name). It
+  draws, measures and gives outlines at its place on the axes. Silica opens
+  and draws such faces.
+- **Features** given by Core Text's types and selectors or by OpenType tags
+  reach the shaper, so they change lines only when the engine is on.
+- **iOS apps'** fonts have their face's metrics, where they were fractions of
+  the size. The system font keeps San Francisco's fractions, as its own face
+  isn't here. `familyNames` lists the installed fonts and the app's.
+
+**Checked by** `Tests/Fixtures/Darwin/Typecase`, which registers fonts of its
+own, made by `Scripts/make-typecase-fonts.py`, and asks Core Text about them.
+A Mac's Core Text and Perry print the same: 323 lines as a Mac app and 300 as
+an iOS app, whose SDK lacks some of the functions.
+
+Not done, or different on purpose:
+
+- Glyph boxes of a font with axes, and advances down the page, are up to a
+  thousandth of the size off Core Text's, which rounds them in its own way.
+- `CTFontGetStringEncoding` goes by the code pages the font says it is for,
+  and for Latin by its letters. Core Text finds the script of many others,
+  such as Devanagari and Thai, by their letters too.
+- A font Perry doesn't have keeps the name it was asked for and is drawn with
+  another's face, where Core Text gives Helvetica.
 
 ### 6. String drawing
 
