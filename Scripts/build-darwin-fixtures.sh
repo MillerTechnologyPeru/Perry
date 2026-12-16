@@ -313,6 +313,21 @@ for src in Tests/Fixtures/Darwin/*/; do
     case "$frameworks" in *UIKit*) seconds=120 ;; *) seconds=30 ;; esac
     record "$name" "$seconds" "$macos/MacOS/$name"
     echo "$app"
+
+    # A fixture for either framework, which imports AppKit too, is also an
+    # AppKit app, with a reference of its own.
+    if grep -q '<UIKit/' $sources && grep -q '<AppKit/' $sources; then
+        appkit="$out/appkit/$name.app/Contents"
+        rm -rf "$out/appkit/$name.app"
+        mkdir -p "$appkit/MacOS"
+        cp -R "$macos/Resources" "$macos/Info.plist" "$appkit/"
+        xcrun --sdk macosx clang -target "$arch-apple-macos13" \
+            -fobjc-arc -fmodules -O1 $mac_includes \
+            $(echo "$frameworks" | sed 's/UIKit/AppKit/') $libraries \
+            -o "$appkit/MacOS/$name" $sources
+        record "appkit/$name" 60 "$appkit/MacOS/$name"
+        echo "$out/appkit/$name.app"
+    fi
 done
 
 unexpected=""
