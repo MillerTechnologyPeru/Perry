@@ -5,7 +5,9 @@
 The Media backend is enabled with `PERRY_AUDIO_TOOLBOX=1`. AudioUnit
 instances supported by Media use its renderer and converter. Other component
 types, including the existing mixers, retain Perry's implementation. Graphs
-connect either kind through the same public unit handles.
+connect either kind through the same public unit handles. Graph interaction and
+connection inspection APIs expose unit links and render callbacks across both
+backends.
 
 AudioFileStream forwards incremental parsing, seeking and property and packet
 callbacks to Media. Input queues capture through GStreamer when the device and
@@ -36,8 +38,8 @@ were unavailable for this measurement, so historical parity remains unverified.
 - AudioUnit lacks `AudioUnitProcess`, `AudioUnitProcessMultiple` and
   `AudioUnitScheduleParameters`. Media currently supports a smaller set of
   component types than Perry's mixers and output units.
-- AUGraph needs connection and interaction inspection APIs and subgraph
-  support. Its current CPU-load result is a placeholder.
+- AUGraph subgraph support remains unimplemented. Its current CPU-load result
+  is a placeholder.
 - AudioQueue lacks dispatch-queue constructors, processing taps and device
   time translation. Physical capture and device changes need hardware tests.
 - AudioComponent registration, validation and asynchronous instantiation
