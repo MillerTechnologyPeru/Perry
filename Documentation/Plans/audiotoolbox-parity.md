@@ -9,6 +9,11 @@ connect either kind through the same public unit handles. Graph interaction and
 connection inspection APIs expose unit links and render callbacks across both
 backends.
 
+The legacy AudioSession stores preferences inside the process and delivers
+changes synchronously. A listener can remove itself during notification.
+The speaker route is virtual. Preferences do not reconfigure the device,
+and system interruptions and cross-process arbitration are unavailable.
+
 AudioConverter supports class and option constructors, asynchronous
 preparation, and byte and packet fills. The legacy byte interface supports
 interleaved PCM. Media uses its available codec regardless of manufacturer.
@@ -38,7 +43,7 @@ built in a focused Linux arm64 harness with Media enabled.
 | SDK | Present | Missing | Total |
 | --- | ---: | ---: | ---: |
 | macOS 27.2 | 256 | 131 | 387 |
-| iOS 27.2 | 251 | 63 | 314 |
+| iOS 27.2 | 255 | 59 | 314 |
 
 A present symbol may still have incomplete behavior. These counts do not
 measure Objective-C or Swift APIs. The original macOS 10.5 and iOS 6 SDKs
@@ -101,5 +106,6 @@ conversion using a synthetic source, run-loop delivery and cancellation.
 They also check component validation, MIDI data round trips, codec and
 music device selectors, sound completion and a callback-backed WAV round trip.
 Converter tests cover guest block ownership, unbuffered restrictions and
-PCM fills. The focused Swift tests cover incremental WAV parsing, closing a stream
+PCM fills. Session tests include reentrant listener removal and route ownership.
+The focused Swift tests cover incremental WAV parsing, closing a stream
 inside a property callback and unit rendering.
