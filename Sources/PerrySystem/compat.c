@@ -1859,6 +1859,36 @@ bool darwin_os_variant_allows_internal_security_policies(const char *subsystem) 
 
 // MARK: - Crash reports
 
+// Perry does not automatically submit crash reports to Apple.
+bool darwin_CRIsAutoSubmitEnabled(void) DARWIN_SYMBOL(CRIsAutoSubmitEnabled);
+bool darwin_CRIsAutoSubmitEnabled(void) { return false; }
+
+// Apple's sanitizer uses rules for Darwin system paths. For Perry's host
+// paths, use a single redaction so reports cannot disclose local file names.
+void *darwin_CRCopySanitizedPath(const void *path, uint64_t options) DARWIN_SYMBOL(CRCopySanitizedPath);
+void *darwin_CRCopySanitizedPath(const void *path, uint64_t options) {
+    (void)options;
+    if (!path || !perry_system_lookup)
+        return NULL;
+
+    typedef void *(*create_string_fn)(const void *, const char *, uint32_t);
+    create_string_fn create_string = (create_string_fn)perry_system_lookup(
+        "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation",
+        "_CFStringCreateWithCString");
+    return create_string ? create_string(NULL, "<redacted>", 0x08000100) : NULL;
+}
+
+// MobileGestalt's device properties are unavailable. Its unknown-key path
+// returns no Core Foundation object and writes status 5 when given storage.
+void *darwin_MGCopyAnswerWithError(const void *key, const void *options, int32_t *status)
+    DARWIN_SYMBOL(MGCopyAnswerWithError);
+void *darwin_MGCopyAnswerWithError(const void *key, const void *options, int32_t *status) {
+    (void)key;
+    (void)options;
+    if (status) *status = 5;
+    return NULL;
+}
+
 void darwin_abort_report_np(const char *format, ...) DARWIN_SYMBOL(abort_report_np);
 void darwin_abort_report_np(const char *format, ...) {
     va_list args;
