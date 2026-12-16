@@ -71,7 +71,95 @@ int carbon_object_delegates(void *object, uint32_t position, carbon_target **tar
 /// kind it is given, of a click in them.
 void carbon_views_mouse(WindowRef window, void *event, uint32_t kind);
 
+// MARK: - Standard controls, in StandardControls.swift
+
+/// Whether a control's value and parts are StandardControls.swift's.
+bool carbon_is_standard(ControlRef control);
+/// The kind of a class of the Toolbox's, such as com.apple.HISlider, or 0.
+OSType carbon_standard_kind(const char *identifier);
+/// Shows a control's value in its view; false for one that isn't standard.
+bool carbon_standard_show(ControlRef control);
+void carbon_standard_set_title(ControlRef control, id title);
+id carbon_standard_copy_title(ControlRef control);
+/// Whether a click changes a control's value without the program doing it.
+void carbon_standard_set_toggles(ControlRef control, bool toggles);
+int16_t carbon_standard_part(ControlRef control, Point point);
+/// The user chose something in a view of AppKit's: which part that is of its
+/// control, and its command. False if its handlers aren't to be told.
+bool carbon_standard_chosen(ControlRef control, int16_t *part, uint32_t *command);
+/// A click the Control Manager followed was let go in a part.
+void carbon_standard_tracked(ControlRef control, int16_t part);
+/// GetControlData and SetControlData: eventNotHandledErr for what isn't here.
+OSErr carbon_standard_get(ControlRef control, int16_t part, OSType tag, size_t size, void *data, size_t *actual);
+OSErr carbon_standard_set(ControlRef control, int16_t part, OSType tag, size_t size, const void *data);
+
 // MARK: - What C has for Swift
+
+/// A control in a window's content, or in none, over a view.
+ControlRef carbon_control_create(WindowRef window, const Rect *bounds, id view, OSType kind);
+id carbon_choice_view(id title, bool radio);
+id carbon_standard_view(OSType kind);
+OSErr carbon_GetControlData(ControlRef control, int16_t part, OSType tag, size_t size, void *data, size_t *actual) CARBON_SYMBOL(GetControlData);
+OSErr carbon_SetControlData(ControlRef control, int16_t part, OSType tag, size_t size, const void *data) CARBON_SYMBOL(SetControlData);
+OSStatus carbon_SetControlFontStyle(ControlRef control, const void *style) CARBON_SYMBOL(SetControlFontStyle);
+int16_t carbon_GetControlPopupMenuID(ControlRef control) CARBON_SYMBOL(GetControlPopupMenuID);
+void carbon_InvokeControlActionUPP(ControlRef control, int16_t part, void *upp) CARBON_SYMBOL(InvokeControlActionUPP);
+void carbon_SetControl32BitValue(ControlRef control, int32_t value) CARBON_SYMBOL(SetControl32BitValue);
+/// Menus are plain pointers for Swift, which would make a MenuRef an object
+/// of its own and count its references.
+void carbon_menu_retain(void *menu);
+void carbon_menu_release(void *menu);
+void carbon_popup_set_menu(ControlRef control, void *menu);
+void *carbon_popup_menu(ControlRef control);
+ControlRef carbon_popup_make(WindowRef window, const Rect *bounds, void *menu, id title);
+
+void carbon_tell(ControlRef control, const char *selector, id value);
+void carbon_tell_number(ControlRef control, const char *selector, long value);
+void carbon_tell_flag(ControlRef control, const char *selector, bool value);
+void carbon_tell_double(ControlRef control, const char *selector, double value);
+void carbon_tell_float(ControlRef control, const char *selector, double value);
+long carbon_ask_number(ControlRef control, const char *selector);
+double carbon_ask_double(ControlRef control, const char *selector);
+double carbon_text_width(const char *text);
+void *carbon_menu_numbered(int16_t identifier);
+int carbon_menu_count(void *menu);
+/// Has the user choose from a menu under a control: the item, or 0.
+int carbon_control_choose(ControlRef control, void *menu, uint16_t item);
+/// The checkbox or pop-up button in a group box's title.
+void carbon_accessory_add(ControlRef control, id title, bool menu, int left);
+ControlRef carbon_accessory_owner(id view);
+void carbon_accessory_forget(ControlRef control);
+void carbon_accessory_enable(ControlRef control, bool enabled);
+void carbon_accessory_set_title(ControlRef control, id title);
+void carbon_accessory_set_menu(ControlRef control, void *menu);
+void carbon_accessory_set_value(ControlRef control, long value);
+long carbon_accessory_value(ControlRef control);
+void carbon_clock_show(ControlRef control, double time);
+double carbon_clock_read(ControlRef control);
+void carbon_items_remove_all(ControlRef control);
+void carbon_items_add(ControlRef control, id text);
+long carbon_array_count(id array);
+id carbon_array_item(id array, long index);
+void carbon_control_replace_view(ControlRef control, id view);
+/// Text Textension edits, in a view of its own.
+void *carbon_text_view_make(const Rect *bounds, uint32_t options, ControlRef *out);
+void carbon_text_view_free(void *object);
+void carbon_text_view_set_background(void *object, void *color);
+void carbon_tell_segment(ControlRef control, const char *selector, id value, long index);
+void carbon_tell_segment_flag(ControlRef control, const char *selector, bool value, long index);
+void carbon_tell_segment_width(ControlRef control, double width, long index);
+void carbon_image_view_show(ControlRef control, void *image);
+id carbon_nsimage(void *image, bool isNSImage);
+/// A new CGImage of an IconRef.
+void *carbon_image_from_icon(void *icon, int size);
+
+void carbon_tabs_add(ControlRef control, id label);
+void carbon_tabs_remove_last(ControlRef control);
+void carbon_tabs_set_label(ControlRef control, long index, id label);
+void carbon_tabs_select(ControlRef control, long index);
+long carbon_tabs_selected(ControlRef control);
+long carbon_tabs_at(ControlRef control, double x, double y);
+void carbon_tabs_content(ControlRef control, Rect *content);
 
 OSStatus carbon_GetWindowBounds(WindowRef window, uint16_t region, Rect *bounds) CARBON_SYMBOL(GetWindowBounds);
 void carbon_SetControlCommandID(ControlRef control, uint32_t command) CARBON_SYMBOL(SetControlCommandID);
