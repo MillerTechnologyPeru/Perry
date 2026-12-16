@@ -345,6 +345,7 @@ open class NSColor: NSObject {
         let accent: (CGFloat, CGFloat, CGFloat) = (0.04, 0.52, 1.0)
         return [
             "windowBackgroundColor": (0.196, 0.196, 0.196, 1), "underPageBackgroundColor": (0.157, 0.157, 0.157, 1),
+            "contentBackgroundColor": (0.118, 0.118, 0.118, 1),
             // A source list's (sidebar's) background, which nibs keep as a
             // System color with the selection's blue as its fallback.
             "_sourceListBackgroundColor": (0.176, 0.176, 0.176, 1),
@@ -410,6 +411,7 @@ open class NSColor: NSObject {
             "orangeColor": (1, 0.5, 0, 1), "brownColor": (0.6, 0.4, 0.2, 1), "purpleColor": (0.5, 0, 0.5, 1),
             "cyanColor": (0, 1, 1, 1), "magentaColor": (1, 0, 1, 1),
             "windowBackgroundColor": (0.925, 0.925, 0.925, 1), "underPageBackgroundColor": (0.59, 0.59, 0.59, 1),
+            "contentBackgroundColor": (1, 1, 1, 1),
             "_sourceListBackgroundColor": (0.91, 0.91, 0.92, 1),
             "controlColor": (1, 1, 1, 1), "controlBackgroundColor": (1, 1, 1, 1), "textBackgroundColor": (1, 1, 1, 1),
             "controlTextColor": (0, 0, 0, 0.85), "textColor": (0, 0, 0, 1), "labelColor": (0, 0, 0, 0.85),
@@ -456,6 +458,7 @@ open class NSColor: NSObject {
     @ObjCClassMethod("cyanColor") static func cyanColor() -> NSColor { system("cyanColor")! }
     @ObjCClassMethod("magentaColor") static func magentaColor() -> NSColor { system("magentaColor")! }
     @ObjCClassMethod("windowBackgroundColor") static func windowBackgroundColor() -> NSColor { system("windowBackgroundColor")! }
+    @ObjCClassMethod("contentBackgroundColor") static func contentBackgroundColor() -> NSColor { system("contentBackgroundColor")! }
     @ObjCClassMethod("underPageBackgroundColor") static func underPageBackgroundColor() -> NSColor { system("underPageBackgroundColor")! }
     @ObjCClassMethod("controlColor") static func controlColor() -> NSColor { system("controlColor")! }
     @ObjCClassMethod("knobColor") static func knobColor() -> NSColor { system("knobColor")! }
@@ -865,11 +868,20 @@ open class NSFont: NSObject {
     static func font(descriptor: NSObject?, size: CGFloat) -> NSFont? { descriptor?.as(NSFontDescriptor.self)?.font(size: size) ?? system(size: size) }
     @ObjCClassMethod("preferredFontForTextStyle:options:")
     static func preferredFont(forTextStyle style: String?, options: NSObject?) -> NSFont {
-        let sizes = ["NSCTFontUIFontTextStyleLargeTitle": 26.0, "NSCTFontUIFontTextStyleTitle1": 22, "NSCTFontUIFontTextStyleTitle2": 17,
-                     "NSCTFontUIFontTextStyleTitle3": 15, "NSCTFontUIFontTextStyleHeadline": 13, "NSCTFontUIFontTextStyleSubhead": 11,
-                     "NSCTFontUIFontTextStyleBody": 13, "NSCTFontUIFontTextStyleCallout": 12, "NSCTFontUIFontTextStyleFootnote": 10,
-                     "NSCTFontUIFontTextStyleCaption1": 10, "NSCTFontUIFontTextStyleCaption2": 10]
-        return system(size: CGFloat(sizes[style ?? ""] ?? 13), weight: style == "NSCTFontUIFontTextStyleHeadline" ? 0.4 : 0)
+        guard let style, let prefix = ["UICTFontTextStyle", "NSCTFontUIFontTextStyle"].first(where: { style.hasPrefix($0) }) else {
+            return system(size: 13)
+        }
+        let name = style.dropFirst(prefix.count)
+        let sizes: [Substring: CGFloat] = ["Title0": 26, "LargeTitle": 26, "Title1": 22, "Title2": 17, "Title3": 15,
+                                          "Headline": 13, "Subhead": 11, "Body": 13, "Callout": 12, "Footnote": 10,
+                                          "Caption1": 10, "Caption2": 10]
+        return system(size: sizes[name] ?? 13, weight: name == "Headline" ? 0.4 : 0)
+    }
+    @ObjCClassMethod("preferredFontForTextStyle:addingSymbolicTraits:")
+    static func preferredFont(forTextStyle style: String?, addingSymbolicTraits traits: UInt32) -> NSFont {
+        let font = preferredFont(forTextStyle: style, options: nil)
+        return font.with(bold: font.bold || traits & FontTraits.bold != 0,
+                         italic: font.italic || traits & FontTraits.italic != 0)
     }
     @ObjCClassMethod("systemFontSize") static func systemFontSize() -> CGFloat { 13 }
     @ObjCClassMethod("smallSystemFontSize") static func smallSystemFontSize() -> CGFloat { 11 }
@@ -1443,6 +1455,36 @@ open class NSImage: NSObject {
     /// system font's size, whatever the configuration.
     @ObjCMethod("imageWithSymbolConfiguration:")
     func image(withSymbolConfiguration configuration: NSObject?) -> NSImage? { self }
+
+    /// Asset catalogs supply static renditions for symbols whose layers Perry
+    /// cannot yet vary with the requested value.
+    @ObjCClassMethod("imageWithSymbolName:variableValue:")
+    static func image(symbolName name: String?, variableValue _: Double) -> NSImage? {
+        guard let name else { return nil }
+        if let image = catalogSymbol(named: name, in: AppKitAssets.main) { return image }
+        let image = NSImage(size: .zero)
+        image.load(named: name)
+        if image.path != nil { return image }
+        let symbol = self.image(systemSymbolName: name, accessibilityDescription: nil)
+        return symbol?.path != nil || symbol?.drawing != nil ? symbol : nil
+    }
+
+    @ObjCClassMethod("imageWithPrivateSystemSymbolName:accessibilityDescription:")
+    static func image(privateSystemSymbolName name: String?, accessibilityDescription _: String?) -> NSImage? {
+        guard let name else { return nil }
+        return catalogSymbol(named: name, in: AppKitAssets.privateGlyphs) ?? image(symbolName: name, variableValue: 0)
+    }
+
+    private static func catalogSymbol(named name: String, in catalog: CompiledAssetCatalog?) -> NSImage? {
+        guard let (bitmap, size) = AppKitAssets.symbol(named: name, in: catalog) else { return nil }
+        let image = NSImage(size: size)
+        image.name = name
+        image.cgImage = bitmap
+        image.decoded = true
+        image.template = true
+        return image
+    }
+
     @ObjCClassMethod("imageWithSystemSymbolName:accessibilityDescription:")
     static func image(systemSymbolName name: String?, accessibilityDescription: String?) -> NSImage? {
         let image = NSImage(size: CGSize(width: 16, height: 16))
