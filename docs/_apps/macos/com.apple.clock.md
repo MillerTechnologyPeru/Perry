@@ -40,8 +40,11 @@ reports:
       After Clock's foreground process exited, the timer played Breaking
       and the alarm played Radial, with both recordings matching ToneLibrary.
       Snooze worked from the background alarm, and reopening Clock resumed
-      ownership of the pending snooze. Quitting immediately before a
-      deadline and reopening during a ringing alert are unverified.
+      ownership of the pending snooze. With the worker loaded ahead of
+      time, a timer alerted within a second of its deadline when Clock
+      quit two seconds before it was due. Reopening Clock while a timer
+      or alarm was ringing restored the alert. Acknowledging the timer
+      and stopping the alarm cleared their saved alerts.
       The timer sidebar is missing, some alarm labels are clipped, and
       expiry can log an unexpected timer state. Tested on the OptiPlex
       with incremental builds and both diagnostic continue modes unset.
