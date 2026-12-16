@@ -460,6 +460,84 @@ public func CGWarpMouseCursorPosition(_ point: CGPoint) -> Int32 {
 @c(_CGAssociateMouseAndMouseCursorPosition)
 public func CGAssociateMouseAndMouseCursorPosition(_ connected: UInt32) -> Int32 { success }
 
+/// Quartz supplies the device-independent flags and the side-specific
+/// bits. Ordinary keys, including keypad keys, return a nonzero status.
+@c(_CGSEventFlagForVirtualKeyCode)
+public func CGSEventFlagForVirtualKeyCode(_ code: UInt16, _ keyboard: UInt32, _ flags: UnsafeMutablePointer<UInt32>?) -> Int32 {
+    guard let flags else { return illegalArgument }
+    switch code {
+    case 54, 55: flags.pointee = (1 << 20) | (code == 54 ? 0x10 : 0x08) // Command
+    case 56, 60: flags.pointee = (1 << 17) | (code == 56 ? 0x02 : 0x04) // Shift
+    case 57: flags.pointee = 1 << 16 // Caps Lock
+    case 58, 61: flags.pointee = (1 << 19) | (code == 58 ? 0x20 : 0x40) // Option
+    case 59, 62: flags.pointee = (1 << 18) | (code == 59 ? 0x01 : 0x2000) // Control
+    case 63: flags.pointee = 1 << 23 // Function
+    case 65, 67, 69, 75, 76, 78, 81...89, 91, 92, 123...126:
+        flags.pointee = 1 << 21
+        return 1
+    case 114:
+        flags.pointee = 1 << 22 // Help
+        return 1
+    default:
+        flags.pointee = 0
+        return 1
+    }
+    return success
+}
+
+// ProKit sets NSCursor (which installs the SDL cursor) before asking
+// Window Services for a reusable name and ID on this connection.
+private enum CursorRegistry {
+    struct Key: Hashable {
+        let connection: UInt32
+        let name: String
+    }
+    static let lock = Lock()
+    nonisolated(unsafe) static var identifiers: [Key: UInt32] = [:]
+    nonisolated(unsafe) static var next: UInt32 = 1
+}
+
+@c(_CGSSetRegisteredCursor)
+public func CGSSetRegisteredCursor(_ connection: UInt32, _ name: UnsafePointer<CChar>?, _ identifier: UnsafeMutablePointer<UInt32>?) -> Int32 {
+    guard let name else { return illegalArgument }
+    let key = CursorRegistry.Key(connection: connection, name: String(cString: name))
+    guard let number = CursorRegistry.lock.withLock({ CursorRegistry.identifiers[key] }) else { return illegalArgument }
+    identifier?.pointee = number
+    return success
+}
+
+@c(_CGSRegisterCursorWithImage)
+public func CGSRegisterCursorWithImage(_ connection: UInt32, _ name: UnsafePointer<CChar>?, _ flags: UInt32,
+                                       _ frames: UInt32, _ image: Ref?, _ hotSpot: CGPoint, _ width: Float,
+                                       _ height: Float, _ set: Bool, _ identifier: UnsafeMutablePointer<UInt32>?) -> Int32 {
+    guard let name, image != nil, frames > 0 else { return illegalArgument }
+    let key = CursorRegistry.Key(connection: connection, name: String(cString: name))
+    CursorRegistry.lock.withLock {
+        if CursorRegistry.identifiers[key] == nil {
+            CursorRegistry.identifiers[key] = CursorRegistry.next
+            CursorRegistry.next &+= 1
+        }
+        identifier?.pointee = CursorRegistry.identifiers[key]!
+    }
+    return success
+}
+
+@c(_CGSIsCursorRegistered)
+public func CGSIsCursorRegistered(_ connection: UInt32, _ name: UnsafePointer<CChar>?, _ registered: UnsafeMutablePointer<Bool>?) -> Int32 {
+    guard let name, let registered else { return illegalArgument }
+    let key = CursorRegistry.Key(connection: connection, name: String(cString: name))
+    registered.pointee = CursorRegistry.lock.withLock { CursorRegistry.identifiers[key] != nil }
+    return success
+}
+
+@c(_CGSRemoveRegisteredCursor)
+public func CGSRemoveRegisteredCursor(_ connection: UInt32, _ name: UnsafePointer<CChar>?, _ flags: UInt32) -> Int32 {
+    guard let name else { return illegalArgument }
+    let key = CursorRegistry.Key(connection: connection, name: String(cString: name))
+    CursorRegistry.lock.withLock { CursorRegistry.identifiers[key] = nil }
+    return success
+}
+
 @c(_CGCursorIsVisible) public func CGCursorIsVisible() -> UInt32 { 1 }
 
 // MARK: - Events
