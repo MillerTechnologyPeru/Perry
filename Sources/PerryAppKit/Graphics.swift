@@ -1217,7 +1217,8 @@ open class NSImage: NSObject {
     static func file(named name: String, resources: String) -> String? {
         // A @2x PNG first on a display that needs more than one pixel a point.
         let png = AppKitAssets.displayScale >= 2 ? [name + "@2x.png", name + ".png"] : [name + ".png", name + "@2x.png"]
-        for candidate in [name] + png + [name + ".jpg", name + ".tiff", name + ".tif", name + ".pdf"] {
+        // Any type NSImage reads, as AppKit looks: Keka's formats are .icns.
+        for candidate in [name] + png + [name + ".jpg", name + ".tiff", name + ".tif", name + ".pdf", name + ".icns", name + ".gif"] {
             for directory in [resources, resources + "en.lproj/", resources + "Base.lproj/"] where access(directory + candidate, R_OK) == 0 {
                 return directory + candidate
             }
