@@ -66,6 +66,8 @@ open class NSView: NSResponder {
     var layer: NSObject?
     private var hostsLayer = false
     private var installingBackingLayer = false
+    private var opacityOverride: Bool?
+    private var flipsCoordinates = false
     var wantsLayer = false
     /// Whether the view takes touch events: kept as set, as there are no
     /// trackpad touches to deliver.
@@ -233,7 +235,15 @@ open class NSView: NSResponder {
 
     @ObjCMethod("frame") func viewFrame() -> CGRect { frame }
     @ObjCMethod("bounds") func viewBounds() -> CGRect { bounds }
-    @ObjCMethod("isFlipped") func isFlipped() -> Bool { false }
+    @ObjCMethod("isFlipped") func isFlipped() -> Bool { flipsCoordinates }
+    @ObjCMethod("setFlipped:")
+    func setFlipped(_ value: Bool) {
+        guard flipsCoordinates != value else { return }
+        flipsCoordinates = value
+        if hostsLayer { Send.void(layer?.objcObject, "_perrySetViewSublayerGeometryFlipped:", bool: flipped) }
+        for view in subviews { view.updateLayerGeometry() }
+        setNeedsDisplay(true)
+    }
     @ObjCMethod("frameRotation") func frameRotation() -> CGFloat { 0 }
 
     /// Moves and resizes through -setFrameOrigin: and -setFrameSize:, which
@@ -436,7 +446,12 @@ open class NSView: NSResponder {
 
     @ObjCMethod("alphaValue") func viewAlphaValue() -> CGFloat { alphaValue }
     @ObjCMethod("setAlphaValue:") func setAlphaValue(_ alpha: CGFloat) { alphaValue = alpha }
-    @ObjCMethod("isOpaque") func isOpaque() -> Bool { false }
+    @ObjCMethod("isOpaque") func isOpaque() -> Bool { opacityOverride ?? false }
+    @ObjCMethod("setOpaque:")
+    func setOpaque(_ value: Bool) {
+        opacityOverride = value
+        Send.void(layer?.objcObject, "setOpaque:", bool: value)
+    }
     @ObjCMethod("tag") func viewTag() -> Int { tag }
     @ObjCMethod("setTag:") func setTag(_ tag: Int) { self.tag = tag }
     @ObjCMethod("identifier") func viewIdentifier() -> String? { identifier }
@@ -856,6 +871,7 @@ open class NSView: NSResponder {
         hostsLayer = newLayer != nil && !installingBackingLayer
         guard let newLayer, !installingBackingLayer else { return }
         Send.void(newLayer.objcObject, "_perrySetViewSublayerGeometryFlipped:", bool: flipped)
+        if let opacityOverride { Send.void(newLayer.objcObject, "setOpaque:", bool: opacityOverride) }
         updateLayerGeometry()
         if let superview { superview.ensureLayer(); attachLayer(to: superview) }
         for subview in subviews { subview.ensureLayer(); subview.attachLayer(to: self) }
@@ -897,6 +913,7 @@ open class NSView: NSResponder {
         guard let backing = layer?.objcObject else { return }
         let wrapped = CALayer(objcObject: backing, ownership: .retain)
         Send.void(backing, "_perrySetViewSublayerGeometryFlipped:", bool: true)
+        if let opacityOverride { Send.void(backing, "setOpaque:", bool: opacityOverride) }
         if let window { wrapped.setContentsScale(window.backingScaleFactor()) }
         if hidden { wrapped.setHidden(true) }
         if Clipping.byDefault { wrapped.setMasksToBounds(true) }
