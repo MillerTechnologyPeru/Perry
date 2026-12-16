@@ -715,7 +715,13 @@ OSStatus darwin_DisposeAUGraph(void *handle) {
     return 0;
 }
 
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+static void forget_graph(graph *g);
+#endif
 static void destroy_graph(graph *g) {
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+    forget_graph(g);
+#endif
     darwin_AUGraphStop(g);
     darwin_AUGraphClearConnections(g);
     for (uint32_t i = 0; i < g->count; i++) {
@@ -728,3 +734,150 @@ static void destroy_graph(graph *g) {
     pthread_mutex_destroy(&g->lock);
     free(g);
 }
+
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+// A sequence borrows graphs explicitly set by the caller. Its lazily
+// created default graph belongs to the sequence.
+typedef struct sequence_graph {
+    void *sequence;
+    graph *value;
+    bool owned;
+    struct sequence_graph *next;
+} sequence_graph;
+static pthread_mutex_t sequences_lock = PTHREAD_MUTEX_INITIALIZER;
+static sequence_graph *sequences;
+
+static sequence_graph *association(void *sequence) {
+    for (sequence_graph *entry = sequences; entry; entry = entry->next)
+        if (entry->sequence == sequence) return entry;
+    return NULL;
+}
+
+static void forget_graph(graph *g) {
+    pthread_mutex_lock(&sequences_lock);
+    for (sequence_graph *entry = sequences; entry; entry = entry->next) {
+        if (entry->value == g) {
+            entry->value = NULL;
+            entry->owned = false;
+        }
+    }
+    pthread_mutex_unlock(&sequences_lock);
+}
+
+extern OSStatus darwin_MusicDeviceMIDIEvent(void *, uint32_t, uint32_t, uint32_t, uint32_t) DARWIN_SYMBOL(MusicDeviceMIDIEvent);
+extern OSStatus darwin_MusicDeviceSysEx(void *, void *, uint32_t) DARWIN_SYMBOL(MusicDeviceSysEx);
+static void sequence_output(uintptr_t sequence, uint32_t endpoint, int32_t node_id, const uint8_t *data, uint32_t count) {
+    if (!count) return;
+    if (endpoint) {
+        OSStatus (*send)(uint32_t, const uint8_t *, uint32_t) = perry_audio_lookup(
+            "/System/Library/Frameworks/CoreMIDI.framework/CoreMIDI", "_perry_MIDISendBytes");
+        if (!send) return;
+        while (count) {
+            uint32_t length = count > UINT16_MAX ? UINT16_MAX : count;
+            if (send(endpoint, data, length)) return;
+            data += length;
+            count -= length;
+        }
+        return;
+    }
+    pthread_mutex_lock(&sequences_lock);
+    sequence_graph *entry = association((void *)sequence);
+    graph *g = entry ? entry->value : NULL;
+    void *unit = NULL;
+    if (g) {
+        pthread_mutex_lock(&g->lock);
+        for (uint32_t i = 0; i < g->count; i++) {
+            node *n = &g->nodes[i];
+            if (node_id != -1 && n->id != node_id) continue;
+            if (n->description.componentType != FOURCC('a','u','m','u') &&
+                n->description.componentType != FOURCC('a','u','m','f')) continue;
+            unit = n->unit;
+            break;
+        }
+        pthread_mutex_unlock(&g->lock);
+    }
+    pthread_mutex_unlock(&sequences_lock);
+    if (!unit) return;
+    if (data[0] == 0xf0 || count > 3) darwin_MusicDeviceSysEx(unit, (void *)data, count);
+    else darwin_MusicDeviceMIDIEvent(unit, data[0], count > 1 ? data[1] : 0, count > 2 ? data[2] : 0, 0);
+}
+
+extern OSStatus perry_media_new_sequence(void **, void (*)(uintptr_t, uint32_t, int32_t, const uint8_t *, uint32_t));
+extern OSStatus perry_media_dispose_sequence(void *);
+OSStatus darwin_NewMusicSequence(void **) DARWIN_SYMBOL(NewMusicSequence);
+OSStatus darwin_NewMusicSequence(void **result) {
+    if (!result) return kAudio_ParamError;
+    *result = NULL;
+    sequence_graph *entry = calloc(1, sizeof *entry);
+    if (!entry) return kAudio_MemFullError;
+    OSStatus status = perry_media_new_sequence(result, sequence_output);
+    if (status) { free(entry); return status; }
+    entry->sequence = *result;
+    pthread_mutex_lock(&sequences_lock);
+    entry->next = sequences;
+    sequences = entry;
+    pthread_mutex_unlock(&sequences_lock);
+    return 0;
+}
+
+OSStatus darwin_DisposeMusicSequence(void *) DARWIN_SYMBOL(DisposeMusicSequence);
+OSStatus darwin_DisposeMusicSequence(void *sequence) {
+    if (!sequence) return kAudio_ParamError;
+    OSStatus status = perry_media_dispose_sequence(sequence);
+    if (status) return status;
+    pthread_mutex_lock(&sequences_lock);
+    sequence_graph **cursor = &sequences;
+    while (*cursor && (*cursor)->sequence != sequence) cursor = &(*cursor)->next;
+    sequence_graph *entry = *cursor;
+    if (entry) *cursor = entry->next;
+    pthread_mutex_unlock(&sequences_lock);
+    if (entry && entry->owned) darwin_DisposeAUGraph(entry->value);
+    free(entry);
+    return 0;
+}
+
+OSStatus darwin_MusicSequenceSetAUGraph(void *, void *) DARWIN_SYMBOL(MusicSequenceSetAUGraph);
+OSStatus darwin_MusicSequenceSetAUGraph(void *sequence, void *handle) {
+    if (handle && !valid(handle)) return kAudio_ParamError;
+    graph *released = NULL;
+    pthread_mutex_lock(&sequences_lock);
+    sequence_graph *entry = association(sequence);
+    if (entry && entry->value != handle) {
+        if (entry->owned) released = entry->value;
+        entry->value = handle;
+        entry->owned = false;
+    }
+    pthread_mutex_unlock(&sequences_lock);
+    if (released) darwin_DisposeAUGraph(released);
+    return entry ? 0 : kAudio_ParamError;
+}
+
+OSStatus darwin_MusicSequenceGetAUGraph(void *, void **) DARWIN_SYMBOL(MusicSequenceGetAUGraph);
+OSStatus darwin_MusicSequenceGetAUGraph(void *sequence, void **result) {
+    if (!result) return kAudio_ParamError;
+    pthread_mutex_lock(&sequences_lock);
+    sequence_graph *entry = association(sequence);
+    *result = entry ? entry->value : NULL;
+    pthread_mutex_unlock(&sequences_lock);
+    if (!entry) return kAudio_ParamError;
+    if (*result) return 0;
+    void *made = NULL;
+    OSStatus status = darwin_NewAUGraph(&made);
+    if (status) return status;
+    AudioComponentDescription output = {kAudioUnitType_Output, FOURCC('g','e','n','r'), FOURCC('a','p','p','l'), 0, 0};
+    int32_t id;
+    status = darwin_AUGraphAddNode(made, &output, &id);
+    if (status) { darwin_DisposeAUGraph(made); return status; }
+    pthread_mutex_lock(&sequences_lock);
+    entry = association(sequence);
+    if (entry && !entry->value) {
+        entry->value = made;
+        entry->owned = true;
+        made = NULL;
+    }
+    *result = entry ? entry->value : NULL;
+    pthread_mutex_unlock(&sequences_lock);
+    if (made) darwin_DisposeAUGraph(made);
+    return *result ? 0 : kAudio_ParamError;
+}
+#endif

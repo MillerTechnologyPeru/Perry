@@ -1,4 +1,7 @@
 import PerryObjCInterop
+#if PERRY_MEDIA_CORE_MIDI
+import CoreMIDI
+#endif
 
 // MIDIPacketList, as arm64 lays it out: the packet count (UInt32), then
 // packets, each a MIDITimeStamp (UInt64), a length (UInt16) and its bytes,
@@ -11,7 +14,11 @@ enum PacketList {
     /// Where the packet after the one at offset starts.
     static func next(_ list: UnsafeRawPointer, _ offset: Int) -> Int {
         let length = Int(list.loadUnaligned(fromByteOffset: offset + 8, as: UInt16.self))
+        #if arch(arm) || arch(arm64)
         return (offset + packetHeader + length + 3) & ~3
+        #else
+        return offset + packetHeader + length
+        #endif
     }
 
     /// The list's packets: their timestamps and bytes.
@@ -60,6 +67,11 @@ public func MIDIPacketListInit(_ list: UnsafeMutableRawPointer) -> UnsafeMutable
 @c(_MIDIPacketListAdd)
 public func MIDIPacketListAdd(_ list: UnsafeMutableRawPointer, _ listSize: UInt, _ current: UnsafeMutableRawPointer,
                               _ time: UInt64, _ count: UInt, _ data: UnsafePointer<UInt8>) -> UnsafeMutableRawPointer? {
+    #if PERRY_MEDIA_CORE_MIDI
+    guard let capacity = Int(exactly: listSize), let size = Int(exactly: count) else { return nil }
+    return CoreMIDI.MIDIPacketListAdd(list.assumingMemoryBound(to: MIDIPacketList.self), capacity,
+        current.assumingMemoryBound(to: MIDIPacket.self), time, size, data).map(UnsafeMutableRawPointer.init)
+    #else
     guard count > 0 else { return current }
     let packets = Int(list.loadUnaligned(as: UInt32.self))
     let offset = current - list
@@ -83,4 +95,21 @@ public func MIDIPacketListAdd(_ list: UnsafeMutableRawPointer, _ listSize: UInt,
     (list + target + PacketList.packetHeader).copyMemory(from: data, byteCount: Int(count))
     list.storeBytes(of: UInt32(packets + 1), as: UInt32.self)
     return list + target
+    #endif
 }
+
+#if PERRY_MEDIA_CORE_MIDI
+@c(_MIDIEventListInit)
+public func MIDIEventListInit(_ list: UnsafeMutableRawPointer, _ protocolID: Int32) -> UnsafeMutableRawPointer? {
+    guard let kind = MIDIProtocolID(rawValue: protocolID) else { return nil }
+    return UnsafeMutableRawPointer(CoreMIDI.MIDIEventListInit(list.assumingMemoryBound(to: MIDIEventList.self), kind))
+}
+
+@c(_MIDIEventListAdd)
+public func MIDIEventListAdd(_ list: UnsafeMutableRawPointer, _ listSize: UInt, _ current: UnsafeMutableRawPointer,
+                             _ time: UInt64, _ count: UInt, _ words: UnsafePointer<UInt32>) -> UnsafeMutableRawPointer? {
+    guard let capacity = Int(exactly: listSize), let size = Int(exactly: count) else { return nil }
+    return CoreMIDI.MIDIEventListAdd(list.assumingMemoryBound(to: MIDIEventList.self), capacity,
+        current.assumingMemoryBound(to: MIDIEventPacket.self), time, size, words).map(UnsafeMutableRawPointer.init)
+}
+#endif
