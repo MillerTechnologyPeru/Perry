@@ -13,11 +13,14 @@ open class NSConstraintBasedLayoutHostingView: NSView {
     @ObjCClassMethod("requiresConstraintBasedLayout")
     static func requiresConstraintBasedLayout() -> Bool { true }
 
+    public required init() { super.init() }
+    public required init(frame: CGRect) { super.init(frame: frame) }
+    public required init(coder: NSObject?) { super.init(coder: coder) }
+
     @ObjCMethod("initWithHostedView:")
-    func initialize(hostedView: NSView?) -> Self {
-        _ = initializeView(frame: .zero)
+    init(hostedView: NSView?) {
+        super.init(frame: .zero)
         setHostedView(hostedView)
-        return self
     }
 
     @ObjCMethod("hostedView") func hostedView() -> NSView? { child }
