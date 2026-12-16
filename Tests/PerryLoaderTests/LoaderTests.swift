@@ -261,6 +261,62 @@ struct LoaderTests {
         #expect(result.stderr.contains(message))
     }
 
+    @Test("A required load command Perry doesn't know is refused")
+    func unknownRequiredCommand() throws {
+        let exe = try FixtureBuilder.executable("hello.c", variant: "-required")
+        // LC_UUID, which a program runs without, becomes the unknown one.
+        var data = try Data(contentsOf: exe)
+        func u32(_ offset: Int) -> UInt32 {
+            data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: UInt32.self) }
+        }
+        var offset = 32, commands = u32(16)
+        while commands > 0, u32(offset) != 0x1b {
+            offset += Int(u32(offset + 4))
+            commands -= 1
+        }
+        try #require(commands > 0, "no LC_UUID")
+        for (command, status) in [(UInt32(0x7f), Int32(7)), (0x8000_007f, 127)] {
+            withUnsafeBytes(of: command.littleEndian) { data.replaceSubrange(offset..<offset + 4, with: $0) }
+            try data.write(to: exe)
+            let result = try runPerry([exe.path])
+            #expect(result.status == status, "\(result.stderr)")
+            #expect(result.stderr.contains("unknown required load command 0x8000007f") == (status == 127))
+        }
+        let report = try runPerry(["--report", exe.path])
+        #expect(report.status == 0)
+        #expect(report.stderr.contains("unknown required load command 0x8000007f"))
+    }
+
+    @Test("The JSON report has the text report's lists")
+    func jsonReport() throws {
+        struct Report: Decodable {
+            struct Image: Decodable {
+                struct Dependency: Decodable { let name: String, path: String?, weak: Bool }
+                let path: String, platform: String, fixups: String, encrypted: Bool
+                let dependencies: [Dependency]
+                let imports: [String: Int]
+                let unresolved: [[String]]?
+                let weakMissing: [[String]]?
+                enum CodingKeys: String, CodingKey {
+                    case path, platform, fixups, encrypted, dependencies, imports, unresolved
+                    case weakMissing = "weak-missing"
+                }
+            }
+            let version: Int, identifier: String?, images: [Image]
+        }
+        let exe = try FixtureBuilder.executable("imports.c", variant: "-json")
+        let result = try runPerry(["--report=json", exe.path])
+        #expect(result.status == 0, "\(result.stderr)")
+        let report = try JSONDecoder().decode(Report.self, from: Data(result.stdout.utf8))
+        #expect(report.version == 1 && report.identifier == nil)
+        let image = try #require(report.images.first)
+        #expect(image.platform == "iOS" && !image.encrypted)
+        #expect(image.dependencies.contains { $0.name == "/usr/lib/libSystem.B.dylib" && $0.path?.hasSuffix("/libPerrySystem.so") == true })
+        #expect(image.unresolved == [["/usr/lib/libSystem.B.dylib", "_perry_fixture_unimplemented"]])
+        #expect(image.weakMissing == [["/usr/lib/libSystem.B.dylib", "_perry_fixture_absent"]])
+        #expect(image.imports["unresolved"] == 1 && image.imports["weak-missing"] == 1)
+    }
+
     /// Rewrites LC_ENCRYPTION_INFO_64.cryptid in a thin 64-bit Mach-O.
     private func setCryptID(_ value: UInt32, in url: URL) throws {
         var data = try Data(contentsOf: url)
