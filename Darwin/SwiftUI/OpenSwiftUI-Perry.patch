@@ -345,7 +345,7 @@ index 807526bf..57586812 100644
          switch mrui_placementTarget?.anchoredPlane() {
          case 1: result._anchoredPlane = .vertical
 diff --git a/Sources/OpenSwiftUI/Event/Focus/FocusState.swift b/Sources/OpenSwiftUI/Event/Focus/FocusState.swift
-index e76967f8..a280ccb7 100644
+index e76967f8..ce67520e 100644
 --- a/Sources/OpenSwiftUI/Event/Focus/FocusState.swift
 +++ b/Sources/OpenSwiftUI/Event/Focus/FocusState.swift
 @@ -222,9 +222,13 @@ public struct FocusState<Value>: DynamicProperty where Value: Hashable {
@@ -388,14 +388,17 @@ index e76967f8..a280ccb7 100644
          }
      }
  }
-@@ -367,7 +374,10 @@ extension View {
+@@ -367,7 +374,12 @@ extension View {
          _ binding: FocusState<Value>.Binding,
          equals value: Value
      ) -> some View where Value: Hashable {
-+        // Perry: text fields under the modifier follow the binding
-+        // themselves (PlatformTextField), as the focus system doesn't yet.
-         modifier(FocusStateBindingModifier(binding: binding, value: value))
-+            .environment(\.perryFocusBinding, PerryFocusBinding(binding: binding, value: value))
+-        modifier(FocusStateBindingModifier(binding: binding, value: value))
++        let focusedView = modifier(FocusStateBindingModifier(binding: binding, value: value))
++        #if os(iOS) || os(visionOS)
++        return focusedView.environment(\.perryFocusBinding, PerryFocusBinding(binding: binding, value: value))
++        #else
++        return focusedView
++        #endif
      }
  
      /// Modifies this view by binding its focus state to the given Boolean state
@@ -7472,34 +7475,43 @@ index 00000000..02f3c654
 +#endif
 diff --git a/Sources/OpenSwiftUI/Perry/NamedColor.swift b/Sources/OpenSwiftUI/Perry/NamedColor.swift
 new file mode 100644
-index 00000000..51f07d1c
+index 00000000..8deaee40
 --- /dev/null
 +++ b/Sources/OpenSwiftUI/Perry/NamedColor.swift
-@@ -0,0 +1,27 @@
+@@ -0,0 +1,36 @@
 +//
 +//  NamedColor.swift
 +//  OpenSwiftUI
 +//
 +//  Status: Perry's implementation
 +//
-+//  Colors from asset catalogs, by name, through UIKit, since OpenSwiftUI's
-+//  own reads catalogs with CoreUI. A color UIKit doesn't find is the
-+//  accent color for the catalog's accent color, and gray otherwise.
++//  Colors from asset catalogs, by name, through AppKit or UIKit.
 +
-+#if (os(iOS) || os(visionOS)) && !OPENSWIFTUI_LINK_COREUI
++#if (os(macOS) || os(iOS) || os(visionOS)) && !OPENSWIFTUI_LINK_COREUI
 +public import Foundation
 +public import OpenSwiftUICore
++#if os(macOS)
++import AppKit
++#else
 +import UIKit
++#endif
 +
 +@available(OpenSwiftUI_v1_0, *)
 +extension Color {
 +    /// Creates a color from a color set that you indicate by name.
 +    public init(_ name: String, bundle: Bundle? = nil) {
++        #if os(macOS)
++        if let color = NSColor(named: NSColor.Name(name), bundle: bundle ?? .main) {
++            self.init(nsColor: color)
++            return
++        }
++        #else
 +        if let color = UIColor(named: name, in: bundle ?? .main, compatibleWith: nil) {
 +            self.init(uiColor: color)
-+        } else {
-+            self = name == "AccentColor" ? .accentColor : .gray
++            return
 +        }
++        #endif
++        self = name == "AccentColor" ? .accentColor : .gray
 +    }
 +}
 +#endif
@@ -9368,7 +9380,7 @@ index 00000000..5106127d
 +#endif
 diff --git a/Sources/OpenSwiftUI/Perry/Resources.swift b/Sources/OpenSwiftUI/Perry/Resources.swift
 new file mode 100644
-index 00000000..93d4f7bf
+index 00000000..5c94687a
 --- /dev/null
 +++ b/Sources/OpenSwiftUI/Perry/Resources.swift
 @@ -0,0 +1,29 @@
@@ -9381,7 +9393,7 @@ index 00000000..93d4f7bf
 +//  Images and colors from the resources asset catalogs generate symbols
 +//  for: by the name and bundle Perry's DeveloperToolsSupport keeps.
 +
-+#if os(iOS) || os(visionOS)
++#if os(macOS) || os(iOS) || os(visionOS)
 +@_spi(Perry) public import DeveloperToolsSupport
 +public import OpenSwiftUICore
 +
@@ -13251,14 +13263,14 @@ index a785db7b..79c5e85a 100644
  }
  
 diff --git a/Sources/OpenSwiftUI/View/Toolbar/LimitedAvailabilityToolbarContent.swift b/Sources/OpenSwiftUI/View/Toolbar/LimitedAvailabilityToolbarContent.swift
-index 66427f40..b994fa32 100644
+index 66427f40..bcae2be3 100644
 --- a/Sources/OpenSwiftUI/View/Toolbar/LimitedAvailabilityToolbarContent.swift
 +++ b/Sources/OpenSwiftUI/View/Toolbar/LimitedAvailabilityToolbarContent.swift
 @@ -86,6 +86,10 @@ extension LimitedAvailabilityToolbarContent: Sendable {}
  @available(OpenSwiftUI_v5_5, *)
  @usableFromInline
  class LimitedAvailabilityToolbarContentStorageBase {
-+    #if OPENSWIFTUI_AS_SWIFTUI
++    #if OPENSWIFTUI_AS_SWIFTUI && (os(iOS) || os(visionOS))
 +    @MainActor var perryResolvedItems: [ResolvedToolbarItem] { [] }
 +    #endif
 +
@@ -13269,7 +13281,7 @@ index 66427f40..b994fa32 100644
  where Content: ToolbarContent {
      let content: Content
  
-+    #if OPENSWIFTUI_AS_SWIFTUI
++    #if OPENSWIFTUI_AS_SWIFTUI && (os(iOS) || os(visionOS))
 +    @MainActor override var perryResolvedItems: [ResolvedToolbarItem] { content.resolvedItems }
 +    #endif
 +
@@ -13277,14 +13289,14 @@ index 66427f40..b994fa32 100644
          self.content = content
      }
 diff --git a/Sources/OpenSwiftUI/View/Toolbar/ToolbarAppearance.swift b/Sources/OpenSwiftUI/View/Toolbar/ToolbarAppearance.swift
-index 5a282dc2..35d20019 100644
+index 5a282dc2..c47499d5 100644
 --- a/Sources/OpenSwiftUI/View/Toolbar/ToolbarAppearance.swift
 +++ b/Sources/OpenSwiftUI/View/Toolbar/ToolbarAppearance.swift
 @@ -466,6 +466,9 @@ extension View {
          _ visibility: Visibility,
          for bars: ToolbarPlacement...
      ) -> some View {
-+        #if OPENSWIFTUI_AS_SWIFTUI
++        #if OPENSWIFTUI_AS_SWIFTUI && (os(iOS) || os(visionOS))
 +        perryToolbarVisibility(visibility, bars: bars)
 +        #else
          let modified = modifier(
@@ -13302,7 +13314,7 @@ index 5a282dc2..35d20019 100644
          _ visibility: Visibility,
          for bars: ToolbarPlacement...
      ) -> some View {
-+        #if OPENSWIFTUI_AS_SWIFTUI
++        #if OPENSWIFTUI_AS_SWIFTUI && (os(iOS) || os(visionOS))
 +        perryToolbarVisibility(visibility, bars: bars)
 +        #else
          let modified = modifier(
@@ -13317,14 +13329,14 @@ index 5a282dc2..35d20019 100644
  
      @_spi(_)
 diff --git a/Sources/OpenSwiftUI/View/Toolbar/ToolbarModifier.swift b/Sources/OpenSwiftUI/View/Toolbar/ToolbarModifier.swift
-index 56617853..952c0021 100644
+index 56617853..57a26db4 100644
 --- a/Sources/OpenSwiftUI/View/Toolbar/ToolbarModifier.swift
 +++ b/Sources/OpenSwiftUI/View/Toolbar/ToolbarModifier.swift
 @@ -44,7 +44,11 @@ extension View {
      nonisolated public func toolbar<Content>(
          @ToolbarContentBuilder content: () -> Content
      ) -> some View where Content: ToolbarContent {
-+        #if OPENSWIFTUI_AS_SWIFTUI
++        #if OPENSWIFTUI_AS_SWIFTUI && (os(iOS) || os(visionOS))
 +        perryToolbar(content: content)
 +        #else
          modifier(ToolbarModifier<Void, Content>(id: nil, content: content(), selection: nil))
