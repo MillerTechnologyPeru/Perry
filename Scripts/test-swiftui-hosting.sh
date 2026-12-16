@@ -12,6 +12,7 @@ case $(uname -m) in
     aarch64|arm64) set -- "$@" ios ;;
 esac
 for variant do
+    timeout 60 "$loader" "$fixtures/$variant/SwiftUILateLoad"
     timeout 60 "$loader" "$fixtures/$variant/SwiftUIHosting.app"
 done
 

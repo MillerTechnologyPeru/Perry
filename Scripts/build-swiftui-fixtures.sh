@@ -30,6 +30,8 @@ build() {
 PLIST
     darwin_swiftc "$platform" -sdk "$sdk" -target "$target" -parse-as-library \
         "$@" "$source" -o "$executables/SwiftUIHosting"
+    darwin_clang "$platform" -isysroot "$sdk" -target "$target" \
+        Tests/Fixtures/SwiftUIHosting/late-load.c -o "$out/$kind/SwiftUILateLoad"
 }
 
 case $arch in
