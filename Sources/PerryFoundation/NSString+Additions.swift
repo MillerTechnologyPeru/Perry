@@ -1122,7 +1122,12 @@ extension NSString {
 
     @ObjCMethod("compare:options:range:")
     func compare(_ other: String?, options: UInt, range: NSRange) -> Int {
-        let part = substring(range: range)
+        // Prefix comparisons may request the full length of the search
+        // string even when the candidate is shorter. Compare only the
+        // available UTF-16 units, leaving substring extraction strict.
+        let count = UInt(value.utf16.count)
+        let length = range.location <= count ? min(range.length, count - range.location) : range.length
+        let part = substring(range: NSRange(location: range.location, length: length))
         let other = other ?? ""
         let a = options & 1 != 0 ? part.lowercased() : part, b = options & 1 != 0 ? other.lowercased() : other
         return options & 64 != 0 ? Strings.numericCompare(a, b) : Strings.compare(a, b)
