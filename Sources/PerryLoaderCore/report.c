@@ -1,6 +1,7 @@
 // `perry --report`: a line-oriented description of what an app needs, used
 // as the API to-do list. Every line starts with a keyword so output can be
-// filtered with grep and diffed between Perry versions.
+// filtered with grep and diffed between Perry versions. `--report=json` has
+// the same lists, by the same keywords, as one JSON object.
 
 #define _GNU_SOURCE
 #include "image.h"
@@ -203,6 +204,38 @@ static const char *status_name(perry_import_status status) {
     return "?";
 }
 
+static const char *fixups_name(const perry_image *image) {
+    return image->chained_fixups ? "chained" : image->dyld_info ? "dyld-info"
+         : image->symtab && image->dysymtab ? "symbol-table" : "none";
+}
+
+typedef struct import_counts {
+    size_t resolved, unresolved, weak;
+} import_counts;
+
+// Counts an image's imports, and lists the missing ones and the
+// Objective-C classes among them.
+static import_counts report_imports(const perry_image *image, const perry_import_record *records, size_t record_count,
+                                    string_list *out) {
+    import_counts counts = { 0 };
+    for (size_t i = 0; i < record_count; i++) {
+        const perry_import_record *r = &records[i];
+        if (r->image != image)
+            continue;
+        switch (r->status) {
+        case PERRY_IMPORT_RESOLVED: counts.resolved++; break;
+        case PERRY_IMPORT_UNRESOLVED: counts.unresolved++; break;
+        case PERRY_IMPORT_WEAK_MISSING: counts.weak++; break;
+        }
+        if (r->status != PERRY_IMPORT_RESOLVED)
+            list_add(out, "%s\t%s\t%s", status_name(r->status), r->library, r->name);
+        const char *cls = strip_prefix(r->name, "_OBJC_CLASS_$_");
+        if (cls)
+            list_add(out, "objc-class-referenced\t%s\t%s", cls, status_name(r->status));
+    }
+    return counts;
+}
+
 void perry_print_report(perry_loader *loader) {
     size_t record_count;
     const perry_import_record *records = perry_import_records(&record_count);
@@ -216,8 +249,7 @@ void perry_print_report(perry_loader *loader) {
         printf("base\t%p\n", (void *)image->base);
         printf("platform\t%s\t%s\tsdk %s\n", perry_platform_name(image->platform), minos, sdk);
         printf("encrypted\t%s\n", image->encrypted ? "yes" : "no");
-        printf("fixups\t%s\n", image->chained_fixups ? "chained" : image->dyld_info ? "dyld-info"
-               : image->symtab && image->dysymtab ? "symbol-table" : "none");
+        printf("fixups\t%s\n", fixups_name(image));
         for (uint32_t i = 0; i < image->dep_count; i++) {
             const perry_dependency *dep = &image->deps[i];
             const char *how = dep->provider ? dep->provider->path : dep->image ? dep->image->path
@@ -225,25 +257,136 @@ void perry_print_report(perry_loader *loader) {
             printf("dependency\t%s\t%s\n", dep->install_name, how);
         }
 
-        size_t resolved = 0, unresolved = 0, weak = 0;
-        for (size_t i = 0; i < record_count; i++) {
-            const perry_import_record *r = &records[i];
-            if (r->image != image)
-                continue;
-            switch (r->status) {
-            case PERRY_IMPORT_RESOLVED: resolved++; break;
-            case PERRY_IMPORT_UNRESOLVED: unresolved++; break;
-            case PERRY_IMPORT_WEAK_MISSING: weak++; break;
-            }
-            if (r->status != PERRY_IMPORT_RESOLVED)
-                list_add(&lines, "%s\t%s\t%s", status_name(r->status), r->library, r->name);
-            const char *cls = strip_prefix(r->name, "_OBJC_CLASS_$_");
-            if (cls)
-                list_add(&lines, "objc-class-referenced\t%s\t%s", cls, status_name(r->status));
-        }
-        printf("imports\t%zu resolved\t%zu unresolved\t%zu weak-missing\n", resolved, unresolved, weak);
+        import_counts counts = report_imports(image, records, record_count, &lines);
+        printf("imports\t%zu resolved\t%zu unresolved\t%zu weak-missing\n",
+               counts.resolved, counts.unresolved, counts.weak);
         list_flush(&lines);
         report_objc(image, &lines);
         list_flush(&lines);
     }
+}
+
+// MARK: - JSON
+
+// The length of the UTF-8 sequence at `s`, or 0 if there isn't a valid one.
+static size_t utf8_length(const unsigned char *s) {
+    size_t length = s[0] < 0x80 ? 1 : s[0] >= 0xc2 && s[0] < 0xe0 ? 2 : (s[0] & 0xf0) == 0xe0 ? 3
+                  : s[0] >= 0xf0 && s[0] < 0xf5 ? 4 : 0;
+    for (size_t i = 1; i < length; i++)
+        if ((s[i] & 0xc0) != 0x80)
+            return 0;
+    // Overlong forms, surrogates, and past U+10FFFF.
+    if ((s[0] == 0xe0 && s[1] < 0xa0) || (s[0] == 0xed && s[1] >= 0xa0) ||
+        (s[0] == 0xf0 && s[1] < 0x90) || (s[0] == 0xf4 && s[1] >= 0x90))
+        return 0;
+    return length;
+}
+
+static void json_string(const char *string, size_t size) {
+    const unsigned char *s = (const unsigned char *)string, *end = s + size;
+    putchar('"');
+    while (s < end) {
+        size_t length = utf8_length(s);
+        if (length == 0) {
+            fputs("\\ufffd", stdout);
+            s++;
+            continue;
+        }
+        if (*s == '"' || *s == '\\')
+            printf("\\%c", *s);
+        else if (*s < 0x20)
+            printf("\\u%04x", *s);
+        else
+            fwrite(s, 1, length, stdout);
+        s += length;
+    }
+    putchar('"');
+}
+
+static void json_member(const char *name, const char *value) {
+    printf(",\"%s\":", name);
+    if (value)
+        json_string(value, strlen(value));
+    else
+        fputs("null", stdout);
+}
+
+// Prints a list's lines by keyword, sorted and de-duplicated, and frees it:
+// "objc-selector":["init",...], and where a line has several fields,
+// "unresolved":[["/usr/lib/libSystem.B.dylib","_name"],...].
+static void json_flush(string_list *list) {
+    qsort(list->items, list->count, sizeof(char *), compare_strings);
+    const char *keyword = NULL;
+    size_t keyword_size = 0;
+    for (size_t i = 0; i < list->count; i++) {
+        const char *line = list->items[i];
+        if (i > 0 && strcmp(line, list->items[i - 1]) == 0)
+            continue;
+        size_t size = strcspn(line, "\t");
+        if (!keyword || size != keyword_size || strncmp(line, keyword, size) != 0) {
+            printf("%s,\"%.*s\":[", keyword ? "]" : "", (int)size, line);
+            keyword = line;
+            keyword_size = size;
+        } else {
+            putchar(',');
+        }
+        const char *field = line + size + (line[size] == '\t');
+        bool several = strchr(field, '\t') != NULL;
+        if (several)
+            putchar('[');
+        for (;;) {
+            size = strcspn(field, "\t");
+            json_string(field, size);
+            if (!field[size])
+                break;
+            putchar(',');
+            field += size + 1;
+        }
+        if (several)
+            putchar(']');
+    }
+    if (keyword)
+        putchar(']');
+    for (size_t i = 0; i < list->count; i++)
+        free(list->items[i]);
+    free(list->items);
+    memset(list, 0, sizeof(*list));
+}
+
+void perry_print_report_json(perry_loader *loader, const char *bundle_path, const char *bundle_identifier) {
+    size_t record_count;
+    const perry_import_record *records = perry_import_records(&record_count);
+    string_list lines = { 0 };
+
+    fputs("{\"version\":1", stdout);
+    json_member("bundle", bundle_path);
+    json_member("identifier", bundle_identifier);
+    fputs(",\"images\":[", stdout);
+    for (perry_image *image = loader->images; image; image = image->next) {
+        char minos[32], sdk[32];
+        format_version(image->minos, minos, sizeof(minos));
+        format_version(image->sdk, sdk, sizeof(sdk));
+        fputs(image == loader->images ? "\n{\"path\":" : ",\n{\"path\":", stdout);
+        json_string(image->path, strlen(image->path));
+        json_member("platform", perry_platform_name(image->platform));
+        json_member("minos", minos);
+        json_member("sdk", sdk);
+        printf(",\"encrypted\":%s", image->encrypted ? "true" : "false");
+        json_member("fixups", fixups_name(image));
+        fputs(",\"dependencies\":[", stdout);
+        for (uint32_t i = 0; i < image->dep_count; i++) {
+            const perry_dependency *dep = &image->deps[i];
+            fputs(i ? ",{\"name\":" : "{\"name\":", stdout);
+            json_string(dep->install_name, strlen(dep->install_name));
+            json_member("path", dep->provider ? dep->provider->path : dep->image ? dep->image->path : NULL);
+            printf(",\"weak\":%s}", dep->weak ? "true" : "false");
+        }
+        import_counts counts = report_imports(image, records, record_count, &lines);
+        report_objc(image, &lines);
+        printf("],\"imports\":{\"resolved\":%zu,\"unresolved\":%zu,\"weak-missing\":%zu}",
+               counts.resolved, counts.unresolved, counts.weak);
+        json_flush(&lines);
+        putchar('}');
+    }
+    fputs("\n]}\n", stdout);
 }
