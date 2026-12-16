@@ -238,8 +238,7 @@ public final class CGColorSpaceObject: NSObject {
 
     @ObjCMethod("isEqual:")
     func isEqual(_ other: NSObject?) -> Bool {
-        guard let other = CGColorSpaceObject.states[other?.objcObject], let mine = CGColorSpaceObject.states[objcObject] else { return false }
-        return other.model == mine.model && other.name == mine.name && other.iccData == mine.iccData && other.table == mine.table
+        CGColorSpaceEqualToColorSpace(objcObject, other?.objcObject)
     }
 }
 
@@ -313,6 +312,15 @@ public func CGColorSpaceCreateWithName(_ name: Ref?) -> Ref? {
 
 @c(_CGColorSpaceGetNumberOfComponents)
 public func CGColorSpaceGetNumberOfComponents(_ space: Ref?) -> Int { ColorSpaces.state(space)?.components ?? 0 }
+
+@c(_CGColorSpaceEqualToColorSpace)
+public func CGColorSpaceEqualToColorSpace(_ first: Ref?, _ second: Ref?) -> Bool {
+    guard let first, let second else { return false }
+    if first == second { return true }
+    guard let a = ColorSpaces.state(first), let b = ColorSpaces.state(second) else { return false }
+    return a.model == b.model && a.name == b.name && a.iccData == b.iccData && a.table == b.table
+        && (a.base == b.base || CGColorSpaceEqualToColorSpace(a.base, b.base))
+}
 
 @c(_CGColorSpaceGetModel) public func CGColorSpaceGetModel(_ space: Ref?) -> Int32 { ColorSpaces.state(space)?.model ?? -1 }
 
@@ -594,6 +602,40 @@ public func CGDataProviderCreateWithURL(_ url: Ref?) -> Ref? {
     return DataProviders.make(data.array)
 }
 
+/// Direct providers can lend a contiguous buffer or answer positional
+/// reads. Copy the bytes as for the other providers, returning a borrowed
+/// pointer immediately and disposing of the caller's info at deallocation.
+@c(_CGDataProviderCreateDirect)
+public func CGDataProviderCreateDirect(_ info: UnsafeMutableRawPointer?, _ size: Int64, _ callbacks: UnsafeRawPointer?) -> Ref? {
+    guard let callbacks, callbacks.load(as: UInt32.self) == 0, let length = Int(exactly: size), length >= 0 else { return nil }
+    typealias Borrow = @convention(c) (UnsafeMutableRawPointer?) -> UnsafeRawPointer?
+    typealias Return = @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer) -> Void
+    typealias Read = @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, Int64, Int) -> Int
+    typealias Release = @convention(c) (UnsafeMutableRawPointer?) -> Void
+    let word = MemoryLayout<UnsafeRawPointer>.size
+    let borrow = callbacks.load(fromByteOffset: word, as: Borrow?.self)
+    let giveBack = callbacks.load(fromByteOffset: 2 * word, as: Return?.self)
+    let read = callbacks.load(fromByteOffset: 3 * word, as: Read?.self)
+    let release = callbacks.load(fromByteOffset: 4 * word, as: Release?.self)
+    var bytes: [UInt8] = []
+    if let pointer = borrow?(info) {
+        bytes = Array(UnsafeRawBufferPointer(start: pointer, count: length))
+        giveBack?(info, pointer)
+    } else if let read {
+        var chunk = [UInt8](repeating: 0, count: min(length, 65536))
+        while bytes.count < length {
+            let requested = min(chunk.count, length - bytes.count)
+            let count = chunk.withUnsafeMutableBytes { read(info, $0.baseAddress, Int64(bytes.count), requested) }
+            guard count > 0, count <= requested else { break }
+            bytes.append(contentsOf: chunk.prefix(count))
+        }
+    } else {
+        return nil
+    }
+    nonisolated(unsafe) let info = info
+    return DataProviders.make(bytes, release: release.map { callback in { callback(info) } })
+}
+
 /// A provider that reads its bytes in order: CGDataProviderSequentialCallbacks,
 /// a version then four function pointers (the version takes a word's room).
 /// Its bytes are read through at once, so the provider answers like the others;
@@ -864,3 +906,35 @@ public func CGImageGetUTType(_ image: Ref?) -> Ref? {
 
 @c(_CGImageRetain) public func CGImageRetain(_ image: Ref?) -> Ref? { ObjCRuntime.retain(image) }
 @c(_CGImageRelease) public func CGImageRelease(_ image: Ref?) { ObjCRuntime.release(image) }
+
+// CoreGraphics' byte blits operate on scanlines. ProKit decompresses
+// theme images as runs of literal bytes and repeated 32-bit pixels.
+@c(_CGBlt_fillBytes)
+public func CGBlt_fillBytes(_ width: Int32, _ height: Int32, _ pixel: UInt32, _ destination: UnsafeMutableRawPointer?,
+                            _ stride: Int32, _ flags: UInt32) {
+    guard let destination, width > 0, height > 0 else { return }
+    withUnsafeBytes(of: pixel) { pattern in
+        for row in 0..<Int(height) {
+            let start = destination.advanced(by: row * Int(stride))
+            var offset = 0
+            while offset + 4 <= Int(width) {
+                start.storeBytes(of: pixel, toByteOffset: offset, as: UInt32.self)
+                offset += 4
+            }
+            for index in offset..<Int(width) {
+                start.storeBytes(of: pattern[index % 4], toByteOffset: index, as: UInt8.self)
+            }
+        }
+    }
+}
+
+@c(_CGBlt_copyBytes)
+public func CGBlt_copyBytes(_ width: Int32, _ height: Int32, _ source: UnsafeRawPointer?, _ destination: UnsafeMutableRawPointer?,
+                            _ sourceStride: Int32, _ destinationStride: Int32, _ flags: UInt32) {
+    guard let source, let destination, width > 0, height > 0 else { return }
+    let backwards = sourceStride == destinationStride && (Int(bitPattern: destination) > Int(bitPattern: source)) == (sourceStride > 0)
+    for index in 0..<Int(height) {
+        let row = backwards ? Int(height) - 1 - index : index
+        memmove(destination.advanced(by: row * Int(destinationStride)), source.advanced(by: row * Int(sourceStride)), Int(width))
+    }
+}
