@@ -140,7 +140,8 @@ public enum RootClasses {
                 if let object, let peer { Objects.bindPeer(object, peer, retained: retained) }
             },
             peer: { $0.flatMap(Objects.peer) },
-            willDeinitialize: { $0.map(Objects.peerWillDeinitialize) ?? false })
+            willDeinitialize: { $0.map(Objects.peerWillDeinitialize) ?? false },
+            isDeallocating: { $0.map(Objects.isDeallocating) ?? false })
     }
 }
 
