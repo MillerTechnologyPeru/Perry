@@ -1,4 +1,4 @@
-import AudioToolbox
+@_spi(CAudioComponent) import AudioToolbox
 import Foundation
 
 public typealias UnitRenderProc = @convention(c) @Sendable (
@@ -52,6 +52,11 @@ public func mediaUnitNew(_ description: UnsafeRawPointer?, _ publicHandle: Unsaf
     guard let description, let publicHandle,
           let component = AudioToolbox.AudioComponentFindNext(nil, description.assumingMemoryBound(to: AudioComponentDescription.self))
     else { return kAudio_ParamError }
+    return makeUnit(component, publicHandle, result)
+}
+
+private func makeUnit(_ component: AudioComponent, _ publicHandle: UnsafeMutableRawPointer,
+                      _ result: UnsafeMutablePointer<UnsafeMutableRawPointer?>) -> Int32 {
     var native: AudioUnit?
     let status = AudioToolbox.AudioComponentInstanceNew(component, &native)
     guard status == 0, let native else { return status }
@@ -64,7 +69,7 @@ public func mediaUnitDispose(_ handle: UnsafeMutableRawPointer?) -> Int32 {
     guard let handle else { return kAudio_ParamError }
     let box = unitContext(handle)
     let status = AudioToolbox.AudioComponentInstanceDispose(box.native)
-    if status == 0 { Unmanaged<UnitContext>.fromOpaque(handle).release() }
+    Unmanaged<UnitContext>.fromOpaque(handle).release()
     return status
 }
 
@@ -97,7 +102,7 @@ public func mediaUnitCall(_ handle: UnsafeMutableRawPointer?, _ operation: UInt3
         let size = extra?.assumingMemoryBound(to: UInt32.self).pointee ?? 0
         return AudioToolbox.AudioUnitSetProperty(native, a, b, c, data.map(UnsafeRawPointer.init), size)
     case 8:
-        guard let data, let extra else { return kAudio_ParamError }
+        guard let data else { return kAudio_ParamError }
         return AudioToolbox.AudioUnitGetParameter(native, a, b, c, data.assumingMemoryBound(to: Float.self))
     case 9:
         guard let data else { return kAudio_ParamError }
@@ -108,12 +113,12 @@ public func mediaUnitCall(_ handle: UnsafeMutableRawPointer?, _ operation: UInt3
 }
 
 @_cdecl("perry_media_unit_callback")
-public func mediaUnitCallback(_ handle: UnsafeMutableRawPointer?, _ proc: UnitRenderProc?, _ user: UnsafeMutableRawPointer?) -> Int32 {
+public func mediaUnitCallback(_ handle: UnsafeMutableRawPointer?, _ element: UInt32, _ proc: UnitRenderProc?, _ user: UnsafeMutableRawPointer?) -> Int32 {
     guard let handle else { return kAudio_ParamError }
     let native = unitContext(handle).native
     var callback = AURenderCallbackStruct(inputProc: proc.map { renderProc($0, user) }, inputProcRefCon: user)
-    var size = UInt32(MemoryLayout<AURenderCallbackStruct>.size)
-    return AudioToolbox.AudioUnitSetProperty(native, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &callback, size)
+    let size = UInt32(MemoryLayout<AURenderCallbackStruct>.size)
+    return AudioToolbox.AudioUnitSetProperty(native, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, element, &callback, size)
 }
 
 @_cdecl("perry_media_unit_render")
@@ -180,4 +185,80 @@ public func mediaUnitRemoveListeners(_ handle: UnsafeMutableRawPointer?, _ id: U
         }
         return 0
     }
+}
+
+// The C factory owns its table and trailing storage. Swift owns only the
+// adapter. A factory may synchronously instantiate another component in Open.
+private let openingKey = "PerryAudioToolbox.openingUnit"
+public typealias UnitFactory = @convention(c) @Sendable (UnsafeRawPointer) -> UnsafeMutableRawPointer?
+private typealias UnitOpen = @convention(c) @Sendable (UnsafeMutableRawPointer, UnsafeMutableRawPointer) -> Int32
+private typealias UnitClose = @convention(c) @Sendable (UnsafeMutableRawPointer) -> Int32
+private typealias UnitLookup = @convention(c) @Sendable (Int16) -> OpaquePointer?
+
+@_cdecl("perry_media_register")
+public func mediaRegister(_ desc: UnsafeRawPointer, _ name: UnsafePointer<CChar>, _ version: UInt32,
+                          _ factory: @escaping UnitFactory) -> OpaquePointer {
+    AudioComponentRegister(desc.assumingMemoryBound(to: AudioComponentDescription.self),
+                           String(cString: name) as NSString as CFString, version) { description in
+        guard let table = factory(description) else { return nil }
+        let words = table.assumingMemoryBound(to: UnsafeRawPointer?.self)
+        guard let a = words[0], let b = words[1], let c = words[2] else { return nil }
+        let open = unsafeBitCast(a, to: UnitOpen.self)
+        let close = unsafeBitCast(b, to: UnitClose.self)
+        let lookup = unsafeBitCast(c, to: UnitLookup.self)
+        let address = UInt(bitPattern: table)
+        let adapter = UnsafeMutablePointer<AudioComponentPlugInInterface>.allocate(capacity: 1)
+        let release: @Sendable (UnsafeMutableRawPointer) -> Void = { pointer in
+            let wrapper = pointer.assumingMemoryBound(to: AudioComponentPlugInInterface.self)
+            wrapper.deinitialize(count: 1)
+            wrapper.deallocate()
+        }
+        adapter.initialize(to: AudioComponentPlugInInterface(Open: { pointer, instance in
+            let handle = (Thread.current.threadDictionary[openingKey] as? NSNumber)?.uintValue
+            let status = open(UnsafeMutableRawPointer(bitPattern: address)!,
+                              handle.flatMap(UnsafeMutableRawPointer.init(bitPattern:)) ?? UnsafeMutableRawPointer(instance))
+            if status != 0 { release(pointer) }
+            return status
+        }, Close: { pointer in
+            defer { release(pointer) }
+            return close(UnsafeMutableRawPointer(bitPattern: address)!)
+        }, Lookup: { lookup($0) }, reserved: nil))
+        adapter.pointee.methodContext = table
+        return adapter
+    }
+}
+
+@_cdecl("perry_media_registered_new")
+public func mediaRegisteredNew(_ component: OpaquePointer, _ publicHandle: UnsafeMutableRawPointer,
+                               _ result: UnsafeMutablePointer<UnsafeMutableRawPointer?>) -> Int32 {
+    let dictionary = Thread.current.threadDictionary
+    let previous = dictionary[openingKey]
+    dictionary[openingKey] = NSNumber(value: UInt(bitPattern: publicHandle))
+    defer { dictionary[openingKey] = previous }
+    return makeUnit(component, publicHandle, result)
+}
+
+@_cdecl("perry_media_schedule")
+public func mediaSchedule(_ handle: UnsafeMutableRawPointer, _ events: UnsafeRawPointer, _ count: UInt32) -> Int32 {
+    AudioUnitScheduleParameters(unitContext(handle).native, events.assumingMemoryBound(to: AudioUnitParameterEvent.self), count)
+}
+
+@_cdecl("perry_media_process")
+public func mediaProcess(_ handle: UnsafeMutableRawPointer, _ flags: UnsafeMutablePointer<UInt32>?, _ time: UnsafeRawPointer,
+                         _ frames: UInt32, _ inputCount: UInt32, _ inputs: UnsafeMutableRawPointer?,
+                         _ outputCount: UInt32, _ outputs: UnsafeMutableRawPointer) -> Int32 {
+    let native = unitContext(handle).native
+    let timestamp = time.assumingMemoryBound(to: AudioTimeStamp.self)
+    let actions = flags.map { UnsafeMutableRawPointer($0).assumingMemoryBound(to: AudioUnitRenderActionFlags.self) }
+    guard let inputs else {
+        return AudioUnitProcess(native, actions, timestamp, frames, outputs.assumingMemoryBound(to: AudioBufferList.self))
+    }
+    return AudioUnitProcessMultiple(native, actions, timestamp, frames, inputCount,
+        inputs.assumingMemoryBound(to: UnsafePointer<AudioBufferList>.self), outputCount,
+        outputs.assumingMemoryBound(to: UnsafeMutablePointer<AudioBufferList>.self))
+}
+
+@_cdecl("perry_media_unit_can_do")
+public func mediaUnitCanDo(_ handle: UnsafeMutableRawPointer, _ selector: Int16) -> UInt8 {
+    AudioComponentInstanceCanDo(unitContext(handle).native, selector) ? 1 : 0
 }

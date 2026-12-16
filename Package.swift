@@ -169,7 +169,7 @@ let package = Package(
         .package(url: "https://github.com/PureSwift/Silica.git", branch: "master"),
         // Graphite: the Mac Toolbox in Swift, which Carbon's provider is moving onto.
         // Its FreeType trait, on by default, draws QuickDraw's text in the fonts installed.
-        .package(url: "https://github.com/PureSwift/Graphite.git", revision: "0f8c59ca412dbc7bbf1ebcd9f057bc0e3a6d328e"),
+        .package(url: "https://github.com/PureSwift/Graphite.git", branch: "master"),
         // Cairo and FontConfig, which Silica renders with, and CoreGraphics
         // and CoreText use directly.
         .package(url: "https://github.com/PureSwift/Cairo.git", from: "1.4.0"),
@@ -849,7 +849,7 @@ let package = Package(
 // Media is optional for system images that provide PureSwift/Media.
 if Context.environment["PERRY_MEDIA"] == "1" || Context.environment["PERRY_COREVIDEO"] == "1" || mediaAudioToolbox {
     package.dependencies.append(.package(url: "https://github.com/PureSwift/Media.git",
-                                         revision: "cb7a10f8813576d72f854d2bb0701674d87a33b2"))
+                                         branch: "master"))
 }
 
 if Context.environment["PERRY_MEDIA"] == "1" || Context.environment["PERRY_COREVIDEO"] == "1" {

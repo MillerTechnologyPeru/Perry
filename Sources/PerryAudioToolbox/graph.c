@@ -6,6 +6,7 @@
 #include "PerryAudioToolbox.h"
 
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -63,10 +64,18 @@ OSStatus darwin_AudioUnitRemoveRenderNotify(void *unit, void *proc, void *refcon
 #define kAudioUnitScope_Input 1
 #define kAudioUnitType_Output FOURCC('a', 'u', 'o', 'u')
 
+typedef struct meter {
+    struct graph *owner;
+    void *unit;
+    _Atomic uint64_t start;
+} meter;
+
 typedef struct node {
     int32_t id;
     AudioComponentDescription description;
     void *unit;
+    struct graph *child;
+    meter *timing;
 } node;
 
 typedef struct graph {
@@ -76,6 +85,8 @@ typedef struct graph {
     uint32_t count, capacity;
     int32_t next_id;
     bool open, initialized, running;
+    struct graph *parent;
+    float average, maximum;
 } graph;
 
 #define GRAPH_MAGIC FOURCC('p', 'a', 'g', 'r')
@@ -103,6 +114,96 @@ OSStatus darwin_NewAUGraph(void **out) {
     return 0;
 }
 
+static OSStatus append_node(graph *g, node item, int32_t *out) {
+    pthread_mutex_lock(&g->lock);
+    if (g->count == g->capacity) {
+        uint32_t capacity = g->capacity ? g->capacity * 2 : 8;
+        node *grown = realloc(g->nodes, capacity * sizeof *grown);
+        if (!grown) { pthread_mutex_unlock(&g->lock); return kAudio_MemFullError; }
+        g->nodes = grown;
+        g->capacity = capacity;
+    }
+    node *n = &g->nodes[g->count++];
+    *n = item;
+    n->id = g->next_id++;
+    *out = n->id;
+    pthread_mutex_unlock(&g->lock);
+    return 0;
+}
+
+static void *node_unit(node *n) {
+    if (!n) return NULL;
+    if (!n->child) return n->unit;
+    for (uint32_t i = 0; i < n->child->count; i++) {
+        node *output = &n->child->nodes[i];
+        if (output->description.componentType == kAudioUnitType_Output) return output->unit;
+    }
+    return NULL;
+}
+
+static void destroy_graph(graph *g);
+
+OSStatus darwin_AUGraphNewNodeSubGraph(void *, int32_t *) DARWIN_SYMBOL(AUGraphNewNodeSubGraph);
+OSStatus darwin_AUGraphNewNodeSubGraph(void *handle, int32_t *out) {
+    graph *g = valid(handle);
+    if (!g || !out) return kAudio_ParamError;
+    void *raw = NULL;
+    OSStatus status = darwin_NewAUGraph(&raw);
+    if (status) return status;
+    graph *child = raw;
+    child->parent = g;
+    child->open = g->open;
+    status = append_node(g, (node){ .child = child }, out);
+    if (status) destroy_graph(child);
+    return status;
+}
+
+OSStatus darwin_AUGraphGetNodeInfoSubGraph(void *, int32_t, void **) DARWIN_SYMBOL(AUGraphGetNodeInfoSubGraph);
+OSStatus darwin_AUGraphGetNodeInfoSubGraph(void *handle, int32_t id, void **out) {
+    graph *g = valid(handle);
+    if (!g || !out) return kAudio_ParamError;
+    node *n = find(g, id);
+    *out = n ? n->child : NULL;
+    if (!n) return kAUGraphErr_NodeNotFound;
+    return *out ? 0 : kAudio_ParamError;
+}
+
+OSStatus darwin_AUGraphIsNodeSubGraph(void *, int32_t, uint8_t *) DARWIN_SYMBOL(AUGraphIsNodeSubGraph);
+OSStatus darwin_AUGraphIsNodeSubGraph(void *handle, int32_t id, uint8_t *out) {
+    graph *g = valid(handle);
+    if (!g || !out) return kAudio_ParamError;
+    node *n = find(g, id);
+    if (!n) return kAUGraphErr_NodeNotFound;
+    *out = n->child != NULL;
+    return 0;
+}
+
+uint64_t darwin_AudioGetCurrentHostTime(void) DARWIN_SYMBOL(AudioGetCurrentHostTime);
+
+static OSStatus measure(void *context, uint32_t *flags, const AudioTimeStamp *time, uint32_t bus,
+                        uint32_t frames, AudioBufferList *data) {
+    meter *m = context;
+    if (*flags & (1u << 2)) {
+        atomic_store(&m->start, darwin_AudioGetCurrentHostTime());
+    } else if ((*flags & (1u << 3)) && frames) {
+        uint64_t start = atomic_exchange(&m->start, 0);
+        if (!start) return 0;
+        uint64_t elapsed = darwin_AudioGetCurrentHostTime() - start;
+        double rate = 0;
+        uint32_t size = sizeof rate;
+        if (darwin_AudioUnitGetProperty(m->unit, 2, 2, 0, &rate, &size) || !(rate > 0)) return 0;
+        float load = (float)((double)elapsed / 1e9 * rate / frames);
+        graph *g = m->owner;
+        pthread_mutex_lock(&g->lock);
+        if (g->running) {
+            g->average = g->average * 0.9f + load * 0.1f;
+            if (load > g->maximum) g->maximum = load;
+        }
+        pthread_mutex_unlock(&g->lock);
+    }
+    return 0;
+}
+
 OSStatus darwin_AUGraphAddNode(void *handle, const AudioComponentDescription *description, int32_t *out) DARWIN_SYMBOL(AUGraphAddNode);
 OSStatus darwin_AUGraphAddNode(void *handle, const AudioComponentDescription *description, int32_t *out) {
     graph *g = valid(handle);
@@ -116,21 +217,24 @@ OSStatus darwin_AUGraphAddNode(void *handle, const AudioComponentDescription *de
     void *unit = NULL;
     OSStatus status = darwin_AudioComponentInstanceNew(component, &unit);
     if (status) return status;
-    pthread_mutex_lock(&g->lock);
-    if (g->count == g->capacity) {
-        uint32_t capacity = g->capacity ? g->capacity * 2 : 8;
-        node *grown = realloc(g->nodes, capacity * sizeof *grown);
-        if (!grown) { pthread_mutex_unlock(&g->lock); darwin_AudioComponentInstanceDispose(unit); return kAudio_MemFullError; }
-        g->nodes = grown;
-        g->capacity = capacity;
-    }
     AudioComponentDescription actual = *description;
     darwin_AudioComponentGetDescription(component, &actual);
-    node *n = &g->nodes[g->count++];
-    *n = (node){ g->next_id++, actual, unit };
-    *out = n->id;
-    pthread_mutex_unlock(&g->lock);
-    return 0;
+    meter *timing = NULL;
+    if (actual.componentType == kAudioUnitType_Output) {
+        timing = malloc(sizeof *timing);
+        if (!timing) { darwin_AudioComponentInstanceDispose(unit); return kAudio_MemFullError; }
+        *timing = (meter){ .owner = g, .unit = unit };
+        if (darwin_AudioUnitAddRenderNotify(unit, measure, timing)) {
+            free(timing);
+            timing = NULL;
+        }
+    }
+    status = append_node(g, (node){ .description = actual, .unit = unit, .timing = timing }, out);
+    if (status) {
+        darwin_AudioComponentInstanceDispose(unit);
+        free(timing);
+    }
+    return status;
 }
 
 // Disconnect references before disposing a node's unit. A unit can be
@@ -163,16 +267,23 @@ OSStatus darwin_AUGraphRemoveNode(void *handle, int32_t id) {
     pthread_mutex_lock(&g->lock);
     node *n = find(g, id);
     if (!n) { pthread_mutex_unlock(&g->lock); return kAUGraphErr_NodeNotFound; }
-    void *unit = n->unit;
+    void *unit = node_unit(n);
+    graph *child = n->child;
     pthread_mutex_unlock(&g->lock);
-    disconnect_from(g, unit);
+    if (unit) {
+        disconnect_from(g, unit);
+        if (g->parent) disconnect_from(g->parent, unit);
+    }
     pthread_mutex_lock(&g->lock);
     n = find(g, id);
     if (!n) { pthread_mutex_unlock(&g->lock); return kAUGraphErr_NodeNotFound; }
+    meter *timing = n->timing;
     *n = g->nodes[--g->count];
     pthread_mutex_unlock(&g->lock);
+    if (child) { destroy_graph(child); return 0; }
     darwin_AudioOutputUnitStop(unit);
     darwin_AudioComponentInstanceDispose(unit);
+    free(timing);
     return 0;
 }
 
@@ -202,7 +313,7 @@ OSStatus darwin_AUGraphNodeInfo(void *handle, int32_t id, AudioComponentDescript
     node *n = find(g, id);
     if (n) {
         if (description) *description = n->description;
-        if (unit) *unit = n->unit;
+        if (unit) *unit = node_unit(n);
     }
     pthread_mutex_unlock(&g->lock);
     if (!n) perry_audio_trace("AUGraph %p: no node %d", handle, id);
@@ -231,7 +342,7 @@ OSStatus darwin_AUGraphGetNodeInfo(void *handle, int32_t id, AudioComponentDescr
 static void *unit_of(graph *g, int32_t id) {
     pthread_mutex_lock(&g->lock);
     node *n = find(g, id);
-    void *unit = n ? n->unit : NULL;
+    void *unit = node_unit(n);
     pthread_mutex_unlock(&g->lock);
     return unit;
 }
@@ -242,7 +353,7 @@ static void *unit_of(graph *g, int32_t id) {
 #define NODE_INTERACTION_CALLBACK 2
 
 static int32_t node_for_unit(graph *g, void *unit) {
-    for (uint32_t i = 0; i < g->count; i++) if (g->nodes[i].unit == unit) return g->nodes[i].id;
+    for (uint32_t i = 0; i < g->count; i++) if (node_unit(&g->nodes[i]) == unit) return g->nodes[i].id;
     return 0;
 }
 
@@ -434,6 +545,8 @@ OSStatus darwin_AUGraphOpen(void *handle) DARWIN_SYMBOL(AUGraphOpen);
 OSStatus darwin_AUGraphOpen(void *handle) {
     graph *g = valid(handle);
     if (!g) return kAudio_ParamError;
+    for (uint32_t i = 0; i < g->count; i++)
+        if (g->nodes[i].child) darwin_AUGraphOpen(g->nodes[i].child);
     g->open = true;
     return 0;
 }
@@ -442,8 +555,16 @@ OSStatus darwin_AUGraphClose(void *handle) DARWIN_SYMBOL(AUGraphClose);
 OSStatus darwin_AUGraphClose(void *handle) {
     graph *g = valid(handle);
     if (!g) return kAudio_ParamError;
+    for (uint32_t i = 0; i < g->count; i++)
+        if (g->nodes[i].child) darwin_AUGraphClose(g->nodes[i].child);
     g->open = false;
     return 0;
+}
+
+OSStatus darwin_AUGraphUninitialize(void *handle) DARWIN_SYMBOL(AUGraphUninitialize);
+static void uninitialize_node(node *n) {
+    if (n->child) darwin_AUGraphUninitialize(n->child);
+    else darwin_AudioUnitUninitialize(n->unit);
 }
 
 OSStatus darwin_AUGraphInitialize(void *handle) DARWIN_SYMBOL(AUGraphInitialize);
@@ -451,9 +572,10 @@ OSStatus darwin_AUGraphInitialize(void *handle) {
     graph *g = valid(handle);
     if (!g) return kAudio_ParamError;
     for (uint32_t i = 0; i < g->count; i++) {
-        OSStatus status = darwin_AudioUnitInitialize(g->nodes[i].unit);
+        node *n = &g->nodes[i];
+        OSStatus status = n->child ? darwin_AUGraphInitialize(n->child) : darwin_AudioUnitInitialize(n->unit);
         if (status) {
-            while (i) darwin_AudioUnitUninitialize(g->nodes[--i].unit);
+            while (i) uninitialize_node(&g->nodes[--i]);
             return status;
         }
     }
@@ -461,11 +583,10 @@ OSStatus darwin_AUGraphInitialize(void *handle) {
     return 0;
 }
 
-OSStatus darwin_AUGraphUninitialize(void *handle) DARWIN_SYMBOL(AUGraphUninitialize);
 OSStatus darwin_AUGraphUninitialize(void *handle) {
     graph *g = valid(handle);
     if (!g) return kAudio_ParamError;
-    for (uint32_t i = 0; i < g->count; i++) darwin_AudioUnitUninitialize(g->nodes[i].unit);
+    for (uint32_t i = 0; i < g->count; i++) uninitialize_node(&g->nodes[i]);
     g->initialized = false;
     return 0;
 }
@@ -491,7 +612,9 @@ OSStatus darwin_AUGraphStart(void *handle) {
         }
     }
     if (!output) return kAUGraphErr_OutputNodeErr;
+    pthread_mutex_lock(&g->lock);
     g->running = true;
+    pthread_mutex_unlock(&g->lock);
     return 0;
 }
 
@@ -502,7 +625,10 @@ OSStatus darwin_AUGraphStop(void *handle) {
     for (uint32_t i = 0; i < g->count; i++) {
         if (g->nodes[i].description.componentType == kAudioUnitType_Output) darwin_AudioOutputUnitStop(g->nodes[i].unit);
     }
+    pthread_mutex_lock(&g->lock);
     g->running = false;
+    g->average = 0;
+    pthread_mutex_unlock(&g->lock);
     return 0;
 }
 
@@ -540,8 +666,22 @@ OSStatus darwin_AUGraphUpdate(void *handle, uint8_t *updated) {
 
 OSStatus darwin_AUGraphGetCPULoad(void *handle, float *load) DARWIN_SYMBOL(AUGraphGetCPULoad);
 OSStatus darwin_AUGraphGetCPULoad(void *handle, float *load) {
-    if (!valid(handle) || !load) return kAudio_ParamError;
-    *load = 0;
+    graph *g = valid(handle);
+    if (!g || !load) return kAudio_ParamError;
+    pthread_mutex_lock(&g->lock);
+    *load = g->average;
+    pthread_mutex_unlock(&g->lock);
+    return 0;
+}
+
+OSStatus darwin_AUGraphGetMaxCPULoad(void *, float *) DARWIN_SYMBOL(AUGraphGetMaxCPULoad);
+OSStatus darwin_AUGraphGetMaxCPULoad(void *handle, float *load) {
+    graph *g = valid(handle);
+    if (!g || !load) return kAudio_ParamError;
+    pthread_mutex_lock(&g->lock);
+    *load = g->maximum;
+    g->maximum = 0;
+    pthread_mutex_unlock(&g->lock);
     return 0;
 }
 
@@ -570,12 +710,21 @@ OSStatus darwin_DisposeAUGraph(void *handle) DARWIN_SYMBOL(DisposeAUGraph);
 OSStatus darwin_DisposeAUGraph(void *handle) {
     graph *g = valid(handle);
     if (!g) return kAudio_ParamError;
-    perry_audio_trace("AUGraph %p: disposed", handle);
+    if (g->parent) return kAUGraphErr_CannotDoInCurrentContext;
+    destroy_graph(g);
+    return 0;
+}
+
+static void destroy_graph(graph *g) {
     darwin_AUGraphStop(g);
-    for (uint32_t i = 0; i < g->count; i++) darwin_AudioComponentInstanceDispose(g->nodes[i].unit);
+    darwin_AUGraphClearConnections(g);
+    for (uint32_t i = 0; i < g->count; i++) {
+        if (g->nodes[i].child) destroy_graph(g->nodes[i].child);
+        else darwin_AudioComponentInstanceDispose(g->nodes[i].unit);
+        free(g->nodes[i].timing);
+    }
     g->magic = 0;
     free(g->nodes);
     pthread_mutex_destroy(&g->lock);
     free(g);
-    return 0;
 }

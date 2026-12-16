@@ -239,3 +239,55 @@ public func mediaQueueOfflineRender(_ handle: UnsafeMutableRawPointer?, _ time: 
     return AudioToolbox.AudioQueueOfflineRender(native, time.assumingMemoryBound(to: AudioTimeStamp.self),
         buffer.assumingMemoryBound(to: AudioQueueBuffer.self), frames)
 }
+
+@_cdecl("perry_media_queue_device_time")
+public func mediaQueueDeviceTime(_ handle: UnsafeMutableRawPointer, _ operation: UInt32, _ input: UnsafeRawPointer?,
+                                 _ output: UnsafeMutableRawPointer, _ flags: UInt32) -> Int32 {
+    guard let queue = queueContext(handle).native else { return kAudio_ParamError }
+    let result = output.assumingMemoryBound(to: AudioTimeStamp.self)
+    switch operation {
+    case 0: return AudioQueueDeviceGetCurrentTime(queue, result)
+    case 1:
+        guard let input else { return kAudio_ParamError }
+        return AudioQueueDeviceTranslateTime(queue, input.assumingMemoryBound(to: AudioTimeStamp.self), result)
+    case 2: return AudioQueueDeviceGetNearestStartTime(queue, result, flags)
+    default: return kAudio_ParamError
+    }
+}
+
+public typealias MediaTapProc = @convention(c) @Sendable (
+    UnsafeMutableRawPointer?, OpaquePointer, UInt32, UnsafeMutableRawPointer, UnsafeMutableRawPointer,
+    UnsafeMutablePointer<UInt32>, UnsafeMutableRawPointer
+) -> Void
+
+@_cdecl("perry_media_queue_tap")
+public func mediaQueueTap(_ handle: UnsafeMutableRawPointer, _ proc: @escaping MediaTapProc, _ user: UnsafeMutableRawPointer?,
+                          _ flags: UInt32, _ maximum: UnsafeMutablePointer<UInt32>, _ format: UnsafeMutableRawPointer,
+                          _ result: UnsafeMutablePointer<OpaquePointer?>) -> Int32 {
+    guard let queue = queueContext(handle).native else { return kAudio_ParamError }
+    let address = UInt(bitPattern: user)
+    return AudioQueueProcessingTapNew(queue, { _, tap, frames, time, actions, produced, buffers in
+        proc(UnsafeMutableRawPointer(bitPattern: address), tap, frames, time, actions, produced, buffers)
+    }, user, .init(rawValue: flags), maximum, format.assumingMemoryBound(to: AudioStreamBasicDescription.self), result)
+}
+
+@_cdecl("_AudioQueueProcessingTapDispose")
+public func mediaTapDispose(_ tap: OpaquePointer?) -> Int32 {
+    guard let tap else { return kAudio_ParamError }
+    return AudioQueueProcessingTapDispose(tap)
+}
+
+@_cdecl("_AudioQueueProcessingTapGetQueueTime")
+public func mediaTapTime(_ tap: OpaquePointer?, _ time: UnsafeMutablePointer<Double>?, _ count: UnsafeMutablePointer<UInt32>?) -> Int32 {
+    guard let tap, let time, let count else { return kAudio_ParamError }
+    return AudioQueueProcessingTapGetQueueTime(tap, time, count)
+}
+
+@_cdecl("_AudioQueueProcessingTapGetSourceAudio")
+public func mediaTapSource(_ tap: OpaquePointer?, _ frames: UInt32, _ time: UnsafeMutableRawPointer?,
+                           _ flags: UnsafeMutableRawPointer?, _ count: UnsafeMutablePointer<UInt32>?,
+                           _ buffers: UnsafeMutableRawPointer?) -> Int32 {
+    guard let tap, let time, let flags, let count, let buffers else { return kAudio_ParamError }
+    return AudioQueueProcessingTapGetSourceAudio(tap, frames, time.assumingMemoryBound(to: AudioTimeStamp.self),
+        flags.assumingMemoryBound(to: AudioQueueProcessingTapFlags.self), count, buffers.assumingMemoryBound(to: AudioBufferList.self))
+}

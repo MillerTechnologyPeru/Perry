@@ -100,7 +100,7 @@ struct AudioUnitAndStreamTests {
         #expect(withUnsafePointer(to: &description) { mediaUnitNew($0, user, &unit) } == 0)
         let handle = try #require(unit)
         defer { #expect(mediaUnitDispose(handle) == 0) }
-        #expect(mediaUnitCallback(handle, unitRender, user) == 0)
+        #expect(mediaUnitCallback(handle, 0, unitRender, user) == 0)
         let notify = unsafeBitCast(unitNotify, to: UnsafeMutableRawPointer.self)
         #expect(mediaUnitHook(handle, 1, 0, notify, user, 1) == 0)
         #expect(mediaUnitCall(handle, 0, 0, 0, 0, nil, nil) == 0)

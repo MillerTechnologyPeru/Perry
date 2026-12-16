@@ -10,8 +10,9 @@ typedef struct { int32_t sourceNode; uint32_t sourceOutputNumber; int32_t destNo
 typedef struct { int32_t destNode; uint32_t destInputNumber; Callback callback; } NodeRenderCallback;
 typedef struct { uint32_t type; union { NodeConnection connection; NodeRenderCallback inputCallback; } value; } NodeInteraction;
 static int calls, notifications;
+static uint32_t lastBus;
 static OSStatus fill(void *user,uint32_t *flags,const AudioTimeStamp *time,uint32_t bus,uint32_t frames,AudioBufferList *data) {
-    assert(user == &calls && time && data); calls++;
+    assert(user == &calls && time && data); calls++; lastBus=bus;
     for (uint32_t b=0;b<data->mNumberBuffers;b++) {
         float *p=data->mBuffers[b].mData;
         for (uint32_t i=0;i<frames;i++) p[i]=0.25f;
@@ -48,6 +49,13 @@ int main(int argc, char **argv) {
     LOAD(AUGraphCountNodeConnections,int,void *,int32_t,uint32_t *);
     LOAD(AUGraphGetNodeConnections,int,void *,int32_t,NodeConnection *,uint32_t *);
     LOAD(AUGraphInitialize,int,void *);
+    LOAD(AUGraphStart,int,void *);
+    LOAD(AUGraphStop,int,void *);
+    LOAD(AUGraphGetCPULoad,int,void *,float *);
+    LOAD(AUGraphGetMaxCPULoad,int,void *,float *);
+    LOAD(AUGraphNewNodeSubGraph,int,void *,int32_t *);
+    LOAD(AUGraphGetNodeInfoSubGraph,int,void *,int32_t,void **);
+    LOAD(AUGraphIsNodeSubGraph,int,void *,int32_t,uint8_t *);
     LOAD(AUGraphClearConnections,int,void *);
     LOAD(AUGraphRemoveNode,int,void *,int32_t);
     LOAD(DisposeAUGraph,int,void *);
@@ -70,6 +78,16 @@ int main(int argc, char **argv) {
     assert(AudioUnitRender(unit,&flags,&time,0,8,&data)==0);
     assert(calls==1 && notifications==2 && samples[0]==0.25f);
     assert(AudioUnitRemoveRenderNotify(unit,notify,&notifications)==0);
+    assert(AudioComponentInstanceDispose(unit)==0);
+    component=AudioComponentFindNext(NULL,&mixer);
+    assert(component && AudioComponentInstanceNew(component,&unit)==0);
+    uint32_t buses=10;
+    assert(AudioUnitSetProperty(unit,11,1,0,&buses,sizeof buses)==0);
+    assert(AudioUnitSetProperty(unit,8,1,9,&f,sizeof f)==0);
+    assert(AudioUnitSetProperty(unit,8,2,0,&f,sizeof f)==0);
+    assert(AudioUnitSetProperty(unit,23,1,9,&callback,sizeof callback)==0);
+    assert(AudioUnitInitialize(unit)==0);
+    assert(AudioUnitRender(unit,&flags,&time,0,8,&data)==0 && lastBus==9 && samples[7]==0.25f);
     assert(AudioComponentInstanceDispose(unit)==0);
     void *graph=NULL,*out=NULL; int32_t source,destination;
     assert(NewAUGraph(&graph)==0);
@@ -107,6 +125,36 @@ int main(int argc, char **argv) {
     assert(calls>=2 && samples[7]!=0);
     assert(AUGraphClearConnections(graph)==0);
     assert(AUGraphRemoveNode(graph,source)==0);
+    assert(DisposeAUGraph(graph)==0);
+    void *child=NULL, *childOut=NULL;
+    int32_t childNode, childOutput;
+    uint8_t isChild=0;
+    assert(NewAUGraph(&graph)==0);
+    assert(AUGraphNewNodeSubGraph(graph,&childNode)==0);
+    assert(AUGraphIsNodeSubGraph(graph,childNode,&isChild)==0 && isChild);
+    assert(AUGraphGetNodeInfoSubGraph(graph,childNode,&child)==0 && child);
+    assert(DisposeAUGraph(child)!=0);
+    assert(AUGraphAddNode(child,&generic,&childOutput)==0);
+    assert(AUGraphNodeInfo(child,childOutput,NULL,&childOut)==0);
+    assert(AudioUnitSetProperty(childOut,8,1,0,&f,sizeof f)==0);
+    assert(AudioUnitSetProperty(childOut,8,2,0,&f,sizeof f)==0);
+    assert(AUGraphSetNodeInputCallback(child,childOutput,0,&callback)==0);
+    assert(AUGraphAddNode(graph,&generic,&destination)==0);
+    assert(AUGraphNodeInfo(graph,destination,NULL,&out)==0);
+    assert(AudioUnitSetProperty(out,8,1,0,&f,sizeof f)==0);
+    assert(AudioUnitSetProperty(out,8,2,0,&f,sizeof f)==0);
+    assert(AUGraphConnectNodeInput(graph,childNode,0,destination,0)==0);
+    assert(AUGraphInitialize(graph)==0 && AUGraphStart(graph)==0);
+    memset(samples,0,sizeof samples);
+    assert(AudioUnitRender(out,&flags,&time,0,8,&data)==0 && samples[7]==0.25f);
+    float average, peak;
+    assert(AUGraphGetCPULoad(graph,&average)==0 && average>0);
+    assert(AUGraphGetMaxCPULoad(graph,&peak)==0 && peak>=average);
+    assert(AUGraphGetMaxCPULoad(graph,&peak)==0 && peak==0);
+    assert(AUGraphStop(graph)==0);
+    assert(AUGraphRemoveNode(child,childOutput)==0);
+    assert(AUGraphGetNumberOfConnections(graph,&count)==0 && count==0);
+    assert(AUGraphRemoveNode(graph,childNode)==0);
     assert(DisposeAUGraph(graph)==0);
     puts("AudioUnit and mixed-backend graph C ABI smoke passed");
 }
