@@ -23,6 +23,7 @@ enum {
     kCGLBadRendererInfo = 10003,
     kCGLBadContext = 10004,
     kCGLBadValue = 10008,
+    kCGLBadEnumeration = 10010,
     kCGLBadOffScreen = 10011,
     kCGLBadAddress = 10014,
     kCGLBadAlloc = 10016,
@@ -289,6 +290,49 @@ CGLError perry_CGLIsEnabled(id context, int option, int *enabled) {
     if (enabled) *enabled = 0;
     return context ? kCGLNoError : kCGLBadContext;
 }
+
+// The library's own options, by CGLGlobalOption (501 on). The host's OpenGL
+// has none of them, so they are only kept to be read back: a pixel format
+// cache of five is what a Mac starts with, and everything else off.
+static int global_options[] = {
+    5,   // kCGLGOFormatCacheSize
+    0,   // kCGLGOClearFormatCache, which does its work as it is set
+    0,   // kCGLGORetainRenderers
+    0,   // kCGLGOResetLibrary, as that is
+    0,   // kCGLGOUseErrorHandler
+    0,   // kCGLGOUseBuildCache
+};
+
+static int *global_option(int option) {
+    return option >= 501 && option <= 506 ? &global_options[option - 501] : NULL;
+}
+
+CGLError perry_CGLSetOption(int option, int value) CGL_SYMBOL(CGLSetOption);
+CGLError perry_CGLSetOption(int option, int value) {
+    int *kept = global_option(option);
+    if (!kept) return kCGLBadEnumeration;
+    if (option == 501 && value < 0) return kCGLBadValue;
+    if (option != 502 && option != 504) *kept = value;
+    return kCGLNoError;
+}
+
+CGLError perry_CGLGetOption(int option, int *value) CGL_SYMBOL(CGLGetOption);
+CGLError perry_CGLGetOption(int option, int *value) {
+    int *kept = global_option(option);
+    if (!kept) return kCGLBadEnumeration;
+    if (!value) return kCGLBadAddress;
+    *value = *kept;
+    return kCGLNoError;
+}
+
+/// Mac OS X 10.6's names for the same two.
+CGLError perry_CGLSetGlobalOption(int option, const int *value) CGL_SYMBOL(CGLSetGlobalOption);
+CGLError perry_CGLSetGlobalOption(int option, const int *value) {
+    return value ? perry_CGLSetOption(option, *value) : kCGLBadAddress;
+}
+
+CGLError perry_CGLGetGlobalOption(int option, int *value) CGL_SYMBOL(CGLGetGlobalOption);
+CGLError perry_CGLGetGlobalOption(int option, int *value) { return perry_CGLGetOption(option, value); }
 
 // The share group, for OpenCL's sharing with OpenGL, which isn't here: the
 // context stands for it.
