@@ -138,6 +138,11 @@ typedef struct MKMapRect {
     MKMapSize size;
 } MKMapRect;
 
+// Quartz Composer returns the 16 digest bytes by value.
+typedef struct PerryQCMD5 {
+    unsigned char bytes[16];
+} PerryQCMD5;
+
 // Foundation's NSRange, as UIKit's methods take it.
 typedef struct PerryRange {
     unsigned long location;
