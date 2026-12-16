@@ -1,13 +1,27 @@
-import AudioToolbox
+@_spi(MIDIHost) import AudioToolbox
 import Foundation
 
-@_cdecl("_NewMusicSequence")
-public func mediaNewMusicSequence(_ outSequence: UnsafeMutablePointer<OpaquePointer?>?) -> Int32 {
+public typealias GuestMusicOutput = @convention(c) @Sendable (
+    UInt, UInt32, Int32, UnsafePointer<UInt8>, UInt32
+) -> Void
+
+@_cdecl("perry_media_new_sequence")
+public func mediaNewMusicSequence(_ outSequence: UnsafeMutablePointer<OpaquePointer?>?,
+                                  _ output: @escaping GuestMusicOutput) -> Int32 {
     guard let outSequence else { return kAudio_ParamError }
-    return AudioToolbox.NewMusicSequence(outSequence)
+    let status = AudioToolbox.NewMusicSequence(outSequence)
+    guard status == noErr, let sequence = outSequence.pointee else { return status }
+    let address = UInt(bitPattern: sequence)
+    AudioToolbox.MusicSequenceSetHostOutput(sequence) { endpoint, node, bytes in
+        bytes.withUnsafeBufferPointer { buffer in
+            guard let first = buffer.baseAddress, !buffer.isEmpty else { return }
+            output(address, endpoint ?? 0, node ?? -1, first, UInt32(buffer.count))
+        }
+    }
+    return noErr
 }
 
-@_cdecl("_DisposeMusicSequence")
+@_cdecl("perry_media_dispose_sequence")
 public func mediaDisposeMusicSequence(_ inSequence: OpaquePointer?) -> Int32 {
     guard let inSequence else { return kAudio_ParamError }
     return AudioToolbox.DisposeMusicSequence(inSequence)
