@@ -59,6 +59,7 @@ func providerDidStart(_ info: perry_startup_info) {
     guard info.version >= 4, info.main_platform == 6, let cls = Classes.named("NSApplication") else { return }
     _ = Send.object(cls.pointer, "sharedApplication")
     App.shared?.active = true
+    Dispatch.onMain { DockTile.loadPlugIn() }
 }
 
 /// AppKit's structure constants, which the loader asks for while binding
