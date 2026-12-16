@@ -22,6 +22,27 @@ public func CFURLRequestSetHTTPHeaderFieldValue(_ request: UnsafeMutableRawPoint
     Requests.states.get(request)?.setHeader(HTTPMessages.string(value), for: name)
 }
 
+@c(_CFURLRequestSetMultipleHTTPHeaderFields)
+public func CFURLRequestSetMultipleHTTPHeaderFields(_ request: UnsafeMutableRawPointer?, _ fields: UnsafeMutableRawPointer?) {
+    guard let request, let state = Requests.states.get(request),
+          let fields, let headers = NSObject(fields).as(NSDictionary.self) else { return }
+    for (name, value) in headers.strings { state.setHeader(value, for: name) }
+}
+
+@c(_CFURLRequestSetHTTPRequestBody)
+public func CFURLRequestSetHTTPRequestBody(_ request: UnsafeMutableRawPointer?, _ body: UnsafeMutableRawPointer?) {
+    guard let request, let mutable = NSObject(request).as(NSMutableURLRequest.self) else { return }
+    let data = body.flatMap { NSObject($0).as(NSData.self) }
+    guard body == nil || data != nil else { return }
+    mutable.setHTTPBody(data)
+}
+
+@c(_CFURLRequestSetShouldHandleHTTPCookies)
+public func CFURLRequestSetShouldHandleHTTPCookies(_ request: UnsafeMutableRawPointer?, _ enabled: Bool) {
+    guard let request else { return }
+    Requests.states.get(request)?.handlesCookies = enabled
+}
+
 @c(_CFURLResponseGetHTTPResponse)
 public func CFURLResponseGetHTTPResponse(_ object: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
     guard let object, let response = Responses.response(object), response.statusCode > 0 else { return nil }
