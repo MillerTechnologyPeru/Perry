@@ -73,6 +73,7 @@ open class NSWindow: NSResponder {
     // so they must be here.
     /// A view to redraw with the default button's pulse, which doesn't run.
     @ObjCMethod("_addHeartBeatClientView:") func addHeartBeatClientView(_ view: NSObject?) {}
+    @ObjCMethod("_defaultButtonPaused") final func defaultButtonPaused() -> Bool { false }
     /// The default button's cell: the button Return presses is its view's.
     @ObjCMethod("setDefaultButtonCell:") func setDefaultButtonCell(_ cell: NSObject?) {}
 
@@ -533,6 +534,9 @@ open class NSWindow: NSResponder {
     @ObjCMethod("identifier") func windowIdentifier() -> String? { identifier }
     @ObjCMethod("setIdentifier:") func setIdentifier(_ identifier: String?) { self.identifier = identifier }
     @ObjCMethod("styleMask") func windowStyleMask() -> UInt { styleMask }
+    @ObjCMethod("isResizable") final func isResizable() -> Bool { styleMask & StyleMask.resizable != 0 }
+    @ObjCMethod("isClosable") final func isClosable() -> Bool { styleMask & StyleMask.closable != 0 }
+    @ObjCMethod("isMiniaturizable") final func isMiniaturizable() -> Bool { styleMask & StyleMask.miniaturizable != 0 }
     @ObjCMethod("setStyleMask:")
     func setStyleMask(_ mask: UInt) {
         styleMask = mask
@@ -564,6 +568,8 @@ open class NSWindow: NSResponder {
     }
     @ObjCMethod("hasShadow") func windowHasShadow() -> Bool { hasShadow }
     @ObjCMethod("setHasShadow:") func setHasShadow(_ value: Bool) { hasShadow = value }
+    /// SDL has no separate content shadow. Leave the window shadow intact.
+    @ObjCMethod("_setContentHasShadow:") final func setContentHasShadow(_ value: Bool) { invalidateShadow() }
     @ObjCMethod("invalidateShadow") func invalidateShadow() { Windows.layersChanged() }
     @ObjCMethod("appearance") func windowAppearance() -> NSObject? { appearance }
     /// Its views that take the window's appearance hear that it changed,
@@ -729,6 +735,9 @@ open class NSWindow: NSResponder {
         max(0, borderSize)
     }
 
+    // The desktop window manager handles resizing outside the content.
+    @ObjCMethod("_growBoxRect") final func growBoxRect() -> CGRect { .zero }
+    @ObjCMethod("showsResizeIndicator") final func showsResizeIndicator() -> Bool { false }
     @ObjCMethod("setShowsResizeIndicator:") func setShowsResizeIndicator(_ value: Bool) {}
     @ObjCMethod("setPreservesContentDuringLiveResize:") func setPreservesContentDuringLiveResize(_ value: Bool) {}
     private var toolTipsWhenInactive = false
@@ -830,6 +839,7 @@ open class NSWindow: NSResponder {
     /// Menu items whose action the window has: enabled, for subclasses
     /// that ask their superclass.
     @ObjCMethod("validateMenuItem:") func validateMenuItem(_ item: NSObject?) -> Bool { true }
+    @ObjCMethod("_hasActiveControls") final func hasActiveControls() -> Bool { activeAppearance() }
     @ObjCMethod("_hasMainAppearance") func hasMainAppearance() -> Bool { isMainWindow() }
     @ObjCMethod("_hasKeyAppearance") func hasKeyAppearance() -> Bool { isKeyWindow() }
     /// An app that isn't active has no main window, so the window that
@@ -1154,8 +1164,23 @@ open class NSWindow: NSResponder {
     /// window is made for.
     private var openGLFormat: NSOpenGLPixelFormat?
 
-    /// The window's NSOpenGLView, if it shows one.
-    var openGLView: NSOpenGLView? { rootView?.allViews.lazy.compactMap { $0 as? NSOpenGLView }.first }
+    // Only a drawable filling the content area can take over the SDL
+    // swap chain. An embedded preview must leave the AppKit compositor
+    // in charge of the surrounding controls and other panes.
+    final func canPresentOpenGL(_ view: NSView) -> Bool {
+        guard let contentView, !view.isHiddenOrHasHiddenAncestor() else { return false }
+        var current = view
+        while current.objcObject != contentView.objcObject {
+            guard let parent = current.superview, current.frame == parent.bounds,
+                  current.frame.width > 0, current.frame.height > 0 else { return false }
+            current = parent
+        }
+        return true
+    }
+
+    var openGLView: NSOpenGLView? {
+        rootView?.allViews.lazy.compactMap { $0 as? NSOpenGLView }.first { self.canPresentOpenGL($0) }
+    }
 
     /// Makes the SDL window able to take an OpenGL context: without a
     /// renderer, and made again if it has one already.
@@ -1898,3 +1923,7 @@ enum Sheets {
         }
     }
 }
+
+
+@c(___NSHasDisplayScaleFactor)
+public func NSHasDisplayScaleFactor() -> Bool { Screens.display.density != 1 }
