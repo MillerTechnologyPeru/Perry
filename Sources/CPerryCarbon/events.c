@@ -14,6 +14,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+void carbon_SetOrigin(int16_t horizontal, int16_t vertical) CARBON_SYMBOL(SetOrigin);
+
 // As wide as Core Graphics' numbers are, which on 64-bit is a double.
 typedef carbon_hi_point HIPoint;
 
@@ -502,8 +504,9 @@ void carbon_draw_control_event(WindowRef window, carbon_target *target, ControlR
         save(context);
         translate(context, bounds.left - origin.h, bounds.top - origin.v);
     } else {
+        const Rect *whole = &(*window->port->pixmap)->bounds;
         if (top < 0) top = 0;
-        if (bottom > window->port->portRect.bottom) bottom = window->port->portRect.bottom;
+        if (bottom > whole->bottom - whole->top) bottom = whole->bottom - whole->top;
         if (top >= bottom || carbon_port_rows(window->port, top, bottom, &context)) return;
         translate(context, bounds.left, bottom - bounds.top);
         scale(context, 1, -1);
@@ -530,18 +533,32 @@ void carbon_draw_control_event(WindowRef window, carbon_target *target, ControlR
         CGrafPtr saved = carbon_current_port();
         CGrafPtr port = window->port;
         carbon_SetPort(port);
-        RgnHandle visible = NULL;
+        // QuickDraw's coordinates are the view's too, in a window that
+        // composites, and it draws in nothing but the view.
+        const bool isLocal = !given && window->attributes & CARBON_WINDOW_COMPOSITES;
+        const Point corner = {port->portRect.top, port->portRect.left};
+        RgnHandle visible = NULL, clip = NULL;
+        if (isLocal) {
+            carbon_SetOrigin((int16_t)(origin.h - bounds.left), (int16_t)(origin.v - bounds.top));
+            Rect all = {-32767, -32767, 32767, 32767};
+            RgnHandle open = carbon_region_new(&all);
+            if (open) clip = port->clip, port->clip = open;
+        }
+        const Point moved = {(int16_t)(port->portRect.top - corner.v), (int16_t)(port->portRect.left - corner.h)};
         if (damage) {
             const uint32_t key = FOUR('r','g','n','h');
             event_set(event, key, key, sizeof damage, &damage);
-            // QuickDraw uses port coordinates, unlike the view-local event.
-            RgnHandle clipped = carbon_region_new(NULL);
+        }
+        if (damage || isLocal) {
+            Rect place = {origin.v, origin.h, (int16_t)(origin.v + bounds.bottom - bounds.top), (int16_t)(origin.h + bounds.right - bounds.left)};
+            RgnHandle clipped = carbon_region_new(&place);
             if (clipped) {
-                visible = window->port->visible;
-                carbon_region_copy(damage, clipped);
-                carbon_region_offset(clipped, (int16_t)(bounds.left - origin.h), (int16_t)(bounds.top - origin.v));
+                visible = port->visible;
+                if (damage) carbon_SectRgn(damage, clipped, clipped);
+                // Without its own coordinates it has the port's.
+                if (!isLocal) carbon_region_offset(clipped, (int16_t)(bounds.left - origin.h), (int16_t)(bounds.top - origin.v));
                 carbon_SectRgn(visible, clipped, clipped);
-                window->port->visible = clipped;
+                port->visible = clipped;
             }
         }
         event_set(event, kEventParamDirectObject, FOUR('c','t','r','l'), sizeof control, &control);
@@ -550,13 +567,28 @@ void carbon_draw_control_event(WindowRef window, carbon_target *target, ControlR
         // Defer implicit QuickDraw flushes until all views have painted.
         if (!given) window->drawingViews = true;
         send_event(event, target);
-        if (visible) {
-            if (carbon_window_from(window)) {
-                carbon_region_dispose(window->port->visible);
-                window->port->visible = visible;
-            } else {
-                carbon_region_dispose(visible);
+        const bool isOpen = carbon_window_from(window) && window->port == port;
+        if (isOpen) {
+            // The handler may have moved the port's origin itself.
+            int16_t dh = (int16_t)(corner.h - port->portRect.left), dv = (int16_t)(corner.v - port->portRect.top);
+            if (isLocal) {
+                carbon_OffsetRect(&port->portRect, dh, dv);
+                carbon_OffsetRect(&(*port->pixmap)->bounds, dh, dv);
             }
+            if (visible) {
+                carbon_region_dispose(port->visible);
+                port->visible = visible;
+                carbon_region_offset(visible, (int16_t)-moved.h, (int16_t)-moved.v);
+            } else if (isLocal) {
+                carbon_region_offset(port->visible, dh, dv);
+            }
+            if (clip) {
+                carbon_region_dispose(port->clip);
+                port->clip = clip;
+            }
+        } else {
+            carbon_region_dispose(visible);
+            carbon_region_dispose(clip);
         }
         if (saved != port || carbon_window_from(window)) carbon_SetPort(saved);
         event_release(event);
