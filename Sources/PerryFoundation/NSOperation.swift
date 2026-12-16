@@ -91,19 +91,28 @@ final class Monitor: @unchecked Sendable {
         while !done() { pthread_cond_wait(condition, mutex) }
         pthread_mutex_unlock(mutex)
     }
+
+    /// Gives `body` the objects read under the lock, outside it, holding
+    /// each meanwhile: another thread may let go of one at any time.
+    func holding<T>(_ objects: () -> [id], _ body: ([id]) -> T) -> T {
+        let held = locked { objects().map { ObjC.retain($0)! } }
+        defer { held.forEach { ObjC.release($0) } }
+        return body(held)
+    }
 }
 
 // MARK: - Operations
 
+/// An operation depending on another, not held: another thread may free it
+/// while the other one finishes. The storage can outlast the operation, so
+/// the operation itself is reached through a weak reference of its own.
 struct Dependent {
     weak var storage: OperationStorage?
+    let operation: WeakObject
 }
 
 final class OperationStorage {
     let monitor = Monitor()
-    /// The operation this is the storage of, not held: the storage goes
-    /// when the operation does.
-    var owner: id?
     var cancelled = false
     var executing = false
     var finished = false
@@ -156,7 +165,6 @@ enum Operations {
         creation.locked {
             if let storage = Storage.get(object, as: OperationStorage.self) { return storage }
             let storage = OperationStorage()
-            storage.owner = object
             Storage.set(object, storage)
             return storage
         }
@@ -202,7 +210,10 @@ enum Operations {
         for dependent in handled.dependents {
             // Its -isReady may have become YES, as Darwin tells of: operations
             // that observe their own readiness (Hulu's) start from the notice.
-            if let operation = dependent.storage?.owner, isReady(operation) { notifyReady(operation) }
+            // The pool lets go of the operation, which reading it retains.
+            ObjC.autoreleasepool {
+                if let operation = dependent.operation.object, isReady(operation) { notifyReady(operation) }
+            }
             dependent.storage?.queue?.schedule()
         }
     }
@@ -222,8 +233,8 @@ enum Operations {
     /// then ran before it.
     static func isReady(_ object: id) -> Bool {
         let storage = storage(object)
-        let (cancelled, dependencies) = storage.monitor.locked { (storage.cancelled, storage.dependencies) }
-        return cancelled || dependencies.allSatisfy { isFinished($0) }
+        if storage.monitor.locked({ storage.cancelled }) { return true }
+        return storage.monitor.holding({ storage.dependencies }) { $0.allSatisfy { isFinished($0) } }
     }
 
     static func isFinished(_ object: id) -> Bool {
@@ -240,7 +251,8 @@ enum Operations {
         }
         guard added else { return }
         let other = self.storage(dependency)
-        other.monitor.locked { other.dependents.append(Dependent(storage: storage)) }
+        let dependent = Dependent(storage: storage, operation: WeakObject(object))
+        other.monitor.locked { other.dependents.append(dependent) }
     }
 
     /// Runs a block and releases it.
@@ -311,7 +323,9 @@ public class NSOperation: NSObject {
     }
 
     @ObjCMethod("dependencies")
-    func dependencies() -> ObjCObject { ObjCObject(Arrays.autoreleased(storage.monitor.locked { storage.dependencies })) }
+    func dependencies() -> ObjCObject {
+        ObjCObject(storage.monitor.holding({ storage.dependencies }) { Arrays.autoreleased($0) })
+    }
 
     @ObjCMethod("completionBlock")
     func completionBlock() -> ObjCObject? { storage.monitor.locked { storage.completionBlock }.map(ObjCObject.init) }
@@ -566,8 +580,10 @@ final class QueueStorage: @unchecked Sendable {
     func add(_ operation: id) {
         QueueStorage.trace("added", operation)
         let storage = Operations.storage(operation)
-        if let barrier = monitor.locked({ barrier }), barrier != operation, !Operations.isFinished(barrier) {
-            Operations.addDependency(operation, barrier)
+        monitor.holding({ barrier.map { [$0] } ?? [] }) { barriers in
+            for barrier in barriers where barrier != operation && !Operations.isFinished(barrier) {
+                Operations.addDependency(operation, barrier)
+            }
         }
         storage.monitor.locked { storage.queue = self }
         monitor.locked { operations.append(ObjC.retain(operation)!) }
@@ -578,20 +594,21 @@ final class QueueStorage: @unchecked Sendable {
     func schedule() {
         // Held while they are asked, outside the lock: another thread may
         // finish one meanwhile, and the queue then lets it go.
-        let pending: [id] = monitor.locked {
-            suspended ? [] : operations.filter { !started.contains($0) }.map { ObjC.retain($0)! }
-        }
-        defer { pending.forEach { ObjC.release($0) } }
+        monitor.holding({ suspended ? [] : operations.filter { !started.contains($0) } }, start)
+    }
+
+    private func start(_ pending: [id]) {
         guard !pending.isEmpty else { return }
         // Asked outside the lock: subclasses' -isReady may do anything.
         let ready = pending.enumerated()
             .filter { entry in
                 let isReady = Messages.bool(entry.element, "isReady")
                 if QueueStorage.tracing && !isReady {
-                    let waiting = Operations.storage(entry.element).monitor.locked {
-                        Operations.storage(entry.element).dependencies.filter { !Operations.isFinished($0) }
+                    let storage = Operations.storage(entry.element)
+                    let waiting = storage.monitor.holding({ storage.dependencies }) { dependencies in
+                        dependencies.filter { !Operations.isFinished($0) }.map { ObjC.className($0) }
                     }
-                    QueueStorage.trace("not ready (waiting for \(waiting.map { ObjC.className($0) })", entry.element)
+                    QueueStorage.trace("not ready (waiting for \(waiting))", entry.element)
                 }
                 return isReady
             }
@@ -779,7 +796,9 @@ public final class NSOperationQueue: NSObject {
         guard let barrier = Storage.allocate(UnsafeMutableRawPointer(Operations.blockOperationClass)) else { return }
         Operations.storage(barrier).blocks.append(ObjC.retainBlock(block.id)!)
         let queue = storage
-        for operation in queue.monitor.locked({ queue.operations }) { Operations.addDependency(barrier, operation) }
+        queue.monitor.holding({ queue.operations }) { operations in
+            operations.forEach { Operations.addDependency(barrier, $0) }
+        }
         let old = queue.monitor.locked { () -> id? in
             defer { queue.barrier = ObjC.retain(barrier) }
             return queue.barrier
@@ -790,15 +809,17 @@ public final class NSOperationQueue: NSObject {
     }
 
     @ObjCMethod("operations")
-    func operations() -> ObjCObject { ObjCObject(Arrays.autoreleased(storage.monitor.locked { storage.operations })) }
+    func operations() -> ObjCObject {
+        ObjCObject(storage.monitor.holding({ storage.operations }) { Arrays.autoreleased($0) })
+    }
 
     @ObjCMethod("operationCount")
     func operationCount() -> Int { storage.monitor.locked { storage.operations.count } }
 
     @ObjCMethod("cancelAllOperations")
     func cancelAllOperations() {
-        for operation in storage.monitor.locked({ storage.operations }) {
-            Messages.send(operation, "cancel")
+        storage.monitor.holding({ storage.operations }) { operations in
+            operations.forEach { Messages.send($0, "cancel") }
         }
     }
 
