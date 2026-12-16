@@ -159,7 +159,7 @@ struct DarwinFixtureTests {
     }
 
     /// The fixtures that are UIKit apps above, as AppKit ones.
-    @Test("A Mac app's strings are AppKit's", arguments: DarwinFixtures.strings.filter { DarwinFixtures.appKitApp($0) != nil })
+    @Test("An AppKit app prints what it prints on Darwin", arguments: DarwinFixtures.eitherFramework.filter { DarwinFixtures.appKitApp($0) != nil })
     func matchesAppKit(_ name: String) throws {
         let (app, reference) = try #require(DarwinFixtures.appKitApp(name))
         let result = try runPerry([app.path], environment: DarwinFixtures.environment(name))
@@ -280,6 +280,9 @@ enum DarwinFixtures {
 
     /// Fixtures of strings' drawing and the rest that uses the engine.
     static let strings = ["Letterpress"]
+
+    /// Fixtures built for UIKit and, beside it, for AppKit.
+    static let eitherFramework = strings + ["Swatchbook"]
 
     /// The AppKit app of a fixture for either framework, and its reference.
     static func appKitApp(_ name: String) -> (app: URL, reference: URL)? {
