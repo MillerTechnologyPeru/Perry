@@ -140,6 +140,7 @@ public enum ObjCRuntime {
             weakFunctions = (store: store, loadRetained: load)
         }
         addIvarFunction = bind("_class_addIvar", as: AddIvar.self)
+        methodImplementationFunction = bind("_class_getMethodImplementation", as: MethodImplementation.self)
         classAliasFunction = bind("_perry_objc_set_class_alias", as: ClassAlias.self)
         if let get = bind("_class_getInstanceVariable", as: GetIvar.self), let offset = bind("_ivar_getOffset", as: IvarOffset.self) {
             ivarFunctions = (get, offset)
@@ -353,6 +354,15 @@ public enum ObjCRuntime {
 
     typealias AddIvar = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<CChar>?, Int, UInt8, UnsafePointer<CChar>?) -> Bool
     nonisolated(unsafe) static var addIvarFunction: AddIvar?
+
+    typealias MethodImplementation = @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?) -> UnsafeRawPointer?
+    nonisolated(unsafe) static var methodImplementationFunction: MethodImplementation?
+
+    /// The implementation instances of `cls` run for `selector`, their
+    /// own or inherited; nil before the runtime's functions are installed.
+    static func methodImplementation(_ cls: UnsafeMutableRawPointer, _ selector: UnsafeRawPointer) -> UnsafeRawPointer? {
+        methodImplementationFunction?(cls, selector)
+    }
 
     /// class_addIvar, for a class not yet registered.
     @discardableResult
