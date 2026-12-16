@@ -115,6 +115,8 @@ typedef struct perry_loader {
     const char *root;           // the app's container, its root for absolute paths the host lacks
 
     char *swift_runtime_dir;    // Darwin's Swift runtime libraries (/usr/lib/swift), from PERRY_SWIFT_RUNTIME
+    char *swift_runtime_base;   // macOS libraries shared with a Mac Catalyst runtime
+    bool swift_runtime_split;  // one set of Swift frameworks per Mach-O platform
 
     const char *darwin_root;    // a Mac OS X install, from PERRY_DARWIN_ROOT
     bool native;                // PERRY_NATIVE: libraries above the kernel boundary from darwin_root

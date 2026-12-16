@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds Perry's SwiftUI on a Mac with Xcode: Darwin/SwiftUI, OpenSwiftUI
 # made to stand in for Apple's SwiftUI.framework. Its packages are built for
-# iOS arm64 and Mac Catalyst x86_64 with library evolution under SwiftUI's ABI names, so apps built
+# iOS, macOS and Mac Catalyst with library evolution under SwiftUI's ABI names, so apps built
 # against Apple's bind to it by the same Swift symbols, and linked into
 # SwiftUI.framework/SwiftUI in the directory given, the Swift runtime's
 # (PERRY_SWIFT_RUNTIME), where the loader finds frameworks with Swift code.
@@ -29,18 +29,28 @@ target=${PERRY_OVERLAY_TARGET:-arm64-apple-ios18.0}
 interface=$(echo "$target" | sed -E 's/(ios|macos)[0-9.]+/\1/')
 sdk_interface=$(echo "$interface" | sed 's/^arm64-/arm64e-/')
 frameworks=$sdk/System/Library/Frameworks
-catalyst=() spm_system=() spm_target=(--triple "$target" --sdk "$sdk") install=
-case $target in *-macabi)
+catalyst=() spm_system=(--build-system native) spm_target=(--triple "$target" --sdk "$sdk")
+install= ui_framework=UIKit swiftui_path=SwiftUI cpu_cc= cpu_swift=
+export OPENSWIFTUI_NO_TESTS=1
+case $target in arm64-*)
+    cpu_cc=', "-mcpu=apple-a7"'
+    cpu_swift=', "-target-cpu", "apple-a7"'
+    spm_target+=(-Xswiftc -target-cpu -Xswiftc apple-a7 -Xcc -mcpu=apple-a7 -Xcxx -mcpu=apple-a7) ;;
+esac
+case $target in
+*-macos*)
+    ui_framework=AppKit
+    swiftui_path=Versions/A/SwiftUI ;;
+*-macabi)
     support=$sdk/System/iOSSupport
     install=/System/iOSSupport
+    swiftui_path=Versions/A/SwiftUI
     frameworks=$support/System/Library/Frameworks
     mkdir -p "$work"
     # SwiftPM's default build system builds swift-syntax for the target
     # alone here, and the macro plugin, a host tool, then lacks it. The
     # native one builds every target for the host too while the package
     # has its macros' tests, so they are left out.
-    spm_system=(--build-system native)
-    export OPENSWIFTUI_NO_TESTS=1
     # System/iOSSupport's search paths go in a destination file, which
     # covers the target's compiles alone: given as -Xcc they would reach the
     # host tools' builds too, where its UIKit meets the Mac's AppKit.
@@ -50,9 +60,9 @@ case $target in *-macabi)
   "sdk": "$sdk",
   "toolchain-bin-dir": "$(dirname "$(xcrun -f swiftc)")",
   "target": "$target",
-  "extra-cc-flags": ["-iframework", "$frameworks", "-isystem", "$support/usr/include"],
-  "extra-cpp-flags": ["-iframework", "$frameworks", "-isystem", "$support/usr/include"],
-  "extra-swiftc-flags": ["-Fsystem", "$frameworks", "-I", "$support/usr/lib/swift"]
+  "extra-cc-flags": ["-iframework", "$frameworks", "-isystem", "$support/usr/include"$cpu_cc],
+  "extra-cpp-flags": ["-iframework", "$frameworks", "-isystem", "$support/usr/include"$cpu_cc],
+  "extra-swiftc-flags": ["-Fsystem", "$frameworks", "-I", "$support/usr/lib/swift"$cpu_swift]
 }
 JSON
     spm_target=(--destination "$work/destination-$target.json")
@@ -67,21 +77,10 @@ JSON
     done
     catalyst=(-Fsystem "$frameworks" -I "$support/usr/lib/swift" -L "$support/usr/lib/swift" -L "$support/usr/lib"
               -Xlinker -U -Xlinker __AXSHoverTextEnabled "${appkit_classes[@]}") ;;
-arm64-*)
-    # Xcode's build system also passes target CPU flags to host macro tools.
-    # The native build system keeps those compilations separate.
-    spm_system=(--build-system native)
-    export OPENSWIFTUI_NO_TESTS=1
-    # An arm64 target's code is for apple-a7, plain Armv8.0, as
-    # Scripts/darwin-toolchain.sh builds the overlays SwiftUI imports
-    # (Scripts/check-armv8.sh), so that the modules SwiftPM precompiles agree
-    # with theirs. SwiftPM's native build system gives these to the
-    # target's compiles alone, not the host tools' (a destination file
-    # would be taken for a macOS build there).
-    spm_target+=(-Xswiftc -target-cpu -Xswiftc apple-a7 -Xcc -mcpu=apple-a7 -Xcxx -mcpu=apple-a7) ;;
 esac
 packages=$root/Darwin/SwiftUI
-mkdir -p "$work" "$out/SwiftUI.framework"
+interfaces=$work/sdk-$target
+mkdir -p "$interfaces" "$out/SwiftUI.framework"
 
 # The remaining vendored packages keep only MIT-licensed sources.
 # Restore their other sources from the commits the copies were taken from.
@@ -144,7 +143,8 @@ restore Compute https://github.com/OpenSwiftUIProject/Compute.git 41ecaef85f8bd3
 # The SDK's UIKit interface imports SwiftUICore, which would bring in
 # Apple's SwiftUI types beside these; this copy leaves it out, with the one
 # protocol that needs it.
-uikit=$work/sdk/UIKit.swiftmodule
+if [ "$ui_framework" = UIKit ]; then
+uikit=$interfaces/UIKit.swiftmodule
 mkdir -p "$uikit"
 python3 -I - "$frameworks/UIKit.framework/Modules/UIKit.swiftmodule/$sdk_interface.swiftinterface" \
     "$uikit/$interface.swiftinterface" <<'PY'
@@ -157,13 +157,15 @@ assert "SwiftUICore" not in s
 s = s.replace("-target arm64e-apple-ios", "-target arm64-apple-ios")
 open(sys.argv[2], "w").write(s)
 PY
+fi
 
 # Mac Catalyst's UIKit brings in AppKit's Swift module, which imports
 # SwiftUICore too and uses nothing of it.
-case $target in *-macabi)
-    mkdir -p "$work/sdk/AppKit.swiftmodule"
+case $target in *-macabi|*-macos*)
+    mkdir -p "$interfaces/AppKit.swiftmodule"
     grep -v '^import SwiftUICore$' "$sdk/System/Library/Frameworks/AppKit.framework/Modules/AppKit.swiftmodule/$sdk_interface.swiftinterface" \
-        > "$work/sdk/AppKit.swiftmodule/$interface.swiftinterface" ;;
+        | sed 's/-target arm64e-apple-/-target arm64-apple-/' \
+        > "$interfaces/AppKit.swiftmodule/$interface.swiftinterface" ;;
 esac
 
 # Perry's DeveloperToolsSupport (Scripts/build-framework.sh), in place of
@@ -177,13 +179,13 @@ if [ ! -f "$dts/$interface.swiftinterface" ] || [ ! -f "$dts_binary" ] ||
    [ -n "$(find Darwin/DeveloperToolsSupport -newer "$dts_binary" -print -quit)" ]; then
     Scripts/build-framework.sh DeveloperToolsSupport "$out"
 fi
-rm -rf "$work/sdk/DeveloperToolsSupport.swiftmodule"
-cp -R "$dts" "$work/sdk/DeveloperToolsSupport.swiftmodule"
+rm -rf "$interfaces/DeveloperToolsSupport.swiftmodule"
+cp -R "$dts" "$interfaces/DeveloperToolsSupport.swiftmodule"
 
 # The SDK's Observation interface leaves out the SPI SwiftUI tracks views'
 # reads with, which libswiftObservation exports; this copy declares it, as
 # Swift's Observation sources do.
-observation=$work/sdk/Observation.swiftmodule
+observation=$interfaces/Observation.swiftmodule
 mkdir -p "$observation"
 python3 -I - "$sdk/usr/lib/swift/Observation.swiftmodule/$sdk_interface.swiftinterface" \
     "$observation/$interface.swiftinterface" <<'PY'
@@ -201,7 +203,7 @@ s = s.replace(anchor, anchor + """  @_spi(SwiftUI) public struct _AccessList : S
     get
   }
 """, 1)
-s = s.replace("-target arm64e-apple-ios", "-target arm64-apple-ios")
+s = s.replace("-target arm64e-apple-", "-target arm64-apple-")
 open(sys.argv[2], "w").write(s)
 PY
 
@@ -224,13 +226,13 @@ products=$(cd "$packages/OpenSwiftUI" && swift build ${spm_system[@]+"${spm_syst
     "${spm_target[@]}" --show-bin-path)
 rm -f "$products"/*.o
 (cd "$packages/OpenSwiftUI" && swift build ${spm_system[@]+"${spm_system[@]}"} -c "$configuration" --scratch-path "$work/spm" \
-    "${spm_target[@]}" -Xswiftc -I -Xswiftc "$work/sdk" --product OpenSwiftUI)
+    "${spm_target[@]}" -Xswiftc -I -Xswiftc "$interfaces" --product OpenSwiftUI)
 # The native build system leaves out Compute's C++ targets that nothing
 # imports as a module; they are built by name.
 if [ ${#spm_system[@]} -gt 0 ]; then
     for each in Platform Utilities; do
         (cd "$packages/OpenSwiftUI" && swift build "${spm_system[@]}" -c "$configuration" --scratch-path "$work/spm" \
-            "${spm_target[@]}" -Xswiftc -I -Xswiftc "$work/sdk" --target "$each")
+            "${spm_target[@]}" -Xswiftc -I -Xswiftc "$interfaces" --target "$each")
     done
 fi
 
@@ -248,10 +250,10 @@ if [ ${#spm_system[@]} -gt 0 ]; then
 fi
 link() { # extra linker arguments...
     xcrun --sdk "$platform" swiftc -target "$target" -sdk "$sdk" ${catalyst[@]+"${catalyst[@]}"} -emit-library "${objects[@]}" \
-        -framework UIKit -framework CoreServices -framework QuartzCore -framework CoreText \
+        -framework "$ui_framework" -framework CoreServices -framework QuartzCore -framework CoreText \
         -lAccessibility -lc++ -L "$packages/Stubs" -lswiftDemangle \
         "$out/DeveloperToolsSupport.framework/DeveloperToolsSupport" \
-        -Xlinker -install_name -Xlinker "$install/System/Library/Frameworks/SwiftUI.framework/SwiftUI" \
+        -Xlinker -install_name -Xlinker "$install/System/Library/Frameworks/SwiftUI.framework/$swiftui_path" \
         -Xlinker -not_for_dyld_shared_cache -Xlinker -ObjC "$@" \
         -o "$out/SwiftUI.framework/SwiftUI"
 }

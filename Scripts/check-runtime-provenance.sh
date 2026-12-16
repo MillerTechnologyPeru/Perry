@@ -12,6 +12,7 @@
 # Usage: Scripts/check-runtime-provenance.sh [--report] <runtime directory> [platform:version...]
 #   default targets: ios:18.0 macos:15.0 maccatalyst:18.0
 #   --report: list mismatches and exit 0 for inspection
+#   --swiftui <arch>: require all shipped SwiftUI variants for the architecture
 # Exits 1 when it lists any.
 set -eu
 report=0
@@ -19,13 +20,22 @@ if [ "${1:-}" = --report ]; then
     report=1
     shift
 fi
+architecture=
+if [ "${1:-}" = --swiftui ]; then
+    architecture=$2
+    case $architecture in arm64|x86_64) ;; *) exit 2 ;; esac
+    shift 2
+fi
 [ $# -ge 1 ] || { echo "usage: $0 [--report] <runtime directory> [platform:version...]" >&2; exit 2; }
-exec python3 -I - "$report" "$@" <<'EOF'
+exec python3 -I - "$report" "$architecture" "$@" <<'EOF'
 import os, struct, sys
 
 report = sys.argv[1] == "1"
-directory = sys.argv[2]
-targets = sys.argv[3:] or ["ios:18.0", "macos:15.0", "maccatalyst:18.0"]
+architecture = sys.argv[2]
+directory = os.path.realpath(sys.argv[3])
+targets = sys.argv[4:] or ["ios:18.0", "macos:15.0", "maccatalyst:18.0"]
+if not os.path.isdir(directory):
+    sys.exit("Swift runtime directory not found: %s" % directory)
 wanted = {}
 for target in targets:
     platform, _, version = target.partition(":")
@@ -77,33 +87,47 @@ def builds(data, offset):
 
 problems = []
 checked = 0
-for name in sorted(os.listdir(directory)):
-    path = os.path.join(directory, name)
-    if os.path.islink(path):
-        target = os.path.realpath(path)
-        if os.path.dirname(target) != os.path.realpath(directory) or not os.path.isfile(target):
-            problems.append((name, "a link to %s, outside the directory" % os.readlink(path)))
-        continue
-    if not os.path.isfile(path):
-        continue
-    with open(path, "rb") as f:
-        data = f.read()
-    if len(data) < 8 or not list(slices(data)):
-        continue
-    checked += 1
-    reasons = []
-    for cpu, offset in slices(data):
-        arch = CPUS.get(cpu, "cpu %d" % cpu)
-        found = list(builds(data, offset))
-        if not found:
-            reasons.append("%s: no build version" % arch)
-        for platform, minos in found:
-            if platform.endswith("simulator"):
-                reasons.append("%s: built for %s %s" % (arch, platform, minos))
-            elif minos not in wanted.get(platform, ()):
-                reasons.append("%s: %s %s" % (arch, platform, minos))
-    if reasons:
-        problems.append((name, ", ".join(reasons)))
+swiftui = {}
+for root, dirs, files in os.walk(directory):
+    for leaf in sorted(dirs + files):
+        path = os.path.join(root, leaf)
+        name = os.path.relpath(path, directory)
+        if os.path.islink(path):
+            target = os.path.realpath(path)
+            if os.path.commonpath((directory, target)) != directory or not os.path.exists(target):
+                problems.append((name, "broken or external link to %s" % os.readlink(path)))
+            continue
+        if not os.path.isfile(path):
+            continue
+        with open(path, "rb") as f:
+            data = f.read()
+        if len(data) < 8 or not list(slices(data)):
+            continue
+        checked += 1
+        reasons = []
+        variants = []
+        for cpu, offset in slices(data):
+            arch = CPUS.get(cpu, "cpu %d" % cpu)
+            found = list(builds(data, offset))
+            if not found:
+                reasons.append("%s: no build version" % arch)
+            for platform, minos in found:
+                variants.append((arch, platform, minos))
+                if platform.endswith("simulator") or minos not in wanted.get(platform, ()):
+                    reasons.append("%s: %s %s" % (arch, platform, minos))
+        if name.endswith("/SwiftUI.framework/SwiftUI"):
+            swiftui[name] = variants
+        if reasons:
+            problems.append((name, ", ".join(reasons)))
+
+if architecture:
+    expected = {"macos": "15.0", "maccatalyst": "18.0"}
+    if architecture == "arm64":
+        expected["ios"] = "18.0"
+    for platform, minimum in expected.items():
+        name = "platforms/%s/SwiftUI.framework/SwiftUI" % platform
+        if swiftui.get(name) != [(architecture, platform, minimum)]:
+            problems.append((name, "expected a %s %s %s binary" % (architecture, platform, minimum)))
 
 for name, reason in problems:
     print("%s: %s" % (name, reason))
