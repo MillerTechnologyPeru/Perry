@@ -1488,7 +1488,8 @@ open class NSTextView: NSText {
         let units = Array(string.utf16)
         var at = movingEnd + (left ? -1 : 1)
         if at > 0, at < units.count, UTF16.isTrailSurrogate(units[at]) { at += left ? -1 : 1 }
-        return at
+        // At either end there is nothing further to delete.
+        return max(0, min(at, units.count))
     }
 
     @ObjCMethod("moveLeft:") func moveLeft(_ s: NSObject?) { moveInsertionPoint(to: moved(left: true)) }
