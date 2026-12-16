@@ -311,6 +311,8 @@ public func CTFontCreatePathForGlyph(_ font: UnsafeMutableRawPointer?, _ glyph: 
 /// kCTForegroundColorFromContextAttributeName, the context's fill color.
 @ObjCClass("PerryCTLine")
 final class CTLine: NSObject {
+    @ObjCMethod("_cfTypeID") func cfTypeID() -> UInt { CoreTextTypeIDs.line }
+
     struct Run {
         var text: String
         var font: NSFont
@@ -466,12 +468,8 @@ public func CTLineGetTypographicBounds(_ line: UnsafeMutableRawPointer?, _ ascen
 @c(_CTLineDraw)
 public func CTLineDraw(_ line: UnsafeMutableRawPointer?, _ context: UnsafeMutableRawPointer?) {
     guard let line = CTLine.line(line), let context, CG.ready else { return }
+    if let engine = line.engine { return CoreText.draw(engine, in: context) }
     var position = CG.getTextPosition(context)
-    if let engine = line.engine {
-        for run in engine.runs { CoreText.draw(run, run.glyphs.indices, in: context) }
-        CG.setTextPosition(context, position.x + CGFloat(engine.width), position.y)
-        return
-    }
     for run in line.runs where !run.text.isEmpty {
         CG.saveGState(context)
         if let cgColor = run.cgColor {
