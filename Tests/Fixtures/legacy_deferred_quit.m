@@ -21,6 +21,7 @@ extern int usleep(unsigned int);
 + (id)sharedApplication;
 - (void)setDelegate:(id)delegate;
 - (void)run;
+- (BOOL)isRunning;
 - (void)terminate:(id)sender;
 - (void)replyToApplicationShouldTerminate:(BOOL)allow;
 @end
@@ -50,6 +51,7 @@ extern int usleep(unsigned int);
     exit(7);
 }
 - (void)applicationDidFinishLaunching:(id)note {
+    if (![[NSApplication sharedApplication] isRunning]) exit(10);
     [self performSelectorInBackground:@selector(watchdog:) withObject:0];
     [self performSelector:@selector(start) withObject:0 afterDelay:0];
 }
