@@ -11,6 +11,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <linux/ioprio.h>
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -2224,4 +2225,42 @@ int darwin_guarded_close_np(int fd, const uint64_t *guard) DARWIN_SYMBOL(guarded
 int darwin_guarded_close_np(int fd, const uint64_t *guard) {
     (void)guard;
     return close(fd);
+}
+
+// Darwin's tmpnam accepts either an L_tmpnam (1024 byte) caller buffer or
+// NULL for internal storage. Like tempnam, this leaves no file behind.
+char *darwin_tmpnam(char *buffer) DARWIN_SYMBOL(tmpnam);
+char *darwin_tmpnam(char *buffer) {
+    static _Thread_local char path[1024];
+    char *name = darwin_tempnam(NULL, "tmp");
+    if (!name) return NULL;
+    if (strlen(name) >= sizeof path) {
+        free(name);
+        errno = ENAMETOOLONG;
+        return NULL;
+    }
+    char *result = strcpy(buffer ? buffer : path, name);
+    free(name);
+    return result;
+}
+
+// Map Darwin disk policy hints to the Linux task's I/O class. Linux
+// children inherit their creator's priority. Never change a host process
+// group, which can include the program that launched Perry.
+int darwin_setiopolicy_np(int type, int scope, int policy) DARWIN_SYMBOL(setiopolicy_np);
+int darwin_setiopolicy_np(int type, int scope, int policy) {
+    if (type != 0 || (scope != 0 && scope != 1) || policy < 0 || policy > 3) {
+        errno = EINVAL;
+        return -1;
+    }
+#ifdef SYS_ioprio_set
+    int priority = 0;
+    if (policy == 1) priority = IOPRIO_PRIO_VALUE(IOPRIO_CLASS_BE, 4);
+    if (policy == 2) priority = IOPRIO_PRIO_VALUE(IOPRIO_CLASS_BE, 7);
+    if (policy == 3) priority = IOPRIO_PRIO_VALUE(IOPRIO_CLASS_IDLE, 0);
+    return (int)syscall(SYS_ioprio_set, IOPRIO_WHO_PROCESS, scope ? 0 : getpid(), priority);
+#else
+    errno = ENOTSUP;
+    return -1;
+#endif
 }

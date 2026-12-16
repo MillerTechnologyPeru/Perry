@@ -17,11 +17,24 @@ private let attributesWithValues: Set<UInt32> = [7, 8, 11, 12, 13, 14, 55, 56, 7
 open class NSOpenGLPixelFormat: NSObject {
     /// Perry's CGL entry points use the pixel format object as their handle.
     @ObjCMethod("CGLPixelFormatObj")
-    func cglPixelFormatObject() -> UnsafeMutableRawPointer { objcObject }
+    func cglPixelFormatObject() -> UnsafeMutableRawPointer { originalFormat?.objcObject ?? objcObject }
 
     var attributes: [UInt32: UInt32] = [:]
 
     public required override init() { super.init() }
+
+    /// CGL shares AppKit’s format objects. Keep the original handle alive
+    /// even if the caller releases its reference after initialization.
+    private var originalFormat: NSOpenGLPixelFormat?
+
+    @ObjCMethod("initWithCGLPixelFormatObj:")
+    public required init(cglPixelFormat: UnsafeMutableRawPointer?) {
+        super.init()
+        guard let cglPixelFormat else { return }
+        let format = NSOpenGLPixelFormat.objCInstance(cglPixelFormat, ownership: .retain)
+        originalFormat = format
+        attributes = format.attributes
+    }
 
     @ObjCMethod("initWithAttributes:")
     public required init(attributes list: UnsafePointer<UInt32>?) {
@@ -45,7 +58,8 @@ open class NSOpenGLPixelFormat: NSObject {
 
     @ObjCMethod("getValues:forAttribute:forVirtualScreen:")
     func getValues(_ values: UnsafeMutablePointer<Int32>?, attribute: UInt32, screen: Int) {
-        values?.pointee = value(attribute) ?? 0
+        // kCGLPFAVirtualScreenCount is a property of the selected format.
+        values?.pointee = attribute == 128 ? Int32(numberOfVirtualScreens()) : value(attribute) ?? 0
     }
 
     /// What of the format makes the surface: windows made for formats of
@@ -218,13 +232,14 @@ open class NSOpenGLContext: NSObject {
             usleep(1000)
         }
     }
-    /// For contexts made current before their view has a window.
-    /// Hidden windows for contexts without a view yet, one for each kind
-    /// of surface: a context draws only to a window made for its format.
-    nonisolated(unsafe) private static var holdingWindows: [[Int32]: SDLWindow] = [:]
+    /// SDL chooses the EGL config when making the window. Reusing an
+    /// earlier surface after creating a window of another format can
+    /// leave a new context with an incompatible EGL config.
+    private var holdingWindow: SDLWindow?
 
     var format: NSOpenGLPixelFormat?
     var shared: NSOpenGLContext?
+    private var pixelBuffer: NSOpenGLPixelBuffer?
     /// Not retained.
     var viewObject: UnsafeMutableRawPointer?
     var context: SDLGLContext?
@@ -265,18 +280,32 @@ open class NSOpenGLContext: NSObject {
     /// kept hidden until the view has a window.
     private func drawable() -> SDLWindow? {
         guard SDLSession.start() else { return nil }
-        if let viewObject, let window = NSView.wrap(viewObject).window {
+        if let pixelBuffer {
+            GLAttributes.lock()
+            defer { GLAttributes.unlock() }
+            if let surface = pixelBuffer.surface { return surface }
+            format?.applyToSDL()
+            pixelBuffer.surface = try? SDLWindow(title: "", width: Int(pixelBuffer.width), height: Int(pixelBuffer.height), options: [.opengl, .hidden])
+            return pixelBuffer.surface
+        }
+        let view = viewObject.map(NSView.wrap)
+        if let view, let window = view.window, window.canPresentOpenGL(view) {
             window.prepareForOpenGL(format)
             if let sdlWindow = window.sdlWindow { return sdlWindow }
         }
         GLAttributes.lock()
         defer { GLAttributes.unlock() }
-        let kind = format?.surfaceKind ?? []
-        if let window = Self.holdingWindows[kind] { return window }
+        let size = view?.bounds.size ?? .zero
+        let width = size.width > 0 && size.width <= 16384 ? max(1, Int(size.width.rounded())) : 16
+        let height = size.height > 0 && size.height <= 16384 ? max(1, Int(size.height.rounded())) : 16
+        if let holdingWindow {
+            if holdingWindow.size != (width, height) { holdingWindow.size = (width, height) }
+            return holdingWindow
+        }
         format?.applyToSDL()
         do {
-            let window = try SDLWindow(title: "", width: 16, height: 16, options: [.opengl, .hidden])
-            Self.holdingWindows[kind] = window
+            let window = try SDLWindow(title: "", width: width, height: height, options: [.opengl, .hidden])
+            holdingWindow = window
             return window
         } catch {
             appKitWarning("SDL could not make a window for OpenGL: \(error)")
@@ -427,11 +456,33 @@ open class NSOpenGLContext: NSObject {
 
     /// The CGL context: this context itself, which OpenGL's provider's CGL
     /// functions send their messages to.
-    @ObjCMethod("CGLContextObj") func cglContextObj() -> UnsafeMutableRawPointer? { objcObject }
+    /// A CGL handle starts with a renderer and the inline GLI dispatch table.
+    /// Keep its address stable for callers using CGLMacro.h directly.
+    private var cglHandle: UnsafeMutableRawPointer?
+    private static let makeHandle = Symbols.symbol("/System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL",
+                                                   "perry_cgl_create_handle")
+        .map { unsafeBitCast($0, to: (@convention(c) (UnsafeMutableRawPointer) -> UnsafeMutableRawPointer?).self) }
+
+    @ObjCMethod("CGLContextObj")
+    func cglContextObj() -> UnsafeMutableRawPointer? {
+        GLAttributes.lock()
+        defer { GLAttributes.unlock() }
+        if cglHandle == nil { cglHandle = Self.makeHandle?(objcObject) }
+        return cglHandle
+    }
+
+    deinit { free(cglHandle) }
 
     @ObjCMethod("view") func view() -> NSView? { viewObject.map(NSView.wrap) }
-    @ObjCMethod("setView:") func setView(_ view: NSView?) { viewObject = view?.objcObject }
-    @ObjCMethod("clearDrawable") func clearDrawable() { viewObject = nil }
+    @ObjCMethod("setView:") func setView(_ view: NSView?) { pixelBuffer = nil; viewObject = view?.objcObject }
+    @ObjCMethod("clearDrawable") func clearDrawable() { pixelBuffer = nil; viewObject = nil }
+
+    @ObjCMethod("setPixelBuffer:cubeMapFace:mipMapLevel:currentVirtualScreen:")
+    func setPixelBuffer(_ buffer: NSOpenGLPixelBuffer?, face: UInt32, level: Int32, screen: Int32) {
+        viewObject = nil
+        pixelBuffer = buffer
+        if Self.currentContext() === self { makeCurrentContext() }
+    }
     @ObjCMethod("update") func update() {}
 
     /// One renderer drives every display: virtual screen 0, which can't be
@@ -587,4 +638,30 @@ enum GLCurrent {
         }
         return try body()
     }
+}
+
+@ObjCClass("NSOpenGLPixelBuffer")
+final class NSOpenGLPixelBuffer: NSObject {
+    var surface: SDLWindow?
+    var width: Int32 = 0
+    var height: Int32 = 0
+    var target: UInt32 = 0
+    var format: UInt32 = 0
+    var level: Int32 = 0
+
+    @ObjCMethod("initWithTextureTarget:textureInternalFormat:textureMaxMipMapLevel:pixelsWide:pixelsHigh:")
+    required init(target: UInt32, format: UInt32, level: Int32, width: Int32, height: Int32) {
+        super.init()
+        self.target = target
+        self.format = format
+        self.level = level
+        self.width = width
+        self.height = height
+    }
+
+    @ObjCMethod("pixelsWide") func pixelsWide() -> Int32 { width }
+    @ObjCMethod("pixelsHigh") func pixelsHigh() -> Int32 { height }
+    @ObjCMethod("textureTarget") func textureTarget() -> UInt32 { target }
+    @ObjCMethod("textureInternalFormat") func textureInternalFormat() -> UInt32 { format }
+    @ObjCMethod("textureMaxMipMapLevel") func textureMaxMipMapLevel() -> Int32 { level }
 }

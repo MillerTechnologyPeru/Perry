@@ -1,3 +1,4 @@
+import Synchronization
 import Glibc
 import PerryInterface
 import PerryObjCInterop
@@ -16,6 +17,7 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
     guard ObjCRuntime.load({ name in libobjc.withCString { library in name.withCString { lookup(library, $0) } } }) else {
         quartzFatal("Quartz needs libPerryobjc, which is missing or incomplete")
     }
+    loadQuartzDigest(info)
     let coreGraphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
     if info.version >= 3 { _ = coreGraphics.withCString { info.load_library?($0) } }
     PDFGraphics.lookup = { name in coreGraphics.withCString { library in name.withCString { lookup(library, $0) } } }
@@ -93,4 +95,33 @@ enum Send {
             unsafeBitCast(ObjCRuntime.msgSendSuper2, to: Message.self)(UnsafeMutableRawPointer($0), ObjCRuntime.selector(selector), argument?.objcObject)
         }
     }
+}
+
+// Quartz Composer's ProFX allocator and matching deallocator belong to
+// the guest. Keep the pair together when a host replaces its callbacks.
+private struct ProFXAllocator: @unchecked Sendable {
+    let allocate: UnsafeRawPointer
+    let deallocate: UnsafeRawPointer
+}
+
+private let proFXAllocator = Synchronization.Mutex<ProFXAllocator?>(nil)
+
+@c(_QCProFXRegisterAllocationCallbacks)
+public func QCProFXRegisterAllocationCallbacks(_ allocate: UnsafeRawPointer?, _ deallocate: UnsafeRawPointer?) {
+    proFXAllocator.withLock { pair in
+        if let allocate, let deallocate {
+            pair = ProFXAllocator(allocate: allocate, deallocate: deallocate)
+        } else {
+            pair = nil
+        }
+    }
+}
+
+// Approximate the ProMedia RGB working spaces with the display's RGB
+// space until Quartz Composer has its own indexed ICC profiles.
+@c(_QCGetIndexedColorSpace)
+public func QCGetIndexedColorSpace(_ index: UInt32) -> UnsafeMutableRawPointer? {
+    guard index == 7 || index == 11 else { return nil }
+    typealias Create = @convention(c) () -> UnsafeMutableRawPointer?
+    return PDFGraphics.function("_CGColorSpaceCreateDeviceRGB", as: Create.self)?()
 }

@@ -11,6 +11,59 @@ import PerryObjCInterop
 // Launch Services, which finds no other apps and opens nothing, its long
 // date-times, characters' Unicode properties and collation.
 
+// Named CoreServices data is process-local. Callers wrap the returned
+// pointer in no-copy NSData, so published bytes stay valid after replacement
+// or a flush. Bound total storage and report a cache miss when unavailable.
+private enum NamedData {
+    struct Key: Hashable {
+        let name: String
+        let domain: UInt32
+    }
+    nonisolated(unsafe) static var lock = pthread_mutex_t()
+    nonisolated(unsafe) static var entries: [Key: (UnsafeMutableRawPointer, UInt32)] = [:]
+    nonisolated(unsafe) static var remaining = 64 * 1024 * 1024
+}
+
+@c(__CSGetNamedData)
+public func CSGetNamedData(_ name: UnsafePointer<CChar>?, _ domain: UInt32, _ bytes: UnsafeMutablePointer<UnsafeMutableRawPointer?>?,
+                           _ length: UnsafeMutablePointer<UInt32>?) -> Int32 {
+    bytes?.pointee = nil
+    length?.pointee = 0
+    guard let name, let bytes, let length else { return -50 }
+    pthread_mutex_lock(&NamedData.lock)
+    defer { pthread_mutex_unlock(&NamedData.lock) }
+    guard let entry = NamedData.entries[.init(name: String(cString: name), domain: domain)] else { return -43 }
+    bytes.pointee = entry.0
+    length.pointee = entry.1
+    return 0
+}
+
+@c(__CSSetNamedData)
+public func CSSetNamedData(_ name: UnsafePointer<CChar>?, _ domain: UInt32, _ bytes: UnsafeRawPointer?, _ length: UInt32) -> Int32 {
+    guard let name, let bytes, length > 0 else { return -50 }
+    pthread_mutex_lock(&NamedData.lock)
+    defer { pthread_mutex_unlock(&NamedData.lock) }
+    let key = NamedData.Key(name: String(cString: name), domain: domain)
+    guard length <= NamedData.remaining else { return -108 }
+    if let entry = NamedData.entries[key], entry.1 == length, memcmp(entry.0, bytes, Int(length)) == 0 { return 0 }
+    guard let copy = malloc(Int(length)) else { return -108 }
+    memcpy(copy, bytes, Int(length))
+    NamedData.remaining -= Int(length)
+    NamedData.entries[key] = (copy, length)
+    return 0
+}
+
+@c(__CSFlushNamedData)
+public func CSFlushNamedData(_ name: UnsafePointer<CChar>?, _ domain: UInt32, _ bytes: UnsafeRawPointer?, _ length: UInt32) -> Int32 {
+    guard let name else { return -50 }
+    pthread_mutex_lock(&NamedData.lock)
+    defer { pthread_mutex_unlock(&NamedData.lock) }
+    let key = NamedData.Key(name: String(cString: name), domain: domain)
+    guard let bytes, let entry = NamedData.entries[key], UnsafeRawPointer(entry.0) == bytes, entry.1 == length else { return -43 }
+    NamedData.entries[key] = nil
+    return 0
+}
+
 /// OSStatus UCKeyTranslate(const UCKeyboardLayout *, UInt16 virtualKeyCode,
 /// UInt16 keyAction, UInt32 modifierKeyState, UInt32 keyboardType,
 /// OptionBits options, UInt32 *deadKeyState, UniCharCount maxLength,
@@ -27,6 +80,19 @@ public func UCKeyTranslate(_ layout: UnsafeRawPointer?, _ keyCode: UInt16, _ act
     let count = min(units.count, max(maxLength, 0))
     for index in 0..<count { string?[index] = units[index] }
     actualLength?.pointee = count
+    return 0
+}
+
+/// Text Services uses the same U.S. layout as UCKeyTranslate and
+/// returns an owned string instead of filling a caller's character buffer.
+@c(_TSMKeyTranslateWithInputSource)
+public func TSMKeyTranslateWithInputSource(_ source: UnsafeRawPointer?, _ keyCode: UInt16, _ action: UInt16,
+                                           _ modifiers: UInt32, _ options: UInt32, _ state: UnsafeMutablePointer<UInt32>?,
+                                           _ output: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
+    guard let output else { return -50 }
+    state?.pointee = 0
+    let text = KeyboardLayout.us.translate(keyCode: keyCode, modifiers: modifiers)
+    output.pointee = NSObject.string(text).objCOwnedReturnValue()
     return 0
 }
 

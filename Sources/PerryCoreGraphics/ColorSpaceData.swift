@@ -425,3 +425,52 @@ public func CMCloseProfile(_ profile: Ref?) -> Int32 {
     ObjCRuntime.release(profile)
     return 0
 }
+
+// ColorSync profiles share the retained ICC data used by the legacy CM APIs.
+// The tag directory uses big-endian 32-bit offsets relative to the header.
+private func profileTags(_ bytes: [UInt8]) -> [(name: String, range: Range<Int>)]? {
+    func number(_ offset: Int) -> Int {
+        Int(UInt32(bigEndian: bytes.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: UInt32.self) }))
+    }
+    guard bytes.count >= 132 else { return nil }
+    let length = number(0), count = number(128)
+    guard length >= 132, length <= bytes.count, count <= (length - 132) / 12 else { return nil }
+    var tags: [(String, Range<Int>)] = []
+    for i in 0..<count {
+        let record = 132 + 12 * i
+        let offset = number(record + 4), size = number(record + 8)
+        guard offset >= 132 + count * 12, offset <= length, size <= length - offset else { return nil }
+        tags.append((String(decoding: bytes[record..<(record + 4)], as: UTF8.self), offset..<(offset + size)))
+    }
+    return tags
+}
+
+@c(_ColorSyncProfileCreate)
+public func ColorSyncProfileCreate(_ data: Ref?, _ error: UnsafeMutablePointer<Ref?>?) -> Ref? {
+    error?.pointee = nil
+    guard let profile = bytes(of: data), let model = ICCProfiles.model(of: profile),
+          profileTags(profile) != nil else { return nil }
+    return ColorSpaces.make(ColorSpaceState(model: model, name: nil, iccData: profile))
+}
+
+@c(_ColorSyncProfileCopyData)
+public func ColorSyncProfileCopyData(_ profile: Ref?, _ error: UnsafeMutablePointer<Ref?>?) -> Ref? {
+    error?.pointee = nil
+    return CGColorSpaceCopyICCData(profile)
+}
+
+@c(_ColorSyncProfileCopyTagSignatures)
+public func ColorSyncProfileCopyTagSignatures(_ profile: Ref?) -> Ref? {
+    guard let state = ColorSpaces.state(profile), let data = ICCProfiles.profile(for: state),
+          let tags = profileTags(data) else { return nil }
+    return NSMutableArray.of(tags.map { NSObject.string($0.name) }).objCOwnedReturnValue()
+}
+
+@c(_ColorSyncProfileCopyTag)
+public func ColorSyncProfileCopyTag(_ profile: Ref?, _ signature: Ref?) -> Ref? {
+    guard let signature, let state = ColorSpaces.state(profile), let data = ICCProfiles.profile(for: state),
+          let tags = profileTags(data) else { return nil }
+    let name = String(objCArgument: signature)
+    guard let item = tags.first(where: { $0.name == name }) else { return nil }
+    return NSData.of(Array(data[item.range])).objCOwnedReturnValue()
+}

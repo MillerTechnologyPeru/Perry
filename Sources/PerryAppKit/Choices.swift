@@ -139,7 +139,9 @@ open class NSPopUpButton: NSButton {
 open class NSSegmentedControl: NSControl {
     var segmentedCell: NSSegmentedCell? { cellObject?.as(NSSegmentedCell.self) }
 
-    @ObjCClassMethod("cellClass") static func segmentedCellClass() -> ObjCClass? { NSSegmentedCell.objCClass }
+    @ObjCClassMethod("cellClass") static func segmentedCellClass(_ control: ObjCClass) -> ObjCClass? {
+        customCellClass(for: control, through: NSSegmentedControl.objCClass) ?? NSSegmentedCell.objCClass
+    }
 
     @ObjCClassMethod("segmentedControlWithLabels:trackingMode:target:action:")
     static func segmentedControl(labels: NSObject?, trackingMode: UInt, target: NSObject?, action: ObjCSelector?) -> NSSegmentedControl {
@@ -167,8 +169,22 @@ open class NSSegmentedControl: NSControl {
         return control
     }
 
-    @ObjCMethod("segmentCount") func segmentCount() -> Int { segmentedCell?.segmentCount() ?? 0 }
-    @ObjCMethod("setSegmentCount:") func setSegmentCount(_ count: Int) { segmentedCell?.setSegmentCount(count); valueChanged() }
+    @ObjCMethod("segmentCount")
+    func segmentCount() -> Int {
+        guard let cell = segmentedCell else { return 0 }
+        return Int(bitPattern: Send.uint(cell.objcObject, "segmentCount", nil))
+    }
+    @ObjCMethod("toolTipForSegment:")
+    final func toolTip(forSegment index: Int) -> String? { segmentedCell?.toolTip(forSegment: index) }
+    @ObjCMethod("menuForSegment:")
+    final func menu(forSegment index: Int) -> NSObject? { segmentedCell?.menu(forSegment: index) }
+    @ObjCMethod("setSegmentCount:")
+    func setSegmentCount(_ count: Int) {
+        guard let cell = segmentedCell else { return }
+        typealias SetCount = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, Int) -> Void
+        unsafeBitCast(ObjCRuntime.msgSend, to: SetCount.self)(cell.objcObject, ObjCRuntime.selector("setSegmentCount:"), count)
+        valueChanged()
+    }
     @ObjCMethod("selectedSegment") func selectedSegment() -> Int { segmentedCell?.selectedSegment() ?? -1 }
     @ObjCMethod("setSelectedSegment:") func setSelectedSegment(_ index: Int) { segmentedCell?.setSelectedSegment(index) }
     @ObjCMethod("selectSegmentWithTag:") func selectSegment(withTag tag: Int) -> Bool { segmentedCell?.selectSegment(withTag: tag) ?? false }
@@ -246,8 +262,12 @@ open class NSSearchField: NSTextField {
     @ObjCMethod("sendsWholeSearchString") func searchSendsWholeSearchString() -> Bool { sendsWholeSearchString }
     @ObjCMethod("setSendsWholeSearchString:") func setSendsWholeSearchString(_ value: Bool) { sendsWholeSearchString = value }
     @ObjCMethod("setMaximumRecents:") func setMaximumRecents(_ value: Int) {}
-    @ObjCMethod("setSearchMenuTemplate:") func setSearchMenuTemplate(_ menu: NSObject?) {}
-    @ObjCMethod("searchMenuTemplate") func searchMenuTemplate() -> NSObject? { nil }
+    @ObjCMethod("setSearchMenuTemplate:")
+    func setSearchMenuTemplate(_ menu: NSObject?) {
+        Send.void(cellObject?.objcObject, "setSearchMenuTemplate:", menu?.objcObject)
+    }
+    @ObjCMethod("searchMenuTemplate")
+    func searchMenuTemplate() -> NSObject? { Send.object(cellObject?.objcObject, "searchMenuTemplate").map(NSObject.init) }
     @ObjCMethod("searchTextBounds") func searchTextBounds() -> CGRect { fieldCell?.titleRect(forBounds: bounds) ?? bounds }
     @ObjCMethod("searchButtonBounds") func searchButtonBounds() -> CGRect { CGRect(x: 4, y: 0, width: 16, height: bounds.height) }
     @ObjCMethod("cancelButtonBounds") func cancelButtonBounds() -> CGRect { CGRect(x: bounds.width - 20, y: 0, width: 16, height: bounds.height) }

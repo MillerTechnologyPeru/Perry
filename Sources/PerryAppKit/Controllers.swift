@@ -684,3 +684,59 @@ open class NSPrintOperation: NSObject {
         _ = runOperation()
     }
 }
+
+@ObjCClass("NSTreeNode")
+open class NSTreeNode: NSObject {
+    private var represented: NSObject?
+    private weak var parent: NSTreeNode?
+    private var children: [NSTreeNode] = []
+
+    @ObjCClassMethod("treeNodeWithRepresentedObject:")
+    static func node(_ cls: ObjCClass, object: NSObject?) -> NSObject? {
+        let allocated = Send.object(cls.pointer, "alloc")
+        return Send.object(allocated, "initWithRepresentedObject:", object?.objcObject)
+            .map { NSObject(objcObject: $0, ownership: .adopt) }
+    }
+
+    @ObjCMethod("initWithRepresentedObject:")
+    public required init(representedObject object: NSObject?) {
+        represented = object
+        super.init()
+    }
+
+    @ObjCMethod("representedObject") func representedObject() -> NSObject? { represented }
+    @ObjCMethod("setRepresentedObject:") func setRepresentedObject(_ object: NSObject?) { represented = object }
+    @ObjCMethod("parentNode") func parentNode() -> NSTreeNode? { parent }
+    @ObjCMethod("isLeaf") func isLeaf() -> Bool { children.isEmpty }
+    @ObjCMethod("childNodes") func childNodes() -> NSObject { NSMutableArray.of(children) }
+
+    // Route edits through indexed accessors to keep the parent links in sync.
+    @ObjCMethod("mutableChildNodes")
+    func mutableChildNodes() -> NSObject? {
+        Send.object(objcObject, "mutableArrayValueForKey:", "childNodes".objCArgument()).map(NSObject.init)
+    }
+
+    @ObjCMethod("countOfChildNodes") func countOfChildNodes() -> Int { children.count }
+    @ObjCMethod("objectInChildNodesAtIndex:")
+    func child(at index: Int) -> NSTreeNode? { children.indices.contains(index) ? children[index] : nil }
+
+    @ObjCMethod("insertObject:inChildNodesAtIndex:")
+    func insert(_ node: NSTreeNode?, at index: Int) {
+        guard let node, (0...children.count).contains(index) else { return }
+        children.insert(node, at: index)
+        node.parent = self
+    }
+
+    @ObjCMethod("removeObjectFromChildNodesAtIndex:")
+    func remove(at index: Int) {
+        guard children.indices.contains(index) else { return }
+        children.remove(at: index).parent = nil
+    }
+
+    @ObjCMethod("replaceObjectInChildNodesAtIndex:withObject:")
+    func replace(at index: Int, with node: NSTreeNode?) {
+        guard let node, children.indices.contains(index) else { return }
+        remove(at: index)
+        insert(node, at: index)
+    }
+}

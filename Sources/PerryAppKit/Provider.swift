@@ -94,6 +94,13 @@ enum Constants {
     static let NSNibTopLevelObjects = "NSTopLevelObjects"
     /// The names a nib gives its main, font, help, services, windows and
     /// recent documents menus.
+    static let NSAppleMenuName = "_NSAppleMenu"
+    static let NSMainMenuName = "_NSMainMenu"
+    static let NSFontMenuName = "_NSFontMenu"
+    static let NSHelpMenuName = "_NSHelpMenu"
+    static let NSServicesMenuName = "_NSServicesMenu"
+    static let NSWindowsMenuName = "_NSWindowsMenu"
+    static let NSRecentDocumentsMenuName = "_NSRecentDocumentsMenu"
     static let _NSMainMenuName = "_NSMainMenu"
     static let _NSFontMenuName = "_NSFontMenu"
     static let _NSHelpMenuName = "_NSHelpMenu"

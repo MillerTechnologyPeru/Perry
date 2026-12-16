@@ -29,6 +29,7 @@ enum CTFonts {
     nonisolated(unsafe) static var copyTable: (@convention(c) (Ref, UInt32) -> Ref)?
     nonisolated(unsafe) static var glyphCount: (@convention(c) (Ref) -> Int)?
     nonisolated(unsafe) static var dataProviderCreateWithCFData: (@convention(c) (Ref) -> Ref)?
+    nonisolated(unsafe) static var dataProviderCreateWithURL: (@convention(c) (Ref) -> Ref)?
     nonisolated(unsafe) static var fontCreateWithDataProvider: (@convention(c) (Ref) -> Ref)?
     nonisolated(unsafe) static var register: (@convention(c) (Ref) -> Bool)?
     nonisolated(unsafe) static var copyPostScriptName: (@convention(c) (Ref) -> Ref)?
@@ -55,6 +56,7 @@ enum CTFonts {
             copyTable = bind(coreGraphics, "CGFontCopyTableForTag")
             glyphCount = bind(coreGraphics, "CGFontGetNumberOfGlyphs")
             dataProviderCreateWithCFData = bind(coreGraphics, "CGDataProviderCreateWithCFData")
+            dataProviderCreateWithURL = bind(coreGraphics, "CGDataProviderCreateWithURL")
             fontCreateWithDataProvider = bind(coreGraphics, "CGFontCreateWithDataProvider")
             register = bind(coreGraphics, "perry_cgfont_register")
             copyPostScriptName = bind(coreGraphics, "CGFontCopyPostScriptName")
@@ -851,3 +853,63 @@ enum CoreTextFontConstants {
     static let kCTFontManagerErrorDomain = "com.apple.CoreText.CTFontManagerErrorDomain"
     static let kCTFontManagerErrorFontURLsKey = "CTFontManagerErrorFontURLs"
 }
+
+// Registrations live for the duration of the process.
+@c(_CTFontManagerRegisterFontsForURL)
+public func CTFontManagerRegisterFontsForURL(_ url: UnsafeMutableRawPointer?, _ scope: UInt32,
+                                             _ error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Bool {
+    error?.pointee = nil
+    CTFonts.load()
+    guard let url, let provider = CTFonts.dataProviderCreateWithURL?(url) else { return false }
+    defer { ObjCRuntime.release(provider) }
+    guard let face = CTFonts.fontCreateWithDataProvider?(provider) else { return false }
+    defer { ObjCRuntime.release(face) }
+    guard CTFonts.register?(face) == true else { return false }
+    CTFonts.invalidate()
+    return true
+}
+
+#if arch(x86_64) || arch(arm64)
+// Keep ATS references stable across changes to the CoreText catalog.
+// The Font Manager and CGFontCreateWithPlatformFont use the same IDs.
+private enum ATSFaces {
+    static let lock = RecursiveLock()
+    nonisolated(unsafe) static var names: [String] = []
+
+    static func register(_ name: String) -> UInt32 {
+        lock.withLock {
+            if let index = names.firstIndex(of: name) { return UInt32(index + 1) }
+            names.append(name)
+            return UInt32(names.count)
+        }
+    }
+
+    static func name(_ id: UInt32) -> String? {
+        lock.withLock { id > 0 && Int(id) <= names.count ? names[Int(id) - 1] : nil }
+    }
+}
+
+@c(_ATSFontFindFromPostScriptName)
+public func ATSFontFindFromPostScriptName(_ name: UnsafeMutableRawPointer?, _ options: UInt32) -> UInt32 {
+    guard let name else { return 0 }
+    let requested = String(objCArgument: name)
+    guard let face = CTFonts.catalog.first(where: { $0.postScriptName == requested }) else { return 0 }
+    return ATSFaces.register(face.postScriptName)
+}
+
+@c(_ATSFontFindFromName)
+public func ATSFontFindFromName(_ name: UnsafeMutableRawPointer?, _ options: UInt32) -> UInt32 {
+    guard let name, let face = CTFonts.entry(named: String(objCArgument: name)) else { return 0 }
+    return ATSFaces.register(face.postScriptName)
+}
+
+@c(_FMGetFontFromATSFontRef)
+public func FMGetFontFromATSFontRef(_ font: UInt32) -> UInt32 { ATSFaces.name(font) != nil ? font : 0 }
+
+@c(perry_ats_font_postscript_name)
+public func atsFontPostScriptName(_ font: UInt32, _ buffer: UnsafeMutablePointer<CChar>?, _ capacity: Int) -> Bool {
+    guard let buffer, let name = ATSFaces.name(font), name.utf8.count < capacity else { return false }
+    name.withCString { buffer.update(from: $0, count: name.utf8.count + 1) }
+    return true
+}
+#endif

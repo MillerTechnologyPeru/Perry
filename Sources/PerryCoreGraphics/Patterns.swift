@@ -97,6 +97,11 @@ public func CGPatternCreate(_ info: Ref?, _ bounds: CGRect, _ matrix: CGAffineTr
 @c(_CGPatternRetain) public func CGPatternRetain(_ pattern: Ref?) -> Ref? { ObjCRuntime.retain(pattern) }
 @c(_CGPatternRelease) public func CGPatternRelease(_ pattern: Ref?) { ObjCRuntime.release(pattern) }
 
+@c(_CGContextSetStrokePattern)
+public func CGContextSetStrokePattern(_ context: Ref?, _ pattern: Ref?, _ components: UnsafePointer<CGFloat>?) {
+    Contexts.canvas(context)?.setStrokePattern(CGPatternObject.states[pattern], components: components)
+}
+
 @c(_CGContextSetFillPattern)
 public func CGContextSetFillPattern(_ context: Ref?, _ pattern: Ref?, _ components: UnsafePointer<CGFloat>?) {
     Contexts.canvas(context)?.setFillPattern(CGPatternObject.states[pattern], components: components)

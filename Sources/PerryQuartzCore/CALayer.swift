@@ -152,6 +152,8 @@ final class LayerState {
     var values: [String: NSObject] = [:]
     /// The animations running on the layer, in the order they were added.
     var animations: [(key: String, animation: CAAnimation)] = []
+    var layoutManager: NSObject?
+    var constraints: [CAConstraint] = []
 
     deinit {
         for color in [backgroundColor, borderColor, shadowColor, backing, contentsMultiplyColor] { if let color { CG.release(color) } }
@@ -801,6 +803,7 @@ open class CALayer: NSObject {
         // Moving within the same layer: the index counts the layer itself.
         if retained.state.superlayer == objcObject, let current = self.index(of: layer), current < index { index -= 1 }
         if let old = retained.state.superlayer { CALayer.state(of: old).sublayers.removeAll { $0.objcObject == layer.objcObject } }
+        if state.layoutManager != nil { state.needsLayout = true }
         state.sublayers.insert(retained, at: min(max(index, 0), state.sublayers.count))
         retained.state.superlayer = objcObject
         Compositing.changed()
@@ -945,11 +948,32 @@ open class CALayer: NSObject {
         state.mask?.layoutIfNeeded()
     }
 
+    @ObjCMethod("layoutManager") final func layoutManager() -> NSObject? { state.layoutManager }
+    @ObjCMethod("setLayoutManager:")
+    final func setLayoutManager(_ manager: NSObject?) {
+        state.layoutManager = manager
+        setNeedsLayout()
+    }
+
+    @ObjCMethod("constraints") final func constraints() -> NSObject { NSMutableArray.of(state.constraints) }
+    @ObjCMethod("setConstraints:")
+    final func setConstraints(_ constraints: NSArray?) {
+        state.constraints = constraints?.elements.compactMap { $0.as(CAConstraint.self) } ?? []
+        superlayer()?.setNeedsLayout()
+    }
+    @ObjCMethod("addConstraint:")
+    final func addConstraint(_ constraint: CAConstraint?) {
+        guard let constraint else { return }
+        state.constraints.append(constraint)
+        superlayer()?.setNeedsLayout()
+    }
+
     /// Asks the delegate to lay out the layer.
     @ObjCMethod("layoutSublayers")
     func layoutSublayers() {
-        guard let delegate = state.delegate.map({ NSObject($0) }), delegate.responds(to: "layoutSublayersOfLayer:") else { return }
-        delegate.sendLayoutSublayers(of: self)
+        let delegate = state.delegate.map { NSObject($0) }
+        let target = delegate?.responds(to: "layoutSublayersOfLayer:") == true ? delegate : state.layoutManager
+        if let target, target.responds(to: "layoutSublayersOfLayer:") { target.sendLayoutSublayers(of: self) }
     }
 
     @ObjCMethod("preferredFrameSize") func preferredFrameSize() -> CGSize { state.bounds.size }
@@ -1488,5 +1512,88 @@ enum DisplayTrace {
         let name = className(layer.objcObject) + "/" + className(send(layer.objcObject, ObjCRuntime.selector("delegate")))
         let text = "perry: display \(count): \(name) redraws=\(redraws) needs=\(needs) undrawn=\(undrawn) backing=\(backing) bounds=\(bounds)\n"
         _ = text.withCString { Glibc.write(2, $0, strlen($0)) }
+    }
+}
+
+@ObjCClass("CAConstraint")
+final class CAConstraint: NSObject {
+    var attribute: UInt32 = 0
+    var source: String?
+    var sourceAttribute: UInt32 = 0
+    var scale: CGFloat = 1
+    var offset: CGFloat = 0
+
+    @ObjCClassMethod("constraintWithAttribute:relativeTo:attribute:")
+    static func make(_ target: UInt32, _ name: String?, _ source: UInt32) -> CAConstraint {
+        make(target, name, source, 1, 0)
+    }
+
+    @ObjCClassMethod("constraintWithAttribute:relativeTo:attribute:offset:")
+    static func make(_ target: UInt32, _ name: String?, _ source: UInt32, _ offset: CGFloat) -> CAConstraint {
+        make(target, name, source, 1, offset)
+    }
+
+    @ObjCClassMethod("constraintWithAttribute:relativeTo:attribute:scale:offset:")
+    static func make(_ target: UInt32, _ name: String?, _ source: UInt32, _ scale: CGFloat, _ offset: CGFloat) -> CAConstraint {
+        let constraint = CAConstraint()
+        constraint.attribute = target
+        constraint.source = name
+        constraint.sourceAttribute = source
+        constraint.scale = scale
+        constraint.offset = offset
+        return constraint
+    }
+
+    func value(in rect: CGRect) -> CGFloat {
+        let values = [rect.minX, rect.midX, rect.maxX, rect.width, rect.minY, rect.midY, rect.maxY, rect.height]
+        return values[Int(sourceAttribute)] * scale + offset
+    }
+}
+
+@ObjCClass("CAConstraintLayoutManager")
+final class CAConstraintLayoutManager: NSObject {
+    nonisolated(unsafe) private static let shared = CAConstraintLayoutManager()
+    @ObjCClassMethod("layoutManager") static func manager() -> CAConstraintLayoutManager { shared }
+
+    // Each axis has up to two independent equations for origin and extent.
+    private struct Axis {
+        var anchors: [Int: CGFloat] = [:]
+
+        func resolve(_ origin: CGFloat, _ extent: CGFloat) -> (CGFloat, CGFloat) {
+            let points = anchors.keys.filter { $0 < 3 }.sorted()
+            var size = anchors[3] ?? extent
+            guard let first = points.first, let value = anchors[first] else { return (origin, size) }
+            if let last = points.last, last != first, let end = anchors[last] {
+                size = (end - value) * 2 / CGFloat(last - first)
+            }
+            return (value - CGFloat(first) * size / 2, size)
+        }
+    }
+
+    @ObjCMethod("layoutSublayersOfLayer:")
+    func layout(_ parent: CALayer) {
+        let layers = parent.state.sublayers
+        var visited = Set<UnsafeMutableRawPointer>()
+        func resolve(_ layer: CALayer) {
+            guard visited.insert(layer.objcObject).inserted, !layer.state.constraints.isEmpty else { return }
+            var axes = [Axis(), Axis()]
+            for rule in layer.state.constraints where rule.attribute < 8 && rule.sourceAttribute < 8 {
+                guard let name = rule.source else { continue }
+                let rect: CGRect
+                if name == "superlayer" {
+                    rect = parent.state.bounds
+                } else if let other = layers.first(where: { $0.state.name == name }) {
+                    resolve(other)
+                    rect = other.state.frame
+                } else { continue }
+                axes[Int(rule.attribute / 4)].anchors[Int(rule.attribute % 4)] = rule.value(in: rect)
+            }
+            let frame = layer.state.frame
+            let (x, width) = axes[0].resolve(frame.origin.x, frame.width)
+            let (y, height) = axes[1].resolve(frame.origin.y, frame.height)
+            let result = CGRect(x: x, y: y, width: width, height: height)
+            if result != frame { layer.setFrame(result) }
+        }
+        for layer in layers { resolve(layer) }
     }
 }

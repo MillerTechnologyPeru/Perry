@@ -17,18 +17,52 @@ import PerryObjCInterop
 
 @ObjCClass("NSView")
 open class NSView: NSResponder {
-    var frame = CGRect.zero
-    var boundsOrigin = CGPoint.zero
+    /// ProKit reads geometry and the view hierarchy through AppKit's ivars.
+    override public class var objCInstanceVariables: [ObjCInstanceVariable] {
+        [ObjCInstanceVariable("_frame", size: MemoryLayout<CGRect>.size, alignment: 3, types: "{CGRect={CGPoint=dd}{CGSize=dd}}"),
+         ObjCInstanceVariable("_bounds", size: MemoryLayout<CGRect>.size, alignment: 3, types: "{CGRect={CGPoint=dd}{CGSize=dd}}"),
+         ObjCInstanceVariable("_superview", types: "@"),
+         ObjCInstanceVariable("_window", types: "@"),
+         ObjCInstanceVariable("_vFlags", size: 8, alignment: 2, types: "Q"),
+         ObjCInstanceVariable("_animations", types: "@")]
+    }
+
+    private static let frameOffset = ObjCRuntime.ivarOffset(NSView.objCClass, "_frame")
+    private static let boundsOffset = ObjCRuntime.ivarOffset(NSView.objCClass, "_bounds")
+    private static let parentOffset = ObjCRuntime.ivarOffset(NSView.objCClass, "_superview")
+    private static let windowOffset = ObjCRuntime.ivarOffset(NSView.objCClass, "_window")
+    private static let animationsOffset = ObjCRuntime.ivarOffset(NSView.objCClass, "_animations")!
+    private static let flagsOffset = ObjCRuntime.ivarOffset(NSView.objCClass, "_vFlags")
+
+    private final func mirrorGeometry() {
+        if let offset = Self.frameOffset { objcObject.storeBytes(of: frame, toByteOffset: offset, as: CGRect.self) }
+        if let offset = Self.boundsOffset { objcObject.storeBytes(of: bounds, toByteOffset: offset, as: CGRect.self) }
+    }
+
+    var frame = CGRect.zero { didSet { mirrorGeometry() } }
+    var boundsOrigin = CGPoint.zero { didSet { mirrorGeometry() } }
     /// The frame's size over the bounds': a view whose bounds are half its
     /// frame's size draws its contents, and its subviews, twice as large.
-    var boundsScale = CGSize(width: 1, height: 1)
+    var boundsScale = CGSize(width: 1, height: 1) { didSet { mirrorGeometry() } }
     var draggedTypes: NSObject?
     var constraintsNeedUpdate = true
     var subviews: [NSView] = []
     /// Not retained.
-    var superviewObject: UnsafeMutableRawPointer?
+    var superviewObject: UnsafeMutableRawPointer? {
+        didSet {
+            if let offset = Self.parentOffset {
+                objcObject.storeBytes(of: superviewObject, toByteOffset: offset, as: UnsafeMutableRawPointer?.self)
+            }
+        }
+    }
     /// Not retained.
-    var windowObject: UnsafeMutableRawPointer?
+    var windowObject: UnsafeMutableRawPointer? {
+        didSet {
+            if let offset = Self.windowOffset {
+                objcObject.storeBytes(of: windowObject, toByteOffset: offset, as: UnsafeMutableRawPointer?.self)
+            }
+        }
+    }
     var layer: NSObject?
     private var hostsLayer = false
     private var installingBackingLayer = false
@@ -37,7 +71,14 @@ open class NSView: NSResponder {
     /// trackpad touches to deliver.
     var acceptsTouchEvents = false
     var hidden = false
-    var autoresizingMask: UInt = 0
+    var autoresizingMask: UInt = 0 {
+        didSet {
+            if let offset = Self.flagsOffset {
+                let flags = objcObject.advanced(by: offset + 3).assumingMemoryBound(to: UInt8.self)
+                flags.pointee = (flags.pointee & 0xc0) | UInt8(autoresizingMask & 63)
+            }
+        }
+    }
     var autoresizesSubviews = true
     var needsDisplay = false
     /// Whether the view's own -drawRect: is running.
@@ -82,6 +123,7 @@ open class NSView: NSResponder {
     public required init(frame: CGRect) {
         super.init()
         self.frame = frame
+        mirrorGeometry()
     }
 
     /// NSView's archive: its frame ("NSFrame", or "NSFrameSize" at the
@@ -93,6 +135,7 @@ open class NSView: NSResponder {
         guard let coder else { return }
         let decoded = Coder(coder: coder)
         frame = NSView.frame(from: decoded)
+        mirrorGeometry()
         decodeContents(decoded)
     }
 
@@ -161,6 +204,7 @@ open class NSView: NSResponder {
     }
 
     deinit {
+        ObjCRuntime.release(animationOverrides)
         for subview in subviews { subview.superviewObject = nil }
         InputContexts.contexts[objcObject] = nil
     }
@@ -299,20 +343,34 @@ open class NSView: NSResponder {
     func resize(withOldSuperviewSize old: CGSize) {
         guard let superview, autoresizingMask != 0 else { return }
         let new = superview.frame.size
-        func share(_ delta: CGFloat, _ parts: [Bool]) -> [CGFloat] {
-            let count = parts.filter { $0 }.count
-            return parts.map { $0 && count > 0 ? delta / CGFloat(count) : 0 }
-        }
-        let mask = autoresizingMask
         var frame = self.frame
-        let x = share(new.width - old.width, [mask & 1 != 0, mask & 2 != 0, mask & 4 != 0])
-        frame.origin.x += x[0]
-        frame.size.width = max(0, frame.size.width + x[1])
-        let y = share(new.height - old.height, [mask & 8 != 0, mask & 16 != 0, mask & 32 != 0])
-        frame.origin.y += y[0]
-        frame.size.height = max(0, frame.size.height + y[1])
+        Self.resizeAxis(false, mask: autoresizingMask, old: old, new: new, frame: &frame)
+        Self.resizeAxis(true, mask: autoresizingMask, old: old, new: new, frame: &frame)
         if frame != self.frame { Send.void(objcObject, "setFrame:", rect: frame) }
     }
+
+    private static func resizeAxis(_ vertical: Bool, mask: UInt, old: CGSize, new: CGSize, frame: inout CGRect) {
+        let parts = (vertical ? mask >> 3 : mask) & 7
+        guard parts != 0 else { return }
+        let change = vertical ? new.height - old.height : new.width - old.width
+        let share = change / CGFloat(parts.nonzeroBitCount)
+        if vertical {
+            if parts & 1 != 0 { frame.origin.y += share }
+            if parts & 2 != 0 { frame.size.height = max(0, frame.height + share) }
+        } else {
+            if parts & 1 != 0 { frame.origin.x += share }
+            if parts & 2 != 0 { frame.size.width = max(0, frame.width + share) }
+        }
+    }
+
+    @ObjCMethod("_autoSizeView:::::")
+    final func autoSizeView(_ axis: UInt, _ mask: UInt, _ old: UnsafeMutablePointer<CGRect>?,
+                            _ new: UnsafeMutablePointer<CGRect>?, _ result: UnsafeMutablePointer<CGRect>?) {
+        guard let old, let new, let result else { return }
+        Self.resizeAxis(axis != 0, mask: mask, old: old.pointee.size, new: new.pointee.size, frame: &result.pointee)
+    }
+
+    @ObjCMethod("_noVerticalAutosizing") final func noVerticalAutosizing() -> Bool { !autoresizesSubviews }
 
     @ObjCMethod("autoresizingMask") func viewAutoresizingMask() -> UInt { autoresizingMask }
     @ObjCMethod("setAutoresizingMask:") func setAutoresizingMask(_ mask: UInt) { autoresizingMask = mask }
@@ -338,7 +396,28 @@ open class NSView: NSResponder {
         let x1 = min(bounds.maxX, mine.maxX), y1 = min(bounds.maxY, mine.maxY)
         return x1 > x0 && y1 > y0 ? CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0) : .zero
     }
-    /// Changes are made at once: there's no animation to go through.
+    // The animator applies changes immediately, but clients can still
+    // customize per-key animations by editing a copy of the dictionary.
+    private final var animationOverrides: UnsafeMutableRawPointer? {
+        objcObject.load(fromByteOffset: Self.animationsOffset, as: UnsafeMutableRawPointer?.self)
+    }
+
+    @ObjCMethod("animations")
+    final func animations() -> NSObject { animationOverrides.map(NSObject.init) ?? NSMutableDictionary.empty() }
+
+    @ObjCMethod("setAnimations:")
+    final func setAnimations(_ animations: NSObject?) {
+        let old = animationOverrides
+        let copy = animations.flatMap { Send.object($0.objcObject, "copy") }
+        objcObject.storeBytes(of: copy, toByteOffset: Self.animationsOffset, as: UnsafeMutableRawPointer?.self)
+        ObjCRuntime.release(old)
+    }
+
+    @ObjCMethod("animationForKey:")
+    final func animation(forKey key: String) -> NSObject? {
+        animationOverrides.map(NSObject.init)?.as(NSDictionary.self)?.object(forKey: key)
+    }
+
     @ObjCMethod("animator") func animator() -> NSView { self }
     @ObjCMethod("isHidden") func isHidden() -> Bool { hidden }
     @ObjCMethod("isHiddenOrHasHiddenAncestor") func isHiddenOrHasHiddenAncestor() -> Bool { hidden || (superview?.isHiddenOrHasHiddenAncestor() ?? false) }
@@ -399,6 +478,26 @@ open class NSView: NSResponder {
         setNeedsDisplay(true)
         for subview in subviews { subview.systemAppearanceChanged(inherited: takesSystem) }
     }
+    /// The default loop follows the view tree, which NSWindow traverses
+    /// at each Tab. Discard explicit links when a tile requests this loop.
+    @ObjCMethod("_setDefaultKeyViewLoop")
+    final func setDefaultKeyViewLoop() {
+        for view in allViews { view.nextKeyView = nil }
+        window?.recalculateKeyViewLoop()
+    }
+
+    @ObjCMethod("_isAncestorOfViewIdenticalTo:")
+    final func isAncestor(of view: NSView?) -> Bool { view?.isDescendant(of: self) == true }
+
+    @ObjCMethod("_findLastViewInKeyViewLoopStartingAtView:")
+    final func lastKeyView(startingAt start: NSView?) -> NSView? {
+        guard var current = start, current.isDescendant(of: self) else { return nil }
+        var seen: Set<UnsafeMutableRawPointer> = [current.objcObject]
+        while let next = current.nextKeyView?.as(NSView.self), next.isDescendant(of: self),
+              seen.insert(next.objcObject).inserted { current = next }
+        return current
+    }
+
     @ObjCMethod("nextKeyView") func viewNextKeyView() -> NSObject? { nextKeyView }
     @ObjCMethod("setNextKeyView:") func setNextKeyView(_ view: NSObject?) { nextKeyView = view }
     @ObjCMethod("inLiveResize") func inLiveResize() -> Bool { liveResizing }
@@ -889,10 +988,22 @@ open class NSView: NSResponder {
     @ObjCMethod("lockFocusIfCanDraw") func lockFocusIfCanDraw() -> Bool { false }
     @ObjCMethod("getRectsBeingDrawn:count:")
     func getRectsBeingDrawn(_ rects: UnsafeMutablePointer<UnsafePointer<CGRect>?>?, count: UnsafeMutablePointer<Int>?) {
-        rects?.pointee = nil
-        count?.pointee = 0
+        // drawRect: gets the whole bounds. The mirrored rectangle belongs
+        // to the view, so the pointer remains valid after this call.
+        guard drawingRect, let offset = Self.boundsOffset else {
+            rects?.pointee = nil
+            count?.pointee = 0
+            return
+        }
+        rects?.pointee = UnsafeRawPointer(objcObject.advanced(by: offset)).assumingMemoryBound(to: CGRect.self)
+        count?.pointee = 1
     }
-    @ObjCMethod("needsToDrawRect:") func needsToDraw(_ rect: CGRect) -> Bool { true }
+    @ObjCMethod("needsToDrawRect:")
+    func needsToDraw(_ rect: CGRect) -> Bool {
+        let area = bounds
+        return drawingRect && max(area.minX, rect.minX) < min(area.maxX, rect.maxX)
+            && max(area.minY, rect.minY) < min(area.maxY, rect.maxY)
+    }
     @ObjCMethod("needsLayout") func viewNeedsLayout() -> Bool { needsLayout }
     @ObjCMethod("setNeedsLayout:")
     func setNeedsLayout(_ needs: Bool) {

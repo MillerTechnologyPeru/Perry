@@ -13,7 +13,44 @@ open class NSBox: NSView {
     var boxType: UInt = 0
     var borderType: UInt = 3
     var titlePosition: UInt = 2
-    var titleCell: NSCell?
+    // ProKit replaces the title cell and tiles both rectangles directly.
+    override public class var objCInstanceVariables: [ObjCInstanceVariable] {
+        let rect = "{CGRect={CGPoint=dd}{CGSize=dd}}"
+        return [ObjCInstanceVariable("_titleCell", types: "@"),
+                ObjCInstanceVariable("_contentView", types: "@"),
+                ObjCInstanceVariable("_offsets", size: 16, alignment: 3, types: "{CGSize=dd}"),
+                ObjCInstanceVariable("_borderRect", size: 32, alignment: 3, types: rect),
+                ObjCInstanceVariable("_titleRect", size: 32, alignment: 3, types: rect),
+                ObjCInstanceVariable("_bFlags", size: 4, alignment: 2, types: "I")]
+    }
+
+    private static let titleOffset = ObjCRuntime.ivarOffset(NSBox.objCClass, "_titleCell")!
+    private static let contentOffset = ObjCRuntime.ivarOffset(NSBox.objCClass, "_contentView")!
+    private static let marginsOffset = ObjCRuntime.ivarOffset(NSBox.objCClass, "_offsets")!
+    private static let flagsOffset = ObjCRuntime.ivarOffset(NSBox.objCClass, "_bFlags")!
+
+    var titleCell: NSCell? {
+        get {
+            objcObject.load(fromByteOffset: Self.titleOffset, as: UnsafeMutableRawPointer?.self)
+                .map { NSCell.objCInstance($0, ownership: .retain) }
+        }
+        set {
+            let old = objcObject.load(fromByteOffset: Self.titleOffset, as: UnsafeMutableRawPointer?.self)
+            objcObject.storeBytes(of: ObjCRuntime.retain(newValue?.objcObject), toByteOffset: Self.titleOffset, as: UnsafeMutableRawPointer?.self)
+            ObjCRuntime.release(old)
+        }
+    }
+
+    deinit { ObjCRuntime.release(objcObject.load(fromByteOffset: Self.titleOffset, as: UnsafeMutableRawPointer?.self)) }
+
+    private func syncBoxLayout() {
+        objcObject.storeBytes(of: contentView?.objcObject, toByteOffset: Self.contentOffset, as: UnsafeMutableRawPointer?.self)
+        objcObject.storeBytes(of: contentViewMargins, toByteOffset: Self.marginsOffset, as: CGSize.self)
+        let bits = (borderType & 3) | ((titlePosition & 7) << 2) | ((boxType & 7) << 11)
+        let flags = UInt32(bits) | (transparent ? 1 << 9 : 0)
+        objcObject.storeBytes(of: flags, toByteOffset: Self.flagsOffset, as: UInt32.self)
+    }
+
     var contentViewMargins = CGSize(width: 5, height: 5)
     var fillColor: NSColor = NSColor.clearColor()
     var borderColor: NSColor = NSColor(white: 0, alpha: 0.15)
@@ -22,7 +59,7 @@ open class NSBox: NSView {
     var transparent = false
     var contentView: NSView?
 
-    public required init() { super.init() }
+    public required init() { super.init(); syncBoxLayout() }
 
     @ObjCMethod("initWithFrame:")
     public required init(frame: CGRect) {
@@ -30,6 +67,7 @@ open class NSBox: NSView {
         let content = NSView(frame: CGRect(origin: .zero, size: frame.size))
         contentView = content
         addSubview(content)
+        syncBoxLayout()
     }
 
     @ObjCMethod("initWithCoder:")
@@ -48,6 +86,7 @@ open class NSBox: NSView {
         if decoded.has("NSCornerRadius2") { cornerRadius = decoded.double("NSCornerRadius2") }
         transparent = decoded.bool("NSTransparent")
         contentView = decoded.object("NSContentView")?.as(NSView.self)
+        syncBoxLayout()
         if let contentView, contentView.superview !== self { addSubview(contentView) }
     }
 
@@ -119,6 +158,7 @@ open class NSBox: NSView {
         let area = contentView?.frame ?? CGRect(origin: .zero, size: frame.size)
         contentView?.removeFromSuperview()
         contentView = view
+        syncBoxLayout()
         guard let view else { return }
         addSubview(view)
         Send.void(view.objcObject, "setFrame:", rect: area)

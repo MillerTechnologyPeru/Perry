@@ -39,6 +39,8 @@ final class ContextState: @unchecked Sendable {
     /// Run as the context goes, before its memory is freed: an adaptive
     /// context hands its buffer back.
     var onRelease: (() -> Void)?
+    // A context-wide permission, independent of the saved graphics state.
+    var allowsDithering = true
 
     init?(width: Int, height: Int, bytesPerRow: Int, format: PixelFormat, space: Ref, data: UnsafeMutableRawPointer, ownsData: Bool) {
         let cairoLayout = format.isNativeARGB && bytesPerRow == width * 4
@@ -383,7 +385,9 @@ public func CGContextSetStrokeColor(_ context: Ref?, _ components: UnsafePointer
 @c(_CGContextSetFillColorSpace) public func CGContextSetFillColorSpace(_ context: Ref?, _ space: Ref?) {
     Contexts.canvas(context)?.setFillColorSpace(ColorSpaces.state(space))
 }
-@c(_CGContextSetStrokeColorSpace) public func CGContextSetStrokeColorSpace(_ context: Ref?, _ space: Ref?) {}
+@c(_CGContextSetStrokeColorSpace) public func CGContextSetStrokeColorSpace(_ context: Ref?, _ space: Ref?) {
+    Contexts.canvas(context)?.setStrokeColorSpace(ColorSpaces.state(space))
+}
 
 @DarwinC("_CGContextSetAlpha") public func CGContextSetAlpha(_ context: Ref?, _ alpha: CGFloat) { Contexts.canvas(context)?.alpha = Double(alpha) }
 @DarwinC("_CGContextSetLineWidth") public func CGContextSetLineWidth(_ context: Ref?, _ width: CGFloat) { Contexts.canvas(context)?.lineWidth = Double(width) }
@@ -400,6 +404,8 @@ public func CGContextSetLineDash(_ context: Ref?, _ phase: CGFloat, _ lengths: U
 
 @c(_CGContextSetShouldAntialias) public func CGContextSetShouldAntialias(_ context: Ref?, _ value: Bool) { Contexts.canvas(context)?.setAntialias(value) }
 @c(_CGContextSetAllowsAntialiasing) public func CGContextSetAllowsAntialiasing(_ context: Ref?, _ value: Bool) {}
+@c(_CGContextGetAllowsDithering) public func CGContextGetAllowsDithering(_ context: Ref?) -> Bool { Contexts.state(context)?.allowsDithering ?? false }
+@c(_CGContextSetAllowsDithering) public func CGContextSetAllowsDithering(_ context: Ref?, _ value: Bool) { Contexts.state(context)?.allowsDithering = value }
 @c(_CGContextSetBlendMode) public func CGContextSetBlendMode(_ context: Ref?, _ mode: Int32) { Contexts.canvas(context)?.setBlendMode(mode) }
 
 // The legacy composite operations have AppKit's ordering.
@@ -448,6 +454,14 @@ public func CGContextSetCTM(_ context: Ref?, _ transform: CGAffineTransform) {
 @DarwinC("_CGContextTranslateCTM") public func CGContextTranslateCTM(_ context: Ref?, _ tx: CGFloat, _ ty: CGFloat) { Contexts.canvas(context)?.translate(Double(tx), Double(ty)) }
 @DarwinC("_CGContextScaleCTM") public func CGContextScaleCTM(_ context: Ref?, _ sx: CGFloat, _ sy: CGFloat) { Contexts.canvas(context)?.scale(Double(sx), Double(sy)) }
 @DarwinC("_CGContextRotateCTM") public func CGContextRotateCTM(_ context: Ref?, _ angle: CGFloat) { Contexts.canvas(context)?.rotate(Double(angle)) }
+
+/// Bitmap contexts and PDF pages begin with one user unit per point.
+/// The bitmap row flip belongs to the device transform, and later user
+/// translations and scales affect only the current CTM.
+@DarwinC("_CGContextGetBaseCTM")
+public func CGContextGetBaseCTM(_ context: Ref?) -> CGAffineTransform {
+    CGAffineTransform(a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0)
+}
 
 @DarwinC("_CGContextGetCTM")
 public func CGContextGetCTM(_ context: Ref?) -> CGAffineTransform {

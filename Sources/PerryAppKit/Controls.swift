@@ -19,7 +19,20 @@ open class NSControl: NSView {
     /// Not retained.
     var target: UnsafeMutableRawPointer?
     var action: ObjCSelector?
-    var cellObject: NSCell?
+    // ProKit reads the cell directly from NSControl, including while
+    // decoding its themed subclasses. Swift retains the cell.
+    override public class var objCInstanceVariables: [ObjCInstanceVariable] {
+        [ObjCInstanceVariable("_cell", types: "@"),
+         ObjCInstanceVariable("_conFlags", size: 4, alignment: 2, types: "I")]
+    }
+    private static let cellOffset = ObjCRuntime.ivarOffset(NSControl.objCClass, "_cell")
+    var cellObject: NSCell? {
+        didSet {
+            if let offset = Self.cellOffset {
+                objcObject.storeBytes(of: cellObject?.objcObject, toByteOffset: offset, as: UnsafeMutableRawPointer?.self)
+            }
+        }
+    }
     /// What template images take as their color, the label color without one.
     var tintColor: NSColor?
     /// A control without a cell keeps its values here.

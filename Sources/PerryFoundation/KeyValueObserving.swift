@@ -132,6 +132,7 @@ enum KeyValueObserving {
         let forgotten: [Observance] = locked {
             deallocating.insert(object)
             shared[object] = nil
+            implicitObjects.remove(object)
             return observances.removeValue(forKey: object) ?? []
         }
         for observance in forgotten {
@@ -208,7 +209,7 @@ enum KeyValueObserving {
     static func add(_ observance: Observance, to object: id) {
         let cls = original(object)
         var keys: Set<String> = []
-        triggers(cls, observance.first, into: &keys)
+        triggers(cls, KeyValueCoding.usesLiteralKeys(object) ? observance.keyPath : observance.first, into: &keys)
         observance.triggers = keys
         let subclass = subclass(of: cls)
         for key in keys { notify(subclass, original: cls, key: key) }
@@ -258,7 +259,7 @@ enum KeyValueObserving {
 
     /// Observes the rest of a key path on the object the first key leads to.
     static func hook(_ observance: Observance, _ object: id) {
-        guard let rest = observance.rest else { return }
+        guard let rest = observance.rest, !KeyValueCoding.usesLiteralKeys(object) else { return }
         observance.reading {
             guard let target = ObjC.send(object, ObjC.selector("valueForKey:"), Strings.autoreleased(observance.first)) else { return }
             let link = Observance(observer: nil, keyPath: rest, options: observance.options & ~optionInitial, context: nil)
@@ -303,7 +304,31 @@ enum KeyValueObserving {
         return Dictionaries.autoreleased(entries)
     }
 
+    // Older clients install the notifying class themselves and return the
+    // shared snapshot from -_implicitObservationInfo. Materialize its
+    // registrations on first change, before reading any old values.
+    nonisolated(unsafe) static var implicitClasses = Set<Class>()
+    nonisolated(unsafe) static var implicitObjects = Set<id>()
+
+    static func installImplicitObservers(_ object: id) {
+        guard let cls = ObjC.objectGetClass(object),
+              locked({ implicitClasses.contains(cls) && implicitObjects.insert(object).inserted }) else { return }
+        let selector = ObjC.selector("_implicitObservationInfo")
+        guard ObjC.instanceMethod(cls, selector) != nil, let snapshot = ObjC.send(object, selector),
+              let storage = Storage.get(snapshot, as: SharedObserversStorage.self),
+              storage.observableClass == original(object) else {
+            _ = locked { implicitObjects.remove(object) }
+            return
+        }
+        for entry in storage.registrations {
+            let observation = Observance(observer: entry.observer, keyPath: entry.key,
+                                         options: entry.options & ~optionInitial, context: entry.context)
+            add(observation, to: object)
+        }
+    }
+
     static func willChange(_ object: id, _ key: String, kind: UInt, indexes: id?) {
+        installImplicitObservers(object)
         let affected = locked { observances[object] ?? [] }.reversed().filter { $0.triggers.contains(key) }
         var entries: [(observance: Observance, old: id?)] = []
         for observance in affected {
@@ -524,4 +549,27 @@ enum KeyValueChangeKeys {
     static let NSKeyValueChangeOldKey = "old"
     static let NSKeyValueChangeIndexesKey = "indexes"
     static let NSKeyValueChangeNotificationIsPriorKey = "notificationIsPrior"
+}
+
+/// Returns a retained snapshot and the notifying class to install on
+/// instances sharing this set of observed properties.
+@c(__NSKeyValueCreateImplicitObservationInfo)
+public func NSKeyValueCreateImplicitObservationInfo(_ observer: id?, _ keys: id?, _ options: UInt,
+                                                    _ context: UnsafeMutableRawPointer?, _ original: Class?,
+                                                    _ result: UnsafeMutablePointer<Class?>?) -> id? {
+    guard let observer, let keys, let original, let result,
+          let snapshot = Storage.allocate(UnsafeMutableRawPointer(NSKeyValueSharedObserversSnapshot.snapshotClass)) else { return nil }
+    let subclass = KeyValueObserving.subclass(of: original)
+    let storage = SharedObserversStorage(observableClass: original)
+    for member in Sets.elements(keys) {
+        guard let key = Strings.value(of: member), !key.isEmpty else { continue }
+        storage.registrations.append(.init(observer: observer, key: key, options: options, context: context))
+        var triggers = Set<String>()
+        KeyValueObserving.triggers(original, key, into: &triggers)
+        for trigger in triggers { KeyValueObserving.notify(subclass, original: original, key: trigger) }
+    }
+    Storage.set(snapshot, storage)
+    _ = KeyValueObserving.locked { KeyValueObserving.implicitClasses.insert(subclass) }
+    result.pointee = subclass
+    return snapshot
 }

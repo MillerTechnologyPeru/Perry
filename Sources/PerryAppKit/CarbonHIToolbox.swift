@@ -9,6 +9,19 @@ import PerryObjCInterop
 // isn't, the check for the user cancelling, mouse tracking's thresholds and
 // the theme's chasing arrows.
 
+#if arch(x86_64) || arch(arm64)
+// Carbon is provided by AppKit for 64-bit Mac clients.
+@c(_TickCount)
+public func TickCount() -> UInt32 {
+    var now = timespec()
+    clock_gettime(CLOCK_MONOTONIC, &now)
+    return UInt32(truncatingIfNeeded: now.tv_sec * 60 + now.tv_nsec * 60 / 1_000_000_000)
+}
+
+@c(_GetApplicationTextEncoding)
+public func GetApplicationTextEncoding() -> UInt32 { 0 } // kTextEncodingMacRoman
+#endif
+
 private let noErr: Int32 = 0
 private let paramErr: Int32 = -50
 /// kAHInternalErr.

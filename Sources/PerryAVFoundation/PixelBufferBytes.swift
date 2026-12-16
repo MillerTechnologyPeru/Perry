@@ -130,9 +130,21 @@ enum PixelFormatDescriptionKeys {
     static let kCVPixelFormatBitsPerBlock = "BitsPerBlock"
 }
 
+private let formatLock = Lock()
+nonisolated(unsafe) private var registeredFormats: [UInt32: NSObject] = [:]
+
+@c(_CVPixelFormatDescriptionRegisterDescriptionWithPixelFormatType)
+public func CVPixelFormatDescriptionRegisterDescriptionWithPixelFormatType(_ description: UnsafeMutableRawPointer?, _ format: UInt32) {
+    guard let copy = FormatValues.copy(description) else { return }
+    formatLock.withLock { registeredFormats[format] = copy }
+}
+
 @c(_CVPixelFormatDescriptionCreateWithPixelFormatType)
 public func CVPixelFormatDescriptionCreateWithPixelFormatType(_ allocator: UnsafeRawPointer?, _ format: UInt32)
     -> UnsafeMutableRawPointer? {
+    if let registered = formatLock.withLock({ registeredFormats[format] }) {
+        return registered.objCOwnedReturnValue()
+    }
     let bitmapInfo: Int
     switch format {
     case 32: bitmapInfo = 2 | (4 << 12) // 32ARGB, premultiplied first, 32-bit big endian
