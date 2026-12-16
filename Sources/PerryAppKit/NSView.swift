@@ -67,6 +67,8 @@ open class NSView: NSResponder {
     private var hostsLayer = false
     private var installingBackingLayer = false
     private var opacityOverride: Bool?
+    private var compositingFilter: NSObject?
+    private var contentFilters: NSObject?
     private var flipsCoordinates = false
     var wantsLayer = false
     /// Whether the view takes touch events: kept as set, as there are no
@@ -872,6 +874,8 @@ open class NSView: NSResponder {
         guard let newLayer, !installingBackingLayer else { return }
         Send.void(newLayer.objcObject, "_perrySetViewSublayerGeometryFlipped:", bool: flipped)
         if let opacityOverride { Send.void(newLayer.objcObject, "setOpaque:", bool: opacityOverride) }
+        if let compositingFilter { Send.void(newLayer.objcObject, "setCompositingFilter:", compositingFilter.objcObject) }
+        if let contentFilters { Send.void(newLayer.objcObject, "setFilters:", contentFilters.objcObject) }
         updateLayerGeometry()
         if let superview { superview.ensureLayer(); attachLayer(to: superview) }
         for subview in subviews { subview.ensureLayer(); subview.attachLayer(to: self) }
@@ -897,6 +901,21 @@ open class NSView: NSResponder {
     @ObjCMethod("setWantsExtendedDynamicRangeOpenGLSurface:") func setWantsEDROpenGLSurface(_ value: Bool) {}
     @ObjCMethod("setLayerUsesCoreImageFilters:") func setLayerUsesCoreImageFilters(_ value: Bool) {}
 
+    @ObjCMethod("compositingFilter") func viewCompositingFilter() -> NSObject? { compositingFilter }
+    @ObjCMethod("setCompositingFilter:")
+    func setCompositingFilter(_ filter: NSObject?) {
+        compositingFilter = filter
+        Send.void(layer?.objcObject, "setCompositingFilter:", filter?.objcObject)
+        Windows.layersChanged()
+    }
+
+    @ObjCMethod("contentFilters") func viewContentFilters() -> NSObject? { contentFilters }
+    @ObjCMethod("setContentFilters:")
+    func setContentFilters(_ filters: NSObject?) {
+        contentFilters = filters
+        Send.void(layer?.objcObject, "setFilters:", filters?.objcObject)
+    }
+
     /// The view's layer, made by -makeBackingLayer the first time.
     func ensureLayer() {
         guard layer == nil, !installingBackingLayer else { return }
@@ -914,6 +933,8 @@ open class NSView: NSResponder {
         let wrapped = CALayer(objcObject: backing, ownership: .retain)
         Send.void(backing, "_perrySetViewSublayerGeometryFlipped:", bool: true)
         if let opacityOverride { Send.void(backing, "setOpaque:", bool: opacityOverride) }
+        if let compositingFilter { Send.void(backing, "setCompositingFilter:", compositingFilter.objcObject) }
+        if let contentFilters { Send.void(backing, "setFilters:", contentFilters.objcObject) }
         if let window { wrapped.setContentsScale(window.backingScaleFactor()) }
         if hidden { wrapped.setHidden(true) }
         if Clipping.byDefault { wrapped.setMasksToBounds(true) }
