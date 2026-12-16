@@ -10,8 +10,10 @@ its Darwin platform and bundle identifier:
 `docs/_apps/<platform>/<bundle id>.md`, such as
 `docs/_apps/ios/com.hulu.plus.md`. The platform and bundle ID together are
 the app's identifier, since an iOS app and a Mac app can share a bundle ID.
-Read the bundle ID from the app's `Info.plist` (`CFBundleIdentifier`). Each
-report in the file comes from a merged pull request.
+Read the bundle ID from the app's `Info.plist` (`CFBundleIdentifier`). For
+a standalone command-line program, use `kind: tool`, give its quoted
+executable name in `executable` and name the file after that executable.
+Each report in the file comes from a merged pull request.
 To add a report, open a pull request that changes Perry and adds or edits
 the app's file in the same branch, or send a pull request with the file
 alone that links the pull request it reports on.
@@ -27,7 +29,7 @@ opened, so the file reads well there too.
 name: Hulu
 bundle_id: "com.hulu.plus"  # CFBundleIdentifier, always quoted
 platform: ios            # ios | macos | maccatalyst, the folder it is in
-kind: app                # app | game
+kind: app                # app | game | tool
 developer: Hulu          # only if a PR states it or it is unambiguous
 tags: [Swift, ObjC]      # languages and engines; see the list below
 reports:
@@ -67,7 +69,8 @@ more than the reports do.
   as `perry` and the test's date as `date`.
 - An app can be listed before anyone has tested it: leave `reports` out
   and the site shows it as not tested yet.
-- `name`, `bundle_id`, `platform` and `kind` are required, and each
+- `name`, `platform` and `kind` are required. Apps and games use
+  `bundle_id`, and standalone tools use `executable`. Each
   report needs `pr` (except a maintainer's test), `date`, `perry`, `platform`, `cpu`, `hardware`,
   `os`, `level`, `source` and `notes`. Leave out `app_version` when the pull
   request does not state it; never guess a version or a result.
@@ -109,7 +112,7 @@ more than the reports do.
 
 ### Quoting
 
-- `bundle_id`, `perry` and `app_version` are always quoted, so YAML never reads a commit
+- `bundle_id`, `executable`, `perry` and `app_version` are always quoted, so YAML never reads a commit
   such as `12345678` or a version such as `6.30` as a number.
 - A value containing `: ` or starting with a quote, `#`, `[`, `{`, `*`,
   `&`, `!`, `|`, `>`, `@` or a backtick is quoted.
