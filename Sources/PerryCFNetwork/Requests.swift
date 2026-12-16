@@ -128,6 +128,18 @@ open class NSURLRequest: NSObject {
         return self
     }
 
+    @ObjCMethod("_initWithCFURLRequest:")
+    func initialize(cfRequest source: NSObject?) -> Self? {
+        guard let source, let state = Requests.states.get(source.objcObject) else { return nil }
+        if source.objcObject == objcObject { return self }
+        Requests.states.set(objcObject, state.copy())
+        RequestHints.copy(from: source.objcObject, to: self)
+        if let stream = Requests.bodyStreams[source.objcObject] {
+            Requests.bodyStreams[objcObject] = ObjCRuntime.retain(stream)
+        }
+        return self
+    }
+
     @ObjCMethod("initWithURL:")
     func initialize(url: NSURL?) -> Self {
         Requests.states.set(objcObject, Request(url: url?.url, timeout: NSURLRequest.defaultTimeout))
