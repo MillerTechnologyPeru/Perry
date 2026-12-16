@@ -1,5 +1,6 @@
 import CPerryGeometry
 import Glibc
+import PerryCoreTextShared
 import PerryObjCInterop
 
 // Text, as AppKit measures and draws it for cells, string drawing and
@@ -612,6 +613,10 @@ open class NSParagraphStyle: NSObject {
     var textBlocks: NSObject?
     var textLists: NSObject?
     var defaultTabInterval: CGFloat = 0
+    // Core Text's alone.
+    var minimumLineSpacing: CGFloat = 0
+    var maximumLineSpacing = CGFloat(EngineParagraph.noMaximum)
+    var lineBounds: UInt = 0
 
     @ObjCMethod("init")
     public required override init() { super.init() }
@@ -703,6 +708,7 @@ open class NSParagraphStyle: NSObject {
         (copy.baseWritingDirection, copy.hyphenationFactor, copy.tabStops, copy.defaultTabInterval) =
             (baseWritingDirection, hyphenationFactor, tabStops, defaultTabInterval)
         (copy.textBlocks, copy.textLists) = (textBlocks, textLists)
+        (copy.minimumLineSpacing, copy.maximumLineSpacing, copy.lineBounds) = (minimumLineSpacing, maximumLineSpacing, lineBounds)
         copy.allowsDefaultTighteningForTruncation = allowsDefaultTighteningForTruncation
     }
 
@@ -720,6 +726,7 @@ open class NSParagraphStyle: NSObject {
         return ObjCRuntime.retain(copy.objcObject)!
     }
 
+    @ObjCMethod("_cfTypeID") func cfTypeID() -> UInt { CoreTextTypeIDs.paragraphStyle }
     @ObjCMethod("alignment") func styleAlignment() -> Int { Alignment.app(alignment) }
     @ObjCMethod("lineBreakMode") func styleLineBreakMode() -> Int { lineBreakMode }
     @ObjCMethod("lineSpacing") func styleLineSpacing() -> CGFloat { lineSpacing }
