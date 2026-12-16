@@ -11,6 +11,14 @@ enum CoreTextTypeIDs {
     static let font: UInt = 0x50_01
     static let fontDescriptor: UInt = 0x50_02
     static let glyphInfo: UInt = 0x50_03
+    static let framesetter: UInt = 0x50_04
+    static let frame: UInt = 0x50_05
+    static let line: UInt = 0x50_06
+    static let run: UInt = 0x50_07
+    static let runDelegate: UInt = 0x50_08
+    static let typesetter: UInt = 0x50_09
+    static let paragraphStyle: UInt = 0x50_0B
+    static let textTab: UInt = 0x50_0C
 }
 
 /// CoreText's attribute and trait keys, as its constants give them.
