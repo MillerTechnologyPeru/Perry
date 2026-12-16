@@ -53,6 +53,13 @@ public final class NSUserActivity: NSObject {
         return storage
     }
 
+    @ObjCClassMethod("mtUserActivityWithActivityType:title:")
+    static func timerActivity(type: String, title: String?) -> NSUserActivity {
+        let activity = NSUserActivity().initialize(activityType: type)
+        activity.setTitle(title)
+        return activity
+    }
+
     @ObjCMethod("initWithActivityType:")
     func initialize(activityType: String) -> Self {
         Storage.set(objcObject, UserActivityStorage(activityType: activityType))
