@@ -125,6 +125,7 @@ open class NSSplitViewItem: NSObject {
     fileprivate var accessoryPane: SplitViewAccessoryPane?
     private var topAccessories: [NSSplitViewItemAccessoryViewController] = []
     private var bottomAccessories: [NSSplitViewItemAccessoryViewController] = []
+    private var revealsOnFullscreenEdgeHover = false
 
     fileprivate var pane: NSView? { accessoryPane ?? viewController?.viewObject }
 
@@ -135,6 +136,7 @@ open class NSSplitViewItem: NSObject {
         self.init()
         self.viewController = viewController
         self.behavior = behavior
+        revealsOnFullscreenEdgeHover = behavior == 1
         switch behavior {
         case 1: (canCollapse, holdingPriority, minimumThickness) = (true, 260, 140)
         case 2: (holdingPriority, minimumThickness) = (255, 200)
@@ -161,6 +163,14 @@ open class NSSplitViewItem: NSObject {
     @ObjCMethod("setCanCollapse:") func setCanCollapse(_ value: Bool) { canCollapse = value }
     @ObjCMethod("canCollapseFromWindowResize") func itemCanCollapseFromWindowResize() -> Bool { canCollapseFromWindowResize }
     @ObjCMethod("setCanCollapseFromWindowResize:") func setCanCollapseFromWindowResize(_ value: Bool) { canCollapseFromWindowResize = value }
+    @ObjCMethod("revealsOnEdgeHoverInFullscreen")
+    final func revealsOnEdgeHoverInFullscreen() -> Bool { revealsOnFullscreenEdgeHover }
+    @ObjCMethod("setRevealsOnEdgeHoverInFullscreen:")
+    final func setRevealsOnEdgeHoverInFullscreen(_ value: Bool) { revealsOnFullscreenEdgeHover = value }
+    @ObjCMethod("autoHidesWhenFullscreen")
+    final func autoHidesWhenFullscreen() -> Bool { revealsOnEdgeHoverInFullscreen() }
+    @ObjCMethod("setAutoHidesWhenFullscreen:")
+    final func setAutoHidesWhenFullscreen(_ value: Bool) { setRevealsOnEdgeHoverInFullscreen(value) }
     @ObjCMethod("isCollapsed") func isCollapsed() -> Bool { collapsed }
     @ObjCMethod("setCollapsed:")
     func setCollapsed(_ value: Bool) {
