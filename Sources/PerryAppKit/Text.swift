@@ -591,6 +591,7 @@ private func encodeTextStyleFloats(_ encoder: Encoder, _ values: [Float]) {
 open class NSParagraphStyle: NSObject {
     var alignment = 4
     var lineBreakMode = 0
+    var lineBreakStrategy: UInt = 0
     var lineSpacing: CGFloat = 0
     var paragraphSpacing: CGFloat = 0
     var paragraphSpacingBefore: CGFloat = 0
@@ -696,6 +697,7 @@ open class NSParagraphStyle: NSObject {
 
     func copyValues(to copy: NSParagraphStyle) {
         (copy.alignment, copy.lineBreakMode, copy.lineSpacing, copy.paragraphSpacing) = (alignment, lineBreakMode, lineSpacing, paragraphSpacing)
+        copy.lineBreakStrategy = lineBreakStrategy
         (copy.paragraphSpacingBefore, copy.firstLineHeadIndent, copy.headIndent, copy.tailIndent) =
             (paragraphSpacingBefore, firstLineHeadIndent, headIndent, tailIndent)
         (copy.minimumLineHeight, copy.maximumLineHeight, copy.lineHeightMultiple) = (minimumLineHeight, maximumLineHeight, lineHeightMultiple)
@@ -723,6 +725,7 @@ open class NSParagraphStyle: NSObject {
     @ObjCMethod("_cfTypeID") func cfTypeID() -> UInt { CoreTextTypeIDs.paragraphStyle }
     @ObjCMethod("alignment") func styleAlignment() -> Int { Alignment.app(alignment) }
     @ObjCMethod("lineBreakMode") func styleLineBreakMode() -> Int { lineBreakMode }
+    @ObjCMethod("lineBreakStrategy") func styleLineBreakStrategy() -> UInt { lineBreakStrategy }
     @ObjCMethod("lineSpacing") func styleLineSpacing() -> CGFloat { lineSpacing }
     @ObjCMethod("paragraphSpacing") func styleParagraphSpacing() -> CGFloat { paragraphSpacing }
     @ObjCMethod("paragraphSpacingBefore") func styleParagraphSpacingBefore() -> CGFloat { paragraphSpacingBefore }
@@ -746,6 +749,7 @@ open class NSParagraphStyle: NSObject {
 open class NSMutableParagraphStyle: NSParagraphStyle {
     @ObjCMethod("setAlignment:") func setAlignment(_ value: Int) { alignment = Alignment.app(value) }
     @ObjCMethod("setLineBreakMode:") func setLineBreakMode(_ value: Int) { lineBreakMode = value }
+    @ObjCMethod("setLineBreakStrategy:") func setLineBreakStrategy(_ value: UInt) { lineBreakStrategy = value }
     @ObjCMethod("setLineSpacing:") func setLineSpacing(_ value: CGFloat) { lineSpacing = value }
     @ObjCMethod("setParagraphSpacing:") func setParagraphSpacing(_ value: CGFloat) { paragraphSpacing = value }
     @ObjCMethod("setParagraphSpacingBefore:") func setParagraphSpacingBefore(_ value: CGFloat) { paragraphSpacingBefore = value }

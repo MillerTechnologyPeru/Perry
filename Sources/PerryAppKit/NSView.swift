@@ -710,6 +710,7 @@ open class NSView: NSResponder {
     private func detachFromSuperview() {
         guard let superview else { return }
         withExtendedLifetime(self) {
+            Send.void(superview.objcObject, "willRemoveSubview:", objcObject)
             superview.subviews.removeAll { $0 === self }
             superviewObject = nil
             if let controller = owningController, controller.nextResponderObject == superview.objcObject {
@@ -1047,6 +1048,28 @@ open class NSView: NSResponder {
         }
     }
     @ObjCMethod("fittingSize") func fittingSize() -> CGSize { Layout.fittingSize(self) }
+    @ObjCMethod("_layoutSizeThatFits:fixedAxes:")
+    func layoutSizeThatFits(_ size: CGSize, fixedAxes: UInt64) -> CGSize {
+        var fitting = Send.size(objcObject, "fittingSize")
+        if fixedAxes & 1 != 0 { fitting.width = size.width }
+        if fixedAxes & 2 != 0 { fitting.height = size.height }
+        return fitting
+    }
+    @ObjCMethod("_wantsConstraintBasedLayout")
+    func wantsConstraintBasedLayout() -> Bool {
+        let cls = ObjCRuntime.functions.objectGetClass(objcObject)
+        return !translatesAutoresizingMask || !constraints.isEmpty ||
+            (Send.responds(cls, "requiresConstraintBasedLayout") && Send.bool(cls, "requiresConstraintBasedLayout"))
+    }
+    @ObjCMethod("measureMin:max:ideal:")
+    func measure(minimum: UnsafeMutablePointer<CGSize>, maximum: UnsafeMutablePointer<CGSize>, ideal: UnsafeMutablePointer<CGSize>) {
+        let size = Send.size(objcObject, "fittingSize")
+        ideal.pointee = size
+        minimum.pointee = CGSize(width: compressionResistance[0] >= 750 ? size.width : 0,
+                                height: compressionResistance[1] >= 750 ? size.height : 0)
+        maximum.pointee = CGSize(width: hugging[0] >= 750 ? size.width : .greatestFiniteMagnitude,
+                                height: hugging[1] >= 750 ? size.height : .greatestFiniteMagnitude)
+    }
     @ObjCMethod("intrinsicContentSize") func intrinsicContentSize() -> CGSize { CGSize(width: -1, height: -1) }
     @ObjCMethod("invalidateIntrinsicContentSize") func invalidateIntrinsicContentSize() { superview?.setNeedsLayout(true) }
     @ObjCMethod("alignmentRectInsets") func alignmentRectInsets() -> NSEdgeInsets { NSEdgeInsets() }
@@ -1138,6 +1161,7 @@ open class NSView: NSResponder {
         return guide
     }
     @ObjCMethod("safeAreaInsets") func safeAreaInsets() -> NSEdgeInsets { NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0) }
+    @ObjCMethod("computedSafeAreaInsets") func computedSafeAreaInsets() -> NSEdgeInsets { safeAreaInsets() }
     @ObjCMethod("safeAreaRect") func safeAreaRect() -> CGRect { bounds }
     @ObjCMethod("additionalSafeAreaInsets") func additionalSafeAreaInsets() -> NSEdgeInsets { NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0) }
     @ObjCMethod("setAdditionalSafeAreaInsets:") func setAdditionalSafeAreaInsets(_ insets: NSEdgeInsets) {}
