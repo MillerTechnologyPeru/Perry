@@ -21,6 +21,7 @@ enum SDLSetup {
     /// OpenGL ES over Metal.
     static func prepareEnvironment() {
         setenv("SDL_VIDEO_FORCE_EGL", "1", 0)
+        _ = audioDriver
         _ = videoDriver
     }
 
@@ -46,21 +47,16 @@ enum SDLSetup {
     /// sets SDL_VIDEODRIVER=wayland), taken out of the environment when
     /// UIKit starts, before the app runs: an app's own SDL reads it too, and
     /// World of Goo 2's, built for iOS, finds no such driver and stops. It
-    /// reaches Perry's SDL as a hint instead. The audio driver (PortMaster's
-    /// SDL_AUDIODRIVER=pulseaudio) goes too, which Perry's SDL does not use
-    /// and an iOS SDL would find none of, opening no sound.
-    nonisolated(unsafe) static let videoDriver: String? = {
-        var driver: String?
-        for name in ["SDL_VIDEO_DRIVER", "SDL_VIDEODRIVER"] {
-            if let value = getenv(name) {
-                driver = driver ?? String(cString: value)
-                unsetenv(name)
-            }
-        }
-        unsetenv("SDL_AUDIO_DRIVER")
-        unsetenv("SDL_AUDIODRIVER")
-        return driver
-    }()
+    /// reaches Perry's SDL as a hint instead. Preserve the audio driver
+    /// for Perry's sound playback in the same way.
+    private static func takeDriver(_ name: String, legacy: String) -> String? {
+        let value = (getenv(name) ?? getenv(legacy)).map { String(cString: $0) }
+        unsetenv(name)
+        unsetenv(legacy)
+        return value
+    }
+    static let videoDriver = takeDriver("SDL_VIDEO_DRIVER", legacy: "SDL_VIDEODRIVER")
+    static let audioDriver = takeDriver("SDL_AUDIO_DRIVER", legacy: "SDL_AUDIODRIVER")
 
     /// The desktop's scaling of the primary display, as the native display
     /// gives it: its pixels per window coordinate (1.25 on a desktop scaled
