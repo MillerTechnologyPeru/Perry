@@ -25,6 +25,42 @@ private func discoverySession(_ pointer: UnsafeMutableRawPointer?) -> RoutingDis
     pointer.flatMap { NSObject($0).as(RoutingDiscoverySession.self) }
 }
 
+@c(_MRActiveEndpointTypeForCurrentApplication)
+public func MRActiveEndpointTypeForCurrentApplication() -> UInt {
+    0 // UserSelected
+}
+
+enum RoutingCallbacks {
+    typealias Work = @convention(c) (UnsafeMutableRawPointer?) -> Void
+    typealias Dispatch = @convention(c) (UnsafeMutableRawPointer, UnsafeMutableRawPointer?, Work) -> Void
+
+    nonisolated(unsafe) static var dispatch: Dispatch?
+    nonisolated(unsafe) static var mainQueue: UnsafeMutableRawPointer?
+
+    static let finish: Work = { context in
+        guard let context else { return }
+        let block = Unmanaged<ObjCBlock>.fromOpaque(context).takeRetainedValue()
+        typealias Completion = @convention(c) (UnsafeMutableRawPointer, UnsafeMutableRawPointer?) -> Void
+        ObjCRuntime.autoreleasepool {
+            block.function(as: Completion.self)(block.object, nil)
+        }
+    }
+}
+
+@c(_MRAVEndpointResolveActiveSystemEndpointWithType)
+public func MRAVEndpointResolveActiveSystemEndpointWithType(
+    _ type: UInt, _ timeout: Double, _ queue: UnsafeMutableRawPointer?, _ completion: UnsafeMutableRawPointer?
+) {
+    guard let completion else { return }
+    // Local playback uses Core Audio. There is no active MediaRemote endpoint.
+    let context = Unmanaged.passRetained(ObjCBlock(objCArgument: completion)).toOpaque()
+    if let dispatch = RoutingCallbacks.dispatch, let queue = queue ?? RoutingCallbacks.mainQueue {
+        dispatch(queue, context, RoutingCallbacks.finish)
+    } else {
+        RoutingCallbacks.finish(context)
+    }
+}
+
 @c(_MRAVRoutingDiscoverySessionCreate)
 public func MRAVRoutingDiscoverySessionCreate(_ endpointFeatures: UInt32) -> UnsafeMutableRawPointer? {
     let session = RoutingDiscoverySession()
