@@ -27,21 +27,22 @@ struct UIKitCoreTextHost: CoreTextHost, @unchecked Sendable {
         return EngineMetrics(ascent: Double(font.ascender()), descent: Double(-font.descender()), leading: Double(font.leading()))
     }
 
+    func name(of font: NSObject) -> String { font.as(UIFont.self)?.state.name ?? "" }
+
     func paragraph(_ style: NSObject) -> EngineParagraph {
-        guard let state = style.as(NSParagraphStyle.self)?.state else {
-            let (locations, interval) = TabStops.of(style)
-            return EngineParagraph(tabStops: locations.isEmpty ? nil : locations.map { .init(location: Double($0), alignment: 0, options: nil) },
-                                   tabInterval: Double(interval), direction: -1)
-        }
-        return EngineParagraph(tabStops: state.tabStops.map(TabStops.tabs), tabInterval: Double(state.defaultTabInterval),
-                               direction: state.baseWritingDirection)
+        if let style = style.as(NSParagraphStyle.self) { return style.engineParagraph }
+        var paragraph = EngineParagraph()
+        (paragraph.tabs, paragraph.tabInterval) = (TabStops.array(style), Double(TabStops.of(style).interval))
+        return paragraph
     }
 
-    func delegate(_ object: NSObject) -> (width: Double, metrics: EngineMetrics)? {
-        RunDelegates.metrics(object).map {
-            (Double($0.width), EngineMetrics(ascent: Double($0.ascent), descent: Double($0.descent), leading: 0))
-        }
+    func tab(_ object: NSObject) -> EngineParagraph.Tab? {
+        object.as(NSTextTab.self).map { .init(location: Double($0.location), alignment: $0.alignment, options: $0.options) } ?? TabStops.tab(object)
     }
+
+    func tab(_ tab: EngineParagraph.Tab) -> NSObject { NSTextTab.make(tab) }
+
+    func delegate(_ object: NSObject) -> (width: Double, metrics: EngineMetrics)? { CTRunDelegate.callbacks(object)?.measure() }
 
     func glyphInfo(_ object: NSObject) -> (glyph: UInt16, baseString: String)? {
         object.as(CTGlyphInfo.self).map { ($0.glyph, $0.baseString) }
@@ -49,17 +50,16 @@ struct UIKitCoreTextHost: CoreTextHost, @unchecked Sendable {
 }
 
 extension TabStops {
-    /// The stops of an array of NSTextTabs, for the engine.
-    static func tabs(_ stops: NSObject) -> [EngineParagraph.Tab] {
+    /// Another provider's NSTextTab.
+    static func tab(_ tab: NSObject) -> EngineParagraph.Tab? {
         typealias Alignment = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer) -> Int
         typealias Options = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer) -> UnsafeMutableRawPointer?
         typealias Location = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer) -> CGFloat
-        return stops.unsafeCast(to: NSArray.self).elements.map { tab in
-            let location = unsafeBitCast(ObjCRuntime.msgSend, to: Location.self)(tab.objcObject, ObjCRuntime.selector("location"))
-            let alignment = unsafeBitCast(ObjCRuntime.msgSend, to: Alignment.self)(tab.objcObject, ObjCRuntime.selector("alignment"))
-            let options = unsafeBitCast(ObjCRuntime.msgSend, to: Options.self)(tab.objcObject, ObjCRuntime.selector("options"))
-            return EngineParagraph.Tab(location: Double(location), alignment: AppTextAlignment.convert(alignment), options: options.map(NSObject.init))
-        }
+        guard tab.responds(to: "initWithTextAlignment:location:options:") else { return nil }
+        let location = unsafeBitCast(ObjCRuntime.msgSend, to: Location.self)(tab.objcObject, ObjCRuntime.selector("location"))
+        let alignment = unsafeBitCast(ObjCRuntime.msgSend, to: Alignment.self)(tab.objcObject, ObjCRuntime.selector("alignment"))
+        let options = unsafeBitCast(ObjCRuntime.msgSend, to: Options.self)(tab.objcObject, ObjCRuntime.selector("options"))
+        return EngineParagraph.Tab(location: Double(location), alignment: AppTextAlignment.convert(alignment), options: options.map(NSObject.init))
     }
 }
 
@@ -84,14 +84,29 @@ extension Typesetting {
 
     /// Draws some of an engine's run, the line's origin at the context's
     /// text position, in its text's color, black without one, or the
-    /// context's own when the text says so.
+    /// context's own when the text says so. Outlines and lines under it have
+    /// the same color, if the text gives them none.
     static func draw(_ run: EngineRun, _ part: Range<Int>, in context: UnsafeMutableRawPointer) {
-        let (color, fromContext) = LineSegments.color(run.attributes?.as(NSDictionary.self))
+        let attributes = run.attributes?.as(NSDictionary.self)
+        let (color, fromContext) = LineSegments.color(attributes)
+        func setStrokeColor(_ keys: String..., or other: UIColor?) {
+            for key in keys {
+                guard let color = attributes?.object(forKey: key) else { continue }
+                let own = color.as(UIColor.self) ?? UIColor.color(UIColor.objCClass, cgColor: color.objcObject)
+                return withExtendedLifetime(own) { CG.setStrokeColorWithColor(context, own.state.makeCGColor()) }
+            }
+            if let other { withExtendedLifetime(other) { CG.setStrokeColorWithColor(context, other.state.makeCGColor()) } }
+        }
         CG.saveGState(context)
         defer { CG.restoreGState(context) }
         if !fromContext, let color {
             withExtendedLifetime(color) { CG.setFillColorWithColor(context, color.state.makeCGColor()) }
         }
+        if run.isUnderlined {
+            setStrokeColor("CTUnderlineColor", "NSUnderlineColor", or: fromContext ? nil : color)
+            run.drawUnderline(part, in: context)
+        }
+        if run.strokeWidth != 0 { setStrokeColor("CTStrokeColor", "NSStrokeColor", or: color ?? .black()) }
         run.draw(part, in: context)
     }
 

@@ -32,6 +32,16 @@ final class FontState {
 
     var scaled: Cairo.ScaledFont { font.scaledFont }
 
+    /// How far above and below the baseline lines reach, and what goes
+    /// between them, as the font's horizontal header gives them. Cairo's
+    /// ascent is its tallest glyph's.
+    private(set) lazy var lineMetrics: (ascent: Int32, descent: Int32, leading: Int32) = scaled.withUnsafePointer { scaledFont in
+        guard let face = cairo_ft_scaled_font_lock_face(scaledFont) else { return (0, 0, 0) }
+        defer { cairo_ft_scaled_font_unlock_face(scaledFont) }
+        let (ascent, descent) = (Int32(face.pointee.ascender), Int32(face.pointee.descender))
+        return (ascent, descent, max(0, Int32(face.pointee.height) - ascent + descent))
+    }
+
     /// The font file's bytes, read once.
     private(set) lazy var bytes: [UInt8]? = {
         guard let path = font.file?.path, let data = NSData.make(contentsOfFile: path) else { return nil }
@@ -198,9 +208,9 @@ public func CGFontCopyPostScriptName(_ font: Ref?) -> Ref? {
 // Metrics, in the font's units.
 
 @c(_CGFontGetUnitsPerEm) public func CGFontGetUnitsPerEm(_ font: Ref?) -> Int32 { Int32(Fonts.state(font)?.scaled.unitsPerEm ?? 0) }
-@c(_CGFontGetAscent) public func CGFontGetAscent(_ font: Ref?) -> Int32 { Int32(Fonts.state(font)?.scaled.ascent ?? 0) }
-@c(_CGFontGetDescent) public func CGFontGetDescent(_ font: Ref?) -> Int32 { Int32(Fonts.state(font)?.scaled.descent ?? 0) }
-@c(_CGFontGetLeading) public func CGFontGetLeading(_ font: Ref?) -> Int32 { Int32(Fonts.state(font)?.scaled.leading ?? 0) }
+@c(_CGFontGetAscent) public func CGFontGetAscent(_ font: Ref?) -> Int32 { Fonts.state(font)?.lineMetrics.ascent ?? 0 }
+@c(_CGFontGetDescent) public func CGFontGetDescent(_ font: Ref?) -> Int32 { Fonts.state(font)?.lineMetrics.descent ?? 0 }
+@c(_CGFontGetLeading) public func CGFontGetLeading(_ font: Ref?) -> Int32 { Fonts.state(font)?.lineMetrics.leading ?? 0 }
 @c(_CGFontGetCapHeight) public func CGFontGetCapHeight(_ font: Ref?) -> Int32 { Int32(Fonts.state(font)?.scaled.capHeight ?? 0) }
 @c(_CGFontGetXHeight) public func CGFontGetXHeight(_ font: Ref?) -> Int32 { Int32(Fonts.state(font)?.scaled.xHeight ?? 0) }
 @c(_CGFontGetNumberOfGlyphs) public func CGFontGetNumberOfGlyphs(_ font: Ref?) -> Int { Fonts.state(font)?.scaled.glyphCount ?? 0 }

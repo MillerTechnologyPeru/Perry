@@ -13,12 +13,17 @@ public final class EngineText: @unchecked Sendable {
         /// A glyph info's glyph, drawn in place of the characters.
         var glyph: UInt16?
         var metrics: EngineMetrics
+        /// How much higher than its ascent a line of it is in a frame.
+        var ascentInFrames = 0.0
+        var paragraph = ParagraphStyle()
     }
 
     /// What finds fonts and remembers what was shaped, for all text.
     private static let shaper = TextShaper(fallback: Fallback())
 
     let attributes: [Attributes]
+    /// Where each starts in the string.
+    private let starts: [Int]
     let typesetter: Typesetter
 
     /// The string's length, in UTF-16 units.
@@ -37,7 +42,7 @@ public final class EngineText: @unchecked Sendable {
         let attributesAt = unsafeBitCast(ObjCRuntime.msgSend, to: AttributesAt.self)
         let selector = ObjCRuntime.selector("attributesAtIndex:effectiveRange:")
 
-        var attributes: [Attributes] = [], runs: [StyleRun] = []
+        var attributes: [Attributes] = [], starts: [Int] = [], runs: [StyleRun] = []
         var direction = WritingDirection.natural
         var start = 0
         while start < units.count {
@@ -50,9 +55,11 @@ public final class EngineText: @unchecked Sendable {
             var style = TextStyle(font: Font(face: face, size: size))
             style.tag = attributes.count
             var own = Attributes(dictionary: dictionary, font: font, metrics: host.metrics(of: font))
+            own.ascentInFrames = Self.ascentInFrames(of: font, own.metrics)
             if let dictionary {
                 if let paragraph = dictionary.object(forKey: "NSParagraphStyle").map(host.paragraph) {
-                    style.tabs = Self.tabs(paragraph)
+                    style.tabs = paragraph.tabStops
+                    own.paragraph = paragraph.style
                     if start == 0 { direction = paragraph.direction == 0 ? .leftToRight : paragraph.direction == 1 ? .rightToLeft : .natural }
                 }
                 style.language = dictionary.object(forKey: "NSLanguage").map { String(objCArgument: $0.objcObject) }
@@ -85,29 +92,26 @@ public final class EngineText: @unchecked Sendable {
                 runs.append(StyleRun(range: start ..< end, style: style))
             }
             attributes.append(own)
+            starts.append(start)
             start = end
         }
         let forced = options.flatMap { Wrapped.Dictionary($0).object(forKey: "CTTypesetterOptionForcedEmbeddingLevel") }
             .map { UInt8(clamping: Wrapped.Number($0.objcObject).integerValue() & 1) }
         self.attributes = attributes
+        self.starts = starts
         typesetter = Typesetter(StyledText(utf16: units, runs: runs), direction: direction, level: forced, shaper: Self.shaper,
                                 words: Words.starts)
         count = units.count
     }
 
-    private static func tabs(_ paragraph: EngineParagraph) -> TabStops {
-        guard let tabs = paragraph.tabStops else { return TabStops(interval: paragraph.tabInterval > 0 ? paragraph.tabInterval : 28) }
-        return TabStops(tabs.map { tab in
-            var terminators: Set<Unicode.Scalar> = []
-            // The characters of a set can't be listed, but these are what a
-            // column of numbers may line up at.
-            if let options = tab.options, let set = Wrapped.Dictionary(options.objcObject).object(forKey: "NSTabColumnTerminatorsAttributeName") {
-                let set = Wrapped.CharacterSet(set.objcObject)
-                terminators = Set((UInt16(0x20) ... 0xFF).filter(set.contains).compactMap(Unicode.Scalar.init))
-            }
-            return TabStop(at: tab.location, alignment: tab.alignment == 1 ? .center : tab.alignment == 2 ? .end : .start,
-                           terminators: terminators)
-        }, interval: paragraph.tabInterval)
+    /// What the string gives the character at an index; nil for an empty one.
+    func attributes(at index: Int) -> Attributes? {
+        var low = 0, high = starts.count
+        while low < high {
+            let middle = (low + high) / 2
+            if starts[middle] <= index { low = middle + 1 } else { high = middle }
+        }
+        return low > 0 ? attributes[low - 1] : nil
     }
 
     /// The characters a CFRange names; a length of 0 is to the string's end.
@@ -136,8 +140,10 @@ public final class EngineLine: @unchecked Sendable {
     private let text: EngineText
     private let offset: Double
     private let line: Line
-    /// The line whose runs stand for the text left out of this one.
-    private let token: EngineLine?
+    /// The text of the runs that stand for what is left out of this line.
+    private let tokenText: EngineText?
+    /// How tall its paragraph's style makes it in a frame.
+    private let styledMetrics: EngineMetrics?
 
     /// The characters of its string it was made from; a truncated line's
     /// are its original's.
@@ -147,8 +153,8 @@ public final class EngineLine: @unchecked Sendable {
     private var madeRuns: [EngineRun]?
     private var madeCarets: [Line.Caret]?
 
-    fileprivate init(text: EngineText, range: Range<Int>, offset: Double, line: Line, token: EngineLine? = nil) {
-        (self.text, self.range, self.offset, self.line, self.token) = (text, range, offset, line, token)
+    init(text: EngineText, range: Range<Int>, offset: Double, line: Line, tokenText: EngineText? = nil, metrics: EngineMetrics? = nil) {
+        (self.text, self.range, self.offset, self.line, self.tokenText, styledMetrics) = (text, range, offset, line, tokenText, metrics)
     }
 
     /// The runs, from left to right.
@@ -156,7 +162,7 @@ public final class EngineLine: @unchecked Sendable {
         lock.withLock {
             if let madeRuns { return madeRuns }
             let runs = line.runs.filter { !$0.run.glyphs.isEmpty }.map { placed in
-                EngineRun(placed, attributes: attributes(of: placed))
+                EngineRun(placed, attributes: attributes(of: placed), end: line.width - line.trailingWhitespaceWidth)
             }
             madeRuns = runs
             return runs
@@ -164,7 +170,7 @@ public final class EngineLine: @unchecked Sendable {
     }
 
     private func attributes(of placed: PlacedRun) -> EngineText.Attributes? {
-        let owner = placed.isToken ? token?.text : text
+        let owner = placed.isToken ? tokenText : text
         let tag = placed.run.style.tag
         return owner.flatMap { $0.attributes.indices.contains(tag) ? $0.attributes[tag] : nil }
     }
@@ -176,7 +182,7 @@ public final class EngineLine: @unchecked Sendable {
     /// The runs' greatest ascent, descent and leading; none for an empty
     /// line, as on Darwin.
     public var metrics: EngineMetrics {
-        runs.reduce(EngineMetrics(ascent: 0, descent: 0, leading: 0)) { most, run in
+        styledMetrics ?? runs.reduce(EngineMetrics(ascent: 0, descent: 0, leading: 0)) { most, run in
             EngineMetrics(ascent: max(most.ascent, run.metrics.ascent), descent: max(most.descent, run.metrics.descent),
                           leading: max(most.leading, run.metrics.leading))
         }
@@ -243,7 +249,7 @@ public final class EngineLine: @unchecked Sendable {
         if self.width <= width || line.runs.contains(where: \.isToken) { return self }
         let truncation: Typesetter.Truncation = type == 0 ? .start : type == 2 ? .middle : .end
         return text.typesetter.truncatedLine(range, width: width, at: truncation, token: token?.line, offset: offset).map {
-            EngineLine(text: text, range: range, offset: offset, line: $0, token: token)
+            EngineLine(text: text, range: range, offset: offset, line: $0, tokenText: token?.text)
         }
     }
 
@@ -265,6 +271,8 @@ public final class EngineRun: @unchecked Sendable {
     private let entry: Faces.Entry?
     private let size: Double
     private let isBox: Bool
+    /// Where the line's text ends, without the spaces after it.
+    private let end: Double
 
     // Kept in memory of their own, which CTRunGetGlyphsPtr and the rest
     // point into.
@@ -283,7 +291,7 @@ public final class EngineRun: @unchecked Sendable {
     private let lock = Lock()
     private var madeAttributes: NSObject?
 
-    fileprivate init(_ placed: PlacedRun, attributes: EngineText.Attributes?) {
+    fileprivate init(_ placed: PlacedRun, attributes: EngineText.Attributes?, end: Double) {
         func buffer<Element>(_ values: [Element]) -> UnsafeMutableBufferPointer<Element> {
             let buffer = UnsafeMutableBufferPointer<Element>.allocate(capacity: values.count)
             _ = buffer.initialize(fromContentsOf: values)
@@ -295,6 +303,7 @@ public final class EngineRun: @unchecked Sendable {
         own = attributes
         size = run.font.size
         isBox = run.style.box != nil
+        self.end = end
         let entry = Faces.entry(run.font.face)
         self.entry = entry
 
@@ -388,8 +397,61 @@ public final class EngineRun: @unchecked Sendable {
         return union
     }
 
-    /// Draws some of the glyphs in the context's fill color, the line's
-    /// origin at the context's text position.
+    private func number(_ key: String) -> Double {
+        own?.dictionary.flatMap { Wrapped.Dictionary($0.objcObject).object(forKey: key) }.map { Wrapped.Number($0.objcObject).doubleValue() } ?? 0
+    }
+
+    /// How wide its glyphs' outlines are drawn, in hundredths of the font's
+    /// size: instead of filling them, or with it if negative. 0 for none.
+    public var strokeWidth: Double { number("NSStrokeWidth") }
+
+    /// Whether drawUnderline draws something.
+    public var isUnderlined: Bool { underlineStyle != 0 }
+
+    /// CTUnderlineStyle: single 1, thick 2, double 9. Patterns, in the
+    /// higher bits, are drawn as plain lines.
+    private var underlineStyle: Int { Int(number("NSUnderline")) & 0xFF }
+
+    /// Draws the line under some of the glyphs in the context's stroke color,
+    /// the line's origin at the context's text position. There is none under
+    /// the spaces a line ends with.
+    public func drawUnderline(_ part: Range<Int>, in context: UnsafeMutableRawPointer) {
+        guard let last = part.last, let position = Graphics.getTextPosition?(context) else { return }
+        let left = positions[part.lowerBound].x, right = min(positions[last].x + advances[last].width, CGFloat(end))
+        guard left < right else { return }
+        let (place, thickness) = underline
+        // Each line's middle, from the baseline, and its thickness.
+        let lines: [(Double, Double)] = switch underlineStyle {
+        case 2: [(place - thickness / 2, thickness * 2)]
+        case 9: [(place, thickness / 2), (place - thickness, thickness / 2)]
+        default: [(place, thickness)]
+        }
+        for (middle, thickness) in lines {
+            let y = position.y + CGFloat(middle)
+            Graphics.setLineWidth?(context, CGFloat(thickness))
+            Graphics.strokeLineSegments?(context, [CGPoint(x: position.x + left, y: y), CGPoint(x: position.x + right, y: y)], 2)
+        }
+    }
+
+    /// Where the font's post table has underlines, from the baseline to the
+    /// middle, and how thick; as most fonts do without one.
+    private var underline: (position: Double, thickness: Double) {
+        if let entry, let units = Graphics.unitsPerEm?(entry.cgFont), units > 0, let table = Graphics.copyTable?(entry.cgFont, 0x706F_7374) {
+            defer { ObjCRuntime.release(table) }
+            let data = Wrapped.Data(table)
+            if data.length() >= 12, let bytes = data.bytes() {
+                func value(_ offset: Int) -> Double {
+                    Double(Int16(bigEndian: bytes.loadUnaligned(fromByteOffset: offset, as: Int16.self))) * size / Double(units)
+                }
+                if value(10) > 0 { return (value(8), value(10)) }
+            }
+        }
+        return (-size / 10, size / 20)
+    }
+
+    /// Draws some of the glyphs in the context's fill color, and its stroke
+    /// color if they have outlines, the line's origin at the context's text
+    /// position. The context keeps how it was set to.
     public func draw(_ part: Range<Int>, in context: UnsafeMutableRawPointer) {
         guard !isBox || own?.glyph != nil, let entry, let setFont = Graphics.setFont, let setFontSize = Graphics.setFontSize,
               let showGlyphs = Graphics.showGlyphs else { return }
@@ -399,6 +461,11 @@ public final class EngineRun: @unchecked Sendable {
         guard !shown.isEmpty else { return }
         setFont(context, entry.cgFont)
         setFontSize(context, CGFloat(size))
+        if strokeWidth != 0 {
+            Graphics.setLineWidth?(context, CGFloat(abs(strokeWidth) / 100 * size))
+            // kCGTextStroke or kCGTextFillStroke.
+            Graphics.setTextDrawingMode?(context, strokeWidth > 0 ? 1 : 2)
+        }
         showGlyphs(context, shown.map { glyphs[$0] }, shown.map { positions[$0] }, shown.count)
     }
 }

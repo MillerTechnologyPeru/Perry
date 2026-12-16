@@ -36,8 +36,15 @@ public protocol CoreTextHost: Sendable {
     /// What CTFontGetAscent, CTFontGetDescent and CTFontGetLeading give.
     func metrics(of font: NSObject) -> EngineMetrics
 
-    /// A paragraph style's tab stops and direction.
+    /// A font's PostScript name.
+    func name(of font: NSObject) -> String
+
+    /// A paragraph style's settings.
     func paragraph(_ style: NSObject) -> EngineParagraph
+
+    /// What an NSTextTab has, nil for another object; and a new one.
+    func tab(_ object: NSObject) -> EngineParagraph.Tab?
+    func tab(_ tab: EngineParagraph.Tab) -> NSObject
 
     /// A run delegate's width, ascent and descent; nil for another object.
     func delegate(_ object: NSObject) -> (width: Double, metrics: EngineMetrics)?
@@ -54,32 +61,6 @@ public struct EngineMetrics: Sendable {
 
     public init(ascent: Double, descent: Double, leading: Double) {
         (self.ascent, self.descent, self.leading) = (ascent, descent, leading)
-    }
-}
-
-public struct EngineParagraph {
-    public struct Tab {
-        public var location: Double
-        /// NSTextAlignment, as iOS numbers it: left 0, center 1, right 2.
-        public var alignment: Int
-        /// An NSTextTab's options.
-        public var options: NSObject?
-
-        public init(location: Double, alignment: Int, options: NSObject?) {
-            (self.location, self.alignment, self.options) = (location, alignment, options)
-        }
-    }
-
-    /// nil for Core Text's default stops.
-    public var tabStops: [Tab]?
-    /// How far apart stops after the last are; 0 for none, or for Core
-    /// Text's own with its default stops.
-    public var tabInterval: Double
-    /// NSWritingDirection: natural -1, left to right 0, right to left 1.
-    public var direction: Int
-
-    public init(tabStops: [Tab]?, tabInterval: Double, direction: Int) {
-        (self.tabStops, self.tabInterval, self.direction) = (tabStops, tabInterval, direction)
     }
 }
 
@@ -113,6 +94,19 @@ enum Graphics {
     static let setFontSize: (@convention(c) (Ref, CGFloat) -> Void)? = bind("CGContextSetFontSize")
     static let showGlyphs: (@convention(c) (Ref, UnsafePointer<UInt16>?, UnsafePointer<CGPoint>?, Int) -> Void)?
         = bind("CGContextShowGlyphsAtPositions")
+    static let copyTable: (@convention(c) (Ref, UInt32) -> Ref)? = bind("CGFontCopyTableForTag")
+    static let saveGState: (@convention(c) (Ref) -> Void)? = bind("CGContextSaveGState")
+    static let restoreGState: (@convention(c) (Ref) -> Void)? = bind("CGContextRestoreGState")
+    static let translateCTM: (@convention(c) (Ref, CGFloat, CGFloat) -> Void)? = bind("CGContextTranslateCTM")
+    static let rotateCTM: (@convention(c) (Ref, CGFloat) -> Void)? = bind("CGContextRotateCTM")
+    static let setTextPosition: (@convention(c) (Ref, CGFloat, CGFloat) -> Void)? = bind("CGContextSetTextPosition")
+    static let getTextPosition: (@convention(c) (Ref) -> CGPoint)? = bind("CGContextGetTextPosition")
+    static let setTextDrawingMode: (@convention(c) (Ref, Int32) -> Void)? = bind("CGContextSetTextDrawingMode")
+    static let setLineWidth: (@convention(c) (Ref, CGFloat) -> Void)? = bind("CGContextSetLineWidth")
+    static let strokeLineSegments: (@convention(c) (Ref, UnsafePointer<CGPoint>?, Int) -> Void)? = bind("CGContextStrokeLineSegments")
+    static let pathApply: (@convention(c) (Ref, UnsafeMutableRawPointer?,
+                                           @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?) -> Void) -> Void)?
+        = bind("CGPathApply")
 }
 
 // MARK: - Fonts
@@ -237,6 +231,18 @@ enum Wrapped {
         @ObjCMethod("count") func count() -> UInt
         @ObjCMethod("objectAtIndex:") func object(at index: UInt) -> NSObject
         var elements: [NSObject] { (0 ..< count()).map { object(at: $0) } }
+    }
+
+    @ObjCWrapper("NSMutableArray")
+    class MutableArray: Array {
+        @ObjCClassMethod("array") static func empty() -> MutableArray
+        @ObjCMethod("addObject:") func add(_ object: NSObject)
+    }
+
+    @ObjCWrapper("NSData")
+    class Data: NSObject {
+        @ObjCMethod("length") func length() -> UInt
+        @ObjCMethod("bytes") func bytes() -> UnsafeMutableRawPointer?
     }
 
     @ObjCWrapper("NSNumber")
