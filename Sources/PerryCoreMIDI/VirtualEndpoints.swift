@@ -26,7 +26,9 @@ public func MIDIDestinationCreate(_ client: UInt32, _ name: UnsafeMutableRawPoin
 
 @c(_MIDIEndpointDispose)
 public func MIDIEndpointDispose(_ endpoint: UInt32) -> Int32 {
-    CoreMIDI.MIDIEndpointDispose(endpoint)
+    let status = CoreMIDI.MIDIEndpointDispose(endpoint)
+    if status == 0 { MIDIServices.lock.withLock { MIDIProperties.remove(endpoint) } }
+    return status
 }
 
 @c(_MIDIReceived)
