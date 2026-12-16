@@ -31,6 +31,11 @@ final class TypesetState: ObjectState {
     /// engine is on.
     var engineText: EngineText?
     var engineLine: EngineLine?
+    /// A frame set by the engine, and the path and attributes it was made
+    /// with.
+    var engineFrame: EngineFrame?
+    var path: NSObject?
+    var frameAttributes: NSObject?
     required init() {}
 }
 
@@ -55,6 +60,8 @@ enum Typesetting {
 
 @ObjCClass("__NSCFFramesetter")
 final class CTFramesetter: NSObject {
+    @ObjCMethod("_cfTypeID") func cfTypeID() -> UInt { CoreTextTypeIDs.framesetter }
+
     @ObjCMethod("dealloc")
     func dealloc() {
         Typesetting.states.remove(objcObject)
@@ -64,6 +71,8 @@ final class CTFramesetter: NSObject {
 
 @ObjCClass("__NSCFFrame")
 final class CTFrame: NSObject {
+    @ObjCMethod("_cfTypeID") func cfTypeID() -> UInt { CoreTextTypeIDs.frame }
+
     @ObjCMethod("dealloc")
     func dealloc() {
         Typesetting.states.remove(objcObject)
@@ -71,7 +80,7 @@ final class CTFrame: NSObject {
     }
 }
 
-// MARK: Fonts and paragraph styles
+// MARK: Fonts
 
 /// The font of that PostScript or family name, or the system font.
 @c(_CTFontCreateWithName)
@@ -79,41 +88,6 @@ public func CTFontCreateWithName(_ name: UnsafeMutableRawPointer?, _ size: CGFlo
     let fontName = name.map { String(objCArgument: $0) } ?? ".SFUI-Regular"
     let font = UIFont.make(name: fontName, size: size > 0 ? size : 12, weight: 0)
     return ObjCRuntime.retain(font.objcObject)
-}
-
-/// CTParagraphStyleSetting: the specifier, the value's size and the value.
-struct CTParagraphStyleSetting {
-    var spec: UInt32
-    var valueSize: Int
-    var value: UnsafeRawPointer?
-}
-
-/// A paragraph style from CoreText's settings: alignment (its order is
-/// left, right, center, justified, natural; NSTextAlignment's is left,
-/// center, right), line breaking, spacing and indents.
-@c(_CTParagraphStyleCreate)
-public func CTParagraphStyleCreate(_ settings: UnsafeRawPointer?, _ count: Int) -> UnsafeMutableRawPointer? {
-    let style = NSMutableParagraphStyle.objCClass.object.allocated().initialized().unsafeCast(to: NSMutableParagraphStyle.self)
-    let list = settings?.assumingMemoryBound(to: CTParagraphStyleSetting.self)
-    for index in 0..<max(count, 0) {
-        guard let setting = list?[index], let value = setting.value else { continue }
-        func float() -> CGFloat { setting.valueSize >= 8 ? value.load(as: CGFloat.self) : 0 }
-        switch setting.spec {
-        case 0:     // alignment, a uint8_t
-            let alignment = Int(value.load(as: UInt8.self))
-            style.setAlignment([0, 2, 1, 3, 4][min(alignment, 4)])
-        case 6:     // line break mode, a uint8_t
-            style.setLineBreakMode(Int(value.load(as: UInt8.self)))
-        case 1: style.setFirstLineHeadIndent(float())
-        case 4:     // tab stops, a CFArray of CTTextTabs
-            if setting.valueSize >= 8, let stops = value.load(as: UnsafeMutableRawPointer?.self) { style.setTabStops(NSObject(stops)) }
-        case 5: style.setDefaultTabInterval(float())
-        case 10: style.setParagraphSpacing(float())
-        case 11, 13: style.setLineSpacing(float())     // line spacing, or the maximum
-        default: break
-        }
-    }
-    return ObjCRuntime.retain(style.objcObject)
 }
 
 // MARK: Framesetters
@@ -127,33 +101,55 @@ public func CTFramesetterCreateWithAttributedString(_ string: UnsafeMutableRawPo
     return framesetter
 }
 
-/// The size the text takes within `constraints`, all of it.
+/// A framesetter of a typesetter's string, whose lines are cut from it.
+@c(_CTFramesetterCreateWithTypesetter)
+public func CTFramesetterCreateWithTypesetter(_ typesetter: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    guard let typesetter, let (_, string) = Typesetting.state(typesetter) else { return nil }
+    let framesetter = Typesetting.make(CTFramesetter.objCClass, string)
+    let state = Typesetting.states[framesetter]
+    (state.typesetter, state.engineText) = (NSObject(typesetter), Typesetting.engineText(typesetter))
+    return framesetter
+}
+
+/// The size the text takes within `constraints`: what of it fits with the
+/// engine, else all of it.
 @c(_CTFramesetterSuggestFrameSizeWithConstraints)
 public func CTFramesetterSuggestFrameSizeWithConstraints(_ framesetter: UnsafeMutableRawPointer?, _ range: PerryCFRange, _ attributes: UnsafeMutableRawPointer?,
                                                          _ constraints: CGSize, _ fitRange: UnsafeMutablePointer<PerryCFRange>?) -> CGSize {
     guard let (_, string) = Typesetting.state(framesetter) else { return .zero }
+    if let text = Typesetting.engineText(framesetter) {
+        let (size, fits) = text.suggestedSize(text.characters(range.location, range.length), attributes: attributes, constraints: constraints)
+        fitRange?.pointee = PerryCFRange(location: fits.lowerBound, length: fits.count)
+        return size
+    }
     let width = constraints.width > 0 && constraints.width < 1e8 ? constraints.width : .greatestFiniteMagnitude
     let height = constraints.height > 0 && constraints.height < 1e8 ? constraints.height : .greatestFiniteMagnitude
-    if let text = Typesetting.engineText(framesetter) {
-        let frame = TypesetState()
-        frame.box = CGRect(origin: .zero, size: constraints)
-        let size = FrameLines.layOut(frame, string: string, engine: text, from: max(range.location, 0), length: range.length > 0 ? range.length : nil)
-        fitRange?.pointee = PerryCFRange(location: max(range.location, 0), length: frame.visibleLength)
-        return CGSize(width: ceil(size.width), height: ceil(size.height))
-    }
     let layout = AttributedLayout(string, size: CGSize(width: width, height: height), lineLimit: 0)
     fitRange?.pointee = PerryCFRange(location: 0, length: Int(string.length()))
     return CGSize(width: ceil(layout.size.width), height: ceil(layout.size.height))
 }
 
-/// The text laid out in the path's bounding box.
+/// The text laid out in the path, as the attributes say; without the
+/// engine, in its bounding box.
 @c(_CTFramesetterCreateFrame)
 public func CTFramesetterCreateFrame(_ framesetter: UnsafeMutableRawPointer?, _ range: PerryCFRange, _ path: UnsafeMutableRawPointer?,
                                      _ attributes: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
     guard let (_, string) = Typesetting.state(framesetter) else { return nil }
     let frame = Typesetting.make(CTFrame.objCClass, string, box: path.map { CG.pathGetBoundingBox($0) } ?? .zero)
-    FrameLines.layOut(Typesetting.states[frame], string: string, engine: Typesetting.engineText(framesetter), from: max(range.location, 0),
-                      length: range.length > 0 ? range.length : nil)
+    let state = Typesetting.states[frame]
+    (state.path, state.frameAttributes) = (path.map(NSObject.init), attributes.map(NSObject.init))
+    if let text = Typesetting.engineText(framesetter) {
+        let engine = text.frame(text.characters(range.location, range.length), path: path, attributes: attributes)
+        let lines = NSMutableArray.empty()
+        for line in engine.lines {
+            let line = Typesetting.make(line, string)
+            lines.add(NSObject(line))
+            ObjCRuntime.release(line)
+        }
+        (state.engineFrame, state.lines) = (engine, lines)
+    } else {
+        FrameLines.layOut(state, string: string, from: max(range.location, 0), length: range.length > 0 ? range.length : nil)
+    }
     return frame
 }
 
@@ -176,14 +172,8 @@ private func runColor(_ string: NSAttributedString, _ layout: AttributedLayout) 
 @c(_CTFrameDraw)
 public func CTFrameDraw(_ frame: UnsafeMutableRawPointer?, _ context: UnsafeMutableRawPointer?) {
     guard let (state, string) = Typesetting.state(frame), let context else { return }
+    if let engine = state.engineFrame { return engine.draw(in: context) { Typesetting.draw($0, in: context) } }
     let box = state.box
-    if let lines = state.lines?.elements, !lines.isEmpty, lines.allSatisfy({ Typesetting.engineLine($0.objcObject) != nil }) {
-        for (line, origin) in zip(lines, state.origins) {
-            CG.setTextPosition(context, box.minX + origin.x, box.minY + origin.y)
-            CTLineDraw(line.objcObject, context)
-        }
-        return
-    }
     let layout = AttributedLayout(string, size: box.size, lineLimit: 0)
     let (color, fromContext) = runColor(string, layout)
     Graphics.push(context)
@@ -202,20 +192,31 @@ public func CTFrameDraw(_ frame: UnsafeMutableRawPointer?, _ context: UnsafeMuta
 
 @c(_CTFrameGetStringRange)
 public func CTFrameGetStringRange(_ frame: UnsafeMutableRawPointer?) -> PerryCFRange {
-    PerryCFRange(location: 0, length: Int(Typesetting.state(frame)?.string.length() ?? 0))
+    if let range = Typesetting.state(frame)?.state.engineFrame?.range { return PerryCFRange(location: range.lowerBound, length: range.count) }
+    return PerryCFRange(location: 0, length: Int(Typesetting.state(frame)?.string.length() ?? 0))
 }
 
 /// What of the string the frame's lines hold: the lines that fit its box.
 @c(_CTFrameGetVisibleStringRange)
 public func CTFrameGetVisibleStringRange(_ frame: UnsafeMutableRawPointer?) -> PerryCFRange {
+    if let range = Typesetting.state(frame)?.state.engineFrame?.visibleRange { return PerryCFRange(location: range.lowerBound, length: range.count) }
     guard let (state, _) = Typesetting.state(frame), let first = state.lines?.elements.first else { return CTFrameGetStringRange(frame) }
     let start = Typesetting.states[first.objcObject].range?.location ?? 0
     return PerryCFRange(location: start, length: state.visibleLength)
 }
 
-@c(_CTFramesetterGetTypeID) public func CTFramesetterGetTypeID() -> UInt { 0x50_04 }
-@c(_CTFrameGetTypeID) public func CTFrameGetTypeID() -> UInt { 0x50_05 }
-@c(_CTParagraphStyleGetTypeID) public func CTParagraphStyleGetTypeID() -> UInt { 0x50_06 }
+/// The path and the attributes the frame was made with, which live as long
+/// as it does.
+@c(_CTFrameGetPath)
+public func CTFrameGetPath(_ frame: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? { Typesetting.state(frame)?.state.path?.objcObject }
+
+@c(_CTFrameGetFrameAttributes)
+public func CTFrameGetFrameAttributes(_ frame: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    Typesetting.state(frame)?.state.frameAttributes?.objcObject
+}
+
+@c(_CTFramesetterGetTypeID) public func CTFramesetterGetTypeID() -> UInt { CoreTextTypeIDs.framesetter }
+@c(_CTFrameGetTypeID) public func CTFrameGetTypeID() -> UInt { CoreTextTypeIDs.frame }
 
 /// CoreText's string attribute keys, with Darwin's values.
 @ObjCConstants
@@ -224,7 +225,7 @@ enum CoreTextAttributeKeys {
     static let kCTParagraphStyleAttributeName = "NSParagraphStyle"
     static let kCTForegroundColorFromContextAttributeName = "CTForegroundColorFromContext"
     static let kCTStrokeWidthAttributeName = "NSStrokeWidth"
-    static let kCTStrokeColorAttributeName = "NSStrokeColor"
+    static let kCTStrokeColorAttributeName = "CTStrokeColor"
     static let kCTUnderlineStyleAttributeName = "NSUnderline"
     static let kCTLigatureAttributeName = "NSLigature"
 }
@@ -245,6 +246,8 @@ public func NSTextAlignmentFromCTTextAlignment(_ alignment: UInt8) -> Int { AppT
 /// A line of the whole string, in its first run's font and color.
 @ObjCClass("__NSCFLine")
 final class CTLine: NSObject {
+    @ObjCMethod("_cfTypeID") func cfTypeID() -> UInt { CoreTextTypeIDs.line }
+
     @ObjCMethod("dealloc")
     func dealloc() {
         Typesetting.states.remove(objcObject)
@@ -252,7 +255,7 @@ final class CTLine: NSObject {
     }
 }
 
-@c(_CTLineGetTypeID) public func CTLineGetTypeID() -> UInt { 0x50_06 }
+@c(_CTLineGetTypeID) public func CTLineGetTypeID() -> UInt { CoreTextTypeIDs.line }
 
 @c(_CTLineCreateWithAttributedString)
 public func CTLineCreateWithAttributedString(_ string: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
@@ -298,12 +301,12 @@ struct LineSegments {
             var range = PerryRange(location: 0, length: 0)
             let attributes = withUnsafeMutablePointer(to: &range) { string.attributes(at: UInt(index), effectiveRange: UnsafeMutableRawPointer($0)) }
             let end = max(index + 1, min(limit, Int(range.location + range.length)))
-            if let delegate = attributes?.object(forKey: "CTRunDelegate"), let metrics = RunDelegates.metrics(delegate) {
+            if let (measured, metrics) = CTRunDelegate.callbacks(attributes?.object(forKey: "CTRunDelegate"))?.measure() {
                 // Each character is a box of the delegate's size.
                 let font = attributes?.object(forKey: "NSFont")?.as(UIFont.self) ?? UIFont.systemFont(size: 12)
-                ascent = max(ascent, metrics.ascent)
-                descent = max(descent, metrics.descent)
-                let width = metrics.width * CGFloat(end - index)
+                ascent = max(ascent, CGFloat(metrics.ascent))
+                descent = max(descent, CGFloat(metrics.descent))
+                let width = CGFloat(measured) * CGFloat(end - index)
                 segments.append(Segment(text: "", font: font, color: nil, fromContext: false, x: x, width: width, start: index,
                                         length: end - index, isTab: false, attributes: attributes, isDelegate: true))
                 x += width
@@ -491,20 +494,6 @@ public func CTLineEnumerateCaretOffsets(_ line: UnsafeMutableRawPointer?, _ bloc
         if edge(Double(layout.offset(at: index)), index, true) || edge(Double(layout.offset(at: next)), index, false) { return }
         index = next
     }
-}
-
-/// A tab stop, as an NSTextTab: CTTextTabRef and NSTextTab are toll-free
-/// bridged. CTTextAlignment: left 0, right 1, center 2.
-@DarwinC("_CTTextTabCreate")
-public func CTTextTabCreate(_ alignment: UInt8, _ location: Double, _ options: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
-    guard let cls = "NSTextTab".withCString({ ObjCRuntime.functions.getClass($0) }).map({ UnsafeMutableRawPointer($0) }) else { return nil }
-    typealias Alloc = @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer) -> UnsafeMutableRawPointer?
-    typealias Initialize = @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer, Int, Double, UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
-    let object = unsafeBitCast(ObjCRuntime.msgSend, to: Alloc.self)(cls, ObjCRuntime.selector("alloc"))
-    // NSTextAlignment: left 0, center 1, right 2.
-    let textAlignment = [0, 2, 1, 3, 4][min(Int(alignment), 4)]
-    return unsafeBitCast(ObjCRuntime.msgSend, to: Initialize.self)(object, ObjCRuntime.selector("initWithTextAlignment:location:options:"),
-                                                                   textAlignment, location, options)
 }
 
 /// Draws the line's runs with their baseline at the context's text
