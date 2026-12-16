@@ -8,12 +8,14 @@
 // events seen.
 
 #include "PerryCarbon.h"
+#include "PerryCarbonViews.h"
 
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct { float x, y; } HIPoint;
+// As wide as Core Graphics' numbers are, which on 64-bit is a double.
+typedef carbon_hi_point HIPoint;
 
 #define FOUR(a, b, c, d) ((uint32_t)(a) << 24 | (uint32_t)(b) << 16 | (uint32_t)(c) << 8 | (uint32_t)(d))
 
@@ -185,7 +187,7 @@ OSStatus carbon_GetEventParameter(EventRef event, uint32_t name, uint32_t desire
     HIPoint hi;
     if (desired == typeQDPoint && type == typeHIPoint) {
         const HIPoint *point = value;
-        qd = (Point){(int16_t)lroundf(point->y), (int16_t)lroundf(point->x)};
+        qd = (Point){(int16_t)lround(point->y), (int16_t)lround(point->x)};
         value = &qd, length = sizeof qd, type = typeQDPoint;
     } else if (desired == typeHIPoint && type == typeQDPoint) {
         const Point *point = value;
@@ -258,7 +260,10 @@ carbon_target *carbon_GetWindowEventTarget(WindowRef window) {
 carbon_target *carbon_GetUserFocusEventTarget(void) CARBON_SYMBOL(GetUserFocusEventTarget);
 carbon_target *carbon_GetUserFocusEventTarget(void) {
     WindowRef window = carbon_front_window();
-    return window ? window->target : &application_target;
+    if (!window) return &application_target;
+    // AppKit types into its own fields; a program's view is sent its keys.
+    ControlRef focus = carbon_window_focus(window);
+    return focus && carbon_control_is_custom(focus) ? focus->target : window->target;
 }
 
 static bool handles(const carbon_handler *handler, uint32_t eventClass, uint32_t kind) {
@@ -333,18 +338,18 @@ OSStatus carbon_RemoveEventTypesFromHandler(carbon_handler *handler, size_t coun
     return noErr;
 }
 
-// The handlers still to call for an event, in the chain from the target
-// it was sent to, to the application's.
+// The handlers still to call for an event, in the targets it goes to in
+// turn, the one it was sent to first.
 typedef struct {
-    carbon_target *chain[3];
-    int target;
+    carbon_target **chain;
+    int count, target;
     carbon_handler *handler;
 } handler_call;
 
 static OSStatus default_handling(EventRef event, carbon_target *target);
 
-static OSStatus call_from(handler_call *call, EventRef event) {
-    for (; call->target < 3 && call->chain[call->target]; call->target++, call->handler = NULL) {
+static OSStatus call_from(handler_call *call, EventRef event, carbon_target *origin) {
+    for (; call->target < call->count; call->target++, call->handler = NULL) {
         carbon_handler *handler = call->handler ? call->handler->next : call->chain[call->target]->handlers;
         for (; handler; handler = handler->next) {
             if (!handles(handler, event->eventClass, event->kind)) continue;
@@ -353,7 +358,7 @@ static OSStatus call_from(handler_call *call, EventRef event) {
             if (status != eventNotHandledErr) return status;
         }
     }
-    return default_handling(event, call->chain[0]);
+    return default_handling(event, origin);
 }
 
 OSStatus carbon_CallNextEventHandler(handler_call *call, EventRef event) CARBON_SYMBOL(CallNextEventHandler);
@@ -361,7 +366,12 @@ OSStatus carbon_CallNextEventHandler(handler_call *call, EventRef event) {
     if (!call || !(event = event_from(event))) return paramErr;
     // The handler that calls this goes on from its own place in the chain.
     handler_call next = *call;
-    return call_from(&next, event);
+    return call_from(&next, event, call->count ? call->chain[0] : NULL);
+}
+
+carbon_target *carbon_call_target(void *pointer) {
+    handler_call *call = pointer;
+    return call && call->target < call->count ? call->chain[call->target] : NULL;
 }
 
 // GetCurrentEvent is scoped to dispatch, including nested handler calls.
@@ -370,19 +380,104 @@ static _Thread_local EventRef current_event;
 EventRef carbon_GetCurrentEvent(void) CARBON_SYMBOL(GetCurrentEvent);
 EventRef carbon_GetCurrentEvent(void) { return current_event; }
 
+enum { kEventClassControl = FOUR('c', 'n', 't', 'l'), kEventClassHIObject = FOUR('h', 'i', 'o', 'b'), MAX_TARGETS = 96 };
+
+/// Whether an event a view didn't handle goes on to those it is in, and then
+/// to its window and the application. What tells a view of itself, or asks
+/// it something, is for it alone; a click in it is not.
+static bool goes_up(EventRef event) {
+    if (event->eventClass == kEventClassHIObject) return false;
+    if (event->eventClass != kEventClassControl) return true;
+    return event->kind == 1 || event->kind == 11 || event->kind == 12 || event->kind == 13;   // hit, cursor, contextual menu, click
+}
+
+bool carbon_has_delegates;
+
+/// An object's target, between those of the delegates before and after it.
+static int add_target(carbon_target **chain, int count, carbon_target *target) {
+    if (carbon_has_delegates && target->owner && count < MAX_TARGETS - 1)
+        count += carbon_object_delegates(target->owner, 1, chain + count, MAX_TARGETS - 1 - count);
+    if (count < MAX_TARGETS) chain[count++] = target;
+    if (carbon_has_delegates && target->owner && count < MAX_TARGETS)
+        count += carbon_object_delegates(target->owner, 2, chain + count, MAX_TARGETS - count);
+    return count;
+}
+
 static OSStatus send_event(EventRef event, carbon_target *target) {
-    handler_call call = {{target, NULL, NULL}, 0, NULL};
-    if (target != &application_target) call.chain[1] = &application_target;
+    carbon_target *chain[MAX_TARGETS];
+    void *kept[MAX_TARGETS];
+    int count = add_target(chain, 0, target);
+    if (target != &application_target) {
+        ControlRef control = target->owner ? carbon_control_from(target->owner) : NULL;
+        if (!control || goes_up(event)) {
+            WindowRef window = control ? carbon_window_from(control->window) : NULL;
+            for (ControlRef up = control ? control->parent : NULL; up && count < MAX_TARGETS - 2; up = up->parent)
+                count = add_target(chain, count, up->target);
+            if (window) count = add_target(chain, count, window->target);
+            if (count < MAX_TARGETS) count = add_target(chain, count, &application_target);
+        }
+    }
+    // A handler may dispose of the view it is for, or one it is in, and they
+    // are gone only once the event is done with.
+    int keeping = 0;
+    for (int index = 0; index < count; index++)
+        if (chain[index]->owner && carbon_retain_control(chain[index]->owner) == noErr) kept[keeping++] = chain[index]->owner;
+    handler_call call = {chain, count, 0, NULL};
     EventRef saved = current_event;
     current_event = event;
-    OSStatus status = call_from(&call, event);
+    OSStatus status = call_from(&call, event, target);
     current_event = saved;
+    while (keeping) carbon_release_control(kept[--keeping]);
     return status;
 }
 
+// MARK: For Swift
+
+void *carbon_event_make(uint32_t eventClass, uint32_t kind) { return event_new(eventClass, kind, carbon_now()); }
+
+void carbon_event_put(void *event, uint32_t name, uint32_t type, size_t size, const void *data) {
+    if (event_from(event)) event_set(event, name, type, size, data);
+}
+
+uint32_t carbon_event_take(void *event, uint32_t name, uint32_t desired, size_t size, void *data) {
+    uint32_t type = 0;
+    return carbon_GetEventParameter(event, name, desired, &type, size, NULL, data) == noErr ? type : 0;
+}
+
+void carbon_event_drop(void *event) { event_release(event_from(event)); }
+
+OSStatus carbon_event_send(void *event, carbon_target *target) {
+    return event_from(event) && target ? send_event(event, target) : paramErr;
+}
+
+OSStatus carbon_event_call(void *pointer, void *procedure, void *userData, carbon_target *target) {
+    EventRef event = event_from(pointer);
+    if (!event || !procedure) return paramErr;
+    carbon_handler handler = {CARBON_HANDLER_MAGIC, target, CARBON_DARWIN((EventHandlerProc)procedure), userData, NULL, 0, NULL};
+    handler_call call = {&target, 1, 0, &handler};
+    EventRef saved = current_event;
+    current_event = event;
+    OSStatus status = handler.procedure(&call, event, userData);
+    current_event = saved;
+    return status == eventNotHandledErr ? default_handling(event, target) : status;
+}
+
+OSStatus carbon_target_install(carbon_target *target, void *procedure, size_t count, const uint32_t *types, void *userData) {
+    return carbon_InstallEventHandler(target, (EventHandlerProc)procedure, count, (const EventTypeSpec *)types, userData, NULL);
+}
+
+void *carbon_target_owner(carbon_target *target) {
+    static carbon_object application = {CARBON_OBJECT_MAGIC, 1, &application_target};
+    if (target == &application_target) target->owner = &application;
+    return target ? target->owner : NULL;
+}
+
+bool carbon_target_is_idle(carbon_target *target) { return !carbon_has_delegates && (!target || !target->handlers); }
+
 // Composited views receive kEventControlDraw with a local, top-down
 // context. Their window port holds the shared backing pixels.
-void carbon_draw_control_event(WindowRef window, carbon_target *target, ControlRef control, Rect bounds, RgnHandle damage) {
+void carbon_draw_control_event(WindowRef window, carbon_target *target, ControlRef control, Rect bounds, Point origin,
+                               RgnHandle damage, void *given) {
     const uint32_t cls = FOUR('c','n','t','l'), contextKey = FOUR('c','n','t','x');
     carbon_handler *handler = target ? target->handlers : NULL;
     while (handler && !handles(handler, cls, 4)) handler = handler->next;
@@ -392,21 +487,29 @@ void carbon_draw_control_event(WindowRef window, carbon_target *target, ControlR
     void (*scale)(void *, CGFloat, CGFloat) = carbon_function(graphics, "_CGContextScaleCTM");
     void (*clip)(void *, NSRect) = carbon_function(graphics, "_CGContextClipToRect");
     void (*release)(void *) = carbon_function(graphics, "_CGContextRelease");
-    void *context = NULL;
+    void (*save)(void *) = carbon_function(graphics, "_CGContextSaveGState");
+    void (*restore)(void *) = carbon_function(graphics, "_CGContextRestoreGState");
+    void *context = given;
     // The bitmap context converts between big-endian QuickDraw pixels
     // and native words on every paint. Limit that work to the dirty rows.
     int top = bounds.top, bottom = bounds.bottom;
     if (damage) {
-        top += (*damage)->rgnBBox.top;
-        bottom = bounds.top + (*damage)->rgnBBox.bottom;
+        top += (*damage)->rgnBBox.top - origin.v;
+        bottom = bounds.top + (*damage)->rgnBBox.bottom - origin.v;
     }
-    if (top < 0) top = 0;
-    if (bottom > window->port->portRect.bottom) bottom = window->port->portRect.bottom;
-    if (top >= bottom || !translate || !scale || !clip || !release) return;
-    if (carbon_port_rows(window->port, top, bottom, &context)) return;
-    translate(context, bounds.left, bottom - bounds.top);
-    scale(context, 1, -1);
-    clip(context, (NSRect){{0, 0}, {bounds.right - bounds.left, bounds.bottom - bounds.top}});
+    if (!translate || !scale || !clip || !release || !save || !restore) return;
+    if (given) {
+        save(context);
+        translate(context, bounds.left - origin.h, bounds.top - origin.v);
+    } else {
+        if (top < 0) top = 0;
+        if (bottom > window->port->portRect.bottom) bottom = window->port->portRect.bottom;
+        if (top >= bottom || carbon_port_rows(window->port, top, bottom, &context)) return;
+        translate(context, bounds.left, bottom - bounds.top);
+        scale(context, 1, -1);
+        translate(context, -origin.h, -origin.v);
+    }
+    clip(context, (NSRect){{origin.h, origin.v}, {bounds.right - bounds.left, bounds.bottom - bounds.top}});
     if (damage) {
         void (*clipRects)(void *, const NSRect *, size_t) = carbon_function(graphics, "_CGContextClipToRects");
         int32_t count = 0;
@@ -436,7 +539,7 @@ void carbon_draw_control_event(WindowRef window, carbon_target *target, ControlR
             if (clipped) {
                 visible = window->port->visible;
                 carbon_region_copy(damage, clipped);
-                carbon_region_offset(clipped, bounds.left, bounds.top);
+                carbon_region_offset(clipped, (int16_t)(bounds.left - origin.h), (int16_t)(bounds.top - origin.v));
                 carbon_SectRgn(visible, clipped, clipped);
                 window->port->visible = clipped;
             }
@@ -445,7 +548,7 @@ void carbon_draw_control_event(WindowRef window, carbon_target *target, ControlR
         event_set(event, contextKey, contextKey, sizeof context, &context);
         event_set(event, kEventParamWindowRef, typeWindowRef, sizeof window, &window);
         // Defer implicit QuickDraw flushes until all views have painted.
-        window->drawingViews = true;
+        if (!given) window->drawingViews = true;
         send_event(event, target);
         if (visible) {
             if (carbon_window_from(window)) {
@@ -458,7 +561,8 @@ void carbon_draw_control_event(WindowRef window, carbon_target *target, ControlR
         if (saved != port || carbon_window_from(window)) carbon_SetPort(saved);
         event_release(event);
     }
-    release(context);
+    if (given) restore(context);
+    else release(context);
 }
 
 OSStatus carbon_SendEventToEventTarget(EventRef event, carbon_target *target) CARBON_SYMBOL(SendEventToEventTarget);
@@ -743,8 +847,14 @@ static EventRef convert_event(id nsevent, bool consume) {
                 window->nswindow, SELECTOR("convertBaseToScreen:"), (NSPoint){0, 0});
             int16_t left = (int16_t)lround(origin.x);
             int16_t bottom = (int16_t)lround((*carbon_main_device())->gdRect.bottom - origin.y);
-            carbon_OffsetRect(&window->bounds, left - window->bounds.left, bottom - window->bounds.bottom);
-            HIPoint local = {location.x - window->bounds.left, location.y - window->bounds.top};
+            if (left != window->bounds.left || bottom != window->bounds.bottom) {
+                carbon_OffsetRect(&window->bounds, left - window->bounds.left, bottom - window->bounds.bottom);
+                carbon_window_views_update(window);
+            }
+            // From the top left of the window's structure, title bar and all.
+            Rect structure;
+            carbon_GetWindowBounds(window, 32, &structure);
+            HIPoint local = {location.x - structure.left, location.y - structure.top};
             event_set(event, kEventParamWindowMouseLocation, typeHIPoint, sizeof local, &local);
             event_set(event, kEventParamWindowRef, typeWindowRef, sizeof window, &window);
         }
@@ -760,7 +870,7 @@ static EventRef convert_event(id nsevent, bool consume) {
         if (kind == 5 || kind == 6) {
             CGFloat dx = ((CGFloat (*)(id, SEL))objc_send)(nsevent, SELECTOR("deltaX"));
             CGFloat dy = ((CGFloat (*)(id, SEL))objc_send)(nsevent, SELECTOR("deltaY"));
-            HIPoint delta = {(float)dx, (float)dy};
+            HIPoint delta = {dx, dy};
             event_set(event, kEventParamMouseDelta, typeHIPoint, sizeof delta, &delta);
         }
         if (kind == 10) {
@@ -979,8 +1089,13 @@ static void dispatch(id nsevent) {
     EventRef event = carbon_event_for(nsevent);
     OSStatus status = eventNotHandledErr;
     if (event) {
-        WindowRef window = event->eventClass == kEventClassMouse ? event_window(nsevent) : carbon_front_window();
-        status = send_event(event, window ? window->target : &application_target);
+        bool mouse = event->eventClass == kEventClassMouse;
+        WindowRef window = mouse ? event_window(nsevent) : NULL;
+        carbon_target *target = !mouse ? carbon_GetUserFocusEventTarget() : window ? window->target : &application_target;
+        status = send_event(event, target);
+        // A window's standard handler has its views follow the mouse.
+        if (mouse && carbon_window_from(window))
+            carbon_views_mouse(window, event, status == eventNotHandledErr ? event->kind : 0);
         event_release(event);
     }
     (void)status;
@@ -990,6 +1105,9 @@ static void dispatch(id nsevent) {
 /// What happens to an event no handler took: a quit command quits.
 static OSStatus default_handling(EventRef event, carbon_target *target) {
     (void)target;
+    // What com.apple.hiview and HIObject do to make an object of theirs.
+    if (event->eventClass == kEventClassControl && event->kind == 1000) return noErr;
+    if (event->eventClass == kEventClassHIObject && event->kind == 2) return noErr;
     if (event->eventClass == kEventClassCommand && event->kind == 1) {
         uint32_t command[4] = {0};
         if (carbon_GetEventParameter(event, kEventParamDirectObject, typeHICommand, NULL, sizeof command, NULL, command) == noErr &&
