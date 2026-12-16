@@ -106,11 +106,13 @@ open class NSWindow: NSResponder {
     /// AppKit's instance variables that Interface Builder reads and writes
     /// itself: the dragged types registered and the views last hit by the
     /// mouse buttons. The window keeps none of these in them; they are
-    /// there to be nil rather than another variable's memory.
+    /// there to be nil rather than another variable's memory. Perry also
+    /// stores the two separator styles here.
     override public class var objCInstanceVariables: [ObjCInstanceVariable] {
         [ObjCInstanceVariable("_dragTypes", types: "@"),
          ObjCInstanceVariable("_lastLeftHit", types: "@"),
-         ObjCInstanceVariable("_lastRightHit", types: "@")]
+         ObjCInstanceVariable("_lastRightHit", types: "@"),
+         ObjCInstanceVariable("_perryTitlebarSeparatorStyles", size: 1, alignment: 0, types: "C")]
     }
 
     private var draggedTypes: NSObject?
@@ -298,9 +300,9 @@ open class NSWindow: NSResponder {
 
     @ObjCMethod("setToolbar:")
     func setToolbar(_ value: NSToolbar?) {
-        toolbar?.windowObject = nil
+        toolbar?.setOwningWindow(nil)
         toolbar = value
-        value?.windowObject = objcObject
+        value?.setOwningWindow(self)
         toolbarChanged()
     }
 
@@ -317,6 +319,41 @@ open class NSWindow: NSResponder {
     @ObjCMethod("runToolbarCustomizationPalette:") func runToolbarCustomizationPalette(_ sender: NSObject?) {}
     @ObjCMethod("toolbarStyle") func toolbarStyle() -> Int { 0 }
     @ObjCMethod("setToolbarStyle:") func setToolbarStyle(_ style: Int) {}
+
+    enum TitlebarSeparatorStyle: Int {
+        case automatic, none, line, shadow
+    }
+
+    private static let titlebarSeparatorOffset = ObjCRuntime.ivarOffset(NSWindow.objCClass, "_perryTitlebarSeparatorStyles")!
+
+    private final var titlebarSeparatorStyles: UInt8 {
+        get { objcObject.load(fromByteOffset: Self.titlebarSeparatorOffset, as: UInt8.self) }
+        set { objcObject.storeBytes(of: newValue, toByteOffset: Self.titlebarSeparatorOffset, as: UInt8.self) }
+    }
+
+    @ObjCMethod("titlebarSeparatorStyle")
+    final func titlebarSeparatorStyle() -> Int { Int(titlebarSeparatorStyles & 3) }
+
+    @ObjCMethod("setTitlebarSeparatorStyle:")
+    final func setTitlebarSeparatorStyle(_ style: Int) {
+        setSeparatorStyle(style, shift: 0)
+    }
+
+    @ObjCMethod("contentTitlebarSeparatorStyle")
+    final func contentTitlebarSeparatorStyle() -> Int { Int(titlebarSeparatorStyles >> 2 & 3) }
+
+    @ObjCMethod("setContentTitlebarSeparatorStyle:")
+    final func setContentTitlebarSeparatorStyle(_ style: Int) {
+        setSeparatorStyle(style, shift: 2)
+    }
+
+    private final func setSeparatorStyle(_ style: Int, shift: Int) {
+        let mask = UInt8(3) << shift
+        let value = (titlebarSeparatorStyles & ~mask) | (UInt8(style & 3) << shift)
+        guard value != titlebarSeparatorStyles else { return }
+        titlebarSeparatorStyles = value
+        toolbarView?.setNeedsDisplay(true)
+    }
 
     func toolbarChanged() { chromeChanged() }
 
