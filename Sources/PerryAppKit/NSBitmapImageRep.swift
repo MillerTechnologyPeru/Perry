@@ -9,11 +9,39 @@ import PerryObjCInterop
 
 @ObjCClass("NSImageRep")
 open class NSImageRep: NSObject {
-    var size = CGSize.zero
-    var pixelsWide = 0
-    var pixelsHigh = 0
-    var hasAlpha = false
-    var bitsPerSample = 8
+    // ProKit image reps initialize the pixel dimensions and sample flags
+    // directly, then set the logical size in points through setSize:.
+    override public class var objCInstanceVariables: [ObjCInstanceVariable] {
+        [ObjCInstanceVariable("_size", size: MemoryLayout<CGSize>.size, alignment: 3, types: "{CGSize=dd}"),
+         ObjCInstanceVariable("_pixelsWide", size: 4, alignment: 2, types: "i"),
+         ObjCInstanceVariable("_pixelsHigh", size: 4, alignment: 2, types: "i"),
+         ObjCInstanceVariable("_repFlags", size: 4, alignment: 2, types: "I")]
+    }
+
+    private static let sizeOffset = ObjCRuntime.ivarOffset(NSImageRep.objCClass, "_size")
+    private static let widthOffset = ObjCRuntime.ivarOffset(NSImageRep.objCClass, "_pixelsWide")
+    private static let heightOffset = ObjCRuntime.ivarOffset(NSImageRep.objCClass, "_pixelsHigh")
+    private static let flagsOffset = ObjCRuntime.ivarOffset(NSImageRep.objCClass, "_repFlags")
+    var size = CGSize.zero {
+        didSet { if let offset = Self.sizeOffset { objcObject.storeBytes(of: size, toByteOffset: offset, as: CGSize.self) } }
+    }
+    var pixelsWide = 0 {
+        didSet { if let offset = Self.widthOffset { objcObject.storeBytes(of: Int32(clamping: pixelsWide), toByteOffset: offset, as: Int32.self) } }
+    }
+    var pixelsHigh = 0 {
+        didSet { if let offset = Self.heightOffset { objcObject.storeBytes(of: Int32(clamping: pixelsHigh), toByteOffset: offset, as: Int32.self) } }
+    }
+    var hasAlpha = false {
+        didSet {
+            if let offset = Self.flagsOffset {
+                let flags = objcObject.advanced(by: offset).assumingMemoryBound(to: UInt8.self)
+                flags.pointee = (flags.pointee & ~1) | (hasAlpha ? 1 : 0)
+            }
+        }
+    }
+    var bitsPerSample = 8 {
+        didSet { if let offset = Self.flagsOffset { objcObject.storeBytes(of: UInt8(clamping: bitsPerSample), toByteOffset: offset + 1, as: UInt8.self) } }
+    }
     var colorSpace = Constants.NSCalibratedRGBColorSpace
 
     @ObjCMethod("init")
@@ -21,15 +49,24 @@ open class NSImageRep: NSObject {
 
     @ObjCMethod("size") func repSize() -> CGSize { size }
     @ObjCMethod("setSize:") func setRepSize(_ size: CGSize) { self.size = size }
-    @ObjCMethod("pixelsWide") func repPixelsWide() -> Int { pixelsWide }
-    @ObjCMethod("pixelsHigh") func repPixelsHigh() -> Int { pixelsHigh }
+    @ObjCMethod("pixelsWide") func repPixelsWide() -> Int {
+        Self.widthOffset.map { Int(objcObject.load(fromByteOffset: $0, as: Int32.self)) } ?? pixelsWide
+    }
+    @ObjCMethod("pixelsHigh") func repPixelsHigh() -> Int {
+        Self.heightOffset.map { Int(objcObject.load(fromByteOffset: $0, as: Int32.self)) } ?? pixelsHigh
+    }
     @ObjCMethod("setPixelsWide:") func setRepPixelsWide(_ value: Int) { pixelsWide = value }
     @ObjCMethod("setPixelsHigh:") func setRepPixelsHigh(_ value: Int) { pixelsHigh = value }
-    @ObjCMethod("hasAlpha") func repHasAlpha() -> Bool { hasAlpha }
+    @ObjCMethod("hasAlpha") func repHasAlpha() -> Bool {
+        Self.flagsOffset.map { objcObject.load(fromByteOffset: $0, as: UInt8.self) & 1 != 0 } ?? hasAlpha
+    }
     @ObjCMethod("setAlpha:") func setRepAlpha(_ value: Bool) { hasAlpha = value }
-    @ObjCMethod("bitsPerSample") func repBitsPerSample() -> Int { bitsPerSample }
+    @ObjCMethod("bitsPerSample") func repBitsPerSample() -> Int {
+        let bits = Self.flagsOffset.map { Int(objcObject.load(fromByteOffset: $0 + 1, as: UInt8.self)) } ?? 0
+        return bits == 0 ? bitsPerSample : bits
+    }
     @ObjCMethod("setBitsPerSample:") func setRepBitsPerSample(_ value: Int) { bitsPerSample = value }
-    @ObjCMethod("isOpaque") func repIsOpaque() -> Bool { !hasAlpha }
+    @ObjCMethod("isOpaque") func repIsOpaque() -> Bool { !repHasAlpha() }
     @ObjCMethod("colorSpaceName") func repColorSpaceName() -> String { colorSpace }
     @ObjCMethod("setColorSpaceName:") func setRepColorSpaceName(_ name: String?) { if let name { colorSpace = name } }
 
