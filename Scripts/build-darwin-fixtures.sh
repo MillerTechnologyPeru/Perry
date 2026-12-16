@@ -153,6 +153,7 @@ for src in Tests/Fixtures/Darwin/*/; do
     grep -q '<CoreBluetooth/' $sources && frameworks="$frameworks -framework CoreBluetooth"
     grep -q '<CFNetwork/' $sources && frameworks="$frameworks -framework CFNetwork"
     grep -q '<Metal/' $sources && frameworks="$frameworks -framework Metal"
+    grep -q '<MetalKit/' $sources && frameworks="$frameworks -framework MetalKit"
     # OpenGL ES works on iOS, deprecated; the warnings are not the point.
     grep -q '<OpenGLES/' $sources && frameworks="$frameworks -framework OpenGLES -DGLES_SILENCE_DEPRECATION"
     grep -q '<GLKit/' $sources && frameworks="$frameworks -framework GLKit -framework OpenGLES -DGLES_SILENCE_DEPRECATION"
