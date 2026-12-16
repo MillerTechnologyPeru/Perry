@@ -106,6 +106,8 @@ enum Logging {
         let kind: UInt8
         let bytes: [UInt8]
 
+        var isCount: Bool { kind == 1 }
+
         var integer: Int64 {
             var value: UInt64 = 0
             for (index, byte) in bytes.prefix(8).enumerated() { value |= UInt64(byte) << (8 * index) }
@@ -227,6 +229,9 @@ enum Logging {
             guard index < characters.count else { break }
             let conversion = characters[index]
             index += 1
+            // Clang encodes a count before a string even for fixed precision.
+            // The parser has already consumed the count for a dynamic precision.
+            if conversion == "s", queue.first?.isCount == true { _ = take() }
             let argument = take()
             let names = annotation.split(separator: ",").map { String($0).trimmingCharacters(in: " ") }
             let spec = "%" + flags + width + (precision.map { "." + $0 } ?? "")
@@ -240,8 +245,16 @@ enum Logging {
                 piece = describe(argument?.pointer)
                 component.category = 4
             case "s":
-                let text = argument?.pointer.map { String(cString: $0.assumingMemoryBound(to: CChar.self)) } ?? "(null)"
-                piece = precision.flatMap(Int.init).map { String(text.prefix($0)) } ?? text
+                if let pointer = argument?.pointer {
+                    if let precision, let count = Int(precision.isEmpty ? "0" : precision), count >= 0 {
+                        let bytes = UnsafeBufferPointer(start: pointer.assumingMemoryBound(to: UInt8.self), count: count)
+                        piece = String(decoding: bytes.prefix(while: { $0 != 0 }), as: UTF8.self)
+                    } else {
+                        piece = String(cString: pointer.assumingMemoryBound(to: CChar.self))
+                    }
+                } else {
+                    piece = "(null)"
+                }
                 component.category = 4
             case "p":
                 piece = "0x" + String(UInt(bitPattern: Int(argument?.integer ?? 0)), radix: 16)
