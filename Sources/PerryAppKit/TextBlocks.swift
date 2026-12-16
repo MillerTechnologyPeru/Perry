@@ -150,6 +150,7 @@ open class NSTextTab: NSObject {
     @ObjCMethod("alignment") func alignmentValue() -> Int { Alignment.app(alignment) }
     @ObjCMethod("location") func locationValue() -> CGFloat { location }
     @ObjCMethod("options") func optionsValue() -> NSObject? { options }
+    @ObjCMethod("_cfTypeID") func cfTypeID() -> UInt { CoreTextTypeIDs.textTab }
     @ObjCMethod("tabStopType") func tabStopType() -> UInt { alignment == 2 ? 1 : alignment == 1 ? 2 : 0 }
 
     @ObjCMethod("copyWithZone:")
