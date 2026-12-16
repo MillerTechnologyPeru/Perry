@@ -1477,3 +1477,49 @@ void darwin_AudioComponentInstantiate(const void *component, uint32_t options, i
     request->release = release;
     submit(target, request, instantiate);
 }
+
+#if defined(PERRY_MEDIA_AUDIO_TOOLBOX)
+void *perry_unit_native(void *handle) {
+    unit *u = valid(handle);
+    return u ? u->native : NULL;
+}
+#endif
+
+static OSStatus validation_silence(void *context, uint32_t *flags, const AudioTimeStamp *time,
+                                   uint32_t bus, uint32_t frames, AudioBufferList *data) {
+    if (!data) return kAudio_ParamError;
+    for (uint32_t i = 0; i < data->mNumberBuffers; ++i) {
+        AudioBuffer *buffer = &data->mBuffers[i];
+        if (buffer->mData) memset(buffer->mData, 0, buffer->mDataByteSize);
+    }
+    return 0;
+}
+
+// Exercise the public instance so registered plug-ins receive their guest handle.
+OSStatus darwin_AudioComponentValidate(const void *, const void *, uint32_t *) DARWIN_SYMBOL(AudioComponentValidate);
+OSStatus darwin_AudioComponentValidate(const void *component, const void *options, uint32_t *result) {
+    enum { passed = 1, failed = 2, frames = 64 };
+    if (!result || !valid_component(component)) return kAudio_ParamError;
+    *result = failed;
+    void *instance = NULL;
+    if (darwin_AudioComponentInstanceNew(component, &instance)) return 0;
+
+    AudioStreamBasicDescription format = {0};
+    uint32_t size = sizeof format;
+    buffers output;
+    if (!darwin_AudioUnitInitialize(instance) &&
+        !darwin_AudioUnitGetProperty(instance, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output,
+                                     0, &format, &size) &&
+        size == sizeof format && perry_pcm_supported(&format) && allocate(&format, frames, &output)) {
+        // Generators may reject input callbacks.
+        struct { render_callback proc; void *refcon; } input = {validation_silence, NULL};
+        darwin_AudioUnitSetProperty(instance, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input,
+                                    0, &input, sizeof input);
+        AudioTimeStamp time = {.mFlags = kAudioTimeStampSampleTimeValid};
+        uint32_t flags = 0;
+        if (!darwin_AudioUnitRender(instance, &flags, &time, 0, frames, output.list)) *result = passed;
+        release(&output);
+    }
+    darwin_AudioComponentInstanceDispose(instance);
+    return 0;
+}
