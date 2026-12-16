@@ -196,12 +196,22 @@ public final class CompiledAssetCatalog {
     /// 'DWAR', a version, the PDF's length, then the PDF. Assets whose
     /// bitmaps Perry can't decode (CoreUI's deepmap2) often have one.
     public func pdf(named name: String, dark: Bool) -> [UInt8]? {
+        pdf(named: name, dark: dark, idiom: 1)
+    }
+
+    public func pdf(named name: String, dark: Bool, idiom: UInt16) -> [UInt8]? {
         guard let identifier = identifiers[name] else { return nil }
         let candidates = renditions.indices.filter {
-            attribute(renditions[$0].key, .identifier) == identifier && attribute(renditions[$0].key, .idiom) <= 1
+            let key = renditions[$0].key
+            let device = attribute(key, .idiom)
+            return attribute(key, .identifier) == identifier && (device == 0 || device == idiom)
         }
-        func isDark(_ index: Int) -> Bool { darkAppearance.map { attribute(renditions[index].key, .appearance) == $0 } ?? false }
-        for index in candidates.sorted(by: { (isDark($0) == dark ? 0 : 1) < (isDark($1) == dark ? 0 : 1) }) {
+        func rank(_ index: Int) -> (Int, Int) {
+            let key = renditions[index].key
+            let isDark = darkAppearance.map { attribute(key, .appearance) == $0 } ?? false
+            return (isDark == dark ? 0 : 1, attribute(key, .idiom) == idiom ? 0 : 1)
+        }
+        for index in candidates.sorted(by: { rank($0) < rank($1) }) {
             let csi = renditions[index].range
             guard csi.count >= 184, Array(bytes[csi.lowerBound..<csi.lowerBound + 4]) == Array("ISTC".utf8),
                   Layout(rawValue: le16(csi.lowerBound + 36)) == .vector else { continue }
@@ -373,7 +383,23 @@ public final class CompiledAssetCatalog {
         }
         let depth = gray ? 2 : 4
         var raw: [UInt8] = []
-        if version == 0 {
+        if compression == 11 {
+            // Deepmap2 also stores unfiltered pixels as a single LZFSE
+            // stream. Other variants have a different layout and predictor.
+            let header = data.lowerBound + 32
+            guard version == 0, count >= 32, count <= data.count - 16,
+                  le32(data.lowerBound + 20) == depth,
+                  bytes[header..<(header + 4)].elementsEqual("dmp2".utf8),
+                  bytes[header + 5] == 1, bytes[header + 6] == 10, Int(bytes[header + 7]) == depth,
+                  Int(le16(header + 8)) == width, Int(le16(header + 10)) == height,
+                  width <= 32768, height <= 32768, width * height <= 64 * 1024 * 1024 else { return nil }
+            let length = le32(header + 12)
+            let expected = width * height * depth
+            guard length > 0, length <= count - 32,
+                  let decoded = decompress(header + 16..<header + 16 + length, 4, capacity: expected + 1),
+                  decoded.count == expected else { return nil }
+            raw = decoded
+        } else if version == 0 {
             guard let decoded = decompress(data.lowerBound + 16..<min(data.lowerBound + 16 + count, data.upperBound), compression,
                                            capacity: height * (width * depth + 64)) else { return nil }
             raw = decoded
