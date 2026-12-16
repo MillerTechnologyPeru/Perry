@@ -7,8 +7,7 @@ import PerryObjCInterop
 // provider for (AddressBook, Automator, DiscRecording, ImageKit, OSAKit,
 // Quartz Composer, QTKit). Xcode 4's Interface Builder looks up
 // every class it integrates when it starts, and stops at a missing one.
-// A stand-in does what its superclass does: a stepper is a control with a
-// value.
+// A stand-in does what its superclass does: a token field is a text field.
 
 enum StandInClasses {
     /// Each class, after its superclass where that is a stand-in too.
@@ -20,7 +19,7 @@ enum StandInClasses {
         ("NSComboBoxWindow", "NSWindow"), ("NSTextViewCompletionController", "NSObject"),
         ("NSCarbonMenuImpl", "NSObject"), ("NSCGSContext", "NSGraphicsContext"),
         ("NSColorScaleSliderCell", "NSSliderCell"),
-        ("NSStepper", "NSControl"), ("NSStepperCell", "NSActionCell"),
+        ("NSStepperCell", "NSActionCell"),
         ("NSTokenField", "NSTextField"), ("NSTokenFieldCell", "NSTextFieldCell"),
         ("NSForm", "NSMatrix"), ("NSCollectionViewItem", "NSViewController"),
         ("NSRuleEditor", "NSControl"), ("NSPredicateEditor", "NSRuleEditor"), ("NSPredicateEditorRowTemplate", "NSObject"),

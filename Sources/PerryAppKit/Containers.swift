@@ -690,6 +690,19 @@ open class NSStackView: NSView {
     @ObjCMethod("setClippingResistancePriority:forOrientation:") func setClippingResistancePriority(_ priority: Float, for orientation: Int) {}
     @ObjCMethod("setVisibilityPriority:forView:") func setVisibilityPriority(_ priority: Float, for view: NSView?) {}
 
+    /// Its shown views' sizes along it with the spacing between, the
+    /// largest across it, inside its edge insets.
+    @ObjCMethod("fittingSize")
+    override func fittingSize() -> CGSize {
+        let shown = views.filter { !($0.hidden && detachesHiddenViews) }
+        guard !shown.isEmpty else { return super.fittingSize() }
+        let sizes = shown.map(NSGridView.naturalSize)
+        let along = sizes.reduce(0) { $0 + (orientation == 0 ? $1.width : $1.height) } + spacing * CGFloat(shown.count - 1)
+        let across = sizes.map { orientation == 0 ? $0.height : $0.width }.max() ?? 0
+        return orientation == 0 ? CGSize(width: along + edgeInsets.left + edgeInsets.right, height: across + edgeInsets.top + edgeInsets.bottom)
+            : CGSize(width: across + edgeInsets.left + edgeInsets.right, height: along + edgeInsets.top + edgeInsets.bottom)
+    }
+
     /// The views one after another along the orientation, at their
     /// intrinsic (or current) sizes; filling the stack across it.
     @ObjCMethod("layout")
@@ -698,18 +711,47 @@ open class NSStackView: NSView {
         let horizontal = orientation == 0
         var offset = horizontal ? edgeInsets.left : edgeInsets.top
         let across = horizontal ? bounds.height - edgeInsets.top - edgeInsets.bottom : bounds.width - edgeInsets.left - edgeInsets.right
-        let sizes = shown.map { view -> CGSize in
-            let intrinsic = Send.size(view.objcObject, "intrinsicContentSize")
-            return CGSize(width: intrinsic.width > 0 ? intrinsic.width : view.frame.width, height: intrinsic.height > 0 ? intrinsic.height : view.frame.height)
-        }
-        // Fill: the remaining length goes to the last view.
+        let intrinsics = shown.map { Send.size($0.objcObject, "intrinsicContentSize") }
+        let sizes = shown.map(NSGridView.naturalSize)
+        // Fill: the remaining length goes to the views that stretch most
+        // readily: those with no length of their own along the stack that
+        // no constraint of theirs fixes (editable fields, custom views),
+        // else those hugging their content least; shared among them.
         let length = horizontal ? bounds.width - edgeInsets.left - edgeInsets.right : bounds.height - edgeInsets.top - edgeInsets.bottom
         let used = sizes.reduce(0) { $0 + (horizontal ? $1.width : $1.height) } + spacing * CGFloat(max(0, shown.count - 1))
+        let axis = horizontal ? 0 : 1
+        func fixed(_ view: NSView) -> Bool {
+            view.constraints.contains { $0.firstItem?.objcObject == view.objcObject && $0.secondItem == nil && $0.relation == 0
+                && $0.firstAttribute == (horizontal ? 7 : 8) && $0.priority >= 1000 }
+        }
+        func leastHugging(_ indices: [Int]) -> [Int] {
+            guard let lowest = indices.map({ shown[$0].hugging[axis] }).min() else { return [] }
+            return indices.filter { shown[$0].hugging[axis] == lowest }
+        }
+        let stretchy = shown.indices.filter { (horizontal ? intrinsics[$0].width : intrinsics[$0].height) < 0 && !fixed(shown[$0]) }
+        var flexible = leastHugging(stretchy)
+        if flexible.isEmpty {
+            let all = leastHugging(Array(shown.indices.filter { !fixed(shown[$0]) }))
+            flexible = all.count == shown.count ? [shown.count - 1] : all
+        }
         for (index, (view, size)) in zip(shown, sizes).enumerated() {
             var along = horizontal ? size.width : size.height
-            if distribution == 0, index == shown.count - 1, used < length { along += length - used }
-            let frame = horizontal ? CGRect(x: offset, y: edgeInsets.top, width: along, height: alignment == 0 ? across : min(size.height, across))
-                : CGRect(x: edgeInsets.left, y: offset, width: alignment == 1 || across < size.width ? across : across, height: along)
+            if distribution == 0, used < length, flexible.contains(index) {
+                along += ((length - used) / CGFloat(max(1, flexible.count))).rounded(.down)
+            }
+            // Across: filled, or at the view's size where the alignment
+            // places it (centred, or at one edge).
+            let own = horizontal ? size.height : size.width
+            let fills = alignment == 0 || (horizontal ? intrinsics[index].height : intrinsics[index].width) < 0 && own <= 0
+            let thickness = fills ? across : min(own, across)
+            let start: CGFloat
+            switch alignment {
+            case 9, 10: start = ((across - thickness) / 2).rounded(.down)
+            case 4 where horizontal, 2 where !horizontal, 6 where !horizontal: start = across - thickness
+            default: start = 0
+            }
+            let frame = horizontal ? CGRect(x: offset, y: edgeInsets.top + start, width: along, height: thickness)
+                : CGRect(x: edgeInsets.left + start, y: offset, width: thickness, height: along)
             if view.frame != frame { Send.void(view.objcObject, "setFrame:", rect: frame) }
             offset += along + spacing
         }
