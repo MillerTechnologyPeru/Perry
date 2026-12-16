@@ -214,6 +214,23 @@ open class NSSpellChecker: NSObject {
         return checker
     }
     @ObjCClassMethod("sharedSpellCheckerExists") static func sharedSpellCheckerExists() -> Bool { shared != nil }
+    private static func preference(_ key: String) -> Bool {
+        let defaults = Send.object(Classes.named("NSUserDefaults")?.pointer, "standardUserDefaults")
+        return Send.bool(defaults, "boolForKey:", key.objCReturnValue())
+    }
+
+    @ObjCClassMethod("isAutomaticSpellingCorrectionEnabled")
+    static func isAutomaticSpellingCorrectionEnabled() -> Bool { preference("NSAutomaticSpellingCorrectionEnabled") }
+
+    @ObjCClassMethod("isAutomaticQuoteSubstitutionEnabled")
+    static func isAutomaticQuoteSubstitutionEnabled() -> Bool { preference("NSAutomaticQuoteSubstitutionEnabled") }
+
+    @ObjCClassMethod("isAutomaticDashSubstitutionEnabled")
+    static func isAutomaticDashSubstitutionEnabled() -> Bool { preference("NSAutomaticDashSubstitutionEnabled") }
+
+    @ObjCClassMethod("isAutomaticTextReplacementEnabled")
+    static func isAutomaticTextReplacementEnabled() -> Bool { preference("NSAutomaticTextReplacementEnabled") }
+
     @ObjCClassMethod("uniqueSpellDocumentTag") static func uniqueSpellDocumentTag() -> Int {
         tag += 1
         return tag
