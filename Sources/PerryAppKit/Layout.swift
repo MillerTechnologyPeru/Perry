@@ -440,11 +440,11 @@ enum Layout {
             add(box.h, .greaterOrEqual, LayoutSolver.required)
             let intrinsic = Send.size(view.objcObject, "intrinsicContentSize")
             if Trace.enabled { Trace.log("layout: \(view.describedByObject() ?? "?") intrinsic \(intrinsic.width)×\(intrinsic.height)") }
-            if intrinsic.width >= 0 {
+            if intrinsic.width >= 0, view.isHorizontalContentSizeConstraintActive() {
                 add(box.w + -LayoutScalar(intrinsic.width), .greaterOrEqual, weight(view.compressionResistance[0]))
                 add(box.w + -LayoutScalar(intrinsic.width), .lessOrEqual, weight(view.hugging[0]))
             }
-            if intrinsic.height >= 0 {
+            if intrinsic.height >= 0, view.isVerticalContentSizeConstraintActive() {
                 add(box.h + -LayoutScalar(intrinsic.height), .greaterOrEqual, weight(view.compressionResistance[1]))
                 add(box.h + -LayoutScalar(intrinsic.height), .lessOrEqual, weight(view.hugging[1]))
             }
@@ -605,7 +605,8 @@ enum Layout {
     /// subviews' constraints allow.
     static func fittingSize(_ view: NSView) -> CGSize {
         let intrinsic = Send.size(view.objcObject, "intrinsicContentSize")
-        if intrinsic.width > 0 && intrinsic.height > 0 { return intrinsic }
+        if intrinsic.width > 0, intrinsic.height > 0,
+           view.isHorizontalContentSizeConstraintActive(), view.isVerticalContentSizeConstraintActive() { return intrinsic }
         guard !solving, view.subviews.contains(where: { !$0.translatesAutoresizingMask }) else { return view.frame.size }
         solving = true
         defer { solving = false }
