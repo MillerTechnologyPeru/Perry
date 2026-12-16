@@ -1,3 +1,4 @@
+import PerryCoreTextShared
 import PerryObjCInterop
 
 // UIApplicationMain: makes the application and its delegate, launches,
@@ -26,15 +27,9 @@ enum Launch {
         let bundle = NSBundle.main()
         let names = bundle.infoObject(forKey: "UIAppFonts")?.as(NSArray.self)?.elements.map { $0.stringValue } ?? []
         for name in names {
-            guard let url = NSURLObject.make(fileURLWithPath: bundle.resourceDirectory + "/" + name),
-                  let provider = CG.dataProviderCreateWithURL(url.objcObject) else { continue }
-            defer { CG.dataProviderRelease(provider) }
-            guard let font = CG.fontCreateWithDataProvider(provider) else {
-                uikitWarning("UIAppFonts: \(name) could not be loaded")
-                continue
-            }
-            _ = CG.fontRegister?(font)
-            CG.fontRelease(font)
+            let error = FontRegistry.setRegistered(bundle.resourceDirectory + "/" + name, true)
+            // kCTFontManagerErrorAlreadyRegistered.
+            if error != 0, error != 105 { uikitWarning("UIAppFonts: \(name) could not be loaded") }
         }
     }
 
