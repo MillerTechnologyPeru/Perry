@@ -60,6 +60,8 @@ let package = Package(
         .library(name: "Perryexpat", type: .dynamic, targets: ["PerryExpat"]),
         // libcrypto 0.9.7's MD5, over Linux's libcrypto.
         .library(name: "Perrycrypto", type: .dynamic, targets: ["PerryCrypto"]),
+        // AppleSRP, over Linux's libcrypto.
+        .library(name: "PerryAppleSRP", type: .dynamic, targets: ["PerryAppleSRP"]),
         .library(name: "Perrysqlite3", type: .dynamic, targets: ["PerrySQLite3"]),
         .library(name: "Perryiconv", type: .dynamic, targets: ["PerryIconv"]),
         // libffi, over Linux's, opened at run time.
@@ -327,6 +329,7 @@ let package = Package(
         .target(name: "PerryCUPS", dependencies: ["CPerryWrapped"]),
         .target(name: "PerryExpat", dependencies: ["CPerryWrapped"], linkerSettings: [.linkedLibrary("expat")]),
         .target(name: "PerryCrypto", linkerSettings: [.linkedLibrary("crypto")]),
+        .target(name: "PerryAppleSRP", linkerSettings: [.linkedLibrary("crypto")]),
         // SQLite 3.54, built in the Docker image as libperry-sqlite3.
         .target(name: "PerrySQLite3", dependencies: ["CPerryWrapped"], linkerSettings: [.linkedLibrary("perry-sqlite3")]),
         .target(name: "PerryIconv"),
