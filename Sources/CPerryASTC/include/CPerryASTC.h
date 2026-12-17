@@ -1,6 +1,7 @@
 #ifndef CPERRYASTC_H
 #define CPERRYASTC_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -54,5 +55,12 @@ long perry_ate_decompress(unsigned long texel_format, unsigned long texel_alpha,
 float perry_ate_compress(unsigned long texel_format, unsigned long texel_alpha, unsigned long block_format,
                          unsigned long block_alpha, uint64_t flags, const perry_ate_texel_region *src,
                          const perry_ate_block_buffer *dest, long *error);
+
+
+/// The provider's registry of encoder objects, by address.
+int perry_ate_valid(uint32_t texel_format, uint32_t texel_alpha, uint32_t block_format, uint32_t block_alpha);
+void perry_ate_register(const void *object, uint32_t texel_format, uint32_t texel_alpha, uint32_t block_format,
+                        uint32_t block_alpha);
+void perry_ate_unregister(const void *object);
 
 #endif
