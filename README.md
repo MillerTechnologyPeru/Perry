@@ -9,6 +9,8 @@ and no Darwin kernel layer: an app's own code runs on the host CPU, and
 everything it calls is ordinary Linux code, mostly written in Swift.
  
 > Frameworks are Linux ELF code; only the ABI boundary is Darwin.
+
+Discord: https://discord.gg/eNJhAapWhg
  
 ## What runs
  
