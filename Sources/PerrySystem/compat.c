@@ -1850,6 +1850,13 @@ bool darwin_os_variant_has_internal_ui(const char *subsystem) {
     return false;
 }
 
+bool darwin_os_variant_has_internal_diagnostics(const char *subsystem)
+    DARWIN_SYMBOL(os_variant_has_internal_diagnostics);
+bool darwin_os_variant_has_internal_diagnostics(const char *subsystem) {
+    (void)subsystem;
+    return false;
+}
+
 bool darwin_os_variant_allows_internal_security_policies(const char *subsystem)
     DARWIN_SYMBOL(os_variant_allows_internal_security_policies);
 bool darwin_os_variant_allows_internal_security_policies(const char *subsystem) {
