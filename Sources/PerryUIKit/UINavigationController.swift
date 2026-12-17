@@ -572,8 +572,19 @@ open class UINavigationBar: UIView {
             case 2: ""
             default: back.state.backButtonTitle ?? back.state.title ?? "Back"
             }
-            let title = name.isEmpty ? "\u{2039}" : "\u{2039} " + name
-            let width = Text.size(title, font: font).width
+            var title = name.isEmpty ? "\u{2039}" : "\u{2039} " + name
+            var width = Text.size(title, font: font).width
+            // Where it leaves the bar's title too little room, it is "Back".
+            if !name.isEmpty, name != "Back", top.state.titleView == nil, let barTitle = top.state.title {
+                var room = bounds.width - (8 + width + 8)
+                if top.state.rightItems.isEmpty { room -= 16 }
+                for item in top.state.rightItems { room -= item.barWidth(font: item.state.style == 2 ? bold : font) + 16 }
+                if !top.state.rightItems.isEmpty { room -= 8 }
+                if Text.size(barTitle, font: bold).width > room {
+                    title = "\u{2039} Back"
+                    width = Text.size(title, font: font).width
+                }
+            }
             buttons.back = (title, CGRect(x: 8, y: 0, width: width, height: barHeight))
             left = 8 + width + 16
         }

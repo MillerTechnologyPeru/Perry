@@ -638,13 +638,14 @@ final class NibUnarchiving {
             decoded[index] = allocated
             let view = NSObject(Send.initWithFrame(allocated.objcObject, NSView.frame(from: Coder(coder: decoder))) ?? allocated.objcObject)
             decoded[index] = view
-            // A keyed nib's custom view takes its subviews back to front, as
+            // A nib's custom view takes its subviews back to front, as
             // AppKit's NSCustomView gave them to the view it made: what the
             // archive lists last draws behind. Xcode 3's welcome window lists
             // its backdrop last, and its breakpoint actions a filled box after
-            // the controls on it.
+            // the controls on it; AirPort Utility the scroll view behind its
+            // menu button.
             NSView.objCInstance(view.objcObject, ownership: .retain).decodeContents(Coder(coder: decoder),
-                                                                                     reversingSubviews: archive.keyed,
+                                                                                     reversingSubviews: true,
                                                                                      keepingAutoresizesSubviews: true)
             made.append(view)
             return view

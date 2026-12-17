@@ -1751,6 +1751,7 @@ open class UIDevice: NSObject {
         }
     }
     @ObjCMethod("isProximityMonitoringEnabled") func isProximityMonitoringEnabled() -> Bool { false }
+    @ObjCMethod("proximityState") func proximityState() -> Bool { false }
     @ObjCMethod("setProximityMonitoringEnabled:") func setProximityMonitoringEnabled(_ enabled: Bool) {}
     /// How many more times the notifications were begun than ended.
     nonisolated(unsafe) static var orientationObservers = 0
@@ -2018,7 +2019,7 @@ final class AlertState: ObjectState {
     var style = 0
     var actions: [UIAlertAction] = []
     var preferredAction: UIAlertAction?
-    var textFields: [NSObject] = []
+    var textFields: [UITextField] = []
 }
 
 /// An alert: its title, message and a button for each action, centered over
@@ -2056,7 +2057,23 @@ open class UIAlertController: UIViewController {
     @ObjCMethod("preferredAction") func preferredAction() -> UIAlertAction? { alert.preferredAction }
     @ObjCMethod("setPreferredAction:") func setPreferredAction(_ action: UIAlertAction?) { alert.preferredAction = action }
     @ObjCMethod("textFields") func textFields() -> NSObject? { alert.textFields.isEmpty ? nil : NSMutableArray.of(alert.textFields) }
-    @ObjCMethod("addTextFieldWithConfigurationHandler:") func addTextField(configurationHandler: ObjCBlock?) {}
+    /// A field below the message, which the handler sets up.
+    @ObjCMethod("addTextFieldWithConfigurationHandler:")
+    func addTextField(configurationHandler: ObjCBlock?) {
+        guard alert.style == 1 else { uikitFatal("Text fields can only be added to an alert controller of style UIAlertControllerStyleAlert") }
+        let field = UITextField.objCClass.object.allocated().initializeView(frame: .zero).unsafeCast(to: UITextField.self)
+        field.setBorderStyle(1)
+        field.setFont(UIFont.systemFont(size: 13))
+        alert.textFields.append(field)
+        configurationHandler.map { Blocks.call($0, field) }
+    }
+
+    /// The first field takes the keyboard once the alert is up.
+    @ObjCMethod("viewDidAppear:")
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        _ = alert.textFields.first?.sendBecomeFirstResponder()
+    }
 
     @ObjCMethod("loadView")
     override func loadView() {
@@ -2086,6 +2103,12 @@ open class UIAlertController: UIViewController {
                 y += font.lineHeight()
             }
             y += 4
+        }
+        for (index, field) in alert.textFields.enumerated() {
+            y += index == 0 ? 12 : 0
+            field.sendSetFrame(CGRect(x: 16, y: y, width: width - 32, height: 25))
+            panel.addSubview(field)
+            y += 25
         }
         y += 16
         func separator(_ frame: CGRect) {
@@ -2226,6 +2249,7 @@ open class UIAlertController: UIViewController {
         let index = sender.state.tag
         guard alert.actions.indices.contains(index) else { return }
         let action = alert.actions[index]
+        for field in alert.textFields { _ = field.sendResignFirstResponder() }
         dismiss(animated: true, completion: nil)
         action.state.handler.map { Blocks.call($0, action) }
         action.state.onSelection?()

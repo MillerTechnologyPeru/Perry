@@ -1350,6 +1350,12 @@ open class NSButtonCell: NSActionCell {
             if highlighted || on {
                 CG.fill(CG.roundedRect(frame.insetBy(dx: 1, dy: 0), radius: 6), NSColor.labelColor().withAlphaComponent(highlighted ? 0.18 : 0.1), in: context)
             }
+            // Elsewhere it has a faint outline, 20 points high on macOS 27.
+            if !isInToolbar(view) {
+                let height = min(frame.height, 20)
+                let outline = CGRect(x: frame.minX + 0.5, y: (frame.midY - height / 2).rounded() + 0.5, width: frame.width - 1, height: height - 1)
+                CG.stroke(CG.roundedRect(outline, radius: 5), NSColor(white: Appearances.currentIsDark ? 1 : 0, alpha: 0.05), width: 1, in: context)
+            }
             drawContents(in: frame.insetBy(dx: 4, dy: 0), light: false)
         } else if drawsBackground && bordered {
             // A push button: rounded, white, with a gray edge, darker while
@@ -1400,6 +1406,15 @@ open class NSButtonCell: NSActionCell {
             }
             drawContents(in: frame, light: false)
         }
+    }
+
+    private func isInToolbar(_ view: NSView?) -> Bool {
+        var view = view ?? controlView
+        while let current = view {
+            if current is ToolbarView { return true }
+            view = current.superview
+        }
+        return false
     }
 
     /// Whether a subclass answers -drawInteriorWithFrame:inView: itself.
@@ -1677,6 +1692,8 @@ open class NSPopUpButtonCell: NSButtonCell {
         let decoded = Coder(coder: coder)
         menu = decoded.object("NSMenu")?.as(NSMenu.self)
         pullsDown = decoded.bool("NSPullDown")
+        // No key is no arrow, as AppKit archives it.
+        arrow = UInt(decoded.integer("NSArrowPosition"))
         if let item = decoded.object("NSMenuItem")?.as(NSMenuItem.self), let menu {
             selectedIndex = menu.index(of: item)
         }
@@ -1845,10 +1862,12 @@ open class NSPopUpButtonCell: NSButtonCell {
         if bordered {
             CG.fill(CG.roundedRect(bezel, radius: 5), NSColor.controlBackgroundColor(), in: context)
             CG.stroke(CG.roundedRect(bezel, radius: 5), NSColor(white: 0, alpha: 0.2), width: 0.5, in: context)
-            let button = CGRect(x: bezel.maxX - 17, y: bezel.minY + 2, width: 15, height: bezel.height - 4)
-            CG.fill(CG.roundedRect(button, radius: 3.5), NSColor.controlAccentColor(), in: context)
-            Arrows.draw(in: button, color: NSColor.whiteColor(), context: context, double: !pullsDown)
-        } else {
+            if arrow != 0 {
+                let button = CGRect(x: bezel.maxX - 17, y: bezel.minY + 2, width: 15, height: bezel.height - 4)
+                CG.fill(CG.roundedRect(button, radius: 3.5), NSColor.controlAccentColor(), in: context)
+                Arrows.draw(in: button, color: NSColor.whiteColor(), context: context, double: !pullsDown)
+            }
+        } else if arrow != 0 {
             Arrows.draw(in: CGRect(x: frame.maxX - 14, y: frame.minY, width: 12, height: frame.height), color: NSColor.secondaryLabelColor(),
                         context: context, double: !pullsDown)
         }
@@ -1865,9 +1884,12 @@ open class NSPopUpButtonCell: NSButtonCell {
         style.maximumLines = 1
         style.lineBreakMode = 4
         let lineHeight = Text.lineHeight(effectiveFont)
-        let rect = CGRect(x: bezel.minX + 8, y: bezel.midY - lineHeight / 2, width: max(0, bezel.width - 30), height: lineHeight)
+        let rect = CGRect(x: bezel.minX + 8, y: bezel.midY - lineHeight / 2, width: max(0, bezel.width - (arrow == 0 ? 8 : 30)), height: lineHeight)
         Text.draw([TextRun(text: text, font: effectiveFont, color: displayColor(nil))], in: rect, style: style)
     }
+
+    /// What the size leaves out when there is no arrow.
+    private var arrowWidth: CGFloat { arrow == 0 ? (bordered ? 24 : 18) : 0 }
 
     /// Wide enough for the widest item and the item shown, with the
     /// arrows; an item shown as an image, the image and the arrows.
@@ -1876,11 +1898,11 @@ open class NSPopUpButtonCell: NSButtonCell {
         let shown = displayedItem
         if let shown, shown.title.isEmpty, let image = shown.image?.as(NSImage.self) {
             let size = image.size == .zero ? CGSize(width: 16, height: 16) : image.size
-            return CGSize(width: (size.width + (bordered ? 30 : 18)).rounded(.up), height: max(21, size.height))
+            return CGSize(width: (size.width + (bordered ? 30 : 18) - arrowWidth).rounded(.up), height: max(21, size.height))
         }
         let titles = (usesItemFromMenu ? items : []) + [shown].compactMap { $0 }
         let widest = titles.map { Text.width($0.title, font: effectiveFont) }.max() ?? 0
-        return CGSize(width: (max(widest, 10) + (bordered ? 40 : 22)).rounded(.up), height: 21)
+        return CGSize(width: (max(widest, 10) + (bordered ? 40 : 22) - arrowWidth).rounded(.up), height: 21)
     }
 }
 

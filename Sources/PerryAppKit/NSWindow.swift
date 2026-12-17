@@ -261,7 +261,12 @@ open class NSWindow: NSResponder {
 
     @ObjCMethod("setContentView:")
     func setContentView(_ view: NSView?) {
-        if let old = contentView, old !== view {
+        if let old = contentView, old !== view, let frameView, old.superview === frameView {
+            // Out of the frame view too, where it would go on lying over the
+            // new one and taking its clicks.
+            old.removeFromSuperview()
+            old.nextResponderObject = nil
+        } else if let old = contentView, old !== view {
             old.willMoveToWindowTree(nil)
             old.layer.map { CALayer(objcObject: $0.objcObject, ownership: .retain).removeFromSuperlayer() }
             old.setWindowTree(nil)
