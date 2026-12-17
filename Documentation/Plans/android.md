@@ -62,11 +62,22 @@ The same Mach-O runs from an installed APK (`untrusted_app` domain, `targetSdkVe
 - The launcher runs `<native library directory>/libperry.so <Mach-O>` with `LD_LIBRARY_PATH` and `PERRY_LIBRARY_PATH` set to that directory and `PERRY_CONTAINER` set to the app's data directory.
 - The APK is built with `aapt2`, `zipalign -P 16` and `apksigner`, using the JDK bundled with Android Studio. No Gradle.
 
+## Foundation and TextMate
+`PERRY_ANDROID_PROVIDERS=PerryFoundation` adds the Foundation and CoreFoundation provider to the Android build (more targets can be listed, comma separated). It needs three things the Swift SDK does not give:
+
+- libxml2's headers (the SDK has only `libxml2.a`), and SDL3 for the targets above Foundation. Both are built or unpacked into a prefix, `AndroidTools/sysroot-extra`: libxml2 2.11.5's headers with `xmlversion.h` generated from `xmlversion.h.in`, and SDL3 3.4.22 built with the NDK's CMake toolchain (`-DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28`, installed into the prefix). The build passes `-Xcc -I<prefix>/include -Xlinker -L<prefix>/lib`.
+- swift-cmark as a package, in place of the system library the Linux image has. Android mode adds it and `PerryFoundation/Markdown.swift` imports its own modules there.
+- A stub of `PerryDesktopNotifications` with no D-Bus (`Sources/AndroidStubs`), and `Sources/AndroidCompat/perry_android.h`, forced into every C target's files, for `statx`, `renameat2` and `valloc`.
+
+On the device add all the Swift SDK's runtime libraries (`libFoundation`, `libFoundationEssentials`, `libFoundationInternationalization`, `lib_FoundationICU`, `libswiftObservation` and the rest), and for C++ programs the Darwin `libc++.1.dylib` that `Scripts/build-libcxx.sh` builds, in a directory named by `PERRY_LIBRARY_PATH`. It is a Mach-O that Perry loads, so it needs no Android port. The app's `HOME` must be writable (the container is made under it): `HOME=/data/local/tmp/perry/home`.
+
+TextMate 2 (arm64 slice of `/Applications/TextMate.app`, pushed to the device), run as above on the Titan 2: it loads, its Objective-C `+load` methods and C++ static initializers run, and `main` runs up to `NSApplicationMain`, which is unimplemented because there is no AppKit provider yet; the process then exits with status 0. Frameworks still missing: AppKit, AddressBook, ApplicationServices, AudioToolbox, Carbon, Quartz, Security, SystemConfiguration, WebKit, CFNetwork, CoreGraphics, CoreServices, CoreText and QuartzCore, and the libraries libcurl, libiconv, libsqlite3 and libz.
+
 ## Next
-1. Try a Mach-O that uses Foundation and Objective-C; the Android build still leaves out Foundation, CoreFoundation and the other providers.
-2. Show a program's output in an `Activity` instead of logcat, and build the APK from a script in the repository.
-3. Test on a device with 16 KB pages.
-4. Replace the `shm_open` stub with a file-backed implementation if programs need it.
+1. Build CoreGraphics, CoreText and QuartzCore, then AppKit, for Android over SDL3 and Cairo, FreeType, HarfBuzz and FontConfig, which also need building for Android.
+2. Build the libz, libsqlite3, libiconv and libcurl providers (`CPerryWrapped` needs the same `dl_iterate_phdr` change that the loader has).
+3. Show a window in an `Activity`, and test from an APK as above.
+4. Test on a device with 16 KB pages.
 
 ## Host services
 D-Bus is used by the desktop integration targets (PerryDesktop*, PerryIOBluetooth, PerryCoreLocation, PerryCoreWLAN, status bar, menus, dock), not by the loader. Replacing it with Android system services via AndroidKit and swift-java comes after the loader builds.
