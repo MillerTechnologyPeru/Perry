@@ -72,6 +72,7 @@ open class NSGlassEffectView: NSView {
     private var content: NSView?
     private var tint: NSColor?
     private var style = 0
+    private final var contentConstraints: [NSLayoutConstraint] = []
 
     @ObjCMethod("contentView")
     func glassContentView() -> NSView? { content }
@@ -79,12 +80,20 @@ open class NSGlassEffectView: NSView {
     @ObjCMethod("setContentView:")
     func setGlassContentView(_ view: NSView?) {
         guard view !== content, view !== self else { return }
+        for constraint in contentConstraints { constraint.setActive(false) }
+        contentConstraints.removeAll()
         content?.removeFromSuperview()
         content = view
         guard let view else { return }
         view.setFrame(bounds)
-        view.setAutoresizingMask(2 | 16)
+        view.setTranslatesAutoresizingMaskIntoConstraints(false)
         addSubview(view)
+        // Pin all four edges so the content's constraints can size the glass.
+        contentConstraints = [1, 2, 3, 4].map { edge in
+            NSLayoutConstraint(item: view, attribute: edge, relation: 0, to: self,
+                               attribute: edge, multiplier: 1, constant: 0)
+        }
+        for constraint in contentConstraints { constraint.setActive(true) }
     }
 
     @ObjCMethod("style") func glassStyle() -> Int { style }
