@@ -170,6 +170,7 @@ PERRY_SETTING(METAL_SHARED, bool01, "Graphics", detail, "0: read Metal drawables
 PERRY_SETTING(METAL_WAIT, number, "Graphics", detail, "seconds to wait for a shader source not compiled yet, 0 by default")
 PERRY_SETTING(METAL_SOURCES, path, "Graphics", detail, "directory of Metal shader sources and their compiled libraries")
 PERRY_SETTING(METAL2VULKAN, path, "Graphics", detail, "the metal2vulkan library to load")
+PERRY_SETTING(METAL_TIMING, flag, "Graphics", detail, "log how long each library and pipeline took to make, with the total so far")
 PERRY_SETTING(METAL_DUMP, path, "Graphics", detail, "write a presented frame here as a PPM")
 PERRY_SETTING(METAL_DUMP_FRAME, number, "Graphics", detail, "which presented frame METAL_DUMP writes, 300 by default")
 PERRY_SETTING(METAL_DUMP_PASSES, path, "Graphics", detail, "directory for render passes' colour targets, as PPMs")
