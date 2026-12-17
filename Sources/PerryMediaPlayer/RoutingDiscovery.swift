@@ -6,6 +6,35 @@ private class RoutingDiscoveryArray: NSObject {
     @ObjCClassMethod("array") static func empty() -> RoutingDiscoveryArray
 }
 
+@ObjCClass("MRAVEndpoint")
+open class RoutingEndpoint: NSObject {
+    @ObjCMethod("isLocalEndpoint") func isLocalEndpoint() -> Bool { false }
+    @ObjCMethod("canModifyGroupMembership") func canModifyGroupMembership() -> Bool { false }
+    @ObjCMethod("groupLeader") func groupLeader() -> NSObject? { nil }
+    @ObjCMethod("personalOutputDevices") func personalOutputDevices() -> NSObject { RoutingDiscoveryArray.empty() }
+    @ObjCMethod("outputDevices") func outputDevices() -> NSObject { RoutingDiscoveryArray.empty() }
+}
+
+/// MediaRemote's representation of the system output handled by Core Audio.
+@ObjCClass("MRAVLocalEndpoint")
+final class LocalRoutingEndpoint: RoutingEndpoint {
+    nonisolated(unsafe) static let shared = LocalRoutingEndpoint()
+
+    @ObjCClassMethod("sharedLocalEndpoint")
+    static func sharedLocalEndpoint() -> LocalRoutingEndpoint { shared }
+
+    @ObjCClassMethod("sharedLocalEndpointForRoutingContextWithUID:")
+    static func sharedLocalEndpoint(forRoutingContext uid: String?) -> LocalRoutingEndpoint { shared }
+
+    @ObjCMethod("isLocalEndpoint") override func isLocalEndpoint() -> Bool { true }
+    @ObjCMethod("localizedName") func localizedName() -> String { "System Output" }
+}
+
+@c(_MRAVEndpointGetLocalEndpoint)
+public func MRAVEndpointGetLocalEndpoint(_ routingContext: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    LocalRoutingEndpoint.shared.objcObject
+}
+
 // MediaRemote discovers remote playback endpoints. Perry's local output is
 // managed by Core Audio and is outside this discovery session. With no remote
 // discovery backend, the session has an empty route list that never changes.
