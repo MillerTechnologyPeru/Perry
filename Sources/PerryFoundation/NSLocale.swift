@@ -128,6 +128,9 @@ enum LocaleKeys {
     static let NSLocaleCollationIdentifier = "collation"
     static let NSLocaleUsesMetricSystem = "locale:uses metric"
     static let NSLocaleMeasurementSystem = "kCFLocaleMeasurementSystemKey"
+    static let NSLocaleTemperatureUnit = "kCFLocaleTemperatureUnitKey"
+    static let NSLocaleTemperatureUnitCelsius = "Celsius"
+    static let NSLocaleTemperatureUnitFahrenheit = "Fahrenheit"
     static let NSLocaleDecimalSeparator = "locale:decimal separator"
     static let NSLocaleGroupingSeparator = "locale:grouping separator"
     static let NSLocaleCurrencySymbol = "locale:currency symbol"
@@ -339,6 +342,9 @@ public final class NSLocale: NSObject {
             return perry_foundation_boolean(locale.measurementSystem != .us ? 1 : 0)
         case LocaleKeys.NSLocaleMeasurementSystem:
             return Locales.object(locale.measurementSystem == .us ? "U.S." : locale.measurementSystem == .uk ? "U.K." : "Metric")
+        case LocaleKeys.NSLocaleTemperatureUnit:
+            return Locales.object(locale.measurementSystem == .us
+                ? LocaleKeys.NSLocaleTemperatureUnitFahrenheit : LocaleKeys.NSLocaleTemperatureUnitCelsius)
         case LocaleKeys.NSLocaleDecimalSeparator: return Locales.object(locale.decimalSeparator)
         case LocaleKeys.NSLocaleGroupingSeparator: return Locales.object(locale.groupingSeparator)
         case LocaleKeys.NSLocaleCurrencySymbol: return Locales.object(locale.currencySymbol)
