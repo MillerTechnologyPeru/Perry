@@ -975,6 +975,30 @@ if Context.environment["PERRY_ANDROID"] == "1" {
                                     .product(name: "cmark-gfm-extensions", package: "swift-cmark")]
         }
     }
+    // Socket leaves UnixSocketAddress out on Android, which D-Bus needs: PERRY_ANDROID_SOCKET is a copy with it.
+    if let socket = Context.environment["PERRY_ANDROID_SOCKET"] {
+        package.dependencies.removeAll { dependency in
+            guard case .sourceControl(_, let location, _) = dependency.kind else { return false }
+            return location.lowercased().hasSuffix("/socket.git") || location.lowercased().hasSuffix("/socket")
+        }
+        package.dependencies.append(.package(path: socket))
+    }
+    // Cacao's Wayland code needs a compositor: PERRY_ANDROID_CACAO is a copy whose CacaoWayland offers no protocol.
+    if let cacao = Context.environment["PERRY_ANDROID_CACAO"] {
+        package.dependencies.removeAll { dependency in
+            guard case .sourceControl(_, let location, _) = dependency.kind else { return false }
+            return location.lowercased().hasSuffix("/cacao.git") || location.lowercased().hasSuffix("/cacao")
+        }
+        package.dependencies.append(.package(path: cacao))
+    }
+    // Silica's conditions leave Android out of its Cairo renderer: PERRY_ANDROID_SILICA is a copy with .android added.
+    if let silica = Context.environment["PERRY_ANDROID_SILICA"] {
+        package.dependencies.removeAll { dependency in
+            guard case .sourceControl(_, let location, _) = dependency.kind else { return false }
+            return location.lowercased().contains("/silica")
+        }
+        package.dependencies.append(.package(path: silica))
+    }
     // D-Bus is the desktop's; Android's services replace it. Targets that use it get stubs with the same API.
     for target in package.targets where target.name == "PerryDesktopNotifications" {
         target.path = "Sources/AndroidStubs/PerryDesktopNotifications"
