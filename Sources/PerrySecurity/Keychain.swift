@@ -154,6 +154,7 @@ final class Keychain: @unchecked Sendable {
     static func isControl(_ key: String) -> Bool {
         key == ItemKeys.kSecClass || key.hasPrefix("r_") || key.hasPrefix("m_") || key.hasPrefix("u_") || key.hasPrefix("v_")
             || key == ItemKeys.kSecUseDataProtectionKeychain || key == ItemKeys.kSecAttrAccessControl
+            || key == ItemKeys.kSecAttrAccess
             || key == ItemKeys.kSecAttrIsPermanent || key == ItemKeys.kSecAttrTokenID
     }
 
