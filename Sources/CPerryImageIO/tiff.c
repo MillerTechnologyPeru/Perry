@@ -188,21 +188,25 @@ int perry_tiff_decode(const uint8_t *data, size_t size, perry_decoded *out) {
             capacity = grown_capacity;
         }
         out->frames[out->count++] = (perry_frame){(uint8_t *)raster, (int)width, (int)height, 0};
+        uint16_t unit = 2;
+        float x_resolution = 0, y_resolution = 0;
+        libtiff.get_field_defaulted(tiff, TAG_RESOLUTION_UNIT, &unit);
+        libtiff.get_field(tiff, TAG_X_RESOLUTION, &x_resolution);
+        libtiff.get_field(tiff, TAG_Y_RESOLUTION, &y_resolution);
+        double per_inch = unit == 3 ? 2.54 : 1;   // RESUNIT_CENTIMETER
+        perry_frame *frame = &out->frames[out->count - 1];
+        frame->dpi_x = x_resolution > 0 ? x_resolution * per_inch : 72;
+        frame->dpi_y = y_resolution > 0 ? y_resolution * per_inch : frame->dpi_x;
         if (out->count > 1) continue;
         // The first image's description stands for the file's.
-        uint16_t samples = 0, bits = 8, photometric = 2, extra_count = 0, unit = 2;
+        uint16_t samples = 0, bits = 8, photometric = 2, extra_count = 0;
         uint16_t *extra = NULL;
         libtiff.get_field_defaulted(tiff, TAG_SAMPLES_PER_PIXEL, &samples);
         libtiff.get_field_defaulted(tiff, TAG_BITS_PER_SAMPLE, &bits);
         libtiff.get_field(tiff, TAG_PHOTOMETRIC, &photometric);
         libtiff.get_field_defaulted(tiff, TAG_EXTRA_SAMPLES, &extra_count, &extra);
-        libtiff.get_field_defaulted(tiff, TAG_RESOLUTION_UNIT, &unit);
-        float x_resolution = 0, y_resolution = 0;
-        libtiff.get_field(tiff, TAG_X_RESOLUTION, &x_resolution);
-        libtiff.get_field(tiff, TAG_Y_RESOLUTION, &y_resolution);
-        double per_inch = unit == 3 ? 2.54 : 1;   // RESUNIT_CENTIMETER
-        out->dpi_x = x_resolution > 0 ? x_resolution * per_inch : 72;
-        out->dpi_y = y_resolution > 0 ? y_resolution * per_inch : out->dpi_x;
+        out->dpi_x = frame->dpi_x;
+        out->dpi_y = frame->dpi_y;
         out->has_alpha = extra_count > 0;
         out->components = photometric <= 1 ? 1 : 3;   // min-is-white or min-is-black
         out->depth = bits;
