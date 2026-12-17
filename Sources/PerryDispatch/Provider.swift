@@ -36,6 +36,7 @@ enum Runtime {
     typealias Armed = @convention(c) () -> Int32
     nonisolated(unsafe) static var releaseBeforeBlocking: Hook?
     nonisolated(unsafe) static var releaseBeforeBlockingArmed: Armed?
+    nonisolated(unsafe) static var prepareCurrentThread: Hook?
     /// libSystem's dispatch_once and dispatch_once_f, which images that
     /// link libdispatch itself import from it.
     typealias Once = @convention(c) (UnsafeMutablePointer<Int>?, Pointer?) -> Void
@@ -71,8 +72,17 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
     Runtime.releaseBeforeBlocking = symbol(libSystem, "perry_release_before_blocking").map { unsafeBitCast($0, to: Runtime.Hook.self) }
     Runtime.releaseBeforeBlockingArmed = symbol(libSystem, "perry_release_before_blocking_armed")
         .map { unsafeBitCast($0, to: Runtime.Armed.self) }
+    Runtime.prepareCurrentThread = symbol(libSystem, "perry_pthread_prepare_current")
+        .map { unsafeBitCast($0, to: Runtime.Hook.self) }
     if let name = info.progname { Logging.programName = String(cString: name) }
     return true
+}
+
+/// Linux worker threads enter Darwin code with their own thread-local slots.
+@inline(__always)
+func withDispatchCallback<T>(_ body: () -> T) -> T {
+    Runtime.prepareCurrentThread?()
+    return keepingLinuxRegisters(body)
 }
 
 /// After the classes are defined: gives the static objects their classes,
