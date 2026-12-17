@@ -171,8 +171,10 @@ open class MTLDevice: NSObject, MTLDeviceProtocol {
 
     /// From a metallib's bytes.
     func makeLibrary(_ bytes: [UInt8], _ error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> MTLLibrary? {
-        let (library, message) = M2V.call { out in
-            bytes.withUnsafeBytes { M2V.api.device_new_library_with_data(handle, $0.baseAddress, $0.count, out) }
+        let (library, message) = Timing.measure("library", "of \(bytes.count) bytes") {
+            M2V.call { out in
+                bytes.withUnsafeBytes { M2V.api.device_new_library_with_data(handle, $0.baseAddress, $0.count, out) }
+            }
         }
         guard let library else {
             Errors.store(error, MetalConstants.MTLLibraryErrorDomain, LibraryError.unsupported, message ?? "Invalid library")
@@ -338,7 +340,9 @@ open class MTLDevice: NSObject, MTLDeviceProtocol {
             }
             metalWarning("pipeline \(descriptor.vertexFunction?.name() ?? "")/\(descriptor.fragmentFunction?.name() ?? ""): c0 f\(c.pixel_format) blend \(c.blending_enabled) \(c.source_rgb_blend_factor),\(c.destination_rgb_blend_factor),\(c.rgb_blend_operation) \(c.source_alpha_blend_factor),\(c.destination_alpha_blend_factor),\(c.alpha_blend_operation) mask \(c.write_mask) depth f\(value.depth_attachment_pixel_format) raster \(value.rasterization_enabled) samples \(value.raster_sample_count)\(attributes)")
         }
-        let (state, message) = M2V.call { M2V.api.device_new_render_pipeline_state(handle, &value, $0) }
+        let (state, message) = Timing.measure("render pipeline", "\(descriptor.vertexFunction?.name() ?? "")/\(descriptor.fragmentFunction?.name() ?? "")") {
+            M2V.call { M2V.api.device_new_render_pipeline_state(handle, &value, $0) }
+        }
         guard let state else {
             let text = message ?? "Compiler encountered an internal error"
             metalWarning("newRenderPipelineStateWithDescriptor: \(descriptor.vertexFunction?.name() ?? "")/\(descriptor.fragmentFunction?.name() ?? ""): \(text)")
@@ -381,8 +385,10 @@ open class MTLDevice: NSObject, MTLDeviceProtocol {
             Errors.store(error, MetalConstants.MTLLibraryErrorDomain, LibraryError.compileFailure, "No function")
             return nil
         }
-        let (state, message) = M2V.call {
-            M2V.api.device_new_compute_pipeline_state_with_function(handle, functionHandle, $0)
+        let (state, message) = Timing.measure("compute pipeline", function.name()) {
+            M2V.call {
+                M2V.api.device_new_compute_pipeline_state_with_function(handle, functionHandle, $0)
+            }
         }
         guard let state else {
             let text = message ?? "Compiler encountered an internal error"
