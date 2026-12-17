@@ -1469,9 +1469,7 @@ open class NSWindow: NSResponder {
         guard density > 0, density != displayScale else { return }
         let told = backingScale
         displayScale = density
-        for view in rootView?.allViews ?? [] {
-            view.layer.map { CALayer(objcObject: $0.objcObject, ownership: .retain).setContentsScale(density) }
-        }
+        for view in rootView?.allViews ?? [] { view.updateLayerScale() }
         guard told != backingScale else { return }
         for view in rootView?.allViews ?? [] {
             Send.void(view.objcObject, "viewDidChangeBackingProperties")
