@@ -490,6 +490,50 @@ static void ownMenus(void) {
     show(@"added");
 }
 
+/// An item added to a pop-up's menu chooses for the button, also when the menu
+/// came from an archive or is the one a new cell makes.
+static void reportAdded(const char *label, NSMenu *menu) {
+    [menu addItem:[[NSMenuItem alloc] initWithTitle:@"added" action:nil keyEquivalent:@""]];
+    [menu update];
+    for (NSMenuItem *item in menu.itemArray) {
+        printf("%s %s: action %s, enabled %d\n", label, item.title.UTF8String,
+               item.action ? sel_getName(item.action) : "none", item.enabled);
+    }
+}
+
+/// What an interface file holds of a pop-up with no items yet.
+@interface ArchivedMenu : NSObject <NSCoding>
+@end
+@implementation ArchivedMenu
+- (instancetype)initWithCoder:(NSCoder *)coder { return [super init]; }
+- (void)encodeWithCoder:(NSCoder *)coder {
+    [coder encodeObject:@"OtherViews" forKey:@"NSTitle"];
+    [coder encodeObject:[NSMutableArray array] forKey:@"NSMenuItems"];
+}
+@end
+@interface ArchivedPopUpCell : NSObject <NSCoding>
+@end
+@implementation ArchivedPopUpCell
+- (instancetype)initWithCoder:(NSCoder *)coder { return [super init]; }
+- (void)encodeWithCoder:(NSCoder *)coder {
+    [coder encodeObject:@"" forKey:@"NSContents"];
+    [coder encodeObject:[ArchivedMenu new] forKey:@"NSMenu"];
+    [coder encodeInteger:-1 forKey:@"NSSelectedIndex"];
+}
+@end
+
+static void menusFromArchives(void) {
+    NSKeyedArchiver *writer = [[NSKeyedArchiver alloc] initRequiringSecureCoding:NO];
+    [writer setClassName:@"NSMenu" forClass:ArchivedMenu.class];
+    [writer setClassName:@"NSPopUpButtonCell" forClass:ArchivedPopUpCell.class];
+    [writer encodeObject:[ArchivedPopUpCell new] forKey:NSKeyedArchiveRootObjectKey];
+    NSKeyedUnarchiver *reader = [[NSKeyedUnarchiver alloc] initForReadingFromData:writer.encodedData error:NULL];
+    reader.requiresSecureCoding = NO;
+    NSPopUpButtonCell *cell = [reader decodeObjectForKey:NSKeyedArchiveRootObjectKey];
+    reportAdded("archived", cell.menu);
+    reportAdded("new", [[NSPopUpButtonCell alloc] initTextCell:@"" pullsDown:NO].menu);
+}
+
 @interface FleetingField : NSTextField
 @end
 @implementation FleetingField
@@ -675,6 +719,7 @@ int main(void) {
     boundColumns();
     boundDependents();
     ownMenus();
+    menusFromArchives();
     popovers();
     boundViews();
     textAndPaths();
