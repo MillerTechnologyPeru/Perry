@@ -101,7 +101,7 @@ public func FSGetVolumeInfo(_ volumeNumber: Int16, _ index: Int, _ actual: Unsaf
     if which & volumeFinderInfo != 0 {
         withUnsafeMutableBytes(of: &volumeInfo.finderInfo) { for (index, byte) in settings.finder.prefix(32).enumerated() { $0[index] = byte } }
     }
-    if which & volumeFlags != 0 { volumeInfo.flags = found.disc == nil ? 0 : 0x8080 }
+    if which & volumeFlags != 0 { volumeInfo.flags = found.disc?.isLocked == true ? 0x8080 : 0 }
     if which & volumeFileSystem != 0 {
         volumeInfo.filesystemID = 0
         volumeInfo.signature = 0x482B
@@ -122,7 +122,7 @@ public func FSGetVolumeInfo(_ volumeNumber: Int16, _ index: Int, _ actual: Unsaf
 public func FSSetVolumeInfo(_ volumeNumber: Int16, _ which: UInt32, _ info: UnsafePointer<FSVolumeInfo>?) -> Int16 {
     let found: (number: Int16, disc: Disc?)
     do { found = try volume(volumeNumber, index: 0) } catch { return error.osErr }
-    guard found.disc == nil else { return MacError.writeProtected.osErr }
+    guard found.disc?.isLocked != true else { return MacError.writeProtected.osErr }
     guard let info else { return MacError.parameter.osErr }
     guard which & ~0x3004 == 0 else { return MacError.parameter.osErr }
     var settings = volumeSettings.settings(for: found.number)
@@ -148,10 +148,10 @@ private func volumeParameters(_ volumeNumber: Int16) throws(MacError) -> GetVolP
     var parameters = GetVolParmsInfoBuffer()
     parameters.vMVersion = 4
     parameters.vMAttrib = Int32(bitPattern: 1 << 31 | 1 << 20 | 1 << 17)
-    parameters.vMDeviceID = UnsafeMutableRawPointer(deviceNames[0])
+    parameters.vMDeviceID = UnsafeMutableRawPointer(startupDeviceName)
     parameters.vMMaxNameLength = 255
-    if let found, found.index + 1 < deviceNames.count {
-        parameters.vMDeviceID = UnsafeMutableRawPointer(deviceNames[found.index + 1])
+    if let found {
+        parameters.vMDeviceID = deviceName(found.device)
         // bIsEjectable (0) and bIsRemovable (11).
         parameters.vMExtendedAttributes = 1 << 0 | 1 << 11
     }

@@ -25,6 +25,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
+#include "CHardwareVolumes.h"
 #include <sys/statvfs.h>
 #include <sys/syscall.h>
 #include <sys/sysmacros.h>
@@ -289,7 +290,7 @@ static bool perry_path_hidden(const char *path) {
     return false;
 }
 
-// MARK: - Discs
+// MARK: - Discs and USB disks
 
 // Optical discs and disc images mounted on this machine are volumes of
 // their own, as a Mac shows them: at /Volumes/<name>, from a partition of
@@ -299,11 +300,25 @@ static bool perry_path_hidden(const char *path) {
 // or from a loop device with a disc's file system (ISO 9660, UDF, HFS,
 // HFS+), which is how a desktop mounts a disc image; PERRY_DISCS names
 // others, as paths or Name=path pairs, colon-separated.
-enum { PERRY_MAX_DISCS = 8 };
+//
+// The mounted volumes of USB disks (an iPod used as a disk among them)
+// follow the discs, from swift-hardware's list, which PerryIOKit reads too
+// (Sources/PerryIOKit/Volumes.swift). One is mounted at the directory it is
+// mounted at here, so that every file call reaches it, writing included.
+// Its BSD name comes from the kernel's, so it stays the same whatever else
+// comes and goes: /dev/disk13s1 is the first partition of sdd.
+enum { PERRY_MAX_DISCS = 8, PERRY_MAX_VOLUMES = 16, PERRY_USB_DISK_UNIT = 10 };
 
 struct perry_disc {
     char name[256];
+    /// Where its files are on this machine.
     char mount[PATH_MAX];
+    /// The path the program sees it mounted at.
+    char mounted_on[PATH_MAX];
+    /// The BSD name, "disk2s1", and the file system's name on Darwin.
+    char device[32];
+    char type[16];
+    bool read_only;
 };
 
 /// A mountinfo field, with its octal escapes (\040 for a space) undone.
@@ -338,7 +353,42 @@ static int add_disc(struct perry_disc *discs, int count, const char *name, size_
     memcpy(discs[count].name, name, name_length);
     discs[count].name[name_length] = '\0';
     snprintf(discs[count].mount, sizeof(discs[count].mount), "%s", mount);
+    snprintf(discs[count].mounted_on, sizeof(discs[count].mounted_on), "/Volumes/%s", discs[count].name);
+    snprintf(discs[count].device, sizeof(discs[count].device), "disk%ds1", count + 2);
+    strcpy(discs[count].type, "cd9660");
+    discs[count].read_only = true;
     return count + 1;
+}
+
+/// The mounted volumes of USB disks, after the `count` discs.
+static int add_usb_volumes(struct perry_disc *discs, int count) {
+    struct hwvol_volume *volumes = calloc(PERRY_MAX_VOLUMES, sizeof(*volumes));
+    if (!volumes) return count;
+    size_t found = hwvol_list(NULL, volumes, PERRY_MAX_VOLUMES);
+    for (size_t i = 0; i < found && i < PERRY_MAX_VOLUMES && count < PERRY_MAX_VOLUMES; i++) {
+        const struct hwvol_volume *volume = &volumes[i];
+        const char *mount = volume->mount_point;
+        // A disc image is listed already.
+        bool listed = !*mount;
+        for (int j = 0; j < count && !listed; j++) listed = strcmp(discs[j].mount, mount) == 0;
+        if (listed) continue;
+        struct perry_disc *disc = &discs[count++];
+        const char *name = last_component(mount);
+        snprintf(disc->name, sizeof(disc->name), "%.255s", name);
+        snprintf(disc->mount, sizeof(disc->mount), "%s", mount);
+        snprintf(disc->mounted_on, sizeof(disc->mounted_on), "%s", mount);
+        unsigned unit = PERRY_USB_DISK_UNIT + volume->disk_index;
+        if (volume->partition)
+            snprintf(disc->device, sizeof(disc->device), "disk%us%u", unit, volume->partition);
+        else
+            snprintf(disc->device, sizeof(disc->device), "disk%u", unit);
+        const char *type = volume->file_system;
+        snprintf(disc->type, sizeof(disc->type), "%s",
+                 strcmp(type, "vfat") == 0 ? "msdos" : strcmp(type, "hfsplus") == 0 ? "hfs" : type);
+        disc->read_only = volume->read_only;
+    }
+    free(volumes);
+    return count;
 }
 
 /// PERRY_DISC_TRACE says what a program asks about discs and volumes.
@@ -351,7 +401,7 @@ static bool disc_tracing(void) {
 #define DISC_TRACE(...) do { if (disc_tracing()) { fprintf(stderr, "perry: discs: " __VA_ARGS__); fputc('\n', stderr); } } while (0)
 
 /// The discs mounted now, at most PERRY_MAX_DISCS.
-static int perry_discs(struct perry_disc *discs) {
+static int optical_discs(struct perry_disc *discs) {
     int count = 0;
     const char *setting = getenv("PERRY_DISCS");
     while (setting && *setting) {
@@ -402,14 +452,19 @@ static int perry_discs(struct perry_disc *discs) {
     return count;
 }
 
+/// The discs and USB volumes mounted now, at most PERRY_MAX_VOLUMES.
+static int perry_discs(struct perry_disc *discs) {
+    return add_usb_volumes(discs, optical_discs(discs));
+}
+
 /// For Perry's other providers (CoreServices' and Carbon's File Managers),
-/// which find it in this library by name: how many discs are mounted, and
-/// the name and mount point of the one at `index`, from 0, if there is one.
-/// The disc at `index` is /dev/disk<index + 2>, its volume on its s1.
+/// which find it in this library by name: how many discs and USB volumes are
+/// mounted, and the name and mount point of the one at `index`, from 0, if
+/// there is one.
 int perry_disc_volume(int index, char *name, size_t name_size, char *mount, size_t mount_size)
     __attribute__((visibility("default"), used));
 int perry_disc_volume(int index, char *name, size_t name_size, char *mount, size_t mount_size) {
-    struct perry_disc discs[PERRY_MAX_DISCS];
+    struct perry_disc discs[PERRY_MAX_VOLUMES];
     int count = perry_discs(discs);
     if (index >= 0 && index < count) {
         if (name && name_size) snprintf(name, name_size, "%s", discs[index].name);
@@ -418,10 +473,22 @@ int perry_disc_volume(int index, char *name, size_t name_size, char *mount, size
     return count;
 }
 
+/// The BSD name of the volume at `index`, "disk2s1", and whether it is
+/// locked: 1 if it is read-only, 0 if it can be written, -1 if there is none.
+int perry_volume_device(int index, char *device, size_t device_size)
+    __attribute__((visibility("default"), used));
+int perry_volume_device(int index, char *device, size_t device_size) {
+    struct perry_disc discs[PERRY_MAX_VOLUMES];
+    int count = perry_discs(discs);
+    if (index < 0 || index >= count) return -1;
+    if (device && device_size) snprintf(device, device_size, "%s", discs[index].device);
+    return discs[index].read_only;
+}
+
 /// Where a path under /Volumes/<a disc's name> is on this machine.
 static bool disc_path(const char *path, char *out, size_t size) {
     if (!path || strncmp(path, "/Volumes/", 9) != 0) return false;
-    struct perry_disc discs[PERRY_MAX_DISCS];
+    struct perry_disc discs[PERRY_MAX_VOLUMES];
     int count = perry_discs(discs);
     for (int i = 0; i < count; i++) {
         size_t length = strlen(discs[i].name);
@@ -1235,24 +1302,26 @@ int darwin_fstatvfs(int fd, struct darwin_statvfs *out) {
 // file system of this machine's own, with the sizes of the one the
 // program's home is on, where it keeps what it writes; and after it the
 // discs mounted, each read-only at /Volumes/<its name> from /dev/disk2s1
-// and on.
+// and on, and the USB volumes.
+static void describe_volume(const struct perry_disc *disc, struct darwin_statfs *out) {
+    if (disc->read_only) out->f_flags |= DARWIN_MNT_RDONLY;
+    snprintf(out->f_fstypename, sizeof(out->f_fstypename), "%s", disc->type);
+    snprintf(out->f_mntonname, sizeof(out->f_mntonname), "%s", disc->mounted_on);
+    snprintf(out->f_mntfromname, sizeof(out->f_mntfromname), "/dev/%s", disc->device);
+}
+
 static int mounted(struct darwin_statfs *out) {
     struct statfs info;
     const char *home = getenv("HOME");
     if (statfs(home ? home : "/", &info) != 0 && statfs("/", &info) != 0) return 0;
     statfs_to_darwin(&info, &out[0]);
-    struct perry_disc discs[PERRY_MAX_DISCS];
+    struct perry_disc discs[PERRY_MAX_VOLUMES];
     int count = perry_discs(discs), volumes = 1;
     for (int i = 0; i < count; i++) {
         struct darwin_statfs *volume = &out[volumes];
         if (statfs(discs[i].mount, &info) != 0) continue;
         statfs_to_darwin(&info, volume);
-        volume->f_flags |= DARWIN_MNT_RDONLY;
-        strcpy(volume->f_fstypename, "cd9660");
-        snprintf(volume->f_mntonname, sizeof(volume->f_mntonname), "/Volumes/%s", discs[i].name);
-        // The device is numbered by the disc's place among them all, as
-        // IOKit's media are: the partition under the disc's.
-        snprintf(volume->f_mntfromname, sizeof(volume->f_mntfromname), "/dev/disk%ds1", i + 2);
+        describe_volume(&discs[i], volume);
         volumes++;
     }
     return volumes;
@@ -1261,7 +1330,7 @@ static int mounted(struct darwin_statfs *out) {
 int darwin_getmntinfo(struct darwin_statfs **out, int flags) INODE64_SYMBOL(getmntinfo);
 int darwin_getmntinfo(struct darwin_statfs **out, int flags) {
     (void)flags;
-    static struct darwin_statfs volumes[1 + PERRY_MAX_DISCS];
+    static struct darwin_statfs volumes[1 + PERRY_MAX_VOLUMES];
     if (!out) return 0;
     int count = mounted(volumes);
     *out = volumes;
@@ -1275,7 +1344,7 @@ int darwin_getmntinfo(struct darwin_statfs **out, int flags) {
 int darwin_getfsstat(struct darwin_statfs *out, int size, int mode) INODE64_SYMBOL(getfsstat);
 int darwin_getfsstat(struct darwin_statfs *out, int size, int mode) {
     (void)mode;
-    struct darwin_statfs volumes[1 + PERRY_MAX_DISCS];
+    struct darwin_statfs volumes[1 + PERRY_MAX_VOLUMES];
     int count = mounted(volumes);
     if (!out) return count;
     if (size < 0) {
@@ -1297,7 +1366,7 @@ int darwin_getmntinfo_r_np(struct darwin_statfs **out, int flags) {
         errno = EINVAL;
         return 0;
     }
-    struct darwin_statfs *volumes = calloc(1 + PERRY_MAX_DISCS, sizeof(*volumes));
+    struct darwin_statfs *volumes = calloc(1 + PERRY_MAX_VOLUMES, sizeof(*volumes));
     if (!volumes) {
         errno = ENOMEM;
         return 0;
@@ -1323,15 +1392,12 @@ int darwin_statfs_path(const char *path, struct darwin_statfs *out) {
     if (result != 0) return -1;
     statfs_to_darwin(&info, out);
     // A path on a disc is on that disc's volume.
-    struct perry_disc discs[PERRY_MAX_DISCS];
+    struct perry_disc discs[PERRY_MAX_VOLUMES];
     int count = perry_discs(discs);
     for (int i = 0; i < count; i++) {
         size_t length = strlen(discs[i].mount);
         if (strncmp(path, discs[i].mount, length) != 0 || (path[length] != '\0' && path[length] != '/')) continue;
-        out->f_flags |= DARWIN_MNT_RDONLY;
-        strcpy(out->f_fstypename, "cd9660");
-        snprintf(out->f_mntonname, sizeof(out->f_mntonname), "/Volumes/%s", discs[i].name);
-        snprintf(out->f_mntfromname, sizeof(out->f_mntfromname), "/dev/disk%ds1", i + 2);
+        describe_volume(&discs[i], out);
         break;
     }
     return 0;
@@ -2024,8 +2090,8 @@ int darwin_fstatfs32(int fd, struct darwin_statfs32 *out) {
 int darwin_getmntinfo32(struct darwin_statfs32 **out, int flags) DARWIN_SYMBOL(getmntinfo);
 int darwin_getmntinfo32(struct darwin_statfs32 **out, int flags) {
     (void)flags;
-    static struct darwin_statfs32 volumes[1 + PERRY_MAX_DISCS];
-    struct darwin_statfs info[1 + PERRY_MAX_DISCS];
+    static struct darwin_statfs32 volumes[1 + PERRY_MAX_VOLUMES];
+    struct darwin_statfs info[1 + PERRY_MAX_VOLUMES];
     if (!out) return 0;
     int count = mounted(info);
     for (int i = 0; i < count; i++) {
@@ -2042,7 +2108,7 @@ int darwin_getmntinfo32(struct darwin_statfs32 **out, int flags) {
 int darwin_getfsstat32(struct darwin_statfs32 *out, int size, int mode) DARWIN_SYMBOL(getfsstat);
 int darwin_getfsstat32(struct darwin_statfs32 *out, int size, int mode) {
     (void)mode;
-    struct darwin_statfs info[1 + PERRY_MAX_DISCS];
+    struct darwin_statfs info[1 + PERRY_MAX_VOLUMES];
     int count = mounted(info);
     if (!out) return count;
     if (size < 0) {

@@ -1208,6 +1208,8 @@ const char *carbon_localized_resource_path(void);
 /// The disc mounted at `index` (from 0): its name and mount point. Returns
 /// the count of discs mounted, so a disc is there if `index` is below it.
 int carbon_disc_volume(int index, char *name, size_t name_size, char *mount, size_t mount_size);
+/// Its BSD name; 1 if it is locked, 0 if it can be written, -1 if unknown.
+int carbon_disc_device(int index, char *device, size_t device_size);
 /// Where the startup volume's space is counted: the home's file system.
 const char *carbon_startup_volume_path(void);
 

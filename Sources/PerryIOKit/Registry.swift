@@ -76,12 +76,12 @@ enum Registry {
         },
     ]
 
-    static func entry(_ handle: Handle) -> RegistryEntry? { HardwareBridge.entry(handle) ?? entries[handle] ?? Discs.entry(handle) }
+    static func entry(_ handle: Handle) -> RegistryEntry? { HardwareBridge.entry(handle) ?? entries[handle] ?? Discs.entry(handle) ?? USBDisks.entry(handle) }
 
-    /// An entry's children: the discs are the platform device's.
+    /// An entry's children: the discs and USB devices are the platform device's.
     static func children(of handle: Handle) -> [Handle] {
-        entries.filter { $0.key != platformHandle && $0.value.parent == handle }.map(\.key).sorted() + HardwareBridge.children(of: handle) + (handle == platformHandle ? Discs.handles() : [])
-            + (Discs.partition(of: handle).map { [$0] } ?? [])
+        entries.filter { $0.key != platformHandle && $0.value.parent == handle }.map(\.key).sorted() + HardwareBridge.children(of: handle) + (handle == platformHandle ? Discs.handles() + USBDisks.deviceHandles() : [])
+            + (Discs.partition(of: handle).map { [$0] } ?? []) + USBDisks.children(of: handle)
     }
 
     /// The entries a matching dictionary matches: by IOProviderClass (the
@@ -100,14 +100,25 @@ enum Registry {
             let discs = (Discs.handles() + Discs.partitionHandles()).filter { handle in
                 Discs.entry(handle).map { Discs.matches($0, className: name) } ?? false
             }
-            return entries.filter { $0.value.className == name || (name == "IOService" && $0.key != rootHandle) }.map(\.key).sorted() + discs
+            // A USB device is asked for by its vendor and product too.
+            let disks = USBDisks.matching(className: name, bsdName: nil).filter { handle in
+                ["idVendor", "idProduct"].allSatisfy { key in
+                    guard let wanted = dictionary.object(key) else { return true }
+                    return USBDisks.entry(handle)?.property(key)?.isEqual(wanted) ?? false
+                }
+            }
+            return entries.filter { $0.value.className == name || (name == "IOService" && $0.key != rootHandle) }.map(\.key).sorted() + discs + disks
         }
         if let device = dictionary.object("BSD Name"), device.isString {
             let name = device.stringValue
             return (Discs.handles() + Discs.partitionHandles()).filter { Discs.entry($0)?.property("BSD Name")?.stringValue == name }
+                + USBDisks.matching(className: nil, bsdName: name)
         }
         if let name = dictionary.object("IONameMatch"), name.isString {
             return entries.filter { $0.value.name == name.stringValue }.map(\.key).sorted()
+        }
+        if let properties = dictionary.object("IOPropertyMatch") {
+            return USBDisks.matching(properties: NSDictionary(properties.objcObject))
         }
         if let id = dictionary.object("IORegistryEntryID") {
             typealias Get = @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?) -> Int64
@@ -253,6 +264,8 @@ public func IOObjectConformsTo(_ object: Handle, _ name: UnsafePointer<CChar>?) 
     guard let name, let entry = Registry.entry(object) else { return 0 }
     let wanted = String(cString: name)
     if let result = HardwareBridge.conforms(object, to: wanted) { return result ? 1 : 0 }
+    if USBDisks.conforms(object, to: wanted) { return 1 }
+    if entry.className == "IOMedia", wanted == "IOStorage" { return 1 }
     if entry.className == "IOCDMedia" || entry.className == "IODVDMedia", wanted == "IOMedia" || wanted == "IOStorage" { return 1 }
     return entry.className == wanted || wanted == "IOService" || wanted == "IORegistryEntry" ? 1 : 0
 }
@@ -459,6 +472,11 @@ public func IONotificationPortSetDispatchQueue(_ port: UnsafeMutableRawPointer?,
 public func IOCreatePlugInInterfaceForService(_ service: Handle, _ pluginType: UnsafeRawPointer?, _ interfaceType: UnsafeRawPointer?,
                                               _ interface: UnsafeMutablePointer<UnsafeMutableRawPointer?>?,
                                               _ score: UnsafeMutablePointer<Int32>?) -> Int32 {
+    if let plugin = USBDisks.scsiPlugin(for: service) {
+        interface?.pointee = plugin
+        score?.pointee = 0
+        return IOReturn.success
+    }
     guard Registry.entry(service)?.className == "IOHIDDevice" else {
         Trace.log("no plug-in for \(String(service, radix: 16)) (\(Registry.entry(service)?.className ?? "no entry"))")
         interface?.pointee = nil

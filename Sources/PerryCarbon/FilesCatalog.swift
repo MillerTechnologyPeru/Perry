@@ -32,7 +32,11 @@ private func catalogInformation(of path: String, ref: UnsafeRawPointer, which: U
     let error = catalog(ref, which, info, name, nil, nil)
     guard error == 0 else { return error }
     guard let info, let item = try? fileSystem.catalogInfo(at: path) else { return 0 }
-    if which & infoVolume != 0 { info.storeBytes(of: fileSystem.volume.reference, toByteOffset: 2, as: Int16.self) }
+    // CoreServices names the mounted volume a path is on; only the first
+    // volume's number is File Manager's own.
+    if which & infoVolume != 0, info.load(fromByteOffset: 2, as: Int16.self) == -100 {
+        info.storeBytes(of: fileSystem.volume.reference, toByteOffset: 2, as: Int16.self)
+    }
     if which & infoParentID != 0 { info.storeBytes(of: item.parentID.rawValue, toByteOffset: 4, as: UInt32.self) }
     if which & infoNodeID != 0 { info.storeBytes(of: item.nodeID, toByteOffset: 8, as: UInt32.self) }
     if which & (infoFinderInfo | infoFinderXInfo) != 0 {

@@ -977,11 +977,14 @@ public func PBGetCatInfoAsync(_ block: UnsafeMutablePointer<CInfoPB>?) -> Int16 
 /// The first disc's volume number; the others go down from it.
 let firstDiscVolume: Int16 = -101
 
-/// A mounted disc: its index from 0, name and mount point.
+/// A mounted disc or USB volume: its index from 0, name, mount point, BSD
+/// name and whether it is locked.
 struct Disc {
     var index: Int
     var name: String
     var mount: String
+    var device = ""
+    var isLocked = true
 }
 
 /// The disc a volume number or a volume index (from 1; the discs from 2)
@@ -998,7 +1001,10 @@ func disc(volume: Int16, index: Int) throws(MacError) -> Disc? {
     guard number >= 0 else { return nil }
     var name = [CChar](repeating: 0, count: 256), mount = [CChar](repeating: 0, count: 4096)
     guard number < Int(carbon_disc_volume(Int32(number), &name, name.count, &mount, mount.count)) else { throw .noSuchVolume }
-    return Disc(index: number, name: String(cString: name), mount: String(cString: mount))
+    var device = [CChar](repeating: 0, count: 32)
+    let locked = carbon_disc_device(Int32(number), &device, device.count)
+    return Disc(index: number, name: String(cString: name), mount: String(cString: mount),
+                device: String(cString: device), isLocked: locked != 0)
 }
 
 /// Writes the selected volume's pending file data and metadata to disk.
@@ -1042,7 +1048,7 @@ public func PBHGetVInfoSync(_ block: UnsafeMutablePointer<HVolumeParam>?) -> Int
     block.pointee.ioVCrDate = MacDate(unixTime: 0).classicSeconds
     block.pointee.ioVLsMod = MacDate.now.classicSeconds
     // A disc is locked, by hardware and by software.
-    block.pointee.ioVAtrb = found == nil ? 0 : Int16(bitPattern: 0x8080)
+    block.pointee.ioVAtrb = found?.isLocked == true ? Int16(bitPattern: 0x8080) : 0
     block.pointee.ioVNmFls = 0
     block.pointee.ioVNmAlBlks = classic.blocks
     block.pointee.ioVAlBlkSiz = classic.blockSize
@@ -1116,7 +1122,20 @@ public func PBHGetDirAccessSync(_ block: UnsafeMutablePointer<AccessParam>?) -> 
 /// The device IDs a volume's parameters point to, kept for as long as the
 /// program runs: the first's "disk1s1", the discs' "disk2s1" and up, as
 /// IOKit's media and getmntinfo name them.
-nonisolated(unsafe) let deviceNames: [UnsafeMutablePointer<CChar>] = (1 ... 9).map { strdup("disk\($0)s1")! }
+nonisolated(unsafe) let startupDeviceName: UnsafeMutablePointer<CChar> = strdup("disk1s1")!
+
+/// The BSD names GetVolParmsInfoBuffer points to, kept as long as the program.
+private let keptDeviceNames = Mutex<[String: UInt]>([:])
+
+func deviceName(_ device: String) -> UnsafeMutableRawPointer {
+    let address = keptDeviceNames.withLock { names in
+        if let address = names[device] { return address }
+        let address = UInt(bitPattern: strdup(device)!)
+        names[device] = address
+        return address
+    }
+    return UnsafeMutableRawPointer(bitPattern: address)!
+}
 
 /// OSErr PBHGetVolParmsSync(HParmBlkPtr): version 4's GetVolParmsInfoBuffer
 /// of a local, fixed disk that keeps no desktop database; a disc's, of an
@@ -1134,10 +1153,10 @@ public func PBHGetVolParmsSync(_ block: UnsafeMutablePointer<HIOParam>?) -> Int1
     var parameters = GetVolParmsInfoBuffer()
     parameters.vMVersion = 4
     parameters.vMAttrib = Int32(bitPattern: 1 << 31 | 1 << 20 | 1 << 17)
-    parameters.vMDeviceID = UnsafeMutableRawPointer(deviceNames[0])
+    parameters.vMDeviceID = UnsafeMutableRawPointer(startupDeviceName)
     parameters.vMMaxNameLength = 255
-    if let found, found.index + 1 < deviceNames.count {
-        parameters.vMDeviceID = UnsafeMutableRawPointer(deviceNames[found.index + 1])
+    if let found {
+        parameters.vMDeviceID = deviceName(found.device)
         // bIsEjectable (0) and bIsRemovable (11).
         parameters.vMExtendedAttributes = 1 << 0 | 1 << 11
     }
