@@ -986,13 +986,12 @@ int darwin_pthread_key_delete(unsigned long key) {
 // directly:
 //     movq %gs:0x0, %rbx          (the thread, as a lock's owner)
 //     movq %gs:(key * 8), %rax    (_pthread_getspecific_direct)
-// Linux leaves %gs's base zero. So each thread that runs Darwin code gets
-// an array of its own: the main thread when libSystem is loaded, any other
-// the first time it reads through %gs, which faults
-// (perry_thread_pointer_fault, from process.c's SIGSEGV handler), and runs
-// again. glibc's pthread_t is laid out otherwise, so the keys' values there
-// are copies, which pthread_setspecific keeps: a value code stores through
-// %gs itself is not one pthread_getspecific sees.
+// Each thread that runs Darwin code gets an array of its own: the main
+// thread when libSystem is loaded and worker threads before their Darwin
+// callbacks. A read through a zero %gs faults and retries with slots
+// (perry_thread_pointer_fault). glibc's pthread_t is laid out differently.
+// pthread_setspecific keeps a copy of each key's value there, but glibc
+// cannot see values stored directly through %gs.
 //
 // The array is the one in the thread's Darwin pthread_t, DARWIN_TSD_OFFSET
 // into it, as on Darwin: runtimes such as Mono read a thread's values there
@@ -1053,6 +1052,13 @@ static void **give_thread_slots(void) {
 __attribute__((constructor(102)))
 static void give_main_thread_slots(void) {
     give_thread_slots();
+}
+
+// Host worker threads inherit their creator's %gs. Install the calling
+// thread's slots before invoking Darwin code, including its first TLS read.
+void perry_pthread_prepare_current(void) {
+    if (!thread_slots() && !give_thread_slots())
+        syscall(SYS_arch_prctl, ARCH_SET_GS, 0UL);
 }
 
 // Whether a fault was the calling thread's first read through %gs, which
