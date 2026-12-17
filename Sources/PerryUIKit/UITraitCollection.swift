@@ -20,6 +20,7 @@ final class TraitState: ObjectState {
     /// UITraitEnvironmentLayoutDirection: unspecified -1, left to right 0.
     var layoutDirection = -1
     var contentSizeCategory = "_UICTContentSizeCategoryUnspecified"
+    var environmentWrapper: NSObject?
 }
 
 /// The appearance views are drawn in unless they or something above them
@@ -113,6 +114,7 @@ open class UITraitCollection: NSObject {
             (traits.idiom, traits.style, traits.displayScale) = (mine.idiom, mine.style, mine.displayScale)
             (traits.horizontalSizeClass, traits.verticalSizeClass) = (mine.horizontalSizeClass, mine.verticalSizeClass)
             (traits.layoutDirection, traits.contentSizeCategory) = (mine.layoutDirection, mine.contentSizeCategory)
+            traits.environmentWrapper = mine.environmentWrapper
             UIMutableTraitsObject.mutate(traits, mutations)
         }
     }
@@ -132,6 +134,7 @@ open class UITraitCollection: NSObject {
                 if other.contentSizeCategory != "_UICTContentSizeCategoryUnspecified" {
                     traits.contentSizeCategory = other.contentSizeCategory
                 }
+                if let wrapper = other.environmentWrapper { traits.environmentWrapper = wrapper }
             }
         }
     }
@@ -147,6 +150,7 @@ open class UITraitCollection: NSObject {
             traits.displayScale = mine.displayScale
             traits.layoutDirection = mine.layoutDirection
             traits.contentSizeCategory = mine.contentSizeCategory
+            traits.environmentWrapper = mine.environmentWrapper
         }
     }
 
@@ -155,6 +159,9 @@ open class UITraitCollection: NSObject {
     @ObjCMethod("horizontalSizeClass") func horizontalSizeClass() -> Int { traits.horizontalSizeClass }
     @ObjCMethod("verticalSizeClass") func verticalSizeClass() -> Int { traits.verticalSizeClass }
     @ObjCMethod("displayScale") func displayScale() -> CGFloat { traits.displayScale }
+    @ObjCMethod("_environmentWrapper") func environmentWrapper() -> NSObject? { traits.environmentWrapper }
+    @ObjCMethod("_setEnvironmentWrapper:")
+    func setEnvironmentWrapper(_ value: NSObject?) { traits.environmentWrapper = value }
     /// The configuration images are chosen by under the traits: one that
     /// asks for nothing.
     @ObjCMethod("imageConfiguration")
