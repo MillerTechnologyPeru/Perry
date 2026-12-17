@@ -1,4 +1,5 @@
 import CPerryGeometry
+import CSDL3
 import CacaoRender
 import CacaoSDLRenderer
 import Foundation
@@ -130,7 +131,10 @@ final class DisplayListCompositor {
         nonisolated(unsafe) let pointer = OpaquePointer(renderer)
         host = MainActor.assumeIsolated {
             let host = HostRenderer(renderer: pointer)
-            host.backgroundColor = ResolvedColor(red: 0, green: 0, blue: 0)
+            // Behind a window with parts to see through, nothing.
+            let window = SDL_GetRenderWindow(pointer)
+            let transparent = window != nil && SDL_GetWindowFlags(window) & 0x4000_0000 != 0   // SDL_WINDOW_TRANSPARENT
+            host.backgroundColor = ResolvedColor(red: 0, green: 0, blue: 0, opacity: transparent ? 0 : 1)
             return host
         }
     }
