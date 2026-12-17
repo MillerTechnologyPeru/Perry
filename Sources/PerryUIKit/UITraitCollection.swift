@@ -178,6 +178,12 @@ open class UITraitCollection: NSObject {
     @ObjCMethod("objectForTrait:") func object(forTrait trait: NSObject?) -> NSObject? { nil }
     @ObjCMethod("_objectForTraitToken:")
     func object(forTraitToken token: NSObject?) -> NSObject? { object(forTrait: token) }
+    @ObjCMethod("_valueForNSIntegerTraitToken:")
+    func signedValue(forTraitToken token: NSObject?) -> Int { 0 }
+    @ObjCMethod("_valueForNSUIntegerTraitToken:")
+    func unsignedValue(forTraitToken token: NSObject?) -> UInt { 0 }
+    @ObjCMethod("_valueForCGFloatTraitToken:")
+    func scalarValue(forTraitToken token: NSObject?) -> CGFloat { 0 }
     @ObjCMethod("layoutDirection") func layoutDirection() -> Int { traits.layoutDirection }
     @ObjCMethod("preferredContentSizeCategory") func preferredContentSizeCategory() -> String { traits.contentSizeCategory }
     /// UIForceTouchCapability: unavailable 1.
