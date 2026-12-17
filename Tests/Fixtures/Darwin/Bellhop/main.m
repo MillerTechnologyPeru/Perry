@@ -4,6 +4,7 @@
 // content view that takes the place of another. On iOS, an alert's text
 // fields and a cell's accessories while it is edited.
 
+#import <dlfcn.h>
 #import <Foundation/Foundation.h>
 #if TARGET_OS_OSX
 #import <AppKit/AppKit.h>
@@ -160,6 +161,33 @@ static void firstFields(void) {
     }
 }
 
+extern NSString *NSLocalizedFileSizeDescription(long long, NSNumberFormatter *, unsigned);
+
+/// What a program that keeps a password calls: who may use it, and the
+/// passwords of Wi-Fi networks, here of one that isn't known.
+static void passwords(void) {
+    void *security = dlopen("/System/Library/Frameworks/Security.framework/Security", RTLD_NOW);
+    void *wifi = dlopen("/System/Library/Frameworks/CoreWLAN.framework/CoreWLAN", RTLD_NOW);
+    int (*group)(const char *, void *, CFTypeRef *) = dlsym(security, "SecTrustedApplicationCreateApplicationGroup");
+    int (*create)(CFStringRef, CFArrayRef, CFTypeRef *) = dlsym(security, "SecAccessCreate");
+    CFTypeID (*groupType)(void) = dlsym(security, "SecTrustedApplicationGetTypeID"), (*accessType)(void) = dlsym(security, "SecAccessGetTypeID");
+    CFTypeRef application = NULL, access = NULL;
+    printf("group: %d", group("AirPort", NULL, &application));
+    printf(", its type %d\n", application && CFGetTypeID(application) == groupType());
+    printf("access: %d", create(CFSTR("Password"), (__bridge CFArrayRef)@[(__bridge id)application], &access));
+    printf(", its type %d, no name %d, no result %d\n", access && CFGetTypeID(access) == accessType(), create(NULL, NULL, &access),
+           create(CFSTR("Password"), NULL, NULL));
+    int (*find)(NSInteger, NSData *, NSString **) = dlsym(wifi, "CWKeychainFindWiFiPassword");
+    int (*delete)(NSInteger, NSData *) = dlsym(wifi, "CWKeychainDeleteWiFiPassword");
+    NSData *network = [@"no such network" dataUsingEncoding:NSUTF8StringEncoding];
+    printf("Wi-Fi password: %d, nowhere %d, of nothing %d, deleted %d\n", find(2, network, NULL), find(0, network, NULL), find(2, nil, NULL),
+           delete(2, network));
+    long long sizes[] = {0, 1, 999, 1500, 123456789, 500107862016, 1999390000000};
+    for (int i = 0; i < 7; i++)
+        printf("%s = %s + %s\n", NSLocalizedFileSizeDescription(sizes[i], nil, 0).UTF8String,
+               NSLocalizedFileSizeDescription(sizes[i], nil, 0x20000000).UTF8String, NSLocalizedFileSizeDescription(sizes[i], nil, 0x40000000).UTF8String);
+}
+
 /// A controller whose -init names its nib, as a nib's own objects are made.
 @interface Lobby : NSWindowController
 @end
@@ -228,6 +256,7 @@ int main(void) {
     controllers();
     secureFields();
     firstFields();
+    passwords();
     NSMenu *bar = [[NSMenu alloc] initWithTitle:@"Main"];
     [bar addItemWithTitle:@"Bellhop" action:nil keyEquivalent:@""].submenu = [[NSMenu alloc] initWithTitle:@"Bellhop"];
     NSApp.mainMenu = bar;
