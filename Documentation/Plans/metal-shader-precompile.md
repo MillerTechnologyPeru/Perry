@@ -3,7 +3,7 @@
 Status: phase 1 measured, and it says that making a pipeline is cheap and a
 cache that has it saves little (see "Phase 1: measured"); the phases are built
 anyway, one pull request each, and the last one reports what they save. Phase 2
-and phase 3 are built (see "Phase 2: the helper" and "Phase 3: the loader and the window"). Test game: Oceanhorn: Chronos Dungeon (iOS, decrypted copy supplied
+to 4 are built (see "Phase 2: the helper", "Phase 3: the loader and the window" and "Phase 4: the manifest"). Test game: Oceanhorn: Chronos Dungeon (iOS, decrypted copy supplied
 by the tester; never stored in the repository).
 
 ## Goal
@@ -186,6 +186,28 @@ that goes two minutes without anything changing is given up on: the helper
 exits, the kernel stays in `converting`, and the next run skips it.
 `PERRY_SHADER_PREPARE_SLOW=<ms>` waits that long before each kernel and
 `PERRY_SHADER_PREPARE_SNAPSHOT=<file>` saves the window as a BMP, to see it.
+
+## Phase 4: the manifest
+
+`PerryMetal` writes each render pipeline an app makes, and each compute kernel
+made with function constants, to `Library/Caches/perry-shaders/manifest` in the
+container (`PERRY_METAL_MANIFEST=0` turns it off). A line holds the descriptor's
+bytes, canonicalized with `perry_m2v_canonical_render_descriptor` (the padding
+between its fields is not set, so two launches would otherwise write different
+bytes for the same pipeline), and each function as the hash of its library's
+bytes, its name and its constants: where to find a shader, and nothing of one.
+Lines already there are not written again.
+
+The helper makes the pipelines of the lines whose libraries the bundle has, after
+the kernels. The manifest's size and hash are in the stamp, so a launch that
+added a pipeline makes the next one stale, and the one after that finds nothing to do.
+On the Duet 3, Anvil (two render pipelines): the first launch makes them in 2 ms
+and 3 ms and writes the manifest; the second launch's helper makes both and the
+app finds them in 0 ms; the third and fourth say nothing and write nothing.
+
+Not covered: a library the app makes from source (`newLibraryWithSource:`), as
+Pocket Mortys does, has no file for the helper to find; such an app needs its
+compiled libraries supplied, as the section on Pocket Mortys says.
 
 ## Risks and open questions
 

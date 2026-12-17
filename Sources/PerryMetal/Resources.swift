@@ -77,6 +77,8 @@ open class MTLLibrary: NSObject, MTLLibraryProtocol {
     var handle: perry_m2v_handle?
     var owner: MTLDevice?
     var label: String?
+    /// The hash of the library's bytes, when ShaderManifest is on.
+    var contentHash: UInt64?
 
     init(handle: perry_m2v_handle, device: MTLDevice) {
         self.handle = handle
@@ -107,7 +109,9 @@ open class MTLLibrary: NSObject, MTLLibraryProtocol {
         guard let name else { return nil }
         let (function, _) = M2V.call { M2V.api.library_new_function_with_name(handle, name, $0) }
         guard let function, let owner else { return nil }
-        return MTLFunction(handle: function, device: owner)
+        let made = MTLFunction(handle: function, device: owner)
+        if let contentHash { made.origin = FunctionOrigin(libraryHash: contentHash, name: name, constants: []) }
+        return made
     }
 
     /// The function specialized with the values: metal2vulkan folds them
@@ -128,7 +132,9 @@ open class MTLLibrary: NSObject, MTLLibraryProtocol {
                          message ?? "Function \(name) could not be specialized")
             return nil
         }
-        return MTLFunction(handle: function, device: owner)
+        let made = MTLFunction(handle: function, device: owner)
+        if let contentHash { made.origin = FunctionOrigin(libraryHash: contentHash, name: name, constants: entries) }
+        return made
     }
 
     @ObjCMethod("newFunctionWithName:constantValues:completionHandler:")
@@ -249,6 +255,8 @@ open class MTLFunction: NSObject, MTLFunctionProtocol {
     var handle: perry_m2v_handle?
     var owner: MTLDevice?
     var label: String?
+    /// The library, name and constants it was made from, for ShaderManifest.
+    var origin: FunctionOrigin?
 
     init(handle: perry_m2v_handle, device: MTLDevice) {
         self.handle = handle

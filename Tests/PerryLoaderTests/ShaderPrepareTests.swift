@@ -87,14 +87,49 @@ struct ShaderPrepareTests {
                            "PERRY_SHADER_PREPARE": try #require(ShaderPrepare.tool).path]
         let result = try runPerry([DarwinFixtures.app("Forge").path], environment: environment)
         #expect(result.status == 0, "\(result.stderr)")
-        #expect(result.stderr.contains("perry: prepared 3 of 3 shader kernels"), "\(result.stderr)")
+        #expect(result.stderr.contains("perry: prepared 3 kernels and 0 pipelines"), "\(result.stderr)")
         #expect(FileManager.default.fileExists(atPath: stamp(in: container).path))
         let expected = try String(contentsOf: DarwinFixtures.reference("Forge"), encoding: .utf8)
         #expect(result.stdout == expected, "\(result.stdout)")
 
         // The second launch finds the stamp current and says nothing.
         let again = try runPerry([DarwinFixtures.app("Forge").path], environment: environment)
-        #expect(again.status == 0 && !again.stderr.contains("shader kernels"), "\(again.stderr)")
+        #expect(again.status == 0 && !again.stderr.contains("perry: prepared"), "\(again.stderr)")
+    }
+
+    @Test("The pipelines an app makes are made before its next launch")
+    func manifestIsReplayed() throws {
+        let container = try container()
+        defer { try? FileManager.default.removeItem(at: container) }
+        let app = DarwinFixtures.app("Anvil")
+        let environment = ["PERRY_CONTAINER": container.path, "PERRY_METAL_PREPARE": "headless",
+                           "PERRY_SHADER_PREPARE": try #require(ShaderPrepare.tool).path]
+        func launch() throws -> ProcessResult {
+            let result = try runPerry([app.path], environment: environment)
+            #expect(result.status == 0, "\(result.stderr)")
+            let expected = try String(contentsOf: DarwinFixtures.reference("Anvil"), encoding: .utf8)
+            #expect(result.stdout == expected, "\(result.stdout)")
+            return result
+        }
+
+        // The first launch has nothing to go on, and records its two pipelines.
+        let first = try launch()
+        #expect(first.stderr.contains("perry: prepared 0 kernels and 0 pipelines"), "\(first.stderr)")
+        let manifest = try String(contentsOf: container.appending(path: "Library/Caches/perry-shaders/manifest"), encoding: .utf8)
+        let lines = manifest.lines
+        #expect(lines.first?.hasPrefix("perry-shader-manifest 1 ") == true, "\(manifest)")
+        #expect(lines.filter { $0.hasPrefix("R ") }.count == 2, "\(manifest)")
+        #expect(lines.contains { $0.contains("/solid_vertex ") }, "\(manifest)")
+
+        // The second makes them before it starts.
+        let second = try launch()
+        #expect(second.stderr.contains("perry: prepared 0 kernels and 2 pipelines"), "\(second.stderr)")
+
+        // The third finds nothing new, and nothing more to do.
+        let third = try launch()
+        #expect(!third.stderr.contains("perry: prepared"), "\(third.stderr)")
+        let after = try String(contentsOf: container.appending(path: "Library/Caches/perry-shaders/manifest"), encoding: .utf8)
+        #expect(after == manifest, "the manifest grew: \(after)")
     }
 
     @Test("PERRY_METAL_PREPARE=0 starts the app without preparing")
@@ -123,6 +158,6 @@ enum ShaderPrepare {
     static var available: Bool {
         guard let tool else { return false }
         return FileManager.default.isExecutableFile(atPath: tool.path) && DarwinFixtures.built("Forge")
-            && DarwinFixtures.built("Menagerie")
+            && DarwinFixtures.built("Menagerie") && DarwinFixtures.built("Anvil")
     }
 }

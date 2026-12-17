@@ -174,6 +174,7 @@ PERRY_SETTING(METAL_PREPARE, string, "Graphics", help, "before an app that ships
 PERRY_SETTING(SHADER_PREPARE, path, "Graphics", detail, "the perry-shader-prepare program, beside perry by default")
 PERRY_SETTING(SHADER_PREPARE_SNAPSHOT, path, "Graphics", detail, "write the shader preparation window here as a BMP, about twice a second")
 PERRY_SETTING(SHADER_PREPARE_SLOW, number, "Graphics", detail, "milliseconds to wait before each kernel, to see the window")
+PERRY_SETTING(METAL_MANIFEST, bool01, "Graphics", detail, "write the pipelines an app makes to its container for perry-shader-prepare to make before the next launch, on unless 0")
 PERRY_SETTING(METAL_TIMING, flag, "Graphics", detail, "log how long each library and pipeline took to make, with the total so far")
 PERRY_SETTING(METAL_DUMP, path, "Graphics", detail, "write a presented frame here as a PPM")
 PERRY_SETTING(METAL_DUMP_FRAME, number, "Graphics", detail, "which presented frame METAL_DUMP writes, 300 by default")

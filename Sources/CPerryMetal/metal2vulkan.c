@@ -206,3 +206,37 @@ const char *perry_metal2vulkan_error(void) {
     pthread_once(&once, load);
     return error[0] ? error : NULL;
 }
+
+void perry_m2v_canonical_render_descriptor(const perry_m2v_render_pipeline_descriptor *in,
+                                           perry_m2v_render_pipeline_descriptor *out) {
+    memset(out, 0, sizeof(*out));
+    for (int i = 0; i < 8; i++) {
+        const perry_m2v_color_attachment *from = &in->color_attachments[i];
+        perry_m2v_color_attachment *to = &out->color_attachments[i];
+        to->pixel_format = from->pixel_format;
+        to->blending_enabled = from->blending_enabled;
+        to->source_rgb_blend_factor = from->source_rgb_blend_factor;
+        to->destination_rgb_blend_factor = from->destination_rgb_blend_factor;
+        to->rgb_blend_operation = from->rgb_blend_operation;
+        to->source_alpha_blend_factor = from->source_alpha_blend_factor;
+        to->destination_alpha_blend_factor = from->destination_alpha_blend_factor;
+        to->alpha_blend_operation = from->alpha_blend_operation;
+        to->write_mask = from->write_mask;
+    }
+    out->depth_attachment_pixel_format = in->depth_attachment_pixel_format;
+    out->stencil_attachment_pixel_format = in->stencil_attachment_pixel_format;
+    out->raster_sample_count = in->raster_sample_count;
+    out->alpha_to_coverage_enabled = in->alpha_to_coverage_enabled;
+    out->alpha_to_one_enabled = in->alpha_to_one_enabled;
+    out->rasterization_enabled = in->rasterization_enabled;
+    out->input_primitive_topology = in->input_primitive_topology;
+    out->has_vertex_descriptor = in->has_vertex_descriptor;
+    for (int i = 0; i < 31; i++) {
+        out->attributes[i].format = in->attributes[i].format;
+        out->attributes[i].offset = in->attributes[i].offset;
+        out->attributes[i].buffer_index = in->attributes[i].buffer_index;
+        out->layouts[i].stride = in->layouts[i].stride;
+        out->layouts[i].step_function = in->layouts[i].step_function;
+        out->layouts[i].step_rate = in->layouts[i].step_rate;
+    }
+}

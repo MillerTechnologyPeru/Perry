@@ -160,6 +160,8 @@ static void find_libraries(const char *root, const char *prefix, int depth) {
 
 // MARK: The stamp and the skip list
 
+static char stamp_directory[PATH_MAX];
+
 typedef struct buffer {
     char *text;
     size_t length, capacity;
@@ -211,9 +213,18 @@ static void describe(buffer *out, const perry_bundle *bundle, const perry_m2v *m
     append(out, "\n");
     for (size_t i = 0; i < file_count; i++)
         append(out, "library %s %zu %016llx\n", files[i].path, files[i].length, (unsigned long long)files[i].hash);
+    // The pipelines the app made, which are made again when they change.
+    char manifest[PATH_MAX + 16];
+    snprintf(manifest, sizeof(manifest), "%s/manifest", stamp_directory);
+    uint8_t *bytes = NULL;
+    size_t size = 0;
+    if (read_file(manifest, &bytes, &size)) {
+        append(out, "manifest %zu %016llx\n", size, (unsigned long long)fnv1a(bytes, size));
+        free(bytes);
+    } else {
+        append(out, "manifest none\n");
+    }
 }
-
-static char stamp_directory[PATH_MAX];
 
 static void stamp_path(const char *name, char *path, size_t size) {
     snprintf(path, size, "%s/%s", stamp_directory, name);
@@ -281,12 +292,12 @@ static void load_skips(void) {
     }
 }
 
-/// The skip list's line for a kernel: "<library hash> <kernel>\n".
-static bool is_skipped(const library_file *file, const char *kernel) {
+/// The skip list's line for a kernel or a pipeline: "<library hash> <label>\n".
+static bool is_skipped(uint64_t hash, const char *label) {
     if (!skipped_text)
         return false;
     char line[1024];
-    snprintf(line, sizeof(line), "%016llx %s\n", (unsigned long long)file->hash, kernel);
+    snprintf(line, sizeof(line), "%016llx %s\n", (unsigned long long)hash, label);
     return strstr(skipped_text, line) != NULL;
 }
 
@@ -314,7 +325,8 @@ static char *take_error(const perry_m2v *m2v, char *message) {
 typedef struct progress {
     pthread_mutex_t lock;
     unsigned libraries, functions, kernels, prepared, unsupported, skipped, unreadable, vertex, fragment, other;
-    unsigned done;           // kernels looked at
+    unsigned replayed, replay_failed;  // pipelines from the manifest
+    unsigned done;           // kernels and pipelines looked at
     bool discovered;         // libraries and functions are counted
     bool finished;
     double changed;          // when anything last changed, in seconds
@@ -348,6 +360,203 @@ static double now(void) {
             fflush(stdout);                                                                          \
         }                                                                                            \
     } while (0)
+
+// MARK: The manifest
+
+static int hex_digit(char c) {
+    if (c >= '0' && c <= '9')
+        return c - '0';
+    if (c >= 'a' && c <= 'f')
+        return c - 'a' + 10;
+    return -1;
+}
+
+static bool decode_hex(const char *text, size_t length, uint8_t *out) {
+    if (length % 2)
+        return false;
+    for (size_t i = 0; i < length; i += 2) {
+        int high = hex_digit(text[i]), low = hex_digit(text[i + 1]);
+        if (high < 0 || low < 0)
+            return false;
+        out[i / 2] = (uint8_t)(high << 4 | low);
+    }
+    return true;
+}
+
+/// A function of the manifest: <library hash>/<name>[/<constant>,…]. The
+/// library's index in `files`, or -1 when the bundle has no such library.
+typedef struct function_spec {
+    long library;
+    uint64_t hash;
+    char name[256];
+    perry_m2v_function_constant_value constants[16];
+    char constant_names[16][64];
+    uint8_t constant_bytes[16][64];
+    size_t constant_count;
+} function_spec;
+
+static bool parse_function(const char *text, size_t length, function_spec *spec, perry_m2v_handle *libraries) {
+    memset(spec, 0, sizeof(*spec));
+    if (length < 18 || text[16] != '/')
+        return false;
+    char hash[17];
+    memcpy(hash, text, 16);
+    hash[16] = 0;
+    spec->hash = strtoull(hash, NULL, 16);
+    spec->library = -1;
+    for (size_t i = 0; i < file_count; i++)
+        if (libraries[i] && files[i].hash == spec->hash)
+            spec->library = (long)i;
+    const char *name = text + 17, *end = text + length;
+    const char *slash = memchr(name, '/', (size_t)(end - name));
+    size_t name_length = (size_t)((slash ? slash : end) - name);
+    if (name_length == 0 || name_length >= sizeof(spec->name))
+        return false;
+    memcpy(spec->name, name, name_length);
+    if (!slash)
+        return true;
+    const char *cursor = slash + 1;
+    while (cursor < end) {
+        const char *comma = memchr(cursor, ',', (size_t)(end - cursor));
+        const char *stop = comma ? comma : end;
+        const char *at = memchr(cursor, '@', (size_t)(stop - cursor));
+        const char *equals = at ? memchr(at, '=', (size_t)(stop - at)) : NULL;
+        if (!at || !equals || spec->constant_count == 16)
+            return false;
+        perry_m2v_function_constant_value *constant = &spec->constants[spec->constant_count];
+        size_t key_length = (size_t)(at - cursor);
+        if (cursor[0] == '#') {
+            constant->index = (uint32_t)strtoul(cursor + 1, NULL, 10);
+        } else {
+            if (key_length >= 64)
+                return false;
+            memcpy(spec->constant_names[spec->constant_count], cursor, key_length);
+            constant->name = spec->constant_names[spec->constant_count];
+        }
+        constant->data_type = (uint32_t)strtoul(at + 1, NULL, 10);
+        size_t digits = (size_t)(stop - equals - 1);
+        if (digits / 2 > 64 || !decode_hex(equals + 1, digits, spec->constant_bytes[spec->constant_count]))
+            return false;
+        constant->bytes = spec->constant_bytes[spec->constant_count];
+        constant->length = digits / 2;
+        spec->constant_count++;
+        cursor = stop + 1;
+    }
+    return true;
+}
+
+static perry_m2v_handle make_function(function_spec *spec, perry_m2v_handle *libraries, char **why) {
+    // The constants point into the spec, which has moved since it was parsed.
+    for (size_t i = 0; i < spec->constant_count; i++) {
+        if (spec->constants[i].name)
+            spec->constants[i].name = spec->constant_names[i];
+        spec->constants[i].bytes = spec->constant_bytes[i];
+    }
+    char *error = NULL;
+    perry_m2v_handle function = spec->constant_count
+        ? m2v->library_new_function_with_constant_values(libraries[spec->library], spec->name, spec->constants,
+                                                          spec->constant_count, &error)
+        : m2v->library_new_function_with_name(libraries[spec->library], spec->name, &error);
+    if (!function)
+        *why = take_error(m2v, error);
+    else if (error)
+        m2v->string_free(error);
+    return function;
+}
+
+typedef struct replay_entry {
+    bool render, has_fragment;
+    function_spec vertex, fragment;  // a kernel is `vertex`
+    perry_m2v_render_pipeline_descriptor descriptor;
+    char label[600];
+} replay_entry;
+
+/// The pipelines of the manifest whose libraries the bundle has.
+static size_t parse_manifest(uint8_t *bytes, size_t length, perry_m2v_handle *libraries, replay_entry **entries) {
+    char header[96];
+    snprintf(header, sizeof(header), "perry-shader-manifest 1 %zu\n", sizeof(perry_m2v_render_pipeline_descriptor));
+    size_t header_length = strlen(header);
+    if (length < header_length || memcmp(bytes, header, header_length) != 0)
+        return 0;
+    size_t count = 0, capacity = 0;
+    const char *cursor = (const char *)bytes + header_length, *end = (const char *)bytes + length;
+    while (cursor < end) {
+        const char *newline = memchr(cursor, '\n', (size_t)(end - cursor));
+        const char *stop = newline ? newline : end;
+        const char *line = cursor;
+        cursor = newline ? newline + 1 : end;
+        if (stop - line < 4 || line[1] != ' ' || (line[0] != 'R' && line[0] != 'K'))
+            continue;
+        if (count == capacity) {
+            capacity = capacity ? capacity * 2 : 64;
+            *entries = realloc(*entries, capacity * sizeof(replay_entry));
+            if (!*entries)
+                perry_fatal("out of memory");
+        }
+        replay_entry *entry = &(*entries)[count];
+        memset(entry, 0, sizeof(*entry));
+        if (line[0] == 'K') {
+            if (!parse_function(line + 2, (size_t)(stop - line - 2), &entry->vertex, libraries) ||
+                entry->vertex.library < 0)
+                continue;
+            snprintf(entry->label, sizeof(entry->label), "%s", entry->vertex.name);
+        } else {
+            entry->render = true;
+            const char *descriptor_text = line + 2;
+            const char *space = memchr(descriptor_text, ' ', (size_t)(stop - descriptor_text));
+            if (!space || (size_t)(space - descriptor_text) != 2 * sizeof(entry->descriptor) ||
+                !decode_hex(descriptor_text, 2 * sizeof(entry->descriptor), (uint8_t *)&entry->descriptor))
+                continue;
+            const char *vertex_text = space + 1;
+            const char *space2 = memchr(vertex_text, ' ', (size_t)(stop - vertex_text));
+            if (!space2 || !parse_function(vertex_text, (size_t)(space2 - vertex_text), &entry->vertex, libraries) ||
+                entry->vertex.library < 0)
+                continue;
+            const char *fragment_text = space2 + 1;
+            entry->has_fragment = !(stop - fragment_text == 1 && fragment_text[0] == '-');
+            if (entry->has_fragment &&
+                (!parse_function(fragment_text, (size_t)(stop - fragment_text), &entry->fragment, libraries) ||
+                 entry->fragment.library < 0))
+                continue;
+            snprintf(entry->label, sizeof(entry->label), "%s/%s", entry->vertex.name,
+                     entry->has_fragment ? entry->fragment.name : "-");
+        }
+        count++;
+    }
+    return count;
+}
+
+/// Makes the pipeline of one entry; false, with the reason in `why`, when it cannot be made.
+static bool replay(replay_entry *entry, perry_m2v_handle *libraries, char **why) {
+    perry_m2v_handle vertex = make_function(&entry->vertex, libraries, why);
+    if (!entry->render) {
+        if (!vertex)
+            return false;
+        perry_m2v_handle pipeline = m2v->device_new_compute_pipeline_state_with_function(device, vertex, why);
+        m2v->function_release(vertex);
+        if (!pipeline)
+            return false;
+        m2v->compute_pipeline_release(pipeline);
+        return true;
+    }
+    perry_m2v_handle fragment = NULL;
+    if (vertex && entry->has_fragment)
+        fragment = make_function(&entry->fragment, libraries, why);
+    perry_m2v_handle pipeline = NULL;
+    if (vertex && (!entry->has_fragment || fragment)) {
+        entry->descriptor.vertex_function = vertex;
+        entry->descriptor.fragment_function = fragment;
+        pipeline = m2v->device_new_render_pipeline_state(device, &entry->descriptor, why);
+    }
+    if (fragment)
+        m2v->function_release(fragment);
+    if (vertex)
+        m2v->function_release(vertex);
+    if (!pipeline)
+        return false;
+    m2v->render_pipeline_release(pipeline);
+    return true;
+}
 
 /// Finds the functions of every library, and then makes the kernels' pipelines.
 static void *work(void *unused) {
@@ -401,7 +610,15 @@ static void *work(void *unused) {
         }
         m2v->strings_free(names, count);
     }
-    UPDATE(state.kernels = (unsigned)kernel_count; state.discovered = true);
+    char manifest_path[PATH_MAX + 16];
+    snprintf(manifest_path, sizeof(manifest_path), "%s/manifest", stamp_directory);
+    uint8_t *manifest_bytes = NULL;
+    size_t manifest_length = 0;
+    replay_entry *replays = NULL;
+    size_t replay_count = 0;
+    if (read_file(manifest_path, &manifest_bytes, &manifest_length))
+        replay_count = parse_manifest(manifest_bytes, manifest_length, libraries, &replays);
+    UPDATE(state.kernels = (unsigned)(kernel_count + replay_count); state.discovered = true);
     SAY("found %u %u\n", state.libraries, state.functions);
 
     // Then the kernels, which need nothing from the app. One that takes
@@ -410,7 +627,7 @@ static void *work(void *unused) {
     stamp_path("converting", converting, sizeof(converting));
     for (size_t k = 0; k < kernel_count; k++) {
         const library_file *file = &files[kernels[k].file];
-        if (is_skipped(file, kernels[k].name)) {
+        if (is_skipped(file->hash, kernels[k].name)) {
             SAY("skipped %s: %s: it stopped the helper before\n", file->path, kernels[k].name);
             UPDATE(state.skipped++; state.done++);
             continue;
@@ -439,6 +656,39 @@ static void *work(void *unused) {
         }
         SAY("prepared %u %zu %s\n", state.prepared, kernel_count, kernels[k].name);
     }
+
+    // And the pipelines the app made, which need its descriptors and
+    // function constants: from the manifest of an earlier launch.
+    for (size_t r = 0; r < replay_count; r++) {
+        replay_entry *entry = &replays[r];
+        if (is_skipped(entry->vertex.hash, entry->label)) {
+            SAY("skipped manifest: %s: it stopped the helper before\n", entry->label);
+            UPDATE(state.skipped++; state.done++);
+            continue;
+        }
+        FILE *marker = fopen(converting, "w");
+        if (marker) {
+            fprintf(marker, "%016llx %s\n", (unsigned long long)entry->vertex.hash, entry->label);
+            fclose(marker);
+        }
+        UPDATE();
+        const char *slow = getenv("PERRY_SHADER_PREPARE_SLOW");
+        if (slow && atoi(slow) > 0)
+            usleep((useconds_t)atoi(slow) * 1000);
+        char *why = NULL;
+        bool made = replay(entry, libraries, &why);
+        unlink(converting);
+        if (made) {
+            UPDATE(state.replayed++; state.done++);
+        } else {
+            SAY("unsupported manifest: %s: %s\n", entry->label, why ? why : "cannot be made");
+            UPDATE(state.replay_failed++; state.done++);
+        }
+        free(why);
+        SAY("replayed %u %zu %s\n", state.replayed, replay_count, entry->label);
+    }
+    free(replays);
+    free(manifest_bytes);
 
     for (size_t k = 0; k < kernel_count; k++) {
         m2v->function_release(kernels[k].function);
@@ -479,9 +729,9 @@ static int usage(void) {
 
 static void print_result(void) {
     printf("result libraries=%u functions=%u vertex=%u fragment=%u kernel=%u other=%u prepared=%u unsupported=%u "
-           "skipped=%u unreadable=%u\n",
+           "skipped=%u unreadable=%u replayed=%u replay-failed=%u\n",
            state.libraries, state.functions, state.vertex, state.fragment, state.kernels, state.other,
-           state.prepared, state.unsupported, state.skipped, state.unreadable);
+           state.prepared, state.unsupported, state.skipped, state.unreadable, state.replayed, state.replay_failed);
 }
 
 int main(int argc, char **argv) {
@@ -615,9 +865,10 @@ int main(int argc, char **argv) {
     m2v->device_release(device);
     write_stamp(&stamp);
     if (launch) {
-        fprintf(stderr, "perry: prepared %u of %u shader kernels of %u in %u libraries%s\n", state.prepared,
-                state.kernels, state.functions, state.libraries,
-                state.unsupported ? " (some are not supported; parts of the app may not draw)" : "");
+        unsigned failed = state.unsupported + state.replay_failed;
+        fprintf(stderr, "perry: prepared %u kernels and %u pipelines from %u libraries of %u functions%s\n",
+                state.prepared, state.replayed, state.libraries, state.functions,
+                failed ? " (some are not supported; parts of the app may not draw)" : "");
     } else {
         print_result();
     }

@@ -180,7 +180,9 @@ open class MTLDevice: NSObject, MTLDeviceProtocol {
             Errors.store(error, MetalConstants.MTLLibraryErrorDomain, LibraryError.unsupported, message ?? "Invalid library")
             return nil
         }
-        return MTLLibrary(handle: library, device: self)
+        let made = MTLLibrary(handle: library, device: self)
+        if ShaderManifest.enabled { made.contentHash = ShaderManifest.hash(bytes) }
+        return made
     }
 
     func makeLibrary(path: String?, _ error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> MTLLibrary? {
@@ -349,6 +351,12 @@ open class MTLDevice: NSObject, MTLDeviceProtocol {
             Errors.store(error, MetalConstants.MTLLibraryErrorDomain, LibraryError.compileFailure, text)
             return nil
         }
+        if ShaderManifest.enabled, let vertex = descriptor.vertexFunction?.origin {
+            let fragment = descriptor.fragmentFunction
+            if fragment == nil || fragment?.origin != nil {
+                ShaderManifest.recordRender(value, vertex: vertex, fragment: fragment?.origin)
+            }
+        }
         return MTLRenderPipelineState(handle: state, device: self, label: descriptor.label)
     }
 
@@ -396,6 +404,7 @@ open class MTLDevice: NSObject, MTLDeviceProtocol {
             Errors.store(error, MetalConstants.MTLLibraryErrorDomain, LibraryError.compileFailure, text)
             return nil
         }
+        if ShaderManifest.enabled, let origin = function.origin { ShaderManifest.recordCompute(origin) }
         return MTLComputePipelineState(handle: state, device: self)
     }
 
