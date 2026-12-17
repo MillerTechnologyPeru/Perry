@@ -24,9 +24,9 @@ Bionic differences fixed so far:
 - `dlinfo(RTLD_DI_LINKMAP)` is missing; the provider's base address comes from `dladdr` on its hook symbol (`symbols.c`).
 - `sigabbrev_np` is glibc-only; Android reads `sys_signame` (`gdb_mi.c`).
 
-Libraries:
-- `Perryobjc` and `Perrydispatch` build for Android.
-- `PerrySystem` (about 23,000 lines of C over glibc) does not yet. It needs Bionic replacements for `statx`, `renameat2`, `shm_open`, `getloadavg`, pthread cancellation (`pthread_setcancelstate`, `pthread_setcanceltype`, `pthread_testcancel`) and more.
+Libraries: `perry`, `Perryobjc`, `Perrydispatch` and `PerrySystem` all build and link for Android (AArch64, API 28). None has been run on a device or emulator yet.
+
+Bionic gaps in `PerrySystem`, handled under `__ANDROID__`: `statx` and `renameat2` as raw system calls, `shm_open` and `shm_unlink` (Android has no POSIX shared memory, so they fail with `ENOSYS`), `getloadavg` from `/proc/loadavg`, thread cancellation (state is kept, nothing is cancelled), `fopencookie` replaced by Bionic's `funopen`, `qsort_r`, `confstr`, `gethostid`, `exp10`, `valloc`, and glibc's printf `%p` handler. `libgcc_s` is linked on Linux only.
 
 Android build notes:
 - Set `ANDROID_NDK_ROOT` as well as `ANDROID_NDK_HOME`; building a Swift module needs it.
@@ -34,9 +34,9 @@ Android build notes:
 - Bionic's `mmap` returns a non-optional pointer, so call sites that check for nil assign it to an optional first.
 
 ## Next
-1. Finish `PerrySystem`: replace or stub the Bionic gaps above, one file per commit.
-2. Add `#if os(Android)` branches next to the `os(Linux)` ones where the shim is not enough.
-3. Check `mmap` with `PROT_EXEC`, address placement and 16 KB page alignment against Android's SELinux policy.
+1. Run `perry` on an emulator: check `mmap` with `PROT_EXEC`, address placement and 16 KB page alignment against Android's SELinux policy.
+2. Load a Darwin CLI Mach-O and return its output to a minimal Android `Activity` (Phase 2 milestone).
+3. Replace the `shm_open` stub with a file-backed implementation if programs need it.
 
 ## Host services
 D-Bus is used by the desktop integration targets (PerryDesktop*, PerryIOBluetooth, PerryCoreLocation, PerryCoreWLAN, status bar, menus, dock), not by the loader. Replacing it with Android system services via AndroidKit and swift-java comes after the loader builds.
