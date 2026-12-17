@@ -1,4 +1,4 @@
-#if os(Android)
+#if canImport(AndroidLogging)
 import AndroidLogging
 #endif
 import CPerryGeometry
@@ -349,7 +349,7 @@ func appKitFatal(_ message: String) -> Never {
 }
 
 func appKitWarning(_ message: String) {
-    #if os(Android)
+    #if canImport(AndroidLogging)
     try? AndroidLogger(tag: "Perry", priority: .warning).log("perry: AppKit: \(message)")
     #else
     let line = "perry: AppKit: \(message)\n"
