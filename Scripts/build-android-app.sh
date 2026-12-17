@@ -56,7 +56,8 @@ cp $llvm/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so $work/lib/arm64-
 for library in $work/lib/arm64-v8a/*.so; do $llvm/bin/llvm-strip --strip-unneeded $library 2>/dev/null || true; done
 
 # The package: aligned for 16 KB pages, signed with a debug key.
-keystore=${PERRY_ANDROID_KEYSTORE:-$work/debug.jks}
+keystore=${PERRY_ANDROID_KEYSTORE:-$HOME/.android/perry-debug.jks}
+mkdir -p ${keystore:h}
 [ -f $keystore ] || keytool -genkeypair -keystore $keystore -storepass android -keypass android -alias debug -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Perry Debug" >/dev/null 2>&1
 $tools/aapt2 link -o $work/base.apk -I $platform --manifest $root/Android/App/AndroidManifest.xml --min-sdk-version 28 --target-sdk-version 35
 cp $work/dex/classes.dex $work/classes.dex
