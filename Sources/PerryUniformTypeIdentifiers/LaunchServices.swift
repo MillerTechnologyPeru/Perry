@@ -29,6 +29,14 @@ private func noApplication(_ what: String) -> Int32 {
     return applicationNotFound
 }
 
+/// The 64-bit CoreServices provider has no registered application database.
+@c(_LSFindApplicationForInfo)
+public func LSFindApplicationForInfo(_ creator: UInt32, _ bundleIdentifier: UnsafeRawPointer?, _ name: UnsafeRawPointer?,
+                                     _ ref: UnsafeMutableRawPointer?, _ url: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
+    url?.pointee = nil
+    return applicationNotFound
+}
+
 @c(_LSGetApplicationForInfo)
 public func LSGetApplicationForInfo(_ type: UInt32, _ creator: UInt32, _ fileExtension: UnsafeRawPointer?,
                                    _ roles: UInt32, _ ref: UnsafeMutableRawPointer?,
