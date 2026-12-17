@@ -232,6 +232,18 @@ int main(int argc, char *argv[]) {
         while (!beacon.done && guard.timeIntervalSinceNow > 0)
             [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode
                                      beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+
+        // Searches stopped once the threads they began on have ended.
+        for (int count = 0; count < 20; count++) {
+            NSNetServiceBrowser *browser = [NSNetServiceBrowser new];
+            NSThread *thread = [[NSThread alloc] initWithBlock:^{ [browser searchForServicesOfType:@"_perry7b3f._tcp." inDomain:@"local."]; }];
+            [thread start];
+            while (!thread.finished) usleep(1000);
+            thread = nil;
+            usleep(20000);
+            [browser stop];
+        }
+        say(@"stopped after their threads");
         say(beacon.done ? @"end" : @"timed out");
     }
     return 0;
