@@ -1005,6 +1005,7 @@ open class NSWindow: NSResponder {
     func orderOut(_ sender: NSObject?) {
         guard visible else { return }
         visible = false
+        NSPopover.parentGoing(self)
         if let sdlWindow { try? sdlWindow.hide() }
         if Windows.key === self { Send.void(objcObject, "resignKeyWindow") }
         if Windows.main === self { Send.void(objcObject, "resignMainWindow") }
@@ -1759,6 +1760,7 @@ open class NSWindow: NSResponder {
     /// responder if it takes it.
     func dispatchMouseDown(_ event: NSEvent) {
         guard !ignoresMouseEvents else { return }
+        NSPopover.parentClicked(self)
         let view = viewAt(event.locationInWindow)
         mouseDownView = view
         Trace.log("window \(windowNumber): mouse down at \(event.locationInWindow) on \(view.map { NSObject($0.objcObject).describedByObject() ?? "?" } ?? "the window")")
