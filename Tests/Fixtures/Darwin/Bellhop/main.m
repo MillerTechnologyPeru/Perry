@@ -161,6 +161,29 @@ static void firstFields(void) {
     }
 }
 
+@interface Porter : NSWindowController
+@end
+@implementation Porter
+- (NSString *)windowNibName { return @"Nowhere"; }
+- (void)loadWindow {
+    printf("loading; ");
+    self.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 100, 100) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:YES];
+}
+@end
+
+/// The window a document's sheets go on: its first controller's, loaded if need be.
+static void documentWindows(void) {
+    NSDocument *document = [NSDocument new];
+    printf("no controllers: window %d\n", document.windowForSheet != nil);
+    for (int count = 0; count < 2; count++) [document addWindowController:[Porter new]];
+    NSArray<NSWindowController *> *controllers = document.windowControllers;
+    (void)controllers[1].window;
+    printf("second loaded %d, first %d\n", controllers[1].windowLoaded, controllers[0].windowLoaded);
+    NSWindow *window = document.windowForSheet;
+    printf("for sheets: the first's %d, loaded %d, again the same %d\n", window == controllers[0].window, controllers[0].windowLoaded,
+           window == document.windowForSheet);
+}
+
 extern NSString *NSLocalizedFileSizeDescription(long long, NSNumberFormatter *, unsigned);
 
 /// What a program that keeps a password calls: who may use it, and the
@@ -257,6 +280,7 @@ int main(void) {
     secureFields();
     firstFields();
     passwords();
+    documentWindows();
     NSMenu *bar = [[NSMenu alloc] initWithTitle:@"Main"];
     [bar addItemWithTitle:@"Bellhop" action:nil keyEquivalent:@""].submenu = [[NSMenu alloc] initWithTitle:@"Bellhop"];
     NSApp.mainMenu = bar;
