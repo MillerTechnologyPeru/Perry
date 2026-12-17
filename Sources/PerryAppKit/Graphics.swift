@@ -358,7 +358,7 @@ open class NSColor: NSObject {
             // A source list's (sidebar's) background, which nibs keep as a
             // System color with the selection's blue as its fallback.
             "_sourceListBackgroundColor": (0.176, 0.176, 0.176, 1),
-            "controlColor": (1, 1, 1, 0.25), "controlBackgroundColor": (0.118, 0.118, 0.118, 1), "textBackgroundColor": (0.118, 0.118, 0.118, 1),
+            "controlColor": (1, 1, 1, 0.25), "alternatingContentBackgroundColor": (1, 1, 1, 0.047), "controlBackgroundColor": (0.118, 0.118, 0.118, 1), "textBackgroundColor": (0.118, 0.118, 0.118, 1),
             "controlTextColor": (1, 1, 1, 0.85), "textColor": (1, 1, 1, 1), "labelColor": (1, 1, 1, 0.85),
             "secondaryLabelColor": (1, 1, 1, 0.55), "tertiaryLabelColor": (1, 1, 1, 0.25), "quaternaryLabelColor": (1, 1, 1, 0.1),
             "disabledControlTextColor": (1, 1, 1, 0.25), "placeholderTextColor": (1, 1, 1, 0.25),
@@ -422,7 +422,7 @@ open class NSColor: NSObject {
             "windowBackgroundColor": (0.925, 0.925, 0.925, 1), "underPageBackgroundColor": (0.59, 0.59, 0.59, 1),
             "contentBackgroundColor": (1, 1, 1, 1),
             "_sourceListBackgroundColor": (0.91, 0.91, 0.92, 1),
-            "controlColor": (1, 1, 1, 1), "controlBackgroundColor": (1, 1, 1, 1), "textBackgroundColor": (1, 1, 1, 1),
+            "controlColor": (1, 1, 1, 1), "alternatingContentBackgroundColor": (0.957, 0.961, 0.961, 1), "controlBackgroundColor": (1, 1, 1, 1), "textBackgroundColor": (1, 1, 1, 1),
             "controlTextColor": (0, 0, 0, 0.85), "textColor": (0, 0, 0, 1), "labelColor": (0, 0, 0, 0.85),
             "secondaryLabelColor": (0, 0, 0, 0.5), "tertiaryLabelColor": (0, 0, 0, 0.26), "quaternaryLabelColor": (0, 0, 0, 0.1),
             "disabledControlTextColor": (0, 0, 0, 0.25), "placeholderTextColor": (0, 0, 0, 0.25),
@@ -529,7 +529,8 @@ open class NSColor: NSObject {
     @ObjCClassMethod("secondarySystemFillColor") static func secondarySystemFillColor() -> NSColor { system("secondarySystemFillColor")! }
     @ObjCClassMethod("tertiarySystemFillColor") static func tertiarySystemFillColor() -> NSColor { system("tertiarySystemFillColor")! }
     @ObjCClassMethod("alternatingContentBackgroundColors")
-    static func alternatingContentBackgroundColors() -> NSObject { NSMutableArray.of([whiteColor(), NSColor(red: 0.96, green: 0.96, blue: 0.96, alpha: 1)]) }
+    static func alternatingContentBackgroundColors() -> NSObject { NSMutableArray.of([controlBackgroundColor(), alternatingContentBackgroundColor()]) }
+    static func alternatingContentBackgroundColor() -> NSColor { system("alternatingContentBackgroundColor")! }
     @ObjCClassMethod("controlAlternatingRowBackgroundColors")
     static func controlAlternatingRowBackgroundColors() -> NSObject { alternatingContentBackgroundColors() }
     /// Blue, or graphite for a gray accent.
