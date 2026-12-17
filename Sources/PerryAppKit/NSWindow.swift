@@ -1692,7 +1692,11 @@ open class NSWindow: NSResponder {
 
     func sdlFocus(_ gained: Bool) {
         Trace.log("window \(windowNumber) \(gained ? "gained" : "lost") focus")
-        if gained {
+        if gained, let sheet = Sheets.attached(to: self), sheet.visible {
+            // A window's sheet is the one that takes the keyboard.
+            sheet.makeKeyWindow()
+            App.shared?.activate(true)
+        } else if gained {
             makeKeyWindow()
             if Send.bool(objcObject, "canBecomeMainWindow") { makeMainWindow() }
             App.shared?.activate(true)
