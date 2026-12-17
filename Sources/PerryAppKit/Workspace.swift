@@ -569,7 +569,18 @@ open class NSWorkspace: NSObject {
     @ObjCMethod("menuBarOwningApplication") func menuBarOwningApplication() -> NSObject? { NSRunningApplication.currentApplication() }
     /// Icons from the desktop's icon theme (FileIcons).
     @ObjCMethod("iconForFile:")
-    func icon(forFile path: String?) -> NSObject? { FileIcons.icon(forMIMEType: path.map(FileIcons.type(ofFile:)) ?? "text/plain") }
+    func icon(forFile path: String?) -> NSObject? {
+        // An app's icon is its own, as the Finder shows it.
+        if let file = path.flatMap(IconRecord.iconFile) {
+            let image = NSImage(contentsOfFile: file)
+            image.decodeSize()
+            if image.bitmap() != nil {
+                image.size = CGSize(width: 32, height: 32)
+                return image
+            }
+        }
+        return FileIcons.icon(forMIMEType: path.map(FileIcons.type(ofFile:)) ?? "text/plain")
+    }
     @ObjCMethod("iconForFileType:")
     func icon(forFileType type: String?) -> NSObject? { FileIcons.icon(forMIMEType: type.map(FileIcons.type(forFileType:)) ?? "text/plain") }
     /// Several files: their icon if they're all of one type, else a
