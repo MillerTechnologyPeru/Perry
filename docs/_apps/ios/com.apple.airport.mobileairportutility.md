@@ -85,6 +85,29 @@ reports:
         caption: The Internet's details
       - url: https://github.com/user-attachments/assets/f31b2730-d3e7-47fb-8532-434989cb777a
         caption: The password prompt, the names removed from the picture
+  - pr: 819
+    date: 2026-12-17
+    perry: "6864b975"
+    platform: ios
+    cpu: arm64
+    app_version: "1.3.6"
+    hardware: OnePlus 6T
+    os: Debian 13
+    level: 3
+    source: body
+    notes: >-
+      Runs without PERRY_UNIMPLEMENTED, as Perry now has MobileWiFi. The Wi-Fi
+      Scan screen, off until EnableWiFiSurvey is set, lists the networks around
+      the phone. Joining a network is refused. The base station was not found
+      this time, as the phone's Avahi had stopped answering, and the app shows
+      it dimmed with a warning. Signing in was not tried.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/30fb5951-95ef-4c7a-b62d-a6758fe144ce
+        caption: The networks around the phone, their names and addresses removed
+      - url: https://github.com/user-attachments/assets/e0bc917a-1bc7-42a3-abfa-1c652ebc4af0
+        caption: The topology with the base station not found, its name removed
+      - url: https://github.com/user-attachments/assets/5ae008fa-1221-4404-965c-a6ecd6eab19a
+        caption: The Internet's details
 ---
 
 Finding base stations needs Avahi running, and a firewall that lets in UDP
