@@ -437,6 +437,12 @@ typedef struct perry_m2v {
                                                               int64_t *_Nonnull dma_buf, perry_m2v_error);
 } perry_m2v;
 
+/// A copy of a render pipeline descriptor with the padding between its fields
+/// zeroed and its function pointers cleared, so that two descriptors that
+/// ask for the same pipeline are the same bytes.
+void perry_m2v_canonical_render_descriptor(const perry_m2v_render_pipeline_descriptor *descriptor,
+                                           perry_m2v_render_pipeline_descriptor *canonical);
+
 /// Opens libmetal2vulkan.so the first time: PERRY_METAL2VULKAN's path, else
 /// the one beside libPerryMetal.so, else the library path's. NULL when it
 /// cannot be opened or is another ABI version; perry_metal2vulkan_error
