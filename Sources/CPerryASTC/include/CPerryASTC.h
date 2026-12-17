@@ -1,6 +1,7 @@
 #ifndef CPERRYASTC_H
 #define CPERRYASTC_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 /// Decodes one 128-bit LDR ASTC block of 2D texels `width` by `height`
@@ -10,7 +11,39 @@
 /// HDR block formats. `out` then holds the error colour, opaque magenta.
 int perry_astc_decode_block(const uint8_t block[16], int width, int height, uint16_t *out);
 
+/// The same for the sRGB variant of the format: colour endpoints expand with 0x80 below them rather than a
+/// copy of their top byte, and `out` keeps the sRGB-encoded values.
+int perry_astc_decode_block_srgb(const uint8_t block[16], int width, int height, int srgb, uint16_t *out);
+
 /// Whether width by height is one of ASTC's 2D block footprints.
 int perry_astc_footprint_is_valid(int width, int height);
+
+
+// MARK: - Apple Texture Encoder (libate)
+
+/// at_size_t, at_texel_region_t and at_block_buffer_t, as AppleTextureEncoder.h lays them out.
+typedef struct perry_ate_size { uint32_t x, y, z; } perry_ate_size;
+typedef struct perry_ate_texel_region {
+    void *texels;
+    perry_ate_size valid_size;
+    size_t row_bytes;
+    size_t slice_bytes;
+} perry_ate_texel_region;
+typedef struct perry_ate_block_buffer {
+    void *blocks;
+    size_t row_bytes;
+    size_t slice_bytes;
+} perry_ate_block_buffer;
+
+/// The texel formats, alpha types and block formats of AppleTextureEncoder.h, by value.
+enum { PERRY_ATE_TEXEL_FORMAT_COUNT = 11, PERRY_ATE_BLOCK_FORMAT_COUNT = 43 };
+
+/// A block format's footprint in texels, for the ASTC LDR formats (1...14); 0 for any other format.
+int perry_ate_block_footprint(unsigned long block_format, int *width, int *height);
+
+/// at_encoder_decompress_texels for an encoder with these formats: 0, or an at_error_t.
+long perry_ate_decompress(unsigned long texel_format, unsigned long texel_alpha, unsigned long block_format,
+                          unsigned long block_alpha, uint64_t flags, const perry_ate_block_buffer *src,
+                          const perry_ate_texel_region *dest);
 
 #endif
