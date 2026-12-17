@@ -333,8 +333,8 @@ bool perry_exports_lookup(perry_loader *loader, perry_image *image, const char *
 #define CORESERVICES "/System/Library/Frameworks/CoreServices.framework/CoreServices"
 #define APPLICATIONSERVICES "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices"
 #define CARBON "/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon"
-// Carbon's own provider on every architecture: Carbon's install name is
-// AppKit's provider on 64-bit ones.
+// Carbon's own provider, for 64-bit programs, where Carbon's install name is
+// AppKit's.
 #define CARBON_PROVIDER "libPerryCarbon.so"
 #define QUICKTIME "/System/Library/Frameworks/QuickTime.framework/Versions/A/QuickTime"
 #define METALKIT "/System/Library/Frameworks/MetalKit.framework/MetalKit"
@@ -401,7 +401,12 @@ static void reexport_for_install_name(perry_provider *provider, const char *inst
         added[0] = APPKIT;
         added[1] = CARBON;
     }
-    if (core_services) added[0] = CARBON_PROVIDER;
+    if (core_services) {
+        added[0] = CARBON;
+#if defined(__LP64__)
+        added[1] = CARBON_PROVIDER;
+#endif
+    }
     // Tiger-era AppKit clients also bind File Manager symbols here, and
     // Jaguar-era ones Carbon's (InitCursor, BlockMoveData,
     // GetProcessInformation), as Tony Hawk's Pro Skater 4 does.
