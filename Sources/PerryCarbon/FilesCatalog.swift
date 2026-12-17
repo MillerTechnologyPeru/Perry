@@ -137,7 +137,7 @@ private func bulkInformation(_ block: UnsafeMutablePointer<FSCatalogBulkParam>) 
     let error = FSGetCatalogInfoBulk(block.pointee.iterator, Int(block.pointee.maximumItems), &count, &changed, block.pointee.whichInfo,
                                      block.pointee.catalogInfo, block.pointee.refs?.assumingMemoryBound(to: FSRef.self), block.pointee.specs,
                                      block.pointee.names)
-    block.pointee.actualItems = UInt32(count)
+    block.pointee.actualItems = UInt(count)
     block.pointee.containerChanged = changed
     return error
 }
