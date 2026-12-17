@@ -1002,6 +1002,30 @@ open class NSWindow: NSResponder {
         Send.void(objcObject, "becomeMainWindow")
     }
 
+    /// Turns the window's text input on while something takes text, which
+    /// also shows an on-screen keyboard.
+    @ObjCMethod("_perryUpdateTextInput")
+    final func updateTextInput() {
+        guard let window = sdlWindow else { return }
+        guard let responder = firstResponderObject, responder != objcObject, Self.takesText(responder) else {
+            if window.isTextInputActive { try? window.stopTextInput() }
+            return
+        }
+        // Started again for each field, as a keyboard put away comes back.
+        if window.isTextInputActive { try? window.stopTextInput() }
+        try? window.startTextInput()
+    }
+
+    private static func takesText(_ responder: UnsafeMutableRawPointer) -> Bool {
+        let object = NSObject(responder)
+        if let field = object.as(NSTextField.self) { return field.editing }
+        if let text = object.as(NSTextView.self) { return text.editable }
+        if Send.responds(responder, "insertText:replacementRange:") || Send.responds(responder, "insertText:") { return true }
+        // Another view of the program's own may read what's typed from its
+        // key events, where only text input gives what the layout types.
+        return object.as(NSControl.self) == nil
+    }
+
     @ObjCMethod("becomeKeyWindow")
     func becomeKeyWindow() {
         if firstResponderObject == objcObject {
@@ -1427,8 +1451,11 @@ open class NSWindow: NSResponder {
         }
         let top = Screens.flip(frame)
         try? window.setPosition(x: Int32(top.minX.rounded()), y: Int32(top.minY.rounded()))
-        // Typed text for key events: SDL types only while text input is on.
-        try? window.startTextInput()
+        updateTextInput()
+        // Wayland takes text input only from a window with the focus, which
+        // a new one has a little later, and which SDL tells of only where
+        // there are keys.
+        NSApplication.schedule("_perryUpdateTextInput", on: objcObject, after: 0.5)
         if minSize.width > 0 || minSize.height > 0 { window.setMinimumSize(width: Int32(minSize.width), height: Int32(minSize.height)) }
         if usesOpenGL {
             // The program's OpenGL drawing is the window's picture.
@@ -1582,6 +1609,7 @@ open class NSWindow: NSResponder {
             makeKeyWindow()
             if Send.bool(objcObject, "canBecomeMainWindow") { makeMainWindow() }
             App.shared?.activate(true)
+            updateTextInput()
         } else if Windows.key === self {
             Send.void(objcObject, "resignKeyWindow")
             NSPopover.windowLostFocus(self)
@@ -1633,6 +1661,7 @@ open class NSWindow: NSResponder {
         let old = firstResponderObject
         if let current = old, current != objcObject, !Send.bool(current, "resignFirstResponder") { return false }
         firstResponderObject = objcObject
+        defer { updateTextInput() }
         if old != objcObject { NSTableView.refreshEmphasis(around: old) }
         guard new != objcObject else { return true }
         if Send.bool(new, "acceptsFirstResponder"), Send.bool(new, "becomeFirstResponder") {
