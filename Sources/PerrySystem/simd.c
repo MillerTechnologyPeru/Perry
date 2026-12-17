@@ -14,6 +14,12 @@
 
 #include <math.h>
 
+#ifdef __ANDROID__
+// Bionic's libm has no exp10 before API 36.
+static double exp10(double x) { return pow(10.0, x); }
+static float exp10f(float x) { return powf(10.0f, x); }
+#endif
+
 #if defined(__x86_64__) || defined(__aarch64__)
 
 typedef float simd_float2 __attribute__((ext_vector_type(2)));
