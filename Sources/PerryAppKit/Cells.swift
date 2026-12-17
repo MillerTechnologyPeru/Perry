@@ -1743,7 +1743,19 @@ open class NSPopUpButtonCell: NSButtonCell {
     }
 
     @ObjCMethod("menu") override func cellMenu() -> NSObject? { menu }
-    @ObjCMethod("setMenu:") override func setMenu(_ value: NSObject?) { menu = value?.as(NSMenu.self); changed() }
+    @ObjCMethod("setMenu:") override func setMenu(_ value: NSObject?) {
+        menu = value?.as(NSMenu.self)
+        menu?.popUpCell.object = objcObject
+        menu?.items.forEach(adopt)
+        changed()
+    }
+
+    /// An item with no action of its own chooses for the button.
+    func adopt(_ item: NSMenuItem) {
+        guard item.action == nil || item.action?.name == "_popUpItemAction:" else { return }
+        item.action = ObjCSelector("_popUpItemAction:")
+        item.target = objcObject
+    }
     @ObjCMethod("pullsDown") func cellPullsDown() -> Bool { pullsDown }
     @ObjCMethod("setPullsDown:") func setPullsDown(_ value: Bool) { pullsDown = value }
     @ObjCMethod("autoenablesItems") func cellAutoenablesItems() -> Bool { autoenablesItems }
@@ -1806,6 +1818,7 @@ open class NSPopUpButtonCell: NSButtonCell {
     private var editableMenu: NSMenu {
         if let menu { return menu }
         let made = NSMenu(title: "")
+        made.popUpCell.object = objcObject
         menu = made
         return made
     }
