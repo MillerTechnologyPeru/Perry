@@ -23,6 +23,7 @@ _ATSFontFindFromName
 _ATSFontFindFromPostScriptName
 _ATSFontGetHorizontalMetrics
 _ATSFontGetName
+_ATSGetGeneration
 _ATSFontGetPostScriptName
 _ATSFontGetTable
 _ATSFontIteratorCreate
@@ -643,6 +644,9 @@ _HardDiskPowered
 _HardDiskQInstall
 _HardDiskQRemove
 _HGetVol
+_ICStop
+_ICStart
+_ICGetPref
 _HIImageViewSetImage
 _HIImageViewSetScaleToFit
 _HIObjectCreate
