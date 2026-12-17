@@ -866,6 +866,12 @@ public class NSExtension: NSObject {
 
     var storage: ExtensionStorage? { Storage.get(objcObject, as: ExtensionStorage.self) }
 
+    @ObjCClassMethod("extensionInfoForCurrentProcess")
+    static func extensionInfoForCurrentProcess() -> UnsafeMutableRawPointer? {
+        guard let bundle = NSBundle.mainBundle(), let info = send(bundle, "infoDictionary") else { return nil }
+        return entry(info, "NSExtension")
+    }
+
     /// The extension that an app bundle at `path` is, if it names one.
     private static func make(path: String) -> id? {
         let pathString = Strings.make(path)
