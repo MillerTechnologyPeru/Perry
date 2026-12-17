@@ -1485,6 +1485,7 @@ _SetEmptyRgn
 _SetEntryColor
 _SetEventLoopTimerNextFireTime
 _SetEventParameter
+_SetEventTime
 _SetFPos
 _SetGDevice
 _SetGWorld

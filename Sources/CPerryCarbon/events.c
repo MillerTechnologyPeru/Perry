@@ -168,6 +168,13 @@ uint32_t carbon_GetEventKind(EventRef event) { return (event = event_from(event)
 double carbon_GetEventTime(EventRef event) CARBON_SYMBOL(GetEventTime);
 double carbon_GetEventTime(EventRef event) { return (event = event_from(event)) ? event->time : 0; }
 
+OSStatus carbon_SetEventTime(EventRef event, double time) CARBON_SYMBOL(SetEventTime);
+OSStatus carbon_SetEventTime(EventRef event, double time) {
+    if (!(event = event_from(event))) return paramErr;
+    event->time = time;
+    return noErr;
+}
+
 double carbon_GetCurrentEventTime(void) CARBON_SYMBOL(GetCurrentEventTime);
 double carbon_GetCurrentEventTime(void) { return carbon_now(); }
 
