@@ -233,7 +233,7 @@ enum DarwinFixtures {
             "Abacus", "Almanac", "Anvil", "Archivist", "Atlas", "Attic", "Babel", "Bedrock", "Caliper", "Cartographer", "Chronicle", "Cipher", "Clock", "Cobweb", "Compositor", "Cornerstone", "Courier", "Darkroom", "Decal", "Easel",
             "Etiquette", "Foreman", "Forge", "Foundry", "Gatekeeper", "Gauge", "Glossary", "Gossamer", "Grafter", "Herald", "Inventory", "Itinerary", "Keyring", "Lantern", "Launchpad", "Ledger", "Letterpress", "Lexicon",
             "Logbook", "Menagerie", "Orchard", "Panorama", "Parsley", "Pendulum", "Quill", "Quiver", "Relay", "Roster", "Satchel", "Scribe", "Scriptorium", "Scrivener", "Scroll", "Sculptor", "Semaphore", "Sentinel", "Shelf",
-            "Sketchbook", "Sluice", "Stencil", "Sundial", "Switchboard", "Tally", "Telegraph", "Tripwire", "Typecase", "Typecast", "Vault", "Viewport", "Whittle",
+            "Sketchbook", "Sluice", "Stanza", "Stencil", "Sundial", "Switchboard", "Tally", "Telegraph", "Tripwire", "Typecase", "Typecast", "Vault", "Viewport", "Whittle",
         ].filter {
             built($0) && FileManager.default.fileExists(atPath: reference($0).path) && unlikeDarwin[$0] == nil
         } + swift.filter {
@@ -286,7 +286,7 @@ enum DarwinFixtures {
     static let strings = ["Letterpress"]
 
     /// Fixtures built for UIKit and, beside it, for AppKit.
-    static let eitherFramework = strings + ["Swatchbook"]
+    static let eitherFramework = strings + ["Stanza", "Swatchbook"]
 
     /// The AppKit app of a fixture for either framework, and its reference.
     static func appKitApp(_ name: String) -> (app: URL, reference: URL)? {
