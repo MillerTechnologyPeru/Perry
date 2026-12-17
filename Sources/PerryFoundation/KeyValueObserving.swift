@@ -199,7 +199,9 @@ enum KeyValueObserving {
         let paths = ObjC.send(UnsafeMutableRawPointer(cls), ObjC.selector("keyPathsForValuesAffectingValueForKey:"),
                               Strings.autoreleased(key))
         for path in paths.map(Sets.elements) ?? [] {
-            guard let path = Strings.value(of: path), let first = path.split(separator: ".").first else { continue }
+            guard let path = Strings.value(of: path) else { continue }
+            // "self.mode" is the object's own mode.
+            guard let first = path.split(separator: ".").first(where: { $0 != "self" }) else { continue }
             triggers(cls, String(first), into: &keys)
         }
     }
