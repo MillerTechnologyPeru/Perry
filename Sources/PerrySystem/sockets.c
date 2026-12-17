@@ -24,6 +24,11 @@
 #include <sys/time.h>
 #include <sys/uio.h>
 #include <stdbool.h>
+#ifdef __ANDROID__
+#include <sys/syscall.h>
+#include <sys/un.h>
+#include <unistd.h>
+#endif
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -122,6 +127,16 @@ static socklen_t address_to_linux(const void *address, socklen_t length, struct 
         if (path > sizeof(un->sun_path))
             path = sizeof(un->sun_path);
         memcpy(linux_un->sun_path, un->sun_path, path);
+#ifdef __ANDROID__
+        // Android has no /tmp: a socket there is in the app's $TMPDIR.
+        const char *temporary = getenv("TMPDIR");
+        if (temporary && *temporary && path >= 5 && memcmp(un->sun_path, "/tmp/", 5) == 0) {
+            char rest[sizeof(un->sun_path) + 1];
+            snprintf(rest, sizeof rest, "%.*s", (int)(path - 5), un->sun_path + 5);
+            snprintf(linux_un->sun_path, sizeof linux_un->sun_path, "%s/%s", temporary, rest);
+            return (socklen_t)(offsetof(struct sockaddr_un, sun_path) + strlen(linux_un->sun_path) + 1);
+        }
+#endif
         return (socklen_t)(offsetof(struct sockaddr_un, sun_path) + strnlen(linux_un->sun_path, path) + 1);
     }
     default:
@@ -335,13 +350,34 @@ int darwin_socketpair(int domain, int type, int protocol, int sockets[2]) {
     return socketpair(family_to_linux(domain), type, protocol, sockets);
 }
 
+#ifdef __ANDROID__
+// A stream socket to try a stale socket file with.
+static int socket_fd_probe(void) { return (int)syscall(SYS_socket, AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0); }
+#endif
+
 int darwin_bind(int socket, const void *address, socklen_t length) DARWIN_SYMBOL(bind);
 int darwin_bind(int socket, const void *address, socklen_t length) {
     struct sockaddr_storage linux_address;
     socklen_t linux_length = address_to_linux(address, length, &linux_address);
     if (!linux_length)
         return fail(EINVAL);
-    return bind(socket, (struct sockaddr *)&linux_address, linux_length);
+    int result = bind(socket, (struct sockaddr *)&linux_address, linux_length);
+#ifdef __ANDROID__
+    // A program unlinks /tmp/x before binding it, which on Android is the app's $TMPDIR/x
+    // and not reached: the file of a socket nothing listens on is stale, and goes.
+    if (result != 0 && errno == EADDRINUSE && linux_address.ss_family == AF_UNIX && address &&
+        memcmp(((const struct darwin_sockaddr_un *)address)->sun_path, "/tmp/", 5) == 0) {
+        struct sockaddr_un *unix_address = (struct sockaddr_un *)&linux_address;
+        int probe = socket_fd_probe();
+        if (probe >= 0) {
+            bool stale = connect(probe, (struct sockaddr *)unix_address, linux_length) != 0 && errno == ECONNREFUSED;
+            close(probe);
+            if (stale && unlink(unix_address->sun_path) == 0)
+                result = bind(socket, (struct sockaddr *)&linux_address, linux_length);
+        }
+    }
+#endif
+    return result;
 }
 
 int darwin_connect(int socket, const void *address, socklen_t length) DARWIN_SYMBOL(connect);
