@@ -17,6 +17,7 @@ enum SceneActivationState: Int {
 final class SceneConfigurationState: ObjectState {
     var name: String?
     var role = ""
+    var bridgingID: String?
     var delegateClass: ObjCClass?
     var sceneClass: ObjCClass?
     /// Not retained by the copy's owner: the storyboard the scene's window
@@ -54,6 +55,8 @@ open class UISceneConfiguration: NSObject {
 
     @ObjCMethod("name") func name() -> String? { state.name }
     @ObjCMethod("role") func role() -> String { state.role }
+    @ObjCMethod("_bridgingID") func bridgingID() -> String? { state.bridgingID }
+    @ObjCMethod("set_bridgingID:") func setBridgingID(_ value: String?) { state.bridgingID = value }
     @ObjCMethod("delegateClass") func delegateClass() -> ObjCClass? { state.delegateClass }
     @ObjCMethod("setDelegateClass:") func setDelegateClass(_ cls: ObjCClass?) { state.delegateClass = cls }
     @ObjCMethod("sceneClass") func sceneClass() -> ObjCClass? { state.sceneClass }
@@ -74,6 +77,7 @@ open class UISceneConfiguration: NSObject {
     @ObjCMethod("copyWithZone:")
     func copy(zone: UnsafeMutableRawPointer?) -> UISceneConfiguration {
         let copy = UISceneConfiguration.make(name: state.name, role: state.role)
+        copy.state.bridgingID = state.bridgingID
         copy.state.delegateClass = state.delegateClass
         copy.state.sceneClass = state.sceneClass
         copy.state.storyboard = state.storyboard
