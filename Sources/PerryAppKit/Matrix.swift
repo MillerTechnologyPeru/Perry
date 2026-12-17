@@ -349,6 +349,7 @@ open class NSMatrix: NSControl {
         // A cell's own value binding (a radio button bound to a property)
         // takes the state the click gave it.
         BindingTable.pushValue(of: cells[index].objcObject)
+        BindingTable.pushSelectedTag(of: self)
         if cells[index].actionEventMask & (1 << 2) != 0 { _ = sendMatrixAction() }
     }
 
