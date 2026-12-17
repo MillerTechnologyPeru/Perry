@@ -40,6 +40,7 @@ static int pthread_setcanceltype(int type, int *old) {
     return 0;
 }
 static void pthread_testcancel(void) {}
+int pthread_cancel(pthread_t); // bionic.c
 #endif
 #if defined(__x86_64__)
 #include <asm/prctl.h>
