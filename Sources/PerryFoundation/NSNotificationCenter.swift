@@ -19,7 +19,9 @@ final class NotificationStorage {
     }
 }
 
-/// A notification center's observers, in the order they were added.
+/// A notification center's observers, in the order they were added. Any
+/// thread may add, remove and post, so the list is changed and copied under
+/// a lock; observers are called, and what they hold released, outside it.
 final class NotificationCenterStorage {
     struct Observer {
         /// Not retained, as Foundation does not retain observers: their
@@ -41,21 +43,47 @@ final class NotificationCenterStorage {
 
     typealias CFNotificationCallback = @convention(c) (id?, id?, id?, id?, id?) -> Void
 
-    var observers: [Observer] = []
+    private var observers: [Observer] = []
+    private let lock = UnsafeMutablePointer<pthread_mutex_t>.allocate(capacity: 1)
+
+    init() { pthread_mutex_init(lock, nil) }
 
     deinit {
         for observer in observers {
             ObjC.release(observer.block)
             ObjC.release(observer.token)
         }
+        pthread_mutex_destroy(lock)
+        lock.deallocate()
     }
 
+    private func withLock<T>(_ body: () -> T) -> T {
+        pthread_mutex_lock(lock)
+        defer { pthread_mutex_unlock(lock) }
+        return body()
+    }
+
+    func add(_ observer: Observer) { withLock { observers.append(observer) } }
+
     func remove(where matches: (Observer) -> Bool) {
-        let removed = observers.filter(matches)
-        observers.removeAll(where: matches)
+        let removed = withLock {
+            let removed = observers.filter(matches)
+            if !removed.isEmpty { observers.removeAll(where: matches) }
+            return removed
+        }
         for observer in removed {
             ObjC.release(observer.block)
             ObjC.release(observer.token)
+        }
+    }
+
+    /// The observers a notification goes to, their blocks retained: one may
+    /// be removed, here or on another thread, before it is called.
+    func matching(name: String?, object: id?) -> [Observer] {
+        withLock {
+            let found = observers.filter { ($0.name == nil || $0.name == name) && ($0.object == nil || $0.object == object) }
+            for observer in found { ObjC.retain(observer.block) }
+            return found
         }
     }
 }
@@ -88,10 +116,7 @@ enum Notifications {
         let centerObject = center
         guard let center = Notifications.center(center), let storage = storage(notification) else { return }
         let name = Strings.value(of: storage.name)
-        let matching = center.observers.filter { observer in
-            (observer.name == nil || observer.name == name)
-                && (observer.object == nil || observer.object == storage.object)
-        }
+        let matching = center.matching(name: name, object: storage.object)
         var gone = false
         for observer in matching {
             if let weak = observer.weakObserver {
@@ -103,8 +128,6 @@ enum Notifications {
             } else if let callback = observer.callback {
                 callback(centerObject, observer.observer, storage.name, storage.object, storage.userInfo)
             } else if let block = observer.block {
-                // The block may remove its own observer, which releases it: hold it until it returns.
-                ObjC.retain(block)
                 defer { ObjC.release(block) }
                 Blocks.invoke(block, as: (@convention(c) (id, id?) -> Void).self)(block, notification)
             } else if let selector = observer.selector {
@@ -197,9 +220,9 @@ public class NSNotificationCenter: NSObject {
     @ObjCMethod("addObserver:selector:name:object:")
     func add(observer: ObjCObject?, selector: ObjCSelector, name: String?, object: ObjCObject?) {
         guard let observer else { return }
-        observers.observers.append(.init(observer: observer.id, weakObserver: WeakObject(observer.id),
-                                         selector: selector.pointer.assumingMemoryBound(to: CChar.self),
-                                         block: nil, token: nil, name: name, object: object?.id))
+        observers.add(.init(observer: observer.id, weakObserver: WeakObject(observer.id),
+                            selector: selector.pointer.assumingMemoryBound(to: CChar.self),
+                            block: nil, token: nil, name: name, object: object?.id))
     }
 
     /// Calls `block` for each matching notification. Operation queues do not
@@ -207,8 +230,8 @@ public class NSNotificationCenter: NSObject {
     @ObjCMethod("addObserverForName:object:queue:usingBlock:")
     func add(name: String?, object: ObjCObject?, queue: ObjCObject?, block: ObjCBlock) -> ObjCObject {
         let token = ObjCObject.new()
-        observers.observers.append(.init(observer: nil, selector: nil, block: ObjC.retainBlock(block.object),
-                                         token: ObjC.retain(token.id), name: name, object: object?.id))
+        observers.add(.init(observer: nil, selector: nil, block: ObjC.retainBlock(block.object),
+                            token: ObjC.retain(token.id), name: name, object: object?.id))
         return token
     }
 
@@ -291,40 +314,33 @@ public final class NSDistributedNotificationCenter: NSNotificationCenter {
 public func CFNotificationCenterGetLocalCenter() -> id? { Notifications.defaultCenter }
 
 /// Notifications between processes: there are no others to hear them, so
-/// they reach this process's own observers.
-nonisolated(unsafe) private var darwinCenter: id?
+/// they reach this process's own observers. Made once, whichever thread
+/// asks first.
+nonisolated(unsafe) private let darwinCenter: id? = makeCenter(Notifications.centerClass)
 
 /// Notifications for other apps, as distributed notifications are: none
 /// are listening, so they reach this process's own observers of the
-/// distributed center.
-nonisolated(unsafe) private var distributedCenter: id?
+/// distributed center, an NSDistributedNotificationCenter as it is on macOS.
+nonisolated(unsafe) private let distributedCenter: id? = makeCenter(Notifications.distributedCenterClass ?? Notifications.centerClass)
 
-@c(_CFNotificationCenterGetDistributedCenter)
-public func CFNotificationCenterGetDistributedCenter() -> id? {
-    if let distributedCenter { return distributedCenter }
-    // An NSDistributedNotificationCenter, as it is on macOS.
-    let cls = Notifications.distributedCenterClass ?? Notifications.centerClass
+private func makeCenter(_ cls: Class) -> id? {
     guard let center = Storage.allocate(UnsafeMutableRawPointer(cls)) else { return nil }
     Storage.set(center, NotificationCenterStorage())
-    distributedCenter = center
     return center
 }
 
+@c(_CFNotificationCenterGetDistributedCenter)
+public func CFNotificationCenterGetDistributedCenter() -> id? { distributedCenter }
+
 @c(_CFNotificationCenterGetDarwinNotifyCenter)
-public func CFNotificationCenterGetDarwinNotifyCenter() -> id? {
-    if let darwinCenter { return darwinCenter }
-    guard let center = Storage.allocate(UnsafeMutableRawPointer(Notifications.centerClass)) else { return nil }
-    Storage.set(center, NotificationCenterStorage())
-    darwinCenter = center
-    return center
-}
+public func CFNotificationCenterGetDarwinNotifyCenter() -> id? { darwinCenter }
 
 @c(_CFNotificationCenterAddObserver)
 public func CFNotificationCenterAddObserver(_ center: id?, _ observer: id?, _ callback: (@convention(c) (id?, id?, id?, id?, id?) -> Void)?,
                                             _ name: id?, _ object: id?, _ suspension: Int) {
     guard let storage = Notifications.center(center), let callback else { return }
-    storage.observers.append(.init(observer: observer, selector: nil, block: nil, token: nil,
-                                   name: Strings.value(of: name), object: object, callback: callback))
+    storage.add(.init(observer: observer, selector: nil, block: nil, token: nil,
+                      name: Strings.value(of: name), object: object, callback: callback))
 }
 
 @c(_CFNotificationCenterRemoveObserver)
