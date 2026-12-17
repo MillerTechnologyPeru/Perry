@@ -71,7 +71,8 @@ final class LayerState {
     var transform3D = CATransform3D.identity
     var sublayerTransform = CATransform3D.identity
     var hidden = false
-    /// Kept as set; compositing does not flip by it.
+    /// Whether the sublayers' y runs the other way from the layer's
+    /// surroundings. A view decides for its own layer, whatever is set.
     var geometryFlipped = false
     /// CAAutoresizingMask, kept as set: layers here are not laid out by it.
     var autoresizingMask: UInt32 = 0
@@ -218,12 +219,20 @@ final class LayerState {
         return boundsFlip.concatenating(transform).concatenating(parent.boundsFlip)
     }
 
+    /// Whether the sublayers' y runs down the screen, in a layer whose own
+    /// does if `inherited`.
+    func flipsSublayers(inherited: Bool) -> Bool { viewSublayerGeometryFlipped ?? (inherited != geometryFlipped) }
+
     private var boundsFlip: CGAffineTransform {
         CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: bounds.minY + bounds.maxY)
     }
 
-    /// From this layer's coordinates to its superlayer's.
-    var toSuperlayer: CGAffineTransform { toSuperlayer(within: superlayer.map(CALayer.state(of:))) }
+    /// From this layer's coordinates to its superlayer's, reflected in its
+    /// bounds if its geometry is flipped.
+    var toSuperlayer: CGAffineTransform {
+        let transform = toSuperlayer(within: superlayer.map(CALayer.state(of:)))
+        return geometryFlipped && viewSublayerGeometryFlipped == nil ? boundsFlip.concatenating(transform) : transform
+    }
 
     static func setColor(_ slot: inout CGRef?, _ color: CGRef?) {
         let retained = ObjCRuntime.retain(color)
@@ -1066,7 +1075,7 @@ extension CALayer {
         layer.state.rendered = true
         guard !state.hidden, state.opacity > 0 else { return }
         let toSuperlayer = parent.map { state.displayTransform(within: $0, parentFlipped: parentFlipped) } ?? .identity
-        let flipped = state.viewSublayerGeometryFlipped ?? parentFlipped
+        let flipped = state.flipsSublayers(inherited: parentFlipped)
         // A layer scaled to nothing (or to a number that is not one) shows
         // nothing, and cairo cannot start a group under a matrix with no
         // inverse.
@@ -1135,7 +1144,7 @@ extension CALayer {
             let pad = shape.strokeColor == nil ? 1 : shape.lineWidth * max(shape.miterLimit, 1) / 2 + 1
             add(CGRect(x: box.minX - pad, y: box.minY - pad, width: box.width + 2 * pad, height: box.height + 2 * pad))
         }
-        let flipped = state.viewSublayerGeometryFlipped ?? parentFlipped
+        let flipped = state.flipsSublayers(inherited: parentFlipped)
         for sublayer in state.sublayers {
             guard let inside = drawnExtent(of: sublayer, parentFlipped: flipped, depth: depth + 1) else { continue }
             add(Presentation.state(of: sublayer).displayTransform(within: state, parentFlipped: flipped).apply(inside))
@@ -1215,7 +1224,7 @@ extension CALayer {
         let state = layer.state
         guard !state.hidden, state.opacity > 0, depth < 24 else { return nil }
         var extent: CGRect? = state.bounds.width > 0 && state.bounds.height > 0 ? state.bounds : nil
-        let flipped = state.viewSublayerGeometryFlipped ?? parentFlipped
+        let flipped = state.flipsSublayers(inherited: parentFlipped)
         for sublayer in state.sublayers {
             guard let inside = contentExtent(of: sublayer, parentFlipped: flipped, depth: depth + 1) else { continue }
             let rect = sublayer.state.displayTransform(within: state, parentFlipped: flipped).apply(inside)
