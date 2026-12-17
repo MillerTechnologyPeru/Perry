@@ -89,7 +89,12 @@ public func AMDeviceRequestAbbreviatedSendSync(_ a: Int, _ b: Int, _ c: Int, _ d
 public func AMDeviceSecureArchiveApplication(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMDeviceSecureArchiveApplication", a, b, c, d, e, f, error: Int(AMDError.undefined)) }
 
 @c(_AMDeviceSecureCheckCapabilitiesMatch)
-public func AMDeviceSecureCheckCapabilitiesMatch(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMDeviceSecureCheckCapabilitiesMatch", a, b, c, d, e, f, error: 0) }
+public func AMDeviceSecureCheckCapabilitiesMatch(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int {
+    // The fifth argument receives what does not match; nothing, as every
+    // capability is taken to be there. Left unset, it holds garbage.
+    if e != 0 { UnsafeMutablePointer<Int>(bitPattern: e)?.pointee = 0 }
+    return refuse("AMDeviceSecureCheckCapabilitiesMatch", a, b, c, d, e, f, error: 0)
+}
 
 @c(_AMDeviceSecureInstallApplication)
 public func AMDeviceSecureInstallApplication(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMDeviceSecureInstallApplication", a, b, c, d, e, f, error: Int(AMDError.undefined)) }
@@ -335,7 +340,7 @@ public func AMSGetSourcesForRestore(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e:
 public func AMSInitialize(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMSInitialize", a, b, c, d, e, f, error: 0) }
 
 @c(_AMSIsSyncServicesEnabled)
-public func AMSIsSyncServicesEnabled(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMSIsSyncServicesEnabled", a, b, c, d, e, f, error: 0) }
+public func AMSIsSyncServicesEnabled(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMSIsSyncServicesEnabled", a, b, c, d, e, f, error: 1) }
 
 @c(_AMSRegisterClientWithTargetIdentifierAndDisplayName)
 public func AMSRegisterClientWithTargetIdentifierAndDisplayName(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMSRegisterClientWithTargetIdentifierAndDisplayName", a, b, c, d, e, f, error: 0) }
