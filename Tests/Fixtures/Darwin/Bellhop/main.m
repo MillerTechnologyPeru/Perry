@@ -108,6 +108,27 @@ static void fits(float resistance) {
     [window orderOut:nil];
 }
 
+/// A secure field archived with an ordinary cell, as Interface Builder does
+/// for a text field whose class was changed, comes back with a secure one.
+static void secureFields(void) {
+    NSSecureTextField *field = [[NSSecureTextField alloc] initWithFrame:NSMakeRect(0, 0, 100, 22)];
+    NSTextFieldCell *plain = [[NSTextFieldCell alloc] initTextCell:@"secret"];
+    plain.placeholderString = @"Password";
+    plain.bezeled = plain.editable = plain.selectable = plain.drawsBackground = YES;
+    plain.alignment = NSTextAlignmentRight;
+    plain.font = [NSFont systemFontOfSize:17];
+    plain.formatter = [NSNumberFormatter new];
+    field.cell = plain;
+    NSData *archive = [NSKeyedArchiver archivedDataWithRootObject:field requiringSecureCoding:NO error:NULL];
+    NSKeyedUnarchiver *reader = [[NSKeyedUnarchiver alloc] initForReadingFromData:archive error:NULL];
+    reader.requiresSecureCoding = NO;
+    NSSecureTextField *read = [reader decodeObjectForKey:NSKeyedArchiveRootObjectKey];
+    NSTextFieldCell *cell = read.cell;
+    printf("secure field: cell %s, value '%s', placeholder %s, font %g, bezeled %d, editable %d, aligned %ld, background %d, formatter %d\n",
+           NSStringFromClass(cell.class).UTF8String, read.stringValue.UTF8String, cell.placeholderString.UTF8String, cell.font.pointSize,
+           cell.bezeled, cell.editable, (long)cell.alignment, cell.drawsBackground, cell.formatter != nil);
+}
+
 /// A controller whose -init names its nib, as a nib's own objects are made.
 @interface Lobby : NSWindowController
 @end
@@ -174,6 +195,7 @@ int main(void) {
         popUps();
         contentViews();
     controllers();
+    secureFields();
     NSMenu *bar = [[NSMenu alloc] initWithTitle:@"Main"];
     [bar addItemWithTitle:@"Bellhop" action:nil keyEquivalent:@""].submenu = [[NSMenu alloc] initWithTitle:@"Bellhop"];
     NSApp.mainMenu = bar;
