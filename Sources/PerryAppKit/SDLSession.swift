@@ -95,6 +95,17 @@ enum SDLSession {
         CGRect(x: CGFloat(rect.x), y: CGFloat(rect.y), width: CGFloat(rect.width), height: CGFloat(rect.height))
     }
 
+    /// SDL's coordinates per point. Android's SDL gives windows in pixels, at
+    /// density 1, and the screen's density as its content scale; a Mac's, and
+    /// a Wayland window's with high pixel density, are points.
+    static var coordinateScale: CGFloat {
+        #if os(Android)
+        max(Screens.display.density, 1)
+        #else
+        1
+        #endif
+    }
+
     static func primary() -> Display? {
         guard start() else { return nil }
         let display = SDLVideoDisplay.primary
@@ -105,6 +116,15 @@ enum SDLSession {
             if mode.pixelDensity > 0 { density = CGFloat(mode.pixelDensity) }
             if mode.refreshRate > 0 { rate = mode.refreshRate }
         }
+        #if os(Android)
+        // Points are SDL's pixels over the screen's scale.
+        let scale = CGFloat(max(display.contentScale, 1))
+        func points(_ rect: CGRect) -> CGRect {
+            CGRect(x: rect.minX / scale, y: rect.minY / scale, width: rect.width / scale, height: rect.height / scale)
+        }
+        return Display(bounds: points(rect(bounds)), usable: points(rect(usable)), density: scale, refreshRate: rate)
+        #else
         return Display(bounds: rect(bounds), usable: rect(usable), density: density, refreshRate: rate)
+        #endif
     }
 }

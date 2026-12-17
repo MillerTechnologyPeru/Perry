@@ -64,8 +64,8 @@ enum Events {
             let kind: EventType = buttons & 0x1 != 0 ? .leftMouseDragged : buttons & 0x4 != 0 ? .rightMouseDragged
                 : buttons & ~UInt32(0x5) != 0 ? .otherMouseDragged : .mouseMoved
             let ns = NSEvent(kind, window: window, location: location(x, y, in: window))
-            ns.deltaX = CGFloat(relativeX)
-            ns.deltaY = CGFloat(relativeY)
+            ns.deltaX = CGFloat(relativeX) / SDLSession.coordinateScale
+            ns.deltaY = CGFloat(relativeY) / SDLSession.coordinateScale
             ns.buttonNumber = kind == .rightMouseDragged ? 1 : kind == .otherMouseDragged ? 2 : 0
             markTouch(ns, which)
             if NSEvent.isMouseCoalescingEnabled(), let last = app.queue.last,
@@ -144,10 +144,27 @@ enum Events {
             ns.charactersIgnoringModifiers = characters.plain
             ns.isARepeat = isRepeat
             enqueue(ns)
-        case let .textInput(_, text):
-            guard !text.isEmpty, let last = app.queue.last(where: { $0.type == .keyDown }), !last.typedText else { break }
-            last.characters = text
-            last.typedText = true
+        case let .textInput(id, text):
+            guard !text.isEmpty else { break }
+            if let last = app.queue.last(where: { $0.type == .keyDown }), !last.typedText {
+                last.characters = text
+                last.typedText = true
+                break
+            }
+            #if os(Android)
+            // A soft keyboard types text without keys: each is a key event of its own.
+            let window = Windows.shown(sdl: id) ?? Windows.key
+            let location = window.map { $0.mouseLocationOutsideOfEventStream() } ?? .zero
+            for phase in [EventType.keyDown, .keyUp] {
+                let ns = NSEvent(phase, window: window, location: location)
+                ns.keyCode = 0xFFFF
+                ns.modifierFlags = Events.modifiers
+                ns.characters = text
+                ns.charactersIgnoringModifiers = text
+                ns.typedText = true
+                enqueue(ns)
+            }
+            #endif
         default:
             break
         }

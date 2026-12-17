@@ -91,6 +91,22 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[]) {
     setenv("TMPDIR", files, 1);
     setenv("PERRY_LIBRARY_PATH", libraries, 1);
     setenv("PERRY_UNIMPLEMENTED", "continue", 1);
+    // Settings for a run: KEY=VALUE lines in the files directory's environment file.
+    char settings[PATH_MAX];
+    snprintf(settings, sizeof(settings), "%s/environment", files);
+    FILE *environment = fopen(settings, "r");
+    if (environment) {
+        char line[1024];
+        while (fgets(line, sizeof(line), environment)) {
+            line[strcspn(line, "\n")] = 0;
+            char *equals = strchr(line, '=');
+            if (equals && line[0] != '#') {
+                *equals = 0;
+                setenv(line, equals + 1, 1);
+            }
+        }
+        fclose(environment);
+    }
 
     void *handle = dlopen(loader, RTLD_NOW | RTLD_GLOBAL);
     if (!handle) {
