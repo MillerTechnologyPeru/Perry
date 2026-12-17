@@ -36,11 +36,15 @@ enum AppKitAssets {
     /// A named color, in the current appearance's variant.
     static func color(named name: String) -> NSColor? {
         guard let components = main?.color(named: name, dark: Appearances.currentIsDark) else { return nil }
+        let color: NSColor
         switch components.count {
-        case 2: return NSColor(white: CGFloat(components[0]), alpha: CGFloat(components[1]))
-        case 4...: return NSColor(red: CGFloat(components[0]), green: CGFloat(components[1]), blue: CGFloat(components[2]), alpha: CGFloat(components[3]))
+        case 2: color = NSColor(white: CGFloat(components[0]), alpha: CGFloat(components[1]))
+        case 4...: color = NSColor(red: CGFloat(components[0]), green: CGFloat(components[1]), blue: CGFloat(components[2]), alpha: CGFloat(components[3]))
         default: return nil
         }
+        color.assetName = name
+        color.markResolved()
+        return color
     }
 
     /// The scale of the images picked for the display: its own, rounded up,
@@ -51,8 +55,12 @@ enum AppKitAssets {
     /// A named image's bitmap at the display's scale (see displayScale), and
     /// its size in points.
     static func image(named name: String, in catalog: CompiledAssetCatalog? = AppKitAssets.main) -> (image: CGRef, size: CGSize)? {
-        guard CG.ready, let (pixels, scale) = catalog?.pixels(named: name, dark: Appearances.currentIsDark, screenScale: displayScale),
-              let space = CG.colorSpaceCreateDeviceRGB() else { return nil }
+        guard CG.ready, let (content, scale) = catalog?.content(named: name, dark: Appearances.currentIsDark, screenScale: displayScale) else { return nil }
+        guard case .pixels(let pixels) = content else {
+            guard case .file(let file) = content, let image = decode(file) else { return nil }
+            return (image, CGSize(width: CGFloat(CG.imageGetWidth(image)) / CGFloat(scale), height: CGFloat(CG.imageGetHeight(image)) / CGFloat(scale)))
+        }
+        guard let space = CG.colorSpaceCreateDeviceRGB() else { return nil }
         defer { CG.release(space) }
         var bytes = pixels.bytes
         let image: CGRef? = bytes.withUnsafeMutableBytes { buffer in
@@ -64,6 +72,14 @@ enum AppKitAssets {
         }
         guard let image else { return nil }
         return (image, CGSize(width: CGFloat(pixels.width) / CGFloat(scale), height: CGFloat(pixels.height) / CGFloat(scale)))
+    }
+
+    /// The image ImageIO decodes from a file's bytes.
+    private static func decode(_ file: [UInt8]) -> CGRef? {
+        let data = file.withUnsafeBytes { NSData.make(bytes: $0.baseAddress, length: UInt($0.count)) }
+        guard let source = CG.imageSourceCreateWithData(data.objcObject, nil) else { return nil }
+        defer { CG.release(source) }
+        return CG.imageSourceCreateImageAtIndex(source, 0, nil)
     }
 
     /// A PNG Scripts/extract-assets.sh decoded on a Mac for a rendition

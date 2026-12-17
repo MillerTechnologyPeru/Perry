@@ -8,7 +8,8 @@ import Glibc
 // bands of rows, or as CoreUI's "deepmap-lzfse", which predicts a pixel's
 // colors from its neighbors. Many images are links to a rectangle of a
 // packed atlas. Pixels are premultiplied BGRA, or gray and alpha; named
-// colors are their components.
+// colors are their components. JPEG and HEIF images, vectors and data sets
+// are the files Xcode was given, whole.
 
 public final class CompiledAssetCatalog {
     public typealias Decode = @convention(c) (UnsafeMutablePointer<UInt8>?, Int, UnsafePointer<UInt8>?, Int, UnsafeMutableRawPointer?, Int32) -> Int
@@ -23,15 +24,22 @@ public final class CompiledAssetCatalog {
     }
 
     /// A rendition's layout: an image with its pixels, a PDF, a link into
-    /// an atlas, a packed atlas.
+    /// an atlas, a packed atlas, a data set.
     enum Layout: UInt16 {
-        case vector = 9, image = 12, link = 1003, atlas = 1004, symbol = 1017
+        case vector = 9, image = 12, data = 1000, link = 1003, atlas = 1004, symbol = 1017
     }
 
     /// Decoded pixels: premultiplied BGRA rows.
     public struct Pixels {
         public let width: Int, height: Int
         public var bytes: [UInt8]
+    }
+
+    /// What an image's rendition holds: pixels, or the JPEG or HEIF file
+    /// it was made from, for ImageIO to decode.
+    public enum Content {
+        case pixels(Pixels)
+        case file([UInt8])
     }
 
     private let bytes: [UInt8]
@@ -125,9 +133,10 @@ public final class CompiledAssetCatalog {
                 identifiers[name] = le16(value.lowerBound + 8 + index * 4)
             }
         }
-        // APPEARANCEKEYS: an appearance's name to its number.
+        // APPEARANCEKEYS: an appearance's name, which is UIKit's or, in a
+        // Mac app's catalog, AppKit's, to its number.
         for (key, value) in tree(variables["APPEARANCEKEYS"])
-        where String(decoding: bytes[key], as: UTF8.self) == "UIAppearanceDark" && value.count >= 2 {
+        where value.count >= 2 && ["UIAppearanceDark", "NSAppearanceNameDarkAqua"].contains(String(decoding: bytes[key], as: UTF8.self)) {
             darkAppearance = le16(value.lowerBound)
         }
         renditions = tree(variables["RENDITIONS"]).map { key, value in
@@ -167,10 +176,11 @@ public final class CompiledAssetCatalog {
     /// decodes its renditions.
     public func contains(named name: String) -> Bool { identifiers[name] != nil }
 
-    /// The named image's pixels: the rendition for the appearance asked
-    /// for, else the default one; for the screen's scale, else the next
-    /// larger, else the largest smaller; for the phone, else any device.
-    public func pixels(named name: String, dark: Bool, screenScale: Int) -> (pixels: Pixels, scale: Double)? {
+    /// The named image's pixels, or its JPEG or HEIF file: the rendition
+    /// for the appearance asked for, else the default one; for the screen's
+    /// scale, else the next larger, else the largest smaller; for the
+    /// phone, else any device.
+    public func content(named name: String, dark: Bool, screenScale: Int) -> (content: Content, scale: Double)? {
         guard let identifier = identifiers[name] else { return nil }
         // UIUserInterfaceIdiom in catalogs: universal 0, phone 1.
         let candidates = renditions.indices.filter {
@@ -186,8 +196,77 @@ public final class CompiledAssetCatalog {
             return (isDark == dark ? 0 : 1, distance, attribute(key, .idiom) == 1 ? 0 : 1)
         }
         for index in candidates.sorted(by: { rank($0) < rank($1) }) {
+            let scale = Double(max(1, le32(renditions[index].range.lowerBound + 20))) / 100
+            if let file = imageFile(index) { return (.file(file), scale) }
             guard let pixels = pixels(index), pixels.width > 0, pixels.height > 0 else { continue }
-            return (pixels, Double(max(1, le32(renditions[index].range.lowerBound + 20))) / 100)
+            return (.pixels(pixels), scale)
+        }
+        return nil
+    }
+
+    /// The JPEG or HEIF file a rendition keeps rather than its pixels.
+    private func imageFile(_ index: Int) -> [UInt8]? {
+        let csi = renditions[index].range
+        guard let source = source(csi), Layout(rawValue: le16(csi.lowerBound + 36)) == .image,
+              [Array("GEPJ".utf8), Array("FIEH".utf8)].contains(Array(bytes[csi.lowerBound + 24..<csi.lowerBound + 28])) else { return nil }
+        return contents(source)
+    }
+
+    /// A rendition's source file: 'DWAR', whether the file is compressed,
+    /// its length as it is here, then the file.
+    private func source(_ csi: Range<Int>) -> (file: Range<Int>, compressed: Bool)? {
+        guard csi.count >= 184, Array(bytes[csi.lowerBound..<csi.lowerBound + 4]) == Array("ISTC".utf8) else { return nil }
+        let data = csi.lowerBound + 184 + le32(csi.lowerBound + 168)
+        guard data + 12 <= csi.upperBound, Array(bytes[data..<data + 4]) == Array("DWAR".utf8) else { return nil }
+        let length = le32(data + 8)
+        guard length >= 0, data + 12 + length <= csi.upperBound else { return nil }
+        return (data + 12..<data + 12 + length, le32(data + 4) & 1 != 0)
+    }
+
+    /// A source file's bytes. A compressed one's length isn't kept: it is
+    /// read into a buffer that grows until it isn't filled.
+    private func contents(_ source: (file: Range<Int>, compressed: Bool)) -> [UInt8]? {
+        guard source.compressed else { return Array(bytes[source.file]) }
+        var capacity = max(source.file.count * 8, 64 * 1024)
+        while capacity <= 1 << 30 {
+            guard let file = decompress(source.file, 4, capacity: capacity) else { return nil }
+            if file.count < capacity { return file }
+            capacity *= 4
+        }
+        return nil
+    }
+
+    // MARK: Data sets
+
+    /// The named data set (what NSDataAsset reads), for the device given,
+    /// else any, and the uniform type identifier Xcode gave it.
+    public func data(named name: String, idiom: UInt16) -> (bytes: [UInt8], type: String?)? {
+        guard let identifier = identifiers[name] else { return nil }
+        let candidates = renditions.filter {
+            let device = attribute($0.key, .idiom)
+            return attribute($0.key, .identifier) == identifier && (device == 0 || device == idiom)
+        }
+        for rendition in candidates.sorted(by: { attribute($0.key, .idiom) > attribute($1.key, .idiom) }) {
+            let csi = rendition.range
+            guard let source = source(csi), Layout(rawValue: le16(csi.lowerBound + 36)) == .data, let file = contents(source) else { continue }
+            return (file, typeIdentifier(csi))
+        }
+        return nil
+    }
+
+    /// The entry 1005 of a rendition's list: a string's length, a zero,
+    /// then the string and its terminator.
+    private func typeIdentifier(_ csi: Range<Int>) -> String? {
+        var at = csi.lowerBound + 184
+        let end = min(at + le32(csi.lowerBound + 168), csi.upperBound)
+        while at + 8 <= end {
+            let length = le32(at + 4)
+            guard length >= 0, at + 8 + length <= end else { return nil }
+            if le32(at) == 1005, length > 8 {
+                let string = bytes[at + 16..<at + 8 + length].prefix { $0 != 0 }
+                return string.isEmpty ? nil : String(decoding: string, as: UTF8.self)
+            }
+            at += 8 + length
         }
         return nil
     }
@@ -350,7 +429,7 @@ public final class CompiledAssetCatalog {
             let decoded = bitmap(csi, data: list.upperBound..<csi.upperBound)
             if layout == .atlas { atlases[index] = decoded }
             return decoded
-        case .vector, .symbol, nil: return nil
+        case .vector, .symbol, .data, nil: return nil
         }
     }
 

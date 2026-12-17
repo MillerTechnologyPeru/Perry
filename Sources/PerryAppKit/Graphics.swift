@@ -215,6 +215,10 @@ open class NSColor: NSObject {
         resolvedGeneration = Appearances.generation
     }
 
+    /// For a color of the app's asset catalog, its name there: it takes the
+    /// current appearance's variant when drawn, too.
+    var assetName: String?
+
     /// A dynamic color's block (+colorWithName:dynamicProvider:), which
     /// gives its color for an appearance.
     var provider: ObjCBlock?
@@ -240,6 +244,11 @@ open class NSColor: NSObject {
             cgColor = nil
         } else if resolvedDark != nil, isStale, let name = colorName, let system = NSColor.system(name) {
             (red, green, blue, alpha) = (system.red, system.green, system.blue, system.alpha)
+            markResolved()
+            if let cgColor { CG.release(cgColor) }
+            cgColor = nil
+        } else if let assetName, isStale, let asset = AppKitAssets.color(named: assetName) {
+            (red, green, blue, alpha) = (asset.red, asset.green, asset.blue, asset.alpha)
             markResolved()
             if let cgColor { CG.release(cgColor) }
             cgColor = nil
@@ -1137,6 +1146,9 @@ open class NSImage: NSObject {
     private var focusRepresentation: NSCachedImageRep?
     var focusPrevious: NSGraphicsContext?
     var flippedImage = false
+    /// For an asset catalog's image, where it is from and the appearance
+    /// it was taken for: it takes the current one's when drawn.
+    private var asset: (name: String, catalog: CompiledAssetCatalog, dark: Bool)?
     /// Pixels a point in the decoded file, from its resolution.
     private var pixelsPerPoint: CGFloat = 1
     /// An image drawn by code: an app's block, or a system image's drawing.
@@ -1298,6 +1310,28 @@ open class NSImage: NSObject {
     /// extract-assets.sh did, or it has a PDF; false, leaving the image as
     /// it was, otherwise.
     func load(asset name: String, from catalog: CompiledAssetCatalog?) -> Bool {
+        guard let catalog, loadRendition(of: name, from: catalog) else { return false }
+        asset = (name, catalog, Appearances.currentIsDark)
+        return true
+    }
+
+    /// Takes the catalog's image for the appearance drawing happens in, if
+    /// it has changed, at the size the image has.
+    private func followAppearance() {
+        guard let asset, asset.dark != Appearances.currentIsDark else { return }
+        self.asset = nil
+        let (size, template) = (size, template), previous = (cgImage, path, data, decoded)
+        (cgImage, path, data, decoded) = (nil, nil, nil, false)
+        if load(asset: asset.name, from: asset.catalog) {
+            if let image = previous.0 { CG.release(image) }
+            bitmapRepresentation = nil
+        } else {
+            (cgImage, path, data, decoded) = previous
+        }
+        (self.size, self.template) = (size, template)
+    }
+
+    private func loadRendition(of name: String, from catalog: CompiledAssetCatalog) -> Bool {
         if let (image, imageSize) = AppKitAssets.image(named: name, in: catalog) {
             cgImage = image
             decoded = true
@@ -1363,6 +1397,7 @@ open class NSImage: NSObject {
     /// The bitmap ImageIO decodes from the file or data, or that a drawing
     /// handler draws, at twice the image's size.
     func bitmap() -> CGRef? {
+        followAppearance()
         if decoded { return cgImage }
         if drawingHandler != nil || drawing != nil { return drawnBitmap() }
         // Decoded once CoreGraphics is there to decode it.
@@ -1674,6 +1709,8 @@ open class NSImage: NSObject {
         bitmapRepresentation = nil
         if let cgImage { CG.release(cgImage) }
         cgImage = CG.bitmapContextCreateImage(context)
+        // What was drawn stays, whatever the appearance.
+        asset = nil
         decoded = true
         cachedFromFocus = cgImage != nil
         drawing = nil

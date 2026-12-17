@@ -54,12 +54,16 @@ extension CompiledAssetCatalog {
         color(named: name, dark: dark)?.map { CGFloat($0) }
     }
 
-    /// The named image at the screen's scale (see pixels(named:)), or an
+    /// The named image at the screen's scale (see content(named:)), or an
     /// image extracted on a Mac for a rendition Perry can't decode.
     func image(named name: String, dark: Bool = false) -> (image: Owned, scale: CGFloat)? {
         let screen = Screen.assetScale
-        if let (pixels, scale) = pixels(named: name, dark: dark, screenScale: screen), let image = makeImage(pixels) {
-            return (image, CGFloat(scale))
+        if let (content, scale) = content(named: name, dark: dark, screenScale: screen) {
+            let image: Owned? = switch content {
+            case .pixels(let pixels): makeImage(pixels)
+            case .file(let file): UIImage.decode(file.withUnsafeBytes { NSData.make(bytes: $0.baseAddress, length: UInt($0.count)) })
+            }
+            if let image { return (image, CGFloat(scale)) }
         }
         // CoreUI stores Mac renditions under idiom 7. When the bitmap
         // uses an unsupported compression, ImageIO can draw the vector
