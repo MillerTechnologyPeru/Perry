@@ -83,3 +83,13 @@ void perry_bundle_close(perry_bundle *bundle) {
     perry_plist_free(bundle->info);
     memset(bundle, 0, sizeof(*bundle));
 }
+
+void perry_bundle_container_path(const perry_bundle *bundle, char *path, size_t size) {
+    const char *container = getenv("PERRY_CONTAINER");
+    if (container) {
+        snprintf(path, size, "%s", container);
+    } else {
+        const char *home = getenv("HOME");
+        snprintf(path, size, "%s/.perry/Containers/%s", home ? home : "/tmp", bundle->identifier);
+    }
+}
