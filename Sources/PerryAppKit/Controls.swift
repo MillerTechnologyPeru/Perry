@@ -348,15 +348,31 @@ open class NSButton: NSControl {
         case automatic, none, primary, secondary
     }
 
+    enum BorderShape: Int {
+        case automatic, capsule, roundedRectangle, circle
+
+        static func legacyValue(_ value: Int) -> Int {
+            switch value {
+            case 1: return 2
+            case 2: return 1
+            case 3: return 3
+            default: return 0
+            }
+        }
+    }
+
     override public class var objCInstanceVariables: [ObjCInstanceVariable] {
         let size = MemoryLayout<Int>.size
         return [ObjCInstanceVariable("_perryTintProminence", size: size,
                                      alignment: size == 8 ? 3 : 2, types: size == 8 ? "q" : "i"),
-                ObjCInstanceVariable("_perrySymbolConfiguration", types: "@")]
+                ObjCInstanceVariable("_perrySymbolConfiguration", types: "@"),
+                ObjCInstanceVariable("_perryBorderShape", size: size,
+                                     alignment: size == 8 ? 3 : 2, types: size == 8 ? "q" : "i")]
     }
 
     private static let tintProminenceOffset = ObjCRuntime.ivarOffset(NSButton.objCClass, "_perryTintProminence")!
     private static let symbolConfigurationOffset = ObjCRuntime.ivarOffset(NSButton.objCClass, "_perrySymbolConfiguration")!
+    private static let borderShapeOffset = ObjCRuntime.ivarOffset(NSButton.objCClass, "_perryBorderShape")!
 
     private final var storedSymbolConfiguration: UnsafeMutableRawPointer? {
         objcObject.load(fromByteOffset: Self.symbolConfigurationOffset, as: UnsafeMutableRawPointer?.self)
@@ -472,6 +488,14 @@ open class NSButton: NSControl {
     @ObjCMethod("attributedTitle") func attributedTitle() -> NSObject? { buttonCell?.cellAttributedTitle() }
     @ObjCMethod("setAttributedTitle:") func setAttributedTitle(_ title: NSObject?) { buttonCell?.setAttributedTitle(title); valueChanged() }
     @ObjCMethod("setAttributedAlternateTitle:") func setAttributedAlternateTitle(_ title: NSObject?) {}
+    @ObjCMethod("maximumNumberOfLines")
+    final func maximumNumberOfLines() -> Int { buttonCell?.maximumNumberOfLines() ?? 0 }
+
+    @ObjCMethod("setMaximumNumberOfLines:")
+    final func setMaximumNumberOfLines(_ lines: Int) {
+        buttonCell?.setMaximumNumberOfLines(lines)
+    }
+
     @ObjCMethod("state") func buttonState() -> Int { state }
     @ObjCMethod("setState:") func setState(_ state: Int) { self.state = state }
     @ObjCMethod("keyEquivalent") func buttonKeyEquivalent() -> String { keyEquivalent }
@@ -506,6 +530,26 @@ open class NSButton: NSControl {
         objcObject.storeBytes(of: prominence, toByteOffset: Self.tintProminenceOffset, as: Int.self)
         setNeedsDisplay(true)
     }
+
+    @ObjCClassMethod("defaultBorderShape")
+    static func defaultBorderShape() -> Int { BorderShape.automatic.rawValue }
+
+    @ObjCMethod("borderShape")
+    final func borderShape() -> Int { objcObject.load(fromByteOffset: Self.borderShapeOffset, as: Int.self) }
+
+    @ObjCMethod("setBorderShape:")
+    final func setBorderShape(_ value: Int) {
+        guard let shape = BorderShape(rawValue: value), shape.rawValue != borderShape() else { return }
+        objcObject.storeBytes(of: shape.rawValue, toByteOffset: Self.borderShapeOffset, as: Int.self)
+        valueChanged()
+    }
+
+    @ObjCMethod("_borderShape")
+    final func legacyBorderShape() -> Int { BorderShape.legacyValue(borderShape()) }
+
+    @ObjCMethod("_setBorderShape:")
+    final func setLegacyBorderShape(_ value: Int) { setBorderShape(BorderShape.legacyValue(value)) }
+
     @ObjCMethod("allowsMixedState") func allowsMixedState() -> Bool { cellObject?.allowsMixedState ?? false }
     @ObjCMethod("setAllowsMixedState:") func setAllowsMixedState(_ value: Bool) { cellObject?.allowsMixedState = value }
     @ObjCMethod("showsBorderOnlyWhileMouseInside") func showsBorderOnlyWhileMouseInside() -> Bool { buttonCell?.showsBorderOnlyWhileMouseInside ?? false }
@@ -827,10 +871,13 @@ open class NSImageView: NSControl {
     @ObjCClassMethod("cellClass") static func imageCellClass() -> ObjCClass? { NSImageCell.objCClass }
 
     @ObjCClassMethod("imageViewWithImage:")
-    static func imageView(image: NSObject?) -> NSImageView {
+    static func imageView(_ cls: ObjCClass, image: NSObject?) -> NSImageView? {
         let size = image?.as(NSImage.self)?.size ?? CGSize(width: 32, height: 32)
-        let view = NSImageView(frame: CGRect(origin: .zero, size: size))
-        view.image = image
+        let frame = CGRect(origin: .zero, size: size)
+        guard let allocated = Send.object(cls.pointer, "alloc"),
+              let initialized = Send.initWithFrame(allocated, frame),
+              let view = NSObject(objcObject: initialized, ownership: .adopt).as(NSImageView.self) else { return nil }
+        Send.void(view.objcObject, "setImage:", image?.objcObject)
         return view
     }
 
