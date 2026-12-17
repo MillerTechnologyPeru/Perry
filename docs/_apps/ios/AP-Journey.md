@@ -1,8 +1,8 @@
 ---
 name: Journey
-bundle_id: "AP-Journey"
+executable: "AP-Journey"
 platform: ios
-kind: game
+kind: tool
 reports:
   - date: 2026-12-17
     perry: "2f020fb6"
