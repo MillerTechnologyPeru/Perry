@@ -11,19 +11,21 @@ Perry's loader maps unencrypted arm64 Mach-O binaries into the host process. Thi
 - A hello-world package builds to an AArch64 Android ELF with this setup.
 
 ## Probe results
-`PERRY_ANDROID=1` trims `Package.swift` to the loader targets (PerryLoader, PerrySystem, PerryObjC, PerryDispatch and what they depend on), so resolution succeeds. Build:
+`PERRY_ANDROID=1` trims `Package.swift` to the loader targets (PerryLoader, PerrySystem, PerryObjC, PerryDispatch and what they depend on), so resolution succeeds. The `perry` loader now builds and links for Android:
 
 ```
 PERRY_ANDROID=1 swift build --swift-sdk swift-6.4.4-RELEASE_android \
-  --triple aarch64-unknown-linux-android23 --product perry
+  --triple aarch64-unknown-linux-android28 --product perry
 ```
 
-The first Bionic compile errors (the build stopped early, so more will follow):
-- `PerryLoader/main.c:202`: `posix_spawn` is undeclared (needs `<spawn.h>`, or a fallback on Android).
-- `PerryLoaderCore/symbols.c:910`: `dlinfo` and `RTLD_DI_LINKMAP` do not exist in Bionic.
+The target is API 28, not 23: Bionic declares `posix_spawn`, which the loader uses, from API 28.
+
+Bionic differences fixed so far:
+- `dlinfo(RTLD_DI_LINKMAP)` is missing; the provider's base address comes from `dladdr` on its hook symbol (`symbols.c`).
+- `sigabbrev_np` is glibc-only; Android reads `sys_signame` (`gdb_mi.c`).
 
 ## Next
-1. Fix the errors above and rebuild until `perry` links; the list will grow.
+1. Build the other loader libraries (PerrySystem, PerryObjC, PerryDispatch as products) for Android; they have not been compiled yet.
 2. Add `#if os(Android)` branches next to the `os(Linux)` ones (27 files use `os(Linux)` or `canImport(Glibc)`).
 3. Check `mmap` with `PROT_EXEC`, address placement and 16 KB page alignment against Android's SELinux policy.
 
