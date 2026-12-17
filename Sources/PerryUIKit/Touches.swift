@@ -131,6 +131,8 @@ extension NSObject {
     @ObjCMethod("canPreventGestureRecognizer:") func sendCanPrevent(_ other: UIGestureRecognizer) -> Bool
     @ObjCMethod("canBePreventedByGestureRecognizer:") func sendCanBePrevented(by other: UIGestureRecognizer) -> Bool
     @ObjCMethod("gestureRecognizerShouldBegin:") func sendGestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool
+    @ObjCMethod("gestureRecognizer:shouldReceiveTouch:")
+    func sendGestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool
     @ObjCMethod("gestureRecognizer:shouldRecognizeSimultaneouslyWithGestureRecognizer:")
     func sendGestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool
     @ObjCMethod("setState:") func sendSetState(_ state: Int)
