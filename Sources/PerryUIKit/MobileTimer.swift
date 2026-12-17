@@ -1,4 +1,5 @@
 import CPerryGeometry
+import struct Foundation.Locale
 import Glibc
 import CSDL3
 import PerryObjCInterop
@@ -23,6 +24,7 @@ extension MobileTimerNumberFormatter {
 @ObjCClass("WorldClockCity")
 open class WorldClockCity: NSObject {
     var country = ""
+    var countryCode = ""
     var cityName = ""
     @ObjCMethod("initWithALCity:") func initialize(_ city: WorldClockCity) -> WorldClockCity { city }
     @ObjCMethod("displayNameIncludingCountry:") func displayName(_ include: Bool) -> String {
@@ -864,37 +866,54 @@ open class ALCityManager: NSObject {
         return (value.first == "-" ? -1 : 1) * (d + m / 60 + seconds / 3600)
     }
 
-    private lazy var places: [WorldClockCity] = {
+    nonisolated(unsafe) private static let places: [WorldClockCity] = {
         var countries: [String: String] = [:]
-        for row in Self.records("iso3166.tab") where row.count >= 2 { countries[row[0]] = row[1] }
+        for row in records("iso3166.tab") where row.count >= 2 { countries[row[0]] = row[1] }
         var cities = WorldClockManager.manager().catalog
-        for row in Self.records("zone.tab") where row.count >= 3 {
+        for row in records("zone.tab") where row.count >= 3 {
+            let countryCode = row[0]
+            let country = countries[countryCode] ?? countryCode
             let coords = row[1], zone = row[2]
             let existing = cities.filter { $0.zone == zone }
             if !existing.isEmpty {
-                for city in existing { city.country = countries[row[0]] ?? row[0] }
+                for city in existing {
+                    city.countryCode = countryCode
+                    city.country = country
+                }
                 continue
             }
             guard let split = coords.dropFirst().firstIndex(where: { $0 == "+" || $0 == "-" }),
-                  let lat = Self.degrees(coords[..<split], digits: 2),
-                  let lon = Self.degrees(coords[split...], digits: 3),
+                  let lat = degrees(coords[..<split], digits: 2),
+                  let lon = degrees(coords[split...], digits: 3),
                   let name = zone.split(separator: "/").last else { continue }
             let city = WorldClockCity()
             city.zone = zone
-            city.country = countries[row[0]] ?? row[0]
+            city.countryCode = countryCode
+            city.country = country
             city.cityName = name.split(separator: "_").joined(separator: " ")
             city.coordinate = CLLocationCoordinate2D(latitude: lat, longitude: lon)
             cities.append(city)
         }
         return cities
     }()
-    func city(zone: String) -> WorldClockCity? { places.first { $0.storageKey == zone } ?? places.first { $0.zone == zone } }
-    @ObjCMethod("allCities") func allCities() -> NSObject { NSMutableArray.of(places) }
+    func city(zone: String) -> WorldClockCity? {
+        Self.places.first { $0.storageKey == zone } ?? Self.places.first { $0.zone == zone }
+    }
+    @ObjCMethod("allCities") func allCities() -> NSObject { NSMutableArray.of(Self.places) }
     @ObjCMethod("defaultCitiesShownInWorldClock") func defaults() -> NSObject { NSMutableArray.of(WorldClockManager.manager().defaults) }
+    @ObjCMethod("defaultCitiesForLocaleCode:")
+    func defaultCities(for localeCode: String?) -> NSObject {
+        let country = localeCode.flatMap { code in
+            code.count == 2 && code == code.uppercased() ? code : Locale(identifier: code).region?.identifier
+        }
+        let cities = Self.places.lazy.filter { $0.countryCode == country }
+        return NSMutableArray.of(Array(cities.prefix(2)))
+    }
+
     @ObjCMethod("citiesMatchingName:") func matching(_ name: String?) -> NSObject {
         guard let name, !name.isEmpty else { return allCities() }
         let prefix = name.lowercased()
-        return NSMutableArray.of(places.filter { $0.cityName.lowercased().hasPrefix(prefix) || $0.country.lowercased().hasPrefix(prefix) })
+        return NSMutableArray.of(Self.places.filter { $0.cityName.lowercased().hasPrefix(prefix) || $0.country.lowercased().hasPrefix(prefix) })
     }
 }
 
