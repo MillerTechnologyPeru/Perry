@@ -162,6 +162,14 @@ open class UITraitCollection: NSObject {
     @ObjCMethod("_environmentWrapper") func environmentWrapper() -> NSObject? { traits.environmentWrapper }
     @ObjCMethod("_setEnvironmentWrapper:")
     func setEnvironmentWrapper(_ value: NSObject?) { traits.environmentWrapper = value }
+    @ObjCMethod("_traitCollectionByRemovingEnvironmentWrapper")
+    func removingEnvironmentWrapper() -> UITraitCollection {
+        guard traits.environmentWrapper != nil else { return self }
+        let result = modifying(nil)
+        result.traits.environmentWrapper = nil
+        return result
+    }
+
     /// The configuration images are chosen by under the traits: one that
     /// asks for nothing.
     @ObjCMethod("imageConfiguration")
