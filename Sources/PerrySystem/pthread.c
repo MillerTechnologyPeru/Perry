@@ -22,6 +22,25 @@
 #include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
+
+#ifdef __ANDROID__
+// Bionic has no thread cancellation: a thread's state and type are kept, and nothing is ever cancelled.
+enum { PTHREAD_CANCEL_ENABLE = 0, PTHREAD_CANCEL_DISABLE = 1, PTHREAD_CANCEL_DEFERRED = 0,
+       PTHREAD_CANCEL_ASYNCHRONOUS = 1 };
+static _Thread_local int cancel_state = PTHREAD_CANCEL_ENABLE;
+static _Thread_local int cancel_type = PTHREAD_CANCEL_DEFERRED;
+static int pthread_setcancelstate(int state, int *old) {
+    if (old) *old = cancel_state;
+    cancel_state = state;
+    return 0;
+}
+static int pthread_setcanceltype(int type, int *old) {
+    if (old) *old = cancel_type;
+    cancel_type = type;
+    return 0;
+}
+static void pthread_testcancel(void) {}
+#endif
 #if defined(__x86_64__)
 #include <asm/prctl.h>
 #include <sys/mman.h>
