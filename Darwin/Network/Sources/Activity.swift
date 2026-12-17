@@ -17,8 +17,8 @@ public final class NWActivity: CustomStringConvertible, @unchecked Sendable {
     }
 
     public let token: UUID
-    private let domain: Int?
-    private let label: Int?
+    public let domain: Int
+    public let label: Int
     private let lock = NSLock()
     private var parent: NWActivity?
     private var activated = false
@@ -32,8 +32,8 @@ public final class NWActivity: CustomStringConvertible, @unchecked Sendable {
 
     public init(token: UUID) {
         self.token = token
-        domain = nil
-        label = nil
+        domain = 0
+        label = 0
     }
 
     public init(retryOf activity: NWActivity) {
@@ -65,7 +65,6 @@ public final class NWActivity: CustomStringConvertible, @unchecked Sendable {
     }
 
     public var description: String {
-        if let domain, let label { return "NWActivity(\(domain):\(label), \(token))" }
-        return "NWActivity(\(token))"
+        "NWActivity(\(domain):\(label), \(token))"
     }
 }
