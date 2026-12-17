@@ -48,8 +48,8 @@ public func CTFontCopySystemUIFontExcessiveLineHeightCharacterSet() -> ObjectRef
 
 /// A line of an attributed string: its runs, each in one font and color.
 /// A run's color is a CGColor (kCTForegroundColorAttributeName) or NSColor
-/// (NSForegroundColorAttributeName); without either, or with
-/// kCTForegroundColorFromContextAttributeName, the context's fill color.
+/// (NSForegroundColorAttributeName), defaulting to black. The context's fill
+/// is used only when kCTForegroundColorFromContextAttributeName is true.
 @ObjCClass("PerryCTLine")
 final class CTLine: NSObject {
     @ObjCMethod("_cfTypeID") func cfTypeID() -> UInt { CoreTextTypeIDs.line }
@@ -100,14 +100,13 @@ final class CTLine: NSObject {
             let end = min(range.upperBound, max(location + 1, Int(effective.location + effective.length)))
             var run = Run(text: String(decoding: units[location..<end], as: UTF16.self), font: NSFont(name: "Helvetica", size: 12),
                           attributes: attributes, location: location, length: end - location)
-            if let attributes {
-                if let font = attributes.object(forKey: "NSFont")?.as(NSFont.self) { run.font = font }
-                if attributes.object(forKey: "CTForegroundColorFromContext") == nil {
-                    if let cgColor = attributes.object(forKey: "CTForegroundColor") {
-                        run.cgColor = cgColor
-                    } else {
-                        run.color = attributes.object(forKey: "NSColor")?.as(NSColor.self)
-                    }
+            if let font = attributes?.object(forKey: "NSFont")?.as(NSFont.self) { run.font = font }
+            let fromContext = attributes?.object(forKey: "CTForegroundColorFromContext")
+            if !Send.bool(fromContext?.objcObject, "boolValue") {
+                if let cgColor = attributes?.object(forKey: "CTForegroundColor") {
+                    run.cgColor = cgColor
+                } else {
+                    run.color = attributes?.object(forKey: "NSColor")?.as(NSColor.self) ?? .blackColor()
                 }
             }
             runs.append(run)
