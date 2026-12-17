@@ -970,6 +970,11 @@ if Context.environment["PERRY_ANDROID"] == "1" {
         }
     }
     package.targets.append(.target(name: "Glibc", path: "Sources/AndroidGlibc"))
+    // Logging goes to logcat through swift-android-native's AndroidLogging: NSLog, CFLog, os_log and AppKit's warnings.
+    package.dependencies.append(.package(url: "https://github.com/swift-android-sdk/swift-android-native.git", from: "2.1.0"))
+    for target in package.targets where ["PerryFoundation", "PerryDispatch", "PerryAppKit"].contains(target.name) {
+        target.dependencies.append(.product(name: "AndroidLogging", package: "swift-android-native"))
+    }
     // swift-cmark is a package here, in place of the system library the Linux image provides.
     if package.targets.contains(where: { $0.name == "CCmarkGFM" }) {
         package.targets.removeAll { $0.name == "CCmarkGFM" }
