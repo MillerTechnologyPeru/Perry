@@ -208,7 +208,7 @@ enum DarwinFixtures {
             "Scrivener": "x86_64 has no initWithValidatedFormat:validFormatSpecifiers:locale:error:",
         ]
         #else
-        [:]
+        ["Coffer": "iOS has no Resource Manager"]
         #endif
     }()
 
@@ -230,7 +230,7 @@ enum DarwinFixtures {
     /// Fixtures with a recorded Darwin output.
     static var withReference: [String] {
         [
-            "Abacus", "Almanac", "Anvil", "Archivist", "Atlas", "Attic", "Babel", "Bedrock", "Caliper", "Cartographer", "Chronicle", "Cipher", "Clock", "Cobweb", "Compositor", "Cornerstone", "Courier", "Darkroom", "Decal", "Easel",
+            "Abacus", "Almanac", "Anvil", "Archivist", "Atlas", "Attic", "Babel", "Bedrock", "Caliper", "Cartographer", "Chronicle", "Cipher", "Clock", "Cobweb", "Coffer", "Compositor", "Cornerstone", "Courier", "Darkroom", "Decal", "Easel",
             "Etiquette", "Foreman", "Forge", "Foundry", "Gatekeeper", "Gauge", "Glossary", "Gossamer", "Grafter", "Herald", "Inventory", "Itinerary", "Keyring", "Lantern", "Launchpad", "Ledger", "Letterpress", "Lexicon",
             "Logbook", "Menagerie", "Orchard", "Panorama", "Parsley", "Pendulum", "Quill", "Quiver", "Relay", "Roster", "Satchel", "Scribe", "Scriptorium", "Scrivener", "Scroll", "Sculptor", "Semaphore", "Sentinel", "Shelf",
             "Sketchbook", "Sluice", "Stanza", "Stencil", "Sundial", "Switchboard", "Switchyard", "Tally", "Telegraph", "Tripwire", "Typecase", "Typecast", "Vault", "Viewport", "Whittle",
