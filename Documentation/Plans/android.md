@@ -33,10 +33,35 @@ Android build notes:
 - The Swift sources `import Glibc`. `Sources/AndroidGlibc` is a module named `Glibc` that re-exports `Android`, added to the Swift targets in Android mode only.
 - Bionic's `mmap` returns a non-optional pointer, so call sites that check for nil assign it to an optional first.
 
+## On a device
+Tested on a Unihertz Titan 2 (Android 15, API 35, arm64, 4 KB pages, SELinux enforcing), run from `adb shell` in the `shell` domain. An iOS arm64 Mach-O that calls `malloc`, `strcpy` and `printf` loads, binds all its imports against `libPerrySystem.so` and runs:
+
+```
+adb shell 'cd /data/local/tmp/perry && LD_LIBRARY_PATH=. ./perry hello_ios'
+hello from a Mach-O on Android (argc=1, pointer 0xb400007b4f24ac90)
+```
+
+What goes on the device, in one directory: `perry`, `libPerrySystem.so`, `libPerrydispatch.so`, `libPerryobjc.so`, and from the Swift SDK's `swift-resources/usr/lib/swift-aarch64/android`: `libswiftCore.so`, `libswiftAndroid.so`, `libswiftDispatch.so`, `libswiftSynchronization.so`, `libswift_Concurrency.so`, `libswiftSwiftOnoneSupport.so`, `libswift_Builtin_float.so`, `libswift_StringProcessing.so`, `libswift_RegexParser.so`, `libswift_math.so`, `libswift_Volatile.so`, `libdispatch.so`, `libBlocksRuntime.so`, plus `libc++_shared.so` from the NDK.
+
+What SELinux allows in the `shell` domain, measured with a small test program:
+
+| Operation | Result |
+|---|---|
+| anonymous RW, then `mprotect` to RX | allowed |
+| anonymous `mmap` RWX | allowed |
+| private file mapping, never written, then RX | allowed |
+| private file mapping written to (fixups), then RX (`execmod`) | denied |
+| `memfd` RW view and a separate RX view | allowed |
+
+The loader writes fixups into `__TEXT` before it is made executable, so on Android it copies executable segments into anonymous memory instead of mapping them from the file. Data segments are still mapped from the file.
+
+An app's own domain (`untrusted_app`) has a stricter policy than `shell`. That has not been tested.
+
 ## Next
-1. Run `perry` on an emulator: check `mmap` with `PROT_EXEC`, address placement and 16 KB page alignment against Android's SELinux policy.
-2. Load a Darwin CLI Mach-O and return its output to a minimal Android `Activity` (Phase 2 milestone).
-3. Replace the `shm_open` stub with a file-backed implementation if programs need it.
+1. Run the same Mach-O from an APK, in the `untrusted_app` domain: executable memory, and loading the libraries from the app's `jniLibs` rather than `/data/local/tmp`.
+2. Try a Mach-O that uses Foundation and Objective-C.
+3. Return a program's output to a minimal Android `Activity`.
+4. Replace the `shm_open` stub with a file-backed implementation if programs need it.
 
 ## Host services
 D-Bus is used by the desktop integration targets (PerryDesktop*, PerryIOBluetooth, PerryCoreLocation, PerryCoreWLAN, status bar, menus, dock), not by the loader. Replacing it with Android system services via AndroidKit and swift-java comes after the loader builds.

@@ -107,6 +107,30 @@ static const uint8_t *trie_find(const uint8_t *start, uint32_t size, const char 
 }
 
 static bool provider_lookup(perry_loader *loader, perry_provider *provider, const char *name, perry_symbol *out);
+
+#ifdef __ANDROID__
+struct provider_find {
+    const char *path;
+    void *base;
+};
+
+// The loaded library whose name is the path given to dlopen, or ends in that path's file name.
+static int find_provider_base(struct dl_phdr_info *info, size_t size, void *opaque) {
+    struct provider_find *find = opaque;
+    (void)size;
+    if (!info->dlpi_name || !*info->dlpi_name)
+        return 0;
+    const char *file = strrchr(find->path, '/');
+    file = file ? file + 1 : find->path;
+    size_t length = strlen(info->dlpi_name), file_length = strlen(file);
+    if (strcmp(info->dlpi_name, find->path) != 0 &&
+        !(length > file_length && info->dlpi_name[length - file_length - 1] == '/' &&
+          strcmp(info->dlpi_name + length - file_length, file) == 0))
+        return 0;
+    find->base = (void *)info->dlpi_addr;
+    return 1;
+}
+#endif
 bool perry_address_is_unresolved_stub(const void *address);
 
 // swift_getWitnessTable for a conformance to a protocol of a framework Perry
@@ -911,8 +935,10 @@ retry:
         provider->path = strdup(path);
         provider->handle = handle;
 #ifdef __ANDROID__
-        // Bionic has no dlinfo: the base is the one dladdr gives for a symbol in the library.
-        provider->base = hook && dladdr(hook, &hook_info) ? hook_info.dli_fbase : NULL;
+        // Bionic has no dlinfo: the base is the load address dl_iterate_phdr gives for the library.
+        struct provider_find find = { path, NULL };
+        dl_iterate_phdr(find_provider_base, &find);
+        provider->base = find.base;
 #else
         struct link_map *map = NULL;
         dlinfo(handle, RTLD_DI_LINKMAP, &map);
