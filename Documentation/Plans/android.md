@@ -96,7 +96,7 @@ What an app's process needed to run TextMate 2 (the arm64 slice of `/Application
 On the Titan 2 (Android 15, `untrusted_app`), TextMate's window shows: the title bar «untitled», the gutter, the text view and the status bar, drawn by CoreGraphics through Cairo and presented by SDL's OpenGL ES renderer. Input, the keyboard, windows that are not full screen and the remaining providers are not done.
 
 ## Next
-1. Input: touch and the soft keyboard to AppKit's events, and a window that follows the activity (rotation, resize, pause).
+1. A window that follows the activity through rotation, resize and pause. Touch, typed text and the screen's density (SDL's pixels over its content scale, as points) work in TextMate on a device.
 2. Build the libz, libsqlite3, libiconv and libcurl providers (`CPerryWrapped` needs the same `dl_iterate_phdr` change that the loader has), then CFNetwork, Security, SystemConfiguration and CoreServices (FSEvents).
 3. A size that fits: the APK is 160 MB with the Swift runtime and Foundation's ICU data.
 4. Test on a device with 16 KB pages.
