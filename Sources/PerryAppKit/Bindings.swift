@@ -110,6 +110,7 @@ final class _PerryBinding: NSObject {
 
     func start() {
         guard let observed else { return }
+        if let receiver, let column = NSObject(receiver).as(NSTableColumn.self), attach(to: column) { return }
         observing = true
         // NSKeyValueObservingOptionInitial | New.
         let path = NSObject(objCReturnValue: keyPath.objCReturnValue())
@@ -163,6 +164,7 @@ final class _PerryBinding: NSObject {
         defer { updates -= 1 }
         let value = currentValue()
         let target = NSObject(receiver)
+        if applySpecially(value, to: target) { return }
         switch name {
         case "value":
             if target.responds(to: "setObjectValue:") {
@@ -287,10 +289,6 @@ enum BindingTable {
         if binding == nil, Send.responds(receiver, "cell"), let cell = Send.object(receiver, "cell") { binding = bindings[cell]?["value"] }
         guard let binding, !continuously || binding.updatesContinuously else { return }
         binding.push()
-    }
-
-    static func pushSelectedIndex(of receiver: UnsafeMutableRawPointer) {
-        bindings[receiver]?["selectedIndex"]?.push()
     }
 
     static func unbind(_ receiver: UnsafeMutableRawPointer, _ name: String) {
