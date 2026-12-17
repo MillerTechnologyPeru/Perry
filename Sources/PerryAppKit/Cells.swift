@@ -1036,7 +1036,8 @@ open class NSButtonCell: NSActionCell {
     /// writes itself (it sets a bit of the flags when the alternate image
     /// is a key equivalent's font). They aren't what the cell draws from.
     override public class var objCInstanceVariables: [ObjCInstanceVariable] {
-        [ObjCInstanceVariable("_altContents", types: "@"),
+        let size = MemoryLayout<Int>.size
+        return [ObjCInstanceVariable("_altContents", types: "@"),
          ObjCInstanceVariable("_sound", types: "@"),
          ObjCInstanceVariable("_keyEquivalent", types: "@"),
          ObjCInstanceVariable("_bcFlags2", size: 4, alignment: 2, types: "I"),
@@ -1044,7 +1045,23 @@ open class NSButtonCell: NSActionCell {
          ObjCInstanceVariable("_periodicInterval", size: 2, alignment: 1, types: "S"),
          ObjCInstanceVariable("_bcFlags", size: 4, alignment: 2, types: "I"),
          ObjCInstanceVariable("_normalImage", types: "@"),
-         ObjCInstanceVariable("_alternateImageOrKeyEquivalentFont", types: "@")]
+         ObjCInstanceVariable("_alternateImageOrKeyEquivalentFont", types: "@"),
+         ObjCInstanceVariable("_perryMaximumNumberOfLines", size: size,
+                              alignment: size == 8 ? 3 : 2, types: size == 8 ? "q" : "i")]
+    }
+
+    private static let maximumNumberOfLinesOffset = ObjCRuntime.ivarOffset(NSButtonCell.objCClass, "_perryMaximumNumberOfLines")!
+
+    @ObjCMethod("_maximumNumberOfLines")
+    final func maximumNumberOfLines() -> Int {
+        objcObject.load(fromByteOffset: Self.maximumNumberOfLinesOffset, as: Int.self)
+    }
+
+    @ObjCMethod("_setMaximumNumberOfLines:")
+    final func setMaximumNumberOfLines(_ lines: Int) {
+        guard lines != maximumNumberOfLines() else { return }
+        objcObject.storeBytes(of: lines, toByteOffset: Self.maximumNumberOfLinesOffset, as: Int.self)
+        changed()
     }
 
     private var gradient: UInt = 0
@@ -1286,6 +1303,7 @@ open class NSButtonCell: NSActionCell {
         guard let copy = copy.as(NSButtonCell.self) else { return }
         copy.stateStyleMask = stateStyleMask
         copy.drawsBackground = drawsBackground
+        copy.setMaximumNumberOfLines(maximumNumberOfLines())
         (copy.alternateTitle, copy.alternateImage, copy.buttonType, copy.bezelStyle, copy.imagePosition, copy.transparent) =
             (alternateTitle, alternateImage, buttonType, bezelStyle, imagePosition, transparent)
     }
@@ -1332,7 +1350,7 @@ open class NSButtonCell: NSActionCell {
         } else if drawsBackground && bordered {
             // A push button: rounded, white, with a gray edge, darker while
             // pressed; a default button (Return) is accent-colored.
-            let bezel = CGRect(x: frame.minX + 1, y: frame.midY - min(frame.height, 22) / 2 + 0.5, width: frame.width - 2,
+            var bezel = CGRect(x: frame.minX + 1, y: frame.midY - min(frame.height, 22) / 2 + 0.5, width: frame.width - 2,
                                height: min(frame.height, 22) - 1)
             let isDefault = keyEquivalentValue == "\r"
             let dark = Appearances.currentIsDark
@@ -1350,7 +1368,20 @@ open class NSButtonCell: NSActionCell {
             } else {
                 fill = NSColor(white: dark ? 0.40 : 1, alpha: 1)
             }
-            let radius: CGFloat = bezelStyle == 7 ? bezel.height / 2 : bezelStyle == 6 || bezelStyle == 2 || bezelStyle == 10 ? 0 : 5
+            let shape = (view ?? controlView)?.as(NSButton.self).flatMap { NSButton.BorderShape(rawValue: $0.borderShape()) } ?? .automatic
+            let radius: CGFloat
+            switch shape {
+            case .automatic:
+                radius = bezelStyle == 7 ? bezel.height / 2 : bezelStyle == 6 || bezelStyle == 2 || bezelStyle == 10 ? 0 : 5
+            case .capsule:
+                radius = min(bezel.width, bezel.height) / 2
+            case .roundedRectangle:
+                radius = 5
+            case .circle:
+                let side = min(bezel.width, bezel.height)
+                bezel = CGRect(x: bezel.midX - side / 2, y: bezel.midY - side / 2, width: side, height: side)
+                radius = side / 2
+            }
             CG.fill(CG.roundedRect(bezel, radius: radius), fill, in: context)
             CG.stroke(CG.roundedRect(bezel, radius: radius), NSColor(white: 0, alpha: 0.2), width: 0.5, in: context)
             drawContents(in: bezel.insetBy(dx: 6, dy: 0), light: usesAccent && !highlighted)
@@ -1437,12 +1468,21 @@ open class NSButtonCell: NSActionCell {
         let lineHeight = Text.lineHeight(effectiveFont)
         var style = TextStyle()
         style.alignment = alignment == 4 ? 1 : alignment
-        style.maximumLines = 1
-        style.lineBreakMode = 4
-        let top = (frame.height - lineHeight) / 2
+        let limit = maximumNumberOfLines()
+        let multiline = limit > 1 || (limit == 0 && wraps)
+        style.maximumLines = multiline ? limit : 1
+        let availableLines = (frame.height / max(1, lineHeight)).rounded(.down)
+        if multiline, availableLines.isFinite, availableLines < CGFloat(Int.max), availableLines > -1 {
+            let fittingLines = max(1, Int(availableLines))
+            style.maximumLines = limit > 0 ? min(limit, fittingLines) : fittingLines
+        }
+        style.lineBreakMode = multiline ? 0 : 4
+        let lines = Text.layout(runs, width: frame.width > 0 ? frame.width : .infinity, style: style)
+        let height = multiline ? min(frame.height, Text.size(lines, style: style).height) : lineHeight
+        let top = (frame.height - height) / 2
         let titleFrame = CGRect(x: frame.minX, y: frame.minY + top.rounded(.down),
-                                width: frame.width, height: lineHeight)
-        Text.draw(runs, in: titleFrame, style: style)
+                                width: frame.width, height: height)
+        Text.draw(lines, in: titleFrame, style: style)
         return titleFrame
     }
 
