@@ -118,6 +118,14 @@ enum PropertyLists {
         }
     }
 
+    /// A parsed property list as CF hands it out. Its readers of XML and of
+    /// the old-style text make mutable containers whatever the options ask;
+    /// only the binary format's are immutable. Programs come to rely on it:
+    /// AirPort Utility removes a key from one it read as immutable.
+    static func object(_ value: ArchiveValue, format: UInt, options: UInt) -> id? {
+        object(value, mutability: format == binary ? options : max(options, 1))
+    }
+
     // MARK: XML
 
     static func escape(_ text: String) -> String {
@@ -682,7 +690,7 @@ public final class NSPropertyListSerialization: NSObject {
             return nil
         }
         format?.pointee = kind
-        return PropertyLists.object(value, mutability: options)
+        return PropertyLists.object(value, format: kind, options: options)
     }
 
     /// The rest of an open stream, read with -read:maxLength:, as a
@@ -704,7 +712,7 @@ public final class NSPropertyListSerialization: NSObject {
             return nil
         }
         format?.pointee = kind
-        return PropertyLists.object(value, mutability: options)
+        return PropertyLists.object(value, format: kind, options: options)
     }
 
     /// Writes the property list to an open stream with -write:maxLength:;
