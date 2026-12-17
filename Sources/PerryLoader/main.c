@@ -76,13 +76,7 @@ static void redirect(const char *container, const char *name, const char *variab
 // folder in it without making it first. PERRY_DOCUMENTS, PERRY_LIBRARY, PERRY_CACHES,
 // PERRY_PREFERENCES and PERRY_TMP put those directories elsewhere.
 static void container_path(const perry_bundle *bundle, char *path, size_t size) {
-    const char *container = getenv("PERRY_CONTAINER");
-    if (container) {
-        snprintf(path, size, "%s", container);
-    } else {
-        const char *home = getenv("HOME");
-        snprintf(path, size, "%s/.perry/Containers/%s", home ? home : "/tmp", bundle->identifier);
-    }
+    perry_bundle_container_path(bundle, path, size);
 }
 
 static void enter_container(const perry_bundle *bundle) {
