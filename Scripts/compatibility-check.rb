@@ -32,7 +32,7 @@ TAGS = %w[Swift ObjC C++ Unity Unreal SpriteKit SceneKit Cocos2D Cocos2D-X SexyA
 # The graphics API a report's run drew with.
 GRAPHICS = ["OpenGL", "OpenGL ES 1", "OpenGL ES 2", "OpenGL ES 3", "Metal"].freeze
 SOURCES = %w[title body screenshot maintainer].freeze
-BUNDLE_ID = /\A[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\z/
+BUNDLE_ID = /\A[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\z/
 
 SCREENSHOT_URL = %r{\A(?:
   https://github\.com/user-attachments/assets/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
@@ -180,7 +180,7 @@ def check_app(file, urls)
   other_key = tool ? "bundle_id" : "executable"
   identifier = data[identifier_key]
   format = tool ? /\A[A-Za-z0-9][A-Za-z0-9_-]*\z/ : BUNDLE_ID
-  description = tool ? "an executable name" : "a reverse-DNS identifier"
+  description = tool ? "an executable name" : "a bundle identifier"
   error(file, "'#{other_key}' is not valid for kind '#{data["kind"]}'") if data.key?(other_key)
   if identifier.is_a?(String) && identifier.match?(format)
     error(file, "file name should be #{identifier}.md") unless File.basename(file, ".md") == identifier

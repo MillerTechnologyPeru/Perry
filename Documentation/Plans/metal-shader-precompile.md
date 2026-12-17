@@ -3,7 +3,7 @@
 Status: phase 1 measured, and it says that making a pipeline is cheap and a
 cache that has it saves little (see "Phase 1: measured"); the phases are built
 anyway, one pull request each, and the last one reports what they save. Phase 2
-to 4 are built (see "Phase 2: the helper", "Phase 3: the loader and the window" and "Phase 4: the manifest"). Test game: Oceanhorn: Chronos Dungeon (iOS, decrypted copy supplied
+to 5 are done (see "Phase 2: the helper", "Phase 3: the loader and the window", "Phase 4: the manifest" and "Phase 5: measured"). Test game: Oceanhorn: Chronos Dungeon (iOS, decrypted copy supplied
 by the tester; never stored in the repository).
 
 ## Goal
@@ -208,6 +208,46 @@ app finds them in 0 ms; the third and fourth say nothing and write nothing.
 Not covered: a library the app makes from source (`newLibraryWithSource:`), as
 Pocket Mortys does, has no file for the helper to find; such an app needs its
 compiled libraries supplied, as the section on Pocket Mortys says.
+
+## Phase 5: measured
+
+Journey (AP-Journey, 480 functions, 22 kernels), started from `/` on the Duet 3
+with its container fresh, from `perry` start to the first frame counted by
+`PERRY_UIKIT_FPS`. The pipeline time is the sum `PERRY_METAL_TIMING` gave for the
+render pipelines the app made, 20 s of each launch, three launches of each unless
+stated. "A new metal2vulkan" is its cache and the stamp wiped, as a changed
+`libmetal2vulkan.so` does.
+
+| Launch | Helper | First frame | Pipelines made by the app |
+|---|---|---|---|
+| Cold, nothing prepared (`PERRY_METAL_PREPARE=0`) | none | 4.4 to 4.7 s | 107 to 191 in 0.6 to 1.0 s |
+| Warm, cache there | none | 3.0 to 3.1 s | 86 in 75 ms |
+| A new metal2vulkan, not prepared | none | 4.4 to 4.7 s | 107 to 187 in 0.6 to 1.0 s |
+| A new metal2vulkan, prepared | 1.9 s, with the window | 6.1 to 6.2 s | 62 in 49 ms |
+
+What this says:
+
+- The helper moves the work and does not remove it. It makes 22 kernels and
+  about 227 pipelines from the manifest in 1.9 s, and the app's own pipeline time
+  falls from 0.6 to 1.0 s to 50 ms, but the first frame comes about 1.6 s *later*
+  than an unprepared cold launch, because the work now comes before the app starts
+  and the Vulkan pipelines are made twice (the helper's, then the app's, which the
+  translation cache only answers part of).
+- What it buys is the absence of in-game hitches while a pipeline is made. On
+  this game the hitches were the same cold and warm (phase 1), so it buys little
+  here; a game that makes its pipelines as levels load might gain more.
+- A launch with a current stamp costs nothing. The 0.6 s the helper took in the
+  launches after the first was a launch that had added a manifest entry.
+
+So the plan's gate holds: on Journey the preparation costs more than it saves.
+It is on by default in the loader (`PERRY_METAL_PREPARE=0` turns it off), so
+whether it should stay the default is for the pull request to settle; the
+measurement says to turn it off, or to run it only when asked, until a game
+shows a hitch it removes.
+
+The report is `docs/_apps/ios/AP-Journey.md`, a maintainer report at level 2 with
+no screenshot. Oceanhorn, the one game with a page that we have, draws with
+OpenGL ES and has no Metal library; Pocket Mortys makes its libraries from source.
 
 ## Risks and open questions
 
