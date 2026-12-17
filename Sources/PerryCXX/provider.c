@@ -67,9 +67,12 @@ static struct {
     int (*cond_broadcast)(darwin_cond *);
 } darwin;
 
-/// libPerrySystem, which the loader has opened beside this library.
+/// Use the loader's existing System provider when the two providers come
+/// from different library directories.
 static void *system_symbol(const char *name) {
     static void *system;
+    if (!system)
+        system = dlopen("libPerrySystem.so", RTLD_NOW | RTLD_NOLOAD);
     if (!system) {
         Dl_info info;
         char path[PATH_MAX];

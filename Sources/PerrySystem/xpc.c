@@ -61,6 +61,7 @@ static struct {
     void *(*register_name)(const char *);
     void *msg_send_super;
     void *cls;
+    void *transaction_class;
     pthread_once_t once;
 } objc = { .once = PTHREAD_ONCE_INIT };
 
@@ -69,6 +70,12 @@ static void *xpc_retain_method(void *self, void *cmd);
 static void xpc_release_method(void *self, void *cmd);
 static void *xpc_autorelease_method(void *self, void *cmd);
 static unsigned long xpc_retain_count_method(void *self, void *cmd);
+
+static void transaction_dealloc(void *self, void *cmd) {
+    free(*(char **)objc.indexed_ivars(self));
+    struct { void *receiver; void *current_class; } super = { self, objc.transaction_class };
+    ((void (*)(void *, void *))objc.msg_send_super)(&super, cmd);
+}
 
 // The two errors programs compare connections' failures with are objects
 // that live as long as the process: an isa, then the state.
@@ -125,6 +132,12 @@ static void load_runtime(void) {
     objc.add_method(cls, objc.register_name("retainCount"), (void *)xpc_retain_count_method, "Q16@0:8");
     objc.register_class_pair(cls);
     objc.cls = cls;
+    void *transaction = objc.allocate_class_pair(base, "OS_os_transaction", 0);
+    if (transaction) {
+        objc.add_method(transaction, objc.register_name("dealloc"), (void *)transaction_dealloc, "v16@0:8");
+        objc.register_class_pair(transaction);
+        objc.transaction_class = transaction;
+    }
     for (size_t i = 0; i < sizeof(static_objects) / sizeof(static_objects[0]); i++)
         static_objects[i]->isa = cls;
 }
@@ -181,6 +194,19 @@ static xpc_object_t make(enum xpc_kind kind) {
     if (state)
         state->kind = kind;
     return object;
+}
+
+// Perry's service processes stay alive until they explicitly exit. A caller
+// can still own and release a named transaction over the lifetime of a request.
+void *darwin_os_transaction_create(const char *name) DARWIN_SYMBOL(os_transaction_create);
+void *darwin_os_transaction_create(const char *name) {
+    pthread_once(&objc.once, load_runtime);
+    if (!objc.transaction_class)
+        return NULL;
+    void *transaction = objc.create_instance(objc.transaction_class, sizeof(char *));
+    if (transaction)
+        *(char **)objc.indexed_ivars(transaction) = name ? strdup(name) : NULL;
+    return transaction;
 }
 
 static bool immortal(xpc_object_t object) { return is_static(object); }

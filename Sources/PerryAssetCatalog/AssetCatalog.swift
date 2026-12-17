@@ -19,12 +19,13 @@ public final class CompiledAssetCatalog {
     /// CoreUI's rendition attributes.
     enum Attribute: UInt16 {
         case element = 1, part = 2, appearance = 7, dimension1 = 8, dimension2 = 9, scale = 12, idiom = 15, identifier = 17
+        case symbolWeight = 26, symbolSize = 27
     }
 
     /// A rendition's layout: an image with its pixels, a PDF, a link into
     /// an atlas, a packed atlas.
     enum Layout: UInt16 {
-        case vector = 9, image = 12, link = 1003, atlas = 1004
+        case vector = 9, image = 12, link = 1003, atlas = 1004, symbol = 1017
     }
 
     /// Decoded pixels: premultiplied BGRA rows.
@@ -230,15 +231,30 @@ public final class CompiledAssetCatalog {
     /// rendition's data is 'DWAR', a version, the length, then the SVG,
     /// compressed as LZFSE's streams are (its blocks LZVN, say) or not.
     public func svg(named name: String, dark: Bool) -> [UInt8]? {
+        svg(named: name, dark: dark, layout: .vector)
+    }
+
+    /// The regular-weight, medium-size outline of a named custom symbol.
+    public func symbolSVG(named name: String, dark: Bool) -> [UInt8]? {
+        svg(named: name, dark: dark, layout: .symbol)
+    }
+
+    private func svg(named name: String, dark: Bool, layout: Layout) -> [UInt8]? {
         guard let identifier = identifiers[name] else { return nil }
         let candidates = renditions.indices.filter {
             attribute(renditions[$0].key, .identifier) == identifier && attribute(renditions[$0].key, .idiom) <= 1
         }
-        func isDark(_ index: Int) -> Bool { darkAppearance.map { attribute(renditions[index].key, .appearance) == $0 } ?? false }
-        for index in candidates.sorted(by: { (isDark($0) == dark ? 0 : 1) < (isDark($1) == dark ? 0 : 1) }) {
+        func rank(_ index: Int) -> (Int, Int, Int) {
+            let key = renditions[index].key
+            let isDark = darkAppearance.map { attribute(key, .appearance) == $0 } ?? false
+            return (isDark == dark ? 0 : 1,
+                    layout != .symbol || attribute(key, .symbolWeight) == 4 ? 0 : 1,
+                    layout != .symbol || attribute(key, .symbolSize) == 2 ? 0 : 1)
+        }
+        for index in candidates.sorted(by: { rank($0) < rank($1) }) {
             let csi = renditions[index].range
             guard csi.count >= 184, Array(bytes[csi.lowerBound..<csi.lowerBound + 4]) == Array("ISTC".utf8),
-                  Layout(rawValue: le16(csi.lowerBound + 36)) == .vector,
+                  Layout(rawValue: le16(csi.lowerBound + 36)) == layout,
                   Array(bytes[csi.lowerBound + 24..<csi.lowerBound + 28]) == Array(" GVS".utf8) else { continue }
             let data = csi.lowerBound + 184 + le32(csi.lowerBound + 168)
             guard data + 12 <= csi.upperBound, Array(bytes[data..<data + 4]) == Array("DWAR".utf8) else { continue }
@@ -334,7 +350,7 @@ public final class CompiledAssetCatalog {
             let decoded = bitmap(csi, data: list.upperBound..<csi.upperBound)
             if layout == .atlas { atlases[index] = decoded }
             return decoded
-        case .vector, nil: return nil
+        case .vector, .symbol, nil: return nil
         }
     }
 

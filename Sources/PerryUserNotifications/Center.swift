@@ -26,6 +26,8 @@ final class CenterState: @unchecked Sendable {
 enum Center {
     static let state = CenterState()
     nonisolated(unsafe) static var shared: NSObject?
+    static let bundleIdentifier = UNBundle.main().infoObject(forKey: "CFBundleIdentifier")
+        .map { String(objCArgument: $0.objcObject) }
 
     typealias Object = UnsafeMutableRawPointer?
 
@@ -104,6 +106,16 @@ enum IgnoredBlock {
 open class UNUserNotificationCenter: NSObject {
     typealias Object = UnsafeMutableRawPointer?
 
+    @ObjCMethod("initWithBundleIdentifier:")
+    public required init?(bundleIdentifier: String?) {
+        // The desktop provider owns the current application's notifications.
+        guard bundleIdentifier == Center.bundleIdentifier else { return nil }
+        super.init()
+    }
+
+    @ObjCMethod("bundleIdentifier")
+    func bundleIdentifier() -> String? { Center.bundleIdentifier }
+
     @ObjCClassMethod("currentNotificationCenter")
     static func current() -> NSObject {
         if let shared = Center.shared { return shared }
@@ -128,7 +140,12 @@ open class UNUserNotificationCenter: NSObject {
 
     @ObjCMethod("getNotificationSettingsWithCompletionHandler:")
     func getNotificationSettings(completionHandler: ObjCBlock?) {
-        Center.call(completionHandler, UNNotificationSettings.object(status: Center.state.lock.withLock { Center.state.status }))
+        Center.call(completionHandler, notificationSettings())
+    }
+
+    @ObjCMethod("notificationSettings")
+    func notificationSettings() -> NSObject {
+        UNNotificationSettings.object(status: Center.state.lock.withLock { Center.state.status })
     }
 
     /// Replaces a pending request with the same identifier.

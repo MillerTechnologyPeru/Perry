@@ -5,6 +5,30 @@ import PerryObjCInterop
 
 // Mac apps' alone: armv7 runs only iOS apps, so it has none of this.
 #if !arch(arm)
+/// The real user's short or full name, retained for the caller.
+@c(_CSCopyUserName)
+public func CSCopyUserName(_ useShortName: UInt8) -> UnsafeMutableRawPointer? {
+    let uid = getuid()
+    var capacity = max(1024, sysconf(Int32(_SC_GETPW_R_SIZE_MAX)))
+    var account = passwd()
+    var result: UnsafeMutablePointer<passwd>?
+    while true {
+        let buffer = UnsafeMutablePointer<CChar>.allocate(capacity: capacity)
+        defer { buffer.deallocate() }
+        let status = getpwuid_r(uid, &account, buffer, capacity, &result)
+        if status == ERANGE && capacity <= Int.max / 2 {
+            capacity *= 2
+            continue
+        }
+        guard status == 0, result != nil, let login = account.pw_name else { return nil }
+        if useShortName == 0, let gecos = account.pw_gecos {
+            let name = String(cString: gecos).prefix { $0 != "," }
+            if !name.isEmpty { return String(name).objCOwnedReturnValue() }
+        }
+        return String(cString: login).objCOwnedReturnValue()
+    }
+}
+
 // The rest of CoreServices that Mac apps call: UCKeyTranslate with the U.S.
 // keyboard layout (the one AppKit's text input source names), Gestalt's
 // answers (the system version, macOS 14, its memory and QuickTime's),

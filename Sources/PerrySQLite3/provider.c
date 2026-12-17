@@ -45,6 +45,8 @@ extern int sqlite3_exec(sqlite3 *db, const char *sql, void *callback, void *cont
 
 enum {
     SQLITE_OK = 0,
+    SQLITE_ERROR = 1,
+    SQLITE_MISUSE = 21,
     SQLITE_DBCONFIG_DEFENSIVE = 1010,
     SQLITE_DBCONFIG_LEGACY_ALTER_TABLE = 1012,
 };
@@ -120,4 +122,18 @@ int darwin_sqlite3_open16(const void *filename, sqlite3 **db) {
 int darwin_sqlite3_open_v2(const char *filename, sqlite3 **db, int flags, const char *vfs) DARWIN_SYMBOL(sqlite3_open_v2);
 int darwin_sqlite3_open_v2(const char *filename, sqlite3 **db, int flags, const char *vfs) {
     return with_apple_defaults(sqlite3_open_v2(filename, db, flags, vfs), db ? *db : 0);
+}
+
+// Apps can call SEE activation before using ordinary SQLite connections.
+// The bundled SQLite has no encryption extension to activate.
+void darwin_sqlite3_activate_see(const char *activation) DARWIN_SYMBOL(sqlite3_activate_see);
+void darwin_sqlite3_activate_see(const char *activation) {
+    (void)activation;
+}
+
+int darwin_sqlite3_key(sqlite3 *db, const void *key, int size) DARWIN_SYMBOL(sqlite3_key);
+int darwin_sqlite3_key(sqlite3 *db, const void *key, int size) {
+    if (!db || size < 0 || (!key && size))
+        return SQLITE_MISUSE;
+    return size == 0 ? SQLITE_OK : SQLITE_ERROR;
 }

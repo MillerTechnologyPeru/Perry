@@ -24,7 +24,14 @@ open class NSView: NSResponder {
          ObjCInstanceVariable("_superview", types: "@"),
          ObjCInstanceVariable("_window", types: "@"),
          ObjCInstanceVariable("_vFlags", size: 8, alignment: 2, types: "Q"),
-         ObjCInstanceVariable("_animations", types: "@")]
+         ObjCInstanceVariable("_animations", types: "@"),
+         ObjCInstanceVariable("_backgroundColor", types: "@"),
+         ObjCInstanceVariable("_perryBackgroundColorSet", size: 1, alignment: 0, types: "C"),
+         ObjCInstanceVariable("_cornerRadius", size: MemoryLayout<CGFloat>.size,
+                              alignment: MemoryLayout<CGFloat>.size == 8 ? 3 : 2, types: MemoryLayout<CGFloat>.size == 8 ? "d" : "f"),
+         ObjCInstanceVariable("_perryInactiveContentSizeConstraints", size: 1, alignment: 0, types: "C"),
+         ObjCInstanceVariable("_perrySemanticContext", size: MemoryLayout<Int>.size,
+                              alignment: MemoryLayout<Int>.size == 8 ? 3 : 2, types: MemoryLayout<Int>.size == 8 ? "q" : "i")]
     }
 
     private static let frameOffset = ObjCRuntime.ivarOffset(NSView.objCClass, "_frame")
@@ -33,6 +40,11 @@ open class NSView: NSResponder {
     private static let windowOffset = ObjCRuntime.ivarOffset(NSView.objCClass, "_window")
     private static let animationsOffset = ObjCRuntime.ivarOffset(NSView.objCClass, "_animations")!
     private static let flagsOffset = ObjCRuntime.ivarOffset(NSView.objCClass, "_vFlags")
+    private static let contentSizeConstraintFlagsOffset = ObjCRuntime.ivarOffset(NSView.objCClass, "_perryInactiveContentSizeConstraints")!
+    private static let semanticContextOffset = ObjCRuntime.ivarOffset(NSView.objCClass, "_perrySemanticContext")!
+    private static let cornerRadiusOffset = ObjCRuntime.ivarOffset(NSView.objCClass, "_cornerRadius")!
+    private static let backgroundColorOffset = ObjCRuntime.ivarOffset(NSView.objCClass, "_backgroundColor")!
+    private static let backgroundColorSetOffset = ObjCRuntime.ivarOffset(NSView.objCClass, "_perryBackgroundColorSet")!
 
     private final func mirrorGeometry() {
         if let offset = Self.frameOffset { objcObject.storeBytes(of: frame, toByteOffset: offset, as: CGRect.self) }
@@ -213,6 +225,7 @@ open class NSView: NSResponder {
 
     deinit {
         ObjCRuntime.release(animationOverrides)
+        ObjCRuntime.release(storedBackgroundColor)
         for subview in subviews { subview.superviewObject = nil }
         InputContexts.contexts[objcObject] = nil
     }
@@ -476,6 +489,7 @@ open class NSView: NSResponder {
     func setAppearance(_ appearance: NSObject?) {
         guard appearance !== self.appearance else { return }
         self.appearance = appearance
+        updateLayerBackgroundColor()
         guard window != nil else { return }
         Send.void(objcObject, "viewDidChangeEffectiveAppearance")
         setNeedsDisplay(true)
@@ -495,7 +509,10 @@ open class NSView: NSResponder {
     /// that it changed.
     func systemAppearanceChanged(inherited: Bool) {
         let takesSystem = inherited && appearance == nil
-        if takesSystem { Send.void(objcObject, "viewDidChangeEffectiveAppearance") }
+        if takesSystem {
+            updateLayerBackgroundColor()
+            Send.void(objcObject, "viewDidChangeEffectiveAppearance")
+        }
         setNeedsDisplay(true)
         for subview in subviews { subview.systemAppearanceChanged(inherited: takesSystem) }
     }
@@ -580,6 +597,30 @@ open class NSView: NSResponder {
         setNeedsLayout(true)
     }
     @ObjCMethod("_setVibrantBlendingStyleForSubtree:") func setVibrantBlendingStyleForSubtree(_ style: UInt) {}
+
+    @ObjCMethod("_semanticContext")
+    final func semanticContext() -> Int {
+        objcObject.load(fromByteOffset: Self.semanticContextOffset, as: Int.self)
+    }
+
+    @ObjCMethod("_setSemanticContext:")
+    final func setSemanticContext(_ value: Int) {
+        guard value != semanticContext() else { return }
+        objcObject.storeBytes(of: value, toByteOffset: Self.semanticContextOffset, as: Int.self)
+        setNeedsDisplay(true)
+    }
+
+    @ObjCMethod("_effectiveSemanticContext")
+    final func effectiveSemanticContext() -> Int {
+        let context = Send.integer(objcObject, "_semanticContext")
+        if context != 0 { return context }
+        if let parent = superviewObject { return Send.integer(parent, "_effectiveSemanticContext") }
+        if let window = windowObject, Send.responds(window, "_semanticContext") {
+            return Send.integer(window, "_semanticContext")
+        }
+        return 1
+    }
+
     @ObjCMethod("enclosingScrollView")
     func enclosingScrollView() -> NSView? {
         var view = superview
@@ -871,6 +912,49 @@ open class NSView: NSResponder {
 
     @ObjCMethod("layer") func viewLayer() -> NSObject? { layer }
 
+    @ObjCMethod("_cornerRadius")
+    final func viewCornerRadius() -> CGFloat {
+        objcObject.load(fromByteOffset: Self.cornerRadiusOffset, as: CGFloat.self)
+    }
+
+    @ObjCMethod("_setCornerRadius:")
+    final func setViewCornerRadius(_ radius: CGFloat) {
+        guard radius != viewCornerRadius() else { return }
+        objcObject.storeBytes(of: radius, toByteOffset: Self.cornerRadiusOffset, as: CGFloat.self)
+        if let layer { CALayer(objcObject: layer.objcObject, ownership: .retain).setCornerRadius(radius) }
+        setNeedsDisplay(true)
+    }
+
+    @ObjCMethod("cornerRadius") final func publicViewCornerRadius() -> CGFloat { viewCornerRadius() }
+    @ObjCMethod("setCornerRadius:") final func setPublicViewCornerRadius(_ radius: CGFloat) { setViewCornerRadius(radius) }
+
+    private final var storedBackgroundColor: UnsafeMutableRawPointer? {
+        objcObject.load(fromByteOffset: Self.backgroundColorOffset, as: UnsafeMutableRawPointer?.self)
+    }
+
+    @ObjCMethod("backgroundColor")
+    final func viewBackgroundColor() -> NSObject? { storedBackgroundColor.map { NSObject($0) } }
+
+    @ObjCMethod("setBackgroundColor:")
+    final func setViewBackgroundColor(_ color: NSObject?) {
+        let old = storedBackgroundColor
+        let copy = Send.object(color?.objcObject, "copy")
+        objcObject.storeBytes(of: copy, toByteOffset: Self.backgroundColorOffset, as: UnsafeMutableRawPointer?.self)
+        objcObject.storeBytes(of: UInt8(1), toByteOffset: Self.backgroundColorSetOffset, as: UInt8.self)
+        ObjCRuntime.release(old)
+        updateLayerBackgroundColor()
+    }
+
+    @ObjCMethod("_updateLayerBackgroundColorFromView")
+    final func updateLayerBackgroundColor() {
+        guard let layer, objcObject.load(fromByteOffset: Self.backgroundColorSetOffset, as: UInt8.self) != 0 else { return }
+        let saved = NSAppearance.current
+        NSAppearance.current = effectiveAppearance()?.as(NSAppearance.self) ?? saved
+        defer { NSAppearance.current = saved }
+        let color = Send.object(storedBackgroundColor, "CGColor")
+        CALayer(objcObject: layer.objcObject, ownership: .retain).setBackgroundColor(color)
+    }
+
     /// A layer-hosting view: the app's layer is the view's.
     @ObjCMethod("setLayer:")
     func setLayer(_ newLayer: NSObject?) {
@@ -881,6 +965,9 @@ open class NSView: NSResponder {
         layer = newLayer
         hostsLayer = newLayer != nil && !installingBackingLayer
         guard let newLayer, !installingBackingLayer else { return }
+        let radius = viewCornerRadius()
+        if radius != 0 { CALayer(objcObject: newLayer.objcObject, ownership: .retain).setCornerRadius(radius) }
+        updateLayerBackgroundColor()
         Send.void(newLayer.objcObject, "_perrySetViewSublayerGeometryFlipped:", bool: flipped)
         if let opacityOverride { Send.void(newLayer.objcObject, "setOpaque:", bool: opacityOverride) }
         if let compositingFilter { Send.void(newLayer.objcObject, "setCompositingFilter:", compositingFilter.objcObject) }
@@ -940,6 +1027,9 @@ open class NSView: NSResponder {
         }
         guard let backing = layer?.objcObject else { return }
         let wrapped = CALayer(objcObject: backing, ownership: .retain)
+        let radius = viewCornerRadius()
+        if radius != 0 { wrapped.setCornerRadius(radius) }
+        updateLayerBackgroundColor()
         Send.void(backing, "_perrySetViewSublayerGeometryFlipped:", bool: true)
         if let opacityOverride { Send.void(backing, "setOpaque:", bool: opacityOverride) }
         if let compositingFilter { Send.void(backing, "setCompositingFilter:", compositingFilter.objcObject) }
@@ -1143,6 +1233,33 @@ open class NSView: NSResponder {
     }
     @ObjCMethod("intrinsicContentSize") func intrinsicContentSize() -> CGSize { CGSize(width: -1, height: -1) }
     @ObjCMethod("invalidateIntrinsicContentSize") func invalidateIntrinsicContentSize() { superview?.setNeedsLayout(true) }
+
+    @ObjCMethod("isHorizontalContentSizeConstraintActive")
+    final func isHorizontalContentSizeConstraintActive() -> Bool { inactiveContentSizeConstraints.pointee & 1 == 0 }
+
+    @ObjCMethod("isVerticalContentSizeConstraintActive")
+    final func isVerticalContentSizeConstraintActive() -> Bool { inactiveContentSizeConstraints.pointee & 2 == 0 }
+
+    @ObjCMethod("setHorizontalContentSizeConstraintActive:")
+    final func setHorizontalContentSizeConstraintActive(_ active: Bool) { setContentSizeConstraint(active, mask: 1) }
+
+    @ObjCMethod("setVerticalContentSizeConstraintActive:")
+    final func setVerticalContentSizeConstraintActive(_ active: Bool) { setContentSizeConstraint(active, mask: 2) }
+
+    private final var inactiveContentSizeConstraints: UnsafeMutablePointer<UInt8> {
+        objcObject.advanced(by: Self.contentSizeConstraintFlagsOffset).assumingMemoryBound(to: UInt8.self)
+    }
+
+    private final func setContentSizeConstraint(_ active: Bool, mask: UInt8) {
+        let flags = inactiveContentSizeConstraints
+        let old = flags.pointee
+        flags.pointee = active ? old & ~mask : old | mask
+        if old != flags.pointee {
+            setNeedsUpdateConstraints(true)
+            invalidateIntrinsicContentSize()
+        }
+    }
+
     @ObjCMethod("alignmentRectInsets") func alignmentRectInsets() -> NSEdgeInsets { NSEdgeInsets() }
     /// The frame inset by the alignment insets, and back; the top and
     /// bottom insets follow the view's flippedness.
@@ -1352,6 +1469,19 @@ open class NSView: NSResponder {
 
     // MARK: Hit testing and conversion
 
+    @ObjCMethod("ignoreHitTest")
+    final func ignoreHitTest() -> Bool {
+        guard let offset = Self.flagsOffset else { return false }
+        return objcObject.load(fromByteOffset: offset + 1, as: UInt8.self) & 1 != 0
+    }
+
+    @ObjCMethod("setIgnoreHitTest:")
+    final func setIgnoreHitTest(_ ignore: Bool) {
+        guard let offset = Self.flagsOffset else { return }
+        let flags = objcObject.advanced(by: offset + 1).assumingMemoryBound(to: UInt8.self)
+        flags.pointee = (flags.pointee & ~1) | (ignore ? 1 : 0)
+    }
+
     /// The deepest visible view at `point`, in the superview's coordinates.
     @ObjCMethod("hitTest:")
     func hitTest(_ point: CGPoint) -> NSView? {
@@ -1360,7 +1490,7 @@ open class NSView: NSResponder {
         for subview in subviews.reversed() {
             if let hit = Send.hitTest(subview.objcObject, local) { return NSView.wrap(hit) }
         }
-        return self
+        return ignoreHitTest() ? nil : self
     }
 
     @ObjCMethod("mouse:inRect:") func mouse(_ point: CGPoint, in rect: CGRect) -> Bool { rect.contains(point) }

@@ -296,6 +296,18 @@ public func CFBundleCopyExecutableArchitecturesForURL(_ url: id?) -> id? {
     return MachOFiles.architectures(bundleDirectoryPath(url))
 }
 
+/// The architecture Perry would load for this bundle, or zero when none fits.
+@c(__CFBundleGetPreferredExecutableArchitecture)
+public func CFBundleGetPreferredExecutableArchitecture(_ bundle: id?) -> Int32 {
+    MachOFiles.isLoadable(Bundles.storage(bundle)?.executablePath) ? MachOFiles.processCPUType : 0
+}
+
+@c(__CFBundleGetPreferredExecutableArchitectureForURL)
+public func CFBundleGetPreferredExecutableArchitectureForURL(_ url: id?) -> Int32 {
+    let path = bundleStorage(at: url)?.executablePath ?? bundleDirectoryPath(url)
+    return MachOFiles.isLoadable(path) ? MachOFiles.processCPUType : 0
+}
+
 /// Whether the executable could be loaded; the error is +1.
 @c(_CFBundlePreflightExecutable)
 public func CFBundlePreflightExecutable(_ bundle: id?, _ error: UnsafeMutablePointer<id?>?) -> Bool {

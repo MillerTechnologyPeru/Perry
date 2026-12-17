@@ -4,8 +4,8 @@ import PerryObjCInterop
 // Mac apps' alone: armv7 runs only iOS apps, so it has none of this.
 #if !arch(arm)
 // HIServices' Process Manager, which ApplicationServices re-exports and the
-// loader maps here on every Mac architecture: the program is the only process there is, and
-// the front one. Its serial number is { 0, pid }; kCurrentProcess ({ 0, 2 })
+// loader maps here on every Mac architecture. The program is the only process
+// Perry can enumerate once it has registered. Its serial number is { 0, pid }; kCurrentProcess ({ 0, 2 })
 // names it too. Apps link these weakly, as Apple deprecated them, and call
 // them without checking.
 
@@ -14,7 +14,25 @@ private let paramErr: Int16 = -50
 private let procNotFound: Int16 = -600
 
 enum Processes {
+    private static let lock = Lock()
+    nonisolated(unsafe) private static var registered = false
+
     static var own: (UInt32, UInt32) { (0, UInt32(getpid())) }
+
+    static func register() {
+        lock.withLock { registered = true }
+    }
+
+    /// AppKit checks in when it creates the shared application. An app can
+    /// search for another copy before that happens.
+    static var isRegistered: Bool {
+        if lock.withLock({ registered }) { return true }
+        guard let lookup = providerSymbolLookup,
+              let slot = "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit".withCString({ library in
+                  "_NSApp".withCString { lookup(library, $0) }
+              }) else { return false }
+        return slot.load(as: UnsafeMutableRawPointer?.self) != nil
+    }
 
     /// The serial number at `psn`, if it names this process.
     static func isOwn(_ psn: UnsafeRawPointer?) -> Bool {
@@ -56,10 +74,10 @@ public func GetCurrentProcess(_ psn: UnsafeMutableRawPointer?) -> Int16 {
 }
 
 /// OSStatus _RegisterApplication(CFDictionaryRef, ProcessSerialNumber *):
-/// the Process Manager's private sign-in of an app: the program is
-/// registered already, as the current process.
+/// the Process Manager's private sign-in of an app.
 @c(__RegisterApplication)
 public func _RegisterApplication(_ info: UnsafeRawPointer?, _ psn: UnsafeMutableRawPointer?) -> Int32 {
+    Processes.register()
     if psn != nil { Processes.store(psn) }
     return 0
 }
@@ -93,12 +111,12 @@ public func GetProcessPID(_ psn: UnsafeRawPointer?, _ pid: UnsafeMutablePointer<
 }
 
 /// OSErr GetNextProcess(ProcessSerialNumber *): from kNoProcess ({ 0, 0 })
-/// this process, then procNotFound.
+/// the registered application, then procNotFound.
 @c(_GetNextProcess)
 public func GetNextProcess(_ psn: UnsafeMutableRawPointer?) -> Int16 {
     guard let psn else { return paramErr }
     let high = psn.loadUnaligned(as: UInt32.self), low = psn.loadUnaligned(fromByteOffset: 4, as: UInt32.self)
-    guard high == 0, low == 0 else {
+    guard high == 0, low == 0, Processes.isRegistered else {
         psn.storeBytes(of: UInt64(0), as: UInt64.self)
         return procNotFound
     }
@@ -118,10 +136,14 @@ public func SameProcess(_ first: UnsafeRawPointer?, _ second: UnsafeRawPointer?,
 @c(_SetFrontProcess)
 public func SetFrontProcess(_ psn: UnsafeRawPointer?) -> Int16 { Processes.isOwn(psn) ? noErr : procNotFound }
 
-/// OSStatus TransformProcessType(const ProcessSerialNumber *, type): the
-/// program is a foreground app already.
+/// OSStatus TransformProcessType(const ProcessSerialNumber *, type): make
+/// this process visible to application enumeration after promotion.
 @c(_TransformProcessType)
-public func TransformProcessType(_ psn: UnsafeRawPointer?, _ type: UInt32) -> Int32 { Processes.isOwn(psn) ? 0 : Int32(procNotFound) }
+public func TransformProcessType(_ psn: UnsafeRawPointer?, _ type: UInt32) -> Int32 {
+    guard Processes.isOwn(psn) else { return Int32(procNotFound) }
+    Processes.register()
+    return 0
+}
 
 /// OSStatus SetApplicationIsDaemon(Boolean): whether the app shows in the
 /// Dock; there is no Dock to leave here.

@@ -57,6 +57,12 @@ enum FileManagers {
     /// their home as they did.
     static func directories(_ kind: UInt, _ domains: UInt) -> [String] {
         guard let home = directory(kind) else { return [] }
+        if domains & 8 != 0, kind == 5 || kind == 101 {
+            var paths = domains & 1 != 0 ? [home] : []
+            if domains & 2 != 0, let local = localDirectory(kind) { paths.append(local) }
+            paths.append("/System/Library")
+            return paths
+        }
         guard domains & 2 != 0, let local = localDirectory(kind), local != home else { return [home] }
         return [home, local]
     }
@@ -169,7 +175,7 @@ final class NSFileManager: NSObject {
     }
 
     @ObjCMethod("fileExistsAtPath:")
-    func exists(atPath path: String?) -> Bool { path.map { files.fileExists(atPath: Tasks.program($0)) } ?? false }
+    func exists(atPath path: String?) -> Bool { exists(atPath: path, isDirectory: nil) }
 
     /// The name Finder shows: the last path component, without the
     /// extension of a bundle (.app and the like), whose extension Finder
@@ -201,8 +207,18 @@ final class NSFileManager: NSObject {
     @ObjCMethod("fileExistsAtPath:isDirectory:")
     func exists(atPath path: String?, isDirectory: UnsafeMutablePointer<Bool>?) -> Bool {
         guard let path else { return false }
-        guard let directory = FileManagers.isDirectory(Tasks.program(path)) else { return false }
-        isDirectory?.pointee = directory
+        if let directory = FileManagers.isDirectory(Tasks.program(path)) {
+            isDirectory?.pointee = directory
+            return true
+        }
+        guard path.hasPrefix("/System/Library/"), path.hasSuffix(".framework") else { return false }
+        // Apps can check for a framework directory before passing it to CFBundle.
+        if let rooted = Bundles.darwinRootFile(path), let directory = FileManagers.isDirectory(rooted) {
+            isDirectory?.pointee = directory
+            return true
+        }
+        guard Bundles.providedFramework(path) != nil else { return false }
+        isDirectory?.pointee = true
         return true
     }
 

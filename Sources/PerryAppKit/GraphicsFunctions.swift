@@ -42,6 +42,10 @@ enum Compositing {
     /// the context's state as it was afterwards.
     static func drawing(_ operation: UInt, _ draw: (CGRef) -> Void) {
         guard let context = NSGraphicsContext.currentCG else { return }
+        drawing(operation, in: context, draw)
+    }
+
+    static func drawing(_ operation: UInt, in context: CGRef, _ draw: (CGRef) -> Void) {
         let mode = blendMode(operation)
         guard mode != 0, let setBlendMode = blendModeFunction else { return draw(context) }
         CG.saveGState(context)

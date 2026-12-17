@@ -66,6 +66,14 @@ open class NSApplication: NSResponder {
     @ObjCMethod("servicesProvider") func appServicesProvider() -> NSObject? { servicesProvider }
     @ObjCMethod("setServicesProvider:") func setServicesProvider(_ provider: NSObject?) { servicesProvider = provider }
 
+    @ObjCMethod("reportException:")
+    func reportException(_ exception: NSObject?) {
+        guard let exception else { return }
+        let name = Send.object(exception.objcObject, "name").map { NSObject($0).stringValue } ?? "NSException"
+        let reason = Send.object(exception.objcObject, "reason").map { NSObject($0).stringValue }
+        appKitWarning(reason.map { "\(name): \($0)" } ?? name)
+    }
+
     /// Tells the delegate, then posts the notification.
     func notify(_ selector: String, _ name: String, userInfo: NSObject? = nil) {
         let notification = NSNotification.make(name: name, object: self, userInfo: userInfo)
@@ -74,6 +82,12 @@ open class NSApplication: NSResponder {
     }
 
     // MARK: Launching and running
+
+    @ObjCMethod("isLaunchedForTesting")
+    func isLaunchedForTesting() -> Bool {
+        guard let controller = Classes.named("NSApplicationTestingController") else { return false }
+        return Send.object(controller.pointer, "sharedTestingController") != nil
+    }
 
     @ObjCMethod("finishLaunching")
     func finishLaunching() {
@@ -314,6 +328,8 @@ open class NSApplication: NSResponder {
     @ObjCMethod("terminate:")
     func terminate(_ sender: NSObject?) {
         guard !terminationPending else { return }
+        let selector = "preventsApplicationTerminationWhenModal"
+        if Send.bool(modalWindow?.objcObject, selector) || Sheets.sheets.contains(where: { Send.bool($0.sheet.objcObject, selector) }) { return }
         terminationPending = true
         switch Send.reply(delegateObject, "applicationShouldTerminate:", objcObject) {
         case 0:

@@ -15,7 +15,7 @@ import PerryObjCInterop
 // returns once the exported object has handled it.
 
 /// A mutex around some state.
-private final class Lock: @unchecked Sendable {
+final class XPCLock: @unchecked Sendable {
     private let mutex = UnsafeMutablePointer<pthread_mutex_t>.allocate(capacity: 1)
 
     init() { pthread_mutex_init(mutex, nil) }
@@ -47,11 +47,11 @@ private func entry(_ dictionary: id?, _ key: String) -> id? {
 
 // MARK: - Interfaces
 
-/// What an NSXPCInterface was made for. Nothing is encoded here, so the
-/// classes arguments may be are not kept; the XPC types set are, to be
-/// asked for again.
+/// Protocol and argument configuration for an NSXPCInterface.
 final class InterfaceStorage {
     var proto: id?
+    let classMonitor = Monitor()
+    var argumentClasses: [String: ObjCObject] = [:]
     /// xpc_type_t, by selector, argument and whether of the reply.
     var xpcTypes: [String: UnsafeMutableRawPointer] = [:]
 
@@ -90,10 +90,30 @@ public class NSXPCInterface: NSObject {
     }
 
     @ObjCMethod("setClasses:forSelector:argumentIndex:ofReply:")
-    func setClasses(_ classes: UnsafeMutableRawPointer?, selector: UnsafeRawPointer?, argument: UInt, ofReply: Bool) {}
+    func setClasses(_ classes: id?, selector: UnsafeRawPointer?, argument: UInt, ofReply: Bool) {
+        guard let storage = Storage.get(objcObject, as: InterfaceStorage.self) else { return }
+        let key = InterfaceStorage.key(selector, argument, ofReply)
+        let copy = classes.flatMap { send($0, "copy") }
+        storage.classMonitor.locked {
+            storage.argumentClasses[key] = copy.map(ObjCObject.init)
+        }
+        ObjC.release(copy)
+    }
+
+    @ObjCMethod("setClass:forSelector:argumentIndex:ofReply:")
+    func setClass(_ objectClass: id?, selector: UnsafeRawPointer?, argument: UInt, ofReply: Bool) {
+        let classes = objectClass.flatMap { send(classNamed("NSSet"), "setWithObject:", $0) }
+        setClasses(classes, selector: selector, argument: argument, ofReply: ofReply)
+    }
 
     @ObjCMethod("classesForSelector:argumentIndex:ofReply:")
-    func classes(selector: UnsafeRawPointer?, argument: UInt, ofReply: Bool) -> UnsafeMutableRawPointer? { nil }
+    func classes(selector: UnsafeRawPointer?, argument: UInt, ofReply: Bool) -> id? {
+        guard let storage = Storage.get(objcObject, as: InterfaceStorage.self) else { return nil }
+        let key = InterfaceStorage.key(selector, argument, ofReply)
+        return storage.classMonitor.locked {
+            ObjC.autorelease(ObjC.retain(storage.argumentClasses[key]?.id))
+        }
+    }
 
     @ObjCMethod("setInterface:forSelector:argumentIndex:ofReply:")
     func setInterface(_ interface: UnsafeMutableRawPointer?, selector: UnsafeRawPointer?, argument: UInt, ofReply: Bool) {}
@@ -131,12 +151,51 @@ final class ConnectionStorage {
     var invalidationHandler: id?
     var invalidated = false
     var serviceName: String?
+    private let queueMonitor = Monitor()
+    private var queue: ObjCObject?
+    #if arch(x86_64)
+    private let namedLock = XPCLock()
+    private var stream: NamedXPCStream?
+
+    var namedStream: NamedXPCStream? {
+        namedLock.with {
+            if stream == nil, resumed, !invalidated, let serviceName {
+                let descriptor = perry_xpc_connect(serviceName)
+                if descriptor >= 0 { stream = NamedXPCStream(descriptor) }
+            }
+            return stream
+        }
+    }
+
+    func attach(_ stream: NamedXPCStream) {
+        namedLock.with { self.stream = stream }
+    }
+
+    func closeNamedStream() {
+        namedLock.with {
+            stream?.invalidate()
+            stream = nil
+        }
+    }
+    #endif
     /// The endpoint it was made with (retained), and the listener's state.
     var endpoint: ObjCObject?
     var listener: ListenerStorage?
     var resumed = false
     /// The listener's end, which this end keeps (+1) once accepted.
     var acceptedPeer: id?
+
+    var callbackQueue: ObjCObject? { queueMonitor.locked { queue } }
+
+    func setCallbackQueue(_ queue: id) {
+        queueMonitor.locked { self.queue = ObjCObject(queue) }
+    }
+
+    @discardableResult
+    func deliverOnQueue(_ body: @escaping () -> Void) -> Bool {
+        guard let queue = callbackQueue else { return false }
+        return DispatchedWork.async(queue.id, body)
+    }
 
     func replace(_ old: inout id?, with new: id?) {
         _ = ObjC.retain(new)
@@ -149,10 +208,12 @@ final class ConnectionStorage {
 /// the error handler it was asked with (retained).
 final class ProxyStorage {
     let connection: ConnectionStorage
+    let synchronous: Bool
     var errorHandler: id?
 
-    init(_ connection: ConnectionStorage, errorHandler: id? = nil) {
+    init(_ connection: ConnectionStorage, errorHandler: id? = nil, synchronous: Bool = false) {
         self.connection = connection
+        self.synchronous = synchronous
         self.errorHandler = errorHandler.flatMap { ObjC.retainBlock($0) }
     }
 
@@ -170,9 +231,9 @@ public class PerryXPCProxy: NSObject {
         proxyClass = cls.storage
     }
 
-    static func make(for connection: ConnectionStorage, errorHandler: id? = nil) -> id? {
+    static func make(for connection: ConnectionStorage, errorHandler: id? = nil, synchronous: Bool = false) -> id? {
         guard let object = Storage.allocate(UnsafeMutableRawPointer(proxyClass)) else { return nil }
-        Storage.set(object, ProxyStorage(connection, errorHandler: errorHandler))
+        Storage.set(object, ProxyStorage(connection, errorHandler: errorHandler, synchronous: synchronous))
         return ObjC.autorelease(object)
     }
 
@@ -183,10 +244,7 @@ public class PerryXPCProxy: NSObject {
     @ObjCMethod("forwardingTargetForSelector:")
     func forwardingTarget(_ selector: UnsafeRawPointer?) -> UnsafeMutableRawPointer? { target }
 
-    /// With no peer (a service by name, which doesn't run here), a message
-    /// in the remote interface's protocol is taken and dropped, as Darwin's
-    /// proxy drops one to a service it can't reach: its signature is the
-    /// protocol's, and the error handler hears NSXPCConnectionInvalid.
+    /// Forward messages for a named service using its remote interface.
     @ObjCMethod("methodSignatureForSelector:")
     func methodSignature(_ selector: UnsafeRawPointer?) -> UnsafeMutableRawPointer? {
         guard let selector, let types = protocolTypes(selector) else { return nil }
@@ -195,15 +253,36 @@ public class PerryXPCProxy: NSObject {
 
     @ObjCMethod("forwardInvocation:")
     func forwardInvocation(_ invocation: UnsafeMutableRawPointer?) {
-        guard let storage = Storage.get(objcObject, as: ProxyStorage.self), let handler = storage.errorHandler else { return }
+        guard let storage = Storage.get(objcObject, as: ProxyStorage.self) else { return }
+        #if arch(x86_64)
+        if storage.connection.serviceName != nil, let invocation, let arguments = Invocations.storage(invocation) {
+            if storage.synchronous {
+                if !NamedXPC.call(arguments, on: storage.connection, synchronous: true) { Self.reportFailure(storage) }
+            } else {
+                _ = send(invocation, "retainArguments")
+                let owned = ObjCObject(invocation)
+                ItemProviderQueue.background {
+                    if let arguments = Invocations.storage(owned.id),
+                       !NamedXPC.call(arguments, on: storage.connection) { Self.reportFailure(storage) }
+                }
+            }
+            return
+        }
+        #endif
+        Self.reportFailure(storage)
+    }
+
+    private static func reportFailure(_ storage: ProxyStorage) {
+        guard let handler = storage.errorHandler else { return }
         storage.errorHandler = nil
         let error = Errors.autoreleased(domain: Errors.cocoaDomain, code: 4099,
                                         description: "Couldn’t communicate with a helper application.")
             .map { ObjCObject($0) }
         let block = ObjCObject(objCOwned: handler)
-        ItemProviderQueue.background {
+        let deliver = {
             Blocks.invoke(block.id, as: (@convention(c) (id, id?) -> Void).self)(block.id, error?.id)
         }
+        if !storage.connection.deliverOnQueue(deliver) { ItemProviderQueue.background(deliver) }
     }
 
     /// A selector's type encoding in the remote interface's protocol, or in
@@ -311,11 +390,25 @@ public class NSXPCConnection: NSObject {
     @ObjCMethod("serviceName") func serviceName() -> String? { storage?.serviceName }
     @ObjCMethod("endpoint") func endpoint() -> UnsafeMutableRawPointer? { storage?.endpoint?.id }
 
-    /// The connection whose message is being handled: messages here go
-    /// straight to the exported object, with no connection in between, so
-    /// none.
+    @ObjCMethod("_queue")
+    func callbackQueue() -> UnsafeMutableRawPointer? {
+        ObjC.autorelease(ObjC.retain(storage?.callbackQueue?.id))
+    }
+
+    @ObjCMethod("_setQueue:")
+    func setCallbackQueue(_ queue: UnsafeMutableRawPointer?) {
+        guard let queue else { Exceptions.raise(name: "NSInvalidArgumentException", reason: "An XPC connection requires a nonnull queue.") }
+        storage?.setCallbackQueue(queue)
+    }
+
     @ObjCClassMethod("currentConnection")
-    static func currentConnection(_ cls: ObjCClass) -> UnsafeMutableRawPointer? { nil }
+    static func currentConnection(_ cls: ObjCClass) -> UnsafeMutableRawPointer? {
+        #if arch(x86_64)
+        return NamedXPC.currentConnection
+        #else
+        return nil
+        #endif
+    }
 
     @ObjCMethod("remoteObjectInterface")
     func remoteObjectInterface() -> UnsafeMutableRawPointer? { storage?.remoteInterface }
@@ -373,13 +466,18 @@ public class NSXPCConnection: NSObject {
     }
 
     @ObjCMethod("synchronousRemoteObjectProxyWithErrorHandler:")
-    func synchronousRemoteObjectProxy(errorHandler: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? { remoteObjectProxy() }
+    func synchronousRemoteObjectProxy(errorHandler: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+        storage.flatMap { PerryXPCProxy.make(for: $0, errorHandler: errorHandler, synchronous: true) }
+    }
 
     /// Connects an endpoint's connection to its listener, once both are resumed.
     @ObjCMethod("resume")
     func resume() {
         guard let storage, !storage.resumed, !storage.invalidated else { return }
         storage.resumed = true
+        #if arch(x86_64)
+        if storage.serviceName != nil { _ = storage.namedStream }
+        #endif
         guard let listener = storage.listener else { return }
         if listener.resumed {
             NSXPCListener.accept(objcObject, listener)
@@ -396,30 +494,66 @@ public class NSXPCConnection: NSObject {
     @ObjCMethod("scheduleSendBarrierBlock:")
     func scheduleSendBarrierBlock(_ block: UnsafeMutableRawPointer?) {
         guard let block = block.flatMap({ ObjC.retainBlock($0) }).map({ ObjCObject(objCOwned: $0) }) else { return }
-        ItemProviderQueue.background {
+        let deliver = {
             Blocks.invoke(block.id, as: (@convention(c) (id) -> Void).self)(block.id)
         }
+        if storage?.deliverOnQueue(deliver) != true { ItemProviderQueue.background(deliver) }
     }
 
     @ObjCMethod("auditSessionIdentifier") func auditSessionIdentifier() -> Int32 { 0 }
     @ObjCMethod("auditToken") func auditToken() -> Int { 0 }
-    @ObjCMethod("processIdentifier") func processIdentifier() -> Int32 { getpid() }
-    @ObjCMethod("effectiveUserIdentifier") func effectiveUserIdentifier() -> UInt32 { geteuid() }
-    @ObjCMethod("effectiveGroupIdentifier") func effectiveGroupIdentifier() -> UInt32 { getegid() }
+
+    /// Ask the launcher whether it attested the guest on this connection.
+    @ObjCMethod("valueForEntitlement:")
+    func valueForEntitlement(_ entitlement: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+        #if arch(x86_64)
+        if let name = Strings.value(of: entitlement), let peer = storage?.namedStream?.credentials {
+            return NamedXPCEntitlements.value(name, forPeer: peer.0)
+        }
+        #endif
+        return nil
+    }
+
+    @ObjCMethod("processIdentifier") func processIdentifier() -> Int32 {
+        #if arch(x86_64)
+        if let peer = storage?.namedStream?.credentials { return peer.0 }
+        #endif
+        return getpid()
+    }
+    @ObjCMethod("effectiveUserIdentifier") func effectiveUserIdentifier() -> UInt32 {
+        #if arch(x86_64)
+        if let peer = storage?.namedStream?.credentials { return peer.1 }
+        #endif
+        return geteuid()
+    }
+    @ObjCMethod("effectiveGroupIdentifier") func effectiveGroupIdentifier() -> UInt32 {
+        #if arch(x86_64)
+        if let peer = storage?.namedStream?.credentials { return peer.2 }
+        #endif
+        return getegid()
+    }
 
     @ObjCMethod("invalidate")
     func invalidate() {
         guard let storage, !storage.invalidated else { return }
         storage.invalidated = true
+        #if arch(x86_64)
+        storage.closeNamedStream()
+        #endif
         storage.listener?.pending.removeAll { $0.id == objcObject }
         if let handler = storage.invalidationHandler {
-            Blocks.invoke(handler, as: (@convention(c) (id) -> Void).self)(handler)
+            let block = ObjCObject(handler)
+            let deliver = { Blocks.invoke(block.id, as: (@convention(c) (id) -> Void).self)(block.id) }
+            if !storage.deliverOnQueue(deliver) { deliver() }
         }
     }
 
     @ObjCMethod("dealloc")
     func dealloc() {
         if let storage {
+            #if arch(x86_64)
+            storage.closeNamedStream()
+            #endif
             storage.peer?.peer = nil
             storage.peer = nil
             for old in [storage.remoteInterface, storage.exportedInterface, storage.exportedObject,
@@ -440,14 +574,16 @@ final class ListenerStorage {
     var delegate: id?
     var resumed = false
     var invalidated = false
+    #if arch(x86_64)
+    var serviceName: String?
+    var namedListener: NamedXPCListener?
+    #endif
     /// Connections to an endpoint, resumed before the listener was.
     var pending: [ObjCObject] = []
 }
 
-/// An NSXPCListener. A service's (+serviceListener, a Mach service's) is
-/// never connected to, as no other process runs here; an anonymous
-/// listener's endpoint makes connections in this process, which its
-/// delegate accepts as Darwin's does, joined end to end like an extension's.
+/// Anonymous listeners join endpoints in this process. Named Mach service
+/// listeners accept connections from other Perry processes.
 @ObjCClass("NSXPCListener")
 public class NSXPCListener: NSObject {
     nonisolated(unsafe) static var listenerClass: Class!
@@ -487,7 +623,11 @@ public class NSXPCListener: NSObject {
 
     @ObjCMethod("initWithMachServiceName:")
     func initialize(name: UnsafeMutableRawPointer?) -> Self {
+        #if arch(x86_64)
+        storage.serviceName = Strings.value(of: name)
+        #else
         _ = storage
+        #endif
         return self
     }
 
@@ -504,19 +644,28 @@ public class NSXPCListener: NSObject {
         let storage = self.storage
         guard !storage.resumed, !storage.invalidated else { return }
         storage.resumed = true
+        #if arch(x86_64)
+        NSXPCListener.resumeNamed(storage)
+        #endif
         let pending = storage.pending
         storage.pending = []
         for connection in pending { NSXPCListener.accept(connection.id, storage) }
     }
 
     @ObjCMethod("activate") func activate() { resume() }
-    @ObjCMethod("suspend") func suspend() { storage.resumed = false }
+    @ObjCMethod("suspend") func suspend() {
+        storage.resumed = false
+        #if arch(x86_64)
+        storage.namedListener?.invalidate()
+        storage.namedListener = nil
+        #endif
+    }
 
     @ObjCMethod("invalidate")
     func invalidate() {
         let storage = self.storage
         storage.invalidated = true
-        storage.resumed = false
+        suspend()
         let pending = storage.pending
         storage.pending = []
         for connection in pending { _ = ObjC.send(connection.id, ObjC.selector("invalidate")) }
@@ -533,11 +682,7 @@ public class NSXPCListener: NSObject {
             _ = ObjC.send(client, ObjC.selector("invalidate"))
             return
         }
-        let selector = ObjC.selector("listener:shouldAcceptNewConnection:")
-        typealias ShouldAccept = @convention(c) (id?, SEL, id?, id?) -> Bool
-        let accepted = ObjC.sendBool(delegate, ObjC.selector("respondsToSelector:"), UnsafeMutableRawPointer(mutating: selector))
-            && unsafeBitCast(ObjC.msgSend, to: ShouldAccept.self)(delegate, selector, listenerObject, server)
-        guard accepted else {
+        guard shouldAccept(listenerObject, delegate, server) else {
             ObjC.release(server)
             _ = ObjC.send(client, ObjC.selector("invalidate"))
             return
@@ -548,9 +693,42 @@ public class NSXPCListener: NSObject {
         clientStorage.acceptedPeer = server
     }
 
+    private static func shouldAccept(_ listener: id, _ delegate: id, _ server: id) -> Bool {
+        let selector = ObjC.selector("listener:shouldAcceptNewConnection:")
+        typealias ShouldAccept = @convention(c) (id?, SEL, id?, id?) -> Bool
+        return ObjC.sendBool(delegate, ObjC.selector("respondsToSelector:"), UnsafeMutableRawPointer(mutating: selector))
+            && unsafeBitCast(ObjC.msgSend, to: ShouldAccept.self)(delegate, selector, listener, server)
+    }
+
+    #if arch(x86_64)
+    private static func resumeNamed(_ storage: ListenerStorage) {
+        guard let name = storage.serviceName, let listener = NamedXPCListener(name) else { return }
+        storage.namedListener = listener
+        listener.start { [weak storage] stream in
+            acceptNamed(storage, stream)
+        }
+    }
+
+    private static func acceptNamed(_ storage: ListenerStorage?, _ stream: NamedXPCStream) {
+        guard let storage, let listener = storage.object, let delegate = storage.delegate,
+              let server = NSXPCConnection.create() else { return }
+        let connection = ObjCObject(objCOwned: server)
+        guard let serverStorage = Storage.get(server, as: ConnectionStorage.self) else { return }
+        serverStorage.attach(stream)
+        guard shouldAccept(listener, delegate, server) else {
+            stream.invalidate()
+            return
+        }
+        NamedXPC.serve(connection, stream)
+    }
+    #endif
+
     @ObjCMethod("dealloc")
     func dealloc() {
         if let storage = Storage.get(objcObject, as: ListenerStorage.self) {
+            #if arch(x86_64)
+            storage.namedListener?.invalidate()
+            #endif
             storage.object = nil
             storage.invalidated = true
             storage.pending = []
@@ -562,7 +740,7 @@ public class NSXPCListener: NSObject {
 
 // MARK: - Extension contexts
 
-private let contextLock = Lock()
+private let contextLock = XPCLock()
 nonisolated(unsafe) private var contextConnections: [UInt: id] = [:]
 
 /// What an extension and the app that hosts it share, one on each side:

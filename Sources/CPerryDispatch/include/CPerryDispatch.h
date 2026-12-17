@@ -203,7 +203,6 @@ extern char linux_dispatch_source_type_write LINUX_DISPATCH(_dispatch_source_typ
 extern char linux_dispatch_source_type_signal LINUX_DISPATCH(_dispatch_source_type_signal);
 extern char linux_dispatch_source_type_timer LINUX_DISPATCH(_dispatch_source_type_timer);
 extern void *const linux_dispatch_data_destructor_free LINUX_DISPATCH(_dispatch_data_destructor_free);
-extern void *const linux_dispatch_data_destructor_munmap LINUX_DISPATCH(_dispatch_data_destructor_munmap);
 
 // Whether the calling thread is the main thread: its ID is the process's.
 #include <sys/syscall.h>
@@ -215,7 +214,7 @@ static inline void *perry_linux_main_q(void) { return &linux_dispatch_main_q; }
 static inline void *perry_linux_queue_attr_concurrent(void) { return &linux_dispatch_queue_attr_concurrent; }
 static inline void *perry_linux_data_empty(void) { return &linux_dispatch_data_empty; }
 static inline void *perry_linux_data_destructor_free(void) { return linux_dispatch_data_destructor_free; }
-static inline void *perry_linux_data_destructor_munmap(void) { return linux_dispatch_data_destructor_munmap; }
+void *perry_dispatch_data_create_mapped(const void *buffer, size_t size, void *queue);
 
 // MARK: - Darwin's exported data
 

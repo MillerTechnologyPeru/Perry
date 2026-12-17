@@ -1844,6 +1844,12 @@ bool darwin_os_variant_has_internal_content(const char *subsystem) {
     return false;
 }
 
+bool darwin_os_variant_has_internal_ui(const char *subsystem) DARWIN_SYMBOL(os_variant_has_internal_ui);
+bool darwin_os_variant_has_internal_ui(const char *subsystem) {
+    (void)subsystem;
+    return false;
+}
+
 bool darwin_os_variant_allows_internal_security_policies(const char *subsystem)
     DARWIN_SYMBOL(os_variant_allows_internal_security_policies);
 bool darwin_os_variant_allows_internal_security_policies(const char *subsystem) {
@@ -1852,6 +1858,36 @@ bool darwin_os_variant_allows_internal_security_policies(const char *subsystem) 
 }
 
 // MARK: - Crash reports
+
+// Perry does not automatically submit crash reports to Apple.
+bool darwin_CRIsAutoSubmitEnabled(void) DARWIN_SYMBOL(CRIsAutoSubmitEnabled);
+bool darwin_CRIsAutoSubmitEnabled(void) { return false; }
+
+// Apple's sanitizer uses rules for Darwin system paths. For Perry's host
+// paths, use a single redaction so reports cannot disclose local file names.
+void *darwin_CRCopySanitizedPath(const void *path, uint64_t options) DARWIN_SYMBOL(CRCopySanitizedPath);
+void *darwin_CRCopySanitizedPath(const void *path, uint64_t options) {
+    (void)options;
+    if (!path || !perry_system_lookup)
+        return NULL;
+
+    typedef void *(*create_string_fn)(const void *, const char *, uint32_t);
+    create_string_fn create_string = (create_string_fn)perry_system_lookup(
+        "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation",
+        "_CFStringCreateWithCString");
+    return create_string ? create_string(NULL, "<redacted>", 0x08000100) : NULL;
+}
+
+// MobileGestalt's device properties are unavailable. Its unknown-key path
+// returns no Core Foundation object and writes status 5 when given storage.
+void *darwin_MGCopyAnswerWithError(const void *key, const void *options, int32_t *status)
+    DARWIN_SYMBOL(MGCopyAnswerWithError);
+void *darwin_MGCopyAnswerWithError(const void *key, const void *options, int32_t *status) {
+    (void)key;
+    (void)options;
+    if (status) *status = 5;
+    return NULL;
+}
 
 void darwin_abort_report_np(const char *format, ...) DARWIN_SYMBOL(abort_report_np);
 void darwin_abort_report_np(const char *format, ...) {
@@ -2092,6 +2128,18 @@ static struct notify_port_registration *notify_ports;
 // that is not under thermal pressure.
 const char *const darwin_kOSThermalNotificationPressureLevelName DARWIN_SYMBOL(kOSThermalNotificationPressureLevelName) =
     "com.apple.system.thermalpressurelevel";
+
+// The Apple diagnostic collector is unavailable here. Report the same
+// zero handle that os_state_add_handler returns when collection is disabled.
+uint64_t darwin_os_state_add_handler(void *queue, const void *handler) DARWIN_SYMBOL(os_state_add_handler);
+uint64_t darwin_os_state_add_handler(void *queue, const void *handler) {
+    (void)queue;
+    (void)handler;
+    return 0;
+}
+
+void darwin_os_state_remove_handler(uint64_t handle) DARWIN_SYMBOL(os_state_remove_handler);
+void darwin_os_state_remove_handler(uint64_t handle) { (void)handle; }
 
 uint32_t darwin_notify_register_dispatch(const char *name, int *token, void *queue, void *handler)
     DARWIN_SYMBOL(notify_register_dispatch);

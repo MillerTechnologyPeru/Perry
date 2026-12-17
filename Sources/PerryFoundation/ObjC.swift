@@ -60,6 +60,8 @@ enum ObjC {
     /// optional, instance or class), malloc'd pairs of selector and types.
     nonisolated(unsafe) static var protocolMethods:
         (@convention(c) (id?, Bool, Bool, UnsafeMutablePointer<UInt32>?) -> UnsafeMutableRawPointer?)?
+    nonisolated(unsafe) static var extendedProtocolTypes:
+        (@convention(c) (id?, SEL, Bool, Bool) -> SEL?)?
 
     /// Binds every function; false if libobjc is missing one.
     static func load(_ lookup: Lookup) -> Bool {
@@ -112,6 +114,8 @@ enum ObjC {
         ivarType = bind("_ivar_getTypeEncoding", (@convention(c) (UnsafeMutableRawPointer?) -> SEL?).self)
         protocolMethods = bind("_protocol_copyMethodDescriptionList",
                                (@convention(c) (id?, Bool, Bool, UnsafeMutablePointer<UInt32>?) -> UnsafeMutableRawPointer?).self)
+        extendedProtocolTypes = bind("__protocol_getMethodTypeEncoding",
+                                     (@convention(c) (id?, SEL, Bool, Bool) -> SEL?).self)
         if let vtable = lookup("_objc_ehtype_vtable") {
             perry_foundation_set_exception_type_vtable(vtable + 2 * MemoryLayout<UnsafeRawPointer>.size)
         }

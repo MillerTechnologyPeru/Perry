@@ -18,7 +18,7 @@ typedef struct {
     double minimum, maximum;
 } AudioValueRange;
 
-enum { SYSTEM = 1, DEVICE = 2, STREAM = 3, RATE = 48000, CHANNELS = 2, FRAMES = 512 };
+enum { SYSTEM = 1, DEVICE = PERRY_OUTPUT_DEVICE_ID, STREAM = 3, RATE = 48000, CHANNELS = 2, FRAMES = 512 };
 
 #define kAudioHardwareUnknownPropertyError FOURCC('w', 'h', 'o', '?')
 #define kAudioHardwareBadObjectError FOURCC('!', 'o', 'b', 'j')
@@ -322,6 +322,13 @@ OSStatus darwin_AudioHardwareGetProperty(uint32_t property, uint32_t *size, void
 OSStatus darwin_AudioHardwareGetProperty(uint32_t property, uint32_t *size, void *data) {
     AudioObjectPropertyAddress address = hardware_address(property);
     return darwin_AudioObjectGetPropertyData(1, &address, 0, NULL, size, data);
+}
+
+OSStatus darwin_AudioHardwareSetProperty(uint32_t property, uint32_t size, const void *data) DARWIN_SYMBOL(AudioHardwareSetProperty);
+OSStatus darwin_AudioHardwareSetProperty(uint32_t property, uint32_t size, const void *data) {
+    AudioObjectPropertyAddress address = hardware_address(property);
+    if (!data) return kAudioHardwareIllegalOperationError;
+    return darwin_AudioObjectSetPropertyData(SYSTEM, &address, 0, NULL, size, data);
 }
 
 OSStatus darwin_AudioDeviceGetPropertyInfo(uint32_t device, uint32_t channel, uint8_t is_input, uint32_t property,

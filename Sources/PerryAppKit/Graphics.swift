@@ -345,6 +345,7 @@ open class NSColor: NSObject {
         let accent: (CGFloat, CGFloat, CGFloat) = (0.04, 0.52, 1.0)
         return [
             "windowBackgroundColor": (0.196, 0.196, 0.196, 1), "underPageBackgroundColor": (0.157, 0.157, 0.157, 1),
+            "contentBackgroundColor": (0.118, 0.118, 0.118, 1),
             // A source list's (sidebar's) background, which nibs keep as a
             // System color with the selection's blue as its fallback.
             "_sourceListBackgroundColor": (0.176, 0.176, 0.176, 1),
@@ -410,6 +411,7 @@ open class NSColor: NSObject {
             "orangeColor": (1, 0.5, 0, 1), "brownColor": (0.6, 0.4, 0.2, 1), "purpleColor": (0.5, 0, 0.5, 1),
             "cyanColor": (0, 1, 1, 1), "magentaColor": (1, 0, 1, 1),
             "windowBackgroundColor": (0.925, 0.925, 0.925, 1), "underPageBackgroundColor": (0.59, 0.59, 0.59, 1),
+            "contentBackgroundColor": (1, 1, 1, 1),
             "_sourceListBackgroundColor": (0.91, 0.91, 0.92, 1),
             "controlColor": (1, 1, 1, 1), "controlBackgroundColor": (1, 1, 1, 1), "textBackgroundColor": (1, 1, 1, 1),
             "controlTextColor": (0, 0, 0, 0.85), "textColor": (0, 0, 0, 1), "labelColor": (0, 0, 0, 0.85),
@@ -456,6 +458,7 @@ open class NSColor: NSObject {
     @ObjCClassMethod("cyanColor") static func cyanColor() -> NSColor { system("cyanColor")! }
     @ObjCClassMethod("magentaColor") static func magentaColor() -> NSColor { system("magentaColor")! }
     @ObjCClassMethod("windowBackgroundColor") static func windowBackgroundColor() -> NSColor { system("windowBackgroundColor")! }
+    @ObjCClassMethod("contentBackgroundColor") static func contentBackgroundColor() -> NSColor { system("contentBackgroundColor")! }
     @ObjCClassMethod("underPageBackgroundColor") static func underPageBackgroundColor() -> NSColor { system("underPageBackgroundColor")! }
     @ObjCClassMethod("controlColor") static func controlColor() -> NSColor { system("controlColor")! }
     @ObjCClassMethod("knobColor") static func knobColor() -> NSColor { system("knobColor")! }
@@ -865,11 +868,20 @@ open class NSFont: NSObject {
     static func font(descriptor: NSObject?, size: CGFloat) -> NSFont? { descriptor?.as(NSFontDescriptor.self)?.font(size: size) ?? system(size: size) }
     @ObjCClassMethod("preferredFontForTextStyle:options:")
     static func preferredFont(forTextStyle style: String?, options: NSObject?) -> NSFont {
-        let sizes = ["NSCTFontUIFontTextStyleLargeTitle": 26.0, "NSCTFontUIFontTextStyleTitle1": 22, "NSCTFontUIFontTextStyleTitle2": 17,
-                     "NSCTFontUIFontTextStyleTitle3": 15, "NSCTFontUIFontTextStyleHeadline": 13, "NSCTFontUIFontTextStyleSubhead": 11,
-                     "NSCTFontUIFontTextStyleBody": 13, "NSCTFontUIFontTextStyleCallout": 12, "NSCTFontUIFontTextStyleFootnote": 10,
-                     "NSCTFontUIFontTextStyleCaption1": 10, "NSCTFontUIFontTextStyleCaption2": 10]
-        return system(size: CGFloat(sizes[style ?? ""] ?? 13), weight: style == "NSCTFontUIFontTextStyleHeadline" ? 0.4 : 0)
+        guard let style, let prefix = ["UICTFontTextStyle", "NSCTFontUIFontTextStyle"].first(where: { style.hasPrefix($0) }) else {
+            return system(size: 13)
+        }
+        let name = style.dropFirst(prefix.count)
+        let sizes: [Substring: CGFloat] = ["Title0": 26, "LargeTitle": 26, "Title1": 22, "Title2": 17, "Title3": 15,
+                                          "Headline": 13, "Subhead": 11, "Body": 13, "Callout": 12, "Footnote": 10,
+                                          "Caption1": 10, "Caption2": 10]
+        return system(size: sizes[name] ?? 13, weight: name == "Headline" ? 0.4 : 0)
+    }
+    @ObjCClassMethod("preferredFontForTextStyle:addingSymbolicTraits:")
+    static func preferredFont(forTextStyle style: String?, addingSymbolicTraits traits: UInt32) -> NSFont {
+        let font = preferredFont(forTextStyle: style, options: nil)
+        return font.with(bold: font.bold || traits & FontTraits.bold != 0,
+                         italic: font.italic || traits & FontTraits.italic != 0)
     }
     @ObjCClassMethod("systemFontSize") static func systemFontSize() -> CGFloat { 13 }
     @ObjCClassMethod("smallSystemFontSize") static func smallSystemFontSize() -> CGFloat { 11 }
@@ -1100,6 +1112,11 @@ open class NSFontManager: NSObject {
 
 @ObjCClass("NSImage")
 open class NSImage: NSObject {
+    override public class var objCInstanceVariables: [ObjCInstanceVariable] {
+        [ObjCInstanceVariable("_perryAccessibilityDescription", types: "@")]
+    }
+    private static let accessibilityDescriptionOffset = ObjCRuntime.ivarOffset(NSImage.objCClass, "_perryAccessibilityDescription")!
+
     var size = CGSize.zero
     var name: String?
     var path: String?
@@ -1126,6 +1143,18 @@ open class NSImage: NSObject {
     var drawingHandler: ObjCBlock?
     var drawing: ((CGRect) -> Void)?
     var handlerFlipped = false
+    private final var accessibilityObject: UnsafeMutableRawPointer? {
+        objcObject.load(fromByteOffset: Self.accessibilityDescriptionOffset, as: UnsafeMutableRawPointer?.self)
+    }
+    private final var accessibilityText: String? {
+        get { accessibilityObject.map { String(objCArgument: $0) } }
+        set {
+            let old = accessibilityObject
+            let replacement = ObjCRuntime.retain(newValue?.objCArgument())
+            objcObject.storeBytes(of: replacement, toByteOffset: Self.accessibilityDescriptionOffset, as: UnsafeMutableRawPointer?.self)
+            ObjCRuntime.release(old)
+        }
+    }
 
     nonisolated(unsafe) static var named: [String: NSImage] = [:]
 
@@ -1212,7 +1241,10 @@ open class NSImage: NSObject {
         }
     }
 
-    deinit { if let cgImage { CG.release(cgImage) } }
+    deinit {
+        ObjCRuntime.release(accessibilityObject)
+        if let cgImage { CG.release(cgImage) }
+    }
 
     /// The image's file in the main bundle's resources, by name.
     /// The file for a named image in a bundle's resources.
@@ -1443,11 +1475,69 @@ open class NSImage: NSObject {
     /// system font's size, whatever the configuration.
     @ObjCMethod("imageWithSymbolConfiguration:")
     func image(withSymbolConfiguration configuration: NSObject?) -> NSImage? { self }
+
+    /// Asset catalogs supply static renditions for symbols whose layers Perry
+    /// cannot yet vary with the requested value.
+    @ObjCClassMethod("imageWithSymbolName:variableValue:")
+    static func image(symbolName name: String?, variableValue _: Double) -> NSImage? {
+        guard let name else { return nil }
+        if let image = catalogSymbol(named: name, in: AppKitAssets.main) { return image }
+        let image = NSImage(size: .zero)
+        image.load(named: name)
+        if image.path != nil { return image }
+        let symbol = self.image(systemSymbolName: name, accessibilityDescription: nil)
+        return symbol?.path != nil || symbol?.drawing != nil || symbol?.cgImage != nil ? symbol : nil
+    }
+
+    @ObjCClassMethod("imageWithPrivateSystemSymbolName:accessibilityDescription:")
+    static func image(privateSystemSymbolName name: String?, accessibilityDescription: String?) -> NSImage? {
+        guard let name else { return nil }
+        let image = catalogSymbol(named: name, in: AppKitAssets.privateGlyphs) ?? image(symbolName: name, variableValue: 0)
+        image?.accessibilityText = accessibilityDescription
+        return image
+    }
+
+    @ObjCClassMethod("_imageWithSystemSymbolName:")
+    static func legacyPrivateSystemSymbol(named name: String?) -> NSImage? {
+        image(privateSystemSymbolName: name, accessibilityDescription: nil)
+    }
+
+    private static func catalogSymbol(named name: String, in catalog: CompiledAssetCatalog?) -> NSImage? {
+        guard let (bitmap, size) = AppKitAssets.symbol(named: name, in: catalog) else { return nil }
+        let image = NSImage(size: size)
+        image.name = name
+        image.cgImage = bitmap
+        image.decoded = true
+        image.template = true
+        return image
+    }
+
+    @ObjCClassMethod("imageWithSystemSymbolName:variableValue:accessibilityDescription:")
+    static func image(systemSymbolName name: String?, variableValue: Double, accessibilityDescription: String?) -> NSImage? {
+        guard let name else { return nil }
+        if name.hasPrefix("speaker.wave."), let drawing = SystemImages.drawing(for: name, variableValue: variableValue) {
+            let image = NSImage(size: CGSize(width: 16, height: 16))
+            image.name = name
+            image.template = true
+            image.drawing = drawing
+            image.accessibilityText = accessibilityDescription
+            return image
+        }
+        let image = image(systemSymbolName: name, accessibilityDescription: accessibilityDescription)
+        return image?.drawing != nil || image?.path != nil || image?.cgImage != nil ? image : nil
+    }
+
+    @ObjCClassMethod("imageWithSystemSymbolName:")
+    static func image(systemSymbolName name: String?) -> NSImage? {
+        image(systemSymbolName: name, variableValue: .nan, accessibilityDescription: nil)
+    }
+
     @ObjCClassMethod("imageWithSystemSymbolName:accessibilityDescription:")
     static func image(systemSymbolName name: String?, accessibilityDescription: String?) -> NSImage? {
         let image = NSImage(size: CGSize(width: 16, height: 16))
         image.name = name
         image.template = true
+        image.accessibilityText = accessibilityDescription
         // As macOS rendered it into the app's copy (Scripts/extract-symbols,
         // 34 points at 3 pixels a point), at the system font's 13 points.
         if let name, case let file = NSBundle.main().bundlePath() + "/SFSymbols/" + name + ".png", access(file, R_OK) == 0 {
@@ -1457,9 +1547,15 @@ open class NSImage: NSObject {
             image.size = CGSize(width: (pixels.width * factor).rounded(), height: (pixels.height * factor).rounded())
             return image
         }
-        image.drawing = name.flatMap(SystemImages.drawing)
-        if image.drawing == nil, let name, getenv("PERRY_APPKIT_SYMBOL_TRACE") != nil {
-            appKitWarning("SF Symbol \(name) isn't rendered: list it in the app's SFSymbols.txt for Scripts/extract-symbols")
+        image.drawing = name.flatMap { SystemImages.drawing(for: $0) }
+        if image.drawing == nil, let name {
+            if let symbol = catalogSymbol(named: name, in: AppKitAssets.systemGlyphs) {
+                symbol.accessibilityText = accessibilityDescription
+                return symbol
+            }
+            if getenv("PERRY_APPKIT_SYMBOL_TRACE") != nil {
+                appKitWarning("SF Symbol \(name) isn't rendered: list it in the app's SFSymbols.txt for Scripts/extract-symbols")
+            }
         }
         return image
     }
@@ -1588,6 +1684,30 @@ open class NSImage: NSObject {
     @ObjCMethod("setFlipped:") func setFlipped(_ value: Bool) { flippedImage = value }
     @ObjCMethod("copyWithZone:") func copy(zone: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer { ObjCRuntime.retain(objcObject)! }
 
+    @ObjCMethod("_imageByApplyingTintColor:")
+    final func imageByApplyingTintColor(_ color: NSColor?) -> NSImage {
+        let source = bitmap()
+        var tinted: CGRef?
+        if let color, let source, let clipToMask = CG.clipToMask {
+            let pixelSize = CGSize(width: CGFloat(CG.imageGetWidth(source)), height: CGFloat(CG.imageGetHeight(source)))
+            if let context = CG.makeContext(size: pixelSize, scale: 1) {
+                let bounds = CGRect(origin: .zero, size: pixelSize)
+                clipToMask(context, bounds, source)
+                CG.setFill(context, color)
+                CG.fillRect(context, bounds)
+                tinted = CG.bitmapContextCreateImage(context)
+                CG.release(context)
+            }
+        }
+        defer { if let tinted { CG.release(tinted) } }
+        let image = NSImage(cgImage: tinted ?? source, size: size)
+        image.template = color == nil
+        image.flippedImage = flippedImage
+        image.cachedFromFocus = cachedFromFocus
+        image.accessibilityText = accessibilityText
+        return image
+    }
+
     /// Draws the bitmap in `rect` of the current context. Respecting the
     /// context's flippedness (as AppKit's own drawing, -drawInRect: and
     /// -respectFlipped: do), it's upright in a flipped view. Not respecting
@@ -1660,7 +1780,8 @@ open class NSImage: NSObject {
     @ObjCMethod("scalesWhenResized") func scalesWhenResized() -> Bool { true }
     @ObjCMethod("setScalesWhenResized:") func setScalesWhenResized(_ value: Bool) {}
 
-    @ObjCMethod("setAccessibilityDescription:") func setAccessibilityDescription(_ text: String?) {}
+    @ObjCMethod("accessibilityDescription") final func imageAccessibilityDescription() -> String? { accessibilityText }
+    @ObjCMethod("setAccessibilityDescription:") func setAccessibilityDescription(_ text: String?) { accessibilityText = text }
 }
 
 private final class GraphicsContextStack {
@@ -2092,9 +2213,10 @@ public func NSDrawGrayBezel(_ rect: CGRect, _ clip: CGRect) { NSDrawGroove(rect,
 /// System template images and symbols Perry draws itself, in the label
 /// color of the appearance they are first drawn in.
 enum SystemImages {
-    static func drawing(for name: String) -> ((CGRect) -> Void)? {
-        func stroke(_ path: NSBezierPath, width: CGFloat = 1.3) {
-            NSColor.labelColor().setStroke()
+    static func drawing(for name: String, variableValue: Double? = nil) -> ((CGRect) -> Void)? {
+        func stroke(_ path: NSBezierPath, width: CGFloat = 1.3, opacity: CGFloat = 1) {
+            let color = NSColor.labelColor()
+            (opacity == 1 ? color : color.withAlphaComponent(opacity)).setStroke()
             path.setLineWidth(width)
             path.setLineCapStyle(1)
             path.stroke()
@@ -2246,6 +2368,7 @@ enum SystemImages {
             // or sound waves.
             let filled = name.hasSuffix(".fill")
             let waves = name.hasPrefix("speaker.wave.3") ? 3 : name.hasPrefix("speaker.wave.1") ? 1 : 0
+            let level = variableValue.map { $0.isNaN ? 1 : min(max($0, 0), 1) } ?? 1
             return { rect in
                 let x = rect.minX + 1.5, y = rect.midY
                 let cone = line([CGPoint(x: x, y: y - 2), CGPoint(x: x + 3, y: y - 2), CGPoint(x: x + 7, y: y - 5.5),
@@ -2257,7 +2380,8 @@ enum SystemImages {
                 for index in 0..<waves {
                     let arc = NSBezierPath()
                     arc.appendArc(center: CGPoint(x: x + 7, y: y), radius: 2.5 + CGFloat(index) * 2.3, startAngle: -45, endAngle: 45)
-                    stroke(arc, width: 1.1)
+                    let active = min(max(level * Double(waves) - Double(index), 0), 1)
+                    stroke(arc, width: 1.1, opacity: 0.25 + 0.75 * CGFloat(active))
                 }
                 if name.hasPrefix("speaker.slash") {
                     stroke(line([CGPoint(x: rect.minX + 1.5, y: rect.maxY - 1.5), CGPoint(x: rect.maxX - 1.5, y: rect.minY + 1.5)]))

@@ -11,6 +11,10 @@ open class NSTouchBar: NSObject {
     var customizationIdentifier: String?
     var principalItemIdentifier: String?
     var templateItems: NSObject?
+    private var defaultItems: NSObject?
+    private var displayedItemIdentifiers: NSObject?
+    private var suppressesLessFocused = false
+    private var suppressesMoreFocused = false
 
     @ObjCMethod("init")
     public required override init() { super.init() }
@@ -22,6 +26,11 @@ open class NSTouchBar: NSObject {
     @ObjCMethod("setDelegate:") func setDelegate(_ delegate: NSObject?) { self.delegate = delegate?.objcObject }
     @ObjCMethod("defaultItemIdentifiers") func barDefaultItemIdentifiers() -> NSObject? { defaultItemIdentifiers }
     @ObjCMethod("setDefaultItemIdentifiers:") func setDefaultItemIdentifiers(_ identifiers: NSObject?) { defaultItemIdentifiers = identifiers }
+    @ObjCMethod("defaultItems") final func barDefaultItems() -> NSObject? { defaultItems }
+    @ObjCMethod("setDefaultItems:")
+    final func setDefaultItems(_ items: NSObject?) {
+        defaultItems = Send.object(items?.objcObject, "copy").map { NSObject.objCInstance($0, ownership: .adopt) }
+    }
     @ObjCMethod("customizationIdentifier") func barCustomizationIdentifier() -> String? { customizationIdentifier }
     @ObjCMethod("setCustomizationIdentifier:") func setCustomizationIdentifier(_ identifier: String?) { customizationIdentifier = identifier }
     @ObjCMethod("setCustomizationAllowedItemIdentifiers:") func setCustomizationAllowedItemIdentifiers(_ identifiers: NSObject?) {}
@@ -31,8 +40,18 @@ open class NSTouchBar: NSObject {
     @ObjCMethod("setEscapeKeyReplacementItemIdentifier:") func setEscapeKeyReplacementItemIdentifier(_ identifier: String?) {}
     @ObjCMethod("templateItems") func barTemplateItems() -> NSObject? { templateItems }
     @ObjCMethod("setTemplateItems:") func setTemplateItems(_ items: NSObject?) { templateItems = items }
-    @ObjCMethod("itemForIdentifier:") func item(forIdentifier identifier: String?) -> NSObject? { nil }
-    @ObjCMethod("itemIdentifiers") func itemIdentifiers() -> NSObject? { defaultItemIdentifiers }
+    @ObjCMethod("itemForIdentifier:")
+    func item(forIdentifier identifier: String?) -> NSObject? {
+        guard let identifier else { return nil }
+        let objects = Send.object(defaultItems?.objcObject, "allObjects").map { NSArray($0) }
+        return objects?.elements.first { $0.as(NSTouchBarItem.self)?.identifier == identifier }
+    }
+    @ObjCMethod("itemIdentifiers") func itemIdentifiers() -> NSObject? { displayedItemIdentifiers ?? defaultItemIdentifiers }
+    @ObjCMethod("setItemIdentifiers:") final func setItemIdentifiers(_ identifiers: NSObject?) { displayedItemIdentifiers = identifiers }
+    @ObjCMethod("suppressesLessFocusedBars") final func suppressesLessFocusedBars() -> Bool { suppressesLessFocused }
+    @ObjCMethod("setSuppressesLessFocusedBars:") final func setSuppressesLessFocusedBars(_ value: Bool) { suppressesLessFocused = value }
+    @ObjCMethod("suppressesMoreFocusedBars") final func suppressesMoreFocusedBars() -> Bool { suppressesMoreFocused }
+    @ObjCMethod("setSuppressesMoreFocusedBars:") final func setSuppressesMoreFocusedBars(_ value: Bool) { suppressesMoreFocused = value }
     @ObjCMethod("isVisible") func isVisible() -> Bool { false }
 }
 

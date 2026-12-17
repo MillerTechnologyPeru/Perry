@@ -671,6 +671,14 @@ extension NSObject {
 /// current one ends the next becomes current and plays on.
 @ObjCClass("AVQueuePlayer")
 open class AVQueuePlayer: AVPlayer {
+    static let cfTypeID: UInt = 0x4156_0001
+    @ObjCMethod("_cfTypeID") func coreFoundationTypeID() -> UInt { Self.cfTypeID }
+
+    func containsItem(_ item: UnsafeMutableRawPointer?) -> Bool {
+        guard let item else { return false }
+        return player.item?.objcObject == item || queue.waiting.contains { $0.objcObject == item }
+    }
+
     static let queues = StateTable<QueuePlayerState>()
     var queue: QueuePlayerState {
         if let state = AVQueuePlayer.queues[objcObject] { return state }

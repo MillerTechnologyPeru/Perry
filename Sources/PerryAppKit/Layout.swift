@@ -1,6 +1,7 @@
 import CPerryGeometry
 import PerryLayoutSolver
 import PerryObjCInterop
+import Synchronization
 
 // Auto Layout: constraints between views, their superviews and siblings,
 // each attribute (relation) multiplier × other attribute + constant at a
@@ -77,10 +78,17 @@ open class NSLayoutConstraint: NSObject {
     /// The view that holds the constraint: the nearest common ancestor of
     /// its items.
     var holder: NSView? {
-        let first = firstItem?.as(NSView.self), second = secondItem?.as(NSView.self)
-        guard let first else { return second }
-        guard let second else { return first }
-        return first.ancestorShared(with: second)
+        let views = referencedItems.compactMap { $0.item.as(NSView.self) }
+        guard var ancestor = views.first else { return nil }
+        for view in views.dropFirst() {
+            guard let shared = ancestor.ancestorShared(with: view) else { return nil }
+            ancestor = shared
+        }
+        return ancestor
+    }
+
+    final var referencedItems: [(item: NSObject, attribute: Int)] {
+        NSLayoutAnchor.referencedItems(firstItem, firstAttribute) + NSLayoutAnchor.referencedItems(secondItem, secondAttribute)
     }
 
     @ObjCMethod("isActive") func isActive() -> Bool { active }
@@ -94,8 +102,8 @@ open class NSLayoutConstraint: NSObject {
 
     @ObjCMethod("firstItem") func constraintFirstItem() -> NSObject? { firstItem }
     @ObjCMethod("secondItem") func constraintSecondItem() -> NSObject? { secondItem }
-    @ObjCMethod("firstAttribute") func constraintFirstAttribute() -> Int { firstAttribute }
-    @ObjCMethod("secondAttribute") func constraintSecondAttribute() -> Int { secondAttribute }
+    @ObjCMethod("firstAttribute") func constraintFirstAttribute() -> Int { NSLayoutAnchor.symbolicAttribute(firstAttribute) }
+    @ObjCMethod("secondAttribute") func constraintSecondAttribute() -> Int { NSLayoutAnchor.symbolicAttribute(secondAttribute) }
     @ObjCMethod("relation") func constraintRelation() -> Int { relation }
     @ObjCMethod("multiplier") func constraintMultiplier() -> CGFloat { multiplier }
     /// Changes are made at once: there's no animation to go through.
@@ -161,8 +169,36 @@ open class NSLayoutGuide: NSObject {
     @ObjCMethod("centerYAnchor") func centerYAnchor() -> NSLayoutAnchor { NSLayoutAnchor.make(self, 10) }
 }
 
+// Named anchors carry independent variables in an item's layout. Negative
+// identifiers distinguish them from the public NSLayoutAttribute values.
+private struct NamedLayoutAttribute: Equatable, @unchecked Sendable {
+    let name: String
+    // Objective-C class objects have process lifetime.
+    let receiver: ObjCClass
+    let symbolic: Int
+    private static let attributes = Mutex<[Self]>([])
+
+    static func at(_ identifier: Int) -> Self? {
+        guard identifier < 0 else { return nil }
+        return attributes.withLock { entries in
+            guard identifier >= -entries.count else { return nil }
+            return entries[-identifier - 1]
+        }
+    }
+
+    static func identifier(for attribute: Self) -> Int {
+        attributes.withLock { entries in
+            if let index = entries.firstIndex(of: attribute) { return -index - 1 }
+            entries.append(attribute)
+            return -entries.count
+        }
+    }
+}
+
 @ObjCClass("NSLayoutAnchor")
 open class NSLayoutAnchor: NSObject {
+    // The pair of operands lives in the item slot for a difference anchor.
+    fileprivate static let dimensionDifference = Int.min
     var item: NSObject?
     var attribute = 0
 
@@ -170,14 +206,53 @@ open class NSLayoutAnchor: NSObject {
     public required override init() { super.init() }
 
     static func make(_ item: NSObject, _ attribute: Int) -> NSLayoutAnchor {
+        if let named = NamedLayoutAttribute.at(attribute),
+           let anchor = makeNamed(named.receiver, item: item, attribute: attribute) { return anchor }
         let anchor: NSLayoutAnchor
         switch attribute {
-        case 7, 8: anchor = NSLayoutDimension()
+        case 7, 8, dimensionDifference: anchor = NSLayoutDimension()
         case 3, 4, 10, 11, 12, 15, 16, 20: anchor = NSLayoutYAxisAnchor()
         default: anchor = NSLayoutXAxisAnchor()
         }
         (anchor.item, anchor.attribute) = (item, attribute)
         return anchor
+    }
+
+    fileprivate static func symbolicAttribute(_ attribute: Int) -> Int {
+        if attribute == dimensionDifference { return 0 }
+        return NamedLayoutAttribute.at(attribute)?.symbolic ?? attribute
+    }
+
+    fileprivate static func differenceOperands(_ item: NSObject, _ attribute: Int) -> (NSLayoutDimension, NSLayoutDimension)? {
+        guard attribute == dimensionDifference, let elements = item.as(NSArray.self)?.elements, elements.count == 2,
+              let first = elements[0].as(NSLayoutDimension.self), let second = elements[1].as(NSLayoutDimension.self) else { return nil }
+        return (first, second)
+    }
+
+    fileprivate static func referencedItems(_ item: NSObject?, _ attribute: Int) -> [(item: NSObject, attribute: Int)] {
+        guard let item else { return [] }
+        guard let (first, second) = differenceOperands(item, attribute) else { return [(item, attribute)] }
+        return referencedItems(first.item, first.attribute) + referencedItems(second.item, second.attribute)
+    }
+
+    private static func makeNamed(_ cls: ObjCClass, item: NSObject, attribute: Int) -> NSLayoutAnchor? {
+        guard let allocated = Send.object(cls.pointer, "alloc"),
+              let initialized = Send.object(allocated, "init"),
+              let anchor = NSObject(objcObject: initialized, ownership: .adopt).as(NSLayoutAnchor.self) else { return nil }
+        (anchor.item, anchor.attribute) = (item, attribute)
+        return anchor
+    }
+
+    @ObjCClassMethod("anchorNamed:inItem:")
+    static func named(_ cls: ObjCClass, name: String?, item: NSObject?) -> NSLayoutAnchor? {
+        named(cls, name: name, item: item, symbolicAttribute: 0)
+    }
+
+    @ObjCClassMethod("anchorNamed:inItem:symbolicAttribute:")
+    static func named(_ cls: ObjCClass, name: String?, item: NSObject?, symbolicAttribute: Int) -> NSLayoutAnchor? {
+        guard let name, let item else { return nil }
+        let attribute = NamedLayoutAttribute(name: name, receiver: cls, symbolic: symbolicAttribute)
+        return makeNamed(cls, item: item, attribute: NamedLayoutAttribute.identifier(for: attribute))
     }
 
     func constraint(_ relation: Int, _ other: NSLayoutAnchor?, multiplier: CGFloat = 1, constant: CGFloat = 0) -> NSLayoutConstraint {
@@ -186,6 +261,7 @@ open class NSLayoutAnchor: NSObject {
     }
 
     @ObjCMethod("item") func anchorItem() -> NSObject? { item }
+    @ObjCMethod("name") final func anchorName() -> String? { NamedLayoutAttribute.at(attribute)?.name }
     @ObjCMethod("constraintEqualToAnchor:") func equal(to other: NSLayoutAnchor?) -> NSLayoutConstraint { constraint(0, other) }
     @ObjCMethod("constraintEqualToAnchor:constant:")
     func equal(to other: NSLayoutAnchor?, constant: CGFloat) -> NSLayoutConstraint { constraint(0, other, constant: constant) }
@@ -245,7 +321,13 @@ open class NSLayoutYAxisAnchor: NSLayoutAnchor {
 }
 
 @ObjCClass("NSLayoutDimension")
-open class NSLayoutDimension: NSLayoutAnchor {}
+open class NSLayoutDimension: NSLayoutAnchor {
+    @ObjCMethod("anchorBySubtractingDimension:")
+    final func subtracting(_ other: NSLayoutDimension?) -> NSLayoutAnchor? {
+        guard let other else { return nil }
+        return Self.make(NSMutableArray.of([self, other]), Self.dimensionDifference)
+    }
+}
 
 /// Lays out a window's view tree with the constraints of every view in it:
 /// Cassowary solves over the frames of the views, in which views that
@@ -392,7 +474,7 @@ enum Layout {
             for box in boxes {
                 part.constraints += box.view.constraints
                 for constraint in box.view.constraints {
-                    for item in [constraint.firstItem, constraint.secondItem].compactMap({ $0 }) {
+                    for (item, _) in constraint.referencedItems {
                         part.constrained.insert(item.objcObject)
                         if !item.is(NSView.self), item.responds(to: "owningView"), let owner = Send.object(item.objcObject, "owningView") {
                             part.constrained.insert(owner)
@@ -440,24 +522,36 @@ enum Layout {
             add(box.h, .greaterOrEqual, LayoutSolver.required)
             let intrinsic = Send.size(view.objcObject, "intrinsicContentSize")
             if Trace.enabled { Trace.log("layout: \(view.describedByObject() ?? "?") intrinsic \(intrinsic.width)×\(intrinsic.height)") }
-            if intrinsic.width >= 0 {
+            if intrinsic.width >= 0, view.isHorizontalContentSizeConstraintActive() {
                 add(box.w + -LayoutScalar(intrinsic.width), .greaterOrEqual, weight(view.compressionResistance[0]))
                 add(box.w + -LayoutScalar(intrinsic.width), .lessOrEqual, weight(view.hugging[0]))
             }
-            if intrinsic.height >= 0 {
+            if intrinsic.height >= 0, view.isVerticalContentSizeConstraintActive() {
                 add(box.h + -LayoutScalar(intrinsic.height), .greaterOrEqual, weight(view.compressionResistance[1]))
                 add(box.h + -LayoutScalar(intrinsic.height), .lessOrEqual, weight(view.hugging[1]))
             }
         }
         // The views' constraints.
         do {
+            var namedVariables: [UnsafeMutableRawPointer: [Int: LayoutVariable]] = [:]
             for constraint in part.constraints {
                 func expression(_ item: NSObject?, _ attribute: Int) -> LayoutExpression? {
                     guard let item else { return attribute == 0 ? LayoutExpression() : nil }
+                    if let (first, second) = NSLayoutAnchor.differenceOperands(item, attribute) {
+                        guard let minuend = expression(first.item, first.attribute),
+                              let subtrahend = expression(second.item, second.attribute) else { return nil }
+                        return minuend - subtrahend
+                    }
                     var target = byView[item.objcObject]
                     // A layout guide stands for its owning view.
                     if target == nil, !item.is(NSView.self), item.responds(to: "owningView"),
                        let owner = Send.object(item.objcObject, "owningView") { target = byView[owner] }
+                    if target != nil, NamedLayoutAttribute.at(attribute) != nil {
+                        if let variable = namedVariables[item.objcObject]?[attribute] { return LayoutExpression(variable) }
+                        let variable = LayoutVariable()
+                        namedVariables[item.objcObject, default: [:]][attribute] = variable
+                        return LayoutExpression(variable)
+                    }
                     return target?.attribute(attribute)
                 }
                 guard let first = expression(constraint.firstItem, constraint.firstAttribute) else { continue }
@@ -516,14 +610,19 @@ enum Layout {
         for view in views {
             for constraint in view.constraints {
                 var items: [Int] = []
-                for item in [constraint.firstItem, constraint.secondItem].compactMap({ $0 }) {
+                for (item, attribute) in constraint.referencedItems {
                     var object = item.objcObject
                     constrained.insert(object)
                     if indexes[object] == nil, !item.is(NSView.self), item.responds(to: "owningView"), let owner = Send.object(object, "owningView") {
                         constrained.insert(owner)
                         object = owner
                     }
-                    if let index = indexes[object] { items.append(index) }
+                    if let index = indexes[object] {
+                        items.append(index)
+                        // A named variable can connect constraints on both
+                        // sides of the item that owns it.
+                        if NamedLayoutAttribute.at(attribute) != nil { crossed[index] = true }
+                    }
                 }
                 guard let low = items.min(), let high = items.max() else { continue }
                 var common = low
@@ -605,7 +704,8 @@ enum Layout {
     /// subviews' constraints allow.
     static func fittingSize(_ view: NSView) -> CGSize {
         let intrinsic = Send.size(view.objcObject, "intrinsicContentSize")
-        if intrinsic.width > 0 && intrinsic.height > 0 { return intrinsic }
+        if intrinsic.width > 0, intrinsic.height > 0,
+           view.isHorizontalContentSizeConstraintActive(), view.isVerticalContentSizeConstraintActive() { return intrinsic }
         guard !solving, view.subviews.contains(where: { !$0.translatesAutoresizingMask }) else { return view.frame.size }
         solving = true
         defer { solving = false }

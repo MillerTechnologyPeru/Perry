@@ -85,3 +85,24 @@ private func svg(_ text: String) -> SVGImage? { SVGImage(Array(text.utf8)) }
     #expect(image.shapes.count == 1)
     #expect(image.shapes[0].strokeWidth == 1)
 }
+
+@Test func monochromeSymbolLayersFillOutlinesAndMarkKnockouts() throws {
+    let source = """
+        <svg viewBox="0 0 4 4">
+          <defs><style>
+            .monochrome-0 { opacity: 0.5; }
+            .monochrome-1 { opacity: 0; -sfsymbols-clear-behind: true; }
+          </style></defs>
+          <path class="monochrome-0" d="M0 0H4V4H0Z" fill="none" stroke="black"/>
+          <path class="monochrome-1 hierarchical-1:primary" d="M1 1H3V3H1Z" fill="none" stroke="black"/>
+        </svg>
+        """
+    let symbol = try #require(SVGImage(Array(source.utf8), monochromeSymbol: true))
+    #expect(symbol.shapes.map(\.clearsBehind) == [false, true])
+    #expect(symbol.shapes.map { $0.fill?.alpha } == [0.5, 1])
+    #expect(symbol.shapes.allSatisfy { $0.stroke == nil })
+
+    let standard = try #require(svg(source))
+    #expect(standard.shapes.count == 2)
+    #expect(standard.shapes.allSatisfy { $0.fill == nil && $0.stroke != nil && !$0.clearsBehind })
+}

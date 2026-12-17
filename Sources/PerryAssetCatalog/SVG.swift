@@ -34,6 +34,7 @@ public struct SVGImage {
         public var evenOdd: Bool
         public var stroke: Color?
         public var strokeWidth: Double
+        public var clearsBehind: Bool
     }
 
     /// The image's size in points: its width and height, else its viewBox's.
@@ -41,6 +42,10 @@ public struct SVGImage {
     public var shapes: [Shape]
 
     public init?(_ bytes: [UInt8]) {
+        self.init(bytes, monochromeSymbol: false)
+    }
+
+    public init?(_ bytes: [UInt8], monochromeSymbol: Bool) {
         guard let root = XML.parse(String(decoding: bytes, as: UTF8.self)), root.name == "svg" else { return nil }
         let box = root.attributes["viewBox"].map(SVGImage.numbers) ?? []
         let viewBox = box.count == 4 && box[2] > 0 && box[3] > 0 ? box : nil
@@ -56,7 +61,8 @@ public struct SVGImage {
                                   f: (height - viewBox[3] * scale) / 2 - viewBox[1] * scale)
         }
         shapes = []
-        add(root, transform, Style())
+        let layers = monochromeSymbol ? Self.monochromeStyles(in: root) : nil
+        add(root, transform, Style(), symbolLayers: layers)
     }
 
     // MARK: Elements
@@ -71,11 +77,45 @@ public struct SVGImage {
         var opacity = 1.0
     }
 
-    private mutating func add(_ element: XML.Element, _ parent: Transform, _ inherited: Style) {
-        var properties = element.attributes
-        for declaration in (element.attributes["style"] ?? "").split(separator: ";") {
+    private static func declarations(_ text: String) -> [String: String] {
+        var result: [String: String] = [:]
+        for declaration in text.split(separator: ";") {
             let pair = declaration.split(separator: ":", maxSplits: 1).map { $0.trimmingSpaces }
-            if pair.count == 2 { properties[pair[0]] = pair[1] }
+            if pair.count == 2 { result[pair[0]] = pair[1] }
+        }
+        return result
+    }
+
+    private static func monochromeStyles(in root: XML.Element) -> [String: [String: String]] {
+        var styles: [String: [String: String]] = [:]
+        for defs in root.children where defs.name == "defs" {
+            for style in defs.children where style.name == "style" {
+                for rule in style.text.split(separator: "}") {
+                    let parts = rule.split(separator: "{", maxSplits: 1)
+                    guard parts.count == 2 else { continue }
+                    let selector = parts[0].trimmingSpaces
+                    guard selector.hasPrefix(".monochrome-") else { continue }
+                    styles[String(selector.dropFirst())] = declarations(String(parts[1]))
+                }
+            }
+        }
+        return styles
+    }
+
+    private mutating func add(_ element: XML.Element, _ parent: Transform, _ inherited: Style,
+                              symbolLayers: [String: [String: String]]?) {
+        var properties = element.attributes
+        properties.merge(Self.declarations(properties["style"] ?? "")) { _, inline in inline }
+        var clearsBehind = false
+        // CoreUI stores symbol outlines as traced paths, with the monochrome
+        // layer style supplying their fill, opacity, and knockout.
+        if let symbolLayers, let layer = properties["class"]?.split(whereSeparator: \.isWhitespace)
+            .first(where: { $0.hasPrefix("monochrome-") }) {
+            let layerStyle = symbolLayers[String(layer)]
+            clearsBehind = layerStyle?["-sfsymbols-clear-behind"] == "true"
+            properties["fill"] = "black"
+            properties["stroke"] = "none"
+            if let opacity = layerStyle?["opacity"], !clearsBehind { properties["opacity"] = opacity }
         }
         if properties["display"] == "none" || properties["visibility"] == "hidden" { return }
         var style = inherited
@@ -93,7 +133,7 @@ public struct SVGImage {
         let number = { (name: String) in SVGImage.length(properties[name]) ?? 0 }
         switch element.name {
         case "svg", "g", "a", "switch":
-            for child in element.children { add(child, transform, style) }
+            for child in element.children { add(child, transform, style, symbolLayers: symbolLayers) }
             return
         case "path": path = SVGImage.path(properties["d"] ?? "")
         case "rect":
@@ -136,7 +176,7 @@ public struct SVGImage {
         let stroke = style.stroke.map { Color(red: $0.red, green: $0.green, blue: $0.blue, alpha: $0.alpha * style.strokeOpacity * style.opacity) }
         guard fill != nil || (stroke != nil && style.strokeWidth > 0) else { return }
         shapes.append(Shape(path: path.map(transform.apply), fill: fill, evenOdd: style.evenOdd, stroke: stroke,
-                            strokeWidth: style.strokeWidth * transform.scale))
+                            strokeWidth: style.strokeWidth * transform.scale, clearsBehind: clearsBehind))
     }
 
     // MARK: Paths
@@ -428,13 +468,13 @@ public struct SVGImage {
 
 // MARK: - XML
 
-/// Enough XML for SVG files: elements and their attributes; text, comments,
-/// processing instructions, CDATA and the DOCTYPE are skipped.
+/// Enough XML for SVG files: elements, their attributes and embedded styles.
 enum XML {
     final class Element {
         let name: String
         var attributes: [String: String] = [:]
         var children: [Element] = []
+        var text = ""
         init(name: String) { self.name = name }
     }
 
@@ -463,7 +503,14 @@ enum XML {
             return String(decoding: characters[begin..<index], as: UTF8.self)
         }
         while index < characters.count {
-            guard characters[index] == UInt8(ascii: "<") else { index += 1; continue }
+            guard characters[index] == UInt8(ascii: "<") else {
+                let begin = index
+                while index < characters.count, characters[index] != UInt8(ascii: "<") { index += 1 }
+                if let element = stack.last, element.name == "style" {
+                    element.text += String(decoding: characters[begin..<index], as: UTF8.self)
+                }
+                continue
+            }
             if starts("<!--") { skip(past: "-->"); continue }
             if starts("<![CDATA[") { skip(past: "]]>"); continue }
             if starts("<?") { skip(past: "?>"); continue }

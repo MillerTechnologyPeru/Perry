@@ -154,6 +154,7 @@ final class LayerState {
     var animations: [(key: String, animation: CAAnimation)] = []
     var layoutManager: NSObject?
     var constraints: [CAConstraint] = []
+    var preferredDynamicRange = LayerConstants.CADynamicRangeStandard
 
     deinit {
         for color in [backgroundColor, borderColor, shadowColor, backing, contentsMultiplyColor] { if let color { CG.release(color) } }
@@ -476,6 +477,17 @@ open class CALayer: NSObject {
     }
     @ObjCMethod("contentsMaximumDesiredEDR") func contentsMaximumDesiredEDR() -> CGFloat { state.contentsMaximumDesiredEDR }
     @ObjCMethod("setContentsMaximumDesiredEDR:") func setContentsMaximumDesiredEDR(_ edr: CGFloat) { state.contentsMaximumDesiredEDR = edr }
+    @ObjCMethod("preferredDynamicRange") final func preferredDynamicRange() -> String { state.preferredDynamicRange }
+    @ObjCMethod("setPreferredDynamicRange:")
+    final func setPreferredDynamicRange(_ range: String?) {
+        let range = range ?? LayerConstants.CADynamicRangeStandard
+        switch range {
+        case LayerConstants.CADynamicRangeAutomatic, LayerConstants.CADynamicRangeConstrainedHigh, LayerConstants.CADynamicRangeHigh:
+            state.preferredDynamicRange = range
+        default:
+            state.preferredDynamicRange = LayerConstants.CADynamicRangeStandard
+        }
+    }
     @ObjCMethod("name") func name() -> String? { state.name }
     @ObjCMethod("setName:") func setName(_ name: String?) { state.name = name }
     @ObjCMethod("isOpaque") func isOpaque() -> Bool { state.isOpaque }

@@ -1506,8 +1506,10 @@ perry_image *perry_load_executable(perry_loader *loader, const char *path) {
     // Bind every image after all of them are mapped, so symbols resolve across images.
     for (perry_image *img = loader->images; img; img = img->next) {
         perry_apply_fixups(loader, img);
-        perry_register_unwind_info(img);
-        perry_setup_thread_locals(img);
+        if (!loader->report) {
+            perry_register_unwind_info(img);
+            perry_setup_thread_locals(img);
+        }
         protect_image(img);
     }
     return loaded;

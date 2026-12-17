@@ -67,6 +67,7 @@ static const component components[] = {
 #define kAudioUnitProperty_LastRenderError 22
 #define kAudioUnitProperty_SetRenderCallback 23
 #define kAudioUnitProperty_ShouldAllocateBuffer 51
+#define kAudioOutputUnitProperty_CurrentDevice 2000
 #define kAudioOutputUnitProperty_EnableIO 2003
 #define kAudioUnitRenderAction_PreRender (1u << 2)
 #define kAudioUnitRenderAction_PostRender (1u << 3)
@@ -959,6 +960,14 @@ static stored_property *find_stored(unit *u, uint32_t id, uint32_t scope, uint32
     return NULL;
 }
 
+static OSStatus current_device_address(const unit *u, uint32_t scope, uint32_t element) {
+    if (u->component->kind != OUTPUT) return kAudioUnitErr_InvalidProperty;
+    if (scope != kAudioUnitScope_Global) return kAudioUnitErr_InvalidScope;
+    // Some HAL clients use the device object ID as the global element.
+    if (element != 0 && element != PERRY_OUTPUT_DEVICE_ID) return kAudioUnitErr_InvalidElement;
+    return 0;
+}
+
 /// The property's value and size; false if the unit has none.
 static bool property(unit *u, uint32_t id, uint32_t scope, uint32_t element, void *value, uint32_t *size, OSStatus *error) {
     union {
@@ -999,6 +1008,12 @@ static bool property(unit *u, uint32_t id, uint32_t scope, uint32_t element, voi
     case kAudioUnitProperty_Latency: v.f64 = 0; length = 8; break;
     case kAudioUnitProperty_LastRenderError: v.u32 = 0; length = 4; break;
     case kAudioUnitProperty_ShouldAllocateBuffer: v.u32 = 1; length = 4; break;
+    case kAudioOutputUnitProperty_CurrentDevice:
+        *error = current_device_address(u, scope, element);
+        if (*error) return false;
+        v.u32 = PERRY_OUTPUT_DEVICE_ID;
+        length = sizeof v.u32;
+        break;
     case kAudioOutputUnitProperty_EnableIO: v.u32 = u->enable_io[scope == kAudioUnitScope_Input ? 0 : 1]; length = 4; break;
     case kAudioUnitProperty_SetRenderCallback:
         if (element >= u->input_count) { *error = kAudioUnitErr_InvalidElement; return false; }
@@ -1191,6 +1206,15 @@ OSStatus darwin_AudioUnitSetProperty(void *handle, uint32_t id, uint32_t scope, 
         if (!value || size < 4) { status = kAudio_ParamError; break; }
         u->max_frames = *(const uint32_t *)value ? *(const uint32_t *)value : 4096;
         break;
+    case kAudioOutputUnitProperty_CurrentDevice: {
+        status = current_device_address(u, scope, element);
+        if (status) break;
+        if (!value || size != sizeof(uint32_t)) { status = kAudio_ParamError; break; }
+        uint32_t device;
+        memcpy(&device, value, sizeof device);
+        if (device != PERRY_OUTPUT_DEVICE_ID) status = kAudioUnitErr_InvalidPropertyValue;
+        break;
+    }
     case kAudioOutputUnitProperty_EnableIO:
         if (!value || size < 4) { status = kAudio_ParamError; break; }
         u->enable_io[scope == kAudioUnitScope_Input ? 0 : 1] = *(const uint32_t *)value;

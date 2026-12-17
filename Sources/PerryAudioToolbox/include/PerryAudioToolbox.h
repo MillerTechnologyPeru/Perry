@@ -231,6 +231,8 @@ bool perry_gst_caps(const AudioStreamBasicDescription *format, const void *cooki
 bool perry_gst_decode(const void *data, size_t size, int16_t **samples, size_t *frames,
                       uint32_t *rate, uint32_t *channels);
 
+enum { PERRY_OUTPUT_DEVICE_ID = 2 };
+
 /// Device properties forwarded by output units to the current output device.
 OSStatus perry_output_device_property(uint32_t selector, void *value, uint32_t *size);
 

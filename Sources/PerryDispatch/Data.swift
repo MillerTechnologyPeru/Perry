@@ -4,8 +4,8 @@ import PerryObjCInterop
 
 // dispatch_data. A Darwin destructor block is never handed to Linux: the
 // bytes are copied, and the block runs on its queue at once, as the buffer
-// is no longer needed. DISPATCH_DATA_DESTRUCTOR_FREE and _MUNMAP map to
-// Linux's own, which take over the buffer.
+// is no longer needed. The free and unmap destructors transfer ownership of
+// the buffer to the host dispatch data.
 
 enum DataObjects {
     static func wrap(_ linux: Object?) -> Object? {
@@ -29,10 +29,12 @@ public func dispatch_data_create(_ buffer: UnsafeRawPointer?, _ size: Int, _ que
         }
         return perry_data_empty()
     }
+    if destructor.map(UnsafeRawPointer.init) == perry_data_destructor_munmap() {
+        return DataObjects.wrap(perry_dispatch_data_create_mapped(buffer, size, Objects.linux(queue)))
+    }
     let linuxDestructor: UnsafeMutableRawPointer?
     switch destructor.map(UnsafeRawPointer.init) {
     case perry_data_destructor_free(): linuxDestructor = perry_linux_data_destructor_free()
-    case perry_data_destructor_munmap(): linuxDestructor = perry_linux_data_destructor_munmap()
     default: linuxDestructor = nil
     }
     let data = DataObjects.wrap(linux_dispatch_data_create(buffer, size, Objects.linux(queue), linuxDestructor))

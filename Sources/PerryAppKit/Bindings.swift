@@ -173,7 +173,11 @@ final class _PerryBinding: NSObject {
     private func assign(_ target: NSObject, _ value: NSObject?) {
         let setter = "set" + name.prefix(1).uppercased() + name.dropFirst() + ":"
         if target.responds(to: setter) {
-            Send.void(target.objcObject, setter, value?.objcObject)
+            // KVC unboxes scalar values and sends each setter with its
+            // declared argument type.
+            accessingKeys {
+                Send.void(target.objcObject, "setValue:forKey:", value?.objcObject, name.objCArgument())
+            }
         } else {
             appKitWarning("binding \(name) of \(target.objCClass.pointer) has no setter; skipped")
         }

@@ -506,10 +506,20 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
         snprintf(out, out_size, "System");
         return true;
     }
+    if (strstr(install_name, "/CrashReporterSupport.framework/") ||
+        strstr(install_name, "/SoftLinking.framework/") ||
+        strcmp(install_name, "/usr/lib/libMobileGestalt.dylib") == 0) {
+        snprintf(out, out_size, "System");
+        return true;
+    }
     // Darwin splits classes such as NSArray between CoreFoundation and
     // Foundation; one provider keeps a single copy of each.
     if (strstr(install_name, "/CoreFoundation.framework/")) {
         snprintf(out, out_size, "Foundation");
+        return true;
+    }
+    if (strstr(install_name, "/ApplePushService.framework/")) {
+        snprintf(out, out_size, "PushKit");
         return true;
     }
     // The compiler's runtime, whose arithmetic helpers armv6 code calls, is
@@ -712,10 +722,16 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
     // AVFAudio's classes are AVFoundation's, which re-exports them; and
     // AVFoundation's provider has the times of CoreMedia, the pixel buffers
     // of CoreVideo and the audio taps of MediaToolbox that its players and
-    // video outputs hand out.
+    // video outputs hand out. The private AVFoundationCF entry points
+    // share the same players and assets.
     if (strstr(install_name, "/AVFAudio.framework/") || strstr(install_name, "/CoreMedia.framework/") ||
-        strstr(install_name, "/CoreVideo.framework/") || strstr(install_name, "/MediaToolbox.framework/")) {
+        strstr(install_name, "/CoreVideo.framework/") || strstr(install_name, "/MediaToolbox.framework/") ||
+        strstr(install_name, "/AVFoundationCF.framework/")) {
         snprintf(out, out_size, "AVFoundation");
+        return true;
+    }
+    if (strstr(install_name, "/MediaRemote.framework/")) {
+        snprintf(out, out_size, "MediaPlayer");
         return true;
     }
     // CoreMotion's attitude here is a gamepad's stick, which

@@ -302,6 +302,7 @@ open class NSMenuItem: NSObject {
     static func setUsesUserKeyEquivalents(_ value: Bool) { useUserKeyEquivalents = value }
 
     var title = ""
+    var identifier: String?
     var action: ObjCSelector?
     var keyEquivalent = ""
     var keyEquivalentModifierMask: UInt = ModifierFlags.command
@@ -341,6 +342,7 @@ open class NSMenuItem: NSObject {
     func copy(zone: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer {
         let copy = NSMenuItem.objCInstance(Send.object(Send.object(ObjCRuntime.objectClass(objcObject), "alloc"), "init")!, ownership: .adopt)
         copy.title = title
+        copy.identifier = identifier
         copy.action = action
         copy.keyEquivalent = keyEquivalent
         copy.keyEquivalentModifierMask = keyEquivalentModifierMask
@@ -377,6 +379,7 @@ open class NSMenuItem: NSObject {
         let decoded = Coder(coder: coder)
         separator = decoded.bool("NSIsSeparator")
         title = decoded.string("NSTitle") ?? ""
+        identifier = decoded.string("NSMenuItemIdentifier")
         keyEquivalent = decoded.string("NSKeyEquiv") ?? ""
         if decoded.has("NSKeyEquivModMask") { keyEquivalentModifierMask = UInt(bitPattern: decoded.integer("NSKeyEquivModMask")) }
         enabled = !decoded.bool("NSIsDisabled") && !separator
@@ -407,6 +410,7 @@ open class NSMenuItem: NSObject {
         if !enabled && !separator { encoder.bool(true, "NSIsDisabled") }
         if hidden { encoder.bool(true, "NSIsHidden") }
         encoder.string(title, "NSTitle")
+        encoder.string(identifier, "NSMenuItemIdentifier")
         encoder.string(keyEquivalent, "NSKeyEquiv")
         encoder.integer(Int(bitPattern: keyEquivalentModifierMask), "NSKeyEquivModMask")
         encoder.integer(Int(Int32.max), "NSMnemonicLoc")
@@ -449,6 +453,8 @@ open class NSMenuItem: NSObject {
 
     @ObjCMethod("title") func itemTitle() -> String { title }
     @ObjCMethod("setTitle:") func setTitle(_ title: String?) { self.title = title ?? "" }
+    @ObjCMethod("identifier") func itemIdentifier() -> String? { identifier }
+    @ObjCMethod("setIdentifier:") func setIdentifier(_ identifier: String?) { self.identifier = identifier }
     @ObjCMethod("attributedTitle") func attributedTitle() -> NSObject? { nil }
     @ObjCMethod("setAttributedTitle:") func setAttributedTitle(_ title: NSObject?) {}
     @ObjCMethod("action") func itemAction() -> ObjCSelector? { action }

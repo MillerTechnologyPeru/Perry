@@ -25,6 +25,7 @@ final class HTTPMessage {
     var url: URL?
     var version: String
     var body = Data()
+    private var didParseHeaders = false
     /// Bytes appended before the head was complete.
     private var pending: [UInt8] = []
     private var failed = false
@@ -34,6 +35,15 @@ final class HTTPMessage {
         self.head = head
         self.url = url
         self.version = version
+    }
+
+    func copy() -> HTTPMessage {
+        let copy = HTTPMessage(isRequest: isRequest, head: head, url: url, version: version)
+        copy.body = body
+        copy.didParseHeaders = didParseHeaders
+        copy.pending = pending
+        copy.failed = failed
+        return copy
     }
 
     var fields: HTTPFields {
@@ -61,12 +71,12 @@ final class HTTPMessage {
     /// False if the head is malformed.
     func append(_ bytes: UnsafeBufferPointer<UInt8>) -> Bool {
         if failed { return false }
-        if head != nil {
+        if didParseHeaders {
             body.append(contentsOf: bytes)
             return true
         }
         pending.append(contentsOf: bytes)
-        guard let end = Self.headEnd(pending) else { return true }
+        guard let end = headerEnd() else { return true }
         let text = String(decoding: pending[..<end.head], as: UTF8.self)
         let rest = pending[end.body...]
         pending = []
@@ -74,12 +84,18 @@ final class HTTPMessage {
             failed = true
             return false
         }
+        didParseHeaders = true
         body.append(contentsOf: rest)
         return true
     }
 
     /// Where the head's blank line is, and the body after it.
-    private static func headEnd(_ bytes: [UInt8]) -> (head: Int, body: Int)? {
+    private func headerEnd() -> (head: Int, body: Int)? {
+        let bytes = pending
+        if head != nil {
+            if bytes.starts(with: [0x0D, 0x0A]) { return (0, 2) }
+            if bytes.first == 0x0A { return (0, 1) }
+        }
         var index = 0
         while index < bytes.count {
             if bytes[index] == 0x0A {
@@ -93,16 +109,21 @@ final class HTTPMessage {
     }
 
     private func parseHead(_ text: String) -> Bool {
-        var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map {
-            $0.hasSuffix("\r") ? String($0.dropLast()) : String($0)
-        }
+        var lines = text.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" }.map(String.init)
         while lines.first?.isEmpty == true { lines.removeFirst() }    // tolerated before a request line
-        guard let start = lines.first else { return false }
-        var fields = HTTPFields()
-        for line in lines.dropFirst() where !line.isEmpty {
+        let start = head == nil && !lines.isEmpty ? lines.removeFirst() : nil
+        var fields = self.fields
+        for line in lines where !line.isEmpty {
             guard let colon = line.firstIndex(of: ":"), let name = HTTPField.Name(Self.trimmed(line[..<colon])) else { return false }
             fields.append(HTTPField(name: name, value: Self.trimmed(line[line.index(after: colon)...])))
         }
+        // A caller can supply the start line through CreateRequest or
+        // CreateResponse and then append the serialized header fields.
+        if head != nil {
+            self.fields = fields
+            return true
+        }
+        guard let start else { return false }
         let parts = start.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true).map(String.init)
         if isRequest {
             // METHOD target HTTP/1.x
@@ -256,9 +277,7 @@ public func CFHTTPMessageCreateEmpty(_ allocator: UnsafeRawPointer?, _ isRequest
 @c(_CFHTTPMessageCreateCopy)
 public func CFHTTPMessageCreateCopy(_ allocator: UnsafeRawPointer?, _ message: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
     guard let original = HTTPMessages.message(message) else { return nil }
-    let copy = HTTPMessage(isRequest: original.isRequest, head: original.head, url: original.url, version: original.version)
-    copy.body = original.body
-    return HTTPMessages.make(copy)
+    return HTTPMessages.make(original.copy())
 }
 
 // MARK: - Reading
@@ -280,7 +299,7 @@ public func CFHTTPMessageCopyVersion(_ message: UnsafeMutableRawPointer?) -> Uns
 
 @c(_CFHTTPMessageCopyBody)
 public func CFHTTPMessageCopyBody(_ message: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
-    guard let message = HTTPMessages.message(message), message.isHeaderComplete else { return nil }
+    guard let message = HTTPMessages.message(message), message.isHeaderComplete, !message.body.isEmpty else { return nil }
     return ObjCRuntime.retain(NSData.of(message.body).objcObject)
 }
 

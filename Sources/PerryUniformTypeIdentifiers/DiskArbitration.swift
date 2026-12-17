@@ -15,7 +15,8 @@ import PerryObjCInterop
 // drive's model, vendor and removability from /sys/class/block. A network
 // file system's mount point (NFS, SMB, sshfs…) is a network volume of its
 // own, with no BSD name or media, as Darwin's network volumes have none.
-// Sessions never call back: no disks come and go here.
+// Disk changes do not generate callbacks. A scheduled session becomes idle
+// when its initial notifications are exhausted.
 
 /// CFTypeIDs no CoreFoundation type has.
 private let sessionTypeID: UInt = 0x4441_5365   // 'DASe'
@@ -59,6 +60,16 @@ enum DiskDescriptionKeys {
     static let kDADiskDescriptionDeviceVendorKey = "DADeviceVendor"
     static let kDADiskDescriptionBusNameKey = "DABusName"
     static let kDADiskDescriptionBusPathKey = "DABusPath"
+}
+
+@ObjCConstants
+enum DiskDescriptionWatchLists {
+    nonisolated(unsafe) static let kDADiskDescriptionWatchVolumeName = watch(DiskDescriptionKeys.kDADiskDescriptionVolumeNameKey)
+    nonisolated(unsafe) static let kDADiskDescriptionWatchVolumePath = watch(DiskDescriptionKeys.kDADiskDescriptionVolumePathKey)
+
+    private static func watch(_ key: String) -> UnsafeMutableRawPointer {
+        NSMutableArray.of([NSObject.string(key)]).objCOwnedReturnValue()!
+    }
 }
 
 @ObjCWrapper("NSURL")
@@ -245,6 +256,14 @@ final class DiskState {
 
 @ObjCClass("PerryDASession")
 public final class DiskArbitrationSession: NSObject {
+    fileprivate static let states = StateTable<DiskIdleSession>()
+
+    @ObjCMethod("dealloc")
+    func dealloc() {
+        Self.states.remove(objcObject)
+        ObjCRuntime.superDealloc(objcObject, definedOn: Self.objCClass.pointer)
+    }
+
     @ObjCMethod("_cfTypeID") func cfTypeID() -> UInt { sessionTypeID }
 }
 
@@ -386,24 +405,156 @@ enum Disks {
 
 // MARK: - Sessions
 
+private final class DiskIdleSession {
+    typealias Callback = @convention(c) (UnsafeMutableRawPointer?) -> Void
+    private typealias Perform = @convention(c) (UnsafeMutableRawPointer?, Callback?, UnsafeMutableRawPointer?) -> UInt8
+    private typealias Dispatch = @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, Callback) -> Void
+    private typealias QueueReference = @convention(c) (UnsafeMutableRawPointer?) -> Void
+
+    private static let foundation = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
+    private static let dispatch = "/usr/lib/system/libdispatch.dylib"
+
+    private final class Delivery {
+        weak var session: DiskIdleSession?
+        init(_ session: DiskIdleSession) { self.session = session }
+    }
+
+    private let lock = Lock()
+    private var runLoop: NSObject?
+    private var mode: NSObject?
+    private var queue: UnsafeMutableRawPointer?
+    private var pending: [(callback: Callback, context: UnsafeMutableRawPointer?)] = []
+    private var scheduled: Delivery?
+
+    deinit { Self.releaseQueue(queue) }
+
+    private static func releaseQueue(_ queue: UnsafeMutableRawPointer?) {
+        guard let queue, let release = dispatch.withCString({ providerSymbolLookup?($0, "_dispatch_release") }) else { return }
+        unsafeBitCast(release, to: QueueReference.self)(queue)
+    }
+
+    func schedule(runLoop: UnsafeMutableRawPointer, mode: UnsafeMutableRawPointer) {
+        lock.withLock {
+            self.runLoop = NSObject(runLoop)
+            self.mode = NSObject(mode)
+            scheduled = nil
+            Self.releaseQueue(queue)
+            queue = nil
+            enqueue()
+        }
+    }
+
+    func unschedule(runLoop: UnsafeMutableRawPointer, mode: UnsafeMutableRawPointer) {
+        lock.withLock {
+            guard self.runLoop?.objcObject == runLoop, self.mode?.objcObject == mode else { return }
+            self.runLoop = nil
+            self.mode = nil
+            scheduled = nil
+        }
+    }
+
+    func setQueue(_ queue: UnsafeMutableRawPointer?) {
+        lock.withLock {
+            if let queue, let retain = Self.dispatch.withCString({ providerSymbolLookup?($0, "_dispatch_retain") }) {
+                unsafeBitCast(retain, to: QueueReference.self)(queue)
+            }
+            Self.releaseQueue(self.queue)
+            self.queue = queue
+            runLoop = nil
+            mode = nil
+            scheduled = nil
+            enqueue()
+        }
+    }
+
+    func register(_ callback: Callback, context: UnsafeMutableRawPointer?) {
+        lock.withLock {
+            pending.append((callback, context))
+            enqueue()
+        }
+    }
+
+    func unregister(_ callback: UnsafeRawPointer, context: UnsafeMutableRawPointer?) {
+        lock.withLock {
+            pending.removeAll { unsafeBitCast($0.callback, to: UnsafeRawPointer.self) == callback && $0.context == context }
+        }
+    }
+
+    /// With no volume changes in flight, return the initial idle notification
+    /// as work on the session's delivery target.
+    private func enqueue() {
+        guard scheduled == nil, !pending.isEmpty else { return }
+        let delivery = Delivery(self)
+        let info = Unmanaged.passRetained(delivery)
+        let invoke: Callback = { info in
+            guard let info else { return }
+            let delivery = Unmanaged<Delivery>.fromOpaque(info).takeRetainedValue()
+            delivery.session?.deliver(delivery)
+        }
+        scheduled = delivery
+        if let queue, let submit = Self.dispatch.withCString({ providerSymbolLookup?($0, "_dispatch_async_f") }) {
+            unsafeBitCast(submit, to: Dispatch.self)(queue, info.toOpaque(), invoke)
+            return
+        }
+        if let runLoop, let perform = Self.foundation.withCString({ providerSymbolLookup?($0, "_perry_CFRunLoopPerformFunction") }),
+           unsafeBitCast(perform, to: Perform.self)(runLoop.objcObject, invoke, info.toOpaque()) != 0 { return }
+        scheduled = nil
+        info.release()
+    }
+
+    private func deliver(_ delivery: Delivery) {
+        let callbacks = lock.withLock {
+            guard scheduled === delivery else { return [(callback: Callback, context: UnsafeMutableRawPointer?)]() }
+            scheduled = nil
+            let callbacks = pending
+            pending.removeAll()
+            return callbacks
+        }
+        for (callback, context) in callbacks { callback(context) }
+    }
+}
+
 @c(_DASessionGetTypeID) public func DASessionGetTypeID() -> UInt { sessionTypeID }
 
 @c(_DASessionCreate)
 public func DASessionCreate(_ allocator: UnsafeRawPointer?) -> UnsafeMutableRawPointer? {
-    DiskArbitrationSession.objCClass.ownedInstance()
+    let session = DiskArbitrationSession.objCClass.ownedInstance()
+    DiskArbitrationSession.states.set(session, DiskIdleSession())
+    return session
 }
 
-/// A session's callbacks would come on the run loop or queue; none come.
 @c(_DASessionScheduleWithRunLoop)
 public func DASessionScheduleWithRunLoop(_ session: UnsafeMutableRawPointer?, _ runLoop: UnsafeMutableRawPointer?,
-                                         _ mode: UnsafeMutableRawPointer?) {}
+                                         _ mode: UnsafeMutableRawPointer?) {
+    guard let runLoop, let mode else { return }
+    DiskArbitrationSession.states[session]?.schedule(runLoop: runLoop, mode: mode)
+}
 
 @c(_DASessionUnscheduleFromRunLoop)
 public func DASessionUnscheduleFromRunLoop(_ session: UnsafeMutableRawPointer?, _ runLoop: UnsafeMutableRawPointer?,
-                                           _ mode: UnsafeMutableRawPointer?) {}
+                                           _ mode: UnsafeMutableRawPointer?) {
+    guard let runLoop, let mode else { return }
+    DiskArbitrationSession.states[session]?.unschedule(runLoop: runLoop, mode: mode)
+}
 
 @c(_DASessionSetDispatchQueue)
-public func DASessionSetDispatchQueue(_ session: UnsafeMutableRawPointer?, _ queue: UnsafeMutableRawPointer?) {}
+public func DASessionSetDispatchQueue(_ session: UnsafeMutableRawPointer?, _ queue: UnsafeMutableRawPointer?) {
+    DiskArbitrationSession.states[session]?.setQueue(queue)
+}
+
+@c(_DARegisterIdleCallback)
+public func DARegisterIdleCallback(_ session: UnsafeMutableRawPointer?, _ callback: (@convention(c) (UnsafeMutableRawPointer?) -> Void)?,
+                                   _ context: UnsafeMutableRawPointer?) {
+    guard let callback else { return }
+    DiskArbitrationSession.states[session]?.register(callback, context: context)
+}
+
+@c(_DAUnregisterCallback)
+public func DAUnregisterCallback(_ session: UnsafeMutableRawPointer?, _ callback: UnsafeRawPointer?,
+                                 _ context: UnsafeMutableRawPointer?) {
+    guard let callback else { return }
+    DiskArbitrationSession.states[session]?.unregister(callback, context: context)
+}
 
 // There are no daemon-initiated unmount or eject requests to approve.
 @c(_DARegisterDiskUnmountApprovalCallback)
@@ -435,7 +586,7 @@ public func DAApprovalSessionScheduleWithRunLoop(_ session: UnsafeMutableRawPoin
 /// A session for approving unmounts and ejects, which is a session as any.
 @c(_DAApprovalSessionCreate)
 public func DAApprovalSessionCreate(_ allocator: UnsafeRawPointer?) -> UnsafeMutableRawPointer? {
-    DiskArbitrationSession.objCClass.ownedInstance()
+    DASessionCreate(allocator)
 }
 
 // MARK: - The API before Mac OS X 10.4
