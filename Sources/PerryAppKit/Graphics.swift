@@ -1170,8 +1170,12 @@ open class NSImage: NSObject {
     /// For an asset catalog's image, where it is from and the appearance
     /// it was taken for: it takes the current one's when drawn.
     private var asset: (name: String, catalog: CompiledAssetCatalog, dark: Bool)?
-    /// Pixels a point in the decoded file, from its resolution.
-    private var pixelsPerPoint: CGFloat = 1
+    /// The pictures of the image's file, the same one at each scale, where
+    /// it is a TIFF or has a @2x file beside it; their images are retained.
+    private var pictures: [(image: CGRef, size: CGSize)] = []
+    /// The @1x or @2x file beside the image's own, for a named image.
+    private var otherScale: String?
+    private var pictureRepresentations: [NSObject] = []
     /// An image drawn by code: an app's block, or a system image's drawing.
     var drawingHandler: ObjCBlock?
     var drawing: ((CGRect) -> Void)?
@@ -1204,6 +1208,14 @@ open class NSImage: NSObject {
     public required init(contentsOfFile path: String?) {
         super.init()
         self.path = path
+        decodeSize()
+    }
+
+    /// The file with its @1x or @2x one beside it, as bundles give them.
+    convenience init(contentsOfFile path: String, otherScale: Bool) {
+        self.init(size: .zero)
+        self.path = path
+        self.otherScale = Self.otherScale(of: path)
         decodeSize()
     }
 
@@ -1277,6 +1289,7 @@ open class NSImage: NSObject {
     deinit {
         ObjCRuntime.release(accessibilityObject)
         if let cgImage { CG.release(cgImage) }
+        for picture in pictures { CG.release(picture.image) }
     }
 
     /// The image's file in the main bundle's resources, by name.
@@ -1319,6 +1332,7 @@ open class NSImage: NSObject {
         self.name = name
         if let file = Self.file(named: name, resources: NSBundle.main().bundlePath() + "/Contents/Resources/") {
             path = file
+            otherScale = Self.otherScale(of: file)
             decodeSize()
             return
         }
@@ -1411,8 +1425,52 @@ open class NSImage: NSObject {
     func decodeSize() {
         guard let image = bitmap() else { return }
         if size == .zero {
-            size = CGSize(width: CGFloat(CG.imageGetWidth(image)) / pixelsPerPoint, height: CGFloat(CG.imageGetHeight(image)) / pixelsPerPoint)
+            size = pictures.first?.size ?? CGSize(width: CGFloat(CG.imageGetWidth(image)), height: CGFloat(CG.imageGetHeight(image)))
         }
+    }
+
+    private static func isDoubled(_ path: String) -> Bool {
+        (path.lastIndex(of: ".").map { path[..<$0] } ?? path[...]).hasSuffix("@2x")
+    }
+
+    /// The @2x file of an image's, or the plain one of a @2x file's.
+    static func otherScale(of path: String) -> String? {
+        guard let dot = path.lastIndex(of: "."), !path[dot...].contains("/") else { return nil }
+        let name = path[..<dot], other = (isDoubled(path) ? String(name.dropLast(3)) : name + "@2x") + path[dot...]
+        return access(other, R_OK) == 0 ? other : nil
+    }
+
+    /// A file's pictures and their sizes in points: every one of a TIFF's,
+    /// which keeps an image's scales together, and the first of another
+    /// file's, whose others are frames, pages or an icon's sizes.
+    private static func pictures(in source: NSObject, doubled: Bool) -> [(image: CGRef, size: CGSize)] {
+        guard let imageSource = CG.imageSourceCreateWithData(source.objcObject, nil) else { return [] }
+        defer { CG.release(imageSource) }
+        let start = Send.responds(source.objcObject, "bytes") ? Send.object(source.objcObject, "bytes") : nil
+        let length = Int(bitPattern: Send.object(source.objcObject, "length"))
+        let isTIFF = length > 4 && start.map { ["II", "MM"].contains(String(decoding: UnsafeRawBufferPointer(start: $0, count: 2), as: UTF8.self)) } ?? false
+        return (0..<(isTIFF ? max(CG.imageSourceGetCount(imageSource), 1) : 1)).compactMap { index in
+            guard let image = CG.imageSourceCreateImageAtIndex(imageSource, index, nil) else { return nil }
+            // A file's resolution sizes it in points: a 144-dpi TIFF is
+            // twice as many pixels as points. So is a @2x file that gives none.
+            var scale: CGFloat = doubled ? 2 : 1
+            if let properties = CG.imageSourceCopyPropertiesAtIndex(imageSource, index, nil) {
+                defer { CG.release(properties) }
+                let dpi = Send.object(properties, "objectForKey:", "DPIWidth".objCArgument()).map { Send.double($0, "doubleValue") } ?? 0
+                if dpi > 72 { scale = CGFloat(dpi / 72) }
+            }
+            return (image, CGSize(width: CGFloat(CG.imageGetWidth(image)) / scale, height: CGFloat(CG.imageGetHeight(image)) / scale))
+        }
+    }
+
+    /// The picture for the display: of those the image's size, the first
+    /// with the pixels for its scale, else the one with the most.
+    private func pictureForDisplay() -> CGRef? {
+        guard let first = pictures.first else { return nil }
+        let suited = pictures.filter { abs($0.size.width - first.size.width) <= 1 && abs($0.size.height - first.size.height) <= 1 }
+            .sorted { CG.imageGetWidth($0.image) < CG.imageGetWidth($1.image) }
+        let wanted = first.size.width * CGFloat(AppKitAssets.displayScale) - 1
+        return (suited.first { CGFloat(CG.imageGetWidth($0.image)) >= wanted } ?? suited.last)?.image
     }
 
     /// The bitmap ImageIO decodes from the file or data, or that a drawing
@@ -1435,16 +1493,14 @@ open class NSImage: NSObject {
         if source == nil, let path, let read = Send.object(Classes.named("NSData")?.pointer, "dataWithContentsOfFile:", path.objCArgument()) {
             source = NSObject(read)
         }
-        guard let source, let imageSource = CG.imageSourceCreateWithData(source.objcObject, nil) else { return nil }
-        defer { CG.release(imageSource) }
-        cgImage = CG.imageSourceCreateImageAtIndex(imageSource, 0, nil)
-        // A file's resolution sizes it in points: a 144-dpi TIFF is twice
-        // as many pixels as points.
-        if let properties = CG.imageSourceCopyPropertiesAtIndex(imageSource, 0, nil) {
-            defer { CG.release(properties) }
-            let dpi = Send.object(properties, "objectForKey:", "DPIWidth".objCArgument()).map { Send.double($0, "doubleValue") } ?? 0
-            if dpi > 72 { pixelsPerPoint = CGFloat(dpi / 72) }
+        guard let source else { return nil }
+        pictures = Self.pictures(in: source, doubled: data == nil && path.map(Self.isDoubled) ?? false)
+        if let otherScale, pictures.count == 1,
+           let read = Send.object(Classes.named("NSData")?.pointer, "dataWithContentsOfFile:", otherScale.objCArgument()) {
+            pictures += Self.pictures(in: NSObject(read), doubled: Self.isDoubled(otherScale))
+            pictures.sort { CG.imageGetWidth($0.image) < CG.imageGetWidth($1.image) }
         }
+        cgImage = ObjCRuntime.retain(pictureForDisplay())
         return cgImage
     }
 
@@ -1649,6 +1705,18 @@ open class NSImage: NSObject {
     @ObjCMethod("representations")
     func imageRepresentations() -> NSObject {
         if !representations.isEmpty { return NSMutableArray.of(representations) }
+        // A file's picture at each scale, for an app that picks one itself.
+        _ = bitmap()
+        if pictures.count > 1 {
+            if pictureRepresentations.isEmpty {
+                pictureRepresentations = pictures.map { picture in
+                    let made = NSBitmapImageRep(cgImage: picture.image)
+                    made.size = picture.size
+                    return made
+                }
+            }
+            return NSMutableArray.of(pictureRepresentations)
+        }
         if focusContext != nil {
             if focusRepresentation == nil {
                 let rect = CGRect(origin: .zero, size: size)
@@ -1674,7 +1742,10 @@ open class NSImage: NSObject {
         if let first = representations.first { return first }
         if let bitmapRepresentation { return bitmapRepresentation }
         guard let image = bitmap() else { return nil }
-        bitmapRepresentation = NSBitmapImageRep(cgImage: image)
+        let made = NSBitmapImageRep(cgImage: image)
+        // As many points as the picture has, where that isn't its pixels.
+        if let picture = pictures.first(where: { $0.image == image }) { made.size = picture.size }
+        bitmapRepresentation = made
         return bitmapRepresentation
     }
     @ObjCMethod("bestRepresentationForRect:context:hints:")
