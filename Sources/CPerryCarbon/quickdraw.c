@@ -505,9 +505,24 @@ void carbon_SetOrigin(int16_t horizontal, int16_t vertical) {
     carbon_region_offset(port->visible, dh, dv);
 }
 
+/// A context clipped to the port's rectangle. The port's point (h, v) is at
+/// (h, height - v) in it wherever the port's origin is, as ClipCGContextToRegion
+/// has it and as programs draw in a view, whose draw event moves the origin.
 OSStatus carbon_CreateCGContextForPort(CGrafPtr port, void **context) CARBON_SYMBOL(CreateCGContextForPort);
 OSStatus carbon_CreateCGContextForPort(CGrafPtr port, void **context) {
-    return carbon_port_rows(port, 0, INT32_MAX, context);
+    OSStatus status = carbon_port_rows(port, 0, INT32_MAX, context);
+    if (status != noErr) return status;
+    port = port_from(port);
+    const Rect *pixels = &(*port->pixmap)->bounds, *bounds = &port->portRect;
+    int width = bounds->right - bounds->left, height = bounds->bottom - bounds->top;
+    int h = -pixels->left, v = pixels->bottom - height;
+    const char *graphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
+    void (*translate)(void *, CGFloat, CGFloat) = carbon_function(graphics, "_CGContextTranslateCTM");
+    void (*clip)(void *, const CGFloat *, size_t) = carbon_function(graphics, "_CGContextClipToRects");
+    if (translate && (h || v)) translate(*context, h, v);
+    const CGFloat box[4] = {bounds->left, height - bounds->bottom, width, height};
+    if (clip && memcmp(pixels, bounds, sizeof *bounds)) clip(*context, box, 1);
+    return noErr;
 }
 
 // A composited view can draw into just the affected rows. Keeping the
