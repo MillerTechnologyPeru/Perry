@@ -194,12 +194,15 @@ enum AE {
         var eventClass: UInt32, eventID: UInt32
         var procedure: UnsafeMutableRawPointer?
         var refCon: UnsafeMutableRawPointer?
+        /// Which of the handlers installed it is, from 1.
+        var serial = 0
     }
 
     static let lock = Lock()
     nonisolated(unsafe) static var handlers: [Handler] = []
     nonisolated(unsafe) static var systemHandlers: [Handler] = []
     nonisolated(unsafe) static var accessors: [Handler] = []
+    nonisolated(unsafe) static var installed = 0
     nonisolated(unsafe) static var nextReturnID: Int16 = 1
 
     static func handler(_ eventClass: UInt32, _ eventID: UInt32) -> Handler? {
@@ -289,21 +292,45 @@ enum AE {
             return true
         }
     }
+
+    /// Whether the application has had the event it launches with.
+    nonisolated(unsafe) static var launched = false
+
+    /// The event an application launches with, if it has a handler for it.
+    static func launch(_ eventID: UInt32, documents: [AEItem] = []) -> Bool {
+        guard handler(kCoreEventClass, eventID) != nil else { return false }
+        launched = true
+        return sendCore(eventID, documents: documents)
+    }
 }
 
-/// Carbon's: sends the application 'oapp' or 'quit' through its handlers
-/// here, which it installed with either framework's AEInstallEventHandler.
+/// Sends the application 'oapp', 'odoc' or 'quit' through its handlers here,
+/// which it installed with either framework's AEInstallEventHandler: for
+/// Carbon's event loop, and for AppKit as it finishes launching. False if it
+/// has no handler for it.
 @c(perry_apple_event_send_core)
 public func perry_apple_event_send_core(_ eventID: UInt32) -> Bool {
-    // Carbon launches with documents receive kAEOpenDocuments in place of
+    let open = AE.code("oapp"), openDocuments = AE.code("odoc")
+    guard eventID == open || eventID == openDocuments else { return AE.sendCore(eventID) }
+    // An application launches once, whichever framework's loop asks first.
+    if AE.launched { return true }
+    // Launches with documents receive kAEOpenDocuments in place of
     // kAEOpenApplication. Use the same launch paths as NSDocumentController.
-    if eventID == AE.code("oapp"), let paths = getenv("PERRY_APPKIT_OPEN") {
+    if let paths = getenv("PERRY_APPKIT_OPEN") {
         let documents: [AEItem] = String(cString: paths).split(separator: ":").compactMap { path in
             AE.launchDocument(String(path))
         }
-        if !documents.isEmpty && AE.sendCore(AE.code("odoc"), documents: documents) { return true }
+        if !documents.isEmpty && AE.launch(openDocuments, documents: documents) { return true }
     }
-    return AE.sendCore(eventID)
+    return eventID == open && AE.launch(open)
+}
+
+/// Which of the handlers the application installed is the one for a required
+/// event, or 0 without one: AppKit's, to see whether an app installed it
+/// while it finished launching, the same function again included.
+@c(perry_apple_event_core_handler)
+public func perry_apple_event_core_handler(_ eventID: UInt32) -> Int {
+    AE.handler(AE.kCoreEventClass, eventID)?.serial ?? 0
 }
 
 // MARK: - Descriptors
@@ -682,8 +709,9 @@ public func AEPrintDescToHandle(_ desc: UnsafeRawPointer?, _ result: UnsafeMutab
 @c(_AEInstallEventHandler)
 public func AEInstallEventHandler(_ eventClass: UInt32, _ eventID: UInt32, _ procedure: UnsafeMutableRawPointer?,
                                   _ refCon: UnsafeMutableRawPointer?, _ system: UInt8) -> Int16 {
-    let handler = AE.Handler(eventClass: eventClass, eventID: eventID, procedure: procedure, refCon: refCon)
     AE.lock.withLock {
+        AE.installed += 1
+        let handler = AE.Handler(eventClass: eventClass, eventID: eventID, procedure: procedure, refCon: refCon, serial: AE.installed)
         if system != 0 {
             AE.systemHandlers.removeAll { $0.eventClass == eventClass && $0.eventID == eventID }
             AE.systemHandlers.append(handler)
