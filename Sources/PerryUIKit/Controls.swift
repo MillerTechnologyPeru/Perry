@@ -1819,6 +1819,8 @@ open class UIScreen: NSObject {
     }
     /// The display in points, before any legacy orientation adjustment to bounds.
     @ObjCMethod("_referenceBounds") func referenceBounds() -> CGRect { Screen.bounds }
+    /// Match the logical density used to report display size in Core Graphics.
+    @ObjCMethod("_pointsPerInch") func pointsPerInch() -> CGFloat { 96 }
 
     /// The panel's pixels, which stay in portrait as the interface turns.
     @ObjCMethod("nativeBounds") func nativeBounds() -> CGRect {
