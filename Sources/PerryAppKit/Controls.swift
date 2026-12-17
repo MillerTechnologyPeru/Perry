@@ -77,7 +77,7 @@ open class NSControl: NSView {
         }
         let decoded = Coder(coder: coder)
         if let cell = decoded.object("NSCell")?.as(NSCell.self) {
-            adopt(cell)
+            adopt(unarchivedCell(cell))
         } else {
             makeCell()
         }
@@ -107,6 +107,9 @@ open class NSControl: NSView {
         cellObject = cell
         cell.controlViewObject = objcObject
     }
+
+    /// The cell to use for the one the control was archived with.
+    func unarchivedCell(_ cell: NSCell) -> NSCell { cell }
 
     /// A control class's own settings for a cell it made.
     func cellDidAppear() {}
@@ -856,6 +859,19 @@ open class NSTextField: NSControl {
 @ObjCClass("NSSecureTextField")
 open class NSSecureTextField: NSTextField {
     @ObjCClassMethod("cellClass") static func secureCellClass() -> ObjCClass? { NSSecureTextFieldCell.objCClass }
+
+    /// A text field given this class in Interface Builder is archived with an
+    /// ordinary cell, which would show the password. AppKit puts a secure one
+    /// in its place, with its looks but not its value or formatter.
+    override func unarchivedCell(_ cell: NSCell) -> NSCell {
+        guard !cell.is(NSSecureTextFieldCell.self), let allocated = Send.object(NSSecureTextFieldCell.objCClass.pointer, "alloc"),
+              let made = Send.object(allocated, "init") else { return cell }
+        let secure = NSSecureTextFieldCell.objCInstance(made, ownership: .adopt)
+        cell.copyValues(to: secure)
+        secure.setStringValue("")
+        (secure.formatter, secure.scrollable) = (nil, false)
+        return secure
+    }
 }
 
 @ObjCClass("NSImageView")
