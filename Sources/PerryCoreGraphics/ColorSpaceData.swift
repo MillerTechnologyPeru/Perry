@@ -336,6 +336,22 @@ public func CMGetProfileByAVID(_ display: UInt32, _ profile: UnsafeMutablePointe
     return CMGetSystemProfile(profile)
 }
 
+/// CMError NCMGetProfileLocation(CMProfileRef, CMProfileLocation *, UInt32
+/// *): the profiles here are in memory, so none has a file (cmNoProfileBase).
+/// A null location asks for the size one needs.
+@c(_NCMGetProfileLocation)
+public func NCMGetProfileLocation(_ profile: Ref?, _ location: UnsafeMutableRawPointer?, _ size: UnsafeMutablePointer<UInt32>?) -> Int32 {
+    guard ColorSpaces.state(profile) != nil, let size else { return -50 }
+    // The type, then the longest of the locations, a 256-byte path.
+    let needed = 258
+    if let location {
+        guard size.pointee >= UInt32(needed) else { return -50 }
+        location.initializeMemory(as: UInt8.self, repeating: 0, count: needed)
+    }
+    size.pointee = UInt32(needed)
+    return 0
+}
+
 @c(_CGColorSpaceCreateWithPlatformColorSpace)
 public func CGColorSpaceCreateWithPlatformColorSpace(_ profile: Ref?) -> Ref? {
     guard ColorSpaces.state(profile) != nil else { return nil }
