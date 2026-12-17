@@ -1,6 +1,8 @@
 # Perry
+
+<img width="512" height="512" alt="image" src="https://github.com/user-attachments/assets/c344e6fe-ffd1-4a93-a661-b2754f971134" />
  
-Run iOS and macOS apps on Linux, natively.
+Run iOS and macOS apps on Linux and Android, natively.
  
 Perry loads prebuilt Mach-O binaries into a Linux process and binds their
 imports to Linux shared libraries ("providers") that implement Apple's

@@ -1,6 +1,8 @@
+#if canImport(DBus) && !os(Android)
 import CacaoDBusMenu
-import Glibc
 import PerryDesktopMenus
+#endif
+import Glibc
 import PerryObjCInterop
 import SDL3Swift
 
@@ -30,6 +32,15 @@ import SDL3Swift
 // PERRY_APPKIT_GLOBAL_MENU=0 serves no menu.
 
 enum DesktopMenus {
+    /// The app's name, which titles its application menu.
+    static var appName: String {
+        for key in ["CFBundleName", "CFBundleDisplayName", "CFBundleExecutable"] {
+            if let name = NSBundle.main().infoObject(forKey: key)?.stringValue, !name.isEmpty { return name }
+        }
+        return "Application"
+    }
+
+#if canImport(DBus) && !os(Android)
     static var enabled: Bool { getenv("PERRY_APPKIT_GLOBAL_MENU").map { String(cString: $0) != "0" } ?? true }
 
     /// How long the first look at whether a menu bar is there waits, as a
@@ -206,14 +217,6 @@ enum DesktopMenus {
         }
     }
 
-    /// The app's name, which titles its application menu.
-    static var appName: String {
-        for key in ["CFBundleName", "CFBundleDisplayName", "CFBundleExecutable"] {
-            if let name = NSBundle.main().infoObject(forKey: key)?.stringValue, !name.isEmpty { return name }
-        }
-        return "Application"
-    }
-
     /// The item an identifier was given to, if it is still in the main menu.
     private static func item(withID id: Int32) -> NSMenuItem? {
         guard let key = mapping.key(for: id), let main = MenuBar.mainMenu else { return nil }
@@ -240,4 +243,12 @@ enum DesktopMenus {
         MenuTracking.perform(item)
         refresh()
     }
+#else
+    // No D-Bus (Android): the desktop has no global menu bar, so windows keep their own.
+    static func start() {}
+    static func stop() {}
+    static var shownByDesktop: Bool { false }
+    static func windowMade(_ window: NSWindow) {}
+    static func windowGoing(_ window: NSWindow) {}
+#endif
 }

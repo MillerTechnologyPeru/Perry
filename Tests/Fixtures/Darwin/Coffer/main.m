@@ -1,11 +1,13 @@
 // The parts of CarbonCore a 64-bit Mac app still has through CoreServices:
 // the Resource Manager and the File Manager's forks. Makes a resource file
-// in a data fork, as an app's own .rsrc files are, and reads it back. An
+// in a data fork, as an app's own .rsrc files are, and reads it back; and
+// reads the sizes of forks, which an app can choose the fork to open by. An
 // iOS app has neither. A fork's number and the counts read and written are
 // wider in a 64-bit app, so each starts with every bit set.
 
 #import <Foundation/Foundation.h>
 #include <stdio.h>
+#include <unistd.h>
 #if TARGET_OS_OSX
 #import <CoreServices/CoreServices.h>
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
@@ -31,6 +33,23 @@ static void show(const char *label, Handle handle) {
     GetResInfo(handle, &identifier, &type, name);
     printf("%s: '%.*s', %ld bytes, id %d, type is it %d, name '%.*s'\n", label, (int)GetHandleSize(handle), *handle,
            (long)GetHandleSize(handle), identifier, type == greeting, name[0], name + 1);
+}
+
+// The folder every user shares, which each domain answers with and is
+// always there, and the system's PrivateFrameworks, which only it has.
+static void folders(void) {
+    const FSVolumeRefNum volumes[] = {kOnSystemDisk, kOnAppropriateDisk, kSystemDomain, kLocalDomain, kNetworkDomain, kUserDomain};
+    for (int at = 0; at < 6; at++) {
+        FSRef shared, frameworks;
+        OSErr first = FSFindFolder(volumes[at], kSharedUserDataFolderType, false, &shared);
+        OSErr second = FSFindFolder(volumes[at], kPrivateFrameworksFolderType, false, &frameworks);
+        UInt8 path[1024] = "";
+        if (!first) FSRefMakePath(&shared, path, sizeof path);
+        printf("folders %d: shared %d %s %d", volumes[at], first, strrchr((char *)path, '/') ?: "", access((char *)path, W_OK));
+        path[0] = 0;
+        if (!second) FSRefMakePath(&frameworks, path, sizeof path);
+        printf(", private frameworks %d %s\n", second, path);
+    }
 }
 
 static void forks(const FSRef *file) {
@@ -112,8 +131,52 @@ static void resources(const FSRef *folder) {
     printf("close again: %d\n", ResError());
 }
 
+static void catalog(const char *label, const FSRef *item) {
+    struct { FSCatalogInfo info; unsigned char after[8]; } record;
+    memset(&record, 0xFF, sizeof record);
+    OSErr error = FSGetCatalogInfo(item, kFSCatInfoGettableInfo, &record.info, NULL, NULL, NULL);
+    const FileInfo *finder = (const FileInfo *)record.info.finderInfo;
+    BOOL folder = (record.info.nodeFlags & kFSNodeIsDirectoryMask) != 0;
+    printf("%s: %d, folder %d, mine %d", label, error, folder, ((FSPermissionInfo *)&record.info.permissions)->userID == getuid());
+    if (folder) printf(", %u items", record.info.valence);
+    else printf(", data %llu, resources %llu, type %x, creator %x", record.info.dataLogicalSize, record.info.rsrcLogicalSize,
+                finder->fileType, finder->fileCreator);
+    printf(", past the end %s\n", record.after[0] == 0xFF ? "untouched" : "written");
+}
+
+// A file's sizes and Finder info, and those of a folder's items together.
+static void catalogs(const FSRef *folder, const FSRef *file) {
+    catalog("folder", folder);
+    catalog("file", file);
+    FSCatalogInfo info;
+    memset(&info, 0, sizeof info);
+    ((FileInfo *)info.finderInfo)->fileType = 'TEXT';
+    ((FileInfo *)info.finderInfo)->fileCreator = 'ttxt';
+    printf("set: %d\n", FSSetCatalogInfo(file, kFSCatInfoFinderInfo, &info));
+    catalog("file with a type", file);
+
+    FSIterator iterator = NULL;
+    printf("iterator: %d\n", FSOpenIterator(folder, kFSIterateFlat, &iterator));
+    FSCatalogInfo infos[4];
+    HFSUniStr255 names[4];
+    ItemCount count = 0;
+    Boolean changed = false;
+    OSErr error = FSGetCatalogInfoBulk(iterator, 4, &count, &changed, kFSCatInfoDataSizes | kFSCatInfoRsrcSizes, infos, NULL, NULL, names);
+    printf("bulk: %d, %ld\n", error, (long)count);
+    for (int pass = 0; pass < 2; pass++) {
+        // In a set order: a folder's is the file system's.
+        for (ItemCount index = 0; index < count; index++) {
+            NSString *name = [NSString stringWithCharacters:names[index].unicode length:names[index].length];
+            if ([name isEqualToString:pass ? @"text" : @"C.rsrc"])
+                printf("%s: data more than none %d, resources %llu\n", name.UTF8String, infos[index].dataLogicalSize - 1 < 1000, infos[index].rsrcLogicalSize);
+        }
+    }
+    FSCloseIterator(iterator);
+}
+
 int main(void) {
     @autoreleasepool {
+        folders();
         NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
         [NSFileManager.defaultManager createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:NULL];
         NSString *text = [path stringByAppendingPathComponent:@"text"];
@@ -123,6 +186,7 @@ int main(void) {
         printf("file: %d\n", (int)FSPathMakeRef((const UInt8 *)text.fileSystemRepresentation, &file, NULL));
         forks(&file);
         resources(&folder);
+        catalogs(&folder, &file);
         [NSFileManager.defaultManager removeItemAtPath:path error:NULL];
     }
     return 0;

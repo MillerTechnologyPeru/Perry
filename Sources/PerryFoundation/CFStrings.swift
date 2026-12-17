@@ -13,6 +13,9 @@ enum CFStringEncodings {
     static let utf8: UInt32 = 0x0800_0100, utf16: UInt32 = 0x0100, utf16BE: UInt32 = 0x1000_0100, utf16LE: UInt32 = 0x1400_0100
     static let utf32: UInt32 = 0x0C00_0100, utf32BE: UInt32 = 0x1800_0100, utf32LE: UInt32 = 0x1C00_0100
     static let nonLossyASCII: UInt32 = 0x0BFF
+    /// kTextEncodingMacHFS, for HFS's file names: Mac Roman under another
+    /// number, with the same bytes for the same characters.
+    static let macHFS: UInt32 = 0xFF
 
     private static let toNS: [UInt32: UInt] = [
         macRoman: 30, windowsLatin1: 12, isoLatin1: 5, ascii: 1, utf8: 4, utf16: 10, nonLossyASCII: 7,
@@ -27,7 +30,8 @@ enum CFStringEncodings {
     }
 
     static let names: [UInt32: String] = [
-        macRoman: "Western (Mac OS Roman)", windowsLatin1: "Western (Windows Latin 1)", isoLatin1: "Western (ISO Latin 1)",
+        macRoman: "Western (Mac OS Roman)", macHFS: "Western (Mac OS Roman)",
+        windowsLatin1: "Western (Windows Latin 1)", isoLatin1: "Western (ISO Latin 1)",
         ascii: "Western (ASCII)", utf8: "Unicode (UTF-8)", utf16: "Unicode (UTF-16)", utf16BE: "Unicode (UTF-16BE)",
         utf16LE: "Unicode (UTF-16LE)", utf32: "Unicode (UTF-32)", utf32BE: "Unicode (UTF-32BE)", utf32LE: "Unicode (UTF-32LE)",
         nonLossyASCII: "Non-lossy ASCII",
@@ -35,7 +39,7 @@ enum CFStringEncodings {
 
     static func decode(_ bytes: UnsafeRawBufferPointer, _ encoding: UInt32) -> String? {
         switch encoding {
-        case macRoman: return MacOSRoman.decode(Array(bytes))
+        case macRoman, macHFS: return MacOSRoman.decode(Array(bytes))
         case windowsLatin1: return StringEncoding.decode(bytes, StringEncoding.isoLatin1)
         case utf32, utf32BE, utf32LE:
             var big = encoding == utf32BE
@@ -71,7 +75,7 @@ enum CFStringEncodings {
     /// become it, else the conversion fails.
     static func encode(_ text: String, _ encoding: UInt32, lossByte: UInt8? = nil) -> [UInt8]? {
         switch encoding {
-        case macRoman:
+        case macRoman, macHFS:
             var bytes: [UInt8] = []
             for scalar in text.unicodeScalars {
                 if scalar.value < 0x80 { bytes.append(UInt8(scalar.value)) }
@@ -442,6 +446,7 @@ public func CFStringConvertNSStringEncodingToEncoding(_ encoding: UInt) -> UInt3
 public func CFStringConvertEncodingToIANACharSetName(_ encoding: UInt32) -> id? {
     let names: [UInt32: String] = [CFStringEncodings.utf8: "UTF-8", CFStringEncodings.ascii: "US-ASCII",
                                    CFStringEncodings.isoLatin1: "ISO-8859-1", CFStringEncodings.macRoman: "macintosh",
+                                   CFStringEncodings.macHFS: "macintosh",
                                    CFStringEncodings.windowsLatin1: "windows-1252", CFStringEncodings.utf16: "UTF-16",
                                    CFStringEncodings.utf16BE: "UTF-16BE", CFStringEncodings.utf16LE: "UTF-16LE"]
     return names[encoding].map { ObjC.autorelease(Strings.make($0))! }

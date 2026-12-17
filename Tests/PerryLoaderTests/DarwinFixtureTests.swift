@@ -208,7 +208,7 @@ enum DarwinFixtures {
             "Scrivener": "x86_64 has no initWithValidatedFormat:validFormatSpecifiers:locale:error:",
         ]
         #else
-        ["Coffer": "iOS has no Resource Manager"]
+        ["Bellows": "iOS has no AppKit", "Coffer": "iOS has no Resource Manager"]
         #endif
     }()
 
@@ -230,9 +230,9 @@ enum DarwinFixtures {
     /// Fixtures with a recorded Darwin output.
     static var withReference: [String] {
         [
-            "Abacus", "Almanac", "Anvil", "Archivist", "Atlas", "Attic", "Babel", "Bedrock", "Bellhop", "Caliper", "Cartographer", "Chronicle", "Cipher", "Clock", "Cobweb", "Coffer", "Compositor", "Cornerstone", "Courier", "Darkroom", "Decal", "Easel",
+            "Abacus", "Almanac", "Anvil", "Archivist", "Atlas", "Attic", "Babel", "Bedrock", "Bellhop", "Bellows", "Caliper", "Cartographer", "Chronicle", "Cipher", "Clock", "Cobweb", "Coffer", "Compositor", "Cornerstone", "Courier", "Darkroom", "Decal", "Easel",
             "Etiquette", "Foreman", "Forge", "Foundry", "Gatekeeper", "Gauge", "Glossary", "Gossamer", "Grafter", "Herald", "Inventory", "Itinerary", "Keyring", "Lantern", "Launchpad", "Ledger", "Letterpress", "Lexicon",
-            "Logbook", "Menagerie", "Mosaic", "Orchard", "Panorama", "Parsley", "Pendulum", "Periscope", "Plumb", "Quill", "Quiver", "Relay", "Roster", "Satchel", "Scribe", "Scriptorium", "Scrivener", "Scroll", "Sculptor", "Semaphore", "Sentinel", "Shelf",
+            "Logbook", "Luggage", "Menagerie", "Mosaic", "Orchard", "Panorama", "Parcel", "Parsley", "Pendulum", "Periscope", "Plumb", "Quill", "Quiver", "Relay", "Roster", "Satchel", "Scribe", "Scriptorium", "Scrivener", "Scroll", "Sculptor", "Semaphore", "Sentinel", "Shelf",
             "Sketchbook", "Sluice", "Stanza", "Stencil", "Sundial", "Switchboard", "Switchyard", "Tally", "Telegraph", "Tripwire", "Turnstile", "Typecase", "Typecast", "Vault", "Viewport", "Whittle",
         ].filter {
             built($0) && FileManager.default.fileExists(atPath: reference($0).path) && unlikeDarwin[$0] == nil
@@ -286,7 +286,7 @@ enum DarwinFixtures {
     static let strings = ["Letterpress"]
 
     /// Fixtures built for UIKit and, beside it, for AppKit.
-    static let eitherFramework = strings + ["Bellhop", "Stanza", "Swatchbook"]
+    static let eitherFramework = strings + ["Bellhop", "Luggage", "Stanza", "Swatchbook"]
 
     /// The AppKit app of a fixture for either framework, and its reference.
     static func appKitApp(_ name: String) -> (app: URL, reference: URL)? {
