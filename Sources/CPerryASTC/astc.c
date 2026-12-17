@@ -386,6 +386,10 @@ static void fill(uint16_t *out, int count, uint16_t r, uint16_t g, uint16_t b, u
 }
 
 int perry_astc_decode_block(const uint8_t block[16], int bw, int bh, uint16_t *out) {
+    return perry_astc_decode_block_srgb(block, bw, bh, 0, out);
+}
+
+int perry_astc_decode_block_srgb(const uint8_t block[16], int bw, int bh, int srgb, uint16_t *out) {
     int texels = bw * bh;
     unsigned mode = get_bits(block, 0, 11);
 
@@ -529,7 +533,8 @@ int perry_astc_decode_block(const uint8_t block[16], int bw, int bh, uint16_t *o
             uint16_t *pixel = out + (y * bw + x) * 4;
             for (int c = 0; c < 4; c++) {
                 int weight = (dual && c == plane2_component) ? w[1] : w[0];
-                int v0 = (c0[c] << 8) | c0[c], v1 = (c1[c] << 8) | c1[c];
+                int low = srgb && c < 3 ? 0x80 : c0[c], high = srgb && c < 3 ? 0x80 : c1[c];
+                int v0 = (c0[c] << 8) | low, v1 = (c1[c] << 8) | high;
                 pixel[c] = (uint16_t)((v0 * (64 - weight) + v1 * weight + 32) >> 6);
             }
         }
