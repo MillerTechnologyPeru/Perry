@@ -1,8 +1,9 @@
 # Preparing Metal shaders before an app starts
 
-Status: phase 1 measured, and it says to stop: making a pipeline is cheap, and
-a cache that has it saves little (see "Phase 1: measured"). Phases 2 to 5 are
-not built. Test game: Oceanhorn: Chronos Dungeon (iOS, decrypted copy supplied
+Status: phase 1 measured, and it says that making a pipeline is cheap and a
+cache that has it saves little (see "Phase 1: measured"); the phases are built
+anyway, one pull request each, and the last one reports what they save. Phase 2
+is built (see "Phase 2: the helper"). Test game: Oceanhorn: Chronos Dungeon (iOS, decrypted copy supplied
 by the tester; never stored in the repository).
 
 ## Goal
@@ -141,6 +142,27 @@ Two things the runs showed that the plan did not expect, both fixed apart from
 this plan: an iOS app starts with `/` as its working directory, which Journey
 needs to open its sound files, and `MTKTextureLoader` reads PVR files, which
 Journey's textures are.
+
+## Phase 2: the helper
+
+`perry-shader-prepare [--check] [--force] <App.app>` (`Sources/PerryShaderPrepare`)
+runs apart from the app, with the container's `HOME` so that metal2vulkan's
+cache is the app's. It finds every `.metallib` in the bundle, opens each, lists
+its functions and their types, and makes the pipeline of each compute kernel. It
+says what it did a line at a time on stdout (`found`, `prepared <done> <of>
+<kernel>`, `unsupported`, `unreadable`, `skipped`, then `result`), which the
+window of phase 3 reads. Its exit status says: 0 done or current, 1 no Metal
+device, 2 usage, 3 stale (with `--check`), 4 no Metal library.
+
+The stamp is `Library/Caches/perry-shaders/stamp` in the container: the app's
+version, the size and time of libmetal2vulkan.so and of the helper, the GPU's ids
+and UUID, and each library's size and hash. A kernel is noted in `converting`
+before it is made; a file left there is a crash, and the kernel goes to `skip`
+and is left out from then on.
+
+On the Duet 3, Journey (480 functions: 229 vertex, 229 fragment, 22 kernels) takes
+0.6 s the first time and 0.3 s to find the stamp current. Pocket Mortys has no
+library in its bundle, so there is nothing to find.
 
 ## Risks and open questions
 
