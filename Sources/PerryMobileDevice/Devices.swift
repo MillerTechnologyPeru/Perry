@@ -129,7 +129,8 @@ final class Device: @unchecked Sendable {
         lock.withLock {
             guard isConnected, let client, let set = IMD.lockdownSetValue else { return AMDError.notConnected }
             guard let node = IMD.node(from: value) else { return AMDError.invalidArgument }
-            defer { IMD.plistFree?(node) }
+            // Not freed: libimobiledevice 1.3 puts the node in its request, and
+            // frees it with the request.
             let status = withOptional(domain) { domain in withOptional(key) { key in set(client, domain, key, node) } }
             return IMD.error(fromLockdown: status)
         }
@@ -196,6 +197,8 @@ enum Devices {
         case device = 0x4D44_5644      // 'DVDM'
         case service = 0x4D44_5356     // 'VSDM'
         case afc = 0x4D44_4641         // 'AFDM'
+        case afcOperation = 0x4D44_4F41 // 'AODM'
+        case afcFile = 0x4D44_4644      // 'DFDM'
     }
 
     /// What a reference's CFData holds: a number and a tag.
