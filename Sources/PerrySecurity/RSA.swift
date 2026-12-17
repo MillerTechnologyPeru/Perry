@@ -79,6 +79,12 @@ struct RSAKey {
 
     init(der: Data, isPrivate: Bool) throws {
         self.isPrivate = isPrivate
+        var der = der
+        if !isPrivate, (try? _RSA.BlindSigning.PublicKey<SHA384>(unsafeDERRepresentation: der)) == nil {
+            // A public key can also come as a SubjectPublicKeyInfo, whose key this keeps in PKCS #1 form, as Apple's
+            // external representation has it.
+            der = try _RSA.Signing.PublicKey(derRepresentation: der).pkcs1DERRepresentation
+        }
         self.der = der
         let publicDER = isPrivate ? try _RSA.Signing.PrivateKey(unsafeDERRepresentation: der).publicKey.pkcs1DERRepresentation : der
         let primitives = try _RSA.BlindSigning.PublicKey<SHA384>(unsafeDERRepresentation: publicDER).getKeyPrimitives()
