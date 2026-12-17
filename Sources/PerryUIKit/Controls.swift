@@ -1817,6 +1817,9 @@ open class UIScreen: NSObject {
         let size = Screen.bounds.size
         return CGRect(x: 0, y: 0, width: min(size.width, size.height), height: max(size.width, size.height))
     }
+    /// The display in points, before any legacy orientation adjustment to bounds.
+    @ObjCMethod("_referenceBounds") func referenceBounds() -> CGRect { Screen.bounds }
+
     /// The panel's pixels, which stay in portrait as the interface turns.
     @ObjCMethod("nativeBounds") func nativeBounds() -> CGRect {
         let size = Screen.bounds.size
