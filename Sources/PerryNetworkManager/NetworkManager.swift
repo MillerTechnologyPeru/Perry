@@ -2,18 +2,18 @@ import DBus
 import Glibc
 
 // NetworkManager, Linux's network service, through its D-Bus API on the
-// system bus. CoreWLAN's interfaces and scans read live state from it: the
-// Wi-Fi devices, their power and hardware address, and the access points each
-// one sees. One connection serves every interface.
+// system bus. CoreWLAN's interfaces and MobileWiFi's devices read live state
+// from it: the Wi-Fi devices, their power and hardware address, and the
+// access points each one sees. One connection serves every interface.
 //
 // NetworkManager does not implement ObjectManager, so there is no single
 // GetManagedObjects as BlueZ has; each query fetches the current properties
 // with org.freedesktop.DBus.Properties, which matches CoreWLAN's synchronous
 // calls (an interface asks, NetworkManager answers, the call returns).
 
-struct NMError: Error, Sendable {
-    let name: String
-    let message: String
+package struct NMError: Error, Sendable {
+    package let name: String
+    package let message: String
 }
 
 enum NM {
@@ -27,30 +27,42 @@ enum NM {
     static let deviceTypeWiFi = 2
 }
 
-/// A Wi-Fi device, as CoreWLAN's CWInterface reflects it.
-struct NMDevice: Sendable {
-    let path: String
-    let interface: String        // "wlan0"
-    let hardwareAddress: String  // "aa:bb:cc:dd:ee:ff"
-    let state: Int
-    let activeAccessPoint: String?
+/// A Wi-Fi device, as CWInterface and WiFiDeviceClient reflect it.
+package struct NMDevice: Sendable {
+    package let path: String
+    package let interface: String        // "wlan0"
+    package let hardwareAddress: String  // "aa:bb:cc:dd:ee:ff"
+    package let state: Int
+    package let activeAccessPoint: String?
 }
 
-/// An access point, as CWNetwork reflects it.
-struct NMAccessPoint: Sendable, Hashable {
-    let path: String
-    let ssid: [UInt8]
-    let bssid: String
-    let frequency: Int           // MHz
-    let strength: Int            // 0–100
-    let flags: Int
-    let wpaFlags: Int
-    let rsnFlags: Int
-    let mode: Int
+/// An access point, as CWNetwork and WiFiNetwork reflect it.
+package struct NMAccessPoint: Sendable, Hashable {
+    package let path: String
+    package let ssid: [UInt8]
+    package let bssid: String
+    package let frequency: Int           // MHz
+    package let strength: Int            // 0–100
+    package let flags: Int
+    package let wpaFlags: Int
+    package let rsnFlags: Int
+    package let mode: Int
+
+    package init(path: String, ssid: [UInt8], bssid: String, frequency: Int, strength: Int, flags: Int, wpaFlags: Int, rsnFlags: Int, mode: Int) {
+        self.path = path
+        self.ssid = ssid
+        self.bssid = bssid
+        self.frequency = frequency
+        self.strength = strength
+        self.flags = flags
+        self.wpaFlags = wpaFlags
+        self.rsnFlags = rsnFlags
+        self.mode = mode
+    }
 }
 
-actor NetworkManager {
-    static let shared = NetworkManager()
+package actor NetworkManager {
+    package static let shared = NetworkManager()
 
     private enum Phase {
         case idle, connecting, connected(DBusConnection), unavailable
@@ -146,7 +158,7 @@ actor NetworkManager {
     // MARK: Wi-Fi
 
     /// The managed Wi-Fi devices, in path order.
-    func wifiDevices() async -> [NMDevice] {
+    package func wifiDevices() async -> [NMDevice] {
         guard let reply = try? await call(NM.rootPath, NM.manager, "GetAllDevices"),
               case .array(let paths)? = reply.first else { return [] }
         var devices: [NMDevice] = []
@@ -168,17 +180,17 @@ actor NetworkManager {
 
     /// The device with that interface name, or the first Wi-Fi device when the
     /// name is nil.
-    func wifiDevice(named name: String?) async -> NMDevice? {
+    package func wifiDevice(named name: String?) async -> NMDevice? {
         let devices = await wifiDevices()
         guard let name else { return devices.first }
         return devices.first { $0.interface == name }
     }
 
-    var wirelessEnabled: Bool {
+    package var wirelessEnabled: Bool {
         get async { await get(NM.rootPath, NM.manager, "WirelessEnabled")?.boolValue ?? false }
     }
 
-    func setWirelessEnabled(_ enabled: Bool) async -> Bool {
+    package func setWirelessEnabled(_ enabled: Bool) async -> Bool {
         do {
             _ = try await call(NM.rootPath, NM.properties, "Set",
                                [.string(NM.manager), .string("WirelessEnabled"), .variant(DBusVariant(.boolean(enabled)))])
@@ -202,7 +214,7 @@ actor NetworkManager {
     }
 
     /// The access points a device sees now.
-    func accessPoints(ofDevice path: String) async -> [NMAccessPoint] {
+    package func accessPoints(ofDevice path: String) async -> [NMAccessPoint] {
         guard let value = await get(path, NM.wireless, "AccessPoints"), case .array(let paths) = value else {
             wlanTrace("AccessPoints(\(path)): property missing or not an array")
             return []
@@ -214,7 +226,7 @@ actor NetworkManager {
         return points
     }
 
-    func activeAccessPoint(ofDevice path: String) async -> NMAccessPoint? {
+    package func activeAccessPoint(ofDevice path: String) async -> NMAccessPoint? {
         guard let apPath = await get(path, NM.wireless, "ActiveAccessPoint")?.pathValue, apPath != "/" else { return nil }
         return await accessPoint(apPath)
     }
@@ -226,13 +238,16 @@ actor NetworkManager {
     /// Asks the device to scan and waits, bounded, for the scan to finish,
     /// then returns the access points it sees. Returns what it has even when
     /// the request is refused (NetworkManager rate-limits scans) or times out.
-    func scan(deviceAt path: String, timeout: Double = 8) async -> [NMAccessPoint] {
+    package func scan(deviceAt path: String, timeout: Double = 8) async -> [NMAccessPoint] {
         let before = await lastScan(ofDevice: path)
         do {
             _ = try await call(path, NM.wireless, "RequestScan", [.options()])
             wlanTrace("RequestScan(\(path)) accepted")
         } catch let error as NMError {
             wlanTrace("RequestScan(\(path)) refused: \(error.name)")
+            // Nothing will scan, so there is nothing to wait for. A refusal for
+            // another reason may mean that a scan is under way.
+            if error.name.hasSuffix(".PermissionDenied") { return await accessPoints(ofDevice: path) }
         } catch {}
         let deadline = now() + timeout
         while now() < deadline {

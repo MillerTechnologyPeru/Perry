@@ -135,8 +135,9 @@ let package = Package(
         .library(name: "PerryMediaAccessibility", type: .dynamic, targets: ["PerryMediaAccessibility"]),
         // IOBluetooth, classic Bluetooth over BlueZ.
         .library(name: "PerryIOBluetooth", type: .dynamic, targets: ["PerryIOBluetooth"]),
-        // CoreWLAN, over NetworkManager's D-Bus API.
+        // CoreWLAN and MobileWiFi, over NetworkManager's D-Bus API.
         .library(name: "PerryCoreWLAN", type: .dynamic, targets: ["PerryCoreWLAN"]),
+        .library(name: "PerryMobileWiFi", type: .dynamic, targets: ["PerryMobileWiFi"]),
         .library(name: "PerryMapKit", type: .dynamic, targets: ["PerryMapKit"]),
         .library(name: "PerryMapKitAppKit", type: .dynamic, targets: ["PerryMapKitAppKit"]),
         .library(name: "PerryCloudKit", type: .dynamic, targets: ["PerryCloudKit"]),
@@ -509,13 +510,20 @@ let package = Package(
             ],
             plugins: ["PerryProviderPlugin"]
         ),
-        // CoreWLAN: Wi-Fi interfaces and scans over NetworkManager's D-Bus API.
+        // CoreWLAN and MobileWiFi: Wi-Fi interfaces and scans over
+        // NetworkManager's D-Bus API, whose client they share.
+        .target(
+            name: "PerryNetworkManager",
+            dependencies: [.product(name: "DBus", package: "DBus")]
+        ),
         .target(
             name: "PerryCoreWLAN",
-            dependencies: [
-                "PerryInterface", "PerryObjCInterop",
-                .product(name: "DBus", package: "DBus"),
-            ],
+            dependencies: ["PerryInterface", "PerryNetworkManager", "PerryObjCInterop"],
+            plugins: ["PerryProviderPlugin"]
+        ),
+        .target(
+            name: "PerryMobileWiFi",
+            dependencies: ["PerryInterface", "PerryNetworkManager", "PerryObjCInterop"],
             plugins: ["PerryProviderPlugin"]
         ),
         // MapKit, its map drawn by MapLibre when libPerryMapLibre.so is
