@@ -71,12 +71,34 @@ The same Mach-O runs from an installed APK (`untrusted_app` domain, `targetSdkVe
 
 On the device add all the Swift SDK's runtime libraries (`libFoundation`, `libFoundationEssentials`, `libFoundationInternationalization`, `lib_FoundationICU`, `libswiftObservation` and the rest), and for C++ programs the Darwin `libc++.1.dylib` that `Scripts/build-libcxx.sh` builds, in a directory named by `PERRY_LIBRARY_PATH`. It is a Mach-O that Perry loads, so it needs no Android port. The app's `HOME` must be writable (the container is made under it): `HOME=/data/local/tmp/perry/home`.
 
-TextMate 2 (arm64 slice of `/Applications/TextMate.app`, pushed to the device), run as above on the Titan 2: it loads, its Objective-C `+load` methods and C++ static initializers run, and `main` runs up to `NSApplicationMain`, which is unimplemented because there is no AppKit provider yet; the process then exits with status 0. Frameworks still missing: AppKit, AddressBook, ApplicationServices, AudioToolbox, Carbon, Quartz, Security, SystemConfiguration, WebKit, CFNetwork, CoreGraphics, CoreServices, CoreText and QuartzCore, and the libraries libcurl, libiconv, libsqlite3 and libz.
+## AppKit, CoreGraphics and a window
+`PERRY_ANDROID_PROVIDERS=PerryFoundation,PerryQuartzCore,PerryCoreGraphics,PerryAppKit` builds the graphics providers. They need more than the Swift SDK has, all built with the NDK (CMake with its Android toolchain file, or Meson with a cross file for `aarch64-linux-android28-clang`; API level 28) into the same prefix: Cairo 1.18, pixman (`-Da64-neon=enabled`), FreeType, HarfBuzz, FontConfig (expat for XML), expat, libpng, libjpeg-turbo, giflib (compiled directly, it has no build files for this), libwebp, libheif with libde265. `PKG_CONFIG_PATH` points at `<prefix>/lib/pkgconfig`.
+
+Three dependencies are copies, named by environment variables, because their manifests leave Android out:
+
+- `PERRY_ANDROID_SILICA`: Silica with `.android` added to the platform conditions of its Cairo renderer.
+- `PERRY_ANDROID_SOCKET`: Socket with `UnixSocketAddress` on Android, which D-Bus uses.
+- `PERRY_ANDROID_CACAO`: Cacao with `CacaoWayland` replaced by a file that offers no protocol, as a compositor without them does. Android has no Wayland.
+
+The desktop integration targets (menus, status items, appearance, dock) then build as they are, since D-Bus builds and finds no bus.
+
+Android's own libraries share three names with these: `libexpat.so`, `libjpeg.so` and `libheif.so`. A process that loaded ours first broke the system's `libhwui`. The app build gives ours same-length names (`libpxpat.so`, `libpjpg.so`, `libhefx.so`) in the libraries and in what needs them.
+
+A window needs an activity, so the app is SDL's: `Scripts/build-android-app.sh` builds `Android/App`, a `PerryActivity` that extends SDL3's `SDLActivity`, and `libmain.so`, whose `SDL_main` sets up the environment and calls `main` of `libperry.so`, loaded with `dlopen` (an executable can be). The bundle (`TextMate.app`) and `darwin/libc++.1.dylib` go in the app's private files directory, copied with `run-as` (the app cannot read files `adb shell` puts in external storage). Output goes to logcat under the tag `Perry`.
+
+What an app's process needed to run TextMate 2 (the arm64 slice of `/Applications/TextMate.app`):
+
+- `getpwuid(getuid())` gives an app's user no home directory and some users no entry: the entry is made, with `HOME` as its home.
+- `/tmp` does not exist: a Unix socket under `/tmp` is made under `TMPDIR`, as is the Mach service registry. A socket file the program could not unlink there is removed when nothing listens on it.
+- AppKit starts SDL video without `DISPLAY`; an app always has one.
+- `PERRY_UNIMPLEMENTED=continue`, since libcurl, FSEvents and the other missing providers are not needed to show a window.
+
+On the Titan 2 (Android 15, `untrusted_app`), TextMate's window shows: the title bar «untitled», the gutter, the text view and the status bar, drawn by CoreGraphics through Cairo and presented by SDL's OpenGL ES renderer. Input, the keyboard, windows that are not full screen and the remaining providers are not done.
 
 ## Next
-1. Build CoreGraphics, CoreText and QuartzCore, then AppKit, for Android over SDL3 and Cairo, FreeType, HarfBuzz and FontConfig, which also need building for Android.
-2. Build the libz, libsqlite3, libiconv and libcurl providers (`CPerryWrapped` needs the same `dl_iterate_phdr` change that the loader has).
-3. Show a window in an `Activity`, and test from an APK as above.
+1. Input: touch and the soft keyboard to AppKit's events, and a window that follows the activity (rotation, resize, pause).
+2. Build the libz, libsqlite3, libiconv and libcurl providers (`CPerryWrapped` needs the same `dl_iterate_phdr` change that the loader has), then CFNetwork, Security, SystemConfiguration and CoreServices (FSEvents).
+3. A size that fits: the APK is 160 MB with the Swift runtime and Foundation's ICU data.
 4. Test on a device with 16 KB pages.
 
 ## Host services
