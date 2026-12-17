@@ -111,3 +111,92 @@ long perry_ate_decompress(unsigned long texel_format, unsigned long texel_alpha,
         }
     return result;
 }
+
+static uint16_t from_half(uint16_t h) {
+    float f;
+    uint32_t sign = (uint32_t)(h & 0x8000) << 16, exponent = (h >> 10) & 31, mantissa = h & 0x3ff, bits;
+    if (exponent == 0) {
+        float value = (float)mantissa * (1.0f / 16777216.0f);
+        f = sign ? -value : value;
+    } else {
+        bits = exponent == 31 ? sign | 0x7f800000 | (mantissa << 13) : sign | ((exponent + 112) << 23) | (mantissa << 13);
+        memcpy(&f, &bits, 4);
+    }
+    if (!(f > 0)) return 0;
+    if (f >= 1) return 65535;
+    return (uint16_t)lrintf(f * 65535.0f);
+}
+
+/// A texel in `format` as RGBA, 8 bits per channel.
+static void load(unsigned long format, const uint8_t *in, uint8_t out[4]) {
+    uint16_t w[4];
+    switch (format) {
+    case texel_l8: out[0] = out[1] = out[2] = in[0]; out[3] = 255; return;
+    case texel_la8: out[0] = out[1] = out[2] = in[0]; out[3] = in[1]; return;
+    case texel_rgba8: memcpy(out, in, 4); return;
+    case texel_bgra8: out[0] = in[2]; out[1] = in[1]; out[2] = in[0]; out[3] = in[3]; return;
+    case texel_l16: memcpy(w, in, 2); w[1] = w[2] = w[0]; w[3] = 65535; break;
+    case texel_la16: memcpy(w, in, 2); w[1] = w[2] = w[0]; memcpy(w + 3, in + 2, 2); break;
+    case texel_rgba16: memcpy(w, in, 8); break;
+    case texel_l16f: memcpy(w, in, 2); w[0] = from_half(w[0]); w[1] = w[2] = w[0]; w[3] = 65535; break;
+    case texel_la16f: { uint16_t h[2]; memcpy(h, in, 4); w[0] = w[1] = w[2] = from_half(h[0]); w[3] = from_half(h[1]); break; }
+    default: { uint16_t h[4]; memcpy(h, in, 8); for (int c = 0; c < 4; c++) w[c] = from_half(h[c]); break; }
+    }
+    for (int c = 0; c < 4; c++) out[c] = to8(w[c]);
+}
+
+float perry_ate_compress(unsigned long texel_format, unsigned long texel_alpha, unsigned long block_format,
+                         unsigned long block_alpha, uint64_t flags, const perry_ate_texel_region *src,
+                         const perry_ate_block_buffer *dest, long *error) {
+    (void)block_alpha;
+    int bw, bh;
+    *error = 0;
+    if (!(flags & flag_skip_checking)) {
+        if (flags & ~(uint64_t)127) { *error = error_invalid_flag; return 0; }
+        if (!src || !dest || !src->texels || !dest->blocks) { *error = error_invalid_parameter; return 0; }
+    }
+    // The encoder writes the 4x4 and 8x8 footprints, as Apple's does.
+    if (block_format != 1 && block_format != 8) {
+        *error = block_format < PERRY_ATE_BLOCK_FORMAT_COUNT ? error_unsupported : error_invalid_parameter;
+        return 0;
+    }
+    perry_ate_block_footprint(block_format, &bw, &bh);
+    int bytes = bytes_per_texel(texel_format);
+    unsigned width = src->valid_size.x, height = src->valid_size.y;
+    if (!bytes || width == 0 || height == 0) { *error = error_invalid_parameter; return 0; }
+    unsigned blocks_x = (width + bw - 1) / bw, blocks_y = (height + bh - 1) / bh;
+    double total = 0;
+    for (unsigned by = 0; by < blocks_y; by++)
+        for (unsigned bx = 0; bx < blocks_x; bx++) {
+            uint8_t texels[12 * 12 * 4];
+            for (int y = 0; y < bh; y++) {
+                unsigned ty = by * bh + y;
+                if (ty >= height) ty = height - 1;
+                unsigned row = (flags & flag_flip) ? height - 1 - ty : ty;
+                for (int x = 0; x < bw; x++) {
+                    unsigned tx = bx * bw + x;
+                    if (tx >= width) tx = width - 1;
+                    uint8_t *texel = texels + (y * bw + x) * 4;
+                    load(texel_format, (const uint8_t *)src->texels + row * src->row_bytes + (size_t)tx * bytes, texel);
+                    if (texel_alpha == alpha_opaque) texel[3] = 255;
+                    else if (texel_alpha == alpha_premultiplied && texel[3] != 0 && texel[3] != 255)
+                        for (int c = 0; c < 3; c++) {
+                            unsigned v = (texel[c] * 255u + texel[3] / 2) / texel[3];
+                            texel[c] = (uint8_t)(v > 255 ? 255 : v);
+                        }
+                }
+            }
+            uint8_t *block = (uint8_t *)dest->blocks + by * dest->row_bytes + bx * 16;
+            perry_astc_encode_block(texels, bw, bh, block);
+            if (!(flags & flag_skip_error)) {
+                uint16_t decoded[12 * 12 * 4];
+                perry_astc_decode_block(block, bw, bh, decoded);
+                for (int i = 0; i < bw * bh * 4; i++) {
+                    double d = (double)to8(decoded[i]) - texels[i];
+                    total += d * d;
+                }
+            }
+        }
+    // Per channel, in the range 0...1.
+    return (float)(total / ((double)blocks_x * bw * blocks_y * bh * 4.0 * 255.0 * 255.0));
+}
