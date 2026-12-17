@@ -175,6 +175,39 @@ final class Device: @unchecked Sendable {
         }
     }
 
+    /// The installed applications as a dictionary by bundle identifier, which
+    /// installation_proxy lists as an array.
+    func lookupApplications(options: CFRef?) -> (result: CFRef?, error: Int32) {
+        lock.withLock {
+            guard isConnected, let device, hasSession else { return (nil, AMDError.sessionInactive) }
+            guard let start = IMD.instproxyStart, let browse = IMD.instproxyBrowse, let free = IMD.instproxyFree,
+                  let size = IMD.plistArraySize, let item = IMD.plistArrayItem, let dictItem = IMD.plistDictItem,
+                  let stringValue = IMD.plistStringValue, let newDict = IMD.plistNewDict, let set = IMD.plistDictSet,
+                  let copy = IMD.plistCopy else { return (nil, AMDError.undefined) }
+            var client: Handle?
+            guard start(device, &client, "perry") == 0, let client else { return (nil, AMDError.startService) }
+            defer { _ = free(client) }
+            let query = options.flatMap { IMD.node(from: $0) }
+            defer { if let query { IMD.plistFree?(query) } }
+            var list: Handle?
+            guard browse(client, query, &list) == 0, let list else { return (nil, AMDError.invalidResponse) }
+            defer { IMD.plistFree?(list) }
+            guard let table = newDict() else { return (nil, AMDError.undefined) }
+            defer { IMD.plistFree?(table) }
+            for index in 0..<size(list) {
+                guard let app = item(list, index), let identifier = dictItem(app, "CFBundleIdentifier") else { continue }
+                var text: UnsafeMutablePointer<CChar>?
+                stringValue(identifier, &text)
+                guard let text else { continue }
+                defer { (IMD.plistMemFree ?? { Glibc.free($0) })(text) }
+                // The table takes the copy, and frees it with itself.
+                set(table, text, copy(app))
+            }
+            guard let result = IMD.coreFoundation(from: table) else { return (nil, AMDError.invalidResponse) }
+            return (result, AMDError.success)
+        }
+    }
+
     // MARK: Helpers
 
     private func withClient(_ body: (Handle) -> Int32) -> Int32 {
@@ -346,4 +379,15 @@ public func AMDeviceRemoveValue(_ device: CFRef?, _ domain: CFRef?, _ key: CFRef
 @c(_AMDCopyErrorText)
 public func AMDCopyErrorText(_ code: Int32) -> CFRef? {
     CF.string("MobileDevice error 0x" + String(UInt32(bitPattern: code), radix: 16))
+}
+
+/// int AMDeviceLookupApplications(AMDeviceRef, CFDictionaryRef options,
+/// CFDictionaryRef *result): the installed applications by bundle identifier.
+@c(_AMDeviceLookupApplications)
+public func AMDeviceLookupApplications(_ device: CFRef?, _ options: CFRef?, _ result: UnsafeMutablePointer<CFRef?>?) -> Int32 {
+    guard let device = Devices.device(device), let result else { return AMDError.invalidArgument }
+    let looked = device.lookupApplications(options: options)
+    mobileTrace("AMDeviceLookupApplications -> \(looked.error)")
+    result.pointee = looked.result
+    return looked.error
 }
