@@ -129,6 +129,37 @@ static void secureFields(void) {
            cell.bezeled, cell.editable, (long)cell.alignment, cell.drawsBackground, cell.formatter != nil);
 }
 
+static NSTextField *field(NSWindow *window, NSTextField *field, NSString *name, CGFloat x, CGFloat y) {
+    field.frame = NSMakeRect(x, y, 90, 22);
+    field.identifier = name;
+    [window.contentView addSubview:field];
+    return field;
+}
+
+/// What has the keyboard in a window once it opens: the topmost, then
+/// leftmost, field that can be typed in, unless the window names one.
+static void firstFields(void) {
+    for (int named = 0; named < 2; named++) {
+        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(100, 100, 300, 200) styleMask:NSWindowStyleMaskTitled
+                                                         backing:NSBackingStoreBuffered defer:NO];
+        window.releasedWhenClosed = NO;
+        field(window, [NSTextField wrappingLabelWithString:@"Read"], @"selectable", 10, 170);
+        field(window, [NSTextField textFieldWithString:@""], @"disabled", 10, 140).enabled = NO;
+        field(window, [NSTextField textFieldWithString:@""], @"hidden", 10, 110).hidden = YES;
+        NSTextField *lower = field(window, [NSTextField textFieldWithString:@""], @"lower", 10, 20);
+        field(window, [NSTextField textFieldWithString:@""], @"right", 150, 60);
+        field(window, [NSSecureTextField new], @"left", 10, 60);
+        if (named) window.initialFirstResponder = lower;
+        [window orderFront:nil];
+        [window becomeKeyWindow];
+        NSResponder *first = window.firstResponder;
+        if ([first isKindOfClass:NSTextView.class]) first = (NSResponder *)((NSTextView *)first).delegate;
+        printf("opens in: %s\n", [first isKindOfClass:NSView.class] ? ((NSView *)first).identifier.UTF8String : "nothing");
+        [window resignKeyWindow];
+        [window orderOut:nil];
+    }
+}
+
 /// A controller whose -init names its nib, as a nib's own objects are made.
 @interface Lobby : NSWindowController
 @end
@@ -196,6 +227,7 @@ int main(void) {
         contentViews();
     controllers();
     secureFields();
+    firstFields();
     NSMenu *bar = [[NSMenu alloc] initWithTitle:@"Main"];
     [bar addItemWithTitle:@"Bellhop" action:nil keyEquivalent:@""].submenu = [[NSMenu alloc] initWithTitle:@"Bellhop"];
     NSApp.mainMenu = bar;
