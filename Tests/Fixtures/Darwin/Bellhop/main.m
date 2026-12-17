@@ -1,0 +1,155 @@
+// What an app's controllers count on from the kit around them: a value
+// transformer made from a class of the name asked for, and on a Mac, menu
+// items whose enabled state is bound, a pop-up button with no arrow, and a
+// content view that takes the place of another. On iOS, an alert's text
+// fields and a cell's accessories while it is edited.
+
+#import <Foundation/Foundation.h>
+#if TARGET_OS_OSX
+#import <AppKit/AppKit.h>
+#else
+#import <UIKit/UIKit.h>
+#endif
+
+@interface ConnectedTransformer : NSValueTransformer
+@end
+
+@implementation ConnectedTransformer
++ (Class)transformedValueClass { return NSString.class; }
+- (id)transformedValue:(id)value { return [value boolValue] ? @"Connected" : @"Not Connected"; }
+@end
+
+static void transformers(void) {
+    printf("registered before: %d\n", [NSValueTransformer.valueTransformerNames containsObject:@"ConnectedTransformer"]);
+    NSValueTransformer *made = [NSValueTransformer valueTransformerForName:@"ConnectedTransformer"];
+    printf("made: %s, %s\n", NSStringFromClass(made.class).UTF8String, [[made transformedValue:@YES] UTF8String]);
+    printf("registered after: %d, the same again: %d\n", [NSValueTransformer.valueTransformerNames containsObject:@"ConnectedTransformer"],
+           made == [NSValueTransformer valueTransformerForName:@"ConnectedTransformer"]);
+    printf("of another class: %s\n", [[NSValueTransformer valueTransformerForName:@"NSString"] description].UTF8String ?: "none");
+    printf("of no class: %s\n", [[NSValueTransformer valueTransformerForName:@"Concierge"] description].UTF8String ?: "none");
+}
+
+#if TARGET_OS_OSX
+@interface Desk : NSObject
+@property (nonatomic) BOOL canRing, validates;
+@property (nonatomic) int asked;
+@end
+
+@implementation Desk
+- (void)ring:(id)sender {}
+- (BOOL)validateMenuItem:(NSMenuItem *)item {
+    self.asked++;
+    return self.validates;
+}
+@end
+
+// An enabled state that is bound is read again as the menu updates, and
+// takes the place of validation.
+static void menus(void) {
+    for (int automatic = 1; automatic >= 0; automatic--) {
+        for (int bound = 0; bound < 3; bound++) {
+            Desk *desk = [Desk new];
+            desk.canRing = bound == 1;
+            desk.validates = bound != 1;
+            NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Desk"];
+            menu.autoenablesItems = automatic;
+            NSMenuItem *item = [menu addItemWithTitle:@"Ring" action:@selector(ring:) keyEquivalent:@""];
+            item.target = desk;
+            if (bound < 2) [item bind:@"enabled" toObject:desk withKeyPath:@"self.canRing" options:nil];
+            [menu update];
+            printf("%s, %s: enabled %d, asked %d times", automatic ? "enabling items" : "not enabling items",
+                   bound == 2 ? "not bound" : bound ? "bound to yes" : "bound to no", item.enabled, desk.asked);
+            [desk setValue:@(!desk.canRing) forKey:@"canRing"];
+            [menu update];
+            printf("; changed: enabled %d\n", item.enabled);
+            if (bound < 2) [item unbind:@"enabled"];
+        }
+    }
+}
+
+static void popUps(void) {
+    for (NSUInteger position = 0; position < 3; position++) {
+        NSPopUpButton *button = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 150, 26) pullsDown:NO];
+        [button addItemWithTitle:@"Floors"];
+        NSPopUpButtonCell *cell = button.cell;
+        CGFloat arrowed = button.intrinsicContentSize.width;
+        NSUInteger first = cell.arrowPosition;
+        cell.arrowPosition = position;
+        printf("arrow %lu, then %lu: narrower %d\n", (unsigned long)first, (unsigned long)cell.arrowPosition,
+               button.intrinsicContentSize.width < arrowed - 10);
+    }
+}
+
+/// A controller whose -init names its nib, as a nib's own objects are made.
+@interface Lobby : NSWindowController
+@end
+@implementation Lobby
+- (instancetype)init { return [super initWithWindowNibName:@"Nowhere"]; }
+@end
+
+/// One held before it is initialized is still held after, each time.
+static void controllers(void) {
+    for (int count = 1; count <= 3; count++) {
+        Lobby *allocated = [Lobby alloc];
+        CFTypeRef held = CFBridgingRetain(allocated);
+        Lobby *lobby = [allocated init];
+        long before = CFGetRetainCount(held);
+        CFRelease(held);
+        printf("controller %d: the same %d, held %d, nib %s\n", count, lobby == allocated, before > 2,
+               lobby.windowNibName.UTF8String);
+    }
+}
+
+static void contentViews(void) {
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 200, 100) styleMask:NSWindowStyleMaskTitled
+                                                     backing:NSBackingStoreBuffered defer:YES];
+    NSView *first = window.contentView, *second = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 10, 10)];
+    printf("the first view is in: %d\n", first.window == window);
+    window.contentView = second;
+    printf("then out: %d, %d, the second in: %d, filling %s\n", first.superview == nil, first.window == nil, second.window == window,
+           NSStringFromSize(second.frame.size).UTF8String);
+}
+#else
+static void prompts(void) {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"" message:@"A message" preferredStyle:UIAlertControllerStyleAlert];
+    printf("fields before: %lu\n", (unsigned long)alert.textFields.count);
+    __block UITextField *handed = nil;
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.placeholder = @"Password";
+        field.secureTextEntry = YES;
+        handed = field;
+    }];
+    printf("set up at once: %d\n", handed != nil);
+    [alert addTextFieldWithConfigurationHandler:nil];
+    UITextField *first = alert.textFields.firstObject, *second = alert.textFields.lastObject;
+    printf("fields: %lu, the first is the handler's: %d, %s, secure %d\n", (unsigned long)alert.textFields.count, first == handed,
+           first.placeholder.UTF8String, first.secureTextEntry);
+    printf("the second: %s, secure %d, text '%s'\n", second.placeholder.UTF8String ?: "no placeholder", second.secureTextEntry, second.text.UTF8String);
+}
+
+static void cells(void) {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    printf("editing accessory: %ld, view %d\n", (long)cell.editingAccessoryType, cell.editingAccessoryView != nil);
+    cell.editingAccessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    UIView *view = [UIView new];
+    cell.editingAccessoryView = view;
+    printf("set: %ld, the view %d, the plain one %ld\n", (long)cell.editingAccessoryType, cell.editingAccessoryView == view, (long)cell.accessoryType);
+}
+#endif
+
+int main(void) {
+    @autoreleasepool {
+        transformers();
+#if TARGET_OS_OSX
+        [NSApplication sharedApplication];
+        menus();
+        popUps();
+        contentViews();
+    controllers();
+#else
+        prompts();
+        cells();
+#endif
+    }
+    return 0;
+}
