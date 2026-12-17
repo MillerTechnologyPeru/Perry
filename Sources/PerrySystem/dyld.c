@@ -857,6 +857,99 @@ bool darwin_NSIsSymbolNameDefined(const char *name) { return symbol_in_any_image
 void *darwin_NSLookupAndBindSymbol(const char *name) DARWIN_SYMBOL(NSLookupAndBindSymbol);
 void *darwin_NSLookupAndBindSymbol(const char *name) { return symbol_in_any_image(name); }
 
+// The object file calls, the older way to load a bundle: the file is read
+// for its type, and linking it loads it as NSAddImage does, the module being
+// its header.
+enum { object_file_failure = 0, object_file_success = 1, object_file_inappropriate = 2 };
+
+// A universal file's header is big-endian whatever the host.
+static uint32_t big_endian_word(uint32_t word) {
+#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    return word;
+#else
+    return __builtin_bswap32(word);
+#endif
+}
+
+// The Mach-O file type of the program's slice, 0 for a file without one.
+static uint32_t macho_file_type(const char *path) {
+    FILE *file = fopen(path, "rb");
+    if (!file) return 0;
+    uint32_t words[4] = {0}, type = 0;
+    if (fread(words, 4, 4, file) == 4) {
+        if (words[0] == 0xfeedface || words[0] == 0xfeedfacf) {
+            type = words[3];
+        } else if (big_endian_word(words[0]) == 0xcafebabe) {
+            // A universal file: slices of CPU type, subtype, offset,
+            // size and alignment.
+            const uint32_t *main_header = darwin_NSGetMachExecuteHeader();
+            uint32_t count = big_endian_word(words[1]);
+            for (uint32_t i = 0; main_header && i < count && i < 16; i++) {
+                uint32_t slice[3], header[4];
+                if (fseek(file, 8 + 20 * (long)i, SEEK_SET) != 0 || fread(slice, 4, 3, file) != 3) break;
+                if (big_endian_word(slice[0]) != main_header[1]) continue;
+                if (fseek(file, (long)big_endian_word(slice[2]), SEEK_SET) == 0 && fread(header, 4, 4, file) == 4)
+                    type = header[3];
+                break;
+            }
+        }
+    }
+    fclose(file);
+    return type;
+}
+
+// The path the last failed link was of, for NSLinkEditError.
+static __thread char link_error_path[PATH_MAX];
+
+int darwin_NSCreateObjectFileImageFromFile(const char *path, void **image)
+    DARWIN_SYMBOL(NSCreateObjectFileImageFromFile);
+int darwin_NSCreateObjectFileImageFromFile(const char *path, void **image) {
+    if (!path || !image) return object_file_failure;
+    uint32_t type = macho_file_type(path);
+    if (type == 0) return object_file_failure;
+    if (type != 8 /* MH_BUNDLE */) return object_file_inappropriate;
+    *image = strdup(path);
+    return *image ? object_file_success : object_file_failure;
+}
+
+bool darwin_NSDestroyObjectFileImage(void *image) DARWIN_SYMBOL(NSDestroyObjectFileImage);
+bool darwin_NSDestroyObjectFileImage(void *image) {
+    free(image);
+    return true;
+}
+
+void *darwin_NSLinkModule(void *image, const char *name, uint32_t options) DARWIN_SYMBOL(NSLinkModule);
+void *darwin_NSLinkModule(void *image, const char *name, uint32_t options) {
+    const void *header = image ? add_image_at_path(image, false) : NULL;
+    if (!header) {
+        snprintf(link_error_path, sizeof(link_error_path), "%s", image ? (const char *)image : "");
+        if (!(options & 4 /* RETURN_ON_ERROR */)) {
+            fprintf(stderr, "perry: NSLinkModule: cannot load %s\n", name ? name : "(null)");
+            abort();
+        }
+    }
+    return (void *)header;
+}
+
+// A loaded image stays loaded.
+bool darwin_NSUnLinkModule(void *module, uint32_t options) DARWIN_SYMBOL(NSUnLinkModule);
+bool darwin_NSUnLinkModule(void *module, uint32_t options) { return module != NULL; }
+
+void *darwin_NSLookupSymbolInModule(void *module, const char *name) DARWIN_SYMBOL(NSLookupSymbolInModule);
+void *darwin_NSLookupSymbolInModule(void *module, const char *name) {
+    return module ? darwin_NSLookupSymbolInImage(module, name, 4 /* RETURN_ON_ERROR */) : NULL;
+}
+
+// NSLinkEditOtherError, of the file the last failed link was of.
+void darwin_NSLinkEditError(int *kind, int *number, const char **file, const char **message)
+    DARWIN_SYMBOL(NSLinkEditError);
+void darwin_NSLinkEditError(int *kind, int *number, const char **file, const char **message) {
+    if (kind) *kind = 4;
+    if (number) *number = 0;
+    if (file) *file = link_error_path;
+    if (message) *message = link_error_path[0] ? "the image cannot be loaded" : "";
+}
+
 const char *darwin_NSLibraryNameForModule(void *module) DARWIN_SYMBOL(NSLibraryNameForModule);
 const char *darwin_NSLibraryNameForModule(void *module) {
     Dl_info info;

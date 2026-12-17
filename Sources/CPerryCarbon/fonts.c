@@ -589,6 +589,11 @@ OSStatus carbon_ATSFontGetName(uint32_t reference, uint32_t options, void **name
 
 // MARK: - Finding fonts
 
+// The fonts don't change while a program runs, so neither does the
+// generation of the font database.
+uint32_t carbon_ATSGetGeneration(void) CARBON_SYMBOL(ATSGetGeneration);
+uint32_t carbon_ATSGetGeneration(void) { return 1; }
+
 uint32_t carbon_ATSFontFindFromName(const void *name, uint32_t options) CARBON_SYMBOL(ATSFontFindFromName);
 uint32_t carbon_ATSFontFindFromName(const void *name, uint32_t options) {
     (void)options;

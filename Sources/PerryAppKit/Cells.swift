@@ -55,6 +55,10 @@ open class NSCell: NSObject {
     var state = 0
     var actionEventMask: UInt = 1 << 2
     var highlighted = false
+    /// NSControlTint, kept: controls are drawn in the system's tint.
+    var tint: UInt = 0
+    @ObjCMethod("controlTint") func controlTint() -> UInt { tint }
+    @ObjCMethod("setControlTint:") func setControlTint(_ value: UInt) { tint = value }
 
     @ObjCMethod("sendActionOn:")
     func sendAction(on mask: UInt) -> Int {

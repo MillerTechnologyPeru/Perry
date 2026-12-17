@@ -666,6 +666,9 @@ open class NSApplication: NSResponder {
     }
     @ObjCMethod("abortModal") func abortModal() { stopModal(withCode: -1001) }
     @ObjCMethod("modalWindow") func appModalWindow() -> NSWindow? { modalWindow }
+    // AppKit's own, which Firefox 3.6 asks.
+    @ObjCMethod("_isRunningModal") func isRunningModal() -> Bool { modalWindow != nil }
+    @ObjCMethod("_isRunningAppModal") func isRunningAppModal() -> Bool { modalWindow != nil }
     @ObjCMethod("beginModalSessionForWindow:")
     func beginModalSession(for window: NSWindow?) -> UnsafeMutableRawPointer? {
         guard let window else { return nil }

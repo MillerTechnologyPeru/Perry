@@ -380,6 +380,7 @@ PASSTHROUGH _logb, logb
 PASSTHROUGH _scalbn, scalbn
 PASSTHROUGH _cabs, cabs
 PASSTHROUGH _getrusage, getrusage
+PASSTHROUGH _times, times
 PASSTHROUGH _utime, utime
 PASSTHROUGH _utimes, utimes
 PASSTHROUGH _mkstemp, mkstemp
