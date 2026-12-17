@@ -21,10 +21,23 @@ enum Snapshot {
         return unsafeBitCast(symbol, to: type)
     }
 
-    /// After the windows draw: the frontmost one, two seconds after the last.
+    nonisolated(unsafe) private static var waiting = false
+
+    /// After the windows draw: the frontmost one, two seconds after the
+    /// last. A change sooner than that is written when they are up, as the
+    /// window may not draw again.
     static func windowsDrew() {
-        guard let path, Clock.now - lastWrite >= 2,
-              let window = Windows.all.last(where: { $0.visible && $0.sdlWindow != nil }) else { return }
+        guard let path else { return }
+        guard Clock.now - lastWrite >= 2 else {
+            guard !waiting else { return }
+            waiting = true
+            Dispatch.after(nanoseconds: Int64((2 - (Clock.now - lastWrite)) * 1e9) + 1_000_000) {
+                waiting = false
+                windowsDrew()
+            }
+            return
+        }
+        guard let window = Windows.all.last(where: { $0.visible && $0.sdlWindow != nil }) else { return }
         lastWrite = Clock.now
         write(window, to: path)
     }
