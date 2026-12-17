@@ -501,8 +501,8 @@ class NSUserDefaults: NSObject {
 
 /// iCloud's key-value store, with no iCloud: an NSObject, as on Darwin,
 /// whose values are kept on the device, in a defaults domain of their own
-/// beside the app's (<bundle identifier>.ubiquitous), as Darwin keeps them
-/// while no account is signed in; nothing ever changes from elsewhere, so
+/// beside the app's (<bundle identifier>.ubiquitous, with a suffix for named
+/// stores). The local store never receives changes from elsewhere, so
 /// NSUbiquitousKeyValueStoreDidChangeExternallyNotification never comes.
 /// (Darwin keeps nothing at all for a program without the iCloud
 /// entitlement: its getters answer nil and 0, and -synchronize NO.)
@@ -510,6 +510,8 @@ class NSUserDefaults: NSObject {
 final class NSUbiquitousKeyValueStore: NSObject {
     nonisolated(unsafe) private static var shared: UnsafeMutableRawPointer?
     nonisolated(unsafe) private static var storeClass: Class!
+    private static let storeLock = Monitor()
+    nonisolated(unsafe) private static var stores: [String: UserDefaultsStorage] = [:]
 
     override class func didDefineObjCClass(_ cls: ObjCClass) {
         NSObject.registerObjCCategoryStorageAllocated(cls)
@@ -518,9 +520,18 @@ final class NSUbiquitousKeyValueStore: NSObject {
 
     private static var suite: String { (Bundles.storage(Bundles.main)?.identifier ?? Process.name) + ".ubiquitous" }
 
+    private static func localStore(for suite: String) -> UserDefaultsStorage {
+        storeLock.locked {
+            if let store = stores[suite] { return store }
+            let store = UserDefaultsStorage(suite: suite)
+            stores[suite] = store
+            return store
+        }
+    }
+
     private var storage: UserDefaultsStorage {
         if let storage = UserDefaults.storage(objcObject) { return storage }
-        let storage = UserDefaultsStorage(suite: Self.suite)
+        let storage = Self.localStore(for: Self.suite)
         Storage.set(objcObject, storage)
         return storage
     }
@@ -529,7 +540,7 @@ final class NSUbiquitousKeyValueStore: NSObject {
     static func defaultStore(_ cls: ObjCClass) -> UnsafeMutableRawPointer? {
         if let shared { return shared }
         let object = Storage.allocate(cls.pointer)
-        if let object { Storage.set(object, UserDefaultsStorage(suite: suite)) }
+        if let object { Storage.set(object, localStore(for: suite)) }
         shared = object
         return object
     }
@@ -538,6 +549,24 @@ final class NSUbiquitousKeyValueStore: NSObject {
     @ObjCMethod("init")
     func initialize() -> Self {
         _ = storage
+        return self
+    }
+
+    @ObjCMethod("_initWithStoreIdentifier:usingEndToEndEncryption:")
+    func initialize(storeIdentifier: String?, usingEndToEndEncryption encrypted: Bool) -> Self {
+        // Keep the two local domains separate so migration can read the old
+        // store, write the new one, and then remove the old values.
+        var suite = encrypted ? Self.suite + ".encrypted" : Self.suite
+        if let storeIdentifier, !storeIdentifier.isEmpty {
+            // The identifier is data, so it must remain a single path component.
+            let encoded = Data(storeIdentifier.utf8).base64EncodedString()
+            let filename = String(
+                decoding: encoded.utf8.map { $0 == UInt8(ascii: "/") ? UInt8(ascii: "_") : $0 },
+                as: UTF8.self
+            )
+            suite += "." + filename
+        }
+        Storage.set(objcObject, Self.localStore(for: suite))
         return self
     }
 
@@ -650,6 +679,19 @@ final class NSUbiquitousKeyValueStore: NSObject {
     /// entitlement, unless the write fails.
     @ObjCMethod("synchronize")
     func synchronize() -> Bool { storage.saveIfChanged() }
+
+    @ObjCMethod("synchronizeWithCompletionHandler:")
+    func synchronize(completion: ObjCObject?) {
+        let saved = synchronize()
+        guard let completion, let retained = ObjC.retainBlock(completion.id) else { return }
+        let handler = ObjCObject(objCOwned: retained)
+        ItemProviderQueue.background {
+            let error = saved ? nil : Errors.autoreleased(
+                domain: Errors.cocoaDomain, code: 512, description: "The local key-value store couldn’t be saved."
+            )
+            Blocks.invoke(handler.id, as: (@convention(c) (id, id?) -> Void).self)(handler.id, error)
+        }
+    }
 }
 
 @ObjCConstants
