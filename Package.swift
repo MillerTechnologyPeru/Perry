@@ -224,7 +224,7 @@ let package = Package(
         .executableTarget(
             name: "PerryShaderPrepare",
             dependencies: ["PerryLoaderCore", "CPerryMetal"],
-            linkerSettings: [.linkedLibrary("dl")]
+            linkerSettings: [.linkedLibrary("dl"), .linkedLibrary("pthread")]
         ),
         .target(
             name: "PerrySystem",

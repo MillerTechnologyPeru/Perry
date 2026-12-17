@@ -75,6 +75,39 @@ struct ShaderPrepareTests {
         #expect(after.status == 3 && after.stdout == "stale\n", "\(after.stdout)")
     }
 
+    private func stamp(in container: URL) -> URL {
+        container.appending(path: "Library/Caches/perry-shaders/stamp")
+    }
+
+    @Test("The loader prepares an app's shaders before it starts")
+    func loaderPreparesBeforeStart() throws {
+        let container = try container()
+        defer { try? FileManager.default.removeItem(at: container) }
+        let environment = ["PERRY_CONTAINER": container.path, "PERRY_METAL_PREPARE": "headless",
+                           "PERRY_SHADER_PREPARE": try #require(ShaderPrepare.tool).path]
+        let result = try runPerry([DarwinFixtures.app("Forge").path], environment: environment)
+        #expect(result.status == 0, "\(result.stderr)")
+        #expect(result.stderr.contains("perry: prepared 3 of 3 shader kernels"), "\(result.stderr)")
+        #expect(FileManager.default.fileExists(atPath: stamp(in: container).path))
+        let expected = try String(contentsOf: DarwinFixtures.reference("Forge"), encoding: .utf8)
+        #expect(result.stdout == expected, "\(result.stdout)")
+
+        // The second launch finds the stamp current and says nothing.
+        let again = try runPerry([DarwinFixtures.app("Forge").path], environment: environment)
+        #expect(again.status == 0 && !again.stderr.contains("shader kernels"), "\(again.stderr)")
+    }
+
+    @Test("PERRY_METAL_PREPARE=0 starts the app without preparing")
+    func loaderCanBeTold() throws {
+        let container = try container()
+        defer { try? FileManager.default.removeItem(at: container) }
+        let environment = ["PERRY_CONTAINER": container.path, "PERRY_METAL_PREPARE": "0",
+                           "PERRY_SHADER_PREPARE": try #require(ShaderPrepare.tool).path]
+        let result = try runPerry([DarwinFixtures.app("Forge").path], environment: environment)
+        #expect(result.status == 0, "\(result.stderr)")
+        #expect(!FileManager.default.fileExists(atPath: stamp(in: container).path))
+    }
+
     @Test("An app with no Metal library has nothing to prepare")
     func noLibraries() throws {
         let container = try container()

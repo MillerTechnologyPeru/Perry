@@ -11,6 +11,7 @@
 #include "perry_settings.h"
 
 #include <errno.h>
+#include <spawn.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,6 +20,7 @@
 #include <sys/personality.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 extern char **environ;
@@ -159,6 +161,49 @@ static void make_settings_absolute(void) {
         setenv(setting->name, absolute, 1);
         free(absolute);
     }
+}
+
+// An app that ships Metal libraries has their shaders converted for this
+// GPU before it starts, by perry-shader-prepare, which shows a window and
+// does nothing when it has been done, there is no display, or there is no
+// GPU. The app starts whatever becomes of it. PERRY_METAL_PREPARE=0 turns
+// it off.
+static void prepare_shaders(const perry_bundle *bundle) {
+    const char *setting = getenv("PERRY_METAL_PREPARE");
+    if (setting && strcmp(setting, "0") == 0)
+        return;
+    char tool[PATH_MAX];
+    const char *named = getenv("PERRY_SHADER_PREPARE");
+    if (named && *named) {
+        snprintf(tool, sizeof(tool), "%s", named);
+    } else {
+        ssize_t length = readlink("/proc/self/exe", tool, sizeof(tool) - 32);
+        if (length <= 0)
+            return;
+        tool[length] = 0;
+        char *slash = strrchr(tool, '/');
+        if (!slash)
+            return;
+        snprintf(slash + 1, sizeof(tool) - (size_t)(slash + 1 - tool), "perry-shader-prepare");
+    }
+    if (access(tool, X_OK) != 0)
+        return;
+    char *arguments[6];
+    int count = 0;
+    arguments[count++] = tool;
+    if (setting && strcmp(setting, "force") == 0)
+        arguments[count++] = "--force";
+    arguments[count++] = "--launch";
+    if (setting && strcmp(setting, "headless") == 0)
+        arguments[count++] = "--headless";
+    arguments[count++] = bundle->path;
+    arguments[count] = NULL;
+    pid_t child;
+    if (posix_spawn(&child, tool, NULL, NULL, arguments, environ) != 0)
+        return;
+    int status;
+    while (waitpid(child, &status, 0) < 0 && errno == EINTR)
+        ;
 }
 
 // Every setting in perry_settings.def, a group at a time in the table's
@@ -401,6 +446,8 @@ int main(int argc, char **argv) {
     if (has_bundle && !by_path && (image->platform == PLATFORM_IOS || image->platform == PLATFORM_IOSSIMULATOR) &&
         chdir("/") != 0)
         perry_warn("cannot make / the working directory: %s", strerror(errno));
+    if (has_bundle && !by_path && bundle.identifier)
+        prepare_shaders(&bundle);
 
     // The program sees its own path as argv[0], as it would under dyld.
     int app_argc = argc - i;
