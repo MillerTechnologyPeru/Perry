@@ -112,9 +112,9 @@ private func fileIcon(_ path: String) -> IconFamily? {
 /// The members of a resource ID in a file's resource fork, as GetIconSuite
 /// would take them.
 private func resourceFamily(_ spec: UnsafePointer<FSSpec>?, _ id: Int16) -> IconFamily? {
-    let file = FSpOpenResFile(spec, 1)
+    let file = reference(FSpOpenResFile(spec, 1))
     guard file != -1 else { return nil }
-    let current = CurResFile()
+    let current = reference(CurResFile())
     UseResFile(file)
     defer {
         CloseResFile(file)
