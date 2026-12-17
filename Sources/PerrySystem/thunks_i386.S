@@ -165,6 +165,7 @@ PASSTHROUGH _getprotobyname, getprotobyname
 PASSTHROUGH _getservbyname, getservbyname
 PASSTHROUGH _getservbyport, getservbyport
 PASSTHROUGH _getrusage, getrusage
+PASSTHROUGH _times, times
 PASSTHROUGH _getuid, getuid
 PASSTHROUGH _inet_addr, inet_addr
 PASSTHROUGH _inet_ntoa, inet_ntoa
