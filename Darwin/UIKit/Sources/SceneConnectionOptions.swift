@@ -32,7 +32,7 @@ extension UISceneConnectionOptionDefinition where SceneDelegateMethod == (SceneT
 
 @available(iOS 13.0, tvOS 13.0, *)
 @available(watchOS, unavailable)
-extension UISceneConnectionOptions {
+extension UIScene.ConnectionOptions {
     public subscript<Definition: UISceneConnectionOptionDefinition, Payload>(
         _ definition: Definition.Type
     ) -> Payload? where Definition.Payload == Payload {
