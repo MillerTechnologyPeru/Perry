@@ -274,7 +274,11 @@ open class NSDocument: NSObject {
     @ObjCMethod("showWindows") func showWindows() {
         for controller in controllers { Send.void(controller.objcObject, "showWindow:", objcObject) }
     }
-    @ObjCMethod("windowForSheet") func windowForSheet() -> NSWindow? { controllers.compactMap { $0.window }.first }
+    /// The first controller's window, loaded now if it isn't yet: programs ask
+    /// for it to have their nib loaded.
+    @ObjCMethod("windowForSheet") func windowForSheet() -> NSWindow? {
+        controllers.first.flatMap { Send.object($0.objcObject, "window") }.flatMap { NSObject($0).as(NSWindow.self) }
+    }
     @ObjCMethod("windowControllerWillLoadNib:") func windowControllerWillLoadNib(_ controller: NSObject?) {}
     @ObjCMethod("windowControllerDidLoadNib:") func windowControllerDidLoadNib(_ controller: NSObject?) {}
     @ObjCMethod("setWindow:") func setWindow(_ window: NSWindow?) {}
