@@ -495,8 +495,89 @@ static void keyed(void) {
          (unsigned long)[ordered indexOfObject:prickly], (unsigned long)[ordered indexOfObject:@"b"]]);
 }
 
+@interface Pinned : NSObject
+@property (strong) id thing;
+@end
+@implementation Pinned
+@end
+
+@interface PinnedWatcher : NSObject
+@end
+@implementation PinnedWatcher
+- (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
+    printf("%s is %s; ", path.UTF8String, [change[NSKeyValueChangeNewKey] description].UTF8String);
+}
+@end
+
+@interface Shelves : NSObject
+@property (strong) NSMutableArray *books;
+@property (strong) NSArray *jars;
+@end
+@implementation Shelves
+@end
+
+@interface Pantry : NSObject
+@property (strong) Shelves *shelves;
+@end
+@implementation Pantry
+@end
+
+@interface ShelfWatcher : NSObject
+@end
+@implementation ShelfWatcher
+- (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
+    NSArray *new = change[NSKeyValueChangeNewKey];
+    printf("%s: kind %d, %s, %lu now\n", path.UTF8String, [change[NSKeyValueChangeKindKey] intValue],
+           new ? [new componentsJoinedByString:@" "].UTF8String : "none new", (unsigned long)[[object valueForKeyPath:path] count]);
+}
+@end
+
+/// Changes through an object's mutable array, which its observers hear of
+/// one by one.
+static void collections(void) {
+    Pantry *pantry = [Pantry new];
+    pantry.shelves = [Shelves new];
+    pantry.shelves.books = [@[ @"atlas" ] mutableCopy];
+    pantry.shelves.jars = @[ @"jam" ];
+    ShelfWatcher *watcher = [ShelfWatcher new];
+    for (NSString *path in @[ @"shelves.books", @"shelves.jars" ]) {
+        [pantry addObserver:watcher forKeyPath:path options:NSKeyValueObservingOptionNew context:NULL];
+        NSMutableArray *array = [pantry mutableArrayValueForKeyPath:path];
+        [array addObject:@"second"];
+        [array insertObject:@"first" atIndex:0];
+        [array replaceObjectAtIndex:1 withObject:@"other"];
+        [array removeObjectAtIndex:0];
+        [array addObjectsFromArray:@[ @"third" ]];
+        printf("holds %s\n", [array componentsJoinedByString:@" "].UTF8String);
+        [array removeAllObjects];
+        [pantry removeObserver:watcher forKeyPath:path];
+        [array addObject:@"unheard"];
+        printf("then %lu\n", (unsigned long)[[pantry valueForKeyPath:path] count]);
+    }
+    printf("of nothing: %d\n", [[Pantry new] mutableArrayValueForKeyPath:@"shelves.books"] != nil);
+}
+
+/// Strings, numbers and dictionaries the compiler writes into the program:
+/// observed, though they can't change nor be written to.
+static void constants(void) {
+    PinnedWatcher *watcher = [PinnedWatcher new];
+    Pinned *pinned = [Pinned new];
+    pinned.thing = @"constant";
+    [pinned addObserver:watcher forKeyPath:@"thing.length" options:NSKeyValueObservingOptionInitial | NSKeyValueObservingOptionNew context:NULL];
+    pinned.thing = @"another one";
+    [pinned removeObserver:watcher forKeyPath:@"thing.length"];
+    NSDictionary *dictionary = @{ @"key" : @"value" };
+    for (NSArray *pair in @[ @[ @"text", @"length" ], @[ @5, @"intValue" ], @[ dictionary, @"key" ] ]) {
+        [pair[0] addObserver:watcher forKeyPath:pair[1] options:NSKeyValueObservingOptionInitial | NSKeyValueObservingOptionNew context:NULL];
+        [pair[0] removeObserver:watcher forKeyPath:pair[1]];
+    }
+    printf("constants observed\n");
+}
+
 int main(void) {
     @autoreleasepool {
+        constants();
+        collections();
         raised();
         array();
         unobserved();
