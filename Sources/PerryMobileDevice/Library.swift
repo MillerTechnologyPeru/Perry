@@ -88,11 +88,24 @@ enum IMD {
     nonisolated(unsafe) static let serviceReceive = function("service_receive_with_timeout", as: (@convention(c) (Handle?, UnsafeMutableRawPointer?, UInt32, UnsafeMutablePointer<UInt32>?, UInt32) -> Status).self)
     nonisolated(unsafe) static let serviceEnableSSL = function("service_enable_ssl", as: (@convention(c) (Handle?) -> Status).self)
 
+    // MARK: Installation proxy
+
+    nonisolated(unsafe) static let instproxyStart = function("instproxy_client_start_service", as: (@convention(c) (Handle?, UnsafeMutablePointer<Handle?>?, UnsafePointer<CChar>?) -> Status).self)
+    nonisolated(unsafe) static let instproxyBrowse = function("instproxy_browse", as: (@convention(c) (Handle?, Handle?, UnsafeMutablePointer<Handle?>?) -> Status).self)
+    nonisolated(unsafe) static let instproxyFree = function("instproxy_client_free", as: (@convention(c) (Handle?) -> Status).self)
+
     // MARK: libplist
 
     nonisolated(unsafe) static let plistToXML = plistFunction("plist_to_xml", as: (@convention(c) (Handle?, UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?, UnsafeMutablePointer<UInt32>?) -> Void).self)
     nonisolated(unsafe) static let plistFromXML = plistFunction("plist_from_xml", as: (@convention(c) (UnsafePointer<CChar>?, UInt32, UnsafeMutablePointer<Handle?>?) -> Int32).self)
     nonisolated(unsafe) static let plistFree = plistFunction("plist_free", as: (@convention(c) (Handle?) -> Void).self)
+    nonisolated(unsafe) static let plistArraySize = plistFunction("plist_array_get_size", as: (@convention(c) (Handle?) -> UInt32).self)
+    nonisolated(unsafe) static let plistArrayItem = plistFunction("plist_array_get_item", as: (@convention(c) (Handle?, UInt32) -> Handle?).self)
+    nonisolated(unsafe) static let plistDictItem = plistFunction("plist_dict_get_item", as: (@convention(c) (Handle?, UnsafePointer<CChar>?) -> Handle?).self)
+    nonisolated(unsafe) static let plistStringValue = plistFunction("plist_get_string_val", as: (@convention(c) (Handle?, UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Void).self)
+    nonisolated(unsafe) static let plistNewDict = plistFunction("plist_new_dict", as: (@convention(c) () -> Handle?).self)
+    nonisolated(unsafe) static let plistDictSet = plistFunction("plist_dict_set_item", as: (@convention(c) (Handle?, UnsafePointer<CChar>?, Handle?) -> Void).self)
+    nonisolated(unsafe) static let plistCopy = plistFunction("plist_copy", as: (@convention(c) (Handle?) -> Handle?).self)
     nonisolated(unsafe) static let plistMemFree = plistFunction("plist_mem_free", as: (@convention(c) (UnsafeMutableRawPointer?) -> Void).self)
 
     /// A libplist node as a CoreFoundation property list (+1), or nil.
