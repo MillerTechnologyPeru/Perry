@@ -139,6 +139,17 @@ enum USBDisks {
         }
     }
 
+    /// Whether an entry is of a class: an iPod's SCSI nub is also the classes
+    /// of Apple's iPod driver, which Apple's iPod.framework and iTunes look for
+    /// among a disk's parents (the one for a disk of flash, SBC, and for a hard
+    /// disk's, RBC, and the nub both share).
+    static func conforms(_ handle: Handle, to name: String) -> Bool {
+        guard handle & 0xffff_0000 == base | Kind.nub.rawValue << 16,
+              ["com_apple_driver_iPodNub", "com_apple_driver_iPodSBCNub", "com_apple_driver_iPodRBCNub"].contains(name) else { return false }
+        let disk = Int((handle >> 8) & 0xff)
+        return MassStorageVolume.all().first(where: { $0.diskIndex == disk }).map(isIPod) ?? false
+    }
+
     /// An iPod's SCSITaskDevice plug-in; nil for anything else.
     static func scsiPlugin(for handle: Handle) -> UnsafeMutableRawPointer? {
         guard handle & 0xffff_0000 == base | Kind.nub.rawValue << 16 else { return nil }
