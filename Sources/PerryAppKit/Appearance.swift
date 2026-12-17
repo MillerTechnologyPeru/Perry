@@ -4,6 +4,7 @@ import CacaoDBus
 import Glibc
 import PerryDesktopAppearance
 import PerryObjCInterop
+import SDL3Swift
 
 @c(_CopyThemeIdentifier)
 public func CopyThemeIdentifier(_ identifier: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
@@ -74,8 +75,10 @@ enum Appearances {
         let desktop = resolve(portal)
         let portalNote = portal == nil ? ", no portal" : ""
         #else
+        // SDL knows the theme once its video has started (Android's uiMode); before, it is light, and not kept.
+        guard SDLSession.started == true else { return resolve() }
         let desktop = resolve()
-        let portalNote = ", no portal"
+        let portalNote = ", from SDL"
         #endif
         resolved = desktop
         publishInterfaceStyle(desktop)
@@ -93,9 +96,18 @@ enum Appearances {
                           gnomeColorScheme: { run((userHome.map { "HOME='\($0)' " } ?? "") + "gsettings get org.gnome.desktop.interface color-scheme") })
     }
     #else
-    // Android has no portal or gsettings: the override, else light.
+    // Android has no portal or gsettings: the override, else SDL's system theme (the activity's night mode), else light.
     private static func resolve() -> DesktopAppearance {
-        DesktopAppearance(override: getenv("PERRY_APPKIT_APPEARANCE").map { String(cString: $0) }, requiresAqua: requiresAqua)
+        DesktopAppearance(override: getenv("PERRY_APPKIT_APPEARANCE").map { String(cString: $0) }, requiresAqua: requiresAqua,
+                          gnomeColorScheme: { SDL.systemTheme == .dark ? "prefer-dark" : nil })
+    }
+
+    /// SDL said the system switched between light and dark: on the main thread.
+    static func systemThemeChanged() {
+        guard let old = resolved else { return }
+        let new = resolve()
+        guard new != old else { return }
+        changed(from: old, to: new)
     }
     #endif
 
