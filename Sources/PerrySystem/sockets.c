@@ -25,6 +25,9 @@
 #include <sys/uio.h>
 #include <stdbool.h>
 #ifdef __ANDROID__
+#include <fcntl.h>
+#include <limits.h>
+#include <pthread.h>
 #include <sys/syscall.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -97,6 +100,51 @@ static int fail(int linux_errno) {
 }
 
 // Converts a Darwin address into `out`; its Linux length, or 0 if invalid.
+#ifdef __ANDROID__
+// A socket's path is at most sizeof(sun_path) - 1 bytes, and an app's files are in a long one:
+// /data/user/10/<package>/files/home/.perry/Containers/<id>/tmp/name. A long path's directory is
+// opened once, and the name is reached through /proc/self/fd/<directory>/name, which is short.
+static struct { char directory[PATH_MAX]; int descriptor; } directory_cache[16];
+static int directory_cache_count;
+static pthread_mutex_t directory_cache_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static int cached_directory(const char *directory) {
+    pthread_mutex_lock(&directory_cache_lock);
+    int found = -1;
+    for (int index = 0; index < directory_cache_count; index++)
+        if (strcmp(directory_cache[index].directory, directory) == 0) { found = directory_cache[index].descriptor; break; }
+    if (found < 0 && directory_cache_count < 16) {
+        int descriptor = open(directory, O_PATH | O_DIRECTORY | O_CLOEXEC);
+        if (descriptor >= 0) {
+            snprintf(directory_cache[directory_cache_count].directory, PATH_MAX, "%s", directory);
+            directory_cache[directory_cache_count++].descriptor = descriptor;
+            found = descriptor;
+        }
+    }
+    pthread_mutex_unlock(&directory_cache_lock);
+    return found;
+}
+
+// Sets the path of an address to full, or to a short path to the same file.
+static void set_unix_path(struct sockaddr_un *address, const char *full) {
+    if (strlen(full) < sizeof(address->sun_path)) {
+        snprintf(address->sun_path, sizeof(address->sun_path), "%s", full);
+        return;
+    }
+    const char *slash = strrchr(full, '/');
+    if (slash && slash != full) {
+        char directory[PATH_MAX];
+        snprintf(directory, sizeof(directory), "%.*s", (int)(slash - full), full);
+        int descriptor = cached_directory(directory);
+        if (descriptor >= 0) {
+            snprintf(address->sun_path, sizeof(address->sun_path), "/proc/self/fd/%d/%s", descriptor, slash + 1);
+            return;
+        }
+    }
+    snprintf(address->sun_path, sizeof(address->sun_path), "%s", full);
+}
+#endif
+
 static socklen_t address_to_linux(const void *address, socklen_t length, struct sockaddr_storage *out) {
     if (!address || length < 2)
         return 0;
@@ -133,7 +181,9 @@ static socklen_t address_to_linux(const void *address, socklen_t length, struct 
         if (temporary && *temporary && path >= 5 && memcmp(un->sun_path, "/tmp/", 5) == 0) {
             char rest[sizeof(un->sun_path) + 1];
             snprintf(rest, sizeof rest, "%.*s", (int)(path - 5), un->sun_path + 5);
-            snprintf(linux_un->sun_path, sizeof linux_un->sun_path, "%s/%s", temporary, rest);
+            char full[PATH_MAX];
+            snprintf(full, sizeof full, "%s/%s", temporary, rest);
+            set_unix_path(linux_un, full);
             return (socklen_t)(offsetof(struct sockaddr_un, sun_path) + strlen(linux_un->sun_path) + 1);
         }
 #endif
