@@ -212,6 +212,10 @@ final class Compositor {
     /// come themselves.
     func handleEvents() -> Bool {
         var closed = false
+        // Whether the window ended up shown or hidden, if either happened.
+        // SDL hides and shows a window it makes again for a renderer, which
+        // isn't the app going to the background, so only the last counts.
+        var visible: Bool?
         while let event = SDL.pollEvent() {
             /// A mouse event's place, which SDL gives in window coordinates.
             func point(_ x: Float, _ y: Float) -> CGPoint {
@@ -234,9 +238,9 @@ final class Compositor {
             case .window(_, .focusLost):
                 Lifecycle.window(focused: false)
             case .window(_, .hidden), .window(_, .minimized):
-                Lifecycle.window(visible: false)
+                visible = false
             case .window(_, .shown), .window(_, .restored):
-                Lifecycle.window(visible: true)
+                visible = true
                 Display.markDirty()
             case .window(_, .exposed):
                 // The window is drawn again.
@@ -310,6 +314,7 @@ final class Compositor {
                 Display.markDirty()
             }
         }
+        if let visible { Lifecycle.window(visible: visible) }
         GamepadTouch.poll()
         return closed
     }
