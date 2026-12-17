@@ -20,6 +20,11 @@ void perry_aux_integer(unsigned int name, int *values);
 void perry_aux_before_swap(int width, int height);
 void perry_aux_after_swap(void);
 
+/// The current context's window's back buffer, for AppKit to show in a view
+/// that is only part of a window: rows from the bottom, four bytes a pixel,
+/// blue first.
+void perry_opengl_read_window(void *pixels, int width, int height);
+
 /// Textures bound to IOSurfaces (cgl.c): the surfaces' memory takes what is
 /// drawn to them as a flush or a finish goes by, and a deleted texture is
 /// let go of.
