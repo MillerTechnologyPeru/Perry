@@ -236,12 +236,14 @@ What this says:
 - What it buys is the absence of in-game hitches while a pipeline is made. On
   this game the hitches were the same cold and warm (phase 1), so it buys little
   here; a game that makes its pipelines as levels load might gain more.
-- A launch with a current stamp costs nothing: 0.6 s was the helper on a launch
-  that had a new manifest entry, and the others print nothing.
+- A launch with a current stamp costs nothing. The 0.6 s the helper took in the
+  launches after the first was a launch that had added a manifest entry.
 
-So the plan's gate stands: on Journey the preparation is not worth a window. It
-is on by default only when the loader is told to (`PERRY_METAL_PREPARE`); a user
-whose game stutters on its first minutes can turn it on.
+So the plan's gate holds: on Journey the preparation costs more than it saves.
+It is on by default in the loader (`PERRY_METAL_PREPARE=0` turns it off), so
+whether it should stay the default is for the pull request to settle; the
+measurement says to turn it off, or to run it only when asked, until a game
+shows a hitch it removes.
 
 No page was added to `docs/_apps/ios/`: Journey has none, and a report there needs a
 level and a screenshot attached to the pull request, which this measurement did
