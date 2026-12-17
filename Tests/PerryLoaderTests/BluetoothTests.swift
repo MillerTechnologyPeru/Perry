@@ -69,13 +69,14 @@ enum Bluetooth {
         return check.status == 0
     }
 
-    /// A private bus with the fake BlueZ on it, until stopped.
+    /// A private bus with a fake service on it, BlueZ if not told otherwise,
+    /// until stopped.
     final class Bus {
         let address: String
         private let daemon = Process()
-        private let bluez = Process()
+        private let service = Process()
 
-        init() throws {
+        init(_ fake: URL = Bluetooth.fake) throws {
             let directory = TestEnvironment.fixtureBuild.appending(path: "bluetooth-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let socket = directory.appending(path: "bus").path
@@ -95,26 +96,26 @@ enum Bluetooth {
                 throw TestError.missingTool("a dbus-daemon that starts at \(socket) (\(output.isEmpty ? "no output" : output))")
             }
 
-            let log = directory.appending(path: "bluez.log")
+            let log = directory.appending(path: "service.log")
             FileManager.default.createFile(atPath: log.path, contents: nil)
-            bluez.executableURL = Bluetooth.tool("python3")
-            bluez.arguments = [Bluetooth.fake.path]
-            bluez.environment = ProcessInfo.processInfo.environment.merging(["DBUS_SYSTEM_BUS_ADDRESS": address]) { $1 }
-            bluez.standardOutput = try FileHandle(forWritingTo: log)
-            bluez.standardError = bluez.standardOutput
-            try bluez.run()
+            service.executableURL = Bluetooth.tool("python3")
+            service.arguments = [fake.path]
+            service.environment = ProcessInfo.processInfo.environment.merging(["DBUS_SYSTEM_BUS_ADDRESS": address]) { $1 }
+            service.standardOutput = try FileHandle(forWritingTo: log)
+            service.standardError = service.standardOutput
+            try service.run()
             do {
                 try Self.waitFor { (try? String(contentsOf: log, encoding: .utf8))?.contains("ready") == true }
             } catch {
                 let output = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
-                throw TestError.missingTool("a fake BlueZ that starts (\(output.isEmpty ? "no output" : output))")
+                throw TestError.missingTool("a fake service that starts (\(output.isEmpty ? "no output" : output))")
             }
         }
 
         /// SIGKILL, as the children inherit the test thread's blocked
         /// signals, which hold off SIGTERM.
         func stop() {
-            for process in [bluez, daemon] where process.isRunning {
+            for process in [service, daemon] where process.isRunning {
                 kill(process.processIdentifier, SIGKILL)
                 process.waitUntilExit()
             }
@@ -126,7 +127,7 @@ enum Bluetooth {
                 if condition() { return }
                 usleep(50_000)
             }
-            throw TestError.missingTool("a fake BlueZ that starts")
+            throw TestError.missingTool("a fake service that starts")
         }
     }
 }
