@@ -37,6 +37,8 @@ enum {
     DARWIN_AF_INET6 = 30,
     DARWIN_SOL_SOCKET = 0xffff,
     DARWIN_IPV6_V6ONLY = 27,
+    DARWIN_IP_BOUND_IF = 25,
+    DARWIN_IPV6_BOUND_IF = 125,
     DARWIN_TCP_NOPUSH = 4,
     DARWIN_TCP_KEEPALIVE = 0x10,
     DARWIN_TCP_KEEPINTVL = 0x101,
@@ -388,12 +390,50 @@ struct darwin_timeval {
     int32_t tv_usec;
 };
 
+// IP_BOUND_IF and IPV6_BOUND_IF keep a socket to the interface of an index,
+// 0 for any. Linux has one option for both families, SO_BINDTOIFINDEX.
+#ifndef SO_BINDTOIFINDEX
+#define SO_BINDTOIFINDEX 62
+#endif
+
+static int is_bound_interface(int level, int name) {
+    return (level == IPPROTO_IP && name == DARWIN_IP_BOUND_IF) || (level == IPPROTO_IPV6 && name == DARWIN_IPV6_BOUND_IF);
+}
+
+// Whether a socket is of the family the option's level is for.
+static int is_of_level(int socket, int level) {
+    int family = 0;
+    socklen_t length = sizeof(family);
+    return getsockopt(socket, SOL_SOCKET, SO_DOMAIN, &family, &length) == 0
+        && family == (level == IPPROTO_IPV6 ? AF_INET6 : AF_INET);
+}
+
+static int set_bound_interface(int socket, int level, const void *value, socklen_t length) {
+    int index, bound = 0;
+    socklen_t size = sizeof(bound);
+    if (getsockopt(socket, SOL_SOCKET, SO_BINDTOIFINDEX, &bound, &size) != 0)
+        return -1;
+    if (!is_of_level(socket, level) || !value || length < sizeof(index))
+        return fail(EINVAL);
+    memcpy(&index, value, sizeof(index));
+    // Linux asks for a privilege to bind a bound socket, even to the same interface.
+    if (index == bound)
+        return 0;
+    // Linux takes an index no interface has.
+    char name[IF_NAMESIZE];
+    if (index != 0 && !if_indextoname((unsigned)index, name))
+        return fail(ENXIO);
+    return setsockopt(socket, SOL_SOCKET, SO_BINDTOIFINDEX, &index, sizeof(index));
+}
+
 static int is_timeout(int level, int name) {
     return level == SOL_SOCKET && (name == SO_RCVTIMEO || name == SO_SNDTIMEO);
 }
 
 int darwin_setsockopt(int socket, int level, int name, const void *value, socklen_t length) DARWIN_SYMBOL(setsockopt);
 int darwin_setsockopt(int socket, int level, int name, const void *value, socklen_t length) {
+    if (is_bound_interface(level, name))
+        return set_bound_interface(socket, level, value, length);
     int ignored;
     if (!option_to_linux(&level, &name, &ignored))
         return fail(ENOPROTOOPT);
@@ -409,6 +449,18 @@ int darwin_setsockopt(int socket, int level, int name, const void *value, sockle
 
 int darwin_getsockopt(int socket, int level, int name, void *value, socklen_t *length) DARWIN_SYMBOL(getsockopt);
 int darwin_getsockopt(int socket, int level, int name, void *value, socklen_t *length) {
+    if (is_bound_interface(level, name)) {
+        int bound = 0;
+        socklen_t size = sizeof(bound);
+        if (getsockopt(socket, SOL_SOCKET, SO_BINDTOIFINDEX, &bound, &size) != 0)
+            return -1;
+        if (!is_of_level(socket, level) || !value || !length)
+            return fail(EINVAL);
+        if (*length > size)
+            *length = size;
+        memcpy(value, &bound, *length);
+        return 0;
+    }
     int ignored;
     if (!option_to_linux(&level, &name, &ignored))
         return fail(ENOPROTOOPT);

@@ -1,13 +1,16 @@
 import Glibc
 import PerryObjCInterop
 
-// Dynamic store sessions: what programs make to be told when a key in the
-// store changes, which here none does. A session keeps its name, callback
-// and the keys and patterns it was asked to watch, and its run loop source,
-// which no change ever signals.
+// Dynamic store sessions: what programs make to read the store, and to be
+// told when a key in it changes. Reads answer from NetworkStore. A session
+// keeps its name, callback and the keys and patterns it was asked to watch,
+// and its run loop source, but changes are not watched for: nothing signals
+// the source yet.
 
 /// The status of the last call on this thread that failed, SCError's.
 enum LastStatus {
+    static let failed: Int32 = 1001
+    static let invalidArgument: Int32 = 1002
     /// kSCStatusNoKey.
     static let noKey: Int32 = 1004
     private static let key: pthread_key_t = {
@@ -136,32 +139,59 @@ public func SCDynamicStoreCreateRunLoopSource(_ allocator: UnsafeRawPointer?, _ 
 }
 
 /// CFPropertyListRef SCDynamicStoreCopyValue(SCDynamicStoreRef, CFStringRef
-/// key): the store has nothing in it, so NULL, and kSCStatusNoKey as the status.
+/// key): the key's value (+1), or NULL and kSCStatusNoKey as the status.
 @c(_SCDynamicStoreCopyValue)
 public func SCDynamicStoreCopyValue(_ store: UnsafeMutableRawPointer?, _ key: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
-    LastStatus.value = LastStatus.noKey
-    return nil
+    guard let key else {
+        LastStatus.value = LastStatus.invalidArgument
+        return nil
+    }
+    guard let value = NetworkStore.contents()[String(objCArgument: key)] else {
+        LastStatus.value = LastStatus.noKey
+        return nil
+    }
+    LastStatus.value = 0
+    return value.object()
 }
 
-/// The empty dynamic store has no values for explicit keys or patterns.
-/// A successful query returns an owned dictionary even with no matches.
+/// CFDictionaryRef SCDynamicStoreCopyMultiple(SCDynamicStoreRef, CFArrayRef
+/// keys, CFArrayRef patterns): the values of the keys there are and of those a
+/// pattern matches, by key (+1), and an empty dictionary if there are none.
 @c(_SCDynamicStoreCopyMultiple)
 public func SCDynamicStoreCopyMultiple(_ store: UnsafeMutableRawPointer?, _ keys: UnsafeMutableRawPointer?,
                                         _ patterns: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
-    typealias Make = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer) -> UnsafeMutableRawPointer?
-    let make = unsafeBitCast(ObjCRuntime.msgSend, to: Make.self)
+    func strings(_ array: UnsafeMutableRawPointer?) -> [String] {
+        guard let array else { return [] }
+        let list = NSObject(array)
+        return (0..<list.arrayCount()).compactMap { list.arrayObject(at: $0).map { String(objCArgument: $0) } }
+    }
+    let contents = NetworkStore.contents()
+    var found = contents.filter { [names = Set(strings(keys))] in names.contains($0.key) }
+    for pattern in strings(patterns) {
+        guard let matches = NetworkStore.keys(of: contents, matching: pattern) else {
+            LastStatus.value = LastStatus.failed
+            return nil
+        }
+        for key in matches { found[key] = contents[key] }
+    }
     LastStatus.value = 0
-    return ObjCRuntime.retain(make(ObjCRuntime.classObject("NSDictionary"), ObjCRuntime.selector("dictionary")))
+    return StoreValue.dictionary(found).object()
 }
 
 /// CFArrayRef SCDynamicStoreCopyKeyList(SCDynamicStoreRef, CFStringRef
-/// pattern): the store has nothing in it, so no keys match (+1).
+/// pattern): the keys the regular expression matches whole (+1).
 @c(_SCDynamicStoreCopyKeyList)
 public func SCDynamicStoreCopyKeyList(_ store: UnsafeMutableRawPointer?, _ pattern: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
-    typealias Create = @convention(c) (UnsafeRawPointer?, UnsafeRawPointer?, Int, UnsafeRawPointer?) -> UnsafeMutableRawPointer?
+    guard let pattern else {
+        LastStatus.value = LastStatus.invalidArgument
+        return nil
+    }
+    guard let keys = NetworkStore.keys(of: NetworkStore.contents(), matching: String(objCArgument: pattern)) else {
+        LastStatus.value = LastStatus.failed
+        return nil
+    }
     LastStatus.value = 0
-    guard let create = DynamicStoreSources.lookup?(DynamicStoreSources.coreFoundation, "_CFArrayCreate") else { return nil }
-    return unsafeBitCast(create, to: Create.self)(nil, nil, 0, nil)
+    return StoreValue.strings(keys).object()
 }
 
 extension NSObject {

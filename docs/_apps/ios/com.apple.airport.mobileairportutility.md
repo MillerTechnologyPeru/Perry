@@ -26,4 +26,26 @@ reports:
     screenshots:
       - url: https://github.com/user-attachments/assets/4a5cce70-e824-4f1d-b8b8-dc6b9cc1f83c
         caption: Main screen, searching for base stations
+  - pr: 808
+    date: 2026-12-17
+    perry: "0e933eaa"
+    platform: ios
+    cpu: arm64
+    app_version: "1.3.6"
+    hardware: OnePlus 6T
+    os: Debian 13
+    env:
+      - "PERRY_UNIMPLEMENTED=continue"
+    level: 3
+    source: body
+    notes: >-
+      Finds an AirPort Time Capsule on the network and draws it under the
+      Internet globe with a green light. Its title is still black on a dark
+      bar. The device's details and signing in were not tried.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/3a047838-f7c1-4f5a-8177-bcde03b9adc2
+        caption: The AirPort Time Capsule found, its name removed from the picture
 ---
+
+Finding base stations needs Avahi running, and a firewall that lets in UDP
+port 5353.
