@@ -258,6 +258,7 @@ open class CLLocationManager: NSObject {
     @ObjCMethod("authorizationStatus") func authorizationStatus() -> Int32 { Authorization.status }
     /// CLAccuracyAuthorization: full 0.
     @ObjCMethod("accuracyAuthorization") func accuracyAuthorization() -> Int { 0 }
+    @ObjCMethod("_limitsPrecision") func limitsPrecision() -> Bool { accuracyAuthorization() != 0 }
 
     // MARK: Settings
 
