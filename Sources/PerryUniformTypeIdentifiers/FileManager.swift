@@ -439,6 +439,22 @@ enum DiscVolumes {
         return (String(cString: name), String(cString: mount))
     }
 
+    /// The number of the volume that holds `path`: a mounted disc's or USB
+    /// volume's, else the first volume's, -100. Volumes are mounted under
+    /// these directories, so other paths are not looked up.
+    static func reference(containing path: String) -> Int16 {
+        guard ["/Volumes/", "/media/", "/run/media/", "/mnt/"].contains(where: path.hasPrefix) else { return -100 }
+        var best = (length: 0, reference: Int16(-100))
+        for index in 0 ..< count {
+            guard let found = disc(index) else { continue }
+            for root in [found.mount, "/Volumes/" + found.name]
+            where root.utf8.count > best.length && (path == root || path.hasPrefix(root + "/")) {
+                best = (root.utf8.count, Int16(-101 - index))
+            }
+        }
+        return best.reference
+    }
+
     /// The disc a volume reference number names: -101 is the first.
     static func index(ofVolume volume: Int16) -> Int? { volume <= -101 && volume > -101 - 16 ? Int(-101 - Int(volume)) : nil }
 }
@@ -523,7 +539,7 @@ public func FSCopyURLForVolume(_ volume: Int16, _ out: UnsafeMutablePointer<Unsa
 /// FSCatalogInfo *, HFSUniStr255 *outName, FSSpec *, FSRef *parentRef):
 /// the item's flags, IDs, dates, Finder info, sizes and count of items in a
 /// folder, its name, its FSSpec and its folder. FSCatalogInfo (2-byte
-/// packed, 144 bytes): nodeFlags at 0, the volume (the one, -100) at 2, the
+/// packed, 144 bytes): nodeFlags at 0, the volume (-100, or a mounted disc's) at 2, the
 /// parent's and the item's IDs at 4 and 8 (a folder's as Carbon's FSSpecs
 /// name it, the root 2 and its parent 1; a file's its inode), five
 /// UTCDateTimes from 16, Finder info at 72 and extended Finder info at 88,
@@ -545,7 +561,7 @@ public func FSGetCatalogInfo(_ ref: UnsafeRawPointer?, _ which: UInt32, _ catalo
         var flags: UInt16 = info.isDirectory ? 0x0010 : 0   // kFSNodeIsDirectoryMask
         if info.isLocked { flags |= 0x0001 }                // kFSNodeLockedMask
         catalog.storeBytes(of: flags, as: UInt16.self)
-        catalog.storeBytes(of: Int16(-100), toByteOffset: 2, as: Int16.self)
+        catalog.storeBytes(of: DiscVolumes.reference(containing: path), toByteOffset: 2, as: Int16.self)
         catalog.storeBytes(of: info.parentID.rawValue, toByteOffset: 4, as: UInt32.self)
         catalog.storeBytes(of: info.nodeID, toByteOffset: 8, as: UInt32.self)
         if which & 0x000A_0400 != 0 { // permissions, user privileges or user access
