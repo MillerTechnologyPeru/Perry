@@ -101,9 +101,11 @@ reports:
     notes: >-
       As in the report before, with CoreWLAN on the NetworkManager client it
       now shares with MobileWiFi: the Internet's details and Settings were
-      looked at again. The base station was not found this time, as the phone's
-      Avahi had stopped answering. Signing in and configuration were not tried.
+      looked at again. It finds the base station and asks for its password.
+      Signing in and configuration were not tried.
     screenshots:
+      - url: https://github.com/user-attachments/assets/99903423-95b5-4be1-85bb-2d884561b80f
+        caption: The topology with the base station found, its name removed
       - url: https://github.com/user-attachments/assets/22c6cbf6-6cc7-4552-b979-3dc8f935e389
         caption: The Internet's details
       - url: https://github.com/user-attachments/assets/6b51a320-0997-4e7a-9784-a706a3a41783
