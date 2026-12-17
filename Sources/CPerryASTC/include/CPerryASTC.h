@@ -19,6 +19,9 @@ int perry_astc_decode_block_srgb(const uint8_t block[16], int width, int height,
 int perry_astc_footprint_is_valid(int width, int height);
 
 
+/// Encodes width x height texels (8-bit RGBA, row-major, at most 12 x 12) to one valid LDR block.
+void perry_astc_encode_block(const uint8_t *rgba, int width, int height, uint8_t block[16]);
+
 // MARK: - Apple Texture Encoder (libate)
 
 /// at_size_t, at_texel_region_t and at_block_buffer_t, as AppleTextureEncoder.h lays them out.
@@ -45,5 +48,11 @@ int perry_ate_block_footprint(unsigned long block_format, int *width, int *heigh
 long perry_ate_decompress(unsigned long texel_format, unsigned long texel_alpha, unsigned long block_format,
                           unsigned long block_alpha, uint64_t flags, const perry_ate_block_buffer *src,
                           const perry_ate_texel_region *dest);
+
+
+/// at_encoder_compress_texels: 0, or an at_error_t in `*error`. Returns the mean square error per texel.
+float perry_ate_compress(unsigned long texel_format, unsigned long texel_alpha, unsigned long block_format,
+                         unsigned long block_alpha, uint64_t flags, const perry_ate_texel_region *src,
+                         const perry_ate_block_buffer *dest, long *error);
 
 #endif
