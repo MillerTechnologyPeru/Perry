@@ -137,7 +137,7 @@ public final class NSProcessInfo: NSObject {
     @ObjCMethod("environment")
     func environment() -> NSDictionary {
         var current: [UInt] = []
-        var cursor = environ
+        var cursor = perry_environment()!
         while let entry = cursor.pointee {
             current.append(UInt(bitPattern: entry))
             cursor += 1
