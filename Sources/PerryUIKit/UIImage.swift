@@ -247,6 +247,12 @@ open class UIImage: NSObject {
         return image(cls, named: name, in: bundle?.as(NSBundle.self) ?? NSBundle.main(), catalog: true, dark: dark)
     }
 
+    /// UIKit's own, from before iOS 8 had the public one; AirPort Utility calls it.
+    @ObjCClassMethod("imageNamed:inBundle:")
+    static func image(_ cls: ObjCClass, named name: String?, in bundle: NSObject?) -> UIImage? {
+        image(cls, named: name, in: bundle, compatibleWith: nil)
+    }
+
     @ObjCClassMethod("imageNamed:inBundle:withConfiguration:")
     static func image(_ cls: ObjCClass, named name: String?, in bundle: NSObject?, configuration: NSObject?) -> UIImage? {
         image(cls, named: name, in: bundle, compatibleWith: nil)
