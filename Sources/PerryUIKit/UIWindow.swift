@@ -106,6 +106,9 @@ open class UIWindow: UIView {
         return windowState.scene.map { UIWindowScene(objcObject: $0, ownership: .retain) }
     }
 
+    @ObjCMethod("interfaceOrientation")
+    func interfaceOrientation() -> Int { windowScene()?.interfaceOrientation() ?? Screen.orientation }
+
     /// UIKit's private name for the scene the window shows in.
     @ObjCMethod("_windowHostingScene")
     func windowHostingScene() -> UIWindowScene? { windowScene() }
