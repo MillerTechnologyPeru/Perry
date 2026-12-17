@@ -30,7 +30,9 @@
 // from its headers: the provider needs only these.
 typedef void (*xml_generic_error_func)(void *ctx, const char *msg, ...);
 extern void xmlSetGenericErrorFunc(void *ctx, xml_generic_error_func handler);
-extern void initGenericErrorDefaultFunc(xml_generic_error_func *handler);
+// libxml2 2.14 removed it, so it is weak: without it, the default handler,
+// which prints to stderr, is fprintf with stderr as its context.
+extern void initGenericErrorDefaultFunc(xml_generic_error_func *handler) __attribute__((weak));
 extern xml_generic_error_func *__xmlGenericError(void);
 extern void xmlParserError(void *ctx, const char *msg, ...);
 extern void xmlParserWarning(void *ctx, const char *msg, ...);
@@ -277,7 +279,10 @@ void darwin_initGenericErrorDefaultFunc(void **handler) DARWIN_SYMBOL(initGeneri
 
 void darwin_initGenericErrorDefaultFunc(void **handler) {
     xml_generic_error_func native = handler ? native_handler(*handler) : NULL;
-    initGenericErrorDefaultFunc(native ? &native : NULL);
+    if (initGenericErrorDefaultFunc)
+        initGenericErrorDefaultFunc(native ? &native : NULL);
+    else
+        xmlSetGenericErrorFunc(native ? NULL : stderr, native ? native : (xml_generic_error_func)fprintf);
 }
 
 /// The xmlGenericError macro reads the handler through this pointer and
