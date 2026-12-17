@@ -1,8 +1,10 @@
-import CPerryGeometry
+#if canImport(DBus) && !os(Android)
 import CacaoDBusMenu
-import Glibc
 import PerryDesktopMenus
 import PerryDesktopStatusItems
+#endif
+import CPerryGeometry
+import Glibc
 import PerryObjCInterop
 import SDL3Swift
 
@@ -46,6 +48,7 @@ enum StatusItems {
     /// The pixels per point items are drawn at: enough for any screen.
     static let scale: CGFloat = 2
 
+#if canImport(DBus) && !os(Android)
     // MARK: Windows under items
 
     /// How long after a click on an item a window that shows is taken to be
@@ -117,6 +120,11 @@ enum StatusItems {
     static func windowGoing(_ window: NSWindow) {
         placed.removeValue(forKey: window.objcObject)?.destroy()
     }
+#else
+    // No D-Bus (Android): no status bar, so no windows under items.
+    static func windowShowing(_ window: NSWindow) {}
+    static func windowGoing(_ window: NSWindow) {}
+#endif
 }
 
 @ObjCClass("NSStatusBar")
@@ -201,12 +209,14 @@ open class NSStatusItem: NSObject {
         return window
     }()
 
+    #if canImport(DBus) && !os(Android)
     /// The item on the desktop, while it's shown.
     private var desktopItem: DesktopStatusItem?
     private var shownProperties: DesktopStatusItem.Properties?
     private var mapping = DesktopMenuMapping(commandKey: DesktopMenus.commandKey)
     /// The menu last served.
     private var served: DBusMenuItem?
+    #endif
 
     public required override init() { super.init() }
 
@@ -280,7 +290,9 @@ open class NSStatusItem: NSObject {
         MenuTracking.prepare(menu)
         changed()
         publishMenu()
+        #if canImport(DBus) && !os(Android)
         desktopItem?.showMenu()
+        #endif
     }
 
     // MARK: On the desktop
@@ -288,12 +300,14 @@ open class NSStatusItem: NSObject {
     /// The menu served: the item's own, or else the last one popped up.
     private var servedMenu: NSMenu? { menu ?? poppedMenu }
 
+    #if canImport(DBus) && !os(Android)
     /// What the bar shows of the item.
     var properties: DesktopStatusItem.Properties {
         DesktopStatusItem.Properties(id: DesktopMenus.appName, title: customView == nil ? button.title : "", toolTip: button.toolTip ?? "",
                                      status: visible ? .active : .passive, hasMenu: servedMenu != nil,
                                      opensMenu: menu != nil && customView == nil, image: drawing())
     }
+    #endif
 
     // MARK: Drawing
 
@@ -303,6 +317,7 @@ open class NSStatusItem: NSObject {
         if itemWindow.contentView !== content { itemWindow.setContentView(content) }
     }
 
+#if canImport(DBus) && !os(Android)
     /// The size the item's content is drawn at: a custom view's own, and
     /// the button's image's, no taller than the bar; nil with neither.
     private var drawingSize: CGSize? {
@@ -482,6 +497,13 @@ open class NSStatusItem: NSObject {
         }
         return find(menu, depth: 0)
     }
+    #else
+    // No D-Bus (Android): the item has no bar to show in; its content is still made.
+    func show() { installContent() }
+    func hide() {}
+    func changed() {}
+    private func publishMenu() {}
+    #endif
 }
 
 @ObjCClass("NSStatusBarButton")
