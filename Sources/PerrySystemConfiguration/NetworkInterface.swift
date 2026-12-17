@@ -1,14 +1,19 @@
 import Glibc
 import PerryObjCInterop
 
+/// Whether an interface is a Wi-Fi one.
+func isWireless(_ name: String) -> Bool {
+    let path = "/sys/class/net/\(name)"
+    return access(path + "/phy80211", F_OK) == 0 || access(path + "/wireless", F_OK) == 0
+}
+
 private final class InterfaceProperties {
     let name: UnsafeMutableRawPointer?
     let type: UnsafeMutableRawPointer?
     let displayName: UnsafeMutableRawPointer?
 
     init(name: String) {
-        let path = "/sys/class/net/\(name)"
-        let wireless = access(path + "/phy80211", F_OK) == 0 || access(path + "/wireless", F_OK) == 0
+        let wireless = isWireless(name)
         self.name = name.objCOwnedReturnValue()
         type = (wireless ? "IEEE80211" : "Ethernet").objCOwnedReturnValue()
         displayName = (wireless ? "Wi-Fi" : name).objCOwnedReturnValue()
