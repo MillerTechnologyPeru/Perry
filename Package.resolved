@@ -1,5 +1,5 @@
 {
-  "originHash" : "90cc62e99c75963baaa0540dc116341c75de900458a1e0343be9487499ba878c",
+  "originHash" : "843284e6879105b4d714b0651cfd48706e160b934f26f2a7b9cf6ba5506a60ee",
   "pins" : [
     {
       "identity" : "cacao",
@@ -61,7 +61,7 @@
       "location" : "https://github.com/PureSwift/Graphite.git",
       "state" : {
         "branch" : "master",
-        "revision" : "2e4d222d53049308ad514c3aa57661e0cd999863"
+        "revision" : "6221a600900a68c535ef039b5fbfdf09d908339b"
       }
     },
     {
@@ -70,7 +70,7 @@
       "location" : "https://github.com/PureSwift/Media.git",
       "state" : {
         "branch" : "master",
-        "revision" : "173365b6b1191cea97b0cc25442ffd5be5d1b23f"
+        "revision" : "e322ef0e0b7a89fcd9389ff853b17867d3acfb48"
       }
     },
     {
@@ -249,7 +249,7 @@
       "location" : "https://github.com/PureSwift/swift-scene.git",
       "state" : {
         "branch" : "master",
-        "revision" : "aa21da01a30c52846df6027c6fb1c1c722165360"
+        "revision" : "50ae84fa344e4b4a0c96206c731eb76037acac90"
       }
     },
     {
