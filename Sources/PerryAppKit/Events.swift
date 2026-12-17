@@ -144,10 +144,26 @@ enum Events {
             ns.charactersIgnoringModifiers = characters.plain
             ns.isARepeat = isRepeat
             enqueue(ns)
-        case let .textInput(_, text):
-            guard !text.isEmpty, let last = app.queue.last(where: { $0.type == .keyDown }), !last.typedText else { break }
-            last.characters = text
-            last.typedText = true
+        case let .textInput(id, text):
+            guard !text.isEmpty else { break }
+            if let last = app.queue.last(where: { $0.type == .keyDown }), !last.typedText {
+                last.characters = text
+                last.typedText = true
+                break
+            }
+            // An on-screen keyboard or an input method sends its text with
+            // no key: it's typed a character at a time.
+            let window = Windows.shown(sdl: id)
+            for character in text {
+                for type in [EventType.keyDown, .keyUp] {
+                    let ns = NSEvent(type, window: window ?? Windows.key, location: window.map { $0.mouseLocationOutsideOfEventStream() } ?? .zero)
+                    ns.keyCode = 0xFFFF
+                    ns.characters = String(character)
+                    ns.charactersIgnoringModifiers = String(character)
+                    ns.typedText = true
+                    enqueue(ns)
+                }
+            }
         default:
             break
         }
