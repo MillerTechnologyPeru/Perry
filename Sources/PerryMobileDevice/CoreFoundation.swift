@@ -19,6 +19,7 @@ enum CF {
     static let xmlFormat: Int = 100
 
     private typealias DataCreate = @convention(c) (CFRef?, UnsafeRawPointer?, Int) -> CFRef?
+    private typealias TypeIDFunction = @convention(c) () -> Int
     private typealias DataBytes = @convention(c) (CFRef?) -> UnsafeRawPointer?
     private typealias DataLength = @convention(c) (CFRef?) -> Int
     private typealias StringCreate = @convention(c) (CFRef?, UnsafePointer<CChar>?, UInt32) -> CFRef?
@@ -29,6 +30,10 @@ enum CF {
     private typealias Release = @convention(c) (CFRef?) -> Void
     private typealias GetTypeID = @convention(c) (CFRef?) -> Int
     private typealias DictionaryGet = @convention(c) (CFRef?, CFRef?) -> CFRef?
+    private typealias DictionaryCreate = @convention(c) (CFRef?, Int, UnsafeRawPointer?, UnsafeRawPointer?) -> CFRef?
+    private typealias DictionarySet = @convention(c) (CFRef?, CFRef?, CFRef?) -> Void
+    private typealias ArrayCreate = @convention(c) (CFRef?, Int, UnsafeRawPointer?) -> CFRef?
+    private typealias ArrayAppend = @convention(c) (CFRef?, CFRef?) -> Void
 
     nonisolated(unsafe) private static let dataCreate = function("_CFDataCreate", as: DataCreate.self)
     nonisolated(unsafe) private static let dataBytes = function("_CFDataGetBytePtr", as: DataBytes.self)
@@ -41,6 +46,50 @@ enum CF {
     nonisolated(unsafe) private static let releaseFunction = function("_CFRelease", as: Release.self)
     nonisolated(unsafe) private static let typeIDFunction = function("_CFGetTypeID", as: GetTypeID.self)
     nonisolated(unsafe) private static let dictionaryGet = function("_CFDictionaryGetValue", as: DictionaryGet.self)
+
+    nonisolated(unsafe) private static let dictionaryCreate = function("_CFDictionaryCreateMutable", as: DictionaryCreate.self)
+    nonisolated(unsafe) private static let dictionarySet = function("_CFDictionarySetValue", as: DictionarySet.self)
+    nonisolated(unsafe) private static let arrayCreate = function("_CFArrayCreateMutable", as: ArrayCreate.self)
+    nonisolated(unsafe) private static let arrayAppend = function("_CFArrayAppendValue", as: ArrayAppend.self)
+    nonisolated(unsafe) private static let keyCallBacks = darwinSymbol(coreFoundation, "_kCFTypeDictionaryKeyCallBacks")
+    nonisolated(unsafe) private static let valueCallBacks = darwinSymbol(coreFoundation, "_kCFTypeDictionaryValueCallBacks")
+    nonisolated(unsafe) private static let arrayCallBacks = darwinSymbol(coreFoundation, "_kCFTypeArrayCallBacks")
+
+    nonisolated(unsafe) private static let dataTypeID = function("_CFDataGetTypeID", as: TypeIDFunction.self)
+
+    /// The type ID of CFData, which every reference of ours is.
+    static var dataTypeIdentifier: Int { dataTypeID?() ?? 0 }
+
+    /// kCFNull, retained (+1).
+    static func null() -> CFRef? {
+        guard let symbol = darwinSymbol(coreFoundation, "_kCFNull") else { return nil }
+        let value = symbol.assumingMemoryBound(to: CFRef?.self).pointee
+        retain(value)
+        return value
+    }
+
+    /// A dictionary of strings to strings (+1).
+    static func dictionary(_ pairs: [(String, String)]) -> CFRef? {
+        guard let made = dictionaryCreate?(nil, 0, keyCallBacks, valueCallBacks) else { return nil }
+        for (key, value) in pairs {
+            guard let k = string(key), let v = string(value) else { continue }
+            dictionarySet?(made, k, v)
+            release(k)
+            release(v)
+        }
+        return made
+    }
+
+    /// An array of strings (+1).
+    static func array(_ strings: [String]) -> CFRef? {
+        guard let made = arrayCreate?(nil, 0, arrayCallBacks) else { return nil }
+        for text in strings {
+            guard let item = string(text) else { continue }
+            arrayAppend?(made, item)
+            release(item)
+        }
+        return made
+    }
 
     /// A new CFData of the bytes (+1).
     static func data(_ bytes: [UInt8]) -> CFRef? {
@@ -127,9 +176,13 @@ final class RunLoopSource: @unchecked Sendable {
     }
 
     /// Calls `perform` on the current thread's run loop after each `signal`.
-    init?(perform: @escaping () -> Void) {
-        guard let getCurrent = Self.getCurrent, let create = Self.create, let add = Self.add, let modes = Self.commonModes,
-              let loop = getCurrent() else { return nil }
+    convenience init?(perform: @escaping () -> Void) {
+        self.init(loop: Self.getCurrent?(), mode: Self.commonModes, perform: perform)
+    }
+
+    /// Calls `perform` on a run loop, in a mode, after each `signal`.
+    init?(loop: CFRef?, mode modes: CFRef?, perform: @escaping () -> Void) {
+        guard let create = Self.create, let add = Self.add, let modes, let loop else { return nil }
         let box = Unmanaged.passRetained(Box(perform))
         // A version 0 CFRunLoopSourceContext: version, info, retain, release,
         // copyDescription, equal, hash, schedule, cancel, perform.
