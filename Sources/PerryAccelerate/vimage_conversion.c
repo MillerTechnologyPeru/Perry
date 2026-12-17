@@ -527,3 +527,90 @@ EXPORT(vImage_Error, vImageConvert_420Yp8_CbCr8ToARGB8888, (const vImage_Buffer 
         }
     return kvImageNoError;
 }
+
+// MARK: - 16-bit packed colour (ARGB1555 and RGB565) and sub-byte planar
+
+// Pixels are native-endian 16-bit words: ARGB1555 is A in bit 15, then 5
+// bits each of red, green and blue; RGB565 is 5 bits of red, 6 of green
+// and 5 of blue. Widening rounds to nearest, as the vImage headers write it.
+
+static inline uint8_t widen5(unsigned v) { return (uint8_t)((v * 255 + 15) / 31); }
+static inline uint8_t widen6(unsigned v) { return (uint8_t)((v * 255 + 31) / 63); }
+static inline unsigned narrow5(unsigned v) { return (v * 31 + 127) / 255; }
+static inline unsigned narrow6(unsigned v) { return (v * 63 + 127) / 255; }
+
+EXPORT(vImage_Error, vImageConvert_ARGB1555toARGB8888, (const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags)) {
+    EACH(src, dest, 2, 4, {
+        unsigned p = load_16(s);
+        d[0] = (p & 0x8000) ? 255 : 0;
+        d[1] = widen5((p >> 10) & 31);
+        d[2] = widen5((p >> 5) & 31);
+        d[3] = widen5(p & 31);
+    });
+    return kvImageNoError;
+}
+
+EXPORT(vImage_Error, vImageConvert_ARGB8888toARGB1555, (const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags)) {
+    EACH(src, dest, 4, 2, {
+        unsigned a = (s[0] + 127u) / 255, r = narrow5(s[1]), g = narrow5(s[2]), b = narrow5(s[3]);
+        store_16(d, (uint16_t)((a << 15) | (r << 10) | (g << 5) | b));
+    });
+    return kvImageNoError;
+}
+
+/// RGB565 to four 8-bit channels; `order` names where red, green, blue and alpha go.
+#define RGB565_TO_8888(name, ri, gi, bi, ai) \
+    EXPORT(vImage_Error, name, (Pixel_8 alpha, const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags)) { \
+        EACH(src, dest, 2, 4, { \
+            unsigned p = load_16(s); \
+            d[ri] = widen5(p >> 11); \
+            d[gi] = widen6((p >> 5) & 63); \
+            d[bi] = widen5(p & 31); \
+            d[ai] = alpha; \
+        }); \
+        return kvImageNoError; \
+    }
+
+RGB565_TO_8888(vImageConvert_RGB565toARGB8888, 1, 2, 3, 0)
+RGB565_TO_8888(vImageConvert_RGB565toRGBA8888, 0, 1, 2, 3)
+RGB565_TO_8888(vImageConvert_RGB565toBGRA8888, 2, 1, 0, 3)
+
+/// Four 8-bit channels to RGB565, dropping alpha.
+#define CHANNELS_TO_RGB565(name, ri, gi, bi) \
+    EXPORT(vImage_Error, name, (const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags)) { \
+        EACH(src, dest, 4, 2, \
+             store_16(d, (uint16_t)((narrow5(s[ri]) << 11) | (narrow6(s[gi]) << 5) | narrow5(s[bi])))); \
+        return kvImageNoError; \
+    }
+
+CHANNELS_TO_RGB565(vImageConvert_ARGB8888toRGB565, 1, 2, 3)
+CHANNELS_TO_RGB565(vImageConvert_RGBA8888toRGB565, 0, 1, 2)
+CHANNELS_TO_RGB565(vImageConvert_BGRA8888toRGB565, 2, 1, 0)
+
+/// 1-, 2- or 4-bit planar to 8-bit: the first pixel of a byte is in its high bits, and values scale to the full range.
+static vImage_Error expand_planar(const vImage_Buffer *src, const vImage_Buffer *dest, unsigned bits) {
+    vImage_Error error = vimage_check(src, dest);
+    if (error) return error;
+    unsigned per_byte = 8 / bits, mask = (1u << bits) - 1, scale = 255 / mask;
+    for (vImagePixelCount y = 0; y < dest->height; y++) {
+        const uint8_t *s = vimage_pixel(src, 0, y, 0);
+        uint8_t *d = vimage_pixel(dest, 0, y, 0);
+        for (vImagePixelCount x = 0; x < dest->width; x++) {
+            unsigned shift = 8 - bits * (unsigned)(x % per_byte + 1);
+            d[x] = (uint8_t)(((s[x / per_byte] >> shift) & mask) * scale);
+        }
+    }
+    return kvImageNoError;
+}
+
+EXPORT(vImage_Error, vImageConvert_Planar1toPlanar8, (const vImage_Buffer *src, const vImage_Buffer *dest, const vImage_Flags flags)) {
+    return expand_planar(src, dest, 1);
+}
+
+EXPORT(vImage_Error, vImageConvert_Planar2toPlanar8, (const vImage_Buffer *src, const vImage_Buffer *dest, const vImage_Flags flags)) {
+    return expand_planar(src, dest, 2);
+}
+
+EXPORT(vImage_Error, vImageConvert_Planar4toPlanar8, (const vImage_Buffer *src, const vImage_Buffer *dest, const vImage_Flags flags)) {
+    return expand_planar(src, dest, 4);
+}

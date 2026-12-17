@@ -166,7 +166,7 @@ public func CFBundleGetDevelopmentRegion(_ bundle: id?) -> id? {
 /// Mach-O files' headers: the architectures they have, and the Info.plist
 /// a tool embeds.
 enum MachOFiles {
-    private static func read(_ file: UnsafeMutablePointer<FILE>, _ offset: Int, _ count: Int) -> [UInt8]? {
+    private static func read(_ file: FilePointer, _ offset: Int, _ count: Int) -> [UInt8]? {
         guard count >= 0, fseeko(file, off_t(offset), SEEK_SET) == 0 else { return nil }
         var bytes = [UInt8](repeating: 0, count: count)
         guard count == 0 || fread(&bytes, 1, count, file) == count else { return nil }
@@ -654,3 +654,10 @@ public func CFBundleIsExecutableLoadableForURL(_ url: id?) -> Bool {
     if let storage = bundleStorage(at: url) { return MachOFiles.isLoadable(storage.executablePath) }
     return MachOFiles.isLoadable(bundleDirectoryPath(url))
 }
+
+#if os(Android)
+// Bionic's FILE is opaque, so Swift imports FILE * as OpaquePointer.
+private typealias FilePointer = OpaquePointer
+#else
+private typealias FilePointer = UnsafeMutablePointer<FILE>
+#endif

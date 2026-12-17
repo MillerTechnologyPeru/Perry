@@ -643,11 +643,19 @@ static void *reserve_low(perry_loader *loader, size_t span) {
 // with the image. The rest is left to copy: the last, partial page, whose end
 // must be zero, or everything when the host's pages don't line up with the
 // file's.
-static size_t map_file_pages(uint8_t *addr, const macho_file *file, uint64_t fileoff, size_t filesize) {
+static size_t map_file_pages(uint8_t *addr, const macho_file *file, uint64_t fileoff, size_t filesize, bool executable) {
     uint64_t offset = (uint64_t)(file->data - (const uint8_t *)file->map) + fileoff;
     size_t whole = filesize & ~(host_page_size - 1);
     if (file->fd < 0 || whole == 0 || offset % host_page_size)
         return 0;
+#ifdef __ANDROID__
+    // Fixups write to the code, and SELinux does not let a process make executable a private file mapping it has
+    // written to (execmod), so code is copied into anonymous memory, which it does let it.
+    if (executable)
+        return 0;
+#else
+    (void)executable;
+#endif
     if (mmap(addr, whole, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_FIXED, file->fd, (off_t)offset) != MAP_FAILED)
         return whole;
     // A failed MAP_FIXED may have removed what was there.
@@ -731,7 +739,8 @@ static perry_image *map_image(perry_loader *loader, const char *path, const mach
         size_t size = round_up(seg->vmsize, host_page_size);
         if (mmap(addr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED)
             perry_fatal("%s: cannot map segment %s: %s", path, seg->name, strerror(errno));
-        size_t from_file = map_file_pages(addr, file, seg->fileoff, seg->filesize < size ? seg->filesize : size);
+        size_t from_file = map_file_pages(addr, file, seg->fileoff, seg->filesize < size ? seg->filesize : size,
+                                          (seg->initprot & PROT_EXEC) != 0);
         memcpy(addr + from_file, file->data + seg->fileoff + from_file, seg->filesize - from_file);
         // Mac OS X encrypts a few of its own programs' code (Finder, the
         // Dock, SystemUIServer); Perry doesn't decrypt them. A report reads

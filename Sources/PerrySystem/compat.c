@@ -50,6 +50,13 @@ static size_t confstr(int name, char *buffer, size_t length) {
 }
 static long gethostid(void) { return 0; }
 
+// Bionic's toupper and tolower are inline and call inline _toupper and _tolower, which are also the assembler names
+// of the Darwin functions defined here: unoptimised, they would call these. ASCII is all Bionic's do too.
+static int perry_toupper(int c) { return c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c; }
+static int perry_tolower(int c) { return c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c; }
+#define PERRY_TOUPPER perry_toupper
+#define PERRY_TOLOWER perry_tolower
+
 static _Thread_local int (*sort_compare)(const void *, const void *, void *);
 static _Thread_local void *sort_context;
 static int sort_trampoline(const void *a, const void *b) { return sort_compare(a, b, sort_context); }
@@ -63,6 +70,10 @@ static void qsort_r(void *base, size_t count, size_t size, int (*compare)(const 
     sort_compare = saved_compare;
     sort_context = saved_context;
 }
+#endif
+#ifndef PERRY_TOUPPER
+#define PERRY_TOUPPER toupper
+#define PERRY_TOLOWER tolower
 #endif
 #include <wchar.h>
 #include <wctype.h>
@@ -569,6 +580,30 @@ struct darwin_passwd {
     long pw_expire;
 };
 
+#ifdef __ANDROID__
+// An app's passwd entry names `/` as its home, which it cannot write, and Bionic
+// gives some users none: the entry is the app's own, living in $HOME.
+static const struct passwd *host_getpwuid(uid_t uid) {
+    static __thread struct passwd entry;
+    static __thread char name[32];
+    const struct passwd *found = getpwuid(uid);
+    if (uid != getuid())
+        return found;
+    if (found) {
+        entry = *found;
+    } else {
+        snprintf(name, sizeof name, "u0_a%u", (unsigned)(uid % 100000) - 10000u);
+        entry = (struct passwd){ .pw_name = name, .pw_passwd = "*", .pw_uid = uid, .pw_gid = getgid(),
+                                 .pw_gecos = "", .pw_shell = "/system/bin/sh" };
+    }
+    const char *home = getenv("HOME");
+    entry.pw_dir = (char *)(home && *home ? home : "/");
+    return &entry;
+}
+#else
+#define host_getpwuid getpwuid
+#endif
+
 static struct darwin_passwd *passwd_to_darwin(const struct passwd *entry) {
     static __thread struct darwin_passwd result;
     if (!entry)
@@ -579,7 +614,7 @@ static struct darwin_passwd *passwd_to_darwin(const struct passwd *entry) {
 }
 
 struct darwin_passwd *darwin_getpwuid(uid_t uid) DARWIN_SYMBOL(getpwuid);
-struct darwin_passwd *darwin_getpwuid(uid_t uid) { return passwd_to_darwin(getpwuid(uid)); }
+struct darwin_passwd *darwin_getpwuid(uid_t uid) { return passwd_to_darwin(host_getpwuid(uid)); }
 
 struct darwin_passwd *darwin_getpwnam(const char *name) DARWIN_SYMBOL(getpwnam);
 struct darwin_passwd *darwin_getpwnam(const char *name) { return passwd_to_darwin(getpwnam(name)); }
@@ -590,7 +625,7 @@ char *darwin_getlogin(void) DARWIN_SYMBOL(getlogin);
 char *darwin_getlogin(void) {
     char *name = getlogin();
     if (name) return name;
-    struct passwd *entry = getpwuid(getuid());
+    const struct passwd *entry = host_getpwuid(getuid());
     if (entry) return entry->pw_name;
     return getenv("USER");
 }
@@ -609,7 +644,10 @@ int darwin_getpwuid_r(uid_t uid, struct darwin_passwd *out, char *buffer, size_t
     DARWIN_SYMBOL(getpwuid_r);
 int darwin_getpwuid_r(uid_t uid, struct darwin_passwd *out, char *buffer, size_t size, struct darwin_passwd **result) {
     struct passwd entry, *found = NULL;
-    return passwd_r_to_darwin(getpwuid_r(uid, &entry, buffer, size, &found), found, out, result);
+    int status = getpwuid_r(uid, &entry, buffer, size, &found);
+    if (!status)
+        found = (struct passwd *)host_getpwuid(uid);
+    return passwd_r_to_darwin(status, found, out, result);
 }
 
 int darwin_getpwnam_r(const char *name, struct darwin_passwd *out, char *buffer, size_t size, struct darwin_passwd **result)
@@ -1086,10 +1124,10 @@ unsigned long darwin_maskrune(int c, unsigned long mask) {
 }
 
 int darwin___tolower(int c) DARWIN_SYMBOL(__tolower);
-int darwin___tolower(int c) { return c >= 0 && c < 256 ? tolower(c) : c; }
+int darwin___tolower(int c) { return c >= 0 && c < 256 ? PERRY_TOLOWER(c) : c; }
 
 int darwin___toupper(int c) DARWIN_SYMBOL(__toupper);
-int darwin___toupper(int c) { return c >= 0 && c < 256 ? toupper(c) : c; }
+int darwin___toupper(int c) { return c >= 0 && c < 256 ? PERRY_TOUPPER(c) : c; }
 
 // The same in a locale given: a character or a wide character, whose
 // classes past the first 256 none here has.
@@ -1097,10 +1135,10 @@ unsigned long darwin_maskrune_l(int c, unsigned long mask, locale_t locale) DARW
 unsigned long darwin_maskrune_l(int c, unsigned long mask, locale_t locale) { (void)locale; return darwin_maskrune(c, mask); }
 
 int darwin___tolower_l(int c, locale_t locale) DARWIN_SYMBOL(___tolower_l);
-int darwin___tolower_l(int c, locale_t locale) { return IN_LOCALE(locale, (int)(c >= 0 && c < 256 ? tolower(c) : towlower(c))); }
+int darwin___tolower_l(int c, locale_t locale) { return IN_LOCALE(locale, (int)(c >= 0 && c < 256 ? PERRY_TOLOWER(c) : towlower(c))); }
 
 int darwin___toupper_l(int c, locale_t locale) DARWIN_SYMBOL(___toupper_l);
-int darwin___toupper_l(int c, locale_t locale) { return IN_LOCALE(locale, (int)(c >= 0 && c < 256 ? toupper(c) : towupper(c))); }
+int darwin___toupper_l(int c, locale_t locale) { return IN_LOCALE(locale, (int)(c >= 0 && c < 256 ? PERRY_TOUPPER(c) : towupper(c))); }
 
 // The fortified strlcpy and strlcat: abort if the size given exceeds the
 // destination's.
@@ -3108,10 +3146,10 @@ int darwin_wcswidth(const wchar_t *string, size_t count) DARWIN_SYMBOL(wcswidth)
 int darwin_wcswidth(const wchar_t *string, size_t count) { return wcswidth(string, count); }
 
 int darwin_toupper(int c) DARWIN_SYMBOL(toupper);
-int darwin_toupper(int c) { return c >= -1 && c < 256 ? toupper(c) : c; }
+int darwin_toupper(int c) { return c >= -1 && c < 256 ? PERRY_TOUPPER(c) : c; }
 
 int darwin_tolower(int c) DARWIN_SYMBOL(tolower);
-int darwin_tolower(int c) { return c >= -1 && c < 256 ? tolower(c) : c; }
+int darwin_tolower(int c) { return c >= -1 && c < 256 ? PERRY_TOLOWER(c) : c; }
 
 int darwin_iswalnum(wint_t c) DARWIN_SYMBOL(iswalnum);
 int darwin_iswalnum(wint_t c) { return iswalnum(c) != 0; }

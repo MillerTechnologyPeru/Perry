@@ -31,9 +31,12 @@ enum SDLSession {
     }()
 
     /// Whether there is a display to open windows on: DISPLAY or
-    /// WAYLAND_DISPLAY, unless PERRY_APPKIT_DISPLAY is 0.
+    /// WAYLAND_DISPLAY, unless PERRY_APPKIT_DISPLAY is 0. An Android app
+    /// always has one: its activity's.
     static var wanted: Bool {
+        #if !os(Android)
         guard getenv("DISPLAY") != nil || getenv("WAYLAND_DISPLAY") != nil else { return false }
+        #endif
         if let setting = getenv("PERRY_APPKIT_DISPLAY"), String(cString: setting) == "0" { return false }
         return true
     }

@@ -106,7 +106,7 @@ enum StringEncoding {
 
     /// Bytes converted by glibc's iconv; nil if a byte or character can't be.
     static func convert(_ input: [UInt8], from: String, to: String) -> [UInt8]? {
-        let descriptor = iconv_open(to, from)
+        let descriptor: iconv_t? = iconv_open(to, from)
         guard let descriptor, Int(bitPattern: descriptor) != -1 else { return nil }
         defer { iconv_close(descriptor) }
         var source = input.map { CChar(bitPattern: $0) }

@@ -417,14 +417,36 @@ open class UIGestureRecognizer: NSObject {
             line.withCString { _ = write(2, $0, strlen($0)) }
         }
         let old = state.state
+        let begins = old == 0 && (newState == 1 || newState == 3)
+        // Beginning, or recognizing at once, takes the delegate's consent, or
+        // the view's. Without it the recognizer fails.
+        guard !begins || shouldBegin() else {
+            state.state = 5
+            return
+        }
+        if begins { UIPanGestureRecognizer.begins(self) }
         state.state = newState
-        // Beginning, or recognizing at once, prevents the touch's others.
-        if old == 0, newState == 1 || newState == 3 { Touches.recognizerBegan(self) }
+        // It also prevents the touch's others.
+        if begins { Touches.recognizerBegan(self) }
         guard (1...4).contains(newState) else { return }
         typealias Send = @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?, UnsafeMutableRawPointer?) -> Void
         for (target, action) in state.targets {
             unsafeBitCast(ObjCRuntime.msgSend, to: Send.self)(target, action, objcObject)
         }
+    }
+
+    /// The delegate's answer, or the view's if the delegate has none.
+    private func shouldBegin() -> Bool {
+        if let delegate = delegate(), delegate.responds(to: "gestureRecognizerShouldBegin:") {
+            return delegate.sendGestureRecognizerShouldBegin(self)
+        }
+        return view()?.sendGestureRecognizerShouldBegin(self) ?? true
+    }
+
+    /// Whether its delegate, if it has a say, lets it hear of `touch`.
+    func receives(_ touch: UITouch) -> Bool {
+        guard let delegate = delegate(), delegate.responds(to: "gestureRecognizer:shouldReceiveTouch:") else { return true }
+        return delegate.sendGestureRecognizer(self, shouldReceive: touch)
     }
 
     @ObjCMethod("reset") func reset() {}
@@ -467,6 +489,13 @@ open class UIPanGestureRecognizer: UIGestureRecognizer {
         return pan
     }
 
+    /// A pan its delegate agreed to: translation counts from here on, and
+    /// the delegate was asked with the one from where the touch began.
+    static func begins(_ recognizer: UIGestureRecognizer) {
+        guard let pan = pans[recognizer.objcObject], let point = Touches.current?.location(in: nil) else { return }
+        pan.origin = point
+    }
+
     /// Points the touch moves before the pan begins.
     static var hysteresis: CGFloat { 10 }
 
@@ -501,13 +530,6 @@ open class UIPanGestureRecognizer: UIGestureRecognizer {
         case 0:
             let start = pan.origin
             guard hypot(point.x - start.x, point.y - start.y) >= UIPanGestureRecognizer.hysteresis else { return }
-            if let delegate = delegate(), delegate.responds(to: "gestureRecognizerShouldBegin:"),
-               !delegate.sendGestureRecognizerShouldBegin(self) {
-                sendSetState(5)
-                return
-            }
-            // Translation counts from where the pan begins.
-            pan.origin = point
             sendSetState(1)
         case 1, 2:
             sendSetState(2)

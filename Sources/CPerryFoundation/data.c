@@ -304,3 +304,5 @@ const double darwin_kCFCoreFoundationVersionNumber DARWIN_SYMBOL("_kCFCoreFounda
 // Foundation's version, the same: iOS 15's.
 const double darwin_NSFoundationVersionNumber DARWIN_SYMBOL("_NSFoundationVersionNumber") = 1854.0;
 
+extern char **environ;
+char **perry_environment(void) { return environ; }

@@ -58,6 +58,9 @@ open class NSLayoutConstraint: NSObject {
         relation = decoded.integer("NSRelation")
         if decoded.has("NSMultiplier") { multiplier = decoded.double("NSMultiplier") }
         constant = decoded.has("NSConstantV2") ? decoded.double("NSConstantV2") : decoded.double("NSConstant")
+        // Interface Builder's standard spacing: to a superview's same edge, or
+        // to a sibling's facing one.
+        if decoded.string("NSSymbolicConstant") == "NSSpace" { constant = firstAttribute == secondAttribute ? 20 : 8 }
         if decoded.has("NSPriority") { priority = Float(decoded.integer("NSPriority")) }
         identifier = decoded.string("NSLayoutIdentifier")
         shouldBeArchived = decoded.bool("NSShouldBeArchived")
@@ -723,7 +726,9 @@ enum Layout {
     /// its own, unless constraints required of it need another. Nil when
     /// that's the size it has, or no constraints place its subviews.
     static func sizeFromConstraints(_ view: NSView) -> CGSize? {
-        guard !solving, view.subviews.contains(where: { !$0.translatesAutoresizingMask }) else { return nil }
+        // The views placed can be the content view's, in a window that shows
+        // the menu bar over it: solve looks for them all the way down.
+        guard !solving else { return nil }
         solving = true
         defer { solving = false }
         guard let boxes = solve(view, fitting: false, stayingPut: true) else { return nil }

@@ -539,7 +539,7 @@ public func CFURLWriteBookmarkDataToFile(_ bookmark: id?, _ fileURL: id?, _ opti
     guard let path = CFURLs.url(fileURL)?.path(percentEncoded: false), let file = fopen(path, "wb") else { return false }
     defer { fclose(file) }
     let bytes = DataObjects.data(bookmark)
-    return bytes.withUnsafeBytes { fwrite($0.baseAddress, 1, $0.count, file) == $0.count }
+    return bytes.withUnsafeBytes { $0.baseAddress.map { fwrite($0, 1, bytes.count, file) == bytes.count } ?? true }
 }
 
 @c(_CFURLCreateResourcePropertiesForKeysFromBookmarkData)

@@ -73,6 +73,11 @@ final class CellState: ObjectState {
     var selectedBackgroundView: UIView?
     var accessoryView: UIView?
     var accessoryType = 0
+    /// What stands in for the accessory while the cell is being edited.
+    var editingAccessoryView: UIView?
+    var editingAccessoryType = 0
+    var shownAccessoryView: UIView? { editing ? editingAccessoryView : accessoryView }
+    var shownAccessoryType: Int { editing ? editingAccessoryType : accessoryType }
     /// A cell from a nib: its height as designed, which stands for the
     /// height its constraints would give it.
     var designHeight: CGFloat = 0
@@ -179,7 +184,7 @@ open class UITableViewCell: UIView {
     }
 
     /// The width the accessory takes from the content view.
-    var accessoryWidth: CGFloat { cell.accessoryView.map { $0.state.bounds.width + 16 } ?? (cell.accessoryType != 0 ? 38 : 0) }
+    var accessoryWidth: CGFloat { cell.shownAccessoryView.map { $0.state.bounds.width + 16 } ?? (cell.shownAccessoryType != 0 ? 38 : 0) }
 
     func setUp(style: Int, reuseIdentifier: String?) {
         let cell = cell
@@ -262,7 +267,24 @@ open class UITableViewCell: UIView {
     @ObjCMethod("setAccessoryView:") func setAccessoryView(_ view: UIView?) {
         cell.accessoryView?.removeFromSuperview()
         cell.accessoryView = view
-        if let view { addSubview(view) }
+        showAccessory()
+    }
+    @ObjCMethod("editingAccessoryType") func editingAccessoryType() -> Int { cell.editingAccessoryType }
+    @ObjCMethod("setEditingAccessoryType:")
+    func setEditingAccessoryType(_ type: Int) { cell.editingAccessoryType = type; setNeedsLayout() }
+    @ObjCMethod("editingAccessoryView") func editingAccessoryView() -> UIView? { cell.editingAccessoryView }
+    @ObjCMethod("setEditingAccessoryView:") func setEditingAccessoryView(_ view: UIView?) {
+        cell.editingAccessoryView?.removeFromSuperview()
+        cell.editingAccessoryView = view
+        showAccessory()
+    }
+    /// Puts the accessory view for whether the cell is being edited in it,
+    /// and takes the other out.
+    private func showAccessory() {
+        let shown = cell.shownAccessoryView
+        for view in [cell.accessoryView, cell.editingAccessoryView].compactMap({ $0 })
+        where view.objcObject != shown?.objcObject && view.state.superview == objcObject { view.removeFromSuperview() }
+        if let shown, shown.state.superview != objcObject { addSubview(shown) }
         setNeedsLayout()
     }
     @ObjCMethod("selectionStyle") func selectionStyle() -> Int { cell.selectionStyle }
@@ -352,8 +374,11 @@ open class UITableViewCell: UIView {
         highlight(contentView)
     }
     @ObjCMethod("isEditing") func isEditing() -> Bool { cell.editing }
-    @ObjCMethod("setEditing:") func setEditing(_ editing: Bool) { cell.editing = editing }
-    @ObjCMethod("setEditing:animated:") func setEditing(_ editing: Bool, animated: Bool) { cell.editing = editing }
+    @ObjCMethod("setEditing:") func setEditing(_ editing: Bool) { sendSetEditing(editing, animated: false) }
+    @ObjCMethod("setEditing:animated:") func setEditing(_ editing: Bool, animated: Bool) {
+        cell.editing = editing
+        showAccessory()
+    }
     private var enclosingTable: UITableView? {
         var ancestor = state.superview
         while let next = ancestor {
@@ -391,7 +416,7 @@ open class UITableViewCell: UIView {
     /// 4, the first without its chevron) in the tint color.
     private func layoutAccessoryIndicator(in bounds: CGRect) {
         let cell = cell
-        let type = cell.accessoryView == nil ? cell.accessoryType : 0
+        let type = cell.shownAccessoryView == nil ? cell.shownAccessoryType : 0
         let names = [1: "chevron.right", 2: "info.circle", 3: "checkmark", 4: "info.circle"]
         guard let name = names[type] else {
             cell.accessoryIndicator?.setHidden(true)
@@ -426,7 +451,7 @@ open class UITableViewCell: UIView {
         let content = CGRect(x: 0, y: 0, width: bounds.width - accessoryWidth, height: bounds.height)
         cell.contentView?.sendSetFrame(content)
         cell.backgroundView?.sendSetFrame(bounds)
-        if let accessory = cell.accessoryView {
+        if let accessory = cell.shownAccessoryView {
             let size = accessory.state.bounds.size
             accessory.sendSetFrame(CGRect(x: bounds.width - 16 - size.width, y: (bounds.height - size.height) / 2,
                                           width: size.width, height: size.height))
@@ -480,7 +505,7 @@ extension UITableViewCell {
     func labelColumn(contentWidth: CGFloat) -> (x: CGFloat, width: CGFloat) {
         var x: CGFloat = 16
         if let size = cell.imageView?.imageState.image?.state.size { x += size.width + 16 }
-        let trailing: CGFloat = cell.accessoryView == nil && cell.accessoryType != 0 ? 0 : 16
+        let trailing: CGFloat = cell.shownAccessoryView == nil && cell.shownAccessoryType != 0 ? 0 : 16
         return (x, max(contentWidth - x - trailing, 0))
     }
 
@@ -906,7 +931,13 @@ open class UITableView: UIScrollView {
         table.automaticRows = []
         let sections = source.map { $0.responds(to: "numberOfSectionsInTableView:") ? $0.sendNumberOfSections(in: self) : 1 } ?? 0
         for section in 0..<max(sections, 0) {
-            let header = headerHeight(section, source: source, delegate: delegate)
+            var header = headerHeight(section, source: source, delegate: delegate)
+            // Above a first section with no header, its gap is the table's own.
+            if section == 0, header == Self.groupedHeaderGap, table.style != 0, table.tableHeaderView == nil,
+               !hasHeader(section, source: source, delegate: delegate) {
+                y += ProgramSDK.iOS15 ? 35 : 17.5
+                header = 0
+            }
             let padding = header > 0 && table.sectionHeaderTopPadding > 0 ? table.sectionHeaderTopPadding : 0
             y += padding
             let headerRect = CGRect(x: 0, y: y, width: width, height: header)
@@ -944,9 +975,14 @@ open class UITableView: UIScrollView {
     private func headerHeight(_ section: Int, source: NSObject?, delegate: NSObject?) -> CGFloat {
         if let delegate, implements(delegate, "tableView:heightForHeaderInSection:") {
             let height = delegate.sendTableView(self, heightForHeaderInSection: section)
-            if height >= 0 { return height }
+            // A grouped table takes 0 for a header with nothing in it as no
+            // answer, which is why apps give CGFLOAT_MIN for no gap.
+            if height > 0 || height == 0 && (table.style == 0 || hasHeader(section, source: source, delegate: delegate)) { return height }
         }
-        guard hasHeader(section, source: source, delegate: delegate) else { return 0 }
+        guard hasHeader(section, source: source, delegate: delegate) else {
+            guard table.style != 0 else { return 0 }
+            return table.sectionHeaderHeight >= 0 ? table.sectionHeaderHeight : Self.groupedHeaderGap
+        }
         // A grouped table's title takes the room it needs: 41 points (as
         // iOS 17 lays out an inset grouped table), or more if asked for.
         let titled = table.style != 0 && !implements(delegate, "tableView:viewForHeaderInSection:")
@@ -962,7 +998,9 @@ open class UITableView: UIScrollView {
             if let height = AutoLayout.fittingHeight(measured, width: state.bounds.width) { return height }
         } else if headerTitle(section, source: source) == nil {
             // The delegate's method gave no view, and there's no title.
-            return 0
+            return table.style == 0 ? 0 : Self.groupedHeaderGap
+        } else if table.style != 0 {
+            return Self.groupedTitleHeight
         }
         return 28
     }
@@ -978,16 +1016,28 @@ open class UITableView: UIScrollView {
     private func footerHeight(_ section: Int, source: NSObject?, delegate: NSObject?) -> CGFloat {
         if let delegate, implements(delegate, "tableView:heightForFooterInSection:") {
             let height = delegate.sendTableView(self, heightForFooterInSection: section)
-            if height >= 0 { return height }
+            if height > 0 || height == 0 && (table.style == 0 || hasFooter(section, source: source, delegate: delegate)) { return height }
         }
-        guard footerTitle(section, source: source) != nil
-                || implements(delegate, "tableView:viewForFooterInSection:") else {
-            // A grouped table spaces its sections by the footer's height
-            // even with nothing in it.
-            guard table.style != 0 else { return 0 }
-            return table.sectionFooterHeight >= 0 ? table.sectionFooterHeight : 18
+        if table.sectionFooterHeight >= 0, table.style != 0 || hasFooter(section, source: source, delegate: delegate) {
+            return table.sectionFooterHeight
         }
-        return table.sectionFooterHeight >= 0 ? table.sectionFooterHeight : 28
+        // A grouped table spaces its sections by the footer's height even
+        // with nothing in it.
+        guard hasFooter(section, source: source, delegate: delegate) else { return table.style == 0 ? 0 : Self.groupedFooterGap }
+        if table.style != 0, footerTitle(section, source: source) == nil,
+           delegate?.sendTableView(self, viewForFooterInSection: section) == nil {
+            return Self.groupedFooterGap
+        }
+        return 28
+    }
+
+    /// The room a grouped table leaves above and below a section where there
+    /// is no header or footer, as iOS lays it out.
+    static let groupedHeaderGap: CGFloat = 53.0 / 3
+    static let groupedFooterGap: CGFloat = 52.0 / 3
+
+    private func hasFooter(_ section: Int, source: NSObject?, delegate: NSObject?) -> Bool {
+        footerTitle(section, source: source) != nil || implements(delegate, "tableView:viewForFooterInSection:")
     }
 
     /// A grouped table's header title: its height, and how far its text
@@ -1439,6 +1489,7 @@ extension NSObject {
     @ObjCMethod("tableView:titleForHeaderInSection:") func sendTableView(_ table: UITableView, titleForHeaderInSection section: Int) -> String?
     @ObjCMethod("tableView:titleForFooterInSection:") func sendTableView(_ table: UITableView, titleForFooterInSection section: Int) -> String?
     @ObjCMethod("tableView:heightForRowAtIndexPath:") func sendTableView(_ table: UITableView, heightForRowAt path: NSObject) -> CGFloat
+    @ObjCMethod("tableView:viewForFooterInSection:") func sendTableView(_ table: UITableView, viewForFooterInSection section: Int) -> UIView?
     @ObjCMethod("tableView:heightForHeaderInSection:") func sendTableView(_ table: UITableView, heightForHeaderInSection section: Int) -> CGFloat
     @ObjCMethod("tableView:heightForFooterInSection:") func sendTableView(_ table: UITableView, heightForFooterInSection section: Int) -> CGFloat
     @ObjCMethod("tableView:viewForHeaderInSection:") func sendTableView(_ table: UITableView, viewForHeaderInSection section: Int) -> UIView?
