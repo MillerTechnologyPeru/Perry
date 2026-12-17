@@ -1420,6 +1420,11 @@ open class NSWindow: NSResponder {
         }
         let top = Screens.flip(frame)
         try? window.setPosition(x: Int32(top.minX.rounded()), y: Int32(top.minY.rounded()))
+        #if os(Android)
+        // An activity's window is the screen's: the frame is what SDL made.
+        // After this window is made, which holds the GL attribute lock.
+        Dispatch.onMain { [weak self] in self?.sdlWindowChanged() }
+        #endif
         // Typed text for key events: SDL types only while text input is on.
         try? window.startTextInput()
         if minSize.width > 0 || minSize.height > 0 { window.setMinimumSize(width: Int32(minSize.width), height: Int32(minSize.height)) }
