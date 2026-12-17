@@ -37,6 +37,19 @@ open class WorldClockCity: NSObject {
 
     var storageKey: String { zone + "#" + cityName }
     @ObjCMethod("name") func name() -> String { cityName }
+    @ObjCMethod("unlocalizedName") func unlocalizedName() -> String { cityName }
+    @ObjCMethod("localeCode") func localeCode() -> String {
+        guard let language = Locale.current.language.languageCode, !countryCode.isEmpty else {
+            return Locale.current.identifier
+        }
+        return language.identifier + "_" + countryCode
+    }
+    @ObjCMethod("countryName") func countryName() -> String {
+        Locale.current.localizedString(forRegionCode: countryCode) ?? country
+    }
+    @ObjCMethod("unlocalizedCountryName") func unlocalizedCountryName() -> String { country }
+    @ObjCMethod("countryOverride") func countryOverride() -> String? { nil }
+    @ObjCMethod("unlocalizedCountryOverride") func unlocalizedCountryOverride() -> String? { nil }
     @ObjCMethod("timeZone") func timeZone() -> String { zone }
     @ObjCMethod("alCityId") func identifier() -> NSObject { NSNumber.make(unsignedInt: (zone + "/" + cityName).utf8.reduce(2166136261) { ($0 ^ UInt32($1)) &* 16777619 }) }
     @ObjCMethod("alCity") func location() -> WorldClockCity { self }
@@ -837,6 +850,11 @@ extension UIViewController {
 @c(_CPLoggingFlush)
 public func CPLoggingFlush() {}
 
+@ObjCWrapper("NSTimeZone")
+class AlmanacTimeZone: NSObject {
+    @ObjCMethod("name") func name() -> String
+}
+
 /// Build suggestions from the installed IANA zone table, which provides
 /// country codes and geographic coordinates as well as zone identifiers.
 @ObjCClass("ALCityManager")
@@ -908,6 +926,11 @@ open class ALCityManager: NSObject {
         }
         let cities = Self.places.lazy.filter { $0.countryCode == country }
         return NSMutableArray.of(Array(cities.prefix(2)))
+    }
+
+    @ObjCMethod("defaultCityForTimeZone:")
+    func defaultCity(for timeZone: AlmanacTimeZone?) -> WorldClockCity? {
+        timeZone.flatMap { city(zone: $0.name()) }
     }
 
     @ObjCMethod("citiesMatchingName:") func matching(_ name: String?) -> NSObject {
