@@ -165,6 +165,8 @@ enum PredicateFormat {
         case .aggregate(let elements): return "{" + elements.map(expression).joined(separator: ", ") + "}"
         case .constant(let value): return constant(value?.objcObject)
         case .variable(let name): return "$" + name
+        case .method(let operand, PredicateEvaluation.keyPathSelector, let arguments) where arguments.count == 1:
+            return expression(operand) + "." + expression(arguments[0])
         case .method(let operand, let name, let arguments):
             return "FUNCTION(" + ([expression(operand), "\"" + name + "\""] + arguments.map(expression)).joined(separator: ", ") + ")"
         case .conditional(let predicate, let whenTrue, let whenFalse):
@@ -357,7 +359,12 @@ struct PredicateParser {
                     text.append(d)
                     i += 1
                 }
-                tokens.append(.word(text))
+                // A name that ends in a dot goes on with what follows it.
+                if text.count > 1, text.last == "." {
+                    tokens += [.word(String(text.dropLast())), .symbol(".")]
+                } else {
+                    tokens.append(.word(text))
+                }
             } else {
                 let two = peek(1).map { String(c) + String($0) } ?? ""
                 if ["==", "!=", "<>", "<=", "=<", ">=", "=>", "&&", "||"].contains(two) {
@@ -560,11 +567,24 @@ struct PredicateParser {
         return left
     }
 
-    /// An operand and any subscripts after it: "versions['app']", "items[0]",
-    /// "items[LAST]". Each is Darwin's objectFrom:withIndex: function.
+    /// An operand and any subscripts or keys after it: "versions['app']",
+    /// "items[0]", "items[LAST]", each Darwin's objectFrom:withIndex:
+    /// function; and "self.%@" or "%@.name", each -valueForKeyPath: sent to
+    /// what comes before the dot, unless both sides are names ("a.%K").
     private mutating func parseOperand() -> ExpressionNode {
         var operand = parseUnsubscriptedOperand()
-        while isSymbol("[") {
+        while isSymbol("[") || isSymbol(".") {
+            if isSymbol(".") {
+                advance()
+                let key = parseUnsubscriptedOperand()
+                switch (operand, key) {
+                case (.evaluatedObject, .keyPath): operand = key
+                case (.keyPath(let path), .keyPath(let name)): operand = .keyPath(path + "." + name)
+                case (_, .keyPath), (_, .constant): operand = .method(operand, PredicateEvaluation.keyPathSelector, [key])
+                default: fail("expected a key after .")
+                }
+                continue
+            }
             advance()
             let index: ExpressionNode
             if case .word(let word) = current, ["FIRST", "LAST", "SIZE"].contains(word.uppercased()),
@@ -778,6 +798,10 @@ enum PredicateEvaluation {
         case .symbolic(let name): return Strings.autoreleased(name)
         case .conditional(let predicate, let whenTrue, let whenFalse):
             return value(evaluate(predicate, object) ? whenTrue : whenFalse, object)
+        case .method(let operand, keyPathSelector, let arguments) where arguments.count == 1:
+            let target = value(operand, object)
+            if case .keyPath(let path) = arguments[0] { return value(of: path, in: target) }
+            return Strings.value(of: value(arguments[0], object)).flatMap { value(of: $0, in: target) }
         case .method(let operand, let name, let arguments):
             guard let target = value(operand, object) else { return nil }
             let selector = ObjC.selector(name)
@@ -818,6 +842,8 @@ enum PredicateEvaluation {
 
     /// The function a subscript calls: "versions['app']".
     static let subscriptFunction = "objectFrom:withIndex:"
+    /// The selector a key after a dot stands for, when it isn't part of a name.
+    static let keyPathSelector = "valueForKeyPath:"
 
     /// A dictionary's value for a key, or a collection's member at an
     /// index; nil out of range, where Darwin raises.
