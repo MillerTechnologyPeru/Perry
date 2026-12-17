@@ -464,6 +464,32 @@ static void boundDependents(void) {
     }
 }
 
+/// A pop-up button's menu, whose items without an action are the button's,
+/// and those of a menu two buttons share the last one's.
+static void ownMenus(void) {
+    NSMenu *menu = [NSMenu new];
+    [menu addItem:[[NSMenuItem alloc] initWithTitle:@"one" action:nil keyEquivalent:@""]];
+    [menu addItem:[NSMenuItem separatorItem]];
+    [menu addItem:[[NSMenuItem alloc] initWithTitle:@"two" action:nil keyEquivalent:@""]];
+    [menu addItem:[[NSMenuItem alloc] initWithTitle:@"own" action:NSSelectorFromString(@"nothing:") keyEquivalent:@""]];
+    NSPopUpButton *first = popUp(@[]), *second = popUp(@[]);
+    void (^show)(NSString *) = ^(NSString *when) {
+        [menu update];
+        printf("%s:", when.UTF8String);
+        for (NSMenuItem *item in menu.itemArray) {
+            printf(" %d%s%s", item.enabled, item.target == first.cell ? "a" : item.target == second.cell ? "b" : "-", item.action ? "!" : "");
+        }
+        printf("\n");
+    };
+    show(@"alone");
+    first.menu = menu;
+    show(@"first");
+    second.menu = menu;
+    show(@"shared");
+    [menu addItem:[[NSMenuItem alloc] initWithTitle:@"added" action:nil keyEquivalent:@""]];
+    show(@"added");
+}
+
 @interface FleetingField : NSTextField
 @end
 @implementation FleetingField
@@ -609,6 +635,7 @@ int main(void) {
     boundTabsAndText();
     boundColumns();
     boundDependents();
+    ownMenus();
     boundViews();
     textAndPaths();
     NSMenu *bar = [[NSMenu alloc] initWithTitle:@"Main"];
