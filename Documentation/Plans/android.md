@@ -10,16 +10,22 @@ Perry's loader maps unencrypted arm64 Mach-O binaries into the host process. Thi
 - Build: `swift build --swift-sdk swift-6.4.4-RELEASE_android --triple aarch64-unknown-linux-android23 --static-swift-stdlib`
 - A hello-world package builds to an AArch64 Android ELF with this setup.
 
-## Probe results (first Perry build)
-`swift build --product perry` for Android fails during package resolution, before any compile:
-`product 'CoreMIDI' required by target 'PerryCoreMIDI' not found in package 'Media'`.
-SwiftPM validates every target in the manifest, so the Linux-only providers (Media's CoreMIDI, DBus, libGL, WPE, GStreamer) block the build even though the loader does not need them.
+## Probe results
+`PERRY_ANDROID=1` trims `Package.swift` to the loader targets (PerryLoader, PerrySystem, PerryObjC, PerryDispatch and what they depend on), so resolution succeeds. Build:
+
+```
+PERRY_ANDROID=1 swift build --swift-sdk swift-6.4.4-RELEASE_android \
+  --triple aarch64-unknown-linux-android23 --product perry
+```
+
+The first Bionic compile errors (the build stopped early, so more will follow):
+- `PerryLoader/main.c:202`: `posix_spawn` is undeclared (needs `<spawn.h>`, or a fallback on Android).
+- `PerryLoaderCore/symbols.c:910`: `dlinfo` and `RTLD_DI_LINKMAP` do not exist in Bionic.
 
 ## Next
-1. Add an Android mode to `Package.swift` (like the existing `PERRY_*` switches) that keeps only the loader targets: PerryLoaderCore, PerryLoader, PerrySystem, PerryObjC, PerryDispatch and their dependencies.
-2. Build again and list the Glibc-only compile errors (`stat`, `dirent`, `errno`, `pthread`, `dlopen("libpthread.so.0")`).
-3. Add `#if os(Android)` branches next to the `os(Linux)` ones (27 files use `os(Linux)` or `canImport(Glibc)`).
-4. Check `mmap` with `PROT_EXEC`, address placement and 16 KB page alignment against Android's SELinux policy.
+1. Fix the errors above and rebuild until `perry` links; the list will grow.
+2. Add `#if os(Android)` branches next to the `os(Linux)` ones (27 files use `os(Linux)` or `canImport(Glibc)`).
+3. Check `mmap` with `PROT_EXEC`, address placement and 16 KB page alignment against Android's SELinux policy.
 
 ## Host services
 D-Bus is used by the desktop integration targets (PerryDesktop*, PerryIOBluetooth, PerryCoreLocation, PerryCoreWLAN, status bar, menus, dock), not by the loader. Replacing it with Android system services via AndroidKit and swift-java comes after the loader builds.
