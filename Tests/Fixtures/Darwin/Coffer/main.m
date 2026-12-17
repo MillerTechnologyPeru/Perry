@@ -1,0 +1,132 @@
+// The parts of CarbonCore a 64-bit Mac app still has through CoreServices:
+// the Resource Manager and the File Manager's forks. Makes a resource file
+// in a data fork, as an app's own .rsrc files are, and reads it back. An
+// iOS app has neither. A fork's number and the counts read and written are
+// wider in a 64-bit app, so each starts with every bit set.
+
+#import <Foundation/Foundation.h>
+#include <stdio.h>
+#if TARGET_OS_OSX
+#import <CoreServices/CoreServices.h>
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+
+static const ResType greeting = 'GRTG';
+static const unsigned char first[] = {5, 'F', 'i', 'r', 's', 't'}, unnamed[] = {0}, missing[] = {1, 'x'};
+
+static void add(const char *text, short identifier, ConstStr255Param name) {
+    Handle handle = NULL;
+    OSErr error = PtrToHand(text, &handle, strlen(text));
+    AddResource(handle, greeting, identifier, name);
+    printf("add %d: %d, %d\n", identifier, error, ResError());
+}
+
+static void show(const char *label, Handle handle) {
+    if (!handle) {
+        printf("%s: none, error %d\n", label, ResError());
+        return;
+    }
+    short identifier = 0;
+    ResType type = 0;
+    Str255 name = {0};
+    GetResInfo(handle, &identifier, &type, name);
+    printf("%s: '%.*s', %ld bytes, id %d, type is it %d, name '%.*s'\n", label, (int)GetHandleSize(handle), *handle,
+           (long)GetHandleSize(handle), identifier, type == greeting, name[0], name + 1);
+}
+
+static void forks(const FSRef *file) {
+    HFSUniStr255 data, resource;
+    printf("data fork: %d, name length %d\n", FSGetDataForkName(&data), data.length);
+    OSErr error = FSGetResourceForkName(&resource);
+    printf("resource fork: %d, %s\n", error, [NSString stringWithCharacters:resource.unicode length:resource.length].UTF8String);
+
+    FSIORefNum fork = -1;
+    printf("open to write: %d\n", FSOpenFork(file, data.length, data.unicode, fsRdWrPerm, &fork));
+    ByteCount count = ~0UL;
+    error = FSWriteFork(fork, fsFromStart, 0, 10, "0123456789", &count);
+    printf("write: %d, %ld\n", error, (long)count);
+    printf("flush: %d\n", FSFlushFork(fork));
+    SInt64 size = -1, position = -1;
+    error = FSGetForkSize(fork, &size);
+    printf("size: %d, %lld\n", error, size);
+    char bytes[16] = {0};
+    count = ~0UL;
+    error = FSReadFork(fork, fsFromStart, 4, 3, bytes, &count);
+    printf("read: %d, %ld, %s\n", error, (long)count, bytes);
+    error = FSGetForkPosition(fork, &position);
+    printf("position: %d, %lld\n", error, position);
+    error = FSReadFork(fork, fsAtMark, 0, 10, bytes, &count);
+    printf("read to the end: %d, %ld\n", error, (long)count);
+    printf("close: %d\n", FSCloseFork(fork));
+
+    FSForkIOParam block;
+    memset(&block, 0xFF, sizeof block);
+    block.ioCompletion = NULL;
+    block.ref = file;
+    block.forkNameLength = data.length;
+    block.forkName = data.unicode;
+    block.permissions = fsRdPerm;
+    printf("open by block: %d\n", PBOpenForkSync(&block));
+    block.positionMode = fsFromStart;
+    block.positionOffset = 2;
+    block.requestCount = 5;
+    block.buffer = bytes;
+    memset(bytes, 0, sizeof bytes);
+    error = PBReadForkSync(&block);
+    printf("read by block: %d, %u, %s\n", error, block.actualCount, bytes);
+    printf("close by block: %d\n", PBCloseForkSync(&block));
+}
+
+static void resources(const FSRef *folder) {
+    HFSUniStr255 data;
+    FSGetDataForkName(&data);
+    UniChar name[] = {'C', '.', 'r', 's', 'r', 'c'};
+    FSRef file;
+    printf("create: %d\n", FSCreateResourceFile(folder, 6, name, kFSCatInfoNone, NULL, data.length, data.unicode, &file, NULL));
+    ResFileRefNum before = CurResFile(), opened = -1;
+    printf("open: %d\n", FSOpenResourceFile(&file, data.length, data.unicode, fsRdWrPerm, &opened));
+    printf("current is it: %d\n", CurResFile() == opened);
+    add("hello", 128, first);
+    add("good evening", 200, unnamed);
+    UpdateResFile(opened);
+    printf("update: %d\n", ResError());
+    CloseResFile(opened);
+    printf("close: %d, current is the one before: %d\n", ResError(), CurResFile() == before);
+
+    printf("open again: %d\n", FSOpenResourceFile(&file, data.length, data.unicode, fsRdPerm, &opened));
+    printf("types %d, greetings %d\n", Count1Types(), Count1Resources(greeting));
+    show("by id", GetResource(greeting, 128));
+    show("by id in this file", Get1Resource(greeting, 200));
+    show("by name", Get1NamedResource(greeting, first));
+    show("missing by id", Get1Resource(greeting, 999));
+    show("missing by name", Get1NamedResource(greeting, missing));
+    show("missing by index", Get1IndResource(greeting, 9));
+    printf("home: %d\n", HomeResFile(GetResource(greeting, 128)) == opened);
+    ResFileRefNum found = -1;
+    Boolean inChain = false;
+    OSErr error = GetTopResourceFile(&found);
+    printf("top: %d, is it %d\n", error, found == opened);
+    found = -1;
+    Boolean open = FSResourceFileAlreadyOpen(&file, &inChain, &found);
+    printf("already open: %d, in the chain %d, is it %d\n", open, inChain, found == opened);
+    CloseResFile(opened);
+    printf("close again: %d\n", ResError());
+}
+
+int main(void) {
+    @autoreleasepool {
+        NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+        [NSFileManager.defaultManager createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:NULL];
+        NSString *text = [path stringByAppendingPathComponent:@"text"];
+        [NSData.data writeToFile:text atomically:NO];
+        FSRef folder, file;
+        printf("folder: %d\n", (int)FSPathMakeRef((const UInt8 *)path.fileSystemRepresentation, &folder, NULL));
+        printf("file: %d\n", (int)FSPathMakeRef((const UInt8 *)text.fileSystemRepresentation, &file, NULL));
+        forks(&file);
+        resources(&folder);
+        [NSFileManager.defaultManager removeItemAtPath:path error:NULL];
+    }
+    return 0;
+}
+#else
+int main(void) { return 0; }
+#endif
