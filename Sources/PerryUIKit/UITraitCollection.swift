@@ -20,6 +20,7 @@ final class TraitState: ObjectState {
     /// UITraitEnvironmentLayoutDirection: unspecified -1, left to right 0.
     var layoutDirection = -1
     var contentSizeCategory = "_UICTContentSizeCategoryUnspecified"
+    var environmentWrapper: NSObject?
 }
 
 /// The appearance views are drawn in unless they or something above them
@@ -113,6 +114,7 @@ open class UITraitCollection: NSObject {
             (traits.idiom, traits.style, traits.displayScale) = (mine.idiom, mine.style, mine.displayScale)
             (traits.horizontalSizeClass, traits.verticalSizeClass) = (mine.horizontalSizeClass, mine.verticalSizeClass)
             (traits.layoutDirection, traits.contentSizeCategory) = (mine.layoutDirection, mine.contentSizeCategory)
+            traits.environmentWrapper = mine.environmentWrapper
             UIMutableTraitsObject.mutate(traits, mutations)
         }
     }
@@ -132,6 +134,7 @@ open class UITraitCollection: NSObject {
                 if other.contentSizeCategory != "_UICTContentSizeCategoryUnspecified" {
                     traits.contentSizeCategory = other.contentSizeCategory
                 }
+                if let wrapper = other.environmentWrapper { traits.environmentWrapper = wrapper }
             }
         }
     }
@@ -147,6 +150,7 @@ open class UITraitCollection: NSObject {
             traits.displayScale = mine.displayScale
             traits.layoutDirection = mine.layoutDirection
             traits.contentSizeCategory = mine.contentSizeCategory
+            traits.environmentWrapper = mine.environmentWrapper
         }
     }
 
@@ -155,12 +159,31 @@ open class UITraitCollection: NSObject {
     @ObjCMethod("horizontalSizeClass") func horizontalSizeClass() -> Int { traits.horizontalSizeClass }
     @ObjCMethod("verticalSizeClass") func verticalSizeClass() -> Int { traits.verticalSizeClass }
     @ObjCMethod("displayScale") func displayScale() -> CGFloat { traits.displayScale }
+    @ObjCMethod("_environmentWrapper") func environmentWrapper() -> NSObject? { traits.environmentWrapper }
+    @ObjCMethod("_setEnvironmentWrapper:")
+    func setEnvironmentWrapper(_ value: NSObject?) { traits.environmentWrapper = value }
+    @ObjCMethod("_traitCollectionByRemovingEnvironmentWrapper")
+    func removingEnvironmentWrapper() -> UITraitCollection {
+        guard traits.environmentWrapper != nil else { return self }
+        let result = modifying(nil)
+        result.traits.environmentWrapper = nil
+        return result
+    }
+
     /// The configuration images are chosen by under the traits: one that
     /// asks for nothing.
     @ObjCMethod("imageConfiguration")
     func imageConfiguration() -> UIImageConfiguration { UIImageConfiguration.make(UIImageConfiguration.objCClass) { _ in } }
     /// No custom traits are kept.
     @ObjCMethod("objectForTrait:") func object(forTrait trait: NSObject?) -> NSObject? { nil }
+    @ObjCMethod("_objectForTraitToken:")
+    func object(forTraitToken token: NSObject?) -> NSObject? { object(forTrait: token) }
+    @ObjCMethod("_valueForNSIntegerTraitToken:")
+    func signedValue(forTraitToken token: NSObject?) -> Int { 0 }
+    @ObjCMethod("_valueForNSUIntegerTraitToken:")
+    func unsignedValue(forTraitToken token: NSObject?) -> UInt { 0 }
+    @ObjCMethod("_valueForCGFloatTraitToken:")
+    func scalarValue(forTraitToken token: NSObject?) -> CGFloat { 0 }
     @ObjCMethod("layoutDirection") func layoutDirection() -> Int { traits.layoutDirection }
     @ObjCMethod("preferredContentSizeCategory") func preferredContentSizeCategory() -> String { traits.contentSizeCategory }
     /// UIForceTouchCapability: unavailable 1.
@@ -170,6 +193,10 @@ open class UITraitCollection: NSObject {
     @ObjCMethod("accessibilityContrast") func accessibilityContrast() -> Int { 0 }
     @ObjCMethod("legibilityWeight") func legibilityWeight() -> Int { 0 }
     @ObjCMethod("userInterfaceLevel") func userInterfaceLevel() -> Int { 0 }
+    /// UIKit's renderer uses standard appearance with no vibrancy override.
+    @ObjCMethod("_userInterfaceRenderingMode") func userInterfaceRenderingMode() -> Int { 0 }
+    @ObjCMethod("_vibrancy") func vibrancy() -> Int { 0 }
+    @ObjCMethod("_glassElevationLevel") func glassElevationLevel() -> Int { 0 }
     @ObjCMethod("activeAppearance") func activeAppearance() -> Int { 1 }
 
     /// Whether every trait `other` specifies is the same here.

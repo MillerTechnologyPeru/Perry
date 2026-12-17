@@ -1850,6 +1850,13 @@ bool darwin_os_variant_has_internal_ui(const char *subsystem) {
     return false;
 }
 
+bool darwin_os_variant_has_internal_diagnostics(const char *subsystem)
+    DARWIN_SYMBOL(os_variant_has_internal_diagnostics);
+bool darwin_os_variant_has_internal_diagnostics(const char *subsystem) {
+    (void)subsystem;
+    return false;
+}
+
 bool darwin_os_variant_allows_internal_security_policies(const char *subsystem)
     DARWIN_SYMBOL(os_variant_allows_internal_security_policies);
 bool darwin_os_variant_allows_internal_security_policies(const char *subsystem) {
@@ -1887,6 +1894,38 @@ void *darwin_MGCopyAnswerWithError(const void *key, const void *options, int32_t
     (void)options;
     if (status) *status = 5;
     return NULL;
+}
+
+void *darwin_MGCopyAnswer(const void *key, const void *options) DARWIN_SYMBOL(MGCopyAnswer);
+void *darwin_MGCopyAnswer(const void *key, const void *options) {
+    return darwin_MGCopyAnswerWithError(key, options, NULL);
+}
+
+const void *darwin_MGGetStringAnswer(const void *key) DARWIN_SYMBOL(MGGetStringAnswer);
+const void *darwin_MGGetStringAnswer(const void *key) {
+    (void)key;
+    return NULL;
+}
+
+bool darwin_MGGetBoolAnswer(const void *key) DARWIN_SYMBOL(MGGetBoolAnswer);
+bool darwin_MGGetBoolAnswer(const void *key) {
+    // A device property without a MobileGestalt answer is false.
+    (void)key;
+    return false;
+}
+
+int darwin_os_eligibility_get_domain_answer(uint64_t domain, uint64_t *answer,
+                                           void *source, void *status, void *context)
+    DARWIN_SYMBOL(os_eligibility_get_domain_answer);
+int darwin_os_eligibility_get_domain_answer(uint64_t domain, uint64_t *answer,
+                                           void *source, void *status, void *context) {
+    (void)domain;
+    (void)answer;
+    (void)source;
+    (void)status;
+    (void)context;
+    // Eligibility decisions are made by a Darwin system service.
+    return perry_darwin_errno_from_linux(ENOTSUP);
 }
 
 void darwin_abort_report_np(const char *format, ...) DARWIN_SYMBOL(abort_report_np);
@@ -2925,6 +2964,10 @@ void *darwin_launch_msg(void *message) { (void)message; return NULL; }
 #endif
 
 // MARK: - Sandbox
+
+// Perry supplies an application home directory without a Darwin sandbox.
+bool darwin_sandbox_in_a_container(void) DARWIN_SYMBOL(_sandbox_in_a_container);
+bool darwin_sandbox_in_a_container(void) { return false; }
 
 /// Whether the sandbox would refuse a process an operation (or, with none
 /// named, whether the process is sandboxed): no process is here. The

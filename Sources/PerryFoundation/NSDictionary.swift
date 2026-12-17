@@ -344,6 +344,32 @@ public class NSDictionary: NSObject {
         Dictionaries.value(objcObject, for: key?.id).map(ObjCObject.init)
     }
 
+    @ObjCMethod("bs_safeStringForKey:")
+    func safeString(forKey key: ObjCObject?) -> NSString? {
+        object(subscript: key).flatMap { NSObject($0.id).as(NSString.self) }
+    }
+
+    @ObjCMethod("bs_safeNumberForKey:")
+    func safeNumber(forKey key: ObjCObject?) -> NSNumber? {
+        object(subscript: key).flatMap { NSObject($0.id).as(NSNumber.self) }
+    }
+
+    @ObjCMethod("bs_safeArrayForKey:")
+    func safeArray(forKey key: ObjCObject?) -> NSArray? {
+        object(subscript: key).flatMap { NSObject($0.id).as(NSArray.self) }
+    }
+
+    @ObjCMethod("bs_safeDictionaryForKey:")
+    func safeDictionary(forKey key: ObjCObject?) -> NSDictionary? {
+        object(subscript: key).flatMap { NSObject($0.id).as(NSDictionary.self) }
+    }
+
+    @ObjCMethod("bs_boolForKey:")
+    func bool(forKey key: ObjCObject?) -> Bool {
+        guard let value = object(subscript: key).map({ NSObject($0.id) }) else { return false }
+        return value.as(NSNumber.self)?.boolValue() ?? value.as(NSString.self)?.boolValue() ?? false
+    }
+
     // MARK: File attributes (NSFileManager's NSDictionary category)
 
     private func attribute(_ key: String) -> id? { Dictionaries.value(objcObject, for: Strings.autoreleased(key)) }

@@ -1209,3 +1209,11 @@ public func CFTimeZoneGetNextDaylightSavingTimeTransition(_ zone: id?, _ time: D
 public func CFCopySystemVersionDictionary() -> UnsafeMutableRawPointer? {
     ObjC.retain(PropertyLists.object(PropertyLists.systemVersion, mutability: 0))
 }
+
+@c(__CFCopySystemVersionDictionaryValue)
+public func CFCopySystemVersionDictionaryValue(_ key: id?) -> id? {
+    guard let name = Strings.value(of: key),
+          case .dictionary(let values) = PropertyLists.systemVersion,
+          let value = values[name] else { return nil }
+    return ObjC.retain(PropertyLists.object(value, mutability: 0))
+}

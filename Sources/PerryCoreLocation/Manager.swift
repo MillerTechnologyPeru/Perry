@@ -125,15 +125,27 @@ enum Services {
 /// The managers made, which hear authorization changes and locations; not
 /// retained.
 enum Managers {
-    nonisolated(unsafe) static var live: [UnsafeMutableRawPointer] = []
+    private static let lock = Lock()
+    nonisolated(unsafe) private static var live: [(address: UnsafeMutableRawPointer, reference: WeakObject)] = []
 
     static func add(_ manager: UnsafeMutableRawPointer) {
-        if !live.contains(manager) { live.append(manager) }
+        lock.withLock {
+            guard !live.contains(where: { $0.address == manager }) else { return }
+            live.append((manager, WeakObject(manager)))
+        }
     }
 
-    static func remove(_ manager: UnsafeMutableRawPointer) { live.removeAll { $0 == manager } }
+    static func remove(_ manager: UnsafeMutableRawPointer) {
+        lock.withLock { live.removeAll { $0.address == manager } }
+    }
 
-    static var all: [CLLocationManager] { live.map { CLLocationManager.objCInstance($0, ownership: .retain) } }
+    static var all: [CLLocationManager] {
+        lock.withLock {
+            live.compactMap { entry in
+                entry.reference.object.map { CLLocationManager.objCInstance($0, ownership: .retain) }
+            }
+        }
+    }
 }
 
 /// GeoClue's locations, delivered to the managers updating.
@@ -194,6 +206,7 @@ final class ManagerState: ObjectState {
         get { delegateReference.object }
         set { delegateReference.object = newValue }
     }
+    var callbackQueue: NSObject?
     var desiredAccuracy: Double = -1
     var distanceFilter: Double = -1
     var headingFilter: Double = 1
@@ -213,6 +226,14 @@ final class ManagerState: ObjectState {
 open class CLLocationManager: NSObject {
     static let states = StateTable<ManagerState>()
     var manager: ManagerState { CLLocationManager.states[objcObject] }
+
+    @ObjCMethod("initWithEffectiveBundleIdentifier:delegate:onQueue:")
+    func initialize(effectiveBundleIdentifier: String?, delegate: NSObject?, onQueue queue: NSObject?) -> Self {
+        // The desktop authorizes location for the launched application.
+        manager.callbackQueue = queue
+        setDelegate(delegate)
+        return self
+    }
 
     @ObjCMethod("dealloc")
     func dealloc() {
@@ -237,6 +258,8 @@ open class CLLocationManager: NSObject {
     @ObjCMethod("authorizationStatus") func authorizationStatus() -> Int32 { Authorization.status }
     /// CLAccuracyAuthorization: full 0.
     @ObjCMethod("accuracyAuthorization") func accuracyAuthorization() -> Int { 0 }
+    @ObjCMethod("_limitsPrecision") func limitsPrecision() -> Bool { accuracyAuthorization() != 0 }
+    @ObjCMethod("isAuthorizedForWidgetUpdates") func isAuthorizedForWidgetUpdates() -> Bool { false }
 
     // MARK: Settings
 
@@ -331,12 +354,23 @@ open class CLLocationManager: NSObject {
     }
 
     func authorizationChanged() {
-        guard let delegate = delegate() else { return }
-        if delegate.responds(to: "locationManagerDidChangeAuthorization:") {
-            delegate.sendLocationManagerDidChangeAuthorization(self)
+        let status = Authorization.status
+        notifyDelegate { delegate in
+            if delegate.responds(to: "locationManagerDidChangeAuthorization:") {
+                delegate.sendLocationManagerDidChangeAuthorization(self)
+            }
+            if delegate.responds(to: "locationManager:didChangeAuthorizationStatus:") {
+                delegate.sendLocationManager(self, didChangeAuthorization: status)
+            }
         }
-        if delegate.responds(to: "locationManager:didChangeAuthorizationStatus:") {
-            delegate.sendLocationManager(self, didChangeAuthorization: Authorization.status)
+    }
+
+    private func notifyDelegate(_ body: @escaping (NSObject) -> Void) {
+        let notify = { if let delegate = self.delegate() { body(delegate) } }
+        if let queue = manager.callbackQueue {
+            Dispatch.enqueue(on: queue.objcObject, notify)
+        } else {
+            notify()
         }
     }
 
@@ -403,11 +437,12 @@ open class CLLocationManager: NSObject {
     }
 
     private func send(_ location: CLLocation) {
-        guard let delegate = delegate() else { return }
-        if delegate.responds(to: "locationManager:didUpdateLocations:") {
-            delegate.sendLocationManager(self, didUpdateLocations: NSMutableArray.of([location]))
-        } else if delegate.responds(to: "locationManager:didUpdateToLocation:fromLocation:") {
-            delegate.sendLocationManager(self, didUpdateTo: location, from: nil)
+        notifyDelegate { delegate in
+            if delegate.responds(to: "locationManager:didUpdateLocations:") {
+                delegate.sendLocationManager(self, didUpdateLocations: NSMutableArray.of([location]))
+            } else if delegate.responds(to: "locationManager:didUpdateToLocation:fromLocation:") {
+                delegate.sendLocationManager(self, didUpdateTo: location, from: nil)
+            }
         }
     }
 
@@ -416,8 +451,10 @@ open class CLLocationManager: NSObject {
         let code = LocationError.denied
         let owner = self
         Dispatch.onMain {
-            guard let delegate = owner.delegate(), delegate.responds(to: "locationManager:didFailWithError:") else { return }
-            delegate.sendLocationManager(owner, didFailWithError: NSError.location(code))
+            owner.notifyDelegate { delegate in
+                guard delegate.responds(to: "locationManager:didFailWithError:") else { return }
+                delegate.sendLocationManager(owner, didFailWithError: NSError.location(code))
+            }
         }
     }
 
@@ -428,9 +465,11 @@ open class CLLocationManager: NSObject {
         manager.monitoredRegions.append(region)
         let owner = self
         Dispatch.onMain {
-            guard let delegate = owner.delegate(), delegate.responds(to: "locationManager:monitoringDidFailForRegion:withError:") else { return }
             let code = Authorization.allowed ? LocationError.regionMonitoringFailure : LocationError.regionMonitoringDenied
-            delegate.sendLocationManager(owner, monitoringDidFailFor: region, withError: NSError.location(code))
+            owner.notifyDelegate { delegate in
+                guard delegate.responds(to: "locationManager:monitoringDidFailForRegion:withError:") else { return }
+                delegate.sendLocationManager(owner, monitoringDidFailFor: region, withError: NSError.location(code))
+            }
         }
     }
 
@@ -446,8 +485,10 @@ open class CLLocationManager: NSObject {
     func startRangingBeacons(in region: NSObject) {
         let owner = self
         Dispatch.onMain {
-            guard let delegate = owner.delegate(), delegate.responds(to: "locationManager:rangingBeaconsDidFailForRegion:withError:") else { return }
-            delegate.sendLocationManager(owner, rangingBeaconsDidFailFor: region, withError: NSError.location(LocationError.rangingUnavailable))
+            owner.notifyDelegate { delegate in
+                guard delegate.responds(to: "locationManager:rangingBeaconsDidFailForRegion:withError:") else { return }
+                delegate.sendLocationManager(owner, rangingBeaconsDidFailFor: region, withError: NSError.location(LocationError.rangingUnavailable))
+            }
         }
     }
 

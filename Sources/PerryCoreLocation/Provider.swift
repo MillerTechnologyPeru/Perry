@@ -39,8 +39,7 @@ enum StructureConstants {
     }()
 }
 
-/// libdispatch: delegate messages and completion handlers run on the main
-/// queue, as CoreLocation sends them on the thread its manager was made on.
+/// libdispatch helpers for the location service and delegate callbacks.
 enum Dispatch {
     typealias Function = @convention(c) (UnsafeMutableRawPointer?) -> Void
     typealias Async = @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, Function) -> Void
@@ -64,7 +63,11 @@ enum Dispatch {
         ObjCRuntime.autoreleasepool { Unmanaged<Work>.fromOpaque(context).takeRetainedValue().body() }
     }
 
-    static func onMain(_ body: @escaping () -> Void) { async(main, Unmanaged.passRetained(Work(body)).toOpaque(), run) }
+    static func enqueue(on queue: UnsafeMutableRawPointer, _ body: @escaping () -> Void) {
+        async(queue, Unmanaged.passRetained(Work(body)).toOpaque(), run)
+    }
+
+    static func onMain(_ body: @escaping () -> Void) { enqueue(on: main, body) }
 }
 
 /// A recursive mutex.

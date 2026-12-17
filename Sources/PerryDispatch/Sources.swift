@@ -61,10 +61,10 @@ final class SourceState {
         context.map { Unmanaged<SourceState>.fromOpaque($0).takeUnretainedValue() }
     }
 
-    static let event: Function = { context in keepingLinuxRegisters { SourceState.from(context)?.fire(.event) } }
-    static let cancel: Function = { context in keepingLinuxRegisters { SourceState.from(context)?.fire(.cancel) } }
+    static let event: Function = { context in withDispatchCallback { SourceState.from(context)?.fire(.event) } }
+    static let cancel: Function = { context in withDispatchCallback { SourceState.from(context)?.fire(.cancel) } }
     static let registration: Function = { context in
-        keepingLinuxRegisters { SourceState.from(context)?.fire(.registration) }
+        withDispatchCallback { SourceState.from(context)?.fire(.registration) }
     }
 
     /// The Linux source's finalizer: the program's, then the state's
@@ -73,7 +73,7 @@ final class SourceState {
         guard let context else { return }
         let state = Unmanaged<SourceState>.fromOpaque(context)
         let source = state.takeUnretainedValue()
-        if let finalizer = source.finalizer { keepingLinuxRegisters { darwinCallable(finalizer)(source.context) } }
+        if let finalizer = source.finalizer { withDispatchCallback { darwinCallable(finalizer)(source.context) } }
         state.release()
     }
 }

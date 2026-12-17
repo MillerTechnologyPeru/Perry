@@ -216,6 +216,12 @@ public class NSArray: NSObject {
 
     var elements: [id] { Arrays.elements(objcObject) }
 
+    @ObjCMethod("bs_objectsOfClass:")
+    func objects(of cls: ObjCClass?) -> NSArray {
+        guard let cls else { return Arrays.owned([]) }
+        return Arrays.owned(elements.filter { ObjC.isKind($0, of: cls.storage) })
+    }
+
     private func setElements(_ elements: [id]) -> Self {
         _ = Arrays.initialize(objcObject, elements)
         return self

@@ -80,7 +80,7 @@ private let applyRegion: @convention(c) (UnsafeMutableRawPointer?, UnsafeMutable
     // Linux lends the region; the Darwin one holds its own reference.
     if let region { linux_dispatch_retain(region) }
     let darwin = DataObjects.wrap(region)
-    return keepingLinuxRegisters {
+    return withDispatchCallback {
         defer { ObjCRuntime.release(darwin) }
         return Blocks.function(block, as: Invoke.self)(block, darwin, offset, buffer, size)
     }

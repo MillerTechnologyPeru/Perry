@@ -246,6 +246,7 @@ enum Screen {
     static func resize(to size: CGSize) {
         let old = bounds
         guard size.width > 0, size.height > 0, size != old.size else { return }
+        let previousTraits = UITraitCollection.device()
         bounds = CGRect(origin: .zero, size: size)
         for window in Windows.all.map({ UIWindow(objcObject: $0, ownership: .retain) }) where window.state.frame == old {
             if let root = window.windowState.rootViewController, root.responds(to: "viewWillTransitionToSize:withTransitionCoordinator:") {
@@ -253,6 +254,9 @@ enum Screen {
             }
             window.sendSetFrame(bounds)
             window.setNeedsLayout()
+        }
+        for scene in Lifecycle.scenes {
+            scene.as(UIWindowScene.self)?.announceTraitChange(from: previousTraits)
         }
         Display.markDirty()
         Updates.schedule()

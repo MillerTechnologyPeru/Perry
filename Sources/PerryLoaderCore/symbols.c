@@ -506,6 +506,10 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
         snprintf(out, out_size, "System");
         return true;
     }
+    if (strstr(install_name, "/UIKitMacHelper.framework/")) {
+        snprintf(out, out_size, "AppKit");
+        return true;
+    }
     if (strstr(install_name, "/CrashReporterSupport.framework/") ||
         strstr(install_name, "/SoftLinking.framework/") ||
         strcmp(install_name, "/usr/lib/libMobileGestalt.dylib") == 0) {
@@ -1502,6 +1506,7 @@ void perry_make_witness_tables(perry_loader *loader) {
 perry_symbol perry_resolve(perry_loader *loader, perry_image *image, int ordinal, const char *name, bool weak_import) {
     perry_symbol sym = { 0 };
     const char *library;
+    bool is_class = strncmp(name, "_OBJC_CLASS_$_", 14) == 0 || strncmp(name, "_OBJC_METACLASS_$_", 18) == 0;
 
     // A Mac Catalyst image's classes that both UIKit and AppKit define
     // (NSLayoutConstraint and its anchors, NSParagraphStyle), which newer
@@ -1509,8 +1514,7 @@ perry_symbol perry_resolve(perry_loader *loader, perry_image *image, int ordinal
     // AppKit's, which a bridge framework it links brings in, would be found
     // first in the image's libraries. UIKit's provider answers only for
     // classes it defines.
-    if (image->platform == PLATFORM_MACCATALYST &&
-        (strncmp(name, "_OBJC_CLASS_$_", 14) == 0 || strncmp(name, "_OBJC_METACLASS_$_", 18) == 0)) {
+    if (image->platform == PLATFORM_MACCATALYST && is_class) {
         perry_provider *uikit = perry_find_provider(loader, "/System/Library/Frameworks/UIKit.framework/UIKit");
         if (uikit && uikit->handle && provider_lookup(loader, uikit, name, &sym)) {
             perry_record_import(image, "UIKit", name, PERRY_IMPORT_RESOLVED);
@@ -1524,6 +1528,14 @@ perry_symbol perry_resolve(perry_loader *loader, perry_image *image, int ordinal
         perry_dependency *dep = &image->deps[ordinal - 1];
         library = dep->install_name;
         lookup_in_dependency(loader, dep, name, &sym, 0);
+        // UIKit answers shared AppKit imports for Catalyst. AppKit still
+        // owns functions and data that UIKit does not provide.
+        if (!sym.found && !is_class && image->platform == PLATFORM_MACCATALYST &&
+            strstr(library, "/AppKit.framework/")) {
+            perry_provider *appkit = perry_find_provider(loader, library);
+            if (appkit && appkit->handle)
+                provider_lookup(loader, appkit, name, &sym);
+        }
     } else if (ordinal == BIND_SPECIAL_DYLIB_SELF) {
         library = "<self>";
         perry_exports_lookup(loader, image, name, &sym, 0);
@@ -1546,7 +1558,6 @@ perry_symbol perry_resolve(perry_loader *loader, perry_image *image, int ordinal
     // one SDK to the next (NSLayoutConstraint, bound to Foundation by newer
     // SDKs, or AVAudioPlayer to AVFAudio): one another provider defines is
     // the same class.
-    bool is_class = strncmp(name, "_OBJC_CLASS_$_", 14) == 0 || strncmp(name, "_OBJC_METACLASS_$_", 18) == 0;
     // The image's own libraries come first: where two providers define a
     // class of one name (AppKit's and UIKit's NSLayoutConstraint, in a Mac
     // Catalyst app with an AppKit bridge), it is the one the image links.

@@ -950,7 +950,8 @@ static bool swiftui_install_name(const char *path) {
         relative += 7;
     else
         return false;
-    if (strcmp(relative, "SwiftUI.framework/SwiftUI") == 0)
+    if (strcmp(relative, "SwiftUI.framework/SwiftUI") == 0 ||
+        strcmp(relative, "SwiftUI.framework/Contents/MacOS/SwiftUI") == 0)
         return true;
     const char *version = "SwiftUI.framework/Versions/";
     if (strncmp(relative, version, strlen(version)) != 0)
@@ -1621,10 +1622,12 @@ static perry_loader *startup_loader;
 static void *find_symbol(const char *install_name, const char *name) {
     perry_loader *loader = startup_loader;
     char swift_path[PATH_MAX];
-    if (install_name && !loader->native && loader->swift_runtime_split && swiftui_install_name(install_name)) {
-        if (!swift_runtime_framework(loader, install_name, swift_path, sizeof(swift_path)))
+    if (install_name && !loader->native && swiftui_install_name(install_name)) {
+        if (runtime_relative_file(loader, "SwiftUI.framework/SwiftUI",
+                                  !loader->swift_runtime_split, swift_path, sizeof(swift_path)))
+            install_name = swift_path;
+        else if (loader->swift_runtime_split)
             return NULL;
-        install_name = swift_path;
     }
     for (perry_image *image = loader->images; image; image = image->next) {
         // By install name, or by path: the main program's, and a library's
@@ -1970,15 +1973,17 @@ static bool load_library(const char *path) {
     // Native mode: Apple's library from the root, as for one linked.
     char *native = native_library_file(loader, path);
     char swift_path[PATH_MAX];
+    bool swiftui = swiftui_install_name(path);
     if (native) {
         perry_trace(PERRY_TRACE_LOAD, "%s -> %s (native)", path, native);
         path = native;
-    } else if (loader->swift_runtime_split && swiftui_install_name(path)) {
-        if (!swift_runtime_framework(loader, path, swift_path, sizeof(swift_path))) {
-            pthread_mutex_unlock(&lock);
-            return false;
-        }
+    } else if (swiftui &&
+               runtime_relative_file(loader, "SwiftUI.framework/SwiftUI",
+                                     !loader->swift_runtime_split, swift_path, sizeof(swift_path))) {
         path = swift_path;
+    } else if (loader->swift_runtime_split && swiftui) {
+        pthread_mutex_unlock(&lock);
+        return false;
     } else if (!file_exists(path) && !perry_find_provider(loader, path) && (native = darwin_root_fallback(loader, path))) {
         // Not native, but the file is only in the root.
         perry_trace(PERRY_TRACE_LOAD, "%s -> %s (Darwin root)", path, native);

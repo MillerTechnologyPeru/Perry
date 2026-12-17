@@ -30,7 +30,7 @@ enum IO {
     /// cleanup_handler(int error), called once.
     static let cleanup: linux_dispatch_io_cleanup = { context, error in
         guard let block = context else { return }
-        keepingLinuxRegisters {
+        withDispatchCallback {
             ObjCRuntime.autoreleasepool {
                 typealias Handler = @convention(c) (UnsafeMutableRawPointer, Int32) -> Void
                 Blocks.function(block, as: Handler.self)(
@@ -43,7 +43,7 @@ enum IO {
     /// io_handler(bool done, dispatch_data_t data, int error), called until done.
     static let handler: linux_dispatch_io_handler = { context, done, data, error in
         guard let block = context else { return }
-        keepingLinuxRegisters {
+        withDispatchCallback {
             IO.withData(data) { data in
                 ObjCRuntime.autoreleasepool {
                     typealias Handler = @convention(c) (UnsafeMutableRawPointer, Bool, Object?, Int32) -> Void
@@ -58,7 +58,7 @@ enum IO {
     /// dispatch_read and dispatch_write's handler(dispatch_data_t data, int error).
     static let dataHandler: linux_dispatch_data_handler = { context, data, error in
         guard let block = context else { return }
-        keepingLinuxRegisters {
+        withDispatchCallback {
             IO.withData(data) { data in
                 ObjCRuntime.autoreleasepool {
                     typealias Handler = @convention(c) (UnsafeMutableRawPointer, Object?, Int32) -> Void

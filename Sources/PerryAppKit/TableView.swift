@@ -14,6 +14,10 @@ import PerryObjCInterop
 // expanded items' children under them, indented, with a disclosure
 // triangle to open and close each expandable item.
 
+/// The system table size is medium, unless a table specifies its own.
+@c(_NSTableViewCurrentRowSizeStyle)
+public func NSTableViewCurrentRowSizeStyle() -> Int { 2 }
+
 /// NSIndexSet, as tables take and give their selections.
 enum IndexSets {
     /// A set of the indexes; negative ones (row -1, none) are left out, as
@@ -407,7 +411,8 @@ open class NSTableView: NSControl {
     @ObjCMethod("setIntercellSpacing:") func setIntercellSpacing(_ value: CGSize) { intercellSpacing = value; tile() }
     @ObjCMethod("rowSizeStyle") func tableRowSizeStyle() -> Int { rowSizeStyle }
     @ObjCMethod("setRowSizeStyle:") func setRowSizeStyle(_ value: Int) { rowSizeStyle = value }
-    @ObjCMethod("effectiveRowSizeStyle") func effectiveRowSizeStyle() -> Int { rowSizeStyle == -1 ? 2 : rowSizeStyle }
+    @ObjCMethod("effectiveRowSizeStyle")
+    func effectiveRowSizeStyle() -> Int { rowSizeStyle == -1 ? NSTableViewCurrentRowSizeStyle() : rowSizeStyle }
     @ObjCMethod("style") func tableStyle() -> Int { style }
     @ObjCMethod("setStyle:") func setStyle(_ value: Int) { style = value }
     @ObjCMethod("effectiveStyle") func effectiveStyle() -> Int { styleData?.style ?? (style == 0 ? 1 : style) }

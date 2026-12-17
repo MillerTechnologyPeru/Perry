@@ -675,8 +675,22 @@ void perry_register_unwind_info(perry_image *image) {
     uintptr_t personalities[4] = { 0 };
     for (uint32_t i = 0; i < personality_count && i < 3; i++) {
         uint32_t at = word(info, personality_offset + 4 * i);
-        if ((uint64_t)at + sizeof(uintptr_t) <= image->vm_size)
-            memcpy(&personalities[i + 1], image->base + at, sizeof(uintptr_t));
+        uintptr_t base = (uintptr_t)image->base;
+        if (at > UINTPTR_MAX - base)
+            continue;
+        uintptr_t slot = base + at;
+        // A split image can have an unmapped gap inside its reserved span.
+        // Cache extractions can leave their shared GOT slots in those gaps.
+        for (uint32_t j = 0; j < image->segment_count; j++) {
+            const perry_segment *segment = &image->segments[j];
+            if (!segment->mapped || segment->vmsize < sizeof(uintptr_t))
+                continue;
+            uintptr_t start = (uintptr_t)perry_image_vmaddr(image, segment->vmaddr);
+            if (slot >= start && slot - start <= segment->vmsize - sizeof(uintptr_t)) {
+                memcpy(&personalities[i + 1], (const void *)slot, sizeof(uintptr_t));
+                break;
+            }
+        }
     }
 
     buffer out = { 0 };

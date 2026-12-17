@@ -48,6 +48,8 @@ enum Errors {
 
 enum Configurations {
     static let states = StateTable<Configuration>()
+    static let alternativeServices = StateTable<NSObject>()
+    static let sourceApplicationIdentifiers = StateTable<NSObject>()
 
     static func configuration(_ object: UnsafeMutableRawPointer) -> Configuration {
         if let configuration = states.get(object) { return configuration }
@@ -56,9 +58,17 @@ enum Configurations {
         return configuration
     }
 
-    static func object(_ configuration: Configuration) -> NSObject {
+    static func object(_ configuration: Configuration, copyingPropertiesFrom original: NSObject? = nil) -> NSObject {
         let object = NSURLSessionConfiguration.objCClass.autoreleasedInstance()
         states.set(object.objcObject, configuration)
+        if let original {
+            if let storage = alternativeServices.get(original.objcObject) {
+                alternativeServices.set(object.objcObject, storage)
+            }
+            if let identifier = sourceApplicationIdentifiers.get(original.objcObject) {
+                sourceApplicationIdentifiers.set(object.objcObject, identifier)
+            }
+        }
         return object
     }
 }
@@ -71,6 +81,8 @@ open class NSURLSessionConfiguration: NSObject {
     @ObjCMethod("dealloc")
     func dealloc() {
         Configurations.states.remove(objcObject)
+        Configurations.alternativeServices.remove(objcObject)
+        Configurations.sourceApplicationIdentifiers.remove(objcObject)
         ObjCRuntime.superDealloc(objcObject, definedOn: NSURLSessionConfiguration.objCClass.pointer)
     }
 
@@ -91,7 +103,35 @@ open class NSURLSessionConfiguration: NSObject {
 
     @ObjCMethod("copyWithZone:")
     func copy(zone: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer {
-        ObjCRuntime.retain(Configurations.object(configuration.copy()).objcObject)!
+        let copy = Configurations.object(configuration.copy(), copyingPropertiesFrom: self)
+        return ObjCRuntime.retain(copy.objcObject)!
+    }
+
+    // Preserve the configured storage on copies. Corelibs manages HTTP
+    // connections independently of Darwin's alternative service cache.
+    @ObjCMethod("_alternativeServicesStorage")
+    func alternativeServicesStorage() -> NSObject? { Configurations.alternativeServices.get(objcObject) }
+
+    @ObjCMethod("set_alternativeServicesStorage:")
+    func setAlternativeServicesStorage(_ storage: NSObject?) {
+        if let storage {
+            Configurations.alternativeServices.set(objcObject, storage)
+        } else {
+            Configurations.alternativeServices.remove(objcObject)
+        }
+    }
+
+    // Keep the attribution identifier with the session configuration.
+    @ObjCMethod("_sourceApplicationBundleIdentifier")
+    func sourceApplicationBundleIdentifier() -> NSObject? { Configurations.sourceApplicationIdentifiers.get(objcObject) }
+
+    @ObjCMethod("set_sourceApplicationBundleIdentifier:")
+    func setSourceApplicationBundleIdentifier(_ identifier: String?) {
+        if let identifier {
+            Configurations.sourceApplicationIdentifiers.set(objcObject, NSObject.string(identifier))
+        } else {
+            Configurations.sourceApplicationIdentifiers.remove(objcObject)
+        }
     }
 
     @ObjCMethod("identifier") func identifier() -> String? { configuration.identifier }
@@ -799,7 +839,8 @@ enum Sessions {
         let copy = Configurations.configuration(configuration.objcObject).copy()
         let events = delegate.map { DelegateEvents(session: object.objcObject, delegate: $0, queue: queue) }
         let session = Session(configuration: copy, events: events)
-        states.set(object.objcObject, SessionState(session: session, queue: queue, configuration: Configurations.object(copy),
+        let sessionConfiguration = Configurations.object(copy, copyingPropertiesFrom: configuration)
+        states.set(object.objcObject, SessionState(session: session, queue: queue, configuration: sessionConfiguration,
                                                     delegate: delegate))
         return object
     }
