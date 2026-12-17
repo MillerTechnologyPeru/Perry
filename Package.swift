@@ -113,6 +113,8 @@ let package = Package(
         .library(name: "PerryIOSurface", type: .dynamic, targets: ["PerryIOSurface"]),
         .library(name: "PerryOSLog", type: .dynamic, targets: ["PerryOSLog"]),
         .library(name: "PerryBackgroundAssets", type: .dynamic, targets: ["PerryBackgroundAssets"]),
+        // libate: Apple's texture encoder, with ASTC's LDR formats.
+        .library(name: "Perryate", type: .dynamic, targets: ["PerryAppleTextureEncoder"]),
         .library(name: "PerryBackgroundTasks", type: .dynamic, targets: ["PerryBackgroundTasks"]),
         .library(name: "PerryLocalAuthentication", type: .dynamic, targets: ["PerryLocalAuthentication"]),
         .library(name: "PerryPushKit", type: .dynamic, targets: ["PerryPushKit"]),
@@ -606,6 +608,12 @@ let package = Package(
         .target(
             name: "PerryLocalAuthentication",
             dependencies: ["PerryInterface", "PerryObjCInterop"],
+            plugins: ["PerryProviderPlugin"]
+        ),
+        // libate's encoder objects over the ASTC codec.
+        .target(
+            name: "PerryAppleTextureEncoder",
+            dependencies: ["CPerryASTC", "PerryInterface", "PerryObjCInterop"],
             plugins: ["PerryProviderPlugin"]
         ),
         // BackgroundAssets for an app with no asset packs.
