@@ -33,6 +33,23 @@ static void show(const char *label, Handle handle) {
            (long)GetHandleSize(handle), identifier, type == greeting, name[0], name + 1);
 }
 
+// The folder every user shares, which each domain answers with and is
+// always there, and the system's PrivateFrameworks, which only it has.
+static void folders(void) {
+    const FSVolumeRefNum volumes[] = {kOnSystemDisk, kOnAppropriateDisk, kSystemDomain, kLocalDomain, kNetworkDomain, kUserDomain};
+    for (int at = 0; at < 6; at++) {
+        FSRef shared, frameworks;
+        OSErr first = FSFindFolder(volumes[at], kSharedUserDataFolderType, false, &shared);
+        OSErr second = FSFindFolder(volumes[at], kPrivateFrameworksFolderType, false, &frameworks);
+        UInt8 path[1024] = "";
+        if (!first) FSRefMakePath(&shared, path, sizeof path);
+        printf("folders %d: shared %d %s %d", volumes[at], first, strrchr((char *)path, '/') ?: "", access((char *)path, W_OK));
+        path[0] = 0;
+        if (!second) FSRefMakePath(&frameworks, path, sizeof path);
+        printf(", private frameworks %d %s\n", second, path);
+    }
+}
+
 static void forks(const FSRef *file) {
     HFSUniStr255 data, resource;
     printf("data fork: %d, name length %d\n", FSGetDataForkName(&data), data.length);
@@ -114,6 +131,7 @@ static void resources(const FSRef *folder) {
 
 int main(void) {
     @autoreleasepool {
+        folders();
         NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
         [NSFileManager.defaultManager createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:NULL];
         NSString *text = [path stringByAppendingPathComponent:@"text"];
