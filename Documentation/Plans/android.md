@@ -24,9 +24,18 @@ Bionic differences fixed so far:
 - `dlinfo(RTLD_DI_LINKMAP)` is missing; the provider's base address comes from `dladdr` on its hook symbol (`symbols.c`).
 - `sigabbrev_np` is glibc-only; Android reads `sys_signame` (`gdb_mi.c`).
 
+Libraries:
+- `Perryobjc` and `Perrydispatch` build for Android.
+- `PerrySystem` (about 23,000 lines of C over glibc) does not yet. It needs Bionic replacements for `statx`, `renameat2`, `shm_open`, `getloadavg`, pthread cancellation (`pthread_setcancelstate`, `pthread_setcanceltype`, `pthread_testcancel`) and more.
+
+Android build notes:
+- Set `ANDROID_NDK_ROOT` as well as `ANDROID_NDK_HOME`; building a Swift module needs it.
+- The Swift sources `import Glibc`. `Sources/AndroidGlibc` is a module named `Glibc` that re-exports `Android`, added to the Swift targets in Android mode only.
+- Bionic's `mmap` returns a non-optional pointer, so call sites that check for nil assign it to an optional first.
+
 ## Next
-1. Build the other loader libraries (PerrySystem, PerryObjC, PerryDispatch as products) for Android; they have not been compiled yet.
-2. Add `#if os(Android)` branches next to the `os(Linux)` ones (27 files use `os(Linux)` or `canImport(Glibc)`).
+1. Finish `PerrySystem`: replace or stub the Bionic gaps above, one file per commit.
+2. Add `#if os(Android)` branches next to the `os(Linux)` ones where the shim is not enough.
 3. Check `mmap` with `PROT_EXEC`, address placement and 16 KB page alignment against Android's SELinux policy.
 
 ## Host services
