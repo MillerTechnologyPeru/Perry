@@ -182,7 +182,10 @@ open class NSWindow: NSResponder {
     var renderer: SDLRenderer?
     private var roundedTop = CGSize.zero
     private var roundedBottom = CGSize.zero
-    var backingScale: CGFloat = 1
+    /// The pixels a point has on the display, which the window is drawn at.
+    var displayScale: CGFloat = 1
+    /// What apps are told it is: see SDLSession.Display.backingScale.
+    var backingScale: CGFloat { min(displayScale, 2) }
     /// The view that took the last mouse-down, which gets its drags and up.
     var mouseDownView: NSView?
     var excludedFromWindowsMenu = false
@@ -233,7 +236,7 @@ open class NSWindow: NSResponder {
         self.styleMask = styleMask
         Windows.lastNumber += 1
         windowNumber = Windows.lastNumber
-        backingScale = Screens.display.density
+        displayScale = Screens.display.density
         firstResponderObject = objcObject
         let view = NSView(frame: CGRect(origin: .zero, size: contentRect.size))
         view.autoresizingMask = 2 | 16
@@ -1463,10 +1466,12 @@ open class NSWindow: NSResponder {
     func updateBackingScale() {
         guard let sdlWindow else { return }
         let density = CGFloat(sdlWindow.pixelDensity)
-        guard density > 0, density != backingScale else { return }
-        backingScale = density
+        guard density > 0, density != displayScale else { return }
+        let told = backingScale
+        displayScale = density
+        for view in rootView?.allViews ?? [] { view.updateLayerScale() }
+        guard told != backingScale else { return }
         for view in rootView?.allViews ?? [] {
-            view.layer.map { CALayer(objcObject: $0.objcObject, ownership: .retain).setContentsScale(density) }
             Send.void(view.objcObject, "viewDidChangeBackingProperties")
         }
         notify("windowDidChangeBackingProperties:", Constants.NSWindowDidChangeBackingPropertiesNotification)
@@ -1536,7 +1541,7 @@ open class NSWindow: NSResponder {
             drawnBackground = background
             CALayer(objcObject: layer.objcObject, ownership: .retain).setBackgroundColor(background.cgColorRef)
         }
-        QuartzCore.draw(CALayer(objcObject: layer.objcObject, ownership: .retain), renderer: UnsafeMutableRawPointer(renderer.unsafePointer), scale: backingScale)
+        QuartzCore.draw(CALayer(objcObject: layer.objcObject, ownership: .retain), renderer: UnsafeMutableRawPointer(renderer.unsafePointer), scale: displayScale)
         if Trace.enabled, !dumpedViews {
             dumpedViews = true
             Trace.log("window \(windowNumber) views:\n" + Trace.describe(root))

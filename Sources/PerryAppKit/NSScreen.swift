@@ -3,8 +3,8 @@ import PerryObjCInterop
 
 // NSScreen: the primary display SDL reports, in AppKit's screen
 // coordinates (points, origin at the bottom left of the main screen, y
-// up). Its backing scale is the display's pixels per point. Without a
-// display it is 1920 by 1080 points at 1x, at 60 frames a second.
+// up). Its backing scale is the display's pixels per point, up to 2, as on
+// a Mac. Without a display it is 1920 by 1080 points at 1x, at 60 frames a second.
 
 /// NSEdgeInsets: top, left, bottom, right, as UIEdgeInsets.
 typealias NSEdgeInsets = UIEdgeInsets
@@ -61,7 +61,7 @@ open class NSScreen: NSObject {
 
     @ObjCMethod("frame") func frame() -> CGRect { Screens.flip(Screens.display.bounds) }
     @ObjCMethod("visibleFrame") func visibleFrame() -> CGRect { Screens.flip(Screens.display.usable) }
-    @ObjCMethod("backingScaleFactor") func backingScaleFactor() -> CGFloat { Screens.display.density }
+    @ObjCMethod("backingScaleFactor") func backingScaleFactor() -> CGFloat { Screens.display.backingScale }
     @ObjCMethod("userSpaceScaleFactor") func userSpaceScaleFactor() -> CGFloat { 1 }
     @ObjCMethod("localizedName") func localizedName() -> String { "Display" }
     @ObjCMethod("maximumFramesPerSecond") func maximumFramesPerSecond() -> Int { Int(Screens.display.refreshRate.rounded()) }
@@ -86,18 +86,18 @@ open class NSScreen: NSObject {
         let description = NSMutableDictionary.empty()
         description.set(NSNumber.make(unsignedInt: 1), forKey: "NSScreenNumber")
         description.set(NSValue.boxing(Screens.display.bounds.size), forKey: Constants.NSDeviceSize)
-        let dpi = 72 * Screens.display.density
+        let dpi = 72 * Screens.display.backingScale
         description.set(NSValue.boxing(CGSize(width: dpi, height: dpi)), forKey: Constants.NSDeviceResolution)
         description.set(NSNumber.make(bool: true), forKey: Constants.NSDeviceIsScreen)
         return description
     }
 
     @ObjCMethod("convertRectToBacking:")
-    func convertRectToBacking(_ rect: CGRect) -> CGRect { Backing.scale(rect, by: Screens.display.density) }
+    func convertRectToBacking(_ rect: CGRect) -> CGRect { Backing.scale(rect, by: Screens.display.backingScale) }
     @ObjCMethod("convertRectFromBacking:")
-    func convertRectFromBacking(_ rect: CGRect) -> CGRect { Backing.scale(rect, by: 1 / Screens.display.density) }
+    func convertRectFromBacking(_ rect: CGRect) -> CGRect { Backing.scale(rect, by: 1 / Screens.display.backingScale) }
     @ObjCMethod("backingAlignedRect:options:")
-    func backingAlignedRect(_ rect: CGRect, options: UInt64) -> CGRect { Backing.aligned(rect, scale: Screens.display.density) }
+    func backingAlignedRect(_ rect: CGRect, options: UInt64) -> CGRect { Backing.aligned(rect, scale: Screens.display.backingScale) }
 }
 
 /// Conversions between points and a backing store's pixels.

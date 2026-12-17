@@ -81,6 +81,7 @@ enum CG {
     nonisolated(unsafe) static var rectToDeviceSpace: (@convention(c) (Ref, CGRect) -> CGRect)!
     nonisolated(unsafe) static var imageSourceCreateWithData: (@convention(c) (Ref, Ref) -> Ref)!
     nonisolated(unsafe) static var imageSourceCreateImageAtIndex: (@convention(c) (Ref, Int, Ref) -> Ref)!
+    nonisolated(unsafe) static var imageSourceGetCount: (@convention(c) (Ref) -> Int)!
     nonisolated(unsafe) static var imageSourceCopyPropertiesAtIndex: (@convention(c) (Ref, Int, Ref) -> Ref)!
 
     nonisolated(unsafe) private static var state: Bool?
@@ -174,6 +175,7 @@ enum CG {
         rectToDeviceSpace = bind("CGContextConvertRectToDeviceSpace")
         imageSourceCreateWithData = bind("CGImageSourceCreateWithData")
         imageSourceCreateImageAtIndex = bind("CGImageSourceCreateImageAtIndex")
+        imageSourceGetCount = bind("CGImageSourceGetCount")
         imageSourceCopyPropertiesAtIndex = bind("CGImageSourceCopyPropertiesAtIndex")
         return complete
     }

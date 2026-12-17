@@ -15,6 +15,8 @@ typedef struct perry_frame {
     int width, height;
     /// Seconds a GIF frame shows.
     double delay;
+    /// A TIFF image's own resolution; 0 where the file's stands for it.
+    double dpi_x, dpi_y;
 } perry_frame;
 
 typedef struct perry_decoded {

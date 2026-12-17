@@ -30,8 +30,7 @@ public func CALayerMapGeometry(
     }
     guard current == from || from == nil else { return }
     for layer in chain {
-        let state = CALayer.state(of: layer)
-        var transform = CATransform3D(state.toSuperlayer(within: state.superlayer.map { CALayer.state(of: $0) }))
+        var transform = CATransform3D(CALayer.state(of: layer).toSuperlayer)
         withUnsafePointer(to: &transform) { unmap?(context, $0) }
     }
 }

@@ -2,6 +2,7 @@
 // where Xcode keeps the file it was given: JPEG and HEIF images and data
 // sets; and the dark appearance's images and colors. The program is built
 // for both kinds of app, as their catalogs name the appearances differently.
+// On a Mac, also the scales NSImage finds in a file.
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 #if TARGET_OS_OSX
@@ -70,6 +71,58 @@ static void colors(void) {
 #endif
 }
 
+#if TARGET_OS_OSX
+// A grey TIFF of one picture at each of the given widths, all `points` wide:
+// the files AppKit keeps an image's scales together in.
+static NSData *tiff(int points, NSArray<NSNumber *> *widths) {
+    NSMutableData *file = [NSMutableData dataWithBytes:"II*\0" length:4];
+    uint32_t link = 4;
+    [file increaseLengthBy:4];
+    for (NSNumber *wide in widths) {
+        uint32_t width = wide.unsignedIntValue, pixels = (uint32_t)file.length;
+        [file increaseLengthBy:width * width];
+        memset((uint8_t *)file.mutableBytes + pixels, 0x80, width * width);
+        if (file.length & 1) [file increaseLengthBy:1];
+        uint32_t resolution = (uint32_t)file.length, ratio[2] = {72 * width / points, 1};
+        [file appendBytes:ratio length:sizeof ratio];
+        uint32_t directory = (uint32_t)file.length;
+        [file replaceBytesInRange:NSMakeRange(link, 4) withBytes:&directory];
+        struct { uint16_t tag, type; uint32_t count, value; } entries[] = {
+            {256, 4, 1, width}, {257, 4, 1, width}, {258, 3, 1, 8}, {259, 3, 1, 1}, {262, 3, 1, 1}, {273, 4, 1, pixels},
+            {277, 3, 1, 1}, {278, 4, 1, width}, {279, 4, 1, width * width}, {282, 5, 1, resolution}, {283, 5, 1, resolution}, {296, 3, 1, 2},
+        };
+        uint16_t count = sizeof entries / sizeof *entries;
+        [file appendBytes:&count length:2];
+        [file appendBytes:entries length:sizeof entries];
+        link = (uint32_t)file.length;
+        [file increaseLengthBy:4];
+    }
+    return file;
+}
+
+static void representations(NSString *title, NSImage *image) {
+    printf("%s: %g by %g points\n", title.UTF8String, image.size.width, image.size.height);
+    for (NSImageRep *each in image.representations) {
+        printf("  %g by %g points, %ld by %ld pixels\n", each.size.width, each.size.height, (long)each.pixelsWide, (long)each.pixelsHigh);
+    }
+}
+
+// An image's representations: its picture at each scale, which apps that
+// draw layers themselves pick from.
+static void scales(void) {
+    representations(@"a TIFF of two scales", [[NSImage alloc] initWithData:tiff(10, @[@10, @20])]);
+    representations(@"a TIFF of one", [[NSImage alloc] initWithData:tiff(10, @[@20])]);
+    NSString *directory = [NSTemporaryDirectory() stringByAppendingPathComponent:@"org.perry.swatchbook"];
+    [NSFileManager.defaultManager createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:NULL];
+    NSString *plain = [directory stringByAppendingPathComponent:@"grey.tiff"], *doubled = [directory stringByAppendingPathComponent:@"grey@2x.tiff"];
+    [tiff(16, @[@16]) writeToFile:plain atomically:YES];
+    [tiff(32, @[@32]) writeToFile:doubled atomically:YES];
+    representations(@"a file", [[NSImage alloc] initWithContentsOfFile:plain]);
+    representations(@"a @2x file", [[NSImage alloc] initWithContentsOfFile:doubled]);
+    [NSFileManager.defaultManager removeItemAtPath:directory error:NULL];
+}
+#endif
+
 static NSData *data(NSString *name) {
     NSDataAsset *asset = [[NSDataAsset alloc] initWithName:name];
     printf("%s: %s, %s, %lu bytes\n", name.UTF8String, asset ? asset.name.UTF8String : "none", asset.typeIdentifier.UTF8String ?: "no type",
@@ -84,6 +137,9 @@ int main(void) {
         image(@"Photo", NO);
         image(@"Portrait", NO);
         colors();
+#if TARGET_OS_OSX
+        scales();
+#endif
         NSString *note = [[NSString alloc] initWithData:data(@"Note") ?: [NSData data] encoding:NSUTF8StringEncoding];
         printf("%s", note.UTF8String);
         NSArray *list = [NSJSONSerialization JSONObjectWithData:data(@"List") ?: [NSData data] options:0 error:NULL];

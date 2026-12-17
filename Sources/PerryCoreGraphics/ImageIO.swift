@@ -184,6 +184,7 @@ final class SourceState: @unchecked Sendable {
     private var decoded: (images: [Bitmap], info: perry_decoded)?
     /// Each frame's delay, kept when the codec's buffers are freed.
     private(set) var delays: [Double] = []
+    private var resolutions: [(Double, Double)] = []
     private var failed = false
 
     init(bytes: [UInt8], complete: Bool = true) {
@@ -219,10 +220,12 @@ final class SourceState: @unchecked Sendable {
         }
         var images: [Bitmap] = []
         delays = []
+        resolutions = []
         for index in 0..<Int(info.count) {
             let frame = info.frames[index]
             images.append(Bitmap(width: Int(frame.width), height: Int(frame.height), straight: frame.rgba))
             delays.append(frame.delay)
+            resolutions.append(frame.dpi_x > 0 ? (frame.dpi_x, frame.dpi_y) : (info.dpi_x, info.dpi_y))
         }
         perry_decoded_free(&info)
         decoded = (images, info)
@@ -239,11 +242,11 @@ final class SourceState: @unchecked Sendable {
 
     func properties(at index: Int) -> NSMutableDictionary? {
         guard let (images, info) = contents, images.indices.contains(index) else { return nil }
-        let image = images[index]
+        let image = images[index], (dpiX, dpiY) = resolutions.indices.contains(index) ? resolutions[index] : (info.dpi_x, info.dpi_y)
         var entries: [(String, NSObject)] = [("PixelWidth", .number(image.width)), ("PixelHeight", .number(image.height)),
                                              ("Depth", .number(Int(info.depth))),
                                              ("ColorModel", .string(info.components == 1 ? "Gray" : "RGB")),
-                                             ("DPIWidth", .number(info.dpi_x)), ("DPIHeight", .number(info.dpi_y))]
+                                             ("DPIWidth", .number(dpiX)), ("DPIHeight", .number(dpiY))]
         if info.has_alpha != 0 { entries.append(("HasAlpha", NSNumber.make(bool: true))) }
         if info.orientation > 1 {
             entries.append(("Orientation", .number(Int(info.orientation))))
@@ -528,7 +531,10 @@ final class DestinationState: @unchecked Sendable {
                 buffer.initialize(from: straight[index], count: straight[index].count)
                 buffers.append(buffer)
                 let delay = image.options.nested("{GIF}").number("DelayTime") ?? 0
-                frames.append(perry_frame(rgba: buffer, width: Int32(image.bitmap.width), height: Int32(image.bitmap.height), delay: delay))
+                var frame = perry_frame()
+                (frame.rgba, frame.delay) = (buffer, delay)
+                (frame.width, frame.height) = (Int32(image.bitmap.width), Int32(image.bitmap.height))
+                frames.append(frame)
             }
             let loop = Int32(properties.nested("{GIF}").number("LoopCount") ?? -1)
             ok = perry_gif_encode(frames, Int32(frames.count), loop, &out, &size)

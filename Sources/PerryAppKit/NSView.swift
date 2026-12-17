@@ -871,9 +871,17 @@ open class NSView: NSResponder {
 
     /// -viewDidMoveToWindow down the tree, after the layers are in place.
     func didMoveToWindowTree() {
-        if let window { layer.map { CALayer(objcObject: $0.objcObject, ownership: .retain).setContentsScale(window.backingScaleFactor()) } }
+        updateLayerScale()
         Send.void(objcObject, "viewDidMoveToWindow")
         for subview in subviews { subview.didMoveToWindowTree() }
+    }
+
+    /// The scale of the layer's contents: the display's where the view
+    /// draws them, and otherwise the one the app is told.
+    func updateLayerScale() {
+        guard let window, let layer else { return }
+        CALayer(objcObject: layer.objcObject, ownership: .retain)
+            .setContentsScale(draws && !hostsLayer ? window.displayScale : window.backingScale)
     }
 
     @ObjCMethod("viewWillMoveToWindow:") func viewWillMove(toWindow window: NSObject?) {}
@@ -1058,7 +1066,7 @@ open class NSView: NSResponder {
         if let opacityOverride { Send.void(backing, "setOpaque:", bool: opacityOverride) }
         if let compositingFilter { Send.void(backing, "setCompositingFilter:", compositingFilter.objcObject) }
         if let contentFilters { Send.void(backing, "setFilters:", contentFilters.objcObject) }
-        if let window { wrapped.setContentsScale(window.backingScaleFactor()) }
+        updateLayerScale()
         if hidden { wrapped.setHidden(true) }
         if Clipping.byDefault { wrapped.setMasksToBounds(true) }
         // A view that draws draws its layer, as its delegate.
@@ -1593,7 +1601,40 @@ open class NSView: NSResponder {
     @ObjCMethod("convertSize:toView:")
     func convert(_ size: CGSize, to view: NSView?) -> CGSize { convert(CGRect(origin: .zero, size: size), to: view).size }
 
-    var backingScale: CGFloat { window?.backingScaleFactor() ?? Screens.display.density }
+    // A view's layer has the view's coordinates on the Mac. Here a layer's
+    // bounds start at zero, and a backing layer's y runs down.
+    @ObjCMethod("convertPointToLayer:")
+    func convertPointToLayer(_ point: CGPoint) -> CGPoint {
+        let scale = contentScale, height = bounds.height * scale.height
+        let y = (point.y - boundsOrigin.y) * scale.height
+        return CGPoint(x: (point.x - boundsOrigin.x) * scale.width, y: hostsLayer || flipped ? y : height - y)
+    }
+    @ObjCMethod("convertPointFromLayer:")
+    func convertPointFromLayer(_ point: CGPoint) -> CGPoint {
+        let scale = contentScale, height = bounds.height * scale.height
+        let y = hostsLayer || flipped ? point.y : height - point.y
+        return CGPoint(x: point.x / scale.width + boundsOrigin.x, y: y / scale.height + boundsOrigin.y)
+    }
+    @ObjCMethod("convertSizeToLayer:")
+    func convertSizeToLayer(_ size: CGSize) -> CGSize {
+        CGSize(width: size.width * contentScale.width, height: size.height * contentScale.height)
+    }
+    @ObjCMethod("convertSizeFromLayer:")
+    func convertSizeFromLayer(_ size: CGSize) -> CGSize {
+        CGSize(width: size.width / contentScale.width, height: size.height / contentScale.height)
+    }
+    @ObjCMethod("convertRectToLayer:")
+    func convertRectToLayer(_ rect: CGRect) -> CGRect {
+        let one = convertPointToLayer(rect.origin), other = convertPointToLayer(CGPoint(x: rect.maxX, y: rect.maxY))
+        return CGRect(origin: CGPoint(x: one.x, y: min(one.y, other.y)), size: convertSizeToLayer(rect.size))
+    }
+    @ObjCMethod("convertRectFromLayer:")
+    func convertRectFromLayer(_ rect: CGRect) -> CGRect {
+        let one = convertPointFromLayer(rect.origin), other = convertPointFromLayer(CGPoint(x: rect.maxX, y: rect.maxY))
+        return CGRect(origin: CGPoint(x: one.x, y: min(one.y, other.y)), size: convertSizeFromLayer(rect.size))
+    }
+
+    var backingScale: CGFloat { window?.backingScaleFactor() ?? Screens.display.backingScale }
     @ObjCMethod("backingScaleFactor")
     final func backingScaleFactor() -> CGFloat {
         typealias Convert = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, CGSize) -> CGSize

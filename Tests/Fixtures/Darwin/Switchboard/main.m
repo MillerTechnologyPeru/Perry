@@ -1,7 +1,7 @@
-// The dynamic store as a program reads the machine's network from it, and
-// sockets kept to one interface. The iOS SDK leaves the store out, though iOS
-// has it, so its functions are looked up. What a machine's network is differs,
-// so this prints whether the store's entries agree with each other.
+// The dynamic store as a program reads the machine's network from it, sockets
+// kept to one interface, and NSHost. The iOS SDK leaves the store and NSHost
+// out, though iOS has them, so they are looked up. What a machine's network is
+// differs, so this prints whether the store's entries agree with each other.
 
 #import <Foundation/Foundation.h>
 #include <arpa/inet.h>
@@ -166,6 +166,27 @@ static void checkConnection(void) {
     close(listener);
 }
 
+@protocol Host
++ (id<Host>)currentHost;
++ (id<Host>)hostWithName:(NSString *)name;
++ (id<Host>)hostWithAddress:(NSString *)address;
+- (NSString *)address;
+- (NSArray<NSString *> *)addresses;
+- (NSArray<NSString *> *)names;
+@end
+
+/// NSHost, which AirPort Utility tells by whether the Internet is there.
+static void checkHosts(void) {
+    Class<Host> host = NSClassFromString(@"NSHost");
+    id<Host> numeric = [host hostWithAddress:@"127.0.0.1"], local = [host hostWithName:@"localhost"], missing = [host hostWithName:@"perry.invalid"];
+    printf("127.0.0.1: %s\n", [numeric address].UTF8String);
+    printf("localhost: named so %d, at 127.0.0.1 %d, address is among addresses %d\n", [[local names] containsObject:@"localhost"],
+           [[local addresses] containsObject:@"127.0.0.1"], [[local addresses] containsObject:[local address] ?: @""]);
+    printf("no such host: object %d, %lu names, %lu addresses, address %s\n", missing != nil, (unsigned long)[[missing names] count],
+           (unsigned long)[[missing addresses] count], [missing address].UTF8String ?: "nil");
+    printf("this one has names %d and addresses %d\n", [[[host currentHost] names] count] > 0, [[[host currentHost] addresses] count] > 0);
+}
+
 int main(void) {
     @autoreleasepool {
         library = dlopen("/System/Library/Frameworks/SystemConfiguration.framework/SystemConfiguration", RTLD_NOW);
@@ -181,6 +202,7 @@ int main(void) {
         checkSocket("IP_BOUND_IF", AF_INET, IPPROTO_IP, IP_BOUND_IF);
         checkSocket("IPV6_BOUND_IF", AF_INET6, IPPROTO_IPV6, IPV6_BOUND_IF);
         checkConnection();
+        checkHosts();
     }
     return 0;
 }
