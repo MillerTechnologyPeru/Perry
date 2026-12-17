@@ -528,7 +528,10 @@ final class DestinationState: @unchecked Sendable {
                 buffer.initialize(from: straight[index], count: straight[index].count)
                 buffers.append(buffer)
                 let delay = image.options.nested("{GIF}").number("DelayTime") ?? 0
-                frames.append(perry_frame(rgba: buffer, width: Int32(image.bitmap.width), height: Int32(image.bitmap.height), delay: delay))
+                var frame = perry_frame()
+                (frame.rgba, frame.delay) = (buffer, delay)
+                (frame.width, frame.height) = (Int32(image.bitmap.width), Int32(image.bitmap.height))
+                frames.append(frame)
             }
             let loop = Int32(properties.nested("{GIF}").number("LoopCount") ?? -1)
             ok = perry_gif_encode(frames, Int32(frames.count), loop, &out, &size)
