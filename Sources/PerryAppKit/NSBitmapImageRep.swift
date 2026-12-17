@@ -232,6 +232,11 @@ open class NSBitmapImageRep: NSImageRep {
         return CG.bitmapContextCreateImage(context).map { ObjCRuntime.autorelease($0)! }
     }
 
+    @ObjCMethod("CGImageForProposedRect:context:hints:")
+    final func cgImage(forProposedRect rect: UnsafeMutablePointer<CGRect>?, context: NSObject?, hints: NSObject?) -> UnsafeMutableRawPointer? {
+        cgImage()
+    }
+
     @ObjCMethod("draw")
     func draw() -> Bool {
         guard let context = NSGraphicsContext.currentCG, let image = cgImage() else { return false }
