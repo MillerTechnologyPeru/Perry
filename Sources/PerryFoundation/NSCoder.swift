@@ -497,6 +497,80 @@ enum CoderGeometry {
                       isClassMethod: false)
         cls.addMethod("encodeSize:forKey:", types: "v40@0:8\(sizeType)16@32", implementation: unsafeBitCast(encodeSize, to: UnsafeRawPointer.self),
                       isClassMethod: false)
+        addUnkeyed(to: cls)
         #endif
     }
+
+    #if !arch(arm)
+    /// The unkeyed -encodePoint:, -decodePoint and the like, as macOS's
+    /// NSArchiver writes them on 32- and 64-bit alike: the numbers as floats,
+    /// one group of them ("ff", "ffff"), as -encodeValuesOfObjCTypes: writes,
+    /// read back one float at a time. Grapher's resources hold points so.
+    /// CGPoint's fields: float on 32-bit, double on 64-bit.
+    #if _pointerBitWidth(_32)
+    fileprivate typealias Number = Float
+    #else
+    fileprivate typealias Number = Double
+    #endif
+
+    fileprivate static func encode(_ coder: id?, _ numbers: [Number]) {
+        guard let coder else { return }
+        let floats = numbers.map { Float($0) }
+        floats.withUnsafeBufferPointer { buffer in
+            let pointers = (0..<floats.count).map { Optional(UnsafeRawPointer(buffer.baseAddress! + $0)) }
+            let types = Array(repeating: [UInt8(ascii: "f")], count: floats.count)
+            if LegacyArchivers.encodeGroup(coder, types, pointers) { return }
+            typealias F = @convention(c) (id?, SEL, UnsafePointer<CChar>?, UnsafeRawPointer?) -> Void
+            for pointer in pointers {
+                "f".withCString { unsafeBitCast(ObjC.msgSend, to: F.self)(coder, ObjC.selector("encodeValueOfObjCType:at:"), $0, pointer) }
+            }
+        }
+    }
+
+    fileprivate static func decode(_ coder: id?, count: Int) -> [Number] {
+        typealias F = @convention(c) (id?, SEL, UnsafePointer<CChar>?, UnsafeMutableRawPointer?) -> Void
+        return (0..<count).map { _ in
+            var value: Float = 0
+            "f".withCString { unsafeBitCast(ObjC.msgSend, to: F.self)(coder, ObjC.selector("decodeValueOfObjCType:at:"), $0, &value) }
+            return Number(value)
+        }
+    }
+
+    private static func addUnkeyed(to cls: ObjCClass) {
+        let encodePoint: @convention(c) (id?, SEL, CGPoint) -> Void = { coder, _, value in CoderGeometry.encode(coder, [value.x, value.y]) }
+        let encodeSize: @convention(c) (id?, SEL, CGSize) -> Void = { coder, _, value in CoderGeometry.encode(coder, [value.width, value.height]) }
+        let encodeRect: @convention(c) (id?, SEL, CGRect) -> Void = { coder, _, value in
+            CoderGeometry.encode(coder, [value.origin.x, value.origin.y, value.size.width, value.size.height])
+        }
+        let decodePoint: @convention(c) (id?, SEL) -> CGPoint = { coder, _ in
+            let n = CoderGeometry.decode(coder, count: 2)
+            return CGPoint(x: n[0], y: n[1])
+        }
+        let decodeSize: @convention(c) (id?, SEL) -> CGSize = { coder, _ in
+            let n = CoderGeometry.decode(coder, count: 2)
+            return CGSize(width: n[0], height: n[1])
+        }
+        let decodeRect: @convention(c) (id?, SEL) -> CGRect = { coder, _ in
+            let n = CoderGeometry.decode(coder, count: 4)
+            return CGRect(origin: CGPoint(x: n[0], y: n[1]), size: CGSize(width: n[2], height: n[3]))
+        }
+        #if _pointerBitWidth(_32)
+        let pointType = "{_NSPoint=ff}", sizeType = "{_NSSize=ff}", rectType = "{_NSRect={_NSPoint=ff}{_NSSize=ff}}"
+        #else
+        let pointType = "{CGPoint=dd}", sizeType = "{CGSize=dd}", rectType = "{CGRect={CGPoint=dd}{CGSize=dd}}"
+        #endif
+        cls.addMethod("encodePoint:", types: "v32@0:8\(pointType)16", implementation: unsafeBitCast(encodePoint, to: UnsafeRawPointer.self),
+                      isClassMethod: false)
+        cls.addMethod("encodeSize:", types: "v32@0:8\(sizeType)16", implementation: unsafeBitCast(encodeSize, to: UnsafeRawPointer.self),
+                      isClassMethod: false)
+        cls.addMethod("encodeRect:", types: "v48@0:8\(rectType)16", implementation: unsafeBitCast(encodeRect, to: UnsafeRawPointer.self),
+                      isClassMethod: false)
+        cls.addMethod("decodePoint", types: "\(pointType)16@0:8", implementation: unsafeBitCast(decodePoint, to: UnsafeRawPointer.self),
+                      isClassMethod: false)
+        cls.addMethod("decodeSize", types: "\(sizeType)16@0:8", implementation: unsafeBitCast(decodeSize, to: UnsafeRawPointer.self),
+                      isClassMethod: false)
+        cls.addMethod("decodeRect", types: "\(rectType)16@0:8", implementation: unsafeBitCast(decodeRect, to: UnsafeRawPointer.self),
+                      isClassMethod: false)
+    }
+    #endif
 }
