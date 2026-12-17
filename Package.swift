@@ -139,6 +139,7 @@ let package = Package(
         // CoreWLAN and MobileWiFi, over NetworkManager's D-Bus API.
         .library(name: "PerryCoreWLAN", type: .dynamic, targets: ["PerryCoreWLAN"]),
         .library(name: "PerryMobileWiFi", type: .dynamic, targets: ["PerryMobileWiFi"]),
+        .library(name: "PerryMobileDevice", type: .dynamic, targets: ["PerryMobileDevice"]),
         .library(name: "PerryMapKit", type: .dynamic, targets: ["PerryMapKit"]),
         .library(name: "PerryMapKitAppKit", type: .dynamic, targets: ["PerryMapKitAppKit"]),
         .library(name: "PerryCloudKit", type: .dynamic, targets: ["PerryCloudKit"]),
@@ -525,6 +526,13 @@ let package = Package(
         .target(
             name: "PerryMobileWiFi",
             dependencies: ["PerryInterface", "PerryNetworkManager", "PerryObjCInterop"],
+            plugins: ["PerryProviderPlugin"]
+        ),
+        // MobileDevice: iPhones, iPads and iPod touches over USB, through
+        // libimobiledevice, which it opens at run time.
+        .target(
+            name: "PerryMobileDevice",
+            dependencies: ["PerryInterface"],
             plugins: ["PerryProviderPlugin"]
         ),
         // MapKit, its map drawn by MapLibre when libPerryMapLibre.so is
