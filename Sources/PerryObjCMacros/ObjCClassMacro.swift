@@ -328,7 +328,10 @@ func messageSend(_ selector: String, toClass: Bool, arguments: [(type: String, v
 }
 
 func literal(_ string: String) -> String {
-    "\"" + string.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"") + "\""
+    string.reduce(into: "\"") { result, character in
+        if character == "\\" || character == "\"" { result.append("\\") }
+        result.append(character)
+    } + "\""
 }
 
 // MARK: - @ObjCClass
