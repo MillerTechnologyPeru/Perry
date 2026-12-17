@@ -230,7 +230,7 @@ let package = Package(
         .target(
             name: "PerrySystem",
             dependencies: ["PerryInterface", .product(name: "CHardwareVolumes", package: "swift-hardware")],
-            linkerSettings: [.linkedLibrary("m"), .linkedLibrary("gcc_s")]
+            linkerSettings: [.linkedLibrary("m"), .linkedLibrary("gcc_s", .when(platforms: [.linux]))]
         ),
         // Objective-C runtime: Apple's metadata layouts and objc_msgSend.
         .target(name: "CPerryObjC", dependencies: ["PerryInterface"]),
