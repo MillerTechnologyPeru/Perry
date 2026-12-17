@@ -461,6 +461,12 @@ public func CGColorGetConstantColor(_ name: UnsafeMutableRawPointer?) -> Ref? {
     return color
 }
 
+@c(_CGColorCreateCopy)
+public func CGColorCreateCopy(_ color: Ref?) -> Ref? {
+    guard let state = Colors.state(color) else { return nil }
+    return Colors.make(state.space, state.components)
+}
+
 @DarwinC("_CGColorCreateCopyWithAlpha")
 public func CGColorCreateCopyWithAlpha(_ color: Ref?, _ alpha: CGFloat) -> Ref? {
     guard let state = Colors.state(color) else { return nil }
