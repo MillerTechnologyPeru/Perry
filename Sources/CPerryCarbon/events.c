@@ -18,6 +18,7 @@ void carbon_SetOrigin(int16_t horizontal, int16_t vertical) CARBON_SYMBOL(SetOri
 
 // As wide as Core Graphics' numbers are, which on 64-bit is a double.
 typedef carbon_hi_point HIPoint;
+typedef carbon_hi_rect HIRect;
 
 #define FOUR(a, b, c, d) ((uint32_t)(a) << 24 | (uint32_t)(b) << 16 | (uint32_t)(c) << 8 | (uint32_t)(d))
 
@@ -54,6 +55,8 @@ enum {
     typeWindowRef = FOUR('w', 'i', 'n', 'd'),
     typeHIPoint = FOUR('h', 'i', 'p', 't'),
     typeQDPoint = FOUR('Q', 'D', 'p', 't'),
+    typeHIRect = FOUR('h', 'i', 'r', 'c'),
+    typeQDRectangle = FOUR('q', 'd', 'r', 't'),
     typeMouseButton = FOUR('m', 'b', 't', 'n'),
     typeUInt32 = FOUR('m', 'a', 'g', 'n'),
     typeSInt32 = FOUR('l', 'o', 'n', 'g'),
@@ -191,6 +194,8 @@ OSStatus carbon_GetEventParameter(EventRef event, uint32_t name, uint32_t desire
     uint32_t type = parameter->type;
     Point qd;
     HIPoint hi;
+    Rect rectangle;
+    HIRect rect;
     if (desired == typeQDPoint && type == typeHIPoint) {
         const HIPoint *point = value;
         qd = (Point){(int16_t)lround(point->y), (int16_t)lround(point->x)};
@@ -199,6 +204,16 @@ OSStatus carbon_GetEventParameter(EventRef event, uint32_t name, uint32_t desire
         const Point *point = value;
         hi = (HIPoint){point->h, point->v};
         value = &hi, length = sizeof hi, type = typeHIPoint;
+    } else if (desired == typeQDRectangle && type == typeHIRect) {
+        const HIRect *from = value;
+        // Each edge down, as Mac OS X has it.
+        rectangle = (Rect){(int16_t)lround(floor(from->origin.y)), (int16_t)lround(floor(from->origin.x)),
+                           (int16_t)lround(floor(from->origin.y + from->size.height)), (int16_t)lround(floor(from->origin.x + from->size.width))};
+        value = &rectangle, length = sizeof rectangle, type = typeQDRectangle;
+    } else if (desired == typeHIRect && type == typeQDRectangle) {
+        const Rect *from = value;
+        rect = (HIRect){{from->left, from->top}, {from->right - from->left, from->bottom - from->top}};
+        value = &rect, length = sizeof rect, type = typeHIRect;
     }
     if (actual) *actual = type;
     if (actualSize) *actualSize = length;
