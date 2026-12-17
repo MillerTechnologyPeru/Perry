@@ -727,6 +727,8 @@ let package = Package(
         .target(name: "CPerryOpenGL", dependencies: ["PerryInterface"]),
         // CoreGraphics: exported constants, and geometry in Swift.
         .target(name: "CPerryCoreGraphics", dependencies: ["CPerryGeometry"]),
+        // A decoder for ASTC's LDR blocks, for ImageIO and the texture encoder.
+        .target(name: "CPerryASTC"),
         // ImageIO's codecs over Linux's image libraries.
         .target(
             name: "CPerryImageIO",
