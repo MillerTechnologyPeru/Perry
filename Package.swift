@@ -532,7 +532,7 @@ let package = Package(
         // libimobiledevice, which it opens at run time.
         .target(
             name: "PerryMobileDevice",
-            dependencies: ["PerryInterface"],
+            dependencies: ["PerryInterface", "PerryObjCInterop"],
             plugins: ["PerryProviderPlugin"]
         ),
         // MapKit, its map drawn by MapLibre when libPerryMapLibre.so is
