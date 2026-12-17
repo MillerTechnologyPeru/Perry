@@ -1,3 +1,4 @@
+#if canImport(DBus) && !os(Android)
 import Glibc
 import PerryDesktopDock
 import PerryObjCInterop
@@ -122,3 +123,9 @@ enum DesktopEntryFile {
         }
     }
 }
+#else
+/// No desktop entries on Android: the launcher has the app already.
+enum DesktopEntryFile {
+    static func write() {}
+}
+#endif

@@ -264,7 +264,8 @@ public func NSLogPageSize() -> UInt { UInt(NSPageSize().trailingZeroBitCount) }
 @c(_NSAllocateMemoryPages)
 public func NSAllocateMemoryPages(_ bytes: UInt) -> UnsafeMutableRawPointer? {
     guard bytes > 0 else { return nil }
-    guard let pages = mmap(nil, Int(bytes), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0),
+    let mapped: UnsafeMutableRawPointer? = mmap(nil, Int(bytes), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0)
+    guard let pages = mapped,
           pages != UnsafeMutableRawPointer(bitPattern: -1) else { return nil }
     return pages
 }

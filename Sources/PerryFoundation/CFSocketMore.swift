@@ -240,10 +240,10 @@ public func CFSocketSendData(_ socket: id?, _ address: id?, _ data: id?, _ timeo
     if address != nil {
         guard let target = Sockets.linuxAddress(address) else { return -1 }
         sent = target.withUnsafeBytes {
-            sendto(file, bytes, length, Int32(MSG_NOSIGNAL), $0.baseAddress?.assumingMemoryBound(to: sockaddr.self), socklen_t($0.count))
+            sendto(file, bytes ?? UnsafeRawPointer(bitPattern: 1)!, length, Int32(MSG_NOSIGNAL), $0.baseAddress?.assumingMemoryBound(to: sockaddr.self), socklen_t($0.count))
         }
     } else {
-        sent = send(file, bytes, length, Int32(MSG_NOSIGNAL))
+        sent = send(file, bytes ?? UnsafeRawPointer(bitPattern: 1)!, length, Int32(MSG_NOSIGNAL))
     }
     return sent > 0 ? 0 : -1
 }
@@ -323,7 +323,7 @@ private func peerHost(_ address: id?) -> (String, Int)? {
     case 2:
         return ("\(bytes[4]).\(bytes[5]).\(bytes[6]).\(bytes[7])", port)
     case 30 where bytes.count >= 28:
-        let converted = Array(bytes[8 ..< 24]).withUnsafeBytes { inet_ntop(AF_INET6, $0.baseAddress, &text, socklen_t(capacity)) }
+        let converted = Array(bytes[8 ..< 24]).withUnsafeBytes { inet_ntop(AF_INET6, $0.baseAddress!, &text, socklen_t(capacity)) }
         guard converted != nil else { return nil }
         return (text.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }, port)
     default:

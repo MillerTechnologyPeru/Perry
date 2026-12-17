@@ -1,3 +1,4 @@
+#if canImport(CacaoDBus) && !os(Android)
 public import CacaoDBus
 import Glibc
 
@@ -107,3 +108,4 @@ public final class DesktopAppearanceMonitor: @unchecked Sendable {
         mutex.deallocate()
     }
 }
+#endif

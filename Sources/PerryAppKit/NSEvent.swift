@@ -263,7 +263,8 @@ open class NSEvent: NSObject {
             let point = window.contentPoint(sdlX: CGFloat(mouse.x) - CGFloat(origin.0), sdlY: CGFloat(mouse.y) - CGFloat(origin.1))
             return CGPoint(x: window.frame.minX + point.x, y: window.frame.maxY - point.y)
         }
-        return CGPoint(x: CGFloat(mouse.x), y: Screens.height - CGFloat(mouse.y))
+        let coordinates = SDLSession.coordinateScale
+        return CGPoint(x: CGFloat(mouse.x) / coordinates, y: Screens.height - CGFloat(mouse.y) / coordinates)
     }
 
     /// Moves the mouse to a place the program gives in its own screen

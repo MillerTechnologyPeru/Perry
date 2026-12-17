@@ -128,6 +128,9 @@ enum FileRefs {
         case code("logs"): return home + "/Library/Logs"
         case code("ssnd"): return home + "/Library/Sounds"
         case code("cusr"): return home
+        // What every user shares, /Users/Shared on macOS; here the home is
+        // all a program has.
+        case code("sdat"): return home + "/Shared"
         case code("temp"), code("chew"):
             return getenv("TMPDIR").map { String(cString: $0) } ?? "/tmp"
         default: return nil
@@ -248,18 +251,27 @@ public func FNNotifyAll(_ message: UInt32, _ flags: UInt32) -> Int32 {
 /// createFolder, FSRef *foundRef): the folder, made first when asked.
 @c(_FSFindFolder)
 public func FSFindFolder(_ volume: Int16, _ type: UInt32, _ create: UInt8, _ ref: UnsafeMutableRawPointer?) -> Int16 {
-    // The system's Frameworks folder (kFrameworksFolderType in the system
+    // The system's Frameworks and PrivateFrameworks folders (in the system
     // domain, on the system disk or on the appropriate disk): its frameworks
     // are the providers', with no directories here, which CFBundle opens by
     // path. Programs find System.framework there to look up libSystem's
-    // functions, as Feral's ports do free.
-    if let ref, type == FileRefs.code("fram"), [-32768, -32767, -32766].contains(volume) {
-        FileRefs.store("/System/Library/Frameworks", in: ref)
-        return noErr
+    // functions, as Feral's ports do free. Only the system has a
+    // PrivateFrameworks folder.
+    if let ref, [-32768, -32767, -32766].contains(volume) {
+        let system: String? = switch type {
+        case FileRefs.code("fram"): "/System/Library/Frameworks"
+        case FileRefs.code("pfrm"): "/System/Library/PrivateFrameworks"
+        default: nil
+        }
+        if let system {
+            FileRefs.store(system, in: ref)
+            return noErr
+        }
     }
     guard let ref, let folder = FileRefs.folder(type) else { return fnfErr }
     if !FileRefs.isDirectory(folder) {
-        guard create != 0 else { return fnfErr }
+        // The shared folder is always there on macOS.
+        guard create != 0 || type == FileRefs.code("sdat") else { return fnfErr }
         var made = ""
         for part in folder.split(separator: "/") {
             made += "/" + part
@@ -539,12 +551,13 @@ public func FSCopyURLForVolume(_ volume: Int16, _ out: UnsafeMutablePointer<Unsa
 /// FSCatalogInfo *, HFSUniStr255 *outName, FSSpec *, FSRef *parentRef):
 /// the item's flags, IDs, dates, Finder info, sizes and count of items in a
 /// folder, its name, its FSSpec and its folder. FSCatalogInfo (2-byte
-/// packed, 144 bytes): nodeFlags at 0, the volume (-100, or a mounted disc's) at 2, the
+/// packed, 144 bytes, or 148 on 64-bit): nodeFlags at 0, the volume (-100, or a mounted disc's) at 2, the
 /// parent's and the item's IDs at 4 and 8 (a folder's as Carbon's FSSpecs
 /// name it, the root 2 and its parent 1; a file's its inode), five
 /// UTCDateTimes from 16, Finder info at 72 and extended Finder info at 88,
 /// the data fork's sizes at 104 and 112, the resource fork's at 120 and
-/// 128, valence at 136.
+/// 128, valence at 136; from the Finder info on, 4 bytes further on 64-bit,
+/// where FSPermissionInfo ends in an 8-byte pointer.
 @c(_FSGetCatalogInfo)
 public func FSGetCatalogInfo(_ ref: UnsafeRawPointer?, _ which: UInt32, _ catalog: UnsafeMutableRawPointer?,
                              _ outName: UnsafeMutablePointer<UInt16>?, _ spec: UnsafeMutableRawPointer?,
@@ -557,7 +570,8 @@ public func FSGetCatalogInfo(_ ref: UnsafeRawPointer?, _ which: UInt32, _ catalo
         return Int16(truncatingIfNeeded: error.code)
     }
     if let catalog {
-        catalog.initializeMemory(as: UInt8.self, repeating: 0, count: 144)
+        let wide = MemoryLayout<UnsafeRawPointer>.size - 4
+        catalog.initializeMemory(as: UInt8.self, repeating: 0, count: 144 + wide)
         var flags: UInt16 = info.isDirectory ? 0x0010 : 0   // kFSNodeIsDirectoryMask
         if info.isLocked { flags |= 0x0001 }                // kFSNodeLockedMask
         catalog.storeBytes(of: flags, as: UInt16.self)
@@ -584,15 +598,15 @@ public func FSGetCatalogInfo(_ ref: UnsafeRawPointer?, _ which: UInt32, _ catalo
         store(info.attributeModified, at: 32)
         store(info.accessed, at: 40)
         for (index, byte) in info.finderInfo.bytes.enumerated() {
-            catalog.storeBytes(of: byte, toByteOffset: 72 + index, as: UInt8.self)
+            catalog.storeBytes(of: byte, toByteOffset: 72 + wide + index, as: UInt8.self)
         }
         if info.isDirectory {
-            catalog.storeBytes(of: info.valence, toByteOffset: 136, as: UInt32.self)
+            catalog.storeBytes(of: info.valence, toByteOffset: 136 + wide, as: UInt32.self)
         } else {
-            catalog.storeBytes(of: UInt64(info.dataLogicalSize), toByteOffset: 104, as: UInt64.self)
-            catalog.storeBytes(of: UInt64(info.dataPhysicalSize), toByteOffset: 112, as: UInt64.self)
-            catalog.storeBytes(of: UInt64(info.resourceLogicalSize), toByteOffset: 120, as: UInt64.self)
-            catalog.storeBytes(of: UInt64(info.resourcePhysicalSize), toByteOffset: 128, as: UInt64.self)
+            catalog.storeBytes(of: UInt64(info.dataLogicalSize), toByteOffset: 104 + wide, as: UInt64.self)
+            catalog.storeBytes(of: UInt64(info.dataPhysicalSize), toByteOffset: 112 + wide, as: UInt64.self)
+            catalog.storeBytes(of: UInt64(info.resourceLogicalSize), toByteOffset: 120 + wide, as: UInt64.self)
+            catalog.storeBytes(of: UInt64(info.resourcePhysicalSize), toByteOffset: 128 + wide, as: UInt64.self)
         }
     }
     if let outName {

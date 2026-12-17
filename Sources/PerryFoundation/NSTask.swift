@@ -1,3 +1,4 @@
+import CPerryFoundation
 import FoundationEssentials
 import Glibc
 import PerryObjCInterop
@@ -207,25 +208,23 @@ open class NSTask: NSObject {
         }
         let environment = Tasks.environment(self.environment)
 
-        var actions = posix_spawn_file_actions_t()
-        posix_spawn_file_actions_init(&actions)
-        defer { posix_spawn_file_actions_destroy(&actions) }
         let streams: [(object: id?, target: Int32, input: Bool)] = [
             (standardInput, 0, true), (standardOutput, 1, false), (standardError, 2, false),
         ]
-        for stream in streams {
-            if let descriptor = Tasks.descriptor(stream.object, input: stream.input), descriptor >= 0 {
-                posix_spawn_file_actions_adddup2(&actions, descriptor, stream.target)
-            }
+        let descriptors = streams.map { stream -> Int32 in
+            if let descriptor = Tasks.descriptor(stream.object, input: stream.input), descriptor >= 0 { return descriptor }
+            return -1
         }
-        if let currentDirectory { posix_spawn_file_actions_addchdir_np(&actions, currentDirectory) }
 
         var child: pid_t = 0
         let result: Int32 = withCStrings(arguments) { argv in
             if let environment {
-                return withCStrings(environment) { envp in posix_spawn(&child, launchPath, &actions, nil, argv, envp) }
+                return withCStrings(environment) { envp in
+                    perry_spawn_task(&child, launchPath, argv, envp, descriptors[0], descriptors[1], descriptors[2], currentDirectory)
+                }
             }
-            return posix_spawn(&child, launchPath, &actions, nil, argv, environ)
+            return perry_spawn_task(&child, launchPath, argv, perry_environment(), descriptors[0], descriptors[1],
+                                    descriptors[2], currentDirectory)
         }
         guard result == 0 else {
             TaskTrace.log("couldn't launch \(path): \(String(cString: strerror(result)))")

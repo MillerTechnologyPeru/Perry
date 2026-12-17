@@ -991,8 +991,12 @@ open class UIView: UIResponder, UICoordinateSpace {
     @ObjCMethod("viewWithTag:")
     func viewWithTag(_ tag: Int) -> UIView? {
         if state.tag == tag { return self }
+        // Subviews are sent -viewWithTag:, which they can override; a view's
+        // own -tag isn't asked for, as it is in AppKit.
+        typealias Find = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, Int) -> UnsafeMutableRawPointer?
         for subview in state.subviews {
-            if let found = subview.viewWithTag(tag) { return found }
+            let found = unsafeBitCast(ObjCRuntime.msgSend, to: Find.self)(subview.objcObject, ObjCRuntime.selector("viewWithTag:"), tag)
+            if let found { return UIView.wrap(found) }
         }
         return nil
     }
