@@ -14,6 +14,9 @@
 #                           id is the bundle's, then ".perry." and its platform (macos or ios), as in
 #                           com.macromates.TextMate.perry.macos. Without one it is dev.perry.app.
 #   PERRY_ANDROID_DARWIN    a folder of Darwin libraries (libc++.1.dylib) to copy in beside the bundle
+#   PERRY_ANDROID_LIBRARY   a folder to merge into the app's Library once installed, for what the app keeps there
+#                           and the bundle lacks: TextMate's themes are in "Application Support/TextMate/Managed/
+#                           Bundles/Themes.tmbundle", without which its editor stays white in dark mode.
 set -eu
 root=${0:A:h:h}
 out=${PERRY_ANDROID_OUT:?}; sysroot=${PERRY_ANDROID_SYSROOT:?}; ndk=${ANDROID_NDK_HOME:?}; sdl=${SDL_SOURCE:?}
@@ -95,6 +98,15 @@ if [ -n "${PERRY_ANDROID_BUNDLE:-}" ]; then
     ${ADB:-adb} shell "rm -rf $stage; mkdir -p $stage"
     ${ADB:-adb} push $bundle $stage/ >/dev/null
     [ -n "${PERRY_ANDROID_DARWIN:-}" ] && ${ADB:-adb} push ${PERRY_ANDROID_DARWIN:A} $stage/darwin >/dev/null
-    ${ADB:-adb} shell "run-as $package --user $user sh -c 'mkdir -p files && rm -rf files/${bundle:t} && cp -r $stage/* files/'; rm -rf $stage"
+    [ -n "${PERRY_ANDROID_LIBRARY:-}" ] && ${ADB:-adb} push ${PERRY_ANDROID_LIBRARY:A} $stage/library >/dev/null
+    # Runs a command as the app, in its files directory: adb joins the words, so the command is one quoted string.
+    as_app() { ${ADB:-adb} shell "run-as $package --user $user sh -c '$1'"; }
+    as_app "mkdir -p files && rm -rf files/${bundle:t} && cp -r $stage/${bundle:t} files/"
+    [ -n "${PERRY_ANDROID_DARWIN:-}" ] && as_app "rm -rf files/darwin && cp -r $stage/darwin files/"
+    if [ -n "${PERRY_ANDROID_LIBRARY:-}" ]; then
+        library=files/home/.perry/Containers/$bundle_id/Library
+        as_app "mkdir -p \"$library\" && cp -r $stage/library/. \"$library/\""
+    fi
+    ${ADB:-adb} shell "rm -rf $stage"
     echo "launch: adb shell am start --user $user -n $package/dev.perry.app.PerryActivity"
 fi
