@@ -1622,10 +1622,12 @@ static perry_loader *startup_loader;
 static void *find_symbol(const char *install_name, const char *name) {
     perry_loader *loader = startup_loader;
     char swift_path[PATH_MAX];
-    if (install_name && !loader->native && loader->swift_runtime_split && swiftui_install_name(install_name)) {
-        if (!swift_runtime_framework(loader, install_name, swift_path, sizeof(swift_path)))
+    if (install_name && !loader->native && swiftui_install_name(install_name)) {
+        if (runtime_relative_file(loader, "SwiftUI.framework/SwiftUI",
+                                  !loader->swift_runtime_split, swift_path, sizeof(swift_path)))
+            install_name = swift_path;
+        else if (loader->swift_runtime_split)
             return NULL;
-        install_name = swift_path;
     }
     for (perry_image *image = loader->images; image; image = image->next) {
         // By install name, or by path: the main program's, and a library's
