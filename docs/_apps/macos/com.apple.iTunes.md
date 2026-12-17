@@ -109,7 +109,49 @@ reports:
         caption: Album view with the song selected
       - url: https://github.com/user-attachments/assets/c8406265-55e9-4f2c-a57a-6d9dd68155b5
         caption: Cover Flow draws the artwork, over the whole window
+  - pr: 794
+    date: 2026-12-16
+    perry: "5f768f9b"
+    platform: macos
+    cpu: i386
+    app_version: "7.7"
+    hardware: Dell OptiPlex 7020
+    os: Debian 13
+    resolution: "1024x768"
+    env:
+      - "SDL_VIDEO_DRIVER=x11"
+      - "LP_NUM_THREADS=2"
+    level: 3
+    source: body
+    notes: >-
+      Cover Flow is a panel over the song list, and the list, album and Cover Flow views can be switched
+      between. Backspace in an empty search field no longer stops iTunes.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/b7101fca-1843-4046-b955-da6e8d4088b7
+        caption: Cover Flow in its panel over the song list
+      - url: https://github.com/user-attachments/assets/7e88f2c4-1060-4eb6-b0fc-8132607edfc4
+        caption: Album view after Cover Flow, with the bottom bar whole
 ---
+
+## Switching between the views
+
+[PR #794](https://github.com/MillerTechnologyPeru/Perry/pull/794) was tested
+with the Leopard i386 build under Xvfb on the OptiPlex, with a library
+holding the 16-second **Perry Notes**, which has no artwork. It builds on
+[PR #793](https://github.com/MillerTechnologyPeru/Perry/pull/793), which
+draws Cover Flow in its place.
+
+| Step | Result |
+| --- | --- |
+| Click the Cover Flow button | Cover Flow opens over the list, with the sidebar, toolbar and bottom bar around it |
+| Click the list or album view button | Cover Flow goes away and that view is drawn |
+| Switch between the three views again | Each opens every time, and iTunes keeps running |
+| Backspace and Delete in an empty search field | Nothing happens, and iTunes keeps running |
+| Type "perry" with Cover Flow open | The song is found, 1 of 1 |
+
+The machine was busy, and a view took up to 16 seconds to change. An album
+with artwork, flipping through several albums, full-screen Cover Flow,
+playback in these views and the visualizer were not tested.
 
 ## The album view and Cover Flow
 
