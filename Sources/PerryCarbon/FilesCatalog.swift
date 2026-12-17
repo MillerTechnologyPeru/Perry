@@ -15,7 +15,15 @@ import Synchronization
 // paths, and an item's IDs and Finder info are the ones the File Manager here
 // keeps for it, not CoreServices'.
 
-// FSCatalogInfo's offsets (2-byte packed) and bitmap.
+/// FSCatalogInfo's offsets (2-byte packed) from its Finder info on, which
+/// follows an FSPermissionInfo that ends in a pointer, and its size.
+enum CatalogRecord {
+    static let finderInfo = 68 + MemoryLayout<UnsafeRawPointer>.size
+    static let extendedFinderInfo = finderInfo + 16
+    static let size = finderInfo + 72
+}
+
+// FSCatalogInfo's bitmap.
 private let infoNodeFlags: UInt32 = 0x0002
 private let infoVolume: UInt32 = 0x0004
 private let infoParentID: UInt32 = 0x0008
@@ -41,8 +49,8 @@ private func catalogInformation(of path: String, ref: UnsafeRawPointer, which: U
     if which & infoNodeID != 0 { info.storeBytes(of: item.nodeID, toByteOffset: 8, as: UInt32.self) }
     if which & (infoFinderInfo | infoFinderXInfo) != 0 {
         let bytes = item.finderInfo.bytes
-        if which & infoFinderInfo != 0 { for index in 0 ..< 16 { info.storeBytes(of: bytes[index], toByteOffset: 72 + index, as: UInt8.self) } }
-        if which & infoFinderXInfo != 0 { for index in 0 ..< 16 { info.storeBytes(of: bytes[16 + index], toByteOffset: 88 + index, as: UInt8.self) } }
+        if which & infoFinderInfo != 0 { for index in 0 ..< 16 { info.storeBytes(of: bytes[index], toByteOffset: CatalogRecord.finderInfo + index, as: UInt8.self) } }
+        if which & infoFinderXInfo != 0 { for index in 0 ..< 16 { info.storeBytes(of: bytes[16 + index], toByteOffset: CatalogRecord.extendedFinderInfo + index, as: UInt8.self) } }
     }
     return 0
 }
