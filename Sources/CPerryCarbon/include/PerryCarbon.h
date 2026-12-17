@@ -160,6 +160,14 @@ typedef struct {
 
 // MARK: File Manager
 
+/// An open fork's or resource file's reference number, wider on 64-bit
+/// Darwin, which has none of the parameter blocks before FSRef's.
+#if defined(__LP64__)
+typedef int FSIORefNum;
+#else
+typedef int16_t FSIORefNum;
+#endif
+
 typedef struct {
     int16_t vRefNum;
     int32_t parID;
@@ -400,7 +408,7 @@ typedef struct {
     uint32_t rsrcClumpSize, dataClumpSize, nextCatalogID;
     uint8_t finderInfo[32];
     uint16_t flags, filesystemID, signature, driveNumber;
-    int16_t driverRefNum;
+    FSIORefNum driverRefNum;
 } FSVolumeInfo;
 
 typedef struct {
@@ -423,7 +431,7 @@ typedef struct {
     int16_t ioResult;
     void *reserved1;
     int16_t reserved2;
-    int16_t forkRefNum;
+    FSIORefNum forkRefNum;
     uint8_t reserved3;
     int8_t permissions;
     const void *ref;
@@ -434,7 +442,7 @@ typedef struct {
     int64_t positionOffset;
     uint16_t allocationFlags;
     uint64_t allocationAmount;
-    uint32_t forkNameLength;
+    unsigned long forkNameLength;
     const uint16_t *forkName;
     CatPositionRec forkIterator;
     HFSUniStr255 *outForkName;
@@ -461,9 +469,9 @@ typedef struct {
     void *ioCmdAddr;
     void *ioCompletion;
     int16_t ioResult;
-    int16_t desiredRefNum;
+    FSIORefNum desiredRefNum;
     int16_t volumeRefNum;
-    int16_t iterator;
+    FSIORefNum iterator;
     int16_t actualRefNum;
     void *ref;
     FSForkInfo *forkInfo;
@@ -479,15 +487,15 @@ typedef struct {
     void *ioCompletion;
     int16_t ioResult;
     const void *parentRef;
-    uint32_t nameLength;
+    unsigned long nameLength;
     const uint16_t *name;
     uint32_t whichInfo;
     const void *catInfo;
-    uint32_t forkNameLength;
+    unsigned long forkNameLength;
     const uint16_t *forkName;
     int8_t permissions;
     uint8_t reserved1;
-    int16_t forkRefNum;
+    FSIORefNum forkRefNum;
     void *newRef;
 } FSRefForkIOParam;
 
@@ -507,7 +515,7 @@ typedef struct {
     const void *ref;
     uint32_t whichInfo;
     void *catInfo;
-    uint32_t nameLength;
+    unsigned long nameLength;
     const uint16_t *name;
     uint32_t ioDirID;
     FSSpec *spec;
@@ -525,7 +533,7 @@ typedef struct {
     void *ioCmdAddr;
     void *ioCompletion;
     int16_t ioResult;
-    int16_t forkRefNum;
+    FSIORefNum forkRefNum;
     uint64_t requestCount;
     uint16_t positionMode;
     int64_t positionOffset;
@@ -574,8 +582,8 @@ typedef struct {
     uint32_t iteratorFlags;
     void *iterator;
     const void *container;
-    uint32_t maximumItems;
-    uint32_t actualItems;
+    unsigned long maximumItems;
+    unsigned long actualItems;
     uint32_t whichInfo;
     void *catalogInfo;
     void *refs;
