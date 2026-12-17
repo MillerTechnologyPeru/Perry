@@ -2,6 +2,7 @@ import Glibc
 import GraphiteCore
 import GraphiteEvents
 import PerryObjCInterop
+import Synchronization
 
 // Mac apps' alone: armv7 runs only iOS apps, so it has none of this.
 #if !arch(arm)
@@ -215,6 +216,24 @@ public func UCGetCharProperty(_ characters: UnsafePointer<UInt16>?, _ length: In
         value.pointee = UInt32(digit)
     default: return paramErr
     }
+    return 0
+}
+
+/// The locale names asked for, each kept as the LocaleRef that stands for it.
+private let localeRefs = Mutex<[String: UInt]>([:])
+
+/// OSStatus LocaleRefFromLocaleString(const char *, LocaleRef *): one ref a
+/// name; the calls that take one here treat every locale alike.
+@c(_LocaleRefFromLocaleString)
+public func LocaleRefFromLocaleString(_ name: UnsafePointer<CChar>?, _ locale: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
+    guard let name, let locale else { return -50 }
+    let text = String(cString: name)
+    locale.pointee = UnsafeMutableRawPointer(bitPattern: localeRefs.withLock { refs in
+        if let ref = refs[text] { return ref }
+        let ref = UInt(refs.count + 1)
+        refs[text] = ref
+        return ref
+    })
     return 0
 }
 
