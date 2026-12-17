@@ -137,6 +137,25 @@ static void contentViews(void) {
     printf("then out: %d, %d, the second in: %d, filling %s\n", first.superview == nil, first.window == nil, second.window == window,
            NSStringFromSize(second.frame.size).UTF8String);
 }
+
+/// Private, and what iTunes calls on its main window.
+@interface NSWindow (ShadowStyle)
+@property NSUInteger shadowStyle;
+@end
+
+/// A shadow style is kept as it is, and doesn't turn the shadow on or off.
+static void shadows(void) {
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 200, 100) styleMask:NSWindowStyleMaskTitled
+                                                     backing:NSBackingStoreBuffered defer:YES];
+    window.releasedWhenClosed = NO;
+    printf("shadow %d, style %lu\n", window.hasShadow, (unsigned long)window.shadowStyle);
+    window.shadowStyle = 0x30;
+    printf("set: shadow %d, style %lu\n", window.hasShadow, (unsigned long)window.shadowStyle);
+    window.hasShadow = NO;
+    printf("without: shadow %d, style %lu\n", window.hasShadow, (unsigned long)window.shadowStyle);
+    window.shadowStyle = 2;
+    printf("set again: shadow %d, style %lu\n", window.hasShadow, (unsigned long)window.shadowStyle);
+}
 #else
 static void prompts(void) {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"" message:@"A message" preferredStyle:UIAlertControllerStyleAlert];
@@ -173,6 +192,7 @@ int main(void) {
         menus();
         popUps();
         contentViews();
+        shadows();
     controllers();
     NSMenu *bar = [[NSMenu alloc] initWithTitle:@"Main"];
     [bar addItemWithTitle:@"Bellhop" action:nil keyEquivalent:@""].submenu = [[NSMenu alloc] initWithTitle:@"Bellhop"];
