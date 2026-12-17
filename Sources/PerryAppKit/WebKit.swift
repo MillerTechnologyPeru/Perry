@@ -120,7 +120,7 @@ private enum Calls {
 // MARK: - Drawing frames
 
 /// CoreGraphics' bitmap images, bound the first time a frame is drawn.
-private enum Bitmaps {
+enum Bitmaps {
     typealias Ref = UnsafeMutableRawPointer
     private static let coreGraphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
     private static let coreFoundation = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
@@ -140,18 +140,18 @@ private enum Bitmaps {
               let data = bind(coreGraphics, "_CGBitmapContextGetData", (@convention(c) (Ref?) -> Ref?).self),
               let image = bind(coreGraphics, "_CGBitmapContextCreateImage", (@convention(c) (Ref?) -> Ref?).self),
               let release = bind(coreFoundation, "_CFRelease", (@convention(c) (Ref?) -> Void).self) else {
-            WPE.log("CoreGraphics' bitmap contexts are missing; web views show nothing")
+            WPE.log("CoreGraphics' bitmap contexts are missing; web views and OpenGL in part of a window show nothing")
             return nil
         }
         return Functions(colorSpace: colorSpace, context: context, data: data, image: image, release: release)
     }()
 
     /// A CGImage (+1) of a frame: Wayland's ARGB8888, premultiplied, first
-    /// byte blue.
-    static func image(_ bytes: UnsafeRawPointer, width: Int, height: Int, stride: Int) -> Ref? {
+    /// byte blue; or of one whose fourth byte isn't its alpha.
+    static func image(_ bytes: UnsafeRawPointer, width: Int, height: Int, stride: Int, opaque: Bool = false) -> Ref? {
         guard let cg = functions, let space = cg.colorSpace() else { return nil }
         defer { cg.release(space) }
-        guard let context = cg.context(nil, width, height, 8, width * 4, space, 2 | 0x2000) else { return nil }
+        guard let context = cg.context(nil, width, height, 8, width * 4, space, (opaque ? 6 : 2) | 0x2000) else { return nil }
         defer { cg.release(context) }
         guard let data = cg.data(context) else { return nil }
         for row in 0..<height {
