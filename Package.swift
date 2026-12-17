@@ -1,5 +1,6 @@
 // swift-tools-version: 6.4
 import CompilerPluginSupport
+import Foundation
 import PackageDescription
 
 // PERRY_CLOUDKIT_MISTKIT=1 builds CloudKit's MistKit backend, which talks to CloudKit Web Services when
@@ -943,6 +944,15 @@ if Context.environment["PERRY_ANDROID"] == "1" {
         }
     }
     package.targets.removeAll { !kept.contains($0.name) }
+    // The Swift targets import Glibc, which Android calls Android: Sources/AndroidGlibc is a module of that name.
+    for target in package.targets where (target.type == .regular || target.type == .executable) && target.name != "PerryProviderGenerator" {
+        let sources = Context.packageDirectory + "/" + (target.path ?? "Sources/" + target.name)
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: sources)) ?? []
+        if files.contains(where: { $0.hasSuffix(".swift") }) {
+            target.dependencies.append("Glibc")
+        }
+    }
+    package.targets.append(.target(name: "Glibc", path: "Sources/AndroidGlibc"))
     package.products.removeAll { product in
         let targets = (product as? Product.Library)?.targets ?? (product as? Product.Executable)?.targets ?? []
         return targets.contains { !kept.contains($0) }
