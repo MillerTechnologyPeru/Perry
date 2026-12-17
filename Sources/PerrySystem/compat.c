@@ -1894,6 +1894,12 @@ void *darwin_MGCopyAnswer(const void *key, const void *options) {
     return darwin_MGCopyAnswerWithError(key, options, NULL);
 }
 
+const void *darwin_MGGetStringAnswer(const void *key) DARWIN_SYMBOL(MGGetStringAnswer);
+const void *darwin_MGGetStringAnswer(const void *key) {
+    (void)key;
+    return NULL;
+}
+
 bool darwin_MGGetBoolAnswer(const void *key) DARWIN_SYMBOL(MGGetBoolAnswer);
 bool darwin_MGGetBoolAnswer(const void *key) {
     // A device property without a MobileGestalt answer is false.
