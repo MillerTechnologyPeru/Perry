@@ -1,4 +1,6 @@
+#if canImport(CacaoDBus) && !os(Android)
 import CacaoDBus
+#endif
 import Glibc
 import PerryDesktopAppearance
 import PerryObjCInterop
@@ -43,7 +45,9 @@ enum Appearances {
     static let firstReadWait = 1.5
 
     /// The portal's appearance and its changes.
+    #if canImport(CacaoDBus) && !os(Android)
     nonisolated(unsafe) private static var monitor: DesktopAppearanceMonitor?
+    #endif
     /// The desktop's appearance, once something asked for it.
     nonisolated(unsafe) private static var resolved: DesktopAppearance?
     /// Counts the desktop's changes, so colors resolved before one resolve
@@ -53,33 +57,47 @@ enum Appearances {
     /// Starts reading the portal as AppKit starts, so its answer is there
     /// by the time anything is drawn, and hearing its changes.
     static func follow() {
+        #if canImport(CacaoDBus) && !os(Android)
         guard monitor == nil else { return }
         monitor = DesktopAppearanceMonitor.start { portal in
             Dispatch.onMain { Appearances.portalChanged(portal) }
         }
+        #endif
     }
 
     /// The desktop's appearance: read when first asked for, then kept as
     /// the portal changes it.
     static var desktop: DesktopAppearance {
         if let resolved { return resolved }
+        #if canImport(CacaoDBus) && !os(Android)
         let portal = monitor?.current(waitingAtMost: firstReadWait)
         let desktop = resolve(portal)
+        let portalNote = portal == nil ? ", no portal" : ""
+        #else
+        let desktop = resolve()
+        let portalNote = ", no portal"
+        #endif
         resolved = desktop
         publishInterfaceStyle(desktop)
-        Trace.log("appearance: \(desktop.appearanceName), accent \(desktop.accent.map { "\($0.red) \($0.green) \($0.blue)" } ?? "none")"
-                  + (portal == nil ? ", no portal" : ""))
+        Trace.log("appearance: \(desktop.appearanceName), accent \(desktop.accent.map { "\($0.red) \($0.green) \($0.blue)" } ?? "none")" + portalNote)
         return desktop
     }
 
     /// Whether the desktop prefers dark.
     static var systemIsDark: Bool { desktop.dark }
 
+    #if canImport(CacaoDBus) && !os(Android)
     private static func resolve(_ portal: PortalAppearance?) -> DesktopAppearance {
         DesktopAppearance(portal: portal, override: getenv("PERRY_APPKIT_APPEARANCE").map { String(cString: $0) },
                           requiresAqua: requiresAqua,
                           gnomeColorScheme: { run((userHome.map { "HOME='\($0)' " } ?? "") + "gsettings get org.gnome.desktop.interface color-scheme") })
     }
+    #else
+    // Android has no portal or gsettings: the override, else light.
+    private static func resolve() -> DesktopAppearance {
+        DesktopAppearance(override: getenv("PERRY_APPKIT_APPEARANCE").map { String(cString: $0) }, requiresAqua: requiresAqua)
+    }
+    #endif
 
     /// The user's home, from the password database: HOME is the app's
     /// container here, where dconf finds none of the user's settings.
@@ -121,6 +139,7 @@ enum Appearances {
 
     // MARK: Changes
 
+    #if canImport(CacaoDBus) && !os(Android)
     /// The portal said something new: on the main thread.
     private static func portalChanged(_ portal: PortalAppearance) {
         // Not asked for yet: the first look takes the portal's latest.
@@ -129,6 +148,7 @@ enum Appearances {
         guard new != old else { return }
         changed(from: old, to: new)
     }
+    #endif
 
     /// Shows the desktop's new appearance and tells the app, as macOS does.
     static func changed(from old: DesktopAppearance, to new: DesktopAppearance) {

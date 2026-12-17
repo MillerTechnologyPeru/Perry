@@ -1,3 +1,6 @@
+#if canImport(AndroidLogging)
+import AndroidLogging
+#endif
 import CPerryFoundation
 import Glibc
 import PerryInterface
@@ -121,6 +124,12 @@ enum EmptyCollections {
 /// Writes one NSLog line to stderr in Foundation's format:
 /// "2026-11-01 21:30:00.123 App[pid:tid] message".
 func log(_ message: String) {
+    #if canImport(AndroidLogging)
+    // logcat stamps the line with the time, process and thread.
+    var text = message
+    while text.hasSuffix("\n") { text.removeLast() }
+    try? AndroidLogger(tag: "Perry", priority: .info).log(text)
+    #else
     var now = timespec()
     clock_gettime(CLOCK_REALTIME, &now)
     var seconds = now.tv_sec
@@ -133,6 +142,7 @@ func log(_ message: String) {
     var line = "\(String(decoding: date.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)).\(padded) \(Process.name)[\(getpid()):\(perry_foundation_thread_id())] \(message)"
     if !line.hasSuffix("\n") { line += "\n" }
     line.withCString { _ = write(2, $0, strlen($0)) }
+    #endif
 }
 
 /// NSLog's body, from the variadic entry point in variadic.S.

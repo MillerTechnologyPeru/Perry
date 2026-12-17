@@ -1,4 +1,6 @@
+#if canImport(CacaoDBus) && !os(Android)
 public import CacaoDBus
+#endif
 
 // The desktop's look as a Mac app sees it: light or dark, the accent color
 // controls are tinted with, and whether the user asked for more contrast.
@@ -58,6 +60,7 @@ public struct DesktopAppearance: Hashable, Sendable {
     ///   - gnomeColorScheme: GNOME's org.gnome.desktop.interface
     ///     color-scheme ("'prefer-dark'"), asked only when the portal
     ///     doesn't say.
+#if canImport(CacaoDBus) && !os(Android)
     public init(portal: PortalAppearance?, override: String? = nil, requiresAqua: Bool = false,
                 gnomeColorScheme: () -> String? = { nil }) {
         if let override, !override.isEmpty {
@@ -76,6 +79,20 @@ public struct DesktopAppearance: Hashable, Sendable {
         accent = portal?.accentColor.map { Color(red: $0.red, green: $0.green, blue: $0.blue) }
         increasedContrast = portal?.contrast == .high
     }
+#else
+    /// Without a portal (no D-Bus): the override, else GNOME's setting, else light.
+    public init(override: String? = nil, requiresAqua: Bool = false, gnomeColorScheme: () -> String? = { nil }) {
+        if let override, !override.isEmpty {
+            dark = override.lowercased().contains("dark")
+        } else if requiresAqua {
+            dark = false
+        } else {
+            dark = gnomeColorScheme()?.contains("prefer-dark") ?? false
+        }
+        accent = nil
+        increasedContrast = false
+    }
+#endif
 }
 
 // MARK: - AppKit's names and values
