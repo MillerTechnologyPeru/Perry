@@ -80,6 +80,7 @@ PERRY_SETTING(OPERATION_TRACE, flag, "Foundation", detail, "each operation a que
 PERRY_SETTING(RUNLOOP_TRACE, flag, "Foundation", detail, "run loop observers created, added and called")
 PERRY_SETTING(STREAM_TRACE, flag, "Foundation", detail, "streams opened and read, and PKCS #12 imports")
 PERRY_SETTING(TASK_TRACE, flag, "Foundation", detail, "the tasks launched and how they end")
+PERRY_SETTING(XPC_ENTITLEMENT_FD, number, "Foundation", detail, "a socket inherited from the launcher, which answers what entitlements the processes it started have")
 
 // MARK: Networking
 PERRY_SETTING(URL_TRACE, flag, "Networking", help, "print each URL task as it completes, and who cancels one")
