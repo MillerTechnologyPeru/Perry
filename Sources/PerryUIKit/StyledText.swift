@@ -1,4 +1,5 @@
 import CPerryGeometry
+import PerryCoreTextShared
 import PerryObjCInterop
 
 // Attributed text in more than one style, laid out and drawn run by run:
@@ -114,8 +115,8 @@ struct StyledLayout {
             all[all.count - 1].pieces.append(piece)
             all[all.count - 1].width += pieceWidth
         }
-        for run in runs {
-            for (paragraphIndex, paragraph) in run.text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+        for (run, paragraphs) in zip(runs, LineEndings.lines(ofRuns: runs.map(\.text))) {
+            for (paragraphIndex, paragraph) in paragraphs.enumerated() {
                 if paragraphIndex > 0 {
                     if all[all.count - 1].pieces.isEmpty { all[all.count - 1].pieces.append(StyledRun(run, text: "")) }
                     all.append(Line())
