@@ -34,6 +34,36 @@
 #include <sys/stat.h>
 #include <sys/xattr.h>
 #include <unistd.h>
+
+#ifdef __ANDROID__
+// What Bionic at API 28 lacks, as glibc has it.
+#define _CS_PATH 0
+#define program_invocation_short_name getprogname()
+static size_t confstr(int name, char *buffer, size_t length) {
+    (void)name;
+    static const char path[] = "/system/bin:/system/xbin";
+    if (buffer && length) {
+        strncpy(buffer, path, length - 1);
+        buffer[length - 1] = '\0';
+    }
+    return sizeof path;
+}
+static long gethostid(void) { return 0; }
+
+static _Thread_local int (*sort_compare)(const void *, const void *, void *);
+static _Thread_local void *sort_context;
+static int sort_trampoline(const void *a, const void *b) { return sort_compare(a, b, sort_context); }
+static void qsort_r(void *base, size_t count, size_t size, int (*compare)(const void *, const void *, void *),
+                    void *context) {
+    int (*saved_compare)(const void *, const void *, void *) = sort_compare;
+    void *saved_context = sort_context;
+    sort_compare = compare;
+    sort_context = context;
+    qsort(base, count, size, sort_trampoline);
+    sort_compare = saved_compare;
+    sort_context = saved_context;
+}
+#endif
 #include <wchar.h>
 #include <wctype.h>
 
