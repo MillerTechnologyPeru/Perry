@@ -71,7 +71,7 @@ enum DrainPool {
 // through a function that invokes and releases them, in an autorelease
 // pool as Darwin's worker threads drain one per item. Each function
 // libdispatch calls keeps the registers Linux's code expects kept
-// (keepingLinuxRegisters) around the Darwin code it runs.
+// (withDispatchCallback) around the Darwin code it runs.
 
 enum Blocks {
     /// A block's invoke function, which takes the block first, cast to its
@@ -98,7 +98,7 @@ enum Blocks {
     /// Runs a copied block once and releases it.
     static let runOnce: Function = { block in
         guard let block else { return }
-        keepingLinuxRegisters {
+        withDispatchCallback {
             DrainPool.run { Blocks.invoke(block) }
             Runtime.blockRelease(block)
         }
@@ -107,7 +107,7 @@ enum Blocks {
     /// Runs a block the caller keeps, for the synchronous calls.
     static let run: Function = { block in
         guard let block else { return }
-        keepingLinuxRegisters { Blocks.invoke(block) }
+        withDispatchCallback { Blocks.invoke(block) }
     }
 
     /// Runs a function the caller passed with its context, in a pool.
@@ -121,7 +121,7 @@ enum Blocks {
         guard let call = pointer?.assumingMemoryBound(to: (UnsafeMutableRawPointer?, Function).self) else { return }
         let (context, work) = call.pointee
         call.deallocate()
-        keepingLinuxRegisters { DrainPool.run { darwinCallable(work)(context) } }
+        withDispatchCallback { DrainPool.run { darwinCallable(work)(context) } }
     }
 
     /// For the synchronous _f calls, which libdispatch runs before they
@@ -131,7 +131,7 @@ enum Blocks {
     /// they are the Darwin ones.
     static func synchronous(_ context: UnsafeMutableRawPointer?, _ work: Function?,
                             _ body: (UnsafeMutableRawPointer?, Function?) -> Void) {
-#if arch(arm) || arch(powerpc)
+#if arch(arm) || arch(powerpc) || arch(x86_64)
         guard let work else { return body(context, nil) }
         var call = (context, work)
         withUnsafeMutablePointer(to: &call) { body(UnsafeMutableRawPointer($0), Blocks.runCall) }
@@ -145,7 +145,7 @@ enum Blocks {
     /// synchronous(_:_:_:) for dispatch_apply_f's function of an index.
     static func synchronous(_ context: UnsafeMutableRawPointer?, _ work: ApplyFunction?,
                             _ body: (UnsafeMutableRawPointer?, ApplyFunction?) -> Void) {
-#if arch(arm) || arch(powerpc)
+#if arch(arm) || arch(powerpc) || arch(x86_64)
         guard let work else { return body(context, nil) }
         var call = (context, work)
         withUnsafeMutablePointer(to: &call) { body(UnsafeMutableRawPointer($0), Blocks.runApply) }
@@ -154,15 +154,15 @@ enum Blocks {
 #endif
     }
 
-#if arch(arm) || arch(powerpc)
+#if arch(arm) || arch(powerpc) || arch(x86_64)
     private static let runCall: Function = { pointer in
         guard let call = pointer?.assumingMemoryBound(to: (UnsafeMutableRawPointer?, Function).self) else { return }
-        keepingLinuxRegisters { darwinCallable(call.pointee.1)(call.pointee.0) }
+        withDispatchCallback { darwinCallable(call.pointee.1)(call.pointee.0) }
     }
 
     private static let runApply: ApplyFunction = { pointer, index in
         guard let call = pointer?.assumingMemoryBound(to: (UnsafeMutableRawPointer?, ApplyFunction).self) else { return }
-        keepingLinuxRegisters { darwinCallable(call.pointee.1)(call.pointee.0, index) }
+        withDispatchCallback { darwinCallable(call.pointee.1)(call.pointee.0, index) }
     }
 #endif
 }
@@ -422,7 +422,7 @@ public func dispatch_after_f(_ when: UInt64, _ queue: Object?, _ context: Unsafe
 private let applyBlock: @convention(c) (UnsafeMutableRawPointer?, Int) -> Void = { block, index in
     typealias Invoke = @convention(c) (UnsafeMutableRawPointer, Int) -> Void
     guard let block else { return }
-    keepingLinuxRegisters {
+    withDispatchCallback {
         Blocks.function(block, as: Invoke.self)(block, index)
     }
 }
