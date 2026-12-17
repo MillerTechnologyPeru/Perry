@@ -28,4 +28,26 @@ reports:
     screenshots:
       - url: https://github.com/user-attachments/assets/e81d0044-fa02-4b96-b959-b0c9801e063d
         caption: AirPort Utility showing the discovered AirPort Time Capsule
+  - pr: 807
+    date: 2026-12-17
+    perry: "813b1772"
+    platform: macos
+    cpu: arm64
+    app_version: "6.3.9"
+    hardware: OnePlus 6T
+    os: Debian 13
+    level: 3
+    source: body
+    notes: >-
+      Opens, keeps its settings between launches and finds an AirPort Time
+      Capsule over Bonjour. The pictures of the Internet and the base station
+      are missing from the topology, and the line between them is off to one
+      side. The device details and configuration were not tried.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/5c934b1a-79e8-45f0-a4aa-585f38dca190
+        caption: The AirPort Time Capsule found, its name removed from the picture
 ---
+
+The arm64 report ran the app's arm64e slice converted to arm64, as Perry runs
+only arm64. Finding base stations needs Avahi running, and a firewall that lets
+in UDP port 5353.
