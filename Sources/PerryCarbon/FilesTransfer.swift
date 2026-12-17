@@ -126,7 +126,7 @@ private func rangeLock(_ block: UnsafeMutablePointer<IOParam>) -> Int16 {
 
 /// PBXLockRange's and PBXUnlockRange's, with a 64-bit range.
 private func rangeLock(_ block: UnsafeMutablePointer<FSRangeLockParam>) -> Int16 {
-    guard let fork = fileSystem.fork(block.pointee.forkRefNum) else { return MacError.referenceNumber.osErr }
+    guard let fork = fileSystem.fork(reference(block.pointee.forkRefNum)) else { return MacError.referenceNumber.osErr }
     block.pointee.rangeStart = UInt64(max(0, offset(of: fork, block.pointee.positionMode, block.pointee.positionOffset)))
     return 0
 }
