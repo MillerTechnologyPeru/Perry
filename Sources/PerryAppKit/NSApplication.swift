@@ -9,6 +9,14 @@ import PerryObjCInterop
 // its own loop with them, works the same. Waiting for an event runs the
 // main run loop (timers, the main queue, performs) and draws the windows.
 
+/// The host application has a Catalyst bridge delegate only when one has
+/// been installed to provide AppKit windows for UIKit windows.
+@c(_UINSSharedApplicationDelegate)
+public func UINSSharedApplicationDelegate() -> UnsafeMutableRawPointer? {
+    guard let delegate = App.shared?.appDelegate(), delegate.responds(to: "hostWindowForUIWindow:") else { return nil }
+    return delegate.objcObject
+}
+
 @ObjCClass("NSApplication")
 open class NSApplication: NSResponder {
     /// Not retained, as AppKit's.
