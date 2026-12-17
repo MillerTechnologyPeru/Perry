@@ -1055,7 +1055,7 @@ public func _CFPropertyListCreateFromXMLString(_ allocator: id?, _ string: id?, 
         return nil
     }
     format?.pointee = kind
-    return ObjC.retain(PropertyLists.object(value, mutability: options))
+    return ObjC.retain(PropertyLists.object(value, format: kind, options: options))
 }
 
 /// A path's URL relative to a base URL, as a relative path is.
