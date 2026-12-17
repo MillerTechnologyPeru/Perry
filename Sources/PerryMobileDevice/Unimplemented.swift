@@ -76,8 +76,6 @@ public func AMDeviceInstallProvisioningProfile(_ a: Int, _ b: Int, _ c: Int, _ d
 @c(_AMDeviceLookupApplicationArchives)
 public func AMDeviceLookupApplicationArchives(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMDeviceLookupApplicationArchives", a, b, c, d, e, f, error: Int(AMDError.undefined)) }
 
-@c(_AMDeviceLookupApplications)
-public func AMDeviceLookupApplications(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMDeviceLookupApplications", a, b, c, d, e, f, error: Int(AMDError.undefined)) }
 
 @c(_AMDevicePowerAssertionCreate)
 public func AMDevicePowerAssertionCreate(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMDevicePowerAssertionCreate", a, b, c, d, e, f, error: 0) }
