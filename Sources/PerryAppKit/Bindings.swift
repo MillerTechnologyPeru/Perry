@@ -48,6 +48,15 @@ final class _PerryBinding: NSObject {
     /// change then isn't set back in the receiver (a text field being
     /// typed in keeps its text).
     var pushing = false
+    /// How many times over the bound value is being applied, when the choice
+    /// a control tells of isn't the user's.
+    var updates = 0
+    /// A table column's: the key of each row's object, the column asking
+    /// rather than observing it.
+    var rowKeyPath = ""
+    var observing = false
+    /// A pop-up button's item for a value none of its own has.
+    var placeholder: NSMenuItem?
 
     @ObjCMethod("init")
     public required override init() { super.init() }
@@ -56,10 +65,9 @@ final class _PerryBinding: NSObject {
         options?.as(NSDictionary.self)?.object(forKey: "NSContinuouslyUpdatesValue").map { Send.bool($0.objcObject, "boolValue") } ?? false
     }
 
-    /// The receiver's object value, back through the binding's transformer
-    /// if it has one, set in the bound object.
+    /// The receiver's object value to the bound object.
     func push() {
-        guard let receiver, let observed, !pushing, Send.responds(receiver, "objectValue") else { return }
+        guard let receiver, observed != nil, !pushing, Send.responds(receiver, "objectValue") else { return }
         var value = Send.object(receiver, "objectValue").map(NSObject.init)
         // Text typed in a field with a formatter is the formatter's object
         // for it, as AppKit validates the editing; text the formatter
@@ -76,6 +84,14 @@ final class _PerryBinding: NSObject {
             }
             value = parsed.map(NSObject.init)
         }
+        push(value)
+    }
+
+    /// The value, back through the binding's transformer if it has one, set
+    /// in the bound object.
+    func push(_ newValue: NSObject?) {
+        guard let observed, !pushing, updates == 0 else { return }
+        var value = newValue
         let options = self.options?.as(NSDictionary.self)
         var transformer = options?.object(forKey: "NSValueTransformer")?.objcObject
         if let name = options?.object(forKey: "NSValueTransformerName"), let transformerClass = Classes.named("NSValueTransformer") {
@@ -94,6 +110,7 @@ final class _PerryBinding: NSObject {
 
     func start() {
         guard let observed else { return }
+        observing = true
         // NSKeyValueObservingOptionInitial | New.
         let path = NSObject(objCReturnValue: keyPath.objCReturnValue())
         accessingKeys { send(observed.objcObject, "addObserver:forKeyPath:options:context:", objcObject, path.objcObject, 5, nil) }
@@ -101,8 +118,11 @@ final class _PerryBinding: NSObject {
 
     func stop() {
         guard let observed else { return }
-        let path = NSObject(objCReturnValue: keyPath.objCReturnValue())
-        accessingKeys { Send.void(observed.objcObject, "removeObserver:forKeyPath:", objcObject, path.objcObject) }
+        if observing {
+            let path = NSObject(objCReturnValue: keyPath.objCReturnValue())
+            accessingKeys { Send.void(observed.objcObject, "removeObserver:forKeyPath:", objcObject, path.objcObject) }
+            observing = false
+        }
         self.observed = nil
     }
 
@@ -111,11 +131,19 @@ final class _PerryBinding: NSObject {
         update()
     }
 
-    /// The bound value, transformed as the options say, set in the receiver.
-    func update() {
-        guard let receiver, let observed, !pushing else { return }
+    func option(_ name: String) -> NSObject? { options?.as(NSDictionary.self)?.object(forKey: name) }
+
+    func read(_ path: String, of object: NSObject) -> NSObject? {
         var value: NSObject?
-        accessingKeys { value = observed.sendValue(forKeyPath: keyPath) }
+        accessingKeys { value = object.sendValue(forKeyPath: path) }
+        return value
+    }
+
+    /// The bound value, transformed as the options say.
+    func currentValue() -> NSObject? { converted(observed.flatMap { read(keyPath, of: $0) }) }
+
+    func converted(_ bound: NSObject?) -> NSObject? {
+        var value = bound
         let options = self.options?.as(NSDictionary.self)
         if let name = options?.object(forKey: "NSValueTransformerName"),
            let transformerClass = Classes.named("NSValueTransformer"),
@@ -125,6 +153,15 @@ final class _PerryBinding: NSObject {
             value = Send.object(transformer.objcObject, "transformedValue:", value?.objcObject).map(NSObject.init)
         }
         if value == nil, let placeholder = options?.object(forKey: "NSNullPlaceholder") { value = placeholder }
+        return value
+    }
+
+    /// The bound value set in the receiver.
+    func update() {
+        guard let receiver, let observed, observing, !pushing else { return }
+        updates += 1
+        defer { updates -= 1 }
+        let value = currentValue()
         let target = NSObject(receiver)
         switch name {
         case "value":
@@ -194,6 +231,35 @@ final class _PerryBinding: NSObject {
     }
 }
 
+/// Goes when the object it's associated with does, and the object's
+/// bindings with it.
+@ObjCClass("_PerryBindingsOwner")
+final class _PerryBindingsOwner: NSObject {
+    var receiver: UnsafeMutableRawPointer?
+
+    @ObjCMethod("init")
+    public required override init() { super.init() }
+
+    deinit {
+        guard let receiver, let bindings = BindingTable.bindings.removeValue(forKey: receiver) else { return }
+        for binding in bindings.values {
+            binding.receiver = nil
+            binding.stop()
+        }
+    }
+
+    private typealias Associate = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer?, UInt) -> Void
+    private static let associate = Symbols.symbol("/usr/lib/libobjc.A.dylib", "_objc_setAssociatedObject")
+        .map { unsafeBitCast($0, to: Associate.self) }
+    nonisolated(unsafe) private static let key = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
+
+    static func follow(_ receiver: UnsafeMutableRawPointer) {
+        let owner = _PerryBindingsOwner()
+        owner.receiver = receiver
+        associate?(receiver, key, owner.objcObject, 1)   // OBJC_ASSOCIATION_RETAIN_NONATOMIC
+    }
+}
+
 enum BindingTable {
     /// Each receiver's bindings by name.
     nonisolated(unsafe) static var bindings: [UnsafeMutableRawPointer: [String: _PerryBinding]] = [:]
@@ -206,6 +272,7 @@ enum BindingTable {
         binding.observed = observed
         binding.keyPath = keyPath
         binding.options = options
+        if bindings[receiver] == nil { _PerryBindingsOwner.follow(receiver) }
         bindings[receiver, default: [:]][name] = binding
         binding.start()
     }
@@ -269,6 +336,11 @@ enum BindingNames {
     static let NSManagedObjectContextBinding = "managedObjectContext"
     static let NSAnimateBinding = "animate"
     static let NSDisplayPatternBinding = "displayPattern"
+    static let NSDisplayPatternTitleBinding = "displayPatternTitle"
+    static let NSDisplayPatternValueBinding = "displayPatternValue"
+    static let NSContentObjectsBinding = "contentObjects"
+    static let NSSelectedIdentifierBinding = "selectedIdentifier"
+    static let NSSelectedLabelBinding = "selectedLabel"
     static let NSLabelBinding = "label"
     static let NSVisibleBinding = "visible"
     static let NSValueTransformerNameBindingOption = "NSValueTransformerName"
