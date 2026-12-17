@@ -2017,11 +2017,13 @@ open class NSBezierPath: NSObject {
     var dash: [CGFloat] = []
     var dashPhase: CGFloat = 0
     nonisolated(unsafe) static var defaultLineWidth: CGFloat = 1
+    nonisolated(unsafe) private static var defaultLineCap: Int32 = 0
 
     @ObjCMethod("init")
     public required override init() {
         super.init()
         lineWidth = NSBezierPath.defaultLineWidth
+        lineCap = NSBezierPath.defaultLineCap
         if CG.ready { path = CG.pathCreateMutable() }
     }
 
@@ -2060,6 +2062,8 @@ open class NSBezierPath: NSObject {
     }
     @ObjCClassMethod("setDefaultLineWidth:") static func setDefaultLineWidth(_ width: CGFloat) { defaultLineWidth = width }
     @ObjCClassMethod("defaultLineWidth") static func classDefaultLineWidth() -> CGFloat { defaultLineWidth }
+    @ObjCClassMethod("setDefaultLineCapStyle:") static func setDefaultLineCapStyle(_ style: Int) { defaultLineCap = Int32(style) }
+    @ObjCClassMethod("defaultLineCapStyle") static func defaultLineCapStyle() -> Int { Int(defaultLineCap) }
 
     // Leopard accepts this legacy drawing hint without caching the path.
     @ObjCMethod("setCachesBezierPath:") func setCachesBezierPath(_ flag: Bool) {}

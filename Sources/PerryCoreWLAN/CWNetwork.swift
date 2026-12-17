@@ -38,6 +38,20 @@ open class CWNetwork: NSObject {
     @ObjCMethod("bssid") func bssid() -> String { ap.bssid }
     @ObjCMethod("BSSID") func bssidUppercase() -> String { ap.bssid }
 
+    /// The Apple80211-style record consumed by older wireless clients.
+    @ObjCMethod("scanRecord")
+    final func scanRecord() -> NSDictionary {
+        let mode = ap.mode
+        let capabilities = (mode == 2 ? 0x01 : mode == 1 ? 0x02 : 0) | (ap.flags & 1 != 0 ? 0x10 : 0)
+        let fields: [(String, NSObject)] = [
+            ("SSID", ssidData()), ("SSID_STR", ssid().objCObject), ("BSSID", bssid().objCObject),
+            ("CHANNEL", channel()), ("RSSI", NSNumber.make(integer: rssiValue())),
+            ("AP_MODE", NSNumber.make(integer: mode)), ("CAPABILITIES", NSNumber.make(integer: capabilities)),
+        ]
+        return NSDictionary.make(objects: NSMutableArray.of(fields.map { $0.1 }),
+                                 keys: NSMutableArray.of(fields.map { $0.0.objCObject }))
+    }
+
     // MARK: Signal
 
     @ObjCMethod("rssiValue") func rssiValue() -> Int { WiFi.rssi(strength: ap.strength) }

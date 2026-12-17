@@ -182,6 +182,9 @@ class NSMutableSet: NSObject {
 
 @ObjCWrapper("NSDictionary")
 class NSDictionary: NSObject {
+    @ObjCClassMethod("dictionaryWithObjects:forKeys:")
+    static func make(objects: NSObject, keys: NSObject) -> NSDictionary
+
     @ObjCMethod("objectForKey:") func object(forKey key: String) -> NSObject?
 }
 

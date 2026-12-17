@@ -621,13 +621,22 @@ enum CFDictionaries {
             return
         }
         let present = CFDictionaries.value(dictionary, key) != nil
-        guard present ? replace : add, let keyObject = CFCollections.object(key), let dictionary else { return }
+        guard present ? replace : add, let keyObject = CFCollections.object(key),
+              let valueObject = CFCollections.object(value), let dictionary else { return }
+        // Legacy clients also use the CF mutators on the concrete dictionary
+        // returned by a plist read. Its backing store can accept those updates
+        // without exposing mutable selectors on NSDictionary.
+        if ObjC.objectGetClass(dictionary) == Dictionaries.dictionaryClass,
+           let storage = Dictionaries.storage(dictionary) {
+            storage.set(valueObject, for: keyObject, copyingKey: false)
+            return
+        }
         // CoreFoundation retains a key and doesn't copy it; Perry's own
         // dictionaries can, another class is sent -setObject:forKey:.
         let retaining = ObjC.selector("__setObject:forKey:")
         let selector = ObjC.instanceMethod(ObjC.objectGetClass(dictionary), retaining) != nil
             ? retaining : ObjC.selector("setObject:forKey:")
-        _ = ObjC.send(dictionary, selector, CFCollections.object(value), keyObject)
+        _ = ObjC.send(dictionary, selector, valueObject, keyObject)
     }
 }
 

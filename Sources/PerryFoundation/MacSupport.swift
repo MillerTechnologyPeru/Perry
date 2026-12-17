@@ -436,25 +436,98 @@ public final class NSUserNotificationCenter: NSObject {
 
 // MARK: - The system
 
-/// This computer, by its host name.
+/// A snapshot of a host's names and numeric addresses.
 @ObjCClass("NSHost")
 public final class NSHost: NSObject {
-    var hostName = ""
+    private var hostNames: [String] = []
+    private var hostAddresses: [String] = []
 
     @ObjCClassMethod("currentHost")
     static func currentHost(_ cls: ObjCClass) -> UnsafeMutableRawPointer? {
-        let host = makeInstance(cls)
         var buffer = [CChar](repeating: 0, count: 256)
-        gethostname(&buffer, buffer.count - 1)
-        if let host { NSObject(objCReturnValue: host).as(NSHost.self)?.hostName = String(cString: buffer) }
+        let name = gethostname(&buffer, buffer.count - 1) == 0
+            ? String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+            : "localhost"
+        var list: UnsafeMutablePointer<ifaddrs>?
+        var addresses: [String] = []
+        if getifaddrs(&list) == 0 {
+            defer { freeifaddrs(list) }
+            var entry = list
+            while let current = entry {
+                entry = current.pointee.ifa_next
+                guard let address = current.pointee.ifa_addr else { continue }
+                let length: Int
+                switch Int32(address.pointee.sa_family) {
+                case AF_INET: length = MemoryLayout<sockaddr_in>.size
+                case AF_INET6: length = MemoryLayout<sockaddr_in6>.size
+                default: continue
+                }
+                if let text = nameInfo(address, length: socklen_t(length), flags: NI_NUMERICHOST),
+                   !addresses.contains(text) { addresses.append(text) }
+            }
+        }
+        return makeHost(cls, names: [name], addresses: addresses)
+    }
+
+    @ObjCClassMethod("hostWithName:")
+    static func hostWithName(_ cls: ObjCClass, name: String?) -> UnsafeMutableRawPointer? {
+        guard let name, !name.isEmpty else { return nil }
+        return resolve(cls, host: name, isNumeric: false)
+    }
+
+    @ObjCClassMethod("hostWithAddress:")
+    static func hostWithAddress(_ cls: ObjCClass, address: String?) -> UnsafeMutableRawPointer? {
+        guard let address, !address.isEmpty else { return nil }
+        return resolve(cls, host: address, isNumeric: true)
+    }
+
+    private static func resolve(_ cls: ObjCClass, host: String, isNumeric: Bool) -> UnsafeMutableRawPointer? {
+        var hints = addrinfo()
+        hints.ai_family = AF_UNSPEC
+        hints.ai_socktype = Int32(SOCK_STREAM.rawValue)
+        hints.ai_flags = isNumeric ? AI_NUMERICHOST : AI_CANONNAME
+        var list: UnsafeMutablePointer<addrinfo>?
+        let status = getaddrinfo(host, nil, &hints, &list)
+        if status != 0 {
+            return isNumeric ? nil : makeHost(cls, names: [host], addresses: [])
+        }
+        defer { freeaddrinfo(list) }
+        var names = isNumeric ? [] : [host]
+        var addresses: [String] = []
+        var entry = list
+        while let current = entry {
+            let info = current.pointee
+            entry = info.ai_next
+            guard let address = info.ai_addr else { continue }
+            if let text = nameInfo(address, length: info.ai_addrlen, flags: NI_NUMERICHOST),
+               !addresses.contains(text) { addresses.append(text) }
+            let name = isNumeric ? nameInfo(address, length: info.ai_addrlen, flags: NI_NAMEREQD)
+                : info.ai_canonname.map { String(cString: $0) }
+            if let name, !names.contains(name) { names.append(name) }
+        }
+        return makeHost(cls, names: names, addresses: addresses)
+    }
+
+    private static func nameInfo(_ address: UnsafePointer<sockaddr>, length: socklen_t, flags: Int32) -> String? {
+        var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+        guard getnameinfo(address, length, &buffer, socklen_t(buffer.count), nil, 0, flags) == 0 else { return nil }
+        return String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+    }
+
+    private static func makeHost(_ cls: ObjCClass, names: [String], addresses: [String]) -> UnsafeMutableRawPointer? {
+        guard let host = makeInstance(cls) else { return nil }
+        if let object = NSObject(objCReturnValue: host).as(NSHost.self) {
+            object.hostNames = names
+            object.hostAddresses = addresses
+        }
         return host
     }
 
-    @ObjCMethod("name") func name() -> String { hostName }
-    @ObjCMethod("localizedName") func localizedName() -> String { hostName }
-    @ObjCMethod("names") func names() -> UnsafeMutableRawPointer? { Arrays.autoreleased([Strings.autoreleased(hostName)]) }
-    @ObjCMethod("address") func address() -> String { "127.0.0.1" }
-    @ObjCMethod("addresses") func addresses() -> UnsafeMutableRawPointer? { Arrays.autoreleased([Strings.autoreleased("127.0.0.1")]) }
+    @ObjCMethod("name") func name() -> String? { hostNames.first }
+    @ObjCMethod("localizedName") func localizedName() -> String? { hostNames.first }
+    @ObjCMethod("names") func names() -> UnsafeMutableRawPointer? { Arrays.autoreleased(hostNames.map { Strings.autoreleased($0) }) }
+    @ObjCMethod("address") func address() -> String? { hostAddresses.first }
+    @ObjCMethod("addresses") func addresses() -> UnsafeMutableRawPointer? { Arrays.autoreleased(hostAddresses.map { Strings.autoreleased($0) }) }
 }
 
 /// What NSAssert and NSParameterAssert call when they fail: an

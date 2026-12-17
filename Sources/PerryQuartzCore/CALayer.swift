@@ -150,6 +150,7 @@ final class LayerState {
     /// Whether the layer has been drawn, after which changes to it animate.
     var rendered = false
     var values: [String: NSObject] = [:]
+    var dynamicColors: [String: Owned] = [:]
     /// The animations running on the layer, in the order they were added.
     var animations: [(key: String, animation: CAAnimation)] = []
     var layoutManager: NSObject?
@@ -249,6 +250,7 @@ final class LayerState {
         copy.contentsSwizzle = contentsSwizzle
         copy.livePixels = livePixels
         copy.sharedFrames = sharedFrames
+        copy.dynamicColors = dynamicColors
         (copy.isOpaque, copy.sublayers, copy.superlayer, copy.delegate, copy.mask) = (isOpaque, sublayers, superlayer, delegate, mask)
         (copy.backingSize, copy.displayedByDelegate, copy.allowsGroupOpacity) = (backingSize, displayedByDelegate, allowsGroupOpacity)
         return copy

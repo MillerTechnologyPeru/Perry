@@ -1207,8 +1207,13 @@ open class NSWindow: NSResponder {
 
     /// The SDL window and its renderer, made when the window is first shown.
     private func show() {
-        // Shown when its alpha is raised.
-        guard alphaValue > 0 else { return }
+        // A transparent ordered window can still draw. A view may raise
+        // the window's alpha from its first display pass.
+        guard alphaValue > 0 else {
+            if sdlWindow == nil { makeSDLWindow(hidden: true) }
+            Windows.layersChanged()
+            return
+        }
         if let sdlWindow {
             StatusItems.windowShowing(self)
             if bordersWhileShown { _ = SDL_SetWindowBordered(sdlWindow.unsafePointer, true) }

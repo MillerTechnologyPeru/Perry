@@ -25,14 +25,14 @@ enum DynamicProperties {
         keys.withLock { $0[UInt(bitPattern: selector)] }
     }
 
-    /// A dynamic property's type encoding, its first character.
-    static func type(of name: String, in cls: ObjCClass) -> Character? {
+    /// A dynamic property's Objective-C type encoding.
+    static func type(of name: String, in cls: ObjCClass) -> String? {
         guard let getProperty, let getAttributes,
               let property = name.withCString({ getProperty(cls.pointer, $0) }),
               let attributes = getAttributes(property).map({ String(cString: $0) }) else { return nil }
         let parts = attributes.split(separator: ",")
         guard parts.contains("D"), let type = parts.first, type.first == "T" else { return nil }
-        return type.dropFirst().first
+        return String(type.dropFirst())
     }
 
     typealias Object = UnsafeMutableRawPointer?
@@ -53,6 +53,14 @@ enum DynamicProperties {
     }
     static let setObject: @convention(c) (Object, Selector, Object) -> Void = { layer, selector, object in
         set(layer, selector, object.map { NSObject($0) })
+    }
+    static let getColor: @convention(c) (Object, Selector) -> Object = { layer, selector in
+        guard let layer, let key = key(selector) else { return nil }
+        return CALayer.wrap(layer).state.dynamicColors[key]?.object
+    }
+    static let setColor: @convention(c) (Object, Selector, Object) -> Void = { layer, selector, color in
+        guard let layer, let key = key(selector) else { return }
+        CALayer.wrap(layer).state.dynamicColors[key] = ObjCRuntime.retain(color).map(Owned.init)
     }
     static let getBool: @convention(c) (Object, Selector) -> Bool = { layer, selector in
         value(layer, selector)?.sendBoolValue() ?? false
@@ -93,12 +101,14 @@ enum DynamicProperties {
         }
         guard let type = type(of: key, in: cls) else { return false }
         let pair: (get: UnsafeRawPointer, set: UnsafeRawPointer, encoding: String)
-        switch type {
+        switch type.first {
         case "@": pair = (unsafeBitCast(getObject, to: UnsafeRawPointer.self), unsafeBitCast(setObject, to: UnsafeRawPointer.self), "@")
-        case "B", "c", "C": pair = (unsafeBitCast(getBool, to: UnsafeRawPointer.self), unsafeBitCast(setBool, to: UnsafeRawPointer.self), String(type))
-        case "q", "Q", "l", "L": pair = (unsafeBitCast(getInteger, to: UnsafeRawPointer.self), unsafeBitCast(setInteger, to: UnsafeRawPointer.self), String(type))
+        case "B", "c", "C": pair = (unsafeBitCast(getBool, to: UnsafeRawPointer.self), unsafeBitCast(setBool, to: UnsafeRawPointer.self), type)
+        case "q", "Q", "l", "L": pair = (unsafeBitCast(getInteger, to: UnsafeRawPointer.self), unsafeBitCast(setInteger, to: UnsafeRawPointer.self), type)
         case "d": pair = (unsafeBitCast(getDouble, to: UnsafeRawPointer.self), unsafeBitCast(setDouble, to: UnsafeRawPointer.self), "d")
         case "f": pair = (unsafeBitCast(getFloat, to: UnsafeRawPointer.self), unsafeBitCast(setFloat, to: UnsafeRawPointer.self), "f")
+        case "^" where type == "^{CGColor=}":
+            pair = (unsafeBitCast(getColor, to: UnsafeRawPointer.self), unsafeBitCast(setColor, to: UnsafeRawPointer.self), type)
         default: return false
         }
         keys.withLock { $0[UInt(bitPattern: selector)] = key }
