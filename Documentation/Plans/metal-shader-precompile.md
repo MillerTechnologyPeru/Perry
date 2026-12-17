@@ -245,10 +245,9 @@ whether it should stay the default is for the pull request to settle; the
 measurement says to turn it off, or to run it only when asked, until a game
 shows a hitch it removes.
 
-No page was added to `docs/_apps/ios/`: Journey has none, and a report there needs a
-level and a screenshot attached to the pull request, which this measurement did
-not collect. Oceanhorn, the one game with a page that we have, draws with OpenGL ES
-and has no Metal library; Pocket Mortys makes its libraries from source.
+The report is `docs/_apps/ios/AP-Journey.md`, a maintainer report at level 2 with
+no screenshot. Oceanhorn, the one game with a page that we have, draws with
+OpenGL ES and has no Metal library; Pocket Mortys makes its libraries from source.
 
 ## Risks and open questions
 
