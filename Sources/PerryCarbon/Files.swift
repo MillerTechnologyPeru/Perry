@@ -452,8 +452,12 @@ public func FSGetResourceForkName(_ name: UnsafeMutablePointer<HFSUniStr255>?) -
 /// an empty name, else the resource fork.
 @c(_FSOpenFork)
 public func FSOpenFork(_ ref: UnsafeRawPointer?, _ nameLength: Int, _ forkName: UnsafePointer<UInt16>?, _ permission: Int8,
-                       _ reference: UnsafeMutablePointer<Int16>?) -> Int16 {
-    open(CoreServicesFiles.path(of: ref), nameLength == 0 ? .data : .resource, permission, reference)
+                       _ reference: UnsafeMutablePointer<FSIORefNum>?) -> Int16 {
+    guard let reference else { return MacError.parameter.osErr }
+    var number: Int16 = 0
+    let error = open(CoreServicesFiles.path(of: ref), nameLength == 0 ? .data : .resource, permission, &number)
+    if error == 0 { reference.pointee = FSIORefNum(number) }
+    return error
 }
 
 /// OSErr FSCloseFork(FSIORefNum).
@@ -465,12 +469,12 @@ public func FSCloseFork(_ reference: Int16) -> Int16 {
 /// OSErr FSReadFork(FSIORefNum, UInt16 positionMode, SInt64 positionOffset,
 /// ByteCount requestCount, void *buffer, ByteCount *actualCount).
 @DarwinC("_FSReadFork")
-public func FSReadFork(_ reference: Int16, _ mode: UInt16, _ offset: Int64, _ count: UInt32, _ buffer: UnsafeMutableRawPointer?,
-                       _ actual: UnsafeMutablePointer<UInt32>?) -> Int16 {
+public func FSReadFork(_ reference: Int16, _ mode: UInt16, _ offset: Int64, _ count: UInt, _ buffer: UnsafeMutableRawPointer?,
+                       _ actual: UnsafeMutablePointer<UInt>?) -> Int16 {
     actual?.pointee = 0
     guard let fork = fileSystem.fork(reference) else { return MacError.referenceNumber.osErr }
     let (read, error) = read(fork, buffer, Int(count), from: ForkPosition(mode: mode, offset: offset))
-    actual?.pointee = UInt32(read)
+    actual?.pointee = UInt(read)
     return error
 }
 
@@ -478,14 +482,14 @@ public func FSReadFork(_ reference: Int16, _ mode: UInt16, _ offset: Int64, _ co
 /// positionOffset, ByteCount requestCount, const void *buffer, ByteCount
 /// *actualCount).
 @DarwinC("_FSWriteFork")
-public func FSWriteFork(_ reference: Int16, _ mode: UInt16, _ offset: Int64, _ count: UInt32, _ buffer: UnsafeRawPointer?,
-                        _ actual: UnsafeMutablePointer<UInt32>?) -> Int16 {
+public func FSWriteFork(_ reference: Int16, _ mode: UInt16, _ offset: Int64, _ count: UInt, _ buffer: UnsafeRawPointer?,
+                        _ actual: UnsafeMutablePointer<UInt>?) -> Int16 {
     actual?.pointee = 0
     guard let fork = fileSystem.fork(reference) else { return MacError.referenceNumber.osErr }
     let position = ForkPosition(mode: mode, offset: offset)
     if count == 0 { return osErr { () throws(MacError) in _ = try fork.seek(position) } }
     let (written, error) = write(fork, buffer, Int(count), at: position)
-    actual?.pointee = UInt32(written)
+    actual?.pointee = UInt(written)
     return error
 }
 
