@@ -17,6 +17,8 @@ reports:
     source: maintainer
     notes: Draws its first screens and runs for as long as it was left, though it crashes in its slideshow in most launches.
 ---
+[Journey on the App Store](https://apps.apple.com/us/app/journey/id1445593893). Its bundle identifier is `AP-Journey`, which is not reverse-DNS, so the page is listed by executable name.
+
 Launch times on the Duet 3, from the start of `perry` to the first frame, for
 the shader preparation in [Documentation/Plans/metal-shader-precompile.md](https://github.com/MillerTechnologyPeru/Perry/blob/master/Documentation/Plans/metal-shader-precompile.md):
 
