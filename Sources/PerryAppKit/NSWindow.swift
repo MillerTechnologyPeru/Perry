@@ -1006,11 +1006,18 @@ open class NSWindow: NSResponder {
     func becomeKeyWindow() {
         if firstResponderObject == objcObject {
             // With no initial responder, as AppKit's first key view: the
-            // text view a window opens to edit in.
-            if let responder = initialFirstResponder ?? rootView.flatMap(NSWindow.firstTextView) { _ = makeFirstResponder(responder) }
+            // text view a window opens to edit in, or its first text field
+            // that can be typed in.
+            if let responder = initialFirstResponder ?? rootView.flatMap(NSWindow.firstTextView) ?? firstEditableField() { _ = makeFirstResponder(responder) }
         }
         NSTableView.refreshEmphasis(around: firstResponderObject)
         notify("windowDidBecomeKey:", Constants.NSWindowDidBecomeKeyNotification)
+    }
+
+    private func firstEditableField() -> NSObject? {
+        keyViews().first { view in
+            view.as(NSTextField.self) != nil && Send.bool(view.objcObject, "isEditable") && Send.bool(view.objcObject, "isEnabled")
+        }
     }
 
     private static func firstTextView(in view: NSView) -> NSObject? {
