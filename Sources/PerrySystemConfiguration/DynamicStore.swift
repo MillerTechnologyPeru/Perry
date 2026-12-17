@@ -22,7 +22,7 @@ public func SCDynamicStoreCopyProxies(_ store: UnsafeMutableRawPointer?) -> Unsa
 }
 
 /// The host name before its first dot.
-private func hostName() -> String {
+func hostName() -> String {
     var buffer = [CChar](repeating: 0, count: 256)
     guard gethostname(&buffer, buffer.count - 1) == 0 else { return "localhost" }
     let name = String(cString: buffer)
