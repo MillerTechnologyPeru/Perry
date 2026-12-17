@@ -82,6 +82,10 @@ enum SDLSession {
         var usable: CGRect
         var density: CGFloat
         var refreshRate: Double
+
+        /// What apps are told the density is: no Mac's is over 2, and an
+        /// app that picks its images by it may have none for more.
+        var backingScale: CGFloat { min(density, 2) }
     }
 
     private static func rect(_ rect: SDLRect) -> CGRect {
