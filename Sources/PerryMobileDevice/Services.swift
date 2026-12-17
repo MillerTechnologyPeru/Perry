@@ -155,6 +155,7 @@ public func AMDeviceSecureStartService(_ device: CFRef?, _ service: CFRef?, _ op
     guard let device = Devices.device(device), let name = CF.text(of: service), let connection else { return AMDError.invalidArgument }
     mobileTrace("AMDeviceSecureStartService \(name)")
     let started = device.startService(name)
+    mobileTrace("AMDeviceSecureStartService \(name) -> \(started.error)")
     guard let made = started.connection else { return started.error }
     connection.pointee = made.object
     return AMDError.success
@@ -164,14 +165,24 @@ public func AMDeviceSecureStartService(_ device: CFRef?, _ service: CFRef?, _ op
 @c(_AMDServiceConnectionSend)
 public func AMDServiceConnectionSend(_ connection: CFRef?, _ bytes: UnsafeRawPointer?, _ count: Int) -> Int {
     guard let service = ServiceConnection.find(connection), let bytes else { return -1 }
-    return service.send(bytes, count: count)
+    let sent = service.send(bytes, count: count)
+    mobileTrace("AMDServiceConnectionSend \(count) -> \(sent) \(preview(bytes, count))")
+    return sent
 }
 
 /// ssize_t AMDServiceConnectionReceive(AMDServiceConnectionRef, void *, size_t).
 @c(_AMDServiceConnectionReceive)
 public func AMDServiceConnectionReceive(_ connection: CFRef?, _ buffer: UnsafeMutableRawPointer?, _ count: Int) -> Int {
     guard let service = ServiceConnection.find(connection), let buffer else { return -1 }
-    return service.receive(into: buffer, count: count, timeout: 30_000)
+    let got = service.receive(into: buffer, count: count, timeout: 30_000)
+    mobileTrace("AMDServiceConnectionReceive \(count) -> \(got) \(got > 0 ? preview(buffer, got) : "")")
+    return got
+}
+
+/// The printable start of some bytes, for the trace.
+private func preview(_ bytes: UnsafeRawPointer, _ count: Int) -> String {
+    let shown = UnsafeRawBufferPointer(start: bytes, count: min(count, 160))
+    return String(shown.map { $0 >= 32 && $0 < 127 ? Character(UnicodeScalar($0)) : "." })
 }
 
 @c(_AMDServiceConnectionInvalidate)
