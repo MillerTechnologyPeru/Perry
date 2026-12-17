@@ -259,6 +259,7 @@ open class CLLocationManager: NSObject {
     /// CLAccuracyAuthorization: full 0.
     @ObjCMethod("accuracyAuthorization") func accuracyAuthorization() -> Int { 0 }
     @ObjCMethod("_limitsPrecision") func limitsPrecision() -> Bool { accuracyAuthorization() != 0 }
+    @ObjCMethod("isAuthorizedForWidgetUpdates") func isAuthorizedForWidgetUpdates() -> Bool { false }
 
     // MARK: Settings
 
