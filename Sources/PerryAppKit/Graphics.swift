@@ -792,15 +792,26 @@ open class NSFont: NSObject {
         publishFontInfo()
         guard let coder else { return }
         let decoded = Coder(coder: coder)
-        let named = NSFont(name: decoded.string("NSName") ?? ".AppleSystemUIFont", size: decoded.double("NSSize"))
+        let named: NSFont
+        if decoded.isKeyed {
+            named = NSFont(name: decoded.string("NSName") ?? ".AppleSystemUIFont", size: decoded.double("NSSize"))
+        } else {
+            let (fontName, fontSize) = FontTypedStream.decode(decoded)
+            named = NSFont(name: fontName ?? ".AppleSystemUIFont", size: fontSize)
+        }
         (name, size, bold, italic) = (named.name, named.size, named.bold, named.italic)
     }
 
-    /// "NSName", "NSSize", and "NSfFlags" as AppKit writes them for a font.
+    /// "NSName", "NSSize", and "NSfFlags" as AppKit writes them for a font;
+    /// to NSArchiver, its typed stream's form.
     @ObjCMethod("encodeWithCoder:")
     func encode(with coder: NSObject?) {
         guard let coder else { return }
         let encoder = Encoder(coder: coder)
+        guard encoder.isKeyed else {
+            FontTypedStream.encode(encoder, name: name, size: size)
+            return
+        }
         encoder.string(name, "NSName")
         encoder.double(Double(size), "NSSize")
         encoder.integer(16, "NSfFlags")
@@ -2530,4 +2541,56 @@ public func drawThreeSectionImage(_ rect: CGRect, _ first: UnsafeMutableRawPoint
     draw(start, 0, left)
     draw(center, left, length - left - right)
     draw(end, length - right, right)
+}
+
+/// NSFont as macOS 27's NSArchiver writes it: an int, the count of the
+/// bytes that follow as an array of chars, which hold two little-endian
+/// 32-bit numbers (6, then the name's length in bytes) and the name in
+/// UTF-16 after its byte order mark, padded to a multiple of 4; then the
+/// size as a float and four chars (0, 1, 0, 0 for the fonts tried).
+enum FontTypedStream {
+    private typealias ArrayF = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafePointer<CChar>, UInt, UnsafeRawPointer) -> Void
+
+    static func encode(_ encoder: Encoder, name: String, size: CGFloat) {
+        var text: [UInt8] = [0xFF, 0xFE]
+        for unit in name.utf16 { text += [UInt8(unit & 0xFF), UInt8(unit >> 8)] }
+        var bytes: [UInt8] = []
+        for number in [UInt32(6), UInt32(text.count)] { withUnsafeBytes(of: number.littleEndian) { bytes += $0 } }
+        bytes += text
+        while bytes.count % 4 != 0 { bytes.append(0) }
+        encoder.value("i", Int32(bytes.count))
+        bytes.withUnsafeBytes { buffer in
+            "c".withCString {
+                unsafeBitCast(ObjCRuntime.msgSend, to: ArrayF.self)(encoder.coder.objcObject, ObjCRuntime.selector("encodeArrayOfObjCType:count:at:"),
+                                                                    $0, UInt(bytes.count), buffer.baseAddress!)
+            }
+        }
+        encoder.value("f", Float(size))
+        for flag: Int8 in [0, 1, 0, 0] { encoder.value("c", flag) }
+    }
+
+    /// The name and size; a name not in this form is nil.
+    static func decode(_ decoded: Coder) -> (String?, CGFloat) {
+        let count = Int(decoded.value("i", Int32(0)))
+        var bytes = [UInt8](repeating: 0, count: max(count, 0))
+        if count > 0 {
+            bytes.withUnsafeMutableBytes { buffer in
+                "c".withCString {
+                    unsafeBitCast(ObjCRuntime.msgSend, to: ArrayF.self)(decoded.coder.objcObject, ObjCRuntime.selector("decodeArrayOfObjCType:count:at:"),
+                                                                        $0, UInt(count), UnsafeRawPointer(buffer.baseAddress!))
+                }
+            }
+        }
+        let size = CGFloat(decoded.value("f", Float(0)))
+        for _ in 0..<4 { _ = decoded.value("c", Int8(0)) }
+        return (name(bytes), size)
+    }
+
+    private static func name(_ bytes: [UInt8]) -> String? {
+        guard bytes.count >= 8 else { return nil }
+        let length = Int(UInt32(bytes[4]) | UInt32(bytes[5]) << 8 | UInt32(bytes[6]) << 16 | UInt32(bytes[7]) << 24)
+        guard length >= 2, 8 + length <= bytes.count, bytes[8] == 0xFF, bytes[9] == 0xFE else { return nil }
+        let units = stride(from: 10, to: 8 + length - 1, by: 2).map { UInt16(bytes[$0]) | UInt16(bytes[$0 + 1]) << 8 }
+        return String(decoding: units, as: UTF16.self)
+    }
 }
