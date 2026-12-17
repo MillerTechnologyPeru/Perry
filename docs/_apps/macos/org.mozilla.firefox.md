@@ -6,6 +6,17 @@ kind: app
 developer: Mozilla
 tags: [C++, ObjC]
 reports:
+  - pr: 796
+    date: 2026-12-17
+    perry: "f81a4fd1"
+    platform: macos
+    cpu: i386
+    app_version: "3.6.28"
+    hardware: HP Notebook
+    os: Debian 12
+    level: 3
+    source: body
+    notes: Runs with no environment flags. A fresh profile starts, the browser window opens, a typed address loads, and the Preferences and About windows render.
   - pr: 783
     date: 2026-12-16
     perry: "27d77c9d"
@@ -29,3 +40,8 @@ typing `http://example.com/` in the address bar loads the page.
 
 The default start page reports "Server not found", because its host no longer
 resolves.
+
+[PR #796](https://github.com/MillerTechnologyPeru/Perry/pull/796) added the
+calls Firefox was missing, so it runs without `PERRY_UNIMPLEMENTED=continue` or
+`PERRY_OBJC_UNRECOGNIZED=continue`. A fresh profile starts, `http://example.com/`
+loads, and the Preferences and About windows render.
