@@ -25,6 +25,18 @@ open class NSLayoutConstraint: NSObject {
     var identifier: String?
     var shouldBeArchived = false
 
+    private typealias GetAssociation = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer) -> UnsafeMutableRawPointer?
+    private typealias SetAssociation = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer?, UInt) -> Void
+    nonisolated(unsafe) private static let animationsKey = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
+    private static let getAssociation = Symbols.symbol("/usr/lib/libobjc.A.dylib", "_objc_getAssociatedObject")
+        .map { unsafeBitCast($0, to: GetAssociation.self) }
+    private static let setAssociation = Symbols.symbol("/usr/lib/libobjc.A.dylib", "_objc_setAssociatedObject")
+        .map { unsafeBitCast($0, to: SetAssociation.self) }
+
+    private final var animationOverrides: NSDictionary? {
+        Self.getAssociation?(objcObject, Self.animationsKey).map(NSDictionary.init)
+    }
+
     @ObjCMethod("init")
     public required override init() { super.init() }
 
@@ -108,6 +120,17 @@ open class NSLayoutConstraint: NSObject {
     @ObjCMethod("multiplier") func constraintMultiplier() -> CGFloat { multiplier }
     /// Changes are made at once: there's no animation to go through.
     @ObjCMethod("animator") func animator() -> NSLayoutConstraint { self }
+    @ObjCMethod("animations")
+    final func animations() -> NSObject { animationOverrides ?? NSMutableDictionary.empty() }
+
+    @ObjCMethod("setAnimations:")
+    final func setAnimations(_ animations: NSObject?) {
+        Self.setAssociation?(objcObject, Self.animationsKey, animations?.objcObject, 3)  // OBJC_ASSOCIATION_COPY_NONATOMIC.
+    }
+
+    @ObjCMethod("animationForKey:")
+    final func animation(forKey key: String) -> NSObject? { animationOverrides?.object(forKey: key) }
+
     @ObjCMethod("constant") func constraintConstant() -> CGFloat { constant }
     @ObjCMethod("setConstant:")
     func setConstant(_ value: CGFloat) {
@@ -432,6 +455,7 @@ enum Layout {
     private static func arrangedByContainer(_ view: NSView) -> Bool {
         if let split = view.superview as? NSSplitView { return split.panes.contains { $0 === view } }
         if let stack = view.superview as? NSStackView { return stack.views.contains { $0 === view } }
+        if view.superview is SplitViewAccessoryPane { return true }
         return false
     }
 
@@ -520,7 +544,14 @@ enum Layout {
             }
             add(box.w, .greaterOrEqual, LayoutSolver.required)
             add(box.h, .greaterOrEqual, LayoutSolver.required)
-            let intrinsic = Send.size(view.objcObject, "intrinsicContentSize")
+            // The stack lays out its own children. Its fitting size supplies
+            // the arranged views' preferred dimensions to the outer solver.
+            let intrinsic: CGSize
+            if let stack = view as? NSStackView, !stack.views.isEmpty {
+                intrinsic = Send.size(view.objcObject, "fittingSize")
+            } else {
+                intrinsic = Send.size(view.objcObject, "intrinsicContentSize")
+            }
             if Trace.enabled { Trace.log("layout: \(view.describedByObject() ?? "?") intrinsic \(intrinsic.width)×\(intrinsic.height)") }
             if intrinsic.width >= 0, view.isHorizontalContentSizeConstraintActive() {
                 add(box.w + -LayoutScalar(intrinsic.width), .greaterOrEqual, weight(view.compressionResistance[0]))
