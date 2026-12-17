@@ -1901,6 +1901,20 @@ bool darwin_MGGetBoolAnswer(const void *key) {
     return false;
 }
 
+int darwin_os_eligibility_get_domain_answer(uint64_t domain, uint64_t *answer,
+                                           void *source, void *status, void *context)
+    DARWIN_SYMBOL(os_eligibility_get_domain_answer);
+int darwin_os_eligibility_get_domain_answer(uint64_t domain, uint64_t *answer,
+                                           void *source, void *status, void *context) {
+    (void)domain;
+    (void)answer;
+    (void)source;
+    (void)status;
+    (void)context;
+    // Eligibility decisions are made by a Darwin system service.
+    return perry_darwin_errno_from_linux(ENOTSUP);
+}
+
 void darwin_abort_report_np(const char *format, ...) DARWIN_SYMBOL(abort_report_np);
 void darwin_abort_report_np(const char *format, ...) {
     va_list args;
