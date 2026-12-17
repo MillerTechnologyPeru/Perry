@@ -18,8 +18,8 @@ static void *work(void *argument) {
             NSNumber *wide = [[NSNumber alloc] initWithDouble:i + 0.5];
             NSNumber *flag = [[NSNumber alloc] initWithBool:i % 2];
             NSValue *range = [[NSValue alloc] initWithBytes:&(NSRange){(NSUInteger)i, 3} objCType:@encode(NSRange)];
-            NSValue *point = [NSValue valueWithPoint:NSMakePoint(i, -i)];
-            total += number.intValue + (long)wide.doubleValue + flag.boolValue + range.rangeValue.location + (long)point.pointValue.x;
+            NSValue *held = [NSValue valueWithNonretainedObject:number];
+            total += number.intValue + (long)wide.doubleValue + flag.boolValue + range.rangeValue.location + (held.nonretainedObjectValue == number ? 1 : 0);
             total += [number isEqualToNumber:@(i)] ? 1 : 0;
             (void)[number copy];
             (void)[range copy];
