@@ -72,7 +72,7 @@ reports:
         caption: Editor on a Unihertz Titan 2
   - pr: 827
     date: 2026-12-17
-    perry: "d91e3301"
+    perry: "2f39d91e"
     platform: macos
     cpu: arm64
     app_version: "2.0.23"
