@@ -80,6 +80,34 @@ static void popUps(void) {
     }
 }
 
+/// A window too small for its boxes, shown by an app with a menu bar, grows
+/// down to fit them if they resist being squeezed more than it holds its size.
+static void fits(float resistance) {
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(100, 300, 300, 60)
+                                                   styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
+                                                     backing:NSBackingStoreBuffered defer:YES];
+    window.releasedWhenClosed = NO;
+    NSView *content = window.contentView;
+    NSButton *last = nil;
+    for (int count = 0; count < 4; count++) {
+        NSButton *box = [NSButton checkboxWithTitle:@"Box" target:nil action:nil];
+        box.translatesAutoresizingMaskIntoConstraints = NO;
+        [box setContentCompressionResistancePriority:resistance forOrientation:NSLayoutConstraintOrientationVertical];
+        [content addSubview:box];
+        [box.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:20].active = YES;
+        [box.topAnchor constraintEqualToAnchor:last ? last.bottomAnchor : content.topAnchor constant:last ? 6 : 20].active = YES;
+        last = box;
+    }
+    [last.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-20].active = YES;
+    CGFloat needed = 40 + 18 + 4 * last.intrinsicContentSize.height, top = NSMaxY(window.frame);
+    [window orderFront:nil];
+    [window layoutIfNeeded];
+    printf("resisting %g: as high as needed %d, unchanged %d, its top kept %d, the last whole %d\n", resistance,
+           content.frame.size.height == needed, content.frame.size.height == 60, NSMaxY(window.frame) == top,
+           last.frame.size.height == last.intrinsicContentSize.height);
+    [window orderOut:nil];
+}
+
 /// A controller whose -init names its nib, as a nib's own objects are made.
 @interface Lobby : NSWindowController
 @end
@@ -146,6 +174,11 @@ int main(void) {
         popUps();
         contentViews();
     controllers();
+    NSMenu *bar = [[NSMenu alloc] initWithTitle:@"Main"];
+    [bar addItemWithTitle:@"Bellhop" action:nil keyEquivalent:@""].submenu = [[NSMenu alloc] initWithTitle:@"Bellhop"];
+    NSApp.mainMenu = bar;
+    fits(750);
+    fits(499);
 #else
         prompts();
         cells();
