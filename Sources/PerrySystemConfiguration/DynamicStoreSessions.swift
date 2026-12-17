@@ -52,6 +52,7 @@ final class DynamicStoreState: @unchecked Sendable {
 
     func watch(_ keys: [String], _ patterns: [String]) {
         lock.withLock { (self.keys, self.patterns) = (Set(keys), patterns) }
+        if !keys.isEmpty || !patterns.isEmpty { DynamicStoreWatcher.shared.watch(self) }
     }
 
     /// The queue to call back on, which retains the session, as it may be all
