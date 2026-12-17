@@ -39,19 +39,7 @@
 #include <unistd.h>
 
 #ifdef __ANDROID__
-// Bionic has no getloadavg before API 29, and a system may not let an app read /proc/loadavg: the loads are 0 then.
-static int getloadavg(double loads[], int count) {
-    FILE *file = fopen("/proc/loadavg", "r");
-    int read = 0;
-    if (file) {
-        double values[3] = {0, 0, 0};
-        read = fscanf(file, "%lf %lf %lf", &values[0], &values[1], &values[2]);
-        fclose(file);
-        for (int i = 0; i < count && i < 3; i++)
-            loads[i] = i < read ? values[i] : 0;
-    }
-    return read > 0 ? (read < count ? read : count) : -1;
-}
+int getloadavg(double loads[], int count); // bionic.c: Bionic has none before API 29
 #endif
 
 typedef uint32_t mach_port_t;
