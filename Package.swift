@@ -18,6 +18,8 @@ let package = Package(
     products: [
         // Loader: runs arm64 iOS and macOS Mach-O binaries on arm64 Linux.
         .executable(name: "perry", targets: ["PerryLoader"]),
+        // Finds an app's Metal libraries and makes what it can of their pipelines ahead of its first launch.
+        .executable(name: "perry-shader-prepare", targets: ["PerryShaderPrepare"]),
         // Darwin libSystem ABI over glibc, loaded by perry as a provider.
         .library(name: "PerrySystem", type: .dynamic, targets: ["PerrySystem"]),
         // Objective-C runtime, the provider for /usr/lib/libobjc.A.dylib.
@@ -218,6 +220,11 @@ let package = Package(
         .executableTarget(
             name: "PerryLoader",
             dependencies: ["PerryLoaderCore"]
+        ),
+        .executableTarget(
+            name: "PerryShaderPrepare",
+            dependencies: ["PerryLoaderCore", "CPerryMetal"],
+            linkerSettings: [.linkedLibrary("dl")]
         ),
         .target(
             name: "PerrySystem",
