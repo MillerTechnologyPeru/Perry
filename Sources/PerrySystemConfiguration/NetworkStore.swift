@@ -14,7 +14,7 @@ import PerryObjCInterop
 // macOS's do unless set otherwise.
 
 /// A value in the store, a property list.
-enum StoreValue {
+enum StoreValue: Equatable {
     case string(String)
     case number(Int32)
     case boolean(Bool)
@@ -245,11 +245,15 @@ enum NetworkStore {
     /// The keys a pattern matches whole, sorted, or nil if it is no regular
     /// expression.
     static func keys(of contents: [String: StoreValue], matching pattern: String) -> [String]? {
+        keys(Array(contents.keys), matching: pattern)
+    }
+
+    static func keys(_ keys: [String], matching pattern: String) -> [String]? {
         var expression = regex_t()
         let whole = (pattern.hasPrefix("^") ? "" : "^") + pattern + (pattern.hasSuffix("$") ? "" : "$")
         guard regcomp(&expression, whole, REG_EXTENDED) == 0 else { return nil }
         defer { regfree(&expression) }
-        return contents.keys.filter { regexec(&expression, $0, 0, nil, 0) == 0 }.sorted()
+        return keys.filter { regexec(&expression, $0, 0, nil, 0) == 0 }.sorted()
     }
 
     /// Whether an interface is an Ethernet one, as Wi-Fi's are, and not a
