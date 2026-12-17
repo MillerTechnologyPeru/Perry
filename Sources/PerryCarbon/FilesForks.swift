@@ -10,46 +10,56 @@ import GraphiteFiles
 // without (FSGetForkCBInfo, FSDeleteFork, FSCreateFileAndOpenForkUnicode).
 // They are Files.swift's FSOpenFork, FSReadFork and the others, for a block.
 
+/// A block's reference number as the open forks' table has it: no number
+/// out of its range is open.
+func reference(_ number: FSIORefNum) -> Int16 { Int16(exactly: number) ?? -1 }
+
 private func openFork(_ block: UnsafeMutablePointer<FSForkIOParam>) -> Int16 {
     FSOpenFork(block.pointee.ref, Int(block.pointee.forkNameLength), block.pointee.forkName, block.pointee.permissions, &block.pointee.forkRefNum)
 }
 
 private func closeFork(_ block: UnsafeMutablePointer<FSForkIOParam>) -> Int16 {
-    FSCloseFork(block.pointee.forkRefNum)
+    FSCloseFork(reference(block.pointee.forkRefNum))
 }
 
 private func readFork(_ block: UnsafeMutablePointer<FSForkIOParam>) -> Int16 {
-    FSReadFork(block.pointee.forkRefNum, block.pointee.positionMode, block.pointee.positionOffset, block.pointee.requestCount,
-               block.pointee.buffer, &block.pointee.actualCount)
+    var count: UInt = 0
+    let error = FSReadFork(reference(block.pointee.forkRefNum), block.pointee.positionMode, block.pointee.positionOffset,
+                           UInt(block.pointee.requestCount), block.pointee.buffer, &count)
+    block.pointee.actualCount = UInt32(count)
+    return error
 }
 
 private func writeFork(_ block: UnsafeMutablePointer<FSForkIOParam>) -> Int16 {
-    FSWriteFork(block.pointee.forkRefNum, block.pointee.positionMode, block.pointee.positionOffset, block.pointee.requestCount,
-                UnsafeRawPointer(block.pointee.buffer), &block.pointee.actualCount)
+    var count: UInt = 0
+    let error = FSWriteFork(reference(block.pointee.forkRefNum), block.pointee.positionMode, block.pointee.positionOffset,
+                            UInt(block.pointee.requestCount), UnsafeRawPointer(block.pointee.buffer), &count)
+    block.pointee.actualCount = UInt32(count)
+    return error
 }
 
 private func forkSize(_ block: UnsafeMutablePointer<FSForkIOParam>) -> Int16 {
-    FSGetForkSize(block.pointee.forkRefNum, &block.pointee.positionOffset)
+    FSGetForkSize(reference(block.pointee.forkRefNum), &block.pointee.positionOffset)
 }
 
 private func setForkSize(_ block: UnsafeMutablePointer<FSForkIOParam>) -> Int16 {
-    FSSetForkSize(block.pointee.forkRefNum, block.pointee.positionMode, block.pointee.positionOffset)
+    FSSetForkSize(reference(block.pointee.forkRefNum), block.pointee.positionMode, block.pointee.positionOffset)
 }
 
 private func forkPosition(_ block: UnsafeMutablePointer<FSForkIOParam>) -> Int16 {
-    FSGetForkPosition(block.pointee.forkRefNum, &block.pointee.positionOffset)
+    FSGetForkPosition(reference(block.pointee.forkRefNum), &block.pointee.positionOffset)
 }
 
 private func setForkPosition(_ block: UnsafeMutablePointer<FSForkIOParam>) -> Int16 {
-    FSSetForkPosition(block.pointee.forkRefNum, block.pointee.positionMode, block.pointee.positionOffset)
+    FSSetForkPosition(reference(block.pointee.forkRefNum), block.pointee.positionMode, block.pointee.positionOffset)
 }
 
 private func flushFork(_ block: UnsafeMutablePointer<FSForkIOParam>) -> Int16 {
-    FSFlushFork(block.pointee.forkRefNum)
+    FSFlushFork(reference(block.pointee.forkRefNum))
 }
 
 private func allocateFork(_ block: UnsafeMutablePointer<FSForkIOParam>) -> Int16 {
-    FSAllocateFork(block.pointee.forkRefNum, block.pointee.allocationFlags, block.pointee.positionMode, block.pointee.positionOffset,
+    FSAllocateFork(reference(block.pointee.forkRefNum), block.pointee.allocationFlags, block.pointee.positionMode, block.pointee.positionOffset,
                    block.pointee.allocationAmount, &block.pointee.allocationAmount)
 }
 
@@ -96,7 +106,7 @@ public func FSDeleteFork(_ ref: UnsafeRawPointer?, _ nameLength: Int, _ forkName
 @c(_FSCreateFileAndOpenForkUnicode)
 public func FSCreateFileAndOpenForkUnicode(_ parent: UnsafeRawPointer?, _ length: Int, _ name: UnsafePointer<UInt16>?, _ which: UInt32,
                                            _ info: UnsafeRawPointer?, _ forkNameLength: Int, _ forkName: UnsafePointer<UInt16>?, _ permission: Int8,
-                                           _ reference: UnsafeMutablePointer<Int16>?, _ newRef: UnsafeMutableRawPointer?) -> Int32 {
+                                           _ reference: UnsafeMutablePointer<FSIORefNum>?, _ newRef: UnsafeMutableRawPointer?) -> Int32 {
     var ref = FSRef()
     let created = withUnsafeMutableBytes(of: &ref) { FSCreateFileUnicode(parent, length, name, which, info, $0.baseAddress, nil) }
     guard created == 0 else { return Int32(created) }
@@ -157,14 +167,20 @@ private func forkControlBlock(desired: Int16, volume: Int16, iterator: UnsafeMut
 /// short *iterator, FSIORefNum *actualRefNum, FSForkInfo *forkInfo, FSRef
 /// *ref, HFSUniStr255 *outForkName).
 @c(_FSGetForkCBInfo)
-public func FSGetForkCBInfo(_ desired: Int16, _ volume: Int16, _ iterator: UnsafeMutablePointer<Int16>?, _ actual: UnsafeMutablePointer<Int16>?,
+public func FSGetForkCBInfo(_ desired: Int16, _ volume: Int16, _ iterator: UnsafeMutablePointer<Int16>?, _ actual: UnsafeMutablePointer<FSIORefNum>?,
                             _ info: UnsafeMutablePointer<FSForkInfo>?, _ ref: UnsafeMutableRawPointer?, _ name: UnsafeMutablePointer<HFSUniStr255>?) -> Int16 {
-    forkControlBlock(desired: desired, volume: volume, iterator: iterator, actual: actual, info: info, ref: ref, name: name)
+    var found: Int16 = 0
+    let error = forkControlBlock(desired: desired, volume: volume, iterator: iterator, actual: &found, info: info, ref: ref, name: name)
+    if found != 0 { actual?.pointee = FSIORefNum(found) }
+    return error
 }
 
 private func forkControlBlock(_ block: UnsafeMutablePointer<FSForkCBInfoParam>) -> Int16 {
-    forkControlBlock(desired: block.pointee.desiredRefNum, volume: block.pointee.volumeRefNum, iterator: &block.pointee.iterator,
-                     actual: &block.pointee.actualRefNum, info: block.pointee.forkInfo, ref: block.pointee.ref, name: block.pointee.forkName)
+    var position = reference(block.pointee.iterator)
+    let error = forkControlBlock(desired: reference(block.pointee.desiredRefNum), volume: block.pointee.volumeRefNum, iterator: &position,
+                                 actual: &block.pointee.actualRefNum, info: block.pointee.forkInfo, ref: block.pointee.ref, name: block.pointee.forkName)
+    block.pointee.iterator = FSIORefNum(position)
+    return error
 }
 
 @c(_PBOpenForkSync) public func PBOpenForkSync(_ block: UnsafeMutablePointer<FSForkIOParam>?) -> Int16 { perform(block, asynchronous: false, openFork) }
