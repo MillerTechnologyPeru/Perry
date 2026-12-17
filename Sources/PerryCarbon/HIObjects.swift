@@ -92,8 +92,12 @@ final class ObjectInfo {
         }
     }
 
-    /// kEventHIObjectDestruct to each class it has data of, the last first.
+    /// kEventHIObjectDestruct to the handlers installed on it, where a program
+    /// lets go of what it keeps for it, and then to each class it has data of,
+    /// the last first.
     static func destroy(_ object: UnsafeMutableRawPointer) {
+        let event = ViewEvent(ViewEvent.object, 3)
+        _ = carbon_event_send(event.pointer, eventTarget(of: object))
         if let info = all[object], let type = info.type {
             for each in type.lineage.reversed() {
                 guard let handler = each.handler, let data = info.data[each.identifier], handler.takes(ViewEvent.object, 3) else { continue }
