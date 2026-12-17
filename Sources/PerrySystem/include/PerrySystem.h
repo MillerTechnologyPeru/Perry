@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/types.h>
+#include <time.h>
 
 // libPerrySystem: the Darwin libSystem ABI implemented over glibc.
 //
