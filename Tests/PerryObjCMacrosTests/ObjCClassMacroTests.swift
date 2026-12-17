@@ -189,7 +189,7 @@ private func expect(_ source: String, expands expanded: String, diagnostics: [Di
                                 return UInt16.objCResult(this.character(at: UInt.objCValue(argument: a0)).objCReturnValue())
                             } as @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?, UInt.ObjCType) -> UInt16.ObjCResultType, to: UnsafeRawPointer.self), isClassMethod: false)
                     registrar.addMethod("initWithCapacity:", types: ObjCTypeEncoding.method(returning: NSMutableString.self, arguments: [UInt.self]), implementation: unsafeBitCast({ (receiver: UnsafeMutableRawPointer?, _: UnsafeRawPointer?, a0: UInt.ObjCType) -> NSMutableString.ObjCResultType in
-                                let this = NSMutableString.objCInstance(receiver!, ownership: .adopt);
+                                let this = NSMutableString.objCInstance(receiver!, ownership: .adopt, initializing: true);
                                 return NSMutableString.objCResult(this.initialize(capacity: UInt.objCValue(argument: a0)).objCOwnedReturnValue())
                             } as @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?, UInt.ObjCType) -> NSMutableString.ObjCResultType, to: UnsafeRawPointer.self), isClassMethod: false)
                     registrar.addMethod("release", types: ObjCTypeEncoding.method(returning: nil, arguments: []), implementation: unsafeBitCast({ (receiver: UnsafeMutableRawPointer?, _: UnsafeRawPointer?) -> Void in
