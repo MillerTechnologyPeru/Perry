@@ -5,7 +5,7 @@
     <application android:label="Perry" android:debuggable="true" android:hasCode="true" android:extractNativeLibs="true">
         <activity android:name="dev.perry.app.PerryActivity" android:exported="true"
                   android:configChanges="keyboardHidden|keyboard|orientation|screenSize|screenLayout|uiMode|smallestScreenSize|density|navigation"
-                  android:launchMode="singleTask">
+                  android:launchMode="singleTask" android:windowSoftInputMode="adjustResize">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
     </application>
