@@ -3,7 +3,7 @@
 Status: phase 1 measured, and it says that making a pipeline is cheap and a
 cache that has it saves little (see "Phase 1: measured"); the phases are built
 anyway, one pull request each, and the last one reports what they save. Phase 2
-is built (see "Phase 2: the helper"). Test game: Oceanhorn: Chronos Dungeon (iOS, decrypted copy supplied
+and phase 3 are built (see "Phase 2: the helper" and "Phase 3: the loader and the window"). Test game: Oceanhorn: Chronos Dungeon (iOS, decrypted copy supplied
 by the tester; never stored in the repository).
 
 ## Goal
@@ -163,6 +163,29 @@ and is left out from then on.
 On the Duet 3, Journey (480 functions: 229 vertex, 229 fragment, 22 kernels) takes
 0.6 s the first time and 0.3 s to find the stamp current. Pocket Mortys has no
 library in its bundle, so there is nothing to find.
+
+## Phase 3: the loader and the window
+
+After `enter_container` and the change to `/`, the loader runs
+`perry-shader-prepare --launch <App.app>` and waits for it, whatever becomes of
+it (`PERRY_SHADER_PREPARE` names the program; beside `perry` by default;
+`PERRY_METAL_PREPARE=0` skips it, `force` ignores the stamp, `headless` works with
+no window). The helper looks for libraries first, which an app without any ends
+at once, then for a display: with none it does nothing and the app starts.
+
+The window is not the alert the plan described. A native Perry program has no
+UIKit to make a `UIAlertController` with: that lives in providers that a Mach-O
+app loads. The window is SDL3's, opened at run time, drawn with SDL's debug font:
+a title, the explanation, "Found 1 library, 480 functions - Converting 22 of 22",
+a bar and a Skip button. It looks like a progress dialog and not like an iOS
+alert. The same text could be drawn by Perry's UIKit once a Mach-O program can be
+built for it on Linux.
+
+Skip, Escape or closing the window starts the app and writes no stamp. A step
+that goes two minutes without anything changing is given up on: the helper
+exits, the kernel stays in `converting`, and the next run skips it.
+`PERRY_SHADER_PREPARE_SLOW=<ms>` waits that long before each kernel and
+`PERRY_SHADER_PREPARE_SNAPSHOT=<file>` saves the window as a BMP, to see it.
 
 ## Risks and open questions
 
