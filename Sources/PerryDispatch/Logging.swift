@@ -1,4 +1,4 @@
-#if os(Android)
+#if canImport(AndroidLogging)
 import AndroidLogging
 #endif
 import CPerryDispatch
@@ -343,7 +343,7 @@ enum Logging {
         let thread = perry_dispatch_thread_id()
         let line = "\(String(cString: stamp)).\(String(repeating: "0", count: max(0, 6 - micros.count)) + micros) "
             + "\(name)[\(getpid()):\(thread)]\(level)\(scope) \(text)\n"
-        #if os(Android)
+        #if canImport(AndroidLogging)
         // logcat stamps the line with the time, process and thread, and has levels of its own.
         let priority: AndroidLogger.Priority = switch type {
         case debug: .debug
