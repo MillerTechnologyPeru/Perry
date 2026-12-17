@@ -416,6 +416,8 @@ final class WindowViews {
     func update() {
         let place = Self.place(of: window)
         tree.place(structure: place.structure, content: place.content)
+        // A program's own frame is as big as the window, and places its content.
+        if let frame, frame.view.tree === tree { frame.view.setFrame(tree.root.bounds) }
         let wasVisible = tree.isVisible
         tree.isVisible = window.pointee.visible
         own[0].placeAll(redraws: tree.isVisible && !wasVisible)
