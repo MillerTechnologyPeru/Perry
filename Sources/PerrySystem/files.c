@@ -2268,6 +2268,12 @@ darwin_sysdir_state darwin_sysdir_start_search_path_enumeration(int directory, i
     return (domains & 1) ? ((unsigned)directory << 8) | 1 : 0;
 }
 
+darwin_sysdir_state darwin_sysdir_start_search_path_enumeration_private(int directory, int domains)
+    DARWIN_SYMBOL(sysdir_start_search_path_enumeration_private);
+darwin_sysdir_state darwin_sysdir_start_search_path_enumeration_private(int directory, int domains) {
+    return darwin_sysdir_start_search_path_enumeration(directory, domains);
+}
+
 static const char *sysdir_user_path(int directory) {
     switch (directory) {
         case 1: case 100: return "~/Applications";
