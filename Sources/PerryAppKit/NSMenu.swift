@@ -33,6 +33,8 @@ open class NSMenu: NSObject {
     /// Not retained.
     var supermenu: UnsafeMutableRawPointer?
     var delegate: UnsafeMutableRawPointer?
+    /// The pop-up button's cell that shows the menu, the last of several.
+    let popUpCell = WeakObject()
     var autoenablesItems = true
     private var menuChangedMessagesEnabled = true
     var font: NSFont?
