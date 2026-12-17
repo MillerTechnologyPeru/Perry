@@ -64,6 +64,27 @@ reports:
     screenshots:
       - url: https://github.com/user-attachments/assets/98ab9d69-05cb-4001-9a0a-55efbd6c2ea9
         caption: The topology, the base station's name removed from the picture
+  - pr: 816
+    date: 2026-12-17
+    perry: "eb88a308"
+    platform: ios
+    cpu: arm64
+    app_version: "1.3.6"
+    hardware: OnePlus 6T
+    os: Debian 13
+    env:
+      - "PERRY_UNIMPLEMENTED=continue"
+    level: 3
+    source: body
+    notes: >-
+      Everything that works before signing in does: the Internet's details,
+      the base station's network and hardware information, the same as on an
+      iPhone, and the password prompt. Signing in was not tried.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/484d427d-2bba-498d-9593-19386390d465
+        caption: The Internet's details
+      - url: https://github.com/user-attachments/assets/f31b2730-d3e7-47fb-8532-434989cb777a
+        caption: The password prompt, the names removed from the picture
 ---
 
 Finding base stations needs Avahi running, and a firewall that lets in UDP
