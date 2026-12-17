@@ -1,3 +1,6 @@
+#if os(Android)
+import AndroidLogging
+#endif
 import CPerryDispatch
 import Glibc
 import PerryObjCInterop
@@ -340,7 +343,18 @@ enum Logging {
         let thread = perry_dispatch_thread_id()
         let line = "\(String(cString: stamp)).\(String(repeating: "0", count: max(0, 6 - micros.count)) + micros) "
             + "\(name)[\(getpid()):\(thread)]\(level)\(scope) \(text)\n"
+        #if os(Android)
+        // logcat stamps the line with the time, process and thread, and has levels of its own.
+        let priority: AndroidLogger.Priority = switch type {
+        case debug: .debug
+        case error: .error
+        case fault: .fatal
+        default: .info
+        }
+        try? AndroidLogger(tag: "Perry", priority: priority).log("\(name)\(scope) \(text)")
+        #else
         line.withCString { _ = write(2, $0, strlen($0)) }
+        #endif
         let formatString = format.map { String(cString: $0) } ?? text
         Records.add(Record(time: Double(now.tv_sec) + Double(now.tv_nsec) / 1e9, type: type,
                            subsystem: state(log)?.subsystem ?? "", category: state(log)?.category ?? "",
