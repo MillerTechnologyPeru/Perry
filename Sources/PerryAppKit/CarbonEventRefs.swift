@@ -14,6 +14,13 @@ import PerryObjCInterop
 /// Graphite's event class and kind, apart from NSEvent's type.
 typealias CarbonEventType = GraphiteEvents.EventType
 
+// AppKit dispatches NSEvents from SDL and does not keep a native CGEvent
+// queue. Polls from Carbon clients leave AppKit's pending input in place.
+@c(__AcquireMatchingCGEvent)
+public func AcquireMatchingCGEvent(_ after: UnsafeRawPointer?, _ remove: Bool, _ predicate: UnsafeRawPointer?) -> UnsafeMutableRawPointer? {
+    nil
+}
+
 private let noErr: Int32 = 0
 private let paramErr: Int32 = -50
 /// errAECoercionFail.
@@ -136,6 +143,10 @@ public func GetCurrentEvent() -> UnsafeMutableRawPointer? { App.shared?.currentE
 /// UInt32 GetCurrentKeyModifiers(void): the modifier keys down now.
 @c(_GetCurrentKeyModifiers)
 public func GetCurrentKeyModifiers() -> UInt32 { carbonModifiers(NSEvent.currentModifierFlags) }
+
+/// The pressed mouse buttons, with the primary button in bit zero.
+@c(_GetCurrentEventButtonState)
+public func GetCurrentEventButtonState() -> UInt32 { UInt32(truncatingIfNeeded: MouseButtons.pressed) }
 
 // MARK: - Parameters
 
