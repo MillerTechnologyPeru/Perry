@@ -9,6 +9,15 @@
 #include <stdint.h>
 #include <time.h>
 
+#ifdef __ANDROID__
+// Bionic has no thread cancellation, so there is no state to disable.
+#define PTHREAD_CANCEL_DISABLE 0
+static int pthread_setcancelstate(int state, int *old) {
+    if (old) *old = 0;
+    return 0;
+}
+#endif
+
 enum { COMPARE32 = 1, COMPARE64 = 5, WAKE_ALL = 0x100, NO_ERRNO = 0x01000000 };
 struct waiter {
     void *address;
