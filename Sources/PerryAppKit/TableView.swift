@@ -404,7 +404,12 @@ open class NSTableView: NSControl {
 
     // MARK: Rows
 
-    @ObjCMethod("numberOfRows") func numberOfRows() -> Int { rowCount }
+    @ObjCMethod("numberOfRows")
+    func numberOfRows() -> Int {
+        // Bound rows are there as soon as they're bound.
+        if !loaded, hasBoundContent { reloadData() }
+        return rowCount
+    }
     @ObjCMethod("rowHeight") func tableRowHeight() -> CGFloat { rowHeight }
     @ObjCMethod("setRowHeight:") func setRowHeight(_ value: CGFloat) { rowHeight = value; tile() }
     @ObjCMethod("intercellSpacing") func tableIntercellSpacing() -> CGSize { intercellSpacing }
@@ -1529,6 +1534,8 @@ open class NSTableColumn: NSObject {
     var editable = true
     var sortDescriptorPrototype: NSObject?
     var headerToolTip: String?
+    /// The column's "value" binding, which gives each row's value.
+    weak var valueBinding: _PerryBinding?
     /// Not retained.
     var tableViewObject: UnsafeMutableRawPointer?
 
