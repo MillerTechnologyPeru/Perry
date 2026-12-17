@@ -11,6 +11,11 @@ final class ServiceConnection: @unchecked Sendable {
     let object: CFRef
     private let lock = Lock()
     private var client: Handle?
+    /// The program's end of a socket pair, and ours, which two threads join
+    /// to the service: AFC is run over a descriptor.
+    private var programSocket: Int32 = -1
+    private var bridgeSocket: Int32 = -1
+    private var bridging = false
     /// Keeps the device, and so its usbmuxd connection, open.
     private let device: Device
 
@@ -67,7 +72,73 @@ final class ServiceConnection: @unchecked Sendable {
         return Int(received)
     }
 
+    /// A descriptor the program reads and writes the service's bytes on.
+    func socket() -> Int32 {
+        lock.withLock {
+            if programSocket >= 0 { return programSocket }
+            var pair: [Int32] = [-1, -1]
+            guard client != nil, socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &pair) == 0 else { return -1 }
+            (programSocket, bridgeSocket, bridging) = (pair[0], pair[1], true)
+            // Each thread holds a reference until it ends.
+            for toDevice in [false, true] {
+                let context = Unmanaged.passRetained(self).toOpaque()
+                var thread = pthread_t()
+                let started = pthread_create(&thread, nil, toDevice ? { argument in
+                    let service = Unmanaged<ServiceConnection>.fromOpaque(argument!)
+                    service.takeUnretainedValue().pump(toDevice: true)
+                    service.release()
+                    return nil
+                } : { argument in
+                    let service = Unmanaged<ServiceConnection>.fromOpaque(argument!)
+                    service.takeUnretainedValue().pump(toDevice: false)
+                    service.release()
+                    return nil
+                }, context)
+                if started == 0 { pthread_detach(thread) } else { Unmanaged<ServiceConnection>.fromOpaque(context).release() }
+            }
+            return programSocket
+        }
+    }
+
+    /// Moves bytes between the socket and the service until either closes.
+    private func pump(toDevice: Bool) {
+        var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+        while lock.withLock({ bridging }) {
+            if toDevice {
+                var poll = pollfd(fd: bridgeSocket, events: Int16(POLLIN), revents: 0)
+                guard Glibc.poll(&poll, 1, 500) >= 0 else { break }
+                guard poll.revents & Int16(POLLIN) != 0 else {
+                    if poll.revents & Int16(POLLHUP | POLLERR) != 0 { break }
+                    continue
+                }
+                let count = read(bridgeSocket, &buffer, buffer.count)
+                guard count > 0, send(buffer, count: count) == count else { break }
+            } else {
+                let count = receive(into: &buffer, count: buffer.count, timeout: 500)
+                if count < 0 { break }
+                if count == 0 { continue }
+                var done = 0
+                while done < count {
+                    let written = write(bridgeSocket, Array(buffer[done..<count]), count - done)
+                    if written <= 0 { return endBridge() }
+                    done += written
+                }
+            }
+        }
+        endBridge()
+    }
+
+    private func endBridge() {
+        lock.withLock {
+            guard bridging else { return }
+            bridging = false
+            if bridgeSocket >= 0 { close(bridgeSocket) }
+            bridgeSocket = -1
+        }
+    }
+
     func invalidate() {
+        endBridge()
         lock.withLock {
             if let client { _ = IMD.serviceFree?(client) }
             client = nil
@@ -108,10 +179,10 @@ public func AMDServiceConnectionInvalidate(_ connection: CFRef?) {
     ServiceConnection.find(connection)?.invalidate()
 }
 
-/// int AMDServiceConnectionGetSocket(AMDServiceConnectionRef): -1, until the
-/// connection's descriptor is reachable.
+/// int AMDServiceConnectionGetSocket(AMDServiceConnectionRef): a descriptor
+/// for the connection, which a thread of ours joins to the service.
 @c(_AMDServiceConnectionGetSocket)
-public func AMDServiceConnectionGetSocket(_ connection: CFRef?) -> Int32 { -1 }
+public func AMDServiceConnectionGetSocket(_ connection: CFRef?) -> Int32 { ServiceConnection.find(connection)?.socket() ?? -1 }
 
 @c(_AMDServiceConnectionGetSecureIOContext)
 public func AMDServiceConnectionGetSecureIOContext(_ connection: CFRef?) -> CFRef? { nil }
