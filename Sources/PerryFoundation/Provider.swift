@@ -1,4 +1,4 @@
-#if os(Android)
+#if canImport(AndroidLogging)
 import AndroidLogging
 #endif
 import CPerryFoundation
@@ -124,7 +124,7 @@ enum EmptyCollections {
 /// Writes one NSLog line to stderr in Foundation's format:
 /// "2026-11-01 21:30:00.123 App[pid:tid] message".
 func log(_ message: String) {
-    #if os(Android)
+    #if canImport(AndroidLogging)
     // logcat stamps the line with the time, process and thread.
     var text = message
     while text.hasSuffix("\n") { text.removeLast() }
