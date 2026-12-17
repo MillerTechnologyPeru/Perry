@@ -1,5 +1,5 @@
 {
-  "originHash" : "843284e6879105b4d714b0651cfd48706e160b934f26f2a7b9cf6ba5506a60ee",
+  "originHash" : "96f3f25de0215a70cad1d3ea2d409ea791d18948519a6c484d1727886e86e051",
   "pins" : [
     {
       "identity" : "cacao",
@@ -159,8 +159,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-collections",
       "state" : {
-        "revision" : "1fafba0208bc3daf47ecd707fc41d2f40c4337e7",
-        "version" : "1.7.7"
+        "revision" : "c423e344e9d88520855da70b8e51c38624895e8b",
+        "version" : "1.7.8"
       }
     },
     {
@@ -249,7 +249,7 @@
       "location" : "https://github.com/PureSwift/swift-scene.git",
       "state" : {
         "branch" : "master",
-        "revision" : "50ae84fa344e4b4a0c96206c731eb76037acac90"
+        "revision" : "a211d9496400120d8ed0c8ad7ba2737acf2c8aff"
       }
     },
     {
