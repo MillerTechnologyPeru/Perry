@@ -14,6 +14,8 @@ enum Process {
     nonisolated(unsafe) static var bundlePath: String?
     /// The main executable's Mach-O header, once the loader has mapped it.
     nonisolated(unsafe) static var mainHeader: UnsafeRawPointer?
+    /// The main executable's Mach-O platform, supplied by the loader.
+    nonisolated(unsafe) static var platform: UInt32 = 0
     nonisolated(unsafe) private static var buildSDKVersion: NSOperatingSystemVersion?
     /// The SDK the main executable was built with, from LC_BUILD_VERSION.
     nonisolated(unsafe) static var sdkVersion = NSOperatingSystemVersion(majorVersion: 18, minorVersion: 0, patchVersion: 0)
@@ -24,6 +26,7 @@ enum Process {
         if let path = info.executable_path { executablePath = String(cString: path) }
         bundlePath = info.bundle_path.map { String(cString: $0) }
         mainHeader = info.main_header.map { UnsafeRawPointer($0) }
+        platform = info.version >= 4 ? info.main_platform : 0
         if let header = info.main_header {
             // MH_MAGIC_64: a 64-bit program.
             let is64Bit = UnsafeRawPointer(header).load(as: UInt32.self) == 0xfeed_facf
