@@ -161,6 +161,10 @@ typedef struct agl_context {
     void *rend;
     const void *disp[759];
     id context;
+    // AGL_BUFFER_RECT: the part of the drawable drawn to, from its bottom
+    // left, once it is enabled.
+    GLint buffer_rect[4];
+    GLboolean buffer_rect_set, buffer_rect_enabled;
     uint32_t magic;
     struct agl_context *next;
 } agl_context;
@@ -324,24 +328,50 @@ GLboolean perry_aglUpdateContext(id context) {
     return 1;
 }
 
-// The swap interval is the context's; a buffer or swap rectangle, the
-// whole drawable here, and the other options change nothing.
+static agl_context *agl_from(id context) {
+    agl_context *agl = context;
+    return agl && agl->magic == AGL_CONTEXT_MAGIC ? agl : NULL;
+}
+
+static void place_buffer(agl_context *agl) {
+    const GLint *rect = agl->buffer_rect_set && agl->buffer_rect_enabled ? agl->buffer_rect : NULL;
+    ((void (*)(id, SEL, const GLint *))msg_send)(agl->context, SELECTOR("_perrySetBufferRect:"), rect);
+}
+
+// The swap interval and the buffer rectangle are the context's; the other
+// options change nothing.
 GLboolean perry_aglSetInteger(id context, GLenum name, const GLint *values) AGL_SYMBOL(aglSetInteger);
 GLboolean perry_aglSetInteger(id context, GLenum name, const GLint *values) {
+    agl_context *agl = agl_from(context);
     context = ns_context(context);
     if (!context || !ready()) return fail(AGL_BAD_CONTEXT);
     if (name == AGL_SWAP_INTERVAL) {
         if (!values) return fail(AGL_BAD_VALUE);
         ((void (*)(id, SEL, const GLint *, long))msg_send)(context, SELECTOR("setValues:forParameter:"), values, 222);
+    } else if (name == AGL_BUFFER_RECT && agl) {
+        if (!values || values[2] < 0 || values[3] < 0) return fail(AGL_BAD_VALUE);
+        memcpy(agl->buffer_rect, values, sizeof agl->buffer_rect);
+        agl->buffer_rect_set = 1;
+        if (agl->buffer_rect_enabled) place_buffer(agl);
+    }
+    return 1;
+}
+
+static GLboolean enable(id context, GLenum name, GLboolean enabled) {
+    if (!context || !ready()) return fail(AGL_BAD_CONTEXT);
+    agl_context *agl = agl_from(context);
+    if (name == AGL_BUFFER_RECT && agl && agl->buffer_rect_enabled != enabled) {
+        agl->buffer_rect_enabled = enabled;
+        place_buffer(agl);
     }
     return 1;
 }
 
 GLboolean perry_aglEnable(id context, GLenum name) AGL_SYMBOL(aglEnable);
-GLboolean perry_aglEnable(id context, GLenum name) { (void)name; return context ? 1 : fail(AGL_BAD_CONTEXT); }
+GLboolean perry_aglEnable(id context, GLenum name) { return enable(context, name, 1); }
 
 GLboolean perry_aglDisable(id context, GLenum name) AGL_SYMBOL(aglDisable);
-GLboolean perry_aglDisable(id context, GLenum name) { (void)name; return context ? 1 : fail(AGL_BAD_CONTEXT); }
+GLboolean perry_aglDisable(id context, GLenum name) { return enable(context, name, 0); }
 
 GLint perry_aglGetVirtualScreen(id context) AGL_SYMBOL(aglGetVirtualScreen);
 GLint perry_aglGetVirtualScreen(id context) { (void)context; return 0; }
@@ -410,11 +440,14 @@ GLboolean perry_aglDescribePixelFormat(id format, GLint attribute, GLint *value)
 // they've not been set.
 GLboolean perry_aglGetInteger(id context, GLenum name, GLint *values) AGL_SYMBOL(aglGetInteger);
 GLboolean perry_aglGetInteger(id context, GLenum name, GLint *values) {
+    agl_context *agl = agl_from(context);
     context = ns_context(context);
     if (!context || !ready()) return fail(AGL_BAD_CONTEXT);
     if (!values) return fail(AGL_BAD_VALUE);
     if (name == AGL_SWAP_INTERVAL) {
         ((void (*)(id, SEL, GLint *, long))msg_send)(context, SELECTOR("getValues:forParameter:"), values, 222);
+    } else if (name == AGL_BUFFER_RECT && agl) {
+        memcpy(values, agl->buffer_rect, sizeof agl->buffer_rect);
     } else if (name == AGL_SWAP_RECT || name == AGL_BUFFER_RECT) {
         values[0] = values[1] = values[2] = values[3] = 0;
     } else {

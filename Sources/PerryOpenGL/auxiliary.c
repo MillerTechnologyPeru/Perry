@@ -65,6 +65,7 @@ static struct {
     void (*ColorMask)(unsigned char, unsigned char, unsigned char, unsigned char);
     void (*ReadPixels)(int, int, int, int, unsigned, unsigned, void *);
     void (*PixelStorei)(unsigned, int);
+    void (*BindBuffer)(unsigned, unsigned);
 } gl;
 
 static bool load(void) {
@@ -78,6 +79,8 @@ static bool load(void) {
                LOAD(BlitFramebuffer) && LOAD(IsEnabled) && LOAD(Enable) && LOAD(Disable) && LOAD(Clear) &&
                LOAD(ClearColor) && LOAD(GetFloatv) && LOAD(GetBooleanv) && LOAD(ColorMask) && LOAD(ReadPixels) &&
                LOAD(PixelStorei);
+    // Without buffer objects there are none to unbind.
+    (void)LOAD(BindBuffer);
 #undef LOAD
     loaded = all ? 1 : -1;
     return all;
@@ -396,6 +399,30 @@ static void snapshot(void) {
         fclose(file);
     }
     free(pixels);
+}
+
+void perry_opengl_read_window(void *pixels, int width, int height) {
+    if (!pixels || width <= 0 || height <= 0 || !load()) return;
+    // Where the program's own reading puts rows: lengths, skips, alignment.
+    static const unsigned stores[] = {0x0D02, 0x0D03, 0x0D04, 0x0D05};
+    int saved[4] = {0, 0, 0, 4}, framebuffer = 0, buffer = GL_BACK, pack = 0;
+    gl.GetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &framebuffer);
+    if (gl.BindBuffer) {
+        gl.GetIntegerv(0x88ED /* GL_PIXEL_PACK_BUFFER_BINDING */, &pack);
+        if (pack) gl.BindBuffer(0x88EB /* GL_PIXEL_PACK_BUFFER */, 0);
+    }
+    for (int index = 0; index < 4; index++) {
+        gl.GetIntegerv(stores[index], &saved[index]);
+        gl.PixelStorei(stores[index], index == 3 ? 4 : 0);
+    }
+    gl.BindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    gl.GetIntegerv(GL_READ_BUFFER, &buffer);
+    gl.ReadBuffer(GL_BACK);
+    gl.ReadPixels(0, 0, width, height, 0x80E1 /* GL_BGRA */, GL_UNSIGNED_BYTE, pixels);
+    gl.ReadBuffer((unsigned)buffer);
+    gl.BindFramebuffer(GL_READ_FRAMEBUFFER, (unsigned)framebuffer);
+    for (int index = 0; index < 4; index++) gl.PixelStorei(stores[index], saved[index]);
+    if (pack) gl.BindBuffer(0x88EB, (unsigned)pack);
 }
 
 static void before_swap(int width, int height);

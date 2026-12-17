@@ -1288,6 +1288,17 @@ open class NSWindow: NSResponder {
         makeSDLWindow(hidden: !visible)
     }
 
+    /// A context that may have drawn to the whole window draws to part of it
+    /// now: the window has a renderer again, unless it is OpenGL's still.
+    func openGLLeft() {
+        guard drawsWithOpenGL, openGLView == nil else { return }
+        drawsWithOpenGL = false
+        guard sdlWindow != nil, renderer == nil else { return }
+        destroySDLWindow()
+        makeSDLWindow(hidden: !visible)
+        Windows.layersChanged()
+    }
+
     /// SDL's X11 windows wait for their map events, which only the main
     /// thread's event pump sees: windows are made and destroyed there.
     private func makeSDLWindow(hidden: Bool) {
@@ -1509,6 +1520,10 @@ open class NSWindow: NSResponder {
         }
         guard let renderer, contentView != nil, let root = rootView, let layer = root.layer else { return }
         layOutContent()
+        // OpenGL views that are only part of it draw their layers' contents.
+        for view in root.allViews {
+            if let part = view as? NSOpenGLView, !part.isHiddenOrHasHiddenAncestor() { part.displayOpenGL() }
+        }
         // The window's background shows behind its views.
         // Set only when it changes: a layer change asks for another frame.
         let background = backgroundColor?.as(NSColor.self) ?? NSColor.windowBackgroundColor()

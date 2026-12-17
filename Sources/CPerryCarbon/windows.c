@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define FOUR(a, b, c, d) ((uint32_t)(a) << 24 | (uint32_t)(b) << 16 | (uint32_t)(c) << 8 | (uint32_t)(d))
 
 static carbon_window *windows;
 
@@ -467,15 +468,47 @@ OSStatus carbon_GetWindowBounds(WindowRef window, uint16_t region, Rect *bounds)
     return noErr;
 }
 
+// What the user is doing to a window, and its bounds when that began.
+enum { kWindowBoundsChangeUserDrag = 1, kWindowBoundsChangeUserResize = 2 };
+static uint32_t user_change;
+static Rect user_original;
+
+/// kEventWindowBoundsChanging, whose handler may say others, and
+/// kEventWindowBoundsChanged.
+static void bounds_event(WindowRef window, uint32_t kind, const Rect *previous, Rect *bounds) {
+    enum { typeQDRectangle = FOUR('q', 'd', 'r', 't'), typeUInt32 = FOUR('m', 'a', 'g', 'n'), current = FOUR('c', 'r', 'c', 't') };
+    const bool isSized = bounds->right - bounds->left != previous->right - previous->left
+                      || bounds->bottom - bounds->top != previous->bottom - previous->top;
+    const bool isMoved = bounds->left != previous->left || bounds->top != previous->top;
+    if (!isSized && !isMoved) return;
+    void *event = carbon_event_make(FOUR('w', 'i', 'n', 'd'), kind);
+    if (!event) return;
+    const uint32_t attributes = user_change | (isSized ? 4 : 0) | (isMoved ? 8 : 0);
+    carbon_event_put(event, FOUR('-', '-', '-', '-'), FOUR('w', 'i', 'n', 'd'), sizeof window, &window);
+    carbon_event_put(event, FOUR('a', 't', 't', 'r'), typeUInt32, sizeof attributes, &attributes);
+    carbon_event_put(event, FOUR('o', 'r', 'c', 't'), typeQDRectangle, sizeof(Rect), user_change ? &user_original : previous);
+    carbon_event_put(event, FOUR('p', 'r', 'c', 't'), typeQDRectangle, sizeof(Rect), previous);
+    carbon_event_put(event, current, typeQDRectangle, sizeof(Rect), bounds);
+    if (carbon_event_send(event, window->target) == noErr && kind == 26) {
+        Rect wanted;
+        if (carbon_event_take(event, current, typeQDRectangle, sizeof wanted, &wanted)) *bounds = wanted;
+    }
+    carbon_event_drop(event);
+}
+
 OSStatus carbon_SetWindowBounds(WindowRef window, uint16_t region, const Rect *bounds) CARBON_SYMBOL(SetWindowBounds);
 OSStatus carbon_SetWindowBounds(WindowRef window, uint16_t region, const Rect *bounds) {
     if (!(window = carbon_window_from(window)) || !bounds) return errInvalidWindowRef;
     Rect content = *bounds;
     if (region == kWindowStructureRgn) content.top += titled(window->windowClass, window->attributes) ? 22 : 0;
+    const Rect previous = window->bounds;
+    bounds_event(window, 26, &previous, &content);
+    if (!carbon_window_from(window)) return noErr;
     window->bounds = content;
     place(window, &content);
     carbon_window_views_update(window);
     fit_display_mode(window);
+    bounds_event(window, 27, &previous, &content);
     return noErr;
 }
 
@@ -2560,7 +2593,10 @@ void carbon_DragWindow(WindowRef window, Point start, const Rect *bounds) CARBON
 void carbon_DragWindow(WindowRef window, Point start, const Rect *bounds) {
     if (!(window = carbon_window_from(window))) return;
     drag_state state = {window, window->bounds, bounds, start};
+    user_change = kWindowBoundsChangeUserDrag;
+    user_original = state.start;
     follow(start, drag_moved, &state);
+    user_change = 0;
     // A click that didn't hold Command brings the window forward.
     if (!(carbon_GetCurrentKeyModifiers() & 0x0100)) carbon_SelectWindow(window);
 }
@@ -2609,7 +2645,10 @@ Boolean carbon_ResizeWindow(WindowRef window, Point start, const Rect *limits, R
 Boolean carbon_ResizeWindow(WindowRef window, Point start, const Rect *limits, Rect *content) {
     if (!(window = carbon_window_from(window))) return 0;
     resize_state state = {window, window->bounds, limits};
+    user_change = kWindowBoundsChangeUserResize;
+    user_original = state.start;
     follow(start, resize_moved, &state);
+    user_change = 0;
     if (content) *content = window->bounds;
     return !same_rect(state.start, window->bounds, 0);
 }

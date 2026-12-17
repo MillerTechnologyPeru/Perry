@@ -222,6 +222,7 @@ typedef struct carbon_handler {
     EventTypeSpec *types;
     size_t count;
     struct carbon_handler *next;
+    struct carbon_handler *removed;   // the next one removed while events are sent
 } carbon_handler;
 
 #define CARBON_HANDLER_MAGIC 0x484e444cu   // 'HNDL'
@@ -310,6 +311,20 @@ OSStatus carbon_InstallEventHandler(carbon_target *target, EventHandlerProc proc
     return noErr;
 }
 
+// How many events are being sent, one from a handler of another. A handler
+// removed meanwhile may be the one that is called, or the next: it is called
+// no more, but is there to go on from until the last of them is done with.
+static int sending;
+static carbon_handler *removed_handlers;
+
+static void free_removed_handlers(void) {
+    while (removed_handlers) {
+        carbon_handler *handler = removed_handlers;
+        removed_handlers = handler->removed;
+        free(handler);
+    }
+}
+
 OSStatus carbon_RemoveEventHandler(carbon_handler *handler) CARBON_SYMBOL(RemoveEventHandler);
 OSStatus carbon_RemoveEventHandler(carbon_handler *handler) {
     if (!handler || handler->magic != CARBON_HANDLER_MAGIC) return paramErr;
@@ -320,7 +335,12 @@ OSStatus carbon_RemoveEventHandler(carbon_handler *handler) {
         }
     handler->magic = 0;
     free(handler->types);
-    free(handler);
+    handler->types = NULL;
+    handler->count = 0;
+    if (sending) {
+        handler->removed = removed_handlers;
+        removed_handlers = handler;
+    } else free(handler);
     return noErr;
 }
 
@@ -354,7 +374,7 @@ typedef struct {
 
 static OSStatus default_handling(EventRef event, carbon_target *target);
 
-static OSStatus call_from(handler_call *call, EventRef event, carbon_target *origin) {
+static OSStatus call_handlers(handler_call *call, EventRef event) {
     for (; call->target < call->count; call->target++, call->handler = NULL) {
         carbon_handler *handler = call->handler ? call->handler->next : call->chain[call->target]->handlers;
         for (; handler; handler = handler->next) {
@@ -364,7 +384,14 @@ static OSStatus call_from(handler_call *call, EventRef event, carbon_target *ori
             if (status != eventNotHandledErr) return status;
         }
     }
-    return default_handling(event, origin);
+    return eventNotHandledErr;
+}
+
+static OSStatus call_from(handler_call *call, EventRef event, carbon_target *origin) {
+    sending++;
+    OSStatus status = call_handlers(call, event);
+    if (!--sending) free_removed_handlers();
+    return status != eventNotHandledErr ? status : default_handling(event, origin);
 }
 
 OSStatus carbon_CallNextEventHandler(handler_call *call, EventRef event) CARBON_SYMBOL(CallNextEventHandler);
@@ -415,7 +442,8 @@ static OSStatus send_event(EventRef event, carbon_target *target) {
     int count = add_target(chain, 0, target);
     if (target != &application_target) {
         ControlRef control = target->owner ? carbon_control_from(target->owner) : NULL;
-        if (!control || goes_up(event)) {
+        // An HIObject's own events are for it alone, a view or not.
+        if (event->eventClass != kEventClassHIObject && (!control || goes_up(event))) {
             WindowRef window = control ? carbon_window_from(control->window) : NULL;
             for (ControlRef up = control ? control->parent : NULL; up && count < MAX_TARGETS - 2; up = up->parent)
                 count = add_target(chain, count, up->target);

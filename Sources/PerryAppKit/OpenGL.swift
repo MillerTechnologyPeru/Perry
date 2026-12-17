@@ -1,6 +1,7 @@
 import CPerryGeometry
 import Glibc
 import PerryObjCInterop
+import Synchronization
 import SDL3Swift
 import CSDL3
 
@@ -236,6 +237,10 @@ open class NSOpenGLContext: NSObject {
     /// earlier surface after creating a window of another format can
     /// leave a new context with an incompatible EGL config.
     private var holdingWindow: SDLWindow?
+    /// Earlier ones, of other sizes, which the context may be current on
+    /// still.
+    private var retiredWindows: [SDLWindow] = []
+    private var holdingSize = (width: 0, height: 0)
 
     var format: NSOpenGLPixelFormat?
     var shared: NSOpenGLContext?
@@ -288,7 +293,7 @@ open class NSOpenGLContext: NSObject {
             pixelBuffer.surface = try? SDLWindow(title: "", width: Int(pixelBuffer.width), height: Int(pixelBuffer.height), options: [.opengl, .hidden])
             return pixelBuffer.surface
         }
-        let view = viewObject.map(NSView.wrap)
+        let view = surfaceView
         if let view, let window = view.window, window.canPresentOpenGL(view) {
             window.prepareForOpenGL(format)
             if let sdlWindow = window.sdlWindow { return sdlWindow }
@@ -298,14 +303,15 @@ open class NSOpenGLContext: NSObject {
         let size = view?.bounds.size ?? .zero
         let width = size.width > 0 && size.width <= 16384 ? max(1, Int(size.width.rounded())) : 16
         let height = size.height > 0 && size.height <= 16384 ? max(1, Int(size.height.rounded())) : 16
-        if let holdingWindow {
-            if holdingWindow.size != (width, height) { holdingWindow.size = (width, height) }
-            return holdingWindow
-        }
+        if let holdingWindow, holdingSize == (width, height) { return holdingWindow }
+        // Another for another size: a resized window's buffers become so
+        // only when they are swapped, which a hidden one's aren't.
         format?.applyToSDL()
         do {
             let window = try SDLWindow(title: "", width: width, height: height, options: [.opengl, .hidden])
+            if let holdingWindow { retiredWindows.append(holdingWindow) }
             holdingWindow = window
+            holdingSize = (width, height)
             return window
         } catch {
             appKitWarning("SDL could not make a window for OpenGL: \(error)")
@@ -362,7 +368,10 @@ open class NSOpenGLContext: NSObject {
             appKitWarning("SDL could not make the OpenGL context current")
             return
         }
-        if bound != nil { applySwapInterval() }
+        if bound != nil {
+            applySwapInterval()
+            retiredWindows.removeAll()
+        }
         let identifier = ObjectIdentifier(self)
         Self.withBindings {
             $0[thread] = Binding(context: self, window: bound)
@@ -406,14 +415,132 @@ open class NSOpenGLContext: NSObject {
     /// the program draws at, which Perry's OpenGL scales to the window as
     /// the buffers swap.
     @ObjCMethod("_perryPresentationWidth")
-    func presentationWidth() -> Int { viewObject.flatMap { NSView.wrap($0).window?.presentationSize?.width } ?? 0 }
+    func presentationWidth() -> Int { presentationSize?.width ?? 0 }
     @ObjCMethod("_perryPresentationHeight")
-    func presentationHeight() -> Int { viewObject.flatMap { NSView.wrap($0).window?.presentationSize?.height } ?? 0 }
+    func presentationHeight() -> Int { presentationSize?.height ?? 0 }
+
+    /// Only for a context whose drawing is the window's: what is drawn in
+    /// part of one is scaled with the rest of the window.
+    private var presentationSize: (width: Int, height: Int)? {
+        guard let view = surfaceView, let window = view.window, let size = window.presentationSize,
+              window.canPresentOpenGL(view) else { return nil }
+        return size
+    }
 
     @ObjCMethod("flushBuffer")
     func flushBuffer() {
+        // What was drawn, at the size it was drawn at, before the view's new
+        // size gives the context another window.
+        if pixelBuffer == nil, let holdingWindow, SDL_GL_GetCurrentWindow() == holdingWindow.unsafePointer,
+           let view = surfaceView, let window = view.window, !window.canPresentOpenGL(view) {
+            show(in: view)
+            if drawable() !== holdingWindow { makeCurrentContext() }
+            return
+        }
         guard let window = drawable() else { return }
+        // Made current before it had its view, and not since: what it drew is
+        // in its hidden window, and what it draws next goes to the view's.
+        if let holdingWindow, window !== holdingWindow, Self.current === self,
+           SDL_GL_GetCurrentWindow() == holdingWindow.unsafePointer {
+            return makeCurrentContext()
+        }
         try? window.glSwap()
+    }
+
+    // MARK: Part of a window
+
+    /// What the context drew last in a view that is part of a window, until
+    /// the main thread shows it.
+    private struct Picture: @unchecked Sendable { var image: UnsafeMutableRawPointer? }
+    private let picture = Mutex(Picture())
+    private var lastShown = 0.0
+
+    private static let readWindow = Symbols.symbol("/System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL",
+                                                   "perry_opengl_read_window")
+        .map { unsafeBitCast($0, to: (@convention(c) (UnsafeMutableRawPointer, Int32, Int32) -> Void).self) }
+
+    /// The hidden window's back buffer, which the context drew to, as the
+    /// contents of the view's layer: AppKit draws the window around it.
+    private func show(in view: NSView) {
+        guard let read = Self.readWindow else { return }
+        let (width, height) = holdingSize
+        guard width > 0, height > 0 else { return }
+        let stride = width * 4
+        let pixels = UnsafeMutableRawPointer.allocate(byteCount: stride * height, alignment: 16)
+        defer { pixels.deallocate() }
+        read(pixels, Int32(width), Int32(height))
+        // OpenGL's rows go up.
+        guard let image = Bitmaps.image(pixels + stride * (height - 1), width: width, height: height, stride: -stride, opaque: true) else { return }
+        let waiting = picture.withLock { picture in
+            let last = picture.image
+            picture.image = image
+            return Picture(image: last)
+        }
+        if let replaced = waiting.image {
+            Bitmaps.release(replaced)
+        } else {
+            let target = view.objcObject
+            Dispatch.onMain { [self] in
+                let latest = picture.withLock { picture in
+                    defer { picture.image = nil }
+                    return picture
+                }
+                guard let image = latest.image else { return }
+                defer { Bitmaps.release(image) }
+                // The view may be gone, or another's, since it was drawn.
+                guard let view = surfaceView, view.objcObject == target else { return }
+                view.ensureLayer()
+                guard let layer = view.layer else { return }
+                CATransaction.withoutActions { CALayer(objcObject: layer.objcObject, ownership: .retain).setContents(NSObject(image)) }
+                Windows.layersChanged()
+            }
+        }
+        // No swap waits for the display, so a program that counts on it to
+        // set its pace waits here.
+        guard swapInterval > 0 else { return }
+        let next = lastShown + Double(swapInterval) / Screens.display.refreshRate
+        let now = Clock.now
+        if next > now, next - now < 1 { usleep(UInt32((next - now) * 1_000_000)) }
+        lastShown = Clock.now
+    }
+
+    /// The view the context draws in: the one it was given, or the part of
+    /// it AGL's buffer rectangle is.
+    private var surfaceView: NSView? { panel ?? viewObject.map(NSView.wrap) }
+    private var panel: NSView?
+    private var bufferRect: CGRect?
+
+    /// AGL_BUFFER_RECT's left, bottom, width and height in the view, or nil
+    /// for all of it.
+    @ObjCMethod("_perrySetBufferRect:")
+    func setBufferRect(_ values: UnsafePointer<Int32>?) {
+        bufferRect = values.map { CGRect(x: CGFloat($0[0]), y: CGFloat($0[1]), width: CGFloat($0[2]), height: CGFloat($0[3])) }
+        placePanel()
+    }
+
+    private func placePanel() {
+        guard bufferRect != nil || panel != nil else { return }
+        let before = panel?.objcObject
+        Dispatch.onMainAndWait { [self] in
+            guard var rect = bufferRect, let view = viewObject.map(NSView.wrap),
+                  rect.width > 0, rect.height > 0, rect != CGRect(origin: .zero, size: view.bounds.size) else {
+                panel?.removeFromSuperview()
+                panel = nil
+                return
+            }
+            if view.flipped { rect.origin.y = view.bounds.height - rect.maxY }
+            if let panel, panel.superviewObject == view.objcObject {
+                if panel.frame != rect { panel.setFrame(rect) }
+                return
+            }
+            panel?.removeFromSuperview()
+            let made = NSView(frame: rect)
+            view.addSubview(made)
+            panel = made
+        }
+        // At once for the context in use, as on a Mac.
+        if panel?.objcObject != before, Self.current === self { makeCurrentContext() }
+        if panel != nil { viewObject.map(NSView.wrap)?.window?.openGLLeft() }
     }
 
     @ObjCClassMethod("currentContext") static func currentContext() -> NSOpenGLContext? { current }
@@ -471,19 +598,40 @@ open class NSOpenGLContext: NSObject {
         return cglHandle
     }
 
-    deinit { free(cglHandle) }
+    deinit {
+        free(cglHandle)
+        Bitmaps.release(picture.withLock { $0.image })
+        if let panel { Dispatch.onMain { panel.removeFromSuperview() } }
+    }
 
     @ObjCMethod("view") func view() -> NSView? { viewObject.map(NSView.wrap) }
-    @ObjCMethod("setView:") func setView(_ view: NSView?) { pixelBuffer = nil; viewObject = view?.objcObject }
-    @ObjCMethod("clearDrawable") func clearDrawable() { pixelBuffer = nil; viewObject = nil }
+    @ObjCMethod("setView:") func setView(_ view: NSView?) {
+        pixelBuffer = nil
+        viewObject = view?.objcObject
+        placePanel()
+    }
+    @ObjCMethod("clearDrawable") func clearDrawable() {
+        pixelBuffer = nil
+        viewObject = nil
+        placePanel()
+    }
 
     @ObjCMethod("setPixelBuffer:cubeMapFace:mipMapLevel:currentVirtualScreen:")
     func setPixelBuffer(_ buffer: NSOpenGLPixelBuffer?, face: UInt32, level: Int32, screen: Int32) {
         viewObject = nil
+        placePanel()
         pixelBuffer = buffer
         if Self.currentContext() === self { makeCurrentContext() }
     }
-    @ObjCMethod("update") func update() {}
+    /// The view moved or changed size.
+    @ObjCMethod("update") func update() {
+        placePanel()
+        // Not yet where it would draw to all of a window, which becomes
+        // OpenGL's once drawn to: a program may say next which part it wants.
+        guard Self.current === self, let holdingWindow, SDL_GL_GetCurrentWindow() == holdingWindow.unsafePointer,
+              let view = surfaceView, let window = view.window, !window.canPresentOpenGL(view) else { return }
+        makeCurrentContext()
+    }
 
     /// One renderer drives every display: virtual screen 0, which can't be
     /// changed.
@@ -514,6 +662,9 @@ open class NSOpenGLView: NSView {
     var glContext: NSOpenGLContext?
     private var prepared = false
     private var lastSize = CGSize.zero
+
+    /// Its -drawRect: draws with OpenGL, in displayOpenGL.
+    override var draws: Bool { false }
 
     public required init() { super.init() }
 
