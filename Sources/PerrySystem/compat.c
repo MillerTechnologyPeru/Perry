@@ -1889,6 +1889,18 @@ void *darwin_MGCopyAnswerWithError(const void *key, const void *options, int32_t
     return NULL;
 }
 
+void *darwin_MGCopyAnswer(const void *key, const void *options) DARWIN_SYMBOL(MGCopyAnswer);
+void *darwin_MGCopyAnswer(const void *key, const void *options) {
+    return darwin_MGCopyAnswerWithError(key, options, NULL);
+}
+
+bool darwin_MGGetBoolAnswer(const void *key) DARWIN_SYMBOL(MGGetBoolAnswer);
+bool darwin_MGGetBoolAnswer(const void *key) {
+    // A device property without a MobileGestalt answer is false.
+    (void)key;
+    return false;
+}
+
 void darwin_abort_report_np(const char *format, ...) DARWIN_SYMBOL(abort_report_np);
 void darwin_abort_report_np(const char *format, ...) {
     va_list args;
@@ -2925,6 +2937,10 @@ void *darwin_launch_msg(void *message) { (void)message; return NULL; }
 #endif
 
 // MARK: - Sandbox
+
+// Perry supplies an application home directory without a Darwin sandbox.
+bool darwin_sandbox_in_a_container(void) DARWIN_SYMBOL(_sandbox_in_a_container);
+bool darwin_sandbox_in_a_container(void) { return false; }
 
 /// Whether the sandbox would refuse a process an operation (or, with none
 /// named, whether the process is sandboxed): no process is here. The
