@@ -195,6 +195,7 @@ enum Devices {
     enum Kind: UInt32 {
         case device = 0x4D44_5644      // 'DVDM'
         case service = 0x4D44_5356     // 'VSDM'
+        case afc = 0x4D44_4641         // 'AFDM'
     }
 
     /// What a reference's CFData holds: a number and a tag.
