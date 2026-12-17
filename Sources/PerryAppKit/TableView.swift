@@ -198,6 +198,7 @@ open class NSTableView: NSControl {
         return max(0, Send.integer(dataSourceObject, "numberOfRowsInTableView:", objcObject))
     }
     func objectValue(column: NSTableColumn?, row: Int) -> NSObject? {
+        if let binding = column?.valueBinding { return boundObjectValue(row: row).flatMap { binding.value(ofRow: $0) } }
         guard let dataSourceObject, Send.responds(dataSourceObject, "tableView:objectValueForTableColumn:row:") else { return nil }
         return Send.object(dataSourceObject, "tableView:objectValueForTableColumn:row:", objcObject, column?.objcObject, row).map(NSObject.init)
     }
@@ -224,6 +225,7 @@ open class NSTableView: NSControl {
     func bindContent(_ value: NSObject?, from observed: NSObject?) {
         boundRows = value?.as(NSArray.self)?.elements ?? []
         if loaded { reloadData() } else { scheduleReload() }
+        BindingTable.bindings[objcObject]?["selectionIndexes"]?.update()
     }
     func rowViewFromDelegate(row: Int) -> NSTableRowView? {
         guard Send.responds(delegateObject, "tableView:rowViewForRow:") else { return nil }
@@ -306,6 +308,7 @@ open class NSTableView: NSControl {
         column.tableViewObject = objcObject
         columns.append(column)
         tile()
+        _ = column.valueBinding?.attach(to: column)
     }
     @ObjCMethod("removeTableColumn:")
     func removeTableColumn(_ column: NSTableColumn?) {
@@ -693,6 +696,7 @@ open class NSTableView: NSControl {
             // table's own data source can give it. Sent, so the cell's
             // observers (its subviews' bindings to objectValue.…) hear of it.
             if let cellView = cell.as(NSTableCellView.self), hasBoundContent {
+                // The whole object, whatever key the column is bound to.
                 Send.void(cellView.objcObject, "setObjectValue:", boundObjectValue(row: row)?.objcObject)
             } else if let cellView = cell.as(NSTableCellView.self), Send.responds(dataSourceObject, objectValueSelector) {
                 Send.void(cellView.objcObject, "setObjectValue:", objectValue(column: entry.column, row: row)?.objcObject)
@@ -857,6 +861,7 @@ open class NSTableView: NSControl {
         selection = rows
         lastSelected = rows.last ?? -1
         refreshSelection()
+        BindingTable.pushSelection(of: self)
         guard selectionPostingOff == 0 else { selectionPostPending = true; return }
         postSelectionChange()
     }
@@ -1242,6 +1247,7 @@ open class NSOutlineView: NSTableView {
     override func item(forRow row: Int) -> NSObject? { items.indices.contains(row) ? items[row].item : nil }
 
     override func objectValue(column: NSTableColumn?, row: Int) -> NSObject? {
+        if let binding = column?.valueBinding { return boundObjectValue(row: row).flatMap { binding.value(ofRow: $0) } }
         guard let dataSourceObject, items.indices.contains(row), Send.responds(dataSourceObject, "outlineView:objectValueForTableColumn:byItem:") else { return nil }
         return Send.object(dataSourceObject, "outlineView:objectValueForTableColumn:byItem:", objcObject, column?.objcObject, items[row].item.objcObject).map(NSObject.init)
     }
