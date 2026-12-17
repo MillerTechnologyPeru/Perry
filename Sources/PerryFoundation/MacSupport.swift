@@ -684,6 +684,16 @@ final class ByteCountFormatterStorage {
     var formattingContext = 0
 }
 
+/// NSString *NSLocalizedFileSizeDescription(long long size, NSNumberFormatter *,
+/// unsigned options): a file's size as NSByteCountFormatter has it, whole, or
+/// just its number (0x20000000) or its unit (0x40000000).
+@c(_NSLocalizedFileSizeDescription)
+public func NSLocalizedFileSizeDescription(_ size: Int64, _ formatter: UnsafeMutableRawPointer?, _ options: UInt32) -> UnsafeMutableRawPointer? {
+    let text = size < 0 ? "\(UInt64(bitPattern: size))"
+        : NSByteCountFormatter.format(size, style: 0, includesUnit: options & 0x2000_0000 == 0, includesCount: options & 0x4000_0000 == 0)
+    return Strings.autoreleased(text)
+}
+
 @ObjCClass("NSByteCountFormatter")
 public final class NSByteCountFormatter: NSFormatter {
     nonisolated(unsafe) static var formatterClass: Class!
