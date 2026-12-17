@@ -1,3 +1,6 @@
+#if canImport(AndroidLogging)
+import AndroidLogging
+#endif
 import CPerryGeometry
 import Glibc
 import PerryCoreTextShared
@@ -346,8 +349,12 @@ func appKitFatal(_ message: String) -> Never {
 }
 
 func appKitWarning(_ message: String) {
+    #if canImport(AndroidLogging)
+    try? AndroidLogger(tag: "Perry", priority: .warning).log("perry: AppKit: \(message)")
+    #else
     let line = "perry: AppKit: \(message)\n"
     line.withCString { _ = write(2, $0, strlen($0)) }
+    #endif
 }
 
 /// PERRY_APPKIT_TRACE: events and window changes, as they happen.

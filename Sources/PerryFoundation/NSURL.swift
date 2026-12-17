@@ -485,7 +485,7 @@ public final class NSURL: NSObject {
         guard let url, let file = fopen(url.path(), "wb") else { return false }
         defer { fclose(file) }
         let bytes = DataObjects.data(data?.id)
-        return bytes.withUnsafeBytes { fwrite($0.baseAddress, 1, $0.count, file) == $0.count }
+        return bytes.withUnsafeBytes { $0.baseAddress.map { fwrite($0, 1, bytes.count, file) == bytes.count } ?? true }
     }
 
     @ObjCClassMethod("resourceValuesForKeys:fromBookmarkData:")

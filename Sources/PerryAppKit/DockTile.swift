@@ -1,8 +1,10 @@
+#if canImport(DBus) && !os(Android)
 import CacaoDBusMenu
-import CPerryGeometry
-import Glibc
 import PerryDesktopDock
 import PerryDesktopMenus
+#endif
+import CPerryGeometry
+import Glibc
 import PerryObjCInterop
 
 // The app's tile in the desktop's dock: NSDockTile's badge as the count on
@@ -49,8 +51,12 @@ enum DockTile {
     /// forward, or to open the files this launch was given, so this launch
     /// should end: asked once, before the app's windows load.
     static let handsOver: Bool = {
+        #if canImport(DBus) && !os(Android)
         guard keepsRunning, enabled, let appID = SDLSession.appID else { return false }
         return DesktopLauncherEntry.handOverAndWait(appID: appID, opening: NSDocumentController.launchPaths)
+        #else
+        return false
+        #endif
     }()
 
     /// The desktop, or a second launch of the app, gave the app files to
@@ -64,8 +70,10 @@ enum DockTile {
     /// The app's tile.
     nonisolated(unsafe) static let tile = NSDockTile()
 
+#if canImport(DBus) && !os(Android)
     nonisolated(unsafe) private static var entry: DesktopLauncherEntry?
     nonisolated(unsafe) private static var state = DesktopLauncherEntry.State()
+#endif
     /// The request for attention open, if any.
     nonisolated(unsafe) private static var attentionRequest = 0
 
@@ -76,35 +84,45 @@ enum DockTile {
     }
 
     static func setBadge(_ label: String?) {
+        #if canImport(DBus) && !os(Android)
         state.count = count(forBadge: label)
         state.label = state.count == nil ? label : nil
         send()
+        #endif
     }
 
     /// The picture shown in place of the app's icon, a PNG, or nil for the
     /// icon itself. A picture the dock already has isn't sent again.
     static func setIcon(_ png: [UInt8]?) {
+        #if canImport(DBus) && !os(Android)
         guard state.icon != png else { return }
         state.icon = png
         send()
+        #endif
     }
 
     /// NSApplication's requestUserAttention: its request's number.
     static func requestAttention() -> Int {
         attentionRequest += 1
+        #if canImport(DBus) && !os(Android)
         state.urgent = true
         send()
+        #endif
         return attentionRequest
     }
 
     static func cancelAttention(_ request: Int) {
         guard request == attentionRequest || request == 0 else { return }
+        #if canImport(DBus) && !os(Android)
         state.urgent = false
         send()
+        #endif
     }
 
     private static func send() {
+        #if canImport(DBus) && !os(Android)
         started?.update(state)
+        #endif
     }
 
     /// Tells the dock the app is running, once it has launched, whether or
@@ -157,6 +175,7 @@ enum DockTile {
         Send.void(app.objcObject, "activateIgnoringOtherApps:", bool: true)
     }
 
+#if canImport(DBus) && !os(Android)
     /// The app's entry, made when there is first something to show.
     private static var started: DesktopLauncherEntry? {
         guard enabled, let appID = SDLSession.appID else { return nil }
@@ -265,6 +284,10 @@ enum DockTile {
         }
         return find(menu, under: 0, depth: 0)
     }
+#else
+    /// No dock menu without D-Bus.
+    static func refreshMenu() {}
+#endif
 }
 
 extension Send {

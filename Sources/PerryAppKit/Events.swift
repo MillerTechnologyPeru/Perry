@@ -64,8 +64,8 @@ enum Events {
             let kind: EventType = buttons & 0x1 != 0 ? .leftMouseDragged : buttons & 0x4 != 0 ? .rightMouseDragged
                 : buttons & ~UInt32(0x5) != 0 ? .otherMouseDragged : .mouseMoved
             let ns = NSEvent(kind, window: window, location: location(x, y, in: window))
-            ns.deltaX = CGFloat(relativeX)
-            ns.deltaY = CGFloat(relativeY)
+            ns.deltaX = CGFloat(relativeX) / SDLSession.coordinateScale
+            ns.deltaY = CGFloat(relativeY) / SDLSession.coordinateScale
             ns.buttonNumber = kind == .rightMouseDragged ? 1 : kind == .otherMouseDragged ? 2 : 0
             markTouch(ns, which)
             if NSEvent.isMouseCoalescingEnabled(), let last = app.queue.last,
@@ -158,6 +158,7 @@ enum Events {
                 for type in [EventType.keyDown, .keyUp] {
                     let ns = NSEvent(type, window: window ?? Windows.key, location: window.map { $0.mouseLocationOutsideOfEventStream() } ?? .zero)
                     ns.keyCode = 0xFFFF
+                    ns.modifierFlags = Events.modifiers
                     ns.characters = String(character)
                     ns.charactersIgnoringModifiers = String(character)
                     ns.typedText = true

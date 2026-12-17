@@ -95,6 +95,27 @@ int main(int argc, char *argv[]) {
         say([NSString stringWithFormat:@"tec options: %d %d %d %d", (int)TECSetBasicOptions(converter, 0),
              (int)TECSetBasicOptions(converter, 0x00030600), (int)TECSetBasicOptions(converter, 1), (int)TECSetBasicOptions(NULL, 0)]);
         TECDisposeConverter(converter);
+
+        // HFS's file names' encoding, both ways: Mac Roman's bytes.
+        say([NSString stringWithFormat:@"hfs: available %d, %@, %@", CFStringIsEncodingAvailable(kTextEncodingMacHFS),
+             CFStringGetNameOfEncoding(kTextEncodingMacHFS), CFStringConvertEncodingToIANACharSetName(kTextEncodingMacHFS)]);
+        TECObjectRef toUnicode = NULL, fromUnicode = NULL;
+        int made = (int)TECCreateConverter(&toUnicode, kTextEncodingMacHFS, kTextEncodingUnicodeDefault);
+        int back = (int)TECCreateConverter(&fromUnicode, kTextEncodingUnicodeDefault, kTextEncodingMacHFS);
+        int wrong = 0;
+        for (int byte = 1; byte < 256; byte++) {
+            UInt8 name = byte, again = 0;
+            UniChar character = 0;
+            ByteCount read = 0, wide = 0, narrow = 0;
+            OSStatus first = TECConvertText(toUnicode, &name, 1, &read, (TextPtr)&character, sizeof character, &wide);
+            OSStatus second = TECConvertText(fromUnicode, (ConstTextPtr)&character, sizeof character, &read, &again, 1, &narrow);
+            CFStringRef roman = CFStringCreateWithBytes(NULL, &name, 1, kCFStringEncodingMacRoman, false);
+            if (first || second || wide != 2 || narrow != 1 || again != name || character != CFStringGetCharacterAtIndex(roman, 0)) wrong++;
+            CFRelease(roman);
+        }
+        say([NSString stringWithFormat:@"hfs converters: %d %d, unlike Mac Roman %d", made, back, wrong]);
+        TECDisposeConverter(toUnicode);
+        TECDisposeConverter(fromUnicode);
 #endif
 #pragma clang diagnostic pop
     }

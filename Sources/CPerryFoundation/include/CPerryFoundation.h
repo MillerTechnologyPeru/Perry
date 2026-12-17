@@ -9,6 +9,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/eventfd.h>
+#include <sys/types.h>
 
 int perry_xpc_listen(const char *name);
 int perry_xpc_connect(const char *name);
@@ -246,5 +247,15 @@ size_t perry_frame_return_addresses(uintptr_t *addresses, size_t capacity);
 // An address as "0x… library(symbol+0x…)", or bare where dladdr doesn't know
 // it (a Mach-O image's).
 void perry_describe_address(uintptr_t address, char *line, size_t capacity);
+
+// The process's environment block, `environ`, which Swift cannot read where it is not concurrency-safe
+// (Android's).
+char **perry_environment(void);
+
+// Starts a program with the given descriptors as its standard input, output and error (-1 leaves one alone),
+// in `directory` if there is one: posix_spawn where it can change directory, fork and exec where it cannot
+// (Android before API 34). Returns 0, or an error number.
+int perry_spawn_task(pid_t *child, const char *path, char *const argv[], char *const envp[], int input, int output,
+                     int error, const char *directory);
 
 #endif

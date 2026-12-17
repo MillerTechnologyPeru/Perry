@@ -112,6 +112,7 @@ let package = Package(
         // IOSurface: surfaces of the process's memory.
         .library(name: "PerryIOSurface", type: .dynamic, targets: ["PerryIOSurface"]),
         .library(name: "PerryOSLog", type: .dynamic, targets: ["PerryOSLog"]),
+        .library(name: "PerryBackgroundAssets", type: .dynamic, targets: ["PerryBackgroundAssets"]),
         .library(name: "PerryBackgroundTasks", type: .dynamic, targets: ["PerryBackgroundTasks"]),
         .library(name: "PerryLocalAuthentication", type: .dynamic, targets: ["PerryLocalAuthentication"]),
         .library(name: "PerryPushKit", type: .dynamic, targets: ["PerryPushKit"]),
@@ -159,6 +160,14 @@ let package = Package(
         .library(name: "PerryMetal", type: .dynamic, targets: ["PerryMetal"]),
         // Model I/O: meshes, their vertex layouts and generators, OBJ assets.
         .library(name: "PerryModelIO", type: .dynamic, targets: ["PerryModelIO"]),
+    ],
+    traits: [
+        // The desktop's services over D-Bus: dark mode, menus, the dock and status items, notifications,
+        // Bluetooth, location, Wi-Fi and network settings. Android has none of them.
+        .trait(name: "DBus", description: "Desktop integration over D-Bus"),
+        // Android's services, through swift-android-native: logcat.
+        .trait(name: "Android", description: "Android services through swift-android-native"),
+        .default(enabledTraits: ["DBus"]),
     ],
     dependencies: [
         // CoreModel's macros need swift-syntax 603; Perry's work with 603 and 604.
@@ -441,7 +450,7 @@ let package = Package(
             name: "PerryCoreLocation",
             dependencies: [
                 "CPerryGeometry", "PerryInterface", "PerryObjCInterop",
-                .product(name: "DBus", package: "DBus"),
+                .product(name: "DBus", package: "DBus", condition: .when(traits: ["DBus"])),
             ],
             plugins: ["PerryProviderPlugin"]
         ),
@@ -450,7 +459,7 @@ let package = Package(
             name: "PerryCoreBluetooth",
             dependencies: [
                 "PerryInterface", "PerryObjCInterop",
-                .product(name: "DBus", package: "DBus"),
+                .product(name: "DBus", package: "DBus", condition: .when(traits: ["DBus"])),
             ],
             plugins: ["PerryProviderPlugin"]
         ),
@@ -508,8 +517,8 @@ let package = Package(
             name: "PerryIOBluetooth",
             dependencies: [
                 "PerryInterface", "PerryObjCInterop",
-                .product(name: "DBus", package: "DBus"),
-                .product(name: "BlueZ", package: "DBus"),
+                .product(name: "DBus", package: "DBus", condition: .when(traits: ["DBus"])),
+                .product(name: "BlueZ", package: "DBus", condition: .when(traits: ["DBus"])),
             ],
             plugins: ["PerryProviderPlugin"]
         ),
@@ -517,7 +526,7 @@ let package = Package(
         // NetworkManager's D-Bus API, whose client they share.
         .target(
             name: "PerryNetworkManager",
-            dependencies: [.product(name: "DBus", package: "DBus")]
+            dependencies: [.product(name: "DBus", package: "DBus", condition: .when(traits: ["DBus"]))]
         ),
         .target(
             name: "PerryCoreWLAN",
@@ -577,7 +586,7 @@ let package = Package(
             dependencies: [
                 "CPerrySCSI", "PerryInterface", "PerryObjCInterop",
                 .product(name: "HardwareKit", package: "swift-hardware"),
-                .product(name: "HardwareKitDBus", package: "swift-hardware"),
+                .product(name: "HardwareKitDBus", package: "swift-hardware", condition: .when(traits: ["DBus"])),
             ],
             plugins: ["PerryProviderPlugin"]
         ),
@@ -596,6 +605,12 @@ let package = Package(
         // LocalAuthentication's context, which can evaluate nothing.
         .target(
             name: "PerryLocalAuthentication",
+            dependencies: ["PerryInterface", "PerryObjCInterop"],
+            plugins: ["PerryProviderPlugin"]
+        ),
+        // BackgroundAssets for an app with no asset packs.
+        .target(
+            name: "PerryBackgroundAssets",
             dependencies: ["PerryInterface", "PerryObjCInterop"],
             plugins: ["PerryProviderPlugin"]
         ),
@@ -765,35 +780,35 @@ let package = Package(
         // with its changes.
         .target(
             name: "PerryDesktopAppearance",
-            dependencies: [.product(name: "CacaoDBus", package: "Cacao")]
+            dependencies: [.product(name: "CacaoDBus", package: "Cacao", condition: .when(traits: ["DBus"]))]
         ),
         // A Mac app's main menu in the desktop's global menu bar: NSMenu's
         // items as dbusmenu's, served with Cacao's exporter, found by the
         // app's app_id and tied to windows with the appmenu protocol.
         .target(
             name: "PerryDesktopMenus",
-            dependencies: [.product(name: "CacaoDBusMenu", package: "Cacao"), .product(name: "CacaoWayland", package: "Cacao"),
-                           .product(name: "DBus", package: "DBus")]
+            dependencies: [.product(name: "CacaoDBusMenu", package: "Cacao", condition: .when(traits: ["DBus"])), .product(name: "CacaoWayland", package: "Cacao"),
+                           .product(name: "DBus", package: "DBus", condition: .when(traits: ["DBus"]))]
         ),
         // A Mac app's icon in the desktop's dock: its badge, progress and
         // requests for attention, sent as com.canonical.Unity.LauncherEntry.
         .target(
             name: "PerryDesktopDock",
-            dependencies: [.product(name: "CacaoDBusMenu", package: "Cacao"), .product(name: "DBus", package: "DBus")]
+            dependencies: [.product(name: "CacaoDBusMenu", package: "Cacao", condition: .when(traits: ["DBus"])), .product(name: "DBus", package: "DBus", condition: .when(traits: ["DBus"]))]
         ),
         // A Mac app's notifications on the desktop, through its notification
         // server, org.freedesktop.Notifications.
         .target(
             name: "PerryDesktopNotifications",
-            dependencies: [.product(name: "DBus", package: "DBus")]
+            dependencies: [.product(name: "DBus", package: "DBus", condition: .when(traits: ["DBus"]))]
         ),
         // A Mac app's status items on the desktop, as Cacao's menu bar's own
         // or as StatusNotifierItems, with their menus served as dbusmenu's,
         // and their windows placed under them by Cacao's compositor.
         .target(
             name: "PerryDesktopStatusItems",
-            dependencies: [.product(name: "CacaoDBusMenu", package: "Cacao"), .product(name: "CacaoWayland", package: "Cacao"),
-                           .product(name: "DBus", package: "DBus")]
+            dependencies: [.product(name: "CacaoDBusMenu", package: "Cacao", condition: .when(traits: ["DBus"])), .product(name: "CacaoWayland", package: "Cacao"),
+                           .product(name: "DBus", package: "DBus", condition: .when(traits: ["DBus"]))]
         ),
         // AppKit: variadic entry points.
         .target(name: "CPerryAppKit"),
@@ -801,9 +816,9 @@ let package = Package(
         // views are backed by QuartzCore's layers.
         .target(
             name: "PerryAppKit",
-            dependencies: ["CPerryAppKit", "CPerryGeometry", "PerryAssetCatalog", "PerryCoreTextShared", "PerryDesktopAppearance", "PerryDesktopDock", "PerryDesktopMenus", "PerryDesktopStatusItems", "PerryInterface",
-                           "PerryLayoutSolver", "PerryObjCInterop", "PerryScrollPhysics", .product(name: "CacaoDBus", package: "Cacao"),
-                           .product(name: "CacaoDBusMenu", package: "Cacao"), .product(name: "SDL3Swift", package: "SDL"),
+            dependencies: ["CPerryAppKit", "CPerryGeometry", "PerryAssetCatalog", "PerryCoreTextShared", "PerryDesktopAppearance", .target(name: "PerryDesktopDock", condition: .when(traits: ["DBus"])), .target(name: "PerryDesktopMenus", condition: .when(traits: ["DBus"])), .target(name: "PerryDesktopStatusItems", condition: .when(traits: ["DBus"])), "PerryInterface",
+                           "PerryLayoutSolver", "PerryObjCInterop", "PerryScrollPhysics", .product(name: "CacaoDBus", package: "Cacao", condition: .when(traits: ["DBus"])),
+                           .product(name: "CacaoDBusMenu", package: "Cacao", condition: .when(traits: ["DBus"])), .product(name: "SDL3Swift", package: "SDL"),
                            .product(name: "GraphiteCore", package: "Graphite"), .product(name: "GraphiteEvents", package: "Graphite"),
                            .product(name: "GraphiteSound", package: "Graphite")],
             plugins: ["PerryProviderPlugin"]
@@ -854,23 +869,23 @@ let package = Package(
         ),
         .testTarget(
             name: "PerryDesktopAppearanceTests",
-            dependencies: ["PerryDesktopAppearance", .product(name: "CacaoDBus", package: "Cacao"), .product(name: "DBus", package: "DBus")]
+            dependencies: ["PerryDesktopAppearance", .product(name: "CacaoDBus", package: "Cacao", condition: .when(traits: ["DBus"])), .product(name: "DBus", package: "DBus", condition: .when(traits: ["DBus"]))]
         ),
         .testTarget(
             name: "PerryDesktopMenusTests",
-            dependencies: ["PerryDesktopMenus", .product(name: "CacaoDBusMenu", package: "Cacao"), .product(name: "DBus", package: "DBus")]
+            dependencies: ["PerryDesktopMenus", .product(name: "CacaoDBusMenu", package: "Cacao", condition: .when(traits: ["DBus"])), .product(name: "DBus", package: "DBus", condition: .when(traits: ["DBus"]))]
         ),
         .testTarget(
             name: "PerryDesktopDockTests",
-            dependencies: ["PerryDesktopDock", .product(name: "CacaoDBusMenu", package: "Cacao"), .product(name: "DBus", package: "DBus")]
+            dependencies: ["PerryDesktopDock", .product(name: "CacaoDBusMenu", package: "Cacao", condition: .when(traits: ["DBus"])), .product(name: "DBus", package: "DBus", condition: .when(traits: ["DBus"]))]
         ),
         .testTarget(
             name: "PerryDesktopNotificationsTests",
-            dependencies: ["PerryDesktopNotifications", .product(name: "DBus", package: "DBus")]
+            dependencies: ["PerryDesktopNotifications", .product(name: "DBus", package: "DBus", condition: .when(traits: ["DBus"]))]
         ),
         .testTarget(
             name: "PerryDesktopStatusItemsTests",
-            dependencies: ["PerryDesktopStatusItems", .product(name: "CacaoDBusMenu", package: "Cacao"), .product(name: "DBus", package: "DBus")]
+            dependencies: ["PerryDesktopStatusItems", .product(name: "CacaoDBusMenu", package: "Cacao", condition: .when(traits: ["DBus"])), .product(name: "DBus", package: "DBus", condition: .when(traits: ["DBus"]))]
         ),
     ]
 )
@@ -939,7 +954,9 @@ if Context.environment["PERRY_SYSTEM_PACKAGES"] == "1" {
 // PERRY_ANDROID=1 keeps the loader and the libraries it runs on, for the Swift SDK for Android: SwiftPM
 // checks every target and product, and the rest need Linux libraries Android does not have.
 if Context.environment["PERRY_ANDROID"] == "1" {
-    let roots = ["PerryLoader", "PerrySystem", "PerryObjC", "PerryDispatch"]
+    // PERRY_ANDROID_PROVIDERS adds targets, comma separated, as the port grows past the loader.
+    let more = (Context.environment["PERRY_ANDROID_PROVIDERS"] ?? "").split(separator: ",").map(String.init)
+    let roots = ["PerryLoader", "PerrySystem", "PerryObjC", "PerryDispatch"] + more
     var kept = Set<String>()
     var pending = roots
     while let name = pending.popLast() {
@@ -964,6 +981,72 @@ if Context.environment["PERRY_ANDROID"] == "1" {
         }
     }
     package.targets.append(.target(name: "Glibc", path: "Sources/AndroidGlibc"))
+    // Logging goes to logcat through swift-android-native's AndroidLogging: NSLog, CFLog, os_log and AppKit's warnings.
+    package.dependencies.append(.package(url: "https://github.com/swift-android-sdk/swift-android-native.git", from: "2.1.0"))
+    for target in package.targets where ["PerryFoundation", "PerryDispatch", "PerryAppKit"].contains(target.name) {
+        target.dependencies.append(.product(name: "AndroidLogging", package: "swift-android-native", condition: .when(traits: ["Android"])))
+    }
+    // swift-cmark is a package here, in place of the system library the Linux image provides.
+    if package.targets.contains(where: { $0.name == "CCmarkGFM" }) {
+        package.targets.removeAll { $0.name == "CCmarkGFM" }
+        package.dependencies.append(.package(url: "https://github.com/swiftlang/swift-cmark.git", branch: "gfm"))
+        for target in package.targets {
+            let uses = target.dependencies.contains { dependency in
+                if case .targetItem("CCmarkGFM", _) = dependency { return true }
+                if case .byNameItem("CCmarkGFM", _) = dependency { return true }
+                return false
+            }
+            guard uses else { continue }
+            target.dependencies.removeAll { dependency in
+                if case .targetItem("CCmarkGFM", _) = dependency { return true }
+                if case .byNameItem("CCmarkGFM", _) = dependency { return true }
+                return false
+            }
+            target.dependencies += [.product(name: "cmark-gfm", package: "swift-cmark"),
+                                    .product(name: "cmark-gfm-extensions", package: "swift-cmark")]
+        }
+    }
+    // Socket leaves UnixSocketAddress out on Android, which D-Bus needs: PERRY_ANDROID_SOCKET is a copy with it.
+    if let socket = Context.environment["PERRY_ANDROID_SOCKET"] {
+        package.dependencies.removeAll { dependency in
+            guard case .sourceControl(_, let location, _) = dependency.kind else { return false }
+            return location.lowercased().hasSuffix("/socket.git") || location.lowercased().hasSuffix("/socket")
+        }
+        package.dependencies.append(.package(path: socket))
+    }
+    // Cacao's Wayland code needs a compositor: PERRY_ANDROID_CACAO is a copy whose CacaoWayland offers no protocol.
+    if let cacao = Context.environment["PERRY_ANDROID_CACAO"] {
+        package.dependencies.removeAll { dependency in
+            guard case .sourceControl(_, let location, _) = dependency.kind else { return false }
+            return location.lowercased().hasSuffix("/cacao.git") || location.lowercased().hasSuffix("/cacao")
+        }
+        package.dependencies.append(.package(path: cacao))
+    }
+    // Silica's conditions leave Android out of its Cairo renderer: PERRY_ANDROID_SILICA is a copy with .android added.
+    if let silica = Context.environment["PERRY_ANDROID_SILICA"] {
+        package.dependencies.removeAll { dependency in
+            guard case .sourceControl(_, let location, _) = dependency.kind else { return false }
+            return location.lowercased().contains("/silica")
+        }
+        package.dependencies.append(.package(path: silica))
+    }
+    // D-Bus is the desktop's; Android's services replace it. Targets that use it get stubs with the same API.
+    for target in package.targets where target.name == "PerryDesktopNotifications" {
+        target.path = "Sources/AndroidStubs/PerryDesktopNotifications"
+        target.dependencies.removeAll()
+    }
+    // The C targets get Sources/AndroidCompat/perry_android.h in every file. PerrySystem has its own shims.
+    let compat = Context.packageDirectory + "/Sources/AndroidCompat/perry_android.h"
+    for target in package.targets where target.type != .macro && target.name != "PerrySystem" && target.name != "Glibc" {
+        let directory = Context.packageDirectory + "/" + (target.path ?? "Sources/" + target.name)
+        let files = (try? FileManager.default.subpathsOfDirectory(atPath: directory)) ?? []
+        if files.contains(where: { $0.hasSuffix(".c") || $0.hasSuffix(".m") }) {
+            target.cSettings = (target.cSettings ?? []) + [.unsafeFlags(["-include", compat])]
+        }
+        if files.contains(where: { $0.hasSuffix(".cpp") || $0.hasSuffix(".mm") }) {
+            target.cxxSettings = (target.cxxSettings ?? []) + [.unsafeFlags(["-include", compat])]
+        }
+    }
     package.products.removeAll { product in
         let targets = (product as? Product.Library)?.targets ?? (product as? Product.Executable)?.targets ?? []
         return targets.contains { !kept.contains($0) }

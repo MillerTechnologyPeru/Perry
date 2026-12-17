@@ -39,7 +39,8 @@ private struct FolderState {
             ("cach", "Caches", "dlib"), ("font", "Fonts", "dlib"), ("fnts", "Fonts", "dlib"), ("fram", "Frameworks", "dlib"),
             ("logs", "Logs", "dlib"), ("ssnd", "Sounds", "dlib"), ("docs", "Documents", "cusr"), ("desk", "Desktop", "cusr"),
             ("µdoc", "Music", "cusr"), ("pdoc", "Pictures", "cusr"), ("mdoc", "Movies", "cusr"), ("down", "Downloads", "cusr"),
-            ("trsh", ".Trash", "cusr"), ("apps", "Applications", "cusr"), ("temp", "tmp", "root"), ("chew", "tmp", "root"),
+            ("trsh", ".Trash", "cusr"), ("sdat", "Shared", "cusr"), ("apps", "Applications", "cusr"), ("temp", "tmp", "root"),
+            ("chew", "tmp", "root"),
         ]
         for (type, name, location) in known {
             let code = FourCharCode(stringLiteral: type).rawValue

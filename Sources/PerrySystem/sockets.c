@@ -24,6 +24,14 @@
 #include <sys/time.h>
 #include <sys/uio.h>
 #include <stdbool.h>
+#ifdef __ANDROID__
+#include <fcntl.h>
+#include <limits.h>
+#include <pthread.h>
+#include <sys/syscall.h>
+#include <sys/un.h>
+#include <unistd.h>
+#endif
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -92,6 +100,51 @@ static int fail(int linux_errno) {
 }
 
 // Converts a Darwin address into `out`; its Linux length, or 0 if invalid.
+#ifdef __ANDROID__
+// A socket's path is at most sizeof(sun_path) - 1 bytes, and an app's files are in a long one:
+// /data/user/10/<package>/files/home/.perry/Containers/<id>/tmp/name. A long path's directory is
+// opened once, and the name is reached through /proc/self/fd/<directory>/name, which is short.
+static struct { char directory[PATH_MAX]; int descriptor; } directory_cache[16];
+static int directory_cache_count;
+static pthread_mutex_t directory_cache_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static int cached_directory(const char *directory) {
+    pthread_mutex_lock(&directory_cache_lock);
+    int found = -1;
+    for (int index = 0; index < directory_cache_count; index++)
+        if (strcmp(directory_cache[index].directory, directory) == 0) { found = directory_cache[index].descriptor; break; }
+    if (found < 0 && directory_cache_count < 16) {
+        int descriptor = open(directory, O_PATH | O_DIRECTORY | O_CLOEXEC);
+        if (descriptor >= 0) {
+            snprintf(directory_cache[directory_cache_count].directory, PATH_MAX, "%s", directory);
+            directory_cache[directory_cache_count++].descriptor = descriptor;
+            found = descriptor;
+        }
+    }
+    pthread_mutex_unlock(&directory_cache_lock);
+    return found;
+}
+
+// Sets the path of an address to full, or to a short path to the same file.
+static void set_unix_path(struct sockaddr_un *address, const char *full) {
+    if (strlen(full) < sizeof(address->sun_path)) {
+        snprintf(address->sun_path, sizeof(address->sun_path), "%s", full);
+        return;
+    }
+    const char *slash = strrchr(full, '/');
+    if (slash && slash != full) {
+        char directory[PATH_MAX];
+        snprintf(directory, sizeof(directory), "%.*s", (int)(slash - full), full);
+        int descriptor = cached_directory(directory);
+        if (descriptor >= 0) {
+            snprintf(address->sun_path, sizeof(address->sun_path), "/proc/self/fd/%d/%s", descriptor, slash + 1);
+            return;
+        }
+    }
+    snprintf(address->sun_path, sizeof(address->sun_path), "%s", full);
+}
+#endif
+
 static socklen_t address_to_linux(const void *address, socklen_t length, struct sockaddr_storage *out) {
     if (!address || length < 2)
         return 0;
@@ -122,6 +175,18 @@ static socklen_t address_to_linux(const void *address, socklen_t length, struct 
         if (path > sizeof(un->sun_path))
             path = sizeof(un->sun_path);
         memcpy(linux_un->sun_path, un->sun_path, path);
+#ifdef __ANDROID__
+        // Android has no /tmp: a socket there is in the app's $TMPDIR.
+        const char *temporary = getenv("TMPDIR");
+        if (temporary && *temporary && path >= 5 && memcmp(un->sun_path, "/tmp/", 5) == 0) {
+            char rest[sizeof(un->sun_path) + 1];
+            snprintf(rest, sizeof rest, "%.*s", (int)(path - 5), un->sun_path + 5);
+            char full[PATH_MAX];
+            snprintf(full, sizeof full, "%s/%s", temporary, rest);
+            set_unix_path(linux_un, full);
+            return (socklen_t)(offsetof(struct sockaddr_un, sun_path) + strlen(linux_un->sun_path) + 1);
+        }
+#endif
         return (socklen_t)(offsetof(struct sockaddr_un, sun_path) + strnlen(linux_un->sun_path, path) + 1);
     }
     default:
@@ -335,13 +400,34 @@ int darwin_socketpair(int domain, int type, int protocol, int sockets[2]) {
     return socketpair(family_to_linux(domain), type, protocol, sockets);
 }
 
+#ifdef __ANDROID__
+// A stream socket to try a stale socket file with.
+static int socket_fd_probe(void) { return (int)syscall(SYS_socket, AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0); }
+#endif
+
 int darwin_bind(int socket, const void *address, socklen_t length) DARWIN_SYMBOL(bind);
 int darwin_bind(int socket, const void *address, socklen_t length) {
     struct sockaddr_storage linux_address;
     socklen_t linux_length = address_to_linux(address, length, &linux_address);
     if (!linux_length)
         return fail(EINVAL);
-    return bind(socket, (struct sockaddr *)&linux_address, linux_length);
+    int result = bind(socket, (struct sockaddr *)&linux_address, linux_length);
+#ifdef __ANDROID__
+    // A program unlinks /tmp/x before binding it, which on Android is the app's $TMPDIR/x
+    // and not reached: the file of a socket nothing listens on is stale, and goes.
+    if (result != 0 && errno == EADDRINUSE && linux_address.ss_family == AF_UNIX && address &&
+        memcmp(((const struct darwin_sockaddr_un *)address)->sun_path, "/tmp/", 5) == 0) {
+        struct sockaddr_un *unix_address = (struct sockaddr_un *)&linux_address;
+        int probe = socket_fd_probe();
+        if (probe >= 0) {
+            bool stale = connect(probe, (struct sockaddr *)unix_address, linux_length) != 0 && errno == ECONNREFUSED;
+            close(probe);
+            if (stale && unlink(unix_address->sun_path) == 0)
+                result = bind(socket, (struct sockaddr *)&linux_address, linux_length);
+        }
+    }
+#endif
+    return result;
 }
 
 int darwin_connect(int socket, const void *address, socklen_t length) DARWIN_SYMBOL(connect);

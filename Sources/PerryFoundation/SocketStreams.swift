@@ -283,7 +283,7 @@ final class StreamSocket: @unchecked Sendable {
     /// failed the streams, when none answers.
     private func connect() -> Int32? {
         var hints = addrinfo()
-        hints.ai_socktype = Int32(SOCK_STREAM.rawValue)
+        hints.ai_socktype = streamSocketType
         var list: UnsafeMutablePointer<addrinfo>?
         guard getaddrinfo(host, String(port), &hints, &list) == 0, let first = list else {
             fail(code: ENOENT)
@@ -294,7 +294,7 @@ final class StreamSocket: @unchecked Sendable {
         var next: UnsafeMutablePointer<addrinfo>? = first
         while let address = next {
             defer { next = address.pointee.ai_next }
-            let descriptor = socket(address.pointee.ai_family, address.pointee.ai_socktype | Int32(SOCK_CLOEXEC.rawValue),
+            let descriptor = socket(address.pointee.ai_family, address.pointee.ai_socktype | closeOnExecSocketFlag,
                                     address.pointee.ai_protocol)
             guard descriptor >= 0 else { continue }
             var result: Int32
@@ -515,3 +515,12 @@ public func CFStreamCreatePairWithSocket(_ allocator: UnsafeRawPointer?, _ socke
     if let read { read.pointee = pair?.input } else { ObjC.release(pair?.input) }
     if let write { write.pointee = pair?.output } else { ObjC.release(pair?.output) }
 }
+
+#if os(Android)
+// Bionic's socket constants are integers; glibc's are enum cases.
+let streamSocketType = Int32(SOCK_STREAM)
+let closeOnExecSocketFlag = Int32(SOCK_CLOEXEC)
+#else
+let streamSocketType = Int32(SOCK_STREAM.rawValue)
+let closeOnExecSocketFlag = Int32(SOCK_CLOEXEC.rawValue)
+#endif

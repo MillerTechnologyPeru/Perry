@@ -1,3 +1,4 @@
+import CPerryAppKit
 import CPerryGeometry
 import Glibc
 import PerryObjCInterop
@@ -500,7 +501,7 @@ open class NSWorkspace: NSObject {
         let arguments = ["sh", "-c", "xdg-open \"$1\" >/dev/null 2>&1 &", "sh", string]
         var argv: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) } + [nil]
         defer { argv.forEach { free($0) } }
-        guard posix_spawnp(&pid, "sh", nil, nil, &argv, environ) == 0 else {
+        guard posix_spawnp(&pid, "sh", nil, nil, &argv, perry_appkit_environment()) == 0 else {
             cannotOpen(string)
             return false
         }

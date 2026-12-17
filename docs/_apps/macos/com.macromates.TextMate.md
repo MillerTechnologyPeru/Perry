@@ -52,6 +52,41 @@ reports:
     level: 2
     source: body
     notes: The registration and terminal setup dialogs render and can be dismissed. The process stays running. The editor needs AppKit tooltip and ATSUI text-layout APIs.
+  - pr: 826
+    date: 2026-12-17
+    perry: "ccd2e54d"
+    platform: macos
+    cpu: arm64
+    app_version: "2.0.23"
+    hardware: Unihertz Titan 2
+    os: Android 15
+    resolution: "1436x1440"
+    graphics: OpenGL ES 2
+    env:
+      - "PERRY_UNIMPLEMENTED=continue"
+    level: 4
+    source: screenshot
+    notes: Runs in an APK, fills the screen at the display's scale, takes touch and typed text, and draws its gutter, editor and status bar. Networking and file watching are not provided yet.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/0c58f350-6ce2-4152-9e4b-86528a3c080a
+        caption: Editor on a Unihertz Titan 2
+  - pr: 827
+    date: 2026-12-17
+    perry: "2f39d91e"
+    platform: macos
+    cpu: arm64
+    app_version: "2.0.23"
+    hardware: Samsung SM-S156V
+    os: Android 16
+    resolution: "1080x2340"
+    env:
+      - "PERRY_UNIMPLEMENTED=continue"
+    level: 4
+    source: screenshot
+    notes: Runs as com.macromates.TextMate.perry.macos with no Android bars over it, shows its own menu bar, and takes the on-screen keyboard, with the editor and status bar resizing above it.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/e5a5361c-d739-4d20-95bb-7b380397b57d
+        caption: Editor above the on-screen keyboard
 ---
 
 On x86_64 TextMate looks its home folder up with `getpwuid`, and retries

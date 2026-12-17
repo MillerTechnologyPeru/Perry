@@ -181,7 +181,7 @@ enum MetalTrace {
                 let i = (line * width + x) * 4
                 (row[x * 3], row[x * 3 + 1], row[x * 3 + 2]) = (bytes[i + red], bytes[i + 1], bytes[i + blue])
             }
-            _ = row.withUnsafeBytes { fwrite($0.baseAddress, 1, $0.count, file) }
+            _ = row.withUnsafeBytes { buffer in buffer.baseAddress.map { fwrite($0, 1, buffer.count, file) } }
         }
         log("wrote frame \(dumpFrame) to \(path)")
     }

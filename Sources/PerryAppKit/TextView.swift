@@ -1165,7 +1165,7 @@ open class NSTextView: NSText {
 
     /// A nib's text view: its container, the container's layout manager and
     /// the text storage, and its shared data's settings ("NSTVFlags":
-    /// vertically resizable 0x1, horizontally 0x2... the editability in the
+    /// horizontally resizable 0x1, vertically 0x2... the editability in the
     /// shared data's "NSFlags": editable 0x2, selectable 0x1, rich 0x4).
     @ObjCMethod("initWithCoder:")
     public required init(coder: NSObject?) {
@@ -1180,8 +1180,8 @@ open class NSTextView: NSText {
         textColor = decoded.object("NSTextViewTextColor")?.as(NSColor.self)
         delegateObject = decoded.object("NSDelegate")?.objcObject
         let flags = decoded.integer("NSTVFlags")
-        verticallyResizable = flags & 1 != 0 || !decoded.has("NSTVFlags")
-        horizontallyResizable = flags & 2 != 0
+        horizontallyResizable = flags & 1 != 0
+        verticallyResizable = flags & 2 != 0
         if let shared = decoded.object("NSSharedData")?.as(NSTextViewSharedData.self) {
             backgroundColor = shared.backgroundColor ?? backgroundColor
             insertionPointColor = shared.insertionColor

@@ -873,7 +873,7 @@ enum Signals {
         guard !installed else { return }
         installed = true
         for signal in [SIGTERM, SIGINT, SIGHUP] {
-            Glibc.signal(signal) { _ in
+            _ = Glibc.signal(signal) { _ in
                 if Signals.ending { _exit(0) }
                 Signals.ending = true
                 Dispatch.onMain {

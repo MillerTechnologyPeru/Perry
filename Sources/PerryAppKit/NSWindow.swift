@@ -552,10 +552,11 @@ open class NSWindow: NSResponder {
         let rect = sdlWindow != nil && proposed.size != old.size ? frameForScreen(proposed) : proposed
         frame = rect
         if let sdlWindow {
-            if rect.size != old.size { sdlWindow.size = (Int(rect.width.rounded()), Int(rect.height.rounded())) }
+            let coordinates = SDLSession.coordinateScale
+            if rect.size != old.size { sdlWindow.size = (Int((rect.width * coordinates).rounded()), Int((rect.height * coordinates).rounded())) }
             if rect.origin != old.origin {
                 let top = sdlPlace(rect)
-                try? sdlWindow.setPosition(x: Int32(top.minX.rounded()), y: Int32(top.minY.rounded()))
+                try? sdlWindow.setPosition(x: Int32((top.minX * coordinates).rounded()), y: Int32((top.minY * coordinates).rounded()))
             }
         }
         if rect.size != old.size { contentResized() }
@@ -585,7 +586,10 @@ open class NSWindow: NSResponder {
     @ObjCMethod("setMaxSize:") func setMaxSize(_ size: CGSize) { maxSize = size }
     @ObjCMethod("setContentMinSize:") func setContentMinSize(_ size: CGSize) {
         minSize = size
-        if let sdlWindow { sdlWindow.setMinimumSize(width: Int32(size.width), height: Int32(size.height)) }
+        if let sdlWindow {
+            let coordinates = SDLSession.coordinateScale
+            sdlWindow.setMinimumSize(width: Int32(size.width * coordinates), height: Int32(size.height * coordinates))
+        }
     }
     @ObjCMethod("setContentMaxSize:") func setContentMaxSize(_ size: CGSize) { maxSize = size }
     @ObjCMethod("contentMinSize") func contentMinSize() -> CGSize { minSize }
@@ -1155,7 +1159,8 @@ open class NSWindow: NSResponder {
     /// is scaled to the screen, where the picture is centered and as large
     /// as fits.
     func contentPoint(sdlX x: CGFloat, sdlY y: CGFloat) -> CGPoint {
-        guard displayModeScaled, let size = displayModeSize, let sdlWindow else { return CGPoint(x: x, y: y) }
+        let coordinates = SDLSession.coordinateScale
+        guard displayModeScaled, let size = displayModeSize, let sdlWindow else { return CGPoint(x: x / coordinates, y: y / coordinates) }
         let shown = sdlWindow.size
         let (wide, high) = (CGFloat(shown.width), CGFloat(shown.height))
         guard wide > 0, high > 0 else { return CGPoint(x: x, y: y) }
@@ -1167,7 +1172,8 @@ open class NSWindow: NSResponder {
     /// The other way: where in the SDL window a place in the window as the
     /// program sized it is shown.
     func sdlPoint(contentX x: CGFloat, contentY y: CGFloat) -> CGPoint {
-        guard displayModeScaled, let size = displayModeSize, let sdlWindow else { return CGPoint(x: x, y: y) }
+        let coordinates = SDLSession.coordinateScale
+        guard displayModeScaled, let size = displayModeSize, let sdlWindow else { return CGPoint(x: x * coordinates, y: y * coordinates) }
         let shown = sdlWindow.size
         let (wide, high) = (CGFloat(shown.width), CGFloat(shown.height))
         guard wide > 0, high > 0 else { return CGPoint(x: x, y: y) }
@@ -1461,7 +1467,8 @@ open class NSWindow: NSResponder {
         if let popup {
             window = popup
         } else { do {
-            window = try SDLWindow(title: name, width: Int(frame.width.rounded()), height: Int(frame.height.rounded()), options: flags)
+            let coordinates = SDLSession.coordinateScale
+            window = try SDLWindow(title: name, width: Int((frame.width * coordinates).rounded()), height: Int((frame.height * coordinates).rounded()), options: flags)
         } catch {
             appKitWarning("SDL could not make a window: \(error)")
             return
@@ -1481,13 +1488,21 @@ open class NSWindow: NSResponder {
             if !hidden { enterDisplayMode() }
         }
         let top = sdlPlace(frame)
-        if !isPopup { try? window.setPosition(x: Int32(top.minX.rounded()), y: Int32(top.minY.rounded())) }
+        let coordinates = SDLSession.coordinateScale
+        if !isPopup { try? window.setPosition(x: Int32((top.minX * coordinates).rounded()), y: Int32((top.minY * coordinates).rounded())) }
+        #if os(Android)
+        // An activity's window is the screen's: the frame is what SDL made.
+        // After this window is made, which holds the GL attribute lock.
+        Dispatch.onMain { [weak self] in self?.sdlWindowChanged() }
+        #endif
         updateTextInput()
         // Wayland takes text input only from a window with the focus, which
         // a new one has a little later, and which SDL tells of only where
         // there are keys.
         NSApplication.schedule("_perryUpdateTextInput", on: objcObject, after: 0.5)
-        if minSize.width > 0 || minSize.height > 0 { window.setMinimumSize(width: Int32(minSize.width), height: Int32(minSize.height)) }
+        if minSize.width > 0 || minSize.height > 0 {
+            window.setMinimumSize(width: Int32(minSize.width * coordinates), height: Int32(minSize.height * coordinates))
+        }
         if usesOpenGL {
             // The program's OpenGL drawing is the window's picture.
             renderer = nil
@@ -1536,7 +1551,7 @@ open class NSWindow: NSResponder {
     /// where SDL has none: the window is then one like the others.
     private func makePopup(of parent: SDLWindow, flags: BitMaskOptionSet<SDLWindow.Option>) -> SDLWindow? {
         isPopup = true
-        let place = sdlPlace(frame)
+        let place = sdlPlace(frame), coordinates = SDLSession.coordinateScale
         // Shown once its renderer is made: making it can make the window
         // again, which would give the keyboard back to the parent's, and
         // a popover closes when it loses it.
@@ -1545,10 +1560,10 @@ open class NSWindow: NSResponder {
             return try SDLWindow { properties throws(SDLError) in
                 try properties.setPointer("SDL.window.create.parent", UnsafeMutableRawPointer(parent.unsafePointer))
                 try properties.setNumber("SDL.window.create.flags", Int64(bitPattern: UInt64(options)))
-                try properties.setNumber("SDL.window.create.x", Int64(place.minX.rounded()))
-                try properties.setNumber("SDL.window.create.y", Int64(place.minY.rounded()))
-                try properties.setNumber("SDL.window.create.width", Int64(frame.width.rounded()))
-                try properties.setNumber("SDL.window.create.height", Int64(frame.height.rounded()))
+                try properties.setNumber("SDL.window.create.x", Int64((place.minX * coordinates).rounded()))
+                try properties.setNumber("SDL.window.create.y", Int64((place.minY * coordinates).rounded()))
+                try properties.setNumber("SDL.window.create.width", Int64((frame.width * coordinates).rounded()))
+                try properties.setNumber("SDL.window.create.height", Int64((frame.height * coordinates).rounded()))
             }
         } catch {
             Trace.log("window \(windowNumber) isn't a popup: \(error)")
@@ -1560,7 +1575,12 @@ open class NSWindow: NSResponder {
     /// it changes.
     func updateBackingScale() {
         guard let sdlWindow else { return }
+        // Android's SDL windows are pixels at density 1: the screen's scale draws them.
+        #if os(Android)
+        let density = Screens.display.density
+        #else
         let density = CGFloat(sdlWindow.pixelDensity)
+        #endif
         guard density > 0, density != displayScale else { return }
         let told = backingScale
         displayScale = density
@@ -1660,7 +1680,9 @@ open class NSWindow: NSResponder {
         guard let sdlWindow, !displayModeScaled else { return }
         let size = sdlWindow.size
         let (x, y) = (try? sdlWindow.position) ?? (0, 0)
-        let rect = Screens.flip(CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(size.width), height: CGFloat(size.height)))
+        let coordinates = SDLSession.coordinateScale
+        let rect = Screens.flip(CGRect(x: CGFloat(x) / coordinates, y: CGFloat(y) / coordinates,
+                                       width: CGFloat(size.width) / coordinates, height: CGFloat(size.height) / coordinates))
         let old = frame
         // A popup is placed from its parent, and goes with it.
         frame = isPopup ? CGRect(x: old.minX, y: old.maxY - rect.height, width: rect.width, height: rect.height) : rect

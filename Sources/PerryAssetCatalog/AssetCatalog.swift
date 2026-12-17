@@ -377,7 +377,7 @@ public final class CompiledAssetCatalog {
         guard stat(path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, let file = fopen(path, "rb") else { return nil }
         defer { fclose(file) }
         var bytes = [UInt8](repeating: 0, count: Int(info.st_size))
-        let count = bytes.withUnsafeMutableBytes { fread($0.baseAddress, 1, $0.count, file) }
+        let count = bytes.withUnsafeMutableBytes { buffer in buffer.baseAddress.map { fread($0, 1, buffer.count, file) } ?? 0 }
         return count == bytes.count ? bytes : nil
     }
 
