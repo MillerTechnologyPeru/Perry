@@ -59,6 +59,10 @@ open class NSAppleEventDescriptor: NSObject {
     var string: String?
     var type: UInt32 = 0x6E756C6C // 'null'
 
+    /// An init, so a descriptor's object keeps this Swift object and its string.
+    @ObjCMethod("init")
+    public required override init() { super.init() }
+
     @ObjCClassMethod("nullDescriptor") static func nullDescriptor(_ cls: ObjCClass) -> UnsafeMutableRawPointer? { makeInstance(cls) }
 
     @ObjCClassMethod("descriptorWithString:")
@@ -442,6 +446,10 @@ public final class NSHost: NSObject {
     private var hostNames: [String] = []
     private var hostAddresses: [String] = []
 
+    /// An init, so a host's object keeps this Swift object and what it found.
+    @ObjCMethod("init")
+    public required override init() { super.init() }
+
     @ObjCClassMethod("currentHost")
     static func currentHost(_ cls: ObjCClass) -> UnsafeMutableRawPointer? {
         var buffer = [CChar](repeating: 0, count: 256)
@@ -489,7 +497,7 @@ public final class NSHost: NSObject {
         var list: UnsafeMutablePointer<addrinfo>?
         let status = getaddrinfo(host, nil, &hints, &list)
         if status != 0 {
-            return isNumeric ? nil : makeHost(cls, names: [host], addresses: [])
+            return isNumeric ? nil : makeHost(cls, names: [], addresses: [])
         }
         defer { freeaddrinfo(list) }
         var names = isNumeric ? [] : [host]
