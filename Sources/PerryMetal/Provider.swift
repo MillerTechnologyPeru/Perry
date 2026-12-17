@@ -37,6 +37,39 @@ func metalWarning(_ message: String) {
     line.withCString { _ = write(2, $0, strlen($0)) }
 }
 
+/// PERRY_METAL_TIMING: how long each library and pipeline took to make, as
+/// metal2vulkan answered, with the totals so far. A pipeline it has made
+/// before, in a container's cache, takes less: comparing a first launch with
+/// a later one shows what preparing them ahead of time would save.
+enum Timing {
+    nonisolated(unsafe) static let enabled = getenv("PERRY_METAL_TIMING") != nil
+    private static let totals = Mutex<[String: (count: Int, milliseconds: Double)]>([:])
+
+    private static func now() -> Double {
+        var time = timespec()
+        clock_gettime(CLOCK_MONOTONIC, &time)
+        return Double(time.tv_sec) * 1000 + Double(time.tv_nsec) / 1_000_000
+    }
+
+    /// Runs `body`, and logs how long it took when timing is on.
+    static func measure<Result>(_ kind: String, _ name: @autoclosure () -> String, _ body: () -> Result) -> Result {
+        guard enabled else { return body() }
+        let start = now()
+        let result = body()
+        let milliseconds = now() - start
+        let total = totals.withLock { totals -> (count: Int, milliseconds: Double) in
+            var entry = totals[kind] ?? (0, 0)
+            entry.count += 1
+            entry.milliseconds += milliseconds
+            totals[kind] = entry
+            return entry
+        }
+        let line = "perry: Metal: \(kind) \(name()) took \(Int(milliseconds.rounded())) ms (\(total.count) so far, \(Int(total.milliseconds.rounded())) ms in all)\n"
+        line.withCString { _ = write(2, $0, strlen($0)) }
+        return result
+    }
+}
+
 /// PERRY_METAL_TRACE: the device's answers and the first calls of each kind.
 enum Trace {
     nonisolated(unsafe) static let enabled = getenv("PERRY_METAL_TRACE") != nil
