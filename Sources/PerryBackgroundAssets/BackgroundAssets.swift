@@ -214,6 +214,16 @@ open class BADownloadManager: NSObject {
     @ObjCMethod("cancelDownload:") func cancel(download: NSObject?) -> Bool { false }
 }
 
+/// What a downloader extension may still download: no allowance is known.
+@ObjCClass("BAAppExtensionInfo")
+open class BAAppExtensionInfo: NSObject {
+    @ObjCMethod("init")
+    public required override init() { super.init() }
+
+    @ObjCMethod("restrictedDownloadSizeRemaining") func restrictedDownloadSizeRemaining() -> NSObject? { nil }
+    @ObjCMethod("restrictedEssentialDownloadSizeRemaining") func restrictedEssentialDownloadSizeRemaining() -> NSObject? { nil }
+}
+
 @ObjCProtocol("BADownloadManagerDelegate")
 protocol BADownloadManagerDelegate {
     @ObjCOptional("downloadDidBegin:") func downloadDidBegin(_ download: BADownload)
