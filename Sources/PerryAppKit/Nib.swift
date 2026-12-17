@@ -1276,7 +1276,7 @@ extension NSBundle {
         let candidates = hasExtension ? [name] : ["png", "pdf", "tiff", "tif", "jpg", "icns", "gif"].flatMap { [name + "@2x." + $0, name + "." + $0] }
         for directory in [resources, resources + "/Base.lproj", resources + "/en.lproj"] {
             for candidate in candidates where access(directory + "/" + candidate, R_OK) == 0 {
-                let image = NSImage(contentsOfFile: directory + "/" + candidate)
+                let image = NSImage(contentsOfFile: directory + "/" + candidate, otherScale: true)
                 image.name = name
                 return image
             }
