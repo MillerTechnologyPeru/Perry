@@ -176,6 +176,8 @@ open class UITraitCollection: NSObject {
     func imageConfiguration() -> UIImageConfiguration { UIImageConfiguration.make(UIImageConfiguration.objCClass) { _ in } }
     /// No custom traits are kept.
     @ObjCMethod("objectForTrait:") func object(forTrait trait: NSObject?) -> NSObject? { nil }
+    @ObjCMethod("_objectForTraitToken:")
+    func object(forTraitToken token: NSObject?) -> NSObject? { object(forTrait: token) }
     @ObjCMethod("layoutDirection") func layoutDirection() -> Int { traits.layoutDirection }
     @ObjCMethod("preferredContentSizeCategory") func preferredContentSizeCategory() -> String { traits.contentSizeCategory }
     /// UIForceTouchCapability: unavailable 1.
