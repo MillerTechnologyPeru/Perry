@@ -2122,10 +2122,13 @@ open class NSTextContentStorage: NSObject {
     var storage: NSTextStorage? = NSTextStorage()
     var managers: [NSTextLayoutManager] = []
     var includesMarkers = false
+    private let delegateReference = WeakObject()
     @ObjCMethod("includesTextListMarkers") func includesTextListMarkers() -> Bool { includesMarkers }
     @ObjCMethod("setIncludesTextListMarkers:") func setIncludesTextListMarkers(_ value: Bool) { includesMarkers = value }
 
     @ObjCMethod("init") public required override init() { super.init() }
+    @ObjCMethod("delegate") func delegate() -> NSObject? { delegateReference.object.map(NSObject.init) }
+    @ObjCMethod("setDelegate:") func setDelegate(_ value: NSObject?) { delegateReference.object = value?.objcObject }
     @ObjCMethod("textStorage") func textStorage() -> NSTextStorage? { storage }
     @ObjCMethod("setTextStorage:") func setTextStorage(_ value: NSTextStorage?) {
         guard storage !== value else { return }
@@ -2175,8 +2178,10 @@ open class NSTextLayoutManager: NSObject {
     let layout = NSLayoutManager()
     weak var content: NSTextContentStorage?
     var hyphenation = false
+    private lazy var viewport = NSTextViewportLayoutController(layoutManager: self)
 
     @ObjCMethod("init") public required override init() { super.init() }
+    @ObjCMethod("textViewportLayoutController") func textViewportLayoutController() -> NSTextViewportLayoutController { viewport }
     @ObjCMethod("textContentManager") func textContentManager() -> NSTextContentStorage? { content }
     @ObjCMethod("textContainer") func textContainer() -> NSTextContainer? { layout.containers.first }
     @ObjCMethod("setTextContainer:") func setTextContainer(_ container: NSTextContainer?) {
@@ -2197,6 +2202,33 @@ open class NSTextLayoutManager: NSObject {
     @ObjCMethod("documentRange") func documentRange() -> NSTextRange? { content?.documentRange() }
     @ObjCMethod("ensureLayoutForRange:") func ensureLayout(for range: NSTextRange?) {
         textContainer()?.textView?.setNeedsDisplay(true)
+    }
+}
+
+@ObjCClass("NSTextViewportLayoutController")
+open class NSTextViewportLayoutController: NSObject {
+    private weak var manager: NSTextLayoutManager?
+    private let delegateReference = WeakObject()
+
+    @ObjCMethod("init") public required override init() { super.init() }
+    @ObjCMethod("initWithTextLayoutManager:")
+    public required init(layoutManager: NSTextLayoutManager) {
+        super.init()
+        manager = layoutManager
+    }
+
+    @ObjCMethod("delegate") func delegate() -> NSObject? { delegateReference.object.map(NSObject.init) }
+    @ObjCMethod("setDelegate:") func setDelegate(_ value: NSObject?) { delegateReference.object = value?.objcObject }
+    @ObjCMethod("textLayoutManager") func textLayoutManager() -> NSTextLayoutManager? { manager }
+
+    @ObjCMethod("layoutViewport")
+    func layoutViewport() {
+        let delegate = delegate()
+        let willLayout = "textViewportLayoutControllerWillLayout:"
+        if Send.responds(delegate?.objcObject, willLayout) { Send.void(delegate?.objcObject, willLayout, objcObject) }
+        manager?.ensureLayout(for: manager?.documentRange())
+        let didLayout = "textViewportLayoutControllerDidLayout:"
+        if Send.responds(delegate?.objcObject, didLayout) { Send.void(delegate?.objcObject, didLayout, objcObject) }
     }
 }
 
