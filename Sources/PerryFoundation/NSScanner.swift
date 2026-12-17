@@ -7,7 +7,16 @@ import PerryObjCInterop
 final class ScannerStorage {
     let units: [UInt16]
     let string: id
-    var location = 0
+    /// A subclass's scanner, whose primitives these were read from: a
+    /// location set is set on it.
+    private var owner: id?
+    var location = 0 {
+        didSet {
+            guard let owner, location != oldValue else { return }
+            typealias F = @convention(c) (id?, SEL, UInt) -> Void
+            unsafeBitCast(ObjC.msgSend, to: F.self)(owner, ObjC.selector("setScanLocation:"), UInt(location))
+        }
+    }
     var skipped: id?
     var caseSensitive = false
     var locale: id?
@@ -16,6 +25,20 @@ final class ScannerStorage {
         self.string = ObjC.retain(string)!
         units = Array((Strings.value(of: string) ?? "").utf16)
         skipped = ObjC.retain(CharacterSets.whitespaceAndNewline)
+    }
+
+    /// A subclass's scanner as its primitives give it now: -string,
+    /// -scanLocation, -charactersToBeSkipped, -caseSensitive and -locale,
+    /// as Darwin's abstract NSScanner scans with them.
+    init(primitivesOf scanner: id) {
+        let text = ObjC.send(scanner, ObjC.selector("string"))
+        string = ObjC.retain(text ?? Strings.autoreleased(""))!
+        units = Array((text.flatMap { Strings.value(of: $0) } ?? "").utf16)
+        location = Int(ObjC.sendUInt(scanner, ObjC.selector("scanLocation")))
+        skipped = ObjC.retain(ObjC.send(scanner, ObjC.selector("charactersToBeSkipped")))
+        caseSensitive = ObjC.sendBool(scanner, ObjC.selector("caseSensitive"), nil)
+        locale = ObjC.retain(ObjC.send(scanner, ObjC.selector("locale")))
+        owner = scanner
     }
 
     deinit {
@@ -134,7 +157,14 @@ public final class NSScanner: NSObject {
         Scanners.scannerClass = cls.storage
     }
 
-    var storage: ScannerStorage { Storage.get(objcObject, as: ScannerStorage.self)! }
+    /// The scanner's own state, or for a subclass that keeps its own (as
+    /// Darwin's NSScanner is abstract), its primitives' now; a subclass
+    /// without -string raises, as Darwin's does.
+    var storage: ScannerStorage {
+        if let own = Storage.get(objcObject, as: ScannerStorage.self) { return own }
+        guard ObjC.overrides(objcObject, ObjC.selector("string"), of: Scanners.scannerClass) else { Coders.abstract(objcObject, "string") }
+        return ScannerStorage(primitivesOf: objcObject)
+    }
 
     @ObjCMethod("dealloc")
     func dealloc() {
@@ -158,33 +188,48 @@ public final class NSScanner: NSObject {
         return self
     }
 
-    @ObjCMethod("string") func string() -> UnsafeMutableRawPointer { storage.string }
-    @ObjCMethod("scanLocation") func scanLocation() -> UInt { UInt(storage.location) }
+    /// The scanner's own state; a subclass without the primitive raises,
+    /// as Darwin's abstract NSScanner does.
+    private func own(_ selector: String) -> ScannerStorage {
+        guard let own = Storage.get(objcObject, as: ScannerStorage.self) else { Coders.abstract(objcObject, selector) }
+        return own
+    }
+    private var ownIfAny: ScannerStorage? { Storage.get(objcObject, as: ScannerStorage.self) }
+
+    @ObjCMethod("string") func string() -> UnsafeMutableRawPointer { own("string").string }
+    @ObjCMethod("scanLocation") func scanLocation() -> UInt { UInt(own("scanLocation").location) }
 
     @ObjCMethod("setScanLocation:")
     func setScanLocation(_ location: UInt) {
-        guard Int(location) <= storage.units.count else {
-            foundationFatal("-[NSScanner setScanLocation:]: Index \(location) out of bounds; string length \(storage.units.count)")
+        let own = own("setScanLocation:")
+        guard Int(location) <= own.units.count else {
+            foundationFatal("-[NSScanner setScanLocation:]: Index \(location) out of bounds; string length \(own.units.count)")
         }
-        storage.location = Int(location)
+        own.location = Int(location)
     }
 
     @ObjCMethod("currentIndex") func currentIndex() -> UInt { UInt(storage.location) }
-    @ObjCMethod("caseSensitive") func caseSensitive() -> Bool { storage.caseSensitive }
-    @ObjCMethod("setCaseSensitive:") func setCaseSensitive(_ value: Bool) { storage.caseSensitive = value }
-    @ObjCMethod("charactersToBeSkipped") func charactersToBeSkipped() -> UnsafeMutableRawPointer? { storage.skipped }
+    // A subclass's scanner that doesn't keep these is case insensitive,
+    // skips whitespace and newlines and has no locale, as on Darwin.
+    @ObjCMethod("caseSensitive") func caseSensitive() -> Bool { ownIfAny?.caseSensitive ?? false }
+    @ObjCMethod("setCaseSensitive:") func setCaseSensitive(_ value: Bool) { own("setCaseSensitive:").caseSensitive = value }
+    @ObjCMethod("charactersToBeSkipped") func charactersToBeSkipped() -> UnsafeMutableRawPointer? {
+        ownIfAny.map { $0.skipped } ?? CharacterSets.whitespaceAndNewline
+    }
 
     @ObjCMethod("setCharactersToBeSkipped:")
     func setCharactersToBeSkipped(_ set: ObjCObject?) {
+        let storage = own("setCharactersToBeSkipped:")
         let old = storage.skipped
         storage.skipped = ObjC.retain(set?.id)
         ObjC.release(old)
     }
 
-    @ObjCMethod("locale") func locale() -> UnsafeMutableRawPointer? { storage.locale }
+    @ObjCMethod("locale") func locale() -> UnsafeMutableRawPointer? { ownIfAny?.locale }
 
     @ObjCMethod("setLocale:")
     func setLocale(_ locale: ObjCObject?) {
+        let storage = own("setLocale:")
         let old = storage.locale
         storage.locale = ObjC.retain(locale?.id)
         ObjC.release(old)
