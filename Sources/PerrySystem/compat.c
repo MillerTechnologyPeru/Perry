@@ -50,6 +50,13 @@ static size_t confstr(int name, char *buffer, size_t length) {
 }
 static long gethostid(void) { return 0; }
 
+// Bionic's toupper and tolower are inline and call inline _toupper and _tolower, which are also the assembler names
+// of the Darwin functions defined here: unoptimised, they would call these. ASCII is all Bionic's do too.
+static int perry_toupper(int c) { return c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c; }
+static int perry_tolower(int c) { return c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c; }
+#define PERRY_TOUPPER perry_toupper
+#define PERRY_TOLOWER perry_tolower
+
 static _Thread_local int (*sort_compare)(const void *, const void *, void *);
 static _Thread_local void *sort_context;
 static int sort_trampoline(const void *a, const void *b) { return sort_compare(a, b, sort_context); }
@@ -63,6 +70,10 @@ static void qsort_r(void *base, size_t count, size_t size, int (*compare)(const 
     sort_compare = saved_compare;
     sort_context = saved_context;
 }
+#endif
+#ifndef PERRY_TOUPPER
+#define PERRY_TOUPPER toupper
+#define PERRY_TOLOWER tolower
 #endif
 #include <wchar.h>
 #include <wctype.h>
@@ -1086,10 +1097,10 @@ unsigned long darwin_maskrune(int c, unsigned long mask) {
 }
 
 int darwin___tolower(int c) DARWIN_SYMBOL(__tolower);
-int darwin___tolower(int c) { return c >= 0 && c < 256 ? tolower(c) : c; }
+int darwin___tolower(int c) { return c >= 0 && c < 256 ? PERRY_TOLOWER(c) : c; }
 
 int darwin___toupper(int c) DARWIN_SYMBOL(__toupper);
-int darwin___toupper(int c) { return c >= 0 && c < 256 ? toupper(c) : c; }
+int darwin___toupper(int c) { return c >= 0 && c < 256 ? PERRY_TOUPPER(c) : c; }
 
 // The same in a locale given: a character or a wide character, whose
 // classes past the first 256 none here has.
@@ -1097,10 +1108,10 @@ unsigned long darwin_maskrune_l(int c, unsigned long mask, locale_t locale) DARW
 unsigned long darwin_maskrune_l(int c, unsigned long mask, locale_t locale) { (void)locale; return darwin_maskrune(c, mask); }
 
 int darwin___tolower_l(int c, locale_t locale) DARWIN_SYMBOL(___tolower_l);
-int darwin___tolower_l(int c, locale_t locale) { return IN_LOCALE(locale, (int)(c >= 0 && c < 256 ? tolower(c) : towlower(c))); }
+int darwin___tolower_l(int c, locale_t locale) { return IN_LOCALE(locale, (int)(c >= 0 && c < 256 ? PERRY_TOLOWER(c) : towlower(c))); }
 
 int darwin___toupper_l(int c, locale_t locale) DARWIN_SYMBOL(___toupper_l);
-int darwin___toupper_l(int c, locale_t locale) { return IN_LOCALE(locale, (int)(c >= 0 && c < 256 ? toupper(c) : towupper(c))); }
+int darwin___toupper_l(int c, locale_t locale) { return IN_LOCALE(locale, (int)(c >= 0 && c < 256 ? PERRY_TOUPPER(c) : towupper(c))); }
 
 // The fortified strlcpy and strlcat: abort if the size given exceeds the
 // destination's.
@@ -3108,10 +3119,10 @@ int darwin_wcswidth(const wchar_t *string, size_t count) DARWIN_SYMBOL(wcswidth)
 int darwin_wcswidth(const wchar_t *string, size_t count) { return wcswidth(string, count); }
 
 int darwin_toupper(int c) DARWIN_SYMBOL(toupper);
-int darwin_toupper(int c) { return c >= -1 && c < 256 ? toupper(c) : c; }
+int darwin_toupper(int c) { return c >= -1 && c < 256 ? PERRY_TOUPPER(c) : c; }
 
 int darwin_tolower(int c) DARWIN_SYMBOL(tolower);
-int darwin_tolower(int c) { return c >= -1 && c < 256 ? tolower(c) : c; }
+int darwin_tolower(int c) { return c >= -1 && c < 256 ? PERRY_TOLOWER(c) : c; }
 
 int darwin_iswalnum(wint_t c) DARWIN_SYMBOL(iswalnum);
 int darwin_iswalnum(wint_t c) { return iswalnum(c) != 0; }
