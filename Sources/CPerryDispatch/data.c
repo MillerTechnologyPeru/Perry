@@ -106,7 +106,12 @@ EXPORTED perry_dispatch_static_object perry_os_activity_none;
 #include <stdio.h>
 #include <unistd.h>
 
+#ifdef __ANDROID__
+#include <stdlib.h>
+const char *perry_dispatch_program_name(void) { return getprogname(); }
+#else
 const char *perry_dispatch_program_name(void) { return program_invocation_short_name; }
+#endif
 int perry_dispatch_thread_id(void) { return (int)gettid(); }
 
 int perry_format_integer(char *buffer, unsigned long size, const char *spec, long long value) {
