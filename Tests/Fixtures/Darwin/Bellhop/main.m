@@ -420,6 +420,50 @@ static void textAndPaths(void) {
            ((NSFont *)[view.textStorage attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL]).pointSize);
 }
 
+/// A page that follows from another key, and what has it.
+@interface Chapter : NSObject
+@property NSInteger mode;
+@property (readonly) NSInteger page;
+@end
+@implementation Chapter
++ (NSSet *)keyPathsForValuesAffectingPage { return [NSSet setWithObjects:@"self.mode", nil]; }
+- (NSInteger)page { return self.mode == 7 ? 1 : 0; }
+@end
+
+@interface Book : NSObject
+@property (strong) Chapter *chapter;
+@end
+@implementation Book
+@end
+
+/// Tab views, one within another's tab, bound to a key that depends on
+/// another, with the object at the path's start given as self.
+static void boundDependents(void) {
+    Book *book = [Book new];
+    book.chapter = [Chapter new];
+    NSMutableArray<NSTabView *> *all = [NSMutableArray array];
+    for (int count = 0; count < 3; count++) {
+        NSTabView *tabs = [[NSTabView alloc] initWithFrame:NSMakeRect(0, 0, 200, 200)];
+        for (NSString *name in @[ @"1", @"2" ]) {
+            NSTabViewItem *item = [[NSTabViewItem alloc] initWithIdentifier:name];
+            item.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)];
+            [tabs addTabViewItem:item];
+        }
+        [all.lastObject.tabViewItems[0].view addSubview:tabs];
+        [tabs bind:@"selectedIndex" toObject:book withKeyPath:@"self.chapter.page" options:nil];
+        [all addObject:tabs];
+    }
+    NSPopUpButton *button = popUp(@[ @"A", @"B" ]);
+    [button itemAtIndex:1].tag = 7;
+    [button bind:@"selectedTag" toObject:book withKeyPath:@"self.chapter.mode" options:nil];
+    for (NSNumber *mode in @[ @0, @7, @3, @7 ]) {
+        book.chapter.mode = mode.integerValue;
+        printf("mode %ld:", (long)book.chapter.mode);
+        for (NSTabView *tabs in all) printf(" %s", [tabs.selectedTabViewItem.identifier UTF8String]);
+        printf(", item %ld\n", (long)button.indexOfSelectedItem);
+    }
+}
+
 @interface FleetingField : NSTextField
 @end
 @implementation FleetingField
@@ -564,6 +608,7 @@ int main(void) {
     boundConditions();
     boundTabsAndText();
     boundColumns();
+    boundDependents();
     boundViews();
     textAndPaths();
     NSMenu *bar = [[NSMenu alloc] initWithTitle:@"Main"];
