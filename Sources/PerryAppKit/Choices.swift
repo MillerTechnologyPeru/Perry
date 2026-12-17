@@ -122,7 +122,9 @@ open class NSPopUpButton: NSButton {
 
     /// The item's action, or without one the button's.
     private func perform(_ item: NSMenuItem) {
-        if item.action != nil {
+        // Its own cell's action is done by now, and is another's where two
+        // buttons share the menu.
+        if let name = item.action?.name, name != "_popUpItemAction:" {
             MenuTracking.perform(item)
         } else {
             _ = sendAction(action, to: target.map(NSObject.init))
