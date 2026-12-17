@@ -54,6 +54,8 @@ int perry_bmp_decode(const uint8_t *data, size_t size, perry_decoded *out);
 int perry_ico_decode(const uint8_t *data, size_t size, perry_decoded *out);
 /// An Apple icon file (ICNS): one frame for each image read, largest first.
 int perry_icns_decode(const uint8_t *data, size_t size, perry_decoded *out);
+/// An ASTC file (.astc): a 2D image of LDR blocks.
+int perry_astc_decode(const uint8_t *data, size_t size, perry_decoded *out);
 void perry_decoded_free(perry_decoded *decoded);
 
 int perry_png_encode(const uint8_t *rgba, int width, int height, int has_alpha, uint8_t **out, size_t *out_size);
