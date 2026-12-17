@@ -143,6 +143,10 @@ struct DarwinFixtureTests {
             // iOS's SDK lacks some of what the Mac app calls.
             expected = expected.lines.filter { !$0.hasPrefix("macOS, ") }.map { $0 + "\n" }.joined()
         }
+        if name == "Decal" {
+            // An Intel Mac's GPU has no PVRTC, which Perry decodes itself.
+            expected = expected.replacingOccurrences(of: "PVRTC: none, with an error", with: "PVRTC: 8 by 8")
+        }
         #expect(result.stdout == expected, "stderr: \(result.stderr)")
     }
 
