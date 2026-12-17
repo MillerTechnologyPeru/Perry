@@ -198,8 +198,15 @@ open class NSWindow: NSResponder {
     var dumpedViews = false
     /// The background color the root layer has.
     var drawnBackground: NSColor?
-    /// With a toolbar, the view holding it above the content view.
+    /// With a toolbar, the view holding it above the content view; a
+    /// popover's, which draws its shape around the content view.
     var frameView: NSView?
+    /// What a popover's frame view leaves on every side of the content view.
+    var popoverMargin: CGFloat { 0 }
+    /// The window a popover belongs to, which its SDL window is a popup of.
+    var popoverParent: NSWindow? { nil }
+    /// Whether the SDL window is a popup, placed from its parent's corner.
+    private(set) var isPopup = false
     var toolbarView: ToolbarView?
     /// With the main menu shown in the window: the strip over the toolbar's.
     var menuBarView: MenuBarView?
@@ -287,7 +294,8 @@ open class NSWindow: NSResponder {
             contentView = view
             frameView.addSubview(view, positioned: -1, relativeTo: nil)
             view.autoresizingMask = 2 | 16
-            Send.void(view.objcObject, "setFrame:", rect: CGRect(x: 0, y: 0, width: frame.width, height: frame.height - toolbarHeight))
+            Send.void(view.objcObject, "setFrame:", rect: CGRect(x: 0, y: 0, width: frame.width, height: frame.height - toolbarHeight)
+                .insetBy(dx: popoverMargin, dy: popoverMargin))
             view.nextResponderObject = objcObject
             Windows.layersChanged()
             return
@@ -369,24 +377,11 @@ open class NSWindow: NSResponder {
     /// The menu bar and the toolbar show above the content view, which keeps
     /// its size: the window grows by their heights, the menu bar on top.
     func chromeChanged() {
+        guard popoverMargin == 0 else { return }
         let wantsMenu = MenuBar.shows(in: self)
         let wantsToolbar = toolbar?.visible == true
-        if (wantsMenu || wantsToolbar), frameView == nil, let content = contentView {
-            let root = NSView(frame: CGRect(x: 0, y: 0, width: frame.width, height: frame.height))
-            root.autoresizingMask = 2 | 16
-            // The content view leaves the root for the frame view.
-            content.layer.map { CALayer(objcObject: $0.objcObject, ownership: .retain).removeFromSuperlayer() }
-            content.setWindowTree(nil)
-            frameView = root
-            root.nextResponderObject = objcObject
-            root.setWindowTree(objcObject)
-            root.ensureLayer()
-            root.updateLayerGeometry()
-            root.addSubview(content, positioned: -1, relativeTo: nil)
-            content.autoresizingMask = 2 | 16
-            content.setFrame(CGRect(x: 0, y: 0, width: frame.width, height: frame.height))
-            content.nextResponderObject = objcObject
-            root.didMoveToWindowTree()
+        if wantsMenu || wantsToolbar, frameView == nil, contentView != nil {
+            installFrameView(NSView(frame: CGRect(origin: .zero, size: frame.size)))
         }
         guard let root = frameView else { return }
         if wantsToolbar, toolbarView == nil {
@@ -428,6 +423,25 @@ open class NSWindow: NSResponder {
         Windows.layersChanged()
     }
 
+    /// Puts the content view in a view of the window's own.
+    func installFrameView(_ root: NSView) {
+        guard let content = contentView else { return }
+        root.autoresizingMask = 2 | 16
+        // The content view leaves the root for the frame view.
+        content.layer.map { CALayer(objcObject: $0.objcObject, ownership: .retain).removeFromSuperlayer() }
+        content.setWindowTree(nil)
+        frameView = root
+        root.nextResponderObject = objcObject
+        root.setWindowTree(objcObject)
+        root.ensureLayer()
+        root.updateLayerGeometry()
+        root.addSubview(content, positioned: -1, relativeTo: nil)
+        content.autoresizingMask = 2 | 16
+        content.setFrame(root.bounds.insetBy(dx: popoverMargin, dy: popoverMargin))
+        content.nextResponderObject = objcObject
+        root.didMoveToWindowTree()
+    }
+
     @ObjCMethod("contentViewController") func contentViewController() -> NSViewController? { contentViewControllerObject }
 
     /// The controller's view becomes the content view; the window takes
@@ -436,7 +450,8 @@ open class NSWindow: NSResponder {
     func setContentViewController(_ controller: NSViewController?) {
         contentViewControllerObject = controller
         guard let controller, let view = controller.view() else { return }
-        let size = view.frame.size
+        var size = view.frame.size
+        if size.width > 0, size.height > 0 { size = CGSize(width: size.width + 2 * popoverMargin, height: size.height + 2 * popoverMargin) }
         if size.width > 0, size.height > 0, size != frame.size {
             place(CGRect(x: frame.minX, y: frame.maxY - size.height, width: size.width, height: size.height))
         }
@@ -539,12 +554,21 @@ open class NSWindow: NSResponder {
         if let sdlWindow {
             if rect.size != old.size { sdlWindow.size = (Int(rect.width.rounded()), Int(rect.height.rounded())) }
             if rect.origin != old.origin {
-                let top = Screens.flip(rect)
+                let top = sdlPlace(rect)
                 try? sdlWindow.setPosition(x: Int32(top.minX.rounded()), y: Int32(top.minY.rounded()))
             }
         }
         if rect.size != old.size { contentResized() }
         if rect.origin != old.origin { notify("windowDidMove:", Constants.NSWindowDidMoveNotification) }
+    }
+
+    /// Where SDL has a window: from the screen's top left, or from its
+    /// parent's for a popup, which Wayland places by nothing else.
+    private func sdlPlace(_ rect: CGRect) -> CGRect {
+        let top = Screens.flip(rect)
+        guard isPopup, let parent = popoverParent else { return top }
+        let origin = Screens.flip(parent.frame).origin
+        return CGRect(x: top.minX - origin.x, y: top.minY - origin.y, width: top.width, height: top.height)
     }
 
     /// The content view takes the frame's size.
@@ -881,7 +905,7 @@ open class NSWindow: NSResponder {
     final func setPreventsApplicationTerminationWhenModal(_ prevents: Bool) {
         objcObject.storeBytes(of: UInt8(prevents ? 0 : 1), toByteOffset: Self.allowsTerminationWhenModalOffset, as: UInt8.self)
     }
-    @ObjCMethod("parentWindow") func parentWindow() -> NSObject? { nil }
+    @ObjCMethod("parentWindow") func parentWindow() -> NSObject? { popoverParent }
     @ObjCMethod("childWindows") func childWindows() -> NSObject { NSMutableArray.empty() }
     @ObjCMethod("addChildWindow:ordered:") func addChildWindow(_ window: NSObject?, ordered: Int) {}
     @ObjCMethod("removeChildWindow:") func removeChildWindow(_ window: NSObject?) {}
@@ -1254,7 +1278,7 @@ open class NSWindow: NSResponder {
             return
         }
         if let sdlWindow {
-            StatusItems.windowShowing(self)
+            if !isPopup { StatusItems.windowShowing(self) }
             if bordersWhileShown { _ = SDL_SetWindowBordered(sdlWindow.unsafePointer, true) }
             let shown = (try? sdlWindow.show()) != nil
             if bordersWhileShown { Self.removeBorder(sdlWindow) }
@@ -1413,10 +1437,11 @@ open class NSWindow: NSResponder {
         var flags: BitMaskOptionSet<SDLWindow.Option> = usesOpenGL ? [.opengl] : [.highPixelDensity]
         if hidden { flags.insert(.hidden) }
         if styleMask & StyleMask.resizable != 0 { flags.insert(.resizable) }
-        let borderLater = styleMask == 0 && SDL.currentVideoDriver == "x11"
+        let parent = popoverParent.flatMap { $0.visible ? $0.sdlWindow : nil }
+        let borderLater = styleMask == 0 && parent == nil && SDL.currentVideoDriver == "x11"
         if styleMask == 0 && !borderLater { flags.insert(.borderless) }
         if styleMask & StyleMask.fullScreen != 0 { flags.insert(.fullscreen) }
-        if hasRoundedShape { flags = .init(rawValue: flags.rawValue | Self.sdlTransparentFlag) }
+        if hasRoundedShape || popoverMargin > 0 { flags = .init(rawValue: flags.rawValue | Self.sdlTransparentFlag) }
         let name = title.isEmpty ? (NSBundle.main().infoObject(forKey: "CFBundleName")?.stringValue ?? "") : title
         Send.void(rootView?.objcObject, "updateConstraintsForSubtreeIfNeeded")
         sizeToConstraints()
@@ -1428,13 +1453,18 @@ open class NSWindow: NSResponder {
         let previousSize = frame.size
         frame = frameForScreen(frame)
         if frame.size != previousSize { contentResized() }
+        var popup: SDLWindow?
+        if let parent { popup = makePopup(of: parent, flags: flags) }
+        isPopup = popup != nil
         let window: SDLWindow
-        do {
+        if let popup {
+            window = popup
+        } else { do {
             window = try SDLWindow(title: name, width: Int(frame.width.rounded()), height: Int(frame.height.rounded()), options: flags)
         } catch {
             appKitWarning("SDL could not make a window: \(error)")
             return
-        }
+        } }
         sdlWindow = window
         sdlID = UInt32(window.id)
         DesktopMenus.windowMade(self)
@@ -1443,14 +1473,14 @@ open class NSWindow: NSResponder {
         // make the Wayland surface again too, and a status item's window is
         // placed by its surface.
         defer {
-            StatusItems.windowShowing(self)
+            if isPopup { if !hidden { try? window.show() } } else { StatusItems.windowShowing(self) }
             bordersWhileShown = borderLater
             if borderLater && !hidden { Self.removeBorder(window) }
             if hasRoundedShape { applyRoundedShape() }
             if !hidden { enterDisplayMode() }
         }
-        let top = Screens.flip(frame)
-        try? window.setPosition(x: Int32(top.minX.rounded()), y: Int32(top.minY.rounded()))
+        let top = sdlPlace(frame)
+        if !isPopup { try? window.setPosition(x: Int32(top.minX.rounded()), y: Int32(top.minY.rounded())) }
         updateTextInput()
         // Wayland takes text input only from a window with the focus, which
         // a new one has a little later, and which SDL tells of only where
@@ -1500,6 +1530,31 @@ open class NSWindow: NSResponder {
         Windows.layersChanged()
     }
 
+    /// A popup of `parent`'s window, which moves with it and which a Wayland
+    /// compositor puts where it's asked to, unlike any other window. Nil
+    /// where SDL has none: the window is then one like the others.
+    private func makePopup(of parent: SDLWindow, flags: BitMaskOptionSet<SDLWindow.Option>) -> SDLWindow? {
+        isPopup = true
+        let place = sdlPlace(frame)
+        // Shown once its renderer is made: making it can make the window
+        // again, which would give the keyboard back to the parent's, and
+        // a popover closes when it loses it.
+        let options = (flags.rawValue | SDLWindow.Option.hidden.rawValue) & ~SDLWindow.Option.borderless.rawValue | SDLWindow.Option.popupMenu.rawValue
+        do {
+            return try SDLWindow { properties throws(SDLError) in
+                try properties.setPointer("SDL.window.create.parent", UnsafeMutableRawPointer(parent.unsafePointer))
+                try properties.setNumber("SDL.window.create.flags", Int64(bitPattern: UInt64(options)))
+                try properties.setNumber("SDL.window.create.x", Int64(place.minX.rounded()))
+                try properties.setNumber("SDL.window.create.y", Int64(place.minY.rounded()))
+                try properties.setNumber("SDL.window.create.width", Int64(frame.width.rounded()))
+                try properties.setNumber("SDL.window.create.height", Int64(frame.height.rounded()))
+            }
+        } catch {
+            Trace.log("window \(windowNumber) isn't a popup: \(error)")
+            return nil
+        }
+    }
+
     /// The SDL window's pixels per point; views and the delegate hear when
     /// it changes.
     func updateBackingScale() {
@@ -1521,6 +1576,10 @@ open class NSWindow: NSResponder {
     }
 
     private func destroySDLWindowOnMain() {
+        // SDL destroys a window's popups with it.
+        for window in Windows.all where window !== self && window.isPopup && window.popoverParent === self {
+            window.destroySDLWindowOnMain()
+        }
         // The renderer goes before its window; SDL makes its context
         // current to destroy it.
         if let renderer { QuartzCore.rendererGone?(UnsafeMutableRawPointer(renderer.unsafePointer)) }
@@ -1553,6 +1612,10 @@ open class NSWindow: NSResponder {
         guard styleMask & StyleMask.resizable == 0, let root = rootView,
               let size = Layout.sizeFromConstraints(root), size.width >= 1, size.height >= 1 else { return }
         Trace.log("window \(windowNumber) sized by its constraints to \(size)")
+        sizedByConstraints(to: size)
+    }
+
+    func sizedByConstraints(to size: CGSize) {
         place(CGRect(x: frame.minX, y: frame.maxY - size.height, width: size.width, height: size.height))
     }
 
@@ -1598,9 +1661,10 @@ open class NSWindow: NSResponder {
         let (x, y) = (try? sdlWindow.position) ?? (0, 0)
         let rect = Screens.flip(CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(size.width), height: CGFloat(size.height)))
         let old = frame
-        frame = rect
+        // A popup is placed from its parent, and goes with it.
+        frame = isPopup ? CGRect(x: old.minX, y: old.maxY - rect.height, width: rect.width, height: rect.height) : rect
         if rect.size != old.size { contentResized() }
-        if rect.origin != old.origin { notify("windowDidMove:", Constants.NSWindowDidMoveNotification) }
+        if frame.origin != old.origin { notify("windowDidMove:", Constants.NSWindowDidMoveNotification) }
     }
 
     func sdlFocus(_ gained: Bool) {
