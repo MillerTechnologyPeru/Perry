@@ -506,6 +506,10 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
         snprintf(out, out_size, "System");
         return true;
     }
+    if (strstr(install_name, "/UIKitMacHelper.framework/")) {
+        snprintf(out, out_size, "AppKit");
+        return true;
+    }
     if (strstr(install_name, "/CrashReporterSupport.framework/") ||
         strstr(install_name, "/SoftLinking.framework/") ||
         strcmp(install_name, "/usr/lib/libMobileGestalt.dylib") == 0) {
