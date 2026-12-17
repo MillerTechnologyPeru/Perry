@@ -10,6 +10,10 @@
 #   SDL_SOURCE              SDL3's source, for SDLActivity's Java
 #   JAVA_HOME               a JDK (Android Studio's)
 #   ANDROID_SERIAL          the device, when more than one is connected
+#   PERRY_ANDROID_BUNDLE    the .app to build the app for, and to copy into it once installed: the app's
+#                           id is the bundle's, then ".perry." and its platform (macos or ios), as in
+#                           com.macromates.TextMate.perry.macos. Without one it is dev.perry.app.
+#   PERRY_ANDROID_DARWIN    a folder of Darwin libraries (libc++.1.dylib) to copy in beside the bundle
 set -eu
 root=${0:A:h:h}
 out=${PERRY_ANDROID_OUT:?}; sysroot=${PERRY_ANDROID_SYSROOT:?}; ndk=${ANDROID_NDK_HOME:?}; sdl=${SDL_SOURCE:?}
@@ -20,6 +24,20 @@ llvm=$ndk/toolchains/llvm/prebuilt/darwin-x86_64
 swiftlibs=$(print $HOME/Library/org.swift.swiftpm/swift-sdks/swift-*_android.artifactbundle/swift-android/swift-resources/usr/lib/swift-aarch64/android(On[1]))
 work=${PERRY_ANDROID_WORK:-$root/.build/android-app}
 export PATH=$JAVA_HOME/bin:$PATH
+# The app's id and name, from the bundle's Info.plist.
+package=dev.perry.app; label=Perry
+if [ -n "${PERRY_ANDROID_BUNDLE:-}" ]; then
+    bundle=${PERRY_ANDROID_BUNDLE:A}
+    if [ -f $bundle/Contents/Info.plist ]; then plist=$bundle/Contents/Info.plist; family=macos
+    elif [ -f $bundle/Info.plist ]; then plist=$bundle/Info.plist; family=ios
+    else echo "no Info.plist in $bundle"; exit 1; fi
+    bundle_id=$(plutil -extract CFBundleIdentifier raw -o - $plist)
+    label=$(plutil -extract CFBundleDisplayName raw -o - $plist 2>/dev/null || plutil -extract CFBundleName raw -o - $plist 2>/dev/null || echo ${bundle:t:r})
+    # Android's package segments are letters, digits and underscores, and start with a letter.
+    package=$(python3 -c 'import re,sys; print(".".join(("x" + s if not re.match("[A-Za-z]", s) else s) for s in re.sub("[^A-Za-z0-9_.]", "_", sys.argv[1] + ".perry." + sys.argv[2]).split(".")))' $bundle_id $family)
+fi
+echo "app id $package"
+
 rm -rf $work; mkdir -p $work/java/org/libsdl/app $work/java/dev/perry/app $work/classes $work/dex $work/lib/arm64-v8a
 
 # Java: SDL's activity classes and Perry's.
@@ -60,7 +78,8 @@ for library in $work/lib/arm64-v8a/*.so; do $llvm/bin/llvm-strip --strip-unneede
 keystore=${PERRY_ANDROID_KEYSTORE:-$HOME/.android/perry-debug.jks}
 mkdir -p ${keystore:h}
 [ -f $keystore ] || keytool -genkeypair -keystore $keystore -storepass android -keypass android -alias debug -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Perry Debug" >/dev/null 2>&1
-$tools/aapt2 link -o $work/base.apk -I $platform --manifest $root/Android/App/AndroidManifest.xml --min-sdk-version 28 --target-sdk-version 35
+python3 -c 'import sys; print(open(sys.argv[1]).read().replace("@PACKAGE@", sys.argv[2]).replace("@LABEL@", sys.argv[3].replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;")), end="")' $root/Android/App/AndroidManifest.xml $package $label > $work/AndroidManifest.xml
+$tools/aapt2 link -o $work/base.apk -I $platform --manifest $work/AndroidManifest.xml --min-sdk-version 28 --target-sdk-version 35
 cp $work/dex/classes.dex $work/classes.dex
 cp $work/base.apk $work/app.apk
 (cd $work && zip -q -0 -r app.apk lib classes.dex)
@@ -68,3 +87,14 @@ $tools/zipalign -f -P 16 4 $work/app.apk $work/aligned.apk
 $tools/apksigner sign --ks $keystore --ks-pass pass:android --key-pass pass:android --out $work/Perry.apk $work/aligned.apk 2>&1 | grep -v WARNING || true
 echo "built $work/Perry.apk"
 ${ADB:-adb} install -r -t $work/Perry.apk
+
+# The bundle goes into the app's files directory, as the user the device is running.
+if [ -n "${PERRY_ANDROID_BUNDLE:-}" ]; then
+    user=$(${ADB:-adb} shell am get-current-user | tr -d '\r')
+    stage=/data/local/tmp/perry-stage
+    ${ADB:-adb} shell "rm -rf $stage; mkdir -p $stage"
+    ${ADB:-adb} push $bundle $stage/ >/dev/null
+    [ -n "${PERRY_ANDROID_DARWIN:-}" ] && ${ADB:-adb} push ${PERRY_ANDROID_DARWIN:A} $stage/darwin >/dev/null
+    ${ADB:-adb} shell "run-as $package --user $user sh -c 'mkdir -p files && rm -rf files/${bundle:t} && cp -r $stage/* files/'; rm -rf $stage"
+    echo "launch: adb shell am start --user $user -n $package/dev.perry.app.PerryActivity"
+fi
