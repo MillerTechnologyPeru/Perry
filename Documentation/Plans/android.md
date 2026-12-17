@@ -55,12 +55,17 @@ What SELinux allows in the `shell` domain, measured with a small test program:
 
 The loader writes fixups into `__TEXT` before it is made executable, so on Android it copies executable segments into anonymous memory instead of mapping them from the file. Data segments are still mapped from the file.
 
-An app's own domain (`untrusted_app`) has a stricter policy than `shell`. That has not been tested.
+## In an app
+The same Mach-O runs from an installed APK (`untrusted_app` domain, `targetSdkVersion` 35, `minSdkVersion` 28), and the table above is the same there. The APK has no Java: a `NativeActivity` whose library spawns `perry` and sends its output to logcat.
+
+- Everything goes in `lib/arm64-v8a/` with `android:extractNativeLibs="true"`: `perry` as `libperry.so` (an executable in the app's native library directory is allowed to run), the Perry libraries and the Swift runtime libraries under their own names, and the Mach-O as `libhello_ios.so`.
+- The launcher runs `<native library directory>/libperry.so <Mach-O>` with `LD_LIBRARY_PATH` and `PERRY_LIBRARY_PATH` set to that directory and `PERRY_CONTAINER` set to the app's data directory.
+- The APK is built with `aapt2`, `zipalign -P 16` and `apksigner`, using the JDK bundled with Android Studio. No Gradle.
 
 ## Next
-1. Run the same Mach-O from an APK, in the `untrusted_app` domain: executable memory, and loading the libraries from the app's `jniLibs` rather than `/data/local/tmp`.
-2. Try a Mach-O that uses Foundation and Objective-C.
-3. Return a program's output to a minimal Android `Activity`.
+1. Try a Mach-O that uses Foundation and Objective-C; the Android build still leaves out Foundation, CoreFoundation and the other providers.
+2. Show a program's output in an `Activity` instead of logcat, and build the APK from a script in the repository.
+3. Test on a device with 16 KB pages.
 4. Replace the `shm_open` stub with a file-backed implementation if programs need it.
 
 ## Host services
