@@ -55,7 +55,8 @@ enum ClassDataArena {
     private static func mapChunk(_ chunk: inout Chunk) -> UInt? {
         while chunk.hint + UInt(chunkSize) <= limit {
             let hint = chunk.hint
-            let mapped = mmap(UnsafeMutableRawPointer(bitPattern: hint), chunkSize, PROT_READ | PROT_WRITE,
+            // Bionic's mmap returns a non-optional pointer; glibc's is optional.
+            let mapped: UnsafeMutableRawPointer? = mmap(UnsafeMutableRawPointer(bitPattern: hint), chunkSize, PROT_READ | PROT_WRITE,
                               MAP_PRIVATE | MAP_ANONYMOUS, -1, 0)
             guard let mapped, mapped != MAP_FAILED else { break }
             let address = UInt(bitPattern: mapped)

@@ -165,6 +165,13 @@ static bool run_program(void) {
     return true;
 }
 
+#ifdef __ANDROID__
+// Bionic has no sigabbrev_np; its sys_signame holds the names without SIG.
+static const char *sigabbrev_np(int signal) {
+    return signal > 0 && signal < NSIG ? sys_signame[signal] : NULL;
+}
+#endif
+
 // The program has ended: Xcode is told how, as gdb tells it.
 static void report_exit(int status) {
     child = -1;

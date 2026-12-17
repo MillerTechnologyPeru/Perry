@@ -281,6 +281,7 @@ void darwin_perror(const char *prefix) {
 // Darwin prints pointers as 0x followed by lowercase hex, "0x0" for NULL,
 // where glibc prints "(nil)". glibc's printf takes a handler for the
 // conversion, which every printf function then uses.
+#ifndef __ANDROID__ // Bionic's printf already prints Darwin's form of %p.
 #include <printf.h>
 
 static int darwin_pointer(FILE *stream, const struct printf_info *info, const void *const *args) {
@@ -298,6 +299,7 @@ static int darwin_pointer_arguments(const struct printf_info *info, size_t count
 __attribute__((constructor)) static void init_pointer_conversion(void) {
     register_printf_specifier('p', darwin_pointer, darwin_pointer_arguments);
 }
+#endif
 
 // The va_list forms with a locale: the C locale's formatting, whatever
 // locale is given, as the variadic ones below.

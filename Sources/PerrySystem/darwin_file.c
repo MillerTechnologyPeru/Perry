@@ -163,6 +163,14 @@ static ssize_t cookie_write(void *opaque, const char *buffer, size_t count) {
     return written < 0 ? 0 : written;
 }
 
+#ifdef __ANDROID__
+static int android_read(void *cookie, char *buffer, int count) { return (int)cookie_read(cookie, buffer, (size_t)count); }
+static int android_write(void *cookie, const char *buffer, int count) { return (int)cookie_write(cookie, buffer, (size_t)count); }
+static fpos_t android_seek(void *opaque, fpos_t offset, int whence) {
+    darwin_file_cookie *cookie = opaque;
+    return cookie->seek(cookie->context, offset, whence);
+}
+#else
 static int cookie_seek(void *opaque, off64_t *offset, int whence) {
     darwin_file_cookie *cookie = opaque;
     int64_t position = cookie->seek(cookie->context, *offset, whence);
@@ -170,6 +178,7 @@ static int cookie_seek(void *opaque, off64_t *offset, int whence) {
     *offset = position;
     return 0;
 }
+#endif
 
 static int cookie_close(void *opaque) {
     darwin_file_cookie *cookie = opaque;
@@ -190,6 +199,11 @@ FILE *darwin_funopen(const void *context, int (*readfn)(void *, char *, int),
     darwin_file_cookie *cookie = malloc(sizeof *cookie);
     if (!cookie) return NULL;
     *cookie = (darwin_file_cookie){ (void *)context, readfn, writefn, seekfn, closefn };
+#ifdef __ANDROID__
+    // Bionic has funopen itself, with Darwin's shape; fopencookie is glibc's.
+    FILE *real = funopen(cookie, readfn ? android_read : NULL, writefn ? android_write : NULL,
+                         seekfn ? android_seek : NULL, cookie_close);
+#else
     cookie_io_functions_t functions = {
         .read = readfn ? cookie_read : NULL,
         .write = writefn ? cookie_write : NULL,
@@ -197,6 +211,7 @@ FILE *darwin_funopen(const void *context, int (*readfn)(void *, char *, int),
         .close = cookie_close,
     };
     FILE *real = fopencookie(cookie, readfn && writefn ? "r+" : readfn ? "r" : "w", functions);
+#endif
     if (!real) {
         free(cookie);
         return NULL;

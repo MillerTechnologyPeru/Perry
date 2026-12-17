@@ -906,13 +906,18 @@ retry:
             }
             perry_fatal("cannot load provider %s: %s", path, error ? error : "unknown error");
         }
-        struct link_map *map = NULL;
-        dlinfo(handle, RTLD_DI_LINKMAP, &map);
-        provider->path = strdup(path);
-        provider->handle = handle;
-        provider->base = map ? (void *)map->l_addr : NULL;
         void *hook = dlsym(handle, PERRY_PROVIDER_SYMBOL_SYMBOL);
         Dl_info hook_info;
+        provider->path = strdup(path);
+        provider->handle = handle;
+#ifdef __ANDROID__
+        // Bionic has no dlinfo: the base is the one dladdr gives for a symbol in the library.
+        provider->base = hook && dladdr(hook, &hook_info) ? hook_info.dli_fbase : NULL;
+#else
+        struct link_map *map = NULL;
+        dlinfo(handle, RTLD_DI_LINKMAP, &map);
+        provider->base = map ? (void *)map->l_addr : NULL;
+#endif
         if (hook && dladdr(hook, &hook_info) && hook_info.dli_fbase == provider->base)
             provider->symbol = (void *(*)(const char *))hook;
         perry_trace(PERRY_TRACE_LOAD, "provider %s for %s", path, install_name);

@@ -32,6 +32,27 @@
 #include <sys/time.h>
 #include <unistd.h>
 
+#ifdef __ANDROID__
+// Bionic at API 28 declares none of these: the first two are the kernel's system calls, and Android has no
+// POSIX shared memory objects, so those two fail as an unsupported system call does.
+static int statx(int directory, const char *path, int flags, unsigned mask, struct statx *info) {
+    return (int)syscall(__NR_statx, directory, path, flags, mask, info);
+}
+static int renameat2(int from_directory, const char *from, int to_directory, const char *to, unsigned flags) {
+    return (int)syscall(__NR_renameat2, from_directory, from, to_directory, to, flags);
+}
+static int shm_open(const char *name, int flags, mode_t mode) {
+    (void)name; (void)flags; (void)mode;
+    errno = ENOSYS;
+    return -1;
+}
+static int shm_unlink(const char *name) {
+    (void)name;
+    errno = ENOSYS;
+    return -1;
+}
+#endif
+
 // MARK: - Flags
 
 enum {

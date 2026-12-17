@@ -64,7 +64,9 @@ static size_t block_size(size_t size) {
 /// kilobytes short.) 32 MB is the most glibc takes; larger blocks are still
 /// mapped. A 32-bit program's heaps are too small for it.
 __attribute__((constructor)) static void keep_blocks_in_heap(void) {
+#ifndef __ANDROID__ // Bionic's allocator has no mapping threshold to raise.
     if (sizeof(void *) == 8) mallopt(M_MMAP_THRESHOLD, 32 << 20);
+#endif
 }
 
 /// Blocks come zeroed. Darwin's allocator has cleared memory as it is freed
@@ -283,7 +285,7 @@ static size_t zone_size(darwin_malloc_zone *zone, const void *ptr) {
 
 static void *zone_malloc(darwin_malloc_zone *zone, size_t size) { (void)zone; return darwin_malloc(size); }
 static void *zone_calloc(darwin_malloc_zone *zone, size_t count, size_t size) { (void)zone; return darwin_calloc(count, size); }
-static void *zone_valloc(darwin_malloc_zone *zone, size_t size) { (void)zone; return cleared(valloc(size)); }
+static void *zone_valloc(darwin_malloc_zone *zone, size_t size) { (void)zone; return cleared(memalign((size_t)getpagesize(), size)); }
 static void zone_free(darwin_malloc_zone *zone, void *ptr) { (void)zone; free(ptr); }
 static void *zone_realloc(darwin_malloc_zone *zone, void *ptr, size_t size) { (void)zone; return darwin_realloc(ptr, size); }
 

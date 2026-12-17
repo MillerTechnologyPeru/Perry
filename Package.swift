@@ -1,5 +1,6 @@
 // swift-tools-version: 6.4
 import CompilerPluginSupport
+import Foundation
 import PackageDescription
 
 // PERRY_CLOUDKIT_MISTKIT=1 builds CloudKit's MistKit backend, which talks to CloudKit Web Services when
@@ -229,7 +230,7 @@ let package = Package(
         .target(
             name: "PerrySystem",
             dependencies: ["PerryInterface", .product(name: "CHardwareVolumes", package: "swift-hardware")],
-            linkerSettings: [.linkedLibrary("m"), .linkedLibrary("gcc_s")]
+            linkerSettings: [.linkedLibrary("m"), .linkedLibrary("gcc_s", .when(platforms: [.linux]))]
         ),
         // Objective-C runtime: Apple's metadata layouts and objc_msgSend.
         .target(name: "CPerryObjC", dependencies: ["PerryInterface"]),
@@ -921,5 +922,55 @@ if Context.environment["PERRY_SYSTEM_PACKAGES"] == "1" {
         if !libraries.isEmpty {
             package.targets[index].linkerSettings = (package.targets[index].linkerSettings ?? []) + libraries
         }
+    }
+}
+
+// PERRY_ANDROID=1 keeps the loader and the libraries it runs on, for the Swift SDK for Android: SwiftPM
+// checks every target and product, and the rest need Linux libraries Android does not have.
+if Context.environment["PERRY_ANDROID"] == "1" {
+    let roots = ["PerryLoader", "PerrySystem", "PerryObjC", "PerryDispatch"]
+    var kept = Set<String>()
+    var pending = roots
+    while let name = pending.popLast() {
+        guard kept.insert(name).inserted, let target = package.targets.first(where: { $0.name == name }) else { continue }
+        for dependency in target.dependencies {
+            switch dependency {
+            case .targetItem(let name, _), .byNameItem(let name, _): pending.append(name)
+            default: break
+            }
+        }
+        for usage in target.plugins ?? [] {
+            if case .plugin(let name, nil) = usage { pending.append(name) }
+        }
+    }
+    package.targets.removeAll { !kept.contains($0.name) }
+    // The Swift targets import Glibc, which Android calls Android: Sources/AndroidGlibc is a module of that name.
+    for target in package.targets where (target.type == .regular || target.type == .executable) && target.name != "PerryProviderGenerator" {
+        let sources = Context.packageDirectory + "/" + (target.path ?? "Sources/" + target.name)
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: sources)) ?? []
+        if files.contains(where: { $0.hasSuffix(".swift") }) {
+            target.dependencies.append("Glibc")
+        }
+    }
+    package.targets.append(.target(name: "Glibc", path: "Sources/AndroidGlibc"))
+    package.products.removeAll { product in
+        let targets = (product as? Product.Library)?.targets ?? (product as? Product.Executable)?.targets ?? []
+        return targets.contains { !kept.contains($0) }
+    }
+    var packages = Set<String>()
+    for target in package.targets {
+        for dependency in target.dependencies {
+            if case .productItem(_, let name, _, _) = dependency, let name { packages.insert(name.lowercased()) }
+            if case .byNameItem(let name, _) = dependency { packages.insert(name.lowercased()) }
+        }
+        for usage in target.plugins ?? [] {
+            if case .plugin(_, let name?) = usage { packages.insert(name.lowercased()) }
+        }
+    }
+    package.dependencies.removeAll { dependency in
+        guard case .sourceControl(_, let location, _) = dependency.kind else { return false }
+        var name = Substring(location.split(separator: "/").last ?? "")
+        if name.hasSuffix(".git") { name = name.dropLast(4) }
+        return !packages.contains(name.lowercased())
     }
 }
