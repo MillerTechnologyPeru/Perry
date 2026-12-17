@@ -580,6 +580,30 @@ struct darwin_passwd {
     long pw_expire;
 };
 
+#ifdef __ANDROID__
+// An app's passwd entry names `/` as its home, which it cannot write, and Bionic
+// gives some users none: the entry is the app's own, living in $HOME.
+static const struct passwd *host_getpwuid(uid_t uid) {
+    static __thread struct passwd entry;
+    static __thread char name[32];
+    const struct passwd *found = getpwuid(uid);
+    if (uid != getuid())
+        return found;
+    if (found) {
+        entry = *found;
+    } else {
+        snprintf(name, sizeof name, "u0_a%u", (unsigned)(uid % 100000) - 10000u);
+        entry = (struct passwd){ .pw_name = name, .pw_passwd = "*", .pw_uid = uid, .pw_gid = getgid(),
+                                 .pw_gecos = "", .pw_shell = "/system/bin/sh" };
+    }
+    const char *home = getenv("HOME");
+    entry.pw_dir = (char *)(home && *home ? home : "/");
+    return &entry;
+}
+#else
+#define host_getpwuid getpwuid
+#endif
+
 static struct darwin_passwd *passwd_to_darwin(const struct passwd *entry) {
     static __thread struct darwin_passwd result;
     if (!entry)
@@ -590,7 +614,7 @@ static struct darwin_passwd *passwd_to_darwin(const struct passwd *entry) {
 }
 
 struct darwin_passwd *darwin_getpwuid(uid_t uid) DARWIN_SYMBOL(getpwuid);
-struct darwin_passwd *darwin_getpwuid(uid_t uid) { return passwd_to_darwin(getpwuid(uid)); }
+struct darwin_passwd *darwin_getpwuid(uid_t uid) { return passwd_to_darwin(host_getpwuid(uid)); }
 
 struct darwin_passwd *darwin_getpwnam(const char *name) DARWIN_SYMBOL(getpwnam);
 struct darwin_passwd *darwin_getpwnam(const char *name) { return passwd_to_darwin(getpwnam(name)); }
@@ -601,7 +625,7 @@ char *darwin_getlogin(void) DARWIN_SYMBOL(getlogin);
 char *darwin_getlogin(void) {
     char *name = getlogin();
     if (name) return name;
-    struct passwd *entry = getpwuid(getuid());
+    const struct passwd *entry = host_getpwuid(getuid());
     if (entry) return entry->pw_name;
     return getenv("USER");
 }
@@ -620,7 +644,10 @@ int darwin_getpwuid_r(uid_t uid, struct darwin_passwd *out, char *buffer, size_t
     DARWIN_SYMBOL(getpwuid_r);
 int darwin_getpwuid_r(uid_t uid, struct darwin_passwd *out, char *buffer, size_t size, struct darwin_passwd **result) {
     struct passwd entry, *found = NULL;
-    return passwd_r_to_darwin(getpwuid_r(uid, &entry, buffer, size, &found), found, out, result);
+    int status = getpwuid_r(uid, &entry, buffer, size, &found);
+    if (!status)
+        found = (struct passwd *)host_getpwuid(uid);
+    return passwd_r_to_darwin(status, found, out, result);
 }
 
 int darwin_getpwnam_r(const char *name, struct darwin_passwd *out, char *buffer, size_t size, struct darwin_passwd **result)
