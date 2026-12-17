@@ -1696,6 +1696,7 @@ open class NSPopUpButtonCell: NSButtonCell {
         guard let coder else { return }
         let decoded = Coder(coder: coder)
         menu = decoded.object("NSMenu")?.as(NSMenu.self)
+        linkMenu()
         pullsDown = decoded.bool("NSPullDown")
         // No key is no arrow, as AppKit archives it.
         arrow = UInt(decoded.integer("NSArrowPosition"))
@@ -1710,12 +1711,14 @@ open class NSPopUpButtonCell: NSButtonCell {
     public required init() {
         super.init()
         menu = NSMenu(title: "")
+        linkMenu()
     }
 
     @ObjCMethod("initTextCell:")
     public required init(textCell text: String?) {
         super.init(textCell: text)
         menu = NSMenu(title: "")
+        linkMenu()
     }
 
     @ObjCMethod("initImageCell:")
@@ -1725,7 +1728,14 @@ open class NSPopUpButtonCell: NSButtonCell {
     public required init(textCell text: String?, pullsDown: Bool) {
         super.init(textCell: text)
         menu = NSMenu(title: "")
+        linkMenu()
         self.pullsDown = pullsDown
+    }
+
+    /// The menu tells its cell of the items it gains, which the cell adopts.
+    private func linkMenu() {
+        menu?.popUpCell.object = objcObject
+        menu?.items.forEach(adopt)
     }
 
     var items: [NSMenuItem] { menu?.items ?? [] }
@@ -1745,8 +1755,7 @@ open class NSPopUpButtonCell: NSButtonCell {
     @ObjCMethod("menu") override func cellMenu() -> NSObject? { menu }
     @ObjCMethod("setMenu:") override func setMenu(_ value: NSObject?) {
         menu = value?.as(NSMenu.self)
-        menu?.popUpCell.object = objcObject
-        menu?.items.forEach(adopt)
+        linkMenu()
         changed()
     }
 
