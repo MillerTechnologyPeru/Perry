@@ -461,6 +461,13 @@ darwin_malloc_zone *darwin_malloc_zone_from_ptr(const void *ptr) { return block_
 void *darwin_malloc_zone_malloc(darwin_malloc_zone *zone, size_t size) DARWIN_SYMBOL(malloc_zone_malloc);
 void *darwin_malloc_zone_malloc(darwin_malloc_zone *zone, size_t size) { return ZONE(zone)->malloc(ZONE(zone), size); }
 
+void *darwin_malloc_type_zone_malloc(darwin_malloc_zone *zone, size_t size, uint64_t type_id)
+    DARWIN_SYMBOL(malloc_type_zone_malloc);
+void *darwin_malloc_type_zone_malloc(darwin_malloc_zone *zone, size_t size, uint64_t type_id) {
+    (void)type_id;
+    return darwin_malloc_zone_malloc(zone, size);
+}
+
 void *darwin_malloc_zone_calloc(darwin_malloc_zone *zone, size_t count, size_t size) DARWIN_SYMBOL(malloc_zone_calloc);
 void *darwin_malloc_zone_calloc(darwin_malloc_zone *zone, size_t count, size_t size) { return ZONE(zone)->calloc(ZONE(zone), count, size); }
 

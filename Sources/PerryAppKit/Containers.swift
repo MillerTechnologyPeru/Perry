@@ -690,13 +690,26 @@ open class NSStackView: NSView {
     @ObjCMethod("setClippingResistancePriority:forOrientation:") func setClippingResistancePriority(_ priority: Float, for orientation: Int) {}
     @ObjCMethod("setVisibilityPriority:forView:") func setVisibilityPriority(_ priority: Float, for view: NSView?) {}
 
+    private final func arrangedSize(_ view: NSView) -> CGSize {
+        var size = NSGridView.naturalSize(view)
+        for constraint in view.constraints where constraint.firstItem?.objcObject == view.objcObject &&
+            constraint.secondItem == nil && constraint.relation == 0 && constraint.priority >= 1000 {
+            switch constraint.firstAttribute {
+            case 7: size.width = max(0, constraint.constant)
+            case 8: size.height = max(0, constraint.constant)
+            default: break
+            }
+        }
+        return size
+    }
+
     /// Its shown views' sizes along it with the spacing between, the
     /// largest across it, inside its edge insets.
     @ObjCMethod("fittingSize")
     override func fittingSize() -> CGSize {
         let shown = views.filter { !($0.hidden && detachesHiddenViews) }
         guard !shown.isEmpty else { return super.fittingSize() }
-        let sizes = shown.map(NSGridView.naturalSize)
+        let sizes = shown.map(arrangedSize)
         let along = sizes.reduce(0) { $0 + (orientation == 0 ? $1.width : $1.height) } + spacing * CGFloat(shown.count - 1)
         let across = sizes.map { orientation == 0 ? $0.height : $0.width }.max() ?? 0
         return orientation == 0 ? CGSize(width: along + edgeInsets.left + edgeInsets.right, height: across + edgeInsets.top + edgeInsets.bottom)
@@ -712,7 +725,7 @@ open class NSStackView: NSView {
         var offset = horizontal ? edgeInsets.left : edgeInsets.top
         let across = horizontal ? bounds.height - edgeInsets.top - edgeInsets.bottom : bounds.width - edgeInsets.left - edgeInsets.right
         let intrinsics = shown.map { Send.size($0.objcObject, "intrinsicContentSize") }
-        let sizes = shown.map(NSGridView.naturalSize)
+        let sizes = shown.map(arrangedSize)
         // Fill: the remaining length goes to the views that stretch most
         // readily: those with no length of their own along the stack that
         // no constraint of theirs fixes (editable fields, custom views),

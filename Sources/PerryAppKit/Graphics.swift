@@ -1122,9 +1122,19 @@ open class NSFontManager: NSObject {
 @ObjCClass("NSImage")
 open class NSImage: NSObject {
     override public class var objCInstanceVariables: [ObjCInstanceVariable] {
-        [ObjCInstanceVariable("_perryAccessibilityDescription", types: "@")]
+        [ObjCInstanceVariable("_perryAccessibilityDescription", types: "@"),
+         ObjCInstanceVariable("_perrySymbolImage", size: 1, alignment: 0, types: "B")]
     }
     private static let accessibilityDescriptionOffset = ObjCRuntime.ivarOffset(NSImage.objCClass, "_perryAccessibilityDescription")!
+    private static let symbolImageOffset = ObjCRuntime.ivarOffset(NSImage.objCClass, "_perrySymbolImage")!
+
+    private final var symbolImage: Bool {
+        get { objcObject.load(fromByteOffset: Self.symbolImageOffset, as: Bool.self) }
+        set { objcObject.storeBytes(of: newValue, toByteOffset: Self.symbolImageOffset, as: Bool.self) }
+    }
+
+    @ObjCMethod("_isSymbolImage")
+    final func isSymbolImage() -> Bool { symbolImage }
 
     var size = CGSize.zero
     var name: String?
@@ -1519,7 +1529,10 @@ open class NSImage: NSObject {
         if let image = catalogSymbol(named: name, in: AppKitAssets.main) { return image }
         let image = NSImage(size: .zero)
         image.load(named: name)
-        if image.path != nil { return image }
+        if image.path != nil {
+            image.symbolImage = true
+            return image
+        }
         let symbol = self.image(systemSymbolName: name, accessibilityDescription: nil)
         return symbol?.path != nil || symbol?.drawing != nil || symbol?.cgImage != nil ? symbol : nil
     }
@@ -1544,6 +1557,7 @@ open class NSImage: NSObject {
         image.cgImage = bitmap
         image.decoded = true
         image.template = true
+        image.symbolImage = true
         return image
     }
 
@@ -1554,6 +1568,7 @@ open class NSImage: NSObject {
             let image = NSImage(size: CGSize(width: 16, height: 16))
             image.name = name
             image.template = true
+            image.symbolImage = true
             image.drawing = drawing
             image.accessibilityText = accessibilityDescription
             return image
@@ -1572,6 +1587,7 @@ open class NSImage: NSObject {
         let image = NSImage(size: CGSize(width: 16, height: 16))
         image.name = name
         image.template = true
+        image.symbolImage = true
         image.accessibilityText = accessibilityDescription
         // As macOS rendered it into the app's copy (Scripts/extract-symbols,
         // 34 points at 3 pixels a point), at the system font's 13 points.
@@ -1584,7 +1600,13 @@ open class NSImage: NSObject {
         }
         image.drawing = name.flatMap { SystemImages.drawing(for: $0) }
         if image.drawing == nil, let name {
-            if let symbol = catalogSymbol(named: name, in: AppKitAssets.systemGlyphs) {
+            // Older apps request music.mic. Newer CoreGlyphs catalogs store
+            // the same symbol under the expanded name.
+            let glyphs = AppKitAssets.systemGlyphs
+            let symbol = catalogSymbol(named: name, in: glyphs)
+                ?? (name == "music.mic" ? catalogSymbol(named: "music.microphone", in: glyphs) : nil)
+            if let symbol {
+                symbol.name = name
                 symbol.accessibilityText = accessibilityDescription
                 return symbol
             }
@@ -1739,6 +1761,7 @@ open class NSImage: NSObject {
         defer { if let tinted { CG.release(tinted) } }
         let image = NSImage(cgImage: tinted ?? source, size: size)
         image.template = color == nil
+        image.symbolImage = symbolImage
         image.flippedImage = flippedImage
         image.cachedFromFocus = cachedFromFocus
         image.accessibilityText = accessibilityText

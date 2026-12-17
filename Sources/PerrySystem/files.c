@@ -12,6 +12,7 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <linux/ioprio.h>
+#include <linux/openat2.h>
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -941,16 +942,67 @@ enum {
     ATTRLIST_FILE_SUPPORTED = 0x1 | 0x2 | 0x4 | 0x8 | 0x200 | 0x400,
     ATTRLIST_DIR_LINKCOUNT = 0x1, ATTRLIST_DIR_ENTRYCOUNT = 0x2,
     ATTRLIST_DIR_SUPPORTED = 0x1 | 0x2,
+    ATTRLIST_VOL_FSTYPE = 0x1, ATTRLIST_VOL_SIGNATURE = 0x2,
+    ATTRLIST_VOL_CAPABILITIES = 0x00020000, ATTRLIST_VOL_ATTRIBUTES = 0x40000000, ATTRLIST_VOL_INFO = 0x80000000,
+    ATTRLIST_VOL_SUPPORTED = ATTRLIST_VOL_FSTYPE | ATTRLIST_VOL_SIGNATURE | ATTRLIST_VOL_CAPABILITIES |
+                             ATTRLIST_VOL_ATTRIBUTES | ATTRLIST_VOL_INFO,
+    DARWIN_VOLUME_TYPE = 0x1a,
 };
 
-static int attribute_list(int directory, const char *path, int flags, struct darwin_attrlist *list, void *buffer, size_t size) {
-    if (list == NULL || buffer == NULL || list->bitmapcount != 5 || list->volattr != 0 || list->forkattr != 0) {
+// Volume records use 32-bit words, including their two attribute masks and
+// the four capability words followed by the mask of known capability bits.
+static int volume_attribute_list(const struct darwin_attrlist *list, void *buffer, size_t size, unsigned long options) {
+    uint32_t requested = list->volattr;
+    uint32_t supported = requested & ATTRLIST_VOL_SUPPORTED;
+    bool wants_returned = (list->commonattr & ATTRLIST_CMN_RETURNED_ATTRS) != 0;
+    if (!(requested & ATTRLIST_VOL_INFO) || list->dirattr || list->fileattr) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (!wants_returned && (list->commonattr || requested != supported)) {
+        errno = ENOTSUP;
+        return -1;
+    }
+
+    uint32_t result[26] = {0};
+    size_t words = 1;
+    if (wants_returned) {
+        result[words++] = ATTRLIST_CMN_RETURNED_ATTRS;
+        result[words++] = supported;
+        words += 3;
+    }
+    if (supported & ATTRLIST_VOL_FSTYPE) result[words++] = DARWIN_VOLUME_TYPE;
+    if (supported & ATTRLIST_VOL_SIGNATURE) result[words++] = 0x4244;  // Generic Carbon volume signature, 'BD'.
+    if (supported & ATTRLIST_VOL_CAPABILITIES) {
+        const uint32_t attrlist_interface = 0x2;
+        result[words + 1] = attrlist_interface;
+        result[words + 5] = attrlist_interface;
+        words += 8;
+    }
+    if (supported & ATTRLIST_VOL_ATTRIBUTES) {
+        result[words++] = ATTRLIST_CMN_SUPPORTED | ATTRLIST_CMN_RETURNED_ATTRS;
+        result[words++] = ATTRLIST_VOL_SUPPORTED;
+        result[words++] = ATTRLIST_DIR_SUPPORTED;
+        result[words++] = ATTRLIST_FILE_SUPPORTED;
+        words += 6;  // Fork attributes and native filesystem attributes.
+    }
+    size_t length = words * sizeof(result[0]);
+    size_t copy = length < size ? length : size;
+    result[0] = options & 0x4 ? (uint32_t)length : (uint32_t)copy;  // FSOPT_REPORT_FULLSIZE.
+    memcpy(buffer, result, copy);
+    return 0;
+}
+
+static int attribute_list(int directory, const char *path, int flags, struct darwin_attrlist *list, void *buffer, size_t size,
+                          unsigned long options) {
+    if (list == NULL || buffer == NULL || list->bitmapcount != 5 || list->forkattr != 0) {
         errno = EINVAL;
         return -1;
     }
     struct statx info;
     if (statx(directory, path, flags, STATX_BASIC_STATS | STATX_BTIME, &info) != 0)
         return -1;
+    if (list->volattr) return volume_attribute_list(list, buffer, size, options);
     uint32_t type = S_ISDIR(info.stx_mode) ? 2 : S_ISLNK(info.stx_mode) ? 5 : S_ISREG(info.stx_mode) ? 1 : 0;
     int wants_returned = (list->commonattr & ATTRLIST_CMN_RETURNED_ATTRS) != 0;
     uint32_t common = list->commonattr & ~ATTRLIST_CMN_RETURNED_ATTRS;
@@ -1020,13 +1072,13 @@ static int attribute_list(int directory, const char *path, int flags, struct dar
 int darwin_getattrlist(const char *path, struct darwin_attrlist *list, void *buffer, size_t size, unsigned long options)
     DARWIN_SYMBOL(getattrlist);
 int darwin_getattrlist(const char *path, struct darwin_attrlist *list, void *buffer, size_t size, unsigned long options) {
-    return attribute_list(AT_FDCWD, path, (options & 1) ? AT_SYMLINK_NOFOLLOW : 0, list, buffer, size);
+    return attribute_list(AT_FDCWD, path, (options & 1) ? AT_SYMLINK_NOFOLLOW : 0, list, buffer, size, options);
 }
 
 int darwin_fgetattrlist(int fd, struct darwin_attrlist *list, void *buffer, size_t size, unsigned long options)
     DARWIN_SYMBOL(fgetattrlist);
 int darwin_fgetattrlist(int fd, struct darwin_attrlist *list, void *buffer, size_t size, unsigned long options) {
-    return attribute_list(fd, "", AT_EMPTY_PATH, list, buffer, size);
+    return attribute_list(fd, "", AT_EMPTY_PATH, list, buffer, size, options);
 }
 
 // MARK: - File systems
@@ -1128,7 +1180,7 @@ static void statfs_to_darwin(const struct statfs *info, struct darwin_statfs *ou
     out->f_ffree = info->f_ffree;
     memcpy(out->f_fsid, &info->f_fsid, sizeof out->f_fsid);
     out->f_owner = 0;
-    out->f_type = 0x1a;
+    out->f_type = DARWIN_VOLUME_TYPE;
     out->f_flags = DARWIN_MNT_LOCAL | (info->f_flags & ST_RDONLY ? DARWIN_MNT_RDONLY : 0) |
                    (info->f_flags & ST_NOSUID ? DARWIN_MNT_NOSUID : 0);
     strcpy(out->f_fstypename, "apfs");
@@ -1442,6 +1494,72 @@ int darwin_mkfifo(const char *path, mode_t mode) { return mkfifo(path, mode); }
 int darwin_renameat(int from_directory, const char *from, int to_directory, const char *to) DARWIN_SYMBOL(renameat);
 int darwin_renameat(int from_directory, const char *from, int to_directory, const char *to) {
     return renameat(directory_to_linux(from_directory), from, directory_to_linux(to_directory), to);
+}
+
+// Pin the parent directory after resolving its path without following links.
+// Linux renames the final directory entry itself, including a symbolic link.
+static int open_rename_parent(int directory, const char *path, const char **leaf) {
+    if (!path) { errno = EFAULT; return -1; }
+    size_t length = strlen(path);
+    if (!length) { errno = ENOENT; return -1; }
+    while (length && path[length - 1] == '/') length--;
+    if (!length) { errno = EBUSY; return -1; }
+    size_t parent_length = length;
+    while (parent_length && path[parent_length - 1] != '/') parent_length--;
+    *leaf = path + parent_length;
+    char parent[PATH_MAX];
+    if (parent_length >= sizeof(parent)) { errno = ENAMETOOLONG; return -1; }
+    if (parent_length) {
+        memcpy(parent, path, parent_length);
+        parent[parent_length] = '\0';
+    } else {
+        strcpy(parent, ".");
+    }
+    struct open_how how = {
+        .flags = O_PATH | O_DIRECTORY | O_CLOEXEC,
+        .resolve = RESOLVE_NO_SYMLINKS,
+    };
+    return (int)syscall(SYS_openat2, directory, parent, &how, sizeof(how));
+}
+
+int darwin_renameatx_np(int from_directory, const char *from, int to_directory, const char *to, unsigned flags)
+    DARWIN_SYMBOL(renameatx_np);
+int darwin_renameatx_np(int from_directory, const char *from, int to_directory, const char *to, unsigned flags) {
+    enum {
+        DARWIN_RENAME_SECLUDE = 0x1, DARWIN_RENAME_SWAP = 0x2, DARWIN_RENAME_EXCL = 0x4,
+        DARWIN_RENAME_NOFOLLOW_ANY = 0x10, DARWIN_RENAME_RESOLVE_BENEATH = 0x20,
+    };
+    unsigned operation = flags & (DARWIN_RENAME_SWAP | DARWIN_RENAME_EXCL);
+    if ((flags & ~(DARWIN_RENAME_SECLUDE | DARWIN_RENAME_SWAP | DARWIN_RENAME_EXCL |
+                   DARWIN_RENAME_NOFOLLOW_ANY | DARWIN_RENAME_RESOLVE_BENEATH)) ||
+        operation == (DARWIN_RENAME_SWAP | DARWIN_RENAME_EXCL)) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (flags & (DARWIN_RENAME_SECLUDE | DARWIN_RENAME_RESOLVE_BENEATH)) {
+        errno = ENOTSUP;
+        return -1;
+    }
+    unsigned linux_flags = operation == DARWIN_RENAME_SWAP ? RENAME_EXCHANGE :
+                           operation == DARWIN_RENAME_EXCL ? RENAME_NOREPLACE : 0;
+    from_directory = directory_to_linux(from_directory);
+    to_directory = directory_to_linux(to_directory);
+    if (!(flags & DARWIN_RENAME_NOFOLLOW_ANY))
+        return renameat2(from_directory, from, to_directory, to, linux_flags);
+    int from_parent = open_rename_parent(from_directory, from, &from);
+    if (from_parent < 0) return -1;
+    int to_parent = open_rename_parent(to_directory, to, &to);
+    int result = to_parent < 0 ? -1 : renameat2(from_parent, from, to_parent, to, linux_flags);
+    int error = errno;
+    if (to_parent >= 0) close(to_parent);
+    close(from_parent);
+    errno = error;
+    return result;
+}
+
+int darwin_renamex_np(const char *from, const char *to, unsigned flags) DARWIN_SYMBOL(renamex_np);
+int darwin_renamex_np(const char *from, const char *to, unsigned flags) {
+    return darwin_renameatx_np(DARWIN_AT_FDCWD, from, DARWIN_AT_FDCWD, to, flags);
 }
 
 int darwin_faccessat(int directory, const char *path, int mode, int flags) DARWIN_SYMBOL(faccessat);

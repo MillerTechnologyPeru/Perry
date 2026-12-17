@@ -15,6 +15,15 @@ public func _CFExecutableLinkedOnOrAfter(_ release: Int) -> UInt8 {
     Process.linkedOnOrAfterMacOS10(release) ? 1 : 0
 }
 
+/// Reports the UIKit execution environment used by iOS and Mac Catalyst.
+@c(__CFMZEnabled)
+public func _CFMZEnabled() -> UInt8 {
+    switch Process.platform {
+    case 2, 6: return 1 // PLATFORM_IOS, PLATFORM_MACCATALYST
+    default: return 0
+    }
+}
+
 private enum UserAccounts {
     static func environment(_ name: String) -> String? { getenv(name).map { String(cString: $0) } }
 

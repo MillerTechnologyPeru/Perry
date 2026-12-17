@@ -463,6 +463,18 @@ open class NSView: NSResponder {
 
     @ObjCMethod("alphaValue") func viewAlphaValue() -> CGFloat { alphaValue }
     @ObjCMethod("setAlphaValue:") func setAlphaValue(_ alpha: CGFloat) { alphaValue = alpha }
+
+    @ObjCMethod("prepareForReuse")
+    final func prepareViewForReuse() {
+        let attributes = "_collectionViewLayoutAttributes"
+        if Send.responds(objcObject, attributes), Send.object(objcObject, attributes) != nil { return }
+        Send.void(objcObject, "setHidden:", bool: false)
+        typealias SetAlpha = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, CGFloat) -> Void
+        unsafeBitCast(ObjCRuntime.msgSend, to: SetAlpha.self)(objcObject, ObjCRuntime.selector("setAlphaValue:"), 1)
+        Send.void(objcObject, "setNeedsLayout:", bool: true)
+        Send.void(objcObject, "setNeedsDisplay:", bool: true)
+    }
+
     @ObjCMethod("isOpaque") func isOpaque() -> Bool { opacityOverride ?? false }
     @ObjCMethod("setOpaque:")
     func setOpaque(_ value: Bool) {
@@ -704,7 +716,19 @@ open class NSView: NSResponder {
         guard let comparator else { return }
         typealias Compare = @convention(c) (UnsafeMutableRawPointer, UnsafeMutableRawPointer, UnsafeMutableRawPointer?) -> Int
         let compare = unsafeBitCast(comparator, to: Compare.self)
-        subviews.sort { compare($0.objcObject, $1.objcObject, context) < 0 }
+        reorderSubviews { compare($0.objcObject, $1.objcObject, context) < 0 }
+    }
+
+    @ObjCMethod("sortSubviewsUsingBlock:")
+    final func sortSubviews(using comparator: ObjCBlock?) {
+        guard let comparator else { return }
+        typealias Compare = @convention(c) (UnsafeMutableRawPointer, UnsafeMutableRawPointer, UnsafeMutableRawPointer) -> Int
+        let compare = comparator.function(as: Compare.self)
+        reorderSubviews { compare(comparator.object, $0.objcObject, $1.objcObject) < 0 }
+    }
+
+    private final func reorderSubviews(by areInIncreasingOrder: (NSView, NSView) -> Bool) {
+        subviews.sort(by: areInIncreasingOrder)
         let layers = NSMutableArray.of(subviews.compactMap(\.layer))
         Send.void(layer?.objcObject, "setSublayers:", layers.objcObject)
         setNeedsDisplay(true)
@@ -1261,6 +1285,11 @@ open class NSView: NSResponder {
     }
 
     @ObjCMethod("alignmentRectInsets") func alignmentRectInsets() -> NSEdgeInsets { NSEdgeInsets() }
+
+    /// The layout engine stores its solved rectangle in the view's frame.
+    @ObjCMethod("_layoutFrame")
+    final func layoutFrame() -> CGRect { frame }
+
     /// The frame inset by the alignment insets, and back; the top and
     /// bottom insets follow the view's flippedness.
     @ObjCMethod("alignmentRectForFrame:")
@@ -1565,6 +1594,14 @@ open class NSView: NSResponder {
     func convert(_ size: CGSize, to view: NSView?) -> CGSize { convert(CGRect(origin: .zero, size: size), to: view).size }
 
     var backingScale: CGFloat { window?.backingScaleFactor() ?? Screens.display.density }
+    @ObjCMethod("backingScaleFactor")
+    final func backingScaleFactor() -> CGFloat {
+        typealias Convert = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, CGSize) -> CGSize
+        let convert = unsafeBitCast(ObjCRuntime.msgSend(returning: CGSize.self), to: Convert.self)
+        let size = convert(objcObject, ObjCRuntime.selector("convertSizeToBacking:"), CGSize(width: 1, height: 1))
+        return max(size.width, size.height)
+    }
+
     @ObjCMethod("convertRectToBacking:") func convertRectToBacking(_ rect: CGRect) -> CGRect { Backing.scale(rect, by: backingScale) }
     @ObjCMethod("convertRectFromBacking:") func convertRectFromBacking(_ rect: CGRect) -> CGRect { Backing.scale(rect, by: 1 / backingScale) }
     @ObjCMethod("convertPointToBacking:") func convertPointToBacking(_ point: CGPoint) -> CGPoint { Backing.scale(point, by: backingScale) }

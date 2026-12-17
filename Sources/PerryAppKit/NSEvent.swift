@@ -205,6 +205,8 @@ open class NSEvent: NSObject {
     }
     @ObjCMethod("buttonNumber") func eventButtonNumber() -> Int { buttonNumber }
     @ObjCMethod("clickCount") func eventClickCount() -> Int { clickCount }
+    /// Perry's input events carry no tablet proximity identifier.
+    @ObjCMethod("deviceID") func deviceID() -> UInt { 0 }
     @ObjCMethod("pressure") func pressure() -> Float { type == .leftMouseDown || type == .leftMouseDragged ? 1 : 0 }
     @ObjCMethod("deltaX") func eventDeltaX() -> CGFloat { deltaX }
     @ObjCMethod("deltaY") func eventDeltaY() -> CGFloat { deltaY }

@@ -5,8 +5,7 @@ import PerryObjCInterop
 // an item for each (-newItemForRepresentedObject:, which apps override,
 // or a copy of the item prototype), and the items' views tiled in rows
 // from the top, each the prototype's size, with selection by clicking.
-// The 10.11 kind, with a data source and a layout object, keeps its data
-// source, delegate and layout but shows no items: its layouts are not here.
+// A data-source collection view asks its layout for the geometry of its items.
 
 @ObjCClass("NSCollectionView")
 open class NSCollectionView: NSView {
@@ -29,6 +28,7 @@ open class NSCollectionView: NSView {
     var dataSourceObject: UnsafeMutableRawPointer?
     var collectionViewLayout: NSObject?
     private var tiling = false
+    private final var itemPaths: [NSObject] = []
 
     /// Items run down from the top.
     @ObjCMethod("isFlipped") override func isFlipped() -> Bool { true }
@@ -79,21 +79,44 @@ open class NSCollectionView: NSView {
     @ObjCMethod("frameForItemAtIndex:withNumberOfItems:")
     func frameForItem(at index: UInt, numberOfItems: UInt) -> CGRect { frameForItem(at: index) }
 
-    /// The content's items again; with a data source, nothing, as its
-    /// layouts are not here.
     @ObjCMethod("reloadData")
     func reloadData() {
-        if dataSourceObject != nil {
-            appKitWarning("NSCollectionView: data source collection views show no items here (no collection view layouts)")
-            return
+        guard let source = dataSourceObject else { reloadItems(); return }
+        for item in items { if let view = itemView(item) { Send.void(view, "removeFromSuperview") } }
+        itemPaths.removeAll()
+        items.removeAll()
+        for section in 0..<numberOfSections() {
+            for index in 0..<numberOfItems(in: section) {
+                guard let path = collectionIndexPath(section: section, item: index),
+                      let item = Send.object(source, "collectionView:itemForRepresentedObjectAtIndexPath:", objcObject, path.objcObject) else { continue }
+                let object = NSObject(item)
+                items.append(object)
+                itemPaths.append(path)
+                if let view = itemView(object) { Send.void(objcObject, "addSubview:", view) }
+            }
         }
-        reloadItems()
+        selection = selection.filter { $0 < items.count }
+        updateItemSelection()
+        tile()
+    }
+
+    @ObjCMethod("numberOfSections") final func numberOfSections() -> Int {
+        guard let source = dataSourceObject, Send.responds(source, "numberOfSectionsInCollectionView:") else { return 1 }
+        return max(0, Send.integer(source, "numberOfSectionsInCollectionView:", objcObject))
+    }
+
+    @ObjCMethod("numberOfItemsInSection:") final func numberOfItems(in section: Int) -> Int {
+        guard Send.responds(dataSourceObject, "collectionView:numberOfItemsInSection:") else { return section == 0 ? content.count : 0 }
+        typealias Count = @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer, UnsafeMutableRawPointer, Int) -> Int
+        let count = unsafeBitCast(ObjCRuntime.msgSend, to: Count.self)
+        return max(0, count(dataSourceObject, ObjCRuntime.selector("collectionView:numberOfItemsInSection:"), objcObject, section))
     }
 
     private func itemView(_ item: NSObject) -> UnsafeMutableRawPointer? { Send.object(item.objcObject, "view") }
 
     private func reloadItems() {
         for item in items { if let view = itemView(item) { Send.void(view, "removeFromSuperview") } }
+        itemPaths.removeAll()
         items = content.compactMap { object in
             Send.object(objcObject, "newItemForRepresentedObject:", object.objcObject).map { NSObject(objcObject: $0, ownership: .adopt) }
         }
@@ -110,6 +133,19 @@ open class NSCollectionView: NSView {
         guard !tiling else { return }
         tiling = true
         defer { tiling = false }
+        if dataSourceObject != nil, let layout = collectionViewLayout?.as(NSCollectionViewLayout.self) {
+            Send.void(layout.objcObject, "prepareLayout")
+            for (path, item) in zip(itemPaths, items) {
+                guard let view = itemView(item) else { continue }
+                let attributes = Send.object(layout.objcObject, "layoutAttributesForItemAtIndexPath:", path.objcObject)
+                Send.void(view, "setHidden:", bool: attributes == nil || Send.bool(attributes, "isHidden"))
+                if let attributes { Send.void(view, "setFrame:", rect: Send.rect(attributes, "frame")) }
+            }
+            let size = Send.size(layout.objcObject, "collectionViewContentSize")
+            let height = max(superview?.as(NSClipView.self)?.frame.height ?? 0, size.height)
+            if height.isFinite, frame.height != height { Send.void(objcObject, "setFrameSize:", size: CGSize(width: frame.width, height: height)) }
+            return
+        }
         let views = items.compactMap(itemView)
         guard let first = views.first else { return }
         var size = Send.rect(first, "frame").size
@@ -211,7 +247,12 @@ open class NSCollectionView: NSView {
     @ObjCMethod("dataSource") func collectionDataSource() -> NSObject? { dataSourceObject.map(NSObject.init) }
     @ObjCMethod("setDataSource:") func setDataSource(_ value: NSObject?) { dataSourceObject = value?.objcObject }
     @ObjCMethod("collectionViewLayout") func layoutObject() -> NSObject? { collectionViewLayout }
-    @ObjCMethod("setCollectionViewLayout:") func setCollectionViewLayout(_ value: NSObject?) { collectionViewLayout = value }
+    @ObjCMethod("setCollectionViewLayout:") func setCollectionViewLayout(_ value: NSObject?) {
+        collectionViewLayout?.as(NSCollectionViewLayout.self)?.collection = nil
+        collectionViewLayout = value
+        value?.as(NSCollectionViewLayout.self)?.collection = self
+        tile()
+    }
     /// Drags from the view aren't started here; the mask is kept for none.
     @ObjCMethod("setDraggingSourceOperationMask:forLocal:") func setDraggingSourceOperationMask(_ mask: UInt, forLocal local: Bool) {}
 
@@ -224,4 +265,79 @@ open class NSCollectionView: NSView {
         CG.fillRect(context, rect)
         CG.restoreGState(context)
     }
+}
+
+func collectionIndexPath(section: Int, item: Int) -> NSObject? {
+    guard let cls = Classes.named("NSIndexPath")?.pointer else { return nil }
+    typealias Make = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafePointer<UInt>?, UInt) -> UnsafeMutableRawPointer?
+    let make = unsafeBitCast(ObjCRuntime.msgSend, to: Make.self)
+    return [UInt(section), UInt(item)].withUnsafeBufferPointer { indexes in
+        make(cls, ObjCRuntime.selector("indexPathWithIndexes:length:"), indexes.baseAddress, UInt(indexes.count)).map(NSObject.init)
+    }
+}
+
+@ObjCClass("NSCollectionViewLayout")
+open class NSCollectionViewLayout: NSObject {
+    final weak var collection: NSCollectionView?
+
+    @ObjCMethod("initWithCoder:")
+    public required init(coder: NSObject?) { super.init() }
+
+    @ObjCMethod("init")
+    public required override init() { super.init() }
+
+    @ObjCMethod("collectionView") func collectionView() -> NSCollectionView? { collection }
+    @ObjCMethod("prepareLayout") func prepareLayout() {}
+    @ObjCMethod("invalidateLayout") func invalidateLayout() { collection?.tile() }
+    @ObjCMethod("shouldInvalidateLayoutForBoundsChange:") func shouldInvalidateLayout(for bounds: CGRect) -> Bool { false }
+    @ObjCMethod("collectionViewContentSize") func collectionViewContentSize() -> CGSize { .zero }
+    @ObjCMethod("layoutAttributesForElementsInRect:") func layoutAttributes(for rect: CGRect) -> NSObject? { nil }
+    @ObjCMethod("layoutAttributesForItemAtIndexPath:") func layoutAttributes(forItem path: NSObject?) -> NSObject? { nil }
+    @ObjCMethod("layoutAttributesForSupplementaryViewOfKind:atIndexPath:")
+    func layoutAttributes(forSupplementaryViewOfKind kind: String?, path: NSObject?) -> NSObject? { nil }
+}
+
+@ObjCClass("NSCollectionViewLayoutAttributes")
+open class NSCollectionViewLayoutAttributes: NSObject {
+    private var rectangle = CGRect.zero
+    private var path: NSObject?
+    private var elementKind: String?
+    private var category = 0
+    private var hidden = false
+    private var alphaValue: CGFloat = 1
+    private var zIndexValue = 0
+
+    @ObjCMethod("init")
+    public required override init() { super.init() }
+
+    private static func make(_ cls: ObjCClass, path: NSObject?, kind: String?, category: Int) -> NSCollectionViewLayoutAttributes {
+        let attributes = cls.object.newInstance().unsafeCast(to: NSCollectionViewLayoutAttributes.self)
+        attributes.path = path
+        attributes.elementKind = kind
+        attributes.category = category
+        return attributes
+    }
+
+    @ObjCClassMethod("layoutAttributesForItemWithIndexPath:")
+    static func forItem(_ cls: ObjCClass, path: NSObject?) -> NSCollectionViewLayoutAttributes {
+        make(cls, path: path, kind: nil, category: 0)
+    }
+
+    @ObjCClassMethod("layoutAttributesForSupplementaryViewOfKind:withIndexPath:")
+    static func forSupplementaryView(_ cls: ObjCClass, kind: String?, path: NSObject?) -> NSCollectionViewLayoutAttributes {
+        make(cls, path: path, kind: kind, category: 1)
+    }
+
+    @ObjCMethod("indexPath") func indexPath() -> NSObject? { path }
+    @ObjCMethod("setIndexPath:") func setIndexPath(_ value: NSObject?) { path = value }
+    @ObjCMethod("frame") func frame() -> CGRect { rectangle }
+    @ObjCMethod("setFrame:") func setFrame(_ value: CGRect) { rectangle = value }
+    @ObjCMethod("representedElementCategory") func representedElementCategory() -> Int { category }
+    @ObjCMethod("representedElementKind") func representedElementKind() -> String? { elementKind }
+    @ObjCMethod("isHidden") func isHidden() -> Bool { hidden }
+    @ObjCMethod("setHidden:") func setHidden(_ value: Bool) { hidden = value }
+    @ObjCMethod("alpha") func alpha() -> CGFloat { alphaValue }
+    @ObjCMethod("setAlpha:") func setAlpha(_ value: CGFloat) { alphaValue = value }
+    @ObjCMethod("zIndex") func zIndex() -> Int { zIndexValue }
+    @ObjCMethod("setZIndex:") func setZIndex(_ value: Int) { zIndexValue = value }
 }

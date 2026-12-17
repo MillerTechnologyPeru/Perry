@@ -94,6 +94,7 @@ open class NSTableView: NSControl {
     var rowSizeStyle = -1
     var loaded = false
     var reloading = false
+    private(set) final var styleData: NSTableViewStyleData?
 
     public required init() { super.init() }
 
@@ -409,7 +410,15 @@ open class NSTableView: NSControl {
     @ObjCMethod("effectiveRowSizeStyle") func effectiveRowSizeStyle() -> Int { rowSizeStyle == -1 ? 2 : rowSizeStyle }
     @ObjCMethod("style") func tableStyle() -> Int { style }
     @ObjCMethod("setStyle:") func setStyle(_ value: Int) { style = value }
-    @ObjCMethod("effectiveStyle") func effectiveStyle() -> Int { style == 0 ? 1 : style }
+    @ObjCMethod("effectiveStyle") func effectiveStyle() -> Int { styleData?.style ?? (style == 0 ? 1 : style) }
+    @ObjCMethod("_styleData") final func tableStyleData() -> NSTableViewStyleData? { styleData }
+    @ObjCMethod("_setStyleData:") final func setTableStyleData(_ value: NSTableViewStyleData?) {
+        guard styleData?.objcObject != value?.objcObject else { return }
+        styleData = value
+        if loaded && !reloading { reloadData() }
+        setNeedsLayout(true)
+        setNeedsDisplay(true)
+    }
     @ObjCMethod("usesAutomaticRowHeights") func tableUsesAutomaticRowHeights() -> Bool { usesAutomaticRowHeights }
     @ObjCMethod("setUsesAutomaticRowHeights:") func setUsesAutomaticRowHeights(_ value: Bool) { usesAutomaticRowHeights = value }
     @ObjCMethod("floatsGroupRows") func tableFloatsGroupRows() -> Bool { floatsGroupRows }
@@ -420,7 +429,7 @@ open class NSTableView: NSControl {
 
     /// A source list (NSTableViewStyleSourceList, or the source-list
     /// highlight) draws as a sidebar.
-    var isSourceList: Bool { style == 3 || selectionHighlightStyle == 1 }
+    var isSourceList: Bool { effectiveStyle() == 3 || selectionHighlightStyle == 1 }
 
     /// A sidebar's rows are as tall as its row size style says (small,
     /// medium, large), unless it is custom; other tables' are rowHeight.
@@ -491,7 +500,11 @@ open class NSTableView: NSControl {
     @ObjCMethod("frameOfCellAtColumn:row:")
     func frameOfCell(atColumn column: Int, row: Int) -> CGRect {
         // A cell that spans the row has the whole of it.
-        if column == -1, row >= 0, row < rowCount { return rect(ofRow: row) }
+        if column == -1, row >= 0, row < rowCount {
+            let rect = rect(ofRow: row)
+            let padding = min(styleData?.contentPadding ?? 0, rect.width / 2)
+            return rect.insetBy(dx: padding, dy: 0)
+        }
         let rects = columnRects()
         guard rects.indices.contains(column) else { return .zero }
         let rowRect = rect(ofRow: row)
@@ -531,7 +544,11 @@ open class NSTableView: NSControl {
             var y: CGFloat = 0
             for row in 0..<rowCount {
                 tops.append(y)
-                y += max(1, (heightFromDelegate(row: row) ?? effectiveRowHeight) + intercellSpacing.height)
+                if let height = heightFromDelegate(row: row), height.isFinite, height >= 0 {
+                    y += max(1, height + intercellSpacing.height)
+                } else {
+                    y += standardRowHeight
+                }
             }
             rowTops = tops
             rowsHeight = y
@@ -1466,6 +1483,31 @@ open class NSOutlineView: NSTableView {
     }
 }
 
+@ObjCClass("NSTableViewStyleData")
+final class NSTableViewStyleData: NSObject {
+    private(set) var style = 1
+    private(set) var contentPadding: CGFloat = 0
+    private(set) var backgroundInset: CGFloat = 0
+    private(set) var selectionCornerRadius: CGFloat = 0
+    private var material = 0
+
+    @ObjCMethod("initWithEffectiveStyle:")
+    init(effectiveStyle: Int) {
+        style = effectiveStyle
+        super.init()
+    }
+
+    @ObjCMethod("effectiveStyle") func effectiveTableStyle() -> Int { style }
+    @ObjCMethod("rowContentPadding") func rowContentPadding() -> CGFloat { contentPadding }
+    @ObjCMethod("setRowContentPadding:") func setRowContentPadding(_ value: CGFloat) { contentPadding = max(0, value) }
+    @ObjCMethod("rowBackgroundInset") func rowBackgroundInset() -> CGFloat { backgroundInset }
+    @ObjCMethod("setRowBackgroundInset:") func setRowBackgroundInset(_ value: CGFloat) { backgroundInset = max(0, value) }
+    @ObjCMethod("cornerRadius") func cornerRadius() -> CGFloat { selectionCornerRadius }
+    @ObjCMethod("setCornerRadius:") func setCornerRadius(_ value: CGFloat) { selectionCornerRadius = max(0, value) }
+    @ObjCMethod("selectionMaterial") func selectionMaterial() -> Int { material }
+    @ObjCMethod("setSelectionMaterial:") func setSelectionMaterial(_ value: Int) { material = value }
+}
+
 @ObjCClass("NSTableColumn")
 open class NSTableColumn: NSObject {
     var identifier: String?
@@ -1597,6 +1639,7 @@ extension NSTableView {
 open class NSTableHeaderView: NSView {
     /// Not retained.
     var tableViewObject: UnsafeMutableRawPointer?
+    private final var drawsHeaderBackground = true
 
     @ObjCMethod("initWithCoder:")
     public required init(coder: NSObject?) {
@@ -1613,6 +1656,12 @@ open class NSTableHeaderView: NSView {
 
     @ObjCMethod("tableView") func headerTableView() -> NSTableView? { tableView }
     @ObjCMethod("setTableView:") func setTableView(_ table: NSTableView?) { tableViewObject = table?.objcObject }
+    @ObjCMethod("drawsBackground") final func drawsBackground() -> Bool { drawsHeaderBackground }
+    @ObjCMethod("setDrawsBackground:") final func setDrawsBackground(_ value: Bool) {
+        guard drawsHeaderBackground != value else { return }
+        drawsHeaderBackground = value
+        setNeedsDisplay(true)
+    }
     @ObjCMethod("isFlipped") override func isFlipped() -> Bool { true }
     @ObjCMethod("headerRectOfColumn:")
     func headerRect(ofColumn column: Int) -> CGRect {
@@ -1627,8 +1676,10 @@ open class NSTableHeaderView: NSView {
     override func draw(_ rect: CGRect) {
         guard let context = NSGraphicsContext.currentCG, let tableView else { return }
         CG.saveGState(context)
-        CG.setFill(context, NSColor.headerColor())
-        CG.fillRect(context, bounds)
+        if drawsHeaderBackground {
+            CG.setFill(context, NSColor.headerColor())
+            CG.fillRect(context, bounds)
+        }
         CG.setFill(context, NSColor.separatorColor())
         CG.fillRect(context, CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1))
         CG.restoreGState(context)
@@ -1753,6 +1804,12 @@ open class NSTableRowView: NSView {
         let color = emphasized ? NSColor.selectedContentBackgroundColor() : NSColor.unemphasizedSelectedContentBackgroundColor()
         // A sidebar's selection is a rounded bar inside the row.
         let sidebar = tableView?.isSourceList == true
+        if let styleData = tableView?.styleData {
+            let inset = min(styleData.backgroundInset, bounds.width / 2)
+            let selection = bounds.insetBy(dx: inset, dy: sidebar ? 1 : 0)
+            CG.fill(CG.roundedRect(selection, radius: styleData.selectionCornerRadius), color, in: context)
+            return
+        }
         let inset = sidebar ? bounds.insetBy(dx: 10, dy: 1) : bounds
         CG.fill(CG.roundedRect(inset, radius: sidebar ? 5 : 0), color, in: context)
     }
@@ -1809,6 +1866,34 @@ open class NSTableCellView: NSView {
     @ObjCMethod("draggingImageComponents") func cellDraggingImageComponents() -> NSObject { draggingImageComponents ?? NSMutableArray.empty() }
     @ObjCMethod("prepareForReuse") func prepareForReuse() {}
     @ObjCMethod("isFlipped") override func isFlipped() -> Bool { false }
+
+    @ObjCMethod("layout")
+    override func layout() {
+        super.layout()
+        guard rowSizeStyle != 0, let row = superview?.as(NSTableRowView.self),
+              let table = row.tableViewObject.map(NSObject.init)?.as(NSTableView.self), table.isSourceList,
+              let field = textField, field.superview?.objcObject == objcObject,
+              !constraints.contains(where: { $0.firstItem?.objcObject == field.objcObject || $0.secondItem?.objcObject == field.objcObject }),
+              field.constraints.isEmpty else { return }
+
+        let rtl = Send.integer(objcObject, "userInterfaceLayoutDirection") == 1
+        var rect = bounds
+        if row.groupRowStyle {
+            rect = rect.insetBy(dx: min(12, rect.width / 2), dy: 0)
+        }
+        if let imageView, !imageView.hidden {
+            if rtl {
+                rect.size.width = max(0, imageView.frame.minX - rect.minX - 6)
+            } else {
+                let leading = max(rect.minX, imageView.frame.maxX + 6)
+                rect = CGRect(x: leading, y: rect.minY, width: max(0, rect.maxX - leading), height: rect.height)
+            }
+        }
+        let labelHeight = min(rect.height, Send.size(field.objcObject, "intrinsicContentSize").height)
+        guard labelHeight > 0 else { return }
+        let labelFrame = CGRect(x: rect.minX, y: (rect.midY - labelHeight / 2).rounded(.down), width: rect.width, height: labelHeight)
+        if field.frame != labelFrame { Send.void(field.objcObject, "setFrame:", rect: labelFrame) }
+    }
 }
 
 /// The corner above a table's vertical scroller, which draws the header's

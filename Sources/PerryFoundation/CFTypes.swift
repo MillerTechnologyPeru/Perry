@@ -20,7 +20,9 @@ enum CFTypeIDs {
         let checks: [(Class?, UInt)] = [
             (Strings.stringClass, string), (Numbers.booleanClass, boolean), (Numbers.numberClass, number),
             (Arrays.arrayClass, array), (Dictionaries.dictionaryClass, dictionary), (Sets.setClass, set),
-            (DataObjects.dataClass, data), (Dates.dateClass, date), (URLs.urlClass, url), (Errors.errorClass, error),
+            // Darwin Foundation bridges dispatch data through its NSData subclass.
+            (DataObjects.dataClass, data), (ObjC.getClass("OS_dispatch_data"), data),
+            (Dates.dateClass, date), (URLs.urlClass, url), (Errors.errorClass, error),
             (CharacterSets.setClass, characterSet), (TimeZones.zoneClass, timeZone), (Locales.localeClass, locale),
             (Bundles.bundleClass, bundle), (DateFormatters.formatterClass, dateFormatter),
             (NumberFormatters.formatterClass, numberFormatter), (AttributedStrings.stringClass, attributedString),

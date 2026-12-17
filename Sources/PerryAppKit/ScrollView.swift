@@ -52,6 +52,43 @@ open class NSScrollView: NSView {
     var rulersVisible = false
     var verticalRuler: NSRulerView?
     var horizontalRuler: NSRulerView?
+    /// The top and bottom scroll-edge pockets are both enabled by default.
+    private final var allowedPocketEdgeMask = 3
+    private final var alwaysShownPocketEdgeMask = 0
+    private final var scrollPocketStyles = [0, 0]
+
+    @ObjCMethod("allowedPocketEdges")
+    final func allowedPocketEdges() -> Int { allowedPocketEdgeMask }
+
+    @ObjCMethod("setAllowedPocketEdges:")
+    final func setAllowedPocketEdges(_ edges: Int) {
+        guard allowedPocketEdgeMask != edges else { return }
+        allowedPocketEdgeMask = edges
+        setNeedsLayout(true)
+    }
+
+    @ObjCMethod("alwaysShownPocketEdges")
+    final func alwaysShownPocketEdges() -> Int { alwaysShownPocketEdgeMask }
+
+    @ObjCMethod("setAlwaysShownPocketEdges:")
+    final func setAlwaysShownPocketEdges(_ edges: Int) {
+        guard alwaysShownPocketEdgeMask != edges else { return }
+        alwaysShownPocketEdgeMask = edges
+        setNeedsLayout(true)
+    }
+
+    /// Edge 0 is the top and edge 1 is the bottom.
+    @ObjCMethod("scrollPocketStyleOnEdge:")
+    final func scrollPocketStyle(on edge: Int) -> Int {
+        scrollPocketStyles.indices.contains(edge) ? scrollPocketStyles[edge] : 0
+    }
+
+    @ObjCMethod("setScrollPocketStyle:onEdge:")
+    final func setScrollPocketStyle(_ style: Int, on edge: Int) {
+        guard scrollPocketStyles.indices.contains(edge), scrollPocketStyles[edge] != style else { return }
+        scrollPocketStyles[edge] = style
+        setNeedsLayout(true)
+    }
 
     public required init() {
         super.init()
