@@ -349,6 +349,11 @@ public class NSDictionary: NSObject {
         object(subscript: key).flatMap { NSObject($0.id).as(NSString.self) }
     }
 
+    @ObjCMethod("bs_safeNumberForKey:")
+    func safeNumber(forKey key: ObjCObject?) -> NSNumber? {
+        object(subscript: key).flatMap { NSObject($0.id).as(NSNumber.self) }
+    }
+
     // MARK: File attributes (NSFileManager's NSDictionary category)
 
     private func attribute(_ key: String) -> id? { Dictionaries.value(objcObject, for: Strings.autoreleased(key)) }
