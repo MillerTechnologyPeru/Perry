@@ -43,7 +43,7 @@ enum Workloops {
 private let runSwiftJob: Function = { job in
     guard let job, let metadata = job.load(as: UnsafeRawPointer?.self) else { return }
     typealias Invoke = @convention(c) (UnsafeMutableRawPointer, UnsafeMutableRawPointer?, UInt32) -> Void
-    keepingLinuxRegisters {
+    withDispatchCallback {
         unsafeBitCast(metadata.load(fromByteOffset: DarwinLayout.metadataInvoke, as: UnsafeRawPointer.self), to: Invoke.self)(
             job, nil, 0)
     }
