@@ -740,6 +740,7 @@ let package = Package(
         // ImageIO's codecs over Linux's image libraries.
         .target(
             name: "CPerryImageIO",
+            dependencies: ["CPerryASTC"],
             linkerSettings: [.linkedLibrary("png"), .linkedLibrary("jpeg"), .linkedLibrary("gif"), .linkedLibrary("webp"),
                              .linkedLibrary("heif"), .linkedLibrary("z")]
         ),
