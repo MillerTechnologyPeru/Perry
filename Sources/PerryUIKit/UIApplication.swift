@@ -69,6 +69,10 @@ open class UIApplication: UIResponder {
     @ObjCMethod("applicationState")
     func applicationState() -> Int { Application.state.rawValue }
 
+    // Perry's launcher does not enter UIKit's performance-testing mode.
+    @ObjCMethod("launchedToTest")
+    func launchedToTest() -> Bool { false }
+
     // MARK: Background tasks
 
     /// Background tasks: the app is never suspended, so a task runs until
