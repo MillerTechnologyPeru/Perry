@@ -476,6 +476,55 @@ public struct AnyTip: Tip {
     public typealias ID = String
 }
 
+// MARK: - Groups
+
+@available(iOS 18.0, *)
+public final class TipGroup: Sendable {
+    public enum Priority: Hashable, Sendable {
+        case firstAvailable
+        case ordered
+    }
+
+    public init(_ priority: Priority = .firstAvailable, @Tips.GroupBuilder _ builder: () -> [any Tip]) {
+        _ = builder()
+    }
+
+    @MainActor public var currentTip: (any Tip)? { nil }
+
+    public var currentTipUpdates: some AsyncSequence<any Tip, Never> {
+        AsyncStream<any Tip> { $0.finish() }
+    }
+}
+
+@available(iOS 18.0, *)
+extension Tips {
+    @resultBuilder public struct GroupBuilder {
+        public static func buildPartialBlock(first: any Tip) -> [any Tip] { [first] }
+        public static func buildPartialBlock(accumulated: [any Tip], next: any Tip) -> [any Tip] {
+            accumulated + [next]
+        }
+    }
+}
+
+// MARK: - SwiftUI
+
+@available(iOS 17.0, *)
+@MainActor @preconcurrency public struct TipView<Content: Tip>: View {
+    public var body: some View { EmptyView() }
+
+    @available(iOS 18.0, *)
+    @preconcurrency public init(_ tip: (any Tip)?, isPresented: Binding<Bool>? = nil, arrowEdge: Edge? = nil,
+                                action: @escaping @MainActor @Sendable (Tips.Action) -> Void = { _ in })
+    where Content == AnyTip {}
+}
+
+@available(iOS 17.0, *)
+extension View {
+    nonisolated public func tipBackground<S: ShapeStyle>(_ style: S) -> some View { self }
+    nonisolated public func tipImageStyle<S: ShapeStyle>(_ style: S) -> some View { self }
+    nonisolated public func tipCornerRadius(_ radius: CGFloat, antialiased: Bool = true) -> some View { self }
+}
+
 // MARK: - Errors
 
 @available(iOS 17.0, *)
