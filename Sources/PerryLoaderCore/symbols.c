@@ -333,6 +333,9 @@ bool perry_exports_lookup(perry_loader *loader, perry_image *image, const char *
 #define CORESERVICES "/System/Library/Frameworks/CoreServices.framework/CoreServices"
 #define APPLICATIONSERVICES "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices"
 #define CARBON "/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon"
+// Carbon's own provider on every architecture: Carbon's install name is
+// AppKit's provider on 64-bit ones.
+#define CARBON_PROVIDER "libPerryCarbon.so"
 #define QUICKTIME "/System/Library/Frameworks/QuickTime.framework/Versions/A/QuickTime"
 #define METALKIT "/System/Library/Frameworks/MetalKit.framework/MetalKit"
 
@@ -363,7 +366,9 @@ static const struct {
 // to Carbon, and programs linked against older SDKs QuickTime's image
 // compression. The other way round, the File Manager's parameter-block
 // calls (CarbonCore's) and QuickDraw's are the Carbon provider's here, which
-// older programs bind to CoreServices and ApplicationServices. Cocoa, which
+// older programs bind to CoreServices and ApplicationServices. A 64-bit
+// program has CarbonCore's too, the Resource Manager and the File Manager's
+// forks, though Carbon's install name is AppKit's provider for it. Cocoa, which
 // is AppKit's provider, re-exports Foundation's, as Darwin's umbrella does:
 // a framework that links only Cocoa, as Sparkle does, binds NSLog and
 // CoreFoundation's functions and constant strings' class to Cocoa. A Mac
@@ -386,6 +391,7 @@ static void reexport_for_install_name(perry_provider *provider, const char *inst
                                        strcmp(provider->reexports[i], CORESERVICES) == 0 ||
                                        strcmp(provider->reexports[i], APPLICATIONSERVICES) == 0 ||
                                        strcmp(provider->reexports[i], CARBON) == 0 ||
+                                       strcmp(provider->reexports[i], CARBON_PROVIDER) == 0 ||
                                        strcmp(provider->reexports[i], QUICKTIME) == 0 ||
                                        strcmp(provider->reexports[i], FOUNDATION) == 0 ||
                                        strcmp(provider->reexports[i], METALKIT) == 0))
@@ -395,7 +401,7 @@ static void reexport_for_install_name(perry_provider *provider, const char *inst
         added[0] = APPKIT;
         added[1] = CARBON;
     }
-    if (core_services) added[0] = CARBON;
+    if (core_services) added[0] = CARBON_PROVIDER;
     // Tiger-era AppKit clients also bind File Manager symbols here, and
     // Jaguar-era ones Carbon's (InitCursor, BlockMoveData,
     // GetProcessInformation), as Tony Hawk's Pro Skater 4 does.
@@ -493,6 +499,7 @@ static void link_provider(perry_loader *loader, perry_provider *provider, const 
 //   …/AVKit.framework                                    -> UIKit
 //   …/AppTrackingTransparency.framework, …/AdSupport.framework -> UIKit
 //   …/Carbon.framework, …/HIToolbox.framework             -> Carbon (32-bit), AppKit (64-bit)
+//   libPerryCarbon.so, which CoreServices re-exports     -> Carbon
 //   …/Cocoa.framework                                     -> AppKit (not on armv7)
 //   …/WebKit.framework/Versions/A/WebKit (a Mac app's)     -> AppKit (not on armv7)
 //   …/AVKit.framework/Versions/A/AVKit (a Mac app's)       -> AppKit (not on armv7)
@@ -500,6 +507,10 @@ static void link_provider(perry_loader *loader, perry_provider *provider, const 
 static bool provider_short_name(const char *install_name, char *out, size_t out_size) {
     if (strcmp(install_name, LIBDISPATCH) == 0) {
         snprintf(out, out_size, "dispatch");
+        return true;
+    }
+    if (strcmp(install_name, CARBON_PROVIDER) == 0) {
+        snprintf(out, out_size, "Carbon");
         return true;
     }
     if (strncmp(install_name, "/usr/lib/system/", 16) == 0) {
