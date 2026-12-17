@@ -127,7 +127,13 @@ enum Logging {
             let descriptor = buffer[offset], length = Int(buffer[offset + 1])
             offset += 2
             guard offset + length <= Int(size) else { break }
-            arguments.append(Argument(kind: descriptor >> 4, bytes: Array(UnsafeBufferPointer(start: buffer + offset, count: length))))
+            let kind = descriptor >> 4
+            // A privacy mask precedes the value for the same conversion.
+            // Skip its metadata when collecting the arguments.
+            if kind != 7 {
+                let bytes = Array(UnsafeBufferPointer(start: buffer + offset, count: length))
+                arguments.append(Argument(kind: kind, bytes: bytes))
+            }
             offset += length
         }
         return arguments
@@ -239,6 +245,13 @@ enum Logging {
             placeholder.unicodeScalars.append(contentsOf: characters[start..<index])
             var component = Component(substring: literal, placeholder: placeholder)
             literal = ""
+            if names.contains(where: { $0.hasPrefix("mask.") }) {
+                component.category = 4
+                component.string = "<private>"
+                output += "<private>"
+                components.append(component)
+                continue
+            }
             var piece = ""
             switch conversion {
             case "@":
