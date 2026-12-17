@@ -58,6 +58,9 @@ open class NSLayoutConstraint: NSObject {
         relation = decoded.integer("NSRelation")
         if decoded.has("NSMultiplier") { multiplier = decoded.double("NSMultiplier") }
         constant = decoded.has("NSConstantV2") ? decoded.double("NSConstantV2") : decoded.double("NSConstant")
+        // Interface Builder's standard spacing: to a superview's same edge, or
+        // to a sibling's facing one.
+        if decoded.string("NSSymbolicConstant") == "NSSpace" { constant = firstAttribute == secondAttribute ? 20 : 8 }
         if decoded.has("NSPriority") { priority = Float(decoded.integer("NSPriority")) }
         identifier = decoded.string("NSLayoutIdentifier")
         shouldBeArchived = decoded.bool("NSShouldBeArchived")
