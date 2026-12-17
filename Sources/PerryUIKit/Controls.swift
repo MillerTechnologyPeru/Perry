@@ -1,5 +1,6 @@
 import CPerryGeometry
 import Glibc
+import PerryCoreTextShared
 import PerryObjCInterop
 
 // Controls and the other classes apps reach for besides views: UIControl's
@@ -1499,7 +1500,7 @@ enum TextLayout {
     static func lines(_ text: String, font: UIFont, width: CGFloat) -> [String] {
         if EngineStrings.isOn { return EngineStrings.lines(text, font: font, width: width) }
         var lines: [String] = []
-        for paragraph in text.split(separator: "\n", omittingEmptySubsequences: false) {
+        for paragraph in LineEndings.lines(of: text) {
             var line = ""
             for word in paragraph.split(separator: " ", omittingEmptySubsequences: false) {
                 let candidate = line.isEmpty ? String(word) : line + " " + word
