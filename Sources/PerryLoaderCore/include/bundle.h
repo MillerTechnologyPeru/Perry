@@ -16,4 +16,8 @@ typedef struct perry_bundle {
 bool perry_bundle_open(const char *path, perry_bundle *bundle);
 void perry_bundle_close(perry_bundle *bundle);
 
+// An app's container, as iOS gives each app: its home directory, which is
+// PERRY_CONTAINER, else ~/.perry/Containers/<bundle identifier>.
+void perry_bundle_container_path(const perry_bundle *bundle, char *path, size_t size);
+
 #endif
