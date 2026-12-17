@@ -182,6 +182,7 @@ open class NSMenu: NSObject {
         let insertionIndex = max(0, min(index, items.count))
         items.insert(item, at: insertionIndex)
         item.menu = objcObject
+        popUpCell.object.flatMap { NSObject($0).as(NSPopUpButtonCell.self) }?.adopt(item)
         postItemNotification("NSMenuDidAddItemNotification", at: insertionIndex)
     }
 
