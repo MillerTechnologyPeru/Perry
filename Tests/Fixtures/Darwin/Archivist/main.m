@@ -107,6 +107,13 @@ static void propertyLists(void) {
          (unsigned long)format, [mutable isKindOfClass:NSMutableDictionary.class], [mutable[@"a"] isKindOfClass:NSMutableArray.class],
          [immutable isKindOfClass:NSMutableDictionary.class]]);
 
+    // XML and old-style text make mutable containers even when none are asked for.
+    NSDictionary *fromXML = [NSPropertyListSerialization propertyListWithData:[commented dataUsingEncoding:NSUTF8StringEncoding]
+                                                                      options:NSPropertyListImmutable format:NULL error:NULL];
+    say([NSString stringWithFormat:@"as immutable: xml %d %d, openstep %d %d",
+         [fromXML isKindOfClass:NSMutableDictionary.class], [fromXML[@"a"] isKindOfClass:NSMutableArray.class],
+         [parsed isKindOfClass:NSMutableDictionary.class], [parsed[@"list"] isKindOfClass:NSMutableArray.class]]);
+
     id corrupt = [NSPropertyListSerialization propertyListWithData:[@"<plist><dict><key>x</dict>" dataUsingEncoding:NSUTF8StringEncoding]
                                                            options:0 format:NULL error:&error];
     NSError *writeError = nil;
