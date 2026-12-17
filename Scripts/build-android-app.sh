@@ -26,6 +26,7 @@ rm -rf $work; mkdir -p $work/java/org/libsdl/app $work/java/dev/perry/app $work/
 cp $sdl/android-project/app/src/main/java/org/libsdl/app/*.java $work/java/org/libsdl/app/
 cp $root/Android/App/PerryActivity.java $work/java/dev/perry/app/
 javac -nowarn -source 8 -target 8 -bootclasspath $platform -d $work/classes $(find $work/java -name '*.java') 2>&1 | grep -v '^Note\|warning' || true
+[ -f $work/classes/dev/perry/app/PerryActivity.class ] || { echo "javac made no PerryActivity"; exit 1; }
 $tools/d8 --min-api 28 --lib $platform --output $work/dex $(find $work/classes -name '*.class')
 
 # Native: the shim, Perry, the providers and what they use. Some libraries
