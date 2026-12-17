@@ -354,6 +354,22 @@ public class NSDictionary: NSObject {
         object(subscript: key).flatMap { NSObject($0.id).as(NSNumber.self) }
     }
 
+    @ObjCMethod("bs_safeArrayForKey:")
+    func safeArray(forKey key: ObjCObject?) -> NSArray? {
+        object(subscript: key).flatMap { NSObject($0.id).as(NSArray.self) }
+    }
+
+    @ObjCMethod("bs_safeDictionaryForKey:")
+    func safeDictionary(forKey key: ObjCObject?) -> NSDictionary? {
+        object(subscript: key).flatMap { NSObject($0.id).as(NSDictionary.self) }
+    }
+
+    @ObjCMethod("bs_boolForKey:")
+    func bool(forKey key: ObjCObject?) -> Bool {
+        guard let value = object(subscript: key).map({ NSObject($0.id) }) else { return false }
+        return value.as(NSNumber.self)?.boolValue() ?? value.as(NSString.self)?.boolValue() ?? false
+    }
+
     // MARK: File attributes (NSFileManager's NSDictionary category)
 
     private func attribute(_ key: String) -> id? { Dictionaries.value(objcObject, for: Strings.autoreleased(key)) }
