@@ -5,8 +5,8 @@ import PerryObjCInterop
 // Its Swift generic data source and snapshot live in Darwin/UIKit.
 
 @ObjCWrapper("NSDiffableDataSourceSnapshot")
-private class Snapshot: NSObject {
-    @ObjCMethod("copy") func copied() -> Snapshot
+private class DiffableSnapshot: NSObject {
+    @ObjCMethod("copy") func copySnapshot() -> DiffableSnapshot
     @ObjCMethod("sectionIdentifiers") func sectionIdentifiers() -> NSArray
     @ObjCMethod("itemIdentifiersInSectionWithIdentifier:") func itemIdentifiers(in section: NSObject) -> NSArray
     @ObjCMethod("_clearReloadedAndReconfiguredIdentifiers") func clearReloadedAndReconfiguredIdentifiers()
@@ -52,15 +52,15 @@ open class UICollectionViewDiffableDataSource: NSObject {
 
     @ObjCMethod("snapshot")
     func snapshot() -> NSObject {
-        if let snapshot = source.snapshot?.as(Snapshot.self) { return snapshot.copied() }
-        return Snapshot.objCClass.object.newInstance()
+        if let snapshot = source.snapshot?.as(DiffableSnapshot.self) { return snapshot.copySnapshot() }
+        return DiffableSnapshot.objCClass.object.newInstance()
     }
 
     /// Takes the snapshot's sections and items and reloads the collection
     /// view; the completion is called after the next layout pass.
     private func apply(_ snapshot: NSObject?, completion: ObjCBlock?) {
-        if let given = snapshot?.as(Snapshot.self) {
-            let copied = given.copied()
+        if let given = snapshot?.as(DiffableSnapshot.self) {
+            let copied = given.copySnapshot()
             copied.clearReloadedAndReconfiguredIdentifiers()
             source.snapshot = copied
             source.sections = copied.sectionIdentifiers().elements
