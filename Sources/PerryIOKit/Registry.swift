@@ -264,6 +264,7 @@ public func IOObjectConformsTo(_ object: Handle, _ name: UnsafePointer<CChar>?) 
     guard let name, let entry = Registry.entry(object) else { return 0 }
     let wanted = String(cString: name)
     if let result = HardwareBridge.conforms(object, to: wanted) { return result ? 1 : 0 }
+    if USBDisks.conforms(object, to: wanted) { return 1 }
     if entry.className == "IOMedia", wanted == "IOStorage" { return 1 }
     if entry.className == "IOCDMedia" || entry.className == "IODVDMedia", wanted == "IOMedia" || wanted == "IOStorage" { return 1 }
     return entry.className == wanted || wanted == "IOService" || wanted == "IORegistryEntry" ? 1 : 0
