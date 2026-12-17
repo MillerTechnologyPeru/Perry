@@ -49,13 +49,17 @@ extension AnyObjCObject {
 
     /// The object as this type: its peer when it has one of this type,
     /// otherwise a wrapper holding it as `ownership` says.
-    public static func objCInstance(_ object: UnsafeMutableRawPointer, ownership: ObjCOwnership) -> Self {
+    /// `initializing` is for the receiver of an -init method, which gets no
+    /// peer here: the -init it sends makes one. Made twice, the second
+    /// would take the first's place, and the object lose the references
+    /// counted on that.
+    public static func objCInstance(_ object: UnsafeMutableRawPointer, ownership: ObjCOwnership, initializing: Bool = false) -> Self {
         if let peer = ObjCPeers.peer(of: object) as? Self {
             // The peer is the object; the caller's reference is not needed.
             if ownership == .adopt { ObjCRuntime.release(object) }
             return peer
         }
-        if let peer = ObjCPeers.initializeUnbound(object, as: Self.self) as? Self {
+        if !initializing, let peer = ObjCPeers.initializeUnbound(object, as: Self.self) as? Self {
             if ownership == .adopt { ObjCRuntime.release(object) }
             return peer
         }
