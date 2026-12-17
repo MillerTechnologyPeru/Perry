@@ -2716,8 +2716,18 @@ int perry_mach_port_fd(uint32_t name) {
 
 // A service's name is a file naming the process and the serial of the port
 // that receives for it, in a directory of this user's.
+// Where the registry directory is: /tmp, or the app's $TMPDIR on Android, which has no /tmp.
+static const char *registry_root(void) {
+#ifdef __ANDROID__
+    const char *temporary = getenv("TMPDIR");
+    if (temporary && *temporary)
+        return temporary;
+#endif
+    return "/tmp";
+}
+
 static void registry_path(char *path, size_t size, const char *name) {
-    int length = snprintf(path, size, "/tmp/perry-mach-%u/", (unsigned)getuid());
+    int length = snprintf(path, size, "%s/perry-mach-%u/", registry_root(), (unsigned)getuid());
     for (size_t i = 0; name[i] && (size_t)length + 1 < size; i++)
         path[length++] = (name[i] == '/' || (name[i] == '.' && name[i + 1] == '.')) ? '_' : name[i];
     path[length] = 0;
@@ -2745,8 +2755,8 @@ int perry_mach_publish(const char *name, mach_port_t port) {
         return 1107;
     char path[512], temporary[560];
     registry_path(path, sizeof(path), name);
-    char directory[64];
-    snprintf(directory, sizeof(directory), "/tmp/perry-mach-%u", (unsigned)getuid());
+    char directory[512];
+    snprintf(directory, sizeof(directory), "%s/perry-mach-%u", registry_root(), (unsigned)getuid());
     mkdir(directory, 0700);
     snprintf(temporary, sizeof(temporary), "%s.%d", path, (int)getpid());
     FILE *file = fopen(temporary, "w");
