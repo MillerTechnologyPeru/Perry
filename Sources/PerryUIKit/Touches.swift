@@ -307,7 +307,7 @@ enum Touches {
         viewCancelled = false
         var ancestor = hit
         while let view = ancestor {
-            recognizers += view.state.gestureRecognizers.filter { $0.state.enabled }
+            recognizers += view.state.gestureRecognizers.filter { $0.state.enabled && $0.receives(touch) }
             ancestor = view.state.superview.map(UIView.wrap)
         }
         // A recognizer that finished (ended, cancelled, failed) after the
