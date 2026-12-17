@@ -77,7 +77,8 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[]) {
     }
 
     char files[PATH_MAX], bundle[PATH_MAX], home[PATH_MAX], libraries[PATH_MAX * 2], loader[PATH_MAX];
-    snprintf(files, sizeof(files), "/data/data/%s/files", package);
+    // The app's data is under the user it runs as: /data/user/0 is /data/data.
+    snprintf(files, sizeof(files), "/data/user/%d/%s/files", (int)(getuid() / 100000), package);
     find_bundle(files, bundle, sizeof(bundle));
     snprintf(home, sizeof(home), "%s/home", files);
     snprintf(libraries, sizeof(libraries), "%s:%s/darwin", directory, files);
