@@ -492,7 +492,7 @@ public final class NSHost: NSObject {
     private static func resolve(_ cls: ObjCClass, host: String, isNumeric: Bool) -> UnsafeMutableRawPointer? {
         var hints = addrinfo()
         hints.ai_family = AF_UNSPEC
-        hints.ai_socktype = Int32(SOCK_STREAM.rawValue)
+        hints.ai_socktype = streamSocketType
         hints.ai_flags = isNumeric ? AI_NUMERICHOST : AI_CANONNAME
         var list: UnsafeMutablePointer<addrinfo>?
         let status = getaddrinfo(host, nil, &hints, &list)
@@ -518,7 +518,7 @@ public final class NSHost: NSObject {
 
     private static func nameInfo(_ address: UnsafePointer<sockaddr>, length: socklen_t, flags: Int32) -> String? {
         var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-        guard getnameinfo(address, length, &buffer, socklen_t(buffer.count), nil, 0, flags) == 0 else { return nil }
+        guard getnameinfo(address, length, &buffer, .init(buffer.count), nil, 0, flags) == 0 else { return nil }
         return String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 
