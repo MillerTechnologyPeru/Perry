@@ -1,4 +1,5 @@
 import CPerryGeometry
+import PerryCoreTextShared
 import PerryObjCInterop
 
 // NSTextView: text in a text storage (an attributed string), laid out in
@@ -1805,7 +1806,7 @@ open class NSTextView: NSText {
                 }
                 paragraph = source?.object(forKey: "NSParagraphStyle")?.as(NSParagraphStyle.self)
             }
-            first = range.upperBound >= text.count || (range.upperBound > 0 && text[range.upperBound - 1] == 10)
+            first = range.upperBound >= text.count || LineEndings.endsParagraph(in: text, before: range.upperBound)
             let mode = paragraph?.alignment ?? alignment
             var line = lines[i].line
             let justify = mode == 3 && !first
@@ -1849,11 +1850,11 @@ open class NSTextView: NSText {
         for line in Text.layout(runs, width: width, style: style) {
             var end = min(units.count, position + line.text.utf16.count)
             while end < units.count, units[end] == 32 { end += 1 }
-            if end < units.count, units[end] == 10 { end += 1 }
+            end += LineEndings.length(in: units, at: end)
             add(line, upTo: end)
         }
-        // After a last newline there is one more, empty line, for the caret.
-        if units.last == 10 { add(Text.Line(), upTo: units.count) }
+        // After a last line ending there is one more, empty line, for the caret.
+        if let last = units.last, LineEndings.endsLine(last) { add(Text.Line(), upTo: units.count) }
         return made
     }
 

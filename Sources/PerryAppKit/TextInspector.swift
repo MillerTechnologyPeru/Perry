@@ -1,5 +1,6 @@
 import CPerryGeometry
 import Glibc
+import PerryCoreTextShared
 import PerryObjCInterop
 
 /// The formatting strip installed by rich text views that request an inspector bar.
@@ -99,10 +100,9 @@ extension TextInspector {
         let units = Array(view.string.utf16)
         var start = min(units.count, Int(view.selectedRange.location))
         var end = min(units.count, start + Int(view.selectedRange.length))
-        while start > 0 && units[start - 1] != 10 { start -= 1 }
-        if end == start || units[end - 1] != 10 {
-            while end < units.count && units[end] != 10 { end += 1 }
-            if end < units.count { end += 1 }
+        while start > 0 && !LineEndings.endsParagraph(in: units, before: start) { start -= 1 }
+        if end == start || !LineEndings.endsParagraph(in: units, before: end) {
+            repeat { end = min(end + 1, units.count) } while end < units.count && !LineEndings.endsParagraph(in: units, before: end)
         }
         return NSRange(location: UInt(start), length: UInt(end - start))
     }
@@ -119,8 +119,7 @@ extension TextInspector {
         guard view.editable else { return }
         let units = Array(view.string.utf16)
         let start = Int(range.location)
-        var lines = String(decoding: units[start..<(start + Int(range.length))], as: UTF16.self)
-            .split(separator: "\n", omittingEmptySubsequences: false)
+        var lines = LineEndings.lines(of: String(decoding: units[start..<(start + Int(range.length))], as: UTF16.self))
         if lines.count > 1 && lines.last?.isEmpty == true { lines.removeLast() }
         var index = start
         var edits: [(Int, Int, String)] = []
@@ -131,7 +130,8 @@ extension TextInspector {
             else if !digits.isEmpty && line.dropFirst(digits.count).hasPrefix(". ") { count = digits.utf16.count + 2 }
             let mark = ["", "• ", "– ", "\(i + 1). "][choice]
             edits.append((index, count, mark))
-            index += line.utf16.count + 1
+            index += line.utf16.count
+            index += LineEndings.length(in: units, at: index)
         }
         var caret = Int(view.selectedRange.location)
         for (offset, count, mark) in edits.reversed() {

@@ -353,14 +353,14 @@ enum Text {
     /// How far a line's baseline is under its top.
     static func ascent(_ font: UIFont) -> CGFloat { EngineStrings.isOn ? EngineStrings.ascent(font) : font.ascender() }
 
-    /// `text` broken into lines no wider than `width`: at its newlines, then
+    /// `text` broken into lines no wider than `width`: at its line endings, then
     /// between words, and within a word too long for a line. With `limit`
     /// lines at most (0 for any number), the last shown ends in an ellipsis
     /// if text was left out.
     static func lines(_ text: String, font: UIFont, width: CGFloat, limit: Int) -> [String] {
         if EngineStrings.isOn, limit == 0 { return EngineStrings.lines(text, font: font, width: width) }
         var lines: [String] = []
-        for paragraph in text.split(separator: "\n", omittingEmptySubsequences: false) {
+        for paragraph in LineEndings.lines(of: text) {
             var line = ""
             for word in paragraph.split(separator: " ", omittingEmptySubsequences: false) {
                 let candidate = line.isEmpty ? String(word) : line + " " + word
@@ -900,5 +900,5 @@ extension StringProtocol {
         return text
     }
 
-    func replacingNewlines() -> String { split(separator: "\n", omittingEmptySubsequences: false).joined(separator: " ") }
+    func replacingNewlines() -> String { LineEndings.lines(of: String(self)).joined(separator: " ") }
 }

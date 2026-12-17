@@ -1,5 +1,6 @@
 import CPerryGeometry
 import Glibc
+import PerryCoreTextShared
 import PerryObjCInterop
 import SDL3Swift
 
@@ -1100,7 +1101,7 @@ open class NSAlert: NSObject {
     /// Text broken into lines of at most about 80 characters at spaces, as
     /// SDL's boxes don't wrap it.
     static func wrapped(_ text: String, width: Int = 80) -> String {
-        text.split(separator: "\n", omittingEmptySubsequences: false).map { paragraph -> String in
+        LineEndings.lines(of: text).map { paragraph -> String in
             var lines: [String] = []
             var line = ""
             for word in paragraph.split(separator: " ", omittingEmptySubsequences: false) {

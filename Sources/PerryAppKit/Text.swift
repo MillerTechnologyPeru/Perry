@@ -127,7 +127,7 @@ enum Text {
     }
 
     /// `runs` broken into lines no wider than `width` (infinite for no
-    /// wrapping): at newlines, then between words, and within a word too
+    /// wrapping): at line endings, then between words, and within a word too
     /// long for a line. Lines past `style.maximumLines` are left out, and
     /// the last shown is cut short with an ellipsis when text was.
     static func layout(_ runs: [TextRun], width: CGFloat, style: TextStyle = TextStyle()) -> [Line] {
@@ -161,12 +161,11 @@ enum Text {
             line.ascent = max(line.ascent, ascent(run.font))
             line.height = max(line.height, lineHeight(run.font))
         }
-        for run in runs {
-            let paragraphs = run.text.split(separator: "\n", omittingEmptySubsequences: false)
+        for (run, paragraphs) in zip(runs, LineEndings.lines(ofRuns: runs.map(\.text))) {
             for (index, paragraph) in paragraphs.enumerated() {
                 if index > 0 { finish() }
                 guard wraps else {
-                    append(String(paragraph), run)
+                    append(paragraph, run)
                     continue
                 }
                 // Words with the spaces after them.
