@@ -181,7 +181,7 @@ final class DisplayListCompositor {
     private func build(_ layer: CALayer, toScreen: CGAffineTransform, alpha: CGFloat,
                        inheritedGeometryFlipped: Bool, into items: inout [DisplayList.Item]) {
         let (state, shape) = Presentation.presented(layer)
-        let flipped = state.viewSublayerGeometryFlipped ?? inheritedGeometryFlipped
+        let flipped = state.flipsSublayers(inherited: inheritedGeometryFlipped)
         layer.state.rendered = true
         guard !state.hidden, state.opacity > 0 else { return }
         let alpha = alpha * CGFloat(state.opacity)
@@ -422,7 +422,7 @@ final class DisplayListCompositor {
                 guard !presented.hidden, presented.opacity > 0 else { continue }
                 let placement = presented.displayTransform(within: state, parentFlipped: flipped)
                 collect(sublayer, presented, placement.concatenating(toScreen),
-                        flipped: presented.viewSublayerGeometryFlipped ?? flipped, depth: depth + 1)
+                        flipped: presented.flipsSublayers(inherited: flipped), depth: depth + 1)
             }
         }
         collect(layer, state, toScreen, flipped: flipped, depth: 0)
@@ -473,7 +473,7 @@ final class DisplayListCompositor {
                 if sublayer.state.filters != nil, let backdrop = sublayer.as(CABackdropLayer.self) {
                     addBackdrop(backdrop, of: sublayer, state: presented, toScreen: placed, alpha: faded, rounding: rounding, into: &items)
                 }
-                descend(presented, toScreen: placed, alpha: faded, flipped: presented.viewSublayerGeometryFlipped ?? flipped)
+                descend(presented, toScreen: placed, alpha: faded, flipped: presented.flipsSublayers(inherited: flipped))
             }
         }
         descend(state, toScreen: toScreen, alpha: alpha, flipped: flipped)
