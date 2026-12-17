@@ -39,4 +39,28 @@ reports:
         caption: Music opens its Welcome screen in Perry
       - url: https://github.com/user-attachments/assets/2b3b7e2c-6ab0-4f32-ad9e-0cc9d602fb99
         caption: Open Stream dialog with the local test URL and the enabled OK button
+  - pr: 791
+    date: 2026-12-16
+    perry: "15d2b905"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.6.6"
+    hardware: Dell OptiPlex 7020
+    os: Debian 13
+    resolution: "1440x900"
+    env:
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "LP_NUM_THREADS=2"
+    level: 3
+    source: body
+    notes: >-
+      Tested offline with an incremental Perry build and the matching macOS
+      Tahoe 26.7.4 AMPLibraryAgent running as a separate process. File → Import
+      copied tagged MP3 files byte-for-byte into the library's media folder.
+      Songs showed the imported titles, artist, album, and duration after
+      quitting and reopening Music. Both normal and selected song titles
+      were legible. Recently Added opened and allowed switching back to Songs,
+      although its collection grid remained blank. The startup alert -42408
+      still appeared in the offline profile and could be dismissed.
 ---
