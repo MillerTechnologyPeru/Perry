@@ -128,6 +128,9 @@ enum FileRefs {
         case code("logs"): return home + "/Library/Logs"
         case code("ssnd"): return home + "/Library/Sounds"
         case code("cusr"): return home
+        // What every user shares, /Users/Shared on macOS; here the home is
+        // all a program has.
+        case code("sdat"): return home + "/Shared"
         case code("temp"), code("chew"):
             return getenv("TMPDIR").map { String(cString: $0) } ?? "/tmp"
         default: return nil
@@ -248,18 +251,27 @@ public func FNNotifyAll(_ message: UInt32, _ flags: UInt32) -> Int32 {
 /// createFolder, FSRef *foundRef): the folder, made first when asked.
 @c(_FSFindFolder)
 public func FSFindFolder(_ volume: Int16, _ type: UInt32, _ create: UInt8, _ ref: UnsafeMutableRawPointer?) -> Int16 {
-    // The system's Frameworks folder (kFrameworksFolderType in the system
+    // The system's Frameworks and PrivateFrameworks folders (in the system
     // domain, on the system disk or on the appropriate disk): its frameworks
     // are the providers', with no directories here, which CFBundle opens by
     // path. Programs find System.framework there to look up libSystem's
-    // functions, as Feral's ports do free.
-    if let ref, type == FileRefs.code("fram"), [-32768, -32767, -32766].contains(volume) {
-        FileRefs.store("/System/Library/Frameworks", in: ref)
-        return noErr
+    // functions, as Feral's ports do free. Only the system has a
+    // PrivateFrameworks folder.
+    if let ref, [-32768, -32767, -32766].contains(volume) {
+        let system: String? = switch type {
+        case FileRefs.code("fram"): "/System/Library/Frameworks"
+        case FileRefs.code("pfrm"): "/System/Library/PrivateFrameworks"
+        default: nil
+        }
+        if let system {
+            FileRefs.store(system, in: ref)
+            return noErr
+        }
     }
     guard let ref, let folder = FileRefs.folder(type) else { return fnfErr }
     if !FileRefs.isDirectory(folder) {
-        guard create != 0 else { return fnfErr }
+        // The shared folder is always there on macOS.
+        guard create != 0 || type == FileRefs.code("sdat") else { return fnfErr }
         var made = ""
         for part in folder.split(separator: "/") {
             made += "/" + part
