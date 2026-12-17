@@ -597,8 +597,8 @@ public func FSFlushFork(_ reference: Int16) -> Int16 {
 
 // MARK: - Making, moving and deleting
 
-// FSCatalogInfo (2-byte packed): its Finder info at 72 and extended Finder
-// info at 88; kFSCatInfoFinderInfo and kFSCatInfoFinderXInfo ask for them.
+// FSCatalogInfo's Finder info and extended Finder info;
+// kFSCatInfoFinderInfo and kFSCatInfoFinderXInfo ask for them.
 let catalogFinderInfo: UInt32 = 0x0800
 let catalogFinderXInfo: UInt32 = 0x1000
 
@@ -607,10 +607,10 @@ func finderInfo(_ which: UInt32, _ info: UnsafeRawPointer?, over current: Finder
     guard let info, which & (catalogFinderInfo | catalogFinderXInfo) != 0 else { return nil }
     var bytes = current.bytes
     if which & catalogFinderInfo != 0 {
-        for index in 0 ..< 16 { bytes[index] = info.load(fromByteOffset: 72 + index, as: UInt8.self) }
+        for index in 0 ..< 16 { bytes[index] = info.load(fromByteOffset: CatalogRecord.finderInfo + index, as: UInt8.self) }
     }
     if which & catalogFinderXInfo != 0 {
-        for index in 0 ..< 16 { bytes[16 + index] = info.load(fromByteOffset: 88 + index, as: UInt8.self) }
+        for index in 0 ..< 16 { bytes[16 + index] = info.load(fromByteOffset: CatalogRecord.extendedFinderInfo + index, as: UInt8.self) }
     }
     return FinderInfo(bytes: bytes)
 }
@@ -843,7 +843,8 @@ public func FSCloseIterator(_ iterator: UnsafeMutableRawPointer?) -> Int16 {
 /// OSErr FSGetCatalogInfoBulk(FSIterator, ItemCount maximumObjects, ItemCount
 /// *actualObjects, Boolean *containerChanged, FSCatalogInfoBitmap whichInfo,
 /// FSCatalogInfo *catalogInfos, FSRef *refs, FSSpec *specs, HFSUniStr255
-/// *names): CoreServices' catalog information for each, 144 bytes apart.
+/// *names): CoreServices' catalog information for each, an FSCatalogInfo apart;
+/// errFSNoMoreItems with fewer than were asked for.
 @c(_FSGetCatalogInfoBulk)
 public func FSGetCatalogInfoBulk(_ iterator: UnsafeMutableRawPointer?, _ maximum: Int, _ count: UnsafeMutablePointer<Int>?,
                                  _ changed: UnsafeMutablePointer<UInt8>?, _ which: UInt32, _ infos: UnsafeMutableRawPointer?,
@@ -861,12 +862,12 @@ public func FSGetCatalogInfoBulk(_ iterator: UnsafeMutableRawPointer?, _ maximum
         refs?[found] = ref
         if let specs { store(fileSystem.spec(forPath: path), in: specs + found) }
         if infos != nil || names != nil, let catalog = CoreServicesFiles.catalogInfo {
-            _ = withUnsafeBytes(of: &ref) { catalog($0.baseAddress, which, infos.map { $0 + found * 144 }, names.map { $0 + found }, nil, nil) }
+            _ = withUnsafeBytes(of: &ref) { catalog($0.baseAddress, which, infos.map { $0 + found * CatalogRecord.size }, names.map { $0 + found }, nil, nil) }
         }
         found += 1
     }
     count.pointee = found
-    return found == 0 ? MacError.noMoreItems.osErr : 0
+    return found < maximum ? MacError.noMoreItems.osErr : 0
 }
 
 // MARK: - The default folder

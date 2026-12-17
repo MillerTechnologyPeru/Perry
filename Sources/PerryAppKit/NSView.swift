@@ -924,8 +924,15 @@ open class NSView: NSResponder {
 
     @ObjCMethod("viewWithTag:")
     func view(withTag tag: Int) -> NSView? {
-        if self.tag == tag { return self }
-        for subview in subviews { if let found = subview.view(withTag: tag) { return found } }
+        // Each view is asked: an app can have -tag or -viewWithTag: of its
+        // own, as iTunes does, which gives every NSView a tag.
+        typealias Tag = @convention(c) (Send.Object, Send.Selector) -> Int
+        typealias Find = @convention(c) (Send.Object, Send.Selector, Int) -> Send.Object?
+        if unsafeBitCast(ObjCRuntime.msgSend, to: Tag.self)(objcObject, ObjCRuntime.selector("tag")) == tag { return self }
+        for subview in subviews {
+            let found = unsafeBitCast(ObjCRuntime.msgSend, to: Find.self)(subview.objcObject, ObjCRuntime.selector("viewWithTag:"), tag)
+            if let found { return NSObject(found).as(NSView.self) }
+        }
         return nil
     }
 
