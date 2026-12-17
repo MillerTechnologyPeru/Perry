@@ -185,6 +185,9 @@ open class UITraitCollection: NSObject {
     @ObjCMethod("accessibilityContrast") func accessibilityContrast() -> Int { 0 }
     @ObjCMethod("legibilityWeight") func legibilityWeight() -> Int { 0 }
     @ObjCMethod("userInterfaceLevel") func userInterfaceLevel() -> Int { 0 }
+    /// UIKit's renderer uses standard appearance with no vibrancy override.
+    @ObjCMethod("_userInterfaceRenderingMode") func userInterfaceRenderingMode() -> Int { 0 }
+    @ObjCMethod("_vibrancy") func vibrancy() -> Int { 0 }
     @ObjCMethod("activeAppearance") func activeAppearance() -> Int { 1 }
 
     /// Whether every trait `other` specifies is the same here.
