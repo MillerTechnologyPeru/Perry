@@ -98,14 +98,16 @@ reports:
     notes: >-
       Runs without PERRY_UNIMPLEMENTED, as Perry now has MobileWiFi. The Wi-Fi
       Scan screen, off until EnableWiFiSurvey is set, lists the networks around
-      the phone. Joining a network is refused. The base station was not found
-      this time, as the phone's Avahi had stopped answering, and the app shows
-      it dimmed with a warning. Signing in was not tried.
+      the phone. Joining a network is refused. The base station is found in
+      each of five launches, and shown dimmed with a warning while the phone's
+      Avahi doesn't answer. Signing in was not tried.
     screenshots:
+      - url: https://github.com/user-attachments/assets/4b6a68d9-1e5b-419d-ae84-72aeb9999bd9
+        caption: The topology with the base station found, its name removed
       - url: https://github.com/user-attachments/assets/30fb5951-95ef-4c7a-b62d-a6758fe144ce
         caption: The networks around the phone, their names and addresses removed
       - url: https://github.com/user-attachments/assets/e0bc917a-1bc7-42a3-abfa-1c652ebc4af0
-        caption: The topology with the base station not found, its name removed
+        caption: The base station while it can't be reached, its name removed
       - url: https://github.com/user-attachments/assets/5ae008fa-1221-4404-965c-a6ecd6eab19a
         caption: The Internet's details
 ---
