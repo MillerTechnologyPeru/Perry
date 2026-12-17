@@ -1,4 +1,9 @@
+#if os(Android)
+import cmark_gfm
+import cmark_gfm_extensions
+#else
 import CCmarkGFM
+#endif
 
 // Markdown parsed as Foundation imports it: swift-cmark's tree (Swift's
 // cmark-gfm, which Foundation is built on), with GitHub's tables,

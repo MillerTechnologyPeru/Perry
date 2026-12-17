@@ -456,7 +456,7 @@ public struct ObjCClassMacro: MemberMacro {
             // holds a reference.
             let ownership: String
             switch method.family {
-            case .initializer: ownership = ".adopt"
+            case .initializer: ownership = ".adopt, initializing: true"
             case .memoryManagement: ownership = ".borrow"
             default: ownership = method.borrowsReceiver ? ".borrow" : ".retain"
             }

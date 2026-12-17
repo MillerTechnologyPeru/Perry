@@ -953,7 +953,7 @@ public func CFURLWriteDataAndPropertiesToResource(_ url: id?, _ data: id?, _ pro
             return false
         }
         let bytes = DataObjects.data(data)
-        let written = bytes.withUnsafeBytes { $0.isEmpty ? 0 : fwrite($0.baseAddress, 1, $0.count, file) }
+        let written = bytes.withUnsafeBytes { $0.baseAddress.map { fwrite($0, 1, bytes.count, file) } ?? 0 }
         fclose(file)
         guard written == bytes.count else {
             errorCode?.pointee = URLResourceErrors.unknown

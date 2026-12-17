@@ -46,6 +46,70 @@ reports:
     screenshots:
       - url: https://github.com/user-attachments/assets/5c934b1a-79e8-45f0-a4aa-585f38dca190
         caption: The AirPort Time Capsule found, its name removed from the picture
+  - pr: 813
+    date: 2026-12-17
+    perry: "3e262662"
+    platform: macos
+    cpu: arm64
+    app_version: "6.3.9"
+    hardware: OnePlus 6T
+    os: Debian 13
+    level: 3
+    source: body
+    notes: >-
+      The topology is the one macOS draws: the Internet above, the AirPort
+      Time Capsule below, with their pictures, the line between them and green
+      lights, centered again when the window's size changes. The device details
+      and configuration were not tried.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/b6098cce-0686-4de5-ba4f-630545e9f439
+        caption: The topology, the base station's name removed from the picture
+      - url: https://github.com/user-attachments/assets/7b858b06-389f-493b-b74f-dde55832b894
+        caption: The same with the display turned
+  - pr: 816
+    date: 2026-12-17
+    perry: "eb88a308"
+    platform: macos
+    cpu: arm64
+    app_version: "6.3.9"
+    hardware: OnePlus 6T
+    os: Debian 13
+    level: 3
+    source: body
+    notes: >-
+      Everything that works before signing in does: the Internet's details,
+      the base station's Enter Password prompt, Other Wi-Fi Devices, Settings,
+      About and the menus, on and off as on a Mac. AirPort Utility Help is off,
+      as there is no Help Viewer. Signing in and configuration were not tried.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/c990d0c0-50cb-46ce-9f97-55c15376024d
+        caption: The Internet's details
+      - url: https://github.com/user-attachments/assets/59e03cc3-7a8b-4ce8-876c-e8f151828d77
+        caption: The Base Station menu with nothing selected, the base station's name removed
+      - url: https://github.com/user-attachments/assets/4d5eef98-47bf-4e42-8351-8cfe5c2a161f
+        caption: Settings
+  - pr: 819
+    date: 2026-12-17
+    perry: "6864b975"
+    platform: macos
+    cpu: arm64
+    app_version: "6.3.9"
+    hardware: OnePlus 6T
+    os: Debian 13
+    level: 3
+    source: body
+    notes: >-
+      As in the report before, with CoreWLAN on the NetworkManager client it
+      now shares with MobileWiFi: the Internet's details and Settings were
+      looked at again. It finds the base station and asks for its password.
+      Signing in and configuration were not tried.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/99903423-95b5-4be1-85bb-2d884561b80f
+        caption: The topology with the base station found, its name removed
+      - url: https://github.com/user-attachments/assets/22c6cbf6-6cc7-4552-b979-3dc8f935e389
+        caption: The Internet's details
+      - url: https://github.com/user-attachments/assets/6b51a320-0997-4e7a-9784-a706a3a41783
+        caption: Settings
 ---
 
 The arm64 report ran the app's arm64e slice converted to arm64, as Perry runs

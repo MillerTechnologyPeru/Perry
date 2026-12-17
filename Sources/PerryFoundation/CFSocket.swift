@@ -399,8 +399,14 @@ public func CFSocketCreate(_ allocator: UnsafeRawPointer?, _ family: Int32, _ ty
     let datagram = type == 2
     let descriptor: SocketDescriptor?
     switch family {
+#if os(Android)
+    // Socket's Android build has no flags argument: close-on-exec is set after.
+    case 0, 2: descriptor = (try? SocketDescriptor(datagram ? IPv4Protocol.udp : .tcp)).map(closingOnExec)
+    case 30: descriptor = (try? SocketDescriptor(datagram ? IPv6Protocol.udp : .tcp)).map(closingOnExec)
+#else
     case 0, 2: descriptor = try? SocketDescriptor(datagram ? IPv4Protocol.udp : .tcp, flags: [.closeOnExec])
     case 30: descriptor = try? SocketDescriptor(datagram ? IPv6Protocol.udp : .tcp, flags: [.closeOnExec])
+#endif
     default: descriptor = nil
     }
     guard let descriptor else { return nil }
@@ -733,3 +739,10 @@ public func CFRunLoopSourceInvalidate(_ source: UnsafeMutableRawPointer?) {
     guard let storage = Sockets.storage(Sockets.source(source)?.socket) else { return }
     Sockets.unschedule(storage, from: nil)
 }
+
+#if os(Android)
+private func closingOnExec(_ descriptor: SocketDescriptor) -> SocketDescriptor {
+    _ = fcntl(descriptor.rawValue, F_SETFD, FD_CLOEXEC)
+    return descriptor
+}
+#endif

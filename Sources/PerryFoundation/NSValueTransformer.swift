@@ -50,7 +50,14 @@ open class NSValueTransformer: NSObject {
     @ObjCClassMethod("valueTransformerForName:")
     static func valueTransformer(forName name: String) -> UnsafeMutableRawPointer? {
         ValueTransformers.registerBuiltIns()
-        return ValueTransformers.named[name]
+        if let registered = ValueTransformers.named[name] { return registered }
+        // A transformer's own class names it without being registered, and is
+        // registered as it is first asked for.
+        guard let cls = name.withCString({ ObjC.getClass($0) }), let base = "NSValueTransformer".withCString({ ObjC.getClass($0) }),
+              Unarchivers.isSubclass(cls, of: UnsafeMutableRawPointer(base)),
+              let made = ObjC.send(ObjC.send(UnsafeMutableRawPointer(cls), ObjC.selector("alloc")), ObjC.selector("init")) else { return nil }
+        ValueTransformers.named[name] = made
+        return made
     }
 
     @ObjCClassMethod("valueTransformerNames")

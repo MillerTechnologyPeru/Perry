@@ -45,6 +45,71 @@ reports:
     screenshots:
       - url: https://github.com/user-attachments/assets/3a047838-f7c1-4f5a-8177-bcde03b9adc2
         caption: The AirPort Time Capsule found, its name removed from the picture
+  - pr: 813
+    date: 2026-12-17
+    perry: "3e262662"
+    platform: ios
+    cpu: arm64
+    app_version: "1.3.6"
+    hardware: OnePlus 6T
+    os: Debian 13
+    env:
+      - "PERRY_UNIMPLEMENTED=continue"
+    level: 3
+    source: body
+    notes: >-
+      The topology is an iPhone's: the Internet and the AirPort Time Capsule
+      with their pictures, the line between them and green lights, centered
+      again when the display is turned. The device's details were not tried.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/98ab9d69-05cb-4001-9a0a-55efbd6c2ea9
+        caption: The topology, the base station's name removed from the picture
+  - pr: 816
+    date: 2026-12-17
+    perry: "eb88a308"
+    platform: ios
+    cpu: arm64
+    app_version: "1.3.6"
+    hardware: OnePlus 6T
+    os: Debian 13
+    env:
+      - "PERRY_UNIMPLEMENTED=continue"
+    level: 3
+    source: body
+    notes: >-
+      Everything that works before signing in does: the Internet's details,
+      the base station's network and hardware information, the same as on an
+      iPhone, and the password prompt. Signing in was not tried.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/484d427d-2bba-498d-9593-19386390d465
+        caption: The Internet's details
+      - url: https://github.com/user-attachments/assets/f31b2730-d3e7-47fb-8532-434989cb777a
+        caption: The password prompt, the names removed from the picture
+  - pr: 819
+    date: 2026-12-17
+    perry: "6864b975"
+    platform: ios
+    cpu: arm64
+    app_version: "1.3.6"
+    hardware: OnePlus 6T
+    os: Debian 13
+    level: 3
+    source: body
+    notes: >-
+      Runs without PERRY_UNIMPLEMENTED, as Perry now has MobileWiFi. The Wi-Fi
+      Scan screen, off until EnableWiFiSurvey is set, lists the networks around
+      the phone. Joining a network is refused. The base station is found in
+      each of five launches, and shown dimmed with a warning while the phone's
+      Avahi doesn't answer. Signing in was not tried.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/4b6a68d9-1e5b-419d-ae84-72aeb9999bd9
+        caption: The topology with the base station found, its name removed
+      - url: https://github.com/user-attachments/assets/30fb5951-95ef-4c7a-b62d-a6758fe144ce
+        caption: The networks around the phone, their names and addresses removed
+      - url: https://github.com/user-attachments/assets/e0bc917a-1bc7-42a3-abfa-1c652ebc4af0
+        caption: The base station while it can't be reached, its name removed
+      - url: https://github.com/user-attachments/assets/5ae008fa-1221-4404-965c-a6ecd6eab19a
+        caption: The Internet's details
 ---
 
 Finding base stations needs Avahi running, and a firewall that lets in UDP

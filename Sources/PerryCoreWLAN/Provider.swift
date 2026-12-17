@@ -1,9 +1,10 @@
 import Glibc
 import PerryInterface
+@_exported import PerryNetworkManager
 import PerryObjCInterop
 
 // libPerryCoreWLAN: the provider for CoreWLAN, over Linux's Wi-Fi through
-// NetworkManager's D-Bus API (NetworkManager.swift). It implements both the
+// NetworkManager's D-Bus API (PerryNetworkManager). It implements both the
 // modern CoreWLAN (CWWiFiClient, CWChannel, the lowercase accessors) and the
 // Snow Leopard-era one (CWInterface as the entry point, +interfaceNames, the
 // uppercase SSID/BSSID accessors, scanForNetworksWithName:error: returning an
@@ -26,28 +27,11 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
     return true
 }
 
-/// With PERRY_WIFI_TRACE set, what the interfaces ask of NetworkManager and
-/// hear back, on stderr.
-nonisolated(unsafe) private let tracing = getenv("PERRY_WIFI_TRACE") != nil
-
-func wlanTrace(_ message: @autoclosure () -> String) {
-    guard tracing else { return }
-    let line = "perry: CoreWLAN: \(message())\n"
-    line.withCString { _ = write(2, $0, strlen($0)) }
-}
-
 /// Reports a fatal error, and aborts.
 func wlanFatal(_ message: String) -> Never {
     let line = "perry: CoreWLAN: *** \(message)\n"
     line.withCString { _ = write(2, $0, strlen($0)) }
     abort()
-}
-
-/// A value carried across concurrency domains that the provider keeps
-/// consistent itself.
-struct Unchecked<Value>: @unchecked Sendable {
-    let value: Value
-    init(_ value: Value) { self.value = value }
 }
 
 /// A recursive mutex.
@@ -89,28 +73,6 @@ final class StateTable<State: ObjectState>: @unchecked Sendable {
     }
 
     func remove(_ object: UnsafeMutableRawPointer) { _ = lock.withLock { states.removeValue(forKey: object) } }
-}
-
-/// Runs an async body to completion on the calling thread. CoreWLAN's
-/// accessors and its scan are synchronous, as on Darwin, where the interface
-/// talks to NetworkManager on its actor.
-enum Blocking {
-    private final class Box<T>: @unchecked Sendable { var value: T? }
-
-    static func wait<T: Sendable>(_ body: @escaping @Sendable () async -> T) -> T {
-        let box = Box<T>()
-        let semaphore = UnsafeMutablePointer<sem_t>.allocate(capacity: 1)
-        sem_init(semaphore, 0, 0)
-        let signal = Unchecked(semaphore)
-        Task {
-            box.value = await body()
-            sem_post(signal.value)
-        }
-        while sem_wait(semaphore) != 0 {}
-        sem_destroy(semaphore)
-        semaphore.deallocate()
-        return box.value!
-    }
 }
 
 // MARK: - Foundation, as this provider calls it

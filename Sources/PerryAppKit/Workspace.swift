@@ -1,3 +1,4 @@
+import CPerryAppKit
 import CPerryGeometry
 import Glibc
 import PerryObjCInterop
@@ -500,7 +501,7 @@ open class NSWorkspace: NSObject {
         let arguments = ["sh", "-c", "xdg-open \"$1\" >/dev/null 2>&1 &", "sh", string]
         var argv: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) } + [nil]
         defer { argv.forEach { free($0) } }
-        guard posix_spawnp(&pid, "sh", nil, nil, &argv, environ) == 0 else {
+        guard posix_spawnp(&pid, "sh", nil, nil, &argv, perry_appkit_environment()) == 0 else {
             cannotOpen(string)
             return false
         }
@@ -569,7 +570,18 @@ open class NSWorkspace: NSObject {
     @ObjCMethod("menuBarOwningApplication") func menuBarOwningApplication() -> NSObject? { NSRunningApplication.currentApplication() }
     /// Icons from the desktop's icon theme (FileIcons).
     @ObjCMethod("iconForFile:")
-    func icon(forFile path: String?) -> NSObject? { FileIcons.icon(forMIMEType: path.map(FileIcons.type(ofFile:)) ?? "text/plain") }
+    func icon(forFile path: String?) -> NSObject? {
+        // An app's icon is its own, as the Finder shows it.
+        if let file = path.flatMap(IconRecord.iconFile) {
+            let image = NSImage(contentsOfFile: file)
+            image.decodeSize()
+            if image.bitmap() != nil {
+                image.size = CGSize(width: 32, height: 32)
+                return image
+            }
+        }
+        return FileIcons.icon(forMIMEType: path.map(FileIcons.type(ofFile:)) ?? "text/plain")
+    }
     @ObjCMethod("iconForFileType:")
     func icon(forFileType type: String?) -> NSObject? { FileIcons.icon(forMIMEType: type.map(FileIcons.type(forFileType:)) ?? "text/plain") }
     /// Several files: their icon if they're all of one type, else a

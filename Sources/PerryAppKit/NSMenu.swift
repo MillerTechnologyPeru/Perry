@@ -218,6 +218,12 @@ open class NSMenu: NSObject {
     func update() {
         guard autoenablesItems else { return }
         for item in items where !item.separator && !item.sectionHeader {
+            // An item whose enabled state is bound takes it from there, read
+            // again each time, and nothing is asked to validate it.
+            if let binding = BindingTable.bindings[item.objcObject]?["enabled"] {
+                binding.update()
+                continue
+            }
             // An item that opens a submenu is enabled whatever its action
             // (AppKit's own -submenuAction:, which nothing answers to).
             if item.submenu != nil {

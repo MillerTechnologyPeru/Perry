@@ -754,6 +754,10 @@ enum ProgramSDK {
     /// Sheets as the default presentation; true when the SDK can't be told.
     nonisolated(unsafe) static let iOS13 = atLeast(major: 13) ?? true
 
+    /// More room above a grouped table's first section; true when the SDK
+    /// can't be told.
+    nonisolated(unsafe) static let iOS15 = atLeast(major: 15) ?? true
+
     /// The design of iOS 26, which an app can decline in its Info.plist;
     /// false when the SDK can't be told, and on an earlier system
     /// (PERRY_OS_VERSION), where an app built for it has that system's.

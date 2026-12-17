@@ -19,7 +19,7 @@ private enum IconErrors {
 }
 
 /// What an IconRef points to.
-private struct IconRecord {
+struct IconRecord {
     static let magic: UInt32 = 0x6963_6e73   // 'icns'
     var magic: UInt32
     var bytes: UnsafeMutableRawPointer
@@ -40,7 +40,7 @@ private struct IconRecord {
     }
 
     /// The .icns file a file's icon is in: itself, or its bundle's icon file.
-    private static func iconFile(_ path: String) -> String? {
+    static func iconFile(_ path: String) -> String? {
         if path.hasSuffix(".icns") { return path }
         var info = stat()
         guard stat(path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,

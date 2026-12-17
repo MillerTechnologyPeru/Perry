@@ -136,8 +136,9 @@ let package = Package(
         .library(name: "PerryMediaAccessibility", type: .dynamic, targets: ["PerryMediaAccessibility"]),
         // IOBluetooth, classic Bluetooth over BlueZ.
         .library(name: "PerryIOBluetooth", type: .dynamic, targets: ["PerryIOBluetooth"]),
-        // CoreWLAN, over NetworkManager's D-Bus API.
+        // CoreWLAN and MobileWiFi, over NetworkManager's D-Bus API.
         .library(name: "PerryCoreWLAN", type: .dynamic, targets: ["PerryCoreWLAN"]),
+        .library(name: "PerryMobileWiFi", type: .dynamic, targets: ["PerryMobileWiFi"]),
         .library(name: "PerryMapKit", type: .dynamic, targets: ["PerryMapKit"]),
         .library(name: "PerryMapKitAppKit", type: .dynamic, targets: ["PerryMapKitAppKit"]),
         .library(name: "PerryCloudKit", type: .dynamic, targets: ["PerryCloudKit"]),
@@ -510,13 +511,20 @@ let package = Package(
             ],
             plugins: ["PerryProviderPlugin"]
         ),
-        // CoreWLAN: Wi-Fi interfaces and scans over NetworkManager's D-Bus API.
+        // CoreWLAN and MobileWiFi: Wi-Fi interfaces and scans over
+        // NetworkManager's D-Bus API, whose client they share.
+        .target(
+            name: "PerryNetworkManager",
+            dependencies: [.product(name: "DBus", package: "DBus")]
+        ),
         .target(
             name: "PerryCoreWLAN",
-            dependencies: [
-                "PerryInterface", "PerryObjCInterop",
-                .product(name: "DBus", package: "DBus"),
-            ],
+            dependencies: ["PerryInterface", "PerryNetworkManager", "PerryObjCInterop"],
+            plugins: ["PerryProviderPlugin"]
+        ),
+        .target(
+            name: "PerryMobileWiFi",
+            dependencies: ["PerryInterface", "PerryNetworkManager", "PerryObjCInterop"],
             plugins: ["PerryProviderPlugin"]
         ),
         // MapKit, its map drawn by MapLibre when libPerryMapLibre.so is
@@ -935,7 +943,9 @@ if Context.environment["PERRY_SYSTEM_PACKAGES"] == "1" {
 // PERRY_ANDROID=1 keeps the loader and the libraries it runs on, for the Swift SDK for Android: SwiftPM
 // checks every target and product, and the rest need Linux libraries Android does not have.
 if Context.environment["PERRY_ANDROID"] == "1" {
-    let roots = ["PerryLoader", "PerrySystem", "PerryObjC", "PerryDispatch"]
+    // PERRY_ANDROID_PROVIDERS adds targets, comma separated, as the port grows past the loader.
+    let more = (Context.environment["PERRY_ANDROID_PROVIDERS"] ?? "").split(separator: ",").map(String.init)
+    let roots = ["PerryLoader", "PerrySystem", "PerryObjC", "PerryDispatch"] + more
     var kept = Set<String>()
     var pending = roots
     while let name = pending.popLast() {
@@ -960,6 +970,67 @@ if Context.environment["PERRY_ANDROID"] == "1" {
         }
     }
     package.targets.append(.target(name: "Glibc", path: "Sources/AndroidGlibc"))
+    // swift-cmark is a package here, in place of the system library the Linux image provides.
+    if package.targets.contains(where: { $0.name == "CCmarkGFM" }) {
+        package.targets.removeAll { $0.name == "CCmarkGFM" }
+        package.dependencies.append(.package(url: "https://github.com/swiftlang/swift-cmark.git", branch: "gfm"))
+        for target in package.targets {
+            let uses = target.dependencies.contains { dependency in
+                if case .targetItem("CCmarkGFM", _) = dependency { return true }
+                if case .byNameItem("CCmarkGFM", _) = dependency { return true }
+                return false
+            }
+            guard uses else { continue }
+            target.dependencies.removeAll { dependency in
+                if case .targetItem("CCmarkGFM", _) = dependency { return true }
+                if case .byNameItem("CCmarkGFM", _) = dependency { return true }
+                return false
+            }
+            target.dependencies += [.product(name: "cmark-gfm", package: "swift-cmark"),
+                                    .product(name: "cmark-gfm-extensions", package: "swift-cmark")]
+        }
+    }
+    // Socket leaves UnixSocketAddress out on Android, which D-Bus needs: PERRY_ANDROID_SOCKET is a copy with it.
+    if let socket = Context.environment["PERRY_ANDROID_SOCKET"] {
+        package.dependencies.removeAll { dependency in
+            guard case .sourceControl(_, let location, _) = dependency.kind else { return false }
+            return location.lowercased().hasSuffix("/socket.git") || location.lowercased().hasSuffix("/socket")
+        }
+        package.dependencies.append(.package(path: socket))
+    }
+    // Cacao's Wayland code needs a compositor: PERRY_ANDROID_CACAO is a copy whose CacaoWayland offers no protocol.
+    if let cacao = Context.environment["PERRY_ANDROID_CACAO"] {
+        package.dependencies.removeAll { dependency in
+            guard case .sourceControl(_, let location, _) = dependency.kind else { return false }
+            return location.lowercased().hasSuffix("/cacao.git") || location.lowercased().hasSuffix("/cacao")
+        }
+        package.dependencies.append(.package(path: cacao))
+    }
+    // Silica's conditions leave Android out of its Cairo renderer: PERRY_ANDROID_SILICA is a copy with .android added.
+    if let silica = Context.environment["PERRY_ANDROID_SILICA"] {
+        package.dependencies.removeAll { dependency in
+            guard case .sourceControl(_, let location, _) = dependency.kind else { return false }
+            return location.lowercased().contains("/silica")
+        }
+        package.dependencies.append(.package(path: silica))
+    }
+    // D-Bus is the desktop's; Android's services replace it. Targets that use it get stubs with the same API.
+    for target in package.targets where target.name == "PerryDesktopNotifications" {
+        target.path = "Sources/AndroidStubs/PerryDesktopNotifications"
+        target.dependencies.removeAll()
+    }
+    // The C targets get Sources/AndroidCompat/perry_android.h in every file. PerrySystem has its own shims.
+    let compat = Context.packageDirectory + "/Sources/AndroidCompat/perry_android.h"
+    for target in package.targets where target.type != .macro && target.name != "PerrySystem" && target.name != "Glibc" {
+        let directory = Context.packageDirectory + "/" + (target.path ?? "Sources/" + target.name)
+        let files = (try? FileManager.default.subpathsOfDirectory(atPath: directory)) ?? []
+        if files.contains(where: { $0.hasSuffix(".c") || $0.hasSuffix(".m") }) {
+            target.cSettings = (target.cSettings ?? []) + [.unsafeFlags(["-include", compat])]
+        }
+        if files.contains(where: { $0.hasSuffix(".cpp") || $0.hasSuffix(".mm") }) {
+            target.cxxSettings = (target.cxxSettings ?? []) + [.unsafeFlags(["-include", compat])]
+        }
+    }
     package.products.removeAll { product in
         let targets = (product as? Product.Library)?.targets ?? (product as? Product.Executable)?.targets ?? []
         return targets.contains { !kept.contains($0) }
