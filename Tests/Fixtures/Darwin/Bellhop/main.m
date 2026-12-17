@@ -504,6 +504,45 @@ static void ownMenus(void) {
 }
 @end
 
+/// Popovers: which side of what they point at their content is on, and
+/// their windows.
+static void popovers(void) {
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(300, 300, 300, 300) styleMask:NSWindowStyleMaskTitled
+                                                     backing:NSBackingStoreBuffered defer:NO];
+    window.releasedWhenClosed = NO;
+    [window orderFront:nil];
+    NSView *anchor = [[NSView alloc] initWithFrame:NSMakeRect(120, 130, 60, 40)];
+    [window.contentView addSubview:anchor];
+    for (NSInteger edge = 0; edge < 5; edge++) {
+        NSViewController *controller = [NSViewController new];
+        controller.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 120, 90)];
+        NSPopover *popover = [NSPopover new];
+        popover.animates = NO;
+        popover.contentViewController = controller;
+        // Its size until it's shown is the one set; one with no width is none.
+        if (edge == 1) popover.contentSize = NSMakeSize(0, -40);
+        printf("popover %ld: size %s; ", (long)edge, NSStringFromSize(popover.contentSize).UTF8String);
+        // The last where the screen has no room for it.
+        if (edge == 4) [window setFrameOrigin:NSMakePoint(NSMaxX(NSScreen.mainScreen.visibleFrame) - 220, 300)];
+        [popover showRelativeToRect:NSZeroRect ofView:anchor preferredEdge:edge == 4 ? NSRectEdgeMaxX : (NSRectEdge)edge];
+        NSWindow *shown = controller.view.window;
+        NSRect content = [shown convertRectToScreen:[controller.view convertRect:controller.view.bounds toView:nil]];
+        NSRect target = [window convertRectToScreen:[anchor convertRect:anchor.bounds toView:nil]];
+        printf("shown %d with %s, content at %s of its target, %s in its window of %s, its content view %d, %s in %s, of the window %d, opaque %d\n",
+               popover.shown, NSStringFromSize(popover.contentSize).UTF8String, NSStringFromPoint(NSMakePoint(content.origin.x - target.origin.x, content.origin.y - target.origin.y)).UTF8String,
+               NSStringFromRect(controller.view.frame).UTF8String, NSStringFromSize(shown.frame.size).UTF8String, shown.contentView == controller.view,
+               NSStringFromClass(controller.view.superview.class).UTF8String, NSStringFromClass(shown.class).UTF8String,
+               shown.parentWindow == window, shown.opaque);
+        popover.contentSize = NSMakeSize(100, 60);
+        content = [shown convertRectToScreen:[controller.view convertRect:controller.view.bounds toView:nil]];
+        printf("  resized: %s at %s\n", NSStringFromSize(controller.view.frame.size).UTF8String,
+               NSStringFromPoint(NSMakePoint(content.origin.x - target.origin.x, content.origin.y - target.origin.y)).UTF8String);
+        [popover close];
+        printf("  closed: shown %d\n", popover.shown);
+    }
+    [window close];
+}
+
 /// A control's bindings go with it; a row's view is given the row's whole
 /// object, whatever key its column is bound to.
 static void boundViews(void) {
@@ -636,6 +675,7 @@ int main(void) {
     boundColumns();
     boundDependents();
     ownMenus();
+    popovers();
     boundViews();
     textAndPaths();
     NSMenu *bar = [[NSMenu alloc] initWithTitle:@"Main"];
