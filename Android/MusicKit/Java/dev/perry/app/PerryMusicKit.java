@@ -28,8 +28,8 @@ import java.io.FileReader;
  *
  * The developer token (a JWT signed with the app's MusicKit key) is PERRY_MUSICKIT_DEVELOPER_TOKEN in the
  * environment, else the first line of the file musickit-developer-token in the app's files directory. The user's
- * is a Music User Token, which the SDK's own sign-in gives (it needs AndroidX AppCompat, which the app must
- * carry) or the app is given, as "Providing an Already-Obtained MUT" in the SDK's guide has it: PERRY_MUSICKIT_USER_TOKEN,
+ * is a Music User Token, which the SDK's own sign-in gives (AppCompat activities, which the build puts in the
+ * app) or the app is given, as "Providing an Already-Obtained MUT" in the SDK's guide has it: PERRY_MUSICKIT_USER_TOKEN,
  * or musickit-user-token, with the storefront in PERRY_MUSICKIT_STOREFRONT or musickit-storefront.
  */
 public final class PerryMusicKit {
