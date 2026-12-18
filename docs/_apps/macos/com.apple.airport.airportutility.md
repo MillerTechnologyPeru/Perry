@@ -150,6 +150,20 @@ reports:
         caption: Network settings
       - url: https://github.com/user-attachments/assets/3decdd69-dc05-41d2-b378-4f6ce21267c9
         caption: Disks settings
+  - pr: 850
+    date: 2026-12-18
+    perry: "c4aba2d0"
+    platform: macos
+    cpu: arm64
+    hardware: Lenovo Duet 3
+    os: Debian sid
+    level: 3
+    source: body
+    app_version: "6.3.9"
+    notes: >-
+      Ten launches in a row each found the AirPort Time Capsule, with no
+      crash, and it ran for 30 minutes still showing it. Wi-Fi off and on and
+      sleep were checked only with AirPort Utility for iOS.
 ---
 
 The arm64 report ran the app's arm64e slice converted to arm64, as Perry runs
