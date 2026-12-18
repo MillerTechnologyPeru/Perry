@@ -1056,6 +1056,13 @@ if Context.environment["PERRY_ANDROID"] == "1" {
         }
         package.dependencies.append(.package(path: silica))
     }
+    // CoreWLAN and MobileWiFi on Android: android.net.wifi.WifiManager through AndroidKit's bindings (swift-java).
+    // PERRY_ANDROID_ANDROIDKIT is a local checkout of PureSwift/Android, for building against one.
+    if let androidKit = Context.environment["PERRY_ANDROID_ANDROIDKIT"] {
+        package.dependencies.append(.package(path: androidKit))
+    } else {
+        package.dependencies.append(.package(url: "https://github.com/PureSwift/Android.git", branch: "master"))
+    }
     // AppKit's native views on Android (AndroidViewHost) call Android's View classes through swift-java. It asks for
     // swift-syntax 603 and Cacao for 604: PERRY_ANDROID_SWIFTJAVA is a copy that accepts both.
     if let swiftJava = Context.environment["PERRY_ANDROID_SWIFTJAVA"] {
@@ -1065,6 +1072,14 @@ if Context.environment["PERRY_ANDROID"] == "1" {
     }
     for target in package.targets where target.name == "PerryAppKit" {
         target.dependencies.append(.product(name: "SwiftJavaStatic", package: "swift-java"))
+    }
+    for target in package.targets where target.name == "PerryNetworkManager" {
+        target.dependencies += [
+            .product(name: "SwiftJavaStatic", package: "swift-java"),
+            .product(name: "AndroidNet", package: "Android"), .product(name: "AndroidContent", package: "Android"),
+            .product(name: "AndroidApp", package: "Android"), .product(name: "AndroidJava", package: "Android"),
+            .product(name: "AndroidContext", package: "swift-android-native"),
+        ]
     }
     // D-Bus is the desktop's; Android's services replace it. Targets that use it get stubs with the same API.
     for target in package.targets where target.name == "PerryDesktopNotifications" {
