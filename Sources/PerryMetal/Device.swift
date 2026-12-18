@@ -33,9 +33,12 @@ open class MTLDevice: NSObject, MTLDeviceProtocol {
     @ObjCMethod("maxThreadgroupMemoryLength") func maxThreadgroupMemoryLength() -> UInt { UInt(properties.max_threadgroup_memory_length) }
     @ObjCMethod("hasUnifiedMemory") func hasUnifiedMemory() -> Bool { properties.has_unified_memory }
     @ObjCMethod("maxBufferLength") func maxBufferLength() -> UInt { UInt(properties.max_buffer_length) }
-    /// What a buffer may be: the runtime has no working-set estimate.
-    @ObjCMethod("recommendedMaxWorkingSetSize") func recommendedMaxWorkingSetSize() -> UInt64 { properties.max_buffer_length }
-    @ObjCMethod("currentAllocatedSize") func currentAllocatedSize() -> UInt { 0 }
+    /// Two thirds of the host's memory, as a Mac with unified memory
+    /// recommends, and no more than a buffer may be.
+    @ObjCMethod("recommendedMaxWorkingSetSize")
+    func recommendedMaxWorkingSetSize() -> UInt64 { Allocations.recommendedMaximum(bufferLimit: properties.max_buffer_length) }
+    /// The bytes of the buffers and textures that are alive.
+    @ObjCMethod("currentAllocatedSize") func currentAllocatedSize() -> UInt { UInt(Allocations.bytes) }
 
     @ObjCMethod("isLowPower") func isLowPower() -> Bool { false }
     @ObjCMethod("isHeadless") func isHeadless() -> Bool { false }
