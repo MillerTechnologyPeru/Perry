@@ -17,9 +17,11 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <time.h>
 #include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
@@ -164,6 +166,151 @@ static int lock_on_open(int fd, int flags) {
 // its case; only files that exist are found so, and files made keep the
 // name they are given.
 
+// Looking for a name in any case reads a whole directory. An app that probes
+// for files that are not there (a game looks for each asset in several
+// places) would read the same big directory again at every miss, so the
+// names of the directories read last are kept, each until its directory
+// changes.
+
+#define NAME_CACHE_DIRECTORIES 32
+// A directory changed this recently may change again within the time its
+// modification time can tell: its names are read again, not kept.
+#define NAME_CACHE_SETTLE_NS 50000000LL
+
+typedef struct {
+    char *path;                 // the directory, as it was asked for
+    dev_t device;
+    ino_t inode;
+    struct timespec modified;   // its modification time as its names were read
+    char **names;               // sorted by compare_names
+    size_t count;
+} cached_directory;
+
+static pthread_mutex_t name_cache_lock = PTHREAD_MUTEX_INITIALIZER;
+static cached_directory name_cache[NAME_CACHE_DIRECTORIES];
+static size_t name_cache_next;
+
+static int compare_names(const void *a, const void *b) {
+    int order = strcasecmp(*(char *const *)a, *(char *const *)b);
+    return order ? order : strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+static void drop_cached_directory(cached_directory *entry) {
+    for (size_t i = 0; i < entry->count; i++)
+        free(entry->names[i]);
+    free(entry->names);
+    free(entry->path);
+    memset(entry, 0, sizeof(*entry));
+}
+
+/// The names in `path`, sorted, or false when it can't be read.
+static bool read_directory_names(const char *path, char ***names_out, size_t *count_out) {
+    DIR *directory = opendir(path);
+    if (!directory)
+        return false;
+    size_t capacity = 64, count = 0;
+    char **names = malloc(capacity * sizeof(char *));
+    struct dirent *entry;
+    while (names && (entry = readdir(directory))) {
+        if (count == capacity) {
+            char **grown = realloc(names, capacity * 2 * sizeof(char *));
+            if (!grown) {
+                names = NULL;
+                break;
+            }
+            names = grown;
+            capacity *= 2;
+        }
+        char *copy = strdup(entry->d_name);
+        if (!copy) {
+            names = NULL;
+            break;
+        }
+        names[count++] = copy;
+    }
+    closedir(directory);
+    if (!names)
+        return false;
+    qsort(names, count, sizeof(char *), compare_names);
+    *names_out = names;
+    *count_out = count;
+    return true;
+}
+
+/// The entry of directory `path` (the current one when empty) named `name`
+/// in any case, copied to `found`; false when there is none.
+static bool directory_entry_in_any_case(const char *path, const char *name, char *found) {
+    const char *directory_path = *path ? path : ".";
+    struct stat info;
+    if (stat(directory_path, &info) != 0)
+        return false;
+    size_t length = strlen(name);
+    pthread_mutex_lock(&name_cache_lock);
+    cached_directory *cached = NULL;
+    for (size_t i = 0; i < NAME_CACHE_DIRECTORIES; i++) {
+        cached_directory *entry = &name_cache[i];
+        if (!entry->path || strcmp(entry->path, directory_path) != 0)
+            continue;
+        if (entry->device == info.st_dev && entry->inode == info.st_ino &&
+            entry->modified.tv_sec == info.st_mtim.tv_sec && entry->modified.tv_nsec == info.st_mtim.tv_nsec) {
+            cached = entry;
+        } else {
+            drop_cached_directory(entry);
+        }
+        break;
+    }
+    char **names = NULL;
+    size_t count = 0;
+    bool owned = false;
+    if (cached) {
+        names = cached->names;
+        count = cached->count;
+    } else {
+        if (!read_directory_names(directory_path, &names, &count)) {
+            pthread_mutex_unlock(&name_cache_lock);
+            return false;
+        }
+        struct timespec now;
+        clock_gettime(CLOCK_REALTIME, &now);
+        long long age = (long long)(now.tv_sec - info.st_mtim.tv_sec) * 1000000000LL + (now.tv_nsec - info.st_mtim.tv_nsec);
+        char *path_copy = age > NAME_CACHE_SETTLE_NS ? strdup(directory_path) : NULL;
+        if (path_copy) {
+            cached_directory *slot = &name_cache[name_cache_next];
+            name_cache_next = (name_cache_next + 1) % NAME_CACHE_DIRECTORIES;
+            if (slot->path)
+                drop_cached_directory(slot);
+            *slot = (cached_directory){path_copy, info.st_dev, info.st_ino, info.st_mtim, names, count};
+        } else {
+            owned = true;
+        }
+    }
+    bool matched = false;
+    // The names equal in any case are adjacent: take the first of that
+    // length, as a scan of the directory would take one.
+    size_t low = 0, high = count;
+    while (low < high) {
+        size_t middle = low + (high - low) / 2;
+        if (strcasecmp(names[middle], name) < 0)
+            low = middle + 1;
+        else
+            high = middle;
+    }
+    for (size_t i = low; i < count && strcasecmp(names[i], name) == 0; i++) {
+        if (strlen(names[i]) == length) {
+            memcpy(found, names[i], length + 1);
+            matched = true;
+            break;
+        }
+    }
+    if (owned) {
+        for (size_t i = 0; i < count; i++)
+            free(names[i]);
+        free(names);
+    }
+    pthread_mutex_unlock(&name_cache_lock);
+    return matched;
+}
+
 /// The path with its components in the case they have on disk, in `out`;
 /// false when some component is not there in any case.
 static bool path_in_any_case(const char *path, char *out, size_t size) {
@@ -203,21 +350,10 @@ static bool path_in_any_case(const char *path, char *out, size_t size) {
         }
         // Not there as asked: the directory's entry of that name, in any case.
         *end = 0;
-        DIR *directory = opendir(length ? out : ".");
-        if (!directory)
+        char entry_name[NAME_MAX + 1];
+        if (!directory_entry_in_any_case(length ? out : "", name, entry_name))
             return false;
-        struct dirent *entry;
-        bool found = false;
-        while ((entry = readdir(directory))) {
-            if (strcasecmp(entry->d_name, name) == 0 && strlen(entry->d_name) == component_length) {
-                memcpy(end, entry->d_name, component_length + 1);
-                found = true;
-                break;
-            }
-        }
-        closedir(directory);
-        if (!found)
-            return false;
+        memcpy(end, entry_name, component_length + 1);
         length = (size_t)(end - out) + component_length;
     }
     return strcmp(out, path) != 0;
