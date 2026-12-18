@@ -158,7 +158,51 @@ reports:
         caption: The library after "No Thanks", with the iPhone under Devices
       - url: https://github.com/user-attachments/assets/abf2a5ab-edcc-4073-8ac8-962cd581226c
         caption: The iPhone's Summary page, with its serial number blurred
+  - pr: 857
+    date: 2026-12-18
+    perry: "f238b346"
+    platform: macos
+    cpu: x86_64
+    app_version: "12.6.5"
+    hardware: Dell OptiPlex 7020
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 3
+    source: body
+    notes: >-
+      The iPhone's Summary page scrolls, and the Music pop-up menu and Up Next popover open and close.
+      The margin around a menu is see-through, which shows black without a compositor. The For You tab
+      still stops iTunes, and there is no menu bar.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/c42d6a87-e00b-457c-b78a-a95d67861eea
+        caption: The Music pop-up menu, its margin black without a compositor
+      - url: https://github.com/user-attachments/assets/3ec08f83-7969-4bbe-9b40-1fc582b91f7e
+        caption: The iPhone's Summary page scrolled to Options, its serial number blurred
 ---
+
+## Scrolling and menus in iTunes 12.6.5
+
+[PR #857](https://github.com/MillerTechnologyPeru/Perry/pull/857) was tested
+with iTunes 12.6.5's x86_64 build under Xvfb on the OptiPlex, offline, with
+an iPhone 4S attached. The build was an older tree with this change added,
+not master.
+
+| Step | Result |
+| --- | --- |
+| Open the Music pop-up menu | The menu draws, on a black margin where it was grey |
+| Open the Up Next popover | It opens and closes |
+| Open the iPhone's Summary page and scroll down three times | It scrolls to Options and draws cleanly |
+
+Scrolling the Summary page used to stop iTunes. Xvfb has no compositor, so
+the see-through margin iTunes leaves around its menus for a shadow shows
+black; a desktop with a compositor wasn't tried. Clicking the For You tab
+still stops iTunes, after it asks for WebKit's C API, which Perry lacks, and
+no menu bar is drawn, so
+About iTunes and Preferences weren't opened. Nothing on the iPhone was
+synced, backed up or changed.
 
 ## iTunes 12.6.5 on x86_64
 
