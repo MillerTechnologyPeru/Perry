@@ -13,6 +13,14 @@ import PerryObjCInterop
 /// CBManagerState.
 enum ManagerState {
     static let unknown = 0, resetting = 1, unsupported = 2, unauthorized = 3, poweredOff = 4, poweredOn = 5
+
+    /// An adapter's state: powered as BlueZ says; unauthorized when the system has not let the app
+    /// use Bluetooth (Android's permissions), which is an adapter's "Authorized" being false.
+    static func adapter(_ properties: [String: DBusValue]?) -> Int {
+        guard let properties else { return unsupported }
+        if properties["Authorized"]?.boolValue == false { return unauthorized }
+        return properties["Powered"]?.boolValue == true ? poweredOn : poweredOff
+    }
 }
 
 final class CentralState: ObjectState {
@@ -99,11 +107,11 @@ open class CBCentralManager: CBManager {
                 await BlueZ.shared.removeObserver(token)
                 return
             }
-            let path = adapter?.path, powered = adapter?.properties["Powered"]?.boolValue
+            let path = adapter?.path, adapterState = ManagerState.adapter(adapter?.properties)
             Dispatch.on(manager.central.queue) {
                 manager.central.observer = token
                 manager.central.adapter = path
-                manager.update(path == nil ? ManagerState.unsupported : powered == true ? ManagerState.poweredOn : ManagerState.poweredOff)
+                manager.update(adapterState)
             }
         }
         Centrals.add(self)
@@ -375,7 +383,7 @@ open class CBCentralManager: CBManager {
         case .added(let path, let interfaces):
             if interfaces[BlueZInterface.adapter] != nil, central.adapter == nil {
                 central.adapter = path
-                update(interfaces[BlueZInterface.adapter]?["Powered"]?.boolValue == true ? ManagerState.poweredOn : ManagerState.poweredOff)
+                update(ManagerState.adapter(interfaces[BlueZInterface.adapter]))
             }
             if let device = current[BlueZInterface.device] { discovered(path, device) }
         case .removed(let path, let interfaces):
@@ -386,7 +394,7 @@ open class CBCentralManager: CBManager {
         case .changed(let path, let interface, let changed):
             switch interface {
             case BlueZInterface.adapter where path == central.adapter:
-                if let powered = changed["Powered"]?.boolValue { update(powered ? ManagerState.poweredOn : ManagerState.poweredOff) }
+                if changed["Powered"] != nil || changed["Authorized"] != nil { update(ManagerState.adapter(current[BlueZInterface.adapter])) }
                 if changed["Discovering"]?.boolValue == false, central.scanning, let adapter = central.adapter {
                     // BlueZ stopped discovering on its own; Darwin scans on.
                     Task { _ = try? await BlueZ.shared.call(adapter, BlueZInterface.adapter, "StartDiscovery") }
