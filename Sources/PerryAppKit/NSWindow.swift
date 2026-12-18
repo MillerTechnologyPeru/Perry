@@ -661,11 +661,17 @@ open class NSWindow: NSResponder {
     @ObjCMethod("level") func windowLevel() -> Int { level }
     @ObjCMethod("setLevel:") func setLevel(_ level: Int) { self.level = level }
     @ObjCMethod("isOpaque") func isOpaque() -> Bool { opaque }
-    @ObjCMethod("setOpaque:") func setOpaque(_ opaque: Bool) { self.opaque = opaque }
+    @ObjCMethod("setOpaque:") func setOpaque(_ opaque: Bool) {
+        self.opaque = opaque
+        seeThroughChanged()
+    }
     /// The color set, or the one a window has until then: never nil, and a
     /// view that fills itself with it (Xcode's coloured boxes) sets it.
     @ObjCMethod("backgroundColor") func windowBackgroundColor() -> NSObject? { backgroundColor ?? NSColor.windowBackgroundColor() }
-    @ObjCMethod("setBackgroundColor:") func setBackgroundColor(_ color: NSObject?) { backgroundColor = color }
+    @ObjCMethod("setBackgroundColor:") func setBackgroundColor(_ color: NSObject?) {
+        backgroundColor = color
+        seeThroughChanged()
+    }
     @ObjCMethod("alphaValue") func windowAlphaValue() -> CGFloat { alphaValue }
     /// A window at alpha 0 is ordered in but not seen, as AppKit's is:
     /// VLC's fullscreen controls wait so for their fade in. Above 0 its SDL
@@ -1386,6 +1392,32 @@ open class NSWindow: NSResponder {
     }
 
     private var hasRoundedShape: Bool { roundedTop != .zero || roundedBottom != .zero }
+    /// The background behind the window's views.
+    var background: NSColor { backgroundColor?.as(NSColor.self) ?? NSColor.windowBackgroundColor() }
+    /// A window that isn't opaque shows what is behind it where its views
+    /// leave it clear. AppKit draws its background into the content view,
+    /// so a content view that clears (iTunes 12's menus and popovers, with
+    /// room around them for a shadow) clears that too.
+    var drawsBackgroundInContentView: Bool {
+        guard !opaque, let contentView, contentView.draws else { return false }
+        return rootView === contentView
+    }
+    private var isSeeThrough: Bool {
+        !opaque && (drawsBackgroundInContentView || background.alphaComponent() < 1)
+    }
+    private var needsTransparentSDLWindow: Bool { hasRoundedShape || popoverMargin > 0 || isSeeThrough }
+    /// SDL takes transparency only when it makes a window: one made already
+    /// is made again.
+    private func seeThroughChanged() {
+        contentView?.setNeedsDisplay(true)
+        guard let window = sdlWindow, renderer != nil,
+              needsTransparentSDLWindow != (SDL_GetWindowFlags(window.unsafePointer) & Self.sdlTransparentFlag != 0) else { return }
+        Dispatch.onMainAndWait {
+            self.destroySDLWindowOnMain()
+            self.makeSDLWindowOnMain(hidden: !self.visible)
+        }
+        Windows.layersChanged()
+    }
     // SDL_WINDOW_TRANSPARENT uses a C integer macro unavailable in Swift.
     private static let sdlTransparentFlag: UInt64 = 0x4000_0000
 
@@ -1453,7 +1485,7 @@ open class NSWindow: NSResponder {
         let borderLater = styleMask == 0 && parent == nil && SDL.currentVideoDriver == "x11"
         if styleMask == 0 && !borderLater { flags.insert(.borderless) }
         if styleMask & StyleMask.fullScreen != 0 { flags.insert(.fullscreen) }
-        if hasRoundedShape || popoverMargin > 0 { flags = .init(rawValue: flags.rawValue | Self.sdlTransparentFlag) }
+        if needsTransparentSDLWindow { flags = .init(rawValue: flags.rawValue | Self.sdlTransparentFlag) }
         let name = title.isEmpty ? (NSBundle.main().infoObject(forKey: "CFBundleName")?.stringValue ?? "") : title
         Send.void(rootView?.objcObject, "updateConstraintsForSubtreeIfNeeded")
         sizeToConstraints()
@@ -1664,7 +1696,7 @@ open class NSWindow: NSResponder {
         }
         // The window's background shows behind its views.
         // Set only when it changes: a layer change asks for another frame.
-        let background = backgroundColor?.as(NSColor.self) ?? NSColor.windowBackgroundColor()
+        let background = drawsBackgroundInContentView ? NSColor.clearColor() : self.background
         if !(drawnBackground?.isEqual(background) ?? false) {
             drawnBackground = background
             CALayer(objcObject: layer.objcObject, ownership: .retain).setBackgroundColor(background.cgColorRef)
