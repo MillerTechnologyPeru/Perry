@@ -42,6 +42,12 @@ public class PerryActivity extends SDLActivity {
     }
 
     @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        PerryBluetooth.onRequestPermissionsResult(requestCode, permissions, results);
+    }
+
+    @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         // The status and navigation bars are hidden; a swipe from an edge

@@ -1,4 +1,6 @@
+#if !os(Android)
 import DBus
+#endif
 import Glibc
 
 // BlueZ, Linux's Bluetooth stack, through its D-Bus API on the system bus
@@ -33,6 +35,7 @@ enum BlueZInterface {
     static let properties = "org.freedesktop.DBus.Properties"
 }
 
+#if !os(Android)
 actor BlueZ {
     static let shared = BlueZ()
 
@@ -250,7 +253,9 @@ actor BlueZ {
         return properties
     }
 }
+#endif
 
+#if !os(Android)
 typealias DBusValue = DBusMessageArgument
 typealias DBusVariant = DBusMessageArgument.Variant
 
@@ -311,3 +316,4 @@ extension DBusMessageArgument {
                                entries.sorted { $0.key < $1.key }.map { .init(key: .string($0.key), value: .variant(DBusVariant($0.value))) })!)
     }
 }
+#endif
