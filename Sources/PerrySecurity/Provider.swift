@@ -111,6 +111,8 @@ enum Status {
     static let decode: Int32 = -26275
     static let missingEntitlement: Int32 = -34018
     static let verifyFailed: Int32 = -67808
+    /// errSSLCrypto, which SecKeyRawVerify gives for an RSA signature that doesn't match.
+    static let crypto: Int32 = -9809
     static let notTrusted: Int32 = -67843
     static let hostNameMismatch: Int32 = -67602
     static let certificateExpired: Int32 = -67818
