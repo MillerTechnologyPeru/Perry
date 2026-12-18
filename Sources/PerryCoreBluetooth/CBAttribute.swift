@@ -1,4 +1,6 @@
+#if !os(Android)
 import DBus
+#endif
 import PerryObjCInterop
 
 // GATT's attributes: a peripheral's services, their characteristics, and
@@ -42,7 +44,7 @@ enum Registry {
 /// the same NSUUID from one launch to the next, as on Darwin.
 enum Identifiers {
     static func identifier(path: String, address: String?) -> String {
-        let hex = (address ?? String(path.split(separator: "/").last ?? "").replacingOccurrences(of: "dev_", with: ""))
+        let hex = (address ?? String(path.split(separator: "/").last ?? "").replacing("dev_", with: ""))
             .filter(\.isHexDigit).uppercased()
         let padded = String(repeating: "0", count: max(0, 12 - hex.count)) + hex.suffix(12)
         return "B1E7D0D0-0000-4000-8000-\(padded)"
