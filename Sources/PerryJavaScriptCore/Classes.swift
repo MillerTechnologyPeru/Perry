@@ -1,3 +1,4 @@
+#if !os(Android)
 import CJavaScriptCore
 import Glibc
 import PerryObjCInterop
@@ -530,3 +531,4 @@ public final class JSManagedValue: NSObject {
 
     @ObjCMethod("value") func value() -> UnsafeMutableRawPointer? { JSManagedValue.states[objcObject]?.value }
 }
+#endif
