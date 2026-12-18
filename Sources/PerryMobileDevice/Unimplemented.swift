@@ -286,9 +286,6 @@ public func AMSCopyCrashReportPath(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: 
 @c(_AMSCopyCrashReportsFromTarget)
 public func AMSCopyCrashReportsFromTarget(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMSCopyCrashReportsFromTarget", a, b, c, d, e, f, error: 0) }
 
-@c(_AMSCopySourcesForRestoreCompatibleWith)
-public func AMSCopySourcesForRestoreCompatibleWith(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMSCopySourcesForRestoreCompatibleWith", a, b, c, d, e, f, error: 0) }
-
 @c(_AMSDisconnectFromCrashReportCopyTarget)
 public func AMSDisconnectFromCrashReportCopyTarget(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMSDisconnectFromCrashReportCopyTarget", a, b, c, d, e, f, error: 0) }
 
@@ -316,9 +313,6 @@ public func AMSGetCollectionsForDataClassName(_ a: Int, _ b: Int, _ c: Int, _ d:
 @c(_AMSGetCrashReportCopyPreferencesForTarget)
 public func AMSGetCrashReportCopyPreferencesForTarget(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMSGetCrashReportCopyPreferencesForTarget", a, b, c, d, e, f, error: 0) }
 
-@c(_AMSGetDataClassInfoForTarget)
-public func AMSGetDataClassInfoForTarget(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMSGetDataClassInfoForTarget", a, b, c, d, e, f, error: 0) }
-
 @c(_AMSGetNewRecordCalendarName)
 public func AMSGetNewRecordCalendarName(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMSGetNewRecordCalendarName", a, b, c, d, e, f, error: 0) }
 
@@ -336,9 +330,6 @@ public func AMSGetSourcesForRestore(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e:
 
 @c(_AMSInitialize)
 public func AMSInitialize(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMSInitialize", a, b, c, d, e, f, error: 0) }
-
-@c(_AMSIsSyncServicesEnabled)
-public func AMSIsSyncServicesEnabled(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMSIsSyncServicesEnabled", a, b, c, d, e, f, error: 1) }
 
 @c(_AMSRegisterClientWithTargetIdentifierAndDisplayName)
 public func AMSRegisterClientWithTargetIdentifierAndDisplayName(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMSRegisterClientWithTargetIdentifierAndDisplayName", a, b, c, d, e, f, error: 0) }
