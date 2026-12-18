@@ -63,6 +63,11 @@ enum Windows {
                 }
             }
             Snapshot.windowsDrew()
+            #if os(Android)
+            // Native views of the activity go where their views are.
+            for window in all { AndroidViewProbe.update(window) }
+            AndroidViewHosts.syncAll()
+            #endif
         }
     }
 }
@@ -1041,6 +1046,10 @@ open class NSWindow: NSResponder {
     @ObjCMethod("_perryUpdateTextInput")
     final func updateTextInput() {
         guard let window = sdlWindow else { return }
+        #if os(Android)
+        // A native view that has the keyboard keeps it: Perry's text input resumes when it loses it.
+        if AndroidViewHosts.nativeHasFocus { return }
+        #endif
         guard let responder = firstResponderObject, responder != objcObject, Self.takesText(responder) else {
             if window.isTextInputActive { try? window.stopTextInput() }
             return
@@ -1792,6 +1801,10 @@ open class NSWindow: NSResponder {
     func dispatchMouseDown(_ event: NSEvent) {
         guard !ignoresMouseEvents else { return }
         NSPopover.parentClicked(self)
+        #if os(Android)
+        // A touch Perry got is not one a native view took: the keyboard is Perry's again.
+        AndroidViewHosts.reclaimFocus()
+        #endif
         let view = viewAt(event.locationInWindow)
         mouseDownView = view
         Trace.log("window \(windowNumber): mouse down at \(event.locationInWindow) on \(view.map { NSObject($0.objcObject).describedByObject() ?? "?" } ?? "the window")")
