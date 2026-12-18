@@ -457,13 +457,13 @@ let package = Package(
             ],
             plugins: ["PerryProviderPlugin"]
         ),
-        // CoreBluetooth: a central over BlueZ's D-Bus API, or on Android over android.bluetooth, which
-        // is shaped as BlueZ's objects and keeps D-Bus's value types.
+        // CoreBluetooth: a central over BlueZ's D-Bus API, or on Android over android.bluetooth, shaped
+        // as BlueZ's objects.
         .target(
             name: "PerryCoreBluetooth",
             dependencies: [
                 "PerryInterface", "PerryObjCInterop",
-                .product(name: "DBus", package: "DBus", condition: .when(traits: ["DBus", "Android"])),
+                .product(name: "DBus", package: "DBus", condition: .when(traits: ["DBus"])),
             ],
             plugins: ["PerryProviderPlugin"]
         ),
