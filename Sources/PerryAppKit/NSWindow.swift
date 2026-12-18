@@ -173,6 +173,7 @@ open class NSWindow: NSResponder {
     var alphaValue: CGFloat = 1
     var opaque = true
     var hasShadow = true
+    var shadowStyle: UInt = 0
     var miniaturized = false
     var appearance: NSObject?
     /// Not retained.
@@ -683,6 +684,10 @@ open class NSWindow: NSResponder {
     }
     @ObjCMethod("hasShadow") func windowHasShadow() -> Bool { hasShadow }
     @ObjCMethod("setHasShadow:") func setHasShadow(_ value: Bool) { hasShadow = value }
+    /// Private, but iTunes sets it on its main window, and gives the window up
+    /// if that raises. It keeps any value and leaves hasShadow alone.
+    @ObjCMethod("shadowStyle") func windowShadowStyle() -> UInt { shadowStyle }
+    @ObjCMethod("setShadowStyle:") func setShadowStyle(_ value: UInt) { shadowStyle = value }
     /// SDL has no separate content shadow. Leave the window shadow intact.
     @ObjCMethod("_setContentHasShadow:") final func setContentHasShadow(_ value: Bool) { invalidateShadow() }
     @ObjCMethod("invalidateShadow") func invalidateShadow() { Windows.layersChanged() }

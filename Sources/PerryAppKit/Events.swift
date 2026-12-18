@@ -165,6 +165,10 @@ enum Events {
                     enqueue(ns)
                 }
             }
+        #if os(Android)
+        case .systemThemeChanged:
+            Appearances.systemThemeChanged()
+        #endif
         default:
             break
         }

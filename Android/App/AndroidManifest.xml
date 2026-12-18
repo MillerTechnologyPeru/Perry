@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="@PACKAGE@">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
     <uses-feature android:glEsVersion="0x00020000" android:required="true"/>
-    <application android:label="@LABEL@" android:debuggable="true" android:hasCode="true" android:extractNativeLibs="true">
+    <application @ICON@ android:label="@LABEL@" android:debuggable="true" android:hasCode="true" android:extractNativeLibs="true">
         <activity android:name="dev.perry.app.PerryActivity" android:exported="true"
                   android:configChanges="keyboardHidden|keyboard|orientation|screenSize|screenLayout|uiMode|smallestScreenSize|density|navigation"
                   android:launchMode="singleTask" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" android:windowSoftInputMode="adjustResize">

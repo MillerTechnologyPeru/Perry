@@ -110,11 +110,17 @@ open class NSApplication: NSResponder {
         _ = Appearances.desktop
         // Before a window shows: a dock looks for the entry as it does.
         DesktopEntryFile.write()
+        // AppKit's handler for the event an app launches with takes the place
+        // of one installed before now. One the app installs as it finishes
+        // launching takes the place of AppKit's: iTunes 12 shows its window
+        // in it. It's called before the launch is done.
+        let launchEvent = LaunchEvent()
         notify("applicationWillFinishLaunching:", Constants.NSApplicationWillFinishLaunchingNotification)
+        let opened = launchEvent.sendToNewHandler()
         let info = NSMutableDictionary.empty()
         info.set(NSNumber.make(bool: true), forKey: Constants.NSApplicationLaunchIsDefaultLaunchKey)
         notify("applicationDidFinishLaunching:", Constants.NSApplicationDidFinishLaunchingNotification, userInfo: info)
-        NSDocumentController.openAtLaunch(delegate: delegateObject)
+        if !opened { NSDocumentController.openAtLaunch(delegate: delegateObject) }
         // Activation is an event, delivered when the program next asks for
         // one: a game with its own loop finishes launching, then sets up.
         activationPending = true
@@ -919,5 +925,31 @@ public func NSWindowList(_ size: Int, _ list: UnsafeMutablePointer<Int>?) {
     guard let list else { return }
     for (index, window) in Windows.all.reversed().filter(\.visible).prefix(max(size, 0)).enumerated() {
         list[index] = window.windowNumber
+    }
+}
+
+/// The Apple event an app launches with: to open its files, or itself
+/// without any. The handlers are CoreServices'.
+private struct LaunchEvent {
+    private let eventID: UInt32 = NSDocumentController.launchPaths.isEmpty ? 0x6F61_7070 : 0x6F64_6F63   // 'oapp', 'odoc'
+    private let earlier: Int
+
+    init() { earlier = Self.handler(eventID) }
+
+    /// Which of the handlers installed is the event's, or 0.
+    private static func handler(_ eventID: UInt32) -> Int {
+        typealias Handler = @convention(c) (UInt32) -> Int
+        return NSWorkspace.typesFunction("perry_apple_event_core_handler").map { unsafeBitCast($0, to: Handler.self)(eventID) } ?? 0
+    }
+
+    /// Sends it to a handler installed since, if there is one.
+    func sendToNewHandler() -> Bool {
+        let handler = Self.handler(eventID)
+        guard handler != 0, handler != earlier,
+              let symbol = NSWorkspace.typesFunction("perry_apple_event_send_core") else { return false }
+        typealias Send = @convention(c) (UInt32) -> Bool
+        let handled = unsafeBitCast(symbol, to: Send.self)(eventID)
+        Trace.log("launch Apple event handled: \(handled)")
+        return handled
     }
 }

@@ -3,13 +3,16 @@
 // in a data fork, as an app's own .rsrc files are, and reads it back; and
 // reads the sizes of forks, which an app can choose the fork to open by. An
 // iOS app has neither. A fork's number and the counts read and written are
-// wider in a 64-bit app, so each starts with every bit set.
+// wider in a 64-bit app, so each starts with every bit set. Also clips a
+// context to one of the QuickDraw regions Carbon keeps.
 
 #import <Foundation/Foundation.h>
 #include <stdio.h>
 #include <unistd.h>
 #if TARGET_OS_OSX
+#import <CoreGraphics/CoreGraphics.h>
 #import <CoreServices/CoreServices.h>
+#include <dlfcn.h>
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
 static const ResType greeting = 'GRTG';
@@ -174,9 +177,34 @@ static void catalogs(const FSRef *folder, const FSRef *file) {
     FSCloseIterator(iterator);
 }
 
+// A QuickDraw region clips a context the port's height turned over, wherever
+// the port's rectangle is. 64-bit headers have left these out of Carbon.
+static void clips(void) {
+    void *carbon = dlopen("/System/Library/Frameworks/Carbon.framework/Carbon", RTLD_LAZY);
+    Handle (*newRegion)(void) = (Handle (*)(void))dlsym(carbon, "NewRgn");
+    void (*setRegion)(Handle, const Rect *) = (void (*)(Handle, const Rect *))dlsym(carbon, "RectRgn");
+    void (*disposeRegion)(Handle) = (void (*)(Handle))dlsym(carbon, "DisposeRgn");
+    OSStatus (*clip)(CGContextRef, const Rect *, Handle) = (OSStatus (*)(CGContextRef, const Rect *, Handle))dlsym(carbon, "ClipCGContextToRegion");
+    if (!newRegion || !setRegion || !disposeRegion || !clip) { printf("no regions\n"); return; }
+    const Rect ports[] = {{0, 0, 100, 200}, {-20, -10, 80, 190}, {15, 30, 75, 180}}, inside = {5, 6, 25, 46};
+    Handle region = newRegion();
+    setRegion(region, &inside);
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    for (int index = 0; index < 3; index++) {
+        CGContextRef context = CGBitmapContextCreate(NULL, 200, 100, 8, 0, space, (CGBitmapInfo)kCGImageAlphaPremultipliedFirst);
+        int status = clip(context, &ports[index], region);
+        CGRect box = CGContextGetClipBoundingBox(context);
+        printf("clip in port %d: %d, %g,%g %gx%g\n", index, status, box.origin.x, box.origin.y, box.size.width, box.size.height);
+        CGContextRelease(context);
+    }
+    CGColorSpaceRelease(space);
+    disposeRegion(region);
+}
+
 int main(void) {
     @autoreleasepool {
         folders();
+        clips();
         NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
         [NSFileManager.defaultManager createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:NULL];
         NSString *text = [path stringByAppendingPathComponent:@"text"];

@@ -442,7 +442,7 @@ open class NSWorkspace: NSObject {
 
     // MARK: Types
 
-    private static func typesFunction(_ name: String) -> UnsafeMutableRawPointer? {
+    static func typesFunction(_ name: String) -> UnsafeMutableRawPointer? {
         guard let library = dlopen("libPerryUniformTypeIdentifiers.so", RTLD_NOW | RTLD_NOLOAD) else { return nil }
         return dlsym(library, name)
     }
