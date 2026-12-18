@@ -164,6 +164,9 @@ reports:
       Ten launches in a row each found the AirPort Time Capsule, with no
       crash, and it ran for 30 minutes still showing it. Wi-Fi off and on and
       sleep were checked only with AirPort Utility for iOS.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/abcaf491-fe09-4d17-914e-28a3d5dd8877
+        caption: The topology after 30 minutes, the base station's name removed
 ---
 
 The arm64 report ran the app's arm64e slice converted to arm64, as Perry runs
