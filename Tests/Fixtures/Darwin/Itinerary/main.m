@@ -1,7 +1,9 @@
 // View controllers in a navigation controller: loading, the appearance
 // and containment callbacks in order, pushing, popping and replacing the
 // stack, the navigation bar and items, modal presentation and dismissal,
-// and child view controllers. Geometry is checked against the window, so
+// and child view controllers; a controller that gives itself another view as
+// it is about to appear, in a navigation controller presented modally (as
+// AirPort Utility's settings do). Geometry is checked against the window, so
 // the output does not depend on the device's screen. Steps run on timers,
 // letting UIKit finish each transition first.
 
@@ -81,6 +83,24 @@ static NSString *names(NSArray<UIViewController *> *controllers) {
 
 @end
 
+/// Gives itself a new view in -viewWillAppear:, as AirPort Utility's settings
+/// give themselves a new table. It prints nothing as it appears: when a
+/// presented navigation controller's callbacks come differs from iOS.
+@interface Swapper : UIViewController
+@property (nonatomic, strong) UIView *first, *replacement;
+@end
+
+@implementation Swapper
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    self.first = self.view;
+    self.replacement = [[UIView alloc] initWithFrame:self.view.frame];
+    self.view = self.replacement;
+}
+
+@end
+
 @interface SceneDelegate : UIResponder <UIWindowSceneDelegate>
 @property (nonatomic, strong) UIWindow *window;
 @property (nonatomic, strong) UINavigationController *navigation;
@@ -136,6 +156,8 @@ static NSString *names(NSArray<UIViewController *> *controllers) {
     Screen *second = [[Screen alloc] initWithName:@"Second"];
     Screen *modal = [[Screen alloc] initWithName:@"Modal"];
     Screen *child = [[Screen alloc] initWithName:@"Child"];
+    Swapper *swapper = [Swapper new];
+    __block UINavigationController *swapping;
     __block UIViewController *popped;
     __block NSArray *poppedAll;
     self.steps = [NSMutableArray arrayWithArray:@[
@@ -244,6 +266,18 @@ static NSString *names(NSArray<UIViewController *> *controllers) {
             say([NSString stringWithFormat:@"bar hidden: hidden %d, bar view hidden %d, safe top is window's %d",
                  navigation.navigationBarHidden, navigation.navigationBar.hidden,
                  home.view.safeAreaInsets.top == window.safeAreaInsets.top]);
+            say(@"present a navigation controller whose root swaps its view");
+            swapper.modalPresentationStyle = UIModalPresentationFullScreen;
+            swapping = [[UINavigationController alloc] initWithRootViewController:swapper];
+            swapping.modalPresentationStyle = UIModalPresentationFullScreen;
+            [navigation presentViewController:swapping animated:NO completion:nil];
+        },
+        ^{
+            say([NSString stringWithFormat:@"swapped: view is the replacement %d, replacement in window %d, first in window %d, "
+                 "replacement under navigation view %d",
+                 swapper.view == swapper.replacement, swapper.replacement.window == window, swapper.first.window != nil,
+                 [swapper.replacement isDescendantOfView:swapping.view]]);
+            [swapping dismissViewControllerAnimated:NO completion:nil];
         },
     ]];
 }

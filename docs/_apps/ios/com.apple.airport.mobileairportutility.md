@@ -110,6 +110,29 @@ reports:
         caption: The base station while it can't be reached, its name removed
       - url: https://github.com/user-attachments/assets/5ae008fa-1221-4404-965c-a6ecd6eab19a
         caption: The Internet's details
+  - pr: 843
+    date: 2026-12-17
+    perry: "bd1eed72"
+    platform: ios
+    cpu: arm64
+    app_version: "1.3.6"
+    hardware: Lenovo Duet 3
+    os: Debian sid
+    level: 3
+    source: body
+    notes: >-
+      Signs in to an AirPort Time Capsule (firmware 7.8.1), with the password
+      typed by its owner and then saved, and shows its address, version,
+      network and wireless clients. Edit lists Base Station, Network, Guest
+      Network and Internet Connection, and each opens; their values match
+      AirPort Utility for Mac's on the same device. Only Cancel and Back were
+      used: no setting was saved. Not checked: the editor's top-right button,
+      which reads Edit, against an iPhone.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/0ffa8bcb-df64-4237-bfa8-2b9ce63ac7e0
+        caption: The settings editor, its name removed
+      - url: https://github.com/user-attachments/assets/aa58d1ff-4185-42ff-a693-a0014334b766
+        caption: The Internet connection's settings
 ---
 
 Finding base stations needs Avahi running, and a firewall that lets in UDP
