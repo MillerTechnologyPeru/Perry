@@ -483,23 +483,21 @@ public func QDEndCGContext(_ port: CGrafPtr?, _ context: UnsafeMutablePointer<Un
     return 0
 }
 
-/// OSStatus SyncCGContextOriginWithPort(CGContextRef inContext, CGrafPtr port): the context is over the port's pixels from its first, so they agree.
+/// OSStatus SyncCGContextOriginWithPort(CGContextRef inContext, CGrafPtr port): a context made for a port has its origin already.
 @c(_SyncCGContextOriginWithPort)
 public func SyncCGContextOriginWithPort(_ context: UnsafeMutableRawPointer?, _ port: CGrafPtr?) -> Int32 {
     context == nil || port == nil ? -50 : 0
 }
 
-/// OSStatus ClipCGContextToRegion(CGContextRef gc, const Rect *portRect, RgnHandle region).
+/// OSStatus ClipCGContextToRegion(CGContextRef gc, const Rect *portRect, RgnHandle region): only the rectangle's height counts, not where it is.
 @c(_ClipCGContextToRegion)
 public func ClipCGContextToRegion(_ context: UnsafeMutableRawPointer?, _ portRect: UnsafePointer<Rect>?, _ region: RgnHandle?) -> Int32 {
     guard let context, let portRect, let region else { return -50 }
     typealias Clip = @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?, Int) -> Void
     guard let function = carbon_function(graphics, "_CGContextClipToRects") else { return -4 }
-    let origin = portRect.pointee
-    let height = Int(origin.bottom) - Int(origin.top)
+    let height = Int(portRect.pointee.bottom) - Int(portRect.pointee.top)
     let boxes = Regions.load(region).rectangles.map { rect in
-        Box(x: Scalar(Int(rect.left) - Int(origin.left)), y: Scalar(height - (Int(rect.bottom) - Int(origin.top))),
-            width: Scalar(rect.width), height: Scalar(rect.height))
+        Box(x: Scalar(rect.left), y: Scalar(height - Int(rect.bottom)), width: Scalar(rect.width), height: Scalar(rect.height))
     }
     boxes.withUnsafeBufferPointer { unsafeBitCast(function, to: Clip.self)(context, UnsafeRawPointer($0.baseAddress), $0.count) }
     return 0
