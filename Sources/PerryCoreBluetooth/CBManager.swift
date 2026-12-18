@@ -1,4 +1,6 @@
+#if !os(Android)
 import DBus
+#endif
 import Glibc
 import PerryObjCInterop
 
