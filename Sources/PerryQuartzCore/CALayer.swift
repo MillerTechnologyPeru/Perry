@@ -775,7 +775,10 @@ open class CALayer: NSObject {
 
     @ObjCMethod("setSublayers:")
     func setSublayers(_ sublayers: NSArray?) {
-        for sublayer in state.sublayers { sublayer.state.superlayer = nil }
+        for sublayer in state.sublayers {
+            CATransaction.keepRemoved(sublayer)
+            sublayer.state.superlayer = nil
+        }
         state.sublayers = []
         for sublayer in sublayers?.elements ?? [] { addSublayer(sublayer.unsafeCast(to: CALayer.self)) }
     }
@@ -810,6 +813,7 @@ open class CALayer: NSObject {
     func removeFromSuperlayer() {
         guard let superlayer = state.superlayer else { return }
         let retained = self
+        CATransaction.keepRemoved(self)
         let parent = CALayer.state(of: superlayer)
         parent.sublayers.removeAll { $0.objcObject == objcObject }
         if parent.mask?.objcObject == objcObject { parent.mask = nil }

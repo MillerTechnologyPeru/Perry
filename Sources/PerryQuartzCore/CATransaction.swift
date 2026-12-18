@@ -35,6 +35,20 @@ open class CATransaction: NSObject {
     /// The run loop turn's transaction, outside any explicit one.
     nonisolated(unsafe) static var implicit = Transaction()
     nonisolated(unsafe) private static var implicitEnds = false
+    /// Layers removed during the run loop's turn after they were drawn,
+    /// kept until it ends.
+    nonisolated(unsafe) private static var removed: [CALayer] = []
+    /// Whether removed layers are kept: iOS keeps a layer it has committed
+    /// until the turn's transaction commits (AirPort Utility counts on it
+    /// as it takes its topology apart), while a Mac app's go at once.
+    nonisolated(unsafe) private static var keepsRemoved: Bool = ObjCRuntime.registeredClassPair("UIApplication") != nil
+
+    /// Keeps a removed layer, if it was drawn, until the turn ends.
+    static func keepRemoved(_ layer: CALayer) {
+        guard keepsRemoved, layer.state.rendered else { return }
+        removed.append(layer)
+        endImplicitSoon()
+    }
 
     private static var current: Transaction {
         get { stack.last ?? implicit }
@@ -57,6 +71,7 @@ open class CATransaction: NSObject {
             let transaction = implicit
             implicit = Transaction()
             finish(transaction)
+            removed = []
         }
     }
 
