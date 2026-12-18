@@ -187,6 +187,64 @@ static void checkHosts(void) {
     printf("this one has names %d and addresses %d\n", [[[host currentHost] names] count] > 0, [[[host currentHost] addresses] count] > 0);
 }
 
+static void changed(const void *session, CFArrayRef keys, void *info) {
+    printf("changed on the main thread %d, info %s\n", NSThread.isMainThread, (const char *)info);
+    for (NSString *key in [(__bridge NSArray *)keys sortedArrayUsingSelector:@selector(compare:)]) printf("  %s\n", key.UTF8String);
+    fflush(stdout);
+}
+
+/// How a session is told of changes: what may be asked of it.
+static void checkNotifications(void) {
+    typedef struct { CFIndex version; void *info; const void *(*retain)(const void *); void (*release)(const void *); void *describe; } Context;
+    void *(*create)(CFAllocatorRef, CFStringRef, void *, Context *) = dlsym(library, "SCDynamicStoreCreate");
+    Boolean (*setKeys)(void *, CFArrayRef, CFArrayRef) = dlsym(library, "SCDynamicStoreSetNotificationKeys");
+    Boolean (*setQueue)(void *, dispatch_queue_t) = dlsym(library, "SCDynamicStoreSetDispatchQueue");
+    CFArrayRef (*copyNotified)(void *) = dlsym(library, "SCDynamicStoreCopyNotifiedKeys");
+    CFRunLoopSourceRef (*createSource)(CFAllocatorRef, void *, CFIndex) = dlsym(library, "SCDynamicStoreCreateRunLoopSource");
+    Context context = {.info = "kept"};
+    NSArray *keys = @[@"State:/Network/Global/IPv4"], *patterns = @[@"State:/Network/Interface/.*/IPv4"];
+
+    void *sourced = create(NULL, CFSTR("Switchboard"), changed, &context);
+    printf("watching nothing %d, keys %d", setKeys(sourced, NULL, NULL), setKeys(sourced, (__bridge CFArrayRef)keys, (__bridge CFArrayRef)patterns));
+    printf(", a bad pattern %d, error %d\n", setKeys(sourced, NULL, (__bridge CFArrayRef)@[@"("]), lastError());
+    NSArray *notified = CFBridgingRelease(copyNotified(sourced));
+    printf("changed so far %lu\n", (unsigned long)notified.count);
+    CFRunLoopSourceRef source = createSource(NULL, sourced, 0), again = createSource(NULL, sourced, 0);
+    printf("a source %d, the same %d", source != NULL, source == again);
+    printf(", a queue as well %d, error %d\n", setQueue(sourced, dispatch_get_main_queue()), lastError());
+
+    void *queued = create(NULL, CFSTR("Switchboard"), changed, &context);
+    printf("a queue %d", setQueue(queued, dispatch_get_main_queue()));
+    printf(", another %d, error %d", setQueue(queued, dispatch_get_main_queue()), lastError());
+    CFRunLoopSourceRef refused = createSource(NULL, queued, 0);
+    printf(", a source as well %d, error %d\n", refused != NULL, lastError());
+    printf("no queue %d", setQueue(queued, NULL));
+    printf(", again %d, error %d\n", setQueue(queued, NULL), lastError());
+
+    // With the argument "watch", says what changes for that many seconds,
+    // first by a source and then by a queue.
+    NSArray *arguments = NSProcessInfo.processInfo.arguments;
+    NSUInteger at = [arguments indexOfObject:@"watch"];
+    if (at != NSNotFound) {
+        NSTimeInterval seconds = [arguments[at + 1] doubleValue];
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, kCFRunLoopDefaultMode);
+        printf("watching by a source\n");
+        fflush(stdout);
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, seconds, false);
+        setKeys(sourced, NULL, NULL);
+        setKeys(queued, (__bridge CFArrayRef)keys, (__bridge CFArrayRef)patterns);
+        setQueue(queued, dispatch_get_main_queue());
+        printf("watching by a queue\n");
+        fflush(stdout);
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, seconds, false);
+        setQueue(queued, NULL);
+    }
+    CFRelease(source);
+    CFRelease(again);
+    CFRelease(sourced);
+    CFRelease(queued);
+}
+
 int main(void) {
     @autoreleasepool {
         library = dlopen("/System/Library/Frameworks/SystemConfiguration.framework/SystemConfiguration", RTLD_NOW);
@@ -199,6 +257,7 @@ int main(void) {
         checkConstants();
         checkPatterns();
         checkNetwork();
+        checkNotifications();
         checkSocket("IP_BOUND_IF", AF_INET, IPPROTO_IP, IP_BOUND_IF);
         checkSocket("IPV6_BOUND_IF", AF_INET6, IPPROTO_IPV6, IPV6_BOUND_IF);
         checkConnection();
