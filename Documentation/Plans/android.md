@@ -101,6 +101,35 @@ On the Titan 2 (Android 15, `untrusted_app`), TextMate's window shows: the title
 3. A size that fits: the APK is 160 MB with the Swift runtime and Foundation's ICU data.
 4. Test on a device with 16 KB pages.
 
+## Native views (the view host)
+Perry's AppKit draws a window into SDL's surface. An `android.view.View` (a `WebView`, an `EditText`, a map, a Darwin app's custom view that stands for a platform widget) can be shown in that window at an NSView's frame with `AndroidViewHost` (`Sources/PerryAppKit/AndroidViewHost.swift`, `#if os(Android)`) and its Java half, `Android/App/PerryViewHost.java`. `Scripts/build-android-app.sh` compiles every `Android/App/*.java`.
+
+```swift
+// In a provider, an NSView subclass or any code that has an NSView in a window:
+let host = AndroidViewHost(view: nsView) { activity in   // runs on the UI thread
+    EditText(activity)                                    // nil: no view yet
+}                                                         // the host is nil when there is no activity
+host?.run { activity, view in                             // UI thread, with the view
+    view?.as(EditText.self)?.setHint("Name".javaCharSequence)
+}
+host?.onFocusChange = { focused in … }                    // main thread
+host?.remove()                                            // when the NSView goes away
+```
+
+
+What the host does:
+- **Threads.** Perry's code runs on SDL's thread; View calls need the UI thread. Every closure given to `AndroidViewHost` (`create`, `run`) is posted to the UI thread and never waited for (pausing the activity makes the UI thread wait for SDL's, so waiting the other way round could deadlock).
+- **swift-java.** Views are swift-java wrappers (`@JavaClass` / `@JavaMethod`, from swiftlang/swift-java's `SwiftJava`). `Sources/PerryAppKit/AndroidViewKit.swift` declares the classes the host and its probe use (`Context`, `Activity`, `View`, `ViewGroup`, `LinearLayout`, `TextView`, `EditText`, `Button`, `CompoundButton`, `CheckBox`): a subset of AndroidKit's (PureSwift/Android, MIT), copied with the methods Perry calls. A provider adds the classes and methods it needs the same way (copy the declaration from AndroidKit's `Sources/AndroidView`, `AndroidWidget` and so on), in its own file; the Java signature comes from the Swift types, and `String.javaCharSequence` makes a `CharSequence`. A wrapper calls through the JNIEnv of the thread that made it, so make and use wrappers inside one closure and do not keep them. The JNI the host itself needs (the Java class, its native methods) is `AndroidBridge` in `AndroidViewHost.swift`. `Package.swift` adds swift-java (`SwiftJavaStatic`) to PerryAppKit on Android; `PERRY_ANDROID_SWIFTJAVA` is a copy of it that accepts swift-syntax 603 and 604, as for AndroidKit. A provider with Java of its own adds the file to `Android/App/` and calls it through its own `@JavaClass`.
+- **Placement.** Each frame Perry draws, `Windows.drawIfNeeded` calls `AndroidViewHosts.syncAll()`: the NSView's bounds in the window's coordinates, flipped to the top left, times SDL's coordinate scale (the screen's density), and its `visibleRect()` the same way, are sent to `PerryViewHost.update` when they changed, which Java applies in one batch on the UI thread. Resize, rotation, the soft keyboard's padding (`PerryActivity` pads the layout, SDL's surface shrinks, Perry's window and the NSView follow, and the host places the view again), scrolling and moving the NSView all go through that.
+- **Clipping and touches.** The view is in a frame (a `FrameLayout`) that is the size of the part of the NSView that shows, in the activity layout above SDL's surface. The frame clips the view, so a scroll view's clip view clips it too; a touch inside the frame goes to the native view, anywhere else to SDL's surface below it, and so to Perry. A view that the NSView's window, an ancestor or the NSView hides, or that has no area, or whose window is not the front one (or is miniaturized), is `GONE`; `alphaValue` is applied.
+- **Keyboard.** A native view (or a view in it) that gets focus tells `onFocusChange(true)`; Perry's own text input waits (`NSWindow.updateTextInput` does nothing) so SDL's does not take the keyboard from it. A click Perry gets (one the native view did not take) clears the native focus and gives it back to SDL's surface, and text input restarts. SDL's own text input takes the focus back from a native field when it starts, so the host takes it back for the field and asks for the keyboard again.
+- **Lifecycle.** `onResumedChange` follows the activity's pause and resume. When the activity is destroyed its views are dropped; if it is made again in the process (it is not, with the manifest's `configChanges`), `create` runs again and `onRecreate` hears. When the process is recreated Perry starts again and so do the hosts.
+- **Limits.** The native view is always above everything Perry draws: a Perry menu, popover or sheet over it is hidden by it. There is one activity and one surface, so only the front window's hosts show. A view's drawing is not in Perry's snapshots.
+
+Tested on the Fire tablet (ATSPWI) in landscape and portrait: the probe's widgets show at the NSView's frame in both orientations and follow rotation; a tap on the CheckBox toggles it; a tap on the EditText takes the keyboard from TextMate, the keyboard shows and typing goes to the EditText; the probe moves above the soft keyboard as the window shrinks. Not tested: the scroll clip mode (`=scroll`), several hosts at once, a WebView, pausing and resuming the activity with a host shown, a second device. Native views cannot be given click callbacks from Swift without Java (an `OnClickListener` is an interface): a provider that needs one adds a Java class.
+
+The probe: with `PERRY_ANDROID_VIEW_PROBE=1` in the app's `environment` file (KEY=VALUE lines in its files directory), the front window gets an NSView in its bottom right corner with a native `LinearLayout`, an `EditText`, a `CheckBox` and a `Button` made through swift-java (`Sources/PerryAppKit/AndroidViewProbe.swift`). `=scroll` clips it to half its height, as a scroll view's clip would.
+
 ## Host services
 D-Bus is used by the desktop integration targets (PerryDesktop*, PerryIOBluetooth, PerryCoreLocation, PerryCoreWLAN, status bar, menus, dock), not by the loader. Replacing it with Android system services via AndroidKit and swift-java comes after the loader builds.
 
