@@ -31,15 +31,6 @@ public func AMDFUModeDeviceGetSecurityEpoch(_ a: Int, _ b: Int, _ c: Int, _ d: I
 @c(_AMDFUModeDeviceRequestAbbreviatedSendSync)
 public func AMDFUModeDeviceRequestAbbreviatedSendSync(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMDFUModeDeviceRequestAbbreviatedSendSync", a, b, c, d, e, f, error: Int(AMDError.undefined)) }
 
-@c(_AMDSecureListenForNotifications)
-public func AMDSecureListenForNotifications(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMDSecureListenForNotifications", a, b, c, d, e, f, error: Int(AMDError.undefined)) }
-
-@c(_AMDSecureObserveNotification)
-public func AMDSecureObserveNotification(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMDSecureObserveNotification", a, b, c, d, e, f, error: Int(AMDError.undefined)) }
-
-@c(_AMDSecurePostNotification)
-public func AMDSecurePostNotification(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMDSecurePostNotification", a, b, c, d, e, f, error: Int(AMDError.undefined)) }
-
 @c(_AMDSecureShutdownNotificationProxy)
 public func AMDSecureShutdownNotificationProxy(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMDSecureShutdownNotificationProxy", a, b, c, d, e, f, error: Int(AMDError.undefined)) }
 
@@ -61,14 +52,8 @@ public func AMDeviceCreateActivationSessionInfo(_ a: Int, _ b: Int, _ c: Int, _ 
 @c(_AMDeviceCreateHouseArrestService)
 public func AMDeviceCreateHouseArrestService(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMDeviceCreateHouseArrestService", a, b, c, d, e, f, error: 0) }
 
-@c(_AMDeviceCreateWakeupToken)
-public func AMDeviceCreateWakeupToken(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMDeviceCreateWakeupToken", a, b, c, d, e, f, error: 0) }
-
 @c(_AMDeviceEnterRecovery)
 public func AMDeviceEnterRecovery(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMDeviceEnterRecovery", a, b, c, d, e, f, error: Int(AMDError.undefined)) }
-
-@c(_AMDeviceGetWirelessBuddyFlags)
-public func AMDeviceGetWirelessBuddyFlags(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMDeviceGetWirelessBuddyFlags", a, b, c, d, e, f, error: 0) }
 
 @c(_AMDeviceInstallProvisioningProfile)
 public func AMDeviceInstallProvisioningProfile(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMDeviceInstallProvisioningProfile", a, b, c, d, e, f, error: Int(AMDError.undefined)) }
@@ -76,9 +61,6 @@ public func AMDeviceInstallProvisioningProfile(_ a: Int, _ b: Int, _ c: Int, _ d
 @c(_AMDeviceLookupApplicationArchives)
 public func AMDeviceLookupApplicationArchives(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMDeviceLookupApplicationArchives", a, b, c, d, e, f, error: Int(AMDError.undefined)) }
 
-
-@c(_AMDevicePowerAssertionCreate)
-public func AMDevicePowerAssertionCreate(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMDevicePowerAssertionCreate", a, b, c, d, e, f, error: 0) }
 
 @c(_AMDeviceRequestAbbreviatedSendSync)
 public func AMDeviceRequestAbbreviatedSendSync(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMDeviceRequestAbbreviatedSendSync", a, b, c, d, e, f, error: Int(AMDError.undefined)) }
