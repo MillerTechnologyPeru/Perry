@@ -457,12 +457,14 @@ let package = Package(
             ],
             plugins: ["PerryProviderPlugin"]
         ),
+        // The interface a platform's Bluetooth library implements for CoreBluetooth (perry_bluetooth_pal.h).
+        .target(name: "CPerryBluetoothPAL"),
         // CoreBluetooth: a central over BlueZ's D-Bus API, or on Android over android.bluetooth, shaped
         // as BlueZ's objects.
         .target(
             name: "PerryCoreBluetooth",
             dependencies: [
-                "PerryInterface", "PerryObjCInterop",
+                "PerryInterface", "PerryObjCInterop", "CPerryBluetoothPAL",
                 .product(name: "DBus", package: "DBus", condition: .when(traits: ["DBus"])),
             ],
             plugins: ["PerryProviderPlugin"]
@@ -1006,6 +1008,13 @@ if Context.environment["PERRY_ANDROID"] == "1" {
         package.targets.append(.target(name: "CPerryAndroidBluetooth"))
         bluetooth.dependencies.append("CPerryAndroidBluetooth")
         kept.insert("CPerryAndroidBluetooth")
+    }
+    // CoreBluetooth's platform is a PAL library: Android's calls the app's Java class (Android/App/PerryBluetooth.java)
+    // through JNI, and the provider opens it at run time.
+    if package.targets.contains(where: { $0.name == "PerryCoreBluetooth" }) {
+        package.targets.append(.target(name: "PerryBluetoothAndroid", dependencies: ["CPerryBluetoothPAL"], linkerSettings: [.linkedLibrary("log"), .linkedLibrary("dl")]))
+        package.products.append(.library(name: "PerryBluetoothAndroid", type: .dynamic, targets: ["PerryBluetoothAndroid"]))
+        kept.insert("PerryBluetoothAndroid")
     }
     // Logging goes to logcat through swift-android-native's AndroidLogging: NSLog, CFLog, os_log and AppKit's warnings.
     package.dependencies.append(.package(url: "https://github.com/swift-android-sdk/swift-android-native.git", from: "2.1.0"))
