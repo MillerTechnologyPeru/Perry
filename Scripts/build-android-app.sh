@@ -82,7 +82,7 @@ cp $sdl/android-project/app/src/main/java/org/libsdl/app/*.java $work/java/org/l
 cp $root/Android/App/*.java $work/java/dev/perry/app/
 sdkjars=(); javacp=()
 if [ -n "$musickit" ]; then
-    sdkjars=($musickit/classes-playback.jar $musickit/classes-auth.jar $musickit/classes-perry.jar $musickit/classes-dep*.jar)
+    sdkjars=($musickit/classes-playback.jar $musickit/classes-auth.jar $musickit/classes-perry.jar $musickit/deps/classes-*.jar)
     javacp=(-cp "${(j.:.)sdkjars[1,2]}")
 fi
 javac -nowarn -source 8 -target 8 -bootclasspath $platform $javacp -d $work/classes $(find $work/java -name '*.java') 2>&1 | grep -v '^Note\|warning' || true
@@ -123,25 +123,26 @@ mkdir -p ${keystore:h}
 python3 -c 'import sys; print(open(sys.argv[1]).read().replace("@PACKAGE@", sys.argv[2]).replace("@LABEL@", sys.argv[3].replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;")).replace("@ICON@", "android:icon=\"@mipmap/ic_launcher\"" if sys.argv[4] else ""), end="")' $root/Android/App/AndroidManifest.xml $package $label "$icon" > $work/AndroidManifest.xml
 resources=(); linkflags=()
 if [ -n "$musickit" ]; then
-    # The SDK's playback manifest additions and resources, which get this app's ids: its classes read them
-    # through R classes made here, as Gradle makes them, not the one the jar holds. The sign-in's activities and
-    # resources are not here: they are AndroidX AppCompat's (PerryMusicKit.java), and the app is given a Music User Token.
+    # The SDK's manifest additions and resources, with its dependencies', which get this app's ids: their classes
+    # read them through R classes made here, as Gradle makes them, not the ones the jars hold.
     python3 -I - $work/AndroidManifest.xml $package $musickit <<'PY2'
 import re, sys
 path, package, kit = sys.argv[1:4]
 def read(name): return open(f"{kit}/manifest-{name}.xml").read()
 playback, auth = read("playback"), read("auth")
 top = "".join(re.findall(r"<uses-permission[^>]*/>", playback)) + "<queries><package android:name=\"com.apple.android.music\"/></queries>"
-app = re.search(r"<application[^>]*>(.*)</application>", playback, re.S).group(1)
+app = "".join(re.search(r"<application[^>]*>(.*)</application>", text, re.S).group(1) for text in (playback, auth))
 app = app.replace("${applicationId}", package)
 manifest = open(path).read()
 manifest = manifest.replace("<application", top + "<application", 1).replace("</application>", app + "</application>")
 open(path, "w").write(manifest)
 PY2
-    if [ -d $musickit/res-playback ]; then
-        $tools/aapt2 compile --dir $musickit/res-playback -o $work/res-musickit.zip && resources+=($work/res-musickit.zip)
-    fi
-    linkflags=(--java $work/gen --extra-packages com.apple.android.music.playback --auto-add-overlay)
+    packages=(com.apple.android.sdk.authentication com.apple.android.music.playback $(python3 -I -c 'import json,sys; print(" ".join(e["package"] for e in json.load(open(sys.argv[1] + "/deps/index.json")) if e.get("package")))' $musickit))
+    for dir in $musickit/res-auth $musickit/res-playback $musickit/deps/res-*(N); do
+        [ -d $dir ] || continue
+        $tools/aapt2 compile --dir $dir -o $work/res-musickit-${dir:t}.zip && resources+=($work/res-musickit-${dir:t}.zip)
+    done
+    linkflags=(--java $work/gen --extra-packages ${(j.:.)packages} --auto-add-overlay -A $musickit/assets)
     mkdir -p $work/gen
 fi
 if [ -n "$icon" ]; then
@@ -158,15 +159,16 @@ $tools/aapt2 link -o $work/base.apk -I $platform --manifest $work/AndroidManifes
 # Java for the app and the SDK, in dex.
 dexinputs=($(find $work/classes -name '*.class'))
 if [ -n "$musickit" ]; then
-    mkdir -p $work/sdk-classes; for jar in $sdkjars; do (cd $work/sdk-classes && unzip -q -o $jar); done
+    mkdir -p $work/sdk-classes; for jar in $sdkjars; do (cd $work/sdk-classes && unzip -q -o $jar; chmod -R u+rwX .); done
+    rm -f $work/sdk-classes/com/apple/android/sdk/authentication/R.class $work/sdk-classes/com/apple/android/sdk/authentication/R\$*.class(N)
     rm -f $work/sdk-classes/com/apple/android/music/playback/R.class $work/sdk-classes/com/apple/android/music/playback/R\$*.class(N)
     javac -nowarn -source 8 -target 8 -bootclasspath $platform -d $work/sdk-classes $(find $work/gen -name 'R.java')
     dexinputs+=($(find $work/sdk-classes -name '*.class' -not -path '*/META-INF/*'))
 fi
 $tools/d8 --min-api 28 --lib $platform --output $work/dex $dexinputs
-cp $work/dex/classes.dex $work/classes.dex
+cp $work/dex/*.dex $work/
 cp $work/base.apk $work/app.apk
-(cd $work && zip -q -0 -r app.apk lib classes.dex)
+(cd $work && zip -q -0 -r app.apk lib classes*.dex)
 $tools/zipalign -f -P 16 4 $work/app.apk $work/aligned.apk
 $tools/apksigner sign --ks $keystore --ks-pass pass:android --key-pass pass:android --out $work/Perry.apk $work/aligned.apk 2>&1 | grep -v WARNING || true
 echo "built $work/Perry.apk"
