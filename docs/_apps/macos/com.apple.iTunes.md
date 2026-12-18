@@ -131,7 +131,52 @@ reports:
         caption: Cover Flow in its panel over the song list
       - url: https://github.com/user-attachments/assets/7e88f2c4-1060-4eb6-b0fc-8132607edfc4
         caption: Album view after Cover Flow, with the bottom bar whole
+  - pr: 844
+    date: 2026-12-18
+    perry: "f5694830"
+    platform: macos
+    cpu: x86_64
+    app_version: "12.6.5"
+    hardware: Dell OptiPlex 7020
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 2
+    source: body
+    notes: >-
+      The main window opens on the Welcome page, with its toolbar, navigation bar and buttons drawn.
+      With an iPhone attached, its device button shows. Nothing past the Welcome page was tried.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/f2329a76-14ea-41e4-998e-ca71cdb9c23c
+        caption: The Welcome page
+      - url: https://github.com/user-attachments/assets/69a9c2ae-74e7-4a6a-a7f0-bc787526685c
+        caption: The Welcome page with an iPhone attached, its button beside "Music"
 ---
+
+## iTunes 12.6.5 on x86_64
+
+[PR #844](https://github.com/MillerTechnologyPeru/Perry/pull/844) was tested
+with iTunes 12.6.5's x86_64 build under Xvfb on the OptiPlex, offline, with
+its licence already accepted. It builds on
+[PR #836](https://github.com/MillerTechnologyPeru/Perry/pull/836), which
+sends iTunes the Apple event it launches with, and
+[PR #835](https://github.com/MillerTechnologyPeru/Perry/pull/835), without
+which iTunes made its main window and never showed it.
+
+| Step | Result |
+| --- | --- |
+| Start iTunes | The main window opens on the Welcome page |
+| Look at the toolbar | The transport buttons, volume slider, Apple logo, list button and search field are drawn |
+| Look at the navigation bar | The arrows, the "Music" menu and the Library, For You, Browse and Store tabs are drawn |
+| Attach an iPhone and start iTunes | The same window, with the iPhone's button beside "Music" |
+
+Before PR #844 the top of the window was cut off, because Perry decoded none
+of the images in iTunes' asset catalog. Nothing on the Welcome page was
+clicked, and the library, playback, syncing and the iTunes Store were not
+tried. 23 of the catalog's images are still not decoded, and are drawn from
+another scale where the catalog has one.
 
 ## Switching between the views
 
