@@ -764,7 +764,20 @@ public func SecKeyRawVerify(_ key: UnsafeMutableRawPointer?, _ padding: UInt32, 
           let algorithm = paddedAlgorithm(padding, signing: true, rsa: state.isRSA) else { return Status.param }
     let valid = (try? state.verify(algorithm, Data(bytes: data, count: length),
                                    signature: Data(bytes: signature, count: signatureLength))) ?? false
-    return valid ? 0 : Status.verifyFailed
+    return valid ? 0 : state.isRSA ? Status.crypto : Status.verifyFailed
+}
+
+/// SecKeyRef SecKeyCreateRSAPublicKey(CFAllocatorRef, const uint8_t *, CFIndex,
+/// SecKeyEncoding): Security's private way to make an RSA public key from its
+/// bytes, which AirPort Utility for iOS checks a base station's signature
+/// with. Of the encodings only 1, a PKCS #1 RSAPublicKey, gives a key, as on
+/// a Mac.
+@c(_SecKeyCreateRSAPublicKey)
+public func SecKeyCreateRSAPublicKey(_ allocator: UnsafeMutableRawPointer?, _ data: UnsafePointer<UInt8>?, _ length: Int,
+                                     _ encoding: UInt32) -> UnsafeMutableRawPointer? {
+    guard let data, length > 0, encoding == 1,
+          let key = try? RSAKey(der: Data(bytes: data, count: length), isPrivate: false) else { return nil }
+    return Keys.object(KeyState(.rsa(key)))
 }
 
 @c(_SecKeyEncrypt)
