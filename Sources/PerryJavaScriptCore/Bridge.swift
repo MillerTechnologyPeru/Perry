@@ -1,4 +1,6 @@
+#if !os(Android)
 import CJavaScriptCore
+#endif
 import CPerryJavaScriptCore
 import Glibc
 import PerryObjCInterop
@@ -32,6 +34,7 @@ final class MethodInfo {
     }
 }
 
+#if !os(Android)
 enum Bridge {
     // MARK: Strings
 
@@ -390,6 +393,8 @@ enum Bridge {
     }
 }
 
+#endif
+
 // MARK: - Exports
 
 enum Exports {
@@ -498,6 +503,7 @@ enum Exports {
 
 // MARK: - The current callback
 
+#if !os(Android)
 enum Callbacks {
     struct Frame {
         let context: Ref
@@ -509,3 +515,4 @@ enum Callbacks {
 
     nonisolated(unsafe) static var stack: [Frame] = []
 }
+#endif
