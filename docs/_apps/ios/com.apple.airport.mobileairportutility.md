@@ -146,7 +146,8 @@ reports:
     notes: >-
       Keeps running through Wi-Fi turned off and on and the tablet sleeping
       and waking, and shows the AirPort Time Capsule again afterwards without
-      a restart. Ten launches in a row each found it, with no crash, and it
+      a restart, and recovers when its window is minimized and restored. Ten
+      launches in a row each found it, with no crash, and it
       ran for 30 minutes with no crash.
     screenshots:
       - url: https://github.com/user-attachments/assets/96777cfd-51bf-43de-9dfd-b8edce2a0f0e
