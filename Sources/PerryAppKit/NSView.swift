@@ -687,6 +687,12 @@ open class NSView: NSResponder {
         clip.scroll(to: clip.constrainBoundsRect(CGRect(origin: origin, size: clip.bounds.size)).origin)
         return true
     }
+    /// Copies what is drawn in a rectangle by an offset, so a view that
+    /// scrolls itself (iTunes 12's) needn't draw it again, and moves the
+    /// parts waiting to be drawn with it. Perry draws the whole view again.
+    @ObjCMethod("scrollRect:by:") func scrollRect(_ rect: CGRect, by offset: CGSize) { setNeedsDisplay(true) }
+    @ObjCMethod("translateRectsNeedingDisplayInRect:by:")
+    func translateRectsNeedingDisplay(in rect: CGRect, by offset: CGSize) { setNeedsDisplay(true) }
     @ObjCMethod("autoscroll:") func autoscroll(_ event: NSObject?) -> Bool { false }
     @ObjCMethod("enclosingMenuItem") func enclosingMenuItem() -> NSObject? { nil }
     @ObjCMethod("ancestorSharedWithView:")
