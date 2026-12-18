@@ -1003,12 +1003,6 @@ if Context.environment["PERRY_ANDROID"] == "1" {
         }
     }
     package.targets.append(.target(name: "Glibc", path: "Sources/AndroidGlibc"))
-    // CoreBluetooth calls the app's Java class (Android/App/PerryBluetooth.java) through JNI.
-    if let bluetooth = package.targets.first(where: { $0.name == "PerryCoreBluetooth" }) {
-        package.targets.append(.target(name: "CPerryAndroidBluetooth"))
-        bluetooth.dependencies.append("CPerryAndroidBluetooth")
-        kept.insert("CPerryAndroidBluetooth")
-    }
     // CoreBluetooth's platform is a PAL library: Android's calls the app's Java class (Android/App/PerryBluetooth.java)
     // through JNI, and the provider opens it at run time.
     if package.targets.contains(where: { $0.name == "PerryCoreBluetooth" }) {
