@@ -148,6 +148,9 @@ reports:
       and waking, and shows the AirPort Time Capsule again afterwards without
       a restart. Ten launches in a row each found it, with no crash, and it
       ran for 30 minutes with no crash.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/96777cfd-51bf-43de-9dfd-b8edce2a0f0e
+        caption: The topology after a launch, the base station's name removed
 ---
 
 Finding base stations needs Avahi running, and a firewall that lets in UDP
