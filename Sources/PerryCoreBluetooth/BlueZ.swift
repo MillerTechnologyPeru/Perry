@@ -33,6 +33,7 @@ enum BlueZInterface {
     static let properties = "org.freedesktop.DBus.Properties"
 }
 
+#if !os(Android)
 actor BlueZ {
     static let shared = BlueZ()
 
@@ -250,6 +251,7 @@ actor BlueZ {
         return properties
     }
 }
+#endif
 
 typealias DBusValue = DBusMessageArgument
 typealias DBusVariant = DBusMessageArgument.Variant
