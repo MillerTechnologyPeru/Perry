@@ -152,6 +152,14 @@ reports:
     screenshots:
       - url: https://github.com/user-attachments/assets/96777cfd-51bf-43de-9dfd-b8edce2a0f0e
         caption: The topology after a launch, the base station's name removed
+      - url: https://github.com/user-attachments/assets/84f34a16-8a63-494a-920e-b54b8b48a737
+        caption: The base station after returning from the background, names removed
+      - url: https://github.com/user-attachments/assets/de0c4b70-7f64-4d08-bd93-a14f5c41c5c2
+        caption: Its network
+      - url: https://github.com/user-attachments/assets/d9952775-d1d9-4eb8-ad7b-3ceab49b30c0
+        caption: Its hardware, the serial number and addresses removed
+      - url: https://github.com/user-attachments/assets/4b088525-279d-4eab-88f6-0bcac35f758a
+        caption: Its Internet connection
 ---
 
 Finding base stations needs Avahi running, and a firewall that lets in UDP
