@@ -79,11 +79,46 @@ struct RSAKey {
 
     init(der: Data, isPrivate: Bool) throws {
         self.isPrivate = isPrivate
+        var der = der
+        if !isPrivate, let inner = RSAKey.unwrapSubjectPublicKeyInfo(der) {
+            // A public key can also come as a SubjectPublicKeyInfo, whose key this keeps in PKCS #1 form, as Apple's
+            // external representation has it.
+            der = inner
+        }
         self.der = der
         let publicDER = isPrivate ? try _RSA.Signing.PrivateKey(unsafeDERRepresentation: der).publicKey.pkcs1DERRepresentation : der
         let primitives = try _RSA.BlindSigning.PublicKey<SHA384>(unsafeDERRepresentation: publicDER).getKeyPrimitives()
         modulus = Array(primitives.modulus.drop { $0 == 0 })
         exponent = Array(primitives.publicExponent)
+    }
+
+    /// The PKCS #1 key inside a SubjectPublicKeyInfo for rsaEncryption, or nil for anything else: the lengths
+    /// must fit, the algorithm be RSA's, and the bit string have no unused bits.
+    static func unwrapSubjectPublicKeyInfo(_ der: Data) -> Data? {
+        let bytes = Array(der)
+        /// A DER element at `offset`: its tag, content range and end.
+        func element(_ offset: Int, in limit: Int) -> (tag: UInt8, content: Range<Int>)? {
+            guard offset + 2 <= limit else { return nil }
+            let tag = bytes[offset]
+            var length = Int(bytes[offset + 1]), start = offset + 2
+            if length & 0x80 != 0 {
+                let count = length & 0x7f
+                guard count >= 1, count <= 4, start + count <= limit else { return nil }
+                length = 0
+                for index in 0..<count { length = length << 8 | Int(bytes[start + index]) }
+                start += count
+            }
+            guard length >= 0, start + length <= limit else { return nil }
+            return (tag, start..<start + length)
+        }
+        guard let outer = element(0, in: bytes.count), outer.tag == 0x30, outer.content.upperBound == bytes.count,
+              let algorithm = element(outer.content.lowerBound, in: outer.content.upperBound), algorithm.tag == 0x30,
+              let identifier = element(algorithm.content.lowerBound, in: algorithm.content.upperBound), identifier.tag == 0x06,
+              Array(bytes[identifier.content]) == [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01],
+              let bits = element(algorithm.content.upperBound, in: outer.content.upperBound), bits.tag == 0x03,
+              bits.content.upperBound == outer.content.upperBound, bits.content.count > 1, bytes[bits.content.lowerBound] == 0
+        else { return nil }
+        return Data(bytes[(bits.content.lowerBound + 1)..<bits.content.upperBound])
     }
 
     static func generate(bits: Int) throws -> RSAKey {

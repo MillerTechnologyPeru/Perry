@@ -22,6 +22,9 @@ enum AuthenticationServicesConstants {
     static let ASAuthorizationOperationLogin = "login"
     static let ASAuthorizationOperationRefresh = "refresh"
     static let ASAuthorizationOperationLogout = "logout"
+    /// ASAuthorizationScope, the scopes a sign-in request names.
+    static let ASAuthorizationScopeEmail = "email"
+    static let ASAuthorizationScopeFullName = "full_name"
 }
 
 final class WebAuthenticationState: ObjectState {
