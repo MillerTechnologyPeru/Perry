@@ -240,7 +240,7 @@ open class UINavigationController: UIViewController {
            state.appearance == .disappeared || state.appearance == .disappearing { return }
         let onScreen = view.windowObject != nil && (state.appearance == .appeared || state.appearance == .appearing)
         let delegate = navigation.delegate.map { NSObject($0) }
-        let topView = top.loadedView
+        _ = top.loadedView
         let fromView = from?.state.view
         // Whether the views slide: asked for, on screen, from another view,
         // with a live view to show it. The callbacks are told the same.
@@ -252,6 +252,10 @@ open class UINavigationController: UIViewController {
             _ = from?.beginAppearance(false, animated: animated)
             _ = top.beginAppearance(true, animated: animated)
         }
+        // The view is read once it is told it will appear, as UIKit adds it
+        // only then: a controller may give itself another in
+        // -viewWillAppear: (AirPort Utility's settings do).
+        let topView = top.loadedView
         let fromBounds = contentFrame(for: from)
         layoutContent()
         let bounds = contentFrame(for: top)
