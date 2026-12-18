@@ -16,6 +16,7 @@
 #   pass      what it printed is its reference, line for line
 #   pass+N    it is, with N lines more: stderr (NSLog) shares logcat with stdout
 #   FAIL      a line of the reference is missing, or the loader returned an error
+#             (a process that ends without returning, an abort at exit, is not one)
 #   TIMEOUT   the loader didn't return in time (a fixture that opens windows runs on)
 #   SKIP      no reference, or a macOS bundle (built for AppKit, not for iOS)
 # The exit status is 1 if any fixture FAILs.
@@ -116,7 +117,7 @@ for name in $names; do
     $adb shell "rm -rf $stage; mkdir -p $stage"
     $adb push "$dir/$name.app" "$stage/" >/dev/null
     as_app "rm -rf files/*.app && cp -r $stage/$name.app files/"
-    start=$($adb shell date '+%m-%d %H:%M:%S.000' | tr -d '\r')
+    start=$($adb shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r')
     $adb shell am start --user "$user" -n "$package/dev.perry.app.PerryActivity" >/dev/null
 
     # The output after the loader started this bundle, until it returned.
@@ -129,6 +130,13 @@ for name in $names; do
         $adb logcat -d -v raw -T "$start" -s Perry:I 2>/dev/null | tr -d '\r' >"$log" || true
         status=$(sed -n 's/^loader returned \(-\{0,1\}[0-9]\{1,\}\)$/\1/p' "$log" | tail -1)
         [ -n "$status" ] && break
+        # The process can end without the loader returning: Android's libc
+        # aborts a program that exits with its threads still running. What it
+        # printed first still counts, as long as it ran.
+        if grep -q '^running ' "$log" && [ -z "$($adb shell pidof "$package" | tr -d '\r')" ]; then
+            status=0
+            break
+        fi
     done
 
     if [ -z "$status" ]; then
