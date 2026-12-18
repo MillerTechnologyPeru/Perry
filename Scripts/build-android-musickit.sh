@@ -16,7 +16,7 @@
 #
 # Makes, in <work directory>/out (default .build/android-musickit/out): libPerryMusicKit.so, the SDK's
 # jars (classes-*.jar), its native libraries (lib/arm64-v8a), its manifest additions (manifest.xml)
-# and resources (res-*), which Scripts/build-android-app.sh puts in the app.
+# and resources (res-*, assets) and what they use (deps), which Scripts/build-android-app.sh puts in the app.
 set -eu
 root=${0:A:h:h}
 source_sdk=${1:?usage: $0 <the MusicKit for Android SDK, a folder or .zip> [work directory]}
@@ -36,31 +36,17 @@ unzip -q -o $playback -d $work/aar/playback; unzip -q -o $auth -d $work/aar/auth
 cp $work/aar/playback/classes.jar $work/out/classes-playback.jar; cp $work/aar/auth/classes.jar $work/out/classes-auth.jar
 mkdir -p $work/out/lib; cp -R $work/aar/playback/jni/arm64-v8a $work/out/lib/
 cp $work/aar/playback/AndroidManifest.xml $work/out/manifest-playback.xml; cp $work/aar/auth/AndroidManifest.xml $work/out/manifest-auth.xml
+mkdir -p $work/out/assets; for kind in playback auth; do [ -d $work/aar/$kind/assets ] && cp -R $work/aar/$kind/assets/. $work/out/assets/; done
 cp -R $work/aar/auth/res $work/out/res-auth; [ -d $work/aar/playback/res ] && cp -R $work/aar/playback/res $work/out/res-playback
 echo "MusicKit for Android: ${playback:t}, ${auth:t}"
 
 # What the SDK's classes use and its .aar files do not declare (Gradle would fetch these): Kotlin's standard
-# library and coroutines, Gson, and the AndroidX libraries of its player. Each is checked against the
-# repository's own checksum. (The sign-in's screens need more of AndroidX, AppCompat's, which is not here.)
-fetch() {   # <url>: the file in $work/deps, checked
-    local file=$work/deps/${1:t}
-    mkdir -p $work/deps
-    if [ ! -f $file ]; then
-        curl -sfL -o $file $1 && [ "$(shasum -a 1 < $file | cut -d' ' -f1)" = "$(curl -sfL $1.sha1)" ] || { rm -f $file; echo "could not fetch $1"; exit 1; }
-    fi
-    print -r -- $file
-}
-central=https://repo1.maven.org/maven2; google=https://maven.google.com
-n=0
-for url in $central/org/jetbrains/kotlin/kotlin-stdlib/1.9.23/kotlin-stdlib-1.9.23.jar \
-           $central/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.7.3/kotlinx-coroutines-core-jvm-1.7.3.jar \
-           $central/org/jetbrains/kotlinx/kotlinx-coroutines-android/1.7.3/kotlinx-coroutines-android-1.7.3.jar \
-           $central/com/google/code/gson/gson/2.10.1/gson-2.10.1.jar \
-           $google/androidx/collection/collection/1.1.0/collection-1.1.0.jar \
-           $google/androidx/core/core/1.12.0/core-1.12.0.aar; do
-    file=$(fetch $url); n=$((n + 1))
-    if [ ${file:e} = aar ]; then unzip -q -p $file classes.jar > $work/out/classes-dep$n.jar; else cp $file $work/out/classes-dep$n.jar; fi
-done
+# library and coroutines, Gson, and AndroidX, AppCompat's with its resources (the sign-in's screens are AppCompat
+# activities), as Maven lists them. Each is checked against the repository's own checksum.
+python3 -I $root/Scripts/resolve-android-dependencies.py $work/out/deps \
+    androidx.appcompat:appcompat:1.6.1 androidx.core:core:1.12.0 org.jetbrains.kotlin:kotlin-stdlib:1.9.23 \
+    org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3 org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.7.3 \
+    com.google.code.gson:gson:2.10.1
 
 # swift-java, for wrap-java.
 swiftjava=${SWIFT_JAVA:-$work/swift-java}
