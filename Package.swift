@@ -457,12 +457,13 @@ let package = Package(
             ],
             plugins: ["PerryProviderPlugin"]
         ),
-        // CoreBluetooth: a central over BlueZ's D-Bus API.
+        // CoreBluetooth: a central over BlueZ's D-Bus API, or on Android over android.bluetooth, which
+        // is shaped as BlueZ's objects and keeps D-Bus's value types.
         .target(
             name: "PerryCoreBluetooth",
             dependencies: [
                 "PerryInterface", "PerryObjCInterop",
-                .product(name: "DBus", package: "DBus", condition: .when(traits: ["DBus"])),
+                .product(name: "DBus", package: "DBus", condition: .when(traits: ["DBus", "Android"])),
             ],
             plugins: ["PerryProviderPlugin"]
         ),
@@ -1000,6 +1001,12 @@ if Context.environment["PERRY_ANDROID"] == "1" {
         }
     }
     package.targets.append(.target(name: "Glibc", path: "Sources/AndroidGlibc"))
+    // CoreBluetooth calls the app's Java class (Android/App/PerryBluetooth.java) through JNI.
+    if let bluetooth = package.targets.first(where: { $0.name == "PerryCoreBluetooth" }) {
+        package.targets.append(.target(name: "CPerryAndroidBluetooth"))
+        bluetooth.dependencies.append("CPerryAndroidBluetooth")
+        kept.insert("CPerryAndroidBluetooth")
+    }
     // Logging goes to logcat through swift-android-native's AndroidLogging: NSLog, CFLog, os_log and AppKit's warnings.
     package.dependencies.append(.package(url: "https://github.com/swift-android-sdk/swift-android-native.git", from: "2.1.0"))
     for target in package.targets where ["PerryFoundation", "PerryDispatch", "PerryAppKit"].contains(target.name) {
