@@ -8,6 +8,7 @@
 #import <Foundation/Foundation.h>
 #if TARGET_OS_OSX
 #import <AppKit/AppKit.h>
+#import <QuartzCore/QuartzCore.h>
 #else
 #import <UIKit/UIKit.h>
 #endif
@@ -719,6 +720,54 @@ static void cells(void) {
 }
 #endif
 
+#if TARGET_OS_OSX
+/// A removed layer goes at once on a Mac, drawn or not. (On iOS one that
+/// has been drawn stays until the run loop's turn ends, which a Mac app
+/// can't show.)
+@interface FleetingLayer : CALayer
+@end
+@implementation FleetingLayer
+- (void)dealloc { printf("%s gone; ", self.name.UTF8String); }
+@end
+
+static void removedLayers(void) {
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(300, 300, 80, 80) styleMask:NSWindowStyleMaskTitled
+                                                     backing:NSBackingStoreBuffered defer:NO];
+    window.releasedWhenClosed = NO;
+    NSView *view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 80, 80)];
+    view.wantsLayer = YES;
+    window.contentView = view;
+    [window orderFront:nil];
+    CALayer *loose = [CALayer new];
+    __block FleetingLayer *shown = [FleetingLayer new], *hidden = [FleetingLayer new];
+    shown.name = @"drawn";
+    hidden.name = @"never drawn";
+    shown.frame = CGRectMake(0, 0, 20, 20);
+    shown.backgroundColor = CGColorGetConstantColor(kCGColorBlack);
+    [view.layer addSublayer:shown];
+    [loose addSublayer:hidden];
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.5]];
+    __block BOOL done = NO;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [shown removeFromSuperlayer];
+        [hidden removeFromSuperlayer];
+        shown = nil;
+        hidden = nil;
+        printf("removed; ");
+        [CATransaction begin];
+        [CATransaction commit];
+        printf("committed; ");
+        dispatch_async(dispatch_get_main_queue(), ^{
+            printf("next turn\n");
+            done = YES;
+        });
+    });
+    while (!done) [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+    [window close];
+}
+
+#endif
+
 int main(void) {
     @autoreleasepool {
         transformers();
@@ -748,6 +797,7 @@ int main(void) {
     NSApp.mainMenu = bar;
     fits(750);
     fits(499);
+        removedLayers();
 #else
         prompts();
         cells();
