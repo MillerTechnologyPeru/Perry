@@ -17,6 +17,11 @@
 #   PERRY_ANDROID_LIBRARY   a folder to merge into the app's Library once installed, for what the app keeps there
 #                           and the bundle lacks: TextMate's themes are in "Application Support/TextMate/Managed/
 #                           Bundles/Themes.tmbundle", without which its editor stays white in dark mode.
+#   PERRY_ANDROID_MUSICKIT  Apple's MusicKit for Android SDK (the folder, or the .zip, downloaded from
+#                           https://developer.apple.com/musickit/ with an Apple ID), for the app's MusicKit: it is
+#                           built into the app (Scripts/build-android-musickit.sh). Without it the app has no
+#                           MusicKit, as on Linux. The developer token, a JWT signed with a MusicKit key, is
+#                           PERRY_MUSICKIT_DEVELOPER_TOKEN, or the first line of files/musickit-developer-token.
 set -eu
 root=${0:A:h:h}
 out=${PERRY_ANDROID_OUT:?}; sysroot=${PERRY_ANDROID_SYSROOT:?}; ndk=${ANDROID_NDK_HOME:?}; sdl=${SDL_SOURCE:?}
@@ -40,6 +45,14 @@ if [ -n "${PERRY_ANDROID_BUNDLE:-}" ]; then
     package=$(python3 -c 'import re,sys; print(".".join(("x" + s if not re.match("[A-Za-z]", s) else s) for s in re.sub("[^A-Za-z0-9_.]", "_", sys.argv[1] + ".perry." + sys.argv[2]).split(".")))' $bundle_id $family)
 fi
 echo "app id $package"
+
+# MusicKit, with Apple's SDK: its libraries, jars, manifest additions and resources.
+musickit=
+if [ -n "${PERRY_ANDROID_MUSICKIT:-}" ]; then
+    musickit=${PERRY_ANDROID_MUSICKIT_WORK:-$root/.build/android-musickit}
+    $root/Scripts/build-android-musickit.sh ${PERRY_ANDROID_MUSICKIT:A} $musickit
+    musickit=$musickit/out
+fi
 
 # The launcher icon, from the bundle's: a macOS app's CFBundleIconFile (an .icns), or an iOS app's largest
 # CFBundleIcons PNG, made into a PNG for each density. Without one the app has Android's own.
@@ -67,9 +80,13 @@ rm -rf $work; mkdir -p $work/java/org/libsdl/app $work/java/dev/perry/app $work/
 # Java: SDL's activity classes and Perry's.
 cp $sdl/android-project/app/src/main/java/org/libsdl/app/*.java $work/java/org/libsdl/app/
 cp $root/Android/App/*.java $work/java/dev/perry/app/
-javac -nowarn -source 8 -target 8 -bootclasspath $platform -d $work/classes $(find $work/java -name '*.java') 2>&1 | grep -v '^Note\|warning' || true
+sdkjars=(); javacp=()
+if [ -n "$musickit" ]; then
+    sdkjars=($musickit/classes-playback.jar $musickit/classes-auth.jar $musickit/classes-perry.jar $musickit/classes-dep*.jar)
+    javacp=(-cp "${(j.:.)sdkjars[1,2]}")
+fi
+javac -nowarn -source 8 -target 8 -bootclasspath $platform $javacp -d $work/classes $(find $work/java -name '*.java') 2>&1 | grep -v '^Note\|warning' || true
 [ -f $work/classes/dev/perry/app/PerryActivity.class ] || { echo "javac made no PerryActivity"; exit 1; }
-$tools/d8 --min-api 28 --lib $platform --output $work/dex $(find $work/classes -name '*.class')
 
 # Native: the shim, Perry, the providers and what they use. Some libraries
 # share a name with one of Android's own, which would be loaded in their
@@ -93,6 +110,7 @@ for old, new in [("libexpat", "libpxpat"), ("libjpeg", "libpjpg"), ("libheif", "
     patch(f"{sysroot}/lib/{old}.so", f"{dest}/{new}.so")
 PY
 cp $out/perry $work/lib/arm64-v8a/libperry.so
+if [ -n "$musickit" ]; then cp $musickit/libPerryMusicKit.so $musickit/lib/arm64-v8a/*.so $work/lib/arm64-v8a/; fi
 cp $swiftlibs/*.so $work/lib/arm64-v8a/
 rm -f $work/lib/arm64-v8a/lib{Testing,XCTest,_TestingInterop}*.so
 cp $llvm/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so $work/lib/arm64-v8a/
@@ -103,7 +121,29 @@ keystore=${PERRY_ANDROID_KEYSTORE:-$HOME/.android/perry-debug.jks}
 mkdir -p ${keystore:h}
 [ -f $keystore ] || keytool -genkeypair -keystore $keystore -storepass android -keypass android -alias debug -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Perry Debug" >/dev/null 2>&1
 python3 -c 'import sys; print(open(sys.argv[1]).read().replace("@PACKAGE@", sys.argv[2]).replace("@LABEL@", sys.argv[3].replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;")).replace("@ICON@", "android:icon=\"@mipmap/ic_launcher\"" if sys.argv[4] else ""), end="")' $root/Android/App/AndroidManifest.xml $package $label "$icon" > $work/AndroidManifest.xml
-resources=()
+resources=(); linkflags=()
+if [ -n "$musickit" ]; then
+    # The SDK's playback manifest additions and resources, which get this app's ids: its classes read them
+    # through R classes made here, as Gradle makes them, not the one the jar holds. The sign-in's activities and
+    # resources are not here: they are AndroidX AppCompat's (PerryMusicKit.java), and the app is given a Music User Token.
+    python3 -I - $work/AndroidManifest.xml $package $musickit <<'PY2'
+import re, sys
+path, package, kit = sys.argv[1:4]
+def read(name): return open(f"{kit}/manifest-{name}.xml").read()
+playback, auth = read("playback"), read("auth")
+top = "".join(re.findall(r"<uses-permission[^>]*/>", playback)) + "<queries><package android:name=\"com.apple.android.music\"/></queries>"
+app = re.search(r"<application[^>]*>(.*)</application>", playback, re.S).group(1)
+app = app.replace("${applicationId}", package)
+manifest = open(path).read()
+manifest = manifest.replace("<application", top + "<application", 1).replace("</application>", app + "</application>")
+open(path, "w").write(manifest)
+PY2
+    if [ -d $musickit/res-playback ]; then
+        $tools/aapt2 compile --dir $musickit/res-playback -o $work/res-musickit.zip && resources+=($work/res-musickit.zip)
+    fi
+    linkflags=(--java $work/gen --extra-packages com.apple.android.music.playback --auto-add-overlay)
+    mkdir -p $work/gen
+fi
 if [ -n "$icon" ]; then
     echo "icon ${icon#$bundle/}"
     sips -s format png $icon --out $work/icon.png >/dev/null
@@ -112,9 +152,18 @@ if [ -n "$icon" ]; then
         sips -z ${density#*:} ${density#*:} $work/icon.png --out $work/res/mipmap-${density%:*}/ic_launcher.png >/dev/null
     done
     $tools/aapt2 compile --dir $work/res -o $work/res.zip
-    resources=($work/res.zip)
+    resources+=($work/res.zip)
 fi
-$tools/aapt2 link -o $work/base.apk -I $platform --manifest $work/AndroidManifest.xml --min-sdk-version 28 --target-sdk-version 35 $resources
+$tools/aapt2 link -o $work/base.apk -I $platform --manifest $work/AndroidManifest.xml --min-sdk-version 28 --target-sdk-version 35 $linkflags $resources
+# Java for the app and the SDK, in dex.
+dexinputs=($(find $work/classes -name '*.class'))
+if [ -n "$musickit" ]; then
+    mkdir -p $work/sdk-classes; for jar in $sdkjars; do (cd $work/sdk-classes && unzip -q -o $jar); done
+    rm -f $work/sdk-classes/com/apple/android/music/playback/R.class $work/sdk-classes/com/apple/android/music/playback/R\$*.class(N)
+    javac -nowarn -source 8 -target 8 -bootclasspath $platform -d $work/sdk-classes $(find $work/gen -name 'R.java')
+    dexinputs+=($(find $work/sdk-classes -name '*.class' -not -path '*/META-INF/*'))
+fi
+$tools/d8 --min-api 28 --lib $platform --output $work/dex $dexinputs
 cp $work/dex/classes.dex $work/classes.dex
 cp $work/base.apk $work/app.apk
 (cd $work && zip -q -0 -r app.apk lib classes.dex)
