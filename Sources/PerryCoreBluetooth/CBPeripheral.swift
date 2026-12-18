@@ -1,4 +1,6 @@
+#if !os(Android)
 import DBus
+#endif
 import PerryObjCInterop
 
 // CBPeripheral: a BlueZ device (org.bluez.Device1) and its GATT database,
