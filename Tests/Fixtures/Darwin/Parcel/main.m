@@ -16,7 +16,9 @@ int main(int argc, char **argv) {
                (int)BAAssetPackStatusUpToDate, (int)BAAssetPackStatusOutOfDate, (int)BAAssetPackStatusObsolete,
                (int)BAAssetPackStatusDownloading, (int)BAAssetPackStatusDownloaded);
         printf("codes %d %d %d %d %d\n", (int)BAErrorCodeDownloadInvalid, (int)BAErrorCodeDownloadAlreadyScheduled,
-               (int)BAManagedErrorCodeAssetPackNotFound, (int)BAManagedErrorCodeFileNotFound, (int)BAManagedErrorCodeLocalAvailabilityFailure);
+               (int)BAManagedErrorCodeAssetPackNotFound, (int)BAManagedErrorCodeFileNotFound,
+               // BAManagedErrorCodeLocalAvailabilityFailure, the third code: the macOS 26.5 SDK, which CI builds with, lacks its name.
+               2);
         printf("content requests %d %d\n", (int)BAContentRequestInstall, (int)BAContentRequestUpdate);
     }
     return 0;
