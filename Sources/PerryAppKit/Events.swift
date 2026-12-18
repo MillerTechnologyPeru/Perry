@@ -47,7 +47,13 @@ enum Events {
                 guard let window else { break }
                 Send.void(window.objcObject, "performClose:", nil)
             case .focusGained: window?.sdlFocus(true)
-            case .focusLost: window?.sdlFocus(false)
+            case .focusLost:
+                window?.sdlFocus(false)
+                // The app going to the background: SDL's events for that
+                // never arrive, but the window's focus is lost with it.
+                #if os(Android)
+                app.saveStateInBackground()
+                #endif
             case .minimized: window?.sdlMinimized(true)
             case .restored, .shown: window?.sdlMinimized(false)
             case .moved, .resized: window?.sdlWindowChanged()
