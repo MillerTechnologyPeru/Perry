@@ -49,6 +49,9 @@ final class WPE: @unchecked Sendable {
     let webViewStopLoading: @convention(c) (Pointer) -> Void
     let webViewGetSettings: @convention(c) (Pointer) -> Pointer?
     let settingsSetUserAgent: @convention(c) (Pointer, UnsafePointer<CChar>?) -> Void
+    let settingsSetWriteConsoleToStdout: @convention(c) (Pointer, Int32) -> Void
+    let settingsSetAllowFileAccessFromFileURLs: @convention(c) (Pointer, Int32) -> Void
+    let settingsSetAllowUniversalAccessFromFileURLs: @convention(c) (Pointer, Int32) -> Void
     let webViewEvaluateJavaScript: @convention(c) (Pointer, UnsafePointer<CChar>, Int, UnsafePointer<CChar>?,
                                                    UnsafePointer<CChar>?, Pointer?, Pointer?, Pointer?) -> Void
     let webViewCallAsyncJavaScriptFunction: @convention(c) (Pointer, UnsafePointer<CChar>, Int, Pointer?, UnsafePointer<CChar>?,
@@ -187,6 +190,12 @@ final class WPE: @unchecked Sendable {
         webViewStopLoading = bind(webkit, "webkit_web_view_stop_loading", (@convention(c) (Pointer) -> Void).self)
         webViewGetSettings = bind(webkit, "webkit_web_view_get_settings", (@convention(c) (Pointer) -> Pointer?).self)
         settingsSetUserAgent = bind(webkit, "webkit_settings_set_user_agent", (@convention(c) (Pointer, UnsafePointer<CChar>?) -> Void).self)
+        settingsSetWriteConsoleToStdout = bind(webkit, "webkit_settings_set_enable_write_console_messages_to_stdout",
+                                               (@convention(c) (Pointer, Int32) -> Void).self)
+        settingsSetAllowFileAccessFromFileURLs = bind(webkit, "webkit_settings_set_allow_file_access_from_file_urls",
+                                                      (@convention(c) (Pointer, Int32) -> Void).self)
+        settingsSetAllowUniversalAccessFromFileURLs = bind(webkit, "webkit_settings_set_allow_universal_access_from_file_urls",
+                                                           (@convention(c) (Pointer, Int32) -> Void).self)
         webViewEvaluateJavaScript = bind(webkit, "webkit_web_view_evaluate_javascript",
                                          (@convention(c) (Pointer, UnsafePointer<CChar>, Int, UnsafePointer<CChar>?,
                                                           UnsafePointer<CChar>?, Pointer?, Pointer?, Pointer?) -> Void).self)
@@ -274,6 +283,8 @@ final class WPE: @unchecked Sendable {
         let contextGetDefault = bind(webkit, "webkit_web_context_get_default", (@convention(c) () -> Pointer?).self)
         let setExtensionsDirectory = bind(webkit, "webkit_web_context_set_web_process_extensions_directory",
                                           (@convention(c) (Pointer, UnsafePointer<CChar>) -> Void).self)
+        let addPathToSandbox = bind(webkit, "webkit_web_context_add_path_to_sandbox",
+                                    (@convention(c) (Pointer, UnsafePointer<CChar>, Int32) -> Void).self)
         guard missing.isEmpty else {
             WPE.log("WPE WebKit is incomplete (no \(missing.joined(separator: ", "))); web views load nothing")
             return nil
@@ -286,6 +297,16 @@ final class WPE: @unchecked Sendable {
         // webkit-extensions, before the first page's web process starts.
         if let directory = WPE.extensionsDirectory, let context = contextGetDefault() {
             directory.withCString { setExtensionsDirectory(context, $0) }
+            // The web process runs in a sandbox that shows it only what it is
+            // given: the extension's directory, and where the file really is
+            // when it's a link.
+            var places = [directory]
+            if let real = realpath(directory + "/libPerryWebExtension.so", nil) {
+                let path = String(cString: real)
+                free(real)
+                if let slash = path.lastIndex(of: "/") { places.append(String(path[..<slash])) }
+            }
+            for place in places { place.withCString { addPathToSandbox(context, $0, 1) } }
         }
     }
 
@@ -394,6 +415,17 @@ final class WebPage {
         slot.pointee = Unmanaged.passUnretained(self).toOpaque()
         wpe.viewBackendDispatchSetDeviceScaleFactor(backend, scale)
         wpe.viewBackendAddActivityState(backend, WPE.activityShown)
+        // An app's page from its own bundle loads its other files (HTML
+        // imports, scripts' requests) over file: URLs, as a Mac's web view lets it.
+        if let settings = wpe.webViewGetSettings(view) {
+            wpe.settingsSetAllowFileAccessFromFileURLs(settings, 1)
+            wpe.settingsSetAllowUniversalAccessFromFileURLs(settings, 1)
+        }
+        // PERRY_APPKIT_WEB_CONSOLE: a page's console messages go to standard
+        // output, to see why an app's page doesn't draw.
+        if getenv("PERRY_APPKIT_WEB_CONSOLE") != nil, let settings = wpe.webViewGetSettings(view) {
+            wpe.settingsSetWriteConsoleToStdout(settings, 1)
+        }
         let data = Unmanaged.passUnretained(self).toOpaque()
         handlers.append(wpe.signalConnectData(view, "load-changed", unsafeBitCast(WebPage.onLoadChanged, to: UnsafeRawPointer.self), data, nil, 0))
         handlers.append(wpe.signalConnectData(view, "load-failed", unsafeBitCast(WebPage.onLoadFailed, to: UnsafeRawPointer.self), data, nil, 0))
