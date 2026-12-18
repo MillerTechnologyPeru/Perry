@@ -33,11 +33,11 @@ private func component(_ unit: CChar) -> Calendar.Component? {
 @c(_CFCalendarCreateWithIdentifier)
 public func CFCalendarCreateWithIdentifier(_ allocator: UnsafeRawPointer?, _ identifier: id?) -> id? {
     guard let name = Strings.value(of: identifier), let kind = CalendarIdentifiers.identifier(name) else { return nil }
-    return ObjC.retain(Calendars.autoreleased(Calendars.make(kind)))
+    return Calendars.owned(Calendars.make(kind))
 }
 
 @c(_CFCalendarCopyCurrent)
-public func CFCalendarCopyCurrent() -> id? { ObjC.retain(Calendars.autoreleased(Calendars.make(Locales.current.calendar.identifier))) }
+public func CFCalendarCopyCurrent() -> id? { Calendars.owned(Calendars.make(Locales.current.calendar.identifier)) }
 
 @c(_CFCalendarGetIdentifier)
 public func CFCalendarGetIdentifier(_ object: id?) -> id? {
