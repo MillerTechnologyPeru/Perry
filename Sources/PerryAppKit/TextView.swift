@@ -1238,12 +1238,28 @@ open class NSTextView: NSText {
 
     /// Text in a text view always has a font, as AppKit's storage fixes it,
     /// and apps read it back from the attributes.
-    private func applyFont(_ font: NSFont, to range: NSRange) {
-        guard range.length > 0, let storage else { return }
+    private func applyFont(_ font: NSFont, to range: NSRange) { apply("NSFont", font, to: range) }
+
+    private func apply(_ name: String, _ value: NSObject, to range: NSRange) {
+        guard range.length > 0, let storage, range.location + range.length <= UInt(storage.textLength) else { return }
         let target = storage.keepsOwnText ? storage.contents.objcObject : storage.objcObject
         typealias Add = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, NSRange) -> Void
-        let key = NSObject(objCReturnValue: "NSFont".objCReturnValue()).objcObject
-        unsafeBitCast(ObjCRuntime.msgSend, to: Add.self)(target, ObjCRuntime.selector("addAttribute:value:range:"), key, font.objcObject, range)
+        let key = NSObject(objCReturnValue: name.objCReturnValue()).objcObject
+        unsafeBitCast(ObjCRuntime.msgSend, to: Add.self)(target, ObjCRuntime.selector("addAttribute:value:range:"), key, value.objcObject, range)
+    }
+
+    @ObjCMethod("setFont:range:")
+    func setFont(_ font: NSFont?, range: NSRange) {
+        guard let font else { return }
+        apply("NSFont", font, to: range)
+        setNeedsDisplay(true)
+    }
+
+    @ObjCMethod("setTextColor:range:")
+    func setTextColor(_ color: NSColor?, range: NSRange) {
+        guard let color else { return }
+        apply("NSColor", color, to: range)
+        setNeedsDisplay(true)
     }
 
     private var typingFont: NSFont {

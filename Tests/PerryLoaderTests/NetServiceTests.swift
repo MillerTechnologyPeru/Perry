@@ -40,6 +40,7 @@ struct NetServiceTests {
             "cf found 'Beacon Fixture' '_perry7b3f._tcp.' 'local.' port -1",
             "cf didStopSearch flags 0 code 0 domain 0",
             "serviceDidStop 'Beacon Fixture'",
+            "stopped after their threads",
             "end",
         ])
     }

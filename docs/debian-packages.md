@@ -22,7 +22,7 @@ Libraries that providers link against, with their headers:
 | `libbz2-dev` | PerryBZ2 |
 | `libexpat1-dev` | PerryExpat |
 | `liblzma-dev`, `liblz4-dev`, `libbrotli-dev` | Compression |
-| `libssl-dev` | Security, PerryCrypto |
+| `libssl-dev` | Security, PerryCrypto, PerryAppleSRP |
 | `libpng-dev`, `libjpeg62-turbo-dev`, `libgif-dev`, `libwebp-dev`, `libheif-dev` | ImageIO codecs |
 | `libcairo2-dev`, `libfreetype-dev`, `libfontconfig-dev`, `libharfbuzz-dev` | Core Graphics and Core Text (Silica, Cairo, FontConfig, swift-text packages) |
 | `libopenblas-dev` | Accelerate (BLAS and LAPACK) |

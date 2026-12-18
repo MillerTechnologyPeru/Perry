@@ -273,7 +273,8 @@ final class NetOperation {
     /// The NSNetService or NSNetServiceBrowser, kept alive while the
     /// operation runs.
     let object: id
-    /// The thread events are delivered on.
+    /// The thread events are delivered on, kept as long as this is: a
+    /// stopped search has one more, and its thread may have ended by then.
     private let home: id
     private let mutex = UnsafeMutablePointer<pthread_mutex_t>.allocate(capacity: 1)
     private var pending: [() -> Void] = []
@@ -314,6 +315,7 @@ final class NetOperation {
     }
 
     deinit {
+        ObjC.release(home)
         pthread_mutex_destroy(mutex)
         mutex.deallocate()
     }
@@ -388,7 +390,6 @@ final class NetOperation {
         exited = true
         pthread_mutex_unlock(mutex)
         ObjC.release(object)
-        ObjC.release(home)
     }
 
     /// The worker: waits on every request's socket, processes the ready

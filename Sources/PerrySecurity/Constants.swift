@@ -33,6 +33,7 @@ enum ItemKeys {
     static let kSecAttrIsNegative = "nega"
     static let kSecAttrSecurityDomain = "sdmn"
     static let kSecAttrAuthenticationType = "atyp"
+    static let kSecAttrAccess = "acls"
     static let kSecAttrAccessControl = "accc"
     static let kSecValueData = "v_Data"
     static let kSecValueRef = "v_Ref"

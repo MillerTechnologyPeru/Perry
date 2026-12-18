@@ -541,7 +541,8 @@ extension NSObject {
 
     /// The key's collection, to change in place: the mutable collection
     /// the object holds, else a mutable one set for the key first. Changes
-    /// reach the object; they aren't observed as Foundation's proxy has them.
+    /// reach the object. An observed object gives a proxy whose changes its
+    /// observers hear of, as insertions and removals.
     @ObjCMethod("mutableArrayValueForKey:")
     func mutableArrayValue(forKey key: String) -> UnsafeMutableRawPointer? { KeyValueCoding.mutableCollection(objcObject, key, "NSMutableArray") }
 
@@ -551,6 +552,17 @@ extension NSObject {
     @ObjCMethod("mutableOrderedSetValueForKey:")
     func mutableOrderedSetValue(forKey key: String) -> UnsafeMutableRawPointer? {
         KeyValueCoding.mutableCollection(objcObject, key, "NSMutableOrderedSet")
+    }
+
+    @ObjCMethod("mutableArrayValueForKeyPath:")
+    func mutableArrayValue(forKeyPath path: String) -> UnsafeMutableRawPointer? { KeyValueCoding.mutableCollection(objcObject, path: path, "mutableArrayValueForKey:") }
+
+    @ObjCMethod("mutableSetValueForKeyPath:")
+    func mutableSetValue(forKeyPath path: String) -> UnsafeMutableRawPointer? { KeyValueCoding.mutableCollection(objcObject, path: path, "mutableSetValueForKey:") }
+
+    @ObjCMethod("mutableOrderedSetValueForKeyPath:")
+    func mutableOrderedSetValue(forKeyPath path: String) -> UnsafeMutableRawPointer? {
+        KeyValueCoding.mutableCollection(objcObject, path: path, "mutableOrderedSetValueForKey:")
     }
 
     /// Asks the class's validate<Key>:error:, if it has one, whether the
@@ -668,6 +680,17 @@ extension KeyValueCoding {
         return (0..<ObjC.sendUInt(object, count)).compactMap { ObjC.sendIndex(object, element, $0) }
     }
 
+    /// The collection of the path's last key, of the object the rest leads to.
+    static func mutableCollection(_ object: id, path: String, _ selector: String) -> id? {
+        var target: id? = object
+        var key = path
+        if let dot = path.lastIndex(of: ".") {
+            target = ObjC.send(object, ObjC.selector("valueForKeyPath:"), Strings.autoreleased(String(path[..<dot])))
+            key = String(path[path.index(after: dot)...])
+        }
+        return target.flatMap { ObjC.send($0, ObjC.selector(selector), Strings.autoreleased(key)) }
+    }
+
     static func mutableCollection(_ object: id, _ key: String, _ className: String) -> id? {
         let capitalized = key.prefix(1).uppercased() + key.dropFirst()
         // A class with the mutating indexed accessors changes through them.
@@ -675,6 +698,7 @@ extension KeyValueCoding {
            responds(object, ObjC.selector("removeObjectFrom" + capitalized + "AtIndex:")) {
             return KeyValueArrayProxies.make(object, key)
         }
+        if className == "NSMutableArray", KeyValueObserving.isObserved(object) { return KeyValueArrayProxies.make(object, key) }
         let keyObject = Strings.autoreleased(key)
         guard let cls = ObjC.getClass(className) else { return nil }
         let current = ObjC.send(object, ObjC.selector("valueForKey:"), keyObject)
@@ -694,6 +718,8 @@ extension KeyValueCoding {
 // object that answers an NSMutableArray's messages by the accessors,
 // countOf<Key>, objectIn<Key>AtIndex:, insertObject:in<Key>AtIndex:,
 // removeObjectFrom<Key>AtIndex: and replaceObjectIn<Key>AtIndex:withObject:.
+// For an observed object without them, each change sets a changed copy.
+// Observers hear of a change as the insertion, removal or replacement it is.
 
 final class KeyValueArrayProxyState {
     let object: id
@@ -731,24 +757,87 @@ final class KeyValueArrayProxyState {
 
     var elements: [id] { (0..<count).compactMap(element) }
 
+    private var hasAccessors: Bool {
+        KeyValueCoding.responds(object, ObjC.selector("insertObject:in" + capitalized + "AtIndex:"))
+            && KeyValueCoding.responds(object, ObjC.selector("removeObjectFrom" + capitalized + "AtIndex:"))
+    }
+
+    /// A change of the elements at the indexes, between the notifications
+    /// the class doesn't make itself.
+    private func changing(_ kind: UInt, _ indexes: Range<UInt>, _ body: () -> Void) {
+        guard KeyValueObserving.isObserved(object), let cls = ObjC.objectGetClass(object),
+              ObjC.sendBool(UnsafeMutableRawPointer(cls), ObjC.selector("automaticallyNotifiesObserversForKey:"), Strings.autoreleased(key))
+        else { return body() }
+        typealias Notify = @convention(c) (id?, SEL, UInt, id?, id?) -> Void
+        let notify = unsafeBitCast(ObjC.msgSend!, to: Notify.self)
+        let set = Arrays.indexSet(indexes.map { Int($0) }), name = Strings.autoreleased(key)
+        notify(object, ObjC.selector("willChange:valuesAtIndexes:forKey:"), kind, set, name)
+        body()
+        notify(object, ObjC.selector("didChange:valuesAtIndexes:forKey:"), kind, set, name)
+    }
+
+    /// Sets a copy of the array, changed, through the class's own setter:
+    /// the one observing replaces would tell of the whole array's setting.
+    private func edit(_ body: (id) -> Void) {
+        let current = KeyValueCoding.value(object, key)
+        let made = ObjC.send(current ?? Arrays.autoreleased([]), ObjC.selector("mutableCopy"))
+        guard let copy = made else { return }
+        body(copy)
+        let cls = KeyValueObserving.original(object), selector = ObjC.selector("set" + capitalized + ":")
+        if ObjC.instanceMethod(cls, selector) != nil, let setter = ObjC.methodImplementation(cls, selector) {
+            unsafeBitCast(setter, to: (@convention(c) (id?, SEL, id?) -> Void).self)(object, selector, copy)
+        } else {
+            KeyValueCoding.setStoredValue(object, key, copy)
+        }
+        ObjC.release(copy)
+    }
+
     func insert(_ value: id?, at index: UInt) {
+        changing(2, index..<(index + 1)) { hasAccessors ? send(insertion: value, at: index) : edit { Self.insert(value, at: index, in: $0) } }
+    }
+
+    func remove(at index: UInt) {
+        changing(3, index..<(index + 1)) { hasAccessors ? send(removalAt: index) : edit { Self.remove(at: index, in: $0) } }
+    }
+
+    func replace(at index: UInt, with value: id?) {
+        changing(4, index..<(index + 1)) {
+            if hasAccessors { return send(replacementAt: index, with: value) }
+            edit { array in
+                Self.remove(at: index, in: array)
+                Self.insert(value, at: index, in: array)
+            }
+        }
+    }
+
+    private static func insert(_ value: id?, at index: UInt, in array: id) {
+        typealias Insert = @convention(c) (id?, SEL, id?, UInt) -> Void
+        unsafeBitCast(ObjC.msgSend!, to: Insert.self)(array, ObjC.selector("insertObject:atIndex:"), value, index)
+    }
+
+    private static func remove(at index: UInt, in array: id) {
+        typealias Remove = @convention(c) (id?, SEL, UInt) -> Void
+        unsafeBitCast(ObjC.msgSend!, to: Remove.self)(array, ObjC.selector("removeObjectAtIndex:"), index)
+    }
+
+    private func send(insertion value: id?, at index: UInt) {
         typealias Insert = @convention(c) (id?, SEL, id?, UInt) -> Void
         unsafeBitCast(ObjC.msgSend!, to: Insert.self)(object, ObjC.selector("insertObject:in" + capitalized + "AtIndex:"), value, index)
     }
 
-    func remove(at index: UInt) {
+    private func send(removalAt index: UInt) {
         typealias Remove = @convention(c) (id?, SEL, UInt) -> Void
         unsafeBitCast(ObjC.msgSend!, to: Remove.self)(object, ObjC.selector("removeObjectFrom" + capitalized + "AtIndex:"), index)
     }
 
-    func replace(at index: UInt, with value: id?) {
+    private func send(replacementAt index: UInt, with value: id?) {
         let selector = ObjC.selector("replaceObjectIn" + capitalized + "AtIndex:withObject:")
         if KeyValueCoding.responds(object, selector) {
             typealias Replace = @convention(c) (id?, SEL, UInt, id?) -> Void
             unsafeBitCast(ObjC.msgSend!, to: Replace.self)(object, selector, index, value)
         } else {
-            remove(at: index)
-            insert(value, at: index)
+            send(removalAt: index)
+            send(insertion: value, at: index)
         }
     }
 }
@@ -826,6 +915,33 @@ public final class NSKeyValueIndexedMutableArray: NSObject {
     func setArray(_ array: UnsafeMutableRawPointer?) {
         removeAll()
         add(contentsOf: array)
+    }
+
+    /// Sorted, filtered and the like, by an array of the elements.
+    private func rewrite(_ selector: String, _ argument: UnsafeMutableRawPointer?) {
+        guard let proxy, let array = ObjC.send(Arrays.autoreleased(proxy.elements), ObjC.selector("mutableCopy")) else { return }
+        _ = ObjC.send(array, ObjC.selector(selector), argument)
+        setArray(array)
+        ObjC.release(array)
+    }
+
+    @ObjCMethod("removeObjectsInArray:") func remove(contentsOf array: UnsafeMutableRawPointer?) { for value in Arrays.elements(array) { remove(value) } }
+    @ObjCMethod("removeObjectIdenticalTo:")
+    func remove(identicalTo value: UnsafeMutableRawPointer?) {
+        guard let proxy else { return }
+        for index in (0..<proxy.count).reversed() where proxy.element(index) == value { proxy.remove(at: index) }
+    }
+    @ObjCMethod("removeObjectsAtIndexes:") func remove(atIndexes indexes: UnsafeMutableRawPointer?) { rewrite("removeObjectsAtIndexes:", indexes) }
+    @ObjCMethod("sortUsingDescriptors:") func sort(descriptors: UnsafeMutableRawPointer?) { rewrite("sortUsingDescriptors:", descriptors) }
+    @ObjCMethod("sortUsingComparator:") func sort(comparator: UnsafeMutableRawPointer?) { rewrite("sortUsingComparator:", comparator) }
+    @ObjCMethod("filterUsingPredicate:") func filter(predicate: UnsafeMutableRawPointer?) { rewrite("filterUsingPredicate:", predicate) }
+
+    /// What only reads the array is asked of the elements as they are now.
+    @ObjCMethod("forwardingTargetForSelector:")
+    func forwardingTarget(for selector: ObjCSelector?) -> UnsafeMutableRawPointer? {
+        let array = Arrays.autoreleased(proxy?.elements ?? [])
+        guard let selector, KeyValueCoding.responds(array, selector.pointer.assumingMemoryBound(to: CChar.self)) else { return nil }
+        return array
     }
 
     /// An array of the elements as they are now.

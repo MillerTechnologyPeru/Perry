@@ -389,6 +389,18 @@ static void predicates(void) {
                                                         : [NSPredicate predicateWithFormat:format];
         say(@"subscript %@: %@ %d", format, indexed, [indexed evaluateWithObject:versions]);
     }
+
+    // A key given after a dot, as a string or a name.
+    NSDictionary *nested = @{@"a": @1, @"b": @{@"c": @1}, @"x y": @1, @"one": @"a"};
+    for (NSArray *dotted in @[@[@"self.%@ == %d", @"a", @1], @[@"self.%@ == 1", @"b.c"], @[@"SELF.%@ == 1", @"x y"], @[@"self.%K == 1", @"a"], @[@"b.%@ == 1", @"c"],
+                              @[@"b.%K == 1", @"c"], @[@"self.%@.c == 1", @"b"], @[@"%K.%@ == 1", @"b", @"c"], @[@"self.'a' == 1"], @[@"a == self.%@", @"a"],
+                              @[@"self . %@ == 2", @"a"], @[@"self.%@ == nil", @"none"]]) {
+        NSComparisonPredicate *predicate = (id)[NSPredicate predicateWithFormat:dotted[0] argumentArray:[dotted subarrayWithRange:NSMakeRange(1, dotted.count - 1)]];
+        NSExpression *left = predicate.leftExpression;
+        BOOL named = left.expressionType == NSKeyPathExpressionType;
+        say(@"dotted %@: %@ type %lu %@ %d", dotted[0], predicate, (unsigned long)left.expressionType, named ? left.keyPath : left.function,
+            [predicate evaluateWithObject:nested]);
+    }
 }
 
 static void expressions(void) {

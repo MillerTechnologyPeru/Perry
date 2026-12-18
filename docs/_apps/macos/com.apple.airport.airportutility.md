@@ -110,6 +110,24 @@ reports:
         caption: The Internet's details
       - url: https://github.com/user-attachments/assets/6b51a320-0997-4e7a-9784-a706a3a41783
         caption: Settings
+  - pr: 838
+    date: 2026-12-17
+    perry: "92853c19"
+    platform: macos
+    cpu: arm64
+    app_version: "6.3.9"
+    hardware: Lenovo Duet 3
+    os: Debian sid
+    level: 3
+    source: body
+    notes: >-
+      Signs in to an AirPort Time Capsule, keeps its password in the keychain
+      and shows the network, addresses, serial number, version and clients.
+      What it shows after a wrong password was not tried. The settings were
+      not opened.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/a32afe98-5a12-46b8-85a6-49baf476b2c6
+        caption: The base station after signing in, its names, serial number and clients removed
 ---
 
 The arm64 report ran the app's arm64e slice converted to arm64, as Perry runs

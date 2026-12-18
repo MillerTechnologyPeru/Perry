@@ -4,6 +4,7 @@
 // content view that takes the place of another. On iOS, an alert's text
 // fields and a cell's accessories while it is edited.
 
+#import <dlfcn.h>
 #import <Foundation/Foundation.h>
 #if TARGET_OS_OSX
 #import <AppKit/AppKit.h>
@@ -108,6 +109,387 @@ static void fits(float resistance) {
     [window orderOut:nil];
 }
 
+/// A secure field archived with an ordinary cell, as Interface Builder does
+/// for a text field whose class was changed, comes back with a secure one.
+static void secureFields(void) {
+    NSSecureTextField *field = [[NSSecureTextField alloc] initWithFrame:NSMakeRect(0, 0, 100, 22)];
+    NSTextFieldCell *plain = [[NSTextFieldCell alloc] initTextCell:@"secret"];
+    plain.placeholderString = @"Password";
+    plain.bezeled = plain.editable = plain.selectable = plain.drawsBackground = YES;
+    plain.alignment = NSTextAlignmentRight;
+    plain.font = [NSFont systemFontOfSize:17];
+    plain.formatter = [NSNumberFormatter new];
+    field.cell = plain;
+    NSData *archive = [NSKeyedArchiver archivedDataWithRootObject:field requiringSecureCoding:NO error:NULL];
+    NSKeyedUnarchiver *reader = [[NSKeyedUnarchiver alloc] initForReadingFromData:archive error:NULL];
+    reader.requiresSecureCoding = NO;
+    NSSecureTextField *read = [reader decodeObjectForKey:NSKeyedArchiveRootObjectKey];
+    NSTextFieldCell *cell = read.cell;
+    printf("secure field: cell %s, value '%s', placeholder %s, font %g, bezeled %d, editable %d, aligned %ld, background %d, formatter %d\n",
+           NSStringFromClass(cell.class).UTF8String, read.stringValue.UTF8String, cell.placeholderString.UTF8String, cell.font.pointSize,
+           cell.bezeled, cell.editable, (long)cell.alignment, cell.drawsBackground, cell.formatter != nil);
+}
+
+static NSTextField *field(NSWindow *window, NSTextField *field, NSString *name, CGFloat x, CGFloat y) {
+    field.frame = NSMakeRect(x, y, 90, 22);
+    field.identifier = name;
+    [window.contentView addSubview:field];
+    return field;
+}
+
+/// What has the keyboard in a window once it opens: the topmost, then
+/// leftmost, field that can be typed in, unless the window names one.
+static void firstFields(void) {
+    for (int named = 0; named < 2; named++) {
+        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(100, 100, 300, 200) styleMask:NSWindowStyleMaskTitled
+                                                         backing:NSBackingStoreBuffered defer:NO];
+        window.releasedWhenClosed = NO;
+        field(window, [NSTextField wrappingLabelWithString:@"Read"], @"selectable", 10, 170);
+        field(window, [NSTextField textFieldWithString:@""], @"disabled", 10, 140).enabled = NO;
+        field(window, [NSTextField textFieldWithString:@""], @"hidden", 10, 110).hidden = YES;
+        NSTextField *lower = field(window, [NSTextField textFieldWithString:@""], @"lower", 10, 20);
+        field(window, [NSTextField textFieldWithString:@""], @"right", 150, 60);
+        field(window, [NSSecureTextField new], @"left", 10, 60);
+        if (named) window.initialFirstResponder = lower;
+        [window orderFront:nil];
+        [window becomeKeyWindow];
+        NSResponder *first = window.firstResponder;
+        if ([first isKindOfClass:NSTextView.class]) first = (NSResponder *)((NSTextView *)first).delegate;
+        printf("opens in: %s\n", [first isKindOfClass:NSView.class] ? ((NSView *)first).identifier.UTF8String : "nothing");
+        [window resignKeyWindow];
+        [window orderOut:nil];
+    }
+}
+
+@interface Porter : NSWindowController
+@end
+@implementation Porter
+- (NSString *)windowNibName { return @"Nowhere"; }
+- (void)loadWindow {
+    printf("loading; ");
+    self.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 100, 100) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:YES];
+}
+@end
+
+/// The window a document's sheets go on: its first controller's, loaded if need be.
+static void documentWindows(void) {
+    NSDocument *document = [NSDocument new];
+    printf("no controllers: window %d\n", document.windowForSheet != nil);
+    for (int count = 0; count < 2; count++) [document addWindowController:[Porter new]];
+    NSArray<NSWindowController *> *controllers = document.windowControllers;
+    (void)controllers[1].window;
+    printf("second loaded %d, first %d\n", controllers[1].windowLoaded, controllers[0].windowLoaded);
+    NSWindow *window = document.windowForSheet;
+    printf("for sheets: the first's %d, loaded %d, again the same %d\n", window == controllers[0].window, controllers[0].windowLoaded,
+           window == document.windowForSheet);
+}
+
+/// What controls are bound to.
+@interface Ledger : NSObject
+@property (strong) NSArray *names, *things, *rows;
+@property NSInteger index, tag;
+@property (strong) id object, value, text, total;
+@property BOOL first, second;
+@property (strong) NSNumber *maybe;
+@property (strong) NSString *tab;
+@end
+@implementation Ledger
+@end
+
+@interface Capitals : NSValueTransformer
+@end
+@implementation Capitals
++ (Class)transformedValueClass { return NSString.class; }
++ (BOOL)allowsReverseTransformation { return NO; }
+- (id)transformedValue:(id)value {
+    if ([value isKindOfClass:NSArray.class]) return [NSString stringWithFormat:@"<array of %lu>", (unsigned long)((NSArray *)value).count];
+    return value ? [[value description] uppercaseString] : @"(none)";
+}
+@end
+
+@interface Exclaimer : NSValueTransformer
+@end
+@implementation Exclaimer
+- (id)transformedValue:(id)value {
+    NSMutableArray *all = [NSMutableArray array];
+    for (id each in value) [all addObject:[NSString stringWithFormat:@"%@!", each]];
+    return all;
+}
+@end
+
+static NSPopUpButton *popUp(NSArray *titles) {
+    NSPopUpButton *button = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 200, 30) pullsDown:NO];
+    [button addItemsWithTitles:titles];
+    for (NSInteger index = 0; index < button.numberOfItems; index++) [button itemAtIndex:index].tag = 10 * index;
+    return button;
+}
+
+static void reportItems(const char *label, NSPopUpButton *button) {
+    printf("%s:", label);
+    for (NSMenuItem *item in button.itemArray) {
+        printf(" [%s %s %ld]", item.title.UTF8String, [item.representedObject description].UTF8String ?: "-", (long)item.tag);
+    }
+    printf(" selected %ld\n", (long)button.indexOfSelectedItem);
+}
+
+static void boundPopUps(void) {
+    Ledger *ledger = [Ledger new];
+    ledger.names = @[ @"one", @"two", @"three" ];
+    ledger.index = 1;
+    NSPopUpButton *button = popUp(@[ @"old", @"older" ]);
+    [button bind:@"selectedIndex" toObject:ledger withKeyPath:@"index" options:nil];
+    [button bind:@"contentValues" toObject:ledger withKeyPath:@"names" options:nil];
+    reportItems("values", button);
+    ledger.index = 2;
+    reportItems("index 2", button);
+    ledger.names = @[ @"x", @"x" ];
+    reportItems("fewer", button);
+    ledger.index = 0;
+    reportItems("index 0", button);
+    ledger.names = nil;
+    reportItems("no values", button);
+
+    ledger.things = @[ @"1", @"2", @"3" ];
+    ledger.object = @"2";
+    button = popUp(@[]);
+    [button bind:@"content" toObject:ledger withKeyPath:@"things" options:nil];
+    reportItems("content", button);
+    [button bind:@"contentObjects" toObject:ledger withKeyPath:@"things" options:nil];
+    [button bind:@"contentValues" toObject:ledger withKeyPath:@"things.description" options:nil];
+    [button bind:@"selectedObject" toObject:ledger withKeyPath:@"object" options:nil];
+    printf("objects: selected %ld", (long)button.indexOfSelectedItem);
+    ledger.object = @"3";
+    printf(", then %ld", (long)button.indexOfSelectedItem);
+    ledger.object = @"9";
+    printf(", one it lacks %ld %s", (long)button.indexOfSelectedItem, button.titleOfSelectedItem.UTF8String);
+    ledger.object = nil;
+    printf(", none %ld %s\n", (long)button.indexOfSelectedItem, button.titleOfSelectedItem.UTF8String);
+
+    ledger.value = @"B";
+    button = popUp(@[ @"A", @"B", @"C" ]);
+    [button bind:@"selectedValue" toObject:ledger withKeyPath:@"value" options:nil];
+    reportItems("value B", button);
+    ledger.value = @"Z";
+    reportItems("value Z", button);
+    ledger.value = @"C";
+    reportItems("value C", button);
+
+    ledger.tag = 20;
+    button = popUp(@[ @"A", @"B", @"C" ]);
+    [button bind:@"selectedTag" toObject:ledger withKeyPath:@"tag" options:nil];
+    printf("tag 20: %ld", (long)button.indexOfSelectedItem);
+    ledger.tag = 99;
+    printf(", 99: %ld of %ld", (long)button.indexOfSelectedItem, (long)button.numberOfItems);
+    ledger.tag = 10;
+    printf(", 10: %ld of %ld\n", (long)button.indexOfSelectedItem, (long)button.numberOfItems);
+
+    NSComboBox *combo = [[NSComboBox alloc] initWithFrame:NSMakeRect(0, 0, 200, 26)];
+    combo.stringValue = @"mine";
+    [combo bind:@"contentValues" toObject:ledger withKeyPath:@"things" options:@{ NSValueTransformerBindingOption : [Exclaimer new] }];
+    printf("combo box: %s, text %s\n", [combo.objectValues componentsJoinedByString:@" "].UTF8String, combo.stringValue.UTF8String);
+}
+
+/// A nib writes -1 for a placeholder that isn't set, which counts as yes.
+static void boundConditions(void) {
+    Ledger *ledger = [Ledger new];
+    NSDictionary *options = @{ NSNullPlaceholderBindingOption : @-1 };
+    NSButton *button = [[NSButton alloc] initWithFrame:NSMakeRect(0, 0, 100, 30)];
+    ledger.first = YES;
+    [button bind:@"enabled" toObject:ledger withKeyPath:@"first" options:nil];
+    printf("enabled: %d", button.enabled);
+    [button bind:@"enabled2" toObject:ledger withKeyPath:@"second" options:options];
+    printf(", and no %d", button.enabled);
+    ledger.second = YES;
+    printf(", both %d", button.enabled);
+    [button bind:@"enabled3" toObject:ledger withKeyPath:@"maybe" options:options];
+    printf(", and nothing %d", button.enabled);
+    ledger.maybe = @NO;
+    printf(", and no %d\n", button.enabled);
+    ledger.first = ledger.second = NO;
+    [button bind:@"hidden" toObject:ledger withKeyPath:@"first" options:nil];
+    [button bind:@"hidden2" toObject:ledger withKeyPath:@"second" options:options];
+    printf("hidden: neither %d", button.hidden);
+    ledger.second = YES;
+    printf(", second %d", button.hidden);
+    ledger.second = NO;
+    ledger.maybe = nil;
+    [button bind:@"hidden3" toObject:ledger withKeyPath:@"maybe" options:options];
+    printf(", nothing %d\n", button.hidden);
+}
+
+static void boundTabsAndText(void) {
+    Ledger *ledger = [Ledger new];
+    NSTabView *tabs = [[NSTabView alloc] initWithFrame:NSMakeRect(0, 0, 200, 200)];
+    for (NSString *name in @[ @"u", @"v", @"w" ]) {
+        NSTabViewItem *item = [[NSTabViewItem alloc] initWithIdentifier:name];
+        item.label = [name stringByAppendingString:@" tab"];
+        [tabs addTabViewItem:item];
+    }
+    ledger.tab = @"v";
+    [tabs bind:@"selectedIdentifier" toObject:ledger withKeyPath:@"tab" options:nil];
+    printf("tab: %s", [tabs.selectedTabViewItem.identifier UTF8String]);
+    ledger.tab = @"none of them";
+    printf(", one it lacks %s", [tabs.selectedTabViewItem.identifier UTF8String]);
+    ledger.tab = nil;
+    printf(", nothing %s", [tabs.selectedTabViewItem.identifier UTF8String]);
+    [tabs selectTabViewItemAtIndex:2];
+    printf(", chosen %s", ledger.tab.UTF8String);
+    [tabs unbind:@"selectedIdentifier"];
+    ledger.value = @"u tab";
+    [tabs bind:@"selectedLabel" toObject:ledger withKeyPath:@"value" options:nil];
+    printf(", by label %s\n", [tabs.selectedTabViewItem.identifier UTF8String]);
+
+    NSString *pattern = @"%{value1}@ of %{value2}@.";
+    NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 200, 22)];
+    ledger.text = @"12";
+    ledger.total = @5;
+    [field bind:@"displayPatternValue1" toObject:ledger withKeyPath:@"text" options:@{ NSDisplayPatternBindingOption : pattern }];
+    printf("pattern: %s", field.stringValue.UTF8String);
+    [field bind:@"displayPatternValue2" toObject:ledger withKeyPath:@"total"
+        options:@{ NSDisplayPatternBindingOption : pattern, NSNullPlaceholderBindingOption : @"none" }];
+    printf(" %s", field.stringValue.UTF8String);
+    ledger.total = nil;
+    printf(" %s", field.stringValue.UTF8String);
+    ledger.text = nil;
+    printf(" %s\n", field.stringValue.UTF8String);
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 100, 100) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:YES];
+    ledger.text = @"Base";
+    [window bind:@"displayPatternTitle1" toObject:ledger withKeyPath:@"text" options:@{ NSDisplayPatternBindingOption : @"%{title1}@" }];
+    printf("title: %s; %s %s %s %s %s\n", window.title.UTF8String, NSDisplayPatternTitleBinding.UTF8String, NSDisplayPatternValueBinding.UTF8String,
+           NSContentObjectsBinding.UTF8String, NSSelectedIdentifierBinding.UTF8String, NSSelectedLabelBinding.UTF8String);
+}
+
+static void reportRows(const char *label, NSTableView *table) {
+    printf("%s: %ld rows:", label, (long)table.numberOfRows);
+    for (NSInteger row = 0; row < table.numberOfRows; row++) {
+        printf(" |");
+        for (NSInteger column = 0; column < table.numberOfColumns; column++) {
+            printf(" %s", ((NSCell *)[table preparedCellAtColumn:column row:row]).stringValue.UTF8String);
+        }
+    }
+    printf("; selected %ld\n", (long)table.selectedRow);
+}
+
+/// Columns bound to keys of an array controller's objects: each row's is
+/// transformed by itself, and the table's selection is the controller's.
+static void boundColumns(void) {
+    Ledger *ledger = [Ledger new];
+    ledger.rows = @[ [@{ @"name" : @"ann", @"kind" : @"x" } mutableCopy], [@{ @"name" : @"bob" } mutableCopy],
+                     [@{ @"name" : @"cy", @"kind" : @"z" } mutableCopy] ];
+    NSArrayController *controller = [NSArrayController new];
+    printf("empty: can add %d, remove %d\n", controller.canAdd, controller.canRemove);
+    [controller bind:@"contentArray" toObject:ledger withKeyPath:@"rows" options:nil];
+    NSTableView *table = [[NSTableView alloc] initWithFrame:NSMakeRect(0, 0, 200, 200)];
+    for (NSString *key in @[ @"name", @"kind" ]) [table addTableColumn:[[NSTableColumn alloc] initWithIdentifier:key]];
+    [table.tableColumns[0] bind:@"value" toObject:controller withKeyPath:@"arrangedObjects.name" options:nil];
+    [table.tableColumns[1] bind:@"value" toObject:controller withKeyPath:@"arrangedObjects.kind"
+                        options:@{ NSValueTransformerBindingOption : [Capitals new] }];
+    reportRows("bound", table);
+    controller.selectionIndex = 2;
+    reportRows("controller selects", table);
+    [table selectRowIndexes:[NSIndexSet indexSetWithIndex:1] byExtendingSelection:NO];
+    printf("table selects: controller has %lu\n", (unsigned long)controller.selectionIndex);
+    [ledger.rows[0] setValue:@"changed" forKey:@"name"];
+    ledger.rows = [ledger.rows subarrayWithRange:NSMakeRange(0, 2)];
+    reportRows("fewer", table);
+    ledger.rows = @[ ledger.rows[1] ];
+    printf("the same object: %lu, can remove %d", (unsigned long)controller.selectionIndex, controller.canRemove);
+    controller.selectionIndexes = [NSIndexSet indexSet];
+    printf(", none selected %d\n", controller.canRemove);
+    printf("bound too: content %d, selection %d\n", [table infoForBinding:@"content"] != nil, [table infoForBinding:@"selectionIndexes"] != nil);
+}
+
+static void textAndPaths(void) {
+    NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
+    printf("tightening: %g", style.tighteningFactorForTruncation);
+    style.tighteningFactorForTruncation = 0.25;
+    printf(", set %g\n", ((NSParagraphStyle *)[style copy]).tighteningFactorForTruncation);
+    NSBezierPath *path = [NSBezierPath bezierPath];
+    NSPoint points[] = { { 1, 2 }, { 3, 4 }, { 5, 0 } };
+    [path appendBezierPathWithPoints:points count:3];
+    printf("points: %ld elements in %s", (long)path.elementCount, NSStringFromRect(path.bounds).UTF8String);
+    [path appendBezierPathWithPoints:points count:2];
+    printf(", then %ld, the 4th %lu\n", (long)path.elementCount, (unsigned long)[path elementAtIndex:3]);
+    NSTextView *view = [[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)];
+    view.string = @"hello";
+    [view setTextColor:NSColor.redColor range:NSMakeRange(1, 2)];
+    [view setFont:[NSFont systemFontOfSize:30] range:NSMakeRange(0, 1)];
+    NSRange range;
+    NSColor *color = [view.textStorage attribute:NSForegroundColorAttributeName atIndex:1 effectiveRange:&range];
+    printf("text: red %d at %s, size %g\n", [color isEqual:NSColor.redColor], NSStringFromRange(range).UTF8String,
+           ((NSFont *)[view.textStorage attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL]).pointSize);
+}
+
+@interface FleetingField : NSTextField
+@end
+@implementation FleetingField
+- (void)dealloc { printf("field gone; "); }
+@end
+
+@interface RowViews : NSObject <NSTableViewDelegate>
+@end
+@implementation RowViews
+- (NSView *)tableView:(NSTableView *)table viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
+    return [[NSTableCellView alloc] initWithFrame:NSMakeRect(0, 0, 50, 17)];
+}
+@end
+
+/// A control's bindings go with it; a row's view is given the row's whole
+/// object, whatever key its column is bound to.
+static void boundViews(void) {
+    Ledger *ledger = [Ledger new];
+    ledger.text = @"first";
+    @autoreleasepool {
+        FleetingField *field = [[FleetingField alloc] initWithFrame:NSMakeRect(0, 0, 100, 22)];
+        [field bind:@"value" toObject:ledger withKeyPath:@"text" options:nil];
+        printf("%s; ", field.stringValue.UTF8String);
+    }
+    ledger.text = @"second";
+    printf("changed after it\n");
+
+    NSArrayController *controller = [NSArrayController new];
+    controller.content = @[ @{ @"name" : @"ann" } ];
+    RowViews *delegate = [RowViews new];
+    NSTableView *table = [[NSTableView alloc] initWithFrame:NSMakeRect(0, 0, 200, 200)];
+    [table addTableColumn:[[NSTableColumn alloc] initWithIdentifier:@"name"]];
+    table.delegate = delegate;
+    [table.tableColumns[0] bind:@"value" toObject:controller withKeyPath:@"arrangedObjects.name" options:nil];
+    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 200, 200)];
+    scroll.documentView = table;
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 200, 200) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+    window.contentView = scroll;
+    [window display];
+    NSTableCellView *view = [table viewAtColumn:0 row:0 makeIfNecessary:YES];
+    printf("row's view: %s\n", [[view.objectValue valueForKey:@"name"] UTF8String]);
+}
+
+extern NSString *NSLocalizedFileSizeDescription(long long, NSNumberFormatter *, unsigned);
+
+/// What a program that keeps a password calls: who may use it, and the
+/// passwords of Wi-Fi networks, here of one that isn't known.
+static void passwords(void) {
+    void *security = dlopen("/System/Library/Frameworks/Security.framework/Security", RTLD_NOW);
+    void *wifi = dlopen("/System/Library/Frameworks/CoreWLAN.framework/CoreWLAN", RTLD_NOW);
+    int (*group)(const char *, void *, CFTypeRef *) = dlsym(security, "SecTrustedApplicationCreateApplicationGroup");
+    int (*create)(CFStringRef, CFArrayRef, CFTypeRef *) = dlsym(security, "SecAccessCreate");
+    CFTypeID (*groupType)(void) = dlsym(security, "SecTrustedApplicationGetTypeID"), (*accessType)(void) = dlsym(security, "SecAccessGetTypeID");
+    CFTypeRef application = NULL, access = NULL;
+    printf("group: %d", group("AirPort", NULL, &application));
+    printf(", its type %d\n", application && CFGetTypeID(application) == groupType());
+    printf("access: %d", create(CFSTR("Password"), (__bridge CFArrayRef)@[(__bridge id)application], &access));
+    printf(", its type %d, no name %d, no result %d\n", access && CFGetTypeID(access) == accessType(), create(NULL, NULL, &access),
+           create(CFSTR("Password"), NULL, NULL));
+    int (*find)(NSInteger, NSData *, NSString **) = dlsym(wifi, "CWKeychainFindWiFiPassword");
+    int (*delete)(NSInteger, NSData *) = dlsym(wifi, "CWKeychainDeleteWiFiPassword");
+    NSData *network = [@"no such network" dataUsingEncoding:NSUTF8StringEncoding];
+    printf("Wi-Fi password: %d, nowhere %d, of nothing %d, deleted %d\n", find(2, network, NULL), find(0, network, NULL), find(2, nil, NULL),
+           delete(2, network));
+    long long sizes[] = {0, 1, 999, 1500, 123456789, 500107862016, 1999390000000};
+    for (int i = 0; i < 7; i++)
+        printf("%s = %s + %s\n", NSLocalizedFileSizeDescription(sizes[i], nil, 0).UTF8String,
+               NSLocalizedFileSizeDescription(sizes[i], nil, 0x20000000).UTF8String, NSLocalizedFileSizeDescription(sizes[i], nil, 0x40000000).UTF8String);
+}
+
 /// A controller whose -init names its nib, as a nib's own objects are made.
 @interface Lobby : NSWindowController
 @end
@@ -194,6 +576,16 @@ int main(void) {
         contentViews();
         shadows();
     controllers();
+    secureFields();
+    firstFields();
+    passwords();
+    documentWindows();
+    boundPopUps();
+    boundConditions();
+    boundTabsAndText();
+    boundColumns();
+    boundViews();
+    textAndPaths();
     NSMenu *bar = [[NSMenu alloc] initWithTitle:@"Main"];
     [bar addItemWithTitle:@"Bellhop" action:nil keyEquivalent:@""].submenu = [[NSMenu alloc] initWithTitle:@"Bellhop"];
     NSApp.mainMenu = bar;

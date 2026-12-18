@@ -2154,6 +2154,13 @@ open class NSBezierPath: NSObject {
         if let path { CG.release(path) }
         path = CG.pathCreateMutable()
     }
+    /// The points joined by lines, from where the path is if it has started.
+    @ObjCMethod("appendBezierPathWithPoints:count:")
+    func append(points: UnsafePointer<CGPoint>?, count: Int) {
+        guard let points, count > 0 else { return }
+        let starts = elementCount() == 0
+        for index in 0..<count { starts && index == 0 ? move(to: points[index]) : line(to: points[index]) }
+    }
     @ObjCMethod("appendBezierPath:") func append(_ other: NSBezierPath?) { if let path, let other = other?.path { CG.pathAddPath(path, nil, other) } }
     @ObjCMethod("appendBezierPathWithRect:") func appendRect(_ rect: CGRect) { if let path { CG.pathAddRect(path, nil, rect) } }
     @ObjCMethod("appendBezierPathWithOvalInRect:") func appendOval(in rect: CGRect) { if let path { CG.pathAddEllipseInRect(path, nil, rect) } }

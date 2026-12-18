@@ -116,16 +116,35 @@ final class Keychain: @unchecked Sendable {
                     close(descriptor)
                 }
             }
+            // Files written before were readable by all.
+            chmod(path, 0o600)
             let original = FileManager.default.contents(atPath: path)
             var store = original.flatMap { try? JSONDecoder().decode(Store.self, from: $0) } ?? Store()
             let result = body(&store)
             if let encoded = try? JSONEncoder().encode(store), encoded != original {
                 let temporary = path + ".tmp"
-                if FileManager.default.createFile(atPath: temporary, contents: encoded) {
-                    rename(temporary, path)
-                }
+                if Self.write(encoded, to: temporary) { rename(temporary, path) }
             }
             return result
+        }
+    }
+
+    /// Writes a new file that only its user can read, as what it holds is
+    /// not encrypted.
+    private static func write(_ contents: Data, to path: String) -> Bool {
+        unlink(path)
+        let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { return false }
+        defer { close(descriptor) }
+        return contents.withUnsafeBytes { bytes in
+            var done = 0
+            while done < bytes.count {
+                let count = Glibc.write(descriptor, bytes.baseAddress! + done, bytes.count - done)
+                if count < 0, errno == EINTR { continue }
+                guard count > 0 else { return false }
+                done += count
+            }
+            return true
         }
     }
 
@@ -135,6 +154,7 @@ final class Keychain: @unchecked Sendable {
     static func isControl(_ key: String) -> Bool {
         key == ItemKeys.kSecClass || key.hasPrefix("r_") || key.hasPrefix("m_") || key.hasPrefix("u_") || key.hasPrefix("v_")
             || key == ItemKeys.kSecUseDataProtectionKeychain || key == ItemKeys.kSecAttrAccessControl
+            || key == ItemKeys.kSecAttrAccess
             || key == ItemKeys.kSecAttrIsPermanent || key == ItemKeys.kSecAttrTokenID
     }
 

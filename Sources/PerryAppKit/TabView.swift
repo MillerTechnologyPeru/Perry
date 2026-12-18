@@ -280,6 +280,7 @@ open class NSTabView: NSView {
         showSelected()
         if let first = item.initialFirstResponder { _ = window?.makeFirstResponder(first) }
         tell("tabView:didSelectTabViewItem:", item)
+        BindingTable.pushChoice(of: self)
     }
 
     @ObjCMethod("selectTabViewItemAtIndex:")

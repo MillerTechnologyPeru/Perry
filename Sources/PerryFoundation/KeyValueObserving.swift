@@ -211,10 +211,13 @@ enum KeyValueObserving {
         var keys: Set<String> = []
         triggers(cls, KeyValueCoding.usesLiteralKeys(object) ? observance.keyPath : observance.first, into: &keys)
         observance.triggers = keys
-        let subclass = subclass(of: cls)
-        for key in keys { notify(subclass, original: cls, key: key) }
         locked { observances[object, default: []].append(observance) }
-        if ObjC.objectGetClass(object) != subclass { _ = ObjC.objectSetClass(object, subclass) }
+        // A constant never changes, and is in memory that can't be written.
+        if !isConstant(cls) {
+            let subclass = subclass(of: cls)
+            for key in keys { notify(subclass, original: cls, key: key) }
+            if ObjC.objectGetClass(object) != subclass { _ = ObjC.objectSetClass(object, subclass) }
+        }
         hook(observance, object)
     }
 
@@ -254,7 +257,16 @@ enum KeyValueObserving {
             observances[object] = nil
             return true
         }
-        if empty { _ = ObjC.objectSetClass(object, original(object)) }
+        if empty, !isConstant(original(object)) { _ = ObjC.objectSetClass(object, original(object)) }
+    }
+
+    static func isObserved(_ object: id) -> Bool { locked { !(observances[object] ?? []).isEmpty } }
+
+    /// Whether the class is that of the strings, numbers, arrays and
+    /// dictionaries a compiler writes into a program.
+    static func isConstant(_ cls: Class) -> Bool {
+        let name = ObjC.name(ofClass: UnsafeMutableRawPointer(cls))
+        return name.hasPrefix("NSConstant") || name == "__NSCFConstantString"
     }
 
     /// Observes the rest of a key path on the object the first key leads to.

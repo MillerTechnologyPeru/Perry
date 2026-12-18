@@ -470,6 +470,8 @@ enum TypeIDs {
     static let policy: UInt = 0x5345_0004
     static let accessControl: UInt = 0x5345_0005
     static let identity: UInt = 0x5345_0006
+    static let access: UInt = 0x5345_0007
+    static let trustedApplication: UInt = 0x5345_0008
 }
 
 enum Keys {

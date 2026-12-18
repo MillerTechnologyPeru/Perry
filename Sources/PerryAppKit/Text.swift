@@ -644,6 +644,7 @@ open class NSParagraphStyle: NSObject {
     var lineHeightMultiple: CGFloat = 0
     var baseWritingDirection = -1
     var hyphenationFactor: Float = 0
+    var tighteningFactorForTruncation: Float = 0
     var allowsDefaultTighteningForTruncation = true
     var tabStops: NSObject?
     var textBlocks: NSObject?
@@ -744,6 +745,7 @@ open class NSParagraphStyle: NSObject {
         (copy.paragraphSpacingBefore, copy.firstLineHeadIndent, copy.headIndent, copy.tailIndent) =
             (paragraphSpacingBefore, firstLineHeadIndent, headIndent, tailIndent)
         (copy.minimumLineHeight, copy.maximumLineHeight, copy.lineHeightMultiple) = (minimumLineHeight, maximumLineHeight, lineHeightMultiple)
+        copy.tighteningFactorForTruncation = tighteningFactorForTruncation
         (copy.baseWritingDirection, copy.hyphenationFactor, copy.tabStops, copy.defaultTabInterval) =
             (baseWritingDirection, hyphenationFactor, tabStops, defaultTabInterval)
         (copy.textBlocks, copy.textLists) = (textBlocks, textLists)
@@ -780,6 +782,7 @@ open class NSParagraphStyle: NSObject {
     @ObjCMethod("lineHeightMultiple") func styleLineHeightMultiple() -> CGFloat { lineHeightMultiple }
     @ObjCMethod("baseWritingDirection") func styleBaseWritingDirection() -> Int { baseWritingDirection }
     @ObjCMethod("hyphenationFactor") func styleHyphenationFactor() -> Float { hyphenationFactor }
+    @ObjCMethod("tighteningFactorForTruncation") func styleTighteningFactor() -> Float { tighteningFactorForTruncation }
     @ObjCMethod("allowsDefaultTighteningForTruncation") func styleAllowsTightening() -> Bool { allowsDefaultTighteningForTruncation }
     @ObjCMethod("tabStops") func styleTabStops() -> NSObject { tabStops ?? NSMutableArray.empty() }
     @ObjCMethod("defaultTabInterval") func styleDefaultTabInterval() -> CGFloat { defaultTabInterval }
@@ -804,6 +807,7 @@ open class NSMutableParagraphStyle: NSParagraphStyle {
     @ObjCMethod("setLineHeightMultiple:") func setLineHeightMultiple(_ value: CGFloat) { lineHeightMultiple = value }
     @ObjCMethod("setBaseWritingDirection:") func setBaseWritingDirection(_ value: Int) { baseWritingDirection = value }
     @ObjCMethod("setHyphenationFactor:") func setHyphenationFactor(_ value: Float) { hyphenationFactor = value }
+    @ObjCMethod("setTighteningFactorForTruncation:") func setTighteningFactor(_ value: Float) { tighteningFactorForTruncation = value }
     @ObjCMethod("setAllowsDefaultTighteningForTruncation:") func setAllowsTightening(_ value: Bool) { allowsDefaultTighteningForTruncation = value }
     @ObjCMethod("addTabStop:") func addTabStop(_ stop: NSTextTab?) {
         guard let stop else { return }
