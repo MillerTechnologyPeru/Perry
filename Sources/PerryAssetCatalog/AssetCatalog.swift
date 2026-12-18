@@ -784,9 +784,11 @@ public final class CompiledAssetCatalog {
     }
 
     /// CoreUI's compression: none 0, LZVN 3 and LZFSE 4, which the LZFSE
-    /// decoder reads both of.
+    /// decoder reads both of when they are in LZFSE's container. Older
+    /// catalogs (iTunes 12's) keep LZVN bare, without it.
     private func decompress(_ range: Range<Int>, _ compression: Int, capacity: Int) -> [UInt8]? {
         if compression == 0 { return Array(bytes[range]) }
+        if compression == 3 { return expand(range, capacity: capacity) }
         guard compression == 3 || compression == 4, let decode = CompiledAssetCatalog.decode else { return nil }
         var output = [UInt8](repeating: 0, count: capacity)
         let written = bytes.withUnsafeBufferPointer { source in
