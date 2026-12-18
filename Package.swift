@@ -1056,6 +1056,16 @@ if Context.environment["PERRY_ANDROID"] == "1" {
         }
         package.dependencies.append(.package(path: silica))
     }
+    // AppKit's native views on Android (AndroidViewHost) call Android's View classes through swift-java. It asks for
+    // swift-syntax 603 and Cacao for 604: PERRY_ANDROID_SWIFTJAVA is a copy that accepts both.
+    if let swiftJava = Context.environment["PERRY_ANDROID_SWIFTJAVA"] {
+        package.dependencies.append(.package(path: swiftJava))
+    } else {
+        package.dependencies.append(.package(url: "https://github.com/swiftlang/swift-java.git", branch: "main"))
+    }
+    for target in package.targets where target.name == "PerryAppKit" {
+        target.dependencies.append(.product(name: "SwiftJavaStatic", package: "swift-java"))
+    }
     // D-Bus is the desktop's; Android's services replace it. Targets that use it get stubs with the same API.
     for target in package.targets where target.name == "PerryDesktopNotifications" {
         target.path = "Sources/AndroidStubs/PerryDesktopNotifications"
