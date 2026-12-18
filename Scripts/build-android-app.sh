@@ -41,6 +41,27 @@ if [ -n "${PERRY_ANDROID_BUNDLE:-}" ]; then
 fi
 echo "app id $package"
 
+# The launcher icon, from the bundle's: a macOS app's CFBundleIconFile (an .icns), or an iOS app's largest
+# CFBundleIcons PNG, made into a PNG for each density. Without one the app has Android's own.
+icon=
+if [ -n "${PERRY_ANDROID_BUNDLE:-}" ]; then
+    if [ $family = macos ]; then
+        name=$(plutil -extract CFBundleIconFile raw -o - $plist 2>/dev/null || true)
+        [ -n "$name" ] && icon=$bundle/Contents/Resources/${name%.icns}.icns
+    else
+        files=$(plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconFiles json -o - $plist 2>/dev/null | python3 -c 'import json,sys; print(" ".join(json.load(sys.stdin)))' 2>/dev/null || true)
+        best=0
+        for name in ${=files}; do
+            for candidate in $bundle/$name $bundle/$name.png $bundle/$name*.png(N); do
+                [ -f $candidate ] || continue
+                width=$(sips -g pixelWidth $candidate 2>/dev/null | awk '/pixelWidth/ {print $2}')
+                [ "${width:-0}" -gt $best ] && { best=$width; icon=$candidate; }
+            done
+        done
+    fi
+    [ -f "$icon" ] || icon=
+fi
+
 rm -rf $work; mkdir -p $work/java/org/libsdl/app $work/java/dev/perry/app $work/classes $work/dex $work/lib/arm64-v8a
 
 # Java: SDL's activity classes and Perry's.
@@ -81,8 +102,19 @@ for library in $work/lib/arm64-v8a/*.so; do $llvm/bin/llvm-strip --strip-unneede
 keystore=${PERRY_ANDROID_KEYSTORE:-$HOME/.android/perry-debug.jks}
 mkdir -p ${keystore:h}
 [ -f $keystore ] || keytool -genkeypair -keystore $keystore -storepass android -keypass android -alias debug -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Perry Debug" >/dev/null 2>&1
-python3 -c 'import sys; print(open(sys.argv[1]).read().replace("@PACKAGE@", sys.argv[2]).replace("@LABEL@", sys.argv[3].replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;")), end="")' $root/Android/App/AndroidManifest.xml $package $label > $work/AndroidManifest.xml
-$tools/aapt2 link -o $work/base.apk -I $platform --manifest $work/AndroidManifest.xml --min-sdk-version 28 --target-sdk-version 35
+python3 -c 'import sys; print(open(sys.argv[1]).read().replace("@PACKAGE@", sys.argv[2]).replace("@LABEL@", sys.argv[3].replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;")).replace("@ICON@", "android:icon=\"@mipmap/ic_launcher\"" if sys.argv[4] else ""), end="")' $root/Android/App/AndroidManifest.xml $package $label "$icon" > $work/AndroidManifest.xml
+resources=()
+if [ -n "$icon" ]; then
+    echo "icon ${icon#$bundle/}"
+    sips -s format png $icon --out $work/icon.png >/dev/null
+    for density in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+        mkdir -p $work/res/mipmap-${density%:*}
+        sips -z ${density#*:} ${density#*:} $work/icon.png --out $work/res/mipmap-${density%:*}/ic_launcher.png >/dev/null
+    done
+    $tools/aapt2 compile --dir $work/res -o $work/res.zip
+    resources=($work/res.zip)
+fi
+$tools/aapt2 link -o $work/base.apk -I $platform --manifest $work/AndroidManifest.xml --min-sdk-version 28 --target-sdk-version 35 $resources
 cp $work/dex/classes.dex $work/classes.dex
 cp $work/base.apk $work/app.apk
 (cd $work && zip -q -0 -r app.apk lib classes.dex)
