@@ -1460,6 +1460,14 @@ open class NSView: NSResponder {
             if scale.width != 1 || scale.height != 1 { CG.scaleCTM(context, scale.width, scale.height) }
             CG.translateCTM(context, -boundsOrigin.x, -boundsOrigin.y)
             Send.void(objcObject, "viewWillDraw")
+            // AppKit draws the window's background into its content view,
+            // so a view that clears (iTunes 12's menus) can see through it.
+            if let window, window.drawsBackgroundInContentView, window.contentView === self {
+                CG.saveGState(context)
+                CG.setFill(context, window.background)
+                CG.fillRect(context, bounds)
+                CG.restoreGState(context)
+            }
             let previous = NSView.focused
             NSView.focused = objcObject
             defer { NSView.focused = previous }
