@@ -1,0 +1,1 @@
+Foghorn needs MobileWiFi, which macOS lacks and only Perry's fake NetworkManager provides.
