@@ -494,7 +494,15 @@ open class MTLRenderPipelineDescriptor: NSObject {
     @ObjCMethod("setVertexFunction:") func setVertexFunction(_ function: MTLFunction?) { vertexFunction = function }
     @ObjCMethod("fragmentFunction") func getFragmentFunction() -> MTLFunction? { fragmentFunction }
     @ObjCMethod("setFragmentFunction:") func setFragmentFunction(_ function: MTLFunction?) { fragmentFunction = function }
-    @ObjCMethod("vertexDescriptor") func vertexDescriptor() -> MTLVertexDescriptor? { vertex }
+    /// The vertex descriptor, made empty on first use as Metal makes it: an
+    /// app configures it through the getter's result
+    /// (`descriptor.vertexDescriptor.attributes[0].format = …`) as often as
+    /// it sets one. Age of Empires II makes every pipeline so, and without a
+    /// descriptor its stage-in shaders had no attributes to read.
+    @ObjCMethod("vertexDescriptor") func vertexDescriptor() -> MTLVertexDescriptor? {
+        if vertex == nil { vertex = MTLVertexDescriptor() }
+        return vertex
+    }
     @ObjCMethod("setVertexDescriptor:") func setVertexDescriptor(_ descriptor: MTLVertexDescriptor?) {
         vertex = descriptor?.copy(zone: nil)
     }

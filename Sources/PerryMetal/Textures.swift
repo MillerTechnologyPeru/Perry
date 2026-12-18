@@ -67,6 +67,8 @@ open class MTLTexture: NSObject, MTLTextureProtocol {
     /// The IOSurface (retained) the texture was made over, and its plane.
     var surface: UnsafeMutableRawPointer?
     var surfacePlane = 0
+    /// The bytes counted in the device's allocated size; a view shares its parent's.
+    private var counted = 0
 
     init(handle: perry_m2v_handle, device: MTLDevice, parent: MTLTexture? = nil) {
         self.handle = handle
@@ -74,9 +76,14 @@ open class MTLTexture: NSObject, MTLTextureProtocol {
         self.parent = parent
         super.init()
         M2V.api.texture_descriptor_get(handle, &descriptor)
+        if parent == nil {
+            counted = Allocations.size(of: descriptor)
+            Allocations.add(counted)
+        }
     }
 
     deinit {
+        Allocations.add(-counted)
         if let handle { M2V.api.texture_release(handle) }
         if let surface { ObjCRuntime.release(surface) }
     }

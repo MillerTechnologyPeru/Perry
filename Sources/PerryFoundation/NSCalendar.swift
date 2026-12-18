@@ -129,9 +129,14 @@ enum Calendars {
     }
 
     static func autoreleased(_ calendar: Calendar) -> id {
+        ObjC.autorelease(owned(calendar))!
+    }
+
+    /// A calendar the caller owns, as the CF Create and Copy functions answer.
+    static func owned(_ calendar: Calendar) -> id {
         let object = Storage.allocate(UnsafeMutableRawPointer(calendarClass))!
         Storage.set(object, CalendarStorage(calendar))
-        return ObjC.autorelease(object)!
+        return object
     }
 
     /// NSCalendarOptions' matching and wrapping bits.

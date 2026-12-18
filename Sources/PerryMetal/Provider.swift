@@ -87,6 +87,13 @@ enum Trace {
     /// PERRY_METAL_DEBUG_NO_MIPS: samplers read only the base level.
     nonisolated(unsafe) static let debugNoMips = getenv("PERRY_METAL_DEBUG_NO_MIPS") != nil
     nonisolated(unsafe) static let debugBarriers = getenv("PERRY_METAL_DEBUG_BARRIERS") != nil
+    /// PERRY_METAL_TRACE_FILE=<path>: while the file exists, every call is
+    /// logged, to capture one frame of a run that takes long to reach it.
+    nonisolated(unsafe) static let triggerFile = getenv("PERRY_METAL_TRACE_FILE").map { String(cString: $0) }
+    nonisolated(unsafe) static var triggered = false
+    static func checkTrigger() {
+        if let triggerFile { triggered = access(triggerFile, F_OK) == 0 }
+    }
     /// How many of each kind were logged: Unity uploads textures from
     /// several threads at once.
     private static let counts = Mutex<[String: Int]>([:])
@@ -105,7 +112,7 @@ enum Trace {
             counts[kind] = count
             return count
         }
-        guard count <= 3 || count % 300 == 0 || all.contains(kind) else { return }
+        guard count <= 3 || count % 300 == 0 || all.contains(kind) || triggered else { return }
         let line = "perry: Metal: \(kind) #\(count) \(message())\n"
         line.withCString { _ = write(2, $0, strlen($0)) }
     }

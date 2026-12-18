@@ -28,15 +28,20 @@ open class MTLBuffer: NSObject, MTLBufferProtocol {
     var label: String?
     /// Called once the buffer goes: a no-copy buffer's deallocator.
     var onRelease: (() -> Void)?
+    /// The bytes counted in the device's allocated size.
+    private var counted = 0
 
     init(handle: perry_m2v_handle, device: MTLDevice, options: UInt) {
         self.handle = handle
         owner = device
         self.options = options
         super.init()
+        counted = Int(M2V.api.buffer_length(handle))
+        Allocations.add(counted)
     }
 
     deinit {
+        Allocations.add(-counted)
         if let handle { M2V.api.buffer_release(handle) }
         onRelease?()
     }

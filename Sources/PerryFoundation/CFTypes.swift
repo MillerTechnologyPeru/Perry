@@ -782,7 +782,19 @@ public func CFTimeZoneCreateWithTimeIntervalFromGMT(_ allocator: UnsafeRawPointe
     TimeZone(secondsFromGMT: Int(interval)).map { ObjC.retain(TimeZones.autoreleased($0))! }
 }
 
-@c(_CFTimeZoneGetName) public func CFTimeZoneGetName(_ zone: id?) -> id? { ObjC.send(zone, ObjC.selector("name")) }
+/// The zone's name, one string for the zone's life: an app may ask for it
+/// thousands of times a second (Age of Empires II does while it loads), and
+/// each answer made a string that stayed in an autorelease pool no thread
+/// of the app ever drained, gigabytes of them.
+@c(_CFTimeZoneGetName)
+public func CFTimeZoneGetName(_ zone: id?) -> id? {
+    guard let storage = Storage.get(zone, as: TimeZoneStorage.self) else { return ObjC.send(zone, ObjC.selector("name")) }
+    return storage.name {
+        guard let name = ObjC.send(zone, ObjC.selector("name")) else { return nil }
+        ObjC.retain(name)
+        return name
+    }
+}
 
 @DarwinC("_CFTimeZoneGetSecondsFromGMT")
 public func CFTimeZoneGetSecondsFromGMT(_ zone: id?, _ time: Double) -> Double {
