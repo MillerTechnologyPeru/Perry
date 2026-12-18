@@ -133,6 +133,21 @@ reports:
         caption: The settings editor, its name removed
       - url: https://github.com/user-attachments/assets/aa58d1ff-4185-42ff-a693-a0014334b766
         caption: The Internet connection's settings
+  - pr: 850
+    date: 2026-12-18
+    perry: "c4aba2d0"
+    platform: ios
+    cpu: arm64
+    hardware: Lenovo Duet 3
+    os: Debian sid
+    level: 3
+    source: body
+    app_version: "1.3.6"
+    notes: >-
+      Keeps running through Wi-Fi turned off and on and the tablet sleeping
+      and waking, and shows the AirPort Time Capsule again afterwards without
+      a restart. Ten launches in a row each found it, with no crash, and it
+      ran for 30 minutes with no crash.
 ---
 
 Finding base stations needs Avahi running, and a firewall that lets in UDP
