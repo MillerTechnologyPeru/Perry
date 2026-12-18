@@ -1,6 +1,5 @@
 #if os(Android)
 import CPerryAndroidBluetooth
-import DBus
 import Glibc
 
 // Android's Bluetooth, shaped as BlueZ's D-Bus objects so the managers and peripherals work
@@ -153,9 +152,7 @@ actor BlueZ {
         if !f[7].isEmpty {
             let parts = f[7].split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
             if parts.count == 2, let identifier = UInt16(parts[0]) {
-                properties["ManufacturerData"] = .dictionary(DBusValue.Dictionary(keyType: .uint16, valueType: .variant, [
-                    .init(key: .uint16(identifier), value: .variant(DBusVariant(.byteArray(Self.unhex(parts[1]))))),
-                ])!)
+                properties["ManufacturerData"] = .dictionary([.init(key: .uint16(identifier), value: .byteArray(Self.unhex(parts[1])))])
             }
         }
         if !f[8].isEmpty {
@@ -164,9 +161,9 @@ actor BlueZ {
                 let parts = item.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
                 if parts.count == 2 { items.append((String(parts[0]), Self.unhex(parts[1]))) }
             }
-            if let service = DBusValue.Dictionary(keyType: .string, valueType: .variant, items.map {
-                .init(key: .string($0.0), value: .variant(DBusVariant(.byteArray($0.1))))
-            }) { properties["ServiceData"] = .dictionary(service) }
+            if !items.isEmpty {
+                properties["ServiceData"] = .dictionary(items.map { .init(key: .string($0.0), value: .byteArray($0.1)) })
+            }
         }
         if objects[path]?[BlueZInterface.device] == nil {
             properties["Connected"] = .boolean(false)
