@@ -143,16 +143,19 @@ reports:
     env:
       - "SDL_VIDEO_DRIVER=x11"
       - "SDL_RENDER_DRIVER=software"
-    level: 2
+    level: 3
     source: body
     notes: >-
       The main window opens on the Welcome page, with its toolbar, navigation bar and buttons drawn.
-      With an iPhone attached, its device button shows. Nothing past the Welcome page was tried.
+      After "No Thanks" the library opens, with the attached iPhone under Devices. Playback, syncing
+      and the iTunes Store were not tried.
     screenshots:
       - url: https://github.com/user-attachments/assets/f2329a76-14ea-41e4-998e-ca71cdb9c23c
         caption: The Welcome page
       - url: https://github.com/user-attachments/assets/69a9c2ae-74e7-4a6a-a7f0-bc787526685c
         caption: The Welcome page with an iPhone attached, its button beside "Music"
+      - url: https://github.com/user-attachments/assets/7e6e2ff0-0606-4a0d-9f84-a73c03a45413
+        caption: The library after "No Thanks", with the iPhone under Devices
 ---
 
 ## iTunes 12.6.5 on x86_64
@@ -171,11 +174,12 @@ which iTunes made its main window and never showed it.
 | Look at the toolbar | The transport buttons, volume slider, Apple logo, list button and search field are drawn |
 | Look at the navigation bar | The arrows, the "Music" menu and the Library, For You, Browse and Store tabs are drawn |
 | Attach an iPhone and start iTunes | The same window, with the iPhone's button beside "Music" |
+| Click "No Thanks" | The library opens: its sidebar with the iPhone under Devices, and the empty Music page |
 
 Before PR #844 the top of the window was cut off, because Perry decoded none
-of the images in iTunes' asset catalog. Nothing on the Welcome page was
-clicked, and the library, playback, syncing and the iTunes Store were not
-tried. 23 of the catalog's images are still not decoded, and are drawn from
+of the images in iTunes' asset catalog. The picture on the empty Music page
+is cut off at the window's right edge, which wasn't compared with a Mac.
+Playback, syncing and the iTunes Store were not tried. 23 of the catalog's images are still not decoded, and are drawn from
 another scale where the catalog has one.
 
 ## Switching between the views
