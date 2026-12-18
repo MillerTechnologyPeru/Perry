@@ -7,9 +7,24 @@ import Synchronization
 /// An NSTimeZone's zone: swift-foundation's TimeZone.
 final class TimeZoneStorage {
     let zone: TimeZone
+    /// The zone's name as CFTimeZoneGetName answers it: one string for the
+    /// zone's life (the function follows the Get rule), retained here.
+    private let nameObject = Mutex<UInt>(0)
 
     init(_ zone: TimeZone) {
         self.zone = zone
+    }
+
+    deinit {
+        if let name = id(bitPattern: nameObject.withLock { $0 }) { ObjC.release(name) }
+    }
+
+    /// The name string, made by `make` (a +1 object) the first time.
+    func name(_ make: () -> id?) -> id? {
+        nameObject.withLock { held in
+            if held == 0, let made = make() { held = UInt(bitPattern: made) }
+            return id(bitPattern: held)
+        }
     }
 }
 
