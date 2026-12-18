@@ -687,6 +687,12 @@ open class NSView: NSResponder {
         clip.scroll(to: clip.constrainBoundsRect(CGRect(origin: origin, size: clip.bounds.size)).origin)
         return true
     }
+    /// Copies what is drawn in a rectangle by an offset, so a view that
+    /// scrolls itself (iTunes 12's) needn't draw it again, and moves the
+    /// parts waiting to be drawn with it. Perry draws the whole view again.
+    @ObjCMethod("scrollRect:by:") func scrollRect(_ rect: CGRect, by offset: CGSize) { setNeedsDisplay(true) }
+    @ObjCMethod("translateRectsNeedingDisplayInRect:by:")
+    func translateRectsNeedingDisplay(in rect: CGRect, by offset: CGSize) { setNeedsDisplay(true) }
     @ObjCMethod("autoscroll:") func autoscroll(_ event: NSObject?) -> Bool { false }
     @ObjCMethod("enclosingMenuItem") func enclosingMenuItem() -> NSObject? { nil }
     @ObjCMethod("ancestorSharedWithView:")
@@ -1454,6 +1460,14 @@ open class NSView: NSResponder {
             if scale.width != 1 || scale.height != 1 { CG.scaleCTM(context, scale.width, scale.height) }
             CG.translateCTM(context, -boundsOrigin.x, -boundsOrigin.y)
             Send.void(objcObject, "viewWillDraw")
+            // AppKit draws the window's background into its content view,
+            // so a view that clears (iTunes 12's menus) can see through it.
+            if let window, window.drawsBackgroundInContentView, window.contentView === self {
+                CG.saveGState(context)
+                CG.setFill(context, window.background)
+                CG.fillRect(context, bounds)
+                CG.restoreGState(context)
+            }
             let previous = NSView.focused
             NSView.focused = objcObject
             defer { NSView.focused = previous }

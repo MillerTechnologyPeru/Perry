@@ -692,6 +692,19 @@ static void shadows(void) {
     window.shadowStyle = 2;
     printf("set again: shadow %d, style %lu\n", window.hasShadow, (unsigned long)window.shadowStyle);
 }
+
+/// A view that scrolls itself (iTunes 12's) copies what it drew, and moves
+/// what is waiting to be drawn with it.
+static void selfScrollingViews(void) {
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 200, 100) styleMask:NSWindowStyleMaskBorderless
+                                                     backing:NSBackingStoreBuffered defer:YES];
+    window.releasedWhenClosed = NO;
+    NSView *view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 200, 100)];
+    window.contentView = view;
+    [view scrollRect:NSMakeRect(0, 20, 200, 80) by:NSMakeSize(0, -20)];
+    [view translateRectsNeedingDisplayInRect:NSMakeRect(0, 20, 200, 80) by:NSMakeSize(0, -20)];
+    printf("scrolled itself\n");
+}
 #else
 static void prompts(void) {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"" message:@"A message" preferredStyle:UIAlertControllerStyleAlert];
@@ -777,6 +790,7 @@ int main(void) {
         popUps();
         contentViews();
         shadows();
+        selfScrollingViews();
     controllers();
     secureFields();
     firstFields();
