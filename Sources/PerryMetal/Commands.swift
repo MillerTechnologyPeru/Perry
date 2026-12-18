@@ -174,7 +174,8 @@ open class MTLCommandBuffer: NSObject, MTLCommandBufferProtocol {
     @ObjCMethod("enqueue") func enqueue() {}
 
     @ObjCMethod("commit") func commit() {
-        Trace.log("commit")
+        Trace.checkTrigger()
+        Trace.log("commit", "allocated \(Allocations.bytes >> 20) MB")
         // The resources go once the work is done.
         keepResourcesUntilCompleted()
         committed = true
