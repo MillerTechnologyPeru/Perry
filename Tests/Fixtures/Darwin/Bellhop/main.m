@@ -420,6 +420,120 @@ static void textAndPaths(void) {
            ((NSFont *)[view.textStorage attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL]).pointSize);
 }
 
+/// A page that follows from another key, and what has it.
+@interface Chapter : NSObject
+@property NSInteger mode;
+@property (readonly) NSInteger page;
+@end
+@implementation Chapter
++ (NSSet *)keyPathsForValuesAffectingPage { return [NSSet setWithObjects:@"self.mode", nil]; }
+- (NSInteger)page { return self.mode == 7 ? 1 : 0; }
+@end
+
+@interface Book : NSObject
+@property (strong) Chapter *chapter;
+@end
+@implementation Book
+@end
+
+/// Tab views, one within another's tab, bound to a key that depends on
+/// another, with the object at the path's start given as self.
+static void boundDependents(void) {
+    Book *book = [Book new];
+    book.chapter = [Chapter new];
+    NSMutableArray<NSTabView *> *all = [NSMutableArray array];
+    for (int count = 0; count < 3; count++) {
+        NSTabView *tabs = [[NSTabView alloc] initWithFrame:NSMakeRect(0, 0, 200, 200)];
+        for (NSString *name in @[ @"1", @"2" ]) {
+            NSTabViewItem *item = [[NSTabViewItem alloc] initWithIdentifier:name];
+            item.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)];
+            [tabs addTabViewItem:item];
+        }
+        [all.lastObject.tabViewItems[0].view addSubview:tabs];
+        [tabs bind:@"selectedIndex" toObject:book withKeyPath:@"self.chapter.page" options:nil];
+        [all addObject:tabs];
+    }
+    NSPopUpButton *button = popUp(@[ @"A", @"B" ]);
+    [button itemAtIndex:1].tag = 7;
+    [button bind:@"selectedTag" toObject:book withKeyPath:@"self.chapter.mode" options:nil];
+    for (NSNumber *mode in @[ @0, @7, @3, @7 ]) {
+        book.chapter.mode = mode.integerValue;
+        printf("mode %ld:", (long)book.chapter.mode);
+        for (NSTabView *tabs in all) printf(" %s", [tabs.selectedTabViewItem.identifier UTF8String]);
+        printf(", item %ld\n", (long)button.indexOfSelectedItem);
+    }
+}
+
+/// A pop-up button's menu, whose items without an action are the button's,
+/// and those of a menu two buttons share the last one's.
+static void ownMenus(void) {
+    NSMenu *menu = [NSMenu new];
+    [menu addItem:[[NSMenuItem alloc] initWithTitle:@"one" action:nil keyEquivalent:@""]];
+    [menu addItem:[NSMenuItem separatorItem]];
+    [menu addItem:[[NSMenuItem alloc] initWithTitle:@"two" action:nil keyEquivalent:@""]];
+    [menu addItem:[[NSMenuItem alloc] initWithTitle:@"own" action:NSSelectorFromString(@"nothing:") keyEquivalent:@""]];
+    NSPopUpButton *first = popUp(@[]), *second = popUp(@[]);
+    void (^show)(NSString *) = ^(NSString *when) {
+        [menu update];
+        printf("%s:", when.UTF8String);
+        for (NSMenuItem *item in menu.itemArray) {
+            printf(" %d%s%s", item.enabled, item.target == first.cell ? "a" : item.target == second.cell ? "b" : "-", item.action ? "!" : "");
+        }
+        printf("\n");
+    };
+    show(@"alone");
+    first.menu = menu;
+    show(@"first");
+    second.menu = menu;
+    show(@"shared");
+    [menu addItem:[[NSMenuItem alloc] initWithTitle:@"added" action:nil keyEquivalent:@""]];
+    show(@"added");
+}
+
+/// An item added to a pop-up's menu chooses for the button, also when the menu
+/// came from an archive or is the one a new cell makes.
+static void reportAdded(const char *label, NSMenu *menu) {
+    [menu addItem:[[NSMenuItem alloc] initWithTitle:@"added" action:nil keyEquivalent:@""]];
+    [menu update];
+    for (NSMenuItem *item in menu.itemArray) {
+        printf("%s %s: action %s, enabled %d\n", label, item.title.UTF8String,
+               item.action ? sel_getName(item.action) : "none", item.enabled);
+    }
+}
+
+/// What an interface file holds of a pop-up with no items yet.
+@interface ArchivedMenu : NSObject <NSCoding>
+@end
+@implementation ArchivedMenu
+- (instancetype)initWithCoder:(NSCoder *)coder { return [super init]; }
+- (void)encodeWithCoder:(NSCoder *)coder {
+    [coder encodeObject:@"OtherViews" forKey:@"NSTitle"];
+    [coder encodeObject:[NSMutableArray array] forKey:@"NSMenuItems"];
+}
+@end
+@interface ArchivedPopUpCell : NSObject <NSCoding>
+@end
+@implementation ArchivedPopUpCell
+- (instancetype)initWithCoder:(NSCoder *)coder { return [super init]; }
+- (void)encodeWithCoder:(NSCoder *)coder {
+    [coder encodeObject:@"" forKey:@"NSContents"];
+    [coder encodeObject:[ArchivedMenu new] forKey:@"NSMenu"];
+    [coder encodeInteger:-1 forKey:@"NSSelectedIndex"];
+}
+@end
+
+static void menusFromArchives(void) {
+    NSKeyedArchiver *writer = [[NSKeyedArchiver alloc] initRequiringSecureCoding:NO];
+    [writer setClassName:@"NSMenu" forClass:ArchivedMenu.class];
+    [writer setClassName:@"NSPopUpButtonCell" forClass:ArchivedPopUpCell.class];
+    [writer encodeObject:[ArchivedPopUpCell new] forKey:NSKeyedArchiveRootObjectKey];
+    NSKeyedUnarchiver *reader = [[NSKeyedUnarchiver alloc] initForReadingFromData:writer.encodedData error:NULL];
+    reader.requiresSecureCoding = NO;
+    NSPopUpButtonCell *cell = [reader decodeObjectForKey:NSKeyedArchiveRootObjectKey];
+    reportAdded("archived", cell.menu);
+    reportAdded("new", [[NSPopUpButtonCell alloc] initTextCell:@"" pullsDown:NO].menu);
+}
+
 @interface FleetingField : NSTextField
 @end
 @implementation FleetingField
@@ -433,6 +547,45 @@ static void textAndPaths(void) {
     return [[NSTableCellView alloc] initWithFrame:NSMakeRect(0, 0, 50, 17)];
 }
 @end
+
+/// Popovers: which side of what they point at their content is on, and
+/// their windows.
+static void popovers(void) {
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(300, 300, 300, 300) styleMask:NSWindowStyleMaskTitled
+                                                     backing:NSBackingStoreBuffered defer:NO];
+    window.releasedWhenClosed = NO;
+    [window orderFront:nil];
+    NSView *anchor = [[NSView alloc] initWithFrame:NSMakeRect(120, 130, 60, 40)];
+    [window.contentView addSubview:anchor];
+    for (NSInteger edge = 0; edge < 5; edge++) {
+        NSViewController *controller = [NSViewController new];
+        controller.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 120, 90)];
+        NSPopover *popover = [NSPopover new];
+        popover.animates = NO;
+        popover.contentViewController = controller;
+        // Its size until it's shown is the one set; one with no width is none.
+        if (edge == 1) popover.contentSize = NSMakeSize(0, -40);
+        printf("popover %ld: size %s; ", (long)edge, NSStringFromSize(popover.contentSize).UTF8String);
+        // The last where the screen has no room for it.
+        if (edge == 4) [window setFrameOrigin:NSMakePoint(NSMaxX(NSScreen.mainScreen.visibleFrame) - 220, 300)];
+        [popover showRelativeToRect:NSZeroRect ofView:anchor preferredEdge:edge == 4 ? NSRectEdgeMaxX : (NSRectEdge)edge];
+        NSWindow *shown = controller.view.window;
+        NSRect content = [shown convertRectToScreen:[controller.view convertRect:controller.view.bounds toView:nil]];
+        NSRect target = [window convertRectToScreen:[anchor convertRect:anchor.bounds toView:nil]];
+        printf("shown %d with %s, content at %s of its target, %s in its window of %s, its content view %d, %s in %s, of the window %d, opaque %d\n",
+               popover.shown, NSStringFromSize(popover.contentSize).UTF8String, NSStringFromPoint(NSMakePoint(content.origin.x - target.origin.x, content.origin.y - target.origin.y)).UTF8String,
+               NSStringFromRect(controller.view.frame).UTF8String, NSStringFromSize(shown.frame.size).UTF8String, shown.contentView == controller.view,
+               NSStringFromClass(controller.view.superview.class).UTF8String, NSStringFromClass(shown.class).UTF8String,
+               shown.parentWindow == window, shown.opaque);
+        popover.contentSize = NSMakeSize(100, 60);
+        content = [shown convertRectToScreen:[controller.view convertRect:controller.view.bounds toView:nil]];
+        printf("  resized: %s at %s\n", NSStringFromSize(controller.view.frame.size).UTF8String,
+               NSStringFromPoint(NSMakePoint(content.origin.x - target.origin.x, content.origin.y - target.origin.y)).UTF8String);
+        [popover close];
+        printf("  closed: shown %d\n", popover.shown);
+    }
+    [window close];
+}
 
 /// A control's bindings go with it; a row's view is given the row's whole
 /// object, whatever key its column is bound to.
@@ -584,6 +737,10 @@ int main(void) {
     boundConditions();
     boundTabsAndText();
     boundColumns();
+    boundDependents();
+    ownMenus();
+    menusFromArchives();
+    popovers();
     boundViews();
     textAndPaths();
     NSMenu *bar = [[NSMenu alloc] initWithTitle:@"Main"];

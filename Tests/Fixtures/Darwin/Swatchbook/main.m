@@ -100,6 +100,21 @@ static NSData *tiff(int points, NSArray<NSNumber *> *widths) {
     return file;
 }
 
+#if TARGET_OS_OSX
+/// A table's alternating rows, which each appearance has its own colors for.
+static void rows(void) {
+    for (NSAppearanceName name in @[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]) {
+        [[NSAppearance appearanceNamed:name] performAsCurrentDrawingAppearance:^{
+            for (NSColor *color in NSColor.alternatingContentBackgroundColors) {
+                NSColor *rgb = [color colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+                printf("%s row: %s, %.2f %.2f\n", name == NSAppearanceNameAqua ? "light" : "dark",
+                       color.colorNameComponent.UTF8String, rgb.redComponent, rgb.alphaComponent);
+            }
+        }];
+    }
+}
+#endif
+
 static void representations(NSString *title, NSImage *image) {
     printf("%s: %g by %g points\n", title.UTF8String, image.size.width, image.size.height);
     for (NSImageRep *each in image.representations) {
@@ -139,6 +154,7 @@ int main(void) {
         colors();
 #if TARGET_OS_OSX
         scales();
+        rows();
 #endif
         NSString *note = [[NSString alloc] initWithData:data(@"Note") ?: [NSData data] encoding:NSUTF8StringEncoding];
         printf("%s", note.UTF8String);

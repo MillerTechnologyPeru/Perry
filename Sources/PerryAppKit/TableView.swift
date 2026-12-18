@@ -1070,12 +1070,13 @@ open class NSTableView: NSControl {
         guard let context = NSGraphicsContext.currentCG else { return }
         CG.saveGState(context)
         defer { CG.restoreGState(context) }
-        if let backgroundColor {
-            CG.setFill(context, backgroundColor)
+        // Alternating rows have the appearance's colors, not the table's.
+        if let color = usesAlternatingRowBackgroundColors ? NSColor.controlBackgroundColor() : backgroundColor {
+            CG.setFill(context, color)
             CG.fillRect(context, rect)
         }
         guard usesAlternatingRowBackgroundColors else { return }
-        let alternate = NSColor(red: 0.96, green: 0.96, blue: 0.96, alpha: 1)
+        let alternate = NSColor.alternatingContentBackgroundColor()
         CG.setFill(context, alternate)
         // Past the last row, rows of the standard height go on alternating.
         var row = 0

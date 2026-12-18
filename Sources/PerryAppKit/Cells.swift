@@ -529,9 +529,9 @@ open class NSCell: NSObject {
 /// Images drawn inside a rectangle: scaled down proportionally to fit,
 /// centered.
 enum ImageDrawing {
-    static func draw(_ image: NSImage, fitting frame: CGRect, scaleUp: Bool = false, tint: NSColor? = nil) {
+    static func draw(_ image: NSImage, fitting frame: CGRect, scaleUp: Bool = false, tint: NSColor? = nil, fraction: CGFloat = 1) {
         let rect = fittedRect(for: image.size, in: frame, scaleUp: scaleUp)
-        if rect.width > 0, rect.height > 0 { image.draw(in: rect, tint: tint) }
+        if rect.width > 0, rect.height > 0 { image.draw(in: rect, fraction: fraction, tint: tint) }
     }
 
     static func fittedRect(for size: CGSize, in frame: CGRect, scaleUp: Bool = false) -> CGRect {
@@ -1365,7 +1365,8 @@ open class NSButtonCell: NSActionCell {
             let isDefault = keyEquivalentValue == "\r"
             let dark = Appearances.currentIsDark
             let prominence = view?.as(NSButton.self).flatMap { NSButton.TintProminence(rawValue: $0.tintProminence()) } ?? .automatic
-            let usesAccent = prominence == .primary || (prominence == .automatic && (isDefault || on))
+            // Disabled, it has the color of any other.
+            let usesAccent = enabled && (prominence == .primary || (prominence == .automatic && (isDefault || on)))
             let fill: NSColor
             if highlighted {
                 fill = NSColor(white: dark ? 0.52 : 0.82, alpha: 1)
@@ -1461,7 +1462,8 @@ open class NSButtonCell: NSActionCell {
         let text = shown && !alternateTitle.isEmpty ? alternateTitle : title
         if imagePosition == 1 || (text.isEmpty && picture != nil) {
             if let picture {
-                ImageDrawing.draw(picture, fitting: frame, tint: light ? NSColor.whiteColor() : controlView?.as(NSControl.self)?.tintColor)
+                ImageDrawing.draw(picture, fitting: frame, tint: light ? NSColor.whiteColor() : controlView?.as(NSControl.self)?.tintColor,
+                                   fraction: enabled ? 1 : 0.5)
             }
             return
         }
@@ -1477,7 +1479,8 @@ open class NSButtonCell: NSActionCell {
             let total = size.width + 4 + textWidth
             let start = frame.midX - total / 2
             let imageX = imagePosition == 2 ? start : start + textWidth + 4
-            picture.draw(in: CGRect(x: imageX, y: frame.midY - size.height / 2, width: size.width, height: size.height))
+            picture.draw(in: CGRect(x: imageX, y: frame.midY - size.height / 2, width: size.width, height: size.height),
+                         fraction: enabled ? 1 : 0.5)
             textFrame = CGRect(x: imagePosition == 2 ? start + size.width + 4 : start, y: frame.minY, width: textWidth + 1, height: frame.height)
         }
         _ = drawButtonTitle(runs, in: textFrame)
@@ -1519,7 +1522,9 @@ open class NSButtonCell: NSActionCell {
             return p
         }() : CG.roundedRect(box.insetBy(dx: 0.5, dy: 0.5), radius: 3)
         let pathCopy = path.flatMap { CG.pathCreateMutableCopy($0) }
-        CG.fill(path, on ? NSColor.controlAccentColor() : NSColor.whiteColor(), in: context)
+        let disabled = NSColor(white: Appearances.currentIsDark ? 0.4 : 0.75, alpha: 1)
+        CG.fill(path, on ? (enabled ? NSColor.controlAccentColor() : disabled) : NSColor.controlColor().withAlphaComponent(
+            NSColor.controlColor().alpha * (enabled ? 1 : 0.5)), in: context)
         CG.stroke(pathCopy, NSColor(white: 0, alpha: on ? 0 : 0.3), width: 0.8, in: context)
         if on {
             if radio {
@@ -1691,6 +1696,7 @@ open class NSPopUpButtonCell: NSButtonCell {
         guard let coder else { return }
         let decoded = Coder(coder: coder)
         menu = decoded.object("NSMenu")?.as(NSMenu.self)
+        linkMenu()
         pullsDown = decoded.bool("NSPullDown")
         // No key is no arrow, as AppKit archives it.
         arrow = UInt(decoded.integer("NSArrowPosition"))
@@ -1705,12 +1711,14 @@ open class NSPopUpButtonCell: NSButtonCell {
     public required init() {
         super.init()
         menu = NSMenu(title: "")
+        linkMenu()
     }
 
     @ObjCMethod("initTextCell:")
     public required init(textCell text: String?) {
         super.init(textCell: text)
         menu = NSMenu(title: "")
+        linkMenu()
     }
 
     @ObjCMethod("initImageCell:")
@@ -1720,7 +1728,14 @@ open class NSPopUpButtonCell: NSButtonCell {
     public required init(textCell text: String?, pullsDown: Bool) {
         super.init(textCell: text)
         menu = NSMenu(title: "")
+        linkMenu()
         self.pullsDown = pullsDown
+    }
+
+    /// The menu tells its cell of the items it gains, which the cell adopts.
+    private func linkMenu() {
+        menu?.popUpCell.object = objcObject
+        menu?.items.forEach(adopt)
     }
 
     var items: [NSMenuItem] { menu?.items ?? [] }
@@ -1738,7 +1753,18 @@ open class NSPopUpButtonCell: NSButtonCell {
     }
 
     @ObjCMethod("menu") override func cellMenu() -> NSObject? { menu }
-    @ObjCMethod("setMenu:") override func setMenu(_ value: NSObject?) { menu = value?.as(NSMenu.self); changed() }
+    @ObjCMethod("setMenu:") override func setMenu(_ value: NSObject?) {
+        menu = value?.as(NSMenu.self)
+        linkMenu()
+        changed()
+    }
+
+    /// An item with no action of its own chooses for the button.
+    func adopt(_ item: NSMenuItem) {
+        guard item.action == nil || item.action?.name == "_popUpItemAction:" else { return }
+        item.action = ObjCSelector("_popUpItemAction:")
+        item.target = objcObject
+    }
     @ObjCMethod("pullsDown") func cellPullsDown() -> Bool { pullsDown }
     @ObjCMethod("setPullsDown:") func setPullsDown(_ value: Bool) { pullsDown = value }
     @ObjCMethod("autoenablesItems") func cellAutoenablesItems() -> Bool { autoenablesItems }
@@ -1801,6 +1827,7 @@ open class NSPopUpButtonCell: NSButtonCell {
     private var editableMenu: NSMenu {
         if let menu { return menu }
         let made = NSMenu(title: "")
+        made.popUpCell.object = objcObject
         menu = made
         return made
     }

@@ -33,6 +33,8 @@ open class NSMenu: NSObject {
     /// Not retained.
     var supermenu: UnsafeMutableRawPointer?
     var delegate: UnsafeMutableRawPointer?
+    /// The pop-up button's cell that shows the menu, the last of several.
+    let popUpCell = WeakObject()
     var autoenablesItems = true
     private var menuChangedMessagesEnabled = true
     var font: NSFont?
@@ -180,6 +182,7 @@ open class NSMenu: NSObject {
         let insertionIndex = max(0, min(index, items.count))
         items.insert(item, at: insertionIndex)
         item.menu = objcObject
+        popUpCell.object.flatMap { NSObject($0).as(NSPopUpButtonCell.self) }?.adopt(item)
         postItemNotification("NSMenuDidAddItemNotification", at: insertionIndex)
     }
 

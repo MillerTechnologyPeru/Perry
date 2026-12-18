@@ -277,6 +277,11 @@ open class NSApplication: NSResponder {
         guard Dispatch.isMainThread else { return Dispatch.onMain { perform(body) } }
         performs.append(body)
         guard performs.count == 1, let app = App.shared else { return }
+        schedule("_perryRunPerforms", on: app.objcObject, after: 0)
+    }
+
+    /// Sends a message without arguments later, in the modes above.
+    static func schedule(_ selector: String, on object: UnsafeMutableRawPointer, after delay: Double) {
         let modes = [Constants.NSModalPanelRunLoopMode, Constants.NSEventTrackingRunLoopMode].map { $0.objCArgument() }
             + ["kCFRunLoopDefaultMode".objCArgument()]
         typealias Make = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafePointer<UnsafeMutableRawPointer?>, UInt) -> UnsafeMutableRawPointer?
@@ -285,8 +290,8 @@ open class NSApplication: NSResponder {
         guard let arrayClass = Classes.named("NSArray"),
               let array = unsafeBitCast(ObjCRuntime.msgSend, to: Make.self)(arrayClass.pointer, ObjCRuntime.selector("arrayWithObjects:count:"),
                                                                             modes, UInt(modes.count)) else { return }
-        unsafeBitCast(ObjCRuntime.msgSend, to: Schedule.self)(app.objcObject, ObjCRuntime.selector("performSelector:withObject:afterDelay:inModes:"),
-                                                              ObjCRuntime.selector("_perryRunPerforms"), nil, 0, array)
+        unsafeBitCast(ObjCRuntime.msgSend, to: Schedule.self)(object, ObjCRuntime.selector("performSelector:withObject:afterDelay:inModes:"),
+                                                              ObjCRuntime.selector(selector), nil, delay, array)
     }
 
     @ObjCMethod("_perryRunPerforms")

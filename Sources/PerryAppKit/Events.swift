@@ -151,20 +151,20 @@ enum Events {
                 last.typedText = true
                 break
             }
-            #if os(Android)
-            // A soft keyboard types text without keys: each is a key event of its own.
-            let window = Windows.shown(sdl: id) ?? Windows.key
-            let location = window.map { $0.mouseLocationOutsideOfEventStream() } ?? .zero
-            for phase in [EventType.keyDown, .keyUp] {
-                let ns = NSEvent(phase, window: window, location: location)
-                ns.keyCode = 0xFFFF
-                ns.modifierFlags = Events.modifiers
-                ns.characters = text
-                ns.charactersIgnoringModifiers = text
-                ns.typedText = true
-                enqueue(ns)
+            // An on-screen keyboard or an input method sends its text with
+            // no key: it's typed a character at a time.
+            let window = Windows.shown(sdl: id)
+            for character in text {
+                for type in [EventType.keyDown, .keyUp] {
+                    let ns = NSEvent(type, window: window ?? Windows.key, location: window.map { $0.mouseLocationOutsideOfEventStream() } ?? .zero)
+                    ns.keyCode = 0xFFFF
+                    ns.modifierFlags = Events.modifiers
+                    ns.characters = String(character)
+                    ns.charactersIgnoringModifiers = String(character)
+                    ns.typedText = true
+                    enqueue(ns)
+                }
             }
-            #endif
         #if os(Android)
         case .systemThemeChanged:
             Appearances.systemThemeChanged()

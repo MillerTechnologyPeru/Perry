@@ -128,6 +128,28 @@ reports:
     screenshots:
       - url: https://github.com/user-attachments/assets/a32afe98-5a12-46b8-85a6-49baf476b2c6
         caption: The base station after signing in, its names, serial number and clients removed
+  - pr: 839
+    date: 2026-12-17
+    perry: "3ac15011"
+    platform: macos
+    cpu: arm64
+    app_version: "6.3.9"
+    hardware: Lenovo Duet 3
+    os: Debian sid
+    level: 3
+    source: body
+    notes: >-
+      Opens all of an AirPort Time Capsule's settings: Base Station, Internet,
+      Wireless, Network and Disks, and their option sheets, with the same
+      values as on a Mac. The option sheets' titles are cut short. Saving
+      settings was not tried.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/a343cf10-8089-48c4-bdc6-951aabe47dec
+        caption: The base station, its names, serial number and clients removed
+      - url: https://github.com/user-attachments/assets/d6932d44-dc8a-4cf6-895c-8ecdd175b7ad
+        caption: Network settings
+      - url: https://github.com/user-attachments/assets/3decdd69-dc05-41d2-b378-4f6ce21267c9
+        caption: Disks settings
 ---
 
 The arm64 report ran the app's arm64e slice converted to arm64, as Perry runs
