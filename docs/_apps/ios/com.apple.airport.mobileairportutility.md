@@ -128,6 +128,11 @@ reports:
       AirPort Utility for Mac's on the same device. Only Cancel and Back were
       used: no setting was saved. Not checked: the editor's top-right button,
       which reads Edit, against an iPhone.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/0ffa8bcb-df64-4237-bfa8-2b9ce63ac7e0
+        caption: The settings editor, its name removed
+      - url: https://github.com/user-attachments/assets/aa58d1ff-4185-42ff-a693-a0014334b766
+        caption: The Internet connection's settings
 ---
 
 Finding base stations needs Avahi running, and a firewall that lets in UDP
