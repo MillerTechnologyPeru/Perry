@@ -43,6 +43,9 @@ open class NSApplication: NSResponder {
     var modalWindow: NSWindow?
     var modalResponse = 0
     private var terminationPending = false
+    /// The delegate is being asked to save, not to quit: a reply that says
+    /// it may terminate doesn't.
+    private var savingInBackground = false
 
     /// AppKit's -init sets NSApp, so a subclass's own -init makes the one
     /// application too.
@@ -374,9 +377,30 @@ open class NSApplication: NSResponder {
             Dispatch.onMain { self.reply(toApplicationShouldTerminate: shouldTerminate) }
             return
         }
-        if shouldTerminate { end() }
+        if shouldTerminate && !savingInBackground { end() }
         terminationPending = false
+        savingInBackground = false
     }
+
+    #if os(Android)
+    /// Android stops an app in the background and may end it without a word,
+    /// so what a Mac app saves as it quits (TextMate's list of open
+    /// documents) is saved as the app goes to the background: the delegate
+    /// is asked whether it may terminate, and its answer is not acted on.
+    func saveStateInBackground() {
+        guard !terminationPending, launched else { return }
+        let selector = "preventsApplicationTerminationWhenModal"
+        if Send.bool(modalWindow?.objcObject, selector) || Sheets.sheets.contains(where: { Send.bool($0.sheet.objcObject, selector) }) { return }
+        guard delegateObject != nil else { return }
+        terminationPending = true
+        savingInBackground = true
+        // A deferred answer (NSTerminateLater) is ignored when it comes.
+        if Send.reply(delegateObject, "applicationShouldTerminate:", objcObject) != 2 {
+            terminationPending = false
+            savingInBackground = false
+        }
+    }
+    #endif
 
     func end() -> Never {
         notify("applicationWillTerminate:", Constants.NSApplicationWillTerminateNotification)
