@@ -156,6 +156,8 @@ reports:
         caption: The Welcome page with an iPhone attached, its button beside "Music"
       - url: https://github.com/user-attachments/assets/7e6e2ff0-0606-4a0d-9f84-a73c03a45413
         caption: The library after "No Thanks", with the iPhone under Devices
+      - url: https://github.com/user-attachments/assets/abf2a5ab-edcc-4073-8ac8-962cd581226c
+        caption: The iPhone's Summary page, with its serial number blurred
 ---
 
 ## iTunes 12.6.5 on x86_64
@@ -175,11 +177,14 @@ which iTunes made its main window and never showed it.
 | Look at the navigation bar | The arrows, the "Music" menu and the Library, For You, Browse and Store tabs are drawn |
 | Attach an iPhone and start iTunes | The same window, with the iPhone's button beside "Music" |
 | Click "No Thanks" | The library opens: its sidebar with the iPhone under Devices, and the empty Music page |
+| Click the iPhone's button beside "Music" | Its Summary page opens, with its capacity, iOS version, backup options and storage bar |
 
 Before PR #844 the top of the window was cut off, because Perry decoded none
 of the images in iTunes' asset catalog. The picture on the empty Music page
 is cut off at the window's right edge, which wasn't compared with a Mac.
-Playback, syncing and the iTunes Store were not tried. 23 of the catalog's images are still not decoded, and are drawn from
+Scrolling the Summary page stops iTunes, because Perry's views lack
+`scrollRect:by:`. Nothing on the iPhone was synced, backed up or changed.
+Playback and the iTunes Store were not tried. 23 of the catalog's images are still not decoded, and are drawn from
 another scale where the catalog has one.
 
 ## Switching between the views
