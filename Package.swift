@@ -113,6 +113,8 @@ let package = Package(
         .library(name: "PerryIOSurface", type: .dynamic, targets: ["PerryIOSurface"]),
         .library(name: "PerryOSLog", type: .dynamic, targets: ["PerryOSLog"]),
         .library(name: "PerryBackgroundAssets", type: .dynamic, targets: ["PerryBackgroundAssets"]),
+        // libate: Apple's texture encoder, with ASTC's LDR formats.
+        .library(name: "Perryate", type: .dynamic, targets: ["PerryAppleTextureEncoder"]),
         .library(name: "PerryBackgroundTasks", type: .dynamic, targets: ["PerryBackgroundTasks"]),
         .library(name: "PerryLocalAuthentication", type: .dynamic, targets: ["PerryLocalAuthentication"]),
         .library(name: "PerryPushKit", type: .dynamic, targets: ["PerryPushKit"]),
@@ -608,6 +610,12 @@ let package = Package(
             dependencies: ["PerryInterface", "PerryObjCInterop"],
             plugins: ["PerryProviderPlugin"]
         ),
+        // libate's encoder objects over the ASTC codec.
+        .target(
+            name: "PerryAppleTextureEncoder",
+            dependencies: ["CPerryASTC", "PerryInterface", "PerryObjCInterop"],
+            plugins: ["PerryProviderPlugin"]
+        ),
         // BackgroundAssets for an app with no asset packs.
         .target(
             name: "PerryBackgroundAssets",
@@ -727,9 +735,12 @@ let package = Package(
         .target(name: "CPerryOpenGL", dependencies: ["PerryInterface"]),
         // CoreGraphics: exported constants, and geometry in Swift.
         .target(name: "CPerryCoreGraphics", dependencies: ["CPerryGeometry"]),
+        // A decoder for ASTC's LDR blocks, for ImageIO and the texture encoder.
+        .target(name: "CPerryASTC"),
         // ImageIO's codecs over Linux's image libraries.
         .target(
             name: "CPerryImageIO",
+            dependencies: ["CPerryASTC"],
             linkerSettings: [.linkedLibrary("png"), .linkedLibrary("jpeg"), .linkedLibrary("gif"), .linkedLibrary("webp"),
                              .linkedLibrary("heif"), .linkedLibrary("z")]
         ),

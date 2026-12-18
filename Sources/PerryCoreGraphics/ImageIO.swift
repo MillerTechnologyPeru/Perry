@@ -12,12 +12,12 @@ enum ImageTypes {
     static let png = "public.png", jpeg = "public.jpeg", gif = "com.compuserve.gif", webp = "org.webmproject.webp"
     static let heic = "public.heic", heif = "public.heif", tiff = "public.tiff", pdf = "com.adobe.pdf"
     static let bmp = "com.microsoft.bmp", ico = "com.microsoft.ico", cur = "com.microsoft.cur"
-    static let icns = "com.apple.icns"
+    static let icns = "com.apple.icns", astc = "org.khronos.astc"
     static let readableFormats: [(type: String, extensions: [String])] = [
         (jpeg, ["jpg", "jpeg", "jpe"]), (png, ["png"]), (gif, ["gif"]),
         (heic, ["heic"]), (heif, ["heif", "avif"]), (webp, ["webp"]),
         (tiff, ["tiff", "tif"]), (pdf, ["pdf"]), (bmp, ["bmp"]),
-        (ico, ["ico"]), (cur, ["cur"]), (icns, ["icns"]),
+        (ico, ["ico"]), (cur, ["cur"]), (icns, ["icns"]), (astc, ["astc"]),
     ]
     static let readable = readableFormats.map(\.type)
     static let writable = [jpeg, png, gif]
@@ -30,6 +30,7 @@ enum ImageTypes {
         if bytes.starts(with: [0x49, 0x49, 0x2a, 0x00]) || bytes.starts(with: [0x4d, 0x4d, 0x00, 0x2a]) { return tiff }
         if bytes.starts(with: Array("%PDF".utf8)) { return pdf }
         if bytes.starts(with: Array("icns".utf8)) { return icns }
+        if bytes.starts(with: [0x13, 0xab, 0xa1, 0x5c]) { return astc }
         // A bitmap file's header, then its DIB header's size, one of the
         // versions there are.
         if bytes.count >= 18, bytes.starts(with: Array("BM".utf8)),
@@ -211,6 +212,7 @@ final class SourceState: @unchecked Sendable {
             case ImageTypes.bmp: return perry_bmp_decode(base, buffer.count, &info)
             case ImageTypes.ico, ImageTypes.cur: return perry_ico_decode(base, buffer.count, &info)
             case ImageTypes.icns: return perry_icns_decode(base, buffer.count, &info)
+            case ImageTypes.astc: return perry_astc_decode(base, buffer.count, &info)
             default: return perry_heif_decode(base, buffer.count, &info)
             }
         }

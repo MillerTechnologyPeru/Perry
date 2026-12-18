@@ -161,6 +161,7 @@ for src in Tests/Fixtures/Darwin/*/; do
     grep -q '<zlib.h>' $sources && libraries="$libraries -lz"
     grep -q '<bzlib.h>' $sources && libraries="$libraries -lbz2"
     grep -q '<compression.h>' $sources && libraries="$libraries -lcompression"
+    grep -q '<AppleTextureEncoder.h>' $sources && libraries="$libraries -late"
     grep -q '<sqlite3.h>' $sources && libraries="$libraries -lsqlite3"
     grep -q '<expat.h>' $sources && libraries="$libraries -lexpat"
     grep -q '<iconv.h>' $sources && libraries="$libraries -liconv"
