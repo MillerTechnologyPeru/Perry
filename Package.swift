@@ -1061,7 +1061,9 @@ if Context.environment["PERRY_ANDROID"] == "1" {
     if let androidKit = Context.environment["PERRY_ANDROID_ANDROIDKIT"] {
         package.dependencies.append(.package(path: androidKit))
     } else {
-        package.dependencies.append(.package(url: "https://github.com/PureSwift/Android.git", branch: "master"))
+        // AndroidSilica, which PERRY_ANDROID_CANVAS=1 uses, is on its own branch until it is merged.
+        let branch = Context.environment["PERRY_ANDROID_CANVAS"] == "1" ? "feature/silica-renderer" : "master"
+        package.dependencies.append(.package(url: "https://github.com/PureSwift/Android.git", branch: branch))
     }
     // AppKit's native views on Android (AndroidViewHost) call Android's View classes through swift-java. It asks for
     // swift-syntax 603 and Cacao for 604: PERRY_ANDROID_SWIFTJAVA is a copy that accepts both.
@@ -1085,6 +1087,14 @@ if Context.environment["PERRY_ANDROID"] == "1" {
     if kept.contains("PerryJavaScriptCore") {
         package.targets.append(.target(name: "CPerryJavaScriptEngine"))
         package.targets.first { $0.name == "PerryJavaScriptCore" }?.dependencies.append("CPerryJavaScriptEngine")
+    }
+    // PERRY_ANDROID_CANVAS=1 gives CoreGraphics AndroidKit's renderer, which draws with android.graphics.Canvas, in
+    // place of Silica's Cairo renderer.
+    if Context.environment["PERRY_ANDROID_CANVAS"] == "1" {
+        for target in package.targets where target.name == "PerryCoreGraphics" {
+            target.dependencies.append(.product(name: "AndroidSilica", package: "Android"))
+            target.swiftSettings = (target.swiftSettings ?? []) + [.define("PERRY_ANDROID_CANVAS")]
+        }
     }
     // D-Bus is the desktop's; Android's services replace it. Targets that use it get stubs with the same API.
     for target in package.targets where target.name == "PerryDesktopNotifications" {
