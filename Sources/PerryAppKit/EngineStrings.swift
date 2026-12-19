@@ -73,6 +73,8 @@ open class NSStringDrawingContext: NSObject {
     var wantsLineFragments = false, caches = false
     var maximumLines = 0
     var renderers: UInt = 0
+    var storedLayout: NSObject?
+    var linkProvider: ObjCBlock?
     var baseline: CGFloat = 0, firstBaseline: CGFloat = 0, lineHeight: CGFloat = 0, scaledBaseline: CGFloat = 0
 
     @ObjCMethod("init")
@@ -108,6 +110,13 @@ open class NSStringDrawingContext: NSObject {
     @ObjCMethod("setScaledLineHeight:") func setScaledLineHeight(_ value: CGFloat) { lineHeight = value }
     @ObjCMethod("scaledBaselineOffset") func scaledBaselineOffset() -> CGFloat { scaledBaseline }
     @ObjCMethod("setScaledBaselineOffset:") func setScaledBaselineOffset(_ value: CGFloat) { scaledBaseline = value }
+    @ObjCMethod("layout") func layout() -> NSObject? { storedLayout }
+    @ObjCMethod("setLayout:") func setLayout(_ layout: NSObject?) { storedLayout = layout }
+    @ObjCMethod("numberOfLineFragments") func numberOfLineFragments() -> Int { 0 }
+    @ObjCMethod("hasTruncatedRanges") func hasTruncatedRanges() -> Bool { false }
+    @ObjCMethod("linkTextAttributesProvider") func linkTextAttributesProvider() -> ObjCBlock? { linkProvider }
+    @ObjCMethod("setLinkTextAttributesProvider:")
+    func setLinkTextAttributesProvider(_ provider: ObjCBlock?) { linkProvider = provider }
 }
 
 enum EngineStrings {
