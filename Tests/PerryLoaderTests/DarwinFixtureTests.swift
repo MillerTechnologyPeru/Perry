@@ -205,6 +205,7 @@ enum DarwinFixtures {
         #if arch(x86_64)
         [
             "Glossary": "NSDecimalNumber's out-of-range integer values are the CPU's, and Perry's are arm64's",
+            "Pinion": "a Mac app's AuthenticationServices has no provider, so its sign-in scopes are ASAuthorizationScope constants, not strings",
             "Scrivener": "x86_64 has no initWithValidatedFormat:validFormatSpecifiers:locale:error:",
         ]
         #else

@@ -211,14 +211,16 @@ func refinedFirst(_ protocols: [ProtocolDeclaration]) -> [ProtocolDeclaration] {
 
 /// Classes ordered so each comes after its superclass when both are here.
 func superclassesFirst(_ classes: [ClassDeclaration]) -> [ClassDeclaration] {
-    let byName = Dictionary(classes.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+    // A name can be declared more than once, each under its own #if (Android's
+    // JSContext beside the other platforms'), so each declaration is placed on
+    // its own, and a superclass is every declaration of its name.
+    let byName = Dictionary(grouping: classes, by: \.name)
     var ordered: [ClassDeclaration] = []
     var placed: Set<String> = []
     func place(_ declaration: ClassDeclaration) {
-        guard !placed.contains(declaration.name) else { return }
-        placed.insert(declaration.name)
-        if let superclass = declaration.superclass, let parent = byName[superclass] {
-            place(parent)
+        guard placed.insert("\(declaration.name) \(declaration.condition ?? "")").inserted else { return }
+        if let superclass = declaration.superclass {
+            byName[superclass]?.forEach(place)
         }
         ordered.append(declaration)
     }
