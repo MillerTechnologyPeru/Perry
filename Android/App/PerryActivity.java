@@ -1,5 +1,6 @@
 package dev.perry.app;
 
+import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
@@ -20,6 +21,7 @@ public class PerryActivity extends SDLActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        musicKit("attach", new Class<?>[] {android.app.Activity.class}, this);
         // The window is the whole screen, under a camera cutout too.
         getWindow().getAttributes().layoutInDisplayCutoutMode =
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
@@ -39,6 +41,25 @@ public class PerryActivity extends SDLActivity {
                 }
             });
         }
+    }
+
+    // MusicKit, when the app is built with Apple's SDK (Scripts/build-android-musickit.sh): its sign-in with
+    // Apple Music answers through this activity. Without the SDK the class is missing and nothing happens.
+    private static Object musicKit(String method, Class<?>[] types, Object... arguments) {
+        try {
+            return Class.forName("dev.perry.app.PerryMusicKit").getMethod(method, types).invoke(null, arguments);
+        } catch (ClassNotFoundException e) {
+            return null;
+        } catch (Throwable e) {
+            android.util.Log.w("PerryActivity", "MusicKit " + method + ": " + e);
+            return null;
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        Object handled = musicKit("handleResult", new Class<?>[] {int.class, int.class, Intent.class}, requestCode, resultCode, data);
+        if (handled != Boolean.TRUE) super.onActivityResult(requestCode, resultCode, data);
     }
 
     @Override

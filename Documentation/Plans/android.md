@@ -133,6 +133,17 @@ The probe: with `PERRY_ANDROID_VIEW_PROBE=1` in the app's `environment` file (KE
 ## Host services
 D-Bus is used by the desktop integration targets (PerryDesktop*, PerryIOBluetooth, PerryCoreLocation, PerryCoreWLAN, status bar, menus, dock), not by the loader. Replacing it with Android system services via AndroidKit and swift-java comes after the loader builds.
 
+## MusicKit
+MusicKit on Android is Apple's [MusicKit for Android](https://developer.apple.com/musickit/) SDK, which Perry does not carry: it is downloaded with an Apple ID, and the developer gives its folder (or .zip) to the build, `PERRY_ANDROID_MUSICKIT=<path> Scripts/build-android-app.sh`. Without it the app has no MusicKit, as on Linux: `MusicAuthorization` answers denied.
+
+With it, `Scripts/build-android-musickit.sh` unpacks the SDK's two .aar files, makes Swift bindings of their Java classes with swift-java's `wrap-java` (from the jars; the bindings are not kept, the SDK is Apple's), builds `libPerryMusicKit.so` and fetches the libraries the SDK uses and does not declare (Kotlin's standard library and coroutines, Gson, and AndroidX with AppCompat and its resources, for the sign-in's screens), as their Maven POMs list them (`Scripts/resolve-android-dependencies.py`), each checked against the repository's checksum. `libPerryMusicKit.so` is a package of its own (`Android/MusicKit`), not a target of Perry's: swift-java's swift-syntax is not Cacao's. It is the provider of `MusicKit.framework`: C functions named as a provider's (`_perry_musickit_*`) that `Darwin/MusicKit` reaches by symbol, over `PerryMusicKit.java` (the tokens, the sign-in, the activity) and the SDK's `MediaPlayerController` through the bindings.
+
+Done and run on a device (Android 16, from a Mach-O app): the provider loads, the Java VM and activity reach it, authorization and subscription answer from the tokens, and the SDK's player is made, loads its native library and prepares an album (it reaches the audio focus request; it stays stopped with made-up tokens).
+- The developer token (a JWT signed with a MusicKit key) is `PERRY_MUSICKIT_DEVELOPER_TOKEN` or `files/musickit-developer-token`. The user's Music User Token is `PERRY_MUSICKIT_USER_TOKEN` or `files/musickit-user-token` (the SDK's "already-obtained MUT"), with `PERRY_MUSICKIT_STOREFRONT` or `files/musickit-storefront`.
+- The SDK's own sign-in: `MusicAuthorization.request()` starts its `StartAuthenticationActivity` (AppCompat, merged into the app with its resources, assets and manifest entries) and the result comes back through `PerryActivity.onActivityResult`. On a device with Apple Music installed the activity starts and stays up without a crash; its screen was black in a screenshot, and signing in, and the result, were not run.
+- `Darwin/MusicKit` has `ApplicationMusicPlayer` (`shared`, `queue`, `play`, `pause`, `stop`, skip, `state`, `playbackTime`) over the provider's player functions, with `Album`, `Playlist` and `Station` as containers by `MusicItemID`: the SDK plays a container by its id, so one is played at a time. It builds; no Swift app has run it on a device.
+- Not run: playback with real tokens (none to hand). The catalog (Apple Music API requests: searching, fetching items and their tracks) and the current entry's metadata are not in the Swift API; the provider has `_perry_musickit_current_item` for the latter.
+
 ## Bionic differences that matter
 - No `libpthread.so.0`, `librt.so.1` or `.so.6` sonames; use `libc.so`.
 - No symbol versioning, so no `dlvsym`.
