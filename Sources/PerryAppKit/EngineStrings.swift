@@ -68,6 +68,12 @@ struct RunsInk: StringInk {
 open class NSStringDrawingContext: NSObject {
     var scale: CGFloat = 0
     var total: CGRect = .zero
+    var wraps = false
+    var wantsBaseline = false, wantsLineHeight = false, wantsScaledBaseline = false
+    var wantsLineFragments = false, caches = false
+    var maximumLines = 0
+    var renderers: UInt = 0
+    var baseline: CGFloat = 0, firstBaseline: CGFloat = 0, lineHeight: CGFloat = 0, scaledBaseline: CGFloat = 0
 
     @ObjCMethod("init")
     public required override init() { super.init() }
@@ -76,6 +82,32 @@ open class NSStringDrawingContext: NSObject {
     @ObjCMethod("setMinimumScaleFactor:") func setMinimumScaleFactor(_ factor: CGFloat) { scale = factor }
     @ObjCMethod("totalBounds") func totalBounds() -> CGRect { total }
     @ObjCMethod("actualScaleFactor") func actualScaleFactor() -> CGFloat { 1 }
+
+    // Private to AppKit, which SwiftUI uses.
+    @ObjCMethod("wrapsForTruncationMode") func wrapsForTruncationMode() -> Bool { wraps }
+    @ObjCMethod("setWrapsForTruncationMode:") func setWrapsForTruncationMode(_ value: Bool) { wraps = value }
+    @ObjCMethod("wantsBaselineOffset") func wantsBaselineOffset() -> Bool { wantsBaseline }
+    @ObjCMethod("setWantsBaselineOffset:") func setWantsBaselineOffset(_ value: Bool) { wantsBaseline = value }
+    @ObjCMethod("wantsScaledLineHeight") func wantsScaledLineHeight() -> Bool { wantsLineHeight }
+    @ObjCMethod("setWantsScaledLineHeight:") func setWantsScaledLineHeight(_ value: Bool) { wantsLineHeight = value }
+    @ObjCMethod("wantsScaledBaselineOffset") func wantsScaledBaselineOffset() -> Bool { wantsScaledBaseline }
+    @ObjCMethod("setWantsScaledBaselineOffset:") func setWantsScaledBaselineOffset(_ value: Bool) { wantsScaledBaseline = value }
+    @ObjCMethod("wantsNumberOfLineFragments") func wantsNumberOfLineFragments() -> Bool { wantsLineFragments }
+    @ObjCMethod("setWantsNumberOfLineFragments:") func setWantsNumberOfLineFragments(_ value: Bool) { wantsLineFragments = value }
+    @ObjCMethod("cachesLayout") func cachesLayout() -> Bool { caches }
+    @ObjCMethod("setCachesLayout:") func setCachesLayout(_ value: Bool) { caches = value }
+    @ObjCMethod("maximumNumberOfLines") func maximumNumberOfLines() -> Int { maximumLines }
+    @ObjCMethod("setMaximumNumberOfLines:") func setMaximumNumberOfLines(_ value: Int) { maximumLines = value }
+    @ObjCMethod("activeRenderers") func activeRenderers() -> UInt { renderers }
+    @ObjCMethod("setActiveRenderers:") func setActiveRenderers(_ value: UInt) { renderers = value }
+    @ObjCMethod("baselineOffset") func baselineOffset() -> CGFloat { baseline }
+    @ObjCMethod("setBaselineOffset:") func setBaselineOffset(_ value: CGFloat) { baseline = value }
+    @ObjCMethod("firstBaselineOffset") func firstBaselineOffset() -> CGFloat { firstBaseline }
+    @ObjCMethod("setFirstBaselineOffset:") func setFirstBaselineOffset(_ value: CGFloat) { firstBaseline = value }
+    @ObjCMethod("scaledLineHeight") func scaledLineHeight() -> CGFloat { lineHeight }
+    @ObjCMethod("setScaledLineHeight:") func setScaledLineHeight(_ value: CGFloat) { lineHeight = value }
+    @ObjCMethod("scaledBaselineOffset") func scaledBaselineOffset() -> CGFloat { scaledBaseline }
+    @ObjCMethod("setScaledBaselineOffset:") func setScaledBaselineOffset(_ value: CGFloat) { scaledBaseline = value }
 }
 
 enum EngineStrings {
@@ -93,9 +125,11 @@ enum EngineStrings {
 
     static func bounds(_ text: EngineText?, _ size: CGSize, options: UInt, context: NSObject? = nil) -> CGRect {
         guard let text else { return .zero }
-        let setting = StringSetting(size: size, options: Int(bitPattern: options))
+        let drawing = context?.as(NSStringDrawingContext.self)
+        var setting = StringSetting(size: size, options: Int(bitPattern: options))
+        setting.wrapsBeforeCutting = drawing?.wraps ?? false
         let bounds = StringLayout(text, setting).bounds(setting)
-        context?.as(NSStringDrawingContext.self)?.total = bounds
+        drawing?.total = bounds
         return bounds
     }
 
