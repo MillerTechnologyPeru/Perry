@@ -113,7 +113,7 @@ final class WebPage {
     nonisolated(unsafe) private static var nextToken: Int64 = 1
 
     init?(width: UInt32, height: UInt32, scale: Float) {
-        guard AndroidWebViews.available else { return nil }
+        guard AndroidWebViews.available, AndroidViewHosts.start() else { return nil }
         id = WebPage.nextID
         WebPage.nextID += 1
         size = (max(width, 1), max(height, 1))
