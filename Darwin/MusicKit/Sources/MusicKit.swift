@@ -96,3 +96,113 @@ public struct MusicSubscription: Equatable, Sendable {
         }
     }
 }
+
+// MARK: - Catalog items and playback
+
+extension Host {
+    static func call(_ name: String) { symbol(name, as: (@convention(c) () -> Void).self)?() }
+
+    static func play(container type: Int32, _ identifier: String) -> Bool {
+        guard let play = symbol("perry_musickit_play_container", as: (@convention(c) (Int32, UnsafePointer<CChar>) -> Bool).self) else { return false }
+        return identifier.withCString { play(type, $0) }
+    }
+
+    /// 0 stopped, 1 playing, 2 paused.
+    static var playbackState: Int32 { symbol("perry_musickit_playback_state", as: (@convention(c) () -> Int32).self)?() ?? 0 }
+
+    /// The playback time in milliseconds.
+    static var position: Int64 { symbol("perry_musickit_position", as: (@convention(c) () -> Int64).self)?() ?? 0 }
+}
+
+/// An item of Apple Music's catalog by its id there.
+@available(iOS 15.0, *)
+public struct MusicItemID: Hashable, Sendable, ExpressibleByStringLiteral, CustomStringConvertible {
+    public let rawValue: String
+    public init(_ rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { self.rawValue = value }
+    public var description: String { rawValue }
+}
+
+/// What the player plays: a container of the catalog by its id.
+@available(iOS 15.0, *)
+public protocol PlayableMusicItem: Sendable {
+    var id: MusicItemID { get }
+    /// The container's kind in the provider: 1 album, 2 playlist, 3 station.
+    var perryContainerType: Int32 { get }
+}
+
+@available(iOS 15.0, *)
+public struct Album: PlayableMusicItem, Hashable, Sendable {
+    public var id: MusicItemID
+    public init(id: MusicItemID) { self.id = id }
+    public var perryContainerType: Int32 { 1 }
+}
+
+@available(iOS 15.0, *)
+public struct Playlist: PlayableMusicItem, Hashable, Sendable {
+    public var id: MusicItemID
+    public init(id: MusicItemID) { self.id = id }
+    public var perryContainerType: Int32 { 2 }
+}
+
+@available(iOS 15.0, *)
+public struct Station: PlayableMusicItem, Hashable, Sendable {
+    public var id: MusicItemID
+    public init(id: MusicItemID) { self.id = id }
+    public var perryContainerType: Int32 { 3 }
+}
+
+/// Plays the Apple Music catalog: the app's own queue, in the SDK's player.
+@available(iOS 15.0, *)
+public final class ApplicationMusicPlayer: @unchecked Sendable {
+    public static let shared = ApplicationMusicPlayer()
+
+    public struct Queue: ExpressibleByArrayLiteral, Sendable {
+        /// The containers to play, the first one now: the SDK's queue holds one.
+        public var containers: [any PlayableMusicItem]
+        public init(arrayLiteral elements: any PlayableMusicItem...) { containers = elements }
+        public init(for items: [any PlayableMusicItem]) { containers = items }
+    }
+
+    public enum PlaybackStatus: Sendable {
+        case stopped, playing, paused, interrupted, seekingForward, seekingBackward
+    }
+
+    public struct State: Sendable {
+        public var playbackStatus: PlaybackStatus
+    }
+
+    public struct PlaybackError: Error, Sendable {}
+
+    public var queue = Queue(for: [])
+
+    public var state: State {
+        switch Host.playbackState {
+        case 1: return State(playbackStatus: .playing)
+        case 2: return State(playbackStatus: .paused)
+        default: return State(playbackStatus: .stopped)
+        }
+    }
+
+    /// Where playback is, in seconds.
+    public var playbackTime: TimeInterval { TimeInterval(Host.position) / 1000 }
+
+    public var isPreparedToPlay: Bool { false }
+
+    public func prepareToPlay() async throws {}
+
+    /// Plays the queue's first container, or resumes where it was paused.
+    public func play() async throws {
+        if let first = queue.containers.first {
+            guard Host.play(container: first.perryContainerType, first.id.rawValue) else { throw PlaybackError() }
+            queue = Queue(for: Array(queue.containers.dropFirst()))
+        } else {
+            Host.call("perry_musickit_play")
+        }
+    }
+
+    public func pause() { Host.call("perry_musickit_pause") }
+    public func stop() { Host.call("perry_musickit_stop") }
+    public func skipToNextEntry() async throws { Host.call("perry_musickit_skip_to_next") }
+    public func skipToPreviousEntry() async throws { Host.call("perry_musickit_skip_to_previous") }
+}
