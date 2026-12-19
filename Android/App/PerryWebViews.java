@@ -6,7 +6,6 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
-import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.JsPromptResult;
@@ -18,8 +17,6 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.FrameLayout;
-import android.widget.RelativeLayout;
 
 import java.io.ByteArrayInputStream;
 import java.util.ArrayList;
@@ -40,8 +37,8 @@ import org.libsdl.app.SDLActivity;
  * own thread; the work runs on the UI thread. What the pages do goes back through {@link #event},
  * which libmain.so forwards to Swift.
  *
- * The view host is place() and remove(): an android.view.View over the SDL surface at a rectangle
- * in pixels. A general host for native views can replace those two without touching the rest.
+ * The view host is PerryViewHost's: place() and remove() put the WebView in its frame for the page
+ * at a rectangle in pixels.
  */
 public final class PerryWebViews {
     // Calls, from Swift.
@@ -94,38 +91,17 @@ public final class PerryWebViews {
 
     // MARK: The view host
 
-    private static ViewGroup layout() {
-        View content = SDLActivity.getContentView();
-        return content instanceof ViewGroup ? (ViewGroup) content : null;
+    /** The id of a page's frame in PerryViewHost: negative, apart from the ids AndroidViewHost gives. */
+    private static int hostId(long page) { return (int) -page; }
+
+    /** Puts a page's view in PerryViewHost's frame for it, at a rectangle in pixels, and shows or hides it. */
+    static void place(long page, View view, int x, int y, int width, int height, boolean visible) {
+        int id = hostId(page);
+        if (PerryViewHost.getView(id) != view) PerryViewHost.setView(id, view);
+        PerryViewHost.update(id, x, y, width, height, x, y, width, height, visible ? 1 : 0, 1f);
     }
 
-    /** Puts a view over the SDL surface at a rectangle in pixels, and shows or hides it. */
-    static void place(View view, int x, int y, int width, int height, boolean visible) {
-        ViewGroup layout = layout();
-        if (layout == null) return;
-        ViewGroup.LayoutParams params;
-        if (layout instanceof RelativeLayout) {
-            RelativeLayout.LayoutParams p = new RelativeLayout.LayoutParams(width, height);
-            p.leftMargin = x;
-            p.topMargin = y;
-            params = p;
-        } else {
-            FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(width, height);
-            p.leftMargin = x;
-            p.topMargin = y;
-            params = p;
-        }
-        if (view.getParent() != layout) {
-            layout.addView(view, params);
-        } else {
-            view.setLayoutParams(params);
-        }
-        view.setVisibility(visible ? View.VISIBLE : View.INVISIBLE);
-    }
-
-    static void remove(View view) {
-        if (view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
-    }
+    static void remove(long page) { PerryViewHost.remove(hostId(page)); }
 
     // MARK: A page
 
@@ -237,7 +213,7 @@ public final class PerryWebViews {
         switch (op) {
             case DESTROY:
                 pages.remove(id);
-                remove(view);
+                remove(id);
                 view.stopLoading();
                 view.destroy();
                 break;
@@ -282,7 +258,7 @@ public final class PerryWebViews {
             case PLACE: {
                 // a: "x,y,width,height,visible" in pixels.
                 String[] f = a.split(",");
-                place(view, Integer.parseInt(f[0]), Integer.parseInt(f[1]), Integer.parseInt(f[2]), Integer.parseInt(f[3]), f[4].equals("1"));
+                place(id, view, Integer.parseInt(f[0]), Integer.parseInt(f[1]), Integer.parseInt(f[2]), Integer.parseInt(f[3]), f[4].equals("1"));
                 break;
             }
             case USER_AGENT: view.getSettings().setUserAgentString(a == null || a.isEmpty() ? null : a); break;
