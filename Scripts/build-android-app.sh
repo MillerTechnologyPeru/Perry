@@ -14,6 +14,8 @@
 #                           id is the bundle's, then ".perry." and its platform (macos or ios), as in
 #                           com.macromates.TextMate.perry.macos. Without one it is dev.perry.app.
 #   PERRY_ANDROID_DARWIN    a folder of Darwin libraries (libc++.1.dylib) to copy in beside the bundle
+#   PERRY_ANDROID_JARS      where Jetpack's JavaScript engine (androidx.javascriptengine, which JavaScriptCore runs on) and
+#                           its libraries are kept once downloaded, default .build/android-jars
 #   PERRY_ANDROID_LIBRARY   a folder to merge into the app's Library once installed, for what the app keeps there
 #                           and the bundle lacks: TextMate's themes are in "Application Support/TextMate/Managed/
 #                           Bundles/Themes.tmbundle", without which its editor stays white in dark mode.
@@ -77,13 +79,29 @@ fi
 
 rm -rf $work; mkdir -p $work/java/org/libsdl/app $work/java/dev/perry/app $work/classes $work/dex $work/lib/arm64-v8a
 
+# Jetpack's JavaScript engine and what it needs, from Google's Maven repository and Maven Central: AARs give their classes.jar.
+jars=${PERRY_ANDROID_JARS:-$root/.build/android-jars}
+mkdir -p $jars
+for artifact in https://dl.google.com/dl/android/maven2/androidx/javascriptengine/javascriptengine/1.1.1/javascriptengine-1.1.1.aar \
+                https://dl.google.com/dl/android/maven2/androidx/core/core/1.1.0/core-1.1.0.aar \
+                https://dl.google.com/dl/android/maven2/androidx/concurrent/concurrent-futures/1.0.0/concurrent-futures-1.0.0.jar \
+                https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-jvm/1.8.1/annotation-jvm-1.8.1.jar \
+                https://repo1.maven.org/maven2/com/google/guava/guava/32.0.1-android/guava-32.0.1-android.jar \
+                https://repo1.maven.org/maven2/com/google/guava/failureaccess/1.0.1/failureaccess-1.0.1.jar \
+                https://repo1.maven.org/maven2/org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar; do
+    file=$jars/${artifact:t}
+    [ -f $file ] || curl -sfL -o $file $artifact || { echo "cannot download $artifact"; exit 1; }
+    if [ ${file:e} = aar ] && [ ! -f ${file:r}.jar ]; then unzip -p $file classes.jar > ${file:r}.jar; fi
+done
+libraries=($jars/*.jar)
+
 # Java: SDL's activity classes and Perry's.
 cp $sdl/android-project/app/src/main/java/org/libsdl/app/*.java $work/java/org/libsdl/app/
 cp $root/Android/App/*.java $work/java/dev/perry/app/
-sdkjars=(); javacp=()
+sdkjars=(); javacp=(-cp "${(j.:.)libraries}")
 if [ -n "$musickit" ]; then
     sdkjars=($musickit/classes-playback.jar $musickit/classes-auth.jar $musickit/classes-perry.jar $musickit/deps/classes-*.jar)
-    javacp=(-cp "${(j.:.)sdkjars[1,2]}")
+    javacp=(-cp "${(j.:.)sdkjars[1,2]}:${(j.:.)libraries}")
 fi
 javac -nowarn -source 8 -target 8 -bootclasspath $platform $javacp -d $work/classes $(find $work/java -name '*.java') 2>&1 | grep -v '^Note\|warning' || true
 [ -f $work/classes/dev/perry/app/PerryActivity.class ] || { echo "javac made no PerryActivity"; exit 1; }
@@ -157,7 +175,7 @@ if [ -n "$icon" ]; then
 fi
 $tools/aapt2 link -o $work/base.apk -I $platform --manifest $work/AndroidManifest.xml --min-sdk-version 28 --target-sdk-version 35 $linkflags $resources
 # Java for the app and the SDK, in dex.
-dexinputs=($(find $work/classes -name '*.class'))
+dexinputs=($(find $work/classes -name '*.class') $libraries)
 if [ -n "$musickit" ]; then
     mkdir -p $work/sdk-classes; for jar in $sdkjars; do (cd $work/sdk-classes && unzip -q -o $jar; chmod -R u+rwX .); done
     rm -f $work/sdk-classes/com/apple/android/sdk/authentication/R.class $work/sdk-classes/com/apple/android/sdk/authentication/R\$*.class(N)

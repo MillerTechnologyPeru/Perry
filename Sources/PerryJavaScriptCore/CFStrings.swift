@@ -1,3 +1,4 @@
+#if !os(Android)
 import CJavaScriptCore
 import PerryObjCInterop
 
@@ -12,3 +13,4 @@ public func JSStringCreateWithCFStringFromDarwin(_ string: UnsafeMutableRawPoint
     }
     return JSStringCreateWithUTF8CString(characters)
 }
+#endif

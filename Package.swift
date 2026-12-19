@@ -1081,6 +1081,11 @@ if Context.environment["PERRY_ANDROID"] == "1" {
             .product(name: "AndroidContext", package: "swift-android-native"),
         ]
     }
+    // JavaScriptCore runs on Android's JavaScript engine (Jetpack's androidx.javascriptengine) over JNI.
+    if kept.contains("PerryJavaScriptCore") {
+        package.targets.append(.target(name: "CPerryJavaScriptEngine"))
+        package.targets.first { $0.name == "PerryJavaScriptCore" }?.dependencies.append("CPerryJavaScriptEngine")
+    }
     // D-Bus is the desktop's; Android's services replace it. Targets that use it get stubs with the same API.
     for target in package.targets where target.name == "PerryDesktopNotifications" {
         target.path = "Sources/AndroidStubs/PerryDesktopNotifications"

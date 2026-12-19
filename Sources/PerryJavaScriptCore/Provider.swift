@@ -1,4 +1,6 @@
+#if !os(Android)
 import CJavaScriptCore
+#endif
 import Glibc
 import PerryInterface
 import PerryObjCInterop
@@ -48,7 +50,9 @@ enum Runtime {
     nonisolated(unsafe) static var blockRelease: BlockReleaseFunction!
     /// kCFBooleanTrue and kCFBooleanFalse, which become JavaScript booleans.
     nonisolated(unsafe) static var booleans: (Pointer?, Pointer?) = (nil, nil)
+#if !os(Android)
     nonisolated(unsafe) static var javaScriptCore: Pointer?
+#endif
 
     static func load(_ lookup: (String, String) -> Pointer?) -> Bool {
         func bind<T>(_ name: String, _ type: T.Type, _ library: String = libobjc) -> T? {
@@ -69,9 +73,15 @@ enum Runtime {
         classMethod = bind("_class_getClassMethod", ClassMethodFunction.self)
         methodTypes = bind("_method_getTypeEncoding", MethodTypesFunction.self)
         blockRelease = bind("__Block_release", BlockReleaseFunction.self, libSystem)
+#if os(Android)
+        // The engine is the device's WebView, through Jetpack (AndroidEngine.swift).
+        let engine = true
+#else
         if javaScriptCore == nil { javaScriptCore = dlopen("libjavascriptcoregtk-4.1.so.0", RTLD_NOW) }
+        let engine = javaScriptCore != nil
+#endif
         return copyProtocolList != nil && copyMethodDescriptions != nil && copyPropertyList != nil && conformsToProtocol != nil
-            && getProtocol != nil && getClass != nil && isMetaClass != nil && methodTypes != nil && javaScriptCore != nil
+            && getProtocol != nil && getClass != nil && isMetaClass != nil && methodTypes != nil && engine
     }
 }
 
@@ -99,10 +109,15 @@ func providerDidStart(_ info: perry_startup_info) {
 /// The C API's functions and constants (JS…, kJS…) are WebKitGTK's. The
 /// loader asks while images bind, before the provider starts.
 func providerSymbol(_ name: String) -> UnsafeMutableRawPointer? {
+#if os(Android)
+    // The C API needs synchronous native callbacks, which the engine on Android cannot make: only the Objective-C API is provided.
+    return nil
+#else
     guard name.hasPrefix("_JS") || name.hasPrefix("_kJS") else { return nil }
     if Runtime.javaScriptCore == nil { Runtime.javaScriptCore = dlopen("libjavascriptcoregtk-4.1.so.0", RTLD_NOW) }
     guard let library = Runtime.javaScriptCore else { return nil }
     return dlsym(library, String(name.dropFirst()))
+#endif
 }
 
 func scriptFatal(_ message: String) -> Never {
