@@ -192,10 +192,10 @@ for src in Tests/Fixtures/Darwin/*/; do
         case "$frameworks" in *OpenGLES*) simulated=1 ;; esac
     fi
     ios_app=$simulated
-    # A fixture that imports AppKit and not UIKit has no iOS app: the iOS SDK has no AppKit. It is the macOS app,
-    # as on x86_64.
+    # A fixture that imports AppKit (or Cocoa, which includes it) and not UIKit has no iOS app: the iOS SDK has no
+    # AppKit. It is the macOS app, as on x86_64.
     appkit_only=""
-    if grep -q '<AppKit/' $sources && ! grep -q '<UIKit/' $sources; then appkit_only=1; fi
+    if grep -q '<AppKit/\|<Cocoa/' $sources && ! grep -q '<UIKit/' $sources; then appkit_only=1; fi
     [ "$arch" = arm64 ] && [ -z "$appkit_only" ] && ios_app=1
     if [ -n "$ios_app" ]; then
         mkdir -p "$app"
