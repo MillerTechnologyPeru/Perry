@@ -354,6 +354,7 @@ final class WPE: @unchecked Sendable {
     }
 }
 
+#if !os(Android)
 /// One web view's page: a WebKitWebView drawing into frames of the view's
 /// size, which `frame` shows.
 final class WebPage {
@@ -1021,3 +1022,4 @@ final class SchemeRequest {
         wpe.uriSchemeRequestFinishError(request, error)
     }
 }
+#endif

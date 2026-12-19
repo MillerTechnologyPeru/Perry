@@ -74,7 +74,7 @@ $tools/d8 --min-api 28 --lib $platform --output $work/dex $(find $work/classes -
 # Native: the shim, Perry, the providers and what they use. Some libraries
 # share a name with one of Android's own, which would be loaded in their
 # place: a same-length name takes theirs, in the library and in what needs it.
-$llvm/bin/aarch64-linux-android28-clang -shared -fPIC -O1 -o $work/lib/arm64-v8a/libmain.so $root/Android/App/main.c -llog -ldl
+$llvm/bin/aarch64-linux-android28-clang -shared -fPIC -O1 -o $work/lib/arm64-v8a/libmain.so $root/Android/App/main.c $root/Android/App/webview.c -llog -ldl
 python3 -I - $sysroot $out $work/lib/arm64-v8a <<'PY'
 import glob, os, sys
 sysroot, out, dest = sys.argv[1:4]

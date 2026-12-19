@@ -94,7 +94,8 @@ private enum Calls {
 
     /// An NSURLRequest for a URL, +0.
     static func request(_ url: Object?) -> Object? {
-        guard let url else { return nil }
+        // Without CFNetwork's classes (Android's Foundation has none yet) a navigation has no request to show.
+        guard let url, ObjCRuntime.registeredClassPair("NSURLRequest") != nil else { return nil }
         return Send.object(ObjCRuntime.classObject("NSURLRequest"), "requestWithURL:", url)
     }
 
@@ -202,6 +203,9 @@ final class WebContent {
         let scale = view.backingScale
         guard let page = WebPage(width: UInt32(max(size.width, 1)), height: UInt32(max(size.height, 1)), scale: Float(scale)) else { return nil }
         self.page = page
+        #if os(Android)
+        page.view = view
+        #endif
         Trace.log("web view: a page of \(Int(size.width))x\(Int(size.height)) at \(scale)x")
         if let customUserAgent { page.setUserAgent(customUserAgent) }
         page.frame = { [unowned self] bytes, width, height, stride in self.show(bytes, width: width, height: height, stride: stride) }
@@ -859,6 +863,9 @@ open class WKWebView: NSView {
             }
             configuration.userContentController.attach(page)
             page.schemeRequest = { request in WKWebView.startSchemeTask(object, request) }
+            #if os(Android)
+            WKWebView.connect(page, object, configuration)
+            #endif
             for scheme in configuration.schemeHandlers.keys where !page.registerURLScheme(scheme) {
                 WPE.log("\(scheme) can't be served by a handler: its loads fail")
             }
@@ -884,6 +891,9 @@ open class WKWebView: NSView {
     @ObjCMethod("viewDidMoveToWindow")
     override func viewDidMoveToWindow() {
         Trace.log("web view: in a window, frame \(frame), superview \(superview.map { "\($0.frame)" } ?? "none")")
+        #if os(Android)
+        content.page?.layout()
+        #endif
     }
 
     @ObjCMethod("configuration") func webConfiguration() -> WKWebViewConfiguration { configuration }
@@ -1170,6 +1180,87 @@ open class WKWebView: NSView {
         if Send.responds(delegate, selector) { Calls.void(delegate, selector, object, navigation, error) }
     }
 }
+
+#if os(Android)
+// MARK: - Android's web views
+
+extension WKWebView {
+    /// The page's properties, as WKWebView has them by KVO's names; the page changes them between the two notifications.
+    private static let observedKeys = ["title": "title", "uri": "URL", "is-loading": "loading", "estimated-load-progress": "estimatedProgress",
+                                       "can-go-back": "canGoBack", "can-go-forward": "canGoForward"]
+
+    /// What an Android page does that WKWebView's delegates and observers hear of: its properties, the page's dialogs
+    /// and the windows it opens.
+    static func connect(_ page: WebPage, _ object: UnsafeMutableRawPointer, _ configuration: WKWebViewConfiguration) {
+        if !configuration.preferences.javaScriptEnabled { page.setJavaScriptEnabled(false) }
+        page.propertyWillChange = { name in
+            if let key = observedKeys[name] { Send.void(object, "willChangeValueForKey:", key.objCArgument()) }
+        }
+        page.propertyChanged = { name in
+            if let key = observedKeys[name] { Send.void(object, "didChangeValueForKey:", key.objCArgument()) }
+        }
+        page.scriptDialog = { kind, message, text, origin, answer in
+            runDialog(object, kind, message, text, answer)
+        }
+        page.newWindow = { url, gesture in openWindow(object, url, gesture) }
+        page.windowClosed = {
+            let view = view(object)
+            if let delegate = view.uiDelegate, Send.responds(delegate, "webViewDidClose:") { Send.void(delegate, "webViewDidClose:", object) }
+        }
+    }
+
+    /// alert(), confirm() and prompt() through the UI delegate's panels. A page whose delegate has no panel for the
+    /// dialog gets what a WKWebView without one gives: an alert closes, a confirm is refused, a prompt is cancelled.
+    static func runDialog(_ object: UnsafeMutableRawPointer, _ kind: WebPage.ScriptDialog, _ message: String, _ text: String?,
+                          _ answer: @escaping (Bool, String?) -> Void) {
+        let view = view(object)
+        let alert = "webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:"
+        let confirm = "webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:"
+        let prompt = "webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:"
+        guard let delegate = view.uiDelegate else { return answer(kind == .alert, nil) }
+        let frame = WKFrameInfo().objcObject
+        typealias Four = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer, UnsafeMutableRawPointer?,
+                                         UnsafeMutableRawPointer, UnsafeMutableRawPointer) -> Void
+        typealias Five = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer, UnsafeMutableRawPointer?,
+                                         UnsafeMutableRawPointer?, UnsafeMutableRawPointer, UnsafeMutableRawPointer) -> Void
+        switch kind {
+        case .alert where Send.responds(delegate, alert):
+            let handler = Blocks.make { _, _ in answer(true, nil) }
+            unsafeBitCast(ObjCRuntime.msgSend, to: Four.self)(delegate, ObjCRuntime.selector(alert), object, message.objCArgument(), frame, handler)
+        case .confirm where Send.responds(delegate, confirm):
+            let handler = Blocks.make { accepted, _ in answer(accepted & 0xff != 0, nil) }
+            unsafeBitCast(ObjCRuntime.msgSend, to: Four.self)(delegate, ObjCRuntime.selector(confirm), object, message.objCArgument(), frame, handler)
+        case .prompt where Send.responds(delegate, prompt):
+            // The block's one argument is an object, in the integer slot Blocks.make hands first.
+            let handler = Blocks.make { value, _ in
+                let text = UnsafeMutableRawPointer(bitPattern: value)
+                answer(text != nil, text.flatMap { Calls.string($0) })
+            }
+            unsafeBitCast(ObjCRuntime.msgSend, to: Five.self)(delegate, ObjCRuntime.selector(prompt), object, message.objCArgument(),
+                                                              text?.objCArgument(), frame, handler)
+        default:
+            answer(kind == .alert, nil)
+        }
+    }
+
+    /// window.open(): the UI delegate makes the web view for the new window, which loads the URL; without one the
+    /// window is blocked, as WebKit has it.
+    static func openWindow(_ object: UnsafeMutableRawPointer, _ url: String, _ gesture: Bool) {
+        let view = view(object)
+        let selector = "webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:"
+        guard let delegate = view.uiDelegate, Send.responds(delegate, selector) else { return }
+        let action = WKNavigationAction()
+        action.navigationType = gesture ? 0 : -1
+        action.request = Calls.request(Calls.url(url)).map(NSObject.init)
+        typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer, UnsafeMutableRawPointer,
+                                      UnsafeMutableRawPointer, UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
+        guard let created = unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(delegate, ObjCRuntime.selector(selector), object,
+                                                                           view.configuration.objcObject, action.objcObject, nil) else { return }
+        let target = WKWebView.objCInstance(created, ownership: .retain)
+        _ = target.content.load(Calls.request(Calls.url(url)))
+    }
+}
+#endif
 
 // MARK: - The legacy WebView
 
