@@ -100,6 +100,8 @@ open class NSWindow: NSResponder {
     /// A view to redraw with the default button's pulse, which doesn't run.
     @ObjCMethod("_addHeartBeatClientView:") func addHeartBeatClientView(_ view: NSObject?) {}
     @ObjCMethod("_defaultButtonPaused") final func defaultButtonPaused() -> Bool { false }
+    /// SwiftUI asks before moving the key view itself; nothing turns that off.
+    @ObjCMethod("_keyViewRedirectionDisabled") final func keyViewRedirectionDisabled() -> Bool { false }
     /// The default button's cell: the button Return presses is its view's.
     @ObjCMethod("setDefaultButtonCell:") func setDefaultButtonCell(_ cell: NSObject?) {}
 
