@@ -157,6 +157,7 @@ final class ViewState: ObjectState {
     var explicitLayoutMargins: UIEdgeInsets?
     var respectsSafeAreaForMargins = true
     var preservesParentMargins = false
+    var explicitDirectionalLayoutMargins: UIEdgeInsets?
 }
 
 /// The default size of views a controller makes for itself, and of
@@ -1423,7 +1424,11 @@ open class UIView: UIResponder, UICoordinateSpace {
     func layoutMargins() -> UIEdgeInsets {
         let safe = state.respectsSafeAreaForMargins ? safeAreaInsets() : .zero
         let side: CGFloat = state.viewController != nil ? 16 : 8
-        var margins = state.explicitLayoutMargins ?? UIEdgeInsets(top: safe.top + 8, left: side, bottom: safe.bottom + 8, right: side)
+        let directional = state.explicitDirectionalLayoutMargins.map { margins in
+            traitCollection().layoutDirection() == 1
+                ? UIEdgeInsets(top: margins.top, left: margins.right, bottom: margins.bottom, right: margins.left) : margins
+        }
+        var margins = directional ?? state.explicitLayoutMargins ?? UIEdgeInsets(top: safe.top + 8, left: side, bottom: safe.bottom + 8, right: side)
         margins.top = max(safe.top, margins.top)
         margins.left = max(safe.left, margins.left)
         margins.bottom = max(safe.bottom, margins.bottom)
@@ -1440,7 +1445,9 @@ open class UIView: UIResponder, UICoordinateSpace {
     }
 
     @ObjCMethod("setLayoutMargins:") func setLayoutMargins(_ margins: UIEdgeInsets) {
+        guard state.explicitLayoutMargins != margins || state.explicitDirectionalLayoutMargins != nil else { return }
         state.explicitLayoutMargins = margins
+        state.explicitDirectionalLayoutMargins = nil
         marginsChanged()
     }
     @ObjCMethod("directionalLayoutMargins")
@@ -1453,11 +1460,10 @@ open class UIView: UIResponder, UICoordinateSpace {
     }
     @ObjCMethod("setDirectionalLayoutMargins:")
     final func setDirectionalLayoutMargins(_ margins: UIEdgeInsets) {
-        if traitCollection().layoutDirection() == 1 {
-            setLayoutMargins(UIEdgeInsets(top: margins.top, left: margins.right, bottom: margins.bottom, right: margins.left))
-        } else {
-            setLayoutMargins(margins)
-        }
+        guard state.explicitDirectionalLayoutMargins != margins || state.explicitLayoutMargins != nil else { return }
+        state.explicitDirectionalLayoutMargins = margins
+        state.explicitLayoutMargins = nil
+        marginsChanged()
     }
     @ObjCMethod("insetsLayoutMarginsFromSafeArea") func insetsLayoutMarginsFromSafeArea() -> Bool { state.respectsSafeAreaForMargins }
     @ObjCMethod("setInsetsLayoutMarginsFromSafeArea:") func setInsetsLayoutMarginsFromSafeArea(_ insets: Bool) {
@@ -1474,7 +1480,7 @@ open class UIView: UIResponder, UICoordinateSpace {
     private func marginsChanged() {
         setNeedsUpdateConstraints()
         setNeedsLayout()
-        Send.void(objcObject, "layoutMarginsDidChange")
+        sendLayoutMarginsDidChange()
     }
     @ObjCMethod("safeAreaInsetsDidChange") func safeAreaInsetsDidChange() {}
     @ObjCMethod("layoutMarginsDidChange") func layoutMarginsDidChange() {}
@@ -1633,6 +1639,7 @@ extension NSObject {
     @ObjCMethod("updateViewConstraints") func sendUpdateViewConstraints()
 
     @ObjCMethod("safeAreaInsetsDidChange") func sendSafeAreaInsetsDidChange()
+    @ObjCMethod("layoutMarginsDidChange") func sendLayoutMarginsDidChange()
     @ObjCMethod("initWithFrame:")
     func initializeView(frame: CGRect) -> NSObject
 
