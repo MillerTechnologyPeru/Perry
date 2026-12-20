@@ -2,13 +2,31 @@ import CoreGraphicsPrivate
 import struct Foundation.Data
 import PerryObjCInterop
 
-@c(_CGImageCreateWithContentHeadroom)
+@c(perry_native_CGImageCreateWithContentHeadroom)
 public func CGImageCreateWithContentHeadroom(_ headroom: Float, _ width: Int, _ height: Int, _ bits: Int, _ pixelBits: Int,
                                              _ row: Int, _ space: Ref?, _ info: UInt32, _ provider: Ref?,
                                              _ decode: UnsafePointer<CGFloat>?, _ interpolate: Bool, _ intent: Int32) -> Ref? {
     createProviderImage(width: width, height: height, bits: bits, pixelBits: pixelBits, row: row, space: space,
                         info: info, provider: provider, decode: decode, interpolate: interpolate, intent: intent, headroom: headroom)
 }
+
+#if arch(arm64)
+@c(_CGImageCreateWithContentHeadroom)
+public func darwinImageCreateHeadroom(_ headroom: Float, _ width: Int, _ height: Int, _ bits: Int, _ pixelBits: Int,
+                                     _ row: Int, _ space: Ref?, _ info: UInt32, _ provider: Ref?,
+                                     _ decode: UnsafePointer<CGFloat>?, _ options: UInt64) -> Ref? {
+    CGImageCreateWithContentHeadroom(headroom, width, height, bits, pixelBits, row, space, info, provider, decode,
+                                     options & 0xff != 0, Int32(bitPattern: UInt32(truncatingIfNeeded: options >> 32)))
+}
+#else
+@c(_CGImageCreateWithContentHeadroom)
+public func darwinImageCreateHeadroom(_ headroom: Float, _ width: Int, _ height: Int, _ bits: Int, _ pixelBits: Int,
+                                     _ row: Int, _ space: Ref?, _ info: UInt32, _ provider: Ref?,
+                                     _ decode: UnsafePointer<CGFloat>?, _ interpolate: Bool, _ intent: Int32) -> Ref? {
+    CGImageCreateWithContentHeadroom(headroom, width, height, bits, pixelBits, row, space, info, provider, decode,
+                                     interpolate, intent)
+}
+#endif
 
 @c(_CGImageCreateCopyWithContentHeadroom)
 public func CGImageCreateCopyWithContentHeadroom(_ headroom: Float, _ image: Ref?) -> Ref? {
