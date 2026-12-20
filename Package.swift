@@ -185,7 +185,7 @@ let package = Package(
         // SpriteKit's physics (Box2D v3 in Swift), keyframes, timing curves and particles, shared with swift-sprite.
         .package(url: "https://github.com/PureSwift/swift-sprite.git", branch: "master"),
         // Silica: CoreGraphics' drawing model in Swift, and its Cairo renderer.
-        .package(url: "https://github.com/PureSwift/Silica.git", exact: "3.2.1"),
+        .package(url: "https://github.com/PureSwift/Silica.git", exact: "3.2.1", traits: ["Onyx2D", "Cairo"]),
         // Graphite: the Mac Toolbox in Swift, which Carbon's provider is moving onto.
         // Its FreeType trait, on by default, draws QuickDraw's text in the fonts installed.
         .package(url: "https://github.com/PureSwift/Graphite.git", branch: "master"),
