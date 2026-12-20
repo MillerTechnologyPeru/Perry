@@ -1,5 +1,5 @@
 {
-  "originHash" : "d03f1b0d22dd2a1f939a0ae917d65d8398acb5780f6a2dafd8777abd16c4e7ea",
+  "originHash" : "acceeedb11218dafec8c4f7a12e923e2bf38178782f0d0d8e0b898f88f6a2890",
   "pins" : [
     {
       "identity" : "cacao",
@@ -60,7 +60,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/TunkiOS/frameworks.git",
       "state" : {
-        "revision" : "9d6e3d13d86ebe3affd86791edf2c04bdc1e6f59"
+        "revision" : "c7b29e2a4726b2ffae5a7825862e7d3da30da231",
+        "version" : "0.2.0"
       }
     },
     {
