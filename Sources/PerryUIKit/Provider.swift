@@ -254,6 +254,24 @@ public func UIAccessibilityShouldDifferentiateWithoutColor() -> Bool { false }
 public func AXSEnhanceTextLegibilityEnabled() -> UInt8 { UIAccessibilityIsBoldTextEnabled() ? 1 : 0 }
 @c(__AXDarkenSystemColors)
 public func AXDarkenSystemColors() -> UInt8 { UIAccessibilityDarkerSystemColorsEnabled() ? 1 : 0 }
+@c(__AXSInvertColorsEnabled)
+public func AXSInvertColorsEnabled() -> UInt8 { UIAccessibilityIsInvertColorsEnabled() ? 1 : 0 }
+@c(__AXSDifferentiateWithoutColorEnabled)
+public func AXSDifferentiateWithoutColorEnabled() -> UInt8 { UIAccessibilityShouldDifferentiateWithoutColor() ? 1 : 0 }
+@c(__AXSEnhanceBackgroundContrastEnabled)
+public func AXSEnhanceBackgroundContrastEnabled() -> UInt8 { UIAccessibilityIsReduceTransparencyEnabled() ? 1 : 0 }
+@c(__AXSReduceMotionEnabled)
+public func AXSReduceMotionEnabled() -> UInt8 { UIAccessibilityIsReduceMotionEnabled() ? 1 : 0 }
+@c(__AXSReduceMotionReduceSlideTransitionsEnabled)
+public func AXSReduceMotionReduceSlideTransitionsEnabled() -> UInt8 { UIAccessibilityPrefersCrossFadeTransitions() ? 1 : 0 }
+@c(__AXSButtonShapesEnabled)
+public func AXSButtonShapesEnabled() -> UInt8 { UIAccessibilityButtonShapesEnabled() ? 1 : 0 }
+@c(__AXSVoiceOverTouchEnabled)
+public func AXSVoiceOverTouchEnabled() -> UInt8 { UIAccessibilityIsVoiceOverRunning() ? 1 : 0 }
+@c(__AXSAssistiveTouchScannerEnabled)
+public func AXSAssistiveTouchScannerEnabled() -> UInt8 { UIAccessibilityIsSwitchControlRunning() ? 1 : 0 }
+@c(_AXReduceHighlightingEffectsEnabled)
+public func AXReduceHighlightingEffectsEnabled() -> Bool { false }
 @c(__AXSHoverTextEnabled) public func _AXSHoverTextEnabled() -> UInt8 { 0 }
 @c(__AXSIncreaseButtonLegibility) public func _AXSIncreaseButtonLegibility() -> UInt8 { 0 }
 @c(__AXSPhotosensitiveMitigationEnabled) public func _AXSPhotosensitiveMitigationEnabled() -> UInt8 { 0 }
