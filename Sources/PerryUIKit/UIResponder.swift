@@ -54,6 +54,13 @@ open class UIResponder: NSObject {
         UIResponder.commandStates[objcObject].activityItemsConfiguration = configuration
     }
 
+    // The system menu builder is already populated; responders may customize it.
+    @ObjCMethod("buildMenuWithBuilder:")
+    func buildResponderMenu(_ builder: PerryMainMenuBuilder) {}
+
+    @ObjCMethod("validateCommand:")
+    func validateResponderCommand(_ command: UICommand) {}
+
     @ObjCMethod("nextResponder")
     func nextResponder() -> NSObject? { nil }
 
