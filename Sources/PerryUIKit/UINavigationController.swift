@@ -723,7 +723,9 @@ open class UINavigationBar: UIView {
             point.x >= frame.minX - slop && point.x <= frame.maxX + slop && point.y >= frame.minY && point.y <= frame.maxY
         }
         if let back = buttons.back, hit(back.frame) {
-            if let navigation = barState.navigationController {
+            if let action = topItem()?.state.backAction {
+                action.perform(sender: self)
+            } else if let navigation = barState.navigationController {
                 _ = UINavigationController(objcObject: navigation, ownership: .retain).pop(animated: true)
             } else if let item = topItem() {
                 // A bar on its own pops its top item, as its delegate allows.
@@ -786,6 +788,9 @@ final class NavigationItemState: ObjectState {
     var pinnedTrailingGroup: UIBarButtonItemGroup?
     var additionalOverflowItems: UIDeferredMenuElement?
     var centerGroups: [UIBarButtonItemGroup] = []
+    var documentProperties: NSObject?
+    var style = 0
+    var backAction: UIAction?
 }
 
 @ObjCClass("UINavigationItem")
@@ -836,6 +841,14 @@ open class UINavigationItem: NSObject {
     final func titleMenuProvider() -> ObjCBlock? { state.titleMenuProvider }
     @ObjCMethod("setTitleMenuProvider:")
     final func setTitleMenuProvider(_ provider: ObjCBlock?) { state.titleMenuProvider = provider }
+    @ObjCMethod("documentProperties")
+    final func documentProperties() -> NSObject? { state.documentProperties }
+    @ObjCMethod("setDocumentProperties:")
+    final func setDocumentProperties(_ properties: NSObject?) { state.documentProperties = properties }
+    @ObjCMethod("style") final func style() -> Int { state.style }
+    @ObjCMethod("setStyle:") final func setStyle(_ style: Int) { state.style = style }
+    @ObjCMethod("backAction") final func backAction() -> UIAction? { state.backAction }
+    @ObjCMethod("setBackAction:") final func setBackAction(_ action: UIAction?) { state.backAction = action }
     @ObjCMethod("renameDelegate")
     final func renameDelegate() -> NSObject? {
         state.renameDelegate.object.map { NSObject(objcObject: $0, ownership: .retain) }
