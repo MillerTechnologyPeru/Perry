@@ -916,6 +916,7 @@ final class CacheStorage {
     var name: id?
     var delegate: id?
     var countLimit = 0
+    var minimumObjectCount = 0
     var totalCostLimit = 0
     var evictsDiscarded = true
 
@@ -1015,7 +1016,8 @@ final class CacheStorage {
     /// `evicted`, with the delegate to tell.
     func evict() -> (delegate: id?, entries: [Entry]) {
         var evicted: [Entry] = []
-        while (countLimit > 0 && entries.count > countLimit) || (totalCostLimit > 0 && totalCost > totalCostLimit),
+        while (countLimit > 0 && entries.count > countLimit) ||
+              (totalCostLimit > 0 && totalCost > totalCostLimit && entries.count > minimumObjectCount),
               let first, let entry = remove(first) {
             evicted.append(entry)
         }
@@ -1136,6 +1138,19 @@ public final class NSCache: NSObject {
         let eviction = storage.locked {
             // NSUIntegerMax, which apps set for no limit, doesn't fit an Int.
             storage.countLimit = Int(clamping: limit)
+            return storage.evict()
+        }
+        CacheStorage.evicted(eviction, from: objcObject)
+    }
+
+    /// The minimum number of entries to preserve when evicting for cost.
+    @ObjCMethod("minimumObjectCount")
+    func minimumObjectCount() -> UInt { storage.locked { UInt(storage.minimumObjectCount) } }
+
+    @ObjCMethod("setMinimumObjectCount:")
+    func setMinimumObjectCount(_ count: UInt) {
+        let eviction = storage.locked {
+            storage.minimumObjectCount = Int(clamping: count)
             return storage.evict()
         }
         CacheStorage.evicted(eviction, from: objcObject)
