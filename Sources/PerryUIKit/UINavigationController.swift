@@ -770,6 +770,10 @@ final class NavigationItemState: ObjectState {
     var customizationIdentifier: String?
     var searchBarPlacementAllowsExternalIntegration = false
     var searchBarPlacementAllowsToolbarIntegration = true
+    var largeTitle: String?
+    var largeTitleView: UIView?
+    var subtitleView: UIView?
+    var largeSubtitleView: UIView?
 }
 
 @ObjCClass("UINavigationItem")
@@ -818,6 +822,26 @@ open class UINavigationItem: NSObject {
     final func setCustomizationIdentifier(_ identifier: String?) { state.customizationIdentifier = identifier }
     @ObjCMethod("titleView") func titleView() -> UIView? { state.titleView }
     @ObjCMethod("setTitleView:") func setTitleView(_ view: UIView?) { state.titleView = view }
+    @ObjCMethod("_largeTitleView") final func largeTitleView() -> UIView? { state.largeTitleView }
+    @ObjCMethod("_setLargeTitleView:")
+    final func setLargeTitleView(_ view: UIView?) { state.largeTitleView = view }
+
+    @ObjCMethod("largeTitle") final func largeTitle() -> String? { state.largeTitle }
+    @ObjCMethod("setLargeTitle:") final func setLargeTitle(_ title: String?) { state.largeTitle = title }
+    @ObjCMethod("_largeTitle") final func privateLargeTitle() -> String? { largeTitle() }
+    @ObjCMethod("_setLargeTitle:") final func setPrivateLargeTitle(_ title: String?) { setLargeTitle(title) }
+
+    @ObjCMethod("subtitleView") final func subtitleView() -> UIView? { state.subtitleView }
+    @ObjCMethod("setSubtitleView:") final func setSubtitleView(_ view: UIView?) { state.subtitleView = view }
+    @ObjCMethod("_subtitleView") final func privateSubtitleView() -> UIView? { subtitleView() }
+    @ObjCMethod("_setSubtitleView:") final func setPrivateSubtitleView(_ view: UIView?) { setSubtitleView(view) }
+
+    @ObjCMethod("largeSubtitleView") final func largeSubtitleView() -> UIView? { state.largeSubtitleView }
+    @ObjCMethod("setLargeSubtitleView:")
+    final func setLargeSubtitleView(_ view: UIView?) { state.largeSubtitleView = view }
+    @ObjCMethod("_largeSubtitleView") final func privateLargeSubtitleView() -> UIView? { largeSubtitleView() }
+    @ObjCMethod("_setLargeSubtitleView:")
+    final func setPrivateLargeSubtitleView(_ view: UIView?) { setLargeSubtitleView(view) }
     @ObjCMethod("prompt") func prompt() -> String? { state.prompt }
     @ObjCMethod("setPrompt:") func setPrompt(_ prompt: String?) { state.prompt = prompt }
     @ObjCMethod("backButtonTitle") func backButtonTitle() -> String? { state.backButtonTitle }
