@@ -70,7 +70,7 @@
       "location" : "https://github.com/TunkiOS/frameworks.git",
       "state" : {
         "branch" : "main",
-        "revision" : "fdecaa318ef6e4132051b56fff5744e952d15112"
+        "revision" : "24d5dd97a0ade2aad430ba8c3c7a68316b926b0f"
       }
     },
     {
@@ -231,7 +231,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/PureSwift/swift-jpeg.git",
       "state" : {
-        "revision" : "902863baa351bc20907c70d6fc076d6954d51edc"
+        "revision" : "bf9dbfa501149d436f2087f210efab6d2252828b",
+        "version" : "0.1.1"
       }
     },
     {
@@ -267,7 +268,7 @@
       "location" : "https://github.com/PureSwift/swift-scene.git",
       "state" : {
         "branch" : "master",
-        "revision" : "500883f3126c5ee2e578812b79bc011370c843d8"
+        "revision" : "cca170479510c082bac783d7734c6db323cb0435"
       }
     },
     {
