@@ -749,9 +749,12 @@ open class UIView: UIResponder, UICoordinateSpace {
     @ObjCMethod("isExclusiveTouch") func isExclusiveTouch() -> Bool { state.exclusiveTouch }
     @ObjCMethod("setExclusiveTouch:") func setExclusiveTouch(_ exclusive: Bool) { state.exclusiveTouch = exclusive }
 
-    /// The view's tint color, else its superview's, else the system blue.
     @ObjCMethod("tintColor")
-    func tintColor() -> UIColor {
+    func tintColor() -> UIColor { undimmedTintColor() }
+
+    /// The view's inherited tint before any tint adjustment is applied.
+    @ObjCMethod("_undimmedTintColor")
+    func undimmedTintColor() -> UIColor {
         var current: UnsafeMutableRawPointer? = objcObject
         while let view = current {
             let state = UIView.states[view]
