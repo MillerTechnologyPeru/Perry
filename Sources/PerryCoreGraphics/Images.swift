@@ -953,13 +953,33 @@ func createProviderImage(width: Int, height: Int, bits: Int, pixelBits: Int, row
     return makeObject(CGImageObject.objCClass, CGImageObject.states, state)
 }
 
-@c(_CGImageCreate)
+@c(perry_native_CGImageCreate)
 public func CGImageCreate(_ width: Int, _ height: Int, _ bitsPerComponent: Int, _ bitsPerPixel: Int, _ bytesPerRow: Int, _ space: Ref?,
                           _ bitmapInfo: UInt32, _ provider: Ref?, _ decode: UnsafePointer<CGFloat>?, _ shouldInterpolate: Bool,
                           _ intent: Int32) -> Ref? {
     createProviderImage(width: width, height: height, bits: bitsPerComponent, pixelBits: bitsPerPixel, row: bytesPerRow,
                         space: space, info: bitmapInfo, provider: provider, decode: decode, interpolate: shouldInterpolate, intent: intent)
 }
+
+// After the eight integer registers, arm64 Darwin packs the decode pointer,
+// interpolation byte, and four-byte rendering intent into two stack slots.
+// Linux assigns each scalar its own slot. Unpack the final Darwin slot before
+// entering the native implementation.
+#if arch(arm64)
+@c(_CGImageCreate)
+public func darwinImageCreate(_ width: Int, _ height: Int, _ bits: Int, _ pixelBits: Int, _ row: Int, _ space: Ref?,
+                              _ info: UInt32, _ provider: Ref?, _ decode: UnsafePointer<CGFloat>?, _ options: UInt64) -> Ref? {
+    CGImageCreate(width, height, bits, pixelBits, row, space, info, provider, decode,
+                  options & 0xff != 0, Int32(bitPattern: UInt32(truncatingIfNeeded: options >> 32)))
+}
+#else
+@c(_CGImageCreate)
+public func darwinImageCreate(_ width: Int, _ height: Int, _ bits: Int, _ pixelBits: Int, _ row: Int, _ space: Ref?,
+                              _ info: UInt32, _ provider: Ref?, _ decode: UnsafePointer<CGFloat>?, _ interpolate: Bool,
+                              _ intent: Int32) -> Ref? {
+    CGImageCreate(width, height, bits, pixelBits, row, space, info, provider, decode, interpolate, intent)
+}
+#endif
 
 @c(_CGImageMaskCreate)
 public func CGImageMaskCreate(_ width: Int, _ height: Int, _ bitsPerComponent: Int, _ bitsPerPixel: Int, _ bytesPerRow: Int,
