@@ -35,6 +35,12 @@ FEX's configuration or `FEX_ROOTFS`. When running an
 Intel Steam client under FEX, the AMD64 Perry archive is the alternative
 installation path.
 
+For an i386 game the tool has FEX run OpenGL in the host's library when the
+FEX installation includes its GL libraries, as Steam's does, so the ARM GPU's
+own driver draws it. FEX forwards GLX but not EGL, so the game then runs on
+X11 (or Xwayland). Set `FEX_THUNKCONFIG` to choose FEX's forwarding yourself;
+an empty value turns it off.
+
 Steam Runtime 4 AppIDs are 4183110 (AMD64/i386) and 4185400 (ARM64).
 The Intel payload needs an architecture-matched Linux Steam client API
 library and FEX graphics/IPC integration for a signed-in native ARM64 Steam
