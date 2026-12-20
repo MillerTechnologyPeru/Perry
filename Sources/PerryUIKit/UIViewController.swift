@@ -209,6 +209,16 @@ open class UIViewController: UIResponder {
         setView(view)
     }
 
+    @ObjCMethod("_appearState")
+    final func appearState() -> Int32 {
+        switch state.appearance {
+        case .disappeared: return 0
+        case .appearing: return 1
+        case .appeared: return 2
+        case .disappearing: return 3
+        }
+    }
+
     @ObjCMethod("viewDidLoad") func viewDidLoad() {}
     @ObjCMethod("viewWillAppear:") func viewWillAppear(_ animated: Bool) {}
     /// Sent once the view is in its window, before it is shown (iOS 17).
