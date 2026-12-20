@@ -47,6 +47,9 @@ final class ScrollViewState: ObjectState {
     var dragging = false
     var decelerating = false
     var interactionActivityTrackingBaseName: String?
+    var pocketStyles: [UInt: Int] = [:]
+    var hiddenPocketEdges: UInt = 0
+    var pocketsEnabled = false
 }
 
 @ObjCClass("UIScrollView")
@@ -98,6 +101,24 @@ open class UIScrollView: UIView {
     final func interactionActivityTrackingBaseName() -> String? { scroll.interactionActivityTrackingBaseName }
     @ObjCMethod("setInteractionActivityTrackingBaseName:")
     final func setInteractionActivityTrackingBaseName(_ value: String?) { scroll.interactionActivityTrackingBaseName = value }
+
+    /// Preferences for UIKit's scroll-edge pockets, for each UIRectEdge.
+    @ObjCMethod("_pocketStyleForEdge:")
+    final func pocketStyle(forEdge edge: UInt) -> Int { scroll.pocketStyles[edge] ?? 0 }
+    @ObjCMethod("_setPocketStyle:forEdge:")
+    final func setPocketStyle(_ style: Int, forEdge edges: UInt) {
+        for edge: UInt in [1, 2, 4, 8] where edges & edge != 0 {
+            scroll.pocketStyles[edge] = style
+        }
+    }
+    @ObjCMethod("_hiddenPocketEdges")
+    final func hiddenPocketEdges() -> UInt { scroll.hiddenPocketEdges }
+    @ObjCMethod("_setHiddenPocketEdges:")
+    final func setHiddenPocketEdges(_ edges: UInt) { scroll.hiddenPocketEdges = edges }
+    @ObjCMethod("_pocketsEnabled")
+    final func pocketsEnabled() -> Bool { scroll.pocketsEnabled }
+    @ObjCMethod("_setPocketsEnabled:")
+    final func setPocketsEnabled(_ value: Bool) { scroll.pocketsEnabled = value }
 
     // MARK: Content
 
