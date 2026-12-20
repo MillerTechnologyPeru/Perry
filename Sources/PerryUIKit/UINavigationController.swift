@@ -767,6 +767,7 @@ final class NavigationItemState: ObjectState {
     /// The item groups set, whose items are the left and right items.
     var leadingGroups: [UIBarButtonItemGroup] = []
     var trailingGroups: [UIBarButtonItemGroup] = []
+    var customizationIdentifier: String?
 }
 
 @ObjCClass("UINavigationItem")
@@ -809,6 +810,10 @@ open class UINavigationItem: NSObject {
 
     @ObjCMethod("title") func title() -> String? { state.title }
     @ObjCMethod("setTitle:") func setTitle(_ title: String?) { state.title = title }
+    @ObjCMethod("customizationIdentifier")
+    final func customizationIdentifier() -> String? { state.customizationIdentifier }
+    @ObjCMethod("setCustomizationIdentifier:")
+    final func setCustomizationIdentifier(_ identifier: String?) { state.customizationIdentifier = identifier }
     @ObjCMethod("titleView") func titleView() -> UIView? { state.titleView }
     @ObjCMethod("setTitleView:") func setTitleView(_ view: UIView?) { state.titleView = view }
     @ObjCMethod("prompt") func prompt() -> String? { state.prompt }
