@@ -1,5 +1,6 @@
 import CPerryFoundation
 import FoundationEssentials
+import FoundationPrivate
 import PerryObjCInterop
 
 /// An NSUUID's value: swift-foundation's UUID.
@@ -59,8 +60,8 @@ public final class NSUUID: NSObject {
 
     /// uuid_t, 16 bytes.
     @ObjCMethod("initWithUUIDBytes:")
-    func initialize(bytes: UnsafePointer<UInt8>) -> Self? {
-        let b = (0..<16).map { bytes[$0] }
+    func initialize(bytes: UnsafePointer<UInt8>?) -> Self? {
+        let b = bytes.map { Array(UnsafeBufferPointer(start: $0, count: 16)) } ?? Array(repeating: 0, count: 16)
         return setUUID(UUID(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
                                    b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15])))
     }
@@ -93,10 +94,10 @@ public final class NSUUID: NSObject {
     /// NSComparisonResult, by the 16 bytes in order, as memcmp compares them.
     @ObjCMethod("compare:")
     func compare(_ other: NSUUID) -> Int {
-        let mine = withUnsafeBytes(of: uuid?.uuid ?? UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)).uuid) { Array($0) }
-        let theirs = withUnsafeBytes(of: other.uuid?.uuid ?? UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)).uuid) { Array($0) }
-        for (a, b) in zip(mine, theirs) where a != b { return a < b ? -1 : 1 }
-        return 0
+        let zero = UUIDValue(bytes: Array(repeating: 0, count: 16))!
+        let left = uuid.flatMap { UUIDValue(bytes: withUnsafeBytes(of: $0.uuid) { Array($0) }) } ?? zero
+        let right = other.uuid.flatMap { UUIDValue(bytes: withUnsafeBytes(of: $0.uuid) { Array($0) }) } ?? zero
+        return left.compare(right)
     }
 
     @ObjCMethod("hash") func hash() -> UInt { UInt(bitPattern: uuid?.hashValue ?? 0) }

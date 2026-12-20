@@ -1,6 +1,7 @@
 import Glibc
 import CPerryFoundation
 import FoundationEssentials
+import FoundationPrivate
 import PerryObjCInterop
 
 // NSKeyedUnarchiver: the object graph an NSKeyedArchiver wrote, a binary
@@ -386,6 +387,18 @@ final class UnarchiverStorage {
             let relative = Strings.value(of: object(archived["NS.relative"])) ?? ""
             let base = Strings.value(of: object(archived["NS.base"])).flatMap { URL(string: $0) }
             return URLs.autoreleased(URL(string: relative, relativeTo: base))
+        case "NSIndexPath":
+            guard case .integer(let length)? = archived["NSIndexPathLength"], length >= 0 else { return nil }
+            let bytes: [UInt8]
+            if length == 0 {
+                bytes = []
+            } else {
+                guard let fields = self.archived(archived["NSIndexPathData"]),
+                      classNames(fields).contains("NSData"), case .data(let data)? = fields["NS.data"] else { return nil }
+                bytes = data
+            }
+            guard let value = IndexPathValue(archiveBytes: bytes, count: UInt(length)) else { return nil }
+            return ObjC.autorelease(IndexPaths.make(UnsafeMutableRawPointer(IndexPaths.indexPathClass), value.indexes))
         case "NSUUID":
             guard case .data(let bytes)? = archived["NS.uuidbytes"], bytes.count == 16 else { return nil }
             let uuid = UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
