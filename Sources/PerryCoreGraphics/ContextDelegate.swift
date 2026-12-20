@@ -292,6 +292,22 @@ final class DelegateDrawingContext {
         ObjCRuntime.release(delegate)
     }
 
+    func drawGlyphs(_ context: Ref, glyphs: UnsafePointer<UInt16>, positions: UnsafePointer<CGPoint>, count: Int) {
+        guard let canvas = Contexts.canvas(context), let state = CGContextGetGState(context),
+              let callback = CGContextDelegateGetCallback(delegate, 8) else { return }
+        let matrix = canvas.textMatrixComponents
+        var transform = CGAffineTransform(a: CGFloat(matrix.0), b: CGFloat(matrix.1), c: CGFloat(matrix.2),
+                                          d: CGFloat(matrix.3), tx: CGFloat(matrix.4), ty: CGFloat(matrix.5))
+        typealias Draw = @convention(c) (Ref, Ref, Ref, UnsafePointer<CGAffineTransform>, UnsafePointer<UInt16>, UnsafePointer<CGPoint>, Int) -> Int32
+        _ = unsafeBitCast(callback, to: Draw.self)(delegate, renderingState, state, &transform, glyphs, positions, count)
+    }
+
+    func drawImage(_ context: Ref, rect: CGRect, image: Ref) {
+        guard let state = CGContextGetGState(context), let callback = CGContextDelegateGetCallback(delegate, 7) else { return }
+        typealias Draw = @convention(c) (Ref, Ref, Ref, CGRect, Ref) -> Int32
+        _ = unsafeBitCast(callback, to: Draw.self)(delegate, renderingState, state, rect, image)
+    }
+
     func drawPath(_ context: Ref, mode: Int32, path: Ref, direct: Bool = false, options: UnsafeRawPointer? = nil) {
         guard let state = CGContextGetGState(context) else { return }
         if direct, let callback = CGContextDelegateGetCallback(delegate, 31) {
