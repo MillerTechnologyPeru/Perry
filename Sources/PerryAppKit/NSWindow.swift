@@ -432,6 +432,14 @@ open class NSWindow: NSResponder {
         Windows.layersChanged()
     }
 
+    /// Whether a point in the window is in the menu bar it carries: Carbon's
+    /// FindWindow has that in the menu bar, not in the window.
+    @ObjCMethod("_perryMenuBarContainsPoint:")
+    final func menuBarContains(_ point: CGPoint) -> Bool {
+        guard let menuBarView, !menuBarView.hidden else { return false }
+        return menuBarView.frame.contains(point)
+    }
+
     /// Puts the content view in a view of the window's own.
     func installFrameView(_ root: NSView) {
         guard let content = contentView else { return }

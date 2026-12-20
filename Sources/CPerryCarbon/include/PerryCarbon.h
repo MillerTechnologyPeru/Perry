@@ -847,6 +847,7 @@ typedef struct carbon_port {
     void *customXFerProc;
     uint32_t customXFerFlags, customXFerRefCon;
     id quickDrawView;  // The AppKit view owns the port.
+    bool drawn;        // drawn into since it was last shown
 } carbon_port, *CGrafPtr;
 
 #define CARBON_PORT_MAGIC 0x50525450u   // 'PRTP'
@@ -940,6 +941,10 @@ typedef struct {
 GDHandle carbon_main_device(void);
 /// Shows what QuickDraw drew into a window's port in its content view.
 void carbon_port_flush(CGrafPtr port);
+/// Shows the windows drawn into since they were last shown, as the event
+/// loop does on a Mac. A program polling for events (a timeout of 0) has them
+/// shown at most 60 times a second.
+void carbon_show_drawn_windows(double timeout);
 
 // MARK: - Windows
 
@@ -994,6 +999,9 @@ typedef struct carbon_window {
     struct carbon_control *rootView, *contentView;
     bool hasRootControl;
 } carbon_window, *WindowRef;
+
+/// The window whose own menu bar, above its content, is at a point.
+WindowRef carbon_menu_bar_window(Point global);
 
 #define CARBON_WINDOW_COMPOSITES (1u << 19)
 
@@ -1177,6 +1185,8 @@ void carbon_menu_set_submenu(MenuRef menu, id item, MenuRef submenu);
 void carbon_menu_set_plain(MenuRef menu);
 id carbon_menu_object(MenuRef menu);
 id carbon_pascal_string(const unsigned char *text);
+/// Mac OS Roman's upper half, as Unicode.
+extern const uint16_t carbon_mac_roman[128];
 ControlRef carbon_popup_control(WindowRef window, const Rect *bounds, MenuRef menu, int32_t value, uint32_t command, id title);
 void carbon_label_fit(id field, const Rect *bounds, bool small);
 ControlRef carbon_checkbox_control(WindowRef window, const Rect *bounds, id title, int32_t value, uint32_t command, bool small);
@@ -1187,6 +1197,11 @@ ControlRef carbon_edit_text_control(WindowRef window, const Rect *bounds, id tex
 void carbon_menu_bar_set(MenuRef bar);
 /// An item of a menu was chosen: what MenuChoice and the pop-up calls report.
 void carbon_menu_chosen(void *menu, uint16_t item);
+/// Whether the program's handlers took the command of the item chosen.
+void carbon_menu_command_sent(OSStatus status);
+/// Gives AppKit the last mouse down, whose menu bar then tracks the mouse
+/// until a menu closes. False if it wasn't in a window's menu bar.
+bool carbon_menu_bar_track(void);
 
 // MARK: - Event targets
 

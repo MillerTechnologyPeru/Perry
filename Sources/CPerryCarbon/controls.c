@@ -141,7 +141,7 @@ static void perform(id self, SEL selector, id sender) {
         void *menu = found->menu;
         uint16_t item = found->item;
         carbon_menu_chosen(menu, item);
-        carbon_process_command(command, NULL, menu, item, window ? window->target : NULL);
+        carbon_menu_command_sent(carbon_process_command(command, NULL, menu, item, window ? window->target : NULL));
         return;
     }
     // A control's command carries the control, and its handlers are told of

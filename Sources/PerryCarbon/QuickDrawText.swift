@@ -35,6 +35,7 @@ private func draw(_ bytes: UnsafeBufferPointer<UInt8>) {
     }
     let port = takingText(drawingPort() ?? Graphite2D.Port(portRect: .zero))
     port.drawText(macRoman: bytes, fonts: fonts(port))
+    carbon_current_port().pointee.drawn = true
     carbon_current_port().pointee.pen = Point(v: port.pen.location.v, h: port.pen.location.h)
 }
 

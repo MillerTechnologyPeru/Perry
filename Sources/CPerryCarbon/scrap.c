@@ -102,8 +102,7 @@ static scrap_flavor *add_flavor(ScrapRef scrap, uint32_t type, uint32_t flags, l
 
 // MARK: - The pasteboard
 
-// Mac OS Roman's upper half, as Unicode.
-static const uint16_t roman[128] = {
+const uint16_t carbon_mac_roman[128] = {
     0x00C4, 0x00C5, 0x00C7, 0x00C9, 0x00D1, 0x00D6, 0x00DC, 0x00E1, 0x00E0, 0x00E2, 0x00E4, 0x00E3, 0x00E5, 0x00E7, 0x00E9, 0x00E8,
     0x00EA, 0x00EB, 0x00ED, 0x00EC, 0x00EE, 0x00EF, 0x00F1, 0x00F3, 0x00F2, 0x00F4, 0x00F6, 0x00F5, 0x00FA, 0x00F9, 0x00FB, 0x00FC,
     0x2020, 0x00B0, 0x00A2, 0x00A3, 0x00A7, 0x2022, 0x00B6, 0x00DF, 0x00AE, 0x00A9, 0x2122, 0x00B4, 0x00A8, 0x2260, 0x00C6, 0x00D8,
@@ -148,7 +147,7 @@ static void publish_text(ScrapRef scrap) {
     else if (text && text->data) {
         uint16_t *units = malloc((size_t)(text->size > 0 ? text->size : 1) * sizeof *units);
         if (!units) return;
-        for (long index = 0; index < text->size; index++) units[index] = text->data[index] < 0x80 ? text->data[index] : roman[text->data[index] - 0x80];
+        for (long index = 0; index < text->size; index++) units[index] = text->data[index] < 0x80 ? text->data[index] : carbon_mac_roman[text->data[index] - 0x80];
         publish(scrap, units, text->size);
         free(units);
     }
@@ -175,7 +174,7 @@ static void refresh(ScrapRef scrap) {
             units[index] = unit;
             text[index] = unit < 0x80 ? (uint8_t)unit : '?';
             for (int high = 0; unit >= 0x80 && high < 128; high++)
-                if (roman[high] == unit) text[index] = (uint8_t)(0x80 + high);
+                if (carbon_mac_roman[high] == unit) text[index] = (uint8_t)(0x80 + high);
         }
         add_flavor(scrap, UNICODE_FLAVOR, 0, (long)(length * 2), units);
         add_flavor(scrap, TEXT_FLAVOR, 0, (long)length, text);

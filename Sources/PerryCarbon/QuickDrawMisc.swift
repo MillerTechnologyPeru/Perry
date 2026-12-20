@@ -443,6 +443,7 @@ public func QDRestoreRegionBits(_ region: RgnHandle?, _ bits: UnsafeMutableRawPo
             at += 4
         }
     }
+    port.pointee.drawn = true
     return 0
 }
 
