@@ -8,6 +8,7 @@ import PerryObjCInterop
 
 final class ContextRegistry: @unchecked Sendable {
     static let shared = ContextRegistry()
+    static let remote = ContextRegistry()
     private var mutex = pthread_mutex_t()
     private var contexts: [UInt32: UnsafeMutableRawPointer] = [:]
 
