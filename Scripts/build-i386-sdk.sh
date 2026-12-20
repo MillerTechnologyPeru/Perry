@@ -16,7 +16,7 @@
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 image=${PERRY_IMAGE:-perry-dev}
-tag=${PERRY_SWIFT_TAG:-swift-6.4.2-RELEASE}
+tag=${PERRY_SWIFT_TAG:-swift-6.4.3-RELEASE}
 work=$root/.toolchains/i386-sdk
 mkdir -p "$work/sysroot"
 
@@ -40,11 +40,22 @@ if [ "${1:-}" = --sysroot-only ]; then
     exit 0
 fi
 
+# Refuse to mix a compiler with a different runtime source checkout.
+version=$(docker run --rm --entrypoint swift "$image" --version | sed -n 's/^Swift version \([0-9.]*\).*/\1/p' | head -1)
+if [ -z "$version" ] || [ "$tag" != "swift-$version-RELEASE" ]; then
+    echo "i386 SDK tag $tag does not match the build image's Swift $version" >&2
+    exit 1
+fi
 mkdir -p "$work/src"
 for repository in swift llvm-project swift-syntax swift-experimental-string-processing \
     swift-corelibs-libdispatch swift-corelibs-foundation swift-foundation swift-foundation-icu; do
     [ -d "$work/src/$repository/.git" ] ||
         git clone -q --depth 1 --branch "$tag" "https://github.com/swiftlang/$repository.git" "$work/src/$repository"
+    checkout=$work/src/$repository
+    if [ "$(git -C "$checkout" rev-parse HEAD)" != "$(git -C "$checkout" rev-parse --verify "$tag^{commit}" 2>/dev/null || true)" ]; then
+        echo "$checkout does not contain the checked-out $tag source" >&2
+        exit 1
+    fi
 done
 # Versioned on its own; the release's update-checkout configuration says which.
 [ -d "$work/src/swift-collections/.git" ] ||
@@ -132,4 +143,5 @@ EOT
         -D_SwiftCollections_SourceDIR=$src/swift-collections
     ninja -C $build/foundation install
 '
+printf '%s\n' "$tag" > "$work/sysroot/.perry-swift-tag"
 echo "$work/sysroot"
