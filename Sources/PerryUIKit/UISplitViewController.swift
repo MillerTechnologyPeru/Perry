@@ -18,6 +18,7 @@ final class SplitViewState: ObjectState {
     var delegate: UnsafeMutableRawPointer?
     var preferredDisplayMode = 0
     var preferredPrimaryColumnWidthFraction: CGFloat = -3.40282347e38      // UISplitViewControllerAutomaticDimension
+    var preferredPrimaryColumnWidth: CGFloat = -3.40282347e38
     var maximumPrimaryColumnWidth: CGFloat = -3.40282347e38
     var minimumPrimaryColumnWidth: CGFloat = -3.40282347e38
     var presentsWithGesture = true
@@ -331,6 +332,10 @@ open class UISplitViewController: UIViewController {
     func preferredPrimaryColumnWidthFraction() -> CGFloat { split.preferredPrimaryColumnWidthFraction }
     @ObjCMethod("setPreferredPrimaryColumnWidthFraction:")
     func setPreferredPrimaryColumnWidthFraction(_ fraction: CGFloat) { split.preferredPrimaryColumnWidthFraction = fraction }
+    @ObjCMethod("preferredPrimaryColumnWidth")
+    final func preferredPrimaryColumnWidth() -> CGFloat { split.preferredPrimaryColumnWidth }
+    @ObjCMethod("setPreferredPrimaryColumnWidth:")
+    final func setPreferredPrimaryColumnWidth(_ width: CGFloat) { split.preferredPrimaryColumnWidth = width }
     @ObjCMethod("maximumPrimaryColumnWidth") func maximumPrimaryColumnWidth() -> CGFloat { split.maximumPrimaryColumnWidth }
     @ObjCMethod("setMaximumPrimaryColumnWidth:")
     func setMaximumPrimaryColumnWidth(_ width: CGFloat) { split.maximumPrimaryColumnWidth = width }
