@@ -1,4 +1,5 @@
 import CPerryFoundation
+import FoundationPrivate
 import Glibc
 import PerryObjCInterop
 import Synchronization
@@ -354,7 +355,7 @@ public class NSDecimalNumber: NSNumber {
     /// By value, against any number: not a number is less than every
     /// number and equal to itself.
     @ObjCMethod("compare:")
-    override func compare(_ other: NSNumber) -> Int { PerryDecimal.compare(decimal, DecimalNumbers.decimal(of: other.id)) }
+    override func compare(_ other: NSNumber) -> Int { decimal.sharedValue.compare(DecimalNumbers.decimal(of: other.id).sharedValue) }
 
     @ObjCMethod("isEqualToNumber:")
     override func isEqual(toNumber other: NSNumber?) -> Bool { other.map { compare($0) == 0 } ?? false }
@@ -372,27 +373,18 @@ public class NSDecimalNumber: NSNumber {
     /// -exceptionDuringOperation:… asked (it raises, or gives a number to
     /// use, or nil for not a number); then rounded to its scale.
     private func perform(_ selector: String, _ other: NSNumber?, _ behavior: ObjCObject?,
-                         _ operation: (PerryDecimal, PerryDecimal.Rounding) throws -> (result: PerryDecimal, lossOfPrecision: Bool))
+                         _ operation: (DecimalValue, DecimalRounding) -> (value: DecimalValue, error: DecimalCalculation))
         -> NSDecimalNumber {
         let behavior = behavior?.id ?? DecimalNumbers.defaultBehavior
         let (mode, scale) = DecimalNumbers.rounding(behavior)
-        let rounding = PerryDecimal.Rounding(mode: mode)
-        var result: PerryDecimal
-        var code: UInt = 0
-        do {
-            let outcome = try operation(decimal, rounding)
-            result = outcome.result
-            if outcome.lossOfPrecision { code = 1 }
-        } catch {
-            result = .nan
-            code = (error as? PerryDecimal.Failure)?.code ?? 3
-        }
-        if code != 0, let behavior,
-           let replacement = DecimalNumbers.exception(behavior, operation: selector, error: code, left: objcObject, right: other?.id) {
+        let rounding = DecimalRounding(rawValue: mode) ?? .plain
+        let result = operation(decimal.sharedValue, rounding)
+        if result.error != .success, let behavior,
+           let replacement = DecimalNumbers.exception(behavior, operation: selector, error: result.error.rawValue, left: objcObject, right: other?.id) {
             return NSDecimalNumber(objCReturnValue: replacement)
         }
-        result = (try? result.round(scale: Int(scale), rounding: rounding)) ?? result
-        return NSDecimalNumber.number(result)
+        let rounded = result.value.rounded(scale: Int(scale), mode: rounding)
+        return NSDecimalNumber.number(PerryDecimal(sharedValue: rounded))
     }
 
     @ObjCMethod("decimalNumberByAdding:")
@@ -401,7 +393,7 @@ public class NSDecimalNumber: NSNumber {
     @ObjCMethod("decimalNumberByAdding:withBehavior:")
     func adding(_ other: NSNumber?, withBehavior behavior: ObjCObject?) -> NSDecimalNumber {
         perform("decimalNumberByAdding:withBehavior:", other, behavior) {
-            try $0.add(DecimalNumbers.decimal(of: other?.id), rounding: $1)
+            $0.adding(DecimalNumbers.decimal(of: other?.id).sharedValue, mode: $1)
         }
     }
 
@@ -411,7 +403,7 @@ public class NSDecimalNumber: NSNumber {
     @ObjCMethod("decimalNumberBySubtracting:withBehavior:")
     func subtracting(_ other: NSNumber?, withBehavior behavior: ObjCObject?) -> NSDecimalNumber {
         perform("decimalNumberBySubtracting:withBehavior:", other, behavior) {
-            try $0.subtract(DecimalNumbers.decimal(of: other?.id), rounding: $1)
+            $0.subtracting(DecimalNumbers.decimal(of: other?.id).sharedValue, mode: $1)
         }
     }
 
@@ -421,7 +413,7 @@ public class NSDecimalNumber: NSNumber {
     @ObjCMethod("decimalNumberByMultiplyingBy:withBehavior:")
     func multiplying(by other: NSNumber?, withBehavior behavior: ObjCObject?) -> NSDecimalNumber {
         perform("decimalNumberByMultiplyingBy:withBehavior:", other, behavior) {
-            try $0.multiply(DecimalNumbers.decimal(of: other?.id), rounding: $1)
+            value, _ in value.multiplying(DecimalNumbers.decimal(of: other?.id).sharedValue)
         }
     }
 
@@ -431,7 +423,7 @@ public class NSDecimalNumber: NSNumber {
     @ObjCMethod("decimalNumberByDividingBy:withBehavior:")
     func dividing(by other: NSNumber?, withBehavior behavior: ObjCObject?) -> NSDecimalNumber {
         perform("decimalNumberByDividingBy:withBehavior:", other, behavior) {
-            (try $0.divide(DecimalNumbers.decimal(of: other?.id), rounding: $1), false)
+            value, _ in value.dividing(DecimalNumbers.decimal(of: other?.id).sharedValue)
         }
     }
 
@@ -441,7 +433,7 @@ public class NSDecimalNumber: NSNumber {
     @ObjCMethod("decimalNumberByRaisingToPower:withBehavior:")
     func raising(toPower power: UInt, withBehavior behavior: ObjCObject?) -> NSDecimalNumber {
         perform("decimalNumberByRaisingToPower:withBehavior:", nil, behavior) {
-            (try $0.power(Int(truncatingIfNeeded: power), rounding: $1), false)
+            value, _ in value.raised(to: power)
         }
     }
 
@@ -451,13 +443,13 @@ public class NSDecimalNumber: NSNumber {
     @ObjCMethod("decimalNumberByMultiplyingByPowerOf10:withBehavior:")
     func multiplying(byPowerOf10 power: Int16, withBehavior behavior: ObjCObject?) -> NSDecimalNumber {
         perform("decimalNumberByMultiplyingByPowerOf10:withBehavior:", nil, behavior) {
-            decimal, _ in (try decimal.multiply(byPowerOf10: Int(power)), false)
+            decimal, _ in decimal.scaled(by: Int(power))
         }
     }
 
     @ObjCMethod("decimalNumberByRoundingAccordingToBehavior:")
     func rounding(accordingTo behavior: ObjCObject?) -> NSDecimalNumber {
-        perform("decimalNumberByRoundingAccordingToBehavior:", nil, behavior) { value, _ in (value, false) }
+        perform("decimalNumberByRoundingAccordingToBehavior:", nil, behavior) { value, _ in (value, .success) }
     }
 }
 
