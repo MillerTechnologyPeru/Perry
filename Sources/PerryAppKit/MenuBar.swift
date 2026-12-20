@@ -55,7 +55,10 @@ enum MenuBar {
             guard let submenu = item.submenu, !item.hidden else { return nil }
             if index == 0 && !appMenuShown { return nil }
             if submenu.objcObject == windows || title(of: item) == "Window" { return nil }
-            return (title(of: item), submenu)
+            // The application menu has the app's name, as Carbon's Apple menu
+            // has only the apple for a title.
+            let name = title(of: item)
+            return (index == 0 && name.isEmpty ? DesktopMenus.appName : name, submenu)
         }
     }
 
@@ -72,6 +75,8 @@ enum MenuBar {
         for (prefixes, name) in places {
             guard let item = appMenu.items.first(where: { item in prefixes.contains { item.title.hasPrefix($0) } }) else { continue }
             guard let destination = menu(named: name) else { appMenuShown = true; continue }
+            // A Carbon program may keep a Quit of its own in File.
+            if name == "File", destination.items.contains(where: { $0.title == "Quit" }) { continue }
             let index = appMenu.index(of: item)
             appMenu.removeItem(item)
             var separator: NSMenuItem?
