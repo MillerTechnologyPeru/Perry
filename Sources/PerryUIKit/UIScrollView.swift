@@ -46,6 +46,7 @@ final class ScrollViewState: ObjectState {
     var tracking = false
     var dragging = false
     var decelerating = false
+    var interactionActivityTrackingBaseName: String?
 }
 
 @ObjCClass("UIScrollView")
@@ -92,6 +93,11 @@ open class UIScrollView: UIView {
     @ObjCMethod("frameLayoutGuide") func frameLayoutGuide() -> UILayoutGuide { scrollLayoutGuide(content: false) }
     @ObjCMethod("delegate") func delegate() -> NSObject? { scroll.delegate.object.map { NSObject($0) } }
     @ObjCMethod("setDelegate:") func setDelegate(_ delegate: NSObject?) { scroll.delegate.object = delegate?.objcObject }
+
+    @ObjCMethod("interactionActivityTrackingBaseName")
+    final func interactionActivityTrackingBaseName() -> String? { scroll.interactionActivityTrackingBaseName }
+    @ObjCMethod("setInteractionActivityTrackingBaseName:")
+    final func setInteractionActivityTrackingBaseName(_ value: String?) { scroll.interactionActivityTrackingBaseName = value }
 
     // MARK: Content
 
