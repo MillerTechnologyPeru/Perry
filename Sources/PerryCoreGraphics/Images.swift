@@ -1,4 +1,6 @@
 import CPerryCoreGraphics
+import CoreGraphicsPrivate
+import struct Foundation.Data
 import Glibc
 import PerryObjCInterop
 
@@ -192,36 +194,33 @@ struct Bitmap {
 // MARK: - Color spaces
 
 final class ColorSpaceState: @unchecked Sendable {
-    /// CGColorSpaceModel: monochrome 0, RGB 1, CMYK 2, Lab 3, indexed 5,
-    /// pattern 6.
-    let model: Int32
-    let name: String?
-    /// An indexed or pattern space's base space, retained.
+    let descriptor: ColorSpaceDescriptor
+    var model: Int32 { descriptor.model }
+    var name: String? { descriptor.name }
+    var iccData: [UInt8]? { descriptor.profile }
+    var components: Int { descriptor.components }
+    /// An indexed or pattern space's retained base space and color table.
     let base: Ref?
-    /// An indexed space's colors: each entry the base's components, a byte
-    /// each.
     let table: [UInt8]
-    /// The ICC profile the space was made from.
-    let iccData: [UInt8]?
 
-    init(model: Int32, name: String?, base: Ref? = nil, table: [UInt8] = [], iccData: [UInt8]? = nil) {
-        self.model = model
-        self.name = name
+    init(descriptor: ColorSpaceDescriptor, base: Ref? = nil, table: [UInt8] = []) {
+        self.descriptor = descriptor
         self.base = base.flatMap { ObjCRuntime.retain($0) }
         self.table = table
-        self.iccData = iccData
+    }
+
+    convenience init(model: Int32, name: String?, base: Ref? = nil, table: [UInt8] = [], iccData: [UInt8]? = nil) {
+        let descriptor = if let iccData {
+            ColorSpaceDescriptor(model: model, name: name, profile: iccData)
+        } else if let name, let named = ColorSpaceDescriptor(named: name) {
+            named
+        } else {
+            ColorSpaceDescriptor(model: model, name: name)
+        }
+        self.init(descriptor: descriptor, base: base, table: table)
     }
 
     deinit { ObjCRuntime.release(base) }
-
-    var components: Int {
-        switch model {
-        case 0, 5: return 1
-        case 2: return 4
-        case 6: return 0
-        default: return 3
-        }
-    }
 }
 
 @ObjCClass("CGColorSpace")
@@ -256,58 +255,84 @@ enum ColorSpaceNames {
     static let kCGColorWhite = "kCGColorWhite"
     static let kCGColorBlack = "kCGColorBlack"
     static let kCGColorClear = "kCGColorClear"
+    static let kCGColorSpaceGenericGray = "kCGColorSpaceGenericGray"
+    static let kCGColorSpaceGenericRGB = "kCGColorSpaceGenericRGB"
+    static let kCGColorSpaceGenericCMYK = "kCGColorSpaceGenericCMYK"
+    static let kCGColorSpaceDisplayP3 = "kCGColorSpaceDisplayP3"
+    static let kCGColorSpaceGenericRGBLinear = "kCGColorSpaceGenericRGBLinear"
+    static let kCGColorSpaceAdobeRGB1998 = "kCGColorSpaceAdobeRGB1998"
     static let kCGColorSpaceSRGB = "kCGColorSpaceSRGB"
+    static let kCGColorSpaceGenericGrayGamma2_2 = "kCGColorSpaceGenericGrayGamma2_2"
+    static let kCGColorSpaceGenericXYZ = "kCGColorSpaceGenericXYZ"
+    static let kCGColorSpaceGenericLab = "kCGColorSpaceGenericLab"
+    static let kCGColorSpaceACESCGLinear = "kCGColorSpaceACESCGLinear"
+    static let kCGColorSpaceITUR_709 = "kCGColorSpaceITUR_709"
+    static let kCGColorSpaceITUR_709_PQ = "kCGColorSpaceITUR_709_PQ"
+    static let kCGColorSpaceITUR_709_HLG = "kCGColorSpaceITUR_709_HLG"
+    static let kCGColorSpaceITUR_2020 = "kCGColorSpaceITUR_2020"
+    static let kCGColorSpaceITUR_2020_sRGBGamma = "kCGColorSpaceITUR_2020_sRGBGamma"
+    static let kCGColorSpaceROMMRGB = "kCGColorSpaceROMMRGB"
+    static let kCGColorSpaceDCIP3 = "kCGColorSpaceDCIP3"
+    static let kCGColorSpaceLinearITUR_2020 = "kCGColorSpaceLinearITUR_2020"
+    static let kCGColorSpaceExtendedITUR_2020 = "kCGColorSpaceExtendedITUR_2020"
+    static let kCGColorSpaceExtendedLinearITUR_2020 = "kCGColorSpaceExtendedLinearITUR_2020"
     static let kCGColorSpaceLinearDisplayP3 = "kCGColorSpaceLinearDisplayP3"
+    static let kCGColorSpaceExtendedDisplayP3 = "kCGColorSpaceExtendedDisplayP3"
     static let kCGColorSpaceExtendedLinearDisplayP3 = "kCGColorSpaceExtendedLinearDisplayP3"
     static let kCGColorSpaceITUR_2100_PQ = "kCGColorSpaceITUR_2100_PQ"
     static let kCGColorSpaceITUR_2100_HLG = "kCGColorSpaceITUR_2100_HLG"
-    static let kCGColorSpaceITUR_2020_HLG = "kCGColorSpaceITUR_2020_HLG"
-    static let kCGColorSpaceITUR_709_HLG = "kCGColorSpaceITUR_709_HLG"
+    static let kCGColorSpaceDisplayP3_PQ = "kCGColorSpaceDisplayP3_PQ"
     static let kCGColorSpaceDisplayP3_HLG = "kCGColorSpaceDisplayP3_HLG"
-    static let kCGColorSpaceGenericRGB = "kCGColorSpaceGenericRGB"
-    static let kCGColorSpaceGenericRGBLinear = "kCGColorSpaceGenericRGBLinear"
-    static let kCGColorSpaceGenericGray = "kCGColorSpaceGenericGray"
-    static let kCGColorSpaceGenericGrayGamma2_2 = "kCGColorSpaceGenericGrayGamma2_2"
-    static let kCGColorSpaceLinearGray = "kCGColorSpaceLinearGray"
-    static let kCGColorSpaceExtendedGray = "kCGColorSpaceExtendedGray"
-    static let kCGColorSpaceLinearSRGB = "kCGColorSpaceLinearSRGB"
+    static let kCGColorSpaceITUR_2020_PQ = "kCGColorSpaceITUR_2100_PQ"
+    static let kCGColorSpaceITUR_2020_HLG = "kCGColorSpaceITUR_2100_HLG"
+    static let kCGColorSpaceDisplayP3_PQ_EOTF = "kCGColorSpaceDisplayP3_PQ"
+    static let kCGColorSpaceITUR_2020_PQ_EOTF = "kCGColorSpaceITUR_2100_PQ"
     static let kCGColorSpaceExtendedSRGB = "kCGColorSpaceExtendedSRGB"
+    static let kCGColorSpaceLinearSRGB = "kCGColorSpaceLinearSRGB"
     static let kCGColorSpaceExtendedLinearSRGB = "kCGColorSpaceExtendedLinearSRGB"
-    static let kCGColorSpaceDisplayP3 = "kCGColorSpaceDisplayP3"
-    static let kCGColorSpaceExtendedDisplayP3 = "kCGColorSpaceExtendedDisplayP3"
-    static let kCGColorSpaceAdobeRGB1998 = "kCGColorSpaceAdobeRGB1998"
-    static let kCGColorSpaceITUR_709 = "kCGColorSpaceITUR_709"
-    static let kCGColorSpaceITUR_2020 = "kCGColorSpaceITUR_2020"
-    static let kCGColorSpaceGenericCMYK = "kCGColorSpaceGenericCMYK"
+    static let kCGColorSpaceExtendedGray = "kCGColorSpaceExtendedGray"
+    static let kCGColorSpaceLinearGray = "kCGColorSpaceLinearGray"
+    static let kCGColorSpaceExtendedLinearGray = "kCGColorSpaceExtendedLinearGray"
+    static let kCGColorSpaceCoreMedia709 = "kCGColorSpaceCoreMedia709"
+    static let kCGColorSpaceExtendedRange = "kCGColorSpaceExtendedRange"
 }
 
 @c(_CGColorSpaceGetTypeID) public func CGColorSpaceGetTypeID() -> UInt { TypeIDs.colorSpace }
-@c(_CGColorSpaceCreateDeviceRGB) public func CGColorSpaceCreateDeviceRGB() -> Ref { ColorSpaces.make(model: 1, name: nil) }
+@c(_CGColorSpaceCreateDeviceRGB) public func CGColorSpaceCreateDeviceRGB() -> Ref { ColorSpaces.make(ColorSpaceState(descriptor: .device(model: 1)!)) }
 
 @c(_CGColorSpaceCreateDisplayRGB) public func CGColorSpaceCreateDisplayRGB() -> Ref { CGColorSpaceCreateDeviceRGB() }
-@c(_CGColorSpaceCreateDeviceGray) public func CGColorSpaceCreateDeviceGray() -> Ref { ColorSpaces.make(model: 0, name: nil) }
-@c(_CGColorSpaceCreateDeviceCMYK) public func CGColorSpaceCreateDeviceCMYK() -> Ref { ColorSpaces.make(model: 2, name: nil) }
+@c(_CGColorSpaceCreateDeviceGray) public func CGColorSpaceCreateDeviceGray() -> Ref { ColorSpaces.make(ColorSpaceState(descriptor: .device(model: 0)!)) }
+@c(_CGColorSpaceCreateDeviceCMYK) public func CGColorSpaceCreateDeviceCMYK() -> Ref { ColorSpaces.make(ColorSpaceState(descriptor: .device(model: 2)!)) }
 
 /// Calibrated spaces, by white and black points, gamma and a matrix: drawn
 /// as device RGB and gray are, colors passing through unconverted.
 @c(_CGColorSpaceCreateCalibratedRGB)
 public func CGColorSpaceCreateCalibratedRGB(_ whitePoint: UnsafePointer<CGFloat>?, _ blackPoint: UnsafePointer<CGFloat>?,
-                                            _ gamma: UnsafePointer<CGFloat>?, _ matrix: UnsafePointer<CGFloat>?) -> Ref {
-    ColorSpaces.make(model: 1, name: nil)
+                                            _ gamma: UnsafePointer<CGFloat>?, _ matrix: UnsafePointer<CGFloat>?) -> Ref? {
+    guard whitePoint != nil else { return nil }
+    let values = gamma.map { Array(UnsafeBufferPointer(start: $0, count: 3)).map { Double($0) } } ?? [1, 1, 1]
+    let matrix = matrix.map { Array(UnsafeBufferPointer(start: $0, count: 9)).map { Double($0) } }
+    guard let profile = ICCProfiles.calibratedRGB(gamma: values, matrix: matrix) else { return nil }
+    return ColorSpaces.make(ColorSpaceState(model: 1, name: nil, iccData: profile))
 }
 
 @DarwinC("_CGColorSpaceCreateCalibratedGray")
 public func CGColorSpaceCreateCalibratedGray(_ whitePoint: UnsafePointer<CGFloat>?, _ blackPoint: UnsafePointer<CGFloat>?,
-                                             _ gamma: CGFloat) -> Ref {
-    ColorSpaces.make(model: 0, name: nil)
+                                             _ gamma: CGFloat) -> Ref? {
+    guard whitePoint != nil, let profile = ICCProfiles.calibratedGray(gamma: Double(gamma)) else { return nil }
+    return ColorSpaces.make(ColorSpaceState(model: 0, name: nil, iccData: profile))
+}
+
+@c(_CGColorSpaceCreateLab)
+public func CGColorSpaceCreateLab(_ whitePoint: UnsafePointer<CGFloat>?, _ blackPoint: UnsafePointer<CGFloat>?, _ range: UnsafePointer<CGFloat>?) -> Ref? {
+    guard whitePoint != nil else { return nil }
+    return ColorSpaces.make(model: 3, name: nil)
 }
 
 @c(_CGColorSpaceCreateWithName)
 public func CGColorSpaceCreateWithName(_ name: Ref?) -> Ref? {
-    guard let name else { return nil }
-    let text = String(objCArgument: name)
-    let model: Int32 = text.contains("Gray") ? 0 : text.contains("CMYK") ? 2 : 1
-    return ColorSpaces.make(model: model, name: text)
+    guard let name, let descriptor = ColorSpaceDescriptor(named: String(objCArgument: name)) else { return nil }
+    return ColorSpaces.make(ColorSpaceState(descriptor: descriptor))
 }
 
 @c(_CGColorSpaceGetNumberOfComponents)
@@ -328,29 +353,53 @@ public func CGColorSpaceEqualToColorSpace(_ first: Ref?, _ second: Ref?) -> Bool
 /// as the spaces named for it do.
 @c(_CGColorSpaceUsesITUR_2100TF)
 public func CGColorSpaceUsesITUR_2100TF(_ space: Ref?) -> Bool {
-    guard let name = ColorSpaces.state(space)?.name else { return false }
-    return name.contains("2100_PQ") || name.contains("2100_HLG")
+    ColorSpaces.state(space)?.descriptor.usesITUR2100TransferFunction ?? false
 }
 
 /// Whether the space uses the hybrid log-gamma transfer function, as the
 /// spaces named for HLG do.
 @c(_CGColorSpaceIsHLGBased)
 public func CGColorSpaceIsHLGBased(_ space: Ref?) -> Bool {
-    ColorSpaces.state(space)?.name?.contains("HLG") ?? false
+    ColorSpaces.state(space)?.descriptor.isHLGBased ?? false
 }
 
-/// A space's name: the one it was made with, or a device space's name for
-/// it, as macOS names its device spaces.
-private func colorSpaceName(_ space: Ref?) -> String? {
-    guard let state = ColorSpaces.state(space) else { return nil }
-    if let name = state.name { return name }
-    switch state.model {
-    case 0: return "kCGColorSpaceDeviceGray"
-    case 1: return "kCGColorSpaceDeviceRGB"
-    case 2: return "kCGColorSpaceDeviceCMYK"
-    default: return nil
-    }
+@c(_CGColorSpaceIsPQBased)
+public func CGColorSpaceIsPQBased(_ space: Ref?) -> Bool { ColorSpaces.state(space)?.descriptor.isPQBased ?? false }
+
+@c(_CGColorSpaceIsHDR)
+public func CGColorSpaceIsHDR(_ space: Ref?) -> Bool { ColorSpaces.state(space)?.descriptor.isHDR ?? false }
+
+@c(_CGColorSpaceIsWideGamutRGB)
+public func CGColorSpaceIsWideGamutRGB(_ space: Ref?) -> Bool { ColorSpaces.state(space)?.descriptor.isWideGamutRGB ?? false }
+
+@c(_CGColorSpaceUsesExtendedRange)
+public func CGColorSpaceUsesExtendedRange(_ space: Ref?) -> Bool { ColorSpaces.state(space)?.descriptor.usesExtendedRange ?? false }
+
+@c(_CGColorSpaceSupportsOutput)
+public func CGColorSpaceSupportsOutput(_ space: Ref?) -> Bool { ColorSpaces.state(space)?.descriptor.supportsOutput ?? false }
+
+@c(_CGColorSpaceCreateLinearized)
+public func CGColorSpaceCreateLinearized(_ space: Ref?) -> Ref? {
+    ColorSpaces.state(space)?.descriptor.linearized.map { ColorSpaces.make(ColorSpaceState(descriptor: $0)) }
 }
+
+@c(_CGColorSpaceCreateExtended)
+public func CGColorSpaceCreateExtended(_ space: Ref?) -> Ref? {
+    ColorSpaces.state(space)?.descriptor.extended.map { ColorSpaces.make(ColorSpaceState(descriptor: $0)) }
+}
+
+@c(_CGColorSpaceCreateExtendedLinearized)
+public func CGColorSpaceCreateExtendedLinearized(_ space: Ref?) -> Ref? {
+    ColorSpaces.state(space)?.descriptor.extendedLinearized.map { ColorSpaces.make(ColorSpaceState(descriptor: $0)) }
+}
+
+@c(_CGColorSpaceCreateCopyWithStandardRange)
+public func CGColorSpaceCreateCopyWithStandardRange(_ space: Ref?) -> Ref? {
+    guard let descriptor = ColorSpaces.state(space)?.descriptor else { return nil }
+    return descriptor.standardRange == descriptor ? ObjCRuntime.retain(space) : ColorSpaces.make(ColorSpaceState(descriptor: descriptor.standardRange))
+}
+
+private func colorSpaceName(_ space: Ref?) -> String? { ColorSpaces.state(space)?.name }
 
 @c(_CGColorSpaceCopyName)
 public func CGColorSpaceCopyName(_ space: Ref?) -> Ref? { colorSpaceName(space).flatMap { $0.objCOwnedReturnValue() } }
@@ -546,15 +595,19 @@ enum ComponentBuffers {
 // MARK: - Data providers
 
 final class DataProviderState: @unchecked Sendable {
-    let bytes: [UInt8]
-    let release: (() -> Void)?
+    let storage: DataProviderStorage
+    let info: UnsafeMutableRawPointer?
 
-    init(bytes: [UInt8], release: (() -> Void)? = nil) {
-        self.bytes = bytes
-        self.release = release
+    init(storage: DataProviderStorage, info: UnsafeMutableRawPointer? = nil) {
+        self.storage = storage
+        self.info = info
     }
 
-    deinit { release?() }
+    convenience init(bytes: [UInt8], release: (() -> Void)? = nil) {
+        self.init(storage: DataProviderStorage(read: { Data(bytes) }, release: release ?? {}))
+    }
+
+    var bytes: [UInt8]? { storage.data().map(Array.init) }
 }
 
 @ObjCClass("CGDataProvider")
@@ -575,19 +628,23 @@ enum DataProviders {
         makeObject(CGDataProviderObject.objCClass, CGDataProviderObject.states, DataProviderState(bytes: bytes, release: release))
     }
 
+    static func make(storage: DataProviderStorage, info: UnsafeMutableRawPointer?) -> Ref {
+        makeObject(CGDataProviderObject.objCClass, CGDataProviderObject.states, DataProviderState(storage: storage, info: info))
+    }
+
     static func bytes(_ provider: Ref?) -> [UInt8]? { CGDataProviderObject.states[provider]?.bytes }
 }
 
 @c(_CGDataProviderGetTypeID) public func CGDataProviderGetTypeID() -> UInt { TypeIDs.dataProvider }
 
-/// The bytes are copied; the release callback runs when the provider goes.
+/// The caller owns the bytes until the provider invokes its release callback.
 @c(_CGDataProviderCreateWithData)
 public func CGDataProviderCreateWithData(_ info: UnsafeMutableRawPointer?, _ data: UnsafeRawPointer?, _ size: Int,
                                          _ release: (@convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?, Int) -> Void)?) -> Ref? {
-    guard let data else { return nil }
-    let bytes = Array(UnsafeRawBufferPointer(start: data, count: size))
-    nonisolated(unsafe) let info = info
-    return DataProviders.make(bytes, release: release.map { callback in { callback(info, data, size) } })
+    guard let data, size >= 0 else { return nil }
+    return DataProviders.make(storage: DataProviderStorage(read: { Data(bytes: data, count: size) }, release: {
+        release?(info, data, size)
+    }), info: info)
 }
 
 @c(_CGDataProviderCreateWithCFData)
@@ -609,8 +666,8 @@ public func CGDataProviderCreateWithURL(_ url: Ref?) -> Ref? {
 }
 
 /// Direct providers can lend a contiguous buffer or answer positional
-/// reads. Copy the bytes as for the other providers, returning a borrowed
-/// pointer immediately and disposing of the caller's info at deallocation.
+/// reads, returning a borrowed pointer after each read and disposing of the
+/// caller's info at deallocation.
 @c(_CGDataProviderCreateDirect)
 public func CGDataProviderCreateDirect(_ info: UnsafeMutableRawPointer?, _ size: Int64, _ callbacks: UnsafeRawPointer?) -> Ref? {
     guard let callbacks, callbacks.load(as: UInt32.self) == 0, let length = Int(exactly: size), length >= 0 else { return nil }
@@ -623,32 +680,36 @@ public func CGDataProviderCreateDirect(_ info: UnsafeMutableRawPointer?, _ size:
     let giveBack = callbacks.load(fromByteOffset: 2 * word, as: Return?.self)
     let read = callbacks.load(fromByteOffset: 3 * word, as: Read?.self)
     let release = callbacks.load(fromByteOffset: 4 * word, as: Release?.self)
-    var bytes: [UInt8] = []
-    if let pointer = borrow?(info) {
-        bytes = Array(UnsafeRawBufferPointer(start: pointer, count: length))
-        giveBack?(info, pointer)
-    } else if let read {
-        var chunk = [UInt8](repeating: 0, count: min(length, 65536))
-        while bytes.count < length {
-            let requested = min(chunk.count, length - bytes.count)
-            let count = chunk.withUnsafeMutableBytes { read(info, $0.baseAddress, Int64(bytes.count), requested) }
-            guard count > 0, count <= requested else { break }
-            bytes.append(contentsOf: chunk.prefix(count))
+    guard borrow != nil || read != nil else { return nil }
+    let storage = DataProviderStorage(read: {
+        if let pointer = borrow?(info) {
+            let bytes = Data(bytes: pointer, count: length)
+            giveBack?(info, pointer)
+            return bytes
         }
-    } else {
-        return nil
-    }
-    nonisolated(unsafe) let info = info
-    return DataProviders.make(bytes, release: release.map { callback in { callback(info) } })
+        guard let read else { return nil }
+        var bytes = Data(count: length)
+        let complete = bytes.withUnsafeMutableBytes { buffer in
+            var position = 0
+            while position < length {
+                guard let base = buffer.baseAddress else { return false }
+                let amount = read(info, base.advanced(by: position), Int64(position), length - position)
+                guard amount > 0, amount <= length - position else { return false }
+                position += amount
+            }
+            return true
+        }
+        return complete ? bytes : nil
+    }, release: { release?(info) })
+    return DataProviders.make(storage: storage, info: info)
 }
 
 /// A provider that reads its bytes in order: CGDataProviderSequentialCallbacks,
 /// a version then four function pointers (the version takes a word's room).
-/// Its bytes are read through at once, so the provider answers like the others;
-/// the release callback runs when the provider goes.
+/// Its reads use the callback cursor and its release callback runs at deallocation.
 @c(_CGDataProviderCreateSequential)
 public func CGDataProviderCreateSequential(_ info: UnsafeMutableRawPointer?, _ callbacks: UnsafeRawPointer?) -> Ref? {
-    guard let callbacks else { return nil }
+    guard let callbacks, callbacks.load(as: UInt32.self) == 0 else { return nil }
     typealias GetBytes = @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, Int) -> Int
     typealias Rewind = @convention(c) (UnsafeMutableRawPointer?) -> Void
     typealias ReleaseInfo = @convention(c) (UnsafeMutableRawPointer?) -> Void
@@ -660,22 +721,33 @@ public func CGDataProviderCreateSequential(_ info: UnsafeMutableRawPointer?, _ c
     let getBytes = unsafeBitCast(getBytesPointer, to: GetBytes.self)
     let rewind = function(2).map { unsafeBitCast($0, to: Rewind.self) }
     let releaseInfo = function(3).map { unsafeBitCast($0, to: ReleaseInfo.self) }
-    rewind?(info)
-    var bytes: [UInt8] = []
-    var chunk = [UInt8](repeating: 0, count: 65536)
-    while true {
-        let count = chunk.withUnsafeMutableBytes { getBytes(info, $0.baseAddress, $0.count) }
-        if count <= 0 { break }
-        bytes.append(contentsOf: chunk[0..<min(count, chunk.count)])
-    }
-    nonisolated(unsafe) let info = info
-    return DataProviders.make(bytes, release: releaseInfo.map { callback in { callback(info) } })
+    var previous: Data?
+    let storage = DataProviderStorage(read: {
+        if let previous {
+            guard let rewind else { return previous }
+            rewind(info)
+        }
+        var bytes = Data()
+        var chunk = [UInt8](repeating: 0, count: 65536)
+        while true {
+            let count = chunk.withUnsafeMutableBytes { getBytes(info, $0.baseAddress, $0.count) }
+            guard count >= 0, count <= chunk.count else { return nil }
+            if count == 0 { break }
+            bytes.append(contentsOf: chunk.prefix(count))
+        }
+        previous = bytes
+        return bytes
+    }, release: { releaseInfo?(info) })
+    return DataProviders.make(storage: storage, info: info)
 }
 
 @c(_CGDataProviderCopyData)
 public func CGDataProviderCopyData(_ provider: Ref?) -> Ref? {
     DataProviders.bytes(provider).map { NSData.of($0).objCOwnedReturnValue() } ?? nil
 }
+
+@c(_CGDataProviderGetInfo)
+public func CGDataProviderGetInfo(_ provider: Ref?) -> UnsafeMutableRawPointer? { CGDataProviderObject.states[provider]?.info }
 
 @c(_CGDataProviderRetain) public func CGDataProviderRetain(_ provider: Ref?) -> Ref? { ObjCRuntime.retain(provider) }
 @c(_CGDataProviderRelease) public func CGDataProviderRelease(_ provider: Ref?) { ObjCRuntime.release(provider) }
