@@ -754,7 +754,7 @@ open class UIView: UIResponder, UICoordinateSpace {
 
     /// The view's inherited tint before any tint adjustment is applied.
     @ObjCMethod("_undimmedTintColor")
-    func undimmedTintColor() -> UIColor {
+    final func undimmedTintColor() -> UIColor {
         var current: UnsafeMutableRawPointer? = objcObject
         while let view = current {
             let state = UIView.states[view]
