@@ -31,6 +31,10 @@ typedef struct CGAffineTransform {
     PERRY_CGFLOAT tx, ty;
 } CGAffineTransform;
 
+typedef struct NSEdgeInsets {
+    PERRY_CGFLOAT top, left, bottom, right;
+} NSEdgeInsets;
+
 typedef struct UIEdgeInsets {
     PERRY_CGFLOAT top, left, bottom, right;
 } UIEdgeInsets;
