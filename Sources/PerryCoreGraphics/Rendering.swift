@@ -528,6 +528,11 @@ final class Canvas {
         set { context.textPosition = Point(x: newValue.0, y: newValue.1) }
     }
 
+    var textMatrixComponents: (Double, Double, Double, Double, Double, Double) {
+        let matrix = context.textMatrix
+        return (matrix.a, matrix.b, matrix.c, matrix.d, matrix.tx, matrix.ty)
+    }
+
     func setTextMatrix(_ a: Double, _ b: Double, _ c: Double, _ d: Double, _ tx: Double, _ ty: Double) {
         context.textMatrix = Silica.AffineTransform(a: a, b: b, c: c, d: d, tx: tx, ty: ty)
     }
