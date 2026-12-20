@@ -115,6 +115,7 @@ open class UICollectionViewCell: UICollectionReusableView {
     }
 
     @ObjCMethod("contentView") func contentView() -> UIView? { collectionCell.contentView }
+    @ObjCMethod("_contentViewInset") func contentViewInset() -> UIEdgeInsets { .zero }
     @ObjCMethod("backgroundView") func backgroundView() -> UIView? { collectionCell.backgroundView }
     @ObjCMethod("setBackgroundView:")
     func setBackgroundView(_ view: UIView?) {
@@ -227,14 +228,21 @@ open class UICollectionViewListCell: UICollectionViewCell {
     @ObjCMethod("setSelectionStyle:")
     final func setSelectionStyle(_ value: Int) { collectionCell.selectionStyle = value }
 
+    @ObjCMethod("_contentViewInset")
+    override func contentViewInset() -> UIEdgeInsets {
+        let inset = max(0, CGFloat(collectionCell.indentationLevel) * collectionCell.indentationWidth)
+        return traitCollection().layoutDirection() == 1
+            ? UIEdgeInsets(top: 0, left: 0, bottom: 0, right: inset)
+            : UIEdgeInsets(top: 0, left: inset, bottom: 0, right: 0)
+    }
+
     @ObjCMethod("layoutSubviews")
     override func layoutSubviews() {
         super.layoutSubviews()
-        let inset = max(0, CGFloat(collectionCell.indentationLevel) * collectionCell.indentationWidth)
-        guard inset > 0 else { return }
+        let inset = contentViewInset()
+        guard inset.left > 0 || inset.right > 0 else { return }
         let bounds = state.bounds
-        let width = max(0, bounds.width - inset)
-        let x = traitCollection().layoutDirection() == 1 ? bounds.minX : bounds.minX + inset
-        collectionCell.contentView?.sendSetFrame(CGRect(x: x, y: bounds.minY, width: width, height: bounds.height))
+        let width = max(0, bounds.width - inset.left - inset.right)
+        collectionCell.contentView?.sendSetFrame(CGRect(x: bounds.minX + inset.left, y: bounds.minY, width: width, height: bounds.height))
     }
 }
