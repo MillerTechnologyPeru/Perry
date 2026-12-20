@@ -302,6 +302,7 @@ let package = Package(
             dependencies: [
                 "CCmarkGFM", "CLibXML2", "CPerryFoundation", "CPerryGeometry", "PerryDesktopNotifications", "PerryInterface", "PerryObjCInterop",
                 .product(name: "Socket", package: "Socket"),
+                .product(name: "FoundationPrivate", package: "frameworks"),
             ],
             plugins: ["PerryProviderPlugin"]
         ),
