@@ -19,6 +19,10 @@ private var windowServerConnection: Int32 { connection }
 @c(_CGSMainConnectionID) public func CGSMainConnectionID() -> Int32 { connection }
 @c(__CGSDefaultConnection) public func _CGSDefaultConnection() -> Int32 { connection }
 
+/// Perry does not provide a window-server screen watcher.
+@c(_SLSIsScreenWatcherPresent)
+public func SLSIsScreenWatcherPresent() -> Bool { false }
+
 @c(_CGSInputModifierKeyState)
 public func CGSInputModifierKeyState(_ connection: Int32, _ modifier: UInt32) -> Bool {
     guard modifier < 16 else { return false }
