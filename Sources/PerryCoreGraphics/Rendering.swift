@@ -149,6 +149,14 @@ final class Canvas {
         context.strokeColor = Color(red: r, green: g, blue: b, alpha: a)
     }
     var fill: (Double, Double, Double, Double) { let c = context.fillColor; return (c.red, c.green, c.blue, c.alpha) }
+    var stroke: (Double, Double, Double, Double) { let c = context.strokeColor; return (c.red, c.green, c.blue, c.alpha) }
+    var lineCap: Int32 { Int32(context.lineCap.rawValue) }
+    var lineJoin: Int32 { Int32(context.lineJoin.rawValue) }
+    var miterLimit: Double { context.miterLimit }
+    var antialias: Bool { context.shouldAntialias }
+    var selectedFontSize: Double { fontSize }
+    var textDrawingMode: Int32 { Int32(context.textDrawingMode.rawValue) }
+
 
     var alpha: Double {
         get { context.alpha }
@@ -228,6 +236,18 @@ final class Canvas {
             case .quad(let cx, let cy, let x, let y): quad(cx, cy, x, y)
             case .curve(let a, let b, let c, let d, let x, let y): curve(a, b, c, d, x, y)
             case .close: closePath()
+            }
+        }
+    }
+
+    var pathCommands: [PathCommand] {
+        context.path.elements.map { element in
+            switch element {
+            case .move(let p): return .move(p.x, p.y)
+            case .line(let p): return .line(p.x, p.y)
+            case .quadCurve(let p, let c): return .quad(c.x, c.y, p.x, p.y)
+            case .curve(let p, let c1, let c2): return .curve(c1.x, c1.y, c2.x, c2.y, p.x, p.y)
+            case .closeSubpath: return .close
             }
         }
     }
