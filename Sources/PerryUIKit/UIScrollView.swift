@@ -50,6 +50,9 @@ final class ScrollViewState: ObjectState {
     var pocketStyles: [UInt: Int] = [:]
     var hiddenPocketEdges: UInt = 0
     var pocketsEnabled = false
+    var adjustsInsetWhenScrollDisabled = true
+    var contentScrollsAlongXAxis: Bool?
+    var contentScrollsAlongYAxis: Bool?
 }
 
 @ObjCClass("UIScrollView")
@@ -182,6 +185,32 @@ open class UIScrollView: UIView {
         applyAdjustedInset()
     }
 
+    @ObjCMethod("_adjustsContentInsetWhenScrollDisabled")
+    final func adjustsContentInsetWhenScrollDisabled() -> Bool { scroll.adjustsInsetWhenScrollDisabled }
+    @ObjCMethod("_setAdjustsContentInsetWhenScrollDisabled:")
+    final func setAdjustsContentInsetWhenScrollDisabled(_ value: Bool) {
+        scroll.adjustsInsetWhenScrollDisabled = value
+        applyAdjustedInset()
+    }
+    @ObjCMethod("_contentScrollsAlongXAxis")
+    final func contentScrollsAlongXAxis() -> Bool {
+        scroll.contentScrollsAlongXAxis ?? (scroll.contentSize.width > state.bounds.width || scroll.alwaysBounceHorizontal)
+    }
+    @ObjCMethod("_setContentScrollsAlongXAxis:")
+    final func setContentScrollsAlongXAxis(_ value: Bool) {
+        scroll.contentScrollsAlongXAxis = value
+        applyAdjustedInset()
+    }
+    @ObjCMethod("_contentScrollsAlongYAxis")
+    final func contentScrollsAlongYAxis() -> Bool {
+        scroll.contentScrollsAlongYAxis ?? (scroll.contentSize.height > state.bounds.height || scroll.alwaysBounceVertical)
+    }
+    @ObjCMethod("_setContentScrollsAlongYAxis:")
+    final func setContentScrollsAlongYAxis(_ value: Bool) {
+        scroll.contentScrollsAlongYAxis = value
+        applyAdjustedInset()
+    }
+
     /// The content inset plus the safe area on the edges the behavior
     /// adjusts.
     @ObjCMethod("adjustedContentInset")
@@ -196,12 +225,11 @@ open class UIScrollView: UIView {
     /// does not see it as unsafe again.
     var adjustingSafeArea: UIEdgeInsets {
         let scroll = scroll
-        guard scroll.adjustmentBehavior != 2 else { return .zero }
+        guard scroll.adjustmentBehavior != 2, scroll.scrollEnabled || scroll.adjustsInsetWhenScrollDisabled else { return .zero }
         let safe = safeAreaInsets()
         if scroll.adjustmentBehavior == 3 { return safe }
-        let bounds = state.bounds
-        let vertical = scroll.adjustmentBehavior == 0 || scroll.contentSize.height > bounds.height || scroll.alwaysBounceVertical
-        let horizontal = scroll.contentSize.width > bounds.width || scroll.alwaysBounceHorizontal
+        let vertical = scroll.contentScrollsAlongYAxis ?? (scroll.adjustmentBehavior == 0 || contentScrollsAlongYAxis())
+        let horizontal = contentScrollsAlongXAxis()
         return UIEdgeInsets(top: vertical ? safe.top : 0, left: horizontal ? safe.left : 0,
                             bottom: vertical ? safe.bottom : 0, right: horizontal ? safe.right : 0)
     }
@@ -261,7 +289,11 @@ open class UIScrollView: UIView {
     // MARK: Properties
 
     @ObjCMethod("isScrollEnabled") func isScrollEnabled() -> Bool { scroll.scrollEnabled }
-    @ObjCMethod("setScrollEnabled:") func setScrollEnabled(_ enabled: Bool) { scroll.scrollEnabled = enabled }
+    @ObjCMethod("setScrollEnabled:")
+    func setScrollEnabled(_ enabled: Bool) {
+        scroll.scrollEnabled = enabled
+        if !scroll.adjustsInsetWhenScrollDisabled { applyAdjustedInset() }
+    }
     @ObjCMethod("isPagingEnabled") func isPagingEnabled() -> Bool { scroll.pagingEnabled }
     @ObjCMethod("setPagingEnabled:") func setPagingEnabled(_ enabled: Bool) { scroll.pagingEnabled = enabled }
     @ObjCMethod("bounces") func bounces() -> Bool { scroll.bounces }
