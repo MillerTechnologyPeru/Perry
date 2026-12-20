@@ -416,24 +416,25 @@ public func CGColorSpaceGetName(_ space: Ref?) -> Ref? {
 
 final class ColorState: @unchecked Sendable {
     let space: Ref
-    let components: [Double]
+    let value: ColorValue
+    let pattern: Ref?
+    var components: [Double] { value.components }
 
-    init(space: Ref, components: [Double]) {
+    init(space: Ref, value: ColorValue, pattern: Ref? = nil) {
         self.space = ObjCRuntime.retain(space)!
-        self.components = components
+        self.value = value
+        self.pattern = ObjCRuntime.retain(pattern)
     }
 
-    deinit { ObjCRuntime.release(space) }
+    deinit {
+        ObjCRuntime.release(space)
+        ObjCRuntime.release(pattern)
+    }
 
     /// As red, green, blue and alpha.
     var rgba: (Double, Double, Double, Double) {
-        if components.count == 2 { return (components[0], components[0], components[0], components[1]) }
-        if components.count >= 4 && ColorSpaces.state(space)?.model != 2 { return (components[0], components[1], components[2], components[3]) }
-        if components.count == 5 {
-            let k = components[3]
-            return ((1 - components[0]) * (1 - k), (1 - components[1]) * (1 - k), (1 - components[2]) * (1 - k), components[4])
-        }
-        return (0, 0, 0, 1)
+        let state = ColorSpaces.state(space)
+        return value.rgba(indexedTable: state?.table ?? [], base: ColorSpaces.state(state?.base)?.descriptor) ?? (0, 0, 0, value.alpha)
     }
 }
 
@@ -453,13 +454,29 @@ public final class CGColorObject: NSObject {
     @ObjCMethod("isEqual:")
     func isEqual(_ other: NSObject?) -> Bool {
         guard let other = CGColorObject.states[other?.objcObject], let mine = CGColorObject.states[objcObject] else { return false }
-        return other.components == mine.components && ColorSpaces.state(other.space)?.model == ColorSpaces.state(mine.space)?.model
+        return (other === mine) || (other.value == mine.value && other.pattern == mine.pattern &&
+            CGColorSpaceEqualToColorSpace(other.space, mine.space))
     }
 }
 
 enum Colors {
-    static func make(_ space: Ref, _ components: [Double]) -> Ref {
-        makeObject(CGColorObject.objCClass, CGColorObject.states, ColorState(space: space, components: components))
+    static func make(_ space: Ref, _ value: ColorValue, pattern: Ref? = nil) -> Ref {
+        makeObject(CGColorObject.objCClass, CGColorObject.states, ColorState(space: space, value: value, pattern: pattern))
+    }
+
+    static func make(_ space: Ref, _ components: [Double], headroom: Float? = nil, pattern: Ref? = nil) -> Ref? {
+        guard let state = ColorSpaces.state(space) else { return nil }
+        let base = ColorSpaces.state(state.base)
+        let indexedCount = base.map { $0.components > 0 ? state.table.count / $0.components : 0 }
+        guard let value = ColorValue(space: state.descriptor, components: components, contentHeadroom: headroom,
+                                     componentSpace: state.model == 6 ? base?.descriptor : nil, indexedCount: indexedCount) else { return nil }
+        return make(space, value, pattern: pattern)
+    }
+
+    static func named(_ spaceName: String, _ components: [Double]) -> Ref {
+        let space = CGColorSpaceCreateWithName(NSObject.string(spaceName).objcObject)!
+        defer { ObjCRuntime.release(space) }
+        return make(space, components)!
     }
 
     static func state(_ color: Ref?) -> ColorState? { CGColorObject.states[color] }
@@ -469,87 +486,94 @@ enum Colors {
 
 @c(_CGColorCreate)
 public func CGColorCreate(_ space: Ref?, _ components: UnsafePointer<CGFloat>?) -> Ref? {
-    guard let space, let components, let state = ColorSpaces.state(space) else { return nil }
+    guard let space, let components, let state = ColorSpaces.state(space), state.model != 6 else { return nil }
     return Colors.make(space, UnsafeBufferPointer(start: components, count: state.components + 1).map { Double($0) })
 }
 
 @DarwinC("_CGColorCreateGenericRGB")
 public func CGColorCreateGenericRGB(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat) -> Ref {
-    let space = CGColorSpaceCreateWithName(NSObject.string("kCGColorSpaceSRGB").objcObject)!
-    defer { ObjCRuntime.release(space) }
-    return Colors.make(space, [Double(r), Double(g), Double(b), Double(a)])
+    Colors.named("kCGColorSpaceGenericRGB", [Double(r), Double(g), Double(b), Double(a)])
 }
 
 @DarwinC("_CGColorCreateSRGB")
-public func CGColorCreateSRGB(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat) -> Ref { CGColorCreateGenericRGB(r, g, b, a) }
+public func CGColorCreateSRGB(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat) -> Ref {
+    Colors.named("kCGColorSpaceSRGB", [Double(r), Double(g), Double(b), Double(a)])
+}
 
 @DarwinC("_CGColorCreateGenericGray")
 public func CGColorCreateGenericGray(_ gray: CGFloat, _ a: CGFloat) -> Ref {
-    let space = CGColorSpaceCreateDeviceGray()
-    defer { ObjCRuntime.release(space) }
-    return Colors.make(space, [Double(gray), Double(a)])
+    Colors.named("kCGColorSpaceGenericGray", [Double(gray), Double(a)])
 }
 
-/// The constant colors by name, kCGColorWhite, kCGColorBlack and
-/// kCGColorClear, made once.
+@DarwinC("_CGColorCreateGenericGrayGamma2_2")
+public func CGColorCreateGenericGrayGamma2_2(_ gray: CGFloat, _ a: CGFloat) -> Ref {
+    Colors.named("kCGColorSpaceGenericGrayGamma2_2", [Double(gray), Double(a)])
+}
+
+@DarwinC("_CGColorCreateGenericCMYK")
+public func CGColorCreateGenericCMYK(_ c: CGFloat, _ m: CGFloat, _ y: CGFloat, _ k: CGFloat, _ a: CGFloat) -> Ref {
+    Colors.named("kCGColorSpaceGenericCMYK", [Double(c), Double(m), Double(y), Double(k), Double(a)])
+}
+
+@DarwinC("_CGColorCreateWithContentHeadroom")
+public func CGColorCreateWithContentHeadroom(_ headroom: Float, _ space: Ref?, _ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat) -> Ref? {
+    guard let space else { return nil }
+    return Colors.make(space, [Double(r), Double(g), Double(b), Double(a)], headroom: headroom)
+}
+
+@c(_CGColorGetContentHeadroom)
+public func CGColorGetContentHeadroom(_ color: Ref?) -> Float { Colors.state(color)?.value.contentHeadroom ?? 0 }
+
+/// Constant colors stay retained and are shared between callers.
+private let constantColorLock = Lock()
 nonisolated(unsafe) private var constantColors: [String: Ref] = [:]
 
 @c(_CGColorGetConstantColor)
 public func CGColorGetConstantColor(_ name: UnsafeMutableRawPointer?) -> Ref? {
     guard let name else { return nil }
     let key = String(objCArgument: name)
-    if let color = constantColors[key] { return color }
-    let color: Ref
-    switch key {
-    case "kCGColorWhite": color = CGColorCreateGenericGray(1, 1)
-    case "kCGColorBlack": color = CGColorCreateGenericGray(0, 1)
-    case "kCGColorClear": color = CGColorCreateGenericGray(0, 0)
-    default: return nil
+    return constantColorLock.withLock {
+        if let color = constantColors[key] { return color }
+        let color: Ref
+        switch key {
+        case "kCGColorWhite": color = CGColorCreateGenericGrayGamma2_2(1, 1)
+        case "kCGColorBlack": color = CGColorCreateGenericGrayGamma2_2(0, 1)
+        case "kCGColorClear": color = CGColorCreateGenericGrayGamma2_2(0, 0)
+        default: return nil
+        }
+        constantColors[key] = color
+        return color
     }
-    constantColors[key] = color
-    return color
 }
 
-@c(_CGColorCreateCopy)
-public func CGColorCreateCopy(_ color: Ref?) -> Ref? {
-    guard let state = Colors.state(color) else { return nil }
-    return Colors.make(state.space, state.components)
+@c(_CGColorCreateWithPattern)
+public func CGColorCreateWithPattern(_ space: Ref?, _ pattern: Ref?, _ components: UnsafePointer<CGFloat>?) -> Ref? {
+    guard let space, let state = ColorSpaces.state(space), state.model == 6,
+          let pattern, let patternState = CGPatternObject.states[pattern], patternState.colored == (state.base == nil), let components else { return nil }
+    return Colors.make(space, UnsafeBufferPointer(start: components, count: state.components + 1).map { Double($0) }, pattern: pattern)
 }
+
+@c(_CGColorGetPattern)
+public func CGColorGetPattern(_ color: Ref?) -> Ref? { Colors.state(color)?.pattern }
+
+@c(_CGColorCreateCopy)
+public func CGColorCreateCopy(_ color: Ref?) -> Ref? { ObjCRuntime.retain(color) }
 
 @DarwinC("_CGColorCreateCopyWithAlpha")
 public func CGColorCreateCopyWithAlpha(_ color: Ref?, _ alpha: CGFloat) -> Ref? {
     guard let state = Colors.state(color) else { return nil }
-    return Colors.make(state.space, Array(state.components.dropLast()) + [Double(alpha)])
+    return Colors.make(state.space, state.value.withAlpha(Double(alpha)), pattern: state.pattern)
 }
 
-/// The color in another color space, its alpha kept: gray, RGB and CMYK
-/// convert by their usual formulas, with no color management, so sRGB and
-/// device RGB match; nil for a space of another model. SwiftUI resolves
-/// every color that isn't already sRGB this way: a nil here is black.
+/// Converts between color component models using the shared representation.
 @c(_CGColorCreateCopyByMatchingToColorSpace)
 public func CGColorCreateCopyByMatchingToColorSpace(_ space: Ref?, _ intent: Int32, _ color: Ref?, _ options: Ref?) -> Ref? {
     guard let space, let target = ColorSpaces.state(space), let state = Colors.state(color),
-          let source = ColorSpaces.state(state.space) else { return nil }
-    let values = Array(state.components.dropLast()), alpha = state.components.last ?? 1
-    // The color as RGB, then as the target's model.
-    let rgb: [Double]
-    switch source.model {
-    case 0 where values.count == 1: rgb = [values[0], values[0], values[0]]
-    case 1 where values.count == 3: rgb = values
-    case 2 where values.count == 4:
-        rgb = values.prefix(3).map { (1 - $0) * (1 - values[3]) }
-    default: return nil
-    }
-    let converted: [Double]
-    switch target.model {
-    case 0: converted = [0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]]
-    case 1: converted = rgb
-    case 2:
-        let black = 1 - (rgb.max() ?? 0)
-        converted = black >= 1 ? [0, 0, 0, 1] : rgb.map { (1 - $0 - black) / (1 - black) } + [black]
-    default: return nil
-    }
-    return Colors.make(space, converted + [alpha])
+          let source = ColorSpaces.state(state.space), state.pattern == nil else { return nil }
+    if CGColorSpaceEqualToColorSpace(space, state.space) { return CGColorCreateCopy(color) }
+    guard let converted = state.value.converted(to: target.descriptor, indexedTable: source.table,
+                                                base: ColorSpaces.state(source.base)?.descriptor) else { return nil }
+    return Colors.make(space, converted)
 }
 
 @c(_CGColorGetNumberOfComponents) public func CGColorGetNumberOfComponents(_ color: Ref?) -> Int { Colors.state(color)?.components.count ?? 0 }
