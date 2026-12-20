@@ -514,7 +514,7 @@ public func CGDashGetPattern(_ dash: Ref?, _ phase: UnsafeMutablePointer<CGFloat
 @DarwinC("_CGGStateGetFontDilation") public func CGGStateGetFontDilation(_ state: Ref?) -> CGSize { CGSize(width: 0, height: 0) }
 
 @c(_CGContextSetSoftMask) public func CGContextSetSoftMask(_ context: Ref?, _ mask: Ref?) {
-    Contexts.state(context)?.delegateOptions.softMask = mask.map { NSObject($0, ownership: .retain) }
+    Contexts.state(context)?.delegateOptions.softMask = mask.map { NSObject(objcObject: $0, ownership: .retain) }
 }
 @c(_CGContextSetFontRenderingStyle) public func CGContextSetFontRenderingStyle(_ context: Ref?, _ style: Int32) {
     Contexts.state(context)?.delegateOptions.fontRenderingStyle = style
