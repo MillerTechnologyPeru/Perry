@@ -464,6 +464,7 @@ let package = Package(
             name: "PerryCoreBluetooth",
             dependencies: [
                 "PerryInterface", "PerryObjCInterop",
+                .product(name: "CoreBluetoothPrivate", package: "frameworks"),
                 .product(name: "DBus", package: "DBus", condition: .when(traits: ["DBus"])),
             ],
             plugins: ["PerryProviderPlugin"]

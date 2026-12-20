@@ -1,6 +1,15 @@
 {
-  "originHash" : "acceeedb11218dafec8c4f7a12e923e2bf38178782f0d0d8e0b898f88f6a2890",
+  "originHash" : "fb0292b54a93c25ae5aa6f6b657be881fc70ed6d8d45f8aa89b953749080fccd",
   "pins" : [
+    {
+      "identity" : "bluetooth",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/PureSwift/Bluetooth.git",
+      "state" : {
+        "revision" : "cefc2ba49e8b8ce56d85148c66334428afe4876d",
+        "version" : "8.2.2"
+      }
+    },
     {
       "identity" : "cacao",
       "kind" : "remoteSourceControl",
@@ -61,7 +70,7 @@
       "location" : "https://github.com/TunkiOS/frameworks.git",
       "state" : {
         "branch" : "main",
-        "revision" : "9825f61d189f2befccc16aac2fd745c7dc32ef7a"
+        "revision" : "bda8d4abca87ae238bffd3f18b9c65260cf0ef08"
       }
     },
     {
