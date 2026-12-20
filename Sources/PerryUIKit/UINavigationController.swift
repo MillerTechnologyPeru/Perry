@@ -774,6 +774,13 @@ final class NavigationItemState: ObjectState {
     var largeTitleView: UIView?
     var subtitleView: UIView?
     var largeSubtitleView: UIView?
+    var largeTitleAccessoryView: UIView?
+    var alignLargeTitleAccessoryViewToBaseline = false
+    var largeTitleAccessoryViewHorizontalAlignment: UInt = 0
+    var largeTitleTwoLineMode: UInt = 0
+    var supportsTwoLineLargeTitles = false
+    var subtitle: String?
+    var largeSubtitle: String?
 }
 
 @ObjCClass("UINavigationItem")
@@ -842,6 +849,54 @@ open class UINavigationItem: NSObject {
     @ObjCMethod("_largeSubtitleView") final func privateLargeSubtitleView() -> UIView? { largeSubtitleView() }
     @ObjCMethod("_setLargeSubtitleView:")
     final func setPrivateLargeSubtitleView(_ view: UIView?) { setLargeSubtitleView(view) }
+
+    @ObjCMethod("_largeTitleAccessoryView")
+    final func largeTitleAccessoryView() -> UIView? { state.largeTitleAccessoryView }
+
+    @ObjCMethod("_setLargeTitleAccessoryView:")
+    final func setLargeTitleAccessoryView(_ view: UIView?) {
+        setLargeTitleAccessoryView(view, alignToBaseline: true, horizontalAlignment: 0)
+    }
+
+    @ObjCMethod("_setLargeTitleAccessoryView:alignToBaseline:")
+    final func setLargeTitleAccessoryView(_ view: UIView?, alignToBaseline: Bool) {
+        setLargeTitleAccessoryView(view, alignToBaseline: alignToBaseline, horizontalAlignment: 0)
+    }
+
+    @ObjCMethod("_setLargeTitleAccessoryView:alignToBaseline:horizontalAlignment:")
+    final func setLargeTitleAccessoryView(_ view: UIView?, alignToBaseline: Bool, horizontalAlignment: UInt) {
+        state.largeTitleAccessoryView = view
+        state.alignLargeTitleAccessoryViewToBaseline = alignToBaseline
+        state.largeTitleAccessoryViewHorizontalAlignment = horizontalAlignment
+    }
+
+    @ObjCMethod("_alignLargeTitleAccessoryViewToBaseline")
+    final func alignLargeTitleAccessoryViewToBaseline() -> Bool { state.alignLargeTitleAccessoryViewToBaseline }
+
+    @ObjCMethod("_largeTitleAccessoryViewHorizontalAlignment")
+    final func largeTitleAccessoryViewHorizontalAlignment() -> UInt { state.largeTitleAccessoryViewHorizontalAlignment }
+
+    @ObjCMethod("_largeTitleTwoLineMode")
+    final func largeTitleTwoLineMode() -> UInt { state.largeTitleTwoLineMode }
+    @ObjCMethod("_setLargeTitleTwoLineMode:")
+    final func setLargeTitleTwoLineMode(_ mode: UInt) { state.largeTitleTwoLineMode = mode }
+
+    @ObjCMethod("_supportsTwoLineLargeTitles")
+    final func supportsTwoLineLargeTitles() -> Bool { state.supportsTwoLineLargeTitles }
+    @ObjCMethod("_setSupportsTwoLineLargeTitles:")
+    final func setSupportsTwoLineLargeTitles(_ supported: Bool) { state.supportsTwoLineLargeTitles = supported }
+
+    @ObjCMethod("subtitle") final func subtitle() -> String? { state.subtitle }
+    @ObjCMethod("setSubtitle:") final func setSubtitle(_ subtitle: String?) { state.subtitle = subtitle }
+    @ObjCMethod("_subtitle") final func privateSubtitle() -> String? { subtitle() }
+    @ObjCMethod("_setSubtitle:") final func setPrivateSubtitle(_ subtitle: String?) { setSubtitle(subtitle) }
+
+    @ObjCMethod("largeSubtitle") final func largeSubtitle() -> String? { state.largeSubtitle }
+    @ObjCMethod("setLargeSubtitle:")
+    final func setLargeSubtitle(_ subtitle: String?) { state.largeSubtitle = subtitle }
+    @ObjCMethod("_largeSubtitle") final func privateLargeSubtitle() -> String? { largeSubtitle() }
+    @ObjCMethod("_setLargeSubtitle:")
+    final func setPrivateLargeSubtitle(_ subtitle: String?) { setLargeSubtitle(subtitle) }
     @ObjCMethod("prompt") func prompt() -> String? { state.prompt }
     @ObjCMethod("setPrompt:") func setPrompt(_ prompt: String?) { state.prompt = prompt }
     @ObjCMethod("backButtonTitle") func backButtonTitle() -> String? { state.backButtonTitle }
