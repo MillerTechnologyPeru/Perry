@@ -72,6 +72,11 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
         snprintf(out, out_size, "Foundation");
         return true;
     }
+    // CoreRoutine queries the same host location services as CoreLocation.
+    if (strstr(install_name, "/CoreRoutine.framework/")) {
+        snprintf(out, out_size, "CoreLocation");
+        return true;
+    }
     if (strstr(install_name, "/ApplePushService.framework/")) {
         snprintf(out, out_size, "PushKit");
         return true;
