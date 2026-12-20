@@ -149,6 +149,10 @@ final class GEOMapService: NSObject {
     @ObjCClassMethod("sharedService") static func sharedService() -> GEOMapService { shared }
     @ObjCMethod("defaultTraits") func defaultTraits() -> GeoMapServiceTraits { GeoMapServiceTraits() }
 
+    /// Offline city lookups do not have an Apple Maps client metadata blob.
+    @ObjCMethod("serializedClientMetadataForTraits:")
+    func serializedClientMetadata(for traits: NSObject?) -> NSObject? { nil }
+
     @ObjCMethod("ticketForReverseGeocodeCoordinate:shiftLocationsIfNeeded:preserveOriginalLocation:traits:")
     func reverseGeocode(_ coordinate: CLLocationCoordinate2D, shift: Bool, preserve: Bool, traits: NSObject?) -> GeoMapServiceTicket {
         let item = GeoCityCatalog.nearest(latitude: coordinate.latitude, longitude: coordinate.longitude).map {
