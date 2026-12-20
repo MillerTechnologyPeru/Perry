@@ -40,9 +40,35 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
     return true
 }
 
-/// With PERRY_MOBILEDEVICE_TRACE set, what programs ask of devices and what
-/// libimobiledevice answers, on stderr.
+/// The folder this library is in: programs that run helpers with no
+/// environment (iTunes' AirTraffic helper) still find files placed beside it.
+let providerDirectory: String? = {
+    let here: @convention(c) () -> Void = {}
+    let address = UInt(bitPattern: unsafeBitCast(here, to: UnsafeRawPointer.self))
+    guard let file = fopen("/proc/self/maps", "r") else { return nil }
+    defer { fclose(file) }
+    var buffer = [CChar](repeating: 0, count: 4096)
+    while fgets(&buffer, Int32(buffer.count), file) != nil {
+        let line = String(cString: buffer)
+        let parts = line.split(separator: " ", maxSplits: 5, omittingEmptySubsequences: true)
+        guard parts.count == 6, let range = parts.first else { continue }
+        let bounds = range.split(separator: "-")
+        guard bounds.count == 2, let low = UInt(bounds[0], radix: 16), let high = UInt(bounds[1], radix: 16),
+              address >= low, address < high else { continue }
+        var path = String(parts[5])
+        while path.first == " " { path.removeFirst() }
+        while let last = path.last, last == "\n" || last == " " { path.removeLast() }
+        guard let slash = path.lastIndex(of: "/") else { return nil }
+        return String(path[..<slash])
+    }
+    return nil
+}()
+
+/// With PERRY_MOBILEDEVICE_TRACE set, or a file named mobiledevice-trace beside
+/// this library (for helpers started with no environment), what programs ask
+/// of devices and what libimobiledevice answers, on stderr.
 nonisolated(unsafe) private let tracing = getenv("PERRY_MOBILEDEVICE_TRACE") != nil
+    || providerDirectory.map { access($0 + "/mobiledevice-trace", F_OK) == 0 } ?? false
 
 func mobileTrace(_ message: @autoclosure () -> String) {
     guard tracing else { return }
