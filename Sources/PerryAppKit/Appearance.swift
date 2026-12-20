@@ -1,6 +1,7 @@
 #if canImport(CacaoDBus) && !os(Android)
 import CacaoDBus
 #endif
+import AppKitPrivate
 import Glibc
 import PerryDesktopAppearance
 import PerryObjCInterop
@@ -215,14 +216,61 @@ enum Appearances {
     }
 }
 
+/// Each drawing thread has an independent current appearance.
+private final class DrawingAppearanceState {
+    var appearance: NSAppearance?
+
+    private static let key: pthread_key_t = {
+        var key: pthread_key_t = 0
+        precondition(pthread_key_create(&key) { pointer in
+            if let pointer { Unmanaged<DrawingAppearanceState>.fromOpaque(pointer).release() }
+        } == 0)
+        return key
+    }()
+
+    static var current: DrawingAppearanceState {
+        if let pointer = pthread_getspecific(key) {
+            return Unmanaged<DrawingAppearanceState>.fromOpaque(pointer).takeUnretainedValue()
+        }
+        let state = DrawingAppearanceState()
+        precondition(pthread_setspecific(key, Unmanaged.passRetained(state).toOpaque()) == 0)
+        return state
+    }
+}
+
 @ObjCClass("NSAppearance")
 open class NSAppearance: NSObject {
-    nonisolated(unsafe) static var current: NSAppearance?
+    static var current: NSAppearance? {
+        get { DrawingAppearanceState.current.appearance }
+        set { DrawingAppearanceState.current.appearance = newValue }
+    }
     nonisolated(unsafe) static var named: [String: NSAppearance] = [:]
     var name = Appearances.aqua
 
     @ObjCMethod("init")
     public required override init() { super.init() }
+
+    @ObjCMethod("initWithAppearanceNamed:bundle:")
+    public init?(appearanceNamed name: String?, bundle: NSObject?) {
+        super.init()
+        guard let name, bundle == nil, !NSBundle.main().bundlePath().hasSuffix(".app") else { return nil }
+        self.name = name
+    }
+
+    @ObjCClassMethod("supportsSecureCoding") static func supportsSecureCoding() -> Bool { true }
+
+    @ObjCMethod("initWithCoder:")
+    public required init?(coder: NSObject?) {
+        super.init()
+        guard let coder, let name = Coder(coder: coder).string("NSAppearanceName") else { return nil }
+        self.name = name
+    }
+
+    @ObjCMethod("encodeWithCoder:")
+    func encode(with coder: NSObject?) {
+        guard let coder else { return }
+        Encoder(coder: coder).string(name, "NSAppearanceName")
+    }
 
     static func appearance(named name: String) -> NSAppearance {
         if let appearance = named[name] { return appearance }
@@ -238,8 +286,10 @@ open class NSAppearance: NSObject {
     @ObjCClassMethod("appearanceNamed:")
     static func appearanceNamed(_ name: String?) -> NSAppearance? {
         guard let name else { return nil }
-        // The vibrant and high-contrast variants are drawn as their base.
-        return appearance(named: name)
+        let descriptor = Appearances.desktop.increasedContrast && name.hasPrefix("NSAppearanceNameAccessibility")
+            ? AppearanceDescriptor(name: name) : AppearanceDescriptor(requestedName: name)
+        if descriptor.isStandard { return appearance(named: descriptor.name) }
+        return NSAppearance(appearanceNamed: name, bundle: nil)
     }
 
     @ObjCClassMethod("currentAppearance") static func currentAppearance() -> NSAppearance { current ?? system }
@@ -247,7 +297,7 @@ open class NSAppearance: NSObject {
     @ObjCClassMethod("currentDrawingAppearance") static func currentDrawingAppearance() -> NSAppearance { current ?? system }
 
     @ObjCMethod("name") func appearanceName() -> String { name }
-    @ObjCMethod("allowsVibrancy") func allowsVibrancy() -> Bool { name.contains("Vibrant") }
+    @ObjCMethod("allowsVibrancy") func allowsVibrancy() -> Bool { AppearanceDescriptor(name: name).allowsVibrancy }
 
     /// The name among `names` that suits this appearance best: its own, or
     /// the dark or light one it is a variant of.
@@ -255,9 +305,7 @@ open class NSAppearance: NSObject {
     func bestMatch(fromAppearancesWithNames names: NSObject?) -> String? {
         let candidates = names?.as(NSArray.self)?.elements.compactMap { $0.stringValue } ?? []
         if Trace.enabled { Trace.log("appearance \(name): best of \(candidates)") }
-        if candidates.contains(name) { return name }
-        let dark = name.contains("Dark")
-        return candidates.first { $0.contains("Dark") == dark } ?? candidates.first
+        return AppearanceDescriptor(name: name).bestMatch(in: candidates)
     }
 
     /// Runs the block with this appearance current, as drawing for a view
@@ -266,8 +314,8 @@ open class NSAppearance: NSObject {
     func performAsCurrentDrawingAppearance(_ block: ObjCBlock?) {
         let saved = NSAppearance.current
         NSAppearance.current = self
+        defer { NSAppearance.current = saved }
         if let block { Blocks.call(block) }
-        NSAppearance.current = saved
     }
 }
 
