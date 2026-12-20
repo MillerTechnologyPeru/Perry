@@ -905,6 +905,15 @@ open class UICollectionView: UIScrollView {
         setNeedsLayout()
     }
 
+    /// A list cell changed its preferred separator placement. Recompute
+    /// the visible cell's separators without invalidating its measured size.
+    @ObjCMethod("_cellPreferredSeparatorInsetsChanged:")
+    final func cellPreferredSeparatorInsetsChanged(_ cell: UICollectionViewCell?) {
+        guard let cell, let path = collection.visibleCells.first(where: { $0.value.objcObject == cell.objcObject })?.key else { return }
+        cell.collectionCell.listPlace = nil
+        applyListStyle(to: cell, at: path)
+    }
+
     /// Prepares the layout, if it must be, and sizes the content to it.
     private func prepareLayoutIfNeeded() {
         guard let layout = collection.layout, !collection.prepared else { return }
