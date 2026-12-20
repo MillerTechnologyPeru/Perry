@@ -916,7 +916,7 @@ let package = Package(
 if let path = Context.environment["PERRY_FRAMEWORKS_PATH"] {
     package.dependencies.append(.package(name: "frameworks", path: path, traits: []))
 } else {
-    package.dependencies.append(.package(url: "https://github.com/TunkiOS/frameworks.git", exact: "0.2.0", traits: []))
+    package.dependencies.append(.package(url: "https://github.com/TunkiOS/frameworks.git", branch: "main", traits: []))
 }
 
 // CoreMIDI uses Media's MIDI transport. The other Media providers are optional.
