@@ -206,7 +206,7 @@ enum ZeroGeometry {
     }()
 
     static func symbol(_ name: String) -> UnsafeMutableRawPointer? {
-        ["_NSZeroPoint", "_NSZeroSize", "_NSZeroRect"].contains(name) ? storage : nil
+        ["_NSZeroPoint", "_NSZeroSize", "_NSZeroRect", "_NSEdgeInsetsZero"].contains(name) ? storage : nil
     }
 }
 
