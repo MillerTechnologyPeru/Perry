@@ -657,7 +657,7 @@ open class UIView: UIResponder, UICoordinateSpace {
             guard let current = view.sendTraitCollection() else { continue }
             let previous = view.state.lastNotedTraits
             view.state.lastNotedTraits = current
-            guard let previous, !current.isEqual(to: previous) else { continue }
+            guard let previous, !current.sendIsEqual(previous) else { continue }
             view.sendTraitCollectionDidChange(previous)
             view.callTraitObservers(previous)
             if let controller = view.state.viewController {
