@@ -610,7 +610,7 @@ let package = Package(
         // PushKit's registry, with no pushes.
         .target(
             name: "PerryPushKit",
-            dependencies: ["PerryInterface", "PerryObjCInterop"],
+            dependencies: ["PerryInterface", "PerryObjCInterop", .product(name: "PushKitPrivate", package: "frameworks")],
             plugins: ["PerryProviderPlugin"]
         ),
         // LocalAuthentication's context, which can evaluate nothing.

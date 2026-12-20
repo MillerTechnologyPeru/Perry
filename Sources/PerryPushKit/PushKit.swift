@@ -1,20 +1,36 @@
 import Glibc
 import PerryObjCInterop
+import PushKitPrivate
 
 // PKPushRegistry and what it would give its delegate. No token is ever
 // made and no push arrives.
 
-@ObjCWrapper("NSError")
-class NSError: NSObject {
-    @ObjCClassMethod("errorWithDomain:code:userInfo:") static func make(domain: String, code: Int, userInfo: NSObject?) -> NSError
+@ObjCWrapper("NSArray")
+class NSArray: NSObject {
+    @ObjCMethod("count") func count() -> UInt
+    @ObjCMethod("objectAtIndex:") func object(at index: UInt) -> NSObject
+}
+
+@ObjCWrapper("NSMutableArray")
+class NSMutableArray: NSArray {
+    @ObjCClassMethod("array") static func empty() -> NSMutableArray
+    @ObjCMethod("addObject:") func add(_ value: String)
+}
+
+@ObjCWrapper("NSSet")
+class NSSet: NSObject {
+    @ObjCClassMethod("setWithArray:") static func make(_ array: NSArray) -> NSSet
+    @ObjCMethod("allObjects") func allObjects() -> NSArray
+}
+
+@ObjCWrapper("NSData")
+class NSData: NSObject {
+    @ObjCClassMethod("dataWithBytes:length:") static func make(bytes: UnsafeRawPointer?, length: UInt) -> NSData
 }
 
 extension NSObject {
     @ObjCMethod("new") func newInstance() -> NSObject
 }
-
-/// An empty NSArray.
-private func emptyArray() -> NSObject { NSObject(ObjCClass(named: "NSArray").pointer).newInstance() }
 
 /// The push types; their values are their names.
 @ObjCConstants
@@ -33,19 +49,38 @@ enum APSEnvironments {
 
 @ObjCClass("PKPushRegistry")
 open class PKPushRegistry: NSObject {
-    var delegate: UnsafeMutableRawPointer?
-    var types: NSObject?
+    private let registration = PushRegistration()
+    private let recipient = WeakObject()
 
     @ObjCMethod("init")
     public required override init() { super.init() }
 
-    @ObjCMethod("initWithQueue:") func initialize(queue: UnsafeMutableRawPointer?) -> Self { self }
-    /// Kept, not retained, and never called.
-    @ObjCMethod("delegate") func getDelegate() -> NSObject? { delegate.map { NSObject($0) } }
-    @ObjCMethod("setDelegate:") func setDelegate(_ value: NSObject?) { delegate = value?.objcObject }
-    @ObjCMethod("desiredPushTypes") func desiredPushTypes() -> NSObject? { types }
-    @ObjCMethod("setDesiredPushTypes:") func setDesiredPushTypes(_ value: NSObject?) { types = value }
-    @ObjCMethod("pushTokenForType:") func pushToken(forType type: NSObject?) -> NSObject? { nil }
+    @ObjCMethod("initWithQueue:")
+    public required init(queue: UnsafeMutableRawPointer?) { super.init() }
+    /// Kept weakly and never called while the service is unavailable.
+    @ObjCMethod("delegate") func getDelegate() -> NSObject? { recipient.object.map { NSObject($0) } }
+    @ObjCMethod("setDelegate:") func setDelegate(_ value: NSObject?) { recipient.object = value?.objcObject }
+
+    @ObjCMethod("desiredPushTypes") func desiredPushTypes() -> NSObject? {
+        guard let types = registration.desiredTypes else { return nil }
+        let array = NSMutableArray.empty()
+        types.sorted().forEach(array.add)
+        return NSSet.make(array)
+    }
+
+    @ObjCMethod("setDesiredPushTypes:") func setDesiredPushTypes(_ value: NSSet?) {
+        guard let value else { registration.desiredTypes = nil; return }
+        let elements = value.allObjects()
+        registration.desiredTypes = Set((0..<elements.count()).map {
+            String.objCValue(argument: elements.object(at: $0).objcObject)
+        })
+    }
+
+    @ObjCMethod("pushTokenForType:") func pushToken(forType type: String) -> NSObject? {
+        registration.token(forType: type).map { bytes in
+            bytes.withUnsafeBytes { NSData.make(bytes: $0.baseAddress, length: UInt($0.count)) }
+        }
+    }
 }
 
 @ObjCClass("PKPushCredentials")
@@ -53,8 +88,10 @@ open class PKPushCredentials: NSObject {
     @ObjCMethod("init")
     public required override init() { super.init() }
 
-    @ObjCMethod("token") func token() -> NSObject { NSObject(ObjCClass(named: "NSData").pointer).newInstance() }
-    @ObjCMethod("type") func type() -> String { PushTypes.PKPushTypeVoIP }
+    @ObjCMethod("token") func token() -> NSObject {
+        UnavailablePush.token.withUnsafeBytes { NSData.make(bytes: $0.baseAddress, length: UInt($0.count)) }
+    }
+    @ObjCMethod("type") func type() -> String { UnavailablePush.type }
 }
 
 @ObjCClass("PKPushPayload")
@@ -62,6 +99,31 @@ open class PKPushPayload: NSObject {
     @ObjCMethod("init")
     public required override init() { super.init() }
 
-    @ObjCMethod("dictionaryPayload") func dictionaryPayload() -> NSObject { NSObject(ObjCClass(named: "NSDictionary").pointer).newInstance() }
-    @ObjCMethod("type") func type() -> String { PushTypes.PKPushTypeVoIP }
+    @ObjCMethod("dictionaryPayload") func dictionaryPayload() -> NSObject {
+        precondition(UnavailablePush.payload.isEmpty)
+        return NSObject(ObjCClass(named: "NSDictionary").pointer).newInstance()
+    }
+    @ObjCMethod("type") func type() -> String { UnavailablePush.type }
+}
+
+@ObjCClass("PKVoIPPushMetadata")
+open class PKVoIPPushMetadata: NSObject {
+    @ObjCMethod("init")
+    public required override init() { super.init() }
+
+    @ObjCMethod("mustReport") func mustReport() -> Bool { UnavailablePush.mustReport }
+}
+
+@ObjCProtocol("PKPushRegistryDelegate")
+protocol PKPushRegistryDelegate: NSObjectProtocol {
+    @ObjCRequired("pushRegistry:didUpdatePushCredentials:forType:")
+    func pushRegistry(_ registry: PKPushRegistry, didUpdate credentials: PKPushCredentials, forType type: String)
+    @ObjCOptional("pushRegistry:didReceiveIncomingPushWithPayload:forType:")
+    func pushRegistry(_ registry: PKPushRegistry, didReceive payload: PKPushPayload, forType type: String)
+    @ObjCOptional("pushRegistry:didReceiveIncomingPushWithPayload:forType:withCompletionHandler:")
+    func pushRegistry(_ registry: PKPushRegistry, didReceive payload: PKPushPayload, forType type: String, completion: ObjCBlock)
+    @ObjCOptional("pushRegistry:didReceiveIncomingVoIPPushWithPayload:metadata:withCompletionHandler:")
+    func pushRegistry(_ registry: PKPushRegistry, didReceiveVoIP payload: PKPushPayload, metadata: PKVoIPPushMetadata, completion: ObjCBlock)
+    @ObjCOptional("pushRegistry:didInvalidatePushTokenForType:")
+    func pushRegistry(_ registry: PKPushRegistry, didInvalidatePushTokenForType type: String)
 }

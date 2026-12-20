@@ -56,7 +56,51 @@ public enum RootClasses {
                                       superclass: perry_objc_nsobject_class(), name: permanentCString("Protocol"),
                                       instanceSize: 8, registerName: true)
         _ = MethodTable(proto, NSObject.registerObjCCategoryImmortal)
+        defineObjectProtocol(on: object)
     }()
+
+    /// The public NSObject protocol exists before providers register protocols
+    /// that adopt it. Its method descriptions use the SDK's Objective-C types.
+    private static func defineObjectProtocol(on object: ClassInfo) {
+        guard let protocolObject = Protocols.allocate(permanentCString("NSObject")) else { return }
+        func method(_ name: String, returning result: (any ObjCValue.Type)?, arguments: [any ObjCValue.Type] = [], required: Bool = true) {
+            let encoding = ObjCTypeEncoding.method(returning: result, arguments: arguments)
+            Protocols.addMethod(Selectors.register(name), types: permanentCString(encoding), to: protocolObject,
+                                isRequired: required, isInstanceMethod: true)
+        }
+        method("isEqual:", returning: Bool.self, arguments: [NSObject.self])
+        method("hash", returning: UInt.self)
+        method("superclass", returning: ObjCClass.self)
+        method("class", returning: ObjCClass.self)
+        method("self", returning: NSObject.self)
+        method("performSelector:", returning: NSObject.self, arguments: [ObjCSelector.self])
+        method("performSelector:withObject:", returning: NSObject.self, arguments: [ObjCSelector.self, NSObject.self])
+        method("performSelector:withObject:withObject:", returning: NSObject.self, arguments: [ObjCSelector.self, NSObject.self, NSObject.self])
+        method("isProxy", returning: Bool.self)
+        method("isKindOfClass:", returning: Bool.self, arguments: [ObjCClass.self])
+        method("isMemberOfClass:", returning: Bool.self, arguments: [ObjCClass.self])
+        method("conformsToProtocol:", returning: Bool.self, arguments: [NSObject.self])
+        method("respondsToSelector:", returning: Bool.self, arguments: [ObjCSelector.self])
+        method("retain", returning: NSObject.self)
+        let release = "V" + ObjCTypeEncoding.method(returning: nil, arguments: [])
+        Protocols.addMethod(Selectors.register("release"), types: permanentCString(release), to: protocolObject,
+                            isRequired: true, isInstanceMethod: true)
+        method("autorelease", returning: NSObject.self)
+        method("retainCount", returning: UInt.self)
+        let zone = "^{_NSZone=}" + ObjCTypeEncoding.method(returning: nil, arguments: []).dropFirst()
+        Protocols.addMethod(Selectors.register("zone"), types: permanentCString(zone), to: protocolObject,
+                            isRequired: true, isInstanceMethod: true)
+        method("description", returning: NSObject.self)
+        method("debugDescription", returning: NSObject.self, required: false)
+        Protocols.addProperty(permanentCString("hash"), attributes: "T\(UInt.objCTypeEncoding),R", to: protocolObject,
+                              isRequired: true, isInstanceProperty: true)
+        Protocols.addProperty(permanentCString("superclass"), attributes: "T#,R", to: protocolObject,
+                              isRequired: true, isInstanceProperty: true)
+        Protocols.addProperty(permanentCString("description"), attributes: "T@\"NSString\",R,C", to: protocolObject,
+                              isRequired: true, isInstanceProperty: true)
+        Protocols.register(protocolObject)
+        _ = Protocols.add(protocolObject, toClass: object)
+    }
 
     #if arch(arm) || arch(x86_64) || arch(i386) || arch(powerpc)
     private static var stretSend: UnsafeRawPointer? { perry_objc_msgSend_stret_address() }

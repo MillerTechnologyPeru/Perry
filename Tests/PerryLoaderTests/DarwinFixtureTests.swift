@@ -140,6 +140,14 @@ struct DarwinFixtureTests {
         #expect(result.stdout == "DeviceCheck OK\n")
     }
 
+    @Test("PushKit keeps registrations without a delivery service",
+          .enabled(if: DarwinFixtures.built("PushKitUnavailable"), "needs the PushKit fixture"))
+    func pushKitUnavailable() throws {
+        let result = try runPerry([DarwinFixtures.app("PushKitUnavailable").path])
+        #expect(result.status == 0, "\(result.stderr)")
+        #expect(result.stdout == "PushKit OK\n")
+    }
+
     /// Each app's stdout must match what it prints with Apple's Foundation
     /// on macOS, recorded by Scripts/build-darwin-fixtures.sh.
     @Test("Apps print exactly what they print on Darwin", arguments: DarwinFixtures.withReference)
