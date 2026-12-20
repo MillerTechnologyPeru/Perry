@@ -412,8 +412,14 @@ void darwin_setbuffer(FILE *stream, char *buffer, int size) {
     setvbuf(REAL(stream), buffer, buffer ? _IOFBF : _IONBF, buffer ? (size_t)size : 0);
 }
 
-#if defined(__aarch64__) || defined(__x86_64__)
 // Wide-character I/O must unwrap Darwin FILE objects just like byte I/O.
+int darwin_fputws(const wchar_t *text, FILE *stream) DARWIN_SYMBOL(fputws);
+int darwin_fputws(const wchar_t *text, FILE *stream) {
+    int result = fputws(text, REAL(stream));
+    sync_flags(stream);
+    return result;
+}
+
 wint_t darwin_fputwc(wchar_t character, FILE *stream) DARWIN_SYMBOL(fputwc);
 wint_t darwin_fputwc(wchar_t character, FILE *stream) {
     wint_t result = fputwc(character, REAL(stream));
@@ -432,5 +438,3 @@ wint_t darwin_ungetwc(wint_t character, FILE *stream) {
     sync_flags(stream);
     return result;
 }
-
-#endif
