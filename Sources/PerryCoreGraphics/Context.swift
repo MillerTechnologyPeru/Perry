@@ -2,16 +2,9 @@ import CPerryCoreGraphics
 import Glibc
 import PerryObjCInterop
 
-// Bitmap contexts, paths and gradients. A context's drawing goes through
-// Silica's Cairo renderer (Rendering.swift). Memory already in Cairo's
-// layout (premultiplied ARGB in 32-bit words of the machine's byte order,
-// which is kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Host,
-// UIKit's format on little-endian machines) is drawn into directly; any other format is kept in step with a
-// Cairo surface: before each painting operation the rows of memory the
-// program has changed since the last are copied into the surface, and
-// after it the rows the painting changed are copied back. A copy of the
-// memory as it was last in step tells which rows those are.
-
+// Bitmap contexts, paths and gradients. The Canvas uses Onyx2D for its
+// standard bitmap drawing operations. This adapter synchronizes caller-owned
+// pixel formats and keeps row padding intact.
 final class ContextState: @unchecked Sendable {
     let width: Int
     let height: Int
@@ -43,12 +36,7 @@ final class ContextState: @unchecked Sendable {
     var allowsDithering = true
 
     init?(width: Int, height: Int, bytesPerRow: Int, format: PixelFormat, space: Ref, data: UnsafeMutableRawPointer, ownsData: Bool) {
-        let cairoLayout = format.isNativeARGB && bytesPerRow == width * 4
-        let canvas = cairoLayout
-            ? Canvas(width: width, height: height, memory: data.assumingMemoryBound(to: UInt8.self), bytesPerRow: bytesPerRow,
-                     opaque: format.alphaInfo == 6)
-            : Canvas(width: width, height: height)
-        guard let canvas else { return nil }
+        guard let canvas = Canvas(width: width, height: height) else { return nil }
         self.width = width
         self.height = height
         self.bytesPerRow = bytesPerRow
@@ -58,7 +46,7 @@ final class ContextState: @unchecked Sendable {
         self.ownsData = ownsData
         self.canvas = canvas
         pdf = nil
-        direct = cairoLayout
+        direct = false
         // Bytes in the order named (kCGBitmapByteOrderDefault or 32Big).
         let natural = format.byteOrder == 0 || format.byteOrder == 0x4000
         if format.bitsPerComponent == 8, format.colorComponents == 3, format.bitsPerPixel == 32, natural {
