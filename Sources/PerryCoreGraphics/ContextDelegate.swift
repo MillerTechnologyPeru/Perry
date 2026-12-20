@@ -98,7 +98,13 @@ public func CGContextDelegateFinalize(_ delegate: Ref?) {
 
 @DarwinC("_CGContextDelegateGetBounds")
 public func CGContextDelegateGetBounds(_ delegate: Ref?) -> CGRect {
-    guard let callback = CGContextDelegateGetCallback(delegate, 3) else { return .zero }
+    guard delegate != nil else {
+        return CGRect(origin: CGPoint(x: .infinity, y: .infinity), size: CGSize(width: 0, height: 0))
+    }
+    guard let callback = CGContextDelegateGetCallback(delegate, 3) else {
+        let extent = CGFloat.greatestFiniteMagnitude
+        return CGRect(origin: CGPoint(x: -extent / 2, y: -extent / 2), size: CGSize(width: extent, height: extent))
+    }
     typealias Bounds = @convention(c) (Ref?) -> CGRect
     return unsafeBitCast(callback, to: Bounds.self)(delegate)
 }
