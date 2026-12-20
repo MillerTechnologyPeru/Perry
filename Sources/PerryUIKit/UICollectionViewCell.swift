@@ -56,6 +56,10 @@ final class CollectionCellState: ObjectState {
     var selectedBackgroundView: UIView?
     var selected = false
     var highlighted = false
+    var listAccessories: NSArray?
+    var indentationLevel = 0
+    var indentationWidth: CGFloat = 10
+    var selectionStyle = 0
 }
 
 @ObjCClass("UICollectionViewCell")
@@ -169,5 +173,51 @@ open class UICollectionViewCell: UICollectionReusableView {
         collectionCell.contentView?.sendSetFrame(bounds)
         CellConfigurations.updateIfNeeded(self, selected: collectionCell.selected, highlighted: collectionCell.highlighted)
         super.layoutSubviews()
+    }
+}
+
+/// A list cell uses the same reusable content view and configurations as a
+/// collection cell. Its indentation follows the list cell's own level.
+@ObjCClass("UICollectionViewListCell")
+open class UICollectionViewListCell: UICollectionViewCell {
+    @ObjCMethod("accessories")
+    final func accessories() -> NSArray { collectionCell.listAccessories ?? NSMutableArray.of([]) }
+    @ObjCMethod("setAccessories:")
+    final func setAccessories(_ value: NSArray?) {
+        collectionCell.listAccessories = value
+        setNeedsLayout()
+    }
+
+    @ObjCMethod("indentationLevel")
+    final func indentationLevel() -> Int { collectionCell.indentationLevel }
+    @ObjCMethod("setIndentationLevel:")
+    final func setIndentationLevel(_ value: Int) {
+        collectionCell.indentationLevel = value
+        setNeedsLayout()
+    }
+    @ObjCMethod("indentationWidth")
+    final func indentationWidth() -> CGFloat { collectionCell.indentationWidth }
+    @ObjCMethod("setIndentationWidth:")
+    final func setIndentationWidth(_ value: CGFloat) {
+        collectionCell.indentationWidth = value
+        setNeedsLayout()
+    }
+    @ObjCMethod("_setIndentationWidth:")
+    final func setPrivateIndentationWidth(_ value: CGFloat) { setIndentationWidth(value) }
+
+    @ObjCMethod("selectionStyle")
+    final func selectionStyle() -> Int { collectionCell.selectionStyle }
+    @ObjCMethod("setSelectionStyle:")
+    final func setSelectionStyle(_ value: Int) { collectionCell.selectionStyle = value }
+
+    @ObjCMethod("layoutSubviews")
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let inset = max(0, CGFloat(collectionCell.indentationLevel) * collectionCell.indentationWidth)
+        guard inset > 0 else { return }
+        let bounds = state.bounds
+        let width = max(0, bounds.width - inset)
+        let x = traitCollection().layoutDirection() == 1 ? bounds.minX : bounds.minX + inset
+        collectionCell.contentView?.sendSetFrame(CGRect(x: x, y: bounds.minY, width: width, height: bounds.height))
     }
 }
