@@ -2,6 +2,7 @@ import CPerryGeometry
 import Glibc
 import PerryObjCInterop
 import SpriteCore
+import SpriteKitPrivate
 import SpritePhysics
 
 // SpriteKit's physics on swift-sprite's: each SKPhysicsBody has a PhysicsBody, each joint a PhysicsJoint once both
@@ -16,8 +17,8 @@ import SpritePhysics
 
 enum SKSimulation {
     /// SpriteKit's metre, in points.
-    static let meter: Float = 150
-    static let squareMeter: Float = 150 * 150
+    static let meter = PhysicsUnits.pointsPerMeter
+    static let squareMeter = PhysicsUnits.pointsSquaredPerSquareMeter
     /// How long a tick of the world is. What is left of a frame after its ticks is the next one's.
     static let tick = 1.0 / 120
 
@@ -170,7 +171,7 @@ extension SKPhysicsJointState {
             set(joint, \.shouldEnableLimits, limits)
             set(joint, \.lowerAngleLimit, Float(lowerAngle))
             set(joint, \.upperAngleLimit, Float(upperAngle))
-            set(joint, \.frictionTorque, Float(frictionTorque) * SKSimulation.squareMeter)
+            set(joint, \.frictionTorque, PhysicsUnits.engineAngular(Float(frictionTorque)))
             set(joint, \.rotationSpeed, Float(rotationSpeed))
         case let joint as SlidingJoint:
             set(joint, \.shouldEnableLimits, limits)
