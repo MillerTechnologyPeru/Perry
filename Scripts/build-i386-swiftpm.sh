@@ -44,3 +44,10 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$root:/perry" -w /pe
 for product; do
     cp ".build/i386-pm/i686-unknown-linux-gnu/$configuration/lib$product.so" .build/i386/bin/
 done
+# Shared libraries of packages, which providers link (CoreGraphicsPrivate).
+for library in .build/i386-pm/i686-unknown-linux-gnu/"$configuration"/lib*.so; do
+    case ${library##*/} in
+        libPerry*|'lib*.so') ;;
+        *) cp "$library" .build/i386/bin/ ;;
+    esac
+done
