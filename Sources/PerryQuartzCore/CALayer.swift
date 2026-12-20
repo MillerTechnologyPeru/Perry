@@ -159,6 +159,7 @@ final class LayerState {
     var animations: [(key: String, animation: CAAnimation)] = []
     var layoutManager: NSObject?
     var constraints: [CAConstraint] = []
+    var needsLayoutOnGeometryChange = false
 
     deinit {
         for color in [backgroundColor, borderColor, shadowColor, backing, contentsMultiplyColor] { if let color { CG.release(color) } }
@@ -246,6 +247,7 @@ final class LayerState {
     func copy() -> LayerState {
         let copy = LayerState()
         copy.viewSublayerGeometryFlipped = viewSublayerGeometryFlipped
+        copy.needsLayoutOnGeometryChange = needsLayoutOnGeometryChange
         (copy.bounds, copy.position, copy.anchorPoint, copy.zPosition) = (bounds, position, anchorPoint, zPosition)
         (copy.transform3D, copy.sublayerTransform, copy.hidden, copy.opacity) = (transform3D, sublayerTransform, hidden, opacity)
         (copy.geometryFlipped, copy.autoresizingMask) = (geometryFlipped, autoresizingMask)
@@ -340,6 +342,8 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
             if state.bounds.size != bounds.size {
                 state.needsLayout = true
                 if state.needsDisplayOnBoundsChange { state.needsDisplay = true }
+            } else if state.needsLayoutOnGeometryChange, state.bounds != bounds {
+                state.needsLayout = true
             }
             state.bounds = bounds
         }
@@ -371,9 +375,21 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
     func shouldArchiveValue(forKey key: String) -> Bool { state.explicitlySetKeys.contains(key) }
 
     @ObjCMethod("position") func position() -> CGPoint { state.position }
-    @ObjCMethod("setPosition:") func setPosition(_ position: CGPoint) { change("position") { state.position = position } }
+    @ObjCMethod("setPosition:")
+    func setPosition(_ position: CGPoint) {
+        change("position") {
+            if state.needsLayoutOnGeometryChange, state.position != position { state.needsLayout = true }
+            state.position = position
+        }
+    }
     @ObjCMethod("anchorPoint") func anchorPoint() -> CGPoint { state.anchorPoint }
-    @ObjCMethod("setAnchorPoint:") func setAnchorPoint(_ point: CGPoint) { change("anchorPoint") { state.anchorPoint = point } }
+    @ObjCMethod("setAnchorPoint:")
+    func setAnchorPoint(_ point: CGPoint) {
+        change("anchorPoint") {
+            if state.needsLayoutOnGeometryChange, state.anchorPoint != point { state.needsLayout = true }
+            state.anchorPoint = point
+        }
+    }
     @ObjCMethod("zPosition") func zPosition() -> CGFloat { state.zPosition }
     @ObjCMethod("setZPosition:") func setZPosition(_ z: CGFloat) { change("zPosition") { state.zPosition = z } }
     @ObjCMethod("frame") func frame() -> CGRect { state.frame }
@@ -392,10 +408,16 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
     }
 
     @ObjCMethod("transform") func transform() -> CATransform3D { state.transform3D }
-    @ObjCMethod("setTransform:") func setTransform(_ transform: CATransform3D) { change("transform") { state.transform3D = transform } }
+    @ObjCMethod("setTransform:")
+    func setTransform(_ transform: CATransform3D) {
+        change("transform") {
+            if state.needsLayoutOnGeometryChange, state.transform3D != transform { state.needsLayout = true }
+            state.transform3D = transform
+        }
+    }
     @ObjCMethod("affineTransform") func affineTransform() -> CGAffineTransform { state.transform }
     @ObjCMethod("setAffineTransform:")
-    func setAffineTransform(_ transform: CGAffineTransform) { change("transform") { state.transform = transform } }
+    func setAffineTransform(_ transform: CGAffineTransform) { setTransform(CATransform3D(transform)) }
     @ObjCMethod("sublayerTransform") func sublayerTransform() -> CATransform3D { state.sublayerTransform }
     @ObjCMethod("setSublayerTransform:")
     func setSublayerTransform(_ transform: CATransform3D) { change("sublayerTransform") { state.sublayerTransform = transform } }
@@ -1014,6 +1036,12 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
 
     @ObjCMethod("setNeedsLayout") func setNeedsLayout() { state.needsLayout = true }
     @ObjCMethod("needsLayout") func needsLayout() -> Bool { state.needsLayout }
+
+    @ObjCMethod("needsLayoutOnGeometryChange")
+    final func needsLayoutOnGeometryChange() -> Bool { state.needsLayoutOnGeometryChange }
+
+    @ObjCMethod("setNeedsLayoutOnGeometryChange:")
+    final func setNeedsLayoutOnGeometryChange(_ needs: Bool) { state.needsLayoutOnGeometryChange = needs }
 
     @ObjCMethod("layoutIfNeeded")
     func layoutIfNeeded() {
