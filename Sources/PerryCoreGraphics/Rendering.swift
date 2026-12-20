@@ -19,6 +19,30 @@ enum PathCommand: Equatable {
     case close
 }
 
+extension PathCommand {
+    init(element: Silica.Path.Element) {
+        switch element {
+        case .move(let p): self = .move(p.x, p.y)
+        case .line(let p): self = .line(p.x, p.y)
+        case .quadCurve(let p, let c): self = .quad(c.x, c.y, p.x, p.y)
+        case .curve(let p, let c1, let c2): self = .curve(c1.x, c1.y, c2.x, c2.y, p.x, p.y)
+        case .closeSubpath: self = .close
+        }
+    }
+
+    var element: Silica.Path.Element {
+        switch self {
+        case .move(let x, let y): return .move(to: Silica.Point(x: x, y: y))
+        case .line(let x, let y): return .line(to: Silica.Point(x: x, y: y))
+        case .quad(let cx, let cy, let x, let y):
+            return .quadCurve(to: Silica.Point(x: x, y: y), control: Silica.Point(x: cx, y: cy))
+        case .curve(let ax, let ay, let bx, let by, let x, let y):
+            return .curve(to: Silica.Point(x: x, y: y), control1: Silica.Point(x: ax, y: ay), control2: Silica.Point(x: bx, y: by))
+        case .close: return .closeSubpath
+        }
+    }
+}
+
 final class Canvas {
     let width: Int
     let height: Int
@@ -253,27 +277,44 @@ final class Canvas {
     func ellipse(_ x: Double, _ y: Double, _ w: Double, _ h: Double) { context.addEllipse(in: Rect(x: x, y: y, width: w, height: h)) }
 
     func add(_ commands: [PathCommand]) {
-        for command in commands {
-            switch command {
-            case .move(let x, let y): move(x, y)
-            case .line(let x, let y): line(x, y)
-            case .quad(let cx, let cy, let x, let y): quad(cx, cy, x, y)
-            case .curve(let a, let b, let c, let d, let x, let y): curve(a, b, c, d, x, y)
-            case .close: closePath()
-            }
-        }
+        context.addPath(Silica.Path(elements: commands.map(\.element)))
     }
 
     var isPathEmpty: Bool { context.isPathEmpty }
+    var pathValue: Silica.Path { context.path }
 
     var currentPoint: (Double, Double)? { context.currentPoint.map { ($0.x, $0.y) } }
 
     var pathBounds: (Double, Double, Double, Double) {
-        let r = context.boundingBoxOfPath
+        let r = context.path.controlPointBounds
         return (r.origin.x, r.origin.y, r.size.width, r.size.height)
     }
 
-    func pathContains(_ x: Double, _ y: Double, evenOdd: Bool) -> Bool { context.pathContains(Point(x: x, y: y), using: evenOdd ? .evenOdd : .winding) }
+    func pathContains(_ x: Double, _ y: Double, evenOdd: Bool) -> Bool {
+        context.pathContains(Point(x: x, y: y), using: evenOdd ? .evenOdd : .winding)
+    }
+
+    func pathContains(_ point: Point, mode: Int32) -> Bool {
+        guard let drawingMode = Silica.DrawingMode(rawValue: UInt8(clamping: mode)) else { return false }
+        switch drawingMode {
+        case .fill:
+            return context.pathContains(point)
+        case .evenOddFill:
+            return context.pathContains(point, using: .evenOdd)
+        case .stroke:
+            return context.path.strokedPath(context.strokeStyle).contains(point)
+        case .fillStroke:
+            return context.pathContains(point) || context.path.strokedPath(context.strokeStyle).contains(point)
+        case .evenOddFillStroke:
+            return context.pathContains(point, using: .evenOdd) || context.path.strokedPath(context.strokeStyle).contains(point)
+        }
+    }
+
+    func replacePathWithStrokedPath() {
+        let outline = context.path.strokedPath(context.strokeStyle)
+        context.beginPath()
+        context.addPath(outline)
+    }
 
     // MARK: Painting
 
