@@ -58,7 +58,7 @@ final class AnimationState {
 }
 
 @ObjCClass("CAAnimation")
-open class CAAnimation: NSObject {
+open class CAAnimation: NSObject, CAMediaTimingProtocol {
     var state = AnimationState()
 
     @ObjCMethod("init") public required override init() { super.init() }
