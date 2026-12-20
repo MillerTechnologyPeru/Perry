@@ -1,6 +1,7 @@
 import CPerryGeometry
 import Glibc
 import PerryObjCInterop
+import QuartzCorePrivate
 import Synchronization
 
 // The animation engine: a layer as it presents is its model with each of
@@ -105,14 +106,14 @@ enum Presentation {
             return
         }
         guard !animation.is(CATransition.self), let key = animation.keyPath() ?? inherited, let base = model(key) else { return }
-        let spring = animation.is(CASpringAnimation.self) ? Spring(state) : nil
+        let spring = animation.is(CASpringAnimation.self) ? state.spring : nil
         let duration = state.duration > 0 ? state.duration : spring?.settlingDuration ?? groupDuration ?? 0.25
         guard let fraction = fraction(state, at: now, duration: duration, endIncluded: inGroup) else { return }
         let value: AnimatedValue?
         if animation.is(CAKeyframeAnimation.self) {
             value = keyframe(animation, key: key, at: state.timingFunction?.value(at: fraction) ?? fraction)
         } else {
-            let progress = spring.map { $0.value(at: fraction * duration) } ?? state.timingFunction?.value(at: fraction) ?? fraction
+            let progress = spring.map { $0.progress(at: fraction * duration) } ?? state.timingFunction?.value(at: fraction) ?? fraction
             value = basic(animation, key: key, base: base, at: progress)
         }
         guard var value else { return }
@@ -124,35 +125,12 @@ enum Presentation {
     /// after its begin time, speed, offset, repeats and reversal; nil when
     /// it has not begun or has ended and does not fill.
     static func fraction(_ state: AnimationState, at now: Double, duration: Double, endIncluded: Bool = false) -> Double? {
-        let fillsBackwards = state.fillMode == "backwards" || state.fillMode == "both"
-        var fillsForwards = state.fillMode == "forwards" || state.fillMode == "both"
-        var t = (now - state.beginTime) * Double(state.speed) + state.timeOffset
-        guard duration > 0 else { return t >= 0 || fillsBackwards ? 1 : nil }
-        let cycle = duration * (state.autoreverses ? 2 : 1)
-        let total = active(state, duration: duration)
-        if endIncluded, t <= total + 1e-9 { fillsForwards = true }
-        if t < 0 {
-            guard fillsBackwards else { return nil }
-            t = 0
-        }
-        if t >= total {
-            guard fillsForwards else { return nil }
-            // The end of the last cycle: back at the start when it reversed.
-            let ends = total / cycle
-            let partial = ends - ends.rounded(.down)
-            if partial == 0 { return state.autoreverses ? 0 : 1 }
-            t = total
-        }
-        let local = t.truncatingRemainder(dividingBy: cycle)
-        return local <= duration ? local / duration : (2 * duration - local) / duration
+        state.timing.progress(at: now, duration: duration, holdsEnd: endIncluded)
     }
 
     /// How long the animation runs, repeats included, in its own time.
     static func active(_ state: AnimationState, duration: Double) -> Double {
-        let cycle = duration * (state.autoreverses ? 2 : 1)
-        if state.repeatDuration > 0 { return state.repeatDuration }
-        let count = state.repeatCount > 0 ? Double(state.repeatCount) : 1
-        return count.isInfinite ? .infinity : cycle * count
+        state.timing.activeDuration(duration: duration)
     }
 
     /// When the animation ends on the media clock; infinity when it repeats
@@ -160,7 +138,7 @@ enum Presentation {
     static func end(of animation: CAAnimation) -> Double {
         let state = animation.state
         let duration = state.duration > 0 ? state.duration
-            : animation.is(CASpringAnimation.self) ? Spring(state).settlingDuration : 0.25
+            : animation.is(CASpringAnimation.self) ? state.spring.settlingDuration : 0.25
         let speed = Double(state.speed)
         guard speed > 0 else { return .infinity }
         return state.beginTime + max(active(state, duration: duration) - state.timeOffset, 0) / speed
