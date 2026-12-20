@@ -287,7 +287,9 @@ let canExtractAPI: Bool = {
                                           libraries: [], declarations: [type, macro], swiftDeclarations: [], skippedHeaders: [])
         var candidate = reference
         candidate.declarations[0].usr = "c:Widget.h@T@WidgetName"
+        candidate.declarations[0].header = "/build/Widget.framework/Headers/Widget.h"
         candidate.declarations[1].usr = "c:Widget.h@12@macro@WIDGET_EXPORT"
+        candidate.declarations[1].header = "/build/Widget.framework/Headers/Widget.h"
         #expect(try CoverageReport(reference: reference, candidate: candidate, actualSymbols: []).complete)
         candidate.declarations[0].declaration = "typedef int WidgetName;"
         let mismatched = try CoverageReport(reference: reference, candidate: candidate, actualSymbols: [])
