@@ -326,6 +326,18 @@ public func dispatch_assert_queue_barrier(_ queue: Object?) {
 
 // MARK: - Submitting work
 
+/// BaseBoard runs work immediately on the main thread and enqueues work
+/// submitted from other threads.
+@c(_BSDispatchMain)
+public func BSDispatchMain(_ block: UnsafeMutableRawPointer?) {
+    guard let block else { return }
+    if perry_dispatch_is_main_thread() {
+        Blocks.invoke(block)
+    } else {
+        dispatch_async(perry_main_q(), block)
+    }
+}
+
 @c(_dispatch_async)
 public func dispatch_async(_ queue: Object?, _ block: UnsafeMutableRawPointer?) {
     let copy = Blocks.copy(block)
