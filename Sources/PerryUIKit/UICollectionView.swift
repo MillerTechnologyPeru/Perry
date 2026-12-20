@@ -644,6 +644,9 @@ final class CollectionViewState: ObjectState {
     var emptyBackground: WeakObject?
     var skipsForcedLayoutBeforeBatchUpdates = false
     var appIntentsDataSourcePayloadProvider: NSObject?
+    var allowsFocus = true
+    var allowsFocusDuringEditing = false
+    var selectionFollowsFocus = false
 }
 
 @ObjCClass("UICollectionView")
@@ -764,7 +767,20 @@ open class UICollectionView: UIScrollView {
     @ObjCMethod("isEditing") func isEditing() -> Bool { collection.editing }
     @ObjCMethod("setEditing:") func setEditing(_ editing: Bool) { collection.editing = editing }
 
-    /// Prefetching, drag and drop and focus, which are not offered here.
+    @ObjCMethod("allowsFocus")
+    final func allowsFocus() -> Bool { collection.allowsFocus }
+    @ObjCMethod("setAllowsFocus:")
+    final func setAllowsFocus(_ value: Bool) { collection.allowsFocus = value }
+    @ObjCMethod("allowsFocusDuringEditing")
+    final func allowsFocusDuringEditing() -> Bool { collection.allowsFocusDuringEditing }
+    @ObjCMethod("setAllowsFocusDuringEditing:")
+    final func setAllowsFocusDuringEditing(_ value: Bool) { collection.allowsFocusDuringEditing = value }
+    @ObjCMethod("selectionFollowsFocus")
+    final func selectionFollowsFocus() -> Bool { collection.selectionFollowsFocus }
+    @ObjCMethod("setSelectionFollowsFocus:")
+    final func setSelectionFollowsFocus(_ value: Bool) { collection.selectionFollowsFocus = value }
+
+    /// Prefetching, drag and drop and remembered focus, which are not offered here.
     @ObjCMethod("prefetchDataSource") func prefetchDataSource() -> NSObject? { nil }
     @ObjCMethod("setPrefetchDataSource:") func setPrefetchDataSource(_ source: NSObject?) {}
     @ObjCMethod("isPrefetchingEnabled") func isPrefetchingEnabled() -> Bool { false }
