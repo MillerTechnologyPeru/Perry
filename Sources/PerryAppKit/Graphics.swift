@@ -50,6 +50,10 @@ open class NSColor: NSObject {
     /// A pattern color's image, which it is drawn as its average stands in for.
     var patternImage: NSObject?
     private var cgColor: CGRef?
+    private var headroom: CGFloat = 1
+    private var extendedRGB = false
+    private var effectSource: NSColor?
+    private var effect: Int?
 
     @ObjCMethod("init")
     public required override init() { super.init() }
@@ -231,14 +235,24 @@ open class NSColor: NSObject {
         markResolved()
         guard let made = provider.function(as: Provider.self)(provider.object, NSAppearance.currentAppearance().objcObject),
               let color = NSObject(objcObject: made, ownership: .retain).as(NSColor.self) else { return }
-        if color.provider != nil, color !== self { color.resolveProvider() }
+        if color !== self { color.refreshAppearance() }
         (red, green, blue, alpha) = (color.red, color.green, color.blue, color.alpha)
         patternImage = color.patternImage
+        headroom = color.headroom
+        extendedRGB = color.extendedRGB
     }
 
     /// Refreshes dynamic components when the drawing appearance changes.
     private func refreshAppearance() {
-        if provider != nil, isStale {
+        if let effectSource, let effect, isStale {
+            effectSource.refreshAppearance()
+            let components = ColorEffects.systemEffect(effect, color: [effectSource.red, effectSource.green, effectSource.blue, effectSource.alpha].map { Double($0) },
+                                                        appearanceName: NSAppearance.currentDrawingAppearance().name)
+            (red, green, blue, alpha) = (CGFloat(components[0]), CGFloat(components[1]), CGFloat(components[2]), CGFloat(components[3]))
+            markResolved()
+            if let cgColor { CG.release(cgColor) }
+            cgColor = nil
+        } else if provider != nil, isStale {
             resolveProvider()
             if let cgColor { CG.release(cgColor) }
             cgColor = nil
@@ -260,12 +274,55 @@ open class NSColor: NSObject {
         refreshAppearance()
         if let cgColor { return cgColor }
         guard CG.ready else { return nil }
-        cgColor = CG.colorCreateSRGB(red, green, blue, alpha)
+        if extendedRGB, let space = NSColorSpace.extendedSRGBColorSpace().cgColorSpace(),
+           let symbol = Symbols.symbol("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", "perry_native_CGColorCreateWithContentHeadroom") {
+            typealias Create = @convention(c) (Float, CGRef?, CGFloat, CGFloat, CGFloat, CGFloat) -> CGRef?
+            cgColor = unsafeBitCast(symbol, to: Create.self)(Float(headroom), space, red, green, blue, alpha)
+        }
+        if cgColor == nil { cgColor = CG.colorCreateSRGB(red, green, blue, alpha) }
         return cgColor
     }
 
     @ObjCClassMethod("colorWithRed:green:blue:alpha:")
     static func color(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) -> NSColor { NSColor(red: red, green: green, blue: blue, alpha: alpha) }
+
+    @ObjCClassMethod("colorWithRed:green:blue:alpha:exposure:")
+    static func color(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat, exposure: CGFloat) -> NSColor {
+        color(red: red, green: green, blue: blue, alpha: alpha, linearExposure: CGFloat(ColorEffects.linearExposure(Double(exposure))))
+    }
+
+    @ObjCClassMethod("colorWithRed:green:blue:alpha:linearExposure:")
+    static func color(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat, linearExposure: CGFloat) -> NSColor {
+        let exposure = max(1, linearExposure)
+        let values = [red, green, blue].map { CGFloat(ColorEffects.exposedComponent(Double($0), multiplier: Double(exposure))) }
+        let color = NSColor(red: values[0], green: values[1], blue: values[2], alpha: exposure > 1 ? max(0, min(1, alpha)) : alpha)
+        color.headroom = exposure
+        color.extendedRGB = exposure > 1 || values.contains { $0 < 0 || $0 > 1 }
+        return color
+    }
+
+    @ObjCMethod("linearExposure")
+    func linearExposure() -> CGFloat { refreshAppearance(); return headroom }
+
+    @ObjCMethod("colorByApplyingContentHeadroom:")
+    func applyingContentHeadroom(_ headroom: CGFloat) -> NSColor {
+        refreshAppearance()
+        guard patternImage == nil else { return self }
+        let color = NSColor(red: red, green: green, blue: blue, alpha: alpha)
+        color.headroom = max(1, headroom)
+        color.extendedRGB = true
+        return color
+    }
+
+    @ObjCMethod("standardDynamicRangeColor")
+    func standardDynamicRangeColor() -> NSColor {
+        refreshAppearance()
+        guard extendedRGB else { return self }
+        let values = [red, green, blue].map {
+            max(0, min(1, CGFloat(ColorEffects.exposedComponent(Double($0), multiplier: 1 / Double(headroom)))))
+        }
+        return NSColor(red: values[0], green: values[1], blue: values[2], alpha: max(0, min(1, alpha)))
+    }
 
     @ObjCClassMethod("colorWithColorSpace:components:count:")
     static func color(in space: NSColorSpace?, components: UnsafePointer<CGFloat>?, count: Int) -> NSColor? {
@@ -325,7 +382,15 @@ open class NSColor: NSObject {
     static func color(cgColor: UnsafeMutableRawPointer?) -> NSColor? {
         guard let cgColor, CG.ready, let components = CG.colorGetComponents(cgColor) else { return nil }
         let count = CG.colorGetNumberOfComponents(cgColor)
-        if count >= 4 { return NSColor(red: components[0], green: components[1], blue: components[2], alpha: components[3]) }
+        if count >= 4 {
+            let color = NSColor(red: components[0], green: components[1], blue: components[2], alpha: components[3])
+            if let symbol = Symbols.symbol("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", "_CGColorGetContentHeadroom") {
+                let value = unsafeBitCast(symbol, to: (@convention(c) (CGRef?) -> Float).self)(cgColor)
+                color.headroom = max(1, CGFloat(value))
+                color.extendedRGB = value > 1 || [color.red, color.green, color.blue].contains { $0 < 0 || $0 > 1 }
+            }
+            return color
+        }
         if count == 2 { return NSColor(white: components[0], alpha: components[1]) }
         return nil
     }
@@ -347,6 +412,8 @@ open class NSColor: NSObject {
     static func color(name: String?, dynamicProvider provider: ObjCBlock?) -> NSColor {
         let color = NSColor()
         color.provider = provider
+        color.catalogName = "#$customDynamic"
+        color.colorName = name ?? String(UInt(bitPattern: color.objcObject), radix: 16)
         color.resolveProvider()
         return color
     }
@@ -551,16 +618,39 @@ open class NSColor: NSObject {
         alpha?.pointee = self.alpha
     }
     @ObjCMethod("colorWithAlphaComponent:")
-    func withAlphaComponent(_ alpha: CGFloat) -> NSColor { NSColor(red: red, green: green, blue: blue, alpha: alpha) }
+    func withAlphaComponent(_ alpha: CGFloat) -> NSColor {
+        refreshAppearance()
+        let color = NSColor(red: red, green: green, blue: blue, alpha: alpha)
+        color.headroom = headroom
+        color.extendedRGB = extendedRGB
+        return color
+    }
     @ObjCMethod("blendedColorWithFraction:ofColor:")
     func blended(fraction: CGFloat, of other: NSColor?) -> NSColor? {
         guard let other else { return nil }
-        let f = max(0, min(1, fraction))
-        return NSColor(red: red + (other.red - red) * f, green: green + (other.green - green) * f, blue: blue + (other.blue - blue) * f,
-                       alpha: alpha + (other.alpha - alpha) * f)
+        refreshAppearance()
+        other.refreshAppearance()
+        guard patternImage == nil, other.patternImage == nil else { return nil }
+        let values = ColorEffects.blend([red, green, blue, alpha], [other.red, other.green, other.blue, other.alpha], fraction: fraction)
+        return NSColor(red: values[0], green: values[1], blue: values[2], alpha: values[3])
     }
-    @ObjCMethod("highlightWithLevel:") func highlight(level: CGFloat) -> NSColor? { blended(fraction: level, of: NSColor.whiteColor()) }
-    @ObjCMethod("shadowWithLevel:") func shadow(level: CGFloat) -> NSColor? { blended(fraction: level, of: NSColor.blackColor()) }
+    @ObjCMethod("highlightWithLevel:") func highlight(level: CGFloat) -> NSColor? { blended(fraction: level, of: NSColor.highlightColor()) }
+    @ObjCMethod("shadowWithLevel:") func shadow(level: CGFloat) -> NSColor? { blended(fraction: level, of: NSColor.shadowColor()) }
+
+    @ObjCMethod("colorWithSystemEffect:")
+    func withSystemEffect(_ effect: Int) -> NSColor {
+        let color = NSColor()
+        color.catalogName = "#$dynamic"
+        color.colorName = colorDescription() + "+systemEffect(\(effect))"
+        color.effectSource = self
+        color.effect = effect
+        color.refreshAppearance()
+        return color
+    }
+
+    @ObjCClassMethod("currentControlTint") static func currentControlTint() -> UInt { 1 }
+    @ObjCClassMethod("colorForControlTint:")
+    static func color(forControlTint tint: UInt) -> NSColor { system(ColorEffects.tintName(tint))! }
     @ObjCMethod("colorUsingColorSpace:") func usingColorSpace(_ space: NSObject?) -> NSColor? { self }
     @ObjCMethod("colorUsingColorSpaceName:") func usingColorSpaceName(_ name: NSObject?) -> NSColor? { self }
     @ObjCMethod("colorUsingType:")
@@ -568,22 +658,53 @@ open class NSColor: NSObject {
         if type == colorType() { return self }
         guard type == 0, colorType() == 2 else { return nil }
         refreshAppearance()
-        return NSColorSpaceColor(red: red, green: green, blue: blue, alpha: alpha)
+        let color = NSColorSpaceColor(red: red, green: green, blue: blue, alpha: alpha)
+        color.headroom = headroom
+        color.extendedRGB = extendedRGB
+        return color
     }
-    @ObjCMethod("colorSpaceName") func colorSpaceName() -> String { Constants.NSCalibratedRGBColorSpace }
-    @ObjCMethod("colorSpace") func colorSpace() -> NSObject? { NSColorSpace.sRGBColorSpace() }
+    @ObjCMethod("colorSpaceName") func colorSpaceName() -> String {
+        if catalogName != nil { return "NSNamedColorSpace" }
+        return extendedRGB ? "NSCustomColorSpace" : Constants.NSCalibratedRGBColorSpace
+    }
+    @ObjCMethod("colorSpace") func colorSpace() -> NSObject? {
+        refreshAppearance()
+        return extendedRGB ? NSColorSpace.extendedSRGBColorSpace() : NSColorSpace.sRGBColorSpace()
+    }
+    @ObjCMethod("colorUsingColorSpaceName:device:")
+    func usingColorSpaceName(_ name: NSObject?, device: NSObject?) -> NSColor? { usingColorSpaceName(name) }
     @ObjCMethod("type") func colorType() -> Int { patternImage != nil ? 1 : catalogName == nil ? 0 : 2 }
     @ObjCMethod("catalogNameComponent") func catalogNameComponent() -> String? { catalogName }
     @ObjCMethod("colorNameComponent") func colorNameComponent() -> String? { colorName }
     @ObjCMethod("localizedColorNameComponent") func localizedColorNameComponent() -> String? { colorName }
+    @ObjCMethod("localizedCatalogNameComponent") func localizedCatalogNameComponent() -> String? {
+        catalogName == "System" ? "Developer" : catalogName
+    }
     @ObjCMethod("CGColor") func cgColorObject() -> UnsafeMutableRawPointer? { cgColorRef }
     @ObjCMethod("copyWithZone:") func copy(zone: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer { ObjCRuntime.retain(objcObject)! }
     @ObjCMethod("isEqual:")
     func isEqual(_ other: NSObject?) -> Bool {
         guard let other = other?.as(NSColor.self) else { return false }
-        return other.red == red && other.green == green && other.blue == blue && other.alpha == alpha
+        if catalogName != nil || other.catalogName != nil {
+            return catalogName == other.catalogName && colorName == other.colorName
+        }
+        return other.red == red && other.green == green && other.blue == blue && other.alpha == alpha && other.headroom == headroom
     }
-    @ObjCMethod("hash") func colorHash() -> UInt { UInt(truncatingIfNeeded: Int(red * 255) << 24 | Int(green * 255) << 16 | Int(blue * 255) << 8 | Int(alpha * 255)) }
+    @ObjCMethod("hash")
+    func colorHash() -> UInt {
+        var hasher = Hasher()
+        if let catalogName {
+            hasher.combine(catalogName)
+            hasher.combine(colorName)
+        } else {
+            hasher.combine(red)
+            hasher.combine(green)
+            hasher.combine(blue)
+            hasher.combine(alpha)
+            hasher.combine(headroom)
+        }
+        return UInt(bitPattern: hasher.finalize())
+    }
     @ObjCMethod("description")
     func colorDescription() -> String {
         if let colorName { return "Catalog color: \(catalogName ?? "System") \(colorName)" }

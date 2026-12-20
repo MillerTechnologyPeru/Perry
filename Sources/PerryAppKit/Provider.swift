@@ -337,6 +337,14 @@ enum Constants {
     static let NSDeviceColorSpaceName = "NSDeviceColorSpaceName"
     static let NSCalibratedRGBColorSpace = "NSCalibratedRGBColorSpace"
     static let NSDeviceRGBColorSpace = "NSDeviceRGBColorSpace"
+    static let NSDeviceBlackColorSpace = "NSDeviceBlackColorSpace"
+    static let NSCalibratedBlackColorSpace = "NSCalibratedBlackColorSpace"
+    static let NSCustomColorSpace = "NSCustomColorSpace"
+    static let NSPatternColorSpace = "NSPatternColorSpace"
+    static let NSNamedColorSpace = "NSNamedColorSpace"
+    static let NSDeviceCMYKColorSpace = "NSDeviceCMYKColorSpace"
+    static let NSDeviceWhiteColorSpace = "NSDeviceWhiteColorSpace"
+    static let NSCalibratedWhiteColorSpace = "NSCalibratedWhiteColorSpace"
 }
 
 /// The application object, also kept in NSApp.
