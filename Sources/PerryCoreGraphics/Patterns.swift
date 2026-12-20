@@ -32,6 +32,9 @@ final class PatternState: @unchecked Sendable {
     deinit { release?(info) }
 
     func makeTile(tint: (Double, Double, Double)?) -> Cairo.Surface.Image? {
+        // Limit allocation only when a cell is rendered; large pattern descriptors are valid.
+        guard xStep.isFinite, yStep.isFinite, xStep > 0, yStep > 0,
+              xStep <= 4096, yStep <= 4096, xStep * yStep <= 4_194_304 else { return nil }
         let width = Int(xStep.rounded(.up)), height = Int(yStep.rounded(.up))
         guard let tile = try? Cairo.Surface.Image(format: .argb32, width: width, height: height) else { return nil }
         let space = CGColorSpaceCreateDeviceRGB()
@@ -82,9 +85,7 @@ final class CGPatternObject: NSObject {
 public func CGPatternCreate(_ info: Ref?, _ bounds: CGRect, _ matrix: CGAffineTransform,
                             _ xStep: CGFloat, _ yStep: CGFloat, _ tiling: Int32, _ colored: Bool,
                             _ callbacks: UnsafeRawPointer?) -> Ref? {
-    guard let callbacks, callbacks.load(as: UInt32.self) == 0,
-          xStep > 0, yStep > 0, xStep <= 4096, yStep <= 4096,
-          xStep * yStep <= 4_194_304 else { return nil }
+    guard let callbacks, callbacks.load(as: UInt32.self) == 0, (0...2).contains(tiling) else { return nil }
     let offset = MemoryLayout<Ref?>.stride
     guard let draw = callbacks.load(fromByteOffset: offset, as: PatternState.Draw?.self) else { return nil }
     let release = callbacks.load(fromByteOffset: offset * 2, as: PatternState.Release?.self)
