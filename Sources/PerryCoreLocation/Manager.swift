@@ -336,9 +336,8 @@ open class CLLocationManager: NSObject {
         }
         if Authorization.fixed {
             Authorization.status = FakeLocation.coordinate == nil ? 2 : status
-            let owner = self
             Dispatch.onMain {
-                owner.authorizationChanged()
+                for manager in Managers.all { manager.authorizationChanged() }
                 then?()
             }
             return
