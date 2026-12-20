@@ -13,6 +13,7 @@ enum TypeIDs {
     static let imageSource: UInt = 78, imageDestination: UInt = 79
     static let font: UInt = 80, dataConsumer: UInt = 81, pdfDocument: UInt = 82, pdfPage: UInt = 83
     static let layer: UInt = 85, pdfStructureElement: UInt = 86, renderingBufferProvider: UInt = 87
+    static let gradient: UInt = 88, function: UInt = 89, shading: UInt = 90
 }
 
 // MARK: - Pixel formats
