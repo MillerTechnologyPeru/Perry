@@ -1,5 +1,6 @@
 import importlib.machinery
 import importlib.util
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -83,6 +84,32 @@ class SteamToolTests(unittest.TestCase):
         env["PERRY_STEAMCLIENT"] = "explicit"
         steam.steam_client(env, "amd64")
         self.assertEqual(env["PERRY_STEAMCLIENT"], "explicit")
+
+    def test_fex_profile_preserves_repeated_scalar_keys(self):
+        profile = ('{"Config": {"Env": "FIRST=one", "Env": "SECOND=two", '
+                   '"HostEnv": "ONE=1", "HostEnv": "TWO=2"}, '
+                   '"AppOverrides": {"perry": {"Env": "THIRD=three"}}}')
+        parsed = json.loads(profile, object_pairs_hook=steam.fex_config_pairs)
+        parsed["Config"]["Env"].append("LD_PRELOAD=/game path/libshim.so")
+        serialized = steam.fex_config_json(parsed)
+        self.assertIn('"Env": "FIRST=one", "Env": "SECOND=two"', serialized)
+        self.assertIn('"Env": "LD_PRELOAD=/game path/libshim.so"', serialized)
+        self.assertEqual(json.loads(serialized, object_pairs_hook=steam.fex_config_pairs), parsed)
+
+    def test_steam_installed_fex_discovery(self):
+        library = self.tool / "Other Steam Library"
+        tool = library / "steamapps/common/FEX-Emu"
+        executable = tool / "usr/bin/FEX"
+        executable.parent.mkdir(parents=True)
+        executable.write_text("#!/bin/sh\n")
+        executable.chmod(0o755)
+        (tool / "fex-compat-tool").touch()
+        env = {"PATH": str(self.tool), "STEAM_COMPAT_LIBRARY_PATHS": str(library)}
+        self.assertEqual(steam.find_fex(env), str(executable))
+        self.assertEqual(env["FEX_PORTABLE"], "1")
+        self.assertEqual(env["PATH"].split(":")[0], str(executable.parent))
+        with self.assertRaisesRegex(ValueError, "requires FEX"):
+            steam.find_fex({"PATH": str(self.tool)})
 
     def test_launch_quoting_and_exit(self):
         if os.uname().machine != "x86_64":
