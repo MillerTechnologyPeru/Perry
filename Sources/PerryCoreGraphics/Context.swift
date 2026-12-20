@@ -839,6 +839,10 @@ public func CGContextClipToRects(_ context: Ref?, _ rects: UnsafePointer<CGRect>
 
 @DarwinC("_CGContextDrawImage")
 public func CGContextDrawImage(_ context: Ref?, _ rect: CGRect, _ image: Ref?) {
+    if let context, let image, let delegate = Contexts.state(context)?.delegate {
+        delegate.drawImage(context, rect: rect, image: image)
+        return
+    }
     guard let image = Images.state(image) else { return }
     let r = CGRectStandardize(rect)
     // Nothing is drawn into no area, and scaling an image to it would
