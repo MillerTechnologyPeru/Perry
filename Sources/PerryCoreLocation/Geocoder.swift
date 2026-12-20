@@ -53,6 +53,7 @@ final class PlacemarkState: ObjectState {
     var areasOfInterest: NSObject?
     var name: String?
     var postalAddress: NSObject?
+    var timeZone: NSObject?
 }
 
 @ObjCClass("CLPlacemark")
@@ -71,7 +72,7 @@ open class CLPlacemark: NSObject {
         let state = placemark, source = other.placemark
         (state.location, state.addressDictionary, state.region, state.areasOfInterest) =
             (source.location, source.addressDictionary, source.region, source.areasOfInterest)
-        (state.name, state.postalAddress) = (source.name, source.postalAddress)
+        (state.name, state.postalAddress, state.timeZone) = (source.name, source.postalAddress, source.timeZone)
         return self
     }
 
@@ -92,11 +93,27 @@ open class CLPlacemark: NSObject {
         return mark
     }
 
+    /// GeoServices supplies a map item at the requested coordinate, with
+    /// address and time-zone information from its geocoding result.
+    @ObjCClassMethod("placemarkWithGEOMapItem:")
+    static func make(_ cls: ObjCClass, mapItem: NSObject?) -> CLPlacemark? {
+        guard let mapItem, mapItem.responds(to: "coordinate") else { return nil }
+        let coordinate = mapItem.geoCoordinate()
+        guard Coordinates.isValid(coordinate) else { return nil }
+        let mark = cls.object.newInstance().unsafeCast(to: CLPlacemark.self)
+        mark.placemark.location = CLLocation.objCClass.object.allocated().unsafeCast(to: CLLocation.self)
+            .initialize(latitude: coordinate.latitude, longitude: coordinate.longitude)
+        if mapItem.responds(to: "addressDictionary") { mark.placemark.addressDictionary = mapItem.geoAddressDictionary() }
+        if mapItem.responds(to: "timeZone") { mark.placemark.timeZone = mapItem.geoTimeZone() }
+        if mapItem.responds(to: "name") { mark.placemark.name = mapItem.geoName() }
+        return mark
+    }
+
     @ObjCMethod("location") func location() -> CLLocation? { placemark.location }
     @ObjCMethod("region") func region() -> NSObject? { placemark.region }
     @ObjCMethod("areasOfInterest") func areasOfInterest() -> NSObject? { placemark.areasOfInterest }
     @ObjCMethod("addressDictionary") func addressDictionary() -> NSDictionary? { placemark.addressDictionary }
-    @ObjCMethod("timeZone") func timeZone() -> NSObject? { nil }
+    @ObjCMethod("timeZone") func timeZone() -> NSObject? { placemark.timeZone }
     @ObjCMethod("postalAddress") func postalAddress() -> NSObject? { placemark.postalAddress }
     @ObjCMethod("inlandWater") func inlandWater() -> String? { nil }
     @ObjCMethod("ocean") func ocean() -> String? { nil }
@@ -127,4 +144,9 @@ open class CLPlacemark: NSObject {
 
 extension NSObject {
     var stringValue: String { String(objCArgument: objcObject) }
+
+    @ObjCMethod("coordinate") func geoCoordinate() -> CLLocationCoordinate2D
+    @ObjCMethod("addressDictionary") func geoAddressDictionary() -> NSDictionary?
+    @ObjCMethod("timeZone") func geoTimeZone() -> NSObject?
+    @ObjCMethod("name") func geoName() -> String?
 }
