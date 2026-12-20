@@ -1982,6 +1982,13 @@ bool darwin_MGGetBoolAnswer(const void *key) {
     return false;
 }
 
+// Unknown numeric properties preserve the caller's default value.
+int32_t darwin_MGGetSInt32Answer(const void *key, int32_t default_value) DARWIN_SYMBOL(MGGetSInt32Answer);
+int32_t darwin_MGGetSInt32Answer(const void *key, int32_t default_value) {
+    (void)key;
+    return default_value;
+}
+
 int darwin_os_eligibility_get_domain_answer(uint64_t domain, uint64_t *answer,
                                            void *source, void *status, void *context)
     DARWIN_SYMBOL(os_eligibility_get_domain_answer);
