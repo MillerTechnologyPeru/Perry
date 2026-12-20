@@ -38,6 +38,7 @@ final class SplitViewState: ObjectState {
     var maximumSupplementaryColumnWidth: CGFloat = -3.40282347e38
     var showsSecondaryOnlyButton = false
     var primaryBackgroundStyle = 0
+    var usesExtraWidePrimaryColumn = false
 }
 
 @ObjCClass("UISplitViewController")
@@ -191,6 +192,10 @@ open class UISplitViewController: UIViewController {
     @ObjCMethod("setShowsSecondaryOnlyButton:") func setShowsSecondaryOnlyButton(_ value: Bool) { split.showsSecondaryOnlyButton = value }
     @ObjCMethod("primaryBackgroundStyle") func primaryBackgroundStyle() -> Int { split.primaryBackgroundStyle }
     @ObjCMethod("setPrimaryBackgroundStyle:") func setPrimaryBackgroundStyle(_ value: Int) { split.primaryBackgroundStyle = value }
+    @ObjCMethod("_usesExtraWidePrimaryColumn")
+    final func usesExtraWidePrimaryColumn() -> Bool { split.usesExtraWidePrimaryColumn }
+    @ObjCMethod("_setUsesExtraWidePrimaryColumn:")
+    final func setUsesExtraWidePrimaryColumn(_ value: Bool) { split.usesExtraWidePrimaryColumn = value }
     @ObjCMethod("displayModeButtonVisibility") func displayModeButtonVisibility() -> Int { 0 }
     @ObjCMethod("setDisplayModeButtonVisibility:") func setDisplayModeButtonVisibility(_ value: Int) {}
 
