@@ -643,6 +643,7 @@ final class CollectionViewState: ObjectState {
     /// Only an empty-state background follows the item count.
     var emptyBackground: WeakObject?
     var skipsForcedLayoutBeforeBatchUpdates = false
+    var appIntentsDataSourcePayloadProvider: NSObject?
 }
 
 @ObjCClass("UICollectionView")
@@ -1199,6 +1200,11 @@ open class UICollectionView: UIScrollView {
     final func shouldSkipForcedLayoutBeforeBatchUpdates() -> Bool { collection.skipsForcedLayoutBeforeBatchUpdates }
     @ObjCMethod("_setShouldSkipForcedLayoutBeforeBatchUpdates:")
     final func setShouldSkipForcedLayoutBeforeBatchUpdates(_ value: Bool) { collection.skipsForcedLayoutBeforeBatchUpdates = value }
+
+    @ObjCMethod("_internalAppIntentsDataSourcePayloadProvider")
+    final func appIntentsDataSourcePayloadProvider() -> NSObject? { collection.appIntentsDataSourcePayloadProvider }
+    @ObjCMethod("_setInternalAppIntentsDataSourcePayloadProvider:")
+    final func setAppIntentsDataSourcePayloadProvider(_ value: NSObject?) { collection.appIntentsDataSourcePayloadProvider = value }
 
     @ObjCMethod("performBatchUpdates:completion:")
     func performBatchUpdates(_ updates: ObjCBlock?, completion: ObjCBlock?) {
