@@ -222,29 +222,18 @@ extension NSObject {
     }
 
     /// The runtime's private weak reference support, which Kotlin/Native's
-    /// Objective-C interop looks up on NSObject: retaining an object that is
-    /// not being deallocated, which a live one is.
+    /// Objective-C interop looks up on NSObject.
     @ObjCMethod("_tryRetain")
-    func tryRetain() -> Bool {
-        RetainCounts.retain(objcObject)
-        return true
-    }
+    func tryRetain() -> Bool { RetainCounts.tryRetain(objcObject) }
 
-    @ObjCMethod("_isDeallocating") func isDeallocating() -> Bool { false }
-    @ObjCMethod("allowsWeakReference") func allowsWeakReference() -> Bool { true }
+    @ObjCMethod("_isDeallocating") func isDeallocating() -> Bool { RetainCounts.isDeallocating(objcObject) }
+    @ObjCMethod("allowsWeakReference") func allowsWeakReference() -> Bool { !RetainCounts.isDeallocating(objcObject) }
 
     @ObjCMethod("retainWeakReference")
-    func retainWeakReference() -> Bool {
-        RetainCounts.retain(objcObject)
-        return true
-    }
+    func retainWeakReference() -> Bool { RetainCounts.tryRetain(objcObject) }
 
     @ObjCMethod("release", types: "Vv16@0:8")
-    func release() {
-        if RetainCounts.release(objcObject) {
-            Messages.sendVoid(objcObject, Sel.dealloc)
-        }
-    }
+    func release() { Objects.releaseReference(objcObject) }
 
     @ObjCMethod("autorelease")
     func autorelease() -> UnsafeMutableRawPointer {
