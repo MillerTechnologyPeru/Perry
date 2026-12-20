@@ -1,5 +1,5 @@
 {
-  "originHash" : "acceeedb11218dafec8c4f7a12e923e2bf38178782f0d0d8e0b898f88f6a2890",
+  "originHash" : "9faa07ae153be01ef1eac251fe0ebb3a27c757bd1fc0b2bbf878127dc4589460",
   "pins" : [
     {
       "identity" : "cacao",
@@ -105,8 +105,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/PureSwift/Silica.git",
       "state" : {
-        "branch" : "master",
-        "revision" : "dacc9d55f15087e8aea549b0d385fddfdf0e70fc"
+        "revision" : "0f3176fcf9b7c5cc8472feee68c3e46fb4bc0cb3",
+        "version" : "3.2.1"
       }
     },
     {
@@ -204,8 +204,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/PureSwift/swift-harfbuzz.git",
       "state" : {
-        "branch" : "master",
-        "revision" : "0c13e321d437bc43dbc3d66269ba08409565a455"
+        "revision" : "0c13e321d437bc43dbc3d66269ba08409565a455",
+        "version" : "0.1.2"
       }
     },
     {
@@ -311,8 +311,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/PureSwift/swift-text.git",
       "state" : {
-        "branch" : "master",
-        "revision" : "6e55e10ed78cc4822d687dcef8ace2b6b5af5dd1"
+        "revision" : "8ff36425ddec74b7f63cb10463db3ad778d87577",
+        "version" : "0.1.2"
       }
     },
     {
