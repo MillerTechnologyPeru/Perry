@@ -183,6 +183,7 @@ open class NSWindow: NSResponder {
     var shadowStyle: UInt = 0
     var miniaturized = false
     var appearance: NSObject?
+    private let appearanceSourceReference = WeakObject()
     /// Not retained.
     var windowControllerObject: UnsafeMutableRawPointer?
     var sdlWindow: SDLWindow?
@@ -714,7 +715,26 @@ open class NSWindow: NSResponder {
         drawnBackground = nil
         rootView?.systemAppearanceChanged(inherited: true)
     }
-    @ObjCMethod("effectiveAppearance") func effectiveAppearance() -> NSObject? { appearance ?? App.shared?.effectiveAppearance() ?? NSAppearance.system }
+    @ObjCMethod("appearanceSource") func appearanceSource() -> NSObject? {
+        appearanceSourceReference.object.map(NSObject.init) ?? App.shared
+    }
+
+    @ObjCMethod("setAppearanceSource:")
+    func setAppearanceSource(_ source: NSObject?) {
+        let address = source?.objcObject == objcObject ? nil : source?.objcObject
+        guard appearanceSourceReference.object != address else { return }
+        appearanceSourceReference.object = address
+        drawnBackground = nil
+        rootView?.systemAppearanceChanged(inherited: appearance == nil)
+    }
+
+    @ObjCMethod("effectiveAppearance") func effectiveAppearance() -> NSObject? {
+        if let appearance { return appearance }
+        if let source = appearanceSourceReference.object {
+            if let resolved = Send.object(source, "effectiveAppearance") { return NSObject(resolved) }
+        }
+        return App.shared?.effectiveAppearance() ?? NSAppearance.system
+    }
 
     /// The desktop's appearance changed: the window's views that take it
     /// hear so, and every view and the background draw again, as the

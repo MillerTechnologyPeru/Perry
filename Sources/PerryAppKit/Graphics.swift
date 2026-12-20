@@ -1,3 +1,4 @@
+import AppKitPrivate
 import CPerryGeometry
 import Glibc
 import PerryAssetCatalog
@@ -305,8 +306,8 @@ open class NSColor: NSObject {
     static func color(gamma22White white: CGFloat, alpha: CGFloat) -> NSColor { NSColor(white: white, alpha: alpha) }
     @ObjCClassMethod("colorWithHue:saturation:brightness:alpha:")
     static func color(hue: CGFloat, saturation: CGFloat, brightness: CGFloat, alpha: CGFloat) -> NSColor {
-        let (r, g, b) = HSB.rgb(hue: hue, saturation: saturation, brightness: brightness)
-        return NSColor(red: r, green: g, blue: b, alpha: alpha)
+        let components = AppKitPrivate.rgb(hue: hue, saturation: saturation, brightness: brightness)
+        return NSColor(red: components[0], green: components[1], blue: components[2], alpha: alpha)
     }
     @ObjCClassMethod("colorWithCalibratedHue:saturation:brightness:alpha:")
     static func color(calibratedHue hue: CGFloat, saturation: CGFloat, brightness: CGFloat, alpha: CGFloat) -> NSColor {
@@ -549,9 +550,9 @@ open class NSColor: NSObject {
     @ObjCMethod("blueComponent") func blueComponent() -> CGFloat { blue }
     @ObjCMethod("alphaComponent") func alphaComponent() -> CGFloat { alpha }
     @ObjCMethod("whiteComponent") func whiteComponent() -> CGFloat { (red + green + blue) / 3 }
-    @ObjCMethod("hueComponent") func hueComponent() -> CGFloat { HSB.hsb(red, green, blue).0 }
-    @ObjCMethod("saturationComponent") func saturationComponent() -> CGFloat { HSB.hsb(red, green, blue).1 }
-    @ObjCMethod("brightnessComponent") func brightnessComponent() -> CGFloat { HSB.hsb(red, green, blue).2 }
+    @ObjCMethod("hueComponent") func hueComponent() -> CGFloat { AppKitPrivate.hsb(red: red, green: green, blue: blue).0 }
+    @ObjCMethod("saturationComponent") func saturationComponent() -> CGFloat { AppKitPrivate.hsb(red: red, green: green, blue: blue).1 }
+    @ObjCMethod("brightnessComponent") func brightnessComponent() -> CGFloat { AppKitPrivate.hsb(red: red, green: green, blue: blue).2 }
     @ObjCMethod("numberOfComponents") func numberOfComponents() -> Int { 4 }
     @ObjCMethod("getComponents:")
     func getComponents(_ components: UnsafeMutablePointer<CGFloat>?) {
@@ -574,7 +575,7 @@ open class NSColor: NSObject {
     @ObjCMethod("getHue:saturation:brightness:alpha:")
     func get(hue: UnsafeMutablePointer<CGFloat>?, saturation: UnsafeMutablePointer<CGFloat>?, brightness: UnsafeMutablePointer<CGFloat>?,
              alpha: UnsafeMutablePointer<CGFloat>?) {
-        let value = HSB.hsb(red, green, blue)
+        let value = AppKitPrivate.hsb(red: red, green: green, blue: blue)
         hue?.pointee = value.0
         saturation?.pointee = value.1
         brightness?.pointee = value.2
@@ -637,41 +638,29 @@ open class NSColor: NSObject {
 }
 
 /// Hue, saturation and brightness, as NSColor converts them.
-enum HSB {
-    static func rgb(hue: CGFloat, saturation: CGFloat, brightness: CGFloat) -> (CGFloat, CGFloat, CGFloat) {
-        let h = (hue - hue.rounded(.down)) * 6, s = max(0, min(1, saturation)), v = max(0, min(1, brightness))
-        let i = Int(h) % 6, f = h - CGFloat(Int(h))
-        let p = v * (1 - s), q = v * (1 - s * f), t = v * (1 - s * (1 - f))
-        switch i {
-        case 0: return (v, t, p)
-        case 1: return (q, v, p)
-        case 2: return (p, v, t)
-        case 3: return (p, q, v)
-        case 4: return (t, p, v)
-        default: return (v, p, q)
-        }
-    }
-
-    static func hsb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> (CGFloat, CGFloat, CGFloat) {
-        let high = max(r, g, b), low = min(r, g, b), delta = high - low
-        guard delta > 0 else { return (0, 0, high) }
-        var hue: CGFloat
-        if high == r { hue = (g - b) / delta } else if high == g { hue = 2 + (b - r) / delta } else { hue = 4 + (r - g) / delta }
-        hue /= 6
-        if hue < 0 { hue += 1 }
-        return (hue, high > 0 ? delta / high : 0, high)
-    }
-}
-
-/// NSColorSpace: sRGB, as every color here is.
+/// A built-in or profile-backed color space.
 @ObjCClass("NSColorSpace")
 open class NSColorSpace: NSObject {
-    var name = "sRGB IEC61966-2.1"
-    var model = 1
+    var name = StandardColorSpace.sRGB.name
+    var model = StandardColorSpace.sRGB.model
+    private var descriptor: StandardColorSpace? = .sRGB
     private var profileSpace: CGRef?
 
     @ObjCMethod("init")
     public required override init() { super.init() }
+
+    @ObjCClassMethod("supportsSecureCoding") static func supportsSecureCoding() -> Bool { true }
+
+    @ObjCMethod("initWithICCProfileData:")
+    public init?(iccProfileData data: NSObject?) {
+        super.init()
+        guard let data, let symbol = Symbols.symbol(Self.coreGraphics, "_CGColorSpaceCreateWithICCData"),
+              let result = unsafeBitCast(symbol, to: (@convention(c) (CGRef?) -> CGRef?).self)(data.objcObject) else { return nil }
+        defer { ObjCRuntime.release(result) }
+        guard setProfile(result) else { return nil }
+    }
+
+    private static let coreGraphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
 
     @ObjCMethod("initWithCGColorSpace:")
     public init?(cgColorSpace: UnsafeMutableRawPointer?) {
@@ -693,6 +682,7 @@ open class NSColorSpace: NSObject {
         guard model >= 0 else { return false }
         self.model = Int(model)
         name = "ICC color space"
+        descriptor = nil
         profileSpace = profile
         ObjCRuntime.retain(profile)
         return true
@@ -703,26 +693,75 @@ open class NSColorSpace: NSObject {
     @ObjCMethod("initWithCoder:")
     public required init(coder: NSObject?) {
         super.init()
-        if let coder { model = Coder(coder: coder).integer("NSModel") == 0 ? 0 : 1 }
+        if let coder {
+            let decoder = Coder(coder: coder)
+            if let rawValue = decoder.string("name"), let value = StandardColorSpace(rawValue: rawValue) {
+                (descriptor, name, model) = (value, value.name, value.model)
+            } else if let data = decoder.object("profile"),
+                      let symbol = Symbols.symbol(Self.coreGraphics, "_CGColorSpaceCreateWithICCData"),
+                      let result = unsafeBitCast(symbol, to: (@convention(c) (CGRef?) -> CGRef?).self)(data.objcObject) {
+                _ = setProfile(result)
+                ObjCRuntime.release(result)
+            } else {
+                model = decoder.integer("NSModel") == 0 ? 0 : 1
+                descriptor = model == 0 ? .genericGray : .sRGB
+                name = descriptor?.name ?? name
+            }
+        }
     }
 
-    nonisolated(unsafe) private static var shared: [String: NSColorSpace] = [:]
-    static func named(_ name: String, model: Int) -> NSColorSpace {
-        if let space = shared[name] { return space }
+    @ObjCMethod("encodeWithCoder:")
+    func encode(with coder: NSObject?) {
+        guard let coder else { return }
+        let encoder = Encoder(coder: coder)
+        encoder.integer(model, "NSModel")
+        if let descriptor {
+            encoder.string(descriptor.rawValue, "name")
+        } else if let profile = iccProfileData() {
+            encoder.object(NSObject(profile), "profile")
+        }
+    }
+
+    nonisolated(unsafe) private static var shared: [StandardColorSpace: NSColorSpace] = [:]
+    static func named(_ descriptor: StandardColorSpace) -> NSColorSpace {
+        if let space = shared[descriptor] { return space }
         let space = NSColorSpace()
-        (space.name, space.model) = (name, model)
-        shared[name] = space
+        (space.name, space.model, space.descriptor) = (descriptor.name, descriptor.model, descriptor)
+        shared[descriptor] = space
         return space
     }
 
-    @ObjCClassMethod("sRGBColorSpace") static func sRGBColorSpace() -> NSColorSpace { named("sRGB IEC61966-2.1", model: 1) }
-    @ObjCClassMethod("genericRGBColorSpace") static func genericRGBColorSpace() -> NSColorSpace { named("Generic RGB", model: 1) }
-    @ObjCClassMethod("deviceRGBColorSpace") static func deviceRGBColorSpace() -> NSColorSpace { named("Device RGB", model: 1) }
-    @ObjCClassMethod("displayP3ColorSpace") static func displayP3ColorSpace() -> NSColorSpace { named("Display P3", model: 1) }
-    @ObjCClassMethod("extendedSRGBColorSpace") static func extendedSRGBColorSpace() -> NSColorSpace { named("Extended sRGB", model: 1) }
-    @ObjCClassMethod("genericGrayColorSpace") static func genericGrayColorSpace() -> NSColorSpace { named("Generic Gray", model: 0) }
-    @ObjCClassMethod("deviceGrayColorSpace") static func deviceGrayColorSpace() -> NSColorSpace { named("Device Gray", model: 0) }
-    @ObjCClassMethod("genericGamma22GrayColorSpace") static func genericGamma22GrayColorSpace() -> NSColorSpace { named("Generic Gray Gamma 2.2", model: 0) }
+    @ObjCClassMethod("sRGBColorSpace") static func sRGBColorSpace() -> NSColorSpace { named(.sRGB) }
+    @ObjCClassMethod("genericRGBColorSpace") static func genericRGBColorSpace() -> NSColorSpace { named(.genericRGB) }
+    @ObjCClassMethod("deviceRGBColorSpace") static func deviceRGBColorSpace() -> NSColorSpace { named(.deviceRGB) }
+    @ObjCClassMethod("displayP3ColorSpace") static func displayP3ColorSpace() -> NSColorSpace { named(.displayP3) }
+    @ObjCClassMethod("extendedSRGBColorSpace") static func extendedSRGBColorSpace() -> NSColorSpace { named(.extendedSRGB) }
+    @ObjCClassMethod("genericGrayColorSpace") static func genericGrayColorSpace() -> NSColorSpace { named(.genericGray) }
+    @ObjCClassMethod("deviceGrayColorSpace") static func deviceGrayColorSpace() -> NSColorSpace { named(.deviceGray) }
+    @ObjCClassMethod("genericGamma22GrayColorSpace") static func genericGamma22GrayColorSpace() -> NSColorSpace { named(.genericGamma22Gray) }
+    @ObjCClassMethod("extendedGenericGamma22GrayColorSpace") static func extendedGenericGamma22GrayColorSpace() -> NSColorSpace { named(.extendedGenericGamma22Gray) }
+    @ObjCClassMethod("adobeRGB1998ColorSpace") static func adobeRGB1998ColorSpace() -> NSColorSpace { named(.adobeRGB1998) }
+    @ObjCClassMethod("genericCMYKColorSpace") static func genericCMYKColorSpace() -> NSColorSpace { named(.genericCMYK) }
+    @ObjCClassMethod("deviceCMYKColorSpace") static func deviceCMYKColorSpace() -> NSColorSpace { named(.deviceCMYK) }
+
+    @ObjCClassMethod("availableColorSpacesWithModel:")
+    static func availableColorSpaces(with model: Int) -> NSObject {
+        NSMutableArray.of(StandardColorSpace.allCases.filter { model == -1 || $0.model == model }.map { named($0) })
+    }
+
+    @ObjCMethod("ICCProfileData")
+    func iccProfileData() -> UnsafeMutableRawPointer? {
+        guard let space = cgColorSpace(), let symbol = Symbols.symbol(Self.coreGraphics, "_CGColorSpaceCopyICCData") else { return nil }
+        let profile = unsafeBitCast(symbol, to: (@convention(c) (CGRef?) -> CGRef?).self)(space)
+        return ObjCRuntime.autorelease(profile)
+    }
+
+    @ObjCMethod("colorSyncProfile")
+    func colorSyncProfile() -> UnsafeMutableRawPointer? {
+        // The Core Graphics provider represents ColorSync profiles using the same color-space storage.
+        guard iccProfileData() != nil else { return nil }
+        return cgColorSpace()
+    }
 
     @ObjCMethod("localizedName") func localizedName() -> String { name }
     @ObjCMethod("colorSpaceModel") func colorSpaceModel() -> Int { model }
@@ -737,21 +776,18 @@ open class NSColorSpace: NSObject {
     @ObjCMethod("CGColorSpace")
     func cgColorSpace() -> UnsafeMutableRawPointer? {
         if let profileSpace { return profileSpace }
-        let framework = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
-        if name == "Device RGB" || name == "Device Gray" {
-            let create = model == 0 ? "_CGColorSpaceCreateDeviceGray" : "_CGColorSpaceCreateDeviceRGB"
-            guard let symbol = Symbols.symbol(framework, create) else { return nil }
+        guard let descriptor else { return nil }
+        let symbolName: String?
+        switch descriptor {
+        case .deviceGray: symbolName = "_CGColorSpaceCreateDeviceGray"
+        case .deviceRGB: symbolName = "_CGColorSpaceCreateDeviceRGB"
+        case .deviceCMYK: symbolName = "_CGColorSpaceCreateDeviceCMYK"
+        default: symbolName = nil
+        }
+        if let symbolName, let symbol = Symbols.symbol(Self.coreGraphics, symbolName) {
             profileSpace = unsafeBitCast(symbol, to: (@convention(c) () -> CGRef?).self)()
-        } else {
-            let key = switch name {
-            case "Display P3": "kCGColorSpaceDisplayP3"
-            case "Extended sRGB": "kCGColorSpaceExtendedSRGB"
-            case "Generic RGB": "kCGColorSpaceGenericRGB"
-            case "Generic Gray Gamma 2.2": "kCGColorSpaceGenericGrayGamma2_2"
-            default: model == 0 ? "kCGColorSpaceGenericGray" : "kCGColorSpaceSRGB"
-            }
-            guard let symbol = Symbols.symbol(framework, "_CGColorSpaceCreateWithName") else { return nil }
-            profileSpace = unsafeBitCast(symbol, to: (@convention(c) (CGRef?) -> CGRef?).self)(key.objCArgument())
+        } else if let symbol = Symbols.symbol(Self.coreGraphics, "_CGColorSpaceCreateWithName") {
+            profileSpace = unsafeBitCast(symbol, to: (@convention(c) (CGRef?) -> CGRef?).self)(descriptor.rawValue.objCArgument())
         }
         return profileSpace
     }

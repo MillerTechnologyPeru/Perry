@@ -61,9 +61,9 @@ struct DesktopAppearanceTests {
         #expect(DesktopAppearance(dark: false).appearanceName == "NSAppearanceNameAqua")
         #expect(DesktopAppearance(dark: true).appearanceName == "NSAppearanceNameDarkAqua")
         #expect(DesktopAppearance(portal: PortalAppearance(colorScheme: .light, contrast: .high)).appearanceName
-                == "NSAppearanceNameAccessibilityHighContrastAqua")
+                == "NSAppearanceNameAccessibilityAqua")
         #expect(DesktopAppearance(portal: PortalAppearance(colorScheme: .dark, contrast: .high)).appearanceName
-                == "NSAppearanceNameAccessibilityHighContrastDarkAqua")
+                == "NSAppearanceNameAccessibilityDarkAqua")
         #expect(!DesktopAppearance(portal: PortalAppearance(contrast: .normal)).increasedContrast)
     }
 

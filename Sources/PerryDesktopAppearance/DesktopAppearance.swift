@@ -101,8 +101,8 @@ public extension DesktopAppearance {
 
     static let aqua = "NSAppearanceNameAqua"
     static let darkAqua = "NSAppearanceNameDarkAqua"
-    static let highContrastAqua = "NSAppearanceNameAccessibilityHighContrastAqua"
-    static let highContrastDarkAqua = "NSAppearanceNameAccessibilityHighContrastDarkAqua"
+    static let highContrastAqua = "NSAppearanceNameAccessibilityAqua"
+    static let highContrastDarkAqua = "NSAppearanceNameAccessibilityDarkAqua"
 
     /// The system appearance's name, as NSApp's effectiveAppearance has it:
     /// with Increase Contrast on, macOS's is the high-contrast variant.
