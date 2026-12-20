@@ -30,13 +30,13 @@ PRODUCTS = (
     "locationInfo,news,historicalComparisons,weatherAlerts,weatherChanges"
 )
 CONDITIONS = {
-    0: "Clear", 1: "MostlyClear", 2: "PartlyCloudy", 3: "Cloudy",
-    45: "Foggy", 48: "Foggy", 51: "Drizzle", 53: "Drizzle", 55: "Drizzle",
-    56: "FreezingDrizzle", 57: "FreezingDrizzle", 61: "Rain", 63: "Rain",
-    65: "HeavyRain", 66: "FreezingRain", 67: "FreezingRain", 71: "Snow",
-    73: "Snow", 75: "HeavySnow", 77: "Flurries", 80: "Rain", 81: "Rain",
-    82: "HeavyRain", 85: "Snow", 86: "HeavySnow", 95: "Thunderstorms",
-    96: "Thunderstorms", 99: "Thunderstorms",
+    0: "clear", 1: "mostlyClear", 2: "partlyCloudy", 3: "cloudy",
+    45: "foggy", 48: "foggy", 51: "drizzle", 53: "drizzle", 55: "drizzle",
+    56: "freezingDrizzle", 57: "freezingDrizzle", 61: "rain", 63: "rain",
+    65: "heavyRain", 66: "freezingRain", 67: "freezingRain", 71: "snow",
+    73: "snow", 75: "heavySnow", 77: "flurries", 80: "rain", 81: "rain",
+    82: "heavyRain", 85: "snow", 86: "heavySnow", 95: "thunderstorms",
+    96: "thunderstorms", 99: "thunderstorms",
 }
 
 
@@ -55,20 +55,20 @@ def total(rows, key):
 def precipitation_type(rows):
     rain, snow = total(rows, "rain"), total(rows, "snowfall")
     if rain and snow:
-        return "Mixed"
+        return "mixed"
     if snow:
-        return "Snow"
+        return "snow"
     if rain:
-        return "Rain"
-    return "Clear"
+        return "rain"
+    return "clear"
 
 
 def precipitation_breakdown(rows):
     amounts = []
-    for key, kind in [("rain", "Rain"), ("snowfall", "Snow")]:
+    for key, kind in [("rain", "rain"), ("snowfall", "snow")]:
         value = total(rows, key)
         if value > 0:
-            snow = value if kind == "Snow" else 0.0
+            snow = value if kind == "snow" else 0.0
             amounts.append({
                 "precipitationType": kind, "expected": value,
                 "minimumSnow": snow, "maximumSnow": snow, "expectedSnow": snow,
