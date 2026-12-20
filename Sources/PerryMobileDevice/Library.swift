@@ -28,20 +28,32 @@ func descriptorWantsSSL(_ descriptor: UnsafeRawPointer) -> Bool {
     descriptor.load(fromByteOffset: 2, as: UInt8.self) != 0
 }
 
+/// dlopen by name, then from the folder this library is in: a program started
+/// with no environment has no LD_LIBRARY_PATH to find them by.
+private func openLibrary(_ names: [String]) -> UnsafeMutableRawPointer? {
+    for name in names {
+        if let handle = dlopen(name, RTLD_NOW | RTLD_GLOBAL) { return handle }
+    }
+    guard let directory = providerDirectory else { return nil }
+    for name in names {
+        if let handle = dlopen(directory + "/" + name, RTLD_NOW | RTLD_GLOBAL) { return handle }
+    }
+    return nil
+}
+
 enum IMD {
     nonisolated(unsafe) private static let handle: UnsafeMutableRawPointer? = {
-        for name in ["libimobiledevice-1.0.so.6", "libimobiledevice-1.0.so", "libimobiledevice-1.0.so.5"] {
-            if let handle = dlopen(name, RTLD_NOW | RTLD_GLOBAL) { return handle }
-        }
+        // The ones libimobiledevice needs go first, so it finds them by name.
+        _ = openLibrary(["libplist-2.0.so.4", "libplist-2.0.so.3", "libplist-2.0.so"])
+        _ = openLibrary(["libimobiledevice-glue-1.0.so.0"])
+        _ = openLibrary(["libusbmuxd-2.0.so.7", "libusbmuxd-2.0.so.6"])
+        if let handle = openLibrary(["libimobiledevice-1.0.so.6", "libimobiledevice-1.0.so", "libimobiledevice-1.0.so.5"]) { return handle }
         mobileTrace("libimobiledevice is not installed")
         return nil
     }()
 
     nonisolated(unsafe) private static let plistHandle: UnsafeMutableRawPointer? = {
-        for name in ["libplist-2.0.so.4", "libplist-2.0.so.3", "libplist-2.0.so"] {
-            if let handle = dlopen(name, RTLD_NOW | RTLD_GLOBAL) { return handle }
-        }
-        return nil
+        openLibrary(["libplist-2.0.so.4", "libplist-2.0.so.3", "libplist-2.0.so"])
     }()
 
     private static func function<T>(_ name: String, as type: T.Type) -> T? {
