@@ -29,14 +29,15 @@ PRODUCTS = (
     "airQuality,currentWeather,dataNotice,forecastDaily,forecastHourly,forecastNextHour,"
     "locationInfo,news,historicalComparisons,weatherAlerts,weatherChanges"
 )
+# WeatherDaemon decodes uppercase, underscore-separated raw values.
 CONDITIONS = {
-    0: "clear", 1: "mostlyClear", 2: "partlyCloudy", 3: "cloudy",
-    45: "foggy", 48: "foggy", 51: "drizzle", 53: "drizzle", 55: "drizzle",
-    56: "freezingDrizzle", 57: "freezingDrizzle", 61: "rain", 63: "rain",
-    65: "heavyRain", 66: "freezingRain", 67: "freezingRain", 71: "snow",
-    73: "snow", 75: "heavySnow", 77: "flurries", 80: "rain", 81: "rain",
-    82: "heavyRain", 85: "snow", 86: "heavySnow", 95: "thunderstorms",
-    96: "thunderstorms", 99: "thunderstorms",
+    0: "CLEAR", 1: "MOSTLY_CLEAR", 2: "PARTLY_CLOUDY", 3: "CLOUDY",
+    45: "FOGGY", 48: "FOGGY", 51: "DRIZZLE", 53: "DRIZZLE", 55: "DRIZZLE",
+    56: "FREEZING_DRIZZLE", 57: "FREEZING_DRIZZLE", 61: "RAIN", 63: "RAIN",
+    65: "HEAVY_RAIN", 66: "FREEZING_RAIN", 67: "FREEZING_RAIN", 71: "SNOW",
+    73: "SNOW", 75: "HEAVY_SNOW", 77: "FLURRIES", 80: "RAIN", 81: "RAIN",
+    82: "HEAVY_RAIN", 85: "SNOW", 86: "HEAVY_SNOW", 95: "THUNDERSTORMS",
+    96: "THUNDERSTORMS", 99: "THUNDERSTORMS",
 }
 
 
@@ -55,20 +56,20 @@ def total(rows, key):
 def precipitation_type(rows):
     rain, snow = total(rows, "rain"), total(rows, "snowfall")
     if rain and snow:
-        return "mixed"
+        return "MIXED"
     if snow:
-        return "snow"
+        return "SNOW"
     if rain:
-        return "rain"
-    return "clear"
+        return "RAIN"
+    return "CLEAR"
 
 
 def precipitation_breakdown(rows):
     amounts = []
-    for key, kind in [("rain", "rain"), ("snowfall", "snow")]:
+    for key, kind in [("rain", "RAIN"), ("snowfall", "SNOW")]:
         value = total(rows, key)
         if value > 0:
-            snow = value if kind == "snow" else 0.0
+            snow = value if kind == "SNOW" else 0.0
             amounts.append({
                 "precipitationType": kind, "expected": value,
                 "minimumSnow": snow, "maximumSnow": snow, "expectedSnow": snow,
