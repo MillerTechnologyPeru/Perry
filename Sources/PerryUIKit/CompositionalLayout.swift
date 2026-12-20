@@ -270,6 +270,7 @@ final class LayoutSectionState: ObjectState {
     /// giving a row's separators (see applyListStyle).
     var listRounded = false
     var listSeparators: ObjCBlock?
+    var listCornerRadius: CGFloat?
 }
 
 @ObjCClass("NSCollectionLayoutSection")
@@ -307,6 +308,9 @@ open class NSCollectionLayoutSection: NSObject {
     @ObjCMethod("contentInsetsReference") func contentInsetsReference() -> Int { section.contentInsetsReference }
     @ObjCMethod("setContentInsetsReference:") func setContentInsetsReference(_ reference: Int) { section.contentInsetsReference = reference }
     @ObjCMethod("_perrySetListRounded") func setListRounded() { section.listRounded = true }
+    @ObjCMethod("_perrySetListCornerRadius:") func setListCornerRadius(_ radius: NSNumber?) {
+        section.listCornerRadius = radius.map { max(0, CGFloat($0.doubleValue())) }
+    }
     @ObjCMethod("_perrySetListSeparators:") func setListSeparators(_ separators: ObjCBlock?) { section.listSeparators = separators }
     @ObjCMethod("visibleItemsInvalidationHandler") func visibleItemsInvalidationHandler() -> NSObject? { nil }
     @ObjCMethod("setVisibleItemsInvalidationHandler:") func setVisibleItemsInvalidationHandler(_ handler: ObjCBlock?) {}
