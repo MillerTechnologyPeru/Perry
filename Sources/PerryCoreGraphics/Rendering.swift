@@ -3,15 +3,13 @@ import Cairo
 import CCairo
 import PerryObjCInterop
 import SilicaCairo
+import Silica
+import struct Foundation.Data
 
-// Drawing through Silica's Cairo renderer. A Canvas is a Cairo image
-// surface (ARGB32: premultiplied 0xAARRGGBB words in the machine's byte
-// order, so B, G, R, A in memory on x86 and ARM, and A, R, G, B on ppc)
-// with Silica's context on it, origin at the bottom left as
-// in a CoreGraphics bitmap context; or a PDF surface's pages, which a PDF
-// context draws on. This file speaks only in numbers, so
-// CoreGraphics' C types and Silica's never meet: Context.swift converts.
-
+// Bitmap contexts draw using Silica with Onyx2D. Cairo maintains the
+// existing compatibility path for PDF, patterned fills and image masks.
+// Onyx2D snapshots are premultiplied RGBA while ContextState exchanges
+// native ARGB words with this file.
 /// A path, as CGPath objects keep it and contexts take it.
 enum PathCommand: Equatable {
     case move(Double, Double)
@@ -27,6 +25,7 @@ final class Canvas {
     let surface: Cairo.Surface
     private let renderer: CairoRenderer
     private let context: GraphicsContext
+    private let bitmapRenderer: BitmapRenderer?
     private var fontSize = 0.0
     private struct PatternFill {
         // Keep the callbacks and their info alive for as long as the fill is saved.
@@ -41,21 +40,15 @@ final class Canvas {
     private var strokePattern: PatternFill?
     private var strokeComponents = 0
 
-    /// A canvas drawing into `memory` itself, which must be ARGB32
-    /// (`opaque`: RGB24) with the given row length; or into its own memory.
-    init?(width: Int, height: Int, memory: UnsafeMutablePointer<UInt8>? = nil, bytesPerRow: Int = 0, opaque: Bool = false) {
+    /// Creates a bitmap canvas with Onyx2D as its primary renderer.
+    init?(width: Int, height: Int) {
         do {
-            if let memory {
-                surface = try Cairo.Surface.Image(mutableBytes: memory, format: opaque ? .rgb24 : .argb32, width: width,
-                                                  height: height, stride: bytesPerRow)
-            } else {
-                surface = try Cairo.Surface.Image(format: .argb32, width: width, height: height)
-            }
+            surface = try Cairo.Surface.Image(format: .argb32, width: width, height: height)
             renderer = try CairoRenderer(surface: surface, size: Size(width: Double(width), height: Double(height)))
-            context = GraphicsContext(renderer, origin: .bottomLeft)
-        } catch {
-            return nil
-        }
+            guard let bitmapRenderer = BitmapRenderer(width: width, height: height, cairo: renderer) else { return nil }
+            self.bitmapRenderer = bitmapRenderer
+            context = GraphicsContext(bitmapRenderer, origin: .bottomLeft)
+        } catch { return nil }
         self.width = width
         self.height = height
         context.shouldAntialias = true
@@ -66,6 +59,7 @@ final class Canvas {
     init?(surface: Cairo.Surface, width: Int, height: Int) {
         do {
             self.surface = surface
+            bitmapRenderer = nil
             renderer = try CairoRenderer(surface: surface, size: Size(width: Double(width), height: Double(height)))
             context = GraphicsContext(renderer, origin: .bottomLeft)
         } catch {
@@ -80,6 +74,10 @@ final class Canvas {
     func markDirty() { renderer.markDirty() }
 
     func clipBounds() -> (x: Double, y: Double, width: Double, height: Double) {
+        if bitmapRenderer?.usesOnyx == true {
+            let bounds = context.clipBoundingBox
+            return (bounds.origin.x, bounds.origin.y, bounds.size.width, bounds.size.height)
+        }
         var x1 = 0.0, y1 = 0.0, x2 = 0.0, y2 = 0.0
         renderer.context.withUnsafePointer { cairo_clip_extents($0, &x1, &y1, &x2, &y2) }
         return (x1, y1, x2 - x1, y2 - y1)
@@ -91,7 +89,41 @@ final class Canvas {
         guard let surface = surface as? Cairo.Surface.Image else { return nil }
         flush()
         let stride = surface.stride
+        if let bitmapRenderer, bitmapRenderer.usesOnyx, let snapshot = bitmapRenderer.bitmap.image {
+            surface.withUnsafeMutableBytes { target in
+                snapshot.data.withUnsafeBytes { (source: UnsafeRawBufferPointer) in
+                    let words = UnsafeMutableRawPointer(target)
+                    for y in 0..<height {
+                        for x in 0..<width {
+                            let offset = (y * width + x) * 4
+                            let word = UInt32(source[offset + 3]) << 24 | UInt32(source[offset]) << 16 |
+                                UInt32(source[offset + 1]) << 8 | UInt32(source[offset + 2])
+                            words.storeBytes(of: word, toByteOffset: y * stride + x * 4, as: UInt32.self)
+                        }
+                    }
+                }
+            }
+        }
         let result = surface.withUnsafeMutableBytes { body($0, stride) }
+        if let bitmapRenderer, bitmapRenderer.usesOnyx {
+            var rgba = Data(count: width * height * 4)
+            surface.withUnsafeMutableBytes { source in
+                rgba.withUnsafeMutableBytes { (target: UnsafeMutableRawBufferPointer) in
+                    let words = UnsafeRawPointer(source)
+                    for y in 0..<height {
+                        for x in 0..<width {
+                            let word = words.loadUnaligned(fromByteOffset: y * stride + x * 4, as: UInt32.self)
+                            let offset = (y * width + x) * 4
+                            target[offset] = UInt8(truncatingIfNeeded: word >> 16)
+                            target[offset + 1] = UInt8(truncatingIfNeeded: word >> 8)
+                            target[offset + 2] = UInt8(truncatingIfNeeded: word)
+                            target[offset + 3] = UInt8(truncatingIfNeeded: word >> 24)
+                        }
+                    }
+                }
+            }
+            bitmapRenderer.bitmap.replacePixels(rgba)
+        }
         markDirty()
         return result
     }
@@ -255,6 +287,7 @@ final class Canvas {
 
     private func paintPattern(_ fill: PatternFill, evenOdd: Bool, preserve: Bool, stroke: Bool = false) {
         guard !context.isPathEmpty else { return }
+        bitmapRenderer?.requireCairo()
         let path = context.path
         context.saveGState()
         if !stroke { context.clip(using: evenOdd ? .evenOdd : .winding) }
@@ -332,8 +365,14 @@ final class Canvas {
     /// Draws an image through its Cairo surface, made the first time the
     /// image is drawn and kept with it.
     func draw(_ image: ImageState, _ x: Double, _ y: Double, _ w: Double, _ h: Double) {
-        guard let surface = Canvas.surface(for: image) else { return }
         let rect = Rect(x: x, y: y, width: w, height: h)
+        if bitmapRenderer?.usesOnyx == true {
+            let bitmap = image.bitmap
+            guard bitmap.width > 0, bitmap.height > 0 else { return }
+            context.draw(Silica.Image(width: bitmap.width, height: bitmap.height, data: Data(bitmap.pixels)), in: rect)
+            return
+        }
+        guard let surface = Canvas.surface(for: image) else { return }
         withUprightSurface(in: rect) {
             renderer.draw(surface: surface, width: image.width, height: image.height, in: rect)
         }
@@ -393,6 +432,7 @@ final class Canvas {
     /// Clips to an image as CGContextClipToMask does: its alpha where it has
     /// one, else its gray level (white shows what is drawn).
     func clipToMask(_ image: ImageState, _ x: Double, _ y: Double, _ w: Double, _ h: Double) {
+        bitmapRenderer?.requireCairo()
         let bitmap = image.bitmap
         guard bitmap.width > 0, bitmap.height > 0,
               let mask = try? Cairo.Surface.Image(format: .a8, width: bitmap.width, height: bitmap.height) else { return }
