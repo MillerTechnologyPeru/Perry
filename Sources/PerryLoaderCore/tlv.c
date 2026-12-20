@@ -98,8 +98,30 @@ void perry_setup_thread_locals(perry_image *image) {
             }
             tlv_descriptor *descriptors = perry_image_vmaddr(image, sect->addr);
             for (size_t i = 0; i < sect->size / sizeof(tlv_descriptor); i++) {
-                descriptors[i].thunk = (void *(*)(void *))perry_tlv_get_addr;
-                descriptors[i].key = key;
+                tlv_descriptor *descriptor = &descriptors[i];
+                size_t size = (size_t)(end - start);
+#if UINTPTR_MAX > UINT32_MAX
+                // Shared-cache TLV_Thunkv2 uses the same three words as a
+                // disk descriptor but packs the key and offset into one,
+                // followed by the signed template delta and template size.
+                // A reconstructed cache image may still use this layout.
+                if (descriptor->offset > size) {
+                    uint32_t offset = (uint32_t)(descriptor->key >> 32);
+                    uint32_t template_size = (uint32_t)(descriptor->offset >> 32);
+                    int32_t delta = (int32_t)descriptor->offset;
+                    intptr_t template_delta = (intptr_t)perry_image_vmaddr(image, start)
+                                            - (intptr_t)&descriptor->offset;
+                    if (template_size == size && offset <= size &&
+                        ((initial_end <= start && delta == 0) ||
+                         (initial_end > start && delta == template_delta)))
+                        descriptor->offset = offset;
+                }
+#endif
+                if (descriptor->offset > size)
+                    perry_fatal("%s: thread-local variable offset %lu exceeds storage size %zu",
+                                image->path, descriptor->offset, size);
+                descriptor->thunk = (void *(*)(void *))perry_tlv_get_addr;
+                descriptor->key = key;
             }
         }
     }
