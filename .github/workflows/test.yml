@@ -3,6 +3,7 @@ name: Tests
 on:
   push:
     branches: [master]
+    tags: ["v*", "[0-9]*"]
   pull_request:
   workflow_dispatch:
 
@@ -14,6 +15,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  steam-launcher:
+    name: Steam launcher tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 -B -m unittest discover -s Tests/Steam -v
+
   # The Objective-C and Swift fixtures in Tests/Fixtures/Darwin are built
   # against Apple's SDK, and their expected output is recorded from Apple's
   # frameworks, so they come from a Mac.
@@ -401,23 +409,28 @@ jobs:
           name: benchmarks-${{ matrix.arch }}
           path: benchmarks.json
 
-  # Perry built with optimization, which apps run four to five times faster
-  # in its runtime (Stopwatch on arm64). Optimization drops assert()s and
-  # can change what code that relies on undefined behaviour does, so this
-  # runs the same arm64 tests as the debug job above, then the benchmarks.
-  # The 32-bit targets are the debug job's.
-  linux-release:
-    name: Linux arm64 release
-    needs: [fixtures, swift-overlays]
-    if: ${{ !cancelled() && needs.fixtures.result == 'success' }}
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 240
+  # Native release compilation can run while the macOS test fixtures and
+  # Darwin Swift overlays are being built. Preserve the exact products for
+  # the package and release test jobs.
+  steam-native-build:
+    name: Steam native build ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            host: x86_64
+            runner: ubuntu-24.04
+          - arch: arm64
+            host: arm64
+            runner: ubuntu-24.04-arm
+    env:
+      STEAMRT_SNAPSHOT: "4.0.20261007.263973"
     steps:
-      - name: Check out
-        uses: actions/checkout@v7
-
-      - name: Set up Buildx
-        uses: docker/setup-buildx-action@v4
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
 
       - name: Build the image
         uses: docker/build-push-action@v7
@@ -425,51 +438,189 @@ jobs:
           context: .
           load: true
           tags: perry-dev
-          cache-from: type=gha,scope=perry-dev-arm64
-          cache-to: type=gha,scope=perry-dev-arm64,mode=max
+          cache-from: type=gha,scope=perry-dev-${{ matrix.host }}
+          cache-to: type=gha,scope=perry-dev-${{ matrix.host }},mode=max
+
+      - name: Build optimized Perry
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/perry" perry-dev \
+            swift build -c release --build-tests -Xswiftc -enable-testing --scratch-path .build/linux
+
+      - name: Restore i386 SDK
+        if: matrix.arch == 'amd64'
+        uses: actions/cache@v4
+        with:
+          path: .toolchains/i386-sdk/sysroot
+          key: i386-steamrt4-${{ env.STEAMRT_SNAPSHOT }}-${{ hashFiles('Scripts/build-i386-sdk.sh', 'Scripts/build-i386-sysroot.sh', 'Dockerfile') }}
+
+      - name: Restore cctools
+        if: matrix.arch == 'amd64'
+        uses: actions/cache@v4
+        with:
+          path: .toolchains/cctools
+          key: cctools-x86_64-${{ hashFiles('Scripts/build-cctools.sh', 'Dockerfile') }}
+
+      - name: Build the i386 release providers
+        if: matrix.arch == 'amd64'
+        run: Scripts/build-steam-i386.sh
+
+      - name: Archive exact build products
+        run: |
+          tar --dereference -I 'zstd -T0 -3' -cf native-products.tar.zst -C .build/linux/release .
+          if [ "${{ matrix.arch }}" = amd64 ]; then
+            tar -I 'zstd -T0 -3' -cf intel-products.tar.zst \
+              .toolchains/i386-sdk/sysroot .build/i386/bin .build/perry-fixtures/i386
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: steam-build-${{ matrix.arch }}
+          path: "*-products.tar.zst"
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  # Package both optimized Linux architectures using the exact Darwin
+  # runtime artifacts from this revision. The full i386 SDK is cached
+  # independently of Perry's products, which are rebuilt on every run.
+  linux-release:
+    name: Linux release ${{ matrix.arch }}
+    needs: [fixtures, fixtures-x86_64, swift-overlays, steam-native-build]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            host: x86_64
+            runner: ubuntu-24.04
+            fixtures: perry-fixtures-x86_64
+            runtime: perry-swift-runtime-x86_64
+            platform: amd64%2Ci386
+            runtime-sha256: daa5c8b84049e100706f18997ef117edf06525340fe5e9e3f6596e76e08ef2b2
+            sdk: registry.gitlab.steamos.cloud/steamrt/steamrt4/sdk@sha256:07ebf46a62f722ccc3d99eb736584006070765d969e264e952d418a2c79c077b
+          - arch: arm64
+            host: arm64
+            runner: ubuntu-24.04-arm
+            fixtures: perry-fixtures
+            runtime: perry-swift-runtime
+            platform: arm64
+            runtime-sha256: 1ba0221e95e8b6a7722b0c5781aa83c4616dae8e9af492c6e0081169c600fcb8
+            sdk: registry.gitlab.steamos.cloud/steamrt/steamrt4/sdk/arm64@sha256:4db976e291fccb9ec32ec7b5773c13374a41b20429d0e283dfb04ed22cb917a0
+    env:
+      STEAMRT_SNAPSHOT: "4.0.20261007.263973"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build the image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: perry-dev
+          cache-from: type=gha,scope=perry-dev-${{ matrix.host }}
+          cache-to: type=gha,scope=perry-dev-${{ matrix.host }},mode=max
 
       - name: Download the fixtures
         uses: actions/download-artifact@v8
         with:
-          name: perry-fixtures
-
-      - name: Unpack the fixtures
-        run: |
-          mkdir -p .build/perry-fixtures
-          tar -xzf perry-fixtures.tar.gz -C .build/perry-fixtures
-          rm perry-fixtures.tar.gz
+          name: ${{ matrix.fixtures }}
 
       - name: Download the Swift runtime
-        if: needs.swift-overlays.result == 'success'
         uses: actions/download-artifact@v8
         with:
-          name: perry-swift-runtime
+          name: ${{ matrix.runtime }}
 
-      - name: Unpack the Swift runtime
-        if: needs.swift-overlays.result == 'success'
+      - name: Unpack test fixtures and Swift runtime
         run: |
-          tar -xzf perry-swift-runtime.tar.gz -C .build
-          rm perry-swift-runtime.tar.gz
+          mkdir -p .build/perry-fixtures
+          tar -xzf ${{ matrix.fixtures }}.tar.gz -C .build/perry-fixtures
+          tar -xzf ${{ matrix.runtime }}.tar.gz -C .build
+          rm ${{ matrix.fixtures }}.tar.gz ${{ matrix.runtime }}.tar.gz
 
-      - name: Build
+      - name: Download the optimized build products
+        uses: actions/download-artifact@v8
+        with:
+          name: steam-build-${{ matrix.arch }}
+
+      - name: Unpack the tested build inputs
         run: |
-          docker run --rm -v "$PWD:/perry" perry-dev \
-            swift build -c release --build-tests -Xswiftc -enable-testing --scratch-path .build/linux
+          mkdir -p .build/linux/release
+          tar -I zstd -xf native-products.tar.zst -C .build/linux/release
+          if [ "${{ matrix.arch }}" = amd64 ]; then
+            tar -I zstd -xf intel-products.tar.zst
+          fi
 
-      - name: Test
-        timeout-minutes: 20
+      - name: Test optimized Perry
+        timeout-minutes: 30
         run: |
           docker run --rm -v "$PWD:/perry" --ulimit core=0 \
             -e WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 \
             -e PERRY_REQUIRE_FIXTURES=1 \
-            perry-dev \
-            swift test -c release --skip-build --scratch-path .build/linux
+            ${{ matrix.arch == 'amd64' && '-v "$PWD/.toolchains/i386-sdk/sysroot/usr/lib/i386-linux-gnu/ld-linux.so.2:/lib/ld-linux.so.2:ro" -e PERRY_REQUIRE_I386=1' || '' }} \
+            perry-dev bash -euc '
+              for runner in .build/linux/release/*-test-runner; do
+                test -x "$runner"
+                "$runner" --testing-library swift-testing
+              done'
 
-      # Report only, as in the debug job: hosted runners are too noisy to
-      # fail a build on. The baseline is the debug build's, so the table
-      # shows what optimization buys.
-      - name: Benchmark
-        if: ${{ !cancelled() }}
+      - name: Package against the Steam Runtime 4 platform manifest
+        run: |
+          version="${GITHUB_REF_NAME}"
+          if [ "$GITHUB_REF_TYPE" != tag ]; then version="git-${GITHUB_SHA:0:12}"; fi
+          echo "PERRY_PACKAGE_VERSION=$version" >> "$GITHUB_ENV"
+          mkdir -p .build/steam
+          curl --fail --location --retry 3 \
+            "https://repo.steampowered.com/steamrt4/images/$STEAMRT_SNAPSHOT/com.valvesoftware.SteamRuntime.Platform-${{ matrix.platform }}-steamrt4-runtime.mtree.gz" \
+            -o .build/steam/platform.mtree.gz
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/perry" perry-dev \
+            Scripts/package-steam-tool.py --arch ${{ matrix.arch }} --version "$version" --revision "$GITHUB_SHA" \
+              --build .build/linux/release --darwin-runtime .build/${{ matrix.runtime }} \
+              --runtime-manifest .build/steam/platform.mtree.gz \
+              ${{ matrix.arch == 'amd64' && '--i386-build .build/i386/bin --i386-sysroot .toolchains/i386-sdk/sysroot' || '--native-stage' }} \
+              --output .build/steam/Perry-$version-${{ matrix.arch }}
+
+      - name: Verify dependency closure in the pinned Steam Runtime 4 SDK
+        run: |
+          docker run --rm -v "$PWD:/perry:ro" -w /perry --entrypoint bash \
+            ${{ matrix.sdk }} Scripts/check-steam-payload.sh ".build/steam/Perry-$PERRY_PACKAGE_VERSION-${{ matrix.arch }}"
+
+      - name: Smoke the package in the Steam Runtime 4 platform
+        timeout-minutes: 20
+        run: |
+          suffix=${{ matrix.arch == 'arm64' && '-arm64' || '' }}
+          curl --fail --location --retry 3 \
+            "https://repo.steampowered.com/steamrt4/images/$STEAMRT_SNAPSHOT/SteamLinuxRuntime_4$suffix.tar.xz" \
+            -o "$RUNNER_TEMP/steamrt.tar.xz"
+          echo "${{ matrix.runtime-sha256 }}  $RUNNER_TEMP/steamrt.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/steamrt.tar.xz" -C "$RUNNER_TEMP"
+          runtime=$(find "$RUNNER_TEMP" -name _v2-entry-point -print -quit)
+          test -x "$runtime"
+          tool="$PWD/.build/steam/Perry-$PERRY_PACKAGE_VERSION-${{ matrix.arch }}"
+          "$runtime" --verb=run -- "$PWD/Scripts/check-steam-payload.sh" "$tool"
+          if [ "${{ matrix.arch }}" = amd64 ]; then
+            "$runtime" --verb=run -- "$PWD/Scripts/test-steam-tool.sh" "$tool" "$PWD/.build/perry-fixtures/i386"
+            fixtures="$PWD/.build/perry-fixtures/darwin-x86_64"
+          else
+            fixtures="$PWD/.build/perry-fixtures/darwin"
+          fi
+          "$runtime" --verb=run -- "$PWD/Scripts/test-steam-tool.sh" --native "$tool" "$fixtures"
+
+      - name: Pack Intel smoke fixtures
+        if: matrix.arch == 'amd64'
+        run: tar -cf intel-fixtures.tar -C .build/perry-fixtures i386 darwin-x86_64/Menagerie.app
+
+      - uses: actions/upload-artifact@v7
+        if: matrix.arch == 'amd64'
+        with:
+          name: steam-intel-fixtures
+          path: intel-fixtures.tar
+          if-no-files-found: error
+
+      - name: Release benchmarks
+        if: matrix.arch == 'arm64' && !cancelled()
         continue-on-error: true
         timeout-minutes: 10
         run: |
@@ -479,13 +630,112 @@ jobs:
           cat benchmarks.json
           { echo "## Release benchmarks (ns per operation)"; echo; cat benchmarks.md; } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload the benchmarks
-        if: ${{ !cancelled() }}
+      - uses: actions/upload-artifact@v7
+        if: matrix.arch == 'arm64' && !cancelled()
         continue-on-error: true
-        uses: actions/upload-artifact@v7
         with:
           name: benchmarks-arm64-release
           path: benchmarks.json
+
+      - name: Pack native payload
+        run: tar -cf payload.tar -C .build/steam "Perry-$PERRY_PACKAGE_VERSION-${{ matrix.arch }}"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: steam-payload-${{ matrix.arch }}
+          path: payload.tar
+          if-no-files-found: error
+          retention-days: 7
+
+  steam-fex-smoke:
+    name: ARM64 Intel payload under FEX
+    needs: linux-release
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: steam-payload-*
+          path: .build/steam-input
+      - uses: actions/download-artifact@v8
+        with:
+          name: steam-intel-fixtures
+      - name: Install FEX
+        run: |
+          sudo add-apt-repository -y ppa:fex-emu/fex
+          sudo apt-get update
+          sudo apt-get install -y fex-emu-armv8.0=2612.1-1~n
+      - name: Prepare the Intel Steam Runtime 4 root filesystem
+        run: |
+          image=registry.gitlab.steamos.cloud/steamrt/steamrt4/sdk@sha256:07ebf46a62f722ccc3d99eb736584006070765d969e264e952d418a2c79c077b
+          docker pull --platform linux/amd64 "$image"
+          container=$(docker create --platform linux/amd64 "$image" true)
+          mkdir "$RUNNER_TEMP/intel-rootfs"
+          docker export "$container" | sudo tar -xf - -C "$RUNNER_TEMP/intel-rootfs"
+          docker rm "$container"
+          echo "FEX_ROOTFS=$RUNNER_TEMP/intel-rootfs" >> "$GITHUB_ENV"
+      - name: Test the identical Intel payload on ARM64
+        run: |
+          mkdir -p .build/steam
+          for arch in amd64 arm64; do
+            tar -xf ".build/steam-input/steam-payload-$arch/payload.tar" -C .build/steam
+          done
+          intel=$(echo .build/steam/Perry-*-amd64)
+          arm=$(echo .build/steam/Perry-*-arm64)
+          mkdir "$arm/x86"
+          cp -a "$intel"/{bin,bin32,swift-runtime} "$arm/x86/"
+          tar -xf intel-fixtures.tar -C .build/steam
+          Scripts/test-steam-tool.sh "$arm" .build/steam/i386
+          STEAM_COMPAT_DATA_PATH="$RUNNER_TEMP/compatdata-x86_64" timeout 120 \
+            "$arm/perry-steam" run "$PWD/.build/steam/darwin-x86_64/Menagerie.app"
+          grep -Fx 'Dog +load' "$RUNNER_TEMP/compatdata-x86_64/perry.log"
+
+  steam-distribution:
+    name: Steam compatibility tool archives
+    needs: [linux-release, steam-fex-smoke, steam-launcher]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: steam-payload-*
+          path: .build/steam-input
+
+      - name: Assemble ARM64 with the tested Intel payload
+        run: |
+          mkdir -p .build/steam
+          for arch in amd64 arm64; do
+            tar -xf ".build/steam-input/steam-payload-$arch/payload.tar" -C .build/steam
+          done
+          Scripts/archive-steam-tools.py .build/steam "$GITHUB_SHA"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: perry-steam-compatibility-tools
+          path: .build/steam/dist/*
+          if-no-files-found: error
+          retention-days: 30
+
+  steam-release:
+    name: Publish Steam compatibility tool assets
+    needs: steam-distribution
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: perry-steam-compatibility-tools
+      - name: Attach tested archives to the tagged release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --draft
+          gh release upload "$GITHUB_REF_NAME" Perry-*-linux-*.tar.xz SHA256SUMS
 
   # PowerPC's loader and sysroot with a cross gcc, and a smoke run under
   # qemu-ppc. Its fixtures need Xcode 3.2.6, which CI can't have, and it has
