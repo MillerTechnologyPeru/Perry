@@ -58,7 +58,7 @@ open class UISplitViewController: UIViewController {
         let decoded = Coder(coder: coder)
         split.style = decoded.integer("UISplitViewControllerStyle")
         split.preferredDisplayMode = decoded.integer("UISplitViewControllerPreferredDisplayMode")
-        if split.expanded, split.preferredDisplayMode == 1 { split.hiddenColumns = [0, 1] }
+        if split.preferredDisplayMode == 1 { split.hiddenColumns = [0, 1] }
         split.preferredSplitBehavior = decoded.integer("UISplitViewControllerPreferredSplitBehavior")
         if split.style != 0 {
             // The columns' controllers, primary first, as the storyboard's
@@ -105,9 +105,9 @@ open class UISplitViewController: UIViewController {
             adoptColumns()
             return
         }
-        if let old = split.columns[column], let stack = split.stack, stack.navigation.viewControllers.contains(where: { $0 === old }) {
+        if let old = split.columns[column], let stack = split.stack, stack.navigation.viewControllers.contains(where: { $0.objcObject == old.objcObject }) {
             // Shown: what was above it goes, and the new one takes its place.
-            let kept = stack.navigation.viewControllers.prefix { $0 !== old }
+            let kept = stack.navigation.viewControllers.prefix { $0.objcObject != old.objcObject }
             stack.setViewControllers(NSMutableArray.of(Array(kept) + (controller.map { [$0] } ?? [])), animated: false)
         }
         split.columns[column] = controller
@@ -258,12 +258,12 @@ open class UISplitViewController: UIViewController {
         if split.columns[3] != nil { return column == 3 }
         guard let stack = split.stack else { return column == 0 && primary != nil }
         guard let controller = split.columns[column] else { return false }
-        if controller === stack {
+        if controller.objcObject == stack.objcObject {
             return !columnOrder.filter { $0 != column }.contains { other in
-                split.columns[other].map { candidate in stack.navigation.viewControllers.contains { $0 === candidate } } ?? false
+                split.columns[other].map { candidate in stack.navigation.viewControllers.contains { $0.objcObject == candidate.objcObject } } ?? false
             }
         }
-        return stack.navigation.viewControllers.last === controller
+        return stack.navigation.viewControllers.last?.objcObject == controller.objcObject
     }
 
     /// Shows a column: collapsed, its controller on top of the stack, with
@@ -280,16 +280,16 @@ open class UISplitViewController: UIViewController {
         guard split.columns[3] == nil, let stack = split.stack else { return }
         let order = columnOrder
         guard let index = order.firstIndex(of: column) else { return }
-        let wanted = order[...index].compactMap { split.columns[$0] }.filter { $0 !== stack }
+        let wanted = order[...index].compactMap { split.columns[$0] }.filter { $0.objcObject != stack.objcObject }
         let current = stack.navigation.viewControllers
-        if let target = wanted.last, current.contains(where: { $0 === target }) {
+        if let target = wanted.last, current.contains(where: { $0.objcObject == target.objcObject }) {
             _ = stack.popTo(target, animated: animated)
             return
         }
         // The column controllers below it that aren't there yet, pushed in
         // order; anything the app pushed above an earlier column stays.
         var stackList = current
-        for controller in wanted where !stackList.contains(where: { $0 === controller }) {
+        for controller in wanted where !stackList.contains(where: { $0.objcObject == controller.objcObject }) {
             stackList.append(controller)
         }
         if stackList.count == current.count + 1, let last = stackList.last {
@@ -308,7 +308,7 @@ open class UISplitViewController: UIViewController {
             return
         }
         guard let stack = split.stack, let controller = split.columns[column],
-              let index = stack.navigation.viewControllers.firstIndex(where: { $0 === controller }), index > 0 else { return }
+              let index = stack.navigation.viewControllers.firstIndex(where: { $0.objcObject == controller.objcObject }), index > 0 else { return }
         _ = stack.popTo(stack.navigation.viewControllers[index - 1], animated: true)
     }
 
@@ -484,7 +484,6 @@ open class UISplitViewController: UIViewController {
     func setPreferredDisplayMode(_ mode: Int) {
         guard split.preferredDisplayMode != mode else { return }
         split.preferredDisplayMode = mode
-        guard split.expanded else { return }
         split.hiddenColumns = mode == 1 ? [0, 1] : []
         layoutExpandedColumns()
     }
