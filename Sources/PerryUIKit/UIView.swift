@@ -153,6 +153,7 @@ final class ViewState: ObjectState {
     /// The native typed storage, when UIKit's Swift implementation is loaded.
     var typedStorage: NSObject?
     var lastNotedTraits: UITraitCollection?
+    var hasAddedConstraints = false
 }
 
 /// The default size of views a controller makes for itself, and of
@@ -417,6 +418,11 @@ open class UIView: UIResponder, UICoordinateSpace {
     // MARK: Constraints, kept for Auto Layout
 
     @ObjCMethod("constraints") func constraints() -> NSObject { NSMutableArray.of(state.constraints) }
+    @ObjCMethod("_hasAddedConstraints")
+    final func hasAddedConstraints() -> Bool { state.hasAddedConstraints }
+
+    @ObjCMethod("set_hasAddedConstraints:")
+    final func setHasAddedConstraints(_ added: Bool) { state.hasAddedConstraints = added }
     /// A constraint a view is given is active, and one taken from it no
     /// longer is, as with -setActive:, which these came before.
     @ObjCMethod("addConstraint:") func addConstraint(_ constraint: NSObject) { addConstraints(NSMutableArray.of([constraint])) }
