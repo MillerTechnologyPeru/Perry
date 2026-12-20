@@ -3,7 +3,7 @@
 # the lld bundled with Swift's toolchain cannot link Mach-O. The C libraries
 # are the ones Perry's providers bind Darwin's imports to, or build on.
 # Keep this version matched to the released armv7 SDK in Scripts/setup-armv7-sdk.sh.
-FROM swift:6.4.3-trixie
+FROM swift:6.4.3-trixie@sha256:c19ad401b9d3c02fa92251dde56db48af06be2fcb91336eb3a5547f18d8130f1
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends clang-19 lld-19 \
@@ -203,7 +203,7 @@ RUN curl -fsSLo /tmp/m2v.tar.gz https://github.com/MillerTechnologyPeru/metal2vu
 # CUPS's client library, for libcups's API, which its provider opens at run
 # time.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libcups2t64 \
+ && apt-get install -y --no-install-recommends libcups2t64 patchelf \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /perry

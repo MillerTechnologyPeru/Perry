@@ -208,6 +208,9 @@ static void *client_generic_interface(HSteamUser user, HSteamPipe pipe, const ch
 /// The user's home, where Steam keeps ~/.steam: the account's, as Perry
 /// points HOME at the app's container.
 static const char *home_directory(void) {
+    const char *saved_home = getenv("PERRY_STEAM_HOME");
+    if (saved_home && *saved_home)
+        return saved_home;
     struct passwd *user = getpwuid(getuid());
     if (user && user->pw_dir && *user->pw_dir)
         return user->pw_dir;

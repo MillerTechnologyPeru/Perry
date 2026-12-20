@@ -1,51 +1,214 @@
-#!/bin/sh
-# Steam's entry point for Perry as a compatibility tool, for macOS games on
-# Linux as Proton is for Windows games. Steam runs it with a verb, then the
-# game's macOS command line: its .app, executable or launch script, and its
-# arguments.
-#
-# Each game gets its own home, its container, in Steam's compatdata for it
-# (compatdata/<app ID>/perry), where its ~/Library and saves are kept. Its
-# output goes to perry.log there too. PERRY_* variables in a game's launch
-# options (PERRY_X=1 %command%) reach Perry as they are.
-tool=$(dirname "$(readlink -f "$0")")
-verb=$1
-[ $# -gt 0 ] && shift
+#!/usr/bin/env python3
+"""Steam entry point for native and FEX-hosted Perry."""
+import json
+import os
+import pathlib
+import plistlib
+import shutil
+import struct
+import sys
+import tempfile
+import time
 
-data=${STEAM_COMPAT_DATA_PATH:-${HOME}/.perry/steam/${SteamAppId:-0}}
-mkdir -p "$data"
-log=$data/perry.log
 
-case $verb in
-run|waitforexitandrun) ;;
-# Proton's Windows path conversions: macOS games' paths are Linux's.
-getcompatpath|getnativepath) printf '%s\n' "$1"; exit 0 ;;
-*) echo "perry-steam: unknown verb $verb" >>"$log"; exit 1 ;;
-esac
+TOOL = pathlib.Path(__file__).resolve().parent
+CPU_TYPES = {7: "i386", 0x01000007: "amd64", 0x0100000C: "arm64"}
 
-export PERRY_CONTAINER="${PERRY_CONTAINER:-$data/perry}"
-[ -x "$tool/bin32/perry32" ] && export PERRY32="${PERRY32:-$tool/bin32/perry32}"
-[ -d "$tool/swift-runtime" ] && export PERRY_SWIFT_RUNTIME="${PERRY_SWIFT_RUNTIME:-$tool/swift-runtime}"
-# Games call what Perry doesn't have yet more often than apps do; carrying
-# on lets most of them play.
-export PERRY_UNIMPLEMENTED="${PERRY_UNIMPLEMENTED:-continue}"
-export PERRY_OBJC_UNRECOGNIZED="${PERRY_OBJC_UNRECOGNIZED:-continue}"
 
-{
-    echo "perry-steam: $(date) app ${SteamAppId:-?} verb $verb in $(pwd)"
-    printf 'perry-steam: command:'; printf ' [%s]' "$@"; echo
-} >>"$log"
+def architectures(path):
+    """Read thin and universal Mach-O headers without loading the image."""
+    with path.open("rb") as stream:
+        magic = stream.read(4)
+        thin = {
+            b"\xce\xfa\xed\xfe": "<", b"\xcf\xfa\xed\xfe": "<",
+            b"\xfe\xed\xfa\xce": ">", b"\xfe\xed\xfa\xcf": ">",
+        }
+        fat = {
+            b"\xca\xfe\xba\xbe": (">", 20), b"\xca\xfe\xba\xbf": (">", 32),
+            b"\xbe\xba\xfe\xca": ("<", 20), b"\xbf\xba\xfe\xca": ("<", 32),
+        }
+        slices = []
+        if magic in thin:
+            slices.append(struct.unpack(thin[magic] + "II", stream.read(8)))
+        elif magic in fat:
+            endian, size = fat[magic]
+            count, = struct.unpack(endian + "I", stream.read(4))
+            if count > 64:
+                raise ValueError("invalid Mach-O slice count")
+            for _ in range(count):
+                entry = stream.read(size)
+                if len(entry) != size:
+                    raise ValueError("truncated Mach-O slice table")
+                slices.append(struct.unpack_from(endian + "II", entry))
+        return {CPU_TYPES[cpu] for cpu, subtype in slices
+                if cpu in CPU_TYPES and not (cpu == 0x0100000C and subtype & 0xFFFFFF == 2)}
 
-if head -c 2 "$1" 2>/dev/null | grep -q '^#!'; then
-    # A launch script (FNA's, Source's), which asks uname what it runs on
-    # and then runs the game's Mach-O binary itself: with the shim, it is
-    # told Darwin, and that binary runs in Perry.
-    export PERRY_STEAM_PERRY="$tool/bin/perry"
-    export LD_PRELOAD="$tool/bin/libperry-steam-shim.so${LD_PRELOAD:+:$LD_PRELOAD}"
-    "$@" >>"$log" 2>&1
-else
-    "$tool/bin/perry" "$@" >>"$log" 2>&1
-fi
-status=$?
-echo "perry-steam: exit $status" >>"$log"
-exit $status
+
+def executable(path):
+    if not path.is_dir():
+        return path
+    contents = path / "Contents"
+    if (contents / "Info.plist").is_file():
+        info, directory = contents / "Info.plist", contents / "MacOS"
+    else:
+        info, directory = path / "Info.plist", path
+    with info.open("rb") as stream:
+        name = plistlib.load(stream)["CFBundleExecutable"]
+    return directory / name
+
+
+def selected_loader(tool, machine, slices):
+    native = {"x86_64": "amd64", "aarch64": "arm64"}.get(machine)
+    package = (tool / "architecture").read_text().strip() if (tool / "architecture").exists() else native
+    if native == "arm64" and package == "arm64" and "arm64" in slices:
+        return tool, "bin", "perry", False
+    intel = tool / "x86" if package == "arm64" else tool
+    if "amd64" in slices:
+        return intel, "bin", "perry", native == "arm64"
+    if "i386" in slices:
+        return intel, "bin32", "perry32.bin", native == "arm64"
+    raise ValueError("no supported Mach-O slice for " + str(machine))
+
+
+def prepend(env, name, value):
+    env[name] = str(value) + (":" + env[name] if env.get(name) else "")
+
+
+def steam_client(env, architecture):
+    """Resolve an architecture-matched client before Perry changes HOME."""
+    if env.get("PERRY_STEAMCLIENT"):
+        return
+    layout = {
+        "i386": (1, 3, "sdk32", ("ubuntu12_32", "linux32")),
+        "amd64": (2, 62, "sdk64", ("ubuntu12_64", "linux64")),
+        "arm64": (2, 183, "sdkarm64", ("ubuntu12_arm64", "linuxarm64")),
+    }
+    elf_class, machine, sdk, installations = layout[architecture]
+    candidates = [pathlib.Path(env["PERRY_STEAM_HOME"]) / ".steam" / sdk / "steamclient.so"]
+    install_path = env.get("STEAM_COMPAT_CLIENT_INSTALL_PATH")
+    if install_path:
+        candidates.extend(pathlib.Path(install_path) / name / "steamclient.so" for name in installations)
+    for candidate in candidates:
+        try:
+            with candidate.open("rb") as library:
+                header = library.read(20)
+            if (header[:4] == b"\x7fELF" and header[4] == elf_class and header[5] == 1
+                    and struct.unpack_from("<H", header, 18)[0] == machine):
+                env["PERRY_STEAMCLIENT"] = str(candidate.resolve())
+                return
+        except (OSError, IndexError, struct.error):
+            continue
+
+
+def launch(arguments, env, log):
+    path = pathlib.Path(arguments[0])
+    image = executable(path)
+    with image.open("rb") as stream:
+        script = stream.read(2) == b"#!"
+    machine = os.uname().machine
+    if script:
+        env["PERRY_STEAM_PERRY"] = str(TOOL / "perry-steam")
+        architecture = (TOOL / "architecture").read_text().strip() if (TOOL / "architecture").exists() else ""
+        script_payload = TOOL / "x86" if machine == "x86_64" and architecture == "arm64" else TOOL
+        prepend(env, "LD_PRELOAD", script_payload / "bin/libperry-steam-shim.so")
+        command = [str(path.resolve()), *arguments[1:]]
+    else:
+        payload, directory, loader, translate = selected_loader(TOOL, machine, architectures(image))
+        binary = payload / directory
+        if directory == "bin32":
+            guest = "i386"
+        elif machine == "aarch64" and not translate:
+            guest = "arm64"
+        else:
+            guest = "amd64"
+        steam_client(env, guest)
+        command = [str(binary / loader), *arguments]
+        if not os.access(command[0], os.X_OK):
+            raise ValueError("missing loader " + command[0])
+        env.setdefault("PERRY_SWIFT_RUNTIME", str(payload / "swift-runtime"))
+        if (payload / "bin32/perry32").is_file():
+            env.setdefault("PERRY32", str(payload / "bin32/perry32"))
+        # Use each payload's own library search directory. FEX's host
+        # executable must start with the original host library environment.
+        private = {
+            "GST_PLUGIN_SYSTEM_PATH_1_0": binary / "gstreamer-1.0",
+            "GST_PLUGIN_SCANNER": binary / "gst-plugin-scanner",
+            "PERRY_WPE_PROCESS_DIR": binary / "webkit-2.0",
+            "WEBKIT_INJECTED_BUNDLE_PATH": binary / "webkit-2.0/injected-bundle",
+            "WEBKIT_INSPECTOR_RESOURCES_PATH": binary / "webkit-resources",
+        }
+        for key, location in private.items():
+            if location.exists():
+                env.setdefault(key, str(location))
+        if translate:
+            fex = env.get("PERRY_FEX") or shutil.which("FEXInterpreter") or shutil.which("FEX")
+            if not fex:
+                raise ValueError("Intel game requires FEX and an amd64/i386 root filesystem")
+            # Configure guest-only library paths so FEX itself can still use
+            # the ARM64 runtime. Let FEX start the ELF directly, preserving
+            # the loader's /proc/self/exe and fixed i386 image base.
+            config = {}
+            if env.get("FEX_APP_CONFIG"):
+                with open(env["FEX_APP_CONFIG"]) as stream:
+                    config = json.load(stream)
+            settings = config.setdefault("Config", {})
+            entries = settings.get("Env", [])
+            guest_library_path = f"LD_LIBRARY_PATH={binary}"
+            guest_preload = f"LD_PRELOAD={binary / 'libperry-media-shim.so'}"
+            settings["Env"] = [entry for entry in entries
+                               if not entry.startswith(("LD_LIBRARY_PATH=", "LD_PRELOAD="))]
+            settings["Env"].extend([guest_library_path, guest_preload])
+            data = pathlib.Path(log.name).parent
+            with tempfile.NamedTemporaryFile(mode="w", dir=data, prefix="fex-", delete=False) as stream:
+                json.dump(config, stream)
+                temporary = stream.name
+            config_path = data / f"perry-fex-{directory}.json"
+            os.replace(temporary, config_path)
+            env["FEX_APP_CONFIG"] = str(config_path)
+            command = [fex, *command]
+        else:
+            prepend(env, "LD_LIBRARY_PATH", binary)
+            if (binary / "libperry-media-shim.so").is_file():
+                prepend(env, "LD_PRELOAD", binary / "libperry-media-shim.so")
+    print("perry-steam:", repr(command), file=log, flush=True)
+    # Steam can signal the actual game process and observe its exit status.
+    os.dup2(log.fileno(), 1)
+    os.dup2(log.fileno(), 2)
+    os.execvpe(command[0], command, env)
+
+
+def main():
+    verb, *arguments = sys.argv[1:] or [""]
+    if verb in ("getcompatpath", "getnativepath"):
+        if not arguments:
+            return 2
+        print(arguments[0])
+        return 0
+    if verb not in ("run", "waitforexitandrun"):
+        print(f"perry-steam: unsupported verb {verb!r}", file=sys.stderr)
+        return 2
+    if arguments[:1] == ["--"]:
+        arguments.pop(0)
+    if not arguments:
+        return 2
+    env = os.environ.copy()
+    env.setdefault("PERRY_STEAM_HOME", str(pathlib.Path.home()))
+    app = env.get("SteamAppId", "0")
+    data = pathlib.Path(env.get("STEAM_COMPAT_DATA_PATH") or pathlib.Path.home() / ".perry/steam" / app)
+    data.mkdir(parents=True, exist_ok=True)
+    env.setdefault("PERRY_CONTAINER", str(data / "perry"))
+    if app in ("35140", "78000", "813780"):
+        env.setdefault("PERRY_UNIMPLEMENTED", "continue")
+        env.setdefault("PERRY_OBJC_UNRECOGNIZED", "continue")
+    with (data / "perry.log").open("a", buffering=1) as log:
+        print(f"perry-steam: {time.ctime()} app {app} verb {verb} cwd {os.getcwd()}", file=log)
+        try:
+            launch(arguments, env, log)
+        except (OSError, ValueError, KeyError, struct.error, plistlib.InvalidFileException) as error:
+            print(f"perry-steam: {error}", file=log)
+            print(f"perry-steam: {error}", file=sys.stderr)
+            return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

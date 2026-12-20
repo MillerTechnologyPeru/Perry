@@ -1,6 +1,7 @@
 "manifest"
 {
   "version" "2"
-  // Steam runs this with a verb, then the game's macOS command line.
   "commandline" "/perry-steam %verb%"
+  "require_tool_appid" "4183110"
+  "compatmanager_layer_name" "perry"
 }

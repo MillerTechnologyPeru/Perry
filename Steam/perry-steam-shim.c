@@ -42,7 +42,10 @@ static int is_mach_o(const char *path) {
         return 0;
     // Thin 32- and 64-bit images, and fat ones (big-endian 0xcafebabe,
     // which Java class files share; a game's launcher doesn't exec those).
-    return magic == 0xfeedfacfu || magic == 0xfeedfaceu || magic == 0xbebafecau;
+    return magic == 0xfeedfacfu || magic == 0xfeedfaceu ||
+           magic == 0xcffaedfeu || magic == 0xcefaedfeu ||
+           magic == 0xbebafecau || magic == 0xbfbafecau ||
+           magic == 0xcafebabeu || magic == 0xcafebabfu;
 }
 
 // The environment without this library in LD_PRELOAD.
@@ -55,8 +58,28 @@ static char **without_shim(char *const envp[]) {
         return (char **)envp;
     size_t out = 0;
     for (size_t i = 0; i < count; i++) {
-        if (strncmp(envp[i], "LD_PRELOAD=", 11) == 0 && strstr(envp[i], "perry-steam-shim"))
+        if (strncmp(envp[i], "LD_PRELOAD=", 11) == 0 && strstr(envp[i], "perry-steam-shim")) {
+            char *entries = strdup(envp[i] + 11);
+            char *value = calloc(strlen(envp[i]) + 1, 1);
+            if (!entries || !value) {
+                free(entries);
+                free(value);
+                continue;
+            }
+            strcpy(value, "LD_PRELOAD=");
+            char *save = NULL;
+            for (char *entry = strtok_r(entries, ": ", &save); entry; entry = strtok_r(NULL, ": ", &save)) {
+                const char *base = strrchr(entry, '/');
+                if (!strcmp(base ? base + 1 : entry, "libperry-steam-shim.so"))
+                    continue;
+                if (strlen(value) > 11)
+                    strcat(value, ":");
+                strcat(value, entry);
+            }
+            free(entries);
+            copy[out++] = value;
             continue;
+        }
         copy[out++] = envp[i];
     }
     return copy;
@@ -73,15 +96,16 @@ EXPORT int execve(const char *path, char *const argv[], char *const envp[]) {
     size_t count = 0;
     while (argv[count])
         count++;
-    char **arguments = calloc(count + 2, sizeof(char *));
+    char **arguments = calloc(count + 3, sizeof(char *));
     if (!arguments) {
         errno = ENOMEM;
         return -1;
     }
     arguments[0] = (char *)perry;
-    arguments[1] = (char *)path;
+    arguments[1] = "run";
+    arguments[2] = (char *)path;
     for (size_t i = 1; i < count; i++)
-        arguments[i + 1] = argv[i];
+        arguments[i + 2] = argv[i];
     return real(perry, arguments, without_shim(envp));
 }
 
