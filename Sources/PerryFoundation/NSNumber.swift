@@ -1,5 +1,6 @@
 import CPerryFoundation
 import FoundationEssentials
+import FoundationPrivate
 import FoundationInternationalization
 import Glibc
 import PerryObjCInterop
@@ -7,77 +8,30 @@ import Synchronization
 
 /// An NSNumber's value.
 final class NumberStorage {
-    enum Value {
-        case signed(Int64)
-        case unsigned(UInt64)
-        case double(Double)
-        case bool(Bool)
+    typealias Value = NumberValue.Value
+
+    let numeric: NumberValue
+
+    init(_ value: Value, encoding: String? = nil) {
+        numeric = NumberValue(value, encoding: encoding)
     }
 
-    let value: Value
+    var value: Value { numeric.value }
+    var int64: Int64 { numeric.int64 }
+    var uint64: UInt64 { numeric.uint64 }
+    var double: Double { numeric.double }
+    var isFloatingPoint: Bool { numeric.isFloatingPoint }
+    var description: String { numeric.description }
 
-    init(_ value: Value) {
-        self.value = value
-    }
-
-    var int64: Int64 {
-        switch value {
-        case .signed(let v): return v
-        case .unsigned(let v): return Int64(truncatingIfNeeded: v)
-        // As the processor converts: the nearest integer within range, and
-        // 0 for NaN (Foundation does not trap on a double out of range).
-        case .double(let v): return v.isNaN ? 0 : v >= 9.223372036854775807e18 ? Int64.max : v <= -9.223372036854775808e18 ? Int64.min : Int64(v)
-        case .bool(let v): return v ? 1 : 0
-        }
-    }
-
-    var double: Double {
-        switch value {
-        case .signed(let v): return Double(v)
-        case .unsigned(let v): return Double(v)
-        case .double(let v): return v
-        case .bool(let v): return v ? 1 : 0
-        }
-    }
-
-    var isFloatingPoint: Bool {
-        if case .double = value { return true }
-        return false
-    }
-
-    var description: String {
-        switch value {
-        case .signed(let v): return String(v)
-        case .unsigned(let v): return String(v)
-        case .bool(let v): return v ? "1" : "0"
-        case .double(let v):
-            // Foundation prints the shortest form that round-trips.
-            if v == v.rounded(), abs(v) < 1e15 { return String(Int64(v)) }
-            var text = "\(v)"
-            if text.hasSuffix(".0") { text.removeLast(2) }
-            return text
-        }
-    }
-
-    func compare(_ other: NumberStorage) -> Int {
-        if !isFloatingPoint && !other.isFloatingPoint {
-            if case .unsigned(let a) = value, case .unsigned(let b) = other.value {
-                return a < b ? -1 : (a == b ? 0 : 1)
-            }
-            let a = int64, b = other.int64
-            return a < b ? -1 : (a == b ? 0 : 1)
-        }
-        let a = double, b = other.double
-        return a < b ? -1 : (a == b ? 0 : 1)
-    }
+    func compare(_ other: NumberStorage) -> Int { numeric.compare(other.numeric) }
 }
 
 /// The type encodings -objCType returns, which live as long as the process.
 enum NumberTypes {
-    nonisolated(unsafe) static let signed = UnsafePointer(strdup("q")!)
-    nonisolated(unsafe) static let unsigned = UnsafePointer(strdup("Q")!)
-    nonisolated(unsafe) static let double = UnsafePointer(strdup("d")!)
-    nonisolated(unsafe) static let bool = UnsafePointer(strdup("c")!)
+    nonisolated(unsafe) static let encodings: [String: UnsafePointer<CChar>] = Dictionary(uniqueKeysWithValues:
+        ["c", "C", "s", "S", "i", "I", "q", "Q", "f", "d"].map { name in
+            (name, name.withCString { UnsafePointer(strdup($0)!) })
+        })
 }
 
 /// CoreFoundation's constant numbers (kCFNumberNaN and the infinities), kept
@@ -112,13 +66,15 @@ enum Numbers {
             let raw = object.loadUnaligned(fromByteOffset: DarwinLayout.integerNumberValue, as: UInt64.self)
             // Unsigned encodings: C, S, I, L, Q.
             if "CSILQ".utf8.contains(UInt8(bitPattern: encoding)) {
-                return NumberStorage(.unsigned(raw))
+                let type = String(UnicodeScalar(UInt8(bitPattern: encoding)))
+                return NumberStorage(.unsigned(raw), encoding: type == "L" ? "Q" : type)
             }
-            return NumberStorage(.signed(Int64(bitPattern: raw)))
+            let type = String(UnicodeScalar(UInt8(bitPattern: encoding)))
+            return NumberStorage(.signed(Int64(bitPattern: raw)), encoding: type == "l" ? "q" : type)
         case constantDoubleClass:
             return NumberStorage(.double(object.loadUnaligned(fromByteOffset: DarwinLayout.floatingNumberValue, as: Double.self)))
         case constantFloatClass:
-            return NumberStorage(.double(Double(object.load(fromByteOffset: DarwinLayout.floatingNumberValue, as: Float.self))))
+            return NumberStorage(.double(Double(object.load(fromByteOffset: DarwinLayout.floatingNumberValue, as: Float.self))), encoding: "f")
         case booleanClass:
             // The value follows the isa: at 4 on 32-bit, whose ABIs align a
             // uint64_t in a structure to 4, and at 8 on 64-bit.
@@ -136,29 +92,34 @@ enum Numbers {
     private struct Kept: Hashable {
         let kind: UInt8
         let bits: UInt64
+        let encoding: String
     }
     private static let kept = Mutex<[Kept: UInt]>([:])
 
-    static func isKept(_ value: NumberStorage.Value) -> Bool { keptKey(value) != nil }
+    static func isKept(_ value: NumberStorage.Value, encoding: String? = nil) -> Bool {
+        keptKey(NumberStorage(value, encoding: encoding).numeric) != nil
+    }
 
-    private static func keptKey(_ value: NumberStorage.Value) -> Kept? {
-        switch value {
-        case .signed(let number): return (-1024...4096).contains(number) ? Kept(kind: 0, bits: UInt64(bitPattern: number)) : nil
-        case .unsigned(let number): return number <= 4096 ? Kept(kind: 1, bits: number) : nil
+    private static func keptKey(_ numberValue: NumberValue) -> Kept? {
+        let encoding = numberValue.encoding
+        switch numberValue.value {
+        case .signed(let number): return (-1024...4096).contains(number) ? Kept(kind: 0, bits: UInt64(bitPattern: number), encoding: encoding) : nil
+        case .unsigned(let number): return number <= 4096 ? Kept(kind: 1, bits: number, encoding: encoding) : nil
         case .double(let number):
-            return number == number.rounded() && abs(number) <= 4096 ? Kept(kind: 2, bits: number.bitPattern) : nil
-        case .bool(let flag): return Kept(kind: 3, bits: flag ? 1 : 0)
+            return number == number.rounded() && abs(number) <= 4096 ? Kept(kind: 2, bits: number.bitPattern, encoding: encoding) : nil
+        case .bool(let flag): return Kept(kind: 3, bits: flag ? 1 : 0, encoding: encoding)
         }
     }
 
-    static func make(_ cls: id?, _ value: NumberStorage.Value) -> id? {
-        if cls == nil || cls == UnsafeMutableRawPointer(numberClass), let key = keptKey(value) {
+    static func make(_ cls: id?, _ value: NumberStorage.Value, encoding: String? = nil) -> id? {
+        let storage = NumberStorage(value, encoding: encoding)
+        if cls == nil || cls == UnsafeMutableRawPointer(numberClass), let key = keptKey(storage.numeric) {
             if let known = kept.withLock({ $0[key] }) { return UnsafeMutableRawPointer(bitPattern: known) }
             // An instance of the class whose retain and release do nothing,
             // as a tagged pointer's do: a release too many, harmless on
             // Darwin, must not free a number the table still gives out.
             guard let object = Storage.allocate(UnsafeMutableRawPointer(keptClass ?? numberClass)) else { return nil }
-            Storage.set(object, NumberStorage(value))
+            Storage.set(object, storage)
             // The table's reference is never released; another thread's
             // number for the same value, made meanwhile, is the one kept.
             let stored = kept.withLock { table -> UInt in
@@ -170,7 +131,7 @@ enum Numbers {
             return UnsafeMutableRawPointer(bitPattern: stored)
         }
         guard let object = Storage.allocate(cls ?? UnsafeMutableRawPointer(numberClass)) else { return nil }
-        Storage.set(object, NumberStorage(value))
+        Storage.set(object, storage)
         return ObjC.autorelease(object)
     }
 
@@ -181,8 +142,8 @@ enum Numbers {
 
 
     /// A new number wrapped for returning, +0.
-    static func wrapped(_ cls: ObjCClass, _ value: NumberStorage.Value) -> NSNumber {
-        NSNumber(objCReturnValue: make(cls.pointer, value))
+    static func wrapped(_ cls: ObjCClass, _ value: NumberStorage.Value, encoding: String? = nil) -> NSNumber {
+        NSNumber(objCReturnValue: make(cls.pointer, value, encoding: encoding))
     }
 }
 
@@ -217,12 +178,12 @@ public class NSNumber: NSValue {
     /// An -init…'s result, +1, as the receiver is released when the method
     /// returns: the number kept for good for a small value (see
     /// Numbers.kept), in place of the one allocated, or the receiver.
-    private func setValue(_ value: NumberStorage.Value) -> UnsafeMutableRawPointer? {
-        if ObjC.objectGetClass(objcObject) == Numbers.numberClass, Numbers.isKept(value),
-           let kept = Numbers.make(nil, value) {
+    private func setValue(_ value: NumberStorage.Value, encoding: String? = nil) -> UnsafeMutableRawPointer? {
+        if ObjC.objectGetClass(objcObject) == Numbers.numberClass, Numbers.isKept(value, encoding: encoding),
+           let kept = Numbers.make(nil, value, encoding: encoding) {
             return ObjC.retain(kept)
         }
-        Storage.set(objcObject, NumberStorage(value))
+        Storage.set(objcObject, NumberStorage(value, encoding: encoding))
         return ObjC.retain(objcObject)
     }
 
@@ -250,22 +211,22 @@ public class NSNumber: NSValue {
     static func number(_ cls: ObjCClass, unsignedLongLong: UInt64) -> NSNumber { Numbers.wrapped(cls, .unsigned(unsignedLongLong)) }
 
     @ObjCClassMethod("numberWithInt:")
-    static func number(_ cls: ObjCClass, int: Int32) -> NSNumber { Numbers.wrapped(cls, .signed(Int64(int))) }
+    static func number(_ cls: ObjCClass, int: Int32) -> NSNumber { Numbers.wrapped(cls, .signed(Int64(int)), encoding: "i") }
 
     @ObjCClassMethod("numberWithUnsignedInt:")
-    static func number(_ cls: ObjCClass, unsignedInt: UInt32) -> NSNumber { Numbers.wrapped(cls, .unsigned(UInt64(unsignedInt))) }
+    static func number(_ cls: ObjCClass, unsignedInt: UInt32) -> NSNumber { Numbers.wrapped(cls, .unsigned(UInt64(unsignedInt)), encoding: "q") }
 
     @ObjCClassMethod("numberWithUnsignedShort:")
-    static func number(_ cls: ObjCClass, unsignedShort: UInt16) -> NSNumber { Numbers.wrapped(cls, .unsigned(UInt64(unsignedShort))) }
+    static func number(_ cls: ObjCClass, unsignedShort: UInt16) -> NSNumber { Numbers.wrapped(cls, .unsigned(UInt64(unsignedShort)), encoding: "i") }
 
     @ObjCClassMethod("numberWithUnsignedChar:")
-    static func number(_ cls: ObjCClass, unsignedChar: UInt8) -> NSNumber { Numbers.wrapped(cls, .unsigned(UInt64(unsignedChar))) }
+    static func number(_ cls: ObjCClass, unsignedChar: UInt8) -> NSNumber { Numbers.wrapped(cls, .unsigned(UInt64(unsignedChar)), encoding: "s") }
 
     @ObjCClassMethod("numberWithShort:")
-    static func number(_ cls: ObjCClass, short: Int16) -> NSNumber { Numbers.wrapped(cls, .signed(Int64(short))) }
+    static func number(_ cls: ObjCClass, short: Int16) -> NSNumber { Numbers.wrapped(cls, .signed(Int64(short)), encoding: "s") }
 
     @ObjCClassMethod("numberWithChar:")
-    static func number(_ cls: ObjCClass, char: Int8) -> NSNumber { Numbers.wrapped(cls, .signed(Int64(char))) }
+    static func number(_ cls: ObjCClass, char: Int8) -> NSNumber { Numbers.wrapped(cls, .signed(Int64(char)), encoding: "c") }
 
     @ObjCClassMethod("numberWithBool:")
     static func number(_ cls: ObjCClass, bool: Bool) -> NSNumber { Numbers.wrapped(cls, .bool(bool)) }
@@ -274,23 +235,23 @@ public class NSNumber: NSValue {
     static func number(_ cls: ObjCClass, double: Double) -> NSNumber { Numbers.wrapped(cls, .double(double)) }
 
     @ObjCClassMethod("numberWithFloat:")
-    static func number(_ cls: ObjCClass, float: Float) -> NSNumber { Numbers.wrapped(cls, .double(Double(float))) }
+    static func number(_ cls: ObjCClass, float: Float) -> NSNumber { Numbers.wrapped(cls, .double(Double(float)), encoding: "f") }
 
     @ObjCMethod("initWithInteger:") func initialize(integer: Int) -> UnsafeMutableRawPointer? { setValue(.signed(Int64(integer))) }
     @ObjCMethod("initWithLongLong:") func initialize(longLong: Int64) -> UnsafeMutableRawPointer? { setValue(.signed(longLong)) }
     @ObjCMethod("initWithUnsignedInteger:") func initialize(unsignedInteger: UInt) -> UnsafeMutableRawPointer? { setValue(.unsigned(UInt64(unsignedInteger))) }
-    @ObjCMethod("initWithInt:") func initialize(int: Int32) -> UnsafeMutableRawPointer? { setValue(.signed(Int64(int))) }
+    @ObjCMethod("initWithInt:") func initialize(int: Int32) -> UnsafeMutableRawPointer? { setValue(.signed(Int64(int)), encoding: "i") }
     @ObjCMethod("initWithBool:") func initialize(bool: Bool) -> UnsafeMutableRawPointer? { setValue(.bool(bool)) }
     @ObjCMethod("initWithDouble:") func initialize(double: Double) -> UnsafeMutableRawPointer? { setValue(.double(double)) }
-    @ObjCMethod("initWithFloat:") func initialize(float: Float) -> UnsafeMutableRawPointer? { setValue(.double(Double(float))) }
+    @ObjCMethod("initWithFloat:") func initialize(float: Float) -> UnsafeMutableRawPointer? { setValue(.double(Double(float)), encoding: "f") }
     @ObjCMethod("initWithLong:") func initialize(long: Int) -> UnsafeMutableRawPointer? { setValue(.signed(Int64(long))) }
     @ObjCMethod("initWithUnsignedLong:") func initialize(unsignedLong: UInt) -> UnsafeMutableRawPointer? { setValue(.unsigned(UInt64(unsignedLong))) }
     @ObjCMethod("initWithUnsignedLongLong:") func initialize(unsignedLongLong: UInt64) -> UnsafeMutableRawPointer? { setValue(.unsigned(unsignedLongLong)) }
-    @ObjCMethod("initWithUnsignedInt:") func initialize(unsignedInt: UInt32) -> UnsafeMutableRawPointer? { setValue(.unsigned(UInt64(unsignedInt))) }
-    @ObjCMethod("initWithShort:") func initialize(short: Int16) -> UnsafeMutableRawPointer? { setValue(.signed(Int64(short))) }
-    @ObjCMethod("initWithUnsignedShort:") func initialize(unsignedShort: UInt16) -> UnsafeMutableRawPointer? { setValue(.unsigned(UInt64(unsignedShort))) }
-    @ObjCMethod("initWithChar:") func initialize(char: Int8) -> UnsafeMutableRawPointer? { setValue(.signed(Int64(char))) }
-    @ObjCMethod("initWithUnsignedChar:") func initialize(unsignedChar: UInt8) -> UnsafeMutableRawPointer? { setValue(.unsigned(UInt64(unsignedChar))) }
+    @ObjCMethod("initWithUnsignedInt:") func initialize(unsignedInt: UInt32) -> UnsafeMutableRawPointer? { setValue(.unsigned(UInt64(unsignedInt)), encoding: "q") }
+    @ObjCMethod("initWithShort:") func initialize(short: Int16) -> UnsafeMutableRawPointer? { setValue(.signed(Int64(short)), encoding: "s") }
+    @ObjCMethod("initWithUnsignedShort:") func initialize(unsignedShort: UInt16) -> UnsafeMutableRawPointer? { setValue(.unsigned(UInt64(unsignedShort)), encoding: "i") }
+    @ObjCMethod("initWithChar:") func initialize(char: Int8) -> UnsafeMutableRawPointer? { setValue(.signed(Int64(char)), encoding: "c") }
+    @ObjCMethod("initWithUnsignedChar:") func initialize(unsignedChar: UInt8) -> UnsafeMutableRawPointer? { setValue(.unsigned(UInt64(unsignedChar)), encoding: "s") }
 
     @ObjCMethod("dealloc")
     override func dealloc() {
@@ -300,45 +261,41 @@ public class NSNumber: NSValue {
 
     // MARK: Values
 
-    @ObjCMethod("integerValue") func integerValue() -> Int { Int(number.int64) }
-    @ObjCMethod("longValue") func longValue() -> Int { Int(number.int64) }
+    @ObjCMethod("integerValue") func integerValue() -> Int { Int(truncatingIfNeeded: number.int64) }
+    @ObjCMethod("longValue") func longValue() -> Int { Int(truncatingIfNeeded: number.int64) }
     @ObjCMethod("longLongValue") func longLongValue() -> Int64 { number.int64 }
-    @ObjCMethod("unsignedIntegerValue") func unsignedIntegerValue() -> UInt { UInt(truncatingIfNeeded: number.int64) }
+    @ObjCMethod("unsignedIntegerValue") func unsignedIntegerValue() -> UInt { UInt(truncatingIfNeeded: number.uint64) }
     @ObjCMethod("intValue") func intValue() -> Int32 { Int32(truncatingIfNeeded: number.int64) }
-    @ObjCMethod("unsignedIntValue") func unsignedIntValue() -> UInt32 { UInt32(truncatingIfNeeded: number.int64) }
-    @ObjCMethod("unsignedLongValue") func unsignedLongValue() -> UInt { UInt(truncatingIfNeeded: number.int64) }
-    @ObjCMethod("unsignedLongLongValue") func unsignedLongLongValue() -> UInt64 { UInt64(truncatingIfNeeded: number.int64) }
+    @ObjCMethod("unsignedIntValue") func unsignedIntValue() -> UInt32 { UInt32(truncatingIfNeeded: number.uint64) }
+    @ObjCMethod("unsignedLongValue") func unsignedLongValue() -> UInt { UInt(truncatingIfNeeded: number.uint64) }
+    @ObjCMethod("unsignedLongLongValue") func unsignedLongLongValue() -> UInt64 { number.uint64 }
     @ObjCMethod("shortValue") func shortValue() -> Int16 { Int16(truncatingIfNeeded: number.int64) }
-    @ObjCMethod("unsignedShortValue") func unsignedShortValue() -> UInt16 { UInt16(truncatingIfNeeded: number.int64) }
+    @ObjCMethod("unsignedShortValue") func unsignedShortValue() -> UInt16 { UInt16(truncatingIfNeeded: number.uint64) }
     @ObjCMethod("charValue") func charValue() -> Int8 { Int8(truncatingIfNeeded: number.int64) }
-    @ObjCMethod("unsignedCharValue") func unsignedCharValue() -> UInt8 { UInt8(truncatingIfNeeded: number.int64) }
+    @ObjCMethod("unsignedCharValue") func unsignedCharValue() -> UInt8 { UInt8(truncatingIfNeeded: number.uint64) }
     @ObjCMethod("boolValue") func boolValue() -> Bool { number.int64 != 0 || number.double != 0 }
 
-    /// NSValue's: the value as its type encoding has it.
+    /// Copies the number using its Objective-C type encoding.
     @ObjCMethod("getValue:")
     override func getValue(_ buffer: UnsafeMutableRawPointer?) {
-        guard let buffer else { return }
-        switch number.value {
-        case .signed(let value): buffer.storeBytes(of: value, as: Int64.self)
-        case .unsigned(let value): buffer.storeBytes(of: value, as: UInt64.self)
-        case .double(let value): buffer.storeBytes(of: value, as: Double.self)
-        case .bool(let value): buffer.storeBytes(of: value ? 1 : 0, as: Int8.self)
+        guard let buffer, let value = number.numeric.boxed else { return }
+        value.bytes.withUnsafeBytes { bytes in
+            if let address = bytes.baseAddress { buffer.copyMemory(from: address, byteCount: bytes.count) }
         }
     }
 
     @ObjCMethod("getValue:size:")
-    override func getValue(_ buffer: UnsafeMutableRawPointer?, size: UInt) { getValue(buffer) }
+    override func getValue(_ buffer: UnsafeMutableRawPointer?, size: UInt) {
+        guard let value = number.numeric.boxed else { return }
+        guard size == UInt(value.bytes.count) else {
+            foundationFatal("-[NSNumber getValue:size:]: size \(size) does not match the value's \(value.bytes.count)")
+        }
+        getValue(buffer)
+    }
 
-    /// The value's type encoding: "q" and "Q" for integers, "d" for
-    /// floating point, "c" for booleans (CFBoolean), as Darwin reports.
     @ObjCMethod("objCType")
     override func objCType() -> UnsafePointer<CChar>? {
-        switch number.value {
-        case .signed: return NumberTypes.signed
-        case .unsigned: return NumberTypes.unsigned
-        case .double: return NumberTypes.double
-        case .bool: return NumberTypes.bool
-        }
+        NumberTypes.encodings[number.numeric.encoding]
     }
     @ObjCMethod("doubleValue") func doubleValue() -> Double { number.double }
     @ObjCMethod("floatValue") func floatValue() -> Float { Float(number.double) }
@@ -389,9 +346,7 @@ public class NSNumber: NSValue {
     /// Equal numbers hash equally whatever their type.
     @ObjCMethod("hash")
     override func hash() -> UInt {
-        // Truncated, as a 64-bit value does not fit a 32-bit hash.
-        if number.double == number.double.rounded() { return UInt(truncatingIfNeeded: number.int64) }
-        return UInt(truncatingIfNeeded: number.double.bitPattern)
+        UInt(truncatingIfNeeded: number.numeric.hashValue)
     }
 
     @ObjCMethod("copyWithZone:")
