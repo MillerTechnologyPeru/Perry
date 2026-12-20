@@ -247,7 +247,7 @@ enum DarwinFixtures {
     /// Fixtures with a recorded Darwin output.
     static var withReference: [String] {
         [
-            "Abacus", "Almanac", "Anvil", "Archivist", "Atlas", "Attic", "Babel", "Bedrock", "Bellhop", "Bellows", "BluetoothUUID", "Caliper", "Cartographer", "Chronicle", "Cipher", "Clock", "Cobweb", "Coffer", "Compositor", "Cornerstone", "Courier", "Darkroom", "Decal", "Easel",
+            "Abacus", "AffineGeometry", "Almanac", "Anvil", "Archivist", "Atlas", "Attic", "Babel", "Bedrock", "Bellhop", "Bellows", "BluetoothUUID", "Caliper", "Cartographer", "Chronicle", "Cipher", "Clock", "Cobweb", "Coffer", "Compositor", "Cornerstone", "Courier", "Darkroom", "Decal", "Easel",
             "Etiquette", "Foreman", "FoundationGeometry", "FoundationObjects", "FoundationValues", "Forge", "Foundry", "Gatekeeper", "Gauge", "Glossary", "Gossamer", "Grafter", "Herald", "Inventory", "Itinerary", "Keyring", "Lantern", "Launchpad", "Ledger", "Letterpress", "Lexicon",
             "Logbook", "Luggage", "Menagerie", "Mosaic", "Orchard", "Overture", "Panorama", "Facet", "Lattice", "Parcel", "Parsley", "Pinion", "Thicket", "Pendulum", "Periscope", "Plumb", "QuartzMediaTiming", "QuartzPreferences", "Quill", "Quiver", "RangeArithmetic", "Relay", "Roster", "Satchel", "Scribe", "Scriptorium", "Scrivener", "Scroll", "Sculptor", "Semaphore", "Sentinel", "Shelf",
             "Sketchbook", "Sluice", "Stanza", "Stencil", "Sundial", "Switchboard", "Switchyard", "Tally", "Telegraph", "Tripwire", "Turnstile", "Typecase", "Typecast", "Vault", "Viewport", "Whittle",
