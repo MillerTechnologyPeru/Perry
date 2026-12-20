@@ -135,6 +135,7 @@ open class CAStateSetValue: CAStateElement {
 }
 
 extension NSObject {
+    @ObjCMethod("apply:") func applyStateElement(_ undo: NSMutableArray?)
     @ObjCMethod("valueForKeyPath:") func stateValue(forKeyPath keyPath: String) -> NSObject?
     @ObjCMethod("setValue:forKeyPath:") func setStateValue(_ value: NSObject?, forKeyPath keyPath: String)
 }
@@ -191,7 +192,7 @@ open class CAStateController: NSObject {
     @ObjCMethod("setState:ofLayer:")
     func setState(_ state: CAState?, of layer: CALayer) {
         if let change = controller.changes.removeValue(forKey: layer.objcObject), change.layer.object == layer.objcObject {
-            for element in change.undo.elements.reversed() { element.as(CAStateElement.self)?.apply(nil) }
+            for element in change.undo.elements.reversed() { element.applyStateElement(nil) }
         }
         guard let state, state.isEnabled() else { return }
         let undo = NSMutableArray.empty()
@@ -203,7 +204,7 @@ open class CAStateController: NSObject {
             current = value.basedOn().flatMap { layer.stateWithName($0) }
         }
         for value in chain.reversed() {
-            for element in value.state.elements { element.as(CAStateElement.self)?.apply(undo) }
+            for element in value.state.elements { element.applyStateElement(undo) }
         }
         controller.changes[layer.objcObject] = .init(layer: WeakObject(layer.objcObject), state: state, undo: undo)
     }
