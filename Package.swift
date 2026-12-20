@@ -761,6 +761,7 @@ let package = Package(
             name: "PerryCoreGraphics",
             dependencies: ["CPerryCoreGraphics", "CPerryGeometry", "CPerryImageIO", "PerryInterface", "PerryObjCInterop",
                            .product(name: "SilicaCairo", package: "Silica"), .product(name: "Cairo", package: "Cairo"),
+                           .product(name: "CoreGraphicsPrivate", package: "frameworks"),
                            .product(name: "FontConfig", package: "FontConfig"), .product(name: "SDL3Swift", package: "SDL")],
             plugins: ["PerryProviderPlugin"]
         ),

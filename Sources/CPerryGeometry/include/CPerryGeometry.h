@@ -35,6 +35,16 @@ typedef struct NSEdgeInsets {
     PERRY_CGFLOAT top, left, bottom, right;
 } NSEdgeInsets;
 
+typedef struct CGVector {
+    PERRY_CGFLOAT dx, dy;
+} CGVector;
+
+typedef struct CGAffineTransformComponents {
+    CGSize scale;
+    PERRY_CGFLOAT horizontalShear, rotation;
+    CGVector translation;
+} CGAffineTransformComponents;
+
 typedef struct UIEdgeInsets {
     PERRY_CGFLOAT top, left, bottom, right;
 } UIEdgeInsets;

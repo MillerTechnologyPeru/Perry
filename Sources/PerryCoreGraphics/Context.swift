@@ -1,17 +1,12 @@
 import CPerryCoreGraphics
+import CoreGraphicsPrivate
+import Silica
 import Glibc
 import PerryObjCInterop
 
-// Bitmap contexts, paths and gradients. A context's drawing goes through
-// Silica's Cairo renderer (Rendering.swift). Memory already in Cairo's
-// layout (premultiplied ARGB in 32-bit words of the machine's byte order,
-// which is kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Host,
-// UIKit's format on little-endian machines) is drawn into directly; any other format is kept in step with a
-// Cairo surface: before each painting operation the rows of memory the
-// program has changed since the last are copied into the surface, and
-// after it the rows the painting changed are copied back. A copy of the
-// memory as it was last in step tells which rows those are.
-
+// Bitmap contexts, paths and gradients. The Canvas uses Onyx2D for its
+// standard bitmap drawing operations. This adapter synchronizes caller-owned
+// pixel formats and keeps row padding intact.
 final class ContextState: @unchecked Sendable {
     let width: Int
     let height: Int
@@ -47,12 +42,7 @@ final class ContextState: @unchecked Sendable {
     var savedDelegateOptions: [DelegateGraphicsOptions] = []
 
     init?(width: Int, height: Int, bytesPerRow: Int, format: PixelFormat, space: Ref, data: UnsafeMutableRawPointer, ownsData: Bool) {
-        let cairoLayout = format.isNativeARGB && bytesPerRow == width * 4
-        let canvas = cairoLayout
-            ? Canvas(width: width, height: height, memory: data.assumingMemoryBound(to: UInt8.self), bytesPerRow: bytesPerRow,
-                     opaque: format.alphaInfo == 6)
-            : Canvas(width: width, height: height)
-        guard let canvas else { return nil }
+        guard let canvas = Canvas(width: width, height: height) else { return nil }
         self.width = width
         self.height = height
         self.bytesPerRow = bytesPerRow
@@ -62,7 +52,7 @@ final class ContextState: @unchecked Sendable {
         self.ownsData = ownsData
         self.canvas = canvas
         pdf = nil
-        direct = cairoLayout
+        direct = false
         // Bytes in the order named (kCGBitmapByteOrderDefault or 32Big).
         let natural = format.byteOrder == 0 || format.byteOrder == 0x4000
         if format.bitsPerComponent == 8, format.colorComponents == 3, format.bitsPerPixel == 32, natural {
@@ -674,7 +664,18 @@ public func CGContextGetPathBoundingBox(_ context: Ref?) -> CGRect {
 
 @DarwinC("_CGContextPathContainsPoint")
 public func CGContextPathContainsPoint(_ context: Ref?, _ point: CGPoint, _ mode: Int32) -> Bool {
-    Contexts.canvas(context)?.pathContains(Double(point.x), Double(point.y), evenOdd: mode == 1 || mode == 4) ?? false
+    Contexts.canvas(context)?.pathContains(Silica.Point(x: Double(point.x), y: Double(point.y)), mode: mode) ?? false
+}
+
+@c(_CGContextCopyPath)
+public func CGContextCopyPath(_ context: Ref?) -> Ref? {
+    guard let canvas = Contexts.canvas(context), !canvas.isPathEmpty else { return nil }
+    return Paths.make(path: canvas.pathValue)
+}
+
+@c(_CGContextReplacePathWithStrokedPath)
+public func CGContextReplacePathWithStrokedPath(_ context: Ref?) {
+    Contexts.canvas(context)?.replacePathWithStrokedPath()
 }
 
 // MARK: Painting
@@ -901,37 +902,23 @@ public func CGContextShowTextAtPoint(_ context: Ref?, _ x: CGFloat, _ y: CGFloat
 // MARK: - Paths
 
 final class PathState: @unchecked Sendable {
-    var commands: [PathCommand]
+    let storage: PathStorage
+
+    var commands: [PathCommand] {
+        get { storage.path.elements.map(PathCommand.init(element:)) }
+        set { storage.path = Silica.Path(elements: newValue.map(\.element)) }
+    }
 
     init(_ commands: [PathCommand] = []) {
-        self.commands = commands
+        storage = PathStorage(path: Silica.Path(elements: commands.map(\.element)))
+    }
+
+    init(path: Silica.Path) {
+        storage = PathStorage(path: path)
     }
 
     var current: (Double, Double)? {
-        var start: (Double, Double)?
-        var point: (Double, Double)?
-        for command in commands {
-            switch command {
-            case .move(let x, let y):
-                start = (x, y)
-                point = (x, y)
-            case .line(let x, let y), .quad(_, _, let x, let y), .curve(_, _, _, _, let x, let y): point = (x, y)
-            case .close: point = start
-            }
-        }
-        return point
-    }
-
-    /// Every point, control points included, as CGPathGetBoundingBox counts them.
-    var points: [(Double, Double)] {
-        commands.flatMap { command -> [(Double, Double)] in
-            switch command {
-            case .move(let x, let y), .line(let x, let y): return [(x, y)]
-            case .quad(let a, let b, let x, let y): return [(a, b), (x, y)]
-            case .curve(let a, let b, let c, let d, let x, let y): return [(a, b), (c, d), (x, y)]
-            case .close: return []
-            }
-        }
+        storage.path.currentPoint.map { ($0.x, $0.y) }
     }
 }
 
@@ -948,147 +935,101 @@ public final class CGPathObject: NSObject {
     @ObjCMethod("_cfTypeID") func cfTypeID() -> UInt { 80 }
 
     @ObjCMethod("isEqual:")
-    func isEqual(_ other: NSObject?) -> Bool { Paths.state(other?.objcObject)?.commands == Paths.state(objcObject)?.commands }
+    func isEqual(_ other: NSObject?) -> Bool { Paths.state(other?.objcObject)?.storage.path == Paths.state(objcObject)?.storage.path }
 }
 
 enum Paths {
     static func state(_ path: Ref?) -> PathState? { CGPathObject.states[path] }
-    static func make(_ commands: [PathCommand] = []) -> Ref { makeObject(CGPathObject.objCClass, CGPathObject.states, PathState(commands)) }
 
-    /// A point through an optional transform.
-    static func apply(_ t: UnsafePointer<CGAffineTransform>?, _ x: Double, _ y: Double) -> (Double, Double) {
-        guard let t = t?.pointee else { return (x, y) }
-        let a = Double(t.a), b = Double(t.b), c = Double(t.c), d = Double(t.d), tx = Double(t.tx), ty = Double(t.ty)
-        return (a * x + c * y + tx, b * x + d * y + ty)
+    static func make(_ commands: [PathCommand] = []) -> Ref {
+        makeObject(CGPathObject.objCClass, CGPathObject.states, PathState(commands))
+    }
+
+    static func make(path: Silica.Path) -> Ref {
+        makeObject(CGPathObject.objCClass, CGPathObject.states, PathState(path: path))
+    }
+
+    static func transform(_ value: UnsafePointer<CGAffineTransform>?) -> Silica.AffineTransform? {
+        value.map {
+            let t = $0.pointee
+            return Silica.AffineTransform(a: Double(t.a), b: Double(t.b), c: Double(t.c),
+                                          d: Double(t.d), tx: Double(t.tx), ty: Double(t.ty))
+        }
+    }
+
+    static func rect(_ value: CGRect) -> Silica.Rect {
+        Silica.Rect(x: Double(value.origin.x), y: Double(value.origin.y),
+                    width: Double(value.size.width), height: Double(value.size.height))
+    }
+
+    static func rectangle(_ value: Silica.Rect) -> CGRect {
+        CGRect(origin: CGPoint(x: CGFloat(value.origin.x), y: CGFloat(value.origin.y)),
+               size: CGSize(width: CGFloat(value.size.width), height: CGFloat(value.size.height)))
     }
 
     static func append(_ path: Ref?, _ t: UnsafePointer<CGAffineTransform>?, _ commands: [PathCommand]) {
-        guard let state = state(path) else { return }
-        for command in commands {
-            switch command {
-            case .move(let x, let y): let p = apply(t, x, y); state.commands.append(.move(p.0, p.1))
-            case .line(let x, let y): let p = apply(t, x, y); state.commands.append(.line(p.0, p.1))
-            case .quad(let a, let b, let x, let y):
-                let c = apply(t, a, b), p = apply(t, x, y)
-                state.commands.append(.quad(c.0, c.1, p.0, p.1))
-            case .curve(let a, let b, let c, let d, let x, let y):
-                let c1 = apply(t, a, b), c2 = apply(t, c, d), p = apply(t, x, y)
-                state.commands.append(.curve(c1.0, c1.1, c2.0, c2.1, p.0, p.1))
-            case .close: state.commands.append(.close)
-            }
-        }
+        guard let storage = state(path)?.storage else { return }
+        storage.path.addPath(Silica.Path(elements: commands.map(\.element)), transform: transform(t) ?? .identity)
     }
 
-    /// An ellipse as four cubic curves, from the rect's right middle going
-    /// counterclockwise, as CoreGraphics draws it.
-    static func ellipse(_ r: CGRect) -> [PathCommand] {
-        let k = 0.5522847498307936
-        let x = Double(r.origin.x), y = Double(r.origin.y), w = Double(r.size.width), h = Double(r.size.height)
-        let cx = x + w / 2, cy = y + h / 2
-        let rx = w / 2, ry = h / 2
-        return [.move(cx + rx, cy),
-                .curve(cx + rx, cy + k * ry, cx + k * rx, cy + ry, cx, cy + ry),
-                .curve(cx - k * rx, cy + ry, cx - rx, cy + k * ry, cx - rx, cy),
-                .curve(cx - rx, cy - k * ry, cx - k * rx, cy - ry, cx, cy - ry),
-                .curve(cx + k * rx, cy - ry, cx + rx, cy - k * ry, cx + rx, cy),
-                .close]
-    }
-
-    static func rect(_ r: CGRect) -> [PathCommand] {
-        let x = Double(r.origin.x), y = Double(r.origin.y), w = Double(r.size.width), h = Double(r.size.height)
-        return [.move(x, y), .line(x + w, y), .line(x + w, y + h), .line(x, y + h), .close]
-    }
-
-    /// An arc as cubic curves of at most a quarter turn each.
-    static func arc(_ cx: Double, _ cy: Double, _ radius: Double, _ start: Double, _ end: Double, clockwise: Bool,
-                    hasCurrentPoint: Bool) -> [PathCommand] {
-        var sweep = end - start
-        if clockwise { if sweep > 0 { sweep -= 2 * .pi * (sweep / (2 * .pi)).rounded(.up) } }
-        else if sweep < 0 { sweep += 2 * .pi * (-sweep / (2 * .pi)).rounded(.up) }
-        let first = (cx + radius * cos(start), cy + radius * sin(start))
-        var commands: [PathCommand] = [hasCurrentPoint ? .line(first.0, first.1) : .move(first.0, first.1)]
-        let segments = max(1, Int((abs(sweep) / (.pi / 2)).rounded(.up)))
-        let step = sweep / Double(segments)
-        let k = 4.0 / 3.0 * tan(step / 4)
-        var angle = start
-        for _ in 0..<segments {
-            let a1 = angle, a2 = angle + step
-            let p1 = (cx + radius * cos(a1), cy + radius * sin(a1)), p2 = (cx + radius * cos(a2), cy + radius * sin(a2))
-            commands.append(.curve(p1.0 - k * radius * sin(a1), p1.1 + k * radius * cos(a1),
-                                   p2.0 + k * radius * sin(a2), p2.1 - k * radius * cos(a2), p2.0, p2.1))
-            angle = a2
-        }
-        return commands
-    }
-
-    static func roundedRect(_ r: CGRect, _ rx: Double, _ ry: Double) -> [PathCommand] {
-        let x = Double(r.origin.x), y = Double(r.origin.y), w = Double(r.size.width), h = Double(r.size.height)
-        guard rx > 0, ry > 0 else { return rect(r) }
-        let k = 0.5522847498307936
-        return [.move(x + rx, y), .line(x + w - rx, y),
-                .curve(x + w - rx + k * rx, y, x + w, y + ry - k * ry, x + w, y + ry), .line(x + w, y + h - ry),
-                .curve(x + w, y + h - ry + k * ry, x + w - rx + k * rx, y + h, x + w - rx, y + h), .line(x + rx, y + h),
-                .curve(x + rx - k * rx, y + h, x, y + h - ry + k * ry, x, y + h - ry), .line(x, y + ry),
-                .curve(x, y + ry - k * ry, x + rx - k * rx, y, x + rx, y), .close]
+    static func edit(_ path: Ref?, _ t: UnsafePointer<CGAffineTransform>?, _ body: (inout Silica.Path) -> Void) {
+        state(path)?.storage.append(transform: transform(t), body)
     }
 }
 
 @c(_CGPathGetTypeID) public func CGPathGetTypeID() -> UInt { 80 }
 @c(_CGPathCreateMutable) public func CGPathCreateMutable() -> Ref { Paths.make() }
-@c(_CGPathCreateCopy) public func CGPathCreateCopy(_ path: Ref?) -> Ref? { Paths.state(path).map { Paths.make($0.commands) } }
+@c(_CGPathCreateCopy) public func CGPathCreateCopy(_ path: Ref?) -> Ref? { Paths.state(path).map { Paths.make(path: $0.storage.path) } }
 @c(_CGPathCreateMutableCopy) public func CGPathCreateMutableCopy(_ path: Ref?) -> Ref? { CGPathCreateCopy(path) }
 
 @c(_CGPathCreateCopyByTransformingPath)
 public func CGPathCreateCopyByTransformingPath(_ path: Ref?, _ t: UnsafePointer<CGAffineTransform>?) -> Ref? {
-    guard let source = Paths.state(path) else { return nil }
-    let copy = Paths.make()
-    Paths.append(copy, t, source.commands)
-    return copy
+    Paths.state(path).map { Paths.make(path: $0.storage.path.applying(Paths.transform(t) ?? .identity)) }
+}
+
+@c(_CGPathCreateMutableCopyByTransformingPath)
+public func CGPathCreateMutableCopyByTransformingPath(_ path: Ref?, _ t: UnsafePointer<CGAffineTransform>?) -> Ref? {
+    CGPathCreateCopyByTransformingPath(path, t)
 }
 
 @DarwinC("_CGPathCreateWithRect")
 public func CGPathCreateWithRect(_ rect: CGRect, _ t: UnsafePointer<CGAffineTransform>?) -> Ref {
-    let path = Paths.make()
-    Paths.append(path, t, Paths.rect(CGRectStandardize(rect)))
-    return path
+    Paths.make(path: Silica.Path(Paths.rect(CGRectStandardize(rect))).applying(Paths.transform(t) ?? .identity))
 }
 
 @DarwinC("_CGPathCreateWithEllipseInRect")
 public func CGPathCreateWithEllipseInRect(_ rect: CGRect, _ t: UnsafePointer<CGAffineTransform>?) -> Ref {
-    let path = Paths.make()
-    Paths.append(path, t, Paths.ellipse(CGRectStandardize(rect)))
-    return path
+    Paths.make(path: Silica.Path(ellipseIn: Paths.rect(CGRectStandardize(rect))).applying(Paths.transform(t) ?? .identity))
 }
 
 @DarwinC("_CGPathCreateWithRoundedRect")
 public func CGPathCreateWithRoundedRect(_ rect: CGRect, _ rx: CGFloat, _ ry: CGFloat, _ t: UnsafePointer<CGAffineTransform>?) -> Ref {
-    let path = Paths.make()
-    Paths.append(path, t, Paths.roundedRect(CGRectStandardize(rect), Double(rx), Double(ry)))
-    return path
+    let path = Silica.Path(roundedRect: Paths.rect(CGRectStandardize(rect)), cornerSize: Silica.Size(width: Double(rx), height: Double(ry)))
+    return Paths.make(path: path.applying(Paths.transform(t) ?? .identity))
 }
 
 @DarwinC("_CGPathMoveToPoint")
-public func CGPathMoveToPoint(_ path: Ref?, _ t: UnsafePointer<CGAffineTransform>?, _ x: CGFloat, _ y: CGFloat) { Paths.append(path, t, [.move(Double(x), Double(y))]) }
+public func CGPathMoveToPoint(_ path: Ref?, _ t: UnsafePointer<CGAffineTransform>?, _ x: CGFloat, _ y: CGFloat) { Paths.edit(path, t) { $0.move(to: Silica.Point(x: Double(x), y: Double(y))) } }
 
 @DarwinC("_CGPathAddLineToPoint")
-public func CGPathAddLineToPoint(_ path: Ref?, _ t: UnsafePointer<CGAffineTransform>?, _ x: CGFloat, _ y: CGFloat) { Paths.append(path, t, [.line(Double(x), Double(y))]) }
+public func CGPathAddLineToPoint(_ path: Ref?, _ t: UnsafePointer<CGAffineTransform>?, _ x: CGFloat, _ y: CGFloat) { Paths.edit(path, t) { $0.addLine(to: Silica.Point(x: Double(x), y: Double(y))) } }
 
 @DarwinC("_CGPathAddQuadCurveToPoint")
 public func CGPathAddQuadCurveToPoint(_ path: Ref?, _ t: UnsafePointer<CGAffineTransform>?, _ cx: CGFloat, _ cy: CGFloat, _ x: CGFloat, _ y: CGFloat) {
-    Paths.append(path, t, [.quad(Double(cx), Double(cy), Double(x), Double(y))])
+    Paths.edit(path, t) { $0.addQuadCurve(to: Silica.Point(x: Double(x), y: Double(y)), control: Silica.Point(x: Double(cx), y: Double(cy))) }
 }
 
 @DarwinC("_CGPathAddCurveToPoint")
 public func CGPathAddCurveToPoint(_ path: Ref?, _ t: UnsafePointer<CGAffineTransform>?, _ c1x: CGFloat, _ c1y: CGFloat, _ c2x: CGFloat,
                                   _ c2y: CGFloat, _ x: CGFloat, _ y: CGFloat) {
-    Paths.append(path, t, [.curve(Double(c1x), Double(c1y), Double(c2x), Double(c2y), Double(x), Double(y))])
+    Paths.edit(path, t) { $0.addCurve(to: Silica.Point(x: Double(x), y: Double(y)), control1: Silica.Point(x: Double(c1x), y: Double(c1y)), control2: Silica.Point(x: Double(c2x), y: Double(c2y))) }
 }
 
-@c(_CGPathCloseSubpath) public func CGPathCloseSubpath(_ path: Ref?) { Paths.append(path, nil, [.close]) }
+@c(_CGPathCloseSubpath) public func CGPathCloseSubpath(_ path: Ref?) { Paths.edit(path, nil) { $0.closeSubpath() } }
 
 @DarwinC("_CGPathAddRect")
 public func CGPathAddRect(_ path: Ref?, _ t: UnsafePointer<CGAffineTransform>?, _ rect: CGRect) {
-    Paths.append(path, t, Paths.rect(CGRectStandardize(rect)))
+    Paths.edit(path, t) { $0.addRect(Paths.rect(CGRectStandardize(rect))) }
 }
 
 @c(_CGPathAddRects)
@@ -1105,60 +1046,30 @@ public func CGPathAddLines(_ path: Ref?, _ t: UnsafePointer<CGAffineTransform>?,
 
 @DarwinC("_CGPathAddEllipseInRect")
 public func CGPathAddEllipseInRect(_ path: Ref?, _ t: UnsafePointer<CGAffineTransform>?, _ rect: CGRect) {
-    Paths.append(path, t, Paths.ellipse(CGRectStandardize(rect)))
+    Paths.edit(path, t) { $0.addEllipse(in: Paths.rect(CGRectStandardize(rect))) }
 }
 
 @DarwinC("_CGPathAddRoundedRect")
 public func CGPathAddRoundedRect(_ path: Ref?, _ t: UnsafePointer<CGAffineTransform>?, _ rect: CGRect, _ rx: CGFloat, _ ry: CGFloat) {
-    Paths.append(path, t, Paths.roundedRect(CGRectStandardize(rect), Double(rx), Double(ry)))
+    Paths.edit(path, t) { $0.addRoundedRect(in: Paths.rect(CGRectStandardize(rect)), cornerSize: Silica.Size(width: Double(rx), height: Double(ry))) }
 }
 
 @DarwinC("_CGPathAddArc")
 public func CGPathAddArc(_ path: Ref?, _ t: UnsafePointer<CGAffineTransform>?, _ x: CGFloat, _ y: CGFloat, _ radius: CGFloat,
                          _ start: CGFloat, _ end: CGFloat, _ clockwise: Bool) {
-    let hasCurrent = Paths.state(path)?.current != nil
-    Paths.append(path, t, Paths.arc(Double(x), Double(y), Double(radius), Double(start), Double(end), clockwise: clockwise, hasCurrentPoint: hasCurrent))
+    Paths.edit(path, t) {
+        $0.addArc(center: Silica.Point(x: Double(x), y: Double(y)), radius: Double(radius),
+                  startAngle: Double(start), endAngle: Double(end), clockwise: clockwise)
+    }
 }
 
-/// An arc of `radius` tangent to the line from the current point to
-/// (x1, y1) and to the line from there to (x2, y2), with a line to its
-/// start, as CGContextAddArcToPoint draws. In the path's coordinates
-/// before `t`: the current point is taken back through it.
 @DarwinC("_CGPathAddArcToPoint")
 public func CGPathAddArcToPoint(_ path: Ref?, _ t: UnsafePointer<CGAffineTransform>?, _ x1: CGFloat, _ y1: CGFloat,
                                 _ x2: CGFloat, _ y2: CGFloat, _ radius: CGFloat) {
-    guard let state = Paths.state(path) else { return }
-    guard let stored = state.current else {
-        Paths.append(path, t, [.move(Double(x1), Double(y1))])
-        return
+    Paths.edit(path, t) {
+        $0.addArc(tangent1End: Silica.Point(x: Double(x1), y: Double(y1)),
+                  tangent2End: Silica.Point(x: Double(x2), y: Double(y2)), radius: Double(radius))
     }
-    var current = CGPoint(x: CGFloat(stored.0), y: CGFloat(stored.1))
-    if let t { current = CGPointApplyAffineTransform(current, CGAffineTransformInvert(t.pointee)) }
-    let (p0x, p0y) = (Double(current.x), Double(current.y))
-    let (p1x, p1y, p2x, p2y, r) = (Double(x1), Double(y1), Double(x2), Double(y2), Double(radius))
-    // Unit vectors from the corner along each line.
-    let (ax, ay) = (p0x - p1x, p0y - p1y), (bx, by) = (p2x - p1x, p2y - p1y)
-    let la = (ax * ax + ay * ay).squareRoot(), lb = (bx * bx + by * by).squareRoot()
-    let cross = ax * by - ay * bx
-    guard r > 0, la > 0, lb > 0, abs(cross) > 1e-9 * la * lb else {
-        Paths.append(path, t, [.line(p1x, p1y)])
-        return
-    }
-    let (ux, uy, vx, vy) = (ax / la, ay / la, bx / lb, by / lb)
-    let angle = acos(max(-1, min(1, ux * vx + uy * vy)))
-    let along = r / tan(angle / 2)
-    let (t1x, t1y, t2x, t2y) = (p1x + ux * along, p1y + uy * along, p1x + vx * along, p1y + vy * along)
-    let (bisectX, bisectY) = (ux + vx, uy + vy)
-    let lbisect = (bisectX * bisectX + bisectY * bisectY).squareRoot()
-    let distance = r / sin(angle / 2)
-    let (cx, cy) = (p1x + bisectX / lbisect * distance, p1y + bisectY / lbisect * distance)
-    let start = atan2(t1y - cy, t1x - cx), end = atan2(t2y - cy, t2x - cx)
-    // Turning toward the corner's other side: the short way round.
-    let clockwise = cross > 0
-    Paths.append(path, t, [.line(t1x, t1y)] + Paths.arc(cx, cy, r, start, end, clockwise: clockwise, hasCurrentPoint: true).filter {
-        if case .move = $0 { return false }
-        return true
-    })
 }
 
 @DarwinC("_CGPathAddRelativeArc")
@@ -1173,45 +1084,47 @@ public func CGPathAddPath(_ path: Ref?, _ t: UnsafePointer<CGAffineTransform>?, 
     Paths.append(path, t, other.commands)
 }
 
-@c(_CGPathIsEmpty) public func CGPathIsEmpty(_ path: Ref?) -> Bool { Paths.state(path)?.commands.isEmpty ?? true }
+@c(_CGPathIsEmpty)
+public func CGPathIsEmpty(_ path: Ref?) -> Bool { Paths.state(path)?.storage.path.isEmpty ?? true }
 
 @c(_CGPathIsRect)
 public func CGPathIsRect(_ path: Ref?, _ rect: UnsafeMutablePointer<CGRect>?) -> Bool {
-    guard let commands = Paths.state(path)?.commands, commands.count == 5,
-          case .move(let x, let y) = commands[0], case .line(let x2, let y2) = commands[2] else { return false }
-    rect?.pointee = CGRectStandardize(CGRect(origin: CGPoint(x: CGFloat(x), y: CGFloat(y)),
-                                             size: CGSize(width: CGFloat(x2 - x), height: CGFloat(y2 - y))))
+    guard let bounds = Paths.state(path)?.storage.rectangle else { return false }
+    rect?.pointee = Paths.rectangle(bounds)
     return true
 }
 
 @c(_CGPathEqualToPath)
-public func CGPathEqualToPath(_ a: Ref?, _ b: Ref?) -> Bool { Paths.state(a)?.commands == Paths.state(b)?.commands }
+public func CGPathEqualToPath(_ a: Ref?, _ b: Ref?) -> Bool {
+    Paths.state(a)?.storage.path == Paths.state(b)?.storage.path
+}
 
 @DarwinC("_CGPathGetCurrentPoint")
 public func CGPathGetCurrentPoint(_ path: Ref?) -> CGPoint {
-    let point = Paths.state(path)?.current ?? (0, 0)
-    return CGPoint(x: CGFloat(point.0), y: CGFloat(point.1))
+    guard let point = Paths.state(path)?.storage.path.currentPoint else { return CGPoint(x: 0, y: 0) }
+    return CGPoint(x: CGFloat(point.x), y: CGFloat(point.y))
 }
 
-/// The smallest rect holding every point, control points included.
 @DarwinC("_CGPathGetBoundingBox")
 public func CGPathGetBoundingBox(_ path: Ref?) -> CGRect {
-    guard let points = Paths.state(path)?.points, !points.isEmpty else {
+    guard let value = Paths.state(path)?.storage.path, !value.isEmpty else {
         return CGRect(origin: CGPoint(x: .infinity, y: .infinity), size: CGSize(width: 0, height: 0))
     }
-    let xs = points.map { CGFloat($0.0) }, ys = points.map { CGFloat($0.1) }
-    return CGRect(origin: CGPoint(x: xs.min()!, y: ys.min()!), size: CGSize(width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!))
+    return Paths.rectangle(value.controlPointBounds)
 }
 
-@DarwinC("_CGPathGetPathBoundingBox") public func CGPathGetPathBoundingBox(_ path: Ref?) -> CGRect { CGPathGetBoundingBox(path) }
+@DarwinC("_CGPathGetPathBoundingBox")
+public func CGPathGetPathBoundingBox(_ path: Ref?) -> CGRect {
+    guard let value = Paths.state(path)?.storage.path, !value.isEmpty else {
+        return CGRect(origin: CGPoint(x: .infinity, y: .infinity), size: CGSize(width: 0, height: 0))
+    }
+    return Paths.rectangle(value.boundingRect)
+}
 
-/// Fill containment, through a scratch canvas.
 @DarwinC("_CGPathContainsPoint")
 public func CGPathContainsPoint(_ path: Ref?, _ t: UnsafePointer<CGAffineTransform>?, _ point: CGPoint, _ evenOdd: Bool) -> Bool {
-    guard let commands = Paths.state(path)?.commands, let canvas = Canvas(width: 1, height: 1) else { return false }
-    canvas.add(commands)
-    let p = t.map { _ in Paths.apply(t, Double(point.x), Double(point.y)) } ?? (Double(point.x), Double(point.y))
-    return canvas.pathContains(p.0, p.1, evenOdd: evenOdd)
+    let point = Silica.Point(x: Double(point.x), y: Double(point.y)).applying(Paths.transform(t) ?? .identity)
+    return Paths.state(path)?.storage.path.contains(point, using: evenOdd ? .evenOdd : .winding) ?? false
 }
 
 /// CGPathElement { type; points }, one call per element.
