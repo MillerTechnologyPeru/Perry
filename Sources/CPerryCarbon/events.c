@@ -915,6 +915,11 @@ static uint16_t mac_key(uint16_t unit) {
     }
 }
 
+/// The last mouse down the program had, which MenuSelect follows.
+static id last_mouse_down;
+/// One AppKit has had already, from MenuSelect.
+static bool mouse_down_taken;
+
 static EventRef convert_event(id nsevent, bool consume) {
     unsigned long type = ns_type(nsevent);
     unsigned long flags = ((unsigned long (*)(id, SEL))objc_send)(nsevent, SELECTOR("modifierFlags"));
@@ -1041,6 +1046,11 @@ static EventRef convert_event(id nsevent, bool consume) {
     if (consume) {
         modifiers = flagsCarbon;
         buttons = chord;
+        if (type == NSLeftMouseDown) {
+            if (last_mouse_down) SEND(last_mouse_down, "release");
+            last_mouse_down = SEND(nsevent, "retain");
+            mouse_down_taken = false;
+        }
     }
     if (event) event->nsevent = nsevent;
     return event;
@@ -1089,6 +1099,7 @@ EventRef carbon_AcquireFirstMatchingEventInQueue(void *queue, size_t count, cons
 
 /// The next of AppKit's events, waiting at most `timeout` seconds.
 static id matching_nsevent(double timeout, unsigned long mask, bool dequeue) {
+    carbon_show_drawn_windows(timeout);
     if (carbon_yield_for_events() && timeout > 1.0 / 60) timeout = 1.0 / 60;
     id application = carbon_application();
     id date = timeout <= 0 ? SEND(CLASS("NSDate"), "distantPast")
@@ -1176,6 +1187,21 @@ OSStatus carbon_TrackMouseLocation(CGrafPtr port, Point *point, uint16_t *result
     return carbon_TrackMouseLocationWithOptions(port, 0, INFINITY, point, NULL, result);
 }
 
+bool carbon_menu_bar_track(void) {
+    if (!last_mouse_down || mouse_down_taken) return false;
+    WindowRef window = event_window(last_mouse_down);
+    if (!window) return false;
+    NSPoint point = ((NSPoint (*)(id, SEL))objc_send_stret)(last_mouse_down, SELECTOR("locationInWindow"));
+    if (!((signed char (*)(id, SEL, NSPoint))objc_send)(window->nswindow, SELECTOR("_perryMenuBarContainsPoint:"), point)) return false;
+    mouse_down_taken = true;
+    carbon_show_drawn_windows(1);
+    ((void (*)(id, SEL, id))objc_send)(carbon_application(), SELECTOR("sendEvent:"), last_mouse_down);
+    // The menu's own loop had the button come up.
+    unsigned long pressed = ((unsigned long (*)(id, SEL))objc_send)(CLASS("NSEvent"), SELECTOR("pressedMouseButtons"));
+    buttons = (buttons & ~1u) | (pressed & 1 ? 1 : 0);
+    return true;
+}
+
 bool carbon_track_mouse(Point *global) {
     id nsevent = next_nsevent(1.0 / 60);
     // The event is read for what it says of the button and the keys, and
@@ -1212,8 +1238,9 @@ static void dispatch(id nsevent) {
     (void)status;
     bool typed = carbon_text_events.typed;
     carbon_text_events = saved;
-    // A key a handler gave TXNKeyDown is in the text already.
-    if (!typed) ((void (*)(id, SEL, id))objc_send)(carbon_application(), SELECTOR("sendEvent:"), nsevent);
+    // A key a handler gave TXNKeyDown is in the text already, and a click
+    // one gave MenuSelect has opened its menu.
+    if (!typed && !(mouse_down_taken && nsevent == last_mouse_down)) ((void (*)(id, SEL, id))objc_send)(carbon_application(), SELECTOR("sendEvent:"), nsevent);
 }
 
 static uint16_t key_unit(EventRef event) {
