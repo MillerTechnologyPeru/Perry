@@ -67,7 +67,8 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
     }
     // Darwin splits classes such as NSArray between CoreFoundation and
     // Foundation; one provider keeps a single copy of each.
-    if (strstr(install_name, "/CoreFoundation.framework/")) {
+    if (strstr(install_name, "/CoreFoundation.framework/") ||
+        strstr(install_name, "/RunningBoardServices.framework/")) {
         snprintf(out, out_size, "Foundation");
         return true;
     }
