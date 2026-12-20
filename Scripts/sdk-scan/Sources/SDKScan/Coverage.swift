@@ -187,7 +187,7 @@ public struct CoverageReport: Codable, Equatable, Sendable {
     }
 
     private static func headerDeclarationKey(_ declaration: Declaration) -> String {
-        [declaration.header, declaration.kind, declaration.name].joined(separator: "\u{1F}")
+        [URL(fileURLWithPath: declaration.header).lastPathComponent, declaration.kind, declaration.name].joined(separator: "\u{1F}")
     }
 
     private static func label(_ declaration: Declaration) -> String {
