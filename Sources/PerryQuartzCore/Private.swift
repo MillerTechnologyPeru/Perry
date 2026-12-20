@@ -12,6 +12,12 @@ public func CALayerGetSuperlayer(_ layer: UnsafeMutableRawPointer?) -> UnsafeMut
     layer.flatMap { CALayer.state(of: $0).superlayer }
 }
 
+/// The layer's delegate, not retained.
+@c(_CALayerGetDelegate)
+public func CALayerGetDelegate(_ layer: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    layer.flatMap { CALayer.state(of: $0).delegate }
+}
+
 /// Maps geometry from `from` (an ancestor) down to `to`: calls `unmap` with
 /// each layer's transform to its superlayer, from `to` up to `from`.
 /// Without a common ancestor nothing is mapped.
