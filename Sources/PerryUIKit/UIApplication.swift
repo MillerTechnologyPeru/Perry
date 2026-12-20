@@ -54,6 +54,10 @@ open class UIApplication: UIResponder {
     @ObjCClassMethod("sharedApplication")
     static func sharedApplication() -> UIApplication? { Application.shared }
 
+    /// The default launch performance test name used by UIKit clients.
+    @ObjCMethod("_launchTestName")
+    final func launchTestName() -> String { "launch" }
+
     /// Perry's: ends the app as closing its window does, through the
     /// background and termination, for a controller's quit buttons.
     @ObjCMethod("_perryTerminate") func perryTerminate() { Lifecycle.terminate() }
