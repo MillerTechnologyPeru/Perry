@@ -1,5 +1,6 @@
 import CPerryGeometry
 import PerryObjCInterop
+import QuartzCorePrivate
 
 // CAEmitterLayer and CAEmitterCell: a particle system. No particles are
 // drawn; the layer and its cells keep what they are given, so an app that
@@ -75,6 +76,7 @@ open class CAEmitterCell: NSObject {
     var color: UnsafeMutableRawPointer?
     var cells: NSObject?
     var numbers: [String: Double] = [:]
+    var timing = AnimationTiming()
 
     @ObjCMethod("init") public required override init() { super.init() }
 
@@ -98,6 +100,23 @@ open class CAEmitterCell: NSObject {
         self.color = color.flatMap { ObjCRuntime.retain($0) }
         if let old { ObjCRuntime.release(old) }
     }
+
+    @ObjCMethod("beginTime") func beginTime() -> Double { timing.beginTime }
+    @ObjCMethod("setBeginTime:") func setBeginTime(_ value: Double) { timing.beginTime = value }
+    @ObjCMethod("duration") func duration() -> Double { timing.duration }
+    @ObjCMethod("setDuration:") func setDuration(_ value: Double) { timing.duration = value }
+    @ObjCMethod("speed") func speed() -> Float { timing.speed }
+    @ObjCMethod("setSpeed:") func setSpeed(_ value: Float) { timing.speed = value }
+    @ObjCMethod("timeOffset") func timeOffset() -> Double { timing.timeOffset }
+    @ObjCMethod("setTimeOffset:") func setTimeOffset(_ value: Double) { timing.timeOffset = value }
+    @ObjCMethod("repeatCount") func repeatCount() -> Float { timing.repeatCount }
+    @ObjCMethod("setRepeatCount:") func setRepeatCount(_ value: Float) { timing.repeatCount = value }
+    @ObjCMethod("repeatDuration") func repeatDuration() -> Double { timing.repeatDuration }
+    @ObjCMethod("setRepeatDuration:") func setRepeatDuration(_ value: Double) { timing.repeatDuration = value }
+    @ObjCMethod("autoreverses") func autoreverses() -> Bool { timing.autoreverses }
+    @ObjCMethod("setAutoreverses:") func setAutoreverses(_ value: Bool) { timing.autoreverses = value }
+    @ObjCMethod("fillMode") func fillMode() -> String { timing.fillMode }
+    @ObjCMethod("setFillMode:") func setFillMode(_ value: String) { timing.fillMode = value }
 
     @ObjCMethod("birthRate") func birthRate() -> Float { Float(numbers["birthRate"] ?? 0) }
     @ObjCMethod("setBirthRate:") func setBirthRate(_ value: Float) { numbers["birthRate"] = Double(value) }
