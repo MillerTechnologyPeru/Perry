@@ -1092,7 +1092,7 @@ if Context.environment["PERRY_ANDROID"] == "1" {
     // place of Silica's Cairo renderer.
     if Context.environment["PERRY_ANDROID_CANVAS"] == "1" {
         for target in package.targets where target.name == "PerryCoreGraphics" {
-            target.dependencies.append(.product(name: "AndroidSilica", package: "Android"))
+            target.dependencies += [.product(name: "AndroidSilica", package: "Android"), .product(name: "SwiftJavaStatic", package: "swift-java")]
             target.swiftSettings = (target.swiftSettings ?? []) + [.define("PERRY_ANDROID_CANVAS")]
         }
     }
