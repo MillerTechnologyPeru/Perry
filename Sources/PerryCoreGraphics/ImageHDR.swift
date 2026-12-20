@@ -42,7 +42,7 @@ private func calculatedStats(_ image: Ref?) -> (headroom: Float, averageLightLev
     guard let state = Images.state(image), let layout = state.layout,
           let bytes = DataProviders.bytes(state.provider) else { return (0, 0) }
     return ImageMetadata.measured(layout: layout, data: Data(bytes), space: ColorSpaces.state(state.space)?.descriptor,
-                                  decode: state.decode?.map(Double.init))
+                                  decode: state.decode?.map { Double($0) })
 }
 
 @c(_CGImageCalculateContentHeadroom)
