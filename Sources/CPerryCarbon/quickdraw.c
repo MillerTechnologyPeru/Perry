@@ -957,6 +957,7 @@ void carbon_PlotCIcon(const Rect *rect, ColorIconHandle handle) {
         }
     }
     free(pieces);
+    port->drawn = true;
 }
 
 OSErr carbon_PlotCIconHandle(const Rect *rect, int16_t alignment, int16_t transform, ColorIconHandle handle)
