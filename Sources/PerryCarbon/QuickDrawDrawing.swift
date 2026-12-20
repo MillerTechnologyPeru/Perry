@@ -73,6 +73,7 @@ func withDrawingPort(_ body: (Graphite2D.Port) -> Void) {
     drawing.regionRecording = recording?.region
     drawing.openPolygon = recording?.polygon
     body(drawing)
+    carbon_current_port()?.pointee.drawn = true
     recording?.region = drawing.regionRecording
     recording?.polygon = drawing.openPolygon
 }
