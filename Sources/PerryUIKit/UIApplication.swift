@@ -64,6 +64,18 @@ open class UIApplication: UIResponder {
     @ObjCMethod("setDelegate:")
     func setDelegate(_ delegate: NSObject?) { Application.delegate = delegate }
 
+    /// Delivers the completion after the pending UIKit layout/commit pass.
+    @ObjCMethod("installCACommitCompletionBlock:")
+    final func installCACommitCompletionBlock(_ block: ObjCBlock?) {
+        guard let block else { return }
+        Updates.afterPass { Blocks.call(block) }
+    }
+
+    @ObjCMethod("_performBlockAfterCATransactionCommits:")
+    final func performBlockAfterCATransactionCommits(_ block: ObjCBlock?) {
+        installCACommitCompletionBlock(block)
+    }
+
     @ObjCMethod("isSuspended") final func isSuspended() -> Bool { Application.state == .background }
 
     @ObjCMethod("applicationState")
