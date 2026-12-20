@@ -34,6 +34,15 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
     return true
 }
 
+func providerDidStart(_ info: perry_startup_info) {
+    if ObjCRuntime.protocolObject("CAMediaTiming") != nil {
+        ObjCRuntime.addProtocol(named: "CAMediaTiming", to: CAEmitterCell.objCClass)
+    }
+    for name in ["NSCopying", "NSSecureCoding"] where ObjCRuntime.protocolObject(name) != nil {
+        ObjCRuntime.addProtocol(named: name, to: CAEDRMetadata.objCClass)
+    }
+}
+
 /// QuartzCore's structure constants, which the loader asks for while
 /// binding images.
 func providerSymbol(_ name: String) -> UnsafeMutableRawPointer? { StructureConstants.values[name] }
