@@ -279,6 +279,7 @@ final class ButtonState: ObjectState {
     var symbolConfigurations: [UInt: NSObject] = [:]
     var pointerInteractionEnabled = false
     var explicitTitles: [UInt: String] = [:]
+    var preferredMenuElementOrder = 0
 }
 
 @ObjCClass("UIButton")
@@ -465,6 +466,10 @@ open class UIButton: UIControl {
             update()
         }
     }
+    @ObjCMethod("preferredMenuElementOrder")
+    final func preferredMenuElementOrder() -> Int { button.preferredMenuElementOrder }
+    @ObjCMethod("setPreferredMenuElementOrder:")
+    final func setPreferredMenuElementOrder(_ order: Int) { button.preferredMenuElementOrder = order }
     @ObjCMethod("showsMenuAsPrimaryAction") func showsMenuAsPrimaryAction() -> Bool { button.showsMenuAsPrimaryAction }
     @ObjCMethod("setShowsMenuAsPrimaryAction:")
     func setShowsMenuAsPrimaryAction(_ shows: Bool) {
