@@ -185,7 +185,7 @@ let package = Package(
         // SpriteKit's physics (Box2D v3 in Swift), keyframes, timing curves and particles, shared with swift-sprite.
         .package(url: "https://github.com/PureSwift/swift-sprite.git", branch: "master"),
         // Silica: CoreGraphics' drawing model in Swift, and its Cairo renderer.
-        .package(url: "https://github.com/PureSwift/Silica.git", branch: "master"),
+        .package(url: "https://github.com/PureSwift/Silica.git", exact: "3.2.1"),
         // Graphite: the Mac Toolbox in Swift, which Carbon's provider is moving onto.
         // Its FreeType trait, on by default, draws QuickDraw's text in the fonts installed.
         .package(url: "https://github.com/PureSwift/Graphite.git", branch: "master"),
@@ -194,7 +194,7 @@ let package = Package(
         .package(url: "https://github.com/PureSwift/Cairo.git", from: "1.4.0"),
         .package(url: "https://github.com/PureSwift/FontConfig.git", from: "2.0.0"),
         // Core Text's lines: shaping with HarfBuzz, directions and breaks.
-        .package(url: "https://github.com/PureSwift/swift-text.git", branch: "master"),
+        .package(url: "https://github.com/PureSwift/swift-text.git", exact: "0.1.2"),
         // Cacao's engine: the display list QuartzCore's layers are drawn as,
         // and its compositor on an SDL renderer; and its settings portal
         // client, which AppKit's appearance follows.
