@@ -1,6 +1,7 @@
 import CPerryGeometry
 import CPerryFoundation
 import FoundationEssentials
+import FoundationPrivate
 import Glibc
 import PerryObjCInterop
 
@@ -8,15 +9,15 @@ import PerryObjCInterop
 
 /// An NSValue's bytes and type.
 final class ValueStorage {
-    let bytes: [UInt8]
-    let type: String
+    let boxed: BoxedValue?
+    var bytes: [UInt8] { boxed?.bytes ?? [] }
+    var type: String { boxed?.type ?? "" }
     /// objCType: valid as long as the value.
     let cType: UnsafeMutablePointer<CChar>
 
     init(bytes: [UInt8], type: String) {
-        self.bytes = bytes
-        self.type = type
-        cType = strdup(type)
+        boxed = BoxedValue(bytes: bytes, type: type)
+        cType = strdup(boxed?.type ?? "")
     }
 
     deinit {
@@ -49,102 +50,21 @@ enum Values {
     }
 }
 
-/// Sizes of Objective-C type encodings, laid out as C lays out the types on
-/// arm64 (pointers are a word in a 32-bit program): "i" is 4 bytes, "{_NSRange=QQ}" 16, "[4c]" 4.
+/// Adapts the shared layout parser to a stream of method and archive types.
 enum TypeEncoding {
     static func size(of encoding: String) -> Int? {
-        var parser = Parser(bytes: Array(encoding.utf8))
-        guard let (size, _) = parser.type(), parser.index == parser.bytes.count else { return nil }
-        return size
+        ObjectiveCTypeLayout.size(of: encoding)
     }
 
     struct Parser {
         let bytes: [UInt8]
         var index = 0
 
-        /// What an object, a class, a selector or a pointer takes.
-        static let word = MemoryLayout<UnsafeRawPointer>.size
-
-        private var current: Character? { index < bytes.count ? Character(UnicodeScalar(bytes[index])) : nil }
-
-        private mutating func number() -> Int {
-            var value = 0
-            while let c = current, let digit = c.wholeNumberValue {
-                value = value * 10 + digit
-                index += 1
-            }
-            return value
-        }
-
-        private static func align(_ value: Int, _ alignment: Int) -> Int {
-            (value + alignment - 1) / alignment * alignment
-        }
-
-        /// One type: its size and alignment.
         mutating func type() -> (Int, Int)? {
-            // Qualifiers: const, in, inout, out, bycopy, byref, oneway, atomic.
-            while let c = current, "rnNoORVAj".contains(c) { index += 1 }
-            guard let c = current else { return nil }
-            index += 1
-            switch c {
-            case "c", "C", "B": return (1, 1)
-            case "s", "S": return (2, 2)
-            case "i", "I", "l", "L", "f": return (4, 4)
-            case "q", "Q", "d", "D": return (8, 8)
-            case "*", "#", ":": return (Self.word, Self.word)
-            case "v": return (0, 1)
-            case "@":
-                if current == "?" {
-                    index += 1                          // a block
-                    if current == "<" {
-                        index += 1
-                        while current != ">" {
-                            guard type() != nil else { return nil }
-                        }
-                        index += 1
-                    }
-                } else if current == "\"" {
-                    index += 1                          // @"ClassName"
-                    while let c = current, c != "\"" { index += 1 }
-                    index += 1
-                }
-                return (Self.word, Self.word)
-            case "^":
-                // A pointer to any type; only the pointee needs skipping.
-                guard type() != nil || current == "?" else { return nil }
-                if current == "?" { index += 1 }
-                return (Self.word, Self.word)
-            case "?":
-                return (0, 1)
-            case "[":
-                let count = number()
-                guard let (size, alignment) = type(), current == "]" else { return nil }
-                index += 1
-                return (count * size, alignment)
-            case "{", "(":
-                let close: Character = c == "{" ? "}" : ")"
-                // The tag name, then "=" and the members, which may be absent.
-                while let c = current, c != "=", c != close { index += 1 }
-                var size = 0, alignment = 1
-                if current == "=" {
-                    index += 1
-                    // A struct lays its members out in order; a union overlaps them.
-                    while current != close, current != nil {
-                        guard let (memberSize, memberAlignment) = type() else { return nil }
-                        alignment = max(alignment, memberAlignment)
-                        size = close == ")" ? max(size, memberSize) : Self.align(size, memberAlignment) + memberSize
-                    }
-                }
-                guard current == close else { return nil }
-                index += 1
-                return (Self.align(size, alignment), alignment)
-            case "b":
-                // A bit-field: counted as whole bytes.
-                let bits = number()
-                return ((bits + 7) / 8, 1)
-            default:
-                return nil
-            }
+            guard index < bytes.count,
+                  let layout = ObjectiveCTypeLayout(encoding: String(decoding: bytes[index...], as: UTF8.self)) else { return nil }
+            index += layout.consumedBytes
+            return (layout.size, layout.alignment)
         }
     }
 }
@@ -366,7 +286,7 @@ public class NSValue: NSObject {
     func isEqual(toValue other: NSValue?) -> Bool {
         guard let other else { return false }
         guard let a = storage, let b = Values.storage(other.objcObject) else { return other.objcObject == objcObject }
-        return a.type == b.type && a.bytes == b.bytes
+        return a.boxed == b.boxed
     }
 
     @ObjCMethod("isEqual:")
