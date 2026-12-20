@@ -170,6 +170,8 @@ public struct Declaration: Codable, Equatable, Sendable {
     public var container: String?
     /// `class`, `protocol`, `enum`, `struct` or `union`, from the USR.
     public var containerKind: String?
+    /// Whether a protocol member is required or optional.
+    public var protocolRequirement: String?
     /// clang's USR, unique per declaration.
     public var usr: String
     /// The declaration as the header writes it, comments left out.
