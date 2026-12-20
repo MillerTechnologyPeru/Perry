@@ -141,6 +141,7 @@ void carbon_DrawPicture(Handle picture, const Rect *frame) {
                         {(CGFloat)(frame->right - frame->left), (CGFloat)(frame->bottom - frame->top)}};
         draw(context, where, image);
         release_context(context);
+        port->drawn = true;
     }
     if (space && release_space) release_space(space);
     release_image(image);
