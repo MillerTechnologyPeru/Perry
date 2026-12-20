@@ -154,6 +154,9 @@ final class ViewState: ObjectState {
     var typedStorage: NSObject?
     var lastNotedTraits: UITraitCollection?
     var hasAddedConstraints = false
+    var explicitLayoutMargins: UIEdgeInsets?
+    var respectsSafeAreaForMargins = true
+    var preservesParentMargins = false
 }
 
 /// The default size of views a controller makes for itself, and of
@@ -1418,16 +1421,61 @@ open class UIView: UIResponder, UICoordinateSpace {
 
     @ObjCMethod("layoutMargins")
     func layoutMargins() -> UIEdgeInsets {
-        let safe = safeAreaInsets()
+        let safe = state.respectsSafeAreaForMargins ? safeAreaInsets() : .zero
         let side: CGFloat = state.viewController != nil ? 16 : 8
-        return UIEdgeInsets(top: safe.top + 8, left: max(safe.left, side), bottom: safe.bottom + 8, right: max(safe.right, side))
+        var margins = state.explicitLayoutMargins ?? UIEdgeInsets(top: safe.top + 8, left: side, bottom: safe.bottom + 8, right: side)
+        margins.top = max(safe.top, margins.top)
+        margins.left = max(safe.left, margins.left)
+        margins.bottom = max(safe.bottom, margins.bottom)
+        margins.right = max(safe.right, margins.right)
+        if state.preservesParentMargins, let parent = superview() {
+            let inherited = parent.sendLayoutMargins()
+            let bounds = parent.state.bounds, frame = state.frame
+            margins.top = max(margins.top, inherited.top - (frame.minY - bounds.minY))
+            margins.left = max(margins.left, inherited.left - (frame.minX - bounds.minX))
+            margins.bottom = max(margins.bottom, inherited.bottom - (bounds.maxY - frame.maxY))
+            margins.right = max(margins.right, inherited.right - (bounds.maxX - frame.maxX))
+        }
+        return margins
     }
 
-    @ObjCMethod("setLayoutMargins:") func setLayoutMargins(_ margins: UIEdgeInsets) {}
-    @ObjCMethod("insetsLayoutMarginsFromSafeArea") func insetsLayoutMarginsFromSafeArea() -> Bool { true }
-    @ObjCMethod("setInsetsLayoutMarginsFromSafeArea:") func setInsetsLayoutMarginsFromSafeArea(_ insets: Bool) {}
-    @ObjCMethod("preservesSuperviewLayoutMargins") func preservesSuperviewLayoutMargins() -> Bool { false }
-    @ObjCMethod("setPreservesSuperviewLayoutMargins:") func setPreservesSuperviewLayoutMargins(_ preserves: Bool) {}
+    @ObjCMethod("setLayoutMargins:") func setLayoutMargins(_ margins: UIEdgeInsets) {
+        state.explicitLayoutMargins = margins
+        marginsChanged()
+    }
+    @ObjCMethod("directionalLayoutMargins")
+    final func directionalLayoutMargins() -> UIEdgeInsets {
+        let margins = sendLayoutMargins()
+        if traitCollection().layoutDirection() == 1 {
+            return UIEdgeInsets(top: margins.top, left: margins.right, bottom: margins.bottom, right: margins.left)
+        }
+        return margins
+    }
+    @ObjCMethod("setDirectionalLayoutMargins:")
+    final func setDirectionalLayoutMargins(_ margins: UIEdgeInsets) {
+        if traitCollection().layoutDirection() == 1 {
+            setLayoutMargins(UIEdgeInsets(top: margins.top, left: margins.right, bottom: margins.bottom, right: margins.left))
+        } else {
+            setLayoutMargins(margins)
+        }
+    }
+    @ObjCMethod("insetsLayoutMarginsFromSafeArea") func insetsLayoutMarginsFromSafeArea() -> Bool { state.respectsSafeAreaForMargins }
+    @ObjCMethod("setInsetsLayoutMarginsFromSafeArea:") func setInsetsLayoutMarginsFromSafeArea(_ insets: Bool) {
+        guard state.respectsSafeAreaForMargins != insets else { return }
+        state.respectsSafeAreaForMargins = insets
+        marginsChanged()
+    }
+    @ObjCMethod("preservesSuperviewLayoutMargins") func preservesSuperviewLayoutMargins() -> Bool { state.preservesParentMargins }
+    @ObjCMethod("setPreservesSuperviewLayoutMargins:") func setPreservesSuperviewLayoutMargins(_ preserves: Bool) {
+        guard state.preservesParentMargins != preserves else { return }
+        state.preservesParentMargins = preserves
+        marginsChanged()
+    }
+    private func marginsChanged() {
+        setNeedsUpdateConstraints()
+        setNeedsLayout()
+        Send.void(objcObject, "layoutMarginsDidChange")
+    }
     @ObjCMethod("safeAreaInsetsDidChange") func safeAreaInsetsDidChange() {}
     @ObjCMethod("layoutMarginsDidChange") func layoutMarginsDidChange() {}
 
