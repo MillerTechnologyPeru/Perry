@@ -120,10 +120,24 @@ public struct CoverageReport: Codable, Equatable, Sendable {
 
         let expected = reference.declarations.filter { available($0.availability) }
         let actual = Dictionary(candidate.declarations.map { ($0.usr, $0) }, uniquingKeysWith: { first, _ in first })
+        // Clang includes the file name (and for macros the source offset) in
+        // USRs for typedefs and macros outside a system header. Compare these
+        // global declarations by their public name, kind and header instead
+        // when their compiler-generated identifiers differ.
+        let headerDeclarations = Dictionary(grouping: candidate.declarations.filter {
+            $0.kind == "typealias" || $0.kind == "macro"
+        }, by: Self.headerDeclarationKey)
+        func replacement(for declaration: Declaration) -> Declaration? {
+            if let exact = actual[declaration.usr] { return exact }
+            guard declaration.kind == "typealias" || declaration.kind == "macro",
+                  let matches = headerDeclarations[Self.headerDeclarationKey(declaration)],
+                  matches.count == 1 else { return nil }
+            return matches[0]
+        }
         expectedDeclarations = expected.count
-        missingDeclarations = expected.filter { actual[$0.usr] == nil }.map(Self.label).sorted()
+        missingDeclarations = expected.filter { replacement(for: $0) == nil }.map(Self.label).sorted()
         mismatchedDeclarations = expected.compactMap { declaration in
-            guard let replacement = actual[declaration.usr] else { return nil }
+            guard let replacement = replacement(for: declaration) else { return nil }
             let differences = Self.differences(declaration, replacement)
             return differences.isEmpty ? nil : DeclarationMismatch(usr: declaration.usr, name: Self.label(declaration), differences: differences)
         }.sorted { $0.usr < $1.usr }
@@ -170,6 +184,10 @@ public struct CoverageReport: Codable, Equatable, Sendable {
         otherReferenceExports = exports.subtracting(documented).sorted()
         referenceSkippedHeaders = reference.skippedHeaders.sorted()
         candidateSkippedHeaders = candidate.skippedHeaders.sorted()
+    }
+
+    private static func headerDeclarationKey(_ declaration: Declaration) -> String {
+        [declaration.header, declaration.kind, declaration.name].joined(separator: "\u{1F}")
     }
 
     private static func label(_ declaration: Declaration) -> String {
