@@ -51,6 +51,7 @@ final class ScrollViewState: ObjectState {
     var hiddenPocketEdges: UInt = 0
     var pocketsEnabled = false
     var adjustsInsetWhenScrollDisabled = true
+    var automaticContentOffsetAdjustmentEnabled = true
     var contentScrollsAlongXAxis: Bool?
     var contentScrollsAlongYAxis: Bool?
 }
@@ -185,6 +186,14 @@ open class UIScrollView: UIView {
         applyAdjustedInset()
     }
 
+    @ObjCMethod("_isAutomaticContentOffsetAdjustmentEnabled")
+    final func isAutomaticContentOffsetAdjustmentEnabled() -> Bool { scroll.automaticContentOffsetAdjustmentEnabled }
+
+    @ObjCMethod("_setAutomaticContentOffsetAdjustmentEnabled:")
+    final func setAutomaticContentOffsetAdjustmentEnabled(_ enabled: Bool) {
+        scroll.automaticContentOffsetAdjustmentEnabled = enabled
+    }
+
     @ObjCMethod("_adjustsContentInsetWhenScrollDisabled")
     final func adjustsContentInsetWhenScrollDisabled() -> Bool { scroll.adjustsInsetWhenScrollDisabled }
     @ObjCMethod("_setAdjustsContentInsetWhenScrollDisabled:")
@@ -240,10 +249,12 @@ open class UIScrollView: UIView {
         let old = scroll.appliedAdjustedInset, new = adjustedContentInset()
         guard old != new else { return }
         scroll.appliedAdjustedInset = new
-        var offset = state.bounds.origin
-        if offset.y == -old.top { offset.y = -new.top }
-        if offset.x == -old.left { offset.x = -new.left }
-        sendSetContentOffset(offset)
+        if scroll.automaticContentOffsetAdjustmentEnabled {
+            var offset = state.bounds.origin
+            if offset.y == -old.top { offset.y = -new.top }
+            if offset.x == -old.left { offset.x = -new.left }
+            sendSetContentOffset(offset)
+        }
         if let delegate = delegate(), delegate.responds(to: "scrollViewDidChangeAdjustedContentInset:") {
             delegate.sendScrollViewDidChangeAdjustedContentInset(self)
         }
