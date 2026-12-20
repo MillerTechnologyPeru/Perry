@@ -275,6 +275,7 @@ public func AXReduceHighlightingEffectsEnabled() -> Bool { false }
 @c(__AXSHoverTextEnabled) public func _AXSHoverTextEnabled() -> UInt8 { 0 }
 @c(__AXSIncreaseButtonLegibility) public func _AXSIncreaseButtonLegibility() -> UInt8 { 0 }
 @c(__AXSUseSingleSystemColor) public func _AXSUseSingleSystemColor() -> UInt8 { 0 }
+@c(__AXSPrefersHorizontalTextLayout) public func _AXSPrefersHorizontalTextLayout() -> UInt8 { 0 }
 @c(__AXSPhotosensitiveMitigationEnabled) public func _AXSPhotosensitiveMitigationEnabled() -> UInt8 { 0 }
 
 /// The default content size category used by UIApplication and its traits.
