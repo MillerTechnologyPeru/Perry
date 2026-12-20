@@ -1291,6 +1291,7 @@ open class UICollectionView: UIScrollView {
     /// delegate has one and allows it, outside editing: on every tap, an
     /// item already selected included.
     func tapItem(_ path: RowPath) {
+        CollectionTrace.note(self, "tap \(path), selected=\(collection.selected.contains(path)), allowsSelection=\(collection.allowsSelection), delegate=\(delegate()?.describedByObject() ?? "none")")
         selectTapped(path)
         let delegate = delegate(), indexPath = path.object
         guard !collection.editing, asks(delegate, "collectionView:performPrimaryActionForItemAtIndexPath:") else { return }
@@ -1330,7 +1331,10 @@ open class UICollectionView: UIScrollView {
         }
         collection.selected.insert(path)
         collection.visibleCells[path]?.sendSetSelected(true)
-        if asks(delegate, "collectionView:didSelectItemAtIndexPath:") { delegate!.sendCollectionView(self, didSelectItemAt: indexPath) }
+        if asks(delegate, "collectionView:didSelectItemAtIndexPath:") {
+            CollectionTrace.note(self, "didSelectItemAt \(path)")
+            delegate!.sendCollectionView(self, didSelectItemAt: indexPath)
+        }
     }
 
     /// Whether the delegate lets a touch highlight the item.
