@@ -5,6 +5,7 @@
 
 #include "PerryCarbon.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -49,6 +50,8 @@ typedef struct carbon_menu {
     uint16_t fontSize;
     bool sized, excludesMark, hierarchical;
     bool removed;   // DeleteMenu took it from the menu list
+    bool apple;     // the Apple menu, whose title is the apple
+    id quit;        // the application menu's Quit, after the program's items
     void *titleIcon, *definition;
 } carbon_menu;
 
@@ -99,7 +102,9 @@ id carbon_menu_add(MenuRef menu, id title, uint32_t command, const char *key, ui
         if (modifiers & 4) mask |= 1ul << 18;   // kMenuControlModifier
         ((void (*)(id, SEL, unsigned long))objc_send)(item, SELECTOR("setKeyEquivalentModifierMask:"), mask);
     }
-    SEND1(menu->menu, "addItem:", item);
+    long end = ((long (*)(id, SEL))objc_send)(menu->menu, SELECTOR("numberOfItems"));
+    if (menu->quit && end > (long)menu->count) end = (long)menu->count;   // before Quit and its separator
+    ((void (*)(id, SEL, id, long))objc_send)(menu->menu, SELECTOR("insertItem:atIndex:"), item, end);
     menu->items[menu->count] = (menu_item){item, command, true};
     menu->count++;
     if (!separator && !menu->plain) carbon_action_register(item, command, NULL, menu, (uint16_t)menu->count);
@@ -230,11 +235,14 @@ OSStatus carbon_CreateNewMenu(int16_t identifier, uint32_t attributes, MenuRef *
 MenuRef carbon_NewMenu(int16_t identifier, ConstStr255Param title) CARBON_SYMBOL(NewMenu);
 MenuRef carbon_NewMenu(int16_t identifier, ConstStr255Param title) {
     char text[256] = "";
-    if (title && !(title[0] == 1 && title[1] == 0x14)) {
+    bool apple = title && title[0] == 1 && title[1] == 0x14;
+    if (title && !apple) {
         memcpy(text, title + 1, title[0]);
         text[title[0]] = 0;
     }
-    return carbon_menu_new(identifier, carbon_string(text));
+    MenuRef menu = carbon_menu_new(identifier, carbon_string(text));
+    if (menu) menu->apple = apple;
+    return menu;
 }
 
 OSStatus carbon_SetMenuTitleWithCFString(MenuRef menu, id title) CARBON_SYMBOL(SetMenuTitleWithCFString);
@@ -266,6 +274,28 @@ static uint16_t bar_index(MenuRef menu) {
 
 static void move_item(MenuRef menu, size_t from, size_t to);
 
+/// The Apple menu ends with Quit, as the application menu does on Mac OS X.
+/// It isn't one of the program's items, which the Menu Manager counts.
+static void add_quit(MenuRef menu) {
+    if (!menu->apple || menu->quit) return;
+    id info = SEND(SEND(CLASS("NSBundle"), "mainBundle"), "infoDictionary");
+    id name = info ? SEND1(info, "objectForKey:", carbon_string("CFBundleName")) : NULL;
+    const char *utf8 = name ? ((const char *(*)(id, SEL))objc_send)(name, SELECTOR("UTF8String")) : NULL;
+    char title[256];
+    snprintf(title, sizeof title, "Quit%s%s", utf8 && *utf8 ? " " : "", utf8 ? utf8 : "");
+    id item = ((id (*)(id, SEL, id, SEL, id))objc_send)(SEND(CLASS("NSMenuItem"), "alloc"), SELECTOR("initWithTitle:action:keyEquivalent:"),
+                                                        carbon_string(title), SELECTOR("perryCarbonPerform:"), carbon_string("q"));
+    if (!item) return;
+    SEND1(item, "setTarget:", carbon_action_target());
+    ((void (*)(id, SEL, unsigned long))objc_send)(item, SELECTOR("setKeyEquivalentModifierMask:"), 1ul << 20);   // Command
+    id last = menu->count ? menu->items[menu->count - 1].item : NULL;
+    if (last && !((signed char (*)(id, SEL))objc_send)(last, SELECTOR("isSeparatorItem")))
+        SEND1(menu->menu, "addItem:", SEND(CLASS("NSMenuItem"), "separatorItem"));
+    SEND1(menu->menu, "addItem:", item);
+    carbon_action_register(item, FOUR('q', 'u', 'i', 't'), NULL, NULL, 0);
+    menu->quit = item;
+}
+
 /// Adds a menu to the menu bar, before the menu with an ID or at the end
 /// for 0; -1 (hierMenu) adds a submenu or pop-up, which isn't in the bar.
 void carbon_InsertMenu(MenuRef menu, int16_t before) CARBON_SYMBOL(InsertMenu);
@@ -288,6 +318,7 @@ void carbon_InsertMenu(MenuRef menu, int16_t before) {
         carbon_menu_bar_set(menu_bar);
     }
     if (bar_index(menu)) return;   // a menu is in the bar once
+    add_quit(menu);
     id title = SEND(menu->menu, "title");
     id item = carbon_menu_add(menu_bar, title, 0, NULL, 0);
     carbon_menu_set_submenu(menu_bar, item, menu);
@@ -329,15 +360,6 @@ void carbon_ClearMenuBar(void) {
     for (MenuRef menu = menus; menu; menu = menu->next) menu->hierarchical = false;
 }
 
-/// The classic way to track a menu, from a mouse-down in the menu bar:
-/// AppKit tracks its menus itself, and sends their commands, so nothing
-/// was chosen here.
-int32_t carbon_MenuSelect(Point point) CARBON_SYMBOL(MenuSelect);
-int32_t carbon_MenuSelect(Point point) {
-    (void)point;
-    return 0;
-}
-
 int32_t carbon_MenuEvent(const EventRecord *event) CARBON_SYMBOL(MenuEvent);
 int32_t carbon_MenuEvent(const EventRecord *event) {
     (void)event;
@@ -353,17 +375,21 @@ void carbon_HiliteMenu(int16_t identifier) { the_menu = identifier; }
 
 // MARK: - Items by number
 
-/// A Pascal string's text, MacRoman's ASCII as it is and its other
-/// characters as Latin-1's (a close enough reading for menus).
+/// A Pascal string's text, in Mac OS Roman.
 id carbon_pascal_string(const unsigned char *text) {
-    char utf8[512];
+    char utf8[768];
     size_t out = 0;
-    for (size_t index = 1; text && index <= text[0] && out + 3 < sizeof utf8; index++) {
+    for (size_t index = 1; text && index <= text[0] && out + 4 < sizeof utf8; index++) {
         unsigned char c = text[index];
-        if (c < 0x80) utf8[out++] = (char)c;
-        else {
-            utf8[out++] = (char)(0xC0 | c >> 6);
-            utf8[out++] = (char)(0x80 | (c & 0x3F));
+        uint16_t unit = c < 0x80 ? c : carbon_mac_roman[c - 0x80];
+        if (unit < 0x80) utf8[out++] = (char)unit;
+        else if (unit < 0x800) {
+            utf8[out++] = (char)(0xC0 | unit >> 6);
+            utf8[out++] = (char)(0x80 | (unit & 0x3F));
+        } else {
+            utf8[out++] = (char)(0xE0 | unit >> 12);
+            utf8[out++] = (char)(0x80 | (unit >> 6 & 0x3F));
+            utf8[out++] = (char)(0x80 | (unit & 0x3F));
         }
     }
     utf8[out] = 0;
@@ -1973,6 +1999,25 @@ void carbon_menu_chosen(void *menu, uint16_t item) {
     last_choice = chosen_menu ? (int32_t)((uint32_t)(uint16_t)chosen_menu->identifier << 16 | item) : 0;
 }
 
+static bool command_taken;
+
+void carbon_menu_command_sent(OSStatus status) { command_taken = status == noErr; }
+
+/// The classic way to track a menu, from a mouse down in the menu bar. AppKit
+/// tracks its menus itself and sends the command of the item chosen; one no
+/// handler took is the program's to carry out, from the menu's ID and the
+/// item's number.
+int32_t carbon_MenuSelect(Point point) CARBON_SYMBOL(MenuSelect);
+int32_t carbon_MenuSelect(Point point) {
+    (void)point;
+    chosen_menu = NULL;
+    chosen_item = 0;
+    command_taken = false;
+    if (!carbon_menu_bar_track() || !chosen_menu || command_taken) return 0;
+    the_menu = chosen_menu->identifier;
+    return last_choice;
+}
+
 /// What the user last tried to choose that wasn't chosen: a disabled item.
 /// AppKit doesn't say when one is pointed at, so it is the last item that was.
 int32_t carbon_MenuChoice(void) CARBON_SYMBOL(MenuChoice);
@@ -2010,6 +2055,12 @@ int32_t carbon_MenuKey(int16_t character) {
     if (key >= 'a' && key <= 'z') key &= ~0x20u;
     int32_t found = key_item(menu_bar, key, 0, true, NULL, NULL);
     if (found) the_menu = (int16_t)(found >> 16);
+    // The application menu's Quit, for a program with none of its own.
+    for (MenuRef menu = menus; !found && key == 'Q' && menu; menu = menu->next)
+        if (menu->quit && bar_index(menu)) {
+            carbon_process_command(FOUR('q', 'u', 'i', 't'), NULL, NULL, 0, NULL);
+            break;
+        }
     return found;
 }
 
