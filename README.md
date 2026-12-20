@@ -14,6 +14,10 @@ everything it calls is ordinary Linux code, mostly written in Swift.
 
 Discord: https://discord.gg/eNJhAapWhg
  
+## Steam compatibility tool
+
+See [Steam installation and distribution](Steam/README.md) for the AMD64 and ARM64 packages, runtime requirements and FEX setup.
+
 ## What runs
  
 | Mach-O binary | Linux host | Loader | Notes |
