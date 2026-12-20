@@ -278,6 +278,27 @@ static void queues(void) {
     close(copy);
 }
 
+// Wide-character libc calls must operate on a stream returned by Darwin libc.
+FILE *tmpfile(void);
+int fclose(FILE *);
+void rewind(FILE *);
+int fputws(const __WCHAR_TYPE__ *, FILE *);
+__WINT_TYPE__ fputwc(__WCHAR_TYPE__, FILE *);
+__WINT_TYPE__ getwc(FILE *);
+__WINT_TYPE__ ungetwc(__WINT_TYPE__, FILE *);
+
+static int wide_stdio(void) {
+    FILE *stream = tmpfile();
+    if (!stream) return 1;
+    int failed = fputws(L"AB", stream) < 0 || fputwc(L'C', stream) != L'C';
+    rewind(stream);
+    failed |= getwc(stream) != L'A';
+    failed |= ungetwc(L'D', stream) != L'D' || getwc(stream) != L'D';
+    failed |= getwc(stream) != L'B' || getwc(stream) != L'C';
+    failed |= fclose(stream) != 0;
+    return failed;
+}
+
 int main(void) {
     threads();
     math();
@@ -285,5 +306,5 @@ int main(void) {
     sockets();
     semaphores();
     queues();
-    return 0;
+    return wide_stdio();
 }
