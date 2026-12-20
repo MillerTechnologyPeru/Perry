@@ -99,6 +99,12 @@ open class UISplitViewController: UIViewController {
             replaceExpandedColumn(column, with: controller)
             return
         }
+        if column == 3 {
+            detachCompactStack()
+            split.columns[column] = controller
+            adoptColumns()
+            return
+        }
         if let old = split.columns[column], let stack = split.stack, stack.navigation.viewControllers.contains(where: { $0 === old }) {
             // Shown: what was above it goes, and the new one takes its place.
             let kept = stack.navigation.viewControllers.prefix { $0 !== old }
@@ -115,12 +121,11 @@ open class UISplitViewController: UIViewController {
             adoptExpandedColumns()
             return
         }
-        guard split.stack == nil, let primary = split.columns[0] else { return }
+        guard split.stack == nil, let primary = split.columns[3] ?? split.columns[0] else { return }
         let stack = primary.as(UINavigationController.self) ?? {
             let made = UINavigationController.objCClass.object.allocated().unsafeCast(to: UINavigationController.self)
             return made.initialize(rootViewController: primary).unsafeCast(to: UINavigationController.self)
         }()
-        if stack !== primary { split.columns[0] = primary }
         split.stack = stack
         split.viewControllers = [stack]
         stack.sendWillMove(toParent: self)
@@ -135,7 +140,9 @@ open class UISplitViewController: UIViewController {
         }
         // Collapsing, the delegate picks the column on top: the secondary,
         // unless it says otherwise.
+        guard split.columns[3] == nil else { return }
         Updates.transition { [self] in
+            guard !split.expanded, split.columns[3] == nil else { return }
             var top = 2
             if let delegate = split.delegate.map({ NSObject($0) }),
                delegate.responds(to: "splitViewController:topColumnForCollapsingToProposedTopColumn:") {
@@ -146,6 +153,44 @@ open class UISplitViewController: UIViewController {
     }
 
     // MARK: Regular-width columns
+
+    /// Restore the separate column controllers before changing presentation.
+    private func detachCompactStack() {
+        guard let stack = split.stack else { return }
+        let root = split.columns[3] ?? split.columns[0]
+        let otherColumns = columnOrder.filter { $0 != 0 }.compactMap { split.columns[$0] }
+        if stack.objcObject != root?.objcObject {
+            stack.setViewControllers(NSMutableArray.empty(), animated: false)
+        } else if split.columns[3] == nil {
+            let retained = stack.navigation.viewControllers.filter { controller in
+                !otherColumns.contains { $0.objcObject == controller.objcObject }
+            }
+            stack.setViewControllers(NSMutableArray.of(retained), animated: false)
+        }
+        stack.sendWillMove(toParent: nil)
+        stack.state.view?.removeFromSuperview()
+        stack.removeFromParent()
+        split.stack = nil
+    }
+
+    private func updatePresentation() {
+        guard split.style != 0, let view = state.view else { return }
+        let regular = view.state.bounds.width >= 700
+        guard regular != split.expanded else { return }
+        if regular {
+            detachCompactStack()
+            split.expanded = true
+            adoptExpandedColumns()
+        } else {
+            for controller in split.viewControllers {
+                controller.sendWillMove(toParent: nil)
+                controller.state.view?.removeFromSuperview()
+                controller.removeFromParent()
+            }
+            split.expanded = false
+            adoptColumns()
+        }
+    }
 
     private func replaceExpandedColumn(_ column: Int, with controller: UIViewController?) {
         if let old = split.columns[column], old.objcObject != controller?.objcObject {
@@ -203,12 +248,14 @@ open class UISplitViewController: UIViewController {
     @ObjCMethod("viewWillLayoutSubviews")
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
+        updatePresentation()
         layoutExpandedColumns()
     }
 
     @ObjCMethod("isShowingColumn:")
     func isShowingColumn(_ column: Int) -> Bool {
         if split.expanded { return visibleColumns.contains(column) }
+        if split.columns[3] != nil { return column == 3 }
         guard let stack = split.stack else { return column == 0 && primary != nil }
         guard let controller = split.columns[column] else { return false }
         if controller === stack {
@@ -230,7 +277,7 @@ open class UISplitViewController: UIViewController {
             layoutExpandedColumns()
             return
         }
-        guard let stack = split.stack else { return }
+        guard split.columns[3] == nil, let stack = split.stack else { return }
         let order = columnOrder
         guard let index = order.firstIndex(of: column) else { return }
         let wanted = order[...index].compactMap { split.columns[$0] }.filter { $0 !== stack }
