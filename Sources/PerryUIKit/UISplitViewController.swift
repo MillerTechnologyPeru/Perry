@@ -40,6 +40,7 @@ final class SplitViewState: ObjectState {
     var showsSecondaryOnlyButton = false
     var primaryBackgroundStyle = 0
     var usesExtraWidePrimaryColumn = false
+    var wantsFloatingSidebar = false
 }
 
 @ObjCClass("UISplitViewController")
@@ -197,6 +198,10 @@ open class UISplitViewController: UIViewController {
     final func usesExtraWidePrimaryColumn() -> Bool { split.usesExtraWidePrimaryColumn }
     @ObjCMethod("_setUsesExtraWidePrimaryColumn:")
     final func setUsesExtraWidePrimaryColumn(_ value: Bool) { split.usesExtraWidePrimaryColumn = value }
+    @ObjCMethod("_wantsFloatingSidebar")
+    final func wantsFloatingSidebar() -> Bool { split.wantsFloatingSidebar }
+    @ObjCMethod("_setWantsFloatingSidebar:")
+    final func setWantsFloatingSidebar(_ value: Bool) { split.wantsFloatingSidebar = value }
     @ObjCMethod("displayModeButtonVisibility") func displayModeButtonVisibility() -> Int { 0 }
     @ObjCMethod("setDisplayModeButtonVisibility:") func setDisplayModeButtonVisibility(_ value: Int) {}
 
