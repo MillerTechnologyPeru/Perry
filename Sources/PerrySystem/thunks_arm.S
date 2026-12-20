@@ -276,9 +276,6 @@ PASSTHROUGH _mbstowcs, mbstowcs
 PASSTHROUGH _wcspbrk, wcspbrk
 PASSTHROUGH _wcsspn, wcsspn
 PASSTHROUGH _wcscspn, wcscspn
-PASSTHROUGH _fputwc, fputwc
-PASSTHROUGH _getwc, getwc
-PASSTHROUGH _ungetwc, ungetwc
 PASSTHROUGH _catopen, catopen
 PASSTHROUGH _catgets, catgets
 PASSTHROUGH _catclose, catclose
