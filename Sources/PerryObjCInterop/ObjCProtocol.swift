@@ -5,6 +5,15 @@
 // protocol. A provider's generated startup registers the protocol with the
 // runtime and adds it to the @ObjCClass classes that adopt it.
 
+/// The root Objective-C protocol. Providers refine this marker for SDK
+/// interfaces that adopt NSObject; the runtime registers its public methods.
+public protocol NSObjectProtocol {}
+
+/// The common wrapper for Objective-C protocols adopting NSObject.
+open class AnyNSObjectProtocol: ObjCProtocolObject, NSObjectProtocol {
+    open override class var objCProtocolName: String { "NSObject" }
+}
+
 /// libobjc's protocol functions.
 public struct ObjCProtocolFunctions {
     public typealias Pointer = UnsafeMutableRawPointer
