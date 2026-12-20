@@ -1418,6 +1418,7 @@ extension CALayer {
         // A class with its own -display is sent it when the layer was
         // marked, as Core Animation does; what it shows is its affair.
         if ActionKeys.overridesDisplay(layer.objcObject) {
+            if DisplayTrace.enabled { DisplayTrace.note(layer, "custom display", false, state.needsDisplay, false, state.backingSize, state.bounds.size) }
             if state.needsDisplay {
                 state.needsDisplay = false
                 layer.sendDisplay()
@@ -1427,8 +1428,9 @@ extension CALayer {
         let redraws = state.delegate.map { ActionKeys.responds($0, ActionKeys.contentChanged) && NSObject($0).sendContentChanged(layer) } ?? false
         // An empty layer has nothing to draw, so it is not drawn again each frame.
         let undrawn = state.backing == nil && !state.displayedByDelegate && state.bounds.width > 0 && state.bounds.height > 0
-        if layer.draws, redraws || state.needsDisplay || undrawn || state.backingSize != state.bounds.size {
-            if DisplayTrace.enabled { DisplayTrace.note(layer, redraws, state.needsDisplay, undrawn, state.backingSize, state.bounds.size) }
+        let draws = layer.draws
+        if DisplayTrace.enabled && draws { DisplayTrace.note(layer, "backing bitmap", redraws, state.needsDisplay, undrawn, state.backingSize, state.bounds.size) }
+        if draws, redraws || state.needsDisplay || undrawn || state.backingSize != state.bounds.size {
             layer.sendDisplay()
         }
     }
@@ -1625,9 +1627,9 @@ extension NSObject {
 enum DisplayTrace {
     static let enabled = getenv("PERRY_QUARTZ_DISPLAY_TRACE") != nil
     nonisolated(unsafe) static var count = 0
-    static func note(_ layer: CALayer, _ redraws: Bool, _ needs: Bool, _ undrawn: Bool, _ backing: CGSize, _ bounds: CGSize) {
+    static func note(_ layer: CALayer, _ path: String, _ redraws: Bool, _ needs: Bool, _ undrawn: Bool, _ backing: CGSize, _ bounds: CGSize) {
         count += 1
-        guard count % 500 == 0 else { return }
+        guard count <= 64 || count % 500 == 0 else { return }
         typealias Get = @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?) -> UnsafeMutableRawPointer?
         let send = unsafeBitCast(ObjCRuntime.msgSend, to: Get.self)
         func className(_ object: UnsafeMutableRawPointer?) -> String {
@@ -1636,7 +1638,7 @@ enum DisplayTrace {
             return String(objCArgument: text)
         }
         let name = className(layer.objcObject) + "/" + className(send(layer.objcObject, ObjCRuntime.selector("delegate")))
-        let text = "perry: display \(count): \(name) redraws=\(redraws) needs=\(needs) undrawn=\(undrawn) backing=\(backing) bounds=\(bounds)\n"
+        let text = "perry: display \(count): \(name) path=\(path) redraws=\(redraws) needs=\(needs) undrawn=\(undrawn) backing=\(backing) bounds=\(bounds)\n"
         _ = text.withCString { Glibc.write(2, $0, strlen($0)) }
     }
 }
