@@ -883,6 +883,7 @@ static perry_image *load_image(perry_loader *loader, const char *path);
 
 #define SWIFT_LIBRARY_DIR "/usr/lib/swift/"
 #define FRAMEWORKS_DIR "/System/Library/Frameworks/"
+#define PRIVATE_FRAMEWORKS_DIR "/System/Library/PrivateFrameworks/"
 
 // All images in the process use the executable's Swift runtime. The flat
 // layout is still accepted for installations made with older releases.
@@ -972,9 +973,14 @@ static bool swiftui_install_name(const char *path) {
 static bool swift_runtime_framework(perry_loader *loader, const char *path, char *out, size_t out_size) {
     if (loader->swift_runtime_split && swiftui_install_name(path))
         return runtime_relative_file(loader, "SwiftUI.framework/SwiftUI", false, out, out_size);
-    if (strncmp(path, FRAMEWORKS_DIR, strlen(FRAMEWORKS_DIR)) != 0)
+    const char *relative;
+    if (strncmp(path, FRAMEWORKS_DIR, strlen(FRAMEWORKS_DIR)) == 0)
+        relative = path + strlen(FRAMEWORKS_DIR);
+    else if (strncmp(path, PRIVATE_FRAMEWORKS_DIR, strlen(PRIVATE_FRAMEWORKS_DIR)) == 0)
+        // Private frameworks live in their own directory in the runtime.
+        relative = path + strlen("/System/Library/");
+    else
         return false;
-    const char *relative = path + strlen(FRAMEWORKS_DIR);
     if (runtime_relative_file(loader, relative, true, out, out_size))
         return true;
     const char *versions = strstr(relative, ".framework/Versions/");
