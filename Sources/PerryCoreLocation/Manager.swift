@@ -28,6 +28,7 @@ enum Authorization {
     /// The status the app was given before, if any. The desktop's
     /// permission, which the user may have changed since, then corrects it.
     nonisolated(unsafe) static var status: Int32 = {
+        if fixed, FakeLocation.coordinate == nil { return 0 }
         let stored = Int32(truncatingIfNeeded: NSUserDefaults.standard().integer(forKey: key))
         let status: Int32 = [2, 3, 4].contains(stored) ? stored : 0
         if !fixed, status != 0 { reconcile() }
@@ -335,7 +336,7 @@ open class CLLocationManager: NSObject {
         }
         if Authorization.fixed {
             Authorization.status = FakeLocation.coordinate == nil ? 2 : status
-            Authorization.store()
+            if Authorization.allowed { Authorization.store() }
             Dispatch.onMain {
                 for manager in Managers.all { manager.authorizationChanged() }
                 then?()
