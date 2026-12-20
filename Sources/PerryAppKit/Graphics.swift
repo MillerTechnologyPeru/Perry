@@ -202,17 +202,17 @@ open class NSColor: NSObject {
 
     /// For a system color, the appearance its components are for: it takes
     /// the current one's when drawn, as AppKit's dynamic colors do.
-    var resolvedDark: Bool?
+    var resolvedAppearance: String?
     /// The desktop's appearance its components are for, counted by
     /// Appearances.generation: its accent changes system colors too.
     var resolvedGeneration = 0
 
     /// Whether the components are for another appearance than the one
     /// drawing happens in, or for the desktop's before it changed.
-    var isStale: Bool { resolvedDark != Appearances.currentIsDark || resolvedGeneration != Appearances.generation }
+    var isStale: Bool { resolvedAppearance != NSAppearance.currentDrawingAppearance().name || resolvedGeneration != Appearances.generation }
 
     func markResolved() {
-        resolvedDark = Appearances.currentIsDark
+        resolvedAppearance = NSAppearance.currentDrawingAppearance().name
         resolvedGeneration = Appearances.generation
     }
 
@@ -236,14 +236,13 @@ open class NSColor: NSObject {
         patternImage = color.patternImage
     }
 
-    /// The color as a CGColor, made once (again when a system or dynamic
-    /// color's appearance changes).
-    var cgColorRef: CGRef? {
+    /// Refreshes dynamic components when the drawing appearance changes.
+    private func refreshAppearance() {
         if provider != nil, isStale {
             resolveProvider()
             if let cgColor { CG.release(cgColor) }
             cgColor = nil
-        } else if resolvedDark != nil, isStale, let name = colorName, let system = NSColor.system(name) {
+        } else if resolvedAppearance != nil, isStale, let name = colorName, let system = NSColor.makeSystem(name) {
             (red, green, blue, alpha) = (system.red, system.green, system.blue, system.alpha)
             markResolved()
             if let cgColor { CG.release(cgColor) }
@@ -254,6 +253,11 @@ open class NSColor: NSObject {
             if let cgColor { CG.release(cgColor) }
             cgColor = nil
         }
+    }
+
+    /// The color as a CGColor, made once per effective appearance.
+    var cgColorRef: CGRef? {
+        refreshAppearance()
         if let cgColor { return cgColor }
         guard CG.ready else { return nil }
         cgColor = CG.colorCreateSRGB(red, green, blue, alpha)
@@ -347,42 +351,10 @@ open class NSColor: NSObject {
         return color
     }
     @ObjCClassMethod("colorWithCatalogName:colorName:")
-    static func color(catalogName: String?, colorName: String?) -> NSColor? { colorName.flatMap(system) }
-
-    /// The system's named colors in macOS's dark appearance, where they
-    /// differ from the light one's.
-    static let darkSystemColors: [String: (CGFloat, CGFloat, CGFloat, CGFloat)] = {
-        let accent: (CGFloat, CGFloat, CGFloat) = (0.04, 0.52, 1.0)
-        return [
-            "windowBackgroundColor": (0.196, 0.196, 0.196, 1), "underPageBackgroundColor": (0.157, 0.157, 0.157, 1),
-            "contentBackgroundColor": (0.118, 0.118, 0.118, 1),
-            // A source list's (sidebar's) background, which nibs keep as a
-            // System color with the selection's blue as its fallback.
-            "_sourceListBackgroundColor": (0.176, 0.176, 0.176, 1),
-            "controlColor": (1, 1, 1, 0.25), "alternatingContentBackgroundColor": (1, 1, 1, 0.047), "controlBackgroundColor": (0.118, 0.118, 0.118, 1), "textBackgroundColor": (0.118, 0.118, 0.118, 1),
-            "controlTextColor": (1, 1, 1, 0.85), "textColor": (1, 1, 1, 1), "labelColor": (1, 1, 1, 0.85),
-            "secondaryLabelColor": (1, 1, 1, 0.55), "tertiaryLabelColor": (1, 1, 1, 0.25), "quaternaryLabelColor": (1, 1, 1, 0.1),
-            "disabledControlTextColor": (1, 1, 1, 0.25), "placeholderTextColor": (1, 1, 1, 0.25),
-            "headerColor": (0.118, 0.118, 0.118, 1), "headerTextColor": (1, 1, 1, 0.85), "gridColor": (0.1, 0.1, 0.1, 1),
-            "separatorColor": (1, 1, 1, 0.1), "windowFrameColor": (0.2, 0.2, 0.2, 1), "windowFrameTextColor": (1, 1, 1, 0.85),
-            "selectedTextBackgroundColor": (0.25, 0.39, 0.55, 1), "selectedTextColor": (1, 1, 1, 1),
-            "selectedContentBackgroundColor": (accent.0, accent.1, accent.2, 1), "selectedControlColor": (0.25, 0.39, 0.55, 1),
-            "selectedControlTextColor": (1, 1, 1, 0.85), "alternateSelectedControlColor": (accent.0, accent.1, accent.2, 1),
-            "unemphasizedSelectedContentBackgroundColor": (0.27, 0.27, 0.27, 1),
-            "secondarySelectedControlColor": (0.27, 0.27, 0.27, 1),
-            "unemphasizedSelectedTextBackgroundColor": (0.27, 0.27, 0.27, 1), "unemphasizedSelectedTextColor": (1, 1, 1, 1),
-            "keyboardFocusIndicatorColor": (accent.0, accent.1, accent.2, 0.5), "controlAccentColor": (accent.0, accent.1, accent.2, 1),
-            "linkColor": (0.2, 0.6, 1, 1), "scrollBarColor": (0.4, 0.4, 0.4, 1), "knobColor": (1, 1, 1, 0.5),
-            "selectedKnobColor": (1, 1, 1, 0.6), "highlightColor": (1, 1, 1, 0.25), "controlShadowColor": (0, 0, 0, 1),
-            "controlHighlightColor": (1, 1, 1, 0.25), "controlLightHighlightColor": (1, 1, 1, 0.25),
-            "systemBlueColor": (accent.0, accent.1, accent.2, 1), "systemRedColor": (1, 0.27, 0.23, 1),
-            "systemGreenColor": (0.19, 0.82, 0.35, 1), "systemOrangeColor": (1, 0.62, 0.04, 1), "systemYellowColor": (1, 0.84, 0.04, 1),
-            "systemPinkColor": (1, 0.22, 0.37, 1), "systemPurpleColor": (0.75, 0.35, 0.95, 1), "systemTealColor": (0.39, 0.82, 1, 1),
-            "systemIndigoColor": (0.37, 0.36, 0.9, 1), "systemBrownColor": (0.67, 0.56, 0.4, 1), "systemMintColor": (0.4, 0.83, 0.81, 1),
-            "systemCyanColor": (0.35, 0.78, 0.98, 1), "systemGrayColor": (0.6, 0.6, 0.62, 1),
-            "systemFillColor": (1, 1, 1, 0.1), "secondarySystemFillColor": (1, 1, 1, 0.08), "tertiarySystemFillColor": (1, 1, 1, 0.05),
-        ]
-    }()
+    static func color(catalogName: String?, colorName: String?) -> NSColor? {
+        guard catalogName == "System", let colorName, SystemColorPalette.contains(colorName) || colorName == "contentBackgroundColor" || colorName == "_sourceListBackgroundColor" else { return nil }
+        return system(colorName)
+    }
 
     /// The system's named colors, in the current appearance: macOS's light
     /// one, or its dark one when the desktop prefers dark; those the accent
@@ -394,10 +366,13 @@ open class NSColor: NSObject {
         // Firefox does with +whiteColor in its toolbar window, and release
         // it later, which a new color each time would not survive. A shared
         // one holds references enough for such releases.
-        let key = "\(name) \(color.red) \(color.green) \(color.blue) \(color.alpha)"
+        let key = name
         sharedSystemColorsLock.lock()
         defer { sharedSystemColorsLock.unlock() }
-        if let shared = sharedSystemColors[key] { return shared }
+        if let shared = sharedSystemColors[key] {
+            shared.refreshAppearance()
+            return shared
+        }
         for _ in 0..<1024 { ObjCRuntime.retain(color.objcObject) }
         sharedSystemColors[key] = color
         return color
@@ -410,46 +385,30 @@ open class NSColor: NSObject {
         if let accent = Appearances.desktop.accentColor(named: name, dark: Appearances.currentIsDark) {
             return NSColor(named: name, red: CGFloat(accent.red), green: CGFloat(accent.green), blue: CGFloat(accent.blue), alpha: CGFloat(accent.alpha))
         }
-        if Appearances.currentIsDark, let value = darkSystemColors[name] {
-            return NSColor(named: name, red: value.0, green: value.1, blue: value.2, alpha: value.3)
+        if let value = SystemColorPalette.color(named: name, appearanceName: NSAppearance.currentDrawingAppearance().name) {
+            return NSColor(named: name, red: CGFloat(value.red), green: CGFloat(value.green),
+                           blue: CGFloat(value.blue), alpha: CGFloat(value.alpha))
         }
-        let accent: (CGFloat, CGFloat, CGFloat) = (0.0, 0.48, 1.0)
-        let values: [String: (CGFloat, CGFloat, CGFloat, CGFloat)] = [
+        // The component-based standard colors are independent of appearance.
+        let standard: [String: (CGFloat, CGFloat, CGFloat, CGFloat)] = [
             "clearColor": (0, 0, 0, 0), "blackColor": (0, 0, 0, 1), "whiteColor": (1, 1, 1, 1),
             "grayColor": (0.5, 0.5, 0.5, 1), "lightGrayColor": (2.0 / 3, 2.0 / 3, 2.0 / 3, 1), "darkGrayColor": (1.0 / 3, 1.0 / 3, 1.0 / 3, 1),
             "redColor": (1, 0, 0, 1), "greenColor": (0, 1, 0, 1), "blueColor": (0, 0, 1, 1), "yellowColor": (1, 1, 0, 1),
             "orangeColor": (1, 0.5, 0, 1), "brownColor": (0.6, 0.4, 0.2, 1), "purpleColor": (0.5, 0, 0.5, 1),
-            "cyanColor": (0, 1, 1, 1), "magentaColor": (1, 0, 1, 1),
-            "windowBackgroundColor": (0.925, 0.925, 0.925, 1), "underPageBackgroundColor": (0.59, 0.59, 0.59, 1),
-            "contentBackgroundColor": (1, 1, 1, 1),
-            "_sourceListBackgroundColor": (0.91, 0.91, 0.92, 1),
-            "controlColor": (1, 1, 1, 1), "alternatingContentBackgroundColor": (0.957, 0.961, 0.961, 1), "controlBackgroundColor": (1, 1, 1, 1), "textBackgroundColor": (1, 1, 1, 1),
-            "controlTextColor": (0, 0, 0, 0.85), "textColor": (0, 0, 0, 1), "labelColor": (0, 0, 0, 0.85),
-            "secondaryLabelColor": (0, 0, 0, 0.5), "tertiaryLabelColor": (0, 0, 0, 0.26), "quaternaryLabelColor": (0, 0, 0, 0.1),
-            "disabledControlTextColor": (0, 0, 0, 0.25), "placeholderTextColor": (0, 0, 0, 0.25),
-            "headerColor": (1, 1, 1, 1), "headerTextColor": (0, 0, 0, 0.85), "gridColor": (0.9, 0.9, 0.9, 1),
-            "separatorColor": (0, 0, 0, 0.1), "windowFrameColor": (0.67, 0.67, 0.67, 1), "windowFrameTextColor": (0, 0, 0, 0.85),
-            "selectedTextBackgroundColor": (0.7, 0.84, 1, 1), "selectedTextColor": (0, 0, 0, 1),
-            "selectedContentBackgroundColor": (accent.0, accent.1, accent.2, 1), "selectedControlColor": (0.7, 0.84, 1, 1),
-            "selectedControlTextColor": (0, 0, 0, 0.85), "alternateSelectedControlColor": (accent.0, accent.1, accent.2, 1),
-            "alternateSelectedControlTextColor": (1, 1, 1, 1), "unemphasizedSelectedContentBackgroundColor": (0.86, 0.86, 0.86, 1),
-            "secondarySelectedControlColor": (0.86, 0.86, 0.86, 1),
-            "unemphasizedSelectedTextBackgroundColor": (0.86, 0.86, 0.86, 1), "unemphasizedSelectedTextColor": (0, 0, 0, 1),
-            "selectedMenuItemTextColor": (1, 1, 1, 1), "keyboardFocusIndicatorColor": (accent.0, accent.1, accent.2, 0.5),
-            "controlAccentColor": (accent.0, accent.1, accent.2, 1), "linkColor": (0, 0.41, 0.85, 1),
-            "scrollBarColor": (0.67, 0.67, 0.67, 1), "knobColor": (0, 0, 0, 0.5), "selectedKnobColor": (0, 0, 0, 0.6),
-            "shadowColor": (0, 0, 0, 1), "highlightColor": (1, 1, 1, 1), "controlShadowColor": (0.5, 0.5, 0.5, 1),
-            "controlDarkShadowColor": (0, 0, 0, 1), "controlHighlightColor": (1, 1, 1, 1), "controlLightHighlightColor": (1, 1, 1, 1),
-            "findHighlightColor": (1, 1, 0, 1),
-            "systemBlueColor": (accent.0, accent.1, accent.2, 1), "systemRedColor": (1, 0.23, 0.19, 1),
-            "systemGreenColor": (0.16, 0.8, 0.25, 1), "systemOrangeColor": (1, 0.58, 0, 1), "systemYellowColor": (1, 0.8, 0, 1),
-            "systemPinkColor": (1, 0.18, 0.33, 1), "systemPurpleColor": (0.69, 0.32, 0.87, 1), "systemTealColor": (0.35, 0.78, 0.98, 1),
-            "systemIndigoColor": (0.35, 0.34, 0.84, 1), "systemBrownColor": (0.64, 0.52, 0.37, 1), "systemMintColor": (0, 0.78, 0.75, 1),
-            "systemCyanColor": (0.33, 0.75, 0.94, 1), "systemGrayColor": (0.56, 0.56, 0.58, 1),
-            "systemFillColor": (0, 0, 0, 0.1), "secondarySystemFillColor": (0, 0, 0, 0.08), "tertiarySystemFillColor": (0, 0, 0, 0.05),
+            "cyanColor": (0, 1, 1, 1), "magentaColor": (1, 0, 1, 1)
         ]
-        guard let value = values[name] else { return nil }
-        return NSColor(named: name, red: value.0, green: value.1, blue: value.2, alpha: value.3)
+        if let value = standard[name] {
+            return NSColor(red: value.0, green: value.1, blue: value.2, alpha: value.3)
+        }
+        // Older nibs also refer to these private catalog entries.
+        switch name {
+        case "contentBackgroundColor":
+            return NSColor(named: name, white: Appearances.currentIsDark ? 0.118 : 1)
+        case "_sourceListBackgroundColor":
+            if Appearances.currentIsDark { return NSColor(named: name, white: 0.176) }
+            return NSColor(named: name, red: 0.91, green: 0.91, blue: 0.92)
+        default: return nil
+        }
     }
 
     @ObjCClassMethod("clearColor") static func clearColor() -> NSColor { system("clearColor")! }
@@ -501,7 +460,7 @@ open class NSColor: NSObject {
     static func alternateSelectedControlTextColor() -> NSColor { system("alternateSelectedControlTextColor")! }
     /// The text of the highlighted item in a menu, and its highlight.
     @ObjCClassMethod("selectedMenuItemTextColor") static func selectedMenuItemTextColor() -> NSColor { system("selectedMenuItemTextColor")! }
-    @ObjCClassMethod("selectedMenuItemColor") static func selectedMenuItemColor() -> NSColor { system("controlAccentColor")! }
+    @ObjCClassMethod("selectedMenuItemColor") static func selectedMenuItemColor() -> NSColor { system("selectedMenuItemColor")! }
     @ObjCClassMethod("headerColor") static func headerColor() -> NSColor { system("headerColor")! }
     @ObjCClassMethod("headerTextColor") static func headerTextColor() -> NSColor { system("headerTextColor")! }
     @ObjCClassMethod("gridColor") static func gridColor() -> NSColor { system("gridColor")! }
@@ -529,6 +488,15 @@ open class NSColor: NSObject {
     @ObjCClassMethod("systemFillColor") static func systemFillColor() -> NSColor { system("systemFillColor")! }
     @ObjCClassMethod("secondarySystemFillColor") static func secondarySystemFillColor() -> NSColor { system("secondarySystemFillColor")! }
     @ObjCClassMethod("tertiarySystemFillColor") static func tertiarySystemFillColor() -> NSColor { system("tertiarySystemFillColor")! }
+    @ObjCClassMethod("findHighlightColor") static func findHighlightColor() -> NSColor { system("findHighlightColor")! }
+    @ObjCClassMethod("quaternarySystemFillColor") static func quaternarySystemFillColor() -> NSColor { system("quaternarySystemFillColor")! }
+    @ObjCClassMethod("quinaryLabelColor") static func quinaryLabelColor() -> NSColor { system("quinaryLabelColor")! }
+    @ObjCClassMethod("quinarySystemFillColor") static func quinarySystemFillColor() -> NSColor { system("quinarySystemFillColor")! }
+    @ObjCClassMethod("selectedKnobColor") static func selectedKnobColor() -> NSColor { system("selectedKnobColor")! }
+    @ObjCClassMethod("textInsertionPointColor") static func textInsertionPointColor() -> NSColor { system("textInsertionPointColor")! }
+    @ObjCClassMethod("unemphasizedSelectedTextBackgroundColor") static func unemphasizedSelectedTextBackgroundColor() -> NSColor { system("unemphasizedSelectedTextBackgroundColor")! }
+    @ObjCClassMethod("unemphasizedSelectedTextColor") static func unemphasizedSelectedTextColor() -> NSColor { system("unemphasizedSelectedTextColor")! }
+    @ObjCClassMethod("windowFrameTextColor") static func windowFrameTextColor() -> NSColor { system("windowFrameTextColor")! }
     @ObjCClassMethod("alternatingContentBackgroundColors")
     static func alternatingContentBackgroundColors() -> NSObject { NSMutableArray.of([controlBackgroundColor(), alternatingContentBackgroundColor()]) }
     static func alternatingContentBackgroundColor() -> NSColor { system("alternatingContentBackgroundColor")! }
@@ -545,15 +513,15 @@ open class NSColor: NSObject {
         return tint == 6 ? NSColor(red: 0.51, green: 0.56, blue: 0.62, alpha: 1) : NSColor(red: 0.22, green: 0.46, blue: 0.84, alpha: 1)
     }
 
-    @ObjCMethod("redComponent") func redComponent() -> CGFloat { red }
-    @ObjCMethod("greenComponent") func greenComponent() -> CGFloat { green }
-    @ObjCMethod("blueComponent") func blueComponent() -> CGFloat { blue }
-    @ObjCMethod("alphaComponent") func alphaComponent() -> CGFloat { alpha }
-    @ObjCMethod("whiteComponent") func whiteComponent() -> CGFloat { (red + green + blue) / 3 }
-    @ObjCMethod("hueComponent") func hueComponent() -> CGFloat { AppKitPrivate.hsb(red: red, green: green, blue: blue).0 }
-    @ObjCMethod("saturationComponent") func saturationComponent() -> CGFloat { AppKitPrivate.hsb(red: red, green: green, blue: blue).1 }
-    @ObjCMethod("brightnessComponent") func brightnessComponent() -> CGFloat { AppKitPrivate.hsb(red: red, green: green, blue: blue).2 }
-    @ObjCMethod("numberOfComponents") func numberOfComponents() -> Int { 4 }
+    @ObjCMethod("redComponent") func redComponent() -> CGFloat { refreshAppearance(); return red }
+    @ObjCMethod("greenComponent") func greenComponent() -> CGFloat { refreshAppearance(); return green }
+    @ObjCMethod("blueComponent") func blueComponent() -> CGFloat { refreshAppearance(); return blue }
+    @ObjCMethod("alphaComponent") func alphaComponent() -> CGFloat { refreshAppearance(); return alpha }
+    @ObjCMethod("whiteComponent") func whiteComponent() -> CGFloat { refreshAppearance(); return (red + green + blue) / 3 }
+    @ObjCMethod("hueComponent") func hueComponent() -> CGFloat { refreshAppearance(); return AppKitPrivate.hsb(red: red, green: green, blue: blue).0 }
+    @ObjCMethod("saturationComponent") func saturationComponent() -> CGFloat { refreshAppearance(); return AppKitPrivate.hsb(red: red, green: green, blue: blue).1 }
+    @ObjCMethod("brightnessComponent") func brightnessComponent() -> CGFloat { refreshAppearance(); return AppKitPrivate.hsb(red: red, green: green, blue: blue).2 }
+    @ObjCMethod("numberOfComponents") func numberOfComponents() -> Int { colorType() == 0 ? 4 : 0 }
     @ObjCMethod("getComponents:")
     func getComponents(_ components: UnsafeMutablePointer<CGFloat>?) {
         guard let components else { return }
@@ -562,6 +530,7 @@ open class NSColor: NSObject {
     @ObjCMethod("getRed:green:blue:alpha:")
     func get(red: UnsafeMutablePointer<CGFloat>?, green: UnsafeMutablePointer<CGFloat>?, blue: UnsafeMutablePointer<CGFloat>?,
              alpha: UnsafeMutablePointer<CGFloat>?) {
+        refreshAppearance()
         red?.pointee = self.red
         green?.pointee = self.green
         blue?.pointee = self.blue
@@ -594,10 +563,16 @@ open class NSColor: NSObject {
     @ObjCMethod("shadowWithLevel:") func shadow(level: CGFloat) -> NSColor? { blended(fraction: level, of: NSColor.blackColor()) }
     @ObjCMethod("colorUsingColorSpace:") func usingColorSpace(_ space: NSObject?) -> NSColor? { self }
     @ObjCMethod("colorUsingColorSpaceName:") func usingColorSpaceName(_ name: NSObject?) -> NSColor? { self }
-    @ObjCMethod("colorUsingType:") func usingType(_ type: Int) -> NSColor? { self }
+    @ObjCMethod("colorUsingType:")
+    func usingType(_ type: Int) -> NSColor? {
+        if type == colorType() { return self }
+        guard type == 0, colorType() == 2 else { return nil }
+        refreshAppearance()
+        return NSColorSpaceColor(red: red, green: green, blue: blue, alpha: alpha)
+    }
     @ObjCMethod("colorSpaceName") func colorSpaceName() -> String { Constants.NSCalibratedRGBColorSpace }
     @ObjCMethod("colorSpace") func colorSpace() -> NSObject? { NSColorSpace.sRGBColorSpace() }
-    @ObjCMethod("type") func colorType() -> Int { catalogName == nil ? 0 : 2 }
+    @ObjCMethod("type") func colorType() -> Int { patternImage != nil ? 1 : catalogName == nil ? 0 : 2 }
     @ObjCMethod("catalogNameComponent") func catalogNameComponent() -> String? { catalogName }
     @ObjCMethod("colorNameComponent") func colorNameComponent() -> String? { colorName }
     @ObjCMethod("localizedColorNameComponent") func localizedColorNameComponent() -> String? { colorName }
