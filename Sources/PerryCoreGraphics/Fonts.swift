@@ -1,4 +1,6 @@
 import CPerryGeometry
+import CoreGraphicsPrivate
+import struct Foundation.Data
 import CFontConfig
 import CCairo
 import CFreeType
@@ -498,18 +500,31 @@ public func CGContextShowGlyphsAtPositions(_ context: Ref?, _ glyphs: UnsafePoin
 
 // MARK: - Images from encoded data
 
-/// An image from PNG data; the decode array and interpolation are not used.
+/// Decodes PNG data with the shared CoreGraphics pixel layout.
 @c(_CGImageCreateWithPNGDataProvider)
 public func CGImageCreateWithPNGDataProvider(_ provider: Ref?, _ decode: UnsafePointer<CGFloat>?, _ interpolate: Bool, _ intent: Int32) -> Ref? {
-    guard let source = CGImageSourceCreateWithDataProvider(provider, nil) else { return nil }
-    defer { ObjCRuntime.release(source) }
-    return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    guard let bytes = DataProviders.bytes(provider), let png = PNGImage(data: Data(bytes)) else { return nil }
+    let space = ColorSpaces.make(ColorSpaceState(descriptor: png.space))
+    let decoded = DataProviders.make(Array(png.data))
+    defer {
+        ObjCRuntime.release(space)
+        ObjCRuntime.release(decoded)
+    }
+    let layout = png.layout
+    let image = createProviderImage(width: layout.width, height: layout.height, bits: layout.bitsPerComponent,
+                                    pixelBits: layout.bitsPerPixel, row: layout.bytesPerRow, space: space,
+                                    info: layout.bitmapInfo, provider: decoded, decode: decode, interpolate: interpolate,
+                                    intent: intent)
+    Images.state(image)?.typeIdentifier = "public.png"
+    return image
 }
 
 /// An image from JPEG data.
 @c(_CGImageCreateWithJPEGDataProvider)
 public func CGImageCreateWithJPEGDataProvider(_ provider: Ref?, _ decode: UnsafePointer<CGFloat>?, _ interpolate: Bool, _ intent: Int32) -> Ref? {
-    CGImageCreateWithPNGDataProvider(provider, decode, interpolate, intent)
+    guard let source = CGImageSourceCreateWithDataProvider(provider, nil) else { return nil }
+    defer { ObjCRuntime.release(source) }
+    return CGImageSourceCreateImageAtIndex(source, 0, nil)
 }
 
 /// Legacy WebKit requests transformed advances in device space. As with
