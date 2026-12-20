@@ -100,6 +100,7 @@ final class SceneSessionState: ObjectState {
     /// The scene, which holds the session; not retained.
     var scene: UnsafeMutableRawPointer?
     var userInfo: NSObject?
+    var restorationActivity: NSObject?
 }
 
 /// A scene's session: its role, configuration and identity.
@@ -123,8 +124,8 @@ open class UISceneSession: NSObject {
     @ObjCMethod("scene") func scene() -> NSObject? { state.scene.map(NSObject.init) }
     @ObjCMethod("userInfo") func userInfo() -> NSObject? { state.userInfo }
     @ObjCMethod("setUserInfo:") func setUserInfo(_ userInfo: NSObject?) { state.userInfo = userInfo }
-    /// No state is restored: every launch is a first launch.
-    @ObjCMethod("stateRestorationActivity") func stateRestorationActivity() -> NSObject? { nil }
+    @ObjCMethod("stateRestorationActivity")
+    func stateRestorationActivity() -> NSObject? { state.restorationActivity }
 
     @ObjCMethod("dealloc")
     func dealloc() {
