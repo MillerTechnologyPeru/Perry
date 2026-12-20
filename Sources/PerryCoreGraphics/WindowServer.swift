@@ -72,6 +72,16 @@ private enum EventPort {
 public func CGSRegisterConnectionNotifyProc(_ connection: Int32, _ function: UnsafeRawPointer?, _ type: UInt32,
                                             _ context: UnsafeMutableRawPointer?) -> Int32 { 0 }
 
+/// SkyLight's process-wide window-server notifications use the same
+/// unsupported event source as the connection notifications above.
+@c(_SLSRegisterNotifyProc)
+public func SLSRegisterNotifyProc(_ function: UnsafeRawPointer?, _ type: UInt32,
+                                  _ context: UnsafeMutableRawPointer?) -> Int32 { 0 }
+
+@c(_SLSRemoveNotifyProc)
+public func SLSRemoveNotifyProc(_ function: UnsafeRawPointer?, _ type: UInt32,
+                                _ context: UnsafeMutableRawPointer?) -> Int32 { 0 }
+
 /// CGSMenuBarExists(connection): the desktop has a menu bar.
 @c(_CGSMenuBarExists)
 public func CGSMenuBarExists(_ connection: Int32) -> Bool { true }
