@@ -20,6 +20,7 @@ final class ScrollViewState: ObjectState {
     let delegate = WeakObject()
     var scrollEnabled = true
     var pagingEnabled = false
+    var pagingOrigin = CGPoint.zero
     var bounces = true
     var bouncesZoom = true
     var alwaysBounceVertical = false
@@ -305,6 +306,9 @@ open class UIScrollView: UIView {
         scroll.scrollEnabled = enabled
         if !scroll.adjustsInsetWhenScrollDisabled { applyAdjustedInset() }
     }
+    @ObjCMethod("_pagingOrigin") final func pagingOrigin() -> CGPoint { scroll.pagingOrigin }
+    @ObjCMethod("_setPagingOrigin:") final func setPagingOrigin(_ origin: CGPoint) { scroll.pagingOrigin = origin }
+
     @ObjCMethod("isPagingEnabled") func isPagingEnabled() -> Bool { scroll.pagingEnabled }
     @ObjCMethod("setPagingEnabled:") func setPagingEnabled(_ enabled: Bool) { scroll.pagingEnabled = enabled }
     @ObjCMethod("bounces") func bounces() -> Bool { scroll.bounces }
