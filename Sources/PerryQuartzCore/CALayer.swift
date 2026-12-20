@@ -69,6 +69,7 @@ final class LayerState {
     var beginTime: Double = 0
     var timeOffset: Double = 0
     var speed: Float = 1
+    var additionalTiming = AnimationTiming()
     var transform3D = CATransform3D.identity
     var sublayerTransform = CATransform3D.identity
     var hidden = false
@@ -249,6 +250,8 @@ final class LayerState {
         (copy.transform3D, copy.sublayerTransform, copy.hidden, copy.opacity) = (transform3D, sublayerTransform, hidden, opacity)
         (copy.geometryFlipped, copy.autoresizingMask) = (geometryFlipped, autoresizingMask)
         copy.explicitlySetKeys = explicitlySetKeys
+        (copy.beginTime, copy.timeOffset, copy.speed) = (beginTime, timeOffset, speed)
+        copy.additionalTiming = additionalTiming
         (copy.masksToBounds, copy.cornerRadius, copy.maskedCorners, copy.borderWidth) = (masksToBounds, cornerRadius, maskedCorners, borderWidth)
         LayerState.setColor(&copy.backgroundColor, backgroundColor)
         LayerState.setColor(&copy.borderColor, borderColor)
@@ -269,7 +272,7 @@ final class LayerState {
 }
 
 @ObjCClass("CALayer")
-open class CALayer: NSObject {
+open class CALayer: NSObject, CAMediaTimingProtocol {
     /// The model values.
     var state = LayerState()
 
@@ -908,6 +911,17 @@ open class CALayer: NSObject {
     @ObjCMethod("setTimeOffset:") func setTimeOffset(_ offset: Double) { changed { state.timeOffset = offset } }
     @ObjCMethod("speed") func speed() -> Float { state.speed }
     @ObjCMethod("setSpeed:") func setSpeed(_ speed: Float) { changed { state.speed = speed } }
+
+    @ObjCMethod("duration") func duration() -> Double { state.additionalTiming.duration }
+    @ObjCMethod("setDuration:") func setDuration(_ duration: Double) { state.additionalTiming.duration = duration }
+    @ObjCMethod("repeatCount") func repeatCount() -> Float { state.additionalTiming.repeatCount }
+    @ObjCMethod("setRepeatCount:") func setRepeatCount(_ count: Float) { state.additionalTiming.repeatCount = count }
+    @ObjCMethod("repeatDuration") func repeatDuration() -> Double { state.additionalTiming.repeatDuration }
+    @ObjCMethod("setRepeatDuration:") func setRepeatDuration(_ duration: Double) { state.additionalTiming.repeatDuration = duration }
+    @ObjCMethod("autoreverses") func autoreverses() -> Bool { state.additionalTiming.autoreverses }
+    @ObjCMethod("setAutoreverses:") func setAutoreverses(_ value: Bool) { state.additionalTiming.autoreverses = value }
+    @ObjCMethod("fillMode") func fillMode() -> String { state.additionalTiming.fillMode }
+    @ObjCMethod("setFillMode:") func setFillMode(_ mode: String?) { state.additionalTiming.fillMode = mode ?? "removed" }
 
     /// The current media time in this layer's time space, and how fast it
     /// runs against the clock: the clock's own time at rate 1 unless the
