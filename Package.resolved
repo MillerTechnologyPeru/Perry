@@ -60,8 +60,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/TunkiOS/frameworks.git",
       "state" : {
-        "revision" : "c7b29e2a4726b2ffae5a7825862e7d3da30da231",
-        "version" : "0.2.0"
+        "branch" : "main",
+        "revision" : "9825f61d189f2befccc16aac2fd745c7dc32ef7a"
       }
     },
     {

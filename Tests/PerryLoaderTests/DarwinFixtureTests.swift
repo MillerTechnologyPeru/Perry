@@ -248,8 +248,8 @@ enum DarwinFixtures {
     static var withReference: [String] {
         [
             "Abacus", "Almanac", "Anvil", "Archivist", "Atlas", "Attic", "Babel", "Bedrock", "Bellhop", "Bellows", "Caliper", "Cartographer", "Chronicle", "Cipher", "Clock", "Cobweb", "Coffer", "Compositor", "Cornerstone", "Courier", "Darkroom", "Decal", "Easel",
-            "Etiquette", "Foreman", "Forge", "Foundry", "Gatekeeper", "Gauge", "Glossary", "Gossamer", "Grafter", "Herald", "Inventory", "Itinerary", "Keyring", "Lantern", "Launchpad", "Ledger", "Letterpress", "Lexicon",
-            "Logbook", "Luggage", "Menagerie", "Mosaic", "Orchard", "Overture", "Panorama", "Facet", "Lattice", "Parcel", "Parsley", "Pinion", "Thicket", "Pendulum", "Periscope", "Plumb", "Quill", "Quiver", "Relay", "Roster", "Satchel", "Scribe", "Scriptorium", "Scrivener", "Scroll", "Sculptor", "Semaphore", "Sentinel", "Shelf",
+            "Etiquette", "Foreman", "FoundationGeometry", "Forge", "Foundry", "Gatekeeper", "Gauge", "Glossary", "Gossamer", "Grafter", "Herald", "Inventory", "Itinerary", "Keyring", "Lantern", "Launchpad", "Ledger", "Letterpress", "Lexicon",
+            "Logbook", "Luggage", "Menagerie", "Mosaic", "Orchard", "Overture", "Panorama", "Facet", "Lattice", "Parcel", "Parsley", "Pinion", "Thicket", "Pendulum", "Periscope", "Plumb", "Quill", "Quiver", "RangeArithmetic", "Relay", "Roster", "Satchel", "Scribe", "Scriptorium", "Scrivener", "Scroll", "Sculptor", "Semaphore", "Sentinel", "Shelf",
             "Sketchbook", "Sluice", "Stanza", "Stencil", "Sundial", "Switchboard", "Switchyard", "Tally", "Telegraph", "Tripwire", "Turnstile", "Typecase", "Typecast", "Vault", "Viewport", "Whittle",
         ].filter {
             built($0) && FileManager.default.fileExists(atPath: reference($0).path) && unlikeDarwin[$0] == nil
