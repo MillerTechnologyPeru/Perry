@@ -1,4 +1,5 @@
 import CPerryFoundation
+import FoundationPrivate
 import Glibc
 import PerryObjCInterop
 
@@ -846,111 +847,85 @@ struct PerryDecimal {
     }
 }
 
-// MARK: - Foundation's C functions
+// MARK: - Shared decimal arithmetic
 
-// Each takes its NSDecimals by pointer. A failed operation leaves not a
-// number in `result` and returns its NSCalculationError: lost precision 1,
-// underflow 2, overflow 3, division by zero 4.
+extension PerryDecimal {
+    var sharedValue: DecimalValue {
+        var bytes = [UInt8](repeating: 0, count: Self.byteCount)
+        bytes.withUnsafeMutableBytes { store(to: $0.baseAddress!) }
+        return bytes.withUnsafeBytes { DecimalValue(bytes: $0.baseAddress!) }
+    }
 
-private func calculate(_ result: UnsafeMutableRawPointer?,
-                       _ operation: () throws -> (result: PerryDecimal, lossOfPrecision: Bool)) -> UInt {
-    do {
-        let (value, lossOfPrecision) = try operation()
-        if let result { value.store(to: result) }
-        return lossOfPrecision ? 1 : 0
-    } catch {
-        if let result { PerryDecimal.nan.store(to: result) }
-        return (error as? PerryDecimal.Failure)?.code ?? 3
+    init(sharedValue: DecimalValue) {
+        var bytes = [UInt8](repeating: 0, count: Self.byteCount)
+        bytes.withUnsafeMutableBytes { sharedValue.store(to: $0.baseAddress!) }
+        self = bytes.withUnsafeBytes { Self(bytes: $0.baseAddress!) }
     }
 }
 
-private func decimal(_ pointer: UnsafeRawPointer?) -> PerryDecimal {
-    pointer.map { PerryDecimal(bytes: $0) } ?? .nan
+private func decimal(_ pointer: UnsafeRawPointer?) -> DecimalValue {
+    pointer.map { DecimalValue(bytes: $0) } ?? .notANumber
+}
+
+private func rounding(_ mode: UInt) -> DecimalRounding { DecimalRounding(rawValue: mode) ?? .plain }
+
+private func calculate(_ destination: UnsafeMutableRawPointer?, _ result: (value: DecimalValue, error: DecimalCalculation)) -> UInt {
+    if let destination { result.value.store(to: destination) }
+    return result.error.rawValue
 }
 
 @c(_NSDecimalAdd)
-public func perryDecimalAdd(_ result: UnsafeMutableRawPointer?, _ left: UnsafeRawPointer?, _ right: UnsafeRawPointer?,
-                            _ mode: UInt) -> UInt {
-    calculate(result) { try decimal(left).add(decimal(right), rounding: .init(mode: mode)) }
+public func perryDecimalAdd(_ result: UnsafeMutableRawPointer?, _ left: UnsafeRawPointer?, _ right: UnsafeRawPointer?, _ mode: UInt) -> UInt {
+    calculate(result, decimal(left).adding(decimal(right), mode: rounding(mode)))
 }
 
-/// No loss of precision reported, as Darwin's.
 @c(_NSDecimalSubtract)
-public func perryDecimalSubtract(_ result: UnsafeMutableRawPointer?, _ left: UnsafeRawPointer?, _ right: UnsafeRawPointer?,
-                                 _ mode: UInt) -> UInt {
-    calculate(result) { try decimal(left).subtract(decimal(right), rounding: .init(mode: mode)) }
+public func perryDecimalSubtract(_ result: UnsafeMutableRawPointer?, _ left: UnsafeRawPointer?, _ right: UnsafeRawPointer?, _ mode: UInt) -> UInt {
+    calculate(result, decimal(left).subtracting(decimal(right), mode: rounding(mode)))
 }
 
-/// A product of more than 38 digits keeps its leading ones, truncated,
-/// with no loss of precision reported, and an exponent below -128 wraps,
-/// as Darwin's.
 @c(_NSDecimalMultiply)
-public func perryDecimalMultiply(_ result: UnsafeMutableRawPointer?, _ left: UnsafeRawPointer?, _ right: UnsafeRawPointer?,
-                                 _ mode: UInt) -> UInt {
-    calculate(result) { try decimal(left).multiply(decimal(right), rounding: .init(mode: mode)) }
+public func perryDecimalMultiply(_ result: UnsafeMutableRawPointer?, _ left: UnsafeRawPointer?, _ right: UnsafeRawPointer?, _ mode: UInt) -> UInt {
+    calculate(result, decimal(left).multiplying(decimal(right)))
 }
 
 @c(_NSDecimalDivide)
-public func perryDecimalDivide(_ result: UnsafeMutableRawPointer?, _ left: UnsafeRawPointer?, _ right: UnsafeRawPointer?,
-                               _ mode: UInt) -> UInt {
-    calculate(result) { (try decimal(left).divide(decimal(right), rounding: .init(mode: mode)), false) }
+public func perryDecimalDivide(_ result: UnsafeMutableRawPointer?, _ left: UnsafeRawPointer?, _ right: UnsafeRawPointer?, _ mode: UInt) -> UInt {
+    calculate(result, decimal(left).dividing(decimal(right)))
 }
 
-/// The power, an NSUInteger; zero to the zeroth is one.
 @c(_NSDecimalPower)
 public func perryDecimalPower(_ result: UnsafeMutableRawPointer?, _ number: UnsafeRawPointer?, _ power: UInt, _ mode: UInt) -> UInt {
-    calculate(result) { (try decimal(number).power(Int(bitPattern: power), rounding: .init(mode: mode)), false) }
+    calculate(result, decimal(number).raised(to: power))
 }
 
-/// The exponent moved: underflow below -128, overflow above 127.
 @c(_NSDecimalMultiplyByPowerOf10)
-public func perryDecimalMultiplyByPowerOf10(_ result: UnsafeMutableRawPointer?, _ number: UnsafeRawPointer?, _ power: Int16,
-                                            _ mode: UInt) -> UInt {
-    calculate(result) { (try decimal(number).multiply(byPowerOf10: Int(power)), false) }
+public func perryDecimalMultiplyByPowerOf10(_ result: UnsafeMutableRawPointer?, _ number: UnsafeRawPointer?, _ power: Int16, _ mode: UInt) -> UInt {
+    calculate(result, decimal(number).scaled(by: Int(power)))
 }
 
-/// NSOrderedAscending -1, NSOrderedSame 0, NSOrderedDescending 1.
 @c(_NSDecimalCompare)
-public func perryDecimalCompare(_ left: UnsafeRawPointer?, _ right: UnsafeRawPointer?) -> Int {
-    PerryDecimal.compare(decimal(left), decimal(right))
-}
+public func perryDecimalCompare(_ left: UnsafeRawPointer?, _ right: UnsafeRawPointer?) -> Int { decimal(left).compare(decimal(right)) }
 
-/// The number rounded to `scale` places after the point (NSDecimalNoScale
-/// leaves it), by an NSRoundingMode: plain 0 (halves away from zero),
-/// down 1 (toward negative infinity), up 2 (toward positive infinity),
-/// bankers 3 (halves to even). `result` may be `number`; one that cannot
-/// be rounded leaves `result` as it was.
 @c(_NSDecimalRound)
 public func perryDecimalRound(_ result: UnsafeMutableRawPointer?, _ number: UnsafeRawPointer?, _ scale: Int, _ mode: UInt) {
     guard let result, let number else { return }
-    guard let rounded = try? PerryDecimal(bytes: number).round(scale: scale, rounding: .init(mode: mode)) else { return }
-    rounded.store(to: result)
+    decimal(number).rounded(scale: scale, mode: rounding(mode)).store(to: result)
 }
 
-/// Both brought to the same exponent, the larger one's digits multiplied
-/// up and, where they would not fit, the smaller one's divided down:
-/// NSCalculationLossOfPrecision then. Left as they were on an error.
 @c(_NSDecimalNormalize)
 public func perryDecimalNormalize(_ first: UnsafeMutableRawPointer?, _ second: UnsafeMutableRawPointer?, _ mode: UInt) -> UInt {
     guard let first, let second else { return 0 }
-    var a = PerryDecimal(bytes: first), b = PerryDecimal(bytes: second)
-    do {
-        let lost = try PerryDecimal.normalize(&a, &b, rounding: .init(mode: mode))
-        a.store(to: first)
-        b.store(to: second)
-        return lost ? 1 : 0
-    } catch {
-        return (error as? PerryDecimal.Failure)?.code ?? 3
-    }
+    let normalized = decimal(first).normalized(with: decimal(second), mode: rounding(mode))
+    normalized.left.store(to: first)
+    normalized.right.store(to: second)
+    return normalized.error.rawValue
 }
 
-/// Trailing zeros moved into the exponent, in place.
 @c(_NSDecimalCompact)
 public func perryDecimalCompact(_ number: UnsafeMutableRawPointer?) {
     guard let number else { return }
-    var value = PerryDecimal(bytes: number)
-    value.compact()
-    value.store(to: number)
+    decimal(number).compacted().store(to: number)
 }
 
 @c(_NSDecimalCopy)
@@ -959,9 +934,6 @@ public func perryDecimalCopy(_ destination: UnsafeMutableRawPointer?, _ source: 
     destination.copyMemory(from: source, byteCount: PerryDecimal.byteCount)
 }
 
-/// The digits, as an autoreleased string: "NaN", "0", "-12.34", never an
-/// exponent. The locale, an NSLocale or a dictionary, gives the decimal
-/// separator; nil is ".".
 @c(_NSDecimalString)
 public func perryDecimalString(_ number: UnsafeRawPointer?, _ locale: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
     Strings.autoreleased(decimal(number).string(separator: DecimalNumbers.separator(locale)))
