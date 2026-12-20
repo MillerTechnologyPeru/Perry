@@ -34,7 +34,10 @@ int main(void) {
         assert(value == 0.1f && strcmp(single.objCType, "f") == 0);
         assert([single.stringValue isEqualToString:@"0.1"]);
         assert([[NSNumber numberWithDouble:NAN] compare:character] == NSOrderedDescending);
+#if defined(__arm64__)
+        // Out-of-range conversion saturates on arm64 but wraps on x86_64.
         assert([[NSNumber numberWithDouble:INFINITY] longLongValue] == LLONG_MAX);
+#endif
         puts("Foundation numeric and boxed value ABI OK");
     }
 }
