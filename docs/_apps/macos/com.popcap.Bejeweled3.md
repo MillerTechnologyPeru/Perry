@@ -129,10 +129,40 @@ reports:
     level: 3
     source: body
     notes: Starts Classic games full screen under box86, from the PortMaster port; loading takes about 100 seconds.
+  - pr: 882
+    date: 2026-12-20
+    perry: "f4476dc1"
+    platform: macos
+    cpu: i386
+    hardware: Dell OptiPlex 7020
+    os: Debian 13
+    graphics: OpenGL
+    level: 4
+    source: maintainer
+    notes: Steam installed Mac depot 78011, build 591, and Steam Runtime 4 (AppID 4183110). Tested a preview using the rebuilt i386 system provider with the wide-character stream fix. A Classic game scored 50 points and reopened through Steam with the saved board and score intact.
+  - pr: 882
+    date: 2026-12-20
+    perry: "77f306e2"
+    platform: macos
+    cpu: i386
+    hardware: Lenovo Duet 3 (ARM64, FEX 2612.1)
+    os: Debian sid
+    resolution: "1024x768"
+    graphics: OpenGL
+    level: 4
+    source: maintainer
+    notes: Steam installed Mac depot 78011 (manifest 8301509181825627731, build 591) and Steam Linux Runtime 4 ARM64 (AppID 4185400, version 4.0.20261110.268882). The i386 preview ran through FEX with an Intel Steam Runtime 4 root filesystem and connected to the native Steam client. The main menu rendered on the tablet at 2400x1440. An isolated X11 display was used to create a local test profile, start a Classic game, score 50 points, save, quit and relaunch through Steam. Continue restored the identical board and score. A subsequent Steam launch automatically discovered the Steam-installed FEX tool (AppID 3127680, build 27301661) and restored the same saved game with the configured Intel root filesystem. Intermittent heap corruption was observed during shutdown. Audio and optimized archive validation remain pending. The test used earlier providers with the rebuilt system provider and updated Steam dispatcher.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/a87300c6-0b23-4d09-99e6-605c3e5952d8
+        caption: A Classic game on ARM64 after scoring 50 points
+      - url: https://github.com/user-attachments/assets/11799397-c2f8-4e56-9ee8-8d8f96f68ed5
+        caption: The same board and score after reopening through Steam
 ---
 
-Needs `PERRY_UNIMPLEMENTED=continue` and `PERRY_OBJC_UNRECOGNIZED=continue`.
-With Steam running, set `SteamAppId=78000`.
+Earlier standalone tests used `PERRY_UNIMPLEMENTED=continue` and
+`PERRY_OBJC_UNRECOGNIZED=continue`. When launching from a standalone script,
+set `SteamAppId=78000` with Steam running. The Steam compatibility tool sets
+up the game environment for the client-managed launch.
 
 On the Duet 3 and Retroid Pocket 5 it runs under box86 (built from
 `bb716a2`; ROCKNIX's 0.3.9 crashes at start-up) with the i386 Debian

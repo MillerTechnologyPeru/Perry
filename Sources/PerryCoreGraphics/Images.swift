@@ -523,7 +523,7 @@ public func CGColorCreateWithContentHeadroom(_ headroom: Float, _ space: Ref?, _
     return Colors.make(space, [Double(r), Double(g), Double(b), Double(a)], headroom: headroom)
 }
 
-@c(_CGColorGetContentHeadroom)
+@DarwinC("_CGColorGetContentHeadroom")
 public func CGColorGetContentHeadroom(_ color: Ref?) -> Float { Colors.state(color)?.value.contentHeadroom ?? 0 }
 
 /// Constant colors stay retained and are shared between callers.
@@ -580,10 +580,6 @@ public func CGColorCreateCopyByMatchingToColorSpace(_ space: Ref?, _ intent: Int
 
 @c(_CGColorGetNumberOfComponents) public func CGColorGetNumberOfComponents(_ color: Ref?) -> Int { Colors.state(color)?.components.count ?? 0 }
 @DarwinC("_CGColorGetAlpha") public func CGColorGetAlpha(_ color: Ref?) -> CGFloat { CGFloat(Colors.state(color)?.components.last ?? 0) }
-/// Colors created by the current color API carry no HDR headroom metadata.
-@DarwinC("_CGColorGetContentHeadroom")
-public func CGColorGetContentHeadroom(_ color: Ref?) -> Float { 0 }
-
 @c(_CGColorGetColorSpace) public func CGColorGetColorSpace(_ color: Ref?) -> Ref? { Colors.state(color)?.space }
 
 /// The components live as long as the color, as CGFloats.

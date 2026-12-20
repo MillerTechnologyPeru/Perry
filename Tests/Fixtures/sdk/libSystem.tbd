@@ -20,7 +20,7 @@ exports:
                __Block_copy, __Block_object_assign, __Block_object_dispose,
                __Block_release, __NSConcreteGlobalBlock, __NSConcreteStackBlock,
                __Unwind_Resume,
-               _close, _closedir, _fclose, _fileno, _fstat, _lstat, _mkdir, _open, _opendir, _read,
+               _close, _closedir, _fclose, _tmpfile, _rewind, _fputws, _fputwc, _getwc, _ungetwc, _fileno, _fstat, _lstat, _mkdir, _open, _opendir, _read,
                _readdir, _readlink, _rename, _rmdir, _stat, _symlink, _write, _fputs, _memcmp, _memcpy, _memset, _putchar, _fseeko, _ftello, _ftruncate, _lseek,
                _mmap, _munmap, _pathconf, _fpathconf, _pread, _pwrite, _unlink,
                _bsearch, _atexit, _dispatch_queue_create, _dispatch_get_global_queue,

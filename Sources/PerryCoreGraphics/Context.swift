@@ -116,9 +116,6 @@ final class ContextState: @unchecked Sendable {
             replacement = Canvas(width: 1, height: 1)
         } else if pdf != nil {
             replacement = Canvas(surface: canvas.surface, width: canvas.width, height: canvas.height)
-        } else if direct {
-            replacement = Canvas(width: width, height: height, memory: data.assumingMemoryBound(to: UInt8.self),
-                                 bytesPerRow: bytesPerRow, opaque: format.alphaInfo == 6)
         } else {
             replacement = Canvas(width: width, height: height)
         }
@@ -712,7 +709,7 @@ public func CGContextReplacePathWithStrokedPath(_ context: Ref?) {
 public func CGContextFillRect(_ context: Ref?, _ rect: CGRect) {
     let r = CGRectStandardize(rect)
     if let context, let delegate = Contexts.state(context)?.delegate {
-        let path = Paths.make(Paths.rect(r))
+        let path = CGPathCreateWithRect(r, nil)
         defer { ObjCRuntime.release(path) }
         delegate.drawPath(context, mode: 0, path: path)
         return
@@ -733,7 +730,7 @@ public func CGContextFillRects(_ context: Ref?, _ rects: UnsafePointer<CGRect>?,
 public func CGContextStrokeRect(_ context: Ref?, _ rect: CGRect) {
     let r = CGRectStandardize(rect)
     if let context, let delegate = Contexts.state(context)?.delegate {
-        let path = Paths.make(Paths.rect(r))
+        let path = CGPathCreateWithRect(r, nil)
         defer { ObjCRuntime.release(path) }
         delegate.drawPath(context, mode: 2, path: path)
         return

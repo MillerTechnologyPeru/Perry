@@ -100,6 +100,55 @@ def steam_client(env, architecture):
             continue
 
 
+def find_fex(env):
+    """Find FEX on the host or in Steam's installed FEX tool."""
+    if env.get("PERRY_FEX"):
+        executable = shutil.which(env["PERRY_FEX"], path=env.get("PATH"))
+        if not executable:
+            raise ValueError("PERRY_FEX does not name an executable FEX interpreter")
+        return executable
+    for name in ("FEXInterpreter", "FEX"):
+        executable = shutil.which(name, path=env.get("PATH"))
+        if executable:
+            return executable
+
+    # Steam can install its portable FEX tool to any of the user's libraries.
+    candidates = [pathlib.Path(path) for path in env.get("STEAM_COMPAT_TOOL_PATHS", "").split(":") if path]
+    libraries = [env.get("STEAM_COMPAT_CLIENT_INSTALL_PATH"),
+                 *env.get("STEAM_COMPAT_LIBRARY_PATHS", "").split(":")]
+    candidates.extend(pathlib.Path(path) / "steamapps/common/FEX-Emu" for path in libraries if path)
+    for tool in candidates:
+        executable = tool / "usr/bin/FEX"
+        if (tool / "fex-compat-tool").is_file() and os.access(executable, os.X_OK):
+            env.setdefault("FEX_PORTABLE", "1")
+            prepend(env, "PATH", executable.parent)
+            return str(executable)
+    raise ValueError("Intel game requires FEX and an amd64/i386 root filesystem; install Steam's FEX tool (3127680) or configure PERRY_FEX")
+
+
+def fex_config_pairs(pairs):
+    # FEX writes repeated scalar keys for list-valued configuration options.
+    # Collect them so reading an existing profile preserves every value.
+    settings = {}
+    for name, value in pairs:
+        if name in settings:
+            previous = settings[name]
+            settings[name] = (previous if isinstance(previous, list) else [previous]) + [value]
+        else:
+            settings[name] = value
+    return settings
+
+
+def fex_config_json(settings):
+    # FEX's JSON parser expects repeated scalar keys for list values.
+    entries = []
+    for name, value in settings.items():
+        for item in value if isinstance(value, list) else [value]:
+            encoded = fex_config_json(item) if isinstance(item, dict) else json.dumps(item)
+            entries.append(f"{json.dumps(name)}: {encoded}")
+    return "{" + ", ".join(entries) + "}"
+
+
 def launch(arguments, env, log):
     path = pathlib.Path(arguments[0])
     image = executable(path)
@@ -141,18 +190,18 @@ def launch(arguments, env, log):
             if location.exists():
                 env.setdefault(key, str(location))
         if translate:
-            fex = env.get("PERRY_FEX") or shutil.which("FEXInterpreter") or shutil.which("FEX")
-            if not fex:
-                raise ValueError("Intel game requires FEX and an amd64/i386 root filesystem")
+            fex = find_fex(env)
             # Configure guest-only library paths so FEX itself can still use
             # the ARM64 runtime. Let FEX start the ELF directly, preserving
             # the loader's /proc/self/exe and fixed i386 image base.
             config = {}
             if env.get("FEX_APP_CONFIG"):
                 with open(env["FEX_APP_CONFIG"]) as stream:
-                    config = json.load(stream)
+                    config = json.load(stream, object_pairs_hook=fex_config_pairs)
             settings = config.setdefault("Config", {})
             entries = settings.get("Env", [])
+            if isinstance(entries, str):
+                entries = [entries]
             guest_library_path = f"LD_LIBRARY_PATH={binary}"
             guest_preload = f"LD_PRELOAD={binary / 'libperry-media-shim.so'}"
             settings["Env"] = [entry for entry in entries
@@ -160,7 +209,7 @@ def launch(arguments, env, log):
             settings["Env"].extend([guest_library_path, guest_preload])
             data = pathlib.Path(log.name).parent
             with tempfile.NamedTemporaryFile(mode="w", dir=data, prefix="fex-", delete=False) as stream:
-                json.dump(config, stream)
+                stream.write(fex_config_json(config))
                 temporary = stream.name
             config_path = data / f"perry-fex-{directory}.json"
             os.replace(temporary, config_path)

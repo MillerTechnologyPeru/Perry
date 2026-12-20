@@ -26,11 +26,12 @@ Perry compatibility work.
 ## ARM64 and Intel games
 
 The ARM64 tool prefers native ARM64 Mach-O slices. For an Intel game it uses
-the bundled AMD64 and i386 Perry binaries with FEX. Install a supported FEX
-user-mode emulator and configure its x86 root filesystem with both the
-AMD64 and i386 Steam Runtime 4 libraries. Set `PERRY_FEX` to the full
-path of FEXInterpreter if it is outside your PATH. The FEX root filesystem
-can be supplied through its configuration or `FEX_ROOTFS`. When running an
+the bundled AMD64 and i386 Perry binaries with FEX. Install Steam's FEX tool
+(AppID 3127680) or a supported system FEX emulator. Perry discovers FEX on
+PATH and in the Steam libraries. Set `PERRY_FEX` to the full path of FEX or
+FEXInterpreter to select a particular installation. Configure the FEX x86
+root filesystem with both AMD64 and i386 Steam Runtime 4 libraries, using
+FEX's configuration or `FEX_ROOTFS`. When running an
 Intel Steam client under FEX, the AMD64 Perry archive is the alternative
 installation path.
 

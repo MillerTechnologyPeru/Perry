@@ -8,16 +8,6 @@ import PerryObjCInterop
 // (CFBundleIconFile in its Contents/Info.plist, in Contents/Resources) or a
 // .icns file's own; other files have none, which callers hear as
 // noSuchIconErr. Carbon's provider has the same for 32-bit programs.
-#if _pointerBitWidth(_64)
-
-private enum IconErrors {
-    static let noSuchIcon: Int16 = -2581
-    static let invalidIconRef: Int16 = -2580
-    static let fileNotFound: Int16 = -43
-    static let parameter: Int16 = -50
-    static let memoryFull: Int16 = -108
-}
-
 /// What an IconRef points to.
 struct IconRecord {
     static let magic: UInt32 = 0x6963_6e73   // 'icns'
@@ -66,6 +56,16 @@ struct IconRecord {
         }
         return (bytes, length)
     }
+}
+
+#if _pointerBitWidth(_64)
+
+private enum IconErrors {
+    static let noSuchIcon: Int16 = -2581
+    static let invalidIconRef: Int16 = -2580
+    static let fileNotFound: Int16 = -43
+    static let parameter: Int16 = -50
+    static let memoryFull: Int16 = -108
 }
 
 private enum IconCoreServices {

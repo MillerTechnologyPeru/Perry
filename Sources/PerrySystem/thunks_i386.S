@@ -210,9 +210,6 @@ PASSTHROUGH _wcstol, wcstol
 PASSTHROUGH _wcstoul, wcstoul
 PASSTHROUGH _wcstoll, wcstoll
 PASSTHROUGH _wcstoull, wcstoull
-PASSTHROUGH _fputwc, fputwc
-PASSTHROUGH _getwc, getwc
-PASSTHROUGH _ungetwc, ungetwc
 PASSTHROUGH _catopen, catopen
 PASSTHROUGH _catgets, catgets
 PASSTHROUGH _catclose, catclose
@@ -292,7 +289,6 @@ PASSTHROUGH _wcscmp, wcscmp
 PASSTHROUGH _wcscpy, wcscpy
 PASSTHROUGH _wcsncmp, wcsncmp
 PASSTHROUGH _wcsncpy, wcsncpy
-PASSTHROUGH _fputws, fputws
 PASSTHROUGH _setlogmask, setlogmask
 PASSTHROUGH _swscanf, swscanf
 // Binary search trees: glibc's take the same nodes, comparators and visit
