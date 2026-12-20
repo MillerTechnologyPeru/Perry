@@ -1,0 +1,170 @@
+# Preparing Metal shaders before an app starts
+
+Status: proposed. Test game: Oceanhorn: Chronos Dungeon (iOS, decrypted copy
+supplied by the tester; never stored in the repository).
+
+## Goal
+
+On the first launch of an app that uses Metal, translate as much of its shader
+work to Vulkan as can be known ahead, show a window that says so, and only then
+start the app. Later launches start at once unless something that matters
+changed.
+
+## What can be known ahead
+
+metal2vulkan lowers one function at a time, and the lowering depends on how a
+pipeline uses it (`LoweringInputs`: vertex fetch, attachment formats,
+multisampling, storage image formats and so on).
+
+| Work | Known from the bundle | How it is prepared |
+| --- | --- | --- |
+| Compute kernels without function constants or stage input | yes | made as pipeline states |
+| Kernels that need constants or a descriptor | no | replayed from the manifest |
+| Render pipelines | no: formats and vertex layout are in the app's code | replayed from the manifest |
+| Source passed to `newLibraryWithSource:` | no | unchanged: compiled on a Mac (`SourceCache`) |
+
+So the first launch of a game prepares its kernels and checks its libraries, and
+render pipelines are prepared from the second launch on, or on the first when a
+manifest is supplied. The window must not promise that stutter is gone.
+
+## Design
+
+### Where the launch waits
+
+In `Sources/PerryLoader/main.c`, after `enter_container` and
+`perry_load_executable`, and before `perry_run_initializers`. No code of the app
+has run there.
+
+Prepare when an image depends on Metal or MetalKit, or the bundle holds a
+`.metallib` (some engines load their framework later), and the stamp is missing
+or stale.
+
+### A separate process
+
+The loader starts `perry-shader-prepare` and waits for it. In the app's own
+process the helper's UI and classes would be in place before the app's, and a
+translator crash would take the app down. Its work survives in metal2vulkan's
+on-disk cache, which it shares with the app because it inherits the container's
+`HOME`.
+
+The helper releases its device before it exits, so the pipeline cache is
+written.
+
+### The window
+
+An alert in the style of the app's platform (`UIAlertController` for iOS,
+`NSAlert` for macOS), in a window of its own:
+
+> **Preparing graphics**
+> <App> uses Apple's Metal. Perry is finding its shaders and converting them
+> for this device's GPU. This happens on the first launch and after updates.
+>
+> Found 3 libraries, 214 functions · Converting 37 of 61
+>
+> [Skip]
+
+It ends by itself. Functions that cannot be converted are counted ("4 shaders
+are not supported; parts of the app may not draw"), with their names in the log.
+
+### Discovery
+
+Every `.metallib` under the bundle, its frameworks and resource bundles. For
+each: load it, list its functions, record each function's type, and count the
+libraries and functions that fail.
+
+### The manifest
+
+`PerryMetal` records each pipeline the app makes: library hash, function names,
+function constants and the whole descriptor. It is written to
+`Library/Caches/perry-shaders/` in the container, in a versioned format. The
+helper replays the entries whose library hash still matches.
+
+A manifest holds no shader code, so one recorded for an app version could later
+ship with its compatibility report and give a first launch full coverage.
+
+### When it runs again
+
+The stamp holds the app's version, the hashes of its libraries, Perry's and
+metal2vulkan's versions and the GPU's pipeline cache UUID.
+
+### When it goes wrong
+
+- Skip, or closing the window, starts the app. The stamp is not written.
+- A helper that crashes or stalls is stopped and the app starts. The function
+  being converted is noted and left out next time.
+- No display, or no usable GPU: nothing is shown and the app starts.
+- `PERRY_METAL_PREPARE=0` turns it off; `=force` ignores the stamp.
+
+## Phases
+
+1. **Measure.** Run Chronos Dungeon on the Duet 3 with `PERRY_TRACE`. Count its
+   libraries, functions and pipelines, and time a cold launch against a warm
+   one. If warming the cache saves little, stop here.
+2. **Helper without UI.** Discovery, kernels, stamp. Fixture: `Forge`, whose
+   kernels lavapipe can run in CI.
+3. **Loader hook and window.** Prove first that a native Perry executable can
+   show the alert by itself.
+4. **Manifest.** Record, replay, and check that a second launch makes no new
+   lowerings.
+5. **Report** the game in `docs/_apps/ios/`, with both launch times.
+
+## Risks and open questions
+
+- Render pipelines are likely most of a game's shader cost, so phase 2 alone may
+  change little.
+- metal2vulkan caps its lowering store (128 MiB by default) and drops old
+  entries; a large game may need more.
+- The Adreno 618 needs `FD_DEV_FEATURES=storage_16bit=1:storage_8bit=1` before
+  there is a device at all.
+- The game may not reach its first frame for other reasons (App Store receipt or
+  Game Center checks, missing framework symbols). Phase 1 finds that out.
+
+## Tried so far
+
+Neither of these uses Metal, so neither can measure phase 1. Both ran on the
+Duet 3 with Perry at `167ffd47`.
+
+| App | Graphics | Result |
+| --- | --- | --- |
+| Oceanhorn 3.4 (iOS, arm64; the first game, not Chronos Dungeon) | OpenGL ES | starts compositing, then crashes with a segmentation fault; GameKit leaderboard classes are missing |
+| Osmos 1.8.7 (macOS, arm64) | OpenGL | reaches its full screen prompt, whose strings are missing (raw keys shown) |
+
+Passing Osmos `-AppleLanguages "(en)"` ends in `-[NSString objectAtIndex:]`:
+Perry keeps a defaults argument as a string, where Foundation reads it as a
+property list.
+
+### Pocket Mortys: what it changes
+
+Rick and Morty: Pocket Mortys 2.41.0 (Unity, iOS, arm64) is a Metal app. Its
+bundle holds no `.metallib`: it passes Metal source to
+`newLibraryWithSource:options:error:` as it runs.
+
+- The first screens asked for 15 sources over several launches. All compiled on a Mac with
+  `Scripts/compile-metal-sources.sh`, and then a launch missed none.
+- metal2vulkan kept vertex and fragment lowerings and render records in the
+  container's cache.
+- With the terms accepted it plays: story dialogue and a battle drew, past
+  what the one scripted tap could reach. Scenes asked for two more sources (17 in all), and a background
+  drew magenta while they were missing.
+
+So for a Unity game like this, discovery from the bundle finds nothing, and
+Linux cannot compile what the app passes. Preparing it needs the compiled
+libraries supplied with the manifest (keyed as `SourceCache` keys them), or a
+Metal Shading Language compiler that runs on Linux. A first launch with neither
+cannot be prepared.
+
+The Duet build of Perry first had to be fixed: without `PKG_CONFIG_PATH` naming
+the dev root, `libPerryJavaScriptCore.so` was not linked to WebKitGTK's
+JavaScriptCore.
+
+### Journey: a library the translator refuses
+
+Journey 1.0.3 (iOS, arm64) ships a `default.metallib`, the case the preparation
+step is for. On the Duet 3 it crashed within seconds: metal2vulkan refused the
+`VS_SlideShow`/`FS_SlideShow` pipeline over `air.compile_options` it did not know
+(`native_double_disable`, `native_long_long_disable`,
+`native_wide_vectors_disable`), and the app does not survive the failed
+pipeline. With a metal2vulkan that accepts them it runs, but shows a white screen
+beside `Could not decode the image data` errors from its texture loading. So
+preparing shaders ahead needs the translator to accept what an app ships, and
+is also a cheap way to find such cases before the app runs.
