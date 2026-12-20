@@ -655,10 +655,11 @@ enum Touches {
 
     /// The page a paging scroll view comes to rest on: the next one the
     /// flick points to, else the nearest; one page at most from where the
-    /// pan began. Pages are the bounds' size.
+    /// pan began. Each page spans the bounds' size plus its spacing.
     private static func page(_ view: UIScrollView, from offset: CGPoint, velocity: CGPoint) -> CGPoint {
         let size = view.state.bounds.size
         let origin = view.scroll.pagingOrigin
+        let spacing = view.scroll.interpageSpacing
         func axis(_ offset: CGFloat, _ began: CGFloat, _ velocity: CGFloat, _ length: CGFloat, _ origin: CGFloat) -> CGFloat {
             guard length > 0 else { return offset }
             let position = (offset - origin) / length, from = ((began - origin) / length).rounded()
@@ -667,8 +668,8 @@ enum Touches {
             page = min(max(page, from - 1), from + 1)
             return origin + page * length
         }
-        return clamped(view, CGPoint(x: axis(offset.x, startOffset.x, velocity.x, size.width, origin.x),
-                                     y: axis(offset.y, startOffset.y, velocity.y, size.height, origin.y)))
+        return clamped(view, CGPoint(x: axis(offset.x, startOffset.x, velocity.x, size.width + spacing.width, origin.x),
+                                     y: axis(offset.y, startOffset.y, velocity.y, size.height + spacing.height, origin.y)))
     }
 
     /// The content's velocity during the current scroll, in points per second.
