@@ -76,6 +76,14 @@ open class UIApplication: UIResponder {
         installCACommitCompletionBlock(block)
     }
 
+    @ObjCMethod("_saveRestorationUserActivityStateForScene:")
+    final func saveRestorationUserActivityState(for scene: UIScene?) {
+        guard let scene, let session = scene.state.session,
+              let delegate = scene.state.delegate,
+              delegate.responds(to: "stateRestorationActivityForScene:") else { return }
+        session.state.restorationActivity = delegate.sendStateRestorationActivity(for: scene)
+    }
+
     @ObjCMethod("isSuspended") final func isSuspended() -> Bool { Application.state == .background }
 
     @ObjCMethod("applicationState")
@@ -474,4 +482,10 @@ open class UIMutableApplicationShortcutItem: UIApplicationShortcutItem {
     @ObjCMethod("setTargetContentIdentifier:") func setTargetContentIdentifier(_ identifier: NSObject?) {
         itemState.targetContentIdentifier = identifier
     }
+}
+
+
+extension NSObject {
+    @ObjCMethod("stateRestorationActivityForScene:")
+    func sendStateRestorationActivity(for scene: UIScene) -> NSObject?
 }
