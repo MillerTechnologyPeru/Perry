@@ -35,7 +35,7 @@ extension UICollectionView {
         if list.listRounded {
             // CACornerMask: the top two, 3, and the bottom two, 12.
             let corners: UInt = (path.row == 0 ? 3 : 0) | (path.row == count - 1 ? 12 : 0)
-            cell.state.layer.setCornerRadius(corners == 0 ? 0 : ListMetrics.cornerRadius)
+            cell.state.layer.setCornerRadius(corners == 0 ? 0 : list.listCornerRadius ?? ListMetrics.cornerRadius)
             cell.state.layer.setMaskedCorners(corners)
             cell.state.layer.setMasksToBounds(true)
         }

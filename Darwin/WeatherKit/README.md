@@ -29,3 +29,22 @@ Not here yet: statistics (`dailyStatistics`, `hourlyStatistics`,
 `monthlyStatistics`, `dailySummary`), `.changes`, `.historicalComparisons`,
 air quality, and Apple's own REST API with a signed token (a Service
 Identifier and key from a developer account).
+
+## Native Weather app cache
+
+For Tahoe x86_64 compatibility testing with a locally supplied WeatherDaemon
+framework, `Scripts/build-weather-cache-writer.sh <SDK> <output-directory>`
+builds a Catalyst cache writer. `SWIFTC` and `LD64` can select the compiler
+and Mach-O linker on Linux.
+
+Run `python3 Darwin/WeatherKit/NativeCache/forecast.py <latitude> <longitude>
+<city> <region> <country> <forecast.json>` to fetch a metric forecast and
+print its corresponding local cache request URL. Use the same Darwin root,
+Swift runtime and Perry container as the Weather app when running
+`perry <output-directory>/weather-cache-writer <forecast.json> <request-url>`.
+The cache writer uses WeatherDaemon's own decoding and insertion API. It
+stores actual current, hourly and daily conditions and location information,
+with a fifteen-minute expiry. Products unsupported by Open-Meteo are omitted
+and the native cache records their unavailability. The writer requires the
+matching Tahoe framework ABI and has been exercised at the Clemson test
+location.

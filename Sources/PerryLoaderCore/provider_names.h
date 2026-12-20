@@ -42,7 +42,8 @@
 //   …/AVKit.framework/Versions/A/AVKit (a Mac app's)       -> AppKit (not on armv7)
 //   …/MetalKit.framework/Versions/A/MetalKit (a Mac app's) -> AppKit, re-exporting UIKit's (not on armv7)
 static bool provider_short_name(const char *install_name, char *out, size_t out_size) {
-    if (strcmp(install_name, LIBDISPATCH) == 0) {
+    if (strcmp(install_name, LIBDISPATCH) == 0 ||
+        strstr(install_name, "/BaseBoard.framework/")) {
         snprintf(out, out_size, "dispatch");
         return true;
     }
@@ -66,8 +67,14 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
     }
     // Darwin splits classes such as NSArray between CoreFoundation and
     // Foundation; one provider keeps a single copy of each.
-    if (strstr(install_name, "/CoreFoundation.framework/")) {
+    if (strstr(install_name, "/CoreFoundation.framework/") ||
+        strstr(install_name, "/RunningBoardServices.framework/")) {
         snprintf(out, out_size, "Foundation");
+        return true;
+    }
+    // CoreRoutine queries the same host location services as CoreLocation.
+    if (strstr(install_name, "/CoreRoutine.framework/")) {
+        snprintf(out, out_size, "CoreLocation");
         return true;
     }
     if (strstr(install_name, "/ApplePushService.framework/")) {

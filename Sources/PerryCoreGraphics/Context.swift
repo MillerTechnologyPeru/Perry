@@ -35,12 +35,16 @@ final class ContextState: @unchecked Sendable {
     /// A row of memory, to compare with the mirror's.
     private var scratch: UnsafeMutableRawPointer?
     /// The graphics state Silica doesn't keep (HDR.swift).
-    let extended = ExtendedGraphicsState()
+    var extended = ExtendedGraphicsState()
     /// Run as the context goes, before its memory is freed: an adaptive
     /// context hands its buffer back.
     var onRelease: (() -> Void)?
     // A context-wide permission, independent of the saved graphics state.
     var allowsDithering = true
+    var delegate: DelegateDrawingContext?
+    var graphicsSnapshot: DelegateGraphicsState?
+    var delegateOptions = DelegateGraphicsOptions()
+    var savedDelegateOptions: [DelegateGraphicsOptions] = []
 
     init?(width: Int, height: Int, bytesPerRow: Int, format: PixelFormat, space: Ref, data: UnsafeMutableRawPointer, ownsData: Bool) {
         let cairoLayout = format.isNativeARGB && bytesPerRow == width * 4
@@ -72,6 +76,22 @@ final class ContextState: @unchecked Sendable {
         }
     }
 
+    /// A callback context uses Silica for path construction and state. Its
+    /// drawing is sent to the delegate rather than to bitmap memory.
+    init?(delegate: Ref, space: Ref) {
+        guard let canvas = Canvas(width: 1, height: 1), let memory = malloc(1) else { return nil }
+        width = 0; height = 0; bytesPerRow = 0
+        format = PixelFormat(bitsPerComponent: 8, bitsPerPixel: 32, colorComponents: 3, bitmapInfo: 2)
+        self.space = ObjCRuntime.retain(space)!
+        self.data = memory
+        ownsData = true
+        self.canvas = canvas
+        pdf = nil
+        direct = true
+        layout = .other
+        self.delegate = DelegateDrawingContext(delegate)
+    }
+
     /// A PDF context: the writer's pages are its canvases. It has no
     /// memory of its own.
     init(pdf writer: PDFWriter, canvas: Canvas, space: Ref) {
@@ -95,6 +115,32 @@ final class ContextState: @unchecked Sendable {
         if ownsData { free(data) }
         free(mirror)
         free(scratch)
+    }
+
+    /// Reset the path, clipping, graphics state and state stack while
+    /// preserving the destination's existing pixels or PDF page.
+    func resetState() {
+        canvas.flush()
+        let replacement: Canvas?
+        if delegate != nil {
+            replacement = Canvas(width: 1, height: 1)
+        } else if pdf != nil {
+            replacement = Canvas(surface: canvas.surface, width: canvas.width, height: canvas.height)
+        } else if direct {
+            replacement = Canvas(width: width, height: height, memory: data.assumingMemoryBound(to: UInt8.self),
+                                 bytesPerRow: bytesPerRow, opaque: format.alphaInfo == 6)
+        } else {
+            replacement = Canvas(width: width, height: height)
+        }
+        guard let replacement else { return }
+        canvas = replacement
+        free(mirror); mirror = nil
+        free(scratch); scratch = nil
+        extended = ExtendedGraphicsState()
+        graphicsSnapshot = nil
+        delegateOptions = DelegateGraphicsOptions()
+        savedDelegateOptions.removeAll()
+        delegate?.reset()
     }
 
     /// Runs a painting operation, with the memory and the canvas in step.
@@ -239,7 +285,7 @@ enum Contexts {
     static func state(_ context: Ref?) -> ContextState? { CGContextObject.states[context] }
 
     /// A bitmap context's state; nil for a PDF context, which has no bitmap.
-    static func bitmap(_ context: Ref?) -> ContextState? { state(context).flatMap { $0.pdf == nil ? $0 : nil } }
+    static func bitmap(_ context: Ref?) -> ContextState? { state(context).flatMap { $0.pdf == nil && $0.delegate == nil ? $0 : nil } }
 
     /// The canvas, for state changes that need no painting.
     static func canvas(_ context: Ref?) -> Canvas? { state(context)?.canvas }
@@ -325,11 +371,15 @@ public func CGBitmapContextCreateImage(_ context: Ref?) -> Ref? {
 
 // MARK: Graphics state
 
+@c(_CGContextResetState) public func CGContextResetState(_ context: Ref?) { Contexts.state(context)?.resetState() }
+
 @c(_CGContextSaveGState)
 public func CGContextSaveGState(_ context: Ref?) {
     guard let state = Contexts.state(context) else { return }
     state.canvas.save()
     state.extended.save()
+    state.delegate?.save()
+    state.savedDelegateOptions.append(state.delegateOptions)
 }
 
 @c(_CGContextRestoreGState)
@@ -337,6 +387,8 @@ public func CGContextRestoreGState(_ context: Ref?) {
     guard let state = Contexts.state(context) else { return }
     state.canvas.restore()
     state.extended.restore()
+    state.delegate?.restore()
+    if let previous = state.savedDelegateOptions.popLast() { state.delegateOptions = previous }
 }
 
 @DarwinC("_CGContextSetRGBFillColor")
@@ -403,7 +455,9 @@ public func CGContextSetLineDash(_ context: Ref?, _ phase: CGFloat, _ lengths: U
 }
 
 @c(_CGContextSetShouldAntialias) public func CGContextSetShouldAntialias(_ context: Ref?, _ value: Bool) { Contexts.canvas(context)?.setAntialias(value) }
-@c(_CGContextSetAllowsAntialiasing) public func CGContextSetAllowsAntialiasing(_ context: Ref?, _ value: Bool) {}
+@c(_CGContextSetAllowsAntialiasing) public func CGContextSetAllowsAntialiasing(_ context: Ref?, _ value: Bool) {
+    Contexts.state(context)?.delegate?.renderingState.storeBytes(of: value ? UInt8(1) : UInt8(0), toByteOffset: 0x51, as: UInt8.self)
+}
 @c(_CGContextGetAllowsDithering) public func CGContextGetAllowsDithering(_ context: Ref?) -> Bool { Contexts.state(context)?.allowsDithering ?? false }
 @c(_CGContextSetAllowsDithering) public func CGContextSetAllowsDithering(_ context: Ref?, _ value: Bool) { Contexts.state(context)?.allowsDithering = value }
 @c(_CGContextSetBlendMode) public func CGContextSetBlendMode(_ context: Ref?, _ mode: Int32) { Contexts.canvas(context)?.setBlendMode(mode) }
@@ -423,8 +477,12 @@ public func CGContextSetCompositeOperation(_ context: Ref?, _ operation: Int32) 
     CGContextSetBlendMode(context, compositeBlendModes[Int(operation)])
 }
 
-@c(_CGContextSetInterpolationQuality) public func CGContextSetInterpolationQuality(_ context: Ref?, _ quality: Int32) {}
-@c(_CGContextGetInterpolationQuality) public func CGContextGetInterpolationQuality(_ context: Ref?) -> Int32 { 0 }
+@c(_CGContextSetInterpolationQuality) public func CGContextSetInterpolationQuality(_ context: Ref?, _ quality: Int32) {
+    Contexts.state(context)?.delegateOptions.interpolation = quality
+}
+@c(_CGContextGetInterpolationQuality) public func CGContextGetInterpolationQuality(_ context: Ref?) -> Int32 {
+    Contexts.state(context)?.delegateOptions.interpolation ?? 0
+}
 
 @DarwinC("_CGContextSetShadowWithColor")
 public func CGContextSetShadowWithColor(_ context: Ref?, _ offset: CGSize, _ blur: CGFloat, _ color: Ref?) {
@@ -460,7 +518,8 @@ public func CGContextSetCTM(_ context: Ref?, _ transform: CGAffineTransform) {
 /// translations and scales affect only the current CTM.
 @DarwinC("_CGContextGetBaseCTM")
 public func CGContextGetBaseCTM(_ context: Ref?) -> CGAffineTransform {
-    CGAffineTransform(a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0)
+    if let delegate = Contexts.state(context)?.delegate { return delegate.baseTransform.pointee }
+    return CGAffineTransform(a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0)
 }
 
 @DarwinC("_CGContextGetCTM")
@@ -620,14 +679,31 @@ public func CGContextPathContainsPoint(_ context: Ref?, _ point: CGPoint, _ mode
 
 // MARK: Painting
 
-@c(_CGContextFillPath) public func CGContextFillPath(_ context: Ref?) { Contexts.paint(context) { $0.fillPath(evenOdd: false) } }
-@c(_CGContextEOFillPath) public func CGContextEOFillPath(_ context: Ref?) { Contexts.paint(context) { $0.fillPath(evenOdd: true) } }
-@c(_CGContextStrokePath) public func CGContextStrokePath(_ context: Ref?) { Contexts.paint(context) { $0.strokePath() } }
-@c(_CGContextDrawPath) public func CGContextDrawPath(_ context: Ref?, _ mode: Int32) { Contexts.paint(context) { $0.drawPath(mode) } }
+@c(_CGContextFillPath) public func CGContextFillPath(_ context: Ref?) { CGContextDrawPath(context, 0) }
+@c(_CGContextEOFillPath) public func CGContextEOFillPath(_ context: Ref?) { CGContextDrawPath(context, 1) }
+@c(_CGContextStrokePath) public func CGContextStrokePath(_ context: Ref?) { CGContextDrawPath(context, 2) }
+@c(_CGContextDrawPath) public func CGContextDrawPath(_ context: Ref?, _ mode: Int32) {
+    if let context, let state = Contexts.state(context), let delegate = state.delegate {
+        let path = Paths.make(state.canvas.pathCommands)
+        defer {
+            ObjCRuntime.release(path)
+            state.canvas.beginPath()
+        }
+        delegate.drawPath(context, mode: mode, path: path)
+    } else {
+        Contexts.paint(context) { $0.drawPath(mode) }
+    }
+}
 
 @DarwinC("_CGContextFillRect")
 public func CGContextFillRect(_ context: Ref?, _ rect: CGRect) {
     let r = CGRectStandardize(rect)
+    if let context, let delegate = Contexts.state(context)?.delegate {
+        let path = Paths.make(Paths.rect(r))
+        defer { ObjCRuntime.release(path) }
+        delegate.drawPath(context, mode: 0, path: path)
+        return
+    }
     Contexts.paint(context) { canvas in
         canvas.beginPath()
         canvas.rect(Double(r.origin.x), Double(r.origin.y), Double(r.size.width), Double(r.size.height))
@@ -643,6 +719,12 @@ public func CGContextFillRects(_ context: Ref?, _ rects: UnsafePointer<CGRect>?,
 @DarwinC("_CGContextStrokeRect")
 public func CGContextStrokeRect(_ context: Ref?, _ rect: CGRect) {
     let r = CGRectStandardize(rect)
+    if let context, let delegate = Contexts.state(context)?.delegate {
+        let path = Paths.make(Paths.rect(r))
+        defer { ObjCRuntime.release(path) }
+        delegate.drawPath(context, mode: 2, path: path)
+        return
+    }
     Contexts.paint(context) { canvas in
         canvas.beginPath()
         canvas.rect(Double(r.origin.x), Double(r.origin.y), Double(r.size.width), Double(r.size.height))
@@ -698,11 +780,25 @@ public func CGContextClearRect(_ context: Ref?, _ rect: CGRect) {
     Contexts.paint(context) { $0.clear(Double(r.origin.x), Double(r.origin.y), Double(r.size.width), Double(r.size.height)) }
 }
 
-@c(_CGContextClip) public func CGContextClip(_ context: Ref?) { Contexts.canvas(context)?.clip(evenOdd: false) }
-@c(_CGContextEOClip) public func CGContextEOClip(_ context: Ref?) { Contexts.canvas(context)?.clip(evenOdd: true) }
+@c(_CGContextClip) public func CGContextClip(_ context: Ref?) {
+    guard let context, let state = Contexts.state(context) else { return }
+    state.delegate?.clipPath(context, mode: 0, commands: state.canvas.pathCommands)
+    state.canvas.clip(evenOdd: false)
+}
+@c(_CGContextEOClip) public func CGContextEOClip(_ context: Ref?) {
+    guard let context, let state = Contexts.state(context) else { return }
+    state.delegate?.clipPath(context, mode: 1, commands: state.canvas.pathCommands)
+    state.canvas.clip(evenOdd: true)
+}
 
 @DarwinC("_CGContextGetClipBoundingBox")
 public func CGContextGetClipBoundingBox(_ context: Ref?) -> CGRect {
+    if let delegate = Contexts.state(context)?.delegate {
+        let bounds = delegate.clipStack?.rect ?? CGContextDelegateGetBounds(delegate.delegate)
+        let transform = CGContextGetCTM(context)
+        guard !CGRectIsNull(bounds), !CGRectIsInfinite(bounds), transform.a * transform.d != transform.b * transform.c else { return bounds }
+        return CGRectApplyAffineTransform(bounds, inverted(transform))
+    }
     guard let canvas = Contexts.canvas(context) else { return CGRect(origin: CGPoint(x: 0, y: 0), size: CGSize(width: 0, height: 0)) }
     let rect = canvas.clipBounds()
     let origin = CGPoint(x: CGFloat(rect.x), y: CGFloat(rect.y))
@@ -714,6 +810,7 @@ public func CGContextGetClipBoundingBox(_ context: Ref?) -> CGRect {
 public func CGContextClipToRect(_ context: Ref?, _ rect: CGRect) {
     guard let canvas = Contexts.canvas(context) else { return }
     let r = CGRectStandardize(rect)
+    if let context { Contexts.state(context)?.delegate?.clipRect(context, rect: r) }
     canvas.beginPath()
     canvas.rect(Double(r.origin.x), Double(r.origin.y), Double(r.size.width), Double(r.size.height))
     canvas.clip(evenOdd: false)
@@ -736,11 +833,16 @@ public func CGContextClipToRects(_ context: Ref?, _ rects: UnsafePointer<CGRect>
         let r = CGRectStandardize(rects[index])
         canvas.rect(Double(r.origin.x), Double(r.origin.y), Double(r.size.width), Double(r.size.height))
     }
+    if let context { Contexts.state(context)?.delegate?.clipPath(context, mode: 0, commands: canvas.pathCommands) }
     canvas.clip(evenOdd: false)
 }
 
 @DarwinC("_CGContextDrawImage")
 public func CGContextDrawImage(_ context: Ref?, _ rect: CGRect, _ image: Ref?) {
+    if let context, let image, let delegate = Contexts.state(context)?.delegate {
+        delegate.drawImage(context, rect: rect, image: image)
+        return
+    }
     guard let image = Images.state(image) else { return }
     let r = CGRectStandardize(rect)
     // Nothing is drawn into no area, and scaling an image to it would

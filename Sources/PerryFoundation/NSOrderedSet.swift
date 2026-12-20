@@ -916,8 +916,10 @@ final class CacheStorage {
     var name: id?
     var delegate: id?
     var countLimit = 0
+    var minimumObjectCount = 0
     var totalCostLimit = 0
     var evictsDiscarded = true
+    var evictsOnBackground = false
 
     deinit {
         entries.values.forEach {
@@ -1015,7 +1017,8 @@ final class CacheStorage {
     /// `evicted`, with the delegate to tell.
     func evict() -> (delegate: id?, entries: [Entry]) {
         var evicted: [Entry] = []
-        while (countLimit > 0 && entries.count > countLimit) || (totalCostLimit > 0 && totalCost > totalCostLimit),
+        while (countLimit > 0 && entries.count > countLimit) ||
+              (totalCostLimit > 0 && totalCost > totalCostLimit && entries.count > minimumObjectCount),
               let first, let entry = remove(first) {
             evicted.append(entry)
         }
@@ -1069,6 +1072,9 @@ public final class NSCache: NSObject {
 
     @ObjCMethod("dealloc")
     func dealloc() {
+        if storage.evictsOnBackground {
+            NSNotificationCenter.defaultCenter().remove(self)
+        }
         Storage.set(objcObject, nil)
         ObjC.superDealloc(objcObject, from: Caches.cacheClass)
     }
@@ -1141,6 +1147,19 @@ public final class NSCache: NSObject {
         CacheStorage.evicted(eviction, from: objcObject)
     }
 
+    /// The minimum number of entries to preserve when evicting for cost.
+    @ObjCMethod("minimumObjectCount")
+    func minimumObjectCount() -> UInt { storage.locked { UInt(storage.minimumObjectCount) } }
+
+    @ObjCMethod("setMinimumObjectCount:")
+    func setMinimumObjectCount(_ count: UInt) {
+        let eviction = storage.locked {
+            storage.minimumObjectCount = Int(clamping: count)
+            return storage.evict()
+        }
+        CacheStorage.evicted(eviction, from: objcObject)
+    }
+
     @ObjCMethod("totalCostLimit") func totalCostLimit() -> UInt { UInt(storage.totalCostLimit) }
 
     @ObjCMethod("setTotalCostLimit:")
@@ -1148,6 +1167,36 @@ public final class NSCache: NSObject {
         let eviction = storage.locked {
             storage.totalCostLimit = Int(clamping: limit)
             return storage.evict()
+        }
+        CacheStorage.evicted(eviction, from: objcObject)
+    }
+
+    @ObjCMethod("evictsObjectsWhenApplicationEntersBackground")
+    func evictsOnBackground() -> Bool { storage.locked { storage.evictsOnBackground } }
+
+    @ObjCMethod("setEvictsObjectsWhenApplicationEntersBackground:")
+    func setEvictsOnBackground(_ value: Bool) {
+        let storage = self.storage
+        storage.locked {
+            guard storage.evictsOnBackground != value else { return }
+            let center = NSNotificationCenter.defaultCenter()
+            let name = "UIApplicationDidEnterBackgroundNotification"
+            if value {
+                center.add(observer: self, selector: ObjCSelector("_perryCacheApplicationDidEnterBackground:"),
+                           name: name, object: nil)
+            } else {
+                center.remove(self, name: name, object: nil)
+            }
+            storage.evictsOnBackground = value
+        }
+    }
+
+    @ObjCMethod("_perryCacheApplicationDidEnterBackground:")
+    func applicationDidEnterBackground(_ notification: ObjCObject?) {
+        let storage = self.storage
+        let eviction = storage.locked { () -> (delegate: id?, entries: [CacheStorage.Entry]) in
+            guard storage.evictsOnBackground else { return (nil, []) }
+            return (storage.delegate, storage.removeAll())
         }
         CacheStorage.evicted(eviction, from: objcObject)
     }

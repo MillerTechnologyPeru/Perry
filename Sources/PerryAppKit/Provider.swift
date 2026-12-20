@@ -93,6 +93,9 @@ enum Constants {
     nonisolated(unsafe) static let NSApp: UnsafeMutableRawPointer? = nil
     /// Interface Builder's identifier for Cocoa documents' target runtime.
     static let IBCocoaFramework = "IBCocoaFramework"
+    static let kISImageDescriptorHomeScreen = "com.apple.IconServices.ImageDescriptor.HomeScreen"
+    static let kISImageDescriptorTableUIName = "com.apple.IconServices.ImageDescriptor.TableUIName"
+    static let kISImageDescriptorSpotlight = "com.apple.IconServices.ImageDescriptor.Spotlight"
     /// The keys of -[NSBundle loadNibFile:externalNameTable:withZone:]'s table.
     static let NSNibOwner = "NSOwner"
     static let NSNibTopLevelObjects = "NSTopLevelObjects"

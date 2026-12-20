@@ -209,6 +209,16 @@ open class UIViewController: UIResponder {
         setView(view)
     }
 
+    @ObjCMethod("_appearState")
+    final func appearState() -> Int32 {
+        switch state.appearance {
+        case .disappeared: return 0
+        case .appearing: return 1
+        case .appeared: return 2
+        case .disappearing: return 3
+        }
+    }
+
     @ObjCMethod("viewDidLoad") func viewDidLoad() {}
     @ObjCMethod("viewWillAppear:") func viewWillAppear(_ animated: Bool) {}
     /// Sent once the view is in its window, before it is shown (iOS 17).
@@ -228,6 +238,33 @@ open class UIViewController: UIResponder {
             state.observedScrollViews[edge] = view.map { WeakObject($0.objcObject) }
         }
     }
+    /// An explicitly assigned content scroll view takes precedence over the
+    /// scroll view discovered in the loaded view hierarchy.
+    @ObjCMethod("setContentScrollView:forEdge:")
+    final func setContentScrollView(_ view: UIScrollView?, edge: UInt) {
+        setObservableScrollView(view, edges: edge)
+    }
+
+    @ObjCMethod("contentScrollViewForEdge:")
+    final func contentScrollView(forEdge edge: UInt) -> UIScrollView? {
+        if let object = state.observedScrollViews[edge]?.object {
+            return UIScrollView(objcObject: object, ownership: .retain)
+        }
+
+        func find(in view: UIView) -> UIScrollView? {
+            guard !view.isHidden() else { return nil }
+            if let scrollView = view.as(UIScrollView.self) { return scrollView }
+            for subview in view.state.subviews {
+                if let scrollView = find(in: subview) { return scrollView }
+            }
+            return nil
+        }
+        return state.view.flatMap { find(in: $0) }
+    }
+
+    @ObjCMethod("contentScrollView")
+    final func contentScrollView() -> UIScrollView? { contentScrollView(forEdge: 1) }
+
     @ObjCMethod("didReceiveMemoryWarning") func didReceiveMemoryWarning() {}
 
     @ObjCMethod("viewWillTransitionToSize:withTransitionCoordinator:")

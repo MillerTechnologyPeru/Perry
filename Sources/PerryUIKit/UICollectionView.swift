@@ -642,6 +642,11 @@ final class CollectionViewState: ObjectState {
     var reloadPending = true
     /// Only an empty-state background follows the item count.
     var emptyBackground: WeakObject?
+    var skipsForcedLayoutBeforeBatchUpdates = false
+    var appIntentsDataSourcePayloadProvider: NSObject?
+    var allowsFocus = true
+    var allowsFocusDuringEditing = false
+    var selectionFollowsFocus = false
 }
 
 @ObjCClass("UICollectionView")
@@ -762,7 +767,20 @@ open class UICollectionView: UIScrollView {
     @ObjCMethod("isEditing") func isEditing() -> Bool { collection.editing }
     @ObjCMethod("setEditing:") func setEditing(_ editing: Bool) { collection.editing = editing }
 
-    /// Prefetching, drag and drop and focus, which are not offered here.
+    @ObjCMethod("allowsFocus")
+    final func allowsFocus() -> Bool { collection.allowsFocus }
+    @ObjCMethod("setAllowsFocus:")
+    final func setAllowsFocus(_ value: Bool) { collection.allowsFocus = value }
+    @ObjCMethod("allowsFocusDuringEditing")
+    final func allowsFocusDuringEditing() -> Bool { collection.allowsFocusDuringEditing }
+    @ObjCMethod("setAllowsFocusDuringEditing:")
+    final func setAllowsFocusDuringEditing(_ value: Bool) { collection.allowsFocusDuringEditing = value }
+    @ObjCMethod("selectionFollowsFocus")
+    final func selectionFollowsFocus() -> Bool { collection.selectionFollowsFocus }
+    @ObjCMethod("setSelectionFollowsFocus:")
+    final func setSelectionFollowsFocus(_ value: Bool) { collection.selectionFollowsFocus = value }
+
+    /// Prefetching, drag and drop and remembered focus, which are not offered here.
     @ObjCMethod("prefetchDataSource") func prefetchDataSource() -> NSObject? { nil }
     @ObjCMethod("setPrefetchDataSource:") func setPrefetchDataSource(_ source: NSObject?) {}
     @ObjCMethod("isPrefetchingEnabled") func isPrefetchingEnabled() -> Bool { false }
@@ -885,6 +903,15 @@ open class UICollectionView: UIScrollView {
     func layoutInvalidated() {
         collection.prepared = false
         setNeedsLayout()
+    }
+
+    /// A list cell changed its preferred separator placement. Recompute
+    /// the visible cell's separators without invalidating its measured size.
+    @ObjCMethod("_cellPreferredSeparatorInsetsChanged:")
+    final func cellPreferredSeparatorInsetsChanged(_ cell: UICollectionViewCell?) {
+        guard let cell, let path = collection.visibleCells.first(where: { $0.value.objcObject == cell.objcObject })?.key else { return }
+        cell.collectionCell.listPlace = nil
+        applyListStyle(to: cell, at: path)
     }
 
     /// Prepares the layout, if it must be, and sizes the content to it.
@@ -1129,6 +1156,10 @@ open class UICollectionView: UIScrollView {
     @ObjCMethod("visibleCells")
     func visibleCells() -> NSObject { NSMutableArray.of(collection.visibleCells.sorted { $0.key < $1.key }.map(\.value)) }
 
+    /// Cells currently prepared by this collection's layout.
+    @ObjCMethod("preparedCells")
+    final func preparedCells() -> NSObject { visibleCells() }
+
     @ObjCMethod("indexPathsForVisibleItems")
     func indexPathsForVisibleItems() -> NSObject { NSMutableArray.of(collection.visibleCells.keys.sorted().map(\.object)) }
 
@@ -1192,6 +1223,18 @@ open class UICollectionView: UIScrollView {
     @ObjCMethod("reloadSections:") func reloadSections(_ sections: NSObject) { reloadData() }
     @ObjCMethod("moveSection:toSection:") func moveSection(_ section: Int, to destination: Int) { reloadData() }
 
+    /// The batch implementation already defers layout until after the updates.
+    /// Keep the preference queried and set by SwiftUI's collection view.
+    @ObjCMethod("_shouldSkipForcedLayoutBeforeBatchUpdates")
+    final func shouldSkipForcedLayoutBeforeBatchUpdates() -> Bool { collection.skipsForcedLayoutBeforeBatchUpdates }
+    @ObjCMethod("_setShouldSkipForcedLayoutBeforeBatchUpdates:")
+    final func setShouldSkipForcedLayoutBeforeBatchUpdates(_ value: Bool) { collection.skipsForcedLayoutBeforeBatchUpdates = value }
+
+    @ObjCMethod("_internalAppIntentsDataSourcePayloadProvider")
+    final func appIntentsDataSourcePayloadProvider() -> NSObject? { collection.appIntentsDataSourcePayloadProvider }
+    @ObjCMethod("_setInternalAppIntentsDataSourcePayloadProvider:")
+    final func setAppIntentsDataSourcePayloadProvider(_ value: NSObject?) { collection.appIntentsDataSourcePayloadProvider = value }
+
     @ObjCMethod("performBatchUpdates:completion:")
     func performBatchUpdates(_ updates: ObjCBlock?, completion: ObjCBlock?) {
         CollectionTrace.note(self, "performBatchUpdates")
@@ -1248,6 +1291,7 @@ open class UICollectionView: UIScrollView {
     /// delegate has one and allows it, outside editing: on every tap, an
     /// item already selected included.
     func tapItem(_ path: RowPath) {
+        CollectionTrace.note(self, "tap \(path), selected=\(collection.selected.contains(path)), allowsSelection=\(collection.allowsSelection), delegate=\(delegate()?.describedByObject() ?? "none")")
         selectTapped(path)
         let delegate = delegate(), indexPath = path.object
         guard !collection.editing, asks(delegate, "collectionView:performPrimaryActionForItemAtIndexPath:") else { return }
@@ -1287,7 +1331,10 @@ open class UICollectionView: UIScrollView {
         }
         collection.selected.insert(path)
         collection.visibleCells[path]?.sendSetSelected(true)
-        if asks(delegate, "collectionView:didSelectItemAtIndexPath:") { delegate!.sendCollectionView(self, didSelectItemAt: indexPath) }
+        if asks(delegate, "collectionView:didSelectItemAtIndexPath:") {
+            CollectionTrace.note(self, "didSelectItemAt \(path)")
+            delegate!.sendCollectionView(self, didSelectItemAt: indexPath)
+        }
     }
 
     /// Whether the delegate lets a touch highlight the item.

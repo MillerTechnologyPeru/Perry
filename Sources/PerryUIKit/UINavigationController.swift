@@ -723,7 +723,9 @@ open class UINavigationBar: UIView {
             point.x >= frame.minX - slop && point.x <= frame.maxX + slop && point.y >= frame.minY && point.y <= frame.maxY
         }
         if let back = buttons.back, hit(back.frame) {
-            if let navigation = barState.navigationController {
+            if let action = topItem()?.state.backAction {
+                action.perform(sender: self)
+            } else if let navigation = barState.navigationController {
                 _ = UINavigationController(objcObject: navigation, ownership: .retain).pop(animated: true)
             } else if let item = topItem() {
                 // A bar on its own pops its top item, as its delegate allows.
@@ -767,6 +769,30 @@ final class NavigationItemState: ObjectState {
     /// The item groups set, whose items are the left and right items.
     var leadingGroups: [UIBarButtonItemGroup] = []
     var trailingGroups: [UIBarButtonItemGroup] = []
+    var customizationIdentifier: String?
+    var searchBarPlacementAllowsExternalIntegration = false
+    var searchBarPlacementAllowsToolbarIntegration = true
+    var largeTitle: String?
+    var largeTitleView: UIView?
+    var subtitleView: UIView?
+    var largeSubtitleView: UIView?
+    var largeTitleAccessoryView: UIView?
+    var alignLargeTitleAccessoryViewToBaseline = false
+    var largeTitleAccessoryViewHorizontalAlignment: UInt = 0
+    var largeTitleTwoLineMode: UInt = 0
+    var supportsTwoLineLargeTitles = false
+    var subtitle: String?
+    var largeSubtitle: String?
+    var titleMenuProvider: ObjCBlock?
+    let renameDelegate = WeakObject()
+    var pinnedTrailingGroup: UIBarButtonItemGroup?
+    var additionalOverflowItems: UIDeferredMenuElement?
+    var centerGroups: [UIBarButtonItemGroup] = []
+    var documentProperties: NSObject?
+    var style = 0
+    var backAction: UIAction?
+    var renameHandler: NSObject?
+    var bottomPalette: NSObject?
 }
 
 @ObjCClass("UINavigationItem")
@@ -809,8 +835,106 @@ open class UINavigationItem: NSObject {
 
     @ObjCMethod("title") func title() -> String? { state.title }
     @ObjCMethod("setTitle:") func setTitle(_ title: String?) { state.title = title }
+    @ObjCMethod("customizationIdentifier")
+    final func customizationIdentifier() -> String? { state.customizationIdentifier }
+    @ObjCMethod("setCustomizationIdentifier:")
+    final func setCustomizationIdentifier(_ identifier: String?) { state.customizationIdentifier = identifier }
+    @ObjCMethod("titleMenuProvider")
+    final func titleMenuProvider() -> ObjCBlock? { state.titleMenuProvider }
+    @ObjCMethod("setTitleMenuProvider:")
+    final func setTitleMenuProvider(_ provider: ObjCBlock?) { state.titleMenuProvider = provider }
+    @ObjCMethod("documentProperties")
+    final func documentProperties() -> NSObject? { state.documentProperties }
+    @ObjCMethod("setDocumentProperties:")
+    final func setDocumentProperties(_ properties: NSObject?) { state.documentProperties = properties }
+    @ObjCMethod("style") final func style() -> Int { state.style }
+    @ObjCMethod("setStyle:") final func setStyle(_ style: Int) { state.style = style }
+    @ObjCMethod("backAction") final func backAction() -> UIAction? { state.backAction }
+    @ObjCMethod("setBackAction:") final func setBackAction(_ action: UIAction?) { state.backAction = action }
+    @ObjCMethod("renameDelegate")
+    final func renameDelegate() -> NSObject? {
+        state.renameDelegate.object.map { NSObject(objcObject: $0, ownership: .retain) }
+    }
+    @ObjCMethod("setRenameDelegate:")
+    final func setRenameDelegate(_ delegate: NSObject?) { state.renameDelegate.object = delegate?.objcObject }
+    @ObjCMethod("_renameHandler")
+    final func renameHandler() -> NSObject? { state.renameHandler }
+    @ObjCMethod("_setRenameHandler:")
+    final func setRenameHandler(_ handler: NSObject?) { state.renameHandler = handler }
+    @ObjCMethod("_bottomPalette")
+    final func bottomPalette() -> NSObject? { state.bottomPalette }
+    @ObjCMethod("_setBottomPalette:")
+    final func setBottomPalette(_ palette: NSObject?) { state.bottomPalette = palette }
     @ObjCMethod("titleView") func titleView() -> UIView? { state.titleView }
     @ObjCMethod("setTitleView:") func setTitleView(_ view: UIView?) { state.titleView = view }
+    @ObjCMethod("_largeTitleView") final func largeTitleView() -> UIView? { state.largeTitleView }
+    @ObjCMethod("_setLargeTitleView:")
+    final func setLargeTitleView(_ view: UIView?) { state.largeTitleView = view }
+
+    @ObjCMethod("largeTitle") final func largeTitle() -> String? { state.largeTitle }
+    @ObjCMethod("setLargeTitle:") final func setLargeTitle(_ title: String?) { state.largeTitle = title }
+    @ObjCMethod("_largeTitle") final func privateLargeTitle() -> String? { largeTitle() }
+    @ObjCMethod("_setLargeTitle:") final func setPrivateLargeTitle(_ title: String?) { setLargeTitle(title) }
+
+    @ObjCMethod("subtitleView") final func subtitleView() -> UIView? { state.subtitleView }
+    @ObjCMethod("setSubtitleView:") final func setSubtitleView(_ view: UIView?) { state.subtitleView = view }
+    @ObjCMethod("_subtitleView") final func privateSubtitleView() -> UIView? { subtitleView() }
+    @ObjCMethod("_setSubtitleView:") final func setPrivateSubtitleView(_ view: UIView?) { setSubtitleView(view) }
+
+    @ObjCMethod("largeSubtitleView") final func largeSubtitleView() -> UIView? { state.largeSubtitleView }
+    @ObjCMethod("setLargeSubtitleView:")
+    final func setLargeSubtitleView(_ view: UIView?) { state.largeSubtitleView = view }
+    @ObjCMethod("_largeSubtitleView") final func privateLargeSubtitleView() -> UIView? { largeSubtitleView() }
+    @ObjCMethod("_setLargeSubtitleView:")
+    final func setPrivateLargeSubtitleView(_ view: UIView?) { setLargeSubtitleView(view) }
+
+    @ObjCMethod("_largeTitleAccessoryView")
+    final func largeTitleAccessoryView() -> UIView? { state.largeTitleAccessoryView }
+
+    @ObjCMethod("_setLargeTitleAccessoryView:")
+    final func setLargeTitleAccessoryView(_ view: UIView?) {
+        setLargeTitleAccessoryView(view, alignToBaseline: true, horizontalAlignment: 0)
+    }
+
+    @ObjCMethod("_setLargeTitleAccessoryView:alignToBaseline:")
+    final func setLargeTitleAccessoryView(_ view: UIView?, alignToBaseline: Bool) {
+        setLargeTitleAccessoryView(view, alignToBaseline: alignToBaseline, horizontalAlignment: 0)
+    }
+
+    @ObjCMethod("_setLargeTitleAccessoryView:alignToBaseline:horizontalAlignment:")
+    final func setLargeTitleAccessoryView(_ view: UIView?, alignToBaseline: Bool, horizontalAlignment: UInt) {
+        state.largeTitleAccessoryView = view
+        state.alignLargeTitleAccessoryViewToBaseline = alignToBaseline
+        state.largeTitleAccessoryViewHorizontalAlignment = horizontalAlignment
+    }
+
+    @ObjCMethod("_alignLargeTitleAccessoryViewToBaseline")
+    final func alignLargeTitleAccessoryViewToBaseline() -> Bool { state.alignLargeTitleAccessoryViewToBaseline }
+
+    @ObjCMethod("_largeTitleAccessoryViewHorizontalAlignment")
+    final func largeTitleAccessoryViewHorizontalAlignment() -> UInt { state.largeTitleAccessoryViewHorizontalAlignment }
+
+    @ObjCMethod("_largeTitleTwoLineMode")
+    final func largeTitleTwoLineMode() -> UInt { state.largeTitleTwoLineMode }
+    @ObjCMethod("_setLargeTitleTwoLineMode:")
+    final func setLargeTitleTwoLineMode(_ mode: UInt) { state.largeTitleTwoLineMode = mode }
+
+    @ObjCMethod("_supportsTwoLineLargeTitles")
+    final func supportsTwoLineLargeTitles() -> Bool { state.supportsTwoLineLargeTitles }
+    @ObjCMethod("_setSupportsTwoLineLargeTitles:")
+    final func setSupportsTwoLineLargeTitles(_ supported: Bool) { state.supportsTwoLineLargeTitles = supported }
+
+    @ObjCMethod("subtitle") final func subtitle() -> String? { state.subtitle }
+    @ObjCMethod("setSubtitle:") final func setSubtitle(_ subtitle: String?) { state.subtitle = subtitle }
+    @ObjCMethod("_subtitle") final func privateSubtitle() -> String? { subtitle() }
+    @ObjCMethod("_setSubtitle:") final func setPrivateSubtitle(_ subtitle: String?) { setSubtitle(subtitle) }
+
+    @ObjCMethod("largeSubtitle") final func largeSubtitle() -> String? { state.largeSubtitle }
+    @ObjCMethod("setLargeSubtitle:")
+    final func setLargeSubtitle(_ subtitle: String?) { state.largeSubtitle = subtitle }
+    @ObjCMethod("_largeSubtitle") final func privateLargeSubtitle() -> String? { largeSubtitle() }
+    @ObjCMethod("_setLargeSubtitle:")
+    final func setPrivateLargeSubtitle(_ subtitle: String?) { setLargeSubtitle(subtitle) }
     @ObjCMethod("prompt") func prompt() -> String? { state.prompt }
     @ObjCMethod("setPrompt:") func setPrompt(_ prompt: String?) { state.prompt = prompt }
     @ObjCMethod("backButtonTitle") func backButtonTitle() -> String? { state.backButtonTitle }
@@ -837,6 +961,29 @@ open class UINavigationItem: NSObject {
     @ObjCMethod("preferredSearchBarPlacement") func preferredSearchBarPlacement() -> Int { state.preferredSearchBarPlacement }
     @ObjCMethod("setPreferredSearchBarPlacement:")
     func setPreferredSearchBarPlacement(_ placement: Int) { state.preferredSearchBarPlacement = placement }
+    /// The current navigation bar lays its search field out below the bar.
+    @ObjCMethod("searchBarPlacement")
+    final func searchBarPlacement() -> Int { 2 }
+
+    @ObjCMethod("searchBarPlacementAllowsExternalIntegration")
+    final func searchBarPlacementAllowsExternalIntegration() -> Bool {
+        state.searchBarPlacementAllowsExternalIntegration
+    }
+
+    @ObjCMethod("setSearchBarPlacementAllowsExternalIntegration:")
+    final func setSearchBarPlacementAllowsExternalIntegration(_ allowed: Bool) {
+        state.searchBarPlacementAllowsExternalIntegration = allowed
+    }
+
+    @ObjCMethod("searchBarPlacementAllowsToolbarIntegration")
+    final func searchBarPlacementAllowsToolbarIntegration() -> Bool {
+        state.searchBarPlacementAllowsToolbarIntegration
+    }
+
+    @ObjCMethod("setSearchBarPlacementAllowsToolbarIntegration:")
+    final func setSearchBarPlacementAllowsToolbarIntegration(_ allowed: Bool) {
+        state.searchBarPlacementAllowsToolbarIntegration = allowed
+    }
     @ObjCMethod("standardAppearance") func standardAppearance() -> NSObject? { state.standardAppearance }
     @ObjCMethod("setStandardAppearance:") func setStandardAppearance(_ appearance: NSObject?) { state.standardAppearance = appearance }
     @ObjCMethod("scrollEdgeAppearance") func scrollEdgeAppearance() -> NSObject? { state.scrollEdgeAppearance }
@@ -899,10 +1046,21 @@ open class UINavigationItem: NSObject {
         state.rightItems = Self.items(state.trailingGroups)
     }
 
-    /// Groups the bar may move into an overflow menu: Perry's bar shows
-    /// them with the others.
-    @ObjCMethod("centerItemGroups") func centerItemGroups() -> NSObject { NSMutableArray.of([UIBarButtonItemGroup]()) }
-    @ObjCMethod("setCenterItemGroups:") func setCenterItemGroups(_ groups: NSArray?) {}
+    @ObjCMethod("centerItemGroups") func centerItemGroups() -> NSObject { NSMutableArray.of(state.centerGroups) }
+    @ObjCMethod("setCenterItemGroups:")
+    func setCenterItemGroups(_ groups: NSArray?) { state.centerGroups = Self.groups(groups) }
+
+    @ObjCMethod("pinnedTrailingGroup")
+    final func pinnedTrailingGroup() -> UIBarButtonItemGroup? { state.pinnedTrailingGroup }
+    @ObjCMethod("setPinnedTrailingGroup:")
+    final func setPinnedTrailingGroup(_ group: UIBarButtonItemGroup?) { state.pinnedTrailingGroup = group }
+
+    @ObjCMethod("additionalOverflowItems")
+    final func additionalOverflowItems() -> UIDeferredMenuElement? { state.additionalOverflowItems }
+    @ObjCMethod("setAdditionalOverflowItems:")
+    final func setAdditionalOverflowItems(_ items: UIDeferredMenuElement?) {
+        state.additionalOverflowItems = items
+    }
 }
 
 // MARK: - UIBarButtonItemGroup

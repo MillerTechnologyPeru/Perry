@@ -23,6 +23,7 @@ final class ControlState: ObjectState {
     var contentVerticalAlignment = 0
     /// The actions performed for events.
     var actions: [(action: UIAction, events: UInt)] = []
+    var showsMenuFromSource = false
 }
 
 /// UIControlEvents: touch down 1, touch up inside 1 << 6, value changed
@@ -110,6 +111,11 @@ open class UIControl: UIView {
             return left == 0 ? nil : (entry.action, left)
         }
     }
+
+    @ObjCMethod("showsMenuFromSource")
+    final func showsMenuFromSource() -> Bool { control.showsMenuFromSource }
+    @ObjCMethod("setShowsMenuFromSource:")
+    final func setShowsMenuFromSource(_ value: Bool) { control.showsMenuFromSource = value }
 
     @ObjCMethod("performPrimaryAction") func performPrimaryAction() { sendActions(for: 1 << 13) }
 
@@ -279,6 +285,8 @@ final class ButtonState: ObjectState {
     var symbolConfigurations: [UInt: NSObject] = [:]
     var pointerInteractionEnabled = false
     var explicitTitles: [UInt: String] = [:]
+    var preferredMenuElementOrder = 0
+    var springLoaded = false
 }
 
 @ObjCClass("UIButton")
@@ -465,6 +473,14 @@ open class UIButton: UIControl {
             update()
         }
     }
+    @ObjCMethod("isSpringLoaded")
+    final func isSpringLoaded() -> Bool { button.springLoaded }
+    @ObjCMethod("setSpringLoaded:")
+    final func setSpringLoaded(_ value: Bool) { button.springLoaded = value }
+    @ObjCMethod("preferredMenuElementOrder")
+    final func preferredMenuElementOrder() -> Int { button.preferredMenuElementOrder }
+    @ObjCMethod("setPreferredMenuElementOrder:")
+    final func setPreferredMenuElementOrder(_ order: Int) { button.preferredMenuElementOrder = order }
     @ObjCMethod("showsMenuAsPrimaryAction") func showsMenuAsPrimaryAction() -> Bool { button.showsMenuAsPrimaryAction }
     @ObjCMethod("setShowsMenuAsPrimaryAction:")
     func setShowsMenuAsPrimaryAction(_ shows: Bool) {

@@ -149,6 +149,20 @@ final class Canvas {
         context.strokeColor = Color(red: r, green: g, blue: b, alpha: a)
     }
     var fill: (Double, Double, Double, Double) { let c = context.fillColor; return (c.red, c.green, c.blue, c.alpha) }
+    var stroke: (Double, Double, Double, Double) { let c = context.strokeColor; return (c.red, c.green, c.blue, c.alpha) }
+    var lineCap: Int32 { Int32(context.lineCap.rawValue) }
+    var lineJoin: Int32 { Int32(context.lineJoin.rawValue) }
+    var miterLimit: Double { context.miterLimit }
+    var antialias: Bool { context.shouldAntialias }
+    var selectedFontSize: Double { fontSize }
+    var textDrawingMode: Int32 { Int32(context.textDrawingMode.rawValue) }
+    var shadowDescription: (dx: Double, dy: Double, blur: Double, rgba: (Double, Double, Double, Double))? {
+        guard let shadow = context.shadow, shadow.color.alpha > 0 else { return nil }
+        return (shadow.offset.width, shadow.offset.height, shadow.blur,
+                (shadow.color.red, shadow.color.green, shadow.color.blue, shadow.color.alpha))
+    }
+    var dash: (phase: Double, lengths: [Double]) { (context.strokeStyle.dashPhase, context.strokeStyle.dash) }
+
 
     var alpha: Double {
         get { context.alpha }
@@ -228,6 +242,18 @@ final class Canvas {
             case .quad(let cx, let cy, let x, let y): quad(cx, cy, x, y)
             case .curve(let a, let b, let c, let d, let x, let y): curve(a, b, c, d, x, y)
             case .close: closePath()
+            }
+        }
+    }
+
+    var pathCommands: [PathCommand] {
+        context.path.elements.map { element in
+            switch element {
+            case .move(let p): return .move(p.x, p.y)
+            case .line(let p): return .line(p.x, p.y)
+            case .quadCurve(let p, let c): return .quad(c.x, c.y, p.x, p.y)
+            case .curve(let p, let c1, let c2): return .curve(c1.x, c1.y, c2.x, c2.y, p.x, p.y)
+            case .closeSubpath: return .close
             }
         }
     }
@@ -500,6 +526,11 @@ final class Canvas {
     var textPosition: (Double, Double) {
         get { (context.textPosition.x, context.textPosition.y) }
         set { context.textPosition = Point(x: newValue.0, y: newValue.1) }
+    }
+
+    var textMatrixComponents: (Double, Double, Double, Double, Double, Double) {
+        let matrix = context.textMatrix
+        return (matrix.a, matrix.b, matrix.c, matrix.d, matrix.tx, matrix.ty)
     }
 
     func setTextMatrix(_ a: Double, _ b: Double, _ c: Double, _ d: Double, _ tx: Double, _ ty: Double) {

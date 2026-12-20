@@ -81,6 +81,9 @@ public final class ClassInfo {
     /// 0 unknown, 1 uses NSObject's retain/release, 2 overrides them.
     let retainRelease = Atomic<UInt8>(0)
 
+    /// The class requests a custom message when its last reference is released.
+    var customDeallocInitiation = false
+
     private var cacheCount = 0
 
     /// Whether the class is in `Runtime.cachedClasses`, as it has cached

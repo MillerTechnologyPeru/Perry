@@ -17,6 +17,25 @@ public func UINSSharedApplicationDelegate() -> UnsafeMutableRawPointer? {
     return delegate.objcObject
 }
 
+/// An optional user-defaults override of the Catalyst UI scale factor.
+@c(_UINSDefaultsScaleFactor)
+public func UINSDefaultsScaleFactor() -> UnsafeMutableRawPointer? {
+    let defaults = Send.object(Classes.named("NSUserDefaults")?.pointer, "standardUserDefaults")
+    let key = "iOSMacScaleFactor".objCReturnValue()
+    guard let value = Send.object(defaults, "objectForKey:", key),
+          NSObject.objCInstance(value, ownership: .retain).responds(to: "doubleValue") else { return nil }
+    return NSNumber.make(double: Send.double(value, "doubleValue")).objCReturnValue()
+}
+
+/// An optional user-defaults override of the application's declared idiom.
+@c(_UINSDefaultsUserInterfaceIdiomMac)
+public func UINSDefaultsUserInterfaceIdiomMac() -> UnsafeMutableRawPointer? {
+    let defaults = Send.object(Classes.named("NSUserDefaults")?.pointer, "standardUserDefaults")
+    let key = "UIUserInterfaceIdiomMac".objCReturnValue()
+    guard Send.object(defaults, "objectForKey:", key) != nil else { return nil }
+    return NSNumber.make(bool: Send.bool(defaults, "boolForKey:", key)).objCReturnValue()
+}
+
 @ObjCClass("NSApplication")
 open class NSApplication: NSResponder {
     /// Not retained, as AppKit's.

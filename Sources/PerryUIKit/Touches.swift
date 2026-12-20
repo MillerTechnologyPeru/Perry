@@ -655,19 +655,49 @@ enum Touches {
 
     /// The page a paging scroll view comes to rest on: the next one the
     /// flick points to, else the nearest; one page at most from where the
-    /// pan began. Pages are the bounds' size.
+    /// pan began. Each page spans the bounds' size plus its spacing.
     private static func page(_ view: UIScrollView, from offset: CGPoint, velocity: CGPoint) -> CGPoint {
         let size = view.state.bounds.size
-        func axis(_ offset: CGFloat, _ began: CGFloat, _ velocity: CGFloat, _ length: CGFloat) -> CGFloat {
+        let origin = view.scroll.pagingOrigin
+        let spacing = view.scroll.interpageSpacing
+        func axis(_ offset: CGFloat, _ began: CGFloat, _ velocity: CGFloat, _ length: CGFloat, _ origin: CGFloat) -> CGFloat {
             guard length > 0 else { return offset }
-            let position = offset / length, from = (began / length).rounded()
+            let position = (offset - origin) / length, from = ((began - origin) / length).rounded()
             // The content moves against the finger.
             var page = velocity < -200 ? position.rounded(.up) : velocity > 200 ? position.rounded(.down) : position.rounded()
             page = min(max(page, from - 1), from + 1)
-            return page * length
+            return origin + page * length
         }
-        return clamped(view, CGPoint(x: axis(offset.x, startOffset.x, velocity.x, size.width),
-                                     y: axis(offset.y, startOffset.y, velocity.y, size.height)))
+        return clamped(view, CGPoint(x: axis(offset.x, startOffset.x, velocity.x, size.width + spacing.width, origin.x),
+                                     y: axis(offset.y, startOffset.y, velocity.y, size.height + spacing.height, origin.y)))
+    }
+
+    /// The content's velocity during the current scroll, in points per second.
+    static func effectiveScrollVelocity(_ view: UIScrollView) -> CGPoint {
+        if view.scroll.dragging, scrollView?.objcObject == view.objcObject {
+            let fingerVelocity = velocity(view)
+            return CGPoint(x: -fingerVelocity.x, y: -fingerVelocity.y)
+        }
+        if let coast = coasting, coast.view.objcObject == view.objcObject {
+            return CGPoint(x: -coast.deceleration.velocity.x, y: -coast.deceleration.velocity.y)
+        }
+        if let glide = gliding, glide.view.objcObject == view.objcObject, glide.duration > 0 {
+            let remaining = max(1 - (Clock.now - glide.start) / glide.duration, 0)
+            let factor = CGFloat(3 * remaining * remaining / glide.duration)
+            return CGPoint(x: (glide.to.x - glide.from.x) * factor,
+                           y: (glide.to.y - glide.from.y) * factor)
+        }
+        if let wheel = wheelScroll, wheel.view.objcObject == view.objcObject {
+            let offset = view.state.bounds.origin
+            return CGPoint(x: (wheel.target.x - offset.x) / wheelEase,
+                           y: (wheel.target.y - offset.y) / wheelEase)
+        }
+        return .zero
+    }
+
+    static func isScrollAnimating(_ view: UIScrollView) -> Bool {
+        if let glide = gliding, glide.animation, glide.view.objcObject == view.objcObject { return true }
+        return wheelScroll?.view.objcObject == view.objcObject
     }
 
     /// Carries `view`'s content to `offset` over `duration` seconds, as an

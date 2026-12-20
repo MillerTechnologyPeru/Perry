@@ -19,6 +19,10 @@ private var windowServerConnection: Int32 { connection }
 @c(_CGSMainConnectionID) public func CGSMainConnectionID() -> Int32 { connection }
 @c(__CGSDefaultConnection) public func _CGSDefaultConnection() -> Int32 { connection }
 
+/// Perry does not provide a window-server screen watcher.
+@c(_SLSIsScreenWatcherPresent)
+public func SLSIsScreenWatcherPresent() -> Bool { false }
+
 @c(_CGSInputModifierKeyState)
 public func CGSInputModifierKeyState(_ connection: Int32, _ modifier: UInt32) -> Bool {
     guard modifier < 16 else { return false }
@@ -67,6 +71,16 @@ private enum EventPort {
 @c(_CGSRegisterConnectionNotifyProc)
 public func CGSRegisterConnectionNotifyProc(_ connection: Int32, _ function: UnsafeRawPointer?, _ type: UInt32,
                                             _ context: UnsafeMutableRawPointer?) -> Int32 { 0 }
+
+/// SkyLight's process-wide window-server notifications use the same
+/// unsupported event source as the connection notifications above.
+@c(_SLSRegisterNotifyProc)
+public func SLSRegisterNotifyProc(_ function: UnsafeRawPointer?, _ type: UInt32,
+                                  _ context: UnsafeMutableRawPointer?) -> Int32 { 0 }
+
+@c(_SLSRemoveNotifyProc)
+public func SLSRemoveNotifyProc(_ function: UnsafeRawPointer?, _ type: UInt32,
+                                _ context: UnsafeMutableRawPointer?) -> Int32 { 0 }
 
 /// CGSMenuBarExists(connection): the desktop has a menu bar.
 @c(_CGSMenuBarExists)

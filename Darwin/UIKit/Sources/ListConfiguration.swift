@@ -182,6 +182,12 @@ public struct UICollectionLayoutListConfiguration {
   @available(iOS 15.0, tvOS 15.0, *)
   @available(watchOS, unavailable)
   public var headerTopPadding: CoreFoundation.CGFloat? = nil
+  // Keep the private list options in the same overlay as the public value
+  // so clients cannot cross into UIKit's incompatible native storage.
+  public var _cornerRadius: CoreGraphics.CGFloat? = nil
+  public var _hasCompactSectionSpacing: Swift.Bool = false
+  public var _willBeginSwipingHandler: (() -> Void)? = nil
+  public var _didEndSwipingHandler: (() -> Void)? = nil
 }
 
 @available(iOS 18.0, tvOS 18.0, visionOS 2.0, *)
@@ -255,7 +261,7 @@ extension NSCollectionLayoutSection {
     let section = NSCollectionLayoutSection(group: group)
     switch configuration.appearance {
     case .insetGrouped:
-      section.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 16, bottom: 16, trailing: 16)
+      section.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 16, bottom: configuration._hasCompactSectionSpacing ? 0 : 16, trailing: 16)
     case .sidebar, .sidebarPlain:
       section.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
     case .plain, .grouped:
@@ -275,6 +281,9 @@ extension NSCollectionLayoutSection {
     }
     section.boundarySupplementaryItems = supplementaries
     if configuration.appearance == .insetGrouped { section.perform(NSSelectorFromString("_perrySetListRounded")) }
+    if let radius = configuration._cornerRadius {
+      section.perform(NSSelectorFromString("_perrySetListCornerRadius:"), with: NSNumber(value: Double(radius)))
+    }
     section.perform(NSSelectorFromString("_perrySetListSeparators:"), with: unsafeBitCast(listSeparators(configuration), to: AnyObject.self))
     return section
   }

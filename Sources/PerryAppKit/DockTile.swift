@@ -427,10 +427,44 @@ open class ISIconLayerGroup: NSObject {
     }
 }
 
+@ObjCClass("ISImageDescriptor")
+open class ISImageDescriptor: NSObject {
+    var imageSize = CGSize(width: 128, height: 128)
+    var imageScale: CGFloat = 1
+
+    @ObjCMethod("init") public required override init() { super.init() }
+
+    @ObjCMethod("initWithSize:scale:")
+    public required init(size: CGSize, scale: CGFloat) {
+        super.init()
+        imageSize = size
+        imageScale = scale
+    }
+
+    @ObjCClassMethod("imageDescriptorNamed:")
+    static func named(_ name: String?) -> ISImageDescriptor? {
+        let points: CGFloat
+        switch name {
+        case Constants.kISImageDescriptorHomeScreen: points = 60
+        case Constants.kISImageDescriptorTableUIName: points = 28
+        case Constants.kISImageDescriptorSpotlight: points = 40
+        default: return nil
+        }
+        return ISImageDescriptor(size: CGSize(width: points, height: points),
+                                 scale: NSScreen.mainScreen()?.backingScaleFactor() ?? 1)
+    }
+
+    @ObjCMethod("size") func size() -> CGSize { imageSize }
+    @ObjCMethod("setSize:") func setSize(_ size: CGSize) { imageSize = size }
+    @ObjCMethod("scale") func scale() -> CGFloat { imageScale }
+    @ObjCMethod("setScale:") func setScale(_ scale: CGFloat) { imageScale = scale }
+}
+
 @ObjCClass("ISIcon")
 open class ISIcon: NSObject {
     var identifier = ""
     var groups: [ISIconLayerGroup] = []
+    var bundleIdentifier: String?
     @ObjCMethod("initWithTypeIdentifier:layerGroups:")
     func initialize(_ identifier: String?, groups: NSArray?) -> ISIcon {
         let icon = ISIcon()
@@ -439,10 +473,51 @@ open class ISIcon: NSObject {
         return icon
     }
 
+    @ObjCMethod("initWithBundleIdentifier:")
+    func initialize(bundleIdentifier: String?) -> ISIcon {
+        self.bundleIdentifier = bundleIdentifier
+        return self
+    }
+
+    private func bundleImage() -> NSImage? {
+        guard let identifier = bundleIdentifier else { return nil }
+        if identifier == NSBundle.main().bundleIdentifier() { return NSImage.bundleIcon() }
+        guard let bundle = NSBundle.iconBundle(identifier: identifier),
+              let name = bundle.infoObject(forKey: "CFBundleIconFile")?.stringValue, !name.isEmpty else { return nil }
+        return bundle.image(forResource: name.lowercased().hasSuffix(".icns") ? name : name + ".icns")
+    }
+
+    /// Produces the icon at the descriptor's pixel size, then calls the
+    /// IconServices handler while the CGImage is alive.
+    @ObjCMethod("getCGImageForImageDescriptor:completion:")
+    func getCGImage(for descriptor: ISImageDescriptor?, completion: ObjCBlock?) {
+        guard let completion else { return }
+        typealias Invoke = @convention(c) (UnsafeMutableRawPointer, UnsafeMutableRawPointer?) -> Void
+        let invoke = completion.function(as: Invoke.self)
+        let size = descriptor?.imageSize ?? DockTile.tile.size()
+        let scale = descriptor?.imageScale ?? 1
+        let pixelWidth = size.width * scale, pixelHeight = size.height * scale
+        guard size.width > 0, size.height > 0, scale > 0,
+              pixelWidth.isFinite, pixelHeight.isFinite,
+              pixelWidth <= 4096, pixelHeight <= 4096,
+              let image = composite(placeholder: false, translucent: true),
+              let bitmap = image.bitmap(), let context = CG.makeContext(size: size, scale: scale) else {
+            invoke(completion.object, nil)
+            return
+        }
+        defer { CG.release(context) }
+        CG.drawImage(context, CGRect(origin: .zero, size: size), bitmap)
+        let result = CG.bitmapContextCreateImage(context)
+        defer { if let result { CG.release(result) } }
+        invoke(completion.object, result)
+    }
+
     func composite(placeholder: Bool, translucent: Bool) -> NSImage? {
         let base: NSImage?
         let clockFace = identifier.hasPrefix("com.apple.application-icon.clock.base")
-        if clockFace {
+        if bundleIdentifier != nil {
+            base = bundleImage()
+        } else if clockFace {
             let name = identifier.hasSuffix(".arab") ? "ClockFace-arab" : identifier.hasSuffix(".deva") ? "ClockFace-deva" : "ClockFace"
             base = DockTile.tile.resourceBundle?.image(forResource: name + ".icns")
         } else {
@@ -476,4 +551,10 @@ extension NSImage {
     func initializeIcon(_ icon: ISIcon?, placeholder: Bool, translucent: Bool) -> NSImage? {
         icon?.composite(placeholder: placeholder, translucent: translucent)
     }
+}
+
+
+extension NSBundle {
+    @ObjCClassMethod("bundleWithIdentifier:")
+    static func iconBundle(identifier: String) -> NSBundle?
 }

@@ -54,6 +54,8 @@ open class _LSOpenConfiguration: NSObject {
 }
 
 extension NSObject {
+    @ObjCMethod("mainBundle") func sendMainBundle() -> NSObject?
+    @ObjCMethod("bundleIdentifier") func sendBundleIdentifier() -> String?
     @ObjCMethod("sharedApplication") func sendSharedApplication() -> NSObject?
     @ObjCMethod("openURL:") func sendOpenURL(_ url: NSObject?) -> Bool
     @ObjCMethod("errorWithDomain:code:userInfo:")
@@ -67,6 +69,14 @@ open class LSApplicationWorkspace: NSObject {
     nonisolated(unsafe) static let shared = LSApplicationWorkspace()
 
     @ObjCClassMethod("defaultWorkspace") static func defaultWorkspace() -> LSApplicationWorkspace { shared }
+
+    // The workspace can identify the app running in this Perry process.
+    // Other bundle identifiers have no installed application registration.
+    @ObjCMethod("applicationIsInstalled:")
+    func applicationIsInstalled(_ identifier: String?) -> Bool {
+        guard let identifier, let cls = ObjCRuntime.functions.getClass("NSBundle") else { return false }
+        return NSObject(cls).sendMainBundle()?.sendBundleIdentifier() == identifier
+    }
 
     /// Opens the URL through UIKit when the app has it; calls the completion
     /// handler (NSDictionary *result, NSError *error) with no result, and an

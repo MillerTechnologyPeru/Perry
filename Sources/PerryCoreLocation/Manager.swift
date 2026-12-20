@@ -22,15 +22,16 @@ enum Authorization {
     /// Whether the location is PERRY_LOCATION's, not GeoClue's.
     static let fixed = getenv("PERRY_LOCATION") != nil
 
-    private static let key = "PerryCLAuthorizationStatus"
+    // Keep simulated permission distinct from the desktop agent’s permission.
+    private static var key: String { fixed ? "PerryCLFixedAuthorizationStatus" : "PerryCLAuthorizationStatus" }
 
     /// The status the app was given before, if any. The desktop's
     /// permission, which the user may have changed since, then corrects it.
     nonisolated(unsafe) static var status: Int32 = {
-        guard !fixed else { return 0 }
+        if fixed, FakeLocation.coordinate == nil { return 0 }
         let stored = Int32(truncatingIfNeeded: NSUserDefaults.standard().integer(forKey: key))
         let status: Int32 = [2, 3, 4].contains(stored) ? stored : 0
-        if status != 0 { reconcile() }
+        if !fixed, status != 0 { reconcile() }
         return status
     }()
 
@@ -68,7 +69,6 @@ enum Authorization {
 
     /// Keeps the status the user gave.
     static func store() {
-        guard !fixed else { return }
         NSUserDefaults.standard().set(integer: Int(status), forKey: key)
     }
 
@@ -246,6 +246,15 @@ open class CLLocationManager: NSObject {
 
     @ObjCClassMethod("locationServicesEnabled") static func locationServicesEnabled() -> Bool { Services.enabled }
     @ObjCClassMethod("authorizationStatus") static func authorizationStatus() -> Int32 { Authorization.status }
+
+    /// The desktop's location permission belongs to the launched application.
+    @ObjCClassMethod("authorizationStatusForBundleIdentifier:")
+    static func authorizationStatus(for bundleIdentifier: String?) -> Int32 {
+        guard let bundleIdentifier,
+              bundleIdentifier == NSBundle.main().infoObject(forKey: "CFBundleIdentifier")?.stringValue else { return 0 }
+        return Authorization.status
+    }
+
     @ObjCClassMethod("headingAvailable") static func headingAvailable() -> Bool { false }
     @ObjCClassMethod("significantLocationChangeMonitoringAvailable")
     static func significantLocationChangeMonitoringAvailable() -> Bool { false }
@@ -327,9 +336,9 @@ open class CLLocationManager: NSObject {
         }
         if Authorization.fixed {
             Authorization.status = FakeLocation.coordinate == nil ? 2 : status
-            let owner = self
+            if Authorization.allowed { Authorization.store() }
             Dispatch.onMain {
-                owner.authorizationChanged()
+                for manager in Managers.all { manager.authorizationChanged() }
                 then?()
             }
             return

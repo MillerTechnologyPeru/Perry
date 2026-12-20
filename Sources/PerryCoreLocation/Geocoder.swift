@@ -51,6 +51,9 @@ final class PlacemarkState: ObjectState {
     var addressDictionary: NSDictionary?
     var region: NSObject?
     var areasOfInterest: NSObject?
+    var name: String?
+    var postalAddress: NSObject?
+    var timeZone: NSObject?
 }
 
 @ObjCClass("CLPlacemark")
@@ -69,6 +72,7 @@ open class CLPlacemark: NSObject {
         let state = placemark, source = other.placemark
         (state.location, state.addressDictionary, state.region, state.areasOfInterest) =
             (source.location, source.addressDictionary, source.region, source.areasOfInterest)
+        (state.name, state.postalAddress, state.timeZone) = (source.name, source.postalAddress, source.timeZone)
         return self
     }
 
@@ -80,28 +84,59 @@ open class CLPlacemark: NSObject {
         return self
     }
 
+    @ObjCClassMethod("placemarkWithLocation:name:postalAddress:")
+    static func make(_ cls: ObjCClass, location: CLLocation?, name: String?, postalAddress: NSObject?) -> CLPlacemark {
+        let mark = cls.object.newInstance().unsafeCast(to: CLPlacemark.self)
+        mark.placemark.location = location
+        mark.placemark.name = name
+        mark.placemark.postalAddress = postalAddress
+        return mark
+    }
+
+    /// GeoServices supplies a map item at the requested coordinate, with
+    /// address and time-zone information from its geocoding result.
+    @ObjCClassMethod("placemarkWithGEOMapItem:")
+    static func make(_ cls: ObjCClass, mapItem: NSObject?) -> CLPlacemark? {
+        guard let mapItem, mapItem.responds(to: "coordinate") else { return nil }
+        let coordinate = mapItem.geoCoordinate()
+        guard Coordinates.isValid(coordinate) else { return nil }
+        let mark = cls.object.newInstance().unsafeCast(to: CLPlacemark.self)
+        mark.placemark.location = CLLocation.objCClass.object.allocated().unsafeCast(to: CLLocation.self)
+            .initialize(latitude: coordinate.latitude, longitude: coordinate.longitude)
+        if mapItem.responds(to: "addressDictionary") { mark.placemark.addressDictionary = mapItem.geoAddressDictionary() }
+        if mapItem.responds(to: "timeZone") { mark.placemark.timeZone = mapItem.geoTimeZone() }
+        if mapItem.responds(to: "name") { mark.placemark.name = mapItem.geoName() }
+        return mark
+    }
+
     @ObjCMethod("location") func location() -> CLLocation? { placemark.location }
     @ObjCMethod("region") func region() -> NSObject? { placemark.region }
     @ObjCMethod("areasOfInterest") func areasOfInterest() -> NSObject? { placemark.areasOfInterest }
     @ObjCMethod("addressDictionary") func addressDictionary() -> NSDictionary? { placemark.addressDictionary }
-    @ObjCMethod("timeZone") func timeZone() -> NSObject? { nil }
-    @ObjCMethod("postalAddress") func postalAddress() -> NSObject? { nil }
+    @ObjCMethod("timeZone") func timeZone() -> NSObject? { placemark.timeZone }
+    @ObjCMethod("postalAddress") func postalAddress() -> NSObject? { placemark.postalAddress }
     @ObjCMethod("inlandWater") func inlandWater() -> String? { nil }
     @ObjCMethod("ocean") func ocean() -> String? { nil }
 
     /// The address's fields, under the Address Book keys Darwin uses.
-    private func field(_ key: String) -> String? { placemark.addressDictionary?.object(forKey: key)?.stringValue }
+    private func field(_ key: String, postal selector: String? = nil) -> String? {
+        if let value = placemark.addressDictionary?.object(forKey: key)?.stringValue { return value }
+        guard let address = placemark.postalAddress, let selector, address.responds(to: selector) else { return nil }
+        typealias Send = @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?) -> UnsafeMutableRawPointer?
+        let value = unsafeBitCast(ObjCRuntime.msgSend, to: Send.self)(address.objcObject, ObjCRuntime.selector(selector))
+        return value.map { String(objCArgument: $0) }
+    }
 
-    @ObjCMethod("name") func name() -> String? { field("Name") }
-    @ObjCMethod("thoroughfare") func thoroughfare() -> String? { field("Thoroughfare") }
+    @ObjCMethod("name") func name() -> String? { placemark.name ?? field("Name") }
+    @ObjCMethod("thoroughfare") func thoroughfare() -> String? { field("Thoroughfare", postal: "street") }
     @ObjCMethod("subThoroughfare") func subThoroughfare() -> String? { field("SubThoroughfare") }
-    @ObjCMethod("locality") func locality() -> String? { field("City") }
-    @ObjCMethod("subLocality") func subLocality() -> String? { field("SubLocality") }
-    @ObjCMethod("administrativeArea") func administrativeArea() -> String? { field("State") }
-    @ObjCMethod("subAdministrativeArea") func subAdministrativeArea() -> String? { field("SubAdministrativeArea") }
-    @ObjCMethod("postalCode") func postalCode() -> String? { field("ZIP") }
-    @ObjCMethod("ISOcountryCode") func isoCountryCode() -> String? { field("CountryCode") }
-    @ObjCMethod("country") func country() -> String? { field("Country") }
+    @ObjCMethod("locality") func locality() -> String? { field("City", postal: "city") }
+    @ObjCMethod("subLocality") func subLocality() -> String? { field("SubLocality", postal: "subLocality") }
+    @ObjCMethod("administrativeArea") func administrativeArea() -> String? { field("State", postal: "state") }
+    @ObjCMethod("subAdministrativeArea") func subAdministrativeArea() -> String? { field("SubAdministrativeArea", postal: "subAdministrativeArea") }
+    @ObjCMethod("postalCode") func postalCode() -> String? { field("ZIP", postal: "postalCode") }
+    @ObjCMethod("ISOcountryCode") func isoCountryCode() -> String? { field("CountryCode", postal: "ISOCountryCode") }
+    @ObjCMethod("country") func country() -> String? { field("Country", postal: "country") }
 
     @ObjCMethod("copyWithZone:")
     func copy(zone: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? { ObjCRuntime.retain(objcObject) }
@@ -109,4 +144,9 @@ open class CLPlacemark: NSObject {
 
 extension NSObject {
     var stringValue: String { String(objCArgument: objcObject) }
+
+    @ObjCMethod("coordinate") func geoCoordinate() -> CLLocationCoordinate2D
+    @ObjCMethod("addressDictionary") func geoAddressDictionary() -> NSDictionary?
+    @ObjCMethod("timeZone") func geoTimeZone() -> NSObject?
+    @ObjCMethod("name") func geoName() -> String?
 }

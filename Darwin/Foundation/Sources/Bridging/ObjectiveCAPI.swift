@@ -414,13 +414,31 @@ extension NSDecimal: Codable {
     }
 }
 
-// Decimal's format styles, under the C structure's name as apps name them:
-// the currency style, which prices are written with (StoreKit's
-// priceFormatStyle), over the Swift structure's own.
+// Decimal's format styles, under the C structure's name as apps name them,
+// over the Swift structure's own.
 
 @available(*, unavailable)
 extension NSDecimal {
-    public struct FormatStyle: Sendable {
+    public struct FormatStyle: Foundation.FormatStyle, Sendable {
+        var base: Decimal.FormatStyle
+
+        public var locale: Locale {
+            get { base.locale }
+            set { base.locale = newValue }
+        }
+
+        public init(locale: Locale = .autoupdatingCurrent) {
+            base = Decimal.FormatStyle(locale: locale)
+        }
+
+        public func locale(_ locale: Locale) -> Self {
+            var copy = self
+            copy.base = base.locale(locale)
+            return copy
+        }
+
+        public func format(_ value: NSDecimal) -> String { base.format(Decimal(value)) }
+
         public struct Currency: Foundation.FormatStyle, Sendable {
             var base: Decimal.FormatStyle.Currency
 
@@ -453,6 +471,23 @@ extension NSDecimal {
 
     public func formatted<S: Foundation.FormatStyle>(_ format: S) -> S.FormatOutput where S.FormatInput == NSDecimal {
         format.format(self)
+    }
+}
+
+@available(*, unavailable)
+extension NSDecimal.FormatStyle: CustomConsumingRegexComponent {
+    public typealias RegexOutput = NSDecimal
+
+    public func consuming(_ input: String, startingAt index: String.Index, in bounds: Range<String.Index>) throws -> (upperBound: String.Index, output: NSDecimal)? {
+        guard let match = try base.consuming(input, startingAt: index, in: bounds) else { return nil }
+        return (upperBound: match.upperBound, output: match.output._c)
+    }
+}
+
+@available(*, unavailable)
+extension RegexComponent where Self == NSDecimal.FormatStyle {
+    public static func localizedDecimal(locale: Locale) -> Self {
+        NSDecimal.FormatStyle(locale: locale)
     }
 }
 

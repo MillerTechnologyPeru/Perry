@@ -54,6 +54,10 @@ open class UIApplication: UIResponder {
     @ObjCClassMethod("sharedApplication")
     static func sharedApplication() -> UIApplication? { Application.shared }
 
+    /// The default launch performance test name used by UIKit clients.
+    @ObjCMethod("_launchTestName")
+    final func launchTestName() -> String { "launch" }
+
     /// Perry's: ends the app as closing its window does, through the
     /// background and termination, for a controller's quit buttons.
     @ObjCMethod("_perryTerminate") func perryTerminate() { Lifecycle.terminate() }
@@ -64,6 +68,26 @@ open class UIApplication: UIResponder {
     @ObjCMethod("setDelegate:")
     func setDelegate(_ delegate: NSObject?) { Application.delegate = delegate }
 
+    /// Delivers the completion after the pending UIKit layout/commit pass.
+    @ObjCMethod("installCACommitCompletionBlock:")
+    final func installCACommitCompletionBlock(_ block: ObjCBlock?) {
+        guard let block else { return }
+        Updates.afterPass { Blocks.call(block) }
+    }
+
+    @ObjCMethod("_performBlockAfterCATransactionCommits:")
+    final func performBlockAfterCATransactionCommits(_ block: ObjCBlock?) {
+        installCACommitCompletionBlock(block)
+    }
+
+    @ObjCMethod("_saveRestorationUserActivityStateForScene:")
+    final func saveRestorationUserActivityState(for scene: UIScene?) {
+        guard let scene, let session = scene.state.session,
+              let delegate = scene.state.delegate,
+              delegate.responds(to: "stateRestorationActivityForScene:") else { return }
+        session.state.restorationActivity = delegate.sendStateRestorationActivity(for: scene)
+    }
+
     @ObjCMethod("isSuspended") final func isSuspended() -> Bool { Application.state == .background }
 
     @ObjCMethod("applicationState")
@@ -72,6 +96,11 @@ open class UIApplication: UIResponder {
     // Perry's launcher does not enter UIKit's performance-testing mode.
     @ObjCMethod("launchedToTest")
     func launchedToTest() -> Bool { false }
+
+    /// Clients can report launch-test completion during an ordinary launch.
+    /// There is no active performance test to complete in Perry.
+    @ObjCMethod("finishedTest:")
+    final func finishedTest(_ name: String?) {}
 
     // MARK: Background tasks
 
@@ -110,7 +139,12 @@ open class UIApplication: UIResponder {
     @ObjCMethod("presentLocalNotificationNow:") func presentLocalNotificationNow(_ notification: NSObject?) {}
 
     /// The text size the user prefers: the default, large.
-    @ObjCMethod("preferredContentSizeCategory") func preferredContentSizeCategory() -> String { "UICTContentSizeCategoryL" }
+    @ObjCClassMethod("_defaultContentSizeCategory")
+    static func defaultContentSizeCategory() -> String { ContentSizeCategories.UIContentSizeCategoryLarge }
+
+    @ObjCMethod("preferredContentSizeCategory") func preferredContentSizeCategory() -> String {
+        UIApplication.defaultContentSizeCategory()
+    }
 
     /// A finger another provider puts on the screen, at a point in the
     /// screen's coordinates as the display shows it (GameController's, for
@@ -462,4 +496,10 @@ open class UIMutableApplicationShortcutItem: UIApplicationShortcutItem {
     @ObjCMethod("setTargetContentIdentifier:") func setTargetContentIdentifier(_ identifier: NSObject?) {
         itemState.targetContentIdentifier = identifier
     }
+}
+
+
+extension NSObject {
+    @ObjCMethod("stateRestorationActivityForScene:")
+    func sendStateRestorationActivity(for scene: UIScene) -> NSObject?
 }

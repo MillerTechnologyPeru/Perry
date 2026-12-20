@@ -38,6 +38,17 @@ public func objc_release(_ object: id?) {
     if let object { Objects.release(object) }
 }
 
+@c(__class_setCustomDeallocInitiation)
+public func class_setCustomDeallocInitiation(_ cls: Class?) {
+    if let cls { Objects.setCustomDeallocInitiation(cls) }
+}
+
+/// Dispatch callback used by classes that defer -dealloc to the main queue.
+@c(__objc_deallocOnMainThreadHelper)
+public func objc_deallocOnMainThreadHelper(_ object: id?) {
+    Messages.sendVoid(object, Selectors.register("dealloc"))
+}
+
 /// Binds a Swift object as an object's peer (RetainCounts), for the interop
 /// layer's initializers.
 @c(_perry_objc_bindPeer)

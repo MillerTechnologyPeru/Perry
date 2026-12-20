@@ -276,6 +276,32 @@ class NSUserDefaults: NSObject {
         storage.value(key)?.object().map { ObjCObject($0) }
     }
 
+    /// Reads a value directly from a named defaults domain.
+    @ObjCMethod("objectForKey:inDomain:")
+    func object(forKey key: String, inDomain domain: String?) -> ObjCObject? {
+        guard let domain else { return object(forKey: key) }
+
+        let value: PropertyValue?
+        switch domain {
+        case storage.suite:
+            value = storage.ownValue(key)
+        case "NSGlobalDomain", ".GlobalPreferences":
+            value = UserDefaultsStorage.globalValue(key)
+        case "NSRegistrationDomain":
+            value = storage.registeredValues[key]
+        default:
+            let volatileDomain = UserDefaultsStorage.volatileLock.locked {
+                UserDefaultsStorage.volatileDomains[domain]
+            }
+            if let volatileDomain {
+                value = volatileDomain[key]
+            } else {
+                value = UserDefaultsStorage(suite: domain).ownValue(key)
+            }
+        }
+        return value?.object().map { ObjCObject($0) }
+    }
+
     /// Key-value coding reads and writes defaults, as Foundation's does.
     @ObjCMethod("valueForKey:")
     func value(forKey key: String) -> ObjCObject? { object(forKey: key) }

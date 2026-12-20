@@ -100,6 +100,7 @@ final class SceneSessionState: ObjectState {
     /// The scene, which holds the session; not retained.
     var scene: UnsafeMutableRawPointer?
     var userInfo: NSObject?
+    var restorationActivity: NSObject?
 }
 
 /// A scene's session: its role, configuration and identity.
@@ -123,8 +124,8 @@ open class UISceneSession: NSObject {
     @ObjCMethod("scene") func scene() -> NSObject? { state.scene.map(NSObject.init) }
     @ObjCMethod("userInfo") func userInfo() -> NSObject? { state.userInfo }
     @ObjCMethod("setUserInfo:") func setUserInfo(_ userInfo: NSObject?) { state.userInfo = userInfo }
-    /// No state is restored: every launch is a first launch.
-    @ObjCMethod("stateRestorationActivity") func stateRestorationActivity() -> NSObject? { nil }
+    @ObjCMethod("stateRestorationActivity")
+    func stateRestorationActivity() -> NSObject? { state.restorationActivity }
 
     @ObjCMethod("dealloc")
     func dealloc() {
@@ -186,6 +187,7 @@ final class SceneState: ObjectState {
     var delegate: NSObject?
     var activationState = SceneActivationState.unattached
     var title = ""
+    lazy var activationConditions = UISceneActivationConditions()
 }
 
 /// UIScene: one instance of the app's UI.
@@ -204,6 +206,12 @@ open class UIScene: UIResponder {
     @ObjCMethod("delegate") func delegate() -> NSObject? { state.delegate }
     @ObjCMethod("setDelegate:") func setDelegate(_ delegate: NSObject?) { state.delegate = delegate }
     @ObjCMethod("activationState") func activationState() -> Int { state.activationState.rawValue }
+    @ObjCMethod("activationConditions")
+    final func activationConditions() -> UISceneActivationConditions { state.activationConditions }
+    @ObjCMethod("setActivationConditions:")
+    final func setActivationConditions(_ conditions: UISceneActivationConditions) {
+        state.activationConditions = conditions
+    }
     @ObjCMethod("title") func title() -> String { state.title }
     @ObjCMethod("setTitle:") func setTitle(_ title: String?) { state.title = title ?? "" }
 
@@ -278,6 +286,15 @@ open class UIWindowScene: UIScene {
     @ObjCMethod("windows")
     func windows() -> NSObject { NSMutableArray.of(windowSceneState.windows.map(NSObject.init)) }
 
+    @ObjCMethod("_isKeyWindowScene")
+    final func isKeyWindowScene() -> Bool {
+        guard let key = Windows.key else { return false }
+        return windowSceneState.windows.contains(key)
+    }
+
+    @ObjCMethod("isFullScreen")
+    final func isFullScreen() -> Bool { !Screen.isResizable }
+
     /// The orientation the interface is in, the screen's.
     @ObjCMethod("interfaceOrientation") func interfaceOrientation() -> Int { Screen.orientation }
 
@@ -287,6 +304,10 @@ open class UIWindowScene: UIScene {
 
     /// The device's traits, in the system's appearance.
     @ObjCMethod("traitCollection") func traitCollection() -> UITraitCollection { UITraitCollection.device() }
+
+    /// The host appearance before a view applies any style override.
+    @ObjCMethod("_systemUserInterfaceStyle")
+    final func systemUserInterfaceStyle() -> Int { SystemAppearance.style }
 
     @ObjCMethod("_registerForTraitTokenChanges:withTarget:action:")
     func registerTraitTokens(_ traits: NSObject?, target: NSObject?, action: ObjCSelector?) -> NSObject {

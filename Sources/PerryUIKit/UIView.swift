@@ -36,6 +36,16 @@ final class TraitObserver {
     }
 }
 
+extension UICornerInsets: ObjCStructure {
+    #if _pointerBitWidth(_32)
+    public typealias ObjCType = ObjCWords8
+    public static var objCTypeEncoding: String { "{_UICornerInsets={CGSize=ff}{CGSize=ff}{CGSize=ff}{CGSize=ff}}" }
+    #else
+    public typealias ObjCType = UICornerInsets
+    public static var objCTypeEncoding: String { "{_UICornerInsets={CGSize=dd}{CGSize=dd}{CGSize=dd}{CGSize=dd}}" }
+    #endif
+}
+
 final class ViewState: ObjectState {
     var traitObservers: [TraitObserver] = []
     var focusGroupIdentifier: String?
@@ -140,6 +150,14 @@ final class ViewState: ObjectState {
     }
     var focusEffect: NSObject?
     var hoverStyle: NSObject?
+    /// The native typed storage, when UIKit's Swift implementation is loaded.
+    var typedStorage: NSObject?
+    var lastNotedTraits: UITraitCollection?
+    var hasAddedConstraints = false
+    var explicitLayoutMargins: UIEdgeInsets?
+    var respectsSafeAreaForMargins = true
+    var preservesParentMargins = false
+    var explicitDirectionalLayoutMargins: UIEdgeInsets?
 }
 
 /// The default size of views a controller makes for itself, and of
@@ -404,6 +422,11 @@ open class UIView: UIResponder, UICoordinateSpace {
     // MARK: Constraints, kept for Auto Layout
 
     @ObjCMethod("constraints") func constraints() -> NSObject { NSMutableArray.of(state.constraints) }
+    @ObjCMethod("_hasAddedConstraints")
+    final func hasAddedConstraints() -> Bool { state.hasAddedConstraints }
+
+    @ObjCMethod("set_hasAddedConstraints:")
+    final func setHasAddedConstraints(_ added: Bool) { state.hasAddedConstraints = added }
     /// A constraint a view is given is active, and one taken from it no
     /// longer is, as with -setActive:, which these came before.
     @ObjCMethod("addConstraint:") func addConstraint(_ constraint: NSObject) { addConstraints(NSMutableArray.of([constraint])) }
@@ -622,6 +645,7 @@ open class UIView: UIResponder, UICoordinateSpace {
         guard previous.traits.style != interfaceStyle else { return }
         var pending = [self]
         while let view = pending.popLast() {
+            view.state.lastNotedTraits = view.sendTraitCollection()
             view.sendTraitCollectionDidChange(previous)
             view.callTraitObservers(previous)
             if let controller = view.state.viewController {
@@ -629,6 +653,28 @@ open class UIView: UIResponder, UICoordinateSpace {
                 UIViewController.wrap(controller).callTraitObservers(previous)
             }
             pending.append(contentsOf: view.state.subviews)
+        }
+    }
+
+    /// Refreshes the effective traits of the subtree and delivers changes
+    /// to views and their controllers. Native view subclasses can supply
+    /// their own trait collection.
+    @ObjCMethod("_noteTraitsDidChangeRecursively")
+    final func noteTraitsDidChangeRecursively() {
+        var pending = [self]
+        while let view = pending.popLast() {
+            pending.append(contentsOf: view.state.subviews)
+            guard let current = view.sendTraitCollection() else { continue }
+            let previous = view.state.lastNotedTraits
+            view.state.lastNotedTraits = current
+            guard let previous, !current.sendIsEqual(previous) else { continue }
+            view.sendTraitCollectionDidChange(previous)
+            view.callTraitObservers(previous)
+            if let controller = view.state.viewController {
+                NSObject(controller).sendTraitCollectionDidChange(previous)
+                UIViewController.wrap(controller).callTraitObservers(previous)
+            }
+            view.setNeedsLayout()
         }
     }
 
@@ -749,9 +795,22 @@ open class UIView: UIResponder, UICoordinateSpace {
     @ObjCMethod("isExclusiveTouch") func isExclusiveTouch() -> Bool { state.exclusiveTouch }
     @ObjCMethod("setExclusiveTouch:") func setExclusiveTouch(_ exclusive: Bool) { state.exclusiveTouch = exclusive }
 
-    /// The view's tint color, else its superview's, else the system blue.
+    /// UIKit's private Swift storage is owned by each view and created on demand.
+    @ObjCMethod("_typedStorage")
+    final func typedStorage() -> NSObject? {
+        if let storage = state.typedStorage { return storage }
+        guard let cls = Classes.named("_UITypedStorage") else { return nil }
+        let storage = cls.object.newInstance()
+        state.typedStorage = storage
+        return storage
+    }
+
     @ObjCMethod("tintColor")
-    func tintColor() -> UIColor {
+    func tintColor() -> UIColor { undimmedTintColor() }
+
+    /// The view's inherited tint before any tint adjustment is applied.
+    @ObjCMethod("_undimmedTintColor")
+    final func undimmedTintColor() -> UIColor {
         var current: UnsafeMutableRawPointer? = objcObject
         while let view = current {
             let state = UIView.states[view]
@@ -1315,6 +1374,10 @@ open class UIView: UIResponder, UICoordinateSpace {
     /// The parts of the view under its window's unsafe edges and under the
     /// bars of the navigation controller its controller is in, plus its
     /// controller's additional insets.
+    /// The compositor has a rectangular usable area with no corner cutouts.
+    @ObjCMethod("_safeAreaCornerInsets")
+    final func safeAreaCornerInsets() -> UICornerInsets { UICornerInsets() }
+
     @ObjCMethod("safeAreaInsets")
     func safeAreaInsets() -> UIEdgeInsets { safeAreaInsets(ignoringController: false) }
 
@@ -1359,16 +1422,66 @@ open class UIView: UIResponder, UICoordinateSpace {
 
     @ObjCMethod("layoutMargins")
     func layoutMargins() -> UIEdgeInsets {
-        let safe = safeAreaInsets()
+        let safe = state.respectsSafeAreaForMargins ? safeAreaInsets() : .zero
         let side: CGFloat = state.viewController != nil ? 16 : 8
-        return UIEdgeInsets(top: safe.top + 8, left: max(safe.left, side), bottom: safe.bottom + 8, right: max(safe.right, side))
+        let directional = state.explicitDirectionalLayoutMargins.map { margins in
+            traitCollection().layoutDirection() == 1
+                ? UIEdgeInsets(top: margins.top, left: margins.right, bottom: margins.bottom, right: margins.left) : margins
+        }
+        var margins = directional ?? state.explicitLayoutMargins ?? UIEdgeInsets(top: safe.top + 8, left: side, bottom: safe.bottom + 8, right: side)
+        margins.top = max(safe.top, margins.top)
+        margins.left = max(safe.left, margins.left)
+        margins.bottom = max(safe.bottom, margins.bottom)
+        margins.right = max(safe.right, margins.right)
+        if state.preservesParentMargins, let parent = superview() {
+            let inherited = parent.sendLayoutMargins()
+            let bounds = parent.state.bounds, frame = state.frame
+            margins.top = max(margins.top, inherited.top - (frame.minY - bounds.minY))
+            margins.left = max(margins.left, inherited.left - (frame.minX - bounds.minX))
+            margins.bottom = max(margins.bottom, inherited.bottom - (bounds.maxY - frame.maxY))
+            margins.right = max(margins.right, inherited.right - (bounds.maxX - frame.maxX))
+        }
+        return margins
     }
 
-    @ObjCMethod("setLayoutMargins:") func setLayoutMargins(_ margins: UIEdgeInsets) {}
-    @ObjCMethod("insetsLayoutMarginsFromSafeArea") func insetsLayoutMarginsFromSafeArea() -> Bool { true }
-    @ObjCMethod("setInsetsLayoutMarginsFromSafeArea:") func setInsetsLayoutMarginsFromSafeArea(_ insets: Bool) {}
-    @ObjCMethod("preservesSuperviewLayoutMargins") func preservesSuperviewLayoutMargins() -> Bool { false }
-    @ObjCMethod("setPreservesSuperviewLayoutMargins:") func setPreservesSuperviewLayoutMargins(_ preserves: Bool) {}
+    @ObjCMethod("setLayoutMargins:") func setLayoutMargins(_ margins: UIEdgeInsets) {
+        guard state.explicitLayoutMargins != margins || state.explicitDirectionalLayoutMargins != nil else { return }
+        state.explicitLayoutMargins = margins
+        state.explicitDirectionalLayoutMargins = nil
+        marginsChanged()
+    }
+    @ObjCMethod("directionalLayoutMargins")
+    final func directionalLayoutMargins() -> UIEdgeInsets {
+        let margins = sendLayoutMargins()
+        if traitCollection().layoutDirection() == 1 {
+            return UIEdgeInsets(top: margins.top, left: margins.right, bottom: margins.bottom, right: margins.left)
+        }
+        return margins
+    }
+    @ObjCMethod("setDirectionalLayoutMargins:")
+    final func setDirectionalLayoutMargins(_ margins: UIEdgeInsets) {
+        guard state.explicitDirectionalLayoutMargins != margins || state.explicitLayoutMargins != nil else { return }
+        state.explicitDirectionalLayoutMargins = margins
+        state.explicitLayoutMargins = nil
+        marginsChanged()
+    }
+    @ObjCMethod("insetsLayoutMarginsFromSafeArea") func insetsLayoutMarginsFromSafeArea() -> Bool { state.respectsSafeAreaForMargins }
+    @ObjCMethod("setInsetsLayoutMarginsFromSafeArea:") func setInsetsLayoutMarginsFromSafeArea(_ insets: Bool) {
+        guard state.respectsSafeAreaForMargins != insets else { return }
+        state.respectsSafeAreaForMargins = insets
+        marginsChanged()
+    }
+    @ObjCMethod("preservesSuperviewLayoutMargins") func preservesSuperviewLayoutMargins() -> Bool { state.preservesParentMargins }
+    @ObjCMethod("setPreservesSuperviewLayoutMargins:") func setPreservesSuperviewLayoutMargins(_ preserves: Bool) {
+        guard state.preservesParentMargins != preserves else { return }
+        state.preservesParentMargins = preserves
+        marginsChanged()
+    }
+    private func marginsChanged() {
+        setNeedsUpdateConstraints()
+        setNeedsLayout()
+        sendLayoutMarginsDidChange()
+    }
     @ObjCMethod("safeAreaInsetsDidChange") func safeAreaInsetsDidChange() {}
     @ObjCMethod("layoutMarginsDidChange") func layoutMarginsDidChange() {}
 
@@ -1526,6 +1639,7 @@ extension NSObject {
     @ObjCMethod("updateViewConstraints") func sendUpdateViewConstraints()
 
     @ObjCMethod("safeAreaInsetsDidChange") func sendSafeAreaInsetsDidChange()
+    @ObjCMethod("layoutMarginsDidChange") func sendLayoutMarginsDidChange()
     @ObjCMethod("initWithFrame:")
     func initializeView(frame: CGRect) -> NSObject
 

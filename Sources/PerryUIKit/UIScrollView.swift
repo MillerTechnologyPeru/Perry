@@ -20,6 +20,8 @@ final class ScrollViewState: ObjectState {
     let delegate = WeakObject()
     var scrollEnabled = true
     var pagingEnabled = false
+    var pagingOrigin = CGPoint.zero
+    var interpageSpacing = CGSize.zero
     var bounces = true
     var bouncesZoom = true
     var alwaysBounceVertical = false
@@ -46,6 +48,14 @@ final class ScrollViewState: ObjectState {
     var tracking = false
     var dragging = false
     var decelerating = false
+    var interactionActivityTrackingBaseName: String?
+    var pocketStyles: [UInt: Int] = [:]
+    var hiddenPocketEdges: UInt = 0
+    var pocketsEnabled = false
+    var adjustsInsetWhenScrollDisabled = true
+    var automaticContentOffsetAdjustmentEnabled = true
+    var contentScrollsAlongXAxis: Bool?
+    var contentScrollsAlongYAxis: Bool?
 }
 
 @ObjCClass("UIScrollView")
@@ -92,6 +102,29 @@ open class UIScrollView: UIView {
     @ObjCMethod("frameLayoutGuide") func frameLayoutGuide() -> UILayoutGuide { scrollLayoutGuide(content: false) }
     @ObjCMethod("delegate") func delegate() -> NSObject? { scroll.delegate.object.map { NSObject($0) } }
     @ObjCMethod("setDelegate:") func setDelegate(_ delegate: NSObject?) { scroll.delegate.object = delegate?.objcObject }
+
+    @ObjCMethod("interactionActivityTrackingBaseName")
+    final func interactionActivityTrackingBaseName() -> String? { scroll.interactionActivityTrackingBaseName }
+    @ObjCMethod("setInteractionActivityTrackingBaseName:")
+    final func setInteractionActivityTrackingBaseName(_ value: String?) { scroll.interactionActivityTrackingBaseName = value }
+
+    /// Preferences for UIKit's scroll-edge pockets, for each UIRectEdge.
+    @ObjCMethod("_pocketStyleForEdge:")
+    final func pocketStyle(forEdge edge: UInt) -> Int { scroll.pocketStyles[edge] ?? 0 }
+    @ObjCMethod("_setPocketStyle:forEdge:")
+    final func setPocketStyle(_ style: Int, forEdge edges: UInt) {
+        for edge: UInt in [1, 2, 4, 8] where edges & edge != 0 {
+            scroll.pocketStyles[edge] = style
+        }
+    }
+    @ObjCMethod("_hiddenPocketEdges")
+    final func hiddenPocketEdges() -> UInt { scroll.hiddenPocketEdges }
+    @ObjCMethod("_setHiddenPocketEdges:")
+    final func setHiddenPocketEdges(_ edges: UInt) { scroll.hiddenPocketEdges = edges }
+    @ObjCMethod("_pocketsEnabled")
+    final func pocketsEnabled() -> Bool { scroll.pocketsEnabled }
+    @ObjCMethod("_setPocketsEnabled:")
+    final func setPocketsEnabled(_ value: Bool) { scroll.pocketsEnabled = value }
 
     // MARK: Content
 
@@ -155,6 +188,40 @@ open class UIScrollView: UIView {
         applyAdjustedInset()
     }
 
+    @ObjCMethod("_isAutomaticContentOffsetAdjustmentEnabled")
+    final func isAutomaticContentOffsetAdjustmentEnabled() -> Bool { scroll.automaticContentOffsetAdjustmentEnabled }
+
+    @ObjCMethod("_setAutomaticContentOffsetAdjustmentEnabled:")
+    final func setAutomaticContentOffsetAdjustmentEnabled(_ enabled: Bool) {
+        scroll.automaticContentOffsetAdjustmentEnabled = enabled
+    }
+
+    @ObjCMethod("_adjustsContentInsetWhenScrollDisabled")
+    final func adjustsContentInsetWhenScrollDisabled() -> Bool { scroll.adjustsInsetWhenScrollDisabled }
+    @ObjCMethod("_setAdjustsContentInsetWhenScrollDisabled:")
+    final func setAdjustsContentInsetWhenScrollDisabled(_ value: Bool) {
+        scroll.adjustsInsetWhenScrollDisabled = value
+        applyAdjustedInset()
+    }
+    @ObjCMethod("_contentScrollsAlongXAxis")
+    final func contentScrollsAlongXAxis() -> Bool {
+        scroll.contentScrollsAlongXAxis ?? (scroll.contentSize.width > state.bounds.width || scroll.alwaysBounceHorizontal)
+    }
+    @ObjCMethod("_setContentScrollsAlongXAxis:")
+    final func setContentScrollsAlongXAxis(_ value: Bool) {
+        scroll.contentScrollsAlongXAxis = value
+        applyAdjustedInset()
+    }
+    @ObjCMethod("_contentScrollsAlongYAxis")
+    final func contentScrollsAlongYAxis() -> Bool {
+        scroll.contentScrollsAlongYAxis ?? (scroll.contentSize.height > state.bounds.height || scroll.alwaysBounceVertical)
+    }
+    @ObjCMethod("_setContentScrollsAlongYAxis:")
+    final func setContentScrollsAlongYAxis(_ value: Bool) {
+        scroll.contentScrollsAlongYAxis = value
+        applyAdjustedInset()
+    }
+
     /// The content inset plus the safe area on the edges the behavior
     /// adjusts.
     @ObjCMethod("adjustedContentInset")
@@ -169,12 +236,11 @@ open class UIScrollView: UIView {
     /// does not see it as unsafe again.
     var adjustingSafeArea: UIEdgeInsets {
         let scroll = scroll
-        guard scroll.adjustmentBehavior != 2 else { return .zero }
+        guard scroll.adjustmentBehavior != 2, scroll.scrollEnabled || scroll.adjustsInsetWhenScrollDisabled else { return .zero }
         let safe = safeAreaInsets()
         if scroll.adjustmentBehavior == 3 { return safe }
-        let bounds = state.bounds
-        let vertical = scroll.adjustmentBehavior == 0 || scroll.contentSize.height > bounds.height || scroll.alwaysBounceVertical
-        let horizontal = scroll.contentSize.width > bounds.width || scroll.alwaysBounceHorizontal
+        let vertical = scroll.contentScrollsAlongYAxis ?? (scroll.adjustmentBehavior == 0 || contentScrollsAlongYAxis())
+        let horizontal = contentScrollsAlongXAxis()
         return UIEdgeInsets(top: vertical ? safe.top : 0, left: horizontal ? safe.left : 0,
                             bottom: vertical ? safe.bottom : 0, right: horizontal ? safe.right : 0)
     }
@@ -185,10 +251,12 @@ open class UIScrollView: UIView {
         let old = scroll.appliedAdjustedInset, new = adjustedContentInset()
         guard old != new else { return }
         scroll.appliedAdjustedInset = new
-        var offset = state.bounds.origin
-        if offset.y == -old.top { offset.y = -new.top }
-        if offset.x == -old.left { offset.x = -new.left }
-        sendSetContentOffset(offset)
+        if scroll.automaticContentOffsetAdjustmentEnabled {
+            var offset = state.bounds.origin
+            if offset.y == -old.top { offset.y = -new.top }
+            if offset.x == -old.left { offset.x = -new.left }
+            sendSetContentOffset(offset)
+        }
         if let delegate = delegate(), delegate.responds(to: "scrollViewDidChangeAdjustedContentInset:") {
             delegate.sendScrollViewDidChangeAdjustedContentInset(self)
         }
@@ -234,7 +302,17 @@ open class UIScrollView: UIView {
     // MARK: Properties
 
     @ObjCMethod("isScrollEnabled") func isScrollEnabled() -> Bool { scroll.scrollEnabled }
-    @ObjCMethod("setScrollEnabled:") func setScrollEnabled(_ enabled: Bool) { scroll.scrollEnabled = enabled }
+    @ObjCMethod("setScrollEnabled:")
+    func setScrollEnabled(_ enabled: Bool) {
+        scroll.scrollEnabled = enabled
+        if !scroll.adjustsInsetWhenScrollDisabled { applyAdjustedInset() }
+    }
+    @ObjCMethod("_pagingOrigin") final func pagingOrigin() -> CGPoint { scroll.pagingOrigin }
+    @ObjCMethod("_setPagingOrigin:") final func setPagingOrigin(_ origin: CGPoint) { scroll.pagingOrigin = origin }
+
+    @ObjCMethod("_interpageSpacing") final func interpageSpacing() -> CGSize { scroll.interpageSpacing }
+    @ObjCMethod("_setInterpageSpacing:") final func setInterpageSpacing(_ spacing: CGSize) { scroll.interpageSpacing = spacing }
+
     @ObjCMethod("isPagingEnabled") func isPagingEnabled() -> Bool { scroll.pagingEnabled }
     @ObjCMethod("setPagingEnabled:") func setPagingEnabled(_ enabled: Bool) { scroll.pagingEnabled = enabled }
     @ObjCMethod("bounces") func bounces() -> Bool { scroll.bounces }
@@ -308,6 +386,12 @@ open class UIScrollView: UIView {
     @ObjCMethod("isTracking") func isTracking() -> Bool { scroll.tracking }
     @ObjCMethod("isDragging") func isDragging() -> Bool { scroll.dragging }
     @ObjCMethod("isDecelerating") func isDecelerating() -> Bool { scroll.decelerating }
+    @ObjCMethod("isScrollAnimating")
+    final func isScrollAnimating() -> Bool { Touches.isScrollAnimating(self) }
+    @ObjCMethod("_effectiveHorizontalVelocity")
+    final func effectiveHorizontalVelocity() -> CGFloat { Touches.effectiveScrollVelocity(self).x }
+    @ObjCMethod("_effectiveVerticalVelocity")
+    final func effectiveVerticalVelocity() -> CGFloat { Touches.effectiveScrollVelocity(self).y }
 }
 
 /// UIScrollView's messages, and its delegate's.

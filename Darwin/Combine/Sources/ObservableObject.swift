@@ -5,6 +5,8 @@
 //  Created by Sergej Jaskiewicz on 08/09/2019.
 //
 
+import ObjectiveC
+
 /// A type of object with a publisher that emits before the object has changed.
 ///
 /// By default an `ObservableObject` synthesizes an `objectWillChange` publisher that
@@ -49,6 +51,23 @@ private protocol _ObservableObjectProperty {
 #if swift(>=5.1)
 extension Published: _ObservableObjectProperty {}
 
+/// Objects with no Published storage still need one publisher for their lifetime.
+private enum ObservableObjectPublisherAssociation {
+    private static let lock = UnfairLock.allocate()
+    private static var key: UInt8 = 0
+
+    static func publisher(for object: AnyObject) -> ObservableObjectPublisher {
+        lock.lock()
+        defer { lock.unlock() }
+        if let publisher = objc_getAssociatedObject(object, &key) as? ObservableObjectPublisher {
+            return publisher
+        }
+        let publisher = ObservableObjectPublisher()
+        objc_setAssociatedObject(object, &key, publisher, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        return publisher
+    }
+}
+
 extension ObservableObject where ObjectWillChangePublisher == ObservableObjectPublisher {
 
     /// A publisher that emits before the object has changed.
@@ -88,7 +107,7 @@ extension ObservableObject where ObjectWillChangePublisher == ObservableObjectPu
             }
             reflection = aClass.superclassMirror
         }
-        return installedPublisher ?? ObservableObjectPublisher()
+        return installedPublisher ?? ObservableObjectPublisherAssociation.publisher(for: self)
     }
 }
 

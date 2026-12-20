@@ -159,6 +159,9 @@ final class LayerState {
     var animations: [(key: String, animation: CAAnimation)] = []
     var layoutManager: NSObject?
     var constraints: [CAConstraint] = []
+    var needsLayoutOnGeometryChange = false
+    var contentsCDRStrength: CGFloat = 0
+    var contentsEDRStrength: CGFloat = 0
 
     deinit {
         for color in [backgroundColor, borderColor, shadowColor, backing, contentsMultiplyColor] { if let color { CG.release(color) } }
@@ -246,6 +249,8 @@ final class LayerState {
     func copy() -> LayerState {
         let copy = LayerState()
         copy.viewSublayerGeometryFlipped = viewSublayerGeometryFlipped
+        copy.needsLayoutOnGeometryChange = needsLayoutOnGeometryChange
+        (copy.contentsCDRStrength, copy.contentsEDRStrength) = (contentsCDRStrength, contentsEDRStrength)
         (copy.bounds, copy.position, copy.anchorPoint, copy.zPosition) = (bounds, position, anchorPoint, zPosition)
         (copy.transform3D, copy.sublayerTransform, copy.hidden, copy.opacity) = (transform3D, sublayerTransform, hidden, opacity)
         (copy.geometryFlipped, copy.autoresizingMask) = (geometryFlipped, autoresizingMask)
@@ -340,6 +345,8 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
             if state.bounds.size != bounds.size {
                 state.needsLayout = true
                 if state.needsDisplayOnBoundsChange { state.needsDisplay = true }
+            } else if state.needsLayoutOnGeometryChange, state.bounds != bounds {
+                state.needsLayout = true
             }
             state.bounds = bounds
         }
@@ -371,9 +378,21 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
     func shouldArchiveValue(forKey key: String) -> Bool { state.explicitlySetKeys.contains(key) }
 
     @ObjCMethod("position") func position() -> CGPoint { state.position }
-    @ObjCMethod("setPosition:") func setPosition(_ position: CGPoint) { change("position") { state.position = position } }
+    @ObjCMethod("setPosition:")
+    func setPosition(_ position: CGPoint) {
+        change("position") {
+            if state.needsLayoutOnGeometryChange, state.position != position { state.needsLayout = true }
+            state.position = position
+        }
+    }
     @ObjCMethod("anchorPoint") func anchorPoint() -> CGPoint { state.anchorPoint }
-    @ObjCMethod("setAnchorPoint:") func setAnchorPoint(_ point: CGPoint) { change("anchorPoint") { state.anchorPoint = point } }
+    @ObjCMethod("setAnchorPoint:")
+    func setAnchorPoint(_ point: CGPoint) {
+        change("anchorPoint") {
+            if state.needsLayoutOnGeometryChange, state.anchorPoint != point { state.needsLayout = true }
+            state.anchorPoint = point
+        }
+    }
     @ObjCMethod("zPosition") func zPosition() -> CGFloat { state.zPosition }
     @ObjCMethod("setZPosition:") func setZPosition(_ z: CGFloat) { change("zPosition") { state.zPosition = z } }
     @ObjCMethod("frame") func frame() -> CGRect { state.frame }
@@ -392,10 +411,24 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
     }
 
     @ObjCMethod("transform") func transform() -> CATransform3D { state.transform3D }
-    @ObjCMethod("setTransform:") func setTransform(_ transform: CATransform3D) { change("transform") { state.transform3D = transform } }
+    @ObjCMethod("setTransform:")
+    func setTransform(_ transform: CATransform3D) {
+        change("transform") {
+            if state.needsLayoutOnGeometryChange, !CATransform3DEqualToTransform(state.transform3D, transform) { state.needsLayout = true }
+            state.transform3D = transform
+        }
+    }
     @ObjCMethod("affineTransform") func affineTransform() -> CGAffineTransform { state.transform }
     @ObjCMethod("setAffineTransform:")
-    func setAffineTransform(_ transform: CGAffineTransform) { change("transform") { state.transform = transform } }
+    func setAffineTransform(_ transform: CGAffineTransform) {
+        change("transform") {
+            if state.needsLayoutOnGeometryChange,
+               !CATransform3DEqualToTransform(state.transform3D, CATransform3D(transform)) {
+                state.needsLayout = true
+            }
+            state.transform = transform
+        }
+    }
     @ObjCMethod("sublayerTransform") func sublayerTransform() -> CATransform3D { state.sublayerTransform }
     @ObjCMethod("setSublayerTransform:")
     func setSublayerTransform(_ transform: CATransform3D) { change("sublayerTransform") { state.sublayerTransform = transform } }
@@ -528,6 +561,16 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
     }
     @ObjCMethod("contentsMaximumDesiredEDR") func contentsMaximumDesiredEDR() -> CGFloat { state.contentsMaximumDesiredEDR }
     @ObjCMethod("setContentsMaximumDesiredEDR:") func setContentsMaximumDesiredEDR(_ edr: CGFloat) { state.contentsMaximumDesiredEDR = edr }
+    @ObjCMethod("contentsCDRStrength")
+    final func contentsCDRStrength() -> CGFloat { state.contentsCDRStrength }
+    @ObjCMethod("setContentsCDRStrength:")
+    final func setContentsCDRStrength(_ strength: CGFloat) { changed { state.contentsCDRStrength = strength } }
+
+    @ObjCMethod("contentsEDRStrength")
+    final func contentsEDRStrength() -> CGFloat { state.contentsEDRStrength }
+    @ObjCMethod("setContentsEDRStrength:")
+    final func setContentsEDRStrength(_ strength: CGFloat) { changed { state.contentsEDRStrength = strength } }
+
     @ObjCMethod("preferredDynamicRange") final func preferredDynamicRange() -> String { state.dynamicRange.preferredRange }
     @ObjCMethod("setPreferredDynamicRange:")
     final func setPreferredDynamicRange(_ range: String?) {
@@ -1015,6 +1058,12 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
     @ObjCMethod("setNeedsLayout") func setNeedsLayout() { state.needsLayout = true }
     @ObjCMethod("needsLayout") func needsLayout() -> Bool { state.needsLayout }
 
+    @ObjCMethod("needsLayoutOnGeometryChange")
+    final func needsLayoutOnGeometryChange() -> Bool { state.needsLayoutOnGeometryChange }
+
+    @ObjCMethod("setNeedsLayoutOnGeometryChange:")
+    final func setNeedsLayoutOnGeometryChange(_ needs: Bool) { state.needsLayoutOnGeometryChange = needs }
+
     @ObjCMethod("layoutIfNeeded")
     func layoutIfNeeded() {
         if state.needsLayout {
@@ -1369,6 +1418,7 @@ extension CALayer {
         // A class with its own -display is sent it when the layer was
         // marked, as Core Animation does; what it shows is its affair.
         if ActionKeys.overridesDisplay(layer.objcObject) {
+            if DisplayTrace.enabled { DisplayTrace.note(layer, "custom display", false, state.needsDisplay, false, state.backingSize, state.bounds.size) }
             if state.needsDisplay {
                 state.needsDisplay = false
                 layer.sendDisplay()
@@ -1378,8 +1428,9 @@ extension CALayer {
         let redraws = state.delegate.map { ActionKeys.responds($0, ActionKeys.contentChanged) && NSObject($0).sendContentChanged(layer) } ?? false
         // An empty layer has nothing to draw, so it is not drawn again each frame.
         let undrawn = state.backing == nil && !state.displayedByDelegate && state.bounds.width > 0 && state.bounds.height > 0
-        if layer.draws, redraws || state.needsDisplay || undrawn || state.backingSize != state.bounds.size {
-            if DisplayTrace.enabled { DisplayTrace.note(layer, redraws, state.needsDisplay, undrawn, state.backingSize, state.bounds.size) }
+        let draws = layer.draws
+        if DisplayTrace.enabled && draws { DisplayTrace.note(layer, "backing bitmap", redraws, state.needsDisplay, undrawn, state.backingSize, state.bounds.size) }
+        if draws, redraws || state.needsDisplay || undrawn || state.backingSize != state.bounds.size {
             layer.sendDisplay()
         }
     }
@@ -1576,9 +1627,9 @@ extension NSObject {
 enum DisplayTrace {
     static let enabled = getenv("PERRY_QUARTZ_DISPLAY_TRACE") != nil
     nonisolated(unsafe) static var count = 0
-    static func note(_ layer: CALayer, _ redraws: Bool, _ needs: Bool, _ undrawn: Bool, _ backing: CGSize, _ bounds: CGSize) {
+    static func note(_ layer: CALayer, _ path: String, _ redraws: Bool, _ needs: Bool, _ undrawn: Bool, _ backing: CGSize, _ bounds: CGSize) {
         count += 1
-        guard count % 500 == 0 else { return }
+        guard count <= 64 || count % 500 == 0 else { return }
         typealias Get = @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?) -> UnsafeMutableRawPointer?
         let send = unsafeBitCast(ObjCRuntime.msgSend, to: Get.self)
         func className(_ object: UnsafeMutableRawPointer?) -> String {
@@ -1587,7 +1638,7 @@ enum DisplayTrace {
             return String(objCArgument: text)
         }
         let name = className(layer.objcObject) + "/" + className(send(layer.objcObject, ObjCRuntime.selector("delegate")))
-        let text = "perry: display \(count): \(name) redraws=\(redraws) needs=\(needs) undrawn=\(undrawn) backing=\(backing) bounds=\(bounds)\n"
+        let text = "perry: display \(count): \(name) path=\(path) redraws=\(redraws) needs=\(needs) undrawn=\(undrawn) backing=\(backing) bounds=\(bounds)\n"
         _ = text.withCString { Glibc.write(2, $0, strlen($0)) }
     }
 }

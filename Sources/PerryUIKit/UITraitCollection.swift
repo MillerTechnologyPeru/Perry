@@ -21,6 +21,20 @@ final class TraitState: ObjectState {
     var layoutDirection = -1
     var contentSizeCategory = "_UICTContentSizeCategoryUnspecified"
     var environmentWrapper: NSObject?
+    var tintColor: NSObject?
+    var signedTraits: [UnsafeMutableRawPointer: Int] = [:]
+    var unsignedTraits: [UnsafeMutableRawPointer: UInt] = [:]
+    var scalarTraits: [UnsafeMutableRawPointer: CGFloat] = [:]
+    var objectTraits: [UnsafeMutableRawPointer: NSObject] = [:]
+
+    func inheritPrivateTraits(from other: TraitState) {
+        if let wrapper = other.environmentWrapper { environmentWrapper = wrapper }
+        if let color = other.tintColor { tintColor = color }
+        signedTraits.merge(other.signedTraits) { _, new in new }
+        unsignedTraits.merge(other.unsignedTraits) { _, new in new }
+        scalarTraits.merge(other.scalarTraits) { _, new in new }
+        objectTraits.merge(other.objectTraits) { _, new in new }
+    }
 }
 
 /// The appearance views are drawn in unless they or something above them
@@ -114,7 +128,7 @@ open class UITraitCollection: NSObject {
             (traits.idiom, traits.style, traits.displayScale) = (mine.idiom, mine.style, mine.displayScale)
             (traits.horizontalSizeClass, traits.verticalSizeClass) = (mine.horizontalSizeClass, mine.verticalSizeClass)
             (traits.layoutDirection, traits.contentSizeCategory) = (mine.layoutDirection, mine.contentSizeCategory)
-            traits.environmentWrapper = mine.environmentWrapper
+            traits.inheritPrivateTraits(from: mine)
             UIMutableTraitsObject.mutate(traits, mutations)
         }
     }
@@ -134,7 +148,7 @@ open class UITraitCollection: NSObject {
                 if other.contentSizeCategory != "_UICTContentSizeCategoryUnspecified" {
                     traits.contentSizeCategory = other.contentSizeCategory
                 }
-                if let wrapper = other.environmentWrapper { traits.environmentWrapper = wrapper }
+                traits.inheritPrivateTraits(from: other)
             }
         }
     }
@@ -150,7 +164,7 @@ open class UITraitCollection: NSObject {
             traits.displayScale = mine.displayScale
             traits.layoutDirection = mine.layoutDirection
             traits.contentSizeCategory = mine.contentSizeCategory
-            traits.environmentWrapper = mine.environmentWrapper
+            traits.inheritPrivateTraits(from: mine)
         }
     }
 
@@ -174,16 +188,16 @@ open class UITraitCollection: NSObject {
     /// asks for nothing.
     @ObjCMethod("imageConfiguration")
     func imageConfiguration() -> UIImageConfiguration { UIImageConfiguration.make(UIImageConfiguration.objCClass) { _ in } }
-    /// No custom traits are kept.
     @ObjCMethod("objectForTrait:") func object(forTrait trait: NSObject?) -> NSObject? { nil }
     @ObjCMethod("_objectForTraitToken:")
-    func object(forTraitToken token: NSObject?) -> NSObject? { object(forTrait: token) }
+    func object(forTraitToken token: NSObject?) -> NSObject? { token.flatMap { traits.objectTraits[$0.objcObject] } }
     @ObjCMethod("_valueForNSIntegerTraitToken:")
-    func signedValue(forTraitToken token: NSObject?) -> Int { 0 }
+    func signedValue(forTraitToken token: NSObject?) -> Int { token.flatMap { traits.signedTraits[$0.objcObject] } ?? 0 }
     @ObjCMethod("_valueForNSUIntegerTraitToken:")
-    func unsignedValue(forTraitToken token: NSObject?) -> UInt { 0 }
+    func unsignedValue(forTraitToken token: NSObject?) -> UInt { token.flatMap { traits.unsignedTraits[$0.objcObject] } ?? 0 }
     @ObjCMethod("_valueForCGFloatTraitToken:")
-    func scalarValue(forTraitToken token: NSObject?) -> CGFloat { 0 }
+    func scalarValue(forTraitToken token: NSObject?) -> CGFloat { token.flatMap { traits.scalarTraits[$0.objcObject] } ?? 0 }
+    @ObjCMethod("_tintColor") final func privateTintColor() -> NSObject? { traits.tintColor }
     @ObjCMethod("layoutDirection") func layoutDirection() -> Int { traits.layoutDirection }
     @ObjCMethod("preferredContentSizeCategory") func preferredContentSizeCategory() -> String { traits.contentSizeCategory }
     /// UIForceTouchCapability: unavailable 1.
@@ -288,6 +302,11 @@ open class UIMutableTraitsObject: NSObject {
     /// Calls the block with mutable traits that write into `traits`.
     static func mutate(_ traits: TraitState, _ block: ObjCBlock?) {
         guard let block else { return }
+        // A loaded UIKit Swift overlay can cast the block argument to its
+        // private Objective-C protocol before writing the traits.
+        if let proto = ObjCRuntime.protocolObject("UIMutableTraitsInternal") {
+            _ = ObjCRuntime.protocolFunctions?.classAddProtocol(objCClass.pointer, proto)
+        }
         let object = objCClass.object.allocated().unsafeCast(to: UIMutableTraitsObject.self)
         object.mutable.traits = traits
         typealias Invoke = @convention(c) (UnsafeMutableRawPointer, UnsafeMutableRawPointer) -> Void
@@ -311,6 +330,47 @@ open class UIMutableTraitsObject: NSObject {
     func preferredContentSizeCategory() -> String { mutable.traits?.contentSizeCategory ?? "_UICTContentSizeCategoryUnspecified" }
     @ObjCMethod("setPreferredContentSizeCategory:")
     func setPreferredContentSizeCategory(_ category: String) { mutable.traits?.contentSizeCategory = category }
+
+    @ObjCMethod("_environmentWrapper")
+    final func environmentWrapper() -> NSObject? { mutable.traits?.environmentWrapper }
+    @ObjCMethod("_setEnvironmentWrapper:")
+    final func setEnvironmentWrapper(_ value: NSObject?) { mutable.traits?.environmentWrapper = value }
+    @ObjCMethod("_tintColor")
+    final func tintColor() -> NSObject? { mutable.traits?.tintColor }
+    @ObjCMethod("_setTintColor:")
+    final func setTintColor(_ value: NSObject?) { mutable.traits?.tintColor = value }
+    @ObjCMethod("_objectForTraitToken:")
+    final func object(forTraitToken token: NSObject?) -> NSObject? {
+        token.flatMap { mutable.traits?.objectTraits[$0.objcObject] }
+    }
+    @ObjCMethod("_setObject:forTraitToken:")
+    final func setObject(_ value: NSObject?, forTraitToken token: NSObject?) {
+        if let token { mutable.traits?.objectTraits[token.objcObject] = value }
+    }
+    @ObjCMethod("_valueForNSIntegerTraitToken:")
+    final func signedValue(forTraitToken token: NSObject?) -> Int {
+        token.flatMap { mutable.traits?.signedTraits[$0.objcObject] } ?? 0
+    }
+    @ObjCMethod("_setNSIntegerValue:forTraitToken:")
+    final func setSignedValue(_ value: Int, forTraitToken token: NSObject?) {
+        if let token { mutable.traits?.signedTraits[token.objcObject] = value }
+    }
+    @ObjCMethod("_valueForNSUIntegerTraitToken:")
+    final func unsignedValue(forTraitToken token: NSObject?) -> UInt {
+        token.flatMap { mutable.traits?.unsignedTraits[$0.objcObject] } ?? 0
+    }
+    @ObjCMethod("_setNSUIntegerValue:forTraitToken:")
+    final func setUnsignedValue(_ value: UInt, forTraitToken token: NSObject?) {
+        if let token { mutable.traits?.unsignedTraits[token.objcObject] = value }
+    }
+    @ObjCMethod("_valueForCGFloatTraitToken:")
+    final func scalarValue(forTraitToken token: NSObject?) -> CGFloat {
+        token.flatMap { mutable.traits?.scalarTraits[$0.objcObject] } ?? 0
+    }
+    @ObjCMethod("_setCGFloatValue:forTraitToken:")
+    final func setScalarValue(_ value: CGFloat, forTraitToken token: NSObject?) {
+        if let token { mutable.traits?.scalarTraits[token.objcObject] = value }
+    }
 
     // Traits a collection here does not hold.
     @ObjCMethod("setForceTouchCapability:") func setForceTouchCapability(_ capability: Int) {}

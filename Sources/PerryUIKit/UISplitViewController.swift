@@ -1,29 +1,25 @@
 import CPerryGeometry
 import PerryObjCInterop
 
-// UISplitViewController as an iPhone has it, collapsed: the primary
-// controller fills the view, and the secondary is collapsed onto it in the
-// first update pass, after the app has had the chance to set a delegate,
-// unless the delegate takes care of it. Detail shown later is pushed onto
-// the primary navigation controller, as UIKit does when collapsed.
-//
-// A column-style split view controller (iOS 14's double and triple column
-// styles) keeps a controller for each column. Collapsed, they are one
-// navigation stack, primary first: a column's controller is pushed when
-// the column is shown and popped to when it is shown again, and the
-// delegate picks the column on top when the split view first collapses.
+// A compact split view collapses its columns onto the primary navigation
+// stack. A regular-width split view on iOS or Mac Catalyst keeps each
+// visible column in its own controller beside the secondary column.
 
 final class SplitViewState: ObjectState {
     var viewControllers: [UIViewController] = []
     var delegate: UnsafeMutableRawPointer?
     var preferredDisplayMode = 0
     var preferredPrimaryColumnWidthFraction: CGFloat = -3.40282347e38      // UISplitViewControllerAutomaticDimension
+    var preferredPrimaryColumnWidth: CGFloat = -3.40282347e38
     var maximumPrimaryColumnWidth: CGFloat = -3.40282347e38
     var minimumPrimaryColumnWidth: CGFloat = -3.40282347e38
     var presentsWithGesture = true
     var displayModeButtonItem: UIBarButtonItem?
     var collapsed = false
     var collapseScheduled = false
+    // Use the same size class as UITraitCollection, including iPad layouts.
+    var expanded = Screen.bounds.width >= 700
+    var hiddenColumns: Set<Int> = []
     /// UISplitViewControllerStyle: unspecified 0, double column 1, triple
     /// column 2.
     var style = 0
@@ -38,6 +34,8 @@ final class SplitViewState: ObjectState {
     var maximumSupplementaryColumnWidth: CGFloat = -3.40282347e38
     var showsSecondaryOnlyButton = false
     var primaryBackgroundStyle = 0
+    var usesExtraWidePrimaryColumn = false
+    var wantsFloatingSidebar = false
 }
 
 @ObjCClass("UISplitViewController")
@@ -60,6 +58,7 @@ open class UISplitViewController: UIViewController {
         let decoded = Coder(coder: coder)
         split.style = decoded.integer("UISplitViewControllerStyle")
         split.preferredDisplayMode = decoded.integer("UISplitViewControllerPreferredDisplayMode")
+        if split.preferredDisplayMode == 1 { split.hiddenColumns = [0, 1] }
         split.preferredSplitBehavior = decoded.integer("UISplitViewControllerPreferredSplitBehavior")
         if split.style != 0 {
             // The columns' controllers, primary first, as the storyboard's
@@ -96,9 +95,19 @@ open class UISplitViewController: UIViewController {
 
     @ObjCMethod("setViewController:forColumn:")
     func setViewController(_ controller: UIViewController?, forColumn column: Int) {
-        if let old = split.columns[column], let stack = split.stack, stack.navigation.viewControllers.contains(where: { $0 === old }) {
+        if split.expanded {
+            replaceExpandedColumn(column, with: controller)
+            return
+        }
+        if column == 3 {
+            detachCompactStack()
+            split.columns[column] = controller
+            adoptColumns()
+            return
+        }
+        if let old = split.columns[column], let stack = split.stack, stack.navigation.viewControllers.contains(where: { $0.objcObject == old.objcObject }) {
             // Shown: what was above it goes, and the new one takes its place.
-            let kept = stack.navigation.viewControllers.prefix { $0 !== old }
+            let kept = stack.navigation.viewControllers.prefix { $0.objcObject != old.objcObject }
             stack.setViewControllers(NSMutableArray.of(Array(kept) + (controller.map { [$0] } ?? [])), animated: false)
         }
         split.columns[column] = controller
@@ -108,12 +117,15 @@ open class UISplitViewController: UIViewController {
     /// The stack the columns are shown in: the primary's navigation
     /// controller, or one made for it, as the view's content.
     private func adoptColumns() {
-        guard split.stack == nil, let primary = split.columns[0] else { return }
+        if split.expanded {
+            adoptExpandedColumns()
+            return
+        }
+        guard split.stack == nil, let primary = split.columns[3] ?? split.columns[0] else { return }
         let stack = primary.as(UINavigationController.self) ?? {
             let made = UINavigationController.objCClass.object.allocated().unsafeCast(to: UINavigationController.self)
             return made.initialize(rootViewController: primary).unsafeCast(to: UINavigationController.self)
         }()
-        if stack !== primary { split.columns[0] = primary }
         split.stack = stack
         split.viewControllers = [stack]
         stack.sendWillMove(toParent: self)
@@ -128,7 +140,9 @@ open class UISplitViewController: UIViewController {
         }
         // Collapsing, the delegate picks the column on top: the secondary,
         // unless it says otherwise.
+        guard split.columns[3] == nil else { return }
         Updates.transition { [self] in
+            guard !split.expanded, split.columns[3] == nil else { return }
             var top = 2
             if let delegate = split.delegate.map({ NSObject($0) }),
                delegate.responds(to: "splitViewController:topColumnForCollapsingToProposedTopColumn:") {
@@ -138,25 +152,144 @@ open class UISplitViewController: UIViewController {
         }
     }
 
+    // MARK: Regular-width columns
+
+    /// Restore the separate column controllers before changing presentation.
+    private func detachCompactStack() {
+        guard let stack = split.stack else { return }
+        let root = split.columns[3] ?? split.columns[0]
+        let otherColumns = columnOrder.filter { $0 != 0 }.compactMap { split.columns[$0] }
+        if stack.objcObject != root?.objcObject {
+            stack.setViewControllers(NSMutableArray.empty(), animated: false)
+        } else if split.columns[3] == nil {
+            let retained = stack.navigation.viewControllers.filter { controller in
+                !otherColumns.contains { $0.objcObject == controller.objcObject }
+            }
+            stack.setViewControllers(NSMutableArray.of(retained), animated: false)
+        }
+        stack.sendWillMove(toParent: nil)
+        stack.state.view?.removeFromSuperview()
+        stack.removeFromParent()
+        split.stack = nil
+    }
+
+    private func updatePresentation() {
+        guard split.style != 0, let view = state.view else { return }
+        let regular = view.state.bounds.width >= 700
+        guard regular != split.expanded else { return }
+        if regular {
+            detachCompactStack()
+            split.expanded = true
+            adoptExpandedColumns()
+        } else {
+            for controller in split.viewControllers {
+                controller.sendWillMove(toParent: nil)
+                controller.state.view?.removeFromSuperview()
+                controller.removeFromParent()
+            }
+            split.expanded = false
+            adoptColumns()
+        }
+    }
+
+    private func replaceExpandedColumn(_ column: Int, with controller: UIViewController?) {
+        if let old = split.columns[column], old.objcObject != controller?.objcObject {
+            old.sendWillMove(toParent: nil)
+            old.state.view?.removeFromSuperview()
+            old.removeFromParent()
+        }
+        split.columns[column] = controller
+        adoptExpandedColumns()
+    }
+
+    private func adoptExpandedColumns() {
+        split.viewControllers = columnOrder.compactMap { split.columns[$0] }
+        let newChildren = split.viewControllers.filter { $0.state.parent != objcObject }
+        for controller in newChildren { addChild(controller) }
+        layoutExpandedColumns()
+        for controller in newChildren { controller.sendDidMove(toParent: self) }
+    }
+
+    private var visibleColumns: [Int] {
+        columnOrder.filter { split.columns[$0] != nil && !split.hiddenColumns.contains($0) }
+    }
+
+    private func columnWidth(_ column: Int, available width: CGFloat) -> CGFloat {
+        let preferred = column == 0 ? split.preferredPrimaryColumnWidth : split.preferredSupplementaryColumnWidth
+        let minimum = column == 0 ? split.minimumPrimaryColumnWidth : split.minimumSupplementaryColumnWidth
+        let maximum = column == 0 ? split.maximumPrimaryColumnWidth : split.maximumSupplementaryColumnWidth
+        let fraction = column == 0 && split.preferredPrimaryColumnWidthFraction > 0
+            ? split.preferredPrimaryColumnWidthFraction : 0.25
+        let desired = preferred > 0 ? preferred : width * fraction
+        return min(maximum > 0 ? maximum : 360, max(minimum > 0 ? minimum : 180, desired))
+    }
+
+    private func layoutExpandedColumns() {
+        guard split.expanded, let view = state.view else { return }
+        let visible = visibleColumns
+        let bounds = view.state.bounds
+        var x = bounds.minX
+        for (index, column) in visible.enumerated() {
+            guard let controller = split.columns[column] else { continue }
+            let child = controller.loadedView
+            let remaining = max(0, bounds.maxX - x)
+            let width = index == visible.count - 1 ? remaining
+                : min(columnWidth(column, available: bounds.width), remaining / CGFloat(visible.count - index))
+            let frame = CGRect(x: x, y: bounds.minY, width: width, height: bounds.height)
+            if child.state.frame != frame { child.sendSetFrame(frame) }
+            if child.state.superview != view.objcObject { view.addSubview(child) }
+            x += width
+        }
+        for column in columnOrder where !visible.contains(column) {
+            split.columns[column]?.state.view?.removeFromSuperview()
+        }
+    }
+
+    @ObjCMethod("viewWillLayoutSubviews")
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        updatePresentation()
+        layoutExpandedColumns()
+    }
+
+    @ObjCMethod("isShowingColumn:")
+    func isShowingColumn(_ column: Int) -> Bool {
+        if split.expanded { return visibleColumns.contains(column) }
+        if split.columns[3] != nil { return column == 3 }
+        guard let stack = split.stack else { return column == 0 && primary != nil }
+        guard let controller = split.columns[column] else { return false }
+        if controller.objcObject == stack.objcObject {
+            return !columnOrder.filter { $0 != column }.contains { other in
+                split.columns[other].map { candidate in stack.navigation.viewControllers.contains { $0.objcObject == candidate.objcObject } } ?? false
+            }
+        }
+        return stack.navigation.viewControllers.last?.objcObject == controller.objcObject
+    }
+
     /// Shows a column: collapsed, its controller on top of the stack, with
     /// the columns before it under it.
     @ObjCMethod("showColumn:")
     func showColumn(_ column: Int) { showColumn(column, animated: true) }
 
     func showColumn(_ column: Int, animated: Bool) {
-        guard let stack = split.stack else { return }
+        if split.expanded {
+            split.hiddenColumns.remove(column)
+            layoutExpandedColumns()
+            return
+        }
+        guard split.columns[3] == nil, let stack = split.stack else { return }
         let order = columnOrder
         guard let index = order.firstIndex(of: column) else { return }
-        let wanted = order[...index].compactMap { split.columns[$0] }.filter { $0 !== stack }
+        let wanted = order[...index].compactMap { split.columns[$0] }.filter { $0.objcObject != stack.objcObject }
         let current = stack.navigation.viewControllers
-        if let target = wanted.last, current.contains(where: { $0 === target }) {
+        if let target = wanted.last, current.contains(where: { $0.objcObject == target.objcObject }) {
             _ = stack.popTo(target, animated: animated)
             return
         }
         // The column controllers below it that aren't there yet, pushed in
         // order; anything the app pushed above an earlier column stays.
         var stackList = current
-        for controller in wanted where !stackList.contains(where: { $0 === controller }) {
+        for controller in wanted where !stackList.contains(where: { $0.objcObject == controller.objcObject }) {
             stackList.append(controller)
         }
         if stackList.count == current.count + 1, let last = stackList.last {
@@ -169,8 +302,13 @@ open class UISplitViewController: UIViewController {
     /// Hides a column: collapsed, pops back to the column before it.
     @ObjCMethod("hideColumn:")
     func hideColumn(_ column: Int) {
+        if split.expanded {
+            if column != 2 { split.hiddenColumns.insert(column) }
+            layoutExpandedColumns()
+            return
+        }
         guard let stack = split.stack, let controller = split.columns[column],
-              let index = stack.navigation.viewControllers.firstIndex(where: { $0 === controller }), index > 0 else { return }
+              let index = stack.navigation.viewControllers.firstIndex(where: { $0.objcObject == controller.objcObject }), index > 0 else { return }
         _ = stack.popTo(stack.navigation.viewControllers[index - 1], animated: true)
     }
 
@@ -179,18 +317,37 @@ open class UISplitViewController: UIViewController {
     @ObjCMethod("splitBehavior") func splitBehavior() -> Int { split.preferredSplitBehavior == 0 ? 1 : split.preferredSplitBehavior }
     @ObjCMethod("preferredSupplementaryColumnWidth") func preferredSupplementaryColumnWidth() -> CGFloat { split.preferredSupplementaryColumnWidth }
     @ObjCMethod("setPreferredSupplementaryColumnWidth:")
-    func setPreferredSupplementaryColumnWidth(_ value: CGFloat) { split.preferredSupplementaryColumnWidth = value }
+    func setPreferredSupplementaryColumnWidth(_ value: CGFloat) {
+        split.preferredSupplementaryColumnWidth = value
+        layoutExpandedColumns()
+    }
     @ObjCMethod("minimumSupplementaryColumnWidth") func minimumSupplementaryColumnWidth() -> CGFloat { split.minimumSupplementaryColumnWidth }
     @ObjCMethod("setMinimumSupplementaryColumnWidth:")
-    func setMinimumSupplementaryColumnWidth(_ value: CGFloat) { split.minimumSupplementaryColumnWidth = value }
+    func setMinimumSupplementaryColumnWidth(_ value: CGFloat) {
+        split.minimumSupplementaryColumnWidth = value
+        layoutExpandedColumns()
+    }
     @ObjCMethod("maximumSupplementaryColumnWidth") func maximumSupplementaryColumnWidth() -> CGFloat { split.maximumSupplementaryColumnWidth }
     @ObjCMethod("setMaximumSupplementaryColumnWidth:")
-    func setMaximumSupplementaryColumnWidth(_ value: CGFloat) { split.maximumSupplementaryColumnWidth = value }
-    @ObjCMethod("supplementaryColumnWidth") func supplementaryColumnWidth() -> CGFloat { primaryColumnWidth() }
+    func setMaximumSupplementaryColumnWidth(_ value: CGFloat) {
+        split.maximumSupplementaryColumnWidth = value
+        layoutExpandedColumns()
+    }
+    @ObjCMethod("supplementaryColumnWidth") func supplementaryColumnWidth() -> CGFloat {
+        split.expanded ? (split.columns[1]?.state.view?.state.frame.width ?? 0) : primaryColumnWidth()
+    }
     @ObjCMethod("showsSecondaryOnlyButton") func showsSecondaryOnlyButton() -> Bool { split.showsSecondaryOnlyButton }
     @ObjCMethod("setShowsSecondaryOnlyButton:") func setShowsSecondaryOnlyButton(_ value: Bool) { split.showsSecondaryOnlyButton = value }
     @ObjCMethod("primaryBackgroundStyle") func primaryBackgroundStyle() -> Int { split.primaryBackgroundStyle }
     @ObjCMethod("setPrimaryBackgroundStyle:") func setPrimaryBackgroundStyle(_ value: Int) { split.primaryBackgroundStyle = value }
+    @ObjCMethod("_usesExtraWidePrimaryColumn")
+    final func usesExtraWidePrimaryColumn() -> Bool { split.usesExtraWidePrimaryColumn }
+    @ObjCMethod("_setUsesExtraWidePrimaryColumn:")
+    final func setUsesExtraWidePrimaryColumn(_ value: Bool) { split.usesExtraWidePrimaryColumn = value }
+    @ObjCMethod("_wantsFloatingSidebar")
+    final func wantsFloatingSidebar() -> Bool { split.wantsFloatingSidebar }
+    @ObjCMethod("_setWantsFloatingSidebar:")
+    final func setWantsFloatingSidebar(_ value: Bool) { split.wantsFloatingSidebar = value }
     @ObjCMethod("displayModeButtonVisibility") func displayModeButtonVisibility() -> Int { 0 }
     @ObjCMethod("setDisplayModeButtonVisibility:") func setDisplayModeButtonVisibility(_ value: Int) {}
 
@@ -223,6 +380,11 @@ open class UISplitViewController: UIViewController {
     /// Makes the controllers children, the primary's view the view's
     /// content, and schedules collapsing the secondary.
     private func adopt(_ controllers: [UIViewController]) {
+        if split.expanded {
+            split.columns = Dictionary(uniqueKeysWithValues: zip(columnOrder, controllers))
+            adoptExpandedColumns()
+            return
+        }
         split.viewControllers = controllers
         split.collapsed = false
         for controller in controllers {
@@ -300,6 +462,11 @@ open class UISplitViewController: UIViewController {
            delegate.sendSplitViewController(self, showDetail: controller, sender: sender) {
             return
         }
+        if split.expanded {
+            replaceExpandedColumn(2, with: controller)
+            showColumn(2, animated: true)
+            return
+        }
         guard primaryNavigation != nil else { return super.showDetail(controller, sender: sender) }
         push(controller, animated: true)
     }
@@ -309,15 +476,22 @@ open class UISplitViewController: UIViewController {
     @ObjCMethod("delegate") func delegate() -> NSObject? { split.delegate.map { NSObject($0) } }
     @ObjCMethod("setDelegate:") func setDelegate(_ delegate: NSObject?) { split.delegate = delegate?.objcObject }
 
-    /// Always collapsed: an iPhone in portrait.
-    @ObjCMethod("isCollapsed") func isCollapsed() -> Bool { true }
-    @ObjCMethod("collapsed") func collapsed() -> Bool { true }
+    @ObjCMethod("isCollapsed") func isCollapsed() -> Bool { !split.expanded }
+    @ObjCMethod("collapsed") func collapsed() -> Bool { isCollapsed() }
 
-    /// UISplitViewControllerDisplayModeAutomatic (0); collapsed, the
-    /// displayed mode is primary hidden (1).
     @ObjCMethod("preferredDisplayMode") func preferredDisplayMode() -> Int { split.preferredDisplayMode }
-    @ObjCMethod("setPreferredDisplayMode:") func setPreferredDisplayMode(_ mode: Int) { split.preferredDisplayMode = mode }
-    @ObjCMethod("displayMode") func displayMode() -> Int { 1 }
+    @ObjCMethod("setPreferredDisplayMode:")
+    func setPreferredDisplayMode(_ mode: Int) {
+        guard split.preferredDisplayMode != mode else { return }
+        split.preferredDisplayMode = mode
+        split.hiddenColumns = mode == 1 ? [0, 1] : []
+        layoutExpandedColumns()
+    }
+    @ObjCMethod("displayMode") func displayMode() -> Int {
+        guard split.expanded else { return 1 }
+        let visible = visibleColumns.filter { $0 != 2 }
+        return visible.isEmpty ? 1 : visible.count == 1 ? 2 : 4
+    }
 
     @ObjCMethod("presentsWithGesture") func presentsWithGesture() -> Bool { split.presentsWithGesture }
     @ObjCMethod("setPresentsWithGesture:") func setPresentsWithGesture(_ presents: Bool) { split.presentsWithGesture = presents }
@@ -325,15 +499,33 @@ open class UISplitViewController: UIViewController {
     @ObjCMethod("preferredPrimaryColumnWidthFraction")
     func preferredPrimaryColumnWidthFraction() -> CGFloat { split.preferredPrimaryColumnWidthFraction }
     @ObjCMethod("setPreferredPrimaryColumnWidthFraction:")
-    func setPreferredPrimaryColumnWidthFraction(_ fraction: CGFloat) { split.preferredPrimaryColumnWidthFraction = fraction }
+    func setPreferredPrimaryColumnWidthFraction(_ fraction: CGFloat) {
+        split.preferredPrimaryColumnWidthFraction = fraction
+        layoutExpandedColumns()
+    }
+    @ObjCMethod("preferredPrimaryColumnWidth")
+    final func preferredPrimaryColumnWidth() -> CGFloat { split.preferredPrimaryColumnWidth }
+    @ObjCMethod("setPreferredPrimaryColumnWidth:")
+    final func setPreferredPrimaryColumnWidth(_ width: CGFloat) {
+        split.preferredPrimaryColumnWidth = width
+        layoutExpandedColumns()
+    }
     @ObjCMethod("maximumPrimaryColumnWidth") func maximumPrimaryColumnWidth() -> CGFloat { split.maximumPrimaryColumnWidth }
     @ObjCMethod("setMaximumPrimaryColumnWidth:")
-    func setMaximumPrimaryColumnWidth(_ width: CGFloat) { split.maximumPrimaryColumnWidth = width }
+    func setMaximumPrimaryColumnWidth(_ width: CGFloat) {
+        split.maximumPrimaryColumnWidth = width
+        layoutExpandedColumns()
+    }
     @ObjCMethod("minimumPrimaryColumnWidth") func minimumPrimaryColumnWidth() -> CGFloat { split.minimumPrimaryColumnWidth }
     @ObjCMethod("setMinimumPrimaryColumnWidth:")
-    func setMinimumPrimaryColumnWidth(_ width: CGFloat) { split.minimumPrimaryColumnWidth = width }
+    func setMinimumPrimaryColumnWidth(_ width: CGFloat) {
+        split.minimumPrimaryColumnWidth = width
+        layoutExpandedColumns()
+    }
     /// Collapsed, the primary fills the screen.
-    @ObjCMethod("primaryColumnWidth") func primaryColumnWidth() -> CGFloat { state.view?.state.bounds.width ?? Screen.bounds.width }
+    @ObjCMethod("primaryColumnWidth") func primaryColumnWidth() -> CGFloat {
+        split.expanded ? (split.columns[0]?.state.view?.state.frame.width ?? 0) : (state.view?.state.bounds.width ?? Screen.bounds.width)
+    }
 
     /// The item that shows and hides the primary column, which a collapsed
     /// split view never shows: a plain item with no action.

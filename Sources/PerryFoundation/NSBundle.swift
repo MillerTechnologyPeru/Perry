@@ -330,6 +330,12 @@ enum Bundles {
         "com.apple.QuartzCore": "QuartzCore", "com.apple.UIKit": "UIKit", "com.apple.CFNetwork": "CFNetwork",
     ]
 
+    /// Resource-only bundles consulted by system frameworks without an
+    /// executable image in dyld's loaded framework list.
+    static let systemResourceBundles: [String: String] = [
+        "com.apple.systemappearance": "/System/Library/CoreServices/SystemAppearance.bundle",
+    ]
+
     /// A bundle already made whose identifier is `identifier`, as
     /// +bundleWithIdentifier: finds bundles the process has opened.
     static func known(identifier: String) -> id? {
@@ -512,6 +518,10 @@ public final class NSBundle: NSObject {
         // A system framework a provider stands in for, by its identifier:
         // Mapbox GL finds OpenGLES this way, to look the GL functions up in.
         if let name = Bundles.systemFrameworks[identifier], let bundle = Bundles.bundle(path: "/System/Library/Frameworks/" + name + ".framework") {
+            return bundle
+        }
+        if let path = Bundles.systemResourceBundles[identifier], let bundle = Bundles.bundle(path: path),
+           Bundles.storage(bundle)?.identifier == identifier {
             return bundle
         }
         // A framework the process has loaded from anywhere (Xcode's, from

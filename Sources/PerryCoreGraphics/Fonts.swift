@@ -478,6 +478,10 @@ public func CGContextShowGlyphsWithDeviceAdvances(_ context: Ref?, _ glyphs: Uns
 @c(_CGContextShowGlyphsAtPositions)
 public func CGContextShowGlyphsAtPositions(_ context: Ref?, _ glyphs: UnsafePointer<UInt16>?, _ positions: UnsafePointer<CGPoint>?, _ count: Int) {
     guard let glyphs, let positions, count > 0 else { return }
+    if let context, let delegate = Contexts.state(context)?.delegate {
+        delegate.drawGlyphs(context, glyphs: glyphs, positions: positions, count: count)
+        return
+    }
     let indexes = Array(UnsafeBufferPointer(start: glyphs, count: count))
     let points = (0..<count).map { (Double(positions[$0].x), Double(positions[$0].y)) }
     Contexts.paint(context) { $0.showGlyphs(indexes, at: points) }
