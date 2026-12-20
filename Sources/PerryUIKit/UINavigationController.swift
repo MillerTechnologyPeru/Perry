@@ -781,6 +781,11 @@ final class NavigationItemState: ObjectState {
     var supportsTwoLineLargeTitles = false
     var subtitle: String?
     var largeSubtitle: String?
+    var titleMenuProvider: ObjCBlock?
+    let renameDelegate = WeakObject()
+    var pinnedTrailingGroup: UIBarButtonItemGroup?
+    var additionalOverflowItems: [UIBarButtonItem] = []
+    var centerGroups: [UIBarButtonItemGroup] = []
 }
 
 @ObjCClass("UINavigationItem")
@@ -827,6 +832,16 @@ open class UINavigationItem: NSObject {
     final func customizationIdentifier() -> String? { state.customizationIdentifier }
     @ObjCMethod("setCustomizationIdentifier:")
     final func setCustomizationIdentifier(_ identifier: String?) { state.customizationIdentifier = identifier }
+    @ObjCMethod("titleMenuProvider")
+    final func titleMenuProvider() -> ObjCBlock? { state.titleMenuProvider }
+    @ObjCMethod("setTitleMenuProvider:")
+    final func setTitleMenuProvider(_ provider: ObjCBlock?) { state.titleMenuProvider = provider }
+    @ObjCMethod("renameDelegate")
+    final func renameDelegate() -> NSObject? {
+        state.renameDelegate.object.map { NSObject(objcObject: $0, ownership: .retain) }
+    }
+    @ObjCMethod("setRenameDelegate:")
+    final func setRenameDelegate(_ delegate: NSObject?) { state.renameDelegate.object = delegate?.objcObject }
     @ObjCMethod("titleView") func titleView() -> UIView? { state.titleView }
     @ObjCMethod("setTitleView:") func setTitleView(_ view: UIView?) { state.titleView = view }
     @ObjCMethod("_largeTitleView") final func largeTitleView() -> UIView? { state.largeTitleView }
@@ -1008,10 +1023,21 @@ open class UINavigationItem: NSObject {
         state.rightItems = Self.items(state.trailingGroups)
     }
 
-    /// Groups the bar may move into an overflow menu: Perry's bar shows
-    /// them with the others.
-    @ObjCMethod("centerItemGroups") func centerItemGroups() -> NSObject { NSMutableArray.of([UIBarButtonItemGroup]()) }
-    @ObjCMethod("setCenterItemGroups:") func setCenterItemGroups(_ groups: NSArray?) {}
+    @ObjCMethod("centerItemGroups") func centerItemGroups() -> NSObject { NSMutableArray.of(state.centerGroups) }
+    @ObjCMethod("setCenterItemGroups:")
+    func setCenterItemGroups(_ groups: NSArray?) { state.centerGroups = Self.groups(groups) }
+
+    @ObjCMethod("pinnedTrailingGroup")
+    final func pinnedTrailingGroup() -> UIBarButtonItemGroup? { state.pinnedTrailingGroup }
+    @ObjCMethod("setPinnedTrailingGroup:")
+    final func setPinnedTrailingGroup(_ group: UIBarButtonItemGroup?) { state.pinnedTrailingGroup = group }
+
+    @ObjCMethod("additionalOverflowItems")
+    final func additionalOverflowItems() -> NSObject { NSMutableArray.of(state.additionalOverflowItems) }
+    @ObjCMethod("setAdditionalOverflowItems:")
+    final func setAdditionalOverflowItems(_ items: NSArray?) {
+        state.additionalOverflowItems = items?.elements.compactMap { $0.as(UIBarButtonItem.self) } ?? []
+    }
 }
 
 // MARK: - UIBarButtonItemGroup
