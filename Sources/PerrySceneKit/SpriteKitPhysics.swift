@@ -2,6 +2,7 @@ import CPerryGeometry
 import Glibc
 import PerryObjCInterop
 import SpriteCore
+import SpriteKitPrivate
 import SpritePhysics
 
 // SpriteKit's physics: bodies, contacts, joints and the world, as SpriteKit's
@@ -51,7 +52,7 @@ final class SKPhysicsBodyState: ObjectState {
 
     required init() {
         simulated.owner = self
-        simulated.density = 1 / SKSimulation.squareMeter
+        simulated.density = PhysicsUnits.engineDensity(1)
     }
 
     private func fit() { simulated.shape = shape.scaled(by: SKSimulation.vector(scale)) }
@@ -154,9 +155,9 @@ open class SKPhysicsBody: NSObject {
     @ObjCMethod("setAngularVelocity:") func setAngularVelocity(_ velocity: CGFloat) { body.simulated.angularVelocity = Float(velocity) }
     @ObjCMethod("mass") func mass() -> CGFloat { CGFloat(body.simulated.mass) }
     @ObjCMethod("setMass:") func setMass(_ mass: CGFloat) { body.simulated.mass = Float(max(mass, 0.0001)) }
-    @ObjCMethod("density") func density() -> CGFloat { CGFloat(body.simulated.density * SKSimulation.squareMeter) }
-    @ObjCMethod("setDensity:") func setDensity(_ density: CGFloat) { body.simulated.density = Float(max(density, 0)) / SKSimulation.squareMeter }
-    @ObjCMethod("area") func area() -> CGFloat { CGFloat(body.simulated.area / SKSimulation.squareMeter) }
+    @ObjCMethod("density") func density() -> CGFloat { CGFloat(PhysicsUnits.density(fromEngine: body.simulated.density)) }
+    @ObjCMethod("setDensity:") func setDensity(_ density: CGFloat) { body.simulated.density = PhysicsUnits.engineDensity(Float(max(density, 0))) }
+    @ObjCMethod("area") func area() -> CGFloat { CGFloat(PhysicsUnits.area(fromEngine: body.simulated.area)) }
     @ObjCMethod("friction") func friction() -> CGFloat { CGFloat(body.simulated.friction) }
     @ObjCMethod("setFriction:") func setFriction(_ friction: CGFloat) { body.simulated.friction = Float(friction) }
     @ObjCMethod("restitution") func restitution() -> CGFloat { CGFloat(body.simulated.restitution) }
@@ -199,11 +200,11 @@ open class SKPhysicsBody: NSObject {
         body.forces.append((SKSimulation.vector(force), point))
     }
     @ObjCMethod("applyAngularImpulse:")
-    func applyAngularImpulse(_ impulse: CGFloat) { body.simulated.applyAngularImpulse(Float(impulse) * SKSimulation.squareMeter) }
+    func applyAngularImpulse(_ impulse: CGFloat) { body.simulated.applyAngularImpulse(PhysicsUnits.engineAngular(Float(impulse))) }
     /// Newton-metres, through the next frame.
     @ObjCMethod("applyTorque:")
     func applyTorque(_ torque: CGFloat) {
-        body.torque += Float(torque) * SKSimulation.squareMeter
+        body.torque += PhysicsUnits.engineAngular(Float(torque))
     }
 }
 
@@ -370,7 +371,7 @@ open class SKPhysicsJointLimit: SKPhysicsJoint {
 final class SKPhysicsWorldState: ObjectState {
     /// swift-sprite's world (SpriteKitSimulation.swift).
     let simulated = PhysicsWorld()
-    var gravity = CGPoint(x: 0, y: -9.8) { didSet { simulated.gravity = SKSimulation.vector(gravity) * SKSimulation.meter } }
+    var gravity = CGPoint(x: 0, y: -9.8) { didSet { simulated.gravity = PhysicsUnits.engineGravity(SKSimulation.vector(gravity)) } }
     var speed: CGFloat = 1
     /// The time gone that is yet to be stepped.
     var owed = 0.0
@@ -385,7 +386,7 @@ final class SKPhysicsWorldState: ObjectState {
         // A tick is half of Box2D's usual step.
         simulated.subStepCount = 2
         simulated.restitutionThreshold = SKSimulation.meter
-        simulated.gravity = SKSimulation.vector(gravity) * SKSimulation.meter
+        simulated.gravity = PhysicsUnits.engineGravity(SKSimulation.vector(gravity))
         simulated.onContactBegin = { [unowned self] in keep($0, began: true) }
         simulated.onContactEnd = { [unowned self] in keep($0, began: false) }
     }
