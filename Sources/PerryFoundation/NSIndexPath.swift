@@ -1,12 +1,14 @@
 import CPerryFoundation
+import FoundationPrivate
+import FoundationEssentials
 import PerryObjCInterop
 
 /// An NSIndexPath's indexes.
 final class IndexPathStorage {
-    let indexes: [UInt]
+    let value: IndexPathValue
 
     init(_ indexes: [UInt]) {
-        self.indexes = indexes
+        value = IndexPathValue(indexes)
     }
 }
 
@@ -14,7 +16,7 @@ enum IndexPaths {
     nonisolated(unsafe) static var indexPathClass: Class!
 
     static func indexes(_ object: id?) -> [UInt]? {
-        Storage.get(object, as: IndexPathStorage.self)?.indexes
+        Storage.get(object, as: IndexPathStorage.self)?.value.indexes
     }
 
     /// A new index path of class `cls`, +1.
@@ -34,7 +36,8 @@ public final class NSIndexPath: NSObject {
         IndexPaths.indexPathClass = cls.storage
     }
 
-    var indexes: [UInt] { IndexPaths.indexes(objcObject) ?? [] }
+    var value: IndexPathValue { Storage.get(objcObject, as: IndexPathStorage.self)?.value ?? IndexPathValue() }
+    var indexes: [UInt] { value.indexes }
 
     private func setIndexes(_ indexes: [UInt]) -> Self {
         Storage.set(objcObject, IndexPathStorage(indexes))
@@ -66,23 +69,22 @@ public final class NSIndexPath: NSObject {
         ObjC.superDealloc(objcObject, from: IndexPaths.indexPathClass)
     }
 
-    @ObjCMethod("length") func length() -> UInt { UInt(indexes.count) }
+    @ObjCMethod("length") func length() -> UInt { value.length }
 
     /// NSNotFound past the end.
     @ObjCMethod("indexAtPosition:")
     func index(atPosition position: UInt) -> UInt {
-        let indexes = indexes
-        return position < indexes.count ? indexes[Int(position)] : UInt(Int.max)
+        value.index(at: position) ?? UInt(Int.max)
     }
 
     @ObjCMethod("indexPathByAddingIndex:")
     func adding(_ index: UInt) -> NSIndexPath? {
-        IndexPaths.make(IndexPaths.indexPathClass, indexes + [index]).map { NSIndexPath(objCOwned: $0) }
+        IndexPaths.make(IndexPaths.indexPathClass, value.adding(index).indexes).map { NSIndexPath(objCOwned: $0) }
     }
 
     @ObjCMethod("indexPathByRemovingLastIndex")
     func removingLastIndex() -> NSIndexPath? {
-        IndexPaths.make(IndexPaths.indexPathClass, Array(indexes.dropLast())).map { NSIndexPath(objCOwned: $0) }
+        IndexPaths.make(IndexPaths.indexPathClass, value.removingLast().indexes).map { NSIndexPath(objCOwned: $0) }
     }
 
     @ObjCMethod("getIndexes:")
@@ -92,19 +94,14 @@ public final class NSIndexPath: NSObject {
 
     @ObjCMethod("getIndexes:range:")
     func getIndexes(_ buffer: UnsafeMutablePointer<UInt>, range: NSRange) {
-        let indexes = indexes
-        let start = Int(range.location)
-        for offset in 0..<Int(range.length) where start + offset < indexes.count {
-            buffer[offset] = indexes[start + offset]
-        }
+        guard let slice = value.indexes(in: RangeValue(location: range.location, length: range.length)) else { return }
+        for (offset, index) in slice.enumerated() { buffer[offset] = index }
     }
 
     /// NSComparisonResult: index by index, then the shorter first.
     @ObjCMethod("compare:")
     func compare(_ other: NSIndexPath) -> Int {
-        let a = indexes, b = other.indexes
-        for (x, y) in zip(a, b) where x != y { return x < y ? -1 : 1 }
-        return a.count == b.count ? 0 : (a.count < b.count ? -1 : 1)
+        value.compare(other.value)
     }
 
     @ObjCMethod("isEqual:")
@@ -114,7 +111,37 @@ public final class NSIndexPath: NSObject {
     }
 
     @ObjCMethod("hash")
-    func hash() -> UInt { indexes.reduce(UInt(indexes.count)) { $0 &* 31 &+ $1 } }
+    func hash() -> UInt { value.stableHash }
+
+    @ObjCClassMethod("supportsSecureCoding") static func supportsSecureCoding() -> Bool { true }
+
+    @ObjCMethod("encodeWithCoder:")
+    func encode(coder: ObjCObject) {
+        typealias EncodeInteger = @convention(c) (id, SEL, Int, id?) -> Void
+        typealias EncodeObject = @convention(c) (id, SEL, id?, id?) -> Void
+        unsafeBitCast(ObjC.msgSend, to: EncodeInteger.self)(coder.id, ObjC.selector("encodeInteger:forKey:"), Int(value.length), Strings.autoreleased("NSIndexPathLength"))
+        if value.length > 0 {
+            let bytes = DataObjects.autoreleased(Data(value.archiveBytes), cls: UnsafeMutableRawPointer(DataObjects.mutableClass))
+            unsafeBitCast(ObjC.msgSend, to: EncodeObject.self)(coder.id, ObjC.selector("encodeObject:forKey:"), bytes, Strings.autoreleased("NSIndexPathData"))
+        }
+    }
+
+    @ObjCMethod("initWithCoder:")
+    func initialize(coder: ObjCObject) -> Self? {
+        typealias DecodeInteger = @convention(c) (id, SEL, id?) -> Int
+        typealias DecodeObject = @convention(c) (id, SEL, id?, id?) -> id?
+        let length = unsafeBitCast(ObjC.msgSend, to: DecodeInteger.self)(coder.id, ObjC.selector("decodeIntegerForKey:"), Strings.autoreleased("NSIndexPathLength"))
+        guard length >= 0 else { return nil }
+        let bytes: [UInt8]
+        if length == 0 {
+            bytes = []
+        } else {
+            guard let data = unsafeBitCast(ObjC.msgSend, to: DecodeObject.self)(coder.id, ObjC.selector("decodeObjectOfClass:forKey:"), UnsafeMutableRawPointer(DataObjects.dataClass), Strings.autoreleased("NSIndexPathData")) else { return nil }
+            bytes = Array(DataObjects.data(data))
+        }
+        guard let value = IndexPathValue(archiveBytes: bytes, count: UInt(length)) else { return nil }
+        return setIndexes(value.indexes)
+    }
 
     @ObjCMethod("copyWithZone:") func copy(zone: UnsafeMutableRawPointer?) -> NSIndexPath { self }
 
