@@ -60,6 +60,8 @@ final class CollectionCellState: ObjectState {
     var indentationLevel = 0
     var indentationWidth: CGFloat = 10
     var selectionStyle = 0
+    var allowsStateUpdatesWhenEvaluatingBackgroundAppearance = true
+    var automaticallyUpdatesContentConfiguration = true
 }
 
 @ObjCClass("UICollectionViewCell")
@@ -148,6 +150,21 @@ open class UICollectionViewCell: UICollectionReusableView {
     @ObjCMethod("configurationState")
     func configurationState() -> UICellConfigurationState {
         UICellConfigurationState.of(self, selected: collectionCell.selected, highlighted: collectionCell.highlighted)
+    }
+    @ObjCMethod("_allowsStateUpdatesWhenEvaluatingBackgroundAppearance")
+    final func allowsStateUpdatesWhenEvaluatingBackgroundAppearance() -> Bool {
+        collectionCell.allowsStateUpdatesWhenEvaluatingBackgroundAppearance
+    }
+    @ObjCMethod("_setAllowsStateUpdatesWhenEvaluatingBackgroundAppearance:")
+    final func setAllowsStateUpdatesWhenEvaluatingBackgroundAppearance(_ value: Bool) {
+        collectionCell.allowsStateUpdatesWhenEvaluatingBackgroundAppearance = value
+    }
+    @ObjCMethod("automaticallyUpdatesContentConfiguration")
+    final func automaticallyUpdatesContentConfiguration() -> Bool { collectionCell.automaticallyUpdatesContentConfiguration }
+    @ObjCMethod("setAutomaticallyUpdatesContentConfiguration:")
+    final func setAutomaticallyUpdatesContentConfiguration(_ value: Bool) {
+        collectionCell.automaticallyUpdatesContentConfiguration = value
+        if value { CellConfigurations.setNeeded(self) }
     }
     @ObjCMethod("setNeedsUpdateConfiguration") func setNeedsUpdateConfiguration() { CellConfigurations.setNeeded(self) }
     /// What an Objective-C subclass overrides; Swift ones override the
