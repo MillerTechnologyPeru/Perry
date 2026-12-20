@@ -1,4 +1,5 @@
 import CPerryFoundation
+import FoundationPrivate
 import Glibc
 import PerryObjCInterop
 
@@ -217,28 +218,29 @@ public func NSStringFromProtocol(_ proto: UnsafeMutableRawPointer?) -> UnsafeMut
 /// "{location, length}".
 @DarwinC("_NSStringFromRange")
 public func NSStringFromRange(_ range: NSRange) -> UnsafeMutableRawPointer? {
-    Strings.autoreleased("{\(range.location), \(range.length)}")
+    Strings.autoreleased(RangeValue(location: range.location, length: range.length).string)
 }
 
 /// The first two integers in a string, as NSRangeFromString reads them.
 @c(_NSRangeFromString)
 public func NSRangeFromString(_ string: UnsafeMutableRawPointer?) -> NSRange {
-    let text = Strings.value(of: string) ?? ""
-    let numbers = text.split { !$0.isNumber }.compactMap { UInt($0) }
-    return NSRange(location: numbers.first ?? 0, length: numbers.dropFirst().first ?? 0)
+    let range = RangeValue(string: Strings.value(of: string) ?? "")
+    return NSRange(location: range.location, length: range.length)
 }
 
 @DarwinC("_NSUnionRange")
 public func NSUnionRange(_ a: NSRange, _ b: NSRange) -> NSRange {
-    let start = min(a.location, b.location), end = max(a.location + a.length, b.location + b.length)
-    return NSRange(location: start, length: end - start)
+    let range = RangeValue(location: a.location, length: a.length)
+        .union(RangeValue(location: b.location, length: b.length))
+    return NSRange(location: range.location, length: range.length)
 }
 
 /// The overlap, or an empty range where they do not meet.
 @DarwinC("_NSIntersectionRange")
 public func NSIntersectionRange(_ a: NSRange, _ b: NSRange) -> NSRange {
-    let start = max(a.location, b.location), end = min(a.location + a.length, b.location + b.length)
-    return end > start ? NSRange(location: start, length: end - start) : NSRange(location: 0, length: 0)
+    let range = RangeValue(location: a.location, length: a.length)
+        .intersection(RangeValue(location: b.location, length: b.length))
+    return NSRange(location: range.location, length: range.length)
 }
 
 /// The physical memory, in bytes: as much as an NSUInteger holds where it
