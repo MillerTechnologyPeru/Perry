@@ -85,6 +85,7 @@ enum Updates {
         for body in after { ObjCRuntime.autoreleasepool { body() } }
         Snapshot.requestWrite()
         Display.markDirty()
+        UpdateIdleObservers.notify()
     }
 }
 
