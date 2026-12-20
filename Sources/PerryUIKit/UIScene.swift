@@ -186,6 +186,7 @@ final class SceneState: ObjectState {
     var delegate: NSObject?
     var activationState = SceneActivationState.unattached
     var title = ""
+    lazy var activationConditions = UISceneActivationConditions()
 }
 
 /// UIScene: one instance of the app's UI.
@@ -204,6 +205,12 @@ open class UIScene: UIResponder {
     @ObjCMethod("delegate") func delegate() -> NSObject? { state.delegate }
     @ObjCMethod("setDelegate:") func setDelegate(_ delegate: NSObject?) { state.delegate = delegate }
     @ObjCMethod("activationState") func activationState() -> Int { state.activationState.rawValue }
+    @ObjCMethod("activationConditions")
+    final func activationConditions() -> UISceneActivationConditions { state.activationConditions }
+    @ObjCMethod("setActivationConditions:")
+    final func setActivationConditions(_ conditions: UISceneActivationConditions) {
+        state.activationConditions = conditions
+    }
     @ObjCMethod("title") func title() -> String { state.title }
     @ObjCMethod("setTitle:") func setTitle(_ title: String?) { state.title = title ?? "" }
 
@@ -277,6 +284,12 @@ open class UIWindowScene: UIScene {
 
     @ObjCMethod("windows")
     func windows() -> NSObject { NSMutableArray.of(windowSceneState.windows.map(NSObject.init)) }
+
+    @ObjCMethod("_isKeyWindowScene")
+    final func isKeyWindowScene() -> Bool {
+        guard let key = Windows.key else { return false }
+        return windowSceneState.windows.contains(key)
+    }
 
     /// The orientation the interface is in, the screen's.
     @ObjCMethod("interfaceOrientation") func interfaceOrientation() -> Int { Screen.orientation }
