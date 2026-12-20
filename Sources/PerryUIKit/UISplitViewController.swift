@@ -205,6 +205,19 @@ open class UISplitViewController: UIViewController {
         layoutExpandedColumns()
     }
 
+    @ObjCMethod("isShowingColumn:")
+    func isShowingColumn(_ column: Int) -> Bool {
+        if split.expanded { return visibleColumns.contains(column) }
+        guard let stack = split.stack else { return column == 0 && primary != nil }
+        guard let controller = split.columns[column] else { return false }
+        if controller === stack {
+            return !columnOrder.filter { $0 != column }.contains { other in
+                split.columns[other].map { candidate in stack.navigation.viewControllers.contains { $0 === candidate } } ?? false
+            }
+        }
+        return stack.navigation.viewControllers.last === controller
+    }
+
     /// Shows a column: collapsed, its controller on top of the stack, with
     /// the columns before it under it.
     @ObjCMethod("showColumn:")
