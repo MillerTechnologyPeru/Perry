@@ -168,6 +168,7 @@ for src in Tests/Fixtures/Darwin/*/; do
     grep -q '<PushKit/' $sources && frameworks="$frameworks -framework PushKit"
     grep -q '<QuartzCore/' $sources && frameworks="$frameworks -framework QuartzCore"
     grep -q '<CoreGraphics/' $sources && frameworks="$frameworks -framework CoreGraphics"
+    grep -q '<ColorSync/' $sources && frameworks="$frameworks -framework ColorSync"
     grep -q '<CoreData/' $sources && frameworks="$frameworks -framework CoreData"
     grep -q '<Security/' $sources && frameworks="$frameworks -framework Security"
     grep -q '<CoreBluetooth/' $sources && frameworks="$frameworks -framework CoreBluetooth"
