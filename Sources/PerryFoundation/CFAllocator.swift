@@ -140,3 +140,8 @@ public func CFAllocatorDeallocate(_ allocator: UnsafeMutableRawPointer?, _ point
 
 @c(_CFAllocatorGetPreferredSizeForSize)
 public func CFAllocatorGetPreferredSizeForSize(_ allocator: UnsafeMutableRawPointer?, _ size: Int, _ hint: UInt) -> Int { size }
+
+/// Allocation names are consumed by Darwin's allocation instrumentation.
+/// Allocation recording is disabled in Perry.
+@c(___CFSetLastAllocationEventName)
+public func CFSetLastAllocationEventName(_ pointer: UnsafeMutableRawPointer?, _ name: UnsafePointer<CChar>?) {}
