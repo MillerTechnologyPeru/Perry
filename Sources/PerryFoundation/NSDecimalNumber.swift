@@ -282,7 +282,7 @@ public class NSDecimalNumber: NSNumber {
 
     @ObjCMethod("decimalValue") func decimalNumberValue() -> NSDecimal { NSDecimal(decimal) }
 
-    @ObjCMethod("objCType") override func objCType() -> UnsafePointer<CChar>? { NumberTypes.double }
+    @ObjCMethod("objCType") override func objCType() -> UnsafePointer<CChar>? { NumberTypes.encodings["d"] }
     @ObjCMethod("doubleValue") override func doubleValue() -> Double { decimal.doubleValue }
     @ObjCMethod("floatValue") override func floatValue() -> Float { Float(decimal.doubleValue) }
 
