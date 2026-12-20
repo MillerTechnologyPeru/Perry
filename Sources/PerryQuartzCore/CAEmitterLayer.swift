@@ -69,7 +69,7 @@ open class CAEmitterLayer: CALayer {
 /// A source of particles: its values are kept by key, as Core Animation's
 /// own cell keeps many more than are worth a property each.
 @ObjCClass("CAEmitterCell")
-open class CAEmitterCell: NSObject {
+open class CAEmitterCell: NSObject, CAMediaTimingProtocol {
     var cellName: String?
     var enabled = true
     var contents: NSObject?
@@ -116,7 +116,7 @@ open class CAEmitterCell: NSObject {
     @ObjCMethod("autoreverses") func autoreverses() -> Bool { timing.autoreverses }
     @ObjCMethod("setAutoreverses:") func setAutoreverses(_ value: Bool) { timing.autoreverses = value }
     @ObjCMethod("fillMode") func fillMode() -> String { timing.fillMode }
-    @ObjCMethod("setFillMode:") func setFillMode(_ value: String) { timing.fillMode = value }
+    @ObjCMethod("setFillMode:") func setFillMode(_ value: String?) { timing.fillMode = value ?? "removed" }
 
     @ObjCMethod("birthRate") func birthRate() -> Float { Float(numbers["birthRate"] ?? 0) }
     @ObjCMethod("setBirthRate:") func setBirthRate(_ value: Float) { numbers["birthRate"] = Double(value) }
