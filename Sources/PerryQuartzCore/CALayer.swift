@@ -76,6 +76,7 @@ final class LayerState {
     /// surroundings. A view decides for its own layer, whatever is set.
     var geometryFlipped = false
     /// CAAutoresizingMask, kept as set: layers here are not laid out by it.
+    var explicitlySetKeys: Set<String> = []
     var autoresizingMask: UInt32 = 0
     var opacity: Float = 1
     var masksToBounds = false
@@ -247,6 +248,7 @@ final class LayerState {
         (copy.bounds, copy.position, copy.anchorPoint, copy.zPosition) = (bounds, position, anchorPoint, zPosition)
         (copy.transform3D, copy.sublayerTransform, copy.hidden, copy.opacity) = (transform3D, sublayerTransform, hidden, opacity)
         (copy.geometryFlipped, copy.autoresizingMask) = (geometryFlipped, autoresizingMask)
+        copy.explicitlySetKeys = explicitlySetKeys
         (copy.masksToBounds, copy.cornerRadius, copy.maskedCorners, copy.borderWidth) = (masksToBounds, cornerRadius, maskedCorners, borderWidth)
         LayerState.setColor(&copy.backgroundColor, backgroundColor)
         LayerState.setColor(&copy.borderColor, borderColor)
@@ -279,6 +281,15 @@ open class CALayer: NSObject {
 
     @ObjCClassMethod("layer")
     static func layer(_ cls: ObjCClass) -> NSObject { cls.object.allocated().initialized() }
+
+    @ObjCClassMethod("layerWithRemoteClientId:")
+    static func layer(_ cls: ObjCClass, remoteClientId: UInt32) -> CALayer {
+        guard let object = ContextRegistry.remote.context(remoteClientId) else { return CALayer() }
+        let candidate = NSObject(objcObject: object, ownership: .adopt)
+        guard ObjCRuntime.isKind(object, of: CARemoteLayerClient.objCClass.pointer) else { return CALayer() }
+        let client = candidate.unsafeCast(to: CARemoteLayerClient.self)
+        return client.root.map { CALayer(layer: $0) } ?? CALayer()
+    }
 
     @ObjCMethod("init")
     public required override init() {
@@ -321,6 +332,7 @@ open class CALayer: NSObject {
     @ObjCMethod("setBounds:")
     func setBounds(_ bounds: CGRect) {
         let state = state
+        let previous = state.bounds.size
         change("bounds") {
             if state.bounds.size != bounds.size {
                 state.needsLayout = true
@@ -328,7 +340,32 @@ open class CALayer: NSObject {
             }
             state.bounds = bounds
         }
+        if previous != bounds.size { resizeSublayers(withOldSize: previous) }
     }
+
+    @ObjCMethod("resizeSublayersWithOldSize:")
+    func resizeSublayers(withOldSize size: CGSize) {
+        for child in state.sublayers { child.resize(withOldSuperlayerSize: size) }
+    }
+
+    @ObjCMethod("resizeWithOldSuperlayerSize:")
+    func resize(withOldSuperlayerSize size: CGSize) {
+        guard let parent = state.superlayer else { return }
+        let parentSize = CALayer.wrap(parent).state.bounds.size
+        let frame = state.frame
+        let mask = state.autoresizingMask
+        let x = autoresizedAxis(origin: frame.origin.x, extent: frame.size.width, oldSize: size.width, newSize: parentSize.width, mask: mask & 7)
+        let y = autoresizedAxis(origin: frame.origin.y, extent: frame.size.height, oldSize: size.height, newSize: parentSize.height, mask: mask >> 3 & 7)
+        setFrame(CGRect(origin: CGPoint(x: x.origin, y: y.origin), size: CGSize(width: x.extent, height: y.extent)))
+    }
+
+    @ObjCClassMethod("cornerCurveExpansionFactor:")
+    static func cornerCurveExpansionFactor(_ curve: String?) -> CGFloat {
+        CGFloat(QuartzCorePrivate.cornerCurveExpansionFactor(curve ?? ""))
+    }
+
+    @ObjCMethod("shouldArchiveValueForKey:")
+    func shouldArchiveValue(forKey key: String) -> Bool { state.explicitlySetKeys.contains(key) }
 
     @ObjCMethod("position") func position() -> CGPoint { state.position }
     @ObjCMethod("setPosition:") func setPosition(_ position: CGPoint) { change("position") { state.position = position } }
@@ -609,6 +646,7 @@ open class CALayer: NSObject {
 
     /// Changes an animatable property, running the action for it.
     func change(_ key: String, _ body: () -> Void) {
+        state.explicitlySetKeys.insert(key)
         let old = Actions.wanted(for: self) ? AnimatedValue.model(of: self, key) : nil
         body()
         if let old { Actions.run(for: self, key: key, from: old) }
