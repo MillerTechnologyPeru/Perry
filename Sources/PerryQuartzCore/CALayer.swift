@@ -1,6 +1,7 @@
 import CPerryGeometry
 import Glibc
 import PerryObjCInterop
+import QuartzCorePrivate
 
 // CALayer: a layer tree with geometry and appearance, rendered through
 // CoreGraphics. Each of UIKit's views is backed by a layer, whose delegate
@@ -106,7 +107,7 @@ final class LayerState {
     /// stretched here.
     var contentsScaling = "stretch"
     /// Extended dynamic range, which the compositor doesn't show: kept.
-    var wantsExtendedDynamicRangeContent = false
+    var dynamicRange = LayerDynamicRange()
     var contentsMaximumDesiredEDR: CGFloat = 1
     /// Private: the color the contents are multiplied by, and whether their
     /// alpha stands for every channel ("AAAA"), as template images are
@@ -156,7 +157,6 @@ final class LayerState {
     var animations: [(key: String, animation: CAAnimation)] = []
     var layoutManager: NSObject?
     var constraints: [CAConstraint] = []
-    var preferredDynamicRange = LayerConstants.CADynamicRangeStandard
 
     deinit {
         for color in [backgroundColor, borderColor, shadowColor, backing, contentsMultiplyColor] { if let color { CG.release(color) } }
@@ -482,23 +482,21 @@ open class CALayer: NSObject {
     @ObjCMethod("setContentsCenter:") func setContentsCenter(_ rect: CGRect) { changed { state.contentsCenter = rect } }
     @ObjCMethod("contentsScaling") func contentsScaling() -> String { state.contentsScaling }
     @ObjCMethod("setContentsScaling:") func setContentsScaling(_ scaling: String) { state.contentsScaling = scaling }
-    @ObjCMethod("wantsExtendedDynamicRangeContent") func wantsExtendedDynamicRangeContent() -> Bool { state.wantsExtendedDynamicRangeContent }
+    @ObjCMethod("wantsExtendedDynamicRangeContent") func wantsExtendedDynamicRangeContent() -> Bool { state.dynamicRange.wantsExtendedContent }
     @ObjCMethod("setWantsExtendedDynamicRangeContent:") func setWantsExtendedDynamicRangeContent(_ wants: Bool) {
-        state.wantsExtendedDynamicRangeContent = wants
+        state.dynamicRange.wantsExtendedContent = wants
     }
     @ObjCMethod("contentsMaximumDesiredEDR") func contentsMaximumDesiredEDR() -> CGFloat { state.contentsMaximumDesiredEDR }
     @ObjCMethod("setContentsMaximumDesiredEDR:") func setContentsMaximumDesiredEDR(_ edr: CGFloat) { state.contentsMaximumDesiredEDR = edr }
-    @ObjCMethod("preferredDynamicRange") final func preferredDynamicRange() -> String { state.preferredDynamicRange }
+    @ObjCMethod("preferredDynamicRange") final func preferredDynamicRange() -> String { state.dynamicRange.preferredRange }
     @ObjCMethod("setPreferredDynamicRange:")
     final func setPreferredDynamicRange(_ range: String?) {
-        let range = range ?? LayerConstants.CADynamicRangeStandard
-        switch range {
-        case LayerConstants.CADynamicRangeAutomatic, LayerConstants.CADynamicRangeConstrainedHigh, LayerConstants.CADynamicRangeHigh:
-            state.preferredDynamicRange = range
-        default:
-            state.preferredDynamicRange = LayerConstants.CADynamicRangeStandard
-        }
+        state.dynamicRange.preferredRange = range ?? "standard"
     }
+    @ObjCMethod("toneMapMode") func toneMapMode() -> String { state.dynamicRange.toneMapMode }
+    @ObjCMethod("setToneMapMode:") func setToneMapMode(_ mode: String?) { state.dynamicRange.toneMapMode = mode ?? "automatic" }
+    @ObjCMethod("contentsHeadroom") func contentsHeadroom() -> CGFloat { CGFloat(state.dynamicRange.headroom) }
+    @ObjCMethod("setContentsHeadroom:") func setContentsHeadroom(_ value: CGFloat) { state.dynamicRange.headroom = Double(value) }
     @ObjCMethod("name") func name() -> String? { state.name }
     @ObjCMethod("setName:") func setName(_ name: String?) { state.name = name }
     @ObjCMethod("isOpaque") func isOpaque() -> Bool { state.isOpaque }
