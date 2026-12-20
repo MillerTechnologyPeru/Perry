@@ -2,6 +2,8 @@ import PerryObjCInterop
 
 private final class ResponderCommands: ObjectState {
     var commands: [UIKeyCommand] = []
+    var userActivity: NSObject?
+    var activityItemsConfiguration: NSObject?
 }
 
 /// UIResponder: the responder chain. A plain responder has no next
@@ -32,6 +34,24 @@ open class UIResponder: NSObject {
     final func keyCommands() -> NSObject? {
         let commands = UIResponder.commandStates[objcObject].commands
         return commands.isEmpty ? nil : NSMutableArray.of(commands)
+    }
+
+    @ObjCMethod("userActivity")
+    final func userActivity() -> NSObject? { UIResponder.commandStates[objcObject].userActivity }
+
+    @ObjCMethod("setUserActivity:")
+    final func setUserActivity(_ activity: NSObject?) {
+        UIResponder.commandStates[objcObject].userActivity = activity
+    }
+
+    @ObjCMethod("activityItemsConfiguration")
+    final func activityItemsConfiguration() -> NSObject? {
+        UIResponder.commandStates[objcObject].activityItemsConfiguration
+    }
+
+    @ObjCMethod("setActivityItemsConfiguration:")
+    final func setActivityItemsConfiguration(_ configuration: NSObject?) {
+        UIResponder.commandStates[objcObject].activityItemsConfiguration = configuration
     }
 
     @ObjCMethod("nextResponder")
