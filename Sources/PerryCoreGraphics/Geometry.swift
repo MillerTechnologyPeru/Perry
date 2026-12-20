@@ -1,5 +1,6 @@
 import CPerryCoreGraphics
 import CPerryGeometry
+import CoreGraphicsPrivate
 import Glibc
 import PerryObjCInterop
 
@@ -53,6 +54,16 @@ extension CGAffineTransform: ObjCStructure {
     #else
     public typealias ObjCType = CGAffineTransform
     public static var objCTypeEncoding: String { "{CGAffineTransform=dddddd}" }
+    #endif
+}
+
+extension CGAffineTransformComponents: ObjCStructure {
+    #if _pointerBitWidth(_32)
+    public typealias ObjCType = ObjCWords6
+    public static var objCTypeEncoding: String { "{CGAffineTransformComponents={CGSize=ff}ff{CGVector=ff}}" }
+    #else
+    public typealias ObjCType = CGAffineTransformComponents
+    public static var objCTypeEncoding: String { "{CGAffineTransformComponents={CGSize=dd}dd{CGVector=dd}}" }
     #endif
 }
 
@@ -179,88 +190,106 @@ public func CGRectIntegral(_ rect: CGRect) -> CGRect {
 
 // MARK: - Affine transforms
 
-private func transform(_ a: CGFloat, _ b: CGFloat, _ c: CGFloat, _ d: CGFloat, _ tx: CGFloat, _ ty: CGFloat) -> CGAffineTransform {
-    CGAffineTransform(a: a, b: b, c: c, d: d, tx: tx, ty: ty)
+private typealias Matrix = AffineMatrix<CGFloat>
+
+private func matrix(_ t: CGAffineTransform) -> Matrix {
+    Matrix(a: t.a, b: t.b, c: t.c, d: t.d, tx: t.tx, ty: t.ty)
+}
+
+private func transform(_ t: Matrix) -> CGAffineTransform {
+    CGAffineTransform(a: t.a, b: t.b, c: t.c, d: t.d, tx: t.tx, ty: t.ty)
 }
 
 @DarwinC("_CGAffineTransformMake")
 public func CGAffineTransformMake(_ a: CGFloat, _ b: CGFloat, _ c: CGFloat, _ d: CGFloat, _ tx: CGFloat, _ ty: CGFloat) -> CGAffineTransform {
-    transform(a, b, c, d, tx, ty)
+    transform(Matrix(a: a, b: b, c: c, d: d, tx: tx, ty: ty))
 }
 
 @DarwinC("_CGAffineTransformMakeTranslation")
-public func CGAffineTransformMakeTranslation(_ tx: CGFloat, _ ty: CGFloat) -> CGAffineTransform { transform(1, 0, 0, 1, tx, ty) }
+public func CGAffineTransformMakeTranslation(_ tx: CGFloat, _ ty: CGFloat) -> CGAffineTransform {
+    transform(.translation(x: tx, y: ty))
+}
 
 @DarwinC("_CGAffineTransformMakeScale")
-public func CGAffineTransformMakeScale(_ sx: CGFloat, _ sy: CGFloat) -> CGAffineTransform { transform(sx, 0, 0, sy, 0, 0) }
+public func CGAffineTransformMakeScale(_ sx: CGFloat, _ sy: CGFloat) -> CGAffineTransform {
+    transform(.scale(x: sx, y: sy))
+}
 
 @DarwinC("_CGAffineTransformMakeRotation")
 public func CGAffineTransformMakeRotation(_ angle: CGFloat) -> CGAffineTransform {
-    let cosine = CGFloat(cos(Double(angle))), sine = CGFloat(sin(Double(angle)))
-    return transform(cosine, sine, -sine, cosine, 0, 0)
+    transform(.rotation(angle))
 }
 
 /// t1 then t2.
 @DarwinC("_CGAffineTransformConcat")
 public func CGAffineTransformConcat(_ t1: CGAffineTransform, _ t2: CGAffineTransform) -> CGAffineTransform {
-    transform(t1.a * t2.a + t1.b * t2.c, t1.a * t2.b + t1.b * t2.d, t1.c * t2.a + t1.d * t2.c, t1.c * t2.b + t1.d * t2.d,
-              t1.tx * t2.a + t1.ty * t2.c + t2.tx, t1.tx * t2.b + t1.ty * t2.d + t2.ty)
+    transform(matrix(t1).followed(by: matrix(t2)))
 }
 
 @DarwinC("_CGAffineTransformTranslate")
 public func CGAffineTransformTranslate(_ t: CGAffineTransform, _ tx: CGFloat, _ ty: CGFloat) -> CGAffineTransform {
-    CGAffineTransformConcat(CGAffineTransformMakeTranslation(tx, ty), t)
+    transform(Matrix.translation(x: tx, y: ty).followed(by: matrix(t)))
 }
 
 @DarwinC("_CGAffineTransformScale")
 public func CGAffineTransformScale(_ t: CGAffineTransform, _ sx: CGFloat, _ sy: CGFloat) -> CGAffineTransform {
-    CGAffineTransformConcat(CGAffineTransformMakeScale(sx, sy), t)
+    transform(Matrix.scale(x: sx, y: sy).followed(by: matrix(t)))
 }
 
 @DarwinC("_CGAffineTransformRotate")
 public func CGAffineTransformRotate(_ t: CGAffineTransform, _ angle: CGFloat) -> CGAffineTransform {
-    CGAffineTransformConcat(CGAffineTransformMakeRotation(angle), t)
+    transform(Matrix.rotation(angle).followed(by: matrix(t)))
 }
 
 /// The inverse; a transform that cannot be inverted comes back unchanged.
 @DarwinC("_CGAffineTransformInvert")
 public func CGAffineTransformInvert(_ t: CGAffineTransform) -> CGAffineTransform {
-    let determinant = t.a * t.d - t.b * t.c
-    guard determinant != 0 else { return t }
-    let a = t.d / determinant, b = -t.b / determinant, c = -t.c / determinant, d = t.a / determinant
-    return transform(a, b, c, d, -(t.tx * a + t.ty * c), -(t.tx * b + t.ty * d))
+    transform(matrix(t).inverse)
 }
 
 @DarwinC("_CGAffineTransformIsIdentity")
-public func CGAffineTransformIsIdentity(_ t: CGAffineTransform) -> Bool {
-    t.a == 1 && t.b == 0 && t.c == 0 && t.d == 1 && t.tx == 0 && t.ty == 0
-}
+public func CGAffineTransformIsIdentity(_ t: CGAffineTransform) -> Bool { matrix(t) == .identity }
 
 @DarwinC("_CGAffineTransformEqualToTransform")
 public func CGAffineTransformEqualToTransform(_ t1: CGAffineTransform, _ t2: CGAffineTransform) -> Bool {
-    t1.a == t2.a && t1.b == t2.b && t1.c == t2.c && t1.d == t2.d && t1.tx == t2.tx && t1.ty == t2.ty
+    matrix(t1) == matrix(t2)
 }
 
 @DarwinC("_CGPointApplyAffineTransform")
 public func CGPointApplyAffineTransform(_ p: CGPoint, _ t: CGAffineTransform) -> CGPoint {
-    CGPoint(x: t.a * p.x + t.c * p.y + t.tx, y: t.b * p.x + t.d * p.y + t.ty)
+    let result = matrix(t).point(x: p.x, y: p.y)
+    return CGPoint(x: result.x, y: result.y)
 }
 
 @DarwinC("_CGSizeApplyAffineTransform")
 public func CGSizeApplyAffineTransform(_ s: CGSize, _ t: CGAffineTransform) -> CGSize {
-    CGSize(width: t.a * s.width + t.c * s.height, height: t.b * s.width + t.d * s.height)
+    let result = matrix(t).vector(x: s.width, y: s.height)
+    return CGSize(width: result.x, height: result.y)
 }
 
 /// The bounds of the transformed rect's corners.
 @DarwinC("_CGRectApplyAffineTransform")
 public func CGRectApplyAffineTransform(_ rect: CGRect, _ t: CGAffineTransform) -> CGRect {
-    guard !CGRectIsNull(rect) else { return rect }
-    let r = CGRectStandardize(rect)
-    let corners = [CGPoint(x: r.origin.x, y: r.origin.y), CGPoint(x: r.origin.x + r.size.width, y: r.origin.y),
-                   CGPoint(x: r.origin.x, y: r.origin.y + r.size.height),
-                   CGPoint(x: r.origin.x + r.size.width, y: r.origin.y + r.size.height)].map { CGPointApplyAffineTransform($0, t) }
-    let xs = corners.map(\.x), ys = corners.map(\.y)
-    return CGRect(origin: CGPoint(x: xs.min()!, y: ys.min()!), size: CGSize(width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!))
+    let result = matrix(t).bounds(x: rect.origin.x, y: rect.origin.y,
+                                  width: rect.size.width, height: rect.size.height)
+    return CGRect(origin: CGPoint(x: result.x, y: result.y), size: CGSize(width: result.width, height: result.height))
+}
+
+/// Breaks a transformation into its constituent operations.
+@DarwinC("_CGAffineTransformDecompose")
+public func CGAffineTransformDecompose(_ t: CGAffineTransform) -> CGAffineTransformComponents {
+    let parts = matrix(t).components
+    return CGAffineTransformComponents(scale: CGSize(width: parts.scaleX, height: parts.scaleY),
+                                       horizontalShear: parts.shear, rotation: parts.rotation,
+                                       translation: CGVector(dx: parts.translationX, dy: parts.translationY))
+}
+
+/// Builds a transform from scale, shear, rotation and translation.
+@DarwinC("_CGAffineTransformMakeWithComponents")
+public func CGAffineTransformMakeWithComponents(_ parts: CGAffineTransformComponents) -> CGAffineTransform {
+    transform(AffineComponents(scaleX: parts.scale.width, scaleY: parts.scale.height,
+                               shear: parts.horizontalShear, rotation: parts.rotation,
+                               translationX: parts.translation.dx, translationY: parts.translation.dy).matrix)
 }
 
 /// Splits off `amount` from the edge (CGRectEdge: min x 0, min y 1, max x 2,
