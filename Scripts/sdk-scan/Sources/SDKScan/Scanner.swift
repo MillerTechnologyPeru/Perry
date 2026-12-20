@@ -87,6 +87,33 @@ public struct Scanner: Sendable {
     public let target: String
     public let tools: Tools
     public var includeSwift = true
+    /// A built replacement framework instead of the framework inside the SDK.
+    public var frameworkDirectoryOverride: String?
+
+    private var catalystSupport: String? {
+        target.hasSuffix("-macabi") ? sdk.path + "/System/iOSSupport" : nil
+    }
+
+    private func frameworkDirectory(_ name: String) -> String {
+        if let frameworkDirectoryOverride { return frameworkDirectoryOverride }
+        if let catalystSupport {
+            let candidate = catalystSupport + "/System/Library/Frameworks/\(name).framework"
+            if FileManager.default.fileExists(atPath: candidate) { return candidate }
+        }
+        return sdk.frameworkDirectory(name)
+    }
+
+    private var frameworkSearchArguments: [String] {
+        var flags: [String] = []
+        if let frameworkDirectoryOverride {
+            flags += ["-F", URL(fileURLWithPath: frameworkDirectoryOverride).deletingLastPathComponent().path]
+        }
+        if let catalystSupport {
+            flags += ["-iframework", catalystSupport + "/System/Library/Frameworks",
+                      "-isystem", catalystSupport + "/usr/include"]
+        }
+        return flags
+    }
     /// Progress and the headers left out, for the terminal.
     public var log: @Sendable (String) -> Void = { message in
         FileHandle.standardError.write(Data((message + "\n").utf8))
@@ -99,7 +126,7 @@ public struct Scanner: Sendable {
     }
 
     public func scan(_ framework: String) throws -> FrameworkManifest {
-        let directory = sdk.frameworkDirectory(framework)
+        let directory = frameworkDirectory(framework)
         guard FileManager.default.fileExists(atPath: directory) else { throw ScanError("\(directory): no such framework") }
 
         let libraries = try readStub(framework)
@@ -114,7 +141,7 @@ public struct Scanner: Sendable {
     /// The framework's .tbd: its own document and the re-exported ones the
     /// file inlines. A framework with no stub (headers only) exports none.
     func readStub(_ framework: String) throws -> [Library] {
-        let directory = sdk.frameworkDirectory(framework)
+        let directory = frameworkDirectory(framework)
         let candidates = [directory + "/\(framework).tbd", directory + "/Versions/A/\(framework).tbd",
                           directory + "/Versions/C/\(framework).tbd"]
         guard let path = candidates.first(where: { FileManager.default.fileExists(atPath: $0) }) else {
@@ -129,13 +156,21 @@ public struct Scanner: Sendable {
 
     /// Every header in the framework's Headers directory and below.
     func headerPaths(_ framework: String) -> [String] {
-        let headers = sdk.frameworkDirectory(framework) + "/Headers"
+        let headers = frameworkDirectory(framework) + "/Headers"
         guard let enumerator = FileManager.default.enumerator(atPath: headers) else { return [] }
         var paths: [String] = []
         while let relative = enumerator.nextObject() as? String {
             if relative.hasSuffix(".h") { paths.append(headers + "/" + relative) }
         }
-        return paths.sorted()
+        // Some public subheaders require their umbrella to establish a
+        // macro or import order. Clang extracts declarations for all paths
+        // named as inputs, even when the umbrella imports them first.
+        let umbrella = headers + "/\(framework).h"
+        let sorted = paths.sorted()
+        if paths.contains(umbrella) {
+            return [umbrella] + sorted.filter { $0 != umbrella }
+        }
+        return sorted
     }
 
     /// clang's declarations for all the headers at once, with extension
@@ -145,16 +180,22 @@ public struct Scanner: Sendable {
     func readHeaders(_ framework: String) throws -> ([Declaration], [String]) {
         let headers = headerPaths(framework)
         guard !headers.isEmpty else { return ([], []) }
-        let headersDirectory = sdk.frameworkDirectory(framework) + "/Headers"
+        let headersDirectory = frameworkDirectory(framework) + "/Headers"
         if let graphs = try? extractAPI(framework, headers) {
             return (Headers.declarations(graphs, headersDirectory: headersDirectory), [])
         }
         log("\(framework): clang failed on the headers together; trying each alone")
         var graphs: [SymbolGraph] = []
         var skipped: [String] = []
+        let umbrella = headersDirectory + "/\(framework).h"
         for header in headers {
             do {
-                graphs += try extractAPI(framework, [header])
+                if header != umbrella, headers.contains(umbrella),
+                   let withUmbrella = try? extractAPI(framework, [umbrella, header]) {
+                    graphs += withUmbrella
+                } else {
+                    graphs += try extractAPI(framework, [header])
+                }
             } catch {
                 skipped.append(String(header.dropFirst(headersDirectory.count + 1)))
                 log("\(framework): left out \(header): \(error)")
@@ -170,7 +211,7 @@ public struct Scanner: Sendable {
         // the headers are read from.
         let arguments = ["-extract-api", "--product-name=\(framework)", "-target", target, "-isysroot", sdk.path,
                          "-x", "objective-c-header", "--emit-extension-symbol-graphs", "--symbol-graph-dir=\(output)"]
-        try run(tools.clang + arguments + headers)
+        try run(tools.clang + arguments + frameworkSearchArguments + headers)
         return try readGraphs(in: output).map(\.graph)
     }
 
@@ -178,8 +219,11 @@ public struct Scanner: Sendable {
 
     /// The framework's Swift module, in the framework or in usr/lib/swift.
     func swiftModulePath(_ framework: String) -> String? {
-        let candidates = [sdk.frameworkDirectory(framework) + "/Modules/\(framework).swiftmodule",
-                          sdk.path + "/usr/lib/swift/\(framework).swiftmodule"]
+        var candidates = [frameworkDirectory(framework) + "/Modules/\(framework).swiftmodule"]
+        if frameworkDirectoryOverride == nil {
+            if let catalystSupport { candidates.append(catalystSupport + "/usr/lib/swift/\(framework).swiftmodule") }
+            candidates.append(sdk.path + "/usr/lib/swift/\(framework).swiftmodule")
+        }
         return candidates.first { FileManager.default.fileExists(atPath: $0) }
     }
 
@@ -187,8 +231,16 @@ public struct Scanner: Sendable {
         guard swiftModulePath(framework) != nil else { return [] }
         let output = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(atPath: output) }
+        var flags: [String] = []
+        if let frameworkDirectoryOverride {
+            flags += ["-F", URL(fileURLWithPath: frameworkDirectoryOverride).deletingLastPathComponent().path]
+        }
+        if let catalystSupport {
+            flags += ["-F", catalystSupport + "/System/Library/Frameworks",
+                      "-I", catalystSupport + "/usr/lib/swift"]
+        }
         try run(tools.symbolGraphExtract + ["-module-name", framework, "-target", target, "-sdk", sdk.path,
-                                            "-output-dir", output, "-minimum-access-level", "public"])
+                                            "-output-dir", output, "-minimum-access-level", "public"] + flags)
         return SwiftAPI.declarations(try readGraphs(in: output), module: framework)
     }
 
