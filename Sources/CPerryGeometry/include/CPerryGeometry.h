@@ -39,6 +39,11 @@ typedef struct UIEdgeInsets {
     PERRY_CGFLOAT top, left, bottom, right;
 } UIEdgeInsets;
 
+// UIKit's per-corner safe-area sizes.
+typedef struct _UICornerInsets {
+    CGSize topLeft, topRight, bottomLeft, bottomRight;
+} UICornerInsets;
+
 // Core Animation's 4x4 transform, row by row, as CATransform3D is.
 typedef struct CATransform3D {
     PERRY_CGFLOAT m11, m12, m13, m14;
