@@ -522,6 +522,22 @@ public func CGImageCreateWithPNGDataProvider(_ provider: Ref?, _ decode: UnsafeP
 /// An image from JPEG data.
 @c(_CGImageCreateWithJPEGDataProvider)
 public func CGImageCreateWithJPEGDataProvider(_ provider: Ref?, _ decode: UnsafePointer<CGFloat>?, _ interpolate: Bool, _ intent: Int32) -> Ref? {
+    if let bytes = DataProviders.bytes(provider), let jpeg = JPEGImage(data: Data(bytes)) {
+        let space = ColorSpaces.make(ColorSpaceState(descriptor: jpeg.space))
+        let decoded = DataProviders.make(Array(jpeg.data))
+        defer {
+            ObjCRuntime.release(space)
+            ObjCRuntime.release(decoded)
+        }
+        let layout = jpeg.layout
+        let image = createProviderImage(width: layout.width, height: layout.height, bits: layout.bitsPerComponent,
+                                        pixelBits: layout.bitsPerPixel, row: layout.bytesPerRow, space: space,
+                                        info: layout.bitmapInfo, provider: decoded, decode: decode, interpolate: interpolate,
+                                        intent: intent)
+        Images.state(image)?.typeIdentifier = "public.jpeg"
+        return image
+    }
+    // Preserve ImageIO's existing support for codecs outside the shared decoder's sample formats.
     guard let source = CGImageSourceCreateWithDataProvider(provider, nil) else { return nil }
     defer { ObjCRuntime.release(source) }
     return CGImageSourceCreateImageAtIndex(source, 0, nil)
