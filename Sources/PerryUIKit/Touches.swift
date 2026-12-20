@@ -670,6 +670,29 @@ enum Touches {
                                      y: axis(offset.y, startOffset.y, velocity.y, size.height)))
     }
 
+    /// The content's velocity during the current scroll, in points per second.
+    static func effectiveScrollVelocity(_ view: UIScrollView) -> CGPoint {
+        if view.scroll.dragging, scrollView?.objcObject == view.objcObject {
+            let fingerVelocity = velocity(view)
+            return CGPoint(x: -fingerVelocity.x, y: -fingerVelocity.y)
+        }
+        if let coast = coasting, coast.view.objcObject == view.objcObject {
+            return CGPoint(x: -coast.deceleration.velocity.x, y: -coast.deceleration.velocity.y)
+        }
+        if let glide = gliding, glide.view.objcObject == view.objcObject, glide.duration > 0 {
+            let remaining = max(1 - (Clock.now - glide.start) / glide.duration, 0)
+            let factor = CGFloat(3 * remaining * remaining / glide.duration)
+            return CGPoint(x: (glide.to.x - glide.from.x) * factor,
+                           y: (glide.to.y - glide.from.y) * factor)
+        }
+        if let wheel = wheelScroll, wheel.view.objcObject == view.objcObject {
+            let offset = view.state.bounds.origin
+            return CGPoint(x: (wheel.target.x - offset.x) / wheelEase,
+                           y: (wheel.target.y - offset.y) / wheelEase)
+        }
+        return .zero
+    }
+
     static func isScrollAnimating(_ view: UIScrollView) -> Bool {
         if let glide = gliding, glide.animation, glide.view.objcObject == view.objcObject { return true }
         return wheelScroll?.view.objcObject == view.objcObject
