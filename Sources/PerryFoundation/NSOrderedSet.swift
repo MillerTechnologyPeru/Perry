@@ -919,6 +919,7 @@ final class CacheStorage {
     var minimumObjectCount = 0
     var totalCostLimit = 0
     var evictsDiscarded = true
+    var evictsOnBackground = false
 
     deinit {
         entries.values.forEach {
@@ -1071,6 +1072,9 @@ public final class NSCache: NSObject {
 
     @ObjCMethod("dealloc")
     func dealloc() {
+        if storage.evictsOnBackground {
+            NSNotificationCenter.defaultCenter().remove(self)
+        }
         Storage.set(objcObject, nil)
         ObjC.superDealloc(objcObject, from: Caches.cacheClass)
     }
@@ -1163,6 +1167,36 @@ public final class NSCache: NSObject {
         let eviction = storage.locked {
             storage.totalCostLimit = Int(clamping: limit)
             return storage.evict()
+        }
+        CacheStorage.evicted(eviction, from: objcObject)
+    }
+
+    @ObjCMethod("evictsObjectsWhenApplicationEntersBackground")
+    func evictsOnBackground() -> Bool { storage.locked { storage.evictsOnBackground } }
+
+    @ObjCMethod("setEvictsObjectsWhenApplicationEntersBackground:")
+    func setEvictsOnBackground(_ value: Bool) {
+        let storage = self.storage
+        storage.locked {
+            guard storage.evictsOnBackground != value else { return }
+            let center = NSNotificationCenter.defaultCenter()
+            let name = "UIApplicationDidEnterBackgroundNotification"
+            if value {
+                center.add(observer: self, selector: ObjCSelector("_perryCacheApplicationDidEnterBackground:"),
+                           name: name, object: nil)
+            } else {
+                center.remove(self, name: name, object: nil)
+            }
+            storage.evictsOnBackground = value
+        }
+    }
+
+    @ObjCMethod("_perryCacheApplicationDidEnterBackground:")
+    func applicationDidEnterBackground(_ notification: ObjCObject?) {
+        let storage = self.storage
+        let eviction = storage.locked { () -> (delegate: id?, entries: [CacheStorage.Entry]) in
+            guard storage.evictsOnBackground else { return (nil, []) }
+            return (storage.delegate, storage.removeAll())
         }
         CacheStorage.evicted(eviction, from: objcObject)
     }
