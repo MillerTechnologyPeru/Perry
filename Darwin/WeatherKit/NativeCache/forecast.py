@@ -5,6 +5,7 @@ import argparse
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 import json
+from math import atan2, cos, degrees, radians, sin
 import os
 from pathlib import Path
 from statistics import mean
@@ -51,6 +52,23 @@ def records(columns):
 
 def total(rows, key):
     return sum(row[key] for row in rows)
+
+
+def moon_phase(value):
+    # Use the same mean synodic month as the WeatherKit Open-Meteo service.
+    days = value / 86400 + 2440587.5 - 2451550.1
+    position = (days / 29.530588853) % 1
+    phases = (
+        "NEW", "WAXING_CRESCENT", "FIRST_QUARTER", "WAXING_GIBBOUS",
+        "FULL", "WANING_GIBBOUS", "THIRD_QUARTER", "WANING_CRESCENT",
+    )
+    return phases[int(position * 8 + 0.5) % len(phases)]
+
+
+def wind_direction(rows):
+    east = sum(row["wind_speed_10m"] * sin(radians(row["wind_direction_10m"])) for row in rows)
+    north = sum(row["wind_speed_10m"] * cos(radians(row["wind_direction_10m"])) for row in rows)
+    return round(degrees(atan2(east, north))) % 360
 
 
 def precipitation_type(rows):
@@ -138,6 +156,7 @@ def day_part(rows, start, end, daylight):
         "visibilityMax": max(values("visibility")),
         "visibilityMin": min(values("visibility")),
         "windGustSpeedMax": max(values("wind_gusts_10m")),
+        "windDirection": wind_direction(rows),
         "windSpeed": mean(values("wind_speed_10m")),
         "windSpeedMax": max(values("wind_speed_10m")),
         "uvIndexMin": min(values("uv_index")), "uvIndexMax": max(values("uv_index")),
@@ -196,7 +215,8 @@ def convert(response, args, fetched_at):
             "forecastStart": timestamp(start), "conditionCode": CONDITIONS[row["weather_code"]],
             "humidityMax": max(value["relative_humidity_2m"] for value in rows) / 100,
             "humidityMin": min(value["relative_humidity_2m"] for value in rows) / 100,
-            "maxUvIndex": round(row["uv_index_max"]), "precipitationAmount": row["precipitation_sum"],
+            "maxUvIndex": round(row["uv_index_max"]), "moonPhase": moon_phase(start),
+            "precipitationAmount": row["precipitation_sum"],
             "precipitationAmountByType": precipitation_breakdown(rows),
             "precipitationChance": row["precipitation_probability_max"] / 100,
             "precipitationType": precipitation_type(rows), "snowfallAmount": row["snowfall_sum"],
