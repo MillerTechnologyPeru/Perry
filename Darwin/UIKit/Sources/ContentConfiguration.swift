@@ -436,6 +436,7 @@ final class _PerryListContentView : UIView, UIKit.UIContentView {
     var content: (any UIKit.UIContentConfiguration)?
     var contentView: (any UIView & UIKit.UIContentView)?
     var background: UIKit.UIBackgroundConfiguration?
+    var accessories: [UIKit.UICellAccessory] = []
   }
   nonisolated(unsafe) static var key: UInt8 = 0
 
@@ -510,6 +511,13 @@ extension UICollectionViewCell {
 @available(iOS 14.0, tvOS 14.0, *)
 @available(watchOS, unavailable)
 extension UICollectionViewListCell {
+  @_Concurrency.MainActor @preconcurrency public var accessories: [UIKit.UICellAccessory] {
+    get { _PerryCellConfigurations.box(of: self).accessories }
+    set {
+      _PerryCellConfigurations.box(of: self).accessories = newValue
+      setNeedsLayout()
+    }
+  }
   @_Concurrency.MainActor @preconcurrency public func defaultContentConfiguration() -> UIKit.UIListContentConfiguration { .cell() }
 }
 
