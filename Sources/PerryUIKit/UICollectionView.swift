@@ -642,6 +642,7 @@ final class CollectionViewState: ObjectState {
     var reloadPending = true
     /// Only an empty-state background follows the item count.
     var emptyBackground: WeakObject?
+    var skipsForcedLayoutBeforeBatchUpdates = false
 }
 
 @ObjCClass("UICollectionView")
@@ -1191,6 +1192,13 @@ open class UICollectionView: UIScrollView {
     @ObjCMethod("deleteSections:") func deleteSections(_ sections: NSObject) { reloadData() }
     @ObjCMethod("reloadSections:") func reloadSections(_ sections: NSObject) { reloadData() }
     @ObjCMethod("moveSection:toSection:") func moveSection(_ section: Int, to destination: Int) { reloadData() }
+
+    /// The batch implementation already defers layout until after the updates.
+    /// Keep the preference queried and set by SwiftUI's collection view.
+    @ObjCMethod("_shouldSkipForcedLayoutBeforeBatchUpdates")
+    final func shouldSkipForcedLayoutBeforeBatchUpdates() -> Bool { collection.skipsForcedLayoutBeforeBatchUpdates }
+    @ObjCMethod("_setShouldSkipForcedLayoutBeforeBatchUpdates:")
+    final func setShouldSkipForcedLayoutBeforeBatchUpdates(_ value: Bool) { collection.skipsForcedLayoutBeforeBatchUpdates = value }
 
     @ObjCMethod("performBatchUpdates:completion:")
     func performBatchUpdates(_ updates: ObjCBlock?, completion: ObjCBlock?) {
