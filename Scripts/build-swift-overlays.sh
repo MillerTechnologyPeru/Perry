@@ -158,6 +158,7 @@ catalyst DeveloperToolsSupport Scripts/build-framework.sh DeveloperToolsSupport 
 catalyst Accessibility Scripts/build-accessibility.sh "$out"
 catalyst TipKit Scripts/build-framework.sh TipKit "$out"
 catalyst NewsKit env PERRY_FRAMEWORK_DIRECTORY=PrivateFrameworks Scripts/build-framework.sh NewsKit "$out/PrivateFrameworks"
+catalyst NewsFeed env PERRY_FRAMEWORK_DIRECTORY=PrivateFrameworks Scripts/build-framework.sh NewsFeed "$out/PrivateFrameworks"
 catalyst SwiftUI env CONFIGURATION=release Scripts/build-swiftui.sh "$out"
 
 total=$(($(date +%s) - total))
