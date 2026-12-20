@@ -566,6 +566,26 @@ jobs:
                 "$runner" --testing-library swift-testing
               done'
 
+      - name: Restore cctools for the BitPaint regression
+        if: matrix.arch == 'amd64'
+        uses: actions/cache@v4
+        with:
+          path: .toolchains/cctools
+          key: cctools-x86_64-${{ hashFiles('Scripts/build-cctools.sh', 'Dockerfile') }}
+
+      - name: Run the original BitPaint Carbon application
+        if: matrix.arch == 'amd64'
+        timeout-minutes: 10
+        run: |
+          Scripts/build-cctools.sh
+          docker run --rm -v "$PWD:/perry" --ulimit core=0 \
+            -v "$PWD/.toolchains/i386-sdk/sysroot/usr/lib/i386-linux-gnu/ld-linux.so.2:/lib/ld-linux.so.2:ro" \
+            perry-dev bash -euc '
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends xvfb xdotool x11-apps
+              Scripts/build-bitpaint-fixture.sh
+              Scripts/run-bitpaint-fixture.sh'
+
       - name: Package against the Steam Runtime 4 platform manifest
         run: |
           version="${GITHUB_REF_NAME}"
