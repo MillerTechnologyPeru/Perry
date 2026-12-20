@@ -41,7 +41,22 @@ enum Graphics {
         set { stack.imageContexts = newValue }
     }
 
-    static var current: CGRef? { contexts.last }
+    static var current: CGRef? {
+        if let context = contexts.last { return context }
+        // Catalyst drawing can enter UIKit's string drawing through the
+        // graphics-context objects pushed by SwiftUICore and AppKit.
+        typealias Getter = @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?) -> UnsafeMutableRawPointer?
+        let send = unsafeBitCast(ObjCRuntime.msgSend, to: Getter.self)
+        let getContext = ObjCRuntime.selector("CGContext")
+        if let cls = Classes.named("CoreGraphicsContext"),
+           let current = send(cls.pointer, ObjCRuntime.selector("current")),
+           let context = send(current, getContext) { return context }
+        if let cls = Classes.named("NSGraphicsContext"),
+           let current = send(cls.pointer, ObjCRuntime.selector("currentContext")) {
+            return send(current, getContext)
+        }
+        return nil
+    }
 
     static func push(_ context: CGRef) { contexts.append(ObjCRuntime.retain(context)!) }
 
