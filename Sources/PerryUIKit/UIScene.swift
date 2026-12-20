@@ -288,6 +288,10 @@ open class UIWindowScene: UIScene {
     /// The device's traits, in the system's appearance.
     @ObjCMethod("traitCollection") func traitCollection() -> UITraitCollection { UITraitCollection.device() }
 
+    /// The host appearance before a view applies any style override.
+    @ObjCMethod("_systemUserInterfaceStyle")
+    final func systemUserInterfaceStyle() -> Int { SystemAppearance.style }
+
     @ObjCMethod("_registerForTraitTokenChanges:withTarget:action:")
     func registerTraitTokens(_ traits: NSObject?, target: NSObject?, action: ObjCSelector?) -> NSObject {
         let token = ObjCClass(named: "NSObject").object.newInstance()
