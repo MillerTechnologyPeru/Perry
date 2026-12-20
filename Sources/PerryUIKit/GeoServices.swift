@@ -124,6 +124,21 @@ final class GeoMapServiceTicket: NSObject {
     }
 }
 
+@ObjCClass("GEOMapServiceTraits")
+final class GeoMapServiceTraits: NSObject {
+    private var requestedLocale: NSObject?
+
+    @ObjCMethod("locale") func locale() -> NSObject? { requestedLocale }
+    @ObjCMethod("setLocale:") func setLocale(_ locale: NSObject?) { requestedLocale = locale }
+
+    @ObjCMethod("copyWithZone:")
+    func copy(_ zone: UnsafeRawPointer?) -> GeoMapServiceTraits {
+        let copy = GeoMapServiceTraits()
+        copy.requestedLocale = requestedLocale
+        return copy
+    }
+}
+
 /// GeoServices' searches at city granularity, using the installed desktop
 /// weather location catalog. A ticket delivers its results on the caller's
 /// queue, just as a network-backed GeoServices request does.
@@ -132,6 +147,7 @@ final class GEOMapService: NSObject {
     nonisolated(unsafe) private static let shared = GEOMapService()
 
     @ObjCClassMethod("sharedService") static func sharedService() -> GEOMapService { shared }
+    @ObjCMethod("defaultTraits") func defaultTraits() -> GeoMapServiceTraits { GeoMapServiceTraits() }
 
     @ObjCMethod("ticketForReverseGeocodeCoordinate:shiftLocationsIfNeeded:preserveOriginalLocation:traits:")
     func reverseGeocode(_ coordinate: CLLocationCoordinate2D, shift: Bool, preserve: Bool, traits: NSObject?) -> GeoMapServiceTicket {
