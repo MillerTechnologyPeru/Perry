@@ -23,7 +23,7 @@ public func UINSDefaultsUserInterfaceIdiomMac() -> UnsafeMutableRawPointer? {
     let defaults = Send.object(Classes.named("NSUserDefaults")?.pointer, "standardUserDefaults")
     let key = "UIUserInterfaceIdiomMac".objCReturnValue()
     guard Send.object(defaults, "objectForKey:", key) != nil else { return nil }
-    return NSNumber.make(bool: Send.bool(defaults, "boolForKey:", key)).objcObject
+    return NSNumber.make(bool: Send.bool(defaults, "boolForKey:", key)).objCReturnValue()
 }
 
 @ObjCClass("NSApplication")
