@@ -203,6 +203,16 @@ open class UIFont: NSObject {
         UIFont.make(name: state.name, size: size, weight: state.weight, traits: state.traits, design: state.design, settings: state.settings)
     }
 
+    /// Scales the font relative to the default content size, preserving its
+    /// face, design and features. The Large category needs no adjustment.
+    @ObjCMethod("_fontAdjustedForContentSizeCategoryCompatibleWithTraitCollection:")
+    final func adjustedForContentSizeCategory(compatibleWith traits: UITraitCollection?) -> UIFont {
+        let style = "UICTFontTextStyleBody"
+        let category = traits?.preferredContentSizeCategory() ?? Application.shared?.preferredContentSizeCategory()
+        let scale = textStyleSize(style, category: category) / textStyleSize(style, category: nil)
+        return scale == 1 ? self : withSize(state.pointSize * scale)
+    }
+
     /// The font's descriptor: its name, size, weight, traits and design.
     @ObjCMethod("fontDescriptor")
     func fontDescriptor() -> UnsafeMutableRawPointer? { ObjCRuntime.autorelease(CTFontCopyFontDescriptor(objcObject)) }
