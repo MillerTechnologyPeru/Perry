@@ -553,22 +553,13 @@ final class Canvas {
         body()
     }
 
-    private func gradient(_ stops: [(Double, (Double, Double, Double, Double))]) -> Gradient {
-        Gradient(stops: stops.map { location, rgba in
-            .init(color: Color(red: rgba.0, green: rgba.1, blue: rgba.2, alpha: rgba.3), location: location)
-        })
+    func linearGradient(_ gradient: Gradient, from: Point, to: Point, options: GradientOptions) {
+        context.drawLinearGradient(gradient, start: from, end: to, options: options)
     }
 
-    func linearGradient(_ stops: [(Double, (Double, Double, Double, Double))], from: (Double, Double), to: (Double, Double), extend: Bool) {
-        context.drawLinearGradient(gradient(stops), start: Point(x: from.0, y: from.1), end: Point(x: to.0, y: to.1),
-                                   options: extend ? [.drawsBeforeStartLocation, .drawsAfterEndLocation] : [])
-    }
-
-    func radialGradient(_ stops: [(Double, (Double, Double, Double, Double))], from: (Double, Double), radius r1: Double,
-                        to: (Double, Double), radius r2: Double, extend: Bool) {
-        context.drawRadialGradient(gradient(stops), startCenter: Point(x: from.0, y: from.1), startRadius: r1,
-                                   endCenter: Point(x: to.0, y: to.1), endRadius: r2,
-                                   options: extend ? [.drawsBeforeStartLocation, .drawsAfterEndLocation] : [])
+    func radialGradient(_ gradient: Gradient, from: Point, radius r1: Double,
+                        to: Point, radius r2: Double, options: GradientOptions) {
+        context.drawRadialGradient(gradient, startCenter: from, startRadius: r1, endCenter: to, endRadius: r2, options: options)
     }
 
     func beginLayer() {
