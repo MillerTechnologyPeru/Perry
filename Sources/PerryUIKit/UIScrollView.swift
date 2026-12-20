@@ -367,6 +367,8 @@ open class UIScrollView: UIView {
     @ObjCMethod("isTracking") func isTracking() -> Bool { scroll.tracking }
     @ObjCMethod("isDragging") func isDragging() -> Bool { scroll.dragging }
     @ObjCMethod("isDecelerating") func isDecelerating() -> Bool { scroll.decelerating }
+    @ObjCMethod("isScrollAnimating")
+    final func isScrollAnimating() -> Bool { Touches.isScrollAnimating(self) }
 }
 
 /// UIScrollView's messages, and its delegate's.
