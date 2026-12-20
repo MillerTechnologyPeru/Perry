@@ -441,6 +441,19 @@ open class ISImageDescriptor: NSObject {
         imageScale = scale
     }
 
+    @ObjCClassMethod("imageDescriptorNamed:")
+    static func named(_ name: String?) -> ISImageDescriptor? {
+        let points: CGFloat
+        switch name {
+        case Constants.kISImageDescriptorHomeScreen: points = 60
+        case Constants.kISImageDescriptorTableUIName: points = 28
+        case Constants.kISImageDescriptorSpotlight: points = 40
+        default: return nil
+        }
+        return ISImageDescriptor(size: CGSize(width: points, height: points),
+                                 scale: NSScreen.mainScreen()?.backingScaleFactor() ?? 1)
+    }
+
     @ObjCMethod("size") func size() -> CGSize { imageSize }
     @ObjCMethod("setSize:") func setSize(_ size: CGSize) { imageSize = size }
     @ObjCMethod("scale") func scale() -> CGFloat { imageScale }
