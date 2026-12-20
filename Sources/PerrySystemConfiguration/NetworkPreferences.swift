@@ -23,7 +23,7 @@ private func hostAirplaneMode() -> Bool {
     let entries = (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []
     func value(_ file: String) -> String? {
         guard let data = try? Data(contentsOf: URL(filePath: file)) else { return nil }
-        return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return String(decoding: data, as: UTF8.self).split(whereSeparator: \.isWhitespace).first.map(String.init)
     }
     let radios = entries.map { root + "/" + $0 }.filter {
         let type = value($0 + "/type")
