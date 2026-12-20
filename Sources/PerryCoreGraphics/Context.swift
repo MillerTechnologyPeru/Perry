@@ -43,6 +43,8 @@ final class ContextState: @unchecked Sendable {
     var allowsDithering = true
     var delegate: DelegateDrawingContext?
     var graphicsSnapshot: DelegateGraphicsState?
+    var delegateOptions = DelegateGraphicsOptions()
+    var savedDelegateOptions: [DelegateGraphicsOptions] = []
 
     init?(width: Int, height: Int, bytesPerRow: Int, format: PixelFormat, space: Ref, data: UnsafeMutableRawPointer, ownsData: Bool) {
         let cairoLayout = format.isNativeARGB && bytesPerRow == width * 4
@@ -349,6 +351,7 @@ public func CGContextSaveGState(_ context: Ref?) {
     state.canvas.save()
     state.extended.save()
     state.delegate?.save()
+    state.savedDelegateOptions.append(state.delegateOptions)
 }
 
 @c(_CGContextRestoreGState)
@@ -357,6 +360,7 @@ public func CGContextRestoreGState(_ context: Ref?) {
     state.canvas.restore()
     state.extended.restore()
     state.delegate?.restore()
+    if let previous = state.savedDelegateOptions.popLast() { state.delegateOptions = previous }
 }
 
 @DarwinC("_CGContextSetRGBFillColor")
@@ -423,7 +427,9 @@ public func CGContextSetLineDash(_ context: Ref?, _ phase: CGFloat, _ lengths: U
 }
 
 @c(_CGContextSetShouldAntialias) public func CGContextSetShouldAntialias(_ context: Ref?, _ value: Bool) { Contexts.canvas(context)?.setAntialias(value) }
-@c(_CGContextSetAllowsAntialiasing) public func CGContextSetAllowsAntialiasing(_ context: Ref?, _ value: Bool) {}
+@c(_CGContextSetAllowsAntialiasing) public func CGContextSetAllowsAntialiasing(_ context: Ref?, _ value: Bool) {
+    Contexts.state(context)?.delegate?.renderingState.storeBytes(of: value ? UInt8(1) : UInt8(0), toByteOffset: 0x51, as: UInt8.self)
+}
 @c(_CGContextGetAllowsDithering) public func CGContextGetAllowsDithering(_ context: Ref?) -> Bool { Contexts.state(context)?.allowsDithering ?? false }
 @c(_CGContextSetAllowsDithering) public func CGContextSetAllowsDithering(_ context: Ref?, _ value: Bool) { Contexts.state(context)?.allowsDithering = value }
 @c(_CGContextSetBlendMode) public func CGContextSetBlendMode(_ context: Ref?, _ mode: Int32) { Contexts.canvas(context)?.setBlendMode(mode) }
@@ -443,8 +449,12 @@ public func CGContextSetCompositeOperation(_ context: Ref?, _ operation: Int32) 
     CGContextSetBlendMode(context, compositeBlendModes[Int(operation)])
 }
 
-@c(_CGContextSetInterpolationQuality) public func CGContextSetInterpolationQuality(_ context: Ref?, _ quality: Int32) {}
-@c(_CGContextGetInterpolationQuality) public func CGContextGetInterpolationQuality(_ context: Ref?) -> Int32 { 0 }
+@c(_CGContextSetInterpolationQuality) public func CGContextSetInterpolationQuality(_ context: Ref?, _ quality: Int32) {
+    Contexts.state(context)?.delegateOptions.interpolation = quality
+}
+@c(_CGContextGetInterpolationQuality) public func CGContextGetInterpolationQuality(_ context: Ref?) -> Int32 {
+    Contexts.state(context)?.delegateOptions.interpolation ?? 0
+}
 
 @DarwinC("_CGContextSetShadowWithColor")
 public func CGContextSetShadowWithColor(_ context: Ref?, _ offset: CGSize, _ blur: CGFloat, _ color: Ref?) {
@@ -757,7 +767,9 @@ public func CGContextClearRect(_ context: Ref?, _ rect: CGRect) {
 public func CGContextGetClipBoundingBox(_ context: Ref?) -> CGRect {
     if let delegate = Contexts.state(context)?.delegate {
         let bounds = delegate.clipStack?.rect ?? CGContextDelegateGetBounds(delegate.delegate)
-        return CGRectApplyAffineTransform(bounds, inverted(CGContextGetCTM(context)))
+        let transform = CGContextGetCTM(context)
+        guard !CGRectIsNull(bounds), !CGRectIsInfinite(bounds), transform.a * transform.d != transform.b * transform.c else { return bounds }
+        return CGRectApplyAffineTransform(bounds, inverted(transform))
     }
     guard let canvas = Contexts.canvas(context) else { return CGRect(origin: CGPoint(x: 0, y: 0), size: CGSize(width: 0, height: 0)) }
     let rect = canvas.clipBounds()
