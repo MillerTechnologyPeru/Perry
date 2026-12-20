@@ -127,14 +127,19 @@ final class GeoMapServiceTicket: NSObject {
 @ObjCClass("GEOMapServiceTraits")
 final class GeoMapServiceTraits: NSObject {
     private var requestedLocale: NSObject?
+    private var requestedDisplayRegion: String?
 
     @ObjCMethod("locale") func locale() -> NSObject? { requestedLocale }
     @ObjCMethod("setLocale:") func setLocale(_ locale: NSObject?) { requestedLocale = locale }
+
+    @ObjCMethod("displayRegion") func displayRegion() -> String? { requestedDisplayRegion }
+    @ObjCMethod("setDisplayRegion:") func setDisplayRegion(_ region: String?) { requestedDisplayRegion = region }
 
     @ObjCMethod("copyWithZone:")
     func copy(_ zone: UnsafeRawPointer?) -> GeoMapServiceTraits {
         let copy = GeoMapServiceTraits()
         copy.requestedLocale = requestedLocale
+        copy.requestedDisplayRegion = requestedDisplayRegion
         return copy
     }
 }
