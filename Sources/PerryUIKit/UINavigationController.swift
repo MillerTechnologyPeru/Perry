@@ -791,6 +791,8 @@ final class NavigationItemState: ObjectState {
     var documentProperties: NSObject?
     var style = 0
     var backAction: UIAction?
+    var renameHandler: NSObject?
+    var bottomPalette: NSObject?
 }
 
 @ObjCClass("UINavigationItem")
@@ -855,6 +857,14 @@ open class UINavigationItem: NSObject {
     }
     @ObjCMethod("setRenameDelegate:")
     final func setRenameDelegate(_ delegate: NSObject?) { state.renameDelegate.object = delegate?.objcObject }
+    @ObjCMethod("_renameHandler")
+    final func renameHandler() -> NSObject? { state.renameHandler }
+    @ObjCMethod("_setRenameHandler:")
+    final func setRenameHandler(_ handler: NSObject?) { state.renameHandler = handler }
+    @ObjCMethod("_bottomPalette")
+    final func bottomPalette() -> NSObject? { state.bottomPalette }
+    @ObjCMethod("_setBottomPalette:")
+    final func setBottomPalette(_ palette: NSObject?) { state.bottomPalette = palette }
     @ObjCMethod("titleView") func titleView() -> UIView? { state.titleView }
     @ObjCMethod("setTitleView:") func setTitleView(_ view: UIView?) { state.titleView = view }
     @ObjCMethod("_largeTitleView") final func largeTitleView() -> UIView? { state.largeTitleView }
