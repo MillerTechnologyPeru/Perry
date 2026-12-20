@@ -35,7 +35,7 @@ final class ContextState: @unchecked Sendable {
     /// A row of memory, to compare with the mirror's.
     private var scratch: UnsafeMutableRawPointer?
     /// The graphics state Silica doesn't keep (HDR.swift).
-    let extended = ExtendedGraphicsState()
+    var extended = ExtendedGraphicsState()
     /// Run as the context goes, before its memory is freed: an adaptive
     /// context hands its buffer back.
     var onRelease: (() -> Void)?
@@ -115,6 +115,32 @@ final class ContextState: @unchecked Sendable {
         if ownsData { free(data) }
         free(mirror)
         free(scratch)
+    }
+
+    /// Reset the path, clipping, graphics state and state stack while
+    /// preserving the destination's existing pixels or PDF page.
+    func resetState() {
+        canvas.flush()
+        let replacement: Canvas?
+        if delegate != nil {
+            replacement = Canvas(width: 1, height: 1)
+        } else if pdf != nil {
+            replacement = Canvas(surface: canvas.surface, width: canvas.width, height: canvas.height)
+        } else if direct {
+            replacement = Canvas(width: width, height: height, memory: data.assumingMemoryBound(to: UInt8.self),
+                                 bytesPerRow: bytesPerRow, opaque: format.alphaInfo == 6)
+        } else {
+            replacement = Canvas(width: width, height: height)
+        }
+        guard let replacement else { return }
+        canvas = replacement
+        free(mirror); mirror = nil
+        free(scratch); scratch = nil
+        extended = ExtendedGraphicsState()
+        graphicsSnapshot = nil
+        delegateOptions = DelegateGraphicsOptions()
+        savedDelegateOptions.removeAll()
+        delegate?.reset()
     }
 
     /// Runs a painting operation, with the memory and the canvas in step.
@@ -344,6 +370,8 @@ public func CGBitmapContextCreateImage(_ context: Ref?) -> Ref? {
 @c(_CGContextSynchronize) public func CGContextSynchronize(_ context: Ref?) { Contexts.canvas(context)?.flush() }
 
 // MARK: Graphics state
+
+@c(_CGContextResetState) public func CGContextResetState(_ context: Ref?) { Contexts.state(context)?.resetState() }
 
 @c(_CGContextSaveGState)
 public func CGContextSaveGState(_ context: Ref?) {
