@@ -241,6 +241,14 @@ public struct UIListContentConfiguration : UIKit.UIContentConfiguration, Swift.H
   }
   /// The configuration is the same in every state.
   public func updated(for state: any UIKit.UIConfigurationState) -> UIKit.UIListContentConfiguration { self }
+  public func _minimumHeight(for traits: UITraitCollection) -> CoreGraphics.CGFloat {
+    let primary = textProperties.font.lineHeight
+    let secondary = secondaryText == nil && secondaryAttributedText == nil ? 0 : secondaryTextProperties.font.lineHeight
+    let textHeight = prefersSideBySideTextAndSecondaryText ? max(primary, secondary)
+      : primary + secondary + (secondary > 0 ? textToSecondaryTextVerticalPadding : 0)
+    let imageHeight = max(image?.size.height ?? 0, imageProperties.reservedLayoutSize.height)
+    return max(textHeight, imageHeight) + directionalLayoutMargins.top + directionalLayoutMargins.bottom
+  }
 
   public var image: UIImage?
   public var imageProperties = UIKit.UIListContentConfiguration.ImageProperties()
@@ -464,7 +472,8 @@ final class _PerryListContentView : UIView, UIKit.UIContentView {
   /// a cell does when its subclass doesn't override the update.
   static func update(_ cell: UIView, for state: UIKit.UICellConfigurationState) {
     let box = box(of: cell)
-    if let content = box.content, let view = box.contentView {
+    if (cell as? UICollectionViewCell)?.automaticallyUpdatesContentConfiguration != false,
+       let content = box.content, let view = box.contentView {
       let updated = content.updated(for: state)
       box.content = updated
       view.configuration = updated
@@ -496,6 +505,12 @@ extension UICollectionViewCell {
     set { _PerryCellConfigurations.setBackground(newValue, of: self) }
   }
   @_Concurrency.MainActor @preconcurrency public func defaultBackgroundConfiguration() -> UIKit.UIBackgroundConfiguration { .clear() }
+}
+
+@available(iOS 14.0, tvOS 14.0, *)
+@available(watchOS, unavailable)
+extension UICollectionViewListCell {
+  @_Concurrency.MainActor @preconcurrency public func defaultContentConfiguration() -> UIKit.UIListContentConfiguration { .cell() }
 }
 
 @available(iOS 14.0, tvOS 14.0, *)
