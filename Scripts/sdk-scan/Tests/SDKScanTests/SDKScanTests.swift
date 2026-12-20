@@ -227,6 +227,27 @@ let canExtractAPI: Bool = {
         #expect(attach.header == "Gadget.h")
     }
 
+    @Test(.enabled(if: canExtractAPI)) func readsSubheadersAfterUmbrella() throws {
+        let copy = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".sdk")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: fakeSDK), to: copy)
+        defer { try? FileManager.default.removeItem(at: copy) }
+        let headers = copy.appending(path: "System/Library/Frameworks/Widget.framework/Headers")
+        let umbrella = headers.appending(path: "Widget.h")
+        let original = try String(contentsOf: umbrella, encoding: .utf8)
+        try ("#define WIDGET_UMBRELLA_INCLUDED 1\n" + original + "\n#import <Widget/AGuarded.h>\n")
+            .write(to: umbrella, atomically: true, encoding: .utf8)
+        let guarded = """
+            #ifndef WIDGET_UMBRELLA_INCLUDED
+            #error include Widget.h first
+            #endif
+            extern int WidgetGuarded;
+            """
+        try guarded.write(to: headers.appending(path: "AGuarded.h"), atomically: true, encoding: .utf8)
+        let manifest = try Scanner(sdk: SDK(path: copy.path)).scan("Widget")
+        #expect(manifest.skippedHeaders.isEmpty)
+        #expect(manifest.declarations.contains { $0.name == "WidgetGuarded" })
+    }
+
     @Test(.enabled(if: canExtractAPI)) func leavesOutHeadersClangCantRead() throws {
         // A copy of the fake SDK with a header that doesn't compile.
         let copy = FileManager.default.temporaryDirectory.appendingPathComponent("sdk-scan-test-\(UUID().uuidString).sdk")
@@ -240,5 +261,48 @@ let canExtractAPI: Bool = {
         let manifest = try scanner.scan("Widget")
         #expect(manifest.skippedHeaders == ["Broken.h"])
         #expect(manifest.declarations.contains { $0.name == "initWithName:count:" })
+    }
+}
+
+@Suite struct CoverageTests {
+    @Test func targetExportsUseArchitectureAndPlatform() throws {
+        let library = Library(installName: "/Widget", exports: [
+            ExportSection(targets: ["arm64e-macos"], symbols: ["_mac"], objcClasses: ["Widget"]),
+            ExportSection(targets: ["arm64-ios"], symbols: ["_ios"]),
+            ExportSection(targets: ["x86_64-macos"], symbols: ["_intel"]),
+        ])
+        let arm64 = try ExportTarget(triple: "arm64-apple-macos15.0")
+        let ios = try ExportTarget(triple: "arm64-apple-ios18.0")
+        #expect(arm64.names(in: [library]) == ["_mac", "_OBJC_CLASS_$_Widget", "_OBJC_METACLASS_$_Widget"])
+        #expect(ios.names(in: [library]) == ["_ios"])
+    }
+
+    @Test func documentedExportsAndMissingSelectors() throws {
+        let sdk = SDKInfo(canonicalName: "macosx27.3", platform: "macosx", version: "27.3")
+        let widget = Declaration(kind: "class", name: "Widget", usr: "c:objc(cs)Widget",
+                                 declaration: "@interface Widget", header: "Widget.h")
+        var method = Declaration(kind: "method", name: "start", usr: "c:objc(cs)Widget(im)start",
+                                 declaration: "- (void)start;", header: "Widget.h")
+        method.container = "Widget"
+        let count = Declaration(kind: "var", name: "WidgetCount", usr: "c:@WidgetCount",
+                                declaration: "extern int WidgetCount;", header: "Widget.h")
+        let library = Library(installName: "/Widget", exports: [
+            ExportSection(targets: ["arm64e-macos"], symbols: ["_WidgetCount", "_Undocumented"], objcClasses: ["Widget"]),
+        ])
+        let reference = FrameworkManifest(framework: "Widget", sdk: sdk, target: "arm64-apple-macos15.0",
+                              libraries: [library], declarations: [widget, method, count],
+                              swiftDeclarations: [], skippedHeaders: [])
+        var candidate = reference
+        candidate.declarations.remove(at: 1)
+        let incomplete = try CoverageReport(reference: reference, candidate: candidate,
+                                            actualSymbols: ["_OBJC_CLASS_$_Widget", "_WidgetCount"])
+        #expect(!incomplete.complete)
+        #expect(incomplete.missingDeclarations == ["Widget.start (method)"])
+        #expect(incomplete.missingDocumentedExports == ["_OBJC_METACLASS_$_Widget"])
+        #expect(incomplete.otherReferenceExports == ["_Undocumented"])
+
+        let complete = try CoverageReport(reference: reference, candidate: reference,
+                                          actualSymbols: ["_OBJC_CLASS_$_Widget", "_OBJC_METACLASS_$_Widget", "_WidgetCount"])
+        #expect(complete.complete)
     }
 }
