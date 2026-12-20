@@ -670,6 +670,11 @@ enum Touches {
                                      y: axis(offset.y, startOffset.y, velocity.y, size.height)))
     }
 
+    static func isScrollAnimating(_ view: UIScrollView) -> Bool {
+        if let glide = gliding, glide.animation, glide.view.objcObject == view.objcObject { return true }
+        return wheelScroll?.view.objcObject == view.objcObject
+    }
+
     /// Carries `view`'s content to `offset` over `duration` seconds, as an
     /// animated -setContentOffset: does; at once without a live view.
     static func animateScroll(_ view: UIScrollView, to offset: CGPoint, duration: Double = 0.3) {
