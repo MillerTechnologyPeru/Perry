@@ -496,7 +496,7 @@ final class Canvas {
     private static func surface(for image: ImageState) -> Cairo.Surface.Image? {
         if let surface = image.renderCache as? Cairo.Surface.Image { return surface }
         // Pixels already in the surface's layout are copied a row at a time.
-        if image.format.isNativeARGB, let bytes = DataProviders.bytes(image.provider),
+        if image.canUseNativeARGB, let bytes = DataProviders.bytes(image.provider),
            bytes.count >= image.bytesPerRow * (image.height - 1) + image.width * 4, image.width > 0, image.height > 0,
            let surface = try? Cairo.Surface.Image(format: .argb32, width: image.width, height: image.height) {
             let stride = surface.stride, opaque = image.format.alphaInfo == 6
