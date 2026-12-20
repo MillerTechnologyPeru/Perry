@@ -22,15 +22,15 @@ enum Authorization {
     /// Whether the location is PERRY_LOCATION's, not GeoClue's.
     static let fixed = getenv("PERRY_LOCATION") != nil
 
-    private static let key = "PerryCLAuthorizationStatus"
+    // Keep simulated permission distinct from the desktop agent’s permission.
+    private static var key: String { fixed ? "PerryCLFixedAuthorizationStatus" : "PerryCLAuthorizationStatus" }
 
     /// The status the app was given before, if any. The desktop's
     /// permission, which the user may have changed since, then corrects it.
     nonisolated(unsafe) static var status: Int32 = {
-        guard !fixed else { return 0 }
         let stored = Int32(truncatingIfNeeded: NSUserDefaults.standard().integer(forKey: key))
         let status: Int32 = [2, 3, 4].contains(stored) ? stored : 0
-        if status != 0 { reconcile() }
+        if !fixed, status != 0 { reconcile() }
         return status
     }()
 
@@ -68,7 +68,6 @@ enum Authorization {
 
     /// Keeps the status the user gave.
     static func store() {
-        guard !fixed else { return }
         NSUserDefaults.standard().set(integer: Int(status), forKey: key)
     }
 
@@ -336,6 +335,7 @@ open class CLLocationManager: NSObject {
         }
         if Authorization.fixed {
             Authorization.status = FakeLocation.coordinate == nil ? 2 : status
+            Authorization.store()
             Dispatch.onMain {
                 for manager in Managers.all { manager.authorizationChanged() }
                 then?()
