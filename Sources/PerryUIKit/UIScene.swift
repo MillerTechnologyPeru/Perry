@@ -291,6 +291,9 @@ open class UIWindowScene: UIScene {
         return windowSceneState.windows.contains(key)
     }
 
+    @ObjCMethod("isFullScreen")
+    final func isFullScreen() -> Bool { !Screen.isResizable }
+
     /// The orientation the interface is in, the screen's.
     @ObjCMethod("interfaceOrientation") func interfaceOrientation() -> Int { Screen.orientation }
 
