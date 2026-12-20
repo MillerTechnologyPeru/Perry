@@ -140,6 +140,8 @@ final class ViewState: ObjectState {
     }
     var focusEffect: NSObject?
     var hoverStyle: NSObject?
+    /// The native typed storage, when UIKit's Swift implementation is loaded.
+    var typedStorage: NSObject?
 }
 
 /// The default size of views a controller makes for itself, and of
@@ -748,6 +750,16 @@ open class UIView: UIResponder, UICoordinateSpace {
     @ObjCMethod("setMultipleTouchEnabled:") func setMultipleTouchEnabled(_ enabled: Bool) { state.multipleTouchEnabled = enabled }
     @ObjCMethod("isExclusiveTouch") func isExclusiveTouch() -> Bool { state.exclusiveTouch }
     @ObjCMethod("setExclusiveTouch:") func setExclusiveTouch(_ exclusive: Bool) { state.exclusiveTouch = exclusive }
+
+    /// UIKit's private Swift storage is owned by each view and created on demand.
+    @ObjCMethod("_typedStorage")
+    final func typedStorage() -> NSObject? {
+        if let storage = state.typedStorage { return storage }
+        guard let cls = Classes.named("_UITypedStorage") else { return nil }
+        let storage = cls.object.newInstance()
+        state.typedStorage = storage
+        return storage
+    }
 
     @ObjCMethod("tintColor")
     func tintColor() -> UIColor { undimmedTintColor() }
