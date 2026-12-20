@@ -133,6 +133,7 @@ final class DelegateGraphicsState {
     let textMode: Int32
     let operation: Int32
     let patternPhase: CGSize
+    let clipStack: DelegateClipStack?
 
     init(canvas: Canvas, context: Ref) {
         transform = .allocate(capacity: 1)
@@ -151,6 +152,7 @@ final class DelegateGraphicsState {
         textMode = canvas.textDrawingMode
         operation = CGContextGetCompositeOperation(context)
         patternPhase = CGSize(width: CGFloat(canvas.patternPhase.0), height: CGFloat(canvas.patternPhase.1))
+        clipStack = Contexts.state(context)?.delegate?.clipStack
     }
 
     init(copy: DelegateGraphicsState) {
@@ -162,6 +164,7 @@ final class DelegateGraphicsState {
         alpha = copy.alpha; lineWidth = copy.lineWidth; lineCap = copy.lineCap; lineJoin = copy.lineJoin
         miterLimit = copy.miterLimit; antialias = copy.antialias; fontSize = copy.fontSize
         textMode = copy.textMode; operation = copy.operation; patternPhase = copy.patternPhase
+        clipStack = copy.clipStack
     }
 
     deinit {
@@ -226,6 +229,34 @@ public func CGGStateSetCTM(_ state: Ref?, _ transform: UnsafePointer<CGAffineTra
 final class DelegateDrawingContext {
     let delegate: Ref
     let renderingState = UnsafeMutableRawPointer.allocate(byteCount: 96, alignment: 16)
+    var clipStack: DelegateClipStack?
+    private var savedClips: [DelegateClipStack?] = []
+
+    func save() { savedClips.append(clipStack) }
+    func restore() {
+        if !savedClips.isEmpty { clipStack = savedClips.removeLast() }
+    }
+
+    func clipPath(_ context: Ref, mode: Int32, commands: [PathCommand]) {
+        guard let canvas = Contexts.canvas(context) else { return }
+        let path = Paths.make(commands)
+        defer { ObjCRuntime.release(path) }
+        var transform = CGContextGetCTM(context)
+        guard let transformed = CGPathCreateCopyByTransformingPath(path, &transform) else { return }
+        defer { ObjCRuntime.release(transformed) }
+        clipStack = DelegateClipStack(previous: clipStack, clip: DelegateClip(path: transformed, mode: mode, antialias: canvas.antialias))
+    }
+
+    func clipRect(_ context: Ref, rect: CGRect) {
+        let transform = CGContextGetCTM(context)
+        if transform.b == 0, transform.c == 0, let canvas = Contexts.canvas(context) {
+            clipStack = DelegateClipStack(previous: clipStack,
+                clip: DelegateClip(rect: CGRectApplyAffineTransform(rect, transform), antialias: canvas.antialias))
+        } else {
+            clipPath(context, mode: 0, commands: Paths.rect(rect))
+        }
+    }
+
     var baseTransform: UnsafeMutablePointer<CGAffineTransform> {
         (renderingState + 0x18).assumingMemoryBound(to: CGAffineTransform.self)
     }
@@ -300,4 +331,87 @@ public func CGContextDrawPathDirect(_ context: Ref?, _ mode: Int32, _ path: Ref?
         CGContextAddPath(context, path)
         CGContextDrawPath(context, mode)
     }
+}
+
+/// Clip paths recorded in the delegate's base coordinates. An empty stack
+/// has no clip and its rectangle is infinite.
+final class DelegateClip {
+    let path: Ref?
+    let rect: CGRect
+    let mode: Int32
+    let antialias: Bool
+
+    init(rect: CGRect, antialias: Bool) {
+        self.rect = rect
+        self.antialias = antialias
+        mode = 0
+        path = nil
+    }
+
+    init(path: Ref, mode: Int32, antialias: Bool) {
+        self.path = ObjCRuntime.retain(path)
+        rect = CGPathGetBoundingBox(path)
+        self.mode = mode
+        self.antialias = antialias
+    }
+
+    deinit { ObjCRuntime.release(path) }
+}
+
+final class DelegateClipStack {
+    private static let lock = Lock()
+    nonisolated(unsafe) private static var nextIdentifier: UInt32 = 0
+    let identifier: UInt32
+    let clips: [DelegateClip]
+    let rect: CGRect
+
+    static var infinite: CGRect {
+        let extent = CGFloat.greatestFiniteMagnitude
+        return CGRect(origin: CGPoint(x: -extent / 2, y: -extent / 2), size: CGSize(width: extent, height: extent))
+    }
+
+    init(previous: DelegateClipStack?, clip: DelegateClip) {
+        identifier = Self.lock.withLock {
+            Self.nextIdentifier &+= 1
+            if Self.nextIdentifier == 0 { Self.nextIdentifier = 1 }
+            return Self.nextIdentifier
+        }
+        clips = (previous?.clips ?? []) + [clip]
+        rect = CGRectIntersection(previous?.rect ?? Self.infinite, clip.rect)
+    }
+}
+
+@c(_CGGStateGetClipStack)
+public func CGGStateGetClipStack(_ state: Ref?) -> Ref? {
+    DelegateGraphicsState.from(state)?.clipStack.map { Unmanaged.passUnretained($0).toOpaque() }
+}
+
+private func clipStack(_ pointer: Ref?) -> DelegateClipStack? {
+    pointer.map { Unmanaged<DelegateClipStack>.fromOpaque($0).takeUnretainedValue() }
+}
+
+private func clip(_ pointer: Ref?) -> DelegateClip? {
+    pointer.map { Unmanaged<DelegateClip>.fromOpaque($0).takeUnretainedValue() }
+}
+
+@c(_CGClipStackGetIdentifier) public func CGClipStackGetIdentifier(_ stack: Ref?) -> UInt32 { clipStack(stack)?.identifier ?? 0 }
+@c(_CGClipStackGetCount) public func CGClipStackGetCount(_ stack: Ref?) -> Int { clipStack(stack)?.clips.count ?? 0 }
+@c(_CGClipStackIsInfinite) public func CGClipStackIsInfinite(_ stack: Ref?) -> Bool { clipStack(stack)?.clips.isEmpty ?? true }
+@DarwinC("_CGClipStackGetRect") public func CGClipStackGetRect(_ stack: Ref?) -> CGRect { clipStack(stack)?.rect ?? DelegateClipStack.infinite }
+
+@c(_CGClipStackGetClipAtIndex)
+public func CGClipStackGetClipAtIndex(_ stack: Ref?, _ index: Int) -> Ref? {
+    guard let stack = clipStack(stack), stack.clips.indices.contains(index) else { return nil }
+    return Unmanaged.passUnretained(stack.clips[index]).toOpaque()
+}
+
+@c(_CGClipGetType) public func CGClipGetType(_ value: Ref?) -> Int32 { clip(value)?.path == nil ? 0 : 2 }
+@c(_CGClipGetMode) public func CGClipGetMode(_ value: Ref?) -> Int32 { clip(value)?.mode ?? 0 }
+@c(_CGClipGetShouldAntialias) public func CGClipGetShouldAntialias(_ value: Ref?) -> Bool { clip(value)?.antialias ?? false }
+@c(_CGClipGetPath) public func CGClipGetPath(_ value: Ref?) -> Ref? { clip(value)?.path }
+@DarwinC("_CGClipGetRect") public func CGClipGetRect(_ value: Ref?) -> CGRect {
+    guard let clip = clip(value), clip.path == nil else {
+        return CGRect(origin: CGPoint(x: .infinity, y: .infinity), size: CGSize(width: 0, height: 0))
+    }
+    return clip.rect
 }
