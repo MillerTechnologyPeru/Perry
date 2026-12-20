@@ -17,3 +17,5 @@ const CGRect cg_rect_infinite DARWIN_SYMBOL("_CGRectInfinite") =
     {{-DBL_MAX / 2, -DBL_MAX / 2}, {DBL_MAX, DBL_MAX}};
 const CGAffineTransform cg_affine_transform_identity DARWIN_SYMBOL("_CGAffineTransformIdentity") =
     {1, 0, 0, 1, 0, 0};
+
+float cg_default_hdr_image_headroom DARWIN_SYMBOL("_kCGDefaultHDRImageContentHeadroom") = 1000.0f / 203.0f;
