@@ -37,6 +37,7 @@ public func SetCPixel(_ h: Int16, _ v: Int16, _ value: UnsafePointer<CPerryCarbo
     let point = GraphiteCore.Point(v: v, h: h)
     guard pixels.bounds.contains(point) else { return }
     pixels.setColor(color(value.pointee), at: point)
+    carbon_current_port()?.pointee.drawn = true
 }
 
 /// Boolean MacGetPixel(short h, short v): whether the pixel is black.
