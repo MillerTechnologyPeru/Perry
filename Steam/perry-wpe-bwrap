@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Relocate WPE's bubblewrap arguments, including its sealed argument file."""
+import os
+import platform
+from pathlib import Path
+import sys
+
+
+def main():
+    directory = Path(__file__).resolve().parent
+    arguments = sys.argv[1:]
+    if "--args" in arguments:
+        position = arguments.index("--args") + 1
+        original = int(arguments[position])
+        with os.fdopen(original, "rb") as stream:
+            serialized = stream.read().split(b"\0")
+        if serialized[-1] == b"":
+            serialized.pop()
+        proxy = os.fsencode(directory / "xdg-dbus-proxy")
+        serialized = [proxy if item == b"/usr/bin/xdg-dbus-proxy" else item
+                      for item in serialized]
+        # Both the web process and its sandboxed proxy need the private
+        # ELF libraries at their original packaged paths.
+        payload = os.fsencode(directory.parent)
+        serialized.extend([b"--ro-bind", payload, payload])
+        # pressure-vessel can expose the runtime's ELF interpreter and
+        # libc as links into the host library directory. Keep those link
+        # targets visible in the nested WebKit sandbox.
+        machine = "i386" if directory.parent.name == "bin32" else platform.machine()
+        triplet = {"i386": "i386-linux-gnu", "x86_64": "x86_64-linux-gnu",
+                   "aarch64": "aarch64-linux-gnu"}.get(machine)
+        if triplet:
+            for root in ("/run/host/usr/lib", "/run/host/lib"):
+                host_lib = Path(root) / triplet
+                if host_lib.is_dir():
+                    path = os.fsencode(host_lib)
+                    serialized.extend([b"--ro-bind", path, path])
+            overrides = Path("/usr/lib/pressure-vessel/overrides/lib") / triplet
+            if overrides.is_dir():
+                for index in range(len(serialized) - 2):
+                    if serialized[index:index + 2] == [b"--setenv", b"LD_LIBRARY_PATH"]:
+                        serialized[index + 2] += b":" + os.fsencode(overrides)
+                        break
+        for vendor_directory in ("/run/host/usr/share/glvnd/egl_vendor.d",
+                                 "/run/host/etc/glvnd/egl_vendor.d"):
+            if os.path.isdir(vendor_directory):
+                path = os.fsencode(vendor_directory)
+                serialized.extend([b"--ro-bind", path, path])
+        # Steam Runtime exposes its PulseAudio socket and client config in
+        # a synthetic directory. Mount the directory as a unit: nested
+        # bubblewrap cannot always re-bind the anonymous config file.
+        pulse = b"/run/pressure-vessel/pulse"
+        if os.path.isdir(pulse):
+            pulse_requested = False
+            for source in (pulse + b"/native", pulse + b"/config"):
+                for index in range(len(serialized) - 2):
+                    if (serialized[index] in (b"--bind", b"--ro-bind", b"--bind-try", b"--ro-bind-try")
+                            and serialized[index + 1:index + 3] == [source, source]):
+                        del serialized[index:index + 3]
+                        pulse_requested = True
+                        break
+            if pulse_requested:
+                serialized.extend([b"--ro-bind", pulse, pulse])
+        replacement = os.memfd_create("perry-wpe-bwrap")
+        with os.fdopen(replacement, "wb", closefd=False) as stream:
+            stream.write(b"\0".join(serialized) + b"\0")
+        os.lseek(replacement, 0, os.SEEK_SET)
+        os.set_inheritable(replacement, True)
+        arguments[position] = str(replacement)
+    executable = str(directory / "bwrap")
+    os.execv(executable, [executable, *arguments])
+
+
+if __name__ == "__main__":
+    main()
