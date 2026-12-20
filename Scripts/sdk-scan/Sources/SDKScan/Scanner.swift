@@ -233,7 +233,12 @@ public struct Scanner: Sendable {
         defer { try? FileManager.default.removeItem(atPath: output) }
         var flags: [String] = []
         if let frameworkDirectoryOverride {
-            flags += ["-F", URL(fileURLWithPath: frameworkDirectoryOverride).deletingLastPathComponent().path]
+            let directory = URL(fileURLWithPath: frameworkDirectoryOverride).deletingLastPathComponent()
+            flags += ["-F", directory.path]
+            let packageModules = directory.appendingPathComponent(".package-modules").path
+            if FileManager.default.fileExists(atPath: packageModules) {
+                flags += ["-I", packageModules]
+            }
         }
         if let catalystSupport {
             flags += ["-F", catalystSupport + "/System/Library/Frameworks",
