@@ -354,7 +354,7 @@ enum CoreGraphics {
     static let functions: Functions? = {
         let path = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
         guard let lookup = Runtime.lookup, let deviceRGB = lookup(path, "_CGColorSpaceCreateDeviceRGB"),
-              let makeProvider = lookup(path, "_CGDataProviderCreateWithData"), let makeImage = lookup(path, "_CGImageCreate"),
+              let makeProvider = lookup(path, "_CGDataProviderCreateWithData"), let makeImage = lookup(path, "perry_native_CGImageCreate"),
               let releaseSpace = lookup(path, "_CGColorSpaceRelease"), let releaseProvider = lookup(path, "_CGDataProviderRelease"),
               let releaseImage = lookup(path, "_CGImageRelease") else { return nil }
         return Functions(deviceRGB: unsafeBitCast(deviceRGB, to: ColorSpaceCreate.self),
