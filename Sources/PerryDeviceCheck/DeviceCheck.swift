@@ -1,5 +1,6 @@
 import Glibc
 import PerryObjCInterop
+import DeviceCheckPrivate
 
 // DCDevice and DCAppAttestService: not supported. Their handlers get
 // DCErrorFeatureUnsupported.
@@ -18,14 +19,17 @@ private func emptyArray() -> NSObject { NSObject(ObjCClass(named: "NSArray").poi
 
 @ObjCConstants
 enum DeviceCheckConstants {
-    static let DCErrorDomain = "com.apple.devicecheck.error"
+    static let DCErrorDomain: String = DeviceAttestation.errorDomain
 }
 
 /// Calls a handler of `void (^)(id, NSError *)` with DCErrorFeatureUnsupported.
 private func unsupported(_ handler: ObjCBlock?) {
     guard let handler else { return }
-    handler.function(as: (@convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> Void).self)(
-        handler.object, nil, NSError.make(domain: DeviceCheckConstants.DCErrorDomain, code: 1, userInfo: nil).objcObject)
+    DeviceAttestation.completeUnavailable { (_: UnsafeMutableRawPointer?, failure) in
+        let error = failure.map { NSError.make(domain: $0.domain, code: $0.code, userInfo: nil) }
+        handler.function(as: (@convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> Void).self)(
+            handler.object, nil, error?.objcObject)
+    }
 }
 
 @ObjCClass("DCDevice")
@@ -36,7 +40,7 @@ open class DCDevice: NSObject {
     public required override init() { super.init() }
 
     @ObjCClassMethod("currentDevice") static func currentDevice() -> DCDevice { shared }
-    @ObjCMethod("isSupported") func isSupported() -> Bool { false }
+    @ObjCMethod("isSupported") func isSupported() -> Bool { DeviceAttestation.isSupported }
     @ObjCMethod("generateTokenWithCompletionHandler:") func generateToken(completionHandler: ObjCBlock?) { unsupported(completionHandler) }
 }
 
@@ -48,7 +52,7 @@ open class DCAppAttestService: NSObject {
     public required override init() { super.init() }
 
     @ObjCClassMethod("sharedService") static func sharedService() -> DCAppAttestService { shared }
-    @ObjCMethod("isSupported") func isSupported() -> Bool { false }
+    @ObjCMethod("isSupported") func isSupported() -> Bool { DeviceAttestation.isSupported }
     @ObjCMethod("generateKeyWithCompletionHandler:") func generateKey(completionHandler: ObjCBlock?) { unsupported(completionHandler) }
 
     @ObjCMethod("attestKey:clientDataHash:completionHandler:")

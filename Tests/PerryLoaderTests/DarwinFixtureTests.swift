@@ -132,6 +132,14 @@ struct DarwinFixtureTests {
         #expect(result.stdout == "directory: /\nresource without a leading slash: found\n")
     }
 
+    @Test("DeviceCheck reports unavailable attestation",
+          .enabled(if: DarwinFixtures.built("DeviceCheckUnavailable"), "needs the DeviceCheck fixture"))
+    func deviceCheckUnavailable() throws {
+        let result = try runPerry([DarwinFixtures.app("DeviceCheckUnavailable").path])
+        #expect(result.status == 0, "\(result.stderr)")
+        #expect(result.stdout == "DeviceCheck OK\n")
+    }
+
     /// Each app's stdout must match what it prints with Apple's Foundation
     /// on macOS, recorded by Scripts/build-darwin-fixtures.sh.
     @Test("Apps print exactly what they print on Darwin", arguments: DarwinFixtures.withReference)

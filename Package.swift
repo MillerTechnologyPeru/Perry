@@ -664,7 +664,7 @@ let package = Package(
         // DeviceCheck's device and attestation service, neither supported.
         .target(
             name: "PerryDeviceCheck",
-            dependencies: ["PerryInterface", "PerryObjCInterop"],
+            dependencies: ["PerryInterface", "PerryObjCInterop", .product(name: "DeviceCheckPrivate", package: "frameworks")],
             plugins: ["PerryProviderPlugin"]
         ),
         // CallKit's classes, with no telephone.
@@ -910,6 +910,14 @@ let package = Package(
     ]
 )
 
+// The portable framework modules have no dependency on Perry's Objective-C
+// runtime. Use the same implementation behind both frameworks' ABI adapters.
+if let path = Context.environment["PERRY_FRAMEWORKS_PATH"] {
+    package.dependencies.append(.package(name: "frameworks", path: path, traits: []))
+} else {
+    package.dependencies.append(.package(url: "https://github.com/TunkiOS/frameworks.git", exact: "0.2.0", traits: []))
+}
+
 // CoreMIDI uses Media's MIDI transport. The other Media providers are optional.
 package.dependencies.append(.package(url: "https://github.com/PureSwift/Media.git", branch: "master"))
 
@@ -947,7 +955,7 @@ if mediaAudioToolbox, let index = package.targets.firstIndex(where: { $0.name ==
 // by name. swift-syntax stays a package, as macros run on the machine doing the build; so do swift-sprite,
 // which one provider uses, and MistKit, which brings its own swift-crypto.
 if Context.environment["PERRY_SYSTEM_PACKAGES"] == "1" {
-    let packaged = Set(["swift-syntax", "swift-sprite", "mistkit"] + (mistKit ? ["swift-crypto"] : []))
+    let packaged = Set(["swift-syntax", "swift-sprite", "mistkit", "frameworks"] + (mistKit ? ["swift-crypto"] : []))
     func identity(_ dependency: Package.Dependency) -> String? {
         guard case .sourceControl(_, let location, _) = dependency.kind else { return nil }
         var name = Substring(location.split(separator: "/").last ?? "")

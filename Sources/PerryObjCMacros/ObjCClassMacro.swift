@@ -614,6 +614,8 @@ public struct ObjCConstantsMacro: MemberMacro, ExtensionMacro {
             } else if let reference = constant.value?.as(DeclReferenceExprSyntax.self),
                       names.contains(reference.baseName.text) {
                 value = ".alias(\(literal(reference.baseName.text)))"
+            } else if constant.type == "String" {
+                value = ".string(\(constant.name))"
             } else {
                 value = ".object({ \(constant.name) })"
             }

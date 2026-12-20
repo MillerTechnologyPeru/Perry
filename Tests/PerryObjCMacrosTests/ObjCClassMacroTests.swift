@@ -542,14 +542,16 @@ private func expect(_ source: String, expands expanded: String, diagnostics: [Di
             @ObjCConstants
             enum Modes {
                 static let NSDefaultRunLoopMode = "kCFRunLoopDefaultMode"
-                static let kCFRunLoopDefaultMode = NSDefaultRunLoopMode
+                static let kCFRunLoopDefaultMode: String = NSDefaultRunLoopMode
+                static let sharedDomain: String = Portable.domain
                 static let kCFNull: UnsafeMutableRawPointer? = makeNull()
                 static var notExported = 0
             }
             """, expandedSource: """
             enum Modes {
                 static let NSDefaultRunLoopMode = "kCFRunLoopDefaultMode"
-                static let kCFRunLoopDefaultMode = NSDefaultRunLoopMode
+                static let kCFRunLoopDefaultMode: String = NSDefaultRunLoopMode
+                static let sharedDomain: String = Portable.domain
                 static let kCFNull: UnsafeMutableRawPointer? = makeNull()
                 static var notExported = 0
 
@@ -557,6 +559,7 @@ private func expect(_ source: String, expands expanded: String, diagnostics: [Di
                     [
                         ("NSDefaultRunLoopMode", .string(NSDefaultRunLoopMode)),
                         ("kCFRunLoopDefaultMode", .alias("NSDefaultRunLoopMode")),
+                        ("sharedDomain", .string(sharedDomain)),
                         ("kCFNull", .object({
                                     kCFNull
                                 })),
@@ -571,6 +574,11 @@ private func expect(_ source: String, expands expanded: String, diagnostics: [Di
                 /// kCFRunLoopDefaultMode's exported object.
                 static var kCFRunLoopDefaultModeObject: UnsafeMutableRawPointer {
                     ObjCConstantExports.shared.object("kCFRunLoopDefaultMode")
+                }
+
+                /// sharedDomain's exported object.
+                static var sharedDomainObject: UnsafeMutableRawPointer {
+                    ObjCConstantExports.shared.object("sharedDomain")
                 }
 
                 /// kCFNull's exported object.
