@@ -2,8 +2,8 @@ import CPerryGeometry
 import PerryObjCInterop
 
 // A compact split view collapses its columns onto the primary navigation
-// stack. A regular-width Mac Catalyst split view keeps each visible column
-// in its own controller and arranges them beside the secondary column.
+// stack. A regular-width split view on iOS or Mac Catalyst keeps each
+// visible column in its own controller beside the secondary column.
 
 final class SplitViewState: ObjectState {
     var viewControllers: [UIViewController] = []
@@ -17,7 +17,8 @@ final class SplitViewState: ObjectState {
     var displayModeButtonItem: UIBarButtonItem?
     var collapsed = false
     var collapseScheduled = false
-    var expanded = MainProgram.idiom == 5 && Screen.bounds.width >= 700
+    // Use the same size class as UITraitCollection, including iPad layouts.
+    var expanded = Screen.bounds.width >= 700
     var hiddenColumns: Set<Int> = []
     /// UISplitViewControllerStyle: unspecified 0, double column 1, triple
     /// column 2.
