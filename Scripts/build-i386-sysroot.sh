@@ -17,7 +17,8 @@ docker run --rm --platform linux/386 -e OWNER="$(id -u):$(id -g)" -v "$root:/per
         libcairo2-dev libfreetype-dev libfontconfig-dev libharfbuzz-dev libopenblas-dev libjavascriptcoregtk-4.1-dev \
         libopenal1 libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 gstreamer1.0-plugins-base \
         gstreamer1.0-plugins-good gstreamer1.0-libav libsdl3-0 libsdl3-dev libgl1-mesa-dri libegl1 libgles2 libgles1 \
-        libgl1 libglx-mesa0 libegl-mesa0 libgbm1 libwayland-dev >/dev/null 2>&1
+        libgl1 libglx-mesa0 libegl-mesa0 libgbm1 libwayland-dev \
+        libwpewebkit-2.0-1 libwpebackend-fdo-1.0-1 libwayland-server0 libavahi-compat-libdnssd1 libcups2t64 libxar1 >/dev/null 2>&1
     lib=/usr/lib/i386-linux-gnu
 
     # SQLite as the Dockerfile builds it.
@@ -50,7 +51,7 @@ docker run --rm --platform linux/386 -e OWNER="$(id -u):$(id -g)" -v "$root:/per
     cp /tmp/cmark/src/include/*.h /tmp/cmark/extensions/include/*.h /tmp/cmark-build/src/*.h /tmp/cmark-build/extensions/*.h /usr/include/perry-cmark-gfm/ 2>/dev/null || true
 
     # Over the sysroot, keeping the Swift libraries already there.
-    tar -C / -cf - usr/include usr/lib lib usr/share/pkgconfig 2>/dev/null | tar -C /out -xf -
+    tar -C / -cf - usr/include usr/lib lib usr/share/pkgconfig usr/share/wpe-webkit-2.0 usr/share/doc usr/bin/bwrap usr/bin/xdg-dbus-proxy 2>/dev/null | tar -C /out -xf -
     find /out -type l | while read -r link; do
         target=$(readlink "$link")
         case $target in /*) ln -sfnr "/out$target" "$link" ;; esac
@@ -60,5 +61,6 @@ docker run --rm --platform linux/386 -e OWNER="$(id -u):$(id -g)" -v "$root:/per
     for name in libopenblas.so libopenblas.so.0 libopenblas.a libblas.so libblas.so.3 libblas.a liblapack.so liblapack.so.3 liblapack.a; do
         [ -e /out$lib/openblas-pthread/$name ] && ln -sfn openblas-pthread/$name /out$lib/$name
     done
+    dpkg-query -W > /out/debian-packages.tsv
     chown -R "$OWNER" /out
     echo done'
