@@ -277,6 +277,25 @@ let canExtractAPI: Bool = {
         #expect(ios.names(in: [library]) == ["_ios"])
     }
 
+    @Test func matchesHeaderScopedCompilerIdentifiers() throws {
+        let sdk = SDKInfo(canonicalName: "macosx27.3", platform: "macosx", version: "27.3")
+        let type = Declaration(kind: "typealias", name: "WidgetName", usr: "c:@T@WidgetName",
+                               declaration: "typedef NSString * WidgetName;", header: "Widget.h")
+        let macro = Declaration(kind: "macro", name: "WIDGET_EXPORT", usr: "c:@macro@WIDGET_EXPORT",
+                                declaration: "#define WIDGET_EXPORT", header: "Widget.h")
+        let reference = FrameworkManifest(framework: "Widget", sdk: sdk, target: "arm64-apple-macos15.0",
+                                          libraries: [], declarations: [type, macro], swiftDeclarations: [], skippedHeaders: [])
+        var candidate = reference
+        candidate.declarations[0].usr = "c:Widget.h@T@WidgetName"
+        candidate.declarations[1].usr = "c:Widget.h@12@macro@WIDGET_EXPORT"
+        #expect(try CoverageReport(reference: reference, candidate: candidate, actualSymbols: []).complete)
+        candidate.declarations[0].declaration = "typedef int WidgetName;"
+        let mismatched = try CoverageReport(reference: reference, candidate: candidate, actualSymbols: [])
+        #expect(!mismatched.complete)
+        #expect(mismatched.missingDeclarations.isEmpty)
+        #expect(mismatched.mismatchedDeclarations.first?.differences == ["declaration"])
+    }
+
     @Test func documentedExportsAndMissingSelectors() throws {
         let sdk = SDKInfo(canonicalName: "macosx27.3", platform: "macosx", version: "27.3")
         let widget = Declaration(kind: "class", name: "Widget", usr: "c:objc(cs)Widget",
