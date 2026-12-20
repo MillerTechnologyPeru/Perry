@@ -254,6 +254,12 @@ public func UIAccessibilityShouldDifferentiateWithoutColor() -> Bool { false }
 @c(__AXSIncreaseButtonLegibility) public func _AXSIncreaseButtonLegibility() -> UInt8 { 0 }
 @c(__AXSPhotosensitiveMitigationEnabled) public func _AXSPhotosensitiveMitigationEnabled() -> UInt8 { 0 }
 
+/// The default content size category used by UIApplication and its traits.
+@c(__AXSCopyPreferredContentSizeCategoryName)
+public func AXSCopyPreferredContentSizeCategoryName() -> UnsafeMutableRawPointer? {
+    ObjCRuntime.retain(ContentSizeCategories.UIContentSizeCategoryLarge.objCArgument())
+}
+
 /// Accessibility.framework's Assistive Access, the simplified interface: off.
 @c(_AXAssistiveAccessEnabled) public func AXAssistiveAccessEnabled() -> Bool { false }
 
