@@ -250,6 +250,10 @@ public func UIAccessibilityShouldDifferentiateWithoutColor() -> Bool { false }
 /// libAccessibility's settings, which UIKit and SwiftUI read: all off.
 @c(__AXSCommandAndControlEnabled) public func _AXSCommandAndControlEnabled() -> UInt8 { 0 }
 @c(__AXSFullKeyboardAccessEnabled) public func _AXSFullKeyboardAccessEnabled() -> UInt8 { 0 }
+@c(__AXSEnhanceTextLegibilityEnabled)
+public func AXSEnhanceTextLegibilityEnabled() -> UInt8 { UIAccessibilityIsBoldTextEnabled() ? 1 : 0 }
+@c(__AXDarkenSystemColors)
+public func AXDarkenSystemColors() -> UInt8 { UIAccessibilityDarkerSystemColorsEnabled() ? 1 : 0 }
 @c(__AXSHoverTextEnabled) public func _AXSHoverTextEnabled() -> UInt8 { 0 }
 @c(__AXSIncreaseButtonLegibility) public func _AXSIncreaseButtonLegibility() -> UInt8 { 0 }
 @c(__AXSPhotosensitiveMitigationEnabled) public func _AXSPhotosensitiveMitigationEnabled() -> UInt8 { 0 }
