@@ -98,20 +98,24 @@ private struct Content: View {
 }
 #else
 import UIKit
+import Combine
 
-@MainActor private final class Probe {
+@MainActor private final class Probe: ObservableObject {
     var appeared = false
     var drewCanvas = false
     var selection = 0
+    var caption = "First"
+    var renderedCaption = ""
 }
 
 private struct Content: View {
-    let probe: Probe
+    @ObservedObject var probe: Probe
     @State private var selection = 0
 
     var body: some View {
         NavigationStack {
             VStack {
+                Text(probe.caption)
                 Picker("Mode", selection: $selection) {
                     Text("One").tag(0)
                     Text("Two").tag(1)
@@ -128,6 +132,7 @@ private struct Content: View {
         }
         .onAppear { probe.appeared = true }
         .onChange(of: selection) { _, value in probe.selection = value }
+        .onChange(of: probe.caption) { _, value in probe.renderedCaption = value }
     }
 }
 
@@ -168,8 +173,14 @@ private struct Content: View {
             picker.sendActions(for: .valueChanged)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                 require(probe.selection == 1, "Picker selection did not update SwiftUI")
-                print("SwiftUI UIKit smoke passed")
-                exit(0)
+                require(probe.objectWillChange === probe.objectWillChange, "ObservableObject publisher identity changed")
+                probe.objectWillChange.send()
+                probe.caption = "Updated"
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    require(probe.renderedCaption == "Updated", "Manual ObservableObject change did not update SwiftUI")
+                    print("SwiftUI UIKit smoke passed")
+                    exit(0)
+                }
             }
         }
         return true
