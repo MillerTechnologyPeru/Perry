@@ -272,6 +272,9 @@ public func CGContextCreateWithDelegate(_ delegate: Ref?, _ type: UInt32, _ rend
 @c(_CGContextGetDelegate)
 public func CGContextGetDelegate(_ context: Ref?) -> Ref? { Contexts.state(context)?.delegate?.delegate }
 
+@c(_CGContextGetRenderingState)
+public func CGContextGetRenderingState(_ context: Ref?) -> Ref? { Contexts.state(context)?.delegate?.renderingState }
+
 @DarwinC("_CGContextSetBaseCTM")
 public func CGContextSetBaseCTM(_ context: Ref?, _ transform: CGAffineTransform) {
     Contexts.state(context)?.delegate?.baseTransform.pointee = transform
