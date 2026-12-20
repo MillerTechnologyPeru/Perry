@@ -28,6 +28,9 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
     }
     guard loaded else { graphicsFatal("CoreGraphics needs libPerryobjc, which is missing or incomplete") }
     Fonts.addUserFonts()
+#if PERRY_ANDROID_CANVAS
+    AndroidCanvas.probe()
+#endif
     return true
 }
 
