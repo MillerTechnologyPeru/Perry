@@ -512,7 +512,7 @@ OSStatus carbon_QDRegisterNamedPixMapCursor(PixMapHandle pixels, PixMapHandle ma
         (void *(*)(void *, const void *, size_t, void *))carbon_function(library, "_CGDataProviderCreateWithData");
     void *(*image)(size_t, size_t, size_t, size_t, size_t, void *, uint32_t, void *, const void *, bool, int) =
         (void *(*)(size_t, size_t, size_t, size_t, size_t, void *, uint32_t, void *, const void *, bool, int))carbon_function(
-            library, "_CGImageCreate");
+            library, "perry_native_CGImageCreate");
     void (*release_provider)(void *) = (void (*)(void *))carbon_function(library, "_CGDataProviderRelease");
     void (*release_image)(void *) = (void (*)(void *))carbon_function(library, "_CGImageRelease");
     if (!color_space || !provider || !image || !release_provider || !release_image) return paramErr;
