@@ -246,6 +246,15 @@ open class CLLocationManager: NSObject {
 
     @ObjCClassMethod("locationServicesEnabled") static func locationServicesEnabled() -> Bool { Services.enabled }
     @ObjCClassMethod("authorizationStatus") static func authorizationStatus() -> Int32 { Authorization.status }
+
+    /// The desktop's location permission belongs to the launched application.
+    @ObjCClassMethod("authorizationStatusForBundleIdentifier:")
+    static func authorizationStatus(for bundleIdentifier: String?) -> Int32 {
+        guard let bundleIdentifier,
+              bundleIdentifier == NSBundle.main().infoObject(forKey: "CFBundleIdentifier")?.stringValue else { return 0 }
+        return Authorization.status
+    }
+
     @ObjCClassMethod("headingAvailable") static func headingAvailable() -> Bool { false }
     @ObjCClassMethod("significantLocationChangeMonitoringAvailable")
     static func significantLocationChangeMonitoringAvailable() -> Bool { false }
