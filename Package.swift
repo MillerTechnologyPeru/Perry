@@ -618,7 +618,7 @@ let package = Package(
         // LocalAuthentication's context, which can evaluate nothing.
         .target(
             name: "PerryLocalAuthentication",
-            dependencies: ["PerryInterface", "PerryObjCInterop"],
+            dependencies: ["PerryInterface", "PerryObjCInterop", .product(name: "LocalAuthenticationPrivate", package: "frameworks")],
             plugins: ["PerryProviderPlugin"]
         ),
         // libate's encoder objects over the ASTC codec.
