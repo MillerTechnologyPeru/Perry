@@ -177,12 +177,29 @@ public enum Objects {
         if Zombies.enabled, Zombies.report(object, "release") { return }
         guard let info = Runtime.unretainedInfo(classOf(object)) else { return }
         if info._withUnsafeGuaranteedRef(usesDefaultRetainRelease) {
-            if RetainCounts.release(object) {
-                Messages.sendVoid(object, Sel.dealloc)
-            }
+            releaseReference(object)
         } else {
             Messages.sendVoid(object, Sel.release)
         }
+    }
+
+    /// Opt this class and its subclasses into custom deallocation initiation.
+    public static func setCustomDeallocInitiation(_ cls: ClassPointer) {
+        guard let info = Runtime.info(cls) else { return }
+        Runtime.lock.withLock { info.customDeallocInitiation = true }
+    }
+
+    static func releaseReference(_ object: ObjectPointer) {
+        guard RetainCounts.release(object) else { return }
+        let custom = Runtime.lock.withLock {
+            var current = Runtime.info(classOf(object))
+            while let info = current {
+                if info.customDeallocInitiation { return true }
+                current = info.superInfo
+            }
+            return false
+        }
+        Messages.sendVoid(object, custom ? Selectors.register("_objc_initiateDealloc") : Sel.dealloc)
     }
 
     /// With PERRY_OBJC_ZOMBIES set, reports `object` if it was deallocated,
@@ -475,6 +492,7 @@ enum RetainCounts {
         defer { if Zombies.tracing { Zombies.trace(object, "retain") } }
         let peerAddress = withTable(object) { table -> UInt in
             table.update(UInt(bitPattern: object)) { entry -> UInt in
+                guard !entry.deallocating else { return 0 }
                 // A kept object retained has this one reference, its own,
                 // which it kept (a peer's Swift one included).
                 if entry.released {
