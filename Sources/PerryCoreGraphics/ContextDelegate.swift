@@ -243,6 +243,13 @@ final class DelegateDrawingContext {
     var clipStack: DelegateClipStack?
     private var savedClips: [DelegateClipStack?] = []
 
+    func reset() {
+        clipStack = nil
+        savedClips.removeAll()
+        baseTransform.pointee = CGAffineTransform(a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0)
+        for offset in 0x50...0x56 { renderingState.storeBytes(of: UInt8(1), toByteOffset: offset, as: UInt8.self) }
+    }
+
     func save() { savedClips.append(clipStack) }
     func restore() {
         if !savedClips.isEmpty { clipStack = savedClips.removeLast() }
@@ -276,9 +283,7 @@ final class DelegateDrawingContext {
         self.delegate = ObjCRuntime.retain(delegate)!
         renderingState.initializeMemory(as: UInt8.self, repeating: 0, count: 96)
         baseTransform.initialize(to: CGAffineTransform(a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0))
-        renderingState.storeBytes(of: UInt8(1), toByteOffset: 0x51, as: UInt8.self)
-        renderingState.storeBytes(of: UInt8(1), toByteOffset: 0x53, as: UInt8.self)
-        renderingState.storeBytes(of: UInt8(1), toByteOffset: 0x54, as: UInt8.self)
+        reset()
     }
 
     deinit {
