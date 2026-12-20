@@ -411,13 +411,21 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
     @ObjCMethod("setTransform:")
     func setTransform(_ transform: CATransform3D) {
         change("transform") {
-            if state.needsLayoutOnGeometryChange, state.transform3D != transform { state.needsLayout = true }
+            if state.needsLayoutOnGeometryChange, !CATransform3DEqualToTransform(state.transform3D, transform) { state.needsLayout = true }
             state.transform3D = transform
         }
     }
     @ObjCMethod("affineTransform") func affineTransform() -> CGAffineTransform { state.transform }
     @ObjCMethod("setAffineTransform:")
-    func setAffineTransform(_ transform: CGAffineTransform) { setTransform(CATransform3D(transform)) }
+    func setAffineTransform(_ transform: CGAffineTransform) {
+        change("transform") {
+            if state.needsLayoutOnGeometryChange,
+               !CATransform3DEqualToTransform(state.transform3D, CATransform3D(transform)) {
+                state.needsLayout = true
+            }
+            state.transform = transform
+        }
+    }
     @ObjCMethod("sublayerTransform") func sublayerTransform() -> CATransform3D { state.sublayerTransform }
     @ObjCMethod("setSublayerTransform:")
     func setSublayerTransform(_ transform: CATransform3D) { change("sublayerTransform") { state.sublayerTransform = transform } }
