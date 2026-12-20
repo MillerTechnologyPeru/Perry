@@ -220,3 +220,81 @@ public func CGGStateSetCTM(_ state: Ref?, _ transform: UnsafePointer<CGAffineTra
 @DarwinC("_CGGStateGetPatternPhase") public func CGGStateGetPatternPhase(_ state: Ref?) -> CGSize {
     DelegateGraphicsState.from(state)?.patternPhase ?? CGSize(width: 0, height: 0)
 }
+
+/// Rendering state that accompanies each call into a delegate. The
+/// native callback ABI also reads the antialiasing flags from the state.
+final class DelegateDrawingContext {
+    let delegate: Ref
+    let renderingState = UnsafeMutableRawPointer.allocate(byteCount: 96, alignment: 16)
+    var baseTransform: UnsafeMutablePointer<CGAffineTransform> {
+        (renderingState + 0x18).assumingMemoryBound(to: CGAffineTransform.self)
+    }
+
+    init(_ delegate: Ref) {
+        self.delegate = ObjCRuntime.retain(delegate)!
+        renderingState.initializeMemory(as: UInt8.self, repeating: 0, count: 96)
+        baseTransform.initialize(to: CGAffineTransform(a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0))
+        renderingState.storeBytes(of: UInt8(1), toByteOffset: 0x51, as: UInt8.self)
+        renderingState.storeBytes(of: UInt8(1), toByteOffset: 0x53, as: UInt8.self)
+        renderingState.storeBytes(of: UInt8(1), toByteOffset: 0x54, as: UInt8.self)
+    }
+
+    deinit {
+        baseTransform.deinitialize(count: 1)
+        renderingState.deallocate()
+        ObjCRuntime.release(delegate)
+    }
+
+    func drawPath(_ context: Ref, mode: Int32, path: Ref, direct: Bool = false, options: UnsafeRawPointer? = nil) {
+        guard let state = CGContextGetGState(context) else { return }
+        if direct, let callback = CGContextDelegateGetCallback(delegate, 31) {
+            typealias Draw = @convention(c) (Ref, Ref, Ref, Int32, Ref, UnsafeRawPointer?) -> Int32
+            let result = unsafeBitCast(callback, to: Draw.self)(delegate, renderingState, state, mode, path, options)
+            if result != 1006 { return }
+        }
+        if let callback = CGContextDelegateGetCallback(delegate, 6) {
+            typealias Draw = @convention(c) (Ref, Ref, Ref, Int32, Ref) -> Int32
+            _ = unsafeBitCast(callback, to: Draw.self)(delegate, renderingState, state, mode, path)
+        }
+    }
+}
+
+@c(_CGContextCreateWithDelegate)
+public func CGContextCreateWithDelegate(_ delegate: Ref?, _ type: UInt32, _ renderingState: Ref?, _ stack: Ref?) -> Ref? {
+    guard let delegate, CGContextDelegateObject.states[delegate] != nil, renderingState == nil, stack == nil else { return nil }
+    let provided = CGContextDelegateGetColorSpace(delegate)
+    let space = provided ?? CGColorSpaceCreateDeviceRGB()
+    defer { if provided == nil { ObjCRuntime.release(space) } }
+    guard let state = ContextState(delegate: delegate, space: space) else { return nil }
+    return makeObject(CGContextObject.objCClass, CGContextObject.states, state)
+}
+
+@c(_CGContextGetDelegate)
+public func CGContextGetDelegate(_ context: Ref?) -> Ref? { Contexts.state(context)?.delegate?.delegate }
+
+@DarwinC("_CGContextSetBaseCTM")
+public func CGContextSetBaseCTM(_ context: Ref?, _ transform: CGAffineTransform) {
+    Contexts.state(context)?.delegate?.baseTransform.pointee = transform
+}
+
+@c(_CGRenderingStateGetBaseCTM)
+public func CGRenderingStateGetBaseCTM(_ state: Ref?) -> UnsafePointer<CGAffineTransform>? {
+    state.map { UnsafePointer(($0 + 0x18).assumingMemoryBound(to: CGAffineTransform.self)) }
+}
+
+@c(_CGRenderingStateGetAllowsAntialiasing)
+public func CGRenderingStateGetAllowsAntialiasing(_ state: Ref?) -> Bool {
+    (state?.load(fromByteOffset: 0x51, as: UInt8.self) ?? 0) != 0
+}
+
+@c(_CGContextDrawPathDirect)
+public func CGContextDrawPathDirect(_ context: Ref?, _ mode: Int32, _ path: Ref?, _ options: UnsafeRawPointer?) {
+    guard let context, let path else { return }
+    if let delegate = Contexts.state(context)?.delegate {
+        delegate.drawPath(context, mode: mode, path: path, direct: true, options: options)
+    } else {
+        CGContextBeginPath(context)
+        CGContextAddPath(context, path)
+        CGContextDrawPath(context, mode)
+    }
+}
