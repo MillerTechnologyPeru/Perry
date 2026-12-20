@@ -97,6 +97,11 @@ open class UIApplication: UIResponder {
     @ObjCMethod("launchedToTest")
     func launchedToTest() -> Bool { false }
 
+    /// Clients can report launch-test completion during an ordinary launch.
+    /// There is no active performance test to complete in Perry.
+    @ObjCMethod("finishedTest:")
+    final func finishedTest(_ name: String?) {}
+
     // MARK: Background tasks
 
     /// Background tasks: the app is never suspended, so a task runs until
