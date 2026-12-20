@@ -36,6 +36,16 @@ final class TraitObserver {
     }
 }
 
+extension UICornerInsets: ObjCStructure {
+    #if _pointerBitWidth(_32)
+    public typealias ObjCType = ObjCWords8
+    public static var objCTypeEncoding: String { "{_UICornerInsets={CGSize=ff}{CGSize=ff}{CGSize=ff}{CGSize=ff}}" }
+    #else
+    public typealias ObjCType = UICornerInsets
+    public static var objCTypeEncoding: String { "{_UICornerInsets={CGSize=dd}{CGSize=dd}{CGSize=dd}{CGSize=dd}}" }
+    #endif
+}
+
 final class ViewState: ObjectState {
     var traitObservers: [TraitObserver] = []
     var focusGroupIdentifier: String?
@@ -1330,6 +1340,10 @@ open class UIView: UIResponder, UICoordinateSpace {
     /// The parts of the view under its window's unsafe edges and under the
     /// bars of the navigation controller its controller is in, plus its
     /// controller's additional insets.
+    /// The compositor has a rectangular usable area with no corner cutouts.
+    @ObjCMethod("_safeAreaCornerInsets")
+    final func safeAreaCornerInsets() -> UICornerInsets { UICornerInsets() }
+
     @ObjCMethod("safeAreaInsets")
     func safeAreaInsets() -> UIEdgeInsets { safeAreaInsets(ignoringController: false) }
 
