@@ -2,7 +2,7 @@
 // Documentation/Plans/sdk-symbol-coverage.md, Phase 0.
 //
 //     sdk-scan scan --sdk <SDK> (--framework <name>... | --all) [--out <dir>]
-//                   [--target <triple>] [--no-swift]
+//                   [--target <triple>] [--framework-directory <path>] [--no-swift]
 //         Writes <dir>/<Framework>.json for each framework (default dir
 //         .build/sdk-scan/<SDK's canonical name>, e.g. macosx27.2). Needs
 //         Xcode's clang and swift-symbolgraph-extract (through xcrun on a
@@ -24,8 +24,9 @@ func fail(_ message: String) -> Never {
 }
 
 let usage = """
-    usage: sdk-scan scan --sdk <SDK> (--framework <name>... | --all) [--out <dir>] [--target <triple>] [--no-swift]
+    usage: sdk-scan scan --sdk <SDK> (--framework <name>... | --all) [--out <dir>] [--target <triple>] [--framework-directory <path>] [--no-swift]
            sdk-scan summary <manifest.json>...
+           sdk-scan coverage <reference.json> <candidate.json> --symbols <nm-output> [--out <report.json>]
     """
 
 func scan(_ arguments: [String]) throws {
@@ -35,6 +36,7 @@ func scan(_ arguments: [String]) throws {
     var output: String?
     var target: String?
     var includeSwift = true
+    var frameworkDirectory: String?
     var iterator = arguments.makeIterator()
     while let argument = iterator.next() {
         func value() -> String {
@@ -48,6 +50,7 @@ func scan(_ arguments: [String]) throws {
         case "--out": output = value()
         case "--target": target = value()
         case "--no-swift": includeSwift = false
+        case "--framework-directory": frameworkDirectory = value()
         default: fail("unknown argument \(argument)\n\(usage)")
         }
     }
@@ -55,11 +58,15 @@ func scan(_ arguments: [String]) throws {
     let sdk = try SDK(path: sdkPath)
     if all { frameworks = try sdk.frameworkNames() }
     guard !frameworks.isEmpty else { fail(usage) }
+    guard frameworkDirectory == nil || frameworks.count == 1 else {
+        fail("--framework-directory requires a single --framework")
+    }
     let directory = output ?? ".build/sdk-scan/\(sdk.info.canonicalName)"
     try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
 
     var scanner = Scanner(sdk: sdk, target: target)
     scanner.includeSwift = includeSwift
+    scanner.frameworkDirectoryOverride = frameworkDirectory
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
     var failed: [String] = []
@@ -92,11 +99,51 @@ func summary(_ paths: [String]) throws {
     }
 }
 
+func coverage(_ arguments: [String]) throws {
+    guard arguments.count >= 4 else { fail(usage) }
+    let decoder = JSONDecoder()
+    func manifest(_ path: String) throws -> FrameworkManifest {
+        let value = try decoder.decode(FrameworkManifest.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+        guard value.format == FrameworkManifest.currentFormat else { fail("unsupported manifest format: \(path)") }
+        return value
+    }
+    let reference = try manifest(arguments[0])
+    let candidate = try manifest(arguments[1])
+    var output: String?
+    var symbolsPath: String?
+    var index = 2
+    while index < arguments.count {
+        guard index + 1 < arguments.count else { fail(usage) }
+        switch arguments[index] {
+        case "--symbols": symbolsPath = arguments[index + 1]
+        case "--out": output = arguments[index + 1]
+        default: fail(usage)
+        }
+        index += 2
+    }
+    guard let symbolsPath else { fail(usage) }
+    let text = try String(contentsOfFile: symbolsPath, encoding: .utf8)
+    let symbols = Set(text.split(separator: "\n").compactMap { line -> String? in
+        guard let name = line.split(whereSeparator: \.isWhitespace).last, name.hasPrefix("_") else { return nil }
+        return String(name)
+    })
+    let report = try CoverageReport(reference: reference, candidate: candidate, actualSymbols: symbols)
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+    let data = try encoder.encode(report)
+    if let output { try data.write(to: URL(fileURLWithPath: output)) }
+    else { print(String(decoding: data, as: UTF8.self)) }
+    if !report.complete {
+        fail("\(report.framework): \(report.missingDeclarations.count) missing declarations, \(report.mismatchedDeclarations.count) mismatches, \(report.missingDocumentedExports.count) missing documented exports, \(report.missingSwiftDeclarations.count) missing or changed Swift declarations; see report")
+    }
+}
+
 let arguments = Array(CommandLine.arguments.dropFirst())
 do {
     switch arguments.first {
     case "scan": try scan(Array(arguments.dropFirst()))
     case "summary": try summary(Array(arguments.dropFirst()))
+    case "coverage": try coverage(Array(arguments.dropFirst()))
     default: fail(usage)
     }
 } catch {
