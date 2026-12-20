@@ -348,6 +348,7 @@ public func CGContextSaveGState(_ context: Ref?) {
     guard let state = Contexts.state(context) else { return }
     state.canvas.save()
     state.extended.save()
+    state.delegate?.save()
 }
 
 @c(_CGContextRestoreGState)
@@ -355,6 +356,7 @@ public func CGContextRestoreGState(_ context: Ref?) {
     guard let state = Contexts.state(context) else { return }
     state.canvas.restore()
     state.extended.restore()
+    state.delegate?.restore()
 }
 
 @DarwinC("_CGContextSetRGBFillColor")
@@ -740,11 +742,23 @@ public func CGContextClearRect(_ context: Ref?, _ rect: CGRect) {
     Contexts.paint(context) { $0.clear(Double(r.origin.x), Double(r.origin.y), Double(r.size.width), Double(r.size.height)) }
 }
 
-@c(_CGContextClip) public func CGContextClip(_ context: Ref?) { Contexts.canvas(context)?.clip(evenOdd: false) }
-@c(_CGContextEOClip) public func CGContextEOClip(_ context: Ref?) { Contexts.canvas(context)?.clip(evenOdd: true) }
+@c(_CGContextClip) public func CGContextClip(_ context: Ref?) {
+    guard let context, let state = Contexts.state(context) else { return }
+    state.delegate?.clipPath(context, mode: 0, commands: state.canvas.pathCommands)
+    state.canvas.clip(evenOdd: false)
+}
+@c(_CGContextEOClip) public func CGContextEOClip(_ context: Ref?) {
+    guard let context, let state = Contexts.state(context) else { return }
+    state.delegate?.clipPath(context, mode: 1, commands: state.canvas.pathCommands)
+    state.canvas.clip(evenOdd: true)
+}
 
 @DarwinC("_CGContextGetClipBoundingBox")
 public func CGContextGetClipBoundingBox(_ context: Ref?) -> CGRect {
+    if let delegate = Contexts.state(context)?.delegate {
+        let bounds = delegate.clipStack?.rect ?? CGContextDelegateGetBounds(delegate.delegate)
+        return CGRectApplyAffineTransform(bounds, inverted(CGContextGetCTM(context)))
+    }
     guard let canvas = Contexts.canvas(context) else { return CGRect(origin: CGPoint(x: 0, y: 0), size: CGSize(width: 0, height: 0)) }
     let rect = canvas.clipBounds()
     let origin = CGPoint(x: CGFloat(rect.x), y: CGFloat(rect.y))
@@ -756,6 +770,7 @@ public func CGContextGetClipBoundingBox(_ context: Ref?) -> CGRect {
 public func CGContextClipToRect(_ context: Ref?, _ rect: CGRect) {
     guard let canvas = Contexts.canvas(context) else { return }
     let r = CGRectStandardize(rect)
+    if let context { Contexts.state(context)?.delegate?.clipRect(context, rect: r) }
     canvas.beginPath()
     canvas.rect(Double(r.origin.x), Double(r.origin.y), Double(r.size.width), Double(r.size.height))
     canvas.clip(evenOdd: false)
@@ -778,6 +793,7 @@ public func CGContextClipToRects(_ context: Ref?, _ rects: UnsafePointer<CGRect>
         let r = CGRectStandardize(rects[index])
         canvas.rect(Double(r.origin.x), Double(r.origin.y), Double(r.size.width), Double(r.size.height))
     }
+    if let context { Contexts.state(context)?.delegate?.clipPath(context, mode: 0, commands: canvas.pathCommands) }
     canvas.clip(evenOdd: false)
 }
 
