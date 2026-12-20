@@ -768,6 +768,8 @@ final class NavigationItemState: ObjectState {
     var leadingGroups: [UIBarButtonItemGroup] = []
     var trailingGroups: [UIBarButtonItemGroup] = []
     var customizationIdentifier: String?
+    var searchBarPlacementAllowsExternalIntegration = false
+    var searchBarPlacementAllowsToolbarIntegration = true
 }
 
 @ObjCClass("UINavigationItem")
@@ -842,6 +844,29 @@ open class UINavigationItem: NSObject {
     @ObjCMethod("preferredSearchBarPlacement") func preferredSearchBarPlacement() -> Int { state.preferredSearchBarPlacement }
     @ObjCMethod("setPreferredSearchBarPlacement:")
     func setPreferredSearchBarPlacement(_ placement: Int) { state.preferredSearchBarPlacement = placement }
+    /// The current navigation bar lays its search field out below the bar.
+    @ObjCMethod("searchBarPlacement")
+    final func searchBarPlacement() -> Int { 2 }
+
+    @ObjCMethod("searchBarPlacementAllowsExternalIntegration")
+    final func searchBarPlacementAllowsExternalIntegration() -> Bool {
+        state.searchBarPlacementAllowsExternalIntegration
+    }
+
+    @ObjCMethod("setSearchBarPlacementAllowsExternalIntegration:")
+    final func setSearchBarPlacementAllowsExternalIntegration(_ allowed: Bool) {
+        state.searchBarPlacementAllowsExternalIntegration = allowed
+    }
+
+    @ObjCMethod("searchBarPlacementAllowsToolbarIntegration")
+    final func searchBarPlacementAllowsToolbarIntegration() -> Bool {
+        state.searchBarPlacementAllowsToolbarIntegration
+    }
+
+    @ObjCMethod("setSearchBarPlacementAllowsToolbarIntegration:")
+    final func setSearchBarPlacementAllowsToolbarIntegration(_ allowed: Bool) {
+        state.searchBarPlacementAllowsToolbarIntegration = allowed
+    }
     @ObjCMethod("standardAppearance") func standardAppearance() -> NSObject? { state.standardAppearance }
     @ObjCMethod("setStandardAppearance:") func setStandardAppearance(_ appearance: NSObject?) { state.standardAppearance = appearance }
     @ObjCMethod("scrollEdgeAppearance") func scrollEdgeAppearance() -> NSObject? { state.scrollEdgeAppearance }
