@@ -100,12 +100,17 @@ enum Headers {
     static func declarations(_ graphs: [SymbolGraph], headersDirectory: String) -> [Declaration] {
         var superclasses: [String: String] = [:]
         var protocols: [String: [String]] = [:]
+        var protocolRequirements: [String: String] = [:]
         for graph in graphs {
             for relationship in graph.relationships {
                 let target = relationship.targetFallback ?? name(fromUSR: relationship.target)
                 switch relationship.kind {
                 case "inheritsFrom": superclasses[relationship.source] = target
                 case "conformsTo": protocols[relationship.source, default: []].append(target)
+                case "optionalMemberOf":
+                    if relationship.source.hasPrefix("c:objc(pl)") { protocolRequirements[relationship.source] = "optional" }
+                case "memberOf":
+                    if relationship.source.hasPrefix("c:objc(pl)") { protocolRequirements[relationship.source] = "required" }
                 default: break
                 }
             }
@@ -129,6 +134,9 @@ enum Headers {
                 if symbol.pathComponents.count > 1 {
                     declaration.container = symbol.pathComponents[symbol.pathComponents.count - 2]
                     declaration.containerKind = containerKind(usr)
+                    if declaration.containerKind == "protocol" {
+                        declaration.protocolRequirement = protocolRequirements[usr] ?? "required"
+                    }
                 }
                 declaration.superclass = superclasses[usr]
                 declaration.protocols = protocols[usr]
