@@ -30,6 +30,11 @@ reports:
       data update and removed its offline banner. The UIKit snapshot showed
       the local time, South Carolina, Clear, and a temperature of -3 degrees
       Celsius, consistent with the freshly fetched -2.8 degree measurement.
-      The detailed forecast pane remains blank. Tested with an incrementally
+      CoreLocation authorization for a simulated test coordinate persists
+      across launches, and CoreRoutine completes learned-location requests
+      with an empty result. The detailed forecast pane remains blank. A separate
+      SwiftUI split-view fixture reproduced the selection binding failing to
+      update even when UIKit delivered the corresponding selection delegate call.
+      Tested with an incrementally
       rebuilt UIKit and Combine and a diagnostic Swift runtime overlay.
 ---
