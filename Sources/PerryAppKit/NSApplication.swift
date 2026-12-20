@@ -17,6 +17,15 @@ public func UINSSharedApplicationDelegate() -> UnsafeMutableRawPointer? {
     return delegate.objcObject
 }
 
+/// An optional user-defaults override of the application's declared idiom.
+@c(_UINSDefaultsUserInterfaceIdiomMac)
+public func UINSDefaultsUserInterfaceIdiomMac() -> UnsafeMutableRawPointer? {
+    let defaults = Send.object(Classes.named("NSUserDefaults")?.pointer, "standardUserDefaults")
+    let key = "UIUserInterfaceIdiomMac".objCReturnValue()
+    guard Send.object(defaults, "objectForKey:", key) != nil else { return nil }
+    return NSNumber.make(bool: Send.bool(defaults, "boolForKey:", key)).objcObject
+}
+
 @ObjCClass("NSApplication")
 open class NSApplication: NSResponder {
     /// Not retained, as AppKit's.
