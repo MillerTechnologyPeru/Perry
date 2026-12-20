@@ -369,6 +369,10 @@ open class UIScrollView: UIView {
     @ObjCMethod("isDecelerating") func isDecelerating() -> Bool { scroll.decelerating }
     @ObjCMethod("isScrollAnimating")
     final func isScrollAnimating() -> Bool { Touches.isScrollAnimating(self) }
+    @ObjCMethod("_effectiveHorizontalVelocity")
+    final func effectiveHorizontalVelocity() -> CGFloat { Touches.effectiveScrollVelocity(self).x }
+    @ObjCMethod("_effectiveVerticalVelocity")
+    final func effectiveVerticalVelocity() -> CGFloat { Touches.effectiveScrollVelocity(self).y }
 }
 
 /// UIScrollView's messages, and its delegate's.
