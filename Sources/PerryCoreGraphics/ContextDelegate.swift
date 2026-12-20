@@ -256,9 +256,13 @@ final class DelegateDrawingContext {
     }
 
     func clipPath(_ context: Ref, mode: Int32, commands: [PathCommand]) {
-        guard let canvas = Contexts.canvas(context) else { return }
         let path = Paths.make(commands)
         defer { ObjCRuntime.release(path) }
+        clipPath(context, mode: mode, path: path)
+    }
+
+    private func clipPath(_ context: Ref, mode: Int32, path: Ref) {
+        guard let canvas = Contexts.canvas(context) else { return }
         var transform = CGContextGetCTM(context)
         guard let transformed = CGPathCreateCopyByTransformingPath(path, &transform) else { return }
         defer { ObjCRuntime.release(transformed) }
@@ -271,7 +275,9 @@ final class DelegateDrawingContext {
             clipStack = DelegateClipStack(previous: clipStack,
                 clip: DelegateClip(rect: CGRectApplyAffineTransform(rect, transform), antialias: canvas.antialias))
         } else {
-            clipPath(context, mode: 0, commands: Paths.rect(rect))
+            let path = CGPathCreateWithRect(rect, nil)
+            defer { ObjCRuntime.release(path) }
+            clipPath(context, mode: 0, path: path)
         }
     }
 
