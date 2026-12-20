@@ -13,6 +13,7 @@ final class FontState: ObjectState {
     let about = FontDescriptionCache()
     var name = "Helvetica" { didSet { drawingName = nil } }
     var pointSize: CGFloat = 17
+    var textStyle: String?
     var weight: CGFloat = 0 { didSet { drawingName = nil } }
     /// CTFontSymbolicTraits: italic, bold, monospace…
     var traits: UInt32 = 0 { didSet { drawingName = nil } }
@@ -45,6 +46,7 @@ open class UIFont: NSObject {
         var weight: CGFloat
         var traits: UInt32
         var design: String?
+        var textStyle: String? = nil
     }
 
     /// Every font made, kept for good as UIKit keeps them: asking for the
@@ -65,7 +67,10 @@ open class UIFont: NSObject {
             font.state.settings = settings
             return font
         }
-        let key = Key(name: name, size: size, weight: weight, traits: traits, design: design)
+        return cached(Key(name: name, size: size, weight: weight, traits: traits, design: design))
+    }
+
+    private static func cached(_ key: Key) -> UIFont {
         pthread_mutex_lock(madeLock)
         defer { pthread_mutex_unlock(madeLock) }
         if let font = made[key] { return font }
@@ -78,6 +83,7 @@ open class UIFont: NSObject {
         let font = objCClass.object.allocated().unsafeCast(to: UIFont.self)
         (font.state.name, font.state.pointSize, font.state.weight) = (key.name, key.size, key.weight)
         (font.state.traits, font.state.design) = (key.traits, key.design)
+        font.state.textStyle = key.textStyle
         return font
     }
 
@@ -162,14 +168,16 @@ open class UIFont: NSObject {
     /// Text styles at their default sizes.
     @ObjCClassMethod("preferredFontForTextStyle:")
     static func preferredFont(textStyle: String) -> UIFont {
-        make(name: ".SFUI-Regular", size: desktopPointSize(textStyleSizes[textStyle] ?? 17), weight: textStyle == "UICTFontTextStyleHeadline" ? 0.3 : 0)
+        preferredFont(textStyle: textStyle, compatibleWith: nil)
     }
 
     /// Text styles at the sizes of the traits' content size category.
     @ObjCClassMethod("preferredFontForTextStyle:compatibleWithTraitCollection:")
     static func preferredFont(textStyle: String, compatibleWith traits: UITraitCollection?) -> UIFont {
-        make(name: ".SFUI-Regular", size: desktopPointSize(textStyleSize(textStyle, category: traits?.preferredContentSizeCategory())),
-             weight: textStyle == "UICTFontTextStyleHeadline" ? 0.3 : 0)
+        let size = desktopPointSize(textStyleSize(textStyle, category: traits?.preferredContentSizeCategory()))
+        let weight: CGFloat = textStyle == "UICTFontTextStyleHeadline" ? 0.3 : 0
+        return cached(Key(name: ".SFUI-Regular", size: size, weight: weight, traits: 0,
+                          design: nil, textStyle: textStyle))
     }
 
     /// The standard sizes can be configured for the active interface idiom.
@@ -203,15 +211,16 @@ open class UIFont: NSObject {
         UIFont.make(name: state.name, size: size, weight: state.weight, traits: state.traits, design: state.design, settings: state.settings)
     }
 
-    /// Scales the font relative to the default content size, preserving its
-    /// face, design and features. The Large category needs no adjustment.
+    /// Rebuilds preferred fonts at the requested Dynamic Type category.
+    /// Fonts created at a fixed size retain that size.
     @ObjCMethod("_fontAdjustedForContentSizeCategoryCompatibleWithTraitCollection:")
     final func adjustedForContentSizeCategory(compatibleWith traits: UITraitCollection?) -> UIFont {
-        let style = "UICTFontTextStyleBody"
-        let category = traits?.preferredContentSizeCategory() ?? Application.shared?.preferredContentSizeCategory()
-        let scale = textStyleSize(style, category: category) / textStyleSize(style, category: nil)
-        return scale == 1 ? self : withSize(state.pointSize * scale)
+        guard let style = state.textStyle else { return self }
+        return UIFont.preferredFont(textStyle: style, compatibleWith: traits)
     }
+
+    @ObjCMethod("_bodyLeading")
+    final func bodyLeading() -> CGFloat { lineHeight() + leading() }
 
     /// The font's descriptor: its name, size, weight, traits and design.
     @ObjCMethod("fontDescriptor")
