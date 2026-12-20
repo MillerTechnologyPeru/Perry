@@ -871,7 +871,7 @@ final class ImageState: @unchecked Sendable {
     func renderedImage() -> Silica.Image? {
         guard let layout, let bytes = DataProviders.bytes(provider) else { return nil }
         let space = ColorSpaces.state(space)
-        guard let pixels = layout.renderedImage(Data(bytes), space: space?.descriptor, decode: decode?.map(Double.init),
+        guard let pixels = layout.renderedImage(Data(bytes), space: space?.descriptor, decode: decode?.map { Double($0) },
                                                 indexedTable: space?.table ?? [], base: ColorSpaces.state(space?.base)?.descriptor,
                                                 maskingColors: maskingColors) else { return nil }
         guard let mask = Images.state(mask) else { return pixels }
