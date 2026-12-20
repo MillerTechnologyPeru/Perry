@@ -431,6 +431,7 @@ open class ISIconLayerGroup: NSObject {
 open class ISIcon: NSObject {
     var identifier = ""
     var groups: [ISIconLayerGroup] = []
+    var bundleIdentifier: String?
     @ObjCMethod("initWithTypeIdentifier:layerGroups:")
     func initialize(_ identifier: String?, groups: NSArray?) -> ISIcon {
         let icon = ISIcon()
@@ -439,10 +440,26 @@ open class ISIcon: NSObject {
         return icon
     }
 
+    @ObjCMethod("initWithBundleIdentifier:")
+    func initialize(bundleIdentifier: String?) -> ISIcon {
+        self.bundleIdentifier = bundleIdentifier
+        return self
+    }
+
+    private func bundleImage() -> NSImage? {
+        guard let identifier = bundleIdentifier else { return nil }
+        if identifier == NSBundle.main().bundleIdentifier() { return NSImage.bundleIcon() }
+        guard let bundle = NSBundle.iconBundle(identifier: identifier),
+              let name = bundle.infoObject(forKey: "CFBundleIconFile")?.stringValue, !name.isEmpty else { return nil }
+        return bundle.image(forResource: name.lowercased().hasSuffix(".icns") ? name : name + ".icns")
+    }
+
     func composite(placeholder: Bool, translucent: Bool) -> NSImage? {
         let base: NSImage?
         let clockFace = identifier.hasPrefix("com.apple.application-icon.clock.base")
-        if clockFace {
+        if bundleIdentifier != nil {
+            base = bundleImage()
+        } else if clockFace {
             let name = identifier.hasSuffix(".arab") ? "ClockFace-arab" : identifier.hasSuffix(".deva") ? "ClockFace-deva" : "ClockFace"
             base = DockTile.tile.resourceBundle?.image(forResource: name + ".icns")
         } else {
@@ -476,4 +493,10 @@ extension NSImage {
     func initializeIcon(_ icon: ISIcon?, placeholder: Bool, translucent: Bool) -> NSImage? {
         icon?.composite(placeholder: placeholder, translucent: translucent)
     }
+}
+
+
+extension NSBundle {
+    @ObjCClassMethod("bundleWithIdentifier:")
+    static func iconBundle(identifier: String) -> NSBundle?
 }
