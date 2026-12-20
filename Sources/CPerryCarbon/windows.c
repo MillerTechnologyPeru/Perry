@@ -410,6 +410,18 @@ static void present_port(CGrafPtr port) {
     ((void (*)(id, SEL, signed char))objc_send)(view, SELECTOR("setWantsLayer:"), 1);
     ((void (*)(id, SEL, void *))objc_send)(SEND(view, "layer"), SELECTOR("setContents:"), picture);
     release_image(picture);
+    port->drawn = false;
+}
+
+void carbon_show_drawn_windows(double timeout) {
+    static double shown;
+    double now = carbon_now();
+    if (timeout <= 0 && now - shown < 1.0 / 60) return;
+    for (WindowRef window = windows; window; window = window->next) {
+        if (!window->visible || !window->port->drawn) continue;
+        carbon_port_flush(window->port);
+        shown = now;
+    }
 }
 
 void carbon_port_flush(CGrafPtr port) {
@@ -590,9 +602,22 @@ void carbon_LocalToGlobal(Point *point) {
 }
 
 /// Where a point is: in a window's content, its title bar, or the desktop.
+WindowRef carbon_menu_bar_window(Point global) {
+    for (carbon_window *window = windows; window; window = window->next) {
+        if (!window->visible) continue;
+        const Rect *content = &window->bounds;
+        // The middle of the pixel, from the content's bottom left corner.
+        NSPoint point = {(CGFloat)(global.h - content->left + 0.5), (CGFloat)(content->bottom - global.v - 0.5)};
+        if (((signed char (*)(id, SEL, NSPoint))objc_send)(window->nswindow, SELECTOR("_perryMenuBarContainsPoint:"), point)) return window;
+        if (global.h >= content->left && global.h < content->right && global.v >= content->top && global.v < content->bottom) return NULL;
+    }
+    return NULL;
+}
+
 int16_t carbon_FindWindow(Point point, WindowRef *out) CARBON_SYMBOL(FindWindow);
 int16_t carbon_FindWindow(Point point, WindowRef *out) {
     if (out) *out = NULL;
+    if (carbon_menu_bar_window(point)) return 1;   // inMenuBar
     if (point.v < 22 && ui_menu_bar_visible()) return 1;   // inMenuBar
     for (carbon_window *window = windows; window; window = window->next) {
         if (!window->visible) continue;
