@@ -8,7 +8,7 @@ tags: [Swift, ObjC]
 reports:
   - pr: 865
     date: 2026-12-20
-    perry: "703ff556"
+    perry: "b673d186"
     platform: macos
     cpu: x86_64
     app_version: "6.0"
@@ -29,12 +29,18 @@ reports:
       forecasts for the Clemson test location. Weather reported a successful
       data update and removed its offline banner. The UIKit snapshot showed
       the local time, South Carolina, Clear, and a temperature of -3 degrees
-      Celsius, consistent with the freshly fetched -2.8 degree measurement.
+      Celsius, consistent with the freshly fetched -3.1 degree measurement.
       CoreLocation authorization for a simulated test coordinate persists
       across launches, and CoreRoutine completes learned-location requests
       with an empty result. The detailed forecast pane remains blank. A separate
       SwiftUI split-view fixture reproduced the selection binding failing to
       update even when UIKit delivered the corresponding selection delegate call.
-      Tested with an incrementally
-      rebuilt UIKit and Combine and a diagnostic Swift runtime overlay.
+      Opening the application menu reached an inherited UIKit responder method
+      that was missing. The subsequent responder fix has been built, but menu
+      navigation and detailed forecast rendering have yet to be verified.
+      Tested with incrementally rebuilt providers and a diagnostic Swift
+      runtime overlay.
+    screenshots:
+      - url: https://github.com/user-attachments/assets/9df3fb95-438e-4f9e-8c40-be0f1af7e064
+        caption: Weather displays current conditions and temperature in the saved location sidebar
 ---
