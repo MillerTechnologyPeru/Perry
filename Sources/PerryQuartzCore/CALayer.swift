@@ -160,6 +160,8 @@ final class LayerState {
     var layoutManager: NSObject?
     var constraints: [CAConstraint] = []
     var needsLayoutOnGeometryChange = false
+    var contentsCDRStrength: CGFloat = 0
+    var contentsEDRStrength: CGFloat = 0
 
     deinit {
         for color in [backgroundColor, borderColor, shadowColor, backing, contentsMultiplyColor] { if let color { CG.release(color) } }
@@ -248,6 +250,7 @@ final class LayerState {
         let copy = LayerState()
         copy.viewSublayerGeometryFlipped = viewSublayerGeometryFlipped
         copy.needsLayoutOnGeometryChange = needsLayoutOnGeometryChange
+        (copy.contentsCDRStrength, copy.contentsEDRStrength) = (contentsCDRStrength, contentsEDRStrength)
         (copy.bounds, copy.position, copy.anchorPoint, copy.zPosition) = (bounds, position, anchorPoint, zPosition)
         (copy.transform3D, copy.sublayerTransform, copy.hidden, copy.opacity) = (transform3D, sublayerTransform, hidden, opacity)
         (copy.geometryFlipped, copy.autoresizingMask) = (geometryFlipped, autoresizingMask)
@@ -558,6 +561,16 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
     }
     @ObjCMethod("contentsMaximumDesiredEDR") func contentsMaximumDesiredEDR() -> CGFloat { state.contentsMaximumDesiredEDR }
     @ObjCMethod("setContentsMaximumDesiredEDR:") func setContentsMaximumDesiredEDR(_ edr: CGFloat) { state.contentsMaximumDesiredEDR = edr }
+    @ObjCMethod("contentsCDRStrength")
+    final func contentsCDRStrength() -> CGFloat { state.contentsCDRStrength }
+    @ObjCMethod("setContentsCDRStrength:")
+    final func setContentsCDRStrength(_ strength: CGFloat) { changed { state.contentsCDRStrength = strength } }
+
+    @ObjCMethod("contentsEDRStrength")
+    final func contentsEDRStrength() -> CGFloat { state.contentsEDRStrength }
+    @ObjCMethod("setContentsEDRStrength:")
+    final func setContentsEDRStrength(_ strength: CGFloat) { changed { state.contentsEDRStrength = strength } }
+
     @ObjCMethod("preferredDynamicRange") final func preferredDynamicRange() -> String { state.dynamicRange.preferredRange }
     @ObjCMethod("setPreferredDynamicRange:")
     final func setPreferredDynamicRange(_ range: String?) {
