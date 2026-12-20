@@ -108,32 +108,11 @@ public func CGContextDrawTiledImage(_ context: Ref?, _ rect: CGRect, _ image: Re
     }
 }
 
-/// A copy of the image in which pixels whose every color component lies in
-/// its range, given as minimum and maximum pairs in the image's sample
-/// values (0 to 2^bitsPerComponent - 1), are transparent. Nil for a mask or
-/// an image with alpha, as CoreGraphics refuses those, and for color spaces
-/// other than gray and RGB.
+/// A copy of the image with transparent samples in the supplied ranges.
 @c(_CGImageCreateWithMaskingColors)
 public func CGImageCreateWithMaskingColors(_ image: Ref?, _ components: UnsafePointer<CGFloat>?) -> Ref? {
-    guard let state = Images.state(image), let components, !state.format.hasAlpha else { return nil }
-    let count = state.format.colorComponents
-    guard count == 1 || count == 3 else { return nil }
-    // The bitmap's 8-bit samples in the image's own range.
-    let sampleScale = Double((1 << state.format.bitsPerComponent) - 1) / 255
-    let ranges = (0..<count).map { (Double(components[$0 * 2]), Double(components[$0 * 2 + 1])) }
-    var bitmap = state.bitmap
-    bitmap.pixels.withUnsafeMutableBufferPointer { pixels in
-        for offset in stride(from: 0, to: pixels.count, by: 4) {
-            var masked = true
-            for channel in 0..<count {
-                let value = Double(pixels[offset + channel]) * sampleScale
-                if value < ranges[channel].0 || value > ranges[channel].1 {
-                    masked = false
-                    break
-                }
-            }
-            if masked { for channel in 0..<4 { pixels[offset + channel] = 0 } }
-        }
-    }
-    return Images.make(bitmap)
+    guard let state = Images.state(image), let components, !state.isMask, !state.format.hasAlpha,
+          [Int32(0), 1].contains(ColorSpaces.state(state.space)?.model ?? -1) else { return nil }
+    let ranges = (0..<(state.format.colorComponents * 2)).map { Double(components[$0]) }
+    return makeObject(CGImageObject.objCClass, CGImageObject.states, state.copy(maskingColors: ranges))
 }

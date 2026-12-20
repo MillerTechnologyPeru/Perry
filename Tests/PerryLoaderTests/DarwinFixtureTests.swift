@@ -248,7 +248,7 @@ enum DarwinFixtures {
     static var withReference: [String] {
         [
             "Abacus", "AffineGeometry", "Almanac", "Anvil", "Archivist", "Atlas", "Attic", "Babel", "Bedrock", "Bellhop", "Bellows", "BluetoothUUID", "Caliper", "Cartographer", "Chronicle", "Cipher", "Clock", "Cobweb", "Coffer", "ColorSpaceABI", "ColorValueABI", "Compositor", "Cornerstone", "Courier", "Darkroom", "Decal", "Easel",
-            "Etiquette", "Foreman", "FoundationGeometry", "FoundationObjects", "FoundationValues", "Forge", "Foundry", "Gatekeeper", "Gauge", "Glossary", "Gossamer", "Grafter", "GradientABI", "Herald", "Inventory", "Itinerary", "Keyring", "Lantern", "Launchpad", "Ledger", "Letterpress", "Lexicon",
+            "Etiquette", "Foreman", "FoundationGeometry", "FoundationObjects", "FoundationValues", "Forge", "Foundry", "Gatekeeper", "Gauge", "Glossary", "Gossamer", "Grafter", "GradientABI", "Herald", "ImageABI", "Inventory", "Itinerary", "Keyring", "Lantern", "Launchpad", "Ledger", "Letterpress", "Lexicon",
             "Logbook", "Luggage", "Menagerie", "Mosaic", "Orchard", "Overture", "Panorama", "Facet", "Lattice", "Parcel", "Parsley", "PathGeometry", "Pinion", "Thicket", "Pendulum", "Periscope", "Plumb", "QuartzMediaTiming", "QuartzPreferences", "Quill", "Quiver", "RangeArithmetic", "Relay", "Roster", "Satchel", "Scribe", "Scriptorium", "Scrivener", "Scroll", "Sculptor", "Semaphore", "Sentinel", "Shelf",
             "Sketchbook", "Sluice", "Stanza", "Stencil", "Sundial", "Switchboard", "Switchyard", "Tally", "Telegraph", "Tripwire", "Turnstile", "Typecase", "Typecast", "Vault", "Viewport", "Whittle",
         ].filter {

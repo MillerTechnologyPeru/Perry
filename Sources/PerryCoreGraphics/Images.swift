@@ -3,6 +3,7 @@ import CoreGraphicsPrivate
 import struct Foundation.Data
 import Glibc
 import PerryObjCInterop
+import Silica
 
 // Color spaces, colors, data providers and images. Pixels in any of the
 // 8-bit formats CGImageCreate takes convert to and from premultiplied RGBA,
@@ -791,13 +792,22 @@ final class ImageState: @unchecked Sendable {
     let space: Ref?
     let provider: Ref
     let shouldInterpolate: Bool
+    let renderingIntent: Int32
+    let isMask: Bool
+    let decode: [CGFloat]?
+    private let decodeStorage: UnsafeMutablePointer<CGFloat>?
+    let metadata: ImageMetadata
+    let mask: Ref?
+    let maskingColors: [Double]?
     /// The UTType of the file it was read from.
     var typeIdentifier: String?
     private var cached: Bitmap?
     /// What a canvas made to draw the image, kept for the next draw.
     var renderCache: AnyObject?
 
-    init(width: Int, height: Int, format: PixelFormat, bytesPerRow: Int, space: Ref?, provider: Ref, shouldInterpolate: Bool = true) {
+    init(width: Int, height: Int, format: PixelFormat, bytesPerRow: Int, space: Ref?, provider: Ref,
+         shouldInterpolate: Bool = true, renderingIntent: Int32 = 0, isMask: Bool = false,
+         decode: [CGFloat]? = nil, metadata: ImageMetadata? = nil, mask: Ref? = nil, maskingColors: [Double]? = nil) {
         self.width = width
         self.height = height
         self.format = format
@@ -805,85 +815,78 @@ final class ImageState: @unchecked Sendable {
         self.space = space.flatMap { ObjCRuntime.retain($0) }
         self.provider = ObjCRuntime.retain(provider)!
         self.shouldInterpolate = shouldInterpolate
+        self.renderingIntent = renderingIntent
+        self.isMask = isMask
+        self.metadata = metadata ?? ImageMetadata(space: ColorSpaces.state(space)?.descriptor, isMask: isMask)!
+        self.mask = ObjCRuntime.retain(mask)
+        self.maskingColors = maskingColors
+        self.decode = decode
+        if let decode {
+            let storage = UnsafeMutablePointer<CGFloat>.allocate(capacity: decode.count)
+            storage.initialize(from: decode, count: decode.count)
+            decodeStorage = storage
+        } else {
+            decodeStorage = nil
+        }
     }
 
     deinit {
+        if let decodeStorage {
+            decodeStorage.deinitialize(count: decode?.count ?? 0)
+            decodeStorage.deallocate()
+        }
         ObjCRuntime.release(space)
         ObjCRuntime.release(provider)
+        ObjCRuntime.release(mask)
     }
 
-    /// Whether the pixels are 8-bit RGB with premultiplied or skipped alpha
-    /// first in 32-bit little-endian words: B, G, R, A in memory, as bitmap
-    /// contexts draw for layers and as Cairo's ARGB32 surfaces keep them.
-    var isBGRA: Bool {
-        format.bitsPerComponent == 8 && format.bitsPerPixel == 32 && format.colorComponents == 3
-            && format.byteOrder == 0x2000 && (format.alphaInfo == 2 || format.alphaInfo == 6)
+    var layout: ImagePixelLayout? {
+        ImagePixelLayout(width: width, height: height, bitsPerComponent: format.bitsPerComponent,
+                         bitsPerPixel: format.bitsPerPixel, bytesPerRow: bytesPerRow,
+                         colorComponents: format.colorComponents, bitmapInfo: format.bitmapInfo, isMask: isMask)
     }
 
-    /// Whether the pixels are 8-bit premultiplied (or skipped) RGBA in memory
-    /// order: the bitmap's own layout.
-    var isRGBA: Bool {
-        format.bitsPerComponent == 8 && format.bitsPerPixel == 32 && format.colorComponents == 3
-            && (format.byteOrder == 0 || format.byteOrder == 0x4000) && (format.alphaInfo == 1 || format.alphaInfo == 5)
+    var decodePointer: UnsafePointer<CGFloat>? { decodeStorage.map { UnsafePointer($0) } }
+
+    /// A surface can use the provider's native ARGB directly when no pixel interpretation is required.
+    var canUseNativeARGB: Bool {
+        format.isNativeARGB && decode == nil && !isMask && mask == nil && maskingColors == nil
     }
 
-    /// The pixels as premultiplied RGBA.
+    func copy(layout: ImagePixelLayout? = nil, colorSpace: Ref? = nil, provider: Ref? = nil,
+              metadata: ImageMetadata? = nil, mask: Ref? = nil, maskingColors: [Double]? = nil) -> ImageState {
+        let format = layout.map { PixelFormat(bitsPerComponent: $0.bitsPerComponent, bitsPerPixel: $0.bitsPerPixel,
+                                              colorComponents: $0.colorComponents, bitmapInfo: $0.bitmapInfo) } ?? self.format
+        let state = ImageState(width: layout?.width ?? width, height: layout?.height ?? height,
+                               format: format, bytesPerRow: layout?.bytesPerRow ?? bytesPerRow,
+                               space: colorSpace ?? space, provider: provider ?? self.provider,
+                               shouldInterpolate: shouldInterpolate, renderingIntent: renderingIntent,
+                               isMask: isMask, decode: decode, metadata: metadata ?? self.metadata,
+                               mask: mask ?? self.mask, maskingColors: maskingColors ?? self.maskingColors)
+        state.typeIdentifier = typeIdentifier
+        return state
+    }
+
+    /// The pixels as premultiplied RGBA, with any coverage applied.
+    func renderedImage() -> Silica.Image? {
+        guard let layout, let bytes = DataProviders.bytes(provider) else { return nil }
+        let space = ColorSpaces.state(space)
+        guard let pixels = layout.renderedImage(Data(bytes), space: space?.descriptor, decode: decode?.map { Double($0) },
+                                                indexedTable: space?.table ?? [], base: ColorSpaces.state(space?.base)?.descriptor,
+                                                maskingColors: maskingColors) else { return nil }
+        guard let mask = Images.state(mask) else { return pixels }
+        guard let coverage = mask.renderedImage() else { return nil }
+        return applyImageMask(pixels, coverage: coverage, inverseMask: mask.isMask)
+    }
+
+    /// The pixels as premultiplied RGBA, cached for repeated draws.
     var bitmap: Bitmap {
         if let cached { return cached }
-        var bitmap = Bitmap(width: width, height: height)
-        let bytes = DataProviders.bytes(provider) ?? []
-        // The common layouts row by row, without reading each pixel's
-        // channels one by one.
-        // QuickDraw window pixmaps store A, R, G, B in that byte order.
-        let argb = format.bitsPerComponent == 8 && format.bitsPerPixel == 32 && format.colorComponents == 3
-            && (format.byteOrder == 0 || format.byteOrder == 0x4000) && (format.alphaInfo == 2 || format.alphaInfo == 6)
-        if (isBGRA || isRGBA || argb), bytes.count >= bytesPerRow * (height - 1) + width * 4 {
-            let opaque = format.alphaInfo == 5 || format.alphaInfo == 6
-            let swap = isBGRA
-            bytes.withUnsafeBytes { raw in
-                bitmap.pixels.withUnsafeMutableBytes { pixels in
-                    guard let source = raw.baseAddress?.assumingMemoryBound(to: UInt8.self),
-                          let destination = pixels.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return }
-                    for y in 0..<height {
-                        let from = source + y * bytesPerRow, to = destination + y * width * 4
-                        if argb {
-                            for x in 0..<width {
-                                let i = x * 4
-                                (to[i], to[i + 1], to[i + 2]) = (from[i + 1], from[i + 2], from[i + 3])
-                                to[i + 3] = opaque ? 255 : from[i]
-                            }
-                            continue
-                        }
-                        if !swap && !opaque {
-                            to.update(from: from, count: width * 4)
-                            continue
-                        }
-                        for x in 0..<width {
-                            let i = x * 4
-                            if swap {
-                                (to[i], to[i + 1], to[i + 2]) = (from[i + 2], from[i + 1], from[i])
-                            } else {
-                                (to[i], to[i + 1], to[i + 2]) = (from[i], from[i + 1], from[i + 2])
-                            }
-                            to[i + 3] = opaque ? 255 : from[i + 3]
-                        }
-                    }
-                }
-            }
-            cached = bitmap
-            return bitmap
-        }
-        bytes.withUnsafeBytes { raw in
-            guard let base = raw.baseAddress else { return }
-            for y in 0..<height {
-                for x in 0..<width {
-                    let offset = y * bytesPerRow + x * format.bytesPerPixel
-                    guard offset + format.bytesPerPixel <= raw.count else { continue }
-                    let (r, g, b, a) = format.read(base + offset)
-                    let i = (y * width + x) * 4
-                    (bitmap.pixels[i], bitmap.pixels[i + 1], bitmap.pixels[i + 2], bitmap.pixels[i + 3]) = (r, g, b, a)
-                }
-            }
+        let bitmap: Bitmap
+        if let image = renderedImage() {
+            bitmap = Bitmap(width: width, height: height, pixels: Array(image.data))
+        } else {
+            bitmap = Bitmap(width: width, height: height)
         }
         cached = bitmap
         return bitmap
@@ -933,51 +936,90 @@ enum Images {
 
 @c(_CGImageGetTypeID) public func CGImageGetTypeID() -> UInt { TypeIDs.image }
 
-@c(_CGImageCreate)
+func createProviderImage(width: Int, height: Int, bits: Int, pixelBits: Int, row: Int, space: Ref?,
+                         info: UInt32, provider: Ref?, decode: UnsafePointer<CGFloat>?, interpolate: Bool,
+                         intent: Int32, isMask: Bool = false, headroom: Float? = nil) -> Ref? {
+    guard let provider, isMask || space != nil,
+          let layout = ImagePixelLayout(width: width, height: height, bitsPerComponent: bits, bitsPerPixel: pixelBits,
+                                        bytesPerRow: row, colorComponents: isMask ? 1 : ColorSpaces.state(space)?.components ?? 0,
+                                        bitmapInfo: info, isMask: isMask),
+          width <= Int.max / 4 / height,
+          let metadata = ImageMetadata(space: ColorSpaces.state(space)?.descriptor, isMask: isMask, headroom: headroom) else { return nil }
+    let format = PixelFormat(bitsPerComponent: bits, bitsPerPixel: pixelBits, colorComponents: layout.colorComponents, bitmapInfo: info)
+    let ranges = decode.map { Array(UnsafeBufferPointer(start: $0, count: layout.colorComponents * 2)) }
+    let state = ImageState(width: width, height: height, format: format, bytesPerRow: row, space: space,
+                           provider: provider, shouldInterpolate: interpolate, renderingIntent: intent, isMask: isMask,
+                           decode: ranges, metadata: metadata)
+    return makeObject(CGImageObject.objCClass, CGImageObject.states, state)
+}
+
+@c(perry_native_CGImageCreate)
 public func CGImageCreate(_ width: Int, _ height: Int, _ bitsPerComponent: Int, _ bitsPerPixel: Int, _ bytesPerRow: Int, _ space: Ref?,
                           _ bitmapInfo: UInt32, _ provider: Ref?, _ decode: UnsafePointer<CGFloat>?, _ shouldInterpolate: Bool,
                           _ intent: Int32) -> Ref? {
-    guard let provider, width > 0, height > 0 else { return nil }
-    let components = ColorSpaces.state(space)?.components ?? (bitmapInfo & 0x1f == 7 ? 0 : 3)
-    let format = PixelFormat(bitsPerComponent: bitsPerComponent, bitsPerPixel: bitsPerPixel, colorComponents: max(components, 1),
-                             bitmapInfo: bitmapInfo)
-    guard format.isSupported || bitmapInfo & 0x1f == 7 else { return nil }
-    return makeObject(CGImageObject.objCClass, CGImageObject.states,
-                      ImageState(width: width, height: height, format: format, bytesPerRow: bytesPerRow, space: space, provider: provider,
-                                 shouldInterpolate: shouldInterpolate))
+    createProviderImage(width: width, height: height, bits: bitsPerComponent, pixelBits: bitsPerPixel, row: bytesPerRow,
+                        space: space, info: bitmapInfo, provider: provider, decode: decode, interpolate: shouldInterpolate, intent: intent)
 }
+
+// After the eight integer registers, arm64 Darwin packs the decode pointer,
+// interpolation byte, and four-byte rendering intent into two stack slots.
+// Linux assigns each scalar its own slot. Unpack the final Darwin slot before
+// entering the native implementation.
+#if arch(arm64)
+@c(_CGImageCreate)
+public func darwinImageCreate(_ width: Int, _ height: Int, _ bits: Int, _ pixelBits: Int, _ row: Int, _ space: Ref?,
+                              _ info: UInt32, _ provider: Ref?, _ decode: UnsafePointer<CGFloat>?, _ options: UInt64) -> Ref? {
+    CGImageCreate(width, height, bits, pixelBits, row, space, info, provider, decode,
+                  options & 0xff != 0, Int32(bitPattern: UInt32(truncatingIfNeeded: options >> 32)))
+}
+#else
+@c(_CGImageCreate)
+public func darwinImageCreate(_ width: Int, _ height: Int, _ bits: Int, _ pixelBits: Int, _ row: Int, _ space: Ref?,
+                              _ info: UInt32, _ provider: Ref?, _ decode: UnsafePointer<CGFloat>?, _ interpolate: Bool,
+                              _ intent: Int32) -> Ref? {
+    CGImageCreate(width, height, bits, pixelBits, row, space, info, provider, decode, interpolate, intent)
+}
+#endif
 
 @c(_CGImageMaskCreate)
 public func CGImageMaskCreate(_ width: Int, _ height: Int, _ bitsPerComponent: Int, _ bitsPerPixel: Int, _ bytesPerRow: Int,
                               _ provider: Ref?, _ decode: UnsafePointer<CGFloat>?, _ shouldInterpolate: Bool) -> Ref? {
-    CGImageCreate(width, height, bitsPerComponent, bitsPerPixel, bytesPerRow, nil, 7, provider, decode, shouldInterpolate, 0)
+    createProviderImage(width: width, height: height, bits: bitsPerComponent, pixelBits: bitsPerPixel, row: bytesPerRow,
+                        space: nil, info: 0, provider: provider, decode: decode, interpolate: shouldInterpolate, intent: 0, isMask: true)
 }
 
-@c(_CGImageCreateCopy) public func CGImageCreateCopy(_ image: Ref?) -> Ref? { ObjCRuntime.retain(image) }
+@c(_CGImageCreateCopy)
+public func CGImageCreateCopy(_ image: Ref?) -> Ref? {
+    Images.state(image).map { makeObject(CGImageObject.objCClass, CGImageObject.states, $0.copy()) }
+}
 
-/// The image in another color space of the same model: the image itself,
-/// as its samples stay what they are and colors are not matched here.
 @c(_CGImageCreateCopyWithColorSpace)
-public func CGImageCreateCopyWithColorSpace(_ image: Ref?, _ space: Ref?) -> Ref? { ObjCRuntime.retain(image) }
+public func CGImageCreateCopyWithColorSpace(_ image: Ref?, _ space: Ref?) -> Ref? {
+    guard let state = Images.state(image), !state.isMask, let space,
+          let descriptor = ColorSpaces.state(space)?.descriptor,
+          ColorSpaces.state(state.space)?.model == descriptor.model, state.format.colorComponents == descriptor.components else { return nil }
+    return makeObject(CGImageObject.objCClass, CGImageObject.states, state.copy(colorSpace: space))
+}
 
-/// The rect is in pixels from the top-left, clipped to the image.
+/// The rectangle is in pixels from the top-left, clipped to the image.
 @DarwinC("_CGImageCreateWithImageInRect")
 public func CGImageCreateWithImageInRect(_ image: Ref?, _ rect: CGRect) -> Ref? {
-    guard let state = Images.state(image) else { return nil }
-    let r = CGRectIntegral(CGRectIntersection(CGRectStandardize(rect), CGRect(origin: CGPoint(x: 0, y: 0),
-                                                                              size: CGSize(width: CGFloat(state.width), height: CGFloat(state.height)))))
-    guard !CGRectIsEmpty(r) else { return nil }
-    let x0 = Int(r.origin.x), y0 = Int(r.origin.y), w = Int(r.size.width), h = Int(r.size.height)
-    let source = state.bitmap
-    var cropped = Bitmap(width: w, height: h)
-    for y in 0..<h {
-        for x in 0..<w {
-            let s = ((y0 + y) * source.width + x0 + x) * 4, d = (y * w + x) * 4
-            for c in 0..<4 { cropped.pixels[d + c] = source.pixels[s + c] }
-        }
-    }
-    let format = state.format == .rgbx || state.format.alphaInfo == 5 ? PixelFormat.rgbx : .rgbaPremultiplied
-    return Images.make(cropped, format: format)
+    guard let state = Images.state(image), let layout = state.layout,
+          let crop = layout.cropped(x: Double(rect.origin.x), y: Double(rect.origin.y), width: Double(rect.size.width),
+                                    height: Double(rect.size.height)) else { return nil }
+    let provider = DataProviders.make(storage: DataProviderStorage(read: {
+        DataProviders.bytes(state.provider).flatMap { layout.cropData(Data($0), layout: crop.layout, x: crop.x, y: crop.y) }
+    }), info: nil)
+    defer { ObjCRuntime.release(provider) }
+    return makeObject(CGImageObject.objCClass, CGImageObject.states, state.copy(layout: crop.layout, provider: provider))
+}
+
+@c(_CGImageCreateWithMask)
+public func CGImageCreateWithMask(_ image: Ref?, _ mask: Ref?) -> Ref? {
+    guard let state = Images.state(image), !state.isMask, let mask,
+          let maskState = Images.state(mask),
+          maskState.isMask || (ColorSpaces.state(maskState.space)?.model == 0 && !maskState.format.hasAlpha) else { return nil }
+    return makeObject(CGImageObject.objCClass, CGImageObject.states, state.copy(mask: mask))
 }
 
 @c(_CGImageGetWidth) public func CGImageGetWidth(_ image: Ref?) -> Int { Images.state(image)?.width ?? 0 }
@@ -988,7 +1030,7 @@ public func CGImageCreateWithImageInRect(_ image: Ref?, _ rect: CGRect) -> Ref? 
 @c(_CGImageGetHeadroom)
 public func CGImageGetHeadroom(_ image: Ref?, _ headroom: UnsafeMutablePointer<Float>?) -> Bool {
     guard image != nil else { return false }
-    headroom?.pointee = 1
+    headroom?.pointee = Images.state(image)?.metadata.headroom ?? 0
     return true
 }
 
@@ -998,13 +1040,13 @@ public func CGImageGetHeadroom(_ image: Ref?, _ headroom: UnsafeMutablePointer<F
 @c(_CGImageGetColorSpace) public func CGImageGetColorSpace(_ image: Ref?) -> Ref? { Images.state(image)?.space }
 @c(_CGImageGetAlphaInfo) public func CGImageGetAlphaInfo(_ image: Ref?) -> UInt32 { Images.state(image)?.format.alphaInfo ?? 0 }
 @c(_CGImageGetBitmapInfo) public func CGImageGetBitmapInfo(_ image: Ref?) -> UInt32 { Images.state(image)?.format.bitmapInfo ?? 0 }
-@c(_CGImageGetByteOrderInfo) public func CGImageGetByteOrderInfo(_ image: Ref?) -> UInt32 { (Images.state(image)?.format.byteOrder ?? 0) >> 12 }
-@c(_CGImageGetPixelFormatInfo) public func CGImageGetPixelFormatInfo(_ image: Ref?) -> UInt32 { 0 }
+@c(_CGImageGetByteOrderInfo) public func CGImageGetByteOrderInfo(_ image: Ref?) -> UInt32 { Images.state(image)?.format.byteOrder ?? 0 }
+@c(_CGImageGetPixelFormatInfo) public func CGImageGetPixelFormatInfo(_ image: Ref?) -> UInt32 { Images.state(image)?.layout?.pixelFormat ?? 0 }
 @c(_CGImageGetDataProvider) public func CGImageGetDataProvider(_ image: Ref?) -> Ref? { Images.state(image)?.provider }
 @c(_CGImageGetShouldInterpolate) public func CGImageGetShouldInterpolate(_ image: Ref?) -> Bool { Images.state(image)?.shouldInterpolate ?? false }
-@c(_CGImageGetRenderingIntent) public func CGImageGetRenderingIntent(_ image: Ref?) -> Int32 { 0 }
-@c(_CGImageGetDecode) public func CGImageGetDecode(_ image: Ref?) -> UnsafePointer<CGFloat>? { nil }
-@c(_CGImageIsMask) public func CGImageIsMask(_ image: Ref?) -> Bool { Images.state(image)?.format.alphaInfo == 7 }
+@c(_CGImageGetRenderingIntent) public func CGImageGetRenderingIntent(_ image: Ref?) -> Int32 { Images.state(image)?.renderingIntent ?? 0 }
+@c(_CGImageGetDecode) public func CGImageGetDecode(_ image: Ref?) -> UnsafePointer<CGFloat>? { Images.state(image)?.decodePointer }
+@c(_CGImageIsMask) public func CGImageIsMask(_ image: Ref?) -> Bool { Images.state(image)?.isMask ?? false }
 
 @c(_CGImageGetUTType)
 public func CGImageGetUTType(_ image: Ref?) -> Ref? {
