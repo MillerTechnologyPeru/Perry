@@ -143,6 +143,8 @@ open class UIKeyCommand: UICommand {
     private var keyInput: String?
     private var flags = 0
     private var priority = false
+    private var automaticLocalization = true
+    private var automaticMirroring = true
 
     @ObjCMethod("init") public required init() { super.init() }
 
@@ -177,6 +179,10 @@ open class UIKeyCommand: UICommand {
         return flags == modifiers || (modifiers & control != 0 && flags == ((modifiers & ~control) | command))
     }
 
+    @ObjCMethod("allowsAutomaticLocalization") func allowsAutomaticLocalization() -> Bool { automaticLocalization }
+    @ObjCMethod("setAllowsAutomaticLocalization:") func setAllowsAutomaticLocalization(_ allows: Bool) { automaticLocalization = allows }
+    @ObjCMethod("allowsAutomaticMirroring") func allowsAutomaticMirroring() -> Bool { automaticMirroring }
+    @ObjCMethod("setAllowsAutomaticMirroring:") func setAllowsAutomaticMirroring(_ allows: Bool) { automaticMirroring = allows }
     @ObjCMethod("input") func input() -> String? { keyInput }
     @ObjCMethod("modifierFlags") func modifierFlags() -> Int { flags }
     @ObjCMethod("wantsPriorityOverSystemBehavior") func wantsPriorityOverSystemBehavior() -> Bool { priority }
