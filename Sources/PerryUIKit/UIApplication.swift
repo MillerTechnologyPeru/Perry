@@ -130,7 +130,12 @@ open class UIApplication: UIResponder {
     @ObjCMethod("presentLocalNotificationNow:") func presentLocalNotificationNow(_ notification: NSObject?) {}
 
     /// The text size the user prefers: the default, large.
-    @ObjCMethod("preferredContentSizeCategory") func preferredContentSizeCategory() -> String { "UICTContentSizeCategoryL" }
+    @ObjCClassMethod("_defaultContentSizeCategory")
+    static func defaultContentSizeCategory() -> String { ContentSizeCategories.UIContentSizeCategoryLarge }
+
+    @ObjCMethod("preferredContentSizeCategory") func preferredContentSizeCategory() -> String {
+        UIApplication.defaultContentSizeCategory()
+    }
 
     /// A finger another provider puts on the screen, at a point in the
     /// screen's coordinates as the display shows it (GameController's, for
