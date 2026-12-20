@@ -1,4 +1,5 @@
 import CPerryCoreGraphics
+import Glibc
 import PerryObjCInterop
 
 /// The callbacks registered by a custom CoreGraphics drawing backend. The
@@ -134,6 +135,9 @@ final class DelegateGraphicsState {
     let operation: Int32
     let patternPhase: CGSize
     let clipStack: DelegateClipStack?
+    let options: DelegateGraphicsOptions
+    let shadow: DelegateShadowStyle?
+    let dash: DelegateDash?
 
     init(canvas: Canvas, context: Ref) {
         transform = .allocate(capacity: 1)
@@ -153,6 +157,10 @@ final class DelegateGraphicsState {
         operation = CGContextGetCompositeOperation(context)
         patternPhase = CGSize(width: CGFloat(canvas.patternPhase.0), height: CGFloat(canvas.patternPhase.1))
         clipStack = Contexts.state(context)?.delegate?.clipStack
+        options = Contexts.state(context)?.delegateOptions ?? DelegateGraphicsOptions()
+        shadow = canvas.shadowDescription.map { DelegateShadowStyle(dx: $0.dx, dy: $0.dy, blur: $0.blur, rgba: $0.rgba) }
+        let pattern = canvas.dash
+        dash = pattern.lengths.isEmpty ? nil : DelegateDash(phase: pattern.phase, lengths: pattern.lengths)
     }
 
     init(copy: DelegateGraphicsState) {
@@ -165,6 +173,9 @@ final class DelegateGraphicsState {
         miterLimit = copy.miterLimit; antialias = copy.antialias; fontSize = copy.fontSize
         textMode = copy.textMode; operation = copy.operation; patternPhase = copy.patternPhase
         clipStack = copy.clipStack
+        options = copy.options
+        shadow = copy.shadow
+        dash = copy.dash
     }
 
     deinit {
@@ -414,4 +425,109 @@ public func CGClipStackGetClipAtIndex(_ stack: Ref?, _ index: Int) -> Ref? {
         return CGRect(origin: CGPoint(x: .infinity, y: .infinity), size: CGSize(width: 0, height: 0))
     }
     return clip.rect
+}
+
+/// Additional context properties used by a delegate's rendering state.
+struct DelegateGraphicsOptions {
+    var softMask: NSObject?
+    var fontRenderingStyle: Int32 = 1
+    var drawsBitmapRuns = true
+    var headroom: Float = 1
+    var interpolation: Int32 = 0
+}
+
+final class DelegateDash {
+    let phase: CGFloat
+    let lengths: UnsafeMutablePointer<CGFloat>
+    let count: Int
+
+    init(phase: Double, lengths: [Double]) {
+        self.phase = CGFloat(phase)
+        count = lengths.count
+        self.lengths = .allocate(capacity: count)
+        for (index, length) in lengths.enumerated() { self.lengths[index] = CGFloat(length) }
+    }
+    deinit { lengths.deallocate() }
+}
+
+final class DelegateShadowStyle {
+    private static let lock = Lock()
+    nonisolated(unsafe) private static var nextIdentifier: UInt32 = 0
+    let identifier: UInt32
+    let color: Ref
+    let data: UnsafeMutablePointer<CGFloat>
+
+    init(dx: Double, dy: Double, blur: Double, rgba: (Double, Double, Double, Double)) {
+        identifier = Self.lock.withLock {
+            Self.nextIdentifier &+= 1
+            if Self.nextIdentifier == 0 { Self.nextIdentifier = 1 }
+            return Self.nextIdentifier
+        }
+        color = CGColorCreateGenericRGB(CGFloat(rgba.0), CGFloat(rgba.1), CGFloat(rgba.2), CGFloat(rgba.3))
+        // CoreGraphics shadow style data starts with flags, followed by
+        // elevation, angle, opacity, distance, blur and scale.
+        let values = [0, 45, atan2(dy, dx) * 180 / Double.pi + 180, 2.0 / 3, hypot(dx, dy), blur, 1]
+        data = .allocate(capacity: values.count)
+        for (index, value) in values.enumerated() { data[index] = CGFloat(value) }
+    }
+    deinit {
+        data.deallocate()
+        ObjCRuntime.release(color)
+    }
+}
+
+@c(_CGGStateGetSoftMask)
+public func CGGStateGetSoftMask(_ state: Ref?) -> Ref? { DelegateGraphicsState.from(state)?.options.softMask?.objcObject }
+
+@c(_CGGStateGetStyle)
+public func CGGStateGetStyle(_ state: Ref?) -> Ref? {
+    DelegateGraphicsState.from(state)?.shadow.map { Unmanaged.passUnretained($0).toOpaque() }
+}
+
+private func style(_ value: Ref?) -> DelegateShadowStyle? {
+    value.map { Unmanaged<DelegateShadowStyle>.fromOpaque($0).takeUnretainedValue() }
+}
+
+@c(_CGStyleGetIdentifier) public func CGStyleGetIdentifier(_ value: Ref?) -> UInt32 { style(value)?.identifier ?? 0 }
+@c(_CGStyleGetType) public func CGStyleGetType(_ value: Ref?) -> Int32 { value == nil ? 0 : 1 }
+@c(_CGStyleGetData) public func CGStyleGetData(_ value: Ref?) -> UnsafeRawPointer? { style(value).map { UnsafeRawPointer($0.data) } }
+@c(_CGStyleGetColor) public func CGStyleGetColor(_ value: Ref?) -> Ref? { style(value)?.color }
+@c(_CGStyleGetDrawOrdering) public func CGStyleGetDrawOrdering(_ value: Ref?) -> Int32 { 1 }
+
+@c(_CGGStateGetLineDash)
+public func CGGStateGetLineDash(_ state: Ref?) -> Ref? {
+    DelegateGraphicsState.from(state)?.dash.map { Unmanaged.passUnretained($0).toOpaque() }
+}
+
+@c(_CGDashGetPattern)
+public func CGDashGetPattern(_ dash: Ref?, _ phase: UnsafeMutablePointer<CGFloat>?, _ count: UnsafeMutablePointer<Int>?) -> UnsafePointer<CGFloat>? {
+    let value = dash.map { Unmanaged<DelegateDash>.fromOpaque($0).takeUnretainedValue() }
+    phase?.pointee = value?.phase ?? 0
+    count?.pointee = value?.count ?? 0
+    return value.map { UnsafePointer($0.lengths) }
+}
+
+@c(_CGGStateGetFontRenderingStyle) public func CGGStateGetFontRenderingStyle(_ state: Ref?) -> Int32 { DelegateGraphicsState.from(state)?.options.fontRenderingStyle ?? 1 }
+@c(_CGGStateGetShouldDrawBitmapRuns) public func CGGStateGetShouldDrawBitmapRuns(_ state: Ref?) -> Bool { DelegateGraphicsState.from(state)?.options.drawsBitmapRuns ?? true }
+@c(_CGGStateGetEDRTargetHeadroom) public func CGGStateGetEDRTargetHeadroom(_ state: Ref?) -> Float { DelegateGraphicsState.from(state)?.options.headroom ?? 1 }
+@c(_CGGStateGetInterpolationQuality) public func CGGStateGetInterpolationQuality(_ state: Ref?) -> Int32 { DelegateGraphicsState.from(state)?.options.interpolation ?? 0 }
+@DarwinC("_CGGStateGetFontDilation") public func CGGStateGetFontDilation(_ state: Ref?) -> CGSize { CGSize(width: 0, height: 0) }
+
+@c(_CGContextSetSoftMask) public func CGContextSetSoftMask(_ context: Ref?, _ mask: Ref?) {
+    Contexts.state(context)?.delegateOptions.softMask = mask.map { NSObject($0, ownership: .retain) }
+}
+@c(_CGContextSetFontRenderingStyle) public func CGContextSetFontRenderingStyle(_ context: Ref?, _ style: Int32) {
+    Contexts.state(context)?.delegateOptions.fontRenderingStyle = style
+}
+@c(_CGContextSetShouldDrawBitmapRuns) public func CGContextSetShouldDrawBitmapRuns(_ context: Ref?, _ draw: Bool) {
+    Contexts.state(context)?.delegateOptions.drawsBitmapRuns = draw
+}
+@c(_CGContextSetEDRTargetHeadroom) public func CGContextSetEDRTargetHeadroom(_ context: Ref?, _ headroom: Float) {
+    Contexts.state(context)?.delegateOptions.headroom = max(1, headroom)
+}
+@c(_CGContextGetEDRTargetHeadroom) public func CGContextGetEDRTargetHeadroom(_ context: Ref?) -> Float {
+    Contexts.state(context)?.delegateOptions.headroom ?? 1
+}
+@c(_CGRenderingStateGetFontRenderingStyle) public func CGRenderingStateGetFontRenderingStyle(_ state: Ref?) -> Int32 {
+    CGRenderingStateGetAllowsAntialiasing(state) ? 1 : 0
 }
