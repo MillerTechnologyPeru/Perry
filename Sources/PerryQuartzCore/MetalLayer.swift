@@ -194,6 +194,8 @@ enum MetalTrace {
 }
 
 final class MetalLayerState {
+    var edrMetadata: CAEDRMetadata?
+    var developerHUDProperties: NSObject?
     var device: NSObject?
     /// MTLPixelFormatBGRA8Unorm.
     var pixelFormat: UInt = 80
@@ -259,6 +261,18 @@ open class CAMetalLayer: CALayer {
     @ObjCMethod("setAllowsNextDrawableTimeout:") func setAllowsNextDrawableTimeout(_ allows: Bool) { metal.allowsNextDrawableTimeout = allows }
     @ObjCMethod("colorspace") func colorspace() -> UnsafeMutableRawPointer? { metal.colorspace }
     @ObjCMethod("setColorspace:") func setColorspace(_ space: UnsafeMutableRawPointer?) { metal.colorspace = space }
+
+    @ObjCMethod("EDRMetadata") func edrMetadata() -> CAEDRMetadata? { metal.edrMetadata }
+    @ObjCMethod("setEDRMetadata:") func setEDRMetadata(_ metadata: CAEDRMetadata?) { metal.edrMetadata = metadata }
+    @ObjCMethod("developerHUDProperties") func developerHUDProperties() -> NSObject? { metal.developerHUDProperties }
+    @ObjCMethod("setDeveloperHUDProperties:")
+    func setDeveloperHUDProperties(_ value: NSObject?) {
+        metal.developerHUDProperties = CoreImageMessages.object(value?.objcObject, "copy").map {
+            NSObject(objcObject: $0, ownership: .adopt)
+        }
+    }
+    /// Drawable residency sets require backend support.
+    @ObjCMethod("residencySet") func residencySet() -> NSObject? { nil }
 
     @ObjCMethod("drawableSize") func drawableSize() -> CGSize {
         if let size = metal.drawableSize { return size }

@@ -1,6 +1,7 @@
 import CPerryGeometry
 import Glibc
 import PerryObjCInterop
+import QuartzCorePrivate
 
 // CALayer: a layer tree with geometry and appearance, rendered through
 // CoreGraphics. Each of UIKit's views is backed by a layer, whose delegate
@@ -68,6 +69,7 @@ final class LayerState {
     var beginTime: Double = 0
     var timeOffset: Double = 0
     var speed: Float = 1
+    var additionalTiming = AnimationTiming()
     var transform3D = CATransform3D.identity
     var sublayerTransform = CATransform3D.identity
     var hidden = false
@@ -75,6 +77,7 @@ final class LayerState {
     /// surroundings. A view decides for its own layer, whatever is set.
     var geometryFlipped = false
     /// CAAutoresizingMask, kept as set: layers here are not laid out by it.
+    var explicitlySetKeys: Set<String> = []
     var autoresizingMask: UInt32 = 0
     var opacity: Float = 1
     var masksToBounds = false
@@ -106,7 +109,7 @@ final class LayerState {
     /// stretched here.
     var contentsScaling = "stretch"
     /// Extended dynamic range, which the compositor doesn't show: kept.
-    var wantsExtendedDynamicRangeContent = false
+    var dynamicRange = LayerDynamicRange()
     var contentsMaximumDesiredEDR: CGFloat = 1
     /// Private: the color the contents are multiplied by, and whether their
     /// alpha stands for every channel ("AAAA"), as template images are
@@ -156,7 +159,6 @@ final class LayerState {
     var animations: [(key: String, animation: CAAnimation)] = []
     var layoutManager: NSObject?
     var constraints: [CAConstraint] = []
-    var preferredDynamicRange = LayerConstants.CADynamicRangeStandard
 
     deinit {
         for color in [backgroundColor, borderColor, shadowColor, backing, contentsMultiplyColor] { if let color { CG.release(color) } }
@@ -247,6 +249,9 @@ final class LayerState {
         (copy.bounds, copy.position, copy.anchorPoint, copy.zPosition) = (bounds, position, anchorPoint, zPosition)
         (copy.transform3D, copy.sublayerTransform, copy.hidden, copy.opacity) = (transform3D, sublayerTransform, hidden, opacity)
         (copy.geometryFlipped, copy.autoresizingMask) = (geometryFlipped, autoresizingMask)
+        copy.explicitlySetKeys = explicitlySetKeys
+        (copy.beginTime, copy.timeOffset, copy.speed) = (beginTime, timeOffset, speed)
+        copy.additionalTiming = additionalTiming
         (copy.masksToBounds, copy.cornerRadius, copy.maskedCorners, copy.borderWidth) = (masksToBounds, cornerRadius, maskedCorners, borderWidth)
         LayerState.setColor(&copy.backgroundColor, backgroundColor)
         LayerState.setColor(&copy.borderColor, borderColor)
@@ -267,7 +272,7 @@ final class LayerState {
 }
 
 @ObjCClass("CALayer")
-open class CALayer: NSObject {
+open class CALayer: NSObject, CAMediaTimingProtocol {
     /// The model values.
     var state = LayerState()
 
@@ -279,6 +284,15 @@ open class CALayer: NSObject {
 
     @ObjCClassMethod("layer")
     static func layer(_ cls: ObjCClass) -> NSObject { cls.object.allocated().initialized() }
+
+    @ObjCClassMethod("layerWithRemoteClientId:")
+    static func layer(_ cls: ObjCClass, remoteClientId: UInt32) -> CALayer {
+        guard let object = ContextRegistry.remote.context(remoteClientId) else { return CALayer() }
+        let candidate = NSObject(objcObject: object, ownership: .adopt)
+        guard ObjCRuntime.isKind(object, of: CARemoteLayerClient.objCClass.pointer) else { return CALayer() }
+        let client = candidate.unsafeCast(to: CARemoteLayerClient.self)
+        return client.root.map { CALayer(layer: $0) } ?? CALayer()
+    }
 
     @ObjCMethod("init")
     public required override init() {
@@ -321,6 +335,7 @@ open class CALayer: NSObject {
     @ObjCMethod("setBounds:")
     func setBounds(_ bounds: CGRect) {
         let state = state
+        let previous = state.bounds.size
         change("bounds") {
             if state.bounds.size != bounds.size {
                 state.needsLayout = true
@@ -328,7 +343,32 @@ open class CALayer: NSObject {
             }
             state.bounds = bounds
         }
+        if previous != bounds.size { resizeSublayers(withOldSize: previous) }
     }
+
+    @ObjCMethod("resizeSublayersWithOldSize:")
+    func resizeSublayers(withOldSize size: CGSize) {
+        for child in state.sublayers { child.resize(withOldSuperlayerSize: size) }
+    }
+
+    @ObjCMethod("resizeWithOldSuperlayerSize:")
+    func resize(withOldSuperlayerSize size: CGSize) {
+        guard let parent = state.superlayer else { return }
+        let parentSize = CALayer.wrap(parent).state.bounds.size
+        let frame = state.frame
+        let mask = state.autoresizingMask
+        let x = autoresizedAxis(origin: frame.origin.x, extent: frame.size.width, oldSize: size.width, newSize: parentSize.width, mask: mask & 7)
+        let y = autoresizedAxis(origin: frame.origin.y, extent: frame.size.height, oldSize: size.height, newSize: parentSize.height, mask: mask >> 3 & 7)
+        setFrame(CGRect(origin: CGPoint(x: x.origin, y: y.origin), size: CGSize(width: x.extent, height: y.extent)))
+    }
+
+    @ObjCClassMethod("cornerCurveExpansionFactor:")
+    static func cornerCurveExpansionFactor(_ curve: String?) -> CGFloat {
+        CGFloat(QuartzCorePrivate.cornerCurveExpansionFactor(curve ?? ""))
+    }
+
+    @ObjCMethod("shouldArchiveValueForKey:")
+    func shouldArchiveValue(forKey key: String) -> Bool { state.explicitlySetKeys.contains(key) }
 
     @ObjCMethod("position") func position() -> CGPoint { state.position }
     @ObjCMethod("setPosition:") func setPosition(_ position: CGPoint) { change("position") { state.position = position } }
@@ -482,23 +522,21 @@ open class CALayer: NSObject {
     @ObjCMethod("setContentsCenter:") func setContentsCenter(_ rect: CGRect) { changed { state.contentsCenter = rect } }
     @ObjCMethod("contentsScaling") func contentsScaling() -> String { state.contentsScaling }
     @ObjCMethod("setContentsScaling:") func setContentsScaling(_ scaling: String) { state.contentsScaling = scaling }
-    @ObjCMethod("wantsExtendedDynamicRangeContent") func wantsExtendedDynamicRangeContent() -> Bool { state.wantsExtendedDynamicRangeContent }
+    @ObjCMethod("wantsExtendedDynamicRangeContent") func wantsExtendedDynamicRangeContent() -> Bool { state.dynamicRange.wantsExtendedContent }
     @ObjCMethod("setWantsExtendedDynamicRangeContent:") func setWantsExtendedDynamicRangeContent(_ wants: Bool) {
-        state.wantsExtendedDynamicRangeContent = wants
+        state.dynamicRange.wantsExtendedContent = wants
     }
     @ObjCMethod("contentsMaximumDesiredEDR") func contentsMaximumDesiredEDR() -> CGFloat { state.contentsMaximumDesiredEDR }
     @ObjCMethod("setContentsMaximumDesiredEDR:") func setContentsMaximumDesiredEDR(_ edr: CGFloat) { state.contentsMaximumDesiredEDR = edr }
-    @ObjCMethod("preferredDynamicRange") final func preferredDynamicRange() -> String { state.preferredDynamicRange }
+    @ObjCMethod("preferredDynamicRange") final func preferredDynamicRange() -> String { state.dynamicRange.preferredRange }
     @ObjCMethod("setPreferredDynamicRange:")
     final func setPreferredDynamicRange(_ range: String?) {
-        let range = range ?? LayerConstants.CADynamicRangeStandard
-        switch range {
-        case LayerConstants.CADynamicRangeAutomatic, LayerConstants.CADynamicRangeConstrainedHigh, LayerConstants.CADynamicRangeHigh:
-            state.preferredDynamicRange = range
-        default:
-            state.preferredDynamicRange = LayerConstants.CADynamicRangeStandard
-        }
+        state.dynamicRange.preferredRange = range ?? "standard"
     }
+    @ObjCMethod("toneMapMode") func toneMapMode() -> String { state.dynamicRange.toneMapMode }
+    @ObjCMethod("setToneMapMode:") func setToneMapMode(_ mode: String?) { state.dynamicRange.toneMapMode = mode ?? "automatic" }
+    @ObjCMethod("contentsHeadroom") func contentsHeadroom() -> CGFloat { CGFloat(state.dynamicRange.headroom) }
+    @ObjCMethod("setContentsHeadroom:") func setContentsHeadroom(_ value: CGFloat) { state.dynamicRange.headroom = Double(value) }
     @ObjCMethod("name") func name() -> String? { state.name }
     @ObjCMethod("setName:") func setName(_ name: String?) { state.name = name }
     @ObjCMethod("isOpaque") func isOpaque() -> Bool { state.isOpaque }
@@ -611,6 +649,7 @@ open class CALayer: NSObject {
 
     /// Changes an animatable property, running the action for it.
     func change(_ key: String, _ body: () -> Void) {
+        state.explicitlySetKeys.insert(key)
         let old = Actions.wanted(for: self) ? AnimatedValue.model(of: self, key) : nil
         body()
         if let old { Actions.run(for: self, key: key, from: old) }
@@ -872,6 +911,17 @@ open class CALayer: NSObject {
     @ObjCMethod("setTimeOffset:") func setTimeOffset(_ offset: Double) { changed { state.timeOffset = offset } }
     @ObjCMethod("speed") func speed() -> Float { state.speed }
     @ObjCMethod("setSpeed:") func setSpeed(_ speed: Float) { changed { state.speed = speed } }
+
+    @ObjCMethod("duration") func duration() -> Double { state.additionalTiming.duration }
+    @ObjCMethod("setDuration:") func setDuration(_ duration: Double) { state.additionalTiming.duration = duration }
+    @ObjCMethod("repeatCount") func repeatCount() -> Float { state.additionalTiming.repeatCount }
+    @ObjCMethod("setRepeatCount:") func setRepeatCount(_ count: Float) { state.additionalTiming.repeatCount = count }
+    @ObjCMethod("repeatDuration") func repeatDuration() -> Double { state.additionalTiming.repeatDuration }
+    @ObjCMethod("setRepeatDuration:") func setRepeatDuration(_ duration: Double) { state.additionalTiming.repeatDuration = duration }
+    @ObjCMethod("autoreverses") func autoreverses() -> Bool { state.additionalTiming.autoreverses }
+    @ObjCMethod("setAutoreverses:") func setAutoreverses(_ value: Bool) { state.additionalTiming.autoreverses = value }
+    @ObjCMethod("fillMode") func fillMode() -> String { state.additionalTiming.fillMode }
+    @ObjCMethod("setFillMode:") func setFillMode(_ mode: String?) { state.additionalTiming.fillMode = mode ?? "removed" }
 
     /// The current media time in this layer's time space, and how fast it
     /// runs against the clock: the clock's own time at rate 1 unless the

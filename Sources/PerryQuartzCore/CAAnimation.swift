@@ -1,6 +1,7 @@
 import CPerryGeometry
 import Glibc
 import PerryObjCInterop
+import QuartzCorePrivate
 
 // Core Animation's animations. A layer runs copies of those added to it
 // (CALayer.addAnimation:forKey:); each frame, the layer is drawn as it
@@ -31,6 +32,25 @@ final class AnimationState {
     var stiffness: Double = 100
     var damping: Double = 10
     var initialVelocity: Double = 0
+    var allowsOverdamping = false
+    var spring: SpringSolver {
+        SpringSolver(mass: mass, stiffness: stiffness, damping: damping, velocity: initialVelocity,
+                     allowsOverdamping: allowsOverdamping)
+    }
+
+    var timing: AnimationTiming {
+        var timing = AnimationTiming()
+        timing.beginTime = beginTime
+        timing.duration = duration
+        timing.speed = speed
+        timing.timeOffset = timeOffset
+        timing.repeatCount = repeatCount
+        timing.repeatDuration = repeatDuration
+        timing.autoreverses = autoreverses
+        timing.fillMode = fillMode
+        return timing
+    }
+
     /// When the layer was given it, and whether its delegate has heard it
     /// start.
     var added: Double = 0
@@ -38,7 +58,7 @@ final class AnimationState {
 }
 
 @ObjCClass("CAAnimation")
-open class CAAnimation: NSObject {
+open class CAAnimation: NSObject, CAMediaTimingProtocol {
     var state = AnimationState()
 
     @ObjCMethod("init") public required override init() { super.init() }
@@ -57,6 +77,7 @@ open class CAAnimation: NSObject {
                                                                                from.additive, from.cumulative)
         (to.fillMode, to.mass, to.stiffness, to.damping, to.initialVelocity) = (from.fillMode, from.mass, from.stiffness, from.damping,
                                                                                 from.initialVelocity)
+        to.allowsOverdamping = from.allowsOverdamping
         return ObjCRuntime.retain(copy.objcObject)
     }
 
@@ -143,7 +164,11 @@ open class CAAnimation: NSObject {
     @ObjCMethod("setDamping:") func setDamping(_ damping: Double) { state.damping = damping }
     @ObjCMethod("initialVelocity") func initialVelocity() -> Double { state.initialVelocity }
     @ObjCMethod("setInitialVelocity:") func setInitialVelocity(_ velocity: Double) { state.initialVelocity = velocity }
-    @ObjCMethod("settlingDuration") func settlingDuration() -> Double { Spring(state).settlingDuration }
+    @ObjCMethod("settlingDuration") func settlingDuration() -> Double { state.spring.settlingDuration }
+    @ObjCMethod("allowsOverdamping") func allowsOverdamping() -> Bool { state.allowsOverdamping }
+    @ObjCMethod("setAllowsOverdamping:") func setAllowsOverdamping(_ value: Bool) { state.allowsOverdamping = value }
+    @ObjCMethod("perceptualDuration") func perceptualDuration() -> Double { state.spring.perceptualDuration }
+    @ObjCMethod("bounce") func bounce() -> Double { state.spring.bounce }
 
     /// CAAction: an animation run for a key adds itself to the layer.
     @ObjCMethod("runActionForKey:object:arguments:")
@@ -178,9 +203,12 @@ open class CASpringAnimation: CABasicAnimation {
     @ObjCMethod("initWithPerceptualDuration:bounce:")
     public required init(perceptualDuration duration: Double, bounce: Double) {
         super.init()
-        state.mass = 1
-        state.stiffness = pow(2 * .pi / max(duration, 0.01), 2)
-        state.damping = 4 * .pi * (1 - min(max(bounce, -1), 1)) / max(duration, 0.01)
+        let spring = SpringSolver.perceptual(duration: duration, bounce: bounce)
+        state.mass = spring.mass
+        state.stiffness = spring.stiffness
+        state.damping = spring.damping
+        state.allowsOverdamping = spring.allowsOverdamping
+        state.duration = spring.settlingDuration
     }
 }
 
@@ -201,13 +229,8 @@ open class CAMediaTimingFunction: NSObject {
     @ObjCMethod("init") public required override init() { super.init() }
 
     static func points(named name: String) -> (Double, Double, Double, Double) {
-        switch name {
-        case "easeIn": return (0.42, 0, 1, 1)
-        case "easeOut": return (0, 0, 0.58, 1)
-        case "easeInEaseOut": return (0.42, 0, 0.58, 1)
-        case "default": return (0.25, 0.1, 0.25, 1)
-        default: return (0, 0, 1, 1)
-        }
+        let curve = BezierCurve.named(name) ?? BezierCurve(x1: 0, y1: 0, x2: 1, y2: 1)
+        return (curve.x1, curve.y1, curve.x2, curve.y2)
     }
 
     static func named(_ name: String) -> CAMediaTimingFunction {
@@ -248,51 +271,7 @@ open class CAMediaTimingFunction: NSObject {
     /// The eased progress at `t`: the curve's y where its x is `t`.
     func value(at t: Double) -> Double {
         let (x1, y1, x2, y2) = state.points
-        if x1 == y1, x2 == y2 { return t }
-        func bezier(_ s: Double, _ p1: Double, _ p2: Double) -> Double {
-            let u = 1 - s
-            return 3 * u * u * s * p1 + 3 * u * s * s * p2 + s * s * s
-        }
-        // x(s) is increasing; find s for t by bisection.
-        var low = 0.0, high = 1.0, s = t
-        for _ in 0..<40 {
-            s = (low + high) / 2
-            if bezier(s, x1, x2) < t { low = s } else { high = s }
-        }
-        return bezier(s, y1, y2)
-    }
-}
-
-/// A damped spring from 0 to 1, as CASpringAnimation's progress.
-struct Spring {
-    let mass, stiffness, damping, velocity: Double
-
-    init(_ state: AnimationState) {
-        (mass, stiffness, damping, velocity) = (max(state.mass, 0.0001), max(state.stiffness, 0.0001), max(state.damping, 0),
-                                                state.initialVelocity)
-    }
-
-    /// The displacement at `t` seconds.
-    func value(at t: Double) -> Double {
-        let omega = (stiffness / mass).squareRoot(), zeta = damping / (2 * (stiffness * mass).squareRoot())
-        if zeta < 1 {
-            let damped = omega * (1 - zeta * zeta).squareRoot()
-            let decay = exp(-zeta * omega * t)
-            return 1 - decay * (cos(damped * t) + (zeta * omega - velocity) / damped * sin(damped * t))
-        }
-        // Critically damped, or heavier, settling without overshoot.
-        return 1 - exp(-omega * t) * (1 + (omega - velocity) * t)
-    }
-
-    /// How long until it stays within a thousandth of the end.
-    var settlingDuration: Double {
-        var settled = 0.0
-        var t = 0.0
-        while t < 30 {
-            if abs(1 - value(at: t)) > 0.001 { settled = t + 1.0 / 60 }
-            t += 1.0 / 60
-        }
-        return settled
+        return BezierCurve(x1: x1, y1: y1, x2: x2, y2: y2).value(at: t)
     }
 }
 

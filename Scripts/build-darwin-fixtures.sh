@@ -166,6 +166,7 @@ for src in Tests/Fixtures/Darwin/*/; do
     grep -q '<expat.h>' $sources && libraries="$libraries -lexpat"
     grep -q '<iconv.h>' $sources && libraries="$libraries -liconv"
     grep -q '<PushKit/' $sources && frameworks="$frameworks -framework PushKit"
+    grep -q '<QuartzCore/' $sources && frameworks="$frameworks -framework QuartzCore"
     grep -q '<CoreData/' $sources && frameworks="$frameworks -framework CoreData"
     grep -q '<Security/' $sources && frameworks="$frameworks -framework Security"
     grep -q '<CoreBluetooth/' $sources && frameworks="$frameworks -framework CoreBluetooth"

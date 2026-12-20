@@ -1,6 +1,7 @@
 import CPerryGeometry
 import Glibc
 import PerryObjCInterop
+import QuartzCorePrivate
 
 // The other layer classes and the display link: CAEAGLLayer, which OpenGL
 // ES contexts give storage from and present into (UIKit's EAGLContext),
@@ -268,8 +269,7 @@ open class CADisplayLink: NSObject {
 
     @ObjCMethod("setPreferredFrameRateRange:", types: "v28@0:8{CAFrameRateRange=fff}16")
     func setPreferredFrameRateRange(_ range: CAFrameRateRange) {
-        let rate = range.preferred > 0 ? range.preferred : range.maximum
-        setPreferredFramesPerSecond(Int(rate.rounded()))
+        setPreferredFramesPerSecond(FrameClock.framesPerSecond(minimum: range.minimum, maximum: range.maximum, preferred: range.preferred))
     }
 
     @ObjCMethod("frameInterval") func frameInterval() -> Int { state.preferredFramesPerSecond > 0 ? max(60 / state.preferredFramesPerSecond, 1) : 1 }
@@ -286,6 +286,9 @@ enum LayerConstants {
     static let CADynamicRangeStandard = "standard"
     static let CADynamicRangeConstrainedHigh = "constrainedHigh"
     static let CADynamicRangeHigh = "high"
+    static let CAToneMapModeAutomatic = "automatic"
+    static let CAToneMapModeNever = "never"
+    static let CAToneMapModeIfSupported = "ifSupported"
     static let kCAGravityCenter = "center"
     static let kCAGravityTop = "top"
     static let kCAGravityBottom = "bottom"
@@ -412,7 +415,7 @@ enum FilterNames {
     static let kCAFilterInputRedValues = "inputRedValues"
     static let kCAFilterInputValues = "inputValues"
     static let kCAContentsFormatA8 = "A8"
-    static let kCAContentsFormatAutomatic = "automatic"
+    static let kCAContentsFormatAutomatic = "Automatic"
     static let kCAContentsScalingRepeat = "repeat"
     static let kCAContentsScalingStretch = "stretch"
     static let kCALayerContentsSwizzleRGBA = "RGBA"

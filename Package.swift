@@ -768,7 +768,8 @@ let package = Package(
         .target(
             name: "PerryQuartzCore",
             dependencies: ["CPerryGeometry", "PerryInterface", "PerryObjCInterop", .product(name: "SDL3Swift", package: "SDL"),
-                           .product(name: "CacaoRender", package: "Cacao"), .product(name: "CacaoSDLRenderer", package: "Cacao")],
+                           .product(name: "CacaoRender", package: "Cacao"), .product(name: "CacaoSDLRenderer", package: "Cacao"),
+                           .product(name: "QuartzCorePrivate", package: "frameworks")],
             plugins: ["PerryProviderPlugin"]
         ),
         // Core Text's lines, runs and typesetters, over SwiftText, which
