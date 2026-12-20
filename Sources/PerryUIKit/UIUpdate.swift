@@ -22,6 +22,56 @@ import PerryObjCInterop
 /// none here.
 @c(__UICurrentHitTestContext) public func _UICurrentHitTestContext() -> UnsafeMutableRawPointer? { nil }
 
+/// Idle observers run after the scheduled UIKit work has committed.
+enum UpdateIdleObservers {
+    static let lock = Lock()
+    nonisolated(unsafe) private static var observers: [NSObject] = []
+
+    static func register(_ observer: NSObject) {
+        lock.withLock {
+            if !observers.contains(where: { $0.objcObject == observer.objcObject }) {
+                observers.append(observer)
+            }
+        }
+        Updates.schedule()
+    }
+
+    static func unregister(_ observer: UnsafeMutableRawPointer) {
+        lock.withLock { observers.removeAll { $0.objcObject == observer } }
+    }
+
+    static func notify() {
+        let snapshot = lock.withLock { observers }
+        let nanoseconds = UInt64((Clock.now + 0.002) * 1e9)
+        #if arch(i386) || arch(x86_64)
+        let deadline = nanoseconds
+        #else
+        let deadline = nanoseconds / 125 * 3 + nanoseconds % 125 * 3 / 125
+        #endif
+        for observer in snapshot where observer.responds(to: "_updateCycleIdleUntil:") {
+            let registered = lock.withLock { observers.contains(where: { $0.objcObject == observer.objcObject }) }
+            if registered { observer.sendUpdateCycleIdle(until: deadline) }
+        }
+    }
+}
+
+@c(__UIUpdateCycleRegisterIdleObserver)
+public func UIUpdateCycleRegisterIdleObserver(_ observer: UnsafeMutableRawPointer?) {
+    guard let observer else { return }
+    UpdateIdleObservers.register(NSObject(objcObject: observer, ownership: .retain))
+}
+
+@c(__UIUpdateCycleUnregisterIdleObserver)
+public func UIUpdateCycleUnregisterIdleObserver(_ observer: UnsafeMutableRawPointer?) {
+    guard let observer else { return }
+    UpdateIdleObservers.unregister(observer)
+}
+
+extension NSObject {
+    @ObjCMethod("_updateCycleIdleUntil:")
+    func sendUpdateCycleIdle(until deadline: UInt64)
+}
+
 // MARK: - Update sequence
 
 /// UIKit's update sequence: its phases' items in order, as a linked list
