@@ -41,6 +41,8 @@ final class ContextState: @unchecked Sendable {
     var onRelease: (() -> Void)?
     // A context-wide permission, independent of the saved graphics state.
     var allowsDithering = true
+    var delegate: DelegateDrawingContext?
+    var graphicsSnapshot: DelegateGraphicsState?
 
     init?(width: Int, height: Int, bytesPerRow: Int, format: PixelFormat, space: Ref, data: UnsafeMutableRawPointer, ownsData: Bool) {
         let cairoLayout = format.isNativeARGB && bytesPerRow == width * 4
@@ -70,6 +72,22 @@ final class ContextState: @unchecked Sendable {
         } else {
             layout = .other
         }
+    }
+
+    /// A callback context uses Silica for path construction and state. Its
+    /// drawing is sent to the delegate rather than to bitmap memory.
+    init?(delegate: Ref, space: Ref) {
+        guard let canvas = Canvas(width: 1, height: 1), let memory = malloc(1) else { return nil }
+        width = 0; height = 0; bytesPerRow = 0
+        format = PixelFormat(bitsPerComponent: 8, bitsPerPixel: 32, colorComponents: 3, bitmapInfo: 2)
+        self.space = ObjCRuntime.retain(space)!
+        self.data = memory
+        ownsData = true
+        self.canvas = canvas
+        pdf = nil
+        direct = true
+        layout = .other
+        self.delegate = DelegateDrawingContext(delegate)
     }
 
     /// A PDF context: the writer's pages are its canvases. It has no
@@ -239,7 +257,7 @@ enum Contexts {
     static func state(_ context: Ref?) -> ContextState? { CGContextObject.states[context] }
 
     /// A bitmap context's state; nil for a PDF context, which has no bitmap.
-    static func bitmap(_ context: Ref?) -> ContextState? { state(context).flatMap { $0.pdf == nil ? $0 : nil } }
+    static func bitmap(_ context: Ref?) -> ContextState? { state(context).flatMap { $0.pdf == nil && $0.delegate == nil ? $0 : nil } }
 
     /// The canvas, for state changes that need no painting.
     static func canvas(_ context: Ref?) -> Canvas? { state(context)?.canvas }
@@ -460,7 +478,8 @@ public func CGContextSetCTM(_ context: Ref?, _ transform: CGAffineTransform) {
 /// translations and scales affect only the current CTM.
 @DarwinC("_CGContextGetBaseCTM")
 public func CGContextGetBaseCTM(_ context: Ref?) -> CGAffineTransform {
-    CGAffineTransform(a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0)
+    if let delegate = Contexts.state(context)?.delegate { return delegate.baseTransform.pointee }
+    return CGAffineTransform(a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0)
 }
 
 @DarwinC("_CGContextGetCTM")
@@ -620,14 +639,31 @@ public func CGContextPathContainsPoint(_ context: Ref?, _ point: CGPoint, _ mode
 
 // MARK: Painting
 
-@c(_CGContextFillPath) public func CGContextFillPath(_ context: Ref?) { Contexts.paint(context) { $0.fillPath(evenOdd: false) } }
-@c(_CGContextEOFillPath) public func CGContextEOFillPath(_ context: Ref?) { Contexts.paint(context) { $0.fillPath(evenOdd: true) } }
-@c(_CGContextStrokePath) public func CGContextStrokePath(_ context: Ref?) { Contexts.paint(context) { $0.strokePath() } }
-@c(_CGContextDrawPath) public func CGContextDrawPath(_ context: Ref?, _ mode: Int32) { Contexts.paint(context) { $0.drawPath(mode) } }
+@c(_CGContextFillPath) public func CGContextFillPath(_ context: Ref?) { CGContextDrawPath(context, 0) }
+@c(_CGContextEOFillPath) public func CGContextEOFillPath(_ context: Ref?) { CGContextDrawPath(context, 1) }
+@c(_CGContextStrokePath) public func CGContextStrokePath(_ context: Ref?) { CGContextDrawPath(context, 2) }
+@c(_CGContextDrawPath) public func CGContextDrawPath(_ context: Ref?, _ mode: Int32) {
+    if let context, let state = Contexts.state(context), let delegate = state.delegate {
+        let path = Paths.make(state.canvas.pathCommands)
+        defer {
+            ObjCRuntime.release(path)
+            state.canvas.beginPath()
+        }
+        delegate.drawPath(context, mode: mode, path: path)
+    } else {
+        Contexts.paint(context) { $0.drawPath(mode) }
+    }
+}
 
 @DarwinC("_CGContextFillRect")
 public func CGContextFillRect(_ context: Ref?, _ rect: CGRect) {
     let r = CGRectStandardize(rect)
+    if let context, let delegate = Contexts.state(context)?.delegate {
+        let path = Paths.make(Paths.rect(r))
+        defer { ObjCRuntime.release(path) }
+        delegate.drawPath(context, mode: 0, path: path)
+        return
+    }
     Contexts.paint(context) { canvas in
         canvas.beginPath()
         canvas.rect(Double(r.origin.x), Double(r.origin.y), Double(r.size.width), Double(r.size.height))
@@ -643,6 +679,12 @@ public func CGContextFillRects(_ context: Ref?, _ rects: UnsafePointer<CGRect>?,
 @DarwinC("_CGContextStrokeRect")
 public func CGContextStrokeRect(_ context: Ref?, _ rect: CGRect) {
     let r = CGRectStandardize(rect)
+    if let context, let delegate = Contexts.state(context)?.delegate {
+        let path = Paths.make(Paths.rect(r))
+        defer { ObjCRuntime.release(path) }
+        delegate.drawPath(context, mode: 2, path: path)
+        return
+    }
     Contexts.paint(context) { canvas in
         canvas.beginPath()
         canvas.rect(Double(r.origin.x), Double(r.origin.y), Double(r.size.width), Double(r.size.height))
