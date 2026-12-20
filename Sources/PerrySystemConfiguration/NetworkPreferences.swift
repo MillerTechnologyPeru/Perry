@@ -29,6 +29,13 @@ open class SCNetworkService: NSObject {
     }
 }
 
+@c(_SCPreferencesCreate)
+public func SCPreferencesCreate(
+    _ allocator: UnsafeRawPointer?, _ name: UnsafeRawPointer?, _ preferencesID: UnsafeRawPointer?
+) -> UnsafeMutableRawPointer? {
+    SCPreferencesCreateWithAuthorization(allocator, name, preferencesID, nil)
+}
+
 @c(_SCPreferencesCreateWithAuthorization)
 public func SCPreferencesCreateWithAuthorization(
     _ allocator: UnsafeRawPointer?, _ name: UnsafeRawPointer?, _ preferencesID: UnsafeRawPointer?,
