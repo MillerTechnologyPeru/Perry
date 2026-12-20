@@ -152,6 +152,7 @@ final class ViewState: ObjectState {
     var hoverStyle: NSObject?
     /// The native typed storage, when UIKit's Swift implementation is loaded.
     var typedStorage: NSObject?
+    var lastNotedTraits: UITraitCollection?
 }
 
 /// The default size of views a controller makes for itself, and of
@@ -634,6 +635,7 @@ open class UIView: UIResponder, UICoordinateSpace {
         guard previous.traits.style != interfaceStyle else { return }
         var pending = [self]
         while let view = pending.popLast() {
+            view.state.lastNotedTraits = view.sendTraitCollection()
             view.sendTraitCollectionDidChange(previous)
             view.callTraitObservers(previous)
             if let controller = view.state.viewController {
@@ -641,6 +643,28 @@ open class UIView: UIResponder, UICoordinateSpace {
                 UIViewController.wrap(controller).callTraitObservers(previous)
             }
             pending.append(contentsOf: view.state.subviews)
+        }
+    }
+
+    /// Refreshes the effective traits of the subtree and delivers changes
+    /// to views and their controllers. Native view subclasses can supply
+    /// their own trait collection.
+    @ObjCMethod("_noteTraitsDidChangeRecursively")
+    final func noteTraitsDidChangeRecursively() {
+        var pending = [self]
+        while let view = pending.popLast() {
+            pending.append(contentsOf: view.state.subviews)
+            guard let current = view.sendTraitCollection() else { continue }
+            let previous = view.state.lastNotedTraits
+            view.state.lastNotedTraits = current
+            guard let previous, !current.isEqual(to: previous) else { continue }
+            view.sendTraitCollectionDidChange(previous)
+            view.callTraitObservers(previous)
+            if let controller = view.state.viewController {
+                NSObject(controller).sendTraitCollectionDidChange(previous)
+                UIViewController.wrap(controller).callTraitObservers(previous)
+            }
+            view.setNeedsLayout()
         }
     }
 
