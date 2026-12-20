@@ -19,6 +19,7 @@ cd "$(dirname "$0")/.."
 [ $# -ge 1 ] || { echo "usage: $0 <Module> [output directory]" >&2; exit 1; }
 
 module=$1
+framework_directory=${PERRY_FRAMEWORK_DIRECTORY:-Frameworks}
 out=${2:-.build/perry-swift-runtime}
 modules=.build/perry-frameworks/$module.swiftmodule
 # PERRY_OVERLAY_PLATFORM and PERRY_OVERLAY_TARGET name another SDK and
@@ -45,7 +46,7 @@ darwin_swiftc "$platform" -target "$target" -sdk "$sdk" -module-name "$module" -
     -emit-module-interface-path "$modules/$interface.swiftinterface" \
     -emit-private-module-interface-path "$modules/$interface.private.swiftinterface" \
     $(find "Darwin/$module/Sources" -name '*.swift' | sort) \
-    -Xlinker -install_name -Xlinker "$install/System/Library/Frameworks/$module.framework/$module" \
+    -Xlinker -install_name -Xlinker "$install/System/Library/$framework_directory/$module.framework/$module" \
     -Xlinker -not_for_dyld_shared_cache \
     -o "$out/$module.framework/$module"
 echo "$out/$module.framework/$module"
