@@ -85,7 +85,7 @@ open class CLPlacemark: NSObject {
 
     @ObjCClassMethod("placemarkWithLocation:name:postalAddress:")
     static func make(_ cls: ObjCClass, location: CLLocation?, name: String?, postalAddress: NSObject?) -> CLPlacemark {
-        let mark = cls.object.allocated().initialized().unsafeCast(to: CLPlacemark.self)
+        let mark = cls.object.newInstance().unsafeCast(to: CLPlacemark.self)
         mark.placemark.location = location
         mark.placemark.name = name
         mark.placemark.postalAddress = postalAddress
