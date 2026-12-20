@@ -265,6 +265,7 @@ enum Constants {
     static let NSPreferredScrollerStyleDidChangeNotification = "NSPreferredScrollerStyleDidChangeNotification"
     static let NSAppearanceNameAqua = "NSAppearanceNameAqua"
     static let NSAppearanceNameDarkAqua = "NSAppearanceNameDarkAqua"
+    static let NSAppearanceNameLightContent = "NSAppearanceNameLightContent"
     static let NSAppearanceNameVibrantLight = "NSAppearanceNameVibrantLight"
     static let NSAppearanceNameVibrantDark = "NSAppearanceNameVibrantDark"
     static let NSAppearanceNameTouchBar = "NSAppearanceNameFunctionRow"
