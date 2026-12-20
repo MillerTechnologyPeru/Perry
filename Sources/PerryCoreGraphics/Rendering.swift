@@ -156,6 +156,12 @@ final class Canvas {
     var antialias: Bool { context.shouldAntialias }
     var selectedFontSize: Double { fontSize }
     var textDrawingMode: Int32 { Int32(context.textDrawingMode.rawValue) }
+    var shadowDescription: (dx: Double, dy: Double, blur: Double, rgba: (Double, Double, Double, Double))? {
+        guard let shadow = context.shadow, shadow.color.alpha > 0 else { return nil }
+        return (shadow.offset.width, shadow.offset.height, shadow.blur,
+                (shadow.color.red, shadow.color.green, shadow.color.blue, shadow.color.alpha))
+    }
+    var dash: (phase: Double, lengths: [Double]) { (context.strokeStyle.dashPhase, context.strokeStyle.dash) }
 
 
     var alpha: Double {
