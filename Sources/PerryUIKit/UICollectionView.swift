@@ -1147,6 +1147,10 @@ open class UICollectionView: UIScrollView {
     @ObjCMethod("visibleCells")
     func visibleCells() -> NSObject { NSMutableArray.of(collection.visibleCells.sorted { $0.key < $1.key }.map(\.value)) }
 
+    /// Cells currently prepared by this collection's layout.
+    @ObjCMethod("preparedCells")
+    final func preparedCells() -> NSObject { visibleCells() }
+
     @ObjCMethod("indexPathsForVisibleItems")
     func indexPathsForVisibleItems() -> NSObject { NSMutableArray.of(collection.visibleCells.keys.sorted().map(\.object)) }
 
