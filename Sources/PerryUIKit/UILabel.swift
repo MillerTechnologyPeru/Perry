@@ -13,7 +13,6 @@ final class FontState: ObjectState {
     let about = FontDescriptionCache()
     var name = "Helvetica" { didSet { drawingName = nil } }
     var pointSize: CGFloat = 17
-    var textStyle: String?
     var weight: CGFloat = 0 { didSet { drawingName = nil } }
     /// CTFontSymbolicTraits: italic, bold, monospace…
     var traits: UInt32 = 0 { didSet { drawingName = nil } }
@@ -24,6 +23,7 @@ final class FontState: ObjectState {
     var settings = FontSettings()
     /// The font CoreGraphics draws with, once worked out.
     var drawingName: String?
+    var textStyle: String?
 }
 
 @ObjCClass("UIFont")
