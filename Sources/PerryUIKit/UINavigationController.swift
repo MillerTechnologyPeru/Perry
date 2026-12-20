@@ -784,7 +784,7 @@ final class NavigationItemState: ObjectState {
     var titleMenuProvider: ObjCBlock?
     let renameDelegate = WeakObject()
     var pinnedTrailingGroup: UIBarButtonItemGroup?
-    var additionalOverflowItems: [UIBarButtonItem] = []
+    var additionalOverflowItems: UIDeferredMenuElement?
     var centerGroups: [UIBarButtonItemGroup] = []
 }
 
@@ -1033,10 +1033,10 @@ open class UINavigationItem: NSObject {
     final func setPinnedTrailingGroup(_ group: UIBarButtonItemGroup?) { state.pinnedTrailingGroup = group }
 
     @ObjCMethod("additionalOverflowItems")
-    final func additionalOverflowItems() -> NSObject { NSMutableArray.of(state.additionalOverflowItems) }
+    final func additionalOverflowItems() -> UIDeferredMenuElement? { state.additionalOverflowItems }
     @ObjCMethod("setAdditionalOverflowItems:")
-    final func setAdditionalOverflowItems(_ items: NSArray?) {
-        state.additionalOverflowItems = items?.elements.compactMap { $0.as(UIBarButtonItem.self) } ?? []
+    final func setAdditionalOverflowItems(_ items: UIDeferredMenuElement?) {
+        state.additionalOverflowItems = items
     }
 }
 
