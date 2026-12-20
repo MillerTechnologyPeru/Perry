@@ -1,5 +1,6 @@
 import CPerryFoundation
 import FoundationEssentials
+import FoundationPrivate
 import Glibc
 import PerryObjCInterop
 
@@ -988,6 +989,15 @@ enum Archivers {
             storage.set("NS.base", .uid(0))
             storage.set("NS.relative", encode(Strings.autoreleased(URLs.url(object)?.absoluteString ?? ""), in: archiver, storage: storage))
             return ["NSURL", "NSObject"]
+        }
+        if ObjC.isKind(object, of: IndexPaths.indexPathClass), let indexes = IndexPaths.indexes(object) {
+            let value = IndexPathValue(indexes)
+            storage.set("NSIndexPathLength", .integer(Int64(value.length)))
+            if value.length > 0 {
+                let bytes = DataObjects.autoreleased(Data(value.archiveBytes), cls: UnsafeMutableRawPointer(DataObjects.mutableClass))
+                storage.set("NSIndexPathData", encode(bytes, in: archiver, storage: storage))
+            }
+            return ["NSIndexPath", "NSObject"]
         }
         if ObjC.isKind(object, of: UUIDs.uuidClass), let uuid = UUIDs.uuid(object) {
             storage.set("NS.uuidbytes", .data(withUnsafeBytes(of: uuid.uuid) { Array($0) }))
