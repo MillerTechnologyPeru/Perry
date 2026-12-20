@@ -2,6 +2,7 @@ import CPerryGeometry
 import Glibc
 import PerryCoreTextShared
 import PerryObjCInterop
+import Synchronization
 
 // Text and images in views: UIFont, which names a font and its size;
 // UILabel, which draws its text through CoreGraphics; and UIImageView,
@@ -171,10 +172,19 @@ open class UIFont: NSObject {
              weight: textStyle == "UICTFontTextStyleHeadline" ? 0.3 : 0)
     }
 
-    @ObjCClassMethod("systemFontSize") static func systemFontSize() -> CGFloat { 14 }
-    @ObjCClassMethod("labelFontSize") static func labelFontSize() -> CGFloat { 17 }
-    @ObjCClassMethod("buttonFontSize") static func buttonFontSize() -> CGFloat { 18 }
-    @ObjCClassMethod("smallSystemFontSize") static func smallSystemFontSize() -> CGFloat { 12 }
+    /// The standard sizes can be configured for the active interface idiom.
+    private static let standardSizes = Mutex((system: CGFloat(14), label: CGFloat(17),
+                                              button: CGFloat(18), smallSystem: CGFloat(12)))
+
+    @ObjCClassMethod("systemFontSize") static func systemFontSize() -> CGFloat { standardSizes.withLock { $0.system } }
+    @ObjCClassMethod("labelFontSize") static func labelFontSize() -> CGFloat { standardSizes.withLock { $0.label } }
+    @ObjCClassMethod("buttonFontSize") static func buttonFontSize() -> CGFloat { standardSizes.withLock { $0.button } }
+    @ObjCClassMethod("smallSystemFontSize") static func smallSystemFontSize() -> CGFloat { standardSizes.withLock { $0.smallSystem } }
+
+    @ObjCClassMethod("_setSystemFontSize:") static func setSystemFontSize(_ size: CGFloat) { standardSizes.withLock { $0.system = size } }
+    @ObjCClassMethod("_setLabelFontSize:") static func setLabelFontSize(_ size: CGFloat) { standardSizes.withLock { $0.label = size } }
+    @ObjCClassMethod("_setButtonFontSize:") static func setButtonFontSize(_ size: CGFloat) { standardSizes.withLock { $0.button = size } }
+    @ObjCClassMethod("_setSmallSystemFontSize:") static func setSmallSystemFontSize(_ size: CGFloat) { standardSizes.withLock { $0.smallSystem = size } }
 
     @ObjCMethod("fontName") func fontName() -> String { state.name }
     @ObjCMethod("familyName") func familyName() -> String { fontFamily(objcObject) ?? state.name }
