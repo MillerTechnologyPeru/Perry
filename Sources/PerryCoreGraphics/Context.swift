@@ -383,45 +383,57 @@ public func CGContextRestoreGState(_ context: Ref?) {
 
 @DarwinC("_CGContextSetRGBFillColor")
 public func CGContextSetRGBFillColor(_ context: Ref?, _ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat) {
-    Contexts.canvas(context)?.setFill(Double(r), Double(g), Double(b), Double(a))
+    Contexts.canvas(context)?.setDeviceColor(model: 1, components: [Double(r), Double(g), Double(b), Double(a)], isFill: true)
 }
 
 @DarwinC("_CGContextSetRGBStrokeColor")
 public func CGContextSetRGBStrokeColor(_ context: Ref?, _ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat) {
-    Contexts.canvas(context)?.setStroke(Double(r), Double(g), Double(b), Double(a))
+    Contexts.canvas(context)?.setDeviceColor(model: 1, components: [Double(r), Double(g), Double(b), Double(a)], isFill: false)
 }
 
 @DarwinC("_CGContextSetGrayFillColor")
-public func CGContextSetGrayFillColor(_ context: Ref?, _ gray: CGFloat, _ a: CGFloat) { Contexts.canvas(context)?.setFill(Double(gray), Double(gray), Double(gray), Double(a)) }
+public func CGContextSetGrayFillColor(_ context: Ref?, _ gray: CGFloat, _ a: CGFloat) {
+    Contexts.canvas(context)?.setDeviceColor(model: 0, components: [Double(gray), Double(a)], isFill: true)
+}
 
 @DarwinC("_CGContextSetGrayStrokeColor")
-public func CGContextSetGrayStrokeColor(_ context: Ref?, _ gray: CGFloat, _ a: CGFloat) { Contexts.canvas(context)?.setStroke(Double(gray), Double(gray), Double(gray), Double(a)) }
+public func CGContextSetGrayStrokeColor(_ context: Ref?, _ gray: CGFloat, _ a: CGFloat) {
+    Contexts.canvas(context)?.setDeviceColor(model: 0, components: [Double(gray), Double(a)], isFill: false)
+}
+
+@DarwinC("_CGContextSetCMYKFillColor")
+public func CGContextSetCMYKFillColor(_ context: Ref?, _ c: CGFloat, _ m: CGFloat, _ y: CGFloat, _ k: CGFloat, _ a: CGFloat) {
+    Contexts.canvas(context)?.setDeviceColor(model: 2, components: [Double(c), Double(m), Double(y), Double(k), Double(a)], isFill: true)
+}
+
+@DarwinC("_CGContextSetCMYKStrokeColor")
+public func CGContextSetCMYKStrokeColor(_ context: Ref?, _ c: CGFloat, _ m: CGFloat, _ y: CGFloat, _ k: CGFloat, _ a: CGFloat) {
+    Contexts.canvas(context)?.setDeviceColor(model: 2, components: [Double(c), Double(m), Double(y), Double(k), Double(a)], isFill: false)
+}
 
 @c(_CGContextSetFillColorWithColor)
 public func CGContextSetFillColorWithColor(_ context: Ref?, _ color: Ref?) {
     guard let color = Colors.state(color) else { return }
-    let c = color.rgba
-    Contexts.canvas(context)?.setFill(c.0, c.1, c.2, c.3)
+    Contexts.canvas(context)?.setColor(color, isFill: true)
 }
 
 @c(_CGContextSetStrokeColorWithColor)
 public func CGContextSetStrokeColorWithColor(_ context: Ref?, _ color: Ref?) {
     guard let color = Colors.state(color) else { return }
-    let c = color.rgba
-    Contexts.canvas(context)?.setStroke(c.0, c.1, c.2, c.3)
+    Contexts.canvas(context)?.setColor(color, isFill: false)
 }
 
-/// Components in the context's fill color space; with three or four, RGB(A).
+/// Sets coordinates in the canvas's selected fill color space.
 @c(_CGContextSetFillColor)
 public func CGContextSetFillColor(_ context: Ref?, _ components: UnsafePointer<CGFloat>?) {
     guard let components else { return }
-    Contexts.canvas(context)?.setFill(Double(components[0]), Double(components[1]), Double(components[2]), Double(components[3]))
+    Contexts.canvas(context)?.setColorComponents(components, isFill: true)
 }
 
 @c(_CGContextSetStrokeColor)
 public func CGContextSetStrokeColor(_ context: Ref?, _ components: UnsafePointer<CGFloat>?) {
     guard let components else { return }
-    Contexts.canvas(context)?.setStroke(Double(components[0]), Double(components[1]), Double(components[2]), Double(components[3]))
+    Contexts.canvas(context)?.setColorComponents(components, isFill: false)
 }
 
 @c(_CGContextSetFillColorSpace) public func CGContextSetFillColorSpace(_ context: Ref?, _ space: Ref?) {

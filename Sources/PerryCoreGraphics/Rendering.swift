@@ -2,6 +2,7 @@ import Glibc
 import Cairo
 import CCairo
 import PerryObjCInterop
+import CoreGraphicsPrivate
 import SilicaCairo
 import Silica
 import struct Foundation.Data
@@ -60,7 +61,9 @@ final class Canvas {
     private var fillPattern: PatternFill?
     private var patternComponents = 0
     var patternPhase = (0.0, 0.0)
-    private var savedState: [(Double, PatternFill?, Int, (Double, Double), PatternFill?, Int)] = []
+    private var fillSpace = ColorSpaceState(descriptor: .device(model: 0)!)
+    private var strokeSpace = ColorSpaceState(descriptor: .device(model: 0)!)
+    private var savedState: [(Double, PatternFill?, Int, (Double, Double), PatternFill?, Int, ColorSpaceState, ColorSpaceState)] = []
     private var strokePattern: PatternFill?
     private var strokeComponents = 0
 
@@ -155,28 +158,76 @@ final class Canvas {
     // MARK: State
 
     func save() {
-        savedState.append((fontSize, fillPattern, patternComponents, patternPhase, strokePattern, strokeComponents))
+        savedState.append((fontSize, fillPattern, patternComponents, patternPhase, strokePattern, strokeComponents, fillSpace, strokeSpace))
         context.saveGState()
     }
     func restore() {
         guard let saved = savedState.popLast() else { return }
         context.restoreGState()
-        (fontSize, fillPattern, patternComponents, patternPhase, strokePattern, strokeComponents) = saved
+        (fontSize, fillPattern, patternComponents, patternPhase, strokePattern, strokeComponents, fillSpace, strokeSpace) = saved
     }
 
-    func setFill(_ r: Double, _ g: Double, _ b: Double, _ a: Double) {
-        fillPattern = nil
-        context.fillColor = Color(red: r, green: g, blue: b, alpha: a)
+    private func applyColor(_ value: ColorValue, space: ColorSpaceState, isFill: Bool) {
+        if isFill { fillPattern = nil; fillSpace = space }
+        else { strokePattern = nil; strokeSpace = space }
+        guard let (r, g, b, a) = value.rgba(indexedTable: space.table, base: ColorSpaces.state(space.base)?.descriptor) else { return }
+        if isFill { context.fillColor = Color(red: r, green: g, blue: b, alpha: a) }
+        else { context.strokeColor = Color(red: r, green: g, blue: b, alpha: a) }
+    }
+
+    func setDeviceColor(model: Int32, components: [Double], isFill: Bool) {
+        guard let descriptor = ColorSpaceDescriptor.device(model: model),
+              let value = ColorValue(space: descriptor, components: components) else { return }
+        applyColor(value, space: ColorSpaceState(descriptor: descriptor), isFill: isFill)
+    }
+
+    func setColor(_ color: ColorState, isFill: Bool) {
+        guard let space = ColorSpaces.state(color.space) else { return }
+        if let pattern = CGPatternObject.states[color.pattern] {
+            let components = color.components.map { CGFloat($0) }
+            components.withUnsafeBufferPointer { buffer in
+                if isFill {
+                    setFillColorSpace(space)
+                    setFillPattern(pattern, components: buffer.baseAddress)
+                } else {
+                    setStrokeColorSpace(space)
+                    setStrokePattern(pattern, components: buffer.baseAddress)
+                }
+            }
+        } else {
+            applyColor(color.value, space: space, isFill: isFill)
+        }
+    }
+
+    func setColorComponents(_ components: UnsafePointer<CGFloat>, isFill: Bool) {
+        let space = isFill ? fillSpace : strokeSpace
+        guard space.model != 6 else { return }
+        let values = UnsafeBufferPointer(start: components, count: space.components + 1).map { Double($0) }
+        let base = ColorSpaces.state(space.base)
+        let indexedCount = base.map { $0.components > 0 ? space.table.count / $0.components : 0 }
+        guard let value = ColorValue(space: space.descriptor, components: values, indexedCount: indexedCount) else { return }
+        applyColor(value, space: space, isFill: isFill)
+    }
+
+    private func defaultValue(_ space: ColorSpaceState) -> ColorValue? {
+        let values = space.model == 2 ? [0, 0, 0, 1, 1] : Array(repeating: 0, count: space.components) + [1.0]
+        return ColorValue(space: space.descriptor, components: values)
     }
 
     func setFillColorSpace(_ space: ColorSpaceState?) {
+        guard let space else { return }
         fillPattern = nil
-        patternComponents = ColorSpaces.state(space?.base)?.components ?? 0
+        patternComponents = ColorSpaces.state(space.base)?.components ?? 0
+        fillSpace = space
+        if let value = defaultValue(space) { applyColor(value, space: space, isFill: true) }
     }
 
     func setStrokeColorSpace(_ space: ColorSpaceState?) {
+        guard let space else { return }
         strokePattern = nil
-        strokeComponents = ColorSpaces.state(space?.base)?.components ?? 0
+        strokeComponents = ColorSpaces.state(space.base)?.components ?? 0
+        strokeSpace = space
+        if let value = defaultValue(space) { applyColor(value, space: space, isFill: false) }
     }
 
     func setFillPattern(_ pattern: PatternState?, components: UnsafePointer<CGFloat>?) {
@@ -199,10 +250,6 @@ final class Canvas {
         }
         guard let tile = pattern.makeTile(tint: tint) else { return nil }
         return PatternFill(pattern: pattern, tile: tile, alpha: value(count))
-    }
-    func setStroke(_ r: Double, _ g: Double, _ b: Double, _ a: Double) {
-        strokePattern = nil
-        context.strokeColor = Color(red: r, green: g, blue: b, alpha: a)
     }
     var fill: (Double, Double, Double, Double) { let c = context.fillColor; return (c.red, c.green, c.blue, c.alpha) }
     var stroke: (Double, Double, Double, Double) { let c = context.strokeColor; return (c.red, c.green, c.blue, c.alpha) }
@@ -551,14 +598,14 @@ final class Canvas {
     }
 
     func beginLayer() {
-        savedState.append((fontSize, fillPattern, patternComponents, patternPhase, strokePattern, strokeComponents))
+        savedState.append((fontSize, fillPattern, patternComponents, patternPhase, strokePattern, strokeComponents, fillSpace, strokeSpace))
         context.beginTransparencyLayer()
     }
 
     func endLayer() {
         guard let saved = savedState.popLast() else { return }
         context.endTransparencyLayer()
-        (fontSize, fillPattern, patternComponents, patternPhase, strokePattern, strokeComponents) = saved
+        (fontSize, fillPattern, patternComponents, patternPhase, strokePattern, strokeComponents, fillSpace, strokeSpace) = saved
     }
 
     // MARK: Text
