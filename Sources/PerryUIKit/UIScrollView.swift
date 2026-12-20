@@ -21,6 +21,7 @@ final class ScrollViewState: ObjectState {
     var scrollEnabled = true
     var pagingEnabled = false
     var pagingOrigin = CGPoint.zero
+    var interpageSpacing = CGSize.zero
     var bounces = true
     var bouncesZoom = true
     var alwaysBounceVertical = false
@@ -308,6 +309,9 @@ open class UIScrollView: UIView {
     }
     @ObjCMethod("_pagingOrigin") final func pagingOrigin() -> CGPoint { scroll.pagingOrigin }
     @ObjCMethod("_setPagingOrigin:") final func setPagingOrigin(_ origin: CGPoint) { scroll.pagingOrigin = origin }
+
+    @ObjCMethod("_interpageSpacing") final func interpageSpacing() -> CGSize { scroll.interpageSpacing }
+    @ObjCMethod("_setInterpageSpacing:") final func setInterpageSpacing(_ spacing: CGSize) { scroll.interpageSpacing = spacing }
 
     @ObjCMethod("isPagingEnabled") func isPagingEnabled() -> Bool { scroll.pagingEnabled }
     @ObjCMethod("setPagingEnabled:") func setPagingEnabled(_ enabled: Bool) { scroll.pagingEnabled = enabled }
