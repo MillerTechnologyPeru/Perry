@@ -337,6 +337,36 @@ open class NSEvent: NSObject {
 
     /// Local monitors see each event before it is sent, and may change or
     /// drop it; the returned token removes one.
+    #if arch(i386)
+    @ObjCClassMethod("addLocalMonitorForEventsMatchingMask:handler:")
+    static func addLocalMonitor(mask: UInt64, handler: UnsafeMutableRawPointer?) -> NSObject? {
+        guard let (mask, handler) = monitorArguments(mask, handler) else { return nil }
+        let monitor = EventMonitor(mask: mask, handler: handler)
+        Monitors.local.append(monitor)
+        return monitor
+    }
+
+    /// Global monitors see other apps' events: there are none here.
+    @ObjCClassMethod("addGlobalMonitorForEventsMatchingMask:handler:")
+    static func addGlobalMonitor(mask: UInt64, handler: UnsafeMutableRawPointer?) -> NSObject? {
+        guard let (mask, handler) = monitorArguments(mask, handler) else { return nil }
+        return EventMonitor(mask: mask, handler: handler)
+    }
+
+    /// The mask and handler an i386 program passed. NSEventMask is 64 bits
+    /// in macOS 10.12's SDK and later, and was an NSUInteger before, so the
+    /// mask takes one stack word or two, and the handler comes after it.
+    /// Read as 64 bits, a 32-bit mask has the handler in its high word: a
+    /// 64-bit mask's high word is only ever 0, or all ones for
+    /// NSAnyEventMask, where no block can be.
+    private static func monitorArguments(_ wide: UInt64, _ next: UnsafeMutableRawPointer?) -> (UInt64, ObjCBlock)? {
+        let high = UInt(truncatingIfNeeded: wide >> 32)
+        let narrow = high != 0 && high != .max
+        let mask = narrow ? NSEvent.mask(fromWord: UInt(truncatingIfNeeded: wide)) : wide
+        guard let block = narrow ? UnsafeMutableRawPointer(bitPattern: high) : next else { return nil }
+        return (mask, ObjCBlock(objCArgument: block))
+    }
+    #else
     @ObjCClassMethod("addLocalMonitorForEventsMatchingMask:handler:")
     static func addLocalMonitor(mask wordMask: UInt, handler: ObjCBlock) -> NSObject? {
         let mask = NSEvent.mask(fromWord: wordMask)
@@ -351,6 +381,7 @@ open class NSEvent: NSObject {
         let mask = NSEvent.mask(fromWord: wordMask)
         return EventMonitor(mask: mask, handler: handler)
     }
+    #endif
 
     @ObjCClassMethod("removeMonitor:")
     static func removeMonitor(_ monitor: NSObject?) {
