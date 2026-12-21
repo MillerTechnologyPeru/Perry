@@ -1649,6 +1649,8 @@ open class WebView: NSView {
     var groupName: String?
     lazy var mainFrame: WebFrame = makeFrame()
     lazy var scriptObject: WebScriptObject = makeScriptObject()
+    /// The script object, once made.
+    private weak var madeScriptObject: WebScriptObject?
     lazy var content: WebContent = makeContent()
     lazy var frameView: WebFrameView = {
         let view = WebFrameView()
@@ -1698,6 +1700,7 @@ open class WebView: NSView {
     private func makeScriptObject() -> WebScriptObject {
         let object = WebScriptObject()
         object.viewObject = objcObject
+        madeScriptObject = object
         return object
     }
 
@@ -1788,7 +1791,24 @@ open class WebView: NSView {
         page.goForward()
         return true
     }
-    @ObjCMethod("close") func close() { content.page?.stopLoading() }
+    @ObjCMethod("close")
+    func close() {
+        content.page?.stopLoading()
+        releaseScriptValues()
+    }
+
+    /// Lets go of what the program gave the page's window object, as a
+    /// Mac's web view does when it closes or goes: the objects hold the
+    /// window object in turn (Feral's launchers keep theirs), and they would
+    /// otherwise never go, their -dealloc never run. A WebView's content
+    /// doesn't get them back.
+    private func releaseScriptValues() {
+        guard let madeScriptObject else { return }
+        madeScriptObject.values = [:]
+        madeScriptObject.methods = [:]
+    }
+
+    deinit { releaseScriptValues() }
 
     @ObjCMethod("stringByEvaluatingJavaScriptFromString:")
     func stringByEvaluatingJavaScript(from script: String?) -> String {

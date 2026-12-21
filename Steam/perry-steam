@@ -149,6 +149,42 @@ def fex_config_json(settings):
     return "{" + ", ".join(entries) + "}"
 
 
+def sandbox_fex(env, fex):
+    """Tell perry-wpe-bwrap which folder WebKit's sandbox needs for FEX.
+
+    The sandbox has /usr already, and must never be given all of /.
+    """
+    prefix = pathlib.Path(fex).resolve().parent.parent
+    folder = prefix.parent if prefix.name == "usr" else prefix
+    if folder != pathlib.Path("/"):
+        env["PERRY_FEX_DIRECTORY"] = str(folder)
+    else:
+        env.pop("PERRY_FEX_DIRECTORY", None)
+
+
+def forward_opengl(env, fex, data):
+    """Have FEX run OpenGL calls in the host's library.
+
+    The Intel root filesystem's Mesa needn't have a driver for an ARM GPU.
+    FEX forwards libGL but not libEGL, so contexts are made with GLX, on X11.
+    """
+    prefix = pathlib.Path(fex).resolve().parent.parent
+    host = prefix / "lib/aarch64-linux-gnu/fex-emu/HostThunks"
+    guest = prefix / "share/fex-emu/GuestThunks"
+    # FEX looks for a 32-bit program's in the same names with _32.
+    if "FEX_THUNKCONFIG" in env or not env.get("DISPLAY") or not (
+            (guest.parent / "GuestThunks_32/libGL-guest.so").is_file()
+            and (host.parent / "HostThunks_32/libGL-host.so").is_file()):
+        return
+    config = data / "perry-fex-thunks.json"
+    config.write_text(json.dumps({"ThunksDB": {"GL": 1}}))
+    env["FEX_THUNKCONFIG"] = str(config)
+    env.setdefault("FEX_THUNKHOSTLIBS", str(host))
+    env.setdefault("FEX_THUNKGUESTLIBS", str(guest))
+    env["SDL_VIDEODRIVER"] = "x11"
+    env["SDL_VIDEO_FORCE_EGL"] = "0"
+
+
 def launch(arguments, env, log):
     path = pathlib.Path(arguments[0])
     image = executable(path)
@@ -191,6 +227,10 @@ def launch(arguments, env, log):
                 env.setdefault(key, str(location))
         if translate:
             fex = find_fex(env)
+            data = pathlib.Path(log.name).parent
+            sandbox_fex(env, fex)
+            if directory == "bin32":
+                forward_opengl(env, fex, data)
             # Configure guest-only library paths so FEX itself can still use
             # the ARM64 runtime. Let FEX start the ELF directly, preserving
             # the loader's /proc/self/exe and fixed i386 image base.
@@ -207,7 +247,6 @@ def launch(arguments, env, log):
             settings["Env"] = [entry for entry in entries
                                if not entry.startswith(("LD_LIBRARY_PATH=", "LD_PRELOAD="))]
             settings["Env"].extend([guest_library_path, guest_preload])
-            data = pathlib.Path(log.name).parent
             with tempfile.NamedTemporaryFile(mode="w", dir=data, prefix="fex-", delete=False) as stream:
                 stream.write(fex_config_json(config))
                 temporary = stream.name

@@ -16,6 +16,11 @@ spec = importlib.util.spec_from_loader(loader.name, loader)
 steam = importlib.util.module_from_spec(spec)
 loader.exec_module(steam)
 
+loader = importlib.machinery.SourceFileLoader("perry_wpe_bwrap", str(ROOT / "Steam/perry-wpe-bwrap"))
+spec = importlib.util.spec_from_loader(loader.name, loader)
+bwrap = importlib.util.module_from_spec(spec)
+loader.exec_module(bwrap)
+
 
 class SteamToolTests(unittest.TestCase):
     def setUp(self):
@@ -110,6 +115,71 @@ class SteamToolTests(unittest.TestCase):
         self.assertEqual(env["PATH"].split(":")[0], str(executable.parent))
         with self.assertRaisesRegex(ValueError, "requires FEX"):
             steam.find_fex({"PATH": str(self.tool)})
+
+    def test_fex_opengl_forwarding(self):
+        fex = self.tool / "FEX-Emu/usr/bin/FEX"
+        host = self.tool / "FEX-Emu/usr/lib/aarch64-linux-gnu/fex-emu/HostThunks_32"
+        guest = self.tool / "FEX-Emu/usr/share/fex-emu/GuestThunks_32"
+        for path in (fex, host / "libGL-host.so", guest / "libGL-guest.so"):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        env = {"DISPLAY": ":0", "SDL_VIDEODRIVER": "wayland"}
+        steam.forward_opengl(env, str(fex), self.tool)
+        self.assertEqual(json.loads(Path(env["FEX_THUNKCONFIG"]).read_text()), {"ThunksDB": {"GL": 1}})
+        self.assertEqual(env["FEX_THUNKHOSTLIBS"], str(host.resolve().parent / "HostThunks"))
+        self.assertEqual(env["FEX_THUNKGUESTLIBS"], str(guest.resolve().parent / "GuestThunks"))
+        self.assertEqual((env["SDL_VIDEODRIVER"], env["SDL_VIDEO_FORCE_EGL"]), ("x11", "0"))
+        # Without X11, with settings of the user's, or without the
+        # libraries, nothing is changed.
+        (host / "libGL-host.so").unlink()
+        for env in ({}, {"DISPLAY": ":0", "FEX_THUNKCONFIG": ""}, {"DISPLAY": ":0"}):
+            before = dict(env)
+            steam.forward_opengl(env, str(fex), self.tool)
+            self.assertEqual(env, before)
+
+    def test_fex_folder_for_the_sandbox(self):
+        env = {}
+        steam.sandbox_fex(env, str(self.tool / "FEX-Emu/usr/bin/FEX"))
+        self.assertEqual(env["PERRY_FEX_DIRECTORY"], str((self.tool / "FEX-Emu").resolve()))
+        steam.sandbox_fex(env, "/usr/bin/FEXInterpreter")
+        self.assertNotIn("PERRY_FEX_DIRECTORY", env)
+
+    def test_fex_in_the_webkit_sandbox(self):
+        self.assertEqual(bwrap.fex_arguments({}, []), [])
+        config = self.tool / "fex.json"
+        config.touch()
+        env = {"FEX_APP_CONFIG": str(config), "FEX_THUNKCONFIG": "x", "PERRY_FEX_DIRECTORY": str(self.tool)}
+        serialized = [b"--setenv", b"LD_LIBRARY_PATH", b"/guest"]
+        arguments = bwrap.fex_arguments(env, serialized)
+        for path in (config, self.tool):
+            position = arguments.index(os.fsencode(path))
+            self.assertEqual(arguments[position - 1:position + 2],
+                             [b"--ro-bind", os.fsencode(path), os.fsencode(path)])
+        self.assertEqual(env["FEX_NEEDSSECCOMP"], "1")
+        self.assertNotIn("FEX_THUNKCONFIG", env)
+        self.assertTrue(serialized[2].startswith(b"/guest:/usr/lib/pressure-vessel/"))
+
+    def test_webkit_sandbox_binds_the_linked_payload(self):
+        payload = self.tool / "payload/bin32"
+        (payload / "webkit-2.0").mkdir(parents=True)
+        shutil.copy2(ROOT / "Steam/perry-wpe-bwrap", payload / "webkit-2.0/perry-wpe-bwrap")
+        recorder = payload / "webkit-2.0/bwrap"
+        recorder.write_text("#!/bin/sh\ncat <&$2 > \"$RECORD\"\n")
+        recorder.chmod(0o755)
+        (self.tool / "x86").symlink_to(self.tool / "payload")
+        linked = self.tool / "x86/bin32/webkit-2.0/perry-wpe-bwrap"
+        record = self.tool / "arguments"
+        reader, writer = os.pipe()
+        os.write(writer, b"--unshare-pid\0")
+        os.close(writer)
+        env = {key: value for key, value in os.environ.items() if key != "FEX_APP_CONFIG"}
+        subprocess.run([str(linked), "--args", str(reader), "--", "/bin/true"], pass_fds=(reader,),
+                       env={**env, "RECORD": str(record)}, check=True)
+        arguments = record.read_bytes().split(b"\0")
+        for folder in (payload.resolve(), self.tool / "x86/bin32"):
+            position = arguments.index(os.fsencode(folder))
+            self.assertEqual(arguments[position - 1:position + 2],
+                             [b"--ro-bind", os.fsencode(folder), os.fsencode(folder)])
 
     def test_launch_quoting_and_exit(self):
         if os.uname().machine != "x86_64":

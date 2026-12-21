@@ -179,6 +179,15 @@ open class NSOpenGLContext: NSObject {
     /// This thread's current context.
     static var current: NSOpenGLContext? { withBindings { $0[pthread_self()]?.context } }
 
+    /// Whether `context` is a program's that this thread has current, or
+    /// keeps bound after letting go of it.
+    static func holds(_ context: OpaquePointer) -> Bool {
+        let thread = pthread_self()
+        return withBindings { bindings in
+            [bindings[thread], parked[thread]].contains { $0?.context.context?.unsafePointer == context }
+        }
+    }
+
     /// Whether another thread draws to `window`, as games that render on
     /// their own threads do.
     static func isBoundOnAnotherThread(_ window: OpaquePointer) -> Bool {
@@ -420,12 +429,30 @@ open class NSOpenGLContext: NSObject {
     func presentationHeight() -> Int { presentationSize?.height ?? 0 }
 
     /// Only for a context whose drawing is the window's: what is drawn in
-    /// part of one is scaled with the rest of the window.
+    /// part of one is scaled with the rest of the window. The surface
+    /// backing size the program set, while it is on, else the display
+    /// mode's the window is scaled from.
     private var presentationSize: (width: Int, height: Int)? {
-        guard let view = surfaceView, let window = view.window, let size = window.presentationSize,
-              window.canPresentOpenGL(view) else { return nil }
-        return size
+        guard let view = surfaceView, let window = view.window, window.canPresentOpenGL(view) else { return nil }
+        if surfaceBackingSizeEnabled, let size = surfaceBackingSize { return size }
+        return window.presentationSize
     }
+
+    /// CGL's surface backing size (kCGLCPSurfaceBackingSize): the size the
+    /// program draws at, which a Mac scales to the view while the option of
+    /// that name (kCGLCESurfaceBackingSize) is on. Games draw at the
+    /// resolution chosen in their settings this way, filling the screen
+    /// without switching its mode.
+    private var surfaceBackingSize: (width: Int, height: Int)?
+    private var surfaceBackingSizeEnabled = false
+
+    @ObjCMethod("_perrySetSurfaceBackingSizeEnabled:")
+    func setSurfaceBackingSizeEnabled(_ on: Bool) {
+        guard on != surfaceBackingSizeEnabled else { return }
+        surfaceBackingSizeEnabled = on
+        Trace.log("OpenGL: context \(Unmanaged.passUnretained(self).toOpaque()) surface backing size \(on ? "on" : "off")")
+    }
+    @ObjCMethod("_perrySurfaceBackingSizeEnabled") func isSurfaceBackingSizeEnabled() -> Bool { surfaceBackingSizeEnabled }
 
     @ObjCMethod("flushBuffer")
     func flushBuffer() {
@@ -639,10 +666,16 @@ open class NSOpenGLContext: NSObject {
     @ObjCMethod("setCurrentVirtualScreen:") func setCurrentVirtualScreen(_ screen: Int32) {}
     @ObjCMethod("pixelFormat") func pixelFormat() -> NSOpenGLPixelFormat? { format }
 
-    /// NSOpenGLContextParameter's swap interval, 222; the others have no
-    /// meaning here.
+    /// NSOpenGLContextParameter's swap interval, 222, and CGL's surface
+    /// backing size, 304, a width and a height; the others have no meaning
+    /// here.
     @ObjCMethod("setValues:forParameter:")
     func setValues(_ values: UnsafePointer<Int32>?, parameter: Int) {
+        if parameter == 304, let values {
+            surfaceBackingSize = values[0] > 0 && values[1] > 0 ? (Int(values[0]), Int(values[1])) : nil
+            Trace.log("OpenGL: context \(Unmanaged.passUnretained(self).toOpaque()) surface backing size \(values[0])×\(values[1])")
+            return
+        }
         guard parameter == 222, let values else { return }
         swapInterval = values.pointee
         // Now, if this context is the one current here on its window.
@@ -652,7 +685,13 @@ open class NSOpenGLContext: NSObject {
 
     @ObjCMethod("getValues:forParameter:")
     func getValues(_ values: UnsafeMutablePointer<Int32>?, parameter: Int) {
-        values?.pointee = parameter == 222 ? swapInterval : 0
+        guard let values else { return }
+        if parameter == 304 {
+            values[0] = Int32(surfaceBackingSize?.width ?? 0)
+            values[1] = Int32(surfaceBackingSize?.height ?? 0)
+            return
+        }
+        values.pointee = parameter == 222 ? swapInterval : 0
     }
 }
 
@@ -788,6 +827,15 @@ enum GLCurrent {
             if SDL_GL_GetCurrentContext() != context { _ = SDL_GL_MakeCurrent(window, context) }
         }
         return try body()
+    }
+
+    /// The same for a body that destroys a window's renderer, whose own
+    /// context may be the one current: only a program's is taken back. EGL
+    /// refuses a context that is gone, but GLX reports it as an X error,
+    /// which ends the process.
+    static func preservingProgram(_ body: () -> Void) {
+        guard let context = SDL_GL_GetCurrentContext(), !NSOpenGLContext.holds(context) else { return preserving(body) }
+        body()
     }
 }
 

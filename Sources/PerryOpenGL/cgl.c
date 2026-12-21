@@ -7,6 +7,7 @@
 #include "perry_interface.h"
 
 #include <pthread.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -276,19 +277,37 @@ CGLError perry_CGLGetParameter(id context, int parameter, int *values) {
     return kCGLNoError;
 }
 
-// Context options (multithreaded GL, surface backing size, ...) change
+// Context options: the surface backing size (kCGLCESurfaceBackingSize),
+// which the context keeps; the others (multithreaded GL, ...) change
 // nothing here.
+enum { kCGLCESurfaceBackingSize = 305 };
+
+static void set_option(id context, int option, bool on) {
+    if (option == kCGLCESurfaceBackingSize && msg_send && sel_register)
+        ((void (*)(id, SEL, bool))msg_send)(ns_context(context), SELECTOR("_perrySetSurfaceBackingSizeEnabled:"), on);
+}
+
 CGLError perry_CGLEnable(id context, int option) CGL_SYMBOL(CGLEnable);
-CGLError perry_CGLEnable(id context, int option) { (void)option; return context ? kCGLNoError : kCGLBadContext; }
+CGLError perry_CGLEnable(id context, int option) {
+    if (!context) return kCGLBadContext;
+    set_option(context, option, true);
+    return kCGLNoError;
+}
 
 CGLError perry_CGLDisable(id context, int option) CGL_SYMBOL(CGLDisable);
-CGLError perry_CGLDisable(id context, int option) { (void)option; return context ? kCGLNoError : kCGLBadContext; }
+CGLError perry_CGLDisable(id context, int option) {
+    if (!context) return kCGLBadContext;
+    set_option(context, option, false);
+    return kCGLNoError;
+}
 
 CGLError perry_CGLIsEnabled(id context, int option, int *enabled) CGL_SYMBOL(CGLIsEnabled);
 CGLError perry_CGLIsEnabled(id context, int option, int *enabled) {
-    (void)option;
     if (enabled) *enabled = 0;
-    return context ? kCGLNoError : kCGLBadContext;
+    if (!context) return kCGLBadContext;
+    if (enabled && option == kCGLCESurfaceBackingSize && msg_send && sel_register)
+        *enabled = ((bool (*)(id, SEL))msg_send)(ns_context(context), SELECTOR("_perrySurfaceBackingSizeEnabled")) ? 1 : 0;
+    return kCGLNoError;
 }
 
 // The library's own options, by CGLGlobalOption (501 on). The host's OpenGL

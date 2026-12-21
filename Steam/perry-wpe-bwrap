@@ -6,6 +6,41 @@ from pathlib import Path
 import sys
 
 
+def fex_arguments(env, serialized):
+    """What FEX needs inside the sandbox to start the translated helpers.
+
+    The kernel starts FEX again for each Intel program, so the sandbox must
+    hold FEX, its Intel root filesystem and settings, and the native
+    libraries that FEX itself loads.
+    """
+    if not env.get("FEX_APP_CONFIG"):
+        return []
+    # FEX applies the guest's system call filters only when asked to.
+    env["FEX_NEEDSSECCOMP"] = "1"
+    # WebKit draws through libEGL, which FEX doesn't forward: a forwarded
+    # libGL beside it would have no context.
+    env.pop("FEX_THUNKCONFIG", None)
+    paths = [env.get("FEX_ROOTFS"), env["FEX_APP_CONFIG"], env.get("PERRY_FEX_DIRECTORY")]
+    # pressure-vessel's library cache, and the native libraries it links to.
+    native = Path("/usr/lib/pressure-vessel/overrides/lib/aarch64-linux-gnu")
+    libraries = [native, native / "aliases", Path("/run/host/usr/lib/aarch64-linux-gnu"),
+                 Path("/run/host/lib/aarch64-linux-gnu")]
+    paths.extend(["/var/pressure-vessel", "/run/host/usr/lib/aarch64-linux-gnu",
+                  "/run/host/lib/aarch64-linux-gnu"])
+    arguments = []
+    for path in paths:
+        if path and os.path.exists(path):
+            arguments.extend([b"--ro-bind", os.fsencode(path), os.fsencode(path)])
+    search = b":".join(os.fsencode(path) for path in libraries)
+    for index in range(len(serialized) - 2):
+        if serialized[index:index + 2] == [b"--setenv", b"LD_LIBRARY_PATH"]:
+            serialized[index + 2] += b":" + search
+            break
+    else:
+        arguments.extend([b"--setenv", b"LD_LIBRARY_PATH", search])
+    return arguments
+
+
 def main():
     directory = Path(__file__).resolve().parent
     arguments = sys.argv[1:]
@@ -20,9 +55,12 @@ def main():
         serialized = [proxy if item == b"/usr/bin/xdg-dbus-proxy" else item
                       for item in serialized]
         # Both the web process and its sandboxed proxy need the private
-        # ELF libraries at their original packaged paths.
-        payload = os.fsencode(directory.parent)
-        serialized.extend([b"--ro-bind", payload, payload])
+        # ELF libraries at their original packaged paths, and at the path
+        # WebKit knows them by, when that goes through a link (a tool
+        # folder whose payload is elsewhere).
+        for folder in dict.fromkeys([directory.parent, Path(os.path.abspath(__file__)).parent.parent]):
+            payload = os.fsencode(folder)
+            serialized.extend([b"--ro-bind", payload, payload])
         # pressure-vessel can expose the runtime's ELF interpreter and
         # libc as links into the host library directory. Keep those link
         # targets visible in the nested WebKit sandbox.
@@ -41,6 +79,7 @@ def main():
                     if serialized[index:index + 2] == [b"--setenv", b"LD_LIBRARY_PATH"]:
                         serialized[index + 2] += b":" + os.fsencode(overrides)
                         break
+        serialized.extend(fex_arguments(os.environ, serialized))
         for vendor_directory in ("/run/host/usr/share/glvnd/egl_vendor.d",
                                  "/run/host/etc/glvnd/egl_vendor.d"):
             if os.path.isdir(vendor_directory):
