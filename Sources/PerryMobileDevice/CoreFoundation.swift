@@ -91,6 +91,13 @@ enum CF {
         return made
     }
 
+    /// An array of objects (+1), which it retains.
+    static func array(objects: [CFRef]) -> CFRef? {
+        guard let made = arrayCreate?(nil, 0, arrayCallBacks) else { return nil }
+        for object in objects { arrayAppend?(made, object) }
+        return made
+    }
+
     /// A new CFData of the bytes (+1).
     static func data(_ bytes: [UInt8]) -> CFRef? {
         bytes.withUnsafeBytes { dataCreate?(nil, $0.baseAddress, bytes.count) }
