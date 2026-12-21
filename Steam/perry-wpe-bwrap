@@ -55,9 +55,12 @@ def main():
         serialized = [proxy if item == b"/usr/bin/xdg-dbus-proxy" else item
                       for item in serialized]
         # Both the web process and its sandboxed proxy need the private
-        # ELF libraries at their original packaged paths.
-        payload = os.fsencode(directory.parent)
-        serialized.extend([b"--ro-bind", payload, payload])
+        # ELF libraries at their original packaged paths, and at the path
+        # WebKit knows them by, when that goes through a link (a tool
+        # folder whose payload is elsewhere).
+        for folder in dict.fromkeys([directory.parent, Path(os.path.abspath(__file__)).parent.parent]):
+            payload = os.fsencode(folder)
+            serialized.extend([b"--ro-bind", payload, payload])
         # pressure-vessel can expose the runtime's ELF interpreter and
         # libc as links into the host library directory. Keep those link
         # targets visible in the nested WebKit sandbox.
