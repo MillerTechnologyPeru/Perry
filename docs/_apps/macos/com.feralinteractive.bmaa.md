@@ -59,6 +59,18 @@ reports:
     level: 4
     source: body
     notes: The mouse cursor hides in play and a start-up crash is fixed.
+  - pr: 892
+    date: 2026-12-20
+    perry: "6ee1ba08"
+    platform: macos
+    cpu: i386
+    hardware: Lenovo Duet 3 (ARM64, FEX 2612.1)
+    os: Debian sid
+    resolution: "1200x720@2"
+    graphics: OpenGL
+    level: 2
+    source: body
+    notes: Launched from Steam through FEX, the launcher opens at the screen's 2x scale and its page draws. On a 2x test display, PLAY reaches the title screen drawn with the host's OpenGL and filling the screen; gameplay is not tested yet.
 ---
 
 Feral's i386 Mac port.
