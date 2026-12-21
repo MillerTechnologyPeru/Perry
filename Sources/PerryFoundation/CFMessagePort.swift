@@ -217,7 +217,10 @@ enum MessagePorts {
             locked { request.finished = true }
             ObjC.release(reply)
         }
-        request.loop?.perform(work: {})
+        // On the sender's own thread, the request was answered while its
+        // loop ran, which returns for the source that answered: a wake-up
+        // left queued would end the loop's next run early instead.
+        if let loop = request.loop, loop !== RunLoops.current { loop.perform(work: {}) }
     }
 
     /// Puts a request on the local port and has its source or queue give
