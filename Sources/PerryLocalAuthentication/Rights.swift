@@ -95,7 +95,7 @@ open class LASecret: NSObject {
     @ObjCMethod("loadDataWithCompletion:")
     func loadData(completion: ObjCBlock?) {
         guard let saved else { complete(completion, nil, AuthenticationFailure.authenticationFailed.error); return }
-        saved.loadSecret { bytes, failure in complete(completion, objcData(bytes)?.objcObject, failure) }
+        saved.loadSecret { bytes, failure in complete(completion, objcData(bytes), failure) }
     }
 }
 
@@ -149,15 +149,15 @@ open class LARightStore: NSObject {
             complete(completion, nil, unauthorized)
             return
         }
-        complete(completion, LAPersistedRight(saved: found).objcObject, nil)
+        complete(completion, LAPersistedRight(saved: found), nil)
     }
     @ObjCMethod("saveRight:identifier:completion:")
     func save(_ right: LARight, identifier: String, completion: ObjCBlock?) {
-        complete(completion, LAPersistedRight(saved: sharedModel.save(right.model, identifier: identifier)).objcObject, nil)
+        complete(completion, LAPersistedRight(saved: sharedModel.save(right.model, identifier: identifier)), nil)
     }
     @ObjCMethod("saveRight:identifier:secret:completion:")
     func save(_ right: LARight, identifier: String, secret: NSObject?, completion: ObjCBlock?) {
-        complete(completion, LAPersistedRight(saved: sharedModel.save(right.model, identifier: identifier, secret: [])).objcObject, nil)
+        complete(completion, LAPersistedRight(saved: sharedModel.save(right.model, identifier: identifier, secret: [])), nil)
     }
     @ObjCMethod("removeRight:completion:")
     func remove(_ right: LAPersistedRight, completion: ObjCBlock?) {
