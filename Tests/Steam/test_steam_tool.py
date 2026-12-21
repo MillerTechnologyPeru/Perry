@@ -159,6 +159,28 @@ class SteamToolTests(unittest.TestCase):
         self.assertNotIn("FEX_THUNKCONFIG", env)
         self.assertTrue(serialized[2].startswith(b"/guest:/usr/lib/pressure-vessel/"))
 
+    def test_webkit_sandbox_binds_the_linked_payload(self):
+        payload = self.tool / "payload/bin32"
+        (payload / "webkit-2.0").mkdir(parents=True)
+        shutil.copy2(ROOT / "Steam/perry-wpe-bwrap", payload / "webkit-2.0/perry-wpe-bwrap")
+        recorder = payload / "webkit-2.0/bwrap"
+        recorder.write_text("#!/bin/sh\ncat <&$2 > \"$RECORD\"\n")
+        recorder.chmod(0o755)
+        (self.tool / "x86").symlink_to(self.tool / "payload")
+        linked = self.tool / "x86/bin32/webkit-2.0/perry-wpe-bwrap"
+        record = self.tool / "arguments"
+        reader, writer = os.pipe()
+        os.write(writer, b"--unshare-pid\0")
+        os.close(writer)
+        env = {key: value for key, value in os.environ.items() if key != "FEX_APP_CONFIG"}
+        subprocess.run([str(linked), "--args", str(reader), "--", "/bin/true"], pass_fds=(reader,),
+                       env={**env, "RECORD": str(record)}, check=True)
+        arguments = record.read_bytes().split(b"\0")
+        for folder in (payload.resolve(), self.tool / "x86/bin32"):
+            position = arguments.index(os.fsencode(folder))
+            self.assertEqual(arguments[position - 1:position + 2],
+                             [b"--ro-bind", os.fsencode(folder), os.fsencode(folder)])
+
     def test_launch_quoting_and_exit(self):
         if os.uname().machine != "x86_64":
             self.skipTest("native i386 dispatch on the amd64 CI host")
