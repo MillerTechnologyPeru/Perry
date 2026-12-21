@@ -35,10 +35,9 @@ final class RunLoopState {
     private var addedModes: [String] = []
     private var runningMode = RunLoopModes.kCFRunLoopDefaultMode
     /// Foundation's own work at points of each pass, NSNotificationQueue's:
-    /// called with beforeTimers at the start of each pass, exit, and
-    /// beforeWaiting where the loop goes to sleep or, with a timer already
-    /// due, would have on Darwin (whose loop sleeps, and wakes at once, to
-    /// fire it). After the observers; on the loop's thread.
+    /// called with each activity the observers are, and with beforeWaiting
+    /// before each timer that fires, as Darwin's loop sleeps (and wakes at
+    /// once) to fire it. After the observers; on the loop's thread.
     private var passHook: ((UInt) -> Void)?
     private let mutex = UnsafeMutablePointer<pthread_mutex_t>.allocate(capacity: 1)
     private let wakeFile = eventfd(0, Int32(EFD_CLOEXEC | EFD_NONBLOCK))
@@ -241,6 +240,18 @@ final class RunLoopState {
     }
 
     private func runPasses(until limit: Double, mode: String, returnAfterSourceHandled: Bool, waitWhenEmpty: Bool?) -> Result {
+        // Darwin's loop sleeps on each pass, waking at once for a timer or
+        // the main queue's work already there, and tells its observers
+        // beforeWaiting and afterWaiting about it; apps hang work on those,
+        // such as handing a cooperative thread its turn. A run with no time
+        // to wait only polls, and tells them nothing.
+        let polling = limit <= absoluteTimeNow()
+        // As Darwin's: the main queue's work is taken without that sleep
+        // only when the pass before took none, so the first pass of a run
+        // sleeps, and so does every pass while the queue keeps having work.
+        var drainedLastPass = true
+        // Timers due together fire after one wake-up.
+        var firedLastPass = false
         while true {
             if runBlocks(), returnAfterSourceHandled {
                 fireDueTimers(in: mode)
@@ -248,6 +259,9 @@ final class RunLoopState {
             }
             notify(RunLoopActivity.beforeTimers)
             if servesMainQueue, MainDispatchQueue.isReady() {
+                if !polling, drainedLastPass { sleepAndWake() }
+                drainedLastPass = true
+                firedLastPass = false
                 MainDispatchQueue.drain()
                 if returnAfterSourceHandled {
                     // Timers come due while the main queue keeps it busy too,
@@ -255,6 +269,8 @@ final class RunLoopState {
                     fireDueTimers(in: mode)
                     return .handledSource
                 }
+            } else {
+                drainedLastPass = false
             }
             // A timer invalidated without the run loop hearing of it would
             // otherwise come due forever. It is released with the mutex
@@ -289,11 +305,17 @@ final class RunLoopState {
                 guard waitWhenEmpty ?? (isMain || locked { ports > 0 }) else { return .finished }
                 if now >= limit { return .timedOut }
                 wait(until: limit)
+                firedLastPass = false
                 continue
             }
 
             if next.fire <= now {
-                runPassHook(RunLoopActivity.beforeWaiting)
+                if polling || firedLastPass {
+                    runPassHook(RunLoopActivity.beforeWaiting)
+                } else {
+                    sleepAndWake()
+                }
+                firedLastPass = true
                 ObjC.autoreleasepool { Timers.fire(timer, from: self) }
                 ObjC.release(timer)
                 if returnAfterSourceHandled { return .handledSource }
@@ -302,7 +324,16 @@ final class RunLoopState {
             ObjC.release(timer)
             if now >= limit { return .timedOut }
             wait(until: min(next.fire, limit))
+            firedLastPass = false
         }
+    }
+
+    /// A pass that has work already there: Darwin's loop sleeps all the
+    /// same, and wakes at once, so its observers hear beforeWaiting and
+    /// afterWaiting.
+    private func sleepAndWake() {
+        notify(RunLoopActivity.beforeWaiting)
+        notify(RunLoopActivity.afterWaiting)
     }
 
     /// When the next timer fires, after firing those due now: nil when the
