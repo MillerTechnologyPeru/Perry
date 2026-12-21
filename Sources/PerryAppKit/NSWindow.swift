@@ -1651,12 +1651,9 @@ open class NSWindow: NSResponder {
     /// it changes.
     func updateBackingScale() {
         guard let sdlWindow else { return }
-        // Android's SDL windows are pixels at density 1: the screen's scale draws them.
-        #if os(Android)
-        let density = Screens.display.density
-        #else
-        let density = CGFloat(sdlWindow.pixelDensity)
-        #endif
+        // Android's and X11's SDL windows are pixels at density 1: the
+        // screen's scale draws them.
+        let density = SDLSession.pixelCoordinates ? Screens.display.density : CGFloat(sdlWindow.pixelDensity)
         guard density > 0, density != displayScale else { return }
         let told = backingScale
         displayScale = density
