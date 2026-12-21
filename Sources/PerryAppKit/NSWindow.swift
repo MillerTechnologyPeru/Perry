@@ -1680,7 +1680,7 @@ open class NSWindow: NSResponder {
         // The renderer goes before its window; SDL makes its context
         // current to destroy it.
         if let renderer { QuartzCore.rendererGone?(UnsafeMutableRawPointer(renderer.unsafePointer)) }
-        GLCurrent.preserving { renderer = nil }
+        GLCurrent.preservingProgram { renderer = nil }
         DesktopMenus.windowGoing(self)
         StatusItems.windowGoing(self)
         sdlWindow = nil
