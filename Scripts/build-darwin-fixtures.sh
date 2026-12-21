@@ -173,6 +173,7 @@ for src in Tests/Fixtures/Darwin/*/; do
     grep -q '<Security/' $sources && frameworks="$frameworks -framework Security"
     grep -q '<CoreBluetooth/' $sources && frameworks="$frameworks -framework CoreBluetooth"
     grep -q '<DeviceCheck/' $sources && frameworks="$frameworks -framework DeviceCheck"
+    grep -q '<LocalAuthentication/' $sources && frameworks="$frameworks -framework LocalAuthentication"
     grep -q '<CFNetwork/' $sources && frameworks="$frameworks -framework CFNetwork"
     grep -q '<Metal/' $sources && frameworks="$frameworks -framework Metal"
     grep -q '<MetalKit/' $sources && frameworks="$frameworks -framework MetalKit"

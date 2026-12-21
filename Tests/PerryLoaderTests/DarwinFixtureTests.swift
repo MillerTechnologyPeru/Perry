@@ -140,6 +140,14 @@ struct DarwinFixtureTests {
         #expect(result.stdout == "DeviceCheck OK\n")
     }
 
+    @Test("LocalAuthentication reports an unauthenticated device",
+          .enabled(if: DarwinFixtures.built("LocalAuthenticationUnavailable"), "needs the LocalAuthentication fixture"))
+    func localAuthenticationUnavailable() throws {
+        let result = try runPerry([DarwinFixtures.app("LocalAuthenticationUnavailable").path])
+        #expect(result.status == 0, "\(result.stderr)")
+        #expect(result.stdout == "LocalAuthentication OK\n")
+    }
+
     @Test("PushKit keeps registrations without a delivery service",
           .enabled(if: DarwinFixtures.built("PushKitUnavailable"), "needs the PushKit fixture"))
     func pushKitUnavailable() throws {
