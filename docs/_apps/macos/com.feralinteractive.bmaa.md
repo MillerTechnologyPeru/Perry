@@ -78,7 +78,7 @@ reports:
         caption: Saved game menu on the Duet 3
   - pr: 897
     date: 2026-12-21
-    perry: "1555b8e2"
+    perry: "b809c19a"
     platform: macos
     cpu: i386
     hardware: Lenovo Duet 3 (ARM64, FEX 2612.1)
