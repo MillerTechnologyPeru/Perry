@@ -2,6 +2,7 @@ import CPerryGeometry
 import Glibc
 import PerryObjCInterop
 import SpriteCore
+import SpriteKitPrivate
 import SpritePhysics
 
 // Physics in SpriteKit's archives (SpriteKitArchives.swift), which keeps PhysicsKit's: a node's body (a
@@ -42,7 +43,7 @@ extension SKPhysicsBody {
         simulated.restitution = Float(c.number("restitution", 0.2))
         simulated.linearDamping = Float(c.number("linearDamping", 0.1))
         simulated.angularDamping = Float(c.number("angularDamping", 0.1))
-        simulated.density = Float(c.number("density", 1)) / SKSimulation.squareMeter
+        simulated.density = PhysicsUnits.engineDensity(Float(c.number("density", 1)))
         let spin = Float(c.number("angularVelocity")), arm = simulated.localCenter
         simulated.angularVelocity = spin
         simulated.velocity = SKSimulation.vector(c.point("linearVelocity")) + Vector2(-spin * arm.y, spin * arm.x)

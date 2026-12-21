@@ -1,6 +1,7 @@
 import CPerryGeometry
 import Glibc
 import PerryObjCInterop
+import SpriteKitPrivate
 
 // SpriteKit's tile maps: a grid of cells, each a tile group's and one of its definitions (a texture, or textures
 // it animates through), from a tile set of groups. A group's rules say which of its definitions go where its
@@ -125,7 +126,7 @@ open class SKTileDefinition: NSObject {
 
 final class SKTileGroupRuleState: ObjectState {
     /// SKTileAdjacencyMask: all eight neighbours by default.
-    var adjacency = 255
+    var adjacency = Int(TileAdjacency.all.rawValue)
     var definitions: [SKTileDefinition] = []
     var name: String?
 }
@@ -156,7 +157,7 @@ open class SKTileGroupRule: NSObject {
     @ObjCMethod("initWithCoder:")
     func initialize(coder: NSObject) -> Self {
         let c = SKCoder(coder)
-        rule.adjacency = c.integer("_adjacency", 255)
+        rule.adjacency = c.integer("_adjacency", Int(TileAdjacency.all.rawValue))
         rule.definitions = SKTileGroupRule.definitions(c.array("_tileDefinitions"))
         rule.name = c.string("_name")
         return self

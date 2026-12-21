@@ -792,11 +792,12 @@ let package = Package(
         // UIResponders in an iOS app and NSResponders in a Mac app, and its
         // views UIViews or NSViews. It draws with OpenGL ES: UIKit's contexts
         // in an iOS app, an EGL context of its own in a Mac app. SpriteKit's
-        // physics, keyframes and particles are swift-sprite's.
+        // physics, keyframes and particles are swift-sprite's, and the decisions
+        // SpriteKit makes of them (units, transitions, tile patterns) the frameworks' SpriteKitPrivate's.
         .target(
             name: "PerrySceneKit",
             dependencies: ["CPerryGeometry", "PerryInterface", "PerryObjCInterop", .product(name: "SpriteCore", package: "swift-sprite"),
-                           .product(name: "SpritePhysics", package: "swift-sprite")],
+                           .product(name: "SpritePhysics", package: "swift-sprite"), .product(name: "SpriteKitPrivate", package: "frameworks")],
             plugins: ["PerryProviderPlugin"]
         ),
         // The desktop's appearance for AppKit: light or dark, accent and
