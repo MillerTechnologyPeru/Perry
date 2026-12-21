@@ -12,6 +12,7 @@
 
 #include "PerryAudioToolbox.h"
 
+#include <dlfcn.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -149,6 +150,8 @@ typedef struct unit {
     bool mixing;
     bool thread_started, running, stop;
     void *pipeline, *src;
+    /// SDL's audio stream, when the unit plays through SDL instead.
+    void *sdl;
     double sample_time;
 } unit;
 
@@ -388,6 +391,44 @@ OSStatus darwin_AudioComponentInstanceNew(const void *c, void **out) {
     return 0;
 }
 
+/// SDL3's audio streams, when the program has SDL loaded (AppKit and UIKit
+/// do): SDL plays where the desktop's other sound goes. GStreamer's
+/// PulseAudio sink reads the server's formats for its sink and can't
+/// start on one that lists none, as Steam's per-game audio group does.
+/// PERRY_AUDIO_OUTPUT=gstreamer chooses GStreamer anyway.
+typedef struct {
+    bool (*init)(uint32_t flags);
+    void *(*open)(uint32_t device, const void *spec, void *callback, void *context);
+    bool (*resume)(void *stream);
+    bool (*put)(void *stream, const void *data, int length);
+    int (*queued)(void *stream);
+    void (*destroy)(void *stream);
+} sdl_functions;
+
+static sdl_functions sdl_found;
+
+static void sdl_find(void) {
+    const char *choice = getenv("PERRY_AUDIO_OUTPUT");
+    if (choice && strcmp(choice, "gstreamer") == 0) return;
+    void *library = dlopen("libSDL3.so.0", RTLD_LAZY | RTLD_NOLOAD);
+    if (!library) return;
+    sdl_functions f = {
+        (bool (*)(uint32_t))dlsym(library, "SDL_InitSubSystem"),
+        (void *(*)(uint32_t, const void *, void *, void *))dlsym(library, "SDL_OpenAudioDeviceStream"),
+        (bool (*)(void *))dlsym(library, "SDL_ResumeAudioStreamDevice"),
+        (bool (*)(void *, const void *, int))dlsym(library, "SDL_PutAudioStreamData"),
+        (int (*)(void *))dlsym(library, "SDL_GetAudioStreamQueued"),
+        (void (*)(void *))dlsym(library, "SDL_DestroyAudioStream"),
+    };
+    if (f.init && f.open && f.resume && f.put && f.queued && f.destroy) sdl_found = f;
+}
+
+static const sdl_functions *sdl_audio(void) {
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, sdl_find);
+    return sdl_found.open ? &sdl_found : NULL;
+}
+
 static void output_end(unit *u);
 
 OSStatus darwin_AudioComponentInstanceDispose(void *handle) DARWIN_SYMBOL(AudioComponentInstanceDispose);
@@ -402,6 +443,10 @@ OSStatus darwin_AudioComponentInstanceDispose(void *handle) {
     } else
 #endif
     output_end(u);
+    if (u->sdl) {
+        sdl_audio()->destroy(u->sdl);
+        u->sdl = NULL;
+    }
     const perry_gst *g = perry_gst_get();
     if (g && u->pipeline) {
         if (u->src) g->object_unref(u->src);
@@ -830,7 +875,18 @@ static void *output_run(void *argument) {
             }
         }
         pthread_mutex_unlock(&u->rendering);
-        if (g && u->src) {
+        if (u->sdl) {
+            const sdl_functions *sdl = sdl_audio();
+            sdl->put(u->sdl, samples, (int)bytes);
+            pushed += frames;
+            // The device's clock, not ours, takes the samples: hold the
+            // queue to a few slices if it runs slower.
+            int most = (int)(format.mSampleRate * channels * sizeof(float) / 10);
+            for (int waits = 0; sdl->queued(u->sdl) > most && waits < 200; waits++) {
+                struct timespec wait = { 0, 1000000 };
+                nanosleep(&wait, NULL);
+            }
+        } else if (g && u->src) {
             void *buffer = g->buffer_new_allocate(NULL, bytes, NULL);
             if (buffer) {
                 g->buffer_fill(buffer, 0, samples, bytes);
@@ -855,13 +911,26 @@ static void *output_run(void *argument) {
     return NULL;
 }
 
-/// The pipeline for the unit's input format.
+/// An SDL stream to the default output in the unit's format.
+static bool output_build_sdl(unit *u, const AudioStreamBasicDescription *format) {
+    const sdl_functions *sdl = sdl_audio();
+    if (!sdl || !sdl->init(0x10)) return false;    // SDL_INIT_AUDIO
+    struct { uint32_t format; int channels, freq; } spec = { 0x8120, (int)format->mChannelsPerFrame, (int)format->mSampleRate };    // SDL_AUDIO_F32LE
+    u->sdl = sdl->open(0xFFFFFFFFu, &spec, NULL, NULL);    // SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK
+    if (!u->sdl) return false;
+    sdl->resume(u->sdl);
+    perry_audio_trace("%s %p: SDL, %d Hz, %d channels", u->component->name, (void *)u, spec.freq, spec.channels);
+    return true;
+}
+
+/// The output for the unit's input format: SDL's, or GStreamer's pipeline.
 static bool output_build(unit *u) {
-    const perry_gst *g = perry_gst_get();
-    if (!g) return false;
     AudioStreamBasicDescription format = u->inputs[0].format;
     if (!perry_pcm_supported(&format)) format = canonical();
-    if (u->pipeline) return true;
+    if (u->sdl || u->pipeline) return true;
+    if (output_build_sdl(u, &format)) return true;
+    const perry_gst *g = perry_gst_get();
+    if (!g) return false;
     char description[512];
     // Bound the source queue as well as the device buffer. The output
     // thread already paces these samples. A second clock in the sink can
@@ -903,7 +972,7 @@ OSStatus darwin_AudioOutputUnitStart(void *handle) {
     pthread_mutex_lock(&u->lock);
     if (u->running) { pthread_mutex_unlock(&u->lock); return 0; }
     if (!u->thread_started) {
-        if (output_build(u)) perry_gst_get()->set_state(u->pipeline, PERRY_GST_STATE_PLAYING);
+        if (output_build(u) && u->pipeline) perry_gst_get()->set_state(u->pipeline, PERRY_GST_STATE_PLAYING);
         u->stop = false;
         u->thread_started = pthread_create(&u->thread, NULL, output_run, u) == 0;
     }
