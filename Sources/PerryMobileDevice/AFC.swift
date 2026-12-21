@@ -8,7 +8,8 @@ final class AFCConnection: @unchecked Sendable {
     let id: UInt32
     /// The reference the program holds (+1, ours).
     let object: CFRef
-    let socket: Int32
+    /// The descriptor the connection runs on; a new one if the device closed it.
+    nonisolated(unsafe) private(set) var socket: Int32
     /// What the program asked for in AFCConnectionCreate: a flag, a callback
     /// of its own and a context.
     let flag: Int
@@ -76,11 +77,23 @@ final class AFCConnection: @unchecked Sendable {
 
     /// Sends the operation's request, reads its reply, and tells the program
     /// it is done.
+    /// Runs the operation; if the device had closed the service (it does when a
+    /// sync ends, while the program still holds the connection), starts it
+    /// again on a new descriptor and tries once more.
+    private func runReconnecting(_ operation: AFCOperation) {
+        packet += 1
+        operation.run(on: socket, packet: packet)
+        guard operation.connectionFailed, let service = ServiceConnection.find(socket: socket),
+              let fresh = service.restart() else { return }
+        mobileTrace("AFC connection was closed by the device; reconnected")
+        socket = fresh
+        operation.resetForRetry()
+        packet += 1
+        operation.run(on: socket, packet: packet)
+    }
+
     func perform(_ operation: AFCOperation) {
-        ioLock.withLock {
-            packet += 1
-            operation.run(on: socket, packet: packet)
-        }
+        ioLock.withLock { runReconnecting(operation) }
         let loop = lock.withLock { () -> RunLoopSource? in
             completed.append(operation)
             return source
@@ -90,10 +103,7 @@ final class AFCConnection: @unchecked Sendable {
 
     /// Carries the operation out now, on the calling thread, and waits.
     func perform(synchronously operation: AFCOperation) {
-        ioLock.withLock {
-            packet += 1
-            operation.run(on: socket, packet: packet)
-        }
+        ioLock.withLock { runReconnecting(operation) }
     }
 }
 
@@ -139,6 +149,11 @@ final class AFCOperation: @unchecked Sendable {
     var resultStatus: UInt32 { lock.withLock { finished ? status : 0xE800_4016 } }
 
     var resultObject: CFRef? { lock.withLock { result } }
+
+    /// True if the operation failed because the connection to the device was gone.
+    var connectionFailed: Bool { lock.withLock { finished && status == 0xE800_400B } }
+
+    func resetForRetry() { lock.withLock { (finished, status, result) = (false, 0, nil) } }
 
     private func finish(status: UInt32, result: CFRef?) {
         mobileTrace("AFC op \(operation) status \(String(status, radix: 16))")
