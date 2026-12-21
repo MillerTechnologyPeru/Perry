@@ -76,6 +76,18 @@ reports:
         caption: Title screen on the Duet 3
       - url: https://github.com/user-attachments/assets/80b19236-87be-437a-9320-8eb524f3a8ae
         caption: Saved game menu on the Duet 3
+  - pr: 897
+    date: 2026-12-21
+    perry: "1555b8e2"
+    platform: macos
+    cpu: i386
+    hardware: Lenovo Duet 3 (ARM64, FEX 2612.1)
+    os: Debian sid
+    resolution: "1200x720@2"
+    graphics: OpenGL
+    level: 3
+    source: body
+    notes: Launched from Steam through FEX, the game reaches play with its sound and mouse look working. Play is slow.
 ---
 
 Feral's i386 Mac port.

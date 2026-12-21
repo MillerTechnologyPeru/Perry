@@ -1,6 +1,7 @@
 import CPerryGeometry
 import Glibc
 import PerryObjCInterop
+import CSDL3
 import SDL3Swift
 
 // Mac apps' alone: iOS has no display services or CGEvent, so armv7, which
@@ -8,7 +9,8 @@ import SDL3Swift
 #if !arch(arm)
 // Quartz Display Services and the cursor, as games ask about the screen:
 // one display, the primary one SDL3 reports, with its desktop mode and the full-screen modes
-// SDL lists. Points are SDL's window coordinates, global coordinates have
+// SDL lists. Points are SDL's window coordinates (over the desktop's scale
+// on X11, as AppKit's are), global coordinates have
 // their origin at the display's top left, as Quartz's do. Without SDL or a
 // display it is 1920 by 1080 at 60 Hz. Gamma tables are the identity and
 // can't be changed; events made with CGEvent aren't posted anywhere.
@@ -57,10 +59,21 @@ enum Displays {
         return DisplayModeState(width: found.width, height: found.height, density: density > 0 ? density : 1, refreshRate: rate > 0 ? rate : 60)
     }
 
+    /// SDL's coordinates per point. SDL's X11 driver gives the screen in
+    /// pixels and the desktop's scale (Xft.dpi) as the display's content
+    /// scale, which AppKit takes as the screen's points: global coordinates
+    /// here are those points too, as on a Mac, so that a place the program
+    /// warps the mouse to is the one AppKit reports it at.
+    static let scale: CGFloat = {
+        guard let display, let driver = SDL_GetCurrentVideoDriver(), String(cString: driver) == "x11" else { return 1 }
+        return CGFloat(max(display.contentScale, 1))
+    }()
+
     static var bounds: CGRect {
         let fallback = CGRect(origin: CGPoint(x: 0, y: 0), size: CGSize(width: 1920, height: 1080))
         guard let display, let rect = try? display.bounds else { return fallback }
-        return CGRect(origin: CGPoint(x: CGFloat(rect.x), y: CGFloat(rect.y)), size: CGSize(width: CGFloat(rect.width), height: CGFloat(rect.height)))
+        return CGRect(origin: CGPoint(x: CGFloat(rect.x) / scale, y: CGFloat(rect.y) / scale),
+                      size: CGSize(width: CGFloat(rect.width) / scale, height: CGFloat(rect.height) / scale))
     }
 
     static var current: DisplayModeState {
@@ -107,13 +120,13 @@ enum Displays {
 
     static func warp(to point: CGPoint) {
         guard display != nil, !appKitWarps(to: point) else { return }
-        try? SDL.warpMouse(toGlobal: (Float(point.x), Float(point.y)))
+        try? SDL.warpMouse(toGlobal: (Float(point.x * scale), Float(point.y * scale)))
     }
 
     static var mouse: CGPoint {
         guard display != nil else { return CGPoint(x: 0, y: 0) }
         let state = SDL.globalMouseState
-        return CGPoint(x: CGFloat(state.x), y: CGFloat(state.y))
+        return CGPoint(x: CGFloat(state.x) / scale, y: CGFloat(state.y) / scale)
     }
 
     /// Where the mouse was when CGGetLastMouseDelta last asked.

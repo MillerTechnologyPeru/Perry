@@ -338,8 +338,8 @@ open class NSEvent: NSObject {
     /// Local monitors see each event before it is sent, and may change or
     /// drop it; the returned token removes one.
     @ObjCClassMethod("addLocalMonitorForEventsMatchingMask:handler:")
-    static func addLocalMonitor(mask wordMask: UInt, handler: ObjCBlock) -> NSObject? {
-        let mask = NSEvent.mask(fromWord: wordMask)
+    static func addLocalMonitor(mask: EventMonitorMask, handler: EventMonitorHandler) -> NSObject? {
+        guard let (mask, handler) = eventMonitorArguments(mask, handler) else { return nil }
         let monitor = EventMonitor(mask: mask, handler: handler)
         Monitors.local.append(monitor)
         return monitor
@@ -347,8 +347,8 @@ open class NSEvent: NSObject {
 
     /// Global monitors see other apps' events: there are none here.
     @ObjCClassMethod("addGlobalMonitorForEventsMatchingMask:handler:")
-    static func addGlobalMonitor(mask wordMask: UInt, handler: ObjCBlock) -> NSObject? {
-        let mask = NSEvent.mask(fromWord: wordMask)
+    static func addGlobalMonitor(mask: EventMonitorMask, handler: EventMonitorHandler) -> NSObject? {
+        guard let (mask, handler) = eventMonitorArguments(mask, handler) else { return nil }
         return EventMonitor(mask: mask, handler: handler)
     }
 
@@ -386,3 +386,28 @@ enum Monitors {
         return current
     }
 }
+
+#if arch(i386)
+/// NSEventMask is 64 bits in macOS 10.12's SDK and later, and was an
+/// NSUInteger before, so an i386 program passes the mask in one stack word
+/// or two, and the handler after it. Read as 64 bits, a 32-bit mask has the
+/// handler in its high word: a 64-bit mask's high word is only ever 0, or
+/// all ones for NSAnyEventMask, where no block can be.
+typealias EventMonitorMask = UInt64
+typealias EventMonitorHandler = UnsafeMutableRawPointer?
+
+func eventMonitorArguments(_ wide: UInt64, _ next: UnsafeMutableRawPointer?) -> (UInt64, ObjCBlock)? {
+    let high = UInt(truncatingIfNeeded: wide >> 32)
+    let narrow = high != 0 && high != .max
+    let mask = narrow ? NSEvent.mask(fromWord: UInt(truncatingIfNeeded: wide)) : wide
+    guard let block = narrow ? UnsafeMutableRawPointer(bitPattern: high) : next else { return nil }
+    return (mask, ObjCBlock(objCArgument: block))
+}
+#else
+typealias EventMonitorMask = UInt
+typealias EventMonitorHandler = ObjCBlock
+
+func eventMonitorArguments(_ word: UInt, _ handler: ObjCBlock) -> (UInt64, ObjCBlock)? {
+    (NSEvent.mask(fromWord: word), handler)
+}
+#endif
