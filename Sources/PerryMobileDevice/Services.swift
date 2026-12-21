@@ -19,6 +19,9 @@ final class ServiceConnection: @unchecked Sendable {
     /// Keeps the device, and so its usbmuxd connection, open.
     private let device: Device
 
+    /// The service's name, so it can be started again.
+    nonisolated(unsafe) var name = ""
+
     private init(id: UInt32, object: CFRef, client: Handle, device: Device) {
         (self.id, self.object, self.client, self.device) = (id, object, client, device)
     }
@@ -33,6 +36,21 @@ final class ServiceConnection: @unchecked Sendable {
         let made = ServiceConnection(id: id, object: object, client: service, device: device)
         tableLock.withLock { open[id] = made }
         return made
+    }
+
+    /// The connection whose descriptor for the program is this one.
+    static func find(socket: Int32) -> ServiceConnection? {
+        tableLock.withLock { open.values.first { connection in connection.lock.withLock { connection.programSocket } == socket } }
+    }
+
+    /// Starts the same service again and gives its new descriptor, or nil.
+    func restart() -> Int32? {
+        guard !name.isEmpty else { return nil }
+        if !device.hasSession { _ = device.startSession() }
+        guard let fresh = device.startService(name).connection else { return nil }
+        fresh.name = name
+        let descriptor = fresh.socket()
+        return descriptor >= 0 ? descriptor : nil
     }
 
     static func find(_ reference: CFRef?) -> ServiceConnection? {
@@ -157,6 +175,7 @@ public func AMDeviceSecureStartService(_ device: CFRef?, _ service: CFRef?, _ op
     let started = device.startService(name)
     mobileTrace("AMDeviceSecureStartService \(name) -> \(started.error)")
     guard let made = started.connection else { return started.error }
+    made.name = name
     connection.pointee = made.object
     return AMDError.success
 }

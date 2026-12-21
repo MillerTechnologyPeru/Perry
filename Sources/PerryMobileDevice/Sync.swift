@@ -9,8 +9,8 @@ import Glibc
 
 @c(_AMSIsSyncServicesEnabled)
 public func AMSIsSyncServicesEnabled(_ enabled: UnsafeMutablePointer<UInt8>?) -> Int32 {
-    mobileTrace("AMSIsSyncServicesEnabled -> 0 (off)")
-    enabled?.pointee = 0
+    mobileTrace("AMSIsSyncServicesEnabled -> 1 (on)")
+    enabled?.pointee = 1
     return 0
 }
 
@@ -24,8 +24,21 @@ public func AMSGetDataClassInfoForTarget(_ target: Int, _ info: UnsafeMutablePoi
 
 @c(_AMSCopySourcesForRestoreCompatibleWith)
 public func AMSCopySourcesForRestoreCompatibleWith(_ device: Int, _ sources: UnsafeMutablePointer<UnsafeRawPointer?>?) -> Int32 {
-    mobileTrace("AMSCopySourcesForRestoreCompatibleWith -> 0 (none)")
     guard let sources else { return 3 }
-    sources.pointee = CF.array([]).map { UnsafeRawPointer($0) }
+    // The backups on this computer, each as its Info.plist.
+    var found: [CFRef] = []
+    let root = backupRoot()
+    if let handle = opendir(root) {
+        while let entry = readdir(handle) {
+            let name = withUnsafePointer(to: entry.pointee.d_name) { $0.withMemoryRebound(to: CChar.self, capacity: 256) { String(cString: $0) } }
+            guard name.count == 40, let bytes = readFile(root + "/" + name + "/Info.plist"), let info = CF.propertyList(xml: bytes) else { continue }
+            found.append(info)
+        }
+        closedir(handle)
+    }
+    mobileTrace("AMSCopySourcesForRestoreCompatibleWith -> \(found.count) backups")
+    let array = CF.array(objects: found)
+    found.forEach { CF.release($0) }
+    sources.pointee = array.map { UnsafeRawPointer($0) }
     return 0
 }

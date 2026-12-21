@@ -72,8 +72,14 @@ public func AMDeviceSecureArchiveApplication(_ a: Int, _ b: Int, _ c: Int, _ d: 
 public func AMDeviceSecureCheckCapabilitiesMatch(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int {
     // The fifth argument receives what does not match; nothing, as every
     // capability is taken to be there. Left unset, it holds garbage.
-    if e != 0 { UnsafeMutablePointer<Int>(bitPattern: e)?.pointee = 0 }
-    return refuse("AMDeviceSecureCheckCapabilitiesMatch", a, b, c, d, e, f, error: 0)
+    // iTunes reads CapabilitiesMatch and AppBlacklisted from the dictionary.
+    if e != 0 {
+        let xml = Array("<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>CapabilitiesMatch</key><true/><key>AppBlacklisted</key><false/></dict></plist>".utf8)
+        let answer = CF.propertyList(xml: xml)
+        UnsafeMutablePointer<Int>(bitPattern: e)?.pointee = answer.map { Int(bitPattern: $0) } ?? 0
+    }
+    mobileTrace("AMDeviceSecureCheckCapabilitiesMatch -> 0 (match)")
+    return 0
 }
 
 @c(_AMDeviceSecureInstallApplication)
@@ -234,9 +240,6 @@ public func AMRestoreSetLogLevel(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: In
 
 @c(_AMSArchiveBackup)
 public func AMSArchiveBackup(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMSArchiveBackup", a, b, c, d, e, f, error: 0) }
-
-@c(_AMSBackupWithOptions)
-public func AMSBackupWithOptions(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMSBackupWithOptions", a, b, c, d, e, f, error: 0) }
 
 @c(_AMSBeginSync)
 public func AMSBeginSync(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int) -> Int { refuse("AMSBeginSync", a, b, c, d, e, f, error: 0) }
