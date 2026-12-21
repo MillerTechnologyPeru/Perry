@@ -1,4 +1,5 @@
 import CPerryGeometry
+import CSDL3
 import Glibc
 import SDL3Swift
 
@@ -95,15 +96,27 @@ enum SDLSession {
         CGRect(x: CGFloat(rect.x), y: CGFloat(rect.y), width: CGFloat(rect.width), height: CGFloat(rect.height))
     }
 
-    /// SDL's coordinates per point. Android's SDL gives windows in pixels, at
-    /// density 1, and the screen's density as its content scale; a Mac's, and
-    /// a Wayland window's with high pixel density, are points.
-    static var coordinateScale: CGFloat {
+    /// Whether SDL gives windows in pixels, at density 1, and the screen's
+    /// scale as the display's content scale: Android's SDL, and X11's, whose
+    /// scale is the desktop's (Xft.dpi, as GNOME sets it for Xwayland). A
+    /// Mac's, and a Wayland window's with high pixel density, are points.
+    static var pixelCoordinates: Bool {
         #if os(Android)
-        max(Screens.display.density, 1)
+        true
         #else
-        1
+        if let pixelCoordinatesFound { return pixelCoordinatesFound }
+        guard start() else { return false }
+        let found = SDL_GetCurrentVideoDriver().map { String(cString: $0) } == "x11"
+        pixelCoordinatesFound = found
+        return found
         #endif
+    }
+    nonisolated(unsafe) private static var pixelCoordinatesFound: Bool?
+
+    /// SDL's coordinates per point: the screen's scale where SDL's
+    /// coordinates are pixels.
+    static var coordinateScale: CGFloat {
+        pixelCoordinates ? max(Screens.display.density, 1) : 1
     }
 
     static func primary() -> Display? {
@@ -116,15 +129,14 @@ enum SDLSession {
             if mode.pixelDensity > 0 { density = CGFloat(mode.pixelDensity) }
             if mode.refreshRate > 0 { rate = mode.refreshRate }
         }
-        #if os(Android)
-        // Points are SDL's pixels over the screen's scale.
-        let scale = CGFloat(max(display.contentScale, 1))
-        func points(_ rect: CGRect) -> CGRect {
-            CGRect(x: rect.minX / scale, y: rect.minY / scale, width: rect.width / scale, height: rect.height / scale)
+        if pixelCoordinates {
+            // Points are SDL's pixels over the screen's scale.
+            let scale = CGFloat(max(display.contentScale, 1))
+            func points(_ rect: CGRect) -> CGRect {
+                CGRect(x: rect.minX / scale, y: rect.minY / scale, width: rect.width / scale, height: rect.height / scale)
+            }
+            return Display(bounds: points(rect(bounds)), usable: points(rect(usable)), density: scale, refreshRate: rate)
         }
-        return Display(bounds: points(rect(bounds)), usable: points(rect(usable)), density: scale, refreshRate: rate)
-        #else
         return Display(bounds: rect(bounds), usable: rect(usable), density: density, refreshRate: rate)
-        #endif
     }
 }
