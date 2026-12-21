@@ -610,6 +610,9 @@ jobs:
       - name: Smoke the package in the Steam Runtime 4 platform
         timeout-minutes: 20
         run: |
+          # Ubuntu 24.04 lets AppArmor deny unprivileged user namespaces,
+          # which pressure-vessel's bwrap needs for its uid map.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           suffix=${{ matrix.arch == 'arm64' && '-arm64' || '' }}
           curl --fail --location --retry 3 \
             "https://repo.steampowered.com/steamrt4/images/$STEAMRT_SNAPSHOT/SteamLinuxRuntime_4$suffix.tar.xz" \
