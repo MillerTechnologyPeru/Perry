@@ -179,6 +179,15 @@ open class NSOpenGLContext: NSObject {
     /// This thread's current context.
     static var current: NSOpenGLContext? { withBindings { $0[pthread_self()]?.context } }
 
+    /// Whether `context` is a program's that this thread has current, or
+    /// keeps bound after letting go of it.
+    static func holds(_ context: OpaquePointer) -> Bool {
+        let thread = pthread_self()
+        return withBindings { bindings in
+            [bindings[thread], parked[thread]].contains { $0?.context.context?.unsafePointer == context }
+        }
+    }
+
     /// Whether another thread draws to `window`, as games that render on
     /// their own threads do.
     static func isBoundOnAnotherThread(_ window: OpaquePointer) -> Bool {
@@ -788,6 +797,15 @@ enum GLCurrent {
             if SDL_GL_GetCurrentContext() != context { _ = SDL_GL_MakeCurrent(window, context) }
         }
         return try body()
+    }
+
+    /// The same for a body that destroys a window's renderer, whose own
+    /// context may be the one current: only a program's is taken back. EGL
+    /// refuses a context that is gone, but GLX reports it as an X error,
+    /// which ends the process.
+    static func preservingProgram(_ body: () -> Void) {
+        guard let context = SDL_GL_GetCurrentContext(), !NSOpenGLContext.holds(context) else { return preserving(body) }
+        body()
     }
 }
 
