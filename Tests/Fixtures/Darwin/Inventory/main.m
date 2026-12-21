@@ -261,6 +261,41 @@ static void runLoops(void) {
     CFRunLoopRemoveSource(loop, source, kCFRunLoopDefaultMode);
 }
 
+static int busyFired, beforeWaiting, afterWaiting;
+
+static void busyTimerFired(CFRunLoopTimerRef timer, void *info) {
+    busyFired++;
+    usleep(10000);
+}
+
+static void waitingObserved(CFRunLoopObserverRef observer, CFRunLoopActivity activity, void *info) {
+    if (activity == kCFRunLoopBeforeWaiting) beforeWaiting++;
+    if (activity == kCFRunLoopAfterWaiting) afterWaiting++;
+}
+
+// A timer that is always overdue, as an animation's is when each frame takes
+// longer than its interval, still has each short run of the loop go by
+// beforeWaiting and afterWaiting, which apps hang work on.
+static void busyTimers(void) {
+    CFRunLoopRef loop = CFRunLoopGetCurrent();
+    CFRunLoopObserverRef observer = CFRunLoopObserverCreate(NULL, kCFRunLoopBeforeWaiting | kCFRunLoopAfterWaiting, true, 0,
+                                                            waitingObserved, NULL);
+    CFRunLoopAddObserver(loop, observer, kCFRunLoopCommonModes);
+    CFRunLoopTimerRef timer = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent(), 0.001, 0, 0, busyTimerFired, NULL);
+    CFRunLoopAddTimer(loop, timer, kCFRunLoopCommonModes);
+    int runs = 10;
+    for (int run = 0; run < runs; run++) {
+        usleep(20000);
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.004, true);
+    }
+    CFRunLoopTimerInvalidate(timer);
+    CFRunLoopRemoveObserver(loop, observer, kCFRunLoopCommonModes);
+    print([NSString stringWithFormat:@"busy timer fired %d waiting every run %d %d", busyFired >= runs, beforeWaiting >= runs,
+           afterWaiting >= runs]);
+    CFRelease(timer);
+    CFRelease(observer);
+}
+
 static void security(void) {
     CFFileSecurityRef security = CFFileSecurityCreate(NULL);
     CFFileSecuritySetMode(security, 0644);
@@ -286,6 +321,7 @@ int main(void) {
         streams();
         messagePorts();
         runLoops();
+        busyTimers();
         security();
         constants();
     }
