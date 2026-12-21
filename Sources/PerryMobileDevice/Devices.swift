@@ -154,7 +154,9 @@ final class Device: @unchecked Sendable {
             guard hasSession else { return (nil, AMDError.sessionInactive) }
             guard let start = IMD.lockdownStartService, let open = IMD.serviceNew else { return (nil, AMDError.undefined) }
             var descriptor: UnsafeMutableRawPointer?
-            var status = name.withCString { start(client, $0, &descriptor) }
+            // Backup needs the keybag the pair record escrows, to write protected files while the device is locked.
+            let starter = name.contains("mobilebackup") ? (IMD.lockdownStartServiceWithEscrow ?? start) : start
+            var status = name.withCString { starter(client, $0, &descriptor) }
             guard status == 0, let descriptor else {
                 mobileTrace("lockdownd_start_service \(name): \(status)")
                 return (nil, status == -26 || status == -27 ? AMDError.startService : IMD.error(fromLockdown: status))

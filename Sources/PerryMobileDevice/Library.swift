@@ -90,6 +90,7 @@ enum IMD {
     nonisolated(unsafe) static let lockdownPair = function("lockdownd_pair", as: (@convention(c) (Handle?, Handle?) -> Status).self)
     nonisolated(unsafe) static let lockdownUnpair = function("lockdownd_unpair", as: (@convention(c) (Handle?, Handle?) -> Status).self)
     nonisolated(unsafe) static let lockdownStartService = function("lockdownd_start_service", as: (@convention(c) (Handle?, UnsafePointer<CChar>?, UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Status).self)
+    nonisolated(unsafe) static let lockdownStartServiceWithEscrow = function("lockdownd_start_service_with_escrow_bag", as: (@convention(c) (Handle?, UnsafePointer<CChar>?, UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Status).self)
     nonisolated(unsafe) static let descriptorFree = function("lockdownd_service_descriptor_free", as: (@convention(c) (UnsafeMutableRawPointer?) -> Status).self)
 
     // MARK: Service connections
