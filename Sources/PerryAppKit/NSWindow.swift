@@ -1057,8 +1057,32 @@ open class NSWindow: NSResponder {
         visible = false
         NSPopover.parentGoing(self)
         if let sdlWindow { try? sdlWindow.hide() }
-        if Windows.key === self { Send.void(objcObject, "resignKeyWindow") }
-        if Windows.main === self { Send.void(objcObject, "resignMainWindow") }
+        let wasKey = Windows.key === self, wasMain = Windows.main === self
+        if wasKey { Send.void(objcObject, "resignKeyWindow") }
+        if wasMain { Send.void(objcObject, "resignMainWindow") }
+        handOff(key: wasKey, main: wasMain)
+    }
+
+    /// As AppKit's, the frontmost window left that can be key or main
+    /// window takes over as it. The desktop needn't tell it that it has the
+    /// focus again: iTunes's window was left with none, its buttons off,
+    /// once an alert in front of it closed. Only a window with a
+    /// title or resize bar is one, as AppKit's own windows that can become
+    /// key: not a borderless overlay, popup or popover.
+    private func handOff(key: Bool, main: Bool) {
+        guard key || main, App.shared?.hidden != true else { return }
+        let candidates = Windows.all.reversed().filter {
+            $0 !== self && $0.visible && !$0.miniaturized && !$0.isPopup && $0.popoverParent == nil
+                && $0.styleMask & (StyleMask.titled | StyleMask.resizable) != 0
+        }
+        if main, Windows.main == nil, let next = candidates.first(where: { Send.bool($0.objcObject, "canBecomeMainWindow") }) {
+            Send.void(next.objcObject, "makeMainWindow")
+        }
+        guard key, Windows.key == nil, let next = candidates.first(where: { Send.bool($0.objcObject, "canBecomeKeyWindow") }) else { return }
+        // A window's sheet is the one that takes the keyboard.
+        let taker = Sheets.attached(to: next).flatMap { $0.visible ? $0 : nil } ?? next
+        Send.void(taker.objcObject, "makeKeyWindow")
+        taker.updateTextInput()
     }
 
     @ObjCMethod("makeKeyWindow")
