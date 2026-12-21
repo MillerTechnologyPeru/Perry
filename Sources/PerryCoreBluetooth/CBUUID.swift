@@ -3,9 +3,9 @@ import FoundationEssentials
 import PerryObjCInterop
 
 // CBUUID: a Bluetooth UUID, 16, 32 or 128 bits. The short forms stand for
-// UUIDs of the Bluetooth base UUID, 0000xxxx-0000-1000-8000-00805F9B34FB,
-// and a 128-bit UUID of that form is shortened, as Darwin does, so that
-// both spellings are the same UUID and print alike.
+// UUIDs of the Bluetooth base UUID, 0000xxxx-0000-1000-8000-00805F9B34FB.
+// Both spellings are the same UUID, but each prints as it was made: macOS
+// 27 keeps a 128-bit UUID of that form long.
 
 /// A UUID's 16 bytes, and how many of them its short form keeps (2, 4, 16).
 struct BluetoothUUID: Hashable, Sendable {
