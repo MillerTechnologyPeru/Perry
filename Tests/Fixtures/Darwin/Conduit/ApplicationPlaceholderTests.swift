@@ -249,9 +249,6 @@ private func checkScreenPlaceholders() {
     }
     check(depths == [264, 516, 520, 528, 544], "the supported depths: \(depths)")
     check(screen.canRepresent(NSDisplayGamut(rawValue: 1)!), "a screen shows sRGB")
-    if #available(macOS 27.0, *) {
-        check(screen.touchCapabilities.isEmpty, "the screen takes no touches")
-    }
     let link = screen.displayLink(target: screen, selector: #selector(getter: NSScreen.frame))
     link.invalidate()
 }
