@@ -16,6 +16,10 @@ nonisolated(unsafe) var currentGroup = ""
 /// Runs the groups in order, or in a copy started by checkRaises only the
 /// group that started it.
 func runGroups(_ groups: KeyValuePairs<String, () -> Void>) {
+    // A run that was stopped leaves AppKit asking, when the next one
+    // finishes launching, whether to reopen its windows; that question would
+    // wait for an answer. The fixtures restore nothing.
+    UserDefaults.standard.register(defaults: ["ApplePersistenceIgnoreState": true])
     let only = ProcessInfo.processInfo.environment["APPKIT_TEST_GROUP"]
     for (name, run) in groups where only == nil || only == name {
         currentGroup = name
