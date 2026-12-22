@@ -1,3 +1,4 @@
+import AppKitPrivate
 import CPerryGeometry
 import Glibc
 import PerryObjCInterop
@@ -126,53 +127,30 @@ public func NSShowAnimationEffect(_ effect: UInt, _ center: CGPoint, _ size: CGS
 
 // MARK: - Window depths
 
-/// NSWindowDepth's values before Mac OS X 10.6: the color space model in
-/// the second byte (1 gray, 2 RGB) and the bits per sample in the first.
+/// NSWindowDepth's values and the questions asked of them are
+/// AppKitPrivate's WindowDepth; this keeps the list windows here can have
+/// and the warnings AppKit logs for names it doesn't know.
 enum WindowDepths {
-    static let gray2: Int32 = 0x102
-    static let gray8: Int32 = 0x108
-    static let rgb4: Int32 = 0x204
-    static let rgb8: Int32 = 0x208
-    static let rgb16: Int32 = 0x210
-    static let rgb32: Int32 = 0x220
-
     /// The depths windows can have: Perry's are 8 bits per sample RGB.
     nonisolated(unsafe) static let available: UnsafeMutablePointer<Int32> = {
         let list = UnsafeMutablePointer<Int32>.allocate(capacity: 2)
-        list[0] = rgb8
+        list[0] = WindowDepth.rgb8
         list[1] = 0
         return list
     }()
 
-    private static let grayNames: Set<String> = ["NSCalibratedWhiteColorSpace", "NSDeviceWhiteColorSpace",
-                                                 "NSCalibratedBlackColorSpace", "NSDeviceBlackColorSpace"]
-    private static let colorNames: Set<String> = ["NSCalibratedRGBColorSpace", "NSDeviceRGBColorSpace", "NSNamedColorSpace",
-                                                  "NSPatternColorSpace", "NSCustomColorSpace"]
+    private static let knownNames: Set<String> = ["NSCalibratedWhiteColorSpace", "NSDeviceWhiteColorSpace",
+                                                  "NSCalibratedBlackColorSpace", "NSDeviceBlackColorSpace",
+                                                  "NSCalibratedRGBColorSpace", "NSDeviceRGBColorSpace", "NSNamedColorSpace",
+                                                  "NSPatternColorSpace", "NSCustomColorSpace", "NSDeviceCMYKColorSpace"]
 
-    /// The depth NSBestDepth chooses, and whether it matches, as macOS 14
-    /// answers: gray is 2 bits for 1 or 2, else 8 (no match above 8); RGB
-    /// is 4 bits for 1 through 4, 16 or 32 for those, else 8 (a match up to
-    /// 32, as Darwin counts it); CMYK, which windows never are, is RGB and
-    /// no match. Bits per pixel and planarity are not looked at.
+    /// The depth NSBestDepth chooses, and whether it matches. A name AppKit
+    /// doesn't know is logged and answered as RGB.
     static func best(colorSpace: String?, bitsPerSample bps: Int) -> (depth: Int32, exact: Bool) {
-        if let colorSpace, grayNames.contains(colorSpace) {
-            switch bps {
-            case 1...2: return (gray2, true)
-            case ...8: return (gray8, true)
-            default: return (gray8, false)
-            }
-        }
-        if colorSpace == "NSDeviceCMYKColorSpace" { return (rgb8, false) }
-        if colorSpace.map({ !colorNames.contains($0) }) ?? true {
+        if colorSpace.map({ !knownNames.contains($0) }) ?? true {
             appKitWarning("NSBestDepth: bad color space name \(colorSpace ?? "(null)")")
         }
-        switch bps {
-        case 1...4: return (rgb4, true)
-        case 16: return (rgb16, true)
-        case 32: return (rgb32, true)
-        case ...32: return (rgb8, true)
-        default: return (rgb8, false)
-        }
+        return WindowDepth.best(colorSpaceName: colorSpace ?? "", bitsPerSample: bps)
     }
 }
 
@@ -184,31 +162,23 @@ public func NSBestDepth(_ colorSpace: UnsafeMutableRawPointer?, _ bitsPerSample:
     return best.depth
 }
 
-/// A depth's parts, as macOS 27 answers: bits per pixel and planarity
-/// only for the depths windows had (2- and 8-bit gray, planar; 4-, 8-, 16-
-/// and 32-bit RGB), and 8 bits per pixel and sample for 0x202; else bits
-/// per sample from the first byte and the color space from the rest (0
-/// black, 1 white, 2 RGB; others are logged and have none).
+/// A depth's parts, from AppKitPrivate's WindowDepth: a color space number
+/// it has no name for is logged and has none.
 extension WindowDepths {
-    static let bitsPerPixel: [Int32: Int] = [gray2: 2, gray8: 8, 0x202: 8, rgb4: 12, rgb8: 24, rgb16: 64, rgb32: 128]
-
     static func colorSpace(_ depth: Int32) -> String? {
-        switch depth >> 8 {
-        case 0: return "NSCalibratedBlackColorSpace"
-        case 1: return "NSCalibratedWhiteColorSpace"
-        case 2: return "NSCalibratedRGBColorSpace"
-        case let number:
-            appKitWarning("Bad colorspace number \(number)")
+        guard let name = WindowDepth.colorSpaceName(depth) else {
+            appKitWarning("Bad colorspace number \(depth >> 8)")
             return nil
         }
+        return name
     }
 }
 
 @c(_NSBitsPerPixelFromDepth)
-public func NSBitsPerPixelFromDepth(_ depth: Int32) -> Int { WindowDepths.bitsPerPixel[depth] ?? 0 }
+public func NSBitsPerPixelFromDepth(_ depth: Int32) -> Int { WindowDepth.bitsPerPixel(depth) }
 
 @c(_NSBitsPerSampleFromDepth)
-public func NSBitsPerSampleFromDepth(_ depth: Int32) -> Int { depth == 0x202 ? 8 : Int(depth & 0xff) }
+public func NSBitsPerSampleFromDepth(_ depth: Int32) -> Int { WindowDepth.bitsPerSample(depth) }
 
 @c(_NSColorSpaceFromDepth)
 public func NSColorSpaceFromDepth(_ depth: Int32) -> UnsafeMutableRawPointer? {
@@ -216,20 +186,15 @@ public func NSColorSpaceFromDepth(_ depth: Int32) -> UnsafeMutableRawPointer? {
 }
 
 @c(_NSPlanarFromDepth)
-public func NSPlanarFromDepth(_ depth: Int32) -> Bool { depth == WindowDepths.gray2 || depth == WindowDepths.gray8 }
+public func NSPlanarFromDepth(_ depth: Int32) -> Bool { WindowDepth.isPlanar(depth) }
 
 /// 1 for gray, 3 for RGB, 4 for CMYK; other names are logged and have 0.
 @c(_NSNumberOfColorComponents)
 public func NSNumberOfColorComponents(_ colorSpaceName: UnsafeMutableRawPointer?) -> Int {
     let name = colorSpaceName.map { String(objCArgument: $0) }
-    switch name {
-    case "NSCalibratedWhiteColorSpace", "NSDeviceWhiteColorSpace", "NSCalibratedBlackColorSpace", "NSDeviceBlackColorSpace": return 1
-    case "NSCalibratedRGBColorSpace", "NSDeviceRGBColorSpace": return 3
-    case "NSDeviceCMYKColorSpace": return 4
-    default:
-        appKitWarning("Bad colorspace name \(name ?? "(null)")")
-        return 0
-    }
+    let count = WindowDepth.numberOfColorComponents(name ?? "")
+    if count == 0 { appKitWarning("Bad colorspace name \(name ?? "(null)")") }
+    return count
 }
 
 /// A list ending in 0.
