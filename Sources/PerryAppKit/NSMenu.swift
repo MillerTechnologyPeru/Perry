@@ -280,7 +280,8 @@ open class NSMenu: NSObject {
         let view = MenuView(frame: .zero)
         view.trackedMenu = self
         view.font = menuFont()
-        return CGSize(width: max(view.neededWidth(), minimumWidth), height: view.contentHeight)
+        view.load()
+        return CGSize(width: max(view.neededWidth(), minimumWidth), height: CGFloat(view.layout.contentHeight))
     }
 
     @ObjCMethod("sizeToFit")
