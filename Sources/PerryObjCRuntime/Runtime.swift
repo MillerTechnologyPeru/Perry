@@ -172,7 +172,12 @@ public enum Runtime {
     /// Non-fragile ivars: when the superclass grew, moves the class's ivars
     /// past it.
     static func slideIvars(_ info: ClassInfo, ro: UnsafePointer<perry_class_ro>) {
-        guard !info.isMeta, let superInfo = info.superInfo, Int(ro.pointee.instance_start) < superInfo.instanceSize else {
+        guard !info.isMeta, let superInfo = info.superInfo else { return }
+        guard Int(ro.pointee.instance_start) < superInfo.instanceSize else {
+            // A 32-bit Mac class keeps the offsets its code was compiled
+            // with, against headers whose superclass may be smaller than
+            // ours; its instances still hold all of the superclass's ivars.
+            info.instanceSize = max(info.instanceSize, superInfo.instanceSize)
             return
         }
         var delta = superInfo.instanceSize - Int(ro.pointee.instance_start)
