@@ -1,3 +1,4 @@
+import AppKitPrivate
 import CPerryGeometry
 import Glibc
 import PerryObjCInterop
@@ -51,14 +52,14 @@ enum MenuBar {
         guard let main = mainMenu else { return [] }
         adapt(main)
         let windows = App.shared?.windowsMenu?.objcObject
+        let appName = DesktopMenus.appName
         return main.items.enumerated().compactMap { index, item in
             guard let submenu = item.submenu, !item.hidden else { return nil }
             if index == 0 && !appMenuShown { return nil }
             if submenu.objcObject == windows || title(of: item) == "Window" { return nil }
             // The application menu has the app's name, as Carbon's Apple menu
             // has only the apple for a title.
-            let name = title(of: item)
-            return (index == 0 && name.isEmpty ? DesktopMenus.appName : name, submenu)
+            return (MenuBarModel.barTitle(itemTitle: title(of: item), submenuTitle: nil, index: index, applicationName: appName), submenu)
         }
     }
 

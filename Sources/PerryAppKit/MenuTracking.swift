@@ -1,3 +1,4 @@
+import AppKitPrivate
 import CPerryGeometry
 import Glibc
 import PerryObjCInterop
@@ -10,16 +11,19 @@ import PerryObjCInterop
 // chooses, Escape or a click elsewhere cancels, and typing selects the
 // item whose title starts with what was typed. A menu taller than the
 // screen scrolls with the wheel and the arrow keys. The chosen item's
-// action is sent once the menu is gone.
+// action is sent once the menu is gone. AppKitPrivate's MenuLayout and
+// MenuTracker decide where the menus go and what each event does; this
+// file draws them and runs the loop that feeds them events.
 
-/// A menu's rows, as drawn.
+/// A menu's rows, as drawn: AppKitPrivate's MenuLayout places them, and
+/// the tracker keeps its highlight and scroll while the menu is open.
 @ObjCClass("_PerryMenuView")
 final class MenuView: NSView {
     var trackedMenu: NSMenu?
     var font = NSFont.menuFont(ofSize: 0)
-    var highlighted: Int?
-    /// How far the rows are scrolled up, for a menu taller than its window.
-    var scroll: CGFloat = 0
+    /// The items shown, one for each of the layout's rows.
+    private(set) var shownItems: [NSMenuItem] = []
+    var layout = MenuLayout(rows: [])
 
     public required init() { super.init() }
 
@@ -29,39 +33,32 @@ final class MenuView: NSView {
     @ObjCMethod("initWithCoder:")
     public required init(coder: NSObject?) { super.init(coder: coder) }
 
-    static let rowHeight: CGFloat = 22
-    static let separatorHeight: CGFloat = 11
-    static let inset: CGFloat = 5
+    /// The room before a title, for check marks, and after it.
+    static let stateColumn: CGFloat = 22
+    static let trailingMargin = CGFloat(MenuLayout.titleMargins) - stateColumn
 
     @ObjCMethod("isFlipped") override func isFlipped() -> Bool { true }
 
     /// A pull-down menu's first item is its button's title, not a choice.
     var skipsFirstItem = false
 
-    var items: [NSMenuItem] { Array((trackedMenu?.items ?? []).dropFirst(skipsFirstItem ? 1 : 0)).filter { !$0.hidden } }
-
-    static func height(of item: NSMenuItem) -> CGFloat { item.separator ? separatorHeight : rowHeight }
-
-    /// The rows' top edges, from the menu's top inset, unscrolled.
-    func rowTops() -> [CGFloat] {
-        var y = MenuView.inset
-        return items.map { item in
-            defer { y += MenuView.height(of: item) }
-            return y
-        }
+    /// Reads the menu's items that show and lays them out in the font.
+    func load() {
+        shownItems = Array((trackedMenu?.items ?? []).dropFirst(skipsFirstItem ? 1 : 0)).filter { !$0.hidden }
+        layout = MenuLayout(rows: shownItems.map(MenuView.row), lineHeight: Double(Text.lineHeight(font)))
     }
 
-    var contentHeight: CGFloat { (rowTops().last ?? 0) + (items.last.map(MenuView.height) ?? 0) + MenuView.inset }
-
-    /// The row under a point, if it is an item that can be chosen.
-    func row(at point: CGPoint) -> Int? {
-        let y = point.y + scroll
-        for (index, top) in rowTops().enumerated() where y >= top && y < top + MenuView.height(of: items[index]) {
-            let item = items[index]
-            return item.separator || !item.enabled ? nil : index
-        }
-        return nil
+    /// An item's row: a submenu's arrow takes the place of a key equivalent.
+    static func row(_ item: NSMenuItem) -> MenuRow {
+        MenuRow(title: item.title, isSeparator: item.separator, isEnabled: item.enabled, hasSubmenu: item.submenu != nil,
+                indentation: item.indentationLevel, keyText: item.submenu == nil ? keyEquivalentText(item) : "")
     }
+
+    /// A text's width in the menu's font.
+    func measure(_ text: String) -> Double { Double(Text.width(text, font: font)) }
+
+    /// The width the items need.
+    func neededWidth() -> CGFloat { CGFloat(layout.neededWidth(measure: measure)) }
 
     /// The text a key equivalent shows: its modifiers' symbols, then the key.
     static func keyEquivalentText(_ item: NSMenuItem) -> String {
@@ -81,17 +78,6 @@ final class MenuView: NSView {
         return text + key
     }
 
-    /// The width the items need: their titles and key equivalents, with
-    /// room for check marks and submenu arrows.
-    func neededWidth() -> CGFloat {
-        var titles: CGFloat = 0, keys: CGFloat = 0
-        for item in items where !item.separator {
-            titles = max(titles, Text.width(item.title, font: font) + CGFloat(item.indentationLevel) * 10)
-            keys = max(keys, Text.width(MenuView.keyEquivalentText(item), font: font) + (item.submenu != nil ? 16 : 0))
-        }
-        return ceil(22 + titles + (keys > 0 ? 30 + keys : 0) + 16)
-    }
-
     @ObjCMethod("drawRect:")
     override func draw(_ dirty: CGRect) {
         guard let context = NSGraphicsContext.currentCG else { return }
@@ -103,18 +89,20 @@ final class MenuView: NSView {
         CG.strokeRect(context, bounds.insetBy(dx: 0.5, dy: 0.5))
         let text = dark ? NSColor(white: 1, alpha: 0.88) : NSColor(white: 0, alpha: 0.88)
         let disabled = dark ? NSColor(white: 1, alpha: 0.3) : NSColor(white: 0, alpha: 0.3)
-        let tops = rowTops()
-        for (index, item) in items.enumerated() {
-            let top = tops[index] - scroll
-            let height = MenuView.height(of: item)
+        let tops = layout.rowTops()
+        let scroll = CGFloat(layout.scroll)
+        let inset = CGFloat(MenuLayout.inset)
+        for (index, item) in shownItems.enumerated() {
+            let top = CGFloat(tops[index]) - scroll
+            let height = CGFloat(layout.height(of: layout.rows[index]))
             guard top + height > 0, top < bounds.height else { continue }
             if item.separator {
                 (dark ? NSColor(white: 1, alpha: 0.12) : NSColor(white: 0, alpha: 0.12)).setFill()
                 NSRectFill(CGRect(x: 10, y: top + height / 2, width: bounds.width - 20, height: 1))
                 continue
             }
-            let row = CGRect(x: MenuView.inset, y: top, width: bounds.width - 2 * MenuView.inset, height: height)
-            let highlight = index == highlighted
+            let row = CGRect(x: inset, y: top, width: bounds.width - 2 * inset, height: height)
+            let highlight = index == layout.highlighted
             if highlight {
                 NSColor.selectedContentBackgroundColor().setFill()
                 NSBezierPath.bezierPath(roundedRect: row, xRadius: 4, yRadius: 4).fill()
@@ -125,13 +113,13 @@ final class MenuView: NSView {
             // The state column: a check mark, or a dash for mixed.
             if item.state != 0 {
                 Text.draw([TextRun(text: item.state == 1 ? "✓" : "–", font: font, color: color)],
-                          in: CGRect(x: 10, y: baseline.minY, width: 14, height: baseline.height))
+                          in: CGRect(x: 6, y: baseline.minY, width: 14, height: baseline.height))
             }
-            let indent = 24 + CGFloat(item.indentationLevel) * 10
+            let indent = MenuView.stateColumn + CGFloat(item.indentationLevel) * CGFloat(MenuLayout.indentationStep)
             Text.draw([TextRun(text: item.title, font: font, color: color)],
-                      in: CGRect(x: indent, y: baseline.minY, width: bounds.width - indent - 10, height: baseline.height),
+                      in: CGRect(x: indent, y: baseline.minY, width: bounds.width - indent - MenuView.trailingMargin, height: baseline.height),
                       style: TextStyle(alignment: 0, lineBreakMode: 4, maximumLines: 1))
-            let trailing = item.submenu != nil ? "▸" : MenuView.keyEquivalentText(item)
+            let trailing = item.submenu != nil ? "▸" : layout.rows[index].keyText
             if !trailing.isEmpty {
                 let keyColor = highlight ? NSColor.whiteColor() : (item.enabled ? (dark ? NSColor(white: 1, alpha: 0.5) : NSColor(white: 0, alpha: 0.5)) : disabled)
                 Text.draw([TextRun(text: trailing, font: font, color: keyColor)],
@@ -140,28 +128,13 @@ final class MenuView: NSView {
         }
         // Arrows where the menu scrolls.
         if scroll > 0 {
-            Text.draw([TextRun(text: "▴", font: font, color: text)], in: CGRect(x: 0, y: 0, width: bounds.width, height: MenuView.inset + 12),
+            Text.draw([TextRun(text: "▴", font: font, color: text)], in: CGRect(x: 0, y: 0, width: bounds.width, height: inset + 12),
                       style: TextStyle(alignment: 1))
         }
-        if scroll + bounds.height < contentHeight - 0.5 {
+        if scroll + bounds.height < CGFloat(layout.contentHeight) - 0.5 {
             Text.draw([TextRun(text: "▾", font: font, color: text)],
-                      in: CGRect(x: 0, y: bounds.height - MenuView.inset - 14, width: bounds.width, height: 14), style: TextStyle(alignment: 1))
+                      in: CGRect(x: 0, y: bounds.height - inset - 14, width: bounds.width, height: 14), style: TextStyle(alignment: 1))
         }
-    }
-
-    /// Scrolls so that a row shows.
-    func reveal(_ index: Int) {
-        let tops = rowTops()
-        guard tops.indices.contains(index) else { return }
-        let top = tops[index], bottom = top + MenuView.height(of: items[index])
-        if top - scroll < MenuView.inset { scroll = max(0, top - MenuView.inset) }
-        if bottom - scroll > bounds.height - MenuView.inset { scroll = min(contentHeight - bounds.height, bottom - bounds.height + MenuView.inset) }
-        setNeedsDisplay(true)
-    }
-
-    func scroll(by delta: CGFloat) {
-        scroll = max(0, min(max(0, contentHeight - bounds.height), scroll + delta))
-        setNeedsDisplay(true)
     }
 }
 
@@ -194,7 +167,8 @@ enum MenuTracking {
         menuView.trackedMenu = menu
         menuView.skipsFirstItem = skipsFirstItem
         if let font { menuView.font = font } else if let font = menu.font { menuView.font = font }
-        let items = menuView.items
+        menuView.load()
+        let items = menuView.shownItems
         guard !items.isEmpty else { return nil }
         let delegate = menu.delegate
         if let delegate, Send.responds(delegate, "menuWillOpen:") { Send.void(delegate, "menuWillOpen:", menu.objcObject) }
@@ -204,29 +178,14 @@ enum MenuTracking {
         guard let root = parent.rootView else { return nil }
         let point = view.map { $0.convert(location, to: nil) } ?? location
         let bounds = CGRect(origin: .zero, size: parent.frame.size).insetBy(dx: 2, dy: 2)
-        let width = min(max(menuView.neededWidth(), minimumWidth, menu.minimumWidth), bounds.width)
-        let tops = menuView.rowTops()
         let positioned = item.flatMap { target in items.firstIndex { $0 === target } }
-        let height = min(menuView.contentHeight, bounds.height)
-        // The positioning item's row over the location, the menu's top at it
-        // otherwise.
-        var top = point.y + (positioned.map { tops[$0] + MenuView.rowHeight / 2 + 1 } ?? 0)
-        top = min(top, bounds.maxY)
-        var frame = CGRect(x: point.x - (positioned != nil ? 20 : 0), y: top - height, width: width, height: height)
-        if frame.minY < bounds.minY { frame.origin.y = bounds.minY }
-        frame.origin.x = max(bounds.minX, min(frame.minX, bounds.maxX - width))
-        place(menuView, at: frame, in: root)
-        if let positioned {
-            // The menu scrolls so the item is over the location when it can.
-            let rowInView = frame.maxY - point.y - MenuView.rowHeight / 2
-            menuView.scroll(by: tops[positioned] - rowInView)
-            if item?.enabled == true { menuView.highlighted = positioned }
-            menuView.reveal(positioned)
-        }
-        Trace.log("menu of \(items.count) items at \(frame) in window \(parent.windowNumber)")
+        let menus = AppKitPrivate.MenuTracker(layout: menuView.layout, at: (x: Double(point.x), y: Double(point.y)), positioned: positioned,
+                                              positionedEnabled: item?.enabled == true, minimumWidth: Double(max(minimumWidth, menu.minimumWidth)),
+                                              bounds: PlacementRect(bounds), measure: menuView.measure, time: Clock.now)
+        Trace.log("menu of \(items.count) items at \(CGRect(menus.levels[0].frame)) in window \(parent.windowNumber)")
 
         tracking = true
-        let chosen = Tracker(window: parent, root: root, bounds: bounds, first: Level(view: menuView, frame: frame)).run()
+        let chosen = Tracker(window: parent, root: root, menus: menus, first: menuView).run()
         tracking = false
         Windows.layersChanged()
         if let delegate, Send.responds(delegate, "menuDidClose:") { Send.void(delegate, "menuDidClose:", menu.objcObject) }
@@ -235,7 +194,8 @@ enum MenuTracking {
     }
 
     /// Sets a menu view's frame from one in window coordinates, y upwards.
-    static func place(_ view: MenuView, at frame: CGRect, in root: NSView) {
+    static func place(_ view: MenuView, at frame: PlacementRect, in root: NSView) {
+        let frame = CGRect(frame)
         let origin = root.convert(frame.origin, from: nil)
         view.setFrame(CGRect(x: origin.x, y: root.flipped ? origin.y - frame.height : origin.y, width: frame.width, height: frame.height))
     }
@@ -248,208 +208,124 @@ enum MenuTracking {
         Trace.log("menu item \(item.title): \(action.name) \(sent ? "sent" : "had no receiver")")
     }
 
-    /// An open menu: the top one, or a submenu, with its frame in window
-    /// coordinates.
-    struct Level {
-        let view: MenuView
-        let frame: CGRect
+    /// What an event is to the menu tracker, in window coordinates, y
+    /// upwards. A move in another window is off every menu, and a click
+    /// there dismisses them.
+    static func trackingEvent(_ event: NSEvent, inWindow: Bool) -> MenuTrackingEvent? {
+        let x = Double(event.locationInWindow.x), y = Double(event.locationInWindow.y)
+        switch event.type {
+        case .mouseMoved, .leftMouseDragged, .rightMouseDragged:
+            return inWindow ? .moved(x: x, y: y) : .moved(x: -.infinity, y: -.infinity)
+        case .leftMouseUp, .rightMouseUp:
+            return inWindow ? .mouseUp(x: x, y: y) : .outside(isMouseDown: false)
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            return inWindow ? .mouseDown(x: x, y: y) : .outside(isMouseDown: true)
+        case .scrollWheel:
+            return inWindow ? .scroll(x: x, y: y, deltaY: Double(event.scrollingDeltaY)) : nil
+        case .keyDown:
+            return .key(code: event.keyCode, characters: event.characters, command: event.modifierFlags & ModifierFlags.command != 0)
+        default:
+            return nil
+        }
     }
 
-    /// The modal loop: events go to the open menus until an item is chosen
-    /// or the menus are dismissed. A submenu opens beside its item when the
-    /// item is highlighted, and closes when another item of its parent is.
+    /// The modal loop: events go to AppKitPrivate's tracker until an item is
+    /// chosen or the menus are dismissed, and each open menu has a view,
+    /// kept in step with the tracker's levels.
     final class Tracker {
         let window: NSWindow
         let root: NSView
-        let bounds: CGRect
-        var levels: [Level]
+        let menus: AppKitPrivate.MenuTracker
+        /// The views of the open menus, the top one first.
+        var views: [MenuView]
+        /// A submenu's view, made as the tracker asked for its layout, until it is placed.
+        private var opening: MenuView?
 
-        init(window: NSWindow, root: NSView, bounds: CGRect, first: Level) {
-            (self.window, self.root, self.bounds, levels) = (window, root, bounds, [first])
-            root.addSubview(first.view)
+        init(window: NSWindow, root: NSView, menus: AppKitPrivate.MenuTracker, first: MenuView) {
+            (self.window, self.root, self.menus, views) = (window, root, menus, [first])
+            first.layout = menus.levels[0].layout
+            MenuTracking.place(first, at: menus.levels[0].frame, in: root)
+            root.addSubview(first)
             Windows.layersChanged()
+            menus.submenuLayout = { [unowned self] depth, row in submenu(beside: row, of: depth) }
+            menus.didClose = { [unowned self] depth in closed(depth) }
         }
 
-        /// The event's location in a level's view, y down.
-        func point(_ location: CGPoint, in level: Level) -> CGPoint {
-            CGPoint(x: location.x - level.frame.minX, y: level.frame.maxY - location.y)
+        /// A row's submenu, brought up to date and laid out, to open beside it.
+        private func submenu(beside row: Int, of depth: Int) -> (layout: MenuLayout, width: Double)? {
+            let parent = views[depth]
+            guard let submenu = parent.shownItems[row].submenu else { return nil }
+            MenuTracking.prepare(submenu)
+            let delegate = submenu.delegate
+            if let delegate, Send.responds(delegate, "menuWillOpen:") { Send.void(delegate, "menuWillOpen:", submenu.objcObject) }
+            let view = MenuView(frame: .zero)
+            view.trackedMenu = submenu
+            view.font = submenu.font ?? parent.font
+            view.load()
+            guard !view.shownItems.isEmpty else { return nil }
+            opening = view
+            return (view.layout, Double(max(view.neededWidth(), submenu.minimumWidth)))
         }
 
-        /// The deepest open menu under a location.
-        func level(at location: CGPoint) -> Int? { levels.indices.last { levels[$0].frame.contains(location) } }
-
-        /// Closes the submenus deeper than `depth`.
-        func close(after depth: Int) {
-            while levels.count > depth + 1 {
-                let level = levels.removeLast()
-                level.view.removeFromSuperview()
-                if let menu = level.view.trackedMenu, let delegate = menu.delegate, Send.responds(delegate, "menuDidClose:") {
+        /// The tracker closed the menu at a depth: its view goes.
+        private func closed(_ depth: Int) {
+            while views.count > depth {
+                let view = views.removeLast()
+                view.removeFromSuperview()
+                if let menu = view.trackedMenu, let delegate = menu.delegate, Send.responds(delegate, "menuDidClose:") {
                     Send.void(delegate, "menuDidClose:", menu.objcObject)
                 }
             }
             Windows.layersChanged()
         }
 
-        /// Highlights a row of a level, opening its submenu and closing
-        /// deeper ones.
-        func highlight(_ row: Int?, at depth: Int, openSubmenu: Bool = true) {
-            let level = levels[depth]
-            let changed = level.view.highlighted != row
-            if changed {
-                level.view.highlighted = row
-                level.view.setNeedsDisplay(true)
+        /// Places a submenu the tracker opened, and redraws the menus whose
+        /// highlight or scroll changed.
+        private func update() {
+            if let opening, menus.levels.count > views.count {
+                MenuTracking.place(opening, at: menus.levels[views.count].frame, in: root)
+                root.addSubview(opening)
+                views.append(opening)
+                Windows.layersChanged()
             }
-            if changed || levels.count <= depth + 1 { close(after: depth) }
-            guard openSubmenu, levels.count == depth + 1, let row, let submenu = level.view.items[row].submenu else { return }
-            open(submenu, beside: row, of: depth)
-        }
-
-        func open(_ submenu: NSMenu, beside row: Int, of depth: Int) {
-            let parent = levels[depth]
-            MenuTracking.prepare(submenu)
-            let delegate = submenu.delegate
-            if let delegate, Send.responds(delegate, "menuWillOpen:") { Send.void(delegate, "menuWillOpen:", submenu.objcObject) }
-            let view = MenuView(frame: .zero)
-            view.trackedMenu = submenu
-            view.font = submenu.font ?? parent.view.font
-            guard !view.items.isEmpty else { return }
-            let width = min(max(view.neededWidth(), submenu.minimumWidth), bounds.width)
-            let height = min(view.contentHeight, bounds.height)
-            // Beside the parent, its first row level with the item's; to the
-            // left when there is no room on the right.
-            var x = parent.frame.maxX - 3
-            if x + width > bounds.maxX { x = max(bounds.minX, parent.frame.minX - width + 3) }
-            let rowTop = parent.frame.maxY - (parent.view.rowTops()[row] - parent.view.scroll)
-            var frame = CGRect(x: x, y: rowTop + MenuView.inset - height, width: width, height: height)
-            if frame.minY < bounds.minY { frame.origin.y = bounds.minY }
-            if frame.maxY > bounds.maxY { frame.origin.y = bounds.maxY - height }
-            MenuTracking.place(view, at: frame, in: root)
-            root.addSubview(view)
-            levels.append(Level(view: view, frame: frame))
-            Windows.layersChanged()
+            opening = nil
+            for (view, level) in zip(views, menus.levels)
+            where view.layout.highlighted != level.layout.highlighted || view.layout.scroll != level.layout.scroll {
+                view.layout = level.layout
+                view.setNeedsDisplay(true)
+            }
         }
 
         func run() -> NSMenuItem? {
-            defer { close(after: 0); levels[0].view.removeFromSuperview() }
+            defer { menus.close(after: 0); views[0].removeFromSuperview() }
             guard let app = App.shared else { return nil }
-            let opened = Clock.now
-            var moved = false
-            /// The menu the button went down in: a submenu that opens under
-            /// the pointer doesn't take that click's release.
-            var downDepth: Int?
-            var movedSinceDown = false
-            var typed = ""
-            var lastTyped = 0.0
             let future = NSDate.distantFuture()
             while true {
                 guard let event = Send.nextEvent(app.objcObject, mask: UInt64.max, until: future.objcObject, mode: nil, dequeue: true)
                     .flatMap({ NSEvent.objCInstance($0, ownership: .retain) }) else { continue }
                 let inWindow = event.window === window || event.window == nil
-                let location = event.locationInWindow
-                let depth = inWindow ? level(at: location) : nil
-                switch event.type {
-                case .mouseMoved, .leftMouseDragged, .rightMouseDragged:
-                    moved = true
-                    movedSinceDown = true
-                    guard let depth else {
-                        // Off the menus, the deepest menu's highlight goes,
-                        // unless it leads to an open submenu.
-                        let last = levels.count - 1
-                        if levels[last].view.highlighted != nil, levels[last].view.items[levels[last].view.highlighted!].submenu == nil {
-                            highlight(nil, at: last, openSubmenu: false)
-                        }
-                        break
+                if let input = MenuTracking.trackingEvent(event, inWindow: inWindow) {
+                    let outcome = menus.handle(input, time: Clock.now)
+                    update()
+                    switch outcome {
+                    case .cancelled: return nil
+                    case .chosen(let depth, let row):
+                        // A brief flash of the chosen row, as macOS gives.
+                        Windows.drawIfNeeded()
+                        return views[depth].shownItems[row]
+                    case nil: break
                     }
-                    highlight(levels[depth].view.row(at: point(location, in: levels[depth])), at: depth)
-                case .leftMouseUp, .rightMouseUp:
-                    // The release of the click that opened the menu chooses
-                    // only after the mouse moved or a moment passed.
-                    guard let depth, moved || Clock.now - opened > 0.4 else { break }
-                    if let downDepth, downDepth != depth, !movedSinceDown { break }
-                    let view = levels[depth].view
-                    let row = view.row(at: point(location, in: levels[depth]))
-                    // Releasing on an item with a submenu opens it.
-                    highlight(row, at: depth)
-                    if let row, view.items[row].submenu == nil { return MenuTracking.choose(view, row) }
-                case .leftMouseDown, .rightMouseDown, .otherMouseDown:
-                    guard let depth else { return nil }
-                    highlight(levels[depth].view.row(at: point(location, in: levels[depth])), at: depth)
-                    moved = true
-                    downDepth = depth
-                    movedSinceDown = false
-                case .scrollWheel:
-                    if let depth { levels[depth].view.scroll(by: -event.scrollingDeltaY) }
-                case .keyDown:
-                    // Keys go to the deepest open menu.
-                    let active = levels.count - 1
-                    let view = levels[active].view
-                    let items = view.items
-                    func step(_ direction: Int) {
-                        var index = view.highlighted ?? (direction > 0 ? -1 : items.count)
-                        for _ in items.indices {
-                            index += direction
-                            guard items.indices.contains(index) else { return }
-                            if !items[index].separator && items[index].enabled { break }
-                        }
-                        guard items.indices.contains(index), !items[index].separator, items[index].enabled else { return }
-                        highlight(index, at: active, openSubmenu: false)
-                        view.reveal(index)
-                    }
-                    switch event.keyCode {
-                    case 0x35: return nil // escape
-                    case 0x24, 0x4C, 0x7C: // return, enter, right: into a submenu, or choose
-                        guard let row = view.highlighted else {
-                            if event.keyCode != 0x7C { return nil }
-                            break
-                        }
-                        if let submenu = items[row].submenu {
-                            if levels.count == active + 1 { open(submenu, beside: row, of: active) }
-                            if levels.count > active + 1 { highlight(nil, at: active + 1, openSubmenu: false); stepInto(active + 1) }
-                        } else if event.keyCode != 0x7C {
-                            return MenuTracking.choose(view, row)
-                        }
-                    case 0x7B: // left: out of a submenu
-                        if active > 0 { close(after: active - 1) }
-                    case 0x7E: step(-1)
-                    case 0x7D: step(1)
-                    case 0x73: highlight(nil, at: active, openSubmenu: false); step(1)
-                    case 0x77: highlight(nil, at: active, openSubmenu: false); step(-1)
-                    default:
-                        // Type-select: the first item whose title starts with
-                        // what was typed in the last second.
-                        guard !event.characters.isEmpty, event.modifierFlags & ModifierFlags.command == 0 else { break }
-                        if Clock.now - lastTyped > 1 { typed = "" }
-                        lastTyped = Clock.now
-                        typed += event.characters.lowercased()
-                        if let index = items.indices.first(where: { !items[$0].separator && items[$0].enabled && items[$0].title.lowercased().hasPrefix(typed) }) {
-                            highlight(index, at: active, openSubmenu: false)
-                            view.reveal(index)
-                        }
-                    }
-                default:
-                    break
                 }
                 if window.sdlWindow == nil || !window.visible { return nil }
             }
         }
-
-        /// Highlights a submenu's first item that can be chosen.
-        private func stepInto(_ depth: Int) {
-            let view = levels[depth].view
-            if let first = view.items.indices.first(where: { !view.items[$0].separator && view.items[$0].enabled }) {
-                highlight(first, at: depth, openSubmenu: false)
-            }
-        }
     }
+}
 
-    static func choose(_ view: MenuView, _ row: Int) -> NSMenuItem? {
-        let items = view.items
-        guard items.indices.contains(row) else { return nil }
-        let item = items[row]
-        // A brief flash of the chosen row, as macOS gives.
-        view.highlighted = nil
-        view.setNeedsDisplay(true)
-        Windows.drawIfNeeded()
-        return item.submenu == nil ? item : nil
-    }
+fileprivate extension PlacementRect {
+    init(_ rect: CGRect) { self.init(x: Double(rect.minX), y: Double(rect.minY), width: Double(rect.width), height: Double(rect.height)) }
+}
+
+fileprivate extension CGRect {
+    init(_ rect: PlacementRect) { self.init(x: CGFloat(rect.x), y: CGFloat(rect.y), width: CGFloat(rect.width), height: CGFloat(rect.height)) }
 }

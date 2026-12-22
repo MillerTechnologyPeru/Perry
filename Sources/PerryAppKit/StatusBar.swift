@@ -3,6 +3,7 @@ import CacaoDBusMenu
 import PerryDesktopMenus
 import PerryDesktopStatusItems
 #endif
+import AppKitPrivate
 import CPerryGeometry
 import Glibc
 import PerryObjCInterop
@@ -42,8 +43,8 @@ enum StatusItems {
         return NSStatusBar.system.items.first { $0.itemWindow === window }
     }
 
-    /// A status bar's height, and an item's.
-    static let thickness: CGFloat = 22
+    /// The system status bar's height, and an item's.
+    static let thickness = CGFloat(StatusItemLayout.systemThickness)
 
     /// The pixels per point items are drawn at: enough for any screen.
     static let scale: CGFloat = 2
@@ -161,7 +162,10 @@ open class NSStatusBar: NSObject {
         item.hide()
     }
 
-    @ObjCMethod("thickness") func thickness() -> CGFloat { StatusItems.thickness }
+    /// The system bar's thickness, or a thinner one for a bar an app made.
+    @ObjCMethod("thickness") func thickness() -> CGFloat {
+        self === NSStatusBar.system ? StatusItems.thickness : CGFloat(StatusItemLayout.otherThickness)
+    }
 
     /// Private, before 10.10: a status item's background, which the
     /// desktop's bar draws itself under each item, so nothing is drawn.
@@ -176,10 +180,17 @@ open class NSStatusBar: NSObject {
 @ObjCClass("NSStatusItem")
 open class NSStatusItem: NSObject {
     weak var statusBar: NSStatusBar?
-    var length: CGFloat = -1
+    var length = CGFloat(StatusItemLayout.variableLength)
     var visible = true
     var behavior: UInt = 0
     var autosaveName: String?
+    /// How many items were made before this one, which names it until the app does.
+    let serial = NSStatusItem.nextSerial()
+    nonisolated(unsafe) private static var made = 0
+    private static func nextSerial() -> Int {
+        defer { made += 1 }
+        return made
+    }
     var menu: NSMenu?
     /// A menu -popUpStatusItemMenu: opened, served until another is.
     var poppedMenu: NSMenu?
@@ -257,7 +268,7 @@ open class NSStatusItem: NSObject {
     }
     @ObjCMethod("behavior") func itemBehavior() -> UInt { behavior }
     @ObjCMethod("setBehavior:") func setBehavior(_ behavior: UInt) { self.behavior = behavior }
-    @ObjCMethod("autosaveName") func itemAutosaveName() -> String? { autosaveName }
+    @ObjCMethod("autosaveName") func itemAutosaveName() -> String? { autosaveName ?? StatusItemLayout.defaultAutosaveName(serial: serial) }
     @ObjCMethod("setAutosaveName:") func setAutosaveName(_ name: String?) { autosaveName = name }
 
     // Before 10.10, the item had these itself: they're the button's.
@@ -279,7 +290,11 @@ open class NSStatusItem: NSObject {
         installContent()
         changed()
     }
-    @ObjCMethod("sendActionOn:") func sendAction(on mask: UInt) -> Int { defer { actionMask = mask }; return Int(actionMask) }
+    /// Sets the events that send the action; returns those set before, the left mouse up until the app sets any.
+    @ObjCMethod("sendActionOn:") func sendAction(on mask: UInt) -> Int {
+        defer { actionMask = mask }
+        return Int(actionMask != 0 ? actionMask : UInt(StatusItemLayout.defaultActionMask))
+    }
     /// Draws the item again: a custom view that changed what it shows.
     @ObjCMethod("drawStatusBarBackgroundInRect:withHighlight:") func drawBackground(in rect: CGRect, highlight: Bool) {}
     /// Opens a menu under the item, in the desktop's menu bar: one the item
@@ -488,7 +503,7 @@ open class NSStatusItem: NSObject {
     private func item(withID id: Int32) -> NSMenuItem? {
         guard let key = mapping.key(for: id), let menu = servedMenu else { return nil }
         func find(_ menu: NSMenu, depth: Int) -> NSMenuItem? {
-            guard depth < 16 else { return nil }
+            guard depth < MenuBarModel.maximumDepth else { return nil }
             for item in menu.items {
                 if UInt(bitPattern: item.objcObject) == key { return item }
                 if let submenu = item.submenu, let found = find(submenu, depth: depth + 1) { return found }

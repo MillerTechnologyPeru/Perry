@@ -2,6 +2,7 @@
 import CacaoDBusMenu
 import PerryDesktopMenus
 #endif
+import AppKitPrivate
 import Glibc
 import PerryObjCInterop
 import SDL3Swift
@@ -33,12 +34,7 @@ import SDL3Swift
 
 enum DesktopMenus {
     /// The app's name, which titles its application menu.
-    static var appName: String {
-        for key in ["CFBundleName", "CFBundleDisplayName", "CFBundleExecutable"] {
-            if let name = NSBundle.main().infoObject(forKey: key)?.stringValue, !name.isEmpty { return name }
-        }
-        return "Application"
-    }
+    static var appName: String { MenuBarModel.applicationName { NSBundle.main().infoObject(forKey: $0)?.stringValue } }
 
 #if canImport(DBus) && !os(Android)
     static var enabled: Bool { getenv("PERRY_APPKIT_GLOBAL_MENU").map { String(cString: $0) != "0" } ?? true }
@@ -208,7 +204,7 @@ enum DesktopMenus {
     /// A menu's items as the desktop reads them, with their submenus.
     static func entries(of menu: NSMenu, depth: Int = 0) -> [DesktopMenuEntry] {
         // A menu inside itself goes no deeper.
-        guard depth < 16 else { return [] }
+        guard depth < MenuBarModel.maximumDepth else { return [] }
         return menu.items.map { item in
             DesktopMenuEntry(key: UInt(bitPattern: item.objcObject), title: item.title, isSeparator: item.separator,
                              isHidden: item.hidden, isEnabled: item.enabled, state: item.state, keyEquivalent: item.keyEquivalent,
@@ -221,7 +217,7 @@ enum DesktopMenus {
     private static func item(withID id: Int32) -> NSMenuItem? {
         guard let key = mapping.key(for: id), let main = MenuBar.mainMenu else { return nil }
         func find(_ menu: NSMenu, depth: Int) -> NSMenuItem? {
-            guard depth < 16 else { return nil }
+            guard depth < MenuBarModel.maximumDepth else { return nil }
             for item in menu.items {
                 if UInt(bitPattern: item.objcObject) == key { return item }
                 if let submenu = item.submenu, let found = find(submenu, depth: depth + 1) { return found }
