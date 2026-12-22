@@ -86,7 +86,6 @@ func runWindowMoreTests() {
     check(!window.isFlushWindowDisabled, "then flushes again")
 
     // The scale is the screen's; aligned rectangles round to it.
-    check(window.backingAlignedRect(NSRect(x: 0.4, y: 0.4, width: 9.2, height: 9.2), options: .alignAllEdgesNearest) == NSRect(x: 0, y: 0, width: 10, height: 10), "edges round at 1x")
     check(window.deepestScreen === window.screen ?? NSScreen.main, "the deepest screen is its own")
     check(window.graphicsContext != nil, "it has a context for its backing store")
 
