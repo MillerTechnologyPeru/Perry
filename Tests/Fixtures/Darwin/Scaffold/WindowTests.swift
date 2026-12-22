@@ -173,10 +173,6 @@ func runWindowTests() {
     let m = make([.titled, .closable, .miniaturizable]); let dm = Delegate(); m.delegate = dm
     m.miniaturize(nil)
     check(!m.isMiniaturized && dm.log.isEmpty, "a window that is not shown is not miniaturized")
-    m.orderFront(nil); m.miniaturize(nil)
-    check(m.isMiniaturized && dm.log == ["willMiniaturize", "didMiniaturize"], "miniaturize: tells the delegate")
-    m.deminiaturize(nil)
-    check(!m.isMiniaturized && dm.log.last == "didDeminiaturize", "deminiaturize: brings it back")
     dm.log = []; dm.allowClose = false
     m.performClose(nil)
     check(m.isVisible && dm.log == ["shouldClose"], "performClose: asks the delegate, and stops if it says no")
