@@ -1,3 +1,4 @@
+import AppKitPrivate
 import CPerryGeometry
 import PerryObjCInterop
 
@@ -93,7 +94,11 @@ open class NSObjectController: NSController {
 @ObjCClass("NSArrayController")
 open class NSArrayController: NSObjectController {
     var arranged: [NSObject] = []
-    var selectionIndexes: [Int] = []
+    /// The selected indexes and how they follow the arrangement, kept by
+    /// AppKitPrivate's ArrangedSelection.
+    var arrangedSelection = ArrangedSelection()
+    /// The selected indexes, ascending.
+    var selectionIndexes: [Int] { arrangedSelection.indexes }
     var sortDescriptors: NSObject?
     var filterPredicate: NSObject?
     var avoidsEmptySelection = true
@@ -108,7 +113,7 @@ open class NSArrayController: NSObjectController {
     @ObjCMethod("initWithContent:")
     public required init(content: NSObject?) {
         super.init(content: content)
-        rearrangeObjects()
+        arrange(avoidingEmpty: true)
     }
 
     @ObjCMethod("initWithCoder:")
@@ -133,7 +138,7 @@ open class NSArrayController: NSObjectController {
     @ObjCMethod("setContent:")
     override func setContent(_ value: NSObject?) {
         content = value
-        rearrangeObjects()
+        arrange(avoidingEmpty: true)
     }
 
     @ObjCMethod("setContentArray:")
@@ -141,8 +146,12 @@ open class NSArrayController: NSObjectController {
 
     /// The content, filtered and sorted.
     @ObjCMethod("rearrangeObjects")
-    func rearrangeObjects() {
-        var objects = NSMutableArray.of(contentArray)
+    func rearrangeObjects() { arrange(avoidingEmpty: false) }
+
+    /// Objects filtered by the controller's predicate and sorted by its
+    /// sort descriptors.
+    private func filteredAndSorted(_ objects: [NSObject]) -> [NSObject] {
+        var objects = NSMutableArray.of(objects)
         if let filterPredicate, let filtered = Send.object(objects.objcObject, "filteredArrayUsingPredicate:", filterPredicate.objcObject) {
             objects = NSObject(filtered).unsafeCast(to: NSMutableArray.self)
         }
@@ -150,17 +159,20 @@ open class NSArrayController: NSObjectController {
            let sorted = Send.object(objects.objcObject, "sortedArrayUsingDescriptors:", sortDescriptors.objcObject) {
             objects = NSObject(sorted).unsafeCast(to: NSMutableArray.self)
         }
+        return objects.elements
+    }
+
+    /// The content arranged again, the selection following its objects;
+    /// new content (`avoidingEmpty`) also selects the first object when
+    /// the controller avoids an empty selection.
+    private func arrange(avoidingEmpty: Bool) {
+        let objects = filteredAndSorted(contentArray)
         // Observers hear of the objects once the selection is theirs too.
         tell("willChangeValueForKey:", ["arrangedObjects"] + Self.selectionKeys)
-        let selected = selectionIndexes.filter { $0 < arranged.count }.map { arranged[$0].objcObject }
-        arranged = objects.elements
-        if preservesSelection {
-            let kept = Set(selected)
-            selectionIndexes = kept.isEmpty ? [] : arranged.indices.filter { kept.contains(arranged[$0].objcObject) }
-        } else {
-            selectionIndexes = []
-        }
-        if selectionIndexes.isEmpty, avoidsEmptySelection, !arranged.isEmpty { selectionIndexes = [0] }
+        let old = arranged.map(\.objcObject)
+        arranged = objects
+        arrangedSelection.rearrange(from: old, to: arranged.map(\.objcObject), preserving: preservesSelection)
+        if avoidingEmpty { arrangedSelection.avoidEmpty(count: arranged.count, avoiding: avoidsEmptySelection) }
         arrangedChanged()
         tell("didChangeValueForKey:", ["arrangedObjects"] + Self.selectionKeys)
     }
@@ -172,11 +184,13 @@ open class NSArrayController: NSObjectController {
         for key in keys { Send.void(objcObject, selector, key.objCArgument()) }
     }
 
-    /// Selects other arranged objects, observers hearing of it.
-    func select(_ indexes: [Int]) {
-        guard indexes != selectionIndexes else { return }
+    /// Changes the selection, observers hearing of it.
+    func changeSelection(_ change: (inout ArrangedSelection) -> Void) {
+        var next = arrangedSelection
+        change(&next)
+        guard next != arrangedSelection else { return }
         tell("willChangeValueForKey:", Self.selectionKeys)
-        selectionIndexes = indexes
+        arrangedSelection = next
         tell("didChangeValueForKey:", Self.selectionKeys)
     }
 
@@ -194,44 +208,45 @@ open class NSArrayController: NSObjectController {
 
     @ObjCMethod("arrangedObjects") func arrangedObjects() -> NSObject { NSMutableArray.of(arranged) }
     @ObjCMethod("arrangeObjects:")
-    func arrange(_ objects: NSObject?) -> NSObject {
-        let saved = content
-        content = objects
-        rearrangeObjects()
-        content = saved
-        return NSMutableArray.of(arranged)
-    }
+    func arrange(_ objects: NSObject?) -> NSObject { NSMutableArray.of(filteredAndSorted(objects?.as(NSArray.self)?.elements ?? [])) }
     @ObjCMethod("selection") override func selection() -> NSObject? { selectionIndexes.first.map { arranged[$0] } }
     @ObjCMethod("selectedObjects") override func selectedObjects() -> NSObject { NSMutableArray.of(selectionIndexes.map { arranged[$0] }) }
     @ObjCMethod("setSelectedObjects:")
     func setSelectedObjects(_ objects: NSObject?) -> Bool {
         let wanted = objects?.as(NSArray.self)?.elements.map(\.objcObject) ?? []
-        select(arranged.indices.filter { wanted.contains(arranged[$0].objcObject) })
+        let found = arranged.indices.filter { wanted.contains(arranged[$0].objcObject) }
+        changeSelection { $0.select(found, count: arranged.count) }
         return true
     }
     @ObjCMethod("selectionIndex") func selectionIndex() -> Int { selectionIndexes.first ?? Int.max }
-    @ObjCMethod("setSelectionIndex:") func setSelectionIndex(_ index: Int) -> Bool { select(arranged.indices.contains(index) ? [index] : []); return true }
+    @ObjCMethod("setSelectionIndex:")
+    func setSelectionIndex(_ index: Int) -> Bool {
+        changeSelection { $0.select(index >= 0 ? [index] : [], count: arranged.count) }
+        return true
+    }
     @ObjCMethod("selectionIndexes") func controllerSelectionIndexes() -> NSObject { IndexSets.make(selectionIndexes) }
     @ObjCMethod("setSelectionIndexes:")
     func setSelectionIndexes(_ indexes: NSObject?) -> Bool {
-        select(IndexSets.indexes(indexes).filter { $0 < arranged.count })
+        let wanted = IndexSets.indexes(indexes)
+        changeSelection { $0.select(wanted, count: arranged.count) }
         return true
     }
     @ObjCMethod("addSelectionIndexes:")
     func addSelectionIndexes(_ indexes: NSObject?) -> Bool {
-        select(selectionIndexes + IndexSets.indexes(indexes).filter { $0 < arranged.count && !selectionIndexes.contains($0) })
+        let more = IndexSets.indexes(indexes)
+        changeSelection { $0.add(more, count: arranged.count) }
         return true
     }
     @ObjCMethod("removeSelectionIndexes:")
     func removeSelectionIndexes(_ indexes: NSObject?) -> Bool {
-        let removed = IndexSets.indexes(indexes)
-        select(selectionIndexes.filter { !removed.contains($0) })
+        let fewer = IndexSets.indexes(indexes)
+        changeSelection { $0.remove(fewer) }
         return true
     }
-    @ObjCMethod("selectNext:") func selectNext(_ sender: NSObject?) { if let index = selectionIndexes.last, index + 1 < arranged.count { select([index + 1]) } }
-    @ObjCMethod("selectPrevious:") func selectPrevious(_ sender: NSObject?) { if let index = selectionIndexes.first, index > 0 { select([index - 1]) } }
-    @ObjCMethod("canSelectNext") func canSelectNext() -> Bool { (selectionIndexes.last ?? arranged.count) + 1 < arranged.count }
-    @ObjCMethod("canSelectPrevious") func canSelectPrevious() -> Bool { (selectionIndexes.first ?? 0) > 0 }
+    @ObjCMethod("selectNext:") func selectNext(_ sender: NSObject?) { changeSelection { $0.selectNext(count: arranged.count) } }
+    @ObjCMethod("selectPrevious:") func selectPrevious(_ sender: NSObject?) { changeSelection { $0.selectPrevious(count: arranged.count) } }
+    @ObjCMethod("canSelectNext") func canSelectNext() -> Bool { arrangedSelection.canSelectNext(count: arranged.count) }
+    @ObjCMethod("canSelectPrevious") func canSelectPrevious() -> Bool { arrangedSelection.canSelectPrevious(count: arranged.count) }
     @ObjCMethod("sortDescriptors") func controllerSortDescriptors() -> NSObject { sortDescriptors ?? NSMutableArray.empty() }
     @ObjCMethod("setSortDescriptors:") func setSortDescriptors(_ value: NSObject?) { sortDescriptors = value; rearrangeObjects() }
     @ObjCMethod("filterPredicate") func controllerFilterPredicate() -> NSObject? { filterPredicate }
@@ -247,22 +262,39 @@ open class NSArrayController: NSObjectController {
     @ObjCMethod("automaticallyRearrangesObjects") func controllerAutomaticallyRearrangesObjects() -> Bool { automaticallyRearrangesObjects }
     @ObjCMethod("setAutomaticallyRearrangesObjects:") func setAutomaticallyRearrangesObjects(_ value: Bool) { automaticallyRearrangesObjects = value }
 
-    /// The content's array changes: objects added, inserted or removed.
+    /// The content's array changes: objects added, inserted or removed. The
+    /// selection keeps its objects; the removed ones leave it, and the
+    /// inserted ones become it when the controller selects inserted objects.
     private func mutate(_ body: (NSMutableArray) -> Void) {
         let array = NSMutableArray.of(contentArray)
         body(array)
         content = array
-        rearrangeObjects()
+        let objects = filteredAndSorted(contentArray)
+        tell("willChangeValueForKey:", ["arrangedObjects"] + Self.selectionKeys)
+        let old = arranged.map(\.objcObject)
+        arranged = objects
+        let now = arranged.map(\.objcObject)
+        let before = Set(old), after = Set(now)
+        let removed = old.indices.filter { !after.contains(old[$0]) }
+        let inserted = now.indices.filter { !before.contains(now[$0]) }
+        if !removed.isEmpty { arrangedSelection.remove(at: removed, count: old.count - removed.count, avoiding: avoidsEmptySelection) }
+        if !inserted.isEmpty { arrangedSelection.insert(at: inserted, selectingInserted: selectsInsertedObjects) }
+        arrangedChanged()
+        tell("didChangeValueForKey:", ["arrangedObjects"] + Self.selectionKeys)
     }
 
     @ObjCMethod("addObject:")
     func addObject(_ object: NSObject?) {
         guard let object else { return }
-        if clearsFilterPredicateOnInsertion { filterPredicate = nil }
-        mutate { $0.add(object) }
-        if selectsInsertedObjects, let index = arranged.firstIndex(where: { $0 === object || $0.objcObject == object.objcObject }) { select([index]) }
+        addObjects(NSMutableArray.of([object]))
     }
-    @ObjCMethod("addObjects:") func addObjects(_ objects: NSObject?) { for object in objects?.as(NSArray.self)?.elements ?? [] { addObject(object) } }
+    @ObjCMethod("addObjects:")
+    func addObjects(_ objects: NSObject?) {
+        let added = objects?.as(NSArray.self)?.elements ?? []
+        guard !added.isEmpty else { return }
+        if clearsFilterPredicateOnInsertion { filterPredicate = nil }
+        mutate { array in for object in added { array.add(object) } }
+    }
     @ObjCMethod("insertObject:atArrangedObjectIndex:")
     func insert(_ object: NSObject?, atArrangedObjectIndex index: Int) {
         guard let object else { return }
@@ -287,7 +319,12 @@ open class NSArrayController: NSObjectController {
         guard arranged.indices.contains(index) else { return }
         removeObject(arranged[index])
     }
-    @ObjCMethod("remove:") override func remove(_ sender: NSObject?) { for index in selectionIndexes.sorted(by: >) { removeObject(atArrangedObjectIndex: index) } }
+    @ObjCMethod("remove:")
+    override func remove(_ sender: NSObject?) {
+        let selected = selectionIndexes.map { arranged[$0] }
+        guard !selected.isEmpty else { return }
+        removeObjects(NSMutableArray.of(selected))
+    }
     @ObjCMethod("add:")
     override func add(_ sender: NSObject?) {
         if let made = newObject() { addObject(NSObject(objcObject: made, ownership: .adopt)) }
