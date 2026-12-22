@@ -1,3 +1,4 @@
+import AppKitPrivate
 import CPerryGeometry
 import Glibc
 import PerryObjCInterop
@@ -132,8 +133,6 @@ open class NSTabView: NSView {
     var controlSize: UInt = 0
     private let delegateReference = WeakObject()
 
-    static let tabHeight: CGFloat = 24
-
     public required init() { super.init() }
 
     /// Tab hit testing computes the label rectangles on demand. Refit the
@@ -179,20 +178,25 @@ open class NSTabView: NSView {
 
     var hasTabs: Bool { tabViewType < 4 }
 
-    /// Where the selected item's view goes.
-    @ObjCMethod("contentRect")
-    func contentRect() -> CGRect {
-        switch tabViewType {
-        case 6: return bounds
-        case 4, 5: return bounds.insetBy(dx: 1, dy: 1)
-        default:
-            let top = Self.tabHeight / 2
-            return CGRect(x: 4, y: top + Self.tabHeight / 2 + 4, width: max(bounds.width - 8, 0),
-                          height: max(bounds.height - top - Self.tabHeight / 2 - 8, 0))
-        }
+    /// The geometry for the type, size and control size: tabs on top 0,
+    /// left 1, bottom 2 and right 3 sit in a bezel; the types without tabs
+    /// have a bezel 4, a line 5 or no border 6.
+    var layout: TabLayout {
+        let side = hasTabs ? TabSide(rawValue: Int(tabViewType) + 1) ?? .top : .none
+        let border: TabBorder = tabViewType == 5 ? .line : tabViewType == 6 ? .none : .bezel
+        return TabLayout(size: ViewSize(width: Double(bounds.width), height: Double(bounds.height)),
+                         side: side, border: border, controlSize: Int(controlSize))
     }
 
-    @ObjCMethod("minimumSize") func minimumSize() -> CGSize { CGSize(width: 0, height: hasTabs ? Self.tabHeight + 8 : 0) }
+    /// Where the selected item's view goes.
+    @ObjCMethod("contentRect")
+    func contentRect() -> CGRect { cgRect(layout.content) }
+
+    @ObjCMethod("minimumSize")
+    func minimumSize() -> CGSize {
+        let size = layout.minimumSize
+        return CGSize(width: CGFloat(size.width), height: CGFloat(size.height))
+    }
 
     /// The selected item's view, in the content rect.
     func showSelected() {
@@ -318,7 +322,11 @@ open class NSTabView: NSView {
     @ObjCMethod("drawsBackground") func tabDrawsBackground() -> Bool { drawsBackground }
     @ObjCMethod("setDrawsBackground:") func setDrawsBackground(_ value: Bool) { drawsBackground = value; setNeedsDisplay(true) }
     @ObjCMethod("controlSize") func tabControlSize() -> UInt { controlSize }
-    @ObjCMethod("setControlSize:") func setControlSize(_ value: UInt) { controlSize = value }
+    @ObjCMethod("setControlSize:")
+    func setControlSize(_ value: UInt) {
+        controlSize = value
+        showSelected()
+    }
     @ObjCMethod("controlTint") func controlTint() -> UInt { 0 }
     @ObjCMethod("setControlTint:") func setControlTint(_ value: UInt) {}
     @ObjCMethod("delegate") func tabDelegate() -> NSObject? { delegateReference.object.map(NSObject.init) }
@@ -326,21 +334,15 @@ open class NSTabView: NSView {
 
     // MARK: Tabs
 
-    /// Each tab's rectangle, centered along the top.
-    var tabRects: [CGRect] {
-        guard hasTabs, !items.isEmpty else { return [] }
-        let widths = items.map { Text.width($0.label, font: font) + 24 }
-        var x = ((bounds.width - widths.reduce(0, +)) / 2).rounded(.down)
-        return widths.map { width in
-            defer { x += width }
-            return CGRect(x: x, y: 0, width: width, height: Self.tabHeight)
-        }
+    /// Each tab's rectangle, the row centred along the tabs' side.
+    var tabRects: [ViewRect] {
+        layout.tabs(labelWidths: items.map { Double(Text.width($0.label, font: font)) })
     }
 
     @ObjCMethod("tabViewItemAtPoint:")
     func tabViewItem(at point: CGPoint) -> NSTabViewItem? {
-        let rects = tabRects
-        return rects.firstIndex { $0.contains(point) }.map { items[$0] }
+        let point = ViewPoint(x: Double(point.x), y: Double(point.y))
+        return tabRects.firstIndex { $0.contains(point) }.map { items[$0] }
     }
 
     @ObjCMethod("mouseDown:")
@@ -364,23 +366,45 @@ open class NSTabView: NSView {
         default:
             break
         }
-        // The pane: a rounded box from the middle of the tabs down.
-        let pane = CGRect(x: 0.5, y: Self.tabHeight / 2 + 0.5, width: bounds.width - 1, height: bounds.height - Self.tabHeight / 2 - 1)
+        // The pane: a rounded box from the middle of the tabs to the far side.
+        let half = CGFloat(TabLayout.tabHeight / 2)
+        var pane = bounds.insetBy(dx: 0.5, dy: 0.5)
+        switch tabViewType {
+        case 1: pane.origin.x += half; pane.size.width -= half
+        case 2: pane.size.height -= half
+        case 3: pane.size.width -= half
+        default: pane.origin.y += half; pane.size.height -= half
+        }
         if drawsBackground { CG.fill(CG.roundedRect(pane, radius: 5), NSColor(white: 0, alpha: 0.04), in: context) }
         CG.stroke(CG.roundedRect(pane, radius: 5), NSColor(white: 0, alpha: 0.15), in: context)
         // The tabs: one segmented control, the selected tab filled.
-        let rects = tabRects
+        let rects = tabRects.map(cgRect)
         guard let first = rects.first, let last = rects.last else { return }
-        let bar = CGRect(x: first.minX, y: 0, width: last.maxX - first.minX, height: Self.tabHeight)
+        let bar = CGRect(x: first.minX, y: first.minY, width: last.maxX - first.minX, height: last.maxY - first.minY)
         CG.fill(CG.roundedRect(bar, radius: 6), NSColor.controlColor(), in: context)
         CG.stroke(CG.roundedRect(bar.insetBy(dx: 0.5, dy: 0.5), radius: 6), NSColor(white: 0, alpha: 0.2), in: context)
+        let textHeight = Text.lineHeight(font)
         for (item, tab) in zip(items, rects) {
             if item === selected {
                 CG.fill(CG.roundedRect(tab.insetBy(dx: 1, dy: 1), radius: 5), NSColor.controlAccentColor(), in: context)
             }
-            let textHeight = Text.lineHeight(font)
-            item.drawLabel(allowsTruncatedLabels, in: CGRect(x: tab.minX + 6, y: ((Self.tabHeight - textHeight) / 2).rounded(),
-                                                             width: tab.width - 12, height: textHeight))
+            guard tabViewType == 1 || tabViewType == 3 else {
+                item.drawLabel(allowsTruncatedLabels, in: CGRect(x: tab.minX + 6, y: tab.minY + ((tab.height - textHeight) / 2).rounded(),
+                                                                 width: tab.width - 12, height: textHeight))
+                continue
+            }
+            // Down the side: left tabs read upwards, right tabs downwards.
+            let sense: CGFloat = tabViewType == 1 ? -1 : 1
+            CG.saveGState(context)
+            CG.concatCTM(context, CGAffineTransform(a: 0, b: sense, c: -sense, d: 0, tx: tab.midX, ty: tab.midY))
+            item.drawLabel(allowsTruncatedLabels, in: CGRect(x: -tab.height / 2 + 6, y: (-textHeight / 2).rounded(),
+                                                             width: tab.height - 12, height: textHeight))
+            CG.restoreGState(context)
         }
     }
+}
+
+/// AppKitPrivate's rectangle as CoreGraphics'.
+private func cgRect(_ rect: ViewRect) -> CGRect {
+    CGRect(x: CGFloat(rect.minX), y: CGFloat(rect.minY), width: CGFloat(rect.width), height: CGFloat(rect.height))
 }

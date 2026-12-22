@@ -1,3 +1,4 @@
+import AppKitPrivate
 import CPerryGeometry
 import PerryObjCInterop
 
@@ -126,11 +127,18 @@ open class NSTabViewController: NSViewController {
         let preferred = item.viewControllerObject?.preferredContentSize ?? .zero
         var size = preferred != .zero ? preferred : Send.size(page.objcObject, "fittingSize")
         if size.width <= 0 || size.height <= 0 { size = page.frame.size }
+        // The page with the border and tabs around it.
+        let insets = tabView.layout.insets
+        size.width += CGFloat(insets.left + insets.right)
+        size.height += CGFloat(insets.top + insets.bottom)
         if tabView.hasTabs {
-            // At least as wide as the tabs, with a margin each side.
+            // At least as long as the tabs, with a margin each end.
             let tabs = tabView.items.reduce(0) { $0 + Text.width($1.label, font: tabView.font) + 24 }
-            size.width = max(size.width + 8, tabs + 32)
-            size.height += NSTabView.tabHeight + 8
+            if tabView.tabViewType == 1 || tabView.tabViewType == 3 {
+                size.height = max(size.height, tabs + 32)
+            } else {
+                size.width = max(size.width, tabs + 32)
+            }
         }
         return CGSize(width: max(size.width, 200), height: max(size.height, 100))
     }
