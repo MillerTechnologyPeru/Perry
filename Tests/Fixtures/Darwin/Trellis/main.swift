@@ -95,6 +95,9 @@ func runEditTests() {
                 ("removeRow 1", { $0.removeRow(1) }),
                 ("removeRow 2", { $0.removeRow(2) }),
                 ("removeColumn 1", { $0.removeColumn(1) }),
+                ("removeRow 0 holding the key", { $0.selectCell(atRow: 0, column: 1); $0.removeRow(0) }),
+                ("removeColumn 0 holding the key", { $0.selectCell(atRow: 1, column: 0); $0.removeColumn(0) }),
+                ("removeRow 2 holding the key", { $0.selectCell(atRow: 2, column: 2); $0.removeRow(2) }),
                 ("putCell at the selection", { $0.putCell(NSButtonCell(textCell: "put"), atRow: 1, column: 1) }),
                 ("putCell elsewhere", { $0.putCell(NSButtonCell(textCell: "put"), atRow: 0, column: 2) }),
                 ("sort", { matrix in
