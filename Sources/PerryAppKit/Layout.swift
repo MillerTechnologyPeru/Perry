@@ -1,5 +1,5 @@
 import CPerryGeometry
-import PerryLayoutSolver
+import AppKitPrivate
 import PerryObjCInterop
 import Synchronization
 
