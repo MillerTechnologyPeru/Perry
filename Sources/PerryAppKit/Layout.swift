@@ -77,7 +77,7 @@ open class NSLayoutConstraint: NSObject {
     @ObjCClassMethod("constraintsWithVisualFormat:options:metrics:views:")
     static func constraints(visualFormat format: String?, options: UInt, metrics: NSObject?, views: NSObject?) -> NSObject {
         guard let format else { return NSMutableArray.empty() }
-        return NSMutableArray.of(VisualFormat.constraints(format, options: options, metrics: metrics, views: views))
+        return NSMutableArray.of(visualFormatConstraints(format, options: options, metrics: metrics, views: views))
     }
 
     @ObjCClassMethod("activateConstraints:")
