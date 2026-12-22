@@ -1,3 +1,4 @@
+import AppKitPrivate
 import CPerryGeometry
 import Glibc
 import PerryObjCInterop
@@ -391,7 +392,7 @@ extension NSWindow {
         if let view = decoded.object("NSWindowView")?.as(NSView.self) {
             // Typedstream window templates may omit the content view's
             // autoresizes-subviews bit even when its children have masks.
-            if decoded.bool("PerryLegacyWindowView") { view.autoresizesSubviews = true }
+            if decoded.bool(NibArchive.legacyWindowViewKey) { view.autoresizesSubviews = true }
             Send.void(window.objcObject, "setContentView:", view.objcObject)
         }
         let minimum = decoded.has("NSWindowContentMinSize") ? decoded.size("NSWindowContentMinSize") : decoded.size("NSMinSize")
