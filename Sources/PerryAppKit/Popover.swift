@@ -1,3 +1,4 @@
+import AppKitPrivate
 import CPerryGeometry
 import PerryObjCInterop
 
@@ -207,37 +208,16 @@ open class NSPopover: NSResponder {
         let view = NSView.wrap(object)
         guard let window = view.window else { return }
         let anchor = window.convertRect(toScreen: view.convert(positioningRect, to: nil))
-        var edge = preferredEdge
-        // A flipped view's min y is its top, which is max y on the screen.
-        if view.flipped, edge == 1 || edge == 3 { edge = 4 - edge }
-        let margin = PopoverWindow.margin
-        let size = CGSize(width: content.width + 2 * margin, height: content.height + 2 * margin)
         let screen = NSScreen.mainScreen()?.visibleFrame() ?? window.frame
-        func frame(_ edge: Int) -> CGRect {
-            switch edge {
-            case 0: CGRect(x: anchor.minX - size.width, y: anchor.midY - size.height / 2, width: size.width, height: size.height)
-            case 2: CGRect(x: anchor.maxX, y: anchor.midY - size.height / 2, width: size.width, height: size.height)
-            case 3: CGRect(x: anchor.midX - size.width / 2, y: anchor.maxY, width: size.width, height: size.height)
-            default: CGRect(x: anchor.midX - size.width / 2, y: anchor.minY - size.height, width: size.width, height: size.height)
-            }
+        func plain(_ rect: CGRect) -> PlacementRect {
+            PlacementRect(x: Double(rect.minX), y: Double(rect.minY), width: Double(rect.width), height: Double(rect.height))
         }
-        /// Along the side it's on, it can move to stay on the screen.
-        func fits(_ edge: Int) -> Bool {
-            let rect = frame(edge)
-            return edge == 0 || edge == 2 ? rect.minX >= screen.minX && rect.maxX <= screen.maxX
-                : rect.minY >= screen.minY && rect.maxY <= screen.maxY
-        }
-        edge = [edge, (edge + 2) % 4, (edge + 1) % 4, (edge + 3) % 4].first(where: fits) ?? edge
-        var place = frame(edge)
-        place.origin.x = max(screen.minX - margin, min(place.minX, screen.maxX + margin - place.width))
-        place.origin.y = max(screen.minY - margin, min(place.minY, screen.maxY + margin - place.height))
-        place.origin = CGPoint(x: place.minX.rounded(.down), y: place.minY.rounded(.down))
-        shown.setFrame(place, display: true)
-        let sideways = edge == 0 || edge == 2
-        let length = sideways ? place.height : place.width
-        let end = margin + PopoverFrameView.radius + PopoverFrameView.arrow
-        let tip = sideways ? anchor.midY - place.minY : anchor.midX - place.minX
-        (shown.frameView as? PopoverFrameView)?.point(side: (edge + 2) % 4, tip: max(end, min(tip, length - end)))
+        // AppKitPrivate's PopoverPlacement picks the edge, keeps the window
+        // on the screen and puts the arrow's tip.
+        let placed = PopoverPlacement.place(content: (Double(content.width), Double(content.height)), anchor: plain(anchor),
+                                            preferredEdge: preferredEdge, flipped: view.flipped, screen: plain(screen))
+        shown.setFrame(CGRect(x: placed.frame.x, y: placed.frame.y, width: placed.frame.width, height: placed.frame.height), display: true)
+        (shown.frameView as? PopoverFrameView)?.point(side: placed.arrowEdge, tip: CGFloat(placed.tip))
     }
 
     /// The window popovers belong to had the mouse pressed in it, or went:
