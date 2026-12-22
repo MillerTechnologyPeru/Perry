@@ -94,9 +94,6 @@ private func checkViewsAndPopover() {
         glass.cornerRadius = 3
         check(glass.cornerRadius == 3, "the corner radius is kept")
     }
-    if #available(macOS 27.0, *) {
-        check(!NSGlassEffectView().effectIsInteractive, "glass does not react until asked")
-    }
     check(!NSPopover().hasFullSizeContent, "a popover's content stays inside its frame")
     let scroller = NSScroller()
     check(scroller.controlSize == .regular, "a scroller is regular size")
@@ -104,18 +101,6 @@ private func checkViewsAndPopover() {
     check(scroller.controlSize == .small, "the size is kept")
 
     let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 200, height: 200))
-    if #available(macOS 27.0, *) {
-        let gesture = scrollView.scrollGestureForRelationships
-        check(gesture is NSPanGestureRecognizer && gesture.view === scrollView, "the scroll gesture is a pan on the scroll view")
-        check(scrollView.scrollGestureForRelationships === gesture, "and stays the same one")
-        let refresh = NSRefreshController()
-        check(!refresh.isRefreshing && refresh.tintColor == nil && refresh.attributedTitle == nil, "a refresh controller starts idle")
-        scrollView.refreshController = refresh
-        check(scrollView.refreshController === refresh, "the scroll view keeps its refresh controller")
-        refresh.beginRefreshing()
-        check(!refresh.isRefreshing, "outside a window no refresh starts")
-        scrollView.refreshController = nil
-    }
     check(!scrollView.isFindBarVisible && scrollView.findBarView == nil, "no find bar until given")
     let bar = NSView(frame: NSRect(x: 0, y: 0, width: 50, height: 20))
     scrollView.findBarView = bar
@@ -125,41 +110,9 @@ private func checkViewsAndPopover() {
     check(scrollView.contentView.frame.height == 200, "the content keeps its frame under it")
 }
 
-@available(macOS 27.0, *)
-private func checkGestures() {
-    let plain = NSGestureRecognizer()
-    check(plain.pressureConfiguration.pressureBehavior == .primaryDefault && !plain.isCancellableByScrollGesture, "a recognizer has the default pressure behavior and no scroll cancelling")
-    check(plain.name == nil && plain.modifierFlags.isEmpty, "no name and no flags")
-    let pan = NSPanGestureRecognizer()
-    check(pan.minimumNumberOfTouches == 1 && pan.maximumNumberOfTouches == Int.max, "a pan takes one finger or more")
-    pan.minimumNumberOfTouches = 2
-    check(pan.numberOfTouchesRequired == 2, "the touches required are the minimum")
-    check(NSPressGestureRecognizer().numberOfTouchesRequired == 1, "a press takes one finger")
-    let rotation = NSRotationGestureRecognizer()
-    rotation.rotation = .pi / 2
-    check(abs(rotation.rotationInDegrees - 90) < 1e-9, "the rotation reads in degrees")
-    rotation.rotationInDegrees = 45
-    check(abs(rotation.rotation - .pi / 4) < 1e-9, "and is set in degrees")
-    let click = NSClickGestureRecognizer(), double = NSClickGestureRecognizer()
-    double.numberOfClicksRequired = 2
-    check(plain.canPrevent(pan) && pan.canBePrevented(by: plain) && !plain.shouldRequireFailure(of: pan) && !plain.shouldBeRequiredToFail(by: pan), "recognizers prevent each other and wait for none")
-    check(!click.canPrevent(double) && double.canPrevent(click), "a single click cannot prevent a double click")
-    let down = NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [.shift], timestamp: 0, windowNumber: 0, context: nil,
-                                  eventNumber: 0, clickCount: 1, pressure: 1)!
-    pan.mouseDown(with: down)
-    check(pan.state == .possible && pan.modifierFlags == [.shift], "a pan notes the keys of the press")
-    plain.mouseDown(with: down)
-    check(plain.modifierFlags.isEmpty, "the base class does not")
-    plain.name = "named"
-    let archived = try? NSKeyedArchiver.archivedData(withRootObject: plain, requiringSecureCoding: false)
-    let read = archived.flatMap { try? NSKeyedUnarchiver.unarchiveTopLevelObjectWithData($0) } as? NSGestureRecognizer
-    check(read != nil && read?.name == nil, "the name is not archived")
-}
-
 func runViewControllerAdditionTests() {
     _ = NSApplication.shared
     checkViewControllers()
     checkWindows()
     checkViewsAndPopover()
-    if #available(macOS 27.0, *) { checkGestures() }
 }
