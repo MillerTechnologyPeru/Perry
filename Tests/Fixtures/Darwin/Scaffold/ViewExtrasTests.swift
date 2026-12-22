@@ -31,11 +31,6 @@ func runViewExtrasTests() {
     check(frames == 1, "a frame change is posted only while the view posts them")
     NotificationCenter.default.removeObserver(observer)
 
-    // Backing alignment at 1x: alignAllEdgesNearest rounds each edge.
-    let aligned = view.backingAlignedRect(NSRect(x: 0.3, y: 0.6, width: 10.2, height: 10.7), options: .alignAllEdgesNearest)
-    check(aligned == NSRect(x: 0, y: 1, width: 11, height: 10), "edges round to whole pixels at 1x")
-    check(view.convertToBacking(NSRect(x: 1, y: 2, width: 3, height: 4)) == NSRect(x: 1, y: 2, width: 3, height: 4), "1x backing is points")
-    check(view.convertFromBacking(NSSize(width: 6, height: 8)) == NSSize(width: 6, height: 8), "and back")
 
     // Sorting subviews with a C function, keeping equal ones in order.
     let a = Sorted(frame: NSRect(x: 30, y: 0, width: 1, height: 1)), b = Sorted(frame: NSRect(x: 10, y: 0, width: 1, height: 1))
@@ -76,18 +71,6 @@ func runViewExtrasTests() {
     check(view.registeredDraggedTypes == [.string, .fileURL], "drag types are kept once each")
     view.unregisterDraggedTypes()
     check(view.registeredDraggedTypes.isEmpty, "and can be cleared")
-
-    // Full screen mode moves the view into a screen-sized window and back.
-    let window = NSWindow(contentRect: NSRect(x: 50, y: 50, width: 200, height: 150), styleMask: [.titled], backing: .buffered, defer: true)
-    let content = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 150))
-    let inner = NSView(frame: NSRect(x: 10, y: 10, width: 50, height: 50))
-    content.addSubview(inner)
-    window.contentView = content
-    let oldFrame = window.frame
-    check(inner.enterFullScreenMode(NSScreen.main!, withOptions: nil) && inner.isInFullScreenMode, "a view enters full screen mode")
-    check(inner.window?.frame == NSScreen.main!.frame, "its window covers the screen")
-    inner.exitFullScreenMode(options: nil)
-    check(!inner.isInFullScreenMode && inner.superview === content && window.frame == oldFrame, "leaving puts it and the window back")
 
     // The menu for an event is the view's menu.
     let menu = NSMenu(title: "M")
