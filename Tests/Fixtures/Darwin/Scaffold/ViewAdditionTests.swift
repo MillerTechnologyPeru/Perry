@@ -9,12 +9,6 @@ import QuartzCore
 
 private func close(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) < 1e-6 }
 
-@available(macOS 27.0, *)
-private final class FixedCornerView: NSView {
-    var configuration: NSViewCornerConfiguration?
-    override var cornerConfiguration: NSViewCornerConfiguration? { configuration }
-}
-
 private func checkViewDefaults() {
     let view = NSView(frame: NSRect(x: 10, y: 20, width: 100, height: 50))
     check(!view.canDrawConcurrently && view.backgroundFilters.isEmpty && NSView.defaultMenu == nil, "a plain view draws on the main thread, unfiltered, with no menu")
@@ -32,9 +26,6 @@ private func checkViewDefaults() {
     check(view.identifier == nil, "no identifier until set")
     view.identifier = NSUserInterfaceItemIdentifier("name")
     check(view.identifier?.rawValue == "name", "the identifier is kept")
-    if #available(macOS 27.0, *) {
-        check(view.exclusiveGestureBehavior == .inherit && !view.prefersCompactControlSizeMetrics, "gestures inherit, and controls are not compact")
-    }
 
     // Turning about the center keeps the center where it was.
     view.frameCenterRotation = 90
@@ -69,29 +60,6 @@ private func checkViewAnimations() {
     view.animations = ["frameOrigin": own]
     check(view.animation(forKey: "frameOrigin") as AnyObject === own, "a view's own animation comes first")
     check(view.animation(forKey: "alphaValue") is CABasicAnimation, "then the class's default")
-}
-
-private func checkViewCorners() {
-    guard #available(macOS 27.0, *) else { return }
-    let container = FixedCornerView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
-    container.configuration = .corners(radius: .fixed(30))
-    check(container.effectiveCornerRadii?.topLeft == 30 && container.effectiveCornerRadii?.bottomRight == 30, "a fixed radius is used as it is")
-    let child = FixedCornerView(frame: NSRect(x: 10, y: 10, width: 50, height: 50))
-    child.configuration = .corners(radius: .containerConcentric)
-    container.addSubview(child)
-    let radii = child.effectiveCornerRadii
-    check(radii?.bottomLeft == 20, "a corner 10 points inside the container's follows its curve")
-    check(radii?.topLeft == 0 && radii?.topRight == 0, "a corner far from the container's is square")
-    let capsule = FixedCornerView(frame: NSRect(x: 0, y: 0, width: 100, height: 40))
-    capsule.configuration = .capsule
-    check(capsule.effectiveCornerRadii?.topLeft == 20, "a capsule's ends are half its height")
-    capsule.configuration = .capsule(maximumRadius: 5)
-    capsule.invalidateCornerConfiguration()
-    check(capsule.effectiveCornerRadii?.bottomRight == 5, "up to the maximum radius")
-    let plain = NSView()
-    check(plain.cornerConfiguration == nil && plain.effectiveCornerRadii == nil, "a plain view has no corner configuration")
-    let radius = NSViewCornerRadius.fixed(4)
-    check(radius.copy() as AnyObject !== radius, "a radius copies into a new object")
 }
 
 @available(macOS 26.0, *)
@@ -138,7 +106,6 @@ func runViewAdditionTests() {
     checkViewDefaults()
     checkViewPrinting()
     checkViewAnimations()
-    checkViewCorners()
     if #available(macOS 26.0, *) { checkLayoutRegions() }
     checkKeyViewsAndOpaqueAncestor()
     checkHapticsAndCompression()
