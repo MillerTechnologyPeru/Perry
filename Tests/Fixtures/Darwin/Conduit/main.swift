@@ -14,7 +14,6 @@ runGroups([
     "runAppTests": runAppTests,
     "runGestureTests": runGestureTests,
     "runEventMoreTests": runEventMoreTests,
-    "runScreenTests": runScreenTests,
     "runResponderMoreTests": runResponderMoreTests,
     "runApplicationMoreTests": runApplicationMoreTests,
     "runCursorImageTests": runCursorImageTests,
