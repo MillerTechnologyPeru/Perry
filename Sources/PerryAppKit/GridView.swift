@@ -1,12 +1,11 @@
+import AppKitPrivate
 import CPerryGeometry
 import PerryObjCInterop
 
-// NSGridView: views in rows and columns. Each column is as wide as its
-// widest view (or its set width), each row as tall as its tallest, with
-// the grid's spacing between them and each row's and column's padding.
-// A cell places its view in that space by its x and y placement, which it
-// inherits from its column or row, then the grid. Merged cells share the
-// head cell's view over their rows and columns.
+// NSGridView: views in rows and columns, sized and placed by
+// AppKitPrivate's GridLayout. A cell's x and y placement are inherited from
+// its column or row, then the grid; merged cells share the head cell's view
+// over their rows and columns.
 //
 // NSGridCellPlacement: inherit 0, none 1, leading (top) 2, trailing
 // (bottom) 3, center 4, fill 5. NSGridRowAlignment: inherit 0, none 1,
@@ -201,108 +200,55 @@ open class NSGridView: NSView {
         return (rows, columns)
     }
 
-    /// Column widths and row heights, before any extra space is shared.
-    private func trackSizes() -> (widths: [CGFloat], heights: [CGFloat]) {
-        var widths = gridColumns.map { $0.width == gridSizeForContent ? 0 : $0.width }
-        var heights = gridRows.map { $0.height == gridSizeForContent ? 0 : $0.height }
+    /// The grid as AppKitPrivate's layout sees it: its tracks, and an item
+    /// for each head cell with a view, alongside that cell's view.
+    private func gridLayout() -> (layout: GridLayout, views: [NSView]) {
+        func track(_ size: CGFloat, _ before: CGFloat, _ after: CGFloat, _ hidden: Bool) -> GridTrack {
+            GridTrack(size: size == gridSizeForContent ? nil : Double(size), padding: (Double(before), Double(after)), hidden: hidden)
+        }
+        var items: [AppKitPrivate.GridItem] = [], views: [NSView] = []
         for (r, row) in cells.enumerated() {
             for (c, cell) in row.enumerated() where cell.head == nil {
-                guard let view = cell.content, !view.hidden else { continue }
-                let size = NSGridView.naturalSize(view)
+                guard let view = cell.content else { continue }
                 let span = span(row: r, column: c)
-                if span.columns == 1, gridColumns[c].width == gridSizeForContent { widths[c] = max(widths[c], size.width) }
-                if span.rows == 1, gridRows[r].height == gridSizeForContent { heights[r] = max(heights[r], size.height) }
+                let size = NSGridView.naturalSize(view)
+                // A view with no width of its own (an editable field, a
+                // stack) takes the cell's.
+                let flexible = Send.size(view.objcObject, "intrinsicContentSize").width < 0
+                items.append(AppKitPrivate.GridItem(row: r, column: c, rows: span.rows, columns: span.columns,
+                                                    size: ViewSize(width: Double(size.width), height: Double(size.height)),
+                                                    x: GridPlacement(rawValue: flexible ? 5 : cell.resolvedX) ?? .leading,
+                                                    y: GridPlacement(rawValue: cell.resolvedY) ?? .leading))
+                views.append(view)
             }
         }
-        for (c, column) in gridColumns.enumerated() where column.hidden { widths[c] = 0 }
-        for (r, row) in gridRows.enumerated() where row.hidden { heights[r] = 0 }
-        return (widths, heights)
-    }
-
-    /// The length of tracks with their padding and the spacing between
-    /// the shown ones.
-    private static func total(_ sizes: [CGFloat], _ padding: [(CGFloat, CGFloat)], _ shown: [Bool], _ spacing: CGFloat) -> CGFloat {
-        var length: CGFloat = 0
-        var count = 0
-        for index in sizes.indices where shown[index] {
-            length += sizes[index] + padding[index].0 + padding[index].1
-            count += 1
-        }
-        return length + spacing * CGFloat(max(0, count - 1))
+        let layout = GridLayout(rows: gridRows.map { track($0.height, $0.topPadding, $0.bottomPadding, $0.hidden) },
+                                columns: gridColumns.map { track($0.width, $0.leadingPadding, $0.trailingPadding, $0.hidden) },
+                                items: items, rowSpacing: Double(rowSpacing), columnSpacing: Double(columnSpacing))
+        return (layout, views)
     }
 
     @ObjCMethod("intrinsicContentSize")
     override func intrinsicContentSize() -> CGSize {
-        let (widths, heights) = trackSizes()
-        return CGSize(width: NSGridView.total(widths, gridColumns.map { ($0.leadingPadding, $0.trailingPadding) }, gridColumns.map { !$0.hidden }, columnSpacing),
-                      height: NSGridView.total(heights, gridRows.map { ($0.topPadding, $0.bottomPadding) }, gridRows.map { !$0.hidden }, rowSpacing))
+        let size = gridLayout().layout.fittingSize
+        return CGSize(width: CGFloat(size.width), height: CGFloat(size.height))
     }
 
     @ObjCMethod("fittingSize") override func fittingSize() -> CGSize { intrinsicContentSize() }
 
     @ObjCMethod("layout")
     override func layout() {
-        var (widths, heights) = trackSizes()
-        // Width the grid has beyond its content goes to the last column
-        // sized by its content.
-        let natural = intrinsicContentSize()
-        if bounds.width > natural.width,
-           let last = gridColumns.indices.last(where: { !gridColumns[$0].hidden && gridColumns[$0].width == gridSizeForContent }) {
-            widths[last] += bounds.width - natural.width
-        }
-        // Each track's start, after its leading or top padding.
-        var xs: [CGFloat] = [], ys: [CGFloat] = []
-        var x: CGFloat = 0
-        for (c, column) in gridColumns.enumerated() {
-            if column.hidden { xs.append(x); continue }
-            x += column.leadingPadding
-            xs.append(x)
-            x += widths[c] + column.trailingPadding + columnSpacing
-        }
-        var y: CGFloat = 0
-        for (r, row) in gridRows.enumerated() {
-            if row.hidden { ys.append(y); continue }
-            y += row.topPadding
-            ys.append(y)
-            y += heights[r] + row.bottomPadding + rowSpacing
-        }
-        for (r, row) in cells.enumerated() {
-            for (c, cell) in row.enumerated() where cell.head == nil {
-                guard let view = cell.content else { continue }
-                let span = span(row: r, column: c)
-                let lastColumn = c + span.columns - 1, lastRow = r + span.rows - 1
-                let hidden = gridRows[r].hidden || gridColumns[c].hidden
-                if view.hidden != hidden { Send.void(view.objcObject, "setHidden:", bool: hidden) }
-                if hidden { continue }
-                let area = CGRect(x: xs[c], y: ys[r], width: xs[lastColumn] + widths[lastColumn] - xs[c],
-                                  height: ys[lastRow] + heights[lastRow] - ys[r])
-                let size = NSGridView.naturalSize(view)
-                let frame = CGRect(origin: .zero, size: CGSize(width: min(size.width, area.width), height: min(size.height, area.height)))
-                // A view with no width of its own (an editable field, a
-                // stack) takes the cell's.
-                let flexible = Send.size(view.objcObject, "intrinsicContentSize").width < 0
-                let placed = place(frame, in: area, x: flexible ? 5 : cell.resolvedX, y: cell.resolvedY)
-                if view.frame != placed { Send.void(view.objcObject, "setFrame:", rect: placed) }
-            }
+        let (layout, views) = gridLayout()
+        let frames = layout.frames(in: ViewSize(width: Double(bounds.width), height: Double(bounds.height)))
+        for (view, frame) in zip(views, frames) {
+            // A view in a hidden row or column is hidden with it.
+            let hidden = frame == nil
+            if view.hidden != hidden { Send.void(view.objcObject, "setHidden:", bool: hidden) }
+            guard let frame else { continue }
+            let placed = CGRect(x: CGFloat(frame.minX), y: CGFloat(frame.minY), width: CGFloat(frame.width), height: CGFloat(frame.height))
+            if view.frame != placed { Send.void(view.objcObject, "setFrame:", rect: placed) }
         }
         super.layout()
-    }
-
-    private func place(_ frame: CGRect, in area: CGRect, x: Int, y: Int) -> CGRect {
-        var result = frame
-        switch x {
-        case 3: result.origin.x = area.maxX - frame.width
-        case 4: result.origin.x = area.minX + ((area.width - frame.width) / 2).rounded()
-        case 5: result.origin.x = area.minX; result.size.width = area.width
-        default: result.origin.x = area.minX
-        }
-        switch y {
-        case 3: result.origin.y = area.maxY - frame.height
-        case 4: result.origin.y = area.minY + ((area.height - frame.height) / 2).rounded()
-        case 5: result.origin.y = area.minY; result.size.height = area.height
-        default: result.origin.y = area.minY
-        }
-        return result
     }
 
     /// A view's intrinsic size where it has one, else its fitting size.
