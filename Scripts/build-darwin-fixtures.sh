@@ -105,12 +105,15 @@ for src in Tests/Fixtures/Darwin/*/; do
     # and for macOS for its reference. Perry runs it on the Swift runtime
     # directory of its architecture (Scripts/build-swift-runtime.sh and
     # Scripts/build-swift-overlays.sh). On x86_64 the macOS program is the
-    # fixture as well.
+    # fixture as well, and so it is on arm64 for a fixture that imports
+    # AppKit, which the iOS SDK doesn't have. The macOS program is built for
+    # the fixture's LSMinimumSystemVersion, or macOS 14 without one.
     if [ -f "$src/main.swift" ]; then
-        if [ "$arch" = x86_64 ]; then
+        if [ "$arch" = x86_64 ] || grep -q '^import AppKit\|^import Cocoa' "$src"/*.swift; then
+            macos_min=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$src/Info.plist" 2>/dev/null || echo 14)
             macos="$app/Contents"
             mkdir -p "$macos/MacOS"
-            xcrun --sdk macosx swiftc -target x86_64-apple-macos14 -sdk "$macsdk" \
+            xcrun --sdk macosx swiftc -target "$arch-apple-macos$macos_min" -sdk "$macsdk" \
                 -swift-version 5 -O -o "$macos/MacOS/$name" "$src"/*.swift
             cp "$src/Info.plist" "$macos/Info.plist"
             record "$name" 60 "$macos/MacOS/$name"

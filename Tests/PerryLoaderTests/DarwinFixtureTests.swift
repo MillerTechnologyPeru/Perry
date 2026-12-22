@@ -282,8 +282,12 @@ enum DarwinFixtures {
         return environment["DISPLAY"] != nil || environment["WAYLAND_DISPLAY"] != nil
     }
 
-    /// Fixtures written in Swift, which run on Apple's Swift runtime.
-    static let swift = ["Hourglass", "Journal", "Tempo"]
+    /// Fixtures written in Swift, which run on Apple's Swift runtime. Those
+    /// that import AppKit are macOS programs on either architecture.
+    static let swift = ["Hourglass", "Journal", "Tempo"] + appKitSwift
+
+    /// The Swift fixtures that check AppKit, each check a line.
+    static let appKitSwift = ["Bureau", "Conduit", "Gouache", "Lever", "Linotype", "Scaffold", "Tabulator", "Trellis"]
 
     /// The Swift runtime directory of this machine's architecture: the
     /// standard library Scripts/build-swift-runtime.sh builds, with Perry's
