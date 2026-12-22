@@ -118,7 +118,7 @@ func runColorTests() {
         (.controlBackgroundColor, [255, 255, 255, 255]), (.controlColor, [255, 255, 255, 255]),
         (.controlTextColor, [0, 0, 0, 216]), (.disabledControlTextColor, [0, 0, 0, 63]),
         (.labelColor, [0, 0, 0, 216]), (.secondaryLabelColor, [0, 0, 0, 127]), (.tertiaryLabelColor, [0, 0, 0, 66]),
-        (.quaternaryLabelColor, [0, 0, 0, 25]), (.quinaryLabelColor, [0, 0, 0, 12]),
+        (.quaternaryLabelColor, [0, 0, 0, 25]), (.quinaryLabel, [0, 0, 0, 12]),
         (.textColor, [0, 0, 0, 255]), (.textBackgroundColor, [255, 255, 255, 255]), (.placeholderTextColor, [0, 0, 0, 127]),
         (.selectedTextColor, [0, 0, 0, 255]), (.selectedTextBackgroundColor, [179, 215, 255, 255]),
         (.selectedControlColor, [179, 215, 255, 255]), (.selectedControlTextColor, [0, 0, 0, 216]),

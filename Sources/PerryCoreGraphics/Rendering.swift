@@ -111,45 +111,48 @@ final class Canvas {
     }
 
     /// The surface's pixels: premultiplied 0xAARRGGBB words in the machine's
-    /// byte order.
-    func withPixels<T>(_ body: (UnsafeMutablePointer<UInt8>, Int) -> T) -> T? {
+    /// byte order. A body that only reads them passes `readOnly`, which
+    /// leaves the drawing as it is instead of taking the pixels back.
+    func withPixels<T>(readOnly: Bool = false, _ body: (UnsafeMutablePointer<UInt8>, Int) -> T) -> T? {
         guard let surface = surface as? Cairo.Surface.Image else { return nil }
         flush()
         let stride = surface.stride
-        if let bitmapRenderer, bitmapRenderer.usesOnyx, let snapshot = bitmapRenderer.bitmap.image {
+        let onyx = bitmapRenderer?.usesOnyx == true ? bitmapRenderer : nil
+        if let onyx, let snapshot = onyx.bitmap.image {
+            // Onyx keeps R, G, B, A bytes; the surface has the words.
             surface.withUnsafeMutableBytes { target in
                 snapshot.data.withUnsafeBytes { (source: UnsafeRawBufferPointer) in
-                    let words = UnsafeMutableRawPointer(target)
+                    guard let from = source.baseAddress else { return }
+                    let to = UnsafeMutableRawPointer(target)
                     for y in 0..<height {
+                        let row = from + y * width * 4, out = to + y * stride
                         for x in 0..<width {
-                            let offset = (y * width + x) * 4
-                            let word = UInt32(source[offset + 3]) << 24 | UInt32(source[offset]) << 16 |
-                                UInt32(source[offset + 1]) << 8 | UInt32(source[offset + 2])
-                            words.storeBytes(of: word, toByteOffset: y * stride + x * 4, as: UInt32.self)
+                            let v = UInt32(littleEndian: row.loadUnaligned(fromByteOffset: x * 4, as: UInt32.self))
+                            out.storeBytes(of: (v & 0xFF00_FF00) | ((v & 0xFF) << 16) | ((v >> 16) & 0xFF), toByteOffset: x * 4, as: UInt32.self)
                         }
                     }
                 }
             }
         }
         let result = surface.withUnsafeMutableBytes { body($0, stride) }
-        if let bitmapRenderer, bitmapRenderer.usesOnyx {
+        if readOnly { return result }
+        if let onyx {
             var rgba = Data(count: width * height * 4)
             surface.withUnsafeMutableBytes { source in
                 rgba.withUnsafeMutableBytes { (target: UnsafeMutableRawBufferPointer) in
-                    let words = UnsafeRawPointer(source)
+                    guard let to = target.baseAddress else { return }
+                    let from = UnsafeRawPointer(source)
                     for y in 0..<height {
+                        let row = from + y * stride, out = to + y * width * 4
                         for x in 0..<width {
-                            let word = words.loadUnaligned(fromByteOffset: y * stride + x * 4, as: UInt32.self)
-                            let offset = (y * width + x) * 4
-                            target[offset] = UInt8(truncatingIfNeeded: word >> 16)
-                            target[offset + 1] = UInt8(truncatingIfNeeded: word >> 8)
-                            target[offset + 2] = UInt8(truncatingIfNeeded: word)
-                            target[offset + 3] = UInt8(truncatingIfNeeded: word >> 24)
+                            let v = row.loadUnaligned(fromByteOffset: x * 4, as: UInt32.self)
+                            let word = (v & 0xFF00_FF00) | ((v & 0xFF) << 16) | ((v >> 16) & 0xFF)
+                            out.storeBytes(of: word.littleEndian, toByteOffset: x * 4, as: UInt32.self)
                         }
                     }
                 }
             }
-            bitmapRenderer.bitmap.replacePixels(rgba)
+            onyx.bitmap.replacePixels(rgba)
         }
         markDirty()
         return result

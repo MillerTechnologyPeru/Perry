@@ -216,7 +216,7 @@ open class NSPopover: NSResponder {
         // on the screen and puts the arrow's tip.
         let placed = PopoverPlacement.place(content: (Double(content.width), Double(content.height)), anchor: plain(anchor),
                                             preferredEdge: preferredEdge, flipped: view.flipped, screen: plain(screen))
-        shown.setFrame(CGRect(x: placed.frame.x, y: placed.frame.y, width: placed.frame.width, height: placed.frame.height), display: true)
+        shown.setFrame(CGRect(x: CGFloat(placed.frame.x), y: CGFloat(placed.frame.y), width: CGFloat(placed.frame.width), height: CGFloat(placed.frame.height)), display: true)
         (shown.frameView as? PopoverFrameView)?.point(side: placed.arrowEdge, tip: CGFloat(placed.tip))
     }
 
