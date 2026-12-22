@@ -1,7 +1,7 @@
+import AppKitPrivate
 import CPerryGeometry
 import Glibc
 import PerryObjCInterop
-import PerryScrollPhysics
 
 // Touches in scroll views, as AppKit handles them on a touch display: a
 // finger dragged over a scroll view's content scrolls it, and coasts on

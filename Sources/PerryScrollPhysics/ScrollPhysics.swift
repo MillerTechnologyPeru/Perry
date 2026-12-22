@@ -1,5 +1,5 @@
-// Scrolling with a finger, as UIScrollView and AppKit's touch scrolling do
-// it, shared by Perry's UIKit and AppKit: when a drag becomes a pan, the
+// Scrolling with a finger, as UIScrollView does it (AppKit's touch scrolling
+// uses the same physics from AppKitPrivate): when a drag becomes a pan, the
 // finger's velocity from its last moments, and coasting on after it lifts,
 // slowing by the deceleration rate each millisecond.
 

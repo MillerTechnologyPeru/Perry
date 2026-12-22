@@ -222,12 +222,14 @@ let package = Package(
     targets: [
         // perry_settings.def is read by perry_settings.h, not compiled.
         .target(name: "PerryInterface", exclude: ["perry_settings.def"]),
-        // The Cassowary constraint solver UIKit's and AppKit's Auto Layout share.
+        // The Cassowary constraint solver of UIKit's Auto Layout. AppKit uses
+        // the same solver from AppKitPrivate.
         .target(name: "PerryLayoutSolver"),
         // Compiled asset catalogs (Assets.car), which UIKit's and AppKit's
         // named images and colors read.
         .target(name: "PerryAssetCatalog"),
-        // Touch scrolling's velocity and deceleration, for UIKit and AppKit.
+        // Touch scrolling's velocity and deceleration, for UIKit. AppKit uses
+        // the same physics from AppKitPrivate.
         .target(name: "PerryScrollPhysics"),
         .target(
             name: "PerryLoaderCore",
@@ -842,7 +844,7 @@ let package = Package(
         .target(
             name: "PerryAppKit",
             dependencies: ["CPerryAppKit", "CPerryGeometry", "PerryAssetCatalog", "PerryCoreTextShared", "PerryDesktopAppearance", .target(name: "PerryDesktopDock", condition: .when(traits: ["DBus"])), .target(name: "PerryDesktopMenus", condition: .when(traits: ["DBus"])), .target(name: "PerryDesktopStatusItems", condition: .when(traits: ["DBus"])), "PerryInterface",
-                           "PerryLayoutSolver", "PerryObjCInterop", "PerryScrollPhysics", .product(name: "CacaoDBus", package: "Cacao", condition: .when(traits: ["DBus"])),
+                           "PerryObjCInterop", .product(name: "CacaoDBus", package: "Cacao", condition: .when(traits: ["DBus"])),
                            .product(name: "CacaoDBusMenu", package: "Cacao", condition: .when(traits: ["DBus"])), .product(name: "SDL3Swift", package: "SDL"),
                            .product(name: "GraphiteCore", package: "Graphite"), .product(name: "GraphiteEvents", package: "Graphite"),
                            .product(name: "GraphiteSound", package: "Graphite"),
