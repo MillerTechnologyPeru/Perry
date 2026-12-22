@@ -1,3 +1,4 @@
+import AppKitPrivate
 import CPerryGeometry
 import PerryCoreTextShared
 import PerryObjCInterop
@@ -374,13 +375,14 @@ open class NSTextStorage: NSObject {
     func nextWord(from index: UInt, forward: Bool) -> UInt {
         let units = Array(string.utf16)
         let start = index > UInt(units.count) ? units.count : Int(index)
-        return UInt(forward ? Words.next(units, from: start) : Words.previous(units, from: start))
+        return UInt(forward ? TextWords.nextWord(units, from: start) : TextWords.previousWord(units, from: start))
     }
 
     @ObjCMethod("doubleClickAtIndex:")
     func doubleClick(at index: UInt) -> NSRange {
         let units = Array(string.utf16)
-        return Words.around(units, index > UInt(units.count) ? units.count : Int(index))
+        let range = TextWords.wordRange(units, at: index > UInt(units.count) ? units.count : Int(index))
+        return NSRange(location: UInt(range.location), length: UInt(range.length))
     }
 
     /// The text's length: a subclass that keeps its own text (overrides

@@ -1,3 +1,4 @@
+import AppKitPrivate
 import CPerryGeometry
 import Glibc
 import PerryObjCInterop
@@ -69,10 +70,12 @@ open class NSSliderCell: NSActionCell {
 
     var value: Double { doubleValue() }
 
-    func clamped(_ value: Double) -> Double {
-        let low = min(minValue, maxValue), high = max(minValue, maxValue)
-        return value.isNaN ? low : Swift.min(Swift.max(value, low), high)
+    /// The range and tick marks as AppKitPrivate's model of a slider's values.
+    var scale: SliderScale {
+        SliderScale(minValue: minValue, maxValue: maxValue, tickCount: numberOfTickMarks, snapsToTicks: allowsTickMarkValuesOnly)
     }
+
+    func clamped(_ value: Double) -> Double { scale.clamped(value) }
 
     /// The value as a number in the range, whatever it was set as.
     @ObjCMethod("setObjectValue:")
@@ -110,16 +113,10 @@ open class NSSliderCell: NSActionCell {
     @ObjCMethod("trackRect") func trackRect() -> CGRect { lastFrame }
 
     @ObjCMethod("tickMarkValueAtIndex:")
-    func tickMarkValue(at index: Int) -> Double {
-        guard numberOfTickMarks > 1 else { return (minValue + maxValue) / 2 }
-        return minValue + (maxValue - minValue) * Double(index) / Double(numberOfTickMarks - 1)
-    }
+    func tickMarkValue(at index: Int) -> Double { scale.tickValue(at: index) }
 
     @ObjCMethod("closestTickMarkValueToValue:")
-    func closestTickMarkValue(to value: Double) -> Double {
-        guard numberOfTickMarks > 0 else { return value }
-        return (0..<numberOfTickMarks).map(tickMarkValue(at:)).min(by: { abs($0 - value) < abs($1 - value) }) ?? value
-    }
+    func closestTickMarkValue(to value: Double) -> Double { scale.closestTickValue(to: value) }
 
     @ObjCMethod("indexOfTickMarkAtPoint:")
     func indexOfTickMark(at point: CGPoint) -> Int {
@@ -173,8 +170,7 @@ open class NSSliderCell: NSActionCell {
     }
 
     func knobCenter(for value: Double, in frame: CGRect) -> CGPoint {
-        let range = maxValue - minValue
-        let fraction = range == 0 ? 0 : CGFloat(max(0, min(1, (value - minValue) / range)))
+        let fraction = CGFloat(scale.fraction(of: value))
         let (start, length) = span(in: frame)
         let along = start + length * fraction
         return vertical(frame) ? CGPoint(x: crossCenter(in: frame), y: along) : CGPoint(x: along, y: crossCenter(in: frame))
@@ -185,8 +181,7 @@ open class NSSliderCell: NSActionCell {
         let (start, length) = span(in: frame)
         guard length != 0 else { return minValue }
         let fraction = max(0, min(1, ((vertical(frame) ? point.y : point.x) - start) / length))
-        let value = minValue + (maxValue - minValue) * Double(fraction)
-        return allowsTickMarkValuesOnly ? closestTickMarkValue(to: value) : value
+        return scale.value(atFraction: Double(fraction))
     }
 
     // MARK: Drawing
@@ -329,23 +324,22 @@ open class NSSlider: NSControl {
         if sliderCell?.continuous == false { _ = sendAction(action, to: target.map(NSObject.init)) }
     }
 
-    /// The arrow keys move the knob a hundredth of the range, or by the
-    /// alternate increment with Option held.
+    /// The arrow keys move the knob one key step: by the alternate increment
+    /// when there is one, else a twentieth of the range, or to the next tick
+    /// mark when only tick mark values are allowed (AppKitPrivate's
+    /// SliderScale.keyStep, which follows what macOS does).
     @ObjCMethod("keyDown:")
     override func keyDown(_ event: NSObject?) {
         guard let cell = sliderCell, let event = event?.as(NSEvent.self), let key = event.characters.unicodeScalars.first else {
             return super.keyDown(event)
         }
-        let option = event.modifierFlags & (1 << 19) != 0
-        let step = option && cell.altIncrementValue > 0 ? cell.altIncrementValue : (cell.maxValue - cell.minValue) / 100
-        let direction: Double
+        let direction: Int
         switch key.value {
         case 0xF700, 0xF703: direction = 1    // up, right
         case 0xF701, 0xF702: direction = -1   // down, left
         default: return super.keyDown(event)
         }
-        var value = cell.value + step * direction
-        if cell.allowsTickMarkValuesOnly { value = cell.closestTickMarkValue(to: value) }
+        let value = cell.scale.keyStep(from: cell.value, direction: direction, altIncrement: cell.altIncrementValue, circular: false)
         cell.setObjectValue(NSNumber.make(double: value))
         setNeedsDisplay(true)
         _ = sendAction(action, to: target.map(NSObject.init))
