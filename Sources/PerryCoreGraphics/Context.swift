@@ -29,6 +29,9 @@ final class ContextState: @unchecked Sendable {
     private var mirror: UnsafeMutableRawPointer?
     /// A row of memory, to compare with the mirror's.
     private var scratch: UnsafeMutableRawPointer?
+    /// The canvas's pixels as they were when it and the memory were last in
+    /// step, so that storing converts only the rows a painting changed.
+    private var canvasMirror: UnsafeMutableRawPointer?
     /// The graphics state Silica doesn't keep (HDR.swift).
     var extended = ExtendedGraphicsState()
     /// Run as the context goes, before its memory is freed: an adaptive
@@ -105,6 +108,7 @@ final class ContextState: @unchecked Sendable {
         if ownsData { free(data) }
         free(mirror)
         free(scratch)
+        free(canvasMirror)
     }
 
     /// Reset the path, clipping, graphics state and state stack while
@@ -123,6 +127,7 @@ final class ContextState: @unchecked Sendable {
         canvas = replacement
         free(mirror); mirror = nil
         free(scratch); scratch = nil
+        free(canvasMirror); canvasMirror = nil
         extended = ExtendedGraphicsState()
         graphicsSnapshot = nil
         delegateOptions = DelegateGraphicsOptions()
@@ -219,33 +224,42 @@ final class ContextState: @unchecked Sendable {
     }
 
     /// Memory to canvas: the rows that are not as the mirror has them, and
-    /// every row the first time.
+    /// every row the first time. When no row changed, the canvas isn't
+    /// touched at all.
     private func load() {
-        let rowBytes = width * format.bytesPerPixel
+        let rowBytes = width * format.bytesPerPixel, canvasRowBytes = width * 4
         let first = mirror == nil
         if first {
             mirror = malloc(max(rowBytes * height, 1))
             scratch = malloc(max(rowBytes, 1))
+            canvasMirror = malloc(max(canvasRowBytes * height, 1))
         }
-        guard let mirror else { return }
+        guard let mirror, let canvasMirror else { return }
+        let changed = (0..<height).filter { row in
+            first || memcmp(UnsafeRawPointer(data + row * bytesPerRow), mirror + row * rowBytes, rowBytes) != 0
+        }
+        guard !changed.isEmpty else { return }
         _ = canvas.withPixels { pixels, stride in
-            for row in 0..<height {
-                let source = UnsafeRawPointer(data + row * bytesPerRow), kept = mirror + row * rowBytes
-                guard first || memcmp(source, kept, rowBytes) != 0 else { continue }
-                convert(row: source, to: UnsafeMutableRawPointer(pixels + row * stride))
-                memcpy(kept, source, rowBytes)
+            for row in changed {
+                let source = UnsafeRawPointer(data + row * bytesPerRow), target = UnsafeMutableRawPointer(pixels + row * stride)
+                convert(row: source, to: target)
+                memcpy(mirror + row * rowBytes, source, rowBytes)
+                memcpy(canvasMirror + row * canvasRowBytes, target, canvasRowBytes)
             }
         }
     }
 
-    /// Canvas to memory: the rows whose pixels are no longer what memory
-    /// has.
+    /// Canvas to memory: the rows whose pixels are no longer what they were
+    /// when the two were last in step.
     private func store() {
-        let rowBytes = width * format.bytesPerPixel
-        guard let mirror, let scratch else { return }
-        _ = canvas.withPixels { pixels, stride in
+        let rowBytes = width * format.bytesPerPixel, canvasRowBytes = width * 4
+        guard let mirror, let scratch, let canvasMirror else { return }
+        _ = canvas.withPixels(readOnly: true) { pixels, stride in
             for row in 0..<height {
-                convert(row: UnsafeRawPointer(pixels + row * stride), toMemory: scratch)
+                let source = UnsafeRawPointer(pixels + row * stride), keptCanvas = canvasMirror + row * canvasRowBytes
+                guard memcmp(source, keptCanvas, canvasRowBytes) != 0 else { continue }
+                memcpy(keptCanvas, source, canvasRowBytes)
+                convert(row: source, toMemory: scratch)
                 let kept = mirror + row * rowBytes
                 guard memcmp(scratch, kept, rowBytes) != 0 else { continue }
                 memcpy(data + row * bytesPerRow, scratch, rowBytes)
