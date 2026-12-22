@@ -1,5 +1,5 @@
 {
-  "originHash" : "571f10065f47d34b230a04d090604deb0952ea62f0e348e807c1b29880a396f2",
+  "originHash" : "401a994fb912294e6884f663fdebef068759c2483cc8cd58b12b21c4662203a1",
   "pins" : [
     {
       "identity" : "bluetooth",
@@ -70,7 +70,7 @@
       "location" : "https://github.com/TunkiOS/frameworks.git",
       "state" : {
         "branch" : "main",
-        "revision" : "b31e4c2bda3096e1ab6c24242e71f6a695df1481"
+        "revision" : "624fdefdd44cd51a36bf437bed6df0fa5ef2caf5"
       }
     },
     {
@@ -98,15 +98,6 @@
       "state" : {
         "revision" : "aeb305e6cc6092a020593201b1d2d5838bd51aa4",
         "version" : "1.3.4"
-      }
-    },
-    {
-      "identity" : "platform",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/TunkiOS/Platform.git",
-      "state" : {
-        "revision" : "d2023e634ea54babc2246f31e31df8531cd449d2",
-        "version" : "0.2.1"
       }
     },
     {
