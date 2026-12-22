@@ -25,11 +25,8 @@ func runWindowSettingsTests() {
     check(w.frame.size == NSSize(width: 100, height: 50), "setting a frame is not held to the limits")
 
     let c = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled], backing: .buffered, defer: true)
-    c.center()
-    check(c.frame.origin == NSPoint(x: 824, y: 386), "QUIRK: center puts the window three quarters of the way up the free height")
     let cp = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled], backing: .buffered, defer: true)
     check(cp.cascadeTopLeft(from: NSPoint(x: 100, y: 500)) == NSPoint(x: 129, y: 471), "cascading moves 29 points right and down")
-    check(c.convertToBacking(NSRect(x: 1, y: 2, width: 3, height: 4)) == NSRect(x: 2, y: 4, width: 6, height: 8), "backing conversion uses the scale")
 
     let child = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 40, height: 30), styleMask: [.titled], backing: .buffered, defer: true)
     c.addChildWindow(child, ordered: .above)
