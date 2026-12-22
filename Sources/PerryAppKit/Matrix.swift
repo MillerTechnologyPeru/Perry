@@ -1,3 +1,4 @@
+import AppKitPrivate
 import CPerryGeometry
 import Glibc
 import PerryObjCInterop
@@ -17,11 +18,30 @@ open class NSMatrix: NSControl {
         case radio = 0, highlight = 1, list = 2, track = 3
     }
 
-    var cells: [NSCell] = []
-    var rows = 0
-    var columns = 0
-    var cellSize = CGSize(width: 100, height: 17)
-    var intercellSpacing = CGSize(width: 1, height: 1)
+    /// The cells, the grid's size, its geometry and the selected and key
+    /// positions: AppKitPrivate's model of a matrix.
+    var grid = MatrixGrid<NSCell>()
+    var cells: [NSCell] { grid.cells }
+    var rows: Int { grid.rows }
+    var columns: Int { grid.columns }
+    var cellSize: CGSize {
+        get { CGSize(grid.cellSize) }
+        set { grid.cellSize = LayoutSize(newValue) }
+    }
+    var intercellSpacing: CGSize {
+        get { CGSize(grid.spacing) }
+        set { grid.spacing = LayoutSize(newValue) }
+    }
+    var selectedRow: Int {
+        get { grid.selectedRow }
+        set { grid.selectedRow = newValue }
+    }
+    var selectedColumn: Int {
+        get { grid.selectedColumn }
+        set { grid.selectedColumn = newValue }
+    }
+    var keyRow: Int { grid.keyRow }
+    var keyColumn: Int { grid.keyColumn }
     var mode = Mode.radio
     /// AppKit's instance variable for the prototype, which Interface Builder
     /// reads itself.
@@ -37,10 +57,6 @@ open class NSMatrix: NSControl {
         }
     }
     var matrixCellClass: ObjCClass?
-    var selectedRow = -1
-    var selectedColumn = -1
-    var keyRow = -1
-    var keyColumn = -1
     var allowsEmptySelection = false
     var selectionByRect = true
     var autosizesCells = false
@@ -97,8 +113,6 @@ open class NSMatrix: NSControl {
             autosizesCells = flags & 0x0080_0000 != 0
             tabKeyTraversesCells = flags & 0x0020_0000 != 0
         }
-        rows = decoded.integer("NSNumRows")
-        columns = decoded.integer("NSNumCols")
         if decoded.has("NSCellSize") { cellSize = decoded.size("NSCellSize") }
         if decoded.has("NSIntercellSpacing") { intercellSpacing = decoded.size("NSIntercellSpacing") }
         prototype = decoded.object("NSProtoCell")?.as(NSCell.self)
@@ -107,16 +121,18 @@ open class NSMatrix: NSControl {
         backgroundColor = decoded.object("NSBackgroundColor")?.as(NSColor.self)
         cellBackgroundColor = decoded.object("NSCellBackgroundColor")?.as(NSColor.self)
         doubleAction = decoded.selector("NSDoubleAction")
-        cells = decoded.array("NSCells").compactMap { $0.as(NSCell.self) }
+        // The archived cells fill the grid row by row; made ones fill what
+        // they leave.
+        var archived = decoded.array("NSCells").compactMap { $0.as(NSCell.self) }.makeIterator()
+        grid.renew(rows: decoded.integer("NSNumRows"), columns: decoded.integer("NSNumCols")) { archived.next() ?? makeCell() }
         for cell in cells { cell.controlViewObject = objcObject }
-        if cells.count != rows * columns { renew(rows: rows, columns: columns) }
         if let selected = decoded.object("NSSelectedCell"), let index = cells.firstIndex(where: { $0.objcObject == selected.objcObject }) {
-            (selectedRow, selectedColumn) = (index / max(columns, 1), index % max(columns, 1))
+            grid.select(index)
             if mode == .radio { cells[index].state = 1 }
         } else {
             selectInitially()
+            if let index = grid.selectedIndex { grid.setKey(index) }
         }
-        (keyRow, keyColumn) = (selectedRow, selectedColumn)
     }
 
     /// A control's keys and the ones initWithCoder: reads, the flags packed
@@ -147,23 +163,25 @@ open class NSMatrix: NSControl {
     /// A radio matrix that can't be empty has a cell on.
     func selectInitially() {
         if let index = cells.firstIndex(where: { $0.state != 0 }) {
-            (selectedRow, selectedColumn) = (index / max(columns, 1), index % max(columns, 1))
-        } else if mode == .radio, !allowsEmptySelection, !cells.isEmpty {
-            select(index: 0)
+            (selectedRow, selectedColumn) = grid.position(of: index)
+        } else {
+            selectFirstIfRequired()
         }
+    }
+
+    /// A radio matrix that can't be empty and has lost its selection picks
+    /// the first cell.
+    func selectFirstIfRequired() {
+        if mode == .radio, !allowsEmptySelection, grid.selectedIndex == nil, !cells.isEmpty { select(index: 0) }
     }
 
     // MARK: Cells
 
-    func index(row: Int, column: Int) -> Int? {
-        guard row >= 0, row < rows, column >= 0, column < columns else { return nil }
-        let index = row * columns + column
-        return cells.indices.contains(index) ? index : nil
-    }
+    func index(row: Int, column: Int) -> Int? { grid.index(row: row, column: column) }
 
-    func cell(row: Int, column: Int) -> NSCell? { index(row: row, column: column).map { cells[$0] } }
+    func cell(row: Int, column: Int) -> NSCell? { grid.cell(row: row, column: column) }
 
-    var selectedIndex: Int? { index(row: selectedRow, column: selectedColumn) }
+    var selectedIndex: Int? { grid.selectedIndex }
 
     /// A new cell: a copy of the prototype, or one of the cell class.
     func makeCell() -> NSCell? {
@@ -180,22 +198,16 @@ open class NSMatrix: NSControl {
         return cell
     }
 
-    /// Resizes the grid, keeping the cells that stay in it and making new
-    /// ones for the rest.
+    /// Resizes the grid: the cells keep their row-by-row order, new ones
+    /// fill the rest, and every cell is turned off.
+    /// QUIRK: renewing turns every cell off and selects nothing, after which a radio matrix that can't be empty selects its first cell; observed on macOS 27.0.1 with renewRows:columns:, pinned by the Trellis fixture.
     func renew(rows newRows: Int, columns newColumns: Int) {
-        let (newRows, newColumns) = (max(newRows, 0), max(newColumns, 0))
-        var renewed: [NSCell] = []
-        for row in 0..<newRows {
-            for column in 0..<newColumns {
-                if let kept = cell(row: row, column: column) {
-                    renewed.append(kept)
-                } else if let made = makeCell() {
-                    renewed.append(made)
-                }
-            }
+        grid.renew(rows: newRows, columns: newColumns) { makeCell() }
+        for cell in cells {
+            if cell.state != 0 { cell.state = 0 }
+            if cell.highlighted { cell.highlighted = false }
         }
-        (cells, rows, columns) = (renewed, newRows, newColumns)
-        if selectedIndex == nil { (selectedRow, selectedColumn) = (-1, -1) }
+        selectFirstIfRequired()
         cellsChanged()
     }
 
@@ -204,33 +216,12 @@ open class NSMatrix: NSControl {
         setNeedsDisplay(true)
     }
 
-    var cellsSize: CGSize {
-        CGSize(width: CGFloat(columns) * cellSize.width + CGFloat(max(columns - 1, 0)) * intercellSpacing.width,
-               height: CGFloat(rows) * cellSize.height + CGFloat(max(rows - 1, 0)) * intercellSpacing.height)
-    }
-
     /// The cells grown or shrunk to fill the matrix's bounds.
-    func fitCellsToBounds() {
-        guard rows > 0, columns > 0 else { return }
-        let width = (bounds.width - CGFloat(columns - 1) * intercellSpacing.width) / CGFloat(columns)
-        let height = (bounds.height - CGFloat(rows - 1) * intercellSpacing.height) / CGFloat(rows)
-        cellSize = CGSize(width: max(width, 0), height: max(height, 0))
-    }
+    func fitCellsToBounds() { grid.fitCells(to: LayoutSize(bounds.size)) }
 
-    func frame(row: Int, column: Int) -> CGRect {
-        CGRect(x: CGFloat(column) * (cellSize.width + intercellSpacing.width),
-               y: CGFloat(row) * (cellSize.height + intercellSpacing.height),
-               width: cellSize.width, height: cellSize.height)
-    }
+    func frame(row: Int, column: Int) -> CGRect { CGRect(grid.frame(row: row, column: column)) }
 
-    func location(of point: CGPoint) -> (row: Int, column: Int)? {
-        let strideX = cellSize.width + intercellSpacing.width
-        let strideY = cellSize.height + intercellSpacing.height
-        guard strideX > 0, strideY > 0, point.x >= 0, point.y >= 0 else { return nil }
-        let column = Int(point.x / strideX), row = Int(point.y / strideY)
-        guard index(row: row, column: column) != nil, frame(row: row, column: column).contains(point) else { return nil }
-        return (row, column)
-    }
+    func location(of point: CGPoint) -> (row: Int, column: Int)? { grid.location(x: Double(point.x), y: Double(point.y)) }
 
     // MARK: Selection
 
@@ -264,11 +255,8 @@ open class NSMatrix: NSControl {
             case .highlight, .list: cell.highlighted = true; cell.state = 1
             case .track: break
             }
-            (selectedRow, selectedColumn) = (index / max(columns, 1), index % max(columns, 1))
-            (keyRow, keyColumn) = (selectedRow, selectedColumn)
-        } else {
-            (selectedRow, selectedColumn) = (-1, -1)
         }
+        grid.select(index)
         setNeedsDisplay(true)
     }
 
@@ -344,7 +332,7 @@ open class NSMatrix: NSControl {
             guard let event = event?.as(NSEvent.self), location(of: convert(event.locationInWindow, from: nil)).map({ $0.row * columns + $0.column }) == index
             else { return }
             cells[index].setNextState()
-            (selectedRow, selectedColumn) = (index / max(columns, 1), index % max(columns, 1))
+            (selectedRow, selectedColumn) = grid.position(of: index)
         }
         // A cell's own value binding (a radio button bound to a property)
         // takes the state the click gave it.
@@ -422,9 +410,10 @@ open class NSMatrix: NSControl {
 
     @ObjCMethod("getRow:column:ofCell:")
     func getRow(_ rowOut: UnsafeMutablePointer<Int>?, column columnOut: UnsafeMutablePointer<Int>?, of cell: NSCell?) -> Bool {
-        guard let cell, let index = cells.firstIndex(where: { $0 === cell }) else { return false }
-        rowOut?.pointee = index / max(columns, 1)
-        columnOut?.pointee = index % max(columns, 1)
+        guard let cell, let index = grid.index(of: cell) else { return false }
+        let (row, column) = grid.position(of: index)
+        rowOut?.pointee = row
+        columnOut?.pointee = column
         return true
     }
 
@@ -438,16 +427,15 @@ open class NSMatrix: NSControl {
 
     @ObjCMethod("putCell:atRow:column:")
     func put(_ cell: NSCell?, row: Int, column: Int) {
-        guard let cell, let index = index(row: row, column: column) else { return }
+        guard let cell, grid.put(cell, row: row, column: column) else { return }
         cell.controlViewObject = objcObject
-        cells[index] = cell
         setNeedsDisplay(true)
     }
 
     @ObjCMethod("makeCellAtRow:column:") func makeCell(row: Int, column: Int) -> NSCell? { makeCell() }
 
     @ObjCMethod("renewRows:columns:") func renewRows(_ newRows: Int, columns newColumns: Int) { renew(rows: newRows, columns: newColumns) }
-    @ObjCMethod("addRow") func addRow() { renew(rows: rows + 1, columns: max(columns, 1)) }
+    @ObjCMethod("addRow") func addRow() { insertRow(rows, withCells: nil) }
     @ObjCMethod("addColumn") func addColumn() { insertColumn(columns) }
 
     @ObjCMethod("addRowWithCells:")
@@ -460,56 +448,32 @@ open class NSMatrix: NSControl {
     @ObjCMethod("insertRow:withCells:")
     func insertRow(_ row: Int, withCells array: NSObject?) {
         let given = array?.as(NSArray.self)?.elements.compactMap { $0.as(NSCell.self) } ?? []
-        if columns == 0 { columns = max(given.count, 1) }
-        let row = min(max(row, 0), rows)
-        let inserted = (0..<columns).compactMap { column in column < given.count ? given[column] : makeCell() }
-        for cell in inserted { cell.controlViewObject = objcObject }
-        cells.insert(contentsOf: inserted, at: row * columns)
-        rows += 1
-        if selectedRow >= row { selectedRow += 1 }
+        for cell in grid.insertRow(row, cells: given, make: { makeCell() }) { cell.controlViewObject = objcObject }
         cellsChanged()
     }
 
     @ObjCMethod("insertColumn:")
     func insertColumn(_ column: Int) {
-        if rows == 0 { rows = 1 }
-        let column = min(max(column, 0), columns)
-        var renewed: [NSCell] = []
-        for row in 0..<rows {
-            for old in 0...columns {
-                if old == column {
-                    if let made = makeCell() { renewed.append(made) }
-                }
-                if old < columns, let kept = cell(row: row, column: old) { renewed.append(kept) }
-            }
-        }
-        cells = renewed
-        columns += 1
-        if selectedColumn >= column { selectedColumn += 1 }
+        for cell in grid.insertColumn(column, cells: [], make: { makeCell() }) { cell.controlViewObject = objcObject }
         cellsChanged()
     }
 
     @ObjCMethod("removeRow:")
     func removeRow(_ row: Int) {
         guard row >= 0, row < rows else { return }
-        cells.removeSubrange(row * columns..<(row + 1) * columns)
-        rows -= 1
-        if selectedRow == row { (selectedRow, selectedColumn) = (-1, -1) } else if selectedRow > row { selectedRow -= 1 }
+        if grid.removeRow(row) { selectFirstIfRequired() }
         cellsChanged()
     }
 
     @ObjCMethod("removeColumn:")
     func removeColumn(_ column: Int) {
         guard column >= 0, column < columns else { return }
-        for row in (0..<rows).reversed() { cells.remove(at: row * columns + column) }
-        columns -= 1
-        if columns == 0 { rows = 0 }
-        if selectedColumn == column { (selectedRow, selectedColumn) = (-1, -1) } else if selectedColumn > column { selectedColumn -= 1 }
+        if grid.removeColumn(column) { selectFirstIfRequired() }
         cellsChanged()
     }
 
     @ObjCMethod("sizeToCells")
-    func sizeToCells() { Send.void(objcObject, "setFrameSize:", size: cellsSize) }
+    func sizeToCells() { Send.void(objcObject, "setFrameSize:", size: CGSize(grid.fittingSize)) }
 
     @ObjCMethod("sizeToFit") override func sizeToFit() { sizeToCells() }
 
@@ -547,7 +511,7 @@ open class NSMatrix: NSControl {
 
     @ObjCMethod("selectCell:")
     func selectCell(_ cell: NSCell?) {
-        guard let cell, let index = cells.firstIndex(where: { $0 === cell }) else { return }
+        guard let cell, let index = grid.index(of: cell) else { return }
         select(index: index)
     }
 
@@ -583,7 +547,7 @@ open class NSMatrix: NSControl {
             cells[index].highlighted = highlight
             cells[index].state = highlight ? 1 : 0
         }
-        if highlight { (selectedRow, selectedColumn) = (end / max(columns, 1), end % max(columns, 1)) }
+        if highlight { (selectedRow, selectedColumn) = grid.position(of: end) }
         setNeedsDisplay(true)
     }
 
@@ -596,8 +560,8 @@ open class NSMatrix: NSControl {
     @ObjCMethod("keyCell") func keyCellValue() -> NSCell? { cell(row: keyRow, column: keyColumn) }
     @ObjCMethod("setKeyCell:")
     func setKeyCell(_ cell: NSCell?) {
-        guard let cell, let index = cells.firstIndex(where: { $0 === cell }) else { return }
-        (keyRow, keyColumn) = (index / max(columns, 1), index % max(columns, 1))
+        guard let cell, let index = grid.index(of: cell) else { return }
+        grid.setKey(index)
     }
 
     @ObjCMethod("sendAction") func sendActionValue() -> Bool { sendMatrixAction() }
@@ -652,4 +616,16 @@ open class NSMatrix: NSControl {
         scrollCellToVisible(row: target.0, column: target.1)
         _ = sendMatrixAction()
     }
+}
+
+fileprivate extension CGSize {
+    init(_ size: LayoutSize) { self.init(width: CGFloat(size.width), height: CGFloat(size.height)) }
+}
+
+fileprivate extension LayoutSize {
+    init(_ size: CGSize) { self.init(width: Double(size.width), height: Double(size.height)) }
+}
+
+fileprivate extension CGRect {
+    init(_ rect: LayoutRect) { self.init(x: CGFloat(rect.x), y: CGFloat(rect.y), width: CGFloat(rect.width), height: CGFloat(rect.height)) }
 }
