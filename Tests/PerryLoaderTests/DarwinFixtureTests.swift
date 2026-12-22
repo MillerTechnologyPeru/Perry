@@ -171,6 +171,11 @@ struct DarwinFixtureTests {
             // An Intel Mac's GPU has no PVRTC, which Perry decodes itself.
             expected = expected.replacingOccurrences(of: "PVRTC: none, with an error", with: "PVRTC: 8 by 8")
         }
+        if name == "AppKitColorPalette" {
+            // Perry's palette is macOS 27's, whose light under-page colour
+            // is opaque; CI's macOS 26 records a translucent grey.
+            expected = expected.replacingOccurrences(of: "\tunderPageBackgroundColor\t150\t150\t150\t229", with: "\tunderPageBackgroundColor\t246\t246\t246\t255")
+        }
         #expect(result.stdout == expected, "stderr: \(result.stderr)")
     }
 

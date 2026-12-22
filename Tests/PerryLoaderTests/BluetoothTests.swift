@@ -15,7 +15,7 @@ struct BluetoothTests {
         let result = try runPerry([DarwinFixtures.app("Pulse").path], environment: ["DBUS_SYSTEM_BUS_ADDRESS": bus.address])
         #expect(result.status == 0, "\(result.stderr)")
         #expect(result.stdout.lines == [
-            "UUIDs 2A37 2A37 equal YES",
+            "UUIDs 2A37 00002A37-0000-1000-8000-00805F9B34FB equal YES",
             "initial state 0",
             "state 5",
             "scanning YES",

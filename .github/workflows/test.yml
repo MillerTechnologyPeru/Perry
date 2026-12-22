@@ -360,12 +360,13 @@ jobs:
               Scripts/build-armv7-objc.sh
               Scripts/build-armv7-fixtures.sh 6.0 hello.c abi.c seeko.c files.c zoo.m runtime.m system.c'
 
-      # The tests take under a minute; one that hangs fails the job here,
-      # not hours later at the job's own limit. perry32 for i386 gets the
+      # A debug build runs every Darwin fixture app, which takes longer
+      # than the release job's run; one that hangs still fails the job
+      # here, not hours later at its own limit. perry32 for i386 gets the
       # sysroot's dynamic loader, and qemu-arm the armv7 SDK's libraries.
       # No core files: tests that abort on purpose would leave qemu's.
       - name: Test
-        timeout-minutes: 20
+        timeout-minutes: 90
         run: |
           docker run --rm -v "$PWD:/perry" --ulimit core=0 \
             -e WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 \
@@ -610,6 +611,9 @@ jobs:
       - name: Smoke the package in the Steam Runtime 4 platform
         timeout-minutes: 20
         run: |
+          # Ubuntu 24.04 lets AppArmor deny unprivileged user namespaces,
+          # which pressure-vessel's bwrap needs for its uid map.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           suffix=${{ matrix.arch == 'arm64' && '-arm64' || '' }}
           curl --fail --location --retry 3 \
             "https://repo.steampowered.com/steamrt4/images/$STEAMRT_SNAPSHOT/SteamLinuxRuntime_4$suffix.tar.xz" \

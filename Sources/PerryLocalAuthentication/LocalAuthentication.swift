@@ -59,10 +59,14 @@ func complete(_ block: ObjCBlock?, _ failure: Failure?) {
     block.function(as: (@convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> Void).self)(block.object, objcError(failure))
 }
 
-/// Calls a block of `void (^)(id, NSError *)`.
-func complete(_ block: ObjCBlock?, _ value: UnsafeMutableRawPointer?, _ failure: Failure?) {
+/// Calls a block of `void (^)(id, NSError *)`. The value is kept until the
+/// block returns: one made for the call has no other owner, and the block
+/// retains it.
+func complete(_ block: ObjCBlock?, _ value: NSObject?, _ failure: Failure?) {
     guard let block else { return }
-    block.function(as: (@convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> Void).self)(block.object, value, objcError(failure))
+    withExtendedLifetime(value) {
+        block.function(as: (@convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> Void).self)(block.object, value?.objcObject, objcError(failure))
+    }
 }
 
 /// The environment the context, the domain state and the environment class share.
