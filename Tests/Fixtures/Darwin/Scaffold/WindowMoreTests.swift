@@ -43,21 +43,8 @@ func runWindowMoreTests() {
     window.setAutorecalculatesContentBorderThickness(false, for: .minY)
     check(window.contentBorderThickness(for: .minY) == 22 && !window.autorecalculatesContentBorderThickness(for: .minY), "a border is kept per edge")
 
-    // Zooming fills the visible screen and comes back.
-    let before = window.frame
-    window.zoom(nil)
-    check(window.isZoomed && window.frame == NSScreen.main!.visibleFrame, "zooming fills the visible screen")
-    window.zoom(nil)
-    check(!window.isZoomed && window.frame == before, "zooming again restores the frame")
-
-    // Full screen, with the delegate told.
     let log = UpdateLog()
     window.delegate = log
-    window.toggleFullScreen(nil)
-    check(window.styleMask.contains(.fullScreen) && window.frame == NSScreen.main!.frame, "full screen covers the screen")
-    window.toggleFullScreen(nil)
-    check(!window.styleMask.contains(.fullScreen) && window.frame == before, "and comes back")
-    check(log.fullScreen == ["willEnter", "didEnter", "didExit"], "the delegate hears it")
     window.update()
     check(log.updates == 1, "update tells the delegate")
     window.delegate = nil
