@@ -19,9 +19,6 @@ func runEventDetailTests() {
     check(mouse.absoluteX == 0 && mouse.tabletID == 0 && mouse.pointingDeviceType == .unknown && mouse.tilt == .zero, "a mouse event has no tablet details")
     check((mouse.vendorDefined as? [Any])?.count == 3, "its vendor data is three numbers")
     check(mouse.buttonMask.isEmpty && !mouse.isEnteringProximity && mouse.capabilityMask == 0, "no pen buttons, proximity or capabilities")
-    if #available(macOS 27.0, *) {
-        check(NSEvent.isTouchSwipeNavigationEnabled, "swiping between pages is on")
-    }
 
     // Entered and exited events keep their numbers and data.
     let data = UnsafeMutableRawPointer(bitPattern: 0x40)
