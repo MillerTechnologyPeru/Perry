@@ -2,7 +2,7 @@
 // Layout solves constraints: linear equalities and inequalities, each
 // required or weighed by a strength, solved with the simplex method so that
 // the required ones hold and the weighted error of the others is least.
-// UIKit and AppKit lay out their views with it.
+// UIKit lays out its views with it; AppKit uses the same solver from AppKitPrivate.
 
 /// The solver's scalar: CoreGraphics' CGFloat, double on 64-bit and float
 /// on 32-bit.
