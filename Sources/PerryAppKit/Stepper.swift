@@ -1,3 +1,4 @@
+import AppKitPrivate
 import CPerryGeometry
 import PerryObjCInterop
 
@@ -8,10 +9,12 @@ import PerryObjCInterop
 @ObjCClass("NSStepper")
 open class NSStepper: NSControl {
     var value: Double = 0
-    var minValue: Double = 0
-    var maxValue: Double = 59
-    var increment: Double = 1
-    var valueWraps = true
+    /// The range, the step and whether it wraps (AppKitPrivate's model).
+    var scale = StepperScale()
+    var minValue: Double { get { scale.minValue } set { scale.minValue = newValue } }
+    var maxValue: Double { get { scale.maxValue } set { scale.maxValue = newValue } }
+    var increment: Double { get { scale.increment } set { scale.increment = newValue } }
+    var valueWraps: Bool { get { scale.wraps } set { scale.wraps = newValue } }
     var autorepeat = true
 
     public required init() { super.init() }
@@ -37,7 +40,7 @@ open class NSStepper: NSControl {
     // MARK: Values
 
     private func set(_ new: Double) {
-        value = min(max(new, minValue), maxValue)
+        value = scale.clamped(new)
         setNeedsDisplay(true)
     }
 
@@ -65,9 +68,7 @@ open class NSStepper: NSControl {
 
     /// One step up or down, wrapping past an end when the stepper wraps.
     func step(_ direction: Double) {
-        var new = value + increment * direction
-        if new > maxValue { new = valueWraps ? minValue : maxValue }
-        if new < minValue { new = valueWraps ? maxValue : minValue }
+        let new = scale.stepped(value, direction: Int(direction))
         guard new != value else { return }
         set(new)
         _ = sendAction(action, to: target.map(NSObject.init))
