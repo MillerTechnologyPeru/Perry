@@ -1026,8 +1026,8 @@ open class NSFont: NSObject {
     @ObjCClassMethod("preferredFontForTextStyle:addingSymbolicTraits:")
     static func preferredFont(forTextStyle style: String?, addingSymbolicTraits traits: UInt32) -> NSFont {
         let font = preferredFont(forTextStyle: style, options: nil)
-        return font.with(bold: font.bold || traits & FontTraits.bold != 0,
-                         italic: font.italic || traits & FontTraits.italic != 0)
+        return font.with(bold: font.bold || traits & PerryCoreTextShared.FontTraits.bold != 0,
+                         italic: font.italic || traits & PerryCoreTextShared.FontTraits.italic != 0)
     }
     @ObjCClassMethod("systemFontSize") static func systemFontSize() -> CGFloat { 13 }
     @ObjCClassMethod("smallSystemFontSize") static func smallSystemFontSize() -> CGFloat { 11 }
