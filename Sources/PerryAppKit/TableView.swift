@@ -1,3 +1,4 @@
+import AppKitPrivate
 import CPerryGeometry
 import Glibc
 import PerryObjCInterop
@@ -61,8 +62,16 @@ open class NSTableView: NSControl {
     var gridColor: NSColor = NSColor.gridColor()
     var gridStyleMask: UInt = 0
     var usesAlternatingRowBackgroundColors = false
-    var allowsMultipleSelection = false
-    var allowsEmptySelection = true
+    /// Whether more than one row may be clicked into the selection.
+    var allowsMultipleSelection: Bool {
+        get { rowSelection.allowsMultiple }
+        set { rowSelection.allowsMultiple = newValue }
+    }
+    /// Whether a click or -deselectAll: may leave no row selected.
+    var allowsEmptySelection: Bool {
+        get { rowSelection.allowsEmpty }
+        set { rowSelection.allowsEmpty = newValue }
+    }
     var allowsColumnSelection = false
     var allowsColumnReordering = true
     var allowsColumnResizing = true
@@ -77,7 +86,12 @@ open class NSTableView: NSControl {
     var doubleAction: ObjCSelector?
     var clickedRow = -1
     var clickedColumn = -1
-    var selection: [Int] = []
+    /// The selected rows and the rules that change them, kept by
+    /// AppKitPrivate's TableSelection.
+    var rowSelection = TableSelection()
+    /// The selected rows, in the order they were added.
+    var selection: [Int] { rowSelection.rows }
+    /// Where a shift-click's range starts.
     var lastSelected = -1
     var selectionPostingOff = 0
     var selectionPostPending = false
@@ -87,9 +101,13 @@ open class NSTableView: NSControl {
     var boundRows: [NSObject]?
     var reusable: [String: [NSView]] = [:]
     var rowViews: [Int: NSTableRowView] = [:]
-    var rowCount = 0
-    /// Each row's top and height, when the delegate gives heights.
-    var rowTops: [CGFloat] = []
+    /// The rows' count and, when the delegate gives heights, each row's
+    /// top, as AppKitPrivate's TableGeometry measured them.
+    var rowGeometry = TableGeometry()
+    var rowCount: Int {
+        get { rowGeometry.rowCount }
+        set { rowGeometry.rowCount = newValue }
+    }
     var sortDescriptors: NSObject?
     var autosaveName: String?
     var floatsGroupRows = false
@@ -105,7 +123,7 @@ open class NSTableView: NSControl {
     @ObjCMethod("initWithFrame:")
     public required init(frame: CGRect) {
         super.init(frame: frame)
-        let header = NSTableHeaderView(frame: CGRect(x: 0, y: 0, width: frame.width, height: 23))
+        let header = NSTableHeaderView(frame: CGRect(x: 0, y: 0, width: frame.width, height: CGFloat(TableHeaderLayout.height)))
         header.tableViewObject = objcObject
         headerView = header
     }
@@ -356,24 +374,36 @@ open class NSTableView: NSControl {
         headerView?.setNeedsDisplay(true)
     }
 
-    /// Each visible column's x and width.
-    func columnRects() -> [(column: NSTableColumn, x: CGFloat, width: CGFloat)] {
-        var x: CGFloat = 0
-        return visibleColumns.map { column in
-            defer { x += column.width + intercellSpacing.width }
-            return (column, x, column.width + intercellSpacing.width)
-        }
+    /// The measured rows with the table's current row height and spacing.
+    var rowsGeometry: TableGeometry {
+        var geometry = rowGeometry
+        geometry.rowHeight = Double(effectiveRowHeight)
+        geometry.spacing = (Double(intercellSpacing.width), Double(intercellSpacing.height))
+        return geometry
     }
 
-    var columnsWidth: CGFloat { visibleColumns.reduce(0) { $0 + $1.width + intercellSpacing.width } }
+    /// The rows and the visible columns, for AppKitPrivate's TableGeometry.
+    var geometry: TableGeometry {
+        var geometry = rowsGeometry
+        geometry.columnWidths = visibleColumns.map { Double($0.width) }
+        return geometry
+    }
+
+    /// Each visible column's x and width.
+    func columnRects() -> [(column: NSTableColumn, x: CGFloat, width: CGFloat)] {
+        zip(visibleColumns, geometry.columnSpans).map { ($0, CGFloat($1.x), CGFloat($1.width)) }
+    }
+
+    var columnsWidth: CGFloat { CGFloat(geometry.columnsWidth) }
 
     @ObjCMethod("sizeLastColumnToFit")
     func sizeLastColumnToFit() {
-        guard let last = visibleColumns.last else { return }
+        let visible = visibleColumns
         let available = (superview?.as(NSClipView.self)?.bounds.width ?? frame.width)
-        let others = columnsWidth - last.width - intercellSpacing.width
-        let width = max(last.minWidth, min(last.maxWidth, available - others - intercellSpacing.width))
-        if width != last.width { last.width = width }
+        guard let last = visible.last,
+              let width = ColumnSizing.lastColumnFilling(visible.map(\.sizing), spacing: Double(intercellSpacing.width), available: Double(available))
+        else { return }
+        if CGFloat(width) != last.width { last.width = CGFloat(width) }
         tile()
     }
 
@@ -388,21 +418,10 @@ open class NSTableView: NSControl {
 
     private func fitColumns() {
         guard let clip = superview?.as(NSClipView.self) else { return }
-        let available = clip.bounds.width
         let visible = visibleColumns
-        guard !visible.isEmpty else { return }
-        var extra = available - columnsWidth
-        guard abs(extra) > 0.5 else { return }
-        // Uniform: shared among resizable columns; otherwise the last one.
-        let resizable = visible.filter { $0.resizingMask & 1 != 0 }
-        let targets = columnAutoresizingStyle == 1 && !resizable.isEmpty ? resizable
-            : columnAutoresizingStyle == 5 ? [visible[0]] : [resizable.last ?? visible[visible.count - 1]]
-        for (index, column) in targets.enumerated() {
-            let share = extra / CGFloat(targets.count - index)
-            let width = max(column.minWidth, min(column.maxWidth, column.width + share))
-            extra -= width - column.width
-            column.width = width
-        }
+        let widths = ColumnSizing.fit(visible.map(\.sizing), spacing: Double(intercellSpacing.width), available: Double(clip.bounds.width),
+                                      style: Int(columnAutoresizingStyle))
+        for (column, width) in zip(visible, widths) where CGFloat(width) != column.width { column.width = CGFloat(width) }
     }
 
     // MARK: Rows
@@ -455,79 +474,50 @@ open class NSTableView: NSControl {
         }
     }
 
-    func rowTop(_ row: Int) -> CGFloat { rowTops.isEmpty ? CGFloat(row) * standardRowHeight : rowTops.indices.contains(row) ? rowTops[row] : 0 }
-    func height(ofRow row: Int) -> CGFloat {
-        guard !rowTops.isEmpty else { return standardRowHeight }
-        let next = row + 1 < rowTops.count ? rowTops[row + 1] : rowsHeight
-        return next - rowTop(row)
-    }
-    var rowsHeight: CGFloat = 0
+    func rowTop(_ row: Int) -> CGFloat { CGFloat(rowsGeometry.top(ofRow: row)) }
+    func height(ofRow row: Int) -> CGFloat { CGFloat(rowsGeometry.height(ofRow: row)) }
+    var rowsHeight: CGFloat { CGFloat(rowsGeometry.rowsHeight) }
 
     @ObjCMethod("rectOfRow:")
-    func rect(ofRow row: Int) -> CGRect {
-        guard row >= 0, row < rowCount else { return .zero }
-        return CGRect(x: 0, y: rowTop(row), width: max(frame.width, columnsWidth), height: height(ofRow: row))
-    }
+    func rect(ofRow row: Int) -> CGRect { CGRect(geometry.rect(ofRow: row, minimumWidth: Double(frame.width))) }
 
     @ObjCMethod("rectOfColumn:")
     func rect(ofColumn column: Int) -> CGRect {
-        let rects = columnRects()
-        guard rects.indices.contains(column) else { return .zero }
-        return CGRect(x: rects[column].x, y: 0, width: rects[column].width, height: max(frame.height, rowsHeight))
+        let spans = geometry.columnSpans
+        guard spans.indices.contains(column) else { return .zero }
+        return CGRect(x: CGFloat(spans[column].x), y: 0, width: CGFloat(spans[column].width), height: max(frame.height, rowsHeight))
     }
 
     @ObjCMethod("rowAtPoint:")
-    func row(at point: CGPoint) -> Int {
-        guard point.y >= 0, point.y < rowsHeight else { return -1 }
-        if rowTops.isEmpty { return min(rowCount - 1, Int(point.y / standardRowHeight)) }
-        var low = 0, high = rowCount - 1
-        while low < high {
-            let middle = (low + high + 1) / 2
-            if rowTops[middle] <= point.y { low = middle } else { high = middle - 1 }
-        }
-        return low
-    }
+    func row(at point: CGPoint) -> Int { rowsGeometry.row(atY: Double(point.y)) }
 
     @ObjCMethod("columnAtPoint:")
-    func column(at point: CGPoint) -> Int { columnRects().firstIndex { point.x >= $0.x && point.x < $0.x + $0.width } ?? -1 }
+    func column(at point: CGPoint) -> Int { geometry.column(atX: Double(point.x)) }
 
     @ObjCMethod("columnsInRect:")
     func columns(in rect: CGRect) -> NSRange {
-        guard rect.width > 0 else { return NSRange(location: 0, length: 0) }
-        let rects = columnRects()
-        guard let first = rects.firstIndex(where: { $0.x + $0.width > rect.minX && $0.x < rect.maxX }),
-              let last = rects.lastIndex(where: { $0.x + $0.width > rect.minX && $0.x < rect.maxX }) else {
-            return NSRange(location: 0, length: 0)
-        }
-        return NSRange(location: UInt(first), length: UInt(last - first + 1))
+        let columns = geometry.columns(fromX: Double(rect.minX), toX: Double(rect.maxX))
+        return NSRange(location: UInt(columns.first), length: UInt(columns.count))
     }
 
     @ObjCMethod("rowsInRect:")
     func rows(in rect: CGRect) -> NSRange {
-        let first = max(0, row(at: CGPoint(x: 0, y: max(0, rect.minY))))
-        var last = row(at: CGPoint(x: 0, y: rect.maxY - 0.5))
-        if last < 0 { last = rowCount - 1 }
-        return first <= last && rowCount > 0 ? NSRange(location: UInt(first), length: UInt(last - first + 1)) : NSRange(location: 0, length: 0)
+        let rows = rowsGeometry.rows(fromY: Double(rect.minY), toY: Double(rect.maxY))
+        return NSRange(location: UInt(rows.first), length: UInt(rows.count))
     }
 
     @ObjCMethod("frameOfCellAtColumn:row:")
     func frameOfCell(atColumn column: Int, row: Int) -> CGRect {
-        // A cell that spans the row has the whole of it.
-        if column == -1, row >= 0, row < rowCount {
+        // A cell that spans the row of a table with style data has the row,
+        // less the style's padding.
+        if column == -1, let styleData, row >= 0, row < rowCount {
             let rect = rect(ofRow: row)
-            let padding = min(styleData?.contentPadding ?? 0, rect.width / 2)
+            let padding = min(styleData.contentPadding, rect.width / 2)
             return rect.insetBy(dx: padding, dy: 0)
         }
-        let rects = columnRects()
-        guard rects.indices.contains(column) else { return .zero }
-        let rowRect = rect(ofRow: row)
-        var x = rects[column].x + intercellSpacing.width / 2, width = rects[column].column.width
-        if rects[column].column === (outlineColumn ?? nil) {
-            let indent = indentation(row: row)
-            x += indent
-            width -= indent
-        }
-        return CGRect(x: x, y: rowRect.minY + intercellSpacing.height / 2, width: max(0, width), height: max(0, rowRect.height - intercellSpacing.height))
+        let visible = visibleColumns
+        let indentation = visible.indices.contains(column) && visible[column] === (outlineColumn ?? nil) ? indentation(row: row) : 0
+        return CGRect(geometry.cellFrame(column: column, row: row, rowWidth: Double(rect(ofRow: row).width), indentation: Double(indentation)))
     }
 
     // MARK: Loading
@@ -543,7 +533,7 @@ open class NSTableView: NSControl {
         measureRows()
         for (_, rowView) in rowViews { recycle(rowView) }
         rowViews = [:]
-        selection = selection.filter { $0 < rowCount }
+        rowSelection.clip(to: rowCount)
         tile()
         setNeedsDisplay(true)
     }
@@ -551,24 +541,12 @@ open class NSTableView: NSControl {
     /// Before rows are counted: an outline gathers its items.
     func prepareRows() {}
 
+    /// Each row's height from the delegate, when it gives them.
     private func measureRows() {
-        if Send.responds(delegateObject, "tableView:heightOfRow:") || hasDelegateHeights {
-            var tops: [CGFloat] = []
-            var y: CGFloat = 0
-            for row in 0..<rowCount {
-                tops.append(y)
-                if let height = heightFromDelegate(row: row), height.isFinite, height >= 0 {
-                    y += max(1, height + intercellSpacing.height)
-                } else {
-                    y += standardRowHeight
-                }
-            }
-            rowTops = tops
-            rowsHeight = y
-        } else {
-            rowTops = []
-            rowsHeight = CGFloat(rowCount) * standardRowHeight
-        }
+        var geometry = rowsGeometry
+        let measured = Send.responds(delegateObject, "tableView:heightOfRow:") || hasDelegateHeights
+        geometry.measure(rowCount: rowCount, height: measured ? { [unowned self] row in self.heightFromDelegate(row: row).map { Double($0) } } : nil)
+        rowGeometry = geometry
     }
 
     var hasDelegateHeights: Bool { false }
@@ -601,7 +579,7 @@ open class NSTableView: NSControl {
         let height = max(rowsHeight, clip?.bounds.height ?? 0)
         if frame.size != CGSize(width: width, height: height) { Send.void(objcObject, "setFrameSize:", size: CGSize(width: width, height: height)) }
         if let headerView {
-            headerView.setFrameSize(CGSize(width: width, height: headerView.frame.height > 0 ? headerView.frame.height : 23))
+            headerView.setFrameSize(CGSize(width: width, height: headerView.frame.height > 0 ? headerView.frame.height : CGFloat(TableHeaderLayout.height)))
             headerView.setNeedsDisplay(true)
         }
         updateRowViews()
@@ -841,24 +819,28 @@ open class NSTableView: NSControl {
 
     @ObjCMethod("selectRowIndexes:byExtendingSelection:")
     func selectRowIndexes(_ indexes: NSObject?, byExtendingSelection extend: Bool) {
-        let rows = IndexSets.indexes(indexes).filter { $0 >= 0 && $0 < rowCount }
-        var new = extend ? selection : []
-        for row in rows where !new.contains(row) { new.append(row) }
-        if !allowsMultipleSelection, let last = new.last { new = [last] }
-        setSelection(new, notify: false)
+        let rows = IndexSets.indexes(indexes)
+        changeSelection(notify: false) { $0.select(rows, extending: extend, rowCount: rowCount) }
     }
 
     @ObjCMethod("selectRow:byExtendingSelection:")
     func selectRow(_ row: Int, byExtendingSelection extend: Bool) { selectRowIndexes(IndexSets.make([row]), byExtendingSelection: extend) }
 
-    @ObjCMethod("deselectRow:") func deselectRow(_ row: Int) { setSelection(selection.filter { $0 != row }, notify: false) }
-    @ObjCMethod("deselectAll:") func deselectAll(_ sender: NSObject?) { setSelection([], notify: false) }
-    @ObjCMethod("selectAll:") func selectAll(_ sender: NSObject?) { if allowsMultipleSelection { setSelection(Array(0..<rowCount), notify: true) } }
+    @ObjCMethod("deselectRow:") func deselectRow(_ row: Int) { changeSelection(notify: false) { $0.deselect(row) } }
+    @ObjCMethod("deselectAll:") func deselectAll(_ sender: NSObject?) { changeSelection(notify: false) { $0.deselectAll() } }
+    @ObjCMethod("selectAll:") func selectAll(_ sender: NSObject?) { changeSelection(notify: true) { $0.selectAll(rowCount: rowCount) } }
+
+    /// The selection as a change to it leaves it.
+    func changeSelection(notify: Bool, _ change: (inout TableSelection) -> Void) {
+        var next = rowSelection
+        change(&next)
+        setSelection(next.rows, notify: notify)
+    }
 
     /// The selection changes, the rows show it, and the delegate hears.
     func setSelection(_ rows: [Int], notify: Bool) {
         guard rows != selection else { return }
-        selection = rows
+        rowSelection.select(rows, extending: false, rowCount: Int.max)
         lastSelected = rows.last ?? -1
         refreshSelection()
         BindingTable.pushSelection(of: self)
@@ -915,18 +897,13 @@ open class NSTableView: NSControl {
         if row >= 0 {
             guard shouldSelect(row: row) else { return }
             let flags = event.modifierFlags
-            if flags & ModifierFlags.command != 0, allowsMultipleSelection {
-                setSelection(selection.contains(row) ? selection.filter { $0 != row } : selection + [row], notify: true)
-            } else if flags & ModifierFlags.shift != 0, allowsMultipleSelection, lastSelected >= 0 {
-                let range = min(lastSelected, row)...max(lastSelected, row)
-                let anchor = lastSelected
-                setSelection(Array(range), notify: true)
-                lastSelected = anchor
-            } else {
-                setSelection([row], notify: true)
-            }
-        } else if allowsEmptySelection {
-            setSelection([], notify: true)
+            let command = flags & ModifierFlags.command != 0, shift = flags & ModifierFlags.shift != 0
+            let anchor = lastSelected
+            changeSelection(notify: true) { $0.click(row: row, command: command, shift: shift, anchor: anchor) }
+            // A shift-click's range keeps its start for the next one.
+            if shift, !command, allowsMultipleSelection, anchor >= 0 { lastSelected = anchor }
+        } else {
+            changeSelection(notify: true) { $0.deselectAll() }
         }
         if event.clickCount >= 2, let doubleAction {
             _ = sendAction(doubleAction, to: target.map(NSObject.init))
@@ -1145,17 +1122,25 @@ open class NSTableView: NSControl {
 /// them, indented a level each.
 @ObjCClass("NSOutlineView")
 open class NSOutlineView: NSTableView {
-    var indentationPerLevel: CGFloat = 16
+    var indentationPerLevel = CGFloat(OutlineLayout.indentationPerLevel)
     var outlineTableColumn: NSTableColumn?
     var indentationMarkerFollowsCell = true
     var autoresizesOutlineColumn = true
     var autosaveExpandedItems = false
     var stronglyReferencesItems = true
-    /// The rows: each item, its level and parent.
-    var items: [(item: NSObject, level: Int, parent: NSObject?)] = []
-    var expanded: Set<UnsafeMutableRawPointer> = []
-    /// What the expanded items are, kept while they are expanded.
-    var expandedItems: [UnsafeMutableRawPointer: NSObject] = [:]
+    /// The rows, each item's level and parent, and the expanded items, as
+    /// AppKitPrivate's OutlineTree keeps them.
+    var tree = OutlineTree()
+    /// The one wrapper of each item the tree holds, by object: the tree
+    /// tells items apart by identity, and each answer from the data source
+    /// is a new wrapper.
+    private var knownItems: [UnsafeMutableRawPointer: NSObject] = [:]
+
+    /// The wrapper the tree knows an item by, or the item itself.
+    private func known(_ item: NSObject?) -> NSObject? { item.map { knownItems[$0.objcObject] ?? $0 } }
+
+    /// The items of the rows, top to bottom.
+    private var rowItems: [NSObject] { tree.rows.compactMap { $0.item as? NSObject } }
 
     @ObjCMethod("initWithCoder:")
     public required init(coder: NSObject?) {
@@ -1220,81 +1205,77 @@ open class NSOutlineView: NSTableView {
     }
 
     override func prepareRows() {
-        var rows: [(item: NSObject, level: Int, parent: NSObject?)] = []
-        var still: [UnsafeMutableRawPointer: NSObject] = [:]
-        func add(_ parent: NSObject?, level: Int) {
-            for index in 0..<numberOfChildren(of: parent) {
-                guard let item = child(index, of: parent), rows.count < 200_000 else { continue }
-                rows.append((item, level, parent))
-                if expanded.contains(item.objcObject), expandable(item) {
-                    still[item.objcObject] = item
-                    add(item, level: level + 1)
-                }
-            }
-        }
-        add(nil, level: 0)
-        items = rows
-        expanded = Set(still.keys)
-        expandedItems = still
+        var known = knownItems
+        tree.rebuild(from: OutlineTree.Source(
+            count: { [unowned self] parent in self.numberOfChildren(of: parent as? NSObject) },
+            child: { [unowned self] index, parent in
+                guard let item = self.child(index, of: parent as? NSObject) else { return nil }
+                if let same = known[item.objcObject] { return same }
+                known[item.objcObject] = item
+                return item
+            },
+            expandable: { [unowned self] item in self.expandable(item as? NSObject) }))
+        knownItems = [:]
+        for item in rowItems + tree.expanded.values.compactMap({ $0 as? NSObject }) { knownItems[item.objcObject] = item }
     }
 
-    override func numberOfRowsFromSource() -> Int { items.count }
+    override func numberOfRowsFromSource() -> Int { tree.rows.count }
 
     override var isViewBased: Bool { Send.responds(delegateObject, "outlineView:viewForTableColumn:item:") || hasBoundContent && !nibs.isEmpty }
     override var objectValueSelector: String { "outlineView:objectValueForTableColumn:byItem:" }
     override var hasDelegateHeights: Bool { Send.responds(delegateObject, "outlineView:heightOfRowByItem:") }
     override var selectionDidChange: (selector: String, notification: String) { ("outlineViewSelectionDidChange:", "NSOutlineViewSelectionDidChangeNotification") }
     override var selectionIsChanging: (selector: String, notification: String) { ("outlineViewSelectionIsChanging:", "NSOutlineViewSelectionIsChangingNotification") }
-    override func item(forRow row: Int) -> NSObject? { items.indices.contains(row) ? items[row].item : nil }
+    override func item(forRow row: Int) -> NSObject? { tree.item(atRow: row) as? NSObject }
 
     override func objectValue(column: NSTableColumn?, row: Int) -> NSObject? {
         if let binding = column?.valueBinding { return boundObjectValue(row: row).flatMap { binding.value(ofRow: $0) } }
-        guard let dataSourceObject, items.indices.contains(row), Send.responds(dataSourceObject, "outlineView:objectValueForTableColumn:byItem:") else { return nil }
-        return Send.object(dataSourceObject, "outlineView:objectValueForTableColumn:byItem:", objcObject, column?.objcObject, items[row].item.objcObject).map(NSObject.init)
+        guard let dataSourceObject, let item = item(forRow: row), Send.responds(dataSourceObject, "outlineView:objectValueForTableColumn:byItem:") else { return nil }
+        return Send.object(dataSourceObject, "outlineView:objectValueForTableColumn:byItem:", objcObject, column?.objcObject, item.objcObject).map(NSObject.init)
     }
 
     override func viewFromDelegate(column: NSTableColumn?, row: Int) -> NSView? {
-        guard items.indices.contains(row) else { return nil }
+        guard let item = item(forRow: row) else { return nil }
         guard Send.responds(delegateObject, "outlineView:viewForTableColumn:item:") else { return boundView(column: column) }
-        return Send.object(delegateObject, "outlineView:viewForTableColumn:item:", objcObject, column?.objcObject, items[row].item.objcObject).map(NSView.wrap)
+        return Send.object(delegateObject, "outlineView:viewForTableColumn:item:", objcObject, column?.objcObject, item.objcObject).map(NSView.wrap)
     }
 
     override func rowViewFromDelegate(row: Int) -> NSTableRowView? {
-        guard items.indices.contains(row), Send.responds(delegateObject, "outlineView:rowViewForItem:") else { return nil }
-        return Send.object(delegateObject, "outlineView:rowViewForItem:", objcObject, items[row].item.objcObject).flatMap { NSObject($0).as(NSTableRowView.self) }
+        guard let item = item(forRow: row), Send.responds(delegateObject, "outlineView:rowViewForItem:") else { return nil }
+        return Send.object(delegateObject, "outlineView:rowViewForItem:", objcObject, item.objcObject).flatMap { NSObject($0).as(NSTableRowView.self) }
     }
 
     override func heightFromDelegate(row: Int) -> CGFloat? {
-        guard items.indices.contains(row), Send.responds(delegateObject, "outlineView:heightOfRowByItem:") else { return nil }
+        guard let item = item(forRow: row), Send.responds(delegateObject, "outlineView:heightOfRowByItem:") else { return nil }
         typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer, UnsafeMutableRawPointer) -> CGFloat
         return unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(delegateObject!, ObjCRuntime.selector("outlineView:heightOfRowByItem:"), objcObject,
-                                                              items[row].item.objcObject)
+                                                              item.objcObject)
     }
 
     override func isGroup(row: Int) -> Bool {
-        guard items.indices.contains(row), Send.responds(delegateObject, "outlineView:isGroupItem:") else { return false }
-        return Send.bool(delegateObject, "outlineView:isGroupItem:", objcObject, items[row].item.objcObject)
+        guard let item = item(forRow: row), Send.responds(delegateObject, "outlineView:isGroupItem:") else { return false }
+        return Send.bool(delegateObject, "outlineView:isGroupItem:", objcObject, item.objcObject)
     }
 
     override func shouldSelect(row: Int) -> Bool {
-        guard items.indices.contains(row), Send.responds(delegateObject, "outlineView:shouldSelectItem:") else { return true }
-        return Send.bool(delegateObject, "outlineView:shouldSelectItem:", objcObject, items[row].item.objcObject)
+        guard let item = item(forRow: row), Send.responds(delegateObject, "outlineView:shouldSelectItem:") else { return true }
+        return Send.bool(delegateObject, "outlineView:shouldSelectItem:", objcObject, item.objcObject)
     }
 
     override func willDisplay(cell: NSCell, column: NSTableColumn?, row: Int) {
-        guard items.indices.contains(row), Send.responds(delegateObject, "outlineView:willDisplayCell:forTableColumn:item:") else { return }
+        guard let item = item(forRow: row), Send.responds(delegateObject, "outlineView:willDisplayCell:forTableColumn:item:") else { return }
         typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer, UnsafeMutableRawPointer, UnsafeMutableRawPointer?,
                                       UnsafeMutableRawPointer) -> Void
         unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(delegateObject!, ObjCRuntime.selector("outlineView:willDisplayCell:forTableColumn:item:"),
-                                                       objcObject, cell.objcObject, column?.objcObject, items[row].item.objcObject)
+                                                       objcObject, cell.objcObject, column?.objcObject, item.objcObject)
     }
 
     override func delegateDataCell(column: NSTableColumn?, row: Int) -> NSCell? {
-        guard items.indices.contains(row), Send.responds(delegateObject, "outlineView:dataCellForTableColumn:item:") else { return nil }
+        guard let item = item(forRow: row), Send.responds(delegateObject, "outlineView:dataCellForTableColumn:item:") else { return nil }
         typealias F = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer, UnsafeMutableRawPointer?,
                                       UnsafeMutableRawPointer) -> UnsafeMutableRawPointer?
         return unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(delegateObject!, ObjCRuntime.selector("outlineView:dataCellForTableColumn:item:"),
-                                                              objcObject, column?.objcObject, items[row].item.objcObject)
+                                                              objcObject, column?.objcObject, item.objcObject)
             .flatMap { NSObject($0).as(NSCell.self) }
     }
 
@@ -1306,26 +1287,22 @@ open class NSOutlineView: NSTableView {
     /// The cells of a row sit past its level's indentation and the
     /// disclosure triangle.
     override func indentation(row: Int) -> CGFloat {
-        guard items.indices.contains(row) else { return 0 }
-        return CGFloat(items[row].level) * indentationPerLevel + 16
+        guard tree.rows.indices.contains(row) else { return 0 }
+        return CGFloat(OutlineLayout.indentation(level: tree.level(ofRow: row), perLevel: Double(indentationPerLevel)))
     }
 
     // MARK: Items
 
     @ObjCMethod("itemAtRow:") func itemAtRow(_ row: Int) -> NSObject? { item(forRow: row) }
-    @ObjCMethod("rowForItem:") func row(forItem item: NSObject?) -> Int { items.firstIndex { $0.item.objcObject == item?.objcObject } ?? -1 }
-    @ObjCMethod("levelForItem:") func level(forItem item: NSObject?) -> Int { items.first { $0.item.objcObject == item?.objcObject }?.level ?? -1 }
-    @ObjCMethod("levelForRow:") func level(forRow row: Int) -> Int { items.indices.contains(row) ? items[row].level : -1 }
-    @ObjCMethod("parentForItem:") func parent(forItem item: NSObject?) -> NSObject? { items.first { $0.item.objcObject == item?.objcObject }?.parent }
-    @ObjCMethod("childIndexForItem:")
-    func childIndex(forItem item: NSObject?) -> Int {
-        guard let entry = items.first(where: { $0.item.objcObject == item?.objcObject }) else { return -1 }
-        return items.filter { $0.parent?.objcObject == entry.parent?.objcObject && $0.level == entry.level }.firstIndex { $0.item.objcObject == item?.objcObject } ?? -1
-    }
+    @ObjCMethod("rowForItem:") func row(forItem item: NSObject?) -> Int { tree.row(of: known(item)) }
+    @ObjCMethod("levelForItem:") func level(forItem item: NSObject?) -> Int { tree.level(of: known(item)) }
+    @ObjCMethod("levelForRow:") func level(forRow row: Int) -> Int { tree.level(ofRow: row) }
+    @ObjCMethod("parentForItem:") func parent(forItem item: NSObject?) -> NSObject? { tree.parent(of: known(item)) as? NSObject }
+    @ObjCMethod("childIndexForItem:") func childIndex(forItem item: NSObject?) -> Int { tree.childIndex(of: known(item)) }
     @ObjCMethod("numberOfChildrenOfItem:") func numberOfChildren(ofItem item: NSObject?) -> Int { numberOfChildren(of: item) }
     @ObjCMethod("child:ofItem:") func child(_ index: Int, ofItem item: NSObject?) -> NSObject? { child(index, of: item) }
     @ObjCMethod("isExpandable:") func isExpandable(_ item: NSObject?) -> Bool { expandable(item) }
-    @ObjCMethod("isItemExpanded:") func isItemExpanded(_ item: NSObject?) -> Bool { item.map { expanded.contains($0.objcObject) } ?? false }
+    @ObjCMethod("isItemExpanded:") func isItemExpanded(_ item: NSObject?) -> Bool { known(item).map { tree.isExpanded($0) } ?? false }
     @ObjCMethod("outlineTableColumn") func outlineViewTableColumn() -> NSTableColumn? { outlineColumn }
     @ObjCMethod("setOutlineTableColumn:") func setOutlineTableColumn(_ column: NSTableColumn?) { outlineTableColumn = column; tile() }
     @ObjCMethod("indentationPerLevel") func outlineIndentationPerLevel() -> CGFloat { indentationPerLevel }
@@ -1340,10 +1317,10 @@ open class NSOutlineView: NSTableView {
     @ObjCMethod("setStronglyReferencesItems:") func setStronglyReferencesItems(_ value: Bool) { stronglyReferencesItems = value }
     @ObjCMethod("frameOfOutlineCellAtRow:")
     func frameOfOutlineCell(atRow row: Int) -> CGRect {
-        guard items.indices.contains(row), let column = outlineColumn, let index = visibleColumns.firstIndex(where: { $0 === column }) else { return .zero }
-        let rect = self.rect(ofRow: row)
-        let x = columnRects()[index].x + CGFloat(items[row].level) * indentationPerLevel
-        return CGRect(x: x, y: rect.minY, width: 16, height: rect.height)
+        guard let item = item(forRow: row), let column = outlineColumn, let index = visibleColumns.firstIndex(where: { $0 === column }) else { return .zero }
+        let columnX = geometry.columnSpans[index].x + (Double(intercellSpacing.width) / 2).rounded(.down)
+        return CGRect(OutlineLayout.disclosureFrame(row: LayoutRect(rect(ofRow: row)), columnX: columnX, level: tree.level(ofRow: row),
+                                                    perLevel: Double(indentationPerLevel), expandable: expandable(item)))
     }
     @ObjCMethod("frameOfCellAtColumn:row:")
     override func frameOfCell(atColumn column: Int, row: Int) -> CGRect { super.frameOfCell(atColumn: column, row: row) }
@@ -1363,22 +1340,21 @@ open class NSOutlineView: NSTableView {
     func expandItem(_ item: NSObject?, expandChildren: Bool) {
         Trace.log("outline: expand \(item.map { String(describing: $0.objcObject) } ?? "nil")")
         if !loaded { reloadData() }
-        guard let item else {
+        guard let item = known(item) else {
             // nil expands every item.
-            for entry in items where expandable(entry.item) { expandItem(entry.item, expandChildren: expandChildren) }
+            for item in rowItems where expandable(item) { expandItem(item, expandChildren: expandChildren) }
             return
         }
         // Only an item that has a row: the data source isn't asked about
         // one the outline doesn't show (Xcode's build results expand the
         // build log itself, which isn't one of the outline's items).
         guard row(forItem: item) >= 0, expandable(item) else { return }
-        if !expanded.contains(item.objcObject) {
+        if !tree.isExpanded(item) {
             if Send.responds(delegateObject, "outlineView:shouldExpandItem:"), !Send.bool(delegateObject, "outlineView:shouldExpandItem:", objcObject, item.objcObject) {
                 return
             }
             notify("outlineViewItemWillExpand:", "NSOutlineViewItemWillExpandNotification", item)
-            expanded.insert(item.objcObject)
-            expandedItems[item.objcObject] = item
+            tree.expand(item)
             reloadKeepingSelection()
             notify("outlineViewItemDidExpand:", "NSOutlineViewItemDidExpandNotification", item)
         }
@@ -1393,29 +1369,25 @@ open class NSOutlineView: NSTableView {
 
     @ObjCMethod("collapseItem:collapseChildren:")
     func collapseItem(_ item: NSObject?, collapseChildren: Bool) {
-        guard let item else {
-            for entry in items where expanded.contains(entry.item.objcObject) { collapseItem(entry.item, collapseChildren: collapseChildren) }
+        guard let item = known(item) else {
+            for item in rowItems where tree.isExpanded(item) { collapseItem(item, collapseChildren: collapseChildren) }
             return
         }
-        guard expanded.contains(item.objcObject) else { return }
+        guard tree.isExpanded(item) else { return }
         if Send.responds(delegateObject, "outlineView:shouldCollapseItem:"), !Send.bool(delegateObject, "outlineView:shouldCollapseItem:", objcObject, item.objcObject) {
             return
         }
         notify("outlineViewItemWillCollapse:", "NSOutlineViewItemWillCollapseNotification", item)
-        expanded.remove(item.objcObject)
-        expandedItems[item.objcObject] = nil
-        if collapseChildren {
-            for entry in items where entry.parent?.objcObject == item.objcObject { expanded.remove(entry.item.objcObject) }
-        }
+        tree.collapse(item, descendants: collapseChildren)
         reloadKeepingSelection()
         notify("outlineViewItemDidCollapse:", "NSOutlineViewItemDidCollapseNotification", item)
     }
 
     /// Reloads the rows, keeping the same items selected.
     private func reloadKeepingSelection() {
-        let selected = selection.compactMap { items.indices.contains($0) ? items[$0].item.objcObject : nil }
+        let selected = selection.compactMap { item(forRow: $0) }
         reloadData()
-        let rows = selected.compactMap { pointer in items.firstIndex { $0.item.objcObject == pointer } }
+        let rows = tree.rows(of: selected)
         if rows != selection { setSelection(rows, notify: true) }
     }
 
@@ -1450,44 +1422,35 @@ open class NSOutlineView: NSTableView {
 
     /// The triangle's square at the row's level, in the outline column.
     private func disclosureRect(row: Int) -> CGRect? {
-        guard items.indices.contains(row), expandable(items[row].item) else { return nil }
         let frame = frameOfOutlineCell(atRow: row)
         return frame.width > 0 ? frame : nil
     }
 
     override func handleDisclosureClick(at point: CGPoint, row: Int) -> Bool {
-        guard let rect = disclosureRect(row: row), rect.contains(point) else { return false }
-        let item = items[row].item
+        guard let rect = disclosureRect(row: row), rect.contains(point), let item = item(forRow: row) else { return false }
         let all = NSEvent.currentModifierFlags & ModifierFlags.option != 0
-        if expanded.contains(item.objcObject) { collapseItem(item, collapseChildren: all) } else { expandItem(item, expandChildren: all) }
+        if tree.isExpanded(item) { collapseItem(item, collapseChildren: all) } else { expandItem(item, expandChildren: all) }
         return true
     }
 
+    /// The right arrow opens the selected item or moves into it; the left
+    /// arrow closes it or moves to its parent.
     override func handleKey(_ event: NSEvent) -> Bool {
-        guard let row = selection.last, items.indices.contains(row) else { return false }
-        let item = items[row].item
-        switch event.keyCode {
-        case 124:
-            if expandable(item), !expanded.contains(item.objcObject) { expandItem(item) } else if row + 1 < items.count, items[row + 1].level > items[row].level {
-                setSelection([row + 1], notify: true)
-            }
-            return true
-        case 123:
-            if expanded.contains(item.objcObject) { collapseItem(item) } else if let parent = items[row].parent {
-                let parentRow = self.row(forItem: parent)
-                if parentRow >= 0 { setSelection([parentRow], notify: true) }
-            }
-            return true
-        default:
-            return false
+        guard event.keyCode == 123 || event.keyCode == 124, let row = selection.last, let item = item(forRow: row) else { return false }
+        switch tree.keyAction(row: row, right: event.keyCode == 124, expandable: expandable(item)) {
+        case .expand: expandItem(item)
+        case .collapse: collapseItem(item)
+        case .select(let next): setSelection([next], notify: true)
+        case .none: break
         }
+        return true
     }
 
     /// The triangle, pointing right when closed and down when open.
     func drawTriangle(row: Int, in rowRect: CGRect, context: CGRef, light: Bool) {
         // A sidebar's group rows show theirs only under the mouse.
-        guard !(isSourceList && isGroup(row: row)), let rect = disclosureRect(row: row) else { return }
-        let open = expanded.contains(items[row].item.objcObject)
+        guard !(isSourceList && isGroup(row: row)), let rect = disclosureRect(row: row), let item = item(forRow: row) else { return }
+        let open = tree.isExpanded(item)
         let cx = rect.midX, cy = rowRect.midY
         let points = open ? [CGPoint(x: cx - 4, y: cy - 2), CGPoint(x: cx + 4, y: cy - 2), CGPoint(x: cx, y: cy + 3)]
             : [CGPoint(x: cx - 2, y: cy - 4), CGPoint(x: cx + 3, y: cy), CGPoint(x: cx - 2, y: cy + 4)]
@@ -1593,6 +1556,12 @@ open class NSTableColumn: NSObject {
     }
 
     var tableView: NSTableView? { tableViewObject.map(NSTableView.wrapTable) }
+
+    /// The width, its limits and whether it follows the table's, as
+    /// AppKitPrivate's ColumnSizing shares out a table's width.
+    var sizing: ColumnSizing {
+        ColumnSizing(width: Double(width), minWidth: Double(minWidth), maxWidth: Double(maxWidth), autoresizes: resizingMask & 1 != 0)
+    }
 
     @ObjCMethod("identifier") func columnIdentifier() -> String? { identifier }
     @ObjCMethod("setIdentifier:") func setIdentifier(_ value: String?) { identifier = value }
@@ -1722,10 +1691,13 @@ open class NSTableHeaderView: NSView {
         }
         // Sorting by the column's prototype, reversed when it already sorts.
         if let prototype = column.sortDescriptorPrototype {
+            func key(_ descriptor: NSObject?) -> String? { descriptor.flatMap { Send.object($0.objcObject, "key") }.map { String(objCArgument: $0) } }
             let current = tableView.sortDescriptors?.as(NSArray.self)?.elements.first
-            let sameKey = current.flatMap { Send.object($0.objcObject, "key") }.map { String(objCArgument: $0) }
-                == Send.object(prototype.objcObject, "key").map { String(objCArgument: $0) }
-            let descriptor = sameKey ? NSObject(Send.object(current!.objcObject, "reversedSortDescriptor")!) : prototype
+            var descriptor = prototype
+            if let current, TableHeaderSort.reverses(currentKey: key(current), prototypeKey: key(prototype)),
+               let reversed = Send.object(current.objcObject, "reversedSortDescriptor") {
+                descriptor = NSObject(reversed)
+            }
             tableView.setSortDescriptors(NSMutableArray.of([descriptor]))
         }
         if Send.responds(tableView.delegateObject, "tableView:didClickTableColumn:") {
@@ -1778,7 +1750,10 @@ open class NSTableRowView: NSView {
     @ObjCMethod("setBackgroundColor:") func setBackgroundColor(_ value: NSColor?) { backgroundColorValue = value; setNeedsDisplay(true) }
     @ObjCMethod("numberOfColumns") func numberOfColumns() -> Int { cellViews.count }
     @ObjCMethod("viewAtColumn:") func view(atColumn column: Int) -> NSView? { cellViews.indices.contains(column) ? cellViews[column] : nil }
-    @ObjCMethod("interiorBackgroundStyle") func interiorBackgroundStyle() -> Int { selected && emphasized && rowSelectionHighlightStyle() != -1 ? 1 : 0 }
+    @ObjCMethod("interiorBackgroundStyle")
+    func interiorBackgroundStyle() -> Int {
+        TableRowStyle.interiorIsEmphasized(selected: selected, emphasized: emphasized, highlightStyle: rowSelectionHighlightStyle()) ? 1 : 0
+    }
 
     /// Cell views show light text on a selected row's emphasized color,
     /// which the table's focus decides.
@@ -1991,5 +1966,19 @@ extension Send {
     static func boolRow(_ receiver: Object, _ selector: String, _ table: Object?, _ row: Int) -> Bool {
         typealias F = @convention(c) (Object, Selector, Object?, Int) -> Bool
         return unsafeBitCast(ObjCRuntime.msgSend, to: F.self)(receiver, ObjCRuntime.selector(selector), table, row)
+    }
+}
+
+fileprivate extension CGRect {
+    /// A rectangle from AppKitPrivate's layout arithmetic.
+    init(_ rect: LayoutRect) {
+        self.init(x: CGFloat(rect.x), y: CGFloat(rect.y), width: CGFloat(rect.width), height: CGFloat(rect.height))
+    }
+}
+
+fileprivate extension LayoutRect {
+    /// A rectangle for AppKitPrivate's layout arithmetic.
+    init(_ rect: CGRect) {
+        self.init(x: Double(rect.minX), y: Double(rect.minY), width: Double(rect.width), height: Double(rect.height))
     }
 }
