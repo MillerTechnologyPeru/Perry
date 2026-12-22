@@ -10,7 +10,7 @@ final class UndoTextDelegate: NSObject, NSTextViewDelegate {
     var log: [String] = []
     var takesCommands = false
     @objc func undoManager(for view: NSTextView) -> UndoManager? { manager }
-    func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: UInt) -> Bool { log.append("link \(charIndex)"); return true }
+    func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool { log.append("link \(charIndex)"); return true }
     func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
         log.append("command \(NSStringFromSelector(commandSelector))")
         return takesCommands
