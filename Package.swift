@@ -895,6 +895,13 @@ let package = Package(
             name: "PerryAssetCatalogTests",
             dependencies: ["PerryAssetCatalog"]
         ),
+        // The tests of the portable AppKit logic the AppKit provider is built
+        // on, from TunkiOS/frameworks, run here against the version Perry uses.
+        .testTarget(
+            name: "AppKitPrivateTests",
+            dependencies: [.product(name: "AppKitPrivate", package: "frameworks")],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
         .testTarget(
             name: "PerryDesktopAppearanceTests",
             dependencies: ["PerryDesktopAppearance", .product(name: "CacaoDBus", package: "Cacao", condition: .when(traits: ["DBus"])), .product(name: "DBus", package: "DBus", condition: .when(traits: ["DBus"]))]
