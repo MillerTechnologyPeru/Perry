@@ -1,8 +1,0 @@
-module OpenAttributeGraphCxx {
-    export *
-}
-
-module OpenAttributeGraphCxx.C {
-    umbrella header "OpenAttributeGraph/OpenAttributeGraph.h"
-    export *
-}
