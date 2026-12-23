@@ -7,9 +7,11 @@
 #import <Foundation/Foundation.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/select.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -517,8 +519,26 @@ static void objects(void) {
          (long)NSURLErrorCancelled, (long)NSURLErrorCannotConnectToHost]);
 }
 
+/// A stream socket not connected to anything: waits on it time out, as a
+/// program's HTTP thread counts on when it has nothing to do.
+static void unconnected(void) {
+    int one = socket(AF_INET, SOCK_STREAM, 0);
+    fd_set reads, writes;
+    FD_ZERO(&reads);
+    FD_ZERO(&writes);
+    FD_SET(one, &reads);
+    FD_SET(one, &writes);
+    struct timeval timeout = {0, 25000};
+    int selected = select(one + 1, &reads, &writes, NULL, &timeout);
+    struct pollfd polled = {one, POLLIN | POLLOUT, 0};
+    int ready = poll(&polled, 1, 25);
+    say([NSString stringWithFormat:@"unconnected: select %d, poll %d 0x%x", selected, ready, polled.revents]);
+    close(one);
+}
+
 int main(int argc, char *argv[]) {
     @autoreleasepool {
+        unconnected();
         startServer();
         basics();
         errors();
