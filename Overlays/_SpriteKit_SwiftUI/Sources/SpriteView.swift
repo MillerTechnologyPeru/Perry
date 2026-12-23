@@ -3,7 +3,7 @@
 // arguments at each update.
 
 public import Foundation
-public import OpenSwiftUI
+public import SwiftUI
 @_exported public import SpriteKit
 import UIKit
 
