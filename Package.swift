@@ -926,12 +926,9 @@ let package = Package(
 )
 
 // The portable framework modules have no dependency on Perry's Objective-C
-// runtime. Use the same implementation behind both frameworks' ABI adapters.
-if let path = Context.environment["PERRY_FRAMEWORKS_PATH"] {
-    package.dependencies.append(.package(name: "frameworks", path: path, traits: []))
-} else {
-    package.dependencies.append(.package(url: "https://github.com/TunkiOS/frameworks.git", branch: "main", traits: []))
-}
+// runtime. Use the same implementation behind both frameworks' ABI adapters:
+// the Darwin submodule's, or the checkout PERRY_FRAMEWORKS_PATH names.
+package.dependencies.append(.package(name: "frameworks", path: Context.environment["PERRY_FRAMEWORKS_PATH"] ?? "Darwin", traits: []))
 
 // CoreMIDI uses Media's MIDI transport. The other Media providers are optional.
 package.dependencies.append(.package(url: "https://github.com/PureSwift/Media.git", branch: "master"))
