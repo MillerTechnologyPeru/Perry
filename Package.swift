@@ -991,6 +991,15 @@ if Context.environment["PERRY_SYSTEM_PACKAGES"] == "1" {
     }
 }
 
+// swift-java, which swift-hardware asks for on every platform and Perry's Android libraries use. Cacao asks for
+// swift-syntax 604 and Perry for swift-subprocess 1.0, which swiftlang's main doesn't accept yet: PureSwift's fork does
+// (swiftlang/swift-java#1011). PERRY_ANDROID_SWIFTJAVA is a local copy to build against instead.
+if let swiftJava = Context.environment["PERRY_ANDROID_SWIFTJAVA"] {
+    package.dependencies.append(.package(path: swiftJava))
+} else {
+    package.dependencies.append(.package(url: "https://github.com/PureSwift/swift-java.git", branch: "main"))
+}
+
 // PERRY_ANDROID=1 keeps the loader and the libraries it runs on, for the Swift SDK for Android: SwiftPM
 // checks every target and product, and the rest need Linux libraries Android does not have.
 if Context.environment["PERRY_ANDROID"] == "1" {
@@ -1083,13 +1092,7 @@ if Context.environment["PERRY_ANDROID"] == "1" {
     } else {
         package.dependencies.append(.package(url: "https://github.com/PureSwift/Android.git", branch: "master"))
     }
-    // AppKit's native views on Android (AndroidViewHost) call Android's View classes through swift-java. It asks for
-    // swift-syntax 603 and Cacao for 604: PERRY_ANDROID_SWIFTJAVA is a copy that accepts both.
-    if let swiftJava = Context.environment["PERRY_ANDROID_SWIFTJAVA"] {
-        package.dependencies.append(.package(path: swiftJava))
-    } else {
-        package.dependencies.append(.package(url: "https://github.com/swiftlang/swift-java.git", branch: "main"))
-    }
+    // AppKit's native views on Android (AndroidViewHost) call Android's View classes through swift-java.
     for target in package.targets where target.name == "PerryAppKit" {
         target.dependencies.append(.product(name: "SwiftJavaStatic", package: "swift-java"))
     }
