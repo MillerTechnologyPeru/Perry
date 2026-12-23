@@ -65,15 +65,6 @@
       }
     },
     {
-      "identity" : "frameworks",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/TunkiOS/frameworks.git",
-      "state" : {
-        "branch" : "main",
-        "revision" : "85047dcbd67fa6f88bc3dfabd45f226bea729c09"
-      }
-    },
-    {
       "identity" : "graphite",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/PureSwift/Graphite.git",
