@@ -66,6 +66,7 @@ enum Events {
             }
         case let .mouseMotion(id, which, buttons, x, y, relativeX, relativeY):
             let window = Windows.shown(sdl: id)
+            PointerWindow.last = window
             let buttons = buttons.rawValue
             let kind: EventType = buttons & 0x1 != 0 ? .leftMouseDragged : buttons & 0x4 != 0 ? .rightMouseDragged
                 : buttons & ~UInt32(0x5) != 0 ? .otherMouseDragged : .mouseMoved
@@ -83,6 +84,7 @@ enum Events {
             enqueue(ns)
         case let .mouseButtonDown(id, which, button, clicks, x, y), let .mouseButtonUp(id, which, button, clicks, x, y):
             let window = Windows.shown(sdl: id)
+            PointerWindow.last = window
             var down = false
             if case .mouseButtonDown = event { down = true }
             // SDL's buttons: left 1, middle 2, right 3, then X1 and X2;
