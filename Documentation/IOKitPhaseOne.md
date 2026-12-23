@@ -125,7 +125,7 @@ load dependency (the SDK's libSpatial stub has no exports).
 
 CoreTransferable supplies the protocol metadata, Never witnesses and URL
 conformance imported by this SwiftUI build. Its representation implementation
-is deliberately limited; see `Darwin/CoreTransferable/README.md` for supported
+is deliberately limited; see `Darwin/Overlays/CoreTransferable/README.md` for supported
 operations and exclusions. Three native Swift Testing cases pass: URL data
 round-trip, invalid UTF-8 rejection, and directional conversion capabilities.
 
@@ -282,7 +282,7 @@ strict run prints `SwiftUI Text created with IOKit identity: Text`. The last
 | Entries | Now |
 | --- | --- |
 | 20 of Foundation's `Date.ComponentsFormatStyle` | Implemented in Perry's swift-foundation (`perry` branch), over ICU's time unit formatter, and pinned in `Scripts/build-foundation.sh` |
-| `NSDecimal.advanced(by:)` | Beside `NSDecimal`'s other Swift members in `Darwin/Foundation`, with `distance(to:)` |
+| `NSDecimal.advanced(by:)` | Beside `NSDecimal`'s other Swift members in `Darwin/Overlays/Foundation`, with `distance(to:)` |
 | `URLResourceValues.contentType` (UniformTypeIdentifiers overlay) | The content type key's value, which Perry's Foundation now gives |
 
 The `Hourglass` Swift fixture checks all three against macOS: each style,
