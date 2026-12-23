@@ -2,7 +2,7 @@ import CPerryGeometry
 import PerryObjCInterop
 
 // The Objective-C collection data source accepts snapshots from Foundation.
-// Its Swift generic data source and snapshot live in Darwin/UIKit.
+// Its Swift generic data source and snapshot live in Overlays/UIKit.
 
 @ObjCWrapper("NSDiffableDataSourceSnapshot")
 private class DiffableSnapshot: NSObject {
