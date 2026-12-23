@@ -26,7 +26,82 @@ private func maker() -> () -> GridCell? {
     #expect(grid.selectedRow == 1 && grid.selectedColumn == 1 && grid.keyIndex == 3)
     grid.renew(rows: 3, columns: 2, make: make)
     #expect(grid.cell(row: 1, column: 0) === kept)
-    #expect(grid.selectedIndex == nil && grid.keyIndex == nil)
+    #expect(grid.selectedIndex == nil)
+    // The key cell's position is still in the grid, so it stays the key.
+    #expect(grid.keyRow == 1 && grid.keyColumn == 1)
+}
+
+/// The cells' names, row by row.
+private func names(_ grid: MatrixGrid<GridCell>) -> [String] { grid.cells.map(\.name) }
+
+// QUIRK: renewing keeps the cells in row-by-row order, new cells after them; observed on macOS 27.0.1.
+@Test func renewingKeepsTheCellsInOrder() {
+    var grid = MatrixGrid<GridCell>()
+    grid.renew(rows: 3, columns: 3, make: maker())
+    #expect(names(grid) == ["c0", "c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8"])
+    var larger = grid
+    larger.renew(rows: 4, columns: 4) { GridCell("new") }
+    #expect(names(larger) == ["c0", "c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8"] + Array(repeating: "new", count: 7))
+    #expect(larger.cell(row: 0, column: 3)?.name == "c3")
+    var smaller = grid
+    smaller.renew(rows: 2, columns: 2) { GridCell("new") }
+    #expect(names(smaller) == ["c0", "c1", "c2", "c3"])
+    var reshaped = grid
+    reshaped.renew(rows: 2, columns: 4) { GridCell("new") }
+    #expect(names(reshaped) == ["c0", "c1", "c2", "c3", "c4", "c5", "c6", "c7"])
+    var emptied = grid
+    emptied.renew(rows: 0, columns: 0) { GridCell("new") }
+    #expect(emptied.cells.isEmpty && emptied.rows == 0 && emptied.columns == 0)
+}
+
+// QUIRK: renewing keeps the key cell's row and column while they are inside the new shape; observed on macOS 27.0.1.
+@Test func renewingKeepsTheKeyCellInside() {
+    var grid = MatrixGrid<GridCell>()
+    grid.renew(rows: 3, columns: 3, make: maker())
+    grid.select(4)
+    var same = grid
+    same.renew(rows: 2, columns: 2, make: maker())
+    #expect(same.selectedIndex == nil && same.keyRow == 1 && same.keyColumn == 1)
+    grid.select(8)
+    var past = grid
+    past.renew(rows: 2, columns: 2, make: maker())
+    #expect(past.keyIndex == nil && past.keyRow == -1 && past.keyColumn == -1)
+}
+
+// QUIRK: removing a row at or above the key cell moves the key up one row, never above the first; columns likewise; observed on macOS 27.0.1.
+@Test func removingMovesTheKeyCell() {
+    func grid(key: Int) -> MatrixGrid<GridCell> {
+        var grid = MatrixGrid<GridCell>()
+        grid.renew(rows: 3, columns: 3, make: maker())
+        grid.setKey(key)
+        return grid
+    }
+    var above = grid(key: 4)
+    above.removeRow(0)
+    #expect(above.keyRow == 0 && above.keyColumn == 1)
+    var own = grid(key: 4)
+    own.removeRow(1)
+    #expect(own.keyRow == 0 && own.keyColumn == 1)
+    var first = grid(key: 1)
+    first.removeRow(0)
+    #expect(first.keyRow == 0 && first.keyColumn == 1)
+    var last = grid(key: 8)
+    last.removeRow(2)
+    #expect(last.keyRow == 1 && last.keyColumn == 2)
+    var below = grid(key: 4)
+    below.removeRow(2)
+    #expect(below.keyRow == 1 && below.keyColumn == 1)
+    var column = grid(key: 4)
+    column.removeColumn(1)
+    #expect(column.keyRow == 1 && column.keyColumn == 0)
+    var firstColumn = grid(key: 3)
+    firstColumn.removeColumn(0)
+    #expect(firstColumn.keyRow == 1 && firstColumn.keyColumn == 0)
+    var none = grid(key: 0)
+    none.removeRow(0)
+    none.removeRow(0)
+    none.removeRow(0)
+    #expect(none.keyIndex == nil && none.keyRow == -1)
 }
 
 @Test func insertingMovesTheSelection() {
