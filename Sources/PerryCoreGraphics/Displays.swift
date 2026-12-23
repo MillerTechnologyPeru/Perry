@@ -123,8 +123,20 @@ enum Displays {
         try? SDL.warpMouse(toGlobal: (Float(point.x * scale), Float(point.y * scale)))
     }
 
+    /// The mouse as AppKit places it, where SDL's place isn't the screen's.
+    private static var appKitMouse: CGPoint? {
+        guard let event = ObjCRuntime.registeredClassPair("NSEvent")?.cls else { return nil }
+        typealias Locate = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer) -> Bool
+        var place = (0.0, 0.0)
+        let known = withUnsafeMutablePointer(to: &place) {
+            unsafeBitCast(ObjCRuntime.msgSend, to: Locate.self)(event, ObjCRuntime.selector("_perryMouseLocation:"), UnsafeMutableRawPointer($0))
+        }
+        return known ? CGPoint(x: CGFloat(place.0), y: CGFloat(place.1)) : nil
+    }
+
     static var mouse: CGPoint {
         guard display != nil else { return CGPoint(x: 0, y: 0) }
+        if let place = appKitMouse { return place }
         let state = SDL.globalMouseState
         return CGPoint(x: CGFloat(state.x) / scale, y: CGFloat(state.y) / scale)
     }
