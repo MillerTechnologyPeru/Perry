@@ -255,8 +255,10 @@ final class WebContent {
         page?.resize(width: UInt32(max(size.width, 1)), height: UInt32(max(size.height, 1)), scale: Float(view.backingScale))
     }
 
-    func load(_ request: UnsafeMutableRawPointer?) -> Bool {
-        guard let page = ensurePage(), let uri = Calls.absoluteString(Send.object(request, "URL")) else { return false }
+    func load(_ request: UnsafeMutableRawPointer?) -> Bool { load(url: Send.object(request, "URL")) }
+
+    func load(url: UnsafeMutableRawPointer?) -> Bool {
+        guard let page = ensurePage(), let uri = Calls.absoluteString(url) else { return false }
         Trace.log("web view: loading \(uri)")
         page.loadURI(uri)
         return true
@@ -624,7 +626,7 @@ open class WKWebViewConfiguration: NSObject {
     @ObjCMethod("setPreferences:") func setPreferences(_ preferences: WKPreferences?) { self.preferences = preferences ?? WKPreferences() }
     @ObjCMethod("applicationNameForUserAgent") func configurationApplicationName() -> String? { applicationNameForUserAgent }
     @ObjCMethod("setApplicationNameForUserAgent:") func setApplicationNameForUserAgent(_ name: String?) { applicationNameForUserAgent = name }
-    @ObjCMethod("websiteDataStore") func configurationWebsiteDataStore() -> NSObject? { websiteDataStore }
+    @ObjCMethod("websiteDataStore") func configurationWebsiteDataStore() -> NSObject? { websiteDataStore ?? WKWebsiteDataStore.defaultStore }
     @ObjCMethod("setWebsiteDataStore:") func setWebsiteDataStore(_ store: NSObject?) { websiteDataStore = store }
     @ObjCMethod("processPool") func configurationProcessPool() -> NSObject? { processPool }
     @ObjCMethod("setProcessPool:") func setProcessPool(_ pool: NSObject?) { processPool = pool }
@@ -778,6 +780,8 @@ open class WKNavigationAction: NSObject {
     /// resubmitted 4, other -1.
     var navigationType = -1
     var request: NSObject?
+    /// Where it goes, with or without a request to show.
+    var uri: String?
     var modifierFlags: UInt = 0
     var buttonNumber = 0
     let frame = WKFrameInfo()
@@ -923,6 +927,9 @@ open class WKWebView: NSView {
     func loadRequest(_ request: NSObject?) -> WKNavigation {
         content.load(request?.objcObject) ? begin() : failing()
     }
+
+    /// loadRequest: for a URL alone, which needs no CFNetwork.
+    func load(url: NSObject) { _ = content.load(url: url.objcObject) ? begin() : failing() }
 
     @ObjCMethod("loadFileURL:allowingReadAccessToURL:")
     func loadFileURL(_ url: NSObject?, allowingReadAccessTo directory: NSObject?) -> WKNavigation {
@@ -1121,6 +1128,7 @@ open class WKWebView: NSView {
         // form resubmitted 4, other 5.
         action.navigationType = (0...4).contains(type) ? Int(type) : -1
         action.request = Calls.request(Calls.url(uri)).map(NSObject.init)
+        action.uri = uri
         // wpe_input_keyboard_modifier: control 1, shift 2, alt 4, meta 8.
         var flags: UInt = 0
         if modifiers & 1 != 0 { flags |= 1 << 18 }

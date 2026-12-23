@@ -483,7 +483,8 @@ kern_return_t darwin_vm_region_64(mach_port_t task, uintptr_t *address, size_t *
         int protection = (perms[0] == 'r' ? 1 : 0) | (perms[1] == 'w' ? 2 : 0) | (perms[2] == 'x' ? 4 : 0);
         darwin_vm_region_basic_info_64 basic = {
             .protection = protection,
-            .max_protection = 7,
+            // A segment of code can't be made writable.
+            .max_protection = (protection & 6) == 4 ? 5 : 7,
             .inheritance = VM_INHERIT_COPY,
             .shared = perms[3] == 's',
             .offset = offset,

@@ -1306,8 +1306,87 @@ static int interface_list(const int *names, void *old, size_t *old_length) {
 }
 
 // The names sysctlbyname answers, by number, and the standard utilities'
-// path (user.cs_path); a process's information is all zeros (no flags: not
-// being debugged).
+// path (user.cs_path); and a process's information, by its id.
+
+#if defined(__LP64__)
+int darwin_proc_pidpath(int pid, char *buffer, uint32_t size) DARWIN_SYMBOL(proc_pidpath);
+
+// Fills a 64-bit struct kinfo_proc, zeroed, from /proc: the start time, the
+// flags, the state, the ids, the name, the owner and the parent. 0 when there
+// is no such process.
+static int process_information(int pid, unsigned char *info) {
+    char path[64], line[256], name[17] = "", state = 0;
+    int parent = 0, tracer = 0, found = 0;
+    unsigned uid[3] = {0}, gid[3] = {0};
+    snprintf(path, sizeof(path), "/proc/%d/status", pid);
+    FILE *status = fopen(path, "r");
+    if (!status)
+        return 0;
+    while (fgets(line, sizeof(line), status)) {
+        if (sscanf(line, "Name: %16[^\n]", name) == 1 || sscanf(line, "State: %c", &state) == 1)
+            found = 1;
+        sscanf(line, "PPid: %d", &parent);
+        sscanf(line, "TracerPid: %d", &tracer);
+        sscanf(line, "Uid: %u %u %u", &uid[0], &uid[1], &uid[2]);
+        sscanf(line, "Gid: %u %u %u", &gid[0], &gid[1], &gid[2]);
+    }
+    fclose(status);
+    if (!found)
+        return 0;
+    // The program's own name, not that of the loader running it.
+    char own[4096];
+    if (pid == getpid() && darwin_proc_pidpath(pid, own, sizeof(own)) > 0) {
+        const char *last = strrchr(own, '/');
+        snprintf(name, sizeof(name), "%.16s", last ? last + 1 : own);
+    }
+
+    // The start, in ticks since boot, is the 20th field after the name.
+    unsigned long long ticks = 0;
+    char text[1024];
+    snprintf(path, sizeof(path), "/proc/%d/stat", pid);
+    FILE *stat = fopen(path, "r");
+    if (stat) {
+        size_t length = fread(text, 1, sizeof(text) - 1, stat);
+        text[length] = 0;
+        fclose(stat);
+        char *field = strrchr(text, ')');
+        for (int i = 0; field && i < 20; i++)
+            field = strchr(field + 1, ' ');
+        if (field)
+            ticks = strtoull(field + 1, NULL, 10);
+    }
+    struct timespec now, boot;
+    clock_gettime(CLOCK_REALTIME, &now);
+    clock_gettime(CLOCK_BOOTTIME, &boot);
+    double started = (now.tv_sec - boot.tv_sec) + (now.tv_nsec - boot.tv_nsec) / 1e9 + (double)ticks / sysconf(_SC_CLK_TCK);
+    int64_t seconds = (int64_t)started;
+    int32_t microseconds = (int32_t)((started - seconds) * 1e6);
+
+    // P_LP64 and P_EXEC; P_TRACED while a debugger is attached.
+    int32_t flags = 0x4 | 0x4000 | (tracer ? 0x800 : 0);
+    // SRUN, SSTOP, SZOMB.
+    info[36] = state == 'T' || state == 't' ? 4 : state == 'Z' ? 5 : 2;
+    int32_t group = getpgid(pid), terminal = -1;
+    int16_t groups = 1;
+    memcpy(info, &seconds, 8);
+    memcpy(info + 8, &microseconds, 4);
+    memcpy(info + 32, &flags, 4);
+    memcpy(info + 40, &pid, 4);
+    memcpy(info + 243, name, strlen(name));
+    memcpy(info + 392, &uid[0], 4);
+    memcpy(info + 396, &uid[2], 4);
+    memcpy(info + 400, &gid[0], 4);
+    memcpy(info + 404, &gid[2], 4);
+    memcpy(info + 420, &uid[1], 4);
+    memcpy(info + 424, &groups, 2);
+    memcpy(info + 428, &gid[1], 4);
+    memcpy(info + 560, &parent, 4);
+    memcpy(info + 564, &group, 4);
+    memcpy(info + 572, &terminal, 4);
+    return 1;
+}
+#endif
+
 int darwin_sysctl(const int *names, unsigned count, void *old, size_t *old_length, void *new_value, size_t new_length)
     DARWIN_SYMBOL(sysctl);
 int darwin_sysctl(const int *names, unsigned count, void *old, size_t *old_length, void *new_value, size_t new_length) {
@@ -1347,6 +1426,14 @@ int darwin_sysctl(const int *names, unsigned count, void *old, size_t *old_lengt
                 return -1;
             if (old)
                 memset(old, 0, *old_length < PERRY_KINFO_PROC_SIZE ? *old_length : PERRY_KINFO_PROC_SIZE);
+#if defined(__LP64__)
+            // KERN_PROC_PID: nothing for a process there isn't.
+            if (count == 4 && names[2] == 1 && old && *old_length >= PERRY_KINFO_PROC_SIZE
+                && !process_information(names[3], old)) {
+                *old_length = 0;
+                return 0;
+            }
+#endif
             *old_length = PERRY_KINFO_PROC_SIZE;
             return 0;
         }

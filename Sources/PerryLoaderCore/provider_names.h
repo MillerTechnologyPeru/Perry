@@ -187,12 +187,13 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
         snprintf(out, out_size, "MapKitAppKit");
         return true;
     }
-    // A Mac app's AuthenticationServices has no provider: it's UIKit's,
-    // whose classes AppKit's would collide with (NSTextContainer), so a Mac
-    // app finds it missing, as one that links it weakly can. TurboTax links
-    // it for web sign-in.
-    if (strstr(install_name, "/AuthenticationServices.framework/Versions/"))
-        return false;
+    // A Mac app's AuthenticationServices (a versioned framework) has its web
+    // sign-in sessions in AppKit's windows; UIKit's classes would collide
+    // with AppKit's (NSTextContainer).
+    if (strstr(install_name, "/AuthenticationServices.framework/Versions/")) {
+        snprintf(out, out_size, "AppKit");
+        return true;
+    }
 #endif
     // Quick Look's panel moved from Quartz to QuickLookUI, whose
     // classes are the same provider's.

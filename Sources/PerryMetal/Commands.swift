@@ -19,11 +19,91 @@ protocol MTLCommandEncoderProtocol {}
 @ObjCProtocol("MTLComputeCommandEncoder")
 protocol MTLComputeCommandEncoderProtocol: MTLCommandEncoderProtocol {}
 
+/// The order a queue's command buffers run in: the order they were enqueued,
+/// or committed when they weren't, whichever thread commits first. One that is
+/// committed before those ahead of it is handed over once they are.
+final class CommandBufferOrder {
+    private struct Slot {
+        let buffer: ObjectIdentifier
+        /// Set once it's committed, which keeps it until it's handed over.
+        var ready: MTLCommandBuffer?
+    }
+
+    private var slots: [Slot] = []
+    private var submitting = false
+    private let mutex = UnsafeMutablePointer<pthread_mutex_t>.allocate(capacity: 1)
+    private let changed = UnsafeMutablePointer<pthread_cond_t>.allocate(capacity: 1)
+
+    init() {
+        pthread_mutex_init(mutex, nil)
+        pthread_cond_init(changed, nil)
+    }
+
+    deinit {
+        pthread_cond_destroy(changed)
+        pthread_mutex_destroy(mutex)
+        changed.deallocate()
+        mutex.deallocate()
+    }
+
+    func enqueue(_ buffer: MTLCommandBuffer) {
+        pthread_mutex_lock(mutex)
+        defer { pthread_mutex_unlock(mutex) }
+        guard !buffer.enqueued else { return }
+        buffer.enqueued = true
+        slots.append(Slot(buffer: ObjectIdentifier(buffer), ready: nil))
+    }
+
+    func commit(_ buffer: MTLCommandBuffer) {
+        pthread_mutex_lock(mutex)
+        if let index = slots.firstIndex(where: { $0.buffer == ObjectIdentifier(buffer) }) {
+            slots[index].ready = buffer
+        } else if !buffer.enqueued {
+            buffer.enqueued = true
+            slots.append(Slot(buffer: ObjectIdentifier(buffer), ready: buffer))
+        }
+        submitReady()
+        pthread_mutex_unlock(mutex)
+    }
+
+    /// An enqueued command buffer that goes without a commit holds up nothing.
+    func remove(_ buffer: ObjectIdentifier) {
+        pthread_mutex_lock(mutex)
+        slots.removeAll { $0.buffer == buffer && $0.ready == nil }
+        submitReady()
+        pthread_mutex_unlock(mutex)
+    }
+
+    func waitUntilSubmitted(_ buffer: MTLCommandBuffer) {
+        pthread_mutex_lock(mutex)
+        while buffer.committed && !buffer.submitted { pthread_cond_wait(changed, mutex) }
+        pthread_mutex_unlock(mutex)
+    }
+
+    /// Hands over the committed buffers at the front, with the mutex held but
+    /// for the handing over: it may call the app's handlers. One thread does
+    /// at a time, so they stay in order.
+    private func submitReady() {
+        guard !submitting else { return }
+        submitting = true
+        while let buffer = slots.first?.ready {
+            slots.removeFirst()
+            pthread_mutex_unlock(mutex)
+            buffer.submit()
+            pthread_mutex_lock(mutex)
+            buffer.submitted = true
+            pthread_cond_broadcast(changed)
+        }
+        submitting = false
+    }
+}
+
 @ObjCClass("_MTLCommandQueue")
 open class MTLCommandQueue: NSObject, MTLCommandQueueProtocol {
     var handle: perry_m2v_handle?
     var owner: MTLDevice?
     var label: String?
+    let order = CommandBufferOrder()
 
     init(handle: perry_m2v_handle, device: MTLDevice) {
         self.handle = handle
@@ -85,6 +165,10 @@ open class MTLCommandBuffer: NSObject, MTLCommandBufferProtocol {
     /// The encoders' pipelines and buffers, kept until it completes.
     var resources: [NSObject] = []
     var committed = false
+    /// Whether it has its place in the queue, and whether it was handed over
+    /// to run: the queue's order guards both.
+    var enqueued = false
+    var submitted = false
     private let lock = Lock()
 
     init(handle: perry_m2v_handle, queue: MTLCommandQueue) {
@@ -94,6 +178,7 @@ open class MTLCommandBuffer: NSObject, MTLCommandBufferProtocol {
     }
 
     deinit {
+        if enqueued, !committed { queue?.order.remove(ObjectIdentifier(self)) }
         if let handle { M2V.api.command_buffer_release(handle) }
     }
 
@@ -171,30 +256,41 @@ open class MTLCommandBuffer: NSObject, MTLCommandBufferProtocol {
         return MTLBlitCommandEncoder(handle: encoder, commandBuffer: self)
     }
 
-    @ObjCMethod("enqueue") func enqueue() {}
+    @ObjCMethod("enqueue") func enqueue() { queue?.order.enqueue(self) }
 
     @ObjCMethod("commit") func commit() {
+        guard !committed else { return }
         Trace.checkTrigger()
         Trace.log("commit", "allocated \(Allocations.bytes >> 20) MB")
         // The resources go once the work is done.
         keepResourcesUntilCompleted()
         committed = true
+        if let queue { queue.order.commit(self) } else { submit() }
+    }
+
+    func submit() {
         let (_, message) = M2V.call { M2V.api.command_buffer_commit(handle, $0) }
         if let message { metalWarning("commit: \(message)") }
     }
 
     @ObjCMethod("waitUntilScheduled") func waitUntilScheduled() {
+        queue?.order.waitUntilSubmitted(self)
         let (_, message) = M2V.call { M2V.api.command_buffer_wait_until_scheduled(handle, $0) }
         if let message { metalWarning("waitUntilScheduled: \(message)") }
     }
 
     @ObjCMethod("waitUntilCompleted") func waitUntilCompleted() {
+        queue?.order.waitUntilSubmitted(self)
         let (_, message) = M2V.call { M2V.api.command_buffer_wait_until_completed(handle, $0) }
         if let message { metalWarning("waitUntilCompleted: \(message)") }
     }
 
     /// MTLCommandBufferStatus.
-    @ObjCMethod("status") func status() -> UInt { UInt(M2V.api.command_buffer_status(handle)) }
+    @ObjCMethod("status") func status() -> UInt {
+        // Enqueued, or committed behind another that isn't.
+        if enqueued, !submitted { return max(committed ? 2 : 1, UInt(M2V.api.command_buffer_status(handle))) }
+        return UInt(M2V.api.command_buffer_status(handle))
+    }
 
     @ObjCMethod("error") func error() -> NSObject? {
         guard let message = M2V.api.command_buffer_error(handle) else { return nil }
