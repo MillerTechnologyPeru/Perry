@@ -114,6 +114,19 @@ enum KeyCodes {
     }
 }
 
+/// The window the mouse was last over, on a desktop that gives a program no
+/// window's place on the screen (Wayland): SDL's global mouse state there is
+/// the place in that window, not on the screen.
+enum PointerWindow {
+    nonisolated(unsafe) static weak var last: NSWindow?
+    private static let placesUnknown = SDL.currentVideoDriver == "wayland"
+
+    static var current: NSWindow? {
+        guard let window = last, window.sdlWindow != nil, placesUnknown else { return nil }
+        return window
+    }
+}
+
 /// The mouse buttons down, as NSEvent.pressedMouseButtons: bit 0 the left
 /// button, 1 the right, 2 the middle.
 enum MouseButtons {
@@ -258,6 +271,14 @@ open class NSEvent: NSObject {
         // Over a window scaled to the screen from a display mode's size,
         // the mouse is where it would be over the window as the program
         // placed it: the screen the program knows is that mode's.
+        // Wayland doesn't tell a program where its windows are: there the
+        // mouse is where it is in the window under it, whose place is the
+        // one the program gave it.
+        if let window = PointerWindow.current {
+            let mouse = SDL.mouseState
+            let point = window.contentPoint(sdlX: CGFloat(mouse.x), sdlY: CGFloat(mouse.y))
+            return CGPoint(x: window.frame.minX + point.x, y: window.frame.maxY - point.y)
+        }
         if let window = Windows.all.first(where: { $0.displayModeScaled }) {
             let origin = window.sdlWindow.flatMap { try? $0.position } ?? (0, 0)
             let point = window.contentPoint(sdlX: CGFloat(mouse.x) - CGFloat(origin.0), sdlY: CGFloat(mouse.y) - CGFloat(origin.1))
@@ -267,16 +288,28 @@ open class NSEvent: NSObject {
         return CGPoint(x: CGFloat(mouse.x) / coordinates, y: Screens.height - CGFloat(mouse.y) / coordinates)
     }
 
+    /// mouseLocation for Core Graphics, from the top left: true, with the
+    /// place at `place`, where it isn't SDL's own (PointerWindow).
+    @ObjCClassMethod("_perryMouseLocation:")
+    static func pointerLocation(_ place: UnsafeMutableRawPointer?) -> Bool {
+        guard let place, PointerWindow.current != nil else { return false }
+        let location = mouseLocation()
+        place.assumingMemoryBound(to: Double.self)[0] = Double(location.x)
+        place.assumingMemoryBound(to: Double.self)[1] = Double(Screens.height - location.y)
+        return true
+    }
+
     /// Moves the mouse to a place the program gives in its own screen
     /// coordinates, from the top left (Core Graphics' warp), where a window
     /// is scaled to the screen from a display mode's size: to where that
     /// place is shown, so that the program reads back the place it asked
     /// for (mouseLocation). A game that puts the mouse back each frame and
-    /// takes how far it had moved would otherwise see it drift. False when
-    /// no window is scaled, and the place is the screen's own.
+    /// takes how far it had moved would otherwise see it drift. The same
+    /// where only the window under the mouse is known (PointerWindow).
+    /// False otherwise: the place is the screen's own.
     @ObjCClassMethod("_perryWarpMouseToX:y:")
     static func warpMouse(toX x: Int, y: Int) -> Bool {
-        guard let window = Windows.all.first(where: { $0.displayModeScaled }), let sdlWindow = window.sdlWindow,
+        guard let window = PointerWindow.current ?? Windows.all.first(where: { $0.displayModeScaled }), let sdlWindow = window.sdlWindow,
               SDLSession.start() else { return false }
         let fromTop = window.frame.maxY - (Screens.height - CGFloat(y))
         let shown = window.sdlPoint(contentX: CGFloat(x) - window.frame.minX, contentY: fromTop)
