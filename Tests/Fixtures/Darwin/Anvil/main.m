@@ -23,6 +23,32 @@ static NSString *pixel(const uint8_t *rows, NSUInteger x, NSUInteger y) {
     return [NSString stringWithFormat:@"%02x%02x%02x%02x", p[2], p[1], p[0], p[3]];
 }
 
+static id<MTLCommandBuffer> filling(id<MTLCommandQueue> queue, id<MTLBuffer> buffer, uint8_t value, NSUInteger length) {
+    id<MTLCommandBuffer> commands = [queue commandBuffer];
+    id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
+    [blit fillBuffer:buffer range:NSMakeRange(0, length) value:value];
+    [blit endEncoding];
+    return commands;
+}
+
+/// Command buffers run in the order they were enqueued, not committed.
+static void enqueued(id<MTLDevice> device) {
+    id<MTLCommandQueue> queue = [device newCommandQueue];
+    id<MTLBuffer> buffer = [device newBufferWithLength:4096 options:MTLResourceStorageModeShared];
+    id<MTLCommandBuffer> first = filling(queue, buffer, 1, 4096);
+    id<MTLCommandBuffer> second = filling(queue, buffer, 2, 2048);
+    id<MTLCommandBuffer> third = filling(queue, buffer, 3, 1024);
+    [first enqueue];
+    [second enqueue];
+    say([NSString stringWithFormat:@"enqueued: status %lu", (unsigned long)first.status]);
+    [third commit];
+    [second commit];
+    [first commit];
+    [third waitUntilCompleted];
+    const uint8_t *bytes = buffer.contents;
+    say([NSString stringWithFormat:@"enqueue order: %d %d %d", bytes[0], bytes[1500], bytes[3000]]);
+}
+
 int main(void) {
     @autoreleasepool {
         id<MTLDevice> device = MTLCreateSystemDefaultDevice();
@@ -140,6 +166,7 @@ int main(void) {
         say([NSString stringWithFormat:@"quad: %@ %@ / %@ %@", pixel(rows, 44, 4), pixel(rows, 52, 4), pixel(rows, 44, 28),
              pixel(rows, 52, 28)]);
         say([NSString stringWithFormat:@"blit matches getBytes: %@", yes(memcmp(readback.contents, rows, sizeof rows) == 0)]);
+        enqueued(device);
     }
     return 0;
 }
