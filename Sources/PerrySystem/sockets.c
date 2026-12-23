@@ -390,9 +390,39 @@ static int flags_to_linux(int flags) {
 
 // MARK: - Sockets
 
+// Stream sockets made here that no one has tried to connect. Linux's select
+// and poll report such a socket as hung up, so ready, where Darwin's wait: an
+// app that waits on one would spin. A refused connection leaves a socket that
+// looks the same to Linux and is ready on Darwin, so the attempt is recorded.
+#define TRACKED_SOCKETS 65536
+static _Atomic bool never_connected[TRACKED_SOCKETS];
+
+static void set_never_connected(int socket, bool value) {
+    if (socket >= 0 && socket < TRACKED_SOCKETS)
+        atomic_store_explicit(&never_connected[socket], value, memory_order_relaxed);
+}
+
+/// Whether Darwin's select and poll have nothing to report for `socket`: it
+/// never tried to connect, and doesn't listen.
+static bool waits_unconnected(int socket) {
+    if (socket < 0 || socket >= TRACKED_SOCKETS || !atomic_load_explicit(&never_connected[socket], memory_order_relaxed))
+        return false;
+    struct pollfd state = { .fd = socket, .events = POLLIN };
+    int saved = errno;
+    bool idle = poll(&state, 1, 0) == 1 && state.revents == POLLHUP;
+    int type = 0;
+    socklen_t length = sizeof(type);
+    // The number may be another file's by now, such as a pipe's.
+    idle = idle && getsockopt(socket, SOL_SOCKET, SO_TYPE, &type, &length) == 0 && type == SOCK_STREAM;
+    errno = saved;
+    return idle;
+}
+
 int darwin_socket(int domain, int type, int protocol) DARWIN_SYMBOL(socket);
 int darwin_socket(int domain, int type, int protocol) {
-    return socket(family_to_linux(domain), type, protocol);
+    int result = socket(family_to_linux(domain), type, protocol);
+    set_never_connected(result, type == SOCK_STREAM);
+    return result;
 }
 
 int darwin_socketpair(int domain, int type, int protocol, int sockets[2]) DARWIN_SYMBOL(socketpair);
@@ -436,6 +466,7 @@ int darwin_connect(int socket, const void *address, socklen_t length) {
     socklen_t linux_length = address_to_linux(address, length, &linux_address);
     if (!linux_length)
         return fail(EINVAL);
+    set_never_connected(socket, false);
     return connect(socket, (struct sockaddr *)&linux_address, linux_length);
 }
 
@@ -771,10 +802,75 @@ ssize_t darwin_sendmsg_x(int socket, struct darwin_msghdr_x *messages, unsigned 
 
 // MARK: - Waiting
 
+// How long a wait that leaves out an unconnected socket goes on before it
+// looks again: another thread may have connected it.
+#define UNCONNECTED_SLICE_US 10000
+
+static int64_t monotonic_us(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
+}
+
+/// Whether the sets have a socket Darwin wouldn't report; those are left out
+/// of `reads` and `writes`, copies of the sets, when given.
+static bool unconnected_in(int count, const fd_set *read, const fd_set *write, fd_set *reads, fd_set *writes) {
+    bool found = false;
+    for (int socket = 0; socket < count; socket++) {
+        if (!((read && FD_ISSET(socket, read)) || (write && FD_ISSET(socket, write))) || !waits_unconnected(socket))
+            continue;
+        found = true;
+        if (!reads)
+            break;
+        FD_CLR(socket, reads);
+        FD_CLR(socket, writes);
+    }
+    return found;
+}
+
+static int select_unconnected(int count, fd_set *read, fd_set *write, fd_set *error, struct darwin_timeval *timeout) {
+    if (timeout && (timeout->tv_sec < 0 || timeout->tv_usec < 0 || timeout->tv_usec >= 1000000))
+        return fail(EINVAL);
+    // A wait of over three years is one without an end, near enough.
+    int64_t seconds = timeout ? (timeout->tv_sec < 100000000 ? timeout->tv_sec : 100000000) : 0;
+    int64_t deadline = timeout ? monotonic_us() + seconds * 1000000 + timeout->tv_usec : 0;
+    fd_set empty, reads, writes, errors;
+    FD_ZERO(&empty);
+    for (;;) {
+        reads = read ? *read : empty;
+        writes = write ? *write : empty;
+        errors = error ? *error : empty;
+        bool found = unconnected_in(count, read, write, &reads, &writes);
+        int64_t left = timeout ? deadline - monotonic_us() : INT64_MAX;
+        if (left < 0)
+            left = 0;
+        int64_t slice = found && left > UNCONNECTED_SLICE_US ? UNCONNECTED_SLICE_US : left;
+        struct timeval wait = { .tv_sec = slice / 1000000, .tv_usec = slice % 1000000 };
+        int result = select(count, &reads, &writes, &errors, slice == INT64_MAX ? NULL : &wait);
+        if (result < 0)
+            return result;
+        if (result == 0 && slice < left)
+            continue;
+        if (read) *read = reads;
+        if (write) *write = writes;
+        if (error) *error = errors;
+        if (timeout) {
+            left = deadline - monotonic_us();
+            if (left < 0)
+                left = 0;
+            timeout->tv_sec = left / 1000000;
+            timeout->tv_usec = (int32_t)(left % 1000000);
+        }
+        return result;
+    }
+}
+
 // fd_set's bits agree; struct timeval does not.
 int darwin_select(int count, fd_set *read, fd_set *write, fd_set *error, struct darwin_timeval *timeout)
     DARWIN_SYMBOL(select);
 int darwin_select(int count, fd_set *read, fd_set *write, fd_set *error, struct darwin_timeval *timeout) {
+    if (count > 0 && count <= FD_SETSIZE && unconnected_in(count, read, write, NULL, NULL))
+        return select_unconnected(count, read, write, error, timeout);
     if (!timeout)
         return select(count, read, write, error, NULL);
     struct timeval linux_timeout = { .tv_sec = timeout->tv_sec, .tv_usec = timeout->tv_usec };
@@ -1047,6 +1143,45 @@ int darwin_check_fd_set_overflow(int fd, const void *set, int unlimited) {
 
 // POLLWRNORM is POLLOUT on Darwin (4) but its own bit on Linux, and
 // POLLWRBAND is 0x100 rather than 0x200; the others agree.
+/// poll, which leaves out the sockets Darwin wouldn't report: it skips a
+/// negative number, whose revents are 0.
+static int poll_unconnected(struct pollfd *descriptors, nfds_t count, int timeout) {
+    bool found = false;
+    for (nfds_t i = 0; i < count && !found; i++)
+        found = waits_unconnected(descriptors[i].fd);
+    if (!found)
+        return poll(descriptors, count, timeout);
+    struct pollfd few[64], *copies = few;
+    if (count > sizeof(few) / sizeof(few[0]) && !(copies = malloc(count * sizeof(*copies))))
+        return fail(ENOMEM);
+    int64_t deadline = monotonic_us() + (int64_t)(timeout > 0 ? timeout : 0) * 1000;
+    int result;
+    for (;;) {
+        found = false;
+        for (nfds_t i = 0; i < count; i++) {
+            copies[i] = descriptors[i];
+            if (waits_unconnected(copies[i].fd)) {
+                copies[i].fd = -1;
+                found = true;
+            }
+        }
+        int64_t left = deadline - monotonic_us();
+        int wait = timeout < 0 ? -1 : left > 0 ? (int)((left + 999) / 1000) : 0;
+        int slice = found && (wait < 0 || wait > UNCONNECTED_SLICE_US / 1000) ? UNCONNECTED_SLICE_US / 1000 : wait;
+        result = poll(copies, count, slice);
+        if (result != 0 || slice == wait)
+            break;
+    }
+    if (result >= 0)
+        for (nfds_t i = 0; i < count; i++)
+            descriptors[i].revents = copies[i].revents;
+    int saved = errno;
+    if (copies != few)
+        free(copies);
+    errno = saved;
+    return result;
+}
+
 int darwin_poll(struct pollfd *descriptors, nfds_t count, int timeout) DARWIN_SYMBOL(poll);
 int darwin_poll(struct pollfd *descriptors, nfds_t count, int timeout) {
     for (nfds_t i = 0; i < count; i++) {
@@ -1054,7 +1189,7 @@ int darwin_poll(struct pollfd *descriptors, nfds_t count, int timeout) {
         if (events & 0x100) events = (short)((events & ~0x100) | POLLWRBAND);
         descriptors[i].events = events;
     }
-    int result = poll(descriptors, count, timeout);
+    int result = poll_unconnected(descriptors, count, timeout);
     for (nfds_t i = 0; i < count; i++) {
         short events = descriptors[i].events, revents = descriptors[i].revents;
         if (events & POLLWRBAND) events = (short)((events & ~POLLWRBAND) | 0x100);
