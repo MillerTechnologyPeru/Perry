@@ -62,7 +62,8 @@ jobs:
   # The same fixtures as x86_64 programs, for Linux x86_64: Mac apps (Mac
   # Catalyst ones for UIKit) and, for those that need entitlements,
   # simulator apps, each recorded on this Intel Mac. Anvil and Forge may go
-  # without a reference where the runner has no Metal device.
+  # without a reference where the runner has no Metal device, and Bureau,
+  # Gouache, Lever, Linotype and Scaffold where its icon service crashes.
   fixtures-x86_64:
     name: Darwin fixtures x86_64
     runs-on: macos-26-intel
@@ -78,14 +79,18 @@ jobs:
         run: Scripts/build-darwin-fixtures.sh
         env:
           PERRY_FIXTURES_ARCH: x86_64
-          PERRY_FIXTURES_UNRECORDED: Cumulus Anvil Forge
+          PERRY_FIXTURES_UNRECORDED: Cumulus Anvil Forge Bureau Gouache Lever Linotype Scaffold
 
       # Almanac as on arm64. This runner's virtual GPU draws nothing for
       # Anvil, and isn't of the Apple family Foundry asks about, which
       # Perry's Metal is: the tests leave both out without a reference.
+      # Its icon service crashes, so what asks for a system icon or opens a
+      # save panel waits for minutes and may then answer differently: Bureau,
+      # Gouache, Lever, Linotype and Scaffold go without a reference even
+      # when a run finishes. arm64 still checks them.
       - name: Pack the fixtures
         run: |
-          rm -f .build/perry-fixtures/darwin-x86_64/{Almanac,Anvil,Foundry}.expected
+          rm -f .build/perry-fixtures/darwin-x86_64/{Almanac,Anvil,Foundry,Bureau,Gouache,Lever,Linotype,Scaffold}.expected
           tar -czf perry-fixtures-x86_64.tar.gz -C .build/perry-fixtures darwin-x86_64
 
       - name: Upload the fixtures
