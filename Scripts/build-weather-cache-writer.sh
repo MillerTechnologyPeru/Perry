@@ -11,7 +11,7 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 sdk=$(realpath "$1")
 mkdir -p "$2"
 output=$(realpath "$2")
-source_dir="$repo/Darwin/WeatherKit/NativeCache"
+source_dir="$repo/Overlays/WeatherKit/NativeCache"
 support="$sdk/System/iOSSupport"
 swiftc=${SWIFTC:-swiftc}
 linker=${LD64:-ld64.lld}
