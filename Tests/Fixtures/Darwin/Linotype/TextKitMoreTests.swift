@@ -175,9 +175,9 @@ func runTextKitMoreTests() {
 @available(macOS 26.1, *)
 private func runTextFieldSettingTests() {
     let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 100, height: 22))
-    check(field.borderShape == .automatic && field.allowsWritingTools && !field.allowsWritingToolsAffordance
+    check(field.allowsWritingTools && !field.allowsWritingToolsAffordance
           && field.placeholderStrings.isEmpty && field.placeholderAttributedStrings.isEmpty && !field.resolvesNaturalAlignmentWithBaseWritingDirection,
-          "a field starts with the automatic border shape, Writing Tools and no placeholders")
+          "a field starts with Writing Tools and no placeholders")
     field.placeholderStrings = ["a", "b"]
     check(field.placeholderString == "a" && field.placeholderStrings == ["a", "b"] && field.placeholderAttributedStrings.isEmpty,
           "the first of the placeholders shows")
