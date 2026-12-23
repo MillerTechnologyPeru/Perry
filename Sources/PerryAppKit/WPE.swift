@@ -298,14 +298,15 @@ final class WPE: @unchecked Sendable {
         if let directory = WPE.extensionsDirectory, let context = contextGetDefault() {
             directory.withCString { setExtensionsDirectory(context, $0) }
             // The web process runs in a sandbox that shows it only what it is
-            // given: the extension's directory, and where the file really is
-            // when it's a link.
+            // given: the extension's directory, where the file really is when
+            // it's a link, and the Swift runtime's, which it is linked with.
             var places = [directory]
             if let real = realpath(directory + "/libPerryWebExtension.so", nil) {
                 let path = String(cString: real)
                 free(real)
                 if let slash = path.lastIndex(of: "/") { places.append(String(path[..<slash])) }
             }
+            if let runtime = WPE.directory(mapping: "/libswiftCore.so") { places.append(runtime) }
             for place in places { place.withCString { addPathToSandbox(context, $0, 1) } }
         }
     }
@@ -318,19 +319,23 @@ final class WPE: @unchecked Sendable {
 
     /// webkit-extensions beside this provider, if PerryWebExtension is there.
     private static var extensionsDirectory: String? {
-        // This provider's file, as the process maps it.
+        guard let directory = WPE.directory(mapping: "/libPerryAppKit.so").map({ $0 + "/webkit-extensions" }) else { return nil }
+        return access(directory + "/libPerryWebExtension.so", R_OK) == 0 ? directory : nil
+    }
+
+    /// The directory of a library this process maps, by the end of its path.
+    private static func directory(mapping library: String) -> String? {
         guard let maps = fopen("/proc/self/maps", "r") else { return nil }
         defer { fclose(maps) }
         var line = [CChar](repeating: 0, count: 4096)
         var path: String?
         while path == nil, fgets(&line, Int32(line.count), maps) != nil {
             let text = String(cString: line)
-            guard text.contains("/libPerryAppKit.so"), let start = text.firstIndex(of: "/") else { continue }
+            guard text.contains(library), let start = text.firstIndex(of: "/") else { continue }
             path = String(text[start...].filter { $0 != "\n" })
         }
         guard let path, let slash = path.lastIndex(of: "/") else { return nil }
-        let directory = String(path[..<slash]) + "/webkit-extensions"
-        return access(directory + "/libPerryWebExtension.so", R_OK) == 0 ? directory : nil
+        return String(path[..<slash])
     }
 
     /// Runs what GLib's main context has ready: WPE's replies, signals and
@@ -939,8 +944,18 @@ final class WebPage {
         evaluation.completion(.success(json.map { String(cString: $0) }))
     }
 
+    /// Work besides pages' that waits for GLib's context, on the main queue.
+    nonisolated(unsafe) private static var work = 0
+
+    static func beginWork() {
+        work += 1
+        schedule()
+    }
+
+    static func endWork() { work -= 1 }
+
     /// Runs GLib's context on the main queue, a frame's time apart, while
-    /// there are pages.
+    /// there are pages or other work.
     private static func schedule() {
         guard !scheduled else { return }
         scheduled = true
@@ -948,7 +963,7 @@ final class WebPage {
             WebPage.scheduled = false
             WPE.shared?.dispatch()
             WebPage.tick?()
-            if WebPage.count > 0 { WebPage.schedule() }
+            if WebPage.count > 0 || WebPage.work > 0 { WebPage.schedule() }
         }
     }
 
