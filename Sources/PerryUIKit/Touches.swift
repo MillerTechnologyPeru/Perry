@@ -679,7 +679,7 @@ enum Touches {
             return CGPoint(x: -fingerVelocity.x, y: -fingerVelocity.y)
         }
         if let coast = coasting, coast.view.objcObject == view.objcObject {
-            return CGPoint(x: -coast.deceleration.velocity.x, y: -coast.deceleration.velocity.y)
+            return CGPoint(x: CGFloat(-coast.deceleration.velocity.x), y: CGFloat(-coast.deceleration.velocity.y))
         }
         if let glide = gliding, glide.view.objcObject == view.objcObject, glide.duration > 0 {
             let remaining = max(1 - (Clock.now - glide.start) / glide.duration, 0)
