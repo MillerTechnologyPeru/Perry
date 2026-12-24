@@ -344,7 +344,7 @@ bool perry_exports_lookup(perry_loader *loader, perry_image *image, const char *
 
 // MARK: - Providers
 
-#include "provider_names.h"
+#include "native_frameworks.h"
 #define LIBOBJC "/usr/lib/libobjc.A.dylib"
 #define LIBM "/usr/lib/libm.dylib"
 #define CFNETWORK "/System/Library/Frameworks/CFNetwork.framework/CFNetwork"
@@ -544,6 +544,11 @@ perry_provider *perry_find_provider(perry_loader *loader, const char *install_na
     char short_name[256];
     if (!provider_short_name(install_name, short_name, sizeof(short_name)))
         return NULL;
+    // Its classes are the native frameworks', and a process has one of each.
+    if (loader->native_frameworks && replaced_by_native_frameworks(short_name)) {
+        perry_trace(PERRY_TRACE_LOAD, "no %s provider for %s beside the native frameworks", short_name, install_name);
+        return NULL;
+    }
     // WebKit's web views make URL requests of their own, as CFNetwork's
     // classes, which must start with the program.
     if (strstr(install_name, "/WebKit.framework/"))
@@ -572,6 +577,10 @@ perry_provider *perry_find_provider(perry_loader *loader, const char *install_na
     bool metal = strcmp(short_name, "Metal") == 0;
     const char *metal_setting = getenv("PERRY_METAL");
     if (metal && metal_setting && (strcmp(metal_setting, "0") == 0 || strcmp(metal_setting, "off") == 0)) {
+        if (loader->native_frameworks) {
+            perry_trace(PERRY_TRACE_LOAD, "Metal turned off by PERRY_METAL");
+            return NULL;
+        }
         perry_trace(PERRY_TRACE_LOAD, "Metal turned off by PERRY_METAL; QuartzCore answers for it");
         metal = false;
         snprintf(short_name, sizeof(short_name), "QuartzCore");
@@ -633,7 +642,7 @@ retry:
         perry_start_late_providers(loader);
         return provider;
     }
-    if (metal) {
+    if (metal && !loader->native_frameworks) {
         metal = false;
         snprintf(short_name, sizeof(short_name), "QuartzCore");
         goto retry;
@@ -1255,6 +1264,10 @@ perry_symbol perry_resolve(perry_loader *loader, perry_image *image, int ordinal
         perry_dependency *dep = &image->deps[ordinal - 1];
         library = dep->install_name;
         lookup_in_dependency(loader, dep, name, &sym, 0);
+        // What an umbrella has of a framework that is native here: Mac apps
+        // bind CTFont and CTLine to ApplicationServices.
+        if (!sym.found && strncmp(library, "/System/Library/", 16) == 0)
+            perry_native_frameworks_lookup(loader, name, &sym);
         // UIKit answers shared AppKit imports for Catalyst. AppKit still
         // owns functions and data that UIKit does not provide.
         if (!sym.found && !is_class && image->platform == PLATFORM_MACCATALYST &&
