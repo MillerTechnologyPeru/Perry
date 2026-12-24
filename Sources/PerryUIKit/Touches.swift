@@ -689,8 +689,8 @@ enum Touches {
         }
         if let wheel = wheelScroll, wheel.view.objcObject == view.objcObject {
             let offset = view.state.bounds.origin
-            return CGPoint(x: (wheel.target.x - offset.x) / wheelEase,
-                           y: (wheel.target.y - offset.y) / wheelEase)
+            return CGPoint(x: (wheel.target.x - offset.x) / CGFloat(wheelEase),
+                           y: (wheel.target.y - offset.y) / CGFloat(wheelEase))
         }
         return .zero
     }
