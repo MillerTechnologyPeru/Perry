@@ -26,7 +26,12 @@ public func SLSIsScreenWatcherPresent() -> Bool { false }
 @c(_CGSInputModifierKeyState)
 public func CGSInputModifierKeyState(_ connection: Int32, _ modifier: UInt32) -> Bool {
     guard modifier < 16 else { return false }
+    #if arch(arm)
+    // No CGEvent here, as there are no displays: iOS apps only (Displays.swift).
+    return false
+    #else
     return CGEventSourceFlagsState(1) & (UInt64(1) << (16 + modifier)) != 0
+    #endif
 }
 
 /// CGSNewConnection(attributes, &connection): another connection is this
@@ -172,7 +177,12 @@ public func CGSSetConnectionProperty(_ connection: Int32, _ target: Int32, _ key
 @c(_CGSGetActiveDisplayList)
 public func CGSGetActiveDisplayList(_ capacity: UInt32, _ displays: UnsafeMutablePointer<UInt32>?,
                                     _ count: UnsafeMutablePointer<UInt32>?) -> Int32 {
-    CGGetActiveDisplayList(capacity, displays, count)
+    #if arch(arm)
+    count?.pointee = 0
+    return 0
+    #else
+    return CGGetActiveDisplayList(capacity, displays, count)
+    #endif
 }
 
 /// CGSSetWindowType(connection, window, type): the kind of window the
@@ -191,7 +201,11 @@ public func CGSGetSystemBackgroundWindow(_ connection: Int32, _ display: UInt32,
 /// CGSGetDisplayBounds(display, &bounds): CGDisplayBounds's private form.
 @c(_CGSGetDisplayBounds)
 public func CGSGetDisplayBounds(_ display: UInt32, _ bounds: UnsafeMutablePointer<CGRect>?) -> Int32 {
+    #if arch(arm)
+    bounds?.pointee = CGRect()
+    #else
     bounds?.pointee = CGDisplayBounds(display)
+    #endif
     return 0
 }
 
