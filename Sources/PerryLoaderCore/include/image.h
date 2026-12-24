@@ -95,6 +95,7 @@ typedef struct perry_image {
     bool fixed_up;
     bool initialized;
     bool initializing;
+    bool searching;      // a symbol is being looked up in it for perry_native_frameworks_lookup
     bool map_notified;   // announced to the providers' image_map hooks
 } perry_image;
 
@@ -117,6 +118,7 @@ typedef struct perry_loader {
     char *swift_runtime_dir;    // Darwin's Swift runtime libraries (/usr/lib/swift), from PERRY_SWIFT_RUNTIME
     char *swift_runtime_base;   // macOS libraries shared with a Mac Catalyst runtime
     bool swift_runtime_split;  // one set of Swift frameworks per Mach-O platform
+    bool native_frameworks;     // AppKit and those under it are the runtime's Mach-O ones, not providers
 
     const char *darwin_root;    // a Mac OS X install, from PERRY_DARWIN_ROOT
     bool native;                // PERRY_NATIVE: libraries above the kernel boundary from darwin_root
@@ -244,6 +246,10 @@ typedef struct perry_symbol {
     bool found;
     bool weak_def;
 } perry_symbol;
+
+// With the native frameworks in use, finds a symbol in them: what an umbrella
+// (ApplicationServices, Cocoa) re-exports of a framework a provider had.
+bool perry_native_frameworks_lookup(perry_loader *loader, const char *name, perry_symbol *out);
 
 perry_symbol perry_resolve(perry_loader *loader, perry_image *image, int ordinal, const char *name, bool weak_import);
 /// Fills in the witness tables made for apps from libraries' resilient
