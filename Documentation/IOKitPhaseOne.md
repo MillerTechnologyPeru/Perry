@@ -125,7 +125,7 @@ load dependency (the SDK's libSpatial stub has no exports).
 
 CoreTransferable supplies the protocol metadata, Never witnesses and URL
 conformance imported by this SwiftUI build. Its representation implementation
-is deliberately limited; see `Darwin/Overlays/CoreTransferable/README.md` for supported
+is deliberately limited; see `Darwin/Frameworks/CoreTransferable/README.md` for supported
 operations and exclusions. Three native Swift Testing cases pass: URL data
 round-trip, invalid UTF-8 rejection, and directional conversion capabilities.
 
