@@ -194,7 +194,7 @@ let package = Package(
         .package(url: "https://github.com/PureSwift/Cairo.git", from: "1.4.0"),
         .package(url: "https://github.com/PureSwift/FontConfig.git", from: "2.0.0"),
         // Core Text's lines: shaping with HarfBuzz, directions and breaks.
-        .package(url: "https://github.com/PureSwift/swift-text.git", exact: "0.1.2"),
+        .package(url: "https://github.com/PureSwift/swift-text.git", exact: "0.1.9"),
         // Cacao's engine: the display list QuartzCore's layers are drawn as,
         // and its compositor on an SDL renderer; and its settings portal
         // client, which AppKit's appearance follows.
