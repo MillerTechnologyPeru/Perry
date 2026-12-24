@@ -162,20 +162,7 @@ struct DarwinFixtureTests {
     func matchesDarwin(_ name: String) throws {
         let result = try runPerry([DarwinFixtures.app(name).path], environment: DarwinFixtures.environment(name))
         #expect(result.status == 0, "\(result.stderr)")
-        var expected = try String(contentsOf: DarwinFixtures.reference(name), encoding: .utf8)
-        if name == "Typecase", !DarwinFixtures.isMacApp(name) {
-            // iOS's SDK lacks some of what the Mac app calls.
-            expected = expected.lines.filter { !$0.hasPrefix("macOS, ") }.map { $0 + "\n" }.joined()
-        }
-        if name == "Decal" {
-            // An Intel Mac's GPU has no PVRTC, which Perry decodes itself.
-            expected = expected.replacingOccurrences(of: "PVRTC: none, with an error", with: "PVRTC: 8 by 8")
-        }
-        if name == "AppKitColorPalette" {
-            // Perry's palette is macOS 27's, whose light under-page colour
-            // is opaque; CI's macOS 26 records a translucent grey.
-            expected = expected.replacingOccurrences(of: "\tunderPageBackgroundColor\t150\t150\t150\t229", with: "\tunderPageBackgroundColor\t246\t246\t246\t255")
-        }
+        let expected = try DarwinFixtures.expected(name)
         #expect(result.stdout == expected, "stderr: \(result.stderr)")
     }
 
@@ -270,6 +257,36 @@ enum DarwinFixtures {
             built($0) && FileManager.default.fileExists(atPath: reference($0).path) && swiftRuntime != nil
         }
     }
+
+    /// What a fixture prints on Darwin, but for the lines that are
+    /// another system version's or machine's than Perry's.
+    static func expected(_ name: String) throws -> String {
+        var expected = try String(contentsOf: reference(name), encoding: .utf8)
+        if name == "Typecase", !isMacApp(name) {
+            // iOS's SDK lacks some of what the Mac app calls.
+            expected = expected.lines.filter { !$0.hasPrefix("macOS, ") }.map { $0 + "\n" }.joined()
+        }
+        if name == "Decal" {
+            // An Intel Mac's GPU has no PVRTC, which Perry decodes itself.
+            expected = expected.replacingOccurrences(of: "PVRTC: none, with an error", with: "PVRTC: 8 by 8")
+        }
+        if name == "AppKitColorPalette" {
+            // Perry's palette is macOS 27's, whose light under-page colour
+            // is opaque; CI's macOS 26 records a translucent grey.
+            expected = expected.replacingOccurrences(of: "\tunderPageBackgroundColor\t150\t150\t150\t229", with: "\tunderPageBackgroundColor\t246\t246\t246\t255")
+        }
+        return expected
+    }
+
+    /// Whether the Swift runtime has the native AppKit (Scripts/build-native-frameworks.sh).
+    static var hasNativeAppKit: Bool {
+        let file = "platforms/macos/NativeFrameworks/AppKit.framework/AppKit"
+        return swiftRuntime.map { FileManager.default.fileExists(atPath: $0.appending(path: file).path) } ?? false
+    }
+
+    /// The AppKit fixtures that link nothing only the providers have, so
+    /// they run on the native AppKit and its frameworks.
+    static let nativeAppKit = ["AppKitAppearance", "AppKitColorEffects", "AppKitColorPalette", "AppKitColorSpaces", "Overture"] + appKitSwift
 
     /// Prism's scenes. Its texts scene is left out until there is a
     /// CATextLayer to draw.
