@@ -7,7 +7,7 @@ import PerryObjCInterop
 // be made. Requests still answer, later on the main queue, as StoreKit's
 // do: a program that waits for the store to answer before it goes on
 // (Unity's purchasing code, which Temple Run waits for while it loads) goes
-// on. StoreKit 2's Swift API is Darwin/StoreKit. PerryProviderPlugin
+// on. StoreKit 2's Swift API is Darwin/Overlays/StoreKit. PerryProviderPlugin
 // generates the entry points from the module's Objective-C declarations;
 // this file binds libobjc and libdispatch first.
 

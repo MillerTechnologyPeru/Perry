@@ -4,8 +4,7 @@ import Foundation
 import PackageDescription
 
 // PERRY_CLOUDKIT_MISTKIT=1 builds CloudKit's MistKit backend, which talks to CloudKit Web Services when
-// PERRY_CLOUDKIT_API_TOKEN is set. It stays out of the package graph otherwise: MistKit needs swift-crypto 4,
-// which every other build would resolve to as well.
+// PERRY_CLOUDKIT_API_TOKEN is set. It stays out of the package graph otherwise.
 let mistKit = Context.environment["PERRY_CLOUDKIT_MISTKIT"] == "1"
 let mediaAudioToolbox = Context.environment["PERRY_AUDIO_TOOLBOX"] == "1"
 
@@ -177,10 +176,9 @@ let package = Package(
         .package(url: "https://github.com/swiftlang/swift-syntax.git", "603.0.1"..<"605.0.0"),
         .package(url: "https://github.com/PureSwift/CoreModel.git", from: "2.11.0"),
         .package(url: "https://github.com/PureSwift/CoreModel-SQLite.git", from: "0.3.3"),
-        // CryptoKit's API with its own BoringSSL, and X.509, for Security.
-        // MistKit needs swift-crypto 4, which the default builds keep clear of.
-        mistKit ? .package(url: "https://github.com/apple/swift-crypto.git", "3.15.0"..<"5.0.0")
-            : .package(url: "https://github.com/apple/swift-crypto.git", from: "3.15.0"),
+        // CryptoKit's API with its own BoringSSL, and X.509, for Security. The frameworks' SecurityPrivate, built
+        // off Apple platforms, needs swift-crypto 4.
+        .package(url: "https://github.com/apple/swift-crypto.git", "3.15.0"..<"5.0.0"),
         .package(url: "https://github.com/apple/swift-certificates.git", from: "1.21.0"),
         // SpriteKit's physics (Box2D v3 in Swift), keyframes, timing curves and particles, shared with swift-sprite.
         .package(url: "https://github.com/PureSwift/swift-sprite.git", branch: "master"),
@@ -926,12 +924,9 @@ let package = Package(
 )
 
 // The portable framework modules have no dependency on Perry's Objective-C
-// runtime. Use the same implementation behind both frameworks' ABI adapters.
-if let path = Context.environment["PERRY_FRAMEWORKS_PATH"] {
-    package.dependencies.append(.package(name: "frameworks", path: path, traits: []))
-} else {
-    package.dependencies.append(.package(url: "https://github.com/TunkiOS/frameworks.git", branch: "main", traits: []))
-}
+// runtime. Use the same implementation behind both frameworks' ABI adapters:
+// the Darwin submodule's, or the checkout PERRY_FRAMEWORKS_PATH names.
+package.dependencies.append(.package(name: "frameworks", path: Context.environment["PERRY_FRAMEWORKS_PATH"] ?? "Darwin", traits: []))
 
 // CoreMIDI uses Media's MIDI transport. The other Media providers are optional.
 package.dependencies.append(.package(url: "https://github.com/PureSwift/Media.git", branch: "master"))
@@ -994,6 +989,20 @@ if Context.environment["PERRY_SYSTEM_PACKAGES"] == "1" {
     }
 }
 
+// swift-java, which swift-hardware asks for on every platform and Perry's Android libraries use. Cacao asks for
+// swift-syntax 604 and Perry for swift-subprocess 1.0, which swiftlang's main doesn't accept yet: PureSwift's fork does
+// (swiftlang/swift-java#1011). PERRY_ANDROID_SWIFTJAVA is a local copy to build against instead.
+if let swiftJava = Context.environment["PERRY_ANDROID_SWIFTJAVA"] {
+    package.dependencies.append(.package(path: swiftJava))
+} else {
+    package.dependencies.append(.package(url: "https://github.com/PureSwift/swift-java.git", branch: "main"))
+}
+
+// swift-android-native, which Perry's Android libraries use and PureSwift/Android (through swift-hardware) asks for
+// on every platform. Its 2.1.1 adds an AndroidMedia target, which PureSwift/Android also has, and target names must
+// be unique in a package graph: stay on 2.1.0 until one of them renames it.
+package.dependencies.append(.package(url: "https://github.com/swift-android-sdk/swift-android-native.git", exact: "2.1.0"))
+
 // PERRY_ANDROID=1 keeps the loader and the libraries it runs on, for the Swift SDK for Android: SwiftPM
 // checks every target and product, and the rest need Linux libraries Android does not have.
 if Context.environment["PERRY_ANDROID"] == "1" {
@@ -1031,7 +1040,6 @@ if Context.environment["PERRY_ANDROID"] == "1" {
         kept.insert("CPerryAndroidBluetooth")
     }
     // Logging goes to logcat through swift-android-native's AndroidLogging: NSLog, CFLog, os_log and AppKit's warnings.
-    package.dependencies.append(.package(url: "https://github.com/swift-android-sdk/swift-android-native.git", from: "2.1.0"))
     for target in package.targets where ["PerryFoundation", "PerryDispatch", "PerryAppKit"].contains(target.name) {
         target.dependencies.append(.product(name: "AndroidLogging", package: "swift-android-native", condition: .when(traits: ["Android"])))
     }
@@ -1086,13 +1094,7 @@ if Context.environment["PERRY_ANDROID"] == "1" {
     } else {
         package.dependencies.append(.package(url: "https://github.com/PureSwift/Android.git", branch: "master"))
     }
-    // AppKit's native views on Android (AndroidViewHost) call Android's View classes through swift-java. It asks for
-    // swift-syntax 603 and Cacao for 604: PERRY_ANDROID_SWIFTJAVA is a copy that accepts both.
-    if let swiftJava = Context.environment["PERRY_ANDROID_SWIFTJAVA"] {
-        package.dependencies.append(.package(path: swiftJava))
-    } else {
-        package.dependencies.append(.package(url: "https://github.com/swiftlang/swift-java.git", branch: "main"))
-    }
+    // AppKit's native views on Android (AndroidViewHost) call Android's View classes through swift-java.
     for target in package.targets where target.name == "PerryAppKit" {
         target.dependencies.append(.product(name: "SwiftJavaStatic", package: "swift-java"))
     }

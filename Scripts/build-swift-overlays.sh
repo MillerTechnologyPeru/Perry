@@ -6,7 +6,8 @@
 # an empty directory or one containing that source-built standard library.
 #
 # Both architectures get the overlays written from the SDKs' interfaces
-# (Darwin/<Module>/README.md), System from swift-system's sources
+# (Overlays/<Module>/README.md and the Darwin submodule's
+# Darwin/Overlays/<Module>/README.md), System from swift-system's sources
 # (Scripts/build-system.sh), and Darwin's split names
 # (libswift_DarwinFoundation1.dylib and the rest) as links to
 # libswiftDarwin.dylib, which defines all their symbols.
@@ -28,8 +29,8 @@
 # end (and in the job's summary on GitHub Actions). Foundation's and
 # SwiftUI's builds fetch their pinned packages from github.com (and
 # SwiftPM swift-syntax's prebuilt macro support from download.swift.org),
-# into .build/perry-foundation and .build/perry-swiftui; nothing needs a
-# simulator.
+# into the Darwin submodule's .build/foundation and .build/swiftui; nothing
+# needs a simulator.
 #
 # Usage: Scripts/build-swift-overlays.sh [output directory] [arm64|x86_64]
 #   default output: .build/perry-swift-runtime (arm64),
@@ -83,7 +84,7 @@ catalyst() { step "$1 (Mac Catalyst)" env PERRY_OVERLAY_PLATFORM=macosx PERRY_OV
 
 # The overlays Scripts/build-overlay.sh builds for both, written from the
 # SDKs' interfaces, and those for macOS alone: AppKit, CreateML and XCTest
-# are macOS's own (Darwin/<Module>/platform), and the iPhoneOS SDK has no
+# are macOS's own (their platform files), and the iPhoneOS SDK has no
 # Swift library of IOKit, OpenCL or SafariServices.
 overlays=(AVFoundation Accelerate CloudKit Compression Contacts CoreAudio CoreData CoreFoundation CoreGraphics
           CoreImage CoreLocation CoreMedia CoreText CryptoTokenKit Darwin Dispatch GLKit GameplayKit Intents

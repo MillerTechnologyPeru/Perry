@@ -1,15 +1,20 @@
 #!/bin/bash
-# Builds a Swift overlay of Perry's on a Mac with Xcode: Darwin/<Module>/Sources
-# compiled as the Swift module <Module> over the SDK's Objective-C or C
-# headers of the same name, as Apple builds its overlays, for iOS arm64 with
-# library evolution, and linked as libswift<Module>.dylib in the directory
-# given: the Swift runtime's (PERRY_SWIFT_RUNTIME), where the loader looks
-# up a framework's Swift symbols.
+# Builds a Swift overlay on a Mac with Xcode, as libswift<Module>.dylib in
+# the directory given: the Swift runtime's (PERRY_SWIFT_RUNTIME), where the
+# loader looks up a framework's Swift symbols.
 #
-# An overlay of additions (Darwin/<Name>/module-name names the module it
-# adds to) is Swift API newer than that module's overlay: it is compiled
-# as that module, for its symbols, and linked as libswift<Name>.dylib,
-# which the loader looks in after the module's overlay.
+# Perry's own overlays, those over a framework Perry's providers implement
+# (Overlays/<Module>), are built here: Overlays/<Module>/Sources compiled as
+# the Swift module <Module> over the SDK's Objective-C or C headers of the
+# same name, as Apple builds its overlays, for iOS arm64 with library
+# evolution. Every other overlay is darwin-frameworks' (Darwin/Overlays/<Module>),
+# built by its own Scripts/build-overlay.sh, with PERRY_OVERLAY_PLATFORM and
+# PERRY_OVERLAY_TARGET passed on as its OVERLAY_PLATFORM and OVERLAY_TARGET.
+#
+# An overlay of additions (<Module>/module-name names the module it adds to)
+# is Swift API newer than that module's overlay: it is compiled as that
+# module, for its symbols, and linked as libswift<Name>.dylib, which the
+# loader looks in after the module's overlay.
 #
 # Usage: [PERRY_OVERLAY_PLATFORM=macosx] [PERRY_OVERLAY_TARGET=<triple>] Scripts/build-overlay.sh <Module> [output directory]
 #   default output: .build/perry-swift-runtime
@@ -20,14 +25,23 @@ cd "$(dirname "$0")/.."
 
 module=$1
 out=${2:-.build/perry-swift-runtime}
+src=Overlays/$module
+if [ ! -d "$src/Sources" ]; then
+    [ -d "Darwin/Overlays/$module/Sources" ] || { echo "$module: no overlay in Overlays or Darwin/Overlays" >&2; exit 1; }
+    mkdir -p "$out"
+    out=$(cd "$out" && pwd)
+    exec env ${PERRY_OVERLAY_PLATFORM:+OVERLAY_PLATFORM=$PERRY_OVERLAY_PLATFORM} \
+        ${PERRY_OVERLAY_TARGET:+OVERLAY_TARGET=$PERRY_OVERLAY_TARGET} \
+        Darwin/Scripts/build-overlay.sh "$module" "$out"
+fi
 work=.build/perry-overlays/$module
 swift_module=$module
-[ -f "Darwin/$module/module-name" ] && swift_module=$(tr -d '[:space:]' < "Darwin/$module/module-name")
-# A macOS overlay (Darwin/<Module>/platform says macosx) is built over the
+[ -f "$src/module-name" ] && swift_module=$(tr -d '[:space:]' < "$src/module-name")
+# A macOS overlay (<Module>/platform says macosx) is built over the
 # macOS SDK, for Mac apps; PERRY_OVERLAY_PLATFORM=macosx builds any other
 # for them too (CryptoKit for a Mac app's runtime directory).
 platform=iphoneos
-[ -f "Darwin/$module/platform" ] && platform=$(tr -d '[:space:]' < "Darwin/$module/platform")
+[ -f "$src/platform" ] && platform=$(tr -d '[:space:]' < "$src/platform")
 platform=${PERRY_OVERLAY_PLATFORM:-$platform}
 sdk=$(darwin_sdk "$platform")
 target=arm64-apple-ios18.0
@@ -37,17 +51,17 @@ target=arm64-apple-ios18.0
 target=${PERRY_OVERLAY_TARGET:-$target}
 mkdir -p "$work" "$out"
 
-# Declarations the SDK's public headers lack, in Darwin/<Module>/include.
+# Declarations the SDK's public headers lack, in <Module>/include.
 includes=()
-[ -d "Darwin/$module/include" ] && includes=(-I "Darwin/$module/include")
+[ -d "$src/include" ] && includes=(-I "$src/include")
 
-# Compiler flags of the module's own, one per line, in Darwin/<Module>/swiftc-flags.
+# Compiler flags of the module's own, one per line, in <Module>/swiftc-flags.
 # $PLATFORM_DIR in one is the SDK's platform directory, the selected
 # Xcode's (XCTest's frameworks are there, not in the SDK).
 platform_dir=$(darwin_platform_path "$platform")
 flags=()
-if [ -f "Darwin/$module/swiftc-flags" ]; then
-    while IFS= read -r flag; do [ -n "$flag" ] && flags+=("${flag//\$PLATFORM_DIR/$platform_dir}"); done < "Darwin/$module/swiftc-flags"
+if [ -f "$src/swiftc-flags" ]; then
+    while IFS= read -r flag; do [ -n "$flag" ] && flags+=("${flag//\$PLATFORM_DIR/$platform_dir}"); done < "$src/swiftc-flags"
 fi
 
 # Mac Catalyst's frameworks and Swift modules are under the macOS SDK's
@@ -69,16 +83,16 @@ for dir in "$sdk/System/Library/Frameworks" "$sdk/System/iOSSupport/System/Libra
 done
 
 sources=()
-while IFS= read -r file; do sources+=("$file"); done < <(find "Darwin/$module/Sources" -name '*.swift' | sort)
+while IFS= read -r file; do sources+=("$file"); done < <(find "$src/Sources" -name '*.swift' | sort)
 
-# C in Darwin/<Module>/Sources, for what Swift cannot call itself (a C
+# C in <Module>/Sources, for what Swift cannot call itself (a C
 # function's variadic arguments), linked into the same library.
 objects=()
 while IFS= read -r file; do
     object=$work/$(basename "${file%.c}").o
     darwin_clang "$platform" -target "$target" -isysroot "$sdk" -O2 -fPIC ${c_flags[@]+"${c_flags[@]}"} -c "$file" -o "$object"
     objects+=("$object")
-done < <(find "Darwin/$module/Sources" -name '*.c' | sort)
+done < <(find "$src/Sources" -name '*.c' | sort)
 
 darwin_swiftc "$platform" -target "$target" -sdk "$sdk" \
     -module-name "$swift_module" -parse-as-library -import-underlying-module \

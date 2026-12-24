@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds Perry's MarketplaceKit with Xcode's SDKs: Darwin/MarketplaceKit,
+# Builds Perry's MarketplaceKit with Xcode's SDKs: Darwin/Overlays/MarketplaceKit,
 # the part of Apple's MarketplaceKit.framework that apps' libraries ask
 # where the app was installed from (AppDistributor). It is compiled for iOS
 # arm64 as the module MarketplaceKit with library evolution, so apps built
@@ -23,7 +23,7 @@ mkdir -p "$work" "$out/MarketplaceKit.framework"
 darwin_swiftc iphoneos -target "$target" -sdk "$sdk" -module-name MarketplaceKit -parse-as-library \
     -enable-library-evolution -O -emit-library \
     -emit-module -emit-module-path "$work/MarketplaceKit.swiftmodule" \
-    $(find Darwin/MarketplaceKit/Sources -name '*.swift' | sort) \
+    $(find Darwin/Overlays/MarketplaceKit/Sources -name '*.swift' | sort) \
     -Xlinker -install_name -Xlinker /System/Library/Frameworks/MarketplaceKit.framework/MarketplaceKit \
     -Xlinker -not_for_dyld_shared_cache \
     -o "$out/MarketplaceKit.framework/MarketplaceKit"

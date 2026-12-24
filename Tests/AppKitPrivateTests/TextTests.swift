@@ -6,12 +6,12 @@ import Testing
 // against the system's AppKit.
 
 @Test func keyBindingCommands() {
-    #expect(KeyBindings.command(characters: "\r", modifiers: []) == "insertNewline:")
-    #expect(KeyBindings.command(characters: "\u{7F}", modifiers: []) == "deleteBackward:")
-    #expect(KeyBindings.command(characters: "\u{F702}", modifiers: [.shift]) == "moveLeftAndModifySelection:")
-    #expect(KeyBindings.command(characters: "A", modifiers: [.control]) == "moveToBeginningOfParagraph:")
-    #expect(KeyBindings.command(characters: "a", modifiers: []) == nil)
-    #expect(KeyBindings.command(characters: "ab", modifiers: []) == nil)
+    #expect(KeyBindings.commands(characters: "\r", modifiers: []) == ["insertNewline:"])
+    #expect(KeyBindings.commands(characters: "\u{7F}", modifiers: []) == ["deleteBackward:"])
+    #expect(KeyBindings.commands(characters: "\u{F702}", modifiers: [.shift]) == ["moveLeftAndModifySelection:"])
+    #expect(KeyBindings.commands(characters: "A", modifiers: [.control]) == ["moveToBeginningOfParagraph:"])
+    #expect(KeyBindings.commands(characters: "a", modifiers: []) == [])
+    #expect(KeyBindings.commands(characters: "ab", modifiers: []) == [])
 }
 
 @Test func keyBindingText() {

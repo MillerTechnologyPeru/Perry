@@ -1,6 +1,0 @@
--F
-$PLATFORM_DIR/Developer/Library/Frameworks
--framework
-XCTest
--Xlinker
--not_for_dyld_shared_cache

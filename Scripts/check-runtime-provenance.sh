@@ -4,7 +4,8 @@
 # built for a simulator, or for a deployment target other than the ones the
 # builds ask for. The iOS Simulator's libraries say iossimulator, and
 # Xcode's Swift 5.0 overlays iOS 7.0 or macOS 10.9; a source build's say
-# iOS 18.0, macOS 15.0 or Mac Catalyst 18.0. A link (one of Darwin's split
+# iOS 18.0, macOS 15.0 or Mac Catalyst 18.0, but for the few listed below
+# that are built for another release. A link (one of Darwin's split
 # names) must lead to a library in the directory.
 #
 # It reads the load commands itself, so it runs on a Mac or in Linux.
@@ -52,6 +53,11 @@ IOS_15_FRAMEWORKS = {
     "Accessibility.framework/Accessibility",
     "Combine.framework/Combine",
     "MarketplaceKit.framework/MarketplaceKit",
+}
+# swift-foundation's sources need the 26.0 releases, so Scripts/build-foundation.sh builds for them.
+FOUNDATIONS = {
+    ("platforms/ios/libswiftFoundation.dylib", "ios", "26.0"),
+    ("platforms/macos/libswiftFoundation.dylib", "macos", "26.0"),
 }
 
 def version(packed):
@@ -123,7 +129,9 @@ for root, dirs, files in os.walk(directory):
                     platform == "ios" and minos == "15.0"
                     and name.removeprefix("platforms/ios/") in IOS_15_FRAMEWORKS
                 )
-                if platform.endswith("simulator") or (minos not in wanted.get(platform, ()) and not older_ios_framework):
+                known = (minos in wanted.get(platform, ()) or older_ios_framework
+                         or (name, platform, minos) in FOUNDATIONS)
+                if platform.endswith("simulator") or not known:
                     reasons.append("%s: %s %s" % (arch, platform, minos))
         if name.endswith("/SwiftUI.framework/SwiftUI"):
             swiftui[name] = variants
