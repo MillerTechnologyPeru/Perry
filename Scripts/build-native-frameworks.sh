@@ -7,7 +7,8 @@
 #
 # Core Text's engine is over FontConfig, FreeType and HarfBuzz, which are
 # built as Mach-O too and put beside it. That needs meson, ninja and
-# pkg-config. AppKit is built against TunkiPlatform's C headers, those of the
+# pkg-config. FreeType is built without Apple's libhvf, which draws fonts
+# that have an hvgl table: there is no such library here. AppKit is built against TunkiPlatform's C headers, those of the
 # version in Package.resolved, or of the checkout TKP_INCLUDE names.
 #
 # Usage: Scripts/build-native-frameworks.sh [output directory] [arm64|x86_64]
@@ -44,7 +45,7 @@ print(next(pin["state"]["revision"] for pin in pins if pin["location"].lower().e
     export TKP_INCLUDE=$platform/include
 fi
 
-fonts=$("$PWD/Darwin/Scripts/build-font-libraries.sh" "$target")
+fonts=$(FONT_LIBRARIES_HVF=disabled "$PWD/Darwin/Scripts/build-font-libraries.sh" "$target")
 export PKG_CONFIG_PATH="$fonts${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 fonts=$(dirname "$fonts")
 
@@ -75,6 +76,10 @@ for file in "$engine/CoreTextPrivate" "${libraries[@]/#/$engine/}"; do
     codesign --force --sign - "$file" 2>/dev/null
     if otool -L "$file" | tail -n +2 | grep -F "$PWD"; then
         echo "$file links a library of the build directory" >&2
+        exit 1
+    fi
+    if otool -L "$file" | tail -n +2 | grep -F libhvf; then
+        echo "$file links libhvf, which has no provider" >&2
         exit 1
     fi
 done
