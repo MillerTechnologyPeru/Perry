@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds Perry's Combine with Xcode's SDKs: Darwin/Overlays/Combine, OpenCombine
+# Builds Perry's Combine with Xcode's SDKs: Darwin/Frameworks/Combine, OpenCombine
 # made to stand in for Apple's Combine.framework. It is compiled for iOS
 # arm64 as the module Combine with library evolution, so apps built
 # against Apple's bind to it by the same Swift symbols, and installed as
@@ -22,14 +22,14 @@ sdk=$(darwin_sdk "$platform")
 target=${PERRY_OVERLAY_TARGET:-arm64-apple-ios15.0}
 mkdir -p "$work" "$out/Combine.framework"
 
-src=Darwin/Overlays/Combine
+src=Darwin/Frameworks/Combine
 darwin_clang "$platform" -target "$target" -isysroot "$sdk" -O2 \
-    -I "$src/include" -c "$src/Sources/CombineHelpers.c" -o "$work/helpers.o"
+    -I "$src/InternalHeaders" -c "$src/Sources/CombineHelpers.c" -o "$work/helpers.o"
 
 darwin_swiftc "$platform" -target "$target" -sdk "$sdk" -module-name Combine -parse-as-library \
     -enable-library-evolution -O -emit-library \
     -emit-module -emit-module-path "$work/Combine.swiftmodule" \
-    -I "$src/include" \
+    -I "$src/InternalHeaders" \
     $(find "$src/Sources" -name '*.swift' | sort) "$work/helpers.o" \
     -Xlinker -install_name -Xlinker /System/Library/Frameworks/Combine.framework/Combine -Xlinker -not_for_dyld_shared_cache \
     -o "$out/Combine.framework/Combine"
