@@ -704,20 +704,21 @@ static bool provider_lookup(perry_loader *loader, perry_provider *provider, cons
     }
 #endif
     // Darwin's libc names variants of functions after their ABI ($INODE64,
-    // $DARWIN_EXTSN, $UNIX2003, $1050) on x86 and ppc, and the cancellation-free
-    // ones ($NOCANCEL) everywhere. Providers have the current ABI, under the
-    // plain name.
+    // $UNIX2003, $1050) on x86 and ppc. Two kinds are on every architecture:
+    // the cancellation-free ones ($NOCANCEL), and the ones with Darwin's
+    // extensions ($DARWIN_EXTSN), which is the only name arm64 programs
+    // call syslog by. Providers have the current ABI, under the plain name.
     const char *variant = sym ? NULL : strchr(name, '$');
     if (variant) {
         static const char *const suffixes[] = {
 #if defined(__x86_64__) || defined(__i386__)
-            "$INODE64", "$DARWIN_EXTSN", "$UNIX2003", "$1050",
+            "$INODE64", "$UNIX2003", "$1050",
 #elif defined(__powerpc__)
             // $LDBL128: the 128-bit long double of Mac OS X 10.4's GCC 4,
             // which libSystem's formatting functions take.
-            "$DARWIN_EXTSN", "$UNIX2003", "$1050", "$LDBL128",
+            "$UNIX2003", "$1050", "$LDBL128",
 #endif
-            "$NOCANCEL"
+            "$DARWIN_EXTSN", "$NOCANCEL"
         };
         for (size_t i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); i++) {
             if (strncmp(variant, suffixes[i], strlen(suffixes[i])) != 0)
