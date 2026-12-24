@@ -7,7 +7,10 @@
 # (Overlays/<Module>), are built here: Overlays/<Module>/Sources compiled as
 # the Swift module <Module> over the SDK's Objective-C or C headers of the
 # same name, as Apple builds its overlays, for iOS arm64 with library
-# evolution. Every other overlay is darwin-frameworks' (Darwin/Overlays/<Module>),
+# evolution. So is the Swift API darwin-frameworks keeps in a framework of
+# its own (Darwin/Frameworks/<Module>/Sources/Overlay, with the framework's
+# swiftc-flags), where the loader looks for it in a library of this name:
+# WebKit's. Every other overlay is darwin-frameworks' (Darwin/Overlays/<Module>),
 # built by its own Scripts/build-overlay.sh, with PERRY_OVERLAY_PLATFORM and
 # PERRY_OVERLAY_TARGET passed on as its OVERLAY_PLATFORM and OVERLAY_TARGET.
 #
@@ -26,8 +29,13 @@ cd "$(dirname "$0")/.."
 module=$1
 out=${2:-.build/perry-swift-runtime}
 src=Overlays/$module
-if [ ! -d "$src/Sources" ]; then
-    [ -d "Darwin/Overlays/$module/Sources" ] || { echo "$module: no overlay in Overlays or Darwin/Overlays" >&2; exit 1; }
+swift_sources=$src/Sources
+if [ ! -d "$src/Sources" ] && [ -d "Darwin/Frameworks/$module/Sources/Overlay" ]; then
+    # Its include directory is the framework's own headers, not additions to the SDK's.
+    src=Darwin/Frameworks/$module
+    swift_sources=$src/Sources/Overlay
+elif [ ! -d "$src/Sources" ]; then
+    [ -d "Darwin/Overlays/$module/Sources" ] || { echo "$module: no overlay in Overlays, Darwin/Overlays or Darwin/Frameworks" >&2; exit 1; }
     mkdir -p "$out"
     out=$(cd "$out" && pwd)
     exec env ${PERRY_OVERLAY_PLATFORM:+OVERLAY_PLATFORM=$PERRY_OVERLAY_PLATFORM} \
@@ -53,7 +61,7 @@ mkdir -p "$work" "$out"
 
 # Declarations the SDK's public headers lack, in <Module>/include.
 includes=()
-[ -d "$src/include" ] && includes=(-I "$src/include")
+[ "$swift_sources" = "$src/Sources" ] && [ -d "$src/include" ] && includes=(-I "$src/include")
 
 # Compiler flags of the module's own, one per line, in <Module>/swiftc-flags.
 # $PLATFORM_DIR in one is the SDK's platform directory, the selected
@@ -83,7 +91,7 @@ for dir in "$sdk/System/Library/Frameworks" "$sdk/System/iOSSupport/System/Libra
 done
 
 sources=()
-while IFS= read -r file; do sources+=("$file"); done < <(find "$src/Sources" -name '*.swift' | sort)
+while IFS= read -r file; do sources+=("$file"); done < <(find "$swift_sources" -name '*.swift' | sort)
 
 # C in <Module>/Sources, for what Swift cannot call itself (a C
 # function's variadic arguments), linked into the same library.
@@ -92,7 +100,7 @@ while IFS= read -r file; do
     object=$work/$(basename "${file%.c}").o
     darwin_clang "$platform" -target "$target" -isysroot "$sdk" -O2 -fPIC ${c_flags[@]+"${c_flags[@]}"} -c "$file" -o "$object"
     objects+=("$object")
-done < <(find "$src/Sources" -name '*.c' | sort)
+done < <(find "$swift_sources" -name '*.c' | sort)
 
 darwin_swiftc "$platform" -target "$target" -sdk "$sdk" \
     -module-name "$swift_module" -parse-as-library -import-underlying-module \
