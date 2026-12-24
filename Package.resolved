@@ -1,5 +1,5 @@
 {
-  "originHash" : "dd45193c521cf6991e19fcbeb4ebcd2b7903ae7ae600dd8cebb0a9e7b0a06c33",
+  "originHash" : "73c7e09a6f7f4f9b3d5921adf3a7c6e5728e3d2889748b2389e39fd2c7b4d2da",
   "pins" : [
     {
       "identity" : "android",
@@ -123,8 +123,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/TunkiOS/Platform.git",
       "state" : {
-        "revision" : "d2023e634ea54babc2246f31e31df8531cd449d2",
-        "version" : "0.2.1"
+        "revision" : "d2023e634ea54babc2246f31e31df8531cd449d2"
       }
     },
     {
