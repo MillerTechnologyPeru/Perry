@@ -119,7 +119,7 @@ enum KeyCodes {
 /// the place in that window, not on the screen.
 enum PointerWindow {
     nonisolated(unsafe) static weak var last: NSWindow?
-    private static let placesUnknown = SDL.currentVideoDriver == "wayland"
+    static let placesUnknown = SDL.currentVideoDriver == "wayland"
 
     static var current: NSWindow? {
         guard let window = last, window.sdlWindow != nil, placesUnknown else { return nil }
