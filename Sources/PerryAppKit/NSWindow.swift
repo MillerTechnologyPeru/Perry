@@ -222,6 +222,8 @@ open class NSWindow: NSResponder {
     /// The height of the strips above the content view: the window is that
     /// much taller than the content view, which keeps its size.
     var appliedChrome: CGFloat = 0
+    /// The part of it that is the menu strip.
+    private var appliedMenuStrip: CGFloat = 0
     /// The view -enterFullScreenMode:withOptions: put in full screen.
     var fullScreenView: NSView?
 
@@ -412,13 +414,20 @@ open class NSWindow: NSResponder {
         let delta = toolbarStrip + menuStrip - appliedChrome
         if delta != 0 {
             appliedChrome += delta
+            // The strips take their room downward, the window's top edge
+            // staying. Where a program isn't told its windows' places
+            // (Wayland), the menu strip takes its room upward instead, as a
+            // title bar does: the content stays at the origin the program
+            // gave the window, which it goes on counting from.
+            let lowered = PointerWindow.placesUnknown ? delta - (menuStrip - appliedMenuStrip) : delta
+            appliedMenuStrip = menuStrip
             // The content view doesn't grow with the window even for the
             // moment: a delegate that lays it out in -windowDidResize: reads
             // its height (NetNewsWire's Subscribe window).
             let content = contentView
             let mask = content?.autoresizingMask ?? 0
             content?.autoresizingMask = 0
-            place(CGRect(x: frame.minX, y: frame.minY - delta, width: frame.width, height: frame.height + delta))
+            place(CGRect(x: frame.minX, y: frame.minY - lowered, width: frame.width, height: frame.height + delta))
             content?.autoresizingMask = mask
         }
         let contentHeight = frame.height - appliedChrome
@@ -1781,8 +1790,15 @@ open class NSWindow: NSResponder {
         let rect = Screens.flip(CGRect(x: CGFloat(x) / coordinates, y: CGFloat(y) / coordinates,
                                        width: CGFloat(size.width) / coordinates, height: CGFloat(size.height) / coordinates))
         let old = frame
-        // A popup is placed from its parent, and goes with it.
-        frame = isPopup ? CGRect(x: old.minX, y: old.maxY - rect.height, width: rect.width, height: rect.height) : rect
+        // A popup is placed from its parent, and goes with it. Wayland
+        // doesn't tell a program where its windows are, and SDL then gives
+        // the screen's corner: there a window keeps the origin the program
+        // gave it, which is the place the program goes on counting from.
+        if isPopup {
+            frame = CGRect(x: old.minX, y: old.maxY - rect.height, width: rect.width, height: rect.height)
+        } else {
+            frame = PointerWindow.placesUnknown ? CGRect(origin: old.origin, size: rect.size) : rect
+        }
         if rect.size != old.size { contentResized() }
         if frame.origin != old.origin { notify("windowDidMove:", Constants.NSWindowDidMoveNotification) }
     }
