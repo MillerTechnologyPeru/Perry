@@ -24,7 +24,7 @@ multisampling, storage image formats and so on).
 | Compute kernels without function constants or stage input | yes | made as pipeline states |
 | Kernels that need constants or a descriptor | no | replayed from the manifest |
 | Render pipelines | no: formats and vertex layout are in the app's code | replayed from the manifest |
-| Source passed to `newLibraryWithSource:` | no | unchanged: compiled on a Mac (`SourceCache`) |
+| Source passed to `newLibraryWithSource:` | no | compiled when the app passes it, and kept ([metal-source.md](../metal-source.md)) |
 
 So the first launch of a game prepares its kernels and checks its libraries, and
 render pipelines are prepared from the second launch on, or on the first when a
@@ -207,7 +207,8 @@ app finds them in 0 ms; the third and fourth say nothing and write nothing.
 
 Not covered: a library the app makes from source (`newLibraryWithSource:`), as
 Pocket Mortys does, has no file for the helper to find; such an app needs its
-compiled libraries supplied, as the section on Pocket Mortys says.
+compiled libraries supplied, as the section on Pocket Mortys says. (Since then
+Perry compiles source itself: see [metal-source.md](../metal-source.md).)
 
 ## Phase 5: measured
 
@@ -292,7 +293,9 @@ So for a Unity game like this, discovery from the bundle finds nothing, and
 Linux cannot compile what the app passes. Preparing it needs the compiled
 libraries supplied with the manifest (keyed as `SourceCache` keys them), or a
 Metal Shading Language compiler that runs on Linux. A first launch with neither
-cannot be prepared.
+cannot be prepared. Perry has that compiler now
+([metal-source.md](../metal-source.md)): the game's sources are compiled as it
+passes them, and no launch needs a Mac.
 
 The Duet build of Perry first had to be fixed: without `PKG_CONFIG_PATH` naming
 the dev root, `libPerryJavaScriptCore.so` was not linked to WebKitGTK's
