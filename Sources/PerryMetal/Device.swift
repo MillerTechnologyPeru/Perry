@@ -1,5 +1,6 @@
 import CPerryMetal
 import PerryObjCInterop
+import PerryShaderCompiler
 
 // MTLDevice: one object per metal2vulkan device, made when an app first asks
 // for a device and kept for the life of the process, as Metal keeps one per
@@ -216,37 +217,45 @@ open class MTLDevice: NSObject, MTLDeviceProtocol {
         makeLibrary(path: url?.path(), error)
     }
 
-    /// Metal Shading Language source, which metal2vulkan cannot compile:
-    /// the library Scripts/compile-metal-sources.sh built from the same
-    /// source on a Mac, from the source cache. A source not there yet is
-    /// written to the cache for that script, and fails here.
+    /// Metal Shading Language source, compiled here or taken from the source
+    /// cache.
     @ObjCMethod("newLibraryWithSource:options:error:")
-    func newLibrary(source: String?, options: NSObject?,
+    func newLibrary(source: String?, options: MTLCompileOptions?,
                     error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> MTLLibrary? {
+        makeLibrary(source: source, options: options?.shaderOptions() ?? ShaderOptions(), error)
+    }
+
+    private func makeLibrary(source: String?, options: ShaderOptions,
+                             _ error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> MTLLibrary? {
         guard let source else {
             Errors.store(error, MetalConstants.MTLLibraryErrorDomain, LibraryError.compileFailure, "No source")
             return nil
         }
         Trace.log("newLibraryWithSource")
-        switch SourceCache.library(for: source) {
+        switch SourceCache.library(for: source, options) {
         case .compiled(let bytes):
             return makeLibrary(bytes, error)
-        case .missing(let path):
-            metalWarning("no compiled library for Metal source \(path); compile it with Scripts/compile-metal-sources.sh")
-            Errors.store(error, MetalConstants.MTLLibraryErrorDomain, LibraryError.compileFailure,
-                         "Perry has no compiled library for this source (\(path))")
+        case .missing(let path, let reason):
+            metalWarning("no compiled library for Metal source \(path): \(reason.prefix(400))")
+            Errors.store(error, MetalConstants.MTLLibraryErrorDomain, LibraryError.compileFailure, reason)
             return nil
         }
     }
 
-    /// The same, calling `completionHandler` with the library and error.
+    /// The same on a thread of its own, calling `completionHandler` with the
+    /// library and error. The app may change the options once this returns.
     @ObjCMethod("newLibraryWithSource:options:completionHandler:")
-    func newLibrary(source: String?, options: NSObject?, completionHandler: ObjCBlock?) {
-        var error: UnsafeMutableRawPointer?
-        let library = newLibrary(source: source, options: options, error: &error)
-        typealias Invoke = @convention(c) (UnsafeMutableRawPointer, UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> Void
+    func newLibrary(source: String?, options: MTLCompileOptions?, completionHandler: ObjCBlock?) {
+        let options = options?.shaderOptions() ?? ShaderOptions()
         guard let completionHandler else { return }
-        completionHandler.function(as: Invoke.self)(completionHandler.object, library?.objcObject, error)
+        detachThread {
+            ObjCRuntime.autoreleasepool {
+                var error: UnsafeMutableRawPointer?
+                let library = self.makeLibrary(source: source, options: options, &error)
+                typealias Invoke = @convention(c) (UnsafeMutableRawPointer, UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> Void
+                completionHandler.function(as: Invoke.self)(completionHandler.object, library?.objcObject, error)
+            }
+        }
     }
 
     /// The app's default.metallib, which Xcode builds from its .metal files.
