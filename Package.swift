@@ -862,10 +862,13 @@ let package = Package(
         // Metal's declarations of metal2vulkan's C ABI, and its loader:
         // metal2vulkan (LGPL) is a separate library opened at run time.
         .target(name: "CPerryMetal"),
+        // Compiles Metal Shading Language source with a stock clang, run as a
+        // program, to a library metal2vulkan loads.
+        .target(name: "PerryShaderCompiler"),
         // Metal over metal2vulkan's Metal API on Vulkan.
         .target(
             name: "PerryMetal",
-            dependencies: ["CPerryGeometry", "CPerryMetal", "PerryInterface", "PerryObjCInterop"],
+            dependencies: ["CPerryGeometry", "CPerryMetal", "PerryInterface", "PerryObjCInterop", "PerryShaderCompiler"],
             plugins: ["PerryProviderPlugin"]
         ),
         // Model I/O's simd values, as its methods pass them.
@@ -897,7 +900,11 @@ let package = Package(
         ),
         .testTarget(
             name: "PerryLoaderTests",
-            dependencies: ["PerryLoaderCore"]
+            dependencies: ["PerryLoaderCore", "PerryShaderCompiler"]
+        ),
+        .testTarget(
+            name: "PerryShaderCompilerTests",
+            dependencies: ["PerryShaderCompiler"]
         ),
         .testTarget(
             name: "PerryAssetCatalogTests",
