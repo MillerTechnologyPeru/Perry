@@ -1,0 +1,124 @@
+import Foundation
+import Testing
+@testable import PerryShaderCompiler
+
+/// Metal Shading Language source to a library, in the steps that need no
+/// compiler and, where there is a clang, whole.
+@Suite("Metal source")
+struct ShaderCompilerTests {
+    static let program = """
+    #include <metal_stdlib>
+    using namespace metal;
+    #define LOCATION(n) [[attribute(n)]]
+    struct Uniforms { float4x4 transform; packed_float3 light; float strength; };
+    struct In { float3 position LOCATION(0); float2 uv LOCATION(1); };
+    struct Out { float4 position [[position]]; float2 uv [[user(uv)]]; uint layer [[flat]]; };
+    constexpr sampler smooth(filter::linear, address::repeat);
+    static float3 lit(float3 color, constant Uniforms &u) { return saturate(color * u.strength + float3(u.light) * 0.5); }
+    vertex Out draw_vertex(In in [[stage_in]], constant Uniforms &u [[buffer(1)]], uint id [[instance_id]]) {
+        Out out;
+        out.position = u.transform * float4(in.position, 1);
+        out.uv.yx = in.uv.xy;
+        out.layer = id;
+        return out;
+    }
+    fragment half4 draw_fragment(Out in [[stage_in]], texture2d<float> image, constant Uniforms &u [[buffer(0)]]) {
+        float4 color = image.sample(smooth, in.uv);
+        if (color.a < 0.5) { discard_fragment(); }
+        return half4(half3(lit(color.rgb, u)), 1.0h);
+    }
+    """
+
+    static let hasClang = ShaderCompiler.clang != nil
+
+    @Test("Entry points are read with their arguments and indexes")
+    func entries() throws {
+        let rewriter = try SourceRewriter(Self.program.replacingOccurrences(of: "LOCATION(0)", with: "[[attribute(0)]]")
+            .replacingOccurrences(of: "LOCATION(1)", with: "[[attribute(1)]]"))
+        #expect(rewriter.entries.map(\.name) == ["draw_vertex", "draw_fragment"])
+        #expect(rewriter.entries.map(\.stage) == [.vertex, .fragment])
+        let vertex = rewriter.entries[0].parameters
+        #expect(vertex.map(\.kind) == [.stageIn, .buffer, .value])
+        #expect(vertex[0].fields.map { $0.attribute("attribute") } == ["0", "1"])
+        #expect(vertex[1].index == 1 && vertex[1].space == 2 && vertex[1].isReference && vertex[1].isReadOnly)
+        let fragment = rewriter.entries[1].parameters
+        #expect(fragment[1].kind == .texture && fragment[1].index == 0)
+        #expect(fragment[1].value.type == "texture2d<float, metal::access::sample>")
+        #expect(!rewriter.output.contains("[["))
+    }
+
+    @Test("What is not supported is an error that names it", arguments: [
+        ("constant int n [[function_constant(0)]]; fragment float4 f() { return n; }", "function_constant"),
+        ("fragment float4 f(array<texture2d<float>, 2> t [[texture(0)]]) { return 0; }", "array<texture2d<float>,2>"),
+        ("fragment float4 f(Missing in [[stage_in]]) { return 0; }", "in"),
+    ])
+    func unsupported(source: String, name: String) {
+        let error = #expect(throws: ShaderSourceError.self) { try SourceRewriter(source) }
+        #expect(error?.message.contains(name) == true)
+    }
+
+    @Test("A literal is a float, or a half where it says so")
+    func literals() throws {
+        let output = try SourceRewriter("constant float a = 1.5, b = 1e3, c = 2.0h; constant int d = 0x1e, e = 12;").output
+        #expect(output.contains("1.5f") && output.contains("1e3f") && output.contains("half(2.0f)"))
+        #expect(output.contains("0x1e,") && output.contains("12;"))
+    }
+
+    @Test("The library's hash is SHA-256")
+    func hash() {
+        func hex(_ text: String) -> String { LibraryWriter.sha256(Array(text.utf8)).map { String(format: "%02x", $0) }.joined() }
+        #expect(hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        #expect(hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") == "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1")
+    }
+
+    @Test("A program compiles to a library with a function for each entry point", .enabled(if: hasClang, "needs clang"))
+    func library() throws {
+        let library = try ShaderCompiler.compile(Self.program)
+        #expect(library.starts(with: Array("MTLB".utf8)))
+        func word(_ at: Int) -> Int { (0..<8).reduce(0) { $0 | Int(library[at + $1]) << ($1 * 8) } }
+        #expect(word(16) == library.count)
+        let functions = word(24)
+        #expect(library[functions] == 2)
+        let text = String(decoding: library, as: Unicode.ASCII.self)
+        #expect(text.contains("draw_vertex") && text.contains("draw_fragment"))
+    }
+
+    @Test("Macros and exact math are taken from the options", .enabled(if: hasClang, "needs clang"))
+    func options() throws {
+        let source = "#ifndef COUNT\n#error no count\n#endif\nusing namespace metal; kernel void k(device float *o [[buffer(0)]]) { o[COUNT] = sin(o[0]); }"
+        #expect(throws: ShaderCompiler.Failure.self) { try ShaderCompiler.compile(source) }
+        let fast = try ShaderCompiler.compile(source, ShaderOptions(macros: [("COUNT", "3")]))
+        let exact = try ShaderCompiler.compile(source, ShaderOptions(fastMath: false, macros: [("COUNT", "3")]))
+        func has(_ library: [UInt8], _ name: String) -> Bool { library.firstRange(of: Array(name.utf8)) != nil }
+        #expect(has(fast, "air.fast_sin.f32") && has(exact, "air.sin.f32"))
+    }
+
+    @Test("A precompiled header changes nothing, and a bad one is replaced", .enabled(if: hasClang, "needs clang"))
+    func precompiledHeader() throws {
+        let cache = FileManager.default.temporaryDirectory.appending(path: "perry-shader-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: cache) }
+        let expected = try ShaderCompiler.compile(Self.program)
+        #expect(try ShaderCompiler.compile(Self.program, cache: cache.path) == expected)
+        func made() throws -> URL? {
+            try FileManager.default.contentsOfDirectory(at: cache, includingPropertiesForKeys: nil).first { $0.pathExtension == "pch" }
+        }
+        let header = try #require(try made())
+        try Data("not one".utf8).write(to: header)
+        #expect(try ShaderCompiler.compile(Self.program, cache: cache.path) == expected)
+        #expect(try made() == nil)
+        #expect(try ShaderCompiler.compile(Self.program, cache: cache.path) == expected)
+        #expect(try made() != nil)
+        #expect(throws: ShaderCompiler.Failure.self) {
+            try ShaderCompiler.compile("using namespace metal; fragment float4 f() { return missing_name; }", cache: cache.path)
+        }
+        #expect(try made() != nil)
+    }
+
+    @Test("An error is the compiler's, on the app's names", .enabled(if: hasClang, "needs clang"))
+    func diagnostics() {
+        let error = #expect(throws: ShaderCompiler.Failure.self) {
+            try ShaderCompiler.compile("using namespace metal; fragment float4 f() { return missing_name; }")
+        }
+        #expect(error?.message.contains("missing_name") == true)
+    }
+}

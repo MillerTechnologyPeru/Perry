@@ -98,9 +98,13 @@ boundary. See [Documentation/powerpc.md](Documentation/powerpc.md).
 ### Metal
  
 Metal runs on Vulkan 1.3 through `libmetal2vulkan.so`, a separate library
-that the Metal provider opens at run time. Shaders are compiled from Metal
-source on demand; `Scripts/compile-metal-sources.sh` and
-`Scripts/extract-unity-metal-sources.py` prepare them ahead of time. See
+that the Metal provider opens at run time. Shaders an app passes as Metal
+source are compiled the first time they are seen, by a stock `clang` (17 or
+later) that Perry runs; see
+[Documentation/metal-source.md](Documentation/metal-source.md) for what it
+takes. Without a clang, or for what it does not take,
+`Scripts/compile-metal-sources.sh` compiles them on a Mac, and
+`Scripts/extract-unity-metal-sources.py` finds a Unity game's ahead of time. See
 [Documentation/Plans/metal-on-vulkan.md](Documentation/Plans/metal-on-vulkan.md).
  
 ## Usage

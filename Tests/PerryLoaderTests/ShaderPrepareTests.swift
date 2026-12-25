@@ -1,4 +1,5 @@
 import Foundation
+import PerryShaderCompiler
 import Testing
 
 /// perry-shader-prepare, which finds an app's Metal libraries and makes their
@@ -134,6 +135,25 @@ struct ShaderPrepareTests {
         #expect(!third.stderr.contains("perry: prepared"), "\(third.stderr)")
         let after = try String(contentsOf: container.appending(path: "Library/Caches/perry-shaders/manifest"), encoding: .utf8)
         #expect(after == manifest, "the manifest grew: \(after)")
+    }
+
+    /// The app with its library compiled here from its source, which answers
+    /// as it did with Apple's.
+    @Test("Shaders compiled from source draw and compute as Apple's do", .enabled(if: ShaderCompiler.clang != nil, "needs clang"),
+          arguments: ["Forge", "Anvil"].filter { FileManager.default.fileExists(atPath: DarwinFixtures.reference($0).path) })
+    func compiledFromSource(name: String) throws {
+        let container = try container()
+        defer { try? FileManager.default.removeItem(at: container) }
+        let app = container.appending(path: "\(name).app")
+        try FileManager.default.copyItem(at: DarwinFixtures.app(name), to: app)
+        let source = try String(contentsOf: URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Fixtures/Darwin/\(name)/Shaders.metal"), encoding: .utf8)
+        let library = try #require(FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil)?
+            .compactMap { $0 as? URL }.first { $0.lastPathComponent == "default.metallib" })
+        try Data(ShaderCompiler.compile(source)).write(to: library)
+        let result = try runPerry([app.path], environment: ["PERRY_CONTAINER": container.path, "PERRY_METAL_PREPARE": "0"])
+        #expect(result.status == 0, "\(result.stderr)")
+        #expect(try result.stdout == String(contentsOf: DarwinFixtures.reference(name), encoding: .utf8), "\(result.stderr)")
     }
 
     @Test("PERRY_METAL_PREPARE=0 starts the app without preparing")
