@@ -3,7 +3,7 @@ import AppleMusicSDK
 import SwiftJava
 import SwiftJavaJNICore
 
-// The functions' names are the Mach-O ones (a leading underscore), as a provider's are. What Perry's MusicKit (Darwin/Overlays/MusicKit, running as a Mach-O library) reaches by symbol: C functions over
+// The functions' names are the Mach-O ones (a leading underscore), as a provider's are. What Perry's MusicKit (Darwin/Frameworks/MusicKit, running as a Mach-O library) reaches by symbol: C functions over
 // Apple's MusicKit for Android SDK. The sign-in, the tokens and the activity are in PerryMusicKit.java; the
 // SDK's player is driven here through its Swift bindings (AppleMusicSDK, made by wrap-java).
 // SwiftJava exports JNI_OnLoad, which gives it the Java VM when Java loads this library.

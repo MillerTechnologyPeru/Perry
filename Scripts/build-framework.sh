@@ -1,9 +1,11 @@
 #!/bin/sh
 # Builds one of Perry's Swift frameworks with Xcode's SDKs:
-# Darwin/Overlays/<Module> (or Darwin/Frameworks/<Module>) of the
-# darwin-frameworks submodule, the Swift code of an Apple framework that has
-# no Objective-C part Perry's providers stand in for (Accessibility's attribute scope,
-# DeveloperToolsSupport's resources). It is compiled for iOS arm64 as the
+# Darwin/Frameworks/<Module> of the darwin-frameworks submodule, the Swift
+# code of an Apple framework: one written in Swift alone
+# (DeveloperToolsSupport's resources), or the Swift API of one whose
+# Objective-C part Perry's providers stand in for, which is in the
+# framework's Sources/Overlay (Accessibility's attribute scope) and is all
+# of it that is built here. It is compiled for iOS arm64 as the
 # module <Module> with library evolution, so apps and SwiftUI built against
 # Apple's bind to it by the same Swift symbols, and installed as
 # <Module>.framework/<Module> in the directory given, the Swift runtime's
@@ -20,9 +22,9 @@ cd "$(dirname "$0")/.."
 [ $# -ge 1 ] || { echo "usage: $0 <Module> [output directory]" >&2; exit 1; }
 
 module=$1
-src=Darwin/Overlays/$module
-[ -d "$src/Sources" ] || src=Darwin/Frameworks/$module
-[ -d "$src/Sources" ] || { echo "$module: no Swift framework in Darwin/Overlays or Darwin/Frameworks" >&2; exit 1; }
+src=Darwin/Frameworks/$module/Sources
+[ -d "$src" ] || { echo "$module: no Swift framework in Darwin/Frameworks" >&2; exit 1; }
+[ ! -d "$src/Overlay" ] || src=$src/Overlay
 framework_directory=${PERRY_FRAMEWORK_DIRECTORY:-Frameworks}
 out=${2:-.build/perry-swift-runtime}
 modules=.build/perry-frameworks/$module.swiftmodule
@@ -49,7 +51,7 @@ darwin_swiftc "$platform" -target "$target" -sdk "$sdk" -module-name "$module" -
     -enable-library-evolution -language-mode 5 -O -emit-library $catalyst \
     -emit-module-interface-path "$modules/$interface.swiftinterface" \
     -emit-private-module-interface-path "$modules/$interface.private.swiftinterface" \
-    $(find "$src/Sources" -name '*.swift' | sort) \
+    $(find "$src" -name '*.swift' | sort) \
     -Xlinker -install_name -Xlinker "$install/System/Library/$framework_directory/$module.framework/$module" \
     -Xlinker -not_for_dyld_shared_cache \
     -o "$out/$module.framework/$module"

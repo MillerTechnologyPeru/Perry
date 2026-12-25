@@ -5,7 +5,7 @@
 # <Module>.framework/<Module> in the directory given, the Swift runtime's
 # (PERRY_SWIFT_RUNTIME). Scripts/build-swiftui.sh builds SwiftUI first.
 #
-# darwin-frameworks' overlays (Darwin/Overlays/<Module>) are built by its
+# darwin-frameworks' overlays (Darwin/Frameworks/<Module>) are built by its
 # Scripts/build-swiftui-overlay.sh, in SwiftUI's package, against the
 # SwiftUI build-swiftui.sh had it build (CONFIGURATION names that build's
 # configuration, release by default, as Scripts/build-swift-overlays.sh
@@ -32,7 +32,7 @@ target=arm64-apple-ios18.0
 }
 
 if [ ! -d "Overlays/$module/Sources" ]; then
-    [ -d "Darwin/Overlays/$module/Sources" ] || { echo "$module: no overlay in Overlays or Darwin/Overlays" >&2; exit 1; }
+    [ -d "Darwin/Frameworks/$module/Sources" ] || { echo "$module: no overlay in Overlays or Darwin/Frameworks" >&2; exit 1; }
     # Beside the SwiftUI.framework darwin-frameworks built, where
     # build-swiftui.sh left it.
     built=$PWD/.build/perry-swiftui/$target/out

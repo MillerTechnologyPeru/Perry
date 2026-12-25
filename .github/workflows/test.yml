@@ -167,7 +167,7 @@ jobs:
     name: Swift overlays ${{ matrix.arch }}
     needs: swift-stdlib
     runs-on: xcode-27
-    timeout-minutes: 120
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -215,6 +215,10 @@ jobs:
             mkdir -p "$platforms/ios"
             tar -xzf perry-swift-stdlib-iphoneos-arm64.tar.gz -C "$platforms/ios"
           fi
+
+      # Core Text's font libraries are built with these.
+      - name: Install the font libraries' build tools
+        run: for tool in meson ninja pkgconf; do brew list "$tool" >/dev/null 2>&1 || brew install "$tool"; done
 
       - name: Build the overlays
         run: Scripts/build-swift-overlays.sh .build/${{ matrix.runtime }} ${{ matrix.arch }}

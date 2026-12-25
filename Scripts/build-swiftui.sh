@@ -7,11 +7,11 @@
 # SwiftUI.framework/SwiftUI in the directory given, the Swift runtime's
 # (PERRY_SWIFT_RUNTIME), where the loader finds frameworks with Swift code.
 #
-# darwin-frameworks links SwiftUI to its DeveloperToolsSupport overlay,
-# libswiftDeveloperToolsSupport.dylib. Perry's DeveloperToolsSupport is the
-# framework apps link to (Scripts/build-framework.sh, from the same sources),
-# so SwiftUI is linked to that instead, and the two share one copy of its
-# types.
+# darwin-frameworks links SwiftUI to the DeveloperToolsSupport.framework it
+# builds beside it, by the install name the SDK's has. Perry's
+# DeveloperToolsSupport is the framework apps link to
+# (Scripts/build-framework.sh, from the same sources), so SwiftUI is linked
+# to that by its install name, and the two share one copy of its types.
 #
 # Usage: Scripts/build-swiftui.sh [output directory]
 #   default output: .build/perry-swift-runtime
@@ -34,7 +34,7 @@ mkdir -p "$out" "$work"
 # Perry's DeveloperToolsSupport, built first unless it is there and newer
 # than its sources.
 dts=$out/DeveloperToolsSupport.framework/DeveloperToolsSupport
-if [ ! -f "$dts" ] || [ -n "$(find Darwin/Overlays/DeveloperToolsSupport -newer "$dts" -print -quit)" ]; then
+if [ ! -f "$dts" ] || [ -n "$(find Darwin/Frameworks/DeveloperToolsSupport -newer "$dts" -print -quit)" ]; then
     Scripts/build-framework.sh DeveloperToolsSupport "$out" >/dev/null
 fi
 
@@ -44,9 +44,9 @@ OVERLAY_PLATFORM=$platform OVERLAY_TARGET=$target Darwin/Scripts/build-swiftui.s
 rm -rf "$out/SwiftUI.framework"
 cp -R "$work/out/SwiftUI.framework" "$out/SwiftUI.framework"
 binary=$out/SwiftUI.framework/SwiftUI
-from=$(otool -L "$binary" | awk '/libswiftDeveloperToolsSupport\.dylib/ {print $1}')
-[ -n "$from" ] || { echo "$binary: no libswiftDeveloperToolsSupport.dylib to relink" >&2; exit 1; }
+from=$(otool -L "$binary" | awk '/\/DeveloperToolsSupport\.framework\// {print $1}')
+[ -n "$from" ] || { echo "$binary: no DeveloperToolsSupport.framework to relink" >&2; exit 1; }
 to=$(otool -D "$dts" | sed -n 2p)
-install_name_tool -change "$from" "$to" "$binary" 2>/dev/null
+[ "$from" = "$to" ] || install_name_tool -change "$from" "$to" "$binary" 2>/dev/null
 codesign -f -s - "$binary" 2>/dev/null
 echo "$binary (DeveloperToolsSupport: $to)"

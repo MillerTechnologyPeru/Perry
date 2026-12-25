@@ -4,6 +4,7 @@
 #include "image.h"
 #include "perry_cache.h"
 #include "log.h"
+#include "native_frameworks.h"
 #include "perry_interface.h"
 
 #include <dlfcn.h>
@@ -1245,6 +1246,124 @@ static char *darwin_root_fallback(perry_loader *loader, const char *name) {
     return file_exists(rooted) ? strdup(rooted) : NULL;
 }
 
+// MARK: - Native frameworks
+
+// The Mach-O framework of the runtime that stands for a system library, when
+// the process uses them (native_frameworks.h).
+static bool native_framework_file(perry_loader *loader, const char *name, char *out, size_t out_size) {
+    char relative[PATH_MAX];
+    return loader->native_frameworks && native_framework_file_name(name, relative, sizeof(relative)) &&
+        runtime_relative_file(loader, relative, false, out, out_size);
+}
+
+#if NATIVE_FRAMEWORKS_SUPPORTED
+// The files looked at for what they link, by path.
+typedef struct {
+    char **paths;
+    size_t count;
+} scanned_files;
+
+// The first library that a file of the app's links, itself or through the
+// app's other libraries, whose provider can't be in a process with the native
+// frameworks; NULL if there is none. The name returned is malloc'd.
+static char *needs_replaced_provider(perry_loader *loader, const char *path, scanned_files *seen) {
+    for (size_t i = 0; i < seen->count; i++)
+        if (strcmp(seen->paths[i], path) == 0)
+            return NULL;
+    seen->paths = realloc(seen->paths, sizeof(char *) * (seen->count + 1));
+    if (!seen->paths)
+        perry_fatal("out of memory");
+    seen->paths[seen->count++] = strdup(path);
+
+    macho_file file;
+    if (!macho_loadable(path) || !open_macho(path, &file))
+        return NULL;
+    // As much of an image as finding its libraries takes.
+    perry_image image = { .path = (char *)path, .header = (const mach_header_t *)file.data };
+    FOR_EACH_LOAD_COMMAND(image.header, lc) {
+        if (lc->cmd != LC_RPATH)
+            continue;
+        const struct rpath_command *rc = (const void *)lc;
+        image.rpaths = realloc(image.rpaths, sizeof(char *) * (image.rpath_count + 1));
+        if (!image.rpaths)
+            perry_fatal("out of memory");
+        image.rpaths[image.rpath_count++] = (const char *)rc + rc->path_offset;
+    }
+    char *needed = NULL;
+    FOR_EACH_LOAD_COMMAND(image.header, command) {
+        if (command->cmd != LC_LOAD_DYLIB && command->cmd != LC_LOAD_WEAK_DYLIB && command->cmd != LC_REEXPORT_DYLIB &&
+            command->cmd != LC_LOAD_UPWARD_DYLIB && command->cmd != LC_LAZY_LOAD_DYLIB)
+            continue;
+        const struct dylib_command *dc = (const void *)command;
+        const char *name = (const char *)dc + dc->name_offset;
+        if (strncmp(name, "/System/", 8) == 0 || strncmp(name, "/usr/lib/", 9) == 0) {
+            char short_name[256], found[PATH_MAX];
+            if (!native_framework_file(loader, name, found, sizeof(found)) &&
+                !swift_runtime_framework(loader, name, found, sizeof(found)) &&
+                provider_short_name(name, short_name, sizeof(short_name)) && replaced_by_native_frameworks(short_name))
+                needed = strdup(name);
+        } else {
+            char *library = name[0] == '@' ? expand_install_name(loader, &image, name) : file_exists(name) ? strdup(name) : NULL;
+            if (library)
+                needed = needs_replaced_provider(loader, library, seen);
+            free(library);
+        }
+        if (needed)
+            break;
+    }
+    free(image.rpaths);
+    close_macho(&file);
+    return needed;
+}
+#endif
+
+// Decides, once the program is mapped and before what it links is loaded,
+// whether this process has the native frameworks or the providers.
+static void select_native_frameworks(perry_loader *loader) {
+#if NATIVE_FRAMEWORKS_SUPPORTED
+    char file[PATH_MAX];
+    loader->native_frameworks = !loader->native && loader->main_image->platform == PLATFORM_MACOS &&
+        native_frameworks_wanted(getenv("PERRY_NATIVE_FRAMEWORKS"));
+    if (!native_framework_file(loader, "/System/Library/Frameworks/AppKit.framework/AppKit", file, sizeof(file))) {
+        loader->native_frameworks = false;
+        return;
+    }
+    scanned_files seen = {0};
+    char *needed = needs_replaced_provider(loader, loader->main_image->path, &seen);
+    for (size_t i = 0; i < seen.count; i++)
+        free(seen.paths[i]);
+    free(seen.paths);
+    if (needed) {
+        perry_trace(PERRY_TRACE_LOAD, "AppKit's provider rather than the native one, for %s", needed);
+        loader->native_frameworks = false;
+    } else {
+        // The FontConfig that Core Text's engine is over is Darwin's build
+        // of it, which looks for its settings where a Mac has them: the
+        // fonts are this machine's.
+        setenv("FONTCONFIG_PATH", "/etc/fonts", 0);
+    }
+    free(needed);
+#else
+    loader->native_frameworks = false;
+#endif
+}
+
+bool perry_native_frameworks_lookup(perry_loader *loader, const char *name, perry_symbol *out) {
+    if (!loader->native_frameworks)
+        return false;
+    for (perry_image *image = loader->images; image; image = image->next) {
+        if (!image->path || !strstr(image->path, "/" NATIVE_FRAMEWORKS_DIR) || image->searching)
+            continue;
+        // Its re-exports may lead back here.
+        image->searching = true;
+        bool found = perry_exports_lookup(loader, image, name, out, 0);
+        image->searching = false;
+        if (found)
+            return true;
+    }
+    return false;
+}
+
 static void load_dependencies(perry_loader *loader, perry_image *image) {
     for (uint32_t i = 0; i < image->dep_count; i++) {
         perry_dependency *dep = &image->deps[i];
@@ -1282,6 +1401,19 @@ static void load_dependencies(perry_loader *loader, perry_image *image) {
                 perry_trace(PERRY_TRACE_LOAD, "%s -> %s", name, catalyst_name);
                 name = catalyst_name;
             }
+        }
+
+        // AppKit and the frameworks under it, as Mach-O. Cocoa, which is
+        // AppKit's here, re-exports Foundation too.
+        char native_path[PATH_MAX];
+        if (native_framework_file(loader, name, native_path, sizeof(native_path))) {
+            perry_trace(PERRY_TRACE_LOAD, "%s -> %s", name, native_path);
+            dep->image = find_loaded(loader, native_path);
+            if (!dep->image)
+                dep->image = load_image(loader, native_path);
+            if (strstr(name, "/Cocoa.framework/"))
+                dep->provider = perry_find_provider(loader, "/System/Library/Frameworks/Foundation.framework/Foundation");
+            continue;
         }
 
         // Swift's libraries, from the Darwin runtime given, when it has them,
@@ -1447,6 +1579,7 @@ static perry_image *load_image(perry_loader *loader, const char *path) {
     if (!loader->main_image) {
         loader->main_image = image;
         select_swift_runtime(loader, image->platform);
+        select_native_frameworks(loader);
     } else if (loader->swift_runtime_split && !loader->native && image->install_name &&
                swiftui_install_name(image->install_name)) {
         uint32_t expected = loader->main_image->platform;
@@ -1644,6 +1777,8 @@ static void *find_symbol(const char *install_name, const char *name) {
         else if (loader->swift_runtime_split)
             return NULL;
     }
+    if (install_name && native_framework_file(loader, install_name, swift_path, sizeof(swift_path)))
+        install_name = swift_path;
     for (perry_image *image = loader->images; image; image = image->next) {
         // By install name, or by path: the main program's, and a library's
         // that was opened by its path while the program ran.
@@ -1992,6 +2127,8 @@ static bool load_library(const char *path) {
     if (native) {
         perry_trace(PERRY_TRACE_LOAD, "%s -> %s (native)", path, native);
         path = native;
+    } else if (native_framework_file(loader, path, swift_path, sizeof(swift_path))) {
+        path = swift_path;
     } else if (swiftui &&
                runtime_relative_file(loader, "SwiftUI.framework/SwiftUI",
                                      !loader->swift_runtime_split, swift_path, sizeof(swift_path))) {

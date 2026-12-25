@@ -22,7 +22,8 @@
 # which build against SwiftUI's modules.
 #
 # Both architectures get native macOS frameworks and a Mac Catalyst set.
-# Mac Catalyst reuses macOS's standard library and common overlays.
+# Mac Catalyst reuses macOS's standard library and common overlays. macOS's
+# includes AppKit and the frameworks under it (Scripts/build-native-frameworks.sh).
 #
 # A step that fails stops the build, naming the step and the command to run
 # it again; each step's time is printed as it ends and all of them at the
@@ -151,6 +152,7 @@ macos Accessibility Scripts/build-accessibility.sh "$out"
 macos Combine Scripts/build-combine.sh "$out"
 macos Foundation Scripts/build-foundation.sh "$out"
 macos SwiftUI env CONFIGURATION=release Scripts/build-swiftui.sh "$out"
+step "Native frameworks (macOS)" Scripts/build-native-frameworks.sh "$out" "$arch"
 
 out=$runtime/platforms/maccatalyst
 mkdir -p "$out"

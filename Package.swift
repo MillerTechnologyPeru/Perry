@@ -158,6 +158,8 @@ let package = Package(
         .library(name: "PerrySceneKit", type: .dynamic, targets: ["PerrySceneKit"]),
         // AppKit, for macOS apps.
         .library(name: "PerryAppKit", type: .dynamic, targets: ["PerryAppKit"]),
+        // The platform layer of the native AppKit (Sources/PerryLoaderCore/native_frameworks.h).
+        .library(name: "PerryTunkiPlatform", type: .dynamic, targets: ["PerryTunkiPlatform"]),
         // Metal, on Vulkan.
         .library(name: "PerryMetal", type: .dynamic, targets: ["PerryMetal"]),
         // Model I/O: meshes, their vertex layouts and generators, OBJ assets.
@@ -192,7 +194,7 @@ let package = Package(
         .package(url: "https://github.com/PureSwift/Cairo.git", from: "1.4.0"),
         .package(url: "https://github.com/PureSwift/FontConfig.git", from: "2.0.0"),
         // Core Text's lines: shaping with HarfBuzz, directions and breaks.
-        .package(url: "https://github.com/PureSwift/swift-text.git", exact: "0.1.2"),
+        .package(url: "https://github.com/PureSwift/swift-text.git", exact: "0.1.9"),
         // Cacao's engine: the display list QuartzCore's layers are drawn as,
         // and its compositor on an SDL renderer; and its settings portal
         // client, which AppKit's appearance follows.
@@ -203,6 +205,9 @@ let package = Package(
         // SDL3, which UIKit's and AppKit's windows, QuartzCore's compositor, CoreGraphics' displays and
         // GameController's gamepads are drawn and read through.
         .package(url: "https://github.com/PureSwift/SDL.git", branch: "master"),
+        // TunkiPlatform: the windows, input, display and desktop services the native frameworks are written against.
+        // This is 0.2.1, by its commit: SwiftPM takes a package with linker flags of its own that way, not by version.
+        .package(url: "https://github.com/TunkiOS/Platform.git", revision: "d2023e634ea54babc2246f31e31df8531cd449d2", traits: ["Linux"]),
         // D-Bus, which CoreBluetooth talks to BlueZ over, CoreLocation to GeoClue and CoreWLAN to
         // NetworkManager.
         .package(url: "https://github.com/PureSwift/DBus.git", from: "0.3.3"),
@@ -848,6 +853,11 @@ let package = Package(
                            .product(name: "GraphiteSound", package: "Graphite"),
                            .product(name: "AppKitPrivate", package: "frameworks")],
             plugins: ["PerryProviderPlugin"]
+        ),
+        // TunkiPlatform's Linux library, as the libTunkiPlatform.dylib that the native AppKit opens.
+        .target(
+            name: "PerryTunkiPlatform",
+            dependencies: [.product(name: "TunkiPlatformLinux", package: "Platform")]
         ),
         // Metal's declarations of metal2vulkan's C ABI, and its loader:
         // metal2vulkan (LGPL) is a separate library opened at run time.

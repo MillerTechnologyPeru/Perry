@@ -28,6 +28,7 @@ PERRY_SETTING(CRASH_REPORT, bool01, "Loader", help, "on a fatal signal, print re
 PERRY_SETTING(UNIMPLEMENTED, string, "Loader", help, "continue: an unresolved function reports itself once and returns 0 instead of aborting")
 PERRY_SETTING(LIBRARY_PATH, list, "Loader", help, "colon-separated directories with provider libraries")
 PERRY_SETTING(SWIFT_RUNTIME, path, "Loader", detail, "directory of Darwin's Swift runtime and overlays, such as the iOS Simulator's")
+PERRY_SETTING(NATIVE_FRAMEWORKS, string, "Loader", help, "empty, 0 or off: AppKit and the frameworks under it from the providers, not the Swift runtime's own Mach-O ones")
 PERRY_SETTING(DARWIN_ROOT, path, "Loader", help, "a Mac OS X 10.5 install, from Scripts/extract-darwin-root, whose libraries PERRY_NATIVE loads")
 PERRY_SETTING(NATIVE, bool01, "Loader", help, "1: every library above libSystem and libgcc_s comes from PERRY_DARWIN_ROOT, Apple's own, not a provider")
 PERRY_SETTING(SWIFT_TYPE_TRACE, flag, "Loader", detail, "report Swift type names the runtime can't make a type of")
