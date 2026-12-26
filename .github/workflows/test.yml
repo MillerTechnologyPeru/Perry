@@ -185,6 +185,8 @@ jobs:
           submodules: true
 
       # The sources the overlay scripts fetch by commit, and SwiftPM's.
+      # They are kept patched, and a changed patch doesn't apply over an
+      # older one, so no other key's sources are restored in their place.
       - name: Restore the sources
         uses: actions/cache@v4
         with:
@@ -192,8 +194,7 @@ jobs:
             Darwin/.build/foundation/packages
             Darwin/.build/swiftui/originals
             ~/Library/Caches/org.swift.swiftpm
-          key: perry-overlay-sources-${{ hashFiles('Darwin/Scripts/build-foundation.sh', 'Darwin/Scripts/build-swiftui.sh', 'Darwin/Frameworks/SwiftUI/Package.swift') }}
-          restore-keys: perry-overlay-sources-
+          key: perry-overlay-sources-${{ hashFiles('Darwin/Scripts/build-foundation.sh', 'Darwin/Scripts/swift-foundation.patch', 'Darwin/Scripts/build-swiftui.sh', 'Darwin/Frameworks/SwiftUI/Package.swift') }}
 
       - name: Download the macOS standard library
         uses: actions/download-artifact@v8
@@ -216,9 +217,10 @@ jobs:
             tar -xzf perry-swift-stdlib-iphoneos-arm64.tar.gz -C "$platforms/ios"
           fi
 
-      # Core Text's font libraries are built with these.
-      - name: Install the font libraries' build tools
-        run: for tool in meson ninja pkgconf; do brew list "$tool" >/dev/null 2>&1 || brew install "$tool"; done
+      # Core Text's font libraries are built with these. The frameworks'
+      # build script asks pkg-config for FFmpeg, whatever it builds.
+      - name: Install the native frameworks' build tools
+        run: for tool in meson ninja pkgconf ffmpeg; do brew list "$tool" >/dev/null 2>&1 || brew install "$tool"; done
 
       - name: Build the overlays
         run: Scripts/build-swift-overlays.sh .build/${{ matrix.runtime }} ${{ matrix.arch }}
