@@ -1475,30 +1475,6 @@ int darwin_proc_pid_rusage(int pid, int flavor, void *buffer) {
     return 0;
 }
 
-// TASK_CATEGORY_POLICY (1): the task's role, which Perry's one task has as
-// the foreground application (1) that crash reporters ask for. Other
-// flavors, which a task's scheduling policy has, are not kept.
-// A task's policy (its role, its QoS clamps): a hint, as the host schedules.
-kern_return_t darwin_task_policy_set(mach_port_t task, int flavor, const int32_t *policy, uint32_t count)
-    DARWIN_SYMBOL(task_policy_set);
-kern_return_t darwin_task_policy_set(mach_port_t task, int flavor, const int32_t *policy, uint32_t count) {
-    (void)flavor, (void)policy, (void)count;
-    return task == TASK_PORT ? KERN_SUCCESS : KERN_INVALID_ARGUMENT;
-}
-
-kern_return_t darwin_task_policy_get(mach_port_t task, int flavor, int32_t *policy, uint32_t *count, int32_t *get_default)
-    DARWIN_SYMBOL(task_policy_get);
-kern_return_t darwin_task_policy_get(mach_port_t task, int flavor, int32_t *policy, uint32_t *count, int32_t *get_default) {
-    (void)task;
-    if (flavor != 1 || !policy || !count || *count < 1)
-        return KERN_INVALID_ARGUMENT;
-    policy[0] = 1;
-    *count = 1;
-    if (get_default)
-        *get_default = 0;
-    return KERN_SUCCESS;
-}
-
 // TASK_DYLD_INFO (17): where dyld's table of loaded images is. Perry has no
 // dyld: the table is empty, and its dyld image is a Mach-O header with no
 // load commands, which crash reporters walk to look for dyld's symbols and
@@ -1934,6 +1910,7 @@ struct port {
     /// by `serial`; a stub of another process's by its pid and that port's
     /// serial there.
     uint32_t serial, remote_pid, remote_serial;
+    int32_t task_role;
     /// A fileport (fileport_makeport): the descriptor it stands for, or -1.
     int file_fd;
     /// A fileport's send rights beyond the first: the last one given up ends it.
@@ -1958,6 +1935,51 @@ static struct port *find_port(mach_port_t name) {
     return name && index < ports_made && ports[index].live && ports[index].name == name ? &ports[index] : NULL;
 }
 
+// A task port sent by a helper is represented by a local stub. Keep the
+// requested category on that stub, without changing Linux scheduling.
+#define TASK_PORT_SERIAL UINT32_MAX
+static int32_t self_role = 1; // TASK_FOREGROUND_APPLICATION
+
+// Called with ports_lock held.
+static int32_t *task_role_locked(mach_port_t task) {
+    if (task == TASK_PORT)
+        return &self_role;
+    struct port *port = find_port(task);
+    return port && port->remote_pid && port->remote_serial == TASK_PORT_SERIAL ? &port->task_role : NULL;
+}
+
+kern_return_t darwin_task_policy_set(mach_port_t task, int flavor, const int32_t *policy, uint32_t count)
+    DARWIN_SYMBOL(task_policy_set);
+kern_return_t darwin_task_policy_set(mach_port_t task, int flavor, const int32_t *policy, uint32_t count) {
+    // Other local policies and TASK_SUPPRESSION_POLICY (3) are hints.
+    if (flavor != 1 && task == TASK_PORT)
+        return KERN_SUCCESS;
+    if (!policy || !count || (flavor != 1 && flavor != 3))
+        return KERN_INVALID_ARGUMENT;
+    pthread_mutex_lock(&ports_lock);
+    int32_t *role = task_role_locked(task);
+    if (role && flavor == 1)
+        *role = policy[0];
+    pthread_mutex_unlock(&ports_lock);
+    return role ? KERN_SUCCESS : KERN_INVALID_ARGUMENT;
+}
+
+kern_return_t darwin_task_policy_get(mach_port_t task, int flavor, int32_t *policy, uint32_t *count, int32_t *get_default)
+    DARWIN_SYMBOL(task_policy_get);
+kern_return_t darwin_task_policy_get(mach_port_t task, int flavor, int32_t *policy, uint32_t *count, int32_t *get_default) {
+    if (flavor != 1 || !policy || !count || *count < 1)
+        return KERN_INVALID_ARGUMENT;
+    pthread_mutex_lock(&ports_lock);
+    int32_t *role = task_role_locked(task);
+    if (role)
+        policy[0] = get_default && *get_default ? 1 : *role;
+    pthread_mutex_unlock(&ports_lock);
+    if (!role)
+        return KERN_INVALID_ARGUMENT;
+    *count = 1;
+    return KERN_SUCCESS;
+}
+
 static bool is_port(mach_port_t name) {
     pthread_mutex_lock(&ports_lock);
     bool found = find_port(name) != NULL;
@@ -1972,7 +1994,7 @@ static uint32_t port_serials;
 // process's with it.
 static uint32_t next_port_serial(void) {
     uint32_t serial = 0;
-    while (serial == 0)
+    while (serial == 0 || serial == TASK_PORT_SERIAL)
         serial = (uint32_t)getpid() * 0x9E3779B1u + (++port_serials) * 0x85EBCA6Bu;
     return serial;
 }
@@ -2434,7 +2456,7 @@ static bool ipc_describe(mach_port_t name, struct wire_ref *ref, int *fds, int *
         // nothing answers, and that tells whose it is.
         memset(ref, 0, sizeof(*ref));
         ref->pid = (uint32_t)getpid();
-        ref->serial = 0xffffffffu;
+        ref->serial = TASK_PORT_SERIAL;
         found = true;
     }
     return found;
@@ -2596,6 +2618,7 @@ static mach_port_t ipc_stub(uint32_t pid, uint32_t serial) {
         p->serial = 0;
         p->remote_pid = pid;
         p->remote_serial = serial;
+        if (serial == TASK_PORT_SERIAL) p->task_role = 1;
     }
     pthread_mutex_unlock(&ports_lock);
     return found;
