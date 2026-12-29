@@ -165,6 +165,10 @@ open class NSEvent: NSObject {
     var data1 = 0
     var data2 = 0
     var trackingArea: NSObject?
+    // Explicit enter/exit events carry a tracking rectangle number and
+    // caller-owned pointer even without a registered NSTrackingArea.
+    private var rectangleNumber = 0
+    private var rectangleUserData: UnsafeMutableRawPointer?
     var eventNumber = 0
 
     nonisolated(unsafe) static var lastNumber = 0
@@ -239,9 +243,9 @@ open class NSEvent: NSObject {
     @ObjCMethod("data2") func eventData2() -> Int { data2 }
     @ObjCMethod("eventNumber") func eventEventNumber() -> Int { eventNumber }
     /// A tracking rectangle's tag, and the user data given with it.
-    @ObjCMethod("trackingNumber") func trackingNumber() -> Int { trackingArea?.as(NSTrackingArea.self)?.tag ?? 0 }
+    @ObjCMethod("trackingNumber") func trackingNumber() -> Int { trackingArea?.as(NSTrackingArea.self)?.tag ?? rectangleNumber }
     @ObjCMethod("trackingArea") func eventTrackingArea() -> NSObject? { trackingArea }
-    @ObjCMethod("userData") func userData() -> UnsafeMutableRawPointer? { trackingArea?.as(NSTrackingArea.self)?.rectUserData }
+    @ObjCMethod("userData") func userData() -> UnsafeMutableRawPointer? { trackingArea?.as(NSTrackingArea.self)?.rectUserData ?? rectangleUserData }
     @ObjCMethod("CGEvent") func cgEvent() -> UnsafeMutableRawPointer? { nil }
 
     /// An event for a Core Graphics event, with no window: its type and
@@ -346,6 +350,20 @@ open class NSEvent: NSObject {
         event.subtype = subtype
         event.data1 = data1
         event.data2 = data2
+        return event
+    }
+
+    @ObjCClassMethod("enterExitEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:trackingNumber:userData:")
+    static func enterExitEvent(type: UInt, location: CGPoint, modifierFlags: UInt, timestamp: Double, windowNumber: Int,
+                               context: NSObject?, eventNumber: Int, trackingNumber: Int, userData: UnsafeMutableRawPointer?) -> NSEvent? {
+        guard let kind = EventType(rawValue: type), kind == .mouseEntered || kind == .mouseExited || kind == .cursorUpdate else { return nil }
+        let event = NSEvent(kind, window: Windows.numbered(windowNumber), location: location)
+        event.modifierFlags = modifierFlags
+        event.timestamp = timestamp
+        event.windowNumber = windowNumber
+        event.eventNumber = eventNumber
+        event.rectangleNumber = trackingNumber
+        event.rectangleUserData = userData
         return event
     }
 
