@@ -445,6 +445,11 @@ public func IOSurfaceSetValue(_ surface: Ref?, _ key: Ref?, _ value: Ref?) {
     }
 }
 
+@c(_IOSurfaceRemoveValue)
+public func IOSurfaceRemoveValue(_ surface: Ref?, _ key: Ref?) {
+    IOSurfaceSetValue(surface, key, nil)
+}
+
 /// The value set under a key (+1), or NULL.
 @c(_IOSurfaceCopyValue)
 public func IOSurfaceCopyValue(_ surface: Ref?, _ key: Ref?) -> Ref? {
