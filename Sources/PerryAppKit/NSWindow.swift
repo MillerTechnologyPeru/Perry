@@ -86,16 +86,134 @@ open class NSWindowTab: NSObject {
     @ObjCMethod("setTitle:") func setTitle(_ value: String?) {
         title = value
         attributedTitle = nil
+        window?.tabTitleChanged()
     }
     @ObjCMethod("attributedTitle") func tabAttributedTitle() -> NSObject? { attributedTitle }
     @ObjCMethod("setAttributedTitle:") func setAttributedTitle(_ value: NSObject?) {
         attributedTitle = value
+        window?.tabTitleChanged()
         title = value.flatMap { Send.object($0.objcObject, "string") }.map { String(objCArgument: $0) }
     }
-    @ObjCMethod("toolTip") func tabToolTip() -> String? { toolTip }
+    @ObjCMethod("toolTip") func tabToolTip() -> String? { toolTip ?? tabTitle() }
     @ObjCMethod("setToolTip:") func setToolTip(_ value: String?) { toolTip = value }
     @ObjCMethod("accessoryView") func accessoryView() -> NSView? { accessory }
     @ObjCMethod("setAccessoryView:") func setAccessoryView(_ value: NSView?) { accessory = value }
+}
+
+// Each tab keeps its own SDL window and first responder. Only the selected
+// window is on screen. The tabs refer back to their windows weakly.
+@ObjCClass("NSWindowTabGroup")
+open class NSWindowTabGroup: NSObject {
+    private var tabs: [NSWindowTab] = []
+    weak var selected: NSWindow?
+    var members: [NSWindow] { tabs.compactMap { $0.window } }
+
+    func start(with window: NSWindow) {
+        tabs = [window.tab()]
+        selected = window
+        window.group = self
+    }
+
+    @ObjCMethod("windows") func windows() -> NSObject { NSMutableArray.of(members) }
+    @ObjCMethod("selectedWindow") func selectedWindow() -> NSWindow? { selected }
+    @ObjCMethod("setSelectedWindow:")
+    func select(_ window: NSWindow?) {
+        guard let window, window.group === self, window !== selected else { return }
+        window.makeKeyAndOrderFront(nil)
+    }
+    private var showSingleTab = false
+    var hasMultipleTabs: Bool { tabs.count > 1 }
+    @ObjCMethod("isTabBarVisible") func isTabBarVisible() -> Bool { hasMultipleTabs || showSingleTab }
+
+    func toggleBar() {
+        guard !hasMultipleTabs else { return }
+        showSingleTab.toggle()
+        selected?.chromeChanged()
+    }
+
+    func insert(_ window: NSWindow, beside anchor: NSWindow, above: Bool) {
+        guard window !== anchor else { return }
+        if window.group !== self { window.group?.remove(window) }
+        tabs.removeAll { $0.window == nil || $0.window === window }
+        guard let index = tabs.firstIndex(where: { $0.window === anchor }) else { return }
+        tabs.insert(window.tab(), at: index + (above ? 1 : 0))
+        window.group = self
+        selected?.chromeChanged()
+        if above, selected?.visible == true {
+            select(window)
+        } else if window !== selected {
+            window.orderOut(nil)
+        }
+    }
+
+    @ObjCMethod("removeWindow:")
+    func remove(_ window: NSWindow?) {
+        guard let window, let index = tabs.firstIndex(where: { $0.window === window }) else { return }
+        tabs.remove(at: index)
+        window.group = nil
+        if selected === window, tabs.isEmpty {
+            selected = nil
+        } else if selected === window {
+            let next = tabs[min(index, tabs.count - 1)].window
+            if window.visible { select(next) } else { selected = next }
+        }
+        window.chromeChanged()
+        selected?.chromeChanged()
+    }
+
+    func step(_ offset: Int) {
+        guard selected?.visible == true else { return }
+        let windows = members
+        guard let index = windows.firstIndex(where: { $0 === selected }) else { return }
+        select(windows[(index + offset + windows.count) % windows.count])
+    }
+}
+
+@ObjCClass("_PerryWindowTabBar")
+open class WindowTabBar: NSView {
+    static let height: CGFloat = 28
+    nonisolated(unsafe) private static let font = NSFont.system(size: 13)
+
+    public required init() { super.init() }
+    @ObjCMethod("initWithFrame:") public required init(frame: CGRect) { super.init(frame: frame) }
+    @ObjCMethod("initWithCoder:") public required init(coder: NSObject?) { super.init(coder: coder) }
+
+    @ObjCMethod("drawRect:")
+    override func draw(_ rect: CGRect) {
+        guard let group = window?.group, let context = NSGraphicsContext.currentCG else { return }
+        let windows = group.members
+        guard !windows.isEmpty else { return }
+        let width = bounds.width / CGFloat(windows.count)
+        CG.saveGState(context)
+        CG.setFill(context, NSColor.windowBackgroundColor())
+        CG.fillRect(context, bounds)
+        for (index, item) in windows.enumerated() {
+            let x = CGFloat(index) * width
+            if item === group.selected {
+                CG.fill(CG.roundedRect(CGRect(x: x + 2, y: 2, width: max(0, width - 4), height: bounds.height - 4), radius: 5),
+                        NSColor.labelColor().withAlphaComponent(0.12), in: context)
+            }
+            var style = TextStyle()
+            style.alignment = 1
+            style.maximumLines = 1
+            let height = Text.lineHeight(Self.font)
+            let area = CGRect(x: x + 5, y: bounds.midY - height / 2, width: max(0, width - 10), height: height)
+            let title = item.tab().tabTitle()
+            Text.draw([TextRun(text: title.isEmpty ? "Tab \(index + 1)" : title, font: Self.font, color: NSColor.labelColor())],
+                      in: area, style: style)
+        }
+        CG.restoreGState(context)
+    }
+
+    @ObjCMethod("mouseDown:")
+    override func mouseDown(_ eventObject: NSObject?) {
+        guard let event = eventObject?.as(NSEvent.self), let group = window?.group, bounds.width > 0 else { return }
+        let windows = group.members
+        let point = convert(event.locationInWindow, from: nil)
+        guard bounds.contains(point) else { return }
+        let index = Int(point.x / bounds.width * CGFloat(windows.count))
+        if windows.indices.contains(index) { group.select(windows[index]) }
+    }
 }
 
 @ObjCClass("NSWindow")
@@ -252,6 +370,10 @@ open class NSWindow: NSResponder {
     var toolbarView: ToolbarView?
     /// With the main menu shown in the window: the strip over the toolbar's.
     var menuBarView: MenuBarView?
+    private var tabBarView: WindowTabBar?
+    var group: NSWindowTabGroup?
+
+    func tabTitleChanged() { group?.selected?.tabBarView?.setNeedsDisplay(true) }
     /// The height of the strips above the content view: the window is that
     /// much taller than the content view, which keeps its size.
     var appliedChrome: CGFloat = 0
@@ -429,7 +551,8 @@ open class NSWindow: NSResponder {
         guard popoverMargin == 0 else { return }
         let wantsMenu = MenuBar.shows(in: self)
         let wantsToolbar = toolbar?.visible == true
-        if wantsMenu || wantsToolbar, frameView == nil, contentView != nil {
+        let wantsTabs = group?.isTabBarVisible() == true
+        if wantsMenu || wantsToolbar || wantsTabs, frameView == nil, contentView != nil {
             installFrameView(NSView(frame: CGRect(origin: .zero, size: frame.size)))
         }
         guard let root = frameView else { return }
@@ -445,11 +568,19 @@ open class NSWindow: NSResponder {
             menuBarView = bar
             root.addSubview(bar)
         }
+        if wantsTabs, tabBarView == nil {
+            let bar = WindowTabBar(frame: CGRect(x: 0, y: frame.height, width: frame.width, height: WindowTabBar.height))
+            bar.autoresizingMask = 2 | 8
+            tabBarView = bar
+            root.addSubview(bar)
+        }
+        tabBarView?.setHidden(!wantsTabs)
         toolbarView?.setHidden(!wantsToolbar)
         menuBarView?.setHidden(!wantsMenu)
         let toolbarStrip = wantsToolbar ? ToolbarView.height : 0
         let menuStrip = wantsMenu ? MenuBarView.height : 0
-        let delta = toolbarStrip + menuStrip - appliedChrome
+        let tabStrip = wantsTabs ? WindowTabBar.height : 0
+        let delta = toolbarStrip + menuStrip + tabStrip - appliedChrome
         if delta != 0 {
             appliedChrome += delta
             // The strips take their room downward, the window's top edge
@@ -471,7 +602,9 @@ open class NSWindow: NSResponder {
         let contentHeight = frame.height - appliedChrome
         contentView?.setFrame(CGRect(x: 0, y: 0, width: frame.width, height: contentHeight))
         toolbarView?.setFrame(CGRect(x: 0, y: contentHeight, width: frame.width, height: ToolbarView.height))
-        menuBarView?.setFrame(CGRect(x: 0, y: contentHeight + toolbarStrip, width: frame.width, height: MenuBarView.height))
+        tabBarView?.setFrame(CGRect(x: 0, y: contentHeight + toolbarStrip, width: frame.width, height: WindowTabBar.height))
+        tabBarView?.setNeedsDisplay(true)
+        menuBarView?.setFrame(CGRect(x: 0, y: contentHeight + toolbarStrip + tabStrip, width: frame.width, height: MenuBarView.height))
         toolbarView?.toolbarObject = toolbar?.objcObject
         toolbarView?.arrange()
         menuBarView?.setNeedsDisplay(true)
@@ -706,6 +839,7 @@ open class NSWindow: NSResponder {
     @ObjCMethod("setTitle:")
     func setTitle(_ title: String?) {
         self.title = title ?? ""
+        tabTitleChanged()
         if let sdlWindow { sdlWindow.title = self.title }
     }
     @ObjCMethod("setTitleWithRepresentedFilename:") func setTitle(representedFilename name: String?) { setTitle(name) }
@@ -875,12 +1009,32 @@ open class NSWindow: NSResponder {
     }()
     @ObjCMethod("tab") func tab() -> NSWindowTab { windowTab }
 
-    /// Windows never merge into tabs here.
+    /// Only explicit tab groups are supported.
     @ObjCClassMethod("allowsAutomaticWindowTabbing") static func allowsAutomaticWindowTabbing() -> Bool { false }
     @ObjCClassMethod("setAllowsAutomaticWindowTabbing:") static func setAllowsAutomaticWindowTabbing(_ value: Bool) {}
     @ObjCClassMethod("userTabbingPreference") static func userTabbingPreference() -> Int { 2 }
-    @ObjCMethod("tabbedWindows") func tabbedWindows() -> NSObject? { nil }
-    @ObjCMethod("tabGroup") func tabGroup() -> NSObject? { nil }
+    @ObjCMethod("tabbedWindows") func tabbedWindows() -> NSObject? { group?.hasMultipleTabs == true ? group?.windows() : nil }
+    @ObjCMethod("tabGroup") func tabGroup() -> NSWindowTabGroup {
+        if let group { return group }
+        let created = NSWindowTabGroup()
+        created.start(with: self)
+        return created
+    }
+    @ObjCMethod("toggleTabBar:") func toggleTabBar(_ sender: NSObject?) { tabGroup().toggleBar() }
+    @ObjCMethod("moveTabToNewWindow:")
+    func moveTabToNewWindow(_ sender: NSObject?) {
+        guard let group, group.hasMultipleTabs else { return }
+        let shown = group.selected?.visible == true
+        group.remove(self)
+        if shown { makeKeyAndOrderFront(nil) }
+    }
+    @ObjCMethod("addTabbedWindow:ordered:")
+    func addTabbedWindow(_ other: NSWindow?, ordered ordering: Int) {
+        guard let other, ordering != 0 else { return }
+        tabGroup().insert(other, beside: self, above: ordering > 0)
+    }
+    @ObjCMethod("selectNextTab:") func selectNextTab(_ sender: NSObject?) { group?.step(1) }
+    @ObjCMethod("selectPreviousTab:") func selectPreviousTab(_ sender: NSObject?) { group?.step(-1) }
 
     /// The file the window shows: its name is the title.
     @ObjCMethod("representedFilename") func representedFilenameValue() -> String { representedFilename }
@@ -1120,6 +1274,21 @@ open class NSWindow: NSResponder {
     @ObjCMethod("orderFront:")
     func orderFront(_ sender: NSObject?) {
         guard !blockedByModalWindow else { return }
+        if let group, group.selected !== self {
+            let previous = group.selected
+            group.selected = self
+            chromeChanged()
+            if let previous {
+                // Keep the content size and top edge when the last tab
+                // closes and the strip disappears.
+                let delta = appliedChrome - previous.appliedChrome
+                var rect = previous.frame
+                rect.origin.y -= delta
+                rect.size.height += delta
+                place(rect)
+                previous.orderOut(nil)
+            }
+        }
         if !visible {
             let controller = contentViewControllerObject
             if let controller { Send.void(controller.objcObject, "viewWillAppear") }
@@ -1275,6 +1444,7 @@ open class NSWindow: NSResponder {
     @ObjCMethod("close")
     func close() {
         notify("windowWillClose:", Constants.NSWindowWillCloseNotification)
+        group?.remove(self)
         orderOut(nil)
         destroySDLWindow()
         withExtendedLifetime(self) { Windows.all.removeAll { $0 === self } }
