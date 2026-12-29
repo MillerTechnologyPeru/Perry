@@ -272,6 +272,8 @@ open class NSStatusItem: NSObject {
     @ObjCMethod("setAutosaveName:") func setAutosaveName(_ name: String?) { autosaveName = name }
 
     // Before 10.10, the item had these itself: they're the button's.
+    @ObjCMethod("isEnabled") func isEnabled() -> Bool { button.isEnabled() }
+    @ObjCMethod("setEnabled:") func setEnabled(_ enabled: Bool) { button.setEnabled(enabled) }
     @ObjCMethod("title") func itemTitle() -> String { button.title }
     @ObjCMethod("setTitle:") func setTitle(_ title: String?) { button.setTitle(title) }
     @ObjCMethod("image") func itemImage() -> NSObject? { button.image }
@@ -313,14 +315,19 @@ open class NSStatusItem: NSObject {
     // MARK: On the desktop
 
     /// The menu served: the item's own, or else the last one popped up.
-    private var servedMenu: NSMenu? { menu ?? poppedMenu }
+    private var servedMenu: NSMenu? { isEnabled() ? (menu ?? poppedMenu) : nil }
+
+    fileprivate func enabledChanged() {
+        changed()
+        publishMenu()
+    }
 
     #if canImport(DBus) && !os(Android)
     /// What the bar shows of the item.
     var properties: DesktopStatusItem.Properties {
         DesktopStatusItem.Properties(id: DesktopMenus.appName, title: customView == nil ? button.title : "", toolTip: button.toolTip ?? "",
                                      status: visible ? .active : .passive, hasMenu: servedMenu != nil,
-                                     opensMenu: menu != nil && customView == nil, image: drawing())
+                                     opensMenu: isEnabled() && menu != nil && customView == nil, image: drawing())
     }
     #endif
 
@@ -439,6 +446,7 @@ open class NSStatusItem: NSObject {
     /// hears the mouse go down and up. A right click nothing asks for opens
     /// the item's menu.
     private func clicked(_ click: DesktopStatusItem.Click) {
+        guard isEnabled() else { return }
         if StatusItems.clickClosedWindow() { return }
         let frame = CGRect(x: CGFloat(click.frame.x), y: CGFloat(click.frame.y),
                            width: CGFloat(max(1, click.frame.width)), height: CGFloat(max(1, click.frame.height)))
@@ -533,6 +541,10 @@ open class NSStatusBarButton: NSButton {
     @ObjCMethod("initWithCoder:")
     public required init(coder: NSObject?) { super.init(coder: coder) }
 
+    @ObjCMethod("setEnabled:") override func setEnabled(_ enabled: Bool) {
+        super.setEnabled(enabled)
+        statusItem?.enabledChanged()
+    }
     @ObjCMethod("setTitle:") override func setTitle(_ title: String?) {
         super.setTitle(title)
         statusItem?.changed()
@@ -549,6 +561,7 @@ open class NSStatusBarButton: NSButton {
     /// click on the item does: apps set the menu and click, to open it
     /// from the button's action.
     @ObjCMethod("performClick:") override func performClick(_ sender: NSObject?) {
+        guard isEnabled() else { return }
         if let statusItem, let menu = statusItem.itemMenu() {
             statusItem.popUpMenu(menu)
         } else {

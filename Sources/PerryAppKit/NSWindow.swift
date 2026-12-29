@@ -165,8 +165,13 @@ open class NSWindow: NSResponder {
     var shouldDisplay: Bool { autodisplay || displayRequested }
     var windowNumber = 0
     var level = 0
-    /// Not retained.
-    var firstResponderObject: UnsafeMutableRawPointer?
+    // A view can disappear while it is first responder, as when VLC replaces
+    // its video output. The window resumes handling events in that case.
+    private let firstResponderReference = WeakObject()
+    var firstResponderObject: UnsafeMutableRawPointer? {
+        get { firstResponderReference.object ?? objcObject }
+        set { firstResponderReference.object = newValue == objcObject ? nil : newValue }
+    }
     var initialFirstResponder: NSObject?
     private var automaticallyRecalculatesKeyViewLoop = false
     var flushDisabled = 0
