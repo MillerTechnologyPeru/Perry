@@ -306,6 +306,7 @@ PASSTHROUGH _wmemcpy, wmemcpy
 PASSTHROUGH _wmemmove, wmemmove
 PASSTHROUGH _wmemcmp, wmemcmp
 PASSTHROUGH _wcslen, wcslen
+PASSTHROUGH _wcwidth, wcwidth
 PASSTHROUGH _wcscpy, wcscpy
 PASSTHROUGH _wcsncpy, wcsncpy
 PASSTHROUGH _wcscmp, wcscmp
@@ -386,6 +387,7 @@ PASSTHROUGH __Exit, _Exit
 PASSTHROUGH _atexit, atexit
 PASSTHROUGH ___cxa_atexit, __cxa_atexit
 PASSTHROUGH _stpcpy, stpcpy
+PASSTHROUGH _stpncpy, stpncpy
 PASSTHROUGH _strlcat, strlcat
 PASSTHROUGH _strlcpy, strlcpy
 PASSTHROUGH _strftime, strftime
