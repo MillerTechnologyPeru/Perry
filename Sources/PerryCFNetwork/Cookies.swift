@@ -90,6 +90,10 @@ enum Cookies {
     }
 }
 
+extension NSObject {
+    @ObjCMethod("decodeObjectOfClass:forKey:") func sendDecodeObject(of cls: ObjCClass, forKey key: String) -> NSObject?
+}
+
 /// NSHTTPCookie.
 @ObjCClass("NSHTTPCookie")
 open class NSHTTPCookie: NSObject {
@@ -114,6 +118,51 @@ open class NSHTTPCookie: NSObject {
         Cookies.states.set(objcObject, cookie)
         // The receiver's wrapper adopted its reference; the result is +1.
         return ObjCRuntime.retain(objcObject)
+    }
+
+    // MARK: NSSecureCoding
+
+    @ObjCClassMethod("supportsSecureCoding") static func supportsSecureCoding() -> Bool { true }
+
+    private static let textKeys = [
+        CookieKeys.NSHTTPCookieName, CookieKeys.NSHTTPCookieValue, CookieKeys.NSHTTPCookieDomain,
+        CookieKeys.NSHTTPCookiePath, CookieKeys.NSHTTPCookieVersion, CookieKeys.NSHTTPCookieComment,
+        CookieKeys.NSHTTPCookieCommentURL, CookieKeys.NSHTTPCookiePort, CookieKeys.NSHTTPCookieSameSitePolicy,
+        CookieKeys.NSHTTPCookieDiscard,
+    ]
+
+    @ObjCMethod("encodeWithCoder:")
+    func encode(with coder: NSObject) {
+        guard let cookie else { return }
+        let fields = Dictionary(uniqueKeysWithValues: cookie.properties)
+        for key in Self.textKeys {
+            if let text = fields[key] { coder.sendEncode(NSObject.string(text), forKey: key) }
+        }
+        coder.sendEncode(bool: cookie.isSecure, forKey: CookieKeys.NSHTTPCookieSecure)
+        coder.sendEncode(bool: cookie.isHTTPOnly, forKey: "HttpOnly")
+        // Replaying Max-Age at decode time would extend the cookie's lifetime.
+        if let expiry = cookie.expiresDate {
+            coder.sendEncode(double: expiry.timeIntervalSinceReferenceDate, forKey: CookieKeys.NSHTTPCookieExpires)
+        }
+    }
+
+    @ObjCMethod("initWithCoder:")
+    func initialize(coder: NSObject) -> Self? {
+        var fields: [String: Any] = [:]
+        for key in Self.textKeys where coder.sendContainsValue(forKey: key) {
+            guard let value = coder.sendDecodeObject(of: ObjCClass(named: "NSString"), forKey: key), value.isString else { return nil }
+            fields[key] = value.stringValue
+        }
+        for key in [CookieKeys.NSHTTPCookieSecure, "HttpOnly"] where coder.sendDecodeBool(forKey: key) {
+            fields[key] = "TRUE"
+        }
+        let expiry = CookieKeys.NSHTTPCookieExpires
+        if coder.sendContainsValue(forKey: expiry) {
+            fields[expiry] = Date(timeIntervalSinceReferenceDate: coder.sendDecodeDouble(forKey: expiry))
+        }
+        guard let cookie = Cookie(properties: fields) else { return nil }
+        Cookies.states.set(objcObject, cookie)
+        return self
     }
 
     @ObjCClassMethod("cookiesWithResponseHeaderFields:forURL:")
