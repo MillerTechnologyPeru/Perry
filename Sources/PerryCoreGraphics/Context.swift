@@ -512,6 +512,12 @@ public func CGContextSetCompositeOperation(_ context: Ref?, _ operation: Int32) 
 @c(_CGContextSetInterpolationQuality) public func CGContextSetInterpolationQuality(_ context: Ref?, _ quality: Int32) {
     Contexts.state(context)?.delegateOptions.interpolation = quality
 }
+/// void CGContextSetRenderingIntent(CGContextRef, CGColorRenderingIntent):
+/// how colors outside the destination's gamut are to be matched, which the
+/// graphics state keeps.
+@c(_CGContextSetRenderingIntent) public func CGContextSetRenderingIntent(_ context: Ref?, _ intent: Int32) {
+    Contexts.state(context)?.delegateOptions.renderingIntent = intent
+}
 @c(_CGContextGetInterpolationQuality) public func CGContextGetInterpolationQuality(_ context: Ref?) -> Int32 {
     Contexts.state(context)?.delegateOptions.interpolation ?? 0
 }
