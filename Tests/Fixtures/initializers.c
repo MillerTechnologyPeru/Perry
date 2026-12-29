@@ -8,6 +8,15 @@ static void (*hooks[])(void) = { bump, bump };
 static const char **name_table = names;
 
 __attribute__((constructor)) static void first(void) {
+#if defined(__x86_64__)
+    // Qt reads Darwin's CPU capabilities before main, including the
+    // upper word containing the AVX-512 flags.
+    volatile const unsigned long long *caps = (const void *)0x7fffffe00010ULL;
+    volatile const unsigned *legacy = (const void *)0x7fffffe00020ULL;
+    unsigned long long flags = *caps;
+    if ((unsigned)flags != *legacy || !(flags & 4) || !(flags & 0xff0000))
+        __builtin_trap();
+#endif
     counter = 1;
     puts("constructor first");
 }

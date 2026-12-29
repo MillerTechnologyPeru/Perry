@@ -78,6 +78,7 @@ enum AppKitNamesMore {
     // services Chromium names, the Touch Bar's candidate list and character
     // picker, and the notification of a change of Space.
     static let NSImageHintCTM = "NSImageHintCTM"
+    static let NSImageHintUserInterfaceLayoutDirection = "NSImageHintUserInterfaceLayoutDirection"
     static let NSSharingServiceNameAddToSafariReadingList = "com.apple.share.System.add-to-safari-reading-list"
     static let NSSharingServiceNameComposeEmail = "com.apple.share.Mail.compose"
     static let NSTouchBarItemIdentifierCandidateList = "NSTouchBarItemIdentifierCandidateList"

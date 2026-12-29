@@ -1068,15 +1068,12 @@ open class NSView: NSResponder {
     func ensureLayer() {
         guard layer == nil, !installingBackingLayer else { return }
         guard let made = Send.object(objcObject, "makeBackingLayer") else { return }
-        if Send.responds(objcObject, "_createLayer") {
-            // Views using the legacy backing-layer hook receive the layer
-            // through their setter so they can attach their content to it.
-            installingBackingLayer = true
-            Send.void(objcObject, "setLayer:", made)
-            installingBackingLayer = false
-        } else {
-            layer = NSObject(made)
-        }
+        // Subclasses such as Qt's QNSView install the delegate or wrap the
+        // backing layer in setLayer:. Keep this a layer-backed view even
+        // when the setter passes a different layer to super.
+        installingBackingLayer = true
+        Send.void(objcObject, "setLayer:", made)
+        installingBackingLayer = false
         guard let backing = layer?.objcObject else { return }
         let wrapped = CALayer(objcObject: backing, ownership: .retain)
         let radius = viewCornerRadius()
