@@ -1500,6 +1500,18 @@ open class NSTextView: NSText {
     }
     @ObjCMethod("scrollToEndOfDocument:") func scrollToEndOfDocument(_ sender: NSObject?) { _ = scrollRectToVisible(CGRect(x: 0, y: max(0, bounds.height - 1), width: 1, height: 1)) }
     @ObjCMethod("scrollToBeginningOfDocument:") func scrollToBeginningOfDocument(_ sender: NSObject?) { _ = scrollRectToVisible(CGRect(x: 0, y: 0, width: 1, height: 1)) }
+    @ObjCMethod("validateMenuItem:")
+    func validateMenuItem(_ item: NSMenuItem?) -> Bool {
+        guard let action = item?.action else { return false }
+        switch action.name {
+        case "selectAll:": return selectable && (storage?.textLength ?? 0) > 0
+        case "copy:": return selectedRange.length > 0
+        case "cut:", "delete:": return editable && selectedRange.length > 0
+        case "paste:": return editable
+        default: return Send.responds(objcObject, action.name)
+        }
+    }
+
     @ObjCMethod("selectAll:")
     func selectAll(_ sender: NSObject?) { setSelectedRange(NSRange(location: 0, length: UInt(storage?.textLength ?? 0))) }
 
