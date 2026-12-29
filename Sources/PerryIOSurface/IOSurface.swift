@@ -36,6 +36,13 @@ private let badArgument = Int32(bitPattern: 0xE000_02C2)
 
 @ObjCConstants
 enum IOSurfaceKeys {
+    // Swift clients such as Telegram import these names for the same dictionary keys.
+    static let IOSurfacePropertyKeyBytesPerElement = "IOSurfaceBytesPerElement"
+    static let IOSurfacePropertyKeyBytesPerRow = "IOSurfaceBytesPerRow"
+    static let IOSurfacePropertyKeyHeight = "IOSurfaceHeight"
+    static let IOSurfacePropertyKeyPixelFormat = "IOSurfacePixelFormat"
+    static let IOSurfacePropertyKeyWidth = "IOSurfaceWidth"
+
     static let kIOSurfaceAllocSize = "IOSurfaceAllocSize"
     static let kIOSurfaceBytesPerElement = "IOSurfaceBytesPerElement"
     static let kIOSurfaceBytesPerRow = "IOSurfaceBytesPerRow"
@@ -280,6 +287,16 @@ let surfaces = SurfaceTable()
 
 @ObjCClass("IOSurface")
 public final class IOSurfaceObject: NSObject {
+    @ObjCMethod("initWithProperties:")
+    func initialize(properties: NSDictionary?) -> Self? {
+        guard let properties, let surface = Surface(properties) else { return nil }
+        surfaces.set(objcObject, surface)
+        return self
+    }
+
+    @ObjCMethod("allocationSize") func allocationSize() -> Int { IOSurfaceGetAllocSize(objcObject) }
+    @ObjCMethod("baseAddress") func baseAddress() -> UnsafeMutableRawPointer? { IOSurfaceGetBaseAddress(objcObject) }
+
     @ObjCMethod("dealloc")
     func dealloc() {
         surfaces.remove(objcObject)
