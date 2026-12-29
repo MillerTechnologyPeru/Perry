@@ -57,6 +57,32 @@ reports:
     level: 1
     source: body
     notes: Initializes the profile with software rendering, then crashes launching a content process before displaying the browser.
+  - pr: 960
+    date: 2026-12-29
+    perry: "1fe51993"
+    platform: macos
+    cpu: x86_64
+    app_version: "162.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_OBJC_UNRECOGNIZED=continue"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "MOZ_CRASHREPORTER_DISABLE=1"
+      - "MOZ_NO_REMOTE=1"
+    args:
+      - "-no-remote"
+      - "-profile"
+      - "<temporary profile>"
+      - "file:///path/to/index.html"
+    level: 1
+    source: body
+    notes: Enumerates font tables and initializes a fresh profile. Launching a content process still crashes in libmozglue before the local page appears.
 ---
 
 [PR #783](https://github.com/MillerTechnologyPeru/Perry/pull/783) was tested
@@ -82,3 +108,9 @@ profile skipped the welcome page, default browser check and data submission.
 `--version` printed Mozilla Firefox 162.0. The cookies, permissions and
 storage databases passed SQLite integrity checks. The browser then crashed
 in libmozglue while starting a content process. No page was displayed.
+
+[PR #960](https://github.com/MillerTechnologyPeru/Perry/pull/960) repeated
+the offline Intel test with the same software rendering preferences.
+Firefox now resolves `CGFontCopyTableTags`. A separate strict probe read
+all 20 tables in DejaVu Sans by their tags. The remaining crash occurs
+during `ContentParent::BeginSubprocessLaunch`.
