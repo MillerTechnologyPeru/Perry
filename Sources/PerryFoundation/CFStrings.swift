@@ -639,3 +639,7 @@ public func CFShow(_ object: id?) {
     let line = Format.describe(object) + "\n"
     line.withCString { _ = write(2, $0, strlen($0)) }
 }
+
+/// Foundation's Swift getter for kCFStringEncodingASCII.
+@_silgen_name("_$s10Foundation22kCFStringEncodingASCIIs6UInt32Vvg")
+public func swiftCFStringEncodingASCII() -> UInt32 { CFStringEncodings.ascii }

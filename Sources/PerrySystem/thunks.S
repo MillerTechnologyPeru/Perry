@@ -509,6 +509,7 @@ PASSTHROUGH _pthread_cancel, pthread_cancel
 PASSTHROUGH _getpid, getpid
 PASSTHROUGH _getppid, getppid
 PASSTHROUGH _getpgrp, getpgrp
+PASSTHROUGH _tcgetpgrp, tcgetpgrp
 VARIADIC _execl, perry_vexecl, 2
 PASSTHROUGH _getuid, getuid
 PASSTHROUGH _geteuid, geteuid
