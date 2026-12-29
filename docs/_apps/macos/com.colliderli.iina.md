@@ -48,6 +48,31 @@ reports:
     level: 3
     source: body
     notes: The welcome window retains its full width and Open URL displays its dialog. A local FLAC still crashes before playback.
+  - pr: 982
+    date: 2026-12-29
+    perry: "b5d1b9f2"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.5.1"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "SDL_FILE_DIALOG_DRIVER=zenity"
+      - "GDK_BACKEND=x11"
+      - "GSK_RENDERER=cairo"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 3
+    source: body
+    notes: The bundled plugin starts and Choose Media Files opens with default selector handling. Selecting a local FLAC crashes before playback. Preferences also crashes.
 ---
 
 The Intel slice of the official 1.5.1 DMG ran under Xvfb with PerryCFNetwork
@@ -71,3 +96,14 @@ the menu bar. Previously it shrank to 186 pixels wide. Both Open and
 Open URL fit beside the app name. Clicking Open URL displayed the
 576 × 296 dialog. A separate launch with a silent FLAC still crashed
 after the missing Swift Foundation URL alias initializer.
+
+## JavaScriptCore retest in #982
+
+With the same Intel Swift runtime and an offline profile, the plugin
+no longer sends `toObject`, `isNull` or `isObject` to a dictionary.
+The welcome window opens and File → Open displays Choose Media Files.
+Cancelling returns to the welcome window. Opening Preferences then
+traps while the window is being built.
+
+In a second session, selecting a silent FLAC reaches the missing Swift
+Foundation `URL(resolvingAliasFileAt:options:)` initializer and crashes.
