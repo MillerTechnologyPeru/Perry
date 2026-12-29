@@ -16,6 +16,7 @@ final class UndoAction {
     let object: id?
     let block: id?
     let invocation: id?
+    var swiftHandler: ((id) -> Void)?
 
     init(target: id?, selector: ObjCSelector?, object: id?, block: id?, invocation: id? = nil) {
         self.target = target.flatMap { ObjC.retain($0) }
@@ -33,7 +34,9 @@ final class UndoAction {
     }
 
     func perform() {
-        if let block {
+        if let swiftHandler, let target {
+            swiftHandler(target)
+        } else if let block {
             typealias Invoke = @convention(c) (id, id?) -> Void
             Blocks.invoke(block, as: Invoke.self)(block, target)
         } else if let invocation {
@@ -310,3 +313,39 @@ open class NSUndoManager: NSObject {
     @ObjCMethod("redoMenuTitleForUndoActionName:")
     func redoMenuTitle(forUndoActionName name: String) -> String { name.isEmpty ? "Redo" : "Redo " + name }
 }
+
+#if arch(x86_64)
+// A closure context belongs to the program's Swift runtime. Balance its
+// retain when the last reference to the action goes away, even on removal.
+private final class UndoContext {
+    let pointer: id
+    let release: @convention(c) (id) -> Void
+
+    init?(_ pointer: id) {
+        guard let lookup = BundleLoading.lookupSymbol,
+              let retain = lookup("/usr/lib/swift/libswiftCore.dylib", "_swift_retain"),
+              let release = lookup("/usr/lib/swift/libswiftCore.dylib", "_swift_release") else { return nil }
+        self.pointer = unsafeBitCast(retain, to: (@convention(c) (id) -> id).self)(pointer)
+        self.release = unsafeBitCast(release, to: (@convention(c) (id) -> Void).self)
+    }
+
+    deinit { release(pointer) }
+}
+
+extension NSUndoManager {
+    fileprivate func registerSwiftUndo(target: id, handler: @escaping (id) -> Void) {
+        let action = UndoAction(target: target, selector: nil, object: nil, block: nil)
+        action.swiftHandler = handler
+        register(action)
+    }
+}
+
+@_cdecl("perry_foundation_register_undo")
+func registerSwiftUndo(_ object: id, _ target: id, _ handler: id, _ context: id?,
+                       _ invoke: @convention(c) (id, id, id?) -> Void) {
+    guard let manager = ObjCPeers.peer(of: object) as? NSUndoManager else { return }
+    let owner = context.flatMap(UndoContext.init)
+    guard context == nil || owner != nil else { return }
+    manager.registerSwiftUndo(target: target) { invoke(handler, $0, owner?.pointer) }
+}
+#endif
