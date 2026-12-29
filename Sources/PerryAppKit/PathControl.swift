@@ -4,7 +4,7 @@ import PerryObjCInterop
 // NSPathControl, NSPathCell and NSPathComponentCell: a file path shown as
 // its components, which Interface Builder's tools subclass. The control
 // keeps its URL and style, and its cell a component cell for each part of
-// the path; it draws as a plain control.
+// the path, starting at the root.
 
 @ObjCClass("NSPathControl")
 open class NSPathControl: NSControl {
@@ -47,8 +47,32 @@ open class NSPathCell: NSActionCell {
     @ObjCMethod("setURL:")
     func setURL(_ value: NSObject?) {
         url = value
-        let path = value.flatMap { Send.object($0.objcObject, "path") }.map { String(objCArgument: $0) } ?? ""
-        components = path.split(separator: "/").map { NSPathComponentCell(textCell: String($0)) }
+        let parts = value.flatMap { Send.object($0.objcObject, "pathComponents") }
+        let names = parts.map { NSArray($0).elements.map(\.stringValue) } ?? []
+        // Walk back from the leaf to preserve the URL scheme and escaping.
+        var current = value
+        components = names.reversed().map { name in
+            let cell = NSPathComponentCell(textCell: name)
+            cell.url = current
+            current = current.flatMap { Send.object($0.objcObject, "URLByDeletingLastPathComponent") }.map(NSObject.init)
+            return cell
+        }.reversed()
+        changed()
+    }
+
+    override func textRuns(color: NSColor?) -> [TextRun] {
+        let titles = components.compactMap { $0.as(NSCell.self)?.cellString }
+        if titles.isEmpty, let placeholder, placeholder.responds(to: "attributesAtIndex:effectiveRange:") {
+            return Text.runs(placeholder, font: effectiveFont, color: color).runs
+        }
+        let text = titles.isEmpty ? (placeholder?.stringValue ?? "") : titles.joined(separator: "  ›  ")
+        return [TextRun(text: text, font: effectiveFont, color: color)]
+    }
+
+    override var textStyle: TextStyle {
+        var style = super.textStyle
+        style.lineBreakMode = 3 // Truncate the head to keep the file name visible.
+        return style
     }
     @ObjCMethod("pathStyle") func cellPathStyle() -> Int { pathStyle }
     @ObjCMethod("setPathStyle:") func setPathStyle(_ value: Int) { pathStyle = value }
@@ -60,14 +84,15 @@ open class NSPathCell: NSActionCell {
     @ObjCMethod("setPathComponentCells:")
     func setPathComponentCells(_ value: NSObject?) {
         components = value?.as(NSArray.self)?.elements ?? []
+        changed()
     }
     @ObjCMethod("clickedPathComponentCell") func clickedPathComponentCell() -> NSObject? { nil }
     @ObjCMethod("doubleAction") func cellDoubleAction() -> ObjCSelector? { doubleAction }
     @ObjCMethod("setDoubleAction:") func setDoubleAction(_ value: ObjCSelector?) { doubleAction = value }
     @ObjCMethod("placeholderString") func placeholderString() -> NSObject? { placeholder }
-    @ObjCMethod("setPlaceholderString:") func setPlaceholderString(_ value: NSObject?) { placeholder = value }
+    @ObjCMethod("setPlaceholderString:") func setPlaceholderString(_ value: NSObject?) { placeholder = value; changed() }
     @ObjCMethod("placeholderAttributedString") func placeholderAttributedString() -> NSObject? { placeholder }
-    @ObjCMethod("setPlaceholderAttributedString:") func setPlaceholderAttributedString(_ value: NSObject?) { placeholder = value }
+    @ObjCMethod("setPlaceholderAttributedString:") func setPlaceholderAttributedString(_ value: NSObject?) { placeholder = value; changed() }
 }
 
 @ObjCClass("NSPathComponentCell")
