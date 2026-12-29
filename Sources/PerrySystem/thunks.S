@@ -315,6 +315,7 @@ PASSTHROUGH _wcsncpy, wcsncpy
 PASSTHROUGH _wcscmp, wcscmp
 PASSTHROUGH _wcsncmp, wcsncmp
 PASSTHROUGH _wcschr, wcschr
+PASSTHROUGH _wcsstr, wcsstr
 #if defined(__ANDROID__) && defined(__aarch64__)
 // Bionic's libc does not export bzero (its headers define it inline), so these call memset.
 .macro BZERO name
