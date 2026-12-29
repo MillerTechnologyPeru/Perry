@@ -110,10 +110,16 @@ enum MenuBar {
 
     private static let significant = ModifierFlags.shift | ModifierFlags.option | ModifierFlags.command | ModifierFlags.control
 
+    // Menu actions may forward the original key event to the window's
+    // first responder. Don't match that same event again on the way back.
+    nonisolated(unsafe) private static var handlingKeys: Set<UnsafeMutableRawPointer> = []
+
     /// Chooses the menu item whose key equivalent the key press is, with
     /// Control standing for Command; whether there was one.
     static func performKeyEquivalent(_ event: NSEvent) -> Bool {
-        guard !MenuTracking.tracking, let main = mainMenu else { return false }
+        guard !MenuTracking.tracking, let main = mainMenu,
+              handlingKeys.insert(event.objcObject).inserted else { return false }
+        defer { handlingKeys.remove(event.objcObject) }
         if !DesktopMenus.shownByDesktop { adapt(main) }
         var modifiers = event.modifierFlags & significant
         if modifiers & ModifierFlags.control != 0, modifiers & ModifierFlags.command == 0 {

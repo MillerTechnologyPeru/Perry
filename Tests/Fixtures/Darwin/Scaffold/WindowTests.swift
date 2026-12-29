@@ -271,6 +271,8 @@ func runWindowTests() {
     // NSEvent.window finds the window by its number.
     let numbered = make([.titled]); numbered.orderFront(nil)
     check(Message(.keyDown, window: numbered).window === numbered, "an event's window is the one with its number")
+    let keyCopy = Message(.keyDown, window: numbered).copy() as? NSEvent
+    check(keyCopy?.window === numbered && keyCopy?.type == .keyDown && keyCopy?.characters == "a", "a copied key event retains its window and text")
     check(Message(.keyDown).window == nil && NSEvent().window == nil, "and nil when the number is zero")
     weak var gone: NSWindow?
     autoreleasepool {

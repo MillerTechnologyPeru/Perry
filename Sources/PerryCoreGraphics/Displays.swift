@@ -162,6 +162,20 @@ enum Displays {
 
 @c(_CGMainDisplayID) public func CGMainDisplayID() -> UInt32 { mainDisplay }
 
+/// Perry exposes a single virtual display. Its identity is independent of
+/// SDL's transient display number, resolution and the host's hardware.
+@c(_CGDisplayCreateUUIDFromDisplayID)
+public func CGDisplayCreateUUIDFromDisplayID(_ display: UInt32) -> UnsafeMutableRawPointer? {
+    guard display == mainDisplay, let lookup = providerSymbolLookup else { return nil }
+    typealias Create = @convention(c) (UnsafeRawPointer?, UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
+    let foundation = "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation"
+    guard let create = foundation.withCString({ library in
+        "_CFUUIDCreateFromString".withCString { lookup(library, $0) }
+    }) else { return nil }
+    let name = NSObject.string("83BF9030-750A-4CDF-AD0E-142C26331225")
+    return unsafeBitCast(create, to: Create.self)(nil, name.objcObject)
+}
+
 private func list(_ capacity: UInt32, _ displays: UnsafeMutablePointer<UInt32>?, _ count: UnsafeMutablePointer<UInt32>?) -> Int32 {
     if let displays, capacity > 0 { displays[0] = mainDisplay }
     count?.pointee = displays == nil ? 1 : min(capacity, 1)

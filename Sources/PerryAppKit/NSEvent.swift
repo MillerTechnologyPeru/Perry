@@ -193,6 +193,10 @@ open class NSEvent: NSObject {
     /// The modifier keys down now, from SDL.
     static var currentModifierFlags: UInt { SDLSession.start() ? ModifierFlags.from(SDL.modifierState.rawValue) : 0 }
 
+    /// Events are immutable to the receiving application.
+    @ObjCMethod("copyWithZone:")
+    func copy(zone: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer { ObjCRuntime.retain(objcObject)! }
+
     @ObjCMethod("type") func eventType() -> UInt { type.rawValue }
     @ObjCMethod("subtype") func eventSubtype() -> Int16 { subtype }
     @ObjCMethod("modifierFlags") func eventModifierFlags() -> UInt { modifierFlags }
