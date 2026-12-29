@@ -6,6 +6,9 @@
 #include "PerrySystem.h"
 #include "PerryContext.h"
 
+#if defined(__x86_64__) || defined(__i386__)
+#include <cpuid.h>
+#endif
 #include <errno.h>
 #include <math.h>
 #include <signal.h>
@@ -565,6 +568,28 @@ int darwin_sysctlbyname(const char *name, void *old, size_t *old_length, const v
         int32_t value = strcmp(name, "hw.cputype") == 0 ? PERRY_CPU_TYPE : PERRY_CPU_SUBTYPE;
         return sysctl_value(old, old_length, &value, sizeof(value));
     }
+#if defined(__x86_64__) || defined(__i386__)
+    // Darwin exposes the x86 vendor ID and processor brand through sysctl.
+    if (strcmp(name, "machdep.cpu.vendor") == 0) {
+        unsigned int max_leaf, vendor[3];
+        __cpuid(0, max_leaf, vendor[0], vendor[2], vendor[1]);
+        (void)max_leaf;
+        char text[13] = {0};
+        memcpy(text, vendor, sizeof vendor);
+        return sysctl_string(old, old_length, text);
+    }
+    if (strcmp(name, "machdep.cpu.brand_string") == 0 && __get_cpuid_max(0x80000000, NULL) >= 0x80000004) {
+        char brand[49] = {0};
+        for (unsigned int i = 0; i < 3; i++) {
+            unsigned int words[4];
+            __cpuid(0x80000002 + i, words[0], words[1], words[2], words[3]);
+            memcpy(brand + i * sizeof words, words, sizeof words);
+        }
+        size_t length = strlen(brand);
+        while (length && brand[length - 1] == ' ') brand[--length] = 0;
+        return sysctl_string(old, old_length, brand + strspn(brand, " "));
+    }
+#endif
     if (strcmp(name, "hw.machine") == 0) {
         const char *model = getenv("PERRY_DEVICE_MODEL");
         return sysctl_string(old, old_length, mac.darwin ? "arm64" : model && *model ? model : PERRY_HW_MACHINE);
