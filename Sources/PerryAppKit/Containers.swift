@@ -339,7 +339,15 @@ open class NSSplitView: NSView {
         typealias Thickness = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer) -> CGFloat
         return unsafeBitCast(ObjCRuntime.msgSend, to: Thickness.self)(objcObject, ObjCRuntime.selector("dividerThickness"))
     }
-    @ObjCMethod("dividerColor") func dividerColor() -> NSColor { NSColor.separatorColor() }
+    // CotEditor sets dividerColor by key while loading its document nib.
+    private var customDividerColor: NSColor?
+    @ObjCMethod("dividerColor") func dividerColor() -> NSColor { customDividerColor ?? NSColor.separatorColor() }
+    @ObjCMethod("setDividerColor:")
+    func setDividerColor(_ color: NSColor?) {
+        customDividerColor = color
+        setNeedsDisplay(true)
+    }
+
     @ObjCMethod("autosaveName") func splitAutosaveName() -> String? { autosaveName }
     @ObjCMethod("setAutosaveName:") func setAutosaveName(_ name: String?) { autosaveName = name }
     @ObjCMethod("delegate") func splitDelegate() -> NSObject? { delegateObject.map(NSObject.init) }
@@ -548,7 +556,7 @@ open class NSSplitView: NSView {
     func drawDivider(in rect: CGRect) {
         guard let context = NSGraphicsContext.currentCG else { return }
         CG.saveGState(context)
-        CG.setFill(context, NSColor.separatorColor())
+        CG.setFill(context, dividerColor())
         CG.fillRect(context, rect)
         CG.restoreGState(context)
     }
