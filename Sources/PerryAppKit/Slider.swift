@@ -132,6 +132,21 @@ open class NSSliderCell: NSActionCell {
             : CGRect(x: center.x, y: lastFrame.minY, width: 1, height: lastFrame.height)
     }
 
+    // The same track drawn below, reflected about the frame's midline
+    // when the caller wants unflipped coordinates.
+    @ObjCMethod("barRectFlipped:")
+    func barRect(flipped: Bool) -> CGRect {
+        let frame = lastFrame
+        let (start, length) = span(in: frame)
+        let cross = crossCenter(in: frame)
+        let thickness: CGFloat = 4
+        if vertical(frame) {
+            return CGRect(x: cross - thickness / 2, y: min(start, start + length), width: thickness, height: abs(length))
+        }
+        let y = flipped ? cross : 2 * frame.midY - cross
+        return CGRect(x: start, y: y - thickness / 2, width: length, height: thickness)
+    }
+
     @ObjCMethod("knobRectFlipped:")
     func knobRect(flipped: Bool) -> CGRect {
         let center = knobCenter(for: value, in: lastFrame)
@@ -196,11 +211,8 @@ open class NSSliderCell: NSActionCell {
         lastFrame = frame
         guard let context = NSGraphicsContext.currentCG else { return }
         let isVertical = vertical(frame), cross = crossCenter(in: frame)
-        let (start, length) = span(in: frame)
-        let thickness: CGFloat = 4
-        let track = isVertical
-            ? CGRect(x: cross - thickness / 2, y: min(start, start + length), width: thickness, height: abs(length))
-            : CGRect(x: start, y: cross - thickness / 2, width: length, height: thickness)
+        let track = barRect(flipped: true)
+        let thickness = isVertical ? track.width : track.height
         CG.fill(CG.roundedRect(track, radius: thickness / 2), NSColor(white: 0, alpha: 0.15), in: context)
         let knob = knobCenter(for: value, in: frame)
         if enabled {

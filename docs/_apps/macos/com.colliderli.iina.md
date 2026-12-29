@@ -97,6 +97,30 @@ reports:
     level: 3
     source: body
     notes: The welcome window and Open URL dialog open with default error handling. Launching with a local MP4 aborts before playback in Swift Foundation.
+  - pr: 995
+    date: 2026-12-29
+    perry: "f44b3947"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.5.1"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "SDL_FILE_DIALOG_DRIVER=zenity"
+      - "GDK_BACKEND=x11"
+      - "GSK_RENDERER=cairo"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 3
+    source: body
+    notes: Opening a local MP4 passes Swift alias resolution and the slider track query. The player crashes during window setup before displaying a frame.
 ---
 
 The Intel slice of the official 1.5.1 DMG ran under Xvfb with PerryCFNetwork
@@ -142,3 +166,16 @@ isolated networking and no Linux WPE backend.
 A separate launch with an eight-second silent 640 × 360 MP4 stops at
 Swift Foundation’s missing `URL(resolvingAliasFileAt:options:)`
 initializer before displaying a video frame.
+
+## Local files in #995
+
+The Intel build was tested under the same offline conditions as #991
+with both continuation flags unset. Launching with a silent 640 × 360
+MP4 reached player window setup. In a fresh profile, File → Open showed
+Choose Media Files and selecting a relative symbolic link to the same
+clip reached the same point.
+
+Both runs passed the Swift URL alias initializer and the playback
+slider’s `barRectFlipped:` query. Both then stopped with SIGSEGV in
+the Swift runtime, with `IINA+0x396227` as the first app frame.
+No video frame appeared.
