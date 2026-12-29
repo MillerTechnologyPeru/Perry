@@ -26,6 +26,26 @@ reports:
         caption: The main window without the Fullscreen Controls panel, before the sidebar's color was fixed
       - url: https://github.com/user-attachments/assets/c5b64586-50d8-4451-97d0-1b6309745a98
         caption: The sidebar in the source list's light gray, Playlist selected
+  - pr: 954
+    date: 2026-12-29
+    perry: "4d03131f"
+    platform: macos
+    cpu: x86_64
+    app_version: "3.0.24"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_OBJC_UNRECOGNIZED=continue"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    args: ["--no-plugins-cache", "pattern.avi"]
+    level: 4
+    source: body
+    notes: Plays local MPEG-4 video through the end. Pause and resume work. Clicking the timeline did not seek. Audible playback was unverified.
 ---
 
 The media player's x86_64 build under `perry`. It took windows at alpha 0
@@ -34,3 +54,11 @@ legacy constructor (#298), and the source list background system color for
 its sidebar (#299). It links libc++, so `perry` needs `libperry-c++` and
 `libperry-c++abi`, which outside the `perry-dev` image are on its
 `LD_LIBRARY_PATH` from a folder they were copied to.
+
+The official Intel 3.0.24 DMG matched VideoLAN's SHA-256. Under Xvfb with
+PerryOpenGL, PerryVideoToolbox and PerryMediaPlayer, a 480×270 test pattern
+played for 40 seconds and returned to the playlist. Pause held the frame at
+15.5 seconds. Resume advanced both the frame counter and the clock.
+
+A separate silent FLAC test advanced with `--aout=dummy`. The VM had no
+default ALSA device. The usability rating covers local video playback.
