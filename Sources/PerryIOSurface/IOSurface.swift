@@ -119,6 +119,7 @@ final class Surface: @unchecked Sendable {
     let mapped: Int
     let lock = Lock()
     var seed: UInt32 = 1
+    var purgeability: UInt32 = 0
     var locks = 0
     var useCount = 0
     var values: [String: Ref] = [:]
@@ -381,6 +382,27 @@ public func IOSurfaceGetBaseAddressOfPlane(_ surface: Ref?, _ index: Int) -> Ref
 }
 
 // MARK: Locking and use
+
+/// Nonvolatile (0) and volatile (1) retain the pixels until an explicit
+/// empty (2). Keep-current (3) only queries the previous state.
+@c(_IOSurfaceSetPurgeable)
+public func IOSurfaceSetPurgeable(_ surface: Ref?, _ newState: UInt32, _ oldState: UnsafeMutablePointer<UInt32>?) -> Int32 {
+    guard let state = surfaces[surface], newState <= 3 else { return badArgument }
+    state.lock.withLock {
+        oldState?.pointee = state.purgeability
+        guard newState != 3 else { return }
+        if newState == 2 {
+            // Drop the shared memfd pages, leaving the layout following
+            // the pixels intact. Never round a partial page into the layout.
+            if state.mapped % Pages.alignment != 0 || madvise(state.memory, state.mapped, MADV_REMOVE) != 0 {
+                memset(state.memory, 0, state.mapped)
+            }
+            state.seed &+= 1
+        }
+        state.purgeability = newState
+    }
+    return success
+}
 
 /// kIOSurfaceLockReadOnly (1) leaves the seed; a lock for writing changes it.
 @c(_IOSurfaceLock)
