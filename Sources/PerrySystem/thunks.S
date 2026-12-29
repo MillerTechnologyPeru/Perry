@@ -479,6 +479,7 @@ PASSTHROUGH _modff, modff
 PASSTHROUGH ___exp10f, exp10f
 PASSTHROUGH ___exp10, exp10
 PASSTHROUGH _bcopy, bcopy
+PASSTHROUGH _swab, swab
 PASSTHROUGH _difftime, difftime
 PASSTHROUGH _localtime, localtime
 PASSTHROUGH _gmtime, gmtime
