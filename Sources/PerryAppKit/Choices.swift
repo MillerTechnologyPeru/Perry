@@ -285,10 +285,11 @@ open class NSSearchField: NSTextField {
 
     @ObjCMethod("mouseDown:")
     override func mouseDown(_ event: NSObject?) {
-        // The cancel button clears the field.
         if let event = event?.as(NSEvent.self), !controlStringValue().isEmpty,
            cancelButtonBounds().contains(convert(event.locationInWindow, from: nil)) {
-            setStringValue("")
+            guard isEnabled(), fieldCell?.editable == true else { return }
+            guard editing || window?.makeFirstResponder(self) == true else { return }
+            applyTextEdit("")
             _ = sendAction(action, to: target.map(NSObject.init))
             return
         }
