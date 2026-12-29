@@ -147,7 +147,40 @@ enum AttributedStrings {
     nonisolated(unsafe) static var stringClass: Class!
     nonisolated(unsafe) static var mutableClass: Class!
 
-    static func storage(_ object: id?) -> AttributedStorage? { Storage.get(object, as: AttributedStorage.self) }
+    /// The text of an attributed string. A subclass that keeps the text
+    /// itself (AppKit's NSTextStorage) is read through its primitives.
+    static func storage(_ object: id?) -> AttributedStorage? {
+        guard let object else { return nil }
+        if keepsOwnText(object) { return snapshot(object) }
+        return Storage.get(object, as: AttributedStorage.self)
+    }
+
+    /// Whether the object is of a subclass that keeps the text itself:
+    /// one that answers -string and -attributesAtIndex:effectiveRange:
+    /// (and, mutable, -replaceCharactersInRange:withString: and
+    /// -setAttributes:range:), which everything else is then made of.
+    static func keepsOwnText(_ object: id) -> Bool {
+        guard stringClass != nil, ObjC.isKind(object, of: stringClass) else { return false }
+        return ObjC.overrides(object, ObjC.selector("string"), of: stringClass)
+    }
+
+    /// What such a subclass holds now, read through its primitives.
+    static func snapshot(_ object: id) -> AttributedStorage {
+        typealias Primitive = @convention(c) (id?, SEL, UInt, UnsafeMutablePointer<NSRange>?) -> id?
+        let attributes = unsafeBitCast(ObjC.msgSend, to: Primitive.self)
+        let primitive = ObjC.selector("attributesAtIndex:effectiveRange:")
+        let result = AttributedStorage(units: [], attributes: nil)
+        result.units = Array((Strings.value(of: ObjC.send(object, ObjC.selector("string"))) ?? "").utf16)
+        var index = 0
+        while index < result.units.count {
+            var range = NSRange(location: 0, length: 0)
+            let found = attributes(object, primitive, UInt(index), &range) ?? Dictionaries.autoreleased([])
+            let end = max(index + 1, min(result.units.count, Int(range.location) + Int(range.length)))
+            result.runs.append(AttributeRun(length: end - index, attributes: ObjC.retain(found)!))
+            index = end
+        }
+        return result
+    }
 
     static func make(_ storage: AttributedStorage, mutable: Bool) -> id? {
         guard let object = Storage.allocate(UnsafeMutableRawPointer(mutable ? mutableClass : stringClass)) else { return nil }
@@ -189,7 +222,8 @@ public class NSAttributedString: NSObject {
     }
 
     var storage: AttributedStorage {
-        if let storage = AttributedStrings.storage(objcObject) { return storage }
+        if AttributedStrings.keepsOwnText(objcObject) { return AttributedStrings.snapshot(objcObject) }
+        if let storage = Storage.get(objcObject, as: AttributedStorage.self) { return storage }
         let storage = AttributedStorage(units: [], attributes: nil)
         Storage.set(objcObject, storage)
         return storage
@@ -315,7 +349,13 @@ public class NSAttributedString: NSObject {
     }
 
     @ObjCMethod("string") func string() -> String { storage.string }
-    @ObjCMethod("length") func length() -> UInt { UInt(storage.units.count) }
+    /// Of a subclass that keeps the text itself, its string's length.
+    @ObjCMethod("length")
+    func length() -> UInt {
+        guard AttributedStrings.keepsOwnText(objcObject) else { return UInt(storage.units.count) }
+        typealias Length = @convention(c) (id?, SEL) -> UInt
+        return ObjC.send(objcObject, ObjC.selector("string")).map { unsafeBitCast(ObjC.msgSend, to: Length.self)($0, ObjC.selector("length")) } ?? 0
+    }
 
     /// Private to UIFoundation, which SwiftUI asks as it appends a text's
     /// runs: whether the string is empty or ends with a paragraph
@@ -543,9 +583,41 @@ public class NSMutableAttributedString: NSAttributedString {
 
     @ObjCMethod("replaceCharactersInRange:withAttributedString:")
     func replaceCharacters(in range: NSRange, withAttributedString other: ObjCObject) {
-        AttributedStrings.check(range, storage.units.count, "replaceCharactersInRange:withAttributedString:")
+        AttributedStrings.check(range, Int(length()), "replaceCharactersInRange:withAttributedString:")
         let source = AttributedStrings.storage(other.id) ?? AttributedStorage(units: [], attributes: nil)
-        storage.replace(range, with: source.units, attributes: source.runs)
+        guard AttributedStrings.keepsOwnText(objcObject) else { return storage.replace(range, with: source.units, attributes: source.runs) }
+        // The subclass's primitives: the characters, then each run's attributes.
+        sendReplace(range, source.string)
+        var start = range.location
+        for run in source.runs {
+            sendSetAttributes(run.attributes, NSRange(location: start, length: UInt(run.length)))
+            start += UInt(run.length)
+        }
+    }
+
+    /// -replaceCharactersInRange:withString:, as the object's class answers it.
+    private func sendReplace(_ range: NSRange, _ string: String) {
+        typealias Replace = @convention(c) (id?, SEL, NSRange, id?) -> Void
+        unsafeBitCast(ObjC.msgSend, to: Replace.self)(objcObject, ObjC.selector("replaceCharactersInRange:withString:"), range, Strings.autoreleased(string))
+    }
+
+    /// -setAttributes:range:, as the object's class answers it.
+    private func sendSetAttributes(_ attributes: id?, _ range: NSRange) {
+        typealias Set = @convention(c) (id?, SEL, id?, NSRange) -> Void
+        unsafeBitCast(ObjC.msgSend, to: Set.self)(objcObject, ObjC.selector("setAttributes:range:"), attributes, range)
+    }
+
+    /// Changes each run's attributes in a range: in the storage, or
+    /// through the primitive of a subclass that keeps the text itself.
+    private func update(_ range: NSRange, _ change: ([(key: id, value: id)]) -> [(key: id, value: id)]) {
+        guard AttributedStrings.keepsOwnText(objcObject) else { return storage.update(range, change) }
+        var start = range.location
+        for run in storage.runs(in: range) {
+            let replaced = Dictionaries.make(change(Dictionaries.entries(run.attributes)))
+            sendSetAttributes(replaced, NSRange(location: start, length: UInt(run.length)))
+            ObjC.release(replaced)
+            start += UInt(run.length)
+        }
     }
 
     @ObjCMethod("insertAttributedString:atIndex:")
@@ -555,18 +627,19 @@ public class NSMutableAttributedString: NSAttributedString {
 
     @ObjCMethod("appendAttributedString:")
     func append(_ other: ObjCObject) {
-        replaceCharacters(in: NSRange(location: UInt(storage.units.count), length: 0), withAttributedString: other)
+        replaceCharacters(in: NSRange(location: length(), length: 0), withAttributedString: other)
     }
 
     @ObjCMethod("deleteCharactersInRange:")
     func deleteCharacters(in range: NSRange) {
-        AttributedStrings.check(range, storage.units.count, "deleteCharactersInRange:")
-        storage.replace(range, with: [], attributes: [])
+        AttributedStrings.check(range, Int(length()), "deleteCharactersInRange:")
+        guard AttributedStrings.keepsOwnText(objcObject) else { return storage.replace(range, with: [], attributes: []) }
+        sendReplace(range, "")
     }
 
     @ObjCMethod("setAttributedString:")
     func setAttributedString(_ other: ObjCObject) {
-        replaceCharacters(in: NSRange(location: 0, length: UInt(storage.units.count)), withAttributedString: other)
+        replaceCharacters(in: NSRange(location: 0, length: length()), withAttributedString: other)
     }
 
     @ObjCMethod("setAttributes:range:")
@@ -588,8 +661,8 @@ public class NSMutableAttributedString: NSAttributedString {
         // No characters, nothing to change, wherever the range is: what a
         // search that found nothing gives ({NSNotFound, 0}) is let by.
         guard range.length > 0 else { return }
-        AttributedStrings.check(range, storage.units.count, "addAttribute:value:range:")
-        storage.update(range) { entries in
+        AttributedStrings.check(range, Int(length()), "addAttribute:value:range:")
+        update(range) { entries in
             entries.filter { !AttributedStorage.equal($0.key, name.id) } + [(key: name.id, value: value.id)]
         }
     }
@@ -599,9 +672,9 @@ public class NSMutableAttributedString: NSAttributedString {
         // No characters, nothing to change, wherever the range is: what a
         // search that found nothing gives ({NSNotFound, 0}) is let by.
         guard range.length > 0 else { return }
-        AttributedStrings.check(range, storage.units.count, "addAttributes:range:")
+        AttributedStrings.check(range, Int(length()), "addAttributes:range:")
         let added = Dictionaries.entries(attributes.id)
-        storage.update(range) { entries in
+        update(range) { entries in
             entries.filter { entry in !added.contains { AttributedStorage.equal($0.key, entry.key) } } + added
         }
     }
@@ -611,8 +684,8 @@ public class NSMutableAttributedString: NSAttributedString {
         // No characters, nothing to change, wherever the range is: what a
         // search that found nothing gives ({NSNotFound, 0}) is let by.
         guard range.length > 0 else { return }
-        AttributedStrings.check(range, storage.units.count, "removeAttribute:range:")
-        storage.update(range) { entries in entries.filter { !AttributedStorage.equal($0.key, name.id) } }
+        AttributedStrings.check(range, Int(length()), "removeAttribute:range:")
+        update(range) { entries in entries.filter { !AttributedStorage.equal($0.key, name.id) } }
     }
 
     /// Normalize paragraph styles to the first character's style. An
