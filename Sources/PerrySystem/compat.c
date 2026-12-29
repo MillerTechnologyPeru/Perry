@@ -660,6 +660,41 @@ int darwin_getpwnam_r(const char *name, struct darwin_passwd *out, char *buffer,
     return passwd_r_to_darwin(getpwnam_r(name, &entry, buffer, size, &found), found, out, result);
 }
 
+// BSD's name lookups return borrowed strings. Keep the two results
+// separate so a caller can format the user and group together.
+static const char *owner_name(unsigned int number, bool group, int no_fallback) {
+    static __thread char names[2][256];
+    char *name = names[group];
+    char local[1024], *buffer = local;
+    size_t size = sizeof local;
+    for (;;) {
+        struct passwd user, *pw = NULL;
+        struct group entry, *gr = NULL;
+        int status = group ? getgrgid_r(number, &entry, buffer, size, &gr)
+                           : getpwuid_r(number, &user, buffer, size, &pw);
+        if (!status && (gr || pw)) {
+            snprintf(name, sizeof names[0], "%s", group ? gr->gr_name : pw->pw_name);
+            if (buffer != local) free(buffer);
+            return name;
+        }
+        if (buffer != local) free(buffer);
+        // Groups with many members can require a large scratch buffer.
+        if (status != ERANGE || size > SIZE_MAX / 2) break;
+        size *= 2;
+        buffer = malloc(size);
+        if (!buffer) break;
+    }
+    if (no_fallback) return NULL;
+    snprintf(name, sizeof names[0], "%u", number);
+    return name;
+}
+
+const char *darwin_user_from_uid(uid_t uid, int nouser) DARWIN_SYMBOL(user_from_uid);
+const char *darwin_user_from_uid(uid_t uid, int nouser) { return owner_name(uid, false, nouser); }
+
+const char *darwin_group_from_gid(gid_t gid, int nogroup) DARWIN_SYMBOL(group_from_gid);
+const char *darwin_group_from_gid(gid_t gid, int nogroup) { return owner_name(gid, true, nogroup); }
+
 // Group entries: Darwin's layout is glibc's (name, password, ID, members).
 struct group *darwin_getgrgid(gid_t gid) DARWIN_SYMBOL(getgrgid);
 struct group *darwin_getgrgid(gid_t gid) { return getgrgid(gid); }
