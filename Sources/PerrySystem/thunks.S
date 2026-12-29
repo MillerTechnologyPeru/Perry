@@ -384,6 +384,9 @@ PASSTHROUGH _rand, rand
 PASSTHROUGH _srand, srand
 PASSTHROUGH _random, random
 PASSTHROUGH _srandom, srandom
+// Keep state buffers with the same libc that supplies random and srandom.
+PASSTHROUGH _initstate, initstate
+PASSTHROUGH _setstate, setstate
 PASSTHROUGH _abort, abort
 PASSTHROUGH _exit, exit
 PASSTHROUGH __exit, _exit
