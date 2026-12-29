@@ -137,8 +137,14 @@ open class NSLayoutConstraint: NSObject {
     @ObjCMethod("constant") func constraintConstant() -> CGFloat { constant }
     @ObjCMethod("setConstant:")
     func setConstant(_ value: CGFloat) {
+        guard constant != value else { return }
         constant = value
-        holder?.setNeedsLayout(true)
+        if let holder {
+            holder.setNeedsLayout(true)
+            // A nested constraint can change a window's fitting size.
+            // NSWindow remeasures it when the content view needs layout.
+            holder.window?.contentView?.setNeedsLayout(true)
+        }
         (firstItem?.as(NSView.self))?.superview?.setNeedsLayout(true)
     }
     @ObjCMethod("priority") func constraintPriority() -> Float { priority }

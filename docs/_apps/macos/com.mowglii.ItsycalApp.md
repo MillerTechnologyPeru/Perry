@@ -45,6 +45,26 @@ reports:
     level: 3
     source: body
     notes: The calendar shows all seven buttons, Next and Today change months, and the gear opens Settings. Calendar access is denied and showing week numbers clips the last column.
+  - pr: 967
+    date: 2026-12-29
+    perry: "c85a58f1"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_OBJC_UNRECOGNIZED=continue"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+    level: 3
+    source: body
+    notes: Shows week numbers and all seven days together. Changing the calendar size and navigating months work. EventKit is unavailable and the Appearance panel clips some highlight controls.
 ---
 
 ## December 29
@@ -73,3 +93,13 @@ the item. The window showed December 2026 with today outlined.
 The month's previous, today and next buttons and the bottom bar's buttons were
 0×0. Their images are deepmap2 atlases in Itsycal's Assets.car, which Perry
 reads only after Scripts/extract-assets.sh has decoded them on a Mac.
+
+
+## Week numbers retest in #967
+
+On the pinned calendar, enabling Show calendar weeks in Settings raised
+the width from 179 to 200 pixels. Saturday remained visible in December
+2026 and after advancing to January 2027. Hiding week numbers restored
+the original width. With week numbers enabled again, moving the calendar
+size slider to the right produced a 272 × 321 window with all columns
+visible. This test used a private session bus and software drawing in Xvfb.
