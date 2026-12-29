@@ -256,11 +256,6 @@ open class NSApplication: NSResponder {
                 return
             }
             Trace.log("scripted click at \(point) of window \(base.windowNumber) in window \(target.windowNumber), at \(local)")
-            // A click on a titled window brings it the keyboard, as the
-            // window system's focus does for a real one.
-            if Windows.key !== target, target.styleMask & 1 != 0, Send.bool(target.objcObject, "canBecomeKeyWindow") {
-                Send.void(target.objcObject, "makeKeyWindow")
-            }
             for type in [EventType.leftMouseDown, .leftMouseUp] {
                 let event = NSEvent(type, window: target, location: local)
                 event.clickCount = 1
@@ -516,8 +511,18 @@ open class NSApplication: NSResponder {
         guard let event = eventObject?.as(NSEvent.self) else { return }
         currentEvent = event
         let window = event.type.isKey ? (Windows.key ?? event.window) : (event.window ?? Windows.key)
-        if event.type == .leftMouseDown { Trace.log("application: mouse down for window \(window?.windowNumber ?? 0)") }
         guard let window else { return }
+        if event.type == .leftMouseDown {
+            Trace.log("application: mouse down for window \(window.windowNumber)")
+            // A dialog can already have desktop focus when its owner takes
+            // key status back. A click then has no new SDL focus event.
+            if Windows.key !== window, window.styleMask & 1 != 0,
+               modalWindow == nil || modalWindow === window,
+               Sheets.attached(to: window)?.visible != true,
+               Send.bool(window.objcObject, "canBecomeKeyWindow") {
+                Send.void(window.objcObject, "makeKeyWindow")
+            }
+        }
         Send.void(window.objcObject, "sendEvent:", event.objcObject)
     }
 
