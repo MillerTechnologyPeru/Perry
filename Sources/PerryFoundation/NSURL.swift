@@ -831,6 +831,8 @@ enum URLFileValues {
         case "NSURLVolumeTypeNameKey": return Strings.autoreleased(volume.type)
         case "NSURLVolumeMountFromLocationKey": return Strings.autoreleased(volume.source)
         case URLResourceKeys.NSURLVolumeURLKey: return URLs.autoreleased(volume.url)
+        case URLResourceKeys.NSURLVolumeNameKey, URLResourceKeys.NSURLVolumeLocalizedNameKey:
+            return Strings.autoreleased(volume.name)
         case URLResourceKeys.NSURLVolumeIsRootFileSystemKey: return boolean(volume.mountPoint == "/")
         case URLResourceKeys.NSURLVolumeIsReadOnlyKey: return boolean(volume.isReadOnly)
         case URLResourceKeys.NSURLVolumeIsLocalKey: return boolean(volume.isLocal)

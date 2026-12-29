@@ -1393,7 +1393,7 @@ enum { DARWIN_MNT_RDONLY = 0x1, DARWIN_MNT_NOSUID = 0x8, DARWIN_MNT_LOCAL = 0x10
 
 // Every file system is a local APFS volume mounted at /, as an app's
 // container is on iOS: the sizes are the real ones.
-static void statfs_to_darwin(const struct statfs *info, struct darwin_statfs *out) {
+static void statfs_to_darwin(const struct statfs *info, struct darwin_statfs *out, int fd, const char *path) {
     memset(out, 0, sizeof *out);
     out->f_bsize = (uint32_t)info->f_bsize;
     out->f_iosize = (int32_t)info->f_bsize;
@@ -1402,7 +1402,13 @@ static void statfs_to_darwin(const struct statfs *info, struct darwin_statfs *ou
     out->f_bavail = info->f_bavail;
     out->f_files = info->f_files;
     out->f_ffree = info->f_ffree;
-    memcpy(out->f_fsid, &info->f_fsid, sizeof out->f_fsid);
+    // Match stat's st_dev and getattrlist's ATTR_CMN_FSID. Linux's
+    // opaque filesystem ID need not contain the device number.
+    struct statx device;
+    if (statx(fd, path, *path ? 0 : AT_EMPTY_PATH, STATX_BASIC_STATS, &device) == 0)
+        out->f_fsid[0] = device_to_darwin(device.stx_dev_major, device.stx_dev_minor);
+    else
+        memcpy(out->f_fsid, &info->f_fsid, sizeof out->f_fsid);
     out->f_owner = 0;
     out->f_type = DARWIN_VOLUME_TYPE;
     out->f_flags = DARWIN_MNT_LOCAL | (info->f_flags & ST_RDONLY ? DARWIN_MNT_RDONLY : 0) |
@@ -1470,14 +1476,17 @@ static void describe_volume(const struct perry_disc *disc, struct darwin_statfs 
 static int mounted(struct darwin_statfs *out) {
     struct statfs info;
     const char *home = getenv("HOME");
-    if (statfs(home ? home : "/", &info) != 0 && statfs("/", &info) != 0) return 0;
-    statfs_to_darwin(&info, &out[0]);
+    if (!home || statfs(home, &info) != 0) {
+        home = "/";
+        if (statfs(home, &info) != 0) return 0;
+    }
+    statfs_to_darwin(&info, &out[0], AT_FDCWD, home);
     struct perry_disc discs[PERRY_MAX_VOLUMES];
     int count = perry_discs(discs), volumes = 1;
     for (int i = 0; i < count; i++) {
         struct darwin_statfs *volume = &out[volumes];
         if (statfs(discs[i].mount, &info) != 0) continue;
-        statfs_to_darwin(&info, volume);
+        statfs_to_darwin(&info, volume, AT_FDCWD, discs[i].mount);
         describe_volume(&discs[i], volume);
         volumes++;
     }
@@ -1547,7 +1556,7 @@ int darwin_statfs_path(const char *path, struct darwin_statfs *out) {
         result = statfs(path, &info);
     }
     if (result != 0) return -1;
-    statfs_to_darwin(&info, out);
+    statfs_to_darwin(&info, out, AT_FDCWD, path);
     // A path on a disc is on that disc's volume.
     struct perry_disc discs[PERRY_MAX_VOLUMES];
     int count = perry_discs(discs);
@@ -1564,7 +1573,7 @@ int darwin_fstatfs(int fd, struct darwin_statfs *out) INODE64_SYMBOL(fstatfs);
 int darwin_fstatfs(int fd, struct darwin_statfs *out) {
     struct statfs info;
     if (fstatfs(fd, &info) != 0) return -1;
-    statfs_to_darwin(&info, out);
+    statfs_to_darwin(&info, out, fd, "");
     return 0;
 }
 
