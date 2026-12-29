@@ -22,7 +22,7 @@ final class ContextState: @unchecked Sendable {
     /// Whether the canvas draws into `data` itself.
     let direct: Bool
     /// The layouts whose rows are converted a word at a time.
-    private enum Layout { case rgba, argb, alphaOnly, gray, other }
+    private enum Layout { case nativeARGB, rgba, argb, alphaOnly, gray, other }
     private let layout: Layout
     /// The memory as it was when it and the canvas were last in step; made
     /// at the first painting.
@@ -58,7 +58,9 @@ final class ContextState: @unchecked Sendable {
         direct = false
         // Bytes in the order named (kCGBitmapByteOrderDefault or 32Big).
         let natural = format.byteOrder == 0 || format.byteOrder == 0x4000
-        if format.bitsPerComponent == 8, format.colorComponents == 3, format.bitsPerPixel == 32, natural {
+        if format.isNativeARGB {
+            layout = .nativeARGB
+        } else if format.bitsPerComponent == 8, format.colorComponents == 3, format.bitsPerPixel == 32, natural {
             layout = [1, 5].contains(format.alphaInfo) ? .rgba : [2, 6].contains(format.alphaInfo) ? .argb : .other
         } else if format.bitsPerComponent == 8, format.bitsPerPixel == 8, format.alphaInfo == 7 {
             layout = .alphaOnly
@@ -153,11 +155,26 @@ final class ContextState: @unchecked Sendable {
         store()
     }
 
+    // Qt paints its controls into native-order bitmap contexts. Their
+    // words already match the canvas, except for an optional skipped alpha.
+    private func copyNativeRow(_ source: UnsafeRawPointer, to target: UnsafeMutableRawPointer, opaque: UInt32) {
+        if opaque == 0 {
+            memcpy(target, source, width * 4)
+            return
+        }
+        for x in 0..<width {
+            let word = source.loadUnaligned(fromByteOffset: x * 4, as: UInt32.self)
+            target.storeBytes(of: word | opaque, toByteOffset: x * 4, as: UInt32.self)
+        }
+    }
+
     /// A row of memory as a row of the canvas, whose pixels are premultiplied
     /// 0xAARRGGBB words in the machine's byte order.
     private func convert(row source: UnsafeRawPointer, to pixels: UnsafeMutableRawPointer) {
         let opaque: UInt32 = format.alphaInfo == 5 || format.alphaInfo == 6 ? 0xFF00_0000 : 0
         switch layout {
+        case .nativeARGB:
+            copyNativeRow(source, to: pixels, opaque: opaque)
         case .rgba:
             // R, G, B, A in memory is 0xAABBGGRR read little-endian: red and
             // blue change places.
@@ -193,6 +210,8 @@ final class ContextState: @unchecked Sendable {
     private func convert(row pixels: UnsafeRawPointer, toMemory target: UnsafeMutableRawPointer) {
         let opaque: UInt32 = format.alphaInfo == 5 || format.alphaInfo == 6 ? 0xFF00_0000 : 0
         switch layout {
+        case .nativeARGB:
+            copyNativeRow(pixels, to: target, opaque: opaque)
         case .rgba:
             for x in 0..<width {
                 let v = pixels.load(fromByteOffset: x * 4, as: UInt32.self)

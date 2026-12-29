@@ -17,6 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/auxv.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <ucontext.h>
 #include <unistd.h>
@@ -193,6 +194,39 @@ typedef struct {
     long band;
     unsigned long pad[7];
 } darwin_siginfo;
+
+// waitid uses Darwin's own option bits and siginfo layout. The CLD_
+// codes match Linux, but the status is a signal number unless the child
+// exited normally. WNOWAIT lets a caller inspect it before reaping.
+int darwin_waitid(int type, id_t id, darwin_siginfo *result, int options) DARWIN_SYMBOL(waitid);
+int darwin_waitid(int type, id_t id, darwin_siginfo *result, int options) {
+    if (!result) { errno = EFAULT; return -1; }
+    if (type < 0 || type > 2 || (options & ~0x3d)) { errno = EINVAL; return -1; }
+    int flags = 0;
+    if (options & 0x01) flags |= WNOHANG;
+    if (options & 0x04) flags |= WEXITED;
+    if (options & 0x08) flags |= WSTOPPED;
+    if (options & 0x10) flags |= WCONTINUED;
+    if (options & 0x20) flags |= WNOWAIT;
+    siginfo_t info = {0};
+    if (waitid(type == 0 ? P_ALL : type == 1 ? P_PID : P_PGID, id, &info, flags) < 0) return -1;
+    memset(result, 0, sizeof *result);
+    if (!info.si_pid) return 0;
+    result->signo = 20; // Darwin SIGCHLD
+    result->code = info.si_code;
+    result->pid = info.si_pid;
+    result->uid = info.si_uid;
+    result->status = info.si_status;
+    if (info.si_code != CLD_EXITED) {
+        for (int signal = 1; signal <= 31; signal++) {
+            if (perry_signal_to_linux(signal) == info.si_status) {
+                result->status = signal;
+                break;
+            }
+        }
+    }
+    return 0;
+}
 
 typedef struct {
     darwin_exception_state es;

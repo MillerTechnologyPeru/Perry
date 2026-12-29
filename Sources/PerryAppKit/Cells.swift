@@ -1351,6 +1351,16 @@ open class NSButtonCell: NSActionCell {
 
     @ObjCMethod("drawWithFrame:inView:")
     override func draw(withFrame frame: CGRect, in view: NSView?) {
+        drawButton(frame, in: view, bezelOnly: false)
+    }
+
+    // Some controls draw the native bezel but supply their own label.
+    @ObjCMethod("drawBezelWithFrame:inView:")
+    func drawBezel(withFrame frame: CGRect, in view: NSView?) {
+        drawButton(frame, in: view, bezelOnly: true)
+    }
+
+    private func drawButton(_ frame: CGRect, in view: NSView?, bezelOnly: Bool) {
         guard !transparent, let context = NSGraphicsContext.currentCG else { return }
         if !bordered, drawsBackground, let buttonBackgroundColor {
             CG.saveGState(context)
@@ -1359,12 +1369,12 @@ open class NSButtonCell: NSActionCell {
             CG.restoreGState(context)
         }
         if isCheckLike {
-            drawCheck(frame, context: context)
+            drawCheck(frame, context: context, bezelOnly: bezelOnly)
             return
         }
         let on = showsState && state != 0
         if drawsBackground && bordered, bezelStyle == 9 {
-            drawHelp(frame, context: context)
+            drawHelp(frame, context: context, bezelOnly: bezelOnly)
         } else if drawsBackground && bordered, bezelStyle == 11 {
             // A toolbar button (NSBezelStyleToolbar, once textured rounded):
             // its image or title alone, on a light fill while pressed or on.
@@ -1377,6 +1387,7 @@ open class NSButtonCell: NSActionCell {
                 let outline = CGRect(x: frame.minX + 0.5, y: (frame.midY - height / 2).rounded() + 0.5, width: frame.width - 1, height: height - 1)
                 CG.stroke(CG.roundedRect(outline, radius: 5), NSColor(white: Appearances.currentIsDark ? 1 : 0, alpha: 0.05), width: 1, in: context)
             }
+            if bezelOnly { return }
             drawContents(in: frame.insetBy(dx: 4, dy: 0), light: false)
         } else if drawsBackground && bordered {
             // A push button: rounded, white, with a gray edge, darker while
@@ -1416,7 +1427,10 @@ open class NSButtonCell: NSActionCell {
             }
             CG.fill(CG.roundedRect(bezel, radius: radius), fill, in: context)
             CG.stroke(CG.roundedRect(bezel, radius: radius), NSColor(white: 0, alpha: 0.2), width: 0.5, in: context)
+            if bezelOnly { return }
             drawContents(in: bezel.insetBy(dx: 6, dy: 0), light: usesAccent && !highlighted)
+        } else if bezelOnly {
+            return
         } else if drawsOwnInterior {
             // A subclass that draws its own title and image (Xcode's
             // preferences cells) is asked to, as AppKit asks it.
@@ -1467,13 +1481,14 @@ open class NSButtonCell: NSActionCell {
 
     /// A help button (NSBezelStyleHelpButton): a circle with a "?",
     /// whatever its title.
-    private func drawHelp(_ frame: CGRect, context: CGRef) {
+    private func drawHelp(_ frame: CGRect, context: CGRef, bezelOnly: Bool) {
         let side = min(frame.width, frame.height, 21) - 1
         let circle = CGRect(x: (frame.midX - side / 2).rounded() + 0.5, y: (frame.midY - side / 2).rounded() + 0.5, width: side, height: side)
         let dark = Appearances.currentIsDark
         let fill = highlighted ? NSColor(white: dark ? 0.52 : 0.82, alpha: 1) : NSColor(white: dark ? 0.40 : 1, alpha: 1)
         CG.fill(CG.roundedRect(circle, radius: side / 2), fill, in: context)
         CG.stroke(CG.roundedRect(circle, radius: side / 2), NSColor(white: 0, alpha: 0.2), width: 0.5, in: context)
+        if bezelOnly { return }
         let font = NSFont.system(size: 13)
         var style = TextStyle()
         style.alignment = 1
@@ -1537,7 +1552,7 @@ open class NSButtonCell: NSActionCell {
     }
 
     /// A check box or radio button, and its title to the right.
-    private func drawCheck(_ frame: CGRect, context: CGRef) {
+    private func drawCheck(_ frame: CGRect, context: CGRef, bezelOnly: Bool) {
         // An image-only check box (NSImageOnly), as a table's check box
         // column has, is its box alone, centered.
         let imageOnly = imagePosition == 1
@@ -1566,7 +1581,7 @@ open class NSButtonCell: NSActionCell {
                           NSColor.whiteColor(), width: 1.8, in: context)
             }
         }
-        if imageOnly { return }
+        if imageOnly || bezelOnly { return }
         var style = TextStyle()
         style.maximumLines = 1
         style.lineBreakMode = 4
@@ -1910,8 +1925,18 @@ open class NSPopUpButtonCell: NSButtonCell {
         return pullsDown ? items.first : selectedItem
     }
 
+    @ObjCMethod("drawBezelWithFrame:inView:")
+    override func drawBezel(withFrame frame: CGRect, in view: NSView?) {
+        guard !transparent else { return }
+        drawPopUp(frame, bezelOnly: true)
+    }
+
     @ObjCMethod("drawWithFrame:inView:")
     override func draw(withFrame frame: CGRect, in view: NSView?) {
+        drawPopUp(frame, bezelOnly: false)
+    }
+
+    private func drawPopUp(_ frame: CGRect, bezelOnly: Bool) {
         guard let context = NSGraphicsContext.currentCG else { return }
         let bezel = CGRect(x: frame.minX + 1, y: frame.midY - min(frame.height, 22) / 2 + 0.5, width: frame.width - 2, height: min(frame.height, 22) - 1)
         if bordered {
@@ -1926,6 +1951,7 @@ open class NSPopUpButtonCell: NSButtonCell {
             Arrows.draw(in: CGRect(x: frame.maxX - 14, y: frame.minY, width: 12, height: frame.height), color: NSColor.secondaryLabelColor(),
                         context: context, double: !pullsDown)
         }
+        if bezelOnly { return }
         let shown = displayedItem
         let text = shown?.title ?? (pullsDown ? title : "")
         // An item with an image and no title shows the image.
