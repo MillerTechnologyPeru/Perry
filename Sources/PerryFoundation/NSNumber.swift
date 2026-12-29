@@ -112,6 +112,11 @@ enum Numbers {
     }
 
     static func make(_ cls: id?, _ value: NumberStorage.Value, encoding: String? = nil) -> id? {
+        // Bridged booleans must have CFBoolean identity. Flutter's message
+        // codec distinguishes them from numeric zero and one by type.
+        if cls == nil || cls == UnsafeMutableRawPointer(numberClass), case .bool(let flag) = value {
+            return perry_foundation_boolean(flag ? 1 : 0)
+        }
         let storage = NumberStorage(value, encoding: encoding)
         if cls == nil || cls == UnsafeMutableRawPointer(numberClass), let key = keptKey(storage.numeric) {
             if let known = kept.withLock({ $0[key] }) { return UnsafeMutableRawPointer(bitPattern: known) }

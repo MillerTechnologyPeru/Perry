@@ -570,6 +570,36 @@ int darwin_sysctlbyname(const char *name, void *old, size_t *old_length, const v
     }
 #if defined(__x86_64__) || defined(__i386__)
     // Darwin exposes the x86 vendor ID and processor brand through sysctl.
+    if (strcmp(name, "machdep.cpu.features") == 0) {
+        // CPUID leaf 1, EDX followed by ECX, with Darwin's feature names.
+        // Dart queries this string for instruction set support during startup.
+        static const char names[64][10] = {
+            "FPU", "VME", "DE", "PSE", "TSC", "MSR", "PAE", "MCE",
+            "CX8", "APIC", "", "SEP", "MTRR", "PGE", "MCA", "CMOV",
+            "PAT", "PSE36", "PSN", "CLFSH", "", "DS", "ACPI", "MMX",
+            "FXSR", "SSE", "SSE2", "SS", "HTT", "TM", "", "PBE",
+            "SSE3", "PCLMULQDQ", "DTES64", "MON", "DSCPL", "VMX", "SMX", "EST",
+            "TM2", "SSSE3", "CID", "", "FMA", "CX16", "TPR", "PDCM",
+            "", "PCID", "", "SSE4.1", "SSE4.2", "x2APIC", "MOVBE", "POPCNT",
+            "TSCTMR", "AES", "XSAVE", "OSXSAVE", "AVX1.0", "F16C", "RDRAND", "VMM"
+        };
+        unsigned int eax, ebx, ecx, edx;
+        if (!__get_cpuid(1, &eax, &ebx, &ecx, &edx)) {
+            errno = ENOENT;
+            return -1;
+        }
+        uint64_t bits = ((uint64_t)ecx << 32) | edx;
+        char text[sizeof(names)] = {0};
+        size_t length = 0;
+        for (unsigned int bit = 0; bit < 64; bit++) {
+            if (!(bits & (UINT64_C(1) << bit)) || !names[bit][0]) continue;
+            if (length) text[length++] = ' ';
+            size_t count = strlen(names[bit]);
+            memcpy(text + length, names[bit], count);
+            length += count;
+        }
+        return sysctl_string(old, old_length, text);
+    }
     if (strcmp(name, "machdep.cpu.vendor") == 0) {
         unsigned int max_leaf, vendor[3];
         __cpuid(0, max_leaf, vendor[0], vendor[2], vendor[1]);
