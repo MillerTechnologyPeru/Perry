@@ -989,6 +989,14 @@ public func ivar_getTypeEncoding(_ ivar: UnsafeMutablePointer<perry_ivar>?) -> U
 @c(_ivar_getOffset)
 public func ivar_getOffset(_ ivar: UnsafeMutablePointer<perry_ivar>?) -> Int { Int(ivar?.pointee.offset?.pointee ?? 0) }
 
+/// Look up an inherited or direct ivar and optionally return its value.
+@c(_object_getInstanceVariable)
+public func object_getInstanceVariable(_ object: id?, _ name: UnsafePointer<CChar>?, _ value: UnsafeMutablePointer<id?>?) -> UnsafeMutablePointer<perry_ivar>? {
+    let ivar = class_getInstanceVariable(object_getClass(object), name)
+    value?.pointee = object_getIvar(object, ivar)
+    return ivar
+}
+
 /// An object ivar's value, unretained.
 @c(_object_getIvar)
 public func object_getIvar(_ object: id?, _ ivar: UnsafeMutablePointer<perry_ivar>?) -> id? {
