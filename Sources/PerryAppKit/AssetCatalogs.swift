@@ -34,15 +34,15 @@ enum AppKitAssets {
     }
 
     /// A named color, in the current appearance's variant.
-    static func color(named name: String) -> NSColor? {
-        guard let components = main?.color(named: name, dark: Appearances.currentIsDark) else { return nil }
+    static func color(named name: String, in catalog: CompiledAssetCatalog? = AppKitAssets.main) -> NSColor? {
+        guard let catalog, let components = catalog.color(named: name, dark: Appearances.currentIsDark) else { return nil }
         let color: NSColor
         switch components.count {
         case 2: color = NSColor(white: CGFloat(components[0]), alpha: CGFloat(components[1]))
         case 4...: color = NSColor(red: CGFloat(components[0]), green: CGFloat(components[1]), blue: CGFloat(components[2]), alpha: CGFloat(components[3]))
         default: return nil
         }
-        color.assetName = name
+        color.colorAsset = (name, catalog)
         color.markResolved()
         return color
     }

@@ -220,9 +220,8 @@ open class NSColor: NSObject {
         resolvedGeneration = Appearances.generation
     }
 
-    /// For a color of the app's asset catalog, its name there: it takes the
-    /// current appearance's variant when drawn, too.
-    var assetName: String?
+    /// Resolve appearance changes against the same catalog, including framework bundles.
+    var colorAsset: (name: String, catalog: CompiledAssetCatalog)?
 
     /// A dynamic color's block (+colorWithName:dynamicProvider:), which
     /// gives its color for an appearance.
@@ -261,7 +260,7 @@ open class NSColor: NSObject {
             markResolved()
             if let cgColor { CG.release(cgColor) }
             cgColor = nil
-        } else if let assetName, isStale, let asset = AppKitAssets.color(named: assetName) {
+        } else if let colorAsset, isStale, let asset = AppKitAssets.color(named: colorAsset.name, in: colorAsset.catalog) {
             (red, green, blue, alpha) = (asset.red, asset.green, asset.blue, asset.alpha)
             markResolved()
             if let cgColor { CG.release(cgColor) }
@@ -405,7 +404,12 @@ open class NSColor: NSObject {
     @ObjCClassMethod("colorNamed:")
     static func color(named name: String?) -> NSColor? { name.flatMap { system($0) ?? AppKitAssets.color(named: $0) } }
     @ObjCClassMethod("colorNamed:bundle:")
-    static func color(named name: String?, bundle: NSObject?) -> NSColor? { color(named: name) }
+    static func color(named name: String?, bundle: NSObject?) -> NSColor? {
+        guard let bundle else { return color(named: name) }
+        guard let name, let resources = Send.object(bundle.objcObject, "resourcePath").map(String.init(objCArgument:)),
+              let catalog = AppKitAssets.catalog(resources: resources) else { return nil }
+        return AppKitAssets.color(named: name, in: catalog)
+    }
     /// A color that asks `provider` for its color in each appearance it is
     /// drawn in.
     @ObjCClassMethod("colorWithName:dynamicProvider:")
