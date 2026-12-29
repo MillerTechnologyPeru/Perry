@@ -1,5 +1,6 @@
 import CPerryMedia
 import Glibc
+import PerryObjCInterop
 
 // CoreVideo's display links, as Mac programs pace their drawing by a
 // display's refresh: SDL's OpenGL windows wait for a link's callback before
@@ -25,8 +26,16 @@ final class DisplayLink: @unchecked Sendable {
     /// Held while the callback runs: stopping waits for it, as programs let
     /// go of what the callback uses right after they stop a link.
     let calling = Lock()
-    var callback: CVDisplayLinkOutputCallback?
-    var context: UnsafeMutableRawPointer?
+    // Both APIs install a single output. Snapshot it before invoking it so
+    // a handler can replace itself without dropping its captured objects.
+    typealias Output = (UnsafeMutableRawPointer, UnsafePointer<CVTimeStamp>, UnsafePointer<CVTimeStamp>,
+                        UnsafeMutablePointer<UInt64>) -> Void
+    private var output: Output?
+
+    func setOutput(_ replacement: Output?) {
+        var previous = replacement
+        lock.withLock { swap(&output, &previous) }
+    }
     var display: UInt32 = 0
     var running = false
     /// Counts starts, so a thread a stop has ended does not carry on for
@@ -95,15 +104,13 @@ final class DisplayLink: @unchecked Sendable {
         var next = DisplayLink.now()
         while true {
             let carryOn: Bool = calling.withLock {
-                let current: (CVDisplayLinkOutputCallback?, UnsafeMutableRawPointer?)? = lock.withLock {
-                    running && self.generation == generation ? (callback, context) : nil
-                }
-                guard let current else { return false }
-                if let callback = current.0 {
+                let (active, callback) = lock.withLock { (running && self.generation == generation, output) }
+                guard active else { return false }
+                if let callback {
                     var now = DisplayLink.stamp(at: DisplayLink.now())
                     var output = DisplayLink.stamp(at: next + DisplayLink.period)
                     var flags: UInt64 = 0
-                    _ = callback(reference, &now, &output, 0, &flags, current.1)
+                    callback(reference, &now, &output, &flags)
                 }
                 return true
             }
@@ -189,9 +196,22 @@ public func CVDisplayLinkRelease(_ link: UnsafeMutableRawPointer?) {
 public func CVDisplayLinkSetOutputCallback(_ link: UnsafeMutableRawPointer?, _ callback: CVDisplayLinkOutputCallback?,
                                            _ context: UnsafeMutableRawPointer?) -> Int32 {
     guard let link = DisplayLink.link(link) else { return kCVReturnInvalidArgument }
-    link.lock.withLock {
-        link.callback = callback
-        link.context = context
+    link.setOutput(callback.map { function in
+        { reference, now, output, flags in
+            _ = function(reference, now, output, 0, flags, context)
+        }
+    })
+    return kCVReturnSuccess
+}
+
+@c(_CVDisplayLinkSetOutputHandler)
+public func CVDisplayLinkSetOutputHandler(_ link: UnsafeMutableRawPointer?, _ handler: UnsafeMutableRawPointer?) -> Int32 {
+    guard let link = DisplayLink.link(link), let handler else { return kCVReturnInvalidArgument }
+    typealias Invoke = @convention(c) (UnsafeMutableRawPointer, UnsafeMutableRawPointer, UnsafePointer<CVTimeStamp>,
+                                       UnsafePointer<CVTimeStamp>, UInt64, UnsafeMutablePointer<UInt64>) -> Int32
+    let block = ObjCBlock(objCArgument: handler)
+    link.setOutput { reference, now, output, flags in
+        _ = block.function(as: Invoke.self)(block.object, reference, now, output, 0, flags)
     }
     return kCVReturnSuccess
 }
