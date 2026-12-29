@@ -1180,6 +1180,21 @@ open class NSView: NSResponder {
     @ObjCMethod("displayIfNeeded") func displayIfNeeded() {}
     @ObjCMethod("displayRect:") func display(_ rect: CGRect) { setNeedsDisplay(true) }
     @ObjCMethod("displayRectIgnoringOpacity:") func displayIgnoringOpacity(_ rect: CGRect) { display(rect) }
+    @ObjCMethod("displayRectIgnoringOpacity:inContext:")
+    func displayIgnoringOpacity(_ rect: CGRect, in graphics: NSGraphicsContext?) {
+        guard let graphics else { displayIgnoringOpacity(rect); return }
+        guard let context = graphics.cgContext, rect.width > 0, rect.height > 0 else { return }
+        Send.void(objcObject, "layoutSubtreeIfNeeded")
+        ensureLayer()
+        guard let layer else { return }
+        CG.saveGState(context)
+        defer { CG.restoreGState(context) }
+        CG.clipToRect(context, rect)
+        // The layer renders from the top left in local coordinates.
+        CG.translateCTM(context, bounds.minX, graphics.flipped ? bounds.minY : bounds.maxY)
+        if !graphics.flipped { CG.scaleCTM(context, 1, -1) }
+        Send.void(layer.objcObject, "renderInContext:", context)
+    }
     @ObjCMethod("displayIfNeededIgnoringOpacity") func displayIfNeededIgnoringOpacity() {}
     @ObjCMethod("displayIgnoringOpacity") func displayIgnoringOpacity() { display() }
     @ObjCMethod("displayIfNeededInRect:") func displayIfNeeded(in rect: CGRect) {}
