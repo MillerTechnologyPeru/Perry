@@ -799,3 +799,36 @@ public func SecKeyDecrypt(_ key: UnsafeMutableRawPointer?, _ padding: UInt32, _ 
 extension NSObject {
     @ObjCMethod("code") func sendErrorCode() -> Int
 }
+
+/// Import a single in-memory RSA public key (OpenSSL format). Persistent
+/// imports require Keychain support and must not report transient success.
+@c(_SecItemImport)
+public func SecItemImport(_ data: UnsafeMutableRawPointer?, _ fileName: UnsafeMutableRawPointer?,
+                          _ format: UnsafeMutablePointer<UInt32>?, _ type: UnsafeMutablePointer<UInt32>?,
+                          _ flags: UInt32, _ parameters: UnsafeRawPointer?, _ keychain: UnsafeMutableRawPointer?,
+                          _ items: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
+    items?.pointee = nil
+    guard var bytes = Keys.data(data) else { return Status.param }
+    let openSSL: UInt32 = 1, publicKey: UInt32 = 2
+    guard keychain == nil, flags == 0, parameters == nil,
+          [0, openSSL].contains(format?.pointee ?? 0),
+          [0, publicKey].contains(type?.pointee ?? 0) else { return Status.unimplemented }
+
+    if bytes.starts(with: "-----BEGIN ".utf8) {
+        let lines = String(decoding: bytes, as: UTF8.self).split(whereSeparator: \.isNewline)
+        guard let label = ["PUBLIC KEY", "RSA PUBLIC KEY"].first(where: { lines.first == "-----BEGIN \($0)-----" }),
+              lines.last == "-----END \(label)-----",
+              let decoded = Data(base64Encoded: String(lines.dropFirst().dropLast().joined())) else { return Status.decode }
+        bytes = decoded
+    }
+    guard let state = try? KeyState.make(type: ItemKeys.kSecAttrKeyTypeRSA, isPrivate: false, data: bytes)
+    else { return Status.decode }
+    if let items {
+        let key = Keys.object(state)
+        defer { ObjCRuntime.release(key) }
+        items.pointee = ObjCRuntime.retain(NSMutableArray.of([NSObject(key)]).objcObject)
+    }
+    format?.pointee = openSSL
+    type?.pointee = publicKey
+    return Status.success
+}
