@@ -295,6 +295,16 @@ public final class IOSurfaceObject: NSObject {
         return self
     }
 
+    @ObjCMethod("lockWithOptions:seed:")
+    func lock(options: UInt32, seed: UnsafeMutablePointer<UInt32>?) -> Int32 {
+        IOSurfaceLock(objcObject, options, seed)
+    }
+
+    @ObjCMethod("unlockWithOptions:seed:")
+    func unlock(options: UInt32, seed: UnsafeMutablePointer<UInt32>?) -> Int32 {
+        IOSurfaceUnlock(objcObject, options, seed)
+    }
+
     @ObjCMethod("allocationSize") func allocationSize() -> Int { IOSurfaceGetAllocSize(objcObject) }
     @ObjCMethod("baseAddress") func baseAddress() -> UnsafeMutableRawPointer? { IOSurfaceGetBaseAddress(objcObject) }
 
