@@ -95,6 +95,33 @@ public class NSSortDescriptor: NSObject {
         return self
     }
 
+    @ObjCClassMethod("supportsSecureCoding") static func supportsSecureCoding() -> Bool { true }
+
+    /// NSKey, NSAscending and NSSelector, the selector by name, as Darwin
+    /// archives a descriptor. A comparator block isn't archived.
+    @ObjCMethod("encodeWithCoder:")
+    func encode(coder: UnsafeMutableRawPointer?) {
+        typealias EncodeBool = @convention(c) (id?, SEL, Bool, id?) -> Void
+        _ = ObjC.send(coder, ObjC.selector("encodeObject:forKey:"), storage?.key.map { Strings.autoreleased($0) }, Strings.autoreleased("NSKey"))
+        unsafeBitCast(ObjC.msgSend, to: EncodeBool.self)(coder, ObjC.selector("encodeBool:forKey:"), storage?.ascending ?? true, Strings.autoreleased("NSAscending"))
+        if storage?.comparator == nil {
+            _ = ObjC.send(coder, ObjC.selector("encodeObject:forKey:"), Strings.autoreleased(storage?.selector ?? "compare:"), Strings.autoreleased("NSSelector"))
+        }
+    }
+
+    @ObjCMethod("initWithCoder:")
+    func initialize(coder: UnsafeMutableRawPointer?) -> Self {
+        typealias Decode = @convention(c) (id?, SEL, id?, id?) -> id?
+        let string = "NSString".withCString { ObjC.getClass($0) }.map { UnsafeMutableRawPointer($0) }
+        let decode = { (key: String) in
+            unsafeBitCast(ObjC.msgSend, to: Decode.self)(coder, ObjC.selector("decodeObjectOfClass:forKey:"), string, Strings.autoreleased(key))
+                .map { String(objCArgument: $0) }
+        }
+        let ascending = ObjC.sendBool(coder, ObjC.selector("decodeBoolForKey:"), Strings.autoreleased("NSAscending"))
+        Storage.set(objcObject, SortDescriptorStorage(key: decode("NSKey"), ascending: ascending, selector: decode("NSSelector") ?? "compare:"))
+        return self
+    }
+
     @ObjCMethod("dealloc")
     func dealloc() {
         Storage.set(objcObject, nil)
