@@ -437,8 +437,6 @@ enum Layout {
         }
     }
 
-    private static func weight(_ priority: Float) -> Double { LayoutSolver.strength(priority) }
-
     /// The tree's boxes, top first, each after its parent.
     private static func boxes(_ top: NSView, origin: CGRect, leaves: Set<UnsafeMutableRawPointer>) -> [Box] {
         var boxes: [Box] = []
@@ -472,6 +470,14 @@ enum Layout {
     /// small as its constraints allow, or, staying put, at its size unless
     /// required constraints need another, as a window's size holds.
     private static func solve(_ top: NSView, fitting: Bool, stayingPut: Bool = false, part given: Part? = nil) -> [Box]? {
+        // Window sizing is a separate pass. Keep its lower-priority
+        // preferences in a weaker tier so several rows hugging their
+        // contents together cannot outweigh the window's stay-put size.
+        func weight(_ priority: Float) -> Double {
+            let strength = LayoutSolver.strength(priority)
+            return stayingPut && priority < windowSizeStayPut ? strength / 1000 : strength
+        }
+
         let boxes = boxes(top, origin: CGRect(origin: .zero, size: top.frame.size), leaves: given?.leaves ?? [])
         guard boxes.dropFirst().contains(where: { !$0.view.translatesAutoresizingMask }) || fitting else { return nil }
         var byView: [UnsafeMutableRawPointer: Box] = [:]
