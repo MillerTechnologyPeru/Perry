@@ -88,6 +88,63 @@ open class NSCustomTouchBarItem: NSTouchBarItem {
     @ObjCMethod("setViewController:") func setViewController(_ controller: NSObject?) {}
 }
 
+/// A popover item retains its bars and its collapsed view even when there
+/// is no physical Touch Bar. NetEase builds a dictionary keyed by these
+/// items' identifiers during launch.
+@ObjCClass("NSPopoverTouchBarItem")
+open class NSPopoverTouchBarItem: NSTouchBarItem {
+    private var bar = NSTouchBar()
+    private var holdBar: NSTouchBar?
+    private var label = ""
+    private var title = ""
+    private var image: NSObject?
+    private var closeButton = true
+    private var customView: NSObject?
+    private lazy var button: NSButton = {
+        let button = NSButton(frame: .zero)
+        button.setTarget(self)
+        button.setAction(ObjCSelector("showPopover:"))
+        return button
+    }()
+
+    @ObjCMethod("popoverTouchBar") func popoverTouchBar() -> NSTouchBar { bar }
+    @ObjCMethod("setPopoverTouchBar:") func setPopoverTouchBar(_ value: NSTouchBar?) { bar = value ?? NSTouchBar() }
+    @ObjCMethod("pressAndHoldTouchBar") func pressAndHoldTouchBar() -> NSTouchBar? { holdBar }
+    @ObjCMethod("setPressAndHoldTouchBar:") func setPressAndHoldTouchBar(_ value: NSTouchBar?) { holdBar = value }
+    @ObjCMethod("showsCloseButton") func showsCloseButton() -> Bool { closeButton }
+    @ObjCMethod("setShowsCloseButton:") func setShowsCloseButton(_ value: Bool) { closeButton = value }
+    @ObjCMethod("customizationLabel") func customizationLabel() -> String { label }
+    @ObjCMethod("setCustomizationLabel:") func setCustomizationLabel(_ value: String?) { label = value ?? "" }
+
+    @ObjCMethod("view") override func view() -> NSObject? { customView ?? button }
+    @ObjCMethod("collapsedRepresentation") func collapsedRepresentation() -> NSObject? { view() }
+    @ObjCMethod("setCollapsedRepresentation:") func setCollapsedRepresentation(_ value: NSObject?) { customView = value }
+    @ObjCMethod("collapsedRepresentationLabel") func collapsedRepresentationLabel() -> String { title }
+    @ObjCMethod("setCollapsedRepresentationLabel:")
+    func setCollapsedRepresentationLabel(_ value: String?) {
+        title = value ?? ""
+        button.setTitle(title)
+        button.sizeToFit()
+    }
+    @ObjCMethod("collapsedRepresentationImage") func collapsedRepresentationImage() -> NSObject? { image }
+    @ObjCMethod("setCollapsedRepresentationImage:")
+    func setCollapsedRepresentationImage(_ value: NSObject?) {
+        image = value
+        button.setImage(value)
+        button.sizeToFit()
+    }
+
+    @ObjCMethod("showPopover:") func showPopover(_ sender: NSObject?) {}
+    @ObjCMethod("dismissPopover:") func dismissPopover(_ sender: NSObject?) {}
+    @ObjCMethod("makeStandardActivatePopoverGestureRecognizer")
+    func makeStandardActivatePopoverGestureRecognizer() -> NSPressGestureRecognizer {
+        let press = NSPressGestureRecognizer(target: self, action: ObjCSelector("showPopover:"))
+        press.setMinimumPressDuration(0.25)
+        press.setAllowableMovement(5)
+        return press
+    }
+}
+
 @ObjCClass("NSGroupTouchBarItem")
 open class NSGroupTouchBarItem: NSTouchBarItem {
     var groupTouchBar: NSTouchBar?

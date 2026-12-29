@@ -106,7 +106,9 @@ open class NSPressGestureRecognizer: NSGestureRecognizer {
     var minimumPressDuration: Double = 0.5
     @ObjCMethod("minimumPressDuration") func recognizerMinimumPressDuration() -> Double { minimumPressDuration }
     @ObjCMethod("setMinimumPressDuration:") func setMinimumPressDuration(_ value: Double) { minimumPressDuration = value }
-    @ObjCMethod("setAllowableMovement:") func setAllowableMovement(_ value: CGFloat) {}
+    private var allowableMovement: CGFloat = 10
+    @ObjCMethod("allowableMovement") func recognizerAllowableMovement() -> CGFloat { allowableMovement }
+    @ObjCMethod("setAllowableMovement:") func setAllowableMovement(_ value: CGFloat) { allowableMovement = value }
     @ObjCMethod("setButtonMask:") func setButtonMask(_ value: UInt) {}
 }
 
