@@ -858,6 +858,16 @@ open class NSSearchFieldCell: NSTextFieldCell {
         let handleY = flipped ? circle.maxY : circle.minY
         CG.stroke(CG.polygon([CGPoint(x: circle.maxX - 1.2, y: handleY + (flipped ? -1.2 : 1.2)), CGPoint(x: circle.maxX + 2.5, y: handleY + (flipped ? 2.5 : -2.5))]),
                   NSColor.secondaryLabelColor(), width: 1.5, in: context)
+
+        guard !cellString.isEmpty, frame.width >= 44, frame.height >= 14 else { return }
+        let button = cancelButtonRect(forBounds: frame)
+        let x = button.midX, y = button.midY
+        let disc = CGRect(x: x - 6, y: y - 6, width: 12, height: 12)
+        CG.fill(CG.roundedRect(disc, radius: 6), NSColor.secondaryLabelColor(), in: context)
+        for offset: CGFloat in [-2.5, 2.5] {
+            let cross = [CGPoint(x: x - 2.5, y: y - offset), CGPoint(x: x + 2.5, y: y + offset)]
+            CG.stroke(CG.polygon(cross), NSColor.textBackgroundColor(), width: 1.3, in: context)
+        }
     }
 }
 
