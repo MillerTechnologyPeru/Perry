@@ -302,7 +302,12 @@ enum Bridge {
                 guard nextX < 8 else { continue }
                 switch first {
                 case "@", "#":
-                    let object = self.object(value, context)
+                    let object: Ref?
+                    if type == "@\"JSValue\"" {
+                        object = JSValues.make(value, in: Contexts.object(for: JSContextGetGlobalContext(context)))
+                    } else {
+                        object = self.object(value, context)
+                    }
                     if let object { keep.append(ObjCRuntime.retain(object)!) }
                     x[nextX] = UInt64(UInt(bitPattern: object))
                 case "B": x[nextX] = JSValueToBoolean(context, value) ? 1 : 0
@@ -483,7 +488,10 @@ enum Exports {
                 guard let list = Runtime.copyMethodDescriptions(proto, required, !classMethods, &count) else { continue }
                 for index in 0..<Int(count) {
                     let selector = list.load(fromByteOffset: index * 16, as: UnsafePointer<CChar>.self)
-                    let types = list.load(fromByteOffset: index * 16 + 8, as: UnsafePointer<CChar>?.self).map { String(cString: $0) } ?? ""
+                    // Ordinary method descriptions erase JSValue * and id to the same @.
+                    let encoding = Runtime.extendedTypes?(proto, selector, required, !classMethods)
+                        ?? list.load(fromByteOffset: index * 16 + 8, as: UnsafePointer<CChar>?.self)
+                    let types = encoding.map { String(cString: $0) } ?? ""
                     let name = String(cString: selector)
                     if let marker = name.firstRange(of: "__JS_EXPORT_AS__") {
                         renames[String(name[..<marker.lowerBound])] = String(name[marker.upperBound...].dropLast())
