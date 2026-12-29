@@ -16,6 +16,18 @@ public typealias CVDisplayLinkOutputCallback = @convention(c) (
     UnsafeMutablePointer<UInt64>?, UnsafeMutableRawPointer?
 ) -> Int32
 
+/// Swift imports CVDisplayLinkRef as an object. Its Objective-C and
+/// CoreVideo references must share one lifetime, independent of the worker.
+@ObjCClass("_PerryCVDisplayLink")
+public final class DisplayLinkObject: NSObject {
+    @ObjCMethod("dealloc")
+    func dealloc() {
+        _ = DisplayLink.link(objcObject)?.stop()
+        DisplayLink.states.remove(objcObject)
+        ObjCRuntime.superDealloc(objcObject, definedOn: DisplayLinkObject.objCClass.pointer)
+    }
+}
+
 final class DisplayLink: @unchecked Sendable {
     /// Refreshes a second, and the period's time scale.
     static let rate: Int64 = 60
@@ -41,13 +53,12 @@ final class DisplayLink: @unchecked Sendable {
     /// Counts starts, so a thread a stop has ended does not carry on for
     /// the start after it.
     var generation = 0
-    /// The program's references, apart from the running thread's hold on
-    /// the link: the last one let go stops it.
-    var references = 1
+    static let states = StateTable<DisplayLink>()
+    static func link(_ pointer: UnsafeMutableRawPointer?) -> DisplayLink? { states[pointer] }
 
-    static func link(_ pointer: UnsafeMutableRawPointer?) -> DisplayLink? {
-        pointer.map { Unmanaged<DisplayLink>.fromOpaque($0).takeUnretainedValue() }
-    }
+    // Unretained. The object's dealloc drains an in-flight callback.
+    let reference: UnsafeMutableRawPointer
+    init(reference: UnsafeMutableRawPointer) { self.reference = reference }
 
     static func now() -> Int64 {
         var time = timespec()
@@ -100,7 +111,6 @@ final class DisplayLink: @unchecked Sendable {
     }
 
     private func run(_ generation: Int) {
-        let reference = Unmanaged.passUnretained(self).toOpaque()
         var next = DisplayLink.now()
         while true {
             let carryOn: Bool = calling.withLock {
@@ -152,9 +162,11 @@ private let kCVReturnDisplayLinkNotRunning: Int32 = -6672
 
 private func makeDisplayLink(_ display: UInt32, _ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
     guard let out else { return kCVReturnInvalidArgument }
-    let link = DisplayLink()
+    let object = NSObject(DisplayLinkObject.objCClass.pointer).newInstance()
+    let link = DisplayLink(reference: object.objcObject)
     link.display = display
-    out.pointee = Unmanaged.passRetained(link).toOpaque()
+    DisplayLink.states.set(object.objcObject, link)
+    out.pointee = ObjCRuntime.retain(object.objcObject)
     return kCVReturnSuccess
 }
 
@@ -172,22 +184,12 @@ public func CVDisplayLinkCreateWithCGDisplay(_ display: UInt32, _ out: UnsafeMut
 
 @c(_CVDisplayLinkRetain)
 public func CVDisplayLinkRetain(_ link: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
-    if let object = DisplayLink.link(link) { object.lock.withLock { object.references += 1 } }
-    return link
+    ObjCRuntime.retain(link)
 }
 
-/// The last reference let go stops a link that runs, as SDL lets its
-/// OpenGL contexts' links go without stopping them.
 @c(_CVDisplayLinkRelease)
 public func CVDisplayLinkRelease(_ link: UnsafeMutableRawPointer?) {
-    guard let link, let object = DisplayLink.link(link) else { return }
-    let last: Bool = object.lock.withLock {
-        object.references -= 1
-        return object.references == 0
-    }
-    guard last else { return }
-    _ = object.stop()
-    Unmanaged<DisplayLink>.fromOpaque(link).release()
+    ObjCRuntime.release(link)
 }
 
 /// CVReturn CVDisplayLinkSetOutputCallback(CVDisplayLinkRef,
