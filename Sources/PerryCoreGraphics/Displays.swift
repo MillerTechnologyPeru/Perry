@@ -643,6 +643,9 @@ final class EventState {
     var location = CGPoint(x: 0, y: 0)
     var flags: UInt64 = 0
     var fields: [UInt32: Int64] = [:]
+    /// A keyboard event's characters, as CGEventKeyboardSetUnicodeString
+    /// set them: none until then, no keyboard layout being read here.
+    var unicodeString: [UInt16] = []
     /// When it happened: nanoseconds since the system started, as
     /// CGEventGetTimestamp counts them. An event made here is of now.
     var timestamp: UInt64 = {
@@ -772,6 +775,23 @@ public func CGEventCreateData(_ allocator: Ref?, _ object: Ref?) -> Ref? {
 public func CGEventCreateFromData(_ allocator: Ref?, _ data: Ref?) -> Ref? {
     guard let data, let state = EventState(data: NSData(objCArgument: data).array) else { return nil }
     return makeObject(CGEventObject.objCClass, CGEventObject.states, state)
+}
+
+/// void CGEventKeyboardGetUnicodeString(event, maxStringLength,
+/// actualStringLength, unicodeString): as many of the event's characters as
+/// fit, and how many it has.
+@DarwinC("_CGEventKeyboardGetUnicodeString")
+public func CGEventKeyboardGetUnicodeString(_ object: Ref?, _ capacity: UInt, _ length: UnsafeMutablePointer<UInt>?, _ string: UnsafeMutablePointer<UInt16>?) {
+    let characters = CGEventObject.states[object]?.unicodeString ?? []
+    length?.pointee = UInt(characters.count)
+    guard let string else { return }
+    for (index, character) in characters.prefix(Int(clamping: capacity)).enumerated() { string[index] = character }
+}
+
+@DarwinC("_CGEventKeyboardSetUnicodeString")
+public func CGEventKeyboardSetUnicodeString(_ object: Ref?, _ length: UInt, _ string: UnsafePointer<UInt16>?) {
+    guard let string else { return }
+    CGEventObject.states[object]?.unicodeString = Array(UnsafeBufferPointer(start: string, count: Int(length)))
 }
 
 @c(_CGEventGetType) public func CGEventGetType(_ object: Ref?) -> UInt32 { CGEventObject.states[object]?.type ?? 0 }
