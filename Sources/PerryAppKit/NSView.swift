@@ -947,6 +947,13 @@ open class NSView: NSResponder {
     @ObjCMethod("acceptsTouchEvents") func viewAcceptsTouchEvents() -> Bool { acceptsTouchEvents }
     @ObjCMethod("setAcceptsTouchEvents:") func setAcceptsTouchEvents(_ accepts: Bool) { acceptsTouchEvents = accepts }
 
+    /// The caller schedules the link on its run loop. QuartzCore currently
+    /// uses one refresh clock for all displays.
+    @ObjCMethod("displayLinkWithTarget:selector:")
+    final func displayLink(target: NSObject, selector: ObjCSelector) -> NSObject? {
+        ObjCClass(named: "CADisplayLink").object.mtkDisplayLink(target: target, selector: selector)
+    }
+
     @ObjCMethod("wantsLayer") func viewWantsLayer() -> Bool { wantsLayer || layer != nil }
 
     @ObjCMethod("setWantsLayer:")
