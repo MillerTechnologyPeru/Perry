@@ -508,6 +508,18 @@ open class CIFilter: NSObject {
 
     // MARK: Creating
 
+    override public class func didDefineObjCClass(_ cls: ObjCClass) {
+        let method = perry_ci_filter_method({ receiver, name in
+            guard let receiver, let name else { return nil }
+            return CIFilter.make(named: String(objCArgument: name), cls: ObjCClass(receiver)).objCReturnValue()
+        }, { object, key, value in
+            guard let object, let key else { return }
+            let filter = NSObject(object).unsafeCast(to: CIFilter.self)
+            filter.setValue(value.map(NSObject.init), forKey: String(objCArgument: key))
+        })
+        cls.addMethod("filterWithName:keysAndValues:", types: "@@:@@", implementation: UnsafeRawPointer(method!), isClassMethod: true)
+    }
+
     @ObjCClassMethod("filterWithName:")
     static func filter(_ cls: ObjCClass, name: String?) -> CIFilter? { name.map { make(named: $0, cls: cls) } }
 

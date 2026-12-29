@@ -98,6 +98,14 @@ open class NSFontDescriptor: NSObject {
         return adding([Constants.NSFontTraitsAttribute: dictionary])
     }
 
+    /// Keep the descriptor's size and traits when the host has no rounded
+    /// system face. Keka requests this design for its progress label.
+    @ObjCMethod("fontDescriptorWithDesign:")
+    func withDesign(_ design: String?) -> NSObject? {
+        guard design == Constants.NSFontDescriptorSystemDesignRounded else { return nil }
+        return adding([:])
+    }
+
     @ObjCMethod("fontDescriptorWithFamily:")
     func withFamily(_ family: String?) -> NSObject? { adding(family.map { [Constants.NSFontFamilyAttribute: NSFontDescriptor.text($0)] } ?? [:]) }
     @ObjCMethod("fontDescriptorWithFace:")
