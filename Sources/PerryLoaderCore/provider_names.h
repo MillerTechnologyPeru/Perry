@@ -314,8 +314,9 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
         snprintf(out, out_size, "OpenGL");
         return true;
     }
-    // ImageIO images and ColorSync ICC profiles share the graphics provider.
-    if (strstr(install_name, "/ImageIO.framework/") || strstr(install_name, "/ColorSync.framework/")) {
+    // ImageIO, ColorSync and CoreDisplay share the graphics provider.
+    if (strstr(install_name, "/ImageIO.framework/") || strstr(install_name, "/ColorSync.framework/") ||
+        strstr(install_name, "/CoreDisplay.framework/")) {
         snprintf(out, out_size, "CoreGraphics");
         return true;
     }
