@@ -249,6 +249,17 @@ public func CGFontGetFontBBox(_ font: Ref?) -> CGRect {
     return Fonts.rect(box.x, box.y, box.width, box.height)
 }
 
+/// CoreGraphics returns the four-byte tags as pointer-sized values in
+/// a CFArray without object callbacks. Clients cast each value to UInt32.
+@c(_CGFontCopyTableTags)
+public func CGFontCopyTableTags(_ font: Ref?) -> Ref? {
+    guard let tags = Fonts.state(font)?.tags(),
+          let symbol = providerSymbolLookup?("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", "_CFArrayCreate") else { return nil }
+    typealias Create = @convention(c) (UnsafeRawPointer?, UnsafePointer<UnsafeRawPointer?>?, Int, UnsafeRawPointer?) -> Ref?
+    let values = tags.map { UnsafeRawPointer(bitPattern: UInt($0)) }
+    return unsafeBitCast(symbol, to: Create.self)(nil, values, values.count, nil)
+}
+
 /// One of the font file's tables ('cmap', 'head'…), as data; nil without it.
 @c(_CGFontCopyTableForTag)
 public func CGFontCopyTableForTag(_ font: Ref?, _ tag: UInt32) -> Ref? {
