@@ -1534,6 +1534,16 @@ open class NSImage: NSObject {
             template = AppKitAssets.isTemplate(named: name, in: catalog)
             return true
         }
+        // NSImage(named:) also finds custom symbols in the bundle's catalog.
+        if let (image, imageSize) = AppKitAssets.symbol(named: name, in: catalog) {
+            cgImage = image
+            decoded = true
+            size = imageSize
+            path = ""
+            template = true
+            symbolImage = true
+            return true
+        }
         return false
     }
 
