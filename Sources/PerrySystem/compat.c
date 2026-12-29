@@ -227,7 +227,11 @@ int darwin_kill(pid_t pid, int signal) {
 int darwin_pthread_kill(pthread_t thread, int signal) DARWIN_SYMBOL(pthread_kill);
 int darwin_pthread_kill(pthread_t thread, int signal) {
     int linux_signal = perry_signal_to_linux(signal);
-    return linux_signal < 0 ? EINVAL : pthread_kill(perry_pthread_to_linux(thread), linux_signal);
+    if (linux_signal < 0) return EINVAL;
+    // A runtime may try to preempt a worker without a pthread handle.
+    // glibc dereferences the handle even for a signal-zero probe.
+    if (!thread) return ESRCH;
+    return pthread_kill(perry_pthread_to_linux(thread), linux_signal);
 }
 
 // MARK: - Threads
