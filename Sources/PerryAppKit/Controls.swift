@@ -806,6 +806,18 @@ open class NSTextField: NSControl {
         NSNotificationCenter.defaultCenter().post(notification)
     }
 
+    /// User edits, including a search field's clear button, update bindings
+    /// and notify the delegate before the control sends its action.
+    func applyTextEdit(_ value: String) {
+        if !edited { notify("controlTextDidBeginEditing:", "NSControlTextDidBeginEditingNotification") }
+        edited = true
+        selectsAllText = false
+        cellObject?.setStringValue(value)
+        valueChanged()
+        BindingTable.pushValue(of: objcObject, continuously: true)
+        notify("controlTextDidChange:", "NSControlTextDidChangeNotification")
+    }
+
     @ObjCMethod("keyDown:")
     override func keyDown(_ eventObject: NSObject?) {
         guard editing, let event = eventObject?.as(NSEvent.self) else { return super.keyDown(eventObject) }
@@ -842,13 +854,7 @@ open class NSTextField: NSControl {
             }
             value = selectsAllText ? typed : value + typed
         }
-        if !edited { notify("controlTextDidBeginEditing:", "NSControlTextDidBeginEditingNotification") }
-        edited = true
-        selectsAllText = false
-        cellObject?.setStringValue(value)
-        valueChanged()
-        BindingTable.pushValue(of: objcObject, continuously: true)
-        notify("controlTextDidChange:", "NSControlTextDidChangeNotification")
+        applyTextEdit(value)
         if cellObject?.continuous == true { _ = sendAction(action, to: target.map(NSObject.init)) }
     }
 
