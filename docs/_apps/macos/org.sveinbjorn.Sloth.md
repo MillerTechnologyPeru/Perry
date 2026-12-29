@@ -47,6 +47,29 @@ reports:
     level: 3
     source: body
     notes: Find narrows the open files to one match and the clear button restores the list. Redrawing is slow in the debug build.
+  - pr: 968
+    date: 2026-12-29
+    perry: "99a598cc"
+    platform: macos
+    cpu: x86_64
+    app_version: "3.6"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "LP_NUM_THREADS=1"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 3
+    source: body
+    notes: Get Info shows ownership, permissions, volume, device and inode. The plain text description remains unknown and redraws are slow.
 ---
 
 ## December 29
@@ -66,3 +89,13 @@ and the status line read "Showing 3349 out of 3457 items".
 
 The container had no icon theme, so the items' icons were blank. The "Access
 Mode", "Volumes" and "Update" labels were cut short.
+
+## Get Info retest in #968
+
+With Linux lsof scoped to two isolated processes, selecting the open
+`PerrySlothProbe.txt` row and clicking Get Info shows 14 bytes, read/write
+access, mode 0600, agent:agent and the same inode as stat. The panel now
+shows Perry’s startup volume as Macintosh HD (OVERLAY) and the device as
+`/dev/disk1s1`. Launch Services shows Unknown (public.plain-text).
+This run used the default handling of unrecognized selectors. Finder
+integration and unrestricted process enumeration remain untested.
