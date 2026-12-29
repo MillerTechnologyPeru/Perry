@@ -190,6 +190,9 @@ PASSTHROUGH _fsync, fsync
 PASSTHROUGH _unlink, unlink
 PASSTHROUGH _rmdir, rmdir
 PASSTHROUGH _isatty, isatty
+PASSTHROUGH _grantpt, grantpt
+PASSTHROUGH _unlockpt, unlockpt
+PASSTHROUGH _ptsname, ptsname
 PASSTHROUGH _listen, listen
 PASSTHROUGH _shutdown, shutdown
 PASSTHROUGH _inet_addr, inet_addr
@@ -500,6 +503,8 @@ PASSTHROUGH _pthread_cancel, pthread_cancel
 
 PASSTHROUGH _getpid, getpid
 PASSTHROUGH _getppid, getppid
+PASSTHROUGH _getpgrp, getpgrp
+VARIADIC _execl, perry_vexecl, 2
 PASSTHROUGH _getuid, getuid
 PASSTHROUGH _geteuid, geteuid
 PASSTHROUGH _getgid, getgid

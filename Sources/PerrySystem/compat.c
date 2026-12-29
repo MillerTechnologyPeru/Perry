@@ -777,6 +777,9 @@ int darwin_mbtowc_l(wchar_t *out, const char *s, size_t n, locale_t locale) { re
 
 // A conversion state is Darwin's 128 bytes, which glibc's 8 fit in, and
 // both start as zeros.
+size_t darwin_mbrlen(const char *s, size_t n, mbstate_t *state) DARWIN_SYMBOL(mbrlen);
+size_t darwin_mbrlen(const char *s, size_t n, mbstate_t *state) { return mbrlen(s, n, state); }
+
 size_t darwin_mbrlen_l(const char *s, size_t n, mbstate_t *state, locale_t locale) DARWIN_SYMBOL(mbrlen_l);
 size_t darwin_mbrlen_l(const char *s, size_t n, mbstate_t *state, locale_t locale) {
     return IN_LOCALE(locale, mbrlen(s, n, state));
@@ -849,6 +852,11 @@ unsigned long long darwin_strtoull_l(const char *s, char **end, int base, locale
 }
 
 // MARK: - Terminals
+
+int perry_open_flags_to_linux(int flags);
+
+int darwin_posix_openpt(int flags) DARWIN_SYMBOL(posix_openpt);
+int darwin_posix_openpt(int flags) { return posix_openpt(perry_open_flags_to_linux(flags)); }
 
 /// A pseudo-terminal pair (Xcode gives a program it runs one for its
 /// console). Its window size is laid out alike on both systems; Darwin's
