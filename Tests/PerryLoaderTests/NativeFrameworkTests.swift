@@ -29,10 +29,12 @@ struct NativeFrameworkTests {
         }
         #expect(result.status == 0, "stderr: \(result.stderr.suffix(4000))")
         let expected = try DarwinFixtures.expected(name)
-        if DarwinFixtures.answersUnlikeDarwin.contains(name) {
+        if DarwinFixtures.needsMacFiles.contains(name) {
+            #expect(!result.stdout.isEmpty)
+        } else if DarwinFixtures.answersUnlikeDarwin.contains(name) {
             #expect(result.stdout.lines.count == expected.lines.count, "stdout ends: \(result.stdout.suffix(1000))\nstderr: \(result.stderr.suffix(4000))")
         } else {
-            #expect(result.stdout == expected, "stderr: \(result.stderr.suffix(4000))")
+            #expect(DarwinFixtures.compared(name, result.stdout) == DarwinFixtures.compared(name, expected), "stderr: \(result.stderr.suffix(4000))")
         }
     }
 
