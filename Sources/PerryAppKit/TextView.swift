@@ -85,6 +85,13 @@ open class NSTextStorage: NSObject {
         if let root = Classes.named("NSObject"), Methods.overrides(objcObject, "forwardInvocation:", of: root.pointer) {
             return nil
         }
+        // A category on NSMutableAttributedString can implement its own
+        // exporter. Give it a snapshot of the subclass's runs, since
+        // contents only reflects the base class's storage.
+        if !keepsOwnText, let selector, contents.responds(to: selector.name) {
+            guard let copy = mutableCopy(zone: nil) else { return nil }
+            return NSObject(objcObject: copy, ownership: .adopt)
+        }
         return contents
     }
 
@@ -495,6 +502,9 @@ open class NSTextStorage: NSObject {
     /// accumulate, their ranges and changes in length merged.
     @ObjCMethod("edited:range:changeInLength:")
     func edited(_ mask: UInt, range: NSRange, changeInLength delta: Int) {
+        if mask & Self.editedCharacters != 0 {
+            for manager in layoutManagers { manager.editTemporaryAttributes(range, delta: delta) }
+        }
         let location = Int(range.location), length = max(0, Int(range.length) + delta)
         if editing > 0, editedMask != 0 {
             // The earlier range, moved by this change where it lies after it.
@@ -580,13 +590,48 @@ open class NSTextStorage: NSObject {
     func mutableCopy(zone: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
         keepsOwnText ? Send.object(contents.objcObject, "mutableCopy") : copyText(in: NSRange(location: 0, length: UInt(textLength)), mutable: true)
     }
+    // Document export must ask the storage for its characters and runs.
+    // Forwarding to contents would save an empty string for subclasses
+    // that implement the storage primitives themselves.
+    private var documentText: NSAttributedString { unsafeCast(to: NSAttributedString.self) }
+
+    @ObjCMethod("containsAttachments")
+    func containsAttachments() -> Bool { documentText.containsAttachments() }
+
+    @ObjCMethod("RTFFromRange:documentAttributes:")
+    func rtf(from range: NSRange, attributes: NSObject?) -> NSObject? {
+        documentText.rtf(from: range, attributes: attributes)
+    }
+
+    @ObjCMethod("RTFDFromRange:documentAttributes:")
+    func rtfd(from range: NSRange, attributes: NSObject?) -> NSObject? {
+        documentText.rtfd(from: range, attributes: attributes)
+    }
+
+    @ObjCMethod("RTFDFileWrapperFromRange:documentAttributes:")
+    func rtfdWrapper(from range: NSRange, attributes: NSObject?) -> NSObject? {
+        documentText.rtfdWrapper(from: range, attributes: attributes)
+    }
+
+    @ObjCMethod("dataFromRange:documentAttributes:error:")
+    func documentData(from range: NSRange, attributes: NSObject?, error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> NSObject? {
+        documentText.documentData(from: range, attributes: attributes, error: error)
+    }
+
+    @ObjCMethod("fileWrapperFromRange:documentAttributes:error:")
+    func documentWrapper(from range: NSRange, attributes: NSObject?, error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> NSObject? {
+        documentText.documentWrapper(from: range, attributes: attributes, error: error)
+    }
+
     @ObjCMethod("description") func storageDescription() -> String { string }
 }
 
 @ObjCClass("NSLayoutManager")
 open class NSLayoutManager: NSObject {
     /// Not retained.
-    var textStorageObject: UnsafeMutableRawPointer?
+    var textStorageObject: UnsafeMutableRawPointer? {
+        didSet { if textStorageObject != oldValue { temporary = nil } }
+    }
     var containers: [NSTextContainer] = []
     /// Not retained.
     var delegateObject: UnsafeMutableRawPointer?
@@ -711,6 +756,65 @@ open class NSLayoutManager: NSObject {
         return CGRect(x: 0, y: 0, width: (fragments.map { $0.rect.maxX }.max() ?? 0) + padding,
                       height: fragments.last?.rect.maxY ?? 0)
     }
+    // Temporary attributes belong to the layout manager. A backing
+    // attributed string keeps their runs separate from the document.
+    fileprivate var temporary: NSTextStorage?
+
+    func editTemporaryAttributes(_ range: NSRange, delta: Int) {
+        guard let temporary else { return }
+        let count = UInt(temporary.textLength)
+        guard range.location <= count, range.length <= count - range.location else {
+            self.temporary = nil
+            return
+        }
+        let length = max(0, Int(range.length) + delta)
+        temporary.replaceCharacters(in: range, with: String(repeating: " ", count: length))
+        if length > 0 { temporary.setAttributes(nil, range: NSRange(location: range.location, length: UInt(length))) }
+    }
+
+    @ObjCMethod("addTemporaryAttribute:value:forCharacterRange:")
+    func addTemporaryAttribute(_ name: NSObject?, value: NSObject?, range: NSRange) {
+        let count = numberOfGlyphs()
+        guard range.location < count, range.length > 0, range.length <= count - range.location else { return }
+        if temporary == nil { temporary = NSTextStorage(string: String(repeating: " ", count: Int(count))) }
+        temporary?.addAttribute(name, value: value, range: range)
+        attributesFixed()
+    }
+
+    @ObjCMethod("removeTemporaryAttribute:forCharacterRange:")
+    func removeTemporaryAttribute(_ name: NSObject?, range: NSRange) {
+        guard let temporary, range.location < UInt(temporary.textLength), range.length > 0 else { return }
+        let length = min(range.length, UInt(temporary.textLength) - range.location)
+        temporary.removeAttribute(name, range: NSRange(location: range.location, length: length))
+        attributesFixed()
+    }
+
+    @ObjCMethod("temporaryAttribute:atCharacterIndex:effectiveRange:")
+    func temporaryAttribute(_ name: NSObject?, at index: UInt, effectiveRange: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+        guard let temporary, index < UInt(temporary.textLength) else {
+            effectiveRange?.storeBytes(of: NSRange(location: 0, length: numberOfGlyphs()), as: NSRange.self)
+            return nil
+        }
+        return temporary.attribute(name, at: index, effectiveRange: effectiveRange)
+    }
+
+    @ObjCMethod("textContainerForGlyphAtIndex:effectiveRange:")
+    func textContainer(forGlyphAt index: UInt, effectiveRange: UnsafeMutableRawPointer?) -> NSTextContainer? {
+        textContainer(forGlyphAt: index, effectiveRange: effectiveRange, withoutAdditionalLayout: false)
+    }
+
+    @ObjCMethod("textContainerForGlyphAtIndex:effectiveRange:withoutAdditionalLayout:")
+    func textContainer(forGlyphAt index: UInt, effectiveRange: UnsafeMutableRawPointer?, withoutAdditionalLayout: Bool) -> NSTextContainer? {
+        for container in containers {
+            let range = glyphRange(for: container)
+            if index >= range.location && index - range.location < range.length {
+                effectiveRange?.storeBytes(of: range, as: NSRange.self)
+                return container
+            }
+        }
+        return nil
+    }
+
     @ObjCMethod("numberOfGlyphs") func numberOfGlyphs() -> UInt { UInt(textStorage?.textLength ?? 0) }
     @ObjCMethod("setAllowsNonContiguousLayout:") func setAllowsNonContiguousLayout(_ value: Bool) {}
     @ObjCMethod("setBackgroundLayoutEnabled:") func setBackgroundLayoutEnabled(_ value: Bool) {}
@@ -1612,6 +1716,15 @@ open class NSTextView: NSText {
         if value { usesFindBar = false }
     }
     @ObjCMethod("setUsesFontPanel:") func setUsesFontPanel(_ value: Bool) {}
+    @ObjCMethod("toggleRuler:") func toggleRuler(_ sender: NSObject?) {
+        setRulerVisible(!isRulerVisible())
+        updateRuler()
+    }
+    @ObjCMethod("updateRuler") func updateRuler() {
+        guard let scroll = enclosingScrollView()?.as(NSScrollView.self), scroll.rulersVisible else { return }
+        scroll.horizontalRulerView()?.setNeedsDisplay(true)
+        scroll.verticalRulerView()?.setNeedsDisplay(true)
+    }
     @ObjCMethod("isRulerVisible") func isRulerVisible() -> Bool {
         enclosingScrollView()?.as(NSScrollView.self)?.rulersVisible ?? switches["RulerVisible"] ?? false
     }
@@ -1709,7 +1822,9 @@ open class NSTextView: NSText {
     /// colours its syntax so, keeping no colours in its storage.
     private func withTemporaryAttributes(_ runs: [TextRun], paragraph: inout NSObject?) -> [TextRun] {
         let selector = "layoutManager:shouldUseTemporaryAttributes:forDrawingToScreen:atCharacterIndex:effectiveRange:"
-        guard let manager, let delegate = manager.delegateObject, Send.responds(delegate, selector) else { return runs }
+        guard let manager else { return runs }
+        let delegate = manager.delegateObject.flatMap { Send.responds($0, selector) ? $0 : nil }
+        guard delegate != nil || manager.temporary != nil else { return runs }
         typealias Ask = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer, UnsafeMutableRawPointer?, Bool, UInt,
                                         UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
         let ask = unsafeBitCast(ObjCRuntime.msgSend, to: Ask.self)
@@ -1723,7 +1838,14 @@ open class NSTextView: NSText {
                 // The range the storage's attributes hold over, which the
                 // delegate narrows to what its own do.
                 var range = NSRange(location: UInt(start + offset), length: UInt(units.count - offset))
-                let attributes = ask(delegate, ObjCRuntime.selector(selector), manager.objcObject, empty.objcObject, true, UInt(start + offset), &range)
+                let index = UInt(start + offset)
+                var attributes: UnsafeMutableRawPointer?
+                if let temporary = manager.temporary, index < UInt(temporary.textLength) {
+                    attributes = temporary.attributes(at: index, effectiveRange: &range)
+                }
+                if let delegate {
+                    attributes = ask(delegate, ObjCRuntime.selector(selector), manager.objcObject, attributes ?? empty.objcObject, true, index, &range)
+                }
                 let end = min(units.count, max(offset + 1, Int(range.location + range.length) - start))
                 var piece = run
                 piece.text = String(decoding: units[offset..<end], as: UTF16.self)
