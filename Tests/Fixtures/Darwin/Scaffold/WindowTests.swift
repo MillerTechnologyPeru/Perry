@@ -92,7 +92,10 @@ func runWindowTests() {
 
     // The content view.
     guard let root = w.contentView else { check(false, "a window has a content view"); return }
-    check(root.frame == NSRect(x: 0, y: 0, width: 300, height: 200) && root.window === w && root.superview == nil, "the content view fills the content area, in the window")
+    check(root.frame == NSRect(x: 0, y: 0, width: 300, height: 200) && root.window === w, "the content view fills the content area, in the window")
+    let frameView = root.superview
+    check(frameView?.window === w, "a titled window has a frame view before it is shown")
+    check(frameView?.responds(to: NSSelectorFromString("swipeWithEvent:")) == true, "the frame view handles swipe events")
     check(root.nextResponder === w, "its next responder is the window")
     check(w.firstResponder === w, "the window is first responder until another is chosen")
     let inner = NSView(frame: NSRect(x: 10, y: 10, width: 50, height: 50)); root.addSubview(inner)
@@ -100,6 +103,7 @@ func runWindowTests() {
     let replacement = NSView(frame: NSRect(x: 5, y: 5, width: 5, height: 5))
     w.contentView = replacement
     check(replacement.frame == NSRect(x: 0, y: 0, width: 300, height: 200) && replacement.window === w && root.window == nil && inner.window == nil, "a new content view is fitted and the old tree leaves the window")
+    check(root.superview == nil && replacement.superview === frameView, "the frame view stays when content changes")
     check(root.nextResponder == nil && replacement.nextResponder === w, "responder links follow")
     w.contentView = nil
     check(w.contentView == nil && replacement.window == nil, "a window may have no content view")
