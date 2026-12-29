@@ -53,7 +53,9 @@ _Static_assert(sizeof(darwin_file) == 152, "Darwin's FILE is 152 bytes");
 _Static_assert(sizeof(darwin_file) == 88, "Darwin's FILE is 88 bytes");
 #endif
 
-enum { DARWIN_SEOF = 0x0020, DARWIN_SERR = 0x0040 };
+// The host stream may buffer, but the Darwin wrapper has no writable
+// _bf. Tell direct buffer users such as fmt to use the stdio functions.
+enum { DARWIN_SNBF = 0x0002, DARWIN_SEOF = 0x0020, DARWIN_SERR = 0x0040 };
 
 static int marker(void *cookie) { (void)cookie; return 0; }
 
@@ -68,6 +70,7 @@ static darwin_file *wrap(FILE *stream) {
     if (!stream) return NULL;
     darwin_file *file = calloc(1, sizeof *file);
     if (!file) return NULL;
+    file->flags = DARWIN_SNBF;
     file->cookie = stream;
     file->close = marker;
     file->file = (short)fileno(stream);
@@ -79,7 +82,7 @@ static void sync_flags(FILE *stream) {
     darwin_file *file = (darwin_file *)stream;
     if (!file || file->close != marker) return;
     FILE *real = file->cookie;
-    file->flags = (short)((feof(real) ? DARWIN_SEOF : 0) | (ferror(real) ? DARWIN_SERR : 0));
+    file->flags = (short)(DARWIN_SNBF | (feof(real) ? DARWIN_SEOF : 0) | (ferror(real) ? DARWIN_SERR : 0));
     file->r = 0;
     file->w = 0;
 }
@@ -99,6 +102,7 @@ FILE *darwin_stderrp DARWIN_SYMBOL(__stderrp);
 __attribute__((constructor)) static void init_streams(void) {
     FILE *streams[3] = { stdin, stdout, stderr };
     for (int i = 0; i < 3; i++) {
+        darwin_sF[i].flags = DARWIN_SNBF;
         darwin_sF[i].cookie = streams[i];
         darwin_sF[i].close = marker;
         darwin_sF[i].file = (short)i;
