@@ -44,7 +44,10 @@ typedef struct {
     void *context;
 } TestLoop;
 static TestLoop loop = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, NULL, NULL };
+static _Thread_local int prepared;
+static void prepare_worker(void) { prepared = 1; }
 static uint8_t schedule(void *run_loop, work_proc work, void *context) {
+    assert(prepared);
     TestLoop *state = run_loop;
     pthread_mutex_lock(&state->lock);
     assert(!state->work);
@@ -60,6 +63,7 @@ static void release(void *object) { retained--; }
 static void retain(void *object) { retained++; }
 static void submit(void *target, void *context, work_proc work) { schedule(target,work,context); }
 static void *lookup(const char *library, const char *symbol) {
+    if (!strcmp(symbol, "perry_pthread_prepare_current")) return prepare_worker;
     if (!strcmp(symbol,"__Block_copy")) return copy_block;
     if (!strcmp(symbol,"__Block_release") || !strcmp(symbol,"_dispatch_release")) return release;
     if (!strcmp(symbol,"_dispatch_retain")) return retain;
