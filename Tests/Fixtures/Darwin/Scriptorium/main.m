@@ -20,6 +20,7 @@ static void say(NSString *line) {
 @property double y;
 @property (readonly) double length;
 - (NSString *)describeWithPrefix:(NSString *)prefix;
+- (NSString *)inspect:(JSValue *)value;
 JSExportAs(scale, - (void)scaleBy:(double)factor);
 + (instancetype)pointWithX:(double)x y:(double)y;
 @end
@@ -32,6 +33,12 @@ JSExportAs(scale, - (void)scaleBy:(double)factor);
 @synthesize x, y;
 - (double)length { return sqrt(x * x + y * y); }
 - (NSString *)describeWithPrefix:(NSString *)prefix { return [NSString stringWithFormat:@"%@(%g, %g)", prefix, x, y]; }
+- (NSString *)inspect:(JSValue *)value {
+    if (value.context != [JSContext currentContext]) return @"wrong context";
+    if (value.isNull) return @"null";
+    if (value.isUndefined) return @"undefined";
+    return value.isObject ? [value[@"tag"] toString] : @"other";
+}
 - (void)scaleBy:(double)factor { x *= factor; y *= factor; }
 + (instancetype)pointWithX:(double)x y:(double)y {
     Pointer2D *point = [Pointer2D new];
@@ -152,6 +159,8 @@ int main(int argc, char *argv[]) {
         context[@"point"] = point;
         context[@"Point"] = [Pointer2D class];
         say([NSString stringWithFormat:@"export: %@", [context evaluateScript:@"[point.x, point.y, point.length, point.describeWithPrefix('P'), typeof point.hidden, typeof point.scaleBy].join(' ')"]]);
+        say([NSString stringWithFormat:@"export values: %@", [context evaluateScript:
+            @"[point.inspect({tag: 'object'}), point.inspect(null), point.inspect(undefined)].join(' ')"]]);
         [context evaluateScript:@"point.x = 6; point.scale(0.5);"];
         say([NSString stringWithFormat:@"export changed: %g %g, round trip %d", point.x, point.y, [context[@"point"] toObject] == point]);
         say([NSString stringWithFormat:@"export class: %@", [context evaluateScript:@"var q = Point.pointWithXY(1, 2); q.describeWithPrefix('Q')"]]);
