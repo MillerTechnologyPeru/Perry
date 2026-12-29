@@ -1430,6 +1430,13 @@ open class NSButtonCell: NSActionCell {
         drawContents(in: frame, light: false)
     }
 
+    @ObjCMethod("drawImage:withFrame:inView:")
+    final func drawImage(_ image: NSImage?, withFrame frame: CGRect, in view: NSView?) {
+        guard let image, !transparent, NSGraphicsContext.currentCG != nil else { return }
+        ImageDrawing.draw(image, fitting: frame, tint: (view ?? controlView)?.as(NSControl.self)?.tintColor,
+                          fraction: enabled ? 1 : 0.5)
+    }
+
     @ObjCMethod("drawTitle:withFrame:inView:")
     func drawTitle(_ title: NSAttributedString?, withFrame frame: CGRect, in view: NSView?) -> CGRect {
         guard let title else { return .zero }
