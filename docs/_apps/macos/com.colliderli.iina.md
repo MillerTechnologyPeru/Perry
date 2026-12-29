@@ -25,6 +25,29 @@ reports:
     level: 3
     source: body
     notes: Opens the welcome window, File menu and Open URL dialog. The window is too narrow and opening a local FLAC crashes before playback.
+  - pr: 969
+    date: 2026-12-29
+    perry: "aefdb827"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.5.1"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_OBJC_UNRECOGNIZED=continue"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 3
+    source: body
+    notes: The welcome window retains its full width and Open URL displays its dialog. A local FLAC still crashes before playback.
 ---
 
 The Intel slice of the official 1.5.1 DMG ran under Xvfb with PerryCFNetwork
@@ -39,3 +62,12 @@ the welcome window with overlapping controls. Open URL accepted a test
 address and Cancel closed the dialog. A separate launch with a local silent
 FLAC file crashed in Swift Foundation from PlayerCore.openURLs. The bundled
 `iina-cli --help` printed its usage and exited successfully.
+
+## Welcome window retest in #969
+
+With the same Intel Swift runtime, a fresh offline profile and the optional
+WPE backend unavailable, the welcome window measured 560 × 466 including
+the menu bar. Previously it shrank to 186 pixels wide. Both Open and
+Open URL fit beside the app name. Clicking Open URL displayed the
+576 × 296 dialog. A separate launch with a silent FLAC still crashed
+after the missing Swift Foundation URL alias initializer.
