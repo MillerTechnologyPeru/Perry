@@ -1040,8 +1040,17 @@ open class NSWindow: NSResponder {
     @ObjCMethod("canBecomeKeyWindow") func canBecomeKeyWindow() -> Bool { true }
     @ObjCMethod("canBecomeMainWindow") func canBecomeMainWindow() -> Bool { styleMask & StyleMask.titled != 0 || true }
 
+    /// Raising an already visible document must not cover the modal
+    /// window waiting for input. Panels can opt into working during it.
+    private var blockedByModalWindow: Bool {
+        guard visible, let modal = App.shared?.modalWindow, modal !== self,
+              modal.visible, level <= modal.level, popoverParent == nil else { return false }
+        return !responds(to: "worksWhenModal") || !Send.bool(objcObject, "worksWhenModal")
+    }
+
     @ObjCMethod("makeKeyAndOrderFront:")
     func makeKeyAndOrderFront(_ sender: NSObject?) {
+        guard !blockedByModalWindow else { return }
         orderFront(sender)
         Send.void(objcObject, "makeKeyWindow")
         if Send.bool(objcObject, "canBecomeMainWindow") { Send.void(objcObject, "makeMainWindow") }
@@ -1049,6 +1058,7 @@ open class NSWindow: NSResponder {
 
     @ObjCMethod("orderFront:")
     func orderFront(_ sender: NSObject?) {
+        guard !blockedByModalWindow else { return }
         if !visible {
             let controller = contentViewControllerObject
             if let controller { Send.void(controller.objcObject, "viewWillAppear") }

@@ -582,6 +582,13 @@ open class NSWorkspace: NSObject {
         }
         return FileIcons.icon(forMIMEType: path.map(FileIcons.type(ofFile:)) ?? "text/plain")
     }
+    @ObjCMethod("iconForContentType:")
+    func icon(forContentType type: NSObject?) -> NSObject? {
+        if let mime = Send.object(type?.objcObject, "preferredMIMEType") {
+            return FileIcons.icon(forMIMEType: String(objCArgument: mime))
+        }
+        return icon(forFileType: Send.object(type?.objcObject, "identifier").map(String.init(objCArgument:)))
+    }
     @ObjCMethod("iconForFileType:")
     func icon(forFileType type: String?) -> NSObject? { FileIcons.icon(forMIMEType: type.map(FileIcons.type(forFileType:)) ?? "text/plain") }
     /// Several files: their icon if they're all of one type, else a
