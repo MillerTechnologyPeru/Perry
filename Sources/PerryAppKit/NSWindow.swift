@@ -72,6 +72,32 @@ enum Windows {
     }
 }
 
+/// A window has a tab even when it belongs to no tab group. Keep its
+/// presentation properties separate from the window's own title.
+@ObjCClass("NSWindowTab")
+open class NSWindowTab: NSObject {
+    weak var window: NSWindow?
+    private var title: String?
+    private var attributedTitle: NSObject?
+    private var toolTip: String?
+    private var accessory: NSView?
+
+    @ObjCMethod("title") func tabTitle() -> String { title ?? window?.title ?? "" }
+    @ObjCMethod("setTitle:") func setTitle(_ value: String?) {
+        title = value
+        attributedTitle = nil
+    }
+    @ObjCMethod("attributedTitle") func tabAttributedTitle() -> NSObject? { attributedTitle }
+    @ObjCMethod("setAttributedTitle:") func setAttributedTitle(_ value: NSObject?) {
+        attributedTitle = value
+        title = value.flatMap { Send.object($0.objcObject, "string") }.map { String(objCArgument: $0) }
+    }
+    @ObjCMethod("toolTip") func tabToolTip() -> String? { toolTip }
+    @ObjCMethod("setToolTip:") func setToolTip(_ value: String?) { toolTip = value }
+    @ObjCMethod("accessoryView") func accessoryView() -> NSView? { accessory }
+    @ObjCMethod("setAccessoryView:") func setAccessoryView(_ value: NSView?) { accessory = value }
+}
+
 @ObjCClass("NSWindow")
 open class NSWindow: NSResponder {
     // Catalyst owns the desktop window. Use its bounds to position AppKit
@@ -842,6 +868,13 @@ open class NSWindow: NSResponder {
     @ObjCMethod("setTabbingMode:") func setTabbingMode(_ mode: Int) { tabbingMode = mode }
     @ObjCMethod("tabbingIdentifier") func tabbingIdentifierValue() -> String { tabbingIdentifier }
     @ObjCMethod("setTabbingIdentifier:") func setTabbingIdentifier(_ value: String?) { tabbingIdentifier = value ?? "" }
+    private lazy var windowTab: NSWindowTab = {
+        let tab = NSWindowTab()
+        tab.window = self
+        return tab
+    }()
+    @ObjCMethod("tab") func tab() -> NSWindowTab { windowTab }
+
     /// Windows never merge into tabs here.
     @ObjCClassMethod("allowsAutomaticWindowTabbing") static func allowsAutomaticWindowTabbing() -> Bool { false }
     @ObjCClassMethod("setAllowsAutomaticWindowTabbing:") static func setAllowsAutomaticWindowTabbing(_ value: Bool) {}

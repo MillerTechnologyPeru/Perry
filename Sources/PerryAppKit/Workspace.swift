@@ -588,6 +588,11 @@ open class NSWorkspace: NSObject {
     @ObjCMethod("runningApplications") func runningApplications() -> NSObject { NSMutableArray.of([NSRunningApplication.currentApplication()]) }
     @ObjCMethod("frontmostApplication") func frontmostApplication() -> NSObject? { NSRunningApplication.currentApplication() }
     @ObjCMethod("menuBarOwningApplication") func menuBarOwningApplication() -> NSObject? { NSRunningApplication.currentApplication() }
+    /// The desktop icon theme and app bundles are read-only here. Report
+    /// failure to install or remove a Finder custom icon.
+    @ObjCMethod("setIcon:forFile:options:")
+    func setIcon(_ image: NSImage?, forFile path: String?, options: UInt) -> Bool { false }
+
     /// Icons from the desktop's icon theme (FileIcons).
     @ObjCMethod("iconForFile:")
     func icon(forFile path: String?) -> NSObject? {
