@@ -60,13 +60,54 @@ open class NSPathCell: NSActionCell {
         changed()
     }
 
+    private static let separator = "  ›  "
+
     override func textRuns(color: NSColor?) -> [TextRun] {
         let titles = components.compactMap { $0.as(NSCell.self)?.cellString }
         if titles.isEmpty, let placeholder, placeholder.responds(to: "attributesAtIndex:effectiveRange:") {
             return Text.runs(placeholder, font: effectiveFont, color: color).runs
         }
-        let text = titles.isEmpty ? (placeholder?.stringValue ?? "") : titles.joined(separator: "  ›  ")
+        let text = titles.isEmpty ? (placeholder?.stringValue ?? "") : titles.joined(separator: Self.separator)
         return [TextRun(text: text, font: effectiveFont, color: color)]
+    }
+
+    /// Measure from the visible end so head truncation never shifts a
+    /// hit onto a hidden ancestor. Separators and the ellipsis are inert.
+    private func componentRects(in frame: CGRect) -> [(cell: NSObject, rect: CGRect)] {
+        let bounds = titleRect(forBounds: frame)
+        guard !components.isEmpty, bounds.width > 0, bounds.height > 0,
+              let line = Text.layout(textRuns(color: nil), width: bounds.width, style: textStyle).first else { return [] }
+        var left = bounds.minX
+        switch textStyle.alignment {
+        case 1: left += ((bounds.width - line.width) / 2).rounded()
+        case 2: left += bounds.width - line.width
+        default: break
+        }
+        var right = min(bounds.maxX, left + line.width)
+        let font = effectiveFont
+        let gap = Text.width(Self.separator, font: font)
+        var result: [(NSObject, CGRect)] = []
+        for component in components.reversed() {
+            guard let title = component.as(NSCell.self)?.cellString else { continue }
+            let start = right - Text.width(title, font: font)
+            let x = start < left ? left + Text.width("…", font: font) : start
+            if right > x {
+                result.append((component, CGRect(x: x, y: bounds.minY, width: right - x, height: bounds.height)))
+            }
+            right = start - gap
+            if right <= left { break }
+        }
+        return result
+    }
+
+    @ObjCMethod("pathComponentCellAtPoint:withFrame:inView:")
+    func pathComponentCell(at point: CGPoint, withFrame frame: CGRect, in view: NSView?) -> NSObject? {
+        componentRects(in: frame).first { $0.rect.contains(point) }?.cell
+    }
+
+    @ObjCMethod("rectOfPathComponentCell:withFrame:inView:")
+    func rect(of component: NSObject?, withFrame frame: CGRect, in view: NSView?) -> CGRect {
+        componentRects(in: frame).first { $0.cell.objcObject == component?.objcObject }?.rect ?? .zero
     }
 
     override var textStyle: TextStyle {
