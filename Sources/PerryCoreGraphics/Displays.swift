@@ -26,7 +26,11 @@ final class DisplayModeState {
     let width: Int, height: Int, pixelWidth: Int, pixelHeight: Int
     let refreshRate: Double
 
-    init(width: Int, height: Int, density: Double, refreshRate: Double) {
+    // All modes are valid and safe. Only the virtual desktop is default and native.
+    let ioFlags: UInt32
+
+    init(width: Int, height: Int, density: Double, refreshRate: Double, isDesktop: Bool = false) {
+        ioFlags = isDesktop ? 0x0200_0007 : 0x3
         (self.width, self.height) = (width, height)
         pixelWidth = Int((Double(width) * density).rounded())
         pixelHeight = Int((Double(height) * density).rounded())
@@ -54,9 +58,14 @@ enum Displays {
         return primary.rawValue == 0 ? nil : primary
     }()
 
-    private static func mode(_ found: SDLDisplayMode) -> DisplayModeState {
+    static var name: String {
+        guard let display, let name = SDL_GetDisplayName(display.rawValue), name.pointee != 0 else { return "Perry Display" }
+        return String(cString: name)
+    }
+
+    private static func mode(_ found: SDLDisplayMode, isDesktop: Bool = false) -> DisplayModeState {
         let density = found.pixelDensity, rate = found.refreshRate
-        return DisplayModeState(width: found.width, height: found.height, density: density > 0 ? density : 1, refreshRate: rate > 0 ? rate : 60)
+        return DisplayModeState(width: found.width, height: found.height, density: density > 0 ? density : 1, refreshRate: rate > 0 ? rate : 60, isDesktop: isDesktop)
     }
 
     /// SDL's coordinates per point. SDL's X11 driver gives the screen in
@@ -77,8 +86,8 @@ enum Displays {
     }
 
     static var current: DisplayModeState {
-        if let display, let desktop = try? SDLDisplayMode(display: display) { return mode(desktop) }
-        return DisplayModeState(width: Int(bounds.size.width), height: Int(bounds.size.height), density: 1, refreshRate: 60)
+        if let display, let desktop = try? SDLDisplayMode(display: display) { return mode(desktop, isDesktop: true) }
+        return DisplayModeState(width: Int(bounds.size.width), height: Int(bounds.size.height), density: 1, refreshRate: 60, isDesktop: true)
     }
 
     /// Sizes a Mac's display had modes of, which programs ask for by size.
@@ -159,6 +168,15 @@ enum Displays {
 }
 
 // MARK: - Displays
+
+@c(_CoreDisplay_DisplayCreateInfoDictionary)
+public func CoreDisplay_DisplayCreateInfoDictionary(_ display: UInt32) -> Ref? {
+    guard display == mainDisplay else { return nil }
+    let names = NSMutableDictionary.of([("en_US", .string(Displays.name))])
+    return NSMutableDictionary.of([
+        ("DisplayProductName", names), ("kCGDisplayIsVirtualDevice", .number(1))
+    ]).objCOwnedReturnValue()
+}
 
 @c(_CGMainDisplayID) public func CGMainDisplayID() -> UInt32 { mainDisplay }
 
@@ -302,8 +320,7 @@ private func mode(_ object: Ref?) -> DisplayModeState? { CGDisplayModeObject.sta
 @c(_CGDisplayModeGetPixelWidth) public func CGDisplayModeGetPixelWidth(_ object: Ref?) -> Int { mode(object)?.pixelWidth ?? 0 }
 @c(_CGDisplayModeGetPixelHeight) public func CGDisplayModeGetPixelHeight(_ object: Ref?) -> Int { mode(object)?.pixelHeight ?? 0 }
 @c(_CGDisplayModeGetRefreshRate) public func CGDisplayModeGetRefreshRate(_ object: Ref?) -> Double { mode(object)?.refreshRate ?? 0 }
-/// kDisplayModeValidFlag, kDisplayModeSafeFlag and kDisplayModeDefaultFlag.
-@c(_CGDisplayModeGetIOFlags) public func CGDisplayModeGetIOFlags(_ object: Ref?) -> UInt32 { mode(object) == nil ? 0 : 0x7 }
+@c(_CGDisplayModeGetIOFlags) public func CGDisplayModeGetIOFlags(_ object: Ref?) -> UInt32 { mode(object)?.ioFlags ?? 0 }
 @c(_CGDisplayModeGetIODisplayModeID) public func CGDisplayModeGetIODisplayModeID(_ object: Ref?) -> Int32 { 0 }
 @c(_CGDisplayModeIsUsableForDesktopGUI) public func CGDisplayModeIsUsableForDesktopGUI(_ object: Ref?) -> Bool { mode(object) != nil }
 @c(_CGDisplayModeRetain) public func CGDisplayModeRetain(_ object: Ref?) -> Ref? { ObjCRuntime.retain(object) }
@@ -335,7 +352,7 @@ enum DictionaryModes {
             ("Mode", .number(number)), ("RefreshRate", .number(state.refreshRate)),
             ("BitsPerPixel", .number(32)), ("BitsPerSample", .number(8)), ("SamplesPerPixel", .number(3)),
             ("kCGDisplayBytesPerRow", .number(state.pixelWidth * 4)),
-            ("IOFlags", .number(0x7)), ("UsableForDesktopGUI", NSNumber.make(bool: true)),
+            ("IOFlags", .number(Int(state.ioFlags))), ("UsableForDesktopGUI", NSNumber.make(bool: true)),
             ("kCGDisplayModeIsSafeForHardware", NSNumber.make(bool: true)),
             ("kCGDisplayModeIsStretched", NSNumber.make(bool: false)),
             ("kCGDisplayModeIsInterlaced", NSNumber.make(bool: false)),
