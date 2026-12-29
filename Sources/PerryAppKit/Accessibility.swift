@@ -110,6 +110,8 @@ extension NSObject {
     @ObjCMethod("setAccessibilityElement:") func setAccessibilityElement(_ value: Bool) { setFlag("element", value) }
     @ObjCMethod("isAccessibilityEnabled") func isAccessibilityEnabled() -> Bool { flag("enabled", true) }
     @ObjCMethod("setAccessibilityEnabled:") func setAccessibilityEnabled(_ value: Bool) { setFlag("enabled", value) }
+    @ObjCMethod("isAccessibilityHidden") func isAccessibilityHidden() -> Bool { flag("hidden", false) }
+    @ObjCMethod("setAccessibilityHidden:") func setAccessibilityHidden(_ value: Bool) { setFlag("hidden", value) }
     @ObjCMethod("isAccessibilityFocused") func isAccessibilityFocused() -> Bool { flag("focused", false) }
     @ObjCMethod("setAccessibilityFocused:") func setAccessibilityFocused(_ value: Bool) { setFlag("focused", value) }
     @ObjCMethod("isAccessibilitySelected") func isAccessibilitySelected() -> Bool { flag("selected", false) }

@@ -613,6 +613,11 @@ open class NSButton: NSControl {
 open class NSTextField: NSControl {
     /// Not retained.
     var delegate: UnsafeMutableRawPointer?
+    private var writingToolsAllowed = true
+
+    @ObjCMethod("allowsWritingTools") func allowsWritingTools() -> Bool { writingToolsAllowed }
+    @ObjCMethod("setAllowsWritingTools:") func setAllowsWritingTools(_ allowed: Bool) { writingToolsAllowed = allowed }
+
     private let suggestionsDelegateReference = WeakObject()
     var editing = false
     var edited = false

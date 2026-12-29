@@ -64,7 +64,39 @@ reports:
     level: 1
     source: body
     notes: The flat runtime gets past glass container allocation but traps in the SwiftUI controlActiveState setter. The macOS runtime stops in LaunchReveal.Frame.
+  - pr: 975
+    date: 2026-12-29
+    perry: "5ab330c8"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.0.2"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<flat x86_64 runtime>"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 1
+    source: body
+    notes: With default error handling the sidebar and pane views initialize past the missing selectors. SwiftUI still traps before an interactive window appears.
 ---
+
+### Intel retest in [PR #975](https://github.com/MillerTechnologyPeru/Perry/pull/975)
+
+Using the flat runtime described below, the search field accepts
+`setAllowsWritingTools:` and three pane views accept `setAccessibilityHidden:`.
+SwiftUI reports `Unavailable code reached` at offset `0x2b2749`.
+
+A separate Intel test grants and unlocks a pseudoterminal through libSystem,
+opens the slave by name and transfers a line. The bundled server still fails
+to create a terminal in the earlier server test. Its three requests use raw
+Darwin system calls and never reach the libSystem ioctl function.
 
 ### GUI launch with the Swift runtime
 
