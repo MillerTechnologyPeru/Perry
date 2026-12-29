@@ -2176,7 +2176,18 @@ open class NSGraphicsContext: NSObject {
     static func graphicsContext(graphicsPort: UnsafeMutableRawPointer?, flipped: Bool) -> NSGraphicsContext? {
         NSGraphicsContext(cgContext: graphicsPort, flipped: flipped)
     }
-    @ObjCClassMethod("graphicsContextWithBitmapImageRep:") static func graphicsContext(bitmapImageRep: NSObject?) -> NSGraphicsContext? { nil }
+    // The CGContext borrows the representation's pixel storage.
+    private var bitmapDestination: NSBitmapImageRep?
+
+    @ObjCClassMethod("graphicsContextWithBitmapImageRep:")
+    static func graphicsContext(bitmapImageRep: NSObject?) -> NSGraphicsContext? {
+        guard let rep = bitmapImageRep?.as(NSBitmapImageRep.self), let context = rep.makeContext() else { return nil }
+        defer { CG.release(context) }
+        let result = NSGraphicsContext(cgContext: context, flipped: false)
+        result.bitmapDestination = rep
+        return result
+    }
+
     @ObjCClassMethod("saveGraphicsState")
     static func classSaveGraphicsState() {
         GraphicsContextStack.thread.saved.append(current)

@@ -838,6 +838,15 @@ open class NSShadow: NSObject {
     @ObjCMethod("init")
     public required override init() { super.init() }
 
+    @ObjCMethod("copyWithZone:")
+    func copy(zone: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer {
+        let copy = NSShadow()
+        copy.offset = offset
+        copy.blurRadius = blurRadius
+        copy.color = color
+        return ObjCRuntime.retain(copy.objcObject)!
+    }
+
     @ObjCMethod("initWithCoder:")
     public required init(coder: NSObject?) {
         super.init()

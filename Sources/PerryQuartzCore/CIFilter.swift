@@ -265,6 +265,44 @@ struct FilterSpec {
                 return with(rgb(c) + (sepia - rgb(c)) * intensity, c.w)
             }
         },
+        FilterSpec(name: "CILinearGradient", categories: ["CICategoryGradient"], inputs: [
+            .vector("inputPoint0", [0, 0], "CIAttributeTypePosition"),
+            .vector("inputPoint1", [200, 200], "CIAttributeTypePosition"),
+            .color("inputColor0", 1, 1, 1), .color("inputColor1", 0, 0, 0),
+        ]) { values in
+            let start = values.vector("inputPoint0"), end = values.vector("inputPoint1")
+            guard start.count >= 2, end.count >= 2 else { return nil }
+            let dx = end[0] - start[0], dy = end[1] - start[1]
+            let lengthSquared = dx * dx + dy * dy
+            func premultiply(_ c: RGBA) -> RGBA { RGBA(c.x * c.w, c.y * c.w, c.z * c.w, c.w) }
+            let first = premultiply(values.color("inputColor0"))
+            let last = premultiply(values.color("inputColor1"))
+            guard lengthSquared > 0 else { return .color(first) }
+            // Project pixel centers onto the gradient axis in image coordinates.
+            return ImageNode(extent: CoreImageGeometry.infinite) { rect in
+                var pixels = Pixels(rect)
+                let delta = last - first
+                let x0 = CGFloat(rect.x) + 0.5 - start[0]
+                pixels.data.withUnsafeMutableBufferPointer { buffer in
+                    for row in 0..<rect.height {
+                        let y = CGFloat(rect.maxY - row) - 0.5 - start[1]
+                        let offset = row * rect.width
+                        // Vertical gradients have one color per scan line.
+                        if dx == 0 {
+                            let t = Float(min(1, max(0, y / dy)))
+                            buffer.baseAddress?.advanced(by: offset).update(repeating: first + delta * t, count: rect.width)
+                            continue
+                        }
+                        for column in 0..<rect.width {
+                            let projection = (x0 + CGFloat(column)) * dx + y * dy
+                            let t = Float(min(1, max(0, projection / lengthSquared)))
+                            buffer[offset + column] = first + delta * t
+                        }
+                    }
+                }
+                return pixels
+            }
+        },
         FilterSpec(name: "CIConstantColorGenerator", categories: ["CICategoryGenerator"], inputs: [.color("inputColor", 1, 0, 0)]) { values in
             let c = values.color("inputColor")
             return .color(RGBA(c.x * c.w, c.y * c.w, c.z * c.w, c.w))
