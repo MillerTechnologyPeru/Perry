@@ -1878,7 +1878,9 @@ open class NSWindow: NSResponder {
         defer { updateTextInput() }
         if old != objcObject { NSTableView.refreshEmphasis(around: old) }
         guard new != objcObject else { return true }
-        if Send.bool(new, "acceptsFirstResponder"), Send.bool(new, "becomeFirstResponder") {
+        // Mouse and key-view selection consult acceptsFirstResponder. An
+        // explicit request lets the responder decide in becomeFirstResponder.
+        if Send.bool(new, "becomeFirstResponder") {
             firstResponderObject = new
             Trace.log("window \(windowNumber): first responder \(NSObject(new).describedByObject() ?? "?")")
             NSTableView.refreshEmphasis(around: new)
