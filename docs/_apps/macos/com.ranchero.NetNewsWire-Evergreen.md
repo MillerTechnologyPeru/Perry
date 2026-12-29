@@ -139,9 +139,29 @@ reports:
     level: 4
     source: body
     notes: The article pane's header shows the feed's icon, which the app serves to its page through its own URL scheme.
+  - pr: 955
+    date: 2026-12-29
+    perry: "81526c76"
+    platform: macos
+    cpu: x86_64
+    app_version: "7.2.1"
+    hardware: x86_64 cloud VM
+    resolution: "1600x1000"
+    os: Debian 13
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_OBJC_UNRECOGNIZED=continue"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 4
+    source: body
+    notes: Reads cached articles and marks them read with mouse and keyboard navigation. Starring failed, some toolbar icons were missing and live feed refresh was unverified.
 ---
 
-The x86_64 runs use the release from GitHub, a universal binary, in the
+The earlier x86_64 runs use the release from GitHub, a universal binary, in the
 `perry-dev` image from the Dockerfile (Debian 13) on a Debian 12 laptop.
 They need an x86_64 macOS Swift runtime (`PERRY_SWIFT_RUNTIME`) with
 Perry's overlays and a `libswiftFoundation.dylib` built from
@@ -150,3 +170,16 @@ images from `Scripts/extract-assets.sh`: it force-unwraps
 `faviconTemplateImage`, a deepmap2 and vector rendition. Inside the
 container, WebKit's web process can't make its bubblewrap sandbox, hence
 `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1`.
+
+For #955 the unmodified 7.2.1 release ran under Xvfb with Perry's SQLite,
+Network, UserNotifications and CoreSpotlight providers, WPE WebKit 2.48.3
+and the Intel macOS Swift runtime from
+[run 52414700259](https://github.com/MillerTechnologyPeru/Perry/actions/runs/52414700259).
+The toolbar loaded its custom symbol from Assets.car without extracted images.
+
+A fresh profile listed ten default feeds. Refresh in an isolated network
+did not reach a local RSS server. The offline reading test used a separate
+profile with a local OPML subscription and two sample articles inserted
+into its SQLite cache before launch. Both bodies rendered, and pressing
+Down selected the second article. Both read flags persisted. The toolbar
+star left the second article unstarred.
