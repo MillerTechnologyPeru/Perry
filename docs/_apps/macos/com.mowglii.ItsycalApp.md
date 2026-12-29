@@ -25,7 +25,43 @@ reports:
     screenshots:
       - url: https://github.com/user-attachments/assets/f690f36d-d77c-4ddf-8441-0da6e8a9bfb7
         caption: The calendar window opened from the status item
+  - pr: 941
+    date: 2026-12-29
+    perry: "dfa9be31"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_OBJC_UNRECOGNIZED=continue"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+    level: 3
+    source: body
+    notes: The calendar shows all seven buttons, Next and Today change months, and the gear opens Settings. Calendar access is denied and showing week numbers clips the last column.
 ---
+
+## December 29
+
+With the compression provider and LZFSE 1.0 installed, the unmodified
+asset catalog supplies the navigation and toolbar images. The test in
+`Scripts/test-itsycal.swift` verified seven distinct images at each of
+1× and 2×. No Mac-side extraction was needed.
+
+The pinned calendar opened from the status item in Xvfb on a private
+session bus. Next advanced from December 2026 to January 2027 and Today
+returned to December. Settings opened from the gear menu. Turning on
+Show calendar weeks added the numbers but clipped dates on the right.
+EventKit was unavailable in this build and the global shortcut binding
+was skipped.
+
+## December 16
 
 Itsycal 0.15.15's universal release ran on its x86_64 slice in an Xvfb session
 with no window manager, installed in /Applications. Its pin setting was turned
