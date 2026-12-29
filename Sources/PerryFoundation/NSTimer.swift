@@ -126,9 +126,17 @@ enum Timers {
         guard storage.isValid else { return }
         if storage.repeats {
             let now = absoluteTimeNow()
-            repeat {
-                storage.fireDate += storage.interval
-            } while storage.fireDate <= now
+            // A run loop client can request an immediate wake by moving
+            // the timer to the distant past. Skip missed ticks in one step,
+            // keeping the original phase even for a subsecond interval.
+            let next = storage.fireDate + storage.interval
+            if next > now {
+                storage.fireDate = next
+            } else {
+                let elapsed = now - storage.fireDate
+                let phase = elapsed.truncatingRemainder(dividingBy: storage.interval)
+                storage.fireDate = max(now.nextUp, now + (storage.interval - phase))
+            }
         } else {
             invalidate(timer)
         }
