@@ -1322,7 +1322,18 @@ public func protocol_getMethodTypeEncoding(_ proto: ProtocolPointer?, _ selector
 @c(_protocol_copyPropertyList)
 public func protocol_copyPropertyList(_ proto: ProtocolPointer?, _ count: UnsafeMutablePointer<UInt32>?)
     -> UnsafeMutablePointer<UnsafeRawPointer>? {
-    copyList(proto.map { Protocols.properties(UnsafePointer($0)) } ?? [], count)
+    protocol_copyPropertyList2(proto, count, true, true)
+}
+
+@c(_protocol_copyPropertyList2)
+public func protocol_copyPropertyList2(_ proto: ProtocolPointer?, _ count: UnsafeMutablePointer<UInt32>?,
+                                       _ required: Bool, _ instance: Bool) -> UnsafeMutablePointer<UnsafeRawPointer>? {
+    // Darwin returns an empty result for optional-property queries.
+    guard required, let proto else {
+        count?.pointee = 0
+        return nil
+    }
+    return copyList(Protocols.properties(UnsafePointer(proto), instance: instance), count)
 }
 
 // MARK: - Catching

@@ -123,6 +123,14 @@ struct LoaderTests {
         #expect(report.stdout.contains("dependency\t@rpath/libGreet.dylib\t\(app.path)/Frameworks/libGreet.dylib"))
     }
 
+    @Test("Foreign runtime protocol queries and independent block helpers")
+    func foreignBlocks() throws {
+        let exe = try FixtureBuilder.executable("foreign_blocks.m", libraries: [FixtureBuilder.stub("libobjc")])
+        let result = try runPerry(["--strict", exe.path])
+        #expect(result.status == 0)
+        #expect(result.stdout.lines == ["protocol properties and block helpers passed"])
+    }
+
     @Test("Objective-C metadata is reported by name")
     func objectiveCReport() throws {
         let exe = try FixtureBuilder.executable("zoo.m", libraries: [FixtureBuilder.stub("libobjc")])

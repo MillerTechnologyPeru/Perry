@@ -450,12 +450,23 @@ extension Protocols {
         return find(proto)
     }
 
-    /// A protocol's instance properties (property_t: name, attributes).
-    public static func properties(_ proto: UnsafePointer<perry_protocol>) -> [UnsafeRawPointer] {
+    /// A protocol's declared properties (property_t: name, attributes).
+    public static func properties(_ proto: UnsafePointer<perry_protocol>, instance: Bool = true) -> [UnsafeRawPointer] {
         #if arch(i386) || arch(powerpc)
         let proto = proto.pointee.name.flatMap(lookUp).map { UnsafePointer($0) } ?? proto
         #endif
-        guard let list = proto.pointee.instance_properties else { return [] }
+        let list: UnsafeRawPointer?
+        if instance {
+            list = proto.pointee.instance_properties
+        } else {
+            // Modern protocol_t adds class properties after the extended
+            // method types and the demangled name. Older records end earlier.
+            let word = MemoryLayout<UnsafeRawPointer?>.size
+            let offset = MemoryLayout<perry_protocol>.size + 2 * word
+            guard proto.pointee.size >= offset + word else { return [] }
+            list = UnsafeRawPointer(proto).load(fromByteOffset: offset, as: UnsafeRawPointer?.self)
+        }
+        guard let list else { return [] }
         let entsize = Int(list.load(as: UInt32.self))
         let count = Int(list.load(fromByteOffset: 4, as: UInt32.self))
         return (0..<count).map { list + 8 + $0 * entsize }

@@ -167,7 +167,7 @@ void *darwin_Block_copy(const void *arg) {
     flags &= ~(BLOCK_REFCOUNT_MASK | BLOCK_DEALLOCATING);
     atomic_store_explicit(&copy->flags, flags | BLOCK_NEEDS_FREE | 2, memory_order_relaxed);
     copy->isa = darwin_NSConcreteMallocBlock;
-    if (flags & BLOCK_HAS_COPY_DISPOSE)
+    if ((flags & BLOCK_HAS_COPY_DISPOSE) && block_helpers(block)->copy)
         block_helpers(block)->copy(copy, block);
     return copy;
 }
@@ -181,7 +181,7 @@ void darwin_Block_release(const void *arg) {
     if ((flags & BLOCK_IS_GLOBAL) || !(flags & BLOCK_NEEDS_FREE))
         return;
     if (count_decrement(&block->flags)) {
-        if (flags & BLOCK_HAS_COPY_DISPOSE)
+        if ((flags & BLOCK_HAS_COPY_DISPOSE) && block_helpers(block)->dispose)
             block_helpers(block)->dispose(block);
         free(block);
     }
