@@ -180,4 +180,8 @@ typedef struct PerryCFRange {
 // parameters, which Darwin passes in core registers; otherwise `host`.
 void *perry_gles_darwin_function(const char *name, void *host);
 
+// The variadic constructor for CIFilter, with its object and input callbacks.
+void *perry_ci_filter_method(void *(*make)(void *, void *),
+                             void (*set)(void *, void *, void *));
+
 #endif
