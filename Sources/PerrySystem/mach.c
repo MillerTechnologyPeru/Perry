@@ -1922,6 +1922,7 @@ struct port {
     bool live;
     /// A port set, and the set a port is in (0 for none).
     bool set;
+    bool importance_receiver;
     mach_port_t member_of;
     uint32_t limit;
     /// A memory entry (not a queue): the file that holds its memory, or -1.
@@ -2189,6 +2190,47 @@ kern_return_t darwin_mach_port_construct(mach_port_t task, const uint32_t *optio
     return make_port(options ? options[1] : 0, false, name);
 }
 
+enum { PORT_LIMITS_INFO = 1, PORT_RECEIVE_STATUS = 2, PORT_IMPORTANCE_RECEIVER = 5 };
+
+// A local receive right, with ports_lock held.
+static kern_return_t receive_port_error(const struct port *port) {
+    if (!port) return 15; // KERN_INVALID_NAME
+    if (port->set || port->memory_fd >= 0 || port->file_fd >= 0 || port->remote_pid)
+        return 17; // KERN_INVALID_RIGHT
+    return KERN_SUCCESS;
+}
+
+kern_return_t darwin_mach_port_get_attributes(mach_port_t task, mach_port_t name, int flavor,
+                                              uint32_t *attributes, uint32_t *count)
+    DARWIN_SYMBOL(mach_port_get_attributes);
+kern_return_t darwin_mach_port_get_attributes(mach_port_t task, mach_port_t name, int flavor,
+                                              uint32_t *attributes, uint32_t *count) {
+    (void)task;
+    if (!attributes || !count || (flavor != PORT_LIMITS_INFO && flavor != PORT_RECEIVE_STATUS))
+        return KERN_INVALID_ARGUMENT;
+    uint32_t words = flavor == PORT_LIMITS_INFO ? 1 : 10;
+    if (*count < words) return KERN_INVALID_ARGUMENT;
+    pthread_mutex_lock(&ports_lock);
+    struct port *port = find_port(name);
+    kern_return_t result = receive_port_error(port);
+    if (result == KERN_SUCCESS) {
+        if (flavor == PORT_LIMITS_INFO) {
+            attributes[0] = port->limit;
+        } else {
+            // mach_port_status_t: Perry keeps send rights available and
+            // does not track make-send counts or notification requests.
+            uint32_t status[10] = {
+                port->member_of != 0, port->sequence, 0, port->limit, port->count,
+                0, 1, 0, 0, port->importance_receiver ? 0x08u : 0
+            };
+            memcpy(attributes, status, sizeof status);
+        }
+        *count = words;
+    }
+    pthread_mutex_unlock(&ports_lock);
+    return result;
+}
+
 kern_return_t darwin_mach_port_set_attributes(mach_port_t task, mach_port_t name, int flavor,
                                               const uint32_t *attributes, uint32_t count)
     DARWIN_SYMBOL(mach_port_set_attributes);
@@ -2197,12 +2239,16 @@ kern_return_t darwin_mach_port_set_attributes(mach_port_t task, mach_port_t name
     (void)task;
     // MACH_PORT_LIMITS_INFO, of at least MACH_PORT_LIMITS_INFO_COUNT (1)
     // words: Darwin takes a larger count, as libxev's byte count (4) is.
-    if (flavor != 1 || !attributes || count < 1)
+    if (flavor != PORT_IMPORTANCE_RECEIVER && (flavor != PORT_LIMITS_INFO || !attributes || count < 1))
         return KERN_INVALID_ARGUMENT;
     pthread_mutex_lock(&ports_lock);
     struct port *port = find_port(name);
-    kern_return_t result = !port ? 15 : (port->set || port->memory_fd >= 0) ? 17 : KERN_SUCCESS;
-    if (result == KERN_SUCCESS) {
+    kern_return_t result = receive_port_error(port);
+    if (result == KERN_SUCCESS && flavor == PORT_IMPORTANCE_RECEIVER) {
+        // This attribute has no payload. Record the donation flag for
+        // receive status; the host scheduler does not use Mach priorities.
+        port->importance_receiver = true;
+    } else if (result == KERN_SUCCESS) {
         port->limit = attributes[0] < PORT_QUEUE_MAX ? attributes[0] : PORT_QUEUE_MAX;
         pthread_cond_broadcast(&ports_changed);
     }
@@ -2395,7 +2441,7 @@ static bool ipc_describe(mach_port_t name, struct wire_ref *ref, int *fds, int *
 }
 
 // Sends the message to the port `serial` of process `pid`.
-static int ipc_send(uint32_t pid, uint32_t serial, const void *message, uint32_t size) {
+static int ipc_send(uint32_t pid, uint32_t serial, const void *message, uint32_t size, uint32_t sender_pid) {
     if (!ipc_start())
         return 0x10000003;
     if (size < 24 || size > WIRE_MESSAGE_MAX)
@@ -2475,7 +2521,7 @@ static int ipc_send(uint32_t pid, uint32_t serial, const void *message, uint32_t
         }
     }
     // Messages that waited on a port whose receive right moves follow it.
-    struct { uint8_t *bytes; uint32_t size; uint32_t serial; } drained[PORT_QUEUE_MAX];
+    struct { uint8_t *bytes; uint32_t size, serial, sender_pid; } drained[PORT_QUEUE_MAX];
     int drained_count = 0;
     for (int i = 0; i < moved_count && result == 0; i++) {
         // The name becomes a stub of the port in the receiver, which keeps its serial.
@@ -2486,6 +2532,8 @@ static int ipc_send(uint32_t pid, uint32_t serial, const void *message, uint32_t
                 struct port_message *queued = &port->queue[(port->head + k) % PORT_QUEUE_MAX];
                 drained[drained_count].bytes = queued->bytes;
                 drained[drained_count].size = queued->size;
+                // Moving the receive right does not change who sent the message.
+                drained[drained_count].sender_pid = queued->sender_pid;
                 drained[drained_count++].serial = port->serial;
             }
             port->count = 0;
@@ -2496,7 +2544,7 @@ static int ipc_send(uint32_t pid, uint32_t serial, const void *message, uint32_t
         pthread_mutex_unlock(&ports_lock);
     }
     if (result == 0) {
-        struct wire_head head = { WIRE_MAGIC, serial, (uint32_t)getpid(), size, ref_count, reply_ref };
+        struct wire_head head = { WIRE_MAGIC, serial, sender_pid, size, ref_count, reply_ref };
         struct iovec vector[3 + WIRE_REFS_MAX] = { { &head, sizeof(head) }, { refs, ref_count * sizeof(struct wire_ref) }, { copy, size } };
         int vectors = 3;
         for (uint32_t i = 0; i < ref_count; i++)
@@ -2523,7 +2571,7 @@ static int ipc_send(uint32_t pid, uint32_t serial, const void *message, uint32_t
         add_send_rights(given[i], -1);
     for (int i = 0; i < drained_count; i++) {
         if (result == 0)
-            ipc_send(pid, drained[i].serial, drained[i].bytes, drained[i].size);
+            ipc_send(pid, drained[i].serial, drained[i].bytes, drained[i].size, drained[i].sender_pid);
         free(drained[i].bytes);
     }
     free(copy);
@@ -2842,7 +2890,7 @@ int darwin_mach_msg(void *message, int option, uint32_t send_size, uint32_t rece
         if (port->remote_pid) {
             uint32_t pid = port->remote_pid, serial = port->remote_serial;
             pthread_mutex_unlock(&ports_lock);
-            int sent = ipc_send(pid, serial, message, send_size);
+            int sent = ipc_send(pid, serial, message, send_size, (uint32_t)getpid());
             if (sent != 0 || !(option & 2))
                 return sent;
             goto receive;
@@ -3145,7 +3193,7 @@ kern_return_t darwin_mach_port_peek(mach_port_t task, mach_port_t name, uint32_t
             0, 8, *sequence,                                            // type, size, sequence number
             (uint32_t)getuid(), (uint32_t)getgid(),                     // sender
             (uint32_t)getuid(), (uint32_t)geteuid(), (uint32_t)getegid(), (uint32_t)getuid(), (uint32_t)getgid(),
-            (uint32_t)getpid(), 0, 0,                                   // audit token: auid, ids, pid, asid, version
+            message->sender_pid, 0, 0,                                  // audit token: auid, ids, pid, asid, version
         };
         memcpy(trailer, words, needed < sizeof(words) ? needed : sizeof(words));
         if (needed > sizeof(words))
