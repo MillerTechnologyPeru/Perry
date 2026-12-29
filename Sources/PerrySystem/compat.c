@@ -779,6 +779,12 @@ size_t darwin_mbrlen_l(const char *s, size_t n, mbstate_t *state, locale_t local
     return IN_LOCALE(locale, mbrlen(s, n, state));
 }
 
+int darwin_mbsinit(const mbstate_t *state) DARWIN_SYMBOL(mbsinit);
+int darwin_mbsinit(const mbstate_t *state) { return mbsinit(state); }
+
+size_t darwin_wcrtomb(char *out, wchar_t c, mbstate_t *state) DARWIN_SYMBOL(wcrtomb);
+size_t darwin_wcrtomb(char *out, wchar_t c, mbstate_t *state) { return wcrtomb(out, c, state); }
+
 size_t darwin_mbrtowc(wchar_t *out, const char *s, size_t n, mbstate_t *state) DARWIN_SYMBOL(mbrtowc);
 size_t darwin_mbrtowc(wchar_t *out, const char *s, size_t n, mbstate_t *state) { return mbrtowc(out, s, n, state); }
 

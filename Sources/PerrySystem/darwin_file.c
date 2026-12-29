@@ -16,6 +16,7 @@
 #include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdio_ext.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
@@ -364,6 +365,13 @@ int darwin_setvbuf(FILE *stream, char *buffer, int mode, size_t size) {
     int result = setvbuf(real, buffer, mode, size);
     sync_flags(stream);
     return result;
+}
+
+// Discard buffered input or output without writing pending bytes.
+int darwin_fpurge(FILE *stream) DARWIN_SYMBOL(fpurge);
+int darwin_fpurge(FILE *stream) {
+    __fpurge(REAL(stream));
+    return 0;
 }
 
 // fflush(NULL) flushes every stream.
