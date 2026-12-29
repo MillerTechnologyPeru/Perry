@@ -68,6 +68,30 @@ reports:
     level: 3
     source: body
     notes: Bash accepts input and history recall, reports the resized terminal dimensions and displays colour in a flat runtime with Mac Catalyst SwiftUI. The split macOS runtime aborts opening the terminal.
+  - pr: 993
+    date: 2026-12-29
+    perry: "1bba5154"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.4.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    graphics: Metal
+    env:
+      - "PERRY_SWIFT_RUNTIME=/workspace/omflat"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 3
+    source: body
+    notes: New Window and New Tab start independent Bash sessions. New Tab falls back to a separate window. The Edit menu shows Undo disabled.
 ---
 
 Ghostty's window, menus and SwiftUI views run on Perry's x86_64 SwiftUI,
@@ -102,3 +126,14 @@ window from 800 × 626 to 1000 × 540, recalling the command with the Up
 key returned 30 rows and 124 columns. `tput colors` reported 256 and
 `tput setaf 2` turned the next output green. Window tab grouping and
 writing custom Finder icons remain unsupported.
+
+## Multiple terminals in #993
+
+With the same flat runtime as #987 and a fresh offline profile,
+File → New Window opened a second terminal. Running `echo shell $$`
+in each window returned different shell PIDs, 39 and 60.
+
+File → New Tab previously aborted when registering a Swift undo handler.
+It now opens another working terminal with shell PID 110. The tab
+appears in a separate window because `addTabbedWindow:ordered:` remains
+unsupported. Edit → Undo was disabled during the window test.
