@@ -21,9 +21,22 @@ enum FileDialogs {
         let finish: ([String]?) -> Void
         /// C strings SDL reads until it answers.
         var strings: [UnsafeMutablePointer<CChar>] = []
+        let properties = SDL_CreateProperties()
+        let type: SDL_FileDialogType
         var filters: UnsafeMutablePointer<SDL_DialogFileFilter>?
 
-        init(finish: @escaping ([String]?) -> Void) { self.finish = finish }
+        init(kind: Kind, finish: @escaping ([String]?) -> Void) {
+            self.finish = finish
+            switch kind {
+            case .save: type = SDL_FILEDIALOG_SAVEFILE
+            case .openFiles: type = SDL_FILEDIALOG_OPENFILE
+            case .openFolders: type = SDL_FILEDIALOG_OPENFOLDER
+            }
+        }
+
+        func launch() {
+            SDL_ShowFileDialogWithProperties(type, callback, Unmanaged.passRetained(self).toOpaque(), properties)
+        }
 
         func keep(_ string: String) -> UnsafeMutablePointer<CChar> {
             let copy = strdup(string)!
@@ -32,6 +45,7 @@ enum FileDialogs {
         }
 
         deinit {
+            SDL_DestroyProperties(properties)
             strings.forEach { free($0) }
             filters?.deallocate()
         }
@@ -54,7 +68,17 @@ enum FileDialogs {
             }
             paths = chosen.isEmpty ? nil : chosen
         } else {
-            appKitWarning("file panel: \(String(cString: SDL_GetError()))")
+            let error = String(cString: SDL_GetError())
+            // Zenity 4 rejects --ok-label for file selection. Retry once
+            // without it on backend failure, never on user cancellation.
+            if error.contains("zenity"), SDL_HasProperty(request.properties, SDL_PROP_FILE_DIALOG_ACCEPT_STRING) {
+                Dispatch.onMain {
+                    SDL_ClearProperty(request.properties, SDL_PROP_FILE_DIALOG_ACCEPT_STRING)
+                    request.launch()
+                }
+                return
+            }
+            appKitWarning("file panel: \(error)")
         }
         Dispatch.onMain { request.finish(paths) }
     }
@@ -62,27 +86,26 @@ enum FileDialogs {
     /// Asks the chooser. `types` are file extensions to offer; `location`
     /// is the folder, or file, it starts at.
     static func show(_ kind: Kind, over window: NSWindow?, location: String?, types: [String], multiple: Bool,
-                     finish: @escaping ([String]?) -> Void) {
-        let request = Request(finish: finish)
-        let parent = window?.sdlWindow?.unsafePointer
-        let start = location.map { request.keep($0) }
-        var count: Int32 = 0
+                     title: String, prompt: String, finish: @escaping ([String]?) -> Void) {
+        let request = Request(kind: kind, finish: finish)
+        let props = request.properties
+        guard props != 0 else { finish(nil); return }
+        if let parent = window?.sdlWindow?.unsafePointer {
+            SDL_SetPointerProperty(props, SDL_PROP_FILE_DIALOG_WINDOW_POINTER, UnsafeMutableRawPointer(parent))
+        }
+        if let location { SDL_SetStringProperty(props, SDL_PROP_FILE_DIALOG_LOCATION_STRING, location) }
+        if !title.isEmpty { SDL_SetStringProperty(props, SDL_PROP_FILE_DIALOG_TITLE_STRING, title) }
+        if !prompt.isEmpty { SDL_SetStringProperty(props, SDL_PROP_FILE_DIALOG_ACCEPT_STRING, prompt) }
+        if multiple && kind != .save { SDL_SetBooleanProperty(props, SDL_PROP_FILE_DIALOG_MANY_BOOLEAN, true) }
         if !types.isEmpty {
             let filters = UnsafeMutablePointer<SDL_DialogFileFilter>.allocate(capacity: 1)
             let pattern = types.map { $0.hasPrefix(".") ? String($0.dropFirst()) : $0 }.joined(separator: ";")
             filters.initialize(to: SDL_DialogFileFilter(name: request.keep(types.joined(separator: ", ")), pattern: request.keep(pattern)))
             request.filters = filters
-            count = 1
+            SDL_SetPointerProperty(props, SDL_PROP_FILE_DIALOG_FILTERS_POINTER, filters)
+            SDL_SetNumberProperty(props, SDL_PROP_FILE_DIALOG_NFILTERS_NUMBER, 1)
         }
-        let userdata = Unmanaged.passRetained(request).toOpaque()
-        switch kind {
-        case .save:
-            SDL_ShowSaveFileDialog(callback, userdata, parent, request.filters, count, start)
-        case .openFiles:
-            SDL_ShowOpenFileDialog(callback, userdata, parent, request.filters, count, start, multiple)
-        case .openFolders:
-            SDL_ShowOpenFolderDialog(callback, userdata, parent, start, multiple)
-        }
+        request.launch()
     }
 }
 
@@ -170,7 +193,8 @@ open class NSSavePanel: NSPanel {
     /// Asks the chooser, then answers `done` with NSModalResponseOK (1) or
     /// NSModalResponseCancel (0).
     func present(over window: NSWindow?, done: @escaping (Int) -> Void) {
-        FileDialogs.show(dialogKind, over: window ?? Windows.key, location: startLocation, types: filterTypes, multiple: allowsMultiple) { [self] paths in
+        FileDialogs.show(dialogKind, over: window ?? Windows.key, location: startLocation, types: filterTypes, multiple: allowsMultiple,
+                         title: title, prompt: prompt) { [self] paths in
             guard let paths, !paths.isEmpty else {
                 done(0)
                 return
