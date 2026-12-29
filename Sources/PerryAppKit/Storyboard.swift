@@ -223,6 +223,10 @@ open class NSViewController: NSResponder {
     /// storyboard's, or the nib named for it in its bundle.
     @ObjCMethod("loadView")
     func loadView() {
+        // Subclasses can supply their nib through the accessors even when
+        // initialized without an explicit name or bundle.
+        let nibName = Send.object(objcObject, "nibName").map { String(objCArgument: $0) }
+        let nibBundle = Send.object(objcObject, "nibBundle").map(NSObject.init)
         let name = nibName ?? defaultNibName
         var placeholders = external
         if let storyboard { placeholders["NSStoryboardPlaceholder"] = storyboard }
