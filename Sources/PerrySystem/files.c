@@ -10,6 +10,9 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#if defined(__GLIBC__)
+#include <glob.h>
+#endif
 #include <limits.h>
 #include <linux/ioprio.h>
 #include <linux/openat2.h>
@@ -874,6 +877,87 @@ int perry_vfcntl(int fd, int command, va_list arguments) {
 #define INODE64_SYMBOL(name) __asm__("_" #name "$INODE64") __attribute__((visibility("default"), used))
 #else
 #define INODE64_SYMBOL(name) DARWIN_SYMBOL(name)
+#endif
+
+// Darwin's glob_t puts the match count and flags before the path vector.
+// Keep the vector owned by glob(3), including any leading offset slots.
+#if defined(__GLIBC__)
+typedef int (*glob_error_fn)(const char *, int);
+struct darwin_glob {
+    size_t count;
+    int matches;
+    size_t offset;
+    int flags;
+    char **paths;
+    glob_error_fn error;
+};
+
+static __thread glob_error_fn glob_error_handler;
+
+static int glob_error(const char *path, int error) {
+    return glob_error_handler(path, perry_darwin_errno_from_linux(error));
+}
+
+int darwin_glob(const char *pattern, int flags, glob_error_fn error, struct darwin_glob *out) INODE64_SYMBOL(glob);
+int darwin_glob(const char *pattern, int flags, glob_error_fn error, struct darwin_glob *out) {
+    int options = 0;
+    if (flags & 0x0001) options |= GLOB_APPEND;
+    if (flags & 0x0002) options |= GLOB_DOOFFS;
+    if (flags & 0x0004) options |= GLOB_ERR;
+    if (flags & 0x0008) options |= GLOB_MARK;
+    if (flags & 0x0010) options |= GLOB_NOCHECK;
+    if (flags & 0x0020) options |= GLOB_NOSORT;
+    if (flags & 0x0080) options |= GLOB_BRACE;
+    if (flags & 0x0200) options |= GLOB_NOMAGIC;
+    if (flags & 0x0800) options |= GLOB_TILDE;
+    if (flags & 0x2000) options |= GLOB_NOESCAPE;
+
+    glob_t result = {0};
+    if (options & GLOB_DOOFFS) result.gl_offs = out->offset;
+    if (options & GLOB_APPEND) {
+        result.gl_pathc = out->count;
+        result.gl_pathv = out->paths;
+    }
+    size_t previous = result.gl_pathc;
+    out->offset = result.gl_offs;
+    out->count = previous;
+    out->paths = result.gl_pathv;
+    out->matches = 0;
+    out->flags = flags;
+    out->error = error;
+    // Alternate directory callbacks, resource limits and block callbacks
+    // cannot be handed to glibc.
+    if (flags & (0x0040 | 0x1000 | 0x80000000U)) return -4;
+    if (perry_path_hidden(pattern)) return -3;
+
+    glob_error_fn saved = glob_error_handler;
+    glob_error_handler = error;
+    int status = glob(pattern, options, error ? glob_error : NULL, &result);
+    glob_error_handler = saved;
+    if (result.gl_flags & GLOB_MAGCHAR) out->flags |= 0x0100;
+    out->paths = result.gl_pathv;
+    if (result.gl_pathv) {
+        char **paths = result.gl_pathv + result.gl_offs;
+        for (size_t i = previous; i < result.gl_pathc; i++) {
+            if (perry_path_hidden(paths[i])) free(paths[i]);
+            else paths[out->count++] = paths[i];
+        }
+        paths[out->count] = NULL;
+    }
+    out->matches = (int)(out->count - previous);
+    if (status == GLOB_NOSPACE) return -1;
+    if (status == GLOB_ABORTED) return -2;
+    return status || !out->matches ? -3 : 0;
+}
+
+void darwin_globfree(struct darwin_glob *out) DARWIN_SYMBOL(globfree);
+void darwin_globfree(struct darwin_glob *out) {
+    glob_t result = {.gl_pathc = out->count, .gl_pathv = out->paths, .gl_offs = out->offset};
+    globfree(&result);
+    out->paths = NULL;
+    out->count = 0;
+    out->matches = 0;
+}
 #endif
 
 // Darwin's armv7 aligns 64-bit members to 4 bytes, so st_size is at offset 60
