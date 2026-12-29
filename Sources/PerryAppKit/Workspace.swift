@@ -226,7 +226,9 @@ open class NSPasteboardItem: NSObject {
 
 @ObjCClass("NSSound")
 open class NSSound: NSObject {
-    var name: String?
+    private static let namesLock = RecursiveLock()
+    nonisolated(unsafe) private static var named: [String: WeakObject] = [:]
+    private var name: String?
     var volume: Float = 1
 
     @ObjCMethod("init")
@@ -240,9 +242,27 @@ open class NSSound: NSObject {
 
     @ObjCClassMethod("soundNamed:")
     static func sound(named name: String?) -> NSSound? {
-        let sound = NSSound()
-        sound.name = name
-        return sound
+        guard let name else { return nil }
+        return namesLock.withLock {
+            if let object = named[name]?.object { return NSObject(object).as(NSSound.self) }
+            let sound = NSSound()
+            _ = sound.setName(name)
+            return sound
+        }
+    }
+
+    /// A name belongs to one live sound. Clearing or changing it frees
+    /// the old name, and a failed rename leaves the sound registered.
+    @ObjCMethod("setName:")
+    func setName(_ value: String?) -> Bool {
+        Self.namesLock.withLock {
+            if name == value { return true }
+            if let value, Self.named[value]?.object != nil { return false }
+            if let name { Self.named.removeValue(forKey: name) }
+            name = value
+            if let value { Self.named[value] = WeakObject(objcObject) }
+            return true
+        }
     }
 
     @ObjCMethod("play") func play() -> Bool { false }
@@ -254,7 +274,7 @@ open class NSSound: NSObject {
     @ObjCMethod("setVolume:") func setVolume(_ volume: Float) { self.volume = volume }
     @ObjCMethod("setLoops:") func setLoops(_ value: Bool) {}
     @ObjCMethod("setDelegate:") func setDelegate(_ delegate: NSObject?) {}
-    @ObjCMethod("name") func soundName() -> String? { name }
+    @ObjCMethod("name") func soundName() -> String? { Self.namesLock.withLock { name } }
     @ObjCMethod("duration") func duration() -> Double { 0 }
 }
 
