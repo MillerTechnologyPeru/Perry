@@ -48,6 +48,13 @@ union semaphore_argument {
     unsigned short *array;
 };
 
+// Zed derives its IPC key from a file. A zero placeholder instead
+// selects IPC_PRIVATE and creates a new semaphore set on each call.
+key_t darwin_ftok(const char *path, int project) DARWIN_SYMBOL(ftok);
+key_t darwin_ftok(const char *path, int project) {
+    return ftok(path, project);
+}
+
 int darwin_semget(key_t key, int count, int flags) DARWIN_SYMBOL(semget);
 int darwin_semget(key_t key, int count, int flags) {
     return semget(key, count, flags);
