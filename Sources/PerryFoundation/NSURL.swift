@@ -524,6 +524,12 @@ public final class NSURL: NSObject {
             path = target.hasPrefix("/") ? target : Paths.appending(Paths.deletingLastComponent(path), target)
         }
         guard path != url.path() else { return URLs.wrapped(url.url, cls: cls) }
+        // A relative link can leave ".." in the path. Resolve it against
+        // the actual directory, preserving the fallback for dangling links.
+        if let resolved = realpath(path, nil) {
+            path = String(cString: resolved)
+            free(resolved)
+        }
         return URLs.wrapped(URL(filePath: Paths.normalized(path), directoryHint: .checkFileSystem), cls: cls)
     }
 
@@ -850,3 +856,20 @@ enum URLFileValues {
         }
     }
 }
+
+#if arch(x86_64)
+@_cdecl("perry_foundation_resolve_alias")
+func resolveSwiftAlias(_ result: id, _ value: UnsafeRawPointer, _ options: UInt,
+                       _ bridge: @convention(c) (id, UnsafeRawPointer) -> id,
+                       _ initialize: @convention(c) (id, id, id) -> Void) {
+    let library = "/usr/lib/swift/libswiftFoundation.dylib"
+    guard let lookup = BundleLoading.lookupSymbol,
+          let toURL = lookup(library, "_$s10Foundation3URLV19_bridgeToObjectiveCSo5NSURLCyF"),
+          let fromURL = lookup(library, "_$s10Foundation3URLV36_unconditionallyBridgeFromObjectiveCyACSo5NSURLCSgFZ") else {
+        foundationFatal("Swift URL alias resolution needs the Foundation URL bridge")
+    }
+    let source = NSURL(objcObject: bridge(toURL, value), ownership: .adopt)
+    let resolved = NSURL.resolvingAliasFile(NSURL.objCClass, at: source, options: options, error: nil) ?? source
+    withExtendedLifetime(resolved) { initialize(fromURL, result, resolved.objcObject) }
+}
+#endif
