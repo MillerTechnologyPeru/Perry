@@ -1,5 +1,5 @@
-// Darwin's malloc zones and malloc introspection over glibc's heap. Every
-// zone allocates from the one heap; a zone is a malloc_zone_t whose leading
+// Darwin's malloc zones and malloc introspection over glibc's heap. Each
+// built-in zone allocates from the one heap; a zone is a malloc_zone_t whose leading
 // function pointers are where Darwin's are, so code that calls through them
 // (zone->malloc(zone, size)) works too. Destroying a zone does not free what
 // was allocated in it, which Darwin would.
@@ -373,14 +373,12 @@ darwin_malloc_zone *darwin_malloc_default_zone(void) { return &default_zone; }
 darwin_malloc_zone *darwin_malloc_default_purgeable_zone(void) DARWIN_SYMBOL(malloc_default_purgeable_zone);
 darwin_malloc_zone *darwin_malloc_default_purgeable_zone(void) { return &default_zone; }
 
-/// The registered zones, first to last: the default zone, then those
-/// malloc_zone_register adds. Allocation goes to the zone a call names (and
-/// the heap is the one), so the order is only what a program that puts its
-/// own zone first, as Chromium does, looks at.
+/// Registered zones in lookup order. Applications can move their own
+/// allocator ahead of the default zone by unregistering and re-registering it.
 #define ZONE_LIMIT 64
 static uintptr_t registered_zones[ZONE_LIMIT] = { (uintptr_t)&default_zone };
 static unsigned registered_count = 1;
-static pthread_mutex_t registered_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_rwlock_t registered_lock = PTHREAD_RWLOCK_INITIALIZER;
 
 /// A task's zones, as addresses: this process's. The reader, for another
 /// task's memory, isn't needed.
@@ -390,10 +388,10 @@ int darwin_malloc_get_all_zones(unsigned task, void *reader, uintptr_t **address
     (void)task, (void)reader;
     // A copy, as the caller reads it while zones come and go.
     static __thread uintptr_t snapshot[ZONE_LIMIT];
-    pthread_mutex_lock(&registered_lock);
+    pthread_rwlock_rdlock(&registered_lock);
     memcpy(snapshot, registered_zones, sizeof(snapshot));
     unsigned n = registered_count;
-    pthread_mutex_unlock(&registered_lock);
+    pthread_rwlock_unlock(&registered_lock);
     if (addresses) *addresses = snapshot;
     if (count) *count = n;
     return 0;
@@ -403,27 +401,27 @@ int darwin_malloc_get_all_zones(unsigned task, void *reader, uintptr_t **address
 /// removes one, the default zone too.
 void darwin_malloc_zone_register(darwin_malloc_zone *zone) DARWIN_SYMBOL(malloc_zone_register);
 void darwin_malloc_zone_register(darwin_malloc_zone *zone) {
-    pthread_mutex_lock(&registered_lock);
+    pthread_rwlock_wrlock(&registered_lock);
     for (unsigned i = 0; i < registered_count; i++)
         if (registered_zones[i] == (uintptr_t)zone) {
-            pthread_mutex_unlock(&registered_lock);
+            pthread_rwlock_unlock(&registered_lock);
             return;
         }
     if (registered_count < ZONE_LIMIT)
         registered_zones[registered_count++] = (uintptr_t)zone;
-    pthread_mutex_unlock(&registered_lock);
+    pthread_rwlock_unlock(&registered_lock);
 }
 
 void darwin_malloc_zone_unregister(darwin_malloc_zone *zone) DARWIN_SYMBOL(malloc_zone_unregister);
 void darwin_malloc_zone_unregister(darwin_malloc_zone *zone) {
-    pthread_mutex_lock(&registered_lock);
+    pthread_rwlock_wrlock(&registered_lock);
     for (unsigned i = 0; i < registered_count; i++)
         if (registered_zones[i] == (uintptr_t)zone) {
             memmove(&registered_zones[i], &registered_zones[i + 1], (registered_count - i - 1) * sizeof(uintptr_t));
             registered_count--;
             break;
         }
-    pthread_mutex_unlock(&registered_lock);
+    pthread_rwlock_unlock(&registered_lock);
 }
 
 darwin_malloc_zone *darwin_malloc_create_zone(size_t start_size, unsigned flags) DARWIN_SYMBOL(malloc_create_zone);
@@ -449,10 +447,41 @@ void darwin_malloc_set_zone_name(darwin_malloc_zone *zone, const char *name) {
 const char *darwin_malloc_get_zone_name(darwin_malloc_zone *zone) DARWIN_SYMBOL(malloc_get_zone_name);
 const char *darwin_malloc_get_zone_name(darwin_malloc_zone *zone) { return zone ? zone->zone_name : NULL; }
 
-/// Every block is in the default zone; a pointer that is no block's is in
-/// none.
+/// Firefox allocates SQLite buffers through its own zone, then asks
+/// malloc_size how much space it received. Only the owner knows the size.
+static size_t allocation_size(const void *ptr, darwin_malloc_zone **owner) {
+    static __thread int consulting_zone;
+    if (!ptr) return 0;
+
+    // Keep each zone registered while its size callback runs. A callback
+    // can itself ask malloc_size about storage from the underlying heap.
+    if (!consulting_zone) {
+        pthread_rwlock_rdlock(&registered_lock);
+        for (unsigned i = 0; i < registered_count; i++) {
+            darwin_malloc_zone *zone = (darwin_malloc_zone *)registered_zones[i];
+            if (!zone || !zone->size || zone->size == zone_size) continue;
+            consulting_zone = 1;
+            size_t size = zone->size(zone, ptr);
+            consulting_zone = 0;
+            if (size) {
+                if (owner) *owner = zone;
+                pthread_rwlock_unlock(&registered_lock);
+                return size;
+            }
+        }
+        pthread_rwlock_unlock(&registered_lock);
+    }
+    size_t size = block_room(ptr);
+    if (size && owner) *owner = &default_zone;
+    return size;
+}
+
 darwin_malloc_zone *darwin_malloc_zone_from_ptr(const void *ptr) DARWIN_SYMBOL(malloc_zone_from_ptr);
-darwin_malloc_zone *darwin_malloc_zone_from_ptr(const void *ptr) { return block_room(ptr) ? &default_zone : NULL; }
+darwin_malloc_zone *darwin_malloc_zone_from_ptr(const void *ptr) {
+    darwin_malloc_zone *owner = NULL;
+    allocation_size(ptr, &owner);
+    return owner;
+}
 
 // MARK: - Allocating in a zone
 
@@ -561,7 +590,7 @@ void *darwin_malloc_type_zone_malloc_with_options(darwin_malloc_zone *zone, size
 /// The usable size of a block, which may exceed what was asked for; 0 for
 /// a pointer that is not a block's.
 size_t darwin_malloc_size(const void *ptr) DARWIN_SYMBOL(malloc_size);
-size_t darwin_malloc_size(const void *ptr) { return block_room(ptr); }
+size_t darwin_malloc_size(const void *ptr) { return allocation_size(ptr, NULL); }
 
 /// The room a request of `size` bytes gets.
 size_t darwin_malloc_good_size(size_t size) DARWIN_SYMBOL(malloc_good_size);

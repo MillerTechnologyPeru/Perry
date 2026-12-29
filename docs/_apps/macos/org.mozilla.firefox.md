@@ -31,6 +31,32 @@ reports:
     level: 3
     source: body
     notes: Runs with no environment flags. A fresh profile starts, the browser window opens, a typed address loads, and the Preferences and About windows render.
+  - pr: 948
+    date: 2026-12-29
+    perry: "02ac573b"
+    platform: macos
+    cpu: x86_64
+    app_version: "162.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_OBJC_UNRECOGNIZED=continue"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "MOZ_CRASHREPORTER_DISABLE=1"
+      - "MOZ_NO_REMOTE=1"
+    args:
+      - "-no-remote"
+      - "-profile"
+      - "<temporary profile>"
+      - "file:///path/to/index.html"
+    level: 1
+    source: body
+    notes: Initializes the profile with software rendering, then crashes launching a content process before displaying the browser.
 ---
 
 [PR #783](https://github.com/MillerTechnologyPeru/Perry/pull/783) was tested
@@ -45,3 +71,14 @@ resolves.
 calls Firefox was missing, so it runs without `PERRY_UNIMPLEMENTED=continue` or
 `PERRY_OBJC_UNRECOGNIZED=continue`. A fresh profile starts, `http://example.com/`
 loads, and the Preferences and About windows render.
+
+[PR #948](https://github.com/MillerTechnologyPeru/Perry/pull/948) tested the
+x86_64 slice of Firefox 162.0 offline under Xvfb. With default graphics
+settings Firefox crashed during GPU process launch. Setting
+`layers.gpu-process.enabled` and `layers.gpu-process.force-enabled` to false
+and `gfx.webrender.software` to true let startup proceed further. The fresh
+profile skipped the welcome page, default browser check and data submission.
+
+`--version` printed Mozilla Firefox 162.0. The cookies, permissions and
+storage databases passed SQLite integrity checks. The browser then crashed
+in libmozglue while starting a content process. No page was displayed.

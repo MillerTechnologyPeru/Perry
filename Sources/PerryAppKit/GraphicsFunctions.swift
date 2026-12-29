@@ -131,11 +131,11 @@ public func NSShowAnimationEffect(_ effect: UInt, _ center: CGPoint, _ size: CGS
 /// AppKitPrivate's WindowDepth; this keeps the list windows here can have
 /// and the warnings AppKit logs for names it doesn't know.
 enum WindowDepths {
-    /// The depths windows can have: Perry's are 8 bits per sample RGB.
+    /// Keep the zero-terminated list alive for both NSAvailableWindowDepths and NSScreen.
     nonisolated(unsafe) static let available: UnsafeMutablePointer<Int32> = {
-        let list = UnsafeMutablePointer<Int32>.allocate(capacity: 2)
-        list[0] = WindowDepth.rgb8
-        list[1] = 0
+        let depths = WindowDepth.available
+        let list = UnsafeMutablePointer<Int32>.allocate(capacity: depths.count)
+        list.initialize(from: depths, count: depths.count)
         return list
     }()
 
