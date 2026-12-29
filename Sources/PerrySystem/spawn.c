@@ -13,6 +13,7 @@
 #include <errno.h>
 #include <signal.h>
 #include <spawn.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -579,3 +580,25 @@ int darwin_execve(const char *path, char *const argv[], char *const envp[]) { re
 
 int darwin_execvp(const char *file, char *const argv[]) DARWIN_SYMBOL(execvp);
 int darwin_execvp(const char *file, char *const argv[]) { return exec(file, argv, environ, 1); }
+
+// The variadic thunk provides a host va_list on both x86_64 and arm64.
+// Reuse execv's path handling for both Mac programs and host commands.
+int perry_vexecl(const char *path, const char *first, va_list args) {
+    va_list scan;
+    va_copy(scan, args);
+    size_t count = 0;
+    for (const char *arg = first; arg; arg = va_arg(scan, char *))
+        count++;
+    va_end(scan);
+
+    char **argv = calloc(count + 1, sizeof *argv);
+    if (!argv) return -1;
+    if (count) argv[0] = (char *)first;
+    for (size_t i = 1; i < count; i++)
+        argv[i] = va_arg(args, char *);
+    int result = darwin_execv(path, argv);
+    int error = errno;
+    free(argv);
+    errno = error;
+    return result;
+}
