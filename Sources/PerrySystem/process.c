@@ -560,6 +560,11 @@ int darwin_sysctlbyname(const char *name, void *old, size_t *old_length, const v
         return -1;
     }
     perry_macos_release mac = perry_system_macos_release();
+    // Match host_info's Mach CPU identifiers, as crash reporters expect.
+    if (strcmp(name, "hw.cputype") == 0 || strcmp(name, "hw.cpusubtype") == 0) {
+        int32_t value = strcmp(name, "hw.cputype") == 0 ? PERRY_CPU_TYPE : PERRY_CPU_SUBTYPE;
+        return sysctl_value(old, old_length, &value, sizeof(value));
+    }
     if (strcmp(name, "hw.machine") == 0) {
         const char *model = getenv("PERRY_DEVICE_MODEL");
         return sysctl_string(old, old_length, mac.darwin ? "arm64" : model && *model ? model : PERRY_HW_MACHINE);
@@ -575,6 +580,14 @@ int darwin_sysctlbyname(const char *name, void *old, size_t *old_length, const v
         char release[16];
         snprintf(release, sizeof(release), "%d.%d.0", mac.darwin, mac.minor);
         return sysctl_string(old, old_length, release);
+    }
+    if (strcmp(name, "kern.version") == 0) {
+        char release[32], version[96];
+        size_t size = sizeof(release);
+        if (darwin_sysctlbyname("kern.osrelease", release, &size, NULL, 0) != 0)
+            return -1;
+        snprintf(version, sizeof(version), "Darwin Kernel Version %s: Perry on Linux", release);
+        return sysctl_string(old, old_length, version);
     }
     if (strcmp(name, "kern.osproductversion") == 0) {
         // The system's own version, which Chromium reads and takes to be
