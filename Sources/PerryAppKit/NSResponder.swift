@@ -70,6 +70,7 @@ open class NSResponder: NSObject {
     @ObjCMethod("otherMouseDown:") func otherMouseDown(_ event: NSObject?) { forward("otherMouseDown:", event) }
     @ObjCMethod("otherMouseUp:") func otherMouseUp(_ event: NSObject?) { forward("otherMouseUp:", event) }
     @ObjCMethod("otherMouseDragged:") func otherMouseDragged(_ event: NSObject?) { forward("otherMouseDragged:", event) }
+    @ObjCMethod("swipeWithEvent:") func swipe(with event: NSObject?) { forward("swipeWithEvent:", event) }
     @ObjCMethod("scrollWheel:") func scrollWheel(_ event: NSObject?) { forward("scrollWheel:", event) }
     @ObjCMethod("keyDown:") func keyDown(_ event: NSObject?) { forward("keyDown:", event) }
     @ObjCMethod("keyUp:") func keyUp(_ event: NSObject?) { forward("keyUp:", event) }

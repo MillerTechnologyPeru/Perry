@@ -262,6 +262,11 @@ open class NSWindow: NSResponder {
         // gets the first view: Itsycal's window puts its own frame view in
         // as the content view there, and the view given inside it.
         Send.void(objcObject, "setContentView:", view.objcObject)
+        // Electron inspects the content view's parent before ordering
+        // the window on screen, when the menu and toolbar are still absent.
+        if styleMask & StyleMask.titled != 0, !(self is NSPanel), frameView == nil {
+            installFrameView(NSView(frame: CGRect(origin: .zero, size: frame.size)))
+        }
         Windows.all.append(self)
         Trace.log("window \(windowNumber) made, \(contentRect), style \(styleMask)")
     }
