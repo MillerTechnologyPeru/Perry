@@ -22,6 +22,7 @@ enum Runtime {
     typealias ProtocolCopyProtocolListFunction = @convention(c) (Pointer?, UnsafeMutablePointer<UInt32>?) -> UnsafeMutablePointer<Pointer?>?
     typealias ConformsToProtocolFunction = @convention(c) (Pointer?, Pointer?) -> Bool
     typealias GetProtocolFunction = @convention(c) (UnsafePointer<CChar>) -> Pointer?
+    typealias ExtendedTypesFunction = @convention(c) (Pointer?, UnsafePointer<CChar>, Bool, Bool) -> UnsafePointer<CChar>?
     typealias CopyMethodDescriptionsFunction = @convention(c) (Pointer?, Bool, Bool, UnsafeMutablePointer<UInt32>?) -> Pointer?
     typealias CopyPropertyListFunction = @convention(c) (Pointer?, UnsafeMutablePointer<UInt32>?) -> UnsafeMutablePointer<UnsafeRawPointer?>?
     typealias PropertyNameFunction = @convention(c) (UnsafeRawPointer?) -> UnsafePointer<CChar>?
@@ -37,6 +38,7 @@ enum Runtime {
     nonisolated(unsafe) static var protocolCopyProtocolList: ProtocolCopyProtocolListFunction!
     nonisolated(unsafe) static var conformsToProtocol: ConformsToProtocolFunction!
     nonisolated(unsafe) static var getProtocol: GetProtocolFunction!
+    nonisolated(unsafe) static var extendedTypes: ExtendedTypesFunction?
     nonisolated(unsafe) static var copyMethodDescriptions: CopyMethodDescriptionsFunction!
     nonisolated(unsafe) static var copyPropertyList: CopyPropertyListFunction!
     nonisolated(unsafe) static var propertyName: PropertyNameFunction!
@@ -62,6 +64,7 @@ enum Runtime {
         protocolCopyProtocolList = bind("_protocol_copyProtocolList", ProtocolCopyProtocolListFunction.self)
         conformsToProtocol = bind("_protocol_conformsToProtocol", ConformsToProtocolFunction.self)
         getProtocol = bind("_objc_getProtocol", GetProtocolFunction.self)
+        extendedTypes = bind("__protocol_getMethodTypeEncoding", ExtendedTypesFunction.self)
         copyMethodDescriptions = bind("_protocol_copyMethodDescriptionList", CopyMethodDescriptionsFunction.self)
         copyPropertyList = bind("_protocol_copyPropertyList", CopyPropertyListFunction.self)
         propertyName = bind("_property_getName", PropertyNameFunction.self)
