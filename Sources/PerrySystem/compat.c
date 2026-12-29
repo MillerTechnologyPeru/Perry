@@ -1535,18 +1535,30 @@ int darwin_sysctl(const int *names, unsigned count, void *old, size_t *old_lengt
 
 // The requests whose numbers differ, called through a variadic thunk.
 int perry_ioctl(int fd, unsigned long request, va_list arguments) {
-    void *argument = va_arg(arguments, void *);
     unsigned long linux_request;
     switch (request) {
     case 0x4004667f: linux_request = FIONREAD; break;
     case 0x8004667e: linux_request = FIONBIO; break;
     case 0x8004667d: linux_request = FIOASYNC; break;
-    case 0x20006601: linux_request = FIOCLEX; break;
-    case 0x20006602: linux_request = FIONCLEX; break;
+    case 0x20006601: return ioctl(fd, FIOCLEX);
+    case 0x20006602: return ioctl(fd, FIONCLEX);
     case 0x40087468: linux_request = TIOCGWINSZ; break;
     case 0x80087467: linux_request = TIOCSWINSZ; break;
     case 0x40047477: linux_request = TIOCGPGRP; break;
     case 0x80047476: linux_request = TIOCSPGRP; break;
+    case 0x20007454: return grantpt(fd);  // TIOCPTYGRANT
+    case 0x20007452: return unlockpt(fd); // TIOCPTYUNLK
+    case 0x40807453: { // TIOCPTYGNAME has a 128-byte output buffer.
+        char *name = va_arg(arguments, char *);
+        if (!name) {
+            errno = EFAULT;
+            return -1;
+        }
+        int error = ptsname_r(fd, name, 128);
+        if (!error) return 0;
+        errno = error;
+        return -1;
+    }
     case 0x20007471: return ioctl(fd, TIOCNOTTY);
     // Darwin's takes no argument; Linux's 0 doesn't take the terminal from
     // another session.
@@ -1555,7 +1567,7 @@ int perry_ioctl(int fd, unsigned long request, va_list arguments) {
         errno = ENOTTY;
         return -1;
     }
-    return ioctl(fd, linux_request, argument);
+    return ioctl(fd, linux_request, va_arg(arguments, void *));
 }
 
 // MARK: - Logging and atomics
