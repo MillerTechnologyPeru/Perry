@@ -95,6 +95,27 @@ extension NSObject {
 open class CAOpenGLLayer: CALayer {
     private var asynchronous = false
     private var displayScheduled = false
+    private var drawable: (format: CGLRef, context: CGLRef)?
+
+    /// Keep one pair for the layer's display mask. Subclasses can return
+    /// their existing renderer, whose GL resources must survive each draw.
+    private func drawingResources() -> (format: CGLRef, context: CGLRef)? {
+        if let drawable { return drawable }
+        guard let format = copyLayerPixelFormat(mask: 1) else { return nil }
+        guard let context = copyLayerContext(format: format) else {
+            releaseLayerPixelFormat(format)
+            return nil
+        }
+        drawable = (format, context)
+        return drawable
+    }
+
+    deinit {
+        if let drawable {
+            releaseLayerContext(drawable.context)
+            releaseLayerPixelFormat(drawable.format)
+        }
+    }
 
     @ObjCMethod("init")
     public required override init() {
@@ -123,11 +144,6 @@ open class CAOpenGLLayer: CALayer {
         return choose(attributes, &format, &count) == 0 ? format : nil
     }
 
-    @ObjCMethod("releaseCGLPixelFormat:")
-    func destroyPixelFormat(_ format: CGLRef?) {
-        if let format { _ = LayerOpenGL.cgl("_CGLReleasePixelFormat", as: LayerOpenGL.Release.self)?(format) }
-    }
-
     @ObjCMethod("copyCGLContextForPixelFormat:")
     func createContext(_ format: CGLRef?) -> CGLRef? {
         guard let format, let create = LayerOpenGL.cgl("_CGLCreateContext", as: LayerOpenGL.Create.self) else { return nil }
@@ -135,9 +151,21 @@ open class CAOpenGLLayer: CALayer {
         return create(format, nil, &context) == 0 ? context : nil
     }
 
-    @ObjCMethod("releaseCGLContext:")
-    func destroyContext(_ context: CGLRef?) {
-        if let context { _ = LayerOpenGL.cgl("_CGLReleaseContext", as: LayerOpenGL.Release.self)?(context) }
+    /// A subclass may call super from a release hook during teardown,
+    /// when the Swift peer has already been detached. The base hooks only
+    /// need the CGL handle, so do not create a new peer for their receiver.
+    static func installReleaseHooks() {
+        typealias Hook = @convention(c) (CGLRef, UnsafeRawPointer, CGLRef?) -> Void
+        let releaseFormat: Hook = { _, _, format in
+            if let format { _ = LayerOpenGL.cgl("_CGLReleasePixelFormat", as: LayerOpenGL.Release.self)?(format) }
+        }
+        let releaseContext: Hook = { _, _, context in
+            if let context { _ = LayerOpenGL.cgl("_CGLReleaseContext", as: LayerOpenGL.Release.self)?(context) }
+        }
+        objCClass.addMethod("releaseCGLPixelFormat:", types: "v@:^v",
+                            implementation: unsafeBitCast(releaseFormat, to: UnsafeRawPointer.self), isClassMethod: false)
+        objCClass.addMethod("releaseCGLContext:", types: "v@:^v",
+                            implementation: unsafeBitCast(releaseContext, to: UnsafeRawPointer.self), isClassMethod: false)
     }
 
     @ObjCMethod("canDrawInCGLContext:pixelFormat:forLayerTime:displayTime:")
@@ -166,10 +194,7 @@ open class CAOpenGLLayer: CALayer {
         guard w >= 1, h >= 1, w <= 8192, h <= 8192,
               let current = LayerOpenGL.cgl("_CGLGetCurrentContext", as: LayerOpenGL.Current.self),
               let setCurrent = LayerOpenGL.cgl("_CGLSetCurrentContext", as: LayerOpenGL.SetCurrent.self),
-              let format = copyLayerPixelFormat(mask: 1) else { return }
-        defer { releaseLayerPixelFormat(format) }
-        guard let context = copyLayerContext(format: format) else { return }
-        defer { releaseLayerContext(context) }
+              let (format, context) = drawingResources() else { return }
         let previous = current()
         let previousWindow = SDL_GL_GetCurrentWindow()
         let previousSDLContext = SDL_GL_GetCurrentContext()
