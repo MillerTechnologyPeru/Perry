@@ -1168,6 +1168,25 @@ public class NSPredicate: NSObject {
     }
 
     @ObjCMethod("hash") func hash() -> UInt { Strings.hash(predicateFormat()) }
+
+    @ObjCClassMethod("supportsSecureCoding") static func supportsSecureCoding() -> Bool { true }
+
+    /// Archived as its format, under a key of Perry's own, and parsed
+    /// again: not the fields Darwin archives a predicate as.
+    @ObjCMethod("encodeWithCoder:")
+    func encode(coder: UnsafeMutableRawPointer?) {
+        _ = ObjC.send(coder, ObjC.selector("encodeObject:forKey:"), Strings.autoreleased(predicateFormat()), Strings.autoreleased("PerryFormat"))
+    }
+
+    @ObjCMethod("initWithCoder:")
+    func initialize(coder: UnsafeMutableRawPointer?) -> Self {
+        typealias Decode = @convention(c) (id?, SEL, id?, id?) -> id?
+        let string = "NSString".withCString { ObjC.getClass($0) }.map { UnsafeMutableRawPointer($0) }
+        let format = unsafeBitCast(ObjC.msgSend, to: Decode.self)(coder, ObjC.selector("decodeObjectOfClass:forKey:"), string, Strings.autoreleased("PerryFormat"))
+        var parser = PredicateParser(format.map { String(objCArgument: $0) } ?? "", arguments: .array([]))
+        Storage.set(objcObject, PredicateStorage(parser.parse()))
+        return self
+    }
 }
 
 @ObjCClass("NSTruePredicate")
@@ -1617,6 +1636,35 @@ public class NSExpression: NSObject {
 
     @ObjCMethod("description") func description() -> String { PredicateFormat.expression(node) }
     @ObjCMethod("copyWithZone:") func copy(zone: UnsafeMutableRawPointer?) -> NSExpression { self }
+
+    /// Expressions that read the same are equal, as two predicates are.
+    @ObjCMethod("isEqual:")
+    func isEqual(_ other: ObjCObject?) -> Bool {
+        guard let other else { return false }
+        return other.objcObject == objcObject
+            || (other.is(NSExpression.self) && Strings.value(of: ObjC.send(other.objcObject, ObjC.selector("description"))) == description())
+    }
+
+    @ObjCMethod("hash") func hash() -> UInt { Strings.hash(description()) }
+
+    @ObjCClassMethod("supportsSecureCoding") static func supportsSecureCoding() -> Bool { true }
+
+    /// Archived as its format, under a key of Perry's own, and parsed
+    /// again: not the fields Darwin archives an expression as.
+    @ObjCMethod("encodeWithCoder:")
+    func encode(coder: UnsafeMutableRawPointer?) {
+        _ = ObjC.send(coder, ObjC.selector("encodeObject:forKey:"), Strings.autoreleased(description()), Strings.autoreleased("PerryFormat"))
+    }
+
+    @ObjCMethod("initWithCoder:")
+    func initialize(coder: UnsafeMutableRawPointer?) -> Self {
+        typealias Decode = @convention(c) (id?, SEL, id?, id?) -> id?
+        let string = "NSString".withCString { ObjC.getClass($0) }.map { UnsafeMutableRawPointer($0) }
+        let format = unsafeBitCast(ObjC.msgSend, to: Decode.self)(coder, ObjC.selector("decodeObjectOfClass:forKey:"), string, Strings.autoreleased("PerryFormat"))
+        var parser = PredicateParser(format.map { String(objCArgument: $0) } ?? "", arguments: .array([]))
+        Storage.set(objcObject, ExpressionStorage(parser.parseStandaloneExpression()))
+        return self
+    }
 }
 
 // MARK: - Validation
