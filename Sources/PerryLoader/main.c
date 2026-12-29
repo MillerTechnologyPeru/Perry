@@ -25,6 +25,35 @@
 
 extern char **environ;
 
+#if defined(__x86_64__)
+// Qt 6 reads the AVX-512F bit directly from Darwin's commpage during
+// initialization. Publish only baseline x86_64 features, even on newer CPUs.
+// Offsets and masks follow XNU's osfmk/i386/cpu_capabilities.h.
+static void map_cpu_capabilities(void) {
+    void *address = (void *)0x7fffffe00000ULL;
+    unsigned char *page = mmap(address, 4096, PROT_READ | PROT_WRITE,
+                               MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if (page != address) {
+        // Older kernels may treat the address as a hint.
+        if (page != MAP_FAILED)
+            munmap(page, 4096);
+        perry_warn("cannot map the x86_64 CPU capabilities commpage");
+        return;
+    }
+    long count = sysconf(_SC_NPROCESSORS_ONLN);
+    unsigned cpus = count < 1 ? 1 : count > 255 ? 255 : (unsigned)count;
+    uint32_t flags = 0x227u | (cpus << 16); // MMX, SSE, SSE2, 64-byte lines, 64-bit
+    if (cpus == 1)
+        flags |= 0x8000u;
+    *(uint64_t *)(page + 0x10) = flags;
+    *(uint32_t *)(page + 0x20) = flags;
+    *(uint16_t *)(page + 0x26) = 64;
+    page[0x34] = page[0x36] = cpus;
+    if (mprotect(page, 4096, PROT_READ) != 0)
+        perry_fatal("cannot protect the x86_64 commpage: %s", strerror(errno));
+}
+#endif
+
 // Makes a directory and its parents, as mkdir -p does.
 static void make_directories(const char *path) {
     char partial[PATH_MAX];
@@ -463,6 +492,9 @@ int main(int argc, char **argv) {
         return 0;
     }
 
+#if defined(__x86_64__)
+    map_cpu_capabilities();
+#endif
     select_swift_os_version(&loader, image);
     if (has_bundle && bundle.identifier && !by_path)
         enter_container(&bundle);
