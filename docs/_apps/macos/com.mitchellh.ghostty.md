@@ -44,6 +44,30 @@ reports:
     level: 3
     source: body
     notes: Opens a terminal window, starts the user's shell in a pty and draws its prompt with Ghostty's Metal renderer. It runs only when Perry reports macOS 14; typing and the rest of the terminal are untested.
+  - pr: 987
+    date: 2026-12-29
+    perry: "4999e7a1"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.4.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    graphics: Metal
+    env:
+      - "PERRY_SWIFT_RUNTIME=/workspace/omflat"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 3
+    source: body
+    notes: Bash accepts input and history recall, reports the resized terminal dimensions and displays colour in a flat runtime with Mac Catalyst SwiftUI. The split macOS runtime aborts opening the terminal.
 ---
 
 Ghostty's window, menus and SwiftUI views run on Perry's x86_64 SwiftUI,
@@ -63,3 +87,18 @@ Backspace, Up for history and Ctrl+C work, and so does colour output.
 Ghostty's terminfo is in macOS's layout (`78/xterm-ghostty`), which
 Linux's ncurses can't read, so `tput` and `top` failed until Perry gave
 Linux programs a copy in Linux's layout (#631).
+
+## Terminal resize in #987
+
+The Intel release launched offline in Xvfb with both continuation flags
+unset. The flat runtime used the macOS files from
+[run 52414700259](https://github.com/MillerTechnologyPeru/Perry/actions/runs/52414700259)
+with SwiftUI, Accessibility, DeveloperToolsSupport, TipKit, PrivateFrameworks
+and libswiftUIKit.dylib from the Mac Catalyst directory taking precedence.
+The standard split runtime aborted resolving `TerminalSplitLeaf.Body`.
+
+In Bash, `stty size` returned 35 rows and 99 columns. After resizing the
+window from 800 × 626 to 1000 × 540, recalling the command with the Up
+key returned 30 rows and 124 columns. `tput colors` reported 256 and
+`tput setaf 2` turned the next output green. Window tab grouping and
+writing custom Finder icons remain unsupported.
