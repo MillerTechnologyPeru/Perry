@@ -281,7 +281,9 @@ static void busyTimers(void) {
     CFRunLoopObserverRef observer = CFRunLoopObserverCreate(NULL, kCFRunLoopBeforeWaiting | kCFRunLoopAfterWaiting, true, 0,
                                                             waitingObserved, NULL);
     CFRunLoopAddObserver(loop, observer, kCFRunLoopCommonModes);
-    CFRunLoopTimerRef timer = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent(), 0.001, 0, 0, busyTimerFired, NULL);
+    // Schedule the first wake at the reference date. Catching up one
+    // millisecond at a time here would prevent the event loop returning.
+    CFRunLoopTimerRef timer = CFRunLoopTimerCreate(NULL, 0, 0.001, 0, 0, busyTimerFired, NULL);
     CFRunLoopAddTimer(loop, timer, kCFRunLoopCommonModes);
     int runs = 10;
     for (int run = 0; run < runs; run++) {
