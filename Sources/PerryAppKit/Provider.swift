@@ -238,6 +238,7 @@ enum Constants {
     static let NSFontSymbolicTrait = "NSCTFontSymbolicTrait"
     static let NSFontTraitsAttribute = "NSCTFontTraitsAttribute"
     static let NSFontFamilyAttribute = "NSFontFamilyAttribute"
+    static let NSFontDescriptorSystemDesignRounded = "NSCTFontUIFontDesignRounded"
     static let NSFontNameAttribute = "NSFontNameAttribute"
     static let NSFontSizeAttribute = "NSFontSizeAttribute"
     static let NSViewControllerDidChangeNotification = "NSViewControllerDidChangeNotification"
