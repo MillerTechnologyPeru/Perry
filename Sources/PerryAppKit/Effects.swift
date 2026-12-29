@@ -66,35 +66,63 @@ open class NSVisualEffectView: NSView {
     @ObjCMethod("interiorBackgroundStyle") func interiorBackgroundStyle() -> Int { material == 13 ? 2 : 1 }
 }
 
-/// The glass's content sits over a translucent fill in the software renderer.
-@ObjCClass("NSGlassEffectView")
-open class NSGlassEffectView: NSView {
-    private var content: NSView?
-    private var tint: NSColor?
-    private var style = 0
-    private final var contentConstraints: [NSLayoutConstraint] = []
+private final class GlassContent {
+    private(set) var content: NSView?
+    private var contentConstraints: [NSLayoutConstraint] = []
 
-    @ObjCMethod("contentView")
-    func glassContentView() -> NSView? { content }
-
-    @ObjCMethod("setContentView:")
-    func setGlassContentView(_ view: NSView?) {
-        guard view !== content, view !== self else { return }
+    func set(_ view: NSView?, in owner: NSView) {
+        guard view !== content, view !== owner else { return }
         for constraint in contentConstraints { constraint.setActive(false) }
         contentConstraints.removeAll()
         content?.removeFromSuperview()
         content = view
         guard let view else { return }
-        view.setFrame(bounds)
+        view.setFrame(owner.bounds)
         view.setTranslatesAutoresizingMaskIntoConstraints(false)
-        addSubview(view)
+        owner.addSubview(view)
         // Pin all four edges so the content's constraints can size the glass.
         contentConstraints = [1, 2, 3, 4].map { edge in
-            NSLayoutConstraint(item: view, attribute: edge, relation: 0, to: self,
+            NSLayoutConstraint(item: view, attribute: edge, relation: 0, to: owner,
                                attribute: edge, multiplier: 1, constant: 0)
         }
         for constraint in contentConstraints { constraint.setActive(true) }
     }
+}
+
+/// Groups glass views without drawing another sheet of glass. The software
+/// renderer keeps the spacing but draws each glass view independently.
+@ObjCClass("NSGlassEffectContainerView")
+open class NSGlassEffectContainerView: NSView {
+    private let hosted = GlassContent()
+
+    @ObjCMethod("contentView")
+    func glassContentView() -> NSView? { hosted.content }
+
+    @ObjCMethod("setContentView:")
+    func setGlassContentView(_ view: NSView?) { hosted.set(view, in: self) }
+
+    private var spacing: CGFloat = 0
+
+    @ObjCMethod("spacing") func glassSpacing() -> CGFloat { spacing }
+    @ObjCMethod("setSpacing:")
+    func setGlassSpacing(_ value: CGFloat) {
+        spacing = value
+        setNeedsDisplay(true)
+    }
+}
+
+/// The glass's content sits over a translucent fill in the software renderer.
+@ObjCClass("NSGlassEffectView")
+open class NSGlassEffectView: NSView {
+    private var tint: NSColor?
+    private var style = 0
+    private let hosted = GlassContent()
+
+    @ObjCMethod("contentView")
+    func glassContentView() -> NSView? { hosted.content }
+
+    @ObjCMethod("setContentView:")
+    func setGlassContentView(_ view: NSView?) { hosted.set(view, in: self) }
 
     @ObjCMethod("style") func glassStyle() -> Int { style }
     @ObjCMethod("setStyle:")
