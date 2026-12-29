@@ -35,6 +35,7 @@ void perry_register_unwind_info(perry_image *image) { (void)image; }
 
 #include <dlfcn.h>
 #include <stdint.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -514,6 +515,79 @@ static uint16_t half(const uint8_t *base, size_t offset) {
     return value;
 }
 
+// Use the same unwinder as the process's C++ libraries.
+static pthread_once_t unwinder_once = PTHREAD_ONCE_INIT;
+static void (*register_frame)(void *);
+static void (*deregister_frame)(void *);
+
+static void load_unwinder(void) {
+    void *unwinder = dlopen("libgcc_s.so.1", RTLD_NOW | RTLD_GLOBAL);
+    if (unwinder) {
+        register_frame = (void (*)(void *))dlsym(unwinder, "__register_frame");
+        deregister_frame = (void (*)(void *))dlsym(unwinder, "__deregister_frame");
+    }
+}
+
+#if defined(__x86_64__)
+
+// Darwin registers a single FDE. libgcc expects a terminated list, so
+// rewrite the entry and its CIE with absolute pointers as for an image.
+// Keep the copy until its owner unregisters the original FDE.
+typedef struct dynamic_frame {
+    const uint8_t *fde;
+    void *copy;
+    struct dynamic_frame *next;
+} dynamic_frame;
+
+static dynamic_frame *frames;
+static pthread_mutex_t frame_lock = PTHREAD_MUTEX_INITIALIZER;
+
+void perry_register_frame(const uint8_t *fde) {
+    pthread_once(&unwinder_once, load_unwinder);
+    if (!fde || !register_frame || !deregister_frame)
+        return;
+    uint32_t length = word(fde, 0);
+    if (length < 8 || length == UINT32_MAX)
+        return;
+    uint32_t back = word(fde, 4);
+    source_cie cie;
+    source_function function;
+    const uint8_t *instructions;
+    size_t size;
+    if (back < 16 || !parse_fde(fde, fde + 4 - back, fde + 4 + length, &cie, &instructions, &size, &function) ||
+        !function.start || !function.size)
+        return;
+    buffer out = { 0 };
+    size_t offset = write_cie(&out, cie.code_align, cie.data_align, cie.return_register, cie.personality,
+                              cie.initial, cie.initial_size);
+    write_fde(&out, offset, cie.personality != 0, function.start, function.size, function.lsda, instructions, size);
+    put32(&out, 0);
+    dynamic_frame *frame = malloc(sizeof(*frame));
+    if (!frame)
+        perry_fatal("out of memory for dynamic unwind information");
+    pthread_mutex_lock(&frame_lock);
+    *frame = (dynamic_frame){ fde, out.bytes, frames };
+    frames = frame;
+    register_frame(frame->copy);
+    pthread_mutex_unlock(&frame_lock);
+}
+
+void perry_deregister_frame(const uint8_t *fde) {
+    pthread_mutex_lock(&frame_lock);
+    for (dynamic_frame **link = &frames; *link; link = &(*link)->next) {
+        dynamic_frame *frame = *link;
+        if (frame->fde == fde) {
+            *link = frame->next;
+            deregister_frame(frame->copy);
+            free(frame->copy);
+            free(frame);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&frame_lock);
+}
+#endif
+
 /// An image with no __unwind_info: every FDE of its __eh_frame, with the
 /// personality routine and LSDA it names, written with absolute pointers.
 static void register_frames_alone(perry_image *image, void (*register_frame)(void *)) {
@@ -595,16 +669,7 @@ static void register_frames_alone(perry_image *image, void (*register_frame)(voi
 }
 
 void perry_register_unwind_info(perry_image *image) {
-    static void (*register_frame)(void *);
-    static bool looked;
-    if (!looked) {
-        // The unwinder's library, which the loader doesn't link itself: the
-        // one the process's C++ libraries raise exceptions with.
-        void *unwinder = dlopen("libgcc_s.so.1", RTLD_NOW | RTLD_GLOBAL);
-        if (unwinder)
-            register_frame = (void (*)(void *))dlsym(unwinder, "__register_frame");
-        looked = true;
-    }
+    pthread_once(&unwinder_once, load_unwinder);
     if (!register_frame)
         return;
     const section_t *section = perry_image_section(image, "__TEXT", "__unwind_info");
