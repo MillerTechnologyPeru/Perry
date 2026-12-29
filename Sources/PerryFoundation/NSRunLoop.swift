@@ -557,8 +557,8 @@ public final class NSRunLoop: NSObject {
         let name = RunLoopModes.name(mode?.id)
         guard let state, !state.snapshotTimers(in: name).isEmpty || state.servesMainQueue || state.ports > 0 else { return false }
         let limit = date?.date.timeIntervalSinceReferenceDate ?? -.infinity
-        _ = state.run(until: limit, mode: name, waitWhenEmpty: state.ports > 0)
-        return true
+        let result = state.run(until: limit, mode: name, waitWhenEmpty: state.ports > 0)
+        return result != .finished
     }
 
     /// One pass for input in the specified mode, until `date`.
