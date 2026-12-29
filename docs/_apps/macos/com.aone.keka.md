@@ -71,7 +71,43 @@ reports:
     level: 3
     source: body
     notes: ZIP creation and extraction finish with default selector handling and a scripted destination chooser. The file viewer is unavailable and sounds remain silent.
+  - pr: 981
+    date: 2026-12-29
+    perry: "92981a86"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.6.8"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "SDL_FILE_DIALOG_DRIVER=zenity"
+      - "PERRY_APPKIT_OPEN=/workspace/kenative5/files"
+      - "PERRY_TASK_TRACE=1"
+      - "PERRY_APPKIT_TRACE=1"
+      - "GSK_RENDERER=cairo"
+      - "GDK_BACKEND=x11"
+    level: 4
+    source: body
+    notes: ZIP creation and extraction are usable with interactive desktop choosers. A blank panel remains behind the chooser and automatic reveal lacks a file viewer.
 ---
+
+## Interactive ZIP retest in #981
+
+The Intel slice ran without either continue flag. In the Zenity save
+dialog, change the name to `My Archive.zip`. The dialog receives Keka's
+title and ZIP filter. Zenity 4 rejects the custom button label, so the
+dialog uses OK. On the second launch, set `PERRY_APPKIT_OPEN` to
+`/workspace/kenative5/My Archive.zip` and choose a separate destination
+in the folder dialog.
+
+Both helpers exited successfully. The ZIP passed `unzip -t` and the
+extracted 32 MiB binary and two text files matched byte for byte.
+Desktop Open With and notifications were not tested.
 
 ## ZIP retest in #973
 
