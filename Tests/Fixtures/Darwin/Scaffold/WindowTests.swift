@@ -291,6 +291,12 @@ func runWindowTests() {
     check(NSScreen.responds(to: Selector(("mainScreen"))) && NSScreen.responds(to: Selector(("screens"))) && NSScreen.responds(to: Selector(("deepestScreen"))), "the class selectors of NSScreen")
     check(NSProtocolFromString("NSWindowDelegate") != nil, "NSWindowDelegate exists as a protocol")
 
+    // A dynamically registered window or input view can look up its
+    // protocols by name without a static reference to the protocol.
+    for name in ["NSDraggingSource", "NSTextInputClient", "CALayerDelegate"] {
+        check(NSProtocolFromString(name) != nil, "\(name) exists as a protocol")
+    }
+
     // Display plumbing runs once the window is visible.
     final class Marker: NSView { var drawn = 0; override func viewWillDraw() { drawn += 1 } }
     let dw = make([.titled]); let marker = Marker(frame: NSRect(x: 0, y: 0, width: 10, height: 10)); dw.contentView!.addSubview(marker)
