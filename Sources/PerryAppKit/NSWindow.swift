@@ -176,6 +176,8 @@ open class NSWindow: NSResponder {
     private var automaticallyRecalculatesKeyViewLoop = false
     var flushDisabled = 0
     var acceptsMouseMovedEvents = false
+    private var oneShot = false
+    private var mouseConfinementRect = CGRect.zero
     var ignoresMouseEvents = false
     var collectionBehavior: UInt = 0
     var releasedWhenClosed = true
@@ -610,6 +612,7 @@ open class NSWindow: NSResponder {
 
     /// The content view takes the frame's size.
     func contentResized() {
+        if mouseConfinementRect != .zero { applyMouseConfinement() }
         if let root = rootView { Send.void(root.objcObject, "setFrameSize:", size: frame.size) }
         if hasRoundedShape { Dispatch.onMainAndWait { self.applyRoundedShape() } }
         notify("windowDidResize:", Constants.NSWindowDidResizeNotification)
@@ -774,6 +777,31 @@ open class NSWindow: NSResponder {
     @ObjCMethod("setCollectionBehavior:") func setCollectionBehavior(_ behavior: UInt) { collectionBehavior = behavior }
     @ObjCMethod("isReleasedWhenClosed") func isReleasedWhenClosed() -> Bool { releasedWhenClosed }
     @ObjCMethod("setReleasedWhenClosed:") func setReleasedWhenClosed(_ value: Bool) { releasedWhenClosed = value }
+    @ObjCMethod("isOneShot") func isOneShot() -> Bool { oneShot }
+    @ObjCMethod("setOneShot:") func setOneShot(_ value: Bool) { oneShot = value }
+    @ObjCMethod("mouseConfinementRect") func windowMouseConfinementRect() -> CGRect { mouseConfinementRect }
+    @ObjCMethod("setMouseConfinementRect:")
+    func setMouseConfinementRect(_ rect: CGRect) {
+        mouseConfinementRect = rect
+        applyMouseConfinement()
+    }
+
+    private func applyMouseConfinement() {
+        guard let sdlWindow else { return }
+        let rect = mouseConfinementRect
+        let left = max(0, rect.minX), right = min(frame.width, rect.maxX)
+        let bottom = max(0, rect.minY), top = min(frame.height, rect.maxY)
+        guard right > left, top > bottom else {
+            _ = SDL_SetWindowMouseRect(sdlWindow.unsafePointer, nil)
+            return
+        }
+        // SDL counts down from the top of the window in native coordinates.
+        let scale = SDLSession.coordinateScale
+        var area = SDL_Rect(x: Int32((left * scale).rounded()), y: Int32(((frame.height - top) * scale).rounded()),
+                            w: max(1, Int32(((right - left) * scale).rounded())), h: max(1, Int32(((top - bottom) * scale).rounded())))
+        _ = SDL_SetWindowMouseRect(sdlWindow.unsafePointer, &area)
+    }
+
     @ObjCMethod("acceptsMouseMovedEvents") func windowAcceptsMouseMovedEvents() -> Bool { acceptsMouseMovedEvents }
     @ObjCMethod("setAcceptsMouseMovedEvents:") func setAcceptsMouseMovedEvents(_ value: Bool) { acceptsMouseMovedEvents = value }
     @ObjCMethod("ignoresMouseEvents") func windowIgnoresMouseEvents() -> Bool { ignoresMouseEvents }
@@ -1090,6 +1118,7 @@ open class NSWindow: NSResponder {
         if wasKey { Send.void(objcObject, "resignKeyWindow") }
         if wasMain { Send.void(objcObject, "resignMainWindow") }
         handOff(key: wasKey, main: wasMain)
+        if oneShot && !visible { destroySDLWindow() }
     }
 
     /// As AppKit's, the frontmost window left that can be key or main
@@ -1603,6 +1632,7 @@ open class NSWindow: NSResponder {
             return
         } }
         sdlWindow = window
+        if mouseConfinementRect != .zero { applyMouseConfinement() }
         sdlID = UInt32(window.id)
         DesktopMenus.windowMade(self)
         // Once the renderer's made: making it can make the X window again,
