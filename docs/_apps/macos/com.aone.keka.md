@@ -25,7 +25,46 @@ reports:
     screenshots:
       - url: https://github.com/user-attachments/assets/5a37ffec-1b3d-43c0-b7c0-662d2faa8348
         caption: The compression window after New Window
+  - pr: 939
+    date: 2026-12-29
+    perry: "1c7d06f5"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.6.8"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_OBJC_UNRECOGNIZED=continue"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "SDL_FILE_DIALOG_DRIVER=zenity"
+      - "PERRY_APPKIT_OPEN=/workspace/kekatest/open/KekaTest.zip"
+      - "PERRY_TASK_TRACE=1"
+    level: 3
+    source: body
+    notes: Keka creates a ZIP and extracts ZIP and tar.gz archives with a scripted file chooser. Password labels are clipped, the file viewer is unavailable and notification delivery is unverified.
 ---
+
+## December 29
+
+The x86_64 GUI ran in Xvfb with DejaVu fonts. PERRY_APPKIT_OPEN supplied
+a folder or an archive on separate launches. A scripted Zenity response
+selected the destination. Python verified the contents of the ZIP Keka
+created. Both extracted trees matched the originals byte for byte, including
+a filename with an accent and a directory with spaces.
+
+The helper needed its C++ runtime available without LD_LIBRARY_PATH.
+This run used Debian LLVM 19 libraries beside Perry with a local $ORIGIN
+search path. The progress label used a substitute for the rounded system
+face. The bundled keka7zz also passed strict ZIP and 7z round trips.
+Desktop Open With and a native file chooser were not tested.
+
+## December 16
 
 Keka 1.6.8's universal release ran on its x86_64 slice in an Xvfb session.
 Its asset catalogs' images and the SF Symbols it names were rendered on a Mac
