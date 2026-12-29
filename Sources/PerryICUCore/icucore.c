@@ -244,3 +244,74 @@ UBool darwin_u_hasBinaryProperty(int32_t c, int property) {
     RESOLVE(UBool (*)(int32_t, int), u_hasBinaryProperty);
     return real ? real(c, property) : 0;
 }
+
+// Swift's Unicode.Scalar.Properties.
+void darwin_u_charAge(int32_t c, uint8_t age[4]) DARWIN_SYMBOL(u_charAge);
+void darwin_u_charAge(int32_t c, uint8_t age[4]) {
+    RESOLVE(void (*)(int32_t, uint8_t *), u_charAge);
+    if (real) real(c, age);
+    else if (age) age[0] = age[1] = age[2] = age[3] = 0;
+}
+
+int32_t darwin_u_getIntPropertyValue(int32_t c, int property) DARWIN_SYMBOL(u_getIntPropertyValue);
+int32_t darwin_u_getIntPropertyValue(int32_t c, int property) {
+    RESOLVE(int32_t (*)(int32_t, int), u_getIntPropertyValue);
+    return real ? real(c, property) : 0;
+}
+
+double darwin_u_getNumericValue(int32_t c) DARWIN_SYMBOL(u_getNumericValue);
+double darwin_u_getNumericValue(int32_t c) {
+    RESOLVE(double (*)(int32_t), u_getNumericValue);
+    return real ? real(c) : -123456789.0; // U_NO_NUMERIC_VALUE
+}
+
+// Swift strings use ICU for case mapping, canonical comparison and
+// grapheme boundaries in both UTF-8 and UTF-16 storage.
+typedef struct UNormalizer2 UNormalizer2;
+typedef struct UText UText;
+
+#define ICU_RESULT(type, name, parameters, arguments, fallback) \
+    type darwin_##name parameters DARWIN_SYMBOL(name); \
+    type darwin_##name parameters { \
+        RESOLVE(&darwin_##name, name); \
+        if (real) return real arguments; \
+        if (status) *status = unsupported; \
+        return fallback; \
+    }
+
+ICU_RESULT(int32_t, u_strToLower,
+           (UChar *dest, int32_t capacity, const UChar *src, int32_t length, const char *locale, UErrorCode *status),
+           (dest, capacity, src, length, locale, status), 0)
+ICU_RESULT(int32_t, u_strToUpper,
+           (UChar *dest, int32_t capacity, const UChar *src, int32_t length, const char *locale, UErrorCode *status),
+           (dest, capacity, src, length, locale, status), 0)
+ICU_RESULT(int32_t, u_strToTitle,
+           (UChar *dest, int32_t capacity, const UChar *src, int32_t length, UBreakIterator *iterator,
+            const char *locale, UErrorCode *status),
+           (dest, capacity, src, length, iterator, locale, status), 0)
+
+ICU_RESULT(const UNormalizer2 *, unorm2_getNFCInstance, (UErrorCode *status), (status), NULL)
+ICU_RESULT(int32_t, unorm2_normalize,
+           (const UNormalizer2 *norm, const UChar *src, int32_t length, UChar *dest, int32_t capacity, UErrorCode *status),
+           (norm, src, length, dest, capacity, status), 0)
+ICU_RESULT(int32_t, unorm2_spanQuickCheckYes,
+           (const UNormalizer2 *norm, const UChar *src, int32_t length, UErrorCode *status),
+           (norm, src, length, status), 0)
+
+UBool darwin_unorm2_hasBoundaryBefore(const UNormalizer2 *norm, int32_t c) DARWIN_SYMBOL(unorm2_hasBoundaryBefore);
+UBool darwin_unorm2_hasBoundaryBefore(const UNormalizer2 *norm, int32_t c) {
+    RESOLVE(UBool (*)(const UNormalizer2 *, int32_t), unorm2_hasBoundaryBefore);
+    return real ? real(norm, c) : 0;
+}
+
+ICU_RESULT(UText *, utext_openUTF8, (UText *text, const char *src, int64_t length, UErrorCode *status),
+           (text, src, length, status), NULL)
+ICU_RESULT(UText *, utext_openUChars, (UText *text, const UChar *src, int64_t length, UErrorCode *status),
+           (text, src, length, status), NULL)
+
+void darwin_ubrk_setUText(UBreakIterator *iterator, UText *text, UErrorCode *status) DARWIN_SYMBOL(ubrk_setUText);
+void darwin_ubrk_setUText(UBreakIterator *iterator, UText *text, UErrorCode *status) {
+    RESOLVE(void (*)(UBreakIterator *, UText *, UErrorCode *), ubrk_setUText);
+    if (real) real(iterator, text, status);
+    else if (status) *status = unsupported;
+}

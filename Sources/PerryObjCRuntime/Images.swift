@@ -206,7 +206,16 @@ extension Runtime {
             mapLegacyMetadata(image, classNames: &classNames, loadClasses: &loadClasses, loadCategories: &loadCategories)
             #endif
 
-            for slot in image.pointers("__objc_classlist") ?? .init(start: nil, count: 0) {
+            let classes = image.pointers("__objc_classlist") ?? .init(start: nil, count: 0)
+            // The Swift runtime's own classes carry the bit it checks when
+            // reading class metadata. Inspect them before realizing any.
+            if let path, String(cString: path).hasSuffix("/libswiftCore.dylib") {
+                usesLegacySwiftBit = classes.contains { slot in
+                    guard let cls = slot?.assumingMemoryBound(to: perry_objc_class.self) else { return false }
+                    return cls.pointee.bits & 3 == 1
+                }
+            }
+            for slot in classes {
                 if let cls = slot?.assumingMemoryBound(to: perry_objc_class.self), let info = Runtime.info(cls) {
                     classNames.append(info.name)
                 }

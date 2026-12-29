@@ -63,6 +63,10 @@ public enum Runtime {
         return realize(cls, registerName: true).map { Unmanaged.passUnretained($0) }
     }
 
+    /// The back-deployed Swift runtime tests bit 0 itself, even for Swift 5
+    /// classes. Only the system runtime expects libobjc to move it to bit 1.
+    nonisolated(unsafe) static var usesLegacySwiftBit = false
+
     /// Builds the runtime state for a class from its class_ro_t, after its
     /// superclass, then realizes its metaclass.
     static func realize(_ cls: ClassPointer, registerName: Bool) -> ClassInfo? {
@@ -84,7 +88,7 @@ public enum Runtime {
             // reads the class_ro_t a byte off. A class of the legacy ABI
             // itself, which the low bit of its Swift flags (after the data
             // pointer) says, keeps its bit.
-            if cls.pointee.bits & 3 == 1 {
+            if cls.pointee.bits & 3 == 1, !usesLegacySwiftBit {
                 let swiftFlags = UnsafeRawPointer(cls).load(fromByteOffset: 40, as: UInt32.self)
                 if swiftFlags & 1 == 0 {
                     cls.pointee.bits = (cls.pointee.bits & ~1) | 2
