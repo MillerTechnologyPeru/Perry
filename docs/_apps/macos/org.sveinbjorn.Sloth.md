@@ -93,6 +93,29 @@ reports:
     level: 3
     source: body
     notes: The path bar follows selection and shows the full hierarchy for an open file with spaces in its name. Redrawing is slow.
+  - pr: 986
+    date: 2026-12-29
+    perry: "439eed74"
+    platform: macos
+    cpu: x86_64
+    app_version: "3.6"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "LP_NUM_THREADS=1"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 3
+    source: body
+    notes: Right-clicking a file or folder in the path bar opens the context menu. Copy Path puts the selected component’s full path on the clipboard. Redrawing remains slow.
 ---
 
 ## December 29
@@ -132,3 +155,12 @@ Selecting a shared library updates the bar to its path under `/usr/lib`.
 A second run displays `Perry Sloth Probe.txt` with the spaces intact.
 The test covers the displayed path. Clicking individual components and
 revealing a file in Finder remain untested.
+
+## Path bar context menu in #986
+
+Right-clicking a path component previously terminated Sloth with an
+unrecognized selector. With Linux lsof limited to two sandbox processes,
+selecting the open test file and choosing Copy Path from its path bar
+menu puts `/workspace/slclick2/Perry Sloth Probe.txt` on the X11 clipboard.
+Choosing the same command on the parent folder copies `/workspace/slclick2`.
+Both strings matched exactly. Finder actions remain untested.
