@@ -96,6 +96,7 @@ let package = Package(
         .library(name: "PerryNetwork", type: .dynamic, targets: ["PerryNetwork"]),
         // IOKit: the registry a Mac app reads, HID managers and power sources.
         .library(name: "PerryIOKit", type: .dynamic, targets: ["PerryIOKit"]),
+        .library(name: "PerryPCSC", type: .dynamic, targets: ["PerryPCSC"]),
         // CoreTelephony, on a device without a cellular radio.
         .library(name: "PerryCoreTelephony", type: .dynamic, targets: ["PerryCoreTelephony"]),
         .library(name: "PerryStoreKit", type: .dynamic, targets: ["PerryStoreKit"]),
@@ -321,6 +322,7 @@ let package = Package(
             linkerSettings: [.linkedLibrary("xml2")]
         ),
         .target(name: "PerryZ", dependencies: ["CPerryWrapped"], linkerSettings: [.linkedLibrary("z")]),
+        .target(name: "PerryPCSC", linkerSettings: [.linkedLibrary("dl")]),
         .target(name: "PerryLowHeap"),
         .target(name: "PerryExecShim"),
         // libc++ and libc++abi, and OpenAL: LLVM's and OpenAL Soft, opened at run time.
