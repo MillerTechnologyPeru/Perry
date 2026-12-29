@@ -53,6 +53,11 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
 /// whether the app is active). The app is UIKit's to run, so this one is
 /// only made, and is active as the app is.
 func providerDidStart(_ info: perry_startup_info) {
+    // Zed registers its window and input view dynamically and looks up
+    // their protocols by name before creating either class.
+    for name in ["NSDraggingSource", "NSTextInputClient"] where ObjCRuntime.protocolObject(name) == nil {
+        ObjCRuntime.defineProtocol(named: name, adopting: [], methods: [])
+    }
     NSAlert.registerLegacyConstructor()
     NSGradient.registerColorsAndLocations()
     StandInClasses.register()
