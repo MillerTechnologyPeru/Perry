@@ -35,6 +35,7 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
 }
 
 func providerDidStart(_ info: perry_startup_info) {
+    CAOpenGLLayer.installReleaseHooks()
     if ObjCRuntime.protocolObject("CALayerDelegate") == nil {
         ObjCRuntime.defineProtocol(named: "CALayerDelegate", adopting: [], methods: [])
     }
