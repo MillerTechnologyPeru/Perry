@@ -92,6 +92,30 @@ reports:
     level: 3
     source: body
     notes: New Window and New Tab start independent Bash sessions. New Tab falls back to a separate window. The Edit menu shows Undo disabled.
+  - pr: 994
+    date: 2026-12-29
+    perry: "5026af0c"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.4.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    graphics: Metal
+    env:
+      - "PERRY_SWIFT_RUNTIME=/workspace/omflat"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 3
+    source: body
+    notes: New Tab opens a clickable tab strip. Both Bash sessions keep their history and exiting the second restores the first window. The ghost emoji is missing from the tab labels.
 ---
 
 Ghostty's window, menus and SwiftUI views run on Perry's x86_64 SwiftUI,
@@ -137,3 +161,14 @@ File → New Tab previously aborted when registering a Swift undo handler.
 It now opens another working terminal with shell PID 110. The tab
 appears in a separate window because `addTabbedWindow:ordered:` remains
 unsupported. Edit → Undo was disabled during the window test.
+
+## Tab switching in #994
+
+File → New Tab opened a second Bash session in the same visible window.
+Clicking between the two titles switched between shell PIDs 41 and 61.
+The first shell retained its command output. The tab strip added 28
+pixels to the window while keeping the terminal at 35 rows by 99 columns.
+
+Running `exit` in the second tab restored the first shell and the
+original 800 × 626 window. The ghost emoji rendered as an empty box
+in the tab titles. The test used the flat runtime described in #987.
