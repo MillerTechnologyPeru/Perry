@@ -83,6 +83,33 @@ reports:
     level: 1
     source: body
     notes: Enumerates font tables and initializes a fresh profile. Launching a content process still crashes in libmozglue before the local page appears.
+  - pr: 974
+    date: 2026-12-29
+    perry: "b814ceed"
+    platform: macos
+    cpu: x86_64
+    app_version: "162.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "MOZ_CRASHREPORTER_DISABLE=1"
+      - "MOZ_NO_REMOTE=1"
+    args:
+      - "-no-remote"
+      - "-profile"
+      - "<temporary profile>"
+      - "file:///path/to/index.html"
+    level: 1
+    source: body
+    notes: Initializes the profile with default error handling. Crashes in libmozglue during content process launch before a browser window appears.
 ---
 
 [PR #783](https://github.com/MillerTechnologyPeru/Perry/pull/783) was tested
@@ -114,3 +141,10 @@ the offline Intel test with the same software rendering preferences.
 Firefox now resolves `CGFontCopyTableTags`. A separate strict probe read
 all 20 tables in DejaVu Sans by their tags. The remaining crash occurs
 during `ContentParent::BeginSubprocessLaunch`.
+
+[PR #974](https://github.com/MillerTechnologyPeru/Perry/pull/974) repeats the
+offline Intel test with the same software rendering preferences and Perry's
+resolver library loaded. With default error handling Firefox gets past the
+Carbon modifier and input source queries. The fresh cookies, permissions and
+storage databases pass SQLite integrity checks. No missing API or unknown
+selector is logged before the crash in `ContentParent::BeginSubprocessLaunch`.

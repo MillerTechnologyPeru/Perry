@@ -140,6 +140,13 @@ public func SetEventTime(_ event: UnsafeMutableRawPointer?, _ time: Double) -> I
 @c(_GetCurrentEvent)
 public func GetCurrentEvent() -> UnsafeMutableRawPointer? { App.shared?.currentEvent?.objcObject }
 
+/// Use the modifiers captured with the event, even if a key has since
+/// been released. Outside an event, report the keyboard's current state.
+@c(_GetCurrentEventKeyModifiers)
+public func GetCurrentEventKeyModifiers() -> UInt32 {
+    carbonModifiers(App.shared?.currentEvent?.modifierFlags ?? NSEvent.currentModifierFlags)
+}
+
 /// UInt32 GetCurrentKeyModifiers(void): the modifier keys down now.
 @c(_GetCurrentKeyModifiers)
 public func GetCurrentKeyModifiers() -> UInt32 { carbonModifiers(NSEvent.currentModifierFlags) }

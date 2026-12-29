@@ -61,6 +61,10 @@ enum InputSourceKeys {
 /// The current keyboard source, +1.
 private func current() -> UnsafeMutableRawPointer? { ObjCRuntime.retain(TISInputSource.us.objcObject) }
 
+/// The built-in keyboard layout has no input method overriding it.
+@c(_TISCopyInputMethodKeyboardLayoutOverride)
+public func TISCopyInputMethodKeyboardLayoutOverride() -> UnsafeMutableRawPointer? { nil }
+
 @c(_TISCopyCurrentKeyboardInputSource) public func TISCopyCurrentKeyboardInputSource() -> UnsafeMutableRawPointer? { current() }
 @c(_TISCopyCurrentKeyboardLayoutInputSource) public func TISCopyCurrentKeyboardLayoutInputSource() -> UnsafeMutableRawPointer? { current() }
 @c(_TISCopyCurrentASCIICapableKeyboardInputSource) public func TISCopyCurrentASCIICapableKeyboardInputSource() -> UnsafeMutableRawPointer? { current() }
