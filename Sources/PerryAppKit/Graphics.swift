@@ -649,7 +649,13 @@ open class NSColor: NSObject {
     @ObjCClassMethod("colorForControlTint:")
     static func color(forControlTint tint: UInt) -> NSColor { system(ColorEffects.tintName(tint))! }
     @ObjCMethod("colorUsingColorSpace:") func usingColorSpace(_ space: NSObject?) -> NSColor? { self }
-    @ObjCMethod("colorUsingColorSpaceName:") func usingColorSpaceName(_ name: NSObject?) -> NSColor? { self }
+    @ObjCMethod("colorUsingColorSpaceName:")
+    func usingColorSpaceName(_ name: String?) -> NSColor? {
+        // Qt probes for a texture by requesting the pattern color space.
+        // A solid color has no tile, and a tile has no single RGB value.
+        if (name == Constants.NSPatternColorSpace) != (patternImage != nil) { return nil }
+        return self
+    }
     @ObjCMethod("colorUsingType:")
     func usingType(_ type: Int) -> NSColor? {
         if type == colorType() { return self }
@@ -661,6 +667,7 @@ open class NSColor: NSObject {
         return color
     }
     @ObjCMethod("colorSpaceName") func colorSpaceName() -> String {
+        if patternImage != nil { return Constants.NSPatternColorSpace }
         if catalogName != nil { return "NSNamedColorSpace" }
         return extendedRGB ? "NSCustomColorSpace" : Constants.NSCalibratedRGBColorSpace
     }
@@ -669,7 +676,7 @@ open class NSColor: NSObject {
         return extendedRGB ? NSColorSpace.extendedSRGBColorSpace() : NSColorSpace.sRGBColorSpace()
     }
     @ObjCMethod("colorUsingColorSpaceName:device:")
-    func usingColorSpaceName(_ name: NSObject?, device: NSObject?) -> NSColor? { usingColorSpaceName(name) }
+    func usingColorSpaceName(_ name: String?, device: NSObject?) -> NSColor? { usingColorSpaceName(name) }
     @ObjCMethod("type") func colorType() -> Int { patternImage != nil ? 1 : catalogName == nil ? 0 : 2 }
     @ObjCMethod("catalogNameComponent") func catalogNameComponent() -> String? { catalogName }
     @ObjCMethod("colorNameComponent") func colorNameComponent() -> String? { colorName }
