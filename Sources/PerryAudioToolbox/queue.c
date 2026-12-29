@@ -563,6 +563,10 @@ static void destroy_queue(queue *q) {
 }
 
 static void *run(void *argument) {
+    // Host pthreads inherit the creator's %gs on x86_64. Give this worker
+    // its own Darwin TLS before the first listener or buffer callback.
+    void (*prepare)(void) = perry_audio_lookup("/usr/lib/libSystem.B.dylib", "perry_pthread_prepare_current");
+    if (prepare) prepare();
     queue *q = argument;
     pthread_mutex_lock(&q->lock);
     while (!q->quit) {
