@@ -928,6 +928,12 @@ public func CGContextGetTextPosition(_ context: Ref?) -> CGPoint {
 @DarwinC("_CGContextSetTextMatrix")
 public func CGContextSetTextMatrix(_ context: Ref?, _ t: CGAffineTransform) { Contexts.canvas(context)?.setTextMatrix(Double(t.a), Double(t.b), Double(t.c), Double(t.d), Double(t.tx), Double(t.ty)) }
 
+@DarwinC("_CGContextGetTextMatrix")
+public func CGContextGetTextMatrix(_ context: Ref?) -> CGAffineTransform {
+    guard let m = Contexts.canvas(context)?.textMatrixComponents else { return CGAffineTransform(a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0) }
+    return CGAffineTransform(a: CGFloat(m.0), b: CGFloat(m.1), c: CGFloat(m.2), d: CGFloat(m.3), tx: CGFloat(m.4), ty: CGFloat(m.5))
+}
+
 @c(_CGContextShowText)
 public func CGContextShowText(_ context: Ref?, _ text: UnsafePointer<CChar>?, _ length: Int) {
     guard let text else { return }
