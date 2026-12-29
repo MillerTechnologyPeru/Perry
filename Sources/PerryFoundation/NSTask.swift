@@ -75,8 +75,7 @@ enum Tasks {
     /// or a pipe's end (reading for input, writing for output).
     static func descriptor(_ object: id?, input: Bool) -> Int32? {
         guard let object else { return nil }
-        if ObjC.className(object) == "NSPipe" || ObjC.send(object, ObjC.selector("fileHandleForReading")) != nil
-            && ObjC.className(object).hasSuffix("Pipe") {
+        if ObjC.isKind(object, of: NSPipe.objCClass.storage) {
             let handle = ObjC.send(object, ObjC.selector(input ? "fileHandleForReading" : "fileHandleForWriting"))
             return handleDescriptor(handle)
         }
@@ -91,7 +90,7 @@ enum Tasks {
 
     /// The pipe end the parent no longer needs once the child has its copy.
     static func closeChildEnd(_ object: id?, input: Bool) {
-        guard let object, ObjC.className(object).hasSuffix("Pipe") else { return }
+        guard let object, ObjC.isKind(object, of: NSPipe.objCClass.storage) else { return }
         let handle = ObjC.send(object, ObjC.selector(input ? "fileHandleForReading" : "fileHandleForWriting"))
         _ = ObjC.send(handle, ObjC.selector("closeFile"))
     }
