@@ -37,6 +37,10 @@ extension NSObject {
     func sendReadFromData(_ data: NSObject?, _ type: String?, _ error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Bool
     @ObjCMethod("dataOfType:error:")
     func sendDataOfType(_ type: String?, _ error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> NSObject?
+    @ObjCMethod("fileWrapperOfType:error:")
+    func sendFileWrapperOfType(_ type: String?, _ error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> NSObject?
+    @ObjCMethod("writeToURL:options:originalContentsURL:error:")
+    func sendWriteWrapper(_ url: NSObject?, _ options: UInt, _ original: NSObject?, _ error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Bool
     @ObjCMethod("readFromURL:ofType:error:")
     func sendReadFromURL(_ url: NSObject?, _ type: String?, _ error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Bool
     @ObjCMethod("writeToURL:ofType:error:")
@@ -340,6 +344,14 @@ open class NSDocument: NSObject {
         return nil
     }
 
+    @ObjCMethod("fileWrapperOfType:error:")
+    func fileWrapper(ofType type: String?, error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> NSObject? {
+        guard let data = sendDataOfType(type, error),
+              let allocated = Send.object(Classes.named("NSFileWrapper")?.pointer, "alloc"),
+              let wrapper = Send.object(allocated, "initRegularFileWithContents:", data.objcObject) else { return nil }
+        return NSObject(objcObject: wrapper, ownership: .adopt)
+    }
+
     /// Whether the document's class has its own method for a selector.
     private func overrides(_ selector: String) -> Bool {
         Methods.overrides(objcObject, selector, of: NSDocument.objCClass.pointer)
@@ -375,12 +387,23 @@ open class NSDocument: NSObject {
 
     /// The document's contents to a file: through -writeToFile:ofType: when
     /// the class has its own (a document from before Mac OS X 10.4, as
-    /// Xcode's are), else the data of -dataOfType:error:.
+    /// Xcode's are), then a custom file wrapper, else -dataOfType:error:.
     @ObjCMethod("writeToURL:ofType:error:")
     func write(to url: NSObject?, type: String?, error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Bool {
         if overrides("writeToFile:ofType:"), let path = path(url) {
             return unsafeBitCast(ObjCRuntime.msgSend, to: PathWriter.self)(objcObject, ObjCRuntime.selector("writeToFile:ofType:"),
                                                                             path.objCArgument(), type?.objCArgument())
+        }
+        if overrides("fileWrapperOfType:error:") {
+            Trace.log("documents: requesting file wrapper for \(type ?? "nil")")
+            guard let wrapper = self.sendFileWrapperOfType(type, error) else {
+                if error?.pointee == nil { error?.pointee = DocumentError.make(domain: "NSCocoaErrorDomain", code: 512, userInfo: nil).objcObject }
+                return false
+            }
+            Trace.log("documents: writing wrapper to \(path(url) ?? "nil")")
+            // NSFileWrapperWritingAtomic. A document may return a directory
+            // wrapper for a package or a regular file for a flat document.
+            return wrapper.sendWriteWrapper(url, 1, fileURL, error)
         }
         return write(self.sendDataOfType(type, error), toFile: path(url), error: error)
     }
@@ -414,6 +437,7 @@ open class NSDocument: NSObject {
     /// -writeWithBackupToFile:ofType:saveOperation: saves through that.
     @ObjCMethod("saveToURL:ofType:forSaveOperation:error:")
     func save(to url: NSObject?, type: String?, operation: Int, error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Bool {
+        Trace.log("documents: saving \(type ?? "nil") at \(path(url) ?? "nil")")
         let saved: Bool
         if overrides("writeWithBackupToFile:ofType:saveOperation:"), let path = path(url) {
             saved = unsafeBitCast(ObjCRuntime.msgSend, to: PathSaver.self)(
@@ -477,7 +501,14 @@ open class NSDocument: NSObject {
 
     @ObjCMethod("fileNameExtensionForType:saveOperation:")
     func fileNameExtension(for type: String?, operation: Int) -> String? {
-        Documents.declared.first { $0.matches(type) }?.extensions.first { !$0.isEmpty && $0 != "*" }
+        guard let entry = Documents.declared.first(where: { $0.matches(type) }) else { return nil }
+        if let ext = entry.extensions.first(where: { !$0.isEmpty && $0 != "*" }) { return ext }
+        guard let type, entry.contentTypes.contains(type),
+              let symbol = NSWorkspace.typesFunction("_UTTypeCopyPreferredTagWithClass") else { return nil }
+        typealias Tag = @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
+        guard let tag = unsafeBitCast(symbol, to: Tag.self)(type.objCArgument(), "public.filename-extension".objCArgument()) else { return nil }
+        defer { ObjCRuntime.release(tag) }
+        return String(objCArgument: tag)
     }
 
     private func notifySave(_ delegate: NSObject?, selector: ObjCSelector?, saved: Bool, context: UnsafeMutableRawPointer?) {
@@ -752,6 +783,14 @@ open class NSDocumentController: NSObject {
                 }
             }
             return first.name
+        }
+        // Modern applications declare LSItemContentTypes without listing
+        // extensions. Prefer an exact UTI to a broader type such as public.data.
+        let workspace = NSWorkspace.sharedWorkspace()
+        if let path = documentURL?.path(), let identifier = workspace.type(ofFile: path, error: nil) {
+            let types = Documents.declared.flatMap(\.contentTypes)
+            if types.contains(identifier) { return identifier }
+            if let type = types.first(where: { workspace.type(identifier, conformsTo: $0) }) { return type }
         }
         if let any = defaultType() ?? Documents.declared.first?.name { return any }
         // NSFileReadUnknownError.
