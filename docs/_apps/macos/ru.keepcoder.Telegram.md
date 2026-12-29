@@ -25,6 +25,31 @@ reports:
     level: 1
     source: body
     notes: Opens a blank window with a menu bar and crashes before sign-in on a background thread.
+  - pr: 988
+    date: 2026-12-29
+    perry: "9bf70f98"
+    platform: macos
+    cpu: x86_64
+    app_version: "13.5.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: The offline sign-in window switches between QR instructions and the phone form. Both screens show upright text. Authentication and messaging remain untested.
 ---
 
 The Intel slice of the native macOS download from telegram.org (build
@@ -34,3 +59,18 @@ runtime came from [run 52414700259](https://github.com/MillerTechnologyPeru/Perr
 The app gets past IOSurface creation and concurrent bundle lookups. The
 log reports an unresolved Swift NSSet initializer. A worker then calls
 address zero with Telegram+0x5989 on the stack. No login prompt appeared.
+
+## Sign-in retest in #988
+
+The same Intel build reached the QR instructions in a fresh offline
+profile with the standard Swift runtime from the run above. Clicking
+Log in by phone number opened the form. Log in by QR Code returned to
+the instructions. The QR area showed a spinner offline, and the phone
+prompt had a missing glyph after “country code”. No account details
+were entered.
+
+With the flat runtime used for Ghostty in #987, the instructions were
+upside down before the layer orientation fix and upright afterwards.
+The retest left Objective-C selector continuation off. Function
+continuation was still needed for `proc_pidinfo`,
+`SecTrustedApplicationCreateFromPath` and the Swift NSSet initializer.

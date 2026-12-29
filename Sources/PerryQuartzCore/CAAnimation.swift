@@ -12,6 +12,7 @@ import QuartzCorePrivate
 
 final class AnimationState {
     var values: [String: NSObject] = [:]
+    var frameRateRange = CAFrameRateRange(minimum: 0, maximum: 0, preferred: 0)
     var duration = 0.0
     var delegate: NSObject?
     var timingFunction: CAMediaTimingFunction?
@@ -65,11 +66,18 @@ open class CAAnimation: NSObject, CAMediaTimingProtocol {
 
     @ObjCClassMethod("animation") static func animation(_ cls: ObjCClass) -> NSObject { cls.object.allocated().initialized() }
 
+    @ObjCMethod("preferredFrameRateRange", types: "{CAFrameRateRange=fff}16@0:8")
+    func preferredFrameRateRange() -> CAFrameRateRange { state.frameRateRange }
+
+    @ObjCMethod("setPreferredFrameRateRange:", types: "v28@0:8{CAFrameRateRange=fff}16")
+    func setPreferredFrameRateRange(_ range: CAFrameRateRange) { state.frameRateRange = range }
+
     /// A copy of the same class with the same settings, as a layer keeps.
     @ObjCMethod("copyWithZone:")
     func copy(zone: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
         let copy = NSObject(ObjCRuntime.objectClass(objcObject)!).allocated().initialized().unsafeCast(to: CAAnimation.self)
         let (from, to) = (state, copy.state)
+        to.frameRateRange = from.frameRateRange
         (to.values, to.duration, to.delegate, to.timingFunction) = (from.values, from.duration, from.delegate, from.timingFunction)
         (to.removedOnCompletion, to.repeatCount, to.repeatDuration, to.autoreverses) = (from.removedOnCompletion, from.repeatCount,
                                                                                       from.repeatDuration, from.autoreverses)

@@ -76,6 +76,7 @@ final class LayerState {
     /// Whether the sublayers' y runs the other way from the layer's
     /// surroundings. A view decides for its own layer, whatever is set.
     var geometryFlipped = false
+    var doubleSided = true
     /// CAAutoresizingMask, kept as set: layers here are not laid out by it.
     var explicitlySetKeys: Set<String> = []
     var autoresizingMask: UInt32 = 0
@@ -253,6 +254,7 @@ final class LayerState {
         (copy.contentsCDRStrength, copy.contentsEDRStrength) = (contentsCDRStrength, contentsEDRStrength)
         (copy.bounds, copy.position, copy.anchorPoint, copy.zPosition) = (bounds, position, anchorPoint, zPosition)
         (copy.transform3D, copy.sublayerTransform, copy.hidden, copy.opacity) = (transform3D, sublayerTransform, hidden, opacity)
+        copy.doubleSided = doubleSided
         (copy.geometryFlipped, copy.autoresizingMask) = (geometryFlipped, autoresizingMask)
         copy.explicitlySetKeys = explicitlySetKeys
         (copy.beginTime, copy.timeOffset, copy.speed) = (beginTime, timeOffset, speed)
@@ -449,6 +451,23 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
     @ObjCMethod("setHidden:") func setHidden(_ hidden: Bool) { change("hidden") { state.hidden = hidden } }
     @ObjCMethod("autoresizingMask") func autoresizingMask() -> UInt32 { state.autoresizingMask }
     @ObjCMethod("setAutoresizingMask:") func setAutoresizingMask(_ mask: UInt32) { state.autoresizingMask = mask }
+    @ObjCMethod("isDoubleSided") func isDoubleSided() -> Bool { state.doubleSided }
+    @ObjCMethod("setDoubleSided:") func setDoubleSided(_ flag: Bool) { change("doubleSided") { state.doubleSided = flag } }
+
+    /// Follow the same inherited orientation as the display list. A view
+    /// establishes an absolute direction, independent of its ancestors.
+    @ObjCMethod("contentsAreFlipped")
+    func contentsAreFlipped() -> Bool {
+        var flipped = false
+        var current: LayerState? = state
+        while let layer = current {
+            flipped = layer.flipsSublayers(inherited: false) != flipped
+            if layer.viewSublayerGeometryFlipped != nil { break }
+            current = layer.superlayer.map(CALayer.state(of:))
+        }
+        return flipped
+    }
+
     @ObjCMethod("isGeometryFlipped") func isGeometryFlipped() -> Bool { state.geometryFlipped }
     @ObjCMethod("setGeometryFlipped:") func setGeometryFlipped(_ flipped: Bool) { change("geometryFlipped") { state.geometryFlipped = flipped } }
     @ObjCMethod("opacity") func opacity() -> Float { state.opacity }
