@@ -71,6 +71,7 @@ open class NSScreen: NSObject {
     @ObjCMethod("lastDisplayUpdateTimestamp") func lastDisplayUpdateTimestamp() -> Double { Clock.now }
     /// NSWindowDepth: 24 bits of RGB.
     @ObjCMethod("depth") func depth() -> Int32 { 0x208 }
+    @ObjCMethod("supportedWindowDepths") func supportedWindowDepths() -> UnsafePointer<Int32>? { NSAvailableWindowDepths() }
     @ObjCMethod("colorSpace") func colorSpace() -> NSObject? { nil }
     @ObjCMethod("safeAreaInsets") func safeAreaInsets() -> NSEdgeInsets { NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0) }
     @ObjCMethod("auxiliaryTopLeftArea") func auxiliaryTopLeftArea() -> CGRect { .zero }
