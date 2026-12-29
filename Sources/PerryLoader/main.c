@@ -119,6 +119,28 @@ static void enter_container(const perry_bundle *bundle) {
     setenv("TMPDIR", tmp, 1);
 }
 
+// macOS 10.14.4 introduced the system Swift runtime. Apps targeting
+// earlier systems can carry the back-deployed Swift 5 runtime from the
+// 10.14 SDK, which aborts at startup on 10.14.4 or later. Only choose
+// the older OS when that copy actually loaded from the app bundle.
+static void select_swift_os_version(const perry_loader *loader, const perry_image *main_image) {
+    const uint32_t mojave = (10u << 16) | (14u << 8);
+    if (!loader->bundle_path || main_image->platform != PLATFORM_MACOS ||
+        main_image->minos >= mojave + 4 || getenv("PERRY_OS_VERSION"))
+        return;
+    size_t length = strlen(loader->bundle_path);
+    for (const perry_image *lib = loader->images; lib; lib = lib->next) {
+        if (lib->sdk == mojave && lib->install_name &&
+            !strcmp(lib->install_name, "@rpath/libswiftCore.dylib") &&
+            perry_image_section(lib, "__TEXT", "__swift5_types") &&
+            !strncmp(lib->path, loader->bundle_path, length) && lib->path[length] == '/') {
+            perry_trace(PERRY_TRACE_LOAD, "using macOS 10.14.3 for bundled %s", lib->path);
+            setenv("PERRY_OS_VERSION", "10.14.3", 0);
+            return;
+        }
+    }
+}
+
 // iOS starts an app with / as its working directory, and apps count on it:
 // some open their files by paths with no leading slash. So that the paths a
 // user gave in settings still name what they did where perry was run, they
@@ -441,6 +463,7 @@ int main(int argc, char **argv) {
         return 0;
     }
 
+    select_swift_os_version(&loader, image);
     if (has_bundle && bundle.identifier && !by_path)
         enter_container(&bundle);
     if (has_bundle && !by_path && (image->platform == PLATFORM_IOS || image->platform == PLATFORM_IOSSIMULATOR) &&
