@@ -643,6 +643,13 @@ final class EventState {
     var location = CGPoint(x: 0, y: 0)
     var flags: UInt64 = 0
     var fields: [UInt32: Int64] = [:]
+    /// When it happened: nanoseconds since the system started, as
+    /// CGEventGetTimestamp counts them. An event made here is of now.
+    var timestamp: UInt64 = {
+        var time = timespec()
+        clock_gettime(CLOCK_MONOTONIC, &time)
+        return UInt64(time.tv_sec) * 1_000_000_000 + UInt64(time.tv_nsec)
+    }()
 
     /// The event flattened, as CGEventCreateData gives it: "PCGE", a
     /// version, the type, the flags, the location's coordinates as doubles,
@@ -785,6 +792,8 @@ public func CGGetLastMouseDelta(_ deltaX: UnsafeMutablePointer<Int32>?, _ deltaY
 public func CGEventSetIntegerValueField(_ object: Ref?, _ field: UInt32, _ value: Int64) { CGEventObject.states[object]?.fields[field] = value }
 @c(_CGEventGetIntegerValueField)
 public func CGEventGetIntegerValueField(_ object: Ref?, _ field: UInt32) -> Int64 { CGEventObject.states[object]?.fields[field] ?? 0 }
+@c(_CGEventGetTimestamp) public func CGEventGetTimestamp(_ object: Ref?) -> UInt64 { CGEventObject.states[object]?.timestamp ?? 0 }
+@c(_CGEventSetTimestamp) public func CGEventSetTimestamp(_ object: Ref?, _ timestamp: UInt64) { CGEventObject.states[object]?.timestamp = timestamp }
 @c(_CGEventSetType) public func CGEventSetType(_ object: Ref?, _ type: UInt32) { CGEventObject.states[object]?.type = type }
 @c(_CGEventPost) public func CGEventPost(_ tap: UInt32, _ object: Ref?) {}
 
