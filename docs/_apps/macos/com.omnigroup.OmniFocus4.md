@@ -17,7 +17,41 @@ reports:
     level: 2
     source: body
     notes: Shows its SwiftUI welcome window in Dark Aqua, and Continue steps through its three pages to Set Up. The welcome pictures are missing and each page's text is cut off at the end.
+  - pr: 957
+    date: 2026-12-29
+    perry: "abf78b65"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.9.3"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_OBJC_UNRECOGNIZED=continue"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 1
+    source: body
+    notes: Resolves framework colors but aborts while resolving WelcomeView.Body in macOS SwiftUI. With the alternate SwiftUI library the File menu opens over a blank window.
 ---
+
+### 4.9.3
+
+The Intel build passes the lookup of named colors in OmniFocusUI.framework.
+The macOS SwiftUI library from [run 52414700259](https://github.com/MillerTechnologyPeru/Perry/actions/runs/52414700259)
+lacks the `TabView` type descriptor and selection initializer.
+
+A second test used the same x86_64 Mac executable and a flat runtime
+directory containing the files from `platforms/maccatalyst` and the
+remaining files from `platforms/macos` in that artifact. This resolved
+both imports. The File menu opened, but the welcome area remained empty
+even after resizing. Setup was not reached.
+
+### 4.10.2
 
 OmniFocus's first-run window is a SwiftUI `WelcomeView` in an
 `NSHostingView`, inside a window controller whose nib comes from
