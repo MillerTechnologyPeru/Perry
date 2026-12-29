@@ -1447,6 +1447,16 @@ static void load_dependencies(perry_loader *loader, perry_image *image) {
             dep->image = find_loaded(loader, swift_path);
             if (!dep->image)
                 dep->image = load_image(loader, swift_path);
+#if defined(__x86_64__)
+            // Older Mac apps bind Swift URL initializers to the overlay.
+            // Look in the Foundation provider after the loaded overlay,
+            // whose URL conversions the provider uses.
+            if (dep->image && loader->main_image->platform == PLATFORM_MACOS &&
+                strcmp(name, SWIFT_LIBRARY_DIR "libswiftFoundation.dylib") == 0) {
+                dep->provider = perry_find_provider(loader, FRAMEWORKS_DIR "Foundation.framework/Foundation");
+                continue;
+            }
+#endif
             // A framework with Swift code (StoreKit's) may have Objective-C
             // classes of a provider too: lookups try the image, then it.
             if (name[0] == '/')
