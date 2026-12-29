@@ -79,6 +79,9 @@ int setsockopt(int, int, int, const void *, unsigned int);
 int getsockopt(int, int, int, void *, unsigned int *);
 int close(int);
 #define AF_UNIX 1
+#define SOL_LOCAL 0
+#define LOCAL_PEERCRED 1
+#define LOCAL_PEERPID 2
 #define SOCK_STREAM 1
 #define SOL_SOCKET 0xffff
 #define SO_RCVTIMEO 0x1006
@@ -229,6 +232,19 @@ static void sockets(void) {
         printf("socketpair failed\n");
         return;
     }
+    // A Unix stream pair has peer credentials. SOL_LOCAL shares level
+    // zero with IPv4, whose first two options return different layouts.
+    struct { unsigned version, uid; short count; unsigned groups[16]; } peer;
+    unsigned length = sizeof(peer);
+    if (getsockopt(pair[0], SOL_LOCAL, LOCAL_PEERCRED, &peer, &length) != 0 ||
+        length != sizeof(peer) || peer.version != 0 || peer.count < 1 || peer.count > 16)
+        printf("invalid peer credentials\n");
+    int pid = 0;
+    length = sizeof(pid);
+    if (getsockopt(pair[1], SOL_LOCAL, LOCAL_PEERPID, &pid, &length) != 0 ||
+        length != sizeof(pid) || pid <= 0)
+        printf("invalid peer pid\n");
+
     struct timeval timeout = { 2, 500000 }, read_back = { 0, 0 };
     unsigned int size = sizeof(read_back);
     setsockopt(pair[0], SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
