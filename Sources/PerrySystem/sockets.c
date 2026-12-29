@@ -7,6 +7,7 @@
 // message flags, and struct addrinfo puts ai_canonname before ai_addr.
 // Every address crossing the boundary is converted.
 
+#define _GNU_SOURCE
 #include "PerrySystem.h"
 
 #include <arpa/inet.h>
@@ -43,6 +44,9 @@ enum {
     DARWIN_AF_UNIX = 1,
     DARWIN_AF_INET = 2,
     DARWIN_AF_INET6 = 30,
+    DARWIN_SOL_LOCAL = 0,
+    DARWIN_LOCAL_PEERCRED = 1,
+    DARWIN_LOCAL_PEERPID = 2,
     DARWIN_SOL_SOCKET = 0xffff,
     DARWIN_IPV6_V6ONLY = 27,
     DARWIN_IP_BOUND_IF = 25,
@@ -564,8 +568,56 @@ int darwin_setsockopt(int socket, int level, int name, const void *value, sockle
     return setsockopt(socket, level, name, value, length);
 }
 
+// Darwin returns a version-zero xucred with the effective group first.
+// Use the credentials recorded by the kernel when the peer connected.
+static int local_peer_option(int socket, int name, void *value, socklen_t *length) {
+    struct ucred peer;
+    socklen_t size = sizeof(peer);
+    if (getsockopt(socket, SOL_SOCKET, SO_PEERCRED, &peer, &size) != 0)
+        return -1;
+    if (size != sizeof(peer) || peer.pid <= 0)
+        return fail(ENOTCONN);
+    if (!value || !length)
+        return fail(EFAULT);
+
+    struct {
+        uint32_t version, uid;
+        int16_t ngroups;
+        uint16_t padding;
+        uint32_t groups[16];
+    } cred = { .uid = peer.uid, .ngroups = 1, .groups = { peer.gid } };
+    const void *result = &peer.pid;
+    size = sizeof(peer.pid);
+    if (name == DARWIN_LOCAL_PEERCRED) {
+#ifdef SO_PEERGROUPS
+        gid_t groups[16];
+        socklen_t bytes = sizeof(groups);
+        if (getsockopt(socket, SOL_SOCKET, SO_PEERGROUPS, groups, &bytes) == 0) {
+            for (unsigned i = 0; i < bytes / sizeof(gid_t) && cred.ngroups < 16; i++)
+                if (groups[i] != peer.gid)
+                    cred.groups[cred.ngroups++] = groups[i];
+        }
+#endif
+        result = &cred;
+        size = sizeof(cred);
+    }
+    if (*length > size)
+        *length = size;
+    memcpy(value, result, *length);
+    return 0;
+}
+
 int darwin_getsockopt(int socket, int level, int name, void *value, socklen_t *length) DARWIN_SYMBOL(getsockopt);
 int darwin_getsockopt(int socket, int level, int name, void *value, socklen_t *length) {
+    // SOL_LOCAL shares its number with IPPROTO_IP.
+    if (level == DARWIN_SOL_LOCAL && (name == DARWIN_LOCAL_PEERCRED || name == DARWIN_LOCAL_PEERPID)) {
+        int family;
+        socklen_t size = sizeof(family);
+        if (getsockopt(socket, SOL_SOCKET, SO_DOMAIN, &family, &size) != 0)
+            return -1;
+        if (family == AF_UNIX)
+            return local_peer_option(socket, name, value, length);
+    }
     if (is_bound_interface(level, name)) {
         int bound = 0;
         socklen_t size = sizeof(bound);
