@@ -73,6 +73,30 @@ reports:
     level: 3
     source: body
     notes: The bundled plugin starts and Choose Media Files opens with default selector handling. Selecting a local FLAC crashes before playback. Preferences also crashes.
+  - pr: 991
+    date: 2026-12-29
+    perry: "cc7bcefd"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.5.1"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "SDL_FILE_DIALOG_DRIVER=zenity"
+      - "GDK_BACKEND=x11"
+      - "GSK_RENDERER=cairo"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 3
+    source: body
+    notes: The welcome window and Open URL dialog open with default error handling. Launching with a local MP4 aborts before playback in Swift Foundation.
 ---
 
 The Intel slice of the official 1.5.1 DMG ran under Xvfb with PerryCFNetwork
@@ -107,3 +131,14 @@ traps while the window is being built.
 
 In a second session, selecting a silent FLAC reaches the missing Swift
 Foundation `URL(resolvingAliasFileAt:options:)` initializer and crashes.
+
+## Display and LuaJIT retest in #991
+
+The Intel build opens its welcome window with both continuation flags
+unset. Clicking Open URL opens the address and authentication fields.
+No address or credentials were submitted. This run used a fresh home,
+isolated networking and no Linux WPE backend.
+
+A separate launch with an eight-second silent 640 × 360 MP4 stops at
+Swift Foundation’s missing `URL(resolvingAliasFileAt:options:)`
+initializer before displaying a video frame.

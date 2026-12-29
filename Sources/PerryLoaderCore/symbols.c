@@ -664,6 +664,13 @@ static bool provider_lookup(perry_loader *loader, perry_provider *provider, cons
     Dl_info info;
     if (sym && (!dladdr(sym, &info) || info.dli_fbase != provider->base))
         sym = NULL;
+#if defined(__x86_64__)
+    if (!sym && (strcmp(name, "___register_frame") == 0 || strcmp(name, "___deregister_frame") == 0)) {
+        char short_name[256];
+        if (provider_short_name(provider->install_name, short_name, sizeof(short_name)) && strcmp(short_name, "System") == 0)
+            sym = strcmp(name, "___register_frame") == 0 ? perry_register_frame : perry_deregister_frame;
+    }
+#endif
     // Symbols the provider defines at run time, such as Swift constants.
     if (!sym && provider->symbol)
         sym = provider->symbol(name);

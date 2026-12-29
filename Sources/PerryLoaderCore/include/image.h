@@ -240,6 +240,11 @@ void perry_apply_fixups(perry_loader *loader, perry_image *image);
 // in it. After its fixups, which bind its personality routines.
 void perry_register_unwind_info(perry_image *image);
 
+#if defined(__x86_64__)
+void perry_register_frame(const uint8_t *fde);
+void perry_deregister_frame(const uint8_t *fde);
+#endif
+
 // Symbol resolution (symbols.c)
 typedef struct perry_symbol {
     void *address;
