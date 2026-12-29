@@ -335,6 +335,19 @@ public func IORegistryEntrySearchCFProperty(_ entry: Handle, _ plane: UnsafePoin
     return nil
 }
 
+// A display service may be the display itself or its framebuffer.
+// Virtual screens with no registry service have no display dictionary.
+@c(_IODisplayCreateInfoDictionary)
+public func IODisplayCreateInfoDictionary(_ service: Handle, _ options: UInt32) -> UnsafeMutableRawPointer? {
+    guard service != 0, let entry = Registry.entry(service) else { return nil }
+    func isDisplay(_ item: RegistryEntry) -> Bool {
+        item.className == "IODisplay" || item.className == "AppleDisplay" || item.className == "AppleBacklightDisplay"
+    }
+    let display = isDisplay(entry) ? entry : Registry.children(of: service).compactMap(Registry.entry).first(where: isDisplay)
+    guard let display else { return nil }
+    return ObjCRuntime.retain(NSMutableDictionary.of(display.properties()).objcObject)
+}
+
 @c(_IORegistryEntryCreateCFProperties)
 public func IORegistryEntryCreateCFProperties(_ entry: Handle, _ properties: UnsafeMutablePointer<UnsafeMutableRawPointer?>?,
                                               _ allocator: UnsafeRawPointer?, _ options: UInt32) -> Int32 {
