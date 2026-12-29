@@ -1110,6 +1110,10 @@ open class NSButtonCell: NSActionCell {
     @ObjCMethod("_buttonImageSource") func buttonImageSource() -> NSObject? { imageSource }
     @ObjCMethod("_setButtonImageSource:") func setButtonImageSource(_ source: NSObject?) { imageSource = source }
     var showsBorderOnlyWhileMouseInside = false
+    private var buttonBackgroundColor: NSColor?
+    @ObjCMethod("backgroundColor") func cellBackgroundColor() -> NSColor? { buttonBackgroundColor }
+    @ObjCMethod("setBackgroundColor:") func setBackgroundColor(_ value: NSColor?) { buttonBackgroundColor = value; changed() }
+
     var bezelColor: NSColor?
     var attributedTitle: NSObject?
     /// What an archive held that the cell keeps only in part (the flags
@@ -1315,6 +1319,7 @@ open class NSButtonCell: NSActionCell {
     override func copyValues(to copy: NSCell) {
         super.copyValues(to: copy)
         guard let copy = copy.as(NSButtonCell.self) else { return }
+        copy.buttonBackgroundColor = buttonBackgroundColor
         copy.stateStyleMask = stateStyleMask
         copy.drawsBackground = drawsBackground
         copy.setMaximumNumberOfLines(maximumNumberOfLines())
@@ -1347,6 +1352,12 @@ open class NSButtonCell: NSActionCell {
     @ObjCMethod("drawWithFrame:inView:")
     override func draw(withFrame frame: CGRect, in view: NSView?) {
         guard !transparent, let context = NSGraphicsContext.currentCG else { return }
+        if !bordered, drawsBackground, let buttonBackgroundColor {
+            CG.saveGState(context)
+            CG.setFill(context, buttonBackgroundColor)
+            CG.fillRect(context, frame)
+            CG.restoreGState(context)
+        }
         if isCheckLike {
             drawCheck(frame, context: context)
             return
