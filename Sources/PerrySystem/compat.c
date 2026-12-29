@@ -201,6 +201,9 @@ void *darwin_signal(int number, void *handler) {
     return previous.handler;
 }
 
+void *darwin_bsd_signal(int number, void *handler) DARWIN_SYMBOL(bsd_signal);
+void *darwin_bsd_signal(int number, void *handler) { return darwin_signal(number, handler); }
+
 int darwin_raise(int signal) DARWIN_SYMBOL(raise);
 int darwin_raise(int signal) {
     int linux_signal = perry_signal_to_linux(signal);
@@ -1013,6 +1016,9 @@ int darwin_tcflush(int fd, int queue) {
     }
     return tcflush(fd, queue - 1);
 }
+
+char *darwin_ttyname(int fd) DARWIN_SYMBOL(ttyname);
+char *darwin_ttyname(int fd) { return ttyname(fd); }
 
 /// A terminal's name into the caller's buffer; the error is returned, in
 /// Darwin's numbers.
