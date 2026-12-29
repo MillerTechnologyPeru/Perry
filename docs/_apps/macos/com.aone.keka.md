@@ -48,7 +48,44 @@ reports:
     level: 3
     source: body
     notes: Keka creates a ZIP and extracts ZIP and tar.gz archives with a scripted file chooser. Password labels are clipped, the file viewer is unavailable and notification delivery is unverified.
+  - pr: 973
+    date: 2026-12-29
+    perry: "806c5770"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.6.8"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "SDL_FILE_DIALOG_DRIVER=zenity"
+      - "PERRY_APPKIT_OPEN=/workspace/kezip2/files.zip"
+      - "PERRY_TASK_TRACE=1"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 3
+    source: body
+    notes: ZIP creation and extraction finish with default selector handling and a scripted destination chooser. The file viewer is unavailable and sounds remain silent.
 ---
+
+## ZIP retest in #973
+
+The Intel app received `/workspace/kezip2/files` via `PERRY_APPKIT_OPEN`
+on the first launch and the resulting ZIP on the second. Each run used a
+fresh offline profile and a scripted Zenity destination. The previous
+build stopped on `setQualityOfService:` with default selector handling.
+Both progress windows now appear and the helpers exit successfully.
+
+The archive passed `unzip -t`. A recursive comparison of the extracted
+tree matched the original 32 MiB binary and both text files, including
+`café.txt` in a directory with a space. Native destination selection and
+desktop notification presentation remain unverified.
+
 
 ## December 29
 

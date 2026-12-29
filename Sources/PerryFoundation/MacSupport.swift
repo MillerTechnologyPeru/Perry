@@ -215,6 +215,17 @@ open class NSUserNotification: NSObject {
     @ObjCMethod("init")
     public required override init() { super.init() }
 
+    @ObjCMethod("copyWithZone:")
+    func copy(zone: UnsafeMutableRawPointer?) -> NSUserNotification {
+        let copy = NSUserNotification()
+        for (key, value) in values { copy.set(key, value) }
+        copy.actionButton = actionButton
+        copy.hasReplyButton = hasReplyButton
+        copy.presented = presented
+        copy.activation = activation
+        return copy
+    }
+
     private func get(_ key: String) -> UnsafeMutableRawPointer? { values[key] }
     private func set(_ key: String, _ value: UnsafeMutableRawPointer?) {
         if let old = values[key] { ObjC.release(old) }
