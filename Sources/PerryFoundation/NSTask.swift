@@ -112,6 +112,11 @@ enum Tasks {
 
 @ObjCClass("NSTask")
 open class NSTask: NSObject {
+    // A scheduling hint, as on NSThread. The host schedules the child.
+    var qualityOfService = -1
+    @ObjCMethod("qualityOfService") func taskQualityOfService() -> Int { qualityOfService }
+    @ObjCMethod("setQualityOfService:") func setQualityOfService(_ value: Int) { qualityOfService = value }
+
     var launchPath: String?
     var arguments: id?
     var environment: id?
