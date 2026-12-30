@@ -59,6 +59,13 @@ public func LSCopyDefaultApplicationURLForContentType(_ type: UnsafeMutableRawPo
     return nil
 }
 
+/// PyObjC imports this private enumeration entry point during CoreServices
+/// setup. With no Launch Services database the caller owns an empty array.
+@c(__LSCopyAllApplicationURLs)
+public func copyAllApplicationURLs(_ urls: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) {
+    urls?.pointee = NSMutableArray.empty().objCOwnedReturnValue()
+}
+
 @c(_LSCopyApplicationURLsForURL)
 public func LSCopyApplicationURLsForURL(_ url: UnsafeMutableRawPointer?, _ roles: UInt32) -> UnsafeMutableRawPointer? { nil }
 
