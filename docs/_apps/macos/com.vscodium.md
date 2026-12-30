@@ -684,6 +684,34 @@ reports:
     level: 3
     source: body
     notes: Main-queue work runs while blocks keep rescheduling. Draft backup and tab closing still timed out.
+  - pr: 1161
+    date: 2026-12-30
+    perry: "c415c7c8"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "notes.txt"
+    level: 3
+    source: body
+    notes: Polling finds the remaining notifications after a partial batch. The initial save worked but live reload missed an atomic replacement.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -1199,3 +1227,27 @@ The separate --plain-text --reload run timed out on its first save.
 After 60 seconds the file still contained only Plan and Café, without
 the appended Saved line. Live reload was not reached. The queue fix
 alone does not resolve these editor stalls.
+
+
+## Polling a partially drained kqueue (#1161)
+
+The Intel Mac fixture `Tests/Fixtures/kqueue_poll_batch.c` requests
+one event at a time. After receiving one of two user notifications,
+polling the queue should show the remaining event. The test repeats
+this with simultaneous read and write readiness on a socket. In ten
+baseline runs, both checks failed. In ten runs with the updated
+runtime, both passed and the queue stopped reporting readiness once
+drained. The existing capacity and four vnode fixtures passed too.
+
+In the offline `--plain-text --reload` test, one baseline profile
+picked up Rivers, Mountains and Forests and saved the final UTF-8
+file with Reviewed appended. On the updated runtime the first save
+reached disk in 2 seconds and the editor marked it clean in 4.4
+seconds. Rivers appeared, but the editor still showed Rivers after
+the 20-second wait for Mountains. The change to polling has no
+confirmed effect on these intermittent stalls.
+
+Both baseline and both updated profiles displayed the dirty draft in
+the recovery test. None produced a complete backup within 90 seconds,
+so the test did not reach relaunch. One baseline run used trace logging.
+I did not retest the equal-size overwrite reported in #1144.
