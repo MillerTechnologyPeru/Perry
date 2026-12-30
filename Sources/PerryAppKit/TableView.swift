@@ -544,9 +544,12 @@ open class NSTableView: NSControl {
     /// Each row's height from the delegate, when it gives them.
     private func measureRows() {
         var geometry = rowsGeometry
-        let measured = Send.responds(delegateObject, "tableView:heightOfRow:") || hasDelegateHeights
-        geometry.measure(rowCount: rowCount, height: measured ? { [unowned self] row in self.heightFromDelegate(row: row).map { Double($0) } } : nil)
+        geometry.measure(rowCount: rowCount, height: measuresRowHeights ? { [unowned self] row in self.heightFromDelegate(row: row).map { Double($0) } } : nil)
         rowGeometry = geometry
+    }
+
+    private var measuresRowHeights: Bool {
+        hasDelegateHeights || Send.responds(delegateObject, "tableView:heightOfRow:")
     }
 
     var hasDelegateHeights: Bool { false }
@@ -588,7 +591,17 @@ open class NSTableView: NSControl {
 
     @ObjCMethod("setFrameSize:")
     override func setFrameSize(_ size: CGSize) {
+        let widthChanged = frame.width != size.width
         super.setFrameSize(size)
+        // A delegate can measure wrapped text using the table's frame. The
+        // first reload may precede the clip view assigning its final width.
+        if widthChanged, loaded, rowCount > 0, measuresRowHeights {
+            measureRows()
+            if let clip = superview?.as(NSClipView.self) {
+                super.setFrameSize(CGSize(width: frame.width, height: max(rowsHeight, clip.bounds.height)))
+            }
+            updateRowViews()
+        }
         for (row, rowView) in rowViews { placeRowView(rowView, row: row) }
     }
 
