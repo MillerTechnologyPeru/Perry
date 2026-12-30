@@ -755,8 +755,28 @@ open class NSStackView: NSView {
             let all = leastHugging(Array(shown.indices.filter { !fixed(shown[$0]) }))
             flexible = all.count == shown.count ? [shown.count - 1] : all
         }
+        // A flexible field's fitting width can be its archived frame.
+        // If a label needs more room, give up that spare length before
+        // letting the row overflow. Respect required minimum dimensions.
+        var lengths = sizes.map { horizontal ? $0.width : $0.height }
+        if distribution == 0, used > length {
+            var excess = used - length
+            for index in stretchy.sorted(by: { shown[$0].compressionResistance[axis] < shown[$1].compressionResistance[axis] }) {
+                let view = shown[index]
+                var minimum: CGFloat = 0
+                for constraint in view.constraints where constraint.firstItem?.objcObject == view.objcObject &&
+                    constraint.secondItem == nil && constraint.relation == 1 && constraint.priority >= 1000 &&
+                    constraint.firstAttribute == (horizontal ? 7 : 8) {
+                    minimum = max(minimum, constraint.constant)
+                }
+                let reduction = min(excess, max(0, lengths[index] - minimum))
+                lengths[index] -= reduction
+                excess -= reduction
+                if excess <= 0 { break }
+            }
+        }
         for (index, (view, size)) in zip(shown, sizes).enumerated() {
-            var along = horizontal ? size.width : size.height
+            var along = lengths[index]
             if distribution == 0, used < length, flexible.contains(index) {
                 along += ((length - used) / CGFloat(max(1, flexible.count))).rounded(.down)
             }
