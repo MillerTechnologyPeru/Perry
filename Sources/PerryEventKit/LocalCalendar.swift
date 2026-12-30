@@ -1,11 +1,13 @@
 import FoundationEssentials
 import Glibc
+import PerryDesktopNotifications
 
 // Explicit opt-in to a private local calendar. A calendar import always
 // takes precedence and never becomes writable.
 final class LocalCalendar: Sendable {
     static let shared = LocalCalendar()
     private let directory: String
+    private let reminders: LocalReminders?
 
     private init?() {
         guard getenv("PERRY_EVENTKIT_ICS") == nil, let raw = getenv("PERRY_EVENTKIT_LOCAL_DIR"),
@@ -15,6 +17,14 @@ final class LocalCalendar: Sendable {
         guard lstat(directory, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
               info.st_uid == geteuid(), info.st_mode & 0o022 == 0,
               access(directory, R_OK | W_OK | X_OK) == 0 else { return nil }
+        let enabled = getenv("PERRY_USER_NOTIFICATIONS_DESKTOP").map { String(cString: $0) != "0" } ?? true
+        reminders = enabled ? LocalReminders() : nil
+        refreshReminders()
+    }
+
+    private func refreshReminders() {
+        guard let reminders else { return }
+        Task.detached { await reminders.refresh(self) }
     }
 
     struct Item: Codable {
@@ -73,11 +83,18 @@ final class LocalCalendar: Sendable {
         return items
     }
 
-    func events(from lower: Double?, to upper: Double?) -> [Item] {
+    func events(from lower: Double?, to upper: Double?, forReminders: Bool = false) -> [Item] {
         guard let items = accessItems() else { return [] }
         var budget = 8192
         var result: [Item] = []
         for item in items {
+            var lower = lower, upper = upper
+            if forReminders {
+                // Expand by fire time, including events starting after the window.
+                guard let offsets = item.alarmOffsets, let first = offsets.min(), let last = offsets.max() else { continue }
+                lower = lower.map { $0 - last }
+                upper = upper.map { $0 - first }
+            }
             guard let rule = item.rule else { result.append(item); continue }
             // A predicate without dates cannot safely expand an open series.
             guard let lower, let upper, lower.isFinite, upper.isFinite, lower < upper,
@@ -107,7 +124,7 @@ final class LocalCalendar: Sendable {
 
     func store(_ item: Item, existing: Bool, remove: Bool, future: Bool = false) -> Bool {
         guard remove || item.valid else { return false }
-        return accessItems { items in
+        let changed = accessItems { items in
             if let index = items.firstIndex(where: { $0.id == item.id }) {
                 guard existing else { return false }
                 if let rule = items[index].rule {
@@ -144,6 +161,8 @@ final class LocalCalendar: Sendable {
             }
             return true
         } != nil
+        if changed { refreshReminders() }
+        return changed
     }
 }
 
@@ -168,5 +187,41 @@ extension ICalendar.Rule {
               (0...512).contains(count), until?.isFinite != false else { return nil }
         return Self(frequency: frequency, interval: interval, count: count,
                     until: until.map { Date(timeIntervalSince1970: $0) }, weekdays: [], weekStart: 2)
+    }
+}
+
+// One scheduler per local calendar while the host process is alive.
+// Re-read on every wake so deleted occurrences cannot fire from stale timers.
+private actor LocalReminders {
+    private var checkedThrough = Date().timeIntervalSince1970
+    private var wake: Task<Void, Never>?
+    private lazy var desktop = DesktopNotifications { _, _ in }
+
+    func refresh(_ calendar: LocalCalendar) {
+        wake?.cancel()
+        let now = Date().timeIntervalSince1970
+        let horizon = now + 3600
+        var next = horizon
+        let since = max(checkedThrough, now - 60)
+        for event in calendar.events(from: since, to: horizon, forReminders: true) {
+            guard let start = event.start, let offsets = event.alarmOffsets else { continue }
+            for offset in Set(offsets) {
+                let due = start + offset
+                guard due > since else { continue }
+                if due > now {
+                    next = min(next, due)
+                    continue
+                }
+                desktop.post(.init(identifier: "\(event.id):\(start):\(offset)", appName: "Calendar",
+                                   summary: event.title.isEmpty ? "Calendar event" : event.title,
+                                   hasDefaultAction: false))
+            }
+        }
+        checkedThrough = max(checkedThrough, now)
+        let delay = max(0.05, next - Date().timeIntervalSince1970)
+        wake = Task {
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            refresh(calendar)
+        }
     }
 }

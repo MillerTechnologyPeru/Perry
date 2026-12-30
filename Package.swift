@@ -451,7 +451,7 @@ let package = Package(
         ),
         .target(
             name: "PerryEventKit",
-            dependencies: ["PerryInterface", "PerryObjCInterop"],
+            dependencies: ["PerryDesktopNotifications", "PerryInterface", "PerryObjCInterop"],
             plugins: ["PerryProviderPlugin"]
         ),
         // CloudKit, with no iCloud account unless MistKit is built in and given a token.
