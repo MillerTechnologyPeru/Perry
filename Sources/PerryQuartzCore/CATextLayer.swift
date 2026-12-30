@@ -90,8 +90,8 @@ open class CATextLayer: CALayer {
     @ObjCMethod("setFont:") func setFont(_ value: UnsafeMutableRawPointer?) { changed { setObject(&font, value) } }
     @ObjCMethod("fontSize") func fontSizeValue() -> CGFloat { fontSize }
     @ObjCMethod("setFontSize:") func setFontSize(_ size: CGFloat) { change("fontSize") { fontSize = size; setNeedsDisplayForText() } }
-    @ObjCMethod("foregroundColor") func foregroundColorValue() -> UnsafeMutableRawPointer? { foregroundColor }
-    @ObjCMethod("setForegroundColor:")
+    @ObjCMethod("foregroundColor", types: "^{CGColor=}16@0:8") func foregroundColorValue() -> UnsafeMutableRawPointer? { foregroundColor }
+    @ObjCMethod("setForegroundColor:", types: "v24@0:8^{CGColor=}16")
     func setForegroundColor(_ color: UnsafeMutableRawPointer?) {
         change("foregroundColor") {
             LayerState.setColor(&foregroundColor, color)
