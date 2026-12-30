@@ -171,6 +171,30 @@ reports:
     level: 2
     source: body
     notes: The phone form and menu return after full screen. The restored window matches the original screenshot pixel for pixel. Sign-in and messaging remain untested.
+  - pr: 1103
+    date: 2026-12-30
+    perry: "d294732d"
+    platform: macos
+    cpu: x86_64
+    app_version: "13.5.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "800x700"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: The Invalid Country Code label now appears upright after typing a plus sign. The country picker still did not open offline. No phone number was submitted.
 ---
 
 The Intel slice of the native macOS download from telegram.org (build
@@ -266,3 +290,14 @@ The menu returned and the form was centered. ImageMagick reported zero
 different pixels between the original and restored 380 by 550 captures.
 The X11 recovery path recreated the SDL window and focus returned.
 I entered no account details. Country selection and messaging remain open.
+
+## Country code validation in #1103
+
+I opened the phone form in fresh offline profiles on x86_64 Telegram
+13.5.0 with Xfwm. Typing a single plus sign changed the placeholder to
+Invalid Country Code. The label previously appeared upside down.
+It appeared upright on both runs with the QuartzCore change.
+
+Clicking the country arrow still left the form unchanged. The log also
+reported a missing SQLite table named t19. I did not enter a phone
+number, click Next or test messaging. Command-Q exited with status zero.
