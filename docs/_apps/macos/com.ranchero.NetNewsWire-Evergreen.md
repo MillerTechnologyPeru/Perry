@@ -159,6 +159,29 @@ reports:
     level: 4
     source: body
     notes: Reads cached articles and marks them read with mouse and keyboard navigation. Starring failed, some toolbar icons were missing and live feed refresh was unverified.
+  - pr: 1000
+    date: 2026-12-29
+    perry: "5562ed78"
+    platform: macos
+    cpu: x86_64
+    app_version: "7.2.1"
+    hardware: x86_64 cloud VM
+    resolution: "1600x1000"
+    os: Debian 13
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_OBJC_UNRECOGNIZED=continue"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 4
+    source: body
+    notes: The toolbar star saves the selected article to Starred. Mark as Unstarred clears the flag. Tested offline with two cached articles. Live feed refresh remains unverified.
 ---
 
 The earlier x86_64 runs use the release from GitHub, a universal binary, in the
@@ -183,3 +206,17 @@ profile with a local OPML subscription and two sample articles inserted
 into its SQLite cache before launch. Both bodies rendered, and pressing
 Down selected the second article. Both read flags persisted. The toolbar
 star left the second article unstarred.
+
+## Article stars in #1000
+
+Repeated the Intel test from #955 with automatic updates disabled. Both
+cached articles started read and unstarred. In Local news, clicking the
+toolbar star on “Market returns to the square” added a star to its row.
+The Starred smart feed listed only that article. Choosing Article →
+Mark as Unstarred cleared its flag. A separate SQLite connection confirmed
+the selected row changed from 0 to 1 and back to 0 while the other row
+stayed at 0. Both read flags stayed set.
+
+The timeline requires an undo manager to perform these commands. The
+window now supplies one through the responder chain. Undo and Redo menu
+actions were not verified.
