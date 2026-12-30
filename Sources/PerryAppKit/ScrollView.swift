@@ -257,12 +257,19 @@ open class NSScrollView: NSView {
     @ObjCMethod("setScrollerStyle:") func setScrollerStyle(_ value: Int) {}
     @ObjCMethod("scrollerKnobStyle") func scrollerKnobStyle() -> Int { 0 }
     @ObjCMethod("setScrollerKnobStyle:") func setScrollerKnobStyle(_ value: Int) {}
-    @ObjCMethod("contentInsets") func scrollContentInsets() -> NSEdgeInsets { contentInsets }
+    @ObjCMethod("contentInsets") func scrollContentInsets() -> NSEdgeInsets {
+        var result = contentInsets
+        result.top += toolbarInset
+        return result
+    }
     @ObjCMethod("setContentInsets:") func setContentInsets(_ value: NSEdgeInsets) { contentInsets = value; tile() }
     @ObjCMethod("scrollerInsets") func scrollerInsets() -> NSEdgeInsets { NSEdgeInsets() }
     @ObjCMethod("setScrollerInsets:") func setScrollerInsets(_ value: NSEdgeInsets) {}
     @ObjCMethod("automaticallyAdjustsContentInsets") func scrollAutomaticallyAdjustsContentInsets() -> Bool { automaticallyAdjustsContentInsets }
-    @ObjCMethod("setAutomaticallyAdjustsContentInsets:") func setAutomaticallyAdjustsContentInsets(_ value: Bool) { automaticallyAdjustsContentInsets = value }
+    @ObjCMethod("setAutomaticallyAdjustsContentInsets:") func setAutomaticallyAdjustsContentInsets(_ value: Bool) {
+        automaticallyAdjustsContentInsets = value
+        updateToolbarInset()
+    }
     @ObjCMethod("magnification") func scrollMagnification() -> CGFloat { magnification }
     @ObjCMethod("setMagnification:") func setMagnification(_ value: CGFloat) { magnification = value }
     @ObjCMethod("allowsMagnification") func scrollAllowsMagnification() -> Bool { allowsMagnification }
@@ -304,6 +311,33 @@ open class NSScrollView: NSView {
                   scrollerStyle: 0)
     }
 
+    // The toolbar overlays full-size window content. Only reserve the
+    // part covering this scroll view, once at the outermost scroll view.
+    private var toolbarInset: CGFloat = 0
+
+    private var toolbarOverlap: CGFloat {
+        guard automaticallyAdjustsContentInsets, let window, window.toolbarOverlay > 0,
+              enclosingScrollView() == nil else { return 0 }
+        let top = convert(bounds, to: nil).maxY
+        return min(frame.height, window.toolbarOverlay, max(0, top - window.contentLayoutRect().maxY))
+    }
+
+    func updateToolbarInset() {
+        if toolbarInset != toolbarOverlap { tile() }
+    }
+
+    @ObjCMethod("viewDidMoveToWindow")
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        updateToolbarInset()
+    }
+
+    @ObjCMethod("setFrameOrigin:")
+    override func setFrameOrigin(_ origin: CGPoint) {
+        super.setFrameOrigin(origin)
+        updateToolbarInset()
+    }
+
     @ObjCMethod("setFrameSize:")
     override func setFrameSize(_ size: CGSize) {
         super.setFrameSize(size)
@@ -318,6 +352,10 @@ open class NSScrollView: NSView {
     func tile() {
         let inset: CGFloat = borderType == 0 ? 0 : 1
         var content = CGRect(x: inset, y: inset, width: max(0, frame.width - 2 * inset), height: max(0, frame.height - 2 * inset))
+        toolbarInset = toolbarOverlap
+        let covered = min(content.height, max(0, toolbarInset - inset))
+        content.origin.y += covered
+        content.size.height -= covered
         let inspector = subviews.compactMap { $0.as(TextInspector.self) }.first
         if let view = contentClip?.documentView?.as(NSTextView.self), view.usesInspectorBar(), view.richText {
             let bar = inspector ?? TextInspector(frame: .zero)
