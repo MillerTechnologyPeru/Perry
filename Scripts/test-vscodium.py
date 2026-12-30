@@ -5,6 +5,8 @@ Run on Linux with bubblewrap, xvfb-run, xauth, xdotool, ImageMagick and Tesserac
     xvfb-run -a -s "-screen 0 1600x900x24" python3 Scripts/test-vscodium.py .build/debug/perry /path/to/VSCodium.app
 Use --compare to inspect a plain text conflict after a clean initial save.
 Use --reload to test external updates followed by another local save.
+Combine --reload and --compare to test an atomic replacement conflict after live plain text updates.
+Add --same-size to --compare to check for silent overwrites in a disposable file.
 Add --plain-text to run the conflict or reload check without HTML extension activation.
 Use --reopen to replace a plain text file while its tab is closed and reopen it.
 Use --screenshots DIR to keep the captured editor windows.
@@ -50,7 +52,7 @@ def conflict_panes(path):
     def read_pane(x):
         image = subprocess.check_output([
             "convert", path, "-crop", f"390x125+{x}+115", "+repage",
-            "-resize", "300%", "-colorspace", "gray", "-threshold", "53%", "-negate", "png:-",
+            "-resize", "300%", "-colorspace", "gray", "-threshold", "48%", "-negate", "png:-",
         ], timeout=5)
         return subprocess.check_output([
             "tesseract", "stdin", "stdout", "--psm", "6",
@@ -59,7 +61,8 @@ def conflict_panes(path):
     return read_pane(55), read_pane(620)
 
 
-def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plain_text=False, compare=False):
+def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plain_text=False, compare=False,
+                 same_size=False):
     profile = root / "profile"
     (profile / "User").mkdir(parents=True)
     (profile / "User/settings.json").write_text(json.dumps({
@@ -122,6 +125,8 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
     def conflict_visible():
         actual = page.read_bytes()
         if actual != external:
+            if screenshots:
+                capture("overwritten")
             raise RuntimeError(f"Expected {external!r} on disk, found {actual!r}")
         result = screen_text("conflict")
         return "failed to save" in result and "newer" in result
@@ -245,7 +250,9 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
             if page.read_bytes() != final:
                 raise RuntimeError("Final save did not retain the external changes")
             print("PASS local save preserved the reloaded UTF-8 document", flush=True)
-            return
+            if not compare:
+                return
+            saved = final
 
         # Modify the disk copy only after the local buffer is dirty.
         if compare:
@@ -258,8 +265,24 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
         wait_for("local edit on screen", lambda: "local" in screen_text("local"))
         if compare:
             wait_for("dirty local buffer", lambda: dirty_badge(capture("local")))
-        external = saved.replace(b"Plan", b"External version")
-        page.write_bytes(external)
+        # This VSCodium build checks the new size against the old etag
+        # using the old mtime. A same-size change can bypass the warning.
+        local_heading = "Forests" if reload else "Plan"
+        disk_heading = "External version"
+        if same_size:
+            disk_heading = "Valleys" if reload else "Lake"
+        external = saved.replace(local_heading.encode(), disk_heading.encode(), 1)
+        if page.read_bytes() != saved:
+            raise RuntimeError("Disk contents changed before the external edit")
+        if reload:
+            replacement = page.with_suffix(".tmp")
+            replacement.write_bytes(external)
+            replacement.replace(page)
+        else:
+            page.write_bytes(external)
+        if page.read_bytes() != external:
+            raise RuntimeError("External edit did not reach disk before saving")
+        print(f"External edit: {len(saved)} -> {len(external)} bytes", flush=True)
         key("Super_L+s")
         wait_for("newer file warning", conflict_visible, 60)
         if page.read_bytes() != external:
@@ -274,8 +297,9 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
                 left, right = conflict_panes(capture("compare"))
                 if page.read_bytes() != external:
                     raise RuntimeError("Comparing versions changed the external file")
-                return ("external version" in left and "local" not in left
-                        and "plan" in right and "savedlocal" in right.replace(" ", ""))
+                marker = "reviewedlocal" if reload else "savedlocal"
+                return (disk_heading.lower() in left and "local" not in left
+                        and local_heading.lower() in right and marker in right.replace(" ", ""))
 
             wait_for("both versions in conflict editor", both_versions, 120)
             print("PASS conflict editor displayed both versions and preserved disk bytes", flush=True)
@@ -294,10 +318,16 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--compare", action="store_true", help="open a plain text conflict diff after a clean initial save")
     mode.add_argument("--reopen", action="store_true", help="reopen a tab after replacing its file")
-    mode.add_argument("--reload", action="store_true", help="check in-place and atomic external saves")
+    parser.add_argument("--reload", action="store_true", help="check in-place and atomic external saves")
+    parser.add_argument("--same-size", action="store_true", help="check equal-length edits with --compare")
     args = parser.parse_args()
+    if args.same_size and not args.compare:
+        parser.error("--same-size requires --compare")
+    if args.reopen and args.reload:
+        parser.error("--reopen and --reload cannot be combined")
     if args.screenshots:
         args.screenshots.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as directory:
         check_editor(args.perry.resolve(), args.app.resolve(), Path(directory), args.screenshots,
-                     reload=args.reload, reopen=args.reopen, plain_text=args.plain_text, compare=args.compare)
+                     reload=args.reload, reopen=args.reopen, plain_text=args.plain_text, compare=args.compare,
+                     same_size=args.same_size)
