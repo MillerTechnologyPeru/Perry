@@ -412,6 +412,35 @@ kern_return_t darwin_vm_map(mach_port_t task, uintptr_t *address, uintptr_t size
     return result;
 }
 
+// On hosts without process_vm_readv/writev, let the kernel check both
+// addresses through a private pipe. A failed read can leave data behind,
+// so never share the pipe with another copy. Each write fits an empty pipe.
+static bool copy_through_pipe(uintptr_t to, uintptr_t from, uintptr_t size) {
+    int ends[2];
+    if (pipe2(ends, O_CLOEXEC | O_NONBLOCK) < 0)
+        return false;
+    while (size) {
+        size_t chunk = size < PIPE_BUF ? size : PIPE_BUF;
+        ssize_t sent, received;
+        do {
+            sent = write(ends[1], (const void *)from, chunk);
+        } while (sent < 0 && errno == EINTR);
+        if (sent != (ssize_t)chunk)
+            break;
+        do {
+            received = read(ends[0], (void *)to, chunk);
+        } while (received < 0 && errno == EINTR);
+        if (received != sent)
+            break;
+        from += chunk;
+        to += chunk;
+        size -= chunk;
+    }
+    close(ends[0]);
+    close(ends[1]);
+    return size == 0;
+}
+
 // vm_copy: copies `size` bytes from one address of the task to another, as
 // if through a buffer (the ranges may overlap). Where either isn't mapped,
 // or the destination isn't writable, it fails (KERN_INVALID_ADDRESS) where
@@ -421,6 +450,8 @@ static bool copy_within(uintptr_t to, uintptr_t from, uintptr_t size, bool write
         struct iovec local = { (void *)(write_side ? from : to), size }, remote = { (void *)(write_side ? to : from), size };
         ssize_t copied = syscall(write_side ? SYS_process_vm_writev : SYS_process_vm_readv, getpid(), &local, 1UL,
                                  &remote, 1UL, 0UL);
+        if (copied < 0 && errno == ENOSYS)
+            return copy_through_pipe(to, from, size);
         if (copied <= 0)
             return false;
         to += (uintptr_t)copied;
@@ -3614,9 +3645,7 @@ kern_return_t darwin_vm_read_overwrite(mach_port_t task, uintptr_t address, uint
 kern_return_t darwin_vm_read_overwrite(mach_port_t task, uintptr_t address, uintptr_t size, uintptr_t data,
                                        uintptr_t *out_size) {
     (void)task;
-    struct iovec local = { (void *)data, size }, remote = { (void *)address, size };
-    ssize_t copied = syscall(SYS_process_vm_readv, getpid(), &local, 1UL, &remote, 1UL, 0UL);
-    if (copied < 0 || (uintptr_t)copied != size)
+    if (address > UINTPTR_MAX - size || data > UINTPTR_MAX - size || !copy_within(data, address, size, false))
         return KERN_INVALID_ADDRESS;
     if (out_size)
         *out_size = size;
