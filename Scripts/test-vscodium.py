@@ -3,7 +3,7 @@
 
 Run on Linux with bubblewrap, xvfb-run, xauth, xdotool, ImageMagick and Tesseract in PATH.
     xvfb-run -a -s "-screen 0 1600x900x24" python3 Scripts/test-vscodium.py .build/debug/perry /path/to/VSCodium.app
-Use --reload to test external updates to a clean editor instead of a save conflict.
+Use --reload to test external updates followed by another local save.
 Use --reopen to replace a plain text file while its tab is closed and reopen it.
 Use --screenshots DIR to keep the captured editor windows.
 """
@@ -171,6 +171,18 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False):
 
                 wait_for(f"external update to {word}", update_visible)
                 print(f"PASS external update to {word}", flush=True)
+
+            # A stale editor can display an update but save the previous model.
+            # Check the bytes of a new edit against the last external version.
+            append_line("Reviewed")
+            wait_for("edit after reload", lambda: dirty_badge(capture("review")))
+            key("Super_L+s")
+            final = expected + b"\nReviewed"
+            wait_for("save after reload", lambda: page.exists() and page.read_bytes() == final)
+            wait_for("final save completion", lambda: not dirty_badge(capture("final")), 60)
+            if page.read_bytes() != final:
+                raise RuntimeError("Final save did not retain the external changes")
+            print("PASS local save preserved the reloaded UTF-8 document", flush=True)
             return
 
         # Modify the disk copy only after the local buffer is dirty.
