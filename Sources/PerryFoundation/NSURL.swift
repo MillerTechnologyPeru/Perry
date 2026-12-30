@@ -361,7 +361,8 @@ public final class NSURL: NSObject {
         return Numbers.make(nil, .signed(bytes))
     }
 
-    @ObjCMethod("getResourceValue:forKey:error:")
+    // Bridges return both the resource value and the error alongside success.
+    @ObjCMethod("getResourceValue:forKey:error:", types: "c40@0:8o^@16@24o^@32")
     func getResourceValue(_ value: UnsafeMutablePointer<id?>?, forKey key: ObjCObject?, error: UnsafeMutablePointer<id?>?) -> Bool {
         value?.pointee = key.flatMap { Strings.value(of: $0.id) }.flatMap(resourceOrTemporaryValue(forKey:))
         return true

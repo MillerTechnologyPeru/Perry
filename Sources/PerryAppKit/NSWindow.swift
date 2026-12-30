@@ -770,7 +770,17 @@ open class NSWindow: NSResponder {
 
     @ObjCMethod("postEvent:atStart:")
     func postEvent(_ event: NSEvent?, atStart: Bool) { App.shared?.postEvent(event, atStart: atStart) }
-    @ObjCMethod("cascadeTopLeftFromPoint:") func cascadeTopLeft(from point: CGPoint) -> CGPoint { point }
+    @ObjCMethod("cascadeTopLeftFromPoint:")
+    func cascadeTopLeft(from point: CGPoint) -> CGPoint {
+        var origin = point
+        if point == .zero {
+            let visible = screen()?.visibleFrame() ?? Screens.flip(Screens.display.usable)
+            origin = CGPoint(x: visible.minX, y: visible.maxY)
+        }
+        setFrameTopLeftPoint(origin)
+        // Callers may iterate over occupied positions before placing the next window.
+        return CGPoint(x: origin.x + 29, y: origin.y - 29)
+    }
 
     @ObjCMethod("constrainFrameRect:toScreen:")
     func constrainFrame(_ rect: CGRect, to screen: NSScreen?) -> CGRect {
