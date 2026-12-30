@@ -1301,8 +1301,45 @@ void darwin_arc4random_stir(void) {}
 // MARK: - sysctl
 
 enum { CTL_KERN = 1, CTL_HW = 6, CTL_USER = 8, USER_CS_PATH = 1, KERN_OSTYPE = 1, KERN_OSRELEASE = 2, KERN_PROC = 14, KERN_BOOTTIME = 21,
-       KERN_EXEC = 45, KERN_OSVERSION = 65,
+       KERN_EXEC = 45, KERN_OSVERSION = 65, KERN_MEMORYSTATUS_LEVEL = 0x10000,
        HW_MACHINE = 1, HW_MODEL = 2, HW_NCPU = 3, HW_PHYSMEM = 5, HW_PAGESIZE = 7, HW_MEMSIZE = 24, HW_AVAILCPU = 25 };
+
+// Dynamic nodes such as kern.memorystatus_level have no fixed Darwin
+// number. Their identifiers need only be stable across lookup and use.
+int darwin_sysctlnametomib(const char *name, int *mib, size_t *length) DARWIN_SYMBOL(sysctlnametomib);
+int darwin_sysctlnametomib(const char *name, int *mib, size_t *length) {
+    static const struct { const char *name; int path[2]; } nodes[] = {
+        {"kern.memorystatus_level", {CTL_KERN, KERN_MEMORYSTATUS_LEVEL}},
+        {"kern.ostype", {CTL_KERN, KERN_OSTYPE}},
+        {"kern.osrelease", {CTL_KERN, KERN_OSRELEASE}},
+        {"kern.osversion", {CTL_KERN, KERN_OSVERSION}},
+        {"kern.boottime", {CTL_KERN, KERN_BOOTTIME}},
+        {"hw.machine", {CTL_HW, HW_MACHINE}},
+        {"hw.model", {CTL_HW, HW_MODEL}},
+        {"hw.ncpu", {CTL_HW, HW_NCPU}},
+        {"hw.memsize", {CTL_HW, HW_MEMSIZE}},
+        {"hw.physmem", {CTL_HW, HW_PHYSMEM}},
+        {"hw.pagesize", {CTL_HW, HW_PAGESIZE}},
+    };
+    if (!name || !length) {
+        errno = EINVAL;
+        return -1;
+    }
+    for (size_t i = 0; i < sizeof(nodes) / sizeof(nodes[0]); i++) {
+        if (strcmp(name, nodes[i].name) != 0)
+            continue;
+        if (mib && *length < 2) {
+            errno = ENOMEM;
+            return -1;
+        }
+        if (mib)
+            memcpy(mib, nodes[i].path, sizeof(nodes[i].path));
+        *length = 2;
+        return 0;
+    }
+    errno = ENOENT;
+    return -1;
+}
 
 int darwin_sysctlbyname(const char *name, void *old, size_t *old_length, const void *new_value, size_t new_length)
     __asm__("_sysctlbyname");
@@ -1503,6 +1540,7 @@ int darwin_sysctl(const int *names, unsigned count, void *old, size_t *old_lengt
         return interface_list(names, old, old_length);
     if (names[0] == CTL_KERN) {
         switch (names[1]) {
+        case KERN_MEMORYSTATUS_LEVEL: name = "kern.memorystatus_level"; break;
         case KERN_OSTYPE: name = "kern.ostype"; break;
         case KERN_OSRELEASE: name = "kern.osrelease"; break;
         case KERN_OSVERSION: name = "kern.osversion"; break;
