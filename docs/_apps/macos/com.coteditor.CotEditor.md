@@ -261,6 +261,85 @@ reports:
     level: 4
     source: body
     notes: Opened and edited a YAML file in two fresh profiles. Both saves matched the expected 25 bytes.
+  - pr: 1062
+    date: 2026-12-30
+    perry: "da2f09be"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.8.7"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to sample.txt>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_BUNDLE_TRACE=1"
+    level: 1
+    source: body
+    notes: With the local AppKit overlay, a window is created but layout aborts at the SwiftUI DocumentInspectorView body before editor content is verified.
+  - pr: 1062
+    date: 2026-12-30
+    perry: "da2f09be"
+    platform: macos
+    cpu: x86_64
+    app_version: "5.2.3"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to sample.txt>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_BUNDLE_TRACE=1"
+    level: 1
+    source: body
+    notes: With the local AppKit overlay, passes view loading and invalidation metadata. Stops at the NSColor resource initializer before the editor opens.
+  - pr: 1062
+    date: 2026-12-30
+    perry: "da2f09be"
+    platform: macos
+    cpu: x86_64
+    app_version: "6.2.6"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to sample.txt>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_BUNDLE_TRACE=1"
+    level: 1
+    source: body
+    notes: With the local AppKit overlay, passes view loading and invalidation metadata. Stops at the NSColor resource initializer before the editor opens.
+  - pr: 1062
+    date: 2026-12-30
+    perry: "da2f09be"
+    platform: macos
+    cpu: x86_64
+    app_version: "2.5.7"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to example.yml>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 4
+    source: body
+    notes: With the local AppKit overlay, opening and editing a YAML file produced all 25 expected bytes on disk.
 ---
 
 The Intel builds from the official GitHub releases ran under Xvfb with the
@@ -352,3 +431,21 @@ outside this test.
 On 2.5.7, open example.yml, press Command-A, type `name: Release` and
 `version: 2` with Return after each line, then press Command-S. In two
 fresh offline profiles the resulting file matched all 25 expected bytes.
+
+## Swift view wrappers in #1062
+
+These offline Intel runs used a local cross-build of the two new Swift
+sources with minimal Objective-C declarations. The test library
+re-exported the existing AppKit overlay. The full Xcode build was
+unavailable. The wrapper logic fixture ran with stand-in views on Linux.
+
+The local library exported all 17 wrapper symbols imported by 4.8.7
+and all 22 imported by each of 5.2.3 and 6.2.6. Opening sample.txt in
+4.8.7 created a 640 by 720 window. Layout aborted while resolving the
+SwiftUI Body witness for DocumentInspectorView. No editor content was
+confirmed. Both newer versions reached NSColor.init(resource:) and
+stopped there.
+
+In 2.5.7, open example.yml, press Command-A and type `name: Release`
+and `version: 2` with Return after each line. Command-S saved exactly
+25 bytes, checked against the expected text.
