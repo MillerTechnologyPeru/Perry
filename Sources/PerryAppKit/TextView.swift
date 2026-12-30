@@ -1701,19 +1701,22 @@ open class NSTextView: NSText {
 
     private func moved(left: Bool) -> Int {
         guard selectedRange.length == 0 else { return Int(selectedRange.location) + (left ? 0 : Int(selectedRange.length)) }
-        let units = Array(string.utf16)
-        var at = movingEnd + (left ? -1 : 1)
-        // Not between the halves of a surrogate pair.
-        if at > 0, at < units.count, UTF16.isTrailSurrogate(units[at]) { at += left ? -1 : 1 }
-        return at
+        return steppedOneCharacter(left: left)
     }
 
     private func steppedOneCharacter(left: Bool) -> Int {
-        let units = Array(string.utf16)
-        var at = movingEnd + (left ? -1 : 1)
-        if at > 0, at < units.count, UTF16.isTrailSurrogate(units[at]) { at += left ? -1 : 1 }
-        // At either end there is nothing further to delete.
-        return max(0, min(at, units.count))
+        // AppKit ranges count UTF-16 units, but cursor steps follow grapheme boundaries.
+        let text = string
+        let units = text.utf16
+        var offset = min(movingEnd, units.count)
+        var index = units.index(units.startIndex, offsetBy: offset)
+        let limit = left ? units.startIndex : units.endIndex
+        while index != limit {
+            if left { units.formIndex(before: &index) } else { units.formIndex(after: &index) }
+            offset += left ? -1 : 1
+            if index.samePosition(in: text) != nil { break }
+        }
+        return offset
     }
 
     @ObjCMethod("moveLeft:") func moveLeft(_ s: NSObject?) { moveInsertionPoint(to: moved(left: true)) }
