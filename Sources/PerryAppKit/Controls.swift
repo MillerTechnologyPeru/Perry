@@ -868,6 +868,11 @@ open class NSTextField: NSControl {
             }
             return
         case "\u{1b}":
+            // Give a dialog's Cancel button its shortcut while the field edits.
+            // The window already tried Command equivalents before keyDown:.
+            if event.modifierFlags & ModifierFlags.command == 0, let content = window?.contentView {
+                _ = Send.bool(content.objcObject, "performKeyEquivalent:", event.objcObject)
+            }
             return
         case "\u{7f}", "\u{8}":
             guard !value.isEmpty else { return }
