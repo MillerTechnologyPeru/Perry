@@ -45,15 +45,18 @@ open class NSDrawer: NSResponder {
         openEdge = preferredEdge
         leadingOffset = decoded.double("NSLeadingOffset")
         trailingOffset = decoded.double("NSTrailingOffset")
-        parentWindow = decoded.object("NSParentWindow")?.as(NSWindow.self)
+        setParentWindow(decoded.object("NSParentWindow")?.as(NSWindow.self))
         delegateObject = decoded.object("NSDelegate")?.objcObject
     }
 
     @ObjCMethod("parentWindow") func drawerParentWindow() -> NSWindow? { parentWindow }
     @ObjCMethod("setParentWindow:")
     func setParentWindow(_ window: NSWindow?) {
+        guard window?.objcObject != parentWindow?.objcObject else { return }
         if state != 0 { closeNow() }
+        parentWindow?.attachedDrawers.removeAll { $0.object == nil || $0.object == objcObject }
         parentWindow = window
+        window?.attachedDrawers.append(WeakObject(objcObject))
     }
     @ObjCMethod("contentView") func contentView() -> NSView? { drawerContentView }
     @ObjCMethod("setContentView:")
