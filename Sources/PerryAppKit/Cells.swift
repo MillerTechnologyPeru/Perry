@@ -2372,3 +2372,18 @@ public func NXDrawTextCell(_ cell: UnsafeMutableRawPointer?, _ view: UnsafeMutab
     text.drawText(in: area, view: control)
 }
 #endif
+
+/// The font overview configures this private cell by name. Keep the rule
+/// editor's button type separate from NSButtonCell's tracking behavior.
+@ObjCClass("NSRuleEditorButtonCell")
+open class NSRuleEditorButtonCell: NSButtonCell {
+    private var ruleType: Int = 0
+
+    @ObjCMethod("init") public required init() { super.init() }
+    @ObjCMethod("initTextCell:") public required init(textCell text: String?) { super.init(textCell: text) }
+    @ObjCMethod("initImageCell:") public required init(imageCell image: NSImage?) { super.init(imageCell: image) }
+    @ObjCMethod("initWithCoder:") public required init(coder: NSObject?) { super.init(coder: coder) }
+
+    @ObjCMethod("ruleEditorButtonType") func ruleEditorButtonType() -> Int { ruleType }
+    @ObjCMethod("setRuleEditorButtonType:") func setRuleEditorButtonType(_ value: Int) { ruleType = value }
+}
