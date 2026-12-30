@@ -335,6 +335,27 @@ reports:
     level: 2
     source: body
     notes: One Undo restored the selected word after a four-character replacement in Account Name. Redo restored the replacement. Tested offline without signing in.
+  - pr: 1203
+    date: 2026-12-30
+    perry: "e0dd7e5d"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.9.3"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<flat runtime with local WidgetCenter test build>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: Double-clicking and dragging across two words selects both in Account Name. Replacement, Undo and Redo work offline.
 ---
 
 ### 4.9.3
@@ -545,3 +566,9 @@ Undo followed by new typing separate edits. It also covers a selection
 containing an emoji and combining accent, search fields and secure
 fields. The OmniFocus test stopped before submitting the account form.
 Sign-in and task editing remain untested.
+
+### Extending a word selection in #1203
+
+In Account Name, type `sample project notes`. Double-click `project`, hold the second click and drag left into `sample`. Previously only the end of `sample` and the following space were selected. Typing `plan` produced `sampplanproject notes`.
+
+The same gesture now selects `sample project`. Typing `plan` leaves `plan notes`. Command-Z restores the original phrase with both words selected. Shift-Command-Z restores `plan notes`. This test used the same local WidgetCenter build as #1196. The account form was never submitted. Sign-in and task editing remain untested.
