@@ -75,6 +75,7 @@ static void qsort_r(void *base, size_t count, size_t size, int (*compare)(const 
 #define PERRY_TOUPPER toupper
 #define PERRY_TOLOWER tolower
 #endif
+#include <ttyent.h>
 #include <wchar.h>
 #include <wctype.h>
 
@@ -838,6 +839,14 @@ wint_t darwin_btowc_l(int c, locale_t locale) { return IN_LOCALE(locale, btowc(c
 int darwin_wctob_l(wint_t c, locale_t locale) DARWIN_SYMBOL(wctob_l);
 int darwin_wctob_l(wint_t c, locale_t locale) { return IN_LOCALE(locale, wctob(c)); }
 
+int darwin_mbtowc(wchar_t *out, const char *s, size_t n) DARWIN_SYMBOL(mbtowc);
+int darwin_mbtowc(wchar_t *out, const char *s, size_t n) { return mbtowc(out, s, n); }
+
+size_t darwin_wcsrtombs(char *out, const wchar_t **source, size_t length, mbstate_t *state) DARWIN_SYMBOL(wcsrtombs);
+size_t darwin_wcsrtombs(char *out, const wchar_t **source, size_t length, mbstate_t *state) {
+    return wcsrtombs(out, source, length, state);
+}
+
 int darwin_mbtowc_l(wchar_t *out, const char *s, size_t n, locale_t locale) DARWIN_SYMBOL(mbtowc_l);
 int darwin_mbtowc_l(wchar_t *out, const char *s, size_t n, locale_t locale) { return IN_LOCALE(locale, mbtowc(out, s, n)); }
 
@@ -1093,6 +1102,9 @@ int darwin_tcflush(int fd, int queue) {
 
 int darwin_tcsetpgrp(int fd, pid_t group) DARWIN_SYMBOL(tcsetpgrp);
 int darwin_tcsetpgrp(int fd, pid_t group) { return tcsetpgrp(fd, group); }
+
+struct ttyent *darwin_getttynam(const char *name) DARWIN_SYMBOL(getttynam);
+struct ttyent *darwin_getttynam(const char *name) { return getttynam(name); }
 
 char *darwin_ttyname(int fd) DARWIN_SYMBOL(ttyname);
 char *darwin_ttyname(int fd) { return ttyname(fd); }
