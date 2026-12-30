@@ -206,6 +206,25 @@ reports:
     level: 3
     source: body
     notes: Go to Date accepts single-digit months and days before a separator. Return selected February 9, 2028 and the arrow selected March 1, 2029. An invalid leap day left the selection unchanged. EventKit remains unavailable.
+  - pr: 1051
+    date: 2026-12-30
+    perry: "8eafde55"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 3
+    source: body
+    notes: Command-V in Go to Date accepts ISO and localized dates. An invalid leap day preserves a partially entered month. EventKit remains unavailable.
 ---
 
 ## December 29
@@ -345,3 +364,18 @@ Return kept December 29, 2026 selected.
 A separator completes a single-digit month or day in display order.
 The year still takes four digits. The Intel fixture also covers
 day-first and year-first input. Calendar events remain unavailable.
+
+## Paste in Go to Date in #1051
+
+The Intel app ran offline under Xvfb with a private session bus and
+default error handling. Before the change, pasting 2028-02-29 left
+the date field at 12/30/2026.
+
+1. Pin the calendar, press Command-Shift-T and click the date field.
+   Paste 2028-02-29 with Command-V. The month-first field displays
+   02/29/2028. Return selects February 29, 2028.
+2. Reopen Go to Date and type 03. Paste 2027-02-29. The invalid
+   date leaves 03 in place with the day and year still blank.
+3. Paste 3/7/2029 and click the arrow. The calendar selects March 7.
+
+The test covered date navigation only. Calendar events remain unavailable.

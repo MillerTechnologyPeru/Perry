@@ -30,7 +30,7 @@ open class NSDatePickerCell: NSActionCell {
 
     // The localized template determines the field order and separators.
     // Keep the original time of day when parsing a replacement date.
-    private func withDateFormatter<T>(_ body: (UnsafeMutableRawPointer, String) -> T?) -> T? {
+    private func withDateFormatter<T>(iso: Bool = false, _ body: (UnsafeMutableRawPointer, String) -> T?) -> T? {
         guard showsDate, let date = objectValue, date.responds(to: "timeIntervalSinceReferenceDate"),
               let cls = Classes.named("NSDateFormatter"), let formatter = Send.object(cls.pointer, "new") else { return nil }
         defer { ObjCRuntime.release(formatter) }
@@ -38,7 +38,11 @@ open class NSDatePickerCell: NSActionCell {
         if let calendar { Send.void(formatter, "setCalendar:", calendar.objcObject) }
         if let timeZone { Send.void(formatter, "setTimeZone:", timeZone.objcObject) }
         Send.void(formatter, "setDefaultDate:", date.objcObject)
-        Send.void(formatter, "setLocalizedDateFormatFromTemplate:", "yyyyMMdd".objCArgument())
+        if iso {
+            Send.void(formatter, "setDateFormat:", "yyyy-MM-dd".objCArgument())
+        } else {
+            Send.void(formatter, "setLocalizedDateFormatFromTemplate:", "yyyyMMdd".objCArgument())
+        }
         guard let value = Send.object(formatter, "stringFromDate:", date.objcObject) else { return nil }
         var text = String(objCArgument: value)
         if !dateDigits.isEmpty {
@@ -51,10 +55,14 @@ open class NSDatePickerCell: NSActionCell {
 
     // A separator completes a one-digit day or month. Read field widths
     // from the localized display so a leading year stays four digits.
-    func completeDateField() {
-        guard let widths = withDateFormatter({ _, text in
+    private func dateFieldWidths() -> [Int]? {
+        withDateFormatter { _, text in
             Array(text).split { $0 != "_" && $0.wholeNumberValue == nil }.map { $0.count }
-        }) else { return }
+        }
+    }
+
+    func completeDateField() {
+        guard let widths = dateFieldWidths() else { return }
         var start = 0
         for width in widths {
             if width == 2 && dateDigits.count == start + 1 {
@@ -65,8 +73,38 @@ open class NSDatePickerCell: NSActionCell {
         }
     }
 
-    func enteredDate() -> NSObject? {
-        withDateFormatter { formatter, text in
+    /// Paste one complete date atomically. Only an unambiguous year-first
+    /// ISO date overrides the displayed order. A failed paste leaves any
+    /// partially typed date in place.
+    func pastedDate(_ string: String) -> NSObject? {
+        guard string.utf8.count <= 64 else { return nil }
+        var text = string[...]
+        while text.first?.isWhitespace == true { text.removeFirst() }
+        while text.last?.isWhitespace == true { text.removeLast() }
+        let previous = dateDigits
+        defer { dateDigits = previous }
+        func decimal(_ c: Character) -> Bool { (c.wholeNumberValue ?? 10) < 10 }
+        if text.count == 8 && text.allSatisfy(decimal) {
+            dateDigits = String(text)
+            return enteredDate()
+        }
+        guard let separator = text.first(where: { "/-.".contains($0) }) else { return nil }
+        let parts = text.split(separator: separator, omittingEmptySubsequences: false)
+        guard parts.count == 3, parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy(decimal) }) else { return nil }
+        let iso = separator == "-" && parts.map(\.count) == [4, 2, 2]
+        guard let widths = iso ? [4, 2, 2] : dateFieldWidths(), widths.count == 3 else { return nil }
+        dateDigits = ""
+        for (part, width) in zip(parts, widths) {
+            if width == 2 && part.count == 1 { dateDigits += "0" }
+            else if part.count != width { return nil }
+            dateDigits += part
+        }
+        guard dateDigits.count == 8 else { return nil }
+        return enteredDate(iso: iso)
+    }
+
+    func enteredDate(iso: Bool = false) -> NSObject? {
+        withDateFormatter(iso: iso) { formatter, text in
             guard let result = Send.object(formatter, "dateFromString:", text.objCArgument()),
                   let value = Send.object(formatter, "stringFromDate:", result),
                   String(objCArgument: value).compactMap({ $0.wholeNumberValue }) == dateDigits.compactMap({ $0.wholeNumberValue })
@@ -184,8 +222,21 @@ open class NSDatePicker: NSControl {
         _ = sendAction(action, to: target.map(NSObject.init))
     }
 
+    @ObjCMethod("paste:")
+    func paste(_ sender: NSObject?) {
+        guard enabled, let cell = pickerCell, cell.showsDate,
+              let text = NSPasteboard.generalPasteboard().string(forType: Constants.NSPasteboardTypeString),
+              let date = cell.pastedDate(text) else { return }
+        applyDate(date, in: cell)
+    }
+
     private func enterDate(_ event: NSEvent, in cell: NSDatePickerCell) -> Bool {
         let input = event.characters
+        let modifiers = ModifierFlags.command | ModifierFlags.control | ModifierFlags.option | ModifierFlags.shift
+        if event.modifierFlags & modifiers == ModifierFlags.command && event.charactersIgnoringModifiers.lowercased() == "v" {
+            paste(nil)
+            return true
+        }
         guard event.modifierFlags & (ModifierFlags.command | ModifierFlags.control) == 0 else { return false }
         if input.count == 1, let digit = input.first?.wholeNumberValue, digit < 10 {
             cell.dateDigits += String(digit)
