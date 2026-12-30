@@ -168,6 +168,35 @@ reports:
     level: 2
     source: body
     notes: Child processes get past the Mach check-in. The menu bar appears, but sandbox initialization errors and a worker crash still prevent the local page from loading.
+  - pr: 1035
+    date: 2026-12-29
+    perry: "1a185803"
+    platform: macos
+    cpu: x86_64
+    app_version: "162.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "MOZ_CRASHREPORTER_DISABLE=1"
+      - "MOZ_NO_REMOTE=1"
+      - "PERRY_CXX_MALLOC_ZONES=1"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "-no-remote"
+      - "-profile"
+      - "<temporary profile>"
+      - "file:///path/to/index.html"
+    level: 2
+    source: body
+    notes: File and Help menus respond. About opens a blank second window and Quit exits cleanly. Child sandbox failures persist and the local page stays blank.
 ---
 
 [PR #783](https://github.com/MillerTechnologyPeru/Perry/pull/783) was tested
@@ -234,3 +263,20 @@ The menu bar appeared above an empty window. Child processes reported
 sandbox errors, including a missing `sandbox_init_with_parameters`.
 A worker still crashed in libmozglue before the local page appeared.
 All four SQLite files in the profile passed integrity checks.
+
+## Intel menu interaction in #1035
+
+Repeated the offline Firefox 162.0 test from #1019 with a new profile.
+On this host the Linux process memory copy call returns ENOSYS.
+The fallback let Firefox grow its buffer without the previous
+libmozglue crash. The next two startup failures were a missing
+workspace content type lookup and a missing thread disk policy query.
+
+With all three changes, File and Help opened their menus. Help → About
+Firefox opened a second window. Both content areas stayed blank.
+File → Quit Firefox closed both windows and the process returned zero.
+All 13 SQLite databases in the profile passed integrity checks after exit.
+
+Child processes still reported sandbox initialization failures, including
+a missing `sandbox_init_with_parameters`. The local HTML page did not
+appear. Neither browsing nor interaction with page content was verified.
