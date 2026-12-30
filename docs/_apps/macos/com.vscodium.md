@@ -264,6 +264,34 @@ reports:
     level: 3
     source: body
     notes: The UTF-8 save and newer-file warning pass in an isolated profile. Startup and external reloads remain unreliable.
+  - pr: 1077
+    date: 2026-12-30
+    perry: "6ebfebec"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "index.html"
+    level: 3
+    source: body
+    notes: The editor opened the HTML file. Extension startup and automatic reload remain unreliable. A separate file watch test now waits through unrelated changes.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -415,3 +443,23 @@ still produced events. The updated runtime reports writes to the new file
 and preserves pending events when the file stays the same. The test also
 covers reuse after disabling a watch. It does not establish the cause of
 the intermittent reload and save failures in #1071.
+
+
+## External file reloads in #1077
+
+Run the isolated test from #1071 with `--reload` to check a clean editor
+after an in-place write, an atomic replacement and a write to the new inode.
+On the previous runtime, two fresh profiles saved the UTF-8 file but kept
+showing Plan after the first external write changed the title to Rivers.
+
+With the updated runtime, VSCodium opened the file in restricted mode.
+One run timed out waiting for the HTML extension to activate.
+Another run saved the correct UTF-8 bytes. After the in-place write the
+disk contained Rivers, but the editor still showed Plan after 20 seconds.
+The test stopped before the atomic replacement.
+
+A separate Intel Mach-O fixture registered a rename-only watch, wrote to
+the file and waited for a timer. Before the fix the wait returned zero
+immediately. It now delivers the timer without replaying the registration.
+This fixes a premature timeout in kevent. The cause of the editor's
+intermittent reload failure remains unconfirmed.
