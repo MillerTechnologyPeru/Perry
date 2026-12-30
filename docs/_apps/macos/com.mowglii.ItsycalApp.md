@@ -776,6 +776,27 @@ reports:
     level: 3
     source: body
     notes: An all-day event now spans the entire selected date in Local Calendar. The popover still displays the exclusive end date.
+  - pr: 1134
+    date: 2026-12-30
+    perry: "2d47716a"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_EVENTKIT_LOCAL_DIR=<absolute path to a dedicated private directory>"
+      - "TZ=America/New_York"
+    level: 3
+    source: body
+    notes: The Delete button in event details now opens confirmation. Cancel preserved the local calendar file and Delete This Event removed the entry.
 ---
 
 ## December 29
@@ -1337,3 +1358,17 @@ each event and the exclusive end. It passed twice in the same private
 directory across the 23-hour and 25-hour days in New York, a pair of
 identical midnights and two multi-day cases. This covers local saves.
 Calendar sync remains untested.
+
+## Deleting an event from its popover (#1134)
+
+I launched Itsycal offline with a private copy of the local calendar
+from #1133. I selected Break under Today and clicked the delete icon
+beside the title. Previously the grid had a zero-size frame and the
+clip view took the click. The grid now measures 304 by 45 points and
+the button opens a confirmation dialog.
+
+I clicked Cancel and verified that the event file was byte-for-byte
+unchanged. I clicked the icon again and chose Delete This Event.
+The popover closed, the agenda cleared and the file contained an
+empty array. This checks the local calendar only. The all-day details
+still show the exclusive end date.
