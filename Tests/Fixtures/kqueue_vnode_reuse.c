@@ -6,6 +6,7 @@ int kevent(int, const struct kevent *, int, struct kevent *, int, const struct t
 void *tmpfile(void);
 int fileno(void *);
 int dup(int);
+int close(int);
 int dup2(int, int);
 long write(int, const void *, unsigned long);
 enum { EVFILT_VNODE = -4, EV_ADD = 1, EV_DISABLE = 8, EV_CLEAR = 0x20, NOTE_WRITE = 2 };
@@ -45,5 +46,13 @@ int main(void) {
     if (write(current, "d", 1) != 1) return 16;
     if (kevent(queue, 0, 0, &event, 1, &timeout) != 1 ||
         event.ident != (uintptr_t)current || !(event.fflags & NOTE_WRITE)) return 17;
+    // The old inode can still change before the replacement is registered.
+    // Its events must not be attributed to the reused descriptor.
+    if (dup2(fileno(replacement), current) != current) return 18;
+    if (write(old, "x", 1) != 1) return 19;
+    if (kevent(queue, 0, 0, &event, 1, &poll) != 0) return 20;
+    if (kevent(queue, &watch, 1, 0, 0, 0)) return 21;
+    if (close(current) || write(fileno(replacement), "y", 1) != 1) return 22;
+    if (kevent(queue, 0, 0, &event, 1, &poll) != 0) return 23;
     return 0;
 }
