@@ -281,7 +281,10 @@ final class NSFileManager: NSObject {
     func contentsOfDirectory(atPath path: String?, error errorPointer: UnsafeMutablePointer<id?>?) -> NSArray? {
         guard let path else { return nil }
         do {
-            return Arrays.owned(try files.contentsOfDirectory(atPath: path).map { Strings.autoreleased($0) })
+            // Legacy Mac games take the first matching sprite name. Preserve
+            // HFS-style name order so font.raw precedes font_small.raw.
+            let names = try files.contentsOfDirectory(atPath: path).sorted()
+            return Arrays.owned(names.map { Strings.autoreleased($0) })
         } catch {
             FileManagers.report(errorPointer, path)
             return nil
