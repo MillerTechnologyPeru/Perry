@@ -428,7 +428,9 @@ PASSTHROUGH _ldexpf, ldexpf
 PASSTHROUGH _wcscat, wcscat
 PASSTHROUGH _gmtime_r, gmtime_r
 PASSTHROUGH _basename, __xpg_basename
+#if !defined(__x86_64__)
 PASSTHROUGH _dirname, dirname
+#endif
 PASSTHROUGH _alarm, alarm
 PASSTHROUGH _getdtablesize, getdtablesize
 PASSTHROUGH _setuid, setuid
