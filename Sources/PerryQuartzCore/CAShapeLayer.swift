@@ -43,10 +43,10 @@ open class CAShapeLayer: CALayer {
 
     @ObjCMethod("path") func path() -> UnsafeMutableRawPointer? { shape.path }
     @ObjCMethod("setPath:") func setPath(_ path: UnsafeMutableRawPointer?) { change("path") { LayerState.setColor(&shape.path, path) } }
-    @ObjCMethod("fillColor") func fillColor() -> UnsafeMutableRawPointer? { shape.fillColor }
-    @ObjCMethod("setFillColor:") func setFillColor(_ color: UnsafeMutableRawPointer?) { change("fillColor") { LayerState.setColor(&shape.fillColor, color) } }
-    @ObjCMethod("strokeColor") func strokeColor() -> UnsafeMutableRawPointer? { shape.strokeColor }
-    @ObjCMethod("setStrokeColor:")
+    @ObjCMethod("fillColor", types: "^{CGColor=}16@0:8") func fillColor() -> UnsafeMutableRawPointer? { shape.fillColor }
+    @ObjCMethod("setFillColor:", types: "v24@0:8^{CGColor=}16") func setFillColor(_ color: UnsafeMutableRawPointer?) { change("fillColor") { LayerState.setColor(&shape.fillColor, color) } }
+    @ObjCMethod("strokeColor", types: "^{CGColor=}16@0:8") func strokeColor() -> UnsafeMutableRawPointer? { shape.strokeColor }
+    @ObjCMethod("setStrokeColor:", types: "v24@0:8^{CGColor=}16")
     func setStrokeColor(_ color: UnsafeMutableRawPointer?) { change("strokeColor") { LayerState.setColor(&shape.strokeColor, color) } }
     @ObjCMethod("lineWidth") func lineWidth() -> CGFloat { shape.lineWidth }
     @ObjCMethod("setLineWidth:") func setLineWidth(_ width: CGFloat) { change("lineWidth") { shape.lineWidth = width } }

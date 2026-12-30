@@ -162,6 +162,9 @@ open class NSControl: NSView {
     @ObjCMethod("cell") func cell() -> NSCell? { cellObject }
     @ObjCMethod("setCell:")
     func setCell(_ cell: NSCell?) {
+        // The Objective-C setter accepts id. A bridged value can arrive in
+        // an NSCell wrapper without actually being a cell.
+        if let cell, !cell.is(NSCell.self) { return }
         cellObject = cell
         cell?.controlViewObject = objcObject
         setNeedsDisplay(true)

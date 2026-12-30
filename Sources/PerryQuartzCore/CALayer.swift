@@ -486,14 +486,14 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
     @ObjCMethod("setCornerCurve:") func setCornerCurve(_ curve: NSObject?) { state.values["cornerCurve"] = curve }
     @ObjCMethod("borderWidth") func borderWidth() -> CGFloat { state.borderWidth }
     @ObjCMethod("setBorderWidth:") func setBorderWidth(_ width: CGFloat) { change("borderWidth") { state.borderWidth = width } }
-    @ObjCMethod("backgroundColor") func backgroundColor() -> UnsafeMutableRawPointer? { state.backgroundColor }
-    @ObjCMethod("setBackgroundColor:")
+    @ObjCMethod("backgroundColor", types: "^{CGColor=}16@0:8") func backgroundColor() -> UnsafeMutableRawPointer? { state.backgroundColor }
+    @ObjCMethod("setBackgroundColor:", types: "v24@0:8^{CGColor=}16")
     func setBackgroundColor(_ color: UnsafeMutableRawPointer?) { change("backgroundColor") { LayerState.setColor(&state.backgroundColor, color) } }
-    @ObjCMethod("borderColor") func borderColor() -> UnsafeMutableRawPointer? { state.borderColor }
-    @ObjCMethod("setBorderColor:")
+    @ObjCMethod("borderColor", types: "^{CGColor=}16@0:8") func borderColor() -> UnsafeMutableRawPointer? { state.borderColor }
+    @ObjCMethod("setBorderColor:", types: "v24@0:8^{CGColor=}16")
     func setBorderColor(_ color: UnsafeMutableRawPointer?) { change("borderColor") { LayerState.setColor(&state.borderColor, color) } }
-    @ObjCMethod("shadowColor") func shadowColor() -> UnsafeMutableRawPointer? { state.shadowColor }
-    @ObjCMethod("setShadowColor:")
+    @ObjCMethod("shadowColor", types: "^{CGColor=}16@0:8") func shadowColor() -> UnsafeMutableRawPointer? { state.shadowColor }
+    @ObjCMethod("setShadowColor:", types: "v24@0:8^{CGColor=}16")
     func setShadowColor(_ color: UnsafeMutableRawPointer?) { change("shadowColor") { LayerState.setColor(&state.shadowColor, color) } }
     @ObjCMethod("shadowOpacity") func shadowOpacity() -> Float { state.shadowOpacity }
     @ObjCMethod("setShadowOpacity:") func setShadowOpacity(_ opacity: Float) { change("shadowOpacity") { state.shadowOpacity = opacity } }
