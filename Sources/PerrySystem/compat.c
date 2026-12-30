@@ -1324,6 +1324,13 @@ size_t darwin_strlcat_chk(char *destination, const char *source, size_t size, si
     return strlcat(destination, source, size);
 }
 
+// Darwin returns NULL for an empty needle, where glibc returns the haystack.
+void *darwin_memmem(const void *haystack, size_t length, const void *needle, size_t size) DARWIN_SYMBOL(memmem);
+void *darwin_memmem(const void *haystack, size_t length, const void *needle, size_t size) {
+    if (!size || size > length) return NULL;
+    return memmem(haystack, length, needle, size);
+}
+
 // strnstr: the first place the needle occurs in at most `length` bytes of the
 // haystack, which also ends at its null (glibc has no strnstr). Xcode's
 // documentation preferences look a path up with it.
