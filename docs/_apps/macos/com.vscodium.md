@@ -600,6 +600,34 @@ reports:
     level: 3
     source: body
     notes: After three live reloads and a clean save, Command-S silently overwrote a same-size external replacement twice. Initial saves and live reload remain intermittent.
+  - pr: 1150
+    date: 2026-12-30
+    perry: "6ea7fd9a"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "notes.txt"
+    level: 3
+    source: body
+    notes: An automatic backup contained the exact UTF-8 draft, but the restored tab stayed blank for 90 seconds. Another profile timed out before backup.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -1049,3 +1077,26 @@ after three external updates and a local save. Another profile stalled
 on its initial save for 60 seconds. With CPU affinity limited to cores
 0 and 1, a further run saved the file but missed the first live update
 within 20 seconds. The editor remains unreliable.
+
+
+## Interrupted editing on Intel macOS
+
+Run `Scripts/test-vscodium.py --recover` with the Perry executable and
+the VSCodium bundle on a private X display. The test uses a disposable
+profile and checks that the backup names the correct file and contains
+the original two lines plus a third line, `Draft`. It verifies that
+`notes.txt` still contains only `Plan` and `Café` before interrupting
+the isolated editor and relaunching with the same profile and no file
+argument.
+
+One run produced no complete backup within 90 seconds. Another wrote
+the full draft. On relaunch, the notes.txt tab opened but its contents
+stayed blank through the 90-second recovery check. The status bar showed
+a pending settings.json write. The backup was still present during the
+stall. This test could not establish whether a later launch would recover
+the edit.
+
+Separate Command-Q trials also stalled. One wrote a complete backup but
+did not exit within a minute. The other had no complete backup after
+30 seconds. The same-size overwrite reported in #1144 remains a separate
+risk.
