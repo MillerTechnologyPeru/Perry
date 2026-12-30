@@ -608,6 +608,27 @@ reports:
     level: 3
     source: body
     notes: A weekly meeting on three weekdays appeared on Wednesday, Thursday and the following Monday. Its details showed Every Week. Import remains read-only.
+  - pr: 1118
+    date: 2026-12-30
+    perry: "ab321a30"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_EVENTKIT_ICS=<absolute path to a local .ics file>"
+      - "TZ=America/New_York"
+    level: 3
+    source: body
+    notes: The agenda showed a rescheduled Wednesday meeting and the unchanged Monday meeting. The cancelled Thursday meeting was absent. Import remains read-only.
 ---
 
 ## December 29
@@ -1042,3 +1063,20 @@ They did not list the individual weekdays.
 The Intel EventKit fixture checked the weekday values, a Sunday week
 start, alternating weeks, an excluded date, an inclusive end date and
 a later query against an ongoing series. Import remains read-only.
+
+## Changes to individual meetings (#1118)
+
+I opened the Intel app offline with Imported Calendar selected. The local
+calendar contained Planning and a weekly Team huddle on Monday, Wednesday
+and Thursday at 1 PM. One exception moved the December 30 meeting to
+3:30 PM. Another cancelled December 31.
+
+Previously only Planning appeared. The December 30 popover now showed
+Team huddle moved from 3:30 to 4 PM. The original 1 PM slot and the
+cancelled meeting were absent. The January 4 popover showed Team huddle
+at 1 PM with Every Week.
+
+The Intel EventKit checks also covered an all-day move beyond the end
+of a series and a move across query dates. Import remains read-only.
+Series with conflicting changes to one occurrence, more than 512
+exceptions or RANGE=THISANDFUTURE remain unsupported.
