@@ -219,6 +219,30 @@ reports:
     level: 2
     source: body
     notes: Command-V in the phone form now triggers the same country code validation as typing. The country list still did not open offline. No account details were entered.
+  - pr: 1145
+    date: 2026-12-30
+    perry: "da1d53b9"
+    platform: macos
+    cpu: x86_64
+    app_version: "13.5.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "800x700"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: The shield on the phone login screen now opens Proxy Settings without aborting in SharedCore. Tested offline without adding a proxy or signing in.
 ---
 
 The Intel slice of the native macOS download from telegram.org (build
@@ -345,3 +369,18 @@ Run it with a disposable clipboard.
 
 The country picker still did not open when I clicked the arrow or the
 row offline. I did not submit a number, sign in or test messaging.
+
+
+### Proxy Settings on the Intel build
+
+With a fresh offline profile on build 283726, choose Log in by phone
+number, wait for the shield in the top right and click it. Previously
+SharedCore aborted while drawing a layer because Perry lacked
+`CGContextGetTextMatrix`. The panel now shows Proxy Settings, Proxy
+and Add Proxy. Allow time for the transition. An early click in one run
+left the phone screen unchanged. In the successful run the panel was
+still partly drawn after 12 seconds and fully visible four seconds later,
+after pressing Escape. I did not verify dismissal or change any settings.
+
+Separately, typing +44 offline showed Invalid Country Code without
+visible digits. I did not submit a phone number or test messaging.
