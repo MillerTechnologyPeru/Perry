@@ -460,6 +460,34 @@ reports:
     level: 3
     source: body
     notes: Two fresh profiles reopened an atomically replaced text file with Command-Shift-T. Automatic HTML reload remains intermittent.
+  - pr: 1114
+    date: 2026-12-30
+    perry: "db8c0200"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "index.html"
+    level: 3
+    source: body
+    notes: Three live reloads and a subsequent local save preserved the UTF-8 file on two CPUs. Other fresh profiles stalled during HTML extension activation.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -752,3 +780,35 @@ The reload check now waits for the badge to appear and clear on the
 default 1× display. I verified detection against saved screenshots.
 The revised HTML run timed out during extension activation, so the
 full reload sequence remains unverified.
+
+## Saving after live HTML updates (#1114)
+
+I ran x86_64 VSCodium offline with a fresh profile on each launch.
+The reload check waited for the unsaved-change badge to clear before
+writing externally. After the initial Command-S, the editor displayed
+Rivers after an in-place write, Mountains after an atomic replacement
+and Forests after an in-place write to the replacement.
+
+I extended the check to append Reviewed in the editor and save again.
+It compares the complete file on disk with the last external version
+plus the new line and checks again after the badge clears. This catches
+an editor that displays fresh content but writes an older version.
+
+A diagnostic run with logging for undelivered Mach messages passed the
+extended check. The file retained Forests, Café and Saved, followed by
+Reviewed. No drops were logged at the instrumented queue. This does
+not establish why extension activation sometimes stalls.
+
+The normal build passed the extended check with the test process and
+its children restricted to CPUs 0 and 1. I used the following command
+with the same isolated setup as #1111.
+
+```sh
+taskset -c 0,1 xvfb-run -a -s "-screen 0 1600x900x24" \
+  python3 Scripts/test-vscodium.py --reload .build/debug/perry /path/to/VSCodium.app
+```
+
+Three other launches of the extended test on the normal build without
+the CPU restriction timed out waiting 120 seconds for HTML activation.
+The earlier reload-only test passed without the restriction. One run
+with two CPUs is insufficient to establish a workaround.
