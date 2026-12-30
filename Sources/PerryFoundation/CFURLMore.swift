@@ -601,7 +601,8 @@ enum URLResourceProperties {
     ]
 
     static func isPackage(_ path: String) -> Bool {
-        packageExtensions.contains(Paths.pathExtension(path).lowercased())
+        let ext = Paths.pathExtension(path).lowercased()
+        return packageExtensions.contains(ext) || declaredIdentifier(ext, conformingTo: "com.apple.package") != nil
     }
 
     /// Uniform type identifiers by extension, for the files programs most
@@ -623,6 +624,19 @@ enum URLResourceProperties {
         "sqlite": "public.database",
     ]
 
+    /// Ask the loaded type registry for declarations from the main bundle.
+    /// A suffix alone cannot turn a regular file into a directory package.
+    private static func declaredIdentifier(_ ext: String, conformingTo parent: String) -> String? {
+        guard !ext.isEmpty, let cls = ObjC.getClass("UTType") else { return nil }
+        let registry = UnsafeMutableRawPointer(cls)
+        guard let base = ObjC.send(registry, ObjC.selector("typeWithIdentifier:"), Strings.autoreleased(parent)),
+              let match = ObjC.send(registry, ObjC.selector("typeWithFilenameExtension:conformingToType:"),
+                                    Strings.autoreleased(ext), base),
+              let name = Strings.value(of: ObjC.send(match, ObjC.selector("identifier"))),
+              !name.hasPrefix("dyn.") else { return nil }
+        return name
+    }
+
     static func typeIdentifier(_ path: String, _ type: mode_t) -> String {
         let ext = Paths.pathExtension(path).lowercased()
         switch type {
@@ -630,9 +644,12 @@ enum URLResourceProperties {
             if ext == "app" { return "com.apple.application-bundle" }
             if ext == "framework" { return "com.apple.framework" }
             if ext == "bundle" || ext == "plugin" { return "com.apple.bundle" }
-            return isPackage(path) ? "com.apple.package" : "public.folder"
+            if let declared = declaredIdentifier(ext, conformingTo: "public.directory") { return declared }
+            return packageExtensions.contains(ext) ? "com.apple.package" : "public.folder"
         case S_IFLNK: return "public.symlink"
-        case S_IFREG: return typeIdentifiers[ext] ?? (access(path, X_OK) == 0 && ext.isEmpty ? "public.unix-executable" : "public.data")
+        case S_IFREG:
+            return typeIdentifiers[ext] ?? declaredIdentifier(ext, conformingTo: "public.data")
+                ?? (ext.isEmpty && access(path, X_OK) == 0 ? "public.unix-executable" : "public.data")
         default: return "public.item"
         }
     }
