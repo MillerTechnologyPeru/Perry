@@ -376,6 +376,34 @@ reports:
     level: 3
     source: body
     notes: VSCodium saved UTF-8 text. A write from another process changed the file to Rivers while the open tab still displayed Plan. Startup and automatic reload remain intermittent.
+  - pr: 1094
+    date: 2026-12-30
+    perry: "65cb7221"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "index.html"
+    level: 3
+    source: body
+    notes: The browser process watched an isolated Managed Preferences directory. An offline session saved UTF-8 and reloaded in-place and atomic edits. The standard run saved the file but still showed Plan after the 20-second wait for Rivers.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -604,3 +632,27 @@ one live port readable. Both fixtures failed before their respective fixes.
 
 A second fresh profile timed out waiting for HTML extension activation
 before the save test could begin.
+
+
+## Managed Preferences and external edits (#1094)
+
+A diagnostic run showed VSCodium requesting dispatch delivery for
+`/Library/Managed Preferences/` without the file-events flag. It used
+file events for the profile. With the new provider, the browser process
+held live inotify watches on an isolated, read-only mount of the managed
+directory. I created two empty text files there from the host while the
+editor ran. I did not test applying a management policy.
+
+The Intel dispatch fixture checks the callback queue, directory paths,
+file paths and stopping delivery. Both dispatch and run-loop fixtures
+passed ten consecutive runs. Watches cover immediate children only.
+
+In the isolated run of `Scripts/test-vscodium.py --reload` I allowed
+40 seconds per update. Command-S preserved Café and saved the appended
+line. The editor showed Rivers after a write, Mountains after an atomic
+replacement and Forests after a write to the new file. All three captures
+were taken within 11 seconds of the save capture.
+
+The standard run saved the file but still showed Plan after the 20-second wait for Rivers. The editor uses a separate Node.js file
+watcher for index.html, so the successful reload does not establish
+that dispatch delivery fixed document updates.
