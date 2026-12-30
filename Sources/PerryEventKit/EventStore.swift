@@ -230,6 +230,11 @@ class NSPredicate: NSObject {
     @ObjCClassMethod("predicateWithValue:") static func make(value: Bool) -> NSPredicate
 }
 
+@ObjCWrapper("NSNumber")
+class NSNumber: NSObject {
+    @ObjCClassMethod("numberWithInteger:") static func make(integer: Int) -> NSNumber
+}
+
 @ObjCWrapper("NSArray")
 class NSArray: NSObject {
     @ObjCMethod("count") func count() -> UInt
@@ -345,7 +350,12 @@ open class EKRecurrenceRule: NSObject {
         }
         return days
     }
-    @ObjCMethod("daysOfTheMonth") func daysOfTheMonth() -> NSArray? { nil }
+    @ObjCMethod("daysOfTheMonth") func daysOfTheMonth() -> NSArray? {
+        guard let day = rule?.monthDay else { return nil }
+        let days = NSMutableArray.make()
+        days.add(NSNumber.make(integer: day))
+        return days
+    }
     @ObjCMethod("monthsOfTheYear") func monthsOfTheYear() -> NSArray? { nil }
     @ObjCMethod("weeksOfTheYear") func weeksOfTheYear() -> NSArray? { nil }
     @ObjCMethod("daysOfTheYear") func daysOfTheYear() -> NSArray? { nil }
