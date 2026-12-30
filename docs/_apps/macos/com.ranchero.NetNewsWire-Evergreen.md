@@ -343,6 +343,32 @@ reports:
     level: 4
     source: body
     notes: The sidebar and timeline now start below the toolbar. The first story was visible and clickable in both a fresh profile and the saved two-feed profile.
+  - pr: 1197
+    date: 2026-12-30
+    perry: "59c4b79f"
+    platform: macos
+    cpu: x86_64
+    app_version: "7.2.1"
+    hardware: x86_64 cloud VM
+    resolution: "1600x1000"
+    os: Debian 13
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_URL_TRACE=1"
+      - "NO_PROXY=127.0.0.1,192.0.2.1"
+      - "GSETTINGS_SCHEMA_DIR=<GTK 4 schema directory>"
+      - "GSETTINGS_BACKEND=memory"
+      - "GSK_RENDERER=cairo"
+    level: 4
+    source: body
+    notes: OPML import opened the file chooser and added a nested feed. Export preserved the folder and both unique subscriptions. The imported story reopened offline after restart.
 ---
 
 The earlier x86_64 runs use the release from GitHub, a universal binary, in the
@@ -489,3 +515,23 @@ fell from three to two. In the saved profile both account headings were
 visible. I selected Studio news and opened “Studio opens Friday” from
 the top row with the feed XML still offline. The reading pane showed
 the complete cached article. The Preferences issue from #1087 remains.
+
+## Importing and exporting subscriptions in #1197
+
+File → Import Subscriptions previously aborted when NetNewsWire asked
+NSOpenPanel to set its download policy for iCloud files. The panel now
+retains both the download and conflict resolution settings. This test
+used local files and Zenity with the GTK 4 file chooser schemas installed.
+
+I exported Local news, added a Studios folder with a Studio news feed
+to a copy of the OPML, then imported that copy into a profile already
+subscribed to Local news. All Unread rose from three to four. Opening
+“Studio opens Friday” displayed the body and reduced the count to three.
+I exported again and parsed the resulting OPML. Each feed URL appeared
+once and Studio news was inside Studios.
+
+I relaunched with the saved profile and an empty feed server directory.
+The folder alone showed an empty list. Expanding Studios and selecting
+Studio news let me reopen the complete cached story. This test did not
+cover iCloud downloads or conflict resolution. The Preferences crash
+from #1087 remains open.
