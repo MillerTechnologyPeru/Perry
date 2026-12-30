@@ -96,6 +96,29 @@ reports:
     level: 2
     source: body
     notes: After continuing past RFURLScheme and NSWindow.document errors, RoboFont displays its own Opening progress window for Ring.ufo. No editor appeared.
+  - pr: 1185
+    date: 2026-12-30
+    perry: "25feca7e"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.6"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_LIBRARY_PATH=<local providers including Quartz>:<debug build>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_APPKIT_OPEN=<path to Ring.ufo>"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: The first launch reaches the Mechanic extension prompt without dismissing exceptions. After declining, RoboFont registers 13 document types. No editor appeared.
 ---
 
 Launched the Intel slice of [RoboFont 4.6](https://robofont.com/download/)
@@ -151,3 +174,7 @@ When the loading window became main, the notification handler raised
 revealed a 250 × 60 window with a progress bar and “Opening…”.
 The font editor did not appear during the 85-second launch test.
 Outline editing and saving remain unverified.
+
+### First launch and document setup
+
+Launched the x86_64 build of RoboFont 4.6 offline with a fresh profile and a local copy of Ring.ufo. The RFURLScheme and window document exceptions from #1184 no longer interrupt startup. I chose No at the optional Mechanic extension prompt. RoboFont registered the UFO document type and created a 250 × 60 window, but the font editor did not appear. Opening, editing and saving a glyph remain unverified.
