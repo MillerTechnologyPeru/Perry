@@ -120,8 +120,8 @@ static void enter_container(const perry_bundle *bundle) {
     redirect(container, "Library/Caches", "PERRY_CACHES");
     redirect(container, "Library/Preferences", "PERRY_PREFERENCES");
     redirect(container, "tmp", "PERRY_TMP");
-    const char *directories[] = { "Documents", "Library/Application Support", "Library/Caches", "Library/Preferences",
-                                  "tmp" };
+    const char *directories[] = { "Documents", "Library/Application Support", "Library/Caches", "Library/Logs",
+                                  "Library/Preferences", "tmp" };
     for (size_t index = 0; index < sizeof(directories) / sizeof(directories[0]); index++) {
         char directory[PATH_MAX];
         snprintf(directory, sizeof(directory), "%s/%s", container, directories[index]);
