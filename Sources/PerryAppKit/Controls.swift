@@ -638,6 +638,7 @@ open class NSTextField: NSControl {
     }
     private var coalescingTyping = false
     private var selectionAnchor: Int?
+    private var initialWordSelection: Range<Int>?
     private var fieldUndoManager: NSObject?
 
     // Keep transient field edits out of the surrounding document's history.
@@ -966,32 +967,43 @@ open class NSTextField: NSControl {
         if !positionCaret(object, dragging: true) { super.mouseDragged(object) }
     }
 
+    // Expand UTF-16 word boundaries to whole Characters, including
+    // surrogate pairs and combining sequences.
+    private func fieldWord(in value: String, at offset: Int) -> Range<Int> {
+        let hit = value.prefix(offset).utf16.count
+        let range = TextWords.wordRange(Array(value.utf16), at: hit)
+        var position = 0, start = 0
+        for (index, character) in value.enumerated() {
+            if position <= range.location { start = index }
+            position += character.utf16.count
+            if position >= range.location + range.length { return start..<(index + 1) }
+        }
+        return start..<value.count
+    }
+
     private func positionCaret(_ object: NSObject?, dragging: Bool) -> Bool {
         guard editing, enabled, let event = object?.as(NSEvent.self) else { return false }
+        if !dragging { initialWordSelection = nil }
         let multiple = !dragging && event.clickCount >= 2 && event.modifierFlags & ModifierFlags.shift == 0
         guard let offset = fieldCell?.insertionOffset(at: fromWindow(event.locationInWindow).x, in: bounds,
-                                                       character: multiple) else { return false }
+                                                       character: multiple || initialWordSelection != nil) else { return false }
         let value = controlStringValue()
         let count = value.count
-        if multiple && count > 0 {
-            selectionAnchor = 0
-            insertionPoint = count
-            // A triple click selects the line. Never expose word boundaries
-            // by selecting a substring of a secure field.
-            if event.clickCount == 2 && !isSecureField {
-                let hit = value.prefix(min(offset, count - 1)).utf16.count
-                let range = TextWords.wordRange(Array(value.utf16), at: hit)
-                // Expand UTF-16 boundaries to whole Characters, including
-                // surrogate pairs and combining sequences.
-                var position = 0
-                for (index, character) in value.enumerated() {
-                    if position <= range.location { selectionAnchor = index }
-                    position += character.utf16.count
-                    if position >= range.location + range.length {
-                        insertionPoint = index + 1
-                        break
-                    }
-                }
+        if (multiple || initialWordSelection != nil) && count > 0 {
+            // Drag events need not repeat the original click count. Keep both
+            // edges of the starting word so reversing the drag retains it.
+            let whole = 0..<count
+            let initial = initialWordSelection
+            let line = initial == whole || event.clickCount >= 3 || isSecureField
+            let hit = line ? whole : fieldWord(in: value, at: min(offset, count - 1))
+            let start = initial ?? hit
+            initialWordSelection = start
+            if hit.lowerBound < start.lowerBound {
+                selectionAnchor = start.upperBound
+                insertionPoint = hit.lowerBound
+            } else {
+                selectionAnchor = start.lowerBound
+                insertionPoint = hit.upperBound
             }
             setNeedsDisplay(true)
             return true
