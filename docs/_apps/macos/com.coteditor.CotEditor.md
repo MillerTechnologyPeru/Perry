@@ -554,6 +554,25 @@ reports:
     level: 4
     source: body
     notes: Edited and saved example.yml. Both replacement lines and the final newline matched.
+  - pr: 1115
+    date: 2026-12-30
+    perry: "62cea11a"
+    platform: macos
+    cpu: x86_64
+    app_version: "2.5.7"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to sample.txt>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 4
+    source: body
+    notes: Undo restored the selected line. Redo reapplied the replacement and Save wrote the expected byte.
 ---
 
 The Intel builds from the official GitHub releases ran under Xvfb with the
@@ -747,3 +766,9 @@ The Linux environment lacked the Xcode SDK for that build.
 
 The 2.5.7 regression run saved the 25-byte YAML example, including its
 final newline, using the installed runtime.
+
+In Intel CotEditor 2.5.7, open sample.txt containing `Original` and a
+trailing newline. Press Command-A and type `x`. Command-Z restored the
+original text and selection. Shift-Command-Z returned the caret to the
+end of `x`, and Command-S wrote exactly one byte (0x78). Previously
+Command-Z left the replacement in place. This test covers 2.5.7 only.
