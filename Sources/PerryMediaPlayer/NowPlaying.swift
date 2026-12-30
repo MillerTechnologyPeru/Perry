@@ -68,9 +68,25 @@ open class MPFeedbackCommand: MPRemoteCommand {
     @ObjCMethod("localizedTitle") func localizedTitle() -> String? { nil }
     @ObjCMethod("setLocalizedTitle:") func setLocalizedTitle(_ title: String?) {}
 }
-@ObjCClass("MPRatingCommand") open class MPRatingCommand: MPRemoteCommand {}
-@ObjCClass("MPChangeRepeatModeCommand") open class MPChangeRepeatModeCommand: MPRemoteCommand {}
-@ObjCClass("MPChangeShuffleModeCommand") open class MPChangeShuffleModeCommand: MPRemoteCommand {}
+@ObjCClass("MPRatingCommand") open class MPRatingCommand: MPRemoteCommand {
+    private var minimumRating: Float = 0
+    @ObjCMethod("minimumRating") func getMinimumRating() -> Float { minimumRating }
+    @ObjCMethod("setMinimumRating:") func setMinimumRating(_ value: Float) { minimumRating = value }
+
+    private var maximumRating: Float = 5
+    @ObjCMethod("maximumRating") func getMaximumRating() -> Float { maximumRating }
+    @ObjCMethod("setMaximumRating:") func setMaximumRating(_ value: Float) { maximumRating = value }
+}
+@ObjCClass("MPChangeRepeatModeCommand") open class MPChangeRepeatModeCommand: MPRemoteCommand {
+    private var currentRepeatType: Int = 0
+    @ObjCMethod("currentRepeatType") func getCurrentRepeatType() -> Int { currentRepeatType }
+    @ObjCMethod("setCurrentRepeatType:") func setCurrentRepeatType(_ value: Int) { currentRepeatType = value }
+}
+@ObjCClass("MPChangeShuffleModeCommand") open class MPChangeShuffleModeCommand: MPRemoteCommand {
+    private var currentShuffleType: Int = 0
+    @ObjCMethod("currentShuffleType") func getCurrentShuffleType() -> Int { currentShuffleType }
+    @ObjCMethod("setCurrentShuffleType:") func setCurrentShuffleType(_ value: Int) { currentShuffleType = value }
+}
 
 /// What a remote command was sent with; no command is ever sent.
 @ObjCClass("MPRemoteCommandEvent")
