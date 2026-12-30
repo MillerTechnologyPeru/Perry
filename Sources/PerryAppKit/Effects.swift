@@ -249,14 +249,32 @@ open class NSGradient: NSObject {
     public required init(colors: NSObject?) {
         super.init()
         let list = colors?.as(NSArray.self)?.elements.compactMap { $0.as(NSColor.self) } ?? []
-        stops = list.enumerated().map { ($0.element, list.count > 1 ? CGFloat($0.offset) / CGFloat(list.count - 1) : 0) }
+        setStops(list, locations: nil)
+    }
+
+    private func setStops(_ colors: [NSColor], locations: UnsafePointer<CGFloat>?) {
+        let intervals = CGFloat(max(1, colors.count - 1))
+        stops = colors.enumerated().map { index, color in
+            (color: color, location: locations?[index] ?? CGFloat(index) / intervals)
+        }.sorted { $0.location < $1.location }
     }
 
     @ObjCMethod("initWithColors:atLocations:colorSpace:")
     public required init(colors: NSObject?, atLocations locations: UnsafePointer<CGFloat>?, colorSpace: NSObject?) {
         super.init()
         let list = colors?.as(NSArray.self)?.elements.compactMap { $0.as(NSColor.self) } ?? []
-        stops = list.enumerated().map { ($0.element, locations?[$0.offset] ?? 0) }.sorted { $0.location < $1.location }
+        setStops(list, locations: locations)
+    }
+
+    @ObjCMethod("getColor:location:atIndex:")
+    func getColor(_ color: UnsafeMutablePointer<UnsafeMutableRawPointer?>?, location: UnsafeMutablePointer<CGFloat>?, at index: Int) {
+        guard stops.indices.contains(index) else {
+            color?.pointee = nil
+            location?.pointee = 0
+            return
+        }
+        color?.pointee = stops[index].color.objcObject
+        location?.pointee = stops[index].location
     }
 
     @ObjCMethod("numberOfColorStops") func numberOfColorStops() -> Int { stops.count }

@@ -1172,6 +1172,14 @@ public class NSPredicate: NSObject {
 
 @ObjCClass("NSTruePredicate")
 public class NSTruePredicate: NSPredicate {
+    // The concrete class carries the value, with no additional fields.
+    @ObjCMethod("encodeWithCoder:") func encode(coder: ObjCObject) {}
+    @ObjCMethod("initWithCoder:")
+    func initialize(coder: ObjCObject) -> Self {
+        Storage.set(objcObject, PredicateStorage(.truth(true)))
+        return self
+    }
+
     override public class func didDefineObjCClass(_ cls: ObjCClass) { Predicates.trueClass = cls.storage }
 }
 
@@ -1183,6 +1191,14 @@ public class NSBlockPredicate: NSPredicate {
 
 @ObjCClass("NSFalsePredicate")
 public class NSFalsePredicate: NSPredicate {
+    // The concrete class carries the value, with no additional fields.
+    @ObjCMethod("encodeWithCoder:") func encode(coder: ObjCObject) {}
+    @ObjCMethod("initWithCoder:")
+    func initialize(coder: ObjCObject) -> Self {
+        Storage.set(objcObject, PredicateStorage(.truth(false)))
+        return self
+    }
+
     override public class func didDefineObjCClass(_ cls: ObjCClass) { Predicates.falseClass = cls.storage }
 }
 
@@ -1194,6 +1210,58 @@ public class NSComparisonPredicate: NSPredicate {
     private var comparison: PredicateNode.Comparison? {
         if case .comparison(let c) = node { return c }
         return nil
+    }
+
+    // Keyed filters with data operands. Keep types explicit so reading a
+    // saved filter never parses a format string or installs a selector.
+    @ObjCMethod("encodeWithCoder:")
+    func encode(coder: ObjCObject) {
+        guard let comparison, PredicateOperator.names[comparison.operation] != nil else {
+            Coders.fail(coder.id, "Unsupported comparison operator")
+            return
+        }
+        func encodeOperand(_ value: ExpressionNode, _ key: String) {
+            let object: id?
+            switch value {
+            case .constant(let constant): object = constant?.id
+            case .keyPath(let path), .variable(let path): object = Strings.autoreleased(path)
+            case .evaluatedObject: object = nil
+            default:
+                Coders.fail(coder.id, "Unsupported comparison operand")
+                return
+            }
+            Coders.encodeInt64(coder.id, Int64(value.type), Strings.autoreleased(key + "Type"))
+            typealias Encode = @convention(c) (id, SEL, id?, id?) -> Void
+            unsafeBitCast(ObjC.msgSend, to: Encode.self)(coder.id, ObjC.selector("encodeObject:forKey:"),
+                                                       object, Strings.autoreleased(key))
+        }
+        encodeOperand(comparison.left, "NSLeftExpression")
+        encodeOperand(comparison.right, "NSRightExpression")
+        Coders.encodeInt64(coder.id, Int64(comparison.operation), Strings.autoreleased("NSOperatorType"))
+        Coders.encodeInt64(coder.id, Int64(comparison.modifier), Strings.autoreleased("NSModifier"))
+        Coders.encodeInt64(coder.id, Int64(bitPattern: UInt64(comparison.options)), Strings.autoreleased("NSOptions"))
+    }
+
+    @ObjCMethod("initWithCoder:")
+    func initialize(coder: ObjCObject) -> Self? {
+        func integer(_ key: String) -> Int64 { Coders.decodeInt64(coder.id, Strings.autoreleased(key)) }
+        func operand(_ key: String) -> ExpressionNode? {
+            let value = ObjC.send(coder.id, ObjC.selector("decodeObjectForKey:"), Strings.autoreleased(key))
+            switch integer(key + "Type") {
+            case 0: return .constant(value.map { ObjCObject($0) })
+            case 1: return .evaluatedObject
+            case 2: return Strings.value(of: value).map(ExpressionNode.variable)
+            case 3: return Strings.value(of: value).map(ExpressionNode.keyPath)
+            default: return nil
+            }
+        }
+        guard let operation = UInt(exactly: integer("NSOperatorType")), PredicateOperator.names[operation] != nil,
+              let modifier = UInt(exactly: integer("NSModifier")), modifier <= PredicateModifier.any,
+              let options = UInt(exactly: integer("NSOptions")),
+              let left = operand("NSLeftExpression"), let right = operand("NSRightExpression") else { return nil }
+        let comparison = PredicateNode.Comparison(left: left, right: right, operation: operation, modifier: modifier, options: options)
+        Storage.set(objcObject, PredicateStorage(.comparison(comparison)))
+        return self
     }
 
     @ObjCClassMethod("predicateWithLeftExpression:rightExpression:modifier:type:options:")
@@ -1272,6 +1340,29 @@ public class NSCompoundPredicate: NSPredicate {
         var nodes = (subpredicates.map { Arrays.elements($0.objcObject) } ?? []).map(Predicates.node)
         if type == CompoundType.not { nodes = Array(nodes.prefix(1)) }
         Storage.set(objcObject, PredicateStorage(.compound(type, nodes)))
+        return self
+    }
+
+    // Preserve the predicate tree, including the distinction between an
+    // empty conjunction and an empty disjunction.
+    @ObjCMethod("encodeWithCoder:")
+    func encode(coder: ObjCObject) {
+        Coders.encodeInt64(coder.id, Int64(truncatingIfNeeded: compoundPredicateType()), Strings.autoreleased("NSCompoundPredicateType"))
+        typealias Encode = @convention(c) (id, SEL, id?, id?) -> Void
+        unsafeBitCast(ObjC.msgSend, to: Encode.self)(coder.id, ObjC.selector("encodeObject:forKey:"),
+                                                   subpredicates().id, Strings.autoreleased("NSSubpredicates"))
+    }
+
+    @ObjCMethod("initWithCoder:")
+    func initialize(coder: ObjCObject) -> Self? {
+        let type = Coders.decodeInt64(coder.id, Strings.autoreleased("NSCompoundPredicateType"))
+        guard (0...2).contains(type),
+              let array = ObjC.send(coder.id, ObjC.selector("decodeObjectForKey:"), Strings.autoreleased("NSSubpredicates")),
+              ObjC.isKind(array, of: Arrays.arrayClass) else { return nil }
+        let children = Arrays.elements(array)
+        guard type != 0 || children.count == 1,
+              children.allSatisfy({ Storage.get($0, as: PredicateStorage.self) != nil }) else { return nil }
+        Storage.set(objcObject, PredicateStorage(.compound(UInt(type), children.map(Predicates.node))))
         return self
     }
 

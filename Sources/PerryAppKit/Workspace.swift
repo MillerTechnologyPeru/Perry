@@ -365,6 +365,18 @@ open class NSRunningApplication: NSObject {
 
 @ObjCClass("NSWorkspace")
 open class NSWorkspace: NSObject {
+    // Finder label numbers are stable. Index zero denotes an unlabeled file.
+    @ObjCMethod("fileLabels")
+    func fileLabels() -> NSObject {
+        NSMutableArray.of(["None", "Gray", "Green", "Purple", "Blue", "Yellow", "Red", "Orange"].map { NSObject.string($0) })
+    }
+
+    @ObjCMethod("fileLabelColors")
+    func fileLabelColors() -> NSObject {
+        NSMutableArray.of([NSColor.clearColor(), NSColor.grayColor(), NSColor.greenColor(), NSColor.purpleColor(),
+                           NSColor.blueColor(), NSColor.yellowColor(), NSColor.redColor(), NSColor.orangeColor()])
+    }
+
     // The deprecated Finder invalidation call has no Finder cache to update.
     @ObjCMethod("noteFileSystemChanged:") func noteFileSystemChanged(_ path: String?) {}
 
