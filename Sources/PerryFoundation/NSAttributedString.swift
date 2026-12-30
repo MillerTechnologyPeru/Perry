@@ -1,3 +1,4 @@
+import CLibXML2
 import CPerryGeometry
 import CPerryFoundation
 import FoundationEssentials
@@ -294,6 +295,59 @@ public class NSAttributedString: NSObject {
     func initialize(url: ObjCObject?, options: ObjCObject?, documentAttributes: UnsafeMutablePointer<id?>?,
                     error: UnsafeMutablePointer<id?>?) -> Self? {
         initialize(document: Self.fileBytes(URLs.url(url?.id)?.path), attributes: documentAttributes)
+    }
+
+    // Extract visible text without loading linked documents or resources.
+    // The client can then apply its own font, color and link attributes.
+    @ObjCMethod("initWithHTML:documentAttributes:")
+    func initialize(html data: ObjCObject?, documentAttributes: UnsafeMutablePointer<id?>?) -> Self? {
+        documentAttributes?.pointee = nil
+        guard let data else { return nil }
+        let bytes = DataObjects.data(data.id)
+        let html: String?
+        if bytes.starts(with: [0xff, 0xfe]) || bytes.starts(with: [0xfe, 0xff]) {
+            html = String(data: bytes, encoding: .utf16)
+        } else {
+            html = String(data: bytes, encoding: .utf8)
+        }
+        guard let html, let size = Int32(exactly: html.utf8.count) else { return nil }
+        if size == 0 { return initialize(string: "") }
+        let flags = Int32(HTML_PARSE_NONET.rawValue | HTML_PARSE_NOERROR.rawValue | HTML_PARSE_NOWARNING.rawValue)
+        guard let document = htmlReadMemory(html, size, nil, "UTF-8", flags) else { return nil }
+        defer { xmlFreeDoc(document) }
+
+        var text = ""
+        var paragraphBreak = false
+        func append(_ node: xmlNodePtr) {
+            if node.pointee.type == XML_TEXT_NODE || node.pointee.type == XML_CDATA_SECTION_NODE {
+                guard let content = node.pointee.content else { return }
+                let value = String(cString: content)
+                if paragraphBreak {
+                    if value.allSatisfy(\.isWhitespace) { return }
+                    if !text.isEmpty && !text.hasSuffix("\n") { text.append("\n") }
+                    paragraphBreak = false
+                }
+                text += value
+                return
+            }
+            guard node.pointee.type == XML_ELEMENT_NODE, let name = node.pointee.name else { return }
+            let tag = String(cString: name)
+            switch tag {
+            case "head", "script", "style", "template": return
+            case "br": text.append("\n"); return
+            default: break
+            }
+            let block = ["p", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6"].contains(tag)
+            if block { paragraphBreak = true }
+            var child = node.pointee.children
+            while let current = child {
+                append(current)
+                child = current.pointee.next
+            }
+            if block { paragraphBreak = true }
+        }
+        if let root = xmlDocGetRootElement(document) { append(root) }
+        return initialize(string: text)
     }
 
     @ObjCMethod("initWithRTF:documentAttributes:")
