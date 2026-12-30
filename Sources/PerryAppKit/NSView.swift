@@ -1155,12 +1155,10 @@ open class NSView: NSResponder {
     @ObjCMethod("unregisterDraggedTypes") func unregisterDraggedTypes() { draggedTypes = nil }
     @ObjCMethod("registeredDraggedTypes") func registeredDraggedTypes() -> NSObject { draggedTypes ?? NSMutableArray.empty() }
 
+    // NSView supplies concludeDragOperation: but leaves the optional
+    // draggingEnded: selector to individual destinations.
     @ObjCMethod("concludeDragOperation:")
     func concludeDragOperation(_ sender: NSObject?) {}
-
-    @ObjCMethod("draggingEnded:")
-    func draggingEnded(_ sender: NSObject?) {}
-
 
     @ObjCMethod("dragImage:at:offset:event:pasteboard:source:slideBack:")
     func dragImage(_ image: NSImage?, at origin: CGPoint, offset: CGSize, event: NSEvent?,
