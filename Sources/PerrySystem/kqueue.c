@@ -94,6 +94,8 @@ typedef struct entry {
     bool enabled;
     bool triggered;         // a user event, until delivered
     int timer;              // a timer's timerfd, a process's pidfd, an inotify descriptor, or -1
+    dev_t device;
+    ino_t inode;
     off_t size;
     nlink_t links;
     struct entry *next;
@@ -227,6 +229,15 @@ enum {
 static int watch_vnode(queue *q, entry *e) {
     struct stat st;
     if (fstat((int)e->ident, &st)) return errno;
+    if (e->timer >= 0) {
+        // inotify follows the inode even after the guest closes its fd.
+        // Preserve queued notes only if this is still the same file.
+        if (e->device == st.st_dev && e->inode == st.st_ino) return 0;
+        epoll_ctl(q->epoll, EPOLL_CTL_DEL, e->timer, NULL);
+        close(e->timer);
+    }
+    e->device = st.st_dev;
+    e->inode = st.st_ino;
     e->size = st.st_size;
     e->links = st.st_nlink;
     char path[64];
@@ -330,7 +341,8 @@ static int apply_change(queue *q, const struct kev *change) {
         }
         return 0;
     case EVFILT_VNODE_: {
-        if (!added) return 0;
+        if (!(change->flags & EV_ADD_)) return 0;
+        e->enabled = !(change->flags & EV_DISABLE_);
         int error = watch_vnode(q, e);
         if (error) apply_change(q, &(struct kev){ .ident = e->ident, .filter = filter, .flags = EV_DELETE_ });
         return error;
