@@ -116,6 +116,30 @@ reports:
     level: 3
     source: body
     notes: New Tab opens a clickable tab strip. Both Bash sessions keep their history and exiting the second restores the first window. The ghost emoji is missing from the tab labels.
+  - pr: 1006
+    date: 2026-12-29
+    perry: "9e94a06f"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.4.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    graphics: Metal
+    env:
+      - "PERRY_SWIFT_RUNTIME=/workspace/omflat"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 3
+    source: body
+    notes: Split Right and Split Down start independent shells. Resizing the window is still needed to show the panes and restore the remaining terminal after exit.
 ---
 
 Ghostty's window, menus and SwiftUI views run on Perry's x86_64 SwiftUI,
@@ -172,3 +196,17 @@ pixels to the window while keeping the terminal at 35 rows by 99 columns.
 Running `exit` in the second tab restored the first shell and the
 original 800 × 626 window. The ghost emoji rendered as an empty box
 in the tab titles. The test used the flat runtime described in #987.
+
+## Split terminals in #1006
+
+With the flat runtime from #987, Split Right started a second Bash
+session but left the content blank. Resizing from 800 × 626 to 802 × 626
+displayed both panes. The left shell printed PID 42. After clicking
+the right pane, its shell printed PID 63 and reported 35 rows by 49
+columns.
+
+Running `exit` in the right pane left stale output. Resizing back to
+800 × 626 restored PID 42 with its history and a 35 × 99 terminal.
+Split Down followed by a resize to 800 × 672 kept that shell above
+a new shell with PID 154 and 18 rows by 99 columns. Automatic redraw
+on split and close remains unresolved.
