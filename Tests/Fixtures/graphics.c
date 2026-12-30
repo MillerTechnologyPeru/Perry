@@ -50,6 +50,8 @@ void CGContextFillRect(CGContextRef, CGRect);
 void CGContextFillEllipseInRect(CGContextRef, CGRect);
 void CGContextTranslateCTM(CGContextRef, CGFloat, CGFloat);
 void CGContextScaleCTM(CGContextRef, CGFloat, CGFloat);
+CGAffineTransform CGContextGetTextMatrix(CGContextRef);
+void CGContextSetTextMatrix(CGContextRef, CGAffineTransform);
 
 CGMutablePathRef CGPathCreateMutable(void);
 void CGPathMoveToPoint(CGMutablePathRef, const CGAffineTransform *, CGFloat, CGFloat);
@@ -116,8 +118,14 @@ int main(void) {
     CGContextFillRect(context, rect(0, 0, width, height));
     CGContextSetRGBFillColor(context, 1, 0, 0, 1);
     CGContextFillRect(context, rect(5, 5, 10, 8));
+    CGAffineTransform initial = CGContextGetTextMatrix(context);
+    if (initial.a != 1 || initial.b || initial.c || initial.d != 1 || initial.tx || initial.ty) return 1;
+    CGContextSetTextMatrix(context, (CGAffineTransform){ 2, -0.5, 0.25, -3, 7, 11 });
     CGContextTranslateCTM(context, 20, 10);
     CGContextScaleCTM(context, 2, 1);
+    // Changing the CTM must leave the separate text matrix intact.
+    CGAffineTransform text = CGContextGetTextMatrix(context);
+    if (text.a != 2 || text.b != -0.5 || text.c != 0.25 || text.d != -3 || text.tx != 7 || text.ty != 11) return 2;
     CGContextSetRGBFillColor(context, 0, 1, 0, 1);
     CGContextFillEllipseInRect(context, rect(0, 0, 8, 12));
     // Rows run top to bottom in memory; CoreGraphics' y runs up.
