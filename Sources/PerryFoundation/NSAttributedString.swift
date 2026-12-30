@@ -576,6 +576,18 @@ public class NSMutableAttributedString: NSAttributedString {
         storage.update(range) { _ in entries }
     }
 
+    /// Apply the font across all UTF-16 runs, preserving other attributes.
+    @ObjCMethod("setFont:")
+    func setFont(_ font: ObjCObject?) {
+        let key = ObjCObject(objcObject: Strings.autoreleased("NSFont"), ownership: .retain)
+        let range = NSRange(location: 0, length: UInt(storage.units.count))
+        if let font {
+            addAttribute(key, value: font, range: range)
+        } else {
+            removeAttribute(key, range: range)
+        }
+    }
+
     @ObjCMethod("addAttribute:value:range:")
     func addAttribute(_ name: ObjCObject?, value: ObjCObject?, range: NSRange) {
         // Darwin raises for a nil value; a program that gets here with one
