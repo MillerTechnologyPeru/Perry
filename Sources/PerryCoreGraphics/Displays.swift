@@ -194,6 +194,15 @@ public func CGDisplayCreateUUIDFromDisplayID(_ display: UInt32) -> UnsafeMutable
     return unsafeBitCast(create, to: Create.self)(nil, name.objcObject)
 }
 
+@c(_CGDisplayGetDisplayIDFromUUID)
+public func CGDisplayGetDisplayIDFromUUID(_ uuid: UnsafeMutableRawPointer?) -> UInt32 {
+    guard let uuid, let current = CGDisplayCreateUUIDFromDisplayID(mainDisplay) else { return 0 }
+    let display = NSObject(objcObject: current, ownership: .adopt)
+    typealias Equal = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer) -> Bool
+    let equal = unsafeBitCast(ObjCRuntime.msgSend, to: Equal.self)
+    return equal(display.objcObject, ObjCRuntime.selector("isEqual:"), uuid) ? mainDisplay : 0
+}
+
 @ObjCConstants
 enum DeviceProfileKeys {
     static let kColorSyncDeviceClass = "DeviceClass"
