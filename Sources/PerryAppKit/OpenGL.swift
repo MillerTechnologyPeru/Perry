@@ -637,6 +637,14 @@ open class NSOpenGLContext: NSObject {
                                                    "perry_cgl_create_handle")
         .map { unsafeBitCast($0, to: (@convention(c) (UnsafeMutableRawPointer) -> UnsafeMutableRawPointer?).self) }
 
+    /// Perry's CGL handle stores its owning NSOpenGLContext in the renderer
+    /// word. Return that context so both APIs share the drawable and bindings.
+    @ObjCMethod("initWithCGLContextObj:")
+    func initialize(cglContext: UnsafeMutableRawPointer?) -> NSOpenGLContext? {
+        guard let owner = cglContext?.load(as: UnsafeMutableRawPointer?.self) else { return nil }
+        return NSOpenGLContext.objCInstance(owner, ownership: .retain)
+    }
+
     @ObjCMethod("CGLContextObj")
     func cglContextObj() -> UnsafeMutableRawPointer? {
         GLAttributes.lock()

@@ -1726,7 +1726,15 @@ static const void *find_section(const void *header, const char *segment, const c
 // MARK: - dlopen
 
 // A handle names a library by install name; the program's own is NULL.
-typedef struct { char *name; } library_handle;
+typedef struct library_handle {
+    char *name;
+    struct library_handle *next;
+} library_handle;
+
+// dlclose can receive a stale or foreign handle. Check membership before
+// dereferencing it, and remove it before another thread can close it.
+static pthread_mutex_t library_lock = PTHREAD_MUTEX_INITIALIZER;
+static library_handle *open_libraries;
 
 static __thread char *dl_error;
 
@@ -1793,6 +1801,10 @@ void *darwin_dlopen(const char *path, int mode) {
             return NULL;
         }
     }
+    pthread_mutex_lock(&library_lock);
+    handle->next = open_libraries;
+    open_libraries = handle;
+    pthread_mutex_unlock(&library_lock);
     return handle;
 }
 
@@ -1824,11 +1836,22 @@ int darwin_dlclose(void *handle) DARWIN_SYMBOL(dlclose);
 int darwin_dlclose(void *handle) {
     if ((intptr_t)handle < 0)
         return 0;
-    library_handle *library = handle;
-    if (library) {
-        free(library->name);
-        free(library);
+    if (!handle)
+        return 0;
+    pthread_mutex_lock(&library_lock);
+    library_handle **link = &open_libraries;
+    while (*link && *link != handle)
+        link = &(*link)->next;
+    library_handle *library = *link;
+    if (library)
+        *link = library->next;
+    pthread_mutex_unlock(&library_lock);
+    if (!library) {
+        dl_error = "dlclose: invalid handle";
+        return -1;
     }
+    free(library->name);
+    free(library);
     return 0;
 }
 
