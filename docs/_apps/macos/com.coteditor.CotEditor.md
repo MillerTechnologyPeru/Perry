@@ -573,6 +573,25 @@ reports:
     level: 4
     source: body
     notes: Undo restored the selected line. Redo reapplied the replacement and Save wrote the expected byte.
+  - pr: 1138
+    date: 2026-12-30
+    perry: "239b4db5"
+    platform: macos
+    cpu: x86_64
+    app_version: "2.5.7"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to sample.txt>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 4
+    source: body
+    notes: Forward Delete removed the full decomposed character. Undo, redo and saving preserved the expected text.
 ---
 
 The Intel builds from the official GitHub releases ran under Xvfb with the
@@ -772,3 +791,13 @@ trailing newline. Press Command-A and type `x`. Command-Z restored the
 original text and selection. Shift-Command-Z returned the caret to the
 end of `x`, and Command-S wrote exactly one byte (0x78). Previously
 Command-Z left the replacement in place. This test covers 2.5.7 only.
+
+## Deleting a decomposed accent in #1138
+
+In x86_64 CotEditor 2.5.7, open a UTF-8 file containing `éclair` with
+the first character encoded as U+0065 followed by U+0301 and a newline
+at the end of the file. Press Command-A, Left and Forward Delete.
+Previously this left U+0301 at the start of the file. The editor now
+shows `clair`. Command-Z restored the accented character. Shift-Command-Z
+removed it again and Command-S wrote exactly `63 6c 61 69 72 0a` in hex.
+The 7.1.2 startup result is unchanged.

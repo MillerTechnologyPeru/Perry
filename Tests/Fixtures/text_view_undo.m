@@ -34,5 +34,25 @@ int main(void) {
     if (![[view string] isEqualToString:@"axy!b"]) return 8;
     [history undo];
     if (![[view string] isEqualToString:@"a😀b"]) return 9;
+
+    // A decomposed accent and a joined emoji occupy two and five UTF-16 units.
+    [view setAllowsUndo:NO];
+    [view setSelectedRange:NSMakeRange(0, 4)];
+    [view insertText:@"e\u0301👩‍💻x"];
+    [view setSelectedRange:NSMakeRange(0, 0)];
+    [view moveRight:nil];
+    if ([view selectedRange].location != 2) return 10;
+    [view moveRightAndModifySelection:nil];
+    selection = [view selectedRange];
+    if (selection.location != 2 || selection.length != 5) return 11;
+    [view moveRight:nil];
+    [view moveLeft:nil];
+    if ([view selectedRange].location != 2) return 12;
+    [view deleteBackward:nil];
+    if (![[view string] isEqualToString:@"👩‍💻x"]) return 13;
+    [view deleteForward:nil];
+    if (![[view string] isEqualToString:@"x"]) return 14;
+    [view deleteBackward:nil];
+    if (![[view string] isEqualToString:@"x"]) return 15;
     return 0;
 }
