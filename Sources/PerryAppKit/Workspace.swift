@@ -595,7 +595,33 @@ open class NSWorkspace: NSObject {
     func absolutePathForAppBundle(withIdentifier identifier: String?) -> String? {
         urlForApplication(withBundleIdentifier: identifier)?.as(NSURL.self)?.path()
     }
-    @ObjCMethod("URLForApplicationToOpenURL:") func urlForApplication(toOpen url: NSObject?) -> NSObject? { nil }
+    // Use the desktop entry for the default web handler. This identifies
+    // the application without launching it or treating it as a Mac bundle.
+    // Keep GIO loaded once its object types have been registered.
+    nonisolated(unsafe) private static let gio = dlopen("libgio-2.0.so.0", RTLD_NOW | RTLD_LOCAL)
+
+    @ObjCMethod("URLForApplicationToOpenURL:")
+    func urlForApplication(toOpen url: NSObject?) -> NSObject? {
+        typealias Pointer = UnsafeMutableRawPointer
+        typealias Handler = @convention(c) (UnsafePointer<CChar>) -> Pointer?
+        typealias Filename = @convention(c) (Pointer) -> UnsafePointer<CChar>?
+        typealias Unref = @convention(c) (Pointer) -> Void
+        guard let value = Send.object(url?.objcObject, "scheme") else { return nil }
+        let scheme = String(objCArgument: value).lowercased()
+        guard scheme == "http" || scheme == "https", let library = Self.gio,
+              let handler = dlsym(library, "g_app_info_get_default_for_uri_scheme"),
+              let filename = dlsym(library, "g_desktop_app_info_get_filename"),
+              let unref = dlsym(library, "g_object_unref"),
+              let app = scheme.withCString(unsafeBitCast(handler, to: Handler.self)) else { return nil }
+        defer { unsafeBitCast(unref, to: Unref.self)(app) }
+        guard let path = unsafeBitCast(filename, to: Filename.self)(app), access(path, R_OK) == 0 else { return nil }
+        return NSURL.make(fileURLWithPath: String(cString: path))
+    }
+
+    @ObjCMethod("URLsForApplicationsToOpenURL:")
+    func urlsForApplications(toOpen url: NSObject?) -> NSObject {
+        NSMutableArray.of(urlForApplication(toOpen: url).map { [$0] } ?? [])
+    }
     // There is no Launch Services database of content type handlers.
     // Match the URL lookup above when no application is registered.
     @ObjCMethod("URLForApplicationToOpenContentType:")
