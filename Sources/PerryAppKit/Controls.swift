@@ -633,7 +633,10 @@ open class NSTextField: NSControl {
     var editing = false
     var edited = false
     // Character offset while editing. Nil follows the end of the field.
-    private(set) var insertionPoint: Int?
+    private(set) var insertionPoint: Int? {
+        didSet { coalescingTyping = false }
+    }
+    private var coalescingTyping = false
     private var selectionAnchor: Int?
     private var fieldUndoManager: NSObject?
 
@@ -656,16 +659,19 @@ open class NSTextField: NSControl {
         fieldUndoManager = nil
     }
 
-    private func registerFieldUndo() {
+    private func registerFieldUndo(typing: Bool) -> Bool {
         guard editing, !isSecureField, let manager = undoManager()?.objcObject,
-              Send.bool(manager, "isUndoRegistrationEnabled"),
-              let text = controlStringValue().objCArgument() else { return }
+              Send.bool(manager, "isUndoRegistrationEnabled") else { return false }
+        // One snapshot restores the selection and text from before the first keystroke.
+        if typing, coalescingTyping, fieldSelection.isEmpty, Send.bool(manager, "canUndo") { return true }
+        guard let text = controlStringValue().objCArgument() else { return false }
         let state = NSMutableArray.of([NSObject(text), NSNumber.make(integer: insertionPoint ?? -1),
                                       NSNumber.make(integer: selectionAnchor ?? -1)])
         typealias Register = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer,
                                               UnsafeRawPointer, UnsafeMutableRawPointer) -> Void
         unsafeBitCast(ObjCRuntime.msgSend, to: Register.self)(manager, ObjCRuntime.selector("registerUndoWithTarget:selector:object:"),
                                                               objcObject, ObjCRuntime.selector("_perryUndoFieldEdit:"), state.objcObject)
+        return typing
     }
 
     @ObjCMethod("_perryUndoFieldEdit:")
@@ -917,12 +923,13 @@ open class NSTextField: NSControl {
 
     /// User edits, including a search field's clear button, update bindings
     /// and notify the delegate before the control sends its action.
-    func applyTextEdit(_ value: String, cursor: Int? = nil, anchor: Int? = nil) {
-        registerFieldUndo()
+    func applyTextEdit(_ value: String, cursor: Int? = nil, anchor: Int? = nil, typing: Bool = false) {
+        let continueTyping = registerFieldUndo(typing: typing)
         if !edited { notify("controlTextDidBeginEditing:", "NSControlTextDidBeginEditingNotification") }
         edited = true
         insertionPoint = cursor
         selectionAnchor = anchor
+        coalescingTyping = continueTyping
         cellObject?.setStringValue(value)
         valueChanged()
         BindingTable.pushValue(of: objcObject, continuously: true)
@@ -1108,7 +1115,7 @@ open class NSTextField: NSControl {
             }
         default:
             guard let typed = KeyBindings.text(event) else { return super.keyDown(eventObject) }
-            replaceFieldSelection(with: typed)
+            replaceFieldSelection(with: typed, typing: true)
             return
         }
         commitFieldEdit(value, cursor: cursor)
@@ -1161,16 +1168,16 @@ open class NSTextField: NSControl {
         replaceFieldSelection(with: text)
     }
 
-    private func replaceFieldSelection(with text: String) {
+    private func replaceFieldSelection(with text: String, typing: Bool = false) {
         let value = controlStringValue()
         let range = fieldSelection
         let prefix = String(value.prefix(range.lowerBound)) + text
         let result = prefix + String(value.dropFirst(range.upperBound))
-        commitFieldEdit(result, cursor: prefix.count)
+        commitFieldEdit(result, cursor: prefix.count, typing: typing)
     }
 
-    private func commitFieldEdit(_ value: String, cursor: Int) {
-        applyTextEdit(value, cursor: cursor == value.count ? nil : cursor)
+    private func commitFieldEdit(_ value: String, cursor: Int, typing: Bool = false) {
+        applyTextEdit(value, cursor: cursor == value.count ? nil : cursor, typing: typing)
         if cellObject?.continuous == true { _ = sendAction(action, to: target.map(NSObject.init)) }
     }
 
