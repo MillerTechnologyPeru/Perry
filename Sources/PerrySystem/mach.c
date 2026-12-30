@@ -157,30 +157,9 @@ kern_return_t darwin_map_fd(int fd, uintptr_t offset, uintptr_t *address, int fi
     return KERN_SUCCESS;
 }
 
-// Maps `size` bytes from `source_address` again at `*address` (fixed, or
-// anywhere with VM_FLAGS_ANYWHERE): as a copy, which is the same for what
-// is remapped here, read-only code such as Mono's trampoline pages. The
-// copy keeps the source's protection.
-kern_return_t darwin_vm_remap(mach_port_t target, uintptr_t *address, size_t size, uintptr_t mask, int flags, mach_port_t source,
-                              uintptr_t source_address, int copy, int *current, int *maximum, unsigned inheritance)
-    DARWIN_SYMBOL(vm_remap);
-kern_return_t darwin_vm_remap(mach_port_t target, uintptr_t *address, size_t size, uintptr_t mask, int flags, mach_port_t source,
-                              uintptr_t source_address, int copy, int *current, int *maximum, unsigned inheritance) {
-    (void)target; (void)mask; (void)source; (void)copy; (void)inheritance;
-    int protection = PROT_READ;
-    FILE *maps = fopen("/proc/self/maps", "r");
-    if (maps) {
-        char line[512];
-        while (fgets(line, sizeof(line), maps)) {
-            unsigned long start, end;
-            char perms[5];
-            if (sscanf(line, "%lx-%lx %4s", &start, &end, perms) == 3 && source_address >= start && source_address < end) {
-                protection = (perms[0] == 'r' ? PROT_READ : 0) | (perms[1] == 'w' ? PROT_WRITE : 0) | (perms[2] == 'x' ? PROT_EXEC : 0);
-                break;
-            }
-        }
-        fclose(maps);
-    }
+// A private copy keeps the source mapping's protection.
+static kern_return_t remap_copy(uintptr_t *address, size_t size, int flags, uintptr_t source_address,
+                                int protection, int *current, int *maximum) {
     void *hint = (flags & 1) ? NULL : (void *)*address;
     void *memory = hint ? mmap(hint, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0)
                         : perry_map_pages(size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -203,7 +182,7 @@ kern_return_t darwin_vm_remap(mach_port_t target, uintptr_t *address, size_t siz
 }
 
 // The protection of the mapping holding `address`, and whether it is shared.
-static int mapping_at(uintptr_t address, int *shared) {
+static int mapping_at(uintptr_t address, size_t size, int *shared) {
     int protection = -1;
     FILE *maps = fopen("/proc/self/maps", "r");
     if (!maps)
@@ -212,7 +191,7 @@ static int mapping_at(uintptr_t address, int *shared) {
     while (fgets(line, sizeof(line), maps)) {
         unsigned long start, end;
         char perms[5];
-        if (sscanf(line, "%lx-%lx %4s", &start, &end, perms) == 3 && address >= start && address < end) {
+        if (sscanf(line, "%lx-%lx %4s", &start, &end, perms) == 3 && address >= start && address < end && size <= end - address) {
             protection = (perms[0] == 'r' ? PROT_READ : 0) | (perms[1] == 'w' ? PROT_WRITE : 0) | (perms[2] == 'x' ? PROT_EXEC : 0);
             *shared = perms[3] == 's';
             break;
@@ -222,21 +201,29 @@ static int mapping_at(uintptr_t address, int *shared) {
     return protection;
 }
 
-// mach_vm_remap with `copy` false makes two addresses of the same memory
-// (Chromium's PartitionAlloc does). Linux can only do that with shared
-// memory, so private memory that is written to is first made a shared file
-// (memfd) of its contents where it is. Memory nothing writes to, and a copy
-// asked for, are vm_remap's copy.
-kern_return_t darwin_mach_vm_remap(mach_port_t target, uint64_t *address, uint64_t size, uint64_t mask, int flags, mach_port_t source,
-                                   uint64_t source_address, int copy, int *current, int *maximum, unsigned inheritance)
-    DARWIN_SYMBOL(mach_vm_remap);
-kern_return_t darwin_mach_vm_remap(mach_port_t target, uint64_t *address, uint64_t size, uint64_t mask, int flags, mach_port_t source,
-                                   uint64_t source_address, int copy, int *current, int *maximum, unsigned inheritance) {
+// Both remap entry points need shared pages when copy is false. Even
+// read-only executable pages may have a writable second view (CoreCLR).
+// Convert private pages to shared backing without changing protection.
+kern_return_t darwin_vm_remap(mach_port_t target, uintptr_t *address, size_t size, uintptr_t mask, int flags, mach_port_t source,
+                              uintptr_t source_address, int copy, int *current, int *maximum, unsigned inheritance)
+    DARWIN_SYMBOL(vm_remap);
+kern_return_t darwin_vm_remap(mach_port_t target, uintptr_t *address, size_t size, uintptr_t mask, int flags, mach_port_t source,
+                              uintptr_t source_address, int copy, int *current, int *maximum, unsigned inheritance) {
+    (void)target; (void)mask; (void)source; (void)inheritance;
     int shared = 0;
-    int protection = copy ? -1 : mapping_at((uintptr_t)source_address, &shared);
-    if (copy || protection < 0 || (!shared && !(protection & PROT_WRITE)))
-        return darwin_vm_remap(target, (uintptr_t *)address, size, mask, flags, source, (uintptr_t)source_address, copy,
-                               current, maximum, inheritance);
+    // Do not replace a partial page or span adjacent mappings with
+    // different protections when converting to shared backing.
+    size_t page = (size_t)sysconf(_SC_PAGESIZE);
+    if (!address || !size || size > SIZE_MAX - (page - 1) || source_address % page)
+        return KERN_INVALID_ARGUMENT;
+    size = (size + page - 1) & ~(page - 1);
+    int protection = mapping_at(source_address, size, &shared);
+    if (protection < 0)
+        return KERN_INVALID_ADDRESS;
+    if (!(protection & PROT_READ) && (copy || !shared))
+        return 2; // KERN_PROTECTION_FAILURE
+    if (copy)
+        return remap_copy(address, size, flags, source_address, protection, current, maximum);
     void *origin = (void *)(uintptr_t)source_address;
     if (!shared) {
         int fd = (int)syscall(SYS_memfd_create, "perry-remap", 1U /* MFD_CLOEXEC */);
@@ -249,7 +236,7 @@ kern_return_t darwin_mach_vm_remap(mach_port_t target, uint64_t *address, uint64
         close(fd);
     }
     // An old size of 0 maps a shared mapping's pages a second time.
-    void *place = (void *)(uintptr_t)*address;
+    void *place = (flags & 1) ? NULL : (void *)*address;
     if (flags & 1) {
         // A Darwin page to move to.
         place = perry_map_pages(size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -257,14 +244,32 @@ kern_return_t darwin_mach_vm_remap(mach_port_t target, uint64_t *address, uint64
             return KERN_RESOURCE_SHORTAGE;
     }
     void *memory = mremap(origin, 0, size, MREMAP_MAYMOVE | MREMAP_FIXED, place);
-    if (memory == MAP_FAILED)
+    if (memory == MAP_FAILED) {
+        if (flags & 1)
+            munmap(place, size);
         return KERN_RESOURCE_SHORTAGE;
+    }
     *address = (uintptr_t)memory;
     if (current)
         *current = protection;
     if (maximum)
         *maximum = protection;
     return KERN_SUCCESS;
+}
+
+kern_return_t darwin_mach_vm_remap(mach_port_t target, uint64_t *address, uint64_t size, uint64_t mask, int flags, mach_port_t source,
+                                   uint64_t source_address, int copy, int *current, int *maximum, unsigned inheritance)
+    DARWIN_SYMBOL(mach_vm_remap);
+kern_return_t darwin_mach_vm_remap(mach_port_t target, uint64_t *address, uint64_t size, uint64_t mask, int flags, mach_port_t source,
+                                   uint64_t source_address, int copy, int *current, int *maximum, unsigned inheritance) {
+    if (!address || size > SIZE_MAX || source_address > UINTPTR_MAX)
+        return KERN_INVALID_ARGUMENT;
+    uintptr_t destination = (flags & 1) ? 0 : (uintptr_t)*address;
+    kern_return_t result = darwin_vm_remap(target, &destination, size, mask, flags, source,
+                                           source_address, copy, current, maximum, inheritance);
+    if (result == KERN_SUCCESS)
+        *address = destination;
+    return result;
 }
 
 kern_return_t darwin_mach_vm_allocate(mach_port_t task, uintptr_t *address, size_t size, int flags) DARWIN_SYMBOL(mach_vm_allocate);
