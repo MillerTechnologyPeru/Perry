@@ -478,7 +478,8 @@ struct SourceRewriter {
             parameter.kind = .texture
             spelled = Self.texture(spelled)
         } else if parameter.value.attribute("stage_in") != nil {
-            guard let fields = structures[spelled], !fields.isEmpty else {
+            // Skia emits an empty stage input when a fragment uses no varyings.
+            guard let fields = structures[spelled] else {
                 throw ShaderSourceError(message: "\(function): \(name.text) is not a structure this source declares")
             }
             parameter.kind = .stageIn
