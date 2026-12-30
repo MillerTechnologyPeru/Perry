@@ -169,10 +169,11 @@ open class EKCalendar: NSObject {
 @ObjCClass("EKRecurrenceEnd")
 open class EKRecurrenceEnd: NSObject {
     var count = 0
+    var until: Double?
 
     @ObjCMethod("init") public required override init() { super.init() }
     @ObjCMethod("occurrenceCount") func occurrenceCount() -> Int { count }
-    @ObjCMethod("endDate") func endDate() -> NSDate? { nil }
+    @ObjCMethod("endDate") func endDate() -> NSDate? { until.map { NSDate.date($0) } }
 }
 
 @ObjCClass("EKRecurrenceRule")
@@ -186,6 +187,7 @@ open class EKRecurrenceRule: NSObject {
         guard let rule else { return nil }
         let end = EKRecurrenceEnd()
         end.count = rule.count
+        end.until = rule.until?.timeIntervalSince1970
         return end
     }
     @ObjCMethod("daysOfTheWeek") func daysOfTheWeek() -> NSArray? { nil }

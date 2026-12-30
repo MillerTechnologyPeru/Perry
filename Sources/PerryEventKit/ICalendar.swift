@@ -116,26 +116,33 @@ struct ICalendar: Sendable {
         let weekly: Bool
         let interval: Int
         let count: Int
+        let until: Date?
     }
 
     // Only expand finite daily and weekly rules. A count includes DTSTART
     // and is applied before EXDATE removes individual occurrences.
-    private static func rule(_ value: String) -> Rule? {
+    private static func rule(_ value: String, start: Timestamp, utcLimit: Bool) -> Rule? {
         var parts: [String: String] = [:]
         for pair in value.uppercased().split(separator: ";", omittingEmptySubsequences: false) {
             let fields = pair.split(separator: "=", maxSplits: 1)
             guard fields.count == 2 else { return nil }
             let name = String(fields[0])
-            guard ["FREQ", "COUNT", "INTERVAL"].contains(name), parts[name] == nil else { return nil }
+            guard ["FREQ", "COUNT", "UNTIL", "INTERVAL"].contains(name), parts[name] == nil else { return nil }
             parts[name] = String(fields[1])
         }
-        guard let count = Int(parts["COUNT"] ?? ""), (1...512).contains(count),
-              let interval = Int(parts["INTERVAL"] ?? "1"), (1...3_652_059).contains(interval) else { return nil }
-        switch parts["FREQ"] {
-        case "DAILY": return Rule(weekly: false, interval: interval, count: count)
-        case "WEEKLY": return Rule(weekly: true, interval: interval, count: count)
-        default: return nil
+        guard let interval = Int(parts["INTERVAL"] ?? "1"), (1...3_652_059).contains(interval),
+              let frequency = parts["FREQ"], frequency == "DAILY" || frequency == "WEEKLY" else { return nil }
+        let weekly = frequency == "WEEKLY"
+        if let raw = parts["UNTIL"] {
+            // Zoned and UTC starts require a UTC limit. Floating date-times
+            // and all-day events use the same local form as DTSTART.
+            let header = start.allDay ? "UNTIL;VALUE=DATE:" : "UNTIL:"
+            guard parts["COUNT"] == nil, raw.hasSuffix("Z") == utcLimit,
+                  let end = timestamp(header + raw), end.date >= start.date else { return nil }
+            return Rule(weekly: weekly, interval: interval, count: 0, until: end.date)
         }
+        guard let count = Int(parts["COUNT"] ?? ""), (1...512).contains(count) else { return nil }
+        return Rule(weekly: weekly, interval: interval, count: count, until: nil)
     }
 
     private static func occurrences(_ fields: [String: String], exclusions: [String],
@@ -147,10 +154,22 @@ struct ICalendar: Sendable {
         var recurrence: Rule?
         var days = 0, count = 1
         if let value = fields["RRULE"] {
-            guard let parsed = rule(value), parsed.count <= budget else { return nil }
+            guard let property = fields["DTSTART"],
+                  let parsed = rule(value, start: start, utcLimit: property.hasSuffix("Z") ||
+                                    property.uppercased().contains(";TZID=")) else { return nil }
             recurrence = parsed
             days = parsed.interval * (parsed.weekly ? 7 : 1)
-            count = parsed.count
+            if let until = parsed.until {
+                // Bound the number of candidate days before expanding. Compare
+                // the actual times separately for the inclusive last day.
+                let calendar = start.calendar
+                guard let span = calendar.dateComponents([.day], from: calendar.startOfDay(for: start.date),
+                                                          to: calendar.startOfDay(for: until)).day else { return nil }
+                count = span / days + 1
+            } else {
+                count = parsed.count
+            }
+            guard count <= 512, count <= budget else { return nil }
             budget -= count
         } else if !exclusions.isEmpty { return nil }
 
@@ -200,9 +219,13 @@ struct ICalendar: Sendable {
                 date = next
             }
             index += 1
+            if let until = recurrence?.until {
+                if date > until { break }
+                remaining -= 1
+            }
             if index > 1 && calendar.dateComponents([.hour, .minute], from: date) !=
                 calendar.dateComponents([.hour, .minute], from: start.date) { continue }
-            remaining -= 1
+            if recurrence?.until == nil { remaining -= 1 }
             if skipped.contains(date) { continue }
             guard let end = finish(date), end > date else { return nil }
             result.append(Event(id: id, title: title, location: location, notes: notes,
