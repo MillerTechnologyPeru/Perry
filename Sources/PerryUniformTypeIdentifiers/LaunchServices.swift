@@ -67,7 +67,12 @@ public func copyAllApplicationURLs(_ urls: UnsafeMutablePointer<UnsafeMutableRaw
 }
 
 @c(_LSCopyApplicationURLsForURL)
-public func LSCopyApplicationURLsForURL(_ url: UnsafeMutableRawPointer?, _ roles: UInt32) -> UnsafeMutableRawPointer? { nil }
+public func LSCopyApplicationURLsForURL(_ url: UnsafeMutableRawPointer?, _ roles: UInt32) -> UnsafeMutableRawPointer? {
+    guard url != nil else { return nil }
+    // There are no registered external handlers. Callers enumerate and
+    // release the result even when no applications match the URL.
+    return NSMutableArray.empty().objCOwnedReturnValue()
+}
 
 @c(_LSCopyAllHandlersForURLScheme)
 public func LSCopyAllHandlersForURLScheme(_ scheme: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? { nil }
