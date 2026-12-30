@@ -839,6 +839,27 @@ reports:
     level: 3
     source: body
     notes: The window shrinks and grows with the agenda while the date grid stays put. A thin strip of stale pixels remains above the title after shrinking.
+  - pr: 1142
+    date: 2026-12-30
+    perry: "24eb1b15"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_EVENTKIT_ICS=<absolute path to a local .ics file>"
+      - "TZ=America/New_York"
+    level: 3
+    source: body
+    notes: The transparent area above the calendar clears when the agenda shrinks on X11 with SDL 3.2.10 software rendering.
 ---
 
 ## December 29
@@ -1444,3 +1465,18 @@ and back to 397 for the full agenda. The top left stayed at (1411, 2)
 and the date grid stayed aligned. On Xvfb, a thin strip above the
 rounded header showed part of the previous calendar after shrinking.
 It cleared when the window expanded again.
+
+## Clearing the header after resizing (#1142)
+
+I repeated the #1141 date sequence on a black Xvfb desktop. The
+rendered frame was transparent above the title, but the X11 screenshot
+still showed the previous calendar. With SDL 3.2.10 the software
+renderer can present through an accelerated texture that blends over
+the old frame.
+
+I counted non-black pixels in the first eight rows of the 179-pixel
+window. Both shorter agendas previously left 1,432 pixels there.
+Direct software presentation cleared the strip at all four sizes.
+Setting `SDL_FRAMEBUFFER_ACCELERATION=1` explicitly reproduced the
+old result. Window heights remained 397, 308, 253 and 397 pixels.
+This covers calendar navigation with read-only imports on X11.
