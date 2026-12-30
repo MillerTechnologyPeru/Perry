@@ -357,9 +357,14 @@ enum Nibs {
             Send.void(source.objcObject, "setTarget:", object("NSDestination")?.objcObject)
         case "NSIBUserDefinedRuntimeAttributesConnector":
             guard let target = object("NSObject"), let paths = connector.reference("NSKeyPaths"), let values = connector.reference("NSValues") else { return }
-            let keys = unarchiving.archive.objects[paths].elements.compactMap { unarchiving.string(at: $0) }
-            let items = unarchiving.archive.objects[values].elements.map { unarchiving.object(at: $0, decoder: decoder) }
-            for (key, item) in zip(keys, items) { target.sendSetValue(item, forKeyPath: key) }
+            // Interface Builder can leave an empty runtime attribute in
+            // the archive. Skip that pair without shifting later values.
+            let keys = unarchiving.archive.objects[paths].elements
+            let items = unarchiving.archive.objects[values].elements
+            for (path, value) in zip(keys, items) {
+                guard let key = unarchiving.string(at: path), !key.isEmpty else { continue }
+                target.sendSetValue(unarchiving.object(at: value, decoder: decoder), forKeyPath: key)
+            }
         case "NSIBHelpConnector":
             // Help for an object: its tooltip, the only kind kept here.
             guard let destination = object("NSDestination"), unarchiving.string("NSMarker", of: connector) == "NSToolTipHelpKey",
