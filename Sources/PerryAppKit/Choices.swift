@@ -294,9 +294,9 @@ open class NSSearchField: NSTextField {
 
     /// Search sessions follow transitions between empty and nonempty text,
     /// including the cancel button, independently of when the action fires.
-    override func applyTextEdit(_ value: String) {
+    override func applyTextEdit(_ value: String, cursor: Int? = nil) {
         let wasEmpty = controlStringValue().isEmpty
-        super.applyTextEdit(value)
+        super.applyTextEdit(value, cursor: cursor)
         guard wasEmpty != value.isEmpty, let delegate else { return }
         let selector = wasEmpty ? "searchFieldDidStartSearching:" : "searchFieldDidEndSearching:"
         if Send.responds(delegate, selector) { Send.void(delegate, selector, objcObject) }

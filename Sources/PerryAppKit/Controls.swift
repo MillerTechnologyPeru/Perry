@@ -628,7 +628,15 @@ open class NSTextField: NSControl {
     private let suggestionsDelegateReference = WeakObject()
     var editing = false
     var edited = false
+    // Character offset while editing. Nil follows the end of the field.
+    private(set) var insertionPoint: Int?
     private var selectsAllText = false
+
+    override func setStringValue(_ value: String?) {
+        insertionPoint = nil
+        super.setStringValue(value)
+    }
+
     private var textMovement: Int?
     var preferredMaxLayoutWidth: CGFloat = 0
     var maximumNumberOfLines = 0
@@ -750,6 +758,7 @@ open class NSTextField: NSControl {
     @ObjCMethod("selectAll:")
     func selectAll(_ sender: NSObject?) {
         guard editing else { return }
+        insertionPoint = nil
         selectsAllText = true
         setNeedsDisplay(true)
     }
@@ -806,6 +815,7 @@ open class NSTextField: NSControl {
     override func resignFirstResponder() -> Bool {
         guard editing else { return true }
         editing = false
+        insertionPoint = nil
         selectsAllText = false
         setNeedsDisplay(true)
         if edited {
@@ -823,7 +833,8 @@ open class NSTextField: NSControl {
             let value = controlStringValue()
             editor.setString(value)
             let length = UInt(value.utf16.count)
-            editor.setSelectedRange(selectsAllText ? NSRange(location: 0, length: length) : NSRange(location: length, length: 0))
+            let location = insertionPoint.map { UInt(value.prefix($0).utf16.count) } ?? length
+            editor.setSelectedRange(selectsAllText ? NSRange(location: 0, length: length) : NSRange(location: location, length: 0))
             info.set(editor, forKey: "NSFieldEditor")
         }
         if let textMovement { info.set(NSNumber.make(integer: textMovement), forKey: "NSTextMovement") }
@@ -834,9 +845,10 @@ open class NSTextField: NSControl {
 
     /// User edits, including a search field's clear button, update bindings
     /// and notify the delegate before the control sends its action.
-    func applyTextEdit(_ value: String) {
+    func applyTextEdit(_ value: String, cursor: Int? = nil) {
         if !edited { notify("controlTextDidBeginEditing:", "NSControlTextDidBeginEditingNotification") }
         edited = true
+        insertionPoint = cursor
         selectsAllText = false
         cellObject?.setStringValue(value)
         valueChanged()
@@ -848,6 +860,7 @@ open class NSTextField: NSControl {
     override func keyDown(_ eventObject: NSObject?) {
         guard editing, let event = eventObject?.as(NSEvent.self) else { return super.keyDown(eventObject) }
         var value = controlStringValue()
+        var cursor = min(insertionPoint ?? value.count, value.count)
         let typed = event.characters
         switch typed {
         case "\r", "\u{3}":
@@ -881,16 +894,35 @@ open class NSTextField: NSControl {
                 _ = Send.bool(content.objcObject, "performKeyEquivalent:", event.objcObject)
             }
             return
-        case "\u{7f}", "\u{8}":
+        case "\u{F702}", "\u{F703}", "\u{F729}", "\u{F72B}":
+            let left = typed == "\u{F702}" || typed == "\u{F729}"
+            if selectsAllText || event.modifierFlags & ModifierFlags.command != 0 ||
+               typed == "\u{F729}" || typed == "\u{F72B}" {
+                cursor = left ? 0 : value.count
+            } else {
+                cursor = min(value.count, max(0, cursor + (left ? -1 : 1)))
+            }
+            selectsAllText = false
+            insertionPoint = cursor
+            setNeedsDisplay(true)
+            return
+        case "\u{7f}", "\u{8}", "\u{F728}":
             guard !value.isEmpty else { return }
-            if selectsAllText { value = "" } else { value.removeLast() }
+            if selectsAllText {
+                value = ""
+                cursor = 0
+            } else {
+                if typed != "\u{F728}" { cursor -= 1 }
+                guard cursor >= 0, cursor < value.count else { return }
+                value.remove(at: value.index(value.startIndex, offsetBy: cursor))
+            }
         default:
-            // A Control shortcut can reach the field with printable characters.
-            // Use the same input filter as interpretKeyEvents:.
             guard let typed = KeyBindings.text(event) else { return super.keyDown(eventObject) }
-            value = selectsAllText ? typed : value + typed
+            let prefix = selectsAllText ? typed : String(value.prefix(cursor)) + typed
+            value = selectsAllText ? typed : prefix + String(value.dropFirst(cursor))
+            cursor = prefix.count
         }
-        applyTextEdit(value)
+        applyTextEdit(value, cursor: cursor == value.count ? nil : cursor)
         if cellObject?.continuous == true { _ = sendAction(action, to: target.map(NSObject.init)) }
     }
 
