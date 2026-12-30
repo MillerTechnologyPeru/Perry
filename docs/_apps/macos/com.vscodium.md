@@ -122,6 +122,36 @@ reports:
     level: 3
     source: body
     notes: Verified two saves across fresh profiles with Cairo. Some launches still leave edits unwritten and the extension host can become unresponsive.
+  - pr: 1025
+    date: 2026-12-29
+    perry: "bed17def"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "sample.txt"
+    level: 3
+    source: body
+    notes: The extension host activated built-in extensions. Reopened and edited a local file with default function and selector handling. Startup can still stall or abort.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -173,3 +203,22 @@ with `cmp`. The renderer also reported an unresponsive extension host.
 In another fresh profile, the editor displayed the new text but the
 file stayed at its original 26 bytes for over five minutes. Check the
 file on disk before closing the window.
+
+## Intel worker startup in #1025
+
+A Node worker created with the bundled Electron runtime crashed in
+`SafeGetenv` while initializing the compile cache. With the live
+environment exposed through `_NSGetEnviron`, three workers created
+before and after replacing and deleting a variable each read the
+expected value. The GUI extension host logged “Eager extensions activated”.
+
+In an offline profile with `VSCODE_CLI=1`, typing `Check worker startup`
+on the second line, replacing `Check` with `Verified` and saving changed
+the file on disk. The final build reopened it in a fresh profile with
+the settings above. Appending ` again` and saving produced the exact
+expected contents, checked with `cmp`.
+
+Other launches stalled during extension initialization. In a separate
+JSON test with extensions enabled, the language server process started
+but the extension host became unresponsive and Format Document reported
+no formatter. Another JSON launch aborted. Keep level 3.
