@@ -879,6 +879,15 @@ open class NSWindow: NSResponder {
         NSMutableArray.of(Windows.all.reversed().filter { $0.isVisible() }.map { NSNumber.make(integer: $0.windowNumber) })
     }
 
+    @ObjCClassMethod("windowNumberAtPoint:belowWindowWithWindowNumber:")
+    static func windowNumber(at point: CGPoint, below number: Int) -> Int {
+        let windows = Windows.all[...]
+        let limit = number > 0 ? windows.firstIndex { $0.windowNumber == number && $0.isVisible() } : nil
+        return windows[..<(limit ?? windows.endIndex)].reversed().first {
+            $0.isVisible() && $0.frame.contains(point)
+        }?.windowNumber ?? 0
+    }
+
     @ObjCMethod("windowNumber") func windowWindowNumber() -> Int { windowNumber }
     @ObjCMethod("deviceDescription") func deviceDescription() -> NSObject { NSScreen.mainScreen()?.deviceDescription() ?? NSMutableDictionary.empty() }
 
