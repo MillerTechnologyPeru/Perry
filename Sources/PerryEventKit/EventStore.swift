@@ -11,6 +11,10 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
           ObjCRuntime.load({ lookup("/usr/lib/libobjc.A.dylib", $0) }),
           let async = lookup("/usr/lib/libSystem.B.dylib", "_dispatch_async_f"),
           let global = lookup("/usr/lib/libSystem.B.dylib", "_dispatch_get_global_queue") else { return false }
+    guard let get = lookup("/usr/lib/libobjc.A.dylib", "_objc_getAssociatedObject"),
+          let set = lookup("/usr/lib/libobjc.A.dylib", "_objc_setAssociatedObject") else { return false }
+    QueryDates.get = unsafeBitCast(get, to: QueryDates.Get.self)
+    QueryDates.set = unsafeBitCast(set, to: QueryDates.Set.self)
     EventQueue.async = unsafeBitCast(async, to: EventQueue.Async.self)
     EventQueue.queue = unsafeBitCast(global, to: EventQueue.Global.self)(0, 0)
     _ = EKEventStore.snapshot
@@ -44,6 +48,18 @@ private enum EventQueue {
     }
 }
 
+// Attach the requested dates to the predicate so overlapping queries can
+// be evaluated in any order without mutable state on the store.
+private enum QueryDates {
+    typealias Pointer = UnsafeMutableRawPointer
+    typealias Get = @convention(c) (Pointer, Pointer) -> Pointer?
+    typealias Set = @convention(c) (Pointer, Pointer, Pointer, UInt) -> Void
+    nonisolated(unsafe) static var get: Get!
+    nonisolated(unsafe) static var set: Set!
+    nonisolated(unsafe) static let startKey = Pointer.allocate(byteCount: 1, alignment: 1)
+    nonisolated(unsafe) static let endKey = Pointer.allocate(byteCount: 1, alignment: 1)
+}
+
 // Read access applies only to an explicitly supplied local snapshot. Its
 // calendar is read-only, and no reminders or system accounts are exposed.
 @ObjCClass("EKEventStore")
@@ -73,14 +89,25 @@ open class EKEventStore: NSObject {
         let arguments = NSMutableArray.make()
         arguments.add(end)
         arguments.add(start)
-        return NSPredicate.format("startDate < %@ AND endDate > %@", arguments)
+        let predicate = NSPredicate.format("startDate < %@ AND endDate > %@", arguments)
+        QueryDates.set(predicate.objcObject, QueryDates.startKey, start.objcObject, 1)
+        QueryDates.set(predicate.objcObject, QueryDates.endKey, end.objcObject, 1)
+        return predicate
     }
 
     @ObjCMethod("eventsMatchingPredicate:")
     func eventsMatching(_ predicate: NSPredicate) -> NSArray {
         guard let snapshot = Self.snapshot else { return NSArray.empty() }
         let results = NSMutableArray.make()
-        for record in snapshot.events {
+        let records: [ICalendar.Event]
+        if let start = QueryDates.get(predicate.objcObject, QueryDates.startKey),
+           let end = QueryDates.get(predicate.objcObject, QueryDates.endKey) {
+            records = snapshot.events(from: NSDate(start).interval(), to: NSDate(end).interval())
+        } else {
+            // Arbitrary predicates have no safe expansion range.
+            records = snapshot.events
+        }
+        for record in records {
             let event = EKEvent()
             event.record = record
             if predicate.matches(event) { results.add(event) }
@@ -184,7 +211,7 @@ open class EKRecurrenceRule: NSObject {
     @ObjCMethod("frequency") func frequency() -> Int { rule?.frequency.rawValue ?? 0 }
     @ObjCMethod("interval") func interval() -> Int { rule?.interval ?? 1 }
     @ObjCMethod("recurrenceEnd") func recurrenceEnd() -> EKRecurrenceEnd? {
-        guard let rule else { return nil }
+        guard let rule, !rule.isOpen else { return nil }
         let end = EKRecurrenceEnd()
         end.count = rule.count
         end.until = rule.until?.timeIntervalSince1970
