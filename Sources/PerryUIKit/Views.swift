@@ -440,6 +440,8 @@ enum TabStops {
 final class WebViewState: ObjectState {
     /// WKWebView's page, over WPE, and its last frame.
     var page: WebPage?
+    var scrollView: UIScrollView?
+    var underPageBackgroundColor: NSObject?
     /// Called when the page's URL or loading changes: web sheets' bars
     /// follow it. The sheet's controls, which its bar's buttons target.
     var navigationChanged: (() -> Void)?
@@ -733,7 +735,23 @@ open class WKWebView: UIView {
         return WebViews.begin(self)
     }
     @ObjCMethod("stopLoading") func stopLoading() { web.page?.stopLoading() }
-    @ObjCMethod("scrollView") func scrollView() -> NSObject? { nil }
+
+    // WPE draws the page and receives touches directly. Keep the scroll
+    // configuration off the view hierarchy so it cannot intercept those touches.
+    @ObjCMethod("scrollView")
+    func scrollView() -> UIScrollView {
+        let scroll = web.scrollView ?? UIScrollView()
+        let frame = CGRect(origin: .zero, size: state.bounds.size)
+        if scroll.state.frame != frame { scroll.setFrame(frame) }
+        web.scrollView = scroll
+        return scroll
+    }
+
+    @ObjCMethod("underPageBackgroundColor")
+    func underPageBackgroundColor() -> NSObject? { web.underPageBackgroundColor }
+
+    @ObjCMethod("setUnderPageBackgroundColor:")
+    func setUnderPageBackgroundColor(_ color: NSObject?) { web.underPageBackgroundColor = color }
 
     // MARK: Input: touches as the page's pointer and scrolling, typing as its keys (WebInput)
 
@@ -1146,7 +1164,7 @@ enum WebInput {
     static func moved(_ view: UIView, _ web: WebViewState, _ touches: NSObject) {
         guard let point = location(view, touches), let last = web.touchLast, let start = web.touchStart, let page = web.page else { return }
         if !web.touchDragging, hypot(point.x - start.x, point.y - start.y) >= 10 { web.touchDragging = true }
-        guard web.touchDragging else { return }
+        guard web.touchDragging, web.scrollView?.isScrollEnabled() != false else { return }
         let scale = Screen.scale
         // The finger moving up shows more of the page below.
         page.scroll(x: Int32(point.x * scale), y: Int32(point.y * scale),
