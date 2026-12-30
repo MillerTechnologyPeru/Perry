@@ -471,7 +471,10 @@ public final class CompiledAssetCatalog {
         guard gray || format == Array("BGRA".utf8), width > 0, height > 0, data.count >= 16,
               Array(bytes[data.lowerBound..<data.lowerBound + 4]) == Array("MLEC".utf8) else { return nil }
         let version = le32(data.lowerBound + 4), compression = le32(data.lowerBound + 8), count = le32(data.lowerBound + 12)
-        if compression == 10 { return deepmap(data, version: version, count: count, width: width, height: height) }
+        if compression == 10 || (compression == 11 && (version == 2 || version == 3)) {
+            guard width <= 32768, height <= 32768, width * height <= 64 * 1024 * 1024 else { return nil }
+            return deepmap(data, version: version, count: count, width: width, height: height)
+        }
         if compression == 8 {
             guard !gray, version == 0 else { return nil }
             return palette(data.lowerBound + 16..<min(data.lowerBound + 16 + count, data.upperBound), width: width, height: height)
@@ -566,7 +569,7 @@ public final class CompiledAssetCatalog {
             for _ in 0..<count {
                 guard at + 20 <= data.upperBound, Array(bytes[at..<at + 4]) == Array("KCBC".utf8) else { return nil }
                 let rows = le32(at + 12), length = le32(at + 16)
-                guard rows > 0, length >= 0, at + 20 + length <= data.upperBound,
+                guard rows > 0, rows <= height - pixels.count / (width * 4), length >= 0, at + 20 + length <= data.upperBound,
                       let band = deepmapBand(at + 20..<at + 20 + length, width: width, rows: rows) else { return nil }
                 pixels += band
                 at += 20 + length
@@ -595,11 +598,26 @@ public final class CompiledAssetCatalog {
     ///   nearer, as Paeth's predictor chooses between them. Tiles predict
     ///   from nothing outside them.
     private func deepmapBand(_ blob: Range<Int>, width: Int, rows: Int) -> [UInt8]? {
-        guard blob.count >= 24, Array(bytes[blob.lowerBound + 16..<blob.lowerBound + 20]) == Array("dmap".utf8) else { return nil }
+        guard blob.count >= 24 else { return nil }
         let channels = le32(blob.lowerBound + 4), kind = Int(bytes[blob.lowerBound + 20])
         guard channels == 4 || channels == 2, width > 0, rows > 0 else { return nil }
         let colors = channels - 1
         var at = blob.lowerBound + 24
+        let magic = bytes[at - 8..<at - 4]
+        let tileWidthLimit: Int, tileHeightLimit: Int
+        if magic.elementsEqual("dmp2".utf8) {
+            // Deepmap2 records the tile dimensions before the first length.
+            guard blob.count >= 32, kind == 2, bytes[at - 3] == 1, bytes[at - 2] == 10,
+                  Int(bytes[at - 1]) == channels else { return nil }
+            tileWidthLimit = Int(le16(at))
+            tileHeightLimit = Int(le16(at + 2))
+            guard tileWidthLimit > 0, tileHeightLimit > 0 else { return nil }
+            at += 4
+        } else {
+            guard magic.elementsEqual("dmap".utf8) else { return nil }
+            tileWidthLimit = 256
+            tileHeightLimit = 256
+        }
         var palette: ArraySlice<UInt8> = []
         if kind == 4 {
             let count = le32(at)
@@ -609,10 +627,10 @@ public final class CompiledAssetCatalog {
         }
         var out = [UInt8](repeating: 0, count: width * rows * 4)
         func clamped(_ value: Int32) -> UInt8 { UInt8(max(0, min(255, value))) }
-        for top in stride(from: 0, to: rows, by: 256) {
-            let tileRows = min(256, rows - top)
-            for left in stride(from: 0, to: width, by: 256) {
-                let tileWidth = min(256, width - left), count = tileWidth * tileRows
+        for top in stride(from: 0, to: rows, by: tileHeightLimit) {
+            let tileRows = min(tileHeightLimit, rows - top)
+            for left in stride(from: 0, to: width, by: tileWidthLimit) {
+                let tileWidth = min(tileWidthLimit, width - left), count = tileWidth * tileRows
                 let length = le32(at)
                 guard at + 4 <= blob.upperBound, length >= 0, at + 4 + length <= blob.upperBound,
                       let raw = expand(at + 4..<at + 4 + length, capacity: count * (2 * colors + 1) + tileRows + 64) else { return nil }
