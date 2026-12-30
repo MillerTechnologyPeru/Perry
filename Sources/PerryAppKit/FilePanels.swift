@@ -387,6 +387,20 @@ open class NSOpenPanel: NSSavePanel {
     var canChooseDirectories = false
     var allowsMultipleSelection = false
 
+    // The desktop chooser only offers local files. Preserve the caller's
+    // iCloud policies per panel even when no download or resolution is needed.
+    private var downloadsUbiquitousContents = true
+    private var resolvesUbiquitousConflicts = true
+
+    @ObjCMethod("canDownloadUbiquitousContents")
+    func canDownloadUbiquitousContents() -> Bool { downloadsUbiquitousContents }
+    @ObjCMethod("setCanDownloadUbiquitousContents:")
+    func setCanDownloadUbiquitousContents(_ value: Bool) { downloadsUbiquitousContents = value }
+    @ObjCMethod("canResolveUbiquitousConflicts")
+    func canResolveUbiquitousConflicts() -> Bool { resolvesUbiquitousConflicts }
+    @ObjCMethod("setCanResolveUbiquitousConflicts:")
+    func setCanResolveUbiquitousConflicts(_ value: Bool) { resolvesUbiquitousConflicts = value }
+
     @ObjCClassMethod("openPanel")
     static func openPanel() -> NSOpenPanel { NSOpenPanel(contentRect: CGRect(x: 0, y: 0, width: 480, height: 320), styleMask: 3, backing: 2, defer: true) }
 
