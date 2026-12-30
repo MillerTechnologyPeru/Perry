@@ -107,6 +107,44 @@ reports:
     level: 4
     source: body
     notes: Opens, edits, saves and reopens a UTF-8 document with default error handling. The status bar shows 51 bytes after saving and reopening.
+  - pr: 1059
+    date: 2026-12-30
+    perry: "324c09d6"
+    platform: macos
+    cpu: x86_64
+    app_version: "7.1.2"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to sample.txt>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 1
+    source: body
+    notes: The standard string comparator now initializes. Launch stops at NotificationCenter.ObservationToken metadata before a window appears.
+  - pr: 1059
+    date: 2026-12-30
+    perry: "324c09d6"
+    platform: macos
+    cpu: x86_64
+    app_version: "2.5.7"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to sample.txt>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 4
+    source: body
+    notes: Opens a document, accepts replacement text and saves all 20 expected bytes.
 ---
 
 The Intel builds from the official GitHub releases ran under Xvfb with the
@@ -144,3 +182,19 @@ notes” and “Review the saved document.” with Return after each line
 and pressing Command-S saved exactly 51 bytes. A second launch with
 a fresh profile opened a copy and displayed both lines. Neither launch
 logged an unimplemented function or unrecognized selector.
+
+## Intel string comparison in #1059
+
+Both versions ran offline with fresh profiles and default error handling.
+In 7.1.2 the first missing Swift call moved from the localizedStandard
+getter to the metadata accessor for NotificationCenter.ObservationToken.
+The editor window still does not appear.
+
+The x86_64 fixture reads the comparison options and forward order through
+the guest overlay. It sorts file2 before file10, checks the reverse pair
+and equality, and sorts apple before Banana. The initializer uses the
+overlay's default locale behavior. Locale-specific collation remains unverified.
+
+In 2.5.7, open sample.txt, press Command-A, type `file2 before file10`,
+press Return and save with Command-S. The saved file matched all 20 bytes
+including the trailing newline.

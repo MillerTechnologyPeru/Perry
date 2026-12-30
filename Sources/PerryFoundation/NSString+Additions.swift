@@ -1666,3 +1666,14 @@ extension NSString {
                                                           options, tokenRanges)
     }
 }
+
+#if arch(x86_64)
+@_cdecl("perry_string_comparator_initializer")
+func stringComparatorInitializer() -> UnsafeMutableRawPointer {
+    guard let initialize = BundleLoading.lookupSymbol?(
+        "/usr/lib/swift/libswiftFoundation.dylib",
+        "_$sSS10FoundationE10ComparatorV7options5orderACSo22NSStringCompareOptionsV_AA9SortOrderOtcfC"
+    ) else { foundationFatal("Swift string sorting needs the Foundation comparator initializer") }
+    return initialize
+}
+#endif
