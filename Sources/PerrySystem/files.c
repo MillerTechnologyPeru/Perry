@@ -687,14 +687,33 @@ static bool darwin_root_file(const char *path, char *out, size_t size) {
     return path_in_any_case(rooted, out, size);
 }
 
+// Some renderers read the system faces directly instead of using Core Text.
+// Only substitute for missing files on reads, after checking the Darwin root.
+static bool system_font(const char *path, char *out, size_t size) {
+    bool mono = strcmp(path, "/System/Library/Fonts/SFNSMono.ttf") == 0;
+    if (!mono && strcmp(path, "/System/Library/Fonts/SFNS.ttf") != 0)
+        return false;
+    const char *fonts[] = {
+        mono ? "dejavu/DejaVuSansMono.ttf" : "dejavu/DejaVuSans.ttf",
+        mono ? "liberation2/LiberationMono-Regular.ttf" : "liberation2/LiberationSans-Regular.ttf",
+        mono ? "liberation/LiberationMono-Regular.ttf" : "liberation/LiberationSans-Regular.ttf",
+    };
+    for (size_t i = 0; i < COUNT(fonts); i++) {
+        if (snprintf(out, size, "/usr/share/fonts/truetype/%s", fonts[i]) < (int)size && access(out, R_OK) == 0)
+            return true;
+    }
+    return false;
+}
+
 /// Whether a failed lookup of `path` is worth trying again: it was not
 /// found, and another name for it is, in the Darwin root, in another case,
-/// a system file made here or a disc's. errno is kept.
-static bool other_case(const char *path, char *out, size_t size) {
+/// a system file made here, a disc's or a read-only font substitute. errno is kept.
+static bool alternate_path(const char *path, char *out, size_t size, bool read_only) {
     if (errno != ENOENT)
         return false;
     bool found = disc_path(path, out, size) || darwin_root_file(path, out, size) ||
-                 darwin_system_file(path, out, size) || path_in_any_case(path, out, size);
+                 darwin_system_file(path, out, size) || path_in_any_case(path, out, size) ||
+                 (read_only && system_font(path, out, size));
     errno = ENOENT;
     return found;
 }
@@ -709,7 +728,8 @@ int perry_vopen(const char *path, int flags, va_list arguments) {
     }
     int fd = open(path, open_flags_to_linux(flags), mode);
     char found[PATH_MAX];
-    if (fd < 0 && !(flags & DARWIN_O_CREAT) && other_case(path, found, sizeof(found)))
+    bool read_only = !(flags & (O_ACCMODE | DARWIN_O_TRUNC | DARWIN_O_APPEND));
+    if (fd < 0 && !(flags & DARWIN_O_CREAT) && alternate_path(path, found, sizeof(found), read_only))
         fd = open(found, open_flags_to_linux(flags), mode);
     return lock_on_open(fd, flags);
 }
@@ -728,7 +748,7 @@ FILE *perry_fopen(const char *path, const char *mode) {
     }
     FILE *file = open_file(path, mode);
     char found[PATH_MAX];
-    if (!file && mode && mode[0] == 'r' && other_case(path, found, sizeof(found)))
+    if (!file && mode && mode[0] == 'r' && alternate_path(path, found, sizeof(found), !strchr(mode, '+')))
         file = open_file(found, mode);
     return file;
 }
@@ -741,7 +761,7 @@ int perry_access(const char *path, int how) {
     }
     int result = access(path, how);
     char found[PATH_MAX];
-    if (result != 0 && other_case(path, found, sizeof(found)))
+    if (result != 0 && alternate_path(path, found, sizeof(found), !(how & W_OK)))
         result = access(found, how);
     return result;
 }
@@ -1040,7 +1060,7 @@ int darwin_stat(const char *path, struct darwin_stat *out) {
     }
     int result = stat_at(AT_FDCWD, path, 0, out);
     char found[PATH_MAX];
-    if (result != 0 && other_case(path, found, sizeof(found)))
+    if (result != 0 && alternate_path(path, found, sizeof(found), true))
         result = stat_at(AT_FDCWD, found, 0, out);
     return result;
 }
@@ -1053,7 +1073,7 @@ int darwin_lstat(const char *path, struct darwin_stat *out) {
     }
     int result = stat_at(AT_FDCWD, path, AT_SYMLINK_NOFOLLOW, out);
     char found[PATH_MAX];
-    if (result != 0 && other_case(path, found, sizeof(found)))
+    if (result != 0 && alternate_path(path, found, sizeof(found), true))
         result = stat_at(AT_FDCWD, found, AT_SYMLINK_NOFOLLOW, out);
     return result;
 }
@@ -2003,7 +2023,7 @@ darwin_dir *darwin_opendir(const char *path) {
     }
     DIR *directory = opendir(path);
     char found[PATH_MAX];
-    if (!directory && other_case(path, found, sizeof(found)))
+    if (!directory && alternate_path(path, found, sizeof(found), false))
         directory = opendir(found);
     return wrap_dir(directory);
 }
