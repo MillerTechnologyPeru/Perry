@@ -9,7 +9,9 @@ levels, font weights and widths, AppKit versions), AppKit's Cocoa error
 codes, color and image literals, playground quick looks, `IndexPath`'s item
 and section, `URLResourceValues`' icons and thumbnails, `NSGradient`'s
 colors and locations, and the macOS 14 menu helpers (section headers and
-palettes). It is written for Perry from the API in the macOS SDK's
+palettes). It also provides `NSViewController.ViewLoading` and the
+single and paired forms of `NSView.Invalidating` for display and intrinsic
+content size. It is written for Perry from the API in the macOS SDK's
 `AppKit.swiftinterface` and replaces the Swift 5.0 overlay Xcode ships as a
 file.
 
@@ -23,7 +25,7 @@ Apple builds its overlays (`platform` marks it a macOS overlay):
 `AppKit.framework`, where macOS now keeps AppKit's Swift API, so it has no
 Swift symbols of its own; the framework's own Swift API (diffable data
 sources, the `NotificationCenter` messages of macOS 26 and 27, the
-`NSViewController.ViewLoading` wrappers, the direction sets, glass and
+direction sets, glass and
 scroll-edge effects, `NSWorkspace` and `NSWindow` additions and much private
 API) is the framework's to provide, and isn't here.
 
