@@ -67,6 +67,13 @@ func runWindowTests() {
     check(make([.titled, .resizable, .closable, .miniaturizable]).frame.height == 232, "the buttons do not change that")
     check(make([]).frame == content && make([.resizable]).frame == content, "a window with no title bar has the content's frame")
     check(make([.titled, .fullSizeContentView]).frame == content, "so does one whose content extends under the title bar")
+    let overlay = make([.titled, .fullSizeContentView])
+    let layoutHeight = overlay.contentLayoutRect.height
+    overlay.toolbar = NSToolbar(identifier: "Overlay")
+    check(overlay.frame == content && overlay.contentView?.frame.size == content.size, "a full-size view extends under the toolbar")
+    check(overlay.contentLayoutRect.height < layoutHeight, "the layout rect excludes the toolbar")
+    overlay.toolbar = nil
+    check(overlay.frame == content && overlay.contentLayoutRect.height == layoutHeight, "removing the toolbar restores the layout rect")
     let plain = NSWindow()
     check(plain.styleMask == [.titled] && plain.contentRect(forFrameRect: plain.frame) == NSRect(x: 100, y: 100, width: 100, height: 100),
           "QUIRK: NSWindow() is titled, with a 100 by 100 content area at (100, 100)")

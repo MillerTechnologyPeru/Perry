@@ -94,6 +94,7 @@ extension NSObject {
 @ObjCClass("CAOpenGLLayer")
 open class CAOpenGLLayer: CALayer {
     private var asynchronous = false
+    private var colorSpace: NSObject?
     private var displayScheduled = false
     private var drawable: (format: CGLRef, context: CGLRef)?
 
@@ -127,6 +128,16 @@ open class CAOpenGLLayer: CALayer {
     @ObjCMethod("initWithLayer:")
     public required init(layer: CALayer) {
         super.init(layer: layer)
+        colorSpace = (layer as? CAOpenGLLayer)?.colorSpace
+    }
+
+    @ObjCMethod("colorspace") func layerColorSpace() -> NSObject? { colorSpace }
+
+    @ObjCMethod("setColorspace:")
+    func setLayerColorSpace(_ space: NSObject?) {
+        guard colorSpace?.objcObject != space?.objcObject else { return }
+        colorSpace = space
+        setNeedsDisplay()
     }
 
     @ObjCMethod("isAsynchronous") func layerIsAsynchronous() -> Bool { asynchronous }

@@ -31,6 +31,7 @@ enum StyleMask {
     static let miniaturizable: UInt = 1 << 2
     static let resizable: UInt = 1 << 3
     static let fullScreen: UInt = 1 << 14
+    static let fullSizeContentView: UInt = 1 << 15
 }
 
 /// The windows, and drawing them.
@@ -377,6 +378,7 @@ open class NSWindow: NSResponder {
     /// The height of the strips above the content view: the window is that
     /// much taller than the content view, which keeps its size.
     var appliedChrome: CGFloat = 0
+    private var toolbarOverlay: CGFloat = 0
     /// The part of it that is the menu strip.
     private var appliedMenuStrip: CGFloat = 0
     /// The view -enterFullScreenMode:withOptions: put in full screen.
@@ -545,11 +547,13 @@ open class NSWindow: NSResponder {
 
     func toolbarChanged() { chromeChanged() }
 
-    /// The menu bar and the toolbar show above the content view, which keeps
-    /// its size: the window grows by their heights, the menu bar on top.
+    /// A full-size content view extends under the toolbar. Installing it
+    /// changes the layout rect without resizing the window or its content.
     func chromeChanged() {
         guard popoverMargin == 0 else { return }
-        let wantsMenu = MenuBar.shows(in: self)
+        // The desktop menu first takes space at orderFront. Adding a toolbar
+        // while loading a hidden window must not trigger a menu resize.
+        let wantsMenu = (visible || menuBarView != nil) && MenuBar.shows(in: self)
         let wantsToolbar = toolbar?.visible == true
         let wantsTabs = group?.isTabBarVisible() == true
         if wantsMenu || wantsToolbar || wantsTabs, frameView == nil, contentView != nil {
@@ -580,7 +584,8 @@ open class NSWindow: NSResponder {
         let toolbarStrip = wantsToolbar ? ToolbarView.height : 0
         let menuStrip = wantsMenu ? MenuBarView.height : 0
         let tabStrip = wantsTabs ? WindowTabBar.height : 0
-        let delta = toolbarStrip + menuStrip + tabStrip - appliedChrome
+        toolbarOverlay = styleMask & StyleMask.fullSizeContentView != 0 ? toolbarStrip : 0
+        let delta = toolbarStrip - toolbarOverlay + menuStrip + tabStrip - appliedChrome
         if delta != 0 {
             appliedChrome += delta
             // The strips take their room downward, the window's top edge
@@ -601,10 +606,11 @@ open class NSWindow: NSResponder {
         }
         let contentHeight = frame.height - appliedChrome
         contentView?.setFrame(CGRect(x: 0, y: 0, width: frame.width, height: contentHeight))
-        toolbarView?.setFrame(CGRect(x: 0, y: contentHeight, width: frame.width, height: ToolbarView.height))
-        tabBarView?.setFrame(CGRect(x: 0, y: contentHeight + toolbarStrip, width: frame.width, height: WindowTabBar.height))
+        let toolbarY = contentHeight - toolbarOverlay
+        toolbarView?.setFrame(CGRect(x: 0, y: toolbarY, width: frame.width, height: ToolbarView.height))
+        tabBarView?.setFrame(CGRect(x: 0, y: toolbarY + toolbarStrip, width: frame.width, height: WindowTabBar.height))
         tabBarView?.setNeedsDisplay(true)
-        menuBarView?.setFrame(CGRect(x: 0, y: contentHeight + toolbarStrip + tabStrip, width: frame.width, height: MenuBarView.height))
+        menuBarView?.setFrame(CGRect(x: 0, y: toolbarY + toolbarStrip + tabStrip, width: frame.width, height: MenuBarView.height))
         toolbarView?.toolbarObject = toolbar?.objcObject
         toolbarView?.arrange()
         menuBarView?.setNeedsDisplay(true)
@@ -702,7 +708,7 @@ open class NSWindow: NSResponder {
 
     @ObjCMethod("frame") func windowFrame() -> CGRect { frame }
     @ObjCMethod("contentLayoutRect")
-    func contentLayoutRect() -> CGRect { CGRect(x: 0, y: 0, width: frame.width, height: frame.height - appliedChrome) }
+    func contentLayoutRect() -> CGRect { CGRect(x: 0, y: 0, width: frame.width, height: max(0, frame.height - appliedChrome - toolbarOverlay)) }
     // The menu bar and toolbar are part of the frame, above the content;
     // the title bar is the desktop's, outside it.
     @ObjCMethod("contentRectForFrameRect:")
@@ -872,7 +878,9 @@ open class NSWindow: NSResponder {
     @ObjCMethod("isMiniaturizable") final func isMiniaturizable() -> Bool { styleMask & StyleMask.miniaturizable != 0 }
     @ObjCMethod("setStyleMask:")
     func setStyleMask(_ mask: UInt) {
+        let changed = styleMask ^ mask
         styleMask = mask
+        if changed & StyleMask.fullSizeContentView != 0, toolbar != nil { chromeChanged() }
         if let sdlWindow { try? sdlWindow.setResizable(mask & StyleMask.resizable != 0) }
     }
     @ObjCMethod("level") func windowLevel() -> Int { level }
