@@ -150,6 +150,9 @@ open class NSEvent: NSObject {
     var keyCode: UInt16 = 0
     var characters = ""
     var charactersIgnoringModifiers = ""
+    // SDL supplies the base key separately from the shifted character.
+    // Keep it for charactersByApplyingModifiers: when Shift is removed.
+    var unshiftedCharacters: String?
     /// Whether the characters came from SDL's text input, as typed.
     var typedText = false
     var isARepeat = false
@@ -216,7 +219,8 @@ open class NSEvent: NSObject {
     }
     @ObjCMethod("charactersByApplyingModifiers:") func characters(applyingModifiers flags: UInt) -> String? {
         guard type.isKey else { return nil }
-        return flags & ModifierFlags.shift != 0 ? charactersIgnoringModifiers.uppercased() : charactersIgnoringModifiers
+        let base = unshiftedCharacters ?? charactersIgnoringModifiers
+        return flags & ModifierFlags.shift != 0 ? base.uppercased() : base
     }
     @ObjCMethod("isARepeat") func eventIsARepeat() -> Bool { isARepeat }
     /// NSEventSpecialKey: the function-key character, else 0.
