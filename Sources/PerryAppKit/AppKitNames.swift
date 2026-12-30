@@ -62,6 +62,7 @@ enum AppKitNames {
     // Text: document options and types, attributes, font features.
     static let NSCharacterEncodingDocumentOption = "CharacterEncoding"
     static let NSDocumentTypeDocumentOption = "DocumentType"
+    static let NSTextKit1ListMarkerFormatDocumentOption = "TextKit1ListMarkerFormat"
     static let NSRTFDTextDocumentType = "NSRTFD"
     static let NSStrikethroughColorAttributeName = "NSStrikethroughColor"
     static let NSFontFeatureSettingsAttribute = "NSCTFontFeatureSettingsAttribute"
