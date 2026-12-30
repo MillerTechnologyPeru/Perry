@@ -713,10 +713,32 @@ open class NSTextFieldCell: NSActionCell {
         let lines = Text.layout(runs, width: textRect.width > 0 ? textRect.width : .infinity, style: style)
         Text.draw(lines, in: textRect, style: style)
         if editing, let context = NSGraphicsContext.currentCG {
-            // The insertion point, after the text.
-            let width = lines.last?.width ?? 0
-            let x: CGFloat = style.alignment == 2 ? textRect.maxX : style.alignment == 1 ? textRect.midX + width / 2 : textRect.minX + width
-            let lineTop = CGFloat(max(0, lines.count - 1)) * lineHeight
+            var row = max(0, lines.count - 1)
+            var advance = lines.last?.width ?? 0
+            if var remaining = view?.as(NSTextField.self)?.insertionPoint {
+                // Measure the displayed runs, including secure fields' bullets.
+                for (index, line) in lines.enumerated() {
+                    if remaining > line.text.count {
+                        remaining -= line.text.count
+                        continue
+                    }
+                    row = index
+                    advance = 0
+                    for piece in line.pieces {
+                        if remaining < piece.run.text.count {
+                            advance += Text.width(String(piece.run.text.prefix(remaining)), font: piece.run.font)
+                            break
+                        }
+                        advance += piece.width
+                        remaining -= piece.run.text.count
+                    }
+                    break
+                }
+            }
+            let width = lines.isEmpty ? 0 : lines[row].width
+            let origin = style.alignment == 2 ? textRect.maxX - width : style.alignment == 1 ? textRect.midX - width / 2 : textRect.minX
+            let x = origin + advance
+            let lineTop = CGFloat(row) * lineHeight
             let flipped = NSGraphicsContext.current?.flipped ?? false
             let y = flipped ? textRect.minY + lineTop : textRect.maxY - lineTop - lineHeight
             CG.saveGState(context)
