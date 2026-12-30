@@ -282,6 +282,25 @@ reports:
     level: 3
     source: body
     notes: Typing 2028-02-29 in Go to date and pressing Return selects February 29, 2028. EventKit remains unavailable.
+  - pr: 1070
+    date: 2026-12-30
+    perry: "c64a22ae"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 3
+    source: body
+    notes: Page Down advances January 31 to February 29 in 2028. Return selects that day in the calendar. EventKit remains unavailable.
 ---
 
 ## December 29
@@ -474,3 +493,13 @@ The x86_64 build ran offline with a private session bus and an isolated Xvfb dis
 
 The previous build kept December 30, 2026 selected after the same input.
 The strict date picker test also covers invalid leap days, localized dates with hyphens, replacing a selection and deleting digits across the first separator.
+
+## Navigate by month in #1070
+
+Using the pinned calendar offline on an isolated Xvfb display with a private session bus,
+I opened Go to Date with Command-Shift-T, focused the field and typed `2028-01-31`.
+Page Down changed the field to `02/29/2028`. Previously it stayed on January 31.
+Return opened February 2028 with the 29th selected.
+
+The date picker fixture also checks Page Up across a year boundary, time of day
+and minimum and maximum dates. This test covers navigation only.
