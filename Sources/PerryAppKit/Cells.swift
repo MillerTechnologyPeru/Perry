@@ -690,8 +690,9 @@ open class NSTextFieldCell: NSActionCell {
         return advance
     }
 
-    /// Choose the closest drawn caret boundary in a single-line editor.
-    func insertionOffset(at x: CGFloat, in bounds: CGRect) -> Int? {
+    /// A double-click targets the character under the pointer, even on its
+    /// right half. A single click targets the nearest caret boundary.
+    func insertionOffset(at x: CGFloat, in bounds: CGRect, character: Bool = false) -> Int? {
         let rect = titleRect(forBounds: bounds)
         var style = textStyle
         if !wraps || usesSingleLineMode { style.maximumLines = 1 }
@@ -703,8 +704,9 @@ open class NSTextFieldCell: NSActionCell {
         var low = 0, high = line.text.count
         while low < high {
             let mid = (low + high) / 2
-            let midpoint = (advanceTo(mid, in: line) + advanceTo(mid + 1, in: line)) / 2
-            if distance < midpoint { high = mid } else { low = mid + 1 }
+            let end = advanceTo(mid + 1, in: line)
+            let boundary = character ? end : (advanceTo(mid, in: line) + end) / 2
+            if distance < boundary { high = mid } else { low = mid + 1 }
         }
         return low
     }
