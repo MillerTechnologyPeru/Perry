@@ -357,7 +357,9 @@ static int apply_change(queue *q, const struct kev *change) {
         e->ext[0] = change->ext[0];
         e->ext[1] = change->ext[1];
     }
-    if (change->flags & EV_ENABLE_) e->enabled = true;
+    // EV_ADD also rearms registrations disabled by EV_DISPATCH.
+    bool was_enabled = e->enabled;
+    if (change->flags & (EV_ADD_ | EV_ENABLE_)) e->enabled = true;
     if (change->flags & EV_DISABLE_) e->enabled = false;
     switch (filter) {
     case EVFILT_READ_:
@@ -370,7 +372,6 @@ static int apply_change(queue *q, const struct kev *change) {
         return 0;
     case EVFILT_VNODE_: {
         if (!(change->flags & EV_ADD_)) return update_vnode(q, e, EPOLL_CTL_MOD);
-        e->enabled = !(change->flags & EV_DISABLE_);
         int error = watch_vnode(q, e);
         if (error) apply_change(q, &(struct kev){ .ident = e->ident, .filter = filter, .flags = EV_DELETE_ });
         return error;
@@ -410,8 +411,9 @@ static int apply_change(queue *q, const struct kev *change) {
         case NOTE_FFCOPY_: e->fflags = value; break;
         default: break;
         }
-        if (change->fflags & NOTE_TRIGGER_) {
-            e->triggered = true;
+        if (change->fflags & NOTE_TRIGGER_) e->triggered = true;
+        // A waiter may already have consumed the wake before the disable.
+        if (e->enabled && e->triggered && (!was_enabled || (change->fflags & NOTE_TRIGGER_))) {
             uint64_t one = 1;
             (void)!write(q->wake, &one, sizeof(one));
         }
