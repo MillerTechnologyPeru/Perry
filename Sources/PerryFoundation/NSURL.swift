@@ -812,6 +812,7 @@ enum URLFileValues {
             guard let real = realpath(path, nil) else { return Strings.autoreleased(path) }
             defer { free(real) }
             return Strings.autoreleased(String(cString: real))
+        case URLResourceKeys.NSURLLocalizedTypeDescriptionKey: return URLResourceProperties.localizedTypeDescription(path, type)
         case URLResourceKeys.NSURLTypeIdentifierKey: return Strings.autoreleased(URLResourceProperties.typeIdentifier(path, type))
         case URLResourceKeys.NSURLFileSecurityKey:
             return FileSecurities.autoreleased(owner: info.st_uid, group: info.st_gid, mode: UInt16(truncatingIfNeeded: info.st_mode))
