@@ -437,6 +437,45 @@ reports:
     level: 4
     source: body
     notes: Replaced both lines in example.yml and saved. All 25 bytes matched.
+  - pr: 1067
+    date: 2026-12-30
+    perry: "5f42b5b9"
+    platform: macos
+    cpu: x86_64
+    app_version: "7.1.2"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to sample.txt>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_BUNDLE_TRACE=1"
+    level: 1
+    source: body
+    notes: Typed observer registration succeeds. After dismissing Plain Text and Anura load errors, Swift aborts resolving the StatusBar body during layout.
+  - pr: 1067
+    date: 2026-12-30
+    perry: "5f42b5b9"
+    platform: macos
+    cpu: x86_64
+    app_version: "2.5.7"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to example.yml>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 4
+    source: body
+    notes: Opened example.yml and replaced both lines. The saved file matched all 25 expected bytes.
 ---
 
 The Intel builds from the official GitHub releases ran under Xvfb with the
@@ -575,3 +614,19 @@ These offline runs used locally cross-built Swift overlays with minimal
 headers and the existing runtime. The full Xcode build remains unverified.
 Version 2.5.7 still opened example.yml and saved both replacement lines
 from the test in #1063.
+
+## Typed notifications and error presentation in #1067
+
+The Intel build of 7.1.2 passed main actor observer registration while opening sample.txt.
+It read the Plain Text syntax package but reported a load error. After dismissal,
+the document view controller presented a second alert for Anura. Dismissing
+that alert led to a SwiftUI StatusBar body lookup failure before editing.
+
+The notification test checked separate subjects, observation of all subjects
+and explicit removal. Another test verified error replacement, responder
+forwarding and the recovery result. Legacy notifications posted off the main
+thread are skipped by the typed observer bridge.
+
+The offline runs used locally cross-built overlays and minimal bridging
+headers. The full SDK build remains unverified. The 2.5.7 save test repeated
+the YAML edit in #1063.
