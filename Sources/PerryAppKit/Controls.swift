@@ -945,6 +945,21 @@ open class NSTextField: NSControl {
         return index
     }
 
+    @ObjCMethod("mouseDown:")
+    override func mouseDown(_ object: NSObject?) {
+        guard editing, enabled, let event = object?.as(NSEvent.self),
+              let offset = fieldCell?.insertionOffset(at: fromWindow(event.locationInWindow).x, in: bounds)
+        else { return super.mouseDown(object) }
+        let count = controlStringValue().count
+        if event.modifierFlags & ModifierFlags.shift != 0 {
+            if selectionAnchor == nil { selectionAnchor = insertionPoint ?? count }
+        } else {
+            selectionAnchor = nil
+        }
+        insertionPoint = min(offset, count)
+        setNeedsDisplay(true)
+    }
+
     @ObjCMethod("keyDown:")
     override func keyDown(_ eventObject: NSObject?) {
         guard editing, let event = eventObject?.as(NSEvent.self) else { return super.keyDown(eventObject) }
