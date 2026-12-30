@@ -55,6 +55,7 @@ final class _PerryBinding: NSObject {
     /// rather than observing it.
     var rowKeyPath = ""
     var observing = false
+    private var defaultsObservation: (object: NSObject, key: String)?
     /// A pop-up button's item for a value none of its own has.
     var placeholder: NSMenuItem?
 
@@ -112,16 +113,26 @@ final class _PerryBinding: NSObject {
         guard let observed else { return }
         if let receiver, let column = NSObject(receiver).as(NSTableColumn.self), attach(to: column) { return }
         observing = true
+        // A controller's values proxy also reads changes made directly
+        // to NSUserDefaults. Observe the underlying key once, but keep
+        // reading and writing through the controller for initial values.
+        if keyPath.hasPrefix("values."), let defaults = observed.as(NSUserDefaultsController.self)?.defaults {
+            let key = String(keyPath.dropFirst("values.".count))
+            if !key.isEmpty && !key.contains(".") { defaultsObservation = (defaults, key) }
+        }
         // NSKeyValueObservingOptionInitial | New.
-        let path = NSObject(objCReturnValue: keyPath.objCReturnValue())
-        accessingKeys { send(observed.objcObject, "addObserver:forKeyPath:options:context:", objcObject, path.objcObject, 5, nil) }
+        let source = defaultsObservation ?? (object: observed, key: keyPath)
+        let path = NSObject(objCReturnValue: source.key.objCReturnValue())
+        accessingKeys { send(source.object.objcObject, "addObserver:forKeyPath:options:context:", objcObject, path.objcObject, 5, nil) }
     }
 
     func stop() {
         guard let observed else { return }
         if observing {
-            let path = NSObject(objCReturnValue: keyPath.objCReturnValue())
-            accessingKeys { Send.void(observed.objcObject, "removeObserver:forKeyPath:", objcObject, path.objcObject) }
+            let source = defaultsObservation ?? (object: observed, key: keyPath)
+            let path = NSObject(objCReturnValue: source.key.objCReturnValue())
+            accessingKeys { Send.void(source.object.objcObject, "removeObserver:forKeyPath:", objcObject, path.objcObject) }
+            defaultsObservation = nil
             observing = false
         }
         self.observed = nil

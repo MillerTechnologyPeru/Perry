@@ -86,6 +86,28 @@ reports:
     level: 3
     source: body
     notes: All seven weekday highlight controls fit and save independently. A fresh launch with the saved settings shades both weekend columns. EventKit remains unavailable.
+  - pr: 999
+    date: 2026-12-29
+    perry: "27b57c94"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_OBJC_UNRECOGNIZED=continue"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_KVO_TRACE=1"
+    level: 3
+    source: body
+    notes: Changing weekday highlights in Appearance updates the open calendar without a relaunch. Verified weekend, cleared and Wednesday selections. EventKit remains unavailable.
 ---
 
 ## December 29
@@ -136,3 +158,12 @@ In an isolated X11 session, clicking each day in order changed the saved
 through Friday left 65. The open calendar did not immediately repaint.
 A new process using the saved preferences checked Sunday and Saturday
 and shaded those columns in December 2026.
+
+## Live weekday highlights in #999
+
+With the December 2026 calendar pinned, selecting Sunday and Saturday in
+Appearance shaded both weekend columns. Clearing those choices removed
+the shading. Selecting Wednesday shaded only that column, all in one
+process. Itsycal writes the weekday mask to standard user defaults and
+reads it through a controller binding. The binding now observes direct
+writes to the underlying key.
