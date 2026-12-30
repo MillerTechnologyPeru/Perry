@@ -281,6 +281,10 @@ final class SurfaceTable: @unchecked Sendable {
     func set(_ object: Ref, _ surface: Surface) { lock.withLock { surfaces[object] = surface } }
     func remove(_ object: Ref) { _ = lock.withLock { surfaces.removeValue(forKey: object) } }
     func set(port: UInt32, _ surface: Surface) { lock.withLock { ports[port] = surface } }
+    func surface(id: UInt32) -> Surface? {
+        lock.withLock { surfaces.values.first { $0.id == id } }
+    }
+
     func surface(port: UInt32) -> Surface? { lock.withLock { ports[port] } }
 }
 
@@ -512,6 +516,14 @@ public func IOSurfaceCreateMachPort(_ surface: Ref?) -> UInt32 {
 private func sameFile(_ first: Int32, _ second: Int32) -> Bool {
     var a = stat(), b = stat()
     return fstat(first, &a) == 0 && fstat(second, &b) == 0 && a.st_dev == b.st_dev && a.st_ino == b.st_ino
+}
+
+/// Only resolve surfaces already mapped by this process. An ID alone
+/// cannot grant access to memory owned by another process.
+@c(_IOSurfaceLookup)
+public func IOSurfaceLookup(_ id: UInt32) -> Ref? {
+    guard id != 0, let state = surfaces.surface(id: id) else { return nil }
+    return object(for: state)
 }
 
 /// A new object (+1) for the surface a port names, or NULL.
