@@ -631,6 +631,49 @@ open class NSTextField: NSControl {
     // Character offset while editing. Nil follows the end of the field.
     private(set) var insertionPoint: Int?
     private var selectionAnchor: Int?
+    private var fieldUndoManager: NSObject?
+
+    // Keep transient field edits out of the surrounding document's history.
+    @ObjCMethod("undoManager")
+    override func undoManager() -> NSObject? {
+        guard editing, !isSecureField else { return super.undoManager() }
+        if fieldUndoManager == nil,
+           let manager = Send.object(Send.object(ObjCRuntime.classObject("NSUndoManager"), "alloc"), "init") {
+            fieldUndoManager = NSObject(objcObject: manager, ownership: .adopt)
+            // Each entry holds a full field value and selection.
+            typealias SetLimit = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, Int) -> Void
+            unsafeBitCast(ObjCRuntime.msgSend, to: SetLimit.self)(manager, ObjCRuntime.selector("setLevelsOfUndo:"), 100)
+        }
+        return fieldUndoManager
+    }
+
+    private func clearFieldHistory() {
+        Send.void(fieldUndoManager?.objcObject, "removeAllActions")
+        fieldUndoManager = nil
+    }
+
+    private func registerFieldUndo() {
+        guard editing, !isSecureField, let manager = undoManager()?.objcObject,
+              Send.bool(manager, "isUndoRegistrationEnabled"),
+              let text = controlStringValue().objCArgument() else { return }
+        let state = NSMutableArray.of([NSObject(text), NSNumber.make(integer: insertionPoint ?? -1),
+                                      NSNumber.make(integer: selectionAnchor ?? -1)])
+        typealias Register = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer,
+                                              UnsafeRawPointer, UnsafeMutableRawPointer) -> Void
+        unsafeBitCast(ObjCRuntime.msgSend, to: Register.self)(manager, ObjCRuntime.selector("registerUndoWithTarget:selector:object:"),
+                                                              objcObject, ObjCRuntime.selector("_perryUndoFieldEdit:"), state.objcObject)
+    }
+
+    @ObjCMethod("_perryUndoFieldEdit:")
+    func undoFieldEdit(_ state: NSObject?) {
+        guard editing, !isSecureField, let parts = state?.as(NSArray.self)?.elements, parts.count == 3 else { return }
+        let cursor = Send.integer(parts[1].objcObject, "integerValue")
+        let anchor = Send.integer(parts[2].objcObject, "integerValue")
+        applyTextEdit(String(objCArgument: parts[0].objcObject), cursor: cursor < 0 ? nil : cursor,
+                      anchor: anchor < 0 ? nil : anchor)
+        if cellObject?.continuous == true { _ = sendAction(action, to: target.map(NSObject.init)) }
+    }
+
 
     // Keep the active end separate so reversing direction can shrink a selection.
     var fieldSelection: Range<Int> {
@@ -641,6 +684,7 @@ open class NSTextField: NSControl {
     }
 
     override func setStringValue(_ value: String?) {
+        clearFieldHistory()
         insertionPoint = nil
         selectionAnchor = nil
         super.setStringValue(value)
@@ -834,6 +878,7 @@ open class NSTextField: NSControl {
     override func resignFirstResponder() -> Bool {
         guard editing else { return true }
         editing = false
+        clearFieldHistory()
         insertionPoint = nil
         selectionAnchor = nil
         setNeedsDisplay(true)
@@ -865,11 +910,12 @@ open class NSTextField: NSControl {
 
     /// User edits, including a search field's clear button, update bindings
     /// and notify the delegate before the control sends its action.
-    func applyTextEdit(_ value: String, cursor: Int? = nil) {
+    func applyTextEdit(_ value: String, cursor: Int? = nil, anchor: Int? = nil) {
+        registerFieldUndo()
         if !edited { notify("controlTextDidBeginEditing:", "NSControlTextDidBeginEditingNotification") }
         edited = true
         insertionPoint = cursor
-        selectionAnchor = nil
+        selectionAnchor = anchor
         cellObject?.setStringValue(value)
         valueChanged()
         BindingTable.pushValue(of: objcObject, continuously: true)
