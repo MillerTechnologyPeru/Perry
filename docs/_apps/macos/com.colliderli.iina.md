@@ -145,6 +145,31 @@ reports:
     level: 3
     source: body
     notes: Opening a local MP4 creates an OpenGL context. The display link callback crashes before playback.
+  - pr: 1012
+    date: 2026-12-29
+    perry: "8af95fd8"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.5.1"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "SDL_FILE_DIALOG_DRIVER=zenity"
+      - "GDK_BACKEND=x11"
+      - "GSK_RENDERER=cairo"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_UNIMPLEMENTED=continue"
+    level: 3
+    source: body
+    notes: The player window opens and responds to pause. The image can stay green. Default error handling stops at volumeIsLocal.
 ---
 
 The Intel slice of the official 1.5.1 DMG ran under Xvfb with PerryCFNetwork
@@ -215,3 +240,18 @@ Opening the silent 640 × 360 MP4 directly and choosing a relative
 symbolic link to it through File → Open both ended in SIGSEGV in
 libswiftCore on the display link thread. The first application frame
 was `IINA+0x3f2aad` in both runs. No video frame was verified.
+
+## Display link and player controls in #1012
+
+The Intel player passes the previous display link callback failure.
+The virtual display used the installed sRGB profile at
+`/usr/share/color/icc/sRGB.icc`. With both continuation flags unset,
+opening the eight-second silent MP4 stops at the missing Swift Foundation
+getter `URLResourceValues.volumeIsLocal`.
+
+With only `PERRY_UNIMPLEMENTED=continue`, opening an 80-second loop of
+the clip showed the player window. Space displayed Pause and the elapsed
+time. The image stayed green and SDL reported that it could not make
+the OpenGL context current. An earlier diagnostic run with both flags
+showed the pattern and responded to seek, but successive captures did
+not confirm motion. Audio and in-app picture-in-picture remain untested.
