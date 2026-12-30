@@ -676,6 +676,17 @@ struct darwin_passwd *darwin_getpwuid(uid_t uid) { return passwd_to_darwin(host_
 struct darwin_passwd *darwin_getpwnam(const char *name) DARWIN_SYMBOL(getpwnam);
 struct darwin_passwd *darwin_getpwnam(const char *name) { return passwd_to_darwin(getpwnam(name)); }
 
+// Keep the host database cursor, converting each borrowed record just
+// as for a lookup by name. Darwin inserts fields before pw_gecos.
+void darwin_setpwent(void) DARWIN_SYMBOL(setpwent);
+void darwin_setpwent(void) { setpwent(); }
+
+struct darwin_passwd *darwin_getpwent(void) DARWIN_SYMBOL(getpwent);
+struct darwin_passwd *darwin_getpwent(void) { return passwd_to_darwin(getpwent()); }
+
+void darwin_endpwent(void) DARWIN_SYMBOL(endpwent);
+void darwin_endpwent(void) { endpwent(); }
+
 // getlogin(): the session's user, as a Mac always has one. Without a
 // terminal glibc's has none, so the user of the process's uid, or $USER.
 char *darwin_getlogin(void) DARWIN_SYMBOL(getlogin);
@@ -755,6 +766,15 @@ struct group *darwin_getgrgid(gid_t gid) { return getgrgid(gid); }
 
 struct group *darwin_getgrnam(const char *name) DARWIN_SYMBOL(getgrnam);
 struct group *darwin_getgrnam(const char *name) { return getgrnam(name); }
+
+void darwin_setgrent(void) DARWIN_SYMBOL(setgrent);
+void darwin_setgrent(void) { setgrent(); }
+
+struct group *darwin_getgrent(void) DARWIN_SYMBOL(getgrent);
+struct group *darwin_getgrent(void) { return getgrent(); }
+
+void darwin_endgrent(void) DARWIN_SYMBOL(endgrent);
+void darwin_endgrent(void) { endgrent(); }
 
 // The reentrant forms return an error number, which is Darwin's here (ERANGE
 // for a buffer too small); a group not found is 0 and no result, on both.
