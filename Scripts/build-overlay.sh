@@ -72,6 +72,15 @@ if [ -f "$src/swiftc-flags" ]; then
     while IFS= read -r flag; do [ -n "$flag" ] && flags+=("${flag//\$PLATFORM_DIR/$platform_dir}"); done < "$src/swiftc-flags"
 fi
 
+# AppKit resolves named resources through the same DeveloperToolsSupport
+# implementation used by SwiftUI. Its private interface exposes the name
+# and bundle without assuming the layout of either resource value.
+if [ "$module" = AppKit ]; then
+    PERRY_OVERLAY_PLATFORM="$platform" PERRY_OVERLAY_TARGET="$target" \
+        Scripts/build-framework.sh DeveloperToolsSupport "$out" >/dev/null
+    flags+=(-I .build/perry-frameworks -F "$out" -framework DeveloperToolsSupport)
+fi
+
 # Mac Catalyst's frameworks and Swift modules are under the macOS SDK's
 # System/iOSSupport, where its libraries are installed too.
 install=/usr/lib/swift
