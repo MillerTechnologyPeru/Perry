@@ -21,6 +21,7 @@ int perry_signal_to_linux(int signal);
 #include <stdlib.h>
 #include <string.h>
 #include <sys/epoll.h>
+#include <poll.h>
 #include <sys/eventfd.h>
 #include <signal.h>
 #include <sys/inotify.h>
@@ -92,6 +93,7 @@ typedef struct entry {
     void *udata;
     uint64_t ext[2];        // a Mach port's receive buffer and its size
     bool enabled;
+    bool pending_write;     // a write edge that did not fit alongside a read
     bool triggered;         // a user event, until delivered
     int timer;              // a timer's timerfd, a process's pidfd, an inotify descriptor, or -1
     dev_t device;
@@ -183,6 +185,8 @@ static entry *find(queue *q, uintptr_t ident, int16_t filter) {
 /// Points epoll at what a descriptor's read and write entries want.
 static int update_descriptor(queue *q, int fd) {
     entry *read = find(q, (uintptr_t)fd, EVFILT_READ_), *write = find(q, (uintptr_t)fd, EVFILT_WRITE_);
+    // Changing either filter rearms both directions in epoll.
+    if (write) write->pending_write = false;
     uint32_t events = 0;
     bool edge = true;
     if (read && read->enabled) { events |= EPOLLIN | EPOLLRDHUP; edge &= (read->flags & EV_CLEAR_) != 0; }
@@ -455,7 +459,16 @@ static int collect_ready(queue *q, struct kev *events, int capacity, int count) 
     for (entry *e = q->entries, *next; e && count < capacity; e = next) {
         next = e->next;
         if (!e->enabled) continue;
-        if (e->filter == EVFILT_USER_ && e->triggered) {
+        if (e->pending_write) {
+            e->pending_write = false;
+            // The caller may have closed, reused or filled the socket.
+            struct stat st;
+            struct pollfd pfd = { .fd = (int)e->ident, .events = POLLOUT };
+            if (fstat(pfd.fd, &st) || st.st_dev != e->device || st.st_ino != e->inode ||
+                poll(&pfd, 1, 0) <= 0 || !(pfd.revents & (POLLOUT | POLLHUP | POLLERR))) continue;
+            report(&events[count++], e, (pfd.revents & (POLLHUP | POLLERR)) ? EV_EOF_ : 0, 65536);
+            delivered(q, e);
+        } else if (e->filter == EVFILT_USER_ && e->triggered) {
             report(&events[count++], e, 0, 0);
             delivered(q, e);
         } else if (e->filter == EVFILT_MACHPORT_ && perry_mach_port_pending((uint32_t)e->ident) > 0) {
@@ -605,15 +618,29 @@ retry:
             }
         } else if (kind == TAG_DESCRIPTOR) {
             uint16_t eof = (flags & (EPOLLHUP | EPOLLRDHUP | EPOLLERR)) ? EV_EOF_ : 0;
+            bool rearmed = false;
             entry *read_entry = find(q, (uintptr_t)fd, EVFILT_READ_);
             if (read_entry && read_entry->enabled && (flags & (EPOLLIN | EPOLLHUP | EPOLLRDHUP | EPOLLERR))) {
                 int available = 0;
                 if (ioctl(fd, FIONREAD, &available) != 0) available = 1;
                 report(&events[count++], read_entry, eof, available);
+                rearmed = (read_entry->flags & (EV_ONESHOT_ | EV_DISPATCH_)) != 0;
                 delivered(q, read_entry);
             }
             entry *write_entry = find(q, (uintptr_t)fd, EVFILT_WRITE_);
-            if (count < event_count && write_entry && write_entry->enabled && (flags & (EPOLLOUT | EPOLLHUP | EPOLLERR))) {
+            if (write_entry && write_entry->enabled && (flags & (EPOLLOUT | EPOLLHUP | EPOLLERR))) {
+                // One epoll record can yield two filters. Reserve one slot
+                // for each later record whose edge epoll already consumed.
+                if (event_count - count <= found - i - 1) {
+                    if (rearmed) continue;
+                    struct stat st;
+                    if (!fstat(fd, &st)) {
+                        write_entry->device = st.st_dev;
+                        write_entry->inode = st.st_ino;
+                        write_entry->pending_write = true;
+                    }
+                    continue;
+                }
                 report(&events[count++], write_entry, (flags & (EPOLLHUP | EPOLLERR)) ? EV_EOF_ : 0, 65536);
                 delivered(q, write_entry);
             }
