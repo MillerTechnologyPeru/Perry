@@ -1,4 +1,5 @@
 // Build for Intel macOS with -framework AppKit and run with TZ=UTC.
+// Use a private display with a disposable clipboard.
 #import <AppKit/AppKit.h>
 
 static NSEvent *key(NSString *characters, unsigned short code) {
@@ -85,5 +86,29 @@ int main(void) {
     if ([[picker dateValue] timeIntervalSince1970] != start - 30 * 86400) return 22;
     [picker keyDown:previous];
     if ([[picker dateValue] timeIntervalSince1970] != start - 61 * 86400) return 23;
+
+    // The combined field must copy the same localized value it draws.
+    [picker setDatePickerElements:NSDatePickerElementFlagYearMonthDay | NSDatePickerElementFlagHourMinute];
+    [picker setLocale:[NSLocale localeWithLocaleIdentifier:@"en_GB"]];
+    [picker setTimeZone:[NSTimeZone timeZoneWithName:@"Asia/Tokyo"]];
+    [picker setDateValue:[NSDate dateWithTimeIntervalSince1970:start + 2 * 3600 + 59 * 60]];
+    NSPasteboard *board = [NSPasteboard generalPasteboard];
+    NSString *type = @"public.utf8-plain-text";
+    [board clearContents];
+    [picker copy:nil];
+    NSString *before = [board stringForType:type];
+    if (![before containsString:@"28/02/2024"] || ![before containsString:@"23:59"]) return 24;
+    [picker keyDown:key(@"\uF703", 124)];
+    [picker keyDown:up];
+    if ([[picker dateValue] timeIntervalSince1970] != start + 3 * 3600) return 25;
+    [picker copy:nil];
+    NSString *after = [board stringForType:type];
+    if (![after containsString:@"29/02/2024"] || ![after containsString:@"00:00"]) return 26;
+    [picker keyDown:key(@"\uF702", 123)];
+    [picker keyDown:down];
+    if ([[picker dateValue] timeIntervalSince1970] != start + 2 * 3600) return 27;
+    [picker paste:nil];
+    if ([[picker dateValue] timeIntervalSince1970] != start + 3 * 3600) return 28;
+    [board clearContents];
     return 0;
 }
