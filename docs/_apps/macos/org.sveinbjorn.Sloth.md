@@ -164,6 +164,28 @@ reports:
     level: 4
     source: body
     notes: Search and live refresh track files opening and closing. Switching back to manual refresh stops the timer. The Regular Files filter takes effect immediately.
+  - pr: 1057
+    date: 2026-12-30
+    perry: "d3f5b3c1"
+    platform: macos
+    cpu: x86_64
+    app_version: "3.6"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "LP_NUM_THREADS=1"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 4
+    source: body
+    notes: The search menu opens and both options refresh the existing query. The initial regex checkmark is missing.
 ---
 
 ## December 29
@@ -239,3 +261,11 @@ Switching back to Manually stopped periodic reloads. Unchecking
 Regular Files hid the remaining match and checking it restored the row.
 This rating covers monitoring and filtering open files. System-wide
 enumeration, privileged actions and Finder integration remain untested.
+
+## Search options in #1057
+
+Sloth 3.6 ran with default error handling in an isolated session with lsof limited to two processes. One held Perry Sloth Probe.txt open. Clicking the magnifying glass opened the search menu.
+
+With `probe[.]txt$` in the field, turning Regular Expressions off cleared the match. Turning it back on restored the file and showed a checkmark. Enabling Case Sensitive cleared the match again. Each change refreshed the list without editing the query.
+
+The initial menu omitted the checkmark even though regex matching worked. Updates took several seconds. This test did not cover a full system process list.
