@@ -142,6 +142,29 @@ reports:
     level: 2
     source: body
     notes: Ring.ufo reaches document presentation and creates a 700 × 500 window. A CFAttributedStringRef length error interrupts setup before the editor appears.
+  - pr: 1187
+    date: 2026-12-30
+    perry: "637e61b9"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.6"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_LIBRARY_PATH=<local providers including Quartz>:<debug build>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_APPKIT_OPEN=<path to Ring.ufo>"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: The font overview gets through tab and rule editor configuration. A missing predicate row template initializer blocks the editor. The error reporter still shows the attributed string length exception.
 ---
 
 Launched the Intel slice of [RoboFont 4.6](https://robofont.com/download/)
@@ -207,3 +230,9 @@ Launched the x86_64 build of RoboFont 4.6 offline with a fresh profile and a loc
 With a fresh offline profile, I declined the optional Mechanic extension. The opening window now gets past the overlapping window positions that stalled #1185. The URL resource query returns its output values through PyObjC and the document controller starts presenting the file.
 
 The trace records a new 700 × 500 window. Before it becomes usable, RoboFont reports that an object of type CFAttributedStringRef has no length. Choosing Continue leads to a fatal error dialog. Editing and saving remain unverified.
+
+### Font overview setup
+
+On a fresh offline launch of the Intel build with Ring.ufo, I declined the optional Mechanic extension. The app created a 700 × 500 window and displayed the same CFAttributedStringRef length alert as in #1186.
+
+A separate diagnostic run traced the exceptions before RoboFont tried to log them. Setup now gets past setTabPosition: and setCanRemoveAllRows:. The next failure is the missing NSPredicateEditorRowTemplate initializer initWithCompoundTypes:. The editor remains unavailable.
