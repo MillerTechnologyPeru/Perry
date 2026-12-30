@@ -86,6 +86,7 @@ RUN apt-get update \
 # stream buffers are laid out as it lays them out; glibc reads and writes
 # only its own fields, at the start. Named libperry-c++ so they never stand
 # in for the system's; the CXX provider opens them at run time.
+COPY Scripts/libcxx-zones.cpp /tmp/llvm-zones.cpp
 RUN apt-get update \
  && apt-get install -y --no-install-recommends cmake ninja-build python3 xz-utils \
  && rm -rf /var/lib/apt/lists/* \
@@ -108,6 +109,10 @@ RUN apt-get update \
         cxx_abi="-D_LIBCPP_TYPEINFO_COMPARISON_IMPLEMENTATION=2 -fc++-abi=arm"; \
         abi_defines=_LIBCPP_ABI_ALTERNATE_STRING_LAYOUT; \
     fi \
+ && printf '%s\n' \
+        'target_sources(cxx_shared PRIVATE /tmp/llvm-zones.cpp)' \
+        'target_link_options(cxx_shared PRIVATE -Wl,--wrap=_Znwm,--wrap=_ZdlPv,--wrap=_ZdlPvm)' \
+        >> /tmp/llvm/libcxx/src/CMakeLists.txt \
  && cmake -G Ninja -S /tmp/llvm/runtimes -B /tmp/llvm-build -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_C_COMPILER=clang-19 -DCMAKE_CXX_COMPILER=clang++-19 \
         "-DCMAKE_C_FLAGS=-include /tmp/llvm/darwin-mbstate.h" \

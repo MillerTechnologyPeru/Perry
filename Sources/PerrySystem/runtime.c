@@ -4,6 +4,7 @@
 #include "PerrySystem.h"
 #include "perry_interface.h"
 
+#include <dirent.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -75,6 +76,32 @@ int darwin_NSGetExecutablePath(char *buf, uint32_t *size) {
     }
     memcpy(buf, path, needed);
     return 0;
+}
+
+/// libproc returns bytes, including for a size query. Only enumerate
+/// processes visible in the caller's procfs namespace, never individual threads.
+int darwin_proc_listpids(uint32_t type, uint32_t info, int *buffer, int size) DARWIN_SYMBOL(proc_listpids);
+int darwin_proc_listpids(uint32_t type, uint32_t info, int *buffer, int size) {
+    (void)info;
+    if (type != 1 /* PROC_ALL_PIDS */ || size < 0) {
+        errno = EINVAL;
+        return 0;
+    }
+    DIR *directory = opendir("/proc");
+    if (!directory) return 0;
+    int count = 0;
+    int capacity = (buffer ? size : INT_MAX) / (int)sizeof(int);
+    struct dirent *entry;
+    while (count < capacity && (entry = readdir(directory))) {
+        if (entry->d_name[0] < '1' || entry->d_name[0] > '9') continue;
+        char *end;
+        long pid = strtol(entry->d_name, &end, 10);
+        if (*end || pid <= 0 || pid > INT_MAX) continue;
+        if (buffer) buffer[count] = (int)pid;
+        count++;
+    }
+    closedir(directory);
+    return count * (int)sizeof(int);
 }
 
 /// A process's executable: this one's the Darwin program it runs, as

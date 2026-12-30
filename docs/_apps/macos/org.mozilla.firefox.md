@@ -110,6 +110,35 @@ reports:
     level: 1
     source: body
     notes: Initializes the profile with default error handling. Crashes in libmozglue during content process launch before a browser window appears.
+  - pr: 1018
+    date: 2026-12-29
+    perry: "fc589562"
+    platform: macos
+    cpu: x86_64
+    app_version: "162.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "MOZ_CRASHREPORTER_DISABLE=1"
+      - "MOZ_NO_REMOTE=1"
+      - "PERRY_CXX_MALLOC_ZONES=1"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "-no-remote"
+      - "-profile"
+      - "<temporary profile>"
+      - "file:///path/to/index.html"
+    level: 2
+    source: body
+    notes: Briefly displays the browser window and menu bar. Tab process check-in fails and a worker crashes before the local page renders.
 ---
 
 [PR #783](https://github.com/MillerTechnologyPeru/Perry/pull/783) was tested
@@ -148,3 +177,17 @@ resolver library loaded. With default error handling Firefox gets past the
 Carbon modifier and input source queries. The fresh cookies, permissions and
 storage databases pass SQLite integrity checks. No missing API or unknown
 selector is logged before the crash in `ContentParent::BeginSubprocessLaunch`.
+
+## Intel window startup in #1018
+
+The x86_64 build of Firefox 162.0 ran with the offline profile settings
+from #948 and the rebuilt libperry-c++ runtime. Without zone routing,
+the parent crashed releasing a string in the content launch path.
+With `PERRY_CXX_MALLOC_ZONES=1`, the same startup sequence got past
+that point. No continuation flags were set.
+
+The first window briefly displayed File, Edit, View, History, Bookmarks,
+Tools and Help above an empty content area. Firefox reported invalid
+child process check-in messages. A worker then crashed in libmozglue
+while growing a byte buffer for a stream loader. The local HTML page
+never appeared. Menu interaction and browsing remain unverified.

@@ -510,6 +510,12 @@ open class NSWindow: NSResponder {
     @ObjCMethod("toolbarStyle") func toolbarStyle() -> Int { 0 }
     @ObjCMethod("setToolbarStyle:") func setToolbarStyle(_ style: Int) {}
 
+    @ObjCMethod("windowTitlebarLayoutDirection")
+    func windowTitlebarLayoutDirection() -> Int {
+        let app = NSApplication.sharedApplication(NSApplication.objCClass)
+        return Send.integer(app?.objcObject, "userInterfaceLayoutDirection")
+    }
+
     enum TitlebarSeparatorStyle: Int {
         case automatic, none, line, shadow
     }
