@@ -139,6 +139,31 @@ reports:
     level: 3
     source: body
     notes: Get Info displays the Launch Services type for text and PNG files. Redrawing remains slow.
+  - pr: 1016
+    date: 2026-12-29
+    perry: "c3aa8896"
+    platform: macos
+    cpu: x86_64
+    app_version: "3.6"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "LP_NUM_THREADS=1"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_KVO_TRACE=1"
+    level: 4
+    source: body
+    notes: Search and live refresh track files opening and closing. Switching back to manual refresh stops the timer. The Regular Files filter takes effect immediately.
 ---
 
 ## December 29
@@ -196,3 +221,21 @@ With Linux lsof restricted to two sandbox processes, Get Info for
 shows “Png Image (public.png)”. Both panels report the same byte count
 and inode as stat. The tests used English descriptions and did not
 exercise Finder integration.
+
+## Live refresh in #1016
+
+Sloth 3.6 ran on its x86_64 slice with Cairo bitmap rendering and
+Linux lsof scoped to two processes in a separate PID namespace.
+Previously, selecting Every 2 sec saved the preference but left a
+closed file in the list until the next manual refresh.
+
+With the shared defaults controller restored, searching for `probe`
+showed one of 19 items. Opening a second matching file changed the
+count to two of 20. Closing its descriptor returned the count to one
+of 19 while the file still existed on disk. Both updates happened
+without clicking Refresh or retyping the query.
+
+Switching back to Manually stopped periodic reloads. Unchecking
+Regular Files hid the remaining match and checking it restored the row.
+This rating covers monitoring and filtering open files. System-wide
+enumeration, privileged actions and Finder integration remain untested.
