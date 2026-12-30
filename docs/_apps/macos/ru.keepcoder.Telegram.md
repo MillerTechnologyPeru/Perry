@@ -339,6 +339,30 @@ reports:
     level: 2
     source: body
     notes: Clicking inside the country code positions the caret and Backspace edits the correct digit. Country selection still failed offline. No number was submitted.
+  - pr: 1181
+    date: 2026-12-30
+    perry: "930133d9"
+    platform: macos
+    cpu: x86_64
+    app_version: "13.5.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "800x700"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: Double-clicking the country code selects the digits and preserves the plus sign during replacement. The picker still failed offline.
 ---
 
 The Intel slice of the native macOS download from telegram.org (build
@@ -551,3 +575,14 @@ picker did not appear offline. This change only addresses caret placement
 in single-line fields. The Intel fixture `text_field_click` also checks
 clicks at the ends, insertion between two wide letters and Shift-click
 replacement of text containing an emoji and a combining mark.
+
+### Replacing the country code
+
+In Telegram 13.5.0 for Intel Macs, open the phone login form and enter
+`12345` after the plus sign. Double-click the middle digit and type `44`.
+Previously the field read `+1244345`. It now highlights all five digits
+and replaces them with `44`, leaving `+44`.
+
+The offline session still displayed “Invalid Country Code” for `+44`.
+Clicking the country row or its arrow did not open a picker. No phone
+number was submitted. Sign-in and messaging remain untested.
