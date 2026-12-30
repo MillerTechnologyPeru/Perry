@@ -27,6 +27,7 @@ open class NSDatePickerCell: NSActionCell {
     var showsDate: Bool { elements == 0xe0 && pickerStyle != 1 }
 
     var dateDigits = ""
+    var dateSelected = false
 
     // The localized template determines the field order and separators.
     // Keep the original time of day when parsing a replacement date.
@@ -117,7 +118,7 @@ open class NSDatePickerCell: NSActionCell {
 
     override func textRuns(color: NSColor?) -> [TextRun] {
         guard let text = displayedDate else { return super.textRuns(color: color) }
-        return [TextRun(text: text, font: effectiveFont, color: color)]
+        return [TextRun(text: text, font: effectiveFont, color: dateSelected ? NSColor.selectedTextColor() : color)]
     }
 
     var clockTime: tm? {
@@ -131,6 +132,12 @@ open class NSDatePickerCell: NSActionCell {
 
     @ObjCMethod("drawInteriorWithFrame:inView:")
     override func drawInterior(withFrame frame: CGRect, in view: NSView?) {
+        if dateSelected, showsDate, let context = NSGraphicsContext.currentCG {
+            CG.saveGState(context)
+            CG.setFill(context, NSColor.selectedTextBackgroundColor())
+            CG.fillRect(context, titleRect(forBounds: frame))
+            CG.restoreGState(context)
+        }
         guard let local = clockTime else { return super.drawInterior(withFrame: frame, in: view) }
         let hour = local.tm_hour % 12
         let minute = local.tm_min
@@ -195,7 +202,9 @@ open class NSDatePicker: NSControl {
     @ObjCMethod("acceptsFirstResponder") override func acceptsFirstResponder() -> Bool { enabled && !refusesFirstResponder }
     @ObjCMethod("mouseDown:")
     override func mouseDown(_ object: NSObject?) {
-        if enabled, pickerCell?.showsDate == true {
+        if enabled, let cell = pickerCell, cell.showsDate {
+            cell.dateSelected = false
+            setNeedsDisplay(true)
             _ = window?.makeFirstResponder(self)
             return
         }
@@ -205,7 +214,8 @@ open class NSDatePicker: NSControl {
         firstDigit = nil
     }
     private func clearDateEntry() {
-        guard let cell = pickerCell, !cell.dateDigits.isEmpty else { return }
+        guard let cell = pickerCell, cell.dateSelected || !cell.dateDigits.isEmpty else { return }
+        cell.dateSelected = false
         cell.dateDigits = ""
         setNeedsDisplay(true)
     }
@@ -222,6 +232,13 @@ open class NSDatePicker: NSControl {
         if let max = cell.maxDate, value > max.sendTimeIntervalSinceReferenceDate() { return }
         setDateValue(next)
         _ = sendAction(action, to: target.map(NSObject.init))
+    }
+
+    @ObjCMethod("selectAll:")
+    func selectAll(_ sender: NSObject?) {
+        guard enabled, let cell = pickerCell, cell.showsDate else { return }
+        cell.dateSelected = true
+        setNeedsDisplay(true)
     }
 
     @ObjCMethod("copy:")
@@ -246,6 +263,7 @@ open class NSDatePicker: NSControl {
         let modifiers = ModifierFlags.command | ModifierFlags.control | ModifierFlags.option | ModifierFlags.shift
         if event.modifierFlags & modifiers == ModifierFlags.command {
             switch event.charactersIgnoringModifiers.lowercased() {
+            case "a": selectAll(nil)
             case "c": copyDate(nil)
             case "v": paste(nil)
             default: return false
@@ -254,8 +272,13 @@ open class NSDatePicker: NSControl {
         }
         guard event.modifierFlags & (ModifierFlags.command | ModifierFlags.control) == 0 else { return false }
         if input.count == 1, let digit = input.first?.wholeNumberValue, digit < 10 {
+            if cell.dateSelected { clearDateEntry() }
             cell.dateDigits += String(digit)
         } else {
+            if cell.dateSelected {
+                clearDateEntry()
+                return input == "\u{7f}" || input == "\u{8}" || input == "\u{1b}"
+            }
             guard !cell.dateDigits.isEmpty else { return false }
             switch input {
             case "\u{7f}", "\u{8}": cell.dateDigits.removeLast()
@@ -334,7 +357,7 @@ open class NSDatePicker: NSControl {
     @ObjCMethod("setCalendar:") func setCalendar(_ value: NSObject?) { pickerCell?.calendar = value; setNeedsDisplay(true) }
 
     @ObjCMethod("dateValue") func dateValue() -> NSObject? { pickerCell?.objectValue }
-    @ObjCMethod("setDateValue:") func setDateValue(_ value: NSObject?) { pickerCell?.dateDigits = ""; pickerCell?.objectValue = value; setNeedsDisplay(true) }
+    @ObjCMethod("setDateValue:") func setDateValue(_ value: NSObject?) { pickerCell?.dateSelected = false; pickerCell?.dateDigits = ""; pickerCell?.objectValue = value; setNeedsDisplay(true) }
     @ObjCMethod("minDate") func pickerMinDate() -> NSObject? { pickerCell?.minDate }
     @ObjCMethod("setMinDate:") func setMinDate(_ value: NSObject?) { pickerCell?.minDate = value }
     @ObjCMethod("maxDate") func pickerMaxDate() -> NSObject? { pickerCell?.maxDate }

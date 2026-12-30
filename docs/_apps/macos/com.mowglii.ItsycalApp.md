@@ -244,6 +244,25 @@ reports:
     level: 3
     source: body
     notes: Command-C copies the complete localized date in Go to Date. Pasting a copied leap day and pressing Return selects February 29, 2028. EventKit remains unavailable.
+  - pr: 1058
+    date: 2026-12-30
+    perry: "559f5428"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 3
+    source: body
+    notes: Command-A selects a partial date for replacement. Typing a leap day and pressing Return selects it on the calendar. EventKit remains unavailable.
 ---
 
 ## December 29
@@ -414,3 +433,14 @@ field left the clipboard unchanged.
 The strict fixture also checks day-first formatting and preserves the
 clipboard during incomplete entry. This test covers calendar navigation.
 EventKit access remains unavailable.
+
+## Replace a partial date in #1058
+
+The Intel build ran offline in Xvfb with a private session bus and default error handling.
+
+1. Pin the calendar, press Command-Shift-T and focus the date field.
+2. Type `12/` and press Command-A. The field highlights the partial entry.
+3. Type `2/29/2028`. The field displays `02/29/2028`. Previously it showed `28/__/____`.
+4. Press Return. The calendar displays February 2028 with the 29th selected.
+
+The strict fixture also checks that selecting or deleting partial input preserves the committed date. Calendar event access remains unavailable.
