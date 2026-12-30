@@ -102,6 +102,34 @@ reports:
     level: 3
     source: body
     notes: Imports a folder in Zenity and plays a 997 Hz FLAC through a virtual stereo device. Hiding the menu bar stops window growth. The software UI responds slowly and a double-click can restart playback.
+  - pr: 1009
+    date: 2026-12-29
+    perry: "08c36719"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.1.25"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "SDL_FILE_DIALOG_DRIVER=zenity"
+      - "PERRY_APPKIT_MENUBAR=off"
+      - "GDK_BACKEND=x11"
+      - "GSK_RENDERER=cairo"
+      - "PULSE_SERVER=unix:<private-runtime>/native"
+      - "PERRY_METAL=0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_TRACE_AUDIO=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 4
+    source: body
+    notes: Local playlists are usable with software drawing and the in-window menu hidden. Adding, reordering, playing and removing tracks survive relaunch. Controls respond slowly. Use a single click for playback.
 ---
 
 The macOS x86_64 release ran in a network-isolated Xvfb session with software drawing. A test-only Zenity substitute selected a temporary Music folder. The Songs view and the on-disk index both showed two silent FLAC files with the expected titles, artist, album and durations. The real desktop folder picker and online services were not tested.
@@ -151,3 +179,25 @@ both channels of a private PulseAudio null sink's 48 kHz monitor.
 A double-click produced about 4.5 seconds of tone before restarting.
 The software-rendered UI took several seconds to respond. Physical
 speakers and online streaming were not tested.
+
+## Local playlists in #1009
+
+The Intel build opened an offline copy of the two-track test library
+from #983. The software renderer took several seconds to reflect some
+actions. The window stayed at 1140 × 740 across three launches with
+the menu hidden. No continuation flags were set.
+
+I created Local Mix, added Silent Sample 1 through the mouse submenu
+and added Silent Sample 2 using End, Right, Down and Return in the song
+menu. Move Down put the second track first. After quitting and reopening,
+the playlist still showed that order.
+
+One click on Play started Silent Sample 2 and advanced to Silent Sample 1.
+The saved queue matched the playlist and the private PulseAudio sink
+received a 48 kHz stereo stream. Both files were silent. Removing Silent
+Sample 2 from the playlist and relaunching left one playlist entry and
+both files in Songs.
+
+The rating covers local playback with these settings. The double-click
+restart and menu-related window growth from #983 were not retested.
+Online services and physical audio output were not tested.
