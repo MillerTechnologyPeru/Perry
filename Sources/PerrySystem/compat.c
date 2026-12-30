@@ -3183,18 +3183,113 @@ int darwin_fileport_makefd(unsigned port) {
     return fcntl(fd, F_DUPFD_CLOEXEC, 0);
 }
 
-#if defined(__i386__)
-void *darwin_launch_data_alloc(int type) DARWIN_SYMBOL(launch_data_alloc);
-void *darwin_launch_data_alloc(int type) { (void)type; return NULL; }
-void *darwin_launch_data_new_string(const char *value) DARWIN_SYMBOL(launch_data_new_string);
-void *darwin_launch_data_new_string(const char *value) { (void)value; return NULL; }
-bool darwin_launch_data_dict_insert(void *dict, void *value, const char *key) DARWIN_SYMBOL(launch_data_dict_insert);
-bool darwin_launch_data_dict_insert(void *dict, void *value, const char *key) { (void)dict; (void)value; (void)key; return false; }
-void darwin_launch_data_free(void *data) DARWIN_SYMBOL(launch_data_free);
-void darwin_launch_data_free(void *data) { (void)data; }
+// MARK: - launch.h
+
+// Legacy launchd clients construct a request before discovering whether
+// the service is reachable. Dictionaries own their values, but lookups
+// return borrowed references. The wire protocol is not available here.
+enum { launch_dictionary = 1, launch_string = 7 };
+struct launch_entry {
+    char *key;
+    struct launch_value *value;
+    struct launch_entry *next;
+};
+struct launch_value {
+    int type;
+    union {
+        char *string;
+        struct launch_entry *entries;
+    };
+};
+
+struct launch_value *darwin_launch_data_alloc(int type) DARWIN_SYMBOL(launch_data_alloc);
+struct launch_value *darwin_launch_data_alloc(int type) {
+    if (type != launch_dictionary && type != launch_string) { errno = EINVAL; return NULL; }
+    struct launch_value *data = calloc(1, sizeof(*data));
+    if (data) data->type = type;
+    return data;
+}
+
+void darwin_launch_data_free(struct launch_value *data) DARWIN_SYMBOL(launch_data_free);
+void darwin_launch_data_free(struct launch_value *data) {
+    if (!data) return;
+    if (data->type == launch_string) {
+        free(data->string);
+    } else {
+        while (data->entries) {
+            struct launch_entry *entry = data->entries;
+            data->entries = entry->next;
+            free(entry->key);
+            darwin_launch_data_free(entry->value);
+            free(entry);
+        }
+    }
+    free(data);
+}
+
+int darwin_launch_data_get_type(const struct launch_value *data) DARWIN_SYMBOL(launch_data_get_type);
+int darwin_launch_data_get_type(const struct launch_value *data) { return data ? data->type : 0; }
+
+bool darwin_launch_data_set_string(struct launch_value *data, const char *value) DARWIN_SYMBOL(launch_data_set_string);
+bool darwin_launch_data_set_string(struct launch_value *data, const char *value) {
+    if (!data || data->type != launch_string || !value) return false;
+    char *copy = strdup(value);
+    if (!copy) return false;
+    free(data->string);
+    data->string = copy;
+    return true;
+}
+
+struct launch_value *darwin_launch_data_new_string(const char *value) DARWIN_SYMBOL(launch_data_new_string);
+struct launch_value *darwin_launch_data_new_string(const char *value) {
+    struct launch_value *data = darwin_launch_data_alloc(launch_string);
+    if (darwin_launch_data_set_string(data, value)) return data;
+    darwin_launch_data_free(data);
+    return NULL;
+}
+
+const char *darwin_launch_data_get_string(const struct launch_value *data) DARWIN_SYMBOL(launch_data_get_string);
+const char *darwin_launch_data_get_string(const struct launch_value *data) {
+    return data && data->type == launch_string ? data->string : NULL;
+}
+
+static struct launch_entry *launch_find(const struct launch_value *dict, const char *key) {
+    if (!dict || dict->type != launch_dictionary || !key) return NULL;
+    for (struct launch_entry *entry = dict->entries; entry; entry = entry->next)
+        if (!strcasecmp(entry->key, key)) return entry;
+    return NULL;
+}
+
+struct launch_value *darwin_launch_data_dict_lookup(const struct launch_value *dict, const char *key) DARWIN_SYMBOL(launch_data_dict_lookup);
+struct launch_value *darwin_launch_data_dict_lookup(const struct launch_value *dict, const char *key) {
+    struct launch_entry *entry = launch_find(dict, key);
+    return entry ? entry->value : NULL;
+}
+
+bool darwin_launch_data_dict_insert(struct launch_value *dict, struct launch_value *value, const char *key) DARWIN_SYMBOL(launch_data_dict_insert);
+bool darwin_launch_data_dict_insert(struct launch_value *dict, struct launch_value *value, const char *key) {
+    if (!dict || dict->type != launch_dictionary || !value || value == dict || !key) return false;
+    struct launch_entry *entry = launch_find(dict, key);
+    if (entry) {
+        if (entry->value != value) darwin_launch_data_free(entry->value);
+    } else {
+        entry = calloc(1, sizeof(*entry));
+        if (!entry) return false;
+        entry->key = strdup(key);
+        if (!entry->key) { free(entry); return false; }
+        entry->next = dict->entries;
+        dict->entries = entry;
+    }
+    entry->value = value;
+    return true;
+}
+
 void *darwin_launch_msg(void *message) DARWIN_SYMBOL(launch_msg);
-void *darwin_launch_msg(void *message) { (void)message; return NULL; }
-#endif
+void *darwin_launch_msg(void *message) {
+    (void)message;
+    errno = ENOTCONN;
+    return NULL;
+}
 
 // MARK: - Sandbox
 
