@@ -86,6 +86,26 @@ reports:
     level: 3
     source: body
     notes: Opens the update prompt and database wizard with default error handling. Description accepts text. Continue leaves the first page visible.
+  - pr: 996
+    date: 2026-12-29
+    perry: "7b1f1fae"
+    platform: macos
+    cpu: x86_64
+    app_version: "2.8.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 3
+    source: body
+    notes: Database Name takes input immediately. Tab moves focus to Description. Continue leaves the first wizard page visible.
 ---
 
 Tested the macOS x86_64 release (2.8.0-1) under Xvfb with a fresh profile and DejaVu fonts. The update prompt responds to No. The wizard can drop behind the main window. Clicking the description field did not restore keyboard input. Database creation, unlocking and saving remain unverified. The bundled CLI prints version and help.
@@ -115,3 +135,14 @@ Choosing No and then Create Database opens the first wizard page.
 Description accepts “Sample data”. Clicking Continue leaves that page
 visible. Escape dismisses the wizard. A physical reader, card operations,
 database creation and unlocking remain untested.
+
+## Wizard keyboard input in #996
+
+With the Intel build in a fresh offline profile, choosing No at the
+update prompt and clicking Create Database selected the default name.
+Typing `Example` replaced it without clicking the field. Tab moved to
+Description and typing `Sample data` filled that field.
+
+Qt logged a second modal event loop after Continue. The wizard still
+showed the first page after seven seconds. Escape dismissed it. Saving
+and unlocking a new database remain unverified.
