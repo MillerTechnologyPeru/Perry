@@ -147,6 +147,30 @@ reports:
     level: 2
     source: body
     notes: Under Xfwm the phone form fills the screen without a menu strip. On exit the window returns to 380 by 550 but the content remains cropped, as on the previous build.
+  - pr: 1081
+    date: 2026-12-30
+    perry: "e02a87c7"
+    platform: macos
+    cpu: x86_64
+    app_version: "13.5.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "800x700"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: The phone form and menu return after full screen. The restored window matches the original screenshot pixel for pixel. Sign-in and messaging remain untested.
 ---
 
 The Intel slice of the native macOS download from telegram.org (build
@@ -226,3 +250,19 @@ On the updated build this was still visible after 42 seconds. A separate
 Intel AppKit fixture checked that the content view regains the menu strip
 on entry and gives it back on exit for two cycles. The fixture checks
 geometry only. I did not sign in or test messaging.
+
+
+## Restoring the phone form in #1081
+
+The previous build cropped the form after exiting full screen. Xfwm
+restored the window to 380 by 550, but SDL still reported 800 by 700
+for both the window and the renderer. Saving the original frame alone
+restored the layout but left a 150-pixel offset.
+
+I tested the x86_64 Telegram 13.5.0 build in a fresh offline profile on
+an 800 by 700 Xvfb display with Xfwm. I opened the phone form, pressed
+Ctrl+Super+F to enter full screen and pressed the shortcut again to exit.
+The menu returned and the form was centered. ImageMagick reported zero
+different pixels between the original and restored 380 by 550 captures.
+The X11 recovery path recreated the SDL window and focus returned.
+I entered no account details. Country selection and messaging remain open.

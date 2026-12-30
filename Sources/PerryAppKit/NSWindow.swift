@@ -383,6 +383,8 @@ open class NSWindow: NSResponder {
     private var appliedMenuStrip: CGFloat = 0
     /// The view -enterFullScreenMode:withOptions: put in full screen.
     var fullScreenView: NSView?
+    /// The outer frame, including any menu strip, before entering full screen.
+    private var windowedFrame: CGRect?
 
     /// The view at the root of the window's views.
     var rootView: NSView? { frameView ?? contentView }
@@ -1633,6 +1635,7 @@ open class NSWindow: NSResponder {
         guard (styleMask & StyleMask.fullScreen != 0) != on else { return }
         if on {
             notify("windowWillEnterFullScreen:", Constants.NSWindowWillEnterFullScreenNotification)
+            windowedFrame = frame
             styleMask |= StyleMask.fullScreen
             if menuBarView != nil { chromeChanged(preservingFrame: true) }
             if let sdlWindow { try? sdlWindow.setFullscreen(true) }
@@ -1642,6 +1645,28 @@ open class NSWindow: NSResponder {
             notify("windowWillExitFullScreen:", Constants.NSWindowWillExitFullScreenNotification)
             styleMask &= ~StyleMask.fullScreen
             if let sdlWindow { try? sdlWindow.setFullscreen(false) }
+            // X11 can restore the native window without SDL reporting a
+            // resize. Lay out the windowed content before notifying delegates.
+            if let saved = windowedFrame {
+                windowedFrame = nil
+                let previous = sdlWindow?.size
+                place(saved)
+                // If X11 already restored the window, setting the same size
+                // can leave SDL and its renderer at the full-screen size.
+                if let previous, let window = sdlWindow, renderer != nil, SDL.currentVideoDriver == "x11" {
+                    try? window.sync()
+                    let size = window.size
+                    let scale = SDLSession.coordinateScale
+                    if size == previous && (size.width != Int((frame.width * scale).rounded()) ||
+                                            size.height != Int((frame.height * scale).rounded())) {
+                        Dispatch.onMainAndWait {
+                            self.destroySDLWindowOnMain()
+                            self.makeSDLWindowOnMain(hidden: !self.visible)
+                        }
+                        Windows.layersChanged()
+                    }
+                }
+            }
             if menuBarView != nil { chromeChanged(preservingFrame: true) }
             notify("windowDidExitFullScreen:", Constants.NSWindowDidExitFullScreenNotification)
         }
