@@ -1,4 +1,5 @@
 import CPerryCoreGraphics
+import FoundationEssentials
 import CoreGraphicsPrivate
 import Glibc
 import PerryObjCInterop
@@ -327,4 +328,142 @@ public func ColorSyncProfileCopyTag(_ profile: Ref?, _ signature: Ref?) -> Ref? 
     let name = String(objCArgument: signature)
     guard let item = tags.first(where: { $0.name == name }) else { return nil }
     return NSData.of(Array(data[item.range])).objCOwnedReturnValue()
+}
+
+@c(_ColorSyncProfileCreateWithDisplayID)
+public func ColorSyncProfileCreateWithDisplayID(_ display: UInt32) -> Ref? {
+    CGDisplayCopyColorSpace(display)
+}
+
+@c(_ColorSyncProfileCopyHeader)
+public func ColorSyncProfileCopyHeader(_ profile: Ref?) -> Ref? {
+    var header = [UInt8](repeating: 0, count: 128)
+    guard header.withUnsafeMutableBytes({ CMGetProfileHeader(profile, $0.baseAddress) }) == 0 else { return nil }
+    return NSData.of(header).objCOwnedReturnValue()
+}
+
+/// The desc tag contains an ASCII textDescriptionType (ICC v2) or
+/// multiLocalizedUnicodeType (v4). Offsets in the latter start at the tag.
+private func profileDescription(_ data: [UInt8]) -> String? {
+    guard let tag = profileTags(data)?.first(where: { $0.name == "desc" }) else { return nil }
+    let bytes = Array(data[tag.range])
+    func number(_ offset: Int) -> Int? {
+        Int(exactly: UInt32(bigEndian: bytes.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: UInt32.self) }))
+    }
+    guard bytes.count >= 12, let count = number(8), count > 0 else { return nil }
+    if bytes.starts(with: "desc".utf8) {
+        guard count <= bytes.count - 12, bytes[11 + count] == 0 else { return nil }
+        return String(validating: bytes[12..<(11 + count)], as: UTF8.self)
+    }
+    guard bytes.starts(with: "mluc".utf8), bytes.count >= 16, number(12) == 12,
+          count <= (bytes.count - 16) / 12 else { return nil }
+    let locale = Locale.current
+    let language = locale.language.languageCode?.identifier ?? "en"
+    let region = locale.region?.identifier
+    var localized: String?
+    var english: String?
+    var fallback: String?
+    for index in 0..<count {
+        let record = 16 + index * 12
+        guard let length = number(record + 4), let offset = number(record + 8),
+              offset >= 16 + count * 12, offset <= bytes.count, length <= bytes.count - offset,
+              length > 0, length.isMultiple(of: 2) else { continue }
+        let units = stride(from: offset, to: offset + length, by: 2).map {
+            UInt16(bytes[$0]) << 8 | UInt16(bytes[$0 + 1])
+        }
+        guard let value = String(validating: units, as: UTF16.self) else { continue }
+        let code = String(decoding: bytes[record..<(record + 2)], as: UTF8.self)
+        if code == language {
+            if String(decoding: bytes[(record + 2)..<(record + 4)], as: UTF8.self) == region { return value }
+            if localized == nil { localized = value }
+        }
+        if code == "en", english == nil { english = value }
+        if fallback == nil { fallback = value }
+    }
+    return localized ?? english ?? fallback
+}
+
+@c(_ColorSyncProfileCopyDescriptionString)
+public func ColorSyncProfileCopyDescriptionString(_ profile: Ref?) -> Ref? {
+    guard let data = ColorSpaces.state(profile)?.descriptor.iccData else { return nil }
+    return profileDescription(data)?.objCOwnedReturnValue()
+}
+
+@ObjCConstants
+enum ColorSyncKeys {
+    static let kColorSyncProfileHeader = "com.apple.ColorSync.ProfileHeader"
+    static let kColorSyncProfileURL = "com.apple.ColorSync.ProfileURL"
+    static let kColorSyncProfileDescription = "com.apple.ColorSync.ProfileDescription"
+    static let kColorSyncSRGBProfile = "com.apple.ColorSync.sRGB"
+    static let kColorSyncGenericRGBProfile = "com.apple.ColorSync.GenericRGB"
+    static let kColorSyncGenericGrayProfile = "com.apple.ColorSync.GenericGray"
+    static let kColorSyncDisplayP3Profile = "com.apple.ColorSync.DisplayP3"
+    static let kColorSyncAdobeRGB1998Profile = "com.apple.ColorSync.AdobeRGB1998"
+}
+
+@c(_ColorSyncProfileCreateWithName)
+public func ColorSyncProfileCreateWithName(_ name: Ref?) -> Ref? {
+    guard let name else { return nil }
+    let space: String
+    switch String(objCArgument: name) {
+    case ColorSyncKeys.kColorSyncSRGBProfile: space = "kCGColorSpaceSRGB"
+    case ColorSyncKeys.kColorSyncGenericRGBProfile: space = "kCGColorSpaceGenericRGB"
+    case ColorSyncKeys.kColorSyncGenericGrayProfile: space = "kCGColorSpaceGenericGray"
+    case ColorSyncKeys.kColorSyncDisplayP3Profile: space = "kCGColorSpaceDisplayP3"
+    case ColorSyncKeys.kColorSyncAdobeRGB1998Profile: space = "kCGColorSpaceAdobeRGB1998"
+    default: return nil
+    }
+    guard let descriptor = ColorSpaceDescriptor(named: space) else { return nil }
+    return ColorSpaces.make(ColorSpaceState(descriptor: descriptor))
+}
+
+@c(_ColorSyncProfileCreateWithURL)
+public func ColorSyncProfileCreateWithURL(_ url: Ref?, _ error: UnsafeMutablePointer<Ref?>?) -> Ref? {
+    error?.pointee = nil
+    guard let url, let path = NSURL(objCArgument: url).path(), let data = NSData.make(contentsOfFile: path) else { return nil }
+    return withExtendedLifetime(data) { ColorSyncProfileCreate(data.objcObject, error) }
+}
+
+/// File-backed profiles in the system ICC directories and the user's ColorSync folder.
+@c(_ColorSyncIterateInstalledProfiles)
+public func ColorSyncIterateInstalledProfiles(_ callback: ColorSyncDeviceProfileIterator?, _ seed: UnsafeMutablePointer<UInt32>?,
+                                              _ context: Ref?, _ error: UnsafeMutablePointer<Ref?>?) {
+    error?.pointee = nil
+    var directories = ["/usr/share/color/icc", "/usr/share/color/icc/colord", "/usr/share/color/icc/ghostscript",
+                       "/usr/local/share/color/icc"]
+    if let home = getenv("HOME") { directories.append(String(cString: home) + "/Library/ColorSync/Profiles") }
+    var files: [String] = []
+    var generation = Hasher()
+    for directory in directories {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory) else { continue }
+        for name in names.sorted() where name.lowercased().hasSuffix(".icc") || name.lowercased().hasSuffix(".icm") {
+            let path = directory + "/" + name
+            var info = stat()
+            guard stat(path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { continue }
+            generation.combine(path)
+            generation.combine(info.st_size)
+            generation.combine(info.st_mtim.tv_sec)
+            generation.combine(info.st_mtim.tv_nsec)
+            files.append(path)
+        }
+    }
+    let current = UInt32(truncatingIfNeeded: generation.finalize()) | 1
+    if seed?.pointee == current { return }
+    seed?.pointee = current
+    guard let callback else { return }
+    for path in files {
+        guard let url = NSURL.profileURL(path: path),
+              let profile = ColorSyncProfileCreateWithURL(url.objcObject, nil) else { continue }
+        defer { ObjCRuntime.release(profile) }
+        guard let header = ColorSyncProfileCopyHeader(profile) else { continue }
+        defer { ObjCRuntime.release(header) }
+        guard let description = ColorSyncProfileCopyDescriptionString(profile) else { continue }
+        defer { ObjCRuntime.release(description) }
+        let info = NSMutableDictionary.of([
+            (ColorSyncKeys.kColorSyncProfileURL, url),
+            (ColorSyncKeys.kColorSyncProfileHeader, NSObject(objCArgument: header)),
+            (ColorSyncKeys.kColorSyncProfileDescription, NSObject(objCArgument: description))
+        ])
+        if !withExtendedLifetime(info, { callback(info.objcObject, context) }) { break }
+    }
 }

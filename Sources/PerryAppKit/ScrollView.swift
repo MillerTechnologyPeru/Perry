@@ -200,11 +200,14 @@ open class NSScrollView: NSView {
     @ObjCMethod("setHasVerticalRuler:")
     func setHasVerticalRuler(_ value: Bool) {
         hasVerticalRuler = value
-        if value, verticalRuler == nil { setVerticalRulerView(NSRulerView(scrollView: self, orientation: 1)) }
+        if value, verticalRuler == nil { setVerticalRulerView(makeRuler(orientation: 1)) }
         tile()
     }
     @ObjCMethod("hasHorizontalRuler") func hasHorizontalRulerValue() -> Bool { hasHorizontalRuler }
-    @ObjCMethod("setHasHorizontalRuler:") func setHasHorizontalRuler(_ value: Bool) { hasHorizontalRuler = value }
+    @ObjCMethod("setHasHorizontalRuler:") func setHasHorizontalRuler(_ value: Bool) {
+        hasHorizontalRuler = value
+        if value, horizontalRuler == nil { setHorizontalRulerView(makeRuler(orientation: 0)) }
+    }
     @ObjCMethod("rulersVisible") func rulersVisibleValue() -> Bool { rulersVisible }
     @ObjCMethod("setRulersVisible:") func setRulersVisible(_ value: Bool) { rulersVisible = value; tile() }
     @ObjCMethod("verticalRulerView") func verticalRulerView() -> NSRulerView? { verticalRuler }
@@ -217,8 +220,21 @@ open class NSScrollView: NSView {
     }
     @ObjCMethod("horizontalRulerView") func horizontalRulerView() -> NSRulerView? { horizontalRuler }
     @ObjCMethod("setHorizontalRulerView:") func setHorizontalRulerView(_ ruler: NSRulerView?) { horizontalRuler = ruler }
-    @ObjCClassMethod("rulerViewClass") static func rulerViewClass(_ cls: ObjCClass) -> ObjCClass { NSRulerView.objCClass }
-    @ObjCClassMethod("setRulerViewClass:") static func setRulerViewClass(_ cls: ObjCClass, _ ruler: ObjCClass?) {}
+    nonisolated(unsafe) private static var rulerClass: ObjCClass?
+    @ObjCClassMethod("rulerViewClass")
+    static func rulerViewClass(_ cls: ObjCClass) -> ObjCClass { rulerClass ?? NSRulerView.objCClass }
+    @ObjCClassMethod("setRulerViewClass:")
+    static func setRulerViewClass(_ cls: ObjCClass, _ ruler: ObjCClass?) { rulerClass = ruler }
+
+    /// Allocate through Objective-C so the app's ruler subclass receives its initializer.
+    private func makeRuler(orientation: UInt) -> NSRulerView? {
+        typealias Initialize = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer, UInt) -> UnsafeMutableRawPointer?
+        guard let cls = Send.object(objCClass.pointer, "rulerViewClass"),
+              let allocated = Send.object(cls, "alloc"),
+              let initialized = unsafeBitCast(ObjCRuntime.msgSend, to: Initialize.self)(
+                  allocated, ObjCRuntime.selector("initWithScrollView:orientation:"), objcObject, orientation) else { return nil }
+        return NSObject(objcObject: initialized, ownership: .adopt).as(NSRulerView.self)
+    }
     @ObjCMethod("borderType") func scrollBorderType() -> UInt { borderType }
     @ObjCMethod("setBorderType:") func setBorderType(_ value: UInt) { borderType = value; tile(); setNeedsDisplay(true) }
     @ObjCMethod("drawsBackground") func drawsBackground() -> Bool { contentClip?.drawsBackground ?? false }

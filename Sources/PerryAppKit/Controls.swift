@@ -900,6 +900,19 @@ open class NSSecureTextField: NSTextField {
 
 @ObjCClass("NSImageView")
 open class NSImageView: NSControl {
+    /// Retain the requested range even on a standard-range display.
+    private var dynamicRange: Int = 0
+
+    @ObjCMethod("preferredImageDynamicRange")
+    func preferredImageDynamicRange() -> Int { dynamicRange }
+
+    @ObjCMethod("setPreferredImageDynamicRange:")
+    func setPreferredImageDynamicRange(_ range: Int) {
+        guard dynamicRange != range else { return }
+        dynamicRange = range
+        setNeedsDisplay(true)
+    }
+
     var imageCell: NSImageCell? { cellObject?.as(NSImageCell.self) }
     var image: NSObject? {
         get { cellObject?.image }
