@@ -1,5 +1,6 @@
 import CPerryGeometry
 import Glibc
+import Synchronization
 import PerryObjCInterop
 
 // NSImageRep and NSBitmapImageRep: a picture's pixels, kept in memory for the
@@ -9,6 +10,37 @@ import PerryObjCInterop
 
 @ObjCClass("NSImageRep")
 open class NSImageRep: NSObject {
+    // Class objects live for the process lifetime. Keep their addresses
+    // under the lock and build the Objective-C snapshot after releasing it.
+    private static let repClasses = Mutex(
+        ["NSBitmapImageRep", "NSPICTImageRep", "NSCIImageRep", "NSCachedImageRep"].compactMap { name -> UInt? in
+            guard let cls = ObjCRuntime.functions.getClass(name) else { return nil }
+            return UInt(bitPattern: cls)
+        }
+    )
+
+    @ObjCClassMethod("registerImageRepClass:")
+    static func registerImageRepClass(_ cls: ObjCClass?) {
+        guard let cls else { return }
+        let address = UInt(bitPattern: cls.pointer)
+        repClasses.withLock { classes in
+            if !classes.contains(address) { classes.append(address) }
+        }
+    }
+
+    @ObjCClassMethod("unregisterImageRepClass:")
+    static func unregisterImageRepClass(_ cls: ObjCClass?) {
+        guard let cls else { return }
+        let address = UInt(bitPattern: cls.pointer)
+        repClasses.withLock { $0.removeAll { $0 == address } }
+    }
+
+    @ObjCClassMethod("registeredImageRepClasses")
+    static func registeredImageRepClasses() -> NSObject {
+        let classes = repClasses.withLock { $0 }
+        return NSMutableArray.of(classes.map { NSObject(UnsafeMutableRawPointer(bitPattern: $0)!) })
+    }
+
     // ProKit image reps initialize the pixel dimensions and sample flags
     // directly, then set the logical size in points through setSize:.
     override public class var objCInstanceVariables: [ObjCInstanceVariable] {
