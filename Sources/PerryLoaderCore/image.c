@@ -1793,6 +1793,15 @@ static void *find_symbol(const char *install_name, const char *name) {
     }
     if (install_name && native_framework_file(loader, install_name, swift_path, sizeof(swift_path)))
         install_name = swift_path;
+    // The embedded framework may use a versioned LC_ID_DYLIB even when
+    // the caller opened its unversioned symlink.
+    if (install_name && !strncmp(install_name, "@rpath/", 7) && loader->main_image) {
+        char *resolved = expand_install_name(loader, loader->main_image, install_name);
+        perry_image *loaded = resolved ? find_loaded(loader, resolved) : NULL;
+        free(resolved);
+        if (loaded)
+            install_name = loaded->path;
+    }
     for (perry_image *image = loader->images; image; image = image->next) {
         // By install name, or by path: the main program's, and a library's
         // that was opened by its path while the program ran.
@@ -2134,6 +2143,14 @@ static bool load_library(const char *path) {
     if (!loader || !path)
         return false;
     pthread_mutex_lock(&lock);
+    // dlopen can use a run-path install name just like a linked dependency.
+    if (strncmp(path, "@rpath/", 7) == 0) {
+        char *resolved = loader->main_image ? expand_install_name(loader, loader->main_image, path) : NULL;
+        bool loaded = resolved && resolved[0] == '/' && load_library(resolved);
+        free(resolved);
+        pthread_mutex_unlock(&lock);
+        return loaded;
+    }
     // Native mode: Apple's library from the root, as for one linked.
     char *native = native_library_file(loader, path);
     char swift_path[PATH_MAX];
