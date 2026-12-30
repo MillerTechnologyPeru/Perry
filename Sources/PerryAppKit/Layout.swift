@@ -571,6 +571,16 @@ enum Layout {
             }
             add(box.w, .greaterOrEqual, LayoutSolver.required)
             add(box.h, .greaterOrEqual, LayoutSolver.required)
+            // A child controller can request a size after measuring its
+            // content. Required constraints still take precedence.
+            if let preferred = view.owningController?.preferredContentSize {
+                if preferred.width > 0, preferred.width.isFinite {
+                    add(box.w + -LayoutScalar(preferred.width), .equal, weight(750))
+                }
+                if preferred.height > 0, preferred.height.isFinite {
+                    add(box.h + -LayoutScalar(preferred.height), .equal, weight(750))
+                }
+            }
             // The stack lays out its own children. Its fitting size supplies
             // the arranged views' preferred dimensions to the outer solver.
             let intrinsic: CGSize
