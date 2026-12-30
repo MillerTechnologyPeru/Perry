@@ -12,11 +12,12 @@ int main(void) {
     @autoreleasepool {
         EKEventStore *store = [EKEventStore new];
         NSArray *events = query(store, 1767225600, 1798761600);
-        if ([events count] != 5) return 1;
+        // Conflicting edits and THISANDFUTURE must not expose stale dates.
+        if ([events count] != 8) return 1;
         // The first two starts are 23 hours apart. The third date was excluded.
         double starts[] = {1772893800, 1772976600, 1773149400, 1792900800, 1794114000};
         for (int i = 0; i < 5; ++i) {
-            EKEvent *event = [events objectAtIndex:i];
+            EKEvent *event = [events objectAtIndex:i < 3 ? i : i + 3];
             if (![event hasRecurrenceRules] || [event isAllDay] != (i >= 3)) return 2;
             if ([[event startDate] timeIntervalSince1970] != starts[i]) return 3;
             if ([[event endDate] timeIntervalSince1970] != starts[i] + (i < 3 ? 1800 : 86400)) return 4;
@@ -25,6 +26,16 @@ int main(void) {
             if ([rule frequency] != (i < 3 ? 0 : 1) || [rule interval] != (i < 3 ? 1 : 2)) return 8;
             if ([[rule recurrenceEnd] occurrenceCount] != (i < 3 ? 6 : 2)) return 9;
         }
+        // The May 2 all-day instance moved past the end of the series.
+        double may1 = 1777608000;
+        int mayDates[] = {0, 2, 3};
+        for (int i = 0; i < 3; ++i) {
+            EKEvent *event = [events objectAtIndex:i + 3];
+            if ([[event startDate] timeIntervalSince1970] != may1 + mayDates[i] * 86400 ||
+                ![event isAllDay] || [event isDetached] != (i == 2)) return 20;
+        }
+        EKEvent *moved = [events objectAtIndex:5];
+        if ([[moved occurrenceDate] timeIntervalSince1970] != may1 + 86400) return 21;
         if ([query(store, starts[1] + 1800, starts[2]) count]) return 6;
         if ([query(store, starts[2] + 1, starts[2] + 2) count] != 1) return 7;
         // March 14 has no 02:30 in New York. Count March 15 instead.
@@ -70,6 +81,21 @@ int main(void) {
             EKEvent *event = [later objectAtIndex:i];
             if ([[event startDate] timeIntervalSince1970] != wed + dates[i] * day + 13 * 3600) return 19;
         }
+
+        // Query the replacement first, then the original and cancelled days.
+        double jan1 = 1925010000;
+        NSArray *friday = query(store, jan1 + 2 * day, jan1 + 3 * day);
+        if ([friday count] != 1) return 22;
+        EKEvent *meeting = [friday firstObject];
+        if (![meeting isDetached] || ![[meeting title] isEqualToString:@"Moved meeting"] ||
+            [[meeting occurrenceDate] timeIntervalSince1970] != jan1 + 13 * 3600 ||
+            [[meeting startDate] timeIntervalSince1970] != jan1 + 2 * day + 55800) return 23;
+        if ([query(store, jan1, jan1 + 2 * day) count]) return 24;
+        NSArray *week = query(store, jan1, jan1 + 7 * day);
+        if ([week count] != 2) return 25;
+        EKEvent *monday = [week objectAtIndex:1];
+        if ([monday isDetached] || ![monday hasRecurrenceRules] ||
+            [[monday startDate] timeIntervalSince1970] != jan1 + 5 * day + 13 * 3600) return 26;
     }
     return 0;
 }
