@@ -17,6 +17,22 @@ final class ValueLog: NSObject {
 func runValueControlTests() {
     _ = NSApplication.shared
 
+    if #available(macOS 10.15, *) {
+        let toggle = NSSwitch()
+        let switchLog = ValueLog()
+        toggle.target = switchLog
+        toggle.action = #selector(ValueLog.fire(_:))
+        check(toggle.state == .off, "a switch starts off")
+        toggle.performClick(nil)
+        check(toggle.state == .on && switchLog.count == 1, "clicking a switch turns it on and sends its action")
+        toggle.isEnabled = false
+        toggle.performClick(nil)
+        check(toggle.state == .on && switchLog.count == 1, "a disabled switch ignores clicks")
+        toggle.isEnabled = true
+        toggle.performClick(nil)
+        check(toggle.state == .off && switchLog.count == 2, "a second click turns the switch off")
+    }
+
     // Slider: defaults, range and clamping.
     let slider = NSSlider(frame: NSRect(x: 0, y: 0, width: 100, height: 21))
     check(slider.minValue == 0 && slider.maxValue == 1 && slider.doubleValue == 0 && slider.altIncrementValue == 0, "a slider ranges from 0 to 1 at 0")

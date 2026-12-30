@@ -581,6 +581,9 @@ enum AssetLoading {
 
 /// Work on a thread of its own.
 enum Background {
+    typealias PrepareThread = @convention(c) () -> Void
+    nonisolated(unsafe) static var prepareThread: PrepareThread?
+
     private final class Work {
         let body: () -> Void
         init(_ body: @escaping () -> Void) { self.body = body }
@@ -590,6 +593,9 @@ enum Background {
         let work = Unmanaged.passRetained(Work(body)).toOpaque()
         var thread = pthread_t()
         let started = pthread_create(&thread, nil, { raw in
+            // A Linux pthread inherits its creator's GS base on x86_64.
+            // Swift callbacks can read Darwin TLS before any pthread call.
+            Background.prepareThread?()
             if let raw { Unmanaged<Work>.fromOpaque(raw).takeRetainedValue().body() }
             return nil
         }, work)

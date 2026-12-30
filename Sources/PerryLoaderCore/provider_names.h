@@ -167,7 +167,8 @@ static bool provider_short_name(const char *install_name, char *out, size_t out_
     // iOS apps' frameworks. The armv7 loader runs only iOS apps and has no
     // AppKit.
     if (strstr(install_name, "/WebKit.framework/Versions/") || strstr(install_name, "/CoreText.framework/Versions/") ||
-        strstr(install_name, "/MetalKit.framework/Versions/") || strstr(install_name, "/AVKit.framework/Versions/")) {
+        strstr(install_name, "/MetalKit.framework/Versions/") || strstr(install_name, "/AVKit.framework/Versions/") ||
+        strstr(install_name, "/PIP.framework/Versions/")) {
         snprintf(out, out_size, "AppKit");
         return true;
     }
