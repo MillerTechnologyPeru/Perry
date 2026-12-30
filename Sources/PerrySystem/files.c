@@ -1893,6 +1893,13 @@ int darwin_symlinkat(const char *target, int directory, const char *path) {
     return symlinkat(target, directory_to_linux(directory), path);
 }
 
+// A host that cannot change the link's own mode must report failure.
+// Falling back to chmod would change the target instead.
+int darwin_lchmod(const char *path, uint16_t mode) DARWIN_SYMBOL(lchmod);
+int darwin_lchmod(const char *path, uint16_t mode) {
+    return fchmodat(AT_FDCWD, path, mode, AT_SYMLINK_NOFOLLOW);
+}
+
 int darwin_fchmodat(int directory, const char *path, mode_t mode, int flags) DARWIN_SYMBOL(fchmodat);
 int darwin_fchmodat(int directory, const char *path, mode_t mode, int flags) {
     return fchmodat(directory_to_linux(directory), path, mode, at_flags_to_linux(flags));
