@@ -47,11 +47,20 @@ case $target in *-macabi)
     catalyst="-Fsystem $support/System/Library/Frameworks -I $support/usr/lib/swift -L $support/usr/lib/swift" ;;
 esac
 
+# Additional source files for the Intel macOS framework, alongside the
+# shared implementation. Leave the iOS and Mac Catalyst source sets alone.
+set --
+case $target in x86_64-apple-macos*)
+    if [ -d "Overlays/$module/macOS" ]; then
+        set -- "Overlays/$module/macOS/"*.swift
+    fi ;;
+esac
+
 darwin_swiftc "$platform" -target "$target" -sdk "$sdk" -module-name "$module" -parse-as-library \
     -enable-library-evolution -language-mode 5 -O -emit-library $catalyst \
     -emit-module-interface-path "$modules/$interface.swiftinterface" \
     -emit-private-module-interface-path "$modules/$interface.private.swiftinterface" \
-    $(find "$src" -name '*.swift' | sort) \
+    $(find "$src" -name '*.swift' | sort) "$@" \
     -Xlinker -install_name -Xlinker "$install/System/Library/$framework_directory/$module.framework/$module" \
     -Xlinker -not_for_dyld_shared_cache \
     -o "$out/$module.framework/$module"

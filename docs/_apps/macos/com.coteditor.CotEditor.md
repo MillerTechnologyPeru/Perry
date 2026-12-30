@@ -516,6 +516,44 @@ reports:
     level: 4
     source: body
     notes: Edited and saved example.yml. Both replacement lines and the final newline matched.
+  - pr: 1074
+    date: 2026-12-30
+    perry: "38394a88"
+    platform: macos
+    cpu: x86_64
+    app_version: "7.1.2"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to sample.txt>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 1
+    source: body
+    notes: The installed runtime still aborts resolving the StatusBar body. Isolated objects match eight imports. A full framework build remains unverified.
+  - pr: 1074
+    date: 2026-12-30
+    perry: "38394a88"
+    platform: macos
+    cpu: x86_64
+    app_version: "2.5.7"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to example.yml>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 4
+    source: body
+    notes: Edited and saved example.yml. Both replacement lines and the final newline matched.
 ---
 
 The Intel builds from the official GitHub releases ran under Xvfb with the
@@ -687,3 +725,25 @@ The Intel fixture checked imported files, exported packages and mismatched
 extensions. A second fixture checked that state invalidation reaches attached
 controllers without opening windows or marking an edit. Version 2.5.7 saved
 the same 25-byte YAML sample as in #1063.
+
+## SwiftUI status bar imports in #1074
+
+CotEditor 7.1.2 with the installed x86_64 Swift runtime and the local URL
+bridge from #1068 still stopped while resolving the status bar's body.
+Its type references include a window background style and opaque results
+for the container corner offset and subscription status task.
+
+The Intel macOS build now includes these declarations. The window style
+uses the environment background. Rectangular containers need no corner
+offset. Without an App Store service the task reports an unsupported error.
+
+To check a built runtime, pass the app executable, SwiftUI binary and
+_StoreKit_SwiftUI binary to `Scripts/test-coteditor-status.sh`.
+The local check matched eight imports against isolated Mach-O objects
+compiled with test interfaces. A host test used a SwiftUI stand-in and
+Perry's StoreKit overlay to check the error result and cancellation.
+These checks do not establish that 7.1.2 opens with the new frameworks.
+The Linux environment lacked the Xcode SDK for that build.
+
+The 2.5.7 regression run saved the 25-byte YAML example, including its
+final newline, using the installed runtime.
