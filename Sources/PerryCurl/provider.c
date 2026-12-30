@@ -15,13 +15,59 @@
 // called.
 
 #include "PerryCurl.h"
+#include "perry_interface.h"
 #include "perry_wrapped.h"
 
 #include <stdarg.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 static perry_wrapped_library curl = PERRY_WRAPPED_SONAME("libcurl.so.4");
+
+#if defined(__x86_64__)
+// The Intel ABIs agree on va_list, but the tool passes Darwin FILEs to
+// curl_mfprintf and curl_mvfprintf for --write-out and diagnostics.
+static FILE *(*host_stream)(FILE *);
+
+__attribute__((visibility("default")))
+void perry_provider_startup(const perry_startup_info *info) {
+    if (info->version >= 2 && info->lookup_symbol)
+        host_stream = info->lookup_symbol("/usr/lib/libSystem.B.dylib", "perry_stdio_stream");
+}
+
+// libcurl itself draws the progress meter on CURLOPT_STDERR. Other
+// userdata pointers belong to callbacks and must pass through unchanged.
+// Each option value occupies one integer argument slot on Intel macOS.
+static int set_option(void *handle, int option, ...) {
+    enum { curlopt_stderr = 10037, curle_failed_init = 2 };
+    int (*function)(void *, int, ...) = perry_wrapped_symbol(&curl, "_curl_easy_setopt", NULL);
+    if (!function) return curle_failed_init;
+    va_list args;
+    va_start(args, option);
+    uintptr_t value = va_arg(args, uintptr_t);
+    va_end(args);
+    if (option == curlopt_stderr && value) {
+        if (!host_stream) return curle_failed_init;
+        return function(handle, option, host_stream((FILE *)value));
+    }
+    return function(handle, option, value);
+}
+
+static int print_args(FILE *stream, const char *format, va_list args) {
+    int (*function)(FILE *, const char *, va_list) = perry_wrapped_symbol(&curl, "_curl_mvfprintf", NULL);
+    if (!function || !host_stream) return -1;
+    return function(host_stream(stream), format, args);
+}
+
+static int print_stream(FILE *stream, const char *format, ...) {
+    va_list args;
+    va_start(args, format);
+    int result = print_args(stream, format, args);
+    va_end(args);
+    return result;
+}
+#endif
 
 __attribute__((visibility("default")))
 void *perry_provider_symbol(const char *name) {
@@ -29,7 +75,13 @@ void *perry_provider_symbol(const char *name) {
     if (name && (strcmp(name, "_curl_formadd") == 0 || strcmp(name, "_curl_mprintf") == 0))
         return NULL;
 #endif
-    return perry_wrapped_symbol(&curl, name, NULL);
+    void *symbol = perry_wrapped_symbol(&curl, name, NULL);
+#if defined(__x86_64__)
+    if (symbol && strcmp(name, "_curl_easy_setopt") == 0) return set_option;
+    if (symbol && strcmp(name, "_curl_mfprintf") == 0) return print_stream;
+    if (symbol && strcmp(name, "_curl_mvfprintf") == 0) return print_args;
+#endif
+    return symbol;
 }
 
 #if defined(__aarch64__)
