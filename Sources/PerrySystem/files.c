@@ -691,7 +691,8 @@ static bool darwin_root_file(const char *path, char *out, size_t size) {
 // Only substitute for missing files on reads, after checking the Darwin root.
 static bool system_font(const char *path, char *out, size_t size) {
     bool mono = strcmp(path, "/System/Library/Fonts/SFNSMono.ttf") == 0;
-    if (!mono && strcmp(path, "/System/Library/Fonts/SFNS.ttf") != 0)
+    if (!mono && strcmp(path, "/System/Library/Fonts/SFNS.ttf") != 0 &&
+        strcmp(path, "/System/Library/Fonts/HelveticaNeue.dfont") != 0)
         return false;
     const char *fonts[] = {
         mono ? "dejavu/DejaVuSansMono.ttf" : "dejavu/DejaVuSans.ttf",

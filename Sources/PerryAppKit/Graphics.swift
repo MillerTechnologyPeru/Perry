@@ -1312,6 +1312,13 @@ open class NSImage: NSObject {
     var name: String?
     var path: String?
     var data: NSObject?
+    private var caps = NSEdgeInsets()
+    private var resizingMode = 0 // NSImageResizingModeStretch on macOS
+    @ObjCMethod("capInsets") func imageCapInsets() -> NSEdgeInsets { caps }
+    @ObjCMethod("setCapInsets:") func setCapInsets(_ value: NSEdgeInsets) { caps = value }
+    @ObjCMethod("resizingMode") func imageResizingMode() -> Int { resizingMode }
+    @ObjCMethod("setResizingMode:") func setResizingMode(_ value: Int) { resizingMode = value }
+
     var template = false
     private var dataRetained = false
     private var cachedSeparately = false
@@ -2045,6 +2052,53 @@ open class NSImage: NSObject {
             CG.scaleCTM(context, 1, -1)
             target = CGRect(origin: .zero, size: rect.size)
         }
+        defer { CG.restoreGState(context) }
+        drawResizable(image, in: target, context: context, tint: tint)
+    }
+
+    // The context is now upright. Image crops count pixels from the top,
+    // while the destination rectangles count points from the bottom.
+    private func drawResizable(_ image: CGRef, in target: CGRect, context: CGRef, tint: NSColor?) {
+        guard caps.left > 0 || caps.right > 0 || caps.top > 0 || caps.bottom > 0,
+              target.size != size, size.width > 0, size.height > 0,
+              caps.left >= 0, caps.right >= 0, caps.top >= 0, caps.bottom >= 0,
+              caps.left + caps.right < size.width, caps.bottom + caps.top < size.height,
+              caps.left + caps.right <= target.width, caps.bottom + caps.top <= target.height else {
+            drawBitmap(image, in: target, context: context, tint: tint)
+            return
+        }
+        let sx = CGFloat(CG.imageGetWidth(image)) / size.width
+        let sy = CGFloat(CG.imageGetHeight(image)) / size.height
+        let x = [0, caps.left, size.width - caps.right, size.width]
+        let y = [0, caps.top, size.height - caps.bottom, size.height]
+        let dx = [target.minX, target.minX + caps.left, target.maxX - caps.right, target.maxX]
+        let dy = [target.maxY, target.maxY - caps.top, target.minY + caps.bottom, target.minY]
+        for row in 0..<3 {
+            for col in 0..<3 {
+                let width = x[col + 1] - x[col], height = y[row + 1] - y[row]
+                let dest = CGRect(x: dx[col], y: dy[row + 1], width: dx[col + 1] - dx[col], height: dy[row] - dy[row + 1])
+                guard width > 0, height > 0, dest.width > 0, dest.height > 0 else { continue }
+                let pixels = CGRect(x: x[col] * sx, y: y[row] * sy, width: width * sx, height: height * sy)
+                guard let part = CG.imageCrop(image, pixels) else { continue }
+                defer { CG.release(part) }
+                guard resizingMode == 1, row == 1 || col == 1, width * sx >= 1, height * sy >= 1 else {
+                    drawBitmap(part, in: dest, context: context, tint: tint)
+                    continue
+                }
+                CG.saveGState(context)
+                CG.clipToRect(context, dest)
+                for py in stride(from: dest.minY, to: dest.maxY, by: height) {
+                    for px in stride(from: dest.minX, to: dest.maxX, by: width) {
+                        let tile = CGRect(x: px, y: py, width: width, height: height)
+                        drawBitmap(part, in: tile, context: context, tint: tint)
+                    }
+                }
+                CG.restoreGState(context)
+            }
+        }
+    }
+
+    private func drawBitmap(_ image: CGRef, in target: CGRect, context: CGRef, tint: NSColor?) {
         if template, drawing == nil, drawingHandler == nil, let clipToMask = CG.clipToMask {
             clipToMask(context, target, image)
             CG.setFill(context, (tint ?? NSColor.labelColor()))
@@ -2052,7 +2106,6 @@ open class NSImage: NSObject {
         } else {
             CG.drawImage(context, target, image)
         }
-        CG.restoreGState(context)
     }
 
     @ObjCMethod("drawInRect:") func draw(inRect rect: CGRect) { draw(in: rect) }

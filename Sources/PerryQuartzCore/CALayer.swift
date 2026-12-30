@@ -1045,6 +1045,24 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
         return layer.map { $0.localTime(ofRoot: root) } ?? root
     }
 
+    // Only the nearest scroll layer defines this layer's visible region.
+    @ObjCMethod("visibleRect")
+    func visibleRect() -> CGRect {
+        var current: CALayer? = self
+        while let layer = current {
+            if layer.as(CAScrollLayer.self) != nil {
+                if layer.objcObject == objcObject { return bounds() }
+                let overlap = bounds().intersection(convert(layer.bounds(), from: layer))
+                if overlap.width <= 0 || overlap.height <= 0 {
+                    return CGRect(x: .infinity, y: .infinity, width: 0, height: 0)
+                }
+                return overlap
+            }
+            current = layer.superlayer()
+        }
+        return bounds()
+    }
+
     @ObjCMethod("convertRect:toLayer:")
     func convert(_ rect: CGRect, to layer: CALayer?) -> CGRect {
         let transform = layer.map { toRoot.concatenating($0.toRoot.inverted) } ?? toRoot
