@@ -197,6 +197,35 @@ reports:
     level: 2
     source: body
     notes: File and Help menus respond. About opens a blank second window and Quit exits cleanly. Child sandbox failures persist and the local page stays blank.
+  - pr: 1043
+    date: 2026-12-29
+    perry: "dc1cb8f8"
+    platform: macos
+    cpu: x86_64
+    app_version: "162.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "MOZ_CRASHREPORTER_DISABLE=1"
+      - "MOZ_NO_REMOTE=1"
+      - "PERRY_CXX_MALLOC_ZONES=1"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "-no-remote"
+      - "-profile"
+      - "<temporary profile>"
+      - "file:///path/to/index.html"
+    level: 2
+    source: body
+    notes: No bootstrap check-in errors appeared during the offline retest. File opened and Quit exited normally. The local page stayed blank and child processes repeatedly failed sandbox initialization.
 ---
 
 [PR #783](https://github.com/MillerTechnologyPeru/Perry/pull/783) was tested
@@ -280,3 +309,20 @@ All 13 SQLite databases in the profile passed integrity checks after exit.
 Child processes still reported sandbox initialization failures, including
 a missing `sandbox_init_with_parameters`. The local HTML page did not
 appear. Neither browsing nor interaction with page content was verified.
+
+## Helper service lifetime in #1043
+
+Retested the Intel build offline with a fresh profile, the preferences
+from #948 and the rebuilt C++ runtime from #1018. Without that runtime
+two preliminary launches crashed in libmozglue before the window opened.
+
+The #1035 log contained four lines mentioning failed `bootstrap_check_in`
+calls. The retest contained none. An Intel fixture also checked 160
+successive registrations and removals, including reuse of each name.
+Perry still limits the registry to 64 simultaneous services.
+
+The File menu opened over an empty window. The local HTML page never
+appeared. Child processes still failed sandbox initialization and Firefox
+kept retrying. The run logged 73 child crash reports before shutdown.
+Use a bounded test run. File → Quit Firefox returned zero and the 13
+SQLite databases in the profile passed integrity checks.
