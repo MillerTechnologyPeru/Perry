@@ -272,6 +272,16 @@ open class NSSearchField: NSTextField {
     @ObjCMethod("searchButtonBounds") func searchButtonBounds() -> CGRect { CGRect(x: 4, y: 0, width: 16, height: bounds.height) }
     @ObjCMethod("cancelButtonBounds") func cancelButtonBounds() -> CGRect { CGRect(x: bounds.width - 20, y: 0, width: 16, height: bounds.height) }
 
+    /// Search sessions follow transitions between empty and nonempty text,
+    /// including the cancel button, independently of when the action fires.
+    override func applyTextEdit(_ value: String) {
+        let wasEmpty = controlStringValue().isEmpty
+        super.applyTextEdit(value)
+        guard wasEmpty != value.isEmpty, let delegate else { return }
+        let selector = wasEmpty ? "searchFieldDidStartSearching:" : "searchFieldDidEndSearching:"
+        if Send.responds(delegate, selector) { Send.void(delegate, selector, objcObject) }
+    }
+
     /// A search field sends its action as its text changes, unless it
     /// waits for the whole string.
     @ObjCMethod("keyDown:")
