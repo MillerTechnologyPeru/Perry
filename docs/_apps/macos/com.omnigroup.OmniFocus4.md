@@ -83,6 +83,27 @@ reports:
     level: 2
     source: body
     notes: With a local Intel WidgetCenter build, the first Continue opens page two with default error handling. The second stops at RBAnimation. Artwork is missing. The full Xcode overlay build remains unverified.
+  - pr: 1039
+    date: 2026-12-29
+    perry: "a1bda31d"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.9.3"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<flat runtime with local WidgetCenter test build>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: Both Continue buttons work with default error handling. Set Up opens Omni Account. Transitions are immediate, artwork is missing and the account field is misaligned. Sign-in and task editing remain untested.
 ---
 
 ### 4.9.3
@@ -127,6 +148,18 @@ The second raised an unrecognized selector exception for
 launch with only `PERRY_OBJC_UNRECOGNIZED=continue` reached Set Up and
 also logged a missing RBDisplayListInterpolator method. Setup, sync
 and task editing were not tested.
+
+### 4.9.3 retest in #1039
+
+Using the local WidgetCenter build described in #1030, the Intel app
+showed the welcome text, feature list and sync page in order without
+either continuation flag. The display list changed without animation.
+Set Up opened the Omni Account window with a caret beside Account Name,
+close to the right edge of the input area. The welcome illustrations
+were still missing.
+
+The test ran offline and stopped at the empty account form. No trial
+was started. Authentication, sync and the task editor remain untested.
 
 ### 4.10.2
 

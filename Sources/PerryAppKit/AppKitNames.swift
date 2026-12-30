@@ -8,6 +8,10 @@ import PerryObjCInterop
 
 @ObjCConstants
 enum AppKitNames {
+    // Login hints used by NSTextField and NSSecureTextField.
+    static let NSTextContentTypeUsername = "username"
+    static let NSTextContentTypePassword = "password"
+
     // Pasteboard types, before UTIs.
     static let NSColorPboardType = "NSColor pasteboard type"
     static let NSFileContentsPboardType = "NXFileContentsPboardType"

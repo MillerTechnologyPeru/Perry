@@ -125,6 +125,8 @@ open class NSApplication: NSResponder {
         launched = true
         // Already running, and asked forward: this launch is done.
         if DockTile.handsOver { exit(0) }
+        // Mapped SwiftUI classes are registered by now, after provider startup.
+        StandInClasses.registerDisplayListFallbacks()
         Signals.install()
         RunLoop.prepareApplicationModes()
         // The desktop's appearance, and with it AppleInterfaceStyle, before

@@ -1,3 +1,5 @@
+import Glibc
+import CPerryGeometry
 import PerryObjCInterop
 
 // Classes Perry has no implementation of, registered as plain subclasses of
@@ -102,6 +104,35 @@ enum StandInClasses {
             if toolTipManager == nil { toolTipManager = Send.object(cls, "new") }
             return toolTipManager
         }
+    }
+
+    // Some SwiftUI runtimes ship RenderBox without a display-list animation
+    // engine. SwiftUI discards the old list immediately for a zero duration,
+    // leaving the destination to its ordinary renderer. Never replace an
+    // implementation provided by the framework.
+    static func registerDisplayListFallbacks() {
+        let runtime = ObjCRuntime.functions
+        guard let animation = runtime.getClass("RBAnimation"),
+              let interpolator = runtime.getClass("RBDisplayListInterpolator"),
+              let meta = runtime.objectGetClass(interpolator),
+              !Send.responds(interpolator, "newInterpolatorWithFrom:to:options:") else { return }
+        let bezier: @convention(c) (Send.Object, Send.Selector, Double, CGPoint, CGPoint) -> Void = { object, _, _, _, _ in
+            Send.void(object, "removeAll")
+        }
+        let make: @convention(c) (Send.Object, Send.Selector, Send.Object?, Send.Object?, Send.Object?) -> Send.Object? = {
+            cls, _, from, to, options in
+            guard let instance = Send.object(cls, "alloc") else { return nil }
+            if Send.responds(instance, "initWithFrom:to:options:") {
+                return Send.object(instance, "initWithFrom:to:options:", from, to, options)
+            }
+            // A default interpolator has no active interval.
+            return Send.object(instance, "init")
+        }
+        let types = "v@:d" + CGPoint.objCTypeEncoding + CGPoint.objCTypeEncoding
+        _ = runtime.addMethod(animation, runtime.registerSelector("addBezierDuration:controlPoint1:controlPoint2:"),
+                              unsafeBitCast(bezier, to: UnsafeRawPointer.self), UnsafePointer(strdup(types)!))
+        _ = runtime.addMethod(meta, runtime.registerSelector("newInterpolatorWithFrom:to:options:"),
+                              unsafeBitCast(make, to: UnsafeRawPointer.self), "@@:@@@")
     }
 
     /// Registers each class no image or provider defines, once.
