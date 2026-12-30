@@ -566,6 +566,27 @@ reports:
     level: 3
     source: body
     notes: The agenda shows an annual birthday and a biennial meeting. Both popovers display the correct repeat interval. Calendar access remains read-only.
+  - pr: 1110
+    date: 2026-12-30
+    perry: "80560c93"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_EVENTKIT_ICS=<absolute path to a local .ics file>"
+      - "TZ=America/New_York"
+    level: 3
+    source: body
+    notes: The December 2026 agenda includes a birthday starting in 1985 and a biennial review. Neither series has an end date. Import remains read-only.
 ---
 
 ## December 29
@@ -967,3 +988,21 @@ end date.
 The separate Intel EventKit fixture checks February 29 across 2100,
 a non-leap century. Annual import requires COUNT or UNTIL and uses
 the month and day from DTSTART. Open-ended birthdays are still skipped.
+
+## Events without a repeat limit (#1110)
+
+I opened the Intel app offline with Imported Calendar selected. The local
+file contained Planning, a birthday starting December 30, 1985 and a
+review every other year starting December 31, 2022. Neither repeating
+event specified COUNT or UNTIL.
+
+The December 2026 agenda showed all three events. The birthday popover
+said Every Year and the review said Every 2 Years. Neither showed an end
+date for the series. The birthday still displayed December 30–31 for a
+single all-day occurrence.
+
+The store expands ongoing daily, weekly, monthly and yearly events
+for each requested date range. It keeps up to 8,192 ongoing series
+and checks up to 512 candidate dates per series and 8,192 per query,
+including exclusions and dates checked for overlap. Long queries can
+therefore omit later occurrences. Import remains a read-only snapshot.
