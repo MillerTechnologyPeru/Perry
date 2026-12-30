@@ -42,6 +42,8 @@ enum PropertyLists {
             "ProductName": .string("Mac OS X"),
             "ProductVersion": .string(text),
             "ProductUserVisibleVersion": .string(text),
+            // Match the version key supplied to direct file readers by PerrySystem.
+            "iOSSupportVersion": .string(text),
             "ProductBuildVersion": .string(Process.buildVersion),
             "ProductCopyright": .string(""),
         ])
