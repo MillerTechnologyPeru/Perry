@@ -1296,6 +1296,45 @@ static kern_return_t get_stopped_state(mach_port_t port, ucontext_t *context, in
     return KERN_INVALID_ARGUMENT;
 }
 
+#if defined(__x86_64__)
+// CoreCLR uses this query to find live pointers on a thread's stack and
+// in its registers. The x86_64 stack includes a 128-byte red zone.
+kern_return_t darwin_thread_get_register_pointer_values(mach_port_t port, uintptr_t *sp, size_t *length,
+                                                       uintptr_t *values) DARWIN_SYMBOL(thread_get_register_pointer_values);
+kern_return_t darwin_thread_get_register_pointer_values(mach_port_t port, uintptr_t *sp, size_t *length,
+                                                       uintptr_t *values) {
+    if (!length || (*length && !values))
+        return KERN_INVALID_ARGUMENT;
+
+    darwin_thread_state state = {0};
+    if ((pid_t)port == thread_id()) {
+        ucontext_t context = {0};
+        if (getcontext(&context) != 0)
+            return KERN_FAILURE;
+        perry_context_get_thread(&context, &state);
+    } else {
+        uint32_t words = DARWIN_THREAD_COUNT;
+        kern_return_t result = darwin_thread_get_state(port, DARWIN_THREAD_FLAVOR, (uint32_t *)&state, &words);
+        if (result != KERN_SUCCESS)
+            return result;
+    }
+    if (sp)
+        *sp = state.rsp > 128 ? state.rsp - 128 : 0;
+    const uintptr_t registers[] = {state.rax, state.rbx, state.rcx, state.rdx, state.rdi, state.rsi, state.rbp,
+                                   state.r8, state.r9, state.r10, state.r11, state.r12, state.r13, state.r14, state.r15};
+    size_t capacity = *length, needed = 0;
+    for (size_t i = 0; i < sizeof(registers) / sizeof(*registers); ++i) {
+        if (registers[i] <= 4096)
+            continue;
+        if (needed < capacity)
+            values[needed] = registers[i];
+        ++needed;
+    }
+    *length = needed;
+    return capacity && capacity >= needed ? KERN_SUCCESS : 52; // KERN_INSUFFICIENT_BUFFER_SIZE
+}
+#endif
+
 // The registers take effect when the thread resumes.
 kern_return_t darwin_thread_set_state(mach_port_t port, int flavor, const uint32_t *state, uint32_t count) DARWIN_SYMBOL(thread_set_state);
 kern_return_t darwin_thread_set_state(mach_port_t port, int flavor, const uint32_t *state, uint32_t count) {
@@ -1772,9 +1811,13 @@ void *darwin_dlopen(const char *path, int mode) {
     // named "libc.dylib", and dyld finds them in /usr/lib), fails: Mono
     // tries "libCSteamworks" before "libCSteamworks.dylib", and keeps the
     // first that opens.
+    // CoreCLR probes "name.dylib" before "libname.dylib". A suffix
+    // alone does not identify a system library, and a spurious handle
+    // stops the runtime from trying the prefixed file in the app.
     size_t length = path ? strlen(path) : 0;
+    bool system_name = length > 9 && strncmp(path, "lib", 3) == 0 && strcmp(path + length - 6, ".dylib") == 0;
     if (length && !strchr(path, '/') && strcmp(path, "__Internal") != 0 &&
-        (length < 6 || strcmp(path + length - 6, ".dylib") != 0) && access(path, F_OK) != 0) {
+        !system_name && access(path, F_OK) != 0) {
         static __thread char message[PATH_MAX + 64];
         snprintf(message, sizeof(message), "dlopen(%s, 0x%04x): tried: '%s' (no such file)", path, mode, path);
         dl_error = message;
