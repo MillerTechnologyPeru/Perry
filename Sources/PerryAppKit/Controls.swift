@@ -1048,7 +1048,20 @@ open class NSTextField: NSControl {
                 return
             case "deleteToEndOfParagraph:":
                 if fieldSelection.isEmpty { selectionAnchor = value.count }
-                if !fieldSelection.isEmpty { replaceFieldSelection(with: "") }
+                let range = fieldSelection
+                guard !range.isEmpty else { return }
+                // The kill ring is shared across editors. Never publish a
+                // secure field's contents, even when deleting a selection.
+                if !isSecureField {
+                    TextKillRing.entry = String(value.prefix(range.upperBound).dropFirst(range.lowerBound))
+                    TextKillRing.mode = .replacing
+                }
+                replaceFieldSelection(with: "")
+                return
+            case "yank:":
+                guard let text = TextKillRing.entry, !text.isEmpty else { return }
+                NSSetKillRingToYankedState()
+                replaceFieldSelection(with: text)
                 return
             default: break
             }

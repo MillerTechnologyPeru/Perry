@@ -356,7 +356,41 @@ reports:
     level: 2
     source: body
     notes: Double-clicking and dragging across two words selects both in Account Name. Replacement, Undo and Redo work offline.
+  - pr: 1206
+    date: 2026-12-30
+    perry: "a74ea345"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.9.3"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<flat runtime with local WidgetCenter test build>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: Control-Y restores the suffix deleted with Control-K in Account Name. Command-Z undoes the restoration. Tested offline with a local WidgetCenter build.
 ---
+
+### Restoring text in Set Up
+
+On the Intel build of OmniFocus 4.9.3, type `sample project notes` in
+Account Name. Press Option-Left and Control-K. The field shows
+`sample project` with a trailing space. Previously Control-Y left
+the field unchanged. It now restores `notes`, and Command-Z removes
+that word again. Command-Q exited cleanly.
+
+This test used the same local WidgetCenter runtime as #1203. The
+setup form was never submitted. Sign-in and task editing remain
+untested.
+
 
 ### 4.9.3
 
