@@ -274,6 +274,29 @@ reports:
     level: 4
     source: body
     notes: Escape dismissed Add Feed while the URL field had focus. After refocusing the main window I opened a local article and saw the unread count fall from three to two.
+  - pr: 1097
+    date: 2026-12-30
+    perry: "cb7850e1"
+    platform: macos
+    cpu: x86_64
+    app_version: "7.2.1"
+    hardware: x86_64 cloud VM
+    resolution: "1600x1000"
+    os: Debian 13
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_URL_TRACE=1"
+      - "NO_PROXY=127.0.0.1,192.0.2.1"
+    level: 4
+    source: body
+    notes: Escape returned keyboard focus to the reader after Add Feed. Command-N reopened the dialog and keyboard navigation displayed an article without a focus workaround.
 ---
 
 The earlier x86_64 runs use the release from GitHub, a universal binary, in the
@@ -370,3 +393,21 @@ I explicitly returned X11 focus to the reader and selected “Market returns
 to the square”. The article body appeared and the unread count dropped to
 two. This run used an isolated network with a local HTTP server. The
 Preferences crash from #1087 remains unresolved.
+
+## Keyboard focus after closing Add Feed (#1097)
+
+I tested the x86_64 app with a local RSS feed on an isolated Xvfb
+display without a window manager. Previously Escape hid Add Feed but
+X11 reported window 0 for keyboard focus. Command-N then had no effect.
+
+On the updated build, Escape returned focus to Local news. Command-N
+opened Add Feed again. With the reader focused, I ran
+`Scripts/test-netnewswire-focus.sh` to check two more Command-N and
+Escape cycles. The script uses xdotool and checks the focused window
+after each shortcut. It failed on the previous build after the first
+Escape and passed on the updated build.
+
+I then pressed Tab and Down. The reader displayed the body of
+“Library extends weekend hours” and the unread count fell to two.
+The subscription list still contained one feed. The Preferences issue
+from #1087 remains open.
