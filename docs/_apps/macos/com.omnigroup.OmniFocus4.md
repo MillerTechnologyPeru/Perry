@@ -230,6 +230,27 @@ reports:
     level: 2
     source: body
     notes: Option-Shift-Left selected the final word in Set Up. Cut and Paste preserved the selection text. Tested offline without submitting the form.
+  - pr: 1132
+    date: 2026-12-30
+    perry: "d30e0c74"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.9.3"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<flat runtime with local WidgetCenter test build>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: Control-K removed the suffix and Command-Delete cleared the prefix in the account name field. Checked offline without submitting Set Up.
 ---
 
 ### 4.9.3
@@ -374,3 +395,17 @@ restored the original text. I quit without submitting the form.
 
 This covers keyboard editing in setup. Sign-in, trial activation and
 task editing remain untested.
+
+### 4.9.3 deleting text on either side of the caret (#1132)
+
+I used a fresh offline profile and the WidgetCenter test build from
+#1030. In Set Up, I typed `sample project` in Account Name. Control-A
+followed by Control-Shift-F left the whole field selected on both builds.
+I pressed Control-E and Option-Left to put the caret before `project`.
+
+Previously Control-K left the text unchanged and Command-Delete removed
+only the space. With this change Control-K removed `project` and
+Command-Delete cleared the rest. Command-Q exited cleanly.
+
+The app menu still takes precedence for Control-A. I did not submit the
+form, sign in, start a trial or test task editing.
