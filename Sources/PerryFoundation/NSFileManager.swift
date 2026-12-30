@@ -463,7 +463,7 @@ final class NSFileManager: NSObject {
 
     /// NSFileType, NSFileSize, NSFileModificationDate, NSFileCreationDate
     /// and NSFilePosixPermissions.
-    @ObjCMethod("attributesOfItemAtPath:error:")
+    @ObjCMethod("attributesOfItemAtPath:error:", types: "@32@0:8@16o^@24")
     func attributes(atPath path: String?, error errorPointer: UnsafeMutablePointer<id?>?) -> NSDictionary? {
         guard let path else { return nil }
         var info = stat()
