@@ -30,7 +30,7 @@ enum MenuBar {
     /// Whether a window shows the menu: the titled windows of an app that
     /// has one, not its panels. An OpenGL window has no renderer to draw it.
     static func shows(in window: NSWindow) -> Bool {
-        enabled && mainMenu != nil && window.styleMask & StyleMask.titled != 0 && !(window is NSPanel)
+        NSMenu.menuBarVisible() && mainMenu != nil && window.styleMask & StyleMask.titled != 0 && !(window is NSPanel)
             && window.styleMask & StyleMask.fullScreen == 0 && window.openGLView == nil && !DesktopMenus.shownByDesktop
     }
 
