@@ -524,6 +524,27 @@ reports:
     level: 3
     source: body
     notes: All four meetings appeared on first opening the pinned agenda. Clicking the final meeting opened its details without reopening the calendar. Import remains read-only.
+  - pr: 1108
+    date: 2026-12-30
+    perry: "d5936c59"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_EVENTKIT_ICS=<absolute path to a local .ics file>"
+      - "TZ=America/New_York"
+    level: 3
+    source: body
+    notes: Two monthly meetings appeared in the agenda. Their detail popovers showed the repeat count and end date respectively. Import remains read-only.
 ---
 
 ## December 29
@@ -891,3 +912,19 @@ four 34-pixel meetings filled 199 pixels. I clicked the final Standup
 without closing the calendar. The popover showed January 1, 9:30 to
 9:45 AM and a January 1 repeat end date. Command-Q exited normally.
 The local calendar remains read-only.
+
+## Monthly meetings (#1108)
+
+I opened Itsycal offline with Imported Calendar selected. The same
+local file previously showed only Planning. With monthly recurrence
+support the agenda also showed Team lunch on December 30 at 9:30 AM
+and Studio review on December 31 at 1 PM.
+
+Team lunch started on October 30 and repeated three times. Its popover
+showed Every Month and ×3. Studio review started August 31 and ended
+December 31. Its popover showed the December end date. The title
+wrapped onto two lines when switching between meetings.
+
+The Intel EventKit fixture checks that meetings on the 31st skip short
+months, retain local time across clock changes and honor exclusions.
+Monthly rules need COUNT or UNTIL. BYDAY and BYMONTHDAY are unsupported.

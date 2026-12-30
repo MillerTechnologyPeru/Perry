@@ -113,13 +113,15 @@ struct ICalendar: Sendable {
     }
 
     struct Rule: Sendable {
-        let weekly: Bool
+        // EKRecurrenceFrequency raw values
+        enum Frequency: Int, Sendable { case daily = 0, weekly, monthly }
+        let frequency: Frequency
         let interval: Int
         let count: Int
         let until: Date?
     }
 
-    // Only expand finite daily and weekly rules. A count includes DTSTART
+    // Only expand finite daily, weekly and monthly rules. A count includes DTSTART
     // and is applied before EXDATE removes individual occurrences.
     private static func rule(_ value: String, start: Timestamp, utcLimit: Bool) -> Rule? {
         var parts: [String: String] = [:]
@@ -130,19 +132,24 @@ struct ICalendar: Sendable {
             guard ["FREQ", "COUNT", "UNTIL", "INTERVAL"].contains(name), parts[name] == nil else { return nil }
             parts[name] = String(fields[1])
         }
-        guard let interval = Int(parts["INTERVAL"] ?? "1"), (1...3_652_059).contains(interval),
-              let frequency = parts["FREQ"], frequency == "DAILY" || frequency == "WEEKLY" else { return nil }
-        let weekly = frequency == "WEEKLY"
+        guard let interval = Int(parts["INTERVAL"] ?? "1"), (1...3_652_059).contains(interval) else { return nil }
+        let frequency: Rule.Frequency
+        switch parts["FREQ"] {
+        case "DAILY": frequency = .daily
+        case "WEEKLY": frequency = .weekly
+        case "MONTHLY": frequency = .monthly
+        default: return nil
+        }
         if let raw = parts["UNTIL"] {
             // Zoned and UTC starts require a UTC limit. Floating date-times
             // and all-day events use the same local form as DTSTART.
             let header = start.allDay ? "UNTIL;VALUE=DATE:" : "UNTIL:"
             guard parts["COUNT"] == nil, raw.hasSuffix("Z") == utcLimit,
                   let end = timestamp(header + raw), end.date >= start.date else { return nil }
-            return Rule(weekly: weekly, interval: interval, count: 0, until: end.date)
+            return Rule(frequency: frequency, interval: interval, count: 0, until: end.date)
         }
         guard let count = Int(parts["COUNT"] ?? ""), (1...512).contains(count) else { return nil }
-        return Rule(weekly: weekly, interval: interval, count: count, until: nil)
+        return Rule(frequency: frequency, interval: interval, count: count, until: nil)
     }
 
     private static func occurrences(_ fields: [String: String], exclusions: [String],
@@ -152,20 +159,24 @@ struct ICalendar: Sendable {
               let id = fields["UID"], !id.isEmpty,
               let start = timestamp(fields["DTSTART"]) else { return nil }
         var recurrence: Rule?
-        var days = 0, count = 1
+        var step = 0, count = 1
+        var unit = Calendar.Component.day
         if let value = fields["RRULE"] {
             guard let property = fields["DTSTART"],
                   let parsed = rule(value, start: start, utcLimit: property.hasSuffix("Z") ||
                                     property.uppercased().contains(";TZID=")) else { return nil }
             recurrence = parsed
-            days = parsed.interval * (parsed.weekly ? 7 : 1)
+            step = parsed.interval * (parsed.frequency == .weekly ? 7 : 1)
+            if parsed.frequency == .monthly { unit = .month }
             if let until = parsed.until {
-                // Bound the number of candidate days before expanding. Compare
-                // the actual times separately for the inclusive last day.
+                // Count candidate periods, including the period containing UNTIL.
+                // Comparing month starts avoids rounding down for a shorter month.
                 let calendar = start.calendar
-                guard let span = calendar.dateComponents([.day], from: calendar.startOfDay(for: start.date),
-                                                          to: calendar.startOfDay(for: until)).day else { return nil }
-                count = span / days + 1
+                guard let first = calendar.dateInterval(of: unit, for: start.date)?.start,
+                      let last = calendar.dateInterval(of: unit, for: until)?.start,
+                      let span = calendar.dateComponents([unit], from: first, to: last).value(for: unit)
+                else { return nil }
+                count = span / step + 1
             } else {
                 count = parsed.count
             }
@@ -204,6 +215,10 @@ struct ICalendar: Sendable {
         let location = fields["LOCATION"].map(text)
         let notes = fields["DESCRIPTION"].map(text)
         var result: [Event] = []
+        // A 12-month step from February 29 can skip seven years across
+        // a non-leap century. Keep retries bounded even for invalid dates.
+        let maxIndex = (unit == .month ? 8 : 2) * count
+        let maxOffset = unit == .month ? 119_987 : 3_652_059
         var index = 0, remaining = count
         while remaining > 0 {
             let date: Date
@@ -212,9 +227,9 @@ struct ICalendar: Sendable {
             } else {
                 // Anchor each candidate to DTSTART. A nonexistent local time
                 // during a clock change must not consume a COUNT slot.
-                let offset = days * index
-                guard index <= 2 * count, offset <= 3_652_059,
-                      let next = calendar.date(byAdding: .day, value: offset, to: start.date),
+                let offset = step * index
+                guard index <= maxIndex, offset <= maxOffset,
+                      let next = calendar.date(byAdding: unit, value: offset, to: start.date),
                       calendar.component(.year, from: next) <= 9999 else { return nil }
                 date = next
             }
@@ -222,6 +237,11 @@ struct ICalendar: Sendable {
             if let until = recurrence?.until {
                 if date > until { break }
                 remaining -= 1
+            }
+            // Calendar clamps the 31st to the end of shorter months. RFC 5545
+            // skips these invalid dates without consuming an occurrence.
+            if unit == .month && calendar.component(.day, from: date) != calendar.component(.day, from: start.date) {
+                continue
             }
             if index > 1 && calendar.dateComponents([.hour, .minute], from: date) !=
                 calendar.dateComponents([.hour, .minute], from: start.date) { continue }
