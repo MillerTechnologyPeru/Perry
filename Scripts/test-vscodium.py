@@ -3,6 +3,7 @@
 
 Run on Linux with bubblewrap, xvfb-run, xauth, xdotool, ImageMagick and Tesseract in PATH.
     xvfb-run -a -s "-screen 0 1600x900x24" python3 Scripts/test-vscodium.py .build/debug/perry /path/to/VSCodium.app
+Use --reload to test external updates to a clean editor instead of a save conflict.
 Use --screenshots DIR to keep the captured editor windows.
 """
 
@@ -16,7 +17,7 @@ import tempfile
 import time
 
 
-def check_editor(perry, app, root, screenshots):
+def check_editor(perry, app, root, screenshots, reload=False):
     profile = root / "profile"
     (profile / "User").mkdir(parents=True)
     (profile / "User/settings.json").write_text(json.dumps({
@@ -105,6 +106,25 @@ def check_editor(perry, app, root, screenshots):
         wait_for("saved line on screen", lambda: "saved" in screen_text("saved"))
         print("PASS initial UTF-8 save", flush=True)
 
+        if reload:
+            # An atomic save replaces the inode. Check that the next write
+            # to its replacement also reaches the editor.
+            for word, atomic in [("Rivers", False), ("Mountains", True), ("Forests", False)]:
+                target = page.with_suffix(".tmp") if atomic else page
+                expected = saved.replace(b"Plan", word.encode())
+                target.write_bytes(expected)
+                if atomic:
+                    target.replace(page)
+
+                def update_visible():
+                    if page.read_bytes() != expected:
+                        raise RuntimeError(f"Disk contents changed after the update to {word}")
+                    return word.lower() in screen_text(word)
+
+                wait_for(f"external update to {word}", update_visible)
+                print(f"PASS external update to {word}", flush=True)
+            return
+
         # Modify the disk copy only after the local buffer is dirty.
         append_line("Local")
         wait_for("local edit on screen", lambda: "local" in screen_text("local"))
@@ -126,8 +146,9 @@ if __name__ == "__main__":
     parser.add_argument("perry", type=Path)
     parser.add_argument("app", type=Path)
     parser.add_argument("--screenshots", type=Path)
+    parser.add_argument("--reload", action="store_true", help="check in-place and atomic external saves")
     args = parser.parse_args()
     if args.screenshots:
         args.screenshots.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as directory:
-        check_editor(args.perry.resolve(), args.app.resolve(), Path(directory), args.screenshots)
+        check_editor(args.perry.resolve(), args.app.resolve(), Path(directory), args.screenshots, args.reload)
