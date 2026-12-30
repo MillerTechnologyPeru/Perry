@@ -1,3 +1,4 @@
+import Glibc
 import CPerryGeometry
 import CPerryMetal
 import PerryObjCInterop
@@ -258,6 +259,14 @@ open class MTLRenderCommandEncoder: NSObject, MTLRenderCommandEncoderProtocol {
         }
     }
 
+    #if arch(x86_64)
+    // Some Rust Objective-C callers (Makepad) pass a 32-bit zero for
+    // indexBufferOffset. It is the first stack argument, so the high
+    // word of the NSUInteger can contain unrelated data. Opt in only
+    // for those clients. Never change an in-range 64-bit offset.
+    private static let narrowIndexOffset = getenv("PERRY_METAL_I32_INDEX_OFFSET").map { String(cString: $0) == "1" } ?? false
+    #endif
+
     @ObjCMethod("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:")
     func drawIndexed(_ type: UInt, indexCount: UInt, indexType: UInt, indexBuffer: MTLBuffer?, indexBufferOffset: UInt) {
         drawIndexed(type, indexCount: indexCount, indexType: indexType, indexBuffer: indexBuffer,
@@ -275,6 +284,10 @@ open class MTLRenderCommandEncoder: NSObject, MTLRenderCommandEncoderProtocol {
     func drawIndexed(_ type: UInt, indexCount: UInt, indexType: UInt, indexBuffer: MTLBuffer?, indexBufferOffset: UInt,
                      instanceCount: UInt, baseVertex: Int, baseInstance: UInt) {
         guard let indexBuffer else { return }
+        #if arch(x86_64)
+        let indexBufferOffset = Self.narrowIndexOffset && indexBufferOffset > indexBuffer.length()
+            && UInt32(truncatingIfNeeded: indexBufferOffset) == 0 ? 0 : indexBufferOffset
+        #endif
         Trace.log("drawIndexedPrimitives", "type \(type) count \(indexCount)")
         keep(indexBuffer)
         encode("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:") {
