@@ -508,26 +508,37 @@ static int kevent_core(int kq, const struct kev *changes, int change_count, stru
         return count;
     }
     count = collect_ready(q, events, event_count, count);
+    // The wake counter covers the user and port events just inspected.
+    // Writers hold this same lock. Any excess stays pending for the next call.
+    if (count) {
+        uint64_t value;
+        (void)!read(q->wake, &value, sizeof(value));
+    }
     pthread_mutex_unlock(&q->lock);
+
+    // epoll consumes edge notifications even if we never copy them out.
+    if (count == event_count) return count;
 
     int wait = -1;
     if (count) wait = 0;
     else if (timeout) wait = (int)(timeout->tv_sec * 1000 + (timeout->tv_nsec + 999999) / 1000000);
     struct epoll_event ready[64];
-    int capacity = event_count < 64 ? event_count : 64;
+    int remaining = event_count - count;
+    int capacity = remaining < 64 ? remaining : 64;
     int found = epoll_wait(q->epoll, ready, capacity, wait);
     if (found < 0) {
         if (errno == EINTR && count) return count;
         return count ? count : -1;
     }
     pthread_mutex_lock(&q->lock);
+    bool woke = false;
     for (int i = 0; i < found && count < event_count; i++) {
         int kind = (int)(ready[i].data.u64 >> 32), fd = (int)(uint32_t)ready[i].data.u64;
         uint32_t flags = ready[i].events;
         if (kind == TAG_WAKE) {
             uint64_t value;
             while (read(q->wake, &value, sizeof(value)) > 0) {}
-            count = collect_ready(q, events, event_count, count);
+            woke = true;
         } else if (kind == TAG_TIMER) {
             uint64_t expirations = 0;
             if (read(fd, &expirations, sizeof(expirations)) <= 0) continue;
@@ -572,6 +583,9 @@ static int kevent_core(int kq, const struct kev *changes, int change_count, stru
             }
         }
     }
+    // A single wake can represent many events. Collect them after the
+    // descriptor edges already returned by epoll have had their slots.
+    if (woke) count = collect_ready(q, events, event_count, count);
     pthread_mutex_unlock(&q->lock);
     return count;
 }
