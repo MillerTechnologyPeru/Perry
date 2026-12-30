@@ -750,7 +750,9 @@ open class NSLayoutManager: NSObject {
     func usedRect(for container: NSTextContainer?) -> CGRect {
         guard let container else { return .zero }
         if let view = container.textView {
-            return CGRect(origin: .zero, size: view.textSize(width: container.size.width))
+            // textSize expects the full view width and removes the insets.
+            let width = container.size.width + 2 * view.textContainerInset.width
+            return CGRect(origin: .zero, size: view.textSize(width: width))
         }
         let fragments = detachedFragments(in: container)
         let padding = EngineStrings.isOn ? 2 * container.lineFragmentPadding : 0
@@ -1145,7 +1147,10 @@ open class NSTextContainer: NSObject {
     @ObjCMethod("lineFragmentPadding") func containerLineFragmentPadding() -> CGFloat { lineFragmentPadding }
     @ObjCMethod("setLineFragmentPadding:") func setLineFragmentPadding(_ value: CGFloat) { lineFragmentPadding = value }
     @ObjCMethod("widthTracksTextView") func containerWidthTracksTextView() -> Bool { widthTracksTextView }
-    @ObjCMethod("setWidthTracksTextView:") func setWidthTracksTextView(_ value: Bool) { widthTracksTextView = value }
+    @ObjCMethod("setWidthTracksTextView:") func setWidthTracksTextView(_ value: Bool) {
+        widthTracksTextView = value
+        if value { textView?.updateContainerWidth() }
+    }
     @ObjCMethod("heightTracksTextView") func containerHeightTracksTextView() -> Bool { heightTracksTextView }
     @ObjCMethod("setHeightTracksTextView:") func setHeightTracksTextView(_ value: Bool) { heightTracksTextView = value }
     @ObjCMethod("textView") func containerTextView() -> NSTextView? { textView }
@@ -1427,7 +1432,11 @@ open class NSTextView: NSText {
     }
     @ObjCMethod("replaceTextContainer:") func replaceTextContainer(_ value: NSTextContainer?) { setTextContainer(value) }
     @ObjCMethod("textContainerInset") func viewTextContainerInset() -> CGSize { textContainerInset }
-    @ObjCMethod("setTextContainerInset:") func setTextContainerInset(_ value: CGSize) { textContainerInset = value; textChanged() }
+    @ObjCMethod("setTextContainerInset:") func setTextContainerInset(_ value: CGSize) {
+        textContainerInset = value
+        updateContainerWidth()
+        textChanged()
+    }
     @ObjCMethod("textContainerOrigin") func textContainerOrigin() -> CGPoint { CGPoint(x: textContainerInset.width, y: textContainerInset.height) }
     @ObjCMethod("insertText:")
     func insertText(_ value: NSObject?) {
@@ -2027,10 +2036,21 @@ open class NSTextView: NSText {
     override func setFrameSize(_ size: CGSize) {
         if abs(size.width - frame.width) > 0.5 { cachedFragments = nil }
         super.setFrameSize(size)
+        updateContainerWidth()
+    }
+
+    /// A growing editor can start at zero width. Keep the container used
+    /// by the layout manager in sync with the line width drawn by the view.
+    fileprivate func updateContainerWidth() {
+        guard let container, container.widthTracksTextView else { return }
+        container.size.width = max(0, bounds.width - 2 * textContainerInset.width)
     }
 
     /// Zoomed: the lines are as wide as the bounds now are.
-    override func boundsScaleChanged() { textChanged() }
+    override func boundsScaleChanged() {
+        updateContainerWidth()
+        textChanged()
+    }
 
     // MARK: Layout
 

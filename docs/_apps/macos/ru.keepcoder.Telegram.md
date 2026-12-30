@@ -267,6 +267,30 @@ reports:
     level: 2
     source: body
     notes: Add Proxy opens the SOCKS5 form. Selecting MTPROTO changes the fields and checkmark while the heading stays SOCKS5. Back returns to Proxy Settings without saving.
+  - pr: 1147
+    date: 2026-12-30
+    perry: "a7cfc0c7"
+    platform: macos
+    cpu: x86_64
+    app_version: "13.5.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "800x700"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: A growing proxy server field now measures a short hostname on one line. Select All and Copy returned the complete hostname, but the field still looked blank. Tested offline.
 ---
 
 The Intel slice of the native macOS download from telegram.org (build
@@ -426,3 +450,22 @@ In a separate run the server field received the keystrokes for
 `example.invalid` in the trace but the hostname was invisible in the
 capture. Editing remains unverified. Neither run saved a proxy, entered
 credentials or attempted a connection.
+
+### Server field layout and clipboard
+
+On the Intel build, open Add Proxy as above. In the focused server field
+type `example.invalid`, wait for the edits to finish, then use Command-A
+and Command-C. Reading the isolated desktop clipboard returned all 15
+characters before and after the change. Both runs exited with Command-Q.
+No proxy was saved.
+
+The field started with a zero-width text container. The original view
+grew from 34 to 242 points high after typing. A diagnostic run using the
+view's current width measured one line about 103 points wide within the
+284-point row. The view stayed 34 points high. The final implementation
+updates the tracked container width as the view resizes. The server
+text is still invisible in the captures, so this is a partial fix.
+
+The Intel `text_container_tracking` fixture checks layout after a resize,
+horizontal insets, wrapping at a narrow width and a fixed width after
+tracking is switched off.
