@@ -65,6 +65,27 @@ reports:
     level: 3
     source: body
     notes: Shows week numbers and all seven days together. Changing the calendar size and navigating months work. EventKit is unavailable and the Appearance panel clips some highlight controls.
+  - pr: 998
+    date: 2026-12-29
+    perry: "f36c1d58"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_OBJC_UNRECOGNIZED=continue"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 3
+    source: body
+    notes: All seven weekday highlight controls fit and save independently. A fresh launch with the saved settings shades both weekend columns. EventKit remains unavailable.
 ---
 
 ## December 29
@@ -103,3 +124,15 @@ the width from 179 to 200 pixels. Saturday remained visible in December
 the original width. With week numbers enabled again, moving the calendar
 size slider to the right produced a 272 × 321 window with all columns
 visible. This test used a private session bus and software drawing in Xvfb.
+
+## Weekday highlights in #998
+
+In Settings → Appearance, the Highlight grid now measures 236 × 34 points.
+Each weekday appears above its checkbox. Previously the grid occupied a
+zero-sized frame and the rightmost controls extended beyond the window.
+
+In an isolated X11 session, clicking each day in order changed the saved
+`HighlightedDOWs` mask from 0 to 127 one bit at a time. Clearing Monday
+through Friday left 65. The open calendar did not immediately repaint.
+A new process using the saved preferences checked Sunday and Saturday
+and shaded those columns in December 2026.
