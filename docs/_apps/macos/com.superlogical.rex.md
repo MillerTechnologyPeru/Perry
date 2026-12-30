@@ -127,6 +127,27 @@ reports:
     level: 1
     source: body
     notes: Swift cannot resolve the body of LaunchReveal.Frame before the first window. The bundled server manages empty sessions and transfers files.
+  - pr: 1075
+    date: 2026-12-30
+    perry: "d563618c"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.0.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 1
+    source: body
+    notes: The installed SwiftUI runtime lacks ten window imports and stops at OpenWindowAction. An isolated object matches all thirteen. The full framework build remains unverified.
 ---
 
 ### Intel retest in [PR #975](https://github.com/MillerTechnologyPeru/Perry/pull/975)
@@ -190,3 +211,22 @@ imported by the server. A directory change to `/` followed by a relative
 change to `tmp` put the child in `/tmp` and left the parent unchanged.
 Creating a terminal with `rex new` in 1.0.0 still failed with an empty
 terminal path. The level describes the desktop app.
+
+### Intel window actions in #1075
+
+Rex 1.0.0 still stopped before opening a window with the installed runtime.
+The first unresolved call was the metadata accessor for `OpenWindowAction`.
+To compare a replacement SwiftUI binary with the imports of the Intel app,
+run `Scripts/test-rex-windows.sh /path/to/Rex.app /path/to/SwiftUI.framework/SwiftUI`.
+
+The installed framework exported three of the thirteen window symbols.
+An isolated Mach-O object built with test interfaces exported all thirteen.
+A host simulation with test controllers verified reuse of a single window,
+separation of distinct opening values, rejection of mismatched values and
+reopening after close. The lookup uses the initial value. Changes to the
+binding do not update the lookup key. The Xcode SDK was unavailable, so
+the complete framework and the desktop workflow remain unverified.
+
+The bundled server passed the offline session and transfer checks in
+`Scripts/test-rex.sh` again. The recursive copy preserved UTF-8 text and
+1,048,832 binary bytes. This test does not create a terminal.
