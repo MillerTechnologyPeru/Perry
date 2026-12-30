@@ -569,7 +569,8 @@ open class NSWorkspace: NSObject {
     /// known. As on macOS, the extension is given for a file that is not
     /// there too, and a file with neither extension nor HFS type has the
     /// type "''".
-    @ObjCMethod("getInfoForFile:application:type:")
+    /// Both object pointers are outputs for bridges such as PyObjC.
+    @ObjCMethod("getInfoForFile:application:type:", types: "c40@0:8@16o^@24o^@32")
     func getInfo(forFile path: String?, application: UnsafeMutablePointer<UnsafeMutableRawPointer?>?,
                  type: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Bool {
         var info = stat()
@@ -578,7 +579,20 @@ open class NSWorkspace: NSObject {
         let name = path?.split(separator: "/").last.map(String.init) ?? ""
         let dot = name.lastIndex(of: ".").flatMap { $0 == name.startIndex ? nil : $0 }
         let pathExtension = dot.map { String(name[name.index(after: $0)...]) } ?? ""
-        application?.pointee = isFolder && pathExtension == "app" ? path?.objCArgument() : nil
+        // Without a Launch Services database the running app is the one
+        // known handler. Match explicit declarations, including packages.
+        let ext = pathExtension.lowercased()
+        var handler: String?
+        if isFolder && ext == "app" {
+            handler = path
+        } else if exists && !ext.isEmpty && Documents.declared.contains(where: { declaration in
+            declaration.isPackage == isFolder && ["Editor", "Viewer"].contains(declaration.role)
+                && declaration.extensions.contains { $0.lowercased() == ext }
+        }) {
+            let bundle = NSBundle.main().bundlePath()
+            if bundle.lowercased().hasSuffix(".app") { handler = bundle }
+        }
+        application?.pointee = handler?.objCArgument()
         type?.pointee = (pathExtension.isEmpty && exists && !isFolder ? "''" : pathExtension).objCArgument()
         return exists
     }
