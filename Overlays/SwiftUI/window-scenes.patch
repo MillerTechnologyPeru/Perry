@@ -6,7 +6,11 @@
 -public struct PresentedWindowContent {}
 --- App/Scene/SceneList.swift
 +++ App/Scene/SceneList.swift
-@@ -72,7 +72,6 @@
+@@ -44,2 +44,3 @@
+         var defaultSize: CGSize?
++        var hidesTitleBar = false
+         // var restorationBehavior: SceneRestorationBehavior.Role
+@@ -72,7 +73,6 @@
              case .settings:
                  nil
 -            case .singleWindow:
@@ -16,7 +20,7 @@
 +                configuration.title
              }
          }
-@@ -108,7 +107,6 @@
+@@ -108,7 +108,6 @@
                  case let .settings(view):
                      return view
 -                case .singleWindow:
@@ -26,10 +30,20 @@
 +                    return configuration.content
                  }
              }
-@@ -182,2 +180,4 @@
+@@ -182,2 +181,4 @@
 -// TODO
 -struct SingleWindowConfiguration {}
 +struct SingleWindowConfiguration {
 +    var title: Text?
 +    var content: AnyView
 +}
+--- App/App/AppKit/AppWindowsController.swift
++++ App/App/AppKit/AppWindowsController.swift
+@@ -43,2 +43,7 @@
+         let window = AppKitWindow(contentViewController: hostingVC)
++        if item.hidesTitleBar {
++            window.titleVisibility = .hidden
++            window.titlebarAppearsTransparent = true
++            window.styleMask.insert(.fullSizeContentView)
++        }
+         window.delegate = self
