@@ -1333,6 +1333,7 @@ open class NSTextView: NSText {
             editable = shared.flags & 2 != 0
             selectable = shared.flags & 1 != 0
             richText = shared.flags & 4 != 0
+            allowsUndo = shared.flags & 0x400 != 0
             drawsBackground = shared.flags & 0x800 != 0 || shared.backgroundColor != nil
         }
         if storage == nil { setUpText(size: frame.size) }
@@ -1449,6 +1450,7 @@ open class NSTextView: NSText {
         let ask = unsafeBitCast(ObjCRuntime.msgSend, to: Ask.self)
         let replacement = NSObject(objCReturnValue: text.objCReturnValue())
         guard ask(objcObject, ObjCRuntime.selector("shouldChangeTextInRange:replacementString:"), range, replacement.objcObject) else { return }
+        registerTextUndo(replacing: range, newLength: UInt(text.utf16.count))
         if isString {
             let attributes = inspector?.attributesForInsertion()
             storage.replaceText(in: range, with: text)
@@ -1469,6 +1471,37 @@ open class NSTextView: NSText {
         // reach the layout manager, so the lines are laid out again here.
         textChanged()
         moveInsertionPoint(to: Int(range.location) + text.utf16.count)
+        Send.void(objcObject, "didChangeText")
+    }
+
+    // Keep the affected run, including its attributes, and the selection
+    // before the edit. During undo the same registration builds the redo.
+    private func registerTextUndo(replacing range: NSRange, newLength: UInt) {
+        guard allowsUndo, let storage, range.length != 0 || newLength != 0,
+              let manager = Send.object(objcObject, "undoManager"),
+              Send.bool(manager, "isUndoRegistrationEnabled"),
+              let previous = storage.attributedSubstring(from: range) else { return }
+        let edit = NSMutableArray.empty()
+        let inserted = NSRange(location: range.location, length: newLength)
+        Send.void(edit.objcObject, "addObject:", previous)
+        Send.void(edit.objcObject, "addObject:", boxedRange(inserted))
+        Send.void(edit.objcObject, "addObject:", boxedRange(selectedRange))
+        typealias Register = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer,
+                                              UnsafeRawPointer, UnsafeMutableRawPointer) -> Void
+        unsafeBitCast(ObjCRuntime.msgSend, to: Register.self)(manager, ObjCRuntime.selector("registerUndoWithTarget:selector:object:"),
+                                                              objcObject, ObjCRuntime.selector("_perryUndoTextEdit:"), edit.objcObject)
+    }
+
+    @ObjCMethod("_perryUndoTextEdit:")
+    func undoTextEdit(_ edit: NSObject?) {
+        guard let storage, let parts = edit?.as(NSArray.self)?.elements, parts.count == 3 else { return }
+        let range = unboxedRange(parts[1].objcObject)
+        let length = UInt(storage.textLength)
+        guard range.location <= length, range.length <= length - range.location else { return }
+        registerTextUndo(replacing: range, newLength: UInt(Send.integer(parts[0].objcObject, "length")))
+        storage.replaceCharacters(in: range, withAttributedString: parts[0])
+        textChanged()
+        setSelectedRange(unboxedRange(parts[2].objcObject))
         Send.void(objcObject, "didChangeText")
     }
 
@@ -1530,10 +1563,17 @@ open class NSTextView: NSText {
     }
     @ObjCMethod("setSelectedRange:affinity:stillSelecting:")
     func setSelectedRange(_ range: NSRange, affinity: UInt, stillSelecting: Bool) { setSelectedRange(range) }
+    private func boxedRange(_ range: NSRange) -> UnsafeMutableRawPointer? {
+        typealias Make = @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer, NSRange) -> UnsafeMutableRawPointer?
+        return unsafeBitCast(ObjCRuntime.msgSend, to: Make.self)(Classes.named("NSValue")?.pointer, ObjCRuntime.selector("valueWithRange:"), range)
+    }
+    private func unboxedRange(_ value: UnsafeMutableRawPointer) -> NSRange {
+        typealias Read = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer) -> NSRange
+        return unsafeBitCast(ObjCRuntime.msgSend, to: Read.self)(value, ObjCRuntime.selector("rangeValue"))
+    }
     @ObjCMethod("selectedRanges")
     func selectedRanges() -> NSObject {
-        typealias Make = @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer, NSRange) -> UnsafeMutableRawPointer?
-        let value = unsafeBitCast(ObjCRuntime.msgSend, to: Make.self)(Classes.named("NSValue")?.pointer, ObjCRuntime.selector("valueWithRange:"), selectedRange)
+        let value = boxedRange(selectedRange)
         let array = NSMutableArray.empty()
         Send.void(array.objcObject, "addObject:", value)
         return array
@@ -1541,8 +1581,7 @@ open class NSTextView: NSText {
     @ObjCMethod("setSelectedRanges:")
     func setSelectedRanges(_ ranges: NSObject?) {
         guard let first = ranges.flatMap({ Send.object($0.objcObject, "firstObject") }) else { return }
-        typealias Read = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer) -> NSRange
-        setSelectedRange(unsafeBitCast(ObjCRuntime.msgSend, to: Read.self)(first, ObjCRuntime.selector("rangeValue")))
+        setSelectedRange(unboxedRange(first))
     }
     @ObjCMethod("scrollRangeToVisible:")
     func scrollRangeToVisible(_ range: NSRange) {
