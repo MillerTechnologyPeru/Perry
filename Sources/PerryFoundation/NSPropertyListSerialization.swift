@@ -62,6 +62,7 @@ enum PropertyLists {
     /// An object as a property list value; nil if it is not one (NSNull,
     /// a non-string key, another class).
     static func value(_ object: id?) -> ArchiveValue? {
+        if let index = KeyedArchiverUID.index(object) { return .uid(index) }
         guard let object else { return nil }
         if let string = Strings.value(of: object) { return .string(string) }
         if ObjC.isKind(object, of: Numbers.numberClass) {
@@ -107,7 +108,7 @@ enum PropertyLists {
             return leaves ? ObjC.autorelease(ObjC.send(data, ObjC.selector("mutableCopy"))) : data
         case .string(let text): return leaves ? ObjC.autorelease(MutableStrings.make(text)) : Strings.autoreleased(text)
         case .uid(let index):
-            return Dictionaries.autoreleased([(key: Strings.autoreleased("CF$UID"), value: Numbers.make(nil, .signed(Int64(index)))!)])
+            return KeyedArchiverUID.autoreleased(index)
         case .array(let values):
             return Arrays.autoreleased(values.compactMap { object($0, mutability: mutability) },
                                        cls: containers ? UnsafeMutableRawPointer(Arrays.mutableClass) : nil)
@@ -1280,4 +1281,52 @@ public class NSKeyedArchiver: NSCoder {
 @ObjCConstants
 enum ArchiveKeys {
     static let NSKeyedArchiveRootObjectKey = "root"
+}
+
+/// A keyed archive's reference to one of its objects, as a property list
+/// read from the archive holds it: Darwin's is a CFKeyedArchiverUID, which
+/// is no dictionary and describes itself with its value.
+@ObjCClass("__NSCFKeyedArchiverUID")
+public class KeyedArchiverUID: NSObject {
+    nonisolated(unsafe) static var uidClass: Class!
+
+    final class Value {
+        let index: Int
+        init(_ index: Int) { self.index = index }
+    }
+
+    override public class func didDefineObjCClass(_ cls: ObjCClass) {
+        NSObject.registerObjCCategoryStorageAllocated(cls)
+        uidClass = cls.storage
+    }
+
+    static func autoreleased(_ index: Int) -> id? {
+        guard let object = Storage.allocate(UnsafeMutableRawPointer(uidClass)) else { return nil }
+        Storage.set(object, Value(index))
+        return ObjC.autorelease(object)
+    }
+
+    /// The value of a UID; nil for any other object.
+    static func index(_ object: id?) -> Int? {
+        guard let object, uidClass != nil, ObjC.isKind(object, of: uidClass) else { return nil }
+        return Storage.get(object, as: Value.self)?.index
+    }
+
+    private var index: Int { Storage.get(objcObject, as: Value.self)?.index ?? 0 }
+
+    @ObjCMethod("dealloc")
+    func dealloc() {
+        Storage.set(objcObject, nil)
+        ObjC.superDealloc(objcObject, from: Self.uidClass)
+    }
+
+    @ObjCMethod("description")
+    func description() -> String { "<CFKeyedArchiverUID \(objcObject) [0x0]>{value = \(index)}" }
+
+    @ObjCMethod("isEqual:")
+    func isEqual(_ other: ObjCObject?) -> Bool { Self.index(other?.objcObject) == index }
+
+    @ObjCMethod("hash") func hash() -> UInt { UInt(bitPattern: index) }
+
+    @ObjCMethod("copyWithZone:") func copy(zone: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? { ObjC.retain(objcObject) }
 }

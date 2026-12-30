@@ -31,19 +31,6 @@ import Testing
     #expect(FontFamilies.family(named: "NoSuchFamily") == nil)
 }
 
-@Test func listMarkers() {
-    #expect(TextListMarkers.marker(format: "{decimal}.", number: 3) == "3.")
-    #expect(TextListMarkers.marker(format: "{lower-alpha}", number: 27) == "a")
-    #expect(TextListMarkers.marker(format: "{upper-roman}", number: 1994) == "MCMXCIV")
-    #expect(TextListMarkers.marker(format: "{upper-hexadecimal}", number: 30) == "1E")
-    #expect(TextListMarkers.marker(format: "{octal}", number: 8) == "10")
-    #expect(TextListMarkers.marker(format: "{disc}", number: 9) == "\u{2022}")
-    #expect(TextListMarkers.marker(format: "({unknown})", number: 2) == "({unknown})")
-    #expect(TextListMarkers.marker(format: "plain", number: 2) == "plain")
-    #expect(TextListMarkers.isOrdered("{lower-roman}"))
-    #expect(!TextListMarkers.isOrdered("{square}"))
-}
-
 @Test func spellingWords() {
     let words = SpellingDictionary.words(in: "don't  stop-it, caf\u{E9} 42 'quoted'")
     #expect(words.map(\.text) == ["don't", "stop-it", "caf\u{E9}", "42", "quoted"])

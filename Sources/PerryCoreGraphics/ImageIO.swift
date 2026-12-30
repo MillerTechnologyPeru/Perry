@@ -20,7 +20,7 @@ enum ImageTypes {
         (ico, ["ico"]), (cur, ["cur"]), (icns, ["icns"]), (astc, ["astc"]),
     ]
     static let readable = readableFormats.map(\.type)
-    static let writable = [jpeg, png, gif]
+    static let writable = [jpeg, png, gif, tiff]
 
     /// The type the bytes start like.
     static func sniff(_ bytes: [UInt8]) -> String? {
@@ -490,6 +490,7 @@ final class DestinationState: @unchecked Sendable {
 
     func encode() -> [UInt8]? {
         guard let first = images.first else { return nil }
+        if type == ImageTypes.tiff { return tiffFile() }
         var out: UnsafeMutablePointer<UInt8>?
         var size = 0
         let ok: Int32
@@ -545,6 +546,53 @@ final class DestinationState: @unchecked Sendable {
         guard ok != 0, let out else { return nil }
         defer { free(out) }
         return Array(UnsafeBufferPointer(start: out, count: size))
+    }
+}
+
+extension DestinationState {
+    /// The images as a TIFF file, one directory each in their order:
+    /// little-endian, 8 bits a sample, RGB or RGB with its alpha multiplied
+    /// in, one strip, not compressed whatever compression is asked for, at
+    /// 72 pixels an inch.
+    func tiffFile() -> [UInt8] {
+        var file: [UInt8] = [0x49, 0x49, 42, 0, 0, 0, 0, 0]
+        func put16(_ value: Int, at offset: Int) { for byte in 0..<2 { file[offset + byte] = UInt8(truncatingIfNeeded: value >> (8 * byte)) } }
+        func put32(_ value: Int, at offset: Int) { for byte in 0..<4 { file[offset + byte] = UInt8(truncatingIfNeeded: value >> (8 * byte)) } }
+        func add16(_ value: Int) { file += [UInt8](repeating: 0, count: 2); put16(value, at: file.count - 2) }
+        func add32(_ value: Int) { file += [UInt8](repeating: 0, count: 4); put32(value, at: file.count - 4) }
+        var link = 4   // where the next directory's offset goes
+        for image in images {
+            let bitmap = image.bitmap
+            let samples = bitmap.isOpaque ? 3 : 4
+            let strip = file.count
+            if samples == 4 {
+                file += bitmap.pixels
+            } else {
+                file.reserveCapacity(file.count + bitmap.width * bitmap.height * 3)
+                for index in stride(from: 0, to: bitmap.pixels.count, by: 4) { file += bitmap.pixels[index..<index + 3] }
+            }
+            let stripLength = file.count - strip
+            if file.count % 2 == 1 { file.append(0) }
+            let bits = file.count
+            for _ in 0..<samples { add16(8) }
+            let resolution = file.count
+            add32(72); add32(1)
+            // Tag, type (3 a short, 4 a long, 5 a rational), count and the value or where it is.
+            var entries: [(tag: Int, type: Int, count: Int, value: Int)] = [
+                (256, 4, 1, bitmap.width), (257, 4, 1, bitmap.height), (258, 3, samples, bits), (259, 3, 1, 1), (262, 3, 1, 2),
+                (273, 4, 1, strip), (277, 3, 1, samples), (278, 4, 1, bitmap.height), (279, 4, 1, stripLength),
+                (282, 5, 1, resolution), (283, 5, 1, resolution), (284, 3, 1, 1), (296, 3, 1, 2),
+            ]
+            if samples == 4 { entries.append((338, 3, 1, 1)) }   // ExtraSamples: associated alpha
+            put32(file.count, at: link)
+            add16(entries.count)
+            for entry in entries {
+                add16(entry.tag); add16(entry.type); add32(entry.count); add32(entry.value)
+            }
+            link = file.count
+            add32(0)
+        }
+        return file
     }
 }
 

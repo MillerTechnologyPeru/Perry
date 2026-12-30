@@ -461,6 +461,8 @@ struct DelegateGraphicsOptions {
     var drawsBitmapRuns = true
     var headroom: Float = 1
     var interpolation: Int32 = 0
+    /// CGColorRenderingIntent, kept for a delegate to read: colors are not matched between spaces here.
+    var renderingIntent: Int32 = 0
 }
 
 final class DelegateDash {

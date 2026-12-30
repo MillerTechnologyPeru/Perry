@@ -270,6 +270,8 @@ PASSTHROUGH _shutdown, shutdown
 PASSTHROUGH _sleep, sleep
 PASSTHROUGH _srand, srand
 PASSTHROUGH _srandom, srandom
+PASSTHROUGH _initstate, initstate
+PASSTHROUGH _setstate, setstate
 PASSTHROUGH _stpcpy, stpcpy
 PASSTHROUGH _strftime, strftime
 PASSTHROUGH _strlcat, strlcat

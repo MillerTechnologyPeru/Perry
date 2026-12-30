@@ -17,6 +17,8 @@ open class AVSpeechSynthesisVoice: NSObject {
     @ObjCMethod("identifier") func voiceIdentifier() -> String { identifier }
     @ObjCMethod("name") func voiceName() -> String { name }
     @ObjCMethod("quality") func quality() -> Int { 1 }
+    /// AVSpeechSynthesisVoiceGender: Samantha, the one voice here, is female (2).
+    @ObjCMethod("gender") func gender() -> Int { 2 }
 
     @ObjCClassMethod("voiceWithLanguage:")
     static func voice(_ cls: ObjCClass, language: String?) -> AVSpeechSynthesisVoice {
@@ -107,6 +109,15 @@ open class AVSpeechSynthesizer: NSObject {
     @ObjCMethod("pauseSpeakingAtBoundary:") func pauseSpeaking(atBoundary boundary: Int) -> Bool { false }
     @ObjCMethod("continueSpeaking") func continueSpeaking() -> Bool { false }
     @ObjCMethod("stopSpeakingAtBoundary:") func stopSpeaking(atBoundary boundary: Int) -> Bool { false }
+
+    /// Nothing is said, so there is no sound to hand over: the callback gets
+    /// the one buffer that ends an utterance, of no frames.
+    @ObjCMethod("writeUtterance:toBufferCallback:")
+    func write(_ utterance: NSObject?, toBufferCallback callback: ObjCBlock?) {
+        guard let callback else { return }
+        let buffer = NSObject(AVAudioPCMBuffer.objCClass.pointer).newInstance()
+        callback.function(as: (@convention(c) (UnsafeMutableRawPointer, UnsafeMutableRawPointer) -> Void).self)(callback.object, buffer.objcObject)
+    }
 
     /// An utterance is "spoken" at once: its start and end are reported.
     @ObjCMethod("speakUtterance:")

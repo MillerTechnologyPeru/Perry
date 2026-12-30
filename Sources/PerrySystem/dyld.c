@@ -493,12 +493,34 @@ static void nearest_symbol(const void *header, intptr_t slide, const void *addre
 // Dl_info has the same layout on both. A Mach-O image is named by its path,
 // with the nearest symbol from its symbol table; anything else is glibc's to
 // describe.
+// The name a framework of the system gives itself (LC_ID_DYLIB), for one
+// loaded as a Mach-O from the Swift runtime's NativeFrameworks in place of
+// the system's: a program asking where AppKit's code is hears the system's
+// path, /System/Library/Frameworks/AppKit.framework/Versions/C/AppKit, as
+// on a Mac, not the file standing for it. NULL for any other image.
+static const char *system_install_name(const char *path, const void *header) {
+    if (!path || !strstr(path, "/NativeFrameworks/"))
+        return NULL;
+    const uint32_t *mach = header;
+    const uint8_t *command = (const uint8_t *)header + (mach[0] == 0xfeedfacf ? 32 : 28);
+    for (uint32_t i = 0; i < mach[4]; i++) {
+        const uint32_t *words = (const uint32_t *)command;
+        if (words[0] == 0xd /* LC_ID_DYLIB */) {
+            const char *name = (const char *)command + words[2];
+            return strncmp(name, "/System/Library/", 16) == 0 ? name : NULL;
+        }
+        command += words[1];
+    }
+    return NULL;
+}
+
 int darwin_dladdr(const void *address, Dl_info *info) DARWIN_SYMBOL(dladdr);
 int darwin_dladdr(const void *address, Dl_info *info) {
     pthread_mutex_lock(&lock);
     int index = image_containing(address);
     if (index >= 0) {
-        info->dli_fname = images[index].path;
+        const char *system = system_install_name(images[index].path, images[index].header);
+        info->dli_fname = system ? system : images[index].path;
         info->dli_fbase = (void *)images[index].header;
         info->dli_sname = NULL;
         info->dli_saddr = NULL;

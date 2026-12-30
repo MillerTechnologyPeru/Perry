@@ -898,8 +898,8 @@ final class UnarchiverState {
             let made = ObjC.send(allocated, ObjC.selector("initWithCoder:"), coder)
             if let made, KeyValueCoding.responds(made, ObjC.selector("awakeAfterUsingCoder:")),
                let replaced = ObjC.send(made, ObjC.selector("awakeAfterUsingCoder:"), coder), replaced != made {
-                ObjC.retain(replaced)
-                ObjC.release(made)
+                // The method consumes its receiver and returns an object
+                // the caller owns: the one it replaces is already released.
                 return replaced
             }
             return made

@@ -670,6 +670,16 @@ public func PMSetScale(_ format: Ref?, _ scale: Double) -> Int32 {
 @c(_PMPrinterCreateFromPrinterID)
 public func PMPrinterCreateFromPrinterID(_ id: Ref?) -> Ref? { nil }
 
+/// OSStatus PMServerCreatePrinterList(PMServer, CFArrayRef *): the print
+/// server's printers, of which there are none: an empty array, owned by
+/// the caller.
+@c(_PMServerCreatePrinterList)
+public func PMServerCreatePrinterList(_ server: Ref?, _ list: UnsafeMutablePointer<Ref?>?) -> Int32 {
+    guard let list else { return paramErr }
+    list.pointee = NSMutableArray.of([]).objCOwnedReturnValue()
+    return noErr
+}
+
 @c(_PMPrinterGetID)
 public func PMPrinterGetID(_ printer: Ref?) -> Ref? { nil }
 
