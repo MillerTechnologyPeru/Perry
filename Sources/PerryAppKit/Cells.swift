@@ -1331,6 +1331,9 @@ open class NSButtonCell: NSActionCell {
     override func cellSize() -> CGSize {
         let font = effectiveFont
         let text = Text.width(title, font: font)
+        if isCheckLike && (imagePosition == 4 || imagePosition == 5) {
+            return CGSize(width: max(18, text.rounded(.up)), height: 18 + Text.lineHeight(font))
+        }
         if isCheckLike { return CGSize(width: (text + 22).rounded(.up), height: 18) }
         if let image, title.isEmpty || imagePosition == 1 {
             return CGSize(width: image.size.width + (bordered ? 16 : 0), height: max(image.size.height, bordered ? 21 : 0))
@@ -1551,12 +1554,18 @@ open class NSButtonCell: NSActionCell {
         return titleFrame
     }
 
-    /// A check box or radio button, and its title to the right.
+    /// A check box or radio button with a side-by-side or stacked title.
     private func drawCheck(_ frame: CGRect, context: CGRef, bezelOnly: Bool) {
         // An image-only check box (NSImageOnly), as a table's check box
         // column has, is its box alone, centered.
         let imageOnly = imagePosition == 1
-        let box = CGRect(x: imageOnly ? (frame.midX - 7).rounded() : frame.minX + 2, y: frame.midY - 7, width: 14, height: 14)
+        let lineHeight = Text.lineHeight(effectiveFont)
+        let stacked = imagePosition == 4 || imagePosition == 5
+        // NSImageBelow and NSImageAbove follow the visual vertical axis.
+        let flipped = NSGraphicsContext.current?.flipped ?? false
+        let direction: CGFloat = (imagePosition == 4) == flipped ? 1 : -1
+        let box = CGRect(x: imageOnly || stacked ? (frame.midX - 7).rounded() : frame.minX + 2,
+                         y: frame.midY - 7 + (stacked ? direction * lineHeight / 2 : 0), width: 14, height: 14)
         let on = state != 0
         let radio = buttonType == 4
         let path = radio ? { () -> CGRef? in
@@ -1575,7 +1584,6 @@ open class NSButtonCell: NSActionCell {
                 CG.pathAddEllipseInRect(dot, nil, CGRect(x: box.midX - 3, y: box.midY - 3, width: 6, height: 6))
                 CG.fill(dot, NSColor.whiteColor(), in: context)
             } else {
-                let flipped = NSGraphicsContext.current?.flipped ?? false
                 func y(_ dy: CGFloat) -> CGFloat { box.midY + (flipped ? dy : -dy) }
                 CG.stroke(Arrows.polyline([CGPoint(x: box.minX + 3.5, y: y(0)), CGPoint(x: box.minX + 6, y: y(3)), CGPoint(x: box.maxX - 3, y: y(-3.5))]),
                           NSColor.whiteColor(), width: 1.8, in: context)
@@ -1585,11 +1593,13 @@ open class NSButtonCell: NSActionCell {
         var style = TextStyle()
         style.maximumLines = 1
         style.lineBreakMode = 4
-        let lineHeight = Text.lineHeight(effectiveFont)
+        if stacked { style.alignment = 1 }
         let runs = attributedTitle.map { Text.runs($0, font: effectiveFont, color: displayColor(nil)).runs }
             ?? [TextRun(text: title, font: effectiveFont, color: displayColor(nil))]
-        Text.drawFittingTitle(runs, in: CGRect(x: box.maxX + 5, y: frame.midY - lineHeight / 2,
-                                             width: max(0, frame.maxX - box.maxX - 5), height: lineHeight), style: style)
+        let titleFrame = stacked
+            ? CGRect(x: frame.minX, y: frame.midY - direction * 9 - lineHeight / 2, width: frame.width, height: lineHeight)
+            : CGRect(x: box.maxX + 5, y: frame.midY - lineHeight / 2, width: max(0, frame.maxX - box.maxX - 5), height: lineHeight)
+        Text.drawFittingTitle(runs, in: titleFrame, style: style)
     }
 }
 
