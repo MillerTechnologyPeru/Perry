@@ -146,6 +146,27 @@ reports:
     level: 2
     source: body
     notes: The three welcome illustrations render directly from the framework catalog. Set Up opened the empty account form and Command-Q exited cleanly. Task editing remains untested.
+  - pr: 1100
+    date: 2026-12-30
+    perry: "be11a6e3"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.9.3"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<flat runtime with local WidgetCenter test build>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: Arrow keys now move the caret and edits follow it in the Omni Account name field. Tested offline without submitting the form. Task editing remains untested.
 ---
 
 ### 4.9.3
@@ -238,3 +259,13 @@ After Continue, Continue and Set Up, I left the account form empty.
 Command-Q previously raised an exception for the missing NSMenuItem
 parentItem selector. With menu parent lookup implemented, the process
 returned zero. I did not sign in, start a trial or test task editing.
+
+### 4.9.3 field editing (#1100)
+
+I opened Set Up offline with the local WidgetCenter runtime from #1030.
+After typing `sample` in the Omni Account name field, I pressed Left
+twice and typed `x`. Previously this produced `samplex`. The caret now
+moves between the p and l and the field shows `sampxle`. Backspace,
+Right and forward Delete left `sampl`. Command-Q exited cleanly.
+
+I did not submit the form, start a trial or test task editing.
