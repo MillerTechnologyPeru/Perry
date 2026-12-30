@@ -313,20 +313,30 @@ open class NSDatePicker: NSControl {
         return true
     }
 
+    // Use calendar arithmetic so month ends and daylight saving transitions
+    // preserve the local time of the selected date.
+    private func dateStep(_ characters: String) -> (unit: UInt, value: Int)? {
+        let day: UInt = 1 << 4, month: UInt = 1 << 3
+        switch characters {
+        case "\u{f700}": return (day, 1)
+        case "\u{f701}": return (day, -1)
+        case "\u{f72c}": return (month, -1) // Page Up
+        case "\u{f72d}": return (month, 1)  // Page Down
+        default: return nil
+        }
+    }
+
     @ObjCMethod("keyDown:")
     override func keyDown(_ object: NSObject?) {
         if enabled, let cell = pickerCell, cell.showsDate, let event = object?.as(NSEvent.self),
            enterDate(event, in: cell) { return }
-        // Step by a calendar day, preserving local wall time across DST.
         if enabled, let cell = pickerCell, cell.showsDate, let date = cell.objectValue,
            date.responds(to: "timeIntervalSinceReferenceDate"), let event = object?.as(NSEvent.self),
-           event.characters == "\u{f700}" || event.characters == "\u{f701}" {
+           let step = dateStep(event.characters) {
             guard let calendar = cell.calendar?.objcObject ?? Send.object(Classes.named("NSCalendar")?.pointer, "currentCalendar") else { return }
             typealias Add = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UInt, Int, UnsafeMutableRawPointer, UInt) -> UnsafeMutableRawPointer?
             let add = unsafeBitCast(ObjCRuntime.msgSend, to: Add.self)
-            let step = event.characters == "\u{f700}" ? 1 : -1
-            let day: UInt = 1 << 4 // NSCalendarUnitDay
-            guard let result = add(calendar, ObjCRuntime.selector("dateByAddingUnit:value:toDate:options:"), day, step, date.objcObject, 0) else { return }
+            guard let result = add(calendar, ObjCRuntime.selector("dateByAddingUnit:value:toDate:options:"), step.unit, step.value, date.objcObject, 0) else { return }
             applyDate(NSObject(result), in: cell)
             return
         }
