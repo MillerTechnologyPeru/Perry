@@ -711,36 +711,61 @@ open class NSTextFieldCell: NSActionCell {
             return
         }
         let lines = Text.layout(runs, width: textRect.width > 0 ? textRect.width : .infinity, style: style)
+        // Measure the displayed runs, including secure fields' bullets.
+        func advanceTo(_ offset: Int, in line: Text.Line) -> CGFloat {
+            var remaining = offset
+            var advance: CGFloat = 0
+            for piece in line.pieces {
+                if remaining < piece.run.text.count {
+                    return advance + Text.width(String(piece.run.text.prefix(remaining)), font: piece.run.font)
+                }
+                advance += piece.width
+                remaining -= piece.run.text.count
+            }
+            return advance
+        }
+        func lineOrigin(_ row: Int) -> CGPoint {
+            let width = lines.isEmpty ? 0 : lines[row].width
+            let x = style.alignment == 2 ? textRect.maxX - width : style.alignment == 1 ? textRect.midX - width / 2 : textRect.minX
+            let top = CGFloat(row) * lineHeight
+            let y = NSGraphicsContext.current?.flipped == true ? textRect.minY + top : textRect.maxY - top - lineHeight
+            return CGPoint(x: x, y: y)
+        }
+        let selection = editing ? view?.as(NSTextField.self)?.fieldSelection : nil
+        if let selection, !selection.isEmpty, let context = NSGraphicsContext.currentCG {
+            CG.saveGState(context)
+            CG.clipToRect(context, textRect)
+            CG.setFill(context, NSColor.selectedTextBackgroundColor())
+            var start = 0
+            for (row, line) in lines.enumerated() {
+                let end = start + line.text.count
+                let range = selection.clamped(to: start..<end)
+                defer { start = end }
+                guard !range.isEmpty else { continue }
+                let origin = lineOrigin(row)
+                let left = advanceTo(range.lowerBound - start, in: line)
+                let right = advanceTo(range.upperBound - start, in: line)
+                CG.fillRect(context, CGRect(x: origin.x + left, y: origin.y, width: right - left, height: lineHeight))
+            }
+            CG.restoreGState(context)
+        }
         Text.draw(lines, in: textRect, style: style)
-        if editing, let context = NSGraphicsContext.currentCG {
+        if let selection, selection.isEmpty, let context = NSGraphicsContext.currentCG {
             var row = max(0, lines.count - 1)
             var advance = lines.last?.width ?? 0
-            if var remaining = view?.as(NSTextField.self)?.insertionPoint {
-                // Measure the displayed runs, including secure fields' bullets.
-                for (index, line) in lines.enumerated() {
-                    if remaining > line.text.count {
-                        remaining -= line.text.count
-                        continue
-                    }
-                    row = index
-                    advance = 0
-                    for piece in line.pieces {
-                        if remaining < piece.run.text.count {
-                            advance += Text.width(String(piece.run.text.prefix(remaining)), font: piece.run.font)
-                            break
-                        }
-                        advance += piece.width
-                        remaining -= piece.run.text.count
-                    }
-                    break
+            var remaining = selection.lowerBound
+            for (index, line) in lines.enumerated() {
+                if remaining > line.text.count {
+                    remaining -= line.text.count
+                    continue
                 }
+                row = index
+                advance = advanceTo(remaining, in: line)
+                break
             }
-            let width = lines.isEmpty ? 0 : lines[row].width
-            let origin = style.alignment == 2 ? textRect.maxX - width : style.alignment == 1 ? textRect.midX - width / 2 : textRect.minX
-            let x = origin + advance
-            let lineTop = CGFloat(row) * lineHeight
-            let flipped = NSGraphicsContext.current?.flipped ?? false
-            let y = flipped ? textRect.minY + lineTop : textRect.maxY - lineTop - lineHeight
+            let origin = lineOrigin(row)
+            let x = origin.x + advance
+            let y = origin.y
             CG.saveGState(context)
             CG.setFill(context, NSColor.textColor())
             CG.fillRect(context, CGRect(x: min(x, textRect.maxX - 1), y: y, width: 1, height: lineHeight))
