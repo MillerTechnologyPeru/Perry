@@ -267,6 +267,15 @@ open class NSDocument: NSObject {
 
     // MARK: Windows
 
+    /// Let each attached controller invalidate its own state without loading
+    /// a window or marking the document contents as edited.
+    @ObjCMethod("invalidateRestorableState")
+    func invalidateRestorableState() {
+        for controller in controllers {
+            Send.void(controller.objcObject, "invalidateRestorableState")
+        }
+    }
+
     private func synchronizeWindowTitles() {
         for controller in controllers {
             Send.void(controller.objcObject, "synchronizeWindowTitleWithDocumentName")
