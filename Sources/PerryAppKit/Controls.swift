@@ -1581,3 +1581,31 @@ open class NSSwitch: NSControl {
         CG.fill(CG.roundedRect(knob, radius: knob.height / 2), NSColor(white: 1, alpha: enabled ? 1 : 0.7), in: context)
     }
 }
+
+/// Configuration shared by rule editors and predicate editors. The row
+/// controls themselves are not yet drawn.
+@ObjCClass("NSRuleEditor")
+open class NSRuleEditor: NSControl {
+    private let delegateReference = WeakObject()
+    private var allowsEmpty = false
+    private var editable = true
+    private var nesting: UInt = 0
+    private var height: CGFloat = 25
+
+    public required init() { super.init() }
+    @ObjCMethod("initWithFrame:")
+    public required init(frame: CGRect) { super.init(frame: frame) }
+    @ObjCMethod("initWithCoder:")
+    public required init(coder: NSObject?) { super.init(coder: coder) }
+
+    @ObjCMethod("delegate") func delegate() -> NSObject? { delegateReference.object.map(NSObject.init) }
+    @ObjCMethod("setDelegate:") func setDelegate(_ value: NSObject?) { delegateReference.object = value?.objcObject }
+    @ObjCMethod("canRemoveAllRows") func canRemoveAllRows() -> Bool { allowsEmpty }
+    @ObjCMethod("setCanRemoveAllRows:") func setCanRemoveAllRows(_ value: Bool) { allowsEmpty = value }
+    @ObjCMethod("isEditable") func isEditable() -> Bool { editable }
+    @ObjCMethod("setEditable:") func setEditable(_ value: Bool) { editable = value }
+    @ObjCMethod("nestingMode") func nestingMode() -> UInt { nesting }
+    @ObjCMethod("setNestingMode:") func setNestingMode(_ value: UInt) { nesting = value }
+    @ObjCMethod("rowHeight") func rowHeight() -> CGFloat { height }
+    @ObjCMethod("setRowHeight:") func setRowHeight(_ value: CGFloat) { height = value }
+}
