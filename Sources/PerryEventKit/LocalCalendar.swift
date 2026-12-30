@@ -167,6 +167,21 @@ final class LocalCalendar: Sendable {
 }
 
 extension LocalCalendar.Item {
+    // Editors can hide the time controls while retaining their values.
+    // Cover every selected local day, preserving an already exclusive end.
+    mutating func normalizeAllDayDates() -> Bool {
+        guard allDay else { return true }
+        guard let start, let end, start.isFinite, end.isFinite, start <= end else { return false }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone.flatMap { TimeZone(identifier: $0) } ?? .current
+        let first = calendar.startOfDay(for: Date(timeIntervalSince1970: start))
+        let finish = Date(timeIntervalSince1970: end)
+        guard let last = calendar.dateInterval(of: .day, for: finish) else { return false }
+        self.start = first.timeIntervalSince1970
+        self.end = finish == last.start && finish > first ? end : last.end.timeIntervalSince1970
+        return true
+    }
+
     var valid: Bool {
         guard let start, let end, start.isFinite, end.isFinite, start < end else { return false }
         if let alarmOffsets, !alarmOffsets.allSatisfy(\.isFinite) { return false }
