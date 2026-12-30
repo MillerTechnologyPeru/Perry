@@ -378,6 +378,26 @@ reports:
     level: 3
     source: body
     notes: Selecting Imported Calendar in Preferences showed two local events in the agenda. Selecting December 31 narrowed the list to one event. Import is read-only and event details did not open.
+  - pr: 1091
+    date: 2026-12-30
+    perry: "50f678e3"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_EVENTKIT_ICS=<absolute path to a local .ics file>"
+    level: 3
+    source: body
+    notes: Clicking agenda rows opened event details with local times, location and notes. The first popover had extra blank space. Calendar import remains read-only.
 ---
 
 ## December 29
@@ -645,3 +665,18 @@ the store remains restricted.
 The Intel `eventkit_import.m` fixture uses `Tests/Fixtures/eventkit_import.ics`
 to check leap-day ranges, sorting, escaped and folded text, and read-only
 access. Its dates differ from the two December events used in the UI.
+
+## Agenda details in #1091
+
+I ran the x86_64 app offline with Imported Calendar already selected in a
+pinned profile. Clicking Design review opened its December 30 details,
+including Studio, 11 AM to noon and the note Review the draft.
+Clicking Market visit showed December 31 from noon to 1 PM without the
+other event’s notes. Switching back restored the first event’s details.
+
+A second profile used an HTML description. The popover showed Café & tea
+and Review the draft on separate lines. The first popover was much taller
+than its contents. Reopening it reduced the blank space but wrapped the
+title onto two lines. The HTML reader extracts visible UTF-8 or UTF-16
+text and does not reproduce rich styling. The read-only import and
+recurrence limits from #1090 still apply.
