@@ -100,10 +100,13 @@ open class EKEventStore: NSObject {
     func eventsMatching(_ predicate: NSPredicate) -> NSArray {
         let results = NSMutableArray.make()
         if let local = LocalCalendar.shared {
-            for item in local.events().sorted(by: { ($0.start ?? 0) < ($1.start ?? 0) }) {
+            let lower = QueryDates.get(predicate.objcObject, QueryDates.startKey).map { NSDate($0).interval() }
+            let upper = QueryDates.get(predicate.objcObject, QueryDates.endKey).map { NSDate($0).interval() }
+            for item in local.events(from: lower, to: upper).sorted(by: { ($0.start ?? 0) < ($1.start ?? 0) }) {
                 let event = EKEvent()
                 event.owner = self
                 event.item = item
+                event.originalStart = item.start
                 event.saved = true
                 event.selectedCalendar = EKCalendar.local
                 if predicate.matches(event) { results.add(event) }
@@ -165,12 +168,19 @@ open class EKEventStore: NSObject {
 
     private func persist(_ event: EKEvent, remove: Bool, span: Int, commit: Bool,
                          error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Bool {
-        guard commit, span == 0, let local = LocalCalendar.shared,
+        guard commit, span == 0, !event.invalidRecurrence, let local = LocalCalendar.shared,
               event.owner?.objcObject == objcObject, event.selectedCalendar?.objcObject == EKCalendar.local.objcObject,
-              let item = event.item, local.store(item, existing: event.saved, remove: remove) else {
+              var item = event.item else {
             error?.pointee = NSError.make(domain: "EKErrorDomain", code: 1, userInfo: nil).objCReturnValue()
             return false
         }
+        // An unsaved time change must not redirect a removal to a different day.
+        if remove { item.start = event.originalStart }
+        guard local.store(item, existing: event.saved, remove: remove) else {
+            error?.pointee = NSError.make(domain: "EKErrorDomain", code: 1, userInfo: nil).objCReturnValue()
+            return false
+        }
+        event.originalStart = item.start
         event.saved = !remove
         if remove { event.owner = nil }
         NSNotificationCenter.defaultCenter().post("EKEventStoreChangedNotification", object: self)
@@ -216,6 +226,8 @@ class NSPredicate: NSObject {
 
 @ObjCWrapper("NSArray")
 class NSArray: NSObject {
+    @ObjCMethod("count") func count() -> UInt
+    @ObjCMethod("firstObject") func first() -> NSObject?
     @ObjCMethod("containsObject:") func contains(_ object: NSObject) -> Bool
     @ObjCClassMethod("array") static func empty() -> NSArray
 }
@@ -268,6 +280,18 @@ open class EKRecurrenceEnd: NSObject {
     var until: Double?
 
     @ObjCMethod("init") public required override init() { super.init() }
+    @ObjCClassMethod("recurrenceEndWithEndDate:")
+    static func ending(_ date: NSDate) -> EKRecurrenceEnd {
+        let end = EKRecurrenceEnd()
+        end.until = date.interval()
+        return end
+    }
+    @ObjCClassMethod("recurrenceEndWithOccurrenceCount:")
+    static func endingAfter(_ count: Int) -> EKRecurrenceEnd {
+        let end = EKRecurrenceEnd()
+        end.count = count > 0 ? count : -1
+        return end
+    }
     @ObjCMethod("occurrenceCount") func occurrenceCount() -> Int { count }
     @ObjCMethod("endDate") func endDate() -> NSDate? { until.map { NSDate.date($0) } }
 }
@@ -286,6 +310,12 @@ open class EKRecurrenceRule: NSObject {
     var rule: ICalendar.Rule?
 
     @ObjCMethod("init") public required override init() { super.init() }
+    @ObjCMethod("initRecurrenceWithFrequency:interval:end:")
+    public required init(frequency: Int, interval: Int, end: EKRecurrenceEnd?) {
+        super.init()
+        rule = ICalendar.Rule.local(frequency: frequency, interval: interval,
+                                    count: end?.count ?? 0, until: end?.until)
+    }
     @ObjCMethod("frequency") func frequency() -> Int { rule?.frequency.rawValue ?? 0 }
     @ObjCMethod("interval") func interval() -> Int { rule?.interval ?? 1 }
     @ObjCMethod("recurrenceEnd") func recurrenceEnd() -> EKRecurrenceEnd? {
@@ -323,6 +353,7 @@ open class EKEvent: NSObject {
     var owner: EKEventStore?
     var selectedCalendar: EKCalendar?
     var saved = false
+    var originalStart: Double?
 
     @ObjCClassMethod("eventWithEventStore:")
     static func newEvent(_ store: EKEventStore) -> EKEvent {
@@ -356,15 +387,23 @@ open class EKEvent: NSObject {
     @ObjCMethod("endDate") func end() -> NSDate? { (item?.end ?? record?.end).map { NSDate.date($0) } }
     @ObjCMethod("isDetached") func isDetached() -> Bool { record?.originalStart != nil }
     @ObjCMethod("occurrenceDate") func occurrenceDate() -> NSDate? {
-        (record?.originalStart ?? item?.start ?? record?.start).map { NSDate.date($0) }
+        (record?.originalStart ?? originalStart ?? item?.start ?? record?.start).map { NSDate.date($0) }
     }
     @ObjCMethod("isAllDay") func allDay() -> Bool { item?.allDay ?? record?.allDay ?? false }
     @ObjCMethod("hasAttendees") func hasAttendees() -> Bool { false }
     @ObjCMethod("participationStatus") func participation() -> Int { 0 }
     @ObjCMethod("hasAlarms") func hasAlarms() -> Bool { false }
-    @ObjCMethod("hasRecurrenceRules") func repeats() -> Bool { record?.rule != nil }
+    var invalidRecurrence = false
+    @ObjCMethod("setRecurrenceRules:")
+    func setRules(_ rules: NSArray?) {
+        let count = rules?.count() ?? 0
+        let rule = rules?.first()?.as(EKRecurrenceRule.self)?.rule
+        invalidRecurrence = count > 1 || (count == 1 && rule == nil)
+        item?.rule = rule
+    }
+    @ObjCMethod("hasRecurrenceRules") func repeats() -> Bool { item?.rule != nil || record?.rule != nil }
     @ObjCMethod("recurrenceRules") func recurrenceRules() -> NSArray? {
-        guard let rule = record?.rule else { return nil }
+        guard let rule = item?.rule ?? record?.rule else { return nil }
         let result = NSMutableArray.make()
         let item = EKRecurrenceRule()
         item.rule = rule
