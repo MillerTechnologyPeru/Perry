@@ -629,6 +629,27 @@ reports:
     level: 3
     source: body
     notes: The agenda showed a rescheduled Wednesday meeting and the unchanged Monday meeting. The cancelled Thursday meeting was absent. Import remains read-only.
+  - pr: 1119
+    date: 2026-12-30
+    perry: "8bbf17e2"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_EVENTKIT_LOCAL_DIR=<absolute path to a dedicated private directory>"
+      - "TZ=America/New_York"
+    level: 3
+    source: body
+    notes: A single local event saves, survives relaunch and can be deleted from the agenda menu. The editor displays UTC and the popover delete button misses clicks.
 ---
 
 ## December 29
@@ -1080,3 +1101,26 @@ The Intel EventKit checks also covered an all-day move beyond the end
 of a series and a move across query dates. Import remains read-only.
 Series with conflicting changes to one occurrence, more than 512
 exceptions or RANGE=THISANDFUTURE remain unsupported.
+
+## Creating local events (#1119)
+
+For this offline Intel run I set PERRY_EVENTKIT_LOCAL_DIR to an empty,
+private directory inside the test container. Use an existing absolute
+directory owned by the current user with no group or other write access.
+Leave PERRY_EVENTKIT_ICS unset. Setting it selects read-only import
+instead. Neither mode accesses system calendar accounts.
+
+With Local Calendar selected, I clicked the plus button. The New Event
+prompt now fits beside the calendar picker. I entered Planning and Studio,
+left Repeat and Alert at None and clicked Save Event. The agenda showed
+Planning from 9 to 10 AM. After quitting and launching again with the
+same directory, the event popover showed the title, location and time.
+
+I selected Delete from the agenda context menu and confirmed Delete This
+Event. The agenda cleared and the local perry-events-v1.json file contained
+an empty array. A separate Intel fixture also updated an event in place.
+
+The date fields show UTC while the agenda uses local time. Clicking the
+popover delete icon hit the surrounding clip view. Local writes support
+individual events with immediate commits. Recurring event creation,
+alarms and calendar sync remain unsupported.

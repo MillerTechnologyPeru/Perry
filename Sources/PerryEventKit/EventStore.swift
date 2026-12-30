@@ -18,6 +18,7 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
     EventQueue.async = unsafeBitCast(async, to: EventQueue.Async.self)
     EventQueue.queue = unsafeBitCast(global, to: EventQueue.Global.self)(0, 0)
     _ = EKEventStore.snapshot
+    _ = LocalCalendar.shared
     return EventQueue.queue != nil
 }
 
@@ -60,23 +61,23 @@ private enum QueryDates {
     nonisolated(unsafe) static let endKey = Pointer.allocate(byteCount: 1, alignment: 1)
 }
 
-// Read access applies only to an explicitly supplied local snapshot. Its
-// calendar is read-only, and no reminders or system accounts are exposed.
+// Only explicit local sources are exposed, never system accounts or reminders.
 @ObjCClass("EKEventStore")
 open class EKEventStore: NSObject {
     static let snapshot = ICalendar.load()
+    static var available: Bool { snapshot != nil || LocalCalendar.shared != nil }
 
     @ObjCClassMethod("authorizationStatusForEntityType:")
-    static func status(_ entity: UInt) -> Int { entity == 0 && snapshot != nil ? 3 : 1 }
+    static func status(_ entity: UInt) -> Int { entity == 0 && available ? 3 : 1 }
 
     @ObjCMethod("requestAccessToEntityType:completion:")
     func request(_ entity: UInt, _ completion: ObjCBlock?) { EventQueue.reply(completion, granted: Self.status(entity) == 3) }
 
     @ObjCMethod("requestFullAccessToEventsWithCompletion:")
-    func events(_ completion: ObjCBlock?) { EventQueue.reply(completion, granted: Self.snapshot != nil) }
+    func events(_ completion: ObjCBlock?) { EventQueue.reply(completion, granted: Self.available) }
 
     @ObjCMethod("requestWriteOnlyAccessToEventsWithCompletion:")
-    func writeOnly(_ completion: ObjCBlock?) { EventQueue.reply(completion, granted: false) }
+    func writeOnly(_ completion: ObjCBlock?) { EventQueue.reply(completion, granted: LocalCalendar.shared != nil) }
 
     @ObjCMethod("requestFullAccessToRemindersWithCompletion:")
     func reminders(_ completion: ObjCBlock?) { EventQueue.reply(completion, granted: false) }
@@ -84,7 +85,7 @@ open class EKEventStore: NSObject {
     // Clients can query the store before their authorization callback runs.
     @ObjCMethod("predicateForEventsWithStartDate:endDate:calendars:")
     func predicate(_ start: NSDate, _ end: NSDate, _ calendars: NSArray?) -> NSPredicate {
-        guard Self.snapshot != nil, start.interval() < end.interval(),
+        guard Self.available, start.interval() < end.interval(),
               calendars?.contains(EKCalendar.local) ?? true else { return NSPredicate.make(value: false) }
         let arguments = NSMutableArray.make()
         arguments.add(end)
@@ -97,8 +98,19 @@ open class EKEventStore: NSObject {
 
     @ObjCMethod("eventsMatchingPredicate:")
     func eventsMatching(_ predicate: NSPredicate) -> NSArray {
-        guard let snapshot = Self.snapshot else { return NSArray.empty() }
         let results = NSMutableArray.make()
+        if let local = LocalCalendar.shared {
+            for item in local.events().sorted(by: { ($0.start ?? 0) < ($1.start ?? 0) }) {
+                let event = EKEvent()
+                event.owner = self
+                event.item = item
+                event.saved = true
+                event.selectedCalendar = EKCalendar.local
+                if predicate.matches(event) { results.add(event) }
+            }
+            return results
+        }
+        guard let snapshot = Self.snapshot else { return results }
         let records: [ICalendar.Event]
         if let start = QueryDates.get(predicate.objcObject, QueryDates.startKey),
            let end = QueryDates.get(predicate.objcObject, QueryDates.endKey) {
@@ -125,17 +137,74 @@ open class EKEventStore: NSObject {
 
     @ObjCMethod("calendarWithIdentifier:")
     func calendar(_ id: String) -> EKCalendar? {
-        Self.snapshot != nil && id == EKCalendar.local.identifier() ? EKCalendar.local : nil
+        Self.available && id == EKCalendar.local.identifier() ? EKCalendar.local : nil
     }
 
     @ObjCMethod("defaultCalendarForNewEvents")
-    func defaultCalendar() -> NSObject? { nil }
+    func defaultCalendar() -> EKCalendar? { LocalCalendar.shared == nil ? nil : EKCalendar.local }
+
+    @ObjCMethod("saveEvent:span:error:")
+    func save(_ event: EKEvent, span: Int, error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Bool {
+        save(event, span: span, commit: true, error: error)
+    }
+
+    @ObjCMethod("removeEvent:span:error:")
+    func remove(_ event: EKEvent, span: Int, error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Bool {
+        remove(event, span: span, commit: true, error: error)
+    }
+
+    @ObjCMethod("saveEvent:span:commit:error:")
+    func save(_ event: EKEvent, span: Int, commit: Bool, error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Bool {
+        persist(event, remove: false, span: span, commit: commit, error: error)
+    }
+
+    @ObjCMethod("removeEvent:span:commit:error:")
+    func remove(_ event: EKEvent, span: Int, commit: Bool, error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Bool {
+        persist(event, remove: true, span: span, commit: commit, error: error)
+    }
+
+    private func persist(_ event: EKEvent, remove: Bool, span: Int, commit: Bool,
+                         error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Bool {
+        guard commit, span == 0, let local = LocalCalendar.shared,
+              event.owner?.objcObject == objcObject, event.selectedCalendar?.objcObject == EKCalendar.local.objcObject,
+              let item = event.item, local.store(item, existing: event.saved, remove: remove) else {
+            error?.pointee = NSError.make(domain: "EKErrorDomain", code: 1, userInfo: nil).objCReturnValue()
+            return false
+        }
+        event.saved = !remove
+        if remove { event.owner = nil }
+        NSNotificationCenter.defaultCenter().post("EKEventStoreChangedNotification", object: self)
+        return true
+    }
 
     @ObjCMethod("reset")
     func reset() {}
 
     @ObjCMethod("refreshSourcesIfNecessary")
     func refresh() {}
+}
+
+@ObjCWrapper("NSNotificationCenter")
+class NSNotificationCenter: NSObject {
+    @ObjCClassMethod("defaultCenter") static func defaultCenter() -> NSNotificationCenter
+    @ObjCMethod("postNotificationName:object:") func post(_ name: String, object: NSObject?)
+}
+
+@ObjCWrapper("NSError")
+class NSError: NSObject {
+    @ObjCClassMethod("errorWithDomain:code:userInfo:") static func make(domain: String, code: Int, userInfo: NSObject?) -> NSError
+}
+
+@ObjCWrapper("NSURL")
+class NSURL: NSObject {
+    @ObjCClassMethod("URLWithString:") static func make(string: String) -> NSURL?
+    @ObjCMethod("absoluteString") func absoluteString() -> String?
+}
+
+@ObjCWrapper("NSTimeZone")
+class NSTimeZone: NSObject {
+    @ObjCClassMethod("timeZoneWithName:") static func named(_ name: String) -> NSTimeZone?
+    @ObjCMethod("name") func name() -> String?
 }
 
 @ObjCWrapper("NSPredicate")
@@ -182,14 +251,14 @@ open class EKCalendar: NSObject {
     private let origin = EKSource()
 
     @ObjCMethod("init") public required override init() { super.init() }
-    @ObjCMethod("title") func title() -> String { "Imported Calendar" }
-    @ObjCMethod("calendarIdentifier") func identifier() -> String { "perry.local.ics" }
+    @ObjCMethod("title") func title() -> String { writable() ? "Local Calendar" : "Imported Calendar" }
+    @ObjCMethod("calendarIdentifier") func identifier() -> String { writable() ? "perry.local.events" : "perry.local.ics" }
     @ObjCMethod("source") func source() -> EKSource { origin }
     @ObjCMethod("color") func color() -> NSColor { NSColor.blue() }
     @ObjCMethod("type") func type() -> Int { 0 }
     @ObjCMethod("allowedEntityTypes") func types() -> UInt { 1 }
-    @ObjCMethod("allowsContentModifications") func writable() -> Bool { false }
-    @ObjCMethod("isImmutable") func immutable() -> Bool { true }
+    @ObjCMethod("allowsContentModifications") func writable() -> Bool { LocalCalendar.shared != nil }
+    @ObjCMethod("isImmutable") func immutable() -> Bool { !writable() }
     @ObjCMethod("isSubscribed") func subscribed() -> Bool { false }
 }
 
@@ -250,22 +319,46 @@ open class EKRecurrenceRule: NSObject {
 @ObjCClass("EKEvent")
 open class EKEvent: NSObject {
     var record: ICalendar.Event?
+    var item: LocalCalendar.Item?
+    var owner: EKEventStore?
+    var selectedCalendar: EKCalendar?
+    var saved = false
+
+    @ObjCClassMethod("eventWithEventStore:")
+    static func newEvent(_ store: EKEventStore) -> EKEvent {
+        let event = EKEvent()
+        event.owner = store
+        event.item = LocalCalendar.Item()
+        return event
+    }
+
+    @ObjCMethod("setCalendar:") func setCalendar(_ value: EKCalendar?) { selectedCalendar = value }
+    @ObjCMethod("setTitle:") func setTitle(_ value: String?) { item?.title = value ?? "" }
+    @ObjCMethod("setLocation:") func setLocation(_ value: String?) { item?.location = value }
+    @ObjCMethod("setNotes:") func setNotes(_ value: String?) { item?.notes = value }
+    @ObjCMethod("setStartDate:") func setStart(_ value: NSDate?) { item?.start = value?.interval() }
+    @ObjCMethod("setEndDate:") func setEnd(_ value: NSDate?) { item?.end = value?.interval() }
+    @ObjCMethod("setAllDay:") func setAllDay(_ value: Bool) { item?.allDay = value }
+    @ObjCMethod("setTimeZone:") func setTimeZone(_ value: NSTimeZone?) { item?.zone = value?.name() }
+    @ObjCMethod("timeZone") func timeZone() -> NSTimeZone? { item?.zone.flatMap { NSTimeZone.named($0) } }
+    @ObjCMethod("setURL:") func setURL(_ value: NSURL?) { item?.url = value?.absoluteString() }
+    @ObjCMethod("alarms") func alarms() -> NSArray? { nil }
 
     @ObjCMethod("init") public required override init() { super.init() }
-    @ObjCMethod("calendar") func calendar() -> EKCalendar { EKCalendar.local }
-    @ObjCMethod("eventIdentifier") func identifier() -> String? { record?.id }
-    @ObjCMethod("calendarItemIdentifier") func itemID() -> String? { record?.id }
-    @ObjCMethod("title") func title() -> String? { record?.title }
-    @ObjCMethod("location") func location() -> String? { record?.location }
-    @ObjCMethod("notes") func notes() -> String? { record?.notes }
-    @ObjCMethod("hasNotes") func hasNotes() -> Bool { record?.notes != nil }
-    @ObjCMethod("startDate") func start() -> NSDate? { record.map { NSDate.date($0.start) } }
-    @ObjCMethod("endDate") func end() -> NSDate? { record.map { NSDate.date($0.end) } }
+    @ObjCMethod("calendar") func calendar() -> EKCalendar? { record != nil ? EKCalendar.local : selectedCalendar }
+    @ObjCMethod("eventIdentifier") func identifier() -> String? { saved ? item?.id : record?.id }
+    @ObjCMethod("calendarItemIdentifier") func itemID() -> String? { identifier() }
+    @ObjCMethod("title") func title() -> String? { item?.title ?? record?.title }
+    @ObjCMethod("location") func location() -> String? { item?.location ?? record?.location }
+    @ObjCMethod("notes") func notes() -> String? { item?.notes ?? record?.notes }
+    @ObjCMethod("hasNotes") func hasNotes() -> Bool { (item?.notes ?? record?.notes) != nil }
+    @ObjCMethod("startDate") func start() -> NSDate? { (item?.start ?? record?.start).map { NSDate.date($0) } }
+    @ObjCMethod("endDate") func end() -> NSDate? { (item?.end ?? record?.end).map { NSDate.date($0) } }
     @ObjCMethod("isDetached") func isDetached() -> Bool { record?.originalStart != nil }
     @ObjCMethod("occurrenceDate") func occurrenceDate() -> NSDate? {
-        record.map { NSDate.date($0.originalStart ?? $0.start) }
+        (record?.originalStart ?? item?.start ?? record?.start).map { NSDate.date($0) }
     }
-    @ObjCMethod("isAllDay") func allDay() -> Bool { record?.allDay ?? false }
+    @ObjCMethod("isAllDay") func allDay() -> Bool { item?.allDay ?? record?.allDay ?? false }
     @ObjCMethod("hasAttendees") func hasAttendees() -> Bool { false }
     @ObjCMethod("participationStatus") func participation() -> Int { 0 }
     @ObjCMethod("hasAlarms") func hasAlarms() -> Bool { false }
@@ -278,6 +371,6 @@ open class EKEvent: NSObject {
         result.add(item)
         return result
     }
-    @ObjCMethod("URL") func url() -> NSObject? { nil }
+    @ObjCMethod("URL") func url() -> NSURL? { item?.url.flatMap { NSURL.make(string: $0) } }
     @ObjCMethod("status") func status() -> Int { 0 }
 }
