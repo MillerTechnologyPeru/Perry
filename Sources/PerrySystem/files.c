@@ -2687,6 +2687,27 @@ char *darwin_tmpnam(char *buffer) {
 // Map Darwin disk policy hints to the Linux task's I/O class. Linux
 // children inherit their creator's priority. Never change a host process
 // group, which can include the program that launched Perry.
+int darwin_getiopolicy_np(int type, int scope) DARWIN_SYMBOL(getiopolicy_np);
+int darwin_getiopolicy_np(int type, int scope) {
+    if (type != 0 || (scope != 0 && scope != 1)) {
+        errno = EINVAL;
+        return -1;
+    }
+#ifdef SYS_ioprio_get
+    int priority = (int)syscall(SYS_ioprio_get, IOPRIO_WHO_PROCESS, scope ? 0 : getpid());
+    if (priority < 0) return -1;
+    switch (IOPRIO_PRIO_CLASS(priority)) {
+    case IOPRIO_CLASS_NONE: return 0;
+    case IOPRIO_CLASS_IDLE: return 3;
+    case IOPRIO_CLASS_BE: return IOPRIO_PRIO_DATA(priority) == 7 ? 2 : 1;
+    default: return 1;
+    }
+#else
+    errno = ENOTSUP;
+    return -1;
+#endif
+}
+
 int darwin_setiopolicy_np(int type, int scope, int policy) DARWIN_SYMBOL(setiopolicy_np);
 int darwin_setiopolicy_np(int type, int scope, int policy) {
     if (type != 0 || (scope != 0 && scope != 1) || policy < 0 || policy > 3) {

@@ -596,6 +596,12 @@ open class NSWorkspace: NSObject {
         urlForApplication(withBundleIdentifier: identifier)?.as(NSURL.self)?.path()
     }
     @ObjCMethod("URLForApplicationToOpenURL:") func urlForApplication(toOpen url: NSObject?) -> NSObject? { nil }
+    // There is no Launch Services database of content type handlers.
+    // Match the URL lookup above when no application is registered.
+    @ObjCMethod("URLForApplicationToOpenContentType:")
+    func urlForApplication(toOpenContentType type: NSObject?) -> NSObject? { nil }
+    @ObjCMethod("URLsForApplicationsToOpenContentType:")
+    func urlsForApplications(toOpenContentType type: NSObject?) -> NSObject { NSMutableArray.of([]) }
     @ObjCMethod("fullPathForApplication:") func fullPath(forApplication name: String?) -> String? { nil }
     @ObjCMethod("runningApplications") func runningApplications() -> NSObject { NSMutableArray.of([NSRunningApplication.currentApplication()]) }
     @ObjCMethod("frontmostApplication") func frontmostApplication() -> NSObject? { NSRunningApplication.currentApplication() }
