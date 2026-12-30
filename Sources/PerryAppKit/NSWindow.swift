@@ -715,15 +715,21 @@ open class NSWindow: NSResponder {
            let manager = Send.object(delegateObject, "windowWillReturnUndoManager:", objcObject) {
             return NSObject(manager)
         }
-        if Send.responds(windowControllerObject, "document"),
-           let document = Send.object(windowControllerObject, "document"), Send.responds(document, "undoManager") {
-            return Send.object(document, "undoManager").map(NSObject.init)
+        if let document = windowDocument(), Send.responds(document.objcObject, "undoManager") {
+            return Send.object(document.objcObject, "undoManager").map(NSObject.init)
         }
         if localUndoManager == nil,
            let manager = Send.object(Send.object(ObjCRuntime.classObject("NSUndoManager"), "alloc"), "init") {
             localUndoManager = NSObject(objcObject: manager, ownership: .adopt)
         }
         return localUndoManager
+    }
+
+    /// A utility window may have no controller or one without a document.
+    @ObjCMethod("document")
+    func windowDocument() -> NSObject? {
+        guard Send.responds(windowControllerObject, "document") else { return nil }
+        return Send.object(windowControllerObject, "document").map(NSObject.init)
     }
 
     @ObjCMethod("windowController") func windowController() -> NSObject? { windowControllerObject.map(NSObject.init) }
@@ -1279,6 +1285,15 @@ open class NSWindow: NSResponder {
         objcObject.storeBytes(of: UInt8(prevents ? 0 : 1), toByteOffset: Self.allowsTerminationWhenModalOffset, as: UInt8.self)
     }
     @ObjCMethod("parentWindow") func parentWindow() -> NSObject? { popoverParent }
+    // A drawer keeps its parent window. Keep the reverse links weak.
+    var attachedDrawers: [WeakObject] = []
+
+    @ObjCMethod("drawers")
+    func drawers() -> NSObject {
+        attachedDrawers.removeAll { $0.object == nil }
+        return NSMutableArray.of(attachedDrawers.compactMap { $0.object.map(NSObject.init) })
+    }
+
     @ObjCMethod("childWindows") func childWindows() -> NSObject { NSMutableArray.empty() }
     @ObjCMethod("addChildWindow:ordered:") func addChildWindow(_ window: NSObject?, ordered: Int) {}
     @ObjCMethod("removeChildWindow:") func removeChildWindow(_ window: NSObject?) {}
