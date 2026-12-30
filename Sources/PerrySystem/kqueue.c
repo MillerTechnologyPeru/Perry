@@ -224,6 +224,13 @@ enum {
     NOTE_LINK_ = 16, NOTE_RENAME_ = 32, NOTE_REVOKE_ = 64
 };
 
+// Suspend readiness, not the inotify watch. Writes must accumulate until
+// EV_ENABLE, without waking a thread waiting for a different knote.
+static int update_vnode(queue *q, entry *e, int operation) {
+    struct epoll_event event = { .events = e->enabled ? EPOLLIN : 0, .data.u64 = tag(TAG_VNODE, e->timer) };
+    return epoll_ctl(q->epoll, operation, e->timer, &event) ? errno : 0;
+}
+
 // Follow the open descriptor, including files already unlinked by the caller.
 // Separate instances keep independent registrations for aliases of one inode.
 static int watch_vnode(queue *q, entry *e) {
@@ -232,7 +239,8 @@ static int watch_vnode(queue *q, entry *e) {
     if (e->timer >= 0) {
         // inotify follows the inode even after the guest closes its fd.
         // Preserve queued notes only if this is still the same file.
-        if (e->device == st.st_dev && e->inode == st.st_ino) return 0;
+        if (e->device == st.st_dev && e->inode == st.st_ino)
+            return update_vnode(q, e, EPOLL_CTL_MOD);
         epoll_ctl(q->epoll, EPOLL_CTL_DEL, e->timer, NULL);
         close(e->timer);
     }
@@ -247,8 +255,7 @@ static int watch_vnode(queue *q, entry *e) {
     uint32_t mask = IN_ATTRIB | IN_MODIFY | IN_DELETE_SELF | IN_MOVE_SELF;
     if (S_ISDIR(st.st_mode)) mask |= IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO;
     if (inotify_add_watch(e->timer, path, mask) < 0) return errno;
-    struct epoll_event event = { .events = EPOLLIN, .data.u64 = tag(TAG_VNODE, e->timer) };
-    return epoll_ctl(q->epoll, EPOLL_CTL_ADD, e->timer, &event) ? errno : 0;
+    return update_vnode(q, e, EPOLL_CTL_ADD);
 }
 
 static uint32_t vnode_changes(entry *e) {
@@ -341,7 +348,7 @@ static int apply_change(queue *q, const struct kev *change) {
         }
         return 0;
     case EVFILT_VNODE_: {
-        if (!(change->flags & EV_ADD_)) return 0;
+        if (!(change->flags & EV_ADD_)) return update_vnode(q, e, EPOLL_CTL_MOD);
         e->enabled = !(change->flags & EV_DISABLE_);
         int error = watch_vnode(q, e);
         if (error) apply_change(q, &(struct kev){ .ident = e->ident, .filter = filter, .flags = EV_DELETE_ });
@@ -403,6 +410,7 @@ static void delivered(queue *q, entry *e) {
         e->enabled = false;
         if (e->filter == EVFILT_READ_ || e->filter == EVFILT_WRITE_) update_descriptor(q, (int)e->ident);
         if (e->filter == EVFILT_TIMER_) arm_timer(e);
+        if (e->filter == EVFILT_VNODE_) update_vnode(q, e, EPOLL_CTL_MOD);
     }
 }
 
@@ -563,8 +571,10 @@ static int kevent_core(int kq, const struct kev *changes, int change_count, stru
         } else if (kind == TAG_VNODE) {
             for (entry *e = q->entries; e; e = e->next) {
                 if (e->filter != EVFILT_VNODE_ || e->timer != fd) continue;
+                // Another thread may have disabled the watch after epoll_wait.
+                if (!e->enabled) break;
                 uint32_t notes = vnode_changes(e);
-                if (notes && e->enabled) {
+                if (notes) {
                     report(&events[count], e, 0, 0);
                     events[count++].fflags = notes;
                     delivered(q, e);
