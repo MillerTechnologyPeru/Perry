@@ -92,6 +92,23 @@ int main(void) {
     sendCode(field, @"\x7f", NSEventModifierFlagCommand, 0x33);
     if (![[field stringValue] isEqualToString:@"project"]) return 22;
 
+    sendCode(field, @"a", control, 0x00);
+    sendCode(field, @"k", control, 0x28);
+    press(field, @"a😀e\u0301", NO);
+    sendCode(field, @"t", control, 0x11);
+    if (![[field stringValue] isEqualToString:@"ae\u0301😀"]) return 23;
+    sendCode(field, @"a", control, 0x00);
+    sendCode(field, @"t", control, 0x11);
+    if (![[field stringValue] isEqualToString:@"ae\u0301😀"]) return 24;
+    press(field, right, NO);
+    sendCode(field, @"t", control, 0x11);
+    press(field, @"!", NO);
+    if (![[field stringValue] isEqualToString:@"e\u0301a!😀"]) return 25;
+    press(field, left, YES);
+    sendCode(field, @"t", control, 0x11);
+    press(field, @"?", NO);
+    if (![[field stringValue] isEqualToString:@"e\u0301a?😀"]) return 26;
+
     NSSecureTextField *secure = [NSSecureTextField new];
     [secure setEditable:YES];
     [secure setStringValue:@"private input"];

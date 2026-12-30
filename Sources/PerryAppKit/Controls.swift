@@ -961,6 +961,14 @@ open class NSTextField: NSControl {
             case "moveBackward:", "moveBackwardAndModifySelection:": typed = "\u{F702}"
             case "deleteForward:": typed = "\u{F728}"
             case "deleteBackward:": typed = "\u{7f}"
+            case "transpose:":
+                guard fieldSelection.isEmpty, cursor > 0, value.count >= 2 else { return }
+                // Swap across the caret, or swap the last pair at the end of the field.
+                var characters = Array(value)
+                let right = min(cursor, characters.count - 1)
+                characters.swapAt(right - 1, right)
+                commitFieldEdit(String(characters), cursor: right + 1)
+                return
             case "deleteToEndOfParagraph:":
                 if fieldSelection.isEmpty { selectionAnchor = value.count }
                 if !fieldSelection.isEmpty { replaceFieldSelection(with: "") }

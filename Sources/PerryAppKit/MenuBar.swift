@@ -122,7 +122,8 @@ enum MenuBar {
         defer { handlingKeys.remove(event.objcObject) }
         if !DesktopMenus.shownByDesktop { adapt(main) }
         var modifiers = event.modifierFlags & significant
-        if modifiers & ModifierFlags.control != 0, modifiers & ModifierFlags.command == 0 {
+        let mappedControl = modifiers & ModifierFlags.control != 0 && modifiers & ModifierFlags.command == 0
+        if mappedControl {
             modifiers = (modifiers & ~ModifierFlags.control) | ModifierFlags.command
         }
         let key = event.charactersIgnoringModifiers.lowercased()
@@ -143,8 +144,10 @@ enum MenuBar {
         guard let item = found, let owner = item.menu.map({ NSMenu.objCInstance($0, ownership: .retain) }) else { return false }
         MenuTracking.prepare(owner)
         guard item.enabled else { return false }
-        MenuTracking.perform(item)
-        return true
+        // A Control shortcut borrowed from Command must not swallow an edit
+        // binding when no responder handles the menu action.
+        let sent = MenuTracking.perform(item)
+        return sent || !mappedControl
     }
 }
 
