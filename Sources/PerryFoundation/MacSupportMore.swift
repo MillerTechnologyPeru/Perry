@@ -111,3 +111,42 @@ open class NSScriptSuiteRegistry: NSObject {
     func commandDescription(withAppleEventClass eventClass: UInt32, andAppleEventCode code: UInt32) -> UnsafeMutableRawPointer? { nil }
     @ObjCMethod("aeteResource:") func aeteResource(_ language: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? { nil }
 }
+
+/// A description of a scriptable object. This stores the path components
+/// for clients inspecting them locally. It does not execute Apple events.
+@ObjCClass("NSScriptObjectSpecifier")
+open class NSScriptObjectSpecifier: NSObject {
+    var containerDescription: NSObject?
+    var container: NSObject?
+    var propertyKey = ""
+
+    @ObjCMethod("init")
+    public required override init() { super.init() }
+
+    @ObjCMethod("containerClassDescription")
+    func containerClassDescription() -> NSObject? { containerDescription }
+    @ObjCMethod("containerSpecifier")
+    func containerSpecifier() -> NSObject? { container }
+    @ObjCMethod("key") func key() -> String { propertyKey }
+    @ObjCMethod("setKey:") func setKey(_ value: String) { propertyKey = value }
+}
+
+@ObjCClass("NSNameSpecifier")
+open class NSNameSpecifier: NSScriptObjectSpecifier {
+    var objectName = ""
+
+    @ObjCMethod("init")
+    public required init() { super.init() }
+
+    @ObjCMethod("initWithContainerClassDescription:containerSpecifier:key:name:")
+    public required init(description: NSObject?, container: NSObject?, key: String, name: String) {
+        super.init()
+        containerDescription = description
+        self.container = container
+        propertyKey = key
+        objectName = name
+    }
+
+    @ObjCMethod("name") func name() -> String { objectName }
+    @ObjCMethod("setName:") func setName(_ value: String) { objectName = value }
+}
