@@ -510,6 +510,13 @@ open class NSApplication: NSResponder {
     func sendEvent(_ eventObject: NSObject?) {
         guard let event = eventObject?.as(NSEvent.self) else { return }
         currentEvent = event
+        // A modal panel can have desktop focus while the parent still
+        // holds AppKit key status. Honor keys addressed to that panel.
+        if event.type.isKey, let modalWindow, modalWindow.visible,
+           event.window === modalWindow, Windows.key !== modalWindow,
+           Send.bool(modalWindow.objcObject, "canBecomeKeyWindow") {
+            Send.void(modalWindow.objcObject, "makeKeyWindow")
+        }
         let window = event.type.isKey ? (Windows.key ?? event.window) : (event.window ?? Windows.key)
         guard let window else { return }
         if event.type == .leftMouseDown {
@@ -741,6 +748,12 @@ open class NSApplication: NSResponder {
         guard let window else { return nil }
         modalWindow = window
         Send.void(window.objcObject, "makeKeyAndOrderFront:", nil)
+        // A panel drawn entirely by one custom view has no AppKit text
+        // fields to choose. Let that view handle the first key as well.
+        if window.firstResponderObject == window.objcObject, let content = window.contentView,
+           Send.bool(content.objcObject, "acceptsFirstResponder") {
+            _ = window.makeFirstResponder(content)
+        }
         return window.objcObject
     }
     /// NSModalResponseContinue (-1002) while the window is modal.
