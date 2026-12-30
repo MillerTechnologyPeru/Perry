@@ -402,6 +402,11 @@ open class MTLRenderPipelineDescriptor: NSObject {
     var fragmentFunction: MTLFunction?
     var vertex: MTLVertexDescriptor?
     var colors = MTLRenderPipelineColorAttachmentDescriptorArray()
+    private let vertexBufferArray = MTLPipelineBufferDescriptorArray()
+    private let fragmentBufferArray = MTLPipelineBufferDescriptorArray()
+
+    @ObjCMethod("vertexBuffers") func vertexBuffers() -> MTLPipelineBufferDescriptorArray { vertexBufferArray }
+    @ObjCMethod("fragmentBuffers") func fragmentBuffers() -> MTLPipelineBufferDescriptorArray { fragmentBufferArray }
     var depthFormat: UInt32 = 0
     var stencilFormat: UInt32 = 0
     var rasterSampleCount: UInt32 = 1
@@ -457,6 +462,8 @@ open class MTLRenderPipelineDescriptor: NSObject {
         copy.inputPrimitiveTopology = inputPrimitiveTopology
         copy.label = label
         copy.tessellation = tessellation
+        copy.vertexBufferArray.copyValues(from: vertexBufferArray)
+        copy.fragmentBufferArray.copyValues(from: fragmentBufferArray)
         return copy
     }
 
@@ -530,6 +537,8 @@ open class MTLRenderPipelineDescriptor: NSObject {
         fragmentFunction = nil
         vertex = nil
         colors.slots.elements = [:]
+        vertexBufferArray.buffers.removeAll()
+        fragmentBufferArray.buffers.removeAll()
         (depthFormat, stencilFormat, rasterSampleCount) = (0, 0, 1)
         (alphaToCoverage, alphaToOne, rasterizationEnabled) = (false, false, true)
         inputPrimitiveTopology = 0
@@ -839,6 +848,10 @@ open class MTLPipelineBufferDescriptor: NSObject {
 open class MTLPipelineBufferDescriptorArray: NSObject {
     var buffers: [UInt: MTLPipelineBufferDescriptor] = [:]
 
+    func copyValues(from other: MTLPipelineBufferDescriptorArray) {
+        for (index, buffer) in other.buffers { object(at: index).mutabilityValue = buffer.mutabilityValue }
+    }
+
     @ObjCMethod("init") public required override init() { super.init() }
 
     @ObjCMethod("objectAtIndexedSubscript:") func object(at index: UInt) -> MTLPipelineBufferDescriptor {
@@ -897,7 +910,7 @@ open class MTLComputePipelineDescriptor: NSObject {
         (copy.function, copy.labelValue, copy.multipleOfExecutionWidth) = (function, labelValue, multipleOfExecutionWidth)
         (copy.maxThreads, copy.maxCallStack, copy.indirectCommandBuffers) = (maxThreads, maxCallStack, indirectCommandBuffers)
         copy.stageInput = stageInput
-        for (index, buffer) in bufferArray.buffers { copy.bufferArray.object(at: index).mutabilityValue = buffer.mutabilityValue }
+        copy.bufferArray.copyValues(from: bufferArray)
         return copy
     }
 }
