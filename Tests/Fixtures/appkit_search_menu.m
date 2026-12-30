@@ -27,6 +27,18 @@ int main(void) {
     NSRect cancel = [field cancelButtonBounds];
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Search"];
     NSMenuItem *item = [menu addItemWithTitle:@"Case Sensitive" action:NULL keyEquivalent:@""];
+    // Sloth binds search option checkmarks to numeric preferences.
+    NSMenuItem *model = [NSMenuItem new];
+    [model setTag:1];
+    [item bind:@"value" toObject:model withKeyPath:@"tag" options:nil];
+    if ([item state] != 1) return 8;
+    [model setTag:-1];
+    if ([item state] != -1) return 9;
+    [model setTag:0];
+    if ([item state] != 0) return 10;
+    [item unbind:@"value"];
+    [model setTag:1];
+    if ([item state] != 0) return 11;
     [field setSearchMenuTemplate:menu];
     NSRect expanded = [field searchButtonBounds];
     NSRect inset = [field searchTextBounds];
