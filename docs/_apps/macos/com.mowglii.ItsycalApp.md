@@ -263,6 +263,25 @@ reports:
     level: 3
     source: body
     notes: Command-A selects a partial date for replacement. Typing a leap day and pressing Return selects it on the calendar. EventKit remains unavailable.
+  - pr: 1064
+    date: 2026-12-30
+    perry: "f79ef212"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 3
+    source: body
+    notes: Typing 2028-02-29 in Go to date and pressing Return selects February 29, 2028. EventKit remains unavailable.
 ---
 
 ## December 29
@@ -444,3 +463,14 @@ The Intel build ran offline in Xvfb with a private session bus and default error
 4. Press Return. The calendar displays February 2028 with the 29th selected.
 
 The strict fixture also checks that selecting or deleting partial input preserves the committed date. Calendar event access remains unavailable.
+
+## Type an ISO date in #1064
+
+The x86_64 build ran offline with a private session bus and an isolated Xvfb display.
+
+1. Open the pinned calendar and press Command-Shift-T.
+2. Focus the date field and type `2028-02-29`. The completed date appears as `02/29/2028` in the US locale.
+3. Press Return. The calendar shows February 2028 with the 29th selected.
+
+The previous build kept December 30, 2026 selected after the same input.
+The strict date picker test also covers invalid leap days, localized dates with hyphens, replacing a selection and deleting digits across the first separator.
