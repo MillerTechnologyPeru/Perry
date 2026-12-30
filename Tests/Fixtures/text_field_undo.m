@@ -5,6 +5,9 @@ static void press(NSTextField *field, NSString *key, unsigned long flags) {
     [field keyDown:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
         modifierFlags:flags timestamp:0 windowNumber:0 context:nil
         characters:key charactersIgnoringModifiers:key isARepeat:NO keyCode:0]];
+    // Simulate a separate run-loop event for each keystroke.
+    NSUndoManager *history = [field undoManager];
+    if ([history groupingLevel]) [history endUndoGrouping];
 }
 
 int main(void) {
@@ -30,6 +33,27 @@ int main(void) {
     [history undo];
     press(field, @"y", 0); // Replace the restored selection.
     if (![[field stringValue] isEqualToString:@"ayb"]) return 6;
+    press(field, @"z", 0);
+    if (![[field stringValue] isEqualToString:@"ayzb"]) return 16;
+    [history undo]; // One undo for both keystrokes over the selection.
+    if (![[field stringValue] isEqualToString:@"a😀e\u0301b"]) return 17;
+    [history redo];
+    if (![[field stringValue] isEqualToString:@"ayzb"]) return 18;
+    press(field, @"1", 0);
+    press(field, @"2", 0);
+    press(field, @"\uF702", 0);
+    press(field, @"\uF703", 0); // Returning to the same position starts a new group.
+    press(field, @"3", 0);
+    [history undo];
+    if (![[field stringValue] isEqualToString:@"ayz12b"]) return 19;
+    [history undo];
+    if (![[field stringValue] isEqualToString:@"ayzb"]) return 20;
+    press(field, @"\177", 0);
+    press(field, @"4", 0);
+    [history undo];
+    if (![[field stringValue] isEqualToString:@"ayb"]) return 21;
+    [history undo];
+    if (![[field stringValue] isEqualToString:@"ayzb"]) return 22;
     [field setStringValue:@"replacement"];
     if ([history canUndo] || [history canRedo]) return 7;
     press(field, @"!", 0);
@@ -47,7 +71,8 @@ int main(void) {
     [search setEditable:YES];
     [[window contentView] addSubview:search];
     if (![window makeFirstResponder:search]) return 13;
-    press(search, @"query", 0);
+    press(search, @"que", 0);
+    press(search, @"ry", 0);
     [[search undoManager] undo];
     if (![[search stringValue] isEqualToString:@""]) return 14;
     [[search undoManager] redo];
