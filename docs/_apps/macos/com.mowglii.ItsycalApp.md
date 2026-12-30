@@ -225,6 +225,25 @@ reports:
     level: 3
     source: body
     notes: Command-V in Go to Date accepts ISO and localized dates. An invalid leap day preserves a partially entered month. EventKit remains unavailable.
+  - pr: 1053
+    date: 2026-12-30
+    perry: "af2e54c9"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 3
+    source: body
+    notes: Command-C copies the complete localized date in Go to Date. Pasting a copied leap day and pressing Return selects February 29, 2028. EventKit remains unavailable.
 ---
 
 ## December 29
@@ -379,3 +398,19 @@ the date field at 12/30/2026.
 3. Paste 3/7/2029 and click the arrow. The calendar selects March 7.
 
 The test covered date navigation only. Calendar events remain unavailable.
+
+
+## Copy a date in #1053
+
+Tested the Intel build offline in Xvfb with a pinned calendar, a private
+session bus and default error handling. Previously Command-C in the date
+field left the clipboard unchanged.
+
+1. Press Command-Shift-T, focus the date field and type 2/29/2028.
+2. Press Command-C. An external clipboard reader reports 02/29/2028.
+3. Enter 3/1/2029, then press Command-V. The field returns to 02/29/2028.
+4. Press Return. February 2028 appears with the 29th selected.
+
+The strict fixture also checks day-first formatting and preserves the
+clipboard during incomplete entry. This test covers calendar navigation.
+EventKit access remains unavailable.

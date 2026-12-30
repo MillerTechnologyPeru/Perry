@@ -113,8 +113,10 @@ open class NSDatePickerCell: NSActionCell {
         }
     }
 
+    var displayedDate: String? { withDateFormatter { _, text in text } }
+
     override func textRuns(color: NSColor?) -> [TextRun] {
-        guard let text = withDateFormatter({ _, text in text }) else { return super.textRuns(color: color) }
+        guard let text = displayedDate else { return super.textRuns(color: color) }
         return [TextRun(text: text, font: effectiveFont, color: color)]
     }
 
@@ -222,6 +224,15 @@ open class NSDatePicker: NSControl {
         _ = sendAction(action, to: target.map(NSObject.init))
     }
 
+    @ObjCMethod("copy:")
+    func copyDate(_ sender: NSObject?) {
+        guard enabled, let cell = pickerCell, cell.dateDigits.isEmpty,
+              let text = cell.displayedDate else { return }
+        let board = NSPasteboard.generalPasteboard()
+        _ = board.clearContents()
+        _ = board.setString(text, forType: Constants.NSPasteboardTypeString)
+    }
+
     @ObjCMethod("paste:")
     func paste(_ sender: NSObject?) {
         guard enabled, let cell = pickerCell, cell.showsDate,
@@ -233,8 +244,12 @@ open class NSDatePicker: NSControl {
     private func enterDate(_ event: NSEvent, in cell: NSDatePickerCell) -> Bool {
         let input = event.characters
         let modifiers = ModifierFlags.command | ModifierFlags.control | ModifierFlags.option | ModifierFlags.shift
-        if event.modifierFlags & modifiers == ModifierFlags.command && event.charactersIgnoringModifiers.lowercased() == "v" {
-            paste(nil)
+        if event.modifierFlags & modifiers == ModifierFlags.command {
+            switch event.charactersIgnoringModifiers.lowercased() {
+            case "c": copyDate(nil)
+            case "v": paste(nil)
+            default: return false
+            }
             return true
         }
         guard event.modifierFlags & (ModifierFlags.command | ModifierFlags.control) == 0 else { return false }
