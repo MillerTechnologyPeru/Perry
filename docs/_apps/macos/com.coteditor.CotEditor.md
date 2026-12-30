@@ -340,6 +340,65 @@ reports:
     level: 4
     source: body
     notes: With the local AppKit overlay, opening and editing a YAML file produced all 25 expected bytes on disk.
+  - pr: 1063
+    date: 2026-12-30
+    perry: "f04187cc"
+    platform: macos
+    cpu: x86_64
+    app_version: "5.2.3"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to sample.txt>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_BUNDLE_TRACE=1"
+    level: 1
+    source: body
+    notes: The local overlay resolves the catalog color and the app presents a document. Swift aborts while resolving the NavigationBar body before editing can be verified.
+  - pr: 1063
+    date: 2026-12-30
+    perry: "f04187cc"
+    platform: macos
+    cpu: x86_64
+    app_version: "6.2.6"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to sample.txt>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_BUNDLE_TRACE=1"
+    level: 1
+    source: body
+    notes: The local overlay resolves the catalog color and the app presents a document. Swift aborts while resolving the StatusBar body before editing can be verified.
+  - pr: 1063
+    date: 2026-12-30
+    perry: "f04187cc"
+    platform: macos
+    cpu: x86_64
+    app_version: "2.5.7"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to example.yml>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 4
+    source: body
+    notes: Opened example.yml, replaced both lines and saved. All 25 bytes matched the expected file.
 ---
 
 The Intel builds from the official GitHub releases ran under Xvfb with the
@@ -449,3 +508,16 @@ stopped there.
 In 2.5.7, open example.yml, press Command-A and type `name: Release`
 and `version: 2` with Return after each line. Command-S saved exactly
 25 bytes, checked against the expected text.
+
+## Swift catalog resources and text layout in #1063
+
+CotEditor 5.2.3 and 6.2.6 both previously stopped at the Swift color resource initializer. With a local x86_64 test overlay, both read the plain text syntax file and reach document presentation. Swift cannot resolve the SwiftUI body type for the navigation bar in 5.2.3 or the status bar in 6.2.6.
+
+The resource probe loaded Accent Color and AppIcon from the 5.2.3 bundle. The text probes checked glyph advances, temporary highlighting ranges and writing preferences. Writing Tools stays inactive. Xcode was unavailable, so these runs used a cross-built overlay with bridging shims. The full SDK build remains unverified.
+
+In 2.5.7, select all in example.yml, type the following lines with a final newline and save. The saved bytes matched exactly.
+
+```yaml
+name: Release
+version: 2
+```
