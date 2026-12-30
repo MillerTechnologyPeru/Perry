@@ -28,6 +28,28 @@ reports:
     level: 1
     source: body
     notes: Craft reaches window presentation after scene role, view mask and interaction fixes. An unavailable Core Image linear gradient filter stops startup before a usable window appears.
+  - pr: 1055
+    date: 2026-12-30
+    perry: "12af03f1"
+    platform: macos
+    cpu: x86_64
+    app_version: "3.7.4 (2859)"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 1
+    source: body
+    notes: Craft passes the linear gradient call and aborts at the Swift UIMenu initializer with a subtitle and no preferred element size. No usable editor appears.
 ---
 
 Launched the x86_64 Mac Catalyst slice of [Craft](https://www.craft.do/download)
@@ -44,3 +66,18 @@ and Objective-C interaction protocol conformance.
 With UIInteraction registered, Craft reached `makeKeyAndVisible` and
 aborted on the unrecognized `+[CIFilter linearGradientFilter]` selector.
 No usable window appeared. Sign-in and document editing remain untested.
+
+
+## Linear gradient retest in #1055
+
+Retested the same Intel build offline in a fresh profile. The typed
+linear gradient factory now uses the existing Core Image renderer.
+A separate x86_64 Mac Catalyst fixture changed the endpoints through
+both the typed and key-value APIs and verified three RGBA8 samples
+from a red-to-blue gradient.
+
+Craft passed gradient setup and stopped at the Swift initializer
+`UIMenu.init(title:subtitle:image:identifier:options:children:)`.
+The installed UIKit overlay exports a version without a subtitle
+and another with a preferred element size. Neither matches this call.
+The editor still did not appear.

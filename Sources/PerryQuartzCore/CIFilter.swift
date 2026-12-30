@@ -558,6 +558,26 @@ open class CIFilter: NSObject {
         cls.addMethod("filterWithName:keysAndValues:", types: "@@:@@", implementation: UnsafeRawPointer(method!), isClassMethod: true)
     }
 
+    // CILinearGradient exposes points as CGPoint. Keep the same CIVector
+    // values as the key-value interface so edits through either API render.
+    @ObjCClassMethod("linearGradientFilter")
+    static func linearGradient(_ cls: ObjCClass) -> CIFilter { make(named: "CILinearGradient", cls: cls) }
+
+    @ObjCMethod("point0")
+    func point0() -> CGPoint { filter.values["inputPoint0"]?.as(CIVector.self)?.pointValue() ?? .zero }
+    @ObjCMethod("setPoint0:")
+    func setPoint0(_ point: CGPoint) { filter.values["inputPoint0"] = CIVector.make([point.x, point.y]) }
+
+    @ObjCMethod("point1")
+    func point1() -> CGPoint { filter.values["inputPoint1"]?.as(CIVector.self)?.pointValue() ?? .zero }
+    @ObjCMethod("setPoint1:")
+    func setPoint1(_ point: CGPoint) { filter.values["inputPoint1"] = CIVector.make([point.x, point.y]) }
+
+    @ObjCMethod("color0") func color0() -> CIColor? { filter.values["inputColor0"]?.as(CIColor.self) }
+    @ObjCMethod("setColor0:") func setColor0(_ color: CIColor?) { filter.values["inputColor0"] = color }
+    @ObjCMethod("color1") func color1() -> CIColor? { filter.values["inputColor1"]?.as(CIColor.self) }
+    @ObjCMethod("setColor1:") func setColor1(_ color: CIColor?) { filter.values["inputColor1"] = color }
+
     @ObjCClassMethod("filterWithName:")
     static func filter(_ cls: ObjCClass, name: String?) -> CIFilter? { name.map { make(named: $0, cls: cls) } }
 
