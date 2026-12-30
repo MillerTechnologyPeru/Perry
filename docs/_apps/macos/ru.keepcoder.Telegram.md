@@ -50,6 +50,31 @@ reports:
     level: 2
     source: body
     notes: The offline sign-in window switches between QR instructions and the phone form. Both screens show upright text. Authentication and messaging remain untested.
+  - pr: 1022
+    date: 2026-12-29
+    perry: "7d2b0f2f"
+    platform: macos
+    cpu: x86_64
+    app_version: "13.5.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: Telegram opens the QR and phone sign-in screens without a proc_pidinfo fallback. A missing glyph remains in the phone prompt.
 ---
 
 The Intel slice of the native macOS download from telegram.org (build
@@ -74,3 +99,14 @@ upside down before the layer orientation fix and upright afterwards.
 The retest left Objective-C selector continuation off. Function
 continuation was still needed for `proc_pidinfo`,
 `SecTrustedApplicationCreateFromPath` and the Swift NSSet initializer.
+
+## Intel startup in #1022
+
+Telegram requested its own 136-byte BSD process record at launch.
+With `PROC_PIDTBSDINFO` implemented, the only function fallbacks observed
+through the phone form were `SecTrustedApplicationCreateFromPath` and
+the Swift initializer for `NSSet`.
+
+The offline window displayed QR instructions and a spinner. Clicking
+“Log in by phone number” opened the phone form. No account information
+was entered. Authentication and messaging remain untested.

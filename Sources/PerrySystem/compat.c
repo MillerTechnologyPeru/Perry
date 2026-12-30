@@ -1370,13 +1370,22 @@ static int interface_list(const int *names, void *old, size_t *old_length) {
 #if defined(__LP64__)
 int darwin_proc_pidpath(int pid, char *buffer, uint32_t size) DARWIN_SYMBOL(proc_pidpath);
 
-// Fills a 64-bit struct kinfo_proc, zeroed, from /proc: the start time, the
-// flags, the state, the ids, the name, the owner and the parent. 0 when there
-// is no such process.
-static int process_information(int pid, unsigned char *info) {
-    char path[64], line[256], name[17] = "", state = 0;
+// Darwin's PROC_PIDTBSDINFO record. The two names have different limits.
+struct darwin_proc_bsdinfo {
+    uint32_t flags, status, xstatus, pid, ppid;
+    uint32_t uid, gid, ruid, rgid, svuid, svgid, reserved;
+    char comm[16], name[32];
+    uint32_t nfiles, pgid, jobc, tdev, tpgid;
+    int32_t nice;
+    uint64_t start_sec, start_usec;
+};
+_Static_assert(sizeof(struct darwin_proc_bsdinfo) == 136, "proc_bsdinfo layout");
+
+// Read /proc once for either a zeroed kinfo_proc or a proc_bsdinfo.
+static int process_information(int pid, unsigned char *info, struct darwin_proc_bsdinfo *bsd) {
+    char path[64], line[256], name[33] = "", state = 0;
     int parent = 0, tracer = 0, found = 0;
-    unsigned uid[3] = {0}, gid[3] = {0};
+    unsigned uid[3] = {0}, gid[3] = {0}, slots = 0;
     snprintf(path, sizeof(path), "/proc/%d/status", pid);
     FILE *status = fopen(path, "r");
     if (!status)
@@ -1384,6 +1393,7 @@ static int process_information(int pid, unsigned char *info) {
     while (fgets(line, sizeof(line), status)) {
         if (sscanf(line, "Name: %16[^\n]", name) == 1 || sscanf(line, "State: %c", &state) == 1)
             found = 1;
+        sscanf(line, "FDSize: %u", &slots);
         sscanf(line, "PPid: %d", &parent);
         sscanf(line, "TracerPid: %d", &tracer);
         sscanf(line, "Uid: %u %u %u", &uid[0], &uid[1], &uid[2]);
@@ -1396,7 +1406,7 @@ static int process_information(int pid, unsigned char *info) {
     char own[4096];
     if (pid == getpid() && darwin_proc_pidpath(pid, own, sizeof(own)) > 0) {
         const char *last = strrchr(own, '/');
-        snprintf(name, sizeof(name), "%.16s", last ? last + 1 : own);
+        snprintf(name, sizeof(name), "%.32s", last ? last + 1 : own);
     }
 
     // The start, in ticks since boot, is the 20th field after the name.
@@ -1424,14 +1434,29 @@ static int process_information(int pid, unsigned char *info) {
     // P_LP64 and P_EXEC; P_TRACED while a debugger is attached.
     int32_t flags = 0x4 | 0x4000 | (tracer ? 0x800 : 0);
     // SRUN, SSTOP, SZOMB.
-    info[36] = state == 'T' || state == 't' ? 4 : state == 'Z' ? 5 : 2;
+    unsigned char proc_state = state == 'T' || state == 't' ? 4 : state == 'Z' ? 5 : 2;
     int32_t group = getpgid(pid), terminal = -1;
+    if (bsd) {
+        // PROC_FLAG_LP64 and PROC_FLAG_TRACED differ from kinfo_proc's flags.
+        *bsd = (struct darwin_proc_bsdinfo){
+            .flags = 0x10 | (tracer ? 2 : 0), .status = proc_state,
+            .pid = pid, .ppid = parent, .pgid = group,
+            .uid = uid[1], .gid = gid[1], .ruid = uid[0], .rgid = gid[0],
+            .svuid = uid[2], .svgid = gid[2], .nfiles = slots,
+            .tdev = terminal, .nice = getpriority(PRIO_PROCESS, pid),
+            .start_sec = seconds, .start_usec = microseconds,
+        };
+        snprintf(bsd->comm, sizeof(bsd->comm), "%.15s", name);
+        snprintf(bsd->name, sizeof(bsd->name), "%.31s", name);
+        return 1;
+    }
+    info[36] = proc_state;
     int16_t groups = 1;
     memcpy(info, &seconds, 8);
     memcpy(info + 8, &microseconds, 4);
     memcpy(info + 32, &flags, 4);
     memcpy(info + 40, &pid, 4);
-    memcpy(info + 243, name, strlen(name));
+    memcpy(info + 243, name, strnlen(name, 16));
     memcpy(info + 392, &uid[0], 4);
     memcpy(info + 396, &uid[2], 4);
     memcpy(info + 400, &gid[0], 4);
@@ -1443,6 +1468,26 @@ static int process_information(int pid, unsigned char *info) {
     memcpy(info + 564, &group, 4);
     memcpy(info + 572, &terminal, 4);
     return 1;
+}
+
+int darwin_proc_pidinfo(int pid, int flavor, uint64_t arg, void *buffer, int size) DARWIN_SYMBOL(proc_pidinfo);
+int darwin_proc_pidinfo(int pid, int flavor, uint64_t arg, void *buffer, int size) {
+    struct darwin_proc_bsdinfo info;
+    if (flavor != 3) { // PROC_PIDTBSDINFO
+        errno = EINVAL;
+        return 0;
+    }
+    if (size < (int)sizeof(info) || !buffer) {
+        errno = size < (int)sizeof(info) ? ENOMEM : EFAULT;
+        return 0;
+    }
+    if (!process_information(pid, NULL, &info)) {
+        if (errno == ENOENT)
+            errno = ESRCH;
+        return 0;
+    }
+    memcpy(buffer, &info, sizeof(info));
+    return sizeof(info);
 }
 #endif
 
@@ -1488,7 +1533,7 @@ int darwin_sysctl(const int *names, unsigned count, void *old, size_t *old_lengt
 #if defined(__LP64__)
             // KERN_PROC_PID: nothing for a process there isn't.
             if (count == 4 && names[2] == 1 && old && *old_length >= PERRY_KINFO_PROC_SIZE
-                && !process_information(names[3], old)) {
+                && !process_information(names[3], old, NULL)) {
                 *old_length = 0;
                 return 0;
             }
