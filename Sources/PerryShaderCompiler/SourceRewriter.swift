@@ -403,8 +403,8 @@ struct SourceRewriter {
                 table.append("0, 0, 0, metal::_impl::extent<\(type)>::size, metal::_impl::extent<\(type)>::align")
                 table += self.layout(type)
             case .texture, .sampler:
-                glue.append("\(type)::handle_t \(argument)")
-                call.append("\(type)(\(argument))")
+                glue.append("metal::\(type)::handle_t \(argument)")
+                call.append("metal::\(type)(\(argument))")
             }
         }
         if result != "void" {

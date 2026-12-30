@@ -60,6 +60,32 @@ struct ShaderCompilerTests {
         #expect(library.starts(with: Array("MTLB".utf8)))
     }
 
+    @Test("Metal scalar names and unqualified bit casts", .enabled(if: hasClang, "needs clang"))
+    func scalarAliases() throws {
+        let library = try ShaderCompiler.compile("""
+        #include <metal_stdlib>
+        using metal::uint;
+        fragment metal::float4 unpack(constant uint &bits [[buffer(0)]]) {
+            metal::uchar low = metal::uchar(bits);
+            return metal::float4(as_type<float>(bits), float(low), 0.0, 1.0);
+        }
+        """)
+        #expect(library.starts(with: Array("MTLB".utf8)))
+    }
+
+    @Test("Qualified sampler and texture with a scalar select operand", .enabled(if: hasClang, "needs clang"))
+    func qualifiedResources() throws {
+        _ = try ShaderCompiler.compile("""
+        #include <metal_stdlib>
+        fragment metal::float4 sampleColor(metal::texture2d<float> tex [[texture(0)]],
+                                           metal::sampler s [[sampler(0)]],
+                                           constant metal::int2 &v [[buffer(0)]]) {
+            metal::int2 p = metal::select(v, 1, v == 0);
+            return tex.sample(s, metal::float2(p));
+        }
+        """)
+    }
+
     @Test("What is not supported is an error that names it", arguments: [
         ("constant int n [[function_constant(0)]]; fragment float4 f() { return n; }", "function_constant"),
         ("fragment float4 f(array<texture2d<float>, 2> t [[texture(0)]]) { return 0; }", "array<texture2d<float>,2>"),

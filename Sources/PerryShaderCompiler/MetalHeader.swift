@@ -66,7 +66,7 @@ enum MetalHeader {
         for kind in kinds { texture(kind, &out) }
         out += textureBuffer
         out += atomics
-        out += "}\n"
+        out += "}\nusing metal::as_type;\n"
         return out
     }
 
@@ -82,6 +82,7 @@ enum MetalHeader {
     typedef signed char int8_t; typedef uchar uint8_t; typedef short int16_t; typedef ushort uint16_t;
     typedef int int32_t; typedef uint uint32_t; typedef long int64_t; typedef ulong uint64_t;
     namespace metal {
+    using ::uchar; using ::ushort; using ::uint; using ::ulong; using ::half;
     using ::size_t; using ::uint8_t; using ::uint16_t; using ::uint32_t; using ::int8_t; using ::int16_t; using ::int32_t;
     template<class T, size_t N> struct array {
         T elements[N];
@@ -547,6 +548,8 @@ enum MetalHeader {
     template<class T> PERRY_INLINE vec<T, 2> select(vec<T, 2> a, vec<T, 2> b, vec<bool, 2> c) { return vec<T, 2>(c.v[0] ? b.v[0] : a.v[0], c.v[1] ? b.v[1] : a.v[1]); }
     template<class T> PERRY_INLINE vec<T, 3> select(vec<T, 3> a, vec<T, 3> b, vec<bool, 3> c) { return vec<T, 3>(c.v[0] ? b.v[0] : a.v[0], c.v[1] ? b.v[1] : a.v[1], c.v[2] ? b.v[2] : a.v[2]); }
     template<class T> PERRY_INLINE vec<T, 4> select(vec<T, 4> a, vec<T, 4> b, vec<bool, 4> c) { return vec<T, 4>(c.v[0] ? b.v[0] : a.v[0], c.v[1] ? b.v[1] : a.v[1], c.v[2] ? b.v[2] : a.v[2], c.v[3] ? b.v[3] : a.v[3]); }
+    template<class T, int N, class S, PERRY_ARITH(S)> PERRY_INLINE vec<T, N> select(vec<T, N> a, S b, vec<bool, N> c) { return select(a, vec<T, N>(b), c); }
+    template<class T, int N, class S, PERRY_ARITH(S)> PERRY_INLINE vec<T, N> select(S a, vec<T, N> b, vec<bool, N> c) { return select(vec<T, N>(a), b, c); }
     template<class T> PERRY_INLINE T select(T a, T b, bool c) { return c ? b : a; }
     template<class T, int N> PERRY_INLINE vec<T, N> step(vec<T, N> e, vec<T, N> x) { return select(vec<T, N>(T(1)), vec<T, N>(T(0)), x < e); }
     template<class T, int N, class S, PERRY_ARITH(S)> PERRY_INLINE vec<T, N> step(S e, vec<T, N> x) { return step(vec<T, N>(e), x); }
