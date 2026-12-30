@@ -378,6 +378,8 @@ static const struct {
 } provider_links[] = {
     {"dispatch", LIBOBJC},
     {"Foundation", LIBDISPATCH},
+    // CoreServices can be opened before Cocoa. Its type registry uses NSDictionary at startup.
+    {"UniformTypeIdentifiers", FOUNDATION},
     {"CoreGraphics", COREFOUNDATION},
     {"UIKit", QUARTZCORE},
     {"MapKitAppKit", MAPKIT},
