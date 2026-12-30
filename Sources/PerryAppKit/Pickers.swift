@@ -28,6 +28,19 @@ open class NSDatePickerCell: NSActionCell {
 
     var dateDigits = ""
     var dateSelected = false
+    private var firstSeparator: (offset: Int, text: String)?
+    var enteringISODate: Bool { firstSeparator?.offset == 4 && firstSeparator?.text == "-" }
+
+    func resetDateEntry() {
+        dateSelected = false
+        dateDigits = ""
+        firstSeparator = nil
+    }
+
+    func deleteDateDigit() {
+        dateDigits.removeLast()
+        if let firstSeparator, dateDigits.count < firstSeparator.offset { self.firstSeparator = nil }
+    }
 
     // The localized template determines the field order and separators.
     // Keep the original time of day when parsing a replacement date.
@@ -62,8 +75,11 @@ open class NSDatePickerCell: NSActionCell {
         }
     }
 
-    func completeDateField() {
-        guard let widths = dateFieldWidths() else { return }
+    func completeDateField(_ separator: String) {
+        // Only the first separator can establish year-first entry.
+        // The second dash in 02-29-2028 must keep the localized order.
+        if firstSeparator == nil { firstSeparator = (dateDigits.count, separator) }
+        guard let widths = enteringISODate ? [4, 2, 2] : dateFieldWidths() else { return }
         var start = 0
         for width in widths {
             if width == 2 && dateDigits.count == start + 1 {
@@ -114,7 +130,7 @@ open class NSDatePickerCell: NSActionCell {
         }
     }
 
-    var displayedDate: String? { withDateFormatter { _, text in text } }
+    var displayedDate: String? { withDateFormatter(iso: enteringISODate) { _, text in text } }
 
     override func textRuns(color: NSColor?) -> [TextRun] {
         guard let text = displayedDate else { return super.textRuns(color: color) }
@@ -215,8 +231,7 @@ open class NSDatePicker: NSControl {
     }
     private func clearDateEntry() {
         guard let cell = pickerCell, cell.dateSelected || !cell.dateDigits.isEmpty else { return }
-        cell.dateSelected = false
-        cell.dateDigits = ""
+        cell.resetDateEntry()
         setNeedsDisplay(true)
     }
 
@@ -281,8 +296,8 @@ open class NSDatePicker: NSControl {
             }
             guard !cell.dateDigits.isEmpty else { return false }
             switch input {
-            case "\u{7f}", "\u{8}": cell.dateDigits.removeLast()
-            case "/", "-", ".": cell.completeDateField()
+            case "\u{7f}", "\u{8}": cell.deleteDateDigit()
+            case "/", "-", ".": cell.completeDateField(input)
             case "\u{1b}": clearDateEntry()
             default:
                 clearDateEntry()
@@ -291,7 +306,7 @@ open class NSDatePicker: NSControl {
         }
         setNeedsDisplay(true)
         if cell.dateDigits.count == 8 {
-            let result = cell.enteredDate()
+            let result = cell.enteredDate(iso: cell.enteringISODate)
             clearDateEntry()
             if let result { applyDate(result, in: cell) }
         }
@@ -357,7 +372,7 @@ open class NSDatePicker: NSControl {
     @ObjCMethod("setCalendar:") func setCalendar(_ value: NSObject?) { pickerCell?.calendar = value; setNeedsDisplay(true) }
 
     @ObjCMethod("dateValue") func dateValue() -> NSObject? { pickerCell?.objectValue }
-    @ObjCMethod("setDateValue:") func setDateValue(_ value: NSObject?) { pickerCell?.dateSelected = false; pickerCell?.dateDigits = ""; pickerCell?.objectValue = value; setNeedsDisplay(true) }
+    @ObjCMethod("setDateValue:") func setDateValue(_ value: NSObject?) { pickerCell?.resetDateEntry(); pickerCell?.objectValue = value; setNeedsDisplay(true) }
     @ObjCMethod("minDate") func pickerMinDate() -> NSObject? { pickerCell?.minDate }
     @ObjCMethod("setMinDate:") func setMinDate(_ value: NSObject?) { pickerCell?.minDate = value }
     @ObjCMethod("maxDate") func pickerMaxDate() -> NSObject? { pickerCell?.maxDate }
