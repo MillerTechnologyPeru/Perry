@@ -149,6 +149,8 @@ struct ICalendar: Sendable {
         let interval: Int
         let count: Int
         let until: Date?
+        let weekdays: [Int]
+        let weekStart: Int
         var isOpen: Bool { count == 0 && until == nil }
     }
 
@@ -159,7 +161,7 @@ struct ICalendar: Sendable {
             let fields = pair.split(separator: "=", maxSplits: 1)
             guard fields.count == 2 else { return nil }
             let name = String(fields[0])
-            guard ["FREQ", "COUNT", "UNTIL", "INTERVAL"].contains(name), parts[name] == nil else { return nil }
+            guard ["FREQ", "COUNT", "UNTIL", "INTERVAL", "BYDAY", "WKST"].contains(name), parts[name] == nil else { return nil }
             parts[name] = String(fields[1])
         }
         guard let interval = Int(parts["INTERVAL"] ?? "1"), (1...3_652_059).contains(interval) else { return nil }
@@ -171,19 +173,36 @@ struct ICalendar: Sendable {
         case "YEARLY": frequency = .yearly
         default: return nil
         }
+        // EventKit numbers Sunday as 1. RFC 5545 defaults to Monday.
+        let names = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"]
+        guard let first = names.firstIndex(of: parts["WKST"] ?? "MO") else { return nil }
+        var weekdays: [Int] = []
+        if let list = parts["BYDAY"] {
+            guard frequency == .weekly, list.utf8.count <= 20 else { return nil }
+            for name in list.split(separator: ",", omittingEmptySubsequences: false) {
+                guard let day = names.firstIndex(of: String(name)) else { return nil }
+                if !weekdays.contains(day + 1) { weekdays.append(day + 1) }
+            }
+            // A start outside the recurrence pattern is undefined.
+            guard weekdays.contains(start.calendar.component(.weekday, from: start.date)) else { return nil }
+        }
+        func makeRule(count: Int = 0, until: Date? = nil) -> Rule {
+            Rule(frequency: frequency, interval: interval, count: count, until: until,
+                 weekdays: weekdays, weekStart: first + 1)
+        }
         if let raw = parts["UNTIL"] {
             // Zoned and UTC starts require a UTC limit. Floating date-times
             // and all-day events use the same local form as DTSTART.
             let header = start.allDay ? "UNTIL;VALUE=DATE:" : "UNTIL:"
             guard parts["COUNT"] == nil, raw.hasSuffix("Z") == utcLimit,
                   let end = timestamp(header + raw), end.date >= start.date else { return nil }
-            return Rule(frequency: frequency, interval: interval, count: 0, until: end.date)
+            return makeRule(until: end.date)
         }
         guard let raw = parts["COUNT"] else {
-            return Rule(frequency: frequency, interval: interval, count: 0, until: nil)
+            return makeRule()
         }
         guard let count = Int(raw), (1...512).contains(count) else { return nil }
-        return Rule(frequency: frequency, interval: interval, count: count, until: nil)
+        return makeRule(count: count)
     }
 
     private static func occurrences(_ fields: [String: String], exclusions: [String],
@@ -196,6 +215,7 @@ struct ICalendar: Sendable {
         var recurrence: Rule?
         var step = 0, count = 1
         var unit = Calendar.Component.day
+        var offsets = [0]
         if let value = fields["RRULE"] {
             guard let property = fields["DTSTART"],
                   let parsed = rule(value, start: start, utcLimit: property.hasSuffix("Z") ||
@@ -209,7 +229,18 @@ struct ICalendar: Sendable {
             step = parsed.interval
             switch parsed.frequency {
             case .daily: break
-            case .weekly: step *= 7
+            case .weekly:
+                step *= 7
+                if !parsed.weekdays.isEmpty {
+                    // Rotate the active week around DTSTART. Earlier weekdays
+                    // belong to the next active week, even for INTERVAL > 1.
+                    let weekday = start.calendar.component(.weekday, from: start.date)
+                    let origin = (weekday - parsed.weekStart + 7) % 7
+                    offsets = parsed.weekdays.map { day in
+                        let delta = (day - parsed.weekStart + 7) % 7 - origin
+                        return delta < 0 ? delta + step : delta
+                    }.sorted()
+                }
             case .monthly: unit = .month
             case .yearly:
                 // Use the same month-end checks for February 29. Keep the
@@ -225,7 +256,7 @@ struct ICalendar: Sendable {
                       let last = calendar.dateInterval(of: unit, for: until)?.start,
                       let span = calendar.dateComponents([unit], from: first, to: last).value(for: unit)
                 else { return nil }
-                count = span / step + 1
+                count = (span / step) * offsets.count + offsets.filter { $0 <= span % step }.count
             } else {
                 count = parsed.count
             }
@@ -272,7 +303,7 @@ struct ICalendar: Sendable {
             let earliest = max(start.date, range.lowerBound.addingTimeInterval(-lookback))
             guard let span = calendar.dateComponents([unit], from: start.date, to: earliest).value(for: unit),
                   span >= 0, span <= 3_652_059 else { return nil }
-            firstIndex = span / step
+            firstIndex = (span / step) * offsets.count
             count = min(512, budget)
         }
 
@@ -292,7 +323,7 @@ struct ICalendar: Sendable {
             } else {
                 // Anchor each candidate to DTSTART. A nonexistent local time
                 // during a clock change must not consume a COUNT slot.
-                let offset = step * index
+                let offset = step * (index / offsets.count) + offsets[index % offsets.count]
                 if range != nil && offset > maxOffset { break }
                 guard index - firstIndex <= maxIndex, offset <= maxOffset,
                       let next = calendar.date(byAdding: unit, value: offset, to: start.date),
