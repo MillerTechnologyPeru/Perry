@@ -1243,6 +1243,9 @@ open class NSTextView: NSText {
 
     /// The automatic substitution, spelling and the like switches set, by name.
     var switches: [String: Bool] = [:]
+    private var textContentType: String?
+    @ObjCMethod("contentType") func contentType() -> String? { textContentType }
+    @ObjCMethod("setContentType:") func setContentType(_ value: String?) { textContentType = value }
     var checkingTypes: UInt64 = 0
     /// The storage the view made or was made with, kept alive here.
     var ownStorage: NSTextStorage?
@@ -1900,6 +1903,8 @@ open class NSTextView: NSText {
     @ObjCMethod("isAutomaticDashSubstitutionEnabled") func isAutomaticDashSubstitutionEnabled() -> Bool { switches["AutomaticDashSubstitution"] ?? false }
     @ObjCMethod("setAutomaticTextReplacementEnabled:") func setAutomaticTextReplacementEnabled(_ value: Bool) { switches["AutomaticTextReplacement"] = value }
     @ObjCMethod("isAutomaticTextReplacementEnabled") func isAutomaticTextReplacementEnabled() -> Bool { switches["AutomaticTextReplacement"] ?? false }
+    @ObjCMethod("setAutomaticTextCompletionEnabled:") func setAutomaticTextCompletionEnabled(_ value: Bool) { switches["AutomaticTextCompletion"] = value }
+    @ObjCMethod("isAutomaticTextCompletionEnabled") func isAutomaticTextCompletionEnabled() -> Bool { switches["AutomaticTextCompletion"] ?? false }
     @ObjCMethod("setAutomaticSpellingCorrectionEnabled:") func setAutomaticSpellingCorrectionEnabled(_ value: Bool) { switches["AutomaticSpellingCorrection"] = value }
     @ObjCMethod("isAutomaticSpellingCorrectionEnabled") func isAutomaticSpellingCorrectionEnabled() -> Bool { switches["AutomaticSpellingCorrection"] ?? false }
     @ObjCMethod("setContinuousSpellCheckingEnabled:") func setContinuousSpellCheckingEnabled(_ value: Bool) { switches["ContinuousSpellChecking"] = value }
