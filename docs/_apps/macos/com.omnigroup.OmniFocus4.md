@@ -104,6 +104,27 @@ reports:
     level: 2
     source: body
     notes: Both Continue buttons work with default error handling. Set Up opens Omni Account. Transitions are immediate, artwork is missing and the account field is misaligned. Sign-in and task editing remain untested.
+  - pr: 1069
+    date: 2026-12-30
+    perry: "aded9e32"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.9.3"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<flat runtime with local WidgetCenter test build>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: The Account Name field now fills the remaining width and the recovery link is visible. Onboarding artwork is missing. Sign-in and task editing remain untested.
 ---
 
 ### 4.9.3
@@ -173,3 +194,12 @@ The welcome pictures, such as `Welcome/hero`, are in an asset catalog
 compressed with CoreUI's deepmap2, which Perry can't decode; extracting
 them on a Mac with `Scripts/extract-assets.sh` gives Perry PNGs to use
 instead. Tested with the x86_64 SwiftUI runtime from CI.
+
+### 4.9.3 account layout (#1069)
+
+With the local WidgetCenter test build from #1030 and default error handling,
+I selected Continue twice and then Set Up in a fresh offline profile.
+The Account Name field grew from 4 to 310 pixels. The 104-pixel label,
+8-pixel gap and field fit the 422-pixel row exactly. The recovery link
+is visible. I stopped at the empty form without signing in or starting
+a trial. Sync and task editing remain untested.
