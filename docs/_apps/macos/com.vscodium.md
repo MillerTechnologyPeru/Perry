@@ -488,6 +488,34 @@ reports:
     level: 3
     source: body
     notes: Three live reloads and a subsequent local save preserved the UTF-8 file on two CPUs. Other fresh profiles stalled during HTML extension activation.
+  - pr: 1124
+    date: 2026-12-30
+    perry: "985b96d7"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "notes.txt"
+    level: 3
+    source: body
+    notes: A plain text run picked up three external edits and preserved UTF-8 on save. Other profiles missed the first update or stalled during startup.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -812,3 +840,37 @@ Three other launches of the extended test on the normal build without
 the CPU restriction timed out waiting 120 seconds for HTML activation.
 The earlier reload-only test passed without the restriction. One run
 with two CPUs is insufficient to establish a workaround.
+
+## Plain text save timing and live updates (#1124)
+
+In a fresh offline profile, VSCodium displayed index.html but the
+activation log never showed HTML activation within 120 seconds. I also
+tried Developer: Reload Window during that run. I used a plain text
+file to check whether the save and reload failures require HTML.
+
+```sh
+xvfb-run -a -s "-screen 0 1600x900x24" \
+  python3 Scripts/test-vscodium.py --plain-text --reload \
+  .build/debug/perry /path/to/VSCodium.app --screenshots /path/to/captures
+```
+
+The document starts with Plan and Café on separate lines. The test adds
+Saved, checks the bytes on disk and waits for the unsaved-change badge
+to clear. Several early runs exceeded the original 20-second write limit.
+A diagnostic run with trace logging showed the file changing about 33
+seconds after the edit. The renderer reported save success about 25
+seconds after that. These timings include startup and vary with load.
+
+The plain text test now allows 60 seconds for the initial write and
+reports elapsed times for the write and the badge separately. It still
+requires each external update to appear within 20 seconds. In the trace
+run and another run restricted to CPU 0, the initial UTF-8 save passed
+but the editor still displayed Plan after the disk copy changed to Rivers.
+
+With the final script, a fresh run without CPU affinity or diagnostic
+logging reached disk in 3.5 seconds and cleared the badge in 10.8 seconds.
+The editor picked up Rivers, Mountains after atomic replacement, and
+Forests after an in-place write to the replacement. After I appended
+Reviewed and saved, the file contained Forests, Café, Saved and Reviewed
+on separate lines. The complete bytes matched again after the badge
+cleared. The intermittent failures keep this at level 3.
