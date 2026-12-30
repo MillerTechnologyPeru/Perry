@@ -516,6 +516,34 @@ reports:
     level: 3
     source: body
     notes: A plain text run picked up three external edits and preserved UTF-8 on save. Other profiles missed the first update or stalled during startup.
+  - pr: 1136
+    date: 2026-12-30
+    perry: "6ac58df6"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "notes.txt"
+    level: 3
+    source: body
+    notes: Compare displayed both versions and preserved the external file after a completed save. A separate overlapping save overwrote an external edit.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -874,3 +902,30 @@ Forests after an in-place write to the replacement. After I appended
 Reviewed and saved, the file contained Forests, Café, Saved and Reviewed
 on separate lines. The complete bytes matched again after the badge
 cleared. The intermittent failures keep this at level 3.
+
+## Comparing a save conflict (#1136)
+
+I used a fresh offline profile on an isolated 1600 by 900 display.
+
+```sh
+xvfb-run -a -s "-screen 0 1600x900x24" \
+  python3 Scripts/test-vscodium.py --compare --plain-text \
+  .build/debug/perry /path/to/VSCodium.app --screenshots /path/to/captures
+```
+
+The initial save reached disk in 5.5 seconds. The unsaved badge cleared
+after 14.3 seconds. I added Local to the last line in the editor and
+replaced Plan with External version on disk. Command-S showed the
+newer-file warning. Compare opened a split editor. Its panes were
+initially blank. The left pane then showed External version and the
+right showed Plan and SavedLocal. The external UTF-8 file still matched
+byte for byte. I did not choose either resolution.
+
+**Data loss in an overlapping save.** In a separate run with
+`--plain-text` alone, the first write reached disk while VSCodium
+still showed a save in progress. After the competing edits, the disk
+file contained Plan, Café, Saved and Local on separate lines. The
+external change was lost. Another fresh profile timed out after 60
+seconds on its first save. The new mode distinguishes these cases
+from comparison after a completed save. It leaves the original test
+available to reproduce the overlap.
