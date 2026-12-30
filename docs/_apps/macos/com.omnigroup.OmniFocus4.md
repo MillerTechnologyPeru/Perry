@@ -62,6 +62,27 @@ reports:
     level: 2
     source: body
     notes: With the flat runtime and both continuation flags, Continue advances through three welcome pages to Set Up. Artwork is missing. Default error handling stops at WidgetKit.
+  - pr: 1030
+    date: 2026-12-29
+    perry: "e12765ca"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.9.3"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<flat runtime with local WidgetCenter test build>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: With a local Intel WidgetCenter build, the first Continue opens page two with default error handling. The second stops at RBAnimation. Artwork is missing. The full Xcode overlay build remains unverified.
 ---
 
 ### 4.9.3
@@ -89,6 +110,23 @@ and stops at WidgetCenter metadata. With only
 `PERRY_UNIMPLEMENTED=continue`, the second Continue click stops at
 `-[RBAnimation addBezierDuration:controlPoint1:controlPoint2:]`.
 Both continuation flags were needed to reach the third page.
+
+### 4.9.3 with WidgetCenter in #1030
+
+The same flat runtime as #1008 stopped at WidgetCenter metadata before
+showing a window. Adding an x86_64 Mach-O test build of the WidgetFamily,
+WidgetInfo and WidgetCenter code from Perry's Darwin overlay resolved
+all three WidgetCenter calls seen at launch. The local build used Swift
+IR retargeted to macOS on Linux and omitted the SwiftUI view extension.
+The macOS build script now includes the full WidgetKit overlay. Building
+it with Xcode and testing that artifact remain outstanding.
+
+With default error handling the first Continue showed the feature list.
+The second raised an unrecognized selector exception for
+`-[RBAnimation addBezierDuration:controlPoint1:controlPoint2:]`. A separate
+launch with only `PERRY_OBJC_UNRECOGNIZED=continue` reached Set Up and
+also logged a missing RBDisplayListInterpolator method. Setup, sync
+and task editing were not tested.
 
 ### 4.10.2
 
