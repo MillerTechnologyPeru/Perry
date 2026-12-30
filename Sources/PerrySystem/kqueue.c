@@ -542,16 +542,21 @@ static int kevent_core(int kq, const struct kev *changes, int change_count, stru
     int wait = -1;
     if (count) wait = 0;
     else if (timeout) wait = (int)(timeout->tv_sec * 1000 + (timeout->tv_nsec + 999999) / 1000000);
+    struct timespec start;
+    if (wait > 0) clock_gettime(CLOCK_MONOTONIC, &start);
+    int budget = wait;
     struct epoll_event ready[64];
     int remaining = event_count - count;
     int capacity = remaining < 64 ? remaining : 64;
-    int found = epoll_wait(q->epoll, ready, capacity, wait);
+    int found;
+retry:
+    found = epoll_wait(q->epoll, ready, capacity, wait);
     if (found < 0) {
         if (errno == EINTR && count) return count;
         return count ? count : -1;
     }
     pthread_mutex_lock(&q->lock);
-    bool woke = false;
+    bool woke = false, filtered_vnode = false;
     for (int i = 0; i < found && count < event_count; i++) {
         int kind = (int)(ready[i].data.u64 >> 32), fd = (int)(uint32_t)ready[i].data.u64;
         uint32_t flags = ready[i].events;
@@ -574,7 +579,8 @@ static int kevent_core(int kq, const struct kev *changes, int change_count, stru
                 // Another thread may have disabled the watch after epoll_wait.
                 if (!e->enabled) break;
                 uint32_t notes = vnode_changes(e);
-                if (notes) {
+                if (!notes) filtered_vnode = true;
+                else {
                     report(&events[count], e, 0, 0);
                     events[count++].fflags = notes;
                     delivered(q, e);
@@ -609,6 +615,19 @@ static int kevent_core(int kq, const struct kev *changes, int change_count, stru
     // descriptor edges already returned by epoll have had their slots.
     if (woke) count = collect_ready(q, events, event_count, count);
     pthread_mutex_unlock(&q->lock);
+
+    // An inotify wake can contain only changes outside the requested mask.
+    // Keep waiting without applying the changelist again or restarting the timeout.
+    if (!count && filtered_vnode && wait != 0) {
+        if (budget > 0) {
+            struct timespec now;
+            clock_gettime(CLOCK_MONOTONIC, &now);
+            int64_t elapsed = (now.tv_sec - start.tv_sec) * 1000000000LL + now.tv_nsec - start.tv_nsec;
+            if (elapsed >= budget * 1000000LL) return 0;
+            wait = budget - (int)(elapsed / 1000000);
+        }
+        goto retry;
+    }
     return count;
 }
 
