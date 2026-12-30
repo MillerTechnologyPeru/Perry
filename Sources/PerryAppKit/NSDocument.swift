@@ -105,6 +105,15 @@ open class NSDocument: NSObject {
     @ObjCMethod("init")
     public required override init() { super.init() }
 
+    @ObjCMethod("willPresentError:")
+    func willPresentError(_ error: NSObject?) -> NSObject? { error }
+
+    @ObjCMethod("presentError:")
+    func presentError(_ error: NSObject?) -> Bool {
+        let presented = Send.object(objcObject, "willPresentError:", error?.objcObject)
+        return Send.bool(NSDocumentController.shared().objcObject, "presentError:", presented)
+    }
+
     // The other initializers send -init, as AppKit's do, so a subclass's
     // runs (Xcode's file documents set their flags there, among them that
     // the document is of a file on disk, without which Save asks for a
@@ -570,7 +579,7 @@ open class NSDocument: NSObject {
                 objcObject, ObjCRuntime.selector("saveToURL:ofType:forSaveOperation:error:"),
                 $0.objcObject, type?.objCArgument(), operation, &error)
         } ?? false
-        if !saved, let error { _ = App.shared?.presentError(NSObject(error)) }
+        if !saved, let error { _ = Send.bool(objcObject, "presentError:", error) }
         notifySave(delegate, selector: selector, saved: saved, context: context)
     }
 
@@ -697,8 +706,14 @@ extension String {
 
 @ObjCClass("NSDocumentController")
 open class NSDocumentController: NSObject {
+    @ObjCMethod("willPresentError:")
+    func willPresentError(_ error: NSObject?) -> NSObject? { error }
+
     @ObjCMethod("presentError:")
-    func presentError(_ error: NSObject?) -> Bool { App.shared?.presentError(error) ?? false }
+    func presentError(_ error: NSObject?) -> Bool {
+        let presented = Send.object(objcObject, "willPresentError:", error?.objcObject)
+        return Send.bool(App.shared?.objcObject, "presentError:", presented)
+    }
 
     nonisolated(unsafe) static var sharedController: NSDocumentController?
     var documents: [NSDocument] = []
