@@ -147,6 +147,10 @@ final class NibUnarchiving {
                 return nil
             }
             return keep(object)
+        case "NSUserDefaultsController" where value("NSSharedInstance")?.integer == 1:
+            // Bindings and observers registered by the app must address
+            // the same values proxy, even across separately loaded nibs.
+            return keep(NSUserDefaultsController.sharedUserDefaultsController())
         case "NSCustomResource":
             // An image (or a color) of the app's, by name.
             guard let name = string("NSResourceName", of: entry) else { return nil }
