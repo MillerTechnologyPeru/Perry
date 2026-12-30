@@ -120,6 +120,34 @@ reports:
     level: 4
     source: body
     notes: Built-in JSON formatting, diagnostics and symbol navigation worked in Restricted Mode. Saved edits reopened in a fresh profile. Some launches still lost helper processes.
+  - pr: 1073
+    date: 2026-12-30
+    perry: "7e49bd02"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.150.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "index.html"
+    level: 4
+    source: body
+    notes: The editor saves UTF-8 text and warns about a competing edit without overwriting the newer file. This run covers local editing with installed extensions disabled.
 ---
 
 The x86_64 macOS build previously stopped during Electron window initialization. With the AppKit changes from #946, the requested sample.txt tab, breadcrumbs, status bar and side panel appeared. Command-N opened an untitled tab and the typed text appeared on line one. The same text also appeared in the side panel. Command-S did not produce a confirmed save.
@@ -184,3 +212,21 @@ with installed extensions disabled. Neither continuation flag was set.
 In a separate launch with installed extensions enabled and chat left
 at its default, three helper processes exited before the extension host
 logged activation. The cause is unknown. This rating covers local editing.
+
+## External edits in #1073
+
+I ran the #1071 save-conflict check with the Code executable and the
+`com.microsoft.VSCode` window class, with chat disabled. The test used an
+isolated offline profile and Xvfb. Electron's sandbox was disabled inside
+bubblewrap. The built-in HTML extension loaded in Restricted Mode.
+
+1. Open an HTML file containing `<h1>Plan</h1>` and `<p>Café</p>` on separate lines.
+2. Append `Saved` on its own line and press Command-S. The UTF-8 bytes match.
+3. Append `Local` in the editor and change `Plan` to `External version` on disk.
+4. Press Command-S again. The warning offers Compare and Overwrite. The
+   disk copy still matches the external version byte for byte.
+
+A separate x86_64 Mach-O fixture verified that polling a paused vnode
+watch no longer discards writes. It covers explicit disable, automatic
+disable after delivery and re-registering a watch. The GUI test checks
+the visible save behavior independently of the kernel event sequence.
