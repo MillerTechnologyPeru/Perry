@@ -3,7 +3,7 @@ import FoundationInternationalization
 import Glibc
 
 // An explicit, read-only snapshot. Do not search the user's calendar directories.
-// Import standalone events and bounded series. Date-only and floating values use the local
+// Date-only and floating values use the local
 // calendar. Named zones must resolve in the system time zone database.
 struct ICalendar: Sendable {
     struct Event: Sendable {
@@ -17,7 +17,32 @@ struct ICalendar: Sendable {
         let rule: Rule?
     }
 
+    private struct Series: Sendable {
+        let id: String
+        let fields: [String: String]
+        let exclusions: [String]
+    }
+
     let events: [Event]
+    private let ongoing: [Series]
+
+    func events(from lower: Double, to upper: Double) -> [Event] {
+        guard lower.isFinite, upper.isFinite, lower < upper else { return [] }
+        var result = events.filter { $0.start < upper && $0.end > lower }
+        guard !ongoing.isEmpty else { return result }
+        var budget = 8192
+        let start = Date(timeIntervalSince1970: lower)
+        let end = Date(timeIntervalSince1970: upper)
+        let range = start..<end
+        for series in ongoing {
+            if budget == 0 { break }
+            if let matches = Self.occurrences(series.fields, exclusions: series.exclusions,
+                                               budget: &budget, range: range) {
+                result.append(contentsOf: matches)
+            }
+        }
+        return result.sorted { $0.start < $1.start }
+    }
 
     static func load() -> ICalendar? {
         guard let path = getenv("PERRY_EVENTKIT_ICS"), path.pointee == 0x2f else { return nil }
@@ -59,6 +84,7 @@ struct ICalendar: Sendable {
         var stack: [String] = []
         var fields: [String: String] = [:]
         var records: [Event] = []
+        var deferred: [Series] = []
         var exclusions: [String] = []
         var overridden = Set<String>()
         // Bound work across the entire snapshot, including excluded dates.
@@ -85,8 +111,11 @@ struct ICalendar: Sendable {
                     if fields["RECURRENCE-ID"] != nil, let id = fields["UID"] {
                         // Skip the series rather than display stale detached instances.
                         overridden.insert(id)
-                    } else if let events = Self.occurrences(fields, exclusions: exclusions, budget: &budget) {
-                        records.append(contentsOf: events)
+                    } else {
+                        let events = Self.occurrences(fields, exclusions: exclusions, budget: &budget) { series in
+                            if deferred.count < 8192 { deferred.append(series) }
+                        }
+                        if let events { records.append(contentsOf: events) }
                     }
                 }
                 stack.removeLast()
@@ -109,6 +138,7 @@ struct ICalendar: Sendable {
             }
         }
         guard complete else { return nil }
+        ongoing = deferred.filter { !overridden.contains($0.id) }
         events = records.filter { !overridden.contains($0.id) }.sorted { $0.start < $1.start }
     }
 
@@ -119,10 +149,10 @@ struct ICalendar: Sendable {
         let interval: Int
         let count: Int
         let until: Date?
+        var isOpen: Bool { count == 0 && until == nil }
     }
 
-    // Only expand finite rules. A count includes DTSTART
-    // and is applied before EXDATE removes individual occurrences.
+    // COUNT includes DTSTART and applies before EXDATE removes occurrences.
     private static func rule(_ value: String, start: Timestamp, utcLimit: Bool) -> Rule? {
         var parts: [String: String] = [:]
         for pair in value.uppercased().split(separator: ";", omittingEmptySubsequences: false) {
@@ -149,12 +179,16 @@ struct ICalendar: Sendable {
                   let end = timestamp(header + raw), end.date >= start.date else { return nil }
             return Rule(frequency: frequency, interval: interval, count: 0, until: end.date)
         }
-        guard let count = Int(parts["COUNT"] ?? ""), (1...512).contains(count) else { return nil }
+        guard let raw = parts["COUNT"] else {
+            return Rule(frequency: frequency, interval: interval, count: 0, until: nil)
+        }
+        guard let count = Int(raw), (1...512).contains(count) else { return nil }
         return Rule(frequency: frequency, interval: interval, count: count, until: nil)
     }
 
     private static func occurrences(_ fields: [String: String], exclusions: [String],
-                                    budget: inout Int) -> [Event]? {
+                                    budget: inout Int, range: Range<Date>? = nil,
+                                    deferSeries: (Series) -> Void = { _ in }) -> [Event]? {
         guard fields["RDATE"] == nil, fields["EXRULE"] == nil,
               fields["STATUS"]?.uppercased() != "CANCELLED",
               let id = fields["UID"], !id.isEmpty,
@@ -166,6 +200,11 @@ struct ICalendar: Sendable {
             guard let property = fields["DTSTART"],
                   let parsed = rule(value, start: start, utcLimit: property.hasSuffix("Z") ||
                                     property.uppercased().contains(";TZID=")) else { return nil }
+            // Only a store query supplies an upper bound for an ongoing series.
+            if parsed.isOpen && range == nil {
+                deferSeries(Series(id: id, fields: fields, exclusions: exclusions))
+                return nil
+            }
             recurrence = parsed
             step = parsed.interval
             switch parsed.frequency {
@@ -190,8 +229,10 @@ struct ICalendar: Sendable {
             } else {
                 count = parsed.count
             }
-            guard count <= 512, count <= budget else { return nil }
-            budget -= count
+            if !parsed.isOpen {
+                guard count <= 512, count <= budget else { return nil }
+                budget -= count
+            }
         } else if !exclusions.isEmpty { return nil }
 
         var skipped = Set<Date>()
@@ -221,6 +262,20 @@ struct ICalendar: Sendable {
             finish = { calendar.date(byAdding: .day, value: 1, to: $0) }
         }
 
+        var firstIndex = 0
+        if recurrence?.isOpen == true {
+            guard let range, start.date < range.upperBound,
+                  let initialEnd = finish(start.date), initialEnd > start.date else { return nil }
+            // Seek from DTSTART, allowing for events already in progress and
+            // changes to UTC offsets during calendar-day durations.
+            let lookback = initialEnd.timeIntervalSince(start.date) + 2 * 86400
+            let earliest = max(start.date, range.lowerBound.addingTimeInterval(-lookback))
+            guard let span = calendar.dateComponents([unit], from: start.date, to: earliest).value(for: unit),
+                  span >= 0, span <= 3_652_059 else { return nil }
+            firstIndex = span / step
+            count = min(512, budget)
+        }
+
         let title = text(fields["SUMMARY"] ?? "")
         let location = fields["LOCATION"].map(text)
         let notes = fields["DESCRIPTION"].map(text)
@@ -229,7 +284,7 @@ struct ICalendar: Sendable {
         // a non-leap century. Keep retries bounded even for invalid dates.
         let maxIndex = (unit == .month ? 8 : 2) * count
         let maxOffset = unit == .month ? 119_987 : 3_652_059
-        var index = 0, remaining = count
+        var index = firstIndex, remaining = count
         while remaining > 0 {
             let date: Date
             if index == 0 {
@@ -238,13 +293,18 @@ struct ICalendar: Sendable {
                 // Anchor each candidate to DTSTART. A nonexistent local time
                 // during a clock change must not consume a COUNT slot.
                 let offset = step * index
-                guard index <= maxIndex, offset <= maxOffset,
+                if range != nil && offset > maxOffset { break }
+                guard index - firstIndex <= maxIndex, offset <= maxOffset,
                       let next = calendar.date(byAdding: unit, value: offset, to: start.date),
                       calendar.component(.year, from: next) <= 9999 else { return nil }
                 date = next
             }
             index += 1
-            if let until = recurrence?.until {
+            if let range {
+                if date >= range.upperBound { break }
+                budget -= 1
+                remaining -= 1
+            } else if let until = recurrence?.until {
                 if date > until { break }
                 remaining -= 1
             }
@@ -255,9 +315,10 @@ struct ICalendar: Sendable {
             }
             if index > 1 && calendar.dateComponents([.hour, .minute], from: date) !=
                 calendar.dateComponents([.hour, .minute], from: start.date) { continue }
-            if recurrence?.until == nil { remaining -= 1 }
+            if range == nil && recurrence?.until == nil { remaining -= 1 }
             if skipped.contains(date) { continue }
             guard let end = finish(date), end > date else { return nil }
+            if let range, end <= range.lowerBound { continue }
             result.append(Event(id: id, title: title, location: location, notes: notes,
                                 start: date.timeIntervalSince1970, end: end.timeIntervalSince1970,
                                 allDay: start.allDay, rule: recurrence))
