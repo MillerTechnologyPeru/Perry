@@ -901,7 +901,27 @@ open class NSTextField: NSControl {
         guard editing, let event = eventObject?.as(NSEvent.self) else { return super.keyDown(eventObject) }
         var value = controlStringValue()
         var cursor = min(insertionPoint ?? value.count, value.count)
-        let typed = event.characters
+        var typed = event.characters
+        let flags = event.modifierFlags
+        // Route the standard Control bindings through the same selection
+        // and edit paths as the navigation and deletion keys.
+        if flags & ModifierFlags.control != 0 {
+            switch KeyBindings.command(keyCode: event.keyCode, flags: flags) {
+            case "moveToBeginningOfParagraph:", "moveToBeginningOfParagraphAndModifySelection:":
+                typed = "\u{F729}"
+            case "moveToEndOfParagraph:", "moveToEndOfParagraphAndModifySelection:":
+                typed = "\u{F72B}"
+            case "moveForward:", "moveForwardAndModifySelection:": typed = "\u{F703}"
+            case "moveBackward:", "moveBackwardAndModifySelection:": typed = "\u{F702}"
+            case "deleteForward:": typed = "\u{F728}"
+            case "deleteBackward:": typed = "\u{7f}"
+            case "deleteToEndOfParagraph:":
+                if fieldSelection.isEmpty { selectionAnchor = value.count }
+                if !fieldSelection.isEmpty { replaceFieldSelection(with: "") }
+                return
+            default: break
+            }
+        }
         switch typed {
         case "\r", "\u{3}":
             let sendsOnEnd = edited && fieldCell?.sendsActionOnEndEditing == true
@@ -962,6 +982,9 @@ open class NSTextField: NSControl {
                 let boundary = wordBoundary(in: value, from: cursor, forward: typed == "\u{F728}")
                 guard boundary != cursor else { return }
                 selectionAnchor = boundary
+            } else if fieldSelection.isEmpty, flags & ModifierFlags.command != 0, typed != "\u{F728}" {
+                guard cursor > 0 else { return }
+                selectionAnchor = 0
             }
             if !fieldSelection.isEmpty {
                 replaceFieldSelection(with: "")
