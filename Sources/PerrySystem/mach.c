@@ -103,15 +103,6 @@ kern_return_t darwin_task_for_pid(mach_port_t task, int pid, mach_port_t *target
 mach_port_t darwin_task_self_trap(void) DARWIN_SYMBOL(task_self_trap);
 mach_port_t darwin_task_self_trap(void) { return TASK_PORT; }
 
-// The process a task port is: this one's is the only task here.
-kern_return_t darwin_pid_for_task(mach_port_t task, int *pid) DARWIN_SYMBOL(pid_for_task);
-kern_return_t darwin_pid_for_task(mach_port_t task, int *pid) {
-    if (task != TASK_PORT || !pid)
-        return KERN_FAILURE;
-    *pid = getpid();
-    return KERN_SUCCESS;
-}
-
 // MARK: - Memory
 
 kern_return_t darwin_vm_allocate(mach_port_t task, uintptr_t *address, size_t size, int flags) DARWIN_SYMBOL(vm_allocate);
@@ -1948,6 +1939,24 @@ static int32_t *task_role_locked(mach_port_t task) {
     return port && port->remote_pid && port->remote_serial == TASK_PORT_SERIAL ? &port->task_role : NULL;
 }
 
+// Only a task port identifies a process. An ordinary remote send right
+// can have the same owner but cannot stand in for the task.
+kern_return_t darwin_pid_for_task(mach_port_t task, int *pid) DARWIN_SYMBOL(pid_for_task);
+kern_return_t darwin_pid_for_task(mach_port_t task, int *pid) {
+    if (!pid) return KERN_FAILURE;
+    if (task == TASK_PORT) {
+        *pid = getpid();
+        return KERN_SUCCESS;
+    }
+    pthread_mutex_lock(&ports_lock);
+    struct port *port = find_port(task);
+    uint32_t remote = port && port->remote_serial == TASK_PORT_SERIAL ? port->remote_pid : 0;
+    pthread_mutex_unlock(&ports_lock);
+    if (!remote || remote > INT_MAX) return KERN_FAILURE;
+    *pid = (int)remote;
+    return KERN_SUCCESS;
+}
+
 kern_return_t darwin_task_policy_set(mach_port_t task, int flavor, const int32_t *policy, uint32_t count)
     DARWIN_SYMBOL(task_policy_set);
 kern_return_t darwin_task_policy_set(mach_port_t task, int flavor, const int32_t *policy, uint32_t count) {
@@ -2893,6 +2902,26 @@ static struct timespec deadline_after(uint32_t timeout) {
     return now;
 }
 
+// A receiver sees the right it acquired, not how the sender supplied
+// it. Translate only port descriptors, leaving inline data untouched.
+static void received_port_rights(uint8_t *bytes, uint32_t size) {
+    if (size < 28) return;
+    uint32_t count;
+    memcpy(&count, bytes + 24, sizeof(count));
+    size_t offset = 28;
+    for (uint32_t i = 0; i < count && size - offset >= 12; i++) {
+        uint8_t type = bytes[offset + 11];
+        size_t length = type == 0 || sizeof(void *) == 4 ? 12 : 16;
+        if (type > 4 || length > size - offset) break;
+        if (type == 0) {
+            uint8_t *right = bytes + offset + 10;
+            if (*right == 19 || *right == 20) *right = 17; // COPY_SEND, MAKE_SEND
+            else if (*right == 21) *right = 18;           // MAKE_SEND_ONCE
+        }
+        offset += length;
+    }
+}
+
 // MACH_SEND_MSG 1, MACH_RCV_MSG 2, MACH_SEND_TIMEOUT 0x10, MACH_RCV_TIMEOUT
 // 0x100. MACH_SEND_INVALID_DEST, MACH_SEND_TIMED_OUT, MACH_RCV_INVALID_NAME,
 // MACH_RCV_TIMED_OUT, MACH_RCV_TOO_LARGE, MACH_RCV_PORT_DIED.
@@ -2999,6 +3028,7 @@ receive:
     header[1] = next->size;
     header[2] = reply;
     header[3] = source->name;
+    if (sent_bits & 0x80000000u) received_port_rights(message, next->size);
     if (trailer_size) {
         uint32_t words[15] = {
             0, trailer_size, source->sequence,                           // type, size, sequence number
