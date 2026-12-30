@@ -8,6 +8,12 @@ static void click(NSTextField *field, double x, BOOL extend) {
         context:nil eventNumber:1 clickCount:1 pressure:1]];
 }
 
+static void drag(NSTextField *field, double x) {
+    NSPoint point = [field convertPoint:NSMakePoint(x, 12) toView:nil];
+    [field mouseDragged:[NSEvent mouseEventWithType:NSEventTypeLeftMouseDragged location:point
+        modifierFlags:0 timestamp:0 windowNumber:0 context:nil eventNumber:1 clickCount:1 pressure:1]];
+}
+
 static void typeX(NSTextField *field) {
     [field keyDown:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
         modifierFlags:0 timestamp:0 windowNumber:0 context:nil
@@ -36,5 +42,20 @@ int main(void) {
     [field setStringValue:@"WW"];
     click(field, 16, NO);
     typeX(field);
-    return [[field stringValue] isEqualToString:@"WxW"] ? 0 : 5;
+    if (![[field stringValue] isEqualToString:@"WxW"]) return 5;
+
+    // Extend past the right edge, then reverse across the original click.
+    [field setStringValue:@"WW"];
+    click(field, 16, NO);
+    drag(field, 220);
+    drag(field, -10);
+    typeX(field);
+    if (![[field stringValue] isEqualToString:@"xW"]) return 6;
+
+    // A new click starts a new selection, including composed characters.
+    [field setStringValue:@"a😀e\u0301b"];
+    click(field, 1, NO);
+    drag(field, 199);
+    typeX(field);
+    return [[field stringValue] isEqualToString:@"x"] ? 0 : 7;
 }
