@@ -357,7 +357,7 @@ open class NSApplication: NSResponder {
 
     /// Shows an error in an alert; no recovery is attempted.
     @ObjCMethod("presentError:")
-    func presentError(_ error: NSObject?) -> Bool {
+    override func presentError(_ error: NSObject?) -> Bool {
         _ = NSAlert.alert(error: error).runModal()
         return false
     }

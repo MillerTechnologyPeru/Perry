@@ -33,6 +33,24 @@ static BOOL recover;
 }
 @end
 
+@interface ErrorViewController : NSViewController
+@end
+@implementation ErrorViewController
+- (NSError *)willPresentError:(NSError *)error {
+    if (stage == 0 && error == original) stage = 1;
+    return edited;
+}
+@end
+
+@interface ErrorHandler : NSResponder
+@end
+@implementation ErrorHandler
+- (BOOL)presentError:(NSError *)error {
+    if (stage == 1 && error == edited) stage = 2;
+    return recover;
+}
+@end
+
 int main(void) {
     [ErrorApplication sharedApplication];
     [ErrorController sharedDocumentController];
@@ -45,5 +63,18 @@ int main(void) {
     stage = 0;
     recover = YES;
     if (![document presentError:original] || stage != 3) return 3;
+    ErrorViewController *view = [ErrorViewController new];
+    NSResponder *middle = [NSResponder new];
+    ErrorHandler *handler = [ErrorHandler new];
+    [view setNextResponder:middle];
+    [middle setNextResponder:handler];
+    stage = 0;
+    if (![view presentError:original] || stage != 2) return 4;
+    recover = 0;
+    stage = 0;
+    if ([view presentError:original] || stage != 2) return 5;
+    [middle setNextResponder:nil];
+    stage = 2;
+    if ([middle presentError:finalError] || stage != 3) return 6;
     return 0;
 }
