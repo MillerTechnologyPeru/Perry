@@ -1,6 +1,12 @@
 --- URLResourceValues.swift
 +++ URLResourceValues.swift
-@@ -242,5 +242,11 @@
+@@ -152,2 +152,5 @@
++    /// Whether the file resides on a locally mounted volume.
++    public var volumeIsLocal: Bool? { value(.volumeIsLocalKey) }
++
+     /// The bytes free on the volume the file is on.
+     public var volumeAvailableCapacity: Int? { value(.volumeAvailableCapacityKey) }
+@@ -242,5 +245,11 @@
              case .contentAccessDateKey: values[key] = date(info.st_atimespec)
              case .contentModificationDateKey: values[key] = date(info.st_mtimespec)
 -            case .isPackageKey: values[key] = type == S_IFDIR && URL.packageExtensions.contains(pathExtension.lowercased())
@@ -13,7 +19,7 @@
 +                }
              case .isApplicationKey: values[key] = type == S_IFDIR && pathExtension.lowercased() == "app"
              case .isAliasFileKey: values[key] = false
-@@ -249,4 +255,10 @@
+@@ -249,4 +258,10 @@
              case .linkCountKey: values[key] = Int(info.st_nlink)
              case .typeIdentifierKey, .contentTypeKey:
 +                // Consult the provider before falling back to generic file and
@@ -24,3 +30,14 @@
 +                }
                  let ext = pathExtension.lowercased()
                  let identifier: String
+@@ -278,4 +293,10 @@
+                     free(resolved)
+                 }
++            case .volumeIsLocalKey:
++                // NSURL consults the mount table, including remote filesystems.
++                // Preserve an unknown result when the provider has no value.
++                if let local = try? (self as NSURL).resourceValues(forKeys: [key])[key] as? Bool {
++                    values[key] = local
++                }
+             case .volumeAvailableCapacityKey, .volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey:
+                 var volume = statfs()

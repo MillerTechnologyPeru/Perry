@@ -196,6 +196,32 @@ reports:
     level: 4
     source: body
     notes: Local video plays with pause, seek and resume. The Swift volumeIsLocal getter still requires continuation.
+  - pr: 1082
+    date: 2026-12-30
+    perry: "0f27e82c"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.5.1"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "SDL_FILE_DIALOG_DRIVER=zenity"
+      - "GDK_BACKEND=x11"
+      - "GSK_RENDERER=cairo"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_QUARTZ_DISPLAY_TRACE=1"
+    level: 4
+    source: body
+    notes: Local playback, pause and resume verified with continuation on the older runtime. The new Swift volume getter awaits an integrated runtime test.
 ---
 
 The Intel slice of the official 1.5.1 DMG ran under Xvfb with PerryCFNetwork
@@ -294,3 +320,17 @@ The OpenGL context errors seen in #1012 did not recur during this test.
 The installed Swift overlay still lacks `URLResourceValues.volumeIsLocal`.
 Opening the original clip with default error handling stopped there.
 Audio, network streams and picture-in-picture playback were not tested.
+
+
+## Volume locality and playback on IINA 1.5.1
+
+Opening a local MP4 offline with the x86_64 runtime and default error handling
+stopped at the missing Swift URLResourceValues.volumeIsLocal getter.
+With PERRY_UNIMPLEMENTED=continue on the same runtime, the frames advanced,
+two captures taken two seconds apart after pressing Space were identical,
+and pressing Space again resumed motion.
+
+A separate x86_64 macOS test confirmed that the NSURL provider reports the
+local file as local. The Swift overlay now forwards the requested key to that
+provider. The installed runtime predates this change, so startup with the
+rebuilt overlay still needs verification.
