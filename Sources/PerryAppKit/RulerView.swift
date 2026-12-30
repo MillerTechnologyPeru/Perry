@@ -5,9 +5,8 @@ import PerryObjCInterop
 /// NSRulerView: a strip a scroll view shows beside (vertical) or above
 /// (horizontal) its clip view, measuring its document. It draws its hash
 /// marks and labels, then its markers, each by a method a subclass
-/// overrides (Xcode's editor gutter draws line numbers so); here its own
-/// draw nothing over its background. Its thickness is the rule's, the
-/// markers' and the accessory view's.
+/// overrides (Xcode's editor gutter draws line numbers so). Its thickness
+/// includes the rule, markers and accessory view.
 @ObjCClass("NSRulerView")
 open class NSRulerView: NSView {
     private struct MeasurementUnit {
@@ -126,7 +125,11 @@ open class NSRulerView: NSView {
     @ObjCMethod("removeMarker:") func removeMarker(_ marker: NSObject?) { markers.removeAll { $0 === marker }; setNeedsDisplay(true) }
     @ObjCMethod("invalidateHashMarks") func invalidateHashMarks() { setNeedsDisplay(true) }
     @ObjCMethod("drawHashMarksAndLabelsInRect:") func drawHashMarksAndLabels(in rect: CGRect) {}
-    @ObjCMethod("drawMarkersInRect:") func drawMarkers(in rect: CGRect) {}
+    @ObjCMethod("drawMarkersInRect:") func drawMarkers(in rect: CGRect) {
+        for marker in markers where marker.responds(to: "drawRect:") {
+            Send.void(marker.objcObject, "drawRect:", rect: rect)
+        }
+    }
     @ObjCMethod("trackMarker:withMouseEvent:") func trackMarker(_ marker: NSObject?, with event: NSObject?) -> Bool { false }
 
     /// Flipped as its client view is, so a vertical ruler's marks line up
@@ -152,5 +155,82 @@ open class NSRulerView: NSView {
         Send.void(objcObject, "drawBackgroundInRect:", rect: bounds)
         Send.void(objcObject, "drawHashMarksAndLabelsInRect:", rect: dirty)
         Send.void(objcObject, "drawMarkersInRect:", rect: dirty)
+    }
+}
+
+/// A marker's location is in client coordinates. Its image stays at its
+/// natural size even when the document is scaled.
+@ObjCClass("NSRulerMarker")
+open class NSRulerMarker: NSObject {
+    private let owner = WeakObject()
+    private var location: CGFloat = 0
+    private var image: NSImage?
+    private var origin: CGPoint = .zero
+    private var movable = true
+    private var removable = false
+    private var represented: NSObject?
+
+    public override init() { super.init() }
+
+    @ObjCMethod("initWithRulerView:markerLocation:image:imageOrigin:")
+    public required init(ruler: NSRulerView?, location: CGFloat, image: NSImage?, origin: CGPoint) {
+        super.init()
+        owner.object = ruler?.objcObject
+        self.location = location
+        self.image = image
+        self.origin = origin
+    }
+
+    @ObjCMethod("ruler") func ruler() -> NSRulerView? {
+        owner.object.map { NSRulerView.objCInstance($0, ownership: .retain) }
+    }
+    @ObjCMethod("markerLocation") func markerLocation() -> CGFloat { location }
+    @ObjCMethod("setMarkerLocation:") func setLocation(_ value: CGFloat) {
+        location = value
+        ruler()?.setNeedsDisplay(true)
+    }
+    @ObjCMethod("image") func markerImage() -> NSImage? { image }
+    @ObjCMethod("setImage:") func setImage(_ value: NSImage?) {
+        image = value
+        ruler()?.setNeedsDisplay(true)
+    }
+    @ObjCMethod("imageOrigin") func imageOrigin() -> CGPoint { origin }
+    @ObjCMethod("setImageOrigin:") func setImageOrigin(_ value: CGPoint) {
+        origin = value
+        ruler()?.setNeedsDisplay(true)
+    }
+    @ObjCMethod("isMovable") func isMovable() -> Bool { movable }
+    @ObjCMethod("setMovable:") func setMovable(_ value: Bool) { movable = value }
+    @ObjCMethod("isRemovable") func isRemovable() -> Bool { removable }
+    @ObjCMethod("setRemovable:") func setRemovable(_ value: Bool) { removable = value }
+    @ObjCMethod("isDragging") func isDragging() -> Bool { false }
+    @ObjCMethod("representedObject") func representedObject() -> NSObject? { represented }
+    @ObjCMethod("setRepresentedObject:") func setRepresentedObject(_ value: NSObject?) { represented = value }
+
+    @ObjCMethod("thicknessRequiredInRuler")
+    func thickness() -> CGFloat {
+        guard let ruler = ruler(), let image else { return 0 }
+        return ruler.orientation == 0 ? image.imageSize().height : image.imageSize().width
+    }
+
+    @ObjCMethod("imageRectInRuler")
+    func imageRect() -> CGRect {
+        guard let ruler = ruler(), let image else { return .zero }
+        let size = image.imageSize()
+        let point = CGPoint(x: location, y: location)
+        let converted = ruler.clientView().map { ruler.convert(point, from: $0) } ?? point
+        let horizontal = ruler.orientation == 0
+        let x = horizontal ? converted.x : ruler.baselineLocation()
+        let y = horizontal ? ruler.baselineLocation() : converted.y
+        let offsetY = ruler.isFlipped() ? size.height - origin.y : origin.y
+        return CGRect(origin: CGPoint(x: x - origin.x, y: y - offsetY), size: size)
+    }
+
+    @ObjCMethod("drawRect:")
+    func draw(_ rect: CGRect) {
+        let frame = imageRect()
+        guard frame.minX < rect.maxX, frame.maxX > rect.minX,
+              frame.minY < rect.maxY, frame.maxY > rect.minY else { return }
+        image?.draw(in: frame)
     }
 }
