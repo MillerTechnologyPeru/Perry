@@ -257,6 +257,29 @@ reports:
     level: 3
     source: body
     notes: The UFO document and Font Info open. A family name change survives reopening despite a save alert. The glyph area remains blank.
+  - pr: 1192
+    date: 2026-12-30
+    perry: "eae1e918"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.6"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_LIBRARY_PATH=<local providers including Quartz>:<debug build>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_APPKIT_OPEN=<path to Ring.ufo>"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 3
+    source: body
+    notes: List view displays the glyph and its metrics. The family name saves without an alert and survives reopening. The grid is blank and opening the glyph raises a cellSize error.
 ---
 
 Launched the Intel slice of [RoboFont 4.6](https://robofont.com/download/)
@@ -354,3 +377,11 @@ I opened a copy of Ring.ufo offline in the unmodified Intel app with a fresh pro
 In Font Info under General and Identification, I changed the family name from Ring to RingTrial, clicked OK and chose File → Save. RoboFont displayed a CFAttributedStringRef length error. The new name appeared in fontinfo.plist and in Font Info after I reopened a copy of the saved package with another fresh profile. The original test font was unchanged.
 
 A separate diagnostic launch showed a ValueError in _internalFontDidSave before the length error in the error reporter. This test establishes that the metadata edit persisted. Glyph editing, reliable saves and export remain unverified.
+
+### Saving and reopening a family name change
+
+I opened a copy of Ring.ufo offline with a fresh profile in the unmodified Intel build. I declined Mechanic, acknowledged Opening Large Fonts and clicked Load All Glyphs. Clicking the list button at the bottom left displayed O with width 600, Unicode 004F and two contours. Switching back to the grid removed the column headings, but the grid remained blank.
+
+I changed the family name from Ring to RingTrial in Font Info and chose File → Save. The document remained responsive without a save alert. Both fontinfo.plist and Font Info in a new profile showed RingTrial when I reopened a copy of the saved package.
+
+Double-clicking the O row in list view raised an unrecognized cellSize selector on OC_BuiltinPythonNumber. I could not edit the outline. Export remains unverified.
