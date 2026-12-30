@@ -1149,13 +1149,16 @@ char *darwin_basename_r(const char *path, char *buffer) {
     return buffer;
 }
 
-#if !defined(__aarch64__) && !defined(__x86_64__)
+// Darwin callers may free the input before using the directory.
+#if !defined(__aarch64__)
 char *darwin_dirname(const char *path) DARWIN_SYMBOL(dirname);
 char *darwin_dirname(const char *path) {
     static _Thread_local char buffer[1024];
     return darwin_dirname_r(path, buffer);
 }
+#endif
 
+#if !defined(__aarch64__) && !defined(__x86_64__)
 char *darwin_basename(const char *path) DARWIN_SYMBOL(basename);
 char *darwin_basename(const char *path) {
     static _Thread_local char buffer[1024];
