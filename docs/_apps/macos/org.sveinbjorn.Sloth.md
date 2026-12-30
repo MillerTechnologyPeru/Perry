@@ -186,6 +186,28 @@ reports:
     level: 4
     source: body
     notes: The search menu opens and both options refresh the existing query. The initial regex checkmark is missing.
+  - pr: 1065
+    date: 2026-12-30
+    perry: "14ed5566"
+    platform: macos
+    cpu: x86_64
+    app_version: "3.6"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "LP_NUM_THREADS=1"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 4
+    source: body
+    notes: The search menu shows the saved Case Sensitive preference on first open. Turning it off restores a mixed-case match. The initial regex checkmark remains missing.
 ---
 
 ## December 29
@@ -269,3 +291,17 @@ Sloth 3.6 ran with default error handling in an isolated session with lsof limit
 With `probe[.]txt$` in the field, turning Regular Expressions off cleared the match. Turning it back on restored the file and showed a checkmark. Enabling Case Sensitive cleared the match again. Each change refreshed the list without editing the query.
 
 The initial menu omitted the checkmark even though regex matching worked. Updates took several seconds. This test did not cover a full system process list.
+
+## Saved search options in #1065
+
+Tested Sloth 3.6 offline with the x86_64 build, a fresh profile with
+`searchFilterCaseSensitive` enabled and lsof restricted to two processes.
+One held `Perry Sloth Probe.txt` open.
+
+1. Search for `probe`. The list is empty because the file name uses an uppercase P.
+2. Open the search menu. Case Sensitive is checked. The previous build left it unchecked.
+3. Turn off Case Sensitive. The existing query finds the file.
+
+The Regular Expressions option still lacks its initial checkmark.
+Sloth's menu binds to `searchFilterSupportsRegex` while the filter and
+action use `searchFilterRegex`. This test did not cover system-wide enumeration.
