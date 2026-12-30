@@ -301,6 +301,25 @@ reports:
     level: 3
     source: body
     notes: Page Down advances January 31 to February 29 in 2028. Return selects that day in the calendar. EventKit remains unavailable.
+  - pr: 1076
+    date: 2026-12-30
+    perry: "50ef4a95"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 3
+    source: body
+    notes: EKEventStore now loads with restricted access. Calendar navigation works with empty event queries. Reading and writing events remain unavailable.
 ---
 
 ## December 29
@@ -503,3 +522,17 @@ Return opened February 2028 with the 29th selected.
 
 The date picker fixture also checks Page Up across a year boundary, time of day
 and minimum and maximum dates. This test covers navigation only.
+
+
+## Restricted calendar access in #1076
+
+Itsycal 0.15.15 previously launched with a missing EKEventStore class.
+With the EventKit provider loaded, the store reports restricted access and
+returns empty calendars and events. On an isolated Xvfb display with a
+private session bus and networking disabled, I opened the pinned calendar,
+pressed Command-Shift-T, entered `2028-01-31` and pressed Page Down.
+The field showed `02/29/2028` and Return selected February 29.
+
+The separate x86_64 eventkit_access fixture checked completion of all four
+authorization requests and empty queries. Calendar sync, event editing,
+alarms and recurrence remain unsupported.
