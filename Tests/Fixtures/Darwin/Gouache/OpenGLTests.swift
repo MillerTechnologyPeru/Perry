@@ -1,4 +1,5 @@
 import AppKit
+import Dispatch
 import Foundation
 import OpenGL
 
@@ -62,6 +63,28 @@ func runOpenGLTests() {
     context.flushBuffer()
     NSOpenGLContext.clearCurrentContext()
     check(NSOpenGLContext.current == nil, "nothing current after clearing")
+
+    // A serial queue can change worker threads between video frames.
+    // Leave the context current in the worker, then reuse it on main.
+    if let handle = context.cglContextObj {
+        let address = UInt(bitPattern: handle)
+        let queue = DispatchQueue(label: "Gouache.OpenGL")
+        let ready = DispatchSemaphore(value: 0)
+        queue.async {
+            let gl = CGLContextObj(bitPattern: address)!
+            CGLLockContext(gl)
+            CGLSetCurrentContext(gl)
+            CGLLockContext(gl)
+            CGLUnlockContext(gl)
+            CGLUnlockContext(gl)
+            if CGLGetCurrentContext() == gl { ready.signal() }
+        }
+        check(ready.wait(timeout: .now() + 5) == .success, "unlock keeps the context current in the worker")
+        queue.sync {} // Wait for the entire work item to return.
+        context.makeCurrentContext()
+        check(CGLGetCurrentContext() == handle, "main can acquire the worker's offscreen context")
+        NSOpenGLContext.clearCurrentContext()
+    }
 
     let view = NSOpenGLView(frame: NSRect(x: 0, y: 0, width: 40, height: 30), pixelFormat: format)
     check(view?.pixelFormat === format, "the view keeps its format")
