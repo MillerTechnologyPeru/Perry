@@ -26,6 +26,17 @@ final class Observance {
     var owner: (object: id, observance: Observance)?
     /// The link on the next object along the key path.
     var link: (target: id, observance: Observance)?
+    /// A defaults controller reads through its values proxy (which applies
+    /// initial values), even when the underlying defaults triggered the change.
+    var readsThroughOwner = false
+
+    func observedValue(on object: id) -> id {
+        if readsThroughOwner, let owner {
+            return owner.observance.reading { KeyValueObserving.value(owner.object, owner.observance.keyPath) }
+        }
+        return reading { KeyValueObserving.value(object, keyPath) }
+    }
+
     /// Registered for a Cocoa binding: the reads observing it takes, such as
     /// of the rest of its path on a new object, tolerate missing keys too.
     private let forBinding = KeyValueCoding.bindingAccesses > 0
@@ -278,8 +289,18 @@ enum KeyValueObserving {
             guard let target = ObjC.send(object, ObjC.selector("valueForKey:"), Strings.autoreleased(observance.first)) else { return }
             let link = Observance(observer: nil, keyPath: rest, options: observance.options & ~optionInitial, context: nil)
             link.owner = (object, observance)
-            observance.link = (target, link)
-            add(link, to: target)
+            // The values proxy writes through to NSUserDefaults. Observe
+            // there so direct writes and controller writes each fire once.
+            // Dotted preferences remain literal keys on the proxy.
+            var source = target
+            if observance.first == "values", !rest.contains("."), KeyValueCoding.usesLiteralKeys(target),
+               let controller = ObjC.getClass("NSUserDefaultsController"), ObjC.isKind(object, of: controller),
+               let defaults = ObjC.send(object, ObjC.selector("defaults")) {
+                source = defaults
+                link.readsThroughOwner = true
+            }
+            observance.link = (source, link)
+            add(link, to: source)
         }
     }
 
@@ -348,7 +369,7 @@ enum KeyValueObserving {
         for observance in affected {
             var old: id?
             if observance.options & optionOld != 0 {
-                if kind == setting || observance.keyPath != key { old = observance.reading { value(object, observance.keyPath) } }
+                if kind == setting || observance.keyPath != key { old = observance.observedValue(on: object) }
                 else if kind != insertion { old = observance.reading { elements(object, key, indexes) } }
             }
             if observance.options & optionPrior != 0 {
@@ -381,7 +402,7 @@ enum KeyValueObserving {
             if observance.link == nil { hook(observance, object) }
             var new: id?
             if observance.options & optionNew != 0 {
-                if change.kind == setting || observance.keyPath != key { new = observance.reading { value(object, observance.keyPath) } }
+                if change.kind == setting || observance.keyPath != key { new = observance.observedValue(on: object) }
                 else if change.kind != removal { new = observance.reading { elements(object, key, change.indexes) } }
             }
             let indexes = observance.keyPath == key ? change.indexes : nil
