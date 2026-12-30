@@ -476,16 +476,31 @@ public func CGImageSourceCreateThumbnailAtIndex(_ source: Ref?, _ index: Int, _ 
 final class DestinationState: @unchecked Sendable {
     let type: String
     let capacity: Int
-    let data: NSMutableData?
-    let path: String?
+    enum Output {
+        case data(NSMutableData)
+        case path(String)
+        case consumer(NSObject)
+    }
+    let output: Output
     var images: [(bitmap: Bitmap, options: Options)] = []
     var properties = Options(nil)
 
-    init(type: String, capacity: Int, data: NSMutableData?, path: String?) {
+    init(type: String, capacity: Int, output: Output) {
         self.type = type
         self.capacity = capacity
-        self.data = data
-        self.path = path
+        self.output = output
+    }
+
+    func write(_ bytes: [UInt8]) -> Bool {
+        switch output {
+        case .data(let data):
+            data.replace(with: bytes)
+            return true
+        case .path(let path):
+            return NSData.of(bytes).write(toFile: path, atomically: true)
+        case .consumer(let consumer):
+            return DataConsumers.state(consumer.objcObject)?.write(bytes) ?? false
+        }
     }
 
     func encode() -> [UInt8]? {
@@ -612,10 +627,10 @@ public final class CGImageDestinationObject: NSObject {
 enum Destinations {
     static func state(_ destination: Ref?) -> DestinationState? { CGImageDestinationObject.states[destination] }
 
-    static func make(type: Ref?, capacity: Int, data: NSMutableData?, path: String?) -> Ref? {
+    static func make(type: Ref?, capacity: Int, output: DestinationState.Output) -> Ref? {
         guard let type, ImageTypes.writable.contains(String(objCArgument: type)), capacity > 0 else { return nil }
         return makeObject(CGImageDestinationObject.objCClass, CGImageDestinationObject.states,
-                          DestinationState(type: String(objCArgument: type), capacity: capacity, data: data, path: path))
+                          DestinationState(type: String(objCArgument: type), capacity: capacity, output: output))
     }
 }
 
@@ -629,13 +644,19 @@ public func CGImageDestinationCopyTypeIdentifiers() -> Ref? {
 @c(_CGImageDestinationCreateWithData)
 public func CGImageDestinationCreateWithData(_ data: Ref?, _ type: Ref?, _ count: Int, _ options: Ref?) -> Ref? {
     guard let data else { return nil }
-    return Destinations.make(type: type, capacity: count, data: NSMutableData(objCArgument: data), path: nil)
+    return Destinations.make(type: type, capacity: count, output: .data(NSMutableData(objCArgument: data)))
+}
+
+@c(_CGImageDestinationCreateWithDataConsumer)
+public func CGImageDestinationCreateWithDataConsumer(_ consumer: Ref?, _ type: Ref?, _ count: Int, _ options: Ref?) -> Ref? {
+    guard let consumer, DataConsumers.state(consumer) != nil else { return nil }
+    return Destinations.make(type: type, capacity: count, output: .consumer(NSObject(consumer)))
 }
 
 @c(_CGImageDestinationCreateWithURL)
 public func CGImageDestinationCreateWithURL(_ url: Ref?, _ type: Ref?, _ count: Int, _ options: Ref?) -> Ref? {
     guard let url, let path = NSURL(objCArgument: url).path() else { return nil }
-    return Destinations.make(type: type, capacity: count, data: nil, path: path)
+    return Destinations.make(type: type, capacity: count, output: .path(path))
 }
 
 @c(_CGImageDestinationSetProperties)
@@ -669,10 +690,5 @@ public func CGImageDestinationAddImageFromSource(_ destination: Ref?, _ source: 
 @c(_CGImageDestinationFinalize)
 public func CGImageDestinationFinalize(_ destination: Ref?) -> Bool {
     guard let state = Destinations.state(destination), let bytes = state.encode() else { return false }
-    if let data = state.data {
-        data.replace(with: bytes)
-        return true
-    }
-    if let path = state.path { return NSData.of(bytes).write(toFile: path, atomically: true) }
-    return false
+    return state.write(bytes)
 }
