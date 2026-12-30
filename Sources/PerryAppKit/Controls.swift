@@ -630,10 +630,19 @@ open class NSTextField: NSControl {
     var edited = false
     // Character offset while editing. Nil follows the end of the field.
     private(set) var insertionPoint: Int?
-    private var selectsAllText = false
+    private var selectionAnchor: Int?
+
+    // Keep the active end separate so reversing direction can shrink a selection.
+    var fieldSelection: Range<Int> {
+        let count = controlStringValue().count
+        let cursor = min(insertionPoint ?? count, count)
+        let anchor = min(selectionAnchor ?? cursor, count)
+        return min(anchor, cursor)..<max(anchor, cursor)
+    }
 
     override func setStringValue(_ value: String?) {
         insertionPoint = nil
+        selectionAnchor = nil
         super.setStringValue(value)
     }
 
@@ -759,7 +768,7 @@ open class NSTextField: NSControl {
     func selectAll(_ sender: NSObject?) {
         guard editing else { return }
         insertionPoint = nil
-        selectsAllText = true
+        selectionAnchor = 0
         setNeedsDisplay(true)
     }
 
@@ -806,7 +815,7 @@ open class NSTextField: NSControl {
         editing = true
         edited = false
         // Keyboard focus selects the field contents for replacement.
-        selectsAllText = App.shared?.currentEvent?.type == .keyDown
+        selectionAnchor = App.shared?.currentEvent?.type == .keyDown ? 0 : nil
         setNeedsDisplay(true)
         return true
     }
@@ -816,7 +825,7 @@ open class NSTextField: NSControl {
         guard editing else { return true }
         editing = false
         insertionPoint = nil
-        selectsAllText = false
+        selectionAnchor = nil
         setNeedsDisplay(true)
         if edited {
             BindingTable.pushValue(of: objcObject)
@@ -832,9 +841,10 @@ open class NSTextField: NSControl {
         if let editor = window?.fieldEditor(true, for: self) {
             let value = controlStringValue()
             editor.setString(value)
-            let length = UInt(value.utf16.count)
-            let location = insertionPoint.map { UInt(value.prefix($0).utf16.count) } ?? length
-            editor.setSelectedRange(selectsAllText ? NSRange(location: 0, length: length) : NSRange(location: location, length: 0))
+            let selection = fieldSelection
+            let location = UInt(value.prefix(selection.lowerBound).utf16.count)
+            let end = UInt(value.prefix(selection.upperBound).utf16.count)
+            editor.setSelectedRange(NSRange(location: location, length: end - location))
             info.set(editor, forKey: "NSFieldEditor")
         }
         if let textMovement { info.set(NSNumber.make(integer: textMovement), forKey: "NSTextMovement") }
@@ -849,7 +859,7 @@ open class NSTextField: NSControl {
         if !edited { notify("controlTextDidBeginEditing:", "NSControlTextDidBeginEditingNotification") }
         edited = true
         insertionPoint = cursor
-        selectsAllText = false
+        selectionAnchor = nil
         cellObject?.setStringValue(value)
         valueChanged()
         BindingTable.pushValue(of: objcObject, continuously: true)
@@ -896,21 +906,29 @@ open class NSTextField: NSControl {
             return
         case "\u{F702}", "\u{F703}", "\u{F729}", "\u{F72B}":
             let left = typed == "\u{F702}" || typed == "\u{F729}"
-            if selectsAllText || event.modifierFlags & ModifierFlags.command != 0 ||
+            let extending = event.modifierFlags & ModifierFlags.shift != 0
+            let selection = fieldSelection
+            if extending {
+                if selectionAnchor == nil { selectionAnchor = cursor }
+            } else {
+                selectionAnchor = nil
+            }
+            if event.modifierFlags & ModifierFlags.command != 0 ||
                typed == "\u{F729}" || typed == "\u{F72B}" {
                 cursor = left ? 0 : value.count
+            } else if !extending && !selection.isEmpty {
+                cursor = left ? selection.lowerBound : selection.upperBound
             } else {
                 cursor = min(value.count, max(0, cursor + (left ? -1 : 1)))
             }
-            selectsAllText = false
             insertionPoint = cursor
             setNeedsDisplay(true)
             return
         case "\u{7f}", "\u{8}", "\u{F728}":
             guard !value.isEmpty else { return }
-            if selectsAllText {
-                value = ""
-                cursor = 0
+            if !fieldSelection.isEmpty {
+                replaceFieldSelection(with: "")
+                return
             } else {
                 if typed != "\u{F728}" { cursor -= 1 }
                 guard cursor >= 0, cursor < value.count else { return }
@@ -918,7 +936,7 @@ open class NSTextField: NSControl {
             }
         default:
             guard let typed = KeyBindings.text(event) else { return super.keyDown(eventObject) }
-            insertFieldText(typed, into: value, at: cursor)
+            replaceFieldSelection(with: typed)
             return
         }
         commitFieldEdit(value, cursor: cursor)
@@ -927,8 +945,8 @@ open class NSTextField: NSControl {
     private var canCopySelection: Bool {
         // An archived field may have a secure cell even when the control
         // itself is a plain NSTextField.
-        editing && enabled && selectsAllText && !self.is(NSSecureTextField.self)
-            && fieldCell?.is(NSSecureTextFieldCell.self) == false && !controlStringValue().isEmpty
+        editing && enabled && !self.is(NSSecureTextField.self)
+            && fieldCell?.is(NSSecureTextFieldCell.self) == false && !fieldSelection.isEmpty
     }
 
     @ObjCMethod("validateMenuItem:")
@@ -946,7 +964,9 @@ open class NSTextField: NSControl {
         guard canCopySelection else { return false }
         let board = NSPasteboard.generalPasteboard()
         _ = board.clearContents()
-        return board.setString(controlStringValue(), forType: Constants.NSPasteboardTypeString)
+        let range = fieldSelection
+        let text = controlStringValue().prefix(range.upperBound).dropFirst(range.lowerBound)
+        return board.setString(String(text), forType: Constants.NSPasteboardTypeString)
     }
 
     @ObjCMethod("copy:")
@@ -955,7 +975,7 @@ open class NSTextField: NSControl {
     @ObjCMethod("cut:")
     func cut(_ sender: NSObject?) {
         guard isEditable(), copySelection() else { return }
-        commitFieldEdit("", cursor: 0)
+        replaceFieldSelection(with: "")
     }
 
     @ObjCMethod("paste:")
@@ -963,13 +983,14 @@ open class NSTextField: NSControl {
         guard editing, enabled, fieldCell?.editable == true,
               let text = NSPasteboard.generalPasteboard().string(forType: Constants.NSPasteboardTypeString),
               !text.isEmpty else { return }
-        let value = controlStringValue()
-        insertFieldText(text, into: value, at: min(insertionPoint ?? value.count, value.count))
+        replaceFieldSelection(with: text)
     }
 
-    private func insertFieldText(_ text: String, into value: String, at cursor: Int) {
-        let prefix = selectsAllText ? text : String(value.prefix(cursor)) + text
-        let result = selectsAllText ? text : prefix + String(value.dropFirst(cursor))
+    private func replaceFieldSelection(with text: String) {
+        let value = controlStringValue()
+        let range = fieldSelection
+        let prefix = String(value.prefix(range.lowerBound)) + text
+        let result = prefix + String(value.dropFirst(range.upperBound))
         commitFieldEdit(result, cursor: prefix.count)
     }
 

@@ -188,6 +188,27 @@ reports:
     level: 2
     source: body
     notes: Select All, Copy, Cut and Paste worked in the account name field with sample text. Verified clipboard contents from a second process. No form was submitted.
+  - pr: 1116
+    date: 2026-12-30
+    perry: "c4c1ce20"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.9.3"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<flat runtime with local WidgetCenter test build>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: Shift-Left highlighted two characters in the account name. Cut copied just those characters and Paste restored the text. Tested offline without submitting the form.
 ---
 
 ### 4.9.3
@@ -308,3 +329,15 @@ The Intel text_field_cut fixture also checked that Copy and Cut leave
 a secure field and the previous clipboard contents unchanged. The test
 covers whole-field selection. I did not submit the form, start a trial
 or test task editing.
+
+### 4.9.3 partial text selection (#1116)
+
+In a fresh offline profile with the local WidgetCenter build from #1030,
+I opened Set Up and typed `sample` in the account name field. I pressed
+Left twice, then Shift-Left twice. Previously Cut left the field and
+clipboard unchanged. Now the field highlights `mp`. Command-X left
+`sale` and a second process read `mp` from the clipboard on a private
+X11 display. Command-V restored `sample` and Command-Q exited cleanly.
+
+This check covers editing in the setup form. I did not submit the form,
+start a trial or test task editing.
