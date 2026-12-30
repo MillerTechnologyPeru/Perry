@@ -307,6 +307,8 @@ enum Constants {
     static let NSFontTextStyleCaption1 = "UICTFontTextStyleCaption1"
     static let NSFontTextStyleCaption2 = "UICTFontTextStyleCaption2"
     static let NSImageNameActionTemplate = "NSActionTemplate"
+    static let NSImageNameIconViewTemplate = "NSIconViewTemplate"
+    static let NSImageNameListViewTemplate = "NSListViewTemplate"
     static let NSImageNameAddTemplate = "NSAddTemplate"
     static let NSImageNameRemoveTemplate = "NSRemoveTemplate"
     static let NSImageNameRefreshTemplate = "NSRefreshTemplate"
