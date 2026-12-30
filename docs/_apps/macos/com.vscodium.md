@@ -404,6 +404,34 @@ reports:
     level: 3
     source: body
     notes: The browser process watched an isolated Managed Preferences directory. An offline session saved UTF-8 and reloaded in-place and atomic edits. The standard run saved the file but still showed Plan after the 20-second wait for Rivers.
+  - pr: 1104
+    date: 2026-12-30
+    perry: "1c7ba4b5"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "index.html"
+    level: 3
+    source: body
+    notes: The standard run timed out waiting for HTML extension activation. With early window focus, Command-S preserved UTF-8 but an external write still left the old heading visible.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -656,3 +684,20 @@ were taken within 11 seconds of the save capture.
 The standard run saved the file but still showed Plan after the 20-second wait for Rivers. The editor uses a separate Node.js file
 watcher for index.html, so the successful reload does not establish
 that dispatch delivery fixed document updates.
+
+## Socket readiness and external edits (#1104)
+
+I tested x86_64 VSCodium offline with separate fresh profiles. The
+standard reload test opened index.html but timed out after 120 seconds
+waiting for HTML extension activation. In a second run I focused the
+first visible editor window and waited for Plan to appear instead of
+waiting for the extension. Command-S saved the appended line and
+preserved Café. After an external write the disk copy contained Rivers
+but the editor still showed Plan after 20 seconds. The atomic replacement
+steps did not run.
+
+Separately, the Intel kqueue_capacity fixture reproduced a lost socket
+notification when a single descriptor was both readable and writable.
+With the fix it passed 20 consecutive runs using one and two output
+slots, including descriptor replacement. The cause of the editor
+timeouts remains unconfirmed.
