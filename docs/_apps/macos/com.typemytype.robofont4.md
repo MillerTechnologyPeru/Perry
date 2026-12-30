@@ -303,6 +303,29 @@ reports:
     level: 3
     source: body
     notes: The glyph window gets through toolbar and layer color setup. Opening O still fails during outline setup. Font metadata saves successfully.
+  - pr: 1194
+    date: 2026-12-30
+    perry: "62e434da"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.6"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_LIBRARY_PATH=<local providers including Quartz>:<debug build>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_APPKIT_OPEN=<path to Ring.ufo>"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 4
+    source: body
+    notes: The glyph grid and outline editor open. Keyboard edits to both contours survive saving and reopening. Some toolbar icons and point markers render incorrectly.
 ---
 
 Launched the Intel slice of [RoboFont 4.6](https://robofont.com/download/)
@@ -416,3 +439,11 @@ I opened a copy of Ring.ufo offline in the unmodified Intel build with a fresh p
 In separate diagnostic launches, setup passed the segmented control sizing call, the drawing preference and the layer color assignments. The next exception that interrupted setup occurred in updateGlyphPathInLayer at glyphLayer.pyc line 577. PyObjC expected an unsigned long and received a CGFontRef. The length error followed during error reporting.
 
 In another fresh profile I changed the family name to RingTrial in Font Info. File → Save wrote that value to fontinfo.plist without an alert. The grid remained blank and export is unverified.
+
+### Editing and reopening an outline
+
+I launched the unmodified Intel build offline with a fresh profile and a copy of the one-glyph Ring.ufo. I declined the optional Mechanic extension. The grid showed the rectangular O immediately without the large font warning. I switched to list view and double-clicked O to open the outline editor.
+
+I used Select All Contours, Shift+Right and Save. The saved GLIF showed that all eight points moved ten units to the right. In a second fresh profile I opened a copy of the saved UFO. Its left and right side bearings were 70 and 50, previously 60 and 60. I opened O again, selected both contours, pressed Shift+Left and saved. All eight points returned to their original coordinates. The advance width stayed at 600 and the vertical coordinates stayed unchanged throughout.
+
+The editor is usable for this keyboard workflow. Some toolbar icons are blank and a black rectangle covers a corner of the outline. I could not confirm a point edit by dragging. Export and larger fonts remain untested.
