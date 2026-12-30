@@ -166,6 +166,36 @@ open class EKCalendar: NSObject {
     @ObjCMethod("isSubscribed") func subscribed() -> Bool { false }
 }
 
+@ObjCClass("EKRecurrenceEnd")
+open class EKRecurrenceEnd: NSObject {
+    var count = 0
+
+    @ObjCMethod("init") public required override init() { super.init() }
+    @ObjCMethod("occurrenceCount") func occurrenceCount() -> Int { count }
+    @ObjCMethod("endDate") func endDate() -> NSDate? { nil }
+}
+
+@ObjCClass("EKRecurrenceRule")
+open class EKRecurrenceRule: NSObject {
+    var rule: ICalendar.Rule?
+
+    @ObjCMethod("init") public required override init() { super.init() }
+    @ObjCMethod("frequency") func frequency() -> Int { rule?.weekly == true ? 1 : 0 }
+    @ObjCMethod("interval") func interval() -> Int { rule?.interval ?? 1 }
+    @ObjCMethod("recurrenceEnd") func recurrenceEnd() -> EKRecurrenceEnd? {
+        guard let rule else { return nil }
+        let end = EKRecurrenceEnd()
+        end.count = rule.count
+        return end
+    }
+    @ObjCMethod("daysOfTheWeek") func daysOfTheWeek() -> NSArray? { nil }
+    @ObjCMethod("daysOfTheMonth") func daysOfTheMonth() -> NSArray? { nil }
+    @ObjCMethod("monthsOfTheYear") func monthsOfTheYear() -> NSArray? { nil }
+    @ObjCMethod("weeksOfTheYear") func weeksOfTheYear() -> NSArray? { nil }
+    @ObjCMethod("daysOfTheYear") func daysOfTheYear() -> NSArray? { nil }
+    @ObjCMethod("setPositions") func setPositions() -> NSArray? { nil }
+}
+
 @ObjCClass("EKEvent")
 open class EKEvent: NSObject {
     var record: ICalendar.Event?
@@ -184,7 +214,15 @@ open class EKEvent: NSObject {
     @ObjCMethod("hasAttendees") func hasAttendees() -> Bool { false }
     @ObjCMethod("participationStatus") func participation() -> Int { 0 }
     @ObjCMethod("hasAlarms") func hasAlarms() -> Bool { false }
-    @ObjCMethod("hasRecurrenceRules") func repeats() -> Bool { false }
+    @ObjCMethod("hasRecurrenceRules") func repeats() -> Bool { record?.rule != nil }
+    @ObjCMethod("recurrenceRules") func recurrenceRules() -> NSArray? {
+        guard let rule = record?.rule else { return nil }
+        let result = NSMutableArray.make()
+        let item = EKRecurrenceRule()
+        item.rule = rule
+        result.add(item)
+        return result
+    }
     @ObjCMethod("URL") func url() -> NSObject? { nil }
     @ObjCMethod("status") func status() -> Int { 0 }
 }
