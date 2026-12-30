@@ -93,6 +93,7 @@ struct DocumentType {
 @ObjCClass("NSDocument")
 open class NSDocument: NSObject {
     var fileURL: NSObject?
+    private var modificationDate: NSObject?
     var fileType: String?
     var customDisplayName: String?
     var changeCount = 0
@@ -170,8 +171,8 @@ open class NSDocument: NSObject {
     }
     @ObjCMethod("fileType") func documentFileType() -> String? { fileType }
     @ObjCMethod("setFileType:") func setFileType(_ type: String?) { fileType = type }
-    @ObjCMethod("fileModificationDate") func fileModificationDate() -> NSObject? { nil }
-    @ObjCMethod("setFileModificationDate:") func setFileModificationDate(_ date: NSObject?) {}
+    @ObjCMethod("fileModificationDate") func fileModificationDate() -> NSObject? { modificationDate }
+    @ObjCMethod("setFileModificationDate:") func setFileModificationDate(_ date: NSObject?) { modificationDate = date }
     /// AppKit identifies a document by its display name in the
     /// application's orderedDocuments collection.
     @ObjCMethod("objectSpecifier")
