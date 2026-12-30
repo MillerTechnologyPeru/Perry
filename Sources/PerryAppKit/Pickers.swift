@@ -25,6 +25,8 @@ open class NSDatePickerCell: NSActionCell {
     }
 
     var showsDate: Bool { elements == 0xe0 && pickerStyle != 1 }
+    var showsDateAndTime: Bool { (elements == 0xec || elements == 0xee) && pickerStyle != 1 }
+    var usesDateFormatter: Bool { showsDate || showsDateAndTime }
 
     var dateDigits = ""
     var dateSelected = false
@@ -45,7 +47,7 @@ open class NSDatePickerCell: NSActionCell {
     // The localized template determines the field order and separators.
     // Keep the original time of day when parsing a replacement date.
     private func withDateFormatter<T>(iso: Bool = false, _ body: (UnsafeMutableRawPointer, String) -> T?) -> T? {
-        guard showsDate, let date = objectValue, date.responds(to: "timeIntervalSinceReferenceDate"),
+        guard usesDateFormatter, let date = objectValue, date.responds(to: "timeIntervalSinceReferenceDate"),
               let cls = Classes.named("NSDateFormatter"), let formatter = Send.object(cls.pointer, "new") else { return nil }
         defer { ObjCRuntime.release(formatter) }
         if let locale { Send.void(formatter, "setLocale:", locale.objcObject) }
@@ -55,7 +57,9 @@ open class NSDatePickerCell: NSActionCell {
         if iso {
             Send.void(formatter, "setDateFormat:", "yyyy-MM-dd".objCArgument())
         } else {
-            Send.void(formatter, "setLocalizedDateFormatFromTemplate:", "yyyyMMdd".objCArgument())
+            // The locale chooses the hour cycle, field order and separators.
+            let template = showsDateAndTime ? (elements == 0xee ? "yyyyMMddjms" : "yyyyMMddjm") : "yyyyMMdd"
+            Send.void(formatter, "setLocalizedDateFormatFromTemplate:", template.objCArgument())
         }
         guard let value = Send.object(formatter, "stringFromDate:", date.objcObject) else { return nil }
         var text = String(objCArgument: value)
@@ -98,6 +102,16 @@ open class NSDatePickerCell: NSActionCell {
         var text = string[...]
         while text.first?.isWhitespace == true { text.removeFirst() }
         while text.last?.isWhitespace == true { text.removeLast() }
+        if showsDateAndTime {
+            // Only accept a complete value in the displayed format. Reject
+            // normalized invalid dates and partial time strings.
+            return withDateFormatter { formatter, _ in
+                guard let result = Send.object(formatter, "dateFromString:", String(text).objCArgument()),
+                      let check = Send.object(formatter, "stringFromDate:", result),
+                      String(objCArgument: check) == text else { return nil }
+                return NSObject(result)
+            }
+        }
         let previous = dateDigits
         defer { dateDigits = previous }
         func decimal(_ c: Character) -> Bool { (c.wholeNumberValue ?? 10) < 10 }
@@ -148,7 +162,7 @@ open class NSDatePickerCell: NSActionCell {
 
     @ObjCMethod("drawInteriorWithFrame:inView:")
     override func drawInterior(withFrame frame: CGRect, in view: NSView?) {
-        if dateSelected, showsDate, let context = NSGraphicsContext.currentCG {
+        if dateSelected, usesDateFormatter, let context = NSGraphicsContext.currentCG {
             CG.saveGState(context)
             CG.setFill(context, NSColor.selectedTextBackgroundColor())
             CG.fillRect(context, titleRect(forBounds: frame))
@@ -218,8 +232,9 @@ open class NSDatePicker: NSControl {
     @ObjCMethod("acceptsFirstResponder") override func acceptsFirstResponder() -> Bool { enabled && !refusesFirstResponder }
     @ObjCMethod("mouseDown:")
     override func mouseDown(_ object: NSObject?) {
-        if enabled, let cell = pickerCell, cell.showsDate {
+        if enabled, let cell = pickerCell, cell.usesDateFormatter {
             cell.dateSelected = false
+            if cell.showsDateAndTime { editingMinutes = false }
             setNeedsDisplay(true)
             _ = window?.makeFirstResponder(self)
             return
@@ -251,7 +266,7 @@ open class NSDatePicker: NSControl {
 
     @ObjCMethod("selectAll:")
     func selectAll(_ sender: NSObject?) {
-        guard enabled, let cell = pickerCell, cell.showsDate else { return }
+        guard enabled, let cell = pickerCell, cell.usesDateFormatter else { return }
         cell.dateSelected = true
         setNeedsDisplay(true)
     }
@@ -267,7 +282,7 @@ open class NSDatePicker: NSControl {
 
     @ObjCMethod("paste:")
     func paste(_ sender: NSObject?) {
-        guard enabled, let cell = pickerCell, cell.showsDate,
+        guard enabled, let cell = pickerCell, cell.usesDateFormatter,
               let text = NSPasteboard.generalPasteboard().string(forType: Constants.NSPasteboardTypeString),
               let date = cell.pastedDate(text) else { return }
         applyDate(date, in: cell)
@@ -286,6 +301,21 @@ open class NSDatePicker: NSControl {
             return true
         }
         guard event.modifierFlags & (ModifierFlags.command | ModifierFlags.control) == 0 else { return false }
+        if cell.showsDateAndTime {
+            // Step elapsed time so midnight and DST changes update the
+            // displayed date and zone together. Leave date-only entry alone.
+            switch input {
+            case "\u{f702}", "\u{f703}":
+                editingMinutes = input == "\u{f703}"
+            case "\u{f700}", "\u{f701}":
+                guard let date = cell.objectValue, date.responds(to: "timeIntervalSinceReferenceDate") else { return false }
+                let step: Double = editingMinutes ? 60 : 3600
+                let value = date.sendTimeIntervalSinceReferenceDate() + (input == "\u{f700}" ? step : -step)
+                applyDate(NSDate.make(timeIntervalSinceReferenceDate: value), in: cell)
+            default: return false
+            }
+            return true
+        }
         if input.count == 1, let digit = input.first?.wholeNumberValue, digit < 10 {
             if cell.dateSelected { clearDateEntry() }
             cell.dateDigits += String(digit)
@@ -328,7 +358,7 @@ open class NSDatePicker: NSControl {
 
     @ObjCMethod("keyDown:")
     override func keyDown(_ object: NSObject?) {
-        if enabled, let cell = pickerCell, cell.showsDate, let event = object?.as(NSEvent.self),
+        if enabled, let cell = pickerCell, cell.usesDateFormatter, let event = object?.as(NSEvent.self),
            enterDate(event, in: cell) { return }
         if enabled, let cell = pickerCell, cell.showsDate, let date = cell.objectValue,
            date.responds(to: "timeIntervalSinceReferenceDate"), let event = object?.as(NSEvent.self),
@@ -390,7 +420,18 @@ open class NSDatePicker: NSControl {
     @ObjCMethod("datePickerStyle") func datePickerStyle() -> UInt { pickerCell?.pickerStyle ?? 0 }
     @ObjCMethod("setDatePickerStyle:") func setDatePickerStyle(_ value: UInt) { pickerCell?.pickerStyle = value }
     @ObjCMethod("datePickerElements") func datePickerElements() -> UInt { pickerCell?.elements ?? 0 }
-    @ObjCMethod("setDatePickerElements:") func setDatePickerElements(_ value: UInt) { pickerCell?.elements = value }
+    @ObjCMethod("setDatePickerElements:") func setDatePickerElements(_ value: UInt) {
+        clearDateEntry()
+        pickerCell?.elements = value
+        invalidateIntrinsicContentSize()
+        setNeedsDisplay(true)
+    }
+    @ObjCMethod("timeZone") func pickerTimeZone() -> NSObject? { pickerCell?.timeZone }
+    @ObjCMethod("setTimeZone:") func setTimeZone(_ value: NSObject?) {
+        pickerCell?.timeZone = value
+        invalidateIntrinsicContentSize()
+        setNeedsDisplay(true)
+    }
     @ObjCMethod("datePickerMode") func datePickerMode() -> UInt { pickerCell?.mode ?? 0 }
     @ObjCMethod("setDatePickerMode:") func setDatePickerMode(_ value: UInt) { pickerCell?.mode = value }
     @ObjCMethod("delegate") func pickerDelegate() -> NSObject? { nil }
