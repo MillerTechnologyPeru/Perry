@@ -21,13 +21,9 @@ static char **program_argv;
 static const char *program_executable_path;
 static uint32_t program_platform;
 
-char **darwin_environ DARWIN_SYMBOL(environ);
 const char *darwin_progname DARWIN_SYMBOL(__progname);
 
-// glibc defines _environ and __progname too, and this library's own uses
-// of a default-visibility name bind to the first definition loaded:
-// glibc's. These aliases are this library's variables.
-extern char **local_environ __attribute__((alias("_environ"), visibility("hidden")));
+// glibc defines __progname too. Use this library's own variable.
 extern const char *local_progname __attribute__((alias("___progname"), visibility("hidden")));
 
 __attribute__((visibility("default")))
@@ -38,7 +34,6 @@ void perry_provider_startup(const perry_startup_info *info) {
     program_argv = info->argv;
     program_executable_path = info->executable_path;
     program_platform = info->main_platform;
-    local_environ = info->envp;
     local_progname = info->progname;
     perry_system_lookup = info->lookup_symbol;
     perry_system_main_header = info->main_header;
@@ -60,9 +55,13 @@ int *darwin_NSGetArgc(void) { return &program_argc; }
 char ***darwin_NSGetArgv(void) DARWIN_SYMBOL(_NSGetArgv);
 char ***darwin_NSGetArgv(void) { return &program_argv; }
 
-// The loader's envp is a startup snapshot next to argv. libSystem's
-// setenv, unsetenv and putenv use libc, which can replace the entire
-// vector. Node workers enumerate this slot before looking up each key.
+// Both environ and _NSGetEnviron must refer to libc's live slot. The
+// loader's envp is a startup snapshot and setenv can replace the vector.
+__attribute__((visibility("default")))
+void *perry_provider_symbol(const char *name) {
+    return name && strcmp(name, "_environ") == 0 ? &environ : NULL;
+}
+
 char ***darwin_NSGetEnviron(void) DARWIN_SYMBOL(_NSGetEnviron);
 char ***darwin_NSGetEnviron(void) { return &environ; }
 
