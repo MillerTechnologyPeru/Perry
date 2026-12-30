@@ -45,7 +45,7 @@ public final class NSAppleEventManager: NSObject {
     }
 
     @ObjCMethod("setEventHandler:andSelector:forEventClass:andEventID:")
-    func setEventHandler(_ handler: UnsafeMutableRawPointer?, selector: ObjCSelector?, eventClass: UInt32, eventID: UInt32) {}
+    func setEventHandler(_ handler: NSObject?, selector: ObjCSelector?, eventClass: UInt32, eventID: UInt32) {}
 
     @ObjCMethod("removeEventHandlerForEventClass:andEventID:")
     func removeEventHandler(eventClass: UInt32, eventID: UInt32) {}
