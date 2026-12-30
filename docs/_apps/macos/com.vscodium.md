@@ -208,6 +208,34 @@ reports:
     level: 3
     source: body
     notes: Expanded an HTML list with Emmet, formatted and saved it, then reopened a copy in a fresh profile and edited it. Both saves matched the expected bytes. The earlier startup stalls remain unexplained.
+  - pr: 1071
+    date: 2026-12-30
+    perry: "e7937b09"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "index.html"
+    level: 3
+    source: body
+    notes: The editor saves UTF-8 text and can show the newer-file warning. Startup, reloads and conflict handling remain unreliable.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -317,3 +345,31 @@ Escape left focus in Find on the first attempt. Clicking its close
 button returned focus to the selection. The editor initially showed
 plain text while the extension host started. These runs do not establish
 that the startup stalls seen in #1034 are fixed.
+
+## External changes and save conflicts in #1071
+
+Run the following in the build environment with an x86_64 Mac bundle.
+
+```sh
+xvfb-run -a -s "-screen 0 1600x900x24" python3 Scripts/test-vscodium.py .build/debug/perry /path/to/VSCodium.app
+```
+
+The test uses a temporary profile, a private display and a network-isolated
+bubblewrap sandbox. Electron's own sandbox is disabled. Installed extensions
+are disabled and the built-in HTML extension loads.
+
+1. Append a line to a document containing `Café` and save. The bytes match.
+2. Type another line and change the disk copy outside the editor.
+3. Press Command-S. VSCodium reports that the file is newer and offers
+   Compare and Overwrite. The external version remains byte-for-byte intact.
+
+In a separate run, Escape closed Find, typing replaced the selection,
+and Replace All changed six HTML tags. Undo and Save restored the earlier
+file. An atomic replacement appeared in the editor. An in-place update in
+another profile left the old text visible. Some launches stalled while
+loading extensions or saving. The test times out if the warning never appears.
+
+During a separate timing test, the disk bytes changed after the external
+write. That run did not record the resulting bytes, so it is unclear
+whether any external text survived. The script now waits for the edits
+to appear on screen and reports unexpected disk contents.
