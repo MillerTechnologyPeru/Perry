@@ -1133,6 +1133,15 @@ open class NSFont: NSObject {
     }
     @ObjCMethod("glyphIsEncoded:")
     func glyphIsEncoded(_ glyph: UInt32) -> Bool { glyph >= 0x20 && Unicode.Scalar(glyph) != nil }
+    /// A CGGlyph is a font-specific glyph index, not a Unicode scalar.
+    @ObjCMethod("advancementForCGGlyph:")
+    func advancement(forCGGlyph glyph: UInt16) -> CGSize {
+        var index = glyph
+        var advance = CGSize.zero
+        _ = CTFontGetAdvancesForGlyphs(objcObject, 0, &index, &advance, 1)
+        return advance
+    }
+
     @ObjCMethod("advancementForGlyph:")
     func advancement(forGlyph glyph: UInt32) -> CGSize {
         guard let scalar = Unicode.Scalar(glyph) else { return .zero }
