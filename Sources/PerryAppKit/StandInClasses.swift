@@ -25,6 +25,7 @@ enum StandInClasses {
         ("NSTokenField", "NSTextField"), ("NSTokenFieldCell", "NSTextFieldCell"),
         ("NSForm", "NSMatrix"), ("NSCollectionViewItem", "NSViewController"),
         ("NSRuleEditor", "NSControl"), ("NSPredicateEditor", "NSRuleEditor"), ("NSPredicateEditorRowTemplate", "NSObject"),
+        ("NSRuleEditorViewSlice", "NSView"), ("NSRuleEditorViewSliceRow", "NSRuleEditorViewSlice"),
         ("NSMenuItemCell", "NSButtonCell"), ("NSToolbarSeparatorItem", "NSToolbarItem"),
         ("NSDictionaryController", "NSArrayController"), ("NSPageController", "NSViewController"), ("NSTextFinder", "NSObject"),
         // AddressBook.

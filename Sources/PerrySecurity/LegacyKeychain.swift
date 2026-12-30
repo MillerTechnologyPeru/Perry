@@ -20,6 +20,14 @@ public typealias SecOut = UnsafeMutablePointer<UnsafeMutableRawPointer?>
 
 // MARK: - Identity searches
 
+extension TypeIDs {
+    static let identitySearch: UInt = 0x5345_0012
+}
+
+/// Bridges register the opaque search type even when the keychain is empty.
+@c(_SecIdentitySearchGetTypeID)
+public func SecIdentitySearchGetTypeID() -> UInt { TypeIDs.identitySearch }
+
 @c(_SecIdentitySearchCreate)
 public func SecIdentitySearchCreate(_ keychainOrArray: UnsafeMutableRawPointer?, _ keyUsage: UInt32, _ search: SecOut?) -> Int32 {
     search?.pointee = nil
