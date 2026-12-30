@@ -9,6 +9,7 @@ Combine --reload and --compare to test an atomic replacement conflict after live
 Add --same-size to --compare to check for silent overwrites in a disposable file.
 Add --plain-text to run the conflict or reload check without HTML extension activation.
 Use --reopen to replace a plain text file while its tab is closed and reopen it.
+Use --recover to interrupt the editor with a backed-up dirty tab and save its restored text after a fresh launch.
 Use --screenshots DIR to keep the captured editor windows.
 """
 
@@ -62,7 +63,7 @@ def conflict_panes(path):
 
 
 def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plain_text=False, compare=False,
-                 same_size=False):
+                 same_size=False, recover=False):
     profile = root / "profile"
     (profile / "User").mkdir(parents=True)
     (profile / "User/settings.json").write_text(json.dumps({
@@ -70,7 +71,7 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
         "workbench.startupEditor": "none", "extensions.autoCheckUpdates": False,
         "extensions.autoUpdate": False,
     }))
-    plain = reopen or plain_text or compare
+    plain = reopen or plain_text or compare or recover
     page = root / ("notes.txt" if plain else "index.html")
     original = ("Plan\nCafé" if plain else "<h1>Plan</h1>\n<p>Café</p>").encode()
     page.write_bytes(original)
@@ -143,13 +144,14 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
         mounts.extend(["--ro-bind", env["XAUTHORITY"], "/tmp/Xauthority"])
         env["XAUTHORITY"] = "/tmp/Xauthority"
     env["TMPDIR"] = "/tmp"
-    process = subprocess.Popen([
+    command = [
         "bwrap", "--die-with-parent", "--unshare-net", "--unshare-pid", "--ro-bind", "/", "/",
         "--dev", "/dev", "--proc", "/proc", *mounts, "--bind", root, root,
         perry, app / "Contents/MacOS/VSCodium", "--disable-extensions",
         "--disable-gpu", "--disable-remote-core-animation", "--no-sandbox",
-        f"--user-data-dir={profile}", "--skip-welcome", "--skip-release-notes", page,
-    ], env=env, start_new_session=True)
+        f"--user-data-dir={profile}", "--skip-welcome", "--skip-release-notes",
+    ]
+    process = subprocess.Popen([*command, page], env=env, start_new_session=True)
     try:
         if not plain:
             wait_for("HTML extension activation", html_ready, 120)
@@ -167,6 +169,49 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
         subprocess.run(["xdotool", "windowfocus", window], check=True, timeout=5)
         if plain:
             wait_for("document rendered", lambda: "plan" in screen_text("open"), 90)
+
+        if recover:
+            append_line("Draft")
+            expected = original + b"\nDraft"
+            wait_for("unsaved draft badge", lambda: dirty_badge(capture("draft")))
+
+            def backed_up():
+                for backup in (profile / "Backups").glob("*/file/*"):
+                    try:
+                        header, _, body = backup.read_bytes().partition(b"\n")
+                    except FileNotFoundError:
+                        continue
+                    if header.split(b" ", 1)[0] == page.as_uri().encode() and body == expected:
+                        return True
+                return False
+
+            wait_for("complete UTF-8 draft backup", backed_up, 90)
+            if page.read_bytes() != original:
+                raise RuntimeError("Draft changed the source before saving")
+            print("PASS draft backed up separately from source", flush=True)
+
+            # Simulate an interruption only in this disposable editor group.
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+            process = subprocess.Popen(command, env=env, start_new_session=True)
+            window = wait_for("new editor window", visible_editor, 120)
+            subprocess.run(["xdotool", "windowfocus", window], check=True, timeout=5)
+
+            def draft_visible():
+                text = screen_text("restored")
+                return "draft" in text and "plan" in text and dirty_badge((screenshots or root) / "restored.png")
+
+            wait_for("restored dirty draft", draft_visible, 90)
+            if page.read_bytes() != original:
+                raise RuntimeError("Relaunch changed the source before saving")
+            print("PASS dirty draft restored without opening the file explicitly", flush=True)
+            key("Super_L+s")
+            wait_for("exact UTF-8 draft on disk", lambda: page.exists() and page.read_bytes() == expected, 90)
+            wait_for("clean restored tab", lambda: not dirty_badge(capture("recovered")), 60)
+            if page.read_bytes() != expected:
+                raise RuntimeError("Recovered contents changed after Save")
+            print("PASS recovered draft saved with original UTF-8 intact", flush=True)
+            return
 
         if reopen:
             def title():
@@ -317,12 +362,15 @@ if __name__ == "__main__":
     parser.add_argument("--plain-text", action="store_true", help="use notes.txt instead of index.html")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--compare", action="store_true", help="open a plain text conflict diff after a clean initial save")
+    mode.add_argument("--recover", action="store_true", help="restore and save a draft after interruption")
     mode.add_argument("--reopen", action="store_true", help="reopen a tab after replacing its file")
     parser.add_argument("--reload", action="store_true", help="check in-place and atomic external saves")
     parser.add_argument("--same-size", action="store_true", help="check equal-length edits with --compare")
     args = parser.parse_args()
     if args.same_size and not args.compare:
         parser.error("--same-size requires --compare")
+    if args.recover and args.reload:
+        parser.error("--recover and --reload cannot be combined")
     if args.reopen and args.reload:
         parser.error("--reopen and --reload cannot be combined")
     if args.screenshots:
@@ -330,4 +378,4 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         check_editor(args.perry.resolve(), args.app.resolve(), Path(directory), args.screenshots,
                      reload=args.reload, reopen=args.reopen, plain_text=args.plain_text, compare=args.compare,
-                     same_size=args.same_size)
+                     same_size=args.same_size, recover=args.recover)
