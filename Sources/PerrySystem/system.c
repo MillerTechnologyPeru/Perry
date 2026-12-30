@@ -293,7 +293,9 @@ void *perry_map_pages(size_t length, int protection, int flags, int fd, off_t of
         errno = ENOMEM;
         return MAP_FAILED;
     }
-    int anonymous = MAP_PRIVATE | MAP_ANONYMOUS | (flags & MAP_NORESERVE);
+    // Anonymous mappings keep the reservation itself, including its sharing mode.
+    int mode = (flags & MAP_ANONYMOUS) && (flags & MAP_SHARED) ? MAP_SHARED : MAP_PRIVATE;
+    int anonymous = mode | MAP_ANONYMOUS | (flags & MAP_NORESERVE);
     uint8_t *aligned = map_in_span(whole, protection, anonymous);
     if (!aligned) {
         if (page >= darwin_page)

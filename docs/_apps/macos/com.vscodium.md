@@ -180,6 +180,34 @@ reports:
     level: 3
     source: body
     notes: The built-in JSON formatter, diagnostics and symbol picker worked. Two profiles saved the expected files. Another launch stalled before the editor appeared.
+  - pr: 1041
+    date: 2026-12-29
+    perry: "15a5cf45"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "index.html"
+    level: 3
+    source: body
+    notes: Expanded an HTML list with Emmet, formatted and saved it, then reopened a copy in a fresh profile and edited it. Both saves matched the expected bytes. The earlier startup stalls remain unexplained.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -268,3 +296,24 @@ Another profile, limited to one host CPU, saved the exact formatted file
 with the original count of 3. Drawing lagged behind input. A third launch
 stalled before showing the editor. The event queue regression test passes,
 but the cause of the startup stall is still unknown.
+
+## Intel HTML editing in #1041
+
+The initial offline launch logged 53 failures from Chromium's
+`CountResidentBytesInSharedMemory`. Two fresh profiles with the updated
+system provider logged none during the tests. The built-in HTML and
+Emmet extensions activated with installed extensions disabled.
+
+1. In a local HTML document with an empty body, type `ul>li*3` and
+   accept the Emmet suggestion with Return.
+2. Type Plan, Build and Test, using Tab between items. Format with
+   Shift-Option-F and save with Command-S. The result matched all 177
+   expected bytes, including four-space indentation and no final newline.
+3. Open a copy in a fresh profile. Command-Shift-O lists eight symbols,
+   including the three list items. Find Build, close Find, type Compile
+   over the selection and save. The result matched all 179 expected bytes.
+
+Escape left focus in Find on the first attempt. Clicking its close
+button returned focus to the selection. The editor initially showed
+plain text while the extension host started. These runs do not establish
+that the startup stalls seen in #1034 are fixed.

@@ -509,14 +509,57 @@ typedef struct {
 } darwin_vm_region_basic_info_64;
 #pragma pack(pop)
 
+typedef struct {
+    uint32_t object_id, ref_count, private_pages_resident, shared_pages_resident;
+    uint8_t share_mode;
+    uint8_t padding[3];
+} darwin_vm_region_top_info;
+
 enum {
+    SM_PRIVATE = 2,
+    SM_SHARED = 4,
+    VM_REGION_TOP_INFO = 12,
+    VM_REGION_TOP_INFO_COUNT = sizeof(darwin_vm_region_top_info) / sizeof(int),
     VM_REGION_BASIC_INFO_64 = 9,
     VM_REGION_BASIC_INFO_COUNT_64 = sizeof(darwin_vm_region_basic_info_64) / sizeof(int),
     VM_INHERIT_COPY = 1,
 };
 
-// The region that holds *address, or else the first one above it, from
-// /proc/self/maps: its start and size, and VM_REGION_BASIC_INFO_64.
+// The selected smaps entry reports resident memory in KiB. Linux counts
+// singly mapped pages as private even in a shared mapping. Chromium uses
+// the sum of both counts for shared memory. Mach object identity and
+// reference counts are unavailable and remain zero.
+static kern_return_t region_top_info(FILE *maps, int shared, int *info) {
+    char line[512];
+    unsigned long long value, private_kb = 0, shared_kb = 0;
+    unsigned fields = 0;
+    while (fgets(line, sizeof(line), maps)) {
+        if (sscanf(line, "Private_Clean: %llu", &value) == 1 ||
+            sscanf(line, "Private_Dirty: %llu", &value) == 1)
+            private_kb += value;
+        else if (sscanf(line, "Shared_Clean: %llu", &value) == 1 ||
+                 sscanf(line, "Shared_Dirty: %llu", &value) == 1)
+            shared_kb += value;
+        else if (strncmp(line, "VmFlags:", 8) == 0)
+            break;
+        else
+            continue;
+        if (++fields == 4) {
+            const unsigned page_kb = PERRY_PAGE_SIZE / 1024;
+            darwin_vm_region_top_info top = {
+                .private_pages_resident = private_kb / page_kb,
+                .shared_pages_resident = shared_kb / page_kb,
+                .share_mode = shared ? SM_SHARED : SM_PRIVATE,
+            };
+            memcpy(info, &top, sizeof(top));
+            return KERN_SUCCESS;
+        }
+    }
+    return KERN_FAILURE;
+}
+
+// The region that holds *address, or else the first one above it.
+// Keep basic queries on maps to avoid walking page tables.
 // Linux splits a region where Darwin might not, which callers walking the
 // address space don't mind.
 kern_return_t darwin_vm_region_64(mach_port_t task, uintptr_t *address, size_t *size, int flavor, int *info,
@@ -524,9 +567,11 @@ kern_return_t darwin_vm_region_64(mach_port_t task, uintptr_t *address, size_t *
 kern_return_t darwin_vm_region_64(mach_port_t task, uintptr_t *address, size_t *size, int flavor, int *info,
                                   uint32_t *count, mach_port_t *object_name) {
     (void)task;
-    if (flavor != VM_REGION_BASIC_INFO_64 || !count || *count < VM_REGION_BASIC_INFO_COUNT_64)
+    int top = flavor == VM_REGION_TOP_INFO;
+    uint32_t words = top ? VM_REGION_TOP_INFO_COUNT : VM_REGION_BASIC_INFO_COUNT_64;
+    if ((!top && flavor != VM_REGION_BASIC_INFO_64) || !address || !size || !info || !count || *count < words)
         return KERN_INVALID_ARGUMENT;
-    FILE *maps = fopen("/proc/self/maps", "r");
+    FILE *maps = fopen(top ? "/proc/self/smaps" : "/proc/self/maps", "r");
     if (!maps)
         return KERN_FAILURE;
     kern_return_t result = KERN_INVALID_ADDRESS;
@@ -545,8 +590,13 @@ kern_return_t darwin_vm_region_64(mach_port_t task, uintptr_t *address, size_t *
             .shared = perms[3] == 's',
             .offset = offset,
         };
-        memcpy(info, &basic, sizeof(basic));
-        *count = VM_REGION_BASIC_INFO_COUNT_64;
+        if (top) {
+            result = region_top_info(maps, basic.shared, info);
+            if (result != KERN_SUCCESS) break;
+        } else {
+            memcpy(info, &basic, sizeof(basic));
+        }
+        *count = words;
         *address = start;
         *size = end - start;
         if (object_name)
@@ -587,8 +637,6 @@ typedef struct {
 enum {
     VM_REGION_SUBMAP_INFO_V0_COUNT_64 = 16,
     VM_REGION_SUBMAP_INFO_COUNT_64 = sizeof(darwin_vm_region_submap_info_64) / sizeof(int),
-    SM_PRIVATE = 2,
-    SM_SHARED = 3,
 };
 _Static_assert(VM_REGION_SUBMAP_INFO_COUNT_64 == 19, "vm_region_submap_info_64 is 19 words");
 
