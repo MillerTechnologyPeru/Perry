@@ -555,6 +555,18 @@ enum Layout {
                 axis(box.t, box.h, parent.t, parent.h, offset: box.rect.minY - parent.rect.minY, length: box.rect.height,
                      parentLength: parent.rect.height,
                      flexible: (mask & (flipped ? 8 : 32) != 0, mask & 16 != 0, mask & (flipped ? 32 : 8) != 0))
+                // A grid filling a constrained wrapper through its mask still
+                // needs room for its cells. Only flexible axes can grow with
+                // the wrapper. Leave fixed frame dimensions alone.
+                if view is NSGridView, mask & 18 != 0, !view.hidden, constrained.contains(parent.view.objcObject) {
+                    let size = Send.size(view.objcObject, "intrinsicContentSize")
+                    if mask & 2 != 0, size.width >= 0 {
+                        add(box.w + -LayoutScalar(size.width), .greaterOrEqual, weight(view.compressionResistance[0]))
+                    }
+                    if mask & 16 != 0, size.height >= 0 {
+                        add(box.h + -LayoutScalar(size.height), .greaterOrEqual, weight(view.compressionResistance[1]))
+                    }
+                }
                 continue
             }
             add(box.w, .greaterOrEqual, LayoutSolver.required)
