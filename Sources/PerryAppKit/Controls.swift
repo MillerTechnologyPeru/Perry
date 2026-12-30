@@ -1,3 +1,4 @@
+import AppKitPrivate
 import CPerryGeometry
 import Glibc
 import PerryCoreTextShared
@@ -956,10 +957,35 @@ open class NSTextField: NSControl {
     }
 
     private func positionCaret(_ object: NSObject?, dragging: Bool) -> Bool {
-        guard editing, enabled, let event = object?.as(NSEvent.self),
-              let offset = fieldCell?.insertionOffset(at: fromWindow(event.locationInWindow).x, in: bounds)
-        else { return false }
-        let count = controlStringValue().count
+        guard editing, enabled, let event = object?.as(NSEvent.self) else { return false }
+        let multiple = !dragging && event.clickCount >= 2 && event.modifierFlags & ModifierFlags.shift == 0
+        guard let offset = fieldCell?.insertionOffset(at: fromWindow(event.locationInWindow).x, in: bounds,
+                                                       character: multiple) else { return false }
+        let value = controlStringValue()
+        let count = value.count
+        if multiple && count > 0 {
+            selectionAnchor = 0
+            insertionPoint = count
+            // A triple click selects the line. Never expose word boundaries
+            // by selecting a substring of a secure field.
+            if event.clickCount == 2 && !isSecureField {
+                let hit = value.prefix(min(offset, count - 1)).utf16.count
+                let range = TextWords.wordRange(Array(value.utf16), at: hit)
+                // Expand UTF-16 boundaries to whole Characters, including
+                // surrogate pairs and combining sequences.
+                var position = 0
+                for (index, character) in value.enumerated() {
+                    if position <= range.location { selectionAnchor = index }
+                    position += character.utf16.count
+                    if position >= range.location + range.length {
+                        insertionPoint = index + 1
+                        break
+                    }
+                }
+            }
+            setNeedsDisplay(true)
+            return true
+        }
         // Keep the initial click as the anchor even if the pointer crosses it.
         if dragging || event.modifierFlags & ModifierFlags.shift != 0 {
             if selectionAnchor == nil { selectionAnchor = insertionPoint ?? count }
