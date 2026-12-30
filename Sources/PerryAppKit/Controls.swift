@@ -1609,3 +1609,124 @@ open class NSRuleEditor: NSControl {
     @ObjCMethod("rowHeight") func rowHeight() -> CGFloat { height }
     @ObjCMethod("setRowHeight:") func setRowHeight(_ value: CGFloat) { height = value }
 }
+
+/// Keep the array snapshot even if the caller later reuses its mutable array.
+private func copyPredicateArray(_ array: NSObject?) -> NSObject? {
+    Send.object(array?.objcObject, "copy").map { NSObject(objcObject: $0, ownership: .adopt) }
+}
+
+@ObjCClass("NSPredicateEditor")
+open class NSPredicateEditor: NSRuleEditor {
+    private var templates: NSObject?
+
+    public required init() { super.init() }
+    @ObjCMethod("initWithFrame:")
+    public required init(frame: CGRect) { super.init(frame: frame) }
+    @ObjCMethod("initWithCoder:")
+    public required init(coder: NSObject?) { super.init(coder: coder) }
+
+    @ObjCMethod("_forceUseDelegate") func forceUseDelegate() -> Bool { false }
+    @ObjCMethod("rowTemplates") func rowTemplates() -> NSObject { templates ?? NSMutableArray.empty() }
+    @ObjCMethod("setRowTemplates:")
+    func setRowTemplates(_ value: NSObject?) { templates = copyPredicateArray(value) }
+}
+
+/// The immutable configuration of a compound or comparison row. Building
+/// the controls for a predicate is separate from storing its template.
+@ObjCClass("NSPredicateEditorRowTemplate")
+open class NSPredicateEditorRowTemplate: NSObject {
+    private var compounds: NSObject?
+    private var left: NSObject?
+    private var right: NSObject?
+    private var attributeType: UInt = 0
+    private var comparisonModifier: UInt = 0
+    private var comparisonOperators: NSObject?
+    private var comparisonOptions: UInt = 0
+
+    public required override init() { super.init() }
+
+    @ObjCMethod("initWithCompoundTypes:")
+    public required init(compoundTypes: NSObject?) {
+        super.init()
+        compounds = copyPredicateArray(compoundTypes)
+    }
+
+    @ObjCMethod("initWithLeftExpressions:rightExpressions:modifier:operators:options:")
+    public required init(leftExpressions: NSObject?, rightExpressions: NSObject?, modifier: UInt, operators: NSObject?, options: UInt) {
+        super.init()
+        right = copyPredicateArray(rightExpressions)
+        configure(leftExpressions, modifier, operators, options)
+    }
+
+    @ObjCMethod("initWithLeftExpressions:rightExpressionAttributeType:modifier:operators:options:")
+    public required init(leftExpressions: NSObject?, rightExpressionAttributeType: UInt, modifier: UInt, operators: NSObject?, options: UInt) {
+        super.init()
+        attributeType = rightExpressionAttributeType
+        configure(leftExpressions, modifier, operators, options)
+    }
+
+    private func configure(_ expressions: NSObject?, _ modifier: UInt, _ operators: NSObject?, _ options: UInt) {
+        left = copyPredicateArray(expressions)
+        comparisonModifier = modifier
+        comparisonOperators = copyPredicateArray(operators)
+        comparisonOptions = options
+    }
+
+    @ObjCMethod("compoundTypes") func compoundTypes() -> NSObject? { compounds }
+    @ObjCMethod("leftExpressions") func leftExpressions() -> NSObject? { left }
+    @ObjCMethod("rightExpressions") func rightExpressions() -> NSObject? { right }
+    @ObjCMethod("rightExpressionAttributeType") func rightExpressionAttributeType() -> UInt { attributeType }
+    @ObjCMethod("modifier") func modifier() -> UInt { comparisonModifier }
+    @ObjCMethod("operators") func operators() -> NSObject? { comparisonOperators }
+    @ObjCMethod("options") func options() -> UInt { comparisonOptions }
+    // A client can customize a template's controls before installing it.
+    // Keep their identities stable, but give each template copy its own views.
+    private var controls: NSObject?
+
+    private func choices(_ values: NSObject?, labels: [Int: String] = [:]) -> NSPopUpButton {
+        let menu = NSPopUpButton(frame: CGRect(x: 0, y: 0, width: 120, height: 25), pullsDown: false)
+        for value in values?.as(NSArray.self)?.elements ?? [] {
+            let title = value.describedByObject() ?? ""
+            menu.addItem(withTitle: Int(title).flatMap { labels[$0] } ?? title)
+            menu.lastItem()?.setRepresentedObject(value)
+        }
+        return menu
+    }
+
+    @ObjCMethod("templateViews")
+    func templateViews() -> NSObject {
+        if let controls { return controls }
+        var views: [NSObject] = []
+        if let compounds {
+            views.append(choices(compounds, labels: [0: "None", 1: "All", 2: "Any"]))
+        } else if let left {
+            views.append(choices(left))
+            views.append(choices(comparisonOperators, labels: [
+                0: "<", 1: "≤", 2: ">", 3: "≥", 4: "is", 5: "is not", 6: "matches",
+                7: "like", 8: "begins with", 9: "ends with", 10: "in", 99: "contains", 100: "between"
+            ]))
+            if let right {
+                views.append(choices(right))
+            } else {
+                views.append(NSTextField(frame: CGRect(x: 0, y: 0, width: 120, height: 22)))
+            }
+        }
+        let result = NSMutableArray.of(views)
+        let snapshot = copyPredicateArray(result) ?? result
+        controls = snapshot
+        return snapshot
+    }
+
+    @ObjCMethod("copyWithZone:")
+    func copy(zone: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer {
+        let copy = NSPredicateEditorRowTemplate()
+        copy.compounds = compounds
+        copy.left = left
+        copy.right = right
+        copy.attributeType = attributeType
+        copy.comparisonModifier = comparisonModifier
+        copy.comparisonOperators = comparisonOperators
+        copy.comparisonOptions = comparisonOptions
+        return ObjCRuntime.retain(copy.objcObject)!
+    }
+}
