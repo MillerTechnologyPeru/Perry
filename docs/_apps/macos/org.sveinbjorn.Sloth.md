@@ -116,6 +116,29 @@ reports:
     level: 3
     source: body
     notes: Right-clicking a file or folder in the path bar opens the context menu. Copy Path puts the selected component’s full path on the clipboard. Redrawing remains slow.
+  - pr: 1005
+    date: 2026-12-29
+    perry: "83769915"
+    platform: macos
+    cpu: x86_64
+    app_version: "3.6"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "LP_NUM_THREADS=1"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 3
+    source: body
+    notes: Get Info displays the Launch Services type for text and PNG files. Redrawing remains slow.
 ---
 
 ## December 29
@@ -164,3 +187,12 @@ selecting the open test file and choosing Copy Path from its path bar
 menu puts `/workspace/slclick2/Perry Sloth Probe.txt` on the X11 clipboard.
 Choosing the same command on the parent folder copies `/workspace/slclick2`.
 Both strings matched exactly. Finder actions remain untested.
+
+## File kinds in #1005
+
+With Linux lsof restricted to two sandbox processes, Get Info for
+`Perry Sloth Probe.txt` now shows “Text (public.plain-text)” in place of
+“Unknown (public.plain-text)”. In a second profile, `Sloth Image.PNG`
+shows “Png Image (public.png)”. Both panels report the same byte count
+and inode as stat. The tests used English descriptions and did not
+exercise Finder integration.
