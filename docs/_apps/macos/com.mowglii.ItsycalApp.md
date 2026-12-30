@@ -650,6 +650,27 @@ reports:
     level: 3
     source: body
     notes: A single local event saves, survives relaunch and can be deleted from the agenda menu. The editor displays UTC and the popover delete button misses clicks.
+  - pr: 1120
+    date: 2026-12-30
+    perry: "b959915a"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_EVENTKIT_LOCAL_DIR=<absolute path to a dedicated private directory>"
+      - "TZ=America/New_York"
+    level: 3
+    source: body
+    notes: The event editor, agenda and details show the same local times after keyboard edits. Local writes still support only individual events.
 ---
 
 ## December 29
@@ -1124,3 +1145,20 @@ The date fields show UTC while the agenda uses local time. Clicking the
 popover delete icon hit the surrounding clip view. Local writes support
 individual events with immediate commits. Recurring event creation,
 alarms and calendar sync remain unsupported.
+
+## Local time in the event editor (#1120)
+
+In the Intel app I opened the plus button with Local Calendar selected
+and the time zone set to America/New_York. Previously the editor displayed
+14:00 and 15:00 UTC while the agenda showed 9 and 10 AM. The editor now
+opens at 9 and 10 AM on December 30, 2026.
+
+I entered Planning, clicked Starts and pressed Up, Right, Up, Up. The
+first Up advanced the hour and Right switched to minutes. The editor
+showed 10:02 to 11:02 AM. After Save Event, the agenda and details showed
+the same times. Converting both stored timestamps back to New York time
+confirmed the date and one-hour duration.
+
+The separate Intel picker test used a British locale and Tokyo time,
+crossing midnight into February 29, 2024. Local calendar writes still
+exclude recurring events and alarms.
