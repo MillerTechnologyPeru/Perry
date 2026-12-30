@@ -14,6 +14,7 @@
 #include <grp.h>
 #include <limits.h>
 #include <locale.h>
+#include <langinfo.h>
 #include <net/if.h>
 #include <pthread.h>
 #include <pty.h>
@@ -806,6 +807,26 @@ locale_t darwin_newlocale(int mask, const char *name, locale_t base) {
     locale_t made = newlocale(linux_mask, name ? name : "C", base);
     // A locale this system lacks is the C locale's, as with setlocale.
     return made ? made : newlocale(linux_mask, "C", base);
+}
+
+// Darwin's querylocale takes the first set bit, in the same alphabetical
+// order as newlocale. A null locale queries the calling thread.
+const char *darwin_querylocale(int mask, locale_t locale) DARWIN_SYMBOL(querylocale);
+const char *darwin_querylocale(int mask, locale_t locale) {
+    static const int categories[] = { LC_COLLATE, LC_CTYPE, LC_MESSAGES, LC_MONETARY, LC_NUMERIC, LC_TIME };
+    int bit = __builtin_ffs(mask) - 1;
+    if (bit < 0 || bit >= 6)
+        return NULL;
+    if (!locale)
+        locale = uselocale(NULL);
+    if (locale == LC_GLOBAL_LOCALE)
+        return setlocale(categories[bit], NULL);
+#ifdef _NL_LOCALE_NAME
+    return nl_langinfo_l(_NL_LOCALE_NAME(categories[bit]), locale);
+#else
+    // Bionic has no per-category locale name query.
+    return NULL;
+#endif
 }
 
 void darwin_freelocale(locale_t locale) DARWIN_SYMBOL(freelocale);
