@@ -17,6 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/auxv.h>
+#include <sys/time.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <ucontext.h>
@@ -166,6 +167,51 @@ int darwin_pthread_getugid_np(uid_t *uid, gid_t *gid) {
     (void)uid, (void)gid;
     errno = ESRCH;
     return -1;
+}
+
+pid_t darwin_getpgid(pid_t pid) DARWIN_SYMBOL(getpgid);
+pid_t darwin_getpgid(pid_t pid) { return getpgid(pid); }
+
+// MARK: - Interval timers
+
+// The timer selectors agree, but Darwin stores microseconds in 32 bits
+// even on LP64. Ignore padding on input and clear it on output.
+struct darwin_itimerval {
+    struct {
+        long seconds;
+        int32_t microseconds;
+    } interval, value;
+};
+
+static void export_timer(struct darwin_itimerval *out, const struct itimerval *timer) {
+    memset(out, 0, sizeof(*out));
+    out->interval.seconds = timer->it_interval.tv_sec;
+    out->interval.microseconds = (int32_t)timer->it_interval.tv_usec;
+    out->value.seconds = timer->it_value.tv_sec;
+    out->value.microseconds = (int32_t)timer->it_value.tv_usec;
+}
+
+int darwin_getitimer(int which, struct darwin_itimerval *out) DARWIN_SYMBOL(getitimer);
+int darwin_getitimer(int which, struct darwin_itimerval *out) {
+    if (!out) { errno = EFAULT; return -1; }
+    struct itimerval timer;
+    if (getitimer(which, &timer) < 0) return -1;
+    export_timer(out, &timer);
+    return 0;
+}
+
+int darwin_setitimer(int which, const struct darwin_itimerval *in, struct darwin_itimerval *old)
+    DARWIN_SYMBOL(setitimer);
+int darwin_setitimer(int which, const struct darwin_itimerval *in, struct darwin_itimerval *old) {
+    if (!in) { errno = EFAULT; return -1; }
+    struct itimerval timer = {
+        .it_interval = { .tv_sec = in->interval.seconds, .tv_usec = in->interval.microseconds },
+        .it_value = { .tv_sec = in->value.seconds, .tv_usec = in->value.microseconds },
+    };
+    struct itimerval previous;
+    if (setitimer(which, &timer, old ? &previous : NULL) < 0) return -1;
+    if (old) export_timer(old, &previous);
+    return 0;
 }
 
 // MARK: - Signals
