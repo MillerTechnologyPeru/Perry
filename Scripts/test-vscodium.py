@@ -4,6 +4,7 @@
 Run on Linux with bubblewrap, xvfb-run, xauth, xdotool, ImageMagick and Tesseract in PATH.
     xvfb-run -a -s "-screen 0 1600x900x24" python3 Scripts/test-vscodium.py .build/debug/perry /path/to/VSCodium.app
 Use --reload to test external updates to a clean editor instead of a save conflict.
+Use --reopen to replace a plain text file while its tab is closed and reopen it.
 Use --screenshots DIR to keep the captured editor windows.
 """
 
@@ -17,7 +18,7 @@ import tempfile
 import time
 
 
-def check_editor(perry, app, root, screenshots, reload=False):
+def check_editor(perry, app, root, screenshots, reload=False, reopen=False):
     profile = root / "profile"
     (profile / "User").mkdir(parents=True)
     (profile / "User/settings.json").write_text(json.dumps({
@@ -25,8 +26,8 @@ def check_editor(perry, app, root, screenshots, reload=False):
         "workbench.startupEditor": "none", "extensions.autoCheckUpdates": False,
         "extensions.autoUpdate": False,
     }))
-    page = root / "index.html"
-    original = "<h1>Plan</h1>\n<p>Café</p>".encode()
+    page = root / ("notes.txt" if reopen else "index.html")
+    original = ("Plan\nCafé" if reopen else "<h1>Plan</h1>\n<p>Café</p>").encode()
     page.write_bytes(original)
     home = root / "home"
     home.mkdir(mode=0o700)
@@ -66,6 +67,15 @@ def check_editor(perry, app, root, screenshots, reload=False):
             "tesseract", capture(name), "stdout", "--psm", "6",
         ], text=True, env=dict(os.environ, OMP_THREAD_LIMIT="1"), timeout=30).lower()
 
+    def dirty_badge(path):
+        # VSCodium 1.143 on the default 1x display shows a blue unsaved
+        # count on Explorer. Check it appears before relying on its removal.
+        pixels = subprocess.check_output([
+            "convert", path, "-crop", "18x18+23+84", "-depth", "8", "rgb:-",
+        ], timeout=5)
+        return sum(b > 150 and b - r > 100 for r, g, b in
+                   zip(pixels[::3], pixels[1::3], pixels[2::3])) > 60
+
     def conflict_visible():
         actual = page.read_bytes()
         if actual != external:
@@ -93,16 +103,54 @@ def check_editor(perry, app, root, screenshots, reload=False):
         f"--user-data-dir={profile}", "--skip-welcome", "--skip-release-notes", page,
     ], env=env, start_new_session=True)
     try:
-        wait_for("HTML extension activation", html_ready, 120)
+        if reopen:
+            wait_for("visible editor", lambda: subprocess.run(
+                ["xdotool", "search", "--onlyvisible", "--class", "^com.vscodium$"],
+                stdout=subprocess.DEVNULL, timeout=5).returncode == 0, 120)
+        else:
+            wait_for("HTML extension activation", html_ready, 120)
         window = subprocess.check_output([
             "xdotool", "search", "--onlyvisible", "--class", "^com.vscodium$",
         ], text=True, timeout=5).splitlines()[0]
         subprocess.run(["xdotool", "windowfocus", window], check=True, timeout=5)
+        if reopen:
+            wait_for("document rendered", lambda: "plan" in screen_text("open"), 90)
+
+            def title():
+                return subprocess.check_output(
+                    ["xdotool", "getwindowname", window], text=True, timeout=5)
+
+            wait_for("active document title", lambda: page.name in title())
+            key("Super_L+w")
+            wait_for("closed tab", lambda: page.name not in title())
+            capture("closed")
+            replacement = page.with_suffix(".tmp")
+            expected = original.replace(b"Plan", b"Rivers") + b"\nUpdated"
+            replacement.write_bytes(expected)
+            replacement.replace(page)
+            key("Super_L+Shift_L+t")
+            wait_for("reopened document title", lambda: page.name in title(), 60)
+
+            def reopened():
+                text = screen_text("reopened")
+                return "rivers" in text and "updated" in text and "plan" not in text
+
+            wait_for("replacement contents on screen", reopened)
+            if page.read_bytes() != expected:
+                raise RuntimeError("Reopening changed the replacement file")
+            print("PASS reopened replacement and preserved UTF-8 bytes", flush=True)
+            return
+
         capture("open")
         append_line("Saved")
+        if reload:
+            wait_for("unsaved change badge", lambda: dirty_badge(capture("edited")))
         key("Super_L+s")
         saved = original + b"\nSaved"
         wait_for("initial save", lambda: page.exists() and page.read_bytes() == saved)
+        if reload:
+            # File bytes can be visible before the model finishes saving.
+            wait_for("editor save completion", lambda: not dirty_badge(capture("saving")), 60)
         wait_for("saved line on screen", lambda: "saved" in screen_text("saved"))
         print("PASS initial UTF-8 save", flush=True)
 
@@ -146,9 +194,12 @@ if __name__ == "__main__":
     parser.add_argument("perry", type=Path)
     parser.add_argument("app", type=Path)
     parser.add_argument("--screenshots", type=Path)
-    parser.add_argument("--reload", action="store_true", help="check in-place and atomic external saves")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--reopen", action="store_true", help="reopen a tab after replacing its file")
+    mode.add_argument("--reload", action="store_true", help="check in-place and atomic external saves")
     args = parser.parse_args()
     if args.screenshots:
         args.screenshots.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as directory:
-        check_editor(args.perry.resolve(), args.app.resolve(), Path(directory), args.screenshots, args.reload)
+        check_editor(args.perry.resolve(), args.app.resolve(), Path(directory), args.screenshots,
+                     reload=args.reload, reopen=args.reopen)
