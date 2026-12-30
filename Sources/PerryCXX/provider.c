@@ -426,8 +426,7 @@ static void promise_set_value(promise_void *promise) {
     darwin.mutex_unlock(&state->mutex);
 }
 
-/// get_future(): the future<void>, returned through x8 as a class with a
-/// destructor is.
+/// get_future(): construct the non-trivial result in caller-provided storage.
 __attribute__((used)) static void promise_get_future_into(promise_void *promise, assoc_sub_state **future) {
     assoc_sub_state *state = promise->state;
     if (!state) future_failed("no state");
@@ -444,7 +443,35 @@ __attribute__((used)) static void promise_get_future_into(promise_void *promise,
 __attribute__((naked)) static void promise_get_future(void) {
     __asm__("mov x1, x8\n\tb promise_get_future_into");
 }
+#elif defined(__x86_64__)
+// Darwin x86_64 passes the result address before this and returns it in RAX.
+static assoc_sub_state **promise_get_future(assoc_sub_state **future, promise_void *promise) {
+    promise_get_future_into(promise, future);
+    return future;
+}
 #endif
+
+// The host libc++ locks a glibc mutex in both copy() and get(). Use
+// the same shared state and Darwin wait path as promise<void> instead.
+static void state_copy(void *object) {
+    assoc_sub_state *state = object;
+    state_wait(state);
+    if (state->exception) {
+        void (*rethrow)(void *) = library_symbol("___cxa_rethrow_primary_exception");
+        if (rethrow) rethrow(state->exception);
+        future_failed("cannot rethrow stored exception");
+    }
+}
+
+extern void perry_future_consume(void *, void (*)(void *), void (*)(void *));
+static void future_release(void *object) { state_release_shared(object); }
+
+static void future_get(assoc_sub_state **future) {
+    assoc_sub_state *state = *future;
+    if (!state) future_failed("no state");
+    *future = NULL;
+    perry_future_consume(state, state_copy, future_release);
+}
 
 /// ~future<void>() and ~shared_future<void>(): the state let go.
 static void *future_destroy(assoc_sub_state **future) {
@@ -486,6 +513,8 @@ static const struct { const char *name; void *function; } futures[] = {
     { "__ZNSt3__117__assoc_sub_state12__make_readyEv", (void *)state_ready },
     { "__ZNSt3__117__assoc_sub_state10__sub_waitERNS_11unique_lockINS_5mutexEEE", (void *)state_sub_wait },
     { "__ZNSt3__117__assoc_sub_state13set_exceptionESt13exception_ptr", (void *)state_set_exception },
+    { "__ZNSt3__117__assoc_sub_state4copyEv", (void *)state_copy },
+    { "__ZNSt3__16futureIvE3getEv", (void *)future_get },
     { "__ZNSt3__117__assoc_sub_state4waitEv", (void *)state_wait },
     { "__ZNSt3__117__assoc_sub_state9__executeEv", (void *)state_execute },
     { "__ZNSt3__117__assoc_sub_state16__on_zero_sharedEv", (void *)state_on_zero_shared },
@@ -494,7 +523,7 @@ static const struct { const char *name; void *function; } futures[] = {
     { "__ZNSt3__17promiseIvED1Ev", (void *)promise_destroy },
     { "__ZNSt3__17promiseIvED2Ev", (void *)promise_destroy },
     { "__ZNSt3__17promiseIvE9set_valueEv", (void *)promise_set_value },
-#if defined(__aarch64__)
+#if defined(__aarch64__) || defined(__x86_64__)
     { "__ZNSt3__17promiseIvE10get_futureEv", (void *)promise_get_future },
 #endif
     { "__ZNSt3__16futureIvED1Ev", (void *)future_destroy },
