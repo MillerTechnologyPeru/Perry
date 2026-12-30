@@ -195,6 +195,30 @@ reports:
     level: 2
     source: body
     notes: The Invalid Country Code label now appears upright after typing a plus sign. The country picker still did not open offline. No phone number was submitted.
+  - pr: 1112
+    date: 2026-12-30
+    perry: "f6ca1123"
+    platform: macos
+    cpu: x86_64
+    app_version: "13.5.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "800x700"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: Command-V in the phone form now triggers the same country code validation as typing. The country list still did not open offline. No account details were entered.
 ---
 
 The Intel slice of the native macOS download from telegram.org (build
@@ -301,3 +325,23 @@ It appeared upright on both runs with the QuartzCore change.
 Clicking the country arrow still left the form unchanged. The log also
 reported a missing SQLite table named t19. I did not enter a phone
 number, click Next or test messaging. Command-Q exited with status zero.
+
+## Pasting into the phone form (#1112)
+
+I ran the x86_64 slice offline with Xfwm on an isolated X11 display.
+In each fresh profile I opened the phone form, put a single plus sign
+on the private clipboard, verified it from a second process and pressed
+Command-V in the country code field. I waited six seconds before capture.
+
+On the previous build the image stayed unchanged. With the updated text
+field, Invalid Country Code and Next appeared. The capture matched the
+one obtained by typing a plus sign pixel for pixel. An earlier run with
+a shorter wait and an unverified clipboard showed no change.
+
+The separate Intel text_field_paste fixture previously stopped at an
+unrecognized paste: selector. It now checks Unicode insertion, the next
+keystroke, Select All replacement, empty clipboard and disabled fields.
+Run it with a disposable clipboard.
+
+The country picker still did not open when I clicked the arrow or the
+row offline. I did not submit a number, sign in or test messaging.
