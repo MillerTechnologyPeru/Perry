@@ -36,6 +36,11 @@ static void *fail(cl_int *error, cl_int code) {
     return NULL;
 }
 
+// Clang-generated OpenCL initializers register their block maps before
+// main. Without devices there is no queue on which to run those kernels.
+void perry_gclRegisterBlockKernelMap(void *map) CL_SYMBOL(gclRegisterBlockKernelMap);
+void perry_gclRegisterBlockKernelMap(void *map) { (void)map; }
+
 // MARK: - Platforms and devices
 
 cl_int perry_clGetPlatformIDs(cl_uint count, void **platforms, cl_uint *found) CL_SYMBOL(clGetPlatformIDs);
