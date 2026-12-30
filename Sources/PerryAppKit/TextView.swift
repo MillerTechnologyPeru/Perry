@@ -1202,6 +1202,16 @@ open class NSTextViewSharedData: NSObject {
 /// NSText: text's settings, which NSTextView adds to.
 @ObjCClass("NSText")
 open class NSText: NSView {
+    /// AppKit supplies a concrete text view when a program allocates
+    /// NSText directly. Keep the requested class for custom subclasses.
+    @ObjCClassMethod("allocWithZone:")
+    static func allocateText(_ cls: ObjCClass, zone: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+        let concrete = cls == NSText.objCClass ? NSTextView.objCClass : cls
+        guard let create = Symbols.symbol("/usr/lib/libobjc.A.dylib", "_class_createInstance") else { return nil }
+        typealias Create = @convention(c) (UnsafeMutableRawPointer, Int) -> UnsafeMutableRawPointer?
+        return unsafeBitCast(create, to: Create.self)(concrete.pointer, 0)
+    }
+
     var editable = true
     var selectable = true
     var richText = true
