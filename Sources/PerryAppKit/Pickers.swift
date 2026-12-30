@@ -49,6 +49,22 @@ open class NSDatePickerCell: NSActionCell {
         return body(formatter, text)
     }
 
+    // A separator completes a one-digit day or month. Read field widths
+    // from the localized display so a leading year stays four digits.
+    func completeDateField() {
+        guard let widths = withDateFormatter({ _, text in
+            Array(text).split { $0 != "_" && $0.wholeNumberValue == nil }.map { $0.count }
+        }) else { return }
+        var start = 0
+        for width in widths {
+            if width == 2 && dateDigits.count == start + 1 {
+                dateDigits.insert("0", at: dateDigits.index(before: dateDigits.endIndex))
+                return
+            }
+            start += width
+        }
+    }
+
     func enteredDate() -> NSObject? {
         withDateFormatter { formatter, text in
             guard let result = Send.object(formatter, "dateFromString:", text.objCArgument()),
@@ -173,24 +189,22 @@ open class NSDatePicker: NSControl {
         guard event.modifierFlags & (ModifierFlags.command | ModifierFlags.control) == 0 else { return false }
         if input.count == 1, let digit = input.first?.wholeNumberValue, digit < 10 {
             cell.dateDigits += String(digit)
-            setNeedsDisplay(true)
-            if cell.dateDigits.count == 8 {
-                let result = cell.enteredDate()
+        } else {
+            guard !cell.dateDigits.isEmpty else { return false }
+            switch input {
+            case "\u{7f}", "\u{8}": cell.dateDigits.removeLast()
+            case "/", "-", ".": cell.completeDateField()
+            case "\u{1b}": clearDateEntry()
+            default:
                 clearDateEntry()
-                if let result { applyDate(result, in: cell) }
+                return false
             }
-            return true
         }
-        guard !cell.dateDigits.isEmpty else { return false }
-        switch input {
-        case "\u{7f}", "\u{8}":
-            cell.dateDigits.removeLast()
-            setNeedsDisplay(true)
-        case "/", "-", ".": break
-        case "\u{1b}": clearDateEntry()
-        default:
+        setNeedsDisplay(true)
+        if cell.dateDigits.count == 8 {
+            let result = cell.enteredDate()
             clearDateEntry()
-            return false
+            if let result { applyDate(result, in: cell) }
         }
         return true
     }
