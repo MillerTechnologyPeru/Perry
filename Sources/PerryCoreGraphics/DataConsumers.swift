@@ -1,7 +1,7 @@
 import Glibc
 import PerryObjCInterop
 
-// CGDataConsumer: where a PDF context's bytes go. A consumer of the
+// CGDataConsumer: where PDF and encoded image bytes go. A consumer of the
 // program's callbacks hands them to its putBytes, until it says it took
 // none, and calls its releaseConsumer when the consumer goes; one of a
 // CFMutableData appends them to it; one of a URL writes them to the file.
@@ -19,16 +19,18 @@ final class DataConsumerState {
 
     /// Hands the bytes over, as many times as it takes, until the consumer
     /// takes none.
-    func write(_ bytes: [UInt8]) {
+    @discardableResult
+    func write(_ bytes: [UInt8]) -> Bool {
         bytes.withUnsafeBytes { buffer in
-            guard var next = buffer.baseAddress else { return }
+            guard var next = buffer.baseAddress else { return buffer.isEmpty }
             var left = buffer.count
             while left > 0 {
                 let taken = put(next, left)
-                guard taken > 0 else { return }
+                guard taken > 0 else { return false }
                 next += min(taken, left)
                 left -= min(taken, left)
             }
+            return true
         }
     }
 }
