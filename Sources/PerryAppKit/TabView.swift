@@ -315,6 +315,26 @@ open class NSTabView: NSView {
         tabViewType = value
         showSelected()
     }
+    // The modern position and border properties share the legacy type's
+    // layout. Visible tabs always have a bezel.
+    @ObjCMethod("tabPosition")
+    func tabPosition() -> UInt { hasTabs ? tabViewType + 1 : 0 }
+
+    @ObjCMethod("setTabPosition:")
+    func setTabPosition(_ position: UInt) {
+        guard position <= UInt(TabSide.right.rawValue), position != tabPosition() else { return }
+        setTabViewType(position == 0 ? 4 : position - 1)
+    }
+
+    @ObjCMethod("tabViewBorderType")
+    func tabViewBorderType() -> UInt { UInt(layout.border.rawValue) }
+
+    @ObjCMethod("setTabViewBorderType:")
+    func setTabViewBorderType(_ border: UInt) {
+        guard !hasTabs, border <= UInt(TabBorder.bezel.rawValue) else { return }
+        setTabViewType(6 - border)
+    }
+
     @ObjCMethod("font") func tabFont() -> NSFont { font }
     @ObjCMethod("setFont:") func setFont(_ value: NSFont?) { font = value ?? font; setNeedsDisplay(true) }
     @ObjCMethod("allowsTruncatedLabels") func tabAllowsTruncatedLabels() -> Bool { allowsTruncatedLabels }
