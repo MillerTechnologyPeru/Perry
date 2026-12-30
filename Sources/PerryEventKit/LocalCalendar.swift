@@ -103,17 +103,34 @@ final class LocalCalendar: Sendable {
         return result
     }
 
-    func store(_ item: Item, existing: Bool, remove: Bool) -> Bool {
+    func store(_ item: Item, existing: Bool, remove: Bool, future: Bool = false) -> Bool {
         guard remove || item.valid else { return false }
         return accessItems { items in
             if let index = items.firstIndex(where: { $0.id == item.id }) {
                 guard existing else { return false }
-                if items[index].rule != nil {
+                if let rule = items[index].rule {
                     // EKSpanThisEvent must never overwrite or delete the master.
-                    guard remove, let start = item.start else { return false }
+                    guard remove, let start = item.start, let first = items[index].start,
+                          start >= first, start <= (rule.until?.timeIntervalSince1970 ?? .infinity) else { return false }
                     var skipped = items[index].exclusions ?? []
+                    if future {
+                        guard !skipped.contains(start) else { return false }
+                        if start == first {
+                            items.remove(at: index)
+                            return true
+                        }
+                        // UNTIL is inclusive. Replace COUNT without shifting earlier exceptions.
+                        let cutoff = Date(timeIntervalSince1970: start - 1)
+                        items[index].rule = ICalendar.Rule(frequency: rule.frequency, interval: rule.interval,
+                                                          count: 0, until: cutoff, weekdays: rule.weekdays,
+                                                          weekStart: rule.weekStart)
+                        items[index].exclusions = skipped.filter { $0 < start }
+                        return true
+                    }
                     guard skipped.count < 512, skipped.insert(start).inserted else { return false }
                     items[index].exclusions = skipped
+                } else if future {
+                    return false
                 } else if remove {
                     items.remove(at: index)
                 } else {
