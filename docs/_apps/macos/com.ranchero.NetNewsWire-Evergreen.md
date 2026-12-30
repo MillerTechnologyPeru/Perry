@@ -251,6 +251,29 @@ reports:
     level: 4
     source: body
     notes: The local RSS feed loaded three articles. Selecting one rendered its body and reduced the unread count to two. Preferences still crashes with the installed Swift runtime.
+  - pr: 1088
+    date: 2026-12-30
+    perry: "7ea171a1"
+    platform: macos
+    cpu: x86_64
+    app_version: "7.2.1"
+    hardware: x86_64 cloud VM
+    resolution: "1600x1000"
+    os: Debian 13
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_URL_TRACE=1"
+      - "NO_PROXY=127.0.0.1,192.0.2.1"
+    level: 4
+    source: body
+    notes: Escape dismissed Add Feed while the URL field had focus. After refocusing the main window I opened a local article and saw the unread count fall from three to two.
 ---
 
 The earlier x86_64 runs use the release from GitHub, a universal binary, in the
@@ -338,3 +361,12 @@ but the Swift overlay still needs an integrated test.
 
 The catalog decoder read the Feedly and local account images at both
 scales directly from Assets.car. I could not verify the Accounts pane.
+
+## Cancel Add Feed on Intel macOS (#1088)
+
+With a local RSS feed selected, Command-N opened Add Feed. Pressing Escape
+in the empty URL field hid the dialog without adding a subscription.
+I explicitly returned X11 focus to the reader and selected “Market returns
+to the square”. The article body appeared and the unread count dropped to
+two. This run used an isolated network with a local HTTP server. The
+Preferences crash from #1087 remains unresolved.
