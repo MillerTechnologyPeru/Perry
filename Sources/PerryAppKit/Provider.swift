@@ -58,6 +58,19 @@ func providerDidStart(_ info: perry_startup_info) {
     for name in ["NSDraggingSource", "NSTextInputClient"] where ObjCRuntime.protocolObject(name) == nil {
         ObjCRuntime.defineProtocol(named: name, adopting: [], methods: [])
     }
+    // Menu delegates can be created at runtime, before a menu exists.
+    let flag = Bool.objCTypeEncoding
+    let index = Int.objCTypeEncoding
+    ObjCRuntime.defineProtocol(named: "NSMenuDelegate", adopting: ["NSObject"], methods: [
+        .init("menuNeedsUpdate:", types: "v@:@", isRequired: false),
+        .init("menuHasKeyEquivalent:forEvent:target:action:", types: flag + "@:@@^@^:", isRequired: false),
+        .init("numberOfItemsInMenu:", types: index + "@:@", isRequired: false),
+        .init("menu:updateItem:atIndex:shouldCancel:", types: flag + "@:@@" + index + flag, isRequired: false),
+        .init("menuWillOpen:", types: "v@:@", isRequired: false),
+        .init("menuDidClose:", types: "v@:@", isRequired: false),
+        .init("menu:willHighlightItem:", types: "v@:@@", isRequired: false),
+        .init("confinementRectForMenu:onScreen:", types: CGRect.objCTypeEncoding + "@:@@", isRequired: false),
+    ])
     NSAlert.registerLegacyConstructor()
     NSGradient.registerColorsAndLocations()
     StandInClasses.register()

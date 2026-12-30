@@ -27,6 +27,17 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
     return true
 }
 
+/// Capture clients can look up the delegate protocols and add them to a
+/// dynamically created class before opening a device. Both callbacks are
+/// optional and take an output, a CMSampleBufferRef and a connection.
+func providerDidStart(_ info: perry_startup_info) {
+    let types = "v@:@^{opaqueCMSampleBuffer=}@"
+    let output = ObjCProtocolMethod("captureOutput:didOutputSampleBuffer:fromConnection:", types: types, isRequired: false)
+    let drop = ObjCProtocolMethod("captureOutput:didDropSampleBuffer:fromConnection:", types: types, isRequired: false)
+    ObjCRuntime.defineProtocol(named: "AVCaptureVideoDataOutputSampleBufferDelegate", adopting: ["NSObject"], methods: [output, drop])
+    ObjCRuntime.defineProtocol(named: "AVCaptureAudioDataOutputSampleBufferDelegate", adopting: ["NSObject"], methods: [output])
+}
+
 /// A recursive mutex.
 final class Lock: @unchecked Sendable {
     private let mutex = UnsafeMutablePointer<pthread_mutex_t>.allocate(capacity: 1)
