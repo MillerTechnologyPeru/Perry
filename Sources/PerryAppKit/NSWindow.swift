@@ -676,6 +676,25 @@ open class NSWindow: NSResponder {
         return window
     }
 
+    private var localUndoManager: NSObject?
+
+    @ObjCMethod("undoManager")
+    override func undoManager() -> NSObject? {
+        if Send.responds(delegateObject, "windowWillReturnUndoManager:"),
+           let manager = Send.object(delegateObject, "windowWillReturnUndoManager:", objcObject) {
+            return NSObject(manager)
+        }
+        if Send.responds(windowControllerObject, "document"),
+           let document = Send.object(windowControllerObject, "document"), Send.responds(document, "undoManager") {
+            return Send.object(document, "undoManager").map(NSObject.init)
+        }
+        if localUndoManager == nil,
+           let manager = Send.object(Send.object(ObjCRuntime.classObject("NSUndoManager"), "alloc"), "init") {
+            localUndoManager = NSObject(objcObject: manager, ownership: .adopt)
+        }
+        return localUndoManager
+    }
+
     @ObjCMethod("windowController") func windowController() -> NSObject? { windowControllerObject.map(NSObject.init) }
     @ObjCMethod("setWindowController:") func setWindowController(_ controller: NSObject?) { windowControllerObject = controller?.objcObject }
 
