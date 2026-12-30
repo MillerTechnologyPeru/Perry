@@ -461,6 +461,27 @@ reports:
     level: 3
     source: body
     notes: The agenda showed counted daily and weekly events and skipped an excluded date. Both detail popovers displayed the frequency and count.
+  - pr: 1096
+    date: 2026-12-30
+    perry: "5fbfbdcb"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_EVENTKIT_ICS=<absolute path to a local .ics file>"
+      - "TZ=America/New_York"
+    level: 3
+    source: body
+    notes: The Imported Calendar checkbox appeared immediately below On My Computer. Checking it and closing Preferences displayed five events without scrolling.
 ---
 
 ## December 29
@@ -784,3 +805,17 @@ The read-only import supports daily and weekly rules with COUNT,
 optional INTERVAL and EXDATE exclusions. It limits expansion to 512
 occurrences per series and 8,192 per snapshot. Series with detached
 overrides, additional rule parts or no count are skipped.
+
+## Selecting the calendar in Preferences (#1096)
+
+I opened the pinned calendar in two fresh offline profiles with no
+calendar selected. Command-Comma opened General preferences. Previously
+the table measured its heading at a width of 10 pixels and kept the
+218-pixel row after the table grew to 243 pixels. The checkbox was
+below the visible area.
+
+After resizing, On My Computer and Imported Calendar each occupied
+23 pixels. I checked Imported Calendar directly and pressed Command-W.
+The agenda showed five events across December 30 through January 2,
+including the daily and weekly meetings from #1095. The calendar
+remains a read-only snapshot.
