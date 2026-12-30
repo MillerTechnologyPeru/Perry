@@ -144,12 +144,35 @@ extension NSAttributedString {
 }
 
 extension NSAttributedString {
+    static func readRichTextFile(_ path: String) -> NSObject? {
+        guard !path.isEmpty else { return nil }
+        if path.lowercased().hasSuffix(".rtfd") {
+            guard let allocated = Send.object(Classes.named("NSFileWrapper")?.pointer, "alloc"),
+                  let object = Send.object(allocated, "initWithPath:", path.objCArgument()) else { return nil }
+            let wrapper = NSObject(objcObject: object, ownership: .adopt)
+            return withExtendedLifetime(wrapper) {
+                if Send.bool(object, "isDirectory") {
+                    return readPackage(wrapper, attributes: nil)
+                }
+                guard Send.bool(object, "isRegularFile") else { return nil }
+                return readRichText(Send.object(object, "regularFileContents"), files: nil, attributes: nil)
+            }
+        }
+        let data = Send.object(Classes.named("NSData")?.pointer, "dataWithContentsOfFile:", path.objCArgument())
+        return readRichText(data, files: nil, attributes: nil)
+    }
+
     /// Reconstitute the runs using the same NSString attribute names the
     /// text view uses. Attachments refer to siblings of TXT.rtf.
     fileprivate static func readPackage(_ package: NSObject?, attributes: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> NSObject? {
         guard let files = Send.object(package?.objcObject, "fileWrappers").map(NSObject.init)?.as(NSDictionary.self),
-              let text = files.object(forKey: "TXT.rtf"),
-              let data = Send.object(text.objcObject, "regularFileContents").map(NSObject.init)?.as(NSData.self),
+              let text = files.object(forKey: "TXT.rtf") else { return nil }
+        return readRichText(Send.object(text.objcObject, "regularFileContents"), files: files, attributes: attributes)
+    }
+
+    private static func readRichText(_ object: UnsafeMutableRawPointer?, files: NSDictionary?,
+                                     attributes: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> NSObject? {
+        guard let data = object.map(NSObject.init)?.as(NSData.self),
               let document = RichTextFormat.read(data.byteArray) else { return nil }
         let result = NSTextStorage(string: document.text)
         var start: UInt = 0
@@ -168,7 +191,7 @@ extension NSAttributedString {
             if style.underline != 0 { values.set(NSNumber.make(integer: style.underline), forKey: "NSUnderline") }
             if style.strikethrough != 0 { values.set(NSNumber.make(integer: style.strikethrough), forKey: "NSStrikethrough") }
             if let link = style.link { values.set(link.objCObject, forKey: "NSLink") }
-            if let name = style.attachment, let wrapper = files.object(forKey: name) {
+            if let name = style.attachment, let wrapper = files?.object(forKey: name) {
                 values.set(NSTextAttachment(fileWrapper: wrapper), forKey: "NSAttachment")
             }
             let length = UInt(run.text.utf16.count)
