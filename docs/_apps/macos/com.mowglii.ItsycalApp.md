@@ -168,6 +168,25 @@ reports:
     level: 3
     source: body
     notes: Go to Date opens, accepts day changes with the arrow keys and closes after applying the date. Both Return and the arrow button update the calendar. EventKit remains unavailable.
+  - pr: 1036
+    date: 2026-12-29
+    perry: "9168b9d9"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 3
+    source: body
+    notes: Go to Date accepts eight digits in display order and rejects invalid leap days. Return and the arrow button select the typed date. Calendar events remain unavailable.
 ---
 
 ## December 29
@@ -272,3 +291,22 @@ Only the calendar window remained visible after each selection.
 
 The test used Xvfb and a private session bus. It covers stepping by
 day. Direct numeric entry and calendar events were not tested.
+
+## Numeric date entry in #1036
+
+Tested the Intel slice in Xvfb with a fresh profile, a private session bus
+and default error handling. Before this change, typing `02292028` in the
+Go to Date field left December 29, 2026 unchanged.
+
+1. Pin the calendar, press Command-Shift-T and click the date field.
+2. Type `02/29/2028` and press Return. February 2028 appears with the
+   29th selected.
+3. Reopen the picker and type `02292027`. The invalid date leaves
+   February 29, 2028 intact.
+4. Type `1230`, press Backspace and type `12030`. Click the arrow button.
+   December 2030 appears with the 31st selected.
+
+Entry replaces the whole date and requires eight digits in the displayed
+order. The Intel fixture also checked day-first input, time preservation,
+Escape and minimum and maximum dates. The app test covered calendar
+navigation only. EventKit access remains unavailable.
