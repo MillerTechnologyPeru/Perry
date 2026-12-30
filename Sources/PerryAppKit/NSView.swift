@@ -416,6 +416,17 @@ open class NSView: NSResponder {
     @ObjCMethod("setPostsFrameChangedNotifications:") func setPostsFrameChangedNotifications(_ value: Bool) { postsFrameChangedNotifications = value }
     @ObjCMethod("setPostsBoundsChangedNotifications:") func setPostsBoundsChangedNotifications(_ value: Bool) { postsBoundsChangedNotifications = value }
 
+    // Keep the prepared region in local coordinates even after scrolling.
+    private var preparedRegion: CGRect?
+    @ObjCMethod("preparedContentRect")
+    func preparedContentRect() -> CGRect { preparedRegion ?? visibleRect() }
+
+    @ObjCMethod("setPreparedContentRect:")
+    func setPreparedContentRect(_ rect: CGRect) { preparedRegion = rect }
+
+    @ObjCMethod("prepareContentInRect:")
+    func prepareContent(in rect: CGRect) { preparedRegion = rect }
+
     /// The part of the bounds its superviews (clip views) show.
     @ObjCMethod("visibleRect")
     func visibleRect() -> CGRect {
