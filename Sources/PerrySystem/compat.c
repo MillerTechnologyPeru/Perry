@@ -3151,36 +3151,17 @@ int darwin_fnmatch_1040(const char *pattern, const char *string, int flags) { re
 
 // MARK: - Bootstrap
 
-// launchd's bootstrap namespace, without launchd: this process's own. A
-// service a program checks in (Chromium's rendezvous with its helpers) is a
-// port of this process's, which looking its name up here finds; another
-// process's services aren't found, nor are launchd's (crash reporters ask
-// for theirs).
+// The Mach registry resolves both local and remote ports. Keep one
+// registration per receive right so destroying it releases the name.
 unsigned darwin_bootstrap_port DARWIN_SYMBOL(bootstrap_port) = 0;
 
-enum { BOOTSTRAP_NAME_IN_USE = 1101, BOOTSTRAP_UNKNOWN_SERVICE = 1102, BOOTSTRAP_MAX_SERVICES = 64 };
-
+enum { BOOTSTRAP_UNKNOWN_SERVICE = 1102 };
 static pthread_mutex_t bootstrap_lock = PTHREAD_MUTEX_INITIALIZER;
-static struct { char name[128]; unsigned port; } bootstrap_services[BOOTSTRAP_MAX_SERVICES];
-static int bootstrap_service_count;
-
-/// A service's port by name, or 0; with the lock held.
-static unsigned bootstrap_find(const char *name) {
-    for (int i = 0; i < bootstrap_service_count; i++)
-        if (strcmp(bootstrap_services[i].name, name) == 0)
-            return bootstrap_services[i].port;
-    return 0;
-}
 
 int darwin_bootstrap_look_up(unsigned port, const char *name, unsigned *service) DARWIN_SYMBOL(bootstrap_look_up);
 int darwin_bootstrap_look_up(unsigned port, const char *name, unsigned *service) {
     (void)port;
-    pthread_mutex_lock(&bootstrap_lock);
-    unsigned found = name ? bootstrap_find(name) : 0;
-    pthread_mutex_unlock(&bootstrap_lock);
-    // Else a service another process checked in.
-    if (!found && name)
-        found = perry_mach_lookup(name);
+    unsigned found = name ? perry_mach_lookup(name) : 0;
     if (service) *service = found;
     return found ? 0 : BOOTSTRAP_UNKNOWN_SERVICE;
 }
@@ -3200,19 +3181,15 @@ int darwin_bootstrap_look_up2(unsigned port, const char *name, unsigned *service
 int darwin_bootstrap_check_in(unsigned port, const char *name, unsigned *service) DARWIN_SYMBOL(bootstrap_check_in);
 int darwin_bootstrap_check_in(unsigned port, const char *name, unsigned *service) {
     (void)port;
-    if (!name || strlen(name) >= sizeof(bootstrap_services[0].name))
+    if (!name || strlen(name) >= 128)
         return BOOTSTRAP_UNKNOWN_SERVICE;
     pthread_mutex_lock(&bootstrap_lock);
-    int result = 0;
     unsigned made = 0;
-    if (bootstrap_find(name))
-        result = BOOTSTRAP_NAME_IN_USE;
-    else if (bootstrap_service_count == BOOTSTRAP_MAX_SERVICES)
-        result = 9; // KERN_NO_SPACE
-    else if ((result = darwin_mach_port_allocate(0, 1, &made)) == 0 &&   // MACH_PORT_RIGHT_RECEIVE
-             (result = perry_mach_publish(name, made)) == 0) {
-        snprintf(bootstrap_services[bootstrap_service_count].name, sizeof(bootstrap_services[0].name), "%s", name);
-        bootstrap_services[bootstrap_service_count++].port = made;
+    int result = darwin_mach_port_allocate(0, 1, &made); // MACH_PORT_RIGHT_RECEIVE
+    if (result == 0) {
+        result = perry_mach_publish(name, made);
+        if (result != 0)
+            darwin_mach_port_destroy(0, made);
     }
     pthread_mutex_unlock(&bootstrap_lock);
     if (service) *service = result == 0 ? made : 0;
