@@ -328,9 +328,29 @@ open class NSOpenGLContext: NSObject {
         }
     }
 
+    // A serial dispatch queue can move between Linux workers. A hidden
+    // drawable left current on an idle worker cannot be bound by the next.
+    private typealias OnReturn = @convention(c) (@convention(c) () -> Void) -> Void
+    private static let onReturn = Symbols.symbol("/usr/lib/system/libdispatch.dylib", "perry_dispatch_release_drawable_on_return")
+        .map { unsafeBitCast($0, to: OnReturn.self) }
+
+    private static func finishDrawing() {
+        let thread = pthread_self()
+        guard let binding = withBindings({ $0[thread] ?? parked[thread] }),
+              let window = binding.context.holdingWindow,
+              binding.window == window.unsafePointer,
+              binding.context.viewObject == nil, binding.context.panel == nil else { return }
+        clearCurrentContext()
+        // Explicit clears can leave EGL bound as a per-thread optimization.
+        releaseParked()
+    }
+
     @ObjCMethod("makeCurrentContext")
     func makeCurrentContext() {
         guard let window = drawable() else { return }
+        if window === holdingWindow, viewObject == nil, panel == nil, !Dispatch.isMainThread {
+            Self.onReturn?({ NSOpenGLContext.finishDrawing() })
+        }
         let thread = pthread_self()
         // The context this thread let go of last, still bound to the same
         // window: taken back as it is.

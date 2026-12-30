@@ -170,6 +170,32 @@ reports:
     level: 3
     source: body
     notes: The player window opens and responds to pause. The image can stay green. Default error handling stops at volumeIsLocal.
+  - pr: 1013
+    date: 2026-12-29
+    perry: "1eda0404"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.5.1"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "SDL_FILE_DIALOG_DRIVER=zenity"
+      - "GDK_BACKEND=x11"
+      - "GSK_RENDERER=cairo"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_QUARTZ_DISPLAY_TRACE=1"
+    level: 4
+    source: body
+    notes: Local video plays with pause, seek and resume. The Swift volumeIsLocal getter still requires continuation.
 ---
 
 The Intel slice of the official 1.5.1 DMG ran under Xvfb with PerryCFNetwork
@@ -255,3 +281,16 @@ time. The image stayed green and SDL reported that it could not make
 the OpenGL context current. An earlier diagnostic run with both flags
 showed the pattern and responded to seek, but successive captures did
 not confirm motion. Audio and in-app picture-in-picture remain untested.
+
+## Local video playback in #1013
+
+With the Intel release and `PERRY_UNIMPLEMENTED=continue`, the 80-second
+silent test clip played in the player window. The file repeats a 640 × 360
+MPEG-4 pattern at 12 frames per second. Sixteen window captures matched
+distinct decoded source frames in playback order, including across a loop.
+Space paused at 00:30, Right advanced to 00:36 and Space resumed playback.
+The OpenGL context errors seen in #1012 did not recur during this test.
+
+The installed Swift overlay still lacks `URLResourceValues.volumeIsLocal`.
+Opening the original clip with default error handling stopped there.
+Audio, network streams and picture-in-picture playback were not tested.
