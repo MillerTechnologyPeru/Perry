@@ -464,7 +464,8 @@ public final class NSURL: NSObject {
     }
 
     /// An alias file's bookmark: no file here is an alias file.
-    @ObjCClassMethod("bookmarkDataWithContentsOfURL:error:")
+    // Expose the NSData result and NSError out parameter to Objective-C bridges.
+    @ObjCClassMethod("bookmarkDataWithContentsOfURL:error:", types: "@32@0:8@16o^@24")
     static func bookmarkData(withContentsOf bookmarkFile: NSURL?, error: UnsafeMutablePointer<id?>?) -> UnsafeMutableRawPointer? {
         let exists = bookmarkFile.map { access($0.path(), F_OK) == 0 } ?? false
         error?.pointee = exists
