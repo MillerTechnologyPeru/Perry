@@ -106,13 +106,18 @@ private func catalog(_ bytes: [UInt8]) throws -> CompiledAssetCatalog {
     }
     func pixels(_ version: Int, _ data: [UInt8]) throws -> [UInt8]? {
         let header = Array("MLEC".utf8) + Catalog.le32(version) + Catalog.le32(11)
-        let length = Catalog.le32(version == 2 ? data.count : 2)
+        let length = Catalog.le32(version == 3 ? 2 : data.count)
         let file = Catalog.file(name: "Art", width: 1, height: 2, data: header + length + data)
         let images = try catalog(file)
         guard case .pixels(let pixels)? = images.content(named: "Art", dark: false, screenScale: 1)?.content else { return nil }
         return pixels.bytes
     }
     let expected: [UInt8] = [10, 10, 10, 255, 20, 20, 20, 255]
+    // Version zero also uses the predictor, with tile dimensions that
+    // need not match the enclosing rendition.
+    #expect(try pixels(0, band(tile(10) + tile(20))) == expected)
+    #expect(try pixels(0, band(tile(10))) == nil)
+    #expect(try pixels(0, band(tile(10), rows: 0)) == nil)
     #expect(try pixels(2, band(tile(10) + tile(20))) == expected)
     var chunks: [UInt8] = []
     for gray: UInt8 in [10, 20] {
