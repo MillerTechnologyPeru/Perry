@@ -713,6 +713,27 @@ reports:
     level: 3
     source: body
     notes: Delete All Future Events preserves earlier meetings and exclusions after relaunch. The agenda temporarily leaves extra space above the calendar.
+  - pr: 1130
+    date: 2026-12-30
+    perry: "55f0fe52"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_EVENTKIT_LOCAL_DIR=<absolute path to a dedicated private directory>"
+      - "TZ=America/New_York"
+    level: 3
+    source: body
+    notes: A local event with a 15-minute alert saves and survives relaunch. Perry stores the relative offset but does not deliver notifications.
 ---
 
 ## December 29
@@ -1232,3 +1253,16 @@ removed January 3 through 5 from the visible week. December 30 and January
 1 and 2 remained at 9 AM. December 31, previously excluded, stayed empty.
 The calendar left extra space above the dates until I relaunched Itsycal.
 The shortened series persisted. Editing a series and alarms remain unsupported.
+
+## Local event alerts (#1130)
+
+In the offline Intel app I entered Planning for 10 to 11 AM and chose
+15 minutes before in the Alert menu. Previously Save Event terminated
+the app at addAlarm:. The updated build saved the event and displayed
+it in the agenda. I reopened its details after restarting Itsycal.
+The local calendar file contained a relative offset of -900 seconds.
+
+The Intel eventkit_local_alarm fixture also read back two offsets
+after relaunch and checked removal by identity with duplicate offsets.
+This covers relative alert storage in the opt-in local calendar.
+Perry does not schedule or deliver the reminders.

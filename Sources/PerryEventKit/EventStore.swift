@@ -106,6 +106,7 @@ open class EKEventStore: NSObject {
                 let event = EKEvent()
                 event.owner = self
                 event.item = item
+                event.relativeAlarms = (item.alarmOffsets ?? []).map(EKAlarm.relative)
                 event.originalStart = item.start
                 event.saved = true
                 event.selectedCalendar = EKCalendar.local
@@ -176,6 +177,9 @@ open class EKEventStore: NSObject {
         }
         // An unsaved time change must not redirect a removal to a different day.
         if remove { item.start = event.originalStart }
+        if !remove {
+            item.alarmOffsets = event.relativeAlarms.isEmpty ? nil : event.relativeAlarms.map(\.offset)
+        }
         guard local.store(item, existing: event.saved, remove: remove, future: span == 1) else {
             error?.pointee = NSError.make(domain: "EKErrorDomain", code: 1, userInfo: nil).objCReturnValue()
             return false
@@ -346,6 +350,25 @@ open class EKRecurrenceRule: NSObject {
     @ObjCMethod("setPositions") func setPositions() -> NSArray? { nil }
 }
 
+// Local EventKit retains relative alarm metadata. There is no delivery service.
+@ObjCClass("EKAlarm")
+open class EKAlarm: NSObject {
+    var offset = 0.0
+
+    @ObjCMethod("init") public required override init() { super.init() }
+
+    @ObjCClassMethod("alarmWithRelativeOffset:")
+    static func relative(_ seconds: Double) -> EKAlarm {
+        let alarm = EKAlarm()
+        alarm.offset = seconds
+        return alarm
+    }
+
+    @ObjCMethod("relativeOffset") func relativeOffset() -> Double { offset }
+    @ObjCMethod("setRelativeOffset:") func setRelativeOffset(_ seconds: Double) { offset = seconds }
+    @ObjCMethod("absoluteDate") func absoluteDate() -> NSDate? { nil }
+}
+
 @ObjCClass("EKEvent")
 open class EKEvent: NSObject {
     var record: ICalendar.Event?
@@ -373,7 +396,25 @@ open class EKEvent: NSObject {
     @ObjCMethod("setTimeZone:") func setTimeZone(_ value: NSTimeZone?) { item?.zone = value?.name() }
     @ObjCMethod("timeZone") func timeZone() -> NSTimeZone? { item?.zone.flatMap { NSTimeZone.named($0) } }
     @ObjCMethod("setURL:") func setURL(_ value: NSURL?) { item?.url = value?.absoluteString() }
-    @ObjCMethod("alarms") func alarms() -> NSArray? { nil }
+    var relativeAlarms: [EKAlarm] = []
+
+    @ObjCMethod("alarms") func alarms() -> NSArray? {
+        guard !relativeAlarms.isEmpty else { return nil }
+        let result = NSMutableArray.make()
+        for alarm in relativeAlarms { result.add(alarm) }
+        return result
+    }
+
+    @ObjCMethod("addAlarm:") func addAlarm(_ alarm: EKAlarm) {
+        guard item != nil else { return }
+        relativeAlarms.append(alarm)
+    }
+
+    @ObjCMethod("removeAlarm:") func removeAlarm(_ alarm: EKAlarm) {
+        if let index = relativeAlarms.firstIndex(where: { $0.objcObject == alarm.objcObject }) {
+            relativeAlarms.remove(at: index)
+        }
+    }
 
     @ObjCMethod("init") public required override init() { super.init() }
     @ObjCMethod("calendar") func calendar() -> EKCalendar? { record != nil ? EKCalendar.local : selectedCalendar }
@@ -392,7 +433,7 @@ open class EKEvent: NSObject {
     @ObjCMethod("isAllDay") func allDay() -> Bool { item?.allDay ?? record?.allDay ?? false }
     @ObjCMethod("hasAttendees") func hasAttendees() -> Bool { false }
     @ObjCMethod("participationStatus") func participation() -> Int { 0 }
-    @ObjCMethod("hasAlarms") func hasAlarms() -> Bool { false }
+    @ObjCMethod("hasAlarms") func hasAlarms() -> Bool { !relativeAlarms.isEmpty }
     var invalidRecurrence = false
     @ObjCMethod("setRecurrenceRules:")
     func setRules(_ rules: NSArray?) {

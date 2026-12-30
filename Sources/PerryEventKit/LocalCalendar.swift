@@ -29,6 +29,8 @@ final class LocalCalendar: Sendable {
         var allDay = false
         var rule: ICalendar.Rule?
         var exclusions: Set<Double>?
+        // Relative to each occurrence. Older local files omit this key.
+        var alarmOffsets: [Double]?
     }
 
     private let filename = "perry-events-v1.json"
@@ -148,6 +150,7 @@ final class LocalCalendar: Sendable {
 extension LocalCalendar.Item {
     var valid: Bool {
         guard let start, let end, start.isFinite, end.isFinite, start < end else { return false }
+        if let alarmOffsets, !alarmOffsets.allSatisfy(\.isFinite) { return false }
         if let rule {
             guard (1...3_652_059).contains(rule.interval), (0...512).contains(rule.count),
                   rule.weekdays.isEmpty, (exclusions?.count ?? 0) <= 512 else { return false }
