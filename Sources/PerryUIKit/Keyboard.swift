@@ -33,7 +33,17 @@ enum Keyboard {
             while let presented = controller.presentedViewController() { controller = presented }
             if performKeyCommand(input, modifiers: modifiers, in: controller, visited: &visited) { return true }
         }
-        return MainMenu.key(input, modifiers: modifiers)
+        if MainMenu.key(input, modifiers: modifiers) { return true }
+
+        // WPE uses the Linux Select All binding. Let the page handle the
+        // selection so it stays scoped to the focused editable element.
+        guard input == "a", modifiers == 1 << 20 || modifiers == 1 << 18,
+              let page = responder?.as(WKWebView.self)?.web.page
+                ?? responder?.as(UIWebView.self)?.web.page else { return false }
+        let key = Unicode.Scalar("a").value
+        page.content.key(keysym: key, pressed: true, modifiers: .control)
+        page.content.key(keysym: key, pressed: false, modifiers: .control)
+        return true
     }
 
     private static func performKeyCommand(_ input: String, modifiers: Int, in controller: UIViewController,
