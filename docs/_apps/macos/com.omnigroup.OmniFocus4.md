@@ -167,6 +167,27 @@ reports:
     level: 2
     source: body
     notes: Arrow keys now move the caret and edits follow it in the Omni Account name field. Tested offline without submitting the form. Task editing remains untested.
+  - pr: 1113
+    date: 2026-12-30
+    perry: "dbba68ee"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.9.3"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<flat runtime with local WidgetCenter test build>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: Select All, Copy, Cut and Paste worked in the account name field with sample text. Verified clipboard contents from a second process. No form was submitted.
 ---
 
 ### 4.9.3
@@ -269,3 +290,21 @@ moves between the p and l and the field shows `sampxle`. Backspace,
 Right and forward Delete left `sampl`. Command-Q exited cleanly.
 
 I did not submit the form, start a trial or test task editing.
+
+### 4.9.3 clipboard editing (#1113)
+
+I opened Set Up in fresh offline profiles using the local WidgetCenter
+runtime from #1030. On a private X11 display I typed sample, pressed
+Left twice and pasted Example. The account field displayed sampExamplele.
+
+Previously Command-A and Command-X left the field unchanged and the
+clipboard still contained Example. With the updated build, Cut emptied
+the field and a second process read sampExamplele from the clipboard.
+Command-V restored the text. In a separate run Command-C copied the
+whole selection and left the field unchanged. Both runs exited cleanly
+with Command-Q.
+
+The Intel text_field_cut fixture also checked that Copy and Cut leave
+a secure field and the previous clipboard contents unchanged. The test
+covers whole-field selection. I did not submit the form, start a trial
+or test task editing.
