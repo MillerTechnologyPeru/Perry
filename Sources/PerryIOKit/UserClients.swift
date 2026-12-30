@@ -15,6 +15,27 @@ extension IOReturn {
     static let notOpen = Int32(bitPattern: 0xe000_02cd)
 }
 
+/// Opening the legacy event status driver requires an IOHIDSystem user
+/// client. Return MACH_PORT_NULL so callers can keep the host's mouse
+/// acceleration unchanged. There is no connection to release on close.
+@c(_NXOpenEventStatus)
+public func NXOpenEventStatus() -> UInt32 { 0 }
+
+@c(_NXCloseEventStatus)
+public func NXCloseEventStatus(_ handle: UInt32) {}
+
+/// User-space IOByteCount is 32 bits on Intel Macs.
+@c(_IOHIDGetParameter)
+public func IOHIDGetParameter(_ handle: UInt32, _ key: UnsafeRawPointer?, _ maxSize: UInt32,
+                              _ bytes: UnsafeMutableRawPointer?, _ actualSize: UnsafeMutablePointer<UInt32>?) -> Int32 {
+    actualSize?.pointee = 0
+    return IOReturn.notOpen
+}
+
+@c(_IOHIDSetParameter)
+public func IOHIDSetParameter(_ handle: UInt32, _ key: UnsafeRawPointer?, _ bytes: UnsafeRawPointer?,
+                              _ size: UInt32) -> Int32 { IOReturn.notOpen }
+
 /// kern_return_t IOServiceOpen(io_service_t, task_port_t, uint32_t type,
 /// io_connect_t *): no service has a user client.
 @c(_IOServiceOpen)
