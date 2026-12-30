@@ -291,6 +291,30 @@ reports:
     level: 2
     source: body
     notes: A growing proxy server field now measures a short hostname on one line. Select All and Copy returned the complete hostname, but the field still looked blank. Tested offline.
+  - pr: 1148
+    date: 2026-12-30
+    perry: "4c3aa604"
+    platform: macos
+    cpu: x86_64
+    app_version: "13.5.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "800x700"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: The phone prompt, server text, caret and selection are now visible. Copied example.invalid exactly. Typing two fours showed +4 and Invalid Country Code offline. No sign-in or connection tested.
 ---
 
 The Intel slice of the native macOS download from telegram.org (build
@@ -469,3 +493,21 @@ text is still invisible in the captures, so this is a partial fix.
 The Intel `text_container_tracking` fixture checks layout after a resize,
 horizontal insets, wrapping at a narrow width and a fixed width after
 tracking is switched off.
+
+### Visible editors in #1148
+
+On the Intel build, the phone form now shows the plus sign, phone number
+prompt and insertion point. In a separate offline run typing two fours
+left +4 visible and showed Invalid Country Code. The trace sent the second
+keystroke to a different field. I did not press Next.
+
+In Proxy Settings → Add Proxy the same 15 characters from the previous
+report now appear as `example.invalid` on one line. Command-A highlights
+the whole hostname and Command-C returns it unchanged. The editor had
+drawn its text into a layer behind the row background. Inserting view
+layers relative to their siblings preserves existing background layers.
+
+The Intel `view_layer_order` fixture checks the background, editor and
+placeholder after insertion and reordering. The offline Telegram test
+also checks the visible hostname before switching to MTPROTO. No proxy
+was saved or used.

@@ -16,6 +16,7 @@ class CALayer: NSObject {
     @ObjCMethod("setAnchorPoint:") func setAnchorPoint(_ point: CGPoint)
     @ObjCMethod("addSublayer:") func addSublayer(_ layer: NSObject)
     @ObjCMethod("insertSublayer:atIndex:") func insertSublayer(_ layer: NSObject, at index: UInt32)
+    @ObjCMethod("insertSublayer:below:") func insertSublayer(_ layer: NSObject, below sibling: NSObject)
     @ObjCMethod("removeFromSuperlayer") func removeFromSuperlayer()
     @ObjCMethod("superlayer") func superlayer() -> NSObject?
     @ObjCMethod("setContents:") func setContents(_ contents: NSObject?)

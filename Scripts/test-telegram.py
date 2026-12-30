@@ -27,7 +27,13 @@ def wait_for(process, label, check):
 
 
 def window():
-    tree = subprocess.check_output(["xwininfo", "-root", "-tree"], text=True, timeout=5)
+    # A transient window can disappear while xwininfo traverses the tree.
+    result = subprocess.run(["xwininfo", "-root", "-tree"], text=True, capture_output=True, timeout=5)
+    if result.returncode:
+        if "Bad Window" in result.stderr or "Bad Drawable" in result.stderr:
+            return None
+        result.check_returncode()
+    tree = result.stdout
     match = re.search(r'(0x[0-9a-f]+) "Telegram": .*380x550[+-]', tree)
     return match[1] if match else None
 
@@ -59,6 +65,11 @@ def exercise(process):
     screen("settings", "Proxy Settings", "Add Proxy")
     click(108, 217)
     screen("socks", "SOCKS", "MTPROTO", "WEB", "Done", "Username")
+    # The label can appear before the server field takes focus.
+    time.sleep(3)
+    subprocess.run(["xdotool", "type", "--delay", "180", "example.invalid"], check=True, timeout=10)
+    screen("server", "example.invalid")
+    subprocess.run(["xdotool", "key", "--delay", "200", "Super_L+a", "BackSpace"], check=True, timeout=5)
     click(76, 184)
     # The title can still say SOCKS5. Check the fields that actually changed.
     screen("mtproto", "MTPROTO", "Secret", "sponsored")
