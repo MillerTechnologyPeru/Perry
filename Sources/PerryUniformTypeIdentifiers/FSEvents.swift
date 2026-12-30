@@ -3,9 +3,9 @@ import PerryObjCInterop
 
 // Mac apps' alone: armv7 runs only iOS apps, so it has none of this.
 #if !arch(arm)
-// Live file events for run-loop clients using the C string path format.
+// Live file events for run-loop and dispatch clients using the C string path format.
 // Watches cover each named object and immediate directory entries. Recursive
-// history, device-relative paths and dispatch queue delivery are unsupported.
+// watches, history and device-relative paths are unsupported.
 import Dispatch
 
 private typealias Pointer = UnsafeMutableRawPointer
@@ -15,9 +15,11 @@ private typealias ReleaseInfo = @convention(c) (Pointer?) -> Void
 private final class EventStream {
     let handle = Pointer.allocate(byteCount: 16, alignment: 16)
     let paths: [String]
+    var fileEvents = false
     var references = 1
     var started = false
     var invalidated = false
+    var queue: NSObject?
     var loop: NSObject?
     var mode: NSObject?
     var watch: FileWatch?
@@ -50,8 +52,11 @@ private final class EventStream {
 
     func update() {
         watch = nil
-        if started, !invalidated, callback != nil, let loop {
-            watch = FileWatch(self, loop)
+        guard started, !invalidated, callback != nil else { return }
+        if let queue, let symbol = providerSymbolLookup?("/usr/lib/libSystem.B.dylib", "_dispatch_async_f") {
+            watch = FileWatch(self, .queue(queue, unsafeBitCast(symbol, to: FileWatch.Async.self)))
+        } else if let loop, let symbol = providerSymbolLookup?("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", "_perry_CFRunLoopPerformFunction") {
+            watch = FileWatch(self, .loop(loop, unsafeBitCast(symbol, to: FileWatch.Perform.self)))
         }
     }
 }
@@ -59,19 +64,24 @@ private final class EventStream {
 private final class FileWatch: @unchecked Sendable {
     typealias Invoke = @convention(c) (Pointer?) -> Void
     typealias Perform = @convention(c) (Pointer, Invoke, Pointer) -> UInt8
-    let perform: Perform
+    typealias Async = @convention(c) (Pointer, Pointer, Invoke) -> Void
+    enum Destination {
+        case loop(NSObject, Perform)
+        case queue(NSObject, Async)
+    }
+    let destination: Destination
     weak var stream: EventStream?
-    let loop: NSObject
     let source: DispatchSourceRead
     let roots: [Int32: String]
+    let fileEvents: Bool
 
     private func inputSource(_ name: String) {
+        guard case let .loop(loop, _) = destination else { return }
         guard let symbol = name.withCString({ providerSymbolLookup?("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", $0) }) else { return }
         unsafeBitCast(symbol, to: Invoke.self)(loop.objcObject)
     }
 
-    init?(_ stream: EventStream, _ loop: NSObject) {
-        guard let symbol = providerSymbolLookup?("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", "_perry_CFRunLoopPerformFunction") else { return nil }
+    init?(_ stream: EventStream, _ destination: Destination) {
         let fd = inotify_init1(Int32(IN_NONBLOCK | IN_CLOEXEC))
         guard fd >= 0 else { return nil }
         let mask = IN_CREATE | IN_DELETE | IN_MODIFY | IN_ATTRIB | IN_MOVED_FROM | IN_MOVED_TO | IN_MOVE_SELF | IN_DELETE_SELF
@@ -81,10 +91,10 @@ private final class FileWatch: @unchecked Sendable {
             if wd >= 0 { roots[wd] = path }
         }
         guard !roots.isEmpty else { close(fd); return nil }
+        self.fileEvents = stream.fileEvents
         self.roots = roots
         self.stream = stream
-        self.loop = loop
-        perform = unsafeBitCast(symbol, to: Perform.self)
+        self.destination = destination
         source = DispatchSource.makeReadSource(fileDescriptor: fd)
         inputSource("_perry_CFRunLoopAddInputSource")
         source.setEventHandler { [weak self] in self?.readChanges(fd) }
@@ -122,6 +132,12 @@ private final class FileWatch: @unchecked Sendable {
                 continue
             }
             guard var path = roots[event.wd], mask & IN_IGNORED == 0 else { continue }
+            // Without FileEvents the client rescans the watched directory.
+            if !fileEvents {
+                if !path.hasSuffix("/") { path += "/" }
+                batch.changes.append((path, 0))
+                continue
+            }
             if event.len > 0 { path += (path.hasSuffix("/") ? "" : "/") + String(cString: name) }
             var flags: UInt32 = mask & IN_ISDIR != 0 ? 0x20000 : 0x10000
             if mask & IN_CREATE != 0 { flags |= 0x100 }
@@ -138,7 +154,12 @@ private final class FileWatch: @unchecked Sendable {
             let batch = Unmanaged<Batch>.fromOpaque(context).takeRetainedValue()
             batch.watch?.deliver(batch)
         }
-        if perform(loop.objcObject, invoke, retained.toOpaque()) == 0 { retained.release() }
+        switch destination {
+        case let .loop(loop, perform):
+            if perform(loop.objcObject, invoke, retained.toOpaque()) == 0 { retained.release() }
+        case let .queue(queue, submit):
+            submit(queue.objcObject, retained.toOpaque(), invoke)
+        }
     }
 
     private func deliver(_ batch: Batch) {
@@ -184,8 +205,9 @@ private func pathStrings(_ array: UnsafeMutableRawPointer?) -> [String] {
 private func makeStream(_ paths: Pointer?, callback: UnsafeRawPointer? = nil,
                         context: UnsafeRawPointer? = nil, flags: UInt32 = 0) -> Pointer {
     let stream = EventStream(paths: pathStrings(paths))
-    // Only file events with char ** paths are supported.
-    if let callback, flags & 0x11 == 0x10 { stream.configure(callback, context) }
+    stream.fileEvents = flags & 0x10 != 0
+    // CFTypes and ExtendedData have different callback payloads.
+    if let callback, flags & 0x41 == 0 { stream.configure(callback, context) }
     withStreams { $0[stream.handle] = stream }
     return stream.handle
 }
@@ -240,6 +262,7 @@ public func FSEventStreamScheduleWithRunLoop(_ stream: UnsafeMutableRawPointer?,
     withStreams { states in
         guard let state = states[stream] else { return }
         guard !state.invalidated, state.callback != nil else { return }
+        state.queue = nil
         state.loop = NSObject(UnsafeMutableRawPointer(mutating: runLoop))
         state.mode = NSObject(UnsafeMutableRawPointer(mutating: mode))
         state.update()
@@ -259,7 +282,21 @@ public func FSEventStreamUnscheduleFromRunLoop(_ stream: UnsafeMutableRawPointer
 }
 
 @c(_FSEventStreamSetDispatchQueue)
-public func FSEventStreamSetDispatchQueue(_ stream: UnsafeMutableRawPointer?, _ queue: UnsafeRawPointer?) {}
+public func FSEventStreamSetDispatchQueue(_ stream: UnsafeMutableRawPointer?, _ queue: UnsafeRawPointer?) {
+    guard let stream else { return }
+    withStreams { states in
+        guard let state = states[stream], !state.invalidated, state.callback != nil else { return }
+        if let queue {
+            state.loop = nil
+            state.mode = nil
+            state.queue = NSObject(objcObject: Pointer(mutating: queue), ownership: .retain)
+        } else {
+            guard state.queue != nil else { return }
+            state.queue = nil
+        }
+        state.update()
+    }
+}
 
 @c(_FSEventStreamStart)
 public func FSEventStreamStart(_ stream: UnsafeMutableRawPointer?) -> Bool {
@@ -289,6 +326,7 @@ public func FSEventStreamInvalidate(_ stream: UnsafeMutableRawPointer?) {
     withStreams {
         guard let state = $0[stream] else { return }
         state.invalidated = true
+        state.queue = nil
         state.watch = nil
         state.loop = nil
         state.mode = nil
