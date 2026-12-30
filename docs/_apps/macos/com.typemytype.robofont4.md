@@ -1,0 +1,42 @@
+---
+name: RoboFont
+bundle_id: "com.typemytype.robofont4"
+platform: macos
+kind: app
+developer: TypeMyType
+tags: [ObjC]
+reports:
+  - pr: 1052
+    date: 2026-12-30
+    perry: "f6aa05c0"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.6"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_APPKIT_OPEN=<path to Ring.ufo>"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 1
+    source: body
+    notes: Python gets past wcsrchr and PyObjC finds __NSCFType. CoreFoundation import fails during bundle loading before the editor opens.
+---
+
+Launched the Intel slice of [RoboFont 4.6](https://robofont.com/download/)
+offline with a local UFO 3 font containing one glyph. The original launch
+aborted at `_wcsrchr`. With the Perry libffi provider built locally, Python
+3.12 then reached PyObjC and failed to locate `__NSCFType`.
+
+After registering the class at startup, the app displayed a fatal error
+dialog. The traceback ends in `objc._lazyimport._loadBundle` during
+CoreFoundation setup with `ImportError: Bundle could not be loaded`.
+Direct NSBundle lookup and loading passed in a standalone fixture.
+Opening the font, editing outlines and saving remain unverified.

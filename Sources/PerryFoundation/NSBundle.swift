@@ -340,6 +340,8 @@ enum Bundles {
 
     /// The identifiers of system frameworks, and their names.
     static let systemFrameworks: [String: String] = [
+        "com.apple.CoreFoundation": "CoreFoundation", "com.apple.Foundation": "Foundation",
+        "com.apple.AppKit": "AppKit",
         "com.apple.opengles": "OpenGLES", "com.apple.GLKit": "GLKit", "com.apple.Metal": "Metal",
         "com.apple.MetalKit": "MetalKit", "com.apple.AVFoundation": "AVFoundation",
         "com.apple.CoreLocation": "CoreLocation", "com.apple.CoreGraphics": "CoreGraphics",
