@@ -395,13 +395,22 @@ let package = Package(
             ],
             plugins: ["PerryProviderPlugin"]
         ),
+        // Carbon and CoreServices both export the classic Time Manager.
+        .target(
+            name: "PerryTimeManager",
+            dependencies: [
+                "PerryObjCInterop",
+                .product(name: "GraphiteCore", package: "Graphite"),
+                .product(name: "GraphiteTasks", package: "Graphite"),
+            ]
+        ),
         // UTType and the type database, and the rest of CoreServices; its
         // variadic functions' entry points are CPerryUniformTypeIdentifiers'.
         .target(name: "CPerryUniformTypeIdentifiers"),
         .target(
             name: "PerryUniformTypeIdentifiers",
             dependencies: [
-                "CPerryUniformTypeIdentifiers", "PerryInterface", "PerryObjCInterop",
+                "CPerryUniformTypeIdentifiers", "PerryInterface", "PerryObjCInterop", "PerryTimeManager",
                 .product(name: "GraphiteCore", package: "Graphite"),
                 .product(name: "GraphiteEvents", package: "Graphite"),
                 .product(name: "GraphiteFiles", package: "Graphite"),
@@ -419,7 +428,7 @@ let package = Package(
         .target(
             name: "PerryCarbon",
             dependencies: [
-                "CPerryCarbon", "PerryObjCInterop",
+                "CPerryCarbon", "PerryObjCInterop", "PerryTimeManager",
                 .product(name: "GraphiteCore", package: "Graphite"),
                 .product(name: "Graphite2D", package: "Graphite"),
                 .product(name: "GraphiteTasks", package: "Graphite"),
