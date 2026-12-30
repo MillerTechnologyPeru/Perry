@@ -818,6 +818,27 @@ reports:
     level: 3
     source: body
     notes: Imported Calendar lists monthly events on the 30th and the last day after restart. Selecting December 31 still leaves space above the grid.
+  - pr: 1141
+    date: 2026-12-30
+    perry: "a2ba7fb9"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_EVENTKIT_ICS=<absolute path to a local .ics file>"
+      - "TZ=America/New_York"
+    level: 3
+    source: body
+    notes: The window shrinks and grows with the agenda while the date grid stays put. A thin strip of stale pixels remains above the title after shrinking.
 ---
 
 ## December 29
@@ -1410,3 +1431,16 @@ repeat limits and signed positions. In New York the 21st day from the
 end moves from February 8 to March 11 in 2026. Both occurrences kept
 02:30 despite the missing hour on March 8. Import remains read-only
 and supports one monthly position matching the start date.
+
+## Resizing the agenda (#1141)
+
+In Intel Itsycal with the calendar from #1140, I selected December 31,
+January 1 and then December 30 again. The previous build kept the
+397-pixel window and moved the dates down when the agenda shortened.
+
+The updated window measured 179 pixels wide throughout. Its height
+changed from 397 to 308 for Month close, then to 253 for the empty day
+and back to 397 for the full agenda. The top left stayed at (1411, 2)
+and the date grid stayed aligned. On Xvfb, a thin strip above the
+rounded header showed part of the previous calendar after shrinking.
+It cleared when the window expanded again.
