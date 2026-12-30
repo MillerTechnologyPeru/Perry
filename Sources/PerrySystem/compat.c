@@ -106,15 +106,32 @@ static int signal_to_darwin(int signal) {
     return -1;
 }
 
+static void signal_mask_to_linux(sigset_t *mask, uint32_t bits) {
+    sigemptyset(mask);
+    for (int signal = 1; signal <= 31; signal++) {
+        int mapped = perry_signal_to_linux(signal);
+        if (mapped > 0 && (bits & (1u << (signal - 1)))) sigaddset(mask, mapped);
+    }
+}
+
+// Atomically unblock the signals a job is waiting for and sleep. The
+// kernel restores the original mask after the handler returns.
+int darwin_sigsuspend(const uint32_t *set) DARWIN_SYMBOL(sigsuspend);
+int darwin_sigsuspend(const uint32_t *set) {
+    if (!set) {
+        errno = EFAULT;
+        return -1;
+    }
+    sigset_t mask;
+    signal_mask_to_linux(&mask, *set);
+    return sigsuspend(&mask);
+}
+
 // SIG_BLOCK 1, SIG_UNBLOCK 2, SIG_SETMASK 3; a mask is a word, bit n-1 for signal n.
 int darwin_sigprocmask(int how, const uint32_t *set, uint32_t *old) DARWIN_SYMBOL(sigprocmask);
 int darwin_sigprocmask(int how, const uint32_t *set, uint32_t *old) {
     sigset_t linux_set, linux_old;
-    sigemptyset(&linux_set);
-    if (set)
-        for (int signal = 1; signal <= 31; signal++)
-            if (*set & (1u << (signal - 1)) && perry_signal_to_linux(signal) > 0)
-                sigaddset(&linux_set, perry_signal_to_linux(signal));
+    if (set) signal_mask_to_linux(&linux_set, *set);
     int linux_how = how == 1 ? SIG_BLOCK : how == 2 ? SIG_UNBLOCK : SIG_SETMASK;
     if (pthread_sigmask(linux_how, set ? &linux_set : NULL, &linux_old) != 0) {
         errno = EINVAL;
@@ -222,6 +239,16 @@ int darwin_kill(pid_t pid, int signal) {
         return -1;
     }
     return kill(pid, linux_signal);
+}
+
+int darwin_killpg(pid_t group, int signal) DARWIN_SYMBOL(killpg);
+int darwin_killpg(pid_t group, int signal) {
+    // Linux kill(-1, ...) targets all permitted processes, not group 1.
+    if (group < 0 || group == 1) {
+        errno = EINVAL;
+        return -1;
+    }
+    return darwin_kill(-group, signal);
 }
 
 int darwin_pthread_kill(pthread_t thread, int signal) DARWIN_SYMBOL(pthread_kill);
@@ -1063,6 +1090,9 @@ int darwin_tcflush(int fd, int queue) {
     }
     return tcflush(fd, queue - 1);
 }
+
+int darwin_tcsetpgrp(int fd, pid_t group) DARWIN_SYMBOL(tcsetpgrp);
+int darwin_tcsetpgrp(int fd, pid_t group) { return tcsetpgrp(fd, group); }
 
 char *darwin_ttyname(int fd) DARWIN_SYMBOL(ttyname);
 char *darwin_ttyname(int fd) { return ttyname(fd); }
@@ -3498,8 +3528,40 @@ char *darwin_rindex(const char *string, int c) { return strrchr(string, c); }
 char *darwin_index(const char *string, int c) DARWIN_SYMBOL(index);
 char *darwin_index(const char *string, int c) { return strchr(string, c); }
 
+int darwin_nice(int increment) DARWIN_SYMBOL(nice);
+int darwin_nice(int increment) { return nice(increment); }
+
 pid_t darwin_wait(int *status) DARWIN_SYMBOL(wait);
 pid_t darwin_wait(int *status) { return waitpid(-1, status, 0); }
+
+// Darwin wait3 uses 0x10 for WCONTINUED and reports SIGCONT as
+// a stopped status. A shell also needs Darwin signal numbers for jobs.
+pid_t darwin_wait3(int *status, int options, struct rusage *usage) DARWIN_SYMBOL(wait3);
+pid_t darwin_wait3(int *status, int options, struct rusage *usage) {
+    if (options & ~0x13) {
+        errno = EINVAL;
+        return -1;
+    }
+    int flags = (options & 1 ? WNOHANG : 0) | (options & 2 ? WUNTRACED : 0) |
+                (options & 0x10 ? WCONTINUED : 0);
+    int result;
+    pid_t child = wait4(-1, &result, flags, usage);
+    if (child <= 0) return child;
+    // Darwin reports maximum resident size in bytes, Linux in KiB.
+    if (usage) usage->ru_maxrss *= 1024;
+    if (status) {
+        if (WIFCONTINUED(result)) result = (19 << 8) | 0x7f;
+        else if (WIFSTOPPED(result)) {
+            int signal = signal_to_darwin(WSTOPSIG(result));
+            if (signal > 0) result = (signal << 8) | 0x7f;
+        } else if (WIFSIGNALED(result)) {
+            int signal = signal_to_darwin(WTERMSIG(result));
+            if (signal > 0) result = (result & 0x80) | signal;
+        }
+        *status = result;
+    }
+    return child;
+}
 
 // MARK: - File modes (BSD's setmode and getmode)
 
