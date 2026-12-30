@@ -1,4 +1,5 @@
 import CPerryMetal
+import Glibc
 import PerryObjCInterop
 import PerryShaderCompiler
 
@@ -62,9 +63,16 @@ open class MTLDevice: NSObject, MTLDeviceProtocol {
         return answer
     }
 
-    /// The older feature sets of the iOS GPU families the device's family
-    /// answers say it has.
+    // Legacy Mac clients such as wgpu use this feature set to select
+    // desktop resource limits. The backend does not certify the full
+    // Mac1 table, so leave this experimental profile off by default.
+    private static let macFamily1 = getenv("PERRY_METAL_MAC1").map { String(cString: $0) == "1" } ?? false
+
     @ObjCMethod("supportsFeatureSet:") func supportsFeatureSet(_ featureSet: UInt) -> Bool {
+        if featureSet == 10000 { // MTLFeatureSet_macOS_GPUFamily1_v1
+            Trace.log("supportsFeatureSet:10000", "\(Self.macFamily1)")
+            return Self.macFamily1
+        }
         // MTLFeatureSet_iOS_GPUFamilyN_vM, as Metal numbers them.
         let families: [UInt: Int] = [0: 1, 1: 2, 2: 1, 3: 2, 4: 3, 5: 1, 6: 2, 7: 3, 8: 1, 9: 2, 10: 3, 11: 4,
                                      12: 1, 13: 2, 14: 3, 15: 4, 16: 5]
