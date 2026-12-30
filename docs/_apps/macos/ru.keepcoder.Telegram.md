@@ -243,6 +243,30 @@ reports:
     level: 2
     source: body
     notes: The shield on the phone login screen now opens Proxy Settings without aborting in SharedCore. Tested offline without adding a proxy or signing in.
+  - pr: 1146
+    date: 2026-12-30
+    perry: "54b13351"
+    platform: macos
+    cpu: x86_64
+    app_version: "13.5.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "800x700"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: Add Proxy opens the SOCKS5 form. Selecting MTPROTO changes the fields and checkmark while the heading stays SOCKS5. Back returns to Proxy Settings without saving.
 ---
 
 The Intel slice of the native macOS download from telegram.org (build
@@ -384,3 +408,21 @@ after pressing Escape. I did not verify dismissal or change any settings.
 
 Separately, typing +44 offline showed Invalid Country Code without
 visible digits. I did not submit a phone number or test messaging.
+
+### Offline proxy editor on Telegram 13.5.0
+
+Run `python3 Scripts/test-telegram.py .build/debug/perry /path/to/Telegram.app`
+with the Intel Swift runtime. The test creates an isolated desktop and
+profile without network access. It saves a screenshot of each step.
+
+On build 283726 the test reached the QR login screen, phone form, Proxy
+Settings and Add Proxy. Selecting MTPROTO moved the checkmark and replaced
+the optional credentials section with a Secret field and sponsored channel
+notice. Back returned to the settings panel. An initial test waiting for
+the title to change timed out because it still read SOCKS5. The test now
+checks the new fields instead.
+
+In a separate run the server field received the keystrokes for
+`example.invalid` in the trace but the hostname was invisible in the
+capture. Editing remains unverified. Neither run saved a proxy, entered
+credentials or attempted a connection.
