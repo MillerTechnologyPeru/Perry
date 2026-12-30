@@ -482,3 +482,73 @@ extension NSObject {
     @ObjCMethod("initWithNibName:bundle:")
     func initializeViewController(nibName: String?, bundle: NSObject?) -> NSObject
 }
+
+/// Mac picture-in-picture controllers host the supplied view controller
+/// in a separate window, independent of the document's visibility.
+@ObjCClass("PIPViewController")
+open class PIPViewController: NSViewController {
+    private let delegateReference = WeakObject()
+    private let replacement = WeakObject()
+    private var replacementRect = CGRect.zero
+    private var playing = false
+    private var ratio = CGSize.zero
+
+    public required init() { super.init() }
+    @ObjCMethod("initWithNibName:bundle:")
+    public required init(nibName: String?, bundle: NSObject?) { super.init(nibName: nibName, bundle: bundle) }
+    @ObjCMethod("initWithCoder:")
+    public required init(coder: NSObject?) { super.init(coder: coder) }
+
+    deinit {
+        for controller in presented {
+            controller.presentationWindow?.setDelegate(nil)
+            controller.presentationWindow?.close()
+            controller.presentationWindow = nil
+            controller.presentingObject = nil
+        }
+    }
+
+    @ObjCMethod("delegate") func pipDelegate() -> NSObject? { delegateReference.object.map(NSObject.init) }
+    @ObjCMethod("setDelegate:") func setDelegate(_ value: NSObject?) { delegateReference.object = value?.objcObject }
+    @ObjCMethod("isPlaying") func isPlaying() -> Bool { playing }
+    @ObjCMethod("setPlaying:") func setPlaying(_ value: Bool) { playing = value }
+    @ObjCMethod("aspectRatio") func aspectRatio() -> CGSize { ratio }
+    @ObjCMethod("setAspectRatio:") func setAspectRatio(_ value: CGSize) { ratio = value }
+    @ObjCMethod("replacementRect") func pipReplacementRect() -> CGRect { replacementRect }
+    @ObjCMethod("setReplacementRect:") func setReplacementRect(_ value: CGRect) { replacementRect = value }
+    @ObjCMethod("replacementWindow") func replacementWindow() -> NSObject? { replacement.object.map(NSObject.init) }
+    @ObjCMethod("setReplacementWindow:") func setReplacementWindow(_ value: NSObject?) { replacement.object = value?.objcObject }
+
+    @ObjCMethod("presentViewControllerAsPictureInPicture:")
+    func presentPicture(_ controller: NSViewController?) {
+        guard let controller, presented.isEmpty, controller !== self, controller.presentingObject == nil, controller.view() != nil else { return }
+        let aspect = ratio.width / ratio.height
+        let height = aspect.isFinite && aspect > 0 ? min(480, max(90, 360 / aspect)) : 202
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 360, height: height),
+                              styleMask: StyleMask.titled | StyleMask.closable | StyleMask.resizable, backing: 2, defer: false)
+        controller.presentingObject = objcObject
+        controller.presentationWindow = window
+        presented.append(controller)
+        window.setTitle(title ?? controller.title)
+        window.setDelegate(self)
+        window.setLevel(3)
+        window.setContentViewController(controller)
+        window.setContentSize(CGSize(width: 360, height: height))
+        window.center()
+        window.orderFront(nil)
+    }
+
+    @ObjCMethod("windowWillClose:")
+    func pictureClosing(_ notification: NSObject?) {
+        guard let controller = presented.first else { return }
+        controller.presentationWindow?.setDelegate(nil)
+        controller.presentationWindow = nil
+        controller.presentingObject = nil
+        presented.removeAll()
+        for selector in ["pipWillClose:", "pipDidClose:"] {
+            if let target = delegateReference.object, Send.responds(target, selector) {
+                Send.void(target, selector, objcObject)
+            }
+        }
+    }
+}
