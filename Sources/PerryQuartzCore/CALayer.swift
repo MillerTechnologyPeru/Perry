@@ -318,7 +318,11 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
     }
 
     deinit {
-        for sublayer in state.sublayers { sublayer.state.superlayer = nil }
+        // Presentation snapshots share the model's children. Only the
+        // actual parent may detach them when its layer is released.
+        for sublayer in state.sublayers where sublayer.state.superlayer == objcObject {
+            sublayer.state.superlayer = nil
+        }
         if let mask = state.mask, mask.state.superlayer == objcObject { mask.state.superlayer = nil }
         Presentation.forget(objcObject)
         PresentationModifiers.forget(objcObject)
