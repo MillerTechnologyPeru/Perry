@@ -476,6 +476,46 @@ reports:
     level: 4
     source: body
     notes: Opened example.yml and replaced both lines. The saved file matched all 25 expected bytes.
+  - pr: 1068
+    date: 2026-12-30
+    perry: "b6244038"
+    platform: macos
+    cpu: x86_64
+    app_version: "7.1.2"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to sample.txt>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_BUNDLE_TRACE=1"
+      - "PERRY_SWIFT_THROW_TRACE=1"
+    level: 1
+    source: body
+    notes: The local URL bridge loads the Plain Text syntax and Anura theme without alerts. Swift still aborts resolving the StatusBar body before editing.
+  - pr: 1068
+    date: 2026-12-30
+    perry: "b6244038"
+    platform: macos
+    cpu: x86_64
+    app_version: "2.5.7"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to example.yml>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 4
+    source: body
+    notes: Edited and saved example.yml. Both replacement lines and the final newline matched.
 ---
 
 The Intel builds from the official GitHub releases ran under Xvfb with the
@@ -630,3 +670,20 @@ thread are skipped by the typed observer bridge.
 The offline runs used locally cross-built overlays and minimal bridging
 headers. The full SDK build remains unverified. The 2.5.7 save test repeated
 the YAML edit in #1063.
+
+## Declared file and package types in #1068
+
+CotEditor 7.1.2 checks the content type after reading a setting. Both the
+Plain Text syntax package and Anura theme previously produced Cocoa error
+262. In the Intel run, both resources opened without alerts. The app
+continued through document state invalidation to the SwiftUI StatusBar
+body lookup failure. No usable editor window was verified.
+
+The offline run used a local Swift bridge to pass resource queries to
+the updated NSURL provider. The staged Foundation patch applied and parsed
+separately. A full SDK build remains unverified.
+
+The Intel fixture checked imported files, exported packages and mismatched
+extensions. A second fixture checked that state invalidation reaches attached
+controllers without opening windows or marking an edit. Version 2.5.7 saved
+the same 25-byte YAML sample as in #1063.
