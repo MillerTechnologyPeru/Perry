@@ -187,6 +187,25 @@ reports:
     level: 3
     source: body
     notes: Go to Date accepts eight digits in display order and rejects invalid leap days. Return and the arrow button select the typed date. Calendar events remain unavailable.
+  - pr: 1042
+    date: 2026-12-29
+    perry: "f91258bd"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 3
+    source: body
+    notes: Go to Date accepts single-digit months and days before a separator. Return selected February 9, 2028 and the arrow selected March 1, 2029. An invalid leap day left the selection unchanged. EventKit remains unavailable.
 ---
 
 ## December 29
@@ -310,3 +329,19 @@ Entry replaces the whole date and requires eight digits in the displayed
 order. The Intel fixture also checked day-first input, time preservation,
 Escape and minimum and maximum dates. The app test covered calendar
 navigation only. EventKit access remains unavailable.
+
+## Short date entry in #1042
+
+The Intel app ran offline in Xvfb with a private session bus, a pinned
+calendar and default error handling. With the month-first display,
+typing `2/9/2028` in Go to Date previously showed `29/20/28__`.
+Return kept December 29, 2026 selected.
+
+1. Press Command-Shift-T, click the field and type `2/9/2028`.
+   The field shows `02/09/2028`. Return selects February 9, 2028.
+2. Repeat with `2-29-2027`. The invalid date leaves February 9 selected.
+3. Enter `3.1.2029` and click the arrow. March 1, 2029 is selected.
+
+A separator completes a single-digit month or day in display order.
+The year still takes four digits. The Intel fixture also covers
+day-first and year-first input. Calendar events remain unavailable.
