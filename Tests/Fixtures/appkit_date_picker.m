@@ -8,6 +8,14 @@ static NSEvent *key(NSString *characters, unsigned short code) {
                            isARepeat:NO keyCode:code];
 }
 
+static void typeDate(NSDatePicker *picker, const char *text) {
+    NSString *digits[] = {@"0", @"1", @"2", @"3", @"4", @"5", @"6", @"7", @"8", @"9"};
+    for (; *text; text++) {
+        if (*text == '/') [picker keyDown:key(@"/", 44)];
+        else [picker keyDown:key(digits[*text - '0'], 0)];
+    }
+}
+
 int main(void) {
     [NSApplication sharedApplication];
     NSDatePicker *picker = [NSDatePicker new];
@@ -29,5 +37,22 @@ int main(void) {
         [picker keyDown:i < 3 ? up : down];
         if ([[picker dateValue] timeIntervalSince1970] != start + days[i] * 86400) return 2 + i;
     }
+    [picker setLocale:[NSLocale localeWithLocaleIdentifier:@"en_US"]];
+    typeDate(picker, "02/28");
+    if ([[picker dateValue] timeIntervalSince1970] != start) return 8;
+    [picker keyDown:key(@"\177", 51)];
+    typeDate(picker, "9/2024");
+    if ([[picker dateValue] timeIntervalSince1970] != start + 86400) return 9;
+    typeDate(picker, "02302024"); // Invalid day, even though March 1 is in range.
+    if ([[picker dateValue] timeIntervalSince1970] != start + 86400) return 10;
+    typeDate(picker, "03022024");
+    if ([[picker dateValue] timeIntervalSince1970] != start + 86400) return 11;
+    typeDate(picker, "02272024");
+    if ([[picker dateValue] timeIntervalSince1970] != start + 86400) return 12;
+    [picker setLocale:[NSLocale localeWithLocaleIdentifier:@"en_GB"]];
+    typeDate(picker, "31");
+    [picker keyDown:key(@"\033", 53)];
+    typeDate(picker, "01/03/2024");
+    if ([[picker dateValue] timeIntervalSince1970] != start + 2 * 86400) return 13;
     return 0;
 }

@@ -26,18 +26,42 @@ open class NSDatePickerCell: NSActionCell {
 
     var showsDate: Bool { elements == 0xe0 && pickerStyle != 1 }
 
-    override func textRuns(color: NSColor?) -> [TextRun] {
+    var dateDigits = ""
+
+    // The localized template determines the field order and separators.
+    // Keep the original time of day when parsing a replacement date.
+    private func withDateFormatter<T>(_ body: (UnsafeMutableRawPointer, String) -> T?) -> T? {
         guard showsDate, let date = objectValue, date.responds(to: "timeIntervalSinceReferenceDate"),
-              let cls = Classes.named("NSDateFormatter"), let formatter = Send.object(cls.pointer, "new") else {
-            return super.textRuns(color: color)
-        }
+              let cls = Classes.named("NSDateFormatter"), let formatter = Send.object(cls.pointer, "new") else { return nil }
         defer { ObjCRuntime.release(formatter) }
         if let locale { Send.void(formatter, "setLocale:", locale.objcObject) }
         if let calendar { Send.void(formatter, "setCalendar:", calendar.objcObject) }
         if let timeZone { Send.void(formatter, "setTimeZone:", timeZone.objcObject) }
+        Send.void(formatter, "setDefaultDate:", date.objcObject)
         Send.void(formatter, "setLocalizedDateFormatFromTemplate:", "yyyyMMdd".objCArgument())
-        guard let value = Send.object(formatter, "stringFromDate:", date.objcObject) else { return super.textRuns(color: color) }
-        return [TextRun(text: String(objCArgument: value), font: effectiveFont, color: color)]
+        guard let value = Send.object(formatter, "stringFromDate:", date.objcObject) else { return nil }
+        var text = String(objCArgument: value)
+        if !dateDigits.isEmpty {
+            guard text.filter({ $0.wholeNumberValue != nil }).count == 8 else { return nil }
+            var digits = dateDigits.makeIterator()
+            text = String(text.map { $0.wholeNumberValue == nil ? $0 : (digits.next() ?? "_") })
+        }
+        return body(formatter, text)
+    }
+
+    func enteredDate() -> NSObject? {
+        withDateFormatter { formatter, text in
+            guard let result = Send.object(formatter, "dateFromString:", text.objCArgument()),
+                  let value = Send.object(formatter, "stringFromDate:", result),
+                  String(objCArgument: value).compactMap({ $0.wholeNumberValue }) == dateDigits.compactMap({ $0.wholeNumberValue })
+            else { return nil }
+            return NSObject(result)
+        }
+    }
+
+    override func textRuns(color: NSColor?) -> [TextRun] {
+        guard let text = withDateFormatter({ _, text in text }) else { return super.textRuns(color: color) }
+        return [TextRun(text: text, font: effectiveFont, color: color)]
     }
 
     var clockTime: tm? {
@@ -124,8 +148,57 @@ open class NSDatePicker: NSControl {
         editingMinutes = convert(event.locationInWindow, from: nil).x >= bounds.midX
         firstDigit = nil
     }
+    private func clearDateEntry() {
+        guard let cell = pickerCell, !cell.dateDigits.isEmpty else { return }
+        cell.dateDigits = ""
+        setNeedsDisplay(true)
+    }
+
+    @ObjCMethod("resignFirstResponder")
+    override func resignFirstResponder() -> Bool {
+        clearDateEntry()
+        return super.resignFirstResponder()
+    }
+
+    private func applyDate(_ next: NSObject, in cell: NSDatePickerCell) {
+        let value = next.sendTimeIntervalSinceReferenceDate()
+        if let min = cell.minDate, value < min.sendTimeIntervalSinceReferenceDate() { return }
+        if let max = cell.maxDate, value > max.sendTimeIntervalSinceReferenceDate() { return }
+        setDateValue(next)
+        _ = sendAction(action, to: target.map(NSObject.init))
+    }
+
+    private func enterDate(_ event: NSEvent, in cell: NSDatePickerCell) -> Bool {
+        let input = event.characters
+        guard event.modifierFlags & (ModifierFlags.command | ModifierFlags.control) == 0 else { return false }
+        if input.count == 1, let digit = input.first?.wholeNumberValue, digit < 10 {
+            cell.dateDigits += String(digit)
+            setNeedsDisplay(true)
+            if cell.dateDigits.count == 8 {
+                let result = cell.enteredDate()
+                clearDateEntry()
+                if let result { applyDate(result, in: cell) }
+            }
+            return true
+        }
+        guard !cell.dateDigits.isEmpty else { return false }
+        switch input {
+        case "\u{7f}", "\u{8}":
+            cell.dateDigits.removeLast()
+            setNeedsDisplay(true)
+        case "/", "-", ".": break
+        case "\u{1b}": clearDateEntry()
+        default:
+            clearDateEntry()
+            return false
+        }
+        return true
+    }
+
     @ObjCMethod("keyDown:")
     override func keyDown(_ object: NSObject?) {
+        if enabled, let cell = pickerCell, cell.showsDate, let event = object?.as(NSEvent.self),
+           enterDate(event, in: cell) { return }
         // Step by a calendar day, preserving local wall time across DST.
         if enabled, let cell = pickerCell, cell.showsDate, let date = cell.objectValue,
            date.responds(to: "timeIntervalSinceReferenceDate"), let event = object?.as(NSEvent.self),
@@ -136,12 +209,7 @@ open class NSDatePicker: NSControl {
             let step = event.characters == "\u{f700}" ? 1 : -1
             let day: UInt = 1 << 4 // NSCalendarUnitDay
             guard let result = add(calendar, ObjCRuntime.selector("dateByAddingUnit:value:toDate:options:"), day, step, date.objcObject, 0) else { return }
-            let next = NSObject(result)
-            let value = next.sendTimeIntervalSinceReferenceDate()
-            if let min = cell.minDate, value < min.sendTimeIntervalSinceReferenceDate() { return }
-            if let max = cell.maxDate, value > max.sendTimeIntervalSinceReferenceDate() { return }
-            setDateValue(next)
-            _ = sendAction(action, to: target.map(NSObject.init))
+            applyDate(NSObject(result), in: cell)
             return
         }
         guard enabled, var local = pickerCell?.clockTime, let event = object?.as(NSEvent.self) else { return super.keyDown(object) }
@@ -186,7 +254,7 @@ open class NSDatePicker: NSControl {
     @ObjCMethod("setCalendar:") func setCalendar(_ value: NSObject?) { pickerCell?.calendar = value; setNeedsDisplay(true) }
 
     @ObjCMethod("dateValue") func dateValue() -> NSObject? { pickerCell?.objectValue }
-    @ObjCMethod("setDateValue:") func setDateValue(_ value: NSObject?) { pickerCell?.objectValue = value; setNeedsDisplay(true) }
+    @ObjCMethod("setDateValue:") func setDateValue(_ value: NSObject?) { pickerCell?.dateDigits = ""; pickerCell?.objectValue = value; setNeedsDisplay(true) }
     @ObjCMethod("minDate") func pickerMinDate() -> NSObject? { pickerCell?.minDate }
     @ObjCMethod("setMinDate:") func setMinDate(_ value: NSObject?) { pickerCell?.minDate = value }
     @ObjCMethod("maxDate") func pickerMaxDate() -> NSObject? { pickerCell?.maxDate }
