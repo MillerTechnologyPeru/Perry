@@ -20,6 +20,17 @@ final class SecAccessObject: NSObject {
 @c(_SecTrustedApplicationGetTypeID) public func SecTrustedApplicationGetTypeID() -> UInt { TypeIDs.trustedApplication }
 @c(_SecAccessGetTypeID) public func SecAccessGetTypeID() -> UInt { TypeIDs.access }
 
+/// A null path names the calling application. The per-application keychain
+/// can represent that identity, but cannot authorize an external executable.
+@c(_SecTrustedApplicationCreateFromPath)
+public func SecTrustedApplicationCreateFromPath(_ path: UnsafePointer<CChar>?, _ application: SecOut?) -> Int32 {
+    guard let application else { return -50 } // errSecParam
+    application.pointee = nil
+    guard path == nil else { return -4 } // errSecUnimplemented
+    application.pointee = SecTrustedApplicationObject.objCClass.ownedInstance()
+    return 0
+}
+
 /// OSStatus SecTrustedApplicationCreateApplicationGroup(const char *group,
 /// SecCertificateRef anchor, SecTrustedApplicationRef *): the programs of one
 /// of Apple's groups, such as "AirPort" (+1).
