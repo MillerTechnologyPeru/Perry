@@ -28,7 +28,20 @@ open class NSResponder: NSObject {
 
     @ObjCMethod("menu") func responderMenu() -> NSObject? { menu }
     @ObjCMethod("setMenu:") func setMenu(_ menu: NSObject?) { self.menu = menu }
-    @ObjCMethod("undoManager") func undoManager() -> NSObject? { nil }
+    /// Views and controllers share the manager supplied by their responder chain.
+    @ObjCMethod("undoManager")
+    func undoManager() -> NSObject? {
+        var seen: Set<UnsafeMutableRawPointer> = [objcObject]
+        var next = Send.object(objcObject, "nextResponder")
+        while let responder = next, seen.insert(responder).inserted {
+            guard Send.responds(responder, "undoManager") else { return nil }
+            if Methods.overrides(responder, "undoManager", of: NSResponder.objCClass.pointer) {
+                return Send.object(responder, "undoManager").map(NSObject.init)
+            }
+            next = Send.object(responder, "nextResponder")
+        }
+        return nil
+    }
     /// Windows aren't restored at launch, so there is no state to save.
     @ObjCMethod("invalidateRestorableState") func invalidateRestorableState() {}
 
