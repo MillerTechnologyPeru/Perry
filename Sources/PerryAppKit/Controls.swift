@@ -924,6 +924,40 @@ open class NSTextField: NSControl {
         commitFieldEdit(value, cursor: cursor)
     }
 
+    private var canCopySelection: Bool {
+        // An archived field may have a secure cell even when the control
+        // itself is a plain NSTextField.
+        editing && enabled && selectsAllText && !self.is(NSSecureTextField.self)
+            && fieldCell?.is(NSSecureTextFieldCell.self) == false && !controlStringValue().isEmpty
+    }
+
+    @ObjCMethod("validateMenuItem:")
+    func validateMenuItem(_ item: NSMenuItem?) -> Bool {
+        guard let action = item?.action else { return false }
+        switch action.name {
+        case "copy:": return canCopySelection
+        case "cut:": return canCopySelection && isEditable()
+        case "paste:": return editing && enabled && isEditable()
+        default: return Send.responds(objcObject, action.name)
+        }
+    }
+
+    private func copySelection() -> Bool {
+        guard canCopySelection else { return false }
+        let board = NSPasteboard.generalPasteboard()
+        _ = board.clearContents()
+        return board.setString(controlStringValue(), forType: Constants.NSPasteboardTypeString)
+    }
+
+    @ObjCMethod("copy:")
+    func copyText(_ sender: NSObject?) { _ = copySelection() }
+
+    @ObjCMethod("cut:")
+    func cut(_ sender: NSObject?) {
+        guard isEditable(), copySelection() else { return }
+        commitFieldEdit("", cursor: 0)
+    }
+
     @ObjCMethod("paste:")
     func paste(_ sender: NSObject?) {
         guard editing, enabled, fieldCell?.editable == true,
