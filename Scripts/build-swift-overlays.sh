@@ -152,6 +152,10 @@ macos Accessibility Scripts/build-accessibility.sh "$out"
 macos Combine Scripts/build-combine.sh "$out"
 macos Foundation Scripts/build-foundation.sh "$out"
 macos SwiftUI env CONFIGURATION=release Scripts/build-swiftui.sh "$out"
+if [ "$arch" = x86_64 ]; then
+    macos StoreKit Scripts/build-framework.sh StoreKit "$out"
+    macos _StoreKit_SwiftUI Scripts/build-framework.sh _StoreKit_SwiftUI "$out"
+fi
 step "Native frameworks (macOS)" Scripts/build-native-frameworks.sh "$out" "$arch"
 
 out=$runtime/platforms/maccatalyst
