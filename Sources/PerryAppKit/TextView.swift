@@ -694,6 +694,7 @@ open class NSLayoutManager: NSObject {
         for container in containers { container.textView?.attributesFixed() }
     }
 
+    @ObjCMethod("attributedString") func managerAttributedString() -> NSTextStorage? { textStorage }
     @ObjCMethod("textStorage") func managerTextStorage() -> NSTextStorage? { textStorage }
     @ObjCMethod("setTextStorage:") func setTextStorage(_ value: NSTextStorage?) { textStorage = value }
     /// Sent, so a storage subclass's -addLayoutManager: runs. A text view
@@ -796,6 +797,21 @@ open class NSLayoutManager: NSObject {
             return nil
         }
         return temporary.attribute(name, at: index, effectiveRange: effectiveRange)
+    }
+
+    @ObjCMethod("temporaryAttribute:atCharacterIndex:longestEffectiveRange:inRange:")
+    func temporaryAttribute(_ name: NSObject?, at index: UInt, longestEffectiveRange result: UnsafeMutableRawPointer?,
+                            in limit: NSRange) -> UnsafeMutableRawPointer? {
+        guard let result else { return temporaryAttribute(name, at: index, effectiveRange: nil) }
+        // The backing string coalesces equal values across runs, including
+        // runs where this particular attribute is absent.
+        var run = NSRange(location: 0, length: 0)
+        let value = temporaryAttribute(name, at: index, effectiveRange: &run)
+        let start = max(run.location, limit.location)
+        let available = limit.length - min(limit.length, start - limit.location)
+        let remaining = run.length - min(run.length, start - run.location)
+        result.storeBytes(of: NSRange(location: start, length: min(available, remaining)), as: NSRange.self)
+        return value
     }
 
     @ObjCMethod("textContainerForGlyphAtIndex:effectiveRange:")
@@ -1189,6 +1205,9 @@ open class NSText: NSView {
     var textColor: NSColor?
     var font: NSFont?
     var alignment = 4
+    var writingDirection = -1
+    var writingToolsMode = 0
+    var writingToolsOptions: UInt = 0
     var verticallyResizable = true
     var horizontallyResizable = false
     var minSize = CGSize.zero
@@ -1728,8 +1747,25 @@ open class NSTextView: NSText {
         if let value { applyFont(value, to: NSRange(location: 0, length: UInt(storage?.textLength ?? 0))) }
         textChanged()
     }
+    @ObjCMethod("baseWritingDirection") func baseWritingDirection() -> Int { writingDirection }
+    @ObjCMethod("setBaseWritingDirection:")
+    func setBaseWritingDirection(_ direction: Int) {
+        guard direction != writingDirection else { return }
+        writingDirection = direction
+        cachedFragments = nil
+        setNeedsDisplay(true)
+    }
+
+    // Store editor preferences even when no Writing Tools service is available.
+    @ObjCMethod("isWritingToolsActive") func isWritingToolsActive() -> Bool { false }
+    @ObjCMethod("writingToolsBehavior") func writingToolsBehavior() -> Int { writingToolsMode }
+    @ObjCMethod("setWritingToolsBehavior:") func setWritingToolsBehavior(_ mode: Int) { writingToolsMode = mode }
+    @ObjCMethod("allowedWritingToolsResultOptions") func allowedWritingToolsResultOptions() -> UInt { writingToolsOptions }
+    @ObjCMethod("setAllowedWritingToolsResultOptions:")
+    func setAllowedWritingToolsResultOptions(_ options: UInt) { writingToolsOptions = options }
+
     @ObjCMethod("alignment") func viewAlignment() -> Int { Alignment.app(alignment) }
-    @ObjCMethod("setAlignment:") func setAlignment(_ value: Int) { alignment = Alignment.app(value); setNeedsDisplay(true) }
+    @ObjCMethod("setAlignment:") func setAlignment(_ value: Int) { alignment = Alignment.app(value); cachedFragments = nil; setNeedsDisplay(true) }
     @ObjCMethod("delegate") func textDelegate() -> NSObject? { delegateObject.map(NSObject.init) }
     @ObjCMethod("setDelegate:") func setDelegate(_ value: NSObject?) { delegateObject = value?.objcObject }
     @ObjCMethod("isVerticallyResizable") func isVerticallyResizable() -> Bool { verticallyResizable }
@@ -1853,7 +1889,7 @@ open class NSTextView: NSText {
         var (runs, paragraph) = Text.runs(storage.keepsOwnText ? storage.contents : storage, font: effectiveFont, color: textColor ?? NSColor.textColor())
         runs = withTemporaryAttributes(runs, paragraph: &paragraph)
         var style = TextStyle()
-        style.alignment = alignment
+        style.alignment = alignment == 4 && writingDirection == 1 ? 2 : alignment
         Text.style(paragraph, into: &style)
         return (runs, style)
     }
@@ -1965,7 +2001,7 @@ open class NSTextView: NSText {
         var result = Self.makeFragments(runs: runs, style: style, text: string, width: width,
                                         origin: CGPoint(x: textContainerInset.width + padding, y: textContainerInset.height),
                                         minimumHeight: Text.lineHeight(effectiveFont))
-        if usesInspectorBar(), !EngineStrings.isOn { position(&result, width: width) }
+        if (usesInspectorBar() || writingDirection == 1), !EngineStrings.isOn { position(&result, width: width) }
         cachedFragments = result
         return result
     }
@@ -2002,7 +2038,9 @@ open class NSTextView: NSText {
             }
             let space = max(0, width - line.width)
             if mode == 1 { lines[i].rect.origin.x += (space / 2).rounded() }
-            if mode == 2 { lines[i].rect.origin.x += space }
+            let base = paragraph?.baseWritingDirection ?? -1
+            let rightToLeft = (base == -1 ? writingDirection : base) == 1
+            if mode == 2 || (mode == 4 && rightToLeft) { lines[i].rect.origin.x += space }
         }
     }
 
