@@ -693,7 +693,11 @@ open class NSTextField: NSControl {
     static func textField(_ cls: ObjCClass, string: String?) -> NSTextField? { make(cls, string, editable: true) }
 
     @ObjCMethod("isEditable") func isEditable() -> Bool { fieldCell?.editable ?? false }
-    @ObjCMethod("setEditable:") func setEditable(_ value: Bool) { fieldCell?.editable = value }
+    @ObjCMethod("setEditable:")
+    func setEditable(_ value: Bool) {
+        fieldCell?.editable = value
+        invalidateIntrinsicContentSize()
+    }
     @ObjCMethod("isSelectable") func isSelectable() -> Bool { fieldCell?.isSelectable() ?? false }
     @ObjCMethod("setSelectable:") func setSelectable(_ value: Bool) { fieldCell?.selectable = value }
     @ObjCMethod("placeholderString") func placeholderString() -> String? { fieldCell?.placeholderString() }
@@ -754,7 +758,11 @@ open class NSTextField: NSControl {
     override func intrinsicContentSize() -> CGSize {
         guard let cell = fieldCell else { return super.intrinsicContentSize() }
         let lineHeight = Text.lineHeight(cell.effectiveFont)
-        if cell.editable && cell.bezeled { return CGSize(width: -1, height: lineHeight + 6) }
+        // A bordered input can omit the bezel. Its text should not set
+        // the width of the field, especially when the editor is empty.
+        if cell.editable && (cell.bezeled || cell.bordered) {
+            return CGSize(width: -1, height: lineHeight + (cell.bezeled ? 6 : 2))
+        }
         let width = preferredMaxLayoutWidth > 0 ? preferredMaxLayoutWidth - 4 : cell.wraps && frame.width > 0 && !translatesAutoresizingMask ? frame.width - 4 : .infinity
         var style = cell.textStyle
         if maximumNumberOfLines > 0 { style.maximumLines = maximumNumberOfLines }
