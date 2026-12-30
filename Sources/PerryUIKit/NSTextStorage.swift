@@ -11,6 +11,7 @@ import PerryObjCInterop
 final class TextStorageState: ObjectState {
     /// The attributed string, retained.
     var contents: NSObject?
+    let textView = WeakObject()
     /// Not retained, as TextKit's.
     var delegate: UnsafeMutableRawPointer?
     /// Retained: the storage owns its layout managers.
@@ -148,6 +149,7 @@ open class NSTextStorage: NSObject {
            delegate.responds(to: "textStorage:didProcessEditing:range:changeInLength:") {
             delegate.sendTextStorage(self, didProcessEditing: state.editedMask, range: state.editedRange, changeInLength: state.changeInLength)
         }
+        if let view = state.textView.object { UIView.wrap(view).as(UITextView.self)?.storageChanged(self) }
         center.post(name: "NSTextStorageDidProcessEditingNotification", object: self)
         state.editedMask = 0
         state.changeInLength = 0
