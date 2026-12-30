@@ -375,10 +375,21 @@ class NSUserDefaults: NSObject {
         return URLs.wrapped(url).map { ObjCObject($0.objcObject) }
     }
 
+    // These setters take the key as an argument, so KVO cannot
+    // intercept a set<Key>: method. Deliver changes outside the storage
+    // lock, allowing observers to read or update other defaults.
+    private func writeDefault(_ value: PropertyValue?, for key: String) {
+        let domain = storage
+        let notify = domain.ownValue(key) != value
+        if notify { willChangeValue(forKey: key) }
+        domain.set(value, for: key)
+        if notify { didChangeValue(forKey: key) }
+    }
+
     @ObjCMethod("setURL:forKey:")
     func set(url: NSURL?, forKey key: String) {
-        guard let url else { storage.set(nil, for: key); return }
-        storage.set(.string(url.url.absoluteString), for: key)
+        guard let url else { writeDefault(nil, for: key); return }
+        writeDefault(.string(url.url.absoluteString), for: key)
     }
 
     @ObjCMethod("dictionaryForKey:")
@@ -404,32 +415,32 @@ class NSUserDefaults: NSObject {
     @ObjCMethod("setObject:forKey:")
     func set(_ value: ObjCObject?, forKey key: String) {
         guard let value else {
-            storage.set(nil, for: key)
+            writeDefault(nil, for: key)
             return
         }
         guard let converted = PropertyValue(object: value.id) else {
             foundationFatal("Attempt to insert non-property list object \(Format.describe(value.id)) for key \(key)")
         }
-        storage.set(converted, for: key)
+        writeDefault(converted, for: key)
     }
 
     @ObjCMethod("setValue:forKey:")
     func setValue(_ value: ObjCObject?, forKey key: String) { set(value, forKey: key) }
 
     @ObjCMethod("setInteger:forKey:")
-    func set(integer: Int, forKey key: String) { storage.set(.integer(Int64(integer)), for: key) }
+    func set(integer: Int, forKey key: String) { writeDefault(.integer(Int64(integer)), for: key) }
 
     @ObjCMethod("setDouble:forKey:")
-    func set(double: Double, forKey key: String) { storage.set(.double(double), for: key) }
+    func set(double: Double, forKey key: String) { writeDefault(.double(double), for: key) }
 
     @ObjCMethod("setFloat:forKey:")
-    func set(float: Float, forKey key: String) { storage.set(.double(Double(float)), for: key) }
+    func set(float: Float, forKey key: String) { writeDefault(.double(Double(float)), for: key) }
 
     @ObjCMethod("setBool:forKey:")
-    func set(bool: Bool, forKey key: String) { storage.set(.bool(bool), for: key) }
+    func set(bool: Bool, forKey key: String) { writeDefault(.bool(bool), for: key) }
 
     @ObjCMethod("removeObjectForKey:")
-    func remove(forKey key: String) { storage.set(nil, for: key) }
+    func remove(forKey key: String) { writeDefault(nil, for: key) }
 
     /// A domain's values as they are kept: the app's own, or another
     /// suite's of this app; nil for a domain with nothing set.
