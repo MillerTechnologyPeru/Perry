@@ -202,6 +202,65 @@ reports:
     level: 4
     source: body
     notes: Opens the text editor, replaces the document contents and saves two lines matching all 31 expected bytes.
+  - pr: 1061
+    date: 2026-12-30
+    perry: "7b25484e"
+    platform: macos
+    cpu: x86_64
+    app_version: "5.2.3"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to sample.txt>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_BUNDLE_TRACE=1"
+    level: 1
+    source: body
+    notes: Loads the Plain Text syntax definition without an alert. Stops before the editor opens at NSViewController.ViewLoading metadata.
+  - pr: 1061
+    date: 2026-12-30
+    perry: "7b25484e"
+    platform: macos
+    cpu: x86_64
+    app_version: "6.2.6"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to sample.txt>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_BUNDLE_TRACE=1"
+    level: 1
+    source: body
+    notes: Loads the Plain Text syntax definition without an alert. Stops before the editor opens at NSViewController.ViewLoading metadata.
+  - pr: 1061
+    date: 2026-12-30
+    perry: "7b25484e"
+    platform: macos
+    cpu: x86_64
+    app_version: "2.5.7"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to example.yml>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 4
+    source: body
+    notes: Opened and edited a YAML file in two fresh profiles. Both saves matched the expected 25 bytes.
 ---
 
 The Intel builds from the official GitHub releases ran under Xvfb with the
@@ -275,3 +334,21 @@ The separate native AppKit framework still fails this fixture.
 
 In 2.5.7, Command-A, typing `Document save test` and `Second line` with
 Return after each line, then Command-S saved exactly 31 bytes.
+
+## YAML resources and document names in #1061
+
+Both 5.2.3 and 6.2.6 requested Plain Text.yaml before the change.
+With yml as the preferred extension, the file trace shows successful
+opens of the bundled `Syntaxes/Plain Text.yml` in both apps. Neither
+displayed the missing-file alert. Version 5.2.3 also passed the document
+objectSpecifier call. Both reached document presentation and stopped at
+missing Swift metadata for NSViewController.ViewLoading.
+
+The Intel fixtures verify lookup by both extensions and the YAML MIME
+type, plus the name and orderedDocuments key before and after a rename.
+The provider supports local name references. Apple event execution was
+outside this test.
+
+On 2.5.7, open example.yml, press Command-A, type `name: Release` and
+`version: 2` with Return after each line, then press Command-S. In two
+fresh offline profiles the resulting file matched all 25 expected bytes.
