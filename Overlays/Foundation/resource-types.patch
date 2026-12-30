@@ -1,0 +1,26 @@
+--- URLResourceValues.swift
++++ URLResourceValues.swift
+@@ -242,5 +242,11 @@
+             case .contentAccessDateKey: values[key] = date(info.st_atimespec)
+             case .contentModificationDateKey: values[key] = date(info.st_mtimespec)
+-            case .isPackageKey: values[key] = type == S_IFDIR && URL.packageExtensions.contains(pathExtension.lowercased())
++            case .isPackageKey:
++                if !isLink, type == S_IFDIR,
++                   let package = try? (self as NSURL).resourceValues(forKeys: [key])[key] as? Bool {
++                    values[key] = package
++                } else {
++                    values[key] = type == S_IFDIR && URL.packageExtensions.contains(pathExtension.lowercased())
++                }
+             case .isApplicationKey: values[key] = type == S_IFDIR && pathExtension.lowercased() == "app"
+             case .isAliasFileKey: values[key] = false
+@@ -249,4 +255,10 @@
+             case .linkCountKey: values[key] = Int(info.st_nlink)
+             case .typeIdentifierKey, .contentTypeKey:
++                // Consult the provider before falling back to generic file and
++                // directory types. It knows the main bundle's declarations.
++                if !isLink, let resolved = try? (self as NSURL).resourceValues(forKeys: [key])[key] {
++                    values[key] = resolved
++                    continue
++                }
+                 let ext = pathExtension.lowercased()
+                 let identifier: String
