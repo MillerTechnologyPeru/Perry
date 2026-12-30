@@ -389,6 +389,24 @@ open class NSComboBox: NSTextField {
     @ObjCMethod("noteNumberOfItemsChanged") func noteNumberOfItemsChanged() {}
     @ObjCMethod("scrollItemAtIndexToVisible:") func scrollItemAtIndexToVisible(_ index: Int) {}
 
+    /// Browse the stored choices without committing the field action.
+    /// Leave modified arrows and empty lists to normal text editing.
+    @ObjCMethod("keyDown:")
+    override func keyDown(_ eventObject: NSObject?) {
+        guard editing, enabled, !usesDataSource, !items.isEmpty,
+              let event = eventObject?.as(NSEvent.self),
+              event.modifierFlags & (ModifierFlags.command | ModifierFlags.option | ModifierFlags.control | ModifierFlags.shift) == 0,
+              event.keyCode == 125 || event.keyCode == 126 else {
+            return super.keyDown(eventObject)
+        }
+        let current = indexOfSelectedItem()
+        let up = event.keyCode == 126
+        let next = current < 0 ? (up ? items.count - 1 : 0) : current + (up ? -1 : 1)
+        guard items.indices.contains(next) else { return }
+        selectItem(at: next)
+        selectText(nil)
+    }
+
     /// Its button, on the right, moves to the next item.
     @ObjCMethod("mouseDown:")
     override func mouseDown(_ event: NSObject?) {
