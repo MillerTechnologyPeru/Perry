@@ -676,6 +676,39 @@ open class NSTextFieldCell: NSActionCell {
         drawText(in: titleRect(forBounds: frame), view: view)
     }
 
+    // Measure the displayed runs, including secure fields' bullets.
+    private func advanceTo(_ offset: Int, in line: Text.Line) -> CGFloat {
+        var remaining = offset
+        var advance: CGFloat = 0
+        for piece in line.pieces {
+            if remaining < piece.run.text.count {
+                return advance + Text.width(String(piece.run.text.prefix(remaining)), font: piece.run.font)
+            }
+            advance += piece.width
+            remaining -= piece.run.text.count
+        }
+        return advance
+    }
+
+    /// Choose the closest drawn caret boundary in a single-line editor.
+    func insertionOffset(at x: CGFloat, in bounds: CGRect) -> Int? {
+        let rect = titleRect(forBounds: bounds)
+        var style = textStyle
+        if !wraps || usesSingleLineMode { style.maximumLines = 1 }
+        let lines = Text.layout(textRuns(color: nil), width: rect.width > 0 ? rect.width : .infinity, style: style)
+        guard let line = lines.first else { return 0 }
+        guard lines.count == 1 else { return nil }
+        let origin = style.alignment == 2 ? rect.maxX - line.width : style.alignment == 1 ? rect.midX - line.width / 2 : rect.minX
+        let distance = x - origin
+        var low = 0, high = line.text.count
+        while low < high {
+            let mid = (low + high) / 2
+            let midpoint = (advanceTo(mid, in: line) + advanceTo(mid + 1, in: line)) / 2
+            if distance < midpoint { high = mid } else { low = mid + 1 }
+        }
+        return low
+    }
+
     func drawText(in rect: CGRect, view: NSView?) {
         var style = textStyle
         let lineHeight = Text.lineHeight(effectiveFont)
@@ -711,19 +744,6 @@ open class NSTextFieldCell: NSActionCell {
             return
         }
         let lines = Text.layout(runs, width: textRect.width > 0 ? textRect.width : .infinity, style: style)
-        // Measure the displayed runs, including secure fields' bullets.
-        func advanceTo(_ offset: Int, in line: Text.Line) -> CGFloat {
-            var remaining = offset
-            var advance: CGFloat = 0
-            for piece in line.pieces {
-                if remaining < piece.run.text.count {
-                    return advance + Text.width(String(piece.run.text.prefix(remaining)), font: piece.run.font)
-                }
-                advance += piece.width
-                remaining -= piece.run.text.count
-            }
-            return advance
-        }
         func lineOrigin(_ row: Int) -> CGPoint {
             let width = lines.isEmpty ? 0 : lines[row].width
             let x = style.alignment == 2 ? textRect.maxX - width : style.alignment == 1 ? textRect.midX - width / 2 : textRect.minX
