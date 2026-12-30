@@ -399,6 +399,44 @@ reports:
     level: 4
     source: body
     notes: Opened example.yml, replaced both lines and saved. All 25 bytes matched the expected file.
+  - pr: 1066
+    date: 2026-12-30
+    perry: "247bb3aa"
+    platform: macos
+    cpu: x86_64
+    app_version: "7.1.2"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to sample.txt>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 1
+    source: body
+    notes: The local Foundation overlay resolves ObservationToken metadata. Launch aborts when registering a main actor message observer before a window appears.
+  - pr: 1066
+    date: 2026-12-30
+    perry: "247bb3aa"
+    platform: macos
+    cpu: x86_64
+    app_version: "2.5.7"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to example.yml>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 4
+    source: body
+    notes: Replaced both lines in example.yml and saved. All 25 bytes matched.
 ---
 
 The Intel builds from the official GitHub releases ran under Xvfb with the
@@ -521,3 +559,19 @@ In 2.5.7, select all in example.yml, type the following lines with a final newli
 name: Release
 version: 2
 ```
+
+## Notification observer tokens in #1066
+
+On the x86_64 build of 7.1.2, opening sample.txt previously stopped at
+the Swift metadata accessor for NotificationCenter.ObservationToken.
+The app now reaches the typed addObserver overload for MainActorMessage
+and aborts before displaying the editor.
+
+A separate Intel fixture registered two block observers. Posting after
+dropping one token copy produced two deliveries. Dropping the last copy
+left one delivery. Removing the second token twice left none.
+
+These offline runs used locally cross-built Swift overlays with minimal
+headers and the existing runtime. The full Xcode build remains unverified.
+Version 2.5.7 still opened example.yml and saved both replacement lines
+from the test in #1063.
