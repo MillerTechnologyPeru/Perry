@@ -1154,6 +1154,8 @@ final class TextViewState: ObjectState {
     var lineFragmentPadding: CGFloat = 5
     /// The text container, made when first asked for.
     var textContainer: NSTextContainer?
+    var textStorage: NSTextStorage?
+    var layoutManager: NSLayoutManager?
     var linkTextAttributes: NSObject?
     var typingAttributes: NSObject?
     var selectedRange = PerryRange(location: 0, length: 0)
@@ -1249,6 +1251,7 @@ open class UITextView: UIScrollView {
 
     @ObjCMethod("dealloc")
     override func dealloc() {
+        textState.textContainer?.container.textView = nil
         UITextView.textStates.remove(objcObject)
         super.dealloc()
     }
@@ -1271,7 +1274,11 @@ open class UITextView: UIScrollView {
     var font: UIFont { textState.font ?? UIFont.systemFont(size: 12) }
 
     @ObjCMethod("text") func text() -> String { textState.text }
-    @ObjCMethod("setText:") func setText(_ text: String?) { textState.text = text ?? ""; textChanged() }
+    @ObjCMethod("setText:") func setText(_ text: String?) {
+        textState.attributedText = nil
+        textState.text = text ?? ""
+        textChanged()
+    }
     @ObjCMethod("attributedText") func attributedText() -> NSObject? { textState.attributedText }
     @ObjCMethod("setAttributedText:") func setAttributedText(_ text: NSObject?) {
         textState.attributedText = text
@@ -1299,6 +1306,54 @@ open class UITextView: UIScrollView {
         container.container.textView = objcObject
         textState.textContainer = container
         return container
+    }
+
+    // Keep the same TextKit objects across edits, including edits made
+    // before the view has laid out its first frame.
+    @ObjCMethod("layoutManager")
+    func layoutManager() -> NSLayoutManager {
+        if let manager = textState.layoutManager { return manager }
+        let manager = NSLayoutManager.objCClass.object.newInstance().unsafeCast(to: NSLayoutManager.self)
+        let storage = NSTextStorage.objCClass.object.newInstance().unsafeCast(to: NSTextStorage.self)
+        textState.layoutManager = manager
+        textState.textStorage = storage
+        storage.storage.textView.object = objcObject
+        updateStorage(storage)
+        storage.addLayoutManager(manager)
+        manager.addTextContainer(textContainer())
+        updateContainerSize()
+        return manager
+    }
+
+    @ObjCMethod("textStorage")
+    func textStorage() -> NSTextStorage {
+        _ = layoutManager()
+        return textState.textStorage!
+    }
+
+    private func updateStorage(_ storage: NSTextStorage) {
+        if let attributed = textState.attributedText {
+            storage.storage.contents = attributed.mutableCopied()
+        } else {
+            let attributes = NSMutableDictionary.empty()
+            attributes.set(font, forKey: "NSFont")
+            storage.storage.contents = ObjCClass(named: "NSMutableAttributedString").object.allocated()
+                .sendInitializeStorage(string: NSObject(textState.text.objCArgument()!), attributes: attributes)
+        }
+    }
+
+    func storageChanged(_ storage: NSTextStorage) {
+        textState.text = storage.contents.sendString() ?? ""
+        textState.attributedText = storage.contents.mutableCopied()
+        setNeedsLayout()
+        textContent.setNeedsDisplay()
+    }
+
+    private func updateContainerSize() {
+        guard let container = textState.textContainer?.container else { return }
+        let inset = textState.textContainerInset
+        if container.widthTracksTextView { container.size.width = max(0, state.bounds.width - inset.left - inset.right) }
+        if container.heightTracksTextView { container.size.height = max(0, state.bounds.height - inset.top - inset.bottom) }
     }
 
     // MARK: Editing
@@ -1462,6 +1517,7 @@ open class UITextView: UIScrollView {
     }
 
     private func textChanged() {
+        if let storage = textState.textStorage { updateStorage(storage) }
         setNeedsLayout()
         textContent.setNeedsDisplay()
     }
@@ -1469,6 +1525,7 @@ open class UITextView: UIScrollView {
     @ObjCMethod("layoutSubviews")
     override func layoutSubviews() {
         super.layoutSubviews()
+        updateContainerSize()
         let inset = textState.textContainerInset, width = state.bounds.width
         let padding = textState.lineFragmentPadding
         let textHeight: CGFloat
