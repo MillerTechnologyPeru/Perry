@@ -236,6 +236,34 @@ reports:
     level: 3
     source: body
     notes: The editor saves UTF-8 text and can show the newer-file warning. Startup, reloads and conflict handling remain unreliable.
+  - pr: 1072
+    date: 2026-12-30
+    perry: "880054ee"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "index.html"
+    level: 3
+    source: body
+    notes: The UTF-8 save and newer-file warning pass in an isolated profile. Startup and external reloads remain unreliable.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -373,3 +401,17 @@ During a separate timing test, the disk bytes changed after the external
 write. That run did not record the resulting bytes, so it is unclear
 whether any external text survived. The script now waits for the edits
 to appear on screen and reports unexpected disk contents.
+
+## Watching replacement files in #1072
+
+In the x86_64 VSCodium 1.143.17232 test from #1071, the first save matched
+the expected UTF-8 bytes. After a competing edit, the editor offered Compare
+and Overwrite and left the external file intact. This run used a fresh
+offline profile with the same bubblewrap isolation and Electron options.
+
+A separate Intel Mach-O test reproduced a stale watch. After reusing a
+descriptor for a new file and registering it again, writes to the old file
+still produced events. The updated runtime reports writes to the new file
+and preserves pending events when the file stays the same. The test also
+covers reuse after disabling a watch. It does not establish the cause of
+the intermittent reload and save failures in #1071.
