@@ -172,6 +172,22 @@ open class NSDocument: NSObject {
     @ObjCMethod("setFileType:") func setFileType(_ type: String?) { fileType = type }
     @ObjCMethod("fileModificationDate") func fileModificationDate() -> NSObject? { nil }
     @ObjCMethod("setFileModificationDate:") func setFileModificationDate(_ date: NSObject?) {}
+    /// AppKit identifies a document by its display name in the
+    /// application's orderedDocuments collection.
+    @ObjCMethod("objectSpecifier")
+    func objectSpecifier() -> NSObject? {
+        typealias Object = UnsafeMutableRawPointer
+        typealias Make = @convention(c) (Object, UnsafeRawPointer, Object?, Object?, Object?, Object?) -> Object?
+        guard let allocated = Send.object(Classes.named("NSNameSpecifier")?.pointer, "alloc") else { return nil }
+        let description = Send.object(Classes.named("NSScriptClassDescription")?.pointer,
+                                      "classDescriptionForClass:", NSApplication.objCClass.pointer)
+        let selector = ObjCRuntime.selector("initWithContainerClassDescription:containerSpecifier:key:name:")
+        let make = unsafeBitCast(ObjCRuntime.msgSend, to: Make.self)
+        guard let specifier = make(allocated, selector, description, nil,
+                                   "orderedDocuments".objCArgument(), sendDisplayName().objCArgument()) else { return nil }
+        return NSObject(objcObject: specifier, ownership: .adopt)
+    }
+
     @ObjCMethod("displayName") func displayName() -> String {
         if let customDisplayName { return customDisplayName }
         if let name = (fileURL.map { $0.unsafeCast(to: DocumentURL.self) })?.lastPathComponent() { return name }
