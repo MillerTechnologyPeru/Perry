@@ -72,9 +72,17 @@ final class Canvas {
         do {
             surface = try Cairo.Surface.Image(format: .argb32, width: width, height: height)
             renderer = try CairoRenderer(surface: surface, size: Size(width: Double(width), height: Double(height)))
-            guard let bitmapRenderer = BitmapRenderer(width: width, height: height, cairo: renderer) else { return nil }
-            self.bitmapRenderer = bitmapRenderer
-            context = GraphicsContext(bitmapRenderer, origin: .bottomLeft)
+            // Software compositors can submit a full-window image on every
+            // frame. Keep those pixels in native ARGB throughout the draw
+            // when the caller opts into Cairo for bitmap contexts.
+            if getenv("PERRY_BITMAP_RENDERER").map({ String(cString: $0) }) == "cairo" {
+                bitmapRenderer = nil
+                context = GraphicsContext(renderer, origin: .bottomLeft)
+            } else {
+                guard let bitmapRenderer = BitmapRenderer(width: width, height: height, cairo: renderer) else { return nil }
+                self.bitmapRenderer = bitmapRenderer
+                context = GraphicsContext(bitmapRenderer, origin: .bottomLeft)
+            }
         } catch { return nil }
         self.width = width
         self.height = height

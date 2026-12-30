@@ -130,6 +130,7 @@ Each app gets a home directory at `~/.perry/Containers/<bundle id>`.
 | `PERRY_DEVICE_MODEL`, `PERRY_OS_VERSION` | The device and system version reported to the app |
 | `PERRY_UIKIT_SCREEN`, `PERRY_UIKIT_DISPLAY_SCALE`, `PERRY_UIKIT_ORIENTATION` | Screen size, scale and orientation |
 | `PERRY_UIKIT_GAMEPAD_TOUCH` | Play touch games with a game pad |
+| `PERRY_BITMAP_RENDERER=cairo` | Use Cairo for bitmap contexts to speed up full-window software redraws. The default is Onyx2D. |
 | `PERRY_CORETEXT_ENGINE=1` | Shape Core Text's lines, and strings, labels and text views: ligatures, kerning, fallback fonts, right-to-left text and Unicode line breaks; and, in iOS apps, fill frames of any shape (Mac apps' always do). Off by default while apps are compared |
 | `PERRY_LOCATION` | A fixed location for CoreLocation |
 | `PERRY_UNIMPLEMENTED=continue` | An unresolved function reports itself once and returns 0 |
