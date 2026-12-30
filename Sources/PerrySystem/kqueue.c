@@ -522,6 +522,21 @@ void perry_kqueue_port_changed(uint32_t name, uint32_t set) {
     pthread_mutex_unlock(&queues_lock);
 }
 
+// Reading the eventfd consumes the entire counter. A caller that polls
+// the kqueue descriptor before its next kevent needs a fresh wake if a
+// full output batch left notifications in the queue.
+static void wake_remaining(queue *q) {
+    for (entry *e = q->entries; e; e = e->next) {
+        if (!e->enabled) continue;
+        if (e->pending_write || (e->filter == EVFILT_USER_ && e->triggered) ||
+            (e->filter == EVFILT_MACHPORT_ && perry_mach_port_pending((uint32_t)e->ident) > 0)) {
+            uint64_t one = 1;
+            (void)!write(q->wake, &one, sizeof(one));
+            return;
+        }
+    }
+}
+
 static int kevent_core(int kq, const struct kev *changes, int change_count, struct kev *events, int event_count,
                        const struct darwin_timespec *timeout) {
     pthread_mutex_lock(&queues_lock);
@@ -565,6 +580,7 @@ static int kevent_core(int kq, const struct kev *changes, int change_count, stru
     if (count) {
         uint64_t value;
         (void)!read(q->wake, &value, sizeof(value));
+        if (count == event_count) wake_remaining(q);
     }
     pthread_mutex_unlock(&q->lock);
 
@@ -660,6 +676,7 @@ retry:
     // A single wake can represent many events. Collect them after the
     // descriptor edges already returned by epoll have had their slots.
     if (woke) count = collect_ready(q, events, event_count, count);
+    if (count == event_count) wake_remaining(q);
     pthread_mutex_unlock(&q->lock);
 
     // An inotify wake can contain only changes outside the requested mask.
