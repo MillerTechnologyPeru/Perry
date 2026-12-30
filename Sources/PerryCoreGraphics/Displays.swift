@@ -194,6 +194,44 @@ public func CGDisplayCreateUUIDFromDisplayID(_ display: UInt32) -> UnsafeMutable
     return unsafeBitCast(create, to: Create.self)(nil, name.objcObject)
 }
 
+@ObjCConstants
+enum DeviceProfileKeys {
+    static let kColorSyncDeviceClass = "DeviceClass"
+    static let kColorSyncDisplayDeviceClass = "mntr"
+    static let kColorSyncDeviceID = "DeviceID"
+    static let kColorSyncDeviceDescription = "DeviceDescription"
+    static let kColorSyncDeviceProfileID = "DeviceProfileID"
+    static let kColorSyncDeviceProfileIsCurrent = "DeviceProfileIsCurrent"
+    static let kColorSyncDeviceProfileIsDefault = "DeviceProfileIsDefault"
+    static let kColorSyncDeviceProfileIsFactory = "DeviceProfileIsFactory"
+    static let kColorSyncDeviceProfileURL = "DeviceProfileURL"
+}
+
+public typealias ColorSyncDeviceProfileIterator = @convention(c) (Ref, Ref?) -> Bool
+
+extension NSURL {
+    @ObjCClassMethod("fileURLWithPath:") static func profileURL(path: String) -> NSURL?
+}
+
+/// Enumerate a file-backed sRGB profile for the virtual display when
+/// installed. A built-in color space alone has no profile URL to visit.
+@c(_ColorSyncIterateDeviceProfiles)
+public func ColorSyncIterateDeviceProfiles(_ callback: ColorSyncDeviceProfileIterator?, _ context: Ref?) {
+    let profiles = ["/usr/share/color/icc/sRGB.icc", "/usr/share/color/icc/colord/sRGB.icc",
+                    "/usr/share/color/icc/ghostscript/srgb.icc"]
+    guard let callback, let path = profiles.first(where: { access($0, R_OK) == 0 }),
+          let url = NSURL.profileURL(path: path),
+          let uuid = CGDisplayCreateUUIDFromDisplayID(mainDisplay) else { return }
+    let device = NSObject(objcObject: uuid, ownership: .adopt)
+    let yes = NSNumber.make(bool: true)
+    let profile = NSMutableDictionary.of([
+        ("DeviceProfileURL", url), ("DeviceClass", .string("mntr")), ("DeviceID", device),
+        ("DeviceDescription", .string(Displays.name)), ("DeviceProfileID", .string("sRGB")),
+        ("DeviceProfileIsCurrent", yes), ("DeviceProfileIsDefault", yes), ("DeviceProfileIsFactory", yes)
+    ])
+    withExtendedLifetime(profile) { _ = callback(profile.objcObject, context) }
+}
+
 private func list(_ capacity: UInt32, _ displays: UnsafeMutablePointer<UInt32>?, _ count: UnsafeMutablePointer<UInt32>?) -> Int32 {
     if let displays, capacity > 0 { displays[0] = mainDisplay }
     count?.pointee = displays == nil ? 1 : min(capacity, 1)
