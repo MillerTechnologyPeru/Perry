@@ -377,6 +377,7 @@ enum Layout {
     /// Counts changes; each view keeps the count at its last one.
     nonisolated(unsafe) static var stamp = 0
     nonisolated(unsafe) private static var solving = false
+    nonisolated(unsafe) private static var placingFrames = false
 
     /// `view` changed in a way its part's layout depends on.
     static func changed(_ view: NSView) {
@@ -736,6 +737,8 @@ enum Layout {
             let changed = members[head]?.contains { views[$0].layoutStamp > view.layoutSolvedStamp } ?? false
             guard changed || view.layoutSolvedStamp == 0, let part = parts[head] else { continue }
             if let boxes = solve(view, fitting: false, part: part) {
+                placingFrames = true
+                defer { placingFrames = false }
                 for box in boxes.dropFirst() where !box.view.translatesAutoresizingMask {
                     guard let parent = box.parent else { continue }
                     let superview = parent.view
@@ -776,9 +779,17 @@ enum Layout {
         let intrinsic = Send.size(view.objcObject, "intrinsicContentSize")
         if intrinsic.width > 0, intrinsic.height > 0,
            view.isHorizontalContentSizeConstraintActive(), view.isVerticalContentSizeConstraintActive() { return intrinsic }
-        guard !solving, view.subviews.contains(where: { !$0.translatesAutoresizingMask }) else { return view.frame.size }
+        // Once the solver has finished, setFrame: callbacks can measure a
+        // row template. Keep recursive fitting disabled inside that solve.
+        guard !solving || placingFrames,
+              view.subviews.contains(where: { !$0.translatesAutoresizingMask }) else { return view.frame.size }
+        let wasSolving = solving, wasPlacing = placingFrames
         solving = true
-        defer { solving = false }
+        placingFrames = false
+        defer {
+            solving = wasSolving
+            placingFrames = wasPlacing
+        }
         guard let boxes = solve(view, fitting: true) else { return view.frame.size }
         return CGSize(width: boxes[0].width.value.rounded(.up), height: boxes[0].height.value.rounded(.up))
     }
