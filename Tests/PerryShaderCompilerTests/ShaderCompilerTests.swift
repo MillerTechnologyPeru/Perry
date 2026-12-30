@@ -47,6 +47,19 @@ struct ShaderCompilerTests {
         #expect(!rewriter.output.contains("[["))
     }
 
+    @Test("An empty stage input leaves the following buffer usable", .enabled(if: hasClang, "needs clang"))
+    func emptyStageInput() throws {
+        let library = try ShaderCompiler.compile("""
+        #include <metal_stdlib>
+        using namespace metal;
+        struct Inputs {};
+        fragment float4 solid(Inputs in [[stage_in]], constant float4 &color [[buffer(0)]]) {
+            return color;
+        }
+        """)
+        #expect(library.starts(with: Array("MTLB".utf8)))
+    }
+
     @Test("What is not supported is an error that names it", arguments: [
         ("constant int n [[function_constant(0)]]; fragment float4 f() { return n; }", "function_constant"),
         ("fragment float4 f(array<texture2d<float>, 2> t [[texture(0)]]) { return 0; }", "array<texture2d<float>,2>"),

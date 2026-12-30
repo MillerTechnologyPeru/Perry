@@ -1039,7 +1039,33 @@ open class NSWindow: NSResponder {
         Send.void(control.objcObject, "setTitle:", titles[Int(button)].objCArgument())
         return control
     }
-    @ObjCMethod("standardWindowButton:") func standardWindowButton(_ button: UInt) -> NSObject? { nil }
+    // SDL draws the native decorations outside the content area. Keep the
+    // title bar hierarchy separate so hiding it never hides the content.
+    private var titleBarContainer: NSView?
+    private var titleBarButtons: [UInt: NSButton] = [:]
+
+    @ObjCMethod("standardWindowButton:")
+    func standardWindowButton(_ button: UInt) -> NSButton? {
+        guard styleMask & StyleMask.titled != 0, button <= 2 else { return nil }
+        if let control = titleBarButtons[button] { return control }
+        let bounds = CGRect(x: 0, y: 0, width: frame.width, height: 24)
+        if titleBarContainer == nil {
+            let container = NSView(frame: bounds)
+            container.setWindowTree(objcObject)
+            container.addSubview(NSView(frame: bounds))
+            titleBarContainer = container
+        }
+        guard let bar = titleBarContainer?.subviews.first,
+              let control = NSWindow.standardWindowButton(button, styleMask: styleMask) else { return nil }
+        let index = Int(button)
+        control.setFrame(CGRect(x: 6 + 20 * CGFloat(index), y: 4, width: 16, height: 16))
+        control.setTarget(self)
+        control.setAction(ObjCSelector(["performClose:", "miniaturize:", "zoom:"][index]))
+        control.setEnabled(styleMask & [StyleMask.closable, StyleMask.miniaturizable, StyleMask.resizable][index] != 0)
+        bar.addSubview(control)
+        titleBarButtons[button] = control
+        return control
+    }
     /// NSWindowOcclusionState: visible 2.
     @ObjCMethod("occlusionState") func occlusionState() -> UInt { visible && !miniaturized ? 2 : 0 }
     @ObjCMethod("isOnActiveSpace") func isOnActiveSpace() -> Bool { true }
