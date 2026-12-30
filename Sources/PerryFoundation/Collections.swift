@@ -186,6 +186,10 @@ final class EnumerationBuffer {
     /// state is the index of the next batch, plus one once started.
     func enumerate(_ objects: [id], state: UnsafeMutableRawPointer?, buffer: UnsafeMutablePointer<id?>?, count: UInt) -> UInt {
         guard let state, let buffer, count > 0 else { return 0 }
+        // Some clients, including .NET's NSFastEnumerator, read the mutation
+        // counter on their first fetch even when the collection is empty.
+        state.storeBytes(of: UnsafeMutableRawPointer(mutations), toByteOffset: DarwinLayout.enumerationMutations,
+                         as: UnsafeMutableRawPointer.self)
         let started = state.load(as: UInt.self)
         let next = started == 0 ? 0 : Int(started - 1)
         guard next < objects.count else { return 0 }
@@ -195,8 +199,6 @@ final class EnumerationBuffer {
         }
         state.storeBytes(of: UInt(next + batch + 1), as: UInt.self)
         state.storeBytes(of: UnsafeMutableRawPointer(buffer), toByteOffset: DarwinLayout.enumerationItems,
-                         as: UnsafeMutableRawPointer.self)
-        state.storeBytes(of: UnsafeMutableRawPointer(mutations), toByteOffset: DarwinLayout.enumerationMutations,
                          as: UnsafeMutableRawPointer.self)
         return UInt(batch)
     }
