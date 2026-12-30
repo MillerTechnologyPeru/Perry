@@ -15,6 +15,7 @@ struct ICalendar: Sendable {
         let end: Double
         let allDay: Bool
         let rule: Rule?
+        var originalStart: Double?
     }
 
     private struct Series: Sendable {
@@ -86,7 +87,8 @@ struct ICalendar: Sendable {
         var records: [Event] = []
         var deferred: [Series] = []
         var exclusions: [String] = []
-        var overridden = Set<String>()
+        var masters: [Series] = []
+        var exceptions: [String: [[String: String]]] = [:]
         // Bound work across the entire snapshot, including excluded dates.
         var budget = 8192
         var complete = false
@@ -108,14 +110,12 @@ struct ICalendar: Sendable {
             case "END":
                 guard stack.last == value.uppercased() else { return nil }
                 if stack == ["VCALENDAR", "VEVENT"] {
-                    if fields["RECURRENCE-ID"] != nil, let id = fields["UID"] {
-                        // Skip the series rather than display stale detached instances.
-                        overridden.insert(id)
-                    } else {
-                        let events = Self.occurrences(fields, exclusions: exclusions, budget: &budget) { series in
-                            if deferred.count < 8192 { deferred.append(series) }
+                    if let id = fields["UID"], !id.isEmpty {
+                        if fields["RECURRENCE-ID"] != nil {
+                            exceptions[id, default: []].append(fields)
+                        } else {
+                            masters.append(Series(id: id, fields: fields, exclusions: exclusions))
                         }
-                        if let events { records.append(contentsOf: events) }
                     }
                 }
                 stack.removeLast()
@@ -126,9 +126,9 @@ struct ICalendar: Sendable {
                     let name = String(key.prefix { $0 != ";" })
                     if name == "EXDATE" {
                         exclusions.append(line)
-                    } else if name == "RRULE", fields[name] != nil {
+                    } else if (name == "RRULE" || name == "RECURRENCE-ID"), fields[name] != nil {
                         fields[name] = ""
-                    } else if name == "DTSTART" || name == "DTEND" {
+                    } else if name == "DTSTART" || name == "DTEND" || name == "RECURRENCE-ID" {
                         // Preserve the case of TZID values.
                         fields[name] = line
                     } else {
@@ -138,8 +138,57 @@ struct ICalendar: Sendable {
             }
         }
         guard complete else { return nil }
-        ongoing = deferred.filter { !overridden.contains($0.id) }
-        events = records.filter { !overridden.contains($0.id) }.sorted { $0.start < $1.start }
+        // A detached instance may precede its master. Exclude its original
+        // slot before expansion and index its new time independently, so
+        // moves across query boundaries work even for open-ended series.
+        var seenMasters = Set<String>()
+        let ambiguous = Set(masters.compactMap { master -> String? in
+            guard exceptions[master.id] != nil else { return nil }
+            return seenMasters.insert(master.id).inserted ? nil : master.id
+        })
+        for master in masters where !ambiguous.contains(master.id) {
+            var skipped = master.exclusions
+            var moved: [Event] = []
+            if let changes = exceptions.removeValue(forKey: master.id) {
+                guard master.fields["RRULE"] != nil, changes.count <= 512,
+                      let start = Self.timestamp(master.fields["DTSTART"]),
+                      let replacements = Self.detached(changes, allDay: start.allDay, skipped: &skipped)
+                else { continue }
+                moved = replacements
+            }
+            let expanded = Self.occurrences(master.fields, exclusions: skipped, budget: &budget) { series in
+                guard deferred.count < 8192 else { return }
+                deferred.append(series)
+                records.append(contentsOf: moved)
+            }
+            if let expanded {
+                records.append(contentsOf: expanded)
+                records.append(contentsOf: moved)
+            }
+        }
+        ongoing = deferred
+        events = records.sorted { $0.start < $1.start }
+    }
+
+    private static func detached(_ changes: [[String: String]], allDay: Bool,
+                                 skipped: inout [String]) -> [Event]? {
+        var seen = Set<Date>()
+        var moved: [Event] = []
+        for fields in changes {
+            // Ambiguous edits and RANGE=THISANDFUTURE cannot be applied
+            // as single exceptions. Keep skipping those series.
+            guard let property = fields["RECURRENCE-ID"],
+                  !property.uppercased().contains(";RANGE="),
+                  let original = timestamp(property), original.allDay == allDay,
+                  seen.insert(original.date).inserted, fields["RRULE"] == nil else { return nil }
+            skipped.append(property)
+            if fields["STATUS"]?.uppercased() == "CANCELLED" { continue }
+            var budget = 1
+            guard var event = occurrences(fields, exclusions: [], budget: &budget)?.first else { return nil }
+            event.originalStart = original.date.timeIntervalSince1970
+            moved.append(event)
+        }
+        return moved
     }
 
     struct Rule: Sendable {

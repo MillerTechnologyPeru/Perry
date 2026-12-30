@@ -261,6 +261,10 @@ open class EKEvent: NSObject {
     @ObjCMethod("hasNotes") func hasNotes() -> Bool { record?.notes != nil }
     @ObjCMethod("startDate") func start() -> NSDate? { record.map { NSDate.date($0.start) } }
     @ObjCMethod("endDate") func end() -> NSDate? { record.map { NSDate.date($0.end) } }
+    @ObjCMethod("isDetached") func isDetached() -> Bool { record?.originalStart != nil }
+    @ObjCMethod("occurrenceDate") func occurrenceDate() -> NSDate? {
+        record.map { NSDate.date($0.originalStart ?? $0.start) }
+    }
     @ObjCMethod("isAllDay") func allDay() -> Bool { record?.allDay ?? false }
     @ObjCMethod("hasAttendees") func hasAttendees() -> Bool { false }
     @ObjCMethod("participationStatus") func participation() -> Int { 0 }
