@@ -46,6 +46,7 @@ open class NSCell: NSObject {
     var objectValue: NSObject?
     var font: NSFont?
     var alignment = 4
+    var writingDirection = -1
     var enabled = true
     var editable = false
     var selectable = false
@@ -255,6 +256,7 @@ open class NSCell: NSObject {
         if let color { attributes.set(color, forKey: "NSColor") }
         let paragraph = NSParagraphStyle()
         paragraph.alignment = alignment
+        paragraph.baseWritingDirection = writingDirection
         paragraph.lineBreakMode = lineBreakMode
         attributes.set(paragraph, forKey: "NSParagraphStyle")
         return attributes
@@ -382,7 +384,11 @@ open class NSCell: NSObject {
     @ObjCMethod("isOpaque") func isOpaque() -> Bool { false }
     @ObjCMethod("userInterfaceLayoutDirection") func userInterfaceLayoutDirection() -> Int { 0 }
     @ObjCMethod("setUserInterfaceLayoutDirection:") func setUserInterfaceLayoutDirection(_ value: Int) {}
-    @ObjCMethod("setBaseWritingDirection:") func setBaseWritingDirection(_ value: Int) {}
+    @ObjCMethod("baseWritingDirection") func baseWritingDirection() -> Int { writingDirection }
+    @ObjCMethod("setBaseWritingDirection:") func setBaseWritingDirection(_ value: Int) {
+        writingDirection = value
+        changed()
+    }
     @ObjCMethod("copyWithZone:")
     func copy(zone: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer {
         // Another cell of the class, with the same values: a table's data
@@ -393,6 +399,7 @@ open class NSCell: NSObject {
     }
 
     func copyValues(to copy: NSCell) {
+        copy.writingDirection = writingDirection
         (copy.objectValue, copy.font, copy.alignment, copy.enabled, copy.editable, copy.selectable) =
             (objectValue, font, alignment, enabled, editable, selectable)
         (copy.bordered, copy.bezeled, copy.state, copy.image, copy.tag, copy.lineBreakMode, copy.wraps) =
