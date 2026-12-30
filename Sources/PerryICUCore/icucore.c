@@ -15,6 +15,7 @@
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 #define DARWIN_SYMBOL(name) __asm__("_" #name) __attribute__((visibility("default"), used))
 
@@ -61,11 +62,30 @@ static void *function(const char *name) {
     pthread_once(&once, load);
     char versioned[96];
     if (version) {
-        snprintf(versioned, sizeof versioned, "%s_%d", name, version);
+        int length = snprintf(versioned, sizeof versioned, "%s_%d", name, version);
+        if (length < 0 || (size_t)length >= sizeof versioned)
+            return NULL;
         name = versioned;
     }
     void *found = i18n ? dlsym(i18n, name) : NULL;
     return found ? found : (uc ? dlsym(uc, name) : NULL);
+}
+
+// .NET loads ICU at runtime, looking up the unversioned Darwin names
+// with dlsym. Only search the ICU C API families it uses, since dlsym
+// on a library handle also searches that library's dependencies.
+__attribute__((visibility("default")))
+void *perry_provider_symbol(const char *name) {
+    static const char *const prefixes[] = {
+        "_u_", "_ubrk_", "_ucal_", "_ucol_", "_ucurr_", "_udat_", "_udatpg_", "_uenum_",
+        "_uidna_", "_uldn_", "_uloc_", "_ulocdata_", "_unorm2_", "_unum_", "_ures_", "_usearch_"
+    };
+    if (name[0] != '_' || name[1] != 'u')
+        return NULL;
+    for (size_t i = 0; i < sizeof(prefixes) / sizeof(prefixes[0]); i++)
+        if (strncmp(name, prefixes[i], strlen(prefixes[i])) == 0)
+            return function(name + 1);
+    return NULL;
 }
 
 #define RESOLVE(type, name) \

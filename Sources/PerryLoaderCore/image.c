@@ -428,6 +428,10 @@ static bool macho_loadable(const char *path) {
 static bool ships_its_own(const char *path) {
     const char *base = strrchr(path, '/');
     base = base ? base + 1 : path;
+    // .NET's native support libraries share the prefix that provider
+    // lookup strips to "System", but are not versions of libSystem.
+    if (strncmp(base, "libSystem.", 10) == 0 && strstr(base, ".Native."))
+        return true;
     return (strncmp(base, "libcrypto.", 10) == 0 || strncmp(base, "libssl.", 7) == 0 ||
             strncmp(base, "libffi.", 7) == 0);
 }
