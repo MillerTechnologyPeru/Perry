@@ -3,6 +3,7 @@ import AndroidLogging
 #endif
 import CPerryFoundation
 import Glibc
+import Synchronization
 import PerryInterface
 import PerryObjCInterop
 
@@ -145,12 +146,40 @@ func log(_ message: String) {
     #endif
 }
 
+// The legacy NSLog hook receives UTF-8 bytes before the process banner
+// and newline are added. A callback may log or replace itself.
+private enum LogHook {
+    typealias Function = @convention(c) @Sendable (UnsafePointer<CChar>, UInt32, Int8) -> Void
+    static let function = Mutex<Function?>(nil)
+    static let active: pthread_key_t? = {
+        var key = pthread_key_t()
+        return pthread_key_create(&key, nil) == 0 ? key : nil
+    }()
+
+    static func write(_ message: String) {
+        guard let callback = function.withLock({ $0 }),
+              let length = UInt32(exactly: message.utf8.count),
+              let active, pthread_getspecific(active) == nil,
+              pthread_setspecific(active, UnsafeRawPointer(bitPattern: 1)) == 0 else {
+            log(message)
+            return
+        }
+        defer { pthread_setspecific(active, nil) }
+        message.withCString { callback($0, length, 1) }
+    }
+}
+
+@c(__NSSetLogCStringFunction)
+public func NSSetLogCStringFunction(_ callback: (@convention(c) @Sendable (UnsafePointer<CChar>, UInt32, Int8) -> Void)?) {
+    LogHook.function.withLock { $0 = callback }
+}
+
 /// NSLog's body, from the variadic entry point in variadic.S.
 @c
 public func perry_foundation_log(_ format: id?, _ arguments: UnsafeRawPointer?) {
     guard let arguments else { return }
     var darwin = DarwinArguments(arguments)
-    log(Format.string(Strings.value(of: format) ?? "", &darwin))
+    LogHook.write(Format.string(Strings.value(of: format) ?? "", &darwin))
 }
 
 /// void NSLogv(NSString *format, va_list args): a Darwin va_list is a

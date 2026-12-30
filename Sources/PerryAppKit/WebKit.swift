@@ -1480,6 +1480,36 @@ open class WebFrameView: NSView {
     @ObjCMethod("setAllowsScrolling:") func setAllowsScrolling(_ value: Bool) {}
 }
 
+/// An application may install its own history subclass. Keep explicitly
+/// supplied entries in memory, independently of WPE's navigation list.
+@ObjCClass("WebHistory")
+open class WebHistory: NSObject {
+    nonisolated(unsafe) private static var shared: NSObject?
+    private var items: [String: NSObject] = [:]
+
+    @ObjCMethod("init") public required override init() { super.init() }
+    @ObjCClassMethod("optionalSharedHistory") static func optionalSharedHistory() -> NSObject? { shared }
+    @ObjCClassMethod("setOptionalSharedHistory:") static func setOptionalSharedHistory(_ history: NSObject?) {
+        shared = history
+    }
+
+    @ObjCMethod("addItems:") func addItems(_ values: NSObject?) {
+        for item in values?.as(NSArray.self)?.elements ?? [] {
+            if let key = Calls.string(Send.object(item.objcObject, "URLString")) { items[key] = item }
+        }
+    }
+    @ObjCMethod("removeItems:") func removeItems(_ values: NSObject?) {
+        for item in values?.as(NSArray.self)?.elements ?? [] {
+            if let key = Calls.string(Send.object(item.objcObject, "URLString")) { items[key] = nil }
+        }
+    }
+    @ObjCMethod("removeAllItems") func removeAllItems() { items.removeAll() }
+    @ObjCMethod("itemForURL:") func itemForURL(_ url: NSObject?) -> NSObject? {
+        guard let key = Calls.string(Send.object(url?.objcObject, "absoluteString")) else { return nil }
+        return items[key]
+    }
+}
+
 /// A web view's settings: kept where they are read, otherwise accepted. They
 /// change nothing yet, since WPE's settings are made with the page.
 @ObjCClass("WebPreferences")
@@ -1875,6 +1905,31 @@ open class WebView: NSView {
     private var javaScriptURLsAllowed = true
     @ObjCMethod("_setJavaScriptURLsAreAllowed:") func setJavaScriptURLsAllowed(_ value: Bool) { javaScriptURLsAllowed = value }
     @ObjCMethod("_javaScriptURLsAreAllowed") func allowsJavaScriptURLs() -> Bool { javaScriptURLsAllowed }
+    // Application-provided MIME handlers are distinct from types
+    // WebKit treats as HTML. Class objects live for the process lifetime.
+    nonisolated(unsafe) private static var handlers: [String: (ObjCClass, ObjCClass)] = [:]
+
+    @ObjCClassMethod("registerViewClass:representationClass:forMIMEType:")
+    static func registerViewClass(_ view: ObjCClass?, representation: ObjCClass?, type: String?) {
+        guard let view, let representation, let type, !type.isEmpty else { return }
+        handlers[type.lowercased()] = (view, representation)
+    }
+
+    @ObjCClassMethod("canShowMIMEType:")
+    static func canShowMIMEType(_ type: String?) -> Bool {
+        guard let type = type?.lowercased() else { return false }
+        return handlers[type] != nil || canShowMIMETypeAsHTML(type)
+    }
+
+    @ObjCClassMethod("_viewClass:andRepresentationClass:forMIMEType:allowingPlugins:")
+    static func getHandler(_ view: UnsafeMutableRawPointer?, representation: UnsafeMutableRawPointer?,
+                           type: String?, allowingPlugins: Bool) -> Bool {
+        guard let type, let pair = handlers[type.lowercased()] else { return false }
+        view?.storeBytes(of: pair.0.pointer, as: UnsafeMutableRawPointer.self)
+        representation?.storeBytes(of: pair.1.pointer, as: UnsafeMutableRawPointer.self)
+        return true
+    }
+
     @ObjCClassMethod("canShowMIMETypeAsHTML:")
     static func canShowMIMETypeAsHTML(_ type: String?) -> Bool {
         guard let type = type?.lowercased() else { return false }
