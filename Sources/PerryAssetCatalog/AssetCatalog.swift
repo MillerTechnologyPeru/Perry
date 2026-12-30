@@ -482,15 +482,18 @@ public final class CompiledAssetCatalog {
         let depth = gray ? 2 : 4
         var raw: [UInt8] = []
         if compression == 11 {
-            // Deepmap2 also stores unfiltered pixels as a single LZFSE
-            // stream. Other variants have a different layout and predictor.
             let header = data.lowerBound + 32
             guard version == 0, count >= 32, count <= data.count - 16,
                   le32(data.lowerBound + 20) == depth,
                   bytes[header..<(header + 4)].elementsEqual("dmp2".utf8),
                   bytes[header + 5] == 1, bytes[header + 6] == 10, Int(bytes[header + 7]) == depth,
-                  Int(le16(header + 8)) == width, Int(le16(header + 10)) == height,
                   width <= 32768, height <= 32768, width * height <= 64 * 1024 * 1024 else { return nil }
+            // Version zero can contain predictor tiles just like version two.
+            // Only unfiltered images use the whole image as one raw stream.
+            if bytes[header + 4] == 2 {
+                return deepmap(data, version: version, count: count, width: width, height: height)
+            }
+            guard Int(le16(header + 8)) == width, Int(le16(header + 10)) == height else { return nil }
             let length = le32(header + 12)
             let expected = width * height * depth
             guard length > 0, length <= count - 32,
