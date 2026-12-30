@@ -1439,6 +1439,17 @@ open class NSTextView: NSText {
         textChanged()
     }
 
+    // A program can load a document into a read-only text view. Decode
+    // first so an unreadable file leaves both text and selection intact.
+    @ObjCMethod("readRTFDFromFile:")
+    func readRTFD(fromFile path: String?) -> Bool {
+        guard let path, let storage, let value = NSAttributedString.readRichTextFile(path) else { return false }
+        storage.setAttributedString(value)
+        textChanged()
+        setSelectedRange(NSRange(location: 0, length: 0))
+        return true
+    }
+
     @ObjCMethod("replaceCharactersInRange:withRTF:")
     func replaceCharacters(in range: NSRange, withRTF data: NSObject?) {
         guard let data, let storage, let cls = Classes.named("NSAttributedString") else { return }
