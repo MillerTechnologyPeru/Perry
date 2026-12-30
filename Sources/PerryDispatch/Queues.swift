@@ -14,7 +14,11 @@ import Darwin
 /// blocks and pops it when the blocks that follow arrive after a gap or it has
 /// held objects for a while, which is where a drain would have ended.
 enum DrainPool {
+    typealias Cleanup = @convention(c) () -> Void
+
     private final class State {
+        var active = false
+        var releaseDrawable: Cleanup?
         var pool: UnsafeMutableRawPointer?
         var touched: UInt64 = 0
         var born: UInt64 = 0
@@ -46,6 +50,14 @@ enum DrainPool {
         return state
     }
 
+    // Only asynchronous worker items have a boundary at which a pooled
+    // thread can give up a drawable. A synchronous call borrows its caller.
+    static func onReturn(_ cleanup: Cleanup) {
+        guard let raw = pthread_getspecific(key) else { return }
+        let state = Unmanaged<State>.fromOpaque(raw).takeUnretainedValue()
+        if state.active { state.releaseDrawable = cleanup }
+    }
+
     static func run<Result>(_ body: () -> Result) -> Result {
         // MainQueue.drain owns the main queue's pool. A worker pool left
         // on the main thread could pop a caller's pool during a modal loop.
@@ -61,9 +73,24 @@ enum DrainPool {
             state.pool = ObjCRuntime.poolFunctions.push()
             state.born = start
         }
-        defer { state.touched = now() }
+        let outer = state.active
+        state.active = true
+        defer {
+            state.active = outer
+            if !outer {
+                let release = state.releaseDrawable
+                state.releaseDrawable = nil
+                release?()
+            }
+            state.touched = now()
+        }
         return body()
     }
+}
+
+@_cdecl("perry_dispatch_release_drawable_on_return")
+public func releaseDrawableOnReturn(_ cleanup: @convention(c) () -> Void) {
+    DrainPool.onReturn(cleanup)
 }
 
 // Queues: each Darwin queue stands for a Linux queue, which does the work.
