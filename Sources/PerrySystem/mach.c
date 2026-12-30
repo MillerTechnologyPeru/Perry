@@ -2400,12 +2400,15 @@ kern_return_t darwin_mach_port_set_attributes(mach_port_t task, mach_port_t name
     return result;
 }
 
+static void unpublish_port(mach_port_t name);
+
 static void destroy_port(mach_port_t name) {
     pthread_mutex_lock(&ports_lock);
     struct port *port = find_port(name);
     if (port) {
         for (uint32_t i = 0; i < port->count; i++)
             free(port->queue[(port->head + i) % PORT_QUEUE_MAX].bytes);
+        unpublish_port(name);
         port->live = false;
         if (port->memory_fd >= 0)
             close(port->memory_fd);
@@ -2927,28 +2930,52 @@ static void registry_path(char *path, size_t size, const char *name) {
     path[length] = 0;
 }
 
-static char *published[64];
-static int published_count;
+// Guarded by ports_lock. The bootstrap check-in lock serializes
+// publishers. A destroyed port frees its slot before its name can recur.
+static struct {
+    mach_port_t port;
+    char path[512];
+} published[64];
+static size_t published_count;
+static pthread_once_t cleanup_once = PTHREAD_ONCE_INIT;
+
+static void unpublish_port(mach_port_t name) {
+    for (size_t i = 0; i < published_count; i++) {
+        if (published[i].port != name) continue;
+        unlink(published[i].path);
+        published[i] = published[--published_count];
+        return;
+    }
+}
 
 static void unpublish_all(void) {
-    for (int i = 0; i < published_count; i++)
-        unlink(published[i]);
+    pthread_mutex_lock(&ports_lock);
+    while (published_count)
+        unlink(published[--published_count].path);
+    pthread_mutex_unlock(&ports_lock);
 }
+
+static void register_cleanup(void) { atexit(unpublish_all); }
 
 // 0 once published, 1101 if another live process has the name.
 int perry_mach_publish(const char *name, mach_port_t port) {
     if (!ipc_start())
         return 1107;
-    uint32_t serial = 0;
-    pthread_mutex_lock(&ports_lock);
-    struct port *p = find_port(port);
-    if (p)
-        serial = p->serial;
-    pthread_mutex_unlock(&ports_lock);
-    if (!serial)
-        return 1107;
     char path[512], temporary[560];
     registry_path(path, sizeof(path), name);
+    pthread_mutex_lock(&ports_lock);
+    struct port *p = find_port(port);
+    uint32_t serial = p ? p->serial : 0;
+    for (size_t i = 0; i < published_count; i++) {
+        if (strcmp(path, published[i].path) == 0) {
+            pthread_mutex_unlock(&ports_lock);
+            return 1101;
+        }
+    }
+    bool full = published_count == sizeof(published) / sizeof(published[0]);
+    pthread_mutex_unlock(&ports_lock);
+    if (!serial || full)
+        return 1107;
     char directory[512];
     snprintf(directory, sizeof(directory), "%s/perry-mach-%u", registry_root(), (unsigned)getuid());
     mkdir(directory, 0700);
@@ -2958,9 +2985,13 @@ int perry_mach_publish(const char *name, mach_port_t port) {
         return 1107;
     fprintf(file, "%d %u\n", (int)getpid(), serial);
     fclose(file);
-    int result = 0;
+    int result = 1107;
     for (int attempt = 0; attempt < 2; attempt++) {
-        if (link(temporary, path) == 0)
+        if (link(temporary, path) == 0) {
+            result = 0;
+            break;
+        }
+        if (errno != EEXIST || attempt != 0)
             break;
         FILE *old = fopen(path, "r");
         int pid = 0;
@@ -2976,16 +3007,24 @@ int perry_mach_publish(const char *name, mach_port_t port) {
         unlink(path);
     }
     unlink(temporary);
-    if (result == 0 && published_count < 64) {
-        if (published_count == 0)
-            atexit(unpublish_all);
-        published[published_count++] = strdup(path);
+    if (result == 0) {
+        pthread_once(&cleanup_once, register_cleanup);
+        pthread_mutex_lock(&ports_lock);
+        p = find_port(port);
+        if (p && p->serial == serial) {
+            published[published_count].port = port;
+            strcpy(published[published_count++].path, path);
+        } else {
+            unlink(path);
+            result = 1107;
+        }
+        pthread_mutex_unlock(&ports_lock);
     }
     return result;
 }
 
-// The port of a service another process published, a stub of it; 0 if there
-// is none or its process has gone.
+// ipc_stub returns the original port for a local service and a send
+// stub for a service in another process.
 mach_port_t perry_mach_lookup(const char *name) {
     char path[512];
     registry_path(path, sizeof(path), name);
