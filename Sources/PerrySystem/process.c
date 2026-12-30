@@ -830,6 +830,12 @@ int darwin_sysctlbyname(const char *name, void *old, size_t *old_length, const v
         return sysctl_value(old, old_length, &bytes, sizeof(bytes));
     }
     if (strcmp(name, "hw.pagesize") == 0) {
+        // Darwin's sysctl_io_number also accepts an exact int-sized
+        // destination for a representable quad. Size probes still report 8.
+        if (old && old_length && *old_length == sizeof(int32_t)) {
+            int32_t size = PERRY_PAGE_SIZE;
+            return sysctl_value(old, old_length, &size, sizeof(size));
+        }
         int64_t size = PERRY_PAGE_SIZE;
         return sysctl_value(old, old_length, &size, sizeof(size));
     }
