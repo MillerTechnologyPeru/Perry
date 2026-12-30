@@ -286,7 +286,10 @@ open class NSSearchField: NSTextField {
     @ObjCMethod("searchMenuTemplate")
     func searchMenuTemplate() -> NSObject? { Send.object(cellObject?.objcObject, "searchMenuTemplate").map(NSObject.init) }
     @ObjCMethod("searchTextBounds") func searchTextBounds() -> CGRect { fieldCell?.titleRect(forBounds: bounds) ?? bounds }
-    @ObjCMethod("searchButtonBounds") func searchButtonBounds() -> CGRect { CGRect(x: 4, y: 0, width: 16, height: bounds.height) }
+    @ObjCMethod("searchButtonBounds") func searchButtonBounds() -> CGRect {
+        cellObject?.as(NSSearchFieldCell.self)?.searchButtonRect(forBounds: bounds) ??
+            CGRect(x: 4, y: 0, width: 16, height: bounds.height)
+    }
     @ObjCMethod("cancelButtonBounds") func cancelButtonBounds() -> CGRect { CGRect(x: bounds.width - 20, y: 0, width: 16, height: bounds.height) }
 
     /// Search sessions follow transitions between empty and nonempty text,
@@ -312,6 +315,13 @@ open class NSSearchField: NSTextField {
 
     @ObjCMethod("mouseDown:")
     override func mouseDown(_ event: NSObject?) {
+        if let event = event?.as(NSEvent.self), let menu = cellObject?.as(NSSearchFieldCell.self)?.searchOptions,
+           searchButtonBounds().contains(convert(event.locationInWindow, from: nil)) {
+            guard isEnabled() else { return }
+            let anchor = CGPoint(x: bounds.minX, y: flipped ? bounds.maxY : bounds.minY)
+            MenuTracking.popUp(menu, positioning: nil, at: anchor, in: self)
+            return
+        }
         if let event = event?.as(NSEvent.self), !controlStringValue().isEmpty,
            cancelButtonBounds().contains(convert(event.locationInWindow, from: nil)) {
             guard isEnabled(), fieldCell?.editable == true else { return }
