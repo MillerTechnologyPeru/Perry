@@ -1141,15 +1141,21 @@ open class NSAlert: NSObject {
         // the complete alert, including the error itself, in the body.
         let title = DesktopMenus.appName
         let message = Self.wrapped([messageText, informativeText].filter { !$0.isEmpty }.joined(separator: "\n\n"))
+        // On X11, SDL can count a borderless parent's root offset twice,
+        // placing the entire modal dialog outside the display. Let SDL
+        // center it on the display for these windows.
+        let key = Windows.key
+        let borderless = (key?.styleMask ?? 0) & StyleMask.titled == 0
+        let parent = SDL.currentVideoDriver == "x11" && borderless ? nil : key?.sdlWindow
         guard !titles.isEmpty else {
-            try? SDL.showSimpleMessageBox(flags: flags, title: title, message: message, window: Windows.key?.sdlWindow)
+            try? SDL.showSimpleMessageBox(flags: flags, title: title, message: message, window: parent)
             return 1000
         }
         let cancel = titles.firstIndex { $0 == "Cancel" }
         let chosen: Int??
         do {
             chosen = try SDL.showMessageBox(flags: flags, title: title, message: message, buttons: titles,
-                                            escapeIndex: cancel, window: Windows.key?.sdlWindow)
+                                            escapeIndex: cancel, window: parent)
         } catch {
             appKitWarning("alert: not shown: \(error)")
             chosen = nil

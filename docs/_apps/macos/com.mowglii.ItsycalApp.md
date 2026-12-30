@@ -320,6 +320,25 @@ reports:
     level: 3
     source: body
     notes: EKEventStore now loads with restricted access. Calendar navigation works with empty event queries. Reading and writing events remain unavailable.
+  - pr: 1083
+    date: 2026-12-30
+    perry: "19f1ed9e"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 3
+    source: body
+    notes: Add Event shows a visible calendar access alert. Return dismissed it and Go to Date opened afterward. Calendar access remains restricted.
 ---
 
 ## December 29
@@ -536,3 +555,13 @@ The field showed `02/29/2028` and Return selected February 29.
 The separate x86_64 eventkit_access fixture checked completion of all four
 authorization requests and empty queries. Calendar sync, event editing,
 alarms and recurrence remain unsupported.
+
+
+## Calendar access alert in #1083
+
+On an isolated 1600×900 Xvfb display without a window manager, I opened
+the pinned calendar at the right edge and clicked the plus button.
+The 621×212 access alert previously opened at x=2601, entirely off screen.
+With the updated AppKit it appeared at (489, 229). I focused the alert
+and pressed Return, then focused the calendar and opened Go to Date
+with Command-Shift-T. Event creation remains unavailable.
