@@ -24,6 +24,23 @@ open class NSPopUpButton: NSButton {
     @ObjCMethod("initWithCoder:")
     public required init(coder: NSObject?) { super.init(coder: coder) }
 
+    // The cell centers a single line in its bezel. Auto Layout may
+    // request the baseline before assigning the control its first frame.
+    private var titleHeight: CGFloat { frame.height > 0 ? frame.height : intrinsicContentSize().height }
+
+    @ObjCMethod("firstBaselineOffsetFromTop")
+    override func firstBaselineOffsetFromTop() -> CGFloat {
+        guard let cell = popUpCell else { return super.firstBaselineOffsetFromTop() }
+        let font = cell.effectiveFont
+        return (titleHeight - Text.lineHeight(font)) / 2 + Text.ascent(font)
+    }
+
+    @ObjCMethod("baselineOffsetFromBottom")
+    override func baselineOffsetFromBottom() -> CGFloat {
+        guard popUpCell != nil else { return super.baselineOffsetFromBottom() }
+        return titleHeight - firstBaselineOffsetFromTop()
+    }
+
     var items: [NSMenuItem] { popUpCell?.items ?? [] }
 
     @ObjCMethod("menu") func popUpMenu() -> NSObject? { popUpCell?.menu }

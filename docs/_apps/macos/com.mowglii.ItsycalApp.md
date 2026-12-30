@@ -108,6 +108,28 @@ reports:
     level: 3
     source: body
     notes: Changing weekday highlights in Appearance updates the open calendar without a relaunch. Verified weekend, cleared and Wednesday selections. EventKit remains unavailable.
+  - pr: 1017
+    date: 2026-12-29
+    perry: "9ac2802e"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_OBJC_UNRECOGNIZED=continue"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    level: 3
+    source: body
+    notes: Pop-up titles in General align with their labels. Switching the first weekday to Monday updates the open calendar and persists across month navigation. EventKit remains unavailable.
 ---
 
 ## December 29
@@ -167,3 +189,16 @@ the shading. Selecting Wednesday shaded only that column, all in one
 process. Itsycal writes the weekday mask to standard user defaults and
 reads it through a controller binding. The binding now observes direct
 writes to the underlying key.
+
+## General settings in #1017
+
+On the Intel slice, the First day of week and Event list shows labels
+previously sat above the selected values. The latter label overlapped
+the calendar access notice. Both now align with their pop-up titles in
+the same 285 × 472 window.
+
+With the calendar pinned, changing Sunday to Monday immediately moved
+December 1, 2026 to the second column. Advancing to January 2027 kept
+Monday first and placed January 1 under Friday. The test used a private
+session bus and Xvfb. The calendar access notice remains visible and
+calendar events could not be tested.
