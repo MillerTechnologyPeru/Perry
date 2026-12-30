@@ -280,6 +280,7 @@ open class NSMenu: NSObject {
         MenuTracking.popUp(menu, positioning: nil, at: point, in: view)
     }
     @ObjCMethod("cancelTracking") func cancelTracking() {}
+    @ObjCMethod("cancelTrackingWithoutAnimation") func cancelTrackingWithoutAnimation() { cancelTracking() }
     /// Private: the same.
     @ObjCMethod("_cancelMenuTracking") func cancelMenuTracking() { cancelTracking() }
     @ObjCMethod("setShowsStateColumn:") func setShowsStateColumn(_ value: Bool) {}
