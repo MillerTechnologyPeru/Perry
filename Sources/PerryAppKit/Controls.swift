@@ -733,6 +733,9 @@ open class NSTextField: NSControl {
         if !editable, let cell = field.fieldCell {
             (cell.editable, cell.selectable, cell.bezeled, cell.bordered, cell.drawsBackground) = (false, false, false, false, false)
             cell.wraps = wrapping
+            // A single-line label should keep its intrinsic height when a
+            // fixed window resizes around changing content below it.
+            if !wrapping { field.hugging[1] = 750 }
             cell.lineBreakMode = wrapping ? 0 : 2
         }
         field.sizeToFit()
