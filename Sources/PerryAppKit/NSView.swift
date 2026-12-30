@@ -1242,14 +1242,20 @@ open class NSView: NSResponder {
     @ObjCMethod("layout") func layout() { Layout.apply(self) }
     @ObjCMethod("layoutSubtreeIfNeeded")
     func layoutSubtreeIfNeeded() {
+        // NSWindow brackets layout for its content controller. Independently
+        // managed child views also need their controller's layout callbacks.
+        let owner = needsLayout ? owningController : nil
+        let nested = owner === window?.contentViewControllerObject ? nil : owner
         if needsLayout {
             needsLayout = false
+            if let nested { Send.void(nested.objcObject, "viewWillLayout") }
             Send.void(objcObject, "layout")
         }
         // Some older views maintain their own layout and drawing caches
         // through the informal -layoutIfNeeded hook.
         if Send.responds(objcObject, "layoutIfNeeded") { Send.void(objcObject, "layoutIfNeeded") }
         for subview in subviews { subview.layoutSubtreeIfNeeded() }
+        if let nested { Send.void(nested.objcObject, "viewDidLayout") }
     }
     /// Where a view adds the constraints it makes itself; subclasses call
     /// super's.
