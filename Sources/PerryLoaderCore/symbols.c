@@ -213,6 +213,13 @@ static bool lookup_in_dependency(perry_loader *loader, perry_dependency *dep, co
         if (dep->swift_additions && strncmp(name, "_$s", 3) == 0 &&
             perry_exports_lookup(loader, dep->swift_additions, name, out, depth + 1))
             return true;
+        // Older Foundation overlays expose NSSet's variadic Any initializer
+        // only under its array-literal label. Both take the same Swift [Any]
+        // and metatype. Prefer the exact export whenever it exists.
+        if (strcmp(name, "_$sSo5NSSetC10FoundationE7objectsABypd_tcfC") == 0 &&
+            dep->image->install_name && strstr(dep->image->install_name, "libswiftFoundation.dylib") &&
+            perry_exports_lookup(loader, dep->image, "_$sSo5NSSetC10FoundationE12arrayLiteralABypd_tcfC", out, depth + 1))
+            return true;
         // The other way round: a runtime whose CoreFoundation overlay
         // predates the move (Swift 5.0's, an x86_64 Mac app's) has CGFloat
         // in its CoreGraphics overlay alone, where a program built since

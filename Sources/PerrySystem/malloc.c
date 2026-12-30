@@ -313,7 +313,14 @@ static void *zone_memalign(darwin_malloc_zone *zone, size_t alignment, size_t si
 }
 
 static void zone_free_definite_size(darwin_malloc_zone *zone, void *ptr, size_t size) { (void)zone; (void)size; free(ptr); }
-static size_t zone_pressure_relief(darwin_malloc_zone *zone, size_t goal) { (void)zone; (void)goal; return 0; }
+static size_t zone_pressure_relief(darwin_malloc_zone *zone, size_t goal) {
+    (void)zone; (void)goal;
+#ifdef __GLIBC__
+    malloc_trim(0);
+#endif
+    // glibc reports only whether it released pages, not their byte count.
+    return 0;
+}
 
 /// malloc_introspection_t's first fields, which programs that copy a zone
 /// (Chromium's allocator shim does) read: nothing is enumerated or locked.
@@ -379,6 +386,28 @@ darwin_malloc_zone *darwin_malloc_default_purgeable_zone(void) { return &default
 static uintptr_t registered_zones[ZONE_LIMIT] = { (uintptr_t)&default_zone };
 static unsigned registered_count = 1;
 static pthread_rwlock_t registered_lock = PTHREAD_RWLOCK_INITIALIZER;
+
+// The optional pressure relief callback was added in zone version 8.
+static size_t relieve_zone(darwin_malloc_zone *zone, size_t goal) {
+    return zone->version >= 8 && zone->pressure_relief ? zone->pressure_relief(zone, goal) : 0;
+}
+
+size_t darwin_malloc_zone_pressure_relief(darwin_malloc_zone *zone, size_t goal) DARWIN_SYMBOL(malloc_zone_pressure_relief);
+size_t darwin_malloc_zone_pressure_relief(darwin_malloc_zone *zone, size_t goal) {
+    if (zone) return relieve_zone(zone, goal);
+    // A zero goal asks every allocator to release as much as it can.
+    size_t total = 0;
+    pthread_rwlock_rdlock(&registered_lock);
+    for (unsigned i = 0; i < registered_count; i++) {
+        darwin_malloc_zone *current = (darwin_malloc_zone *)registered_zones[i];
+        if (!current) continue;
+        size_t released = relieve_zone(current, goal ? goal - total : 0);
+        total = released > SIZE_MAX - total ? SIZE_MAX : total + released;
+        if (goal && total >= goal) break;
+    }
+    pthread_rwlock_unlock(&registered_lock);
+    return total;
+}
 
 /// A task's zones, as addresses: this process's. The reader, for another
 /// task's memory, isn't needed.

@@ -75,6 +75,30 @@ reports:
     level: 2
     source: body
     notes: Telegram opens the QR and phone sign-in screens without a proc_pidinfo fallback. A missing glyph remains in the phone prompt.
+  - pr: 1038
+    date: 2026-12-29
+    perry: "56855bb8"
+    platform: macos
+    cpu: x86_64
+    app_version: "13.5.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: QR and phone sign-in screens open with default error handling. The phone prompt renders without a box at the line break. Sign-in and messaging remain untested.
 ---
 
 The Intel slice of the native macOS download from telegram.org (build
@@ -110,3 +134,17 @@ the Swift initializer for `NSSet`.
 The offline window displayed QR instructions and a spinner. Clicking
 “Log in by phone number” opened the phone form. No account information
 was entered. Authentication and messaging remain untested.
+
+## Intel phone prompt in #1038
+
+Tested Telegram 13.5.0 offline in a fresh profile under Xvfb with the
+macOS runtime from the run above. Neither function nor selector
+continuation was enabled. The QR instructions appeared with a spinner.
+Clicking “Log in by phone number” opened the phone form. The English
+prompt broke after “country code” without a visible box. Clicking
+“Log in by QR Code” returned to the instructions.
+
+The log showed no unimplemented calls or unrecognized selectors during
+this sequence. The country selector did not open on the test click.
+No phone number or account information was entered. The test did not
+cover authentication, keychain persistence or messages.
