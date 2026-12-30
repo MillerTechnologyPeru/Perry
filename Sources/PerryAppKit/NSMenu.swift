@@ -70,6 +70,7 @@ open class NSMenu: NSObject {
         guard let coder else { return }
         let decoded = Coder(coder: coder)
         title = decoded.string("NSTitle") ?? ""
+        autoenablesItems = !decoded.bool("NSNoAutoenable")
         for item in decoded.array("NSMenuItems") {
             guard let item = item.as(NSMenuItem.self) else { continue }
             items.append(item)
