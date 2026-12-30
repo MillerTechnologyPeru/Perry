@@ -50,6 +50,29 @@ reports:
     level: 1
     source: body
     notes: PyObjC now imports AppKit. VanillaGroupViewSubclass fails to register because draggingEnded has a different return type. No editor window opened.
+  - pr: 1183
+    date: 2026-12-30
+    perry: "82efa7f1"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.6"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_LIBRARY_PATH=<local providers including Quartz>:<debug build>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_APPKIT_OPEN=<path to Ring.ufo>"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 1
+    source: body
+    notes: The app imports Vanilla and NSRulerMarker and reaches SearchKit setup. SKIndexCreateWithMutableData is unavailable. No font editor opened.
 ---
 
 Launched the Intel slice of [RoboFont 4.6](https://robofont.com/download/)
@@ -76,3 +99,17 @@ The bundled Vanilla library declares a Boolean result for `draggingEnded:`.
 Perry's NSView reports a void result. PyObjC raises `BadPrototypeError`
 when registering `VanillaGroupViewSubclass`. The fatal alert remains,
 and opening, editing and saving a font are still unverified.
+
+### Intel launch with Quartz and ruler markers
+
+Retested the unmodified 4.6 app offline with Ring.ufo. Leaving the optional
+`draggingEnded:` method to destination subclasses lets PyObjC register
+Vanilla's views. Loading Perry's Quartz provider gets past ImageKit.
+A Rust extension then called `pthread_equal` with an all-ones thread
+handle. Comparing that value without accessing a thread header avoids
+the crash.
+
+The app now imports `NSRulerMarker` and starts loading its scripting
+window. CoreServices raises `AttributeError` for
+`SKIndexCreateWithMutableData` during SearchKit setup. The fatal alert
+still appears. Opening, editing and saving the font remain unverified.
