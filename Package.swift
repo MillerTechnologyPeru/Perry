@@ -347,7 +347,7 @@ let package = Package(
         // libxar, Linux's, opened at run time.
         .target(name: "PerryXar", dependencies: ["CPerryWrapped"]),
         // libcurl, Linux's, opened at run time.
-        .target(name: "PerryCurl", dependencies: ["CPerryWrapped"]),
+        .target(name: "PerryCurl", dependencies: ["CPerryWrapped", "PerryInterface"]),
         .target(name: "PerryCUPS", dependencies: ["CPerryWrapped"]),
         .target(name: "PerryExpat", dependencies: ["CPerryWrapped"], linkerSettings: [.linkedLibrary("expat")]),
         .target(name: "PerryCrypto", linkerSettings: [.linkedLibrary("crypto")]),
