@@ -181,7 +181,12 @@ final class _PerryBinding: NSObject {
         if applySpecially(value, to: target) { return }
         switch name {
         case "value":
-            if target.responds(to: "setObjectValue:") {
+            if target.as(NSMenuItem.self) != nil {
+                // Menu items display the bound value as their checkmark.
+                // Keep the signed mixed state and leave missing values alone.
+                guard let value, value.responds(to: "integerValue") else { return }
+                send(receiver, "setState:", int: Send.integer(value.objcObject, "integerValue"))
+            } else if target.responds(to: "setObjectValue:") {
                 Send.void(receiver, "setObjectValue:", value?.objcObject)
             } else {
                 assign(target, value)
@@ -223,8 +228,7 @@ final class _PerryBinding: NSObject {
     }
 
     /// Sets the bound value through the receiver's setter for the binding's
-    /// name; a receiver with none (a menu item's "value", say) keeps what it
-    /// has, as AppKit's binders do for names they don't apply.
+    /// name. Receivers without a matching setter keep their current value.
     private func assign(_ target: NSObject, _ value: NSObject?) {
         let setter = "set" + name.prefix(1).uppercased() + name.dropFirst() + ":"
         if target.responds(to: setter) {
