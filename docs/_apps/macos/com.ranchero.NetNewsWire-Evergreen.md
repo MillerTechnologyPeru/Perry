@@ -320,6 +320,29 @@ reports:
     level: 4
     source: body
     notes: Return submitted the Add Feed URL. The new subscription and its article remained available after restarting with the feed XML offline.
+  - pr: 1099
+    date: 2026-12-30
+    perry: "05ef0405"
+    platform: macos
+    cpu: x86_64
+    app_version: "7.2.1"
+    hardware: x86_64 cloud VM
+    resolution: "1600x1000"
+    os: Debian 13
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_URL_TRACE=1"
+      - "NO_PROXY=127.0.0.1,192.0.2.1"
+    level: 4
+    source: body
+    notes: The sidebar and timeline now start below the toolbar. The first story was visible and clickable in both a fresh profile and the saved two-feed profile.
 ---
 
 The earlier x86_64 runs use the release from GitHub, a universal binary, in the
@@ -451,3 +474,18 @@ and the complete body without fetching the feed again. Subscriptions.opml
 contained each feed once and SQLite's integrity check passed.
 
 The Preferences crash from #1087 remains unresolved.
+
+## First rows below the toolbar (#1099)
+
+I tested the x86_64 reader with an isolated local RSS feed and a copy
+of the two-feed profile from #1098. Previously the toolbar obscured
+the account headings and the first story title. The sidebar now starts
+38 pixels lower and the timeline starts 33 pixels lower because its
+container already leaves five pixels above it.
+
+In the fresh profile I selected Local news and clicked the first story,
+“Riverside trail opens on Friday”. The body appeared and the unread count
+fell from three to two. In the saved profile both account headings were
+visible. I selected Studio news and opened “Studio opens Friday” from
+the top row with the feed XML still offline. The reading pane showed
+the complete cached article. The Preferences issue from #1087 remains.
