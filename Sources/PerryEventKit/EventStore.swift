@@ -181,7 +181,7 @@ open class EKRecurrenceRule: NSObject {
     var rule: ICalendar.Rule?
 
     @ObjCMethod("init") public required override init() { super.init() }
-    @ObjCMethod("frequency") func frequency() -> Int { rule?.weekly == true ? 1 : 0 }
+    @ObjCMethod("frequency") func frequency() -> Int { rule?.frequency.rawValue ?? 0 }
     @ObjCMethod("interval") func interval() -> Int { rule?.interval ?? 1 }
     @ObjCMethod("recurrenceEnd") func recurrenceEnd() -> EKRecurrenceEnd? {
         guard let rule else { return nil }
