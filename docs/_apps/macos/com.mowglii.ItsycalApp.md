@@ -339,6 +339,25 @@ reports:
     level: 3
     source: body
     notes: Add Event shows a visible calendar access alert. Return dismissed it and Go to Date opened afterward. Calendar access remains restricted.
+  - pr: 1086
+    date: 2026-12-30
+    perry: "5c884811"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 3
+    source: body
+    notes: General, Appearance and About show their toolbar icons. Both pane changes worked. Calendar access remains restricted.
 ---
 
 ## December 29
@@ -565,3 +584,18 @@ The 621×212 access alert previously opened at x=2601, entirely off screen.
 With the updated AppKit it appeared at (489, 229). I focused the alert
 and pressed Return, then focused the calendar and opened Go to Date
 with Command-Shift-T. Event creation remains unavailable.
+
+
+## Preferences toolbar in #1086
+
+On an isolated X11 display with networking disabled and a fresh profile,
+I opened the pinned calendar and pressed Command-Comma. Previously the
+toolbar showed text in place of the Appearance and About icons.
+With version-zero Deepmap2 predictor decoding, all three icons appeared.
+Clicking Appearance displayed the calendar options and clicking About
+showed Itsycal 0.15.15 (2400). Some symbols next to links in About
+still appear as empty squares. Calendar access remains restricted.
+
+I compared the three decoded preferences images at 1× and 2× with the
+PNGs in the Itsycal source tree. Alpha matched exactly. Premultiplied
+color channels differed by at most one on a scale of 0 to 255.
