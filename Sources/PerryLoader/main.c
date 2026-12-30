@@ -518,6 +518,19 @@ int main(int argc, char **argv) {
         env_count++;
     char **app_argv = calloc((size_t)app_argc + 1 + env_count + 1 + 2, sizeof(char *));
     app_argv[0] = (char *)executable;
+    // A command can use the link that launched it to locate its environment
+    // (Python looks for pyvenv.cfg). Keep the resolved image for dyld.
+    struct stat entry;
+    if (!has_bundle && lstat(target, &entry) == 0 && S_ISLNK(entry.st_mode)) {
+        if (target[0] == '/') {
+            app_argv[0] = argv[i];
+        } else {
+            char directory[PATH_MAX];
+            if (getcwd(directory, sizeof(directory)) &&
+                asprintf(&app_argv[0], "%s/%s", directory, target) < 0)
+                perry_fatal("out of memory");
+        }
+    }
     for (int k = 1; k < app_argc; k++)
         app_argv[k] = argv[i + k];
     char **app_envp = app_argv + app_argc + 1;
