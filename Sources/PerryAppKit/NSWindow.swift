@@ -378,7 +378,7 @@ open class NSWindow: NSResponder {
     /// The height of the strips above the content view: the window is that
     /// much taller than the content view, which keeps its size.
     var appliedChrome: CGFloat = 0
-    private var toolbarOverlay: CGFloat = 0
+    private(set) var toolbarOverlay: CGFloat = 0
     /// The part of it that is the menu strip.
     private var appliedMenuStrip: CGFloat = 0
     /// The view -enterFullScreenMode:withOptions: put in full screen.
@@ -592,6 +592,7 @@ open class NSWindow: NSResponder {
         let toolbarStrip = wantsToolbar ? ToolbarView.height : 0
         let menuStrip = wantsMenu ? MenuBarView.height : 0
         let tabStrip = wantsTabs ? WindowTabBar.height : 0
+        let previousOverlay = toolbarOverlay
         toolbarOverlay = styleMask & StyleMask.fullSizeContentView != 0 ? toolbarStrip : 0
         let delta = toolbarStrip - toolbarOverlay + menuStrip + tabStrip - appliedChrome
         if delta != 0 {
@@ -618,6 +619,18 @@ open class NSWindow: NSResponder {
         }
         let contentHeight = frame.height - appliedChrome
         contentView?.setFrame(CGRect(x: 0, y: 0, width: frame.width, height: contentHeight))
+        // A full-size content view keeps its frame when the toolbar
+        // appears or disappears, so the scroll views get no resize.
+        if previousOverlay != toolbarOverlay, let contentView {
+            func updateInsets(_ view: NSView) {
+                if let scroll = view.as(NSScrollView.self) {
+                    scroll.updateToolbarInset()
+                } else {
+                    for child in view.subviews { updateInsets(child) }
+                }
+            }
+            updateInsets(contentView)
+        }
         let toolbarY = contentHeight - toolbarOverlay
         toolbarView?.setFrame(CGRect(x: 0, y: toolbarY, width: frame.width, height: ToolbarView.height))
         tabBarView?.setFrame(CGRect(x: 0, y: toolbarY + toolbarStrip, width: frame.width, height: WindowTabBar.height))
