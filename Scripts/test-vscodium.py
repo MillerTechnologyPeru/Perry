@@ -6,7 +6,8 @@ Run on Linux with bubblewrap, xvfb-run, xauth, xdotool, ImageMagick and Tesserac
 Use --compare to inspect a plain text conflict after a clean initial save.
 Use --reload to test external updates followed by another local save.
 Combine --reload and --compare to test an atomic replacement conflict after live plain text updates.
-Add --same-size to --compare to check for silent overwrites in a disposable file.
+Use --compare-saved to inspect the disk copy before attempting a save.
+Add --same-size to either comparison mode to check for silent overwrites in a disposable file.
 Add --plain-text to run the conflict or reload check without HTML extension activation.
 Use --reopen to replace a plain text file while its tab is closed and reopen it.
 Use --recover to interrupt the editor with a backed-up dirty tab and save its restored text after a fresh launch.
@@ -63,7 +64,7 @@ def conflict_panes(path):
 
 
 def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plain_text=False, compare=False,
-                 same_size=False, recover=False):
+                 same_size=False, recover=False, compare_saved=False):
     profile = root / "profile"
     (profile / "User").mkdir(parents=True)
     (profile / "User/settings.json").write_text(json.dumps({
@@ -71,6 +72,7 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
         "workbench.startupEditor": "none", "extensions.autoCheckUpdates": False,
         "extensions.autoUpdate": False,
     }))
+    compare = compare or compare_saved
     plain = reopen or plain_text or compare or recover
     page = root / ("notes.txt" if plain else "index.html")
     original = ("Plan\nCafé" if plain else "<h1>Plan</h1>\n<p>Café</p>").encode()
@@ -328,16 +330,23 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
         if page.read_bytes() != external:
             raise RuntimeError("External edit did not reach disk before saving")
         print(f"External edit: {len(saved)} -> {len(external)} bytes", flush=True)
-        key("Super_L+s")
-        wait_for("newer file warning", conflict_visible, 60)
-        if page.read_bytes() != external:
-            raise RuntimeError("The editor overwrote the external version")
-        print("PASS conflict warning and unchanged external bytes", flush=True)
-        if compare:
-            button = wait_for("Compare action", lambda: compare_button(capture("warning")))
-            subprocess.run(["xdotool", "mousemove", "--window", window, *map(str, button),
-                            "click", "1"], check=True, timeout=5)
+        if compare_saved:
+            # File: Compare Active File with Saved. Never send Save after replacement.
+            key("Super_L+k")
+            time.sleep(0.4)
+            key("d")
+        else:
+            key("Super_L+s")
+            wait_for("newer file warning", conflict_visible, 60)
+            if page.read_bytes() != external:
+                raise RuntimeError("The editor overwrote the external version")
+            print("PASS conflict warning and unchanged external bytes", flush=True)
+            if compare:
+                button = wait_for("Compare action", lambda: compare_button(capture("warning")))
+                subprocess.run(["xdotool", "mousemove", "--window", window, *map(str, button),
+                                "click", "1"], check=True, timeout=5)
 
+        if compare:
             def both_versions():
                 left, right = conflict_panes(capture("compare"))
                 if page.read_bytes() != external:
@@ -362,13 +371,14 @@ if __name__ == "__main__":
     parser.add_argument("--plain-text", action="store_true", help="use notes.txt instead of index.html")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--compare", action="store_true", help="open a plain text conflict diff after a clean initial save")
+    mode.add_argument("--compare-saved", action="store_true", help="compare the dirty buffer with disk before saving")
     mode.add_argument("--recover", action="store_true", help="restore and save a draft after interruption")
     mode.add_argument("--reopen", action="store_true", help="reopen a tab after replacing its file")
     parser.add_argument("--reload", action="store_true", help="check in-place and atomic external saves")
-    parser.add_argument("--same-size", action="store_true", help="check equal-length edits with --compare")
+    parser.add_argument("--same-size", action="store_true", help="check equal-length edits in either comparison mode")
     args = parser.parse_args()
-    if args.same_size and not args.compare:
-        parser.error("--same-size requires --compare")
+    if args.same_size and not (args.compare or args.compare_saved):
+        parser.error("--same-size requires --compare or --compare-saved")
     if args.recover and args.reload:
         parser.error("--recover and --reload cannot be combined")
     if args.reopen and args.reload:
@@ -378,4 +388,4 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         check_editor(args.perry.resolve(), args.app.resolve(), Path(directory), args.screenshots,
                      reload=args.reload, reopen=args.reopen, plain_text=args.plain_text, compare=args.compare,
-                     same_size=args.same_size, recover=args.recover)
+                     same_size=args.same_size, recover=args.recover, compare_saved=args.compare_saved)
