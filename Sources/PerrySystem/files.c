@@ -11,6 +11,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #if defined(__GLIBC__)
+#include <fstab.h>
 #include <glob.h>
 #endif
 #include <limits.h>
@@ -1542,6 +1543,19 @@ int darwin_fstatvfs(int fd, struct darwin_statvfs *out) {
     statvfs_to_darwin(&info, out);
     return 0;
 }
+#endif
+
+#if defined(__GLIBC__)
+// Configured filesystems come from /etc/fstab, separately from the
+// live volumes below. Darwin and glibc share the struct fstab layout.
+int darwin_setfsent(void) DARWIN_SYMBOL(setfsent);
+int darwin_setfsent(void) { return setfsent(); }
+
+struct fstab *darwin_getfsent(void) DARWIN_SYMBOL(getfsent);
+struct fstab *darwin_getfsent(void) { return getfsent(); }
+
+void darwin_endfsent(void) DARWIN_SYMBOL(endfsent);
+void darwin_endfsent(void) { endfsent(); }
 #endif
 
 // getmntinfo: the file systems mounted, as an array the library keeps and
