@@ -615,6 +615,11 @@ open class NSButton: NSControl {
 open class NSTextField: NSControl {
     /// Not retained.
     var delegate: UnsafeMutableRawPointer?
+    // An input hint, independent of the field's value and secure entry.
+    private var inputContentType: String?
+    @ObjCMethod("contentType") func contentType() -> String? { inputContentType }
+    @ObjCMethod("setContentType:") func setContentType(_ type: String?) { inputContentType = type }
+
     private var writingToolsAllowed = true
 
     @ObjCMethod("allowsWritingTools") func allowsWritingTools() -> Bool { writingToolsAllowed }
