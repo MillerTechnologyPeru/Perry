@@ -46,6 +46,28 @@ reports:
     level: 4
     source: body
     notes: Plays local MPEG-4 video through the end. Pause and resume work. Clicking the timeline did not seek. Audible playback was unverified.
+  - pr: 1200
+    date: 2026-12-30
+    perry: "8cde3e1e"
+    platform: macos
+    cpu: x86_64
+    app_version: "3.0.24"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    args: ["--no-plugins-cache", "--sub-file=sub.srt", "pattern.avi"]
+    level: 4
+    source: body
+    notes: Plays local MPEG-4 video with external SRT subtitles under default error handling. Pause, resume and quit work. Audio remains unverified.
 ---
 
 The media player's x86_64 build under `perry`. It took windows at alpha 0
@@ -62,3 +84,9 @@ played for 40 seconds and returned to the playlist. Pause held the frame at
 
 A separate silent FLAC test advanced with `--aout=dummy`. The VM had no
 default ALSA device. The usability rating covers local video playback.
+
+### Local subtitles with default error handling
+
+Open a 40-second, 480 × 270 MPEG-4 AVI with a visible frame counter and a UTF-8 SRT file containing two cues at 1–18 and 19–37 seconds. Decline network metadata access. Both cues appear in the video window. Pausing with the toolbar holds frame 62 with identical video pixels two seconds apart. Playback resumes to frame 98, displays the second cue and returns to the playlist at the end. Command-Q exits with status zero.
+
+The test clip was silent. VLC logged audio device property errors. Seeking was not retested.
