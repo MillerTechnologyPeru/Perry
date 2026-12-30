@@ -234,6 +234,29 @@ reports:
     level: 2
     source: body
     notes: Opening Ring.ufo reaches the large font warning. The external editor menu still blocks the font overview.
+  - pr: 1191
+    date: 2026-12-30
+    perry: "4558dd00"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.6"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_LIBRARY_PATH=<local providers including Quartz>:<debug build>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_APPKIT_OPEN=<path to Ring.ufo>"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 3
+    source: body
+    notes: The UFO document and Font Info open. A family name change survives reopening despite a save alert. The glyph area remains blank.
 ---
 
 Launched the Intel slice of [RoboFont 4.6](https://robofont.com/download/)
@@ -323,3 +346,11 @@ A separate diagnostic run got past the shadow factory, rule editor toggle and vi
 I launched the unmodified Intel build offline with a fresh profile and a copy of Ring.ufo. I declined the optional Mechanic extension. RoboFont displayed “Opening Large Fonts” even for this one-glyph font. After I clicked OK, the app reported a CFAttributedStringRef length error before displaying the editor.
 
 A separate diagnostic run got past filter queries, row removal and the workspace file lookup. The external UFO editor menu then tried to iterate over None in toolbarExternalUFOEdit.pyc at line 78. The length error followed while reporting that exception. Editing and saving remain unverified.
+
+### Editing font metadata
+
+I opened a copy of Ring.ufo offline in the unmodified Intel app with a fresh profile. I declined Mechanic, acknowledged Opening Large Fonts and clicked Load All Glyphs. The document displayed menus, toolbar buttons and column headings. The glyph area remained blank even after switching to grid view.
+
+In Font Info under General and Identification, I changed the family name from Ring to RingTrial, clicked OK and chose File → Save. RoboFont displayed a CFAttributedStringRef length error. The new name appeared in fontinfo.plist and in Font Info after I reopened a copy of the saved package with another fresh profile. The original test font was unchanged.
+
+A separate diagnostic launch showed a ValueError in _internalFontDidSave before the length error in the error reporter. This test establishes that the metadata edit persisted. Glyph editing, reliable saves and export remain unverified.
