@@ -152,6 +152,34 @@ reports:
     level: 3
     source: body
     notes: The extension host activated built-in extensions. Reopened and edited a local file with default function and selector handling. Startup can still stall or abort.
+  - pr: 1034
+    date: 2026-12-29
+    perry: "b469b07d"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "sample.json"
+    level: 3
+    source: body
+    notes: The built-in JSON formatter, diagnostics and symbol picker worked. Two profiles saved the expected files. Another launch stalled before the editor appeared.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -222,3 +250,21 @@ Other launches stalled during extension initialization. In a separate
 JSON test with extensions enabled, the language server process started
 but the extension host became unresponsive and Format Document reported
 no formatter. Another JSON launch aborted. Keep level 3.
+
+## Intel JSON editing in #1034
+
+Three fresh offline profiles used Xvfb with updates, extension checks,
+chat and telemetry turned off. The built-in JSON extension was available
+with installed extensions disabled. The test file contained
+`{"name":"Intel","enabled":true,"count":3}` and a newline.
+
+In one profile, Shift-Option-F formatted the document. Removing the comma
+after `true` and pressing F8 showed “Expected comma” (514). Undo restored
+the comma. Changing the count to 4 and pressing Command-S wrote five lines
+with four-space indentation and no final newline. Command-Shift-O listed
+all three keys. The saved file matched all 60 expected bytes.
+
+Another profile, limited to one host CPU, saved the exact formatted file
+with the original count of 3. Drawing lagged behind input. A third launch
+stalled before showing the editor. The event queue regression test passes,
+but the cause of the startup stall is still unknown.
