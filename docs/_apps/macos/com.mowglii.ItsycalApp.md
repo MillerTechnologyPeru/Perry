@@ -755,6 +755,27 @@ reports:
     level: 3
     source: body
     notes: A running Itsycal session delivered a saved 15-minute reminder to a private desktop notification service at the expected second.
+  - pr: 1133
+    date: 2026-12-30
+    perry: "10c99c7f"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_EVENTKIT_LOCAL_DIR=<absolute path to a dedicated private directory>"
+      - "TZ=America/New_York"
+    level: 3
+    source: body
+    notes: An all-day event now spans the entire selected date in Local Calendar. The popover still displays the exclusive end date.
 ---
 
 ## December 29
@@ -1299,3 +1320,20 @@ exactly 900 seconds before the event.
 This checks delivery to the desktop service while the app runs.
 Desktop banners were untested. Quitting stops the scheduler.
 Set `PERRY_USER_NOTIFICATIONS_DESKTOP=0` to disable delivery.
+
+## Saving an all-day event (#1133)
+
+With Local Calendar selected, I clicked the plus button, entered Break,
+checked All-day and saved. Both date pickers showed December 30, 2026.
+The old build kept the hidden times of 10 and 11 AM in the local file.
+
+The new build stored midnight on December 30 through midnight on
+December 31 in America/New_York. Break appeared on December 30.
+Selecting December 31 showed an empty agenda. The detail popover still
+says December 30–31, which makes a one-day event look like two days.
+
+The Intel eventkit_local_all_day fixture checked the first minute of
+each event and the exclusive end. It passed twice in the same private
+directory across the 23-hour and 25-hour days in New York, a pair of
+identical midnights and two multi-day cases. This covers local saves.
+Calendar sync remains untested.

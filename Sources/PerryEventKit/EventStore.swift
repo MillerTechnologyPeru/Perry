@@ -180,10 +180,12 @@ open class EKEventStore: NSObject {
         if !remove {
             item.alarmOffsets = event.relativeAlarms.isEmpty ? nil : event.relativeAlarms.map(\.offset)
         }
-        guard local.store(item, existing: event.saved, remove: remove, future: span == 1) else {
+        guard remove || item.normalizeAllDayDates(),
+              local.store(item, existing: event.saved, remove: remove, future: span == 1) else {
             error?.pointee = NSError.make(domain: "EKErrorDomain", code: 1, userInfo: nil).objCReturnValue()
             return false
         }
+        if !remove { event.item = item }
         event.originalStart = item.start
         event.saved = !remove
         if remove { event.owner = nil }
