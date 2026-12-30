@@ -49,6 +49,8 @@ func providerSymbol(_ name: String) -> UnsafeMutableRawPointer? {
 /// Once Foundation's classes are defined: their protocols, and the empty
 /// collections.
 func providerDidStart(_ info: perry_startup_info) {
+    // Bridges such as PyObjC look up __NSCFType before creating any CF objects.
+    _ = CFRuntimeClasses.withLock { CFRuntimeClasses.makeObjectClass() }
     Conformances.adopt()
     EmptyCollections.fill()
 }
