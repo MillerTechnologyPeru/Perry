@@ -251,6 +251,27 @@ reports:
     level: 2
     source: body
     notes: Control-K removed the suffix and Command-Delete cleared the prefix in the account name field. Checked offline without submitting Set Up.
+  - pr: 1135
+    date: 2026-12-30
+    perry: "753b0fd6"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.9.3"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<flat runtime with local WidgetCenter test build>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: In Set Up, Undo restored a cut word and its selection. Redo removed the word again. Tested offline without submitting the form.
 ---
 
 ### 4.9.3
@@ -409,3 +430,15 @@ Command-Delete cleared the rest. Command-Q exited cleanly.
 
 The app menu still takes precedence for Control-A. I did not submit the
 form, sign in, start a trial or test task editing.
+
+### 4.9.3 undoing a cut in Set Up (#1135)
+
+I launched OmniFocus offline with the WidgetCenter test build from
+#1030. In Account Name, I typed `sample project`, selected the final
+word with Option-Shift-Left and cut it with Command-X.
+
+On the previous build, Command-Z left the field unchanged. It now
+restores `sample project` with `project` selected. Command-Shift-Z cuts
+the word again. The trace recorded the Cut, Undo and Redo menu actions.
+I quit without submitting the form or starting a trial. Task editing
+remains untested.
