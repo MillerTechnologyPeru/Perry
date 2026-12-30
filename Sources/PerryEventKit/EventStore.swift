@@ -350,7 +350,7 @@ open class EKRecurrenceRule: NSObject {
     @ObjCMethod("setPositions") func setPositions() -> NSArray? { nil }
 }
 
-// Local EventKit retains relative alarm metadata. There is no delivery service.
+// Relative alarms are stored as offsets from each occurrence.
 @ObjCClass("EKAlarm")
 open class EKAlarm: NSObject {
     var offset = 0.0
