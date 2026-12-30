@@ -56,6 +56,7 @@ final class ViewState: ObjectState {
     var geometry: LayerGeometry!
     var tag = 0
     var userInteractionEnabled = true
+    var maskView: UIView?
     var backgroundColor: UIColor?
     var tintColor: UIColor?
     /// UIViewContentMode: scale to fill 0.
@@ -743,6 +744,26 @@ open class UIView: UIResponder, UICoordinateSpace {
         state.alpha = alpha
         Updates.schedule()
     }
+    @ObjCMethod("maskView") func maskView() -> UIView? { state.maskView }
+    @ObjCMethod("setMaskView:")
+    func setMaskView(_ view: UIView?) {
+        let state = state
+        if let view {
+            // A mask owns a separate layer tree. Reject an attached layer
+            // or an ancestor, including a cycle through another mask.
+            let mask = view.state.layer!
+            guard mask.superlayer() == nil else { return }
+            var current: CALayer? = state.layer
+            while let layer = current {
+                guard layer.objcObject != mask.objcObject else { return }
+                current = layer.superlayer()
+            }
+        }
+        state.layer.setMask(view?.state.layer)
+        state.maskView = view
+        Updates.schedule()
+    }
+
     @ObjCMethod("backgroundColor") func backgroundColor() -> UIColor? { state.backgroundColor }
 
     @ObjCMethod("setBackgroundColor:")
