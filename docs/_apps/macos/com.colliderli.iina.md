@@ -121,6 +121,30 @@ reports:
     level: 3
     source: body
     notes: Opening a local MP4 passes Swift alias resolution and the slider track query. The player crashes during window setup before displaying a frame.
+  - pr: 1011
+    date: 2026-12-29
+    perry: "7ad25fae"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.5.1"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "SDL_FILE_DIALOG_DRIVER=zenity"
+      - "GDK_BACKEND=x11"
+      - "GSK_RENDERER=cairo"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 3
+    source: body
+    notes: Opening a local MP4 creates an OpenGL context. The display link callback crashes before playback.
 ---
 
 The Intel slice of the official 1.5.1 DMG ran under Xvfb with PerryCFNetwork
@@ -179,3 +203,15 @@ Both runs passed the Swift URL alias initializer and the playback
 slider’s `barRectFlipped:` query. Both then stopped with SIGSEGV in
 the Swift runtime, with `IINA+0x396227` as the first app frame.
 No video frame appeared.
+
+## Player initialization in #1011
+
+With the same Intel release and offline settings as #995, the duration
+labels initialize and the toolbar no longer triggers a resize while
+the player is loading. IINA creates an OpenGL context and sets the
+layer color space.
+
+Opening the silent 640 × 360 MP4 directly and choosing a relative
+symbolic link to it through File → Open both ended in SIGSEGV in
+libswiftCore on the display link thread. The first application frame
+was `IINA+0x3f2aad` in both runs. No video frame was verified.
