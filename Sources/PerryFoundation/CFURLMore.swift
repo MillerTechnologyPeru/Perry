@@ -637,6 +637,27 @@ enum URLResourceProperties {
         }
     }
 
+    /// Use the same identifier as NSURLTypeIdentifierKey. UniformTypeIdentifiers
+    /// may be absent in Foundation-only processes.
+    static func localizedTypeDescription(_ path: String, _ type: mode_t) -> id {
+        let identifier = typeIdentifier(path, type)
+        if let cls = ObjC.getClass("UTType"),
+           let uti = ObjC.send(UnsafeMutableRawPointer(cls), ObjC.selector("typeWithIdentifier:"), Strings.autoreleased(identifier)),
+           let description = ObjC.send(uti, ObjC.selector("localizedDescription")) {
+            return description
+        }
+        let name: String
+        switch identifier {
+        case "public.folder": name = "folder"
+        case "public.symlink": name = "symbolic link"
+        case "com.apple.application-bundle": name = "application"
+        case "public.plain-text": name = "text"
+        case "public.unix-executable": name = "Unix executable"
+        default: name = type == S_IFDIR ? "folder" : "document"
+        }
+        return Strings.autoreleased(name)
+    }
+
     /// The keys NSURL's resource values don't cover, from the file's stat,
     /// its directory and the volume it is on.
     private static func fileValue(_ path: String, _ key: String, _ info: stat) -> id? {
@@ -678,6 +699,7 @@ enum URLResourceProperties {
         case "NSURLDirectoryEntryCountKey":
             guard type == S_IFDIR else { return nil }
             return number(Int64((try? FileManager.default.contentsOfDirectory(atPath: path))?.count ?? 0))
+        case URLResourceKeys.NSURLLocalizedTypeDescriptionKey: return localizedTypeDescription(path, type)
         case URLResourceKeys.NSURLTypeIdentifierKey: return Strings.autoreleased(typeIdentifier(path, type))
         case URLResourceKeys.NSURLLabelNumberKey: return number(0)
         case "NSURLIsSparseKey": return boolean(type == S_IFREG && Int64(info.st_blocks) * 512 < Int64(info.st_size))
