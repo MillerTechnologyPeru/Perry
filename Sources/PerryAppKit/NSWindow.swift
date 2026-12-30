@@ -2016,6 +2016,14 @@ open class NSWindow: NSResponder {
                 appKitWarning("SDL renderer \(driverName) is unavailable")
                 continue
             }
+            // SDL 3.2 blends its software framebuffer texture over the
+            // previous frame, leaving stale pixels in transparent windows.
+            // X11 can present the surface directly. SDL chooses this path
+            // once for all software windows, even if the first is opaque.
+            if driverName == "software", SDL.currentVideoDriver == "x11",
+               SDL_GetVersion() < 3_004_000, SDL_GetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION) == nil {
+                _ = SDL_SetHintWithPriority(SDL_HINT_FRAMEBUFFER_ACCELERATION, "0", SDL_HINT_DEFAULT)
+            }
             // SDL's OpenGL attributes are everyone's, and a program's last
             // pixel format stays in them: a renderer made after a format
             // with one buffer (MacSoft's Halo asks for one to find out what
