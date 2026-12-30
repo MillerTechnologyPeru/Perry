@@ -6,7 +6,10 @@
 -public struct PresentedWindowContent {}
 --- App/Scene/SceneList.swift
 +++ App/Scene/SceneList.swift
-@@ -44,2 +44,3 @@
+@@ -42,4 +42,5 @@
+-        // var resizability: WindowResizability.Role
++        var resizability: WindowResizability = .automatic
+         var defaultPosition: UnitPoint?
          var defaultSize: CGSize?
 +        var hidesTitleBar = false
          // var restorationBehavior: SceneRestorationBehavior.Role
@@ -47,3 +50,9 @@
 +            window.styleMask.insert(.fullSizeContentView)
 +        }
          window.delegate = self
+@@ -76,2 +81,5 @@
+         let proposal = item.defaultSize.map { _ProposedSize($0) } ?? WindowSizeConstants.defaultProposedSize
++        item.resizability.apply(to: window) { size in
++            hostingVC.host.sizeThatFits(_ProposedSize(size))
++        }
+         window.setContentSize(hostingVC.host.sizeThatFits(proposal))
