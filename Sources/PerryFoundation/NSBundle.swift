@@ -752,6 +752,11 @@ public final class NSBundle: NSObject {
         return nil
     }
 
+    @ObjCMethod("URLForImageResource:")
+    func url(forImageResource name: String?) -> NSURL? {
+        URLs.wrapped(path(forImageResource: name).map { URL(filePath: $0) })
+    }
+
     /// AppKit's: a sound of the name, with an extension or with each sound
     /// type NSSound reads.
     @ObjCMethod("pathForSoundResource:")
