@@ -211,6 +211,29 @@ reports:
     level: 2
     source: body
     notes: Glyph collection setup advances past the insertion shadow, filter toggle and view images. Reading the current filter predicate blocks the editor.
+  - pr: 1190
+    date: 2026-12-30
+    perry: "d22cbdb4"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.6"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_LIBRARY_PATH=<local providers including Quartz>:<debug build>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_APPKIT_OPEN=<path to Ring.ufo>"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: Opening Ring.ufo reaches the large font warning. The external editor menu still blocks the font overview.
 ---
 
 Launched the Intel slice of [RoboFont 4.6](https://robofont.com/download/)
@@ -294,3 +317,9 @@ A separate diagnostic run got through compound and comparison template creation 
 I launched the Intel build offline with a fresh profile and a local copy of Ring.ufo. After I declined the optional Mechanic extension, RoboFont created a 700 × 500 window but displayed the CFAttributedStringRef length alert before showing the editor.
 
 A separate diagnostic run got past the shadow factory, rule editor toggle and view image lookups. The first exception interrupting the overview now occurs in getQuery when the predicate editor lacks the predicate getter. The length exception follows during error reporting. Editing and saving remain unverified.
+
+### Opening a UFO package
+
+I launched the unmodified Intel build offline with a fresh profile and a copy of Ring.ufo. I declined the optional Mechanic extension. RoboFont displayed “Opening Large Fonts” even for this one-glyph font. After I clicked OK, the app reported a CFAttributedStringRef length error before displaying the editor.
+
+A separate diagnostic run got past filter queries, row removal and the workspace file lookup. The external UFO editor menu then tried to iterate over None in toolbarExternalUFOEdit.pyc at line 78. The length error followed while reporting that exception. Editing and saving remain unverified.
