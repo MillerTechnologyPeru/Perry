@@ -11,12 +11,11 @@
 #include <string.h>
 
 enum { UNW_ESUCCESS = 0, UNW_EUNSPEC = -6540, UNW_EBADREG = -6542, UNW_EINVAL = -6547 };
-enum { UNW_REG_IP = -1, UNW_REG_SP = -2, UNW_X86_64_RBP = 6, UNW_X86_64_RSP = 7 };
+enum { UNW_REG_IP = -1, UNW_REG_SP = -2 };
 
-// A cursor's own words, inside Darwin's larger unw_cursor_t: the frame's
-// instruction pointer, stack pointer and frame pointer, and a mark that
-// unw_init_local set it up.
-enum { CURSOR_IP, CURSOR_SP, CURSOR_BP, CURSOR_MARK };
+// The first 17 words hold the x86_64 context. The next word marks
+// a cursor initialized by unw_init_local.
+enum { CURSOR_BP = 6, CURSOR_SP = 7, CURSOR_IP = 16, CURSOR_MARK = 17 };
 #define CURSOR_MAGIC 0x7065727279756e77ull
 
 #if defined(__x86_64__)
@@ -58,9 +57,7 @@ int darwin_unw_init_local(uint64_t *cursor, const uint64_t *context) DARWIN_SYMB
 int darwin_unw_init_local(uint64_t *cursor, const uint64_t *context) {
     if (!cursor || !context)
         return UNW_EINVAL;
-    cursor[CURSOR_IP] = context[16];
-    cursor[CURSOR_SP] = context[7];
-    cursor[CURSOR_BP] = context[6];
+    memcpy(cursor, context, CURSOR_MARK * sizeof(*cursor));
     cursor[CURSOR_MARK] = CURSOR_MAGIC;
     return UNW_ESUCCESS;
 }
@@ -85,18 +82,43 @@ int darwin_unw_step(uint64_t *cursor) {
     return 1;
 }
 
-// int unw_get_reg(unw_cursor_t *, unw_regnum_t, unw_word_t *): the frame's
-// instruction, stack and frame pointers; other registers aren't tracked.
+// Keep x86_64 register numbering in the cursor. Generic IP and SP
+// names refer to the same slots as RIP and RSP. A frame-pointer step
+// only has enough information to update RIP, RSP and RBP.
+static int register_index(int reg) {
+    if (reg == UNW_REG_IP)
+        return CURSOR_IP;
+    if (reg == UNW_REG_SP)
+        return CURSOR_SP;
+    return reg;
+}
+
 int darwin_unw_get_reg(const uint64_t *cursor, int reg, uint64_t *value) DARWIN_SYMBOL(unw_get_reg);
 int darwin_unw_get_reg(const uint64_t *cursor, int reg, uint64_t *value) {
     if (!cursor || !value || cursor[CURSOR_MARK] != CURSOR_MAGIC)
         return UNW_EUNSPEC;
-    switch (reg) {
-    case UNW_REG_IP: *value = cursor[CURSOR_IP]; return UNW_ESUCCESS;
-    case UNW_REG_SP: case UNW_X86_64_RSP: *value = cursor[CURSOR_SP]; return UNW_ESUCCESS;
-    case UNW_X86_64_RBP: *value = cursor[CURSOR_BP]; return UNW_ESUCCESS;
-    default: return UNW_EBADREG;
-    }
+    int index = register_index(reg);
+    if (index < 0 || index >= CURSOR_MARK)
+        return UNW_EBADREG;
+    *value = cursor[index];
+    return UNW_ESUCCESS;
+}
+
+int darwin_unw_set_reg(uint64_t *cursor, int reg, uint64_t value) DARWIN_SYMBOL(unw_set_reg);
+int darwin_unw_set_reg(uint64_t *cursor, int reg, uint64_t value) {
+    if (!cursor || cursor[CURSOR_MARK] != CURSOR_MAGIC)
+        return UNW_EUNSPEC;
+    int index = register_index(reg);
+    if (index < 0 || index >= CURSOR_MARK)
+        return UNW_EBADREG;
+    cursor[index] = value;
+    return UNW_ESUCCESS;
+}
+
+// This walker visits ordinary frame records only.
+int darwin_unw_is_signal_frame(const uint64_t *cursor) DARWIN_SYMBOL(unw_is_signal_frame);
+int darwin_unw_is_signal_frame(const uint64_t *cursor) {
+    return cursor && cursor[CURSOR_MARK] == CURSOR_MAGIC ? 0 : UNW_EUNSPEC;
 }
 
 #endif

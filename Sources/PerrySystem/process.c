@@ -754,6 +754,17 @@ int darwin_sysctlbyname(const char *name, void *old, size_t *old_length, const v
         int64_t size = cache[1] == '2' ? 16 * 1024 * 1024 : cache[2] == 'i' ? 192 * 1024 : 128 * 1024;
         return sysctl_value(old, old_length, &size, sizeof(size));
     }
+    // CoreCLR uses available physical memory as a percentage of hw.memsize.
+    if (strcmp(name, "kern.memorystatus_level") == 0) {
+        long total = sysconf(_SC_PHYS_PAGES);
+        long available = sysconf(_SC_AVPHYS_PAGES);
+        if (total <= 0 || available < 0) {
+            errno = EIO;
+            return -1;
+        }
+        uint32_t percent = available >= total ? 100 : (uint64_t)available * 100 / total;
+        return sysctl_value(old, old_length, &percent, sizeof(percent));
+    }
     // The memory pressure the system is under: normal.
     if (strcmp(name, "kern.memorystatus_vm_pressure_level") == 0) {
         int32_t level = 1;
