@@ -190,11 +190,28 @@ open class NSSavePanel: NSPanel {
         return (directory, String(path[path.index(after: slash)...]))
     }
 
+    // Apps may order the panel front while waiting for a selection.
+    // The desktop chooser already owns presentation and keyboard focus.
+    private var choosing = false
+
+    @ObjCMethod("orderFront:")
+    override func orderFront(_ sender: NSObject?) {
+        if !choosing { super.orderFront(sender) }
+    }
+
+    @ObjCMethod("makeKeyAndOrderFront:")
+    override func makeKeyAndOrderFront(_ sender: NSObject?) {
+        if !choosing { super.makeKeyAndOrderFront(sender) }
+    }
+
     /// Asks the chooser, then answers `done` with NSModalResponseOK (1) or
     /// NSModalResponseCancel (0).
     func present(over window: NSWindow?, done: @escaping (Int) -> Void) {
+        choosing = true
+        if visible { orderOut(nil) }
         FileDialogs.show(dialogKind, over: window ?? Windows.key, location: startLocation, types: filterTypes, multiple: allowsMultiple,
                          title: title, prompt: prompt) { [self] paths in
+            choosing = false
             guard let paths, !paths.isEmpty else {
                 done(0)
                 return
