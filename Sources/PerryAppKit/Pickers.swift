@@ -24,6 +24,22 @@ open class NSDatePickerCell: NSActionCell {
         }
     }
 
+    var showsDate: Bool { elements == 0xe0 && pickerStyle != 1 }
+
+    override func textRuns(color: NSColor?) -> [TextRun] {
+        guard showsDate, let date = objectValue, date.responds(to: "timeIntervalSinceReferenceDate"),
+              let cls = Classes.named("NSDateFormatter"), let formatter = Send.object(cls.pointer, "new") else {
+            return super.textRuns(color: color)
+        }
+        defer { ObjCRuntime.release(formatter) }
+        if let locale { Send.void(formatter, "setLocale:", locale.objcObject) }
+        if let calendar { Send.void(formatter, "setCalendar:", calendar.objcObject) }
+        if let timeZone { Send.void(formatter, "setTimeZone:", timeZone.objcObject) }
+        Send.void(formatter, "setLocalizedDateFormatFromTemplate:", "yyyyMMdd".objCArgument())
+        guard let value = Send.object(formatter, "stringFromDate:", date.objcObject) else { return super.textRuns(color: color) }
+        return [TextRun(text: String(objCArgument: value), font: effectiveFont, color: color)]
+    }
+
     var clockTime: tm? {
         guard elements & 0xf0 == 0, elements & 0xc != 0,
               let date = objectValue, date.responds(to: "timeIntervalSinceReferenceDate") else { return nil }
@@ -99,6 +115,10 @@ open class NSDatePicker: NSControl {
     @ObjCMethod("acceptsFirstResponder") override func acceptsFirstResponder() -> Bool { enabled && !refusesFirstResponder }
     @ObjCMethod("mouseDown:")
     override func mouseDown(_ object: NSObject?) {
+        if enabled, pickerCell?.showsDate == true {
+            _ = window?.makeFirstResponder(self)
+            return
+        }
         guard enabled, pickerCell?.clockTime != nil, let event = object?.as(NSEvent.self) else { return super.mouseDown(object) }
         _ = window?.makeFirstResponder(self)
         editingMinutes = convert(event.locationInWindow, from: nil).x >= bounds.midX
@@ -106,6 +126,24 @@ open class NSDatePicker: NSControl {
     }
     @ObjCMethod("keyDown:")
     override func keyDown(_ object: NSObject?) {
+        // Step by a calendar day, preserving local wall time across DST.
+        if enabled, let cell = pickerCell, cell.showsDate, let date = cell.objectValue,
+           date.responds(to: "timeIntervalSinceReferenceDate"), let event = object?.as(NSEvent.self),
+           event.characters == "\u{f700}" || event.characters == "\u{f701}" {
+            guard let calendar = cell.calendar?.objcObject ?? Send.object(Classes.named("NSCalendar")?.pointer, "currentCalendar") else { return }
+            typealias Add = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UInt, Int, UnsafeMutableRawPointer, UInt) -> UnsafeMutableRawPointer?
+            let add = unsafeBitCast(ObjCRuntime.msgSend, to: Add.self)
+            let step = event.characters == "\u{f700}" ? 1 : -1
+            let day: UInt = 1 << 4 // NSCalendarUnitDay
+            guard let result = add(calendar, ObjCRuntime.selector("dateByAddingUnit:value:toDate:options:"), day, step, date.objcObject, 0) else { return }
+            let next = NSObject(result)
+            let value = next.sendTimeIntervalSinceReferenceDate()
+            if let min = cell.minDate, value < min.sendTimeIntervalSinceReferenceDate() { return }
+            if let max = cell.maxDate, value > max.sendTimeIntervalSinceReferenceDate() { return }
+            setDateValue(next)
+            _ = sendAction(action, to: target.map(NSObject.init))
+            return
+        }
         guard enabled, var local = pickerCell?.clockTime, let event = object?.as(NSEvent.self) else { return super.keyDown(object) }
         let input = event.characters
         switch input {
@@ -136,6 +174,14 @@ open class NSDatePicker: NSControl {
     }
 
     private var pickerCell: NSDatePickerCell? { cellObject?.as(NSDatePickerCell.self) }
+    @ObjCMethod("locale") func pickerLocale() -> NSObject? { pickerCell?.locale }
+    @ObjCMethod("setLocale:") func setLocale(_ value: NSObject?) { pickerCell?.locale = value; invalidateIntrinsicContentSize(); setNeedsDisplay(true) }
+    @ObjCMethod("isBezeled") func isBezeled() -> Bool { pickerCell?.bezeled ?? false }
+    @ObjCMethod("setBezeled:") func setBezeled(_ value: Bool) { pickerCell?.setBezeled(value); invalidateIntrinsicContentSize() }
+    @ObjCMethod("isBordered") func isBordered() -> Bool { pickerCell?.bordered ?? false }
+    @ObjCMethod("setBordered:") func setBordered(_ value: Bool) { pickerCell?.setBordered(value); invalidateIntrinsicContentSize() }
+    @ObjCMethod("drawsBackground") func drawsBackground() -> Bool { pickerCell?.drawsBackground ?? false }
+    @ObjCMethod("setDrawsBackground:") func setDrawsBackground(_ value: Bool) { pickerCell?.drawsBackground = value; setNeedsDisplay(true) }
     @ObjCMethod("calendar") func pickerCalendar() -> NSObject? { pickerCell?.calendar }
     @ObjCMethod("setCalendar:") func setCalendar(_ value: NSObject?) { pickerCell?.calendar = value; setNeedsDisplay(true) }
 

@@ -149,6 +149,25 @@ reports:
     level: 3
     source: body
     notes: Shift-H and Shift-L change months. Shift-J and Shift-K change years. Lowercase L moves the selection one day. Calendar events remain untested.
+  - pr: 1031
+    date: 2026-12-29
+    perry: "0b56d939"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 3
+    source: body
+    notes: Go to Date opens, accepts day changes with the arrow keys and closes after applying the date. Both Return and the arrow button update the calendar. EventKit remains unavailable.
 ---
 
 ## December 29
@@ -237,3 +256,19 @@ one month.
 
 The retest used Xvfb, a private session bus, software drawing and
 default error handling. Calendar access remains unavailable.
+
+## Go to Date in #1031
+
+Previously, Command-Shift-T stopped the Intel build at
+`-[NSDatePicker setLocale:]`. Ignoring the missing methods showed a
+timestamp in a 346 × 346 popover. With default error handling, the
+picker now shows a localized date in a 174 × 92 popover.
+
+In a pinned calendar on December 29, 2026, press Command-Shift-T,
+click the date and press Up three times. Return closed the picker
+and selected January 1, 2027. Reopening it, pressing Down in the
+date field and clicking the arrow selected December 31, 2026.
+Only the calendar window remained visible after each selection.
+
+The test used Xvfb and a private session bus. It covers stepping by
+day. Direct numeric entry and calendar events were not tested.
