@@ -205,6 +205,29 @@ reports:
     level: 4
     source: body
     notes: Edit → Undo and Redo remove and restore an article star. Ctrl+Z and Ctrl+Shift+Z do the same in the focused timeline. Tested offline with cached articles. Live refresh remains unverified.
+  - pr: 1003
+    date: 2026-12-29
+    perry: "3961e900"
+    platform: macos
+    cpu: x86_64
+    app_version: "7.2.1"
+    hardware: x86_64 cloud VM
+    resolution: "1600x1000"
+    os: Debian 13
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_URL_TRACE=1"
+      - "NO_PROXY=127.0.0.1,192.0.2.1"
+    level: 4
+    source: body
+    notes: Fetched an RSS feed over isolated HTTP. Toolbar search filters as you type and clearing it restores the timeline. A second profile verified incremental refresh and read flags. Public feed services remain untested.
 ---
 
 The earlier x86_64 runs use the release from GitHub, a universal binary, in the
@@ -255,3 +278,22 @@ With the timeline focused in X11, Ctrl+Z and Ctrl+Shift+Z repeated
 the cycle. A separate SQLite connection saw the second article’s
 star flag change from 1 to 0 and back to 1 in both tests. The first
 article remained unstarred and both read flags stayed set.
+
+## RSS refresh and toolbar search in #1003
+
+A loopback-only network causes NetNewsWire to skip refresh. A private
+Linux network namespace with a virtual Ethernet pair and a default route
+allowed the app to reach a local HTTP server at `192.0.2.1:8181` without
+access to the internet. The server supplied RSS 2.0 with stable GUIDs.
+
+With a fresh profile containing the subscription OPML and no article
+database, NetNewsWire fetched three articles. Typing “riverside” in the
+toolbar narrowed the timeline to the single matching title. Clicking the
+clear button restored all three. This test used default error handling.
+
+A separate profile using both continuation flags from #1001 started with
+two fetched articles, one marked read. After the nine-minute refresh
+interval, launching again fetched the changed feed. SQLite contained
+three distinct articles with both original read flags intact. Selecting
+the new article displayed its body and marked it read. SQLite integrity
+checks passed. The test server did not provide a favicon on port 80.

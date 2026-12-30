@@ -83,6 +83,19 @@ open class NSToolbar: NSObject {
     @ObjCMethod("_window")
     final func toolbarWindow() -> NSWindow? { window }
 
+    /// Delegates wire controls such as a search field when its item joins
+    /// the toolbar, and disconnect them when the item leaves.
+    private func notify(_ item: NSToolbarItem, adding: Bool) {
+        item.toolbarObject = adding ? objcObject : nil
+        let name = adding ? AppKitNames.NSToolbarWillAddItemNotification : AppKitNames.NSToolbarDidRemoveItemNotification
+        let selector = adding ? "toolbarWillAddItem:" : "toolbarDidRemoveItem:"
+        let info = NSMutableDictionary.empty()
+        info.set(item, forKey: "item")
+        let notification = NSNotification.make(name: name, object: self, userInfo: info)
+        if Send.responds(delegateObject, selector) { Send.void(delegateObject, selector, notification.objcObject) }
+        NSNotificationCenter.defaultCenter().post(notification)
+    }
+
     /// Items from the delegate, the first time they are needed.
     func loadItems() {
         guard !loaded else { return }
@@ -90,7 +103,10 @@ open class NSToolbar: NSObject {
         guard let delegateObject, Send.responds(delegateObject, "toolbarDefaultItemIdentifiers:") else { return }
         let identifiers = Send.object(delegateObject, "toolbarDefaultItemIdentifiers:", objcObject).map(NSObject.init)?.as(NSArray.self)?.elements ?? []
         for identifier in identifiers {
-            if let item = makeItem(identifier.stringValue, object: identifier) { items.append(item) }
+            if let item = makeItem(identifier.stringValue, object: identifier) {
+                notify(item, adding: true)
+                items.append(item)
+            }
         }
     }
 
@@ -106,7 +122,6 @@ open class NSToolbar: NSObject {
                                                                  objcObject, object?.objcObject ?? identifier.objCArgument(), true)
         let item = made.map(NSObject.init)?.as(NSToolbarItem.self) ?? identifiedItems[identifier]
         if let item, let object, item.identifier == identifier, item.identifierObject == nil { item.identifierObject = object }
-        item?.toolbarObject = objcObject
         return item
     }
 
@@ -131,12 +146,13 @@ open class NSToolbar: NSObject {
             let identifier = object.stringValue
             let existing = items.first { item in item.identifier == identifier && !arranged.contains { $0 === item } }
             if let item = existing ?? makeItem(identifier, object: object) {
-                item.toolbarObject = objcObject
                 arranged.append(item)
             }
         }
-        for item in items where !arranged.contains(where: { $0 === item }) { item.toolbarObject = nil }
+        let removed = items.filter { item in !arranged.contains { $0 === item } }
+        for item in arranged where !items.contains(where: { $0 === item }) { notify(item, adding: true) }
         items = arranged
+        for item in removed { notify(item, adding: false) }
     }
     @ObjCMethod("delegate") func toolbarDelegate() -> NSObject? { delegateObject.map(NSObject.init) }
     @ObjCMethod("setDelegate:")
@@ -196,13 +212,15 @@ open class NSToolbar: NSObject {
     func insertItem(withItemIdentifier identifier: String?, at index: Int) {
         loadItems()
         guard let identifier, let item = makeItem(identifier) else { return }
+        notify(item, adding: true)
         items.insert(item, at: max(0, min(index, items.count)))
         window?.toolbarChanged()
     }
     @ObjCMethod("removeItemAtIndex:")
     func removeItem(at index: Int) {
         guard items.indices.contains(index) else { return }
-        items.remove(at: index)
+        let item = items.remove(at: index)
+        notify(item, adding: false)
         window?.toolbarChanged()
     }
     @ObjCMethod("removeItemWithItemIdentifier:")
@@ -211,8 +229,8 @@ open class NSToolbar: NSObject {
         loadItems()
         let removed = items.filter { $0.identifier == identifier }
         guard !removed.isEmpty else { return }
-        for item in removed { item.toolbarObject = nil }
         items.removeAll { $0.identifier == identifier }
+        for item in removed { notify(item, adding: false) }
         window?.toolbarChanged()
     }
     /// Each shown item's -validate, as AppKit sends after each event: a
