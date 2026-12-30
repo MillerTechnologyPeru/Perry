@@ -83,6 +83,7 @@ open class NSView: NSResponder {
     private var contentFilters: NSObject?
     private var flipsCoordinates = false
     var wantsLayer = false
+    private var allowsConcurrentDrawing = false
     /// Whether the view takes touch events: kept as set, as there are no
     /// trackpad touches to deliver.
     var acceptsTouchEvents = false
@@ -653,6 +654,13 @@ open class NSView: NSResponder {
     @ObjCMethod("setClipsToBounds:") func setClipsToBounds(_ value: Bool) { layer.map { CALayer(objcObject: $0.objcObject, ownership: .retain).setMasksToBounds(value) } }
     @ObjCMethod("isRotatedFromBase") func isRotatedFromBase() -> Bool { false }
     @ObjCMethod("isRotatedOrScaledFromBase") func isRotatedOrScaledFromBase() -> Bool { false }
+    // This is permission to draw off the main thread. Perry still draws
+    // synchronously, even for views that permit concurrent drawing.
+    @ObjCMethod("canDrawConcurrently") func canDrawConcurrently() -> Bool { allowsConcurrentDrawing }
+    @ObjCMethod("setCanDrawConcurrently:") func setCanDrawConcurrently(_ flag: Bool) {
+        allowsConcurrentDrawing = flag
+    }
+
     @ObjCMethod("canDraw") func canDraw() -> Bool { windowObject != nil }
     @ObjCMethod("canBecomeKeyView") func canBecomeKeyView() -> Bool { Send.bool(objcObject, "acceptsFirstResponder") && !hidden }
     @ObjCMethod("previousKeyView") func previousKeyView() -> NSObject? { previousKeyViewReference.object.map { NSObject($0) } }
