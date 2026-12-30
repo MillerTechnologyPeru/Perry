@@ -395,7 +395,11 @@ xpc_object_t darwin_xpc_data_create(const void *bytes, size_t length) {
     if (!object)
         return NULL;
     body(object)->data.bytes = malloc(length ? length : 1);
-    if (body(object)->data.bytes && bytes)
+    if (!body(object)->data.bytes || (!bytes && length)) {
+        darwin_xpc_release(object);
+        return NULL;
+    }
+    if (length)
         memcpy(body(object)->data.bytes, bytes, length);
     body(object)->data.length = length;
     return object;
@@ -600,6 +604,25 @@ DICTIONARY_SETTER(int64, int64_t, darwin_xpc_int64_create)
 DICTIONARY_SETTER(uint64, uint64_t, darwin_xpc_uint64_create)
 DICTIONARY_SETTER(double, double, darwin_xpc_double_create)
 DICTIONARY_SETTER(string, const char *, darwin_xpc_string_create)
+
+void darwin_xpc_dictionary_set_data(xpc_object_t dictionary, const char *key, const void *bytes, size_t length)
+    DARWIN_SYMBOL(xpc_dictionary_set_data);
+void darwin_xpc_dictionary_set_data(xpc_object_t dictionary, const char *key, const void *bytes, size_t length) {
+    xpc_object_t object = darwin_xpc_data_create(bytes, length);
+    if (!object)
+        return;
+    darwin_xpc_dictionary_set_value(dictionary, key, object);
+    darwin_xpc_release(object);
+}
+
+const void *darwin_xpc_dictionary_get_data(xpc_object_t dictionary, const char *key, size_t *length)
+    DARWIN_SYMBOL(xpc_dictionary_get_data);
+const void *darwin_xpc_dictionary_get_data(xpc_object_t dictionary, const char *key, size_t *length) {
+    xpc_object_t object = darwin_xpc_dictionary_get_value(dictionary, key);
+    if (length)
+        *length = darwin_xpc_data_get_length(object);
+    return darwin_xpc_data_get_bytes_ptr(object);
+}
 
 bool darwin_xpc_dictionary_get_bool(xpc_object_t dictionary, const char *key) DARWIN_SYMBOL(xpc_dictionary_get_bool);
 bool darwin_xpc_dictionary_get_bool(xpc_object_t dictionary, const char *key) {
