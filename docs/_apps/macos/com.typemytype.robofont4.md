@@ -28,6 +28,28 @@ reports:
     level: 1
     source: body
     notes: Python gets past wcsrchr and PyObjC finds __NSCFType. CoreFoundation import fails during bundle loading before the editor opens.
+  - pr: 1182
+    date: 2026-12-30
+    perry: "ab097424"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.6"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_APPKIT_OPEN=<path to Ring.ufo>"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 1
+    source: body
+    notes: PyObjC now imports AppKit. VanillaGroupViewSubclass fails to register because draggingEnded has a different return type. No editor window opened.
 ---
 
 Launched the Intel slice of [RoboFont 4.6](https://robofont.com/download/)
@@ -40,3 +62,17 @@ dialog. The traceback ends in `objc._lazyimport._loadBundle` during
 CoreFoundation setup with `ImportError: Bundle could not be loaded`.
 Direct NSBundle lookup and loading passed in a standalone fixture.
 Opening the font, editing outlines and saving remain unverified.
+
+### PyObjC framework loading
+
+Retested RoboFont 4.6 offline with the same one-glyph UFO. The bundle
+identifier previously arrived as an empty string. Reading the characters
+from the NSString subclass let PyObjC load CoreFoundation. It then needed
+the legacy `NSCFType` class for opaque signatures. With both classes
+available separately, the app imported AppKit and reached line 63 of
+`RoboFont.py`.
+
+The bundled Vanilla library declares a Boolean result for `draggingEnded:`.
+Perry's NSView reports a void result. PyObjC raises `BadPrototypeError`
+when registering `VanillaGroupViewSubclass`. The fatal alert remains,
+and opening, editing and saving a font are still unverified.
