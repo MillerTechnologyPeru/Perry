@@ -145,6 +145,63 @@ reports:
     level: 4
     source: body
     notes: Opens a document, accepts replacement text and saves all 20 expected bytes.
+  - pr: 1060
+    date: 2026-12-30
+    perry: "7d23496a"
+    platform: macos
+    cpu: x86_64
+    app_version: "5.2.3"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to sample.txt>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 1
+    source: body
+    notes: A Plain Text error alert appears. Dismissing it reaches the missing document objectSpecifier selector before the editor opens.
+  - pr: 1060
+    date: 2026-12-30
+    perry: "7d23496a"
+    platform: macos
+    cpu: x86_64
+    app_version: "6.2.6"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to sample.txt>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 1
+    source: body
+    notes: A Plain Text error alert appears. Dismissing it reaches missing NSViewController.ViewLoading metadata before the editor opens.
+  - pr: 1060
+    date: 2026-12-30
+    perry: "7d23496a"
+    platform: macos
+    cpu: x86_64
+    app_version: "2.5.7"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to sample.txt>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 4
+    source: body
+    notes: Opens the text editor, replaces the document contents and saves two lines matching all 31 expected bytes.
 ---
 
 The Intel builds from the official GitHub releases ran under Xvfb with the
@@ -198,3 +255,23 @@ overlay's default locale behavior. Locale-specific collation remains unverified.
 In 2.5.7, open sample.txt, press Command-A, type `file2 before file10`,
 press Return and save with Command-S. The saved file matched all 20 bytes
 including the trailing newline.
+
+## Document errors in #1060
+
+Tested offline on Intel with fresh profiles and default error handling.
+Opening sample.txt in 5.2.3 and 6.2.6 previously raised an unrecognized
+presentError: selector. Both now display “No original file for ‘Plain Text’
+was found.” The alert body shows the message even without a window title
+bar. X11 rendered the quotation marks poorly. Neither version reached
+the editor, so both reports remain at level 1.
+
+After Return, 5.2.3 raised an unrecognized objectSpecifier selector.
+Version 6.2.6 stopped at the Swift metadata accessor for
+NSViewController.ViewLoading.
+
+The provider fixture verifies that the document and controller can each
+replace the error and that both application recovery results propagate.
+The separate native AppKit framework still fails this fixture.
+
+In 2.5.7, Command-A, typing `Document save test` and `Second line` with
+Return after each line, then Command-S saved exactly 31 bytes.
