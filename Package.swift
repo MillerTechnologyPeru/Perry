@@ -88,6 +88,7 @@ let package = Package(
         // AudioToolbox, played through GStreamer.
         .library(name: "PerryAudioToolbox", type: .dynamic,
                  targets: mediaAudioToolbox ? ["PerryAudioToolbox", "PerryMediaAudioBridge"] : ["PerryAudioToolbox"]),
+        .library(name: "PerryEventKit", type: .dynamic, targets: ["PerryEventKit"]),
         // UserNotifications.
         .library(name: "PerryUserNotifications", type: .dynamic, targets: ["PerryUserNotifications"]),
         .library(name: "PerryAVFoundation", type: .dynamic, targets: ["PerryAVFoundation"]),
@@ -446,6 +447,11 @@ let package = Package(
         .target(
             name: "PerryUserNotifications",
             dependencies: ["PerryDesktopNotifications", "PerryInterface", "PerryObjCInterop"],
+            plugins: ["PerryProviderPlugin"]
+        ),
+        .target(
+            name: "PerryEventKit",
+            dependencies: ["PerryInterface", "PerryObjCInterop"],
             plugins: ["PerryProviderPlugin"]
         ),
         // CloudKit, with no iCloud account unless MistKit is built in and given a token.
