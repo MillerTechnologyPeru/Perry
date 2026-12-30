@@ -848,6 +848,10 @@ open class NSWindow: NSResponder {
 
     @ObjCMethod("screen") func screen() -> NSScreen? { NSScreen.mainScreen() }
     @ObjCMethod("deepestScreen") func deepestScreen() -> NSScreen? { NSScreen.mainScreen() }
+    // Modern AppKit always uses NSBackingStoreBuffered, including when
+    // a client requests one of the deprecated backing store types.
+    @ObjCMethod("backingType") func backingType() -> UInt { 2 }
+    @ObjCMethod("setBackingType:") func setBackingType(_ type: UInt) {}
     @ObjCMethod("backingScaleFactor") func backingScaleFactor() -> CGFloat { backingScale }
     /// Mac OS X 10.4 to 10.6's resolution independence, which no release
     /// turned on: points are pixels. Chess scales its OpenGL viewport by it.

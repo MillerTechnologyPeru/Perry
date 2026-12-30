@@ -161,7 +161,34 @@ static void cond_timed_wait(darwin_cond *cond, unique_lock *lock, int64_t deadli
     if (error && error != DARWIN_ETIMEDOUT) lock_failed("condition_variable timed wait", error);
 }
 
+#if defined(__x86_64__)
+// Darwin libc++ waits on a 64-bit contention word. Linux libc++ uses
+// 32-bit futexes. Use its address-based monitor for both wait overloads
+// and both notifications, keeping the typed comparison full-width.
+static int64_t monitor64(const volatile int64_t *word) {
+    return __atomic_load_n(word, __ATOMIC_ACQUIRE);
+}
+
+static void wait_indirect(const volatile void *address, int64_t ticket) {
+    void (*wait)(const volatile void *, int32_t) = library_symbol("__ZNSt3__120__libcpp_atomic_waitEPVKvi");
+    wait(address, (int32_t)ticket);
+}
+
+static void wait64(const volatile int64_t *word, int64_t expected) {
+    int32_t (*monitor)(const volatile void *) = library_symbol("__ZNSt3__123__libcpp_atomic_monitorEPVKv");
+    // Sampling before checking the value avoids losing a concurrent wake.
+    int32_t ticket = monitor(word);
+    if (monitor64(word) == expected)
+        wait_indirect(word, ticket);
+}
+#endif
+
 static const struct { const char *name; void *function; } locks[] = {
+#if defined(__x86_64__)
+    { "__ZNSt3__120__libcpp_atomic_waitEPVKvx", (void *)wait_indirect },
+    { "__ZNSt3__120__libcpp_atomic_waitEPVKNS_17__cxx_atomic_implIxNS_22__cxx_atomic_base_implIxEEEEx", (void *)wait64 },
+    { "__ZNSt3__123__libcpp_atomic_monitorEPVKNS_17__cxx_atomic_implIxNS_22__cxx_atomic_base_implIxEEEE", (void *)monitor64 },
+#endif
     { "__ZNSt3__15mutex4lockEv", (void *)mutex_lock },
     { "__ZNSt3__15mutex8try_lockEv", (void *)mutex_try_lock },
     { "__ZNSt3__15mutex6unlockEv", (void *)mutex_unlock },
@@ -572,6 +599,12 @@ static void use_darwin_ctype_table(void) {
 
 __attribute__((visibility("default")))
 void *perry_provider_symbol(const char *name) {
+#if defined(__x86_64__)
+    if (strcmp(name, "__ZNSt3__123__cxx_atomic_notify_allEPVKNS_17__cxx_atomic_implIxNS_22__cxx_atomic_base_implIxEEEE") == 0)
+        return library_symbol("__ZNSt3__123__cxx_atomic_notify_allEPVKv");
+    if (strcmp(name, "__ZNSt3__123__cxx_atomic_notify_oneEPVKNS_17__cxx_atomic_implIxNS_22__cxx_atomic_base_implIxEEEE") == 0)
+        return library_symbol("__ZNSt3__123__cxx_atomic_notify_oneEPVKv");
+#endif
     // Before Darwin code reads a locale's ctype<char>.
     if (strstr(name, "5ctypeIc") || strstr(name, "6locale7classic")) use_darwin_ctype_table();
     if (strcmp(name, "__ZNSt3__15ctypeIcE13classic_tableEv") == 0) return (void *)classic_table;
