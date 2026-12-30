@@ -918,10 +918,28 @@ open class NSTextField: NSControl {
             }
         default:
             guard let typed = KeyBindings.text(event) else { return super.keyDown(eventObject) }
-            let prefix = selectsAllText ? typed : String(value.prefix(cursor)) + typed
-            value = selectsAllText ? typed : prefix + String(value.dropFirst(cursor))
-            cursor = prefix.count
+            insertFieldText(typed, into: value, at: cursor)
+            return
         }
+        commitFieldEdit(value, cursor: cursor)
+    }
+
+    @ObjCMethod("paste:")
+    func paste(_ sender: NSObject?) {
+        guard editing, enabled, fieldCell?.editable == true,
+              let text = NSPasteboard.generalPasteboard().string(forType: Constants.NSPasteboardTypeString),
+              !text.isEmpty else { return }
+        let value = controlStringValue()
+        insertFieldText(text, into: value, at: min(insertionPoint ?? value.count, value.count))
+    }
+
+    private func insertFieldText(_ text: String, into value: String, at cursor: Int) {
+        let prefix = selectsAllText ? text : String(value.prefix(cursor)) + text
+        let result = selectsAllText ? text : prefix + String(value.dropFirst(cursor))
+        commitFieldEdit(result, cursor: prefix.count)
+    }
+
+    private func commitFieldEdit(_ value: String, cursor: Int) {
         applyTextEdit(value, cursor: cursor == value.count ? nil : cursor)
         if cellObject?.continuous == true { _ = sendAction(action, to: target.map(NSObject.init)) }
     }
