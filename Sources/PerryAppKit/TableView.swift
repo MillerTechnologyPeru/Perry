@@ -894,15 +894,16 @@ open class NSTableView: NSControl {
         clickedRow = row
         clickedColumn = column(at: point)
         if handleDisclosureClick(at: point, row: row) { return }
-        if row >= 0 {
-            guard shouldSelect(row: row) else { return }
+        // A delegate can disable selection while still handling clicks
+        // through the table's action and clickedRow.
+        if row >= 0, shouldSelect(row: row) {
             let flags = event.modifierFlags
             let command = flags & ModifierFlags.command != 0, shift = flags & ModifierFlags.shift != 0
             let anchor = lastSelected
             changeSelection(notify: true) { $0.click(row: row, command: command, shift: shift, anchor: anchor) }
             // A shift-click's range keeps its start for the next one.
             if shift, !command, allowsMultipleSelection, anchor >= 0 { lastSelected = anchor }
-        } else {
+        } else if row < 0 {
             changeSelection(notify: true) { $0.deselectAll() }
         }
         if event.clickCount >= 2, let doubleAction {
