@@ -815,6 +815,20 @@ open class NSLayoutManager: NSObject {
         return nil
     }
 
+    /// This layout manager addresses one glyph per UTF-16 code unit.
+    @ObjCMethod("glyphAtIndex:")
+    func glyph(at index: UInt) -> UInt32 {
+        guard let units = textStorage?.string.utf16, index <= UInt(Int.max),
+              let position = units.index(units.startIndex, offsetBy: Int(index), limitedBy: units.endIndex),
+              position != units.endIndex else { return 0 }
+        return UInt32(units[position])
+    }
+
+    @ObjCMethod("defaultBaselineOffsetForFont:")
+    func defaultBaselineOffset(for font: NSFont?) -> CGFloat {
+        (font ?? NSFont.system(size: 12)).ascender()
+    }
+
     @ObjCMethod("numberOfGlyphs") func numberOfGlyphs() -> UInt { UInt(textStorage?.textLength ?? 0) }
     @ObjCMethod("setAllowsNonContiguousLayout:") func setAllowsNonContiguousLayout(_ value: Bool) {}
     @ObjCMethod("setBackgroundLayoutEnabled:") func setBackgroundLayoutEnabled(_ value: Bool) {}
@@ -1187,6 +1201,12 @@ open class NSText: NSView {
 
 @ObjCClass("NSTextView")
 open class NSTextView: NSText {
+    /// Display invalidation already defers layout until drawing.
+    @ObjCMethod("setNeedsDisplayInRect:avoidAdditionalLayout:")
+    func setNeedsDisplay(in rect: CGRect, avoidAdditionalLayout: Bool) {
+        setNeedsDisplay(in: rect)
+    }
+
     /// The automatic substitution, spelling and the like switches set, by name.
     var switches: [String: Bool] = [:]
     var checkingTypes: UInt64 = 0
