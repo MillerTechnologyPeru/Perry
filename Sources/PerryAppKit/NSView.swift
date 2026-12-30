@@ -833,6 +833,8 @@ open class NSView: NSResponder {
         withExtendedLifetime(self) {
             Send.void(superview.objcObject, "willRemoveSubview:", objcObject)
             superview.subviews.removeAll { $0 === self }
+            // Removing a child changes the old parent’s layout even when its frame is unchanged.
+            superview.needsLayout = true
             superviewObject = nil
             if let controller = owningController, controller.nextResponderObject == superview.objcObject {
                 controller.nextResponderObject = nil
