@@ -1105,7 +1105,14 @@ open class NSView: NSResponder {
         guard let layer, let superlayer = superview.layer,
               let index = superview.subviews.firstIndex(where: { $0 === self }) else { return }
         CATransaction.withoutActions {
-            CALayer(objcObject: superlayer.objcObject, ownership: .retain).insertSublayer(layer, at: UInt32(index))
+            let parent = CALayer(objcObject: superlayer.objcObject, ownership: .retain)
+            // A view can add drawing layers of its own before its subviews.
+            // Only a sibling already in this layer tree anchors the insertion.
+            let next = superview.subviews.dropFirst(index + 1).lazy.compactMap { $0.layer }.first {
+                CALayer(objcObject: $0.objcObject, ownership: .retain).superlayer()?.objcObject == superlayer.objcObject
+            }
+            if let next { parent.insertSublayer(layer, below: next) }
+            else { parent.addSublayer(layer) }
         }
         updateLayerGeometry()
     }
