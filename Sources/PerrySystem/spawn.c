@@ -75,6 +75,19 @@ int darwin_posix_spawn_file_actions_addopen(void **actions, int fd, const char *
     return actions && *actions ? posix_spawn_file_actions_addopen(*actions, fd, path, perry_open_flags_to_linux(flags), mode) : EINVAL;
 }
 
+// Record the directory change in sequence with opens and other actions.
+// Resolving a relative path here would use the parent's working directory.
+int darwin_posix_spawn_file_actions_addchdir_np(void **actions, const char *path)
+    DARWIN_SYMBOL(posix_spawn_file_actions_addchdir_np);
+int darwin_posix_spawn_file_actions_addchdir_np(void **actions, const char *path) {
+    if (!actions || !*actions || !path) return EINVAL;
+#if defined(__ANDROID__) && __ANDROID_API__ < 34
+    return ENOTSUP;
+#else
+    return posix_spawn_file_actions_addchdir_np(*actions, path);
+#endif
+}
+
 int darwin_posix_spawn_file_actions_addinherit_np(void **actions, int fd) DARWIN_SYMBOL(posix_spawn_file_actions_addinherit_np);
 int darwin_posix_spawn_file_actions_addinherit_np(void **actions, int fd) {
     (void)actions; (void)fd;

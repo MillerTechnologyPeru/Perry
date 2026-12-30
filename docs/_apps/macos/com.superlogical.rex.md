@@ -85,6 +85,48 @@ reports:
     level: 1
     source: body
     notes: With default error handling the sidebar and pane views initialize past the missing selectors. SwiftUI still traps before an interactive window appears.
+  - pr: 1037
+    date: 2026-12-29
+    perry: "1095498f"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.0.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 1
+    source: body
+    notes: The GUI stops on missing OpenWindowAction metadata. Empty sessions and recursive file transfers work in the bundled server. Terminal creation fails.
+  - pr: 1037
+    date: 2026-12-29
+    perry: "1095498f"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.0.2"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 1
+    source: body
+    notes: Swift cannot resolve the body of LaunchReveal.Frame before the first window. The bundled server manages empty sessions and transfers files.
 ---
 
 ### Intel retest in [PR #975](https://github.com/MillerTechnologyPeru/Perry/pull/975)
@@ -125,3 +167,26 @@ peer credentials. `rex ls` returned an empty session list, `rex api list
 Creating a session with `rex new` failed. Direct Darwin system calls to
 grant, unlock and name the pseudoterminal failed, leaving the terminal
 path empty.
+
+### Intel desktop and file transfers in #1037
+
+Both desktop builds used the macOS runtime from
+[run 52414700259](https://github.com/MillerTechnologyPeru/Perry/actions/runs/52414700259)
+with default error handling. Neither showed a window. Version 1.0.0 stopped
+at the SwiftUI metadata accessor for `OpenWindowAction`. In 1.0.2 the
+`LaunchReveal.Frame` body references `Canvas<EmptyView>` with an opacity
+modifier. Perry reports the SwiftUI type descriptor for `Canvas` unresolved.
+
+Run `Scripts/test-rex.sh /path/to/Rex.app` with at least 2 GiB free in
+the temporary filesystem after upload. Both bundles contained Rex Server
+1.0.1. Each test ran offline with a private home and Unix socket, macOS
+14.5 reported to the server and no external Swift runtime. The API created
+a session without windows. Listing, inspecting and killing it worked.
+Recursive upload and download preserved a UTF-8 file and 1,048,832 bytes
+of binary data in a subdirectory. Both servers stopped normally.
+
+A separate Intel fixture checked the child working-directory action
+imported by the server. A directory change to `/` followed by a relative
+change to `tmp` put the child in `/tmp` and left the parent unchanged.
+Creating a terminal with `rex new` in 1.0.0 still failed with an empty
+terminal path. The level describes the desktop app.
