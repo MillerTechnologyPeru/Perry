@@ -306,8 +306,18 @@ open class NSMenu: NSObject {
 
     @ObjCMethod("setMinimumWidth:") func setMinimumWidth(_ width: CGFloat) { minimumWidth = width }
     @ObjCMethod("minimumWidth") func menuMinimumWidth() -> CGFloat { minimumWidth }
-    @ObjCClassMethod("setMenuBarVisible:") static func setMenuBarVisible(_ visible: Bool) {}
-    @ObjCClassMethod("menuBarVisible") static func menuBarVisible() -> Bool { false }
+    nonisolated(unsafe) private static var barVisible = true
+
+    @ObjCClassMethod("setMenuBarVisible:")
+    static func setMenuBarVisible(_ visible: Bool) {
+        guard barVisible != visible else { return }
+        barVisible = visible
+        for window in Windows.all where window.visible { window.chromeChanged() }
+    }
+
+    @ObjCClassMethod("menuBarVisible")
+    static func menuBarVisible() -> Bool { barVisible && MenuBar.enabled }
+
     /// The zone menus were allocated from: there are no zones here.
     @ObjCClassMethod("menuZone") static func menuZone() -> UnsafeMutableRawPointer? { nil }
 }
@@ -576,3 +586,9 @@ public func _NSGetCarbonMenu2(_ menu: UnsafeMutableRawPointer?, _ create: Bool) 
 public func NXKitString(_ table: UnsafeMutableRawPointer?, _ key: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
     key
 }
+
+// 64-bit Carbon clients bind their menu bar calls through AppKit.
+#if arch(x86_64) || arch(arm64)
+@c(_HideMenuBar) public func HideMenuBar() { NSMenu.setMenuBarVisible(false) }
+@c(_ShowMenuBar) public func ShowMenuBar() { NSMenu.setMenuBarVisible(true) }
+#endif
