@@ -309,6 +309,30 @@ open class NSViewController: NSResponder {
         for child in children { child.parentObject = objcObject }
     }
     @ObjCMethod("setChildren:") func setChildren(_ value: NSObject?) { setChildViewControllers(value) }
+    /// Swap sibling views in place, leaving both controllers in the parent.
+    /// Transitions currently finish immediately, without visual effects.
+    @ObjCMethod("transitionFromViewController:toViewController:options:completionHandler:")
+    func transition(from source: NSViewController?, to destination: NSViewController?, options: UInt, completion: ObjCBlock?) {
+        guard let source, let destination, source !== destination,
+              source.parentObject == objcObject, destination.parentObject == objcObject,
+              let old = source.view(), let container = old.superview, let next = destination.view() else {
+            appKitWarning("NSViewController: transition requires siblings and an installed source view")
+            return
+        }
+        let visible = old.window?.isVisible() == true && !old.isHiddenOrHasHiddenAncestor()
+        if visible {
+            Send.void(source.objcObject, "viewWillDisappear")
+            Send.void(destination.objcObject, "viewWillAppear")
+        }
+        Send.void(next.objcObject, "setFrame:", rect: old.frame)
+        container.replaceSubview(old, with: next)
+        if visible {
+            Send.void(source.objcObject, "viewDidDisappear")
+            Send.void(destination.objcObject, "viewDidAppear")
+        }
+        if let completion { Blocks.call(completion) }
+    }
+
     @ObjCMethod("addChildViewController:") func addChild(_ child: NSViewController?) { insertChild(child, at: children.count) }
     @ObjCMethod("insertChildViewController:atIndex:")
     func insertChild(_ child: NSViewController?, at index: Int) {
