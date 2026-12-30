@@ -368,6 +368,8 @@ enum Constants {
     static let NSBackgroundColorAttributeName = "NSBackgroundColor"
     static let NSParagraphStyleAttributeName = "NSParagraphStyle"
     static let NSLinkAttributeName = "NSLink"
+    static let NSImageNameTouchBarGoBackTemplate = "NSTouchBarGoBackTemplate"
+    static let NSImageNameTouchBarGoForwardTemplate = "NSTouchBarGoForwardTemplate"
     static let NSImageNameTouchBarPlayTemplate = "NSTouchBarPlayTemplate"
     static let NSImageNameTouchBarPauseTemplate = "NSTouchBarPauseTemplate"
     static let NSImageNameCaution = "NSCaution"
