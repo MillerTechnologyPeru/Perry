@@ -494,6 +494,26 @@ public final class CompiledAssetCatalog {
                 return deepmap(data, version: version, count: count, width: width, height: height)
             }
             guard Int(le16(header + 8)) == width, Int(le16(header + 10)) == height else { return nil }
+            if bytes[header + 4] == 4 {
+                // A single indexed tile: the palette stores premultiplied
+                // BGRA, including alpha. The stream holds one index per pixel.
+                let colors = Int(le16(header + 12)), end = data.lowerBound + 16 + count
+                let palette = header + 16, at = palette + colors * 4
+                guard !gray, (1...256).contains(colors), le16(header + 14) == 4,
+                      at + 4 <= end else { return nil }
+                let length = le32(at)
+                guard length > 0, at + 4 + length <= end,
+                      let indices = expand(at + 4..<at + 4 + length, capacity: width * height + 1),
+                      indices.count == width * height else { return nil }
+                var pixels: [UInt8] = []
+                pixels.reserveCapacity(indices.count * 4)
+                for index in indices {
+                    guard Int(index) < colors else { return nil }
+                    let color = palette + Int(index) * 4
+                    pixels += bytes[color..<color + 4]
+                }
+                return Pixels(width: width, height: height, bytes: pixels)
+            }
             let length = le32(header + 12)
             let expected = width * height * depth
             guard length > 0, length <= count - 32,
