@@ -239,6 +239,8 @@ open class NSControl: NSView {
     @ObjCMethod("setAlignment:") func setAlignment(_ alignment: Int) { self.alignment = Alignment.app(alignment); setNeedsDisplay(true) }
     @ObjCMethod("formatter") func controlFormatter() -> NSObject? { cellObject?.formatter }
     @ObjCMethod("setFormatter:") func setFormatter(_ formatter: NSObject?) { cellObject?.formatter = formatter; valueChanged() }
+    @ObjCMethod("baseWritingDirection") func baseWritingDirection() -> Int { cellObject?.writingDirection ?? -1 }
+    @ObjCMethod("setBaseWritingDirection:") func setBaseWritingDirection(_ value: Int) { cellObject?.setBaseWritingDirection(value) }
     @ObjCMethod("controlSize") func controlControlSize() -> UInt { cellObject?.controlSize ?? 0 }
     @ObjCMethod("setControlSize:") func setControlSize(_ size: UInt) { cellObject?.controlSize = size }
     @ObjCMethod("isContinuous") func isContinuous() -> Bool { cellObject?.continuous ?? false }
@@ -1196,5 +1198,64 @@ extension NSAlert {
         NSAlert.objCClass.addMethod("alertWithMessageText:defaultButton:alternateButton:otherButton:informativeTextWithFormat:",
                                     types: "@@:@@@@@", implementation: unsafeBitCast(make, to: UnsafeRawPointer.self),
                                     isClassMethod: true)
+    }
+}
+
+/// A two-position control. Keep the value in NSControl's cell so that
+/// value bindings see the same change as the action's target.
+@ObjCClass("NSSwitch")
+open class NSSwitch: NSControl {
+    public required init() { super.init() }
+    @ObjCMethod("initWithFrame:")
+    public required init(frame: CGRect) { super.init(frame: frame) }
+    @ObjCMethod("initWithCoder:")
+    public required init(coder: NSObject?) { super.init(coder: coder) }
+
+    @ObjCMethod("state") func switchState() -> Int { integerValue() == 0 ? 0 : 1 }
+    @ObjCMethod("setState:") func setState(_ value: Int) { setIntegerValue(value == 0 ? 0 : 1) }
+
+    override var tracksClicks: Bool { true }
+    @ObjCMethod("performClick:")
+    override func performClick(_ sender: NSObject?) {
+        guard enabled else { return }
+        setState(1 - switchState())
+        super.performClick(sender)
+    }
+
+    @ObjCMethod("setControlSize:")
+    override func setControlSize(_ size: UInt) {
+        super.setControlSize(size)
+        invalidateIntrinsicContentSize()
+        setNeedsDisplay(true)
+    }
+
+    @ObjCMethod("intrinsicContentSize")
+    override func intrinsicContentSize() -> CGSize {
+        switch controlControlSize() {
+        case 1: return CGSize(width: 32, height: 18)
+        case 2: return CGSize(width: 26, height: 15)
+        case 3: return CGSize(width: 44, height: 26)
+        default: return CGSize(width: 38, height: 22)
+        }
+    }
+
+    @ObjCMethod("sizeToFit")
+    override func sizeToFit() {
+        Send.void(objcObject, "setFrameSize:", size: intrinsicContentSize())
+    }
+
+    @ObjCMethod("drawRect:")
+    override func draw(_ rect: CGRect) {
+        guard let context = NSGraphicsContext.currentCG else { return }
+        let size = intrinsicContentSize()
+        let width = min(bounds.width, size.width)
+        let height = min(width, bounds.height, size.height)
+        guard height > 4 else { return }
+        let track = CGRect(x: bounds.midX - width / 2, y: bounds.midY - height / 2, width: width, height: height)
+        let on = switchState() != 0
+        let color = on ? NSColor.controlAccentColor() : NSColor(white: 0.58, alpha: 1)
+        CG.fill(CG.roundedRect(track, radius: height / 2), enabled ? color : color.withAlphaComponent(0.4), in: context)
+        let knob = CGRect(x: on ? track.maxX - height + 2 : track.minX + 2, y: track.minY + 2, width: height - 4, height: height - 4)
+        CG.fill(CG.roundedRect(knob, radius: knob.height / 2), NSColor(white: 1, alpha: enabled ? 1 : 0.7), in: context)
     }
 }
