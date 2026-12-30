@@ -2017,7 +2017,7 @@ struct port {
     int32_t task_role;
     /// A fileport (fileport_makeport): the descriptor it stands for, or -1.
     int file_fd;
-    /// A fileport's send rights beyond the first: the last one given up ends it.
+    /// Extra send rights for a fileport or named memory entry.
     uint32_t send_refs;
     uint32_t count, head;
     bool is_timer, timer_armed;
@@ -2203,8 +2203,7 @@ static bool map_in_place(int fd, uintptr_t start, uintptr_t length) {
 // (MAP_MEM_NAMED_CREATE, 0x20000) is zero memory of the size asked; else the
 // entry is of the task's memory at `offset`, which is replaced by a shared
 // mapping of a file holding what it held, with the protection it had. Sizes
-// are of whole pages. The entry is in this process: nothing else can be sent
-// it.
+// are of whole pages. A port sent to another process carries the backing file.
 kern_return_t darwin_mach_make_memory_entry_64(mach_port_t task, uint64_t *size, uint64_t offset, int permission,
                                                mach_port_t *entry, mach_port_t parent)
     DARWIN_SYMBOL(mach_make_memory_entry_64);
@@ -2224,12 +2223,12 @@ kern_return_t darwin_mach_make_memory_entry_64(mach_port_t task, uint64_t *size,
         int other_fd = other ? other->memory_fd : -1;
         uint64_t other_size = other ? other->memory_size : 0;
         int other_protection = other ? other->memory_protection : 0;
+        int fd = other_fd >= 0 && !(protection & ~other_protection) ? fcntl(other_fd, F_DUPFD_CLOEXEC, 0) : -1;
         pthread_mutex_unlock(&ports_lock);
         if (other_fd < 0)
             return KERN_INVALID_ARGUMENT;
         if (protection & ~other_protection)
             return 2;    // KERN_PROTECTION_FAILURE
-        int fd = fcntl(other_fd, F_DUPFD_CLOEXEC, 0);
         if (fd < 0)
             return KERN_RESOURCE_SHORTAGE;
         mach_port_t name;
@@ -2289,15 +2288,22 @@ static kern_return_t map_entry(uint64_t *address, uint64_t size, int flags, mach
                                int protection, int maximum) {
     pthread_mutex_lock(&ports_lock);
     struct port *port = find_port(object);
-    int fd = port ? port->memory_fd : -1;
+    // Keep the backing file alive if another thread drops the last right during mmap.
+    int backing = port ? port->memory_fd : -1;
+    int fd = backing >= 0 ? fcntl(backing, F_DUPFD_CLOEXEC, 0) : -1;
     uint64_t available = port ? port->memory_size : 0;
     int allowed = port ? port->memory_protection : 0;
     pthread_mutex_unlock(&ports_lock);
-    if (fd < 0 || offset > available || size > available - offset)
+    if (fd < 0)
+        return backing < 0 ? KERN_INVALID_ARGUMENT : KERN_RESOURCE_SHORTAGE;
+    if (offset > available || size > available - offset) {
+        close(fd);
         return KERN_INVALID_ARGUMENT;
-    // A mapping can't have more than the entry allows: KERN_INVALID_RIGHT.
-    if ((protection & ~allowed & 7) || (maximum & ~allowed & 7))
-        return 17;
+    }
+    if ((protection | maximum) & ~allowed & 7) {
+        close(fd);
+        return 17;    // KERN_INVALID_RIGHT
+    }
     int linux_protection = protection & (PROT_READ | PROT_WRITE | PROT_EXEC);
     int sharing = copy ? MAP_PRIVATE : MAP_SHARED;
     void *memory;
@@ -2309,13 +2315,15 @@ static kern_return_t map_entry(uint64_t *address, uint64_t size, int flags, mach
         void *hint = (void *)(uintptr_t)*address;
         memory = mmap(hint, (size_t)size, linux_protection,
                       sharing | ((flags & 0x4000) ? MAP_FIXED : MAP_FIXED_NOREPLACE), fd, (off_t)offset);
-        if (memory != MAP_FAILED && memory != hint) {
-            munmap(memory, (size_t)size);
-            return KERN_NO_SPACE;
-        }
     }
+    int error = errno;
+    close(fd);
     if (memory == MAP_FAILED)
-        return errno == EEXIST ? KERN_NO_SPACE : KERN_RESOURCE_SHORTAGE;
+        return error == EEXIST ? KERN_NO_SPACE : KERN_RESOURCE_SHORTAGE;
+    if (!(flags & 1) && memory != (void *)(uintptr_t)*address) {
+        munmap(memory, (size_t)size);
+        return KERN_NO_SPACE;
+    }
     *address = (uintptr_t)memory;
     return KERN_SUCCESS;
 }
@@ -2402,14 +2410,49 @@ kern_return_t darwin_mach_port_set_attributes(mach_port_t task, mach_port_t name
 
 static void unpublish_port(mach_port_t name);
 
-static void destroy_port(mach_port_t name) {
-    pthread_mutex_lock(&ports_lock);
+static void destroy_port_locked(mach_port_t name);
+
+// A local COPY_SEND descriptor keeps the same name in the receiver.
+// The queue owns that extra reference until it hands the message over.
+// A MOVE_SEND already transfers an existing reference.
+static void queued_memory_rights(uint8_t *bytes, uint32_t size, bool discard) {
+    if (size < 28 || !(bytes[3] & 0x80))
+        return;
+    uint32_t count;
+    memcpy(&count, bytes + 24, sizeof(count));
+    for (uint32_t offset = 28; count && size - offset >= 12; count--) {
+        uint8_t *descriptor = bytes + offset;
+        if (descriptor[11] != 0) {
+            if (size - offset < 16) break;
+            offset += 16;
+            continue;
+        }
+        mach_port_t name;
+        memcpy(&name, descriptor, sizeof(name));
+        struct port *entry = find_port(name);
+        if (entry && entry->memory_fd >= 0) {
+            if (!discard && descriptor[10] == 19) {
+                entry->send_refs++;
+                descriptor[10] = 17;
+            } else if (discard && descriptor[10] == 17) {
+                if (entry->send_refs) entry->send_refs--;
+                else destroy_port_locked(name);
+            }
+        }
+        offset += 12;
+    }
+}
+
+static void destroy_port_locked(mach_port_t name) {
     struct port *port = find_port(name);
     if (port) {
-        for (uint32_t i = 0; i < port->count; i++)
-            free(port->queue[(port->head + i) % PORT_QUEUE_MAX].bytes);
         unpublish_port(name);
         port->live = false;
+        for (uint32_t i = 0; i < port->count; i++) {
+            struct port_message *message = &port->queue[(port->head + i) % PORT_QUEUE_MAX];
+            queued_memory_rights(message->bytes, message->size, true);
+            free(message->bytes);
+        }
         if (port->memory_fd >= 0)
             close(port->memory_fd);
         port->memory_fd = -1;
@@ -2423,6 +2466,11 @@ static void destroy_port(mach_port_t name) {
         port->member_of = 0;
         pthread_cond_broadcast(&ports_changed);
     }
+}
+
+static void destroy_port(mach_port_t name) {
+    pthread_mutex_lock(&ports_lock);
+    destroy_port_locked(name);
     pthread_mutex_unlock(&ports_lock);
 }
 
@@ -2436,22 +2484,18 @@ kern_return_t darwin_mach_port_destruct(mach_port_t task, mach_port_t name, int 
     return KERN_SUCCESS;
 }
 
-// Takes or gives up send rights of a fileport, which is nothing but its send
-// rights: without the last, its descriptor closes. Other ports are held by
-// their receive right, and left alone.
+// Fileports and named memory entries have only send rights. Closing the
+// last one releases the descriptor without unmapping any existing views.
 static void add_send_rights(mach_port_t name, int delta) {
     pthread_mutex_lock(&ports_lock);
     struct port *port = find_port(name);
-    bool last = false;
-    if (port && port->file_fd >= 0) {
-        if (delta < 0 && port->send_refs < (uint32_t)-delta)
-            last = true;
+    if (port && (port->file_fd >= 0 || port->memory_fd >= 0)) {
+        if (delta < 0 && port->send_refs < 0u - (uint32_t)delta)
+            destroy_port_locked(name);
         else
             port->send_refs += (uint32_t)delta;
     }
     pthread_mutex_unlock(&ports_lock);
-    if (last)
-        destroy_port(name);
 }
 
 // The port a receive takes a message from, under the lock: the port if it
@@ -2557,19 +2601,22 @@ static bool ipc_describe(mach_port_t name, struct wire_ref *ref, int *fds, int *
     struct port *port = find_port(name);
     if (port && !port->set) {
         memset(ref, 0, sizeof(*ref));
-        if (port->memory_fd >= 0 && *fd_count < WIRE_FDS_MAX) {
-            ref->kind = 1;
-            ref->size = port->memory_size;
-            ref->serial = (uint32_t)port->memory_protection;
-            ref->fd_index = (uint32_t)*fd_count;
-            fds[(*fd_count)++] = port->memory_fd;
-            found = true;
-        } else if (port->file_fd >= 0 && *fd_count < WIRE_FDS_MAX) {
-            ref->kind = 3;
-            ref->fd_index = (uint32_t)*fd_count;
-            fds[(*fd_count)++] = port->file_fd;
-            found = true;
-        } else if (port->memory_fd < 0 && port->file_fd < 0) {
+        if (port->memory_fd >= 0 || port->file_fd >= 0) {
+            // The port may be deallocated between unlocking here and sendmsg.
+            bool memory = port->memory_fd >= 0;
+            int backing = memory ? port->memory_fd : port->file_fd;
+            int fd = *fd_count < WIRE_FDS_MAX ? fcntl(backing, F_DUPFD_CLOEXEC, 0) : -1;
+            if (fd >= 0) {
+                ref->kind = memory ? 1 : 3;
+                if (memory) {
+                    ref->size = port->memory_size;
+                    ref->serial = (uint32_t)port->memory_protection;
+                }
+                ref->fd_index = (uint32_t)*fd_count;
+                fds[(*fd_count)++] = fd;
+                found = true;
+            }
+        } else {
             ref->pid = port->remote_pid ? port->remote_pid : (uint32_t)getpid();
             ref->serial = port->remote_pid ? port->remote_serial : port->serial;
             found = true;
@@ -2714,6 +2761,8 @@ static int ipc_send(uint32_t pid, uint32_t serial, const void *message, uint32_t
         if (sendmsg(ipc_socket, &datagram, MSG_NOSIGNAL) < 0)
             result = errno == EMSGSIZE ? 0x10000008 : 0x10000003;
     }
+    for (int i = 0; i < fd_count; i++)
+        close(fds[i]);
     for (int i = 0; i < given_count && result == 0; i++)
         add_send_rights(given[i], -1);
     for (int i = 0; i < drained_count; i++) {
@@ -2855,6 +2904,9 @@ static void ipc_deliver(uint8_t *packet, size_t length, int *fds, int fd_count) 
             if (bytes[offset + 11] == 0) {
                 uint32_t index = *(uint32_t *)(bytes + offset);
                 *(uint32_t *)(bytes + offset) = index && index <= head.ref_count ? names[index - 1] : 0;
+                // The received descriptor already owns a separate right.
+                if (index && index <= head.ref_count && refs[index - 1].kind == 1 && bytes[offset + 10] == 19)
+                    bytes[offset + 10] = 17;
                 offset += 12;
             } else {
                 if (offset + 16 > head.size)
@@ -2878,6 +2930,8 @@ static void ipc_deliver(uint8_t *packet, size_t length, int *fds, int fd_count) 
         member_of = port->member_of;
         pthread_cond_broadcast(&ports_changed);
         bytes = NULL;
+    } else {
+        queued_memory_rights(bytes, head.size, true);
     }
     pthread_mutex_unlock(&ports_lock);
     free(bytes);
@@ -3115,6 +3169,7 @@ int darwin_mach_msg(void *message, int option, uint32_t send_size, uint32_t rece
         uint32_t size = send_size < 24 ? 24 : send_size;
         uint8_t *bytes = malloc(size);
         memcpy(bytes, message, send_size < size ? send_size : size);
+        queued_memory_rights(bytes, size, false);
         port->queue[(port->head + port->count) % PORT_QUEUE_MAX] = (struct port_message){ size, bytes, (uint32_t)getpid() };
         port->count++;
         pthread_cond_broadcast(&ports_changed);
@@ -3159,6 +3214,7 @@ receive:
         if (header && receive_size >= 8)
             header[1] = next->size;
         if (!(option & 4)) {
+            queued_memory_rights(next->bytes, next->size, true);
             free(next->bytes);
             source->head = (source->head + 1) % PORT_QUEUE_MAX;
             source->count--;
@@ -3350,6 +3406,8 @@ kern_return_t darwin_mach_port_extract_right(mach_port_t task, mach_port_t name,
         return KERN_INVALID_ARGUMENT;
     if (!is_port(name))
         return 15;
+    if (disposition == 19)    // MACH_MSG_TYPE_COPY_SEND
+        add_send_rights(name, 1);
     *right = name;
     *right_type = type;
     return KERN_SUCCESS;
@@ -3583,13 +3641,9 @@ kern_return_t darwin_mk_timer_destroy(mach_port_t name) {
     return status;
 }
 
-// mach_msg_destroy: gives up what a message holds. Messages here carry no
-// rights or memory (port names and out-of-line addresses arrive as the sender
-// wrote them, and its memory stays its own), except that a receive right
-// moved in one (MACH_MSG_TYPE_MOVE_RECEIVE, 16) is the port's only one: the
-// header's ports, and port descriptors and arrays of ports in a complex
-// message, that were given that way end, as Darwin's do when the message
-// holding their receive right is destroyed. A descriptor is 12 bytes, or 16
+// mach_msg_destroy gives up moved receive rights and the send rights
+// carried by ordinary port descriptors for fileports and memory entries.
+// A descriptor is 12 bytes, or 16
 // for out-of-line memory and ports and guarded ports in a 64-bit task; each
 // has its type and disposition in the word at its 8th byte.
 void darwin_mach_msg_destroy(void *message) DARWIN_SYMBOL(mach_msg_destroy);
@@ -3618,7 +3672,11 @@ void darwin_mach_msg_destroy(void *message) {
         size_t length = type == 0 ? 12 : sizeof(void *) == 8 ? 16 : 12;
         if (descriptor + length > end)
             break;
-        if (disposition == 16) {
+        if (disposition == 17 && type == 0) {
+            mach_port_t name;
+            memcpy(&name, descriptor, sizeof(name));
+            add_send_rights(name, -1);
+        } else if (disposition == 16) {
             mach_port_t name;
             if (type == 0) {
                 // MACH_MSG_PORT_DESCRIPTOR: the name first.
