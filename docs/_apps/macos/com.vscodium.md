@@ -628,6 +628,34 @@ reports:
     level: 3
     source: body
     notes: An automatic backup contained the exact UTF-8 draft, but the restored tab stayed blank for 90 seconds. Another profile timed out before backup.
+  - pr: 1151
+    date: 2026-12-30
+    perry: "50a3162e"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "notes.txt"
+    level: 3
+    source: body
+    notes: Socket and user events now rearm after dispatch. The editor still timed out waiting for a complete draft backup and for a tab to close.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -1100,3 +1128,23 @@ Separate Command-Q trials also stalled. One wrote a complete backup but
 did not exit within a minute. The other had no complete backup after
 30 seconds. The same-size overwrite reported in #1144 remains a separate
 risk.
+
+
+## Re-registering dispatched events (#1151)
+
+The Intel macOS fixture `Tests/Fixtures/kqueue_readd.c` reproduced a
+missed event after EV_DISPATCH disabled a filter. A socket still had
+unread data and a user notification was triggered again. Neither was
+delivered after EV_ADD. The fixture exited with 33, indicating that
+both checks failed at the first re-registration. With the updated
+runtime the fixture exited with zero and six earlier Intel fixtures
+also passed. EV_ADD now re-enables these filters unless the caller
+also passes EV_DISABLE.
+
+I ran `Scripts/test-vscodium.py` offline with two fresh profiles. In
+`--recover`, the draft appeared in the editor but the test found no
+complete backup within 90 seconds. It stopped before relaunch.
+In `--reopen`, the window title still referenced notes.txt 20 seconds
+after Command-W, so the test stopped before replacing the file.
+These results do not establish a link between the event issue and
+the editor stalls. VSCodium remains at level 3.
