@@ -3,8 +3,15 @@ import PerryObjCInterop
 
 // Interactions that an app attaches to its views.
 
+@ObjCProtocol("UIInteraction")
+protocol UIInteraction: NSObjectProtocol {
+    @ObjCRequired("view") func view() -> NSObject?
+    @ObjCRequired("willMoveToView:") func willMove(toView view: NSObject?)
+    @ObjCRequired("didMoveToView:") func didMove(toView view: NSObject?)
+}
+
 @ObjCClass("UILargeContentViewerInteraction")
-open class UILargeContentViewerInteraction: NSObject {
+open class UILargeContentViewerInteraction: NSObject, UIInteraction {
     /// Neither is retained.
     var interactionDelegate: NSObject?
     var interactionView: NSObject?
@@ -27,7 +34,7 @@ open class UILargeContentViewerInteraction: NSObject {
 }
 
 @ObjCClass("UIContextMenuInteraction")
-open class UIContextMenuInteraction: NSObject {
+open class UIContextMenuInteraction: NSObject, UIInteraction {
     private let contextDelegate = WeakObject()
     private let contextView = WeakObject()
     private weak var presentedMenu: PerryMenuSheetController?

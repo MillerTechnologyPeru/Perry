@@ -166,6 +166,7 @@ public func UIContentSizeCategoryIsAccessibilityCategory(_ category: UnsafeMutab
 @ObjCConstants
 enum SessionRoles {
     static let UIWindowSceneSessionRoleApplication = "UIWindowSceneSessionRoleApplication"
+    static let UIWindowSceneSessionRoleExternalDisplay = "UIWindowSceneSessionRoleExternalDisplay"
     static let UIWindowSceneSessionRoleExternalDisplayNonInteractive = "UIWindowSceneSessionRoleExternalDisplayNonInteractive"
 }
 

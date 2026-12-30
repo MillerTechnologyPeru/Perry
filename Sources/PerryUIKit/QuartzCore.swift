@@ -34,6 +34,8 @@ class CALayer: NSObject {
     @ObjCMethod("setMaskedCorners:") func setMaskedCorners(_ corners: UInt)
     @ObjCMethod("cornerRadius") func cornerRadius() -> CGFloat
     @ObjCMethod("mask") func mask() -> NSObject?
+    @ObjCMethod("setMask:") func setMask(_ layer: CALayer?)
+    @ObjCMethod("superlayer") func superlayer() -> CALayer?
     @ObjCMethod("presentationLayer") func presentationLayer() -> CALayer?
     @ObjCMethod("setCornerRadius:") func setCornerRadius(_ radius: CGFloat)
     @ObjCMethod("setBorderWidth:") func setBorderWidth(_ width: CGFloat)
