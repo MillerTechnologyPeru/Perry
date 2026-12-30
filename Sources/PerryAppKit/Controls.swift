@@ -947,17 +947,28 @@ open class NSTextField: NSControl {
 
     @ObjCMethod("mouseDown:")
     override func mouseDown(_ object: NSObject?) {
+        if !positionCaret(object, dragging: false) { super.mouseDown(object) }
+    }
+
+    @ObjCMethod("mouseDragged:")
+    override func mouseDragged(_ object: NSObject?) {
+        if !positionCaret(object, dragging: true) { super.mouseDragged(object) }
+    }
+
+    private func positionCaret(_ object: NSObject?, dragging: Bool) -> Bool {
         guard editing, enabled, let event = object?.as(NSEvent.self),
               let offset = fieldCell?.insertionOffset(at: fromWindow(event.locationInWindow).x, in: bounds)
-        else { return super.mouseDown(object) }
+        else { return false }
         let count = controlStringValue().count
-        if event.modifierFlags & ModifierFlags.shift != 0 {
+        // Keep the initial click as the anchor even if the pointer crosses it.
+        if dragging || event.modifierFlags & ModifierFlags.shift != 0 {
             if selectionAnchor == nil { selectionAnchor = insertionPoint ?? count }
         } else {
             selectionAnchor = nil
         }
         insertionPoint = min(offset, count)
         setNeedsDisplay(true)
+        return true
     }
 
     @ObjCMethod("keyDown:")

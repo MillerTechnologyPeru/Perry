@@ -293,6 +293,27 @@ reports:
     level: 2
     source: body
     notes: Control-T corrected a typo in Account Name. Undo and Redo reversed and reapplied the swap offline.
+  - pr: 1153
+    date: 2026-12-30
+    perry: "0433ec9a"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.9.3"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<flat runtime with local WidgetCenter test build>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: Dragging across a word in Account Name now selects it for replacement. Undo operates one typed character at a time. No sign-in or task editing tested.
 ---
 
 ### 4.9.3
@@ -471,3 +492,21 @@ Name and pressed Control-B followed by Control-T. The previous build
 left the typo unchanged. The field now reads `sample pro`. Command-Z
 restored `sample por` and Command-Shift-Z reapplied the correction.
 I quit without submitting the form. Task editing remains untested.
+
+
+### 4.9.3 selecting a word by dragging in Set Up (#1153)
+
+In an offline profile with the same WidgetCenter test build as #1139,
+I typed `sample project` in Account Name. I dragged from the start of
+`project` to just past its end and typed `plan`. Previously the field
+showed `sample planproject`. With this build the drag highlighted
+`project` and typing replaced it, leaving `sample plan`.
+
+Command-Z removed the last character, leaving `sample pla`. In a
+repeat run, four presses restored `sample project` with the original
+word selected. I quit without submitting the form or starting a trial.
+Task editing remains untested.
+
+The Intel `text_field_click` fixture also checks reversing a drag across
+its starting point and replacing text containing an emoji and a combining
+accent. These checks cover single-line editing.
