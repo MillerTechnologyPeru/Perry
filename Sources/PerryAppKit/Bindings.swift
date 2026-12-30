@@ -170,7 +170,10 @@ final class _PerryBinding: NSObject {
 
     /// The bound value set in the receiver.
     func update() {
-        guard let receiver, let observed, observing, !pushing else { return }
+        // Assigning the receiver can synchronously notify this binding
+        // again through a second binding. Let other bindings propagate,
+        // but stop a cycle when it returns to the same receiver and key.
+        guard let receiver, let observed, observing, !pushing, updates == 0 else { return }
         updates += 1
         defer { updates -= 1 }
         let value = currentValue()

@@ -32,6 +32,7 @@ enum CG {
     nonisolated(unsafe) static var setShadowWithColor: (@convention(c) (Ref, CGSize, CGFloat, Ref) -> Void)!
     nonisolated(unsafe) static var setAlpha: (@convention(c) (Ref, CGFloat) -> Void)!
     nonisolated(unsafe) static var setLineWidth: (@convention(c) (Ref, CGFloat) -> Void)!
+    nonisolated(unsafe) static var setMiterLimit: (@convention(c) (Ref, CGFloat) -> Void)!
     nonisolated(unsafe) static var setLineCap: (@convention(c) (Ref, Int32) -> Void)!
     nonisolated(unsafe) static var setLineJoin: (@convention(c) (Ref, Int32) -> Void)!
     nonisolated(unsafe) static var setLineDash: (@convention(c) (Ref, CGFloat, UnsafePointer<CGFloat>?, Int) -> Void)!
@@ -124,6 +125,7 @@ enum CG {
         setAlpha = bind("CGContextSetAlpha")
         setShadowWithColor = bind("CGContextSetShadowWithColor")
         setLineWidth = bind("CGContextSetLineWidth")
+        setMiterLimit = bind("CGContextSetMiterLimit")
         setLineCap = bind("CGContextSetLineCap")
         setLineJoin = bind("CGContextSetLineJoin")
         setLineDash = bind("CGContextSetLineDash")

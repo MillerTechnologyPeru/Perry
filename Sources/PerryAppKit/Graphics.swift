@@ -2253,6 +2253,7 @@ open class NSGraphicsContext: NSObject {
 open class NSBezierPath: NSObject {
     var path: CGRef?
     var lineWidth: CGFloat = 1
+    var miterLimit: CGFloat = 10
     var flatness: CGFloat = 0.6
     /// NSWindingRule: nonzero 0, even-odd 1.
     var windingRule = 0
@@ -2260,12 +2261,16 @@ open class NSBezierPath: NSObject {
     var lineJoin: Int32 = 0
     var dash: [CGFloat] = []
     var dashPhase: CGFloat = 0
+    nonisolated(unsafe) private static var defaultWindingRule = 0
+    nonisolated(unsafe) private static var defaultMiterLimit: CGFloat = 10
     nonisolated(unsafe) static var defaultLineWidth: CGFloat = 1
     nonisolated(unsafe) private static var defaultLineCap: Int32 = 0
 
     @ObjCMethod("init")
     public required override init() {
         super.init()
+        windingRule = NSBezierPath.defaultWindingRule
+        miterLimit = NSBezierPath.defaultMiterLimit
         lineWidth = NSBezierPath.defaultLineWidth
         lineCap = NSBezierPath.defaultLineCap
         if CG.ready { path = CG.pathCreateMutable() }
@@ -2304,6 +2309,10 @@ open class NSBezierPath: NSObject {
     static func clip(rect: CGRect) {
         if let context = NSGraphicsContext.currentCG { CG.clipToRect(context, rect) }
     }
+    @ObjCClassMethod("defaultWindingRule") static func classDefaultWindingRule() -> Int { defaultWindingRule }
+    @ObjCClassMethod("setDefaultWindingRule:") static func setDefaultWindingRule(_ rule: Int) { defaultWindingRule = rule }
+    @ObjCClassMethod("defaultMiterLimit") static func classDefaultMiterLimit() -> CGFloat { defaultMiterLimit }
+    @ObjCClassMethod("setDefaultMiterLimit:") static func setDefaultMiterLimit(_ limit: CGFloat) { defaultMiterLimit = limit }
     @ObjCClassMethod("setDefaultLineWidth:") static func setDefaultLineWidth(_ width: CGFloat) { defaultLineWidth = width }
     @ObjCClassMethod("defaultLineWidth") static func classDefaultLineWidth() -> CGFloat { defaultLineWidth }
     @ObjCClassMethod("setDefaultLineCapStyle:") static func setDefaultLineCapStyle(_ style: Int) { defaultLineCap = Int32(style) }
@@ -2393,7 +2402,8 @@ open class NSBezierPath: NSObject {
     @ObjCMethod("setLineCapStyle:") func setLineCapStyle(_ style: Int) { lineCap = Int32(style) }
     @ObjCMethod("lineJoinStyle") func lineJoinStyle() -> Int { Int(lineJoin) }
     @ObjCMethod("setLineJoinStyle:") func setLineJoinStyle(_ style: Int) { lineJoin = Int32(style) }
-    @ObjCMethod("setMiterLimit:") func setMiterLimit(_ limit: CGFloat) {}
+    @ObjCMethod("miterLimit") func pathMiterLimit() -> CGFloat { miterLimit }
+    @ObjCMethod("setMiterLimit:") func setMiterLimit(_ limit: CGFloat) { miterLimit = limit }
     @ObjCMethod("flatness") func pathFlatness() -> CGFloat { flatness }
     @ObjCMethod("setFlatness:") func setFlatness(_ value: CGFloat) { flatness = value }
 
@@ -2426,6 +2436,7 @@ open class NSBezierPath: NSObject {
     }
 
     private func copyDrawingAttributes(to copy: NSBezierPath) {
+        copy.miterLimit = miterLimit
         (copy.lineWidth, copy.flatness, copy.windingRule) = (lineWidth, flatness, windingRule)
         (copy.lineCap, copy.lineJoin, copy.dash, copy.dashPhase) = (lineCap, lineJoin, dash, dashPhase)
     }
@@ -2441,6 +2452,7 @@ open class NSBezierPath: NSObject {
     func stroke() {
         guard let context = NSGraphicsContext.currentCG, let path else { return }
         CG.saveGState(context)
+        CG.setMiterLimit(context, miterLimit)
         CG.setLineWidth(context, lineWidth)
         CG.setLineCap(context, lineCap)
         CG.setLineJoin(context, lineJoin)
