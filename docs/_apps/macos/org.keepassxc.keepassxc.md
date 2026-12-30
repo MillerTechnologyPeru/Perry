@@ -106,6 +106,29 @@ reports:
     level: 3
     source: body
     notes: Database Name takes input immediately. Tab moves focus to Description. Continue leaves the first wizard page visible.
+  - pr: 1010
+    date: 2026-12-29
+    perry: "05b66ecb"
+    platform: macos
+    cpu: x86_64
+    app_version: "2.8.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "GDK_BACKEND=x11"
+      - "GSK_RENDERER=cairo"
+      - "SDL_FILE_DIALOG_DRIVER=zenity"
+    level: 4
+    source: body
+    notes: Created a database, saved an entry and recovered it after locking and unlocking with PerryLocalAuthentication installed.
 ---
 
 Tested the macOS x86_64 release (2.8.0-1) under Xvfb with a fresh profile and DejaVu fonts. The update prompt responds to No. The wizard can drop behind the main window. Clicking the description field did not restore keyboard input. Database creation, unlocking and saving remain unverified. The bundled CLI prints version and help.
@@ -146,3 +169,19 @@ Description and typing `Sample data` filled that field.
 Qt logged a second modal event loop after Continue. The wizard still
 showed the first page after seven seconds. Escape dismissed it. Saving
 and unlocking a new database remain unverified.
+
+## Database round trip in #1010
+
+The Intel wizard advanced through Encryption Settings and Database
+Credentials with the default database settings. The save dialog offered
+the KDBX filter. The bundled CLI opened Example.kdbx and reported the
+expected name, description, one group and zero entries.
+
+In a separate offline profile, the GUI opened a copy of the file and
+accepted the test password. Adding and saving a sample entry changed
+the CLI count to one. Locking and unlocking restored the title and
+username in the entry list.
+
+Locking and reopening crashed without the PerryLocalAuthentication
+provider. Installing it enabled both operations. Biometric authentication,
+smart cards, browser integration and auto-type remain untested.

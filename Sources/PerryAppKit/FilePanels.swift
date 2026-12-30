@@ -124,7 +124,10 @@ open class NSSavePanel: NSPanel {
     var message = ""
     var prompt = ""
     var accessory: NSObject?
-    var allowedFileTypes: [String] = []
+    var allowedFileTypes: [String] = [] {
+        didSet { contentTypes = nil }
+    }
+    private var contentTypes: [NSObject]?
     var allowsOtherFileTypes = false
     /// What was chosen: one path for a save panel, any number for an open
     /// panel.
@@ -338,7 +341,28 @@ open class NSSavePanel: NSPanel {
     func setAllowedFileTypes(_ types: NSObject?) {
         allowedFileTypes = types?.as(NSArray.self)?.elements.map(\.stringValue) ?? []
     }
-    @ObjCMethod("setAllowedContentTypes:") func setAllowedContentTypes(_ types: NSObject?) {}
+    @ObjCMethod("allowedContentTypes")
+    func allowedContentTypes() -> NSObject {
+        if let contentTypes { return NSMutableArray.of(contentTypes) }
+        guard let type = ObjCRuntime.registeredClassPair("UTType")?.cls else { return NSMutableArray.of([]) }
+        return NSMutableArray.of(allowedFileTypes.compactMap { name -> NSObject? in
+            let selector = name.contains(".") ? "typeWithIdentifier:" : "typeWithFilenameExtension:"
+            return Send.object(type, selector, name.objCArgument()).map(NSObject.init)
+        })
+    }
+
+    @ObjCMethod("setAllowedContentTypes:")
+    func setAllowedContentTypes(_ types: NSObject?) {
+        // The desktop chooser filters by extension. Keep the objects too:
+        // a type with no preferred extension must still round-trip.
+        let values = types?.as(NSArray.self)?.elements ?? []
+        allowedFileTypes = values.compactMap { value in
+            guard let ext = Send.object(value.objcObject, "preferredFilenameExtension") else { return nil }
+            let name = String(objCArgument: ext)
+            return name.isEmpty ? nil : name
+        }
+        contentTypes = values
+    }
     @ObjCMethod("requiredFileType") func requiredFileType() -> String? { allowedFileTypes.first }
     @ObjCMethod("setRequiredFileType:")
     func setRequiredFileType(_ type: String?) { allowedFileTypes = type.map { $0.isEmpty ? [] : [$0] } ?? [] }
