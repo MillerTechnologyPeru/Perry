@@ -873,11 +873,9 @@ open class NSTextField: NSControl {
             guard !value.isEmpty else { return }
             if selectsAllText { value = "" } else { value.removeLast() }
         default:
-            // Arrow and function keys come as characters of the private use area.
-            guard !typed.isEmpty, event.modifierFlags & ModifierFlags.command == 0,
-                  typed.unicodeScalars.allSatisfy({ $0.value >= 0x20 && !(0xF700...0xF8FF).contains($0.value) }) else {
-                return super.keyDown(eventObject)
-            }
+            // A Control shortcut can reach the field with printable characters.
+            // Use the same input filter as interpretKeyEvents:.
+            guard let typed = KeyBindings.text(event) else { return super.keyDown(eventObject) }
             value = selectsAllText ? typed : value + typed
         }
         applyTextEdit(value)

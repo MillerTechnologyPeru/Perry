@@ -99,6 +99,30 @@ reports:
     level: 2
     source: body
     notes: QR and phone sign-in screens open with default error handling. The phone prompt renders without a box at the line break. Sign-in and messaging remain untested.
+  - pr: 1079
+    date: 2026-12-30
+    perry: "78c0a5cf"
+    platform: macos
+    cpu: x86_64
+    app_version: "13.5.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1400x900"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: View shows Ctrl+Super+F for Enter Full Screen. Ctrl+F leaves the empty form unchanged. The combined shortcut sends the action but the window stays at its login size.
 ---
 
 The Intel slice of the native macOS download from telegram.org (build
@@ -148,3 +172,17 @@ The log showed no unimplemented calls or unrecognized selectors during
 this sequence. The country selector did not open on the test click.
 No phone number or account information was entered. The test did not
 cover authentication, keychain persistence or messages.
+
+
+## Intel menu shortcuts in #1079
+
+I ran Telegram 13.5.0 offline with a fresh profile and the x86_64 runtime
+from #1038. On the phone sign-in screen the View menu used to show Ctrl+F
+for Enter Full Screen. Pressing it reached the text field and an invalid
+country code appeared. The menu now shows Ctrl+Super+F.
+
+With the menu closed, Ctrl+F left the phone form unchanged. Ctrl+Super+F
+sent the full-screen action once. Xvfb showed the window moving to the
+screen origin while staying 380 by 550 pixels. The country selector still
+did not open in the initial test. No account details were supplied and
+authentication and messaging remain untested.

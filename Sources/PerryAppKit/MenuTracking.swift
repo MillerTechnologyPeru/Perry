@@ -64,10 +64,12 @@ final class MenuView: NSView {
     static func keyEquivalentText(_ item: NSMenuItem) -> String {
         guard !item.keyEquivalent.isEmpty else { return "" }
         let mask = item.keyEquivalentModifierMask
-        // As Linux's menus show them: Command is Control here.
+        // Control stands in for Command only when the shortcut does not
+        // already require Control. Both keys need to be shown for Ctrl+Super.
         var text = ""
-        if mask & ModifierFlags.control != 0 && mask & ModifierFlags.command == 0 { text += "Ctrl+" }
-        if mask & ModifierFlags.command != 0 { text += "Ctrl+" }
+        let control = mask & ModifierFlags.control != 0
+        if control { text += "Ctrl+" }
+        if mask & ModifierFlags.command != 0 { text += control ? "Super+" : "Ctrl+" }
         if mask & ModifierFlags.option != 0 { text += "Alt+" }
         var key = item.keyEquivalent
         // An uppercase letter is typed with shift.
