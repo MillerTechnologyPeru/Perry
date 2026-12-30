@@ -1600,6 +1600,124 @@ open class NSRuleEditor: NSControl {
 
     @ObjCMethod("delegate") func delegate() -> NSObject? { delegateReference.object.map(NSObject.init) }
     @ObjCMethod("setDelegate:") func setDelegate(_ value: NSObject?) { delegateReference.object = value?.objcObject }
+
+    /// NSPredicateEditor accepts a complete filter through NSControl's
+    /// object value. Empty editors and plain rule arrays have no filter.
+    @ObjCMethod("predicate")
+    func predicate() -> NSObject? {
+        guard let value = objectValue(),
+              ObjCRuntime.isKind(value.objcObject, of: ObjCRuntime.classObject("NSPredicate")) else { return nil }
+        return value
+    }
+
+    // Row numbers follow display order, with a compound predicate before
+    // its children. Read from the control each time so replacement and
+    // clearing cannot leave stale row indexes.
+    private struct RuleRow {
+        let value: NSObject
+        let predicate: NSObject?
+        let parent: Int
+        let compound: Bool
+    }
+
+    private func ruleRows() -> [RuleRow] {
+        var rows: [RuleRow] = []
+        var ancestors = Set<UnsafeMutableRawPointer>()
+        func append(_ value: NSObject, parent: Int) {
+            guard ancestors.insert(value.objcObject).inserted else { return }
+            defer { ancestors.remove(value.objcObject) }
+            let index = rows.count
+            let compound = ObjCRuntime.isKind(value.objcObject, of: ObjCRuntime.classObject("NSCompoundPredicate"))
+            let isPredicate = ObjCRuntime.isKind(value.objcObject, of: ObjCRuntime.classObject("NSPredicate"))
+            let children: NSObject?
+            if compound {
+                children = Send.object(value.objcObject, "subpredicates").map(NSObject.init)
+            } else {
+                children = value.as(NSDictionary.self)?.object(forKey: "subrows")
+            }
+            rows.append(RuleRow(value: value, predicate: isPredicate ? value : nil, parent: parent, compound: compound || children != nil))
+            for child in children?.as(NSArray.self)?.elements ?? [] { append(child, parent: index) }
+        }
+        if let filter = predicate() {
+            append(filter, parent: -1)
+        } else if let values = objectValue()?.as(NSArray.self) {
+            for value in values.elements { append(value, parent: -1) }
+        }
+        return rows
+    }
+
+    @ObjCMethod("numberOfRows") func numberOfRows() -> Int { ruleRows().count }
+    @ObjCMethod("predicateForRow:")
+    func predicateForRow(_ index: Int) -> NSObject? {
+        let rows = ruleRows()
+        return rows.indices.contains(index) ? rows[index].predicate : nil
+    }
+    @ObjCMethod("parentRowForRow:")
+    func parentRowForRow(_ index: Int) -> Int {
+        let rows = ruleRows()
+        return rows.indices.contains(index) ? rows[index].parent : -1
+    }
+    @ObjCMethod("rowTypeForRow:")
+    func rowTypeForRow(_ index: Int) -> UInt {
+        let rows = ruleRows()
+        return rows.indices.contains(index) && rows[index].compound ? 1 : 0
+    }
+    @ObjCMethod("subrowIndexesForRow:")
+    func subrowIndexesForRow(_ index: Int) -> NSObject {
+        let rows = ruleRows()
+        return IndexSets.make(rows.indices.filter { rows[$0].parent == index })
+    }
+
+    @ObjCMethod("removeRowAtIndex:")
+    func removeRow(at index: Int) {
+        removeRows(at: IndexSets.make([index]), includeSubrows: true)
+    }
+
+    @ObjCMethod("removeRowsAtIndexes:includeSubrows:")
+    func removeRows(at indexes: NSObject?, includeSubrows: Bool) {
+        let removed = Set(IndexSets.indexes(indexes))
+        guard !removed.isEmpty else { return }
+        let rows = ruleRows()
+        guard removed.contains(where: rows.indices.contains) else { return }
+
+        // Resolve all indexes against the original display order, then
+        // rebuild the groups whose children changed.
+        let children = Dictionary(grouping: rows.indices, by: { rows[$0].parent })
+        func keep(_ index: Int) -> [NSObject] {
+            if removed.contains(index) && includeSubrows { return [] }
+            let row = rows[index]
+            let original = children[index] ?? []
+            let kept = original.flatMap(keep)
+            if removed.contains(index) { return kept }
+            if kept.elementsEqual(original, by: { $0.objcObject == rows[$1].value.objcObject }) { return [row.value] }
+            if let filter = row.predicate {
+                let type = Send.integer(filter.objcObject, "compoundPredicateType")
+                if type == 0 && kept.isEmpty { return [] }
+                return [makeCompound(type: type, children: kept)]
+            }
+            guard let raw = Send.object(row.value.objcObject, "mutableCopy") else { return [row.value] }
+            let copy = NSObject(objcObject: raw, ownership: .adopt)
+            copy.as(NSMutableDictionary.self)?.set(NSMutableArray.of(kept), forKey: "subrows")
+            return [copy]
+        }
+
+        let roots = (children[-1] ?? []).flatMap(keep)
+        guard allowsEmpty || !roots.isEmpty else { return }
+        if predicate() != nil {
+            setObjectValue(roots.count > 1 ? makeCompound(type: 1, children: roots) : roots.first)
+        } else {
+            setObjectValue(NSMutableArray.of(roots))
+        }
+    }
+
+    private func makeCompound(type: Int, children: [NSObject]) -> NSObject {
+        let cls = ObjCRuntime.classObject("NSCompoundPredicate")
+        let selector = type == 0 ? "notPredicateWithSubpredicate:" :
+            type == 2 ? "orPredicateWithSubpredicates:" : "andPredicateWithSubpredicates:"
+        let argument = type == 0 ? children[0] : NSMutableArray.of(children)
+        return NSObject(Send.object(cls, selector, argument.objcObject)!)
+    }
+
     @ObjCMethod("canRemoveAllRows") func canRemoveAllRows() -> Bool { allowsEmpty }
     @ObjCMethod("setCanRemoveAllRows:") func setCanRemoveAllRows(_ value: Bool) { allowsEmpty = value }
     @ObjCMethod("isEditable") func isEditable() -> Bool { editable }
