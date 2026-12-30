@@ -245,12 +245,22 @@ extension UIAction {
   }
 }
 
+@available(iOS 15.0, tvOS 15.0, *)
+@available(watchOS, unavailable)
+extension UIMenu {
+  @_disfavoredOverload @_Concurrency.MainActor @preconcurrency convenience public init(title: Swift.String = "", subtitle: Swift.String? = nil, image: UIImage? = nil, identifier: UIMenu.Identifier? = nil, options: UIMenu.Options = [], children: [UIMenuElement] = []) {
+    self.init(_perryTitle: title, image: image, identifier: identifier, options: options, children: children)
+    self.subtitle = subtitle
+  }
+}
+
 @available(iOS 16.0, tvOS 16.0, *)
 @available(watchOS, unavailable)
 extension UIMenu {
-  /// A menu with a subtitle and an element size, neither of which Perry's menus show.
+  /// The element size is a presentation hint that Perry's menus do not use.
   @_disfavoredOverload @_Concurrency.MainActor @preconcurrency convenience public init(title: Swift.String = "", subtitle: Swift.String? = nil, image: UIImage? = nil, identifier: UIMenu.Identifier? = nil, options: UIMenu.Options = [], preferredElementSize: UIMenu.ElementSize = .automatic, children: [UIMenuElement] = []) {
     self.init(_perryTitle: title, image: image, identifier: identifier, options: options, children: children)
+    self.subtitle = subtitle
   }
 }
 
