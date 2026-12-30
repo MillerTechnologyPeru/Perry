@@ -398,6 +398,27 @@ reports:
     level: 3
     source: body
     notes: Clicking agenda rows opened event details with local times, location and notes. The first popover had extra blank space. Calendar import remains read-only.
+  - pr: 1092
+    date: 2026-12-30
+    perry: "3f7d642e"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_EVENTKIT_ICS=<absolute path to a local .ics file>"
+      - "TZ=America/New_York"
+    level: 3
+    source: body
+    notes: The agenda showed an all-day holiday, a London meeting converted to local time and a floating appointment. The holiday detail displayed both dates.
 ---
 
 ## December 29
@@ -680,3 +701,16 @@ than its contents. Reopening it reduced the blank space but wrapped the
 title onto two lines. The HTML reader extracts visible UTF-8 or UTF-16
 text and does not reproduce rich styling. The read-only import and
 recurrence limits from #1090 still apply.
+
+## All-day events and time zones (#1092)
+
+I used the Intel build offline in New York time with Imported Calendar
+selected. On December 30, Studio holiday appeared without a time. London
+call was scheduled for 4 PM in London and appeared from 11 AM to noon.
+Planning kept its floating 9:30 AM start on December 31.
+
+The holiday had no explicit end. Its popover displayed Dec 30–31 even
+though the agenda listed it only on December 30. The EventKit fixture
+confirmed that a single day ends at the next local midnight, including
+on 23-hour and 25-hour days. Named zones require a system time zone
+identifier. Custom zone definitions, recurrence and edits remain unsupported.
