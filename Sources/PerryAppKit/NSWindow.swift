@@ -1435,6 +1435,9 @@ open class NSWindow: NSResponder {
         let taker = Sheets.attached(to: next).flatMap { $0.visible ? $0 : nil } ?? next
         Send.void(taker.objcObject, "makeKeyWindow")
         taker.updateTextInput()
+        if Windows.key === taker, let window = taker.sdlWindow, SDL.currentVideoDriver == "x11" {
+            XlibQueue.shared?.restoreFocusIfUnassigned(window)
+        }
     }
 
     @ObjCMethod("makeKeyWindow")
@@ -2614,12 +2617,34 @@ private struct XlibQueue {
     let sync: @convention(c) (UnsafeMutableRawPointer, Int32) -> Int32
     let checkTypedWindowEvent: @convention(c) (UnsafeMutableRawPointer, UInt, Int32, UnsafeMutablePointer<Int>) -> Int32
 
+    // Without a window manager, hiding a focused dialog can leave X11
+    // focus at None even after SDL raises the new key window. Respect
+    // PointerRoot and any focus already assigned by the desktop.
+    func restoreFocusIfUnassigned(_ window: SDLWindow) {
+        let properties = SDL_GetWindowProperties(window.unsafePointer)
+        let xid = UInt(truncatingIfNeeded: SDL_GetNumberProperty(properties, "SDL.window.x11.window", 0))
+        guard let display = SDL_GetPointerProperty(properties, "SDL.window.x11.display", nil), xid != 0 else { return }
+        var focused: UInt = 0
+        var revert: Int32 = 0
+        guard getInputFocus(display, &focused, &revert) != 0, focused == 0 else { return }
+        _ = setInputFocus(display, xid, 2, 0) // RevertToParent, CurrentTime
+        _ = sync(display, 0)
+    }
+
+    typealias GetFocus = @convention(c) (UnsafeMutableRawPointer, UnsafeMutablePointer<UInt>, UnsafeMutablePointer<Int32>) -> Int32
+    typealias SetFocus = @convention(c) (UnsafeMutableRawPointer, UInt, Int32, UInt) -> Int32
+    let getInputFocus: GetFocus
+    let setInputFocus: SetFocus
+
     nonisolated(unsafe) static let shared: XlibQueue? = {
         guard let library = dlopen("libX11.so.6", RTLD_NOW | RTLD_NOLOAD),
+              let get = dlsym(library, "XGetInputFocus"), let set = dlsym(library, "XSetInputFocus"),
               let sync = dlsym(library, "XSync"), let check = dlsym(library, "XCheckTypedWindowEvent") else { return nil }
         return XlibQueue(sync: unsafeBitCast(sync, to: (@convention(c) (UnsafeMutableRawPointer, Int32) -> Int32).self),
                          checkTypedWindowEvent: unsafeBitCast(check, to: (@convention(c) (UnsafeMutableRawPointer, UInt, Int32,
-                                                                                            UnsafeMutablePointer<Int>) -> Int32).self))
+                                                                                            UnsafeMutablePointer<Int>) -> Int32).self),
+                         getInputFocus: unsafeBitCast(get, to: GetFocus.self),
+                         setInputFocus: unsafeBitCast(set, to: SetFocus.self))
     }()
 }
 
