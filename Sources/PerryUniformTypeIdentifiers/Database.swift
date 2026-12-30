@@ -219,7 +219,7 @@ private let builtIn: [TypeRecord] = {
         type("public.xml", ["public.text"], ["xml"], ["application/xml", "text/xml"], "XML text"),
         type("public.xhtml", ["public.xml"], ["xhtml", "xht"], ["application/xhtml+xml"], "XHTML text"),
         type("public.json", ["public.text"], ["json"], ["application/json"], "JSON"),
-        type("public.yaml", ["public.text"], ["yaml", "yml"], ["application/x-yaml"], "YAML"),
+        type("public.yaml", ["public.text"], ["yml", "yaml"], ["application/x-yaml"], "YAML"),
         type("public.source-code", ["public.plain-text"], [], [], "source code"),
         type("public.script", ["public.source-code"], [], [], "script"),
         type("public.shell-script", ["public.script"], ["sh", "command"], ["application/x-sh"], "shell script"),
