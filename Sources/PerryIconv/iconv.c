@@ -34,6 +34,23 @@ int darwin_iconv_close(iconv_t cd) {
     return iconv_close(cd);
 }
 
+// Programs compiled against GNU libiconv use prefixed names for the
+// same three operations, including when linked to libiconv.2.dylib.
+iconv_t darwin_libiconv_open(const char *to, const char *from) DARWIN_SYMBOL(libiconv_open);
+iconv_t darwin_libiconv_open(const char *to, const char *from) {
+    return darwin_iconv_open(to, from);
+}
+
+size_t darwin_libiconv(iconv_t cd, char **in, size_t *in_left, char **out, size_t *out_left) DARWIN_SYMBOL(libiconv);
+size_t darwin_libiconv(iconv_t cd, char **in, size_t *in_left, char **out, size_t *out_left) {
+    return darwin_iconv(cd, in, in_left, out, out_left);
+}
+
+int darwin_libiconv_close(iconv_t cd) DARWIN_SYMBOL(libiconv_close);
+int darwin_libiconv_close(iconv_t cd) {
+    return darwin_iconv_close(cd);
+}
+
 // iconvctl requests, from Darwin's <iconv.h>.
 enum {
     ICONV_TRIVIALP = 0,
