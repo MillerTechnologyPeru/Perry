@@ -784,7 +784,17 @@ open class NSTextField: NSControl {
         let width = preferredMaxLayoutWidth > 0 ? preferredMaxLayoutWidth - 4 : cell.wraps && frame.width > 0 && !translatesAutoresizingMask ? frame.width - 4 : .infinity
         var style = cell.textStyle
         if maximumNumberOfLines > 0 { style.maximumLines = maximumNumberOfLines }
-        let size = Text.size(cell.textRuns(color: nil), width: cell.wraps ? width : .infinity, style: style)
+        // Size an empty borderless input for its prompt, as drawn by the
+        // cell. Otherwise a neighboring control can take its entire width.
+        var runs = cell.textRuns(color: nil)
+        if cell.editable, runs.allSatisfy({ $0.text.isEmpty }), let placeholder = cell.placeholder {
+            if placeholder.responds(to: "UTF8String") {
+                runs = [TextRun(text: placeholder.stringValue, font: cell.effectiveFont, color: nil)]
+            } else {
+                runs = Text.runs(placeholder, font: cell.effectiveFont, color: nil).runs
+            }
+        }
+        let size = Text.size(runs, width: cell.wraps ? width : .infinity, style: style)
         return CGSize(width: (size.width + 4).rounded(.up), height: max(size.height, lineHeight) + (cell.bezeled ? 6 : cell.bordered ? 2 : 0))
     }
 
