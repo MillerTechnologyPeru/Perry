@@ -825,6 +825,19 @@ open class NSTreeNode: NSObject {
         Send.object(objcObject, "mutableArrayValueForKey:", "childNodes".objCArgument()).map(NSObject.init)
     }
 
+    @ObjCMethod("sortWithSortDescriptors:recursively:")
+    func sort(with descriptors: NSObject?, recursively: Bool) {
+        guard let descriptors, Send.integer(descriptors.objcObject, "count") > 0 else { return }
+        if children.count > 1,
+           let sorted = Send.object(NSMutableArray.of(children).objcObject, "sortedArrayUsingDescriptors:", descriptors.objcObject),
+           let nodes = NSObject(sorted).as(NSArray.self)?.elements {
+            children = nodes.compactMap { $0.as(NSTreeNode.self) }
+        }
+        if recursively {
+            for child in children { child.sort(with: descriptors, recursively: true) }
+        }
+    }
+
     @ObjCMethod("countOfChildNodes") func countOfChildNodes() -> Int { children.count }
     @ObjCMethod("objectInChildNodesAtIndex:")
     func child(at index: Int) -> NSTreeNode? { children.indices.contains(index) ? children[index] : nil }
