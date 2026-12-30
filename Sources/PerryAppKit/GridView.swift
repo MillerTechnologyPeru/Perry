@@ -239,6 +239,17 @@ open class NSGridView: NSView {
     @ObjCMethod("layout")
     override func layout() {
         let (layout, views) = gridLayout()
+        // A grid installed directly as the document can have no initial
+        // frame. Its cells still draw at their natural sizes, but the clip
+        // view needs a document extent for scrolling and hit testing.
+        if frame.width == 0 || frame.height == 0, let clip = superview?.as(NSClipView.self),
+           clip.documentView?.objcObject == objcObject {
+            let fit = layout.fittingSize
+            var size = frame.size
+            if size.width == 0 { size.width = CGFloat(fit.width) }
+            if size.height == 0 { size.height = CGFloat(fit.height) }
+            if size != frame.size { Send.void(objcObject, "setFrameSize:", size: size) }
+        }
         let frames = layout.frames(in: ViewSize(width: Double(bounds.width), height: Double(bounds.height)))
         for (view, frame) in zip(views, frames) {
             // A view in a hidden row or column is hidden with it.
