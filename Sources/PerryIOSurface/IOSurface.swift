@@ -272,6 +272,7 @@ final class SurfaceTable: @unchecked Sendable {
     private let lock = Lock()
     private var surfaces: [Ref: Surface] = [:]
     private var ports: [UInt32: Surface] = [:]
+    private var registrations = 0
 
     subscript(object: Ref?) -> Surface? {
         guard let object else { return nil }
@@ -280,7 +281,30 @@ final class SurfaceTable: @unchecked Sendable {
 
     func set(_ object: Ref, _ surface: Surface) { lock.withLock { surfaces[object] = surface } }
     func remove(_ object: Ref) { _ = lock.withLock { surfaces.removeValue(forKey: object) } }
-    func set(port: UInt32, _ surface: Surface) { lock.withLock { ports[port] = surface } }
+
+    // Mach rights can disappear without another lookup of the same name.
+    // Periodically drop stale mappings while keeping live ports' attachments.
+    func set(port: UInt32, _ surface: Surface) {
+        var retired: [Surface] = []
+        lock.withLock {
+            registrations += 1
+            if registrations >= 32, let file = MachPorts.file {
+                registrations = 0
+                typealias PortFile = @convention(c) (UInt32) -> Int32
+                let descriptor = unsafeBitCast(file, to: PortFile.self)
+                let stale = ports.compactMap { name, state in
+                    sameFile(descriptor(name), state.fd) ? nil : name
+                }
+                for name in stale {
+                    if let old = ports.removeValue(forKey: name) { retired.append(old) }
+                }
+            }
+            if let old = ports.updateValue(surface, forKey: port) { retired.append(old) }
+        }
+        // Releasing attached objects can reenter IOSurface.
+        withExtendedLifetime(retired) {}
+    }
+
     func surface(id: UInt32) -> Surface? {
         lock.withLock { surfaces.values.first { $0.id == id } }
     }
@@ -503,13 +527,13 @@ public func IOSurfaceCreateMachPort(_ surface: Ref?) -> UInt32 {
     guard let state = surfaces[surface] else { return 0 }
     let port = MachPorts.make()
     guard port != 0 else { return 0 }
-    surfaces.set(port: port, state)
     // The port carries the surface's memory, for another process that gets it.
     if let setFile = MachPorts.setFile {
         typealias SetFile = @convention(c) (UInt32, Int32) -> Int32
         let copy = fcntl(state.fd, F_DUPFD_CLOEXEC, 0)
         if copy >= 0, unsafeBitCast(setFile, to: SetFile.self)(port, copy) != 0 { close(copy) }
     }
+    surfaces.set(port: port, state)
     return port
 }
 
