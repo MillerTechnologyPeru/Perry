@@ -258,7 +258,9 @@ static int watch_vnode(queue *q, entry *e) {
     return update_vnode(q, e, EPOLL_CTL_ADD);
 }
 
-static uint32_t vnode_changes(entry *e) {
+static int apply_change(queue *q, const struct kev *change);
+
+static uint32_t vnode_changes(queue *q, entry *e) {
     _Alignas(struct inotify_event) char buffer[4096];
     ssize_t n = read(e->timer, buffer, sizeof(buffer));
     if (n <= 0) return 0;
@@ -275,13 +277,19 @@ static uint32_t vnode_changes(entry *e) {
         if (event->mask & IN_UNMOUNT) notes |= NOTE_REVOKE_;
     }
     struct stat st;
-    if (!fstat((int)e->ident, &st)) {
+    // inotify follows the original inode after close or dup2. A queued
+    // change for it must not reach a new owner of the descriptor number.
+    if (fstat((int)e->ident, &st) < 0) {
+        if (errno != EBADF) return notes & e->fflags;
+    } else if (st.st_dev == e->device && st.st_ino == e->inode) {
         if (st.st_size > e->size) notes |= NOTE_EXTEND_;
         if (st.st_nlink != e->links) notes |= st.st_nlink ? NOTE_LINK_ : NOTE_DELETE_;
         e->size = st.st_size;
         e->links = st.st_nlink;
+        return notes & e->fflags;
     }
-    return notes & e->fflags;
+    apply_change(q, &(struct kev){ .ident = e->ident, .filter = EVFILT_VNODE_, .flags = EV_DELETE_ });
+    return 0;
 }
 
 static int apply_change(queue *q, const struct kev *change) {
@@ -578,7 +586,7 @@ retry:
                 if (e->filter != EVFILT_VNODE_ || e->timer != fd) continue;
                 // Another thread may have disabled the watch after epoll_wait.
                 if (!e->enabled) break;
-                uint32_t notes = vnode_changes(e);
+                uint32_t notes = vnode_changes(q, e);
                 if (!notes) filtered_vnode = true;
                 else {
                     report(&events[count], e, 0, 0);
