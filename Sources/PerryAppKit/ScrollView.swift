@@ -378,6 +378,12 @@ open class NSScrollView: NSView {
                 headerClip = clip
             }
             if let headerClip, headerClip.documentView?.objcObject != header { headerClip.setDocumentView(NSView.wrap(header)) }
+        } else if let clip = headerClip {
+            // A scroll view can switch between a table and a plain document.
+            // Detach the old header so it can be reused with its table.
+            headerClip = nil
+            clip.removeFromSuperview()
+            clip.setDocumentView(nil)
         }
         if let headerClip, let header = headerClip.documentView {
             let height = header.frame.height > 0 ? header.frame.height : 23
