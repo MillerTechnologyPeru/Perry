@@ -114,14 +114,14 @@ struct ICalendar: Sendable {
 
     struct Rule: Sendable {
         // EKRecurrenceFrequency raw values
-        enum Frequency: Int, Sendable { case daily = 0, weekly, monthly }
+        enum Frequency: Int, Sendable { case daily = 0, weekly, monthly, yearly }
         let frequency: Frequency
         let interval: Int
         let count: Int
         let until: Date?
     }
 
-    // Only expand finite daily, weekly and monthly rules. A count includes DTSTART
+    // Only expand finite rules. A count includes DTSTART
     // and is applied before EXDATE removes individual occurrences.
     private static func rule(_ value: String, start: Timestamp, utcLimit: Bool) -> Rule? {
         var parts: [String: String] = [:]
@@ -138,6 +138,7 @@ struct ICalendar: Sendable {
         case "DAILY": frequency = .daily
         case "WEEKLY": frequency = .weekly
         case "MONTHLY": frequency = .monthly
+        case "YEARLY": frequency = .yearly
         default: return nil
         }
         if let raw = parts["UNTIL"] {
@@ -166,8 +167,17 @@ struct ICalendar: Sendable {
                   let parsed = rule(value, start: start, utcLimit: property.hasSuffix("Z") ||
                                     property.uppercased().contains(";TZID=")) else { return nil }
             recurrence = parsed
-            step = parsed.interval * (parsed.frequency == .weekly ? 7 : 1)
-            if parsed.frequency == .monthly { unit = .month }
+            step = parsed.interval
+            switch parsed.frequency {
+            case .daily: break
+            case .weekly: step *= 7
+            case .monthly: unit = .month
+            case .yearly:
+                // Use the same month-end checks for February 29. Keep the
+                // original interval in years for EKRecurrenceRule clients.
+                unit = .month
+                step *= 12
+            }
             if let until = parsed.until {
                 // Count candidate periods, including the period containing UNTIL.
                 // Comparing month starts avoids rounding down for a shorter month.

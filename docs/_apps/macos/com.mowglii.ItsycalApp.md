@@ -545,6 +545,27 @@ reports:
     level: 3
     source: body
     notes: Two monthly meetings appeared in the agenda. Their detail popovers showed the repeat count and end date respectively. Import remains read-only.
+  - pr: 1109
+    date: 2026-12-30
+    perry: "eb62aad3"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_EVENTKIT_ICS=<absolute path to a local .ics file>"
+      - "TZ=America/New_York"
+    level: 3
+    source: body
+    notes: The agenda shows an annual birthday and a biennial meeting. Both popovers display the correct repeat interval. Calendar access remains read-only.
 ---
 
 ## December 29
@@ -928,3 +949,21 @@ wrapped onto two lines when switching between meetings.
 The Intel EventKit fixture checks that meetings on the 31st skip short
 months, retain local time across clock changes and honor exclusions.
 Monthly rules need COUNT or UNTIL. BYDAY and BYMONTHDAY are unsupported.
+
+## Annual events (#1109)
+
+I opened the same local calendar in two fresh offline profiles with
+Imported Calendar selected. Only Planning appeared before the change.
+The updated agenda added an all-day Birthday on December 30 and
+Studio review at 1 PM on December 31.
+
+Birthday began in 2024 with a repeat count of three. Its details
+showed Every Year and ×3. The popover displayed December 30–31 for
+the one-day event, including the exclusive end date. Only December 30
+listed the birthday. Studio review began in 2022 and repeated every
+two years. Its details showed Every 2 Years and the December 31, 2026
+end date.
+
+The separate Intel EventKit fixture checks February 29 across 2100,
+a non-leap century. Annual import requires COUNT or UNTIL and uses
+the month and day from DTSTART. Open-ended birthdays are still skipped.
