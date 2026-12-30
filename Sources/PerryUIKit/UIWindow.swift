@@ -258,6 +258,20 @@ open class UIWindow: UIView {
         return Application.shared
     }
 
+    // Current SwiftUI hosts use the _compat selectors. Older runtimes
+    // still send the _perry variants to the same embedded window.
+    @ObjCMethod("_compatShowInAppKit")
+    func compatShowInAppKit() { showInAppKit() }
+
+    @ObjCMethod("_compatPointerDownAt:")
+    func compatPointerDown(at point: CGPoint) { pointerDown(at: point) }
+
+    @ObjCMethod("_compatPointerMovedTo:")
+    func compatPointerMoved(to point: CGPoint) { pointerMoved(to: point) }
+
+    @ObjCMethod("_compatPointerUpAt:")
+    func compatPointerUp(at point: CGPoint) { pointerUp(at: point) }
+
     // MARK: A pointer from AppKit
 
     // A window UIKit doesn't show, whose layer an AppKit view shows

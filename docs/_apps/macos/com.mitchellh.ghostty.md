@@ -140,6 +140,30 @@ reports:
     level: 3
     source: body
     notes: Split Right and Split Down start independent shells. Resizing the window is still needed to show the panes and restore the remaining terminal after exit.
+  - pr: 1007
+    date: 2026-12-29
+    perry: "2fa8bc9b"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.4.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    graphics: Metal
+    env:
+      - "PERRY_SWIFT_RUNTIME=/workspace/omflat"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 4
+    source: body
+    notes: Usable with the flat runtime from #987. Split Down and Split Right open independent shells and restore the original terminal on exit without resizing. Tab title emoji remain a known issue.
 ---
 
 Ghostty's window, menus and SwiftUI views run on Perry's x86_64 SwiftUI,
@@ -210,3 +234,17 @@ Running `exit` in the right pane left stale output. Resizing back to
 Split Down followed by a resize to 800 × 672 kept that shell above
 a new shell with PID 154 and 18 rows by 99 columns. Automatic redraw
 on split and close remains unresolved.
+
+## Live split terminals in #1007
+
+With the flat Swift runtime described in #987 and both continuation
+flags unset, the same 800 × 626 window stayed open throughout this test.
+Bash reported PID 42 and 35 rows by 99 columns. Split Down opened
+PID 64 with 17 rows by 99 columns. Clicking the bottom pane and running
+`exit` restored the original terminal. Split Right then opened PID 122
+with 35 rows by 49 columns. Exiting that shell again restored PID 42,
+35 rows by 99 columns, with earlier output intact.
+
+Both splits and both closes redrew automatically. The usable rating
+covers this runtime configuration. The standard split runtime and
+the tab title emoji issue from #994 were not retested.
