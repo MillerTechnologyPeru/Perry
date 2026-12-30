@@ -86,6 +86,27 @@ enum PropertyValue: Codable, Equatable {
         if let string = Strings.value(of: object) {
             self = .string(string)
         } else if ObjC.isKind(object, of: Numbers.numberClass) {
+            // A bridge can supply NSNumber subclasses with their own storage.
+            // Read their primitive values before serializing defaults.
+            let type = ObjC.selector("objCType")
+            if ObjC.overrides(object, type, of: Numbers.numberClass),
+               let encoding = ObjC.sendPointer(object, type)?.load(as: UInt8.self) {
+                switch UnicodeScalar(encoding) {
+                case "f", "d":
+                    typealias Read = @convention(c) (id, SEL) -> Double
+                    self = .double(unsafeBitCast(ObjC.msgSend, to: Read.self)(object, ObjC.selector("doubleValue")))
+                    return
+                case "B":
+                    typealias Read = @convention(c) (id, SEL) -> Bool
+                    self = .bool(unsafeBitCast(ObjC.msgSend, to: Read.self)(object, ObjC.selector("boolValue")))
+                    return
+                case "c", "C", "s", "S", "i", "I", "l", "L", "q", "Q":
+                    typealias Read = @convention(c) (id, SEL) -> Int64
+                    self = .integer(unsafeBitCast(ObjC.msgSend, to: Read.self)(object, ObjC.selector("longLongValue")))
+                    return
+                default: break
+                }
+            }
             let number = Numbers.storage(object)
             switch number.value {
             case .bool(let value): self = .bool(value)

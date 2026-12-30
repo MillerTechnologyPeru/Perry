@@ -41,8 +41,8 @@ final class ShapeLayerState {
 open class CAShapeLayer: CALayer {
     var shape = ShapeLayerState()
 
-    @ObjCMethod("path") func path() -> UnsafeMutableRawPointer? { shape.path }
-    @ObjCMethod("setPath:") func setPath(_ path: UnsafeMutableRawPointer?) { change("path") { LayerState.setColor(&shape.path, path) } }
+    @ObjCMethod("path", types: "^{CGPath=}16@0:8") func path() -> UnsafeMutableRawPointer? { shape.path }
+    @ObjCMethod("setPath:", types: "v24@0:8^{CGPath=}16") func setPath(_ path: UnsafeMutableRawPointer?) { change("path") { LayerState.setColor(&shape.path, path) } }
     @ObjCMethod("fillColor", types: "^{CGColor=}16@0:8") func fillColor() -> UnsafeMutableRawPointer? { shape.fillColor }
     @ObjCMethod("setFillColor:", types: "v24@0:8^{CGColor=}16") func setFillColor(_ color: UnsafeMutableRawPointer?) { change("fillColor") { LayerState.setColor(&shape.fillColor, color) } }
     @ObjCMethod("strokeColor", types: "^{CGColor=}16@0:8") func strokeColor() -> UnsafeMutableRawPointer? { shape.strokeColor }
