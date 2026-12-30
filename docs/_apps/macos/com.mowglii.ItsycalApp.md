@@ -587,6 +587,27 @@ reports:
     level: 3
     source: body
     notes: The December 2026 agenda includes a birthday starting in 1985 and a biennial review. Neither series has an end date. Import remains read-only.
+  - pr: 1117
+    date: 2026-12-30
+    perry: "674904c3"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_EVENTKIT_ICS=<absolute path to a local .ics file>"
+      - "TZ=America/New_York"
+    level: 3
+    source: body
+    notes: A weekly meeting on three weekdays appeared on Wednesday, Thursday and the following Monday. Its details showed Every Week. Import remains read-only.
 ---
 
 ## December 29
@@ -1006,3 +1027,18 @@ for each requested date range. It keeps up to 8,192 ongoing series
 and checks up to 512 candidate dates per series and 8,192 per query,
 including exclusions and dates checked for overlap. Long queries can
 therefore omit later occurrences. Import remains a read-only snapshot.
+
+## Weekly meetings on multiple days (#1117)
+
+I opened the Intel app offline with Imported Calendar selected. The local
+file contained Planning and a 30-minute Team huddle beginning at 1 PM
+on January 5, 2026 with the weekly rule `FREQ=WEEKLY;BYDAY=MO,WE,TH`.
+
+Previously only Planning appeared. The updated agenda showed Team huddle
+on Wednesday December 30, Thursday December 31 and Monday January 4.
+The Wednesday and Monday popovers showed 1–1:30 PM and Every Week.
+They did not list the individual weekdays.
+
+The Intel EventKit fixture checked the weekday values, a Sunday week
+start, alternating weeks, an excluded date, an inclusive end date and
+a later query against an ongoing series. Import remains read-only.
