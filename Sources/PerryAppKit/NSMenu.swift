@@ -28,6 +28,14 @@ open class NSMenu: NSObject {
         CG.restoreGState(context)
     }
 
+    private var layoutDirection = 0
+
+    @ObjCMethod("userInterfaceLayoutDirection")
+    func userInterfaceLayoutDirection() -> Int { layoutDirection }
+
+    @ObjCMethod("setUserInterfaceLayoutDirection:")
+    func setUserInterfaceLayoutDirection(_ direction: Int) { layoutDirection = direction }
+
     var title = ""
     var items: [NSMenuItem] = []
     /// Not retained.
@@ -165,6 +173,7 @@ open class NSMenu: NSObject {
     final func copyMenu(using factory: UnsafeMutableRawPointer?) -> NSMenu {
         let copy = NSMenu.objCInstance(Send.object(Send.object(factory, "alloc"), "init")!, ownership: .adopt)
         copy.title = title
+        copy.layoutDirection = layoutDirection
         copy.delegate = delegate
         copy.autoenablesItems = autoenablesItems
         copy.font = font
@@ -314,6 +323,7 @@ open class NSMenuItem: NSObject {
     var title = ""
     var identifier: String?
     var action: ObjCSelector?
+    private var badge: NSObject?
     var keyEquivalent = ""
     var keyEquivalentModifierMask: UInt = ModifierFlags.command
     /// Whether the key equivalent works while the item is hidden: kept, as
@@ -354,6 +364,7 @@ open class NSMenuItem: NSObject {
         copy.title = title
         copy.identifier = identifier
         copy.action = action
+        copy.badge = badge
         copy.keyEquivalent = keyEquivalent
         copy.keyEquivalentModifierMask = keyEquivalentModifierMask
         copy.target = target
@@ -471,6 +482,20 @@ open class NSMenuItem: NSObject {
     @ObjCMethod("setAction:") func setAction(_ action: ObjCSelector?) { self.action = action }
     @ObjCMethod("target") func itemTarget() -> NSObject? { target.map(NSObject.init) }
     @ObjCMethod("setTarget:") func setTarget(_ target: NSObject?) { self.target = target?.objcObject }
+    @ObjCMethod("badge") func itemBadge() -> NSObject? { badge }
+    @ObjCMethod("setBadge:") func setBadge(_ value: NSObject?) { badge = value }
+
+    @ObjCMethod("userKeyEquivalent")
+    func userKeyEquivalent() -> String {
+        let defaults = Send.object(Classes.named("NSUserDefaults")?.pointer, "standardUserDefaults")
+        if let shortcuts = Send.object(defaults, "dictionaryForKey:", "NSUserKeyEquivalents".objCArgument()),
+           let value = Send.object(shortcuts, "objectForKey:", title.objCArgument()),
+           Send.responds(value, "UTF8String") {
+            return String(objCArgument: value)
+        }
+        return keyEquivalent
+    }
+
     @ObjCMethod("keyEquivalent") func itemKeyEquivalent() -> String { keyEquivalent }
     @ObjCMethod("setKeyEquivalent:") func setKeyEquivalent(_ key: String?) { keyEquivalent = key ?? "" }
     @ObjCMethod("keyEquivalentModifierMask") func itemKeyEquivalentModifierMask() -> UInt { keyEquivalentModifierMask }
