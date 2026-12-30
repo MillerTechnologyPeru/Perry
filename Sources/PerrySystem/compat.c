@@ -8,6 +8,7 @@
 #include "PerrySystem.h"
 
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
@@ -1488,6 +1489,33 @@ int darwin_proc_pidinfo(int pid, int flavor, uint64_t arg, void *buffer, int siz
     }
     memcpy(buffer, &info, sizeof(info));
     return sizeof(info);
+}
+
+/// int proc_listallpids(void *buffer, int buffersize): the ids of the
+/// processes there are, those /proc lists, as many as fit. With no buffer,
+/// how many there are; else how many were written; -1 where /proc cannot
+/// be read.
+int darwin_proc_listallpids(void *buffer, int size) DARWIN_SYMBOL(proc_listallpids);
+int darwin_proc_listallpids(void *buffer, int size) {
+    DIR *processes = opendir("/proc");
+    if (!processes)
+        return -1;
+    int count = 0, room = buffer && size > 0 ? size / (int)sizeof(int) : 0;
+    struct dirent *entry;
+    while ((entry = readdir(processes))) {
+        char *end = NULL;
+        long pid = strtol(entry->d_name, &end, 10);
+        if (end == entry->d_name || *end || pid <= 0)
+            continue;
+        if (buffer) {
+            if (count == room)
+                break;
+            ((int *)buffer)[count] = (int)pid;
+        }
+        count++;
+    }
+    closedir(processes);
+    return count;
 }
 #endif
 
