@@ -1017,9 +1017,24 @@ open class NSFont: NSObject {
     @ObjCClassMethod("paletteFontOfSize:") static func paletteFont(ofSize size: CGFloat) -> NSFont { system(size: size > 0 ? size : 11) }
     @ObjCClassMethod("toolTipsFontOfSize:") static func toolTipsFont(ofSize size: CGFloat) -> NSFont { system(size: size > 0 ? size : 11) }
     @ObjCClassMethod("controlContentFontOfSize:") static func controlContentFont(ofSize size: CGFloat) -> NSFont { system(size: size) }
-    @ObjCClassMethod("userFontOfSize:") static func userFont(ofSize size: CGFloat) -> NSFont { NSFont(name: "Helvetica", size: size > 0 ? size : 12) }
+    nonisolated(unsafe) private static var userFontOverride: NSFont?
+    nonisolated(unsafe) private static var fixedPitchOverride: NSFont?
+
+    @ObjCClassMethod("setUserFont:")
+    static func setUserFont(_ font: NSFont?) { userFontOverride = font }
+    @ObjCClassMethod("setUserFixedPitchFont:")
+    static func setUserFixedPitchFont(_ font: NSFont?) { fixedPitchOverride = font }
+
+    @ObjCClassMethod("userFontOfSize:")
+    static func userFont(ofSize size: CGFloat) -> NSFont {
+        guard let font = userFontOverride else { return NSFont(name: "Helvetica", size: size > 0 ? size : 12) }
+        return size > 0 ? font.with(size: size) : font
+    }
     @ObjCClassMethod("userFixedPitchFontOfSize:")
-    static func userFixedPitchFont(ofSize size: CGFloat) -> NSFont { NSFont(name: "Menlo-Regular", size: size > 0 ? size : 11) }
+    static func userFixedPitchFont(ofSize size: CGFloat) -> NSFont {
+        guard let font = fixedPitchOverride else { return NSFont(name: "Menlo-Regular", size: size > 0 ? size : 11) }
+        return size > 0 ? font.with(size: size) : font
+    }
     @ObjCClassMethod("fontWithName:size:") static func font(name: String?, size: CGFloat) -> NSFont? { NSFont(name: name ?? "Helvetica", size: size) }
     @ObjCClassMethod("fontWithDescriptor:size:")
     static func font(descriptor: NSObject?, size: CGFloat) -> NSFont? { descriptor?.as(NSFontDescriptor.self)?.font(size: size) ?? system(size: size) }
