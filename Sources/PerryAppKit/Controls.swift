@@ -876,6 +876,26 @@ open class NSTextField: NSControl {
         notify("controlTextDidChange:", "NSControlTextDidChangeNotification")
     }
 
+    // Field selections use Character offsets, including for composed text.
+    private func wordBoundary(in value: String, from cursor: Int, forward: Bool) -> Int {
+        // Treat a password as a single unit so movement reveals no separators.
+        if isSecureField { return forward ? value.count : 0 }
+        let characters = Array(value)
+        var index = cursor
+        let step = forward ? 1 : -1
+        var foundWord = false
+        while forward ? index < characters.count : index > 0 {
+            let character = characters[forward ? index : index - 1]
+            if character.isLetter || character.isNumber {
+                foundWord = true
+            } else if foundWord {
+                break
+            }
+            index += step
+        }
+        return index
+    }
+
     @ObjCMethod("keyDown:")
     override func keyDown(_ eventObject: NSObject?) {
         guard editing, let event = eventObject?.as(NSEvent.self) else { return super.keyDown(eventObject) }
@@ -926,6 +946,8 @@ open class NSTextField: NSControl {
             if event.modifierFlags & ModifierFlags.command != 0 ||
                typed == "\u{F729}" || typed == "\u{F72B}" {
                 cursor = left ? 0 : value.count
+            } else if event.modifierFlags & ModifierFlags.option != 0 {
+                cursor = wordBoundary(in: value, from: cursor, forward: !left)
             } else if !extending && !selection.isEmpty {
                 cursor = left ? selection.lowerBound : selection.upperBound
             } else {
@@ -936,6 +958,11 @@ open class NSTextField: NSControl {
             return
         case "\u{7f}", "\u{8}", "\u{F728}":
             guard !value.isEmpty else { return }
+            if fieldSelection.isEmpty, event.modifierFlags & ModifierFlags.option != 0 {
+                let boundary = wordBoundary(in: value, from: cursor, forward: typed == "\u{F728}")
+                guard boundary != cursor else { return }
+                selectionAnchor = boundary
+            }
             if !fieldSelection.isEmpty {
                 replaceFieldSelection(with: "")
                 return
@@ -952,11 +979,14 @@ open class NSTextField: NSControl {
         commitFieldEdit(value, cursor: cursor)
     }
 
-    private var canCopySelection: Bool {
+    private var isSecureField: Bool {
         // An archived field may have a secure cell even when the control
         // itself is a plain NSTextField.
-        editing && enabled && !self.is(NSSecureTextField.self)
-            && fieldCell?.is(NSSecureTextFieldCell.self) == false && !fieldSelection.isEmpty
+        self.is(NSSecureTextField.self) || fieldCell?.is(NSSecureTextFieldCell.self) != false
+    }
+
+    private var canCopySelection: Bool {
+        editing && enabled && !isSecureField && !fieldSelection.isEmpty
     }
 
     @ObjCMethod("validateMenuItem:")
