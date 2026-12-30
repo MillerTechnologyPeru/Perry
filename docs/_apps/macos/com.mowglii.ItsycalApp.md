@@ -692,6 +692,27 @@ reports:
     level: 3
     source: body
     notes: A daily local event and the deletion of one occurrence survive relaunch. Alarms and changes to all future occurrences remain unsupported.
+  - pr: 1122
+    date: 2026-12-30
+    perry: "1610a2a8"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_EVENTKIT_LOCAL_DIR=<absolute path to a dedicated private directory>"
+      - "TZ=America/New_York"
+    level: 3
+    source: body
+    notes: Delete All Future Events preserves earlier meetings and exclusions after relaunch. The agenda temporarily leaves extra space above the calendar.
 ---
 
 ## December 29
@@ -1202,3 +1223,12 @@ change in New York, occurrence counts, inclusive end dates and a query
 two years ahead. Local queries check at most 512 candidates per series
 and 8,192 per query. Editing a saved series, deleting all future instances
 and setting alarms remain unsupported.
+
+## Deleting future occurrences
+
+In a private local calendar I opened the agenda menu for Planning and
+confirmed January 3, 2027 in the deletion dialog. Delete All Future Events
+removed January 3 through 5 from the visible week. December 30 and January
+1 and 2 remained at 9 AM. December 31, previously excluded, stayed empty.
+The calendar left extra space above the dates until I relaunched Itsycal.
+The shortened series persisted. Editing a series and alarms remain unsupported.
