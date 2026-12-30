@@ -358,6 +358,26 @@ reports:
     level: 3
     source: body
     notes: General, Appearance and About show their toolbar icons. Both pane changes worked. Calendar access remains restricted.
+  - pr: 1090
+    date: 2026-12-30
+    perry: "eeafeb4c"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_EVENTKIT_ICS=<absolute path to a local .ics file>"
+    level: 3
+    source: body
+    notes: Selecting Imported Calendar in Preferences showed two local events in the agenda. Selecting December 31 narrowed the list to one event. Import is read-only and event details did not open.
 ---
 
 ## December 29
@@ -599,3 +619,29 @@ still appear as empty squares. Calendar access remains restricted.
 I compared the three decoded preferences images at 1× and 2× with the
 PNGs in the Itsycal source tree. Alpha matched exactly. Premultiplied
 color channels differed by at most one on a scale of 0 to 255.
+
+## Read a local calendar in #1090
+
+I tested Itsycal 0.15.15 on x86_64 with a new pinned profile and no network.
+Set `PERRY_EVENTKIT_ICS` to the absolute path of a UTF-8 iCalendar file before
+launching Perry. Open General preferences with Command-Comma and check
+**Imported Calendar** under **On My Computer**. I had to scroll down past
+an oversized header to see the checkbox. The calendar list was blank
+before embedded controllers received their appearance callbacks.
+
+With two standalone events, the window grew from 179×253 to 179×363.
+Design review (December 30 at 16:00 UTC) showed at 11 AM local time.
+Market visit (December 31 at 17:00 UTC) showed at noon. Selecting
+December 31 left only Market visit in the agenda. The calendar had
+extra blank space above the weekdays. Clicking an event did not open
+its details. The plus button correctly reported no modifiable calendars.
+
+This is a startup snapshot of one regular file up to 4 MiB. Use events
+with a UID and explicit UTC DTSTART and DTEND values. Recurring series,
+all-day events and local-time events are skipped. There is no sync,
+editing, reminder access or alarm delivery. Without a selected file
+the store remains restricted.
+
+The Intel `eventkit_import.m` fixture uses `Tests/Fixtures/eventkit_import.ics`
+to check leap-day ranges, sorting, escaped and folded text, and read-only
+access. Its dates differ from the two December events used in the UI.

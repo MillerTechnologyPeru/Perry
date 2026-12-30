@@ -285,7 +285,13 @@ open class NSViewController: NSResponder {
     @ObjCMethod("identifier") func controllerIdentifier() -> String? { identifier }
     @ObjCMethod("setIdentifier:") func setIdentifier(_ value: String?) { identifier = value }
     @ObjCMethod("preferredContentSize") func controllerPreferredContentSize() -> CGSize { preferredContentSize }
-    @ObjCMethod("setPreferredContentSize:") func setPreferredContentSize(_ value: CGSize) { preferredContentSize = value }
+    @ObjCMethod("setPreferredContentSize:")
+    func setPreferredContentSize(_ value: CGSize) {
+        guard preferredContentSize != value else { return }
+        preferredContentSize = value
+        viewObject?.superview?.setNeedsLayout(true)
+        viewObject?.window?.contentView?.setNeedsLayout(true)
+    }
     @ObjCMethod("preferredMinimumSize") func preferredMinimumSize() -> CGSize { .zero }
     @ObjCMethod("preferredMaximumSize") func preferredMaximumSize() -> CGSize { CGSize(width: 100_000, height: 100_000) }
     @ObjCMethod("commitEditing") func commitEditing() -> Bool { true }

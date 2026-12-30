@@ -1347,6 +1347,22 @@ open class NSWindow: NSResponder {
         if Send.bool(objcObject, "canBecomeMainWindow") { Send.void(objcObject, "makeMainWindow") }
     }
 
+    // A window can host controller views without having a content controller
+    // of its own. Keep the same recipients across each appearance transition.
+    private func appearingControllers() -> [NSViewController] {
+        var controllers: [NSViewController] = []
+        if let controller = contentViewControllerObject { controllers.append(controller) }
+        func visit(_ view: NSView) {
+            guard !view.hidden else { return }
+            if let owner = view.owningController, owner !== contentViewControllerObject {
+                controllers.append(owner)
+            }
+            for child in view.subviews { visit(child) }
+        }
+        if let contentView { visit(contentView) }
+        return controllers
+    }
+
     @ObjCMethod("orderFront:")
     func orderFront(_ sender: NSObject?) {
         guard !blockedByModalWindow else { return }
@@ -1366,12 +1382,12 @@ open class NSWindow: NSResponder {
             }
         }
         if !visible {
-            let controller = contentViewControllerObject
-            if let controller { Send.void(controller.objcObject, "viewWillAppear") }
+            let controllers = appearingControllers()
+            for controller in controllers { Send.void(controller.objcObject, "viewWillAppear") }
             visible = true
             chromeChanged()
             show()
-            if let controller { Send.void(controller.objcObject, "viewDidAppear") }
+            for controller in controllers { Send.void(controller.objcObject, "viewDidAppear") }
         } else if let sdlWindow {
             sdlWindow.raise()
         }
