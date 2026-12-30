@@ -50,7 +50,51 @@ reports:
     level: 3
     source: body
     notes: The original bundle displays Receive, Send and Settings. Clicks navigate between tabs and the text dialog accepts a draft. Refreshes stall until the window is resized. The local HTTPS info endpoint replied on loopback. No device discovery or transfer was tested.
+  - pr: 1205
+    date: 2026-12-30
+    perry: "64ab7556"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.19.1"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    graphics: Metal
+    resolution: "1600x1000"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=11.7"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "VK_DRIVER_FILES=<Mesa lvp_icd.json>"
+      - "LP_NUM_THREADS=2"
+      - "LIBGL_ALWAYS_SOFTWARE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 3
+    source: body
+    notes: Accepted a 4,480-byte file over HTTPS on loopback. All bytes matched in Downloads. The UI needs resizing to refresh and clicking Done aborts in the Swift Foundation overlay.
 ---
+
+### Receiving a file
+
+Launch the unmodified Intel slice with macOS 11.7 selected. In an
+isolated network namespace, a local HTTPS client with a temporary
+certificate offered Receipt.txt via the v2 prepare-upload endpoint.
+Resize the window until the offer appears and click Accept. The client
+used the returned session ID and file token for the upload. Both requests
+returned HTTP 200. LocalSend showed Finished and the saved file matched
+the original 4,480 bytes, including accented text.
+
+Clicking Done aborted on missing Swift Foundation metadata
+`_$s10Foundation15AffineTransformVMa` in the tested runtime. The saved
+file still matched after exit. Discovery, sending from LocalSend and
+transfers between devices remain untested.
+
+### Navigation and server startup
+
 
 Launch the unmodified 1.19.1 app bundle with macOS 11.7 selected. Focus
 the window and resize it several times after startup or a click to advance
