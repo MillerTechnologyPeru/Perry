@@ -16,6 +16,13 @@ class DisplayNameURL: NSObject {
     @ObjCMethod("isFileURL") func isFileURL() -> Bool
 }
 
+// MARK: - Power Manager
+
+/// Some SDKs bind this through CoreServices. Match Carbon's unimpErr when
+/// the host cannot be asked to postpone sleep.
+@DarwinC("_UpdateSystemActivity")
+public func UpdateSystemActivity(_ activity: UInt8) -> Int32 { -4 }
+
 // MARK: - Math
 
 @DarwinC("_exp2") public func darwinExp2(_ x: Double) -> Double { exp2(x) }
