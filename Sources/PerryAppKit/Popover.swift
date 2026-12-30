@@ -179,7 +179,12 @@ open class NSPopover: NSResponder {
         notify("popoverWillShow:", PopoverNames.NSPopoverWillShowNotification)
         // A size with nothing in one direction is none.
         if contentSize.width == 0 || contentSize.height == 0 {
-            contentSize = controller.view()?.frame.size ?? .zero
+            if let content = controller.view() {
+                contentSize = content.frame.size
+                if contentSize.width <= 0 || contentSize.height <= 0 {
+                    contentSize = Send.size(content.objcObject, "fittingSize")
+                }
+            }
             if contentSize.width <= 0 || contentSize.height <= 0 { contentSize = CGSize(width: 320, height: 320) }
         }
         let size = CGSize(width: max(contentSize.width, 1), height: max(contentSize.height, 1))
@@ -195,7 +200,7 @@ open class NSPopover: NSResponder {
         shown.setContentViewController(controller)
         popoverWindow = shown
         placeWindow(content: size)
-        Self.showing.append(objcObject)
+        Self.showing.append(ObjCRuntime.retain(objcObject)!)
         shown.makeKeyAndOrderFront(nil)
         notify("popoverDidShow:", PopoverNames.NSPopoverDidShowNotification)
     }
@@ -236,7 +241,8 @@ open class NSPopover: NSResponder {
         }
     }
 
-    /// The popovers that are showing. Not retained.
+    /// Hold each popover until close finishes. A controller can have only
+    /// a weak reference back to the popover that presents it.
     nonisolated(unsafe) private static var showing: [UnsafeMutableRawPointer] = []
 
     /// A window lost the keyboard to something that isn't the app's: the
@@ -261,6 +267,7 @@ open class NSPopover: NSResponder {
         notify("popoverWillClose:", PopoverNames.NSPopoverWillCloseNotification)
         popoverWindow = nil
         Self.showing.removeAll { $0 == objcObject }
+        defer { ObjCRuntime.release(objcObject) }
         let wasKey = Windows.key === shown
         shown.popover = nil
         shown.close()
