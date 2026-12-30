@@ -712,6 +712,34 @@ reports:
     level: 3
     source: body
     notes: Polling finds the remaining notifications after a partial batch. The initial save worked but live reload missed an atomic replacement.
+  - pr: 1180
+    date: 2026-12-30
+    perry: "28895960"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "notes.txt"
+    level: 3
+    source: body
+    notes: Three external updates including an atomic replacement and a final UTF-8 save passed in one profile. Other runs stalled. A short kevent64 batch now leaves pending Mach messages visible to poll.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -1251,3 +1279,24 @@ Both baseline and both updated profiles displayed the dirty draft in
 the recovery test. None produced a complete backup within 90 seconds,
 so the test did not reach relaunch. One baseline run used trace logging.
 I did not retest the equal-size overwrite reported in #1144.
+
+
+### Mach port polling and VSCodium 1.143.17232
+
+The Intel fixture in `Tests/Fixtures/kqueue_poll_level.c` queues three
+messages on one port with room for four events. On all ten baseline
+runs, poll missed the second message. With the fix, ten runs delivered
+all messages in order and the queue became idle after the last receive.
+
+In an offline plain text test the initial save reached disk in 0.5 seconds
+and the editor marked it clean in 4.6 seconds. Rivers, Mountains and
+Forests appeared, including the atomic replacement with Mountains.
+The final save preserved Forests and Café and appended Reviewed.
+
+A second fresh profile timed out during the initial save after 60 seconds.
+The original bytes remained on disk. In another profile, the dirty tab
+appeared but the expected draft backup did not appear within 90 seconds.
+The test stopped before relaunch. Baseline runs also included both a
+successful reload sequence and an initial save timeout. These results do
+not establish a connection between the polling defect and the editor
+stalls. The same-size overwrite reported in #1144 was not retested.
