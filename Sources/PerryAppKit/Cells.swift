@@ -779,6 +779,7 @@ open class NSSearchFieldCell: NSTextFieldCell {
 
     private var menuTemplate: NSObject?
     private var searchMenu: NSObject?
+    var searchOptions: NSMenu? { searchMenu?.as(NSMenu.self) }
 
     var sendsWholeSearchString = false
 
@@ -809,14 +810,16 @@ open class NSSearchFieldCell: NSTextFieldCell {
     @ObjCMethod("initImageCell:")
     public required init(imageCell image: NSImage?) { super.init(imageCell: image) }
 
-    /// Room for the magnifying glass on the left.
+    private var searchInset: CGFloat { searchOptions == nil ? 22 : 29 }
+
+    /// Room for the magnifying glass and optional menu indicator.
     @ObjCMethod("titleRectForBounds:")
     override func titleRect(forBounds rect: CGRect) -> CGRect {
-        CGRect(x: rect.minX + 22, y: rect.minY + 3, width: max(0, rect.width - 44), height: max(0, rect.height - 6))
+        CGRect(x: rect.minX + searchInset, y: rect.minY + 3, width: max(0, rect.width - searchInset - 22), height: max(0, rect.height - 6))
     }
 
     @ObjCMethod("searchTextRectForBounds:") func searchTextRect(forBounds rect: CGRect) -> CGRect { titleRect(forBounds: rect) }
-    @ObjCMethod("searchButtonRectForBounds:") func searchButtonRect(forBounds rect: CGRect) -> CGRect { CGRect(x: rect.minX + 4, y: rect.minY, width: 16, height: rect.height) }
+    @ObjCMethod("searchButtonRectForBounds:") func searchButtonRect(forBounds rect: CGRect) -> CGRect { CGRect(x: rect.minX + 4, y: rect.minY, width: searchInset - 6, height: rect.height) }
     @ObjCMethod("cancelButtonRectForBounds:") func cancelButtonRect(forBounds rect: CGRect) -> CGRect { CGRect(x: rect.maxX - 20, y: rect.minY, width: 16, height: rect.height) }
     @ObjCMethod("sendsWholeSearchString") func cellSendsWholeSearchString() -> Bool { sendsWholeSearchString }
     @ObjCMethod("setSendsWholeSearchString:") func setSendsWholeSearchString(_ value: Bool) { sendsWholeSearchString = value }
@@ -834,6 +837,13 @@ open class NSSearchFieldCell: NSTextFieldCell {
 
     @ObjCMethod("searchMenuTemplate") func searchMenuTemplate() -> NSObject? { menuTemplate }
     @ObjCMethod("_searchMenuTemplate") final func privateSearchMenuTemplate() -> NSObject? { menuTemplate }
+    // A nib may connect the template outlet before it connects the menu
+    // items to their targets. Copy again once all connections are in place.
+    @ObjCMethod("awakeFromNib")
+    func awakeSearchCell() {
+        if menuTemplate != nil { Send.void(objcObject, "_updateSearchMenu") }
+    }
+
     @ObjCMethod("_updateSearchMenu")
     final func updateSearchMenu() {
         if let template = menuTemplate?.as(NSMenu.self),
@@ -865,6 +875,12 @@ open class NSSearchFieldCell: NSTextFieldCell {
         let handleY = flipped ? circle.maxY : circle.minY
         CG.stroke(CG.polygon([CGPoint(x: circle.maxX - 1.2, y: handleY + (flipped ? -1.2 : 1.2)), CGPoint(x: circle.maxX + 2.5, y: handleY + (flipped ? 2.5 : -2.5))]),
                   NSColor.secondaryLabelColor(), width: 1.5, in: context)
+
+        if searchOptions != nil, frame.width >= 51 {
+            let x = frame.minX + 22, dy: CGFloat = flipped ? 2 : -2
+            CG.fill(CG.polygon([CGPoint(x: x - 3, y: cy - dy / 2), CGPoint(x: x + 3, y: cy - dy / 2),
+                                CGPoint(x: x, y: cy + dy)]), NSColor.secondaryLabelColor(), in: context)
+        }
 
         guard !cellString.isEmpty, frame.width >= 44, frame.height >= 14 else { return }
         let button = cancelButtonRect(forBounds: frame)
