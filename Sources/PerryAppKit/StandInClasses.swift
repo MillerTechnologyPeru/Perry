@@ -24,7 +24,6 @@ enum StandInClasses {
         ("NSStepperCell", "NSActionCell"),
         ("NSTokenField", "NSTextField"), ("NSTokenFieldCell", "NSTextFieldCell"),
         ("NSForm", "NSMatrix"), ("NSCollectionViewItem", "NSViewController"),
-        ("NSPredicateEditor", "NSRuleEditor"), ("NSPredicateEditorRowTemplate", "NSObject"),
         ("NSRuleEditorViewSlice", "NSView"), ("NSRuleEditorViewSliceRow", "NSRuleEditorViewSlice"),
         ("NSMenuItemCell", "NSButtonCell"), ("NSToolbarSeparatorItem", "NSToolbarItem"),
         ("NSDictionaryController", "NSArrayController"), ("NSPageController", "NSViewController"), ("NSTextFinder", "NSObject"),
@@ -59,7 +58,6 @@ enum StandInClasses {
     /// others nothing.
     static let methods: [(cls: String, selector: String, types: String)] = [
         ("NSClassSwapper", "initWithCoder:", "@24@0:8@16"),
-        ("NSPredicateEditor", "_forceUseDelegate", "c16@0:8"),
     ]
 
     private static let returnsSelf: @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?, UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? = { object, _, _ in object }
