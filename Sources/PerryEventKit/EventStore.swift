@@ -180,7 +180,7 @@ open class EKEvent: NSObject {
     @ObjCMethod("hasNotes") func hasNotes() -> Bool { record?.notes != nil }
     @ObjCMethod("startDate") func start() -> NSDate? { record.map { NSDate.date($0.start) } }
     @ObjCMethod("endDate") func end() -> NSDate? { record.map { NSDate.date($0.end) } }
-    @ObjCMethod("isAllDay") func allDay() -> Bool { false }
+    @ObjCMethod("isAllDay") func allDay() -> Bool { record?.allDay ?? false }
     @ObjCMethod("hasAttendees") func hasAttendees() -> Bool { false }
     @ObjCMethod("participationStatus") func participation() -> Int { 0 }
     @ObjCMethod("hasAlarms") func hasAlarms() -> Bool { false }
