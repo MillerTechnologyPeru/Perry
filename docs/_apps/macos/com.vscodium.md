@@ -292,6 +292,34 @@ reports:
     level: 3
     source: body
     notes: The editor opened the HTML file. Extension startup and automatic reload remain unreliable. A separate file watch test now waits through unrelated changes.
+  - pr: 1078
+    date: 2026-12-30
+    perry: "7953580e"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "index.html"
+    level: 3
+    source: body
+    notes: Replacing the profile settings file changed the editor font size live. The separate HTML document reload test still timed out.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -463,3 +491,24 @@ the file and waited for a timer. Before the fix the wait returned zero
 immediately. It now delivers the timer without replaying the registration.
 This fixes a premature timeout in kevent. The cause of the editor's
 intermittent reload failure remains unconfirmed.
+
+
+## Watching settings changes in #1078
+
+In an offline x86_64 VSCodium 1.143.17232 session using the isolation
+and arguments from #1071, I opened index.html and replaced the temporary
+profile's User/settings.json with a sibling file containing the previous
+settings plus `"editor.fontSize": 32` and `"workbench.colorTheme": "Default Light Modern"`.
+The editor enlarged the text without restarting. This test checks the font
+size only. VSCodium also watches settings.json directly, so the visual
+result alone does not isolate which notification triggered the update.
+
+A trace showed file-level FSEvents subscriptions on the profile's User
+directory and extensions directory. The Intel fsevents_runloop fixture
+separately verified changes and renames on the scheduled loop, including
+a stop and restart. Support covers C string paths and immediate directory
+entries. Recursive watching, history and dispatch queue delivery remain open.
+
+The #1077 document reload test still saved the expected UTF-8 bytes but
+timed out on the first external write. Startup also stalled in a separate
+trace run.
