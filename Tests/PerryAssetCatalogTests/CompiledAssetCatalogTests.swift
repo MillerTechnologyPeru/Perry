@@ -129,3 +129,27 @@ private func catalog(_ bytes: [UInt8]) throws -> CompiledAssetCatalog {
     #expect(try pixels(2, band(tile(10), rows: 0)) == nil)
     #expect(try pixels(3, Array(chunks.dropLast())) == nil)
 }
+
+@Test func deepmap2IndexedTile() throws {
+    func pixels(_ index: UInt8, colors: Int = 2, stride: Int = 4) throws -> [UInt8]? {
+        // Transparent and half-opaque premultiplied BGRA entries, then
+        // two literal LZVN indices with no separate alpha plane.
+        var payload = Array("dmp2".utf8) + [4, 1, 10, 4]
+        payload += Catalog.le16(2) + Catalog.le16(1)
+        payload += Catalog.le16(colors) + Catalog.le16(stride)
+        payload += [0, 0, 0, 0, 72, 50, 20, 128]
+        let stream: [UInt8] = [0xe2, 0, index, 6, 0, 0, 0, 0, 0, 0, 0]
+        payload += Catalog.le32(stream.count) + stream
+        var block = Catalog.le32(1) + Catalog.le32(4)
+        block += Catalog.le32(payload.count) + Catalog.le32(0) + payload
+        var data = Array("MLEC".utf8) + Catalog.le32(0) + Catalog.le32(11)
+        data += Catalog.le32(block.count) + block
+        let images = try catalog(Catalog.file(name: "Logo", width: 2, height: 1, data: data))
+        guard case .pixels(let pixels)? = images.content(named: "Logo", dark: false, screenScale: 1)?.content else { return nil }
+        return pixels.bytes
+    }
+    #expect(try pixels(1) == [0, 0, 0, 0, 72, 50, 20, 128])
+    #expect(try pixels(2) == nil)
+    #expect(try pixels(1, colors: 256) == nil)
+    #expect(try pixels(1, stride: 3) == nil)
+}

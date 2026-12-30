@@ -228,6 +228,29 @@ reports:
     level: 4
     source: body
     notes: Fetched an RSS feed over isolated HTTP. Toolbar search filters as you type and clearing it restores the timeline. A second profile verified incremental refresh and read flags. Public feed services remain untested.
+  - pr: 1087
+    date: 2026-12-30
+    perry: "e4a3106a"
+    platform: macos
+    cpu: x86_64
+    app_version: "7.2.1"
+    hardware: x86_64 cloud VM
+    resolution: "1600x1000"
+    os: Debian 13
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_URL_TRACE=1"
+      - "NO_PROXY=127.0.0.1,192.0.2.1"
+    level: 4
+    source: body
+    notes: The local RSS feed loaded three articles. Selecting one rendered its body and reduced the unread count to two. Preferences still crashes with the installed Swift runtime.
 ---
 
 The earlier x86_64 runs use the release from GitHub, a universal binary, in the
@@ -297,3 +320,21 @@ interval, launching again fetched the changed feed. SQLite contained
 three distinct articles with both original read flags intact. Selecting
 the new article displayed its body and marked it read. SQLite integrity
 checks passed. The test server did not provide a favicon on port 80.
+
+
+## Browser lookup and account images in #1087
+
+I repeated the isolated local RSS test from #1003 using a fresh profile,
+the x86_64 app and default error handling. Local news showed three
+unread stories. Selecting “Library extends weekend hours” displayed the
+article body and reduced the count to two.
+
+Command-Comma originally stopped at the missing NSWorkspace selector
+for listing URL handlers. The desktop lookup now reports the registered
+default web handler. Preferences still stopped with signal 4 in NetNewsWire
+on the installed Swift runtime. That runtime predates the effective icon
+change. The NSURL provider returned an NSImage in a separate Intel test,
+but the Swift overlay still needs an integrated test.
+
+The catalog decoder read the Feedly and local account images at both
+scales directly from Assets.car. I could not verify the Accounts pane.

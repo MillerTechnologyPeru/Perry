@@ -317,6 +317,12 @@ public final class NSURL: NSObject {
             Dates.autoreleased(Date(timeIntervalSince1970: Double(time.tv_sec) + Double(time.tv_nsec) / 1e9))
         }
         switch key {
+        case URLResourceKeysMore.NSURLEffectiveIconKey:
+            // AppKit supplies the file icon when loaded. Foundation-only
+            // processes have no workspace and leave the key unset.
+            guard let cls = ObjC.getClass("NSWorkspace"),
+                  let workspace = ObjC.send(UnsafeMutableRawPointer(cls), ObjC.selector("sharedWorkspace")) else { return nil }
+            return ObjC.send(workspace, ObjC.selector("iconForFile:"), Strings.autoreleased(filePath))
         case URLResourceKeys.NSURLIsDirectoryKey: return Numbers.make(nil, .bool(type == S_IFDIR))
         case URLResourceKeys.NSURLIsRegularFileKey: return Numbers.make(nil, .bool(type == S_IFREG))
         case URLResourceKeys.NSURLIsSymbolicLinkKey: return Numbers.make(nil, .bool(type == S_IFLNK))

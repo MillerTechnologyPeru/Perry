@@ -30,9 +30,13 @@
 +                }
                  let ext = pathExtension.lowercased()
                  let identifier: String
-@@ -278,4 +293,10 @@
+@@ -278,4 +293,14 @@
                      free(resolved)
                  }
++            case let key where key.rawValue == "NSURLEffectiveIconKey":
++                if let icon = try? (self as NSURL).resourceValues(forKeys: [key])[key] {
++                    values[key] = icon
++                }
 +            case .volumeIsLocalKey:
 +                // NSURL consults the mount table, including remote filesystems.
 +                // Preserve an unknown result when the provider has no value.
