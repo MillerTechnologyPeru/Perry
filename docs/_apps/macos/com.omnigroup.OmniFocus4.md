@@ -272,6 +272,27 @@ reports:
     level: 2
     source: body
     notes: In Set Up, Undo restored a cut word and its selection. Redo removed the word again. Tested offline without submitting the form.
+  - pr: 1139
+    date: 2026-12-30
+    perry: "2845c17b"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.9.3"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<flat runtime with local WidgetCenter test build>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: Control-T corrected a typo in Account Name. Undo and Redo reversed and reapplied the swap offline.
 ---
 
 ### 4.9.3
@@ -442,3 +463,11 @@ restores `sample project` with `project` selected. Command-Shift-Z cuts
 the word again. The trace recorded the Cut, Undo and Redo menu actions.
 I quit without submitting the form or starting a trial. Task editing
 remains untested.
+
+### 4.9.3 transposing characters in Set Up (#1139)
+
+Using the same offline setup as #1135, I typed `sample por` in Account
+Name and pressed Control-B followed by Control-T. The previous build
+left the typo unchanged. The field now reads `sample pro`. Command-Z
+restored `sample por` and Command-Shift-Z reapplied the correction.
+I quit without submitting the form. Task editing remains untested.
