@@ -215,7 +215,7 @@ open class CAOpenGLLayer: CALayer {
                 _ = SDL_GL_MakeCurrent(previousWindow, previousSDLContext)
             }
         }
-        guard setCurrent(context) == 0, SDL_GL_GetCurrentContext() != nil else {
+        guard setCurrent(context) == 0, current() == context, SDL_GL_GetCurrentContext() != nil else {
             if DisplayTrace.enabled { quartzWarning("OpenGL layer context is unavailable") }
             return
         }
