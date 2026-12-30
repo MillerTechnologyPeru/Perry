@@ -74,10 +74,6 @@ public func CGImageDestinationCopyImageSource(_ destination: Ref?, _ source: Ref
     guard image.complete, let type = image.type, type == state.type else {
         return fail(MetadataError.unsupportedFormat, "CGImageDestinationCopyImageSource: the source isn't a complete image of the destination's type")
     }
-    if let data = state.data {
-        data.replace(with: image.bytes)
-        return true
-    }
-    if let path = state.path, NSData.of(image.bytes).write(toFile: path, atomically: true) { return true }
+    if state.write(image.bytes) { return true }
     return fail(MetadataError.unknown, "CGImageDestinationCopyImageSource: the image couldn't be written")
 }
