@@ -53,7 +53,9 @@ case $target in x86_64-apple-macos*)
         ln -s "$root/Darwin/Frameworks/$name" "$stage/Frameworks/$name"
     done
     cp -R Darwin/Frameworks/SwiftUI "$stage/Frameworks/"
-    cp Overlays/SwiftUI/Sources/*.swift "$stage/Frameworks/SwiftUI/Sources/SwiftUI/Compat/"
+    sources=$stage/Frameworks/SwiftUI/Sources/SwiftUI
+    patch -s -d "$sources" -p0 < Overlays/SwiftUI/window-scenes.patch
+    cp Overlays/SwiftUI/Sources/*.swift "$sources/Compat/"
     builder=$stage/Scripts/build-swiftui.sh ;;
 esac
 OVERLAY_PLATFORM=$platform OVERLAY_TARGET=$target "$builder" "$work/out"
