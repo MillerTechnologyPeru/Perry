@@ -182,6 +182,29 @@ reports:
     level: 4
     source: body
     notes: The toolbar star saves the selected article to Starred. Mark as Unstarred clears the flag. Tested offline with two cached articles. Live feed refresh remains unverified.
+  - pr: 1001
+    date: 2026-12-29
+    perry: "80bf3678"
+    platform: macos
+    cpu: x86_64
+    app_version: "7.2.1"
+    hardware: x86_64 cloud VM
+    resolution: "1600x1000"
+    os: Debian 13
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_OBJC_UNRECOGNIZED=continue"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 4
+    source: body
+    notes: Edit → Undo and Redo remove and restore an article star. Ctrl+Z and Ctrl+Shift+Z do the same in the focused timeline. Tested offline with cached articles. Live refresh remains unverified.
 ---
 
 The earlier x86_64 runs use the release from GitHub, a universal binary, in the
@@ -220,3 +243,15 @@ stayed at 0. Both read flags stayed set.
 The timeline requires an undo manager to perform these commands. The
 window now supplies one through the responder chain. Undo and Redo menu
 actions were not verified.
+
+## Undo and Redo in #1001
+
+On the same Intel build and two-article fixture as #1000, Edit → Undo
+was previously disabled after starring the second article. Undo now
+clears the star and enables Redo Mark Starred. Choosing it restores
+the star and enables Undo Mark Starred.
+
+With the timeline focused in X11, Ctrl+Z and Ctrl+Shift+Z repeated
+the cycle. A separate SQLite connection saw the second article’s
+star flag change from 1 to 0 and back to 1 in both tests. The first
+article remained unstarred and both read flags stayed set.

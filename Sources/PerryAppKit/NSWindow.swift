@@ -1262,9 +1262,39 @@ open class NSWindow: NSResponder {
     @ObjCMethod("isVisible") func isVisible() -> Bool { visible }
     @ObjCMethod("setIsVisible:") func setIsVisible(_ value: Bool) { value ? orderFront(nil) : orderOut(nil) }
     @ObjCMethod("isKeyWindow") func isKeyWindow() -> Bool { Windows.key === self }
-    /// Menu items whose action the window has: enabled, for subclasses
-    /// that ask their superclass.
-    @ObjCMethod("validateMenuItem:") func validateMenuItem(_ item: NSObject?) -> Bool { true }
+    /// An editor may supply its own history before the responder chain
+    /// reaches the window. Validate and perform against the same history.
+    private var editingUndoManager: NSObject? {
+        if let first = firstResponderObject, first != objcObject, Send.responds(first, "undoManager"),
+           let manager = Send.object(first, "undoManager") { return NSObject(manager) }
+        return Send.object(objcObject, "undoManager").map(NSObject.init)
+    }
+
+    @ObjCMethod("undo:")
+    func undo(_ sender: NSObject?) {
+        if let manager = editingUndoManager, Send.bool(manager.objcObject, "canUndo") {
+            Send.void(manager.objcObject, "undo")
+        }
+    }
+
+    @ObjCMethod("redo:")
+    func redo(_ sender: NSObject?) {
+        if let manager = editingUndoManager, Send.bool(manager.objcObject, "canRedo") {
+            Send.void(manager.objcObject, "redo")
+        }
+    }
+
+    @ObjCMethod("validateMenuItem:")
+    func validateMenuItem(_ item: NSObject?) -> Bool {
+        guard let menuItem = item?.as(NSMenuItem.self), let action = menuItem.action?.name,
+              action == "undo:" || action == "redo:" else { return true }
+        let manager = editingUndoManager
+        let undoing = action == "undo:"
+        if let title = Send.object(manager?.objcObject, undoing ? "undoMenuItemTitle" : "redoMenuItemTitle") {
+            menuItem.setTitle(String(objCArgument: title))
+        }
+        return Send.bool(manager?.objcObject, undoing ? "canUndo" : "canRedo")
+    }
     @ObjCMethod("_hasActiveControls") final func hasActiveControls() -> Bool { activeAppearance() }
     @ObjCMethod("_hasMainAppearance") func hasMainAppearance() -> Bool { isMainWindow() }
     @ObjCMethod("_hasKeyAppearance") func hasKeyAppearance() -> Bool { isKeyWindow() }
