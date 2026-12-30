@@ -83,7 +83,12 @@ final class DisplayLink: @unchecked Sendable {
         stamp.hostTime = hostTicks(time)
         stamp.rateScalar = 1
         stamp.videoRefreshPeriod = period
-        stamp.flags = 0b111                 // video time, host time and rate scalar are valid
+        // CVBase.h reserves bit 2 for SMPTE time, which we leave empty.
+        let videoTimeValid: UInt64 = 1 << 0
+        let hostTimeValid: UInt64 = 1 << 1
+        let refreshPeriodValid: UInt64 = 1 << 3
+        let rateScalarValid: UInt64 = 1 << 4
+        stamp.flags = videoTimeValid | hostTimeValid | refreshPeriodValid | rateScalarValid
         return stamp
     }
 
