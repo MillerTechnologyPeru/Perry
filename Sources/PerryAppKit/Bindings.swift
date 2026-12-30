@@ -55,6 +55,7 @@ final class _PerryBinding: NSObject {
     /// rather than observing it.
     var rowKeyPath = ""
     var observing = false
+    private var usesFieldPlaceholder = false
     private var defaultsObservation: (object: NSObject, key: String)?
     /// A pop-up button's item for a value none of its own has.
     var placeholder: NSMenuItem?
@@ -112,6 +113,20 @@ final class _PerryBinding: NSObject {
     func start() {
         guard let observed else { return }
         if let receiver, let column = NSObject(receiver).as(NSTableColumn.self), attach(to: column) { return }
+        // A field displays the null placeholder separately from its editable
+        // value. Keep it on the cell when the binding is removed or replaced.
+        if name == "value", let receiver, let field = NSObject(receiver).as(NSTextField.self),
+           let hint = options?.as(NSDictionary.self)?.object(forKey: "NSNullPlaceholder") {
+            if hint.as(NSAttributedString.self) != nil {
+                field.setPlaceholderAttributedString(hint)
+                usesFieldPlaceholder = true
+            } else if hint.responds(to: "UTF8String"),
+                      let allocated = Send.object(Classes.named("NSAttributedString")?.pointer, "alloc"),
+                      let text = Send.object(allocated, "initWithString:", hint.objcObject) {
+                field.setPlaceholderAttributedString(NSObject(objcObject: text, ownership: .adopt))
+                usesFieldPlaceholder = true
+            }
+        }
         observing = true
         // A controller's values proxy also reads changes made directly
         // to NSUserDefaults. Observe the underlying key once, but keep
@@ -164,7 +179,7 @@ final class _PerryBinding: NSObject {
         } else if let transformer = options?.object(forKey: "NSValueTransformer") {
             value = Send.object(transformer.objcObject, "transformedValue:", value?.objcObject).map(NSObject.init)
         }
-        if value == nil, let placeholder = options?.object(forKey: "NSNullPlaceholder") { value = placeholder }
+        if value == nil, !usesFieldPlaceholder, let placeholder = options?.object(forKey: "NSNullPlaceholder") { value = placeholder }
         return value
     }
 
