@@ -3,6 +3,7 @@
 
 Run on Linux with bubblewrap, xvfb-run, xauth, xdotool, ImageMagick and Tesseract in PATH.
     xvfb-run -a -s "-screen 0 1600x900x24" python3 Scripts/test-vscodium.py .build/debug/perry /path/to/VSCodium.app
+Use --compare to inspect a plain text conflict after a clean initial save.
 Use --reload to test external updates followed by another local save.
 Add --plain-text to run the conflict or reload check without HTML extension activation.
 Use --reopen to replace a plain text file while its tab is closed and reopen it.
@@ -19,7 +20,46 @@ import tempfile
 import time
 
 
-def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plain_text=False):
+def compare_button(path):
+    # The warning also says "compare" in its body. Look for the standalone
+    # action label on blue, never click a fixed point near Overwrite.
+    image = subprocess.check_output([
+        "convert", path, "-colorspace", "gray", "-threshold", "58%",
+        "-negate", "-resize", "200%", "png:-",
+    ], timeout=10)
+    words = subprocess.check_output([
+        "tesseract", "stdin", "stdout", "--psm", "11", "tsv",
+    ], input=image, env=dict(os.environ, OMP_THREAD_LIMIT="1"), timeout=30).decode()
+    for line in words.splitlines():
+        fields = line.split("\t")
+        if fields[-1] != "Compare":
+            continue
+        left, top, width, height = map(int, fields[6:10])
+        x, y = (2 * left + width) // 4, (2 * top + height) // 4
+        r, g, b = subprocess.check_output([
+            "convert", path, "-crop", f"1x1+{left // 2 - 4}+{y}", "-depth", "8", "rgb:-",
+        ], timeout=5)
+        if b > 150 and b - r > 100 and b > g:
+            return x, y
+    return None
+
+
+def conflict_panes(path):
+    # The default 1200 x 826 editor shows the file on the left, buffer
+    # on the right. Read just the first lines, excluding tabs and notices.
+    def read_pane(x):
+        image = subprocess.check_output([
+            "convert", path, "-crop", f"390x125+{x}+115", "+repage",
+            "-resize", "300%", "-colorspace", "gray", "-threshold", "53%", "-negate", "png:-",
+        ], timeout=5)
+        return subprocess.check_output([
+            "tesseract", "stdin", "stdout", "--psm", "6",
+        ], input=image, env=dict(os.environ, OMP_THREAD_LIMIT="1"), timeout=15).decode().lower()
+
+    return read_pane(55), read_pane(620)
+
+
+def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plain_text=False, compare=False):
     profile = root / "profile"
     (profile / "User").mkdir(parents=True)
     (profile / "User/settings.json").write_text(json.dumps({
@@ -27,7 +67,7 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
         "workbench.startupEditor": "none", "extensions.autoCheckUpdates": False,
         "extensions.autoUpdate": False,
     }))
-    plain = reopen or plain_text
+    plain = reopen or plain_text or compare
     page = root / ("notes.txt" if plain else "index.html")
     original = ("Plan\nCafé" if plain else "<h1>Plan</h1>\n<p>Café</p>").encode()
     page.write_bytes(original)
@@ -151,7 +191,7 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
 
         capture("open")
         append_line("Saved")
-        if reload:
+        if reload or compare:
             wait_for("unsaved change badge", lambda: dirty_badge(capture("edited")))
         key("Super_L+s")
         saved = original + b"\nSaved"
@@ -169,7 +209,7 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
                 capture("save-timeout")
             raise TimeoutError(f"initial save: expected {saved!r}, found {actual!r}") from error
         print(f"Initial save reached disk in {time.monotonic() - started:.1f}s", flush=True)
-        if reload:
+        if reload or compare:
             # File bytes can be visible before the model finishes saving.
             wait_for("editor save completion", lambda: not dirty_badge(capture("saving")), 60)
             print(f"Editor marked clean in {time.monotonic() - started:.1f}s", flush=True)
@@ -208,8 +248,16 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
             return
 
         # Modify the disk copy only after the local buffer is dirty.
-        append_line("Local")
+        if compare:
+            # Use a single marker so a delayed Return cannot change the
+            # document shape between the local edit and the comparison.
+            key("Super_L+Down")
+            subprocess.run(["xdotool", "type", "--delay", "110", "Local"], check=True, timeout=5)
+        else:
+            append_line("Local")
         wait_for("local edit on screen", lambda: "local" in screen_text("local"))
+        if compare:
+            wait_for("dirty local buffer", lambda: dirty_badge(capture("local")))
         external = saved.replace(b"Plan", b"External version")
         page.write_bytes(external)
         key("Super_L+s")
@@ -217,6 +265,20 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
         if page.read_bytes() != external:
             raise RuntimeError("The editor overwrote the external version")
         print("PASS conflict warning and unchanged external bytes", flush=True)
+        if compare:
+            button = wait_for("Compare action", lambda: compare_button(capture("warning")))
+            subprocess.run(["xdotool", "mousemove", "--window", window, *map(str, button),
+                            "click", "1"], check=True, timeout=5)
+
+            def both_versions():
+                left, right = conflict_panes(capture("compare"))
+                if page.read_bytes() != external:
+                    raise RuntimeError("Comparing versions changed the external file")
+                return ("external version" in left and "local" not in left
+                        and "plan" in right and "savedlocal" in right.replace(" ", ""))
+
+            wait_for("both versions in conflict editor", both_versions, 120)
+            print("PASS conflict editor displayed both versions and preserved disk bytes", flush=True)
     finally:
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGKILL)
@@ -230,6 +292,7 @@ if __name__ == "__main__":
     parser.add_argument("--screenshots", type=Path)
     parser.add_argument("--plain-text", action="store_true", help="use notes.txt instead of index.html")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--compare", action="store_true", help="open a plain text conflict diff after a clean initial save")
     mode.add_argument("--reopen", action="store_true", help="reopen a tab after replacing its file")
     mode.add_argument("--reload", action="store_true", help="check in-place and atomic external saves")
     args = parser.parse_args()
@@ -237,4 +300,4 @@ if __name__ == "__main__":
         args.screenshots.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as directory:
         check_editor(args.perry.resolve(), args.app.resolve(), Path(directory), args.screenshots,
-                     reload=args.reload, reopen=args.reopen, plain_text=args.plain_text)
+                     reload=args.reload, reopen=args.reopen, plain_text=args.plain_text, compare=args.compare)
