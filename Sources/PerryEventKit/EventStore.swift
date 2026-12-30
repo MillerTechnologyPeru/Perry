@@ -168,7 +168,7 @@ open class EKEventStore: NSObject {
 
     private func persist(_ event: EKEvent, remove: Bool, span: Int, commit: Bool,
                          error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Bool {
-        guard commit, span == 0, !event.invalidRecurrence, let local = LocalCalendar.shared,
+        guard commit, span == 0 || (remove && span == 1), !event.invalidRecurrence, let local = LocalCalendar.shared,
               event.owner?.objcObject == objcObject, event.selectedCalendar?.objcObject == EKCalendar.local.objcObject,
               var item = event.item else {
             error?.pointee = NSError.make(domain: "EKErrorDomain", code: 1, userInfo: nil).objCReturnValue()
@@ -176,7 +176,7 @@ open class EKEventStore: NSObject {
         }
         // An unsaved time change must not redirect a removal to a different day.
         if remove { item.start = event.originalStart }
-        guard local.store(item, existing: event.saved, remove: remove) else {
+        guard local.store(item, existing: event.saved, remove: remove, future: span == 1) else {
             error?.pointee = NSError.make(domain: "EKErrorDomain", code: 1, userInfo: nil).objCReturnValue()
             return false
         }
