@@ -203,6 +203,7 @@ final class Compositor {
 
     /// The touchscreen finger being followed, as SDL numbers it.
     private var finger: UInt64?
+    private var handledShortcut: String?
 
     /// Touchscreen fingers, mouse buttons, motion and the wheel as touches,
     /// and the keyboard's text and editing keys; true when the window was
@@ -282,6 +283,7 @@ final class Compositor {
                 Screen.resize(to: CGSize(width: CGFloat(width) / scale, height: CGFloat(height) / scale))
                 Display.markDirty()
             case let .keyDown(_, _, keycode, modifiers, _):
+                handledShortcut = nil
                 let raw = modifiers.rawValue
                 let flags = (raw & 0x0003 != 0 ? 1 << 17 : 0) |
                     (raw & 0x00c0 != 0 ? 1 << 18 : 0) |
@@ -296,14 +298,24 @@ final class Compositor {
                 case 0x4000_0052: input = KeyInputs.UIKeyInputUpArrow
                 default: input = keycode.rawValue < 0x4000_0000 ? Unicode.Scalar(keycode.rawValue).map(String.init) : nil
                 }
-                if let input, Keyboard.performKeyCommand(input, modifiers: flags) { break }
+                if let input, Keyboard.performKeyCommand(input, modifiers: flags) {
+                    // SDL can also send the printable key as text for a
+                    // Command shortcut. Don't insert it over the selection.
+                    if flags & (1 << 20) != 0 { handledShortcut = input }
+                    break
+                }
                 switch keycode.rawValue {
                 case 0x08: Keyboard.deleteBackward()
                 case 0x0D, 0x4000_0058: Keyboard.returnKey()   // return, keypad enter
                 case 0x1B: Keyboard.escape()
                 default: break
                 }
+            case .keyUp:
+                handledShortcut = nil
+                Display.markDirty()
             case let .textInput(_, text):
+                defer { handledShortcut = nil }
+                if let handledShortcut, text.lowercased() == handledShortcut.lowercased() { break }
                 Keyboard.insert(text)
             case let .mouseWheel(_, _, _, y, isFlipped, mouseX, mouseY):
                 // Positive y scrolls up, unless flipped.
