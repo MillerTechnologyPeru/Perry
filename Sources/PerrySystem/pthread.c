@@ -1382,6 +1382,10 @@ pthread_t darwin_pthread_self(void) {
 
 int darwin_pthread_equal(pthread_t first, pthread_t second) DARWIN_SYMBOL(pthread_equal);
 int darwin_pthread_equal(pthread_t first, pthread_t second) {
+    // Rust code can compare an uninitialized thread slot against self.
+    // The all-ones sentinel has no Darwin thread header to inspect.
+    if (first == (pthread_t)-1 || second == (pthread_t)-1)
+        return first == second;
     return pthread_equal(perry_pthread_to_linux(first), perry_pthread_to_linux(second));
 }
 
