@@ -734,6 +734,27 @@ reports:
     level: 3
     source: body
     notes: A local event with a 15-minute alert saves and survives relaunch. Perry stores the relative offset but does not deliver notifications.
+  - pr: 1131
+    date: 2026-12-30
+    perry: "0ccc090c"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_EVENTKIT_LOCAL_DIR=<absolute path to a dedicated private directory>"
+      - "TZ=America/New_York"
+    level: 3
+    source: body
+    notes: A running Itsycal session delivered a saved 15-minute reminder to a private desktop notification service at the expected second.
 ---
 
 ## December 29
@@ -1266,3 +1287,15 @@ The Intel eventkit_local_alarm fixture also read back two offsets
 after relaunch and checked removal by identity with duplicate offsets.
 This covers relative alert storage in the opt-in local calendar.
 Perry does not schedule or deliver the reminders.
+
+## Delivering local reminders (#1131)
+
+I moved the saved Planning event to a near-future time in the test
+calendar, keeping its 15-minute alert. After launching Itsycal, I opened
+the event from Today. The private notification service received one
+Calendar notification titled Planning at Unix time 1798640721,
+exactly 900 seconds before the event.
+
+This checks delivery to the desktop service while the app runs.
+Desktop banners were untested. Quitting stops the scheduler.
+Set `PERRY_USER_NOTIFICATIONS_DESKTOP=0` to disable delivery.
