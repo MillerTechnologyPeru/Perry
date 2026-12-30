@@ -69,6 +69,44 @@ reports:
     level: 4
     source: body
     notes: Opens a plain text file, selects all, accepts multiline edits and saves them. A fresh launch reads back the saved text. The byte count stays stale until reopening.
+  - pr: 1048
+    date: 2026-12-30
+    perry: "3ea2c3ca"
+    platform: macos
+    cpu: x86_64
+    app_version: "7.1.2"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to sample.txt>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 1
+    source: body
+    notes: Directory lookup succeeds. Startup stops before the first window at the localizedStandard Swift comparator getter.
+  - pr: 1048
+    date: 2026-12-30
+    perry: "3ea2c3ca"
+    platform: macos
+    cpu: x86_64
+    app_version: "2.5.7"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to sample.txt>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 4
+    source: body
+    notes: Opens, edits, saves and reopens a UTF-8 document with default error handling. The status bar shows 51 bytes after saving and reopening.
 ---
 
 The Intel builds from the official GitHub releases ran under Xvfb with the
@@ -92,3 +130,17 @@ With the nib lookup change, the Intel builds of 3.9.7 and 4.2.0 still
 trap at startup. Version 4.8.7 fails after unresolved NSView invalidation
 metadata. Versions 5.2.3, 6.2.6 and 7.1.2 report an unimplemented
 _toHalfWidth conversion in Swift Foundation with this launch path.
+
+## Default error handling in #1048
+
+Both Intel tests ran offline with fresh home directories. On 7.1.2
+the first missing call changed from the Swift URL directory initializer
+to the localizedStandard comparator. No editor window appeared.
+
+On 2.5.7, opening a document previously stopped at setFont: on a mutable
+attributed string. With the provider changes, the editor displayed the
+19-byte sample. Command-A selected the text. Typing “CotEditor release
+notes” and “Review the saved document.” with Return after each line
+and pressing Command-S saved exactly 51 bytes. A second launch with
+a fresh profile opened a copy and displayed both lines. Neither launch
+logged an unimplemented function or unrecognized selector.
