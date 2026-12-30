@@ -28,6 +28,24 @@ open class NSResponder: NSObject {
 
     @ObjCMethod("menu") func responderMenu() -> NSObject? { menu }
     @ObjCMethod("setMenu:") func setMenu(_ menu: NSObject?) { self.menu = menu }
+    @ObjCMethod("willPresentError:")
+    func willPresentError(_ error: NSObject?) -> NSObject? { error }
+
+    @ObjCMethod("presentError:")
+    func presentError(_ error: NSObject?) -> Bool {
+        var seen = Set<UnsafeMutableRawPointer>()
+        var current: UnsafeMutableRawPointer? = objcObject
+        var presented = error?.objcObject
+        while let responder = current, seen.insert(responder).inserted {
+            if responder != objcObject, Methods.overrides(responder, "presentError:", of: NSResponder.objCClass.pointer) {
+                return Send.bool(responder, "presentError:", presented)
+            }
+            presented = Send.object(responder, "willPresentError:", presented)
+            current = Send.object(responder, "nextResponder")
+        }
+        return Send.bool(App.shared?.objcObject, "presentError:", presented)
+    }
+
     /// Views and controllers share the manager supplied by their responder chain.
     @ObjCMethod("undoManager")
     func undoManager() -> NSObject? {
