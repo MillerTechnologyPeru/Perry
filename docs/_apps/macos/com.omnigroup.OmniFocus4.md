@@ -314,6 +314,27 @@ reports:
     level: 2
     source: body
     notes: Dragging across a word in Account Name now selects it for replacement. Undo operates one typed character at a time. No sign-in or task editing tested.
+  - pr: 1196
+    date: 2026-12-30
+    perry: "21f2098c"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.9.3"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<flat runtime with local WidgetCenter test build>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: One Undo restored the selected word after a four-character replacement in Account Name. Redo restored the replacement. Tested offline without signing in.
 ---
 
 ### 4.9.3
@@ -510,3 +531,17 @@ Task editing remains untested.
 The Intel `text_field_click` fixture also checks reversing a drag across
 its starting point and replacing text containing an emoji and a combining
 accent. These checks cover single-line editing.
+
+### Undoing a typed replacement (#1196)
+
+In the Omni Account form, type `sample project` in Account Name. Drag
+across `project` and type `plan`. With 600 ms between keystrokes, one
+Command-Z previously left `sample pla`. With this build, Command-Z
+restored `sample project` with `project` selected. Shift-Command-Z
+restored `sample plan`.
+
+The Intel text field fixture checks that cursor movement, deletion and
+Undo followed by new typing separate edits. It also covers a selection
+containing an emoji and combining accent, search fields and secure
+fields. The OmniFocus test stopped before submitting the account form.
+Sign-in and task editing remain untested.
