@@ -7,8 +7,7 @@ import PerryObjCInterop
 // its width and drawn from its top; typing adds to the end while it is
 // editable and the first responder. Its height follows its text in a
 // scroll view. NSTextStorage is an attributed string the text view
-// observes: it forwards the messages it doesn't answer itself to one, so
-// it answers NSMutableAttributedString's. NSTextContainer and
+// observes. It stores its text in a mutable attributed string. NSTextContainer and
 // NSLayoutManager are kept for the apps that set them up.
 
 @ObjCClass("NSTextStorage")
@@ -29,26 +28,9 @@ open class NSTextStorage: NSObject {
     @ObjCMethod("init")
     public required override init() { super.init() }
 
-    /// A subclass of NSMutableAttributedString and NSAttributedString, as
-    /// on a Mac, whose messages it forwards: Xcode's build log asserts that
-    /// the class it keeps its transcript in is one.
-    @ObjCClassMethod("isSubclassOfClass:")
-    static func isAttributedStringSubclass(_ cls: ObjCClass, of target: ObjCClass?) -> Bool {
-        guard let target else { return false }
-        var current: ObjCClass? = cls
-        while let c = current {
-            if c == target { return true }
-            current = c.superclass
-        }
-        return target == Classes.named("NSMutableAttributedString") || target == Classes.named("NSAttributedString")
-    }
-
-    /// The same of a storage itself: the build log asserts it of the
-    /// storage its transcript is.
-    @ObjCMethod("isKindOfClass:")
-    func isAttributedStringKind(of target: ObjCClass?) -> Bool {
-        Self.isAttributedStringSubclass(objCClass, of: target)
-    }
+    // PyObjC builds its Python type hierarchy from class_getSuperclass.
+    // Foundation supplies the parent class across the provider boundary.
+    override public class var objCSuperclassName: String? { "NSMutableAttributedString" }
 
     @ObjCMethod("initWithString:")
     public required init(string: String?) {
@@ -375,9 +357,8 @@ open class NSTextStorage: NSObject {
     }
 
     @ObjCMethod("string") func storageString() -> String { Send.object(contents.objcObject, "string").map { String(objCArgument: $0) } ?? "" }
-    /// NSAttributedString's word boundaries, which reach a storage only
-    /// here: it's an NSObject, forwarding the rest to its contents, which a
-    /// subclass keeping its own text leaves empty.
+    /// Read word boundaries from the live string, including subclasses
+    /// that keep their text outside the backing attributed string.
     @ObjCMethod("nextWordFromIndex:forward:")
     func nextWord(from index: UInt, forward: Bool) -> UInt {
         let units = Array(string.utf16)
