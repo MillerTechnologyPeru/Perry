@@ -20,6 +20,8 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
         line.withCString { _ = write(2, $0, strlen($0)) }
         abort()
     }
+    Background.prepareThread = symbol("/usr/lib/libSystem.B.dylib", "perry_pthread_prepare_current")
+        .map { unsafeBitCast($0, to: Background.PrepareThread.self) }
     Players.load(symbol)
     VideoGL.lookup = lookup
     return true
