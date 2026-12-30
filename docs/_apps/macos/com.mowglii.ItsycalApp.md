@@ -419,6 +419,27 @@ reports:
     level: 3
     source: body
     notes: The agenda showed an all-day holiday, a London meeting converted to local time and a floating appointment. The holiday detail displayed both dates.
+  - pr: 1093
+    date: 2026-12-30
+    perry: "074a839c"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_EVENTKIT_ICS=<absolute path to a local .ics file>"
+      - "TZ=America/New_York"
+    level: 3
+    source: body
+    notes: A 75-minute meeting and a two-day holiday appeared in the agenda when the calendar specified DURATION. The meeting detail showed the correct end time.
 ---
 
 ## December 29
@@ -714,3 +735,15 @@ though the agenda listed it only on December 30. The EventKit fixture
 confirmed that a single day ends at the next local midnight, including
 on 23-hour and 25-hour days. Named zones require a system time zone
 identifier. Custom zone definitions, recurrence and edits remain unsupported.
+
+## Events with a duration (#1093)
+
+I opened the same offline calendar in two fresh pinned profiles with
+Imported Calendar selected. Previously, only Planning appeared. With
+duration support, Design review appeared on December 30 from 1 PM to
+2:15 PM. Clicking it showed Studio and the same 75-minute interval.
+Winter break appeared on both December 31 and January 1. Planning
+kept its 9:30 AM start.
+
+The detail popover still had excess space between the location and time.
+Import remains read-only and recurring events are skipped.

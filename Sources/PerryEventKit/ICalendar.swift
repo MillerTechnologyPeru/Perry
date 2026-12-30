@@ -102,12 +102,16 @@ struct ICalendar: Sendable {
               let start = timestamp(fields["DTSTART"]) else { return nil }
         let end: Date
         if let rawEnd = fields["DTEND"] {
-            guard let parsed = timestamp(rawEnd), parsed.allDay == start.allDay else { return nil }
+            guard fields["DURATION"] == nil, let parsed = timestamp(rawEnd),
+                  parsed.allDay == start.allDay else { return nil }
             end = parsed.date
+        } else if let duration = fields["DURATION"] {
+            guard let date = adding(duration, to: start) else { return nil }
+            end = date
         } else {
             // RFC 5545 gives a DATE without DTEND or DURATION one calendar day.
-            guard start.allDay, fields["DURATION"] == nil,
-                  let next = Calendar(identifier: .gregorian).date(byAdding: .day, value: 1, to: start.date)
+            guard start.allDay,
+                  let next = start.calendar.date(byAdding: .day, value: 1, to: start.date)
             else { return nil }
             end = next
         }
@@ -130,7 +134,46 @@ struct ICalendar: Sendable {
         return result
     }
 
-    private static func timestamp(_ property: String?) -> (date: Date, allDay: Bool)? {
+    private typealias Timestamp = (date: Date, allDay: Bool, calendar: Calendar)
+
+    // RFC 5545 durations use calendar weeks/days followed by elapsed
+    // hours, minutes and seconds. P1D can therefore differ from PT24H.
+    private static func adding(_ duration: String, to start: Timestamp) -> Date? {
+        var input = duration[...]
+        if input.first == "+" { input.removeFirst() }
+        guard input.popFirst() == "P" else { return nil }
+        func quantity(_ unit: Character) -> Int? {
+            let digits = input.prefix { $0.isASCII && $0.isNumber }
+            guard !digits.isEmpty, digits.count <= 9, input[digits.endIndex...].first == unit,
+                  let value = Int(digits) else { return nil }
+            input = input[digits.endIndex...].dropFirst()
+            return value
+        }
+
+        let days: Int
+        var seconds = 0
+        if let weeks = quantity("W") {
+            days = weeks * 7
+        } else {
+            days = quantity("D") ?? 0
+            if input.first == "T" {
+                guard !start.allDay else { return nil }
+                input.removeFirst()
+                let hours = quantity("H")
+                let minutes = quantity("M")
+                let remainder = minutes != nil || hours == nil ? quantity("S") : nil
+                guard hours != nil || minutes != nil || remainder != nil else { return nil }
+                seconds = (hours ?? 0) * 3600 + (minutes ?? 0) * 60 + (remainder ?? 0)
+            }
+        }
+        // Bound calendar arithmetic to the span of four-digit years.
+        guard input.isEmpty, days > 0 || seconds > 0, days <= 3_652_059,
+              let date = start.calendar.date(byAdding: .day, value: days, to: start.date) else { return nil }
+        let end = date.addingTimeInterval(Double(seconds))
+        return start.calendar.component(.year, from: end) <= 9999 ? end : nil
+    }
+
+    private static func timestamp(_ property: String?) -> Timestamp? {
         guard let property, let colon = property.firstIndex(of: ":") else { return nil }
         let value = property[property.index(after: colon)...]
         var allDay = false
@@ -172,6 +215,6 @@ struct ICalendar: Sendable {
             components.second = number(13..<15)
         }
         guard components.isValidDate(in: calendar), let date = calendar.date(from: components) else { return nil }
-        return (date, allDay)
+        return (date, allDay, calendar)
     }
 }
