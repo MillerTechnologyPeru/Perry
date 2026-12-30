@@ -58,7 +58,7 @@ enum CFRuntimeClasses {
         runtimeClass(typeID(of: object))
     }
 
-    /// __NSCFType, made the first time a type is registered.
+    /// __NSCFType, shared by all registered types. Called with the runtime lock held.
     static func makeObjectClass() -> Class? {
         if let objectClass { return objectClass }
         guard let root = ObjC.getClass("NSObject"),
