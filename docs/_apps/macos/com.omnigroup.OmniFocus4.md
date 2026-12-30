@@ -37,6 +37,31 @@ reports:
     level: 1
     source: body
     notes: Resolves framework colors but aborts while resolving WelcomeView.Body in macOS SwiftUI. With the alternate SwiftUI library the File menu opens over a blank window.
+  - pr: 1008
+    date: 2026-12-29
+    perry: "ecf973d4"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.9.3"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_SWIFT_RUNTIME=/workspace/omflat"
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_OBJC_UNRECOGNIZED=continue"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "LP_NUM_THREADS=2"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+    level: 2
+    source: body
+    notes: With the flat runtime and both continuation flags, Continue advances through three welcome pages to Set Up. Artwork is missing. Default error handling stops at WidgetKit.
 ---
 
 ### 4.9.3
@@ -50,6 +75,20 @@ directory containing the files from `platforms/maccatalyst` and the
 remaining files from `platforms/macos` in that artifact. This resolved
 both imports. The File menu opened, but the welcome area remained empty
 even after resizing. Setup was not reached.
+
+### 4.9.3 retest in #1008
+
+With the SwiftUI hosting fix from #1007 and the flat runtime above,
+the welcome window now shows text and a working Continue button. The
+first two pages lack artwork, and some text sits against the page control.
+The third page describes sync and licensing and offers Set Up. Account
+setup, trials and task management were not tested.
+
+With default error handling, launch now passes the launch data calls
+and stops at WidgetCenter metadata. With only
+`PERRY_UNIMPLEMENTED=continue`, the second Continue click stops at
+`-[RBAnimation addBezierDuration:controlPoint1:controlPoint2:]`.
+Both continuation flags were needed to reach the third page.
 
 ### 4.10.2
 
