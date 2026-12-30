@@ -299,7 +299,7 @@ enum AnimatedValue {
 
     static let colorKeys: Set<String> = ["backgroundColor", "borderColor", "shadowColor", "strokeColor", "fillColor"]
     static let numberKeys: Set<String> = [
-        "opacity", "zPosition", "cornerRadius", "borderWidth", "shadowOpacity", "shadowRadius", "position.x", "position.y",
+        "opacity", "zPosition", "contentsScale", "cornerRadius", "borderWidth", "shadowOpacity", "shadowRadius", "position.x", "position.y",
         "bounds.size.width", "bounds.size.height", "bounds.origin.x", "bounds.origin.y", "transform.rotation", "transform.rotation.z",
         "transform.scale", "transform.scale.x", "transform.scale.y", "transform.translation.x", "transform.translation.y",
         "transform.rotation.x", "transform.rotation.y",
@@ -325,6 +325,7 @@ enum AnimatedValue {
         switch key {
         case "opacity": return .number(Double(state.opacity))
         case "zPosition": return .number(Double(state.zPosition))
+        case "contentsScale": return .number(Double(state.contentsScale))
         case "cornerRadius": return .number(Double(state.cornerRadius))
         case "borderWidth": return .number(Double(state.borderWidth))
         case "shadowOpacity": return .number(Double(state.shadowOpacity))
@@ -380,6 +381,7 @@ enum AnimatedValue {
         switch (key, self) {
         case ("opacity", .number(let value)): state.opacity = Float(value)
         case ("zPosition", .number(let value)): state.zPosition = CGFloat(value)
+        case ("contentsScale", .number(let value)): state.contentsScale = CGFloat(value)
         case ("cornerRadius", .number(let value)): state.cornerRadius = CGFloat(value)
         case ("borderWidth", .number(let value)): state.borderWidth = CGFloat(value)
         case ("shadowOpacity", .number(let value)): state.shadowOpacity = Float(value)
