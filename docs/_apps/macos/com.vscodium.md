@@ -432,6 +432,34 @@ reports:
     level: 3
     source: body
     notes: The standard run timed out waiting for HTML extension activation. With early window focus, Command-S preserved UTF-8 but an external write still left the old heading visible.
+  - pr: 1111
+    date: 2026-12-30
+    perry: "7ac2e93f"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "notes.txt"
+    level: 3
+    source: body
+    notes: Two fresh profiles reopened an atomically replaced text file with Command-Shift-T. Automatic HTML reload remains intermittent.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -701,3 +729,26 @@ notification when a single descriptor was both readable and writable.
 With the fix it passed 20 consecutive runs using one and two output
 slots, including descriptor replacement. The cause of the editor
 timeouts remains unconfirmed.
+
+## Reopening a replaced file (#1111)
+
+I ran `Scripts/test-vscodium.py --reopen` on the x86_64 app in a fresh
+profile with private network and PID namespaces. This check uses
+notes.txt and waits for the text to render independently of the HTML
+extension. It starts with Plan and Café.
+
+Command-W closed the tab. I atomically replaced the file with one
+containing Rivers, Café and Updated. Command-Shift-T reopened notes.txt
+with the new text. The bytes on disk still matched the replacement. A second fresh profile passed
+the same sequence.
+
+Live reload remains intermittent. In a separate HTML run, Command-S
+wrote the expected UTF-8 bytes and the watcher's inotify descriptor
+received a change after the external write. Plan was still visible
+after 20 seconds. The save capture still showed an unsaved-change
+badge when the test began the external edit.
+
+The reload check now waits for the badge to appear and clear on the
+default 1× display. I verified detection against saved screenshots.
+The revised HTML run timed out during extension activation, so the
+full reload sequence remains unverified.
