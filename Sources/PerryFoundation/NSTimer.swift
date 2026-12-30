@@ -113,6 +113,7 @@ enum Timers {
     /// a one-shot one.
     static func fire(_ timer: id, from runLoop: RunLoopState?) {
         guard let storage = storage(timer), storage.isValid, !storage.firing else { return }
+        let scheduled = storage.fireDate
         storage.firing = true
         if let block = storage.block {
             Blocks.invoke(block, as: (@convention(c) (id, id?) -> Void).self)(block, timer)
@@ -125,6 +126,8 @@ enum Timers {
         storage.onFired?()
         guard storage.isValid else { return }
         if storage.repeats {
+            // Preserve a later deadline explicitly scheduled by the callback.
+            if storage.fireDate > scheduled { return }
             let now = absoluteTimeNow()
             // A run loop client can request an immediate wake by moving
             // the timer to the distant past. Skip missed ticks in one step,
