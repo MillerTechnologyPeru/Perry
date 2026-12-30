@@ -83,6 +83,12 @@ enum MetalHeader {
     typedef int int32_t; typedef uint uint32_t; typedef long int64_t; typedef ulong uint64_t;
     namespace metal {
     using ::size_t; using ::uint8_t; using ::uint16_t; using ::uint32_t; using ::int8_t; using ::int16_t; using ::int32_t;
+    template<class T, size_t N> struct array {
+        T elements[N];
+        PERRY_INLINE T &operator[](size_t i) { return elements[i]; }
+        PERRY_INLINE const T &operator[](size_t i) const { return elements[i]; }
+        PERRY_INLINE constexpr size_t size() const { return N; }
+    };
     template<class T, int N> struct vec;
     template<class T, int N> struct packed_vec;
     template<class T, int C, int R> struct matrix;
