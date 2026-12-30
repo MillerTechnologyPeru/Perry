@@ -740,6 +740,34 @@ reports:
     level: 3
     source: body
     notes: Three external updates including an atomic replacement and a final UTF-8 save passed in one profile. Other runs stalled. A short kevent64 batch now leaves pending Mach messages visible to poll.
+  - pr: 1195
+    date: 2026-12-30
+    perry: "791c3d30"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "notes.txt"
+    level: 3
+    source: body
+    notes: Compare Active File with Saved showed both versions and preserved equal-length external edits. Ordinary Save silently overwrote a same-size replacement. Draft recovery timed out.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -1300,3 +1328,28 @@ The test stopped before relaunch. Baseline runs also included both a
 successful reload sequence and an initial save timeout. These results do
 not establish a connection between the polling defect and the editor
 stalls. The same-size overwrite reported in #1144 was not retested.
+
+### Comparing changes before saving (#1195)
+
+**Save can silently overwrite another edit of the same length.** In an
+offline test, an atomic replacement changed Forests to Valleys while
+the editor had an unsaved Local suffix. Both disk versions were 28 bytes.
+Command-S wrote Forests and the local suffix over Valleys without a
+warning. A larger replacement triggered a warning and Compare showed
+both versions with the external bytes intact.
+
+Before saving, press Command-K, then D (File → Compare Active File with
+Saved). Wait for both panes to fill. Check the disk copy on the left
+against the unsaved buffer on the right. If both contain changes, keep
+a separate copy of the draft before reconciling them. The comparison
+does not prevent subsequent overwrites.
+
+Run `Scripts/test-vscodium.py` with `--compare-saved --same-size` to
+check an in-place edit (Plan to Lake, 16 bytes). Add `--reload` to
+check the atomic replacement after three live updates and a UTF-8 save.
+Both tests displayed the expected headings and local suffix and retained
+the exact external bytes. The test sends no Save after replacement.
+
+In a separate interruption test, the editor backed up a dirty draft
+but the test could not confirm the restored draft within 90 seconds
+of relaunch.
