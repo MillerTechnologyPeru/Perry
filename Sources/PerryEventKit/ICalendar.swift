@@ -3,7 +3,7 @@ import FoundationInternationalization
 import Glibc
 
 // An explicit, read-only snapshot. Do not search the user's calendar directories.
-// Import standalone events. Date-only and floating values use the local
+// Import standalone events and bounded series. Date-only and floating values use the local
 // calendar. Named zones must resolve in the system time zone database.
 struct ICalendar: Sendable {
     struct Event: Sendable {
@@ -14,6 +14,7 @@ struct ICalendar: Sendable {
         let start: Double
         let end: Double
         let allDay: Bool
+        let rule: Rule?
     }
 
     let events: [Event]
@@ -58,6 +59,10 @@ struct ICalendar: Sendable {
         var stack: [String] = []
         var fields: [String: String] = [:]
         var records: [Event] = []
+        var exclusions: [String] = []
+        var overridden = Set<String>()
+        // Bound work across the entire snapshot, including excluded dates.
+        var budget = 8192
         var complete = false
         for bytes in lines {
             guard !complete, let line = String(validating: bytes, as: UTF8.self),
@@ -70,11 +75,19 @@ struct ICalendar: Sendable {
                 let component = value.uppercased()
                 if stack.isEmpty && component != "VCALENDAR" { return nil }
                 stack.append(component)
-                if stack == ["VCALENDAR", "VEVENT"] { fields.removeAll() }
+                if stack == ["VCALENDAR", "VEVENT"] {
+                    fields.removeAll()
+                    exclusions.removeAll()
+                }
             case "END":
                 guard stack.last == value.uppercased() else { return nil }
-                if stack == ["VCALENDAR", "VEVENT"], let event = Self.event(fields) {
-                    records.append(event)
+                if stack == ["VCALENDAR", "VEVENT"] {
+                    if fields["RECURRENCE-ID"] != nil, let id = fields["UID"] {
+                        // Skip the series rather than display stale detached instances.
+                        overridden.insert(id)
+                    } else if let events = Self.occurrences(fields, exclusions: exclusions, budget: &budget) {
+                        records.append(contentsOf: events)
+                    }
                 }
                 stack.removeLast()
                 complete = stack.isEmpty
@@ -82,7 +95,11 @@ struct ICalendar: Sendable {
                 guard !stack.isEmpty else { return nil }
                 if stack == ["VCALENDAR", "VEVENT"] {
                     let name = String(key.prefix { $0 != ";" })
-                    if name == "DTSTART" || name == "DTEND" {
+                    if name == "EXDATE" {
+                        exclusions.append(line)
+                    } else if name == "RRULE", fields[name] != nil {
+                        fields[name] = ""
+                    } else if name == "DTSTART" || name == "DTEND" {
                         // Preserve the case of TZID values.
                         fields[name] = line
                     } else {
@@ -92,33 +109,107 @@ struct ICalendar: Sendable {
             }
         }
         guard complete else { return nil }
-        events = records.sorted { $0.start < $1.start }
+        events = records.filter { !overridden.contains($0.id) }.sorted { $0.start < $1.start }
     }
 
-    private static func event(_ fields: [String: String]) -> Event? {
-        guard fields["EXDATE"] == nil, fields["RRULE"] == nil, fields["RECURRENCE-ID"] == nil, fields["RDATE"] == nil,
+    struct Rule: Sendable {
+        let weekly: Bool
+        let interval: Int
+        let count: Int
+    }
+
+    // Only expand finite daily and weekly rules. A count includes DTSTART
+    // and is applied before EXDATE removes individual occurrences.
+    private static func rule(_ value: String) -> Rule? {
+        var parts: [String: String] = [:]
+        for pair in value.uppercased().split(separator: ";", omittingEmptySubsequences: false) {
+            let fields = pair.split(separator: "=", maxSplits: 1)
+            guard fields.count == 2 else { return nil }
+            let name = String(fields[0])
+            guard ["FREQ", "COUNT", "INTERVAL"].contains(name), parts[name] == nil else { return nil }
+            parts[name] = String(fields[1])
+        }
+        guard let count = Int(parts["COUNT"] ?? ""), (1...512).contains(count),
+              let interval = Int(parts["INTERVAL"] ?? "1"), (1...3_652_059).contains(interval) else { return nil }
+        switch parts["FREQ"] {
+        case "DAILY": return Rule(weekly: false, interval: interval, count: count)
+        case "WEEKLY": return Rule(weekly: true, interval: interval, count: count)
+        default: return nil
+        }
+    }
+
+    private static func occurrences(_ fields: [String: String], exclusions: [String],
+                                    budget: inout Int) -> [Event]? {
+        guard fields["RDATE"] == nil, fields["EXRULE"] == nil,
               fields["STATUS"]?.uppercased() != "CANCELLED",
               let id = fields["UID"], !id.isEmpty,
               let start = timestamp(fields["DTSTART"]) else { return nil }
-        let end: Date
-        if let rawEnd = fields["DTEND"] {
-            guard fields["DURATION"] == nil, let parsed = timestamp(rawEnd),
-                  parsed.allDay == start.allDay else { return nil }
-            end = parsed.date
-        } else if let duration = fields["DURATION"] {
-            guard let date = adding(duration, to: start) else { return nil }
-            end = date
-        } else {
-            // RFC 5545 gives a DATE without DTEND or DURATION one calendar day.
-            guard start.allDay,
-                  let next = start.calendar.date(byAdding: .day, value: 1, to: start.date)
-            else { return nil }
-            end = next
+        var recurrence: Rule?
+        var days = 0, count = 1
+        if let value = fields["RRULE"] {
+            guard let parsed = rule(value), parsed.count <= budget else { return nil }
+            recurrence = parsed
+            days = parsed.interval * (parsed.weekly ? 7 : 1)
+            count = parsed.count
+            budget -= count
+        } else if !exclusions.isEmpty { return nil }
+
+        var skipped = Set<Date>()
+        for line in exclusions {
+            guard let colon = line.firstIndex(of: ":"), line[...colon].utf8.count <= 256 else { return nil }
+            let header = String(line[...colon])
+            let values = line[line.index(after: colon)...]
+            for value in values.split(separator: ",", omittingEmptySubsequences: false) {
+                guard skipped.count < 512, let exception = timestamp(header + value),
+                      exception.allDay == start.allDay else { return nil }
+                skipped.insert(exception.date)
+            }
         }
-        guard end > start.date else { return nil }
-        return Event(id: id, title: text(fields["SUMMARY"] ?? ""),
-                     location: fields["LOCATION"].map(text), notes: fields["DESCRIPTION"].map(text),
-                     start: start.date.timeIntervalSince1970, end: end.timeIntervalSince1970, allDay: start.allDay)
+
+        let calendar = start.calendar
+        let finish: (Date) -> Date?
+        if let rawEnd = fields["DTEND"] {
+            guard fields["DURATION"] == nil, let end = timestamp(rawEnd),
+                  end.allDay == start.allDay, end.date > start.date else { return nil }
+            // DTEND specifies the same exact duration for every occurrence.
+            let seconds = end.date.timeIntervalSince(start.date)
+            finish = { $0.addingTimeInterval(seconds) }
+        } else if let duration = fields["DURATION"] {
+            finish = { adding(duration, to: ($0, start.allDay, calendar)) }
+        } else {
+            guard start.allDay else { return nil }
+            finish = { calendar.date(byAdding: .day, value: 1, to: $0) }
+        }
+
+        let title = text(fields["SUMMARY"] ?? "")
+        let location = fields["LOCATION"].map(text)
+        let notes = fields["DESCRIPTION"].map(text)
+        var result: [Event] = []
+        var index = 0, remaining = count
+        while remaining > 0 {
+            let date: Date
+            if index == 0 {
+                date = start.date
+            } else {
+                // Anchor each candidate to DTSTART. A nonexistent local time
+                // during a clock change must not consume a COUNT slot.
+                let offset = days * index
+                guard index <= 2 * count, offset <= 3_652_059,
+                      let next = calendar.date(byAdding: .day, value: offset, to: start.date),
+                      calendar.component(.year, from: next) <= 9999 else { return nil }
+                date = next
+            }
+            index += 1
+            if index > 1 && calendar.dateComponents([.hour, .minute], from: date) !=
+                calendar.dateComponents([.hour, .minute], from: start.date) { continue }
+            remaining -= 1
+            if skipped.contains(date) { continue }
+            guard let end = finish(date), end > date else { return nil }
+            result.append(Event(id: id, title: title, location: location, notes: notes,
+                                start: date.timeIntervalSince1970, end: end.timeIntervalSince1970,
+                                allDay: start.allDay, rule: recurrence))
+        }
+        return result
     }
 
     private static func text(_ value: String) -> String {
