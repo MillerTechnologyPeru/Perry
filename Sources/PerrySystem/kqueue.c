@@ -266,19 +266,28 @@ static int apply_change(queue *q, const struct kev *change);
 
 static uint32_t vnode_changes(queue *q, entry *e) {
     _Alignas(struct inotify_event) char buffer[4096];
-    ssize_t n = read(e->timer, buffer, sizeof(buffer));
-    if (n <= 0) return 0;
+    // One kevent combines all pending notes. Snapshot the byte count so a
+    // busy writer cannot keep us draining the watch under the queue lock.
+    int pending = 0;
+    if (ioctl(e->timer, FIONREAD, &pending) < 0) pending = sizeof(buffer);
     uint32_t notes = 0;
-    for (ssize_t i = 0; i < n;) {
-        struct inotify_event *event = (void *)(buffer + i);
-        i += sizeof(*event) + event->len;
-        if (event->mask & (IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO)) notes |= NOTE_WRITE_;
-        if (event->len) continue;
-        if (event->mask & IN_MODIFY) notes |= NOTE_WRITE_;
-        if (event->mask & IN_ATTRIB) notes |= NOTE_ATTRIB_;
-        if (event->mask & IN_MOVE_SELF) notes |= NOTE_RENAME_;
-        if (event->mask & IN_DELETE_SELF) notes |= NOTE_DELETE_;
-        if (event->mask & IN_UNMOUNT) notes |= NOTE_REVOKE_;
+    while (pending > 0) {
+        size_t length = (size_t)pending < sizeof(buffer) ? (size_t)pending : sizeof(buffer);
+        ssize_t n = read(e->timer, buffer, length);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;
+        pending -= (int)n;
+        for (ssize_t i = 0; i < n;) {
+            struct inotify_event *event = (void *)(buffer + i);
+            i += sizeof(*event) + event->len;
+            if (event->mask & (IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO)) notes |= NOTE_WRITE_;
+            if (event->len) continue;
+            if (event->mask & IN_MODIFY) notes |= NOTE_WRITE_;
+            if (event->mask & IN_ATTRIB) notes |= NOTE_ATTRIB_;
+            if (event->mask & IN_MOVE_SELF) notes |= NOTE_RENAME_;
+            if (event->mask & IN_DELETE_SELF) notes |= NOTE_DELETE_;
+            if (event->mask & IN_UNMOUNT) notes |= NOTE_REVOKE_;
+        }
     }
     struct stat st;
     // inotify follows the original inode after close or dup2. A queued
