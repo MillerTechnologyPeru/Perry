@@ -1,9 +1,10 @@
 import FoundationEssentials
+import FoundationInternationalization
 import Glibc
 
 // An explicit, read-only snapshot. Do not search the user's calendar directories.
-// Only standalone UTC events with an end time are supported. Skip recurring
-// series and local times rather than placing them on the wrong day.
+// Import standalone events. Date-only and floating values use the local
+// calendar. Named zones must resolve in the system time zone database.
 struct ICalendar: Sendable {
     struct Event: Sendable {
         let id: String
@@ -12,6 +13,7 @@ struct ICalendar: Sendable {
         let notes: String?
         let start: Double
         let end: Double
+        let allDay: Bool
     }
 
     let events: [Event]
@@ -60,7 +62,8 @@ struct ICalendar: Sendable {
         for bytes in lines {
             guard !complete, let line = String(validating: bytes, as: UTF8.self),
                   let colon = line.firstIndex(of: ":") else { return nil }
-            let key = line[..<colon].uppercased()
+            let property = line[..<colon]
+            let key = property.uppercased()
             let value = String(line[line.index(after: colon)...])
             switch key {
             case "BEGIN":
@@ -79,7 +82,12 @@ struct ICalendar: Sendable {
                 guard !stack.isEmpty else { return nil }
                 if stack == ["VCALENDAR", "VEVENT"] {
                     let name = String(key.prefix { $0 != ";" })
-                    fields[name] = value
+                    if name == "DTSTART" || name == "DTEND" {
+                        // Preserve the case of TZID values.
+                        fields[name] = line
+                    } else {
+                        fields[name] = value
+                    }
                 }
             }
         }
@@ -91,11 +99,22 @@ struct ICalendar: Sendable {
         guard fields["EXDATE"] == nil, fields["RRULE"] == nil, fields["RECURRENCE-ID"] == nil, fields["RDATE"] == nil,
               fields["STATUS"]?.uppercased() != "CANCELLED",
               let id = fields["UID"], !id.isEmpty,
-              let start = timestamp(fields["DTSTART"]), let end = timestamp(fields["DTEND"]),
-              end > start else { return nil }
+              let start = timestamp(fields["DTSTART"]) else { return nil }
+        let end: Date
+        if let rawEnd = fields["DTEND"] {
+            guard let parsed = timestamp(rawEnd), parsed.allDay == start.allDay else { return nil }
+            end = parsed.date
+        } else {
+            // RFC 5545 gives a DATE without DTEND or DURATION one calendar day.
+            guard start.allDay, fields["DURATION"] == nil,
+                  let next = Calendar(identifier: .gregorian).date(byAdding: .day, value: 1, to: start.date)
+            else { return nil }
+            end = next
+        }
+        guard end > start.date else { return nil }
         return Event(id: id, title: text(fields["SUMMARY"] ?? ""),
                      location: fields["LOCATION"].map(text), notes: fields["DESCRIPTION"].map(text),
-                     start: start, end: end)
+                     start: start.date.timeIntervalSince1970, end: end.timeIntervalSince1970, allDay: start.allDay)
     }
 
     private static func text(_ value: String) -> String {
@@ -111,18 +130,48 @@ struct ICalendar: Sendable {
         return result
     }
 
-    private static func timestamp(_ value: String?) -> Double? {
-        guard let value, value.utf8.count == 16 else { return nil }
+    private static func timestamp(_ property: String?) -> (date: Date, allDay: Bool)? {
+        guard let property, let colon = property.firstIndex(of: ":") else { return nil }
+        let value = property[property.index(after: colon)...]
+        var allDay = false
+        var zone: TimeZone?
+        for parameter in property[..<colon].split(separator: ";").dropFirst() {
+            let parts = parameter.split(separator: "=", maxSplits: 1)
+            guard parts.count == 2 else { return nil }
+            var argument = parts[1]
+            if argument.count >= 2, argument.first == "\"", argument.last == "\"" {
+                argument = argument.dropFirst().dropLast()
+            }
+            switch parts[0].uppercased() {
+            case "VALUE":
+                switch argument.uppercased() {
+                case "DATE": allDay = true
+                case "DATE-TIME": allDay = false
+                default: return nil
+                }
+            case "TZID":
+                guard zone == nil, let named = TimeZone(identifier: String(argument)) else { return nil }
+                zone = named
+            default: break
+            }
+        }
+        let utc = value.last == "Z"
+        guard zone == nil || (!utc && !allDay),
+              value.utf8.count == (allDay ? 8 : utc ? 16 : 15) else { return nil }
         let bytes = Array(value.utf8)
-        guard bytes[8] == 84, bytes[15] == 90 else { return nil }
+        guard allDay || bytes[8] == 84 else { return nil }
         func number(_ range: Range<Int>) -> Int {
             bytes[range].reduce(0) { $0 < 0 || !(48...57).contains($1) ? -1 : 10 * $0 + Int($1 - 48) }
         }
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .gmt
-        let components = DateComponents(year: number(0..<4), month: number(4..<6), day: number(6..<8),
-                                        hour: number(9..<11), minute: number(11..<13), second: number(13..<15))
-        guard components.isValidDate(in: calendar) else { return nil }
-        return calendar.date(from: components)?.timeIntervalSince1970
+        calendar.timeZone = utc ? .gmt : zone ?? .current
+        var components = DateComponents(year: number(0..<4), month: number(4..<6), day: number(6..<8))
+        if !allDay {
+            components.hour = number(9..<11)
+            components.minute = number(11..<13)
+            components.second = number(13..<15)
+        }
+        guard components.isValidDate(in: calendar), let date = calendar.date(from: components) else { return nil }
+        return (date, allDay)
     }
 }
