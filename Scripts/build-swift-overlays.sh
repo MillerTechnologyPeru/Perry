@@ -145,7 +145,7 @@ for module in "${overlays[@]}" "${mac_overlays[@]}"; do
 done
 link_darwin_parts
 macos System Scripts/build-system.sh "$out"
-for module in TabularData CryptoKit CoreTransferable DeveloperToolsSupport; do
+for module in TabularData CryptoKit CoreTransferable DeveloperToolsSupport WidgetKit; do
     macos "$module" Scripts/build-framework.sh "$module" "$out"
 done
 macos Accessibility Scripts/build-accessibility.sh "$out"
