@@ -320,6 +320,34 @@ reports:
     level: 3
     source: body
     notes: Replacing the profile settings file changed the editor font size live. The separate HTML document reload test still timed out.
+  - pr: 1084
+    date: 2026-12-30
+    perry: "3a20228c"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "index.html"
+    level: 3
+    source: body
+    notes: The editor saved UTF-8 text but still showed Plan after an external write changed it to Rivers. A separate watcher test now discards events from reused descriptors.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -512,3 +540,17 @@ entries. Recursive watching, history and dispatch queue delivery remain open.
 The #1077 document reload test still saved the expected UTF-8 bytes but
 timed out on the first external write. Startup also stalled in a separate
 trace run.
+
+
+## File descriptor reuse and document reload in #1084
+
+I ran the offline x86_64 test from #1071 with `--reload` on a fresh
+profile. VSCodium opened index.html in restricted mode and saved a new
+line without changing the accented text. The first in-place update
+changed Plan to Rivers on disk. The editor still showed Plan after the
+20-second wait, so the atomic replacement steps did not run.
+
+The separate Intel kqueue_vnode_reuse fixture reproduced a stale write
+notification between replacing a descriptor and registering a new watch.
+The updated runtime discarded writes from the old inode and from a closed
+descriptor. This test does not establish the cause of the editor timeout.
