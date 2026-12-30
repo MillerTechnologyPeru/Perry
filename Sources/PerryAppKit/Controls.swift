@@ -855,7 +855,14 @@ open class NSTextField: NSControl {
             textMovement = 0x10
             let resigned = window?.makeFirstResponder(nil) ?? resignFirstResponder()
             textMovement = nil
-            if resigned, !sendsOnEnd { _ = sendAction(action, to: target.map(NSObject.init)) }
+            guard resigned else { return }
+            if !sendsOnEnd { _ = sendAction(action, to: target.map(NSObject.init)) }
+            // An actionless field commits its edit before the dialog's
+            // default button handles Return. A field action takes precedence.
+            if action == nil, typed == "\r", event.modifierFlags & ModifierFlags.command == 0,
+               let content = window?.contentView {
+                _ = Send.bool(content.objcObject, "performKeyEquivalent:", event.objcObject)
+            }
             return
         case "\t", "\u{19}":
             // Tab ends editing for the next key view, Shift-Tab the one
