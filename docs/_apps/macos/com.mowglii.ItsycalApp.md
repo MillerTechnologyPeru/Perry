@@ -860,6 +860,25 @@ reports:
     level: 3
     source: body
     notes: The transparent area above the calendar clears when the agenda shrinks on X11 with SDL 3.2.10 software rendering.
+  - pr: 1143
+    date: 2026-12-30
+    perry: "5f130245"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_EVENTKIT_LOCAL_DIR=<absolute path to a dedicated private directory>"
+      - "TZ=America/New_York"
+    level: 4
+    source: body
+    notes: Usable offline with Local Calendar. Created, reopened and deleted an all-day event across three launches. Details show the exclusive end date. Sync untested.
 ---
 
 ## December 29
@@ -1480,3 +1499,21 @@ Direct software presentation cleared the strip at all four sizes.
 Setting `SDL_FRAMEBUFFER_ACCELERATION=1` explicitly reproduced the
 old result. Window heights remained 397, 308, 253 and 397 pixels.
 This covers calendar navigation with read-only imports on X11.
+
+## Local Calendar across three launches (#1143)
+
+Run `python3 Scripts/test-itsycal-calendar.py .build/debug/perry /path/to/Itsycal.app`
+on Linux with the tools listed in the script. It uses a private Xvfb display,
+a session bus, a new calendar directory and an isolated network. The pinned
+calendar and Local Calendar selection are preset. The test uses the English
+layout of Itsycal 0.15.15 and checks window sizes at 1600 × 900.
+
+On x86_64 I saved an all-day event named Break. Its stored interval ran
+from local midnight to the following midnight. I restarted the process
+and opened Break under Today. Cancel left the event file byte-for-byte
+unchanged. Delete This Event cleared both the agenda and the file's list.
+The third launch still showed an empty calendar.
+
+The local workflow is usable. The popover and confirmation dialog show
+the exclusive end date, so a one-day event can look like two days.
+This run did not cover external calendar sync or desktop reminders.
