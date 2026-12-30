@@ -7,10 +7,14 @@
 - (void)paste:(id)sender;
 @end
 
-static void sendKey(NSTextField *field, NSString *key, unsigned long flags) {
+static void sendCode(NSTextField *field, NSString *key, unsigned long flags, unsigned short code) {
     [field keyDown:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
         modifierFlags:flags timestamp:0 windowNumber:0
-        context:nil characters:key charactersIgnoringModifiers:key isARepeat:NO keyCode:0]];
+        context:nil characters:key charactersIgnoringModifiers:key isARepeat:NO keyCode:code]];
+}
+
+static void sendKey(NSTextField *field, NSString *key, unsigned long flags) {
+    sendCode(field, key, flags, 0);
 }
 
 static void press(NSTextField *field, NSString *key, BOOL shift) {
@@ -68,6 +72,25 @@ int main(void) {
     if (![[field stringValue] isEqualToString:@"tea 😀 "]) return 15;
     sendKey(field, @"\uF728", option);
     if (![[field stringValue] isEqualToString:@"tea"]) return 16;
+
+    unsigned long control = NSEventModifierFlagControl;
+    sendCode(field, @"a", control, 0x00);
+    sendCode(field, @"f", control | NSEventModifierFlagShift, 0x03);
+    press(field, @"😀e\u0301", NO);
+    if (![[field stringValue] isEqualToString:@"😀e\u0301ea"]) return 18;
+    sendCode(field, @"k", control, 0x28);
+    if (![[field stringValue] isEqualToString:@"😀e\u0301"]) return 19;
+    sendCode(field, @"b", control, 0x0B);
+    sendCode(field, @"d", control, 0x02);
+    if (![[field stringValue] isEqualToString:@"😀"]) return 20;
+    sendCode(field, @"h", control, 0x04);
+    if (![[field stringValue] isEqualToString:@""]) return 21;
+    press(field, @"sample project", NO);
+    sendCode(field, @"a", control, 0x00);
+    sendCode(field, @"e", control, 0x0E);
+    sendKey(field, left, option);
+    sendCode(field, @"\x7f", NSEventModifierFlagCommand, 0x33);
+    if (![[field stringValue] isEqualToString:@"project"]) return 22;
 
     NSSecureTextField *secure = [NSSecureTextField new];
     [secure setEditable:YES];
