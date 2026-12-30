@@ -251,6 +251,12 @@ public func FNNotifyAll(_ message: UInt32, _ flags: UInt32) -> Int32 {
 /// createFolder, FSRef *foundRef): the folder, made first when asked.
 @c(_FSFindFolder)
 public func FSFindFolder(_ volume: Int16, _ type: UInt32, _ create: UInt8, _ ref: UnsafeMutableRawPointer?) -> Int16 {
+    // kRootFolderType names the volume root, even when the caller asks
+    // to create the folder. Resolve mounted volumes by their own reference.
+    if type == FileRefs.code("root"), let ref {
+        let number: Int16 = volume == -32766 ? -100 : volume
+        return FSGetVolumeInfo(number, 0, nil, 0, nil, nil, ref)
+    }
     // The system's Frameworks and PrivateFrameworks folders (in the system
     // domain, on the system disk or on the appropriate disk): its frameworks
     // are the providers', with no directories here, which CFBundle opens by
