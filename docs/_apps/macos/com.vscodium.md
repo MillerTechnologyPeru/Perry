@@ -572,6 +572,34 @@ reports:
     level: 3
     source: body
     notes: Conflict comparison preserved the external file. Two initial saves stalled and an untouched document missed an external update.
+  - pr: 1144
+    date: 2026-12-30
+    perry: "2715d8e7"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "notes.txt"
+    level: 3
+    source: body
+    notes: After three live reloads and a clean save, Command-S silently overwrote a same-size external replacement twice. Initial saves and live reload remain intermittent.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -984,3 +1012,40 @@ for the initial save. The disk file still contained Plan and Café.
 In a separate check I skipped the local save and changed Plan to Rivers
 12 seconds after the document appeared. The editor still showed Plan
 after the 20-second reload window. Live reload remains unreliable.
+
+## Equal-length edits after live reload (#1144)
+
+**Data loss risk.** In two offline x86_64 runs with separate profiles,
+VSCodium silently replaced an external edit after the previous save had
+completed. The disposable notes.txt contained Forests, Café, Saved and
+Reviewed on four lines. I appended Local in the editor, then atomically
+replaced the file with a 28-byte copy headed Valleys. Command-S wrote
+Forests and ReviewedLocal back to disk, losing Valleys.
+
+To reproduce, run the following command. The check fails if the external
+file changes. It captures the editor before the temporary file is removed.
+
+```sh
+xvfb-run -a -s "-screen 0 1600x900x24" python3 Scripts/test-vscodium.py \
+  --reload --compare --same-size --screenshots /tmp/codium-equal \
+  .build/debug/perry /path/to/VSCodium.app
+```
+
+The bundled workbench's write validation compares the prior file tag
+with a tag built from the **old** modification time and the current
+size. Equal sizes can therefore skip the conflict warning. This is
+consistent with the observed overwrite. I did not test native macOS.
+
+Omitting `--same-size` changed the file from 28 to 37 bytes. Command-S
+showed the newer-file warning and Compare displayed External version
+on the left and Forests with ReviewedLocal on the right. The external
+file stayed intact. The live comparison check timed out because OCR
+misread ReviewedLocal. The adjusted threshold recognized both panes
+in that screenshot and the earlier comparisons from #1136 and #1137.
+I did not rerun the entire workflow after adjusting OCR.
+
+A separate plain-text reload run preserved the complete UTF-8 file
+after three external updates and a local save. Another profile stalled
+on its initial save for 60 seconds. With CPU affinity limited to cores
+0 and 1, a further run saved the file but missed the first live update
+within 20 seconds. The editor remains unreliable.
