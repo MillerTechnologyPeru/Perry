@@ -50,6 +50,28 @@ reports:
     level: 1
     source: body
     notes: Craft passes the linear gradient call and aborts at the Swift UIMenu initializer with a subtitle and no preferred element size. No usable editor appears.
+  - pr: 1056
+    date: 2026-12-30
+    perry: "8641b2c0"
+    platform: macos
+    cpu: x86_64
+    app_version: "3.7.4 (2859)"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64 with local UIKit subtitle overlay>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 1
+    source: body
+    notes: The local overlay passes menu setup and the UIKit build handles glyph locations and text view layout managers. Craft traps during startup before the editor is usable.
 ---
 
 Launched the x86_64 Mac Catalyst slice of [Craft](https://www.craft.do/download)
@@ -81,3 +103,23 @@ Craft passed gradient setup and stopped at the Swift initializer
 The installed UIKit overlay exports a version without a subtitle
 and another with a preferred element size. Neither matches this call.
 The editor still did not appear.
+
+
+## Menu and text layout retest in #1056
+
+Launched the Intel Mac Catalyst build offline with default error handling.
+The installed Swift runtime lacks the menu initializer from #1055.
+For this test, a local Mach-O library re-exported its UIKit overlay and
+added the subtitle overload. It used Swift IR retargeted on Linux with
+minimal Objective-C declarations and the existing menu initializer.
+The full Xcode overlay build remains unverified.
+
+Craft then stopped at `locationForGlyphAtIndex:` and, after that was
+implemented, at `layoutManager` on a text view. The Intel fixtures
+checked line breaks, padding, wrapping, and edits through both the text
+view and its storage with the Core Text engine off and on.
+
+With those changes, Craft created a window and started compositing.
+Two fresh launches ended with signal 4 at `Craft+0x4f4d54` after
+warnings about inserting nil subviews. The cause is still unknown.
+No usable document window appeared.
