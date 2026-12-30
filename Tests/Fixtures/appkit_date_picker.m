@@ -54,5 +54,20 @@ int main(void) {
     [picker keyDown:key(@"\033", 53)];
     typeDate(picker, "01/03/2024");
     if ([[picker dateValue] timeIntervalSince1970] != start + 2 * 86400) return 13;
+    [picker setDateValue:[NSDate dateWithTimeIntervalSince1970:start]];
+    typeDate(picker, "1/3/2024");
+    if ([[picker dateValue] timeIntervalSince1970] != start + 2 * 86400) return 14;
+    typeDate(picker, "29/2/2024");
+    if ([[picker dateValue] timeIntervalSince1970] != start + 86400) return 15;
+    [picker setLocale:[NSLocale localeWithLocaleIdentifier:@"en_US"]];
+    typeDate(picker, "2/28/2024");
+    if ([[picker dateValue] timeIntervalSince1970] != start) return 16;
+    typeDate(picker, "3/1/2024");
+    if ([[picker dateValue] timeIntervalSince1970] != start + 2 * 86400) return 17;
+    typeDate(picker, "2/30/2024");
+    if ([[picker dateValue] timeIntervalSince1970] != start + 2 * 86400) return 18;
+    [picker setLocale:[NSLocale localeWithLocaleIdentifier:@"ja_JP"]];
+    typeDate(picker, "2024/2/29");
+    if ([[picker dateValue] timeIntervalSince1970] != start + 86400) return 19;
     return 0;
 }
