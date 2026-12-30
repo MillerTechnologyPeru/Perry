@@ -73,6 +73,29 @@ reports:
     level: 1
     source: body
     notes: The app imports Vanilla and NSRulerMarker and reaches SearchKit setup. SKIndexCreateWithMutableData is unavailable. No font editor opened.
+  - pr: 1184
+    date: 2026-12-30
+    perry: "e780a849"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.6"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_LIBRARY_PATH=<local providers including Quartz>:<debug build>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_APPKIT_OPEN=<path to Ring.ufo>"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: After continuing past RFURLScheme and NSWindow.document errors, RoboFont displays its own Opening progress window for Ring.ufo. No editor appeared.
 ---
 
 Launched the Intel slice of [RoboFont 4.6](https://robofont.com/download/)
@@ -113,3 +136,18 @@ The app now imports `NSRulerMarker` and starts loading its scripting
 window. CoreServices raises `AttributeError` for
 `SKIndexCreateWithMutableData` during SearchKit setup. The fatal alert
 still appears. Opening, editing and saving the font remain unverified.
+
+### Opening a local UFO on Intel macOS
+
+RoboFont 4.6 now imports SearchKit, Launch Services and Security and loads
+its text styles and font overview classes. In an offline session with
+`Ring.ufo`, the application delegate reached URL scheme setup. PyObjC
+reported that it expected an unsigned long and received `RFURLScheme`.
+Choosing Continue let RoboFont register 13 document types and begin
+opening the font.
+
+When the loading window became main, the notification handler raised
+`AttributeError` for `NSWindow.document`. Choosing Continue again
+revealed a 250 × 60 window with a progress bar and “Opening…”.
+The font editor did not appear during the 85-second launch test.
+Outline editing and saving remain unverified.
