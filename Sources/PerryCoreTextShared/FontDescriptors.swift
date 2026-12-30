@@ -176,7 +176,16 @@ public func CTFontCopyFontDescriptor(_ font: ObjectRef?) -> ObjectRef? { Provide
 
 @c(_CTFontDescriptorCreateWithAttributes)
 public func CTFontDescriptorCreateWithAttributes(_ attributes: ObjectRef?) -> ObjectRef? {
-    CoreTextEngine.host.descriptor(attributes: attributes.map { NSObject($0) } ?? Wrapped.MutableDictionary.empty()).objCOwnedReturnValue()
+    // A CF dictionary with null callbacks compares keys by address and does not retain values.
+    // Snapshot the attributes while the caller still owns them, using string equality for later lookups.
+    let snapshot = Wrapped.MutableDictionary.empty()
+    if let attributes {
+        let source = Wrapped.Dictionary(attributes)
+        for key in source.allKeys().elements {
+            if let value = source.object(for: key) { snapshot.set(value, for: key) }
+        }
+    }
+    return CoreTextEngine.host.descriptor(attributes: snapshot).objCOwnedReturnValue()
 }
 
 @DarwinC("_CTFontDescriptorCreateWithNameAndSize")
