@@ -4,6 +4,7 @@
 Run on Linux with bubblewrap, xvfb-run, xauth, xdotool, ImageMagick and Tesseract in PATH.
     xvfb-run -a -s "-screen 0 1600x900x24" python3 Scripts/test-vscodium.py .build/debug/perry /path/to/VSCodium.app
 Use --reload to test external updates followed by another local save.
+Add --plain-text to run the conflict or reload check without HTML extension activation.
 Use --reopen to replace a plain text file while its tab is closed and reopen it.
 Use --screenshots DIR to keep the captured editor windows.
 """
@@ -18,7 +19,7 @@ import tempfile
 import time
 
 
-def check_editor(perry, app, root, screenshots, reload=False, reopen=False):
+def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plain_text=False):
     profile = root / "profile"
     (profile / "User").mkdir(parents=True)
     (profile / "User/settings.json").write_text(json.dumps({
@@ -26,8 +27,9 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False):
         "workbench.startupEditor": "none", "extensions.autoCheckUpdates": False,
         "extensions.autoUpdate": False,
     }))
-    page = root / ("notes.txt" if reopen else "index.html")
-    original = ("Plan\nCafé" if reopen else "<h1>Plan</h1>\n<p>Café</p>").encode()
+    plain = reopen or plain_text
+    page = root / ("notes.txt" if plain else "index.html")
+    original = ("Plan\nCafé" if plain else "<h1>Plan</h1>\n<p>Café</p>").encode()
     page.write_bytes(original)
     home = root / "home"
     home.mkdir(mode=0o700)
@@ -44,8 +46,9 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False):
         while time.monotonic() < deadline:
             if process.poll() is not None:
                 raise RuntimeError(f"Editor exited while waiting for {description}")
-            if condition():
-                return
+            result = condition()
+            if result:
+                return result
             time.sleep(0.5)
         raise TimeoutError(description)
 
@@ -103,19 +106,24 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False):
         f"--user-data-dir={profile}", "--skip-welcome", "--skip-release-notes", page,
     ], env=env, start_new_session=True)
     try:
-        if reopen:
-            wait_for("visible editor", lambda: subprocess.run(
-                ["xdotool", "search", "--onlyvisible", "--class", "^com.vscodium$"],
-                stdout=subprocess.DEVNULL, timeout=5).returncode == 0, 120)
-        else:
+        if not plain:
             wait_for("HTML extension activation", html_ready, 120)
-        window = subprocess.check_output([
-            "xdotool", "search", "--onlyvisible", "--class", "^com.vscodium$",
-        ], text=True, timeout=5).splitlines()[0]
+
+        def visible_editor():
+            result = subprocess.run(
+                ["xdotool", "search", "--onlyvisible", "--class", "^com.vscodium$"],
+                text=True, stdout=subprocess.PIPE, timeout=5)
+            if result.returncode == 1:
+                return False
+            result.check_returncode()
+            return result.stdout.splitlines()[0]
+
+        window = wait_for("visible editor", visible_editor, 120)
         subprocess.run(["xdotool", "windowfocus", window], check=True, timeout=5)
-        if reopen:
+        if plain:
             wait_for("document rendered", lambda: "plan" in screen_text("open"), 90)
 
+        if reopen:
             def title():
                 return subprocess.check_output(
                     ["xdotool", "getwindowname", window], text=True, timeout=5)
@@ -147,10 +155,24 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False):
             wait_for("unsaved change badge", lambda: dirty_badge(capture("edited")))
         key("Super_L+s")
         saved = original + b"\nSaved"
-        wait_for("initial save", lambda: page.exists() and page.read_bytes() == saved)
+        # A visible plain text buffer can accept edits while services are
+        # still starting. Measure the write separately from badge removal.
+        started = time.monotonic()
+        try:
+            wait_for("initial save", lambda: page.exists() and page.read_bytes() == saved,
+                     60 if plain else 20)
+        except TimeoutError as error:
+            # The temporary profile disappears when the test exits. Preserve
+            # the visible save state and distinguish stalled from partial writes.
+            actual = page.read_bytes() if page.exists() else None
+            if screenshots:
+                capture("save-timeout")
+            raise TimeoutError(f"initial save: expected {saved!r}, found {actual!r}") from error
+        print(f"Initial save reached disk in {time.monotonic() - started:.1f}s", flush=True)
         if reload:
             # File bytes can be visible before the model finishes saving.
             wait_for("editor save completion", lambda: not dirty_badge(capture("saving")), 60)
+            print(f"Editor marked clean in {time.monotonic() - started:.1f}s", flush=True)
         wait_for("saved line on screen", lambda: "saved" in screen_text("saved"))
         print("PASS initial UTF-8 save", flush=True)
 
@@ -206,6 +228,7 @@ if __name__ == "__main__":
     parser.add_argument("perry", type=Path)
     parser.add_argument("app", type=Path)
     parser.add_argument("--screenshots", type=Path)
+    parser.add_argument("--plain-text", action="store_true", help="use notes.txt instead of index.html")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--reopen", action="store_true", help="reopen a tab after replacing its file")
     mode.add_argument("--reload", action="store_true", help="check in-place and atomic external saves")
@@ -214,4 +237,4 @@ if __name__ == "__main__":
         args.screenshots.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as directory:
         check_editor(args.perry.resolve(), args.app.resolve(), Path(directory), args.screenshots,
-                     reload=args.reload, reopen=args.reopen)
+                     reload=args.reload, reopen=args.reopen, plain_text=args.plain_text)
