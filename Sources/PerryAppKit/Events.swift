@@ -149,7 +149,10 @@ enum Events {
             ns.modifierFlags = flags | (code >= 0x7B && code <= 0x7E ? ModifierFlags.numericPad | ModifierFlags.function : 0)
             let characters = KeyCodes.characters(scancode: scancode, keycode: keycode, shifted: flags & ModifierFlags.shift != 0)
             ns.characters = characters.typed
-            ns.charactersIgnoringModifiers = characters.plain
+            // AppKit ignores modifiers other than Shift here. SDL text
+            // input may subsequently replace only the composed text.
+            ns.charactersIgnoringModifiers = characters.typed
+            ns.unshiftedCharacters = characters.plain
             ns.isARepeat = isRepeat
             enqueue(ns)
         case let .textInput(id, text):
