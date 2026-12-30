@@ -5,6 +5,10 @@ import Foundation
 // Values marked QUIRK were read from the system's AppKit (macOS 27.0.1)
 // through its public API.
 
+private final class FactoryTextField: NSTextField {
+    var marker = 731
+}
+
 final class FieldDelegate: NSObject, NSTextFieldDelegate {
     var log: [String] = []
     var valid = true
@@ -57,6 +61,13 @@ func runTextFieldTests() {
     check(field.cell is NSTextFieldCell && field.cell?.sendsActionOnEndEditing == false, "field cell")
     check(field.stringValue == "", "QUIRK: a field made in code is empty")
     // Factories
+    // Use the Objective-C result directly so Swift does not assume its
+    // static type before we check that the subclass was initialized.
+    for selector in ["labelWithString:", "wrappingLabelWithString:", "labelWithAttributedString:", "textFieldWithString:"] {
+        let value: NSObject = selector == "labelWithAttributedString:" ? NSAttributedString(string: "hi") : NSString(string: "hi")
+        let result = FactoryTextField.perform(NSSelectorFromString(selector), with: value)?.takeUnretainedValue() as? FactoryTextField
+        check(result?.marker == 731 && result?.stringValue == "hi", "initialized subclass from \(selector)")
+    }
     let label = NSTextField(labelWithString: "L")
     check(label.stringValue == "L" && !label.isEditable && !label.isSelectable && !label.isBezeled && !label.isBordered && !label.drawsBackground, "QUIRK: label flags")
     check(label.alignment == .natural && label.lineBreakMode == .byClipping && label.cell?.wraps == false && label.textColor == NSColor.labelColor, "QUIRK: label text settings")
