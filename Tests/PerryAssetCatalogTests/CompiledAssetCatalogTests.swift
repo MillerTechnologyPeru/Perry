@@ -91,3 +91,36 @@ private func catalog(_ bytes: [UInt8]) throws -> CompiledAssetCatalog {
     #expect(pixels.width == 2 && pixels.height == 2)
     #expect(pixels.bytes == rows[0] + rows[1])
 }
+
+@Test func deepmap2PredictorTiles() throws {
+    // One-pixel tiles with literal LZVN payloads. Each encodes an opaque
+    // gray pixel with no prediction and zero chroma.
+    func tile(_ gray: UInt8) -> [UInt8] {
+        let bytes: [UInt8] = [0xe8, 255, 0, 0, 0, 0, gray * 2, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0]
+        return Catalog.le32(bytes.count) + bytes
+    }
+    func band(_ tiles: [UInt8], rows: Int = 1) -> [UInt8] {
+        var payload = Array("dmp2".utf8) + [2, 1, 10, 4]
+        payload += Catalog.le16(1) + Catalog.le16(rows) + tiles
+        return Catalog.le32(1) + Catalog.le32(4) + Catalog.le32(payload.count) + Catalog.le32(0) + payload
+    }
+    func pixels(_ version: Int, _ data: [UInt8]) throws -> [UInt8]? {
+        let header = Array("MLEC".utf8) + Catalog.le32(version) + Catalog.le32(11)
+        let length = Catalog.le32(version == 2 ? data.count : 2)
+        let file = Catalog.file(name: "Art", width: 1, height: 2, data: header + length + data)
+        let images = try catalog(file)
+        guard case .pixels(let pixels)? = images.content(named: "Art", dark: false, screenScale: 1)?.content else { return nil }
+        return pixels.bytes
+    }
+    let expected: [UInt8] = [10, 10, 10, 255, 20, 20, 20, 255]
+    #expect(try pixels(2, band(tile(10) + tile(20))) == expected)
+    var chunks: [UInt8] = []
+    for gray: UInt8 in [10, 20] {
+        let block = band(tile(gray))
+        chunks += Array("KCBC".utf8) + Catalog.le32(0) + Catalog.le32(0)
+        chunks += Catalog.le32(1) + Catalog.le32(block.count) + block
+    }
+    #expect(try pixels(3, chunks) == expected)
+    #expect(try pixels(2, band(tile(10), rows: 0)) == nil)
+    #expect(try pixels(3, Array(chunks.dropLast())) == nil)
+}

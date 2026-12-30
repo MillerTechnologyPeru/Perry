@@ -125,6 +125,7 @@ open class NSMenu: NSObject {
     @ObjCMethod("itemArray") func itemArray() -> NSObject { NSMutableArray.of(items) }
     @ObjCMethod("setItemArray:")
     func setItemArray(_ array: NSObject?) {
+        for item in items { item.menu = nil }
         items = array?.as(NSArray.self)?.elements.compactMap { $0.as(NSMenuItem.self) } ?? []
         for item in items { item.menu = objcObject }
     }
@@ -342,7 +343,9 @@ open class NSMenuItem: NSObject {
     var target: UnsafeMutableRawPointer?
     var submenu: NSMenu?
     /// Not retained.
-    var menu: UnsafeMutableRawPointer?
+    var menu: UnsafeMutableRawPointer? {
+        didSet { submenu?.supermenu = menu }
+    }
     var tag = 0
     var state = 0
     var enabled = true
@@ -516,8 +519,14 @@ open class NSMenuItem: NSObject {
     @ObjCMethod("submenu") func itemSubmenu() -> NSMenu? { submenu }
     @ObjCMethod("setSubmenu:")
     func setSubmenu(_ menu: NSMenu?) {
+        submenu?.supermenu = nil
         submenu = menu
         menu?.supermenu = self.menu
+    }
+    @ObjCMethod("parentItem")
+    func parentItem() -> NSMenuItem? {
+        guard let menu = itemMenu(), let parent = menu.menuSupermenu() else { return nil }
+        return parent.item(at: parent.indexOfItem(withSubmenu: menu))
     }
     @ObjCMethod("hasSubmenu") func hasSubmenu() -> Bool { submenu != nil }
     @ObjCMethod("menu") func itemMenu() -> NSMenu? { menu.map { NSMenu.objCInstance($0, ownership: .retain) } }
