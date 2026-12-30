@@ -503,6 +503,27 @@ reports:
     level: 3
     source: body
     notes: Reopening the pinned agenda showed daily and weekly meetings through their inclusive UNTIL dates. Both detail popovers showed the correct repeat end date. Import remains read-only.
+  - pr: 1102
+    date: 2026-12-30
+    perry: "cc76737c"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_EVENTKIT_ICS=<absolute path to a local .ics file>"
+      - "TZ=America/New_York"
+    level: 3
+    source: body
+    notes: All four meetings appeared on first opening the pinned agenda. Clicking the final meeting opened its details without reopening the calendar. Import remains read-only.
 ---
 
 ## December 29
@@ -857,3 +878,16 @@ popovers displayed the respective repeat end dates.
 Import remains read-only. Daily and weekly rules accept either COUNT
 or UNTIL. Expansion is limited to 512 candidate dates per series and
 8,192 per snapshot. Open-ended rules and detached overrides are skipped.
+
+## Agenda on first open (#1102)
+
+I launched the Intel app offline in fresh profiles with the same
+calendar as #1101. Previously the first date heading filled the visible
+agenda. All seven rows used the template height of 999 pixels, and a
+click near the bottom still hit that heading.
+
+On the first opening after the fix, three 21-pixel date headings and
+four 34-pixel meetings filled 199 pixels. I clicked the final Standup
+without closing the calendar. The popover showed January 1, 9:30 to
+9:45 AM and a January 1 repeat end date. Command-Q exited normally.
+The local calendar remains read-only.
