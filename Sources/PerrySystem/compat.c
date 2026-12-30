@@ -331,7 +331,29 @@ int darwin_pthread_attr_getschedparam(const pthread_attr_t *attributes, struct d
     return 0;
 }
 
-// MARK: - Sorting with a block
+// MARK: - Sorting with a context or block
+
+// Darwin passes the context before the comparator, and as its first
+// argument. Keep both on the stack so nested sorts are independent.
+typedef int (*darwin_context_comparator)(void *, const void *, const void *);
+struct sort_arguments {
+    void *context;
+    darwin_context_comparator compare;
+};
+
+static int compare_with_context(const void *a, const void *b, void *opaque) {
+    struct sort_arguments *args = opaque;
+    int order;
+    PERRY_KEEP_R9(order = PERRY_DARWIN_FUNCTION(args->compare)(args->context, a, b));
+    return order;
+}
+
+void darwin_qsort_r(void *base, size_t count, size_t size, void *context, darwin_context_comparator compare)
+    DARWIN_SYMBOL(qsort_r);
+void darwin_qsort_r(void *base, size_t count, size_t size, void *context, darwin_context_comparator compare) {
+    struct sort_arguments args = { context, compare };
+    qsort_r(base, count, size, compare_with_context, &args);
+}
 
 // qsort_b: the comparator is a block, whose invoke function takes the
 // block and then the two elements.
