@@ -280,6 +280,29 @@ reports:
     level: 3
     source: body
     notes: List view displays the glyph and its metrics. The family name saves without an alert and survives reopening. The grid is blank and opening the glyph raises a cellSize error.
+  - pr: 1193
+    date: 2026-12-30
+    perry: "15153362"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.6"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_LIBRARY_PATH=<local providers including Quartz>:<debug build>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_APPKIT_OPEN=<path to Ring.ufo>"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 3
+    source: body
+    notes: The glyph window gets through toolbar and layer color setup. Opening O still fails during outline setup. Font metadata saves successfully.
 ---
 
 Launched the Intel slice of [RoboFont 4.6](https://robofont.com/download/)
@@ -385,3 +408,11 @@ I opened a copy of Ring.ufo offline with a fresh profile in the unmodified Intel
 I changed the family name from Ring to RingTrial in Font Info and chose File → Save. The document remained responsive without a save alert. Both fontinfo.plist and Font Info in a new profile showed RingTrial when I reopened a copy of the saved package.
 
 Double-clicking the O row in list view raised an unrecognized cellSize selector on OC_BuiltinPythonNumber. I could not edit the outline. Export remains unverified.
+
+### Opening an outline from the list
+
+I opened a copy of Ring.ufo offline in the unmodified Intel build with a fresh profile. I declined Mechanic, acknowledged Opening Large Fonts, clicked Load All Glyphs and switched to list view. Double-clicking O displayed a CFAttributedStringRef length error. Clicking Continue led to a fatal error dialog. The outline editor did not become usable.
+
+In separate diagnostic launches, setup passed the segmented control sizing call, the drawing preference and the layer color assignments. The next exception that interrupted setup occurred in updateGlyphPathInLayer at glyphLayer.pyc line 577. PyObjC expected an unsigned long and received a CGFontRef. The length error followed during error reporting.
+
+In another fresh profile I changed the family name to RingTrial in Font Info. File → Save wrote that value to fontinfo.plist without an alert. The grid remained blank and export is unverified.
