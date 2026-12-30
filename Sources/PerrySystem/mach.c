@@ -1801,6 +1801,23 @@ static char *library_path_file(const char *name) {
 void *darwin_dlopen(const char *path, int mode) DARWIN_SYMBOL(dlopen);
 void *darwin_dlopen(const char *path, int mode) {
     (void)mode;
+    // Flutter native assets name embedded frameworks as Kit.framework/Kit.
+    // Use the executable's run paths for this form, preserving the install
+    // name on the handle so dlsym can distinguish identically named exports.
+    if (path && *path && *path != '/') {
+        const char *suffix = strstr(path, ".framework/");
+        size_t length = suffix ? (size_t)(suffix - path) : 0;
+        const char *binary = suffix ? suffix + strlen(".framework/") : NULL;
+        if (length && !memchr(path, '/', length) && strlen(binary) == length &&
+            !strncmp(path, binary, length)) {
+            char *install;
+            if (asprintf(&install, "@rpath/%s", path) < 0)
+                return NULL;
+            void *handle = darwin_dlopen(install, mode);
+            free(install);
+            return handle;
+        }
+    }
     char *found = path ? library_path_file(path) : NULL;
     if (found) {
         void *handle = darwin_dlopen(found, mode);
@@ -1831,9 +1848,10 @@ void *darwin_dlopen(const char *path, int mode) {
         // what it links. Anything else is one of the system's, by name;
         // /usr/local holds none of them.
         bool system = strncmp(path, "/usr/", 5) == 0 && strncmp(path, "/usr/local/", 11) != 0;
-        if (path[0] == '/' && perry_system_load_library && !perry_system_load_library(path) &&
+        bool relative = strncmp(path, "@rpath/", 7) == 0;
+        if ((path[0] == '/' || relative) && perry_system_load_library && !perry_system_load_library(path) &&
             strncmp(path, "/System/", 8) != 0 && !system &&
-            strncmp(path, "/Library/", 9) != 0 && access(path, F_OK) != 0) {
+            strncmp(path, "/Library/", 9) != 0 && (relative || access(path, F_OK) != 0)) {
             // A file of the app's that isn't there fails, as Mono's probing
             // for "<assembly>.dylib" ahead-of-time code expects.
             static __thread char message[PATH_MAX + 64];
