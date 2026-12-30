@@ -191,9 +191,9 @@ struct ICalendar: Sendable {
         return moved
     }
 
-    struct Rule: Sendable {
+    struct Rule: Sendable, Codable {
         // EKRecurrenceFrequency raw values
-        enum Frequency: Int, Sendable { case daily = 0, weekly, monthly, yearly }
+        enum Frequency: Int, Sendable, Codable { case daily = 0, weekly, monthly, yearly }
         let frequency: Frequency
         let interval: Int
         let count: Int
@@ -262,9 +262,6 @@ struct ICalendar: Sendable {
               let id = fields["UID"], !id.isEmpty,
               let start = timestamp(fields["DTSTART"]) else { return nil }
         var recurrence: Rule?
-        var step = 0, count = 1
-        var unit = Calendar.Component.day
-        var offsets = [0]
         if let value = fields["RRULE"] {
             guard let property = fields["DTSTART"],
                   let parsed = rule(value, start: start, utcLimit: property.hasSuffix("Z") ||
@@ -275,44 +272,6 @@ struct ICalendar: Sendable {
                 return nil
             }
             recurrence = parsed
-            step = parsed.interval
-            switch parsed.frequency {
-            case .daily: break
-            case .weekly:
-                step *= 7
-                if !parsed.weekdays.isEmpty {
-                    // Rotate the active week around DTSTART. Earlier weekdays
-                    // belong to the next active week, even for INTERVAL > 1.
-                    let weekday = start.calendar.component(.weekday, from: start.date)
-                    let origin = (weekday - parsed.weekStart + 7) % 7
-                    offsets = parsed.weekdays.map { day in
-                        let delta = (day - parsed.weekStart + 7) % 7 - origin
-                        return delta < 0 ? delta + step : delta
-                    }.sorted()
-                }
-            case .monthly: unit = .month
-            case .yearly:
-                // Use the same month-end checks for February 29. Keep the
-                // original interval in years for EKRecurrenceRule clients.
-                unit = .month
-                step *= 12
-            }
-            if let until = parsed.until {
-                // Count candidate periods, including the period containing UNTIL.
-                // Comparing month starts avoids rounding down for a shorter month.
-                let calendar = start.calendar
-                guard let first = calendar.dateInterval(of: unit, for: start.date)?.start,
-                      let last = calendar.dateInterval(of: unit, for: until)?.start,
-                      let span = calendar.dateComponents([unit], from: first, to: last).value(for: unit)
-                else { return nil }
-                count = (span / step) * offsets.count + offsets.filter { $0 <= span % step }.count
-            } else {
-                count = parsed.count
-            }
-            if !parsed.isOpen {
-                guard count <= 512, count <= budget else { return nil }
-                budget -= count
-            }
         } else if !exclusions.isEmpty { return nil }
 
         var skipped = Set<Date>()
@@ -342,24 +301,79 @@ struct ICalendar: Sendable {
             finish = { calendar.date(byAdding: .day, value: 1, to: $0) }
         }
 
-        var firstIndex = 0
-        if recurrence?.isOpen == true {
-            guard let range, start.date < range.upperBound,
-                  let initialEnd = finish(start.date), initialEnd > start.date else { return nil }
-            // Seek from DTSTART, allowing for events already in progress and
-            // changes to UTC offsets during calendar-day durations.
-            let lookback = initialEnd.timeIntervalSince(start.date) + 2 * 86400
-            let earliest = max(start.date, range.lowerBound.addingTimeInterval(-lookback))
-            guard let span = calendar.dateComponents([unit], from: start.date, to: earliest).value(for: unit),
-                  span >= 0, span <= 3_652_059 else { return nil }
-            firstIndex = (span / step) * offsets.count
-            count = min(512, budget)
-        }
-
         let title = text(fields["SUMMARY"] ?? "")
         let location = fields["LOCATION"].map(text)
         let notes = fields["DESCRIPTION"].map(text)
-        var result: [Event] = []
+        return expand(start: start.date, calendar: calendar, rule: recurrence, skipped: skipped,
+                      budget: &budget, range: range, finish: finish)?.map { date, end in
+            Event(id: id, title: title, location: location, notes: notes,
+                  start: date.timeIntervalSince1970, end: end.timeIntervalSince1970,
+                  allDay: start.allDay, rule: recurrence)
+        }
+    }
+
+    // Imported and locally created events share the same occurrence dates,
+    // including month-end skips and wall-clock behavior across DST changes.
+    static func expand(start: Date, calendar: Calendar, rule recurrence: Rule?, skipped: Set<Date>,
+                       budget: inout Int, range: Range<Date>?, finish: (Date) -> Date?) -> [(Date, Date)]? {
+        var step = 0, count = 1
+        var unit = Calendar.Component.day
+        var offsets = [0]
+        if let parsed = recurrence {
+            step = parsed.interval
+            switch parsed.frequency {
+            case .daily: break
+            case .weekly:
+                step *= 7
+                if !parsed.weekdays.isEmpty {
+                    // Rotate the active week around DTSTART. Earlier weekdays
+                    // belong to the next active week, even for INTERVAL > 1.
+                    let weekday = calendar.component(.weekday, from: start)
+                    let origin = (weekday - parsed.weekStart + 7) % 7
+                    offsets = parsed.weekdays.map { day in
+                        let delta = (day - parsed.weekStart + 7) % 7 - origin
+                        return delta < 0 ? delta + step : delta
+                    }.sorted()
+                }
+            case .monthly: unit = .month
+            case .yearly:
+                // Use the same month-end checks for February 29. Keep the
+                // original interval in years for EKRecurrenceRule clients.
+                unit = .month
+                step *= 12
+            }
+            if range != nil {
+                count = min(512, budget)
+            } else if let until = parsed.until {
+                // Count candidate periods, including the period containing UNTIL.
+                // Comparing month starts avoids rounding down for a shorter month.
+                guard let first = calendar.dateInterval(of: unit, for: start)?.start,
+                      let last = calendar.dateInterval(of: unit, for: until)?.start,
+                      let span = calendar.dateComponents([unit], from: first, to: last).value(for: unit)
+                else { return nil }
+                count = (span / step) * offsets.count + offsets.filter { $0 <= span % step }.count
+            } else {
+                count = parsed.count
+            }
+            if range == nil {
+                guard count <= 512, count <= budget else { return nil }
+                budget -= count
+            }
+        }
+        var firstIndex = 0
+        if let range {
+            guard start < range.upperBound,
+                  let initialEnd = finish(start), initialEnd > start else { return nil }
+            // Seek from DTSTART, allowing for events already in progress and
+            // changes to UTC offsets during calendar-day durations.
+            let lookback = initialEnd.timeIntervalSince(start) + 2 * 86400
+            let earliest = max(start, range.lowerBound.addingTimeInterval(-lookback))
+            guard let span = calendar.dateComponents([unit], from: start, to: earliest).value(for: unit),
+                  span >= 0, span <= 3_652_059 else { return nil }
+            firstIndex = (span / step) * offsets.count
+        }
+
+        var result: [(Date, Date)] = []
         // A 12-month step from February 29 can skip seven years across
         // a non-leap century. Keep retries bounded even for invalid dates.
         let maxIndex = (unit == .month ? 8 : 2) * count
@@ -368,20 +382,21 @@ struct ICalendar: Sendable {
         while remaining > 0 {
             let date: Date
             if index == 0 {
-                date = start.date
+                date = start
             } else {
                 // Anchor each candidate to DTSTART. A nonexistent local time
                 // during a clock change must not consume a COUNT slot.
                 let offset = step * (index / offsets.count) + offsets[index % offsets.count]
                 if range != nil && offset > maxOffset { break }
                 guard index - firstIndex <= maxIndex, offset <= maxOffset,
-                      let next = calendar.date(byAdding: unit, value: offset, to: start.date),
+                      let next = calendar.date(byAdding: unit, value: offset, to: start),
                       calendar.component(.year, from: next) <= 9999 else { return nil }
                 date = next
             }
             index += 1
             if let range {
                 if date >= range.upperBound { break }
+                if let until = recurrence?.until, date > until { break }
                 budget -= 1
                 remaining -= 1
             } else if let until = recurrence?.until {
@@ -390,18 +405,16 @@ struct ICalendar: Sendable {
             }
             // Calendar clamps the 31st to the end of shorter months. RFC 5545
             // skips these invalid dates without consuming an occurrence.
-            if unit == .month && calendar.component(.day, from: date) != calendar.component(.day, from: start.date) {
+            if unit == .month && calendar.component(.day, from: date) != calendar.component(.day, from: start) {
                 continue
             }
             if index > 1 && calendar.dateComponents([.hour, .minute], from: date) !=
-                calendar.dateComponents([.hour, .minute], from: start.date) { continue }
+                calendar.dateComponents([.hour, .minute], from: start) { continue }
             if range == nil && recurrence?.until == nil { remaining -= 1 }
             if skipped.contains(date) { continue }
             guard let end = finish(date), end > date else { return nil }
             if let range, end <= range.lowerBound { continue }
-            result.append(Event(id: id, title: title, location: location, notes: notes,
-                                start: date.timeIntervalSince1970, end: end.timeIntervalSince1970,
-                                allDay: start.allDay, rule: recurrence))
+            result.append((date, end))
         }
         return result
     }

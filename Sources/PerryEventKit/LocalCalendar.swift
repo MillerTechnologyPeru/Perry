@@ -27,6 +27,8 @@ final class LocalCalendar: Sendable {
         var start: Double?
         var end: Double?
         var allDay = false
+        var rule: ICalendar.Rule?
+        var exclusions: Set<Double>?
     }
 
     private let filename = "perry-events-v1.json"
@@ -69,14 +71,54 @@ final class LocalCalendar: Sendable {
         return items
     }
 
-    func events() -> [Item] { accessItems() ?? [] }
+    func events(from lower: Double?, to upper: Double?) -> [Item] {
+        guard let items = accessItems() else { return [] }
+        var budget = 8192
+        var result: [Item] = []
+        for item in items {
+            guard let rule = item.rule else { result.append(item); continue }
+            // A predicate without dates cannot safely expand an open series.
+            guard let lower, let upper, lower.isFinite, upper.isFinite, lower < upper,
+                  let start = item.start, let end = item.end, start < upper, budget > 0 else { continue }
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = item.zone.flatMap { TimeZone(identifier: $0) } ?? .current
+            let first = Date(timeIntervalSince1970: start)
+            let last = Date(timeIntervalSince1970: end)
+            let days = calendar.dateComponents([.day], from: first, to: last).day ?? 0
+            let skipped = Set((item.exclusions ?? []).map { Date(timeIntervalSince1970: $0) })
+            // Count-limited series must count from the start, before exclusions.
+            let range = Date(timeIntervalSince1970: lower)..<Date(timeIntervalSince1970: upper)
+            let dates = ICalendar.expand(start: first, calendar: calendar, rule: rule, skipped: skipped,
+                                         budget: &budget, range: rule.count == 0 ? range : nil) { date in
+                if item.allDay && days > 0 { return calendar.date(byAdding: .day, value: days, to: date) }
+                return date.addingTimeInterval(end - start)
+            }
+            for (date, finish) in dates ?? [] where date < range.upperBound && finish > range.lowerBound {
+                var occurrence = item
+                occurrence.start = date.timeIntervalSince1970
+                occurrence.end = finish.timeIntervalSince1970
+                result.append(occurrence)
+            }
+        }
+        return result
+    }
 
     func store(_ item: Item, existing: Bool, remove: Bool) -> Bool {
         guard remove || item.valid else { return false }
         return accessItems { items in
             if let index = items.firstIndex(where: { $0.id == item.id }) {
                 guard existing else { return false }
-                if remove { items.remove(at: index) } else { items[index] = item }
+                if items[index].rule != nil {
+                    // EKSpanThisEvent must never overwrite or delete the master.
+                    guard remove, let start = item.start else { return false }
+                    var skipped = items[index].exclusions ?? []
+                    guard skipped.count < 512, skipped.insert(start).inserted else { return false }
+                    items[index].exclusions = skipped
+                } else if remove {
+                    items.remove(at: index)
+                } else {
+                    items[index] = item
+                }
             } else {
                 guard !existing, !remove else { return false }
                 items.append(item)
@@ -89,6 +131,22 @@ final class LocalCalendar: Sendable {
 extension LocalCalendar.Item {
     var valid: Bool {
         guard let start, let end, start.isFinite, end.isFinite, start < end else { return false }
+        if let rule {
+            guard (1...3_652_059).contains(rule.interval), (0...512).contains(rule.count),
+                  rule.weekdays.isEmpty, (exclusions?.count ?? 0) <= 512 else { return false }
+            if let until = rule.until {
+                guard rule.count == 0, until.timeIntervalSince1970 >= start else { return false }
+            }
+        }
         return !id.isEmpty
+    }
+}
+
+extension ICalendar.Rule {
+    static func local(frequency: Int, interval: Int, count: Int, until: Double?) -> Self? {
+        guard let frequency = Frequency(rawValue: frequency), (1...3_652_059).contains(interval),
+              (0...512).contains(count), until?.isFinite != false else { return nil }
+        return Self(frequency: frequency, interval: interval, count: count,
+                    until: until.map { Date(timeIntervalSince1970: $0) }, weekdays: [], weekStart: 2)
     }
 }

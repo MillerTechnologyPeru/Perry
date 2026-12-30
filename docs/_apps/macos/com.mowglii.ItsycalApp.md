@@ -671,6 +671,27 @@ reports:
     level: 3
     source: body
     notes: The event editor, agenda and details show the same local times after keyboard edits. Local writes still support only individual events.
+  - pr: 1121
+    date: 2026-12-30
+    perry: "34511242"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_EVENTKIT_LOCAL_DIR=<absolute path to a dedicated private directory>"
+      - "TZ=America/New_York"
+    level: 3
+    source: body
+    notes: A daily local event and the deletion of one occurrence survive relaunch. Alarms and changes to all future occurrences remain unsupported.
 ---
 
 ## December 29
@@ -1162,3 +1183,22 @@ confirmed the date and one-hour duration.
 The separate Intel picker test used a British locale and Tokyo time,
 crossing midnight into February 29, 2024. Local calendar writes still
 exclude recurring events and alarms.
+
+## Saving a repeating event (#1121)
+
+In the offline Intel app I selected Local Calendar, entered Planning,
+set Repeat to Every Day, left End Repeat at Never and saved without an
+alert. Previously Save Event stopped on the missing recurrence initializer.
+The agenda now showed seven 9–10 AM meetings from December 30, 2026
+through January 5, 2027.
+
+After relaunching with the same directory, I opened December 31 and saw
+Every Day in the details. I used the agenda context menu and selected
+Delete Only This Event. A second relaunch showed six meetings, including
+December 30 and January 1. December 31 stayed empty.
+
+The Intel fixture also checked a 9 AM series across the spring clock
+change in New York, occurrence counts, inclusive end dates and a query
+two years ahead. Local queries check at most 512 candidates per series
+and 8,192 per query. Editing a saved series, deleting all future instances
+and setting alarms remain unsupported.
