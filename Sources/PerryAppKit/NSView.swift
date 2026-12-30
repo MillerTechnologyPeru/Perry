@@ -1700,8 +1700,19 @@ open class NSView: NSResponder {
 
     @ObjCMethod("convertRectToBacking:") func convertRectToBacking(_ rect: CGRect) -> CGRect { Backing.scale(rect, by: backingScale) }
     @ObjCMethod("convertRectFromBacking:") func convertRectFromBacking(_ rect: CGRect) -> CGRect { Backing.scale(rect, by: 1 / backingScale) }
-    @ObjCMethod("convertPointToBacking:") func convertPointToBacking(_ point: CGPoint) -> CGPoint { Backing.scale(point, by: backingScale) }
-    @ObjCMethod("convertPointFromBacking:") func convertPointFromBacking(_ point: CGPoint) -> CGPoint { Backing.scale(point, by: 1 / backingScale) }
+    // Backing coordinates retain the view origin but point up, even in
+    // flipped views. Flutter negates this Y when delivering pointer events.
+    private func backingPoint(_ point: CGPoint, scale: CGFloat) -> CGPoint {
+        let scaled = Backing.scale(point, by: scale)
+        return flipped ? CGPoint(x: scaled.x, y: -scaled.y) : scaled
+    }
+
+    @ObjCMethod("convertPointToBacking:") func convertPointToBacking(_ point: CGPoint) -> CGPoint {
+        backingPoint(point, scale: backingScale)
+    }
+    @ObjCMethod("convertPointFromBacking:") func convertPointFromBacking(_ point: CGPoint) -> CGPoint {
+        backingPoint(point, scale: 1 / backingScale)
+    }
     @ObjCMethod("convertSizeToBacking:") func convertSizeToBacking(_ size: CGSize) -> CGSize { Backing.scale(size, by: backingScale) }
     @ObjCMethod("convertSizeFromBacking:") func convertSizeFromBacking(_ size: CGSize) -> CGSize { Backing.scale(size, by: 1 / backingScale) }
     @ObjCMethod("backingAlignedRect:options:")

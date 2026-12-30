@@ -27,7 +27,44 @@ reports:
     level: 1
     source: body
     notes: Dart starts but the status bar icon lookup crashes. Supplying the bundled PNG opens a native menu over an empty Flutter window.
+  - pr: 1177
+    date: 2026-12-30
+    perry: "236f98d5"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.19.1"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    graphics: Metal
+    resolution: "1600x1000"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=11.7"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "VK_DRIVER_FILES=<Mesa lvp_icd.json>"
+      - "LP_NUM_THREADS=2"
+    level: 3
+    source: body
+    notes: The original bundle displays Receive, Send and Settings. Clicks navigate between tabs and the text dialog accepts a draft. Refreshes stall until the window is resized. The local HTTPS info endpoint replied on loopback. No device discovery or transfer was tested.
 ---
+
+Launch the unmodified 1.19.1 app bundle with macOS 11.7 selected. Focus
+the window and resize it several times after startup or a click to advance
+the Flutter UI. The Settings page shows the automatic startup switch.
+The text dialog displayed the complete unsent draft "Perry Intel test".
+StoreKit still logs a channel error. With macOS 14.5 selected, launch
+instead crashed in libswift_Concurrency after the server started.
+
+For the loopback check, a test client in the same isolated network
+namespace used a temporary client certificate and received HTTP 200 from
+the v2 info endpoint. The app reported protocol 2.2. No files or messages
+were sent to another device.
+
+### Earlier test
 
 The x86_64 slice of the universal macOS release ran with Mesa lavapipe
 and the Swift runtime from [run 52414700259](https://github.com/MillerTechnologyPeru/Perry/actions/runs/52414700259).
