@@ -225,10 +225,13 @@ enum Strings {
                 return storage.utf8
             }
         }
-        if let storage = Storage.get(object, as: StringStorage.self) { return storage.utf8 }
-        // A string Swift made, which keeps its own characters: its C string
-        // lives a while, as an autoreleased one does.
-        let text = value(of: object) ?? ""
+        // A bridge such as PyObjC may call -[NSString init] but keep its
+        // characters elsewhere. Honor its primitives before consulting the
+        // empty storage left by init, just as value(of:) does.
+        let primitive = ObjC.objectGetClass(object) == stringClass ? nil : primitiveValue(of: object)
+        if primitive == nil, let storage = Storage.get(object, as: StringStorage.self) { return storage.utf8 }
+        // Keep a temporary C string alive for callers of -UTF8String.
+        let text = primitive ?? ""
         return recentUTF8.withLock { recent in
             let storage = StringStorage(text)
             recent.append(storage)
