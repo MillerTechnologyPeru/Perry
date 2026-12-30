@@ -38,6 +38,26 @@ int main(void) {
             if (!create(store, later, [EKRecurrenceEnd recurrenceEndWithEndDate:date(later + 86400)])) return 2;
             if (!create(store, ongoing, nil)) return 3;
         }
+        double early = first - 20 * 86400;
+        if (fresh) {
+            EKRecurrenceEnd *limit = [EKRecurrenceEnd recurrenceEndWithOccurrenceCount:5];
+            if (!create(store, early, limit) || !create(store, early + 10 * 86400, limit)) return 12;
+            NSArray *batch = query(store, early, first);
+            if ([batch count] != 10) return 13;
+            NSError *error = nil;
+            if (![store removeEvent:[batch objectAtIndex:1] span:EKSpanThisEvent commit:YES error:&error]) return 14;
+            EKEvent *cut = [batch objectAtIndex:3];
+            [cut setStartDate:date(early)];
+            if (![store removeEvent:cut span:EKSpanFutureEvents commit:YES error:&error]) return 15;
+            // A stale instance must never extend an already shortened series.
+            if ([store removeEvent:[batch objectAtIndex:4] span:EKSpanFutureEvents commit:YES error:&error]) return 16;
+            error = nil;
+            if (![store removeEvent:[batch objectAtIndex:5] span:EKSpanFutureEvents commit:YES error:&error]) return 17;
+        }
+        NSArray *remaining = query(store, early, first);
+        if ([remaining count] != 2 || [[[remaining firstObject] startDate] timeIntervalSince1970] != early ||
+            [[[remaining objectAtIndex:1] startDate] timeIntervalSince1970] != early + 2 * 86400) return 18;
+
         NSArray *events = query(store, first, third + 86400);
         if ([events count] != (fresh ? 3 : 2)) return 4;
         EKEvent *start = [events firstObject];
