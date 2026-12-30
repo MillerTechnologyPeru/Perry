@@ -45,6 +45,16 @@ public func GetScriptManagerVariable(_ selector: Int16) -> Int {
     return ScriptManager.managerVariable(ScriptManagerVariable(rawValue: selector))
 }
 
+#if arch(x86_64) || arch(arm64)
+/// Carbon re-exports CoreServices on 64-bit Macs. Use the same U.S.
+/// mapping as smKCHRCache, which has no pending dead keys.
+@DarwinC("_KeyTranslate")
+public func KeyTranslate(_ table: UnsafeRawPointer?, _ keyCode: UInt16, _ state: UnsafeMutablePointer<UInt32>?) -> UInt32 {
+    state?.pointee = 0
+    return KeyboardLayout.us.keyTranslate(keyCode)
+}
+#endif
+
 // MARK: - Power Manager
 
 /// Some SDKs bind this through CoreServices. Match Carbon's unimpErr when
