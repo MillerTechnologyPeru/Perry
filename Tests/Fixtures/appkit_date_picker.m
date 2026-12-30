@@ -69,5 +69,21 @@ int main(void) {
     [picker setLocale:[NSLocale localeWithLocaleIdentifier:@"ja_JP"]];
     typeDate(picker, "2024/2/29");
     if ([[picker dateValue] timeIntervalSince1970] != start + 86400) return 19;
+
+    NSEvent *previous = key(@"\uF72C", 116), *next = key(@"\uF72D", 121);
+    [picker keyDown:previous];
+    [picker keyDown:next];
+    if ([[picker dateValue] timeIntervalSince1970] != start + 86400) return 20;
+
+    // January 31 advances to the last day of February, still at noon.
+    [picker setMinDate:nil];
+    [picker setMaxDate:nil];
+    [picker setDateValue:[NSDate dateWithTimeIntervalSince1970:start - 28 * 86400]];
+    [picker keyDown:next];
+    if ([[picker dateValue] timeIntervalSince1970] != start + 86400) return 21;
+    [picker keyDown:previous];
+    if ([[picker dateValue] timeIntervalSince1970] != start - 30 * 86400) return 22;
+    [picker keyDown:previous];
+    if ([[picker dateValue] timeIntervalSince1970] != start - 61 * 86400) return 23;
     return 0;
 }
