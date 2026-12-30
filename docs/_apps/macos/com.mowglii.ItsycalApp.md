@@ -797,6 +797,27 @@ reports:
     level: 3
     source: body
     notes: The Delete button in event details now opens confirmation. Cancel preserved the local calendar file and Delete This Event removed the entry.
+  - pr: 1140
+    date: 2026-12-30
+    perry: "3aafcc11"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_EVENTKIT_ICS=<absolute path to a local .ics file>"
+      - "TZ=America/New_York"
+    level: 3
+    source: body
+    notes: Imported Calendar lists monthly events on the 30th and the last day after restart. Selecting December 31 still leaves space above the grid.
 ---
 
 ## December 29
@@ -1372,3 +1393,20 @@ unchanged. I clicked the icon again and chose Delete This Event.
 The popover closed, the agenda cleared and the file contained an
 empty array. This checks the local calendar only. The all-day details
 still show the exclusive end date.
+
+## Explicit monthly dates in Imported Calendar (#1140)
+
+I opened the x86_64 app offline with an iCalendar file containing
+Planning and two ongoing monthly events. Prepare report started on
+January 30, 2026 with `BYMONTHDAY=30`. Month close started the next
+day with `BYMONTHDAY=-1`. Previously the agenda showed only Planning.
+
+After restarting with the same file, I saw Prepare report and Planning
+on December 30 and Month close on December 31. Selecting December 31
+showed only Month close and left extra space above the dates.
+
+The Intel eventkit_month_day fixture checks short months, exclusions,
+repeat limits and signed positions. In New York the 21st day from the
+end moves from February 8 to March 11 in 2026. Both occurrences kept
+02:30 despite the missing hour on March 8. Import remains read-only
+and supports one monthly position matching the start date.

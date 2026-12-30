@@ -200,6 +200,7 @@ struct ICalendar: Sendable {
         let until: Date?
         let weekdays: [Int]
         let weekStart: Int
+        var monthDay: Int?
         var isOpen: Bool { count == 0 && until == nil }
     }
 
@@ -210,7 +211,7 @@ struct ICalendar: Sendable {
             let fields = pair.split(separator: "=", maxSplits: 1)
             guard fields.count == 2 else { return nil }
             let name = String(fields[0])
-            guard ["FREQ", "COUNT", "UNTIL", "INTERVAL", "BYDAY", "WKST"].contains(name), parts[name] == nil else { return nil }
+            guard ["FREQ", "COUNT", "UNTIL", "INTERVAL", "BYDAY", "BYMONTHDAY", "WKST"].contains(name), parts[name] == nil else { return nil }
             parts[name] = String(fields[1])
         }
         guard let interval = Int(parts["INTERVAL"] ?? "1"), (1...3_652_059).contains(interval) else { return nil }
@@ -235,9 +236,19 @@ struct ICalendar: Sendable {
             // A start outside the recurrence pattern is undefined.
             guard weekdays.contains(start.calendar.component(.weekday, from: start.date)) else { return nil }
         }
+        var monthDay: Int?
+        if let raw = parts["BYMONTHDAY"] {
+            // A single monthly position, counting backwards from the end
+            // for negative values. DTSTART must match the first occurrence.
+            guard frequency == .monthly, let day = Int(raw), day != 0, (-31...31).contains(day),
+                  let days = start.calendar.range(of: .day, in: .month, for: start.date),
+                  start.calendar.component(.day, from: start.date) == (day > 0 ? day : days.upperBound + day)
+            else { return nil }
+            monthDay = day
+        }
         func makeRule(count: Int = 0, until: Date? = nil) -> Rule {
             Rule(frequency: frequency, interval: interval, count: count, until: until,
-                 weekdays: weekdays, weekStart: first + 1)
+                 weekdays: weekdays, weekStart: first + 1, monthDay: monthDay)
         }
         if let raw = parts["UNTIL"] {
             // Zoned and UTC starts require a UTC limit. Floating date-times
@@ -381,6 +392,7 @@ struct ICalendar: Sendable {
         var index = firstIndex, remaining = count
         while remaining > 0 {
             let date: Date
+            var validDay = true
             if index == 0 {
                 date = start
             } else {
@@ -391,7 +403,27 @@ struct ICalendar: Sendable {
                 guard index - firstIndex <= maxIndex, offset <= maxOffset,
                       let next = calendar.date(byAdding: unit, value: offset, to: start),
                       calendar.component(.year, from: next) <= 9999 else { return nil }
-                date = next
+                if let day = recurrence?.monthDay, day < 0 {
+                    guard let days = calendar.range(of: .day, in: .month, for: next) else { return nil }
+                    let target = days.upperBound + day
+                    validDay = days.contains(target)
+                    // Retain an in-month candidate for range and budget checks
+                    // even when this month is too short for the requested day.
+                    // The original day number can land in a DST gap in the
+                    // new month. Use DTSTART's clock, not the clamped date's.
+                    var components = calendar.dateComponents([.hour, .minute, .second], from: start)
+                    components.year = calendar.component(.year, from: next)
+                    components.month = calendar.component(.month, from: next)
+                    components.day = max(days.lowerBound, target)
+                    guard let adjusted = calendar.date(from: components) else { return nil }
+                    validDay = validDay && calendar.component(.day, from: adjusted) == target
+                    date = adjusted
+                } else {
+                    date = next
+                    if unit == .month {
+                        validDay = calendar.component(.day, from: date) == calendar.component(.day, from: start)
+                    }
+                }
             }
             index += 1
             if let range {
@@ -405,9 +437,7 @@ struct ICalendar: Sendable {
             }
             // Calendar clamps the 31st to the end of shorter months. RFC 5545
             // skips these invalid dates without consuming an occurrence.
-            if unit == .month && calendar.component(.day, from: date) != calendar.component(.day, from: start) {
-                continue
-            }
+            if !validDay { continue }
             if index > 1 && calendar.dateComponents([.hour, .minute], from: date) !=
                 calendar.dateComponents([.hour, .minute], from: start) { continue }
             if range == nil && recurrence?.until == nil { remaining -= 1 }
