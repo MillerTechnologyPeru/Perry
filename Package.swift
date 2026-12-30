@@ -69,6 +69,7 @@ let package = Package(
         .library(name: "Perryresolv", type: .dynamic, targets: ["PerryResolv"]),
         // ncurses 5.4: termcap, terminfo and curses, over Linux's, opened at run time.
         .library(name: "Perryncurses", type: .dynamic, targets: ["PerryNcurses"]),
+        .library(name: "Perryedit", type: .dynamic, targets: ["PerryEdit"]),
         .library(name: "Perryicucore", type: .dynamic, targets: ["PerryICUCore"]),
         // libcompression, Apple's API over open compressors.
         .library(name: "Perrycompression", type: .dynamic, targets: ["PerryCompression"]),
@@ -357,6 +358,7 @@ let package = Package(
         .target(name: "PerryFFI", linkerSettings: [.linkedLibrary("dl")]),
         .target(name: "PerryResolv", linkerSettings: [.linkedLibrary("resolv")]),
         .target(name: "PerryNcurses", dependencies: ["CPerryWrapped"]),
+        .target(name: "PerryEdit", dependencies: ["CPerryWrapped", "PerryInterface"]),
         // The system's ICU, opened when first needed: its names carry its version.
         .target(name: "PerryICUCore", linkerSettings: [.linkedLibrary("dl")]),
         .target(name: "PerryAccelerate", dependencies: ["CPerryWrapped"], linkerSettings: [.linkedLibrary("openblas")]),
