@@ -94,6 +94,29 @@ reports:
     level: 4
     source: body
     notes: ZIP creation and extraction are usable with interactive desktop choosers. A blank panel remains behind the chooser and automatic reveal lacks a file viewer.
+  - pr: 1002
+    date: 2026-12-29
+    perry: "b6936adc"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.6.8"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "SDL_FILE_DIALOG_DRIVER=zenity"
+      - "PERRY_APPKIT_OPEN=/workspace/ke1002new/files"
+      - "PERRY_TASK_TRACE=1"
+      - "PERRY_APPKIT_TRACE=1"
+      - "GSK_RENDERER=cairo"
+      - "GDK_BACKEND=x11"
+    level: 4
+    source: body
+    notes: Both the ZIP save and destination folder choosers open without a duplicate blank panel. Extracted files match the originals. Automatic reveal still needs a file viewer.
 ---
 
 ## Interactive ZIP retest in #981
@@ -148,3 +171,15 @@ slider from Store to Slow, the split menu, the password and repeat fields with
 their lock and reveal buttons, and the option checkboxes. The window's top edge
 is cut off, the "Password" label is shortened, and the AES-256 checkbox sits
 over the repeat field. Compressing a file was not tried.
+
+## Desktop file choosers in #1002
+
+The Intel build previously showed a second, empty 480 × 320 window behind
+Zenity. With the desktop chooser active, bringing the Cocoa file panel to
+the front no longer opens a second window.
+
+On X11, saving the input folder as `Archive Sample.zip` passed `unzip -t`.
+A second launch with `PERRY_APPKIT_OPEN=/workspace/ke1002new/Archive Sample.zip`
+opened a folder chooser. Both helper processes exited successfully.
+Recursive comparison of the extracted tree found an exact match for
+the 32 MiB binary, `Read Me.txt` and `café.txt` in their original folders.
