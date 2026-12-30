@@ -130,6 +130,25 @@ reports:
     level: 3
     source: body
     notes: Pop-up titles in General align with their labels. Switching the first weekday to Monday updates the open calendar and persists across month navigation. EventKit remains unavailable.
+  - pr: 1023
+    date: 2026-12-29
+    perry: "190ae60d"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 3
+    source: body
+    notes: Shift-H and Shift-L change months. Shift-J and Shift-K change years. Lowercase L moves the selection one day. Calendar events remain untested.
 ---
 
 ## December 29
@@ -202,3 +221,19 @@ December 1, 2026 to the second column. Advancing to January 2027 kept
 Monday first and placed January 1 under Friday. The test used a private
 session bus and Xvfb. The calendar access notice remains visible and
 calendar events could not be tested.
+
+## Keyboard navigation in #1023
+
+In the pinned calendar, Right Arrow advanced December 2026 to January
+2027 but Shift-L left December on screen. Itsycal reads the uppercase
+letter from `charactersIgnoringModifiers` to distinguish changing
+months from selecting individual dates.
+
+With Shift preserved, Shift-L advanced to January 2027 and Shift-J
+advanced to January 2028. Shift-K followed by Shift-H returned to
+December 2026. Pressing lowercase L selected December 30 while the
+outline for today remained on December 29. Right Arrow still advanced
+one month.
+
+The retest used Xvfb, a private session bus, software drawing and
+default error handling. Calendar access remains unavailable.
