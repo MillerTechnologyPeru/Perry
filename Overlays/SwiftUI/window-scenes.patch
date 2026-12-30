@@ -1,0 +1,35 @@
+--- Modifier/ViewModifier/PresentedSceneValueInputModifier.swift
++++ Modifier/ViewModifier/PresentedSceneValueInputModifier.swift
+@@ -15,3 +14,0 @@
+-
+-// TODO
+-public struct PresentedWindowContent {}
+--- App/Scene/SceneList.swift
++++ App/Scene/SceneList.swift
+@@ -72,7 +72,6 @@
+             case .settings:
+                 nil
+-            case .singleWindow:
+-                // TODO: Implement SingleWindowConfiguration.title
+-                nil
++            case let .singleWindow(configuration):
++                configuration.title
+             }
+         }
+@@ -108,7 +107,6 @@
+                 case let .settings(view):
+                     return view
+-                case .singleWindow:
+-                    // TODO: Implement SingleWindowConfiguration.view
+-                    return AnyView(EmptyView())
++                case let .singleWindow(configuration):
++                    return configuration.content
+                 }
+             }
+@@ -182,2 +180,4 @@
+-// TODO
+-struct SingleWindowConfiguration {}
++struct SingleWindowConfiguration {
++    var title: Text?
++    var content: AnyView
++}
