@@ -986,7 +986,7 @@ public final class CGPathObject: NSObject {
         ObjCRuntime.superDealloc(objcObject, definedOn: CGPathObject.objCClass.pointer)
     }
 
-    @ObjCMethod("_cfTypeID") func cfTypeID() -> UInt { 80 }
+    @ObjCMethod("_cfTypeID") func cfTypeID() -> UInt { TypeIDs.path }
 
     @ObjCMethod("isEqual:")
     func isEqual(_ other: NSObject?) -> Bool { Paths.state(other?.objcObject)?.storage.path == Paths.state(objcObject)?.storage.path }
@@ -1031,7 +1031,7 @@ enum Paths {
     }
 }
 
-@c(_CGPathGetTypeID) public func CGPathGetTypeID() -> UInt { 80 }
+@c(_CGPathGetTypeID) public func CGPathGetTypeID() -> UInt { TypeIDs.path }
 @c(_CGPathCreateMutable) public func CGPathCreateMutable() -> Ref { Paths.make() }
 @c(_CGPathCreateCopy) public func CGPathCreateCopy(_ path: Ref?) -> Ref? { Paths.state(path).map { Paths.make(path: $0.storage.path) } }
 @c(_CGPathCreateMutableCopy) public func CGPathCreateMutableCopy(_ path: Ref?) -> Ref? { CGPathCreateCopy(path) }
