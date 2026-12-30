@@ -565,7 +565,7 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
     @ObjCMethod("_perryPixelsShown")
     func pixelsShown() -> Bool { state.livePixels.map { $0.shown == $0.generation } ?? true }
     @ObjCMethod("contentsScale") func contentsScale() -> CGFloat { state.contentsScale }
-    @ObjCMethod("setContentsScale:") func setContentsScale(_ scale: CGFloat) { changed { state.contentsScale = scale } }
+    @ObjCMethod("setContentsScale:") func setContentsScale(_ scale: CGFloat) { change("contentsScale") { state.contentsScale = scale } }
     @ObjCMethod("contentsGravity") func contentsGravity() -> String { state.contentsGravity }
     @ObjCMethod("setContentsGravity:") func setContentsGravity(_ gravity: String) { changed { state.contentsGravity = gravity } }
     @ObjCMethod("contentsRect") func contentsRect() -> CGRect { state.contentsRect }
