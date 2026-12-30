@@ -62,7 +62,12 @@ enum CFRuntimeClasses {
     static func makeObjectClass() -> Class? {
         if let objectClass { return objectClass }
         guard let root = ObjC.getClass("NSObject"),
-              let cls = ObjC.allocateClassPair(root, "__NSCFType", 0) else { return nil }
+              let base = ObjC.allocateClassPair(root, "NSCFType", 0) else { return nil }
+        // PyObjC registers opaque signatures with NSCFType and installs
+        // methods independently on both names. An alias would install the
+        // same method twice on one class.
+        ObjC.registerClassPair(base)
+        guard let cls = ObjC.allocateClassPair(base, "__NSCFType", 0) else { return nil }
         let dealloc: @convention(c) (id, SEL) -> Void = { object, _ in
             if let finalize = CFRuntimeClasses.runtimeClass(of: object)?.pointee.finalize {
                 finalize(object)
