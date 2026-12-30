@@ -31,6 +31,45 @@ int main(void) {
         NSArray *gap = query(store, 1804900000, 1805200000);
         if ([gap count] != 2 || [[[gap firstObject] startDate] timeIntervalSince1970] != 1804923000 ||
             [[[gap objectAtIndex:1] startDate] timeIntervalSince1970] != 1805092200) return 10;
+
+        // Jan 5 is Wednesday. With Sunday as week start, the next
+        // active week begins Jan 16. Excluding Jan 17 still consumes a slot.
+        double jan5 = 1830661200, day = 86400;
+        NSArray *january = query(store, jan5 - 4 * day, jan5 + 27 * day);
+        if ([january count] != 4) return 11;
+        int offsets[] = {0, 11, 14, 25};
+        for (int i = 0; i < 4; ++i) {
+            EKEvent *event = [january objectAtIndex:i];
+            if ([[event startDate] timeIntervalSince1970] != jan5 + offsets[i] * day) return 12;
+        }
+        EKEvent *first = [january firstObject];
+        EKRecurrenceRule *weekly = [[first recurrenceRules] firstObject];
+        if ([weekly firstDayOfTheWeek] != 1 || [weekly interval] != 2 ||
+            [[weekly recurrenceEnd] occurrenceCount] != 5) return 13;
+        NSArray *days = [weekly daysOfTheWeek];
+        if ([days count] != 3) return 14;
+        int mask = 0;
+        for (int i = 0; i < 3; ++i) {
+            EKRecurrenceDayOfWeek *item = [days objectAtIndex:i];
+            long weekday = [item dayOfTheWeek];
+            if ([item weekNumber] || weekday < 1 || weekday > 7) return 15;
+            mask |= 1 << weekday;
+        }
+        if (mask != ((1 << 1) | (1 << 2) | (1 << 4))) return 16;
+
+        double feb2 = 1833080400;
+        NSArray *limited = query(store, feb2, feb2 + 14 * day);
+        if ([limited count] != 2 ||
+            [[[limited objectAtIndex:1] startDate] timeIntervalSince1970] != feb2 + 5 * day) return 17;
+        // Seek directly to a Wednesday well after the first active week.
+        double wed = 1893560400;
+        NSArray *later = query(store, wed, wed + 6 * day);
+        if ([later count] != 3) return 18;
+        int dates[] = {0, 1, 5};
+        for (int i = 0; i < 3; ++i) {
+            EKEvent *event = [later objectAtIndex:i];
+            if ([[event startDate] timeIntervalSince1970] != wed + dates[i] * day + 13 * 3600) return 19;
+        }
     }
     return 0;
 }

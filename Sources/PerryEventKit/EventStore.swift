@@ -203,6 +203,15 @@ open class EKRecurrenceEnd: NSObject {
     @ObjCMethod("endDate") func endDate() -> NSDate? { until.map { NSDate.date($0) } }
 }
 
+@ObjCClass("EKRecurrenceDayOfWeek")
+open class EKRecurrenceDayOfWeek: NSObject {
+    var weekday = 1
+
+    @ObjCMethod("init") public required override init() { super.init() }
+    @ObjCMethod("dayOfTheWeek") func dayOfTheWeek() -> Int { weekday }
+    @ObjCMethod("weekNumber") func weekNumber() -> Int { 0 }
+}
+
 @ObjCClass("EKRecurrenceRule")
 open class EKRecurrenceRule: NSObject {
     var rule: ICalendar.Rule?
@@ -217,7 +226,20 @@ open class EKRecurrenceRule: NSObject {
         end.until = rule.until?.timeIntervalSince1970
         return end
     }
-    @ObjCMethod("daysOfTheWeek") func daysOfTheWeek() -> NSArray? { nil }
+    @ObjCMethod("firstDayOfTheWeek") func firstDayOfTheWeek() -> Int {
+        guard let rule, rule.frequency == .weekly, rule.interval > 1 else { return 0 }
+        return rule.weekStart
+    }
+    @ObjCMethod("daysOfTheWeek") func daysOfTheWeek() -> NSArray? {
+        guard let rule, !rule.weekdays.isEmpty else { return nil }
+        let days = NSMutableArray.make()
+        for weekday in rule.weekdays {
+            let day = EKRecurrenceDayOfWeek()
+            day.weekday = weekday
+            days.add(day)
+        }
+        return days
+    }
     @ObjCMethod("daysOfTheMonth") func daysOfTheMonth() -> NSArray? { nil }
     @ObjCMethod("monthsOfTheYear") func monthsOfTheYear() -> NSArray? { nil }
     @ObjCMethod("weeksOfTheYear") func weeksOfTheYear() -> NSArray? { nil }
