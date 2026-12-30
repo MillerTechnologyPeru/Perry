@@ -19,6 +19,7 @@
 #include <limits.h>
 #include <linux/futex.h>
 #include <pthread.h>
+#include <sched.h>
 #include <semaphore.h>
 #include <signal.h>
 #include <stdatomic.h>
@@ -97,6 +98,34 @@ kern_return_t darwin_task_for_pid(mach_port_t task, int pid, mach_port_t *target
         return KERN_FAILURE;
     *target = TASK_PORT;
     return KERN_SUCCESS;
+}
+
+// Only the caller's own task is available by PID. A name lookup for
+// another process must fail rather than reporting our own audit token.
+kern_return_t darwin_task_name_for_pid(mach_port_t task, int pid, mach_port_t *target) DARWIN_SYMBOL(task_name_for_pid);
+kern_return_t darwin_task_name_for_pid(mach_port_t task, int pid, mach_port_t *target) {
+    if (!target || task != TASK_PORT)
+        return KERN_INVALID_ARGUMENT;
+    *target = 0;
+    return darwin_task_for_pid(task, pid, target);
+}
+
+// The target is a scheduling hint. Linux can yield to another runnable
+// thread but cannot select it or temporarily depress our priority.
+kern_return_t darwin_thread_switch(mach_port_t hint, int option, uint32_t milliseconds) DARWIN_SYMBOL(thread_switch);
+kern_return_t darwin_thread_switch(mach_port_t hint, int option, uint32_t milliseconds) {
+    (void)hint;
+    switch (option) {
+    case 0: // SWITCH_OPTION_NONE
+    case 1: // SWITCH_OPTION_DEPRESS
+        return sched_yield() == 0 ? KERN_SUCCESS : KERN_FAILURE;
+    case 2: { // SWITCH_OPTION_WAIT
+        struct timespec delay = {milliseconds / 1000, (milliseconds % 1000) * 1000000L};
+        return nanosleep(&delay, NULL) == 0 ? KERN_SUCCESS : KERN_ABORTED;
+    }
+    default:
+        return KERN_INVALID_ARGUMENT;
+    }
 }
 
 // The task's own port, as mach_task_self_ holds it.
