@@ -83,6 +83,25 @@ struct ShaderCompilerTests {
         #expect(text.contains("draw_vertex") && text.contains("draw_fragment"))
     }
 
+    @Test("Packed vector swizzles preserve scalar layout", .enabled(if: hasClang, "needs clang"))
+    func packedSwizzles() throws {
+        let source = """
+        using namespace metal;
+        static_assert(sizeof(packed_float3) == 3 * sizeof(float));
+        static_assert(alignof(packed_float4) == alignof(float));
+        fragment float4 packed_test() {
+            packed_float4 clip(1.0f, 2.0f, 3.0f, 4.0f);
+            clip.yx = clip.zw;
+            return float4(clip.xy, clip.rg);
+        }
+        """
+        let library = try ShaderCompiler.compile(source)
+        #expect(library.starts(with: Array("MTLB".utf8)))
+        #expect(throws: ShaderCompiler.Failure.self) {
+            try ShaderCompiler.compile(source.replacingOccurrences(of: "clip.yx", with: "clip.xx"))
+        }
+    }
+
     @Test("Macros and exact math are taken from the options", .enabled(if: hasClang, "needs clang"))
     func options() throws {
         let source = "#ifndef COUNT\n#error no count\n#endif\nusing namespace metal; kernel void k(device float *o [[buffer(0)]]) { o[COUNT] = sin(o[0]); }"
