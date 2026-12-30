@@ -555,7 +555,7 @@ open class NSWindow: NSResponder {
 
     /// A full-size content view extends under the toolbar. Installing it
     /// changes the layout rect without resizing the window or its content.
-    func chromeChanged() {
+    func chromeChanged(preservingFrame: Bool = false) {
         guard popoverMargin == 0 else { return }
         // The desktop menu first takes space at orderFront. Adding a toolbar
         // while loading a hidden window must not trigger a menu resize.
@@ -601,14 +601,18 @@ open class NSWindow: NSResponder {
             // gave the window, which it goes on counting from.
             let lowered = PointerWindow.placesUnknown ? delta - (menuStrip - appliedMenuStrip) : delta
             appliedMenuStrip = menuStrip
-            // The content view doesn't grow with the window even for the
-            // moment: a delegate that lays it out in -windowDidResize: reads
-            // its height (NetNewsWire's Subscribe window).
-            let content = contentView
-            let mask = content?.autoresizingMask ?? 0
-            content?.autoresizingMask = 0
-            place(CGRect(x: frame.minX, y: frame.minY - lowered, width: frame.width, height: frame.height + delta))
-            content?.autoresizingMask = mask
+            // SDL owns the outer frame during a full-screen transition.
+            // Hiding the menu gives its strip to the content inside that frame.
+            if !preservingFrame {
+                // The content view doesn't grow with the window even for the
+                // moment: a delegate that lays it out in -windowDidResize: reads
+                // its height (NetNewsWire's Subscribe window).
+                let content = contentView
+                let mask = content?.autoresizingMask ?? 0
+                content?.autoresizingMask = 0
+                place(CGRect(x: frame.minX, y: frame.minY - lowered, width: frame.width, height: frame.height + delta))
+                content?.autoresizingMask = mask
+            }
         }
         let contentHeight = frame.height - appliedChrome
         contentView?.setFrame(CGRect(x: 0, y: 0, width: frame.width, height: contentHeight))
@@ -1630,6 +1634,7 @@ open class NSWindow: NSResponder {
         if on {
             notify("windowWillEnterFullScreen:", Constants.NSWindowWillEnterFullScreenNotification)
             styleMask |= StyleMask.fullScreen
+            if menuBarView != nil { chromeChanged(preservingFrame: true) }
             if let sdlWindow { try? sdlWindow.setFullscreen(true) }
             else { frame = Screens.flip(Screens.display.bounds); contentResized() }
             notify("windowDidEnterFullScreen:", Constants.NSWindowDidEnterFullScreenNotification)
@@ -1637,6 +1642,7 @@ open class NSWindow: NSResponder {
             notify("windowWillExitFullScreen:", Constants.NSWindowWillExitFullScreenNotification)
             styleMask &= ~StyleMask.fullScreen
             if let sdlWindow { try? sdlWindow.setFullscreen(false) }
+            if menuBarView != nil { chromeChanged(preservingFrame: true) }
             notify("windowDidExitFullScreen:", Constants.NSWindowDidExitFullScreenNotification)
         }
     }

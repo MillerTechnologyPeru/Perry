@@ -123,6 +123,30 @@ reports:
     level: 2
     source: body
     notes: View shows Ctrl+Super+F for Enter Full Screen. Ctrl+F leaves the empty form unchanged. The combined shortcut sends the action but the window stays at its login size.
+  - pr: 1080
+    date: 2026-12-30
+    perry: "dac60918"
+    platform: macos
+    cpu: x86_64
+    app_version: "13.5.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "800x700"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: Under Xfwm the phone form fills the screen without a menu strip. On exit the window returns to 380 by 550 but the content remains cropped, as on the previous build.
 ---
 
 The Intel slice of the native macOS download from telegram.org (build
@@ -186,3 +210,19 @@ sent the full-screen action once. Xvfb showed the window moving to the
 screen origin while staying 380 by 550 pixels. The country selector still
 did not open in the initial test. No account details were supplied and
 authentication and messaging remain untested.
+
+
+## Full-screen menu in #1080
+
+The fixed size reported in #1079 was specific to bare Xvfb. With Xfwm
+running on Xvfb, Telegram 13.5.0 resized even on the previous build,
+but the in-window menu remained visible in full screen.
+
+In a fresh offline profile I opened the phone form and pressed Ctrl+Super+F.
+The form filled the 800 by 700 display without the menu strip. Pressing
+the shortcut again restored the original 380 by 550 window. On both
+builds the form remained cropped and the menu was missing after exit.
+On the updated build this was still visible after 42 seconds. A separate
+Intel AppKit fixture checked that the content view regains the menu strip
+on entry and gives it back on exit for two cycles. The fixture checks
+geometry only. I did not sign in or test messaging.
