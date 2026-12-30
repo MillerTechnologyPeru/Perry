@@ -1131,15 +1131,18 @@ open class NSAlert: NSObject {
         let quiet = getenv("PERRY_APPKIT_QUIET_ALERTS") != nil && titles.count <= 1
         guard !quiet, SDLSession.start() else { return 1000 }
         let flags: MessageBoxFlags = style == 2 ? .error : style == 1 ? .information : .warning
-        let message = Self.wrapped(informativeText)
+        // Window decorations may be absent or truncate the title. Keep
+        // the complete alert, including the error itself, in the body.
+        let title = DesktopMenus.appName
+        let message = Self.wrapped([messageText, informativeText].filter { !$0.isEmpty }.joined(separator: "\n\n"))
         guard !titles.isEmpty else {
-            try? SDL.showSimpleMessageBox(flags: flags, title: messageText, message: message, window: Windows.key?.sdlWindow)
+            try? SDL.showSimpleMessageBox(flags: flags, title: title, message: message, window: Windows.key?.sdlWindow)
             return 1000
         }
         let cancel = titles.firstIndex { $0 == "Cancel" }
         let chosen: Int??
         do {
-            chosen = try SDL.showMessageBox(flags: flags, title: messageText, message: message, buttons: titles,
+            chosen = try SDL.showMessageBox(flags: flags, title: title, message: message, buttons: titles,
                                             escapeIndex: cancel, window: Windows.key?.sdlWindow)
         } catch {
             appKitWarning("alert: not shown: \(error)")
