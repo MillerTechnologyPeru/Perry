@@ -482,6 +482,27 @@ reports:
     level: 3
     source: body
     notes: The Imported Calendar checkbox appeared immediately below On My Computer. Checking it and closing Preferences displayed five events without scrolling.
+  - pr: 1101
+    date: 2026-12-30
+    perry: "63456763"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_EVENTKIT_ICS=<absolute path to a local .ics file>"
+      - "TZ=America/New_York"
+    level: 3
+    source: body
+    notes: Reopening the pinned agenda showed daily and weekly meetings through their inclusive UNTIL dates. Both detail popovers showed the correct repeat end date. Import remains read-only.
 ---
 
 ## December 29
@@ -819,3 +840,20 @@ After resizing, On My Computer and Imported Calendar each occupied
 The agenda showed five events across December 30 through January 2,
 including the daily and weekly meetings from #1095. The calendar
 remains a read-only snapshot.
+
+## Recurring meetings with end dates (#1101)
+
+I imported a local calendar with a daily Standup ending January 1
+and a weekly Studio review ending December 31. I tested offline with
+the imported calendar selected. The pinned agenda could initially
+show a blank area below its heading, so I closed and reopened it
+from the status item.
+
+The agenda showed Standup and Planning on December 30. December 31
+showed only Studio review because Standup excluded that date.
+The final Standup appeared at 9:30 AM on January 1. The two detail
+popovers displayed the respective repeat end dates.
+
+Import remains read-only. Daily and weekly rules accept either COUNT
+or UNTIL. Expansion is limited to 512 candidate dates per series and
+8,192 per snapshot. Open-ended rules and detached overrides are skipped.
