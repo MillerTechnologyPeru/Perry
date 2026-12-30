@@ -297,6 +297,29 @@ reports:
     level: 4
     source: body
     notes: Escape returned keyboard focus to the reader after Add Feed. Command-N reopened the dialog and keyboard navigation displayed an article without a focus workaround.
+  - pr: 1098
+    date: 2026-12-30
+    perry: "2a1053c1"
+    platform: macos
+    cpu: x86_64
+    app_version: "7.2.1"
+    hardware: x86_64 cloud VM
+    resolution: "1600x1000"
+    os: Debian 13
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_URL_TRACE=1"
+      - "NO_PROXY=127.0.0.1,192.0.2.1"
+    level: 4
+    source: body
+    notes: Return submitted the Add Feed URL. The new subscription and its article remained available after restarting with the feed XML offline.
 ---
 
 The earlier x86_64 runs use the release from GitHub, a universal binary, in the
@@ -411,3 +434,20 @@ I then pressed Tab and Down. The reader displayed the body of
 “Library extends weekend hours” and the unread count fell to two.
 The subscription list still contained one feed. The Preferences issue
 from #1087 remains open.
+
+## Subscribing from the keyboard (#1098)
+
+I opened Add Feed with Command-N and typed a second RSS URL on the
+isolated test network. Previously Return left the dialog open and the
+server received no request until I clicked Add. With the updated build,
+Return fetched studio.xml once. Studio news appeared in the sidebar
+and All Unread increased from three to four.
+
+I quit, removed studio.xml from the local server and reopened the same
+profile. On My Mac was collapsed and the toolbar partly covered the
+first row. After expanding the account and selecting Studio news,
+I clicked its one article. The reading pane showed “Studio opens Friday”
+and the complete body without fetching the feed again. Subscriptions.opml
+contained each feed once and SQLite's integrity check passed.
+
+The Preferences crash from #1087 remains unresolved.
