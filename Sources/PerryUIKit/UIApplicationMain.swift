@@ -145,6 +145,7 @@ struct SceneManifest {
         }
         var configurations: [String: [Entry]] = [:]
         let roles = [SessionRoles.UIWindowSceneSessionRoleApplication,
+                     SessionRoles.UIWindowSceneSessionRoleExternalDisplay,
                      SessionRoles.UIWindowSceneSessionRoleExternalDisplayNonInteractive]
         if let byRole = manifest.object(forKey: "UISceneConfigurations")?.as(NSDictionary.self) {
             for role in roles {
