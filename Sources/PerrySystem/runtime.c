@@ -60,8 +60,11 @@ int *darwin_NSGetArgc(void) { return &program_argc; }
 char ***darwin_NSGetArgv(void) DARWIN_SYMBOL(_NSGetArgv);
 char ***darwin_NSGetArgv(void) { return &program_argv; }
 
+// The loader's envp is a startup snapshot next to argv. libSystem's
+// setenv, unsetenv and putenv use libc, which can replace the entire
+// vector. Node workers enumerate this slot before looking up each key.
 char ***darwin_NSGetEnviron(void) DARWIN_SYMBOL(_NSGetEnviron);
-char ***darwin_NSGetEnviron(void) { return &local_environ; }
+char ***darwin_NSGetEnviron(void) { return &environ; }
 
 const char **darwin_NSGetProgname(void) DARWIN_SYMBOL(_NSGetProgname);
 const char **darwin_NSGetProgname(void) { return &local_progname; }
