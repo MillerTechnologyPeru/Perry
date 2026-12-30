@@ -44,9 +44,19 @@ private func fail(_ code: Int, _ error: UnsafeMutablePointer<UnsafeMutableRawPoi
     return 0
 }
 
-/// The jobs running, by label, with their process IDs.
+private struct JobKey: Hashable {
+    let system: Bool
+    let label: String
+}
+
+@ObjCWrapper("NSNumber")
+class LaunchdNumber: NSObject {
+    @ObjCClassMethod("numberWithInt:") static func pid(_ value: Int32) -> LaunchdNumber
+}
+
+/// The jobs running in each domain, by label, with their process IDs.
 private enum Jobs {
-    nonisolated(unsafe) static var running: [String: pid_t] = [:]
+    nonisolated(unsafe) static var running: [JobKey: pid_t] = [:]
     nonisolated(unsafe) static var lock: UnsafeMutablePointer<pthread_mutex_t> = {
         let lock = UnsafeMutablePointer<pthread_mutex_t>.allocate(capacity: 1)
         pthread_mutex_init(lock, nil)
@@ -66,7 +76,7 @@ private func isSystem(_ domain: UnsafeMutableRawPointer?) -> Bool {
 
 /// Runs the program and reaps it when it exits, so that the job is no longer
 /// found by its label. False if there was nothing to start it with.
-private func start(label: String, arguments: [String], program: String, environment: [String: String]?, directory: String?) {
+private func start(label: JobKey, arguments: [String], program: String, environment: [String: String]?, directory: String?) {
     var cArguments: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) } + [nil]
     defer { cArguments.forEach { free($0) } }
     var cEnvironment: [UnsafeMutablePointer<CChar>?]?
@@ -92,7 +102,7 @@ private func start(label: String, arguments: [String], program: String, environm
         ?? posix_spawn(&pid, program, &actions, nil, &cArguments, environ)
     guard status == 0 else { return }          // launchd takes the job even if it can't start it
     Jobs.locked { Jobs.running[label] = pid }
-    final class Reaper { let label: String; let pid: pid_t; init(_ label: String, _ pid: pid_t) { (self.label, self.pid) = (label, pid) } }
+    final class Reaper { let label: JobKey; let pid: pid_t; init(_ label: JobKey, _ pid: pid_t) { (self.label, self.pid) = (label, pid) } }
     let reaper = Unmanaged.passRetained(Reaper(label, pid))
     var thread = pthread_t()
     pthread_create(&thread, nil, { argument in
@@ -103,6 +113,19 @@ private func start(label: String, arguments: [String], program: String, environm
         return nil
     }, reaper.toOpaque())
     pthread_detach(thread)
+}
+
+/// Copy the active jobs in this domain. Build the Objective-C objects
+/// after releasing the lock used by the process reapers.
+@c(_SMCopyAllJobDictionaries)
+public func SMCopyAllJobDictionaries(_ domain: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+    let system = isSystem(domain)
+    let snapshot = Jobs.locked { Jobs.running }
+    let jobs = NSMutableArray.empty()
+    for (key, pid) in snapshot where key.system == system {
+        jobs.add(NSMutableDictionary.of([("Label", NSObject.string(key.label)), ("PID", LaunchdNumber.pid(pid))]))
+    }
+    return ObjCRuntime.retain(jobs.objcObject)
 }
 
 /// Boolean SMJobSubmit(CFStringRef domain, CFDictionaryRef job,
@@ -132,7 +155,7 @@ public func SMJobSubmit(_ domain: UnsafeMutableRawPointer?, _ job: UnsafeMutable
         }
     }
     let directory = dictionary.object("WorkingDirectory").flatMap { $0.isString ? $0.stringValue : nil }
-    start(label: label.stringValue, arguments: arguments, program: program, environment: environment, directory: directory)
+    start(label: JobKey(system: isSystem(domain), label: label.stringValue), arguments: arguments, program: program, environment: environment, directory: directory)
     return 1
 }
 
@@ -145,10 +168,11 @@ public func SMJobRemove(_ domain: UnsafeMutableRawPointer?, _ label: UnsafeMutab
                         _ error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> UInt8 {
     error?.pointee = nil
     if isSystem(domain), authorization == nil { return fail(Launchd.notPermitted, error) }
-    guard let label, let pid = Jobs.locked({ Jobs.running[String(objCArgument: label)] }) else { return 1 }
+    guard let label else { return 1 }
+    let name = JobKey(system: isSystem(domain), label: String(objCArgument: label))
+    guard let pid = Jobs.locked({ Jobs.running[name] }) else { return 1 }
     kill(pid, SIGTERM)
     if wait != 0 {
-        let name = String(objCArgument: label)
         var waited = 0
         while Jobs.locked({ Jobs.running[name] }) == pid, waited < 5_000 {
             usleep(10_000)
