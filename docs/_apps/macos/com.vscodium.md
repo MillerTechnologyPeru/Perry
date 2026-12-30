@@ -348,6 +348,34 @@ reports:
     level: 3
     source: body
     notes: The editor saved UTF-8 text but still showed Plan after an external write changed it to Rivers. A separate watcher test now discards events from reused descriptors.
+  - pr: 1089
+    date: 2026-12-30
+    perry: "7f02dcb1"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "index.html"
+    level: 3
+    source: body
+    notes: VSCodium saved UTF-8 text. A write from another process changed the file to Rivers while the open tab still displayed Plan. Startup and automatic reload remain intermittent.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -554,3 +582,25 @@ The separate Intel kqueue_vnode_reuse fixture reproduced a stale write
 notification between replacing a descriptor and registering a new watch.
 The updated runtime discarded writes from the old inode and from a closed
 descriptor. This test does not establish the cause of the editor timeout.
+
+## Shared memory and graphics buffers in #1089
+
+I ran the x86_64 build in an isolated network with a fresh profile using
+`Scripts/test-vscodium.py --reload`. The editor opened index.html in Restricted
+Mode. Command-S saved the appended line and preserved Café on disk. After
+an in-place write changed Plan to Rivers, the tab still showed Plan at the
+20-second timeout. The test stopped before the atomic replacement.
+
+In 31 samples of the main process during that run, the highest count of
+open `perry-memory-entry` descriptors was 28. The last sample had seven.
+A prior diagnostic run reached 832. The runs spent different amounts of
+time in startup, so these counts are observations from separate sessions.
+
+The Intel memory-entry fixture checked that releasing the last right
+prevents another mapping while existing views still share writes. It
+also created and released 20,000 entries. With a limit of 56 descriptors,
+the IOSurface fixture cycled through 256 temporary surfaces while keeping
+one live port readable. Both fixtures failed before their respective fixes.
+
+A second fresh profile timed out waiting for HTML extension activation
+before the save test could begin.
