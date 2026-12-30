@@ -60,6 +60,25 @@ open class NSResponder: NSObject {
         }
         return nil
     }
+    // As in Darwin AppKit, a base responder has no state of its own.
+    // A subclass can call super before writing its own values to the coder.
+    @ObjCMethod("encodeRestorableStateWithCoder:")
+    func encodeRestorableState(with coder: NSObject?) {}
+
+    @ObjCMethod("encodeRestorableStateWithCoder:backgroundQueue:")
+    func encodeRestorableState(with coder: NSObject?, backgroundQueue queue: NSObject?) {
+        Send.void(objcObject, "encodeRestorableStateWithCoder:", coder?.objcObject)
+    }
+
+    @ObjCMethod("restoreStateWithCoder:")
+    func restoreState(with coder: NSObject?) {}
+
+    @ObjCClassMethod("restorableStateKeyPaths")
+    static func restorableStateKeyPaths() -> NSObject { NSMutableArray.of([]) }
+
+    @ObjCClassMethod("allowedClassesForRestorableStateKeyPath:")
+    static func allowedClasses(forRestorableStateKeyPath path: String?) -> NSObject { NSMutableArray.of([]) }
+
     /// Windows aren't restored at launch, so there is no state to save.
     @ObjCMethod("invalidateRestorableState") func invalidateRestorableState() {}
 
