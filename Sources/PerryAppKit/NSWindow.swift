@@ -833,6 +833,13 @@ open class NSWindow: NSResponder {
     /// Mac OS X 10.4 to 10.6's resolution independence, which no release
     /// turned on: points are pixels. Chess scales its OpenGL viewport by it.
     @ObjCMethod("userSpaceScaleFactor") func userSpaceScaleFactor() -> CGFloat { 1 }
+    // Perry tracks only its own windows, all on a single desktop.
+    // Follow NSApplication.orderedWindows, omitting ordered-out windows.
+    @ObjCClassMethod("windowNumbersWithOptions:")
+    static func windowNumbers(withOptions options: UInt) -> NSObject {
+        NSMutableArray.of(Windows.all.reversed().filter { $0.isVisible() }.map { NSNumber.make(integer: $0.windowNumber) })
+    }
+
     @ObjCMethod("windowNumber") func windowWindowNumber() -> Int { windowNumber }
     @ObjCMethod("deviceDescription") func deviceDescription() -> NSObject { NSScreen.mainScreen()?.deviceDescription() ?? NSMutableDictionary.empty() }
 
