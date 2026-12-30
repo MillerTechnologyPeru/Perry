@@ -656,8 +656,11 @@ open class NSTextField: NSControl {
     @ObjCMethod("initWithFrame:")
     public required init(frame: CGRect) { super.init(frame: frame) }
 
-    static func make(_ text: String?, editable: Bool, wrapping: Bool = false) -> NSTextField {
-        let field = NSTextField(frame: CGRect(x: 0, y: 0, width: 200, height: 22))
+    private static func make(_ cls: ObjCClass, _ text: String?, editable: Bool, wrapping: Bool = false) -> NSTextField? {
+        let frame = CGRect(x: 0, y: 0, width: 200, height: 22)
+        guard let allocated = Send.object(cls.pointer, "alloc"),
+              let initialized = Send.initWithFrame(allocated, frame),
+              let field = NSObject(objcObject: initialized, ownership: .adopt).as(NSTextField.self) else { return nil }
         field.text = text ?? ""
         if !editable, let cell = field.fieldCell {
             (cell.editable, cell.selectable, cell.bezeled, cell.bordered, cell.drawsBackground) = (false, false, false, false, false)
@@ -668,16 +671,19 @@ open class NSTextField: NSControl {
         return field
     }
 
-    @ObjCClassMethod("labelWithString:") static func label(string: String?) -> NSTextField { make(string, editable: false) }
-    @ObjCClassMethod("wrappingLabelWithString:") static func wrappingLabel(string: String?) -> NSTextField { make(string, editable: false, wrapping: true) }
+    @ObjCClassMethod("labelWithString:")
+    static func label(_ cls: ObjCClass, string: String?) -> NSTextField? { make(cls, string, editable: false) }
+    @ObjCClassMethod("wrappingLabelWithString:")
+    static func wrappingLabel(_ cls: ObjCClass, string: String?) -> NSTextField? { make(cls, string, editable: false, wrapping: true) }
     @ObjCClassMethod("labelWithAttributedString:")
-    static func label(attributedString: NSObject?) -> NSTextField {
-        let field = make(nil, editable: false)
+    static func label(_ cls: ObjCClass, attributedString: NSObject?) -> NSTextField? {
+        guard let field = make(cls, nil, editable: false) else { return nil }
         field.setAttributedStringValue(attributedString)
         field.sizeToFit()
         return field
     }
-    @ObjCClassMethod("textFieldWithString:") static func textField(string: String?) -> NSTextField { make(string, editable: true) }
+    @ObjCClassMethod("textFieldWithString:")
+    static func textField(_ cls: ObjCClass, string: String?) -> NSTextField? { make(cls, string, editable: true) }
 
     @ObjCMethod("isEditable") func isEditable() -> Bool { fieldCell?.editable ?? false }
     @ObjCMethod("setEditable:") func setEditable(_ value: Bool) { fieldCell?.editable = value }
