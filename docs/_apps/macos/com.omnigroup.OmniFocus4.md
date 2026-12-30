@@ -209,6 +209,27 @@ reports:
     level: 2
     source: body
     notes: Shift-Left highlighted two characters in the account name. Cut copied just those characters and Paste restored the text. Tested offline without submitting the form.
+  - pr: 1123
+    date: 2026-12-30
+    perry: "114f66bb"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.9.3"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<flat runtime with local WidgetCenter test build>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: Option-Shift-Left selected the final word in Set Up. Cut and Paste preserved the selection text. Tested offline without submitting the form.
 ---
 
 ### 4.9.3
@@ -341,3 +362,15 @@ X11 display. Command-V restored `sample` and Command-Q exited cleanly.
 
 This check covers editing in the setup form. I did not submit the form,
 start a trial or test task editing.
+
+### 4.9.3 word selection (#1123)
+
+In a fresh offline profile I opened Set Up with the WidgetCenter test
+build from #1030. I typed `sample project` into the account name field
+and pressed Option-Shift-Left. The previous build highlighted only
+the final `t`. The updated build highlighted `project`. After Command-X,
+a second process read `project` from the private X11 clipboard. Command-V
+restored the original text. I quit without submitting the form.
+
+This covers keyboard editing in setup. Sign-in, trial activation and
+task editing remain untested.
