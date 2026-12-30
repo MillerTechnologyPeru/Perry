@@ -928,3 +928,28 @@ extension FileManagers {
         return Date(timeIntervalSince1970: Double(seconds) + Double(nanoseconds) / 1e9)
     }
 }
+
+#if arch(x86_64)
+/// Initialize the guest's resilient Swift URL using its own Foundation overlay.
+@_cdecl("perry_foundation_directory_url")
+func swiftDirectoryURL(_ result: id, _ directory: UInt, _ domain: UInt, _ create: Bool,
+                       _ initialize: @convention(c) (id, id, id) -> Void,
+                       _ convert: UnsafeMutablePointer<id?>) -> id? {
+    let library = "/usr/lib/swift/libswiftFoundation.dylib"
+    guard let lookup = BundleLoading.lookupSymbol,
+          let fromURL = lookup(library, "_$s10Foundation3URLV36_unconditionallyBridgeFromObjectiveCyACSo5NSURLCSgFZ") else {
+        foundationFatal("Swift directory lookup needs the Foundation URL bridge")
+    }
+    let manager = NSFileManager(objcObject: FileManagers.defaultManager, ownership: .retain)
+    var error: id?
+    guard let url = manager.url(for: directory, in: domain, appropriateFor: nil, create: create, error: &error) else {
+        guard let error, let bridge = lookup(library, "_$s10Foundation22_convertNSErrorToErrorys0E0_pSo0C0CSgF") else {
+            foundationFatal("Swift directory lookup needs the Foundation error bridge")
+        }
+        convert.pointee = bridge
+        return error
+    }
+    withExtendedLifetime(url) { initialize(fromURL, result, url.objcObject) }
+    return nil
+}
+#endif

@@ -608,6 +608,10 @@ open class NSDocument: NSObject {
             }
         }
     }
+    /// Writes run synchronously here. There is no interaction lock to
+    /// release when a document finishes preparing its data for a save.
+    @ObjCMethod("unblockUserInteraction") func unblockUserInteraction() {}
+
     @ObjCMethod("revertDocumentToSaved:") func revertDocumentToSaved(_ sender: NSObject?) {}
     @ObjCMethod("validateUserInterfaceItem:") func validateUserInterfaceItem(_ item: NSObject?) -> Bool { true }
     @ObjCMethod("validateMenuItem:") func validateMenuItem(_ item: NSObject?) -> Bool { true }
