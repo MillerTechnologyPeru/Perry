@@ -152,6 +152,15 @@ enum MetalHeader {
         for op in ["==", "!=", "<", ">", "<=", ">=", "&&", "||"] {
             out += "PERRY_INLINE friend vec<bool, \(n)> operator\(op)(vec a, vec b) { return vec<bool, \(n)>(\(each { "bool(a.v[\($0)] \(op) b.v[\($0)])" })); }\n"
         }
+        swizzles(n, packed: false, &out)
+        out += "};\n"
+    }
+
+    /// Packed vectors store individual scalars. Read those fields by name
+    /// so a swizzle never requires aligned vector storage or extra padding.
+    private static func swizzles(_ n: Int, packed: Bool, _ out: inout String) {
+        let fields = Array("xyzw")
+        func lane(_ i: Int) -> String { packed ? String(fields[i]) : "v[\(i)]" }
         for letters in [Array("xyzw"), Array("rgba")] {
             var picks: [[Int]] = [[]]
             for _ in 1...4 {
@@ -159,10 +168,14 @@ enum MetalHeader {
                 for pick in picks {
                     let name = String(pick.map { letters[$0] }), k = pick.count
                     let type = k == 1 ? "T" : "vec<T, \(k)>"
-                    let get = k == 1 ? "v[\(pick[0])]" : "\(type)(__builtin_shufflevector(v, v, \(pick.map(String.init).joined(separator: ", "))))"
+                    if packed && k == 1 && letters == fields { continue }
+                    let get: String
+                    if k == 1 { get = lane(pick[0]) }
+                    else if packed { get = "\(type)(\(pick.map(lane).joined(separator: ", ")))" }
+                    else { get = "\(type)(__builtin_shufflevector(v, v, \(pick.map(String.init).joined(separator: ", "))))" }
                     out += "PERRY_INLINE \(type) _g\(name)() const { return \(get); } "
                     if Set(pick).count == k {
-                        let set = k == 1 ? "v[\(pick[0])] = a;" : pick.enumerated().map { "v[\($0.element)] = a.v[\($0.offset)];" }.joined(separator: " ")
+                        let set = k == 1 ? "\(lane(pick[0])) = a;" : pick.enumerated().map { "\(lane($0.element)) = a.v[\($0.offset)];" }.joined(separator: " ")
                         out += "PERRY_INLINE void _s\(name)(\(type) a) { \(set) } __declspec(property(get = _g\(name), put = _s\(name))) \(type) \(name);\n"
                     } else {
                         out += "__declspec(property(get = _g\(name))) \(type) \(name);\n"
@@ -170,7 +183,12 @@ enum MetalHeader {
                 }
             }
         }
-        out += "};\n"
+    }
+
+    private static func packedSwizzles(_ n: Int) -> String {
+        var text = ""
+        swizzles(n, packed: true, &text)
+        return text
     }
 
     /// Vectors with the size and alignment of their elements.
@@ -178,15 +196,18 @@ enum MetalHeader {
     template<class T> struct packed_vec<T, 2> { T x, y;
     PERRY_INLINE packed_vec() = default; PERRY_INLINE packed_vec(vec<T, 2> a) : x(a.v[0]), y(a.v[1]) {} PERRY_INLINE packed_vec(T a, T b) : x(a), y(b) {}
     PERRY_INLINE operator vec<T, 2>() const { return vec<T, 2>(x, y); }
-    PERRY_INLINE T operator[](size_t i) const { return (&x)[i]; } PERRY_INLINE T &operator[](size_t i) { return (&x)[i]; } };
+    PERRY_INLINE T operator[](size_t i) const { return (&x)[i]; } PERRY_INLINE T &operator[](size_t i) { return (&x)[i]; }
+    \(packedSwizzles(2))};
     template<class T> struct packed_vec<T, 3> { T x, y, z;
     PERRY_INLINE packed_vec() = default; PERRY_INLINE packed_vec(vec<T, 3> a) : x(a.v[0]), y(a.v[1]), z(a.v[2]) {} PERRY_INLINE packed_vec(T a, T b, T c) : x(a), y(b), z(c) {}
     PERRY_INLINE operator vec<T, 3>() const { return vec<T, 3>(x, y, z); }
-    PERRY_INLINE T operator[](size_t i) const { return (&x)[i]; } PERRY_INLINE T &operator[](size_t i) { return (&x)[i]; } };
+    PERRY_INLINE T operator[](size_t i) const { return (&x)[i]; } PERRY_INLINE T &operator[](size_t i) { return (&x)[i]; }
+    \(packedSwizzles(3))};
     template<class T> struct packed_vec<T, 4> { T x, y, z, w;
     PERRY_INLINE packed_vec() = default; PERRY_INLINE packed_vec(vec<T, 4> a) : x(a.v[0]), y(a.v[1]), z(a.v[2]), w(a.v[3]) {} PERRY_INLINE packed_vec(T a, T b, T c, T d) : x(a), y(b), z(c), w(d) {}
     PERRY_INLINE operator vec<T, 4>() const { return vec<T, 4>(x, y, z, w); }
-    PERRY_INLINE T operator[](size_t i) const { return (&x)[i]; } PERRY_INLINE T &operator[](size_t i) { return (&x)[i]; } };
+    PERRY_INLINE T operator[](size_t i) const { return (&x)[i]; } PERRY_INLINE T &operator[](size_t i) { return (&x)[i]; }
+    \(packedSwizzles(4))};
 
     """
 
