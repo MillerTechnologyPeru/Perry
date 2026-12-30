@@ -6,6 +6,14 @@ static NSEvent *key(NSString *text, unsigned long flags, unsigned short code) {
                            isARepeat:NO keyCode:code];
 }
 
+static void typeDate(NSDatePicker *picker, const char *text) {
+    NSString *digits[] = {@"0", @"1", @"2", @"3", @"4", @"5", @"6", @"7", @"8", @"9"};
+    for (; *text; ++text) {
+        NSString *character = *text == '-' ? @"-" : *text == '\b' ? @"\177" : digits[*text - '0'];
+        [picker keyDown:key(character, 0, 0)];
+    }
+}
+
 int main(void) {
     [NSApplication sharedApplication];
     NSDatePicker *picker = [NSDatePicker new];
@@ -38,5 +46,17 @@ int main(void) {
     [picker keyDown:select];
     [picker keyDown:key(@"\177", 0, 51)];
     if ([[picker dateValue] timeIntervalSince1970] != leapDay) return 3;
+    typeDate(picker, "2024-03-01");
+    if ([[picker dateValue] timeIntervalSince1970] != leapDay + 86400) return 4;
+    typeDate(picker, "2023-02-29");
+    if ([[picker dateValue] timeIntervalSince1970] != leapDay + 86400) return 5;
+    typeDate(picker, "02-29-2024");
+    if ([[picker dateValue] timeIntervalSince1970] != leapDay) return 6;
+    typeDate(picker, "2024-");
+    [picker keyDown:select];
+    typeDate(picker, "03-01-2024");
+    if ([[picker dateValue] timeIntervalSince1970] != leapDay + 86400) return 7;
+    typeDate(picker, "0228-\b\b-29-2024");
+    if ([[picker dateValue] timeIntervalSince1970] != leapDay) return 8;
     return 0;
 }
