@@ -544,6 +544,34 @@ reports:
     level: 3
     source: body
     notes: Compare displayed both versions and preserved the external file after a completed save. A separate overlapping save overwrote an external edit.
+  - pr: 1137
+    date: 2026-12-30
+    perry: "984fa503"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "notes.txt"
+    level: 3
+    source: body
+    notes: Conflict comparison preserved the external file. Two initial saves stalled and an untouched document missed an external update.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -929,3 +957,30 @@ external change was lost. Another fresh profile timed out after 60
 seconds on its first save. The new mode distinguishes these cases
 from comparison after a completed save. It leaves the original test
 available to reproduce the overlap.
+
+## File notification bursts and save conflicts (#1137)
+
+I ran the x86_64 build of VSCodium 1.143.17232 offline in separate
+profiles using the display and launch options from #1136. With the
+updated runtime, the first save in `--compare` reached disk in 9 seconds.
+The unsaved badge cleared in 18.1 seconds. Compare showed External
+version on the left and Plan with SavedLocal on the right. The external
+UTF-8 file stayed intact.
+
+In a separate diagnostic run before this change, the guest saw the same
+28-byte length and nanosecond modification time as the host after the
+external edit. The warning appeared on that run. This does not explain
+the overwrite seen in #1136.
+
+The Intel `kqueue_vnode_burst` test isolated a separate notification
+problem. After 160 alternating writes and permission changes followed by
+a rename, the previous runtime reported only the first batch of changes.
+A one-shot watch then disappeared before the rename could be delivered.
+The updated runtime reports write, attribute and rename together for
+both one-shot and reusable watches. Ten consecutive runs passed.
+
+Two fresh `--plain-text --reload` runs timed out after 60 seconds waiting
+for the initial save. The disk file still contained Plan and Café.
+In a separate check I skipped the local save and changed Plan to Rivers
+12 seconds after the document appeared. The editor still showed Plan
+after the 20-second reload window. Live reload remains unreliable.
