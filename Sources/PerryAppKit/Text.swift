@@ -831,6 +831,11 @@ open class NSMutableParagraphStyle: NSParagraphStyle {
 /// Applies the shadow to the current graphics state.
 @ObjCClass("NSShadow")
 open class NSShadow: NSObject {
+    @ObjCClassMethod("shadow")
+    static func shadow(_ cls: ObjCClass) -> NSShadow? {
+        cls.object.allocated().initialized().as(NSShadow.self)
+    }
+
     var offset = CGSize.zero
     var blurRadius: CGFloat = 0
     var color: NSObject? = NSColor(white: 0, alpha: 1.0 / 3)

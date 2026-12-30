@@ -2575,6 +2575,24 @@ enum SystemImages {
             return path
         }
         switch name {
+        case "NSIconViewTemplate":
+            return { rect in
+                NSColor.labelColor().setFill()
+                for y in [rect.minY + 2, rect.midY + 1] {
+                    for x in [rect.minX + 2, rect.midX + 1] {
+                        let tile = CGRect(x: x, y: y, width: rect.width / 2 - 3, height: rect.height / 2 - 3)
+                        NSBezierPath.bezierPath(roundedRect: tile, xRadius: 1, yRadius: 1).fill()
+                    }
+                }
+            }
+        case "NSListViewTemplate":
+            return { rect in
+                NSColor.labelColor().setFill()
+                for y in [rect.minY + 3, rect.midY, rect.maxY - 3] {
+                    NSBezierPath.bezierPath(rect: CGRect(x: rect.minX + 1, y: y - 1, width: 2, height: 2)).fill()
+                    stroke(line([CGPoint(x: rect.minX + 6, y: y), CGPoint(x: rect.maxX - 1, y: y)]), width: 1.5)
+                }
+            }
         case "NSActionTemplate", "ellipsis.circle":
             // Three dots in a circle.
             return { rect in
