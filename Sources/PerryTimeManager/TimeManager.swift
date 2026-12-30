@@ -22,7 +22,7 @@ private typealias TimerProcedure = @convention(c) (UnsafeMutableRawPointer?) -> 
 private let timeTasks = Mutex<[UInt: TimeManagerTask]>([:])
 
 private func install(_ record: UnsafeMutableRawPointer?, extended: Bool) -> Int16 {
-    guard let record else { return MacError.parameter.osErr }
+    guard let record else { return Int16(truncatingIfNeeded: MacError.parameter.code) }
     let address = UInt(bitPattern: record)
     let task = TimeManagerTask(extended: extended) { _ in
         guard let record = UnsafeMutableRawPointer(bitPattern: address),
@@ -69,7 +69,7 @@ public func InsXTime(_ record: UnsafeMutableRawPointer?) -> Int16 {
 /// is installed as a plain task.
 @c(_PrimeTime)
 public func PrimeTime(_ record: UnsafeMutableRawPointer?, _ count: Int32) -> Int16 {
-    guard let record else { return MacError.parameter.osErr }
+    guard let record else { return Int16(truncatingIfNeeded: MacError.parameter.code) }
     var task = timeTasks.withLock { $0[UInt(bitPattern: record)] }
     if task == nil {
         _ = install(record, extended: false)
@@ -83,7 +83,7 @@ public func PrimeTime(_ record: UnsafeMutableRawPointer?, _ count: Int32) -> Int
 /// of its time in tmCount: milliseconds, or negative microseconds.
 @c(_RemoveTimeTask)
 public func RemoveTimeTask(_ record: UnsafeMutableRawPointer?) -> Int16 {
-    guard let record else { return MacError.parameter.osErr }
+    guard let record else { return Int16(truncatingIfNeeded: MacError.parameter.code) }
     let task = timeTasks.withLock { $0.removeValue(forKey: UInt(bitPattern: record)) }
     let left = task?.remove() ?? 0
     record.storeBytes(of: left, toByteOffset: TMTaskRecord.count, as: Int32.self)

@@ -335,6 +335,47 @@ public func CGDirectDisplayCopyCurrentMetalDevice(_ display: UInt32) -> Ref? { n
 
 // MARK: - Display modes
 
+/// Window Server mode indices follow the same desktop-first order as
+/// CGDisplayCopyAllDisplayModes.
+@c(_CGSGetCurrentDisplayMode)
+public func CGSGetCurrentDisplayMode(_ display: UInt32, _ index: UnsafeMutablePointer<Int32>?) -> Int32 {
+    guard display == mainDisplay, let index else { return illegalArgument }
+    index.pointee = 0
+    return success
+}
+
+@c(_CGSGetNumberOfDisplayModes)
+public func CGSGetNumberOfDisplayModes(_ display: UInt32, _ count: UnsafeMutablePointer<Int32>?) -> Int32 {
+    guard display == mainDisplay, let count else { return illegalArgument }
+    count.pointee = Int32(Displays.all.count)
+    return success
+}
+
+/// The legacy 212-byte descriptor ends with a float backing scale, even
+/// in 64-bit programs. The CGFloat variant has room for a double.
+@c(_CGSGetDisplayModeDescriptionOfLength)
+public func CGSGetDisplayModeDescriptionOfLength(_ display: UInt32, _ index: Int32,
+                                                 _ buffer: UnsafeMutableRawPointer?, _ length: Int32) -> Int32 {
+    guard display == mainDisplay, let buffer, length >= 212 else { return illegalArgument }
+    let modes = Displays.all
+    guard modes.indices.contains(Int(index)) else { return illegalArgument }
+    let state = modes[Int(index)]
+    memset(buffer, 0, 208)
+    buffer.storeBytes(of: index, as: Int32.self)
+    buffer.storeBytes(of: state.ioFlags, toByteOffset: 4, as: UInt32.self)
+    buffer.storeBytes(of: UInt32(state.width), toByteOffset: 8, as: UInt32.self)
+    buffer.storeBytes(of: UInt32(state.height), toByteOffset: 12, as: UInt32.self)
+    buffer.storeBytes(of: UInt32(32), toByteOffset: 16, as: UInt32.self)
+    buffer.storeBytes(of: UInt16(clamping: Int(state.refreshRate.rounded())), toByteOffset: 190, as: UInt16.self)
+    let scale = Double(state.pixelWidth) / Double(max(state.width, 1))
+    if length >= 216 {
+        buffer.storeBytes(of: scale, toByteOffset: 208, as: Double.self)
+    } else {
+        buffer.storeBytes(of: Float(scale), toByteOffset: 208, as: Float.self)
+    }
+    return success
+}
+
 @c(_CGDisplayCopyDisplayMode) public func CGDisplayCopyDisplayMode(_ display: UInt32) -> Ref? { Displays.object(Displays.current) }
 
 @c(_CGDisplayCopyAllDisplayModes)

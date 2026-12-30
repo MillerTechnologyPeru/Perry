@@ -1,5 +1,6 @@
 import Glibc
 import GraphiteCore
+import GraphiteEvents
 import PerryObjCInterop
 
 // Mac apps' alone: armv7 runs only iOS apps, so it has none of this.
@@ -14,6 +15,34 @@ import PerryObjCInterop
 class DisplayNameURL: NSObject {
     @ObjCMethod("path") func path() -> String?
     @ObjCMethod("isFileURL") func isFileURL() -> Bool
+}
+
+// MARK: - Script Manager
+
+/// smKCHRCache returns a stable pointer. Some callers read the packed
+/// keyboard resource directly, including its native-endian table count.
+/// Graphite distinguishes plain, Shift and Caps Lock and has no dead keys.
+private let keyboardResource: Int = {
+    let modifiers: [UInt16] = [0, 0x200, 0x400]
+    let bytes = UnsafeMutablePointer<UInt8>.allocate(capacity: 260 + 128 * modifiers.count + 2)
+    bytes.initialize(repeating: 0, count: 260 + 128 * modifiers.count + 2)
+    for flags in 0..<256 {
+        bytes[2 + flags] = flags & 2 != 0 ? 1 : (flags & 4 != 0 ? 2 : 0)
+    }
+    UnsafeMutableRawPointer(bytes).storeBytes(of: UInt16(modifiers.count), toByteOffset: 258, as: UInt16.self)
+    for (table, modifier) in modifiers.enumerated() {
+        for key in 0..<128 {
+            bytes[260 + table * 128 + key] = UInt8(truncatingIfNeeded: KeyboardLayout.us.keyTranslate(modifier | UInt16(key)))
+        }
+    }
+    return Int(bitPattern: bytes)
+}()
+
+/// CoreServices exposes the same script settings as Carbon.
+@DarwinC("_GetScriptManagerVariable")
+public func GetScriptManagerVariable(_ selector: Int16) -> Int {
+    if selector == 38 { return keyboardResource } // smKCHRCache
+    return ScriptManager.managerVariable(ScriptManagerVariable(rawValue: selector))
 }
 
 // MARK: - Power Manager
