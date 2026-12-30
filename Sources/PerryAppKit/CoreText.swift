@@ -55,6 +55,12 @@ final class CTLine: NSObject {
     @ObjCMethod("_cfTypeID") func cfTypeID() -> UInt { CoreTextTypeIDs.line }
 
     struct Run {
+        // Keep line endings in the source range for indexing, but give
+        // them no ink or advance, matching the glyph-run layout.
+        var visibleText: String {
+            text.contains(where: { $0.isNewline }) ? text.filter { !$0.isNewline } : text
+        }
+
         var text: String
         var font: NSFont
         var cgColor: NSObject?
@@ -162,7 +168,7 @@ final class CTLine: NSObject {
     var bounds: (width: CGFloat, ascent: CGFloat, descent: CGFloat) {
         var width: CGFloat = 0, ascent: CGFloat = 0, descent: CGFloat = 0
         for run in runs {
-            width += Text.width(run.text, font: run.font)
+            width += Text.width(run.visibleText, font: run.font)
             ascent = max(ascent, CTFontGetAscent(run.font.objcObject))
             descent = max(descent, CTFontGetDescent(run.font.objcObject))
         }
@@ -210,7 +216,9 @@ public func CTLineDraw(_ line: UnsafeMutableRawPointer?, _ context: UnsafeMutabl
     guard let line = CTLine.line(line), let context, CG.ready else { return }
     if let engine = line.engine { return CoreText.draw(engine, in: context) }
     var position = CG.getTextPosition(context)
-    for run in line.runs where !run.text.isEmpty {
+    for run in line.runs {
+        let text = run.visibleText
+        guard !text.isEmpty else { continue }
         CG.saveGState(context)
         if let cgColor = run.cgColor {
             CG.setFillColorWithColor(context, cgColor.objcObject)
@@ -220,7 +228,7 @@ public func CTLineDraw(_ line: UnsafeMutableRawPointer?, _ context: UnsafeMutabl
         run.font.drawingName.withCString { CG.selectFont(context, $0, run.font.drawingSize, 1) }
         CG.setTextDrawingMode(context, 0)
         CG.setTextPosition(context, position.x, position.y)
-        var utf8 = Array(run.text.utf8)
+        var utf8 = Array(text.utf8)
         utf8.withUnsafeMutableBufferPointer { buffer in
             buffer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { CG.showText(context, $0, buffer.count) }
         }
