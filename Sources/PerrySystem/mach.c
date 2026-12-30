@@ -210,8 +210,8 @@ static kern_return_t remap_copy(uintptr_t *address, size_t size, int flags, uint
     return KERN_SUCCESS;
 }
 
-// The protection of the mapping holding `address`, and whether it is shared.
-static int mapping_at(uintptr_t address, size_t size, int *shared) {
+// Return the protection and limit *size to the first Linux mapping.
+static int mapping_at(uintptr_t address, size_t *size, int *shared) {
     int protection = -1;
     FILE *maps = fopen("/proc/self/maps", "r");
     if (!maps)
@@ -220,7 +220,9 @@ static int mapping_at(uintptr_t address, size_t size, int *shared) {
     while (fgets(line, sizeof(line), maps)) {
         unsigned long start, end;
         char perms[5];
-        if (sscanf(line, "%lx-%lx %4s", &start, &end, perms) == 3 && address >= start && address < end && size <= end - address) {
+        if (sscanf(line, "%lx-%lx %4s", &start, &end, perms) == 3 && address >= start && address < end) {
+            if (*size > end - address)
+                *size = end - address;
             protection = (perms[0] == 'r' ? PROT_READ : 0) | (perms[1] == 'w' ? PROT_WRITE : 0) | (perms[2] == 'x' ? PROT_EXEC : 0);
             *shared = perms[3] == 's';
             break;
@@ -228,6 +230,26 @@ static int mapping_at(uintptr_t address, size_t size, int *shared) {
     }
     fclose(maps);
     return protection;
+}
+
+// Map one Linux region into a reserved destination. Keep existing shared
+// backing so any previous aliases continue to observe writes.
+static kern_return_t remap_region(void *place, uintptr_t source_address, size_t size, int protection, int shared) {
+    void *origin = (void *)(uintptr_t)source_address;
+    if (!shared) {
+        int fd = (int)syscall(SYS_memfd_create, "perry-remap", 1U /* MFD_CLOEXEC */);
+        if (fd < 0 || ftruncate(fd, (off_t)size) != 0 || pwrite(fd, origin, size, 0) != (ssize_t)size
+            || mmap(origin, size, protection, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED) {
+            if (fd >= 0)
+                close(fd);
+            return KERN_RESOURCE_SHORTAGE;
+        }
+        close(fd);
+    }
+    // An old size of 0 maps a shared mapping's pages a second time.
+    if (mremap(origin, 0, size, MREMAP_MAYMOVE | MREMAP_FIXED, place) == MAP_FAILED)
+        return KERN_RESOURCE_SHORTAGE;
+    return KERN_SUCCESS;
 }
 
 // Both remap entry points need shared pages when copy is false. Even
@@ -246,25 +268,27 @@ kern_return_t darwin_vm_remap(mach_port_t target, uintptr_t *address, size_t siz
     if (!address || !size || size > SIZE_MAX - (page - 1) || source_address % page)
         return KERN_INVALID_ARGUMENT;
     size = (size + page - 1) & ~(page - 1);
-    int protection = mapping_at(source_address, size, &shared);
-    if (protection < 0)
+    if (source_address > UINTPTR_MAX - size)
+        return KERN_INVALID_ADDRESS;
+    size_t length = size;
+    int protection = mapping_at(source_address, &length, &shared);
+    if (protection < 0 || (length < size && (copy || !(flags & 1))))
         return KERN_INVALID_ADDRESS;
     if (!(protection & PROT_READ) && (copy || !shared))
         return 2; // KERN_PROTECTION_FAILURE
     if (copy)
         return remap_copy(address, size, flags, source_address, protection, current, maximum);
-    void *origin = (void *)(uintptr_t)source_address;
-    if (!shared) {
-        int fd = (int)syscall(SYS_memfd_create, "perry-remap", 1U /* MFD_CLOEXEC */);
-        if (fd < 0 || ftruncate(fd, (off_t)size) != 0 || pwrite(fd, origin, size, 0) != (ssize_t)size
-            || mmap(origin, size, protection, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED) {
-            if (fd >= 0)
-                close(fd);
-            return KERN_RESOURCE_SHORTAGE;
-        }
-        close(fd);
+    // Validate the entire source before changing any backing or reserving
+    // a destination that might otherwise fill a gap in the source.
+    for (size_t offset = length; offset < size;) {
+        size_t span = size - offset;
+        int is_shared;
+        if (mapping_at(source_address + offset, &span, &is_shared) != protection)
+            return KERN_INVALID_ADDRESS;
+        if (!(protection & PROT_READ) && !is_shared)
+            return 2; // KERN_PROTECTION_FAILURE
+        offset += span;
     }
-    // An old size of 0 maps a shared mapping's pages a second time.
     void *place = (flags & 1) ? NULL : (void *)*address;
     if (flags & 1) {
         // A Darwin page to move to.
@@ -272,13 +296,28 @@ kern_return_t darwin_vm_remap(mach_port_t target, uintptr_t *address, size_t siz
         if (place == MAP_FAILED)
             return KERN_RESOURCE_SHORTAGE;
     }
-    void *memory = mremap(origin, 0, size, MREMAP_MAYMOVE | MREMAP_FIXED, place);
-    if (memory == MAP_FAILED) {
-        if (flags & 1)
-            munmap(place, size);
-        return KERN_RESOURCE_SHORTAGE;
+    // CoreCLR can grow a writable view from one page to two, crossing
+    // from a previously shared page into a private one. Linux mremap
+    // needs a separate call for each region. Only split a new reservation,
+    // which we can discard entirely on a gap or a protection change.
+    size_t offset = 0;
+    while (offset < size) {
+        kern_return_t result = KERN_INVALID_ADDRESS;
+        if (offset == 0 || mapping_at(source_address + offset, &length, &shared) == protection) {
+            if (!(protection & PROT_READ) && !shared)
+                result = 2; // KERN_PROTECTION_FAILURE
+            else
+                result = remap_region((char *)place + offset, source_address + offset, length, protection, shared);
+        }
+        if (result != KERN_SUCCESS) {
+            if (flags & 1)
+                munmap(place, size);
+            return result;
+        }
+        offset += length;
+        length = size - offset;
     }
-    *address = (uintptr_t)memory;
+    *address = (uintptr_t)place;
     if (current)
         *current = protection;
     if (maximum)
