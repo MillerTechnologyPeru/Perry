@@ -1362,6 +1362,22 @@ open class NSWindow: NSResponder {
     // MARK: Ordering and key status
 
     /// Changes are made at once: there's no animation to go through.
+    private var animationOverrides: NSObject?
+
+    @ObjCMethod("animations")
+    func animations() -> NSObject { animationOverrides ?? NSMutableDictionary.empty() }
+
+    @ObjCMethod("setAnimations:")
+    func setAnimations(_ animations: NSObject?) {
+        animationOverrides = animations.flatMap { Send.object($0.objcObject, "copy") }
+            .map { NSObject(objcObject: $0, ownership: .adopt) }
+    }
+
+    @ObjCMethod("animationForKey:")
+    func animation(forKey key: String) -> NSObject? {
+        animationOverrides?.as(NSDictionary.self)?.object(forKey: key)
+    }
+
     @ObjCMethod("animator") func animator() -> NSWindow { self }
     @ObjCMethod("isVisible") func isVisible() -> Bool { visible }
     @ObjCMethod("setIsVisible:") func setIsVisible(_ value: Bool) { value ? orderFront(nil) : orderOut(nil) }
