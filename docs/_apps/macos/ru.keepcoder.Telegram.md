@@ -315,6 +315,30 @@ reports:
     level: 2
     source: body
     notes: The phone prompt, server text, caret and selection are now visible. Copied example.invalid exactly. Typing two fours showed +4 and Invalid Country Code offline. No sign-in or connection tested.
+  - pr: 1152
+    date: 2026-12-30
+    perry: "ccbb3fc7"
+    platform: macos
+    cpu: x86_64
+    app_version: "13.5.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "800x700"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: Clicking inside the country code positions the caret and Backspace edits the correct digit. Country selection still failed offline. No number was submitted.
 ---
 
 The Intel slice of the native macOS download from telegram.org (build
@@ -511,3 +535,19 @@ The Intel `view_layer_order` fixture checks the background, editor and
 placeholder after insertion and reordering. The offline Telegram test
 also checks the visible hostname before switching to MTPROTO. No proxy
 was saved or used.
+
+### Editing a country code in #1152
+
+On the x86_64 Mac build, I opened the phone form in a fresh offline
+profile and typed 12345 in the country code field. With +12345 visible,
+I clicked between 2 and 3 (87, 371 in the 380 × 550 window) and pressed
+Backspace. The previous build removed the last digit and showed +1234.
+The updated build placed the caret after 2 and showed +1345 after
+Backspace. Both runs displayed Invalid Country Code. I did not press
+Next, submit a number or connect to Telegram.
+
+In a separate baseline run the country arrow received the click but the
+picker did not appear offline. This change only addresses caret placement
+in single-line fields. The Intel fixture `text_field_click` also checks
+clicks at the ends, insertion between two wide letters and Shift-click
+replacement of text containing an emoji and a combining mark.
