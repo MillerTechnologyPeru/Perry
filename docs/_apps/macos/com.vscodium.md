@@ -656,6 +656,34 @@ reports:
     level: 3
     source: body
     notes: Socket and user events now rearm after dispatch. The editor still timed out waiting for a complete draft backup and for a tab to close.
+  - pr: 1156
+    date: 2026-12-30
+    perry: "5ebeb33b"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "notes.txt"
+    level: 3
+    source: body
+    notes: Main-queue work runs while blocks keep rescheduling. Draft backup and tab closing still timed out.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -1148,3 +1176,26 @@ In `--reopen`, the window title still referenced notes.txt 20 seconds
 after Command-W, so the test stopped before replacing the file.
 These results do not establish a link between the event issue and
 the editor stalls. VSCodium remains at level 3.
+
+
+## Main queue progress during polling (#1156)
+
+AppKit repeatedly asks the run loop to return after handling a source.
+If a block queued a new block every time it ran, the loop could return
+before checking the main dispatch queue on every poll. The Intel Mac
+fixture `runloop_main_queue` queues one callback alongside a repeating
+block and polls eight times. The original runtime missed the callback
+in three runs. The updated runtime ran it exactly once in each of three
+runs. In separate four-second samples of VSCodium's main thread, I saw
+the original build poll a readable dispatch descriptor without reading
+it and the updated build read it repeatedly.
+
+With separate offline profiles, `Scripts/test-vscodium.py --recover`
+timed out waiting for a complete draft backup after 90 seconds on both
+builds. Neither reached relaunch. On the updated build, `--reopen`
+timed out waiting for Command-W to close the tab within 20 seconds.
+
+The separate --plain-text --reload run timed out on its first save.
+After 60 seconds the file still contained only Plan and Café, without
+the appended Saved line. Live reload was not reached. The queue fix
+alone does not resolve these editor stalls.

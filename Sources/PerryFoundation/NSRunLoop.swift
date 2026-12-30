@@ -254,6 +254,12 @@ final class RunLoopState {
         var firedLastPass = false
         while true {
             if runBlocks(), returnAfterSourceHandled {
+                // A block may enqueue another block on every pass. AppKit
+                // polls with returnAfterSourceHandled, so give the main
+                // queue a turn before returning, just as we do for timers.
+                if servesMainQueue, MainDispatchQueue.isReady() {
+                    MainDispatchQueue.drain()
+                }
                 fireDueTimers(in: mode)
                 return .handledSource
             }
