@@ -204,10 +204,12 @@ enum MenuTracking {
 
     /// Sends a chosen item's action: to its target, or along the responder
     /// chain from the key window's first responder.
-    static func perform(_ item: NSMenuItem) {
-        guard let action = item.action, let app = App.shared else { return }
+    @discardableResult
+    static func perform(_ item: NSMenuItem) -> Bool {
+        guard let action = item.action, let app = App.shared else { return false }
         let sent = app.sendAction(action, to: item.target.map(NSObject.init), from: item)
         Trace.log("menu item \(item.title): \(action.name) \(sent ? "sent" : "had no receiver")")
+        return sent
     }
 
     /// What an event is to the menu tracker, in window coordinates, y
