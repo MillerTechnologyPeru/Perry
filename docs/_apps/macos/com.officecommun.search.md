@@ -173,6 +173,27 @@ reports:
     level: 1
     source: body
     notes: The installed runtime lacks four SwiftUI descriptors referenced by SearchApp.Body. Launch aborts before a window appears.
+  - pr: 1306
+    date: 2026-12-31
+    perry: "7bb2bc57"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.0.31"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_TRACE=1"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "LIBGL_ALWAYS_SOFTWARE=1"
+    level: 1
+    source: body
+    notes: The isolated task overlay supplied nine imports. The installed runtime still aborted at SearchApp.Body before opening a window.
 ---
 
 ### Intel startup and window style
@@ -358,3 +379,29 @@ chained fixups. Only the missing scene was flagged in each report.
 A resolved reference, an unrelated missing view and a second associated
 type were excluded. The fixture also covers a zero stride and embedded
 zero bytes in symbolic references.
+
+### View tasks in #1306
+
+I launched Search 1.0.31 offline on Intel with a fresh profile. The
+installed SwiftUI framework still lacks the four startup descriptors
+listed in #1297. Search exited 134 resolving SearchApp.Body before
+opening a window. Level 1 remains unchanged.
+
+The Intel overlay now stages the existing task modifiers from
+Compat/Controls.swift. They forward the action, priority and optional
+identity to the view lifecycle implementation. The compatibility
+wrappers ignore the task name and executor preference.
+
+Run `Scripts/test-search-tasks.sh Search.app SwiftUI.framework/SwiftUI`.
+The installed framework lacked one required initializer and eight weak
+imports. An isolated Intel Mach-O object built from the staged task
+declarations with test interfaces exported all nine. I compared the
+LLVM calling conventions and arguments of both value initializers.
+A test host checked action forwarding, priorities and IDs. All 55
+staged compatibility files passed parsing for Intel macOS.
+
+The Swift 5 test build warned about initializing the actor-isolated ID
+from a nonisolated initializer. Swift 6 language mode would reject
+that assignment. Full framework compilation with Xcode, task cancellation
+in a live view and launching Search with this overlay remain unverified.
+The screenshot shows terminal diagnostics.
