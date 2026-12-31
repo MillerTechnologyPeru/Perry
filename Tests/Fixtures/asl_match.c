@@ -16,6 +16,48 @@ static int has(asl_object_t message, const char *text) {
     return value && !strcmp(value, text);
 }
 
+// Console polls for ASLMessageID > lastID after the initial reverse page.
+static int numeric_queries(void) {
+    static const char *const ids[] = { "9", "10", "+009", "-1", "11x", " 12", "" };
+    asl_object_t list = asl_new(ASL_TYPE_LIST);
+    for (size_t i = 0; i < sizeof(ids) / sizeof(ids[0]); i++) {
+        asl_object_t message = asl_new(ASL_TYPE_MSG);
+        asl_set(message, "ASLMessageID", ids[i]);
+        asl_append(list, message);
+        asl_release(message);
+    }
+    asl_object_t query = asl_new(ASL_TYPE_QUERY);
+    asl_set_query(query, "ASLMessageID", "9", ASL_QUERY_OP_NUMERIC | ASL_QUERY_OP_GREATER);
+    asl_object_t page = asl_search(list, query);
+    if (asl_count(page) != 1 || asl_next(page) != asl_get_index(list, 1)) return 10;
+    asl_release(page);
+    asl_set_query(query, "ASLMessageID", "10", ASL_QUERY_OP_NUMERIC | ASL_QUERY_OP_GREATER);
+    if (asl_search(list, query)) return 11;
+    asl_set_query(query, "ASLMessageID", "9", ASL_QUERY_OP_NUMERIC | ASL_QUERY_OP_EQUAL);
+    page = asl_search(list, query);
+    if (asl_count(page) != 2) return 12;
+    asl_release(page);
+    asl_set_query(query, "ASLMessageID", "0", ASL_QUERY_OP_NUMERIC | ASL_QUERY_OP_LESS_EQUAL);
+    page = asl_search(list, query);
+    if (asl_count(page) != 1 || asl_next(page) != asl_get_index(list, 3)) return 13;
+    asl_release(page);
+    asl_set_query(query, "ASLMessageID", "9x", ASL_QUERY_OP_NUMERIC | ASL_QUERY_OP_LESS);
+    if (asl_search(list, query)) return 14;
+    asl_set_query(query, "ASLMessageID", "9", ASL_QUERY_OP_NUMERIC | ASL_QUERY_OP_GREATER_EQUAL);
+    page = asl_search(list, query);
+    if (asl_count(page) != 3) return 15;
+    asl_release(page);
+    asl_set_query(query, "ASLMessageID", "9", ASL_QUERY_OP_NUMERIC | ASL_QUERY_OP_NOT_EQUAL);
+    page = asl_search(list, query);
+    if (asl_count(page) != 5) return 16;
+    asl_release(page);
+    asl_set_query(query, "ASLMessageID", "9", ASL_QUERY_OP_NUMERIC | ASL_QUERY_OP_REGEX | ASL_QUERY_OP_EQUAL);
+    if (asl_search(list, query)) return 17;
+    asl_release(query);
+    asl_release(list);
+    return 0;
+}
+
 int main(void) {
     size_t last = SIZE_MAX;
     // Console initially requests the most recent records from the default store.
@@ -59,5 +101,5 @@ int main(void) {
     if (asl_next(empty)) return 9;
     asl_release(empty);
     asl_close(client);
-    return 0;
+    return numeric_queries();
 }
