@@ -315,6 +315,27 @@ reports:
     level: 4
     source: body
     notes: Edit opens without aborting. Select All highlights terminal output and enables Copy. External clipboard exchange and search remain unresolved. Flat runtime from PR 987.
+  - pr: 1273
+    date: 2026-12-31
+    perry: "2cf3438a"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.4.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x900"
+    graphics: Metal
+    env:
+      - "PERRY_SWIFT_RUNTIME=/workspace/omflat"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 4
+    source: body
+    notes: Edit menu paste and copy exchanged UTF-8 text with another X11 client. Search remains unresolved. Flat runtime from PR 987.
 ---
 
 Ghostty's window, menus and SwiftUI views run on Perry's x86_64 SwiftUI,
@@ -564,3 +585,13 @@ I launched Ghostty 1.4.0 with the flat Intel Swift runtime and a fresh home dire
 With this change the Edit menu opened and displayed the clipboard commands and Find submenu. Perry reports the overview as hidden because it draws a tab strip and has no separate overview UI. The updated Intel tab drag fixture reproduced the abort on the previous build and passed in strict mode with the change, including checks for a single window and a three-tab group. The indexed menu, document activity and Dock menu fixtures also passed.
 
 I ran `clear; echo Pinecone` and chose Edit → Select All. The terminal highlighted the output and prompt. Reopening Edit enabled Copy and the app dispatched `copy:`. The external Tk clipboard reader timed out waiting for the selection owner. In another run I tried Edit → Paste with “Café 42” on the X11 clipboard. The shell read an empty line. Command-F also left input at the shell prompt. Clipboard exchange and interactive search remain open issues.
+
+## Clipboard exchange in #1273
+
+Ghostty 1.4.0 reads plain text through pasteboard items and publishes it as UTF-8 data. Previously Perry returned an empty item list and kept those writes inside the process. In #1272 the shell received an empty line and the external clipboard reader timed out.
+
+I used a separate Tk client on a private X11 display and launched the Intel Mac app with the flat Swift runtime. In Bash I ran `read -r value`, chose Edit → Paste and pressed Return. I wrote the value to a file, checked its UTF-8 bytes and displayed it with `clear; cat /tmp/result`. After Edit → Select All and Edit → Copy, the Tk client read the displayed text followed by a newline and the selected `>` prompt. This worked with “Café 42” and again in a fresh profile with “Résumé 73”. The final build returned exactly `Résumé 73\n>` to the external client.
+
+The expanded Intel pasteboard fixture failed at the first snapshot check on the previous build. It passed with this change, including an external change to “Tokyo 東京”, preservation of the earlier snapshot, removal of stale private formats, and a named pasteboard with invalid UTF-8. The image, pasteboard preparation, tab drag and indexed menu fixtures also passed.
+
+This covers a single text item through the Edit menu. Multi-item paste, file URLs and keyboard clipboard shortcuts remain unverified with this build. Interactive search is still unresolved.
