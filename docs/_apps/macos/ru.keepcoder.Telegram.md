@@ -412,6 +412,31 @@ reports:
     level: 2
     source: body
     notes: Control-B and Control-D corrected a hostname. Tab advanced to Port and Username. Inactive fields still showed carets. Tested offline without saving a proxy.
+  - pr: 1247
+    date: 2026-12-31
+    perry: "6160ac5f"
+    platform: macos
+    cpu: x86_64
+    app_version: "13.5.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "800x700"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_APPKIT_CONTROL_AS_COMMAND=off"
+    level: 2
+    source: body
+    notes: Tabbing between Server, Port and Username left a single caret in the active row. Tested offline without saving a proxy.
 ---
 
 The Intel slice of the native macOS download from telegram.org (build
@@ -669,3 +694,27 @@ Two earlier runs with Cairo and a shorter wait timed out opening
 Proxy Settings. The successful runs used the default renderer and
 waited nine seconds after the phone form appeared. No proxy was
 saved or used. Sign-in and messaging remain untested.
+
+### Caret redraw in Add Proxy (#1247)
+
+In the Intel app, open Proxy Settings → Add Proxy and enter
+`example.invalidx` in Server. Use Control-B and Control-D to remove
+the trailing x. Tab to Port, type 8080, then Tab to Username and
+type sample. This repeats the offline test from #1246.
+
+Previously each of the three rows retained an insertion point.
+When a text view lost focus it cleared its editing state without
+requesting a redraw. AppKit now invalidates that view when it
+resigns first responder.
+
+The Intel text_view_focus fixture stopped at check 3 before the
+change. It now verifies that both editors request a redraw on a
+focus change, the server text stays intact and leaving the port
+field for the window also requests a redraw. The text view Control
+bindings, text field selection and menu fallback tests passed.
+
+Only the focused row now shows a caret. Compared with the previous
+screenshots, the only differences within the Server and Port fields
+after moving to Username were the two old caret positions. Username
+was unchanged. The profile was disposable. No proxy was saved or
+used, and sign-in and messaging remain untested.
