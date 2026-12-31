@@ -6,12 +6,27 @@
  public import SwiftUICore
 --- Compat/LazyStack.swift
 +++ Compat/LazyStack.swift
-@@ -14,2 +14,2 @@
+@@ -14,3 +14,3 @@
 -#if os(iOS) || os(visionOS)
 +#if os(iOS) || os(visionOS) || os(macOS)
  public import SwiftUICore
-@@ -34 +34,3 @@
--// MARK: - LazyVStack
+ import Foundation
+@@ -57,3 +57,8 @@
+     public var body: some View {
++        #if os(macOS)
++        // The UIKit viewport is unavailable on macOS. Lay out all rows
++        // eagerly without pinning section headers or footers.
++        VStack(alignment: alignment, spacing: spacing) { content }
++        #else
+         _VariadicView.Tree(LazyStackRoot(
+             axis: .vertical,
+@@ -62,4 +67,5 @@
+             pinnedViews: pinnedViews
+         )) { content }
++        #endif
+     }
+ }
+@@ -67 +73,3 @@
 +#endif
 +#if os(iOS) || os(visionOS)
-+// MARK: - LazyVStack
+ // MARK: - LazyHStack
