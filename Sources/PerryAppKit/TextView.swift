@@ -1079,6 +1079,7 @@ open class NSATSTypesetter: NSTypesetter {
 
 @ObjCClass("NSTextContainer")
 open class NSTextContainer: NSObject {
+    @ObjCMethod("layoutOrientation") final func layoutOrientation() -> Int { textView?.layoutOrientation() ?? 0 }
     weak var modernManager: NSTextLayoutManager?
     @ObjCMethod("textLayoutManager") func textLayoutManager() -> NSTextLayoutManager? { modernManager }
     var size = CGSize(width: 10_000_000, height: 10_000_000)
