@@ -87,6 +87,16 @@ async function test() {
             await check('first file in imported empty folder', () => {
                 fs.writeFileSync(child, 'hello');
             }, child, 'create');
+
+            const direct = path.join(dir, 'direct.txt');
+            await check('link created in watched folder', () => {
+                fs.symlinkSync('south.txt', direct);
+            }, direct, 'create');
+            assert.equal(fs.readFileSync(direct, 'utf8'), 'Oak trail');
+            await check('link removed from watched folder', () => {
+                fs.unlinkSync(direct);
+            }, direct, 'delete');
+            assert.equal(fs.readFileSync(target, 'utf8'), 'Oak trail');
         } finally {
             await watcher.unsubscribe(dir, receive, options);
         }
