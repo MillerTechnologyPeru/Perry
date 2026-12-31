@@ -377,6 +377,27 @@ reports:
     level: 2
     source: body
     notes: Control-Y restores the suffix deleted with Control-K in Account Name. Command-Z undoes the restoration. Tested offline with a local WidgetCenter build.
+  - pr: 1223
+    date: 2026-12-31
+    perry: "832497c0"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.9.3"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<flat runtime with local WidgetCenter test build>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: Control-P and Shift-Control-N select the full account name. Typing replaces it and Undo restores the selected text. Tested offline with the local WidgetCenter build.
 ---
 
 ### Restoring text in Set Up
@@ -606,3 +627,16 @@ Sign-in and task editing remain untested.
 In Account Name, type `sample project notes`. Double-click `project`, hold the second click and drag left into `sample`. Previously only the end of `sample` and the following space were selected. Typing `plan` produced `sampplanproject notes`.
 
 The same gesture now selects `sample project`. Typing `plan` leaves `plan notes`. Command-Z restores the original phrase with both words selected. Shift-Command-Z restores `plan notes`. This test used the same local WidgetCenter build as #1196. The account form was never submitted. Sign-in and task editing remain untested.
+
+### Selecting the account name with Control shortcuts (#1223)
+
+In the Omni Account form, type `sample project notes`, press Control-P
+and then Shift-Control-N. Type `plan` and press Command-Z.
+
+Previously the field appended `plan` to the original phrase and Undo
+cleared the entire field. Control-P now moves to the start, and
+Shift-Control-N selects through the end. Typing leaves just `plan`.
+Undo restores `sample project notes` with the full phrase selected.
+
+The test used the same local WidgetCenter build as #1206. I closed the
+form without submitting it. Sign-in and task editing remain untested.
