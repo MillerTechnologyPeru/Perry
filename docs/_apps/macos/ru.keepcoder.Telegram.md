@@ -606,6 +606,29 @@ reports:
     level: 2
     source: body
     notes: Nested point scrolling and custom clip constraints passed. Wheel steps over Server still fail to reveal Password. No sign-in attempted.
+  - pr: 1329
+    date: 2026-12-31
+    perry: "029e23dc"
+    platform: macos
+    cpu: x86_64
+    app_version: "13.5.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "800x700"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: The key loop now calls window overrides with the traversal direction. Telegram still skips Username on Shift-Tab from Password. No sign-in attempted.
 ---
 
 The Intel slice of the native macOS download from telegram.org (build
@@ -1048,3 +1071,28 @@ over the margin revealed the six masked characters. Two Backspace
 presses left four. Cancelling and reopening restored the empty
 fields. Telegram remains Level 2 because the custom wheel behavior
 persists and the signed-in interface is untested.
+
+## Keyboard focus direction in #1329
+
+While moving focus with Tab or Shift-Tab, NSWindow now dispatches
+makeFirstResponder: to the guest window and reports NSSelectingNext
+or NSSelectingPrevious during the request. A nested traversal restores
+the outer direction. After traversal the window reports NSDirectSelection.
+
+The Intel field_key_loop fixture failed at check 13 on the previous
+AppKit build. Its window subclass did not see the Tab request.
+The updated fixture passed in strict mode with explicit links, hidden
+and disabled fields, default reading order, and a reverse request
+inside a forward one. Twelve other Intel AppKit checks passed, covering
+text editing, responder forwarding, scrolling and window behavior.
+
+I repeated the secure draft steps on Telegram 13.5.0 for Intel macOS
+through the masked Password field, then pressed Shift-Tab, End and X.
+The responder trace returned to the same TGGrowingTextView that
+received the original server name. Server showed example.invalidx,
+Username still showed demo and Password retained six dots. The
+custom proxy form still skips Username on reverse traversal, as in
+#1296. The AppKit fixture verifies standard key loop dispatch only.
+
+The test ran offline with disposable input. No proxy was saved and
+no login was attempted. Reef lists 13.2.0. Level 2 remains unchanged.
