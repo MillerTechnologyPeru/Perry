@@ -1652,6 +1652,7 @@ open class NSTextView: NSText {
 
     /// Sends the selection's changes to the delegate and observers.
     private func selectionChanged() {
+        if Self.lastKillView === self { Self.lastKillView = nil }
         inspector?.selectionChanged()
         setNeedsDisplay(true)
         let notification = NSNotification.make(name: "NSTextViewDidChangeSelectionNotification", object: self)
@@ -2302,6 +2303,7 @@ open class NSTextView: NSText {
 
     @ObjCMethod("resignFirstResponder")
     override func resignFirstResponder() -> Bool {
+        if Self.lastKillView === self { Self.lastKillView = nil }
         editing = false
         setNeedsDisplay(true)
         return true
@@ -2346,6 +2348,42 @@ open class NSTextView: NSText {
         guard editing, !command, !typed.isEmpty,
               typed.unicodeScalars.allSatisfy({ $0.value >= 0x20 && !(0xF700...0xF8FF).contains($0.value) }) else { return super.keyDown(eventObject) }
         Send.void(objcObject, "insertText:", NSObject(objCReturnValue: typed.objCReturnValue()).objcObject)
+    }
+
+    nonisolated(unsafe) private static weak var lastKillView: NSTextView?
+
+    @ObjCMethod("deleteToEndOfParagraph:")
+    func deleteToEndOfParagraph(_ sender: NSObject?) {
+        guard editable, let storage else { return }
+        let original = selectedRange
+        if original.length == 0 {
+            // Logical paragraphs can span several soft-wrapped lines. At
+            // the delimiter, consume the whole break (including CRLF).
+            let text = string
+            let start = String.Index(utf16Offset: Int(original.location), in: text)
+            guard start < text.endIndex else { return }
+            let end = text[start].isNewline ? text.index(after: start)
+                : text[start...].firstIndex(where: { $0.isNewline }) ?? text.endIndex
+            selectedRange.length = UInt(end.utf16Offset(in: text)) - original.location
+        }
+        let killed = selectedText
+        let length = storage.textLength
+        let append = Self.lastKillView === self && TextKillRing.mode == .appending
+        typeText("")
+        guard storage.textLength < length else {
+            selectedRange = original
+            return
+        }
+        if !append { NSNewKillRingSequence() }
+        TextKillRing.add(killed, appending: true)
+        Self.lastKillView = self
+    }
+
+    @ObjCMethod("yank:")
+    func yank(_ sender: NSObject?) {
+        guard editable, let text = TextKillRing.entry, !text.isEmpty else { return }
+        NSSetKillRingToYankedState()
+        typeText(text)
     }
 }
 
