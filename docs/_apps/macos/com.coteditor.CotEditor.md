@@ -650,6 +650,25 @@ reports:
     level: 4
     source: body
     notes: With Control shortcuts sent to the editor, repeated Control-K and Control-Y moved text and its newline together. Saved UTF-8 matched.
+  - pr: 1268
+    date: 2026-12-31
+    perry: "a3cd5d88"
+    platform: macos
+    cpu: x86_64
+    app_version: "2.5.7"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to sample.txt>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 4
+    source: body
+    notes: Shift-Option-Down stopped at the paragraph boundary. Replacement and save preserved the second line and both newlines.
 ---
 
 The Intel builds from the official GitHub releases ran under Xvfb with the
@@ -906,3 +925,11 @@ The Intel text view fixture covers CRLF, emoji, selection replacement,
 a new sequence after moving the caret, sharing between views and
 read-only text. The 7.1.2 retest with the local URL bridge still stopped
 while resolving the SwiftUI status bar before an editor appeared.
+
+## Selecting to the paragraph boundary in #1268
+
+In Intel CotEditor 2.5.7, open a UTF-8 file containing `café noir\nfin du jour\n`. Place the caret after `café`, press Shift-Option-Down, type ` blanc` and save.
+
+Previously the selection extended into the next line and the file became `café blancu jour\n`. The editor now selects only ` noir`. The saved file matched `café blanc\nfin du jour\n` byte for byte, including both line breaks. CotEditor quit normally.
+
+The Intel text_view_paragraph fixture previously exited at check 9. It now passes in strict mode, including Option-Up and Option-Down with and without Shift across an emoji and U+2028. The control, kill and undo fixtures also passed. This test covers 2.5.7 only. The 7.1.2 startup issue remains open.
