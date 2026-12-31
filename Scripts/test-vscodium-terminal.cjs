@@ -56,6 +56,30 @@ shell.onExit(({exitCode, signal}) => {
         console.error({exitCode, signal, step, output});
         process.exitCode = 1;
     } else {
+        checkSignal();
         console.log('PASS Bash job control, resize from 24x74 to 31x92, Ctrl-Z, bg, fg and Ctrl-C');
     }
 });
+
+// A host shell terminates itself, but node-pty reports the signal to a
+// macOS caller. SIGUSR1 is 30 on Darwin and 10 on Linux x86_64.
+function checkSignal() {
+    const child = pty.spawn('/bin/sh', ['-c', 'kill -USR1 $$'], {
+        cwd: home, env: {HOME: home, PATH: '/usr/bin:/bin', TERM: 'dumb'}
+    });
+    const timer = setTimeout(() => {
+        console.error('Timed out waiting for SIGUSR1');
+        process.exitCode = 1;
+        child.kill();
+    }, 5000);
+    child.onData(() => {});
+    child.onExit(({exitCode, signal}) => {
+        clearTimeout(timer);
+        if (exitCode !== 0 || signal !== 30) {
+            console.error('Expected Darwin SIGUSR1 (30)', {exitCode, signal});
+            process.exitCode = 1;
+        } else {
+            console.log('PASS node-pty reports Darwin SIGUSR1 (30)');
+        }
+    });
+}
