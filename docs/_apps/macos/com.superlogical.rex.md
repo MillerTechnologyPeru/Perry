@@ -148,6 +148,27 @@ reports:
     level: 1
     source: body
     notes: The installed SwiftUI runtime lacks ten window imports and stops at OpenWindowAction. An isolated object matches all thirteen. The full framework build remains unverified.
+  - pr: 1287
+    date: 2026-12-31
+    perry: "e1fafae2"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.0.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 1
+    source: body
+    notes: Rex stops at OpenWindowAction with the installed runtime. An isolated overlay object matches 21 window and settings imports. Offline server session and transfer tests passed.
 ---
 
 ### Intel retest in [PR #975](https://github.com/MillerTechnologyPeru/Perry/pull/975)
@@ -230,3 +251,30 @@ the complete framework and the desktop workflow remain unverified.
 The bundled server passed the offline session and transfer checks in
 `Scripts/test-rex.sh` again. The recursive copy preserved UTF-8 text and
 1,048,832 binary bytes. This test does not create a terminal.
+
+### Settings scenes in #1287
+
+Rex 1.0.0 on Intel imports eight SwiftUI settings symbols in addition to
+the thirteen window symbols checked in #1075. The installed runtime
+exported three of the combined 21. The offline desktop launch still
+aborted at `OpenWindowAction` before showing a window.
+
+The macOS overlay now registers a Settings scene and opens it through
+`EnvironmentValues.openSettings`. Launch skips settings when choosing
+the initial window. Repeated requests show the existing settings window
+until it closes.
+
+I applied both overlay patches to a clean staging tree and parsed all
+52 compatibility files for Intel macOS. An isolated x86_64 Mach-O object
+built with test interfaces matched all 21 imports in
+`Scripts/test-rex-windows.sh`. A host simulation with test controllers
+checked the missing scene case, initial window selection, separate
+settings presentation, reuse and reopening after close. The Xcode SDK
+was unavailable. The full SwiftUI framework and the app's settings
+window still need testing together.
+
+The bundled Rex Server 1.0.1 passed `Scripts/test-rex.sh` offline using
+a private Unix socket. The test created and removed a session without
+windows and transferred UTF-8 text and 1,048,832 binary bytes in both
+directions. It did not start a terminal. The terminal screenshot shows
+the desktop launch diagnostics and the separate test results.
