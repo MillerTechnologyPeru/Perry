@@ -278,6 +278,11 @@ open class MTLFunction: NSObject, MTLFunctionProtocol {
     @ObjCMethod("setLabel:") func setLabel(_ label: String?) { self.label = label }
     @ObjCMethod("name") func name() -> String { M2V.api.function_name(handle).map { String(cString: $0) } ?? "" }
 
+    // The source compiler rejects function_constant declarations. As in
+    // Darwin Metal, precompiled libraries have no constant reflection yet.
+    @ObjCMethod("functionConstantsDictionary")
+    func functionConstantsDictionary() -> NSDictionary { NSDictionary.empty() }
+
     /// An encoder of the argument buffer the function takes at a buffer index.
     @ObjCMethod("newArgumentEncoderWithBufferIndex:")
     func newArgumentEncoder(bufferIndex: UInt) -> MTLArgumentEncoder? {
