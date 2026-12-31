@@ -105,8 +105,9 @@ private final class FileWatch: @unchecked Sendable {
         exclusions.contains { $0 == "/" || path == $0 || path.hasPrefix($0 + "/") }
     }
 
-    private static func addTree(_ path: String, fd: Int32, to roots: inout [Int32: String], files: inout KnownFiles?, excluding exclusions: [String]) {
+    private static func addTree(_ path: String, fd: Int32, to roots: inout [Int32: String], files: inout KnownFiles?, excluding exclusions: [String], discovered: Batch? = nil) {
         var pending = [path]
+        var needsScan = false
         while let directory = pending.popLast(), roots.count < Self.directoryLimit {
             let wd = inotify_add_watch(fd, directory, UInt32(Self.mask | IN_ONLYDIR | IN_DONT_FOLLOW))
             guard wd >= 0, roots[wd] == nil else { continue }
@@ -123,6 +124,16 @@ private final class FileWatch: @unchecked Sendable {
                 if name != "." && name != ".." && !Self.excluded(prefix + name, by: exclusions) {
                     if kind == DT_REG {
                         files?.add(name, in: wd)
+                        // A new subtree can already contain files by the time
+                        // its first watch is installed. Keep startup scans silent.
+                        if let discovered, !needsScan {
+                            if discovered.changes.count < directoryLimit {
+                                discovered.changes.append((prefix + name, 0x10100)) // ItemIsFile | ItemCreated
+                            } else {
+                                discovered.changes.append((path, 0x1)) // MustScanSubDirs
+                                needsScan = true
+                            }
+                        }
                     } else {
                         pending.append(prefix + name)
                     }
@@ -210,10 +221,18 @@ private final class FileWatch: @unchecked Sendable {
             guard var path = roots[event.wd] else { continue }
             let child = event.len > 0 ? (path.hasSuffix("/") ? "" : "/") + String(cString: name) : ""
             // Filter before coalescing a file event into its parent directory.
-            if Self.excluded(path + child, by: exclusions) { continue }
-            if mask & IN_ISDIR != 0, !child.isEmpty {
-                if mask & (IN_MOVED_FROM | IN_DELETE) != 0 { removeTree(path + child, fd: fd) }
-                if mask & (IN_MOVED_TO | IN_CREATE) != 0 { Self.addTree(path + child, fd: fd, to: &roots, files: &files, excluding: exclusions) }
+            let fullPath = path + child
+            if Self.excluded(fullPath, by: exclusions) { continue }
+            let isDirectory = mask & IN_ISDIR != 0 && !child.isEmpty
+            if isDirectory, mask & (IN_MOVED_FROM | IN_DELETE) != 0 {
+                removeTree(fullPath, fd: fd)
+            }
+            // Queue the parent before any children discovered during registration.
+            defer {
+                if isDirectory, mask & (IN_MOVED_TO | IN_CREATE) != 0 {
+                    Self.addTree(fullPath, fd: fd, to: &roots, files: &files, excluding: exclusions,
+                                 discovered: fileEvents ? batch : nil)
+                }
             }
             // Without FileEvents the client rescans the watched directory.
             if !fileEvents {
@@ -227,18 +246,20 @@ private final class FileWatch: @unchecked Sendable {
                 if mask & (IN_DELETE | IN_MOVED_FROM) != 0 {
                     files?.remove(filename, in: event.wd)
                 } else if mask & (IN_CREATE | IN_MOVED_TO) != 0 {
-                    replaced = mask & IN_MOVED_TO != 0 && files?.names[event.wd]?.contains(filename) == true
+                    let known = files?.names[event.wd]?.contains(filename) == true
+                    // A create queued during the scan may already be reported.
+                    if known && mask & IN_CREATE != 0 { continue }
+                    replaced = known && mask & IN_MOVED_TO != 0
                     files?.add(filename, in: event.wd)
                 }
             }
-            path += child
             var flags: UInt32 = mask & IN_ISDIR != 0 ? 0x20000 : 0x10000
             if mask & IN_CREATE != 0 { flags |= 0x100 }
             if mask & (IN_DELETE | IN_DELETE_SELF) != 0 { flags |= 0x200 }
             if mask & IN_ATTRIB != 0 { flags |= 0x400 }
             if mask & (IN_MOVE_SELF | IN_MOVED_FROM | IN_MOVED_TO) != 0 { flags |= 0x800 }
             if replaced || mask & IN_MODIFY != 0 { flags |= 0x1000 }
-            batch.changes.append((path, flags))
+            batch.changes.append((fullPath, flags))
         }
         guard !batch.changes.isEmpty else { return }
         let retained = Unmanaged.passRetained(batch)
