@@ -19,6 +19,15 @@ int main(void) {
     [bar setVisible:YES];
     CGFloat overlap = 300 - [window contentLayoutRect].size.height;
     if (overlap <= 10 || !fits(scroll, overlap)) return 2;
+    // Switching to icons with labels must reserve an extra band and
+    // immediately update the inset of the existing scroll view.
+    [bar setDisplayMode:NSToolbarDisplayModeIconOnly];
+    CGFloat icons = 300 - [window contentLayoutRect].size.height;
+    [bar setDisplayMode:NSToolbarDisplayModeIconAndLabel];
+    CGFloat labeled = 300 - [window contentLayoutRect].size.height;
+    if (labeled <= icons || !fits(scroll, labeled)) return 11;
+    [bar setDisplayMode:NSToolbarDisplayModeDefault];
+    if (!fits(scroll, overlap)) return 12;
     [scroll setFrameOrigin:NSMakePoint(0, 170)];
     if (!fits(scroll, overlap - 10)) return 3;
     [scroll setAutomaticallyAdjustsContentInsets:NO];
