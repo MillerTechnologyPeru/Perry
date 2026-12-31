@@ -1380,6 +1380,11 @@ pthread_t darwin_pthread_self(void) {
     return (pthread_t)current_darwin_thread;
 }
 
+void darwin_pthread_yield_np(void) DARWIN_SYMBOL(pthread_yield_np);
+void darwin_pthread_yield_np(void) {
+    sched_yield();
+}
+
 int darwin_pthread_equal(pthread_t first, pthread_t second) DARWIN_SYMBOL(pthread_equal);
 int darwin_pthread_equal(pthread_t first, pthread_t second) {
     // Rust code can compare an uninitialized thread slot against self.
