@@ -82,6 +82,9 @@ open class MTLTextureDescriptor: NSObject {
     @ObjCMethod("setArrayLength:") func setArrayLength(_ length: UInt) { value.array_length = UInt64(length) }
     @ObjCMethod("usage") func usage() -> UInt { UInt(value.usage) }
     @ObjCMethod("setUsage:") func setUsage(_ usage: UInt) { value.usage = UInt64(usage) }
+    // Veldrid sets textureUsage when configuring the render target.
+    @ObjCMethod("textureUsage") func textureUsage() -> UInt { usage() }
+    @ObjCMethod("setTextureUsage:") func setTextureUsage(_ usage: UInt) { setUsage(usage) }
     @ObjCMethod("resourceOptions") func resourceOptions() -> UInt { UInt(value.resource_options) }
     @ObjCMethod("setResourceOptions:") func setResourceOptions(_ options: UInt) { value.resource_options = UInt64(options) }
     @ObjCMethod("cpuCacheMode") func cpuCacheMode() -> UInt { UInt(value.resource_options & 0xf) }
