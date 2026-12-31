@@ -2061,7 +2061,12 @@ open class NSWindow: NSResponder {
         GLAttributes.lock()
         defer { GLAttributes.unlock() }
         let usesOpenGL = drawsWithOpenGL || openGLView != nil
-        if usesOpenGL { openGLFormat?.applyToSDL() }
+        if usesOpenGL {
+            // Layout can expand an embedded view to fill the window before
+            // its context has asked to present directly. Match the surface
+            // to the view even when no explicit format was installed yet.
+            (openGLFormat ?? openGLView?.pixelFormat())?.applyToSDL()
+        }
         var flags: BitMaskOptionSet<SDLWindow.Option> = usesOpenGL ? [.opengl] : [.highPixelDensity]
         if hidden { flags.insert(.hidden) }
         if styleMask & StyleMask.resizable != 0 { flags.insert(.resizable) }

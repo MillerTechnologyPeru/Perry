@@ -51,6 +51,45 @@ open class NSOpenGLPixelFormat: NSObject {
                 attributes[name] = 1
             }
         }
+        selectMultisampling()
+    }
+
+    /// A requested sample count is not necessarily a usable window format.
+    /// Chess checks the selected count before committing to a drawable.
+    private func selectMultisampling() {
+        guard let samples = value(56), samples > 0, (value(55) ?? 0) > 0,
+              Dispatch.isMainThread, SDLSession.start() else { return }
+        GLAttributes.lock()
+        defer { GLAttributes.unlock() }
+
+        guard SDL_GL_LoadLibrary(nil) else { return }
+        defer { SDL_GL_UnloadLibrary() }
+        guard let display = SDL_EGL_GetCurrentDisplay(),
+              let symbol = SDL_EGL_GetProcAddress("eglChooseConfig") else { return }
+        typealias Choose = @convention(c) (UnsafeMutableRawPointer, UnsafePointer<Int32>,
+                                          UnsafeMutableRawPointer?, Int32, UnsafeMutablePointer<Int32>) -> UInt32
+        let choose = unsafeBitCast(symbol, to: Choose.self)
+        // Query only. Creating trial windows here can disturb the app's
+        // current drawable. Leave non-EGL drivers and failed queries alone.
+        var count = samples
+        while count > 0 {
+            let request: [Int32] = [
+                0x3033, 4,  // EGL_SURFACE_TYPE, EGL_WINDOW_BIT
+                0x3040, 8,  // EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT
+                0x3021, value(11) ?? 0,  // EGL_ALPHA_SIZE
+                0x3025, value(12) ?? 16, // EGL_DEPTH_SIZE
+                0x3026, value(13) ?? 0,  // EGL_STENCIL_SIZE
+                0x3032, 1,  // EGL_SAMPLE_BUFFERS
+                0x3031, count, // EGL_SAMPLES
+                0x3038, // EGL_NONE
+            ]
+            var matches: Int32 = 0
+            guard choose(display, request, nil, 0, &matches) != 0 else { return }
+            if matches > 0 { break }
+            count /= 2
+        }
+        attributes[56] = UInt32(count)
+        if count == 0 { attributes[55] = 0 }
     }
 
     func value(_ attribute: UInt32) -> Int32? { attributes[attribute].map { Int32(bitPattern: $0) } }
