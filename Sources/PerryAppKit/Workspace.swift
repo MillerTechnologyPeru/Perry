@@ -21,6 +21,7 @@ open class NSPasteboard: NSObject {
     var changeCount = 0
     var name = "Apple CFPasteboard general"
 
+    private var lastClipboardText = ""
     private var declaredTypes: [String] = []
     private var payloads: [String: NSData] = [:]
     private var strings: [String: String] = [:]
@@ -61,15 +62,40 @@ open class NSPasteboard: NSObject {
     }
 
     @ObjCMethod("name") func boardName() -> String { name }
-    @ObjCMethod("changeCount") func boardChangeCount() -> Int { changeCount }
 
-    @ObjCMethod("clearContents")
-    func clearContents() -> Int {
+    // Another application can replace the SDL clipboard without calling
+    // clearContents here. Discard the old owner's private formats without
+    // writing anything back to the new owner.
+    private func resetContents() {
         changeCount += 1
         declaredTypes.removeAll()
         payloads.removeAll()
         strings.removeAll()
-        if isGeneral, SDLSession.start() { SDL.clipboardText = "" }
+    }
+
+    @discardableResult
+    private func syncClipboard() -> String? {
+        guard isGeneral, SDLSession.start() else { return nil }
+        let text = SDL.clipboardText
+        if !text.utf8.elementsEqual(lastClipboardText.utf8) {
+            resetContents()
+            lastClipboardText = text
+        }
+        return text.isEmpty ? nil : text
+    }
+
+    @ObjCMethod("changeCount") func boardChangeCount() -> Int {
+        syncClipboard()
+        return changeCount
+    }
+
+    @ObjCMethod("clearContents")
+    func clearContents() -> Int {
+        resetContents()
+        if isGeneral, SDLSession.start() {
+            SDL.clipboardText = ""
+            lastClipboardText = ""
+        }
         return changeCount
     }
 
@@ -88,6 +114,7 @@ open class NSPasteboard: NSObject {
 
     @ObjCMethod("addTypes:owner:")
     func addTypes(_ types: NSObject?, owner: NSObject?) -> Int {
+        syncClipboard()
         register(types?.as(NSArray.self)?.elements.map(\.stringValue) ?? [])
         return changeCount
     }
@@ -98,6 +125,9 @@ open class NSPasteboard: NSObject {
         if isGeneral, Self.isText(type) {
             guard SDLSession.start() else { return false }
             SDL.clipboardText = string
+            lastClipboardText = string
+        } else {
+            syncClipboard()
         }
         register([type])
         strings[type] = string
@@ -108,11 +138,8 @@ open class NSPasteboard: NSObject {
 
     @ObjCMethod("stringForType:")
     func string(forType type: String?) -> String? {
-        if isGeneral, type == nil || type.map(Self.isText) == true {
-            guard SDLSession.start() else { return nil }
-            let string = SDL.clipboardText
-            return string.isEmpty ? nil : string
-        }
+        if isGeneral, type == nil || type.map(Self.isText) == true { return syncClipboard() }
+        if let type, strings[type] != nil { syncClipboard() }
         return type.flatMap { strings[$0] }
     }
 
@@ -135,11 +162,16 @@ open class NSPasteboard: NSObject {
     }
 
     @ObjCMethod("dataForType:")
-    func data(forType type: String?) -> NSObject? { type.flatMap { payloads[$0] } }
+    func data(forType type: String?) -> NSObject? {
+        guard let type, payloads[type] != nil else { return nil }
+        syncClipboard()
+        return payloads[type]
+    }
 
     @ObjCMethod("setData:forType:")
     func setData(_ data: NSObject?, forType type: String?) -> Bool {
         guard let type, let data = data?.as(NSData.self) else { return false }
+        syncClipboard()
         register([type])
         payloads[type] = data
         strings[type] = nil
