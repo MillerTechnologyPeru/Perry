@@ -226,6 +226,25 @@ reports:
     level: 1
     source: body
     notes: An isolated Intel build matches four ScrollView imports. The installed runtime still aborts at OpenWindowAction before the first window.
+  - pr: 1327
+    date: 2026-12-31
+    perry: "91b77e0e"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.0.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 1
+    source: body
+    notes: An isolated Intel build matches nine control group imports. The installed runtime still aborts at OpenWindowAction before the first window.
 ---
 
 ### Intel retest in [PR #975](https://github.com/MillerTechnologyPeru/Perry/pull/975)
@@ -419,3 +438,28 @@ The installed runtime still aborted at OpenWindowAction metadata
 before the first window (exit 134). Level 1 remains unchanged.
 Scripts/test-rex.sh passed the bundled server's offline session and
 recursive transfer checks on a private socket without a terminal.
+
+### Control groups in #1327
+
+Rex 1.0.0 imports the SwiftUI ControlGroup content builder, navigation
+style and controlGroupStyle modifier. The existing ControlsMore.swift
+implementation is guarded for iOS and visionOS. The macOS overlay
+lays out the controls in an HStack and reads the style from the
+environment. Navigation uses four points between controls. This is a
+spacing approximation. Labeled groups and native toolbar styling are
+outside this change.
+
+Run Scripts/test-rex-controls.sh with Rex.app and the SwiftUI binary.
+The installed framework lacks all nine Intel imports. An isolated
+x86_64 macOS object built from the overlay with test interfaces matched
+all nine symbol names. Both staging patches applied and all 58 staged
+compatibility files parsed. A host simulation checked the default and
+navigation spacing, control order, a custom style and one builder
+evaluation. A full macOS SDK build and actual GUI behavior remain
+unverified.
+
+With the installed runtime, the offline Intel launch still aborted at
+OpenWindowAction metadata before a window appeared (exit 134). The
+screenshot shows diagnostics. Scripts/test-rex.sh passed session
+creation, inspection, recursive text and binary transfer, and teardown
+on a private socket. Level 1 remains unchanged.
