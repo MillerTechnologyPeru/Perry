@@ -199,6 +199,8 @@ final class FontTables: @unchecked Sendable {
         if width >= 0.2 { traits.symbolic |= FontTraits.expanded }
         if width <= -0.2 { traits.symbolic |= FontTraits.condensed }
         if (post?.u32(12) ?? 0) != 0 { traits.symbolic |= FontTraits.monoSpace }
+        // CBLC locates embedded color bitmaps without loading the large CBDT payload.
+        if table("CBLC") != nil { traits.symbolic |= FontTraits.colorGlyphs }
         let familyClass = (os2?.u16(30) ?? 0) >> 8
         if (1 ... 12).contains(familyClass) { traits.symbolic |= UInt32(familyClass) << 28 }
         return traits
@@ -307,6 +309,7 @@ final class FontTables: @unchecked Sendable {
 /// What CTFontCopyTraits gives.
 public struct FontTraits: Sendable {
     public static let italic: UInt32 = 1 << 0, bold: UInt32 = 1 << 1, expanded: UInt32 = 1 << 5, condensed: UInt32 = 1 << 6
+    public static let colorGlyphs: UInt32 = 1 << 13
     public static let monoSpace: UInt32 = 1 << 10, uiOptimized: UInt32 = 1 << 14
     /// Every slanted font's slant, whatever its angle: 12.5 degrees.
     public static let italicSlant = 12.5 / 180

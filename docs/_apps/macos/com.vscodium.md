@@ -852,6 +852,34 @@ reports:
     level: 3
     source: body
     notes: Japanese text rendered in a file and after pasting from X11. Save preserved all UTF-8 bytes. The penguin emoji remained blank.
+  - pr: 1220
+    date: 2026-12-31
+    perry: "ac7b95ee"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "notes.txt"
+    level: 3
+    source: body
+    notes: VSCodium displayed Japanese text and a color penguin emoji after pasting from X11. Save preserved all UTF-8 bytes.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -1501,3 +1529,18 @@ One paste trial timed out capturing the window. In a fresh profile
 showed 東京, saved every UTF-8 byte and cleared the dirty badge. The
 penguin emoji was still blank. Intermittent editor stalls and the
 same-size overwrite risk remain unresolved.
+
+### Color emoji in the editor (#1220)
+
+With Debian's system Fontconfig configuration, fonts-noto-color-emoji
+and fonts-noto-cjk installed, the Intel editor displayed `Tokyo 東京 🐧`
+in a document and after a paste from a separate X11 client. The penguin
+was blank in #1219. Two intermediate builds timed out waiting for the
+paste. The final `Scripts/test-vscodium.py --paste-draft` run saved the
+exact UTF-8 text and cleared the dirty badge.
+
+The Intel fixture `font_bitmap_bounds.m` checks the bitmap bounds,
+color glyph trait and rendered pixels. A mark drawn before the emoji
+must survive. It passed with both the default renderer and
+`PERRY_BITMAP_RENDERER=cairo`. VSCodium used Cairo. The intermittent
+editor stalls and same-size overwrite risk remain unresolved.
