@@ -337,6 +337,36 @@ open class NSMenu: NSObject {
 
     /// The zone menus were allocated from: there are no zones here.
     @ObjCClassMethod("menuZone") static func menuZone() -> UnsafeMutableRawPointer? { nil }
+
+    // Legacy menu drawing objects are independent of the menu's items.
+    // Keep each installed object alive and let it learn its owning menu.
+    private final var representation: NSObject?
+    private final var contextRepresentation: NSObject?
+    private final var tearOffRepresentation: NSObject?
+
+    private func connect(_ object: NSObject?) {
+        if Send.responds(object?.objcObject, "setMenu:") {
+            Send.void(object?.objcObject, "setMenu:", objcObject)
+        }
+    }
+
+    @ObjCMethod("menuRepresentation") final func menuRepresentation() -> NSObject? { representation }
+    @ObjCMethod("setMenuRepresentation:") final func setMenuRepresentation(_ object: NSObject?) {
+        representation = object
+        connect(object)
+    }
+
+    @ObjCMethod("contextMenuRepresentation") final func contextMenuRepresentation() -> NSObject? { contextRepresentation }
+    @ObjCMethod("setContextMenuRepresentation:") final func setContextMenuRepresentation(_ object: NSObject?) {
+        contextRepresentation = object
+        connect(object)
+    }
+
+    @ObjCMethod("tearOffMenuRepresentation") final func tearOffMenuRepresentation() -> NSObject? { tearOffRepresentation }
+    @ObjCMethod("setTearOffMenuRepresentation:") final func setTearOffMenuRepresentation(_ object: NSObject?) {
+        tearOffRepresentation = object
+        connect(object)
+    }
 }
 
 @ObjCClass("NSMenuItem")
