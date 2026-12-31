@@ -2,7 +2,7 @@ import CPerryGeometry
 import Glibc
 import PerryObjCInterop
 
-// AppKit's reading of a file into an attributed string: plain text, in the
+// AppKit reads RTF into the destination with its styles. Plain text uses the
 // encoding the options give (NSCharacterEncodingDocumentOption) or UTF-8,
 // with ISO Latin 1 to fall back on as any bytes decode in it. Xcode's
 // editor loads its text storage with it.
@@ -33,6 +33,13 @@ enum AttributedStringReading {
         guard let url, let path = Send.object(url.objcObject, "path").map({ String(objCArgument: $0) }),
               let dataClass = Classes.named("NSData")?.pointer,
               let data = Send.object(dataClass, "dataWithContentsOfFile:", path.objCArgument()) else { return false }
+        // An explicit document type takes precedence over the filename.
+        let type = options?.as(NSDictionary.self)?.object(forKey: "DocumentType")?.stringValue
+        if type == "NSRTF" || (type == nil && path.lowercased().hasSuffix(".rtf")) {
+            guard let richText = NSAttributedString.readRichText(data, files: nil, attributes: documentAttributes) else { return false }
+            Send.void(object, "setAttributedString:", richText.objcObject)
+            return true
+        }
         // NSUTF8StringEncoding 4; NSISOLatin1StringEncoding 5.
         let requested = options.flatMap { Send.object($0.objcObject, "objectForKey:", "CharacterEncoding".objCArgument()) }
             .map { UInt(Send.integer($0, "unsignedIntegerValue")) }
