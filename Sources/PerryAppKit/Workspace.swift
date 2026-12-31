@@ -198,15 +198,42 @@ open class NSPasteboard: NSObject {
 
     @ObjCMethod("propertyListForType:")
     func propertyList(forType type: String?) -> NSObject? {
+        if let data = data(forType: type), let value = Self.decodePropertyList(data) { return value }
+        return string(forType: type).flatMap { $0.objCArgument().map(NSObject.init) }
+    }
+
+    fileprivate static func decodePropertyList(_ data: NSObject) -> NSObject? {
         let cf = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
         typealias Decode = @convention(c) (
             UnsafeMutableRawPointer?, UnsafeMutableRawPointer, UInt, UnsafeRawPointer?, UnsafeRawPointer?
         ) -> UnsafeMutableRawPointer?
-        guard let data = data(forType: type), let symbol = Symbols.symbol(cf, "_CFPropertyListCreateWithData"),
+        guard let symbol = Symbols.symbol(cf, "_CFPropertyListCreateWithData"),
               let value = unsafeBitCast(symbol, to: Decode.self)(nil, data.objcObject, 0, nil, nil) else {
-            return string(forType: type).flatMap { $0.objCArgument().map(NSObject.init) }
+            return nil
         }
         return NSObject(objCOwned: value)
+    }
+
+    // Materialize a single writer on an isolated board for a local drag.
+    // Keep the original property lists for clients reading pasteboardItems.
+    final func writeDragItem(_ writer: NSObject) -> Bool {
+        guard writer.responds(to: "writableTypesForPasteboard:"),
+              writer.responds(to: "pasteboardPropertyListForType:"),
+              let types = Send.object(writer.objcObject, "writableTypesForPasteboard:", objcObject)
+                .flatMap({ NSObject($0).as(NSArray.self) }) else { return false }
+        for entry in types.elements {
+            let type = entry.stringValue
+            guard let raw = Send.object(writer.objcObject, "pasteboardPropertyListForType:", entry.objcObject) else { continue }
+            let value = NSObject(raw)
+            if ObjCRuntime.isKind(raw, of: ObjCRuntime.classObject("NSString")) {
+                _ = setString(value.stringValue, forType: type)
+            } else if value.as(NSData.self) != nil {
+                _ = setData(value, forType: type)
+            } else {
+                _ = setPropertyList(value, forType: type)
+            }
+        }
+        return !declaredTypes.isEmpty
     }
 
     /// Strings, and pasteboard items' strings, go on the clipboard.
@@ -272,7 +299,13 @@ open class NSPasteboardItem: NSObject {
     }
     @ObjCMethod("dataForType:") func data(forType type: String?) -> NSObject? { type.flatMap { data[$0] } }
     @ObjCMethod("setPropertyList:forType:") func setPropertyList(_ value: NSObject?, forType type: String?) -> Bool { setData(value, forType: type) }
-    @ObjCMethod("propertyListForType:") func propertyList(forType type: String?) -> NSObject? { data(forType: type) }
+    @ObjCMethod("propertyListForType:") func propertyList(forType type: String?) -> NSObject? {
+        guard let type else { return nil }
+        if let bytes = data[type]?.as(NSData.self) {
+            return NSPasteboard.decodePropertyList(bytes) ?? bytes
+        }
+        return data[type] ?? strings[type]?.objCArgument().map(NSObject.init)
+    }
     @ObjCMethod("availableTypeFromArray:")
     func availableType(from types: NSObject?) -> String? {
         types?.as(NSArray.self)?.elements.map(\.stringValue).first { strings[$0] != nil || data[$0] != nil }
