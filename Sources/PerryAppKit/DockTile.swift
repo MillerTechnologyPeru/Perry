@@ -37,6 +37,9 @@ import PerryObjCInterop
 // keeps the app running with no window, or doesn't, whatever the desktop.
 
 enum DockTile {
+    /// The Dock Menu outlet connected by the shared application’s main nib.
+    nonisolated(unsafe) static var applicationMenu: NSObject?
+
     static var enabled: Bool { getenv("PERRY_APPKIT_DOCK_TILE").map { String(cString: $0) != "0" } ?? true }
 
     /// Whether the app goes on running with every window closed: where
@@ -201,7 +204,7 @@ enum DockTile {
     static let menuWait = 1.0
 
     nonisolated(unsafe) private static var mapping = DesktopMenuMapping(commandKey: DesktopMenus.commandKey)
-    /// The menu the delegate last gave.
+    /// The last menu supplied by the delegate or the application nib.
     nonisolated(unsafe) private static var menu: NSMenu?
     /// The menu last served.
     nonisolated(unsafe) private static var served: DBusMenuItem?
@@ -212,7 +215,7 @@ enum DockTile {
         if Send.responds(app.delegateObject, "applicationDockMenu:") {
             menu = Send.object(app.delegateObject, "applicationDockMenu:", app.objcObject).flatMap { NSObject($0).as(NSMenu.self) }
         } else {
-            menu = nil
+            menu = applicationMenu?.as(NSMenu.self)
         }
         if let menu { MenuTracking.prepare(menu) }
         publishMenu()
