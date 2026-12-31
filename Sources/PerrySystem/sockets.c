@@ -474,6 +474,55 @@ int darwin_connect(int socket, const void *address, socklen_t length) {
     return connect(socket, (struct sockaddr *)&linux_address, linux_length);
 }
 
+// Darwin sa_endpoints_t. The .NET socket PAL uses a destination and
+// optionally supplies initial data with CONNECT_DATA_IDEMPOTENT.
+struct darwin_endpoints {
+    unsigned interface_index;
+    const void *source;
+    socklen_t source_length;
+    const void *destination;
+    socklen_t destination_length;
+};
+
+int darwin_connectx(int, const struct darwin_endpoints *, unsigned, unsigned,
+                    const struct iovec *, unsigned, size_t *, unsigned *) DARWIN_SYMBOL(connectx);
+int darwin_connectx(int socket, const struct darwin_endpoints *endpoints, unsigned association,
+                    unsigned flags, const struct iovec *data, unsigned count,
+                    size_t *written, unsigned *connection) {
+    const unsigned data_idempotent = 2;
+    if (written)
+        *written = 0;
+    if (!endpoints || !endpoints->destination || (count && !data))
+        return fail(EFAULT);
+    if (association || connection || endpoints->interface_index || endpoints->source ||
+        (flags & ~data_idempotent))
+        return fail(EOPNOTSUPP);
+    if (count > 1024)
+        return fail(EINVAL);
+
+    // Ordinary TCP fallback without Fast Open. In particular, EINPROGRESS
+    // leaves all initial data with the caller for a later write.
+    if (darwin_connect(socket, endpoints->destination, endpoints->destination_length) != 0)
+        return -1;
+    if (!count)
+        return 0;
+    struct msghdr message = { .msg_iov = (struct iovec *)data, .msg_iovlen = count };
+    ssize_t sent = sendmsg(socket, &message, MSG_NOSIGNAL);
+    if (sent < 0)
+        return -1;
+    if (written)
+        *written = sent;
+    return 0;
+}
+
+int darwin_disconnectx(int, unsigned, unsigned) DARWIN_SYMBOL(disconnectx);
+int darwin_disconnectx(int socket, unsigned association, unsigned connection) {
+    if (association || connection)
+        return fail(EOPNOTSUPP);
+    struct sockaddr address = { .sa_family = AF_UNSPEC };
+    return connect(socket, &address, sizeof(address));
+}
+
 int darwin_accept(int socket, void *address, socklen_t *length) DARWIN_SYMBOL(accept);
 int darwin_accept(int socket, void *address, socklen_t *length) {
     struct sockaddr_storage linux_address;
