@@ -2,10 +2,10 @@
 // posix_spawn_file_actions_t and posix_spawnattr_t are a pointer each, to
 // an object the init functions make; here that object is glibc's. The
 // flags both systems have (reset IDs, set the process group, set signals'
-// defaults, set the signal mask) are kept, Darwin's own (set exec, start
-// suspended, close on exec by default) are not, and signal sets are
-// renumbered. A Mac program to spawn, or to exec, runs under Perry, as
-// this one does.
+// defaults, set the signal mask, start a session) are kept. Darwin's
+// own flags (set exec, start suspended, close on exec by default) are
+// not. Signal sets are renumbered. A Mac program to spawn, or to exec,
+// runs under Perry, as this one does.
 
 #define _GNU_SOURCE
 #include "PerrySystem.h"
@@ -119,16 +119,35 @@ int darwin_posix_spawnattr_destroy(void **attributes) {
 }
 
 // POSIX_SPAWN_RESETIDS 1, SETPGROUP 2, SETSIGDEF 4, SETSIGMASK 8 are both
-// systems'; Darwin's higher bits (SETEXEC, START_SUSPENDED, CLOEXEC_DEFAULT)
-// are its own.
+// systems'. Translate SETSID explicitly in both directions. Darwin's
+// SETEXEC (0x40) would otherwise select glibc's USEVFORK, and
+// START_SUSPENDED (0x80) would start a session on glibc.
+#define DARWIN_SPAWN_SETSID 0x0400
 int darwin_posix_spawnattr_setflags(void **attributes, short flags) DARWIN_SYMBOL(posix_spawnattr_setflags);
 int darwin_posix_spawnattr_setflags(void **attributes, short flags) {
-    return attributes && *attributes ? posix_spawnattr_setflags(*attributes, (short)(flags & 0x0f)) : EINVAL;
+    if (!attributes || !*attributes) return EINVAL;
+    short native = flags & 0x0f;
+    if (flags & DARWIN_SPAWN_SETSID) {
+#ifdef POSIX_SPAWN_SETSID
+        native |= POSIX_SPAWN_SETSID;
+#else
+        return ENOTSUP;
+#endif
+    }
+    return posix_spawnattr_setflags(*attributes, native);
 }
 
 int darwin_posix_spawnattr_getflags(void **attributes, short *flags) DARWIN_SYMBOL(posix_spawnattr_getflags);
 int darwin_posix_spawnattr_getflags(void **attributes, short *flags) {
-    return attributes && *attributes ? posix_spawnattr_getflags(*attributes, flags) : EINVAL;
+    if (!attributes || !*attributes || !flags) return EINVAL;
+    short native;
+    int status = posix_spawnattr_getflags(*attributes, &native);
+    if (status) return status;
+    *flags = native & 0x0f;
+#ifdef POSIX_SPAWN_SETSID
+    if (native & POSIX_SPAWN_SETSID) *flags |= DARWIN_SPAWN_SETSID;
+#endif
+    return 0;
 }
 
 int darwin_posix_spawnattr_setpgroup(void **attributes, pid_t group) DARWIN_SYMBOL(posix_spawnattr_setpgroup);
