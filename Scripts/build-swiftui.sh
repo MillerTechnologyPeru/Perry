@@ -55,6 +55,7 @@ case $target in x86_64-apple-macos*)
     cp -R Darwin/Frameworks/SwiftUI "$stage/Frameworks/"
     sources=$stage/Frameworks/SwiftUI/Sources/SwiftUI
     patch -s -d "$sources" -p0 < Overlays/SwiftUI/window-scenes.patch
+    patch -s -d "$sources" -p0 < Overlays/SwiftUI/search-grid.patch
     cp Overlays/SwiftUI/Sources/*.swift "$sources/Compat/"
     builder=$stage/Scripts/build-swiftui.sh ;;
 esac
