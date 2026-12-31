@@ -1185,6 +1185,35 @@ reports:
     level: 3
     source: body
     notes: Save As writes the exact UTF-8 draft to a separate file and preserves an equal-size external replacement. Startup and backup stalls remain.
+  - pr: 1299
+    date: 2026-12-31
+    perry: "e56d3d63"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_CONTROL_AS_COMMAND=off"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "<notes.txt>"
+    level: 3
+    source: body
+    notes: Cancelling Save As preserved the draft. Retrying and saving another edit updated only the new file. Ordinary Save on the original can overwrite equal-size changes.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -2145,3 +2174,22 @@ Startup can stall and a separate interrupted-draft test timed out waiting
 for a complete backup. Save As requires a responsive editor.
 One run timed out waiting for the chooser with completion suggestions
 still visible. The test now dismisses suggestions before Save As.
+
+### Cancelling and retrying Save As in #1299
+
+Use `Scripts/test-vscodium.py` with `--save-as --cancel-first` on a
+private 1280×800 X11 display with the Zenity configuration from #1295.
+The test uses an offline disposable profile and a temporary notes.txt.
+
+After adding Draft to Plan and Café, replace notes.txt on disk with
+Lake and Café. Cancel the Save As dialog, then retry with rescue.txt.
+The editor retained its unsaved badge after cancellation. No copy was
+created until the retry, which wrote all three lines. Appending Reviewed
+and pressing Command-S updated only rescue.txt. Both files matched their
+expected UTF-8 bytes and the unsaved badge cleared.
+
+This checks the destination of subsequent saves. Ordinary Save directly
+on the original dirty tab can still overwrite an equal-size replacement.
+Level 3 remains appropriate. Earlier runs timed out during typing,
+screenshot capture and a search for the chooser. The editor and
+automation are still sensitive to startup stalls and system load.
