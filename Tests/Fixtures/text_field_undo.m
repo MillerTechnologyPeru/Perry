@@ -4,7 +4,8 @@
 static void press(NSTextField *field, NSString *key, unsigned long flags) {
     [field keyDown:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
         modifierFlags:flags timestamp:0 windowNumber:0 context:nil
-        characters:key charactersIgnoringModifiers:key isARepeat:NO keyCode:0]];
+        characters:key charactersIgnoringModifiers:key isARepeat:NO
+        keyCode:[key isEqualToString:@"k"] ? 0x28 : 0]];
     // Simulate a separate run-loop event for each keystroke.
     NSUndoManager *history = [field undoManager];
     if ([history groupingLevel]) [history endUndoGrouping];
@@ -54,6 +55,29 @@ int main(void) {
     if (![[field stringValue] isEqualToString:@"ayb"]) return 21;
     [history undo];
     if (![[field stringValue] isEqualToString:@"ayzb"]) return 22;
+    // Undo a range deletion with no prior selection. Typing must insert
+    // at the original caret, leaving the restored characters intact.
+    [field setStringValue:@"team project"];
+    press(field, @"\177", NSEventModifierFlagOption);
+    if (![[field stringValue] isEqualToString:@"team "]) return 23;
+    [[field undoManager] undo];
+    press(field, @"s", 0);
+    if (![[field stringValue] isEqualToString:@"team projects"]) return 24;
+    press(field, @"\uF700", 0);
+    press(field, @"\uF728", NSEventModifierFlagOption);
+    [[field undoManager] undo];
+    press(field, @"A ", 0);
+    if (![[field stringValue] isEqualToString:@"A team projects"]) return 25;
+    press(field, @"\177", NSEventModifierFlagCommand);
+    [[field undoManager] undo];
+    press(field, @"new ", 0);
+    if (![[field stringValue] isEqualToString:@"A new team projects"]) return 26;
+    press(field, @"k", NSEventModifierFlagControl);
+    if (![[field stringValue] isEqualToString:@"A new "]) return 27;
+    [[field undoManager] undo];
+    press(field, @"big ", 0);
+    if (![[field stringValue] isEqualToString:@"A new big team projects"]) return 28;
+    history = [field undoManager];
     [field setStringValue:@"replacement"];
     if ([history canUndo] || [history canRedo]) return 7;
     press(field, @"!", 0);
