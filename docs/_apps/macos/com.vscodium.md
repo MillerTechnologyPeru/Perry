@@ -796,6 +796,34 @@ reports:
     level: 3
     source: body
     notes: Command-C copied a whole unsaved UTF-8 draft to a separate X11 client without changing the original file. Startup and draft backup still stall intermittently.
+  - pr: 1218
+    date: 2026-12-31
+    perry: "f8a9b69e"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "notes.txt"
+    level: 3
+    source: body
+    notes: Command-V pasted external UTF-8 text and Save retained every byte. Japanese characters and an emoji were missing on screen.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -1407,3 +1435,22 @@ file argument restored the unsaved tab. Command-S wrote the original
 UTF-8 text plus the new Draft line and cleared the dirty indicator.
 One successful recovery does not establish that delaying an edit
 prevents the intermittent backup stall.
+
+### Pasting from another application (#1218)
+
+VSCodium asks NSImage about the pasteboard even when pasting plain text.
+Before this change, Command-V terminated the editor on the missing
+`+[NSImage canInitWithPasteboard:]` selector.
+
+Run `Scripts/test-vscodium.py` with `--paste-draft` and Python tkinter on
+a private X display. A separate client supplies the two lines
+`Pasted café` and `Tokyo 東京 🐧`. Command-A and Command-V replace the
+editor contents. The original file stays unchanged until Command-S.
+After saving, the dirty badge clears and the file matches the clipboard
+text byte for byte.
+
+The test passed with both a DejaVu-only font configuration and Debian's
+system fonts. The Japanese characters and emoji appeared as boxes in
+the first run and were blank in the second. The standalone Intel fixture
+also read a 2 by 1 PNG from a named pasteboard. Pasting an image into
+VSCodium was not tested.

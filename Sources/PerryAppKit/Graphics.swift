@@ -1951,9 +1951,31 @@ open class NSImage: NSObject {
     static func imageFileTypes() -> NSObject {
         NSMutableArray.of(["png", "jpg", "jpeg", "gif", "tif", "tiff", "pdf"].compactMap { $0.objCArgument().map(NSObject.init) })
     }
+    private static let pasteboardTypes = [
+        "public.tiff", "NeXT TIFF v4.0 pasteboard type", "com.adobe.pdf", "Apple PDF pasteboard type",
+        "public.png", "public.jpeg", "com.compuserve.gif"
+    ]
+
     @ObjCClassMethod("imagePasteboardTypes")
     static func imagePasteboardTypes() -> NSObject {
-        NSMutableArray.of(["NeXT TIFF v4.0 pasteboard type", "Apple PDF pasteboard type", "public.png"].compactMap { $0.objCArgument().map(NSObject.init) })
+        NSMutableArray.of(pasteboardTypes.compactMap { $0.objCArgument().map(NSObject.init) })
+    }
+
+    @ObjCClassMethod("canInitWithPasteboard:")
+    static func canInit(with pasteboard: NSObject?) -> Bool {
+        // Check advertised types without requesting the data from its owner.
+        pasteboard?.as(NSPasteboard.self)?.availableType(from: imagePasteboardTypes()) != nil
+    }
+
+    @ObjCMethod("initWithPasteboard:")
+    public required init?(pasteboard: NSObject?) {
+        super.init()
+        guard let board = pasteboard?.as(NSPasteboard.self),
+              let type = board.availableType(from: Self.imagePasteboardTypes()),
+              let contents = board.data(forType: type) else { return nil }
+        data = contents
+        decodeSize()
+        if size == .zero { return nil }
     }
 
     @ObjCMethod("TIFFRepresentation")

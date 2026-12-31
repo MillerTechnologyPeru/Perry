@@ -10,6 +10,7 @@ Use --compare-saved to inspect the disk copy before attempting a save.
 Add --same-size to either comparison mode to check for silent overwrites in a disposable file.
 Add --plain-text to run the conflict or reload check without HTML extension activation.
 Use --reopen to replace a plain text file while its tab is closed and reopen it.
+Use --paste-draft with tkinter to paste external UTF-8 text and check the saved bytes.
 Use --copy-draft on a private display with tkinter to verify UTF-8 copy without saving.
 Use --recover to interrupt the editor with a backed-up dirty tab and save its restored text after a fresh launch.
 Use --screenshots DIR to keep the captured editor windows.
@@ -23,6 +24,17 @@ import signal
 import subprocess
 import tempfile
 import time
+
+
+def own_clipboard(text, ready):
+    # X11 requests the data from the owner at paste time.
+    import tkinter
+    owner = tkinter.Tk()
+    owner.withdraw()
+    owner.clipboard_clear()
+    owner.clipboard_append(text)
+    owner.after_idle(ready.set)
+    owner.mainloop()
 
 
 def compare_button(path):
@@ -65,7 +77,7 @@ def conflict_panes(path):
 
 
 def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plain_text=False, compare=False,
-                 same_size=False, recover=False, compare_saved=False, copy_draft=False):
+                 same_size=False, recover=False, compare_saved=False, copy_draft=False, paste_draft=False):
     profile = root / "profile"
     (profile / "User").mkdir(parents=True)
     (profile / "User/settings.json").write_text(json.dumps({
@@ -74,7 +86,7 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
         "extensions.autoUpdate": False,
     }))
     compare = compare or compare_saved
-    plain = reopen or plain_text or compare or recover or copy_draft
+    plain = reopen or plain_text or compare or recover or copy_draft or paste_draft
     page = root / ("notes.txt" if plain else "index.html")
     original = ("Plan\nCafé" if plain else "<h1>Plan</h1>\n<p>Café</p>").encode()
     page.write_bytes(original)
@@ -172,6 +184,31 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
         subprocess.run(["xdotool", "windowfocus", window], check=True, timeout=5)
         if plain:
             wait_for("document rendered", lambda: "plan" in screen_text("open"), 90)
+
+        if paste_draft:
+            import multiprocessing
+            text = "Pasted café\nTokyo 東京 🐧"
+            ready = multiprocessing.Event()
+            owner = multiprocessing.Process(target=own_clipboard, args=(text, ready))
+            owner.start()
+            try:
+                if not ready.wait(10):
+                    raise TimeoutError("X11 clipboard owner")
+                key("Super_L+a")
+                key("Super_L+v")
+                wait_for("pasted text", lambda: "pasted" in screen_text("pasted"))
+            finally:
+                owner.terminate()
+                owner.join()
+            if page.read_bytes() != original:
+                raise RuntimeError("Paste changed the source before Save")
+            key("Super_L+s")
+            wait_for("exact UTF-8 paste on disk", lambda: page.exists() and page.read_bytes() == text.encode(), 60)
+            wait_for("clean saved tab", lambda: not dirty_badge(capture("saved")), 60)
+            if page.read_bytes() != text.encode():
+                raise RuntimeError("Pasted text changed after Save")
+            print("PASS pasted external text and saved exact UTF-8 bytes", flush=True)
+            return
 
         if recover or copy_draft:
             append_line("Draft")
@@ -398,6 +435,7 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--compare", action="store_true", help="open a plain text conflict diff after a clean initial save")
     mode.add_argument("--compare-saved", action="store_true", help="compare the dirty buffer with disk before saving")
+    mode.add_argument("--paste-draft", action="store_true", help="paste from another X11 client and save")
     mode.add_argument("--copy-draft", action="store_true", help="copy a dirty draft to the private display")
     mode.add_argument("--recover", action="store_true", help="restore and save a draft after interruption")
     mode.add_argument("--reopen", action="store_true", help="reopen a tab after replacing its file")
@@ -406,6 +444,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.same_size and not (args.compare or args.compare_saved):
         parser.error("--same-size requires --compare or --compare-saved")
+    if args.paste_draft and args.reload:
+        parser.error("--paste-draft and --reload cannot be combined")
     if args.copy_draft and args.reload:
         parser.error("--copy-draft and --reload cannot be combined")
     if args.recover and args.reload:
@@ -418,4 +458,4 @@ if __name__ == "__main__":
         check_editor(args.perry.resolve(), args.app.resolve(), Path(directory), args.screenshots,
                      reload=args.reload, reopen=args.reopen, plain_text=args.plain_text, compare=args.compare,
                      same_size=args.same_size, recover=args.recover, compare_saved=args.compare_saved,
-                     copy_draft=args.copy_draft)
+                     copy_draft=args.copy_draft, paste_draft=args.paste_draft)
