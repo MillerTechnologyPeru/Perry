@@ -447,6 +447,32 @@ reports:
     level: 4
     source: body
     notes: Dragging a single subscription into a folder persisted in OPML and the cached articles reopened offline. Uses the flat runtime and local icon bridge.
+  - pr: 1276
+    date: 2026-12-31
+    perry: "112e4085"
+    platform: macos
+    cpu: x86_64
+    app_version: "7.2.1"
+    hardware: x86_64 cloud VM
+    resolution: "1600x1000"
+    os: Debian 13
+    env:
+      - "PERRY_SWIFT_RUNTIME=/workspace/omflat"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_URL_TRACE=1"
+      - "NO_PROXY=127.0.0.1,192.0.2.1"
+      - "GSETTINGS_SCHEMA_DIR=<GTK 4 schema directory>"
+      - "GSETTINGS_BACKEND=memory"
+      - "GSK_RENDERER=cairo"
+    level: 4
+    source: body
+    notes: Two selected feeds moved together into one folder. The unselected feed stayed at the top level and all three URLs survived restart. Uses the flat runtime and local icon bridge.
 ---
 
 The earlier x86_64 runs use the release from GitHub, a universal binary, in the
@@ -662,3 +688,13 @@ I selected Riverside Daily and dragged it onto City Desk. Expanding the folder s
 The Intel outline fixture covers a rejected drop, a copy outside the source's allowed operations and an accepted move redirected to child index zero. It checks that the general clipboard stays unchanged. The earlier provider failed at the first validation check. The updated provider also passed the external clipboard, pasteboard image and preparation, tab drag and attached sheet menu fixtures.
 
 This covers one row dropped onto another row of the same outline. There is no drag preview, hover expansion, autoscrolling, multi-row drag or cross-window transfer in this path.
+
+## Moving multiple subscriptions in #1276
+
+I tested NetNewsWire 7.2.1 for Intel macOS using the flat Swift runtime and the local effective icon bridge from #1249. Three RSS feeds on an isolated HTTP server supplied five articles. I clicked Science Review, Command-clicked Riverside Daily, then dragged Riverside Daily onto the empty City Desk folder.
+
+The previous build moved only Riverside Daily. With this change, a press on a selected row keeps the group together until a drag begins or the mouse is released. The drag supplies each writer’s pasteboard item in sidebar order. Releasing without dragging still selects one row.
+
+I parsed Subscriptions.opml before and after reopening the saved profile with an empty feed server directory. Each URL appeared once. City Desk contained Riverside Daily and Science Review, while Travel Notes remained at the top level. Opening “Science Review weekly” displayed the cached article and reduced the folder’s unread count from four to three.
+
+The Intel outline fixture failed at check 5 on the previous build. It now passes with reverse-order selection, two distinct item payloads, a redirected drop and a plain click. The attached sheet, tab drag, clipboard image, pasteboard preparation and external clipboard fixtures passed as well. This covers a local drag within one outline. Cross-window transfers, autoscrolling and hover expansion remain unsupported in this path.
