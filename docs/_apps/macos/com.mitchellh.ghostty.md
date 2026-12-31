@@ -164,6 +164,29 @@ reports:
     level: 4
     source: body
     notes: Usable with the flat runtime from #987. Split Down and Split Right open independent shells and restore the original terminal on exit without resizing. Tab title emoji remain a known issue.
+  - pr: 1245
+    date: 2026-12-31
+    perry: "97c77a8c"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.4.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    graphics: Metal
+    env:
+      - "PERRY_SWIFT_RUNTIME=/workspace/omflat"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 4
+    source: body
+    notes: Both tabs displayed the emoji and the following title with system Fontconfig and Noto Color Emoji installed. Switching tabs restored the first shell output. Tested with the flat runtime from PR 987.
 ---
 
 Ghostty's window, menus and SwiftUI views run on Perry's x86_64 SwiftUI,
@@ -248,3 +271,22 @@ with 35 rows by 49 columns. Exiting that shell again restored PID 42,
 Both splits and both closes redrew automatically. The usable rating
 covers this runtime configuration. The standard split runtime and
 the tab title emoji issue from #994 were not retested.
+
+## Mixed emoji and text in #1245
+
+With the flat runtime from #987, system Fontconfig and Noto Color Emoji
+installed, the ghost appeared in both tab titles but the following
+letters disappeared. The earlier test in #994 used a DejaVu-only font
+configuration that lacked the emoji.
+
+AppKit now returns to the original font for ASCII after the fallback
+glyph. Ctrl-T opened a second tab and both titles displayed 👻 Ghostty.
+The second shell printed PID 67. Clicking the first tab restored its
+output with PID 45. This test used the default text renderer on Xvfb.
+It did not cover the standard split runtime or systems without a font
+for the emoji.
+
+The Intel text_after_fallback fixture failed at check 2 before the fix.
+The combined title width now matches the individual widths within one
+point, including after a second font change. The fixture passed with
+both the default and Cairo bitmap renderers.

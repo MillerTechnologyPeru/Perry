@@ -117,7 +117,7 @@ enum Text {
                 text = ""
             }
             for scalar in run.text.unicodeScalars {
-                let wanted = scalar.value > 0x7F ? (fallbackFont(for: scalar, from: run.font) ?? run.font) : font
+                let wanted = scalar.value > 0x7F ? (fallbackFont(for: scalar, from: run.font) ?? run.font) : run.font
                 if wanted !== font { flush(); font = wanted }
                 text.unicodeScalars.append(scalar)
             }
