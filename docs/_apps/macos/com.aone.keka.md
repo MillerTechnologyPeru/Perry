@@ -117,6 +117,27 @@ reports:
     level: 4
     source: body
     notes: Both the ZIP save and destination folder choosers open without a duplicate blank panel. Extracted files match the originals. Automatic reveal still needs a file viewer.
+  - pr: 1228
+    date: 2026-12-31
+    perry: "326ceea1"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.6.8"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1300x850"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "SDL_FILE_DIALOG_DRIVER=zenity"
+      - "PERRY_APPKIT_OPEN=<absolute path to Archive Sample.zip>"
+      - "PERRY_TASK_TRACE=1"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 4
+    source: body
+    notes: Keka extracted a ZIP and opened Thunar with the resulting folder selected. All files matched the original tree. The destination was supplied by a scripted Zenity response.
 ---
 
 ## Interactive ZIP retest in #981
@@ -183,3 +204,17 @@ A second launch with `PERRY_APPKIT_OPEN=/workspace/ke1002new/Archive Sample.zip`
 opened a folder chooser. Both helper processes exited successfully.
 Recursive comparison of the extracted tree found an exact match for
 the 32 MiB binary, `Read Me.txt` and `café.txt` in their original folders.
+
+## Showing the extracted folder in #1228
+
+Open the ZIP from #1002 in Intel Keka 1.6.8 on an isolated X11 display
+with a private D-Bus session. A scripted Zenity response selects an empty
+destination. The ZIP contains a 32 MiB binary and two text files, including
+a name with an accent. A recursive comparison matched the source tree on
+both builds.
+
+Previously NSWorkspace reported that no file viewer was available.
+With busctl and Thunar installed, Keka now opens the destination in Thunar
+and selects the extracted folder automatically. The desktop must provide
+org.freedesktop.FileManager1. This run did not test notifications or the
+desktop Open With menu.
