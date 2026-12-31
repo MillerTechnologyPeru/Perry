@@ -131,6 +131,27 @@ reports:
     level: 1
     source: body
     notes: The installed runtime stopped at SearchApp.Body. An isolated object matched all 30 selected imports including both CommandMenu symbols. No visible window.
+  - pr: 1293
+    date: 2026-12-31
+    perry: "b59d693e"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.0.31"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_TRACE=1"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "LIBGL_ALWAYS_SOFTWARE=1"
+    level: 1
+    source: body
+    notes: Search still stops at SearchApp.Body with the installed runtime. An isolated object matched 36 imports including six hover symbols. The Intel tracking fixture passed.
 ---
 
 ### Intel startup and window style
@@ -259,3 +280,32 @@ same menu again preserved its placement without rebuilding content.
 The Xcode SDK was unavailable. The full framework build and visible
 menu behavior in Search remain unverified. The screenshot shows the
 terminal diagnostics and checks.
+
+### Pointer tracking in #1293
+
+Search 1.0.31 imports both SwiftUI hover methods and the hover region
+modifier. The Intel macOS overlay uses an AppKit tracking view behind
+the content. It passes clicks through and reports entry, movement and
+exit. Continuous hover translates local points by the geometry origin
+in the requested coordinate space. Rotated and scaled coordinate spaces
+were not tested.
+
+The Intel AppKit fixture `tracking_visible_rect` exited 1 before the
+change and 0 afterward. Moving over the clipped portion of the view
+no longer triggers entry. Hiding its parent also suppresses callbacks.
+The field focus, window and application occlusion, and reversed Bézier
+path fixtures passed in strict mode.
+
+Run `Scripts/test-search-windows.sh Search.app SwiftUI.framework/SwiftUI`
+to compare the 36 selected imports. An isolated Intel Mach-O object
+built with test interfaces exported all 36. The Swift frontend parsed
+54 staged compatibility files. A host simulation with stand-in views
+checked duplicate movement, coordinate offsets, replacement callbacks,
+teardown and hit testing.
+
+On a fresh offline profile, the installed SwiftUI framework lacked
+all 36 selected symbols. Swift aborted with status 134 while resolving
+`Search.SearchApp.Body` before a browser window appeared. The screenshot
+shows terminal diagnostics. The full framework build needs Xcode.
+In-app hover behavior and the cause of the startup failure remain
+unverified.
