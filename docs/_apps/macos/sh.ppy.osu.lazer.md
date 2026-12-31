@@ -137,6 +137,35 @@ reports:
     level: 3
     source: body
     notes: Bundled .NET socket calls pass two isolated TCP loopback tests. The Metal menu still opens offline. Strict loading stops at _getgrouplist.
+  - pr: 1320
+    date: 2026-12-31
+    perry: "9251fcb8"
+    platform: macos
+    cpu: x86_64
+    app_version: "2026.1223.1-lazer"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1680x1050"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "SDL_AUDIO_DRIVER=dummy"
+      - "LIBGL_ALWAYS_SOFTWARE=1"
+      - "PERRY_NATIVE_FRAMEWORKS=off"
+      - "PERRY_APPKIT_TRACE=1"
+      - "SDL_AUDIODRIVER=dummy"
+      - "ALSOFT_DRIVERS=null"
+      - "OPENBLAS_NUM_THREADS=1"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_METAL_MAC1=1"
+      - "PERRY_METAL_TRACE=1"
+    level: 3
+    source: body
+    notes: Bundled .NET group and peer lookups passed. The offline Metal menu opened and Quit exited cleanly. Strict loading stops at _lchflags.
 ---
 
 ### Intel launch
@@ -282,3 +311,32 @@ welcome, clicked the logo and reached the guest menu. Command-Q
 opened the exit confirmation. Return accepted it and the process
 exited with status 0 before the timeout. No external servers were
 contacted. Sign-in, gameplay and audio remain untested. Level 3.
+
+### Intel group and peer identity calls in #1320
+
+I tested the x86_64 libSystem.Native.dylib bundled with osu!
+2026.1223.1-lazer in an isolated network namespace. The previous
+provider aborted at _getgrouplist (exit 134). The expanded osu_native
+fixture now passes with the default group database and with a private
+/etc/group containing two supplemental memberships for osu-fixture.
+
+The test calls SystemNative_GetGroupList with zero capacity and retries
+with space for the reported groups. For the multi-group case it also
+checks a one-element buffer and the untouched following element. Darwin
+returns zero on success and the count through the pointer. A separate
+Intel probe verified base group 511 and supplemental groups 512 and 513.
+
+SystemNative_GetPeerID returned the effective user of a Unix socket
+pair. The invalid descriptor check preserved the output. The separate
+probe also verified the peer group and failure on an unconnected
+socket. The system fixture passed in strict mode with the existing
+local peer options. The bundled library's strict load now stops at
+_lchflags (exit 127).
+
+Without PERRY_NATIVE_FRAMEWORKS=off the app aborted during keyboard
+layout lookup. The offline GUI retest used the same muted Metal
+profile and AppKit provider setting as #1310.
+The guest menu and the account panel appeared. Command-Q displayed
+the exit confirmation and Return closed the app with status 0.
+No credentials were entered. Gameplay, sign-in and audio remain
+untested. Level 3 remains unchanged.
