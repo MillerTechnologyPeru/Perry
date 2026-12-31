@@ -1,0 +1,17 @@
+--- Compat/Grid.swift
++++ Compat/Grid.swift
+@@ -13,2 +13,2 @@
+-#if os(iOS) || os(visionOS)
++#if os(iOS) || os(visionOS) || os(macOS)
+ public import SwiftUICore
+--- Compat/LazyStack.swift
++++ Compat/LazyStack.swift
+@@ -14,2 +14,2 @@
+-#if os(iOS) || os(visionOS)
++#if os(iOS) || os(visionOS) || os(macOS)
+ public import SwiftUICore
+@@ -34 +34,3 @@
+-// MARK: - LazyVStack
++#endif
++#if os(iOS) || os(visionOS)
++// MARK: - LazyVStack
