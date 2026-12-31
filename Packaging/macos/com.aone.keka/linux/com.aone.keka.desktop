@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Keka
+Comment=Open archives with Keka through Perry
+Exec=com.aone.keka %f
+Icon=package-x-generic
+Terminal=false
+Categories=Utility;Archiving;
+MimeType=application/zip;application/x-compressed-tar;application/x-7z-compressed;
+StartupWMClass=com.aone.keka

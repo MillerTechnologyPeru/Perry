@@ -159,6 +159,30 @@ reports:
     level: 4
     source: body
     notes: Dunst displays the extraction notification and its default action opens the extracted folder in Thunar. With saved preferences, disable automatic quitting to receive the notification.
+  - pr: 1232
+    date: 2026-12-31
+    perry: "2965457f"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.6.8"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1300x850"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "SDL_FILE_DIALOG_DRIVER=zenity"
+      - "GAME=<absolute path to Keka.app>"
+      - "SDL_APP_ID=com.aone.keka"
+      - "PERRY_APPKIT_OPEN=<absolute path to selected archive>"
+      - "PERRY_TASK_TRACE=1"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 4
+    source: body
+    packaging: Packaging/macos/com.aone.keka/linux
+    notes: Thunar offers Keka for ZIP, tar.gz and 7z. The launcher accepts one local archive at a time and rejects paths containing colons.
 ---
 
 ## Interactive ZIP retest in #981
@@ -254,3 +278,17 @@ no Notify call in the ten seconds after extraction. Turning off that
 setting restored the notification with the same saved preferences.
 The extracted 32 MiB binary and two text files matched the originals
 in all six runs. Desktop Open With remains untested.
+
+## Open With in Thunar in #1232
+
+Installed the Linux launcher and desktop entry in isolated profiles
+and refreshed the desktop MIME cache. Right-clicking each archive and
+choosing Open With “Keka” launched the Intel build with the selected file.
+The ZIP held a 32 MiB binary and two text files. The tar.gz and 7z held
+a folder named Project Notes with Café.txt and Read Me.txt inside.
+The tar.gz filename also contained a space and an accented letter.
+
+A scripted Zenity chooser supplied the destination. All three extraction
+helpers exited successfully and the extracted trees matched the original
+files byte for byte. Thunar selected each output folder automatically.
+The test did not cover remote files or interactive destination selection.
