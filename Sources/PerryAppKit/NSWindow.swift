@@ -1496,6 +1496,7 @@ open class NSWindow: NSResponder {
     private var reportedOcclusion: UInt = 0
     private func scheduleOcclusionChange() {
         Dispatch.onMain { [weak self] in
+            App.shared?.updateOcclusionState()
             guard let self else { return }
             let state = self.occlusionState()
             guard state != self.reportedOcclusion else { return }
