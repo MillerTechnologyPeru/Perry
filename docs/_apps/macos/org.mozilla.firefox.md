@@ -226,6 +226,35 @@ reports:
     level: 2
     source: body
     notes: No bootstrap check-in errors appeared during the offline retest. File opened and Quit exited normally. The local page stayed blank and child processes repeatedly failed sandbox initialization.
+  - pr: 1224
+    date: 2026-12-31
+    perry: "1a24620e"
+    platform: macos
+    cpu: x86_64
+    app_version: "162.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "MOZ_CRASHREPORTER_DISABLE=1"
+      - "MOZ_NO_REMOTE=1"
+      - "PERRY_CXX_MALLOC_ZONES=1"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "-no-remote"
+      - "-profile"
+      - "<temporary profile>"
+      - "file:///path/to/index.html"
+    level: 2
+    source: body
+    notes: The File menu opened and Quit exited normally. The local page stayed blank. Sandbox profiles remain unsupported and helper processes still crashed.
 ---
 
 [PR #783](https://github.com/MillerTechnologyPeru/Perry/pull/783) was tested
@@ -326,3 +355,19 @@ appeared. Child processes still failed sandbox initialization and Firefox
 kept retrying. The run logged 73 child crash reports before shutdown.
 Use a bounded test run. File → Quit Firefox returned zero and the 13
 SQLite databases in the profile passed integrity checks.
+
+## Sandbox error handling in #1224
+
+The Intel sandbox_profile_error fixture previously aborted in default
+mode. With PERRY_UNIMPLEMENTED=continue it received zero, which indicates
+success even though Perry cannot enforce the profile. Both runs now
+receive -1. The fixture frees two independent diagnostics and checks a
+request without an error output pointer.
+
+I ran Firefox 162.0 offline with the #948 preferences, the #1018 C++
+runtime and a fresh profile. The browser used default error handling.
+The File menu opened, but the content area stayed blank. The log still
+showed sandbox errors and 14 helper crash reports, including faults in
+libmozglue. The test used a 30-second limit and ended early when I chose
+Quit Firefox. The parent exited with status zero. All 13 SQLite databases
+passed integrity checks. No web content was tested.
