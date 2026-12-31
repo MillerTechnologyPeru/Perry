@@ -222,6 +222,32 @@ reports:
     level: 4
     source: body
     notes: Local playback, pause and resume verified with continuation on the older runtime. The new Swift volume getter awaits an integrated runtime test.
+  - pr: 1248
+    date: 2026-12-31
+    perry: "0a71fccd"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.5.1"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "SDL_FILE_DIALOG_DRIVER=zenity"
+      - "GDK_BACKEND=x11"
+      - "GSK_RENDERER=cairo"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_UNIMPLEMENTED=continue"
+      - "PERRY_QUARTZ_DISPLAY_TRACE=1"
+    level: 4
+    source: body
+    notes: Local video played, paused, sought and resumed after the offscreen context handoff fix. The published Swift runtime still requires continuation.
 ---
 
 The Intel slice of the official 1.5.1 DMG ran under Xvfb with PerryCFNetwork
@@ -334,3 +360,32 @@ A separate x86_64 macOS test confirmed that the NSURL provider reports the
 local file as local. The Swift overlay now forwards the requested key to that
 provider. The installed runtime predates this change, so startup with the
 rebuilt overlay still needs verification.
+
+## Offscreen OpenGL handoff in #1248
+
+On the Intel build, the player could stall on a green frame as the
+rendering thread waited for the main thread to release its context.
+Removing the surface alone left EGL bound to the main thread. Perry
+now clears the binding when a worker requests that same context on
+its hidden drawable. View-backed contexts keep their previous behavior.
+
+The Intel opengl_layer_handoff fixture failed at check 4 before the
+fix. Three runs each passed three transfers afterward. The reverse
+direction also passed twelve transfers with nested CGL locks.
+
+Using the published Intel runtime with continuation, I opened the
+80-second silent local MP4 from #1013 offline on Xvfb. After the
+video appeared, captures two seconds apart differed. I pressed Space
+and the next two captures two seconds apart matched exactly. Right
+changed the paused frame and Space resumed playback.
+
+The published runtime still lacks the Swift volumeIsLocal getter.
+A separate local test bridge forwarded the requested volume key to
+NSURL and supplied the getter. The same playback checks passed with
+both continuation flags unset using that bridge. It was only a test
+build. The full Swift overlay from #1082 still needs a macOS build.
+
+Both runs logged two early context binding failures before playback.
+I left the web backend unavailable for these tests. In a separate
+earlier configuration with the web backend enabled, a QuartzCore
+transaction crashed during layout. Audio and streams were not tested.
