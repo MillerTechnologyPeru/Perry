@@ -89,6 +89,27 @@ reports:
     level: 1
     source: body
     notes: Isolated object exports all 25 selected symbols including LazyVStack. Installed runtime still aborts before opening a window.
+  - pr: 1283
+    date: 2026-12-31
+    perry: "d2541e6e"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.0.31"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1680x1050"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_TRACE=1"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "LIBGL_ALWAYS_SOFTWARE=1"
+    level: 1
+    source: body
+    notes: The isolated object exports all 28 selected imports including Canvas. The installed runtime still aborts before opening a window.
 ---
 
 ### Intel startup and window style
@@ -163,3 +184,30 @@ The staged patches applied without fuzz and the Swift frontend parsed all 52 sta
 Run `Scripts/test-search-windows.sh Search.app SwiftUI.framework/SwiftUI` to check the 25 selected imports. The previous isolated object missed the three stack exports. A new Intel Mach-O object built with test interfaces exported all 25. This only checks symbol spelling.
 
 The installed runtime lacked all 25 and an offline launch exited with status 134 while resolving SearchApp.Body. No browser window opened. The full Xcode framework build and in-app layout remain unverified.
+
+### Intel Canvas in #1283
+
+Search 1.0.31 and Rex 1.0.0 both import the Canvas initializer for
+EmptyView symbols, the type descriptor and the View conformance. The
+Intel macOS overlay now hosts the renderer in a flipped NSView. It
+passes the current environment and full bounds size, fills the dirty
+rectangle black for opaque canvases and restores the graphics state
+after rendering. Drawing is synchronous. Symbol resolution and
+color-mode conversion remain unsupported.
+
+Both SwiftUI patches applied without fuzz. The Swift frontend parsed
+all 52 staged compatibility files for x86_64 macOS. A host test with
+stand-in views and graphics contexts checked redraw after a renderer
+change, resized bounds, opaque and transparent drawing, graphics state
+restoration and the absence of a current context.
+
+Run `Scripts/test-search-windows.sh Search.app SwiftUI.framework/SwiftUI`
+to compare the 28 selected imports. The prior isolated object missed
+the three Canvas exports. An Intel Mach-O object built with the new
+overlay and test interfaces exported all 28. This verifies symbol names
+only. Xcode was unavailable for a full framework build.
+
+With the installed Intel runtime an offline launch still aborted with
+status 134 while resolving SearchApp.Body. The installed SwiftUI binary
+lacks all 28 selected exports. The screenshot shows terminal diagnostics.
+No Search window opened and in-app rendering remains unverified.
