@@ -47,6 +47,27 @@ reports:
     level: 1
     source: body
     notes: The installed runtime still aborts before a window opens. The isolated overlay exports the two HSplitView symbols. Full framework launch unverified.
+  - pr: 1262
+    date: 2026-12-31
+    perry: "524659ac"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.0.31"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1680x1050"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_TRACE=1"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "LIBGL_ALWAYS_SOFTWARE=1"
+    level: 1
+    source: body
+    notes: Installed runtime still aborts at SearchApp.Body. Isolated object exports 22 window and grid symbols. Full framework untested.
 ---
 
 ### Intel startup and window style
@@ -87,3 +108,27 @@ On Linux, Scripts/test-search-split.swift passed the split, resize,
 pane count and drag limit checks. The full SwiftUI framework build
 requires Xcode. Actual divider interaction, browser startup with the
 new overlay and web navigation remain unverified.
+
+### Intel grid imports in #1262
+
+Search 1.0.31 imports eleven symbols for GridItem, LazyVGrid and
+PinnedScrollableViews. The Intel macOS build now includes the grid
+layouts and option set from the SwiftUI dependency. The grid builds
+all children eagerly and ignores pinned headers and footers.
+
+Both patches applied to the staged sources without fuzz. The Swift
+frontend parsed the staged compatibility files for x86_64 macOS.
+On Linux, I exercised the vertical grid layout with test views.
+Fixed, flexible and adaptive widths, resizing, alignment and row
+heights passed.
+
+Run `Scripts/test-search-windows.sh Search.app SwiftUI.framework/SwiftUI`
+to check all 22 selected imports. The installed runtime lacked all 22.
+The previous isolated object lacked the eleven grid exports. A new
+Intel Mach-O object built with test interfaces for the dependencies
+and layout bodies exported all 22. This checks symbol spelling only.
+
+A fresh offline launch with the installed runtime still exited with
+status 134 while resolving SearchApp.Body. The screenshot shows the
+terminal results. No app window opened. Building the full framework
+with Xcode and testing the grid in Search remain outstanding.
