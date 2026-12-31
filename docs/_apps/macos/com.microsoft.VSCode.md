@@ -176,6 +176,34 @@ reports:
     level: 4
     source: body
     notes: Pasting two lines from X11, undoing, redoing and saving preserved the exact UTF-8 bytes. Paste sometimes stalled during startup.
+  - pr: 1244
+    date: 2026-12-31
+    perry: "a9ce7503"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.150.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_CONTROL_AS_COMMAND=off"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+    level: 4
+    source: body
+    notes: Suspend, resume, interrupt and split terminals worked after a fresh launch. The first pane stalled during startup.
 ---
 
 The x86_64 macOS build previously stopped during Electron window initialization. With the AppKit changes from #946, the requested sample.txt tab, breadcrumbs, status bar and side panel appeared. Command-N opened an untitled tab and the typed text appeared on line one. The same text also appeared in the side panel. Command-S did not produce a confirmed save.
@@ -275,3 +303,26 @@ Electron's sandbox disabled inside the container.
 
 Two early attempts timed out waiting for Paste. The successful run allowed
 eight seconds after the text first appeared before sending shortcuts.
+
+### Integrated terminal in #1244
+
+Using the shell lookup and session changes from #1243, Ctrl-backtick
+opened Bash in an empty Intel VS Code window. With
+`PERRY_APPKIT_CONTROL_AS_COMMAND=off`, Ctrl-Z stopped sleep 90.
+Running bg and jobs -r showed the job running again. After fg, Ctrl-C
+interrupted it with exit status 130.
+
+Splitting a fresh terminal created a second pseudo-terminal. The first
+shrank from 153 to 66 columns and the second reported 66 columns, both
+with 15 rows. The right shell wrote hello to shared.txt in the temporary
+home. The left shell read it back and the host file matched.
+
+The first launch left a blank terminal pane. The retry used a fresh
+profile and waited for default profile extension initialization.
+Both ran offline on Xvfb with CPU affinity 0,1, updates and telemetry
+disabled and no startup editor. No project was opened.
+
+With ELECTRON_RUN_AS_NODE=1, the Code executable also passed five
+consecutive runs of Scripts/test-vscodium-terminal.cjs. The test checks
+the foreground process group from inside the job, resize, suspend,
+background and foreground execution, and the interrupt status.
