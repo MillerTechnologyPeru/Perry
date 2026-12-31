@@ -418,6 +418,7 @@ open class NSWindow: NSResponder {
     var fullScreenView: NSView?
     /// The outer frame, including any menu strip, before entering full screen.
     private var windowedFrame: CGRect?
+    nonisolated(unsafe) private static var framesBeforeZoom: [Int: CGRect] = [:]
 
     /// The view at the root of the window's views.
     var rootView: NSView? { frameView ?? contentView }
@@ -464,6 +465,7 @@ open class NSWindow: NSResponder {
     }
 
     deinit {
+        Self.framesBeforeZoom[windowNumber] = nil
         destroySDLWindow()
     }
 
@@ -1701,8 +1703,35 @@ open class NSWindow: NSResponder {
     }
     @ObjCMethod("deminiaturize:") func deminiaturize(_ sender: NSObject?) { orderFront(nil) }
     @ObjCMethod("isMiniaturized") func isMiniaturized() -> Bool { miniaturized }
-    @ObjCMethod("zoom:") func zoom(_ sender: NSObject?) {}
-    @ObjCMethod("isZoomed") func isZoomed() -> Bool { false }
+    @ObjCMethod("performZoom:")
+    final func performZoom(_ sender: NSObject?) {
+        guard styleMask & StyleMask.resizable != 0 else { return }
+        Send.void(objcObject, "zoom:", sender?.objcObject)
+    }
+
+    private final var zoomFrame: CGRect? {
+        guard var rect = screen()?.visibleFrame(), rect.width > 0, rect.height > 0 else { return nil }
+        let top = rect.maxY
+        rect.size.width = max(minSize.width, min(maxSize.width, rect.width))
+        rect.size.height = max(minSize.height, min(maxSize.height, rect.height))
+        rect.origin.y = top - rect.height
+        return rect
+    }
+
+    @ObjCMethod("zoom:")
+    func zoom(_ sender: NSObject?) {
+        guard let target = zoomFrame else { return }
+        if frame == target {
+            guard let previous = Self.framesBeforeZoom[windowNumber] else { return }
+            Self.framesBeforeZoom[windowNumber] = nil
+            place(previous)
+        } else {
+            Self.framesBeforeZoom[windowNumber] = frame
+            place(target)
+        }
+    }
+
+    @ObjCMethod("isZoomed") func isZoomed() -> Bool { frame == zoomFrame }
 
     /// Full screen: the SDL window fills the display, and the delegate and
     /// observers hear of it on the way in and out, as from AppKit's
