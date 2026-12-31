@@ -57,6 +57,11 @@ target=arm64-apple-ios18.0
 # PERRY_OVERLAY_TARGET names another: x86_64-apple-macos15.0 for a Mac app
 # on x86_64, x86_64-apple-ios18.0-macabi for a Mac Catalyst one.
 target=${PERRY_OVERLAY_TARGET:-$target}
+# The macOS provider exposes WKWebView. Keep the separate iOS WebPage
+# overlay and its SwiftUI companion on the existing build path.
+case "$module:$target" in
+    WebKit:*-apple-macos*) swift_sources=Overlays/WebKit/macOS ;;
+esac
 mkdir -p "$work" "$out"
 
 # Declarations the SDK's public headers lack, in <Module>/include.
