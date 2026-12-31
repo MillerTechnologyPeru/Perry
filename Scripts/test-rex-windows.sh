@@ -10,9 +10,15 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/rex-windows.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 "$nm" -arch x86_64 -uj "$1/Contents/MacOS/Rex" > "$work/imports"
 "$nm" -arch x86_64 -gUj "$2" > "$work/exports"
-grep -E '^_\$s7SwiftUI(8SettingsV|18OpenSettingsActionV|17EnvironmentValuesV12openSettings|11WindowGroupV|16OpenWindowActionV|17EnvironmentValuesV10openWindow|22PresentedWindowContentV|6WindowV)' \
+windowTypes='11WindowGroupV|16OpenWindowActionV|17EnvironmentValuesV10openWindow|22PresentedWindowContentV|6WindowV'
+settings='8SettingsV|18OpenSettingsActionV|17EnvironmentValuesV12openSettings'
+behavior='19SceneLaunchBehaviorV|24SceneRestorationBehaviorV|25WindowInteractionBehaviorV|18WindowResizabilityV'
+styles='25UnifiedWindowToolbarStyleV|25HiddenTitleBarWindowStyleV'
+scene='15commandsRemoved|18windowToolbarStyle|19restorationBehavior|21defaultLaunchBehavior|28windowBackgroundDragBehavior|11windowStyle|18windowResizability'
+modifiers="4ViewPAAE22windowMinimizeBehavior|5ScenePAAE($scene)"
+grep -E '^_\$s7SwiftUI('"$windowTypes|$settings|$behavior|$styles|$modifiers"')' \
     "$work/imports" | sort -u > "$work/windows"
-if [ "$(wc -l < "$work/windows")" -ne 21 ]; then
+if [ "$(wc -l < "$work/windows")" -ne 57 ]; then
     echo "Unexpected window or settings imports. Check the Rex version." >&2
     exit 1
 fi
@@ -24,4 +30,4 @@ while IFS= read -r symbol; do
     fi
 done < "$work/windows"
 [ "$missing" -eq 0 ] || exit 1
-echo "PASS all 21 Intel Rex window and settings imports"
+echo "PASS all 57 Intel Rex window and settings imports"
