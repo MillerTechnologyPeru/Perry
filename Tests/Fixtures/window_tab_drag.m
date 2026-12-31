@@ -21,9 +21,12 @@ int main(void) {
     [NSApplication sharedApplication];
     NSWindow *a = makeWindow(), *b = makeWindow(), *c = makeWindow();
     [a makeKeyAndOrderFront:nil];
+    NSWindowTabGroup *single = [a tabGroup];
+    if (!single || [single isOverviewVisible] || [single isTabBarVisible]) return 7;
     [a addTabbedWindow:b ordered:NSWindowAbove];
     [b addTabbedWindow:c ordered:NSWindowAbove];
     NSWindowTabGroup *group = [c tabGroup];
+    if ([group isOverviewVisible] || ![group isTabBarVisible]) return 8;
     if (!order(a, b, c) || [group selectedWindow] != c) return 1;
     double y = [[c contentView] frame].size.height + 14;
     mouse(c, NSEventTypeLeftMouseDown, 500, y);

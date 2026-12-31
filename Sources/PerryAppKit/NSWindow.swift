@@ -125,6 +125,9 @@ open class NSWindowTabGroup: NSObject {
     private var showSingleTab = false
     var hasMultipleTabs: Bool { tabs.count > 1 }
     @ObjCMethod("isTabBarVisible") func isTabBarVisible() -> Bool { hasMultipleTabs || showSingleTab }
+    // The tab strip does not present a separate tab overview. Apps query
+    // this while validating menu items even with a single window.
+    @ObjCMethod("isOverviewVisible") final func isOverviewVisible() -> Bool { false }
 
     func toggleBar() {
         guard !hasMultipleTabs else { return }
