@@ -213,7 +213,7 @@ PASSTHROUGH _mkdir, mkdir
 PASSTHROUGH _symlink, symlink
 PASSTHROUGH _link, link
 PASSTHROUGH _readlink, readlink
-PASSTHROUGH _rename, rename
+PASSTHROUGH _rename, perry_rename
 PASSTHROUGH _truncate, truncate
 PASSTHROUGH _ftruncate, ftruncate
 PASSTHROUGH _chmod, chmod

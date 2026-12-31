@@ -353,8 +353,8 @@ static bool normalized_component(const char *name, char *path, char *end, size_t
 }
 
 /// Resolve each missing component using canonical Unicode forms, then case variants.
-/// For creation only normalize existing parent directories. Leave the final
-/// name to open so O_EXCL and O_NOFOLLOW still apply to the requested entry.
+/// For creation and rename only normalize existing parent directories.
+/// Keep the final entry exact for replacement, O_EXCL and O_NOFOLLOW.
 static bool resolve_path_spelling(const char *path, char *out, size_t size, bool creating) {
     if (!path || !*path || size < 2)
         return false;
@@ -889,6 +889,26 @@ int perry_vopen(const char *path, int flags, va_list arguments) {
             errno = ENOENT;
     }
     return lock_on_open(fd, flags);
+}
+
+/// Retry a rename through canonically equivalent parent directories.
+/// Either side can already have its exact spelling. Keep the operation atomic.
+int perry_rename(const char *from, const char *to) {
+    if (perry_path_hidden(from) || perry_path_hidden(to)) {
+        errno = ENOENT;
+        return -1;
+    }
+    int result = rename(from, to);
+    if (result == 0 || errno != ENOENT) return result;
+    char source[PATH_MAX], destination[PATH_MAX];
+    bool retry_from = resolve_path_spelling(from, source, sizeof(source), true);
+    bool retry_to = resolve_path_spelling(to, destination, sizeof(destination), true);
+    if ((!retry_from && !retry_to) || (retry_from && perry_path_hidden(source)) ||
+        (retry_to && perry_path_hidden(destination))) {
+        errno = ENOENT;
+        return -1;
+    }
+    return rename(retry_from ? source : from, retry_to ? destination : to);
 }
 
 /// fopen, finding a file to read in any case.

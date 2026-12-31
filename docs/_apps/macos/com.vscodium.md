@@ -1410,6 +1410,34 @@ reports:
     level: 3
     source: body
     notes: Intel VSCodium can write files through normalized folder names with GLib installed. Startup and equal-size save conflicts remain open.
+  - pr: 1331
+    date: 2026-12-31
+    perry: "40b81ef7"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_CONTROL_AS_COMMAND=off"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+    level: 3
+    source: body
+    notes: Intel VSCodium can rename files through normalized folder names with GLib installed. Startup and equal-size save conflicts remain open.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -2596,3 +2624,35 @@ repeating the edit, the original file contained exactly the 14 bytes
 `River crossing`. The host directory listing showed just one river.txt
 and no second café folder. The test exited 0. Level 3 remains unchanged
 because startup stalls and equal-size save conflicts remain open.
+
+### Renaming files through normalized parent directories in #1331
+
+Intel VSCodium 1.143.17232 could read and write a file inside a decomposed
+café directory using its composed name. Renaming fresh.txt through the same
+path failed with ENOENT.
+
+The x86_64 rename wrapper tries both paths exactly first. On ENOENT it uses
+the existing GLib lookup for parent directories on either side and retries
+the host rename with the original final names. This preserves the host's
+atomic replacement and symlink behavior. The fallback does not fold case,
+create missing folders or translate final names.
+
+Ran Scripts/test-vscodium-watcher.cjs with ELECTRON_RUN_AS_NODE=1 and
+networking off. All 25 checks passed three times, including renaming in
+place, moving out, replacing a file, moving a symbolic link and rejecting
+wrong-case filenames and missing parents. The strict Intel system,
+fsevents_runloop and fsevents_import_link fixtures passed.
+A separate Intel runtime test verified exact directory precedence when
+both spellings exist, nested normalized parents and two distinct Unicode
+spellings of the final filename.
+
+In an offline X11 session, repeat the Explorer setup from #1326 with
+river.txt open in the surviving decomposed directory. Select the file
+in Explorer, press Return, type brook and press Return. The first run
+sent the sequence twice and left the filename unchanged. With a fresh
+profile and one sequence, Explorer and the editor breadcrumb both
+showed brook.txt. The original directory contained only brook.txt,
+with exactly the bytes `Waterfall\n`. No duplicate folder appeared.
+
+Level 3 remains unchanged. Intermittent startup stalls and equal-size
+save conflicts remain open.
