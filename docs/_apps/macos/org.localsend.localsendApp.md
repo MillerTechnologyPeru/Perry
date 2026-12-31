@@ -102,7 +102,58 @@ reports:
     level: 3
     source: body
     notes: Flutter pages and incoming offers refresh without resizing. The loopback file matched byte for byte before a Swift Foundation abort while updating the Dock tile.
+  - pr: 1291
+    date: 2026-12-31
+    perry: "d6493712"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.19.1"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    graphics: Metal
+    resolution: "1600x1000"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64-with-local-AffineTransform>"
+      - "PERRY_OS_VERSION=11.7"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "VK_DRIVER_FILES=<Mesa lvp_icd.json>"
+      - "LP_NUM_THREADS=2"
+      - "LIBGL_ALWAYS_SOFTWARE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 3
+    source: body
+    notes: With a local Swift AffineTransform overlay, two loopback transfers matched byte for byte. Done returned to Receive and History listed both files. The installed runtime still lacks AffineTransform.
 ---
+
+### Two consecutive LocalSend transfers in #1291
+
+LocalSend 1.19.1 calls `bezierPathByReversingPath` when updating its
+Dock progress graphic. With the temporary Foundation overlay described
+below, clicking Done aborted on that selector before this change. Perry
+now reverses each contour, swaps the cubic handles and preserves the
+drawing attributes. The Intel fixture `bezier_reverse` went from exit
+134 to 0. Both it and `bezier_miter` passed in strict mode.
+
+Use macOS 11.7 and a fresh profile in an isolated network namespace.
+Offer Receipt.txt over HTTPS on loopback, click Accept, wait for Finished
+and click Done. Repeat with Second.txt in the same session. Both prepare
+requests and both uploads returned HTTP 200. The saved files matched
+all 4,480 and 8,704 original bytes respectively. Done returned to Receive
+both times. History showed both files. No physical peer was tested.
+
+**Runtime requirement.** The installed December 29 Swift runtime lacks
+the AffineTransform metadata accessor. This test used a local x86_64
+`libswiftFoundationAdditions.dylib` with transform arithmetic from
+`Darwin/Overlays/Foundation/Sources/AffineTransform.swift`, Double for
+Intel CGFloat and a small Objective-C bridge to NSAffineTransform. The
+temporary library is outside this PR. A full Foundation rebuild with
+Xcode remains unverified. The installed runtime alone still aborts
+during the Dock update, so the rating stays at level 3.
 
 ### LocalSend window refresh in #1289
 
