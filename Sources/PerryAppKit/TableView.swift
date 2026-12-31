@@ -320,24 +320,35 @@ open class NSTableView: NSControl {
 
     @ObjCMethod("tableColumns") func tableColumns() -> NSObject { NSMutableArray.of(columns) }
     @ObjCMethod("numberOfColumns") func numberOfColumns() -> Int { columns.count }
+    // Existing row views hold cells in visible column order. Rebuild
+    // those views without asking the data source for a new row count.
+    fileprivate final func columnsChanged() {
+        let previous = rowViews
+        rowViews = [:]
+        for rowView in previous.values { recycle(rowView) }
+        tile()
+    }
+
     @ObjCMethod("addTableColumn:")
     func addTableColumn(_ column: NSTableColumn?) {
         guard let column else { return }
         column.tableViewObject = objcObject
         columns.append(column)
-        tile()
+        columnsChanged()
         _ = column.valueBinding?.attach(to: column)
     }
     @ObjCMethod("removeTableColumn:")
     func removeTableColumn(_ column: NSTableColumn?) {
+        guard let column, columns.contains(where: { $0 === column }) else { return }
         columns.removeAll { $0 === column }
-        tile()
+        column.tableViewObject = nil
+        columnsChanged()
     }
     @ObjCMethod("moveColumn:toColumn:")
     func moveColumn(_ from: Int, toColumn to: Int) {
-        guard columns.indices.contains(from), columns.indices.contains(to) else { return }
+        guard from != to, columns.indices.contains(from), columns.indices.contains(to) else { return }
         columns.insert(columns.remove(at: from), at: to)
-        tile()
+        columnsChanged()
     }
     @ObjCMethod("tableColumnWithIdentifier:") func tableColumn(withIdentifier identifier: String?) -> NSTableColumn? { columns.first { $0.identifier == identifier } }
     @ObjCMethod("columnWithIdentifier:") func column(withIdentifier identifier: String?) -> Int { columns.firstIndex { $0.identifier == identifier } ?? -1 }
@@ -1607,7 +1618,11 @@ open class NSTableColumn: NSObject {
     @ObjCMethod("resizingMask") func columnResizingMask() -> UInt { resizingMask }
     @ObjCMethod("setResizingMask:") func setResizingMask(_ value: UInt) { resizingMask = value }
     @ObjCMethod("isHidden") func isHidden() -> Bool { hidden }
-    @ObjCMethod("setHidden:") func setHidden(_ value: Bool) { hidden = value; tableView?.tile() }
+    @ObjCMethod("setHidden:") func setHidden(_ value: Bool) {
+        guard hidden != value else { return }
+        hidden = value
+        tableView?.columnsChanged()
+    }
     @ObjCMethod("isEditable") func isEditable() -> Bool { editable }
     @ObjCMethod("setEditable:") func setEditable(_ value: Bool) { editable = value }
     @ObjCMethod("tableView") func columnTableView() -> NSTableView? { tableView }
