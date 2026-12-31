@@ -1034,6 +1034,8 @@ open class NSTextField: NSControl {
                 typed = "\u{F729}"
             case "moveToEndOfParagraph:", "moveToEndOfParagraphAndModifySelection:":
                 typed = "\u{F72B}"
+            case "moveUp:", "moveUpAndModifySelection:": typed = "\u{F700}"
+            case "moveDown:", "moveDownAndModifySelection:": typed = "\u{F701}"
             case "moveForward:", "moveForwardAndModifySelection:": typed = "\u{F703}"
             case "moveBackward:", "moveBackwardAndModifySelection:": typed = "\u{F702}"
             case "deleteForward:": typed = "\u{F728}"

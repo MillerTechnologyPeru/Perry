@@ -31,5 +31,18 @@ int main(void) {
     key(field, @"\uF701", 0x7D, 0);
     key(field, @"x", 0x07, 0);
     if (![[field stringValue] isEqualToString:@"zyx"]) return 5;
+
+    // Control-P and Control-N use the same movement and selection paths.
+    unsigned long control = NSEventModifierFlagControl;
+    key(field, @"\020", 0x23, control);
+    key(field, @"\016", 0x2D, control | NSEventModifierFlagShift);
+    key(field, @"a😀b", 0, 0);
+    if (![[field stringValue] isEqualToString:@"a😀b"]) return 6;
+
+    key(field, @"\020", 0x23, control);
+    key(field, @"\016", 0x2D, control);
+    key(field, @"\020", 0x23, control | NSEventModifierFlagShift);
+    key(field, @"c", 0x08, 0);
+    if (![[field stringValue] isEqualToString:@"c"]) return 7;
     return 0;
 }
