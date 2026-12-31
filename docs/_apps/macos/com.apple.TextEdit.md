@@ -71,6 +71,27 @@ reports:
         caption: Centered heading, highlighted text and a custom color applied with the wheel
       - url: https://github.com/user-attachments/assets/74209376-76e0-4dad-b015-0c574247f8a5
         caption: Text color palette alongside the Colors panel with brightness and opacity controls
+  - pr: 1269
+    date: 2026-12-31
+    perry: "c2df030a"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.9"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x900"
+    env:
+      - "PERRY_NATIVE_FRAMEWORKS=off"
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_APPKIT_OPEN=<absolute path to test.rtf>"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "LIBGL_ALWAYS_SOFTWARE=1"
+    level: 4
+    source: body
+    notes: Darling build 309 opened, edited, saved and reopened a two-line RTF with bold and regular text. Requires the Perry AppKit provider.
 ---
 
 ## macOS Tahoe 26.7.4
@@ -108,3 +129,17 @@ transient for a file opened later to replace.
 The nearest published source is Apple's TextEdit 1.6 sample code (Mac OS X
 10.6); 1.5's matches it in these respects except that 1.6's `defaultType`
 returns UTIs.
+
+## TextEdit 1.9 (309) on Intel macOS in #1269
+
+I tested the x86_64 TextEdit.app from [Darling's December 30 archive](https://github.com/darlinghq/darling/releases/download/ci--rest-x86_64/rest.x86_64.c97f270ddd7e.tar.zst), under `gui/usr/libexec/darling/Applications`. This is a separate build from TextEdit 1.20 and the 10.0 Public Beta listed by Darling.
+
+With the installed native frameworks the application stopped at the dockMenu outlet. With `PERRY_NATIVE_FRAMEWORKS=off`, the previous provider skipped that outlet and crashed while inserting the missing base URL key during document loading. The updated provider connected the outlet and opened this test.rtf using `PERRY_APPKIT_OPEN` set to its absolute path.
+
+```rtf
+{\rtf1\ansi{\fonttbl{\f0 Helvetica;}}\f0\fs28\b North trail\b0\par Cedar grove}
+```
+
+The heading appeared in bold 14-point Helvetica and the second line in regular text. I pressed Command-Up, typed `Upper `, saved with Command-S and quit. A fresh profile opened a byte-identical copy of the saved file. “Upper North trail” was bold and “Cedar grove” remained on its own line in regular type. Both processes exited normally.
+
+The two new Intel fixtures passed in strict mode, as did the paragraph, Control, kill and undo fixtures. The earlier build aborted in the Dock menu fixture and returned 4 when it read raw markup in the RTF test. The level 4 result covers basic RTF editing with the provider setting above. The installed native AppKit is unchanged. Desktop Dock interaction, complex formatting and attachment round trips remain unverified.
