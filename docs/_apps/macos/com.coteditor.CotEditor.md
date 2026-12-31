@@ -592,6 +592,25 @@ reports:
     level: 4
     source: body
     notes: Forward Delete removed the full decomposed character. Undo, redo and saving preserved the expected text.
+  - pr: 1227
+    date: 2026-12-31
+    perry: "5fa3a14f"
+    platform: macos
+    cpu: x86_64
+    app_version: "2.5.7"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to sample.txt>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 4
+    source: body
+    notes: Option–Forward Delete removes the whole word when a letter has a decomposed accent. Undo, Redo and Save preserved the expected text.
 ---
 
 The Intel builds from the official GitHub releases ran under Xvfb with the
@@ -801,3 +820,18 @@ Previously this left U+0301 at the start of the file. The editor now
 shows `clair`. Command-Z restored the accented character. Shift-Command-Z
 removed it again and Command-S wrote exactly `63 6c 61 69 72 0a` in hex.
 The 7.1.2 startup result is unchanged.
+
+## Deleting an accented word in #1227
+
+Open a UTF-8 file containing `éclair noir` and a final newline in Intel
+CotEditor 2.5.7. Encode the first letter as U+0065 followed by U+0301.
+Press Command-A, Left and Option–Forward Delete. Previously the editor
+removed just the initial e and left a stray combining mark before clair.
+
+The entire first word now disappears. Command-Z restores the phrase with
+éclair selected. Shift-Command-Z removes that word again. Command-S writes
+exactly six bytes, `20 6e 6f 69 72 0a`, preserving the space and newline.
+
+The Intel text view fixture also checks word selection and movement over
+a Deseret letter represented by a UTF-16 surrogate pair. This run covers
+2.5.7 only. The 7.1.2 startup limitation in #1074 remains.

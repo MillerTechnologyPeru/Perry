@@ -54,5 +54,30 @@ int main(void) {
     if (![[view string] isEqualToString:@"x"]) return 14;
     [view deleteBackward:nil];
     if (![[view string] isEqualToString:@"x"]) return 15;
+
+    // The accent belongs to the first word. The Deseret letter takes
+    // two UTF-16 units and starts the second word after a space.
+    [view setSelectedRange:NSMakeRange(0, 1)];
+    [view insertText:@"e\u0301clair \U00010400ab"];
+    [view setSelectedRange:NSMakeRange(0, 0)];
+    [view moveWordRight:nil];
+    if ([view selectedRange].location != 7) return 16;
+    [view moveWordRightAndModifySelection:nil];
+    selection = [view selectedRange];
+    if (selection.location != 7 || selection.length != 5) return 17;
+    [view setSelectedRange:NSMakeRange(12, 0)];
+    [view moveWordLeft:nil];
+    if ([view selectedRange].location != 8) return 18;
+    // A programmatic caret can fall inside a surrogate pair.
+    [view setSelectedRange:NSMakeRange(9, 0)];
+    [view moveWordRight:nil];
+    if ([view selectedRange].location != 12) return 19;
+    [view setSelectedRange:NSMakeRange(9, 0)];
+    [view moveWordLeft:nil];
+    if ([view selectedRange].location != 8) return 20;
+    [view deleteWordBackward:nil];
+    if (![[view string] isEqualToString:@"\U00010400ab"]) return 21;
+    [view deleteWordForward:nil];
+    if (![[view string] isEqualToString:@""]) return 22;
     return 0;
 }
