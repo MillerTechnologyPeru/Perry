@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test Ghostty 1.4.0 splits on a private X11 display with the flat Intel Swift runtime.
+"""Test Ghostty 1.4.0 splits and clipboard on a private X11 display with the flat Intel Swift runtime.
 
     xvfb-run -a -s "-screen 0 1280x900x24" python3 Scripts/test-ghostty-splits.py \
         .build/debug/perry /path/to/Ghostty.app --screenshots /path/to/captures
@@ -7,6 +7,7 @@
 Requires bubblewrap, xdotool, Bash, stty and ImageMagick. Uses the default
 800x626 window with Perry's in-window menu. Pass --command to send actual
 Command shortcuts via Super instead of relying on Control-to-Command mapping.
+Use --clipboard with Python tkinter on a disposable display to test UTF-8 transfer between panes.
 """
 
 import argparse
@@ -24,7 +25,7 @@ class Terminal(NamedTuple):
     columns: int
 
 
-def exercise(process, work, screenshots, nested, direct_zoom, command):
+def exercise(process, work, screenshots, nested, direct_zoom, command, clipboard):
     modifier = "Super_L" if command else "ctrl"
 
     def wait_for(name, read):
@@ -84,6 +85,73 @@ def exercise(process, work, screenshots, nested, direct_zoom, command):
     if not {"WIDTH=800", "HEIGHT=626"}.issubset(geometry.splitlines()):
         raise RuntimeError(f"Unexpected initial geometry: {geometry}")
     initial = measure("original", 150, 160)
+    if clipboard:
+        import tkinter as tk
+
+        mouse("key", f"{modifier}+d")
+        time.sleep(4)
+        right = measure("right", 690, 535)
+        left = measure("left", 150, 160)
+        if left.pid != initial.pid or right.pid == left.pid:
+            raise RuntimeError("Expected two independent shells")
+
+        client = tk.Tk()
+        client.withdraw()
+        sample = "Café 42"
+
+        def paste(label, pane):
+            enter(f'read -r value; echo "$$ $value" > /tmp/{label}')
+            time.sleep(2)
+            mouse("key", f"{modifier}+v")
+            # Tk must serve the terminal's X11 selection requests.
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                client.update()
+                time.sleep(0.02)
+            mouse("key", "Return")
+            path = work / label
+            actual = wait_for(label, lambda: path.read_bytes() if path.exists() else None)
+            if actual != f"{pane.pid} {sample}\n".encode():
+                raise RuntimeError(f"Unexpected paste into {label}: {actual!r}")
+            enter('clear; echo "$value"')
+            time.sleep(3)
+
+        def copy(expected):
+            mouse("key", f"{modifier}+c")
+
+            def transferred():
+                client.update()
+                try:
+                    return client.clipboard_get(type="UTF8_STRING") == expected
+                except tk.TclError:
+                    return False
+
+            wait_for(f"external clipboard to contain {expected!r}", transferred)
+
+        try:
+            client.clipboard_clear()
+            client.clipboard_append(sample)
+            client.update()
+            paste("from-x11", left)
+            mouse("key", f"{modifier}+a")
+            time.sleep(1)
+            capture("selected")
+            copy(sample + "\n>")
+            print("PASS keyboard paste and copy with external X11 client", flush=True)
+
+            # Select just the seven cells on the first line, excluding the prompt.
+            drag((2, 36), (55, 36))
+            capture("cells")
+            copy(sample)
+            mouse("mousemove", "--window", window, 690, 535, "click", 1)
+            time.sleep(0.5)
+            paste("from-left", right)
+            capture("transferred")
+            print("PASS UTF-8 mouse selection pasted into independent shell")
+        finally:
+            client.destroy()
+        return
+
     if nested:
         def shortcut(keys):
             mouse("key", keys)
@@ -202,7 +270,7 @@ echo "$1 shell $(cat /tmp/$1)"
                args.app.resolve() / "Contents/MacOS/ghostty"]
     with subprocess.Popen(command, env=env) as process:
         try:
-            exercise(process, work, args.screenshots, args.nested, args.direct_zoom, args.command)
+            exercise(process, work, args.screenshots, args.nested, args.direct_zoom, args.command, args.clipboard)
         finally:
             process.terminate()
             try:
@@ -218,8 +286,10 @@ if __name__ == "__main__":
     parser.add_argument("--screenshots", type=Path)
     parser.add_argument("--command", action="store_true",
                         help="Send Command via Super for split and zoom shortcuts")
-    parser.add_argument("--nested", choices=("left", "lower"),
-                        help="Zoom the specified pane in a three-pane layout and check restoration")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--clipboard", action="store_true", help="Copy text between independent shells via X11")
+    mode.add_argument("--nested", choices=("left", "lower"),
+                      help="Zoom the specified pane in a three-pane layout and check restoration")
     parser.add_argument("--direct-zoom", action="store_true",
                         help="Bind zoom directly to the pane using F6 or, with --command, Command-Shift-Return")
     args = parser.parse_args()

@@ -336,6 +336,27 @@ reports:
     level: 4
     source: body
     notes: Edit menu paste and copy exchanged UTF-8 text with another X11 client. Search remains unresolved. Flat runtime from PR 987.
+  - pr: 1278
+    date: 2026-12-31
+    perry: "a328b4d3"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.4.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x900"
+    graphics: Metal
+    env:
+      - "PERRY_SWIFT_RUNTIME=/workspace/omflat"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 4
+    source: body
+    notes: Command shortcuts exchanged UTF-8 with an X11 client and transferred selected cells between independent shells on the flat Intel runtime.
 ---
 
 Ghostty's window, menus and SwiftUI views run on Perry's x86_64 SwiftUI,
@@ -595,3 +616,25 @@ I used a separate Tk client on a private X11 display and launched the Intel Mac 
 The expanded Intel pasteboard fixture failed at the first snapshot check on the previous build. It passed with this change, including an external change to “Tokyo 東京”, preservation of the earlier snapshot, removal of stale private formats, and a named pasteboard with invalid UTF-8. The image, pasteboard preparation, tab drag and indexed menu fixtures also passed.
 
 This covers a single text item through the Edit menu. Multi-item paste, file URLs and keyboard clipboard shortcuts remain unverified with this build. Interactive search is still unresolved.
+
+## Keyboard clipboard and pane selection in #1278
+
+I ran `Scripts/test-ghostty-splits.py` with `--command --clipboard` on a
+private 1280×900 X11 display using the flat Intel Swift runtime from
+#987. The clipboard test requires Python tkinter and replaces the
+display's clipboard contents.
+
+Command-D split the original 99-column terminal into two 49-column
+panes with different Bash processes. Command-V pasted “Café 42” from
+a separate Tk client into the left pane. After Command-A and Command-C,
+the client received the text, a newline and the prompt character `>`.
+The test processes Tk events and waits for the exact clipboard value
+because a single early read returned the previous text.
+
+Dragging over the seven cells and pressing Command-C copied just
+“Café 42”. Command-V pasted it into the right pane. The test checks
+both the shell PID and the UTF-8 bytes on each paste, so sending the
+second paste back to the first shell would fail the test.
+
+This covers single-line plain text. File URLs, multiple clipboard
+items and interactive search remain unverified in this workflow.
