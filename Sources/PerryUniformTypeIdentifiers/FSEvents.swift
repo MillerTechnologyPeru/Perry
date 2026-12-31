@@ -82,19 +82,20 @@ private final class FileWatch: @unchecked Sendable {
     // Remember a bounded number of file names during the existing directory
     // scan. Untracked destinations retain the ordinary rename notification.
     private struct KnownFiles {
-        var names: [Int32: Set<String>] = [:]
+        var kinds: [Int32: [String: UInt32]] = [:]
         var count = 0
 
-        mutating func add(_ name: String, in wd: Int32) {
-            if count < 65536 && names[wd, default: []].insert(name).inserted { count += 1 }
+        mutating func add(_ name: String, in wd: Int32, kind: UInt32) {
+            guard count < 65536 || kinds[wd]?[name] != nil else { return }
+            if kinds[wd, default: [:]].updateValue(kind, forKey: name) == nil { count += 1 }
         }
 
         mutating func remove(_ name: String, in wd: Int32) {
-            if names[wd]?.remove(name) != nil { count -= 1 }
+            if kinds[wd]?.removeValue(forKey: name) != nil { count -= 1 }
         }
 
         mutating func forget(_ wd: Int32) {
-            count -= names.removeValue(forKey: wd)?.count ?? 0
+            count -= kinds.removeValue(forKey: wd)?.count ?? 0
         }
     }
 
@@ -137,8 +138,9 @@ private final class FileWatch: @unchecked Sendable {
                 if name != "." && name != ".." && !Self.excluded(prefix + name, by: exclusions) {
                     // Report a link itself, never register a watch on its target.
                     if leaf {
-                        files?.add(name, in: wd)
-                        report(prefix + name, kind: kind == DT_LNK ? 0x40000 : 0x10000)
+                        let itemKind: UInt32 = kind == DT_LNK ? 0x40000 : 0x10000
+                        files?.add(name, in: wd, kind: itemKind)
+                        report(prefix + name, kind: itemKind)
                     } else {
                         pending.append(prefix + name)
                     }
@@ -248,20 +250,26 @@ private final class FileWatch: @unchecked Sendable {
                 batch.changes.append((path, 0))
                 continue
             }
+            var flags: UInt32 = mask & IN_ISDIR != 0 ? 0x20000 : 0x10000
             var replaced = false
             if mask & IN_ISDIR == 0 && event.len > 0 {
                 let filename = String(cString: name)
+                // Removed names can no longer be inspected. Keep the type from
+                // the scan or last arrival, including for the old side of a rename.
+                let previous = files?.kinds[event.wd]?[filename]
+                flags = previous ?? flags
                 if mask & (IN_DELETE | IN_MOVED_FROM) != 0 {
                     files?.remove(filename, in: event.wd)
                 } else if mask & (IN_CREATE | IN_MOVED_TO) != 0 {
-                    let known = files?.names[event.wd]?.contains(filename) == true
+                    let known = previous != nil
                     // A create queued during the scan may already be reported.
                     if known && mask & IN_CREATE != 0 { continue }
                     replaced = known && mask & IN_MOVED_TO != 0
-                    files?.add(filename, in: event.wd)
+                    var status = stat()
+                    flags = lstat(fullPath, &status) == 0 && status.st_mode & S_IFMT == S_IFLNK ? 0x40000 : 0x10000
+                    files?.add(filename, in: event.wd, kind: flags)
                 }
             }
-            var flags: UInt32 = mask & IN_ISDIR != 0 ? 0x20000 : 0x10000
             if mask & IN_CREATE != 0 { flags |= 0x100 }
             if mask & (IN_DELETE | IN_DELETE_SELF) != 0 { flags |= 0x200 }
             if mask & IN_ATTRIB != 0 { flags |= 0x400 }
