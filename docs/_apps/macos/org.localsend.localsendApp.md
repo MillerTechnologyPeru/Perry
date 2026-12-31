@@ -154,6 +154,32 @@ reports:
     level: 3
     source: body
     notes: Outbound text and file matched on loopback with the local overlay. The installed runtime delivered text but aborted on AffineTransform.
+  - pr: 1316
+    date: 2026-12-31
+    perry: "ec2d26cd"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.19.1"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    graphics: Metal
+    resolution: "1600x1000"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64-with-local-AffineTransform>"
+      - "PERRY_OS_VERSION=11.7"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "VK_DRIVER_FILES=<Mesa lvp_icd.json>"
+      - "LP_NUM_THREADS=2"
+      - "LIBGL_ALWAYS_SOFTWARE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 3
+    source: body
+    notes: Closing a rejected file request aborts on the installed runtime. With the local AffineTransform overlay, the selection survived and a retry delivered all 19 bytes.
 ---
 
 ### Two consecutive LocalSend transfers in #1291
@@ -272,3 +298,23 @@ directories configured. Without those paths the chooser failed in this
 VM. The StoreKit channel still reports an error. Multicast discovery
 and transfers across devices are unverified. Level 3 remains unchanged
 because the installed runtime still aborts after transfer.
+
+### File rejection and retry in #1316
+
+Run `python3 Scripts/test-localsend-send.py --decline-first` in the
+isolated network namespace described in #1315. Use Python 3.10 or
+later. Choose Send, File and the 19-byte Message.txt, then select
+Loopback Test. Use a file because text previews can accompany the
+initial metadata.
+
+The receiver refused the first valid request with HTTP 403. LocalSend
+displayed “The recipient has rejected the request.” No upload reached
+the receiver before acceptance. On the installed Intel Swift runtime,
+clicking Close triggered the missing `_$s10Foundation15AffineTransformVMa`
+abort (exit 134). This reproduces the crash without a successful upload.
+
+With the local AffineTransform overlay from #1291, Close returned to
+Send with one 19-byte file still selected. Selecting Loopback Test
+again sent Message.txt without reopening the chooser. The receiver
+verified all 19 bytes and LocalSend showed Finished. Done followed by
+Quit LocalSend exited with code 0. Level 3 remains unchanged.
