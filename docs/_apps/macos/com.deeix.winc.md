@@ -68,6 +68,27 @@ reports:
     level: 4
     source: body
     notes: Winc opens with default error handling. Project folders reload nested changes while focused. Standalone files can stay stale until focus changes.
+  - pr: 1237
+    date: 2026-12-31
+    perry: "5a7b2c86"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.3.1030"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_METAL=1"
+      - "LP_NUM_THREADS=2"
+    level: 4
+    source: body
+    notes: The optional terminal runs Bash in the project directory. A second terminal tab read back edits saved in Winc.
 ---
 
 The x86_64 macOS editor ran under Xvfb. Its font search uses fixed system paths. The test session mapped DejaVu Sans and DejaVu Sans Mono to `/System/Library/Fonts/SFNS.ttf` and `/System/Library/Fonts/SFNSMono.ttf` respectively inside bubblewrap. Without those fonts Winc exited before drawing.
@@ -118,3 +139,18 @@ under Reference. The open tab's breadcrumb still said Notes.
 
 Perry limits recursive discovery to 4,096 watches per stream and skips
 directory symlinks during traversal. The test used a small local tree.
+
+## Integrated terminal in #1237
+
+In an isolated profile I set `{"terminal":{"enabled":true}}` in
+`~/Library/Application Support/winc/config.json` and pressed Alt-F12.
+The terminal is disabled by default. This test used the host's Bash
+with the Intel macOS editor and a disposable offline project.
+
+In the first tab, `pwd` showed the project directory and
+`cat example.txt` printed “Terminal probe”. After running
+`echo from-terminal > result.txt`, I opened result.txt from the
+sidebar. A second Bash tab read the same line with `cat result.txt`.
+I appended “ edited” in Winc, saved with Command-S and repeated the
+command with Up and Return. Both the terminal and a byte comparison
+confirmed “from-terminal edited” followed by one newline.
