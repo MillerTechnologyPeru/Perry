@@ -41,6 +41,28 @@ reports:
     screenshots:
       - url: https://github.com/user-attachments/assets/9cf1d450-0a93-4b93-9923-1ff7b2fa26b9
         caption: The new game's board on the iBook G4
+  - pr: 1258
+    date: 2026-12-31
+    perry: "e0c60f12"
+    platform: macos
+    cpu: x86_64
+    app_version: "3.18"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x900"
+    graphics: OpenGL
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_TASK_TRACE=1"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "LIBGL_ALWAYS_SOFTWARE=1"
+      - "LP_NUM_THREADS=2"
+    level: 3
+    source: body
+    notes: Darling’s Intel build draws the board and lets the player drag a pawn. Sjeng stops on _dbm_open and Chess aborts on the first move. Metal shader compilation fails.
 ---
 
 Copied from Mac OS X 10.5.8 (`/Applications/Chess.app`), whose source is
@@ -54,3 +76,27 @@ The board is OpenGL with GLU (`gluPerspective`, `gluLookAt`, quadrics,
 its own (`perry sjeng.ChessEngine`) and answers moves over xboard. The
 Speech Recognition Manager (`SR…`) is not implemented, so spoken moves do
 nothing.
+
+## Intel Chess 3.18 in #1258
+
+Tested the x86_64 Chess.app from [Darling's December 30 build](https://github.com/darlinghq/darling/releases/download/ci--rest-x86_64/rest.x86_64.c97f270ddd7e.tar.zst).
+The bundle lives under gui/usr/libexec/darling/Applications in the archive.
+Both Chess and its bundled sjeng.ChessEngine are Intel Mac executables.
+
+With no Vulkan driver available Chess used OpenGL. I also tested with
+UseMetalRenderer set to false in com.apple.Chess.plist. Previously
+there was no board window. The host could supply four samples per pixel
+and Chess requested eight. Perry now checks the EGL configurations and
+uses the view's pixel format when the board expands to fill the window.
+
+On three offline launches the board appeared with all 32 pieces.
+I dragged the white pawn from e2 toward e4. On release, Sjeng stopped
+on the missing _dbm_open function. Chess logged executeMove and aborted
+while inserting a nil object into an NSArray. I could not complete a turn.
+With a Vulkan software device and the default Metal preference, the
+shader compiler rejected function_constant before play began.
+
+The Intel opengl_multisample fixture failed before the change and passed
+three times afterward on Xvfb with Mesa llvmpipe. Both eight and four
+requested samples yielded four in the selected format and the live
+context. The opengl_layer_handoff regression test also passed.
