@@ -3500,6 +3500,24 @@ void *darwin_launch_msg(void *message) {
 bool darwin_sandbox_in_a_container(void) DARWIN_SYMBOL(_sandbox_in_a_container);
 bool darwin_sandbox_in_a_container(void) { return false; }
 
+// A caller must not continue under the assumption that its Seatbelt
+// policy is active. Return the API's failure result even in continue mode.
+int darwin_sandbox_init_with_parameters(const char *profile, uint64_t flags, const char *const *parameters,
+                                         char **error) DARWIN_SYMBOL(sandbox_init_with_parameters);
+int darwin_sandbox_init_with_parameters(const char *profile, uint64_t flags, const char *const *parameters,
+                                         char **error) {
+    (void)profile, (void)flags, (void)parameters;
+    if (error)
+        *error = strdup("Sandbox unsupported");
+    errno = ENOTSUP;
+    return -1;
+}
+
+void darwin_sandbox_free_error(char *error) DARWIN_SYMBOL(sandbox_free_error);
+void darwin_sandbox_free_error(char *error) {
+    free(error);
+}
+
 /// Whether the sandbox would refuse a process an operation (or, with none
 /// named, whether the process is sandboxed): no process is here. The
 /// arguments after the filter type are the filter's, unread.
