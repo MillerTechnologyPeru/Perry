@@ -672,11 +672,22 @@ final class Canvas {
     /// the text position.
     func setTextDrawingMode(_ mode: Int32) { context.textDrawingMode = UInt8(exactly: mode).flatMap(TextDrawingMode.init(rawValue:)) ?? .fill }
 
+    // Onyx rasterizes outlines. Before handing a bitmap strike to Cairo,
+    // copy the pixels already painted by Onyx into the shared surface.
+    private func prepareGlyphs(_ font: Font?) {
+        guard let bitmapRenderer, bitmapRenderer.usesOnyx,
+              let face = font?.face as? CairoFontHandle, face.scaledFont.unitsPerEm == 0 else { return }
+        _ = withPixels(readOnly: true) { _, _ in () }
+        markDirty()
+        bitmapRenderer.requireCairo()
+    }
+
     func showText(_ text: String) {
         guard let font = context.font, font.size > 0 else { return }
         glyphLock.withLock {
             let layout = font.layout(text, characterSpacing: context.characterSpacing)
             for run in layout.runs {
+                prepareGlyphs(run.font)
                 context.setFont(run.font)
                 context.showGlyphs(run.glyphs, at: run.positions)
             }
@@ -691,6 +702,7 @@ final class Canvas {
     /// Glyphs by index from the text position, each after the last's advance.
     func showGlyphs(_ glyphs: [UInt16]) {
         guard fontSize > 0 else { return }
+        prepareGlyphs(context.font)
         glyphLock.withLock { context.showGlyphs(glyphs) }
     }
 
@@ -712,12 +724,14 @@ final class Canvas {
             offset.x += advance.0
             offset.y += advance.1
         }
+        prepareGlyphs(context.font)
         glyphLock.withLock { context.showGlyphs(glyphs, at: positions) }
         context.textPosition = Point(x: matrix.tx + offset.x, y: matrix.ty + offset.y)
     }
 
     /// Glyphs by index, each at its own position in text space.
     func showGlyphs(_ glyphs: [UInt16], at positions: [(Double, Double)]) {
+        prepareGlyphs(context.font)
         glyphLock.withLock { context.showGlyphs(glyphs, at: positions.map { Point(x: $0.0, y: $0.1) }) }
     }
 }
