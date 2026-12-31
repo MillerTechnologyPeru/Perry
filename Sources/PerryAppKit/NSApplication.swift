@@ -639,12 +639,14 @@ open class NSApplication: NSResponder {
         notify("applicationWillHide:", "NSApplicationWillHideNotification")
         hidden = true
         for window in Windows.all where window.visible { window.miniaturize(nil) }
+        updateOcclusionState()
         notify("applicationDidHide:", Constants.NSApplicationDidHideNotification)
     }
     @ObjCMethod("unhide:")
     func unhide(_ sender: NSObject?) {
         guard hidden else { return }
         hidden = false
+        updateOcclusionState()
         notify("applicationDidUnhide:", Constants.NSApplicationDidUnhideNotification)
     }
     @ObjCMethod("unhideWithoutActivation") func unhideWithoutActivation() { unhide(nil) }
@@ -662,8 +664,20 @@ open class NSApplication: NSResponder {
     @ObjCMethod("presentationOptions") func appPresentationOptions() -> UInt { presentationOptions }
     @ObjCMethod("setPresentationOptions:") func setPresentationOptions(_ options: UInt) { presentationOptions = options }
     @ObjCMethod("currentSystemPresentationOptions") func currentSystemPresentationOptions() -> UInt { presentationOptions }
-    /// NSApplicationOcclusionState: visible 2.
-    @ObjCMethod("occlusionState") func occlusionState() -> UInt { hidden ? 0 : 2 }
+    /// AppKit considers the application visible when any window is visible.
+    @ObjCMethod("occlusionState")
+    func occlusionState() -> UInt {
+        !hidden && Windows.all.contains { $0.occlusionState() != 0 } ? 2 : 0
+    }
+
+    nonisolated(unsafe) private static var reportedOcclusion: UInt = 0
+
+    final func updateOcclusionState() {
+        let state = occlusionState()
+        guard Self.reportedOcclusion != state else { return }
+        Self.reportedOcclusion = state
+        notify("applicationDidChangeOcclusionState:", Constants.NSApplicationDidChangeOcclusionStateNotification)
+    }
     /// The desktop's dock marks the app's icon until it's cancelled.
     @ObjCMethod("requestUserAttention:") func requestUserAttention(_ type: UInt) -> Int { DockTile.requestAttention() }
     @ObjCMethod("cancelUserAttentionRequest:") func cancelUserAttentionRequest(_ request: Int) { DockTile.cancelAttention(request) }
