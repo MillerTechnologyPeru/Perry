@@ -992,6 +992,37 @@ reports:
     level: 3
     source: body
     notes: Bash supported job control, Ctrl-C and file writes in the integrated terminal after startup. Initialization can still stall.
+  - pr: 1252
+    date: 2026-12-31
+    perry: "b8cfe600"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_CONTROL_AS_COMMAND=off"
+      - "GIT_EXEC_PATH=/tmp/dugite/libexec/git-core"
+      - "GIT_TEMPLATE_DIR=/tmp/dugite/share/git-core/templates"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "<disposable Project folder>"
+    level: 3
+    source: body
+    notes: Source Control used macOS Git 2.56.1 to inspect a diff, stage one of three changes and commit it offline. Startup stalls remain.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -1771,3 +1802,54 @@ Tested on Xvfb with CPU affinity 0,1, isolated networking, temporary
 home and profile, updates and telemetry disabled, and no startup editor.
 Some launches stalled during initialization. This test did not exercise
 a trusted project or a desktop global menu.
+
+### Source Control with macOS Git in #1252
+
+VSCodium 1.143.17232 used its built-in Git extension and the Intel macOS
+build of Git 2.56.1 from [dugite-native v2.56.1-1](https://github.com/desktop/dugite-native/releases/tag/v2.56.1-1).
+The profile pointed `git.path` at that package. The Git log identified
+the selected executable. The test trusted only a new disposable Project
+folder containing three text files and no remote.
+
+In Source Control, north.txt showed a change from “Willow” to “Willow
+grove”. I staged north.txt and clicked Commit with the message
+“Clarify north route”. Host Git verified the commit. Neither west.txt
+nor Notes/south.txt was staged. The repository passed `git fsck --full`.
+
+To repeat the GUI test, initialize a disposable repository with
+north.txt containing two lines, “Cedar path” and “Willow”. Commit
+that file. Add “ grove” to the second line, then create west.txt and
+Notes/south.txt without staging them. Configure the repository's
+user.name and user.email for the test commit.
+
+Mount the extracted macOS x64 Git package at /tmp/dugite and point
+the profile's git.path at /tmp/dugite/bin/git. Open the folder on a
+private 1280×800 display with CPU affinity 0,1. In Manage Workspace
+Trust, trust only that folder. Close the dialog, open Source Control,
+inspect north.txt, then stage it with the plus button on its row.
+Enter the message and click Commit. Verify the new revision and the
+two remaining untracked paths with host Git.
+
+The manual check completed. A second run passed after closing the
+trust dialog manually. Other launches stalled during extension startup
+or while displaying the diff. The GUI sequence was not reliable enough
+to use as an unattended check.
+
+For a separate check of the bundled Node runtime, pass the same package
+to the app executable in Node mode. Use a temporary home and set
+GIT_AUTHOR_NAME and GIT_AUTHOR_EMAIL to the desired test identity.
+
+```sh
+ELECTRON_RUN_AS_NODE=1 .build/debug/perry \
+  /path/to/VSCodium.app/Contents/MacOS/VSCodium \
+  "$PWD/Scripts/test-vscodium-git.cjs" /path/to/dugite
+```
+
+Three runs passed concurrent HEAD, index and status reads, selective
+staging, a commit with the message supplied on stdin, and a full
+repository check. This isolates those operations from the editor UI.
+
+The test used an isolated network and disabled updates, telemetry and
+installed extensions. It does not cover remotes or authentication.
+The intermittent startup stalls and the same-size overwrite risk in
+#1195 keep the rating at level 3.
