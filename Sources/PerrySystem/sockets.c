@@ -617,15 +617,31 @@ int darwin_setsockopt(int socket, int level, int name, const void *value, sockle
     return setsockopt(socket, level, name, value, length);
 }
 
+static int local_peer(int socket, struct ucred *peer) {
+    socklen_t size = sizeof(*peer);
+    if (getsockopt(socket, SOL_SOCKET, SO_PEERCRED, peer, &size) != 0)
+        return -1;
+    if (size != sizeof(*peer) || peer->pid <= 0)
+        return fail(ENOTCONN);
+    return 0;
+}
+
+int darwin_getpeereid(int socket, uid_t *uid, gid_t *gid) DARWIN_SYMBOL(getpeereid);
+int darwin_getpeereid(int socket, uid_t *uid, gid_t *gid) {
+    struct ucred peer;
+    if (local_peer(socket, &peer) != 0)
+        return -1;
+    if (uid) *uid = peer.uid;
+    if (gid) *gid = peer.gid;
+    return 0;
+}
+
 // Darwin returns a version-zero xucred with the effective group first.
 // Use the credentials recorded by the kernel when the peer connected.
 static int local_peer_option(int socket, int name, void *value, socklen_t *length) {
     struct ucred peer;
-    socklen_t size = sizeof(peer);
-    if (getsockopt(socket, SOL_SOCKET, SO_PEERCRED, &peer, &size) != 0)
+    if (local_peer(socket, &peer) != 0)
         return -1;
-    if (size != sizeof(peer) || peer.pid <= 0)
-        return fail(ENOTCONN);
     if (!value || !length)
         return fail(EFAULT);
 
@@ -636,7 +652,7 @@ static int local_peer_option(int socket, int name, void *value, socklen_t *lengt
         uint32_t groups[16];
     } cred = { .uid = peer.uid, .ngroups = 1, .groups = { peer.gid } };
     const void *result = &peer.pid;
-    size = sizeof(peer.pid);
+    socklen_t size = sizeof(peer.pid);
     if (name == DARWIN_LOCAL_PEERCRED) {
 #ifdef SO_PEERGROUPS
         gid_t groups[16];
