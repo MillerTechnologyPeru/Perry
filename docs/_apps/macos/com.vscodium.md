@@ -964,6 +964,34 @@ reports:
     level: 3
     source: body
     notes: After startup, the clean project tab reloaded in-place edits and two atomic replacements. The next save preserved both lines. Startup stalls can still leave stale text.
+  - pr: 1243
+    date: 2026-12-31
+    perry: "d872f00f"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_CONTROL_AS_COMMAND=off"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+    level: 3
+    source: body
+    notes: Bash supported job control, Ctrl-C and file writes in the integrated terminal after startup. Initialization can still stall.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -1711,3 +1739,35 @@ Other launches stalled during initialization. When opening the project
 and file together in a separate profile, the tab stayed stale after an
 external edit. This test used a clean tab and does not address conflicts
 with unsaved edits or establish that all startup stalls are resolved.
+
+### Integrated terminal in #1243
+
+The Intel app reported that /bin/bash did not exist. The iOS path
+filter also applied to macOS. With the updated provider macOS apps
+can look up Bash, sh and zsh in /bin and /usr/bin when installed.
+
+Separately, launching the bundled node-pty module and spawn-helper
+directly produced “no job control in this shell”. Perry discarded
+the Darwin POSIX_SPAWN_SETSID flag, so the new process could not
+acquire the terminal as its controlling terminal.
+
+The Intel spawn_session fixture failed at check 3 before the change.
+The new session, process group, flag reset and unchanged parent session
+checks now pass, as does spawn_directory. With ELECTRON_RUN_AS_NODE=1,
+run Scripts/test-vscodium-terminal.cjs through the app executable.
+Five consecutive tests verified Bash job control, resizing from
+24 rows by 74 columns to 31 by 92 and interrupting a foreground
+command with Ctrl-C. This used the local host shell.
+
+In an empty window with the default shortcut mapping, Ctrl-C selected
+Copy and sleep ran to completion. Set `PERRY_APPKIT_CONTROL_AS_COMMAND=off`
+to leave Control available to the app. The Edit menu then showed Super+C
+for Copy. After extension host initialization, Ctrl-backtick opened Bash.
+The terminal reported 17 rows and 154 columns with job control enabled.
+Ctrl-C interrupted sleep 60 with status 130. A file written from Bash
+read back as live both in the terminal and on disk.
+
+Tested on Xvfb with CPU affinity 0,1, isolated networking, temporary
+home and profile, updates and telemetry disabled, and no startup editor.
+Some launches stalled during initialization. This test did not exercise
+a trusted project or a desktop global menu.
