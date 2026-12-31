@@ -60,6 +60,10 @@ enum AppKitNames {
     static let NSDeviceBlackColorSpace = "NSDeviceBlackColorSpace"
 
     // Text: document options and types, attributes, font features.
+    static let NSBaseURLDocumentOption = "BaseURL"
+    static let NSCocoaVersionDocumentAttribute = "CocoaRTFVersion"
+    static let NSHyphenationFactorDocumentAttribute = "HyphenationFactor"
+    static let NSUsesScreenFontsDocumentAttribute = "UsesScreenFonts"
     static let NSCharacterEncodingDocumentOption = "CharacterEncoding"
     static let NSDocumentTypeDocumentOption = "DocumentType"
     static let NSTextKit1ListMarkerFormatDocumentOption = "TextKit1ListMarkerFormat"
