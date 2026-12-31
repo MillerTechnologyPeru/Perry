@@ -1125,6 +1125,24 @@ int darwin_tcgetattr(int fd, struct darwin_termios *t) {
     return 0;
 }
 
+static void apply_termios(struct termios *linux_t, const struct darwin_termios *t) {
+    linux_t->c_iflag = termios_to_linux(t->c_iflag, termios_input_flags, COUNT(termios_input_flags));
+    linux_t->c_oflag = termios_to_linux(t->c_oflag, termios_output_flags, COUNT(termios_output_flags));
+    linux_t->c_cflag = termios_to_linux(t->c_cflag, termios_control_flags, COUNT(termios_control_flags));
+    linux_t->c_lflag = termios_to_linux(t->c_lflag, termios_local_flags, COUNT(termios_local_flags));
+    for (size_t i = 0; i < COUNT(termios_characters); i++) {
+        cc_t value = t->c_cc[termios_characters[i].darwin];
+        bool counted = termios_characters[i].darwin >= 16;
+        linux_t->c_cc[termios_characters[i].host] = (value == 0xff && !counted) ? 0 : value;
+    }
+    for (size_t i = 0; i < COUNT(termios_speeds); i++) {
+        if (termios_speeds[i].baud == t->c_ispeed)
+            cfsetispeed(linux_t, termios_speeds[i].code);
+        if (termios_speeds[i].baud == t->c_ospeed)
+            cfsetospeed(linux_t, termios_speeds[i].code);
+    }
+}
+
 /// Sets a terminal's settings from Darwin's termios: now (TCSANOW 0), after
 /// output drains (1) or after it drains and input is discarded (2), alike on
 /// both; TCSASOFT (0x10), which keeps the hardware settings, isn't kept.
@@ -1133,22 +1151,20 @@ int darwin_tcsetattr(int fd, int action, const struct darwin_termios *t) {
     struct termios linux_t;
     if (tcgetattr(fd, &linux_t) != 0)
         return -1;
-    linux_t.c_iflag = termios_to_linux(t->c_iflag, termios_input_flags, COUNT(termios_input_flags));
-    linux_t.c_oflag = termios_to_linux(t->c_oflag, termios_output_flags, COUNT(termios_output_flags));
-    linux_t.c_cflag = termios_to_linux(t->c_cflag, termios_control_flags, COUNT(termios_control_flags));
-    linux_t.c_lflag = termios_to_linux(t->c_lflag, termios_local_flags, COUNT(termios_local_flags));
-    for (size_t i = 0; i < COUNT(termios_characters); i++) {
-        cc_t value = t->c_cc[termios_characters[i].darwin];
-        bool counted = termios_characters[i].darwin >= 16;
-        linux_t.c_cc[termios_characters[i].host] = (value == 0xff && !counted) ? 0 : value;
-    }
-    for (size_t i = 0; i < COUNT(termios_speeds); i++) {
-        if (termios_speeds[i].baud == t->c_ispeed)
-            cfsetispeed(&linux_t, termios_speeds[i].code);
-        if (termios_speeds[i].baud == t->c_ospeed)
-            cfsetospeed(&linux_t, termios_speeds[i].code);
-    }
+    apply_termios(&linux_t, t);
     return tcsetattr(fd, action & ~0x10, &linux_t);
+}
+
+/// The child's standard streams share the slave as its controlling terminal.
+/// Convert the guest settings before forking. A null pointer requests the
+/// host's normal terminal defaults.
+pid_t darwin_forkpty(int *master, char *name, const struct darwin_termios *attributes, const struct winsize *size)
+    DARWIN_SYMBOL(forkpty);
+pid_t darwin_forkpty(int *master, char *name, const struct darwin_termios *attributes, const struct winsize *size) {
+    struct termios settings = {0};
+    if (attributes)
+        apply_termios(&settings, attributes);
+    return forkpty(master, name, attributes ? &settings : NULL, size);
 }
 
 #undef COUNT
