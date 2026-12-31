@@ -1382,6 +1382,34 @@ reports:
     level: 3
     source: body
     notes: Intel VSCodium can stat, list and read through normalized folder names with GLib installed. Startup and equal-size save conflicts remain open.
+  - pr: 1326
+    date: 2026-12-31
+    perry: "2943ebae"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_CONTROL_AS_COMMAND=off"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+    level: 3
+    source: body
+    notes: Intel VSCodium can write files through normalized folder names with GLib installed. Startup and equal-size save conflicts remain open.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -2534,3 +2562,37 @@ click it in Explorer. The editor displayed “Waterfall” and the test
 exited 0. Explorer showed one row while both names existed. Level 3
 remains unchanged because startup stalls and equal-size save conflicts
 are still open.
+
+### Saving through a normalized folder name in #1326
+
+With the Intel VSCodium 1.143.17232 runtime, a read through the
+normalized café folder worked after #1325. Writing to that same
+notes.txt with fs.writeFileSync still failed with ENOENT. The editor
+uses a file descriptor opened with O_CREAT, which skipped lookup.
+
+When open with O_CREAT returns ENOENT, Perry now retries with the
+canonical Unicode spelling of existing parent directories using host
+GLib. The final component and open flags are passed through unchanged.
+This covers existing and new files under an alternate parent spelling.
+It does not translate a differently spelled final filename, rename or
+unlink, or create missing directories.
+
+Run Scripts/test-vscodium-watcher.cjs with ELECTRON_RUN_AS_NODE=1.
+All 22 checks passed on three completed runs. An existing file was
+updated in the original directory. Exclusive creation returned EEXIST
+for that file and succeeded for a new name. O_NOFOLLOW rejected a
+symbolic link with ELOOP. Wrong-case and missing parents returned
+ENOENT. The strict Intel system, fsevents_runloop and
+fsevents_import_link fixtures passed.
+
+Two additional runtime attempts timed out at startup while two editor
+profiles were running. The parallel editor attempts also timed out.
+
+In a separate offline X11 session with a new profile, repeat the #1325
+Explorer steps through opening river.txt. Click in the editor to focus
+it, select all, type `River crossing` and press Command-S. The first
+keyboard attempt left focus in Explorer. After clicking the editor and
+repeating the edit, the original file contained exactly the 14 bytes
+`River crossing`. The host directory listing showed just one river.txt
+and no second café folder. The test exited 0. Level 3 remains unchanged
+because startup stalls and equal-size save conflicts remain open.
