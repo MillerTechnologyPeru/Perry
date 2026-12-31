@@ -5,7 +5,8 @@
         .build/debug/perry /path/to/Ghostty.app --screenshots /path/to/captures
 
 Requires bubblewrap, xdotool, Bash, stty and ImageMagick. Uses the default
-800x626 window with Perry's in-window menu and Control-to-Command mapping.
+800x626 window with Perry's in-window menu. Pass --command to send actual
+Command shortcuts via Super instead of relying on Control-to-Command mapping.
 """
 
 import argparse
@@ -23,7 +24,9 @@ class Terminal(NamedTuple):
     columns: int
 
 
-def exercise(process, work, screenshots, nested, direct_zoom):
+def exercise(process, work, screenshots, nested, direct_zoom, command):
+    modifier = "Super_L" if command else "ctrl"
+
     def wait_for(name, read):
         deadline = time.monotonic() + 40
         while time.monotonic() < deadline:
@@ -86,9 +89,9 @@ def exercise(process, work, screenshots, nested, direct_zoom):
             mouse("key", keys)
             time.sleep(3)
 
-        shortcut("ctrl+d")
+        shortcut(f"{modifier}+d")
         right = measure("side", 690, 535)
-        shortcut("ctrl+shift+d")
+        shortcut(f"{modifier}+shift+d")
         top = measure("upper", 690, 160)
         bottom = measure("lower", 690, 535)
         left = measure("tall", 150, 160)
@@ -96,7 +99,7 @@ def exercise(process, work, screenshots, nested, direct_zoom):
             if measure("selected", 690, 535) != bottom:
                 raise RuntimeError("Could not select the lower shell")
         capture("nested")
-        zoom_key = "F6" if direct_zoom else "ctrl+shift+Return"
+        zoom_key = "F6" if direct_zoom and not command else f"{modifier}+shift+Return"
         shortcut(zoom_key)
         zoom = measure("zoomed", 690, 535)
         if screenshots:
@@ -135,8 +138,8 @@ def exercise(process, work, screenshots, nested, direct_zoom):
         return
 
     for shortcut, first, second, start, end in [
-        ("ctrl+d", "left", "right", (399, 300), (558, 300)),
-        ("ctrl+shift+d", "top", "bottom", (350, 325), (350, 435)),
+        (f"{modifier}+d", "left", "right", (399, 300), (558, 300)),
+        (f"{modifier}+shift+d", "top", "bottom", (350, 325), (350, 435)),
     ]:
         mouse("key", shortcut)
         time.sleep(4)
@@ -184,7 +187,8 @@ echo "$1 shell $(cat /tmp/$1)"
         # performable binding on the surface instead of invoking its menu.
         config = work / "home/.config/ghostty/config"
         config.parent.mkdir(parents=True)
-        config.write_text("keybind = performable:f6=toggle_split_zoom\n")
+        binding = "super+shift+enter" if args.command else "f6"
+        config.write_text(f"keybind = performable:{binding}=toggle_split_zoom\n")
     env = dict(os.environ, HOME="/tmp/home", PERRY_CONTAINER="/tmp/home", TMPDIR="/tmp",
                XDG_RUNTIME_DIR="/tmp/home", XDG_CONFIG_HOME="/tmp/home/.config", SHELL="/bin/bash",
                PERRY_URL_BLOCK_WRITES="https://,http://", SDL_VIDEO_DRIVER="x11", SDL_RENDER_DRIVER="software",
@@ -198,7 +202,7 @@ echo "$1 shell $(cat /tmp/$1)"
                args.app.resolve() / "Contents/MacOS/ghostty"]
     with subprocess.Popen(command, env=env) as process:
         try:
-            exercise(process, work, args.screenshots, args.nested, args.direct_zoom)
+            exercise(process, work, args.screenshots, args.nested, args.direct_zoom, args.command)
         finally:
             process.terminate()
             try:
@@ -212,10 +216,12 @@ if __name__ == "__main__":
     parser.add_argument("perry", type=Path)
     parser.add_argument("app", type=Path)
     parser.add_argument("--screenshots", type=Path)
+    parser.add_argument("--command", action="store_true",
+                        help="Send Command via Super for split and zoom shortcuts")
     parser.add_argument("--nested", choices=("left", "lower"),
                         help="Zoom the specified pane in a three-pane layout and check restoration")
     parser.add_argument("--direct-zoom", action="store_true",
-                        help="Use a temporary F6 binding for the nested zoom test")
+                        help="Bind zoom directly to the pane using F6 or, with --command, Command-Shift-Return")
     args = parser.parse_args()
     if args.direct_zoom and not args.nested:
         parser.error("--direct-zoom requires --nested left or --nested lower")
