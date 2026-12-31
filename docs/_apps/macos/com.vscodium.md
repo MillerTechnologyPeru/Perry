@@ -908,6 +908,34 @@ reports:
     level: 3
     source: body
     notes: Another X11 client read the selected text, replaced it and supplied two new lines. Paste and Save preserved the UTF-8 bytes. Intermittent stalls remain.
+  - pr: 1241
+    date: 2026-12-31
+    perry: "ff9b3222"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "Project"
+    level: 3
+    source: body
+    notes: The project watcher stayed running. Explorer showed new files, Find in Files found three matches and Quick Open loaded a nested file. The open tab stayed stale after an external replacement.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -1592,3 +1620,31 @@ An ownership change with identical text cannot be detected this way.
 Paste timed out after 60 seconds on the baseline and an intermediate
 build. The successful exchange does not establish that the intermittent
 stall is fixed. The same-size overwrite risk also remains.
+
+### Folder watches and project search in #1241
+
+The Intel app opened an offline Project folder in Restricted Mode.
+Before this change a Node helper aborted in Parcel's watcher.node at
+`FSEventStreamSetExclusionPaths`. The bundled Intel ripgrep 15.0.0
+found all three Cedar lines when run directly. The search panel did
+not show them during the baseline test.
+
+With exclusions implemented, the watcher stayed alive with inotify
+watches on Project and Notes. After expanding Notes, I created pine.txt
+in Project and birch.txt in Notes from outside the editor. Explorer
+showed both files. The initial search was still pending during startup.
+After extension initialization I repeated Command-Shift-F and searched
+for Cedar. The results showed one line in north.txt and two in
+Notes/south.txt. Command-P, south and Return opened the latter.
+
+I atomically replaced south.txt on disk, changing Cedar trail to Oak
+trail. The open editor still showed Cedar trail in two subsequent
+captures. The earlier same-size overwrite risk also remains.
+
+The Intel `fsevents_runloop` fixture passed eight consecutive strict
+runs. It checks that an eight-path exclusion list survives rejected
+empty and nine-path updates. Creating Note and writing inside it did
+not suppress writes and renames in Notes. The test covers new and
+existing directories across restarts. Changing exclusions on a running
+stream recreates its watches, so events during that transition may be
+lost.
