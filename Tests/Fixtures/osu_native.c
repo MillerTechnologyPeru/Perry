@@ -13,6 +13,41 @@ extern int accept(int, void *, unsigned *);
 extern long recv(int, void *, unsigned long, int);
 extern int close(int);
 
+extern int socketpair(int, int, int, int *);
+extern unsigned geteuid(void);
+
+static int test_identity(void *native) {
+    int (*groups)(const char *, unsigned, unsigned *, int *) =
+        dlsym(native, "SystemNative_GetGroupList");
+    int (*peerID)(long, unsigned *) = dlsym(native, "SystemNative_GetPeerID");
+    if (!groups || !peerID) return 16;
+
+    // No account is required. The base group is always included.
+    unsigned ids[32] = {0};
+    int count = 0;
+    if (groups("osu-fixture", 511, ids, &count) != -1 ||
+        count < 1 || count > 32 || ids[0]) return 17;
+    int required = count;
+    if (required > 1) {
+        count = 1;
+        if (groups("osu-fixture", 511, ids, &count) != -1 ||
+            count != required || ids[0] != 511 || ids[1]) return 18;
+    }
+    count = 32;
+    if (groups("osu-fixture", 511, ids, &count) != 0 ||
+        count != required || ids[0] != 511) return 19;
+
+    int pair[2];
+    if (socketpair(1, 1, 0, pair)) return 20; // AF_UNIX, SOCK_STREAM
+    unsigned uid = ~0u;
+    if (peerID(pair[0], &uid) || uid != geteuid()) return 21;
+    close(pair[0]);
+    close(pair[1]);
+    uid = 123;
+    if (peerID(-1, &uid) != -1 || uid != 123) return 22;
+    return 0;
+}
+
 static int test_connectx(void *native) {
     int (*connectx)(long, void *, int, const void *, int, int, int *) =
         dlsym(native, "SystemNative_Connectx");
@@ -66,5 +101,6 @@ int main(int argc, char **argv) {
     char result[8] = {0};
     if (language("en_US", result, sizeof(result), &error) != 2 || error ||
         result[0] != 'e' || result[1] != 'n' || result[2]) return 8;
-    return test_connectx(native);
+    int status = test_connectx(native);
+    return status ? status : test_identity(native);
 }
