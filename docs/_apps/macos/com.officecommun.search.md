@@ -68,6 +68,27 @@ reports:
     level: 1
     source: body
     notes: Installed runtime still aborts at SearchApp.Body. Isolated object exports 22 window and grid symbols. Full framework untested.
+  - pr: 1267
+    date: 2026-12-31
+    perry: "937bc9e6"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.0.31"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1680x1050"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_TRACE=1"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "LIBGL_ALWAYS_SOFTWARE=1"
+    level: 1
+    source: body
+    notes: Isolated object exports all 25 selected symbols including LazyVStack. Installed runtime still aborts before opening a window.
 ---
 
 ### Intel startup and window style
@@ -132,3 +153,13 @@ A fresh offline launch with the installed runtime still exited with
 status 134 while resolving SearchApp.Body. The screenshot shows the
 terminal results. No app window opened. Building the full framework
 with Xcode and testing the grid in Search remain outstanding.
+
+### Intel vertical stacks in #1267
+
+Search 1.0.31 imports the LazyVStack initializer, type descriptor and View conformance. The Intel macOS overlay now uses VStack for the layout, preserving alignment, spacing and content. Rows are eager and section pinning is unsupported. The mobile implementation still uses its existing viewport.
+
+The staged patches applied without fuzz and the Swift frontend parsed all 52 staged compatibility files for x86_64 macOS. A host test with stand-in views checked custom alignment and spacing, defaults and reuse of the same content across body evaluations.
+
+Run `Scripts/test-search-windows.sh Search.app SwiftUI.framework/SwiftUI` to check the 25 selected imports. The previous isolated object missed the three stack exports. A new Intel Mach-O object built with test interfaces exported all 25. This only checks symbol spelling.
+
+The installed runtime lacked all 25 and an offline launch exited with status 134 while resolving SearchApp.Body. No browser window opened. The full Xcode framework build and in-app layout remain unverified.
