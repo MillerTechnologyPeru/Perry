@@ -353,7 +353,9 @@ static bool normalized_component(const char *name, char *path, char *end, size_t
 }
 
 /// Resolve each missing component using canonical Unicode forms, then case variants.
-static bool path_in_any_case(const char *path, char *out, size_t size) {
+/// For creation only normalize existing parent directories. Leave the final
+/// name to open so O_EXCL and O_NOFOLLOW still apply to the requested entry.
+static bool resolve_path_spelling(const char *path, char *out, size_t size, bool creating) {
     if (!path || !*path || size < 2)
         return false;
     size_t length = 0;
@@ -363,6 +365,7 @@ static bool path_in_any_case(const char *path, char *out, size_t size) {
         out[1] = 0;
         length = 1;
     }
+    bool normalized = false;
     const char *component = path;
     while (*component) {
         while (*component == '/')
@@ -383,15 +386,19 @@ static bool path_in_any_case(const char *path, char *out, size_t size) {
         if (separator)
             *end++ = '/';
         memcpy(end, name, component_length + 1);
+        if (creating && !*component)
+            return normalized;
         struct stat info;
         if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0 || lstat(out, &info) == 0) {
             length = (size_t)(end - out) + component_length;
             continue;
         }
         if (errno == ENOENT && normalized_component(name, out, end, size - (size_t)(end - out))) {
+            normalized = true;
             length = (size_t)(end - out) + strlen(end);
             continue;
         }
+        if (creating) return false;
         // Not there as asked: the directory's entry of that name, in any case.
         *end = 0;
         char entry_name[NAME_MAX + 1];
@@ -400,7 +407,7 @@ static bool path_in_any_case(const char *path, char *out, size_t size) {
         memcpy(end, entry_name, component_length + 1);
         length = (size_t)(end - out) + component_length;
     }
-    return strcmp(out, path) != 0;
+    return !creating && strcmp(out, path) != 0;
 }
 
 // Darwin's files that describe the system, which a Linux host lacks.
@@ -734,7 +741,7 @@ static bool darwin_root_file(const char *path, char *out, size_t size) {
         snprintf(out, size, "%s", rooted);
         return true;
     }
-    return path_in_any_case(rooted, out, size);
+    return resolve_path_spelling(rooted, out, size, false);
 }
 
 // Some renderers read the system faces directly instead of using Core Text.
@@ -763,7 +770,7 @@ static bool alternate_path(const char *path, char *out, size_t size, bool read_o
     if (errno != ENOENT)
         return false;
     bool found = disc_path(path, out, size) || darwin_root_file(path, out, size) ||
-                 darwin_system_file(path, out, size) || path_in_any_case(path, out, size) ||
+                 darwin_system_file(path, out, size) || resolve_path_spelling(path, out, size, false) ||
                  (read_only && system_font(path, out, size));
     errno = ENOENT;
     return found;
@@ -872,8 +879,15 @@ int perry_vopen(const char *path, int flags, va_list arguments) {
     int fd = open(path, open_flags_to_linux(flags), mode);
     char found[PATH_MAX];
     bool read_only = !(flags & (O_ACCMODE | DARWIN_O_TRUNC | DARWIN_O_APPEND));
-    if (fd < 0 && !(flags & DARWIN_O_CREAT) && alternate_path(path, found, sizeof(found), read_only))
-        fd = open(found, open_flags_to_linux(flags), mode);
+    if (fd < 0 && errno == ENOENT) {
+        bool retry = (flags & DARWIN_O_CREAT)
+            ? resolve_path_spelling(path, found, sizeof(found), true)
+            : alternate_path(path, found, sizeof(found), read_only);
+        if (retry && !perry_path_hidden(found))
+            fd = open(found, open_flags_to_linux(flags), mode);
+        else
+            errno = ENOENT;
+    }
     return lock_on_open(fd, flags);
 }
 
