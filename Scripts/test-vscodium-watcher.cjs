@@ -154,6 +154,28 @@ async function test() {
             assert.equal(fs.readFileSync(sibling, 'utf8'), 'edited');
             console.log('PASS no-follow through normalized parent');
 
+            const renamedChild = path.join(composed, 'renamedChild.txt');
+            fs.renameSync(fresh, renamedChild);
+            assert.equal(fs.readFileSync(path.join(decomposed, 'renamedChild.txt'), 'utf8'), 'new');
+            assert(!fs.readdirSync(decomposed).includes('fresh.txt'));
+            console.log('PASS rename within normalized parent');
+
+            const exportedChild = path.join(base, 'exportedChild.txt');
+            fs.renameSync(renamedChild, exportedChild);
+            fs.renameSync(exportedChild, lookup);
+            assert.equal(fs.readFileSync(sibling, 'utf8'), 'new');
+            assert(!fs.existsSync(exportedChild));
+            console.log('PASS move out and replace through normalized parent');
+
+            assert.throws(() => fs.renameSync(path.join(composed, 'Notes.txt'), exportedChild), {code: 'ENOENT'});
+            assert.throws(() => fs.renameSync(lookup, path.join(composed, 'missing', 'lost.txt')),
+                {code: 'ENOENT'});
+            assert.equal(fs.readFileSync(sibling, 'utf8'), 'new');
+            fs.renameSync(path.join(composed, 'alias.txt'), exportedChild);
+            assert.equal(fs.readlinkSync(exportedChild), 'notes.txt');
+            assert(!fs.existsSync(link));
+            console.log('PASS exact leaf, missing parent and symlink rename');
+
             const file = path.join(base, 'r\u00e9sum\u00e9.txt');
             fs.writeFileSync(file, 'draft');
             assert.equal(fs.readFileSync(file.normalize('NFD'), 'utf8'), 'draft');
