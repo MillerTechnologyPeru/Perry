@@ -220,12 +220,23 @@ open class NSOpenGLContext: NSObject {
     /// left it, while another thread draws with it (Apple's OpenGL sample
     /// makes its context current in -viewDidLoad and draws on a display
     /// link's thread). At its next turn the main thread lets go of the
-    /// window's surface and keeps its context current without one.
-    private static func handOverFromMain(_ window: OpaquePointer) {
+    /// window's surface. It keeps its context current without a surface
+    /// unless the worker needs that very context for offscreen drawing.
+    private static func handOverFromMain(_ window: OpaquePointer, to requested: SDLGLContext) {
         Dispatch.onMain {
             let thread = pthread_self()
-            guard let binding = withBindings({ $0[thread] }), binding.window == window,
-                  let context = binding.context.context, (try? context.makeCurrentWithoutSurface()) != nil else { return }
+            guard let binding = withBindings({ $0[thread] }), let context = binding.context.context else { return }
+            // EGL keeps a surfaceless context bound to its thread. When
+            // another thread needs this same offscreen context, release
+            // the context itself so the layer can draw on that thread.
+            if context.unsafePointer == requested.unsafePointer,
+               binding.context.holdingWindow?.unsafePointer == window,
+               binding.context.viewObject == nil, binding.context.panel == nil {
+                clearCurrentContext()
+                Trace.log("OpenGL: the main thread released a shared offscreen context")
+                return
+            }
+            guard binding.window == window, (try? context.makeCurrentWithoutSurface()) != nil else { return }
             withBindings { $0[thread] = Binding(context: binding.context, window: nil) }
             Trace.log("OpenGL: the main thread let go of window \(window) for another thread")
         }
@@ -432,7 +443,7 @@ open class NSOpenGLContext: NSObject {
             if attempt == 0 {
                 Trace.log("OpenGL: waiting for another thread to let go of window \(window.unsafePointer)")
                 requestRelease(of: context.unsafePointer, window.unsafePointer)
-                handOverFromMain(window.unsafePointer)
+                handOverFromMain(window.unsafePointer, to: context)
             }
             usleep(1000)
         }
