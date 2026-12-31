@@ -568,8 +568,9 @@ open class NSWindow: NSResponder {
             installFrameView(NSView(frame: CGRect(origin: .zero, size: frame.size)))
         }
         guard let root = frameView else { return }
+        let toolbarHeight = ToolbarView.height(for: toolbar)
         if wantsToolbar, toolbarView == nil {
-            let bar = ToolbarView(frame: CGRect(x: 0, y: frame.height, width: frame.width, height: ToolbarView.height))
+            let bar = ToolbarView(frame: CGRect(x: 0, y: frame.height, width: frame.width, height: toolbarHeight))
             bar.autoresizingMask = 2 | 8
             toolbarView = bar
             root.addSubview(bar)
@@ -589,7 +590,7 @@ open class NSWindow: NSResponder {
         tabBarView?.setHidden(!wantsTabs)
         toolbarView?.setHidden(!wantsToolbar)
         menuBarView?.setHidden(!wantsMenu)
-        let toolbarStrip = wantsToolbar ? ToolbarView.height : 0
+        let toolbarStrip = wantsToolbar ? toolbarHeight : 0
         let menuStrip = wantsMenu ? MenuBarView.height : 0
         let tabStrip = wantsTabs ? WindowTabBar.height : 0
         let previousOverlay = toolbarOverlay
@@ -632,7 +633,7 @@ open class NSWindow: NSResponder {
             updateInsets(contentView)
         }
         let toolbarY = contentHeight - toolbarOverlay
-        toolbarView?.setFrame(CGRect(x: 0, y: toolbarY, width: frame.width, height: ToolbarView.height))
+        toolbarView?.setFrame(CGRect(x: 0, y: toolbarY, width: frame.width, height: toolbarHeight))
         tabBarView?.setFrame(CGRect(x: 0, y: toolbarY + toolbarStrip, width: frame.width, height: WindowTabBar.height))
         tabBarView?.setNeedsDisplay(true)
         menuBarView?.setFrame(CGRect(x: 0, y: toolbarY + toolbarStrip + tabStrip, width: frame.width, height: MenuBarView.height))

@@ -62,6 +62,20 @@ open class UIConstraintBasedLayoutHostingView: UIView {
         hosting.hostedView?.sendSizeThatFits(size) ?? size
     }
 
+    // SwiftUI's BaselineOffset is two CGFloats, measured from the top
+    // for the first baseline and from the bottom for the last. A NaN
+    // lets SwiftUI use the corresponding edge for a view without text.
+    @ObjCMethod("_baselineOffsetsAtSize:")
+    func baselineOffsets(at size: CGSize) -> CGSize {
+        guard let field = hosting.hostedView?.as(UITextField.self) else {
+            return CGSize(width: .nan, height: .nan)
+        }
+        let font = field.font
+        let area = field.textRect(forBounds: CGRect(origin: .zero, size: size))
+        let baseline = area.midY - Text.lineHeight(font) / 2 + Text.ascent(font)
+        return CGSize(width: baseline, height: size.height - baseline)
+    }
+
     /// The hosted view's size for `size`, keeping the axes in `fixedAxes`
     /// (1 horizontal, 2 vertical) as given.
     @ObjCMethod("_layoutSizeThatFits:fixedAxes:")

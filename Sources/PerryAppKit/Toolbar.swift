@@ -638,7 +638,13 @@ open class ToolbarView: NSView {
         return numbers[0] == 10 && numbers[1] < 11
     }()
 
-    static var height: CGFloat { classic ? 56 : 38 }
+    // An explicit icon-and-label mode needs both bands even on a
+    // modern desktop. Keep the system default for automatic mode.
+    static func showsLabels(_ toolbar: NSToolbar?) -> Bool {
+        toolbar?.displayMode == 1 || (classic && toolbar?.displayMode != 2)
+    }
+
+    static func height(for toolbar: NSToolbar?) -> CGFloat { showsLabels(toolbar) ? 56 : 38 }
     static var labelFont: NSFont { NSFont.system(size: 11) }
     static var labelHeight: CGFloat { Text.lineHeight(labelFont) }
 
@@ -664,14 +670,14 @@ open class ToolbarView: NSView {
         for view in subviews where !shown.contains(where: { $0 === view }) { view.removeFromSuperview() }
         buttons = []
         viewLabels = []
-        let classic = Self.classic
+        let labeled = Self.showsLabels(toolbar)
         func labelWidth(_ item: NSToolbarItem) -> CGFloat {
             let text = item.label.isEmpty ? item.title : item.label
             return text.isEmpty ? 0 : Text.width(text, font: Self.labelFont) + 8
         }
         func width(_ item: NSToolbarItem) -> CGFloat {
             let base = baseWidth(item)
-            return classic && !item.isFlexibleSpace && !item.isSpace ? max(base, labelWidth(item)) : base
+            return labeled && !item.isFlexibleSpace && !item.isSpace ? max(base, labelWidth(item)) : base
         }
         /// A view item whose max width is beyond its min: it takes spare room.
         func resizable(_ item: NSToolbarItem) -> Bool {
@@ -755,7 +761,7 @@ open class ToolbarView: NSView {
                 if let view = item.itemView() {
                     if view.superview !== self { addSubview(view) }
                     view.translatesAutoresizingMask = true
-                    if classic {
+                    if labeled {
                         // The view at its own width, centered over its
                         // label, in the icons' band.
                         let band = bounds.height - Self.labelHeight - 6
@@ -769,7 +775,7 @@ open class ToolbarView: NSView {
                         Send.void(view.objcObject, "setFrame:", rect: CGRect(x: x, y: ((bounds.height - height) / 2).rounded(), width: w, height: height))
                     }
                 } else if !item.isFlexibleSpace && !item.isSpace {
-                    buttons.append((item, classic ? CGRect(x: x, y: 2, width: w, height: bounds.height - 4)
+                    buttons.append((item, labeled ? CGRect(x: x, y: 2, width: w, height: bounds.height - 4)
                                                    : CGRect(x: x, y: 5, width: w, height: bounds.height - 10)))
                 }
                 x += w + 8
@@ -810,7 +816,7 @@ open class ToolbarView: NSView {
         }
         CG.restoreGState(context)
         let selected = toolbar?.selectedItemIdentifier
-        if Self.classic {
+        if Self.showsLabels(toolbar) {
             for (item, frame) in buttons {
                 if item.identifier == selected || item === pressed {
                     CG.fill(CG.roundedRect(frame, radius: 6), NSColor.labelColor().withAlphaComponent(0.12), in: context)
