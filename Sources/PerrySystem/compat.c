@@ -3818,13 +3818,9 @@ char *darwin_index(const char *string, int c) { return strchr(string, c); }
 int darwin_nice(int increment) DARWIN_SYMBOL(nice);
 int darwin_nice(int increment) { return nice(increment); }
 
-pid_t darwin_wait(int *status) DARWIN_SYMBOL(wait);
-pid_t darwin_wait(int *status) { return waitpid(-1, status, 0); }
-
-// Darwin wait3 uses 0x10 for WCONTINUED and reports SIGCONT as
-// a stopped status. A shell also needs Darwin signal numbers for jobs.
-pid_t darwin_wait3(int *status, int options, struct rusage *usage) DARWIN_SYMBOL(wait3);
-pid_t darwin_wait3(int *status, int options, struct rusage *usage) {
+// Darwin uses 0x10 for WCONTINUED and reports SIGCONT as a stopped
+// status. Translate the signal number for the selected child only.
+static pid_t wait_for_child(pid_t pid, int *status, int options, struct rusage *usage) {
     if (options & ~0x13) {
         errno = EINVAL;
         return -1;
@@ -3832,7 +3828,7 @@ pid_t darwin_wait3(int *status, int options, struct rusage *usage) {
     int flags = (options & 1 ? WNOHANG : 0) | (options & 2 ? WUNTRACED : 0) |
                 (options & 0x10 ? WCONTINUED : 0);
     int result;
-    pid_t child = wait4(-1, &result, flags, usage);
+    pid_t child = wait4(pid, &result, flags, usage);
     if (child <= 0) return child;
     // Darwin reports maximum resident size in bytes, Linux in KiB.
     if (usage) usage->ru_maxrss *= 1024;
@@ -3849,6 +3845,26 @@ pid_t darwin_wait3(int *status, int options, struct rusage *usage) {
     }
     return child;
 }
+
+pid_t darwin_wait(int *status) DARWIN_SYMBOL(wait);
+pid_t darwin_wait(int *status) { return wait_for_child(-1, status, 0, NULL); }
+
+pid_t darwin_wait3(int *status, int options, struct rusage *usage) DARWIN_SYMBOL(wait3);
+pid_t darwin_wait3(int *status, int options, struct rusage *usage) {
+    return wait_for_child(-1, status, options, usage);
+}
+
+#if defined(__x86_64__)
+pid_t darwin_waitpid(pid_t pid, int *status, int options) DARWIN_SYMBOL(waitpid);
+pid_t darwin_waitpid(pid_t pid, int *status, int options) {
+    return wait_for_child(pid, status, options, NULL);
+}
+
+pid_t darwin_wait4(pid_t pid, int *status, int options, struct rusage *usage) DARWIN_SYMBOL(wait4);
+pid_t darwin_wait4(pid_t pid, int *status, int options, struct rusage *usage) {
+    return wait_for_child(pid, status, options, usage);
+}
+#endif
 
 // MARK: - File modes (BSD's setmode and getmode)
 
