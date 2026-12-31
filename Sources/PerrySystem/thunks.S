@@ -449,7 +449,10 @@ PASSTHROUGH _initgroups, initgroups
 PASSTHROUGH _getpriority, getpriority
 PASSTHROUGH _setpriority, setpriority
 PASSTHROUGH _tcdrain, tcdrain
+#if !defined(__x86_64__)
 PASSTHROUGH _waitpid, waitpid
+PASSTHROUGH _wait4, wait4
+#endif
 PASSTHROUGH _setpgid, setpgid
 PASSTHROUGH _getloadavg, getloadavg
 PASSTHROUGH _getdomainname, getdomainname
@@ -779,7 +782,6 @@ PASSTHROUGH _ctime, ctime
 PASSTHROUGH _asctime, asctime
 PASSTHROUGH _closelog, closelog
 PASSTHROUGH _openlog, openlog
-PASSTHROUGH _wait4, wait4
 PASSTHROUGH _pause, pause
 PASSTHROUGH _posix_madvise, posix_madvise
 PASSTHROUGH _if_indextoname, if_indextoname
