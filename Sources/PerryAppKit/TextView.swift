@@ -2357,14 +2357,11 @@ open class NSTextView: NSText {
         guard editable, let storage else { return }
         let original = selectedRange
         if original.length == 0 {
-            // Logical paragraphs can span several soft-wrapped lines. At
-            // the delimiter, consume the whole break (including CRLF).
-            let text = string
-            let start = String.Index(utf16Offset: Int(original.location), in: text)
-            guard start < text.endIndex else { return }
-            let end = text[start].isNewline ? text.index(after: start)
-                : text[start...].firstIndex(where: { $0.isNewline }) ?? text.endIndex
-            selectedRange.length = UInt(end.utf16Offset(in: text)) - original.location
+            let caret = Int(original.location)
+            let bounds = paragraph(at: caret)
+            let end = caret < bounds.contentsEnd ? bounds.contentsEnd : bounds.end
+            guard end > caret else { return }
+            selectedRange.length = UInt(end - caret)
         }
         let killed = selectedText
         let length = storage.textLength
@@ -2384,6 +2381,46 @@ open class NSTextView: NSText {
         guard editable, let text = TextKillRing.entry, !text.isEmpty else { return }
         NSSetKillRingToYankedState()
         typeText(text)
+    }
+
+    // A paragraph can span wrapped lines and explicit line separators.
+    // Use storage offsets, including both code units of a CRLF break.
+    private func paragraph(at offset: Int) -> (start: Int, contentsEnd: Int, end: Int) {
+        let units = Array(string.utf16)
+        func separator(_ unit: UInt16) -> Bool {
+            unit == 0x0A || unit == 0x0D || unit == 0x85 || unit == 0x2029
+        }
+        var start = min(offset, units.count)
+        if start > 0, start < units.count, units[start - 1] == 0x0D, units[start] == 0x0A { start -= 1 }
+        var end = start
+        while start > 0, !separator(units[start - 1]) { start -= 1 }
+        while end < units.count, !separator(units[end]) { end += 1 }
+        let contentsEnd = end
+        if end < units.count {
+            end += 1
+            if units[end - 1] == 0x0D, end < units.count, units[end] == 0x0A { end += 1 }
+        }
+        return (start, contentsEnd, end)
+    }
+
+    @ObjCMethod("moveToBeginningOfParagraph:")
+    func moveToBeginningOfParagraph(_ sender: NSObject?) {
+        moveInsertionPoint(to: paragraph(at: Int(selectedRange.location)).start)
+    }
+
+    @ObjCMethod("moveToEndOfParagraph:")
+    func moveToEndOfParagraph(_ sender: NSObject?) {
+        moveInsertionPoint(to: paragraph(at: Int(selectedRange.location + selectedRange.length)).contentsEnd)
+    }
+
+    @ObjCMethod("moveToBeginningOfParagraphAndModifySelection:")
+    func extendToBeginningOfParagraph(_ sender: NSObject?) {
+        moveInsertionPoint(to: paragraph(at: movingEnd).start, extending: true)
+    }
+
+    @ObjCMethod("moveToEndOfParagraphAndModifySelection:")
+    func extendToEndOfParagraph(_ sender: NSObject?) {
+        moveInsertionPoint(to: paragraph(at: movingEnd).contentsEnd, extending: true)
     }
 }
 
