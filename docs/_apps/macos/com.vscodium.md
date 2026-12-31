@@ -1270,6 +1270,34 @@ reports:
     level: 3
     source: body
     notes: Parcel now reports symlinks imported with a folder. The Explorer showed the link. Startup and equal-size save conflicts remain open.
+  - pr: 1312
+    date: 2026-12-31
+    perry: "6881d75f"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_CONTROL_AS_COMMAND=off"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+    level: 3
+    source: body
+    notes: Parcel reports imported empty folders and their first files. Startup and equal-size save conflicts remain open.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -2306,3 +2334,34 @@ GUI workflow. The separate Parcel test isolates the watcher change.
 
 Level 3 remains unchanged. Startup can still stall and saving directly
 over an external edit of the same size can still overwrite that edit.
+
+### Imported empty folders in #1312
+
+Intel VSCodium 1.143.17232 uses Parcel to watch project trees.
+Moving a folder containing docs/empty into a watched project
+timed out waiting for the empty directory's creation event.
+Perry registered watches for descendants but announced only files
+and symbolic links discovered during that scan.
+
+Perry now reports each newly watched subdirectory before its
+contents. The incoming event already covers the top folder.
+Startup scans remain silent. The notifications share the existing
+batch limit and fallback to a subtree rescan.
+
+Run Scripts/test-vscodium-watcher.cjs using the app executable with
+ELECTRON_RUN_AS_NODE=1. All eight checks passed three consecutive
+times, including creation of the first file inside docs/empty.
+The expanded Intel fsevents_import_link fixture previously exited 6.
+It now verifies one creation per directory and link, with distinct
+type flags and no events through the external link. It and the
+fsevents_runloop fixture passed three times each in strict mode.
+
+Scripts/test-vscodium.py --explorer passed in a fresh, offline profile
+on a 1280×800 private X11 display. Explorer showed Valley inside Atlas.
+After opening the empty folder I created river.txt externally, selected
+the new row and verified “Waterfall” in the editor. The external reload
+and symbolic link checks also passed. Explorer can enumerate a folder
+when opened, so the separate Parcel check isolates the notification fix.
+
+Level 3 remains unchanged. Startup and file opening can stall.
+Direct Save over an equal-size external edit can still lose that edit.

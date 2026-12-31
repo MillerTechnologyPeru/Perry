@@ -108,10 +108,22 @@ private final class FileWatch: @unchecked Sendable {
     private static func addTree(_ path: String, fd: Int32, to roots: inout [Int32: String], files: inout KnownFiles?, excluding exclusions: [String], discovered: Batch? = nil) {
         var pending = [path]
         var needsScan = false
+        func report(_ entry: String, kind: UInt32) {
+            guard let discovered, !needsScan else { return }
+            if discovered.changes.count < directoryLimit {
+                discovered.changes.append((entry, kind | 0x100)) // ItemCreated
+            } else {
+                discovered.changes.append((path, 0x1)) // MustScanSubDirs
+                needsScan = true
+            }
+        }
         while let directory = pending.popLast(), roots.count < Self.directoryLimit {
             let wd = inotify_add_watch(fd, directory, UInt32(Self.mask | IN_ONLYDIR | IN_DONT_FOLLOW))
             guard wd >= 0, roots[wd] == nil else { continue }
             roots[wd] = directory
+            // The incoming event already names the root. Descendants can
+            // predate their watches, including folders with no children.
+            if directory != path { report(directory, kind: 0x20000) }
             guard let entries = opendir(directory) else { continue }
             defer { closedir(entries) }
             let prefix = directory.hasSuffix("/") ? directory : directory + "/"
@@ -126,17 +138,7 @@ private final class FileWatch: @unchecked Sendable {
                     // Report a link itself, never register a watch on its target.
                     if leaf {
                         files?.add(name, in: wd)
-                        // A new subtree can already contain files by the time
-                        // its first watch is installed. Keep startup scans silent.
-                        if let discovered, !needsScan {
-                            if discovered.changes.count < directoryLimit {
-                                let item: UInt32 = kind == DT_LNK ? 0x40000 : 0x10000
-                                discovered.changes.append((prefix + name, item | 0x100)) // ItemCreated
-                            } else {
-                                discovered.changes.append((path, 0x1)) // MustScanSubDirs
-                                needsScan = true
-                            }
-                        }
+                        report(prefix + name, kind: kind == DT_LNK ? 0x40000 : 0x10000)
                     } else {
                         pending.append(prefix + name)
                     }
@@ -230,6 +232,9 @@ private final class FileWatch: @unchecked Sendable {
             if isDirectory, mask & (IN_MOVED_FROM | IN_DELETE) != 0 {
                 removeTree(fullPath, fd: fd)
             }
+            // A parent scan may have installed this watch and reported
+            // the child while its own create notification was queued.
+            if fileEvents, isDirectory, mask & IN_CREATE != 0, roots.values.contains(fullPath) { continue }
             // Queue the parent before any children discovered during registration.
             defer {
                 if isDirectory, mask & (IN_MOVED_TO | IN_CREATE) != 0 {
