@@ -104,7 +104,8 @@ open class NSResponder: NSObject {
 
     /// Passes `event` on to the next responder.
     func forward(_ selector: String, _ event: NSObject?) {
-        guard let next = nextResponderObject else { return }
+        // Guest views can override nextResponder to redirect individual events.
+        guard let next = Send.object(objcObject, "nextResponder"), next != objcObject else { return }
         Send.void(next, selector, event?.objcObject)
     }
 
