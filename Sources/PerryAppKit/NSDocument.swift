@@ -1197,13 +1197,14 @@ open class NSDocumentController: NSObject {
 
     // MARK: Launching
 
-    /// What an app with document types does when it finishes launching: opens
-    /// the files named in PERRY_APPKIT_OPEN or, unless the delegate declines,
-    /// an untitled document.
+    /// Apps can handle an untitled launch themselves without declaring
+    /// document types. For example, a terminal opens its first session.
     static func openAtLaunch(delegate: UnsafeMutableRawPointer?) {
         Trace.log("documents: \(Documents.declared.count) types \(Documents.declared.map(\.name))")
-        open(paths: launchPaths, delegate: delegate)
-        openUntitled(delegate: delegate)
+        let paths = launchPaths
+        open(paths: paths, delegate: delegate)
+        let handlesUntitled = paths.isEmpty && Send.responds(delegate, "applicationOpenUntitledFile:")
+        openUntitled(delegate: delegate, whateverItsDocuments: handlesUntitled)
     }
 
     /// The files PERRY_APPKIT_OPEN names, as whole paths.
