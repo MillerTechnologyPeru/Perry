@@ -148,6 +148,7 @@ enum Constants {
     static let NSApplicationWillTerminateNotification = "NSApplicationWillTerminateNotification"
     static let NSApplicationDidHideNotification = "NSApplicationDidHideNotification"
     static let NSApplicationDidUnhideNotification = "NSApplicationDidUnhideNotification"
+    static let NSApplicationDidChangeOcclusionStateNotification = "NSApplicationDidChangeOcclusionStateNotification"
     static let NSApplicationDidChangeScreenParametersNotification = "NSApplicationDidChangeScreenParametersNotification"
     static let NSApplicationLaunchUserNotificationKey = "NSApplicationLaunchUserNotificationKey"
     static let NSApplicationLaunchIsDefaultLaunchKey = "NSApplicationLaunchIsDefaultLaunchKey"

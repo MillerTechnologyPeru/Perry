@@ -76,9 +76,52 @@ reports:
     level: 3
     source: body
     notes: Accepted a 4,480-byte file over HTTPS on loopback. All bytes matched in Downloads. The UI needs resizing to refresh and clicking Done aborts in the Swift Foundation overlay.
+  - pr: 1289
+    date: 2026-12-31
+    perry: "d68ae3f8"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.19.1"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    graphics: Metal
+    resolution: "1600x1000"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=11.7"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "VK_DRIVER_FILES=<Mesa lvp_icd.json>"
+      - "LP_NUM_THREADS=2"
+      - "LIBGL_ALWAYS_SOFTWARE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 3
+    source: body
+    notes: Flutter pages and incoming offers refresh without resizing. The loopback file matched byte for byte before a Swift Foundation abort while updating the Dock tile.
 ---
 
-### Receiving a file
+### LocalSend window refresh in #1289
+
+With macOS 11.7 selected, LocalSend 1.19.1 opened directly to Receive on
+two fresh launches. Clicking Send, Settings and Receive redrew the Flutter
+window without resizing. The incoming file prompt also appeared on its own.
+
+In an isolated network namespace, accept Receipt.txt from a local HTTPS
+client using the v2 protocol. Both prepare-upload and upload returned
+HTTP 200. All 4,480 bytes in Downloads matched the test file. LocalSend
+logged that it received all files, then aborted while drawing the Dock
+tile. The installed Swift Foundation overlay lacked the metadata accessor
+for AffineTransform. No other device participated.
+
+Both Intel AppKit fixtures passed in strict mode. The application fixture
+checks that showing a second window, hiding only one window and rapidly
+hiding and showing the last window produce no extra visibility events.
+
+### Receiving a file in #1205
 
 Launch the unmodified Intel slice with macOS 11.7 selected. In an
 isolated network namespace, a local HTTPS client with a temporary
