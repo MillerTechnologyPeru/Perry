@@ -727,9 +727,12 @@ open class NSView: NSResponder {
         var origin = clip.bounds.origin
         if target.minX < clip.bounds.minX { origin.x = target.minX } else if target.maxX > clip.bounds.maxX { origin.x = target.maxX - clip.bounds.width }
         if target.minY < clip.bounds.minY { origin.y = target.minY } else if target.maxY > clip.bounds.maxY { origin.y = target.maxY - clip.bounds.height }
-        guard origin != clip.bounds.origin else { return false }
-        clip.scroll(to: clip.constrainBoundsRect(CGRect(origin: origin, size: clip.bounds.size)).origin)
-        return true
+        let previous = clip.bounds.origin
+        guard origin != previous else { return false }
+        let constrained = clip.constrainBoundsRect(CGRect(origin: origin, size: clip.bounds.size))
+        guard constrained.origin != previous else { return false }
+        Send.void(clip.objcObject, "scrollToPoint:", point: constrained.origin)
+        return clip.bounds.origin != previous
     }
     /// Copies what is drawn in a rectangle by an offset, so a view that
     /// scrolls itself (iTunes 12's) needn't draw it again, and moves the
