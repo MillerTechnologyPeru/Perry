@@ -162,6 +162,13 @@ open class NSWindowTabGroup: NSObject {
         selected?.chromeChanged()
     }
 
+    func move(_ window: NSWindow, to index: Int) {
+        tabs.removeAll { $0.window == nil }
+        guard tabs.indices.contains(index), let source = tabs.firstIndex(where: { $0.window === window }) else { return }
+        let tab = tabs.remove(at: source)
+        tabs.insert(tab, at: index)
+    }
+
     func step(_ offset: Int) {
         guard selected?.visible == true else { return }
         let windows = members
@@ -206,14 +213,37 @@ open class WindowTabBar: NSView {
         CG.restoreGState(context)
     }
 
+    // Each tab has its own native window. Keep the source window visible
+    // through mouse-up so it receives the whole drag, even for a background tab.
+    private weak var pressedTab: NSWindow?
+
+    private func tabIndex(_ eventObject: NSObject?, count: Int) -> Int? {
+        guard let event = eventObject?.as(NSEvent.self), bounds.width > 0, count > 0 else { return nil }
+        let point = convert(event.locationInWindow, from: nil)
+        guard bounds.contains(point) else { return nil }
+        return min(count - 1, Int((point.x - bounds.minX) / bounds.width * CGFloat(count)))
+    }
+
     @ObjCMethod("mouseDown:")
     override func mouseDown(_ eventObject: NSObject?) {
-        guard let event = eventObject?.as(NSEvent.self), let group = window?.group, bounds.width > 0 else { return }
-        let windows = group.members
-        let point = convert(event.locationInWindow, from: nil)
-        guard bounds.contains(point) else { return }
-        let index = Int(point.x / bounds.width * CGFloat(windows.count))
-        if windows.indices.contains(index) { group.select(windows[index]) }
+        let tabs = window?.group?.members ?? []
+        pressedTab = tabIndex(eventObject, count: tabs.count).map { tabs[$0] }
+    }
+
+    @ObjCMethod("mouseDragged:")
+    override func mouseDragged(_ eventObject: NSObject?) {
+        guard let group = window?.group, let pressedTab, pressedTab.group === group else { return }
+        let tabs = group.members
+        guard let index = tabIndex(eventObject, count: tabs.count), tabs[index] !== pressedTab else { return }
+        group.move(pressedTab, to: index)
+        setNeedsDisplay(true)
+    }
+
+    @ObjCMethod("mouseUp:")
+    override func mouseUp(_ eventObject: NSObject?) {
+        defer { pressedTab = nil }
+        guard let group = window?.group, let pressedTab, pressedTab.group === group else { return }
+        group.select(pressedTab)
     }
 }
 

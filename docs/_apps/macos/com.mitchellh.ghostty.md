@@ -187,6 +187,29 @@ reports:
     level: 4
     source: body
     notes: Both tabs displayed the emoji and the following title with system Fontconfig and Noto Color Emoji installed. Switching tabs restored the first shell output. Tested with the flat runtime from PR 987.
+  - pr: 1253
+    date: 2026-12-31
+    perry: "8c2cfc69"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.4.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x900"
+    graphics: Metal
+    env:
+      - "PERRY_SWIFT_RUNTIME=/workspace/omflat"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 4
+    source: body
+    notes: Dragged active and background tabs in both directions. Both Bash sessions retained their PIDs and output. Tested with the flat runtime from PR 987.
 ---
 
 Ghostty's window, menus and SwiftUI views run on Perry's x86_64 SwiftUI,
@@ -290,3 +313,28 @@ The Intel text_after_fallback fixture failed at check 2 before the fix.
 The combined title width now matches the individual widths within one
 point, including after a second font change. The fixture passed with
 both the default and Cairo bitmap renderers.
+
+## Reordering tabs in #1253
+
+In Intel Ghostty 1.4.0, Ctrl-T opened a second Bash session. Previously,
+dragging that tab to the left kept the second session on the
+right. AppKit now moves the pressed tab within its group as it crosses
+another tab. It waits for mouse-up to switch windows so that dragging
+a background tab keeps delivering events to the original window.
+
+On a fresh offline run, the first shell printed PID 44 and the second
+printed PID 59. Dragging the active tab left moved its highlight and
+kept PID 59 visible. Clicking the right tab restored PID 44. Dragging
+the background tab from left to right selected it on release, and the
+next command printed PID 59 again. Exiting that shell restored the first
+terminal's output and removed the tab strip.
+
+The Intel window_tab_drag fixture failed at check 2 before the change.
+It passed three consecutive strict runs with the fix, including a drag
+across two neighbors, keyboard cycling, a drag outside the strip and
+ordinary clicks. The toolbar overlap, paragraph navigation and font
+fallback fixtures passed as well.
+
+This used the flat Swift runtime from #987 with system Fontconfig on
+a private Xvfb display. The test covered reordering within a window.
+It did not cover detaching tabs or moving them between windows.
