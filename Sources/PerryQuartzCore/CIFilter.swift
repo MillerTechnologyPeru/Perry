@@ -175,6 +175,50 @@ struct FilterSpec {
     static func rgb(_ c: RGBA) -> SIMD3<Float> { SIMD3(c.x, c.y, c.z) }
     static func with(_ rgb: SIMD3<Float>, _ alpha: Float) -> RGBA { RGBA(rgb.x, rgb.y, rgb.z, alpha) }
 
+    /// Pointwise adjustments that can also be applied to a layer's bitmap.
+    /// Snapshot the parameters so cached images don't depend on filter identity.
+    enum Adjustment: Equatable {
+        case controls(saturation: Float, brightness: Float, contrast: Float)
+        case hue(Double)
+
+        static func controls(_ values: FilterValues) -> Self {
+            .controls(saturation: Float(values.number("inputSaturation")), brightness: Float(values.number("inputBrightness")),
+                      contrast: Float(values.number("inputContrast")))
+        }
+
+        static func layerFilter(_ object: NSObject) -> Self? {
+            guard let effect = object.as(CIFilter.self), effect.filter.enabled, let spec = effect.spec else { return nil }
+            let values = FilterValues(values: effect.filter.values, spec: spec)
+            switch spec.name {
+            case "CIColorControls": return .controls(values)
+            case "CIHueAdjust": return .hue(values.number("inputAngle"))
+            default: return nil
+            }
+        }
+
+        var transform: (RGBA) -> RGBA {
+            switch self {
+            case let .controls(saturation, brightness, contrast):
+                return { c in
+                    var color = rgb(c)
+                    let l = (color * luma).sum()
+                    color = l + (color - l) * saturation + brightness
+                    color = (color - 0.5) * contrast + 0.5
+                    return with(color, c.w)
+                }
+            case let .hue(angle):
+                let (cosine, sine) = (Float(cos(angle)), Float(sin(angle)))
+                return { c in
+                    // Turned about the gray axis in YIQ.
+                    let y = 0.299 * c.x + 0.587 * c.y + 0.114 * c.z
+                    let i0 = 0.596 * c.x - 0.274 * c.y - 0.322 * c.z, q0 = 0.211 * c.x - 0.523 * c.y + 0.312 * c.z
+                    let i = i0 * cosine - q0 * sine, q = i0 * sine + q0 * cosine
+                    return RGBA(y + 0.956 * i + 0.621 * q, y - 0.272 * i - 0.647 * q, y - 1.106 * i + 1.703 * q, c.w)
+                }
+            }
+        }
+    }
+
     nonisolated(unsafe) static let adjustments: [FilterSpec] = [
         FilterSpec(name: "CIColorControls", categories: ["CICategoryColorAdjustment"], inputs: [
             .image(),
@@ -182,15 +226,7 @@ struct FilterSpec {
             .number("inputBrightness", 0, min: -1, max: 1, identity: 0),
             .number("inputContrast", 1, min: 0, max: 4, sliderMin: 0.25, identity: 1),
         ]) { values in
-            let saturation = Float(values.number("inputSaturation")), brightness = Float(values.number("inputBrightness"))
-            let contrast = Float(values.number("inputContrast"))
-            return values.image()?.mapped { c in
-                var color = rgb(c)
-                let l = (color * luma).sum()
-                color = l + (color - l) * saturation + brightness
-                color = (color - 0.5) * contrast + 0.5
-                return with(color, c.w)
-            }
+            values.image()?.mapped(Adjustment.controls(values).transform)
         },
         FilterSpec(name: "CIColorMatrix", categories: ["CICategoryColorAdjustment"], inputs: [
             .image(),
@@ -209,15 +245,7 @@ struct FilterSpec {
         FilterSpec(name: "CIHueAdjust", categories: ["CICategoryColorAdjustment"], inputs: [
             .image(), .number("inputAngle", 0, "CIAttributeTypeAngle", sliderMin: -.pi, sliderMax: .pi, identity: 0),
         ]) { values in
-            let angle = values.number("inputAngle")
-            let (cosine, sine) = (Float(cos(angle)), Float(sin(angle)))
-            return values.image()?.mapped { c in
-                // Turned about the gray axis in YIQ.
-                let y = 0.299 * c.x + 0.587 * c.y + 0.114 * c.z
-                let i0 = 0.596 * c.x - 0.274 * c.y - 0.322 * c.z, q0 = 0.211 * c.x - 0.523 * c.y + 0.312 * c.z
-                let i = i0 * cosine - q0 * sine, q = i0 * sine + q0 * cosine
-                return RGBA(y + 0.956 * i + 0.621 * q, y - 0.272 * i - 0.647 * q, y - 1.106 * i + 1.703 * q, c.w)
-            }
+            values.image()?.mapped(Adjustment.hue(values.number("inputAngle")).transform)
         },
         FilterSpec(name: "CIExposureAdjust", categories: ["CICategoryColorAdjustment"], inputs: [
             .image(), .number("inputEV", 0, sliderMin: -10, sliderMax: 10, identity: 0),
