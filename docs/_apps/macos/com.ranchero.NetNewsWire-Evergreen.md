@@ -369,6 +369,32 @@ reports:
     level: 4
     source: body
     notes: OPML import opened the file chooser and added a nested feed. Export preserved the folder and both unique subscriptions. The imported story reopened offline after restart.
+  - pr: 1249
+    date: 2026-12-31
+    perry: "e0eeb772"
+    platform: macos
+    cpu: x86_64
+    app_version: "7.2.1"
+    hardware: x86_64 cloud VM
+    resolution: "1600x1000"
+    os: Debian 13
+    env:
+      - "PERRY_SWIFT_RUNTIME=/workspace/omflat"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_URL_TRACE=1"
+      - "NO_PROXY=127.0.0.1,192.0.2.1"
+      - "GSETTINGS_SCHEMA_DIR=<GTK 4 schema directory>"
+      - "GSETTINGS_BACKEND=memory"
+      - "GSK_RENDERER=cairo"
+    level: 4
+    source: body
+    notes: With the flat runtime and a local effective icon bridge, Preferences showed labeled panes and local account details. Toolbar icons remain blank and the Name field is clipped.
 ---
 
 The earlier x86_64 runs use the release from GitHub, a universal binary, in the
@@ -535,3 +561,30 @@ The folder alone showed an empty list. Expanding Studios and selecting
 Studio news let me reopen the complete cached story. This test did not
 cover iCloud downloads or conflict resolution. The Preferences crash
 from #1087 remains open.
+
+## Preferences on Intel Macs in #1249
+
+This test used the flat runtime from #987 and a **local test bridge**
+for the effective icon change in #1087. The bridge forwards the
+requested key to NSURL and puts the resulting image in the Swift
+resource values. The published runtime alone still lacks that change.
+An earlier version of the bridge intermittently stopped at the browser
+lookup. The final two trials used string hashing for the resource keys.
+
+Command-Comma opened General with chromium.desktop as the system
+browser. The toolbar requested icons and labels but only showed an
+empty selection rectangle. AppKit now reserves a label band and draws
+General, Accounts and Advanced. The icon areas are still blank.
+
+Selecting On My Mac in Accounts previously stopped at the missing
+_baselineOffsetsAtSize: method on the hosted SwiftUI text field.
+With baseline measurements in the hosting view, two fresh profiles
+showed identical account details, including Type and the Active switch.
+I switched to Advanced and back to General. The Name field is clipped.
+No account was added or modified. The split runtime separately failed
+to resolve the SwiftUI body of AccountsDetailView.
+
+The Intel scroll_toolbar_overlap fixture failed at check 11 before
+the change. It now passes when switching between icon-only, labeled
+and default modes. The hosting_text_baselines fixture reproduced
+the missing selector and now passes with two heights and a nontext view.
