@@ -21,7 +21,11 @@ vImage_Error vImageBuffer_Init(vImage_Buffer *buffer, vImagePixelCount height, v
     buffer->height = height;
     buffer->width = width;
     buffer->rowBytes = row;
-    if (flags & kvImageNoAllocate) return (vImage_Error)(row * height);
+    if (flags & kvImageNoAllocate) {
+        // Callers pass the preferred alignment to posix_memalign.
+        buffer->data = NULL;
+        return 16;
+    }
     buffer->data = malloc(row * height ? row * height : 1);
     return buffer->data ? kvImageNoError : kvImageMemoryAllocationError;
 }
