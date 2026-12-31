@@ -169,6 +169,25 @@ reports:
     level: 1
     source: body
     notes: Rex stops at OpenWindowAction with the installed runtime. An isolated overlay object matches 21 window and settings imports. Offline server session and transfer tests passed.
+  - pr: 1298
+    date: 2026-12-31
+    perry: "450ba91b"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.0.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 1
+    source: body
+    notes: Installed SwiftUI aborts at OpenWindowAction. An isolated object matches 57 selected imports including all 12 missing app body descriptors. Server tests pass.
 ---
 
 ### Intel retest in [PR #975](https://github.com/MillerTechnologyPeru/Perry/pull/975)
@@ -278,3 +297,27 @@ a private Unix socket. The test created and removed a session without
 windows and transferred UTF-8 text and 1,048,832 binary bytes in both
 directions. It did not start a terminal. The terminal screenshot shows
 the desktop launch diagnostics and the separate test results.
+
+### Window behavior in #1298
+
+The installed SwiftUI framework lacks 54 of 57 selected Rex 1.0.0
+window and settings imports. Offline desktop launch exited 134 at
+`OpenWindowAction` before the first window appeared.
+
+The overlay now prioritizes a presented scene for the initial window,
+skips suppressed scenes during launch, and supports command removal,
+unified toolbars, restoration, background dragging and minimize controls.
+Perry still opens only one initial window. AppKit accepts the restoration,
+toolbar style and background drag settings but does not implement their
+full effects.
+
+Both staging patches applied without fuzz. All 55 staged compatibility
+files parsed for Intel macOS. An isolated x86_64 Mach-O object built with
+test interfaces matched all 57 imports in `Scripts/test-rex-windows.sh`,
+including the 12 missing descriptors reported for the app body. Host
+tests covered launch selection, settings reuse, modifier propagation and
+restoring the minimize button on detach. A full macOS SDK build and
+desktop launch with the new overlay remain unverified.
+
+The offline Rex Server test passed session creation, inspection,
+recursive UTF-8 and binary transfer, and teardown.
