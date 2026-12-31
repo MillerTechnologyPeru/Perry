@@ -103,6 +103,67 @@ open class NSDocument: NSObject {
     var draft = false
     var closed = false
 
+    // An activity can itself request file access. Each queue serializes
+    // its own blocks until the client invokes the supplied completion.
+    private final class AccessQueue {
+        private var busy = false
+        private var pending: [ObjCBlock] = []
+        private var insideSynchronousAccess = false
+
+        func perform(_ body: ObjCBlock, wait: Bool) {
+            guard Dispatch.isMainThread else {
+                let start = { self.perform(body, wait: wait) }
+                return wait ? Dispatch.onMainAndWait(start) : Dispatch.onMain(start)
+            }
+            if wait {
+                while busy { RunLoop.run(for: 0.01) }
+            } else if busy {
+                pending.append(body)
+                return
+            }
+            busy = true
+            let completion = Blocks.make { _, _ in
+                if Dispatch.isMainThread { self.finish() }
+                else { Dispatch.onMain { self.finish() } }
+            }
+            Blocks.call(body, completion)
+        }
+
+        func sync(_ body: @escaping () -> Void) {
+            guard Dispatch.isMainThread else { return Dispatch.onMainAndWait { self.sync(body) } }
+            if insideSynchronousAccess { return body() }
+            while busy { RunLoop.run(for: 0.01) }
+            busy = true
+            insideSynchronousAccess = true
+            body()
+            insideSynchronousAccess = false
+            finish()
+        }
+
+        private func finish() {
+            busy = false
+            if !pending.isEmpty { perform(pending.removeFirst(), wait: false) }
+        }
+    }
+
+    private let fileAccess = AccessQueue()
+    private let activities = AccessQueue()
+
+    @ObjCMethod("performSynchronousFileAccessUsingBlock:")
+    final func performSynchronousFileAccess(_ body: ObjCBlock?) {
+        if let body { fileAccess.sync { Blocks.call(body) } }
+    }
+
+    @ObjCMethod("performAsynchronousFileAccessUsingBlock:")
+    final func performAsynchronousFileAccess(_ body: ObjCBlock?) {
+        if let body { fileAccess.perform(body, wait: false) }
+    }
+
+    @ObjCMethod("performActivityWithSynchronousWaiting:usingBlock:")
+    final func performActivity(wait: Bool, using body: ObjCBlock?) {
+        if let body { activities.perform(body, wait: wait) }
+    }
+
     @ObjCMethod("init")
     public required override init() { super.init() }
 
@@ -206,6 +267,27 @@ open class NSDocument: NSObject {
     @ObjCMethod("autosavingFileType") func autosavingFileType() -> String? { fileType }
     @ObjCMethod("autosavesInPlace") func instanceAutosavesInPlace() -> Bool { Send.bool(ObjCRuntime.classObject(type(of: self).objCClassName), "autosavesInPlace") }
     @ObjCMethod("hasUnautosavedChanges") func hasUnautosavedChanges() -> Bool { changeCount != 0 }
+
+    @ObjCMethod("autosaveWithImplicitCancellability:completionHandler:")
+    final func autosave(implicitlyCancellable: Bool, completion: ObjCBlock?) {
+        var error: UnsafeMutableRawPointer?
+        if Send.bool(objcObject, "hasUnautosavedChanges") {
+            // Only write the original for documents opting into in-place saves.
+            // Drafts and separate recovery files need a different destination.
+            var saved = false
+            fileAccess.sync {
+                guard Send.bool(self.objcObject, "autosavesInPlace"), let fileURL = self.fileURL, let fileType = self.fileType else { return }
+                saved = unsafeBitCast(ObjCRuntime.msgSend, to: URLSaver.self)(
+                    self.objcObject, ObjCRuntime.selector("saveToURL:ofType:forSaveOperation:error:"),
+                    fileURL.objcObject, fileType.objCArgument(), 4, &error)
+            }
+            if !saved && error == nil {
+                error = DocumentError.make(domain: "NSCocoaErrorDomain", code: 512, userInfo: nil).objcObject
+            }
+        }
+        if let completion { Blocks.call(completion, error) }
+    }
+
     @ObjCMethod("isDocumentEdited") func isDocumentEdited() -> Bool { changeCount != 0 }
     @ObjCMethod("updateChangeCount:") func updateChangeCount(_ change: Int) {
         // NSChangeDone 0, NSChangeUndone 1, NSChangeCleared 2, NSChangeRedone 5.
@@ -631,11 +713,53 @@ open class NSDocument: NSObject {
     @ObjCMethod("saveDocumentTo:") func saveDocumentTo(_ sender: NSObject?) {
         requestSavePanel(operation: 2, delegate: nil, selector: nil, context: nil)
     }
+    // A format change can arrive as NSAutosaveInPlaceOperation with
+    // the old URL and a new type. Keep the original, reserve a sibling
+    // without replacing existing files, and retarget subsequent saves.
+    private func saveConversion(path: String, type: String, ext: String,
+                                error: UnsafeMutablePointer<UnsafeMutableRawPointer?>) -> Bool {
+        guard !ext.isEmpty, !ext.contains("/"), !ext.utf8.contains(0) else { return false }
+        let name = path.split(separator: "/").last ?? ""
+        let stem = name.lastIndex(of: ".").map { String(path[..<$0]) } ?? path
+        for number in 1...1000 {
+            let suffix = number == 1 ? "" : " \(number)"
+            let target = stem + suffix + "." + ext
+            guard let destination = DocumentURL.make(path: target) else { return false }
+            let fd = Glibc.open(target, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+            if fd < 0 {
+                if errno == EEXIST { continue }
+                return false
+            }
+            defer { _ = Glibc.close(fd) }
+            let saved = unsafeBitCast(ObjCRuntime.msgSend, to: URLSaver.self)(
+                objcObject, ObjCRuntime.selector("saveToURL:ofType:forSaveOperation:error:"),
+                destination.objcObject, type.objCArgument(), 4, error)
+            if !saved {
+                var original = stat(), current = stat()
+                if fstat(fd, &original) == 0, lstat(target, &current) == 0,
+                   original.st_dev == current.st_dev, original.st_ino == current.st_ino, current.st_size == 0 {
+                    _ = unlink(target)
+                }
+            }
+            return saved
+        }
+        return false
+    }
+
     @ObjCMethod("saveToURL:ofType:forSaveOperation:completionHandler:")
     func save(to url: NSObject?, type: String?, operation: Int, completionHandler: ObjCBlock?) {
         var error: UnsafeMutableRawPointer?
-        let saved = self.sendWriteToURL(url, type, &error)
-        if saved, operation != 3 { changeCount = 0 }
+        if operation == 4, let type, let fileType, type != fileType,
+           let source = path(url), source == path(fileURL),
+           let ext = fileNameExtension(for: type, operation: operation),
+           ext.lowercased() != url?.unsafeCast(to: DocumentURL.self).pathExtension()?.lowercased() {
+            if !saveConversion(path: source, type: type, ext: ext, error: &error), error == nil {
+                error = DocumentError.make(domain: "NSCocoaErrorDomain", code: 512, userInfo: nil).objcObject
+            }
+        } else {
+            let saved = self.sendWriteToURL(url, type, &error)
+            if saved, operation != 3 { changeCount = 0 }
+        }
         if let completionHandler {
             Dispatch.onMain {
                 typealias Invoke = @convention(c) (UnsafeMutableRawPointer, UnsafeMutableRawPointer?) -> Void

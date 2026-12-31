@@ -92,6 +92,27 @@ reports:
     level: 4
     source: body
     notes: Darling build 309 opened, edited, saved and reopened a two-line RTF with bold and regular text. Requires the Perry AppKit provider.
+  - pr: 1271
+    date: 2026-12-31
+    perry: "5937f788"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.9"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x900"
+    env:
+      - "PERRY_NATIVE_FRAMEWORKS=off"
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_APPKIT_OPEN=<absolute path to test.txt>"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "LIBGL_ALWAYS_SOFTWARE=1"
+    level: 4
+    source: body
+    notes: Converted plain text to RTF, saved a bold heading and reopened the result. Original and existing sibling files were preserved. Requires the Perry AppKit provider.
 ---
 
 ## macOS Tahoe 26.7.4
@@ -143,3 +164,11 @@ With the installed native frameworks the application stopped at the dockMenu out
 The heading appeared in bold 14-point Helvetica and the second line in regular text. I pressed Command-Up, typed `Upper `, saved with Command-S and quit. A fresh profile opened a byte-identical copy of the saved file. “Upper North trail” was bold and “Cedar grove” remained on its own line in regular type. Both processes exited normally.
 
 The two new Intel fixtures passed in strict mode, as did the paragraph, Control, kill and undo fixtures. The earlier build aborted in the Dock menu fixture and returned 4 when it read raw markup in the RTF test. The level 4 result covers basic RTF editing with the provider setting above. The installed native AppKit is unchanged. Desktop Dock interaction, complex formatting and attachment round trips remain unverified.
+
+## Make Rich Text in #1271
+
+I opened a UTF-8 test.txt containing “Trail guide” and “Café at noon” on separate lines in the Intel build of TextEdit 1.9 (309) distributed by Darling. Command-Shift-T previously aborted in `performActivityWithSynchronousWaiting:usingBlock:`. With the updated Perry AppKit provider the same shortcut displayed the formatting toolbar and changed the window title to test.rtf. I selected the first line, clicked Bold and pressed Command-S. A fresh profile opened a byte-identical copy of test.rtf with the heading in bold and the accented second line in regular type.
+
+Perry preserves the original when an in-place autosave changes the file format and extension. I compared test.txt byte for byte after conversion. In a separate run with an existing test.rtf, TextEdit wrote test 2.rtf and left both existing files unchanged. All three runs exited normally.
+
+The new Intel fixture passed in strict mode along with four existing fixtures for the Dock menu, RTF, menu actions and paragraph navigation. Document activities and file access have independent queues. This test covers the provider with native frameworks disabled. Separate recovery files, untitled draft autosave, package conversions and the reverse conversion remain unverified. A draft without a destination reports an error and stays edited.
