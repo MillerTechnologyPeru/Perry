@@ -6,14 +6,22 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-static char imported[256], shortcut[256];
-static int links, unexpected;
+static char imported[256], shortcut[256], empty[256];
+static int links, directories, unexpected;
 
 static void changed(ConstFSEventStreamRef stream, void *info, size_t count, void *paths,
                     const FSEventStreamEventFlags flags[], const FSEventStreamEventId ids[]) {
     for (size_t i = 0; i < count; ++i) {
         const char *path = ((char **)paths)[i];
         if (!strcmp(path, imported)) continue;
+        if (!strcmp(path, empty)) {
+            if (!(flags[i] & kFSEventStreamEventFlagItemIsDir) ||
+                !(flags[i] & kFSEventStreamEventFlagItemCreated) ||
+                (flags[i] & (kFSEventStreamEventFlagItemIsFile | kFSEventStreamEventFlagItemIsSymlink)))
+                unexpected = 1;
+            ++directories;
+            continue;
+        }
         if (strcmp(path, shortcut) || !(flags[i] & kFSEventStreamEventFlagItemIsSymlink) ||
             !(flags[i] & kFSEventStreamEventFlagItemCreated) ||
             (flags[i] & (kFSEventStreamEventFlagItemIsDir | kFSEventStreamEventFlagItemIsFile)))
@@ -24,7 +32,7 @@ static void changed(ConstFSEventStreamRef stream, void *info, size_t count, void
 
 int main(void) {
     char base[] = "/tmp/perry-import-XXXXXX";
-    char project[128], target[128], staged[128], linkPath[256], outside[256];
+    char project[128], target[128], staged[128], linkPath[256], folder[256], outside[256];
     if (!mkdtemp(base)) return 1;
     snprintf(project, sizeof(project), "%s/project", base);
     snprintf(target, sizeof(target), "%s/target", base);
@@ -32,9 +40,11 @@ int main(void) {
     snprintf(linkPath, sizeof(linkPath), "%s/shortcut", staged);
     snprintf(imported, sizeof(imported), "%s/imported", project);
     snprintf(shortcut, sizeof(shortcut), "%s/imported/shortcut", project);
+    snprintf(folder, sizeof(folder), "%s/empty", staged);
+    snprintf(empty, sizeof(empty), "%s/imported/empty", project);
     snprintf(outside, sizeof(outside), "%s/outside", target);
     if (mkdir(project, 0700) || mkdir(target, 0700) || mkdir(staged, 0700) ||
-        symlink(target, linkPath)) return 2;
+        mkdir(folder, 0700) || symlink(target, linkPath)) return 2;
 
     CFStringRef name = CFStringCreateWithCString(NULL, project, kCFStringEncodingUTF8);
     const void *paths[] = { name };
@@ -47,7 +57,7 @@ int main(void) {
     CFRunLoopRef loop = CFRunLoopGetCurrent();
     FSEventStreamScheduleWithRunLoop(stream, loop, kCFRunLoopDefaultMode);
     if (!FSEventStreamStart(stream) || rename(staged, imported)) return 4;
-    for (int i = 0; i < 20 && !links; ++i)
+    for (int i = 0; i < 20 && (!links || !directories); ++i)
         CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, 1);
     // A write through the real directory must not appear under shortcut.
     FILE *file = fopen(outside, "w");
@@ -60,9 +70,10 @@ int main(void) {
     FSEventStreamRelease(stream);
     unlink(outside);
     unlink(shortcut);
+    rmdir(empty);
     rmdir(imported);
     rmdir(project);
     rmdir(target);
     rmdir(base);
-    return links == 1 && !unexpected ? 0 : 6;
+    return links == 1 && directories == 1 && !unexpected ? 0 : 6;
 }
