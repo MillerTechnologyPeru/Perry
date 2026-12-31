@@ -686,8 +686,13 @@ open class NSView: NSResponder {
     }
     @ObjCMethod("scrollRectToVisible:")
     func scrollRectToVisible(_ rect: CGRect) -> Bool {
-        guard let clip = superview?.as(NSClipView.self) else { return false }
-        return scroll(rect, toVisibleIn: clip)
+        // A form control may be several levels below the document view.
+        var ancestor = superview
+        while let view = ancestor {
+            if let clip = view.as(NSClipView.self) { return scroll(rect, toVisibleIn: clip) }
+            ancestor = view.superview
+        }
+        return false
     }
     /// Private: the receiver, a clip view or a scroll view for its clip
     /// view, scrolls to show a rectangle of a view within it, given by
