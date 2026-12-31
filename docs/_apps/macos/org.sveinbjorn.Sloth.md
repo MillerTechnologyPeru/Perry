@@ -208,6 +208,25 @@ reports:
     level: 4
     source: body
     notes: The search menu shows the saved Case Sensitive preference on first open. Turning it off restores a mixed-case match. The initial regex checkmark remains missing.
+  - pr: 1229
+    date: 2026-12-31
+    perry: "c56e24c9"
+    platform: macos
+    cpu: x86_64
+    app_version: "3.6"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1300x850"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 4
+    source: body
+    notes: Show in Finder and Command-double-click both select the open file in Thunar.
 ---
 
 ## December 29
@@ -305,3 +324,16 @@ One held `Perry Sloth Probe.txt` open.
 The Regular Expressions option still lacks its initial checkmark.
 Sloth's menu binds to `searchFilterSupportsRegex` while the filter and
 action use `searchFilterRegex`. This test did not cover system-wide enumeration.
+
+## Revealing an open file in #1229
+
+Sloth 3.6 listed an open file named `Perry Sloth Probe.txt` under a
+directory named `Sample Files`. Selecting the row updated the path bar.
+Clicking Show in Finder opened the directory in Thunar with the probe
+selected and the adjacent file unselected. After closing that window,
+Command-double-clicking the row reopened it with the same selection.
+
+The Intel build ran in a private X11 and D-Bus session with busctl and
+Thunar providing file selection through org.freedesktop.FileManager1.
+Linux lsof was limited to two processes in an isolated PID namespace.
+System-wide enumeration and privileged operations remain unverified.
