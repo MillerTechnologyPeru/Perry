@@ -23,7 +23,7 @@ class Terminal(NamedTuple):
     columns: int
 
 
-def exercise(process, work, screenshots, nested):
+def exercise(process, work, screenshots, nested, direct_zoom):
     def wait_for(name, read):
         deadline = time.monotonic() + 40
         while time.monotonic() < deadline:
@@ -96,10 +96,13 @@ def exercise(process, work, screenshots, nested):
             if measure("selected", 690, 535) != bottom:
                 raise RuntimeError("Could not select the lower shell")
         capture("nested")
-        shortcut("ctrl+shift+Return")
+        zoom_key = "F6" if direct_zoom else "ctrl+shift+Return"
+        shortcut(zoom_key)
         zoom = measure("zoomed", 690, 535)
+        if screenshots:
+            time.sleep(3)
         capture("zoom")
-        shortcut("ctrl+shift+Return")
+        shortcut(zoom_key)
         if (left.pid != initial.pid or top.pid != right.pid or
                 len({left.pid, top.pid, bottom.pid}) != 3 or
                 left.rows != initial.rows or left.columns >= initial.columns or
@@ -176,6 +179,12 @@ mv "/tmp/$1.tmp" "/tmp/$1"
 echo "$1 shell $(cat /tmp/$1)"
 """)
     (work / "home").mkdir(mode=0o700)
+    if args.direct_zoom:
+        # Keep the binding in the disposable home. Ghostty handles a
+        # performable binding on the surface instead of invoking its menu.
+        config = work / "home/.config/ghostty/config"
+        config.parent.mkdir(parents=True)
+        config.write_text("keybind = performable:f6=toggle_split_zoom\n")
     env = dict(os.environ, HOME="/tmp/home", PERRY_CONTAINER="/tmp/home", TMPDIR="/tmp",
                XDG_RUNTIME_DIR="/tmp/home", XDG_CONFIG_HOME="/tmp/home/.config", SHELL="/bin/bash",
                PERRY_URL_BLOCK_WRITES="https://,http://", SDL_VIDEO_DRIVER="x11", SDL_RENDER_DRIVER="software",
@@ -189,7 +198,7 @@ echo "$1 shell $(cat /tmp/$1)"
                args.app.resolve() / "Contents/MacOS/ghostty"]
     with subprocess.Popen(command, env=env) as process:
         try:
-            exercise(process, work, args.screenshots, args.nested)
+            exercise(process, work, args.screenshots, args.nested, args.direct_zoom)
         finally:
             process.terminate()
             try:
@@ -205,7 +214,11 @@ if __name__ == "__main__":
     parser.add_argument("--screenshots", type=Path)
     parser.add_argument("--nested", choices=("left", "lower"),
                         help="Zoom the specified pane in a three-pane layout and check restoration")
+    parser.add_argument("--direct-zoom", action="store_true",
+                        help="Use a temporary F6 binding for the nested zoom test")
     args = parser.parse_args()
+    if args.direct_zoom and not args.nested:
+        parser.error("--direct-zoom requires --nested left or --nested lower")
     if args.screenshots:
         args.screenshots.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as directory:

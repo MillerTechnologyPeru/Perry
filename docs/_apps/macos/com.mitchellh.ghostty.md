@@ -252,6 +252,27 @@ reports:
     level: 4
     source: body
     notes: Nested splits started three shells. Zoom restored the left shell and its grid but also picked it after selecting the lower-right terminal. Tested with the flat runtime from PR 987.
+  - pr: 1261
+    date: 2026-12-31
+    perry: "5d812f05"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.4.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x900"
+    graphics: Metal
+    env:
+      - "PERRY_SWIFT_RUNTIME=/workspace/omflat"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 4
+    source: body
+    notes: F6 zoomed the selected split and restored all three shells. The default menu shortcut can still zoom the wrong pane. Tested with the flat runtime from PR 987.
 ---
 
 Ghostty's window, menus and SwiftUI views run on Perry's x86_64 SwiftUI,
@@ -436,3 +457,29 @@ One run timed out waiting for the upper shell during setup. On retry,
 the selected lower shell was PID 75 and the zoomed shell was PID 42,
 which belonged to the left pane. This is a diagnostic test and does
 not fix the selection issue. Only the flat runtime was tested.
+
+## Zooming the selected split with F6 in #1261
+
+For Intel Ghostty 1.4.0 on the flat Swift runtime from #987, add this
+line to the Ghostty configuration if F6 is available.
+
+```ini
+keybind = performable:f6=toggle_split_zoom
+```
+
+Click inside the desired terminal and press F6. Press F6 again to
+restore the layout. This uses Ghostty’s own binding on the terminal
+that receives the key. The default Ctrl-Shift-Return shortcut still
+invokes the Zoom Split menu action and can enlarge the left pane
+after a command ran in the lower-right pane.
+
+To repeat the test, run the command in #1254 with
+`--nested lower --direct-zoom`. The script creates the binding only
+in the disposable test home. Omit `--direct-zoom` to check the default
+shortcut, or use `--nested left --direct-zoom` to test the left pane.
+
+The lower-right shell grew from 17 rows and 49 columns to 35 rows
+and 99 columns with the same process ID. After the second F6, all
+three shell IDs and grid sizes matched their starting values. Exiting
+the two right-hand shells restored the original full-window session.
+The left-pane check also passed, growing from 35 rows and 49 columns to 35 rows and 99 columns.
