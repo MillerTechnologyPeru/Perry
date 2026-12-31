@@ -398,6 +398,27 @@ reports:
     level: 2
     source: body
     notes: Control-P and Shift-Control-N select the full account name. Typing replaces it and Undo restores the selected text. Tested offline with the local WidgetCenter build.
+  - pr: 1305
+    date: 2026-12-31
+    perry: "ccb881bb"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.9.3"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<flat runtime with local WidgetCenter test build>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: Shift-Option-Left now selects a contraction as one word. Replacement and Undo passed in the offline account form with the local WidgetCenter build.
 ---
 
 ### Restoring text in Set Up
@@ -640,3 +661,15 @@ Undo restores `sample project notes` with the full phrase selected.
 
 The test used the same local WidgetCenter build as #1206. I closed the
 form without submitting it. Sign-in and task editing remain untested.
+
+### Selecting contractions in the account field (#1305)
+
+In OmniFocus 4.9.3, enter `team don't` in Account Name, press
+Shift-Option-Left and type `meeting`. Previously the selection covered
+only the final `t`, leaving `team don'meeting`. The whole contraction
+now gets selected and typing produces `team meeting`. Command-Z
+restores the original text with `don't` selected.
+
+I ran both builds offline on Intel with a fresh home and the local
+WidgetCenter build from #1223. Both quit normally without submitting
+the form. Sign-in and task editing remain untested. Level 2 is unchanged.
