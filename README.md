@@ -116,7 +116,10 @@ perry [--report[=json]] [--strict] <executable | App.app> [arguments...]
 - `--report` loads and binds without running, then prints dependencies,
   unresolved and weak-missing imports by library, and the Objective-C
   classes, protocols and selectors the program refers to. This is the API
-  to-do list for an app. `--report=json` prints the same as one JSON object.
+  to-do list for an app. On x86_64, `swiftui-app-body-missing` lists missing
+  imports referenced indirectly by SwiftUI's `App.Body` metadata. Check these
+  first if Swift fails to demangle the associated type during startup.
+  `--report=json` prints the same information as one JSON object.
 - `--strict` fails on the first unresolved non-weak import.
 Each app gets a home directory at `~/.perry/Containers/<bundle id>`.
  
