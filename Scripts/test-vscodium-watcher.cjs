@@ -129,6 +129,31 @@ async function test() {
             assert.equal(fs.readFileSync(lookup, 'utf8'), 'ok');
             console.log('PASS normalized directory and child lookup');
 
+            fs.writeFileSync(lookup, 'edited');
+            assert.equal(fs.readFileSync(sibling, 'utf8'), 'edited');
+            assert.throws(() => fs.writeFileSync(lookup, 'lost', {flag: 'wx'}), {code: 'EEXIST'});
+            assert.equal(fs.readFileSync(sibling, 'utf8'), 'edited');
+            assert.deepEqual(fs.readdirSync(decomposed), ['notes.txt']);
+            assert(!fs.readdirSync(dir).includes(path.basename(composed)));
+            console.log('PASS save through normalized parent and exclusive create');
+
+            const fresh = path.join(composed, 'fresh.txt');
+            fs.writeFileSync(fresh, 'new', {flag: 'wx'});
+            assert.equal(fs.readFileSync(path.join(decomposed, 'fresh.txt'), 'utf8'), 'new');
+            assert.throws(() => fs.writeFileSync(path.join(composed, 'missing', 'lost.txt'), 'x'),
+                {code: 'ENOENT'});
+            assert.throws(() => fs.writeFileSync(path.join(dir, 'Caf\u00e9', 'lost.txt'), 'x'),
+                {code: 'ENOENT'});
+            console.log('PASS new file in normalized parent and missing directory error');
+
+            const link = path.join(decomposed, 'alias.txt');
+            fs.symlinkSync('notes.txt', link);
+            const {O_WRONLY, O_CREAT, O_NOFOLLOW} = fs.constants;
+            assert.throws(() => fs.openSync(path.join(composed, 'alias.txt'), O_WRONLY | O_CREAT | O_NOFOLLOW),
+                {code: 'ELOOP'});
+            assert.equal(fs.readFileSync(sibling, 'utf8'), 'edited');
+            console.log('PASS no-follow through normalized parent');
+
             const file = path.join(base, 'r\u00e9sum\u00e9.txt');
             fs.writeFileSync(file, 'draft');
             assert.equal(fs.readFileSync(file.normalize('NFD'), 'utf8'), 'draft');
