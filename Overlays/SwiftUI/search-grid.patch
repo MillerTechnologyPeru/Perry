@@ -98,3 +98,12 @@
  }
  #endif
 +#endif
+--- Compat/Controls.swift
++++ Compat/Controls.swift
+@@ -72,1 +72,6 @@
++#endif
++
++// The task modifiers use SwiftUI's view lifecycle on macOS too.
++#if os(iOS) || os(visionOS) || os(macOS)
++public import SwiftUICore
+ // MARK: - _TaskModifier2
