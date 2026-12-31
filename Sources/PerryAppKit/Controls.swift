@@ -1443,7 +1443,17 @@ open class NSAlert: NSObject {
     @ObjCMethod("delegate") func alertDelegate() -> NSObject? { delegate.map(NSObject.init) }
     @ObjCMethod("setDelegate:") func setDelegate(_ delegate: NSObject?) { self.delegate = delegate?.objcObject }
     @ObjCMethod("layout") func layout() {}
-    @ObjCMethod("window") func window() -> NSObject? { nil }
+    // Clients configure the initial responder before presenting the alert.
+    // Keep the same panel for the lifetime of the alert, without showing it
+    // alongside the SDL message box.
+    private var panel: NSPanel?
+    @ObjCMethod("window")
+    func window() -> NSWindow {
+        if let panel { return panel }
+        let host = NSPanel(contentRect: .zero, styleMask: StyleMask.titled, backing: 2, defer: true)
+        panel = host
+        return host
+    }
 
     /// Shows the message with the alert's buttons, the first one the default
     /// (Return) and a Cancel one Escape's, and answers with the one chosen:
@@ -1458,13 +1468,20 @@ open class NSAlert: NSObject {
     }
 
     private func modalChoice() -> Int {
-        let titles = buttons.map(\.title)
+        // SDL binds Return to its first button. Keep the original button
+        // objects so a custom tag still reaches the completion handler.
+        var choices = buttons
+        if let responder = panel?.initialFirstResponder,
+           let index = choices.firstIndex(where: { $0.objcObject == responder.objcObject }) {
+            choices.insert(choices.remove(at: index), at: 0)
+        }
+        let titles = choices.map(\.title)
         appKitWarning("alert: \(messageText)\(informativeText.isEmpty ? "" : " — \(informativeText)")"
                       + (titles.isEmpty ? "" : " [\(titles.joined(separator: ", "))]"))
         // PERRY_APPKIT_QUIET_ALERTS: an alert with no choice to make (one
         // button or none) is only logged, so a game showing one runs on.
         let quiet = getenv("PERRY_APPKIT_QUIET_ALERTS") != nil && titles.count <= 1
-        guard !quiet, SDLSession.start() else { return 1000 }
+        guard !quiet, SDLSession.start() else { return choices.first?.tag ?? 1000 }
         let flags: MessageBoxFlags = style == 2 ? .error : style == 1 ? .information : .warning
         // Window decorations may be absent or truncate the title. Keep
         // the complete alert, including the error itself, in the body.
@@ -1480,7 +1497,7 @@ open class NSAlert: NSObject {
             try? SDL.showSimpleMessageBox(flags: flags, title: title, message: message, window: parent)
             return 1000
         }
-        let cancel = titles.firstIndex { $0 == "Cancel" }
+        let cancel = choices.firstIndex { $0.keyEquivalent == "\u{1b}" } ?? titles.firstIndex(of: "Cancel")
         let chosen: Int??
         do {
             chosen = try SDL.showMessageBox(flags: flags, title: title, message: message, buttons: titles,
@@ -1492,7 +1509,7 @@ open class NSAlert: NSObject {
         // Closing the box answers as Escape would: with Cancel, if there is
         // one, else the first button.
         let index = chosen.flatMap { $0 } ?? (cancel ?? 0)
-        return 1000 + index
+        return choices[index].tag
     }
 
     /// Text broken into lines of at most about 80 characters at spaces, as
