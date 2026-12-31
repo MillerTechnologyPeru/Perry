@@ -1098,8 +1098,11 @@ open class NSTextField: NSControl {
                 _ = Send.bool(content.objcObject, "performKeyEquivalent:", event.objcObject)
             }
             return
-        case "\u{F702}", "\u{F703}", "\u{F729}", "\u{F72B}":
-            let left = typed == "\u{F702}" || typed == "\u{F729}"
+        case "\u{F700}", "\u{F701}", "\u{F702}", "\u{F703}", "\u{F729}", "\u{F72B}":
+            // In the single-line field editor, Up and Down reach the
+            // beginning and end just like Home and End.
+            let vertical = typed == "\u{F700}" || typed == "\u{F701}"
+            let left = typed == "\u{F700}" || typed == "\u{F702}" || typed == "\u{F729}"
             let extending = event.modifierFlags & ModifierFlags.shift != 0
             let selection = fieldSelection
             if extending {
@@ -1107,7 +1110,7 @@ open class NSTextField: NSControl {
             } else {
                 selectionAnchor = nil
             }
-            if event.modifierFlags & ModifierFlags.command != 0 ||
+            if vertical || event.modifierFlags & ModifierFlags.command != 0 ||
                typed == "\u{F729}" || typed == "\u{F72B}" {
                 cursor = left ? 0 : value.count
             } else if event.modifierFlags & ModifierFlags.option != 0 {
