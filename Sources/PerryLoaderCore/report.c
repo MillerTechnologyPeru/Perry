@@ -193,6 +193,91 @@ static void report_objc(const perry_image *image, string_list *out) {
             list_add(out, "objc-selector\t%s", (const char *)ptrs[i]);
 }
 
+// MARK: - SwiftUI startup dependencies
+
+#if defined(__x86_64__)
+// Associated type descriptors and their relative strings live in __TEXT.
+// Only follow references inside that segment, even for a truncated record.
+static uintptr_t swift_relative(const uint8_t *field) {
+    int32_t delta;
+    memcpy(&delta, field, sizeof(delta));
+    return (uintptr_t)field + delta;
+}
+
+// Symbolic references can contain embedded zero bytes. Only 0x02
+// (indirect context) names a descriptor through a bound pointer slot.
+// Query the slot by address without dereferencing an unresolved import.
+static void report_body_imports(const perry_image *image, uintptr_t type, uintptr_t end,
+                                const perry_import_record *records, size_t count, string_list *out) {
+    while (type < end) {
+        uint8_t kind = *(const uint8_t *)type++;
+        if (!kind)
+            return;
+        if (kind >= 0x20)
+            continue;
+        size_t width = kind <= 0x17 ? 4 : sizeof(void *);
+        if (width > end - type)
+            return;
+        const uint8_t *payload = (const uint8_t *)type;
+        type += width;
+        if (kind != 2)
+            continue;
+        uintptr_t slot = swift_relative(payload);
+        const char *symbol = perry_bind_name_at((const void *)slot);
+        if (!symbol)
+            continue;
+        for (size_t i = 0; i < count; i++) {
+            const perry_import_record *r = &records[i];
+            if (r->image == image && r->status != PERRY_IMPORT_RESOLVED && !strcmp(r->name, symbol)) {
+                list_add(out, "swiftui-app-body-missing\t%s", symbol);
+                break;
+            }
+        }
+    }
+}
+
+static void report_app_body(const perry_image *image, const perry_import_record *records,
+                            size_t record_count, string_list *out) {
+    const section_t *section = perry_image_section(image, "__TEXT", "__swift5_assocty");
+    if (!section)
+        return;
+    const perry_segment *text = NULL;
+    for (uint32_t i = 0; i < image->segment_count; i++)
+        if (strcmp(image->segments[i].name, "__TEXT") == 0)
+            text = &image->segments[i];
+    if (!text || !text->mapped || !(text->initprot & 1) || section->size > text->vmsize ||
+        section->addr - text->vmaddr > text->vmsize - section->size)
+        return;
+    uintptr_t start = (uintptr_t)perry_image_vmaddr(image, text->vmaddr);
+    uintptr_t end = start + text->vmsize;
+    const uint8_t *p = perry_image_vmaddr(image, section->addr);
+    const uint8_t *limit = p + section->size;
+    static const char app[] = "$s7SwiftUI3AppP";
+    while (limit - p >= 16) {
+        // AssociatedTypeDescriptor: conforming type, protocol, count, stride.
+        uintptr_t protocol = swift_relative(p + 4);
+        uint32_t count, stride;
+        memcpy(&count, p + 8, 4);
+        memcpy(&stride, p + 12, 4);
+        p += 16;
+        if (stride < 8 || count > (size_t)(limit - p) / stride)
+            return;
+        const uint8_t *record = p;
+        p += (size_t)count * stride;
+        if (protocol < start || protocol >= end || end - protocol < sizeof(app) ||
+            memcmp((const void *)protocol, app, sizeof(app)) != 0)
+            continue;
+        for (; record < p; record += stride) {
+            uintptr_t name = swift_relative(record), type = swift_relative(record + 4);
+            if (name < start || name >= end || end - name < sizeof("Body") ||
+                memcmp((const void *)name, "Body", sizeof("Body")) != 0 || type < start)
+                continue;
+            report_body_imports(image, type, end, records, record_count, out);
+        }
+    }
+}
+#endif
+
 // MARK: - Report
 
 static const char *status_name(perry_import_status status) {
@@ -233,6 +318,10 @@ static import_counts report_imports(const perry_image *image, const perry_import
         if (cls)
             list_add(out, "objc-class-referenced\t%s\t%s", cls, status_name(r->status));
     }
+#if defined(__x86_64__)
+    if (counts.unresolved || counts.weak)
+        report_app_body(image, records, record_count, out);
+#endif
     return counts;
 }
 
