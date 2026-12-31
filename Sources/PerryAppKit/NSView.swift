@@ -699,20 +699,26 @@ open class NSView: NSResponder {
     @ObjCMethod("setKeyboardFocusRingNeedsDisplayInRect:") func setKeyboardFocusRingNeedsDisplay(in rect: CGRect) {}
     @ObjCClassMethod("defaultFocusRingType") static func defaultFocusRingType() -> UInt { 0 }
     @ObjCMethod("focusRingType") func focusRingType() -> UInt { 0 }
+    private final var enclosingClipView: NSClipView? {
+        var ancestor = superview
+        while let view = ancestor {
+            if let clip = view.as(NSClipView.self) { return clip }
+            ancestor = view.superview
+        }
+        return nil
+    }
+
     @ObjCMethod("scrollPoint:")
     func scroll(_ point: CGPoint) {
-        guard let clip = superview?.as(NSClipView.self) else { return }
-        clip.scroll(to: clip.constrainBoundsRect(CGRect(origin: convert(point, to: clip), size: clip.bounds.size)).origin)
+        guard let clip = enclosingClipView else { return }
+        let origin = convert(point, to: clip)
+        let target = clip.constrainedBounds(CGRect(origin: origin, size: clip.bounds.size))
+        Send.void(clip.objcObject, "scrollToPoint:", point: target.origin)
     }
     @ObjCMethod("scrollRectToVisible:")
     func scrollRectToVisible(_ rect: CGRect) -> Bool {
-        // A form control may be several levels below the document view.
-        var ancestor = superview
-        while let view = ancestor {
-            if let clip = view.as(NSClipView.self) { return scroll(rect, toVisibleIn: clip) }
-            ancestor = view.superview
-        }
-        return false
+        guard let clip = enclosingClipView else { return false }
+        return scroll(rect, toVisibleIn: clip)
     }
     /// Private: the receiver, a clip view or a scroll view for its clip
     /// view, scrolls to show a rectangle of a view within it, given by
@@ -729,7 +735,7 @@ open class NSView: NSResponder {
         if target.minY < clip.bounds.minY { origin.y = target.minY } else if target.maxY > clip.bounds.maxY { origin.y = target.maxY - clip.bounds.height }
         let previous = clip.bounds.origin
         guard origin != previous else { return false }
-        let constrained = clip.constrainBoundsRect(CGRect(origin: origin, size: clip.bounds.size))
+        let constrained = clip.constrainedBounds(CGRect(origin: origin, size: clip.bounds.size))
         guard constrained.origin != previous else { return false }
         Send.void(clip.objcObject, "scrollToPoint:", point: constrained.origin)
         return clip.bounds.origin != previous
