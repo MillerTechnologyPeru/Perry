@@ -2504,8 +2504,8 @@ open class NSWindow: NSResponder {
         guard let root = rootView else { return }
         for view in root.allViews where view.windowObject == objcObject {
             for area in view.trackingAreas {
-                let rect = area.options & 0x200 != 0 ? view.bounds : area.rect
-                let inside = rect.contains(view.fromWindow(event.locationInWindow))
+                let rect = area.options & 0x200 != 0 ? view.visibleRect() : area.rect
+                let inside = !view.isHiddenOrHasHiddenAncestor() && rect.contains(view.fromWindow(event.locationInWindow))
                 if inside != area.inside {
                     area.inside = inside
                     if area.options & 0x01 != 0, let owner = area.owner {
