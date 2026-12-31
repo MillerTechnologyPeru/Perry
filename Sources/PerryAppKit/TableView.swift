@@ -981,7 +981,9 @@ open class NSTableView: NSControl {
     @ObjCMethod("setAutosaveTableColumns:") func setAutosaveTableColumns(_ value: Bool) {}
     @ObjCMethod("autosaveTableColumns") func autosaveTableColumns() -> Bool { false }
     @ObjCMethod("setVerticalMotionCanBeginDrag:") func setVerticalMotionCanBeginDrag(_ value: Bool) {}
-    @ObjCMethod("setDraggingSourceOperationMask:forLocal:") func setDraggingSourceOperationMask(_ mask: UInt, forLocal local: Bool) {}
+    @ObjCMethod("setDraggingSourceOperationMask:forLocal:") func setDraggingSourceOperationMask(_ mask: UInt, forLocal local: Bool) {
+        if local { (self as? NSOutlineView)?.localDragMask = mask }
+    }
     @ObjCMethod("setDraggingDestinationFeedbackStyle:") func setDraggingDestinationFeedbackStyle(_ style: Int) {}
     @ObjCMethod("setDropRow:dropOperation:") func setDropRow(_ row: Int, dropOperation: UInt) {}
     @ObjCMethod("editColumn:row:withEvent:select:") func editColumn(_ column: Int, row: Int, with event: NSObject?, select: Bool) {}
@@ -1442,7 +1444,83 @@ open class NSOutlineView: NSTableView {
     func removeItems(at indexes: NSObject?, inParent parent: NSObject?, withAnimation options: UInt) { reloadKeepingSelection() }
     @ObjCMethod("moveItemAtIndex:inParent:toIndex:inParent:")
     func moveItem(at from: Int, inParent oldParent: NSObject?, to: Int, inParent newParent: NSObject?) { reloadKeepingSelection() }
-    @ObjCMethod("setDropItem:dropChildIndex:") func setDropItem(_ item: NSObject?, dropChildIndex index: Int) {}
+    // Local, single-item drops on a row. Leave the decision to the data
+    // source, which can also redirect the proposed target during validation.
+    fileprivate final var localDragMask = UInt.max
+    private final var dragStart: (item: NSObject, point: CGPoint)?
+    private final var proposedDrop: (item: NSObject?, index: Int)?
+
+    @ObjCMethod("setDropItem:dropChildIndex:")
+    func setDropItem(_ item: NSObject?, dropChildIndex index: Int) {
+        if proposedDrop != nil { proposedDrop = (item, index) }
+    }
+
+    @ObjCMethod("mouseDown:")
+    override func mouseDown(_ object: NSObject?) {
+        dragStart = nil
+        super.mouseDown(object)
+        guard let event = object?.as(NSEvent.self), event.clickCount == 1,
+              selection == [clickedRow], let item = item(forRow: clickedRow),
+              Send.responds(dataSourceObject, "outlineView:pasteboardWriterForItem:") else { return }
+        dragStart = (item, event.locationInWindow)
+    }
+
+    @ObjCMethod("mouseUp:")
+    override func mouseUp(_ object: NSObject?) {
+        defer { dragStart = nil }
+        super.mouseUp(object)
+    }
+
+    @ObjCMethod("mouseDragged:")
+    override func mouseDragged(_ object: NSObject?) {
+        guard let start = dragStart, let event = object?.as(NSEvent.self), let window,
+              let source = dataSourceObject, localDragMask != 0 else { return super.mouseDragged(object) }
+        let point = event.locationInWindow
+        guard max(abs(point.x - start.point.x), abs(point.y - start.point.y)) >= 4 else { return }
+        dragStart = nil
+        let validate = "outlineView:validateDrop:proposedItem:proposedChildIndex:"
+        let accept = "outlineView:acceptDrop:item:childIndex:"
+        guard Send.responds(source, validate), Send.responds(source, accept),
+              let writer = Send.object(source, "outlineView:pasteboardWriterForItem:", objcObject, start.item.objcObject) else { return }
+        let board = NSPasteboard()
+        guard board.writeDragItem(NSObject(writer)), board.availableType(from: draggedTypes) != nil else { return }
+
+        let info = DraggingInfo()
+        info.source = self
+        info.destinationWindow = window
+        info.sourceMask = localDragMask
+        info.pasteboard = board
+        info.sequence = event.eventNumber
+        typealias P = UnsafeMutableRawPointer
+        typealias Validate = @convention(c) (P, UnsafeRawPointer, P, P, P?, Int) -> UInt
+        typealias Accept = @convention(c) (P, UnsafeRawPointer, P, P, P?, Int) -> Bool
+        let mask = UInt(EventType.leftMouseDragged.mask | EventType.leftMouseUp.mask | EventType.keyDown.mask)
+        defer { proposedDrop = nil }
+        while let next = window.nextEvent(matching: mask) {
+            if next.type == .keyDown {
+                if next.keyCode == 53 { return }
+                continue
+            }
+            // The tracking loop consumes the release instead of NSWindow.
+            if next.type == .leftMouseUp { window.mouseDownView = nil }
+            guard dataSourceObject == source, self.window === window else { return }
+            let local = convert(next.locationInWindow, from: nil)
+            guard next.window === window, visibleRect().contains(local), let target = item(forRow: row(at: local)) else {
+                if next.type == .leftMouseUp { return }
+                continue
+            }
+            info.location = next.locationInWindow
+            proposedDrop = (target, -1)
+            let operation = unsafeBitCast(ObjCRuntime.msgSend, to: Validate.self)(
+                source, ObjCRuntime.selector(validate), objcObject, info.objcObject, target.objcObject, -1)
+            if next.type == .leftMouseUp {
+                guard operation & localDragMask != 0, let drop = proposedDrop, dataSourceObject == source else { return }
+                _ = unsafeBitCast(ObjCRuntime.msgSend, to: Accept.self)(
+                    source, ObjCRuntime.selector(accept), objcObject, info.objcObject, drop.item?.objcObject, drop.index)
+                return
+            }
+        }
+    }
     @ObjCMethod("shouldCollapseAutoExpandedItemsForDeposited:") func shouldCollapseAutoExpandedItems(forDeposited deposited: Bool) -> Bool { true }
 
     /// The triangle's square at the row's level, in the outline column.
