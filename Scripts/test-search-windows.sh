@@ -7,12 +7,12 @@ if [[ $# != 2 ]]; then
 fi
 nm=${NM:-nm}
 imports=$("$nm" -arch x86_64 -uj "$1/Contents/MacOS/Search" |
-    grep -E '^_\$s7SwiftUI(6WindowV|25HiddenTitleBarWindowStyleV|5ScenePAAE11windowStyle)' | sort -u)
-if [[ $(wc -l <<<"$imports") != 9 ]]; then
+    grep -E '^_\$s7SwiftUI(10HSplitViewV|6WindowV|25HiddenTitleBarWindowStyleV|5ScenePAAE11windowStyle)' | sort -u)
+if [[ $(wc -l <<<"$imports") != 11 ]]; then
     echo "Unexpected window imports. Check the Search version." >&2
     exit 2
 fi
-exports=$("$nm" -arch x86_64 -gUj "$2" | LC_ALL=C awk '/^_\$s7SwiftUI(6WindowV|25HiddenTitleBarWindowStyleV|5ScenePAAE11windowStyle)/')
+exports=$("$nm" -arch x86_64 -gUj "$2" | LC_ALL=C awk '/^_\$s7SwiftUI(10HSplitViewV|6WindowV|25HiddenTitleBarWindowStyleV|5ScenePAAE11windowStyle)/')
 missing=0
 while IFS= read -r symbol; do
     if ! grep -Fxq "$symbol" <<<"$exports"; then
@@ -21,4 +21,4 @@ while IFS= read -r symbol; do
     fi
 done <<<"$imports"
 [[ $missing == 0 ]] || exit 1
-echo 'PASS all 9 Intel Search window imports'
+echo 'PASS all 11 Intel Search window imports'
