@@ -131,6 +131,31 @@ reports:
     level: 4
     source: body
     notes: Zed displays the project prompt without switching focus. Opening a nested file, typing and saving work in Restricted Mode.
+  - pr: 1238
+    date: 2026-12-31
+    perry: "dda0dbf0"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.32.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_METAL=1"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_METAL2VULKAN=<debug>/libmetal2vulkan.so"
+      - "VK_DRIVER_FILES=<Mesa>/share/vulkan/icd.d/lvp_icd.json"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    graphics: Metal
+    level: 4
+    source: body
+    notes: Resizing and splitting the integrated terminal work in Restricted Mode. Both shells and the editor saw changes to a shared project file.
 ---
 
 The Rust-based x86_64 macOS build renders the file, menus, toolbar and project trust prompt through metal2vulkan and Mesa lavapipe under Xvfb. A second run at 1100×720 confirmed that choosing Stay in Restricted Mode dismisses the prompt and clicking the line moves the caret. The window refused GPUIView as first responder. Key events went to the window and the file remained unchanged after Save. Rendering was slow on software Vulkan.
@@ -209,3 +234,17 @@ bytes, including the other two lines and the final newline.
 
 The test covers startup and local editing on the virtual display.
 It did not test trusted projects or visibility behind other windows.
+
+## Split terminals in #1238
+
+I used Control-` to open the terminal and chose Stay in Restricted
+Mode for a disposable offline project. The Intel macOS app ran host
+Bash. Running `grep trail Notes/example.txt > paths.txt` created a
+sidebar entry. Opening it showed the two matching lines.
+
+After I dragged the terminal divider up, repeating `stty size` with
+Up and Return showed 21 rows instead of 14, still at 93 columns.
+Split Right opened a second shell. There, `wc -l paths.txt` reported
+two lines. After `echo Pine >> paths.txt` in the right pane, the open
+editor displayed Pine on line three and the left pane counted three
+lines. The file matched the expected bytes including the final newline.
