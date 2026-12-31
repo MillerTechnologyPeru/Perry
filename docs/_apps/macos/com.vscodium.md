@@ -1098,6 +1098,35 @@ reports:
     level: 3
     source: body
     notes: A revised UTF-8 draft survived forced termination and saved with both edits intact in a fresh profile. Earlier startup stalls remain unresolved.
+  - pr: 1285
+    date: 2026-12-31
+    perry: "96b15a80"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_CONTROL_AS_COMMAND=off"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "<notes.txt on first launch only>"
+    level: 3
+    source: body
+    notes: Compare Active File with Saved showed the restored draft and an equal-size external edit without changing disk bytes. The first run timed out waiting for a backup.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -1969,3 +1998,30 @@ Command-S wrote all four lines byte for byte and cleared the dirty
 indicator in each run. These runs used Restricted Mode with extensions
 disabled. They do not resolve the earlier intermittent startup and
 backup stalls or the equal-size overwrite risk in #1195. Level stays at 3.
+
+### Comparing a recovered draft with an external edit in #1285
+
+On a private 1280×800 display run `Scripts/test-vscodium.py` with
+`--recover --revise --changed-on-disk`. This uses a temporary profile,
+an isolated network namespace, Restricted Mode and disabled extensions.
+
+The test checks the backup URI and exact UTF-8 contents after each of
+two edits. After interrupting the disposable editor and waiting for its
+window to disappear, it atomically replaces Plan with Lake in notes.txt.
+Both disk versions are ten bytes including the second line, Café.
+The editor reopens the profile without a file argument.
+
+To inspect the two copies, press Command-K then D in the restored tab
+(File → Compare Active File with Saved). Avoid Save until you have a
+separate copy of any edits you need. A replacement of the same size can
+be overwritten without a warning as observed in #1195.
+
+The first profile showed the unsaved badge but produced no complete
+draft backup within 90 seconds. A fresh profile with the updated
+PerrySystem library completed the test. Both runs used CPUs 0 and 1.
+The retry alone does not establish what caused the first stall.
+
+The comparison showed Lake on the left and Plan, Draft and Reviewed
+on the right. The replacement stayed byte-for-byte intact after
+relaunch and comparison. This check never sends Save. Startup and
+backup stalls and the ordinary Save risk keep the rating at level 3.
