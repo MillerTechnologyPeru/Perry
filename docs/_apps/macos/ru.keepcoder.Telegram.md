@@ -537,6 +537,29 @@ reports:
     level: 2
     source: body
     notes: Shift-Tab from Password wraps to Server and Tab advances to Port. The proxy form still needs manual scrolling and sign-in remains untested.
+  - pr: 1303
+    date: 2026-12-31
+    perry: "1cdf4a9c"
+    platform: macos
+    cpu: x86_64
+    app_version: "13.5.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "800x700"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: Margin scrolling exposed the masked draft. Scrolling over Server still failed. AppKit now follows overridden responder links. No sign-in attempted.
 ---
 
 The Intel slice of the native macOS download from telegram.org (build
@@ -892,3 +915,28 @@ now reports U+0019 for both characters and charactersIgnoringModifiers.
 The original build reported the wrong character. Eight regression
 probes passed for field navigation, yank, selection, undo, scrolling,
 zoom, tracking and window occlusion.
+
+## Input forwarding in #1303
+
+Tested Telegram 13.5.0 on Intel macOS in an isolated network namespace.
+Reef lists 13.2.0. The test used disposable values and did not connect
+to a proxy, submit credentials or sign in.
+
+AppKit previously sent input events to the stored next responder even
+when the app overrode `nextResponder`. The new Intel responder_forwarding
+fixture failed on the previous provider. It now verifies that a wheel
+event reaches the alternate responder, the next click follows an updated
+route, nil and self end forwarding, and a two-hop key event retains its
+identity. Nine existing field, scrolling, window and tracking checks
+also passed.
+
+This does not resolve Telegram's custom scrolling behavior. In the
+SOCKS5 draft, six wheel steps over Server at (90, 345) did not expose
+Password before or after the change. In the diagnostic run the editor
+and its clip view returned the same responders as their stored links.
+The test timed out waiting for the masked value.
+
+Running `Scripts/test-telegram.py` with `--secure-draft` on a private
+X11 display passed. Six wheel steps down over the left margin at
+(26, 425) exposed six dots. Two Backspace presses left four. Going
+back and reopening the form cleared the draft. Level 2 remains unchanged.
