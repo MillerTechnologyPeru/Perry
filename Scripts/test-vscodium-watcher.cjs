@@ -8,7 +8,9 @@ const watcher = require(path.resolve(path.dirname(process.execPath),
     '../Resources/app/node_modules.asar.unpacked/@parcel/watcher/build/Release/watcher.node'));
 
 async function test() {
-    const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'perry-watch-'));
+    const base = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'perry-watch-'));
+    const dir = path.join(base, 'project');
+    fs.mkdirSync(dir);
     const target = path.join(dir, 'south.txt');
     const temp = path.join(dir, 'next.txt');
     const options = {backend: 'fs-events'};
@@ -16,18 +18,18 @@ async function test() {
     function receive(error, events) {
         if (error) return pending?.reject(error);
         for (const event of events) {
-            if (event.path === target) pending?.resolve(event.type);
+            if (event.path === pending?.file) pending.resolve(event.type);
         }
     }
-    async function check(label, change) {
+    async function check(label, change, file = target, expected = 'update') {
         let timer;
         try {
             const type = await new Promise((resolve, reject) => {
-                pending = {resolve, reject};
+                pending = {resolve, reject, file};
                 timer = setTimeout(() => reject(new Error(label + ' timed out')), 5000);
                 change();
             });
-            assert.equal(type, 'update', label);
+            assert.equal(type, expected, label);
             console.log('PASS', label);
         } finally {
             pending = undefined;
@@ -46,11 +48,29 @@ async function test() {
                 fs.utimesSync(temp, next, next);
                 fs.renameSync(temp, target);
             });
+            const nested = path.join(dir, 'sources', 'lib', 'index.js');
+            await check('file created with its parent directories', () => {
+                fs.mkdirSync(path.dirname(nested), {recursive: true});
+                fs.writeFileSync(nested, 'const value = 1;');
+            }, nested, 'create');
+            await check('later edit inside new directory', () => {
+                fs.appendFileSync(nested, '\n');
+                const next = new Date(fs.statSync(nested).mtimeMs + 2000);
+                fs.utimesSync(nested, next, next);
+            }, nested);
+            // Moving a populated folder guarantees the file predates its watch.
+            const staged = path.join(base, 'staged');
+            fs.mkdirSync(staged);
+            fs.writeFileSync(path.join(staged, 'readme.txt'), 'hello');
+            const imported = path.join(dir, 'imported');
+            await check('file inside imported folder', () => {
+                fs.renameSync(staged, imported);
+            }, path.join(imported, 'readme.txt'), 'create');
         } finally {
             await watcher.unsubscribe(dir, receive, options);
         }
     } finally {
-        fs.rmSync(dir, {recursive: true, force: true});
+        fs.rmSync(base, {recursive: true, force: true});
     }
 }
 
