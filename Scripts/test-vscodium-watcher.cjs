@@ -102,18 +102,38 @@ async function test() {
             const composed = path.join(dir, 'caf\u00e9');
             const decomposed = path.join(dir, 'cafe\u0301');
             await check('composed directory', () => fs.mkdirSync(composed), composed, 'create');
-            if (!fs.existsSync(decomposed)) {
-                await check('decomposed sibling directory', () => fs.mkdirSync(decomposed), decomposed, 'create');
-                await check('remove composed directory', () => fs.rmdirSync(composed), composed, 'delete');
-                const sibling = path.join(decomposed, 'notes.txt');
-                await check('file in surviving directory', () => fs.writeFileSync(sibling, 'ok'), sibling, 'create');
-                const first = composed + '.txt';
-                const second = decomposed + '.txt';
-                await check('composed link', () => fs.symlinkSync('south.txt', first), first, 'create');
-                await check('decomposed sibling link', () => fs.symlinkSync('south.txt', second), second, 'create');
-                await check('remove composed link', () => fs.unlinkSync(first), first, 'delete');
-                assert.equal(fs.readFileSync(second, 'utf8'), 'Oak trail');
+            // Lookup can succeed via an alternate spelling. Probe distinct creation instead.
+            fs.mkdirSync(path.join(base, path.basename(composed)));
+            try {
+                fs.mkdirSync(path.join(base, path.basename(decomposed)));
+            } catch (error) {
+                if (error.code !== 'EEXIST') throw error;
+                return;
             }
+
+            await check('decomposed sibling directory', () => fs.mkdirSync(decomposed), decomposed, 'create');
+            assert.notEqual(fs.statSync(composed).ino, fs.statSync(decomposed).ino);
+            await check('remove composed directory', () => fs.rmdirSync(composed), composed, 'delete');
+            const sibling = path.join(decomposed, 'notes.txt');
+            await check('file in surviving directory', () => fs.writeFileSync(sibling, 'ok'), sibling, 'create');
+            const first = composed + '.txt';
+            const second = decomposed + '.txt';
+            await check('composed link', () => fs.symlinkSync('south.txt', first), first, 'create');
+            await check('decomposed sibling link', () => fs.symlinkSync('south.txt', second), second, 'create');
+            await check('remove composed link', () => fs.unlinkSync(first), first, 'delete');
+            assert.equal(fs.readFileSync(second, 'utf8'), 'Oak trail');
+            // The macOS editor normalizes names from directory listings to NFC.
+            const lookup = path.join(composed, 'notes.txt');
+            assert.equal(fs.statSync(composed).ino, fs.statSync(decomposed).ino);
+            assert.deepEqual(fs.readdirSync(composed), ['notes.txt']);
+            assert.equal(fs.readFileSync(lookup, 'utf8'), 'ok');
+            console.log('PASS normalized directory and child lookup');
+
+            const file = path.join(base, 'r\u00e9sum\u00e9.txt');
+            fs.writeFileSync(file, 'draft');
+            assert.equal(fs.readFileSync(file.normalize('NFD'), 'utf8'), 'draft');
+            assert.equal(fs.existsSync(path.join(base, 'r\u00e9sum\u00e9\uff0etxt')), false);
+            console.log('PASS reverse lookup without compatibility folding');
         } finally {
             await watcher.unsubscribe(dir, receive, options);
         }

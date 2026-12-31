@@ -1354,6 +1354,34 @@ reports:
     level: 3
     source: body
     notes: FSEvents now tracks equivalent Unicode spellings separately on filesystems that distinguish them. Startup and equal-size save conflicts remain open.
+  - pr: 1325
+    date: 2026-12-31
+    perry: "a91afe80"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_CONTROL_AS_COMMAND=off"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+    level: 3
+    source: body
+    notes: Intel VSCodium can stat, list and read through normalized folder names with GLib installed. Startup and equal-size save conflicts remain open.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -2476,3 +2504,33 @@ confirm that both rows appeared together or that river.txt opened
 in the surviving folder. On retry, expanding the row produced “Unable
 to resolve nonexistent file”. Startup and tree updates were slow. Level 3
 is unchanged, with startup stalls and equal-size save conflicts open.
+
+### Normalized folder lookup in #1325
+
+VSCodium 1.143.17232 normalizes names from macOS directory listings
+to NFC. After removing the composed spelling of `café` in #1324,
+Parcel still reported changes in the surviving decomposed folder.
+Looking it up by the name used by Explorer failed with ENOENT.
+
+On the Intel build, using ELECTRON_RUN_AS_NODE=1 and
+Scripts/test-vscodium-watcher.cjs, stat failed before this change.
+Once stat worked, scandir still failed because it opened the unmodified
+path. Directory scans now share opendir's lookup. On a missing non-ASCII
+component the file lookup tries NFD and NFC via the host GLib library. Exact
+names win when both exist. Without GLib the existing lookup remains.
+
+All 19 checks passed on three runs. They covered separate inode numbers
+for the two directories, listing the survivor, reading a child through
+the alternate spelling, reverse lookup and keeping a fullwidth dot
+distinct. The system, fsevents_runloop and fsevents_import_link Intel
+fixtures also passed in strict mode. The fallback covers existing path
+lookups. Creating, renaming and deleting through alternate spellings
+remain outside this test.
+
+With a fresh offline profile on X11, create both spellings in the
+open project, remove the composed directory and expand the remaining
+café row. Create river.txt externally under the decomposed name and
+click it in Explorer. The editor displayed “Waterfall” and the test
+exited 0. Explorer showed one row while both names existed. Level 3
+remains unchanged because startup stalls and equal-size save conflicts
+are still open.

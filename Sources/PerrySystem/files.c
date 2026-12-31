@@ -316,8 +316,43 @@ static bool directory_entry_in_any_case(const char *path, const char *name, char
     return matched;
 }
 
-/// The path with its components in the case they have on disk, in `out`;
-/// false when some component is not there in any case.
+// macOS clients such as VSCodium normalize directory listings to NFC.
+// Try canonical spellings only after the exact component was not found.
+// Never use compatibility folding, which could change a filename to a path.
+static char *(*normalize_utf8)(const char *, long, int);
+static void (*release_utf8)(void *);
+static pthread_once_t normalization_once = PTHREAD_ONCE_INIT;
+
+static void load_normalization(void) {
+    void *lib = dlopen("libglib-2.0.so.0", RTLD_LOCAL | RTLD_NOW);
+    if (!lib) return;
+    normalize_utf8 = dlsym(lib, "g_utf8_normalize");
+    release_utf8 = dlsym(lib, "g_free");
+}
+
+static bool normalized_component(const char *name, char *path, char *end, size_t available) {
+    const unsigned char *p = (const unsigned char *)name;
+    while (*p && *p < 0x80) p++;
+    if (!*p) return false;
+    pthread_once(&normalization_once, load_normalization);
+    if (!normalize_utf8 || !release_utf8) return false;
+    for (int form = 0; form <= 1; form++) { // G_NORMALIZE_NFD, G_NORMALIZE_NFC
+        char *other = normalize_utf8(name, -1, form);
+        if (!other) return false;
+        size_t length = strlen(other);
+        bool match = false;
+        if (length <= NAME_MAX && length < available && strcmp(name, other) != 0) {
+            memcpy(end, other, length + 1);
+            struct stat info;
+            match = lstat(path, &info) == 0;
+        }
+        release_utf8(other);
+        if (match) return true;
+    }
+    return false;
+}
+
+/// Resolve each missing component using canonical Unicode forms, then case variants.
 static bool path_in_any_case(const char *path, char *out, size_t size) {
     if (!path || !*path || size < 2)
         return false;
@@ -351,6 +386,10 @@ static bool path_in_any_case(const char *path, char *out, size_t size) {
         struct stat info;
         if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0 || lstat(out, &info) == 0) {
             length = (size_t)(end - out) + component_length;
+            continue;
+        }
+        if (errno == ENOENT && normalized_component(name, out, end, size - (size_t)(end - out))) {
+            length = (size_t)(end - out) + strlen(end);
             continue;
         }
         // Not there as asked: the directory's entry of that name, in any case.
@@ -2119,8 +2158,7 @@ static void entry_to_darwin(const struct dirent *entry, struct darwin_dirent *ou
     out->d_reclen = (uint16_t)((offsetof(struct darwin_dirent, d_name) + length + 1 + 3) & ~3u);
 }
 
-darwin_dir *darwin_opendir(const char *path) DARWIN_SYMBOL(opendir);
-darwin_dir *darwin_opendir(const char *path) {
+static DIR *open_guest_directory(const char *path) {
     if (perry_path_hidden(path)) {
         errno = ENOENT;
         return NULL;
@@ -2129,7 +2167,12 @@ darwin_dir *darwin_opendir(const char *path) {
     char found[PATH_MAX];
     if (!directory && alternate_path(path, found, sizeof(found), false))
         directory = opendir(found);
-    return wrap_dir(directory);
+    return directory;
+}
+
+darwin_dir *darwin_opendir(const char *path) DARWIN_SYMBOL(opendir);
+darwin_dir *darwin_opendir(const char *path) {
+    return wrap_dir(open_guest_directory(path));
 }
 
 /// libc's own opendir, with flags for union mounts' whiteouts and duplicate
@@ -2178,7 +2221,7 @@ int darwin_scandir(const char *path, struct darwin_dirent ***list, int (*select)
                    int (*compare)(const struct darwin_dirent **, const struct darwin_dirent **)) INODE64_SYMBOL(scandir);
 int darwin_scandir(const char *path, struct darwin_dirent ***list, int (*select)(const struct darwin_dirent *),
                    int (*compare)(const struct darwin_dirent **, const struct darwin_dirent **)) {
-    DIR *dir = opendir(path);
+    DIR *dir = open_guest_directory(path);
     if (!dir)
         return -1;
     struct darwin_dirent **entries = NULL;
@@ -2601,7 +2644,7 @@ int darwin_scandir32(const char *path, struct darwin_dirent32 ***list, int (*sel
                      int (*compare)(const struct darwin_dirent32 **, const struct darwin_dirent32 **)) DARWIN_SYMBOL(scandir);
 int darwin_scandir32(const char *path, struct darwin_dirent32 ***list, int (*select)(const struct darwin_dirent32 *),
                      int (*compare)(const struct darwin_dirent32 **, const struct darwin_dirent32 **)) {
-    DIR *dir = opendir(path);
+    DIR *dir = open_guest_directory(path);
     if (!dir)
         return -1;
     struct darwin_dirent32 **entries = NULL;
