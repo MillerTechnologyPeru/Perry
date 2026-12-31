@@ -14,6 +14,7 @@ Use --paste-draft with tkinter to paste external UTF-8 text and check the saved 
 Add --vscode to --paste-draft for Visual Studio Code 1.150.0, including undo and redo.
 Use --copy-draft on a private display with tkinter to verify UTF-8 copy without saving.
 Use --recover to interrupt the editor with a backed-up dirty tab and save its restored text after a fresh launch.
+Add --revise to --recover to check a second edit replaces the first backup.
 Use --explorer on a 1280x800 display to import a folder and check live file changes.
 Use --screenshots DIR to keep the captured editor windows.
 """
@@ -80,7 +81,7 @@ def conflict_panes(path):
 
 def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plain_text=False, compare=False,
                  same_size=False, recover=False, compare_saved=False, copy_draft=False, paste_draft=False, vscode=False,
-                 explorer=False):
+                 explorer=False, revise=False):
     profile = root / "profile"
     (profile / "User").mkdir(parents=True)
     executable = "Code" if vscode else "VSCodium"
@@ -312,15 +313,34 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
                 raise RuntimeError("Draft changed the source before saving")
             print("PASS draft backed up separately from source", flush=True)
 
+            if revise:
+                key("Escape")  # Dismiss word suggestions before Return.
+                append_line("Reviewed")
+                expected += b"\nReviewed"
+                wait_for("updated draft backup", backed_up, 90)
+                capture("revised")
+                if page.read_bytes() != original:
+                    raise RuntimeError("Revision changed the source before saving")
+                print("PASS latest revision backed up separately from source", flush=True)
+
             # Simulate an interruption only in this disposable editor group.
             os.killpg(process.pid, signal.SIGKILL)
             process.wait()
+            # Namespace teardown can outlive the launcher. Wait for X11
+            # to drop the old window before looking for a restored tab.
+            deadline = time.monotonic() + 30
+            while visible_editor():
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("interrupted editor still visible")
+                time.sleep(0.1)
             process = subprocess.Popen(command, env=env, start_new_session=True)
             window = wait_for("new editor window", visible_editor, 120)
             subprocess.run(["xdotool", "windowfocus", window], check=True, timeout=5)
 
             def draft_visible():
                 text = screen_text("restored")
+                if revise and "reviewed" not in text:
+                    return False
                 return "draft" in text and "plan" in text and dirty_badge((screenshots or root) / "restored.png")
 
             wait_for("restored dirty draft", draft_visible, 90)
@@ -495,6 +515,7 @@ if __name__ == "__main__":
     mode.add_argument("--compare-saved", action="store_true", help="compare the dirty buffer with disk before saving")
     mode.add_argument("--paste-draft", action="store_true", help="paste from another X11 client and save")
     mode.add_argument("--copy-draft", action="store_true", help="copy a dirty draft to the private display")
+    parser.add_argument("--revise", action="store_true", help="edit a backed-up draft again before interruption")
     mode.add_argument("--recover", action="store_true", help="restore and save a draft after interruption")
     mode.add_argument("--reopen", action="store_true", help="reopen a tab after replacing its file")
     parser.add_argument("--reload", action="store_true", help="check in-place and atomic external saves")
@@ -511,6 +532,8 @@ if __name__ == "__main__":
         parser.error("--paste-draft and --reload cannot be combined")
     if args.copy_draft and args.reload:
         parser.error("--copy-draft and --reload cannot be combined")
+    if args.revise and not args.recover:
+        parser.error("--revise requires --recover")
     if args.recover and args.reload:
         parser.error("--recover and --reload cannot be combined")
     if args.reopen and args.reload:
@@ -522,4 +545,4 @@ if __name__ == "__main__":
                      reload=args.reload, reopen=args.reopen, plain_text=args.plain_text, compare=args.compare,
                      same_size=args.same_size, recover=args.recover, compare_saved=args.compare_saved,
                      copy_draft=args.copy_draft, paste_draft=args.paste_draft, vscode=args.vscode,
-                     explorer=args.explorer)
+                     explorer=args.explorer, revise=args.revise)
