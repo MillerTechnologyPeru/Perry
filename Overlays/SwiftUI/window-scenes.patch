@@ -56,3 +56,8 @@
 +            hostingVC.host.sizeThatFits(_ProposedSize(size))
 +        }
          window.setContentSize(hostingVC.host.sizeThatFits(proposal))
+--- App/App/AppKit/AppKitAppDelegate.swift
++++ App/App/AppKit/AppKitAppDelegate.swift
+@@ -64,1 +64,1 @@
+-        guard let item = graph.rootSceneList?.items.first else { return }
++        guard let item = graph.rootSceneList?.initialWindowItem else { return }
