@@ -421,6 +421,32 @@ reports:
     level: 4
     source: body
     notes: Rename and New Folder sheets share the parent menu. The renamed feed, empty folder and cached stories survived restart. Uses the flat runtime and local icon bridge.
+  - pr: 1275
+    date: 2026-12-31
+    perry: "6429c098"
+    platform: macos
+    cpu: x86_64
+    app_version: "7.2.1"
+    hardware: x86_64 cloud VM
+    resolution: "1600x1000"
+    os: Debian 13
+    env:
+      - "PERRY_SWIFT_RUNTIME=/workspace/omflat"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_URL_TRACE=1"
+      - "NO_PROXY=127.0.0.1,192.0.2.1"
+      - "GSETTINGS_SCHEMA_DIR=<GTK 4 schema directory>"
+      - "GSETTINGS_BACKEND=memory"
+      - "GSK_RENDERER=cairo"
+    level: 4
+    source: body
+    notes: Dragging a single subscription into a folder persisted in OPML and the cached articles reopened offline. Uses the flat runtime and local icon bridge.
 ---
 
 The earlier x86_64 runs use the release from GitHub, a universal binary, in the
@@ -624,3 +650,15 @@ With the updated provider I opened the contextual menu for Local news and chose 
 The saved OPML contained the original feed URL with the new title and an empty City Desk folder. I reopened a copy of the saved profile with an empty server directory. Both names remained in the sidebar. Opening “Riverside trail opens on Friday” displayed the cached article and reduced the unread count from three to two. The folder and feed were siblings. Dragging the feed into the folder did not move it in the earlier run.
 
 The extended Intel full-screen menu fixture failed at check 9 before the fix and passed afterward, including redisplaying the sheet as an independent window with its own menu. The tab drag, indexed menu and toolbar overlap fixtures passed in strict mode.
+
+## Moving a subscription in #1275
+
+I used the Intel slice of NetNewsWire 7.2.1, the flat Swift runtime and the local effective icon bridge from #1249. The starting profile from #1274 had a feed named Riverside Daily and an empty City Desk folder as siblings under On My Mac.
+
+Previously, dragging the feed onto the folder left the two rows unchanged. The outline now asks the data source for its pasteboard writer and makes a private pasteboard with the writer's representations, including the feed's property list. The data source can reject a drop or redirect it to another item and child index.
+
+I selected Riverside Daily and dragged it onto City Desk. Expanding the folder showed the feed and all three articles. I parsed Subscriptions.opml and verified that the original feed URL occurred once, nested under City Desk. I reopened a copy of the profile with an empty feed server directory. The folder still contained the feed. “Riverside trail opens on Friday” opened with its cached body, and the unread count fell to two.
+
+The Intel outline fixture covers a rejected drop, a copy outside the source's allowed operations and an accepted move redirected to child index zero. It checks that the general clipboard stays unchanged. The earlier provider failed at the first validation check. The updated provider also passed the external clipboard, pasteboard image and preparation, tab drag and attached sheet menu fixtures.
+
+This covers one row dropped onto another row of the same outline. There is no drag preview, hover expansion, autoscrolling, multi-row drag or cross-window transfer in this path.
