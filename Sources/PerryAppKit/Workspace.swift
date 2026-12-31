@@ -163,14 +163,20 @@ open class NSPasteboard: NSObject {
 
     @ObjCMethod("dataForType:")
     func data(forType type: String?) -> NSObject? {
-        guard let type, payloads[type] != nil else { return nil }
-        syncClipboard()
-        return payloads[type]
+        guard let type else { return nil }
+        let current = syncClipboard()
+        if let data = payloads[type] { return data }
+        guard Self.isText(type), let text = current ?? strings[type] else { return nil }
+        return Array(text.utf8).withUnsafeBytes { NSData.make(bytes: $0.baseAddress, length: UInt($0.count)) }
     }
 
     @ObjCMethod("setData:forType:")
     func setData(_ data: NSObject?, forType type: String?) -> Bool {
         guard let type, let data = data?.as(NSData.self) else { return false }
+        // Some applications, including Ghostty, publish text as raw UTF-8.
+        if Self.isText(type), let text = String(validating: data.byteArray, as: UTF8.self), !text.utf8.contains(0) {
+            return setString(text, forType: type)
+        }
         syncClipboard()
         register([type])
         payloads[type] = data
@@ -223,7 +229,20 @@ open class NSPasteboard: NSObject {
     }
     @ObjCMethod("canReadObjectForClasses:options:")
     func canReadObject(forClasses classes: NSObject?, options: NSObject?) -> Bool { string(forType: nil) != nil }
-    @ObjCMethod("pasteboardItems") func pasteboardItems() -> NSObject { NSMutableArray.empty() }
+    @ObjCMethod("pasteboardItems")
+    func pasteboardItems() -> NSObject {
+        // Snapshot the current owner before copying private formats. A client
+        // can keep this item even after another app takes the clipboard.
+        let text = syncClipboard()
+        let item = NSPasteboardItem()
+        item.strings = strings
+        item.data = payloads
+        if let text, payloads[Constants.NSPasteboardTypeString] == nil {
+            item.strings[Constants.NSPasteboardTypeString] = text
+        }
+        guard !item.strings.isEmpty || !item.data.isEmpty else { return NSMutableArray.empty() }
+        return NSMutableArray.of([item])
+    }
 }
 
 /// NSPasteboardItem: an item's data, by type; strings are what the
