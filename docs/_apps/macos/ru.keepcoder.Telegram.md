@@ -560,6 +560,29 @@ reports:
     level: 2
     source: body
     notes: Margin scrolling exposed the masked draft. Scrolling over Server still failed. AppKit now follows overridden responder links. No sign-in attempted.
+  - pr: 1311
+    date: 2026-12-31
+    perry: "f08c982e"
+    platform: macos
+    cpu: x86_64
+    app_version: "13.5.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "800x700"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: Verified secure draft editing and clip view overrides. Wheel steps over Server still fail to reveal Password. No sign-in attempted.
 ---
 
 The Intel slice of the native macOS download from telegram.org (build
@@ -940,3 +963,30 @@ Running `Scripts/test-telegram.py` with `--secure-draft` on a private
 X11 display passed. Six wheel steps down over the left margin at
 (26, 425) exposed six dots. Two Backspace presses left four. Going
 back and reopening the form cleared the draft. Level 2 remains unchanged.
+
+## Form field visibility in #1311
+
+I tested Telegram 13.5.0 for Intel macOS on a private X11 display
+with networking isolated. Reef lists 13.2.0. I used disposable form
+values and never submitted the proxy settings or signed in.
+
+While tracing the form I found that AppKit's scrollRectToVisible:
+bypassed scrollToPoint: overrides and returned true for requests
+that could not move the clip view. It now skips requests clamped to
+the current position, calls the clip view through Objective-C and
+checks whether the bounds actually moved.
+
+The Intel field_scroll_focus fixture exited 9 on the previous provider.
+It now passes in strict mode, including the case where the clip view
+declines a scroll. Ten related input and window checks also passed.
+
+Scripts/test-telegram.py with --secure-draft passed. Six wheel steps
+over the left margin exposed six password dots. Two Backspace presses
+left four. Going back and reopening the form restored the Username
+and Password placeholders.
+
+A separate run used six wheel steps over Server at (90, 345), spaced
+650 ms apart. Password stayed below the viewport. A diagnostic trace
+showed the text editor inside NSClipView and UnscrollableTextScrollView,
+with the outer form in LoomMediaScrollContainer. The AppKit change
+does not resolve that custom wheel behavior. Level 2 remains unchanged.
