@@ -26,6 +26,27 @@ reports:
     level: 1
     source: body
     notes: Aborts before a window opens while resolving SearchApp.Body. Browsing was not tested.
+  - pr: 1257
+    date: 2026-12-31
+    perry: "a44eefef"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.0.31"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1680x1050"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_TRACE=1"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "LIBGL_ALWAYS_SOFTWARE=1"
+    level: 1
+    source: body
+    notes: The installed runtime still aborts before a window opens. The isolated overlay exports the two HSplitView symbols. Full framework launch unverified.
 ---
 
 ### Intel startup and window style
@@ -46,3 +67,23 @@ An isolated Intel Mach-O object built with test interfaces exported all
 nine symbols. A host test applied the hidden title bar preference to two
 scene items. The full SwiftUI build needs the macOS SDK. Startup with
 the new framework and the appearance of the title bar remain unverified.
+
+### Horizontal split view in #1257
+
+Search 1.0.31 for Intel Mac imports the HSplitView initializer and type
+descriptor. The Intel SwiftUI overlay now lays out equal panes and
+stores divider positions as proportions. A drag is limited to the
+neighboring dividers. Pane minimum sizes and persistence across
+launches are not implemented.
+
+I repeated the offline launch with a fresh profile and the installed
+Swift runtime. It exited with status 134 while resolving SearchApp.Body,
+before a window opened. The installed framework lacks all 11 window
+exports checked by Scripts/test-search-windows.sh. An isolated x86_64
+Mach-O object built with test interfaces exported all 11. This check
+only covers the selected symbols.
+
+On Linux, Scripts/test-search-split.swift passed the split, resize,
+pane count and drag limit checks. The full SwiftUI framework build
+requires Xcode. Actual divider interaction, browser startup with the
+new overlay and web navigation remain unverified.
