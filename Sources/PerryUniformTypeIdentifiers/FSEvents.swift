@@ -82,16 +82,19 @@ private final class FileWatch: @unchecked Sendable {
     // Remember a bounded number of file names during the existing directory
     // scan. Untracked destinations retain the ordinary rename notification.
     private struct KnownFiles {
-        var kinds: [Int32: [String: UInt32]] = [:]
+        // Swift String equality merges canonically equivalent Unicode spellings.
+        // Keep the UTF-8 names distinct just as inotify does on the host.
+        var kinds: [Int32: [[UInt8]: UInt32]] = [:]
         var count = 0
 
         mutating func add(_ name: String, in wd: Int32, kind: UInt32) {
-            guard count < 65536 || kinds[wd]?[name] != nil else { return }
-            if kinds[wd, default: [:]].updateValue(kind, forKey: name) == nil { count += 1 }
+            let key = Array(name.utf8)
+            guard count < 65536 || kinds[wd]?[key] != nil else { return }
+            if kinds[wd, default: [:]].updateValue(kind, forKey: key) == nil { count += 1 }
         }
 
         mutating func remove(_ name: String, in wd: Int32) {
-            if kinds[wd]?.removeValue(forKey: name) != nil { count -= 1 }
+            if kinds[wd]?.removeValue(forKey: Array(name.utf8)) != nil { count -= 1 }
         }
 
         mutating func forget(_ wd: Int32) {
@@ -103,7 +106,7 @@ private final class FileWatch: @unchecked Sendable {
     private let exclusions: [String]
 
     private static func excluded(_ path: String, by exclusions: [String]) -> Bool {
-        exclusions.contains { $0 == "/" || path == $0 || path.hasPrefix($0 + "/") }
+        exclusions.contains { $0 == "/" || path.utf8.elementsEqual($0.utf8) || path.utf8.starts(with: ($0 + "/").utf8) }
     }
 
     private static func addTree(_ path: String, fd: Int32, to roots: inout [Int32: String], files: inout KnownFiles?, excluding exclusions: [String], discovered: Batch? = nil) {
@@ -151,7 +154,7 @@ private final class FileWatch: @unchecked Sendable {
 
     private func removeTree(_ path: String, fd: Int32) {
         let prefix = path + "/"
-        for (wd, directory) in roots where directory == path || directory.hasPrefix(prefix) {
+        for (wd, directory) in roots where directory.utf8.elementsEqual(path.utf8) || directory.utf8.starts(with: prefix.utf8) {
             files?.forget(wd)
             roots[wd] = nil
             _ = inotify_rm_watch(fd, wd)
@@ -236,7 +239,8 @@ private final class FileWatch: @unchecked Sendable {
             }
             // A parent scan may have installed this watch and reported
             // the child while its own create notification was queued.
-            if fileEvents, isDirectory, mask & IN_CREATE != 0, roots.values.contains(fullPath) { continue }
+            if fileEvents, isDirectory, mask & IN_CREATE != 0,
+               roots.values.contains(where: { $0.utf8.elementsEqual(fullPath.utf8) }) { continue }
             // Queue the parent before any children discovered during registration.
             defer {
                 if isDirectory, mask & (IN_MOVED_TO | IN_CREATE) != 0 {
@@ -256,7 +260,7 @@ private final class FileWatch: @unchecked Sendable {
                 let filename = String(cString: name)
                 // Removed names can no longer be inspected. Keep the type from
                 // the scan or last arrival, including for the old side of a rename.
-                let previous = files?.kinds[event.wd]?[filename]
+                let previous = files?.kinds[event.wd]?[Array(filename.utf8)]
                 flags = previous ?? flags
                 if mask & (IN_DELETE | IN_MOVED_FROM) != 0 {
                     files?.remove(filename, in: event.wd)
