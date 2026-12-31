@@ -69,7 +69,7 @@ final class MenuView: NSView {
         var text = ""
         let control = mask & ModifierFlags.control != 0
         if control { text += "Ctrl+" }
-        if mask & ModifierFlags.command != 0 { text += control ? "Super+" : "Ctrl+" }
+        if mask & ModifierFlags.command != 0 { text += (control || !MenuBar.controlAsCommand) ? "Super+" : "Ctrl+" }
         if mask & ModifierFlags.option != 0 { text += "Alt+" }
         var key = item.keyEquivalent
         // An uppercase letter is typed with shift.

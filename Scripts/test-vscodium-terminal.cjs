@@ -1,0 +1,44 @@
+// ELECTRON_RUN_AS_NODE=1 perry /path/to/VSCodium.app/Contents/MacOS/VSCodium /absolute/path/to/test-vscodium-terminal.cjs
+// Exercise the Intel bundle's node-pty and spawn-helper with a local Bash.
+const fs = require('node:fs');
+const path = require('node:path');
+const pty = require(path.resolve(path.dirname(process.execPath), '../Resources/app/node_modules.asar/node-pty'));
+const home = fs.realpathSync(require('node:os').tmpdir());
+fs.accessSync('/bin/bash', fs.constants.X_OK);
+const shell = pty.spawn('/bin/bash', ['--noprofile', '--norc'], {
+    cwd: home, cols: 74, rows: 24,
+    env: {HOME: home, PATH: '/usr/bin:/bin', TERM: 'dumb', PS1: 'ready> '}
+});
+
+let output = '';
+let step = 0;
+const timeout = setTimeout(() => {
+    console.error('Terminal timed out at step', step, output);
+    process.exitCode = 1;
+    shell.kill();
+}, 10000);
+
+shell.onData(data => {
+    output += data;
+    if (step === 0 && output.includes('ready> ')) {
+        step++;
+        shell.write('[[ $- == *m* ]] || exit 11; stty size\r');
+    } else if (step === 1 && output.includes('\r\n24 74\r\n')) {
+        step++;
+        shell.resize(92, 31);
+        shell.write("stty size; sh -c 'echo running; exec sleep 30'\r");
+    } else if (step === 2 && output.includes('\r\nrunning\r\n')) {
+        step++;
+        shell.write('\x03');
+        shell.write('exit "$(( $? == 130 ? 0 : 12 ))"\r');
+    }
+});
+shell.onExit(({exitCode, signal}) => {
+    clearTimeout(timeout);
+    if (exitCode || signal || step !== 3 || !output.includes('\r\n31 92\r\n')) {
+        console.error({exitCode, signal, step, output});
+        process.exitCode = 1;
+    } else {
+        console.log('PASS Bash job control, resize from 24x74 to 31x92 and Ctrl-C');
+    }
+});

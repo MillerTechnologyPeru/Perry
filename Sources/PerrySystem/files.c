@@ -433,6 +433,8 @@ static const char *const host_only_paths[] = {
     "/Applications/blackra1n.app", "/Applications/Icy.app",
 };
 
+uint32_t darwin_dyld_get_active_platform(void) DARWIN_SYMBOL(dyld_get_active_platform);
+
 /// Whether `path` is one of the host-only paths, or a file inside one: an
 /// exact match, or the path continues after the entry with a '/'.
 static bool perry_path_hidden(const char *path) {
@@ -445,8 +447,16 @@ static bool perry_path_hidden(const char *path) {
         return false;
     for (size_t i = 0; i < sizeof(host_only_paths) / sizeof(host_only_paths[0]); i++) {
         size_t length = strlen(host_only_paths[i]);
-        if (strncmp(path, host_only_paths[i], length) == 0 && (path[length] == '\0' || path[length] == '/'))
-            return true;
+        if (strncmp(path, host_only_paths[i], length) != 0 || (path[length] && path[length] != '/'))
+            continue;
+        // Mac terminal applications check their shell before spawning it.
+        // On merged-/usr systems realpath also visits the /usr/bin alias.
+        if (darwin_dyld_get_active_platform() == 1 && // PLATFORM_MACOS
+            (!strcmp(path, "/bin/bash") || !strcmp(path, "/usr/bin/bash") ||
+             !strcmp(path, "/bin/sh") || !strcmp(path, "/usr/bin/sh") ||
+             !strcmp(path, "/bin/zsh") || !strcmp(path, "/usr/bin/zsh")))
+            return false;
+        return true;
     }
     return false;
 }

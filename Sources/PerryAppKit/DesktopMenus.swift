@@ -51,7 +51,9 @@ enum DesktopMenus {
 
     nonisolated(unsafe) private static var service: DesktopMenuService?
     nonisolated(unsafe) private static var mapping = DesktopMenuMapping(
-        commandKey: DesktopMenuMapping.commandKey(forDesktop: getenv("XDG_CURRENT_DESKTOP").map { String(cString: $0) }))
+        commandKey: MenuBar.controlAsCommand
+            ? DesktopMenuMapping.commandKey(forDesktop: getenv("XDG_CURRENT_DESKTOP").map { String(cString: $0) })
+            : .super)
     /// The menu last served.
     nonisolated(unsafe) private static var served: DBusMenuItem?
     /// Whether the first look at the menu bar's presence was waited for.

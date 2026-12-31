@@ -22,6 +22,10 @@ import PerryObjCInterop
 // PERRY_APPKIT_MENUBAR=off leaves the menu out.
 
 enum MenuBar {
+    // Terminal views need Control-C and other control characters even
+    // when a Command shortcut with the same letter is enabled.
+    static let controlAsCommand = getenv("PERRY_APPKIT_CONTROL_AS_COMMAND").map { String(cString: $0) != "off" } ?? true
+
     static var enabled: Bool { getenv("PERRY_APPKIT_MENUBAR").map { String(cString: $0) != "off" } ?? true }
 
     /// The main menu, if the app has one.
@@ -122,7 +126,7 @@ enum MenuBar {
         defer { handlingKeys.remove(event.objcObject) }
         if !DesktopMenus.shownByDesktop { adapt(main) }
         var modifiers = event.modifierFlags & significant
-        let mappedControl = modifiers & ModifierFlags.control != 0 && modifiers & ModifierFlags.command == 0
+        let mappedControl = controlAsCommand && modifiers & ModifierFlags.control != 0 && modifiers & ModifierFlags.command == 0
         if mappedControl {
             modifiers = (modifiers & ~ModifierFlags.control) | ModifierFlags.command
         }
