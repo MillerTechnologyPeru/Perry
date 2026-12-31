@@ -8,6 +8,7 @@ import PerryObjCInterop
 
 @ObjCWrapper("NSDictionary")
 class NSDictionary: NSObject {
+    @ObjCClassMethod("dictionary") static func empty() -> NSDictionary
     @ObjCClassMethod("dictionaryWithObject:forKey:") static func make(object: NSObject, key: String) -> NSDictionary
 }
 
