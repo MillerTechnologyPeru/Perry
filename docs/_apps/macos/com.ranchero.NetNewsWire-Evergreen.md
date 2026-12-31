@@ -395,6 +395,32 @@ reports:
     level: 4
     source: body
     notes: With the flat runtime and a local effective icon bridge, Preferences showed labeled panes and local account details. Toolbar icons remain blank and the Name field is clipped.
+  - pr: 1274
+    date: 2026-12-31
+    perry: "ab658119"
+    platform: macos
+    cpu: x86_64
+    app_version: "7.2.1"
+    hardware: x86_64 cloud VM
+    resolution: "1600x1000"
+    os: Debian 13
+    env:
+      - "PERRY_SWIFT_RUNTIME=/workspace/omflat"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_URL_TRACE=1"
+      - "NO_PROXY=127.0.0.1,192.0.2.1"
+      - "GSETTINGS_SCHEMA_DIR=<GTK 4 schema directory>"
+      - "GSETTINGS_BACKEND=memory"
+      - "GSK_RENDERER=cairo"
+    level: 4
+    source: body
+    notes: Rename and New Folder sheets share the parent menu. The renamed feed, empty folder and cached stories survived restart. Uses the flat runtime and local icon bridge.
 ---
 
 The earlier x86_64 runs use the release from GitHub, a universal binary, in the
@@ -588,3 +614,13 @@ The Intel scroll_toolbar_overlap fixture failed at check 11 before
 the change. It now passes when switching between icon-only, labeled
 and default modes. The hosting_text_baselines fixture reproduced
 the missing selector and now passes with two heights and a nontext view.
+
+## Rename and New Folder in #1274
+
+I used the Intel slice of NetNewsWire 7.2.1 with the flat Swift runtime and the local effective icon bridge described in #1249. A private HTTP server supplied one RSS feed containing three articles. The Rename and New Folder sheets each displayed a second File, Edit, View, Go, Article and Help menu. Rename measured 424 × 142 pixels.
+
+With the updated provider I opened the contextual menu for Local news and chose Rename. The sheet measured 424 × 116 pixels and the parent kept its menu. I changed the name to Riverside Daily and pressed Return. File → New Folder also opened without a duplicate menu. I entered City Desk and confirmed with Return.
+
+The saved OPML contained the original feed URL with the new title and an empty City Desk folder. I reopened a copy of the saved profile with an empty server directory. Both names remained in the sidebar. Opening “Riverside trail opens on Friday” displayed the cached article and reduced the unread count from three to two. The folder and feed were siblings. Dragging the feed into the folder did not move it in the earlier run.
+
+The extended Intel full-screen menu fixture failed at check 9 before the fix and passed afterward, including redisplaying the sheet as an independent window with its own menu. The tab drag, indexed menu and toolbar overlap fixtures passed in strict mode.
