@@ -182,3 +182,20 @@ enum Signing {
         return nil
     }()
 }
+
+@ObjCWrapper("NSURL")
+final class SecurityURL: NSObject {
+    @ObjCMethod("isFileURL") func isFileURL() -> Bool
+}
+
+/// Perry opens bundles in place. Its file URLs are never relocated by
+/// macOS App Translocation. The return value reports query success.
+@c(_SecTranslocateIsTranslocatedURL)
+public func SecTranslocateIsTranslocatedURL(_ path: UnsafeMutableRawPointer?,
+                                           _ translocated: UnsafeMutablePointer<Bool>?,
+                                           _ error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Bool {
+    guard let path, let translocated,
+          let url = NSObject(objCArgument: path).as(SecurityURL.self), url.isFileURL() else { return false }
+    translocated.pointee = false
+    return true
+}

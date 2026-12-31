@@ -4,8 +4,8 @@ import PerryObjCInterop
 // Mac apps' alone: armv7 runs only iOS apps, so it has none of this.
 #if !arch(arm)
 // Live file events for run-loop and dispatch clients using the C string path format.
-// Watches cover each named object and immediate directory entries. Recursive
-// watches, history and device-relative paths are unsupported.
+// Directory watches include descendants without following directory symlinks.
+// History and device-relative paths are unsupported.
 import Dispatch
 
 private typealias Pointer = UnsafeMutableRawPointer
@@ -72,7 +72,38 @@ private final class FileWatch: @unchecked Sendable {
     let destination: Destination
     weak var stream: EventStream?
     let source: DispatchSourceRead
-    let roots: [Int32: String]
+    private var roots: [Int32: String]
+    private static let mask = IN_CREATE | IN_DELETE | IN_MODIFY | IN_ATTRIB | IN_MOVED_FROM | IN_MOVED_TO | IN_MOVE_SELF | IN_DELETE_SELF
+    // Bound the per-stream share of the user's inotify watch quota.
+    private static let directoryLimit = 4096
+
+    private static func addTree(_ path: String, fd: Int32, to roots: inout [Int32: String]) {
+        var pending = [path]
+        while let directory = pending.popLast(), roots.count < Self.directoryLimit {
+            let wd = inotify_add_watch(fd, directory, UInt32(Self.mask | IN_ONLYDIR | IN_DONT_FOLLOW))
+            guard wd >= 0, roots[wd] == nil else { continue }
+            roots[wd] = directory
+            guard let entries = opendir(directory) else { continue }
+            defer { closedir(entries) }
+            let prefix = directory.hasSuffix("/") ? directory : directory + "/"
+            while roots.count + pending.count < Self.directoryLimit, let entry = readdir(entries) {
+                let kind = entry.pointee.d_type
+                guard kind == DT_DIR || kind == DT_UNKNOWN else { continue }
+                let name = withUnsafePointer(to: &entry.pointee.d_name) {
+                    $0.withMemoryRebound(to: CChar.self, capacity: 256) { String(cString: $0) }
+                }
+                if name != "." && name != ".." { pending.append(prefix + name) }
+            }
+        }
+    }
+
+    private func removeTree(_ path: String, fd: Int32) {
+        let prefix = path + "/"
+        for (wd, directory) in roots where directory == path || directory.hasPrefix(prefix) {
+            roots[wd] = nil
+            _ = inotify_rm_watch(fd, wd)
+        }
+    }
     let fileEvents: Bool
 
     private func inputSource(_ name: String) {
@@ -84,15 +115,16 @@ private final class FileWatch: @unchecked Sendable {
     init?(_ stream: EventStream, _ destination: Destination) {
         let fd = inotify_init1(Int32(IN_NONBLOCK | IN_CLOEXEC))
         guard fd >= 0 else { return nil }
-        let mask = IN_CREATE | IN_DELETE | IN_MODIFY | IN_ATTRIB | IN_MOVED_FROM | IN_MOVED_TO | IN_MOVE_SELF | IN_DELETE_SELF
         var roots = [Int32: String]()
         for path in stream.paths where path.hasPrefix("/") {
-            let wd = inotify_add_watch(fd, path, UInt32(mask))
+            Self.addTree(path, fd: fd, to: &roots)
+            // An explicitly requested root can also be a regular file.
+            let wd = inotify_add_watch(fd, path, UInt32(Self.mask))
             if wd >= 0 { roots[wd] = path }
         }
         guard !roots.isEmpty else { close(fd); return nil }
-        self.fileEvents = stream.fileEvents
         self.roots = roots
+        self.fileEvents = stream.fileEvents
         self.stream = stream
         self.destination = destination
         source = DispatchSource.makeReadSource(fileDescriptor: fd)
@@ -128,17 +160,23 @@ private final class FileWatch: @unchecked Sendable {
             offset += Int(event.len)
             guard offset <= size else { break }
             if mask & IN_Q_OVERFLOW != 0 {
-                for root in roots.values { batch.changes.append((root, 0x5)) } // MustScanSubDirs | KernelDropped
+                for root in stream?.paths ?? [] { batch.changes.append((root, 0x5)) } // MustScanSubDirs | KernelDropped
                 continue
             }
-            guard var path = roots[event.wd], mask & IN_IGNORED == 0 else { continue }
+            if mask & IN_IGNORED != 0 { roots[event.wd] = nil; continue }
+            guard var path = roots[event.wd] else { continue }
+            let child = event.len > 0 ? (path.hasSuffix("/") ? "" : "/") + String(cString: name) : ""
+            if mask & IN_ISDIR != 0, !child.isEmpty {
+                if mask & (IN_MOVED_FROM | IN_DELETE) != 0 { removeTree(path + child, fd: fd) }
+                if mask & (IN_MOVED_TO | IN_CREATE) != 0 { Self.addTree(path + child, fd: fd, to: &roots) }
+            }
             // Without FileEvents the client rescans the watched directory.
             if !fileEvents {
                 if !path.hasSuffix("/") { path += "/" }
                 batch.changes.append((path, 0))
                 continue
             }
-            if event.len > 0 { path += (path.hasSuffix("/") ? "" : "/") + String(cString: name) }
+            path += child
             var flags: UInt32 = mask & IN_ISDIR != 0 ? 0x20000 : 0x10000
             if mask & IN_CREATE != 0 { flags |= 0x100 }
             if mask & (IN_DELETE | IN_DELETE_SELF) != 0 { flags |= 0x200 }

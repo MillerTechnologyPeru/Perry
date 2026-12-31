@@ -47,6 +47,27 @@ reports:
     level: 4
     source: body
     notes: Opened without font mounts or an update configuration. Saved, reopened and reloaded an external replacement on focus. The Security translocation query still needs permissive handling in this isolated test.
+  - pr: 1234
+    date: 2026-12-31
+    perry: "3bc17393"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.3.1030"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_METAL=1"
+      - "LP_NUM_THREADS=2"
+    level: 4
+    source: body
+    notes: Winc opens with default error handling. Project folders reload nested changes while focused. Standalone files can stay stale until focus changes.
 ---
 
 The x86_64 macOS editor ran under Xvfb. Its font search uses fixed system paths. The test session mapped DejaVu Sans and DejaVu Sans Mono to `/System/Library/Fonts/SFNS.ttf` and `/System/Library/Fonts/SFNSMono.ttf` respectively inside bubblewrap. Without those fonts Winc exited before drawing.
@@ -76,3 +97,24 @@ on disk changed the line to `River walk and pine`. The editor still showed
 the old text after four seconds. Moving focus away and back displayed
 the replacement and a reload message. I appended ` trees` and saved.
 The file matched `River walk and pine trees` plus a newline byte for byte.
+
+## Project file watching in #1234
+
+Intel Winc 0.3.1030 opened offline with default error handling after
+Perry implemented the Security query for app translocation. The previous
+build stopped at that call. Both runs used the same local app bundle.
+
+In a project, replacing example.txt on disk updated the focused tab.
+The sidebar reflected a new file, a rename and removal. Appending
+“ trees” and pressing Command-S saved the expected bytes. When launched
+with a standalone file, Winc still showed the original text six seconds
+after an external replacement.
+
+Previously, a folder created under the project missed changes to its
+contents. With recursive watches, editing Notes/item.txt updated the
+open tab and adding other.txt updated the sidebar without switching
+focus. After renaming Notes to Reference, the sidebar showed new files
+under Reference. The open tab's breadcrumb still said Notes.
+
+Perry limits recursive discovery to 4,096 watches per stream and skips
+directory symlinks during traversal. The test used a small local tree.
