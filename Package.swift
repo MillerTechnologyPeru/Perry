@@ -121,6 +121,7 @@ let package = Package(
         .library(name: "PerryLocalAuthentication", type: .dynamic, targets: ["PerryLocalAuthentication"]),
         .library(name: "PerryPushKit", type: .dynamic, targets: ["PerryPushKit"]),
         .library(name: "PerryCoreSpotlight", type: .dynamic, targets: ["PerryCoreSpotlight"]),
+        .library(name: "PerryPreferencePanes", type: .dynamic, targets: ["PerryPreferencePanes"]),
         .library(name: "PerryGameKit", type: .dynamic, targets: ["PerryGameKit"]),
         .library(name: "PerryGameController", type: .dynamic, targets: ["PerryGameController"]),
         // MediaPlayer, with no media library and no movies.
@@ -720,6 +721,11 @@ let package = Package(
         // VideoToolbox's functions and keys, with no video codecs.
         .target(
             name: "PerryVideoToolbox",
+            dependencies: ["PerryInterface", "PerryObjCInterop"],
+            plugins: ["PerryProviderPlugin"]
+        ),
+        .target(
+            name: "PerryPreferencePanes",
             dependencies: ["PerryInterface", "PerryObjCInterop"],
             plugins: ["PerryProviderPlugin"]
         ),
