@@ -109,6 +109,28 @@ int main(void) {
     press(field, @"?", NO);
     if (![[field stringValue] isEqualToString:@"e\u0301a?😀"]) return 26;
 
+    // Internal apostrophes join a word. Quotation marks at its edges do not.
+    [field setStringValue:@"team don't"];
+    press(field, @"\uF701", NO);
+    sendKey(field, left, option | NSEventModifierFlagShift);
+    press(field, @"meeting", NO);
+    if (![[field stringValue] isEqualToString:@"team meeting"]) return 27;
+    [field setStringValue:@"l’e\u0301cole 😀"];
+    press(field, @"\uF700", NO);
+    sendKey(field, @"\uF728", option);
+    if (![[field stringValue] isEqualToString:@" 😀"]) return 28;
+    [field setStringValue:@"'can't'"];
+    press(field, @"\uF700", NO);
+    press(field, right, NO);
+    sendKey(field, right, option | NSEventModifierFlagShift);
+    press(field, @"can", NO);
+    if (![[field stringValue] isEqualToString:@"'can'"]) return 29;
+    [field setStringValue:@"😀 'we’re'"];
+    press(field, @"\uF701", NO);
+    press(field, left, NO);
+    sendKey(field, @"\x7f", option);
+    if (![[field stringValue] isEqualToString:@"😀 ''"]) return 30;
+
     NSSecureTextField *secure = [NSSecureTextField new];
     [secure setEditable:YES];
     [secure setStringValue:@"private input"];
