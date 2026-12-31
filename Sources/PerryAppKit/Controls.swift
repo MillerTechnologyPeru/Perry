@@ -884,6 +884,7 @@ open class NSTextField: NSControl {
         edited = false
         // Keyboard focus selects the field contents for replacement.
         selectionAnchor = App.shared?.currentEvent?.type == .keyDown ? 0 : nil
+        _ = scrollRectToVisible(bounds)
         setNeedsDisplay(true)
         return true
     }
