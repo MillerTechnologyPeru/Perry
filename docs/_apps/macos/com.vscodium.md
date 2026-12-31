@@ -1298,6 +1298,34 @@ reports:
     level: 3
     source: body
     notes: Parcel reports imported empty folders and their first files. Startup and equal-size save conflicts remain open.
+  - pr: 1317
+    date: 2026-12-31
+    perry: "9078f510"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_CONTROL_AS_COMMAND=off"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+    level: 3
+    source: body
+    notes: FSEvents now identifies live symbolic links during creation, rename and removal. Startup and equal-size save conflicts remain open.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -2365,3 +2393,33 @@ when opened, so the separate Parcel check isolates the notification fix.
 
 Level 3 remains unchanged. Startup and file opening can stall.
 Direct Save over an equal-size external edit can still lose that edit.
+
+### Live symbolic links in #1317
+
+Intel VSCodium 1.143.17232 uses FSEvents through Parcel. Links found
+during a directory scan had the correct type, but a link created in
+an already watched directory had the regular file flag. Perry now uses
+lstat on arrival and remembers the item type for the old name when a
+link moves or disappears. It does not watch the link target.
+
+The Intel fsevents_import_link fixture exited 6 before the change.
+It passed three times in strict mode after the change, checking the
+link flag on creation, both sides of a rename and removal. Writes in
+the external directory produced no events through either link.
+The fsevents_runloop regression test also passed three times.
+
+Run Scripts/test-vscodium-watcher.cjs with the Intel app executable
+and ELECTRON_RUN_AS_NODE=1. All ten Parcel checks passed three times,
+including creation and deletion of direct.txt with the target intact.
+The native fixture checks type flags that Parcel does not expose.
+
+The cache still holds at most 65,536 names per stream. A link that
+disappears before inspection or falls outside the cache can still
+be reported as a regular file on removal.
+
+Scripts/test-vscodium.py --explorer passed with a fresh offline profile
+on a private 1280×800 X11 display. After the external reload, imported
+link and empty folder checks, I added path.txt pointing to lake.txt in
+the open Atlas folder. Explorer displayed the link and selecting it
+opened path.txt with the target text “Birch”. Level 3 remains unchanged
+because startup stalls and equal-size save conflicts remain unresolved.

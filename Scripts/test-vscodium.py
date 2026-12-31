@@ -246,7 +246,10 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
             (atlas / "Valley" / "river.txt").write_text("Waterfall\n")
             open_row("new-child", "river.txt")
             wait_for("new child contents", lambda: "waterfall" in screen_text("river"), 60)
-            print("PASS Explorer import, external reload, symlink navigation and new file in empty folder")
+            (atlas / "path.txt").symlink_to("lake.txt")
+            open_row("direct", "path.txt")
+            wait_for("direct link contents", lambda: "birch" in screen_text("birch"), 60)
+            print("PASS Explorer import, external reload, new file in empty folder and imported and live links")
             return
 
         if plain:

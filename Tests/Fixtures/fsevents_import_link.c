@@ -6,14 +6,26 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-static char imported[256], shortcut[256], empty[256];
-static int links, directories, unexpected;
+static char imported[256], shortcut[256], empty[256], direct[256], moved[256];
+static int links, created, movedFrom, movedTo, removed, directories, unexpected;
 
 static void changed(ConstFSEventStreamRef stream, void *info, size_t count, void *paths,
                     const FSEventStreamEventFlags flags[], const FSEventStreamEventId ids[]) {
     for (size_t i = 0; i < count; ++i) {
         const char *path = ((char **)paths)[i];
         if (!strcmp(path, imported)) continue;
+        if (!strcmp(path, direct) || !strcmp(path, moved)) {
+            if (!(flags[i] & kFSEventStreamEventFlagItemIsSymlink) ||
+                (flags[i] & (kFSEventStreamEventFlagItemIsFile | kFSEventStreamEventFlagItemIsDir)))
+                unexpected = 1;
+            if (flags[i] & kFSEventStreamEventFlagItemCreated) ++created;
+            if (flags[i] & kFSEventStreamEventFlagItemRenamed) {
+                if (!strcmp(path, direct)) ++movedFrom;
+                else ++movedTo;
+            }
+            if (flags[i] & kFSEventStreamEventFlagItemRemoved) ++removed;
+            continue;
+        }
         if (!strcmp(path, empty)) {
             if (!(flags[i] & kFSEventStreamEventFlagItemIsDir) ||
                 !(flags[i] & kFSEventStreamEventFlagItemCreated) ||
@@ -59,11 +71,22 @@ int main(void) {
     if (!FSEventStreamStart(stream) || rename(staged, imported)) return 4;
     for (int i = 0; i < 20 && (!links || !directories); ++i)
         CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, 1);
+    snprintf(direct, sizeof(direct), "%s/direct", project);
+    if (symlink(target, direct)) return 7;
+    for (int i = 0; i < 20 && !created; ++i)
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, 1);
     // A write through the real directory must not appear under shortcut.
     FILE *file = fopen(outside, "w");
     if (!file || write(fileno(file), "x", 1) != 1) return 5;
     fclose(file);
     CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.25, 0);
+    snprintf(moved, sizeof(moved), "%s/moved", project);
+    if (rename(direct, moved)) return 8;
+    for (int i = 0; i < 20 && (!movedFrom || !movedTo); ++i)
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, 1);
+    if (unlink(moved)) return 9;
+    for (int i = 0; i < 20 && !removed; ++i)
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, 1);
     FSEventStreamStop(stream);
     FSEventStreamUnscheduleFromRunLoop(stream, loop, kCFRunLoopDefaultMode);
     FSEventStreamInvalidate(stream);
@@ -75,5 +98,6 @@ int main(void) {
     rmdir(project);
     rmdir(target);
     rmdir(base);
-    return links == 1 && directories == 1 && !unexpected ? 0 : 6;
+    return links == 1 && directories == 1 && created == 1 && movedFrom == 1 &&
+           movedTo == 1 && removed == 1 && !unexpected ? 0 : 6;
 }
