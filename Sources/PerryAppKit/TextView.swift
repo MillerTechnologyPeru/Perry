@@ -1750,6 +1750,8 @@ open class NSTextView: NSText {
     @ObjCMethod("moveToEndOfDocument:") func moveToEndOfDocument(_ s: NSObject?) { moveInsertionPoint(to: Int.max) }
     @ObjCMethod("moveLeftAndModifySelection:") func moveLeftExtending(_ s: NSObject?) { moveInsertionPoint(to: steppedOneCharacter(left: true), extending: true) }
     @ObjCMethod("moveRightAndModifySelection:") func moveRightExtending(_ s: NSObject?) { moveInsertionPoint(to: steppedOneCharacter(left: false), extending: true) }
+    @ObjCMethod("moveBackwardAndModifySelection:") func moveBackwardExtending(_ s: NSObject?) { moveLeftExtending(s) }
+    @ObjCMethod("moveForwardAndModifySelection:") func moveForwardExtending(_ s: NSObject?) { moveRightExtending(s) }
     @ObjCMethod("moveUpAndModifySelection:") func moveUpExtending(_ s: NSObject?) { moveInsertionPoint(to: vertical(-1), extending: true) }
     @ObjCMethod("moveDownAndModifySelection:") func moveDownExtending(_ s: NSObject?) { moveInsertionPoint(to: vertical(1), extending: true) }
     @ObjCMethod("moveWordLeftAndModifySelection:") func moveWordLeftExtending(_ s: NSObject?) { moveInsertionPoint(to: word(from: movingEnd, forward: false), extending: true) }
@@ -2328,8 +2330,12 @@ open class NSTextView: NSText {
         case 0x9: action = shift ? "insertBacktab:" : "insertTab:"
         case 0x19: action = "insertBacktab:"
         default:
-            if KeyBindings.command(keyCode: event.keyCode, flags: flags) == "transpose:" {
-                action = "transpose:"
+            // Control bindings are identified by key code even when the
+            // event carries a control character instead of the letter.
+            if flags & ModifierFlags.control != 0, !option, !command,
+               let binding = KeyBindings.command(keyCode: event.keyCode, flags: flags),
+               Send.responds(objcObject, binding) {
+                action = binding
             }
         }
         if let action {

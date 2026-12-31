@@ -387,6 +387,31 @@ reports:
     level: 2
     source: body
     notes: Up moves to the beginning of the country code field and Shift-Down selects through the end. Tested offline without submitting a number.
+  - pr: 1246
+    date: 2026-12-31
+    perry: "abec6d8c"
+    platform: macos
+    cpu: x86_64
+    app_version: "13.5.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "800x700"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_APPKIT_CONTROL_AS_COMMAND=off"
+    level: 2
+    source: body
+    notes: Control-B and Control-D corrected a hostname. Tab advanced to Port and Username. Inactive fields still showed carets. Tested offline without saving a proxy.
 ---
 
 The Intel slice of the native macOS download from telegram.org (build
@@ -621,3 +646,26 @@ leaves +97 after Telegram reformats the field.
 
 The form still showed Invalid Country Code. No number was submitted.
 Sign-in and messaging remain untested.
+
+### Keyboard editing in Add Proxy (#1246)
+
+This test used an offline Intel build and a disposable profile. Open
+the phone form, wait for the transition to finish and choose Proxy
+Settings → Add Proxy. Type `example.invalidx` in the SOCKS5 server
+field. Press Control-B to move before the trailing x and Control-D
+to delete it. Control was kept separate from Command for this test.
+
+The Intel text_view_control fixture stopped at check 2 before the
+change. With the patch, the text view handles Control-B and Control-F,
+extends or shrinks a selection with Shift and deletes forward with
+Control-D. The test covers both a surrogate pair and a combining accent.
+
+Before the fix the hostname became `example.invalidxbd`. The same
+keystrokes now leave `example.invalid`. Tab moved to Port and then to
+Username. The three rows retained the corrected hostname, 8080 and
+sample. Previous rows still showed a caret after focus moved.
+
+Two earlier runs with Cairo and a shorter wait timed out opening
+Proxy Settings. The successful runs used the default renderer and
+waited nine seconds after the phone form appeared. No proxy was
+saved or used. Sign-in and messaging remain untested.
