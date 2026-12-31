@@ -1127,6 +1127,35 @@ reports:
     level: 3
     source: body
     notes: Compare Active File with Saved showed the restored draft and an equal-size external edit without changing disk bytes. The first run timed out waiting for a backup.
+  - pr: 1292
+    date: 2026-12-31
+    perry: "713080a5"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_CONTROL_AS_COMMAND=off"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "<notes.txt>"
+    level: 3
+    source: body
+    notes: The offline editor copied a complete UTF-8 draft to X11. Separate recovery runs timed out before rendering or backing up. Mach transfer tests passed, but startup stalls remain.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -2025,3 +2054,40 @@ The comparison showed Lake on the left and Plan, Draft and Reviewed
 on the right. The replacement stayed byte-for-byte intact after
 relaunch and comparison. This check never sends Save. Startup and
 backup stalls and the ordinary Save risk keep the rating at level 3.
+
+### VSCodium helper startup and backup recovery in #1292
+
+On Intel VSCodium 1.143.17232, run `Scripts/test-vscodium.py` with
+`--recover --revise --changed-on-disk` on a private 1280×800 display.
+The test uses an isolated network namespace and a disposable profile.
+Before the patch one launch rendered the dirty tab but never produced
+a complete backup in 90 seconds. An instrumented retry logged 30 Mach
+receive-right transfers across startup and relaunch, each involving
+one port. That retry saved both backup revisions but timed out waiting
+for the restored tab.
+
+Perry previously redirected a port before the transfer succeeded.
+It also shared a 64-message buffer across every port in one transfer.
+The new Intel fixture sends two receive rights with 40 messages each,
+then attempts another handoff after the recipient exits. Before the
+change the receiver timed out on the second queue (exit 6) and the
+sender lost its queued message on failure (exit 18). Three patched
+runs delivered all 80 messages in order and retained the unsent queue.
+Bootstrap lifetime and Mach memory entry checks also passed.
+
+The first patched run shared CPUs 0 and 1 with another editor and
+timed out waiting for the initial document.
+A fresh profile on CPUs 2 and 3 reached the editor and displayed Draft
+with an unsaved badge. No complete UTF-8 backup appeared within 90 seconds,
+so the test stopped before interrupting the editor or replacing notes.txt.
+
+The transfer tests cover two specific IPC failures. The trace did not
+show a multi-port transfer or failed send in VSCodium. The cause of the
+startup stalls remains open. The equal-size overwrite risk from #1195
+also remains.
+
+A separate patched launch with `--copy-draft` on CPUs 0 and 1 passed.
+Command-A and Command-C copied all three lines (Plan, Café and Draft)
+to a separate X11 clipboard reader without changing the original file.
+Copy to a separate document and verify the contents before closing an
+editor that has stalled. The unsaved badge alone does not confirm a backup.
