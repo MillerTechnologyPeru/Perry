@@ -110,6 +110,27 @@ reports:
     level: 1
     source: body
     notes: The isolated object exports all 28 selected imports including Canvas. The installed runtime still aborts before opening a window.
+  - pr: 1288
+    date: 2026-12-31
+    perry: "91e571b5"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.0.31"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1440x900"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_TRACE=1"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "LIBGL_ALWAYS_SOFTWARE=1"
+    level: 1
+    source: body
+    notes: The installed runtime stopped at SearchApp.Body. An isolated object matched all 30 selected imports including both CommandMenu symbols. No visible window.
 ---
 
 ### Intel startup and window style
@@ -211,3 +232,30 @@ With the installed Intel runtime an offline launch still aborted with
 status 134 while resolving SearchApp.Body. The installed SwiftUI binary
 lacks all 28 selected exports. The screenshot shows terminal diagnostics.
 No Search window opened and in-app rendering remains unverified.
+
+### Mac command menus in #1288
+
+Search 1.0.31 imports the CommandMenu type descriptor and the
+initializer taking a localized string key. The macOS overlay now
+creates a top-level command group. It keeps the title as Text until
+the menu bar resolves it and preserves the placement identifier
+across reads of the same menu's body.
+
+I launched the Intel binary offline on a fresh profile. The installed
+runtime still aborted with status 134 while resolving SearchApp.Body.
+No browser window appeared. This run does not isolate the cause of
+the failure.
+
+Run `Scripts/test-search-windows.sh Search.app SwiftUI.framework/SwiftUI`
+to check the 30 selected imports. The installed framework lacked all
+30. An isolated Intel Mach-O object with test interfaces exported all
+30. Both staging patches applied without fuzz and the Swift frontend
+parsed all 53 staged compatibility files for Intel macOS.
+
+A host simulation using Perry's command operation and stand-in views
+checked that localized keys and literal titles remained distinct, two
+menus with the same title kept separate content, and resolving the
+same menu again preserved its placement without rebuilding content.
+The Xcode SDK was unavailable. The full framework build and visible
+menu behavior in Search remain unverified. The screenshot shows the
+terminal diagnostics and checks.
