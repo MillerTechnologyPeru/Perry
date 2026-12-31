@@ -14,6 +14,7 @@ Use --paste-draft with tkinter to paste external UTF-8 text and check the saved 
 Add --vscode to --paste-draft for Visual Studio Code 1.150.0, including undo and redo.
 Use --copy-draft on a private display with tkinter to verify UTF-8 copy without saving.
 Use --recover to interrupt the editor with a backed-up dirty tab and save its restored text after a fresh launch.
+Add --changed-on-disk to --recover to compare an equal-size replacement without saving.
 Add --revise to --recover to check a second edit replaces the first backup.
 Use --explorer on a 1280x800 display to import a folder and check live file changes.
 Use --screenshots DIR to keep the captured editor windows.
@@ -81,7 +82,7 @@ def conflict_panes(path):
 
 def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plain_text=False, compare=False,
                  same_size=False, recover=False, compare_saved=False, copy_draft=False, paste_draft=False, vscode=False,
-                 explorer=False, revise=False):
+                 explorer=False, revise=False, changed_on_disk=False):
     profile = root / "profile"
     (profile / "User").mkdir(parents=True)
     executable = "Code" if vscode else "VSCodium"
@@ -131,6 +132,12 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
     def key(combo):
         subprocess.run(["xdotool", "key", combo], check=True, timeout=5)
         time.sleep(0.5)
+
+    def compare_with_saved():
+        # File: Compare Active File with Saved. Never send Save after replacement.
+        key("Super_L+k")
+        time.sleep(0.4)
+        key("d")
 
     def capture(name):
         path = (screenshots or root) / (name + ".png")
@@ -333,6 +340,12 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
                 if time.monotonic() >= deadline:
                     raise TimeoutError("interrupted editor still visible")
                 time.sleep(0.1)
+            disk = original
+            if changed_on_disk:
+                disk = original.replace(b"Plan", b"Lake")
+                replacement = page.with_suffix(".tmp")
+                replacement.write_bytes(disk)
+                replacement.replace(page)
             process = subprocess.Popen(command, env=env, start_new_session=True)
             window = wait_for("new editor window", visible_editor, 120)
             subprocess.run(["xdotool", "windowfocus", window], check=True, timeout=5)
@@ -344,9 +357,22 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
                 return "draft" in text and "plan" in text and dirty_badge((screenshots or root) / "restored.png")
 
             wait_for("restored dirty draft", draft_visible, 90)
-            if page.read_bytes() != original:
+            if page.read_bytes() != disk:
                 raise RuntimeError("Relaunch changed the source before saving")
             print("PASS dirty draft restored without opening the file explicitly", flush=True)
+            if changed_on_disk:
+                compare_with_saved()
+
+                def recovered_comparison():
+                    left, right = conflict_panes(capture("compare"))
+                    if page.read_bytes() != disk:
+                        raise RuntimeError("Comparing the restored draft changed the disk file")
+                    return ("lake" in left and "draft" not in left and "plan" in right
+                            and "draft" in right and (not revise or "reviewed" in right))
+
+                wait_for("disk file beside restored draft", recovered_comparison, 120)
+                print("PASS compared restored draft without overwriting the external edit", flush=True)
+                return
             key("Super_L+s")
             wait_for("exact UTF-8 draft on disk", lambda: page.exists() and page.read_bytes() == expected, 90)
             wait_for("clean restored tab", lambda: not dirty_badge(capture("recovered")), 60)
@@ -471,10 +497,7 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
             raise RuntimeError("External edit did not reach disk before saving")
         print(f"External edit: {len(saved)} -> {len(external)} bytes", flush=True)
         if compare_saved:
-            # File: Compare Active File with Saved. Never send Save after replacement.
-            key("Super_L+k")
-            time.sleep(0.4)
-            key("d")
+            compare_with_saved()
         else:
             key("Super_L+s")
             wait_for("newer file warning", conflict_visible, 60)
@@ -521,7 +544,10 @@ if __name__ == "__main__":
     parser.add_argument("--reload", action="store_true", help="check in-place and atomic external saves")
     parser.add_argument("--same-size", action="store_true", help="check equal-length edits in either comparison mode")
     parser.add_argument("--vscode", action="store_true", help="run the paste test with Visual Studio Code")
+    parser.add_argument("--changed-on-disk", action="store_true", help="replace the file before recovery and compare without saving")
     args = parser.parse_args()
+    if args.changed_on_disk and not args.recover:
+        parser.error("--changed-on-disk requires --recover")
     if args.explorer and (args.reload or args.plain_text):
         parser.error("--explorer requires a project instead of a plain text file")
     if args.vscode and not args.paste_draft:
@@ -545,4 +571,4 @@ if __name__ == "__main__":
                      reload=args.reload, reopen=args.reopen, plain_text=args.plain_text, compare=args.compare,
                      same_size=args.same_size, recover=args.recover, compare_saved=args.compare_saved,
                      copy_draft=args.copy_draft, paste_draft=args.paste_draft, vscode=args.vscode,
-                     explorer=args.explorer, revise=args.revise)
+                     explorer=args.explorer, revise=args.revise, changed_on_disk=args.changed_on_disk)
