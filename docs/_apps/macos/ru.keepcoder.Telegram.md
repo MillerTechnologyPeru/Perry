@@ -512,6 +512,31 @@ reports:
     level: 2
     source: body
     notes: Scrolling over the form margin revealed six password dots. Two Backspaces left four. After Back and Add Proxy the draft was empty. Tested offline without saving.
+  - pr: 1296
+    date: 2026-12-31
+    perry: "5a02e670"
+    platform: macos
+    cpu: x86_64
+    app_version: "13.5.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "800x700"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_APPKIT_CONTROL_AS_COMMAND=off"
+    level: 2
+    source: body
+    notes: Shift-Tab from Password wraps to Server and Tab advances to Port. The proxy form still needs manual scrolling and sign-in remains untested.
 ---
 
 The Intel slice of the native macOS download from telegram.org (build
@@ -842,3 +867,28 @@ Back returned to Proxy Settings. Reopening Add Proxy showed blank
 fields, including the password placeholder after scrolling. The test
 uses dummy values and never clicks Done. Sign-in and connections were
 not tested. Reef lists 13.2.0, a different version.
+
+## Backward navigation in #1296
+
+Tested the Intel slice of Telegram 13.5.0 offline in a fresh profile.
+Reef lists 13.2.0. Four older 13.2.0 download URLs in the Homebrew
+cask history returned HTTP 404.
+
+Follow the secure draft steps in #1290 through the six masked dots.
+With Password focused, press Shift-Tab, End and X. The first responder
+trace returns to the Server editor, skipping Username. Another Tab
+advances to Port. End and Backspace changed 8080 to 808. The server
+showed example.invalidx and the password retained six dots. The log
+also reported missing SQL table t19. The focus order was the same
+before and after the AppKit
+changes. Telegram's custom form still needs manual scrolling. No proxy
+was saved and no login or connection was attempted.
+
+For ordinary AppKit fields, the Intel field_key_loop fixture failed at
+the missing reverse link before the change. It now follows the explicit
+order in both directions, skips disabled and hidden controls, and stops
+on cycles. An X11 Shift-Tab test sent to an Intel NSWindow subclass
+now reports U+0019 for both characters and charactersIgnoringModifiers.
+The original build reported the wrong character. Eight regression
+probes passed for field navigation, yank, selection, undo, scrolling,
+zoom, tracking and window occlusion.
