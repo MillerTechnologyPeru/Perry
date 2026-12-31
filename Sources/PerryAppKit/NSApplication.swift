@@ -804,6 +804,8 @@ open class NSApplication: NSResponder {
     @ObjCMethod("setServicesMenu:") func setServicesMenu(_ menu: NSObject?) { servicesMenu = menu }
     @ObjCMethod("helpMenu") func appHelpMenu() -> NSObject? { helpMenu }
     @ObjCMethod("setHelpMenu:") func setHelpMenu(_ menu: NSObject?) { helpMenu = menu }
+    @ObjCMethod("dockMenu") final func appDockMenu() -> NSObject? { DockTile.applicationMenu }
+    @ObjCMethod("setDockMenu:") final func setDockMenu(_ menu: NSObject?) { DockTile.applicationMenu = menu }
     @ObjCMethod("setAppleMenu:") func setAppleMenu(_ menu: NSObject?) {}
     @ObjCMethod("applicationIconImage") func appApplicationIconImage() -> NSObject? { applicationIconImage ?? NSImage.bundleIcon() }
     @ObjCMethod("setApplicationIconImage:") func setApplicationIconImage(_ image: NSObject?) { applicationIconImage = image }
