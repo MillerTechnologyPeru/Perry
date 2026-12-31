@@ -768,6 +768,34 @@ reports:
     level: 3
     source: body
     notes: Compare Active File with Saved showed both versions and preserved equal-length external edits. Ordinary Save silently overwrote a same-size replacement. Draft recovery timed out.
+  - pr: 1217
+    date: 2026-12-31
+    perry: "010a1d4d"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "notes.txt"
+    level: 3
+    source: body
+    notes: Command-C copied a whole unsaved UTF-8 draft to a separate X11 client without changing the original file. Startup and draft backup still stall intermittently.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -1353,3 +1381,29 @@ the exact external bytes. The test sends no Save after replacement.
 In a separate interruption test, the editor backed up a dirty draft
 but the test could not confirm the restored draft within 90 seconds
 of relaunch.
+
+### Copying a dirty draft (#1217)
+
+Command-A followed by Command-C previously terminated VSCodium on
+`-[NSPasteboard prepareForNewContentsWithOptions:]`. With the updated
+AppKit provider, a separate Tk client read the exact three lines
+Plan, Café and Draft from the X11 clipboard. The file still contained
+only the original two lines.
+
+Run `Scripts/test-vscodium.py` with `--copy-draft` on a private X display
+with Python tkinter installed. This checks plain text only. To keep a
+copy before reconciling edits, paste into a separate document and save
+it while VSCodium is still open. The same-size overwrite risk from
+#1195 remains.
+
+### Interrupting a dirty editor
+
+Before the clipboard change, the first fresh profile showed the dirty draft but produced no complete
+backup within 90 seconds. In another profile, I waited 15 seconds after
+the document appeared before typing. The backup then contained the
+expected file URI and all three lines. The initial relaunch test timed
+out capturing the window. A separate launch with that profile and no
+file argument restored the unsaved tab. Command-S wrote the original
+UTF-8 text plus the new Draft line and cleared the dirty indicator.
+One successful recovery does not establish that delaying an edit
+prevents the intermittent backup stall.

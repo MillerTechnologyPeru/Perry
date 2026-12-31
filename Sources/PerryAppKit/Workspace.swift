@@ -73,6 +73,13 @@ open class NSPasteboard: NSObject {
         return changeCount
     }
 
+    @ObjCMethod("prepareForNewContentsWithOptions:")
+    func prepareForNewContents(_ options: UInt) -> Int {
+        // The current-host-only option is already satisfied. Perry writes
+        // to the local SDL clipboard and has no Universal Clipboard service.
+        clearContents()
+    }
+
     @ObjCMethod("declareTypes:owner:")
     func declareTypes(_ types: NSObject?, owner: NSObject?) -> Int {
         _ = clearContents()
