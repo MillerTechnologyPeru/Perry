@@ -149,6 +149,26 @@ reports:
     level: 4
     source: body
     notes: Copy Password sends text to X11. The ten-second timer clears that text and leaves a newer value from another application intact.
+  - pr: 1240
+    date: 2026-12-31
+    perry: "785ca589"
+    platform: macos
+    cpu: x86_64
+    app_version: "2.8.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 4
+    source: body
+    notes: Edits and clones saved automatically. Command-F filtered the reopened database. Save Database As worked with Zenity and the GTK settings below.
 ---
 
 Tested the macOS x86_64 release (2.8.0-1) under Xvfb with a fresh profile and DejaVu fonts. The update prompt responds to No. The wizard can drop behind the main window. Clicking the description field did not restore keyboard input. Database creation, unlocking and saving remain unverified. The bundled CLI prints version and help.
@@ -222,3 +242,32 @@ and KeePassXC was running.
 This checks the live X11 clipboard only. Perry sends plain text through
 SDL without the macOS concealed-data marker. A clipboard history manager
 may retain a copy after the timer expires.
+
+## Editing, searching and saving a copy in #1240
+
+I used the bundled Intel CLI to create a disposable database with
+one synthetic entry. In the offline GUI, Control-E opened Edit Entry.
+I changed the title to Sample revised, added Test note and clicked OK.
+Without a separate Save, the CLI read back both fields. Choosing
+Entries → Clone Entry and pressing Return added Sample revised - Clone
+to the file on disk.
+
+A fresh profile reopened a copy with both entries. At 800 pixels wide
+the search field was hidden. After widening the window to 1420 pixels,
+I selected a row, pressed Command-F and typed Clone. The single result
+showed the cloned title and note. Escape restored both rows.
+Command-E also opened Edit Entry.
+
+Save Database As failed when Zenity exited with code -5. In a third
+profile I added these settings for the locally installed GTK tools.
+
+```sh
+export XDG_DATA_DIRS="$R/share:/usr/share" GSETTINGS_BACKEND=memory
+export GTK_A11Y=none GSK_RENDERER=cairo GDK_BACKEND=x11
+export SDL_FILE_DIALOG_DRIVER=zenity
+```
+
+Here `$R` is the local install prefix containing Zenity and its data.
+Control-Shift-S opened the KDBX chooser. I entered Review.kdbx and
+pressed Return. The CLI opened that file and listed both titles.
+I did not isolate which GTK setting made the difference.
