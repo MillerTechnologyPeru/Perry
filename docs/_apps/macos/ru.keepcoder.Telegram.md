@@ -363,6 +363,30 @@ reports:
     level: 2
     source: body
     notes: Double-clicking the country code selects the digits and preserves the plus sign during replacement. The picker still failed offline.
+  - pr: 1216
+    date: 2026-12-31
+    perry: "7235acbd"
+    platform: macos
+    cpu: x86_64
+    app_version: "13.5.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "800x700"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: Up moves to the beginning of the country code field and Shift-Down selects through the end. Tested offline without submitting a number.
 ---
 
 The Intel slice of the native macOS download from telegram.org (build
@@ -586,3 +610,14 @@ and replaces them with `44`, leaving `+44`.
 The offline session still displayed “Invalid Country Code” for `+44`.
 Clicking the country row or its arrow did not open a picker. No phone
 number was submitted. Sign-in and messaging remain untested.
+
+### Selecting to the end of the country code
+
+In the offline Intel build, type 12345 after the plus sign, press Up,
+type 9, press Shift-Down and type 7. Previously the arrows had no effect
+and the field ended at +1234597. Up now moves before the plus sign.
+After inserting 9, Shift-Down highlights +12345. Replacing that selection
+leaves +97 after Telegram reformats the field.
+
+The form still showed Invalid Country Code. No number was submitted.
+Sign-in and messaging remain untested.
