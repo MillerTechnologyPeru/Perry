@@ -62,6 +62,35 @@ final class FontState {
         return (ascent, descent, max(0, Int32(face.pointee.height) - ascent + descent))
     }
 
+    // FreeType leaves units_per_EM at zero for bitmap-only faces, even
+    // when their OpenType advances are in the design units of 'head'.
+    var unitsPerEm: Int {
+        let units = scaled.unitsPerEm
+        guard units == 0, let head = table(0x68656164), head.count >= 20 else { return units }
+        return Int(head[18]) << 8 | Int(head[19])
+    }
+
+    /// FT_LOAD_NO_SCALE skips embedded bitmaps. Measure the active strike
+    /// in 26.6 pixels and convert its bearings and size back to font units.
+    func bitmapBounds(_ glyphs: UnsafeBufferPointer<UInt16>, _ boxes: UnsafeMutablePointer<CGRect>) -> Bool {
+        let em = unitsPerEm
+        guard em > 0 else { return false }
+        return scaled.withUnsafePointer { scaledFont in
+            guard let face = cairo_ft_scaled_font_lock_face(scaledFont) else { return false }
+            defer { cairo_ft_scaled_font_unlock_face(scaledFont) }
+            guard let size = face.pointee.size?.pointee.metrics, size.x_ppem > 0, size.y_ppem > 0 else { return false }
+            let x = CGFloat(em) / (64 * CGFloat(size.x_ppem))
+            let y = CGFloat(em) / (64 * CGFloat(size.y_ppem))
+            for (index, glyph) in glyphs.enumerated() {
+                guard FT_Load_Glyph(face, FT_UInt(glyph), Int32(FT_LOAD_BITMAP_METRICS_ONLY | FT_LOAD_COLOR)) == 0 else { return false }
+                let m = face.pointee.glyph.pointee.metrics
+                boxes[index] = CGRect(x: CGFloat(m.horiBearingX) * x, y: CGFloat(m.horiBearingY - m.height) * y,
+                                      width: CGFloat(m.width) * x, height: CGFloat(m.height) * y)
+            }
+            return true
+        }
+    }
+
     /// The font file's bytes, read once.
     private(set) lazy var bytes: [UInt8]? = {
         guard let path = font.file?.path, let data = NSData.make(contentsOfFile: path) else { return nil }
@@ -137,6 +166,15 @@ enum Fonts {
         // different font. Load the same face whose tables Core Text reads.
         if let face = FontFiles.face(named: name),
            let font = CairoFontHandle(file: face.path, index: face.index, variations: face.variations) {
+            // A file-only pattern disables embedded bitmaps in Cairo.
+            // Use FontConfig's rendering options for a bitmap-only font
+            // only if the scaled face itself matches the selected face.
+            if font.scaledFont.unitsPerEm == 0,
+               let configured = CairoFontHandle(name: face.family),
+               configured.file?.path == face.path, configured.file?.index == face.index,
+               configured.scaledFont.postScriptName == face.name {
+                return configured
+            }
             return font
         }
         return CairoFontHandle(named: name)
@@ -239,7 +277,7 @@ public func CGFontCopyPostScriptName(_ font: Ref?) -> Ref? {
 
 // Metrics, in the font's units.
 
-@c(_CGFontGetUnitsPerEm) public func CGFontGetUnitsPerEm(_ font: Ref?) -> Int32 { Int32(Fonts.state(font)?.scaled.unitsPerEm ?? 0) }
+@c(_CGFontGetUnitsPerEm) public func CGFontGetUnitsPerEm(_ font: Ref?) -> Int32 { Int32(Fonts.state(font)?.unitsPerEm ?? 0) }
 @c(_CGFontGetAscent) public func CGFontGetAscent(_ font: Ref?) -> Int32 { Fonts.state(font)?.lineMetrics.ascent ?? 0 }
 @c(_CGFontGetDescent) public func CGFontGetDescent(_ font: Ref?) -> Int32 { Fonts.state(font)?.lineMetrics.descent ?? 0 }
 @c(_CGFontGetLeading) public func CGFontGetLeading(_ font: Ref?) -> Int32 { Fonts.state(font)?.lineMetrics.leading ?? 0 }
@@ -279,10 +317,14 @@ let glyphLock = Lock()
 @c(_CGFontGetGlyphBBoxes)
 public func CGFontGetGlyphBBoxes(_ font: Ref?, _ glyphs: UnsafePointer<UInt16>?, _ count: Int, _ boxes: UnsafeMutablePointer<CGRect>?) -> Bool {
     guard let state = Fonts.state(font), let glyphs, let boxes, count >= 0 else { return false }
-    let found = glyphLock.withLock { state.scaled.boundingBoxes(for: Array(UnsafeBufferPointer(start: glyphs, count: count))) }
-    guard found.count == count else { return false }
-    for (index, box) in found.enumerated() { boxes[index] = Fonts.rect(box.x, box.y, box.width, box.height) }
-    return true
+    return glyphLock.withLock {
+        let buffer = UnsafeBufferPointer(start: glyphs, count: count)
+        if state.scaled.unitsPerEm == 0 { return state.bitmapBounds(buffer, boxes) }
+        let found = state.scaled.boundingBoxes(for: Array(buffer))
+        guard found.count == count else { return false }
+        for (index, box) in found.enumerated() { boxes[index] = Fonts.rect(box.x, box.y, box.width, box.height) }
+        return true
+    }
 }
 
 /// The glyphs' advances, in the font's units.
