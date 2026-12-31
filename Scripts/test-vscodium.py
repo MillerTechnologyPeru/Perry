@@ -10,6 +10,7 @@ Use --compare-saved to inspect the disk copy before attempting a save.
 Add --same-size to either comparison mode to check for silent overwrites in a disposable file.
 Add --plain-text to run the conflict or reload check without HTML extension activation.
 Use --reopen to replace a plain text file while its tab is closed and reopen it.
+Use --copy-draft on a private display with tkinter to verify UTF-8 copy without saving.
 Use --recover to interrupt the editor with a backed-up dirty tab and save its restored text after a fresh launch.
 Use --screenshots DIR to keep the captured editor windows.
 """
@@ -64,7 +65,7 @@ def conflict_panes(path):
 
 
 def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plain_text=False, compare=False,
-                 same_size=False, recover=False, compare_saved=False):
+                 same_size=False, recover=False, compare_saved=False, copy_draft=False):
     profile = root / "profile"
     (profile / "User").mkdir(parents=True)
     (profile / "User/settings.json").write_text(json.dumps({
@@ -73,7 +74,7 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
         "extensions.autoUpdate": False,
     }))
     compare = compare or compare_saved
-    plain = reopen or plain_text or compare or recover
+    plain = reopen or plain_text or compare or recover or copy_draft
     page = root / ("notes.txt" if plain else "index.html")
     original = ("Plan\nCafé" if plain else "<h1>Plan</h1>\n<p>Café</p>").encode()
     page.write_bytes(original)
@@ -172,10 +173,35 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
         if plain:
             wait_for("document rendered", lambda: "plan" in screen_text("open"), 90)
 
-        if recover:
+        if recover or copy_draft:
             append_line("Draft")
             expected = original + b"\nDraft"
             wait_for("unsaved draft badge", lambda: dirty_badge(capture("draft")))
+
+            if copy_draft:
+                # Read from a separate X11 client so an in-process cache
+                # cannot satisfy the check. The display must be disposable.
+                import tkinter
+                reader = tkinter.Tk()
+                reader.withdraw()
+                try:
+                    key("Super_L+a")
+                    key("Super_L+c")
+
+                    def copied():
+                        try:
+                            return reader.clipboard_get(type="UTF8_STRING").encode() == expected
+                        except tkinter.TclError:
+                            return False
+
+                    wait_for("complete UTF-8 draft on clipboard", copied)
+                    capture("copied")
+                    if page.read_bytes() != original:
+                        raise RuntimeError("Copy changed the source file")
+                    print("PASS copied UTF-8 draft to X11 without saving", flush=True)
+                finally:
+                    reader.destroy()
+                return
 
             def backed_up():
                 for backup in (profile / "Backups").glob("*/file/*"):
@@ -372,6 +398,7 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--compare", action="store_true", help="open a plain text conflict diff after a clean initial save")
     mode.add_argument("--compare-saved", action="store_true", help="compare the dirty buffer with disk before saving")
+    mode.add_argument("--copy-draft", action="store_true", help="copy a dirty draft to the private display")
     mode.add_argument("--recover", action="store_true", help="restore and save a draft after interruption")
     mode.add_argument("--reopen", action="store_true", help="reopen a tab after replacing its file")
     parser.add_argument("--reload", action="store_true", help="check in-place and atomic external saves")
@@ -379,6 +406,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.same_size and not (args.compare or args.compare_saved):
         parser.error("--same-size requires --compare or --compare-saved")
+    if args.copy_draft and args.reload:
+        parser.error("--copy-draft and --reload cannot be combined")
     if args.recover and args.reload:
         parser.error("--recover and --reload cannot be combined")
     if args.reopen and args.reload:
@@ -388,4 +417,5 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         check_editor(args.perry.resolve(), args.app.resolve(), Path(directory), args.screenshots,
                      reload=args.reload, reopen=args.reopen, plain_text=args.plain_text, compare=args.compare,
-                     same_size=args.same_size, recover=args.recover, compare_saved=args.compare_saved)
+                     same_size=args.same_size, recover=args.recover, compare_saved=args.compare_saved,
+                     copy_draft=args.copy_draft)
