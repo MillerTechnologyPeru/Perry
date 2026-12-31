@@ -11,6 +11,7 @@ Add --same-size to either comparison mode to check for silent overwrites in a di
 Add --plain-text to run the conflict or reload check without HTML extension activation.
 Use --reopen to replace a plain text file while its tab is closed and reopen it.
 Use --paste-draft with tkinter to paste external UTF-8 text and check the saved bytes.
+Add --vscode to --paste-draft for Visual Studio Code 1.150.0, including undo and redo.
 Use --copy-draft on a private display with tkinter to verify UTF-8 copy without saving.
 Use --recover to interrupt the editor with a backed-up dirty tab and save its restored text after a fresh launch.
 Use --screenshots DIR to keep the captured editor windows.
@@ -77,13 +78,16 @@ def conflict_panes(path):
 
 
 def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plain_text=False, compare=False,
-                 same_size=False, recover=False, compare_saved=False, copy_draft=False, paste_draft=False):
+                 same_size=False, recover=False, compare_saved=False, copy_draft=False, paste_draft=False, vscode=False):
     profile = root / "profile"
     (profile / "User").mkdir(parents=True)
+    executable = "Code" if vscode else "VSCodium"
+    window_class = r"^com\.microsoft\.VSCode$" if vscode else r"^com\.vscodium$"
     (profile / "User/settings.json").write_text(json.dumps({
         "update.mode": "none", "telemetry.telemetryLevel": "off",
         "workbench.startupEditor": "none", "extensions.autoCheckUpdates": False,
         "extensions.autoUpdate": False,
+        **({"chat.disableAIFeatures": True} if vscode else {}),
     }))
     compare = compare or compare_saved
     plain = reopen or plain_text or compare or recover or copy_draft or paste_draft
@@ -162,7 +166,7 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
     command = [
         "bwrap", "--die-with-parent", "--unshare-net", "--unshare-pid", "--ro-bind", "/", "/",
         "--dev", "/dev", "--proc", "/proc", *mounts, "--bind", root, root,
-        perry, app / "Contents/MacOS/VSCodium", "--disable-extensions",
+        perry, app / "Contents/MacOS" / executable, "--disable-extensions",
         "--disable-gpu", "--disable-remote-core-animation", "--no-sandbox",
         f"--user-data-dir={profile}", "--skip-welcome", "--skip-release-notes",
     ]
@@ -173,7 +177,7 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
 
         def visible_editor():
             result = subprocess.run(
-                ["xdotool", "search", "--onlyvisible", "--class", "^com.vscodium$"],
+                ["xdotool", "search", "--onlyvisible", "--class", window_class],
                 text=True, stdout=subprocess.PIPE, timeout=5)
             if result.returncode == 1:
                 return False
@@ -187,6 +191,8 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
 
         if paste_draft:
             import multiprocessing
+            if vscode:
+                time.sleep(8)  # Code can display the file before handling Paste.
             text = "Pasted café\nTokyo 東京 🐧"
             ready = multiprocessing.Event()
             owner = multiprocessing.Process(target=own_clipboard, args=(text, ready))
@@ -196,10 +202,16 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
                     raise TimeoutError("X11 clipboard owner")
                 key("Super_L+a")
                 key("Super_L+v")
-                wait_for("pasted text", lambda: "pasted" in screen_text("pasted"))
+                wait_for("pasted text", lambda: "pasted" in screen_text("pasted"), 60)
             finally:
                 owner.terminate()
                 owner.join()
+            if vscode:
+                key("Super_L+z")
+                key("Right")  # Collapse the restored selection for OCR.
+                wait_for("original after undo", lambda: "plan" in screen_text("undo"))
+                key("Super_L+Shift_L+z")
+                wait_for("paste after redo", lambda: "pasted" in screen_text("redo"))
             if page.read_bytes() != original:
                 raise RuntimeError("Paste changed the source before Save")
             key("Super_L+s")
@@ -441,7 +453,10 @@ if __name__ == "__main__":
     mode.add_argument("--reopen", action="store_true", help="reopen a tab after replacing its file")
     parser.add_argument("--reload", action="store_true", help="check in-place and atomic external saves")
     parser.add_argument("--same-size", action="store_true", help="check equal-length edits in either comparison mode")
+    parser.add_argument("--vscode", action="store_true", help="run the paste test with Visual Studio Code")
     args = parser.parse_args()
+    if args.vscode and not args.paste_draft:
+        parser.error("--vscode requires --paste-draft")
     if args.same_size and not (args.compare or args.compare_saved):
         parser.error("--same-size requires --compare or --compare-saved")
     if args.paste_draft and args.reload:
@@ -458,4 +473,4 @@ if __name__ == "__main__":
         check_editor(args.perry.resolve(), args.app.resolve(), Path(directory), args.screenshots,
                      reload=args.reload, reopen=args.reopen, plain_text=args.plain_text, compare=args.compare,
                      same_size=args.same_size, recover=args.recover, compare_saved=args.compare_saved,
-                     copy_draft=args.copy_draft, paste_draft=args.paste_draft)
+                     copy_draft=args.copy_draft, paste_draft=args.paste_draft, vscode=args.vscode)
