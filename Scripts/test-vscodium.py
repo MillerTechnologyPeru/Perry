@@ -14,6 +14,7 @@ Use --paste-draft with tkinter to paste external UTF-8 text and check the saved 
 Add --vscode to --paste-draft for Visual Studio Code 1.150.0, including undo and redo.
 Use --copy-draft on a private display with tkinter to verify UTF-8 copy without saving.
 Use --recover to interrupt the editor with a backed-up dirty tab and save its restored text after a fresh launch.
+Use --explorer on a 1280x800 display to import a folder and check live file changes.
 Use --screenshots DIR to keep the captured editor windows.
 """
 
@@ -78,7 +79,8 @@ def conflict_panes(path):
 
 
 def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plain_text=False, compare=False,
-                 same_size=False, recover=False, compare_saved=False, copy_draft=False, paste_draft=False, vscode=False):
+                 same_size=False, recover=False, compare_saved=False, copy_draft=False, paste_draft=False, vscode=False,
+                 explorer=False):
     profile = root / "profile"
     (profile / "User").mkdir(parents=True)
     executable = "Code" if vscode else "VSCodium"
@@ -93,7 +95,13 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
     plain = reopen or plain_text or compare or recover or copy_draft or paste_draft
     page = root / ("notes.txt" if plain else "index.html")
     original = ("Plan\nCafé" if plain else "<h1>Plan</h1>\n<p>Café</p>").encode()
-    page.write_bytes(original)
+    if explorer:
+        page = root / "Project"
+        page.mkdir()
+        (page / "north.txt").write_text("Cedar path\n")
+        (page / "west.txt").write_text("Maple\n")
+    else:
+        page.write_bytes(original)
     home = root / "home"
     home.mkdir(mode=0o700)
     env = dict(os.environ, HOME=str(home), PERRY_CONTAINER=str(home),
@@ -172,7 +180,7 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
     ]
     process = subprocess.Popen([*command, page], env=env, start_new_session=True)
     try:
-        if not plain:
+        if not plain and not explorer:
             wait_for("HTML extension activation", html_ready, 120)
 
         def visible_editor():
@@ -186,6 +194,43 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
 
         window = wait_for("visible editor", visible_editor, 120)
         subprocess.run(["xdotool", "windowfocus", window], check=True, timeout=5)
+        if explorer:
+            def find_row(name, label):
+                # Read only the Explorer tree so an open tab cannot match.
+                image = subprocess.check_output([
+                    "convert", capture(name), "-crop", "250x240+72+86", "+repage",
+                    "-colorspace", "Gray", "-negate", "-resize", "200%", "png:-",
+                ], timeout=10)
+                words = subprocess.check_output([
+                    "tesseract", "stdin", "stdout", "--psm", "6", "tsv",
+                ], input=image, env=dict(os.environ, OMP_THREAD_LIMIT="1"), timeout=30)
+                for line in words.decode().splitlines():
+                    fields = line.split("\t")
+                    if fields[-1].lower() == label:
+                        x, y, width, height = map(int, fields[6:10])
+                        return 72 + (2 * x + width) // 4, 86 + (2 * y + height) // 4
+
+            def open_row(name, label):
+                x, y = wait_for(label, lambda: find_row(name, label), 90)
+                subprocess.run(["xdotool", "mousemove", "--window", window, str(x), str(y),
+                                "sleep", "0.5", "click", "1"], check=True, timeout=5)
+
+            wait_for("initial project", lambda: find_row("project", "north.txt"), 120)
+            staged = root / "Staged"
+            staged.mkdir()
+            (staged / "forest.txt").write_text("Redwood forest\n")
+            atlas = page / "Atlas"
+            staged.rename(atlas)
+            open_row("imported", "atlas")
+            open_row("expanded", "forest.txt")
+            wait_for("imported text", lambda: "redwood" in screen_text("forest"), 90)
+            (atlas / "forest.txt").write_text("Sequoia woodland trail\n")
+            (atlas / "lake.txt").write_text("Birch\n")
+            wait_for("sibling file", lambda: find_row("sibling", "lake.txt"), 90)
+            wait_for("reloaded editor", lambda: "woodland" in screen_text("updated"), 90)
+            print("PASS Explorer import, open, sibling creation and external reload")
+            return
+
         if plain:
             wait_for("document rendered", lambda: "plan" in screen_text("open"), 90)
 
@@ -445,6 +490,7 @@ if __name__ == "__main__":
     parser.add_argument("--screenshots", type=Path)
     parser.add_argument("--plain-text", action="store_true", help="use notes.txt instead of index.html")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--explorer", action="store_true", help="open a project and watch an imported directory")
     mode.add_argument("--compare", action="store_true", help="open a plain text conflict diff after a clean initial save")
     mode.add_argument("--compare-saved", action="store_true", help="compare the dirty buffer with disk before saving")
     mode.add_argument("--paste-draft", action="store_true", help="paste from another X11 client and save")
@@ -455,6 +501,8 @@ if __name__ == "__main__":
     parser.add_argument("--same-size", action="store_true", help="check equal-length edits in either comparison mode")
     parser.add_argument("--vscode", action="store_true", help="run the paste test with Visual Studio Code")
     args = parser.parse_args()
+    if args.explorer and (args.reload or args.plain_text):
+        parser.error("--explorer requires a project instead of a plain text file")
     if args.vscode and not args.paste_draft:
         parser.error("--vscode requires --paste-draft")
     if args.same_size and not (args.compare or args.compare_saved):
@@ -473,4 +521,5 @@ if __name__ == "__main__":
         check_editor(args.perry.resolve(), args.app.resolve(), Path(directory), args.screenshots,
                      reload=args.reload, reopen=args.reopen, plain_text=args.plain_text, compare=args.compare,
                      same_size=args.same_size, recover=args.recover, compare_saved=args.compare_saved,
-                     copy_draft=args.copy_draft, paste_draft=args.paste_draft, vscode=args.vscode)
+                     copy_draft=args.copy_draft, paste_draft=args.paste_draft, vscode=args.vscode,
+                     explorer=args.explorer)

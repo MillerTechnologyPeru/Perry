@@ -1040,6 +1040,35 @@ reports:
     level: 3
     source: body
     notes: Intel Parcel watcher reports immediate nested writes and files in imported folders. Watcher-only retest.
+  - pr: 1266
+    date: 2026-12-31
+    perry: "0bfca11a"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_CONTROL_AS_COMMAND=off"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "<disposable Project folder>"
+    level: 3
+    source: body
+    notes: Explorer discovered a populated folder and a new sibling file. The editor reloaded external changes in Restricted Mode.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -1876,3 +1905,18 @@ The intermittent startup stalls and the same-size overwrite risk in
 The Intel VSCodium 1.143.17232 Parcel watcher missed a file written immediately after creating its parent directories in three consecutive runs. Perry now reports regular files found while installing watches on new subtrees. Initial registration stays silent. Large batches fall back to a subtree rescan request.
 
 Run `Scripts/test-vscodium-watcher.cjs` with the bundled executable in Node mode. All five checks passed in three consecutive runs, covering an in-place edit, atomic replacement, immediate nested file creation, a subsequent edit and import of a populated directory. The strict FSEvents run-loop fixture also passed three times. This checks the watcher independently of the editor UI. Level 3 remains unchanged.
+
+### Explorer folder import in #1266
+
+VSCodium 1.143.17232 on Intel macOS picked up a populated directory moved into an open project in Restricted Mode. Explorer showed Atlas without a manual refresh. Expanding it and opening forest.txt displayed “Redwood forest”. An external write changed the open editor to “Sequoia woodland trail” and a new lake.txt appeared alongside it.
+
+Run on a private 1280×800 display with the dependencies listed in the test script.
+
+```sh
+xvfb-run -a -s "-screen 0 1280x800x24" python3 Scripts/test-vscodium.py \
+  .build/debug/perry /path/to/VSCodium.app --explorer --screenshots /tmp/explorer
+```
+
+This exercises the editor UI after #1265. It does not isolate the source of each refresh. Startup reliability and equal-length save conflicts remain open, so the rating stays at level 3.
+
+The manual check and a standalone automated run passed. Two overlapping development runs timed out in ImageMagick under memory pressure.
