@@ -130,6 +130,34 @@ reports:
     level: 4
     source: body
     notes: Local playlists are usable with software drawing and the in-window menu hidden. Adding, reordering, playing and removing tracks survive relaunch. Controls respond slowly. Use a single click for playback.
+  - pr: 1239
+    date: 2026-12-31
+    perry: "bd15adf2"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.1.25"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "SDL_FILE_DIALOG_DRIVER=zenity"
+      - "PERRY_APPKIT_MENUBAR=off"
+      - "GDK_BACKEND=x11"
+      - "GSK_RENDERER=cairo"
+      - "PULSE_SERVER=unix:<private-runtime>/native"
+      - "PERRY_METAL=0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_TRACE_AUDIO=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 4
+    source: body
+    notes: Local LRC markers followed the playback clock in Lyrics, Stage and Wall. Up Next showed the three tracks in order. Software rendering still took several seconds to respond.
 ---
 
 The macOS x86_64 release ran in a network-isolated Xvfb session with software drawing. A test-only Zenity substitute selected a temporary Music folder. The Songs view and the on-disk index both showed two silent FLAC files with the expected titles, artist, album and durations. The real desktop folder picker and online services were not tested.
@@ -201,3 +229,22 @@ both files in Songs.
 The rating covers local playback with these settings. The double-click
 restart and menu-related window growth from #983 were not retested.
 Online services and physical audio output were not tested.
+
+## Timed text and queue views in #1239
+
+I copied the offline library from #1009 and added a 64-second silent
+stereo FLAC named Sample3.flac with the title Clock check. I placed
+Sample3.lrc next to it with six lines, one every ten seconds from
+`[00:00.00]Marker 0 at 00 seconds` to `[00:50.00]Marker 5 at 50 seconds`.
+The Intel build found the new track on launch.
+
+I clicked Clock check once in Songs and opened Lyrics. At 0:06 and
+0:14 the highlighted lines were markers 0 and 1. Up Next showed Clock
+check followed by Silent Sample 1 and Silent Sample 2. Stage showed
+marker 2 at 0:28 and Wall showed marker 3 at 0:34. Returning to Lyrics
+at 0:43 showed marker 4 highlighted.
+
+A private PulseAudio null sink received a 48 kHz stereo stream. These
+checks compare the text to the displayed clock. They do not measure
+audible synchronization. The files had no cover art and the in-window
+menu remained hidden.
