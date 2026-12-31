@@ -76,6 +76,17 @@ async function test() {
                 fs.renameSync(links, moved);
             }, path.join(moved, 'shortcut'), 'create');
             assert.equal(fs.readFileSync(path.join(moved, 'shortcut'), 'utf8'), 'hello');
+
+            const bundle = path.join(base, 'bundle');
+            fs.mkdirSync(path.join(bundle, 'docs', 'empty'), {recursive: true});
+            const empty = path.join(dir, 'bundle', 'docs', 'empty');
+            await check('empty folder inside imported tree', () => {
+                fs.renameSync(bundle, path.join(dir, 'bundle'));
+            }, empty, 'create');
+            const child = path.join(empty, 'index.txt');
+            await check('first file in imported empty folder', () => {
+                fs.writeFileSync(child, 'hello');
+            }, child, 'create');
         } finally {
             await watcher.unsubscribe(dir, receive, options);
         }
