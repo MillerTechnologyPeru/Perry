@@ -170,8 +170,8 @@ extension NSAttributedString {
         return readRichText(Send.object(text.objcObject, "regularFileContents"), files: files, attributes: attributes)
     }
 
-    private static func readRichText(_ object: UnsafeMutableRawPointer?, files: NSDictionary?,
-                                     attributes: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> NSObject? {
+    static func readRichText(_ object: UnsafeMutableRawPointer?, files: NSDictionary?,
+                             attributes: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> NSObject? {
         guard let data = object.map(NSObject.init)?.as(NSData.self),
               let document = RichTextFormat.read(data.byteArray) else { return nil }
         let result = NSTextStorage(string: document.text)
@@ -200,7 +200,7 @@ extension NSAttributedString {
         }
         if let attributes {
             let dict = NSMutableDictionary.empty()
-            dict.set("NSRTFD".objCObject, forKey: "DocumentType")
+            dict.set((files == nil ? "NSRTF" : "NSRTFD").objCObject, forKey: "DocumentType")
             for (key, margin) in [("LeftMargin", document.leftMargin), ("RightMargin", document.rightMargin),
                                   ("TopMargin", document.topMargin), ("BottomMargin", document.bottomMargin)] {
                 if let margin { dict.set(NSNumber.make(double: margin), forKey: key) }
