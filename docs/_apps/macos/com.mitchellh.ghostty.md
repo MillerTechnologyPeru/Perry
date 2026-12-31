@@ -231,6 +231,27 @@ reports:
     level: 4
     source: body
     notes: Both split dividers resized the terminal grids while preserving both shells. Closing each split restored the original geometry. Tested with the flat runtime from PR 987.
+  - pr: 1260
+    date: 2026-12-31
+    perry: "0a4c2c28"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.4.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x900"
+    graphics: Metal
+    env:
+      - "PERRY_SWIFT_RUNTIME=/workspace/omflat"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 4
+    source: body
+    notes: Nested splits started three shells. Zoom restored the left shell and its grid but also picked it after selecting the lower-right terminal. Tested with the flat runtime from PR 987.
 ---
 
 Ghostty's window, menus and SwiftUI views run on Perry's x86_64 SwiftUI,
@@ -387,3 +408,31 @@ The test opens a disposable home without network access. It reads each
 shell's PID and `stty size` through a shared temporary directory. The
 screenshots are optional. The standard split Swift runtime remains
 untested in this check.
+
+## Nested splits and zoom in #1260
+
+In Intel Ghostty 1.4.0, Ctrl-D followed by Ctrl-Shift-D in the right pane
+created three Bash sessions. The left shell had 35 rows and 49 columns.
+The two on the right each had 17 rows and 49 columns.
+
+With the left shell selected, Ctrl-Shift-Return expanded it to the
+original 35 rows and 99 columns. Pressing the shortcut again restored
+all three shell IDs and grid sizes. Exiting the lower shell restored
+the right shell to full height. Exiting the right shell restored the
+original session to its starting size.
+
+**Check the prompt before typing after zoom.** When I selected the
+lower-right pane and ran a command there, zoom still expanded the left
+shell. A separate click in the lower-right pane just before the shortcut
+also produced this result. The cause is unresolved.
+
+Use the isolated display and flat Swift runtime from #1254. Add
+`--nested left` to the command above to check zoom and restoration.
+Use `--nested lower` to reproduce the wrong shell selection. The test
+compares Bash process IDs and `stty size` output and reports a failure
+if a different shell fills the window.
+
+One run timed out waiting for the upper shell during setup. On retry,
+the selected lower shell was PID 75 and the zoomed shell was PID 42,
+which belonged to the left pane. This is a diagnostic test and does
+not fix the selection issue. Only the flat runtime was tested.

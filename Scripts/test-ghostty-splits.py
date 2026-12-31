@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drag Ghostty 1.4.0 dividers on a private X11 display with the flat Intel Swift runtime.
+"""Test Ghostty 1.4.0 splits on a private X11 display with the flat Intel Swift runtime.
 
     xvfb-run -a -s "-screen 0 1280x900x24" python3 Scripts/test-ghostty-splits.py \
         .build/debug/perry /path/to/Ghostty.app --screenshots /path/to/captures
@@ -23,7 +23,7 @@ class Terminal(NamedTuple):
     columns: int
 
 
-def exercise(process, work, screenshots):
+def exercise(process, work, screenshots, nested):
     def wait_for(name, read):
         deadline = time.monotonic() + 40
         while time.monotonic() < deadline:
@@ -81,6 +81,56 @@ def exercise(process, work, screenshots):
     if not {"WIDTH=800", "HEIGHT=626"}.issubset(geometry.splitlines()):
         raise RuntimeError(f"Unexpected initial geometry: {geometry}")
     initial = measure("original", 150, 160)
+    if nested:
+        def shortcut(keys):
+            mouse("key", keys)
+            time.sleep(3)
+
+        shortcut("ctrl+d")
+        right = measure("side", 690, 535)
+        shortcut("ctrl+shift+d")
+        top = measure("upper", 690, 160)
+        bottom = measure("lower", 690, 535)
+        left = measure("tall", 150, 160)
+        if nested == "lower":
+            if measure("selected", 690, 535) != bottom:
+                raise RuntimeError("Could not select the lower shell")
+        capture("nested")
+        shortcut("ctrl+shift+Return")
+        zoom = measure("zoomed", 690, 535)
+        capture("zoom")
+        shortcut("ctrl+shift+Return")
+        if (left.pid != initial.pid or top.pid != right.pid or
+                len({left.pid, top.pid, bottom.pid}) != 3 or
+                left.rows != initial.rows or left.columns >= initial.columns or
+                top.columns != right.columns or bottom.columns != right.columns or
+                max(top.rows, bottom.rows) >= right.rows):
+            raise RuntimeError("Expected a full-height left shell and two stacked right shells")
+        target = left if nested == "left" else bottom
+        if zoom != Terminal(target.pid, initial.rows, initial.columns):
+            raise RuntimeError(f"Expected {nested} shell {target.pid} in the original grid, got {zoom}")
+        for name, x, y, expected in [
+            ("left-back", 150, 160, left),
+            ("top-back", 690, 160, top),
+            ("bottom-back", 690, 535, bottom),
+        ]:
+            if measure(name, x, y) != expected:
+                raise RuntimeError(f"{name} changed shell or size after zoom")
+        capture("unzoom")
+        enter("exit")
+        time.sleep(3)
+        if measure("side-back", 690, 535) != right:
+            raise RuntimeError("Closing the lower shell did not restore the right shell")
+        enter("exit")
+        time.sleep(3)
+        if measure("original-back", 150, 160) != initial:
+            raise RuntimeError("Closing the right shell did not restore the original")
+        if screenshots:
+            time.sleep(5)
+        capture("restored")
+        print("PASS nested split, zoom and shell restoration")
+        return
+
     for shortcut, first, second, start, end in [
         ("ctrl+d", "left", "right", (399, 300), (558, 300)),
         ("ctrl+shift+d", "top", "bottom", (350, 325), (350, 435)),
@@ -139,7 +189,7 @@ echo "$1 shell $(cat /tmp/$1)"
                args.app.resolve() / "Contents/MacOS/ghostty"]
     with subprocess.Popen(command, env=env) as process:
         try:
-            exercise(process, work, args.screenshots)
+            exercise(process, work, args.screenshots, args.nested)
         finally:
             process.terminate()
             try:
@@ -153,6 +203,8 @@ if __name__ == "__main__":
     parser.add_argument("perry", type=Path)
     parser.add_argument("app", type=Path)
     parser.add_argument("--screenshots", type=Path)
+    parser.add_argument("--nested", choices=("left", "lower"),
+                        help="Zoom the specified pane in a three-pane layout and check restoration")
     args = parser.parse_args()
     if args.screenshots:
         args.screenshots.mkdir(parents=True, exist_ok=True)
