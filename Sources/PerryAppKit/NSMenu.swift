@@ -272,6 +272,16 @@ open class NSMenu: NSObject {
             }
         }
     }
+    @ObjCMethod("performActionForItemAtIndex:")
+    final func performActionForItem(at index: Int) {
+        guard let item = item(at: index), item.enabled, item.action != nil else { return }
+        let info = NSMutableDictionary.empty()
+        info.set(item, forKey: "MenuItem")
+        post(Constants.NSMenuWillSendActionNotification, object: self, userInfo: info)
+        MenuTracking.perform(item)
+        post(Constants.NSMenuDidSendActionNotification, object: self, userInfo: info)
+    }
+
     @ObjCMethod("performKeyEquivalent:") func performKeyEquivalent(_ event: NSObject?) -> Bool { false }
     @ObjCMethod("popUpMenuPositioningItem:atLocation:inView:")
     func popUp(positioning item: NSMenuItem?, at location: CGPoint, in view: NSObject?) -> Bool {
