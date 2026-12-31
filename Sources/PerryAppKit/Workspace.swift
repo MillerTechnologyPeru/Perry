@@ -645,9 +645,44 @@ open class NSWorkspace: NSObject {
         type?.pointee = (pathExtension.isEmpty && exists && !isFolder ? "''" : pathExtension).objCArgument()
         return exists
     }
+
+    // FileManager1 takes an array of URIs and a startup ID. Keep each URI
+    // in its own argument, including paths containing commas or quotes.
+    private func showInFileViewer(_ urls: [String], folders: Bool = false) -> Bool {
+        guard !urls.isEmpty else { return false }
+        let service = "org.freedesktop.FileManager1"
+        let arguments = ["busctl", "--user", "--timeout=2s", "--quiet", "call", service,
+                         "/org/freedesktop/FileManager1", service, folders ? "ShowFolders" : "ShowItems",
+                         "ass", String(urls.count)] + urls + [""]
+        var argv: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) } + [nil]
+        defer { argv.forEach { free($0) } }
+        var pid: pid_t = 0
+        guard posix_spawnp(&pid, "busctl", nil, nil, &argv, perry_appkit_environment()) == 0 else { return false }
+        var status: Int32 = 0
+        while waitpid(pid, &status, 0) == -1 {
+            if errno != EINTR { return false }
+        }
+        return status == 0
+    }
+
     @ObjCMethod("selectFile:inFileViewerRootedAtPath:")
-    func selectFile(_ path: String?, inFileViewerRootedAtPath root: String?) -> Bool { cannotOpen(path ?? "a file viewer"); return false }
-    @ObjCMethod("activateFileViewerSelectingURLs:") func activateFileViewer(selecting urls: NSObject?) { cannotOpen("a file viewer") }
+    func selectFile(_ path: String?, inFileViewerRootedAtPath root: String?) -> Bool {
+        guard let target = path ?? root, target.hasPrefix("/"), !target.utf8.contains(0),
+              access(target, F_OK) == 0, let uri = NSURL.make(fileURLWithPath: target)?.absoluteString() else { return false }
+        return showInFileViewer([uri], folders: path == nil)
+    }
+
+    @ObjCMethod("activateFileViewerSelectingURLs:")
+    func activateFileViewer(selecting urls: NSObject?) {
+        guard let array = urls?.as(NSArray.self) else { return }
+        let items = array.elements.compactMap { item -> String? in
+            guard let uri = item.as(NSURL.self)?.absoluteString(), uri.hasPrefix("file:///"),
+                  !uri.utf8.contains(0) else { return nil }
+            return uri
+        }
+        if !items.isEmpty && !showInFileViewer(items) { cannotOpen("a file viewer") }
+    }
+
     @ObjCMethod("URLForApplicationWithBundleIdentifier:")
     func urlForApplication(withBundleIdentifier identifier: String?) -> NSObject? {
         let bundle = NSBundle.main()
