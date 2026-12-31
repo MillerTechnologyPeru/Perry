@@ -824,6 +824,34 @@ reports:
     level: 3
     source: body
     notes: Command-V pasted external UTF-8 text and Save retained every byte. Japanese characters and an emoji were missing on screen.
+  - pr: 1219
+    date: 2026-12-31
+    perry: "ccc0c251"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "notes.txt"
+    level: 3
+    source: body
+    notes: Japanese text rendered in a file and after pasting from X11. Save preserved all UTF-8 bytes. The penguin emoji remained blank.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -1454,3 +1482,22 @@ system fonts. The Japanese characters and emoji appeared as boxes in
 the first run and were blank in the second. The standalone Intel fixture
 also read a 2 by 1 PNG from a named pasteboard. Pasting an image into
 VSCodium was not tested.
+
+### Japanese fallback fonts (#1219)
+
+With the Debian system font configuration, FontConfig selected face 0
+of NotoSansCJK-Regular.ttc for 東京. The scaled font used for measuring
+those glyphs was Noto Color Emoji. Both glyphs had zero advance and
+empty bounds. Loading the selected file and face index directly made
+東京 and 日本語 visible in the same test document.
+
+The Intel fixture `font_collection_face.m` checks both Japanese and
+Korean faces with Debian's fonts-noto-cjk and fonts-noto-color-emoji
+installed. It failed on the advance check before the change and passed
+afterward.
+
+One paste trial timed out capturing the window. In a fresh profile
+`Scripts/test-vscodium.py --paste-draft` pasted the two lines from #1218,
+showed 東京, saved every UTF-8 byte and cleared the dirty badge. The
+penguin emoji was still blank. Intermittent editor stalls and the
+same-size overwrite risk remain unresolved.

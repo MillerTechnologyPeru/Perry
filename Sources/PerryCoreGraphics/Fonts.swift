@@ -132,10 +132,14 @@ enum Fonts {
     /// FontConfig finds a font for most names, and Core Text's names say
     /// exactly which face they mean: a font's own name is its face's.
     private static func find(_ name: String) -> CairoFontHandle? {
-        let found = CairoFontHandle(named: name)
-        guard let face = FontFiles.face(named: name) else { return found }
-        if face.variations.isEmpty, let file = found?.file, file.path == face.path, file.index == face.index { return found }
-        return CairoFontHandle(file: face.path, index: face.index, variations: face.variations) ?? found
+        // A name pattern can resolve differently in Cairo and FontConfig.
+        // The reported file may match while the scaled face belongs to a
+        // different font. Load the same face whose tables Core Text reads.
+        if let face = FontFiles.face(named: name),
+           let font = CairoFontHandle(file: face.path, index: face.index, variations: face.variations) {
+            return font
+        }
+        return CairoFontHandle(named: name)
     }
 
     static func forgetNames() { lock.withLock { handles.removeAll() } }
