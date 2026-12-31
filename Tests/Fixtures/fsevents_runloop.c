@@ -51,10 +51,34 @@ static int exercise(int nested) {
     CFRelease(roots);
     CFRelease(path);
     if (!stream || retains != 1) return 3;
+    char excluded[128], hidden[256];
+    if (nested) {
+        // "Note" is excluded but its sibling "Notes" must still report changes.
+        snprintf(excluded, sizeof(excluded), "%s/Note", directory);
+        snprintf(hidden, sizeof(hidden), "%s/hidden.txt", excluded);
+        CFStringRef name = CFStringCreateWithCString(NULL, excluded, kCFStringEncodingUTF8);
+        const void *items[] = { name, name, name, name, name, name, name, name, name };
+        CFArrayRef paths = CFArrayCreate(NULL, items, 8, &kCFTypeArrayCallBacks);
+        if (!FSEventStreamSetExclusionPaths(stream, paths)) return 12;
+        CFRelease(paths);
+        for (int count = 0; count <= 9; count += 9) {
+            paths = CFArrayCreate(NULL, items, count, &kCFTypeArrayCallBacks);
+            if (FSEventStreamSetExclusionPaths(stream, paths)) return 13;
+            CFRelease(paths);
+        }
+        CFRelease(name);
+    }
     loop = CFRunLoopGetCurrent();
     FSEventStreamScheduleWithRunLoop(stream, loop, kCFRunLoopDefaultMode);
     for (int pass = 1; pass <= 2; ++pass) {
         if (!FSEventStreamStart(stream)) return 4;
+        if (nested) {
+            // Newly created on pass one, already present on restart.
+            if (pass == 1 && mkdir(excluded, 0700)) return 14;
+            FILE *ignored = fopen(hidden, "w");
+            if (!ignored || write(fileno(ignored), "z", 1) != 1) return 15;
+            fclose(ignored);
+        }
         if (write(fileno(output), "x", 1) != 1) return 5;
         for (int i = 0; i < 20 && modified < pass; ++i)
             CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, 1);
@@ -73,7 +97,11 @@ static int exercise(int nested) {
     FSEventStreamRelease(stream);
     fclose(output);
     unlink(replacement);
-    if (nested) rmdir(child);
+    if (nested) {
+        unlink(hidden);
+        rmdir(excluded);
+        rmdir(child);
+    }
     rmdir(directory);
     return releases == 1 ? 0 : 10;
 }

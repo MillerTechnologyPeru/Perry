@@ -15,6 +15,7 @@ private typealias ReleaseInfo = @convention(c) (Pointer?) -> Void
 private final class EventStream {
     let handle = Pointer.allocate(byteCount: 16, alignment: 16)
     let paths: [String]
+    var exclusions: [String] = []
     var fileEvents = false
     var references = 1
     var started = false
@@ -77,7 +78,13 @@ private final class FileWatch: @unchecked Sendable {
     // Bound the per-stream share of the user's inotify watch quota.
     private static let directoryLimit = 4096
 
-    private static func addTree(_ path: String, fd: Int32, to roots: inout [Int32: String]) {
+    private let exclusions: [String]
+
+    private static func excluded(_ path: String, by exclusions: [String]) -> Bool {
+        exclusions.contains { $0 == "/" || path == $0 || path.hasPrefix($0 + "/") }
+    }
+
+    private static func addTree(_ path: String, fd: Int32, to roots: inout [Int32: String], excluding exclusions: [String]) {
         var pending = [path]
         while let directory = pending.popLast(), roots.count < Self.directoryLimit {
             let wd = inotify_add_watch(fd, directory, UInt32(Self.mask | IN_ONLYDIR | IN_DONT_FOLLOW))
@@ -92,7 +99,9 @@ private final class FileWatch: @unchecked Sendable {
                 let name = withUnsafePointer(to: &entry.pointee.d_name) {
                     $0.withMemoryRebound(to: CChar.self, capacity: 256) { String(cString: $0) }
                 }
-                if name != "." && name != ".." { pending.append(prefix + name) }
+                if name != "." && name != ".." && !Self.excluded(prefix + name, by: exclusions) {
+                    pending.append(prefix + name)
+                }
             }
         }
     }
@@ -116,8 +125,9 @@ private final class FileWatch: @unchecked Sendable {
         let fd = inotify_init1(Int32(IN_NONBLOCK | IN_CLOEXEC))
         guard fd >= 0 else { return nil }
         var roots = [Int32: String]()
-        for path in stream.paths where path.hasPrefix("/") {
-            Self.addTree(path, fd: fd, to: &roots)
+        exclusions = stream.exclusions
+        for path in stream.paths where path.hasPrefix("/") && !Self.excluded(path, by: exclusions) {
+            Self.addTree(path, fd: fd, to: &roots, excluding: exclusions)
             // An explicitly requested root can also be a regular file.
             let wd = inotify_add_watch(fd, path, UInt32(Self.mask))
             if wd >= 0 { roots[wd] = path }
@@ -166,9 +176,11 @@ private final class FileWatch: @unchecked Sendable {
             if mask & IN_IGNORED != 0 { roots[event.wd] = nil; continue }
             guard var path = roots[event.wd] else { continue }
             let child = event.len > 0 ? (path.hasSuffix("/") ? "" : "/") + String(cString: name) : ""
+            // Filter before coalescing a file event into its parent directory.
+            if Self.excluded(path + child, by: exclusions) { continue }
             if mask & IN_ISDIR != 0, !child.isEmpty {
                 if mask & (IN_MOVED_FROM | IN_DELETE) != 0 { removeTree(path + child, fd: fd) }
-                if mask & (IN_MOVED_TO | IN_CREATE) != 0 { Self.addTree(path + child, fd: fd, to: &roots) }
+                if mask & (IN_MOVED_TO | IN_CREATE) != 0 { Self.addTree(path + child, fd: fd, to: &roots, excluding: exclusions) }
             }
             // Without FileEvents the client rescans the watched directory.
             if !fileEvents {
@@ -333,6 +345,27 @@ public func FSEventStreamSetDispatchQueue(_ stream: UnsafeMutableRawPointer?, _ 
             state.queue = nil
         }
         state.update()
+    }
+}
+
+@c(_FSEventStreamSetExclusionPaths)
+public func FSEventStreamSetExclusionPaths(_ stream: UnsafeMutableRawPointer?, _ paths: UnsafeMutableRawPointer?) -> Bool {
+    guard let stream else { return false }
+    let exclusions = pathStrings(paths)
+    // Match the one-to-eight path limit in the Darwin FSEvents framework.
+    guard (1...8).contains(exclusions.count) else { return false }
+    let trimmed = exclusions.map { path in
+        var name = path
+        while name.count > 1 && name.hasSuffix("/") { name.removeLast() }
+        return name
+    }
+    return withStreams { states in
+        guard let state = states[stream], !state.invalidated else { return false }
+        if state.exclusions != trimmed {
+            state.exclusions = trimmed
+            state.update()
+        }
+        return true
     }
 }
 
