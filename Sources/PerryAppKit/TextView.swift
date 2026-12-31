@@ -1394,6 +1394,15 @@ open class NSTextView: NSText {
         unsafeBitCast(ObjCRuntime.msgSend, to: Add.self)(target, ObjCRuntime.selector("addAttribute:value:range:"), key, value.objcObject, range)
     }
 
+    @ObjCMethod("setAlignment:range:")
+    final func setAlignment(_ value: Int, range: NSRange) {
+        guard let storage, range.length > 0, range.location <= UInt(storage.textLength),
+              range.length <= UInt(storage.textLength) - range.location else { return }
+        NSAttributedString.applyAlignment(value, range: range, to: storage.objcObject)
+        cachedFragments = nil
+        setNeedsDisplay(true)
+    }
+
     @ObjCMethod("setFont:range:")
     func setFont(_ font: NSFont?, range: NSRange) {
         guard let font else { return }
@@ -2433,6 +2442,10 @@ extension NSAttributedString {
     /// keeping the rest of each run's style.
     @ObjCMethod("setAlignment:range:")
     func setAlignment(_ alignment: Int, range: NSRange) {
+        NSAttributedString.applyAlignment(alignment, range: range, to: objcObject)
+    }
+
+    fileprivate static func applyAlignment(_ alignment: Int, range: NSRange, to objcObject: UnsafeMutableRawPointer) {
         typealias Read = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer?, UInt, UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
         typealias Write = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, NSRange) -> Void
         let read = unsafeBitCast(ObjCRuntime.msgSend, to: Read.self), write = unsafeBitCast(ObjCRuntime.msgSend, to: Write.self)
