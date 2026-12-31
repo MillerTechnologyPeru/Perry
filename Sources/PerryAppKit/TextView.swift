@@ -2303,6 +2303,7 @@ open class NSTextView: NSText {
     @ObjCMethod("resignFirstResponder")
     override func resignFirstResponder() -> Bool {
         editing = false
+        setNeedsDisplay(true)
         return true
     }
 
