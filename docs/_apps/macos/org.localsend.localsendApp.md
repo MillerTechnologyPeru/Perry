@@ -128,6 +128,32 @@ reports:
     level: 3
     source: body
     notes: With a local Swift AffineTransform overlay, two loopback transfers matched byte for byte. Done returned to Receive and History listed both files. The installed runtime still lacks AffineTransform.
+  - pr: 1315
+    date: 2026-12-31
+    perry: "d29b6e98"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.19.1"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    graphics: Metal
+    resolution: "1600x1000"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64-with-local-AffineTransform>"
+      - "PERRY_OS_VERSION=11.7"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "VK_DRIVER_FILES=<Mesa lvp_icd.json>"
+      - "LP_NUM_THREADS=2"
+      - "LIBGL_ALWAYS_SOFTWARE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 3
+    source: body
+    notes: Outbound text and file matched on loopback with the local overlay. The installed runtime delivered text but aborted on AffineTransform.
 ---
 
 ### Two consecutive LocalSend transfers in #1291
@@ -214,3 +240,35 @@ to `Contents/Resources/Assets.car.images/StatusBarItemIcon@1x.png`.
 With this workaround the LocalSend menu responded. The main controls
 did not appear. One run started the server and then crashed in
 `libswift_Concurrency`. Networking was isolated and no files were sent.
+
+### Sending text and a file in #1315
+
+I tested LocalSend 1.19.1 for Intel macOS with a fresh home for each
+run. The app and test receiver shared a private network namespace with
+only loopback. No other device participated.
+
+After LocalSend starts its HTTPS server on port 53317, run
+`python3 Scripts/test-localsend-send.py` in the same namespace. The
+receiver uses aiohttp and OpenSSL, creates a temporary certificate and
+registers Loopback Test on port 53318. It checks the session, file ID,
+token and exact payload before acknowledging the upload.
+
+1. Choose Send, then Text. Enter `Perry outbound test`, confirm and
+   select Loopback Test. The receiver matched all 19 bytes. With the
+   installed Swift runtime the app then aborted on missing
+   `_$s10Foundation15AffineTransformVMa` during the Dock update.
+2. Repeat with the local Intel Foundation overlay described in #1291.
+   The receiver matched the same 19 bytes. LocalSend showed Finished.
+   Clicking Done returned to Send and cleared the selection.
+3. In a fresh run with that overlay, create Message.txt containing the
+   same 19 bytes without a newline. Choose Send, then File. Select
+   Message.txt and choose Loopback Test. All bytes matched and the
+   app showed the file name and Finished. Done returned to Send.
+   The application menu's Quit LocalSend exited with code 0 in both
+   overlay runs.
+
+The file chooser used the host Zenity with its GTK data and schema
+directories configured. Without those paths the chooser failed in this
+VM. The StoreKit channel still reports an error. Multicast discovery
+and transfers across devices are unverified. Level 3 remains unchanged
+because the installed runtime still aborts after transfer.
