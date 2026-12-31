@@ -583,6 +583,29 @@ reports:
     level: 2
     source: body
     notes: Verified secure draft editing and clip view overrides. Wheel steps over Server still fail to reveal Password. No sign-in attempted.
+  - pr: 1319
+    date: 2026-12-31
+    perry: "064613b1"
+    platform: macos
+    cpu: x86_64
+    app_version: "13.5.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "800x700"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: Nested point scrolling and custom clip constraints passed. Wheel steps over Server still fail to reveal Password. No sign-in attempted.
 ---
 
 The Intel slice of the native macOS download from telegram.org (build
@@ -990,3 +1013,38 @@ A separate run used six wheel steps over Server at (90, 345), spaced
 showed the text editor inside NSClipView and UnscrollableTextScrollView,
 with the outer form in LoomMediaScrollContainer. The AppKit change
 does not resolve that custom wheel behavior. Level 2 remains unchanged.
+
+## Nested scrolling in #1319
+
+The Intel field_scroll_focus fixture failed at check 14 on the
+previous AppKit provider. Sending scrollPoint: to a row inside a
+document did nothing because only the immediate parent was checked.
+Perry now finds the nearest clip view, converts the point from the
+row's coordinates and honors the clip's constrainBoundsRect: and
+scrollToPoint: overrides. Wheel scrolling can pass to the next
+responder if the clip declines to move.
+
+The row at y=200 now maps y=5 to 205. A custom limit of 180 applies
+to both point and rectangle requests. The expanded fixture and
+scroll_host_document each passed three consecutive strict runs.
+Ten related responder, text field, tracking and window checks passed.
+
+A separate Intel AppKit probe used a flipped 300×800 document in a
+300×200 scroll view. A wheel step reached AppKit on the previous
+build but bypassed the custom clip. With the updated build the clip
+constrained the step to two points and received scrollToPoint: in
+three consecutive runs on a private X11 display.
+
+I tested Telegram 13.5.0 for Intel macOS offline. Reef lists 13.2.0.
+The proxy draft used disposable values. I did not submit the form or
+sign in. A trace of the previous build showed wheel events going
+from TGGrowingTextView through NSClipView to Telegram's
+UnscrollableTextScrollView.
+
+With the updated build I ran the secure draft test with an extra
+six wheel steps at (90, 345) over Server before the margin check.
+Password was still below the visible area. Scrolling at (26, 425)
+over the margin revealed the six masked characters. Two Backspace
+presses left four. Cancelling and reopening restored the empty
+fields. Telegram remains Level 2 because the custom wheel behavior
+persists and the signed-in interface is untested.
