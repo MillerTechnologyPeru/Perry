@@ -294,6 +294,27 @@ reports:
     level: 4
     source: body
     notes: Command shortcuts create and resize splits without aborting. Zooming the lower pane still needs a direct binding. Flat runtime from PR 987.
+  - pr: 1272
+    date: 2026-12-31
+    perry: "996d1be0"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.4.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x900"
+    graphics: Metal
+    env:
+      - "PERRY_SWIFT_RUNTIME=/workspace/omflat"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 4
+    source: body
+    notes: Edit opens without aborting. Select All highlights terminal output and enables Copy. External clipboard exchange and search remain unresolved. Flat runtime from PR 987.
 ---
 
 Ghostty's window, menus and SwiftUI views run on Perry's x86_64 SwiftUI,
@@ -535,3 +556,11 @@ The test creates that binding in a temporary profile with
 grew from 17 rows and 49 columns to 35 rows and 99 columns. A second
 press restored all three shell IDs and sizes. The standard split Swift
 runtime remains unverified with these changes.
+
+## Edit menu in #1272
+
+I launched Ghostty 1.4.0 with the flat Intel Swift runtime and a fresh home directory on a private X11 display. The terminal opened with a 35-row, 99-column shell. Clicking Edit previously aborted during menu validation with an unrecognized `-[NSWindowTabGroup isOverviewVisible]` selector.
+
+With this change the Edit menu opened and displayed the clipboard commands and Find submenu. Perry reports the overview as hidden because it draws a tab strip and has no separate overview UI. The updated Intel tab drag fixture reproduced the abort on the previous build and passed in strict mode with the change, including checks for a single window and a three-tab group. The indexed menu, document activity and Dock menu fixtures also passed.
+
+I ran `clear; echo Pinecone` and chose Edit → Select All. The terminal highlighted the output and prompt. Reopening Edit enabled Copy and the app dispatched `copy:`. The external Tk clipboard reader timed out waiting for the selection owner. In another run I tried Edit → Paste with “Café 42” on the X11 clipboard. The shell read an empty line. Command-F also left input at the shell prompt. Clipboard exchange and interactive search remain open issues.
