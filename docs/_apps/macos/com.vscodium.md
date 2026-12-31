@@ -1069,6 +1069,35 @@ reports:
     level: 3
     source: body
     notes: Explorer discovered a populated folder and a new sibling file. The editor reloaded external changes in Restricted Mode.
+  - pr: 1277
+    date: 2026-12-31
+    perry: "4b9632dc"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_CONTROL_AS_COMMAND=off"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "<notes.txt on first launch only>"
+    level: 3
+    source: body
+    notes: A revised UTF-8 draft survived forced termination and saved with both edits intact in a fresh profile. Earlier startup stalls remain unresolved.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -1920,3 +1949,23 @@ xvfb-run -a -s "-screen 0 1280x800x24" python3 Scripts/test-vscodium.py \
 This exercises the editor UI after #1265. It does not isolate the source of each refresh. Startup reliability and equal-length save conflicts remain open, so the rating stays at level 3.
 
 The manual check and a standalone automated run passed. Two overlapping development runs timed out in ImageMagick under memory pressure.
+
+### Recovering a revised draft in #1277
+
+Run `Scripts/test-vscodium.py` with `--recover --revise` on a private
+1280×800 X display. The test starts typing when it detects Plan in
+notes.txt. It checks the backup URI and full UTF-8 body after appending
+Draft and again after appending Reviewed. Escape dismisses suggestions
+before the second Return so the revision starts on a new line.
+
+An initial run of the old recovery check reported a restored tab before
+the new window took focus, then timed out waiting for the file to save.
+The test now waits for the interrupted editor to disappear from X11
+before relaunching VSCodium with the same profile and no file argument.
+
+In two fresh profiles pinned to CPUs 0 and 1, the restored dirty tab
+contained both edits. The source still contained only Plan and Café.
+Command-S wrote all four lines byte for byte and cleared the dirty
+indicator in each run. These runs used Restricted Mode with extensions
+disabled. They do not resolve the earlier intermittent startup and
+backup stalls or the equal-size overwrite risk in #1195. Level stays at 3.
