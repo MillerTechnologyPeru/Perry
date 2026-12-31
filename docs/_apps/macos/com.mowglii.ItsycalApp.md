@@ -879,6 +879,26 @@ reports:
     level: 4
     source: body
     notes: Usable offline with Local Calendar. Created, reopened and deleted an all-day event across three launches. Details show the exclusive end date. Sync untested.
+  - pr: 1256
+    date: 2026-12-31
+    perry: "9dac917e"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.15.15"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "PERRY_EVENTKIT_LOCAL_DIR=<absolute path to a dedicated private directory>"
+      - "PERRY_EVENTKIT_ICS=<absolute path to a local .ics file>"
+      - "TZ=America/New_York"
+    level: 4
+    source: body
+    notes: Imported Calendar displays repeated RDATE values once and honors EXDATE. Verified offline on December 30 and 31. Explicit periods remain unsupported.
 ---
 
 ## December 29
@@ -1517,3 +1537,21 @@ The third launch still showed an empty calendar.
 The local workflow is usable. The popover and confirmation dialog show
 the exclusive end date, so a one-day event can look like two days.
 This run did not cover external calendar sync or desktop reminders.
+
+## Extra dates in Imported Calendar (#1256)
+
+On x86_64 I opened Itsycal 0.15.15 offline on a private Xvfb display
+with Imported Calendar selected. Study group started on December 23.
+Its RDATE lines listed December 30 twice and December 31 once, with
+an EXDATE for December 31. Lunch was a separate timed event on the 30th.
+
+Previously only Lunch appeared. Using the same file, I now see one
+Study group entry above Lunch on December 30. Selecting December 31
+clears the agenda. The import is read-only. Explicit periods and
+date lists mixing all-day and timed values remain unsupported.
+
+The Intel eventkit_rdate fixture failed its first count check before
+the change and passed afterward. It also covers a 23-hour day in New
+York, overlap between a named zone and UTC, extra dates beyond COUNT,
+and queries before the first rule date in an open series. Ten existing
+EventKit checks passed. The offline rating stays at 4.

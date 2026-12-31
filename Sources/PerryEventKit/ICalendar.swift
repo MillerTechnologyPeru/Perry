@@ -21,6 +21,7 @@ struct ICalendar: Sendable {
     private struct Series: Sendable {
         let id: String
         let fields: [String: String]
+        let additions: Set<Date>
         let exclusions: [String]
     }
 
@@ -37,7 +38,7 @@ struct ICalendar: Sendable {
         let range = start..<end
         for series in ongoing {
             if budget == 0 { break }
-            if let matches = Self.occurrences(series.fields, exclusions: series.exclusions,
+            if let matches = Self.occurrences(series.fields, additions: series.additions, exclusions: series.exclusions,
                                                budget: &budget, range: range) {
                 result.append(contentsOf: matches)
             }
@@ -86,6 +87,7 @@ struct ICalendar: Sendable {
         var fields: [String: String] = [:]
         var records: [Event] = []
         var deferred: [Series] = []
+        var inclusions: [String] = []
         var exclusions: [String] = []
         var masters: [Series] = []
         var exceptions: [String: [[String: String]]] = [:]
@@ -105,6 +107,7 @@ struct ICalendar: Sendable {
                 stack.append(component)
                 if stack == ["VCALENDAR", "VEVENT"] {
                     fields.removeAll()
+                    inclusions.removeAll()
                     exclusions.removeAll()
                 }
             case "END":
@@ -112,9 +115,14 @@ struct ICalendar: Sendable {
                 if stack == ["VCALENDAR", "VEVENT"] {
                     if let id = fields["UID"], !id.isEmpty {
                         if fields["RECURRENCE-ID"] != nil {
+                            if !inclusions.isEmpty { fields["RDATE"] = "" }
                             exceptions[id, default: []].append(fields)
-                        } else {
-                            masters.append(Series(id: id, fields: fields, exclusions: exclusions))
+                        } else if inclusions.isEmpty {
+                            masters.append(Series(id: id, fields: fields, additions: [], exclusions: exclusions))
+                        } else if let start = Self.timestamp(fields["DTSTART"]),
+                                  let dates = Self.dateList(inclusions, allDay: start.allDay), dates.count <= budget {
+                            budget -= dates.count
+                            masters.append(Series(id: id, fields: fields, additions: dates, exclusions: exclusions))
                         }
                     }
                 }
@@ -124,7 +132,9 @@ struct ICalendar: Sendable {
                 guard !stack.isEmpty else { return nil }
                 if stack == ["VCALENDAR", "VEVENT"] {
                     let name = String(key.prefix { $0 != ";" })
-                    if name == "EXDATE" {
+                    if name == "RDATE" {
+                        inclusions.append(line)
+                    } else if name == "EXDATE" {
                         exclusions.append(line)
                     } else if (name == "RRULE" || name == "RECURRENCE-ID"), fields[name] != nil {
                         fields[name] = ""
@@ -150,13 +160,14 @@ struct ICalendar: Sendable {
             var skipped = master.exclusions
             var moved: [Event] = []
             if let changes = exceptions.removeValue(forKey: master.id) {
-                guard master.fields["RRULE"] != nil, changes.count <= 512,
+                guard master.fields["RRULE"] != nil || !master.additions.isEmpty, changes.count <= 512,
                       let start = Self.timestamp(master.fields["DTSTART"]),
                       let replacements = Self.detached(changes, allDay: start.allDay, skipped: &skipped)
                 else { continue }
                 moved = replacements
             }
-            let expanded = Self.occurrences(master.fields, exclusions: skipped, budget: &budget) { series in
+            let expanded = Self.occurrences(master.fields, additions: master.additions,
+                                            exclusions: skipped, budget: &budget) { series in
                 guard deferred.count < 8192 else { return }
                 deferred.append(series)
                 records.append(contentsOf: moved)
@@ -180,7 +191,7 @@ struct ICalendar: Sendable {
             guard let property = fields["RECURRENCE-ID"],
                   !property.uppercased().contains(";RANGE="),
                   let original = timestamp(property), original.allDay == allDay,
-                  seen.insert(original.date).inserted, fields["RRULE"] == nil else { return nil }
+                  seen.insert(original.date).inserted, fields["RRULE"] == nil, fields["RDATE"] == nil else { return nil }
             skipped.append(property)
             if fields["STATUS"]?.uppercased() == "CANCELLED" { continue }
             var budget = 1
@@ -265,10 +276,28 @@ struct ICalendar: Sendable {
         return makeRule(count: count)
     }
 
-    private static func occurrences(_ fields: [String: String], exclusions: [String],
+    // Repeated properties and comma-separated values form a single date set.
+    // Count inputs before deduplication to bound work even for repeated dates.
+    private static func dateList(_ lines: [String], allDay: Bool) -> Set<Date>? {
+        var dates = Set<Date>()
+        var count = 0
+        for line in lines {
+            guard let colon = line.firstIndex(of: ":"), line[...colon].utf8.count <= 256 else { return nil }
+            let header = String(line[...colon])
+            let values = line[line.index(after: colon)...]
+            for value in values.split(separator: ",", maxSplits: 512, omittingEmptySubsequences: false) {
+                count += 1
+                guard count <= 512, let stamp = timestamp(header + value), stamp.allDay == allDay else { return nil }
+                dates.insert(stamp.date)
+            }
+        }
+        return dates
+    }
+
+    private static func occurrences(_ fields: [String: String], additions: Set<Date> = [], exclusions: [String],
                                     budget: inout Int, range: Range<Date>? = nil,
                                     deferSeries: (Series) -> Void = { _ in }) -> [Event]? {
-        guard fields["RDATE"] == nil, fields["EXRULE"] == nil,
+        guard fields["EXRULE"] == nil,
               fields["STATUS"]?.uppercased() != "CANCELLED",
               let id = fields["UID"], !id.isEmpty,
               let start = timestamp(fields["DTSTART"]) else { return nil }
@@ -279,24 +308,13 @@ struct ICalendar: Sendable {
                                     property.uppercased().contains(";TZID=")) else { return nil }
             // Only a store query supplies an upper bound for an ongoing series.
             if parsed.isOpen && range == nil {
-                deferSeries(Series(id: id, fields: fields, exclusions: exclusions))
+                deferSeries(Series(id: id, fields: fields, additions: additions, exclusions: exclusions))
                 return nil
             }
             recurrence = parsed
-        } else if !exclusions.isEmpty { return nil }
+        } else if additions.isEmpty && !exclusions.isEmpty { return nil }
 
-        var skipped = Set<Date>()
-        for line in exclusions {
-            guard let colon = line.firstIndex(of: ":"), line[...colon].utf8.count <= 256 else { return nil }
-            let header = String(line[...colon])
-            let values = line[line.index(after: colon)...]
-            for value in values.split(separator: ",", omittingEmptySubsequences: false) {
-                guard skipped.count < 512, let exception = timestamp(header + value),
-                      exception.allDay == start.allDay else { return nil }
-                skipped.insert(exception.date)
-            }
-        }
-
+        guard let skipped = dateList(exclusions, allDay: start.allDay) else { return nil }
         let calendar = start.calendar
         let finish: (Date) -> Date?
         if let rawEnd = fields["DTEND"] {
@@ -315,8 +333,27 @@ struct ICalendar: Sendable {
         let title = text(fields["SUMMARY"] ?? "")
         let location = fields["LOCATION"].map(text)
         let notes = fields["DESCRIPTION"].map(text)
-        return expand(start: start.date, calendar: calendar, rule: recurrence, skipped: skipped,
-                      budget: &budget, range: range, finish: finish)?.map { date, end in
+        // RDATE extends the set independently of the rule's COUNT and UNTIL.
+        // An explicit date may even precede DTSTART in a deferred series.
+        var intervals: [(Date, Date)] = []
+        if range.map({ start.date < $0.upperBound }) ?? true {
+            guard let generated = expand(start: start.date, calendar: calendar, rule: recurrence, skipped: skipped,
+                                         budget: &budget, range: range, finish: finish) else { return nil }
+            intervals = generated
+        }
+        if !additions.isEmpty {
+            let existing = Set(intervals.map { $0.0 })
+            for date in additions.sorted() where !skipped.contains(date) && !existing.contains(date) {
+                guard let end = finish(date), end > date else { return nil }
+                if let range {
+                    if date >= range.upperBound || end <= range.lowerBound { continue }
+                    guard budget > 0 else { break }
+                    budget -= 1
+                }
+                intervals.append((date, end))
+            }
+        }
+        return intervals.map { date, end in
             Event(id: id, title: title, location: location, notes: notes,
                   start: date.timeIntervalSince1970, end: end.timeIntervalSince1970,
                   allDay: start.allDay, rule: recurrence)
