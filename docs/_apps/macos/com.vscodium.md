@@ -880,6 +880,34 @@ reports:
     level: 3
     source: body
     notes: VSCodium displayed Japanese text and a color penguin emoji after pasting from X11. Save preserved all UTF-8 bytes.
+  - pr: 1225
+    date: 2026-12-31
+    perry: "1240844f"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "notes.txt"
+    level: 3
+    source: body
+    notes: Another X11 client read the selected text, replaced it and supplied two new lines. Paste and Save preserved the UTF-8 bytes. Intermittent stalls remain.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -1544,3 +1572,23 @@ color glyph trait and rendered pixels. A mark drawn before the emoji
 must survive. It passed with both the default renderer and
 `PERRY_BITMAP_RENDERER=cairo`. VSCodium used Cairo. The intermittent
 editor stalls and same-size overwrite risk remain unresolved.
+
+### Replacing copied text from another client (#1225)
+
+On a private display, open notes.txt containing Plan and Café on separate
+lines. After the editor renders, wait six seconds, select all and copy.
+A second X11 client read the original UTF-8 bytes. Another client then
+took ownership with `Pasted café` and `Tokyo 東京 🐧` on separate lines.
+Select all, paste and save. Both lines appeared and the file changed
+only on Save. The bytes matched exactly.
+
+In a separate Intel test, run `Scripts/test-pasteboard-external.py`
+with Perry and the compiled `pasteboard_external.m` fixture. The original
+build failed at check 7. The updated general pasteboard detects a change
+in the clipboard text, increments its count once and drops the previous
+owner's private string and data. The named pasteboard retains its contents.
+An ownership change with identical text cannot be detected this way.
+
+Paste timed out after 60 seconds on the baseline and an intermediate
+build. The successful exchange does not establish that the intermittent
+stall is fixed. The same-size overwrite risk also remains.
