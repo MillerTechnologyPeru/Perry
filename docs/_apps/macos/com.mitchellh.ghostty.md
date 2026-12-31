@@ -273,6 +273,27 @@ reports:
     level: 4
     source: body
     notes: F6 zoomed the selected split and restored all three shells. The default menu shortcut can still zoom the wrong pane. Tested with the flat runtime from PR 987.
+  - pr: 1270
+    date: 2026-12-31
+    perry: "70c14cba"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.4.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x900"
+    graphics: Metal
+    env:
+      - "PERRY_SWIFT_RUNTIME=/workspace/omflat"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 4
+    source: body
+    notes: Command shortcuts create and resize splits without aborting. Zooming the lower pane still needs a direct binding. Flat runtime from PR 987.
 ---
 
 Ghostty's window, menus and SwiftUI views run on Perry's x86_64 SwiftUI,
@@ -483,3 +504,34 @@ and 99 columns with the same process ID. After the second F6, all
 three shell IDs and grid sizes matched their starting values. Exiting
 the two right-hand shells restored the original full-window session.
 The left-pane check also passed, growing from 35 rows and 49 columns to 35 rows and 99 columns.
+
+## Command shortcuts for Intel Ghostty 1.4.0 in #1270
+
+Previously Command-D and Command-Shift-Return aborted on the missing
+`-[NSMenu performActionForItemAtIndex:]`. The strict Intel menu_action_index
+fixture reproduced the abort. It now verifies the sender, notification
+order, disabled and actionless items, invalid indexes and re-enabling.
+
+Using the flat runtime from #987, run the split test from #1254 with
+`--command`. The X11 Super key sends Command. Command-D and Command-Shift-D
+created separate Bash sessions. Dragging the dividers changed the widths
+from 49 and 49 columns to 69 and 29 and the heights from 17 and 17 rows
+to 23 and 11. Closing the extra sessions restored the original shell at
+35 rows and 99 columns.
+
+Command-Shift-Return zoomed and restored the left pane with
+`--command --nested left`. With `--command --nested lower`, the default
+menu action still expanded the left shell (PID 41) instead of the selected
+lower-right shell (PID 77). Check the shell before typing.
+
+To use the same keys on the selected terminal, set this Ghostty binding.
+
+```ini
+keybind = performable:super+shift+enter=toggle_split_zoom
+```
+
+The test creates that binding in a temporary profile with
+`--command --nested lower --direct-zoom`. The selected shell (PID 79)
+grew from 17 rows and 49 columns to 35 rows and 99 columns. A second
+press restored all three shell IDs and sizes. The standard split Swift
+runtime remains unverified with these changes.
