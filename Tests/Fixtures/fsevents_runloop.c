@@ -23,6 +23,7 @@ static void changed(ConstFSEventStreamRef stream, void *info, size_t count, void
         if ((flags[i] & kFSEventStreamEventFlagItemRenamed) && !strcmp(name, replacement)) ++renamed;
         latest = ids[i];
         if (flags[i] & kFSEventStreamEventFlagItemModified) {
+            if (replacement[0] && strcmp(name, replacement)) invalid = 1;
             if (!(flags[i] & kFSEventStreamEventFlagItemIsFile)) invalid = 1;
             ++modified;
         }
@@ -87,10 +88,17 @@ static int exercise(int nested) {
         if (write(fileno(output), "y", 1) != 1) return 7;
     }
     snprintf(replacement, sizeof(replacement), "%s/next.json", parent);
+    // A rename to a new name leaves the contents unchanged. A rename
+    // over a different file also changes the contents at the destination.
+    if (nested) {
+        FILE *previous = fopen(replacement, "w");
+        if (!previous || write(fileno(previous), "old", 3) != 3) return 16;
+        fclose(previous);
+    }
     if (!FSEventStreamStart(stream) || rename(file, replacement)) return 8;
     for (int i = 0; i < 20 && !renamed; ++i)
         CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, 1);
-    if (invalid || renamed != 1 || modified != 2) return 9;
+    if (invalid || renamed != 1 || modified != 2 + nested) return 9;
     FSEventStreamStop(stream);
     FSEventStreamUnscheduleFromRunLoop(stream, loop, kCFRunLoopDefaultMode);
     FSEventStreamInvalidate(stream);
