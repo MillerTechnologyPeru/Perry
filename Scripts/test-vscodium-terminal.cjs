@@ -1,4 +1,5 @@
 // ELECTRON_RUN_AS_NODE=1 perry /path/to/VSCodium.app/Contents/MacOS/VSCodium /absolute/path/to/test-vscodium-terminal.cjs
+// Also tested with "Visual Studio Code.app/Contents/MacOS/Code" in place of the VSCodium executable.
 // Exercise the Intel bundle's node-pty and spawn-helper with a local Bash.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -26,19 +27,35 @@ shell.onData(data => {
     } else if (step === 1 && output.includes('\r\n24 74\r\n')) {
         step++;
         shell.resize(92, 31);
-        shell.write("stty size; sh -c 'echo running; exec sleep 30'\r");
+        // Bash prints the job description before it transfers the terminal.
+        // Have the job report both transitions from its own process group.
+        shell.write("stty size; sh -c 'echo running; " +
+            'while [ "$(ps -o tpgid= -p $$)" -eq $$ ]; do sleep .05; done; echo background; ' +
+            'until [ "$(ps -o tpgid= -p $$)" -eq $$ ]; do sleep .05; done; ' +
+            "echo foreground; exec sleep 30'\r");
     } else if (step === 2 && output.includes('\r\nrunning\r\n')) {
         step++;
+        shell.write('\x1a');
+    } else if (step === 3 && output.includes('Stopped') && output.endsWith('ready> ')) {
+        step++;
+        shell.write('bg && jobs -r\r');
+    } else if (step === 4 && output.includes('Running') && output.includes('background\r\n')) {
+        step++;
+        shell.write('fg\r');
+    } else if (step === 5 && output.includes('\r\nforeground\r\n')) {
+        step++;
         shell.write('\x03');
+    } else if (step === 6 && output.endsWith('ready> ')) {
+        step++;
         shell.write('exit "$(( $? == 130 ? 0 : 12 ))"\r');
     }
 });
 shell.onExit(({exitCode, signal}) => {
     clearTimeout(timeout);
-    if (exitCode || signal || step !== 3 || !output.includes('\r\n31 92\r\n')) {
+    if (exitCode || signal || step !== 7 || !output.includes('\r\n31 92\r\n')) {
         console.error({exitCode, signal, step, output});
         process.exitCode = 1;
     } else {
-        console.log('PASS Bash job control, resize from 24x74 to 31x92 and Ctrl-C');
+        console.log('PASS Bash job control, resize from 24x74 to 31x92, Ctrl-Z, bg, fg and Ctrl-C');
     }
 });
