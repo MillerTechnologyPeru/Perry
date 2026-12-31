@@ -1444,10 +1444,10 @@ open class NSOutlineView: NSTableView {
     func removeItems(at indexes: NSObject?, inParent parent: NSObject?, withAnimation options: UInt) { reloadKeepingSelection() }
     @ObjCMethod("moveItemAtIndex:inParent:toIndex:inParent:")
     func moveItem(at from: Int, inParent oldParent: NSObject?, to: Int, inParent newParent: NSObject?) { reloadKeepingSelection() }
-    // Local, single-item drops on a row. Leave the decision to the data
+    // Local drops on a row. Leave the decision to the data
     // source, which can also redirect the proposed target during validation.
     fileprivate final var localDragMask = UInt.max
-    private final var dragStart: (item: NSObject, point: CGPoint)?
+    private final var dragStart: (items: [NSObject], point: CGPoint, deferredClick: NSEvent?)?
     private final var proposedDrop: (item: NSObject?, index: Int)?
 
     @ObjCMethod("setDropItem:dropChildIndex:")
@@ -1458,16 +1458,31 @@ open class NSOutlineView: NSTableView {
     @ObjCMethod("mouseDown:")
     override func mouseDown(_ object: NSObject?) {
         dragStart = nil
-        super.mouseDown(object)
         guard let event = object?.as(NSEvent.self), event.clickCount == 1,
-              selection == [clickedRow], let item = item(forRow: clickedRow),
-              Send.responds(dataSourceObject, "outlineView:pasteboardWriterForItem:") else { return }
-        dragStart = (item, event.locationInWindow)
+              Send.responds(dataSourceObject, "outlineView:pasteboardWriterForItem:") else {
+            return super.mouseDown(object)
+        }
+        let point = convert(event.locationInWindow, from: nil)
+        let row = row(at: point)
+        // A plain press on an existing selection may start a group drag.
+        // Wait until release to collapse it, except on disclosure triangles.
+        if row < 0 || disclosureRect(row: row)?.contains(point) == true {
+            return super.mouseDown(object)
+        }
+        let deferClick = selection.count > 1 && selection.contains(row)
+            && event.modifierFlags & (ModifierFlags.command | ModifierFlags.shift) == 0
+        if !deferClick { super.mouseDown(object) }
+        guard selection.contains(row) else { return }
+        let items = selection.sorted().compactMap { item(forRow: $0) }
+        guard items.count == selection.count else { return }
+        dragStart = (items, event.locationInWindow, deferClick ? event : nil)
     }
 
     @ObjCMethod("mouseUp:")
     override func mouseUp(_ object: NSObject?) {
-        defer { dragStart = nil }
+        let start = dragStart
+        dragStart = nil
+        if let click = start?.deferredClick { super.mouseDown(click) }
         super.mouseUp(object)
     }
 
@@ -1480,10 +1495,14 @@ open class NSOutlineView: NSTableView {
         dragStart = nil
         let validate = "outlineView:validateDrop:proposedItem:proposedChildIndex:"
         let accept = "outlineView:acceptDrop:item:childIndex:"
-        guard Send.responds(source, validate), Send.responds(source, accept),
-              let writer = Send.object(source, "outlineView:pasteboardWriterForItem:", objcObject, start.item.objcObject) else { return }
+        guard Send.responds(source, validate), Send.responds(source, accept) else { return }
+        var writers: [NSObject] = []
+        for item in start.items {
+            guard let writer = Send.object(source, "outlineView:pasteboardWriterForItem:", objcObject, item.objcObject) else { return }
+            writers.append(NSObject(writer))
+        }
         let board = NSPasteboard()
-        guard board.writeDragItem(NSObject(writer)), board.availableType(from: draggedTypes) != nil else { return }
+        guard board.writeDragItems(writers, matching: draggedTypes) else { return }
 
         let info = DraggingInfo()
         info.source = self
