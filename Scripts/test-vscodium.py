@@ -15,6 +15,7 @@ Add --vscode to --paste-draft for Visual Studio Code 1.150.0, including undo and
 Use --save-as with Zenity and xprop on a private display to save a draft beside an equal-size replacement.
 Use --copy-draft on a private display with tkinter to verify UTF-8 copy without saving.
 Use --recover to interrupt the editor with a backed-up dirty tab and save its restored text after a fresh launch.
+Add --cancel-first to --save-as to cancel, retry and verify a subsequent Save updates only the copy.
 Add --changed-on-disk to --recover to compare an equal-size replacement without saving.
 Add --revise to --recover to check a second edit replaces the first backup.
 Use --explorer on a 1280x800 display to import a folder and check live file changes.
@@ -83,7 +84,7 @@ def conflict_panes(path):
 
 def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plain_text=False, compare=False,
                  same_size=False, recover=False, compare_saved=False, copy_draft=False, paste_draft=False, vscode=False,
-                 explorer=False, revise=False, changed_on_disk=False, save_as=False):
+                 explorer=False, revise=False, changed_on_disk=False, save_as=False, cancel_first=False):
     profile = root / "profile"
     (profile / "User").mkdir(parents=True)
     executable = "Code" if vscode else "VSCodium"
@@ -303,11 +304,23 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
                         raise RuntimeError("Expected a Zenity file chooser")
                     return panel
 
-                panel = wait_for("Zenity Save As dialog", save_panel, 60)
-                subprocess.run(["xdotool", "windowfocus", panel], check=True, timeout=5)
-                key("ctrl+a")
-                subprocess.run(["xdotool", "type", "--delay", "70", target.name], check=True, timeout=5)
-                time.sleep(0.5)
+                def enter_destination():
+                    panel = wait_for("Zenity Save As dialog", save_panel, 60)
+                    subprocess.run(["xdotool", "windowfocus", panel], check=True, timeout=5)
+                    key("ctrl+a")
+                    subprocess.run(["xdotool", "type", "--delay", "70", target.name], check=True, timeout=5)
+                    time.sleep(0.5)
+
+                enter_destination()
+                if cancel_first:
+                    key("Escape")
+                    wait_for("dismissed chooser", lambda: not save_panel())
+                    subprocess.run(["xdotool", "windowfocus", window], check=True, timeout=5)
+                    if target.exists() or page.read_bytes() != disk or not dirty_badge(capture("cancelled")):
+                        raise RuntimeError("Cancelling Save As changed the files or cleared the dirty tab")
+                    print("PASS cancelled Save As with pending changes", flush=True)
+                    key("Super_L+Shift_L+s")
+                    enter_destination()
                 if screenshots:
                     subprocess.run(["import", "-window", "root", screenshots / "chooser.png"], check=True, timeout=10)
                 key("Return")
@@ -316,6 +329,20 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
                 if target.read_bytes() != expected or page.read_bytes() != disk:
                     raise RuntimeError("Save As changed the source or lost draft bytes")
                 print("PASS saved draft separately and preserved the external replacement", flush=True)
+                if cancel_first:
+                    subprocess.run(["xdotool", "windowfocus", window], check=True, timeout=5)
+                    wait_for("active saved copy", lambda: target.name in subprocess.check_output(
+                        ["xdotool", "getwindowname", window], text=True, timeout=10), 60)
+                    append_line("Reviewed")
+                    wait_for("edited copy", lambda: dirty_badge(capture("edited-copy")))
+                    key("Escape")
+                    key("Super_L+s")
+                    revised = expected + b"\nReviewed"
+                    wait_for("saved revision", lambda: target.exists() and target.read_bytes() == revised, 60)
+                    wait_for("clean revised copy", lambda: not dirty_badge(capture("revised-copy")), 60)
+                    if page.read_bytes() != disk or target.read_bytes() != revised:
+                        raise RuntimeError("Save after Save As did not preserve both files")
+                    print("PASS subsequent Save updated only the copy", flush=True)
                 return
 
             if copy_draft:
@@ -584,7 +611,10 @@ if __name__ == "__main__":
     parser.add_argument("--same-size", action="store_true", help="check equal-length edits in either comparison mode")
     parser.add_argument("--vscode", action="store_true", help="run the paste test with Visual Studio Code")
     parser.add_argument("--changed-on-disk", action="store_true", help="replace the file before recovery and compare without saving")
+    parser.add_argument("--cancel-first", action="store_true", help="cancel Save As, retry and edit the saved copy")
     args = parser.parse_args()
+    if args.cancel_first and not args.save_as:
+        parser.error("--cancel-first requires --save-as")
     if args.changed_on_disk and not args.recover:
         parser.error("--changed-on-disk requires --recover")
     if args.explorer and (args.reload or args.plain_text):
@@ -613,4 +643,4 @@ if __name__ == "__main__":
                      same_size=args.same_size, recover=args.recover, compare_saved=args.compare_saved,
                      copy_draft=args.copy_draft, paste_draft=args.paste_draft, vscode=args.vscode,
                      explorer=args.explorer, revise=args.revise, changed_on_disk=args.changed_on_disk,
-                     save_as=args.save_as)
+                     save_as=args.save_as, cancel_first=args.cancel_first)
