@@ -138,6 +138,27 @@ reports:
     level: 4
     source: body
     notes: Keka extracted a ZIP and opened Thunar with the resulting folder selected. All files matched the original tree. The destination was supplied by a scripted Zenity response.
+  - pr: 1231
+    date: 2026-12-31
+    perry: "9fd8ae6a"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.6.8"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1300x850"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "SDL_FILE_DIALOG_DRIVER=zenity"
+      - "PERRY_APPKIT_OPEN=<absolute path to Archive Sample.zip>"
+      - "PERRY_TASK_TRACE=1"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 4
+    source: body
+    notes: Dunst displays the extraction notification and its default action opens the extracted folder in Thunar. With saved preferences, disable automatic quitting to receive the notification.
 ---
 
 ## Interactive ZIP retest in #981
@@ -218,3 +239,18 @@ With busctl and Thunar installed, Keka now opens the destination in Thunar
 and selects the extracted folder automatically. The desktop must provide
 org.freedesktop.FileManager1. This run did not test notifications or the
 desktop Open With menu.
+
+## Extraction notifications in #1231
+
+Keka 1.6.8 ran on x86_64 with a scripted ZIP destination, a private
+X11 and D-Bus session, Dunst 1.12.2 and Thunar. On a fresh profile,
+Thunar selected the extracted folder and Dunst showed “Extraction
+complete”. After closing Thunar, middle-clicking the notification
+invoked its default action and opened the folder in a new Thunar window.
+
+With saved preferences and “Close Keka when no windows are open”
+enabled, Thunar still selected the result but the session bus recorded
+no Notify call in the ten seconds after extraction. Turning off that
+setting restored the notification with the same saved preferences.
+The extracted 32 MiB binary and two text files matched the originals
+in all six runs. Desktop Open With remains untested.
