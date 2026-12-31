@@ -35,6 +35,7 @@ enum MenuBar {
     /// has one, not its panels. An OpenGL window has no renderer to draw it.
     static func shows(in window: NSWindow) -> Bool {
         NSMenu.menuBarVisible() && mainMenu != nil && window.styleMask & StyleMask.titled != 0 && !(window is NSPanel)
+            && Sheets.parent(of: window) == nil
             && window.styleMask & StyleMask.fullScreen == 0 && window.openGLView == nil && !DesktopMenus.shownByDesktop
     }
 
