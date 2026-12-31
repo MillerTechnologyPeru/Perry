@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/stat.h>
 
 static char file[256], replacement[256];
 static int retains, releases, modified, renamed, invalid;
@@ -28,10 +29,17 @@ static void changed(ConstFSEventStreamRef stream, void *info, size_t count, void
     }
 }
 
-int main(void) {
+static int exercise(int nested) {
+    retains = releases = modified = renamed = invalid = 0;
+    latest = 0;
+    replacement[0] = 0;
     char directory[] = "/tmp/perry-fsevents-XXXXXX";
     if (!mkdtemp(directory)) return 1;
-    snprintf(file, sizeof(file), "%s/settings.json", directory);
+    char child[128];
+    snprintf(child, sizeof(child), "%s/Notes", directory);
+    if (nested && mkdir(child, 0700)) return 11;
+    const char *parent = nested ? child : directory;
+    snprintf(file, sizeof(file), "%s/settings.json", parent);
     FILE *output = fopen(file, "w");
     if (!output) return 2;
     CFStringRef path = CFStringCreateWithCString(NULL, directory, kCFStringEncodingUTF8);
@@ -54,7 +62,7 @@ int main(void) {
         FSEventStreamStop(stream);
         if (write(fileno(output), "y", 1) != 1) return 7;
     }
-    snprintf(replacement, sizeof(replacement), "%s/next.json", directory);
+    snprintf(replacement, sizeof(replacement), "%s/next.json", parent);
     if (!FSEventStreamStart(stream) || rename(file, replacement)) return 8;
     for (int i = 0; i < 20 && !renamed; ++i)
         CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, 1);
@@ -65,6 +73,12 @@ int main(void) {
     FSEventStreamRelease(stream);
     fclose(output);
     unlink(replacement);
+    if (nested) rmdir(child);
     rmdir(directory);
     return releases == 1 ? 0 : 10;
+}
+
+int main(void) {
+    int result = exercise(0);
+    return result ? result : exercise(1);
 }
