@@ -229,6 +229,7 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
             staged = root / "Staged"
             staged.mkdir()
             (staged / "forest.txt").write_text("Redwood forest\n")
+            (staged / "trail.txt").symlink_to("../north.txt")
             atlas = page / "Atlas"
             staged.rename(atlas)
             open_row("imported", "atlas")
@@ -238,7 +239,9 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
             (atlas / "lake.txt").write_text("Birch\n")
             wait_for("sibling file", lambda: find_row("sibling", "lake.txt"), 90)
             wait_for("reloaded editor", lambda: "woodland" in screen_text("updated"), 90)
-            print("PASS Explorer import, open, sibling creation and external reload")
+            open_row("link", "trail.txt")
+            wait_for("link contents", lambda: "cedar" in screen_text("followed"), 60)
+            print("PASS Explorer import, open, sibling creation, external reload and symlink navigation")
             return
 
         if plain:
