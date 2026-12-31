@@ -1326,6 +1326,34 @@ reports:
     level: 3
     source: body
     notes: FSEvents now identifies live symbolic links during creation, rename and removal. Startup and equal-size save conflicts remain open.
+  - pr: 1324
+    date: 2026-12-31
+    perry: "fce0d28d"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_CONTROL_AS_COMMAND=off"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+    level: 3
+    source: body
+    notes: FSEvents now tracks equivalent Unicode spellings separately on filesystems that distinguish them. Startup and equal-size save conflicts remain open.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -2423,3 +2451,28 @@ link and empty folder checks, I added path.txt pointing to lake.txt in
 the open Atlas folder. Explorer displayed the link and selecting it
 opened path.txt with the target text “Birch”. Level 3 remains unchanged
 because startup stalls and equal-size save conflicts remain unresolved.
+
+### Unicode sibling names in #1324
+
+On a Linux filesystem that accepts both spellings of `café`, create
+one directory with U+00E9 and another with U+0065 U+0301. Swift
+string equality treated the second name as a duplicate. That suppressed
+the creation event and deleting the first directory could also remove
+the other watch. Compare valid UTF-8 path bytes when matching watches,
+checking exclusions and tracking file types.
+
+With Intel VSCodium 1.143.17232 and ELECTRON_RUN_AS_NODE=1, run
+Scripts/test-vscodium-watcher.cjs against the bundled Parcel watcher.
+The previous provider timed out on the second directory. All 17 checks
+passed three times after the change, including creating a file under
+the remaining directory and adding two similarly named symlinks.
+The extra sibling checks run only when the filesystem distinguishes the
+names. The Intel fsevents_runloop and fsevents_import_link fixtures
+also passed in strict mode.
+
+In two fresh offline editor profiles on X11, Explorer showed a café
+row after the first directory was removed. The GUI runs did not
+confirm that both rows appeared together or that river.txt opened
+in the surviving folder. On retry, expanding the row produced “Unable
+to resolve nonexistent file”. Startup and tree updates were slow. Level 3
+is unchanged, with startup stalls and equal-size save conflicts open.
