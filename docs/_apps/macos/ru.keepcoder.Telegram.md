@@ -462,6 +462,31 @@ reports:
     level: 2
     source: body
     notes: Control-A and Control-E moved to the start and end of the proxy server field with Control-to-Command mapping disabled. Tested offline.
+  - pr: 1284
+    date: 2026-12-31
+    perry: "ecf3e60a"
+    platform: macos
+    cpu: x86_64
+    app_version: "13.5.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "800x700"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_APPKIT_CONTROL_AS_COMMAND=off"
+    level: 2
+    source: body
+    notes: The SOCKS5 form accepted Tab through Server, Port, Username and Password. Scrolling manually exposed six masked characters. Focus alone still left Password clipped.
 ---
 
 The Intel slice of the native macOS download from telegram.org (build
@@ -762,3 +787,15 @@ mode.
 
 The test used a disposable profile with networking isolated. No proxy
 was saved and sign-in and messaging remain untested.
+
+## Telegram proxy form focus in #1284
+
+On Telegram 13.5.0 (x86_64), open Log in by phone number → Proxy Settings → Add Proxy. Leave SOCKS5 selected. Enter a dummy server, then Tab through Port and Username to Password. The original build moved focus to LoomSecureField while the bottom edge of the form still clipped the password row.
+
+Perry now walks up to the enclosing clip view when a nested view requests scrolling. Editable text fields request visibility when they receive focus.
+
+The Intel fixture `field_scroll_focus` exited 2 before the change and 0 afterward. It checks the scroll offset, a repeated request while visible, and revealing the field again after scrolling away. The existing `text_field_yank`, `text_view_control`, `text_view_paragraph` and `text_view_alignment` fixtures passed in strict mode.
+
+The test ran with networking disabled and dummy values. No proxy was saved and no account login was attempted. Reef lists 13.2.0. This test covers 13.5.0.
+
+**Remaining limitation.** Telegram’s LoomSecureField received the test keystrokes but stayed clipped even after waiting 30 seconds without scrolling. With the pointer over the form, scrolling down six wheel steps exposed the six masked characters. The fixed AppKit fixture demonstrates the standard control behavior. Telegram still requires manual scrolling and remains at level 2.
