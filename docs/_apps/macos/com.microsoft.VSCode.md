@@ -148,6 +148,34 @@ reports:
     level: 4
     source: body
     notes: The editor saves UTF-8 text and warns about a competing edit without overwriting the newer file. This run covers local editing with installed extensions disabled.
+  - pr: 1221
+    date: 2026-12-31
+    perry: "3c17c4ab"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.150.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x900"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "notes.txt"
+    level: 4
+    source: body
+    notes: Pasting two lines from X11, undoing, redoing and saving preserved the exact UTF-8 bytes. Paste sometimes stalled during startup.
 ---
 
 The x86_64 macOS build previously stopped during Electron window initialization. With the AppKit changes from #946, the requested sample.txt tab, breadcrumbs, status bar and side panel appeared. Command-N opened an untitled tab and the typed text appeared on line one. The same text also appeared in the side panel. Command-S did not produce a confirmed save.
@@ -230,3 +258,20 @@ A separate x86_64 Mach-O fixture verified that polling a paused vnode
 watch no longer discards writes. It covers explicit disable, automatic
 disable after delivery and re-registering a watch. The GUI test checks
 the visible save behavior independently of the kernel event sequence.
+
+## Clipboard and edit history in #1221
+
+Run `Scripts/test-vscodium.py` with the Visual Studio Code bundle and
+`--vscode --paste-draft` on a private Xvfb display. The test uses an
+offline bubblewrap container, a fresh profile with chat disabled and
+Electron's sandbox disabled inside the container.
+
+1. Select both lines of notes.txt and paste from a separate X11 client.
+   The editor shows “Pasted café” followed by “Tokyo 東京 🐧” on line two.
+2. Press Command-Z. The original Plan and Café lines return. Right Arrow
+   clears the selection so the test can read the text.
+3. Command-Shift-Z restores the pasted text. The original bytes on disk
+   are still intact. Command-S writes the exact two lines in UTF-8.
+
+Two early attempts timed out waiting for Paste. The successful run allowed
+eight seconds after the text first appeared before sending shortcuts.
