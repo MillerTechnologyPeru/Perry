@@ -2321,8 +2321,8 @@ open class NSTextView: NSText {
         switch typed.unicodeScalars.first?.value {
         case 0xF702: action = (command ? "moveToLeftEndOfLine" : option ? "moveWordLeft" : "moveLeft") + suffix
         case 0xF703: action = (command ? "moveToRightEndOfLine" : option ? "moveWordRight" : "moveRight") + suffix
-        case 0xF700: action = (command ? "moveToBeginningOfDocument" : "moveUp") + suffix
-        case 0xF701: action = (command ? "moveToEndOfDocument" : "moveDown") + suffix
+        case 0xF700: action = KeyBindings.command(keyCode: 0x7E, flags: flags)
+        case 0xF701: action = KeyBindings.command(keyCode: 0x7D, flags: flags)
         case 0xF729: action = "moveToLeftEndOfLine" + suffix
         case 0xF72B: action = "moveToRightEndOfLine" + suffix
         case 0xF72C: action = "pageUp:"

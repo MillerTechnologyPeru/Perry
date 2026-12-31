@@ -1,11 +1,14 @@
 // Intel macOS, link AppKit. Direct key events bypass application menu shortcuts.
 #import <AppKit/AppKit.h>
 
-static void control(NSTextView *view, NSString *text, unsigned short code, BOOL shift) {
-    unsigned long flags = NSEventModifierFlagControl | (shift ? NSEventModifierFlagShift : 0);
+static void key(NSTextView *view, NSString *text, unsigned short code, unsigned long flags) {
     [view keyDown:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
         modifierFlags:flags timestamp:0 windowNumber:0 context:nil
         characters:text charactersIgnoringModifiers:text isARepeat:NO keyCode:code]];
+}
+
+static void control(NSTextView *view, NSString *text, unsigned short code, BOOL shift) {
+    key(view, text, code, NSEventModifierFlagControl | (shift ? NSEventModifierFlagShift : 0));
 }
 
 static BOOL selected(NSTextView *view, unsigned long start, unsigned long length) {
@@ -37,6 +40,17 @@ int main(void) {
     [view setSelectedRange:NSMakeRange(18, 0)];
     control(view, @"a", 0x00, NO);
     if (!selected(view, 18, 0)) return 7;
+    // Option arrows use paragraph boundaries even across wrapped lines.
+    unsigned long option = NSEventModifierFlagOption;
+    [view setSelectedRange:NSMakeRange(4, 0)];
+    key(view, @"\uF701", 0x7D, option | NSEventModifierFlagShift);
+    if (!selected(view, 4, 12)) return 9;
+    key(view, @"\uF700", 0x7E, option | NSEventModifierFlagShift);
+    if (!selected(view, 3, 1)) return 10;
+    key(view, @"\uF701", 0x7D, option);
+    if (!selected(view, 16, 0)) return 11;
+    key(view, @"\uF700", 0x7E, option);
+    if (!selected(view, 3, 0)) return 12;
     [view setSelectedRange:NSMakeRange(6, 0)];
     [view deleteToEndOfParagraph:nil];
     if (![[view string] isEqualToString:@"x\r\na😀\u2029\n"]) return 8;
