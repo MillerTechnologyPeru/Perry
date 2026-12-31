@@ -152,6 +152,27 @@ reports:
     level: 1
     source: body
     notes: Search still stops at SearchApp.Body with the installed runtime. An isolated object matched 36 imports including six hover symbols. The Intel tracking fixture passed.
+  - pr: 1297
+    date: 2026-12-31
+    perry: "c65c4da4"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.0.31"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_TRACE=1"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "LIBGL_ALWAYS_SOFTWARE=1"
+    level: 1
+    source: body
+    notes: The installed runtime lacks four SwiftUI descriptors referenced by SearchApp.Body. Launch aborts before a window appears.
 ---
 
 ### Intel startup and window style
@@ -309,3 +330,31 @@ all 36 selected symbols. Swift aborted with status 134 while resolving
 shows terminal diagnostics. The full framework build needs Xcode.
 In-app hover behavior and the cause of the startup failure remain
 unverified.
+
+### SearchApp.Body dependencies in #1297
+
+Search 1.0.31 on Intel still aborts with status 134 before a browser
+window appears. The installed runtime cannot resolve the associated
+type for Search.SearchApp. Level 1.
+
+Run `perry --report Search.app` or `perry --report=json Search.app` with
+the Intel Swift runtime. The main image has 353 unresolved imports and
+143 missing weak imports. The new `swiftui-app-body-missing` list narrows
+the search to four missing descriptors referenced from the startup type.
+
+- SwiftUI.Window
+- SwiftUI.HiddenTitleBarWindowStyle
+- SwiftUI.Scene.windowStyle (opaque result)
+- SwiftUI.CommandMenu
+
+Both reports agreed with an independent check of the Mach-O binding
+slots in the associated type at offset 0x10b0528. The isolated object
+from #1293 exports all four names with test interfaces. A full SwiftUI
+build and a successful launch remain unverified. These are direct
+symbolic references only. Other types and code may have further dependencies.
+
+Linked the Intel swiftui_app_body fixture with both dyld info and
+chained fixups. Only the missing scene was flagged in each report.
+A resolved reference, an unrelated missing view and a second associated
+type were excluded. The fixture also covers a zero stride and embedded
+zero bytes in symbolic references.
