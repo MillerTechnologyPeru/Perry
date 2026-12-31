@@ -97,10 +97,21 @@ enum FileDialogs {
         if !title.isEmpty { SDL_SetStringProperty(props, SDL_PROP_FILE_DIALOG_TITLE_STRING, title) }
         if !prompt.isEmpty { SDL_SetStringProperty(props, SDL_PROP_FILE_DIALOG_ACCEPT_STRING, prompt) }
         if multiple && kind != .save { SDL_SetBooleanProperty(props, SDL_PROP_FILE_DIALOG_MANY_BOOLEAN, true) }
-        if !types.isEmpty {
+        // SDL rejects the whole dialog if even one extension contains
+        // an unsupported character. Keep the original types on the panel.
+        let extensions = types.compactMap { type -> String? in
+            let ext = type.hasPrefix(".") ? String(type.dropFirst()) : type
+            guard !ext.isEmpty, ext.allSatisfy({
+                $0.isASCII && ($0.isLetter || $0.isNumber || "_.-".contains($0))
+            }) else { return nil }
+            return ext
+        }
+        if !extensions.isEmpty && !types.contains("*") {
             let filters = UnsafeMutablePointer<SDL_DialogFileFilter>.allocate(capacity: 1)
-            let pattern = types.map { $0.hasPrefix(".") ? String($0.dropFirst()) : $0 }.joined(separator: ";")
-            filters.initialize(to: SDL_DialogFileFilter(name: request.keep(types.joined(separator: ", ")), pattern: request.keep(pattern)))
+            let pattern = extensions.joined(separator: ";")
+            // Long labels can push the chooser buttons off screen.
+            let label = extensions.prefix(6).joined(separator: ", ") + (extensions.count > 6 ? "…" : "")
+            filters.initialize(to: SDL_DialogFileFilter(name: request.keep(label), pattern: request.keep(pattern)))
             request.filters = filters
             SDL_SetPointerProperty(props, SDL_PROP_FILE_DIALOG_FILTERS_POINTER, filters)
             SDL_SetNumberProperty(props, SDL_PROP_FILE_DIALOG_NFILTERS_NUMBER, 1)
