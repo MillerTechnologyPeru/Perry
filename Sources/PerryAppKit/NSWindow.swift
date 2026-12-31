@@ -1456,6 +1456,20 @@ open class NSWindow: NSResponder {
         return controllers
     }
 
+    // A client can start its display link when the window becomes visible.
+    // Deliver after ordering returns, so the client has finished configuring
+    // its window. Coalesce changes that cancel out in one run loop turn.
+    private var reportedOcclusion: UInt = 0
+    private func scheduleOcclusionChange() {
+        Dispatch.onMain { [weak self] in
+            guard let self else { return }
+            let state = self.occlusionState()
+            guard state != self.reportedOcclusion else { return }
+            self.reportedOcclusion = state
+            self.notify("windowDidChangeOcclusionState:", Constants.NSWindowDidChangeOcclusionStateNotification)
+        }
+    }
+
     @ObjCMethod("orderFront:")
     func orderFront(_ sender: NSObject?) {
         guard !blockedByModalWindow else { return }
@@ -1478,6 +1492,7 @@ open class NSWindow: NSResponder {
             let controllers = appearingControllers()
             for controller in controllers { Send.void(controller.objcObject, "viewWillAppear") }
             visible = true
+            scheduleOcclusionChange()
             chromeChanged()
             show()
             for controller in controllers { Send.void(controller.objcObject, "viewDidAppear") }
@@ -1499,6 +1514,7 @@ open class NSWindow: NSResponder {
     func orderOut(_ sender: NSObject?) {
         guard visible else { return }
         visible = false
+        scheduleOcclusionChange()
         NSPopover.parentGoing(self)
         if let sdlWindow { try? sdlWindow.hide() }
         let wasKey = Windows.key === self, wasMain = Windows.main === self
@@ -2304,7 +2320,7 @@ open class NSWindow: NSResponder {
         } else {
             notify("windowDidDeminiaturize:", Constants.NSWindowDidDeminiaturizeNotification)
         }
-        notify("windowDidChangeOcclusionState:", Constants.NSWindowDidChangeOcclusionStateNotification)
+        scheduleOcclusionChange()
     }
 
     // MARK: First responder and events

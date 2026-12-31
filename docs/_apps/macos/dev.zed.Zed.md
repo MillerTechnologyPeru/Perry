@@ -106,6 +106,31 @@ reports:
     level: 4
     source: body
     notes: Nested project files reload while focused. Save conflicts offer Cancel, Overwrite and Discard Edits. The first frame still needs a focus change on Xvfb.
+  - pr: 1236
+    date: 2026-12-31
+    perry: "c8d3b524"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.32.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_METAL=1"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_METAL2VULKAN=<debug>/libmetal2vulkan.so"
+      - "VK_DRIVER_FILES=<Mesa>/share/vulkan/icd.d/lvp_icd.json"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    graphics: Metal
+    level: 4
+    source: body
+    notes: Zed displays the project prompt without switching focus. Opening a nested file, typing and saving work in Restricted Mode.
 ---
 
 The Rust-based x86_64 macOS build renders the file, menus, toolbar and project trust prompt through metal2vulkan and Mesa lavapipe under Xvfb. A second run at 1100×720 confirmed that choosing Stay in Restricted Mode dismisses the prompt and clicking the line moves the caret. The window refused GPUIView as first responder. Key events went to the window and the file remained unchanged after Save. Rendering was slow on software Vulkan.
@@ -167,3 +192,20 @@ and left the external file unchanged.
 These checks used the SDL X11 message box and Mesa lavapipe. The dialog
 blocks the editor while open. Trusted projects and extensions were not
 tested.
+
+### Initial project window in #1236
+
+Intel Zed 1.32.0 ran offline on Xvfb with Mesa lavapipe and default
+error handling. Previously the menu appeared over a black editor.
+Captures four and ten seconds after the first focus event still showed
+no project prompt.
+
+With the initial window visibility notification, two fresh profiles
+showed the Unrecognized Project prompt by the four-second capture.
+Neither run required a focus change. In the first profile I chose Stay
+in Restricted Mode, expanded Notes and opened example.txt. Appending
+“ in spring” to the first line and pressing Command-S saved the expected
+bytes, including the other two lines and the final newline.
+
+The test covers startup and local editing on the virtual display.
+It did not test trusted projects or visibility behind other windows.
