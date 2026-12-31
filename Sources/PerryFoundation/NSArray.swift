@@ -370,6 +370,10 @@ public class NSArray: NSObject {
         return ObjCObject(all[Int(index)])
     }
 
+    /// Electron asks the array from an ordered set for its file dialog filters.
+    @ObjCMethod("allObjects")
+    final func allObjects() -> NSArray { Arrays.owned(elements) }
+
     @ObjCMethod("firstObject")
     func first() -> ObjCObject? { elements.first.map(ObjCObject.init) }
 

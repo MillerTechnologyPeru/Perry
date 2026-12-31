@@ -1156,6 +1156,35 @@ reports:
     level: 3
     source: body
     notes: The offline editor copied a complete UTF-8 draft to X11. Separate recovery runs timed out before rendering or backing up. Mach transfer tests passed, but startup stalls remain.
+  - pr: 1295
+    date: 2026-12-31
+    perry: "74a89265"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_CONTROL_AS_COMMAND=off"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "<notes.txt>"
+    level: 3
+    source: body
+    notes: Save As writes the exact UTF-8 draft to a separate file and preserves an equal-size external replacement. Startup and backup stalls remain.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -2091,3 +2120,28 @@ Command-A and Command-C copied all three lines (Plan, Café and Draft)
 to a separate X11 clipboard reader without changing the original file.
 Copy to a separate document and verify the contents before closing an
 editor that has stalled. The unsaved badge alone does not confirm a backup.
+
+### Save As after an external replacement in #1295
+
+On Intel VSCodium 1.143.17232, Command-Shift-S previously aborted with
+an unrecognized `-[NSArray allObjects]` while Electron assembled the file
+filters for NSSavePanel. Perry now returns a snapshot that preserves
+array order and duplicate values.
+
+In an offline, disposable profile on a private 1280×800 X11 display,
+open notes.txt containing Plan and Café on separate lines. Append Draft
+without saving. Replace the disk file atomically with Lake and Café,
+the same byte count as the original. Choose Save As and enter rescue.txt
+in the Zenity dialog. The saved copy contains Plan, Café and Draft,
+and notes.txt retains Lake and Café. Both files were checked byte for byte.
+
+Run `Scripts/test-vscodium.py` with `--save-as` and a working Zenity
+installation. The test used Zenity 4.1.90 with GTK's Cairo renderer,
+memory settings backend and the local GTK schema and data directories.
+The default chooser environment failed with exit code -5 before configuring GTK.
+
+Level 3. Ordinary Save after an equal-size replacement remains risky.
+Startup can stall and a separate interrupted-draft test timed out waiting
+for a complete backup. Save As requires a responsive editor.
+One run timed out waiting for the chooser with completion suggestions
+still visible. The test now dismisses suggestions before Save As.
