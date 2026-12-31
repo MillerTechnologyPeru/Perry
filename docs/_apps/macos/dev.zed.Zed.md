@@ -81,6 +81,31 @@ reports:
     level: 4
     source: body
     notes: Two fresh profiles opened with default error handling. Select All Matches, editing, saving, undo and redo worked in Restricted Mode. On Xvfb the first frame required switching focus away and back.
+  - pr: 1235
+    date: 2026-12-31
+    perry: "4c0562f8"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.32.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_METAL=1"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_METAL2VULKAN=<debug>/libmetal2vulkan.so"
+      - "VK_DRIVER_FILES=<Mesa>/share/vulkan/icd.d/lvp_icd.json"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    graphics: Metal
+    level: 4
+    source: body
+    notes: Nested project files reload while focused. Save conflicts offer Cancel, Overwrite and Discard Edits. The first frame still needs a focus change on Xvfb.
 ---
 
 The Rust-based x86_64 macOS build renders the file, menus, toolbar and project trust prompt through metal2vulkan and Mesa lavapipe under Xvfb. A second run at 1100×720 confirmed that choosing Stay in Restricted Mode dismisses the prompt and clicking the line moves the caret. The window refused GPUIView as first responder. Key events went to the window and the file remained unchanged after Save. Rendering was slow on software Vulkan.
@@ -122,3 +147,23 @@ Stay in Restricted Mode in each fresh profile.
 The first run also enabled Metal and display link tracing. The second
 ran without those traces. This covers local editing. Window restoration
 across launches, extensions and trusted workspaces remain unverified.
+
+### Nested files and save conflicts in #1235
+
+Zed 1.32.0 ran offline in Restricted Mode with default error handling.
+As before, moving focus away and back revealed the initial project
+prompt on Xvfb. Replacing Notes/example.txt on disk updated the open
+tab without another focus change. A new sibling appeared in the project
+tree and its later rename was visible there.
+
+With a local draft and a different external edit, Command-S previously
+aborted because NSAlert returned a null window. The conflict dialog
+now opens. Cancel preserved “Lake path in spring” in the editor and
+“Lake path in fall” on disk. Saving again and choosing Overwrite wrote
+the draft, including the unchanged lines and final newline, byte for
+byte. In another conflict, Discard Edits reloaded “External revision”
+and left the external file unchanged.
+
+These checks used the SDL X11 message box and Mesa lavapipe. The dialog
+blocks the editor while open. Trusted projects and extensions were not
+tested.
