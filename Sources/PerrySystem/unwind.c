@@ -20,7 +20,7 @@ enum { CURSOR_BP = 6, CURSOR_SP = 7, CURSOR_IP = 16, CURSOR_MARK = 17 };
 
 #if defined(__x86_64__)
 
-// int unw_getcontext(unw_context_t *): the registers in libunwind's x86_64
+// int unw_getcontext(unw_context_t *): the registers in Darwin's x86_64
 // order (rax, rbx, rcx, rdx, rdi, rsi, rbp, rsp, r8-r15, rip), as the
 // caller has them: rsp after the return, rip the return address.
 __asm__(
@@ -62,6 +62,52 @@ int darwin_unw_init_local(uint64_t *cursor, const uint64_t *context) {
     return UNW_ESUCCESS;
 }
 
+// PerryLoaderCore's write_fde uses absolute 64-bit addresses. Only consume
+// the simple RBP rules from rbp_frame_instructions, never a partial sequence
+// from a function that changes its unwind rules as the PC advances.
+struct dwarf_bases { uintptr_t text, data, function; };
+extern const uint8_t *_Unwind_Find_FDE(void *, struct dwarf_bases *) __attribute__((weak));
+
+static void restore_saved_registers(uint64_t *cursor, uintptr_t bp) {
+    struct dwarf_bases bases;
+    if (!_Unwind_Find_FDE || !cursor[CURSOR_IP])
+        return;
+    const uint8_t *fde = _Unwind_Find_FDE((void *)(cursor[CURSOR_IP] - 1), &bases);
+    if (!fde)
+        return;
+
+    uint32_t length;
+    memcpy(&length, fde, sizeof(length));
+    // CIE offset, start, range, augmentation length, optional LSDA.
+    if (length < 21 || length > 64 || (fde[24] != 0 && fde[24] != 8))
+        return;
+    uintptr_t start;
+    memcpy(&start, fde + 8, sizeof(start));
+    if (start != bases.function || length < 21u + fde[24])
+        return;
+    const uint8_t *end = fde + 4 + length;
+    const uint8_t *p = fde + 25 + fde[24];
+    // DW_CFA_def_cfa rbp, 16 and DW_CFA_offset rbp, 2.
+    static const uint8_t header[] = { 0x0c, 6, 16, 0x86, 2 };
+    if (end - p < sizeof(header) || memcmp(p, header, sizeof(header)))
+        return;
+    p += sizeof(header);
+    const uint8_t *rules = p;
+    while (p < end && *p) {
+        if (end - p < 2 || (p[0] != 0x83 && (p[0] < 0x8c || p[0] > 0x8f)) ||
+            p[1] < 3 || p[1] >= 128 || (p[1] - 2u) * 8 > bp - cursor[CURSOR_SP])
+            return;
+        p += 2;
+    }
+    for (const uint8_t *pad = p; pad < end; pad++)
+        if (*pad)
+            return;
+    for (; rules < p; rules += 2) {
+        unsigned reg = rules[0] & 63;
+        cursor[reg == 3 ? 1 : reg] = *(const uint64_t *)(bp - (rules[1] - 2u) * 8);
+    }
+}
+
 // int unw_step(unw_cursor_t *): 1 at the caller's frame, 0 at the end of
 // the chain (a frame pointer that is null, unaligned or doesn't go up the
 // stack), as at the outermost frame.
@@ -76,6 +122,7 @@ int darwin_unw_step(uint64_t *cursor) {
     uint64_t caller_bp = frame[0], return_address = frame[1];
     if (!return_address)
         return 0;
+    restore_saved_registers(cursor, bp);
     cursor[CURSOR_IP] = return_address;
     cursor[CURSOR_SP] = bp + 16;
     cursor[CURSOR_BP] = caller_bp;
@@ -83,14 +130,15 @@ int darwin_unw_step(uint64_t *cursor) {
 }
 
 // Keep x86_64 register numbering in the cursor. Generic IP and SP
-// names refer to the same slots as RIP and RSP. A frame-pointer step
-// only has enough information to update RIP, RSP and RBP.
+// names refer to the same slots as RIP and RSP. The public register
+// numbers follow DWARF, while the context uses Darwin thread state order.
 static int register_index(int reg) {
     if (reg == UNW_REG_IP)
         return CURSOR_IP;
     if (reg == UNW_REG_SP)
         return CURSOR_SP;
-    return reg;
+    static const int slots[] = { 0, 3, 2, 1, 5, 4 };
+    return reg >= 0 && reg < 6 ? slots[reg] : reg;
 }
 
 int darwin_unw_get_reg(const uint64_t *cursor, int reg, uint64_t *value) DARWIN_SYMBOL(unw_get_reg);
