@@ -1958,6 +1958,8 @@ open class NSTextView: NSText {
     /// stands for that data.
     @ObjCMethod("_sharedData") func sharedData() -> NSTextView { self }
     @ObjCMethod("stopCoalescing") func stopCoalescing() {}
+    @ObjCMethod("breakUndoCoalescing") final func breakUndoCoalescing() { stopCoalescing() }
+    @ObjCMethod("isCoalescingUndo") final func isCoalescingUndo() -> Bool { false }
     @ObjCMethod("sizeToFit") func sizeToFit() { textChanged() }
     @ObjCMethod("isFlipped") override func isFlipped() -> Bool { true }
     @ObjCMethod("acceptsFirstResponder") override func acceptsFirstResponder() -> Bool { selectable || editable }
