@@ -27,7 +27,8 @@ final class PasteboardContents {
     /// flavors.
     var owner: UnsafeMutableRawPointer?
     /// The owner's promise keeper and its context.
-    var keeper: (function: PasteboardPromiseKeeper, context: UnsafeMutableRawPointer?, pasteboard: UnsafeMutableRawPointer)?
+    typealias Keeper = (function: PasteboardPromiseKeeper, context: UnsafeMutableRawPointer?, pasteboard: UnsafeMutableRawPointer)
+    var keeper: Keeper?
     /// The clipboard's text as last read from SDL or written to it.
     var clipboardText: String?
 
@@ -84,7 +85,10 @@ public typealias PasteboardPromiseKeeper = @convention(c) (UnsafeMutableRawPoint
 @ObjCClass("PerryPasteboard")
 final class Pasteboard: NSObject {
     var contents = PasteboardContents()
-    var isClipboard = false
+    var name = ""
+    var isClipboard: Bool { name == PasteboardContents.clipboard }
+    // Registration belongs to the client and survives clearing its contents.
+    var keeper: PasteboardContents.Keeper?
     /// The contents' change count when this client last synchronized.
     var synchronizedChangeCount = 0
 
@@ -134,10 +138,17 @@ public func PasteboardCreate(_ name: UnsafeMutableRawPointer?, _ out: UnsafeMuta
     PasteboardContents.named[key] = contents
     let board = Pasteboard()
     board.contents = contents
-    board.isClipboard = key == PasteboardContents.clipboard
+    board.name = key
     if board.isClipboard { contents.readClipboard() }
     board.synchronizedChangeCount = contents.changeCount
     out.pointee = board.objCOwnedReturnValue()
+    return PasteboardStatus.success
+}
+
+@c(_PasteboardCopyName)
+public func PasteboardCopyName(_ object: UnsafeMutableRawPointer?, _ out: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
+    guard let board = Pasteboard.board(object), let out else { return PasteboardStatus.param }
+    out.pointee = NSObject(objCReturnValue: board.name.objCReturnValue()).objCOwnedReturnValue()
     return PasteboardStatus.success
 }
 
@@ -163,7 +174,7 @@ public func PasteboardClear(_ object: UnsafeMutableRawPointer?) -> Int32 {
     guard let board = Pasteboard.board(object) else { return PasteboardStatus.param }
     let contents = board.contents
     contents.items = []
-    contents.keeper = nil
+    contents.keeper = board.keeper
     contents.changeCount += 1
     contents.owner = board.objcObject
     board.synchronizedChangeCount = contents.changeCount
@@ -245,7 +256,23 @@ public func PasteboardPutItemFlavor(_ object: UnsafeMutableRawPointer?, _ identi
     } else {
         contents.items.append(PasteboardContents.Item(identifier: identifier, flavors: [flavor]))
     }
-    if board.isClipboard, let bytes { contents.writeClipboard(name, bytes) }
+    if board.isClipboard, let bytes {
+        contents.writeClipboard(name, bytes)
+    } else if board.isClipboard, name == PasteboardContents.utf8Text || name == PasteboardContents.utf16Text {
+        // SDL needs actual text. Let the writer finish declaring its flavors
+        // before asking for one, and never replace a newer clipboard.
+        let generation = contents.changeCount
+        Dispatch.onMain { [weak board] in
+            guard let board, contents.owner == board.objcObject, contents.changeCount == generation else { return }
+            contents.readClipboard()
+            guard contents.changeCount == generation, let item = board.item(identifier) else { return }
+            let flavors = contents.items[item].flavors
+            let text = flavors.indices.filter { flavors[$0].type == PasteboardContents.utf8Text || flavors[$0].type == PasteboardContents.utf16Text }
+            guard !text.contains(where: { flavors[$0].data != nil }),
+                  let index = text.first(where: { flavors[$0].type == name }) else { return }
+            board.keepPromise(item: item, flavor: index)
+        }
+    }
     return PasteboardStatus.success
 }
 
@@ -253,7 +280,8 @@ public func PasteboardPutItemFlavor(_ object: UnsafeMutableRawPointer?, _ identi
 public func PasteboardSetPromiseKeeper(_ object: UnsafeMutableRawPointer?, _ keeper: PasteboardPromiseKeeper?,
                                        _ context: UnsafeMutableRawPointer?) -> Int32 {
     guard let board = Pasteboard.board(object), let keeper else { return PasteboardStatus.param }
-    board.contents.keeper = (keeper, context, board.objcObject)
+    board.keeper = (keeper, context, board.objcObject)
+    if board.contents.owner == board.objcObject { board.contents.keeper = board.keeper }
     return PasteboardStatus.success
 }
 
