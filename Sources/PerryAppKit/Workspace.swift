@@ -512,6 +512,16 @@ open class NSWorkspace: NSObject {
         return isFolder ? "public.folder" : "public.data"
     }
 
+    @ObjCMethod("preferredFilenameExtensionForType:")
+    func preferredFilenameExtension(forType type: String?) -> String? {
+        guard let type, let symbol = Self.typesFunction("_UTTypeCopyPreferredTagWithClass") else { return nil }
+        typealias CopyTag = @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
+        let copyTag = unsafeBitCast(symbol, to: CopyTag.self)
+        guard let tag = copyTag(type.objCArgument(), "public.filename-extension".objCArgument()) else { return nil }
+        defer { ObjCRuntime.release(tag) }
+        return String(objCArgument: tag)
+    }
+
     @ObjCMethod("type:conformsToType:")
     func type(_ type: String?, conformsTo other: String?) -> Bool {
         guard let type, let other else { return false }
