@@ -437,6 +437,31 @@ reports:
     level: 2
     source: body
     notes: Tabbing between Server, Port and Username left a single caret in the active row. Tested offline without saving a proxy.
+  - pr: 1251
+    date: 2026-12-31
+    perry: "52967e6a"
+    platform: macos
+    cpu: x86_64
+    app_version: "13.5.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "800x700"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_APPKIT_CONTROL_AS_COMMAND=off"
+    level: 2
+    source: body
+    notes: Control-A and Control-E moved to the start and end of the proxy server field with Control-to-Command mapping disabled. Tested offline.
 ---
 
 The Intel slice of the native macOS download from telegram.org (build
@@ -718,3 +743,22 @@ screenshots, the only differences within the Server and Port fields
 after moving to Username were the two old caret positions. Username
 was unchanged. The profile was disposable. No proxy was saved or
 used, and sign-in and messaging remain untested.
+
+## Paragraph navigation in #1251
+
+In Proxy Settings → Add Proxy, enter `example.invalidx` in Server.
+With Control-to-Command mapping disabled, press Control-A, type `p.`,
+then press Control-E and Backspace. The field showed `p.example.invalid`.
+Shift-Control-A selected the
+whole address and typing `test` replaced it. Previously the field showed
+`example.invalidxap.` after the attempted prefix and deletion.
+
+The Intel text_view_paragraph fixture previously failed its first
+caret check. It now verifies movement by UTF-16 offset across an emoji
+and a line separator, reversing a selection around its anchor, CRLF
+handling, an empty final paragraph and deletion to a paragraph break.
+The kill, focus, Control binding and undo fixtures also passed in strict
+mode.
+
+The test used a disposable profile with networking isolated. No proxy
+was saved and sign-in and messaging remain untested.
