@@ -34,7 +34,7 @@ reports:
     app_version: "0.11"
     hardware: x86_64 cloud VM
     os: Debian 13
-    resolution: "1300x900"
+    resolution: "1280x900"
     env:
       - "PERRY_NATIVE_FRAMEWORKS=off"
       - "PERRY_CORETEXT_ENGINE=1"
@@ -46,6 +46,25 @@ reports:
     level: 3
     source: body
     notes: Two Bash tabs run commands and preserve independent state. Requires a custom bookmark and Core Text for readable output. Default login remains unverified.
+  - pr: 1301
+    date: 2026-12-31
+    perry: "adfa211f"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.11"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x900"
+    env:
+      - "PERRY_NATIVE_FRAMEWORKS=off"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "LIBGL_ALWAYS_SOFTWARE=1"
+    level: 3
+    source: body
+    notes: Default rendering shows the Bash prompt and command output. Two tabs preserved independent state. A custom bookmark is still needed for this test.
 ---
 
 ## First launch in #1280
@@ -109,3 +128,30 @@ the changes. The launch test also passed with a delegate veto and with an
 explicit file. The PTY test covered default and raw terminal settings,
 window size and child output. Existing menu action, text alignment and
 window zoom tests passed.
+
+## Default text rendering in #1301
+
+Intel iTerm 0.11.1880 draws each character with a zero-sized rectangle
+and no drawing options. The origin specifies a baseline. Treating it as
+the line's upper edge in a flipped view pushed the glyphs into the next
+row, where almost all their pixels disappeared.
+
+With the Bash bookmark from #1300 and `PERRY_CORETEXT_ENGINE` unset,
+the prompt, typed command and result are readable. Running
+`echo $((345+678)) | tee result.txt` displayed 1023 and wrote the same
+number to disk. The previous renderer wrote the correct file but showed
+only a cursor and fragments of text.
+
+The two-tab test from #1300 also passed with the default renderer.
+The files contained `first 1023`, `second 217` and `first` after returning
+to the original session. The second tab screenshot caught the command
+before its output appeared. Display updates still lag and the default
+login bookmark remains unverified. Level 3.
+
+The Intel string_drawing_baseline fixture failed on the prior build.
+All eight cases passed with the default renderer and again with the
+Core Text engine. These cover plain and attributed strings in both
+coordinate orientations with zero and nonzero rectangle heights.
+The menu, action cell, launch, PTY, alignment and zoom checks passed.
+Both this test and #1300 used a 1280×900 display. This entry corrects
+the display size previously listed for #1300.
