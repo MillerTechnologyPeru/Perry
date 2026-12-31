@@ -352,6 +352,7 @@ open class NSWindow: NSResponder {
     }
     var initialFirstResponder: NSObject?
     private var automaticallyRecalculatesKeyViewLoop = false
+    nonisolated(unsafe) private static var selectionDirections: [Int: Int] = [:]
     var flushDisabled = 0
     var acceptsMouseMovedEvents = false
     private var oneShot = false
@@ -2566,8 +2567,8 @@ open class NSWindow: NSResponder {
 
     // MARK: Key view loop
 
-    // How the key view was last chosen: NSDirectSelection (0), as by a click.
-    @ObjCMethod("keyViewSelectionDirection") func keyViewSelectionDirection() -> Int { 0 }
+    // Outside keyboard traversal AppKit reports NSDirectSelection.
+    @ObjCMethod("keyViewSelectionDirection") func keyViewSelectionDirection() -> Int { Self.selectionDirections[windowNumber] ?? 0 }
     @ObjCMethod("selectNextKeyView:") func selectNextKeyView(_ sender: NSObject?) { selectKeyView(forward: true) }
     @ObjCMethod("selectPreviousKeyView:") func selectPreviousKeyView(_ sender: NSObject?) { selectKeyView(forward: false) }
     @ObjCMethod("selectKeyViewFollowingView:")
@@ -2578,10 +2579,16 @@ open class NSWindow: NSResponder {
     /// The keyboard to the key view after (or before) `start`, the first
     /// responder's view by default, round the loop.
     func selectKeyView(forward: Bool, from start: NSView? = nil) {
+        // A window or responder can inspect the direction while focus changes.
+        // Nested traversal must restore the direction of the outer request.
+        let previous = Self.selectionDirections[windowNumber]
+        Self.selectionDirections[windowNumber] = forward ? 1 : 2 // NSSelectingNext, NSSelectingPrevious
+        defer { Self.selectionDirections[windowNumber] = previous }
+
         let responder = start ?? firstResponderObject.flatMap { NSObject($0).as(NSView.self) }
         if let responder, let linked = Send.object(responder.objcObject, forward ? "nextValidKeyView" : "previousValidKeyView"),
            let target = NSObject(linked).as(NSView.self), target.windowObject == objcObject,
-           makeFirstResponder(target) { return }
+           Send.bool(objcObject, "makeFirstResponder:", target.objcObject) { return }
 
         let views = keyViews()
         if Trace.enabled { Trace.log("window \(windowNumber): key views \(views.map { $0.describedByObject() ?? "?" })") }
@@ -2601,7 +2608,7 @@ open class NSWindow: NSResponder {
             next = forward ? views[0] : views[views.count - 1]
         }
         Trace.log("window \(windowNumber): key view \(next.describedByObject() ?? "?")")
-        _ = makeFirstResponder(next)
+        _ = Send.bool(objcObject, "makeFirstResponder:", next.objcObject)
     }
 
     /// The views Tab goes through, as with macOS's default keyboard
