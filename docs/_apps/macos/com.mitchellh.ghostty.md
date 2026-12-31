@@ -210,6 +210,27 @@ reports:
     level: 4
     source: body
     notes: Dragged active and background tabs in both directions. Both Bash sessions retained their PIDs and output. Tested with the flat runtime from PR 987.
+  - pr: 1254
+    date: 2026-12-31
+    perry: "e62abab6"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.4.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x900"
+    graphics: Metal
+    env:
+      - "PERRY_SWIFT_RUNTIME=/workspace/omflat"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 4
+    source: body
+    notes: Both split dividers resized the terminal grids while preserving both shells. Closing each split restored the original geometry. Tested with the flat runtime from PR 987.
 ---
 
 Ghostty's window, menus and SwiftUI views run on Perry's x86_64 SwiftUI,
@@ -338,3 +359,31 @@ fallback fixtures passed as well.
 This used the flat Swift runtime from #987 with system Fontconfig on
 a private Xvfb display. The test covered reordering within a window.
 It did not cover detaching tabs or moving them between windows.
+
+## Dragging split dividers in #1254
+
+In Intel Ghostty 1.4.0, the original Bash session reported 35 rows and
+99 columns. Ctrl-D opened Split Right. Both shells started at 35 rows
+and 49 columns. Dragging the divider from x=399 to x=558 changed the
+widths to 69 and 29 columns. The drag needed to start on the visible
+one-pixel divider. Starting at x=400 sent the press to the right terminal
+and left both widths unchanged.
+
+Ctrl-Shift-D opened Split Down. Both shells started at 17 rows and
+99 columns. Dragging from y=325 to y=435 changed the heights to 23 and
+11 rows. Neither drag changed the shell PIDs. After exiting each new
+shell, the original session returned to 35 rows and 99 columns.
+
+Use the flat Swift runtime described in #987, system Fontconfig and
+Perry's default menu and Control shortcut mapping. Run on a private
+display with the default Ghostty window size.
+
+```sh
+xvfb-run -a -s "-screen 0 1280x900x24" python3 Scripts/test-ghostty-splits.py \
+  .build/debug/perry /path/to/Ghostty.app --screenshots /path/to/captures
+```
+
+The test opens a disposable home without network access. It reads each
+shell's PID and `stty size` through a shared temporary directory. The
+screenshots are optional. The standard split Swift runtime remains
+untested in this check.
