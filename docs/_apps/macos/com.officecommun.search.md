@@ -236,6 +236,27 @@ reports:
     level: 1
     source: body
     notes: Isolated WebKit find and history tests passed. The local Swift overlay resolved the find import. SearchApp.Body still blocks startup.
+  - pr: 1330
+    date: 2026-12-31
+    perry: "f95d1169"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.0.31"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_TRACE=1"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "LIBGL_ALWAYS_SOFTWARE=1"
+    level: 1
+    source: body
+    notes: Strict viewport and cropped PDF exports passed. The isolated build matches the Swift createPDF symbol. SearchApp.Body still blocks startup.
 ---
 
 ### Intel startup and window style
@@ -502,3 +523,13 @@ overlay both the library and WKFindConfiguration warnings cleared.
 Both offline launches aborted at SearchApp.Body (exit 134) before
 the first window. The screenshot shows terminal results. Search's
 own Find controls remain untested and the rating stays at Level 1.
+
+## Search 1.0.31 on Intel macOS — WebKit PDF export
+
+Search imports `WKPDFConfiguration` and the Swift `WKWebView.createPDF` completion handler. The previous provider stopped the strict Intel PDF fixture at the missing class (exit 127). With the updated provider, Search resolves that class. Its offline launch still aborts while decoding `Search.SearchApp.Body` (exit 134) before opening a window. The installed runtime lacks `libswiftWebKit.dylib`. Search stays at Level 1.
+
+- Ran the x86_64 macOS WebKit fixtures three times each in strict mode with networking disabled. The PDF fixture loaded local HTML, checked configuration copying and received asynchronous results for the viewport, a crop, an empty rectangle and an out-of-bounds rectangle. Find completed eight requests and history completed seven loads per run.
+- Rendered the output with Poppler at 72 dpi on each run and checked dimensions and colors. The 480×280 page contained the expected red region on blue. The 120×60 crop at (100, 20) isolated that red region.
+- Matched the Swift export to the Intel executable's import using an isolated cross-build with test interfaces and an explicit NSData conversion for the minimal importer. The full overlay still needs a macOS SDK build and an in-app test.
+
+The PDF embeds the visible WPE frame as a raster image. Offscreen areas and selectable text remain unsupported. The transparency option skips the white backing fill. Alpha preservation was not verified.
