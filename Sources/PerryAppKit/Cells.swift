@@ -561,7 +561,16 @@ extension CGRect {
 @ObjCClass("NSActionCell")
 open class NSActionCell: NSCell {
     override public class var objCInstanceVariables: [ObjCInstanceVariable] {
-        [ObjCInstanceVariable("_target", types: "@")]
+        [ObjCInstanceVariable("_target", types: "@"),
+         ObjCInstanceVariable("_controlView", types: "@")]
+    }
+
+    // Older NSActionCell subclasses access _controlView directly. Use the
+    // same unretained slot for those writes and the NSCell accessors.
+    private static let controlViewOffset = ObjCRuntime.ivarOffset(NSActionCell.objCClass, "_controlView")!
+    override var controlViewObject: UnsafeMutableRawPointer? {
+        get { objcObject.load(fromByteOffset: Self.controlViewOffset, as: UnsafeMutableRawPointer?.self) }
+        set { objcObject.storeBytes(of: newValue, toByteOffset: Self.controlViewOffset, as: UnsafeMutableRawPointer?.self) }
     }
 
     /// Not retained.

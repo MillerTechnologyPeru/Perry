@@ -26,6 +26,26 @@ reports:
     level: 2
     source: body
     notes: Darling build 0.11.1880 opens the About window on first launch. Dismissing it leaves no terminal window.
+  - pr: 1300
+    date: 2026-12-31
+    perry: "f3f9643f"
+    platform: macos
+    cpu: x86_64
+    app_version: "0.11"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1300x900"
+    env:
+      - "PERRY_NATIVE_FRAMEWORKS=off"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "LIBGL_ALWAYS_SOFTWARE=1"
+    level: 3
+    source: body
+    notes: Two Bash tabs run commands and preserve independent state. Requires a custom bookmark and Core Text for readable output. Default login remains unverified.
 ---
 
 ## First launch in #1280
@@ -46,3 +66,46 @@ the previous build. With this change it passed in strict mode. It
 checks two paragraphs including a surrogate pair, preserves line spacing
 across different style runs and leaves adjacent paragraphs unchanged.
 The text_view_control and text_view_paragraph fixtures also passed.
+
+## Intel iTerm shell sessions in #1300
+
+Darling's iTerm 0.11.1880 now opens a terminal and runs two interactive
+Bash sessions. The previous build showed only About iTerm. This covers
+the original iTerm project.
+
+Perry now asks the application delegate to open an untitled session on
+an empty launch even when the app declares no document types. It keeps
+legacy menu representations, exposes the NSActionCell control view field
+used directly by the tab bar, and starts a child with a controlling
+terminal through `forkpty`.
+
+### Reproduction
+
+Use the Intel app from #1280 with a disposable home on an isolated X11
+display. Run once to create preferences and close the app. In
+`Library/Preferences/net.sourceforge.iTerm.plist`, set the default
+bookmark's Command under Bookmarks → Entries → 0 → Data to
+`/bin/bash --noprofile --norc` and its Working Directory to the
+disposable home. Relaunch with `PERRY_CORETEXT_ENGINE=1`.
+
+1. Set `SESSION=first` and run `echo "$SESSION $((345+678))" | tee first.txt`.
+2. Press Command-T. Run `echo "${SESSION:-second} $((31*7))" | tee second.txt`.
+3. Run `exit` in the second tab. In the original tab run `echo "$SESSION" | tee back.txt`.
+
+The two Bash processes produced `first 1023` and `second 217`. The
+original tab retained `first` after the second exited. The three files
+were checked outside the terminal.
+
+Level 3. The default bookmark started login but I did not verify a shell
+through it. Without the Core Text engine, input reached Bash and wrote
+the correct result, but the text was unreadable. Display updates can lag
+behind input.
+
+### Regression tests
+
+The four Intel fixtures for untitled launch, menu representations, the
+action cell field and forkpty failed on the prior build and passed after
+the changes. The launch test also passed with a delegate veto and with an
+explicit file. The PTY test covered default and raw terminal settings,
+window size and child output. Existing menu action, text alignment and
+window zoom tests passed.
