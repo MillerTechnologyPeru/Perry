@@ -38,5 +38,12 @@ int main(int argc, char **argv) {
         apps, sel_registerName("containsObject:"), handler)) return 9;
     if (argc == 2 && (!handler || !((signed char (*)(Object, void *, Object))objc_msgSend)(
         send0(handler, "path"), sel_registerName("isEqualToString:"), string(argv[1])))) return 10;
+
+    const char *selector = "preferredFilenameExtensionForType:";
+    Object docx = send1(workspace, selector, string("org.openxmlformats.wordprocessingml.document"));
+    if (!docx || !((signed char (*)(Object, void *, Object))objc_msgSend)(
+        docx, sel_registerName("isEqualToString:"), string("docx"))) return 11;
+    if (send1(workspace, selector, string("public.data"))) return 12;
+    if (send1(workspace, selector, string("org.example.unknown"))) return 13;
     return 0;
 }
