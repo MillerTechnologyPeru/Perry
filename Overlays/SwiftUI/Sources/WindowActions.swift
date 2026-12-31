@@ -31,6 +31,51 @@ public struct Window<Content: View>: Scene {
     }
 }
 
+private struct SettingsAttributes: WindowSceneConfigurationAttributes {
+    func sceneListValue(_ configuration: WindowSceneConfiguration<Self>) -> SceneList.Item.Value {
+        .settings(configuration.mainContent)
+    }
+}
+
+/// The application's settings window, presented on demand.
+@MainActor
+public struct Settings<Content: View>: Scene {
+    private let content: Content
+
+    public init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    public var body: some Scene {
+        WindowSceneList(
+            configuration: WindowSceneConfiguration(
+                attributes: SettingsAttributes(), mainContent: AnyView(content), title: nil
+            ),
+            id: nil, contentType: Content.self
+        )
+    }
+}
+
+extension SceneList {
+    var initialWindowItem: Item? {
+        items.first {
+            if case .settings = $0.value { return false }
+            return true
+        }
+    }
+}
+
+public struct OpenSettingsAction: Sendable {
+    @MainActor public func callAsFunction() {
+        guard let graph = AppGraph.shared,
+              let item = graph.rootSceneList?.items.first(where: {
+                  if case .settings = $0.value { return true }
+                  return false
+              }) else { return }
+        PresentedWindows.shared.open(item, in: graph, value: nil, reuse: true)
+    }
+}
+
 private struct WindowInputKey: EnvironmentKey {
     static var defaultValue: AnyHashable? { nil }
 }
@@ -41,6 +86,7 @@ extension EnvironmentValues {
         set { self[WindowInputKey.self] = newValue }
     }
 
+    public var openSettings: OpenSettingsAction { OpenSettingsAction() }
     public var openWindow: OpenWindowAction { OpenWindowAction() }
 }
 
@@ -94,7 +140,7 @@ public struct OpenWindowAction: Sendable {
         switch item.value {
         case .singleWindow:
             guard value == nil else { return }
-            if scenes.items.first?.id == item.id,
+            if scenes.initialWindowItem?.id == item.id,
                let initial = (NSApp.delegate as? AppDelegate)?.windowVC {
                 initial.showWindow(nil)
                 return
@@ -107,8 +153,23 @@ public struct OpenWindowAction: Sendable {
             return
         }
 
-        let windows = PresentedWindows.shared
-        if reuse, let existing = windows.controller(id: id, value: value) {
+        PresentedWindows.shared.open(item, in: graph, value: value, reuse: reuse)
+    }
+}
+
+@MainActor
+private final class PresentedWindows: NSObject {
+    static let shared = PresentedWindows()
+    private var entries: [ObjectIdentifier: (id: SceneID, value: AnyHashable?, controller: NSWindowController)] = [:]
+
+    override init() {
+        super.init()
+        NotificationCenter.default.addObserver(self, selector: #selector(closed(_:)),
+                                                name: NSWindow.willCloseNotification, object: nil)
+    }
+
+    func open(_ item: SceneList.Item, in graph: AppGraph, value: AnyHashable?, reuse: Bool) {
+        if reuse, let existing = entries.values.first(where: { $0.id == item.id && $0.value == value })?.controller {
             existing.showWindow(nil)
             return
         }
@@ -120,28 +181,8 @@ public struct OpenWindowAction: Sendable {
             host._rendererConfiguration = configuration
         }
         let controller = WindowController(host, item: item)
-        windows.show(controller, id: id, value: value)
-    }
-}
-
-@MainActor
-private final class PresentedWindows: NSObject {
-    static let shared = PresentedWindows()
-    private var entries: [ObjectIdentifier: (id: String, value: AnyHashable?, controller: NSWindowController)] = [:]
-
-    override init() {
-        super.init()
-        NotificationCenter.default.addObserver(self, selector: #selector(closed(_:)),
-                                                name: NSWindow.willCloseNotification, object: nil)
-    }
-
-    func controller(id: String, value: AnyHashable?) -> NSWindowController? {
-        entries.values.first { $0.id == id && $0.value == value }?.controller
-    }
-
-    func show(_ controller: NSWindowController, id: String, value: AnyHashable?) {
         guard let window = controller.window else { return }
-        entries[ObjectIdentifier(window)] = (id, value, controller)
+        entries[ObjectIdentifier(window)] = (item.id, value, controller)
         controller.showWindow(nil)
     }
 
