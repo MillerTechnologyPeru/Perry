@@ -611,6 +611,25 @@ reports:
     level: 4
     source: body
     notes: Option–Forward Delete removes the whole word when a letter has a decomposed accent. Undo, Redo and Save preserved the expected text.
+  - pr: 1230
+    date: 2026-12-31
+    perry: "fadf635b"
+    platform: macos
+    cpu: x86_64
+    app_version: "2.5.7"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to sample.txt>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 4
+    source: body
+    notes: Control-T swaps adjacent characters and keeps a decomposed accent with its letter through Undo, Redo and Save.
 ---
 
 The Intel builds from the official GitHub releases ran under Xvfb with the
@@ -835,3 +854,14 @@ exactly six bytes, `20 6e 6f 69 72 0a`, preserving the space and newline.
 The Intel text view fixture also checks word selection and movement over
 a Deseret letter represented by a UTF-16 surrogate pair. This run covers
 2.5.7 only. The 7.1.2 startup limitation in #1074 remains.
+
+## Transposing characters in #1230
+
+In Intel CotEditor 2.5.7, the sample file contained “éclair noir” with a
+separate combining acute accent. With the caret after the first letter,
+Control-T previously inserted a literal “t”. It now produces “célair noir”.
+Undo restored the original word and Redo swapped the letters again.
+The saved file matched the expected UTF-8 bytes, including the combining
+accent and trailing newline. The app exited normally.
+
+This result covers plain text in 2.5.7. The startup issue in 7.1.2 remains.
