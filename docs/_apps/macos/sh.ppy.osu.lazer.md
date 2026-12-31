@@ -108,6 +108,35 @@ reports:
     level: 3
     source: body
     notes: Automatic selects Metal and reaches the guest menu with the experimental Mac GPU profile. Without that setting texture upload fails on a missing iOS helper.
+  - pr: 1310
+    date: 2026-12-31
+    perry: "46280ea4"
+    platform: macos
+    cpu: x86_64
+    app_version: "2026.1223.1-lazer"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1680x1050"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "SDL_AUDIO_DRIVER=dummy"
+      - "LIBGL_ALWAYS_SOFTWARE=1"
+      - "PERRY_NATIVE_FRAMEWORKS=off"
+      - "PERRY_APPKIT_TRACE=1"
+      - "SDL_AUDIODRIVER=dummy"
+      - "ALSOFT_DRIVERS=null"
+      - "OPENBLAS_NUM_THREADS=1"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_METAL_MAC1=1"
+      - "PERRY_METAL_TRACE=1"
+    level: 3
+    source: body
+    notes: Bundled .NET socket calls pass two isolated TCP loopback tests. The Metal menu still opens offline. Strict loading stops at _getgrouplist.
 ---
 
 ### Intel launch
@@ -230,3 +259,26 @@ alignment fixtures passed too. None of the 19 cached shader sources
 contained a function_constant declaration. The provider returns an
 empty dictionary, matching Darwin Metal. Reflection for constants
 in precompiled libraries remains unsupported.
+
+### Intel native socket calls in #1310
+
+I ran the x86_64 osu_native fixture against the official Mac app's
+`Contents/MacOS/libSystem.Native.dylib` in a private network namespace
+with only loopback enabled. The previous provider aborted on the first
+SystemNative_Connectx call (exit 134). The updated provider passed
+repeatedly (exit 0), including the earlier process ID and ICU checks.
+
+The fixture accepts two TCP connections on 127.0.0.1. The first has no
+initial data. The second supplies four bytes of idempotent data and
+checks both the byte count and the payload at the peer. After each
+SystemNative_Disconnect call the client no longer has a peer.
+
+This uses ordinary connect and sendmsg. TCP Fast Open, source or
+interface selection and multiple connection IDs are unsupported.
+Strict loading now stops at `_getgrouplist` (exit 127).
+
+With the same isolated, muted Metal profile as #1309 I dismissed
+welcome, clicked the logo and reached the guest menu. Command-Q
+opened the exit confirmation. Return accepted it and the process
+exited with status 0 before the timeout. No external servers were
+contacted. Sign-in, gameplay and audio remain untested. Level 3.
