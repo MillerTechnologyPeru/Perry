@@ -98,6 +98,9 @@ enum KeyCodes {
     /// from SDL's keycode (its Unicode character), others as AppKit gives
     /// them.
     static func characters(scancode: UInt32, keycode: UInt32, shifted: Bool) -> (typed: String, plain: String) {
+        // A shifted Tab produces NSBackTabCharacter. Keep the unmodified
+        // Tab for key equivalents that match the underlying key.
+        if scancode == 43 && shifted { return ("\u{19}", "\t") }
         let special: [UInt32: UInt32] = [
             40: 0x0D, 41: 0x1B, 42: 0x7F, 43: 0x09, 88: 0x03,                   // return, escape, backspace, tab, enter
             79: 0xF703, 80: 0xF702, 81: 0xF701, 82: 0xF700,                     // arrows
