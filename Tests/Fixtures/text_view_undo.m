@@ -79,5 +79,32 @@ int main(void) {
     if (![[view string] isEqualToString:@"\U00010400ab"]) return 21;
     [view deleteWordForward:nil];
     if (![[view string] isEqualToString:@""]) return 22;
+
+    // Transpose whole characters without crossing a paragraph break.
+    [view insertText:@"e\u0301👩‍💻\r\nab"];
+    [view setSelectedRange:NSMakeRange(2, 0)];
+    [view setAllowsUndo:YES];
+    [history beginUndoGrouping];
+    [view transpose:nil];
+    [history endUndoGrouping];
+    if (![[view string] isEqualToString:@"👩‍💻e\u0301\r\nab"]) return 23;
+    if ([view selectedRange].location != 7) return 24;
+    [history undo];
+    if (![[view string] isEqualToString:@"e\u0301👩‍💻\r\nab"]) return 25;
+    [history redo];
+    [view setAllowsUndo:NO];
+    [view setSelectedRange:NSMakeRange(7, 0)];
+    [view transpose:nil];
+    if (![[view string] isEqualToString:@"e\u0301👩‍💻\r\nab"]) return 26;
+    [view setSelectedRange:NSMakeRange(9, 0)];
+    [view transpose:nil];
+    [view setSelectedRange:NSMakeRange(3, 0)];
+    [view transpose:nil];
+    [view setSelectedRange:NSMakeRange(9, 2)];
+    [view transpose:nil];
+    if (![[view string] isEqualToString:@"e\u0301👩‍💻\r\nab"]) return 27;
+    [view setSelectedRange:NSMakeRange(11, 0)];
+    [view transpose:nil];
+    if (![[view string] isEqualToString:@"e\u0301👩‍💻\r\nba"]) return 28;
     return 0;
 }
