@@ -194,6 +194,27 @@ reports:
     level: 1
     source: body
     notes: The isolated task overlay supplied nine imports. The installed runtime still aborted at SearchApp.Body before opening a window.
+  - pr: 1314
+    date: 2026-12-31
+    perry: "d0e35a64"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.0.31"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_TRACE=1"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "LIBGL_ALWAYS_SOFTWARE=1"
+    level: 1
+    source: body
+    notes: WKBackForwardListItem resolves and isolated WebKit history tests pass. Installed SwiftUI still aborts at SearchApp.Body.
 ---
 
 ### Intel startup and window style
@@ -405,3 +426,29 @@ from a nonisolated initializer. Swift 6 language mode would reject
 that assignment. Full framework compilation with Xcode, task cancellation
 in a live view and launching Search with this overlay remain unverified.
 The screenshot shows terminal diagnostics.
+
+### WebKit navigation history in #1314
+
+Search 1.0.31 imports WKBackForwardListItem. The Intel executable
+contains selectors for the back and forward lists, adjacent entries,
+the initial URL and navigation to a selected item. On a fresh offline
+launch the missing class warning cleared. The installed SwiftUI runtime
+still failed to resolve SearchApp.Body before the first window (exit
+134). Level 1 remains unchanged.
+
+AppKit now reads history from WPE WebKit. The same entry keeps its
+Objective-C identity when its relative index changes. A retained entry
+can still provide its title and URLs after removal. Navigation only
+accepts items in the receiving view's current history.
+
+I linked Tests/Fixtures/webkit_back_forward.m against Intel macOS
+AppKit and WebKit and ran it with --strict on a private display with
+networking isolated. The previous provider aborted at backForwardList.
+The updated provider passed three runs with seven local data URL loads
+each. The fixture checks empty history, titles and URLs, list order,
+relative indexing, a jump back two pages, forward navigation, and a
+new branch. It rejects both the discarded forward entry and an entry
+from a second view that visited the same URL.
+
+These checks exercise WebKit independently. Browser controls inside
+Search and history across process restarts remain unverified.
