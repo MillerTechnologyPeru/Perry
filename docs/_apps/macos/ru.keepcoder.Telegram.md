@@ -487,6 +487,31 @@ reports:
     level: 2
     source: body
     notes: The SOCKS5 form accepted Tab through Server, Port, Username and Password. Scrolling manually exposed six masked characters. Focus alone still left Password clipped.
+  - pr: 1290
+    date: 2026-12-31
+    perry: "6f7c87f9"
+    platform: macos
+    cpu: x86_64
+    app_version: "13.5.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "800x700"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "FONTCONFIG_FILE=/workspace/fonts.conf"
+      - "VK_DRIVER_FILES=/workspace/apt/root/usr/share/vulkan/icd.d/lvp_icd.json"
+      - "LP_NUM_THREADS=2"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+      - "PERRY_APPKIT_CONTROL_AS_COMMAND=off"
+    level: 2
+    source: body
+    notes: Scrolling over the form margin revealed six password dots. Two Backspaces left four. After Back and Add Proxy the draft was empty. Tested offline without saving.
 ---
 
 The Intel slice of the native macOS download from telegram.org (build
@@ -799,3 +824,21 @@ The Intel fixture `field_scroll_focus` exited 2 before the change and 0 afterwar
 The test ran with networking disabled and dummy values. No proxy was saved and no account login was attempted. Reef lists 13.2.0. This test covers 13.5.0.
 
 **Remaining limitation.** Telegram’s LoomSecureField received the test keystrokes but stayed clipped even after waiting 30 seconds without scrolling. With the pointer over the form, scrolling down six wheel steps exposed the six masked characters. The fixed AppKit fixture demonstrates the standard control behavior. Telegram still requires manual scrolling and remains at level 2.
+
+## Editing and discarding a SOCKS5 draft in #1290
+
+Run `python3 Scripts/test-telegram.py .build/debug/perry /path/to/Telegram.app --secure-draft`
+with the Intel macOS Swift runtime. This optional path uses a new offline
+profile. The default test still covers switching to MTProto.
+
+On Telegram 13.5.0, Tab moved from Server through Port and Username to
+Password. The secure field starts at y = 440 in a 440-point Loom panel,
+with no enclosing NSClipView. The form did not scroll automatically.
+Wheel events over the Server editor failed to expose the password in
+two runs. Six downward wheel steps in the left margin revealed six
+dots. Two Backspace presses reduced the count to four.
+
+Back returned to Proxy Settings. Reopening Add Proxy showed blank
+fields, including the password placeholder after scrolling. The test
+uses dummy values and never clicks Done. Sign-in and connections were
+not tested. Reef lists 13.2.0, a different version.
