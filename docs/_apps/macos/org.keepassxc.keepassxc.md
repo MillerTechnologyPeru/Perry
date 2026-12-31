@@ -129,6 +129,26 @@ reports:
     level: 4
     source: body
     notes: Created a database, saved an entry and recovered it after locking and unlocking with PerryLocalAuthentication installed.
+  - pr: 1233
+    date: 2026-12-31
+    perry: "c1a70df6"
+    platform: macos
+    cpu: x86_64
+    app_version: "2.8.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1600x1000"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 4
+    source: body
+    notes: Copy Password sends text to X11. The ten-second timer clears that text and leaves a newer value from another application intact.
 ---
 
 Tested the macOS x86_64 release (2.8.0-1) under Xvfb with a fresh profile and DejaVu fonts. The update prompt responds to No. The wizard can drop behind the main window. Clicking the description field did not restore keyboard input. Database creation, unlocking and saving remain unverified. The bundled CLI prints version and help.
@@ -185,3 +205,20 @@ username in the entry list.
 Locking and reopening crashed without the PerryLocalAuthentication
 provider. Installing it enabled both operations. Biometric authentication,
 smart cards, browser integration and auto-type remain untested.
+
+## Clipboard expiry in #1233
+
+The Intel 2.8.0 command-line tool created a disposable database and a
+sample entry. I opened and unlocked it in the GUI on a private X11
+display without network access. Previously the countdown appeared,
+but X11 offered no text to other applications.
+
+After clicking Copy Password, xclip read the exact synthetic value
+as UTF-8. After the ten-second countdown the clipboard no longer
+advertised any text targets. On the second copy I replaced the value
+using xclip. Thirteen seconds later the replacement was still present
+and KeePassXC was running.
+
+This checks the live X11 clipboard only. Perry sends plain text through
+SDL without the macOS concealed-data marker. A clipboard history manager
+may retain a copy after the timer expires.
