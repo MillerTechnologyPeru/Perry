@@ -1810,16 +1810,19 @@ int perry_asl_log(void *client, void *message, int level, const char *format, va
     return 0;
 }
 
+void *darwin_asl_new(uint32_t type) DARWIN_SYMBOL(asl_new);
+void darwin_asl_release(void *object) DARWIN_SYMBOL(asl_release);
+
 // A client only identifies the caller; its messages go to stderr too, and
 // files added as outputs get nothing more.
 void *darwin_asl_open(const char *ident, const char *facility, uint32_t options) DARWIN_SYMBOL(asl_open);
 void *darwin_asl_open(const char *ident, const char *facility, uint32_t options) {
     (void)ident; (void)facility; (void)options;
-    return calloc(1, 16);
+    return darwin_asl_new(5); // ASL_TYPE_CLIENT
 }
 
 void darwin_asl_close(void *client) DARWIN_SYMBOL(asl_close);
-void darwin_asl_close(void *client) { free(client); }
+void darwin_asl_close(void *client) { darwin_asl_release(client); }
 
 // Every level passes the filter; the previous filter is reported as that.
 int darwin_asl_set_filter(void *client, int filter) DARWIN_SYMBOL(asl_set_filter);
@@ -2522,63 +2525,118 @@ int darwin_flsll(long long value) { return value ? 64 - __builtin_clzll((unsigne
 
 // MARK: - More of the Apple System Log
 
-// A message: its keys and values. Searching the log finds nothing, as it
-// keeps nothing; sending a message writes its text to stderr.
-typedef struct { char **keys, **values; size_t count; } darwin_asl_message;
+// Perry sends log output to stderr and has no system ASL database.
+// Callers can still build, search and page through in-memory lists.
+enum { asl_message = 0, asl_query = 1, asl_list = 2 };
+enum { asl_equal = 1, asl_present = 7 };
+typedef struct {
+    char *key, *value;
+    uint32_t op;
+} asl_field;
 
-void *darwin_asl_new(uint32_t type) DARWIN_SYMBOL(asl_new);
-void *darwin_asl_new(uint32_t type) { (void)type; return calloc(1, sizeof(darwin_asl_message)); }
+typedef struct asl_object {
+    atomic_uint refs;
+    uint32_t type;
+    size_t count, cursor;
+    union {
+        asl_field *fields;
+        struct asl_object **items;
+    };
+} asl_object;
 
-void darwin_asl_free(darwin_asl_message *message) DARWIN_SYMBOL(asl_free);
-void darwin_asl_free(darwin_asl_message *message) {
-    if (!message)
+void *darwin_asl_new(uint32_t type) {
+    asl_object *obj = calloc(1, sizeof(*obj));
+    if (obj) {
+        atomic_init(&obj->refs, 1);
+        obj->type = type;
+    }
+    return obj;
+}
+
+asl_object *darwin_asl_retain(asl_object *obj) DARWIN_SYMBOL(asl_retain);
+asl_object *darwin_asl_retain(asl_object *obj) {
+    if (obj)
+        atomic_fetch_add(&obj->refs, 1);
+    return obj;
+}
+
+void darwin_asl_release(void *object) {
+    asl_object *obj = object;
+    if (!obj || atomic_fetch_sub(&obj->refs, 1) != 1)
         return;
-    for (size_t i = 0; i < message->count; i++) {
-        free(message->keys[i]);
-        free(message->values[i]);
-    }
-    free(message->keys);
-    free(message->values);
-    free(message);
-}
-
-int darwin_asl_set(darwin_asl_message *message, const char *key, const char *value) DARWIN_SYMBOL(asl_set);
-int darwin_asl_set(darwin_asl_message *message, const char *key, const char *value) {
-    if (!message || !key)
-        return -1;
-    for (size_t i = 0; i < message->count; i++) {
-        if (strcmp(message->keys[i], key) == 0) {
-            free(message->values[i]);
-            message->values[i] = value ? strdup(value) : NULL;
-            return 0;
+    if (obj->type == asl_list) {
+        for (size_t i = 0; i < obj->count; i++)
+            darwin_asl_release(obj->items[i]);
+        free(obj->items);
+    } else {
+        for (size_t i = 0; i < obj->count; i++) {
+            free(obj->fields[i].key);
+            free(obj->fields[i].value);
         }
+        free(obj->fields);
     }
-    message->keys = realloc(message->keys, (message->count + 1) * sizeof(char *));
-    message->values = realloc(message->values, (message->count + 1) * sizeof(char *));
-    message->keys[message->count] = strdup(key);
-    message->values[message->count] = value ? strdup(value) : NULL;
-    message->count++;
-    return 0;
+    free(obj);
 }
 
-int darwin_asl_set_query(darwin_asl_message *message, const char *key, const char *value, uint32_t op) DARWIN_SYMBOL(asl_set_query);
-int darwin_asl_set_query(darwin_asl_message *message, const char *key, const char *value, uint32_t op) {
-    (void)op;
-    return darwin_asl_set(message, key, value);
-}
+void darwin_asl_free(void *obj) DARWIN_SYMBOL(asl_free);
+void darwin_asl_free(void *obj) { darwin_asl_release(obj); }
 
-const char *darwin_asl_get(darwin_asl_message *message, const char *key) DARWIN_SYMBOL(asl_get);
-const char *darwin_asl_get(darwin_asl_message *message, const char *key) {
-    if (!message || !key)
-        return NULL;
-    for (size_t i = 0; i < message->count; i++)
-        if (strcmp(message->keys[i], key) == 0)
-            return message->values[i];
+size_t darwin_asl_count(asl_object *obj) DARWIN_SYMBOL(asl_count);
+size_t darwin_asl_count(asl_object *obj) { return obj ? obj->count : 0; }
+
+static asl_field *asl_find(asl_object *obj, const char *key) {
+    if (obj && obj->type <= asl_query && key)
+        for (size_t i = 0; i < obj->count; i++)
+            if (strcmp(obj->fields[i].key, key) == 0)
+                return &obj->fields[i];
     return NULL;
 }
 
-int darwin_asl_send(void *client, darwin_asl_message *message) DARWIN_SYMBOL(asl_send);
-int darwin_asl_send(void *client, darwin_asl_message *message) {
+int darwin_asl_set_query(asl_object *obj, const char *key, const char *value, uint32_t op) DARWIN_SYMBOL(asl_set_query);
+int darwin_asl_set_query(asl_object *obj, const char *key, const char *value, uint32_t op) {
+    if (!obj || obj->type > asl_query || !key)
+        return -1;
+    char *copy = value ? strdup(value) : NULL;
+    if (value && !copy)
+        return -1;
+    asl_field *field = asl_find(obj, key);
+    if (!field) {
+        char *name = strdup(key);
+        asl_field *fields = name && obj->count < SIZE_MAX / sizeof(*fields)
+            ? realloc(obj->fields, (obj->count + 1) * sizeof(*fields)) : NULL;
+        if (!fields) {
+            free(copy);
+            free(name);
+            return -1;
+        }
+        obj->fields = fields;
+        field = &fields[obj->count++];
+        *field = (asl_field){ .key = name };
+    }
+    free(field->value);
+    field->value = copy;
+    field->op = op;
+    return 0;
+}
+
+int darwin_asl_set(asl_object *obj, const char *key, const char *value) DARWIN_SYMBOL(asl_set);
+int darwin_asl_set(asl_object *obj, const char *key, const char *value) {
+    return darwin_asl_set_query(obj, key, value, value ? asl_equal : asl_present);
+}
+
+const char *darwin_asl_get(asl_object *obj, const char *key) DARWIN_SYMBOL(asl_get);
+const char *darwin_asl_get(asl_object *obj, const char *key) {
+    asl_field *field = asl_find(obj, key);
+    return field ? field->value : NULL;
+}
+
+const char *darwin_asl_key(asl_object *obj, uint32_t index) DARWIN_SYMBOL(asl_key);
+const char *darwin_asl_key(asl_object *obj, uint32_t index) {
+    return obj && obj->type <= asl_query && index < obj->count ? obj->fields[index].key : NULL;
+}
+
+int darwin_asl_send(void *client, asl_object *message) DARWIN_SYMBOL(asl_send);
+int darwin_asl_send(void *client, asl_object *message) {
     (void)client;
     const char *text = darwin_asl_get(message, "Message");
     if (text)
@@ -2586,23 +2644,108 @@ int darwin_asl_send(void *client, darwin_asl_message *message) {
     return 0;
 }
 
-// A search's response, which has no messages.
-void *darwin_asl_search(void *client, void *query) DARWIN_SYMBOL(asl_search);
-void *darwin_asl_search(void *client, void *query) { (void)client; (void)query; return calloc(1, 1); }
+void darwin_asl_append(asl_object *list, asl_object *item) DARWIN_SYMBOL(asl_append);
+void darwin_asl_append(asl_object *list, asl_object *item) {
+    if (!list || list->type != asl_list || !item || item->type > asl_list)
+        return;
+    size_t n = item->type == asl_list ? item->count : 1;
+    if (!n || n > SIZE_MAX / sizeof(*list->items) - list->count)
+        return;
+    asl_object **items = realloc(list->items, (list->count + n) * sizeof(*items));
+    if (!items)
+        return;
+    list->items = items;
+    for (size_t i = 0; i < n; i++)
+        items[list->count++] = darwin_asl_retain(item->type == asl_list ? item->items[i] : item);
+}
 
-void *darwin_aslresponse_next(void *response) DARWIN_SYMBOL(aslresponse_next);
-void *darwin_aslresponse_next(void *response) { (void)response; return NULL; }
+asl_object *darwin_asl_get_index(asl_object *list, size_t index) DARWIN_SYMBOL(asl_get_index);
+asl_object *darwin_asl_get_index(asl_object *list, size_t index) {
+    return list && list->type == asl_list && index < list->count ? list->items[index] : NULL;
+}
+
+void *darwin_asl_next(asl_object *list) DARWIN_SYMBOL(asl_next);
+void *darwin_asl_next(asl_object *list) {
+    return list && list->type == asl_list && list->cursor < list->count ? list->items[list->cursor++] : NULL;
+}
+
+// A list of queries is a disjunction. Within a query, every field must
+// match. Unsupported comparisons must not silently broaden the result.
+static bool asl_matches(asl_object *message, asl_object *query) {
+    if (!query)
+        return true;
+    if (query->type == asl_list) {
+        for (size_t i = 0; i < query->count; i++)
+            if (asl_matches(message, query->items[i]))
+                return true;
+        return query->count == 0;
+    }
+    if (query->type > asl_query)
+        return false;
+    for (size_t i = 0; i < query->count; i++) {
+        asl_field *term = &query->fields[i], *field = asl_find(message, term->key);
+        if (!field)
+            return false;
+        if (term->op == asl_present)
+            continue;
+        if (term->op != asl_equal || !field->value || !term->value || strcmp(field->value, term->value))
+            return false;
+    }
+    return true;
+}
+
+static uint64_t asl_time_us(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
+}
+
+void *darwin_asl_match(asl_object *data, asl_object *queries, size_t *last, size_t start, size_t count,
+                       uint32_t duration, int32_t direction) DARWIN_SYMBOL(asl_match);
+void *darwin_asl_match(asl_object *data, asl_object *queries, size_t *last, size_t start, size_t count,
+                       uint32_t duration, int32_t direction) {
+    if (last)
+        *last = 0;
+    if (!data || data->type != asl_list || !data->count)
+        return NULL;
+    uint64_t deadline = duration ? asl_time_us() + duration : 0;
+    asl_object *result = NULL;
+    size_t index = start == SIZE_MAX ? data->count - 1 : start;
+    while (index < data->count) {
+        if (last)
+            *last = index;
+        if (asl_matches(data->items[index], queries)) {
+            if (!result)
+                result = darwin_asl_new(asl_list);
+            darwin_asl_append(result, data->items[index]);
+            if (count && darwin_asl_count(result) >= count)
+                break;
+        }
+        if (deadline && asl_time_us() >= deadline)
+            break;
+        if (direction < 0) {
+            if (!index)
+                break;
+            index--;
+        } else {
+            index++;
+        }
+    }
+    return result;
+}
+
+void *darwin_asl_search(asl_object *data, asl_object *query) DARWIN_SYMBOL(asl_search);
+void *darwin_asl_search(asl_object *data, asl_object *query) {
+    if (data && data->type == asl_list)
+        return darwin_asl_match(data, query, NULL, 0, 0, 0, 1);
+    return darwin_asl_new(asl_list);
+}
+
+void *darwin_aslresponse_next(asl_object *response) DARWIN_SYMBOL(aslresponse_next);
+void *darwin_aslresponse_next(asl_object *response) { return darwin_asl_next(response); }
 
 void darwin_aslresponse_free(void *response) DARWIN_SYMBOL(aslresponse_free);
-void darwin_aslresponse_free(void *response) { free(response); }
-
-// asl_next and asl_release: aslresponse_next and the freeing of any ASL
-// object, as macOS 10.10 renamed them.
-void *darwin_asl_next(void *response) DARWIN_SYMBOL(asl_next);
-void *darwin_asl_next(void *response) { (void)response; return NULL; }
-
-void darwin_asl_release(void *object) DARWIN_SYMBOL(asl_release);
-void darwin_asl_release(void *object) { free(object); }
+void darwin_aslresponse_free(void *response) { darwin_asl_release(response); }
 
 // MARK: - Notifications
 
