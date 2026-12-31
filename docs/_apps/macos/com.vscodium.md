@@ -1023,6 +1023,23 @@ reports:
     level: 3
     source: body
     notes: Source Control used macOS Git 2.56.1 to inspect a diff, stage one of three changes and commit it offline. Startup stalls remain.
+  - pr: 1265
+    date: 2026-12-31
+    perry: "e2a7fc25"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "ELECTRON_RUN_AS_NODE=1"
+      - "PERRY_APPKIT_TRACE=1"
+    args:
+      - "<absolute path to Scripts/test-vscodium-watcher.cjs>"
+    level: 3
+    source: body
+    notes: Intel Parcel watcher reports immediate nested writes and files in imported folders. Watcher-only retest.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -1853,3 +1870,9 @@ The test used an isolated network and disabled updates, telemetry and
 installed extensions. It does not cover remotes or authentication.
 The intermittent startup stalls and the same-size overwrite risk in
 #1195 keep the rating at level 3.
+
+### New project folders in #1265
+
+The Intel VSCodium 1.143.17232 Parcel watcher missed a file written immediately after creating its parent directories in three consecutive runs. Perry now reports regular files found while installing watches on new subtrees. Initial registration stays silent. Large batches fall back to a subtree rescan request.
+
+Run `Scripts/test-vscodium-watcher.cjs` with the bundled executable in Node mode. All five checks passed in three consecutive runs, covering an in-place edit, atomic replacement, immediate nested file creation, a subsequent edit and import of a populated directory. The strict FSEvents run-loop fixture also passed three times. This checks the watcher independently of the editor UI. Level 3 remains unchanged.
