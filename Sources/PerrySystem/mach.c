@@ -2837,29 +2837,6 @@ static int ipc_send(uint32_t pid, uint32_t serial, const void *message, uint32_t
             }
         }
     }
-    // Messages that waited on a port whose receive right moves follow it.
-    struct { uint8_t *bytes; uint32_t size, serial, sender_pid; } drained[PORT_QUEUE_MAX];
-    int drained_count = 0;
-    for (int i = 0; i < moved_count && result == 0; i++) {
-        // The name becomes a stub of the port in the receiver, which keeps its serial.
-        pthread_mutex_lock(&ports_lock);
-        struct port *port = find_port(moved[i]);
-        if (port) {
-            for (uint32_t k = 0; k < port->count && drained_count < PORT_QUEUE_MAX; k++) {
-                struct port_message *queued = &port->queue[(port->head + k) % PORT_QUEUE_MAX];
-                drained[drained_count].bytes = queued->bytes;
-                drained[drained_count].size = queued->size;
-                // Moving the receive right does not change who sent the message.
-                drained[drained_count].sender_pid = queued->sender_pid;
-                drained[drained_count++].serial = port->serial;
-            }
-            port->count = 0;
-            port->remote_pid = pid;
-            port->remote_serial = port->serial;
-            pthread_cond_broadcast(&ports_changed);
-        }
-        pthread_mutex_unlock(&ports_lock);
-    }
     if (result == 0) {
         struct wire_head head = { WIRE_MAGIC, serial, sender_pid, size, ref_count, reply_ref };
         struct iovec vector[3 + WIRE_REFS_MAX] = { { &head, sizeof(head) }, { refs, ref_count * sizeof(struct wire_ref) }, { copy, size } };
@@ -2888,10 +2865,32 @@ static int ipc_send(uint32_t pid, uint32_t serial, const void *message, uint32_t
         close(fds[i]);
     for (int i = 0; i < given_count && result == 0; i++)
         add_send_rights(given[i], -1);
-    for (int i = 0; i < drained_count; i++) {
-        if (result == 0)
-            ipc_send(pid, drained[i].serial, drained[i].bytes, drained[i].size, drained[i].sender_pid);
-        free(drained[i].bytes);
+    // Send the receive rights before redirecting traffic. Otherwise a
+    // concurrent sender can reach the new process before it knows the
+    // port, and a failed send would leave the original queue unreachable.
+    for (int i = 0; i < moved_count && result == 0; i++) {
+        // Each port can have a full queue. Drain one at a time so the
+        // limit on a single port never truncates another port's messages.
+        struct port_message drained[PORT_QUEUE_MAX];
+        uint32_t count = 0, destination = 0;
+        pthread_mutex_lock(&ports_lock);
+        struct port *port = find_port(moved[i]);
+        if (port) {
+            destination = port->serial;
+            count = port->count;
+            for (uint32_t k = 0; k < count; k++)
+                drained[k] = port->queue[(port->head + k) % PORT_QUEUE_MAX];
+            port->count = 0;
+            port->remote_pid = pid;
+            port->remote_serial = destination;
+            pthread_cond_broadcast(&ports_changed);
+        }
+        pthread_mutex_unlock(&ports_lock);
+        // Forwarding can itself transfer rights and take ports_lock.
+        for (uint32_t k = 0; k < count; k++) {
+            ipc_send(pid, destination, drained[k].bytes, drained[k].size, drained[k].sender_pid);
+            free(drained[k].bytes);
+        }
     }
     free(copy);
     return result;
