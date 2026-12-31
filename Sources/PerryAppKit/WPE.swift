@@ -124,6 +124,12 @@ final class WPE: @unchecked Sendable {
     let quarkToString: @convention(c) (UInt32) -> UnsafePointer<CChar>?
     let paramSpecGetName: @convention(c) (Pointer) -> UnsafePointer<CChar>?
 
+    let historyList: @convention(c) (Pointer) -> Pointer?
+    let historyItem: @convention(c) (Pointer, Int32) -> Pointer?
+    let historyURI: @convention(c) (Pointer) -> UnsafePointer<CChar>?
+    let historyOriginalURI: @convention(c) (Pointer) -> UnsafePointer<CChar>?
+    let historyTitle: @convention(c) (Pointer) -> UnsafePointer<CChar>?
+    let goToHistoryItem: @convention(c) (Pointer, Pointer) -> Void
     // WebKitLoadEvent.
     static let loadStarted: Int32 = 0, loadRedirected: Int32 = 1, loadCommitted: Int32 = 2, loadFinished: Int32 = 3
     /// wpe_view_activity_state: visible, focused, in a window.
@@ -186,6 +192,12 @@ final class WPE: @unchecked Sendable {
         webViewCanGoForward = bind(webkit, "webkit_web_view_can_go_forward", (@convention(c) (Pointer) -> Int32).self)
         webViewGoBack = bind(webkit, "webkit_web_view_go_back", (@convention(c) (Pointer) -> Void).self)
         webViewGoForward = bind(webkit, "webkit_web_view_go_forward", (@convention(c) (Pointer) -> Void).self)
+        historyList = bind(webkit, "webkit_web_view_get_back_forward_list", (@convention(c) (Pointer) -> Pointer?).self)
+        historyItem = bind(webkit, "webkit_back_forward_list_get_nth_item", (@convention(c) (Pointer, Int32) -> Pointer?).self)
+        historyURI = bind(webkit, "webkit_back_forward_list_item_get_uri", (@convention(c) (Pointer) -> UnsafePointer<CChar>?).self)
+        historyOriginalURI = bind(webkit, "webkit_back_forward_list_item_get_original_uri", (@convention(c) (Pointer) -> UnsafePointer<CChar>?).self)
+        historyTitle = bind(webkit, "webkit_back_forward_list_item_get_title", (@convention(c) (Pointer) -> UnsafePointer<CChar>?).self)
+        goToHistoryItem = bind(webkit, "webkit_web_view_go_to_back_forward_list_item", (@convention(c) (Pointer, Pointer) -> Void).self)
         webViewReload = bind(webkit, "webkit_web_view_reload", (@convention(c) (Pointer) -> Void).self)
         webViewStopLoading = bind(webkit, "webkit_web_view_stop_loading", (@convention(c) (Pointer) -> Void).self)
         webViewGetSettings = bind(webkit, "webkit_web_view_get_settings", (@convention(c) (Pointer) -> Pointer?).self)
