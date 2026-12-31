@@ -183,6 +183,27 @@ reports:
     source: body
     packaging: Packaging/macos/com.aone.keka/linux
     notes: Thunar offers Keka for ZIP, tar.gz and 7z. The launcher accepts one local archive at a time and rejects paths containing colons.
+  - pr: 1255
+    date: 2026-12-31
+    perry: "7fe4cd94"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.6.8"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1300x850"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "SDL_FILE_DIALOG_DRIVER=zenity"
+      - "PERRY_APPKIT_OPEN=<absolute path to Archive Sample.zip>"
+      - "PERRY_TASK_TRACE=1"
+      - "PERRY_APPKIT_TRACE=1"
+    level: 4
+    source: body
+    notes: The extraction progress bar now honors Keka’s hue adjustment. All 3,000 extracted files matched the ZIP. Exact color on macOS remains unverified.
 ---
 
 ## Interactive ZIP retest in #981
@@ -292,3 +313,22 @@ A scripted Zenity chooser supplied the destination. All three extraction
 helpers exited successfully and the extracted trees matched the original
 files byte for byte. Thunar selected each output folder automatically.
 The test did not cover remote files or interactive destination selection.
+
+## Extraction progress tint in #1255
+
+Keka 1.6.8 on Intel macOS requests CIColorControls during setup and
+CIHueAdjust with an angle of 2.5 radians during extraction. Perry now
+applies these filters to the layer bitmap and includes their settings
+in the image cache key. The extraction bar advances with an olive fill.
+The exact shade remains unverified against macOS.
+
+Opened Archive Sample.zip in a fresh profile on Xvfb with a scripted
+Zenity destination. The ZIP contained 3,000 small text files under
+Test Files. At the same progress position (114 solid fill pixels),
+the fill changed from RGB (0, 122, 255) to (129, 131, 0). The empty
+track stayed at (229, 229, 229). The extraction helper exited with
+status zero and all 3,000 files matched the archive byte for byte.
+The ZIP and 7z round trips in Scripts/test-keka.py also passed.
+
+This covers the layer's own bitmap. Filtering whole sublayer groups
+and live surfaces remains untested. The compatibility rating stays at 4.

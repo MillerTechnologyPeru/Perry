@@ -96,6 +96,7 @@ final class DisplayListCompositor {
         var contentsRect = CGRect(x: 0, y: 0, width: 1, height: 1)
         var multiplyColor: CGRef? = nil
         var contentsSwizzle = ""
+        var adjustments: [FilterSpec.Adjustment] = []
         var shape: ShapeSignature? = nil
     }
 
@@ -215,8 +216,9 @@ final class DisplayListCompositor {
         }
         let aligned = toScreen.isAxisAligned
         let rounded = state.cornerRadius > 0 && state.backgroundColor != nil
+        let adjustments = state.filters?.as(NSArray.self)?.elements.compactMap(FilterSpec.Adjustment.layerFilter) ?? []
         let textured = layer.state.backing != nil || state.contents != nil || rounded || shape != nil
-            || (!aligned && state.backgroundColor != nil)
+            || ((!aligned || !adjustments.isEmpty) && state.backgroundColor != nil)
         if let shared = state.sharedFrames, !shared.hasFailed {
             if let background = state.backgroundColor, !shared.surface.isOpaque {
                 addFill(frame, with: background, of: layer, alpha: alpha, into: &items)
@@ -245,14 +247,14 @@ final class DisplayListCompositor {
             surfaces[key] = entry
             place(.external(ExternalContent(surface: entry.surface)), identity: identity(layer, .imageQueue), version: 0,
                   extent: state.bounds, toScreen: toScreen, alpha: alpha, into: &items)
-        } else if rounded, let rounding = roundedRectangle(of: layer, state: state, shape: shape, toScreen: toScreen, alpha: alpha) {
+        } else if rounded, adjustments.isEmpty, let rounding = roundedRectangle(of: layer, state: state, shape: shape, toScreen: toScreen, alpha: alpha) {
             items.append(DisplayList.Item(frame: Foundation.CGRect(frame), identity: identity(layer, .content), version: 0,
                                           value: .content(.roundedRectangle(rounding))))
         } else if textured {
             // A shape's image is of where its path draws, which may reach
             // outside the layer's bounds.
             let extent = shape.flatMap { Compositor.shapeExtent(of: layer, state: state, shape: $0) } ?? state.bounds
-            if let entry = image(of: layer, state: state, shape: shape, border: false, extent: extent) {
+            if let entry = image(of: layer, state: state, shape: shape, border: false, extent: extent, adjustments: adjustments) {
                 add(entry, of: layer, part: .content, extent: extent, toScreen: toScreen, alpha: alpha, into: &items)
             }
         } else if let background = state.backgroundColor {
@@ -548,7 +550,8 @@ final class DisplayListCompositor {
 
     /// The image of `extent` of the layer (its bounds, or where its shape
     /// draws), drawn again when what it shows has changed.
-    private func image(of layer: CALayer, state: LayerState, shape: ShapeLayerState?, border: Bool, extent: CGRect) -> Entry? {
+    private func image(of layer: CALayer, state: LayerState, shape: ShapeLayerState?, border: Bool, extent: CGRect,
+                       adjustments: [FilterSpec.Adjustment] = []) -> Entry? {
         let key = Key(layer: layer.objcObject, part: border ? .border : .content)
         let model = layer.state
         var signature = Signature(size: extent.size, cornerRadius: state.cornerRadius, maskedCorners: state.maskedCorners,
@@ -556,6 +559,7 @@ final class DisplayListCompositor {
         if border {
             signature.borderWidth = state.borderWidth
         } else {
+            signature.adjustments = adjustments
             (signature.backing, signature.backingSize, signature.contents) = (model.backing, model.backingSize, state.contents?.objcObject)
             signature.contentsSeed = state.contents.flatMap(SurfaceContents.seed(of:)) ?? 0
             (signature.contentsGravity, signature.contentsScale) = (state.contentsGravity, state.contentsScale)
@@ -594,8 +598,23 @@ final class DisplayListCompositor {
             CALayer.drawContent(of: layer, state: state, shape: shape, in: context)
             CG.restoreGState(context)
         }
-        guard let data = CG.bitmapContextGetData(context),
-              let image = makeImage(width: width, height: height, pixels: data, pitch: width * 4) else { return nil }
+        guard let data = CG.bitmapContextGetData(context) else { return nil }
+        if !adjustments.isEmpty {
+            // These filters operate independently on each pixel. Work in strips
+            // to bound the temporary floating-point storage for large layers.
+            let transforms = adjustments.map(\.transform)
+            let rows = max(1, 65536 / width)
+            let order = (2, 1, 0, 3)
+            for y in stride(from: 0, to: height, by: rows) {
+                let bytes = data.assumingMemoryBound(to: UInt8.self) + y * width * 4
+                var pixels = Bitmaps.read(bytes, rowBytes: width * 4, width: width, height: min(rows, height - y), order: order)
+                for transform in transforms {
+                    pixels.mapColors(transform)
+                }
+                Bitmaps.write(pixels, to: bytes, rowBytes: width * 4, order: order)
+            }
+        }
+        guard let image = makeImage(width: width, height: height, pixels: data, pitch: width * 4) else { return nil }
         let entry = Entry(image: image, version: nextVersion(), signature: signature, used: true)
         images[key] = entry
         return entry

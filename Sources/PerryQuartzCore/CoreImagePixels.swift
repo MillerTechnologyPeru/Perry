@@ -92,6 +92,16 @@ struct Pixels {
         data = Array(repeating: .zero, count: rect.count)
     }
 
+    /// Apply a pointwise filter in straight color and store premultiplied samples.
+    mutating func mapColors(_ body: (RGBA) -> RGBA) {
+        for i in data.indices {
+            let c = data[i]
+            guard c.w > 0 else { continue }
+            let out = Bitmaps.simd_clamp(body(RGBA(c.x / c.w, c.y / c.w, c.z / c.w, c.w)))
+            data[i] = RGBA(out.x * out.w, out.y * out.w, out.z * out.w, out.w)
+        }
+    }
+
     /// The index of the pixel at `x`, `y` in Core Image's space.
     @inline(__always) func index(_ x: Int, _ y: Int) -> Int { (rect.maxY - 1 - y) * rect.width + (x - rect.x) }
 
@@ -325,12 +335,7 @@ final class ImageNode {
         let source = self
         return ImageNode(extent: extent) { rect in
             var pixels = source.render(rect)
-            for i in pixels.data.indices {
-                let c = pixels.data[i]
-                guard c.w > 0 else { continue }
-                let out = Bitmaps.simd_clamp(body(RGBA(c.x / c.w, c.y / c.w, c.z / c.w, c.w)))
-                pixels.data[i] = RGBA(out.x * out.w, out.y * out.w, out.z * out.w, out.w)
-            }
+            pixels.mapColors(body)
             return pixels
         }
     }
