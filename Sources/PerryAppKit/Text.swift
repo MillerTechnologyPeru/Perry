@@ -340,6 +340,16 @@ enum Text {
         draw(layout(runs, width: rect.width > 0 ? rect.width : .infinity, style: style), in: rect, style: style)
     }
 
+    /// Without usesLineFragmentOrigin the origin is the first baseline,
+    /// even when the caller supplies a zero-sized rectangle for a glyph.
+    static func drawOnBaseline(_ lines: [Line], in rect: CGRect, style: TextStyle) {
+        guard let first = lines.first else { return }
+        let flipped = NSGraphicsContext.current?.flipped ?? false
+        let top = rect.origin.y + (flipped ? -first.ascent : first.ascent)
+        let box = CGRect(x: rect.origin.x, y: top, width: rect.width, height: 0)
+        draw([first], in: box, style: style)
+    }
+
     /// Fixed-width nib labels and check boxes are sized for the Mac system
     /// font. Fit a slightly wider fallback face before truncating the title.
     static func drawFittingTitle(_ runs: [TextRun], in rect: CGRect, style: TextStyle) {
@@ -499,8 +509,13 @@ extension NSString {
     func draw(with rect: CGRect, options: UInt, attributes: NSObject?, context: NSObject?) {
         if EngineStrings.isOn { return EngineStrings.draw(EngineStrings.text(stringValue, attributes: attributes), in: rect, options: options) }
         var (runs, style) = Text.runs(stringValue, attributes: attributes)
-        if options & usesLineFragmentOrigin == 0 { style.maximumLines = 1 }
-        Text.draw(runs, in: rect, style: style)
+        if options & usesLineFragmentOrigin == 0 {
+            style.maximumLines = 1
+            let lines = Text.layout(runs, width: rect.width > 0 ? rect.width : .infinity, style: style)
+            Text.drawOnBaseline(lines, in: rect, style: style)
+        } else {
+            Text.draw(runs, in: rect, style: style)
+        }
     }
 
     @ObjCMethod("boundingRectWithSize:options:attributes:")
@@ -554,7 +569,12 @@ extension NSAttributedString {
     @ObjCMethod("drawWithRect:options:") func draw(with rect: CGRect, options: UInt) { draw(with: rect, options: options, context: nil) }
     @ObjCMethod("drawWithRect:options:context:") func draw(with rect: CGRect, options: UInt, context: NSObject?) {
         if EngineStrings.isOn { return EngineStrings.draw(EngineStrings.text(self), in: rect, options: options) }
-        draw(in: rect)
+        if options & usesLineFragmentOrigin == 0 {
+            let (lines, style) = laidOut(width: .infinity)
+            Text.drawOnBaseline(lines, in: rect, style: style)
+        } else {
+            draw(in: rect)
+        }
     }
 
     @ObjCMethod("boundingRectWithSize:options:")
