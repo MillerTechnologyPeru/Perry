@@ -215,6 +215,27 @@ reports:
     level: 1
     source: body
     notes: WKBackForwardListItem resolves and isolated WebKit history tests pass. Installed SwiftUI still aborts at SearchApp.Body.
+  - pr: 1321
+    date: 2026-12-31
+    perry: "4d20424b"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.0.31"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_TRACE=1"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "LIBGL_ALWAYS_SOFTWARE=1"
+    level: 1
+    source: body
+    notes: Isolated WebKit find and history tests passed. The local Swift overlay resolved the find import. SearchApp.Body still blocks startup.
 ---
 
 ### Intel startup and window style
@@ -452,3 +473,32 @@ from a second view that visited the same URL.
 
 These checks exercise WebKit independently. Browser controls inside
 Search and history across process restarts remain unverified.
+
+### Find in page in #1321
+
+Search 1.0.31 for Intel macOS imports WKFindConfiguration and the
+Swift WKWebView.find method. The previous AppKit provider failed the
+Intel webkit_find fixture at class resolution (exit 127). Perry now
+uses the page's WPE find controller. The controller reports matches
+without request identifiers, so each view submits one search at a time
+and preserves the options passed with each request.
+
+I ran Tests/Fixtures/webkit_find.m with blocks enabled in strict mode
+on an isolated display without external networking. Three runs passed
+all eight queued requests on a local data URL. They covered case,
+backward search, wrapping, empty text, configuration copies, misses
+and asynchronous callback order. The history fixture passed three
+times with seven page loads each.
+
+Both build scripts passed bash syntax checks. I lacked the macOS SDK,
+so I cross-compiled a local Intel test overlay using minimal headers
+and an explicit NSString conversion for the test importer. The
+export matched Search's Swift find import. A separate Swift bridge
+test performed case-sensitive and insensitive searches through Perry.
+The normal Xcode build remains unverified.
+
+The installed runtime still lacks libswiftWebKit.dylib. With the local
+overlay both the library and WKFindConfiguration warnings cleared.
+Both offline launches aborted at SearchApp.Body (exit 134) before
+the first window. The screenshot shows terminal results. Search's
+own Find controls remain untested and the rating stays at Level 1.
