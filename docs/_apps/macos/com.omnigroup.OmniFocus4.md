@@ -419,6 +419,27 @@ reports:
     level: 2
     source: body
     notes: Shift-Option-Left now selects a contraction as one word. Replacement and Undo passed in the offline account form with the local WidgetCenter build.
+  - pr: 1323
+    date: 2026-12-31
+    perry: "42b7cdc2"
+    platform: macos
+    cpu: x86_64
+    app_version: "4.9.3"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<flat runtime with local WidgetCenter test build>"
+      - "PERRY_OS_VERSION=15.6"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_CRASH_REPORT=1"
+      - "PERRY_KEEP_CRASH_HANDLERS=1"
+    level: 2
+    source: body
+    notes: Undo after Option-Delete restores the caret in Account Name. Verified offline with the local WidgetCenter build.
 ---
 
 ### Restoring text in Set Up
@@ -673,3 +694,14 @@ restores the original text with `don't` selected.
 I ran both builds offline on Intel with a fresh home and the local
 WidgetCenter build from #1223. Both quit normally without submitting
 the form. Sign-in and task editing remain untested. Level 2 is unchanged.
+
+### Undo after deleting a word in Account Name
+
+In OmniFocus 4.9.3 on Intel, type `team project`, press Option-Delete,
+press Command-Z, then type `s`. Previously Undo selected the restored
+word and typing replaced it, leaving `team s`. The caret now returns to
+the end of the original text and the field reads `team projects`.
+
+Both runs used fresh offline profiles and the local WidgetCenter build
+from #1223. Both quit normally without submitting the form. Sign-in
+and task editing remain untested, so the rating stays at Level 2.

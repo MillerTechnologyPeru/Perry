@@ -1057,8 +1057,7 @@ open class NSTextField: NSControl {
                 commitFieldEdit(String(characters), cursor: right + 1)
                 return
             case "deleteToEndOfParagraph:":
-                if fieldSelection.isEmpty { selectionAnchor = value.count }
-                let range = fieldSelection
+                let range = fieldSelection.isEmpty ? cursor..<value.count : fieldSelection
                 guard !range.isEmpty else { return }
                 // The kill ring is shared across editors. Never publish a
                 // secure field's contents, even when deleting a selection.
@@ -1066,7 +1065,7 @@ open class NSTextField: NSControl {
                     TextKillRing.entry = String(value.prefix(range.upperBound).dropFirst(range.lowerBound))
                     TextKillRing.mode = .replacing
                 }
-                replaceFieldSelection(with: "")
+                replaceFieldRange(range, with: "")
                 return
             case "yank:":
                 guard let text = TextKillRing.entry, !text.isEmpty else { return }
@@ -1131,16 +1130,18 @@ open class NSTextField: NSControl {
             return
         case "\u{7f}", "\u{8}", "\u{F728}":
             guard !value.isEmpty else { return }
-            if fieldSelection.isEmpty, event.modifierFlags & ModifierFlags.option != 0 {
+            // Keep the original caret and selection for the undo snapshot.
+            var range = fieldSelection
+            if range.isEmpty, flags & ModifierFlags.option != 0 {
                 let boundary = wordBoundary(in: value, from: cursor, forward: typed == "\u{F728}")
                 guard boundary != cursor else { return }
-                selectionAnchor = boundary
-            } else if fieldSelection.isEmpty, flags & ModifierFlags.command != 0, typed != "\u{F728}" {
+                range = min(cursor, boundary)..<max(cursor, boundary)
+            } else if range.isEmpty, flags & ModifierFlags.command != 0, typed != "\u{F728}" {
                 guard cursor > 0 else { return }
-                selectionAnchor = 0
+                range = 0..<cursor
             }
-            if !fieldSelection.isEmpty {
-                replaceFieldSelection(with: "")
+            if !range.isEmpty {
+                replaceFieldRange(range, with: "")
                 return
             } else {
                 if typed != "\u{F728}" { cursor -= 1 }
@@ -1203,8 +1204,11 @@ open class NSTextField: NSControl {
     }
 
     private func replaceFieldSelection(with text: String, typing: Bool = false) {
+        replaceFieldRange(fieldSelection, with: text, typing: typing)
+    }
+
+    private final func replaceFieldRange(_ range: Range<Int>, with text: String, typing: Bool = false) {
         let value = controlStringValue()
-        let range = fieldSelection
         let prefix = String(value.prefix(range.lowerBound)) + text
         let result = prefix + String(value.dropFirst(range.upperBound))
         commitFieldEdit(result, cursor: prefix.count, typing: typing)
