@@ -947,8 +947,15 @@ open class NSTextField: NSControl {
         let step = forward ? 1 : -1
         var foundWord = false
         while forward ? index < characters.count : index > 0 {
-            let character = characters[forward ? index : index - 1]
-            if character.isLetter || character.isNumber {
+            let hit = forward ? index : index - 1
+            let character = characters[hit]
+            // Match double-click selection for internal apostrophes while
+            // keeping movement in whole characters, including emoji.
+            let joinsWord = (character == "'" || character == "’") &&
+                hit > 0 && hit + 1 < characters.count &&
+                (characters[hit - 1].isLetter || characters[hit - 1].isNumber) &&
+                (characters[hit + 1].isLetter || characters[hit + 1].isNumber)
+            if character.isLetter || character.isNumber || joinsWord {
                 foundWord = true
             } else if foundWord {
                 break
