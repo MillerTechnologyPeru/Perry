@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Drag Ghostty 1.4.0 dividers on a private X11 display with the flat Intel Swift runtime.
+
+    xvfb-run -a -s "-screen 0 1280x900x24" python3 Scripts/test-ghostty-splits.py \
+        .build/debug/perry /path/to/Ghostty.app --screenshots /path/to/captures
+
+Requires bubblewrap, xdotool, Bash, stty and ImageMagick. Uses the default
+800x626 window with Perry's in-window menu and Control-to-Command mapping.
+"""
+
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import time
+from typing import NamedTuple
+
+
+class Terminal(NamedTuple):
+    pid: int
+    rows: int
+    columns: int
+
+
+def exercise(process, work, screenshots):
+    def wait_for(name, read):
+        deadline = time.monotonic() + 40
+        while time.monotonic() < deadline:
+            if process.poll() is not None:
+                raise RuntimeError(f"Ghostty exited while waiting for {name}")
+            result = read()
+            if result:
+                return result
+            time.sleep(0.25)
+        raise TimeoutError(name)
+
+    def find_window():
+        result = subprocess.run(["xdotool", "search", "--onlyvisible", "--class", r"^com\.mitchellh\.ghostty$"],
+                                text=True, capture_output=True, timeout=5)
+        return result.stdout.strip().splitlines()[0] if result.stdout.strip() else None
+
+    window = wait_for("terminal window", find_window)
+
+    def mouse(*args):
+        subprocess.run(["xdotool", *map(str, args)], check=True, timeout=10)
+
+    def enter(text):
+        mouse("windowfocus", window)
+        mouse("type", "--delay", 50, text)
+        mouse("key", "Return")
+
+    def measure(label, x, y):
+        mouse("mousemove", "--window", window, x, y, "click", 1)
+        time.sleep(0.4)
+        enter(". /tmp/probe " + label)
+        path = work / label
+        values = wait_for(label, lambda: path.read_text().split() if path.exists() else None)
+        pid, rows, cols = map(int, values)
+        print(f"{label}: shell {pid}, {rows} rows, {cols} columns", flush=True)
+        return Terminal(pid, rows, cols)
+
+    def capture(name):
+        if screenshots:
+            time.sleep(1)
+            subprocess.run(["import", "-window", window, screenshots / (name + ".png")], check=True, timeout=10)
+
+    def drag(start, end):
+        mouse("mousemove", "--window", window, *start, "mousedown", 1)
+        try:
+            for step in range(1, 7):
+                time.sleep(0.2)
+                point = [a + (b - a) * step // 6 for a, b in zip(start, end)]
+                mouse("mousemove", "--window", window, *point)
+        finally:
+            mouse("mouseup", 1)
+        time.sleep(1)
+
+    time.sleep(3)
+    geometry = subprocess.check_output(["xdotool", "getwindowgeometry", "--shell", window], text=True)
+    if not {"WIDTH=800", "HEIGHT=626"}.issubset(geometry.splitlines()):
+        raise RuntimeError(f"Unexpected initial geometry: {geometry}")
+    initial = measure("original", 150, 160)
+    for shortcut, first, second, start, end in [
+        ("ctrl+d", "left", "right", (399, 300), (558, 300)),
+        ("ctrl+shift+d", "top", "bottom", (350, 325), (350, 435)),
+    ]:
+        mouse("key", shortcut)
+        time.sleep(4)
+        before = measure(first, 150, 160)
+        neighbor = measure(second, 690, 535)
+        if before.pid != initial.pid or neighbor.pid == before.pid:
+            raise RuntimeError(f"{shortcut} did not create an independent shell")
+        capture(first + "-before")
+        drag(start, end)
+        after = measure(first + "-after", 150, 160)
+        other = measure(second + "-after", 690, 535)
+        capture(first + "-after")
+        if (after.pid, other.pid) != (before.pid, neighbor.pid):
+            raise RuntimeError("The drag changed the shell in a pane")
+        if start[0] != end[0]:
+            resized = after.columns > before.columns and other.columns < neighbor.columns
+            unchanged = (after.rows, other.rows) == (before.rows, neighbor.rows)
+        else:
+            resized = after.rows > before.rows and other.rows < neighbor.rows
+            unchanged = (after.columns, other.columns) == (before.columns, neighbor.columns)
+        if not (resized and unchanged):
+            raise RuntimeError(f"Unexpected resize of {first} and {second}")
+        enter("exit")
+        time.sleep(3)
+        if measure(first + "-restored", 150, 160) != initial:
+            raise RuntimeError("Original shell or size did not survive closing the split")
+    # The shell writes its result before the compositor paints the final line.
+    if screenshots:
+        time.sleep(5)
+    capture("restored")
+    print("PASS both dividers, shell identity and size restoration")
+
+
+def run(args, work):
+    # Source the probe in each interactive shell so $$ identifies the live session.
+    (work / "probe").write_text("""PS1='> '
+clear
+echo "$$ $(stty size)" > "/tmp/$1.tmp"
+mv "/tmp/$1.tmp" "/tmp/$1"
+echo "$1 shell $(cat /tmp/$1)"
+""")
+    (work / "home").mkdir(mode=0o700)
+    env = dict(os.environ, HOME="/tmp/home", PERRY_CONTAINER="/tmp/home", TMPDIR="/tmp",
+               XDG_RUNTIME_DIR="/tmp/home", XDG_CONFIG_HOME="/tmp/home/.config", SHELL="/bin/bash",
+               PERRY_URL_BLOCK_WRITES="https://,http://", SDL_VIDEO_DRIVER="x11", SDL_RENDER_DRIVER="software",
+               LC_ALL="C.UTF-8", LANGUAGE="en")
+    mounts = ["--bind", work, "/tmp", "--ro-bind", "/tmp/.X11-unix", "/tmp/.X11-unix"]
+    if env.get("XAUTHORITY"):
+        mounts.extend(["--ro-bind", env["XAUTHORITY"], "/tmp/Xauthority"])
+        env["XAUTHORITY"] = "/tmp/Xauthority"
+    command = ["bwrap", "--die-with-parent", "--unshare-net", "--unshare-pid", "--ro-bind", "/", "/",
+               "--proc", "/proc", "--dev", "/dev", *mounts, args.perry.resolve(),
+               args.app.resolve() / "Contents/MacOS/ghostty"]
+    with subprocess.Popen(command, env=env) as process:
+        try:
+            exercise(process, work, args.screenshots)
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("perry", type=Path)
+    parser.add_argument("app", type=Path)
+    parser.add_argument("--screenshots", type=Path)
+    args = parser.parse_args()
+    if args.screenshots:
+        args.screenshots.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as directory:
+        run(args, Path(directory))
