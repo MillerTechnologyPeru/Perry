@@ -78,13 +78,34 @@ private final class FileWatch: @unchecked Sendable {
     // Bound the per-stream share of the user's inotify watch quota.
     private static let directoryLimit = 4096
 
+    // inotify reports MOVED_TO for both a new name and an atomic replacement.
+    // Remember a bounded number of file names during the existing directory
+    // scan. Untracked destinations retain the ordinary rename notification.
+    private struct KnownFiles {
+        var names: [Int32: Set<String>] = [:]
+        var count = 0
+
+        mutating func add(_ name: String, in wd: Int32) {
+            if count < 65536 && names[wd, default: []].insert(name).inserted { count += 1 }
+        }
+
+        mutating func remove(_ name: String, in wd: Int32) {
+            if names[wd]?.remove(name) != nil { count -= 1 }
+        }
+
+        mutating func forget(_ wd: Int32) {
+            count -= names.removeValue(forKey: wd)?.count ?? 0
+        }
+    }
+
+    private var files: KnownFiles?
     private let exclusions: [String]
 
     private static func excluded(_ path: String, by exclusions: [String]) -> Bool {
         exclusions.contains { $0 == "/" || path == $0 || path.hasPrefix($0 + "/") }
     }
 
-    private static func addTree(_ path: String, fd: Int32, to roots: inout [Int32: String], excluding exclusions: [String]) {
+    private static func addTree(_ path: String, fd: Int32, to roots: inout [Int32: String], files: inout KnownFiles?, excluding exclusions: [String]) {
         var pending = [path]
         while let directory = pending.popLast(), roots.count < Self.directoryLimit {
             let wd = inotify_add_watch(fd, directory, UInt32(Self.mask | IN_ONLYDIR | IN_DONT_FOLLOW))
@@ -95,12 +116,16 @@ private final class FileWatch: @unchecked Sendable {
             let prefix = directory.hasSuffix("/") ? directory : directory + "/"
             while roots.count + pending.count < Self.directoryLimit, let entry = readdir(entries) {
                 let kind = entry.pointee.d_type
-                guard kind == DT_DIR || kind == DT_UNKNOWN else { continue }
+                guard kind == DT_DIR || kind == DT_UNKNOWN || (kind == DT_REG && files != nil) else { continue }
                 let name = withUnsafePointer(to: &entry.pointee.d_name) {
                     $0.withMemoryRebound(to: CChar.self, capacity: 256) { String(cString: $0) }
                 }
                 if name != "." && name != ".." && !Self.excluded(prefix + name, by: exclusions) {
-                    pending.append(prefix + name)
+                    if kind == DT_REG {
+                        files?.add(name, in: wd)
+                    } else {
+                        pending.append(prefix + name)
+                    }
                 }
             }
         }
@@ -109,6 +134,7 @@ private final class FileWatch: @unchecked Sendable {
     private func removeTree(_ path: String, fd: Int32) {
         let prefix = path + "/"
         for (wd, directory) in roots where directory == path || directory.hasPrefix(prefix) {
+            files?.forget(wd)
             roots[wd] = nil
             _ = inotify_rm_watch(fd, wd)
         }
@@ -125,14 +151,16 @@ private final class FileWatch: @unchecked Sendable {
         let fd = inotify_init1(Int32(IN_NONBLOCK | IN_CLOEXEC))
         guard fd >= 0 else { return nil }
         var roots = [Int32: String]()
+        var files = stream.fileEvents ? KnownFiles() : nil
         exclusions = stream.exclusions
         for path in stream.paths where path.hasPrefix("/") && !Self.excluded(path, by: exclusions) {
-            Self.addTree(path, fd: fd, to: &roots, excluding: exclusions)
+            Self.addTree(path, fd: fd, to: &roots, files: &files, excluding: exclusions)
             // An explicitly requested root can also be a regular file.
             let wd = inotify_add_watch(fd, path, UInt32(Self.mask))
             if wd >= 0 { roots[wd] = path }
         }
         guard !roots.isEmpty else { close(fd); return nil }
+        self.files = files
         self.roots = roots
         self.fileEvents = stream.fileEvents
         self.stream = stream
@@ -170,17 +198,22 @@ private final class FileWatch: @unchecked Sendable {
             offset += Int(event.len)
             guard offset <= size else { break }
             if mask & IN_Q_OVERFLOW != 0 {
+                files = nil
                 for root in stream?.paths ?? [] { batch.changes.append((root, 0x5)) } // MustScanSubDirs | KernelDropped
                 continue
             }
-            if mask & IN_IGNORED != 0 { roots[event.wd] = nil; continue }
+            if mask & IN_IGNORED != 0 {
+                files?.forget(event.wd)
+                roots[event.wd] = nil
+                continue
+            }
             guard var path = roots[event.wd] else { continue }
             let child = event.len > 0 ? (path.hasSuffix("/") ? "" : "/") + String(cString: name) : ""
             // Filter before coalescing a file event into its parent directory.
             if Self.excluded(path + child, by: exclusions) { continue }
             if mask & IN_ISDIR != 0, !child.isEmpty {
                 if mask & (IN_MOVED_FROM | IN_DELETE) != 0 { removeTree(path + child, fd: fd) }
-                if mask & (IN_MOVED_TO | IN_CREATE) != 0 { Self.addTree(path + child, fd: fd, to: &roots, excluding: exclusions) }
+                if mask & (IN_MOVED_TO | IN_CREATE) != 0 { Self.addTree(path + child, fd: fd, to: &roots, files: &files, excluding: exclusions) }
             }
             // Without FileEvents the client rescans the watched directory.
             if !fileEvents {
@@ -188,13 +221,23 @@ private final class FileWatch: @unchecked Sendable {
                 batch.changes.append((path, 0))
                 continue
             }
+            var replaced = false
+            if mask & IN_ISDIR == 0 && event.len > 0 {
+                let filename = String(cString: name)
+                if mask & (IN_DELETE | IN_MOVED_FROM) != 0 {
+                    files?.remove(filename, in: event.wd)
+                } else if mask & (IN_CREATE | IN_MOVED_TO) != 0 {
+                    replaced = mask & IN_MOVED_TO != 0 && files?.names[event.wd]?.contains(filename) == true
+                    files?.add(filename, in: event.wd)
+                }
+            }
             path += child
             var flags: UInt32 = mask & IN_ISDIR != 0 ? 0x20000 : 0x10000
             if mask & IN_CREATE != 0 { flags |= 0x100 }
             if mask & (IN_DELETE | IN_DELETE_SELF) != 0 { flags |= 0x200 }
             if mask & IN_ATTRIB != 0 { flags |= 0x400 }
             if mask & (IN_MOVE_SELF | IN_MOVED_FROM | IN_MOVED_TO) != 0 { flags |= 0x800 }
-            if mask & IN_MODIFY != 0 { flags |= 0x1000 }
+            if replaced || mask & IN_MODIFY != 0 { flags |= 0x1000 }
             batch.changes.append((path, flags))
         }
         guard !batch.changes.isEmpty else { return }
