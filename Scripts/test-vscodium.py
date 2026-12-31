@@ -12,6 +12,7 @@ Add --plain-text to run the conflict or reload check without HTML extension acti
 Use --reopen to replace a plain text file while its tab is closed and reopen it.
 Use --paste-draft with tkinter to paste external UTF-8 text and check the saved bytes.
 Add --vscode to --paste-draft for Visual Studio Code 1.150.0, including undo and redo.
+Use --save-as with Zenity and xprop on a private display to save a draft beside an equal-size replacement.
 Use --copy-draft on a private display with tkinter to verify UTF-8 copy without saving.
 Use --recover to interrupt the editor with a backed-up dirty tab and save its restored text after a fresh launch.
 Add --changed-on-disk to --recover to compare an equal-size replacement without saving.
@@ -82,7 +83,7 @@ def conflict_panes(path):
 
 def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plain_text=False, compare=False,
                  same_size=False, recover=False, compare_saved=False, copy_draft=False, paste_draft=False, vscode=False,
-                 explorer=False, revise=False, changed_on_disk=False):
+                 explorer=False, revise=False, changed_on_disk=False, save_as=False):
     profile = root / "profile"
     (profile / "User").mkdir(parents=True)
     executable = "Code" if vscode else "VSCodium"
@@ -94,7 +95,7 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
         **({"chat.disableAIFeatures": True} if vscode else {}),
     }))
     compare = compare or compare_saved
-    plain = reopen or plain_text or compare or recover or copy_draft or paste_draft
+    plain = reopen or plain_text or compare or recover or copy_draft or paste_draft or save_as
     page = root / ("notes.txt" if plain else "index.html")
     original = ("Plan\nCafé" if plain else "<h1>Plan</h1>\n<p>Café</p>").encode()
     if explorer:
@@ -275,10 +276,47 @@ def check_editor(perry, app, root, screenshots, reload=False, reopen=False, plai
             print("PASS pasted external text and saved exact UTF-8 bytes", flush=True)
             return
 
-        if recover or copy_draft:
+        if recover or copy_draft or save_as:
             append_line("Draft")
             expected = original + b"\nDraft"
             wait_for("unsaved draft badge", lambda: dirty_badge(capture("draft")))
+
+            if save_as:
+                key("Escape")  # Dismiss completion suggestions before invoking Save As.
+                disk = original.replace(b"Plan", b"Lake")
+                replacement = page.with_suffix(".tmp")
+                replacement.write_bytes(disk)
+                replacement.replace(page)
+                target = root / "rescue.txt"
+                key("Super_L+Shift_L+s")
+
+                def save_panel():
+                    result = subprocess.run(
+                        ["xdotool", "search", "--onlyvisible", "--name", "^Save As$"],
+                        text=True, stdout=subprocess.PIPE, timeout=5)
+                    if result.returncode == 1:
+                        return False
+                    result.check_returncode()
+                    panel, = result.stdout.splitlines()
+                    identity = subprocess.check_output(["xprop", "-id", panel, "WM_CLASS"], text=True, timeout=5)
+                    if '"zenity"' not in identity.lower():
+                        raise RuntimeError("Expected a Zenity file chooser")
+                    return panel
+
+                panel = wait_for("Zenity Save As dialog", save_panel, 60)
+                subprocess.run(["xdotool", "windowfocus", panel], check=True, timeout=5)
+                key("ctrl+a")
+                subprocess.run(["xdotool", "type", "--delay", "70", target.name], check=True, timeout=5)
+                time.sleep(0.5)
+                if screenshots:
+                    subprocess.run(["import", "-window", "root", screenshots / "chooser.png"], check=True, timeout=10)
+                key("Return")
+                wait_for("exact UTF-8 copy", lambda: target.exists() and target.read_bytes() == expected, 60)
+                wait_for("clean saved copy", lambda: not dirty_badge(capture("rescued")), 60)
+                if target.read_bytes() != expected or page.read_bytes() != disk:
+                    raise RuntimeError("Save As changed the source or lost draft bytes")
+                print("PASS saved draft separately and preserved the external replacement", flush=True)
+                return
 
             if copy_draft:
                 # Read from a separate X11 client so an in-process cache
@@ -537,6 +575,7 @@ if __name__ == "__main__":
     mode.add_argument("--compare", action="store_true", help="open a plain text conflict diff after a clean initial save")
     mode.add_argument("--compare-saved", action="store_true", help="compare the dirty buffer with disk before saving")
     mode.add_argument("--paste-draft", action="store_true", help="paste from another X11 client and save")
+    mode.add_argument("--save-as", action="store_true", help="save a dirty draft separately via Zenity")
     mode.add_argument("--copy-draft", action="store_true", help="copy a dirty draft to the private display")
     parser.add_argument("--revise", action="store_true", help="edit a backed-up draft again before interruption")
     mode.add_argument("--recover", action="store_true", help="restore and save a draft after interruption")
@@ -556,6 +595,8 @@ if __name__ == "__main__":
         parser.error("--same-size requires --compare or --compare-saved")
     if args.paste_draft and args.reload:
         parser.error("--paste-draft and --reload cannot be combined")
+    if args.save_as and args.reload:
+        parser.error("--save-as and --reload cannot be combined")
     if args.copy_draft and args.reload:
         parser.error("--copy-draft and --reload cannot be combined")
     if args.revise and not args.recover:
@@ -571,4 +612,5 @@ if __name__ == "__main__":
                      reload=args.reload, reopen=args.reopen, plain_text=args.plain_text, compare=args.compare,
                      same_size=args.same_size, recover=args.recover, compare_saved=args.compare_saved,
                      copy_draft=args.copy_draft, paste_draft=args.paste_draft, vscode=args.vscode,
-                     explorer=args.explorer, revise=args.revise, changed_on_disk=args.changed_on_disk)
+                     explorer=args.explorer, revise=args.revise, changed_on_disk=args.changed_on_disk,
+                     save_as=args.save_as)
