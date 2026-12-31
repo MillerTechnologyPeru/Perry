@@ -491,10 +491,11 @@ open class NSScrollView: NSView {
         if !document.flipped { dy = -dy }
         guard dx != 0 || dy != 0 else { return false }
         let target = CGRect(origin: CGPoint(x: clip.bounds.minX + dx, y: clip.bounds.minY + dy), size: clip.bounds.size)
-        let constrained = clip.constrainBoundsRect(target)
+        let constrained = clip.constrainedBounds(target)
         guard constrained.origin != clip.bounds.origin else { return false }
-        clip.scroll(to: constrained.origin)
-        return true
+        let previous = clip.bounds.origin
+        Send.void(clip.objcObject, "scrollToPoint:", point: constrained.origin)
+        return clip.bounds.origin != previous
     }
 
     /// Whether the content is bigger than the view, so there is somewhere
@@ -522,7 +523,8 @@ open class NSScrollView: NSView {
         } else {
             origin.x = whole.minX + max(0, whole.width - clip.bounds.width) * scroller.value
         }
-        clip.scroll(to: clip.constrainBoundsRect(CGRect(origin: origin, size: clip.bounds.size)).origin)
+        let target = clip.constrainedBounds(CGRect(origin: origin, size: clip.bounds.size))
+        Send.void(clip.objcObject, "scrollToPoint:", point: target.origin)
     }
 
     @ObjCMethod("drawRect:")
@@ -602,6 +604,13 @@ open class NSClipView: NSView {
     }
     @ObjCMethod("documentCursor") func documentCursor() -> NSObject? { nil }
     @ObjCMethod("setDocumentCursor:") func setDocumentCursor(_ cursor: NSObject?) {}
+
+    /// Ask the actual clip view so guest subclasses can limit scrolling.
+    final func constrainedBounds(_ proposed: CGRect) -> CGRect {
+        typealias F = @convention(c) (Send.Object, Send.Selector, CGRect) -> CGRect
+        let send = unsafeBitCast(ObjCRuntime.msgSend(returning: CGRect.self), to: F.self)
+        return send(objcObject, ObjCRuntime.selector("constrainBoundsRect:"), proposed)
+    }
 
     /// The bounds kept within the document: no further than its far edges,
     /// and at its near edge when it is smaller.

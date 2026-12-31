@@ -3,9 +3,15 @@
 
 static int scrollCount;
 static int suppressScroll;
+static int limitScroll;
 @interface FormClip : NSClipView
 @end
 @implementation FormClip
+- (NSRect)constrainBoundsRect:(NSRect)rect {
+    rect = [super constrainBoundsRect:rect];
+    if (limitScroll && rect.origin.y > 180) rect.origin.y = 180;
+    return rect;
+}
 - (void)scrollToPoint:(NSPoint)point {
     scrollCount++;
     if (!suppressScroll) [super scrollToPoint:point];
@@ -39,5 +45,19 @@ int main(void) {
     if (before < 4) return 11;
     suppressScroll = 1;
     if ([field scrollRectToVisible:[field bounds]]) return 12;
-    return scrollCount == before + 1 && [clip bounds].origin.y == 300 ? 0 : 13;
+    if (scrollCount != before + 1 || [clip bounds].origin.y != 300) return 13;
+
+    // A point in a nested row is in row coordinates, not document coordinates.
+    suppressScroll = 0;
+    [row scrollPoint:NSMakePoint(0, 5)];
+    if ([clip bounds].origin.y != 205 || scrollCount != before + 2) return 14;
+    limitScroll = 1;
+    [row scrollPoint:NSMakePoint(0, 10)];
+    if ([clip bounds].origin.y != 180) return 15;
+    if ([document scrollRectToVisible:NSMakeRect(0, 399, 1, 1)]) return 16;
+    if ([clip bounds].origin.y != 180) return 17;
+    suppressScroll = 1;
+    before = scrollCount;
+    [document scrollPoint:NSMakePoint(0, 0)];
+    return scrollCount == before + 1 && [clip bounds].origin.y == 180 ? 0 : 18;
 }
