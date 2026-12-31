@@ -58,10 +58,14 @@ public struct Settings<Content: View>: Scene {
 
 extension SceneList {
     var initialWindowItem: Item? {
-        items.first {
-            if case .settings = $0.value { return false }
-            return true
+        var fallback: Item?
+        for item in items {
+            if case .settings = item.value { continue }
+            let launch = item.windowBehavior.launch
+            if launch == .presented { return item }
+            if launch == .automatic && fallback == nil { fallback = item }
         }
+        return fallback
     }
 }
 
