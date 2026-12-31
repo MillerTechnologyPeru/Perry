@@ -822,6 +822,110 @@ open class WKNavigation: NSObject {
     public required override init() { super.init() }
 }
 
+// A retained WPE item keeps its URL and title even after a new navigation
+// removes the forward branch. The list itself must not keep its view alive.
+@ObjCClass("WKBackForwardListItem")
+open class WKBackForwardListItem: NSObject {
+    fileprivate var entry: UnsafeMutableRawPointer?
+
+    @ObjCMethod("init")
+    public required override init() { super.init() }
+
+    deinit {
+        if let entry { WPE.shared?.objectUnref(entry) }
+    }
+
+    @ObjCMethod("URL")
+    func url() -> NSObject? {
+        guard let entry, let uri = WPE.shared?.historyURI(entry) else { return nil }
+        return Calls.url(String(cString: uri)).map(NSObject.init)
+    }
+
+    @ObjCMethod("initialURL")
+    func initialURL() -> NSObject? {
+        guard let entry, let uri = WPE.shared?.historyOriginalURI(entry) else { return nil }
+        return Calls.url(String(cString: uri)).map(NSObject.init)
+    }
+
+    @ObjCMethod("title")
+    func title() -> String? {
+        guard let entry, let title = WPE.shared?.historyTitle(entry) else { return nil }
+        return String(cString: title)
+    }
+}
+
+@ObjCClass("WKBackForwardList")
+open class WKBackForwardList: NSObject {
+    fileprivate weak var content: WebContent?
+    private var items: [Int: WKBackForwardListItem] = [:]
+
+    @ObjCMethod("init")
+    public required override init() { super.init() }
+
+    // Relative positions change on every navigation. Match by the retained
+    // engine object, since two visits to one URL are distinct history items.
+    private func refresh() {
+        #if !os(Android)
+        guard let page = content?.page, let list = page.wpe.historyList(page.view) else {
+            items.removeAll()
+            return
+        }
+        var previous: [UnsafeMutableRawPointer: WKBackForwardListItem] = [:]
+        for item in items.values {
+            if let entry = item.entry { previous[entry] = item }
+        }
+        items.removeAll(keepingCapacity: true)
+        for step in [-1, 1] {
+            var index = step == -1 ? 0 : 1
+            while let entry = page.wpe.historyItem(list, Int32(index)) {
+                if let item = previous[entry] {
+                    items[index] = item
+                } else {
+                    let item = WKBackForwardListItem()
+                    item.entry = page.wpe.objectRef(entry)
+                    items[index] = item
+                }
+                index += step
+            }
+        }
+        #endif
+    }
+
+    @ObjCMethod("itemAtIndex:")
+    func item(at index: Int) -> WKBackForwardListItem? {
+        refresh()
+        return items[index]
+    }
+
+    @ObjCMethod("currentItem") func currentItem() -> WKBackForwardListItem? { item(at: 0) }
+    @ObjCMethod("backItem") func backItem() -> WKBackForwardListItem? { item(at: -1) }
+    @ObjCMethod("forwardItem") func forwardItem() -> WKBackForwardListItem? { item(at: 1) }
+
+    @ObjCMethod("backList")
+    func backList() -> NSObject {
+        refresh()
+        return NSMutableArray.of(items.keys.filter { $0 < 0 }.sorted().compactMap { items[$0] })
+    }
+
+    @ObjCMethod("forwardList")
+    func forwardList() -> NSObject {
+        refresh()
+        return NSMutableArray.of(items.keys.filter { $0 > 0 }.sorted().compactMap { items[$0] })
+    }
+
+    fileprivate func navigate(to item: WKBackForwardListItem) -> Bool {
+        #if !os(Android)
+        refresh()
+        guard let page = content?.page, let entry = item.entry,
+              items.values.contains(where: { $0 === item }) else { return false }
+        page.wpe.goToHistoryItem(page.view, entry)
+        return true
+        #else
+        return false
+        #endif
+    }
+}
+
 // MARK: - WKWebView
 
 @ObjCClass("WKWebView")
@@ -957,6 +1061,20 @@ open class WKWebView: NSView {
     @ObjCMethod("title") func title() -> String? { content.page?.title ?? "" }
     @ObjCMethod("isLoading") func isLoading() -> Bool { content.page?.isLoading ?? false }
     @ObjCMethod("estimatedProgress") func estimatedProgress() -> Double { content.page?.progress ?? 1 }
+    private let history = WKBackForwardList()
+
+    @ObjCMethod("backForwardList")
+    func backForwardList() -> WKBackForwardList {
+        history.content = content
+        return history
+    }
+
+    @ObjCMethod("goToBackForwardListItem:")
+    func goToBackForwardListItem(_ item: WKBackForwardListItem?) -> WKNavigation? {
+        guard let item, backForwardList().navigate(to: item) else { return nil }
+        return begin()
+    }
+
     @ObjCMethod("canGoBack") func canGoBack() -> Bool { content.page?.canGoBack ?? false }
     @ObjCMethod("canGoForward") func canGoForward() -> Bool { content.page?.canGoForward ?? false }
     @ObjCMethod("goBack")
