@@ -25,6 +25,7 @@ open class NSPasteboard: NSObject {
     private var declaredTypes: [String] = []
     private var payloads: [String: NSData] = [:]
     private var strings: [String: String] = [:]
+    private final var dragItems: [NSPasteboardItem] = []
 
     nonisolated(unsafe) static var general: NSPasteboard?
     nonisolated(unsafe) private static var namedBoards: [String: NSPasteboard] = [:]
@@ -68,6 +69,7 @@ open class NSPasteboard: NSObject {
     // writing anything back to the new owner.
     private func resetContents() {
         changeCount += 1
+        dragItems.removeAll()
         declaredTypes.removeAll()
         payloads.removeAll()
         strings.removeAll()
@@ -214,9 +216,23 @@ open class NSPasteboard: NSObject {
         return NSObject(objCOwned: value)
     }
 
+    // A drag exposes the first writer through the board's single-item
+    // accessors and all writers, in row order, through pasteboardItems.
+    final func writeDragItems(_ writers: [NSObject], matching types: NSObject?) -> Bool {
+        var items: [NSPasteboardItem] = []
+        for writer in writers {
+            let board = items.isEmpty ? self : NSPasteboard()
+            guard board.writeDragItem(writer), board.availableType(from: types) != nil,
+                  let item = board.snapshot() else { return false }
+            items.append(item)
+        }
+        dragItems = items
+        return !items.isEmpty
+    }
+
     // Materialize a single writer on an isolated board for a local drag.
     // Keep the original property lists for clients reading pasteboardItems.
-    final func writeDragItem(_ writer: NSObject) -> Bool {
+    private func writeDragItem(_ writer: NSObject) -> Bool {
         guard writer.responds(to: "writableTypesForPasteboard:"),
               writer.responds(to: "pasteboardPropertyListForType:"),
               let types = Send.object(writer.objcObject, "writableTypesForPasteboard:", objcObject)
@@ -258,6 +274,11 @@ open class NSPasteboard: NSObject {
     func canReadObject(forClasses classes: NSObject?, options: NSObject?) -> Bool { string(forType: nil) != nil }
     @ObjCMethod("pasteboardItems")
     func pasteboardItems() -> NSObject {
+        if !dragItems.isEmpty { return NSMutableArray.of(dragItems) }
+        return NSMutableArray.of(snapshot().map { [$0] } ?? [])
+    }
+
+    private func snapshot() -> NSPasteboardItem? {
         // Snapshot the current owner before copying private formats. A client
         // can keep this item even after another app takes the clipboard.
         let text = syncClipboard()
@@ -267,8 +288,7 @@ open class NSPasteboard: NSObject {
         if let text, payloads[Constants.NSPasteboardTypeString] == nil {
             item.strings[Constants.NSPasteboardTypeString] = text
         }
-        guard !item.strings.isEmpty || !item.data.isEmpty else { return NSMutableArray.empty() }
-        return NSMutableArray.of([item])
+        return item.strings.isEmpty && item.data.isEmpty ? nil : item
     }
 }
 
