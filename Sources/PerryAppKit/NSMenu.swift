@@ -76,6 +76,7 @@ open class NSMenu: NSObject {
             items.append(item)
             item.menu = objcObject
         }
+        identifier = decoded.string("NSMenuIdentifier")
         name = decoded.string("NSName")
         switch name {
         case "_NSMainMenu": App.shared?.setMainMenu(self)
@@ -88,6 +89,7 @@ open class NSMenu: NSObject {
 
     /// The name a nib gives the menus AppKit keeps track of ("_NSMainMenu").
     var name: String?
+    private final var identifier: String?
     @ObjCClassMethod("_menusWithName:")
     static func menus(withName name: String?) -> NSObject {
         var matches: [NSObject] = []
@@ -112,9 +114,12 @@ open class NSMenu: NSObject {
         let encoder = Encoder(coder: coder)
         encoder.string(title, "NSTitle")
         encoder.object(NSMutableArray.of(items), "NSMenuItems")
+        encoder.string(identifier, "NSMenuIdentifier")
         encoder.string(name, "NSName")
     }
 
+    @ObjCMethod("identifier") final func menuIdentifier() -> String? { identifier }
+    @ObjCMethod("setIdentifier:") final func setIdentifier(_ identifier: String?) { self.identifier = identifier }
     @ObjCMethod("title") func menuTitle() -> String { title }
     @ObjCMethod("setTitle:") func setTitle(_ title: String?) { self.title = title ?? "" }
     @ObjCMethod("supermenu") func menuSupermenu() -> NSMenu? { supermenu.map { NSMenu.objCInstance($0, ownership: .retain) } }
@@ -174,6 +179,7 @@ open class NSMenu: NSObject {
 
     final func copyMenu(using factory: UnsafeMutableRawPointer?) -> NSMenu {
         let copy = NSMenu.objCInstance(Send.object(Send.object(factory, "alloc"), "init")!, ownership: .adopt)
+        copy.identifier = identifier
         copy.title = title
         copy.layoutDirection = layoutDirection
         copy.delegate = delegate
