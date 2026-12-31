@@ -153,6 +153,7 @@ macos Combine Scripts/build-combine.sh "$out"
 macos Foundation Scripts/build-foundation.sh "$out"
 macos SwiftUI env CONFIGURATION=release Scripts/build-swiftui.sh "$out"
 if [ "$arch" = x86_64 ]; then
+    macos WebKit Scripts/build-overlay.sh WebKit "$out"
     macos StoreKit Scripts/build-framework.sh StoreKit "$out"
     macos _StoreKit_SwiftUI Scripts/build-framework.sh _StoreKit_SwiftUI "$out"
 fi

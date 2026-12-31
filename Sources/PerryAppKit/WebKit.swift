@@ -822,6 +822,39 @@ open class WKNavigation: NSObject {
     public required override init() { super.init() }
 }
 
+@ObjCClass("WKFindConfiguration")
+open class WKFindConfiguration: NSObject {
+    fileprivate var backwards = false
+    fileprivate var caseSensitive = false
+    fileprivate var wraps = true
+
+    @ObjCMethod("init") public required override init() { super.init() }
+    @ObjCMethod("backwards") func searchesBackwards() -> Bool { backwards }
+    @ObjCMethod("setBackwards:") func setBackwards(_ value: Bool) { backwards = value }
+    @ObjCMethod("caseSensitive") func matchesCase() -> Bool { caseSensitive }
+    @ObjCMethod("setCaseSensitive:") func setCaseSensitive(_ value: Bool) { caseSensitive = value }
+    @ObjCMethod("wraps") func searchWraps() -> Bool { wraps }
+    @ObjCMethod("setWraps:") func setWraps(_ value: Bool) { wraps = value }
+
+    @ObjCMethod("copyWithZone:")
+    func copy(zone: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer {
+        let copy = WKFindConfiguration()
+        copy.backwards = backwards
+        copy.caseSensitive = caseSensitive
+        copy.wraps = wraps
+        return ObjCRuntime.retain(copy.objcObject)!
+    }
+}
+
+@ObjCClass("WKFindResult")
+open class WKFindResult: NSObject {
+    fileprivate var matched = false
+    @ObjCMethod("init") public required override init() { super.init() }
+    @ObjCMethod("matchFound") func matchFound() -> Bool { matched }
+    @ObjCMethod("copyWithZone:")
+    func copy(zone: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer { ObjCRuntime.retain(objcObject)! }
+}
+
 // A retained WPE item keeps its URL and title even after a new navigation
 // removes the forward branch. The list itself must not keep its view alive.
 @ObjCClass("WKBackForwardListItem")
@@ -1134,6 +1167,23 @@ open class WKWebView: NSView {
         values[key] = value
     }
     @ObjCMethod("valueForKey:") func value(forKey key: String?) -> NSObject? { key.flatMap { values[$0] } }
+
+    @ObjCMethod("findString:withConfiguration:completionHandler:")
+    func find(_ text: String?, configuration: WKFindConfiguration?, completionHandler: ObjCBlock?) {
+        let complete: (Bool) -> Void = { found in
+            guard let completionHandler else { return }
+            let result = WKFindResult()
+            result.matched = found
+            Blocks.call(completionHandler, result.objcObject)
+        }
+        guard let page = content.ensurePage() else {
+            Dispatch.onMain { complete(false) }
+            return
+        }
+        page.find(text ?? "", caseSensitive: configuration?.caseSensitive ?? false,
+                  backwards: configuration?.backwards ?? false, wraps: configuration?.wraps ?? true,
+                  completion: complete)
+    }
 
     /// The script's value, as WebKit gives it: Foundation's for JSON's,
     /// nil for undefined.

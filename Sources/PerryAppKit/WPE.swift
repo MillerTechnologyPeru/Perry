@@ -43,6 +43,9 @@ final class WPE: @unchecked Sendable {
     let webViewGetEstimatedLoadProgress: @convention(c) (Pointer) -> Double
     let webViewCanGoBack: @convention(c) (Pointer) -> Int32
     let webViewCanGoForward: @convention(c) (Pointer) -> Int32
+    let findController: @convention(c) (Pointer) -> Pointer
+    let search: @convention(c) (Pointer, UnsafePointer<CChar>, UInt32, UInt32) -> Void
+    let finishSearch: @convention(c) (Pointer) -> Void
     let webViewGoBack: @convention(c) (Pointer) -> Void
     let webViewGoForward: @convention(c) (Pointer) -> Void
     let webViewReload: @convention(c) (Pointer) -> Void
@@ -190,6 +193,9 @@ final class WPE: @unchecked Sendable {
         webViewGetEstimatedLoadProgress = bind(webkit, "webkit_web_view_get_estimated_load_progress", (@convention(c) (Pointer) -> Double).self)
         webViewCanGoBack = bind(webkit, "webkit_web_view_can_go_back", (@convention(c) (Pointer) -> Int32).self)
         webViewCanGoForward = bind(webkit, "webkit_web_view_can_go_forward", (@convention(c) (Pointer) -> Int32).self)
+        findController = bind(webkit, "webkit_web_view_get_find_controller", (@convention(c) (Pointer) -> Pointer).self)
+        search = bind(webkit, "webkit_find_controller_search", (@convention(c) (Pointer, UnsafePointer<CChar>, UInt32, UInt32) -> Void).self)
+        finishSearch = bind(webkit, "webkit_find_controller_search_finish", (@convention(c) (Pointer) -> Void).self)
         webViewGoBack = bind(webkit, "webkit_web_view_go_back", (@convention(c) (Pointer) -> Void).self)
         webViewGoForward = bind(webkit, "webkit_web_view_go_forward", (@convention(c) (Pointer) -> Void).self)
         historyList = bind(webkit, "webkit_web_view_get_back_forward_list", (@convention(c) (Pointer) -> Pointer?).self)
@@ -674,6 +680,8 @@ final class WebPage {
                 wpe.unregisterScriptMessageHandler(manager, name, nil)
             }
         }
+        for handler in findSignals { wpe.signalHandlerDisconnect(wpe.findController(view), handler) }
+        for request in searches { Dispatch.onMain { request.completion(false) } }
         for handler in handlers { wpe.signalHandlerDisconnect(view, handler) }
         WebPage.pages[view] = nil
         // The slot stays, empty, for any frame still on its way.
@@ -711,6 +719,60 @@ final class WebPage {
     var progress: Double { wpe.webViewGetEstimatedLoadProgress(view) }
     var canGoBack: Bool { wpe.webViewCanGoBack(view) != 0 }
     var canGoForward: Bool { wpe.webViewCanGoForward(view) != 0 }
+    // WPE has one find controller per view and its signals carry no
+    // request ID. Keep only one request in flight so callbacks stay paired.
+    private struct FindRequest {
+        let text: String
+        let options: UInt32
+        let completion: (Bool) -> Void
+    }
+    private var searches: [FindRequest] = []
+    private var findSignals: [UInt] = []
+
+    func find(_ text: String, caseSensitive: Bool, backwards: Bool, wraps: Bool,
+              completion: @escaping (Bool) -> Void) {
+        let controller = wpe.findController(view)
+        if findSignals.isEmpty {
+            let data = Unmanaged.passUnretained(self).toOpaque()
+            findSignals = [
+                wpe.signalConnectData(controller, "found-text", unsafeBitCast(Self.foundText, to: UnsafeRawPointer.self), data, nil, 0),
+                wpe.signalConnectData(controller, "failed-to-find-text", unsafeBitCast(Self.missingText, to: UnsafeRawPointer.self), data, nil, 0)
+            ]
+        }
+        // WebKitFindOptions: case insensitive, backwards, wrap around.
+        let options: UInt32 = (caseSensitive ? 0 : 1) | (backwards ? 8 : 0) | (wraps ? 16 : 0)
+        searches.append(FindRequest(text: text, options: options, completion: completion))
+        if searches.count == 1 { startFind() }
+    }
+
+    private func startFind() {
+        let controller = wpe.findController(view)
+        while let request = searches.first {
+            if request.text.isEmpty || request.text.utf8.contains(0) {
+                searches.removeFirst()
+                wpe.finishSearch(controller)
+                Dispatch.onMain { request.completion(false) }
+            } else {
+                wpe.search(controller, request.text, request.options, UInt32.max)
+                return
+            }
+        }
+    }
+
+    private func completeFind(_ found: Bool) {
+        guard !searches.isEmpty else { return }
+        let request = searches.removeFirst()
+        Dispatch.onMain { request.completion(found) }
+        if !searches.isEmpty { startFind() }
+    }
+
+    private static let foundText: @convention(c) (Pointer?, UInt32, Pointer) -> Void = { _, _, data in
+        Unmanaged<WebPage>.fromOpaque(data).takeUnretainedValue().completeFind(true)
+    }
+    private static let missingText: @convention(c) (Pointer?, Pointer) -> Void = { _, data in
+        Unmanaged<WebPage>.fromOpaque(data).takeUnretainedValue().completeFind(false)
+    }
+
     func goBack() { wpe.webViewGoBack(view) }
     func goForward() { wpe.webViewGoForward(view) }
     func reload() { wpe.webViewReload(view) }
