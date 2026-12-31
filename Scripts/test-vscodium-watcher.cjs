@@ -97,6 +97,23 @@ async function test() {
                 fs.unlinkSync(direct);
             }, direct, 'delete');
             assert.equal(fs.readFileSync(target, 'utf8'), 'Oak trail');
+
+            // The host can store canonically equivalent names as distinct entries.
+            const composed = path.join(dir, 'caf\u00e9');
+            const decomposed = path.join(dir, 'cafe\u0301');
+            await check('composed directory', () => fs.mkdirSync(composed), composed, 'create');
+            if (!fs.existsSync(decomposed)) {
+                await check('decomposed sibling directory', () => fs.mkdirSync(decomposed), decomposed, 'create');
+                await check('remove composed directory', () => fs.rmdirSync(composed), composed, 'delete');
+                const sibling = path.join(decomposed, 'notes.txt');
+                await check('file in surviving directory', () => fs.writeFileSync(sibling, 'ok'), sibling, 'create');
+                const first = composed + '.txt';
+                const second = decomposed + '.txt';
+                await check('composed link', () => fs.symlinkSync('south.txt', first), first, 'create');
+                await check('decomposed sibling link', () => fs.symlinkSync('south.txt', second), second, 'create');
+                await check('remove composed link', () => fs.unlinkSync(first), first, 'delete');
+                assert.equal(fs.readFileSync(second, 'utf8'), 'Oak trail');
+            }
         } finally {
             await watcher.unsubscribe(dir, receive, options);
         }
