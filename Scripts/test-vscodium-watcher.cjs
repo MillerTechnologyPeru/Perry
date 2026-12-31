@@ -66,6 +66,16 @@ async function test() {
             await check('file inside imported folder', () => {
                 fs.renameSync(staged, imported);
             }, path.join(imported, 'readme.txt'), 'create');
+
+            // Registering a populated folder should also report its links.
+            const links = path.join(base, 'links');
+            fs.mkdirSync(links);
+            fs.symlinkSync('../imported/readme.txt', path.join(links, 'shortcut'));
+            const moved = path.join(dir, 'links');
+            await check('symlink inside imported folder', () => {
+                fs.renameSync(links, moved);
+            }, path.join(moved, 'shortcut'), 'create');
+            assert.equal(fs.readFileSync(path.join(moved, 'shortcut'), 'utf8'), 'hello');
         } finally {
             await watcher.unsubscribe(dir, receive, options);
         }

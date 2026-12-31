@@ -117,18 +117,21 @@ private final class FileWatch: @unchecked Sendable {
             let prefix = directory.hasSuffix("/") ? directory : directory + "/"
             while roots.count + pending.count < Self.directoryLimit, let entry = readdir(entries) {
                 let kind = entry.pointee.d_type
-                guard kind == DT_DIR || kind == DT_UNKNOWN || (kind == DT_REG && files != nil) else { continue }
+                let leaf = kind == DT_REG || kind == DT_LNK
+                guard kind == DT_DIR || kind == DT_UNKNOWN || (leaf && files != nil) else { continue }
                 let name = withUnsafePointer(to: &entry.pointee.d_name) {
                     $0.withMemoryRebound(to: CChar.self, capacity: 256) { String(cString: $0) }
                 }
                 if name != "." && name != ".." && !Self.excluded(prefix + name, by: exclusions) {
-                    if kind == DT_REG {
+                    // Report a link itself, never register a watch on its target.
+                    if leaf {
                         files?.add(name, in: wd)
                         // A new subtree can already contain files by the time
                         // its first watch is installed. Keep startup scans silent.
                         if let discovered, !needsScan {
                             if discovered.changes.count < directoryLimit {
-                                discovered.changes.append((prefix + name, 0x10100)) // ItemIsFile | ItemCreated
+                                let item: UInt32 = kind == DT_LNK ? 0x40000 : 0x10000
+                                discovered.changes.append((prefix + name, item | 0x100)) // ItemCreated
                             } else {
                                 discovered.changes.append((path, 0x1)) // MustScanSubDirs
                                 needsScan = true

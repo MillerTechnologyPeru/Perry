@@ -1242,6 +1242,34 @@ reports:
     level: 3
     source: body
     notes: Intel node-pty reports Darwin SIGUSR1. Integrated Bash suspended, resumed and interrupted a job with status 130 after clicking the prompt. Startup and save issues remain.
+  - pr: 1307
+    date: 2026-12-31
+    perry: "398aeca8"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_CONTROL_AS_COMMAND=off"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+    level: 3
+    source: body
+    notes: Parcel now reports symlinks imported with a folder. The Explorer showed the link. Startup and equal-size save conflicts remain open.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -2250,3 +2278,31 @@ to the foreground and Ctrl-C interrupted it. The prompt and the file
 written by tee both showed status 130. The GUI log warned about a late
 PTY host heartbeat. Level 3 remains unchanged. Startup can stall and
 saving over an external edit of equal size is still risky.
+
+### Imported symbolic links in #1307
+
+VSCodium 1.143.17232 on Intel missed a symbolic link in a folder moved
+into a watched project. Perry now reports links discovered when adding
+a new subtree, without following the links. This covers directory
+entries identified as symlinks by the host filesystem.
+
+Run `Scripts/test-vscodium-watcher.cjs` with the bundled executable in
+Node mode. Before the change the original five checks passed and the
+link timed out. Afterward all six passed on three consecutive runs.
+The link resolved to the expected text in the project.
+
+In strict mode the new Intel `fsevents_import_link` fixture exited 6
+before the change. It now receives one creation event flagged as a
+symlink. A write inside the external directory it points to produced
+no additional event during the observation period. Both this fixture
+and `fsevents_runloop` passed three consecutive runs.
+
+For the GUI check run `Scripts/test-vscodium.py` with `--explorer` on
+a private 1280×800 X11 display. With a fresh offline profile, Atlas
+appeared in Explorer after import. The editor reloaded forest.txt with
+“Sequoia woodland trail” and Explorer showed the new lake.txt. Opening
+trail.txt displayed “Cedar path” from ../north.txt. This verifies the
+GUI workflow. The separate Parcel test isolates the watcher change.
+
+Level 3 remains unchanged. Startup can still stall and saving directly
+over an external edit of the same size can still overwrite that edit.
