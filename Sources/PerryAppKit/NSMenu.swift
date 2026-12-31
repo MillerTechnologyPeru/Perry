@@ -495,6 +495,21 @@ open class NSMenuItem: NSObject {
 
     @ObjCMethod("title") func itemTitle() -> String { title }
     @ObjCMethod("setTitle:") func setTitle(_ title: String?) { self.title = title ?? "" }
+    @ObjCMethod("setTitleWithMnemonic:")
+    final func setTitleWithMnemonic(_ source: String) {
+        // A single ampersand marks a mnemonic. A doubled one is literal.
+        var result = ""
+        var escaped = false
+        for character in source {
+            if character == "&" && !escaped {
+                escaped = true
+            } else {
+                result.append(character)
+                escaped = false
+            }
+        }
+        setTitle(result)
+    }
     @ObjCMethod("identifier") func itemIdentifier() -> String? { identifier }
     @ObjCMethod("setIdentifier:") func setIdentifier(_ identifier: String?) { self.identifier = identifier }
     @ObjCMethod("attributedTitle") func attributedTitle() -> NSObject? { nil }
