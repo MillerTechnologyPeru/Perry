@@ -15,10 +15,10 @@ settings='8SettingsV|18OpenSettingsActionV|17EnvironmentValuesV12openSettings'
 behavior='19SceneLaunchBehaviorV|24SceneRestorationBehaviorV|25WindowInteractionBehaviorV|18WindowResizabilityV'
 styles='25UnifiedWindowToolbarStyleV|25HiddenTitleBarWindowStyleV'
 scene='15commandsRemoved|18windowToolbarStyle|19restorationBehavior|21defaultLaunchBehavior|28windowBackgroundDragBehavior|11windowStyle|18windowResizability'
-modifiers="4ViewPAAE22windowMinimizeBehavior|5ScenePAAE($scene)"
+modifiers="4ViewPAAE(22windowMinimizeBehavior|13onExitCommand)|5ScenePAAE($scene)"
 grep -E '^_\$s7SwiftUI('"$windowTypes|$settings|$behavior|$styles|$modifiers"')' \
     "$work/imports" | sort -u > "$work/windows"
-if [ "$(wc -l < "$work/windows")" -ne 57 ]; then
+if [ "$(wc -l < "$work/windows")" -ne 59 ]; then
     echo "Unexpected window or settings imports. Check the Rex version." >&2
     exit 1
 fi
@@ -30,4 +30,4 @@ while IFS= read -r symbol; do
     fi
 done < "$work/windows"
 [ "$missing" -eq 0 ] || exit 1
-echo "PASS all 57 Intel Rex window and settings imports"
+echo "PASS all 59 Intel Rex window and settings imports"
