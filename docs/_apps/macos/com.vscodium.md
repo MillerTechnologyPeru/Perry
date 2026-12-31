@@ -1214,6 +1214,34 @@ reports:
     level: 3
     source: body
     notes: Cancelling Save As preserved the draft. Retrying and saving another edit updated only the new file. Ordinary Save on the original can overwrite equal-size changes.
+  - pr: 1302
+    date: 2026-12-31
+    perry: "79dfa3b0"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "PERRY_APPKIT_CONTROL_AS_COMMAND=off"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+    level: 3
+    source: body
+    notes: Intel node-pty reports Darwin SIGUSR1. Integrated Bash suspended, resumed and interrupted a job with status 130 after clicking the prompt. Startup and save issues remain.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -2193,3 +2221,32 @@ on the original dirty tab can still overwrite an equal-size replacement.
 Level 3 remains appropriate. Earlier runs timed out during typing,
 screenshot capture and a search for the chooser. The editor and
 automation are still sensitive to startup stalls and system load.
+
+### Terminal child status in #1302
+
+In VSCodium 1.143.17232, the bundled Intel node-pty module reported
+signal 10 for a child shell that terminated itself with SIGUSR1. That
+is the Linux x86_64 number. macOS assigns 10 to SIGBUS and 30 to SIGUSR1.
+
+Perry now translates waitpid and wait4 on Intel through the status
+conversion used by wait3. The selected child PID is preserved. The
+shared wait path also translates wait, including signal termination.
+
+Run `Scripts/test-vscodium-terminal.cjs` through the app executable with
+`ELECTRON_RUN_AS_NODE=1`. The previous build failed the SIGUSR1 check.
+Three consecutive runs now reported 30 and passed the Bash job control,
+resize, suspend, resume and interrupt checks. The host provided the shells.
+
+The Intel wait_child_status fixture failed on the prior build. It
+now passes stopped and continued status checks, a nonblocking poll,
+waiting for a specific child, exit 42 and signal termination. The
+shell_job_wait, forkpty, spawn_session and spawn_directory fixtures passed.
+
+In a separate offline GUI run, open the integrated terminal in an empty
+window with Ctrl-backtick. Click the Bash prompt. The first keystrokes
+before clicking did not reach the shell. The terminal reported 17 rows
+by 154 columns. Ctrl-Z stopped sleep 60, bg resumed it, fg returned it
+to the foreground and Ctrl-C interrupted it. The prompt and the file
+written by tee both showed status 130. The GUI log warned about a late
+PTY host heartbeat. Level 3 remains unchanged. Startup can stall and
+saving over an external edit of equal size is still risky.
