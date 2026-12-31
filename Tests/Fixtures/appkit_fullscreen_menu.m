@@ -31,5 +31,15 @@ int main(void) {
         NSRect view = [[window contentView] frame];
         if (view.size.width != content.size.width || view.size.height != content.size.height) return 7;
     }
+    // A titled window shares the parent's menu while attached as a sheet.
+    NSWindow *sheet = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 220, 100)
+        styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+    [window beginSheet:sheet completionHandler:nil];
+    if ([sheet sheetParent] != window) return 8;
+    if ([sheet frame].size.height != [[sheet contentView] frame].size.height) return 9;
+    if ([window frame].size.height - [[window contentView] frame].size.height != strip) return 10;
+    [window endSheet:sheet];
+    [sheet makeKeyAndOrderFront:nil];
+    if ([sheet sheetParent] || [sheet frame].size.height - [[sheet contentView] frame].size.height != strip) return 11;
     return 0;
 }
