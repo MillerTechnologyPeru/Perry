@@ -188,6 +188,25 @@ reports:
     level: 1
     source: body
     notes: Installed SwiftUI aborts at OpenWindowAction. An isolated object matches 57 selected imports including all 12 missing app body descriptors. Server tests pass.
+  - pr: 1313
+    date: 2026-12-31
+    perry: "a6a0c85a"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.0.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 1
+    source: body
+    notes: Isolated overlay matches 59 selected imports including Escape handling. Installed SwiftUI still aborts at OpenWindowAction before the first window.
 ---
 
 ### Intel retest in [PR #975](https://github.com/MillerTechnologyPeru/Perry/pull/975)
@@ -321,3 +340,32 @@ desktop launch with the new overlay remain unverified.
 
 The offline Rex Server test passed session creation, inspection,
 recursive UTF-8 and binary transfer, and teardown.
+
+### Escape handling in #1313
+
+The Intel Rex 1.0.0 desktop executable imports SwiftUI's onExitCommand
+and its opaque result descriptor. The installed runtime lacks both.
+Offline launch still exited 134 before the first window at the earlier
+OpenWindowAction metadata lookup. The desktop rating remains Level 1.
+
+The macOS overlay now monitors key presses while the modifier has an
+action and a window. Plain Escape in that key window invokes the action
+once per press. Hidden views and modified shortcuts pass through.
+This is window scoped. If several visible handlers compete, monitor
+order decides which receives Escape. SwiftUI focus hierarchy selection
+is unverified.
+
+Both staging patches applied and all 56 staged compatibility files
+parsed for Intel macOS. Scripts/test-rex-windows.sh found 56 of 59
+selected imports missing in the installed runtime. An isolated Intel
+object compiled against test interfaces matched all 59, including the
+12 missing App.Body descriptors. Host simulations checked repeats,
+modified keys, other windows, visibility, replacing or clearing the
+action, detaching, remounting and teardown. The Intel exit_command_monitor
+fixture separately passed three times in strict mode through AppKit's
+event queue. A full SwiftUI build and desktop test with the overlay
+still require a macOS SDK.
+
+The bundled Rex Server 1.0.1 passed Scripts/test-rex.sh offline on a
+private Unix socket, including session creation, inspection, recursive
+UTF-8 and binary transfers and teardown. This did not create a terminal.
