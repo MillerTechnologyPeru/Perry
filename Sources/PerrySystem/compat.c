@@ -2544,7 +2544,10 @@ int darwin_flsll(long long value) { return value ? 64 - __builtin_clzll((unsigne
 // Perry sends log output to stderr and has no system ASL database.
 // Callers can still build, search and page through in-memory lists.
 enum { asl_message = 0, asl_query = 1, asl_list = 2 };
-enum { asl_equal = 1, asl_present = 7 };
+enum {
+    asl_equal = 1, asl_greater = 2, asl_greater_equal = 3, asl_less = 4,
+    asl_less_equal = 5, asl_not_equal = 6, asl_present = 7, asl_numeric = 0x80
+};
 typedef struct {
     char *key, *value;
     uint32_t op;
@@ -2685,6 +2688,34 @@ void *darwin_asl_next(asl_object *list) {
     return list && list->type == asl_list && list->cursor < list->count ? list->items[list->cursor++] : NULL;
 }
 
+// ASL accepts signed decimal integers, without whitespace or trailing text.
+static bool asl_integer(const char *text, long long *value) {
+    if (!text)
+        return false;
+    const char *digits = text + (*text == '+' || *text == '-');
+    if (*digits < '0' || *digits > '9')
+        return false;
+    char *end;
+    *value = strtoll(text, &end, 10);
+    return *end == 0;
+}
+
+static bool asl_numeric_match(const asl_field *field, const asl_field *term) {
+    uint32_t op = term->op & ~asl_numeric;
+    long long actual, expected;
+    if (!field || !asl_integer(field->value, &actual) || !asl_integer(term->value, &expected))
+        return op == asl_not_equal;
+    switch (op) {
+        case asl_equal: return actual == expected;
+        case asl_greater: return actual > expected;
+        case asl_greater_equal: return actual >= expected;
+        case asl_less: return actual < expected;
+        case asl_less_equal: return actual <= expected;
+        case asl_not_equal: return actual != expected;
+        default: return false;
+    }
+}
+
 // A list of queries is a disjunction. Within a query, every field must
 // match. Unsupported comparisons must not silently broaden the result.
 static bool asl_matches(asl_object *message, asl_object *query) {
@@ -2700,6 +2731,11 @@ static bool asl_matches(asl_object *message, asl_object *query) {
         return false;
     for (size_t i = 0; i < query->count; i++) {
         asl_field *term = &query->fields[i], *field = asl_find(message, term->key);
+        if (term->op & asl_numeric) {
+            if (!asl_numeric_match(field, term))
+                return false;
+            continue;
+        }
         if (!field)
             return false;
         if (term->op == asl_present)
