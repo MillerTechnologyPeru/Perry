@@ -1683,17 +1683,27 @@ open class NSTextView: NSText {
     }
 
     private func word(from index: Int, forward: Bool) -> Int {
-        let units = Array(string.utf16)
-        func isWord(_ unit: UInt16) -> Bool { Unicode.Scalar(unit).map { $0.properties.isAlphabetic || $0.properties.numericType != nil } ?? false }
-        var at = index
-        if forward {
-            while at < units.count, !isWord(units[at]) { at += 1 }
-            while at < units.count, isWord(units[at]) { at += 1 }
-        } else {
-            while at > 0, !isWord(units[at - 1]) { at -= 1 }
-            while at > 0, isWord(units[at - 1]) { at -= 1 }
+        // AppKit supplies UTF-16 offsets. Walk whole characters so neither
+        // combining marks nor a letter's surrogate pair split a word.
+        let text = string
+        let units = text.utf16
+        var at = units.index(units.startIndex, offsetBy: min(index, units.count))
+        while at.samePosition(in: text) == nil {
+            if forward { units.formIndex(before: &at) } else { units.formIndex(after: &at) }
         }
-        return at
+        let limit = forward ? text.endIndex : text.startIndex
+        var foundWord = false
+        while at != limit {
+            let next = forward ? text.index(after: at) : text.index(before: at)
+            let character = text[forward ? at : next]
+            if character.isLetter || character.isNumber {
+                foundWord = true
+            } else if foundWord {
+                break
+            }
+            at = next
+        }
+        return at.utf16Offset(in: text)
     }
 
     private var lineStart: Int { fragment(containing: movingEnd)?.range.lowerBound ?? 0 }
