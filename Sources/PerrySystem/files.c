@@ -8,6 +8,7 @@
 #include "PerrySystem.h"
 
 #include <dirent.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #if defined(__GLIBC__)
@@ -728,6 +729,98 @@ static bool alternate_path(const char *path, char *out, size_t size, bool read_o
     errno = ENOENT;
     return found;
 }
+
+// MARK: - ndbm
+
+// Darwin and Berkeley DB 1.85 both append ".db" and use the original
+// hash file format. Newer Berkeley DB releases can't read these books.
+// libdb1-compat's datum has an int length, Darwin's has a size_t.
+struct host_datum { char *data; int size; };
+struct darwin_datum { void *data; size_t size; };
+
+static struct {
+    void *(*open)(const char *, int, int);
+    void (*close)(void *);
+    struct host_datum (*fetch)(void *, struct host_datum);
+    struct host_datum (*firstkey)(void *);
+    struct host_datum (*nextkey)(void *);
+    int (*store)(void *, struct host_datum, struct host_datum, int);
+    int (*delete_key)(void *, struct host_datum);
+    int (*error)(void *);
+    int (*clearerr)(void *);
+    int (*dirfno)(void *);
+} ndbm;
+
+static void load_ndbm(void) {
+    void *lib = dlopen("libdb1.so.2", RTLD_LOCAL | RTLD_NOW);
+    if (!lib) return;
+    ndbm.close = dlsym(lib, "dbm_close");
+    ndbm.fetch = dlsym(lib, "dbm_fetch");
+    ndbm.firstkey = dlsym(lib, "dbm_firstkey");
+    ndbm.nextkey = dlsym(lib, "dbm_nextkey");
+    ndbm.store = dlsym(lib, "dbm_store");
+    ndbm.delete_key = dlsym(lib, "dbm_delete");
+    ndbm.error = dlsym(lib, "dbm_error");
+    ndbm.clearerr = dlsym(lib, "dbm_clearerr");
+    ndbm.dirfno = dlsym(lib, "dbm_dirfno");
+    if (ndbm.close && ndbm.fetch && ndbm.firstkey && ndbm.nextkey && ndbm.store &&
+        ndbm.delete_key && ndbm.error && ndbm.clearerr && ndbm.dirfno)
+        ndbm.open = dlsym(lib, "dbm_open");
+}
+
+void *darwin_dbm_open(const char *name, int flags, uint16_t mode) DARWIN_SYMBOL(dbm_open);
+void *darwin_dbm_open(const char *name, int flags, uint16_t mode) {
+    if (!name) { errno = EFAULT; return NULL; }
+    char path[PATH_MAX];
+    if (snprintf(path, sizeof(path), "%s.db", name) >= (int)sizeof(path)) {
+        errno = ENAMETOOLONG;
+        return NULL;
+    }
+    if (perry_path_hidden(path)) { errno = ENOENT; return NULL; }
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, load_ndbm);
+    if (!ndbm.open) { errno = ENOSYS; return NULL; }
+    return ndbm.open(name, open_flags_to_linux(flags), mode);
+}
+
+void darwin_dbm_close(void *db) DARWIN_SYMBOL(dbm_close);
+void darwin_dbm_close(void *db) { ndbm.close(db); }
+
+static struct darwin_datum darwin_record(struct host_datum record) {
+    if (!record.data || record.size < 0) return (struct darwin_datum){0};
+    return (struct darwin_datum){record.data, (size_t)record.size};
+}
+
+struct darwin_datum darwin_dbm_fetch(void *db, struct darwin_datum key) DARWIN_SYMBOL(dbm_fetch);
+struct darwin_datum darwin_dbm_fetch(void *db, struct darwin_datum key) {
+    if (key.size > INT_MAX) { errno = EOVERFLOW; return (struct darwin_datum){0}; }
+    return darwin_record(ndbm.fetch(db, (struct host_datum){key.data, (int)key.size}));
+}
+
+struct darwin_datum darwin_dbm_firstkey(void *db) DARWIN_SYMBOL(dbm_firstkey);
+struct darwin_datum darwin_dbm_firstkey(void *db) { return darwin_record(ndbm.firstkey(db)); }
+struct darwin_datum darwin_dbm_nextkey(void *db) DARWIN_SYMBOL(dbm_nextkey);
+struct darwin_datum darwin_dbm_nextkey(void *db) { return darwin_record(ndbm.nextkey(db)); }
+
+int darwin_dbm_store(void *db, struct darwin_datum key, struct darwin_datum value, int flags) DARWIN_SYMBOL(dbm_store);
+int darwin_dbm_store(void *db, struct darwin_datum key, struct darwin_datum value, int flags) {
+    if (key.size > INT_MAX || value.size > INT_MAX) { errno = EOVERFLOW; return -1; }
+    return ndbm.store(db, (struct host_datum){key.data, (int)key.size},
+                      (struct host_datum){value.data, (int)value.size}, flags);
+}
+
+int darwin_dbm_delete(void *db, struct darwin_datum key) DARWIN_SYMBOL(dbm_delete);
+int darwin_dbm_delete(void *db, struct darwin_datum key) {
+    if (key.size > INT_MAX) { errno = EOVERFLOW; return -1; }
+    return ndbm.delete_key(db, (struct host_datum){key.data, (int)key.size});
+}
+
+int darwin_dbm_error(void *db) DARWIN_SYMBOL(dbm_error);
+int darwin_dbm_error(void *db) { return ndbm.error(db); }
+int darwin_dbm_clearerr(void *db) DARWIN_SYMBOL(dbm_clearerr);
+int darwin_dbm_clearerr(void *db) { return ndbm.clearerr(db); }
+int darwin_dbm_dirfno(void *db) DARWIN_SYMBOL(dbm_dirfno);
+int darwin_dbm_dirfno(void *db) { return ndbm.dirfno(db); }
 
 // MARK: - open
 
