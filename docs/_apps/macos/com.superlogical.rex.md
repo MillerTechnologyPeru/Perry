@@ -207,6 +207,25 @@ reports:
     level: 1
     source: body
     notes: Isolated overlay matches 59 selected imports including Escape handling. Installed SwiftUI still aborts at OpenWindowAction before the first window.
+  - pr: 1318
+    date: 2026-12-31
+    perry: "efcc73fb"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.0.0"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_APPKIT_TRACE=1"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+    level: 1
+    source: body
+    notes: An isolated Intel build matches four ScrollView imports. The installed runtime still aborts at OpenWindowAction before the first window.
 ---
 
 ### Intel retest in [PR #975](https://github.com/MillerTechnologyPeru/Perry/pull/975)
@@ -369,3 +388,34 @@ still require a macOS SDK.
 The bundled Rex Server 1.0.1 passed Scripts/test-rex.sh offline on a
 private Unix socket, including session creation, inspection, recursive
 UTF-8 and binary transfers and teardown. This did not create a terminal.
+
+### Mac scroll view in #1318
+
+The Intel Rex 1.0.0 executable imports the SwiftUI ScrollView
+initializer, metadata accessor, type descriptor and View conformance.
+The installed runtime exports none of these four. The existing
+compatibility implementation is guarded for iOS and visionOS.
+
+The macOS overlay uses NSScrollView with a flipped NSHostingView
+document. It proposes the viewport size on fixed axes and asks for
+the ideal size on scrolling axes. The document fills at least the
+viewport. Hiding indicators leaves the document scrollable.
+
+Both staging patches applied and all 57 staged compatibility files
+parsed for Intel macOS. Comparing the executable's undefined symbols
+with the exports of an isolated x86_64 object built against test
+interfaces matched all four ScrollView imports. Host simulations
+checked both axes together and separately, disabled scrolling, hidden
+indicators, resizing and reuse of the same document host.
+
+The Intel scroll_host_document fixture passed three times in strict
+mode. It checked constrained clip bounds, resizing and scrolling
+with hidden indicators. The screenshot shows those tests and the
+launch failure. A full SwiftUI build with the macOS SDK and actual
+Rex scrolling remain unverified. Scroll phase callbacks and proxy
+navigation are outside this change.
+
+The installed runtime still aborted at OpenWindowAction metadata
+before the first window (exit 134). Level 1 remains unchanged.
+Scripts/test-rex.sh passed the bundled server's offline session and
+recursive transfer checks on a private socket without a terminal.
