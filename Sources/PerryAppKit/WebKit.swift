@@ -822,6 +822,26 @@ open class WKNavigation: NSObject {
     public required override init() { super.init() }
 }
 
+@ObjCClass("WKPDFConfiguration")
+open class WKPDFConfiguration: NSObject {
+    fileprivate var rect = CGRect(x: .infinity, y: .infinity, width: 0, height: 0)
+    fileprivate var transparent = false
+
+    @ObjCMethod("init") public required override init() { super.init() }
+    @ObjCMethod("rect") func pdfRect() -> CGRect { rect }
+    @ObjCMethod("setRect:") func setRect(_ value: CGRect) { rect = value }
+    @ObjCMethod("allowTransparentBackground") func allowTransparentBackground() -> Bool { transparent }
+    @ObjCMethod("setAllowTransparentBackground:") func setAllowTransparentBackground(_ value: Bool) { transparent = value }
+
+    @ObjCMethod("copyWithZone:")
+    func copy(zone: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer {
+        let copy = WKPDFConfiguration()
+        copy.rect = rect
+        copy.transparent = transparent
+        return ObjCRuntime.retain(copy.objcObject)!
+    }
+}
+
 @ObjCClass("WKFindConfiguration")
 open class WKFindConfiguration: NSObject {
     fileprivate var backwards = false
@@ -1211,6 +1231,57 @@ open class WKWebView: NSView {
     @ObjCMethod("evaluateJavaScript:inFrame:inContentWorld:completionHandler:")
     func evaluateJavaScript(_ script: String?, frame: NSObject?, world: NSObject?, completionHandler: ObjCBlock?) {
         evaluateJavaScript(script, completionHandler: completionHandler)
+    }
+
+    /// WPE supplies the visible frame. Reject areas outside it instead of
+    /// silently producing a truncated document.
+    @ObjCMethod("createPDFWithConfiguration:completionHandler:")
+    final func createPDF(configuration: WKPDFConfiguration?, completionHandler: ObjCBlock?) {
+        guard let completionHandler else { return }
+        let requested = configuration?.rect
+        let rect = requested.flatMap { $0.origin.x == .infinity && $0.origin.y == .infinity ? nil : $0 } ?? bounds
+        let data = framePDF(rect, transparent: configuration?.transparent ?? false)
+        Dispatch.onMain {
+            Blocks.call(completionHandler, data?.objcObject,
+                        data == nil ? Calls.error(domain: "WKErrorDomain", code: 1,
+                                                 description: "Cannot export the requested web view frame") : nil)
+        }
+    }
+
+    private final func framePDF(_ rect: CGRect, transparent: Bool) -> NSObject? {
+        guard rect.width > 0, rect.height > 0, rect.width.isFinite, rect.height.isFinite,
+              rect.minX >= bounds.minX, rect.minY >= bounds.minY,
+              rect.maxX <= bounds.maxX, rect.maxY <= bounds.maxY,
+              let image = content.frameImage, CG.ready else { return nil }
+        typealias Consumer = @convention(c) (CGRef) -> CGRef?
+        typealias Create = @convention(c) (CGRef, UnsafePointer<CGRect>, CGRef?) -> CGRef?
+        typealias Begin = @convention(c) (CGRef, UnsafePointer<CGRect>?) -> Void
+        typealias End = @convention(c) (CGRef) -> Void
+        typealias Fill = @convention(c) (CGRef, CGFloat, CGFloat, CGFloat, CGFloat) -> Void
+        let framework = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
+        guard let consume = Symbols.symbol(framework, "_CGDataConsumerCreateWithCFData"),
+              let create = Symbols.symbol(framework, "_CGPDFContextCreate"),
+              let begin = Symbols.symbol(framework, "_CGContextBeginPage"),
+              let end = Symbols.symbol(framework, "_CGContextEndPage"),
+              let close = Symbols.symbol(framework, "_CGPDFContextClose"),
+              let fill = Symbols.symbol(framework, "_CGContextSetRGBFillColor"),
+              let data = Classes.named("NSMutableData").flatMap({ Send.object($0.pointer, "data") }),
+              let consumer = unsafeBitCast(consume, to: Consumer.self)(data) else { return nil }
+        defer { CG.release(consumer) }
+        var box = CGRect(origin: .zero, size: rect.size)
+        guard let context = unsafeBitCast(create, to: Create.self)(consumer, &box, nil) else { return nil }
+        defer { CG.release(context) }
+        unsafeBitCast(begin, to: Begin.self)(context, nil)
+        if !transparent {
+            unsafeBitCast(fill, to: Fill.self)(context, 1, 1, 1, 1)
+            CG.fillRect(context, box)
+        }
+        // Web coordinates start at the top left, PDF coordinates at the bottom left.
+        CG.drawImage(context, CGRect(x: bounds.minX - rect.minX, y: rect.maxY - bounds.maxY,
+                                     width: bounds.width, height: bounds.height), image)
+        unsafeBitCast(end, to: End.self)(context)
+        unsafeBitCast(close, to: End.self)(context)
+        return Send.integer(data, "length") > 0 ? NSObject(data) : nil
     }
 
     /// The last frame, as an NSImage of the view's size.
