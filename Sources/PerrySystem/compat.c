@@ -763,6 +763,18 @@ const char *darwin_group_from_gid(gid_t gid, int nogroup) DARWIN_SYMBOL(group_fr
 const char *darwin_group_from_gid(gid_t gid, int nogroup) { return owner_name(gid, true, nogroup); }
 
 // Group entries: Darwin's layout is glibc's (name, password, ID, members).
+// Both interfaces update the count, including on a short buffer.
+// Darwin reports success with zero rather than the number of groups.
+int darwin_getgrouplist(const char *name, gid_t base, gid_t *groups, int *count)
+    DARWIN_SYMBOL(getgrouplist);
+int darwin_getgrouplist(const char *name, gid_t base, gid_t *groups, int *count) {
+    if (!name || !count || *count < 0 || (*count && !groups)) {
+        errno = EINVAL;
+        return -1;
+    }
+    return getgrouplist(name, base, groups, count) < 0 ? -1 : 0;
+}
+
 struct group *darwin_getgrgid(gid_t gid) DARWIN_SYMBOL(getgrgid);
 struct group *darwin_getgrgid(gid_t gid) { return getgrgid(gid); }
 
