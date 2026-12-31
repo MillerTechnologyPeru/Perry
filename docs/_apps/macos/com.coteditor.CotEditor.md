@@ -630,6 +630,26 @@ reports:
     level: 4
     source: body
     notes: Control-T swaps adjacent characters and keeps a decomposed accent with its letter through Undo, Redo and Save.
+  - pr: 1250
+    date: 2026-12-31
+    perry: "57fc6e51"
+    platform: macos
+    cpu: x86_64
+    app_version: "2.5.7"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1100x720"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=26.0"
+      - "PERRY_CORETEXT_ENGINE=1"
+      - "PERRY_APPKIT_OPEN=<absolute path to sample.txt>"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_CONTROL_AS_COMMAND=off"
+    level: 4
+    source: body
+    notes: With Control shortcuts sent to the editor, repeated Control-K and Control-Y moved text and its newline together. Saved UTF-8 matched.
 ---
 
 The Intel builds from the official GitHub releases ran under Xvfb with the
@@ -865,3 +885,24 @@ The saved file matched the expected UTF-8 bytes, including the combining
 accent and trailing newline. The app exited normally.
 
 This result covers plain text in 2.5.7. The startup issue in 7.1.2 remains.
+
+## Moving text with Control-K and Control-Y in #1250
+
+Intel CotEditor 2.5.7 opened a two-line UTF-8 file containing “café noir”
+and “fin”, with a final newline. With the caret after “café”, Control-K
+removed “ noir”. A second Control-K removed the line break, joining
+the lines as “caféfin”. End followed by Control-Y inserted both pieces
+in order. Save produced exactly `caféfin noir\n\n` (15 bytes) and the
+application quit normally.
+
+Before this change, the same keystrokes inserted literal letters and
+saved “cafékk noiry” on the first line.
+
+This test used `PERRY_APPKIT_CONTROL_AS_COMMAND=off`. With the default
+mapping, Control-Y invokes CotEditor’s Command-Y menu item, Input Yen
+Mark. The menu mapping is unchanged.
+
+The Intel text view fixture covers CRLF, emoji, selection replacement,
+a new sequence after moving the caret, sharing between views and
+read-only text. The 7.1.2 retest with the local URL bridge still stopped
+while resolving the SwiftUI status bar before an editor appeared.
